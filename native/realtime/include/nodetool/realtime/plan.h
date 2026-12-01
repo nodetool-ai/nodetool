@@ -20,6 +20,10 @@ struct ModuleDefinition {
     std::unordered_map<std::string, TextureInput> inputs;
     std::size_t uniforms = 0;
     bool delayedInputs = false;
+    // Only conversion modules such as alpha.premulToStraight produce straight alpha.
+    std::string outputAlpha = "premultiplied";
+    // A compute module writes rgba16float only when the catalog has its float storage specialization.
+    bool floatOutput = true;
 };
 struct KernelDefinition {
     // Layouts are mono, stereo or session. Port counts are explicit.

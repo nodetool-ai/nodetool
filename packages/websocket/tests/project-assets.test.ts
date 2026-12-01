@@ -57,8 +57,8 @@ import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";
 import { createStoredAsset } from "../src/lib/asset-model-interface.js";
-import { lookupExternalAssetPath } from "../src/lib/external-asset-lookup.js";
-import { getAssetStorageKey, retrieveAssetBytes } from "../src/lib/asset-paths.js";
+import { lookupExternalAssetPath } from "@nodetool-ai/asset-services/external-asset-lookup";
+import { getAssetStorageKey, retrieveAssetBytes } from "@nodetool-ai/asset-services/asset-paths";
 import { toAssetResponse } from "../src/lib/asset-response.js";
 import { createStorageHandler } from "../src/storage-api.js";
 import {

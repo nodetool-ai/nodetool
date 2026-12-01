@@ -62,6 +62,12 @@
       "import": "./dist/wan2gp-runtime.js",
       "default": "./dist/wan2gp-runtime.js"
     },
+    "./env-files": {
+      "nodetool-dev": "./src/env-files.ts",
+      "types": "./dist/env-files.d.ts",
+      "import": "./dist/env-files.js",
+      "default": "./dist/env-files.js"
+    },
     "./pause-points": {
       "nodetool-dev": "./src/pause-points.ts",
       "types": "./dist/pause-points.d.ts",

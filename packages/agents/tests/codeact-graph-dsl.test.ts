@@ -126,6 +126,27 @@ describe("a chat session authoring a graph", () => {
     );
   }, 60_000);
 
+  it("runs a program with type errors and reports them beside the result", async () => {
+    const observation = JSON.parse(
+      await session().executeAction({
+        code: `import { workflow } from "${GRAPH_DSL_PACKAGE}";
+import { resizeImage } from "${GRAPH_DSL_PACKAGE}/nodetool.image";
+const smaller = resizeImage({ width: 256 });
+return workflow(smaller);`
+      })
+    ) as {
+      ok: boolean;
+      typeWarnings?: string;
+      result?: { nodes: Array<{ type: string }> };
+    };
+    expect(observation.ok).toBe(true);
+    expect(observation.result?.nodes.map((n) => n.type)).toEqual([
+      "nodetool.image.ResizeImage"
+    ]);
+    expect(observation.typeWarnings).toContain("line 3:");
+    expect(observation.typeWarnings).toContain("Property 'image' is missing");
+  }, 60_000);
+
   it("refuses a namespace the pack does not export", async () => {
     const observation = JSON.parse(
       await session().executeAction({

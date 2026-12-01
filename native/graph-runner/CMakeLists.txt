@@ -206,7 +206,7 @@ if(PROJECT_IS_TOP_LEVEL)
   target_link_libraries(nodetool-graph-runner PRIVATE nodetool_graph_runner
                         nlohmann_json::nlohmann_json)
   if(NODETOOL_GRAPH_RUNNER_REALTIME)
-    target_link_libraries(nodetool-graph-runner PRIVATE nodetool_realtime_offline)
+    target_link_libraries(nodetool-graph-runner PRIVATE nodetool_realtime_offline nodetool_realtime_live)
     target_compile_definitions(nodetool-graph-runner PRIVATE NODETOOL_GRAPH_RUNNER_REALTIME=1)
     add_dependencies(nodetool-graph-runner realtime-gpu-catalog)
   endif()

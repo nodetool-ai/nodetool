@@ -20,6 +20,8 @@ import {
 } from "@nodetool-ai/models";
 import { initMasterKey, isKeychainBackendMissing } from "@nodetool-ai/security";
 import { registerExamplesCommand } from "./commands/examples.js";
+import { registerInitCommand } from "./commands/workflow-project.js";
+import { registerDslCommands } from "./commands/dsl.js";
 import { getDefaultDbPath, getDefaultAssetsPath } from "@nodetool-ai/config";
 import { ExecutionSession, type RawGraphInput } from "@nodetool-ai/execution";
 import {
@@ -59,6 +61,7 @@ import { registerCostsCommands } from "./commands/costs.js";
 import { registerErrorsCommands } from "./commands/errors.js";
 import { registerGenerationsCommands } from "./commands/generations.js";
 import { registerRunsCommands } from "./commands/runs.js";
+import { registerTriggerCommands } from "./commands/triggers.js";
 import { registerProjectCommands } from "./commands/projects.js";
 
 import {
@@ -395,6 +398,8 @@ export async function createProgram(): Promise<CommanderCommand> {
     .description("Workflow management");
 
   registerExamplesCommand(workflows);
+  registerInitCommand(workflows, CLI_VERSION);
+  registerDslCommands(program);
 
   addSupervisorOptions(
     workflows
@@ -1354,6 +1359,7 @@ export async function createProgram(): Promise<CommanderCommand> {
     ensureDb: setupDb,
     localUserId: LOCAL_USER_ID
   });
+  registerTriggerCommands(program);
   return program;
 }
 export async function run(argv: readonly string[]): Promise<void> {

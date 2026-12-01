@@ -1,0 +1,58 @@
+{
+  "build": {
+    "compiler": "Apple clang version 21.0.0 (clang-2100.3.34.2)",
+    "wasmCompiler": "clang version 24.0.0git",
+    "flags": [
+      "-O2",
+      "-fno-fast-math",
+      "-ffp-contract=off",
+      "-Wall",
+      "-Wextra",
+      "-Werror"
+    ],
+    "wasmTarget": "wasm32-unknown-unknown",
+    "command": "WASM_CC=/opt/homebrew/opt/emscripten/libexec/llvm/bin/clang node native/realtime/spike/audio-worklet/build.mjs && node --test native/realtime/spike/audio-worklet/timing.test.mjs && node native/realtime/spike/audio-worklet/verify.mjs"
+  },
+  "environment": {
+    "os": "macOS 27.0 (Build 26A428)",
+    "kernel": "Darwin 27.0.0 arm64",
+    "cpu": "Apple M4 Pro (12 cores)",
+    "memoryBytes": 25769803776,
+    "node": "v24.22.1"
+  },
+  "platform": "darwin",
+  "architecture": "arm64",
+  "browser": "158.0.8127.37",
+  "blocks": 512,
+  "frames": 65536,
+  "sampleRate": 44100,
+  "bytesCompared": 524288,
+  "sha256": "0df66eb1467ab839f933a0e861b5246cc15d443e3c43f85220ae3bf026d38ad6",
+  "nativeRepeatable": true,
+  "nodeWasmEqual": true,
+  "audioWorkletEqual": true,
+  "negativeControls": [
+    "truncated input",
+    "corrupted output",
+    "empty output"
+  ],
+  "offlineRunWallMs": 834.388084,
+  "workletTiming": {
+    "source": "Chrome disabled-by-default-audio-worklet complete duration events (microseconds)",
+    "process": {
+      "count": 512,
+      "meanUs": 7.166015625,
+      "standardDeviationUs": 5.653554031514677,
+      "p999Us": 110,
+      "worstUs": 110
+    },
+    "script": {
+      "count": 512,
+      "meanUs": 5.669921875,
+      "standardDeviationUs": 4.882449595888982,
+      "p999Us": 87,
+      "worstUs": 87
+    }
+  },
+  "limits": "Quantum durations include tracing overhead and startup. Offline wall time includes setup/transfer. Neither establishes live-device deadlines."
+}

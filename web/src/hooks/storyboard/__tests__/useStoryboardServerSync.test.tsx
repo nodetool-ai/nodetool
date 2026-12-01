@@ -8,6 +8,7 @@ import { useConflictStore } from "../../../stores/ConflictStore";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { useStoryboardServerSync } from "../useStoryboardServerSync";
 import { flushStoryboardSave } from "../storyboardSaveRegistry";
+import { asMock } from "../../../test-utils/doubles";
 
 jest.mock("../../../trpc/client", () => ({
   trpc: { useUtils: jest.fn() },
@@ -20,8 +21,8 @@ jest.mock("../../../trpc/client", () => ({
   }
 }));
 
-const getQuery = trpcClient.storyboards.get.query as jest.Mock;
-const updateMutate = trpcClient.storyboards.update.mutate as jest.Mock;
+const getQuery = asMock(trpcClient.storyboards.get.query);
+const updateMutate = asMock(trpcClient.storyboards.update.mutate);
 
 const emptyDocument = {
   screenplay: null,
@@ -53,7 +54,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   useStoryboardStore.setState({ boards: {}, serverRevisions: {}, history: {} });
   useNotificationStore.setState({ notifications: [] });
-  (trpc.useUtils as jest.Mock).mockReturnValue({
+  asMock(trpc.useUtils).mockReturnValue({
     storyboards: { list: { invalidate: jest.fn() } }
   });
   getQuery.mockResolvedValue({
@@ -326,8 +327,8 @@ describe("flushStoryboardSave", () => {
     let resolveSave: (value: { updatedAt: string }) => void = () => {};
     updateMutate.mockImplementationOnce(
       () =>
-        new Promise((resolve) => {
-          resolveSave = resolve as (value: { updatedAt: string }) => void;
+        new Promise<{ updatedAt: string }>((resolve) => {
+          resolveSave = resolve;
         })
     );
 

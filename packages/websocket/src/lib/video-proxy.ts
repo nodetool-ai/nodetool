@@ -52,10 +52,10 @@ import {
   localAssetPath,
   videoProxyFileNames,
   videoProxyManifestFileName
-} from "./asset-paths.js";
+} from "@nodetool-ai/asset-services/asset-paths";
 import { externalAssetsAvailable } from "./external-assets.js";
-import { verifiedExternalPath } from "./external-asset-lookup.js";
-import { getAssetAdapter } from "./storage.js";
+import { verifiedExternalPath } from "@nodetool-ai/asset-services/external-asset-lookup";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { isObjectLike } from "./wire-values.js";
 import type { VideoEncoderSpec } from "@nodetool-ai/runtime/media";
 import { loadMediaModule } from "@nodetool-ai/runtime";

@@ -198,6 +198,7 @@ export class SaveDocumentNode extends BaseNode {
 
   @prop({
     type: "document",
+    required: false,
     default: {
       type: "document",
       uri: "",

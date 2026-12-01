@@ -56,7 +56,7 @@ export const MOBILE_DEPS = ["@nodetool-ai/protocol", "@nodetool-ai/app-runtime"]
  * skill's SKILL.md is product content that the agents suites read, not prose.
  */
 export const DOC_ONLY =
-  /^(?!packages\/system-skills\/)(?:(?:.*\/)?[^/]+\.mdx?$|docs\/|\.github\/|\.claude\/|\.vscode\/|LICENSE$|\.gitignore$)/;
+  /^(?!packages\/system-skills\/)(?:(?:.*\/)?[^/]+\.mdx?$|docs\/|\.github\/|\.claude\/|\.vscode\/|LICENSE$|\.gitignore$|glama\.json$)/;
 
 const VALIDATE_EXAMPLES = {
   label: "validate-examples",
@@ -122,6 +122,10 @@ export const PATH_CHECKS = [
   {
     path: /^scripts\/(?:provider-model-gaps\.mjs|provider-gaps\/|__tests__\/provider-model-gaps\.test\.mjs)/,
     steps: [{ label: "provider model gap and drift helpers", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/provider-model-gaps.test.mjs"] }]
+  },
+  {
+    path: /^scripts\/(?:code-health\.mjs|code-health\/|__tests__\/code-health\.test\.mjs)/,
+    steps: [{ label: "code-health dashboard", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/code-health.test.mjs"] }]
   },
   {
     path: /^scripts\/(?:ci-plan\.mjs|__tests__\/ci-plan\.test\.mjs)$/,

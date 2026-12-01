@@ -225,6 +225,10 @@ ${renderGenericNodeList(genericNodes)}
   \`prompt\`, since a handle cannot be interpolated into a string.
 - A node with several outputs has no default handle: \`.output("text")\` on an
   Agent, \`.output("audio")\` on \`textToSpeech\`.
+- \`.output(...)\` returns a handle. Wire it as it is; a handle has no
+  \`.output()\` of its own.
+- A \`list[...]\` input, such as \`imageToImage\`'s \`image\`, takes one
+  handle or an array of handles, \`[a.output(), b.output()]\`, one edge each.
 - An input node's \`name\` must equal the runtime parameter key exactly, with
   one typed input node per parameter (\`stringInput\`, \`imageInput\`, …).
   \`output({name, value})\` is the only output node.
@@ -234,7 +238,25 @@ ${renderGenericNodeList(genericNodes)}
   input handle, as in \`template({string: "About {{topic}}", topic:
   t.output()})\`. Each key a Code body returns is an output handle. Check
   \`list_js_scripts\` for a saved body, and never paste a value you fetched
-  while authoring into one: the node has to fetch it when it runs.`;
+  while authoring into one: the node has to fetch it when it runs.
+
+## Run-time semantics
+- The program runs once, to build the graph. A JavaScript \`if\` or \`for\`
+  over a handle decides nothing at run time. Branch with \`choose\` or
+  \`if_\`, iterate with \`map\`.
+- \`map(items, (item, index) => …)\` from the root builds a For Each body
+  around the callback and collects the results into one list. The callback
+  runs once, at build time, and returns a node or handle synchronously.
+- \`choose(condition, {then: () => …, else: () => …})\` builds both branches
+  and runs only the taken one. \`condition\` must be a boolean handle and
+  both branches must produce the same type.
+- A streaming output (an Agent's \`chunk\`, \`forEach\`'s \`output\`) emits
+  many values, and each downstream node runs once per value. Put \`collect\`
+  (\`nodetool.control\`) before an \`output\` that should hold the whole list.
+  Otherwise the run result keeps only the last value. An Agent's \`text\` is
+  the single final value.
+- Worked programs for each of these, plus dynamic Code/Template handles and
+  model refs, ship in the \`recipes/sandbox/\` folder of \`@nodetool-ai/dsl\`.`;
 }
 
 /**
@@ -263,6 +285,7 @@ server-side capabilities an \`execute_code\` action has, minus the browser-only
 available, say so rather than hard-coding a result.
 
 \`\`\`js
+import { workflow } from "@nodetool-ai/sandbox-dsl";
 import { stringInput } from "@nodetool-ai/sandbox-dsl/nodetool.input";
 import { code } from "@nodetool-ai/sandbox-dsl/nodetool.code";
 import { output } from "@nodetool-ai/sandbox-dsl/nodetool.output";

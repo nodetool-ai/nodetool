@@ -34,6 +34,8 @@ export const useOpenComfyWorkflow = (modelId: string): OpenComfyWorkflow => {
       return false;
     }
     try {
+      // SAFETY: the examples route types its list as `unknown[]`, but every
+      // entry is a stored workflow row, the shape `Workflow` names.
       const found = (await trpcClient.workflows.examples.query({
         query: name
       })) as { workflows: Workflow[] };

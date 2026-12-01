@@ -1406,6 +1406,7 @@ const Model3DEditor = ({
     setSelectedUuid,
     pushCommand,
     beforeEdit: stopPreview,
+    animations: animationClips,
     refresh: bump,
     addPrimitive: addPrimitiveObject,
     deleteObject,
@@ -2116,7 +2117,12 @@ const Model3DEditor = ({
               ) : undefined
             }
           />
-          <PropertiesPanel object={selectedObject} tick={tick + dragTick} record={record} />
+          <PropertiesPanel
+            object={selectedObject}
+            tick={tick + dragTick}
+            record={record}
+            animations={animationClips}
+          />
         </FlexColumn>
 
         {/* Kept mounted so a render in flight survives hiding the panel. */}

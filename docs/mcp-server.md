@@ -2,16 +2,18 @@
 layout: page
 title: "NodeTool as an MCP Server"
 permalink: /mcp-server
-description: "Use NodeTool from Claude Code, Codex, OpenCode, Cursor, or any MCP client. One command registers the server. The desktop app is optional."
+description: "Use NodeTool from Claude Code, Codex, OpenCode, Antigravity, Cursor, or any MCP client. One command registers the server. The desktop app is optional."
 ---
 
-Run one command to give Claude Code, Codex, or OpenCode access to NodeTool workflows, assets, and media generation. The desktop app is optional.
+Run one command to give Claude Code, Codex, OpenCode, or Antigravity access to NodeTool workflows, assets, and media generation. The desktop app is optional.
 
 ```bash
 npx -y @nodetool-ai/cli-mcp install
 ```
 
-Restart the harness, then ask it: "Use NodeTool to list my workflows."
+Restart the harness, then ask it: "Use NodeTool to list my workflows." To have it build a workflow it keeps, see [Workflows as TypeScript files](#workflows-as-typescript-files).
+
+In the desktop app, the home screen finds Claude Code, Codex, and Antigravity on the machine and offers **Connect**, which writes the same entries.
 
 > **Runs:** locally over stdio, or against a running NodeTool server over HTTP. **Needs:** Node.js 22 or later. Generation tools need provider keys (see [Provider keys](#provider-keys)).
 {: .callout-note}
@@ -29,11 +31,11 @@ nodetool-mcp install
 
 `install` does these steps:
 
-1. It finds Claude Code, Codex, and OpenCode on the machine.
+1. It finds Claude Code, Codex, OpenCode, and Antigravity on the machine.
 2. It starts the server once and lists its tools. This proves that the server works and fills the `npx` cache, so the harness's first start is fast.
 3. It writes a `nodetool` entry into each client's config.
 
-To install for one client, add `--claude`, `--codex`, or `--opencode`. Add `--no-verify` to write the config without starting the server first. Check the result with `nodetool-mcp status --check`. Remove the entries with `nodetool-mcp uninstall`.
+To install for one client, add `--claude`, `--codex`, `--opencode`, or `--antigravity`. Add `--no-verify` to write the config without starting the server first. Check the result with `nodetool-mcp status --check`. Remove the entries with `nodetool-mcp uninstall`.
 
 To use the same feature through the default CLI, run `nodetool packs add cli-mcp --yes`, then use `nodetool mcp` in place of `nodetool-mcp`. Pack-managed features do not add global binaries.
 
@@ -52,15 +54,16 @@ Each client gets an entry that starts `nodetool-mcp serve` over stdio:
 }
 ```
 
-The command is `nodetool-mcp` when the CLI is on `PATH`, and `npx -y @nodetool-ai/cli-mcp serve` when it is not. Add `--npx` to always use `npx`.
+The command is `nodetool-mcp` when a global install puts it on `PATH`, and `npx -y @nodetool-ai/cli-mcp serve` when it does not. `install` run through `npx` writes the `npx` command, because the copy `npx` puts on `PATH` is gone once `npx` exits. Add `--npx` to always use `npx`.
 
 | Client | File | Scope |
 |---|---|---|
 | Claude Code | `~/.claude.json`, key `mcpServers` | User scope, every project |
 | Codex | `~/.codex/config.toml`, block `[mcp_servers.nodetool]` | Every session |
 | OpenCode | `~/.config/opencode/opencode.json`, key `mcp` | Every session |
+| Antigravity | `~/.gemini/config/mcp_config.json`, key `mcpServers` | The `agy` CLI, the IDE, and the app |
 
-Codex gets a 120-second start timeout and a 900-second tool timeout, because a video generation can run for minutes. OpenCode gets the 120-second timeout.
+Codex gets a 120-second start timeout and a 900-second tool timeout, because a video generation can run for minutes. OpenCode gets the 120-second timeout. Antigravity gets the 900-second tool timeout.
 
 The Codex file follows `CODEX_HOME` when it is set, the same directory Codex reads.
 
@@ -94,6 +97,26 @@ The agent works with your NodeTool data and providers:
 
 The agent does the rest by writing JavaScript that NodeTool runs in a sandbox. The full list of tools is in the [MCP Tool Reference](developer/mcp-tools.md).
 
+## Workflows as TypeScript files
+
+An agent with a shell, such as Claude Code, Codex or Antigravity, can keep a
+workflow as a TypeScript file instead of a graph built in `execute_code`. The
+TypeScript compiler then catches a wrong input name, value type or output slot
+before anything runs. The server instructions tell the agent this loop:
+
+```bash
+npx nodetool workflows init "Caption images"   # scaffold, then npm install
+npx tsc --noEmit                               # type-check the graph
+npx nodetool run caption-images.ts             # run it locally
+npx nodetool dsl push caption-images.ts        # save it to the library
+```
+
+The scaffold's `AGENTS.md` describes the loop for the agent. Pushing again
+updates the workflow. The commands need the workflow feature:
+`nodetool packs add cli-workflow --yes`. See
+[`nodetool workflows init`](cli.md#nodetool-workflows-init-name) and the
+[TypeScript DSL guide](developer/ts-dsl-guide.md).
+
 ## Provider keys
 
 Store a key once in the NodeTool secret store:
@@ -105,7 +128,18 @@ nodetool secrets store OPENAI_API_KEY
 
 Keys you add in the desktop app's settings go to the same store. When a key is not in the store, the server reads the environment variable with the same name. To pass one through Claude Code, add `-e FAL_API_KEY=...` to `claude mcp add`.
 
+On a server without the desktop app or the `nodetool` CLI, put the keys in `~/.nodetool/.env`, one `NAME=value` per line. `nodetool-mcp serve` reads that file at startup, as the `nodetool` CLI does, and a variable already in the environment wins. It does not read `.env` or `.env.local` in the working directory, because an agent client can start it inside a repository you do not trust. Name another file with `NODETOOL_ENV_FILE`. Restrict the file with `chmod 600 ~/.nodetool/.env`. A machine without a system keychain also needs `SECRETS_MASTER_KEY` there before the secret store can be used.
+
 Tools that need no provider work without keys: node search, workflow validation, assets, and the local file tools.
+
+## Run in Docker
+
+[`packages/cli-mcp/Dockerfile`](https://github.com/nodetool-ai/nodetool/blob/main/packages/cli-mcp/Dockerfile) installs the published package and starts the server over stdio. MCP directories such as Glama build it to list the tools, and it starts without keys.
+
+```bash
+docker build -t nodetool-mcp packages/cli-mcp
+docker run -i --rm -e FAL_API_KEY=... nodetool-mcp
+```
 
 ## With and without Studio
 
@@ -142,7 +176,7 @@ The renderer and the app-only tools behind the screen are described in the [MCP 
 | `npm error could not determine executable to run` | Use `npx -y @nodetool-ai/cli-mcp install`. This package supplies one executable, which npm selects automatically. |
 | The first start times out | Run `nodetool-mcp install` again. It fills the `npx` cache before the harness starts the server. |
 | `nodetool-mcp serve` fails, but `npx` works | The MCP executable is missing from `PATH` or is an older install. Use `--npx`, or update the global `@nodetool-ai/cli-mcp` package. |
-| A generation fails with a missing key | Store the key with `nodetool secrets store <NAME>`. |
+| A generation fails with a missing key | Store the key with `nodetool secrets store <NAME>`, or add `<NAME>=…` to `~/.nodetool/.env`. |
 
 ## Codex in a managed environment
 

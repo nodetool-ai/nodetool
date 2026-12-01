@@ -354,6 +354,7 @@ export class CreateSketchNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: { type: "image", uri: "", asset_id: null, data: null },
     title: "Image",
     description: "The image to place on the sketch's base layer."

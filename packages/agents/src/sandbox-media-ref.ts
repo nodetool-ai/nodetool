@@ -14,7 +14,12 @@
  */
 
 import { importNodeBuiltin } from "@nodetool-ai/config";
-import { loadMediaRefBytes, type MediaRefValue } from "@nodetool-ai/runtime";
+import { RAW_RGBA_MIME, isNumber, isRawRgbaImage } from "@nodetool-ai/protocol";
+import {
+  encodeRawRgbaToPng,
+  loadMediaRefBytes,
+  type MediaRefValue
+} from "@nodetool-ai/runtime";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 
 import { toGuestBytes, type GuestBytes } from "./sandbox-bytes.js";
@@ -248,12 +253,19 @@ export function remapMediaRef(value: unknown): MediaRefValue {
   } catch {
     locator = undefined;
   }
-  return {
+  const ref: MediaRefValue & { mimeType?: string } = {
     type: isString(record.type) ? record.type : undefined,
     uri: locator,
     asset_id: isString(record.asset_id) ? record.asset_id : undefined,
     data: record.data
   };
+  // Raw pixels need their shape to be decoded; see `resolveRefBytes`.
+  if (record.mimeType === RAW_RGBA_MIME && isNumber(record.width) && isNumber(record.height)) {
+    ref.mimeType = RAW_RGBA_MIME;
+    ref.width = record.width;
+    ref.height = record.height;
+  }
+  return ref;
 }
 
 /** The ref argument, checked. A guest can pass anything, including `undefined`. */
@@ -375,7 +387,12 @@ export async function resolveRefBytes(
       `${where}: ${describeRef(ref)} is ${resolved.length} bytes, over the ${maxBytes} byte limit`
     );
   }
-  return resolved;
+  // An in-process image node hands on raw RGBA pixels so the next GPU op
+  // skips the codec. Everything that reads these bytes decodes a file.
+  const pixels = { ...ref, data: resolved };
+  return isRawRgbaImage(pixels)
+    ? encodeRawRgbaToPng(pixels.data, pixels.width, pixels.height)
+    : resolved;
 }
 
 /** The ref's mime type, from the ref itself, its data URI header, or its path. */

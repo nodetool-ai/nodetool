@@ -215,22 +215,6 @@ jest.mock("../../../hooks/script/useScripts", () => ({
   __esModule: true,
   useCreateScript: () => ({ mutateAsync: createScript })
 }));
-const startImageFlowMock = jest.fn(
-  async (_options: {
-    name: string;
-    projectId: string;
-    brief: string;
-    references?: { name: string }[];
-  }) => ({
-    documentId: "sketch-1",
-    name: "A picture"
-  })
-);
-jest.mock("../../setup/image/startImageFlow", () => ({
-  __esModule: true,
-  startImageFlow: (options: { name: string; projectId: string; brief: string }) =>
-    startImageFlowMock(options)
-}));
 const patchedSequence = {
   id: "seq-1",
   setup: { stage: "idea" as const, brief: "b7" }
@@ -1129,7 +1113,6 @@ describe("NewProjectSurface", () => {
       within(cards).getByRole("button", { name: /^Create image / })
     ).toHaveAttribute("aria-disabled", "true");
     await userEvent.click(within(cards).getByRole("button", { name: /^Create image / }));
-    expect(startImageFlowMock).not.toHaveBeenCalled();
 
     finishUpload?.();
     await waitFor(() =>

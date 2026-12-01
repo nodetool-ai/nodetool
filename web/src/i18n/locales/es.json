@@ -5800,7 +5800,19 @@
             "dutch": "Plano holandés"
           },
           "cameraDrag": "Arrastrar la cámara en la vista previa",
-          "cameraDragHelp": "En la vista previa, arrastra para orbitar, añade Mayús para un travelling lateral, desplaza para el dolly y añade Ctrl al desplazar para cambiar la lente."
+          "cameraDragHelp": "En la vista previa, arrastra para orbitar, añade Mayús para un travelling lateral, desplaza para el dolly y añade Ctrl al desplazar para cambiar la lente.",
+          "addModel": "Añadir modelo",
+          "addModelHelp": "Añade un modelo 3D de tu biblioteca al set de este clip. Se coloca en el suelo donde mira la cámara.",
+          "addModelTitle": "Añadir un modelo al set",
+          "addModelDescription": "El modelo se copia en el set como un objeto, con sus materiales y animaciones. Todos los clips que filman este set lo muestran.",
+          "addModelSearch": "Buscar modelos 3D",
+          "addModelNone": "Aún no hay modelos 3D",
+          "addModelNoMatch": "Ningún modelo 3D coincide",
+          "addModelUploadHint": "Sube un archivo .glb o .gltf, o añade uno primero a la biblioteca.",
+          "uploadModel": "Subir modelo",
+          "addingModel": "Añadiendo modelo…",
+          "addModelFailed": "No se pudo añadir el modelo: {{reason}}",
+          "modelAdded": "{{name}} añadido al set"
         },
         "reframe": {
           "title": "Replanteo inteligente",
@@ -6731,7 +6743,13 @@
         },
         "showAllWays": "Mostrar todas las formas de empezar",
         "showAllWaysHint": "Estudios, habilidades, ejemplos listos, tus proyectos y documentos en blanco",
-        "needHelp": "¿Nuevo en NodeTool? Mira un tutorial o abre un ejemplo que funciona tal cual."
+        "needHelp": "¿Nuevo en NodeTool? Mira un tutorial o abre un ejemplo que funciona tal cual.",
+        "community": {
+          "label": "Comunidad",
+          "lead": "NodeTool es de código abierto.",
+          "star": "Dar una estrella en GitHub",
+          "discord": "Unirse al Discord"
+        }
       }
     }
   },
@@ -7463,8 +7481,8 @@
         "slotMusic": "{{id}}: música",
         "templates": {
           "topdown": {
-            "title": "Habitación de arriba hacia abajo",
-            "description": "Camina por una habitación amurallada vista desde arriba y recoge el objeto coleccionable para ganar."
+            "title": "Aventura cenital",
+            "description": "Explora una mazmorra de salas vista desde arriba, recoge todas las gemas esquivando enemigos y peligros y escapa por la salida."
           }
         },
         "animationFrames": "{{name}} ({{count}} fotogramas)",
@@ -7497,7 +7515,22 @@
         "slotImage": "{{id}}: {{width}}×{{height}} imagen",
         "slotSound": "{{id}}: efecto de sonido",
         "slotMusic": "{{id}}: música",
-        "animationFrames": "{{name}} ({{count}} fotogramas)"
+        "animationFrames": "{{name}} ({{count}} fotogramas)",
+        "layoutSection": "El nivel",
+        "layoutDescription": "La construcción distribuye las salas, gemas, enemigos y peligros según estas dos opciones.",
+        "sizeField": "Tamaño",
+        "difficultyField": "Dificultad",
+        "size": {
+          "small": "Pequeño (6 salas)",
+          "medium": "Mediano (9 salas)",
+          "large": "Grande (12 salas)"
+        },
+        "difficulty": {
+          "relaxed": "Relajada (5 de salud, enemigos lentos)",
+          "normal": "Normal (4 de salud)",
+          "hard": "Difícil (3 de salud, enemigos rápidos, más peligros)"
+        },
+        "musicHint": "Se genera como pista en bucle cuando hay un modelo de música disponible. Si no, el nivel se juega sin música."
       },
       "look": {
         "title": "Elige el look",
@@ -20831,6 +20864,29 @@
     },
     "opening": "Abriendo…",
     "startFailed": "No se pudo abrir el ejemplo: {{error}}"
+  },
+  "localAgents": {
+    "ariaLabel": "Tus agentes de código",
+    "heading": "Usa {{agents}} con NodeTool",
+    "description": "Encontrado en este equipo. Chatea con ellos aquí en NodeTool y conéctalos para que puedan usar NodeTool desde su propia terminal.",
+    "connect": "Conectar {{agents}}",
+    "connecting": "Conectando…",
+    "connectFailed": "No se pudo conectar. Comprueba que el archivo de configuración del agente se pueda escribir e inténtalo de nuevo.",
+    "connectedHeading": "{{agents}} ya puede usar NodeTool",
+    "nextStep": "Reinicia {{agents}} y pregúntale:",
+    "examplePrompt": "Usa NodeTool para listar mis workflows.",
+    "copyPrompt": "Copiar prompt",
+    "codePromptIntro": "Para crear un workflow como código, pregunta:",
+    "codePrompt": "Usa NodeTool para crear un workflow como archivo TypeScript. Empieza con npx nodetool workflows init, compruébalo con tsc y guárdalo con nodetool dsl push.",
+    "done": "Listo",
+    "dismiss": "Ocultar",
+    "connected": "Conectado",
+    "chatWith": "Chatear con {{agent}}",
+    "chatSelected": "Seleccionado para el chat",
+    "signInChatGpt": "Iniciar sesión con ChatGPT",
+    "signingIn": "Esperando el inicio de sesión…",
+    "signInFirst": "Inicia sesión en {{agent}} en este equipo para chatear con él aquí.",
+    "connectHint": "Les permite crear workflows, generar contenido multimedia y editar tus proyectos en NodeTool desde su propia terminal."
   },
   "timelineClipPanels": {
     "noClip": "Ningún clip seleccionado",

@@ -18,6 +18,7 @@ rules:
       # The job container is the CI image that ci-image.yml resolves, and its
       # output is pinned by digest (.github/actions/ci-image). zizmor cannot
       # see through the `needs` expression.
+      - code-health.yml
       - e2e-runner.yml
       - marketing-ci.yml
       - mutation-changed.yml

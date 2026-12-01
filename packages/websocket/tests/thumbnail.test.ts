@@ -16,7 +16,7 @@ vi.mock("sharp", async (importOriginal) => {
 });
 
 import sharp from "sharp";
-import { generateImageThumb } from "../src/lib/thumbnail.js";
+import { generateImageThumb } from "@nodetool-ai/asset-services/thumbnail";
 
 async function makeLargeImage(): Promise<Buffer> {
   // 4000x3000 photo-like image with non-uniform content (so trim() keeps it).

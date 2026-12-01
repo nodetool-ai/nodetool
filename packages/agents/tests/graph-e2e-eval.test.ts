@@ -36,6 +36,9 @@ const stubRegistry = {
   listMetadata: () => []
 } as unknown as NodeRegistry;
 
+/** The stub registry knows no node, so these tests stand in for the check. */
+const acceptAll = async (): Promise<string[]> => [];
+
 // The harness builds its own context, so the DSL pack has to reach it the way
 // it reaches the CLI: as this process's catalog.
 beforeAll(() => {
@@ -127,6 +130,8 @@ describe("runGraphE2eEval", () => {
       provider,
       model: "m",
       registry: stubRegistry,
+      judgeGraphs: false,
+      validateGraph: acceptAll,
       runGraph: okRunner(),
       cases: [SUMMARIZE_CASE]
     });
@@ -144,6 +149,51 @@ describe("runGraphE2eEval", () => {
     expect(report.summary.executionRate).toBe(1);
   });
 
+  it("fails a case whose graph does not validate, even when the run pleases the judge", async () => {
+    const provider = createScriptedProvider(PLAN_SCRIPT, [
+      '{"achieved": true, "score": 1, "reasoning": "fine"}'
+    ]);
+    const report = await runGraphE2eEval({
+      provider,
+      model: "m",
+      registry: stubRegistry,
+      judgeGraphs: false,
+      validateGraph: async () => ["agent: no model selected"],
+      runGraph: okRunner(),
+      cases: [SUMMARIZE_CASE]
+    });
+    const result = report.cases[0];
+    expect(result.validated).toBe(false);
+    expect(result.executed).toBe(true);
+    expect(result.goalAchieved).toBe(true);
+    expect(result.success).toBe(false);
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({
+        name: "validated",
+        pass: false,
+        detail: "agent: no model selected"
+      })
+    );
+    expect(report.summary.validated).toBe(0);
+  });
+
+  it("validates with validate_workflow when no validator is given", async () => {
+    const provider = createScriptedProvider(PLAN_SCRIPT, [
+      '{"achieved": true, "score": 1, "reasoning": "fine"}'
+    ]);
+    // The stub registry knows no node type, so the real check refuses.
+    const report = await runGraphE2eEval({
+      provider,
+      model: "m",
+      registry: stubRegistry,
+      judgeGraphs: false,
+      runGraph: okRunner(),
+      cases: [SUMMARIZE_CASE]
+    });
+    expect(report.cases[0].validated).toBe(false);
+    expect(report.cases[0].success).toBe(false);
+  });
+
   it("stamps the run policy onto Agent nodes before executing", async () => {
     const provider = createScriptedProvider(PLAN_SCRIPT, [
       '{"achieved": true, "score": 1, "reasoning": "ok"}'
@@ -155,6 +205,8 @@ describe("runGraphE2eEval", () => {
       provider,
       model: "planner-model",
       registry: stubRegistry,
+      judgeGraphs: false,
+      validateGraph: acceptAll,
       executionProviderId: "anthropic",
       executionModel: "claude-sonnet-5",
       runGraph: async ({ graph }) => {
@@ -188,6 +240,8 @@ describe("runGraphE2eEval", () => {
       provider: spied,
       model: "m",
       registry: stubRegistry,
+      judgeGraphs: false,
+      validateGraph: acceptAll,
       runGraph: async () => ({
         ok: false,
         status: "failed",
@@ -219,6 +273,8 @@ describe("runGraphE2eEval", () => {
       provider,
       model: "m",
       registry: stubRegistry,
+      judgeGraphs: false,
+      validateGraph: acceptAll,
       runGraph: okRunner(),
       cases: [SUMMARIZE_CASE]
     });
@@ -240,6 +296,8 @@ describe("runGraphE2eEval", () => {
       provider,
       model: "m",
       registry: stubRegistry,
+      judgeGraphs: false,
+      validateGraph: acceptAll,
       runGraph: async () => {
         runs++;
         return { ok: true, status: "completed", outputs: [] };
@@ -278,6 +336,8 @@ describe("runGraphE2eEval", () => {
       provider: spied,
       model: "m",
       registry: stubRegistry,
+      judgeGraphs: false,
+      validateGraph: acceptAll,
       runGraph: okRunner({
         outputs: [{ name: "result", value: "Hello, world" }]
       }),
@@ -309,6 +369,8 @@ describe("runGraphE2eEval", () => {
       provider: spied,
       model: "m",
       registry: stubRegistry,
+      judgeGraphs: false,
+      validateGraph: acceptAll,
       runGraph: okRunner({ outputs: [{ name: "total", value: 44.8 }] }),
       cases: [
         {
@@ -336,6 +398,8 @@ describe("runGraphE2eEval", () => {
       provider,
       model: "m",
       registry: stubRegistry,
+      judgeGraphs: false,
+      validateGraph: acceptAll,
       runGraph: okRunner(),
       cases: [{ ...SUMMARIZE_CASE, needsModelProviders: true }]
     });
@@ -567,5 +631,69 @@ describe("judgeGoalAchievement", () => {
     });
     expect(verdict.achieved).toBe(false);
     expect(verdict.error).toContain("parseable");
+  });
+});
+
+describe("withRunLanguageModel", () => {
+  it("fills an unselected language model param with the run's model", async () => {
+    const { withRunLanguageModel } = await import("../src/evals/graph-e2e-eval.js");
+    const params = withRunLanguageModel(
+      {
+        model: { type: "language_model", provider: "", id: "", name: "" },
+        picked: { type: "language_model", provider: "openai", id: "gpt-5", name: "GPT-5" },
+        image: { type: "image_model", provider: "", id: "" },
+        text: "hello"
+      },
+      { providerId: "claude_agent_sdk", modelId: "sonnet" }
+    );
+    expect(params["model"]).toMatchObject({ provider: "claude_agent_sdk", id: "sonnet" });
+    expect(params["picked"]).toMatchObject({ provider: "openai", id: "gpt-5" });
+    expect(params["image"]).toMatchObject({ id: "" });
+    expect(params["text"]).toBe("hello");
+  });
+});
+
+describe("outputs-non-empty with named outputs", () => {
+  it("ignores an empty leaf slot the case did not name", () => {
+    const checks = checkRunOutputs(
+      {
+        ok: true,
+        status: "completed",
+        outputs: [
+          { name: "summary", value: "A payment failed." },
+          { name: "path", value: "" }
+        ]
+      },
+      { requiredOutputNames: ["summary"], requireNonEmptyOutputs: true }
+    );
+    expect(checks.find((c) => c.name === "outputs-non-empty")?.pass).toBe(true);
+  });
+
+  it("still fails an empty named output", () => {
+    const checks = checkRunOutputs(
+      { ok: true, status: "completed", outputs: [{ name: "summary", value: "" }] },
+      { requiredOutputNames: ["summary"], requireNonEmptyOutputs: true }
+    );
+    expect(checks.find((c) => c.name === "outputs-non-empty")?.pass).toBe(false);
+  });
+});
+
+describe("oneOfOutputNames", () => {
+  const expectations = { oneOfOutputNames: [["approved", "rejected"]] };
+
+  it("passes when the run took either branch", () => {
+    const checks = checkRunOutputs(
+      { ok: true, status: "completed", outputs: [{ name: "rejected", value: "clip" }] },
+      expectations
+    );
+    expect(checks.find((c) => c.name === "output:approved|rejected")?.pass).toBe(true);
+  });
+
+  it("fails when neither branch produced a value", () => {
+    const checks = checkRunOutputs(
+      { ok: true, status: "completed", outputs: [{ name: "note", value: "why" }] },
+      expectations
+    );
+    expect(checks.find((c) => c.name === "output:approved|rejected")?.pass).toBe(false);
   });
 });

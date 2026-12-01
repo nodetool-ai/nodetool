@@ -25,13 +25,13 @@ import {
 
 const mocks = vi.hoisted(() => ({ adapter: null as StorageAdapter | null }));
 vi.mock("@nodetool-ai/asset-services/storage", async (orig) => ({
-  ...(await orig<typeof import("../src/lib/storage.js")>()),
+  ...(await orig<typeof import("@nodetool-ai/asset-services/storage")>()),
   getAssetAdapter: () => mocks.adapter
 }));
 
 import { handleAssetPeaks, computeAudioPeaks } from "../src/lib/audio-peaks.js";
 import { encodeFloatWav } from "../src/lib/float-wav.js";
-import { lookupExternalAssetPath } from "../src/lib/external-asset-lookup.js";
+import { lookupExternalAssetPath } from "@nodetool-ai/asset-services/external-asset-lookup";
 
 const USER = "user-1";
 

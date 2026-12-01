@@ -8,6 +8,7 @@ import {
 import { useDocumentDraftStore } from "../stores/DocumentDraftStore";
 import { requestConfirm } from "../stores/ConfirmStore";
 import { closeWorkspaceDocuments } from "../components/workspace/closeWorkspaceDocuments";
+import { discardCloudWindowDraft } from "../lib/cloud/cloudWindowDrafts";
 
 interface WorkspaceDocumentClose {
   closeDocument: (tab: WorkspaceTab) => void;
@@ -42,8 +43,12 @@ export function useWorkspaceDocumentClose(): WorkspaceDocumentClose {
     return () => window.removeEventListener("beforeunload", beforeUnload);
   }, [hasUnsavedChanges]);
   return useMemo(() => {
-    const cleanup = (tab: WorkspaceTab): void => {
+    const cleanup = (tab: WorkspaceTab, discarded: boolean): void => {
       useDocumentDraftStore.getState().discardDraft(tab.id);
+      if (discarded) {
+        // In the cloud window the unsaved edits are also a stored draft.
+        void discardCloudWindowDraft(tab.type, tab.ref);
+      }
       if (tab.type === "workflow") {
         manager.getState().removeWorkflow(tab.ref);
       }
@@ -58,7 +63,7 @@ export function useWorkspaceDocumentClose(): WorkspaceDocumentClose {
         // A tab that turned dirty while the dialog was open was never
         // approved, so the close is abandoned rather than losing it.
         confirmDiscard: (dirty) => dirty.every((tab) => approved.has(tab.id)),
-        cleanup
+        cleanup: (tab) => cleanup(tab, approved.has(tab.id))
       });
     const close = (
       tabs: readonly WorkspaceTab[],

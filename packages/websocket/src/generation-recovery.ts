@@ -22,8 +22,8 @@ import {
 import type { GenerationAttachmentTransition } from "@nodetool-ai/models";
 import { recoverTimelineMediaEdit } from "./timeline-generation-recovery.js";
 import { storeLegacyAssetBytes } from "@nodetool-ai/asset-services/project-asset";
-import { storeAssetWithThumbnail } from "./lib/thumbnail.js";
-import { getAssetStorageKey } from "./lib/asset-paths.js";
+import { storeAssetWithThumbnail } from "@nodetool-ai/asset-services/thumbnail";
+import { getAssetStorageKey } from "@nodetool-ai/asset-services/asset-paths";
 
 /** One attachment result, so the write path and the already-written path
  * cannot disagree about what "attached" means. */

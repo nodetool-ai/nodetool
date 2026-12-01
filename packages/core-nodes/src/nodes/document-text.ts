@@ -125,7 +125,9 @@ async function documentBytes(
   const uri = typeof value.uri === "string" ? value.uri : "";
   const fromDataUri = dataUriBytes(uri);
   if (fromDataUri) return fromDataUri;
-  const reference = uri.startsWith("asset://")
+  // A shipped `package://` document resolves like an asset: the context
+  // reads it from the package asset directory or the server's route.
+  const reference = uri.startsWith("asset://") || uri.startsWith("package://")
     ? uri
     : value.asset_id
       ? `asset://${value.asset_id}`

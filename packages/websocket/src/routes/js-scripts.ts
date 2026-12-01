@@ -83,7 +83,7 @@ import { registerAppRunCancellation } from "../lib/app-run-cancellation.js";
 import type { HttpApiOptions } from "../http-api.js";
 import { getUserId } from "../lib/http-user-id.js";
 import { getExampleAppBundle } from "../lib/example-apps.js";
-import { getAssetAdapter } from "../lib/storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { resolveProjectWorkspace } from "../lib/workflow-workspace.js";
 import { isJsonContentType } from "../lib/json-body.js";
 

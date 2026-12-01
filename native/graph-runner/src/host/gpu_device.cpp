@@ -21,10 +21,14 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
+#include <cstdint>
 #include <cstring>
 #include <functional>
 #include <mutex>
 #include <stdexcept>
+#include <unordered_map>
+#include <utility>
 
 namespace gr::host::gpu {
 namespace {
@@ -211,7 +215,8 @@ std::atomic<uint64_t> nextTextureId{1};
 
 // Thread affinity: thread-safe. Every public method takes `mutex_`, which
 // also serializes all use of the wgpu queue and of the device-wide error
-// scope stack. openShared() takes no lock and reads only members that are
+// scope stack. The methods that release it during a gated wait are serialized
+// by `gatedMutex_`. openShared() takes no lock and reads only members that are
 // fixed after open().
 class WgpuDevice final : public Device, public std::enable_shared_from_this<WgpuDevice> {
 public:
@@ -222,6 +227,30 @@ public:
   ~WgpuDevice() override = default;
 
   std::string description() const override { return description_; }
+
+  NativeDeviceContext nativeContext() const override {
+    return {instance_, adapter_, device_, queue_};
+  }
+
+  void attachBatchGate(std::shared_ptr<BatchGate> gate) override {
+    discardUncaptured();
+    std::lock_guard lock(gateMutex_);
+    batchGate_ = std::move(gate);
+  }
+
+  void detachBatchGate() override {
+    {
+      std::lock_guard lock(gateMutex_);
+      batchGate_.reset();
+    }
+    // An error left by gated work must not fail the next ungated scope.
+    discardUncaptured();
+  }
+
+  void pollEvents() override {
+    wgpuDevicePoll(device_, false, nullptr);
+    wgpuInstanceProcessEvents(instance_);
+  }
 
   // native-rules #5: passes raw WGPU instance, device and queue across a module boundary
   void compute(const std::function<void(void*, void*, void*)>& fn) override {
@@ -235,10 +264,35 @@ public:
 
   uint64_t upload(const uint8_t* straight, uint32_t width, uint32_t height,
                   const std::string& run) override {
-    std::lock_guard lock(mutex_);
+    const std::lock_guard gated(gatedMutex_);
+    std::unique_lock lock(mutex_);
     std::vector<uint8_t> pixels(straight, straight + size_t(width) * height * 4);
     premultiply(pixels.data(), size_t(width) * height);
     Tex tex = createTexture(width, height, WGPUTextureFormat_RGBA8Unorm, kInputUsage, "shader-input");
+    if (auto gate = currentGate()) {
+      // RT-9.2 rules 1-3: run wgpuQueueWriteTexture inside the gate so it never
+      // stages ahead of a live frame, and wait for GPU completion before storing.
+      lock.unlock();
+      try {
+        auto self = shared_from_this();
+        submitThroughGate(gate, [self = std::move(self), tex, px = std::move(pixels)]() {
+          self->writeTexture(tex, px.data());
+          WGPUCommandEncoderDescriptor ced = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
+          WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(self->device_, &ced);
+          WGPUCommandBufferDescriptor cbd = WGPU_COMMAND_BUFFER_DESCRIPTOR_INIT;
+          WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, &cbd);
+          wgpuQueueSubmit(self->queue_, 1, &cmd);
+          wgpuCommandBufferRelease(cmd);
+          wgpuCommandEncoderRelease(enc);
+        });
+      } catch (...) {
+        lock.lock();
+        destroy(tex);
+        throw;
+      }
+      lock.lock();
+      return store(tex, run);
+    }
     writeTexture(tex, pixels.data());
     return store(tex, run);
   }
@@ -246,7 +300,8 @@ public:
   uint64_t run(const Catalog& catalog, const std::string& key, const Json& params,
                const std::map<std::string, uint64_t>& inputIds, double width, double height,
                const std::string& run) override {
-    std::lock_guard lock(mutex_);
+    const std::lock_guard gated(gatedMutex_);
+    std::unique_lock lock(mutex_);
     if (!(width > 0 && width <= 65535 && height > 0 && height <= 65535)) {
       throw std::runtime_error("invalid GPU output dimensions");
     }
@@ -254,8 +309,9 @@ public:
     const uint32_t h = uint32_t(std::max(1.0, std::floor(height)));
     Tex output = createTexture(w, h, WGPUTextureFormat_RGBA8Unorm, kOutputUsage, key + "-output");
     try {
-      encodeAndSubmit(catalog, key, params, inputIds, output, width, height);
+      encodeAndSubmit(catalog, key, params, inputIds, output, width, height, lock);
     } catch (...) {
+      if (!lock.owns_lock()) lock.lock();
       destroy(output);
       throw;
     }
@@ -327,7 +383,8 @@ public:
 
   void runInto(const Catalog& catalog, const std::string& key, const Json& params,
                const std::map<std::string, uint64_t>& inputIds, uint64_t target) override {
-    std::lock_guard lock(mutex_);
+    const std::lock_guard gated(gatedMutex_);
+    std::unique_lock lock(mutex_);
     Stored& stored = find(target);
     if (!stored.share) {
       throw std::runtime_error("GPU texture " + std::to_string(target) + " was not created with createShareable");
@@ -354,7 +411,7 @@ public:
     // Keeps the texture alive for the whole pass.
     const std::shared_ptr<ShareState> share = stored.share;
     const Tex output = stored.tex;
-    const std::string lastKind = encodeAndSubmit(catalog, key, params, inputIds, output, output.width, output.height);
+    const std::string lastKind = encodeAndSubmit(catalog, key, params, inputIds, output, output.width, output.height, lock);
     share->written_ = true;
 #if NODETOOL_GPU_SHARE_VULKAN
     // The layout wgpu-hal leaves a texture in after its last use: a storage
@@ -403,10 +460,15 @@ public:
     if (state.published_.load()) return std::chrono::nanoseconds(0);
     if (!state.written_) throw std::runtime_error("a shared GPU texture was published before any pass wrote it");
     const auto start = std::chrono::steady_clock::now();
-    // Returns once every submission on the queue has completed.
-    wgpuDevicePoll(device_, true, nullptr);
-    wgpuInstanceProcessEvents(instance_);
-    if (!lost_.empty()) throw std::runtime_error("the GPU device was lost: " + lost_);
+    // Returns once every submission on the queue has completed. When a live
+    // BatchGate is attached, runInto() already waited on onSubmittedWorkDone
+    // and RT-9.2 rule 5 forbids polling the device from the batch thread.
+    if (!currentGate()) {
+      wgpuDevicePoll(device_, true, nullptr);
+      wgpuInstanceProcessEvents(instance_);
+    }
+    const std::string lost = lostMessage();
+    if (!lost.empty()) throw std::runtime_error("the GPU device was lost: " + lost);
 #if NODETOOL_GPU_SHARE_VULKAN
     if (state.vulkanImage_) {
       vulkan_->transfer(state.vulkanImage_, state.layout_, vkshare::Context::layoutShaderReadOnly(), true);
@@ -449,7 +511,8 @@ public:
   }
 
   std::vector<uint8_t> read(uint64_t id, uint32_t& width, uint32_t& height) override {
-    std::lock_guard lock(mutex_);
+    const std::lock_guard gated(gatedMutex_);
+    std::unique_lock lock(mutex_);
     const Stored& stored = find(id);
     if (stored.share) {
       if (stored.share->published()) {
@@ -460,7 +523,7 @@ public:
       stored.share->layout_ = vkshare::Context::layoutTransferSource();  // the copy below
 #endif
     }
-    const Tex& tex = stored.tex;
+    const Tex tex = stored.tex;
     if (tex.format != WGPUTextureFormat_RGBA8Unorm) {
       throw std::runtime_error("only rgba8unorm textures can be read back");
     }
@@ -485,9 +548,83 @@ public:
     wgpuCommandEncoderCopyTextureToBuffer(encoder, &src, &dst, &extent);
     WGPUCommandBufferDescriptor cbd = WGPU_COMMAND_BUFFER_DESCRIPTOR_INIT;
     WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, &cbd);
+    wgpuCommandEncoderRelease(encoder);
+
+    const auto gate = currentGate();
+    if (gate) {
+      // RT-9.2 rules 1, 2, 5: submit copy through gate and wait for map
+      // callback driven by the live session's prepare/poll thread (never poll here).
+      lock.unlock();
+      try {
+        submitThroughGate(gate, [queue = queue_, commands]() {
+          wgpuQueueSubmit(queue, 1, &commands);
+        });
+      } catch (...) {
+        wgpuCommandBufferRelease(commands);
+        wgpuBufferDestroy(buffer);
+        wgpuBufferRelease(buffer);
+        throw;
+      }
+      wgpuCommandBufferRelease(commands);
+
+      auto wait = std::make_shared<MapWait>();
+      wait->self = shared_from_this();
+      const auto waitKey = reinterpret_cast<uintptr_t>(wait.get());
+      {
+        const std::lock_guard lk(inFlightMutex_);
+        inFlightMapWaits_.emplace(waitKey, wait);
+      }
+      WGPUBufferMapCallbackInfo cb{
+          nullptr,
+          WGPUCallbackMode_AllowProcessEvents,
+          [](WGPUMapAsyncStatus status, WGPUStringView message, void* ud1, void* ud2) {
+            auto* dev = static_cast<WgpuDevice*>(ud1);
+            std::shared_ptr<MapWait> w;
+            {
+              const std::lock_guard lk(dev->inFlightMutex_);
+              auto it = dev->inFlightMapWaits_.find(reinterpret_cast<uintptr_t>(ud2));
+              if (it != dev->inFlightMapWaits_.end()) {
+                w = std::move(it->second);
+                dev->inFlightMapWaits_.erase(it);
+              }
+            }
+            if (!w) return;
+            {
+              const std::lock_guard lk(w->m);
+              w->done = true;
+              w->status = status;
+              w->message = text(message);
+            }
+            w->cv.notify_one();
+          },
+          this,
+          wait.get(),
+      };
+      wgpuBufferMapAsync(buffer, WGPUMapMode_Read, 0, size_t(bd.size), cb);
+      {
+        std::unique_lock waitLock(wait->m);
+        waitGated(gate, waitLock, wait->cv, [&wait] { return wait->done; });
+      }
+      if (wait->status != WGPUMapAsyncStatus_Success) {
+        wgpuBufferRelease(buffer);
+        throw std::runtime_error("texture readback failed: " + wait->message);
+      }
+      const auto* mapped =
+          static_cast<const uint8_t*>(wgpuBufferGetConstMappedRange(buffer, 0, size_t(bd.size)));
+      std::vector<uint8_t> out(size_t(tex.width) * tex.height * 4);
+      for (uint32_t row = 0; row < tex.height; ++row) {
+        std::memcpy(out.data() + size_t(row) * tex.width * 4, mapped + size_t(row) * rowStride,
+                    size_t(tex.width) * 4);
+      }
+      wgpuBufferUnmap(buffer);
+      wgpuBufferDestroy(buffer);
+      wgpuBufferRelease(buffer);
+      unpremultiply(out.data(), size_t(tex.width) * tex.height);
+      return out;
+    }
+
     wgpuQueueSubmit(queue_, 1, &commands);
     wgpuCommandBufferRelease(commands);
-    wgpuCommandEncoderRelease(encoder);
 
     struct MapState {
       bool done = false;
@@ -560,9 +697,163 @@ public:
   }
 
 private:
+  struct DoneState {
+    std::shared_ptr<WgpuDevice> self;
+    std::shared_ptr<BatchGate> gate;
+    std::function<void()> ops;
+    std::mutex m;
+    std::condition_variable cv;
+    bool done = false;
+    bool cancelled = false;
+    bool submitted = false;
+
+    void notify(bool wasCancelled) {
+      {
+        const std::lock_guard lk(m);
+        if (done) return;
+        done = true;
+        cancelled = wasCancelled;
+      }
+      cv.notify_one();
+    }
+  };
+
+  struct MapWait {
+    std::shared_ptr<WgpuDevice> self;
+    std::mutex m;
+    std::condition_variable cv;
+    bool done = false;
+    WGPUMapAsyncStatus status = WGPUMapAsyncStatus_Error;
+    std::string message;
+  };
+
+  std::shared_ptr<BatchGate> currentGate() const {
+    const std::lock_guard lock(gateMutex_);
+    return batchGate_;
+  }
+
+  std::string lostMessage() const {
+    const std::lock_guard lock(errorMutex_);
+    return lost_;
+  }
+
+  void discardUncaptured() {
+    const std::lock_guard lock(errorMutex_);
+    uncaptured_.clear();
+  }
+
+  // Error scopes are off while gated (RT-9.2 rule 4), so the uncaptured-error
+  // callback is the only report of a gated validation error. Returns and
+  // clears it.
+  std::string takeUncaptured() {
+    const std::lock_guard lock(errorMutex_);
+    return std::exchange(uncaptured_, std::string{});
+  }
+
+  // Waits on `cv` under `lk` until `done`. The live session's poll thread
+  // drives the callbacks that set `done` while `gate` is attached and
+  // accepting. After the session stops or the gate is detached, nothing else
+  // polls, so this thread polls the device itself.
+  template <typename Done>
+  void waitGated(const std::shared_ptr<BatchGate>& gate, std::unique_lock<std::mutex>& lk,
+                 std::condition_variable& cv, Done done) {
+    while (!cv.wait_for(lk, std::chrono::milliseconds(5), done)) {
+      if (currentGate() == gate && gate->accepting()) continue;
+      lk.unlock();
+      pollEvents();
+      lk.lock();
+    }
+  }
+
+  // Runs `queueOps` on the live render thread through `gate` and waits until
+  // the GPU finishes that submission (RT-9.2 rules 1-5). Never polls the
+  // device from the batch thread: the live prepare/poll thread drives
+  // wgpuQueueOnSubmittedWorkDone.
+  void submitThroughGate(const std::shared_ptr<BatchGate>& gate, std::function<void()> queueOps) {
+    struct CancelGuard {
+      std::shared_ptr<DoneState> state;
+      uintptr_t key = 0;
+      CancelGuard(std::shared_ptr<DoneState> s, uintptr_t k) : state(std::move(s)), key(k) {}
+      CancelGuard(const CancelGuard&) = delete;
+      CancelGuard& operator=(const CancelGuard&) = delete;
+      ~CancelGuard() {
+        if (!state || state->submitted) return;
+        {
+          const std::lock_guard lk(state->self->inFlightMutex_);
+          state->self->inFlightBatchStates_.erase(key);
+        }
+        state->notify(/*wasCancelled=*/true);
+      }
+    };
+
+    auto state = std::make_shared<DoneState>();
+    state->self = shared_from_this();
+    state->gate = gate;
+    state->ops = std::move(queueOps);
+    const auto key = reinterpret_cast<uintptr_t>(state.get());
+    {
+      const std::lock_guard lk(inFlightMutex_);
+      inFlightBatchStates_.emplace(key, state);
+    }
+    auto guard = std::make_shared<CancelGuard>(state, key);
+    WGPUQueue queue = queue_;
+
+    gate->submitBatch([queue, guard = std::move(guard)]() {
+      auto& st = *guard->state;
+      auto ops = std::move(st.ops);
+      ops();
+      st.submitted = true;
+      WGPUQueueWorkDoneCallbackInfo cb{
+          nullptr,
+          WGPUCallbackMode_AllowProcessEvents,
+          [](WGPUQueueWorkDoneStatus, WGPUStringView, void* ud1, void* ud2) {
+            auto* dev = static_cast<WgpuDevice*>(ud1);
+            std::shared_ptr<DoneState> doneState;
+            {
+              const std::lock_guard lk(dev->inFlightMutex_);
+              auto it = dev->inFlightBatchStates_.find(reinterpret_cast<uintptr_t>(ud2));
+              if (it != dev->inFlightBatchStates_.end()) {
+                doneState = std::move(it->second);
+                dev->inFlightBatchStates_.erase(it);
+              }
+            }
+            if (!doneState) return;
+            if (doneState->gate) {
+              doneState->gate->batchDone();
+            }
+            doneState->notify(/*wasCancelled=*/false);
+          },
+          st.self.get(),
+          &st,
+      };
+      wgpuQueueOnSubmittedWorkDone(queue, cb);
+    });
+
+    {
+      std::unique_lock lk(state->m);
+      waitGated(gate, lk, state->cv, [&state] { return state->done; });
+    }
+    if (state->cancelled) {
+      throw std::runtime_error("GPU batch gate closed before submission completed");
+    }
+    const std::string lost = lostMessage();
+    if (!lost.empty()) {
+      throw std::runtime_error("the GPU device was lost: " + lost);
+    }
+    const std::string uncaptured = takeUncaptured();
+    if (!uncaptured.empty()) {
+      throw std::runtime_error("WebGPU validation: " + uncaptured);
+    }
+  }
+
   struct Dispatch {
     bool compute = false;
     uint32_t x = 0, y = 0, z = 1;
+  };
+
+  struct PendingUniformWrite {
+    WGPUBuffer buffer = nullptr;
+    std::vector<uint8_t> data;
   };
 
   // Objects one run() creates, released after submission.
@@ -574,6 +865,10 @@ private:
     // native-rules #6: raw WGPUBindGroup handles released by hand in release()
     std::vector<WGPUBindGroup> bindGroups;
     std::vector<Tex> scratch;
+    // When gated by a live BatchGate, uniform writes are deferred until the
+    // render thread submits the command buffer (RT-9.2 rule 3).
+    bool deferQueueWrites = false;
+    std::vector<PendingUniformWrite> uniformWrites;
     void release() {
       for (auto b : buffers) {
         wgpuBufferDestroy(b);
@@ -588,6 +883,7 @@ private:
       buffers.clear();
       bindGroups.clear();
       scratch.clear();
+      uniformWrites.clear();
       encoder = nullptr;
     }
   };
@@ -606,7 +902,7 @@ private:
   // the kind of the pass that wrote `output` last ("compute" or "fragment").
   std::string encodeAndSubmit(const Catalog& catalog, const std::string& key, const Json& params,
                               const std::map<std::string, uint64_t>& inputIds, const Tex& output, double width,
-                              double height) {
+                              double height, std::unique_lock<std::recursive_mutex>& lock) {
     const Module& module = catalog.module(key);
     std::map<std::string, Tex> inputs;
     for (const auto& [name, id] : inputIds) {
@@ -630,10 +926,18 @@ private:
       }
     }
 
+    const auto gate = currentGate();
+    // An error reported before this run's encoding is not this run's.
+    if (gate) discardUncaptured();
     Encoding enc;
+    enc.deferQueueWrites = (gate != nullptr);
     WGPUCommandEncoderDescriptor ced = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
     enc.encoder = wgpuDeviceCreateCommandEncoder(device_, &ced);
-    wgpuDevicePushErrorScope(device_, WGPUErrorFilter_Validation);
+    // RT-9.2 rule 4 (F44): device-wide error scopes are global on the WGPUDevice
+    // and would interfere with concurrent live rendering; skip them while gated.
+    if (!gate) {
+      wgpuDevicePushErrorScope(device_, WGPUErrorFilter_Validation);
+    }
     std::string error;
     try {
       if (module.kind == "recipe") {
@@ -648,12 +952,39 @@ private:
       }
       WGPUCommandBufferDescriptor cbd = WGPU_COMMAND_BUFFER_DESCRIPTOR_INIT;
       WGPUCommandBuffer commands = wgpuCommandEncoderFinish(enc.encoder, &cbd);
-      wgpuQueueSubmit(queue_, 1, &commands);
-      wgpuCommandBufferRelease(commands);
+      if (gate) {
+        // wgpu-native aborts the process when a submitted command buffer is
+        // invalid, so an encoding error must stop the run before submission.
+        const std::string encodeError = takeUncaptured();
+        if (!encodeError.empty()) {
+          wgpuCommandBufferRelease(commands);
+          throw std::runtime_error("WebGPU validation: " + encodeError);
+        }
+        auto writes = std::move(enc.uniformWrites);
+        WGPUQueue queue = queue_;
+        lock.unlock();
+        try {
+          submitThroughGate(gate, [queue, writes = std::move(writes), commands]() {
+            for (const auto& w : writes) {
+              wgpuQueueWriteBuffer(queue, w.buffer, 0, w.data.data(), w.data.size());
+            }
+            wgpuQueueSubmit(queue, 1, &commands);
+          });
+        } catch (...) {
+          wgpuCommandBufferRelease(commands);
+          lock.lock();
+          throw;
+        }
+        wgpuCommandBufferRelease(commands);
+        lock.lock();
+      } else {
+        wgpuQueueSubmit(queue_, 1, &commands);
+        wgpuCommandBufferRelease(commands);
+      }
     } catch (const std::exception& e) {
       error = e.what();
     }
-    const std::string scopeError = popErrorScope();
+    const std::string scopeError = gate ? std::string{} : popErrorScope();
     enc.release();
     if (error.empty()) error = scopeError;
     if (!error.empty()) throw std::runtime_error(key + ": " + error);
@@ -733,13 +1064,17 @@ private:
     dd.label = {"nodetool-graph-runner", WGPU_STRLEN};
     dd.uncapturedErrorCallbackInfo.callback = [](WGPUDevice const*, WGPUErrorType, WGPUStringView message,
                                                  void* ud, void*) {
-      static_cast<WgpuDevice*>(ud)->uncaptured_ = text(message);
+      auto* dev = static_cast<WgpuDevice*>(ud);
+      const std::lock_guard lk(dev->errorMutex_);
+      dev->uncaptured_ = text(message);
     };
     dd.uncapturedErrorCallbackInfo.userdata1 = this;
     dd.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowProcessEvents;
     dd.deviceLostCallbackInfo.callback = [](WGPUDevice const*, WGPUDeviceLostReason, WGPUStringView message,
                                             void* ud, void*) {
-      static_cast<WgpuDevice*>(ud)->lost_ = text(message);
+      auto* dev = static_cast<WgpuDevice*>(ud);
+      const std::lock_guard lk(dev->errorMutex_);
+      dev->lost_ = text(message);
     };
     dd.deviceLostCallbackInfo.userdata1 = this;
     struct DeviceState {
@@ -811,10 +1146,13 @@ private:
     cb.userdata1 = &state;
     wgpuDevicePopErrorScope(device_, cb);
     while (!state.done) wgpuInstanceProcessEvents(instance_);
-    if (state.message.empty() && !lost_.empty()) state.message = "the GPU device was lost: " + lost_;
-    // An error outside the validation scope (out of memory, internal).
-    if (state.message.empty() && !uncaptured_.empty()) state.message = uncaptured_;
-    uncaptured_.clear();
+    {
+      const std::lock_guard lk(errorMutex_);
+      if (state.message.empty() && !lost_.empty()) state.message = "the GPU device was lost: " + lost_;
+      // An error outside the validation scope (out of memory, internal).
+      if (state.message.empty() && !uncaptured_.empty()) state.message = uncaptured_;
+      uncaptured_.clear();
+    }
     return state.message;
   }
 
@@ -1008,7 +1346,11 @@ private:
       bd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
       uniform = wgpuDeviceCreateBuffer(device_, &bd);
       enc.buffers.push_back(uniform);
-      wgpuQueueWriteBuffer(queue_, uniform, 0, data.data(), data.size());
+      if (enc.deferQueueWrites) {
+        enc.uniformWrites.push_back({uniform, std::move(data)});
+      } else {
+        wgpuQueueWriteBuffer(queue_, uniform, 0, data.data(), data.size());
+      }
     }
 
     std::vector<WGPUBindGroupEntry> entries;
@@ -1161,6 +1503,18 @@ private:
   }
 
   mutable std::recursive_mutex mutex_;
+  // Held for the whole of upload(), run(), runInto() and read(), and taken
+  // before `mutex_`. Those methods release `mutex_` while their unit waits in
+  // a BatchGate, and `uncaptured_` is the only validation report while gated.
+  // Without this, a second gated call would clear or take the report of the
+  // first one's encoding or submission.
+  std::mutex gatedMutex_;
+  mutable std::mutex gateMutex_;
+  std::shared_ptr<BatchGate> batchGate_;
+  mutable std::mutex errorMutex_;
+  std::mutex inFlightMutex_;
+  std::unordered_map<uintptr_t, std::shared_ptr<DoneState>> inFlightBatchStates_;
+  std::unordered_map<uintptr_t, std::shared_ptr<MapWait>> inFlightMapWaits_;
   // native-rules #6: raw WGPU instance, adapter, device and queue are never released
   WGPUInstance instance_ = nullptr;
   WGPUAdapter adapter_ = nullptr;

@@ -13,7 +13,7 @@ const send = jest.fn();
 jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
   globalWebSocketManager: {
     ensureConnection: jest.fn().mockResolvedValue(undefined),
-    send: (...args: unknown[]) => send(...(args as [])),
+    send: (...args: unknown[]) => send(...args),
     subscribe: jest.fn().mockReturnValue(() => {})
   }
 }));
@@ -66,6 +66,8 @@ import {
 } from "@nodetool-ai/protocol";
 import type { Entity, Scene, Shot } from "@nodetool-ai/protocol";
 import { mediaEditGenerateMediaData } from "@nodetool-ai/timeline";
+import type { ImageModelValue, VideoModelValue } from "../../../stores/ApiTypes";
+import { stub } from "../../../test-utils/doubles";
 
 const BOARD = "board-sf";
 const shot: Shot = {
@@ -199,13 +201,10 @@ describe("production clip generation", () => {
     });
 
     expect(send).toHaveBeenCalledTimes(3);
-    const frames = send.mock.calls.map(
-      (call) =>
-        call[0] as {
-          request_id: string;
-          data: Record<string, unknown>;
-        }
-    );
+    const frames: Array<{
+      request_id: string;
+      data: Record<string, unknown>;
+    }> = send.mock.calls.map((call) => call[0]);
     expect(new Set(frames.map((frame) => frame.request_id)).size).toBe(3);
     const quotedPlan = compileRenderBatchRequestPlan({
       shots: [productionShot],
@@ -372,19 +371,17 @@ it("keeps an active ordinary render when an invalid revise arrives", async () =>
 });
 
 describe("keyframe prompt composition", () => {
-  const stillModel = {
+  const stillModel = stub<ImageModelValue>({
     type: "image_model",
     id: "model-1",
     provider: "prov",
     name: "Still Model",
     path: ""
-  } as unknown as import("../../../stores/ApiTypes").ImageModelValue;
+  });
 
   /** The `data` payload of the first generate_media send. */
   const sentData = (): Record<string, unknown> => {
-    const frame = send.mock.calls[0][0] as {
-      data?: Record<string, unknown>;
-    };
+    const frame: { data?: Record<string, unknown> } = send.mock.calls[0][0];
     return frame.data ?? {};
   };
 
@@ -512,9 +509,7 @@ describe("clip generation on a script-linked board", () => {
 
   /** The `data` payload of the first generate_media send. */
   const sentData = (): Record<string, unknown> => {
-    const frame = send.mock.calls[0][0] as {
-      data?: Record<string, unknown>;
-    };
+    const frame: { data?: Record<string, unknown> } = send.mock.calls[0][0];
     return frame.data ?? {};
   };
 
@@ -561,13 +556,12 @@ describe("clip generation on a script-linked board", () => {
     });
   });
 
-  const videoModel = {
+  const videoModel = stub<VideoModelValue>({
     type: "video_model",
     id: "vid-1",
     provider: "vprov",
-    name: "Clip Model",
-    path: null
-  } as unknown as import("../../../stores/ApiTypes").VideoModelValue;
+    name: "Clip Model"
+  });
 
   it("sends the keyframe as the image-to-video source with every param", async () => {
     seedBoard(null);
@@ -902,7 +896,7 @@ describe("clip generation on a script-linked board", () => {
         type: "rpc_response",
         request_id: job!.jobId,
         result: { asset_ids: ["candidate"] }
-      } as never
+      }
     );
 
     const landed = useStoryboardStore
@@ -1008,7 +1002,7 @@ describe("clip generation on a script-linked board", () => {
         type: "rpc_response",
         request_id: job!.jobId,
         error: { code: "PROVIDER_ERROR", message: "provider unavailable" }
-      } as never
+      }
     );
 
     expect(
@@ -1066,7 +1060,7 @@ describe("clip generation on a script-linked board", () => {
         type: "rpc_response",
         request_id: originalJob!.jobId,
         error: { code: "PROVIDER_ERROR", message: "provider unavailable" }
-      } as never
+      }
     );
     useStoryboardStore.getState().updateShot(LINKED, revised.id, {
       clip: {
@@ -1260,7 +1254,7 @@ describe("prompts come from the shared shot-prompt module", () => {
   };
 
   const promptSent = (): string => {
-    const frame = send.mock.calls[0][0] as { data?: { prompt?: unknown } };
+    const frame: { data?: { prompt?: unknown } } = send.mock.calls[0][0];
     return String(frame.data?.prompt ?? "");
   };
 
@@ -1362,12 +1356,15 @@ describe("render record context", () => {
       clip: { type: "video", asset_id: "clip-1", uri: "asset://clip-1" }
     };
     useStoryboardStore.getState().upsertShot(BOARD, revisable);
-    useStoryboardStore.getState().setVideoModel(BOARD, {
-      type: "video_model",
-      id: "revision-model",
-      provider: "vprov",
-      name: "Revision model"
-    } as unknown as import("../../../stores/ApiTypes").VideoModelValue);
+    useStoryboardStore.getState().setVideoModel(
+      BOARD,
+      stub<VideoModelValue>({
+        type: "video_model",
+        id: "revision-model",
+        provider: "vprov",
+        name: "Revision model"
+      })
+    );
     mockVideoModels.push({
       id: "revision-model",
       provider: "vprov",
@@ -1421,7 +1418,8 @@ describe("still variants", () => {
     if (!call) {
       throw new Error("Nothing was sent.");
     }
-    return call[0] as { request_id: string; data: Record<string, unknown> };
+    const frame: { request_id: string; data: Record<string, unknown> } = call[0];
+    return frame;
   };
   const sentData = (): Record<string, unknown> => lastSent().data;
 
@@ -1507,7 +1505,7 @@ describe("still variants", () => {
           type: "rpc_response",
           request_id: requestId,
           result: { asset_ids: ["upscaled-1"] }
-        } as never
+        }
       );
     });
 

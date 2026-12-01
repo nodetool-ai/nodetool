@@ -355,6 +355,12 @@ interface GeminiFailureSummary {
   readonly message: string | null;
 }
 
+function httpStatusOrNull(value: unknown): number | null {
+  const isStatus =
+    isNumber(value) && Number.isInteger(value) && value >= 100 && value <= 599;
+  return isStatus ? value : null;
+}
+
 /**
  * Gemini wraps JSON failures in a plain Error (`Gemini API error 429: …`), so
  * the shared status helper cannot see the status when the wrapper says
@@ -375,28 +381,15 @@ function geminiFailureSummary(
     return null;
   }
 
-  const wrapperStatus = Number(wrapper[1]);
-  let status = wrapperStatus >= 100 && wrapperStatus <= 599 ? wrapperStatus : null;
+  let status = httpStatusOrNull(Number(wrapper[1]));
   let message = wrapper[2].trim();
   try {
     const parsed: unknown = JSON.parse(wrapper[2]);
     if (isObjectLike(parsed)) {
-      const root = parsed;
-      const nested = isObjectLike(root.error) ? root.error : root;
-      if (isObjectLike(nested)) {
-        const code = nested.code;
-        if (
-          status === null &&
-          isNumber(code) &&
-          Number.isInteger(code) &&
-          code >= 100 &&
-          code <= 599
-        ) {
-          status = code;
-        }
-        if (isString(nested.message)) {
-          message = nested.message;
-        }
+      const nested = isObjectLike(parsed.error) ? parsed.error : parsed;
+      status ??= httpStatusOrNull(nested.code);
+      if (isString(nested.message)) {
+        message = nested.message;
       }
     }
   } catch {
@@ -445,6 +438,7 @@ function providerFailureMessage(
   const groq = groqRequestFailureMessage(error);
   const status = httpStatusFromError(error) ?? gemini?.status ?? null;
   const statusCode = status ?? undefined;
+  const statusErrorType = status === null ? "error" : "http_status_error";
   const rawMessage = groq ?? gemini?.message ?? safeClientErrorText(error);
 
   const body = isObjectLike(error) ? (error.body ?? error.response) : undefined;
@@ -455,13 +449,14 @@ function providerFailureMessage(
       ? safeClientErrorText(bodyError.message)
       : null;
   const bodyMessage = bodyText === GENERIC_CHAT_ERROR ? null : bodyText;
+  const detailText = bodyMessage ?? rawMessage;
 
   if (
     providerId.toLowerCase() === "openai" &&
-    /\borganization must be verified\b/i.test(bodyMessage ?? rawMessage)
+    /\borganization must be verified\b/i.test(detailText)
   ) {
     return {
-      errorType: status === null ? "error" : "http_status_error",
+      errorType: statusErrorType,
       message: "This model requires a verified OpenAI organization. Verify your provider organization or choose a model your account can access.",
       statusCode
     };
@@ -472,10 +467,10 @@ function providerFailureMessage(
     isObjectLike(bodyError) && isString(bodyError.code) ? bodyError.code : null;
   if (
     bodyCode === "insufficient_quota" ||
-    CREDITS_EXHAUSTED.test(bodyMessage ?? rawMessage)
+    CREDITS_EXHAUSTED.test(detailText)
   ) {
     return {
-      errorType: status === null ? "error" : "http_status_error",
+      errorType: statusErrorType,
       message: `The ${providerId} account behind this model has no credits left. Add credits to that ${providerId} account, or choose a model from another provider.`,
       statusCode
     };
@@ -510,7 +505,7 @@ function providerFailureMessage(
   // OpenRouter-backed routes (fal_ai, openrouter) answer a text-only model
   // sent an image with 404 "No endpoints found that support image input",
   // which the status class below would report as a missing model.
-  if (/\bimage input\b/i.test(bodyMessage ?? rawMessage)) {
+  if (/\bimage input\b/i.test(detailText)) {
     return {
       errorType: "http_status_error",
       message: `Model ${modelName} on ${providerId} does not accept images. Remove the image or choose a model that supports image input.`,
@@ -525,7 +520,7 @@ function providerFailureMessage(
   } else if (gemini?.kind === "tools") {
     message = `Model ${modelName} does not support the requested tools on ${providerId}. Choose a model with tool support or disable tools.`;
   } else if (status === 400) {
-    message = `Bad request: ${groq ?? bodyMessage ?? rawMessage}`;
+    message = `Bad request: ${groq ?? detailText}`;
   } else if (status === 401) {
     message = "Authentication failed: Invalid API key or token";
   } else if (status === 402) {
@@ -536,12 +531,11 @@ function providerFailureMessage(
   } else if (status === 404) {
     message = `Model ${modelName} was not found or is unavailable on ${providerId}. Choose another model or check account access.`;
   } else if (status === 413) {
-    const bodyDetail = bodyMessage ?? rawMessage;
     message =
       groq ??
-      (bodyDetail === GENERIC_CHAT_ERROR
+      (detailText === GENERIC_CHAT_ERROR
         ? "Request is too large for the provider. Shorten the conversation or remove some attachments and try again."
-        : `Request is too large for the provider (${bodyDetail}). Shorten the conversation or remove some attachments and try again.`);
+        : `Request is too large for the provider (${detailText}). Shorten the conversation or remove some attachments and try again.`);
   } else if (status === 429) {
     message =
       groq ??

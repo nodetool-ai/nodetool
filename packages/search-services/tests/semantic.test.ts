@@ -14,6 +14,8 @@ import { SqliteVecProvider, isManagedCollection } from "@nodetool-ai/vectorstore
 import {
   acquireSearchLease,
   EMBED_BUDGET_LEASE,
+  EMBED_CHUNK_ATTEMPTS,
+  EMBED_TEXT_MAX_CHARS,
   fuseRankings,
   releaseSearchLease,
   libraryCollections,
@@ -343,6 +345,74 @@ describe.each(dialects)("library search by meaning on %s", (_name, init) => {
     expect(moved.hits.map((hit) => hit.resourceId)).toEqual([dog.id]);
   });
 
+  it("does not embed unchanged text again when an item is saved", async () => {
+    await init();
+    const calls: string[][] = [];
+    setLibraryEmbedder(fakeEmbedder(calls));
+    const { dog } = await seed();
+    const space = embeddingSpace("fake", "concepts-v1");
+    await runEmbedPass();
+    calls.length = 0;
+
+    // A favorite toggle changes the source version and none of the text.
+    dog.favorite = true;
+    await dog.save();
+    await reconcileLibraryIndex();
+    await runIndexerPass();
+    expect(await unembeddedChunkCount(USER, space)).toBe(0);
+    await runEmbedPass();
+    expect(calls).toEqual([]);
+    const found = await searchLibrary({ userId: USER, query: "hound" });
+    expect(found.hits.map((hit) => hit.resourceId)).toEqual([dog.id]);
+  });
+
+  it("embeds only the passages a document save changed", async () => {
+    await init();
+    const calls: string[][] = [];
+    setLibraryEmbedder(fakeEmbedder(calls));
+    const paragraph = (word: string) => `${word} `.repeat(120).trim();
+    files.set("notes.txt", [paragraph("alpha"), paragraph("bravo"), paragraph("charlie")].join("\n\n"));
+    const notes = await Asset.create({ user_id: USER, name: "notes.txt", content_type: "text/plain" });
+    stopLibraryIndexWrites();
+    await reconcileLibraryIndex();
+    await runIndexerPass();
+    await runEmbedPass();
+    const bodyBefore = calls.flat().filter((text) => text !== "notes.txt");
+    expect(bodyBefore.length).toBeGreaterThanOrEqual(3);
+    calls.length = 0;
+
+    files.set("notes.txt", [paragraph("alpha"), paragraph("bravo"), paragraph("delta")].join("\n\n"));
+    notes.size = 1;
+    await notes.save();
+    await reconcileLibraryIndex();
+    await runIndexerPass();
+    await runEmbedPass();
+    const sent = calls.flat();
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.length).toBeLessThan(bodyBefore.length);
+    expect(sent.every((text) => text.includes("delta"))).toBe(true);
+    expect(await unembeddedChunkCount(USER, embeddingSpace("fake", "concepts-v1"))).toBe(0);
+  });
+
+  it("embeds an item's chunks again when it is renamed, because the title is part of each", async () => {
+    await init();
+    const calls: string[][] = [];
+    setLibraryEmbedder(fakeEmbedder(calls));
+    const { dog } = await seed();
+    await runEmbedPass();
+    calls.length = 0;
+
+    files.set("stroll.txt", files.get("walk.txt")!);
+    dog.name = "stroll.txt";
+    await dog.save();
+    await reconcileLibraryIndex();
+    await runIndexerPass();
+    await runEmbedPass();
+    const sent = calls.flat();
+    expect(sent).toContain("stroll.txt");
+    expect(sent.some((text) => text.startsWith("stroll.txt\n\n") && text.includes("puppy"))).toBe(true);
+  });
+
   it("removes the vectors of a project once it is excluded", async () => {
     await init();
     setLibraryEmbedder(fakeEmbedder([]));
@@ -384,6 +454,80 @@ describe.each(dialects)("library search by meaning on %s", (_name, init) => {
     expect(await unembeddedChunkCount(USER, space)).toBe(0);
     expect(await unembeddedChunkCount("owner-without-key", space)).toBeGreaterThan(0);
     // No claim is left behind on the failed owner's item.
+    const held = await getPortableDb().select().from(searchItems).where(isNotNull(searchItems.lease_owner));
+    expect(held).toEqual([]);
+  });
+
+  it("sends the model no more than the capped length of a long metadata chunk", async () => {
+    await init();
+    const calls: string[][] = [];
+    setLibraryEmbedder(fakeEmbedder(calls));
+    files.set("long.txt", "short body");
+    await Asset.create({
+      user_id: USER,
+      name: "long.txt",
+      content_type: "text/plain",
+      metadata: { description: "mountain ".repeat(5000) }
+    });
+    stopLibraryIndexWrites();
+    await reconcileLibraryIndex();
+    await runIndexerPass();
+
+    await runEmbedPass();
+    const sent = calls.flat();
+    expect(sent.some((text) => text.length === EMBED_TEXT_MAX_CHARS)).toBe(true);
+    expect(Math.max(...sent.map((text) => text.length))).toBe(EMBED_TEXT_MAX_CHARS);
+    expect(await unembeddedChunkCount(USER, embeddingSpace("fake", "concepts-v1"))).toBe(0);
+  });
+
+  it("embeds the rest of a batch when the model refuses one chunk, then sets that chunk aside", async () => {
+    await init();
+    const working = fakeEmbedder([]);
+    setLibraryEmbedder(working);
+    await seed();
+    await runEmbedPass();
+
+    // A model change: every chunk needs a vector in the new space, and the
+    // new model refuses any call that holds the refused text.
+    process.env.NODETOOL_SEARCH_EMBEDDING_MODEL = "concepts-v2";
+    const calls: string[][] = [];
+    setLibraryEmbedder({
+      async embed(texts, space, userId) {
+        calls.push(texts);
+        if (texts.some((text) => text.includes("REFUSED"))) throw new Error("Input too long for the model.");
+        return working.embed(texts, space, userId);
+      }
+    });
+    // The refused item is the newest, so its chunks lead every batch.
+    files.set("refused.txt", "plain body");
+    await Asset.create({
+      user_id: USER,
+      name: "refused.txt",
+      content_type: "text/plain",
+      metadata: { description: "REFUSED text the model rejects" }
+    });
+    await reconcileLibraryIndex();
+    await runIndexerPass();
+
+    const space = embeddingSpace("fake", "concepts-v2");
+    const first = await runEmbedPass();
+    expect(first.embedded).toBeGreaterThan(0);
+    expect(first.failed).toBeUndefined();
+    expect(first.parked).toBeUndefined();
+    expect(await unembeddedChunkCount(USER, space)).toBe(1);
+    // The old space still answers while a chunk is outstanding.
+    expect((await libraryCollections(USER)).map((c) => c.space.id).sort()).toEqual([
+      "fake:concepts-v1",
+      "fake:concepts-v2"
+    ]);
+
+    let last = first;
+    for (let attempt = 1; attempt < EMBED_CHUNK_ATTEMPTS; attempt += 1) {
+      last = await runEmbedPass();
+    }
+    expect(last.parked).toBe(1);
+    expect(await unembeddedChunkCount(USER, space)).toBe(0);
+    expect((await libraryCollections(USER)).map((c) => c.space.id)).toEqual(["fake:concepts-v2"]);
     const held = await getPortableDb().select().from(searchItems).where(isNotNull(searchItems.lease_owner));
     expect(held).toEqual([]);
   });

@@ -161,6 +161,10 @@ bool PlaybackDevice::start() {
     return m_impl->deviceReady && ma_device_start(&m_impl->device) == MA_SUCCESS;
 }
 
+bool PlaybackDevice::stop() {
+    return m_impl->deviceReady && ma_device_stop(&m_impl->device) == MA_SUCCESS;
+}
+
 void PlaybackDevice::close() {
     m_impl->close();
 }

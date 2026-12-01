@@ -371,6 +371,8 @@ export type { CodeActExecutorOptions } from "./codeact/codeact-executor.js";
 export { buildCodeActSystemPrompt } from "./codeact/prompt.js";
 export {
   MCP_GUEST_CONTRACT,
+  MCP_LOCAL_WORKFLOW_SECTION,
+  MCP_SERVER_INSTRUCTIONS,
   MCP_SANDBOX_ACTION_SNIPPET,
   MCP_SANDBOX_ASSET_SNIPPET,
   MCP_SANDBOX_PROBE_SNIPPET,
@@ -535,6 +537,22 @@ export type {
   GraphRunOutput
 } from "./evals/graph-e2e-eval.js";
 export { GRAPH_E2E_EVAL_CASES } from "./evals/graph-e2e-cases.js";
+export {
+  GRAPH_EXAMPLE_EVAL_CASES,
+  heldOutExampleKeys
+} from "./evals/graph-examples.js";
+export type { GraphExampleEvalCase } from "./evals/graph-examples.js";
+export {
+  AuthoringMetricsRecorder,
+  summarizeAuthoringMetrics,
+  formatAuthoringMetricsLine,
+  formatAuthoringMetricsMarkdown
+} from "./evals/authoring-metrics.js";
+export type {
+  AuthoringMetrics,
+  AuthoringMetricsSummary,
+  AuthoringMetricsRow
+} from "./evals/authoring-metrics.js";
 export {
   judgeGoalAchievement,
   parseJudgeVerdict,
@@ -734,6 +752,11 @@ export {
   MEMORY_TOOL_LOOP_CASES
 } from "./evals/surfaces/memory.js";
 export type { MemoryBridgeFinalState } from "./evals/surfaces/memory.js";
+export {
+  createTextDocumentsToolBridge,
+  TEXT_DOCUMENTS_TOOL_LOOP_CASES
+} from "./evals/surfaces/text-documents.js";
+export type { TextDocumentsFinalState } from "./evals/surfaces/text-documents.js";
 export {
   createCreativePipelineBridge,
   CREATIVE_PIPELINE_TOOL_LOOP_CASES,
@@ -1069,3 +1092,22 @@ export type {
 export { nativeCapabilityTool } from "./capabilities/lazy-tool.js";
 
 export { GAME_TOOL_LOOP_CASES, createGameToolBridge, GAME_3D_TOOL_LOOP_CASES, createGame3DToolBridge } from "./evals/surfaces/game.js";
+
+// Example retrieval for graph authoring (`search_examples`)
+export {
+  ExampleSearchIndex,
+  exampleDocumentFromWorkflow,
+  exampleIndexFor,
+  exampleKey,
+  loadExampleDocuments,
+  renderExampleHit,
+  catalogWithout,
+  tokenize as tokenizeExampleText,
+  MAX_EXAMPLE_DSL_CHARS
+} from "./examples/example-search.js";
+export type {
+  ExampleDocument,
+  ExampleSearchHit,
+  ExampleSearchOptions,
+  RenderedExample
+} from "./examples/example-search.js";

@@ -934,9 +934,13 @@ export class CommandRouter {
           provider,
           model,
           messages,
-          maxTokens: isNumber(data.max_tokens)
-            ? (data.max_tokens as number)
-            : undefined,
+          // The command schema admits only a positive integer. The spend
+          // estimate multiplies by this value, so it is narrowed here too.
+          maxTokens:
+            Number.isSafeInteger(data.max_tokens) &&
+            (data.max_tokens as number) > 0
+              ? (data.max_tokens as number)
+              : undefined,
           schema,
           schemaName: isString(data.schema_name)
             ? (data.schema_name as string)

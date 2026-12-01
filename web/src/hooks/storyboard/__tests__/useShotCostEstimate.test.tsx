@@ -54,7 +54,7 @@ describe("useShotCostEstimate", () => {
       useStoryboardStore.getState().setVideoModel(BOARD, {
         type: "video_model",
         id: "pixverse/720p",
-        provider: "fal_ai" as never,
+        provider: "fal_ai",
         name: "Pixverse"
       });
     });
@@ -92,7 +92,7 @@ describe("useShotCostEstimate", () => {
       useStoryboardStore.getState().setVideoModel(BOARD, {
         type: "video_model",
         id: "unknown/model",
-        provider: "fal_ai" as never,
+        provider: "fal_ai",
         name: "Unknown"
       });
     });
@@ -129,7 +129,7 @@ describe("useShotCostEstimate", () => {
       useStoryboardStore.getState().setVideoModel(BOARD, {
         type: "video_model",
         id: "credit/model",
-        provider: "fal_ai" as never,
+        provider: "fal_ai",
         name: "Credits"
       });
     });
@@ -161,14 +161,14 @@ describe("useShotCostEstimate", () => {
       useStoryboardStore.getState().setImageModel(BOARD, {
         type: "image_model",
         id: "img/model",
-        provider: "fal_ai" as never,
+        provider: "fal_ai",
         name: "Image",
         path: ""
       });
       useStoryboardStore.getState().setVideoModel(BOARD, {
         type: "video_model",
         id: "vid/model",
-        provider: "fal_ai" as never,
+        provider: "fal_ai",
         name: "Video"
       });
     });
@@ -197,14 +197,14 @@ describe("useShotCostEstimate", () => {
       useStoryboardStore.getState().setImageModel(BOARD, {
         type: "image_model",
         id: "img/model",
-        provider: "fal_ai" as never,
+        provider: "fal_ai",
         name: "Image",
         path: ""
       });
       useStoryboardStore.getState().setVideoModel(BOARD, {
         type: "video_model",
         id: "vid/model",
-        provider: "fal_ai" as never,
+        provider: "fal_ai",
         name: "Video"
       });
     });
@@ -230,7 +230,7 @@ describe("useShotCostEstimate", () => {
       useStoryboardStore.getState().setVideoModel(BOARD, {
         type: "video_model",
         id: "vid/model",
-        provider: "fal_ai" as never,
+        provider: "fal_ai",
         name: "Video"
       });
     });
@@ -258,7 +258,7 @@ describe("useShotCostEstimate", () => {
       useStoryboardStore.getState().setVideoModel(BOARD, {
         type: "video_model",
         id: "vid/model",
-        provider: "fal_ai" as never,
+        provider: "fal_ai",
         name: "Video"
       });
     });

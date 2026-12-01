@@ -11,6 +11,7 @@
 
 import {
   applyContentCardBody,
+  assetKindOf,
   BaseNode,
   classifyFields,
   classNameToTitle,
@@ -930,6 +931,9 @@ export function createAtlasNodeClass(spec: AtlasManifestEntry): NodeClass {
     if (field.min !== undefined) propOptions.min = field.min;
     if (field.max !== undefined) propOptions.max = field.max;
     if (field.required) propOptions.required = true;
+    // Manifest fields say whether they are required. Without an explicit
+    // `required: false`, node-sdk derives an empty media input as required.
+    else if (assetKindOf(field.type) !== null) propOptions.required = false;
 
     registerDeclaredProperty(AtlasNodeClass, field.name, propOptions);
   }

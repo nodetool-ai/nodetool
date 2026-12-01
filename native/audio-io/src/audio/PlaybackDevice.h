@@ -5,13 +5,17 @@
 // its miniaudio context and device and releases both in `close()` or in the
 // destructor.
 //
-// Thread affinity: `open`, `start` and `close` run on one control thread.
-// Accessors and `outputLatency` may run on a non-realtime worker while the
-// device is open. The owner joins that worker before `close`. The render callback runs on the
+// Thread affinity: `open`, `start`, `stop` and `close` run on one control
+// thread. Accessors and `outputLatency` may run on a non-realtime worker while
+// the device is open; the owner joins that worker before `close`. The render
+// callback runs on the
 // device's realtime thread and must not lock, allocate or block. The
-// notification callback runs on a miniaudio or backend thread. Both callbacks
-// receive the `user` pointer of `Callbacks`, which must outlive the device:
-// `close()` returns only after the device has stopped calling them.
+// notification callback runs on a miniaudio or backend thread, and may call
+// `outputLatency` to read the facts of the device a reroute selected. Both
+// callbacks receive the `user` pointer of `Callbacks`, which must outlive the
+// device: `close()` returns only after the device has stopped calling them.
+// The backend can deliver a notification while `open` still runs, before the
+// caller holds the returned device.
 
 #include "audio/OutputLatency.h"
 
@@ -60,6 +64,9 @@ public:
     PlaybackDevice& operator=(const PlaybackDevice&) = delete;
 
     bool start();
+    // Stops the callbacks and keeps the device, so `start` can resume it.
+    // The backend reports `Stopped`, as it does when the device stops on its own.
+    bool stop();
     // Stops the device and releases it, then the context. Idempotent.
     void close();
 

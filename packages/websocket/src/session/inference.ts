@@ -42,10 +42,10 @@ import type {
 
 import { admitSpend, releaseSpend, reserveSpend } from "../credit-gate.js";
 import { admitQuota, type QuotaNeed } from "../quota-gate.js";
-import { retrieveAssetBytes } from "../lib/asset-paths.js";
+import { retrieveAssetBytes } from "@nodetool-ai/asset-services/asset-paths";
 import { trimVideoWindow } from "../lib/media.js";
 import { resolveImageSize } from "../lib/media-size.js";
-import { getAssetAdapter } from "../lib/storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { isFiniteNumber, isRecord, isString } from "../lib/wire-values.js";
 import type { ClientSession } from "./client-session.js";
 import {

@@ -29,6 +29,9 @@
       "path": "../cli-common"
     },
     {
+      "path": "../config"
+    },
+    {
       "path": "../core-nodes"
     },
     {

@@ -15,7 +15,8 @@
     "test:mutation": "node ../mutator/dist/cli.js --root ../.. --test-command \"npx --no-install vitest related --run --passWithNoTests --config vitest.mutation.config.ts {file}\" --coverage-command \"npx --no-install vitest run --config vitest.mutation.config.ts --coverage.enabled=true --coverage.provider=v8 --coverage.reporter=json --coverage.reportsDirectory=coverage\" src/utils/json-parser.ts src/utils/remove-base64-images.ts src/utils/wrap-generators-parallel.ts src/tools/tool-permissions.ts src/tools/control-tool.ts",
     "test:mutation:stryker": "stryker run",
     "lint": "node ../../scripts/run-tsc.mjs --noEmit",
-    "bench:sandbox": "tsx bench/sandbox-boundary.ts"
+    "bench:sandbox": "tsx bench/sandbox-boundary.ts",
+    "generate:graph-example-cases": "tsx scripts/generate-graph-example-cases.ts"
   },
   "dependencies": {
     "@jitl/quickjs-ng-wasmfile-release-sync": "^0.31.0",
@@ -63,7 +64,8 @@
     "turndown": "^7.2.2",
     "@nodetool-ai/presets": "*",
     "@nodetool-ai/pack-core": "*",
-    "zod": "^4.4.3"
+    "zod": "^4.4.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2"
   },
   "devDependencies": {
     "@llamaindex/liteparse": "^1.5.2",
@@ -81,7 +83,6 @@
     "pdf-lib": "^1.17.1",
     "pdf-parse": "^2.4.5",
     "tesseract.js": "^7.0.0",
-    "typescript": "npm:@typescript/typescript6@6.0.2",
     "vitest": "^5.0.1",
     "@napi-rs/canvas": "^0.1.65",
     "@mediabunny/server": "1.54.0"

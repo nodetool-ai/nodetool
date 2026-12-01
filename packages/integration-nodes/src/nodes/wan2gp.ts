@@ -14,6 +14,7 @@ import {
   Wan2GPClient,
   loadMediaRefBytes,
   markWan2GPModelAvailable,
+  readCredentialEnv,
   withWan2GPClient,
   wan2gpAudioFilename,
   wan2gpImageFilename,
@@ -165,7 +166,7 @@ function outputRef(kind: OutputKind, data: Uint8Array, filename: string | undefi
 
 /** The WAN2GP_MCP_TOKEN secret, then the run's environment. Empty when unset. */
 export async function resolveWan2GPToken(context?: ProcessingContext): Promise<string> {
-  const token = context ? await context.getSecret("WAN2GP_MCP_TOKEN") : process.env["WAN2GP_MCP_TOKEN"];
+  const token = context ? await context.getSecret("WAN2GP_MCP_TOKEN") : readCredentialEnv("WAN2GP_MCP_TOKEN");
   return token?.trim() ?? "";
 }
 

@@ -30,7 +30,12 @@ import type {
   ImageToVideoParams,
   LanguageModel,
   Message,
+  MusicCoverParams,
+  MusicExtendParams,
+  MusicInpaintParams,
   MusicModel,
+  MusicSourceParams,
+  MusicTask,
   ProviderStreamItem,
   TextToImageParams,
   TextToMusicParams,
@@ -74,6 +79,7 @@ import {
   uploadKieMedia
 } from "./kie-endpoint.js";
 import { sniffAudioMime } from "./audio-mime.js";
+import { probeDurationSec } from "../media/probe.js";
 import { detectImageMime, extForImageMime } from "./image-mime.js";
 import { sniffMediaMime } from "./media-mime.js";
 import { OpenAIProvider } from "./openai-provider.js";
@@ -89,6 +95,25 @@ import {
 } from "./responses-api.js";
 
 const log = createLogger("nodetool.runtime.providers.kie");
+
+/**
+ * Suno endpoints that edit an uploaded song, by KIE model id, and the music
+ * task each performs. Their fields come from the KIE manifest
+ * (`kie-codegen/src/configs/audio.ts`, read from docs.kie.ai).
+ */
+const KIE_MUSIC_EDIT_MODELS: Readonly<Record<string, MusicTask>> = {
+  "upload-and-cover-audio": "music_cover",
+  "upload-and-extend-audio": "music_extend",
+  "add-vocals": "music_inpaint",
+  "add-instrumental": "music_inpaint"
+};
+
+const KIE_MUSIC_EDIT_NAMES: Readonly<Record<string, string>> = {
+  "upload-and-cover-audio": "Suno Cover (upload)",
+  "upload-and-extend-audio": "Suno Extend (upload)",
+  "add-vocals": "Suno Add Vocals",
+  "add-instrumental": "Suno Add Instrumental"
+};
 
 export { kieEnvelopeError } from "./kie-endpoint.js";
 
@@ -747,7 +772,10 @@ export class KieProvider extends BaseProvider {
       "extend_video",
       "upscale_video",
       "text_to_speech",
-      "text_to_music"
+      "text_to_music",
+      "music_cover",
+      "music_extend",
+      "music_inpaint"
     ];
   }
 
@@ -1007,8 +1035,27 @@ export class KieProvider extends BaseProvider {
     return loadTTSModels(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, "kie");
   }
 
+  /**
+   * The manifest's music generators, plus the Suno upload endpoints in
+   * {@link KIE_MUSIC_EDIT_MODELS}, listed under the task each performs. The
+   * manifest reader leaves those out of the music list because they require a
+   * source song.
+   */
   override async getAvailableMusicModels(): Promise<MusicModel[]> {
-    return loadMusicModels(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, "kie");
+    const generators = loadMusicModels(
+      KIE_MANIFEST_PKG,
+      KIE_MANIFEST_PATH,
+      "kie"
+    ).filter((m) => !(m.id in KIE_MUSIC_EDIT_MODELS));
+    const editors: MusicModel[] = Object.entries(KIE_MUSIC_EDIT_MODELS).map(
+      ([id, task]) => ({
+        id,
+        name: KIE_MUSIC_EDIT_NAMES[id] ?? id,
+        provider: "kie",
+        supportedTasks: [task]
+      })
+    );
+    return [...generators, ...editors];
   }
 
   /** Resolve poll interval and attempt count for a model's async task. */
@@ -1060,36 +1107,16 @@ export class KieProvider extends BaseProvider {
     const modelId = params.model.id;
     log.debug("Kie textToMusic", { model: modelId });
 
-    const signal = this.timeoutSignal(params.timeoutSeconds);
+    if (KIE_MUSIC_EDIT_MODELS[modelId]) {
+      throw new Error(
+        `${modelId} edits an uploaded song and cannot generate from a prompt`
+      );
+    }
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     const meta = getManifestNodeMeta(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, modelId);
     if (meta?.useSuno && meta.sunoEndpoint) {
       const input = this.buildSunoInput(modelId, params);
-      const taskId = await submitSuno(apiKey, meta.sunoEndpoint, input, signal);
-      const { pollInterval, maxAttempts } = this.sunoPollConfig(
-        meta.pollInterval,
-        meta.maxAttempts,
-        params.timeoutSeconds
-      );
-      if (getWebhookBaseUrl()) {
-        const timeoutMs = pollInterval * maxAttempts;
-        log.info("Waiting for KIE Suno webhook callback", { taskId, timeoutMs });
-        await registerWebhookWait(taskId, timeoutMs, signal);
-        // After webhook fires, fetch the record to download audio
-        const url = `${KIE_API_BASE}/api/v1/generate/record-info?taskId=${taskId}`;
-        const res = await fetch(url, { headers: kieHeaders(apiKey), signal });
-        const record = await parseKieJson(res, "record-info");
-        const bytes = await this.downloadSunoAudio(record, signal);
-        return { data: bytes, mimeType: sniffAudioMime(bytes) };
-      }
-      const record = await pollSuno(
-        apiKey,
-        taskId,
-        pollInterval,
-        maxAttempts,
-        signal
-      );
-      const bytes = await this.downloadSunoAudio(record, signal);
-      return { data: bytes, mimeType: sniffAudioMime(bytes) };
+      return this.runSuno(apiKey, modelId, input, params.timeoutSeconds, signal);
     }
 
     // Fallback: a music model that doesn't route through Suno.
@@ -1106,6 +1133,175 @@ export class KieProvider extends BaseProvider {
     await waitForCompletion(apiKey, taskId, pollInterval, maxAttempts, signal);
     const bytes = await downloadResultBytes(apiKey, taskId, signal);
     return { data: bytes, mimeType: sniffAudioMime(bytes) };
+  }
+
+  /**
+   * Submit a Suno task, wait for it (webhook or poll) and download the first
+   * track it produced.
+   */
+  private async runSuno(
+    apiKey: string,
+    modelId: string,
+    input: Record<string, unknown>,
+    timeoutSeconds: number | null | undefined,
+    signal: AbortSignal | undefined
+  ): Promise<EncodedAudioResult> {
+    const meta = getManifestNodeMeta(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, modelId);
+    if (!meta?.useSuno || !meta.sunoEndpoint) {
+      throw new Error(`KIE model ${modelId} is not a Suno endpoint`);
+    }
+    const taskId = await submitSuno(apiKey, meta.sunoEndpoint, input, signal);
+    const { pollInterval, maxAttempts } = this.sunoPollConfig(
+      meta.pollInterval,
+      meta.maxAttempts,
+      timeoutSeconds
+    );
+    if (getWebhookBaseUrl()) {
+      const timeoutMs = pollInterval * maxAttempts;
+      log.info("Waiting for KIE Suno webhook callback", { taskId, timeoutMs });
+      await registerWebhookWait(taskId, timeoutMs, signal);
+      // After webhook fires, fetch the record to download audio
+      const url = `${KIE_API_BASE}/api/v1/generate/record-info?taskId=${taskId}`;
+      const res = await fetch(url, { headers: kieHeaders(apiKey), signal });
+      const record = await parseKieJson(res, "record-info");
+      const bytes = await this.downloadSunoAudio(record, signal);
+      return { data: bytes, mimeType: sniffAudioMime(bytes) };
+    }
+    const record = await pollSuno(
+      apiKey,
+      taskId,
+      pollInterval,
+      maxAttempts,
+      signal
+    );
+    const bytes = await this.downloadSunoAudio(record, signal);
+    return { data: bytes, mimeType: sniffAudioMime(bytes) };
+  }
+
+  /** The upload endpoint for `modelId`, checked against the task. */
+  private requireMusicEditModel(modelId: string, task: MusicTask): void {
+    if (KIE_MUSIC_EDIT_MODELS[modelId] === task) return;
+    const fits = Object.entries(KIE_MUSIC_EDIT_MODELS)
+      .filter(([, t]) => t === task)
+      .map(([id]) => id);
+    throw new Error(
+      `KIE model ${modelId} does not support ${task}. Use one of: ${fits.join(", ")}`
+    );
+  }
+
+  /**
+   * Upload the source song and build the Suno body every upload endpoint
+   * shares. On these endpoints `style` carries the target style and `lyrics`
+   * the words; `prompt` would be read as lyrics, so it is not sent.
+   */
+  private async sunoUploadInput(
+    modelId: string,
+    source: Uint8Array,
+    params: MusicSourceParams,
+    signal: AbortSignal | undefined
+  ): Promise<Record<string, unknown>> {
+    if (source.byteLength === 0) throw new Error("source audio is empty");
+    signal?.throwIfAborted();
+    const uploadUrl = await this.uploadMedia({
+      bytes: source,
+      mimeType: params.sourceMimeType || sniffAudioMime(source),
+      signal
+    });
+    const fields = getModelInputFields(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, modelId);
+    const has = (name: string) => this.declaresField(fields, name);
+    const input: Record<string, unknown> = { uploadUrl };
+    const style = params.prompt?.trim();
+    if (style) input[has("tags") ? "tags" : "style"] = style;
+    const lyrics = params.lyrics?.trim();
+    if (lyrics) input.lyrics = lyrics;
+    // The add-* endpoints require a title and negative tags.
+    if (has("title")) input.title = "NodeTool";
+    if (has("negativeTags")) input.negativeTags = "low quality, distorted";
+    for (const f of fields) {
+      if (f.required && input[f.name] === undefined) {
+        const d = defaultForField(f);
+        if (d !== undefined && d !== "") input[f.name] = d;
+      }
+    }
+    return input;
+  }
+
+  /** Suno cover of an uploaded song (`/api/v1/generate/upload-cover`). */
+  override async musicCover(
+    source: Uint8Array,
+    params: MusicCoverParams
+  ): Promise<EncodedAudioResult> {
+    const modelId = params.model.id;
+    this.requireMusicEditModel(modelId, "music_cover");
+    const apiKey = this.requireApiKey();
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
+    const input = await this.sunoUploadInput(modelId, source, params, signal);
+    const instrumental = params.instrumental === true;
+    input.instrumental = instrumental;
+    if (instrumental) delete input.lyrics;
+    if (params.strength != null) {
+      input.audioWeight = Math.round(Math.min(1, Math.max(0, params.strength)) * 100) / 100;
+    }
+    return this.runSuno(apiKey, modelId, input, params.timeoutSeconds, signal);
+  }
+
+  /**
+   * Suno continuation of an uploaded song (`/api/v1/generate/upload-extend`).
+   * Suno branches off at `continueAt`, which must fall inside the song, so an
+   * unset point becomes one second before the end.
+   */
+  override async musicExtend(
+    source: Uint8Array,
+    params: MusicExtendParams
+  ): Promise<EncodedAudioResult> {
+    const modelId = params.model.id;
+    this.requireMusicEditModel(modelId, "music_extend");
+    if (params.extendBeforeSeconds) {
+      throw new Error("Suno extends forward only; extendBeforeSeconds is not supported");
+    }
+    const apiKey = this.requireApiKey();
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
+    let continueAt = params.continueAtSeconds ?? undefined;
+    if (continueAt == null) {
+      const total = await probeDurationSec(source, { signal });
+      if (total == null || !(total > 1)) {
+        throw new Error("Could not read the source audio's duration; set continueAtSeconds");
+      }
+      continueAt = Math.floor(total - 1);
+    }
+    const input = await this.sunoUploadInput(modelId, source, params, signal);
+    input.continueAt = continueAt;
+    input.instrumental = !params.lyrics?.trim();
+    return this.runSuno(apiKey, modelId, input, params.timeoutSeconds, signal);
+  }
+
+  /**
+   * Suno overdub: `layer` with `track: "vocals"` sings over an instrumental
+   * (`add-vocals`), with `track: "instrumental"` builds a backing around an
+   * a cappella (`add-instrumental`). Both work on the whole song. Suno's
+   * section replacement and stem separation need a Suno task id, not an
+   * uploaded song, so `replace` and `extract` are not offered here.
+   */
+  override async musicInpaint(
+    source: Uint8Array,
+    params: MusicInpaintParams
+  ): Promise<EncodedAudioResult> {
+    const modelId = params.model.id;
+    this.requireMusicEditModel(modelId, "music_inpaint");
+    const mode = params.mode ?? "replace";
+    const wanted = modelId === "add-vocals" ? "vocals" : "instrumental";
+    if (mode !== "layer" || (params.track && params.track !== wanted)) {
+      throw new Error(
+        `KIE ${modelId} supports mode "layer" with track "${wanted}" only`
+      );
+    }
+    if (params.startSeconds != null || params.endSeconds != null) {
+      throw new Error(`KIE ${modelId} layers over the whole song; a time window is not supported`);
+    }
+    const apiKey = this.requireApiKey();
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
+    const input = await this.sunoUploadInput(modelId, source, params, signal);
+    return this.runSuno(apiKey, modelId, input, params.timeoutSeconds, signal);
   }
 
   /** Poll interval/attempts for a Suno task, honoring a per-call timeout. */
@@ -1216,7 +1412,7 @@ export class KieProvider extends BaseProvider {
 
     log.debug("Kie textToVideo", { model: modelId });
     const apiKey = this.requireApiKey();
-    const signal = this.timeoutSignal(params.timeoutSeconds);
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     const { pollInterval, maxAttempts } = this.pollConfig(
       modelId,
       params.timeoutSeconds
@@ -1526,7 +1722,7 @@ export class KieProvider extends BaseProvider {
       throw new Error(`Kie model ${params.model.id} does not support image_to_video`);
     }
     const apiKey = this.requireApiKey();
-    const signal = this.timeoutSignal(params.timeoutSeconds);
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     const imageUrls = await this.uploadImages(apiKey, [image], signal);
     if (imageUrls.length === 0) {
       throw new Error("The input image is empty.");
@@ -1667,7 +1863,7 @@ export class KieProvider extends BaseProvider {
       throw new Error(`Kie model ${modelId} does not support upscale_video`);
     }
     const apiKey = this.requireApiKey();
-    const signal = this.timeoutSignal(params.timeoutSeconds);
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     const videoUrl = await uploadMediaBytes(apiKey, video, signal, "video");
     const fields = getModelInputFields(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, modelId);
     const videoField = getModelMediaInputs(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, modelId)

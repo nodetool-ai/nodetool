@@ -38,6 +38,7 @@
     "@nodetool-ai/models": "*",
     "@nodetool-ai/node-sdk": "*",
     "@nodetool-ai/pack-manager": "*",
+    "@nodetool-ai/project-services": "*",
     "@nodetool-ai/protocol": "*",
     "@nodetool-ai/reliability-harness": "*",
     "@nodetool-ai/runtime": "*",

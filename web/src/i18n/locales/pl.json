@@ -5876,7 +5876,19 @@
             "dutch": "Kadr holenderski"
           },
           "cameraDrag": "Przeciągaj kamerę w podglądzie",
-          "cameraDragHelp": "W podglądzie przeciągnij, aby krążyć, dodaj Shift, aby przesuwać w bok, przewijaj, aby wykonać najazd, i dodaj Ctrl podczas przewijania, aby zmienić obiektyw."
+          "cameraDragHelp": "W podglądzie przeciągnij, aby krążyć, dodaj Shift, aby przesuwać w bok, przewijaj, aby wykonać najazd, i dodaj Ctrl podczas przewijania, aby zmienić obiektyw.",
+          "addModel": "Dodaj model",
+          "addModelHelp": "Dodaj model 3D z biblioteki do scenografii tego klipu. Stanie na ziemi tam, gdzie patrzy kamera.",
+          "addModelTitle": "Dodaj model do scenografii",
+          "addModelDescription": "Model zostanie skopiowany do scenografii jako jeden obiekt, z materiałami i animacjami. Pokaże go każdy klip, który filmuje tę scenografię.",
+          "addModelSearch": "Szukaj modeli 3D",
+          "addModelNone": "Brak modeli 3D",
+          "addModelNoMatch": "Brak pasujących modeli 3D",
+          "addModelUploadHint": "Prześlij plik .glb lub .gltf albo najpierw dodaj go do biblioteki.",
+          "uploadModel": "Prześlij model",
+          "addingModel": "Dodawanie modelu…",
+          "addModelFailed": "Nie udało się dodać modelu: {{reason}}",
+          "modelAdded": "Dodano {{name}} do scenografii"
         },
         "reframe": {
           "title": "Inteligentne przeramowanie",
@@ -6816,7 +6828,13 @@
         },
         "showAllWays": "Pokaż wszystkie sposoby rozpoczęcia",
         "showAllWaysHint": "Studia, umiejętności, gotowe przykłady, twoje projekty i puste dokumenty",
-        "needHelp": "Nowy w NodeTool? Obejrzyj samouczek lub otwórz przykład, który działa od razu."
+        "needHelp": "Nowy w NodeTool? Obejrzyj samouczek lub otwórz przykład, który działa od razu.",
+        "community": {
+          "label": "Społeczność",
+          "lead": "NodeTool jest open source.",
+          "star": "Daj gwiazdkę na GitHubie",
+          "discord": "Dołącz do Discorda"
+        }
       }
     }
   },
@@ -7562,8 +7580,8 @@
         "slotMusic": "{{id}}: muzyka",
         "templates": {
           "topdown": {
-            "title": "Pokój z góry na dół",
-            "description": "Przejdź się po pomieszczeniu otoczonym murami widzianym z góry i podnieś przedmiot kolekcjonerski, aby wygrać."
+            "title": "Przygoda z widokiem z góry",
+            "description": "Przemierzaj loch pełen komnat widziany z góry, zbierz wszystkie klejnoty, unikając wrogów i pułapek, i ucieknij przez wyjście."
           }
         },
         "animationFrames": "{{name}} ({{count}} klatki)",
@@ -7597,7 +7615,22 @@
         "slotImage": "{{id}}: {{width}}×{{height}} obraz",
         "slotSound": "{{id}}: efekt dźwiękowy",
         "slotMusic": "{{id}}: muzyka",
-        "animationFrames": "{{name}} ({{count}} klatki)"
+        "animationFrames": "{{name}} ({{count}} klatki)",
+        "layoutSection": "Poziom",
+        "layoutDescription": "Budowanie rozmieszcza pokoje, klejnoty, wrogów i pułapki na podstawie tych dwóch wyborów.",
+        "sizeField": "Rozmiar",
+        "difficultyField": "Trudność",
+        "size": {
+          "small": "Mały (6 pokoi)",
+          "medium": "Średni (9 pokoi)",
+          "large": "Duży (12 pokoi)"
+        },
+        "difficulty": {
+          "relaxed": "Łatwa (5 zdrowia, wolni wrogowie)",
+          "normal": "Normalna (4 zdrowia)",
+          "hard": "Trudna (3 zdrowia, szybcy wrogowie, więcej pułapek)"
+        },
+        "musicHint": "Generowana jako zapętlony utwór, gdy dostępny jest model muzyczny. W przeciwnym razie poziom gra bez muzyki."
       },
       "look": {
         "title": "Wybierz wygląd",
@@ -21142,6 +21175,29 @@
     },
     "opening": "Otwieranie…",
     "startFailed": "Nie udało się otworzyć startera: {{error}}"
+  },
+  "localAgents": {
+    "ariaLabel": "Twoi agenci kodujący",
+    "heading": "Używaj {{agents}} z NodeTool",
+    "description": "Znaleziono na tym komputerze. Rozmawiaj z nimi tutaj w NodeTool i połącz je, aby mogły używać NodeTool z własnego terminala.",
+    "connect": "Połącz: {{agents}}",
+    "connecting": "Łączenie…",
+    "connectFailed": "Nie udało się połączyć. Sprawdź, czy plik konfiguracyjny agenta jest zapisywalny, i spróbuj ponownie.",
+    "connectedHeading": "{{agents}} może teraz używać NodeTool",
+    "nextStep": "Uruchom ponownie {{agents}}, a potem zapytaj:",
+    "examplePrompt": "Użyj NodeTool, aby wyświetlić moje workflowy.",
+    "copyPrompt": "Kopiuj prompt",
+    "codePromptIntro": "Aby zbudować workflow jako kod, poproś:",
+    "codePrompt": "Użyj NodeTool, aby zbudować workflow jako plik TypeScript. Zacznij od npx nodetool workflows init, sprawdź go przez tsc i zapisz przez nodetool dsl push.",
+    "done": "Gotowe",
+    "dismiss": "Ukryj",
+    "connected": "Połączono",
+    "chatWith": "Czat: {{agent}}",
+    "chatSelected": "Wybrano do czatu",
+    "signInChatGpt": "Zaloguj się przez ChatGPT",
+    "signingIn": "Oczekiwanie na logowanie…",
+    "signInFirst": "Zaloguj się do {{agent}} na tym komputerze, aby rozmawiać tutaj.",
+    "connectHint": "Pozwala im tworzyć workflowy, generować media i edytować Twoje projekty w NodeTool z własnego terminala."
   },
   "timelineClipPanels": {
     "noClip": "Nie wybrano klipu",

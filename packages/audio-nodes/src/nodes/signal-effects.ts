@@ -1,5 +1,6 @@
 import { MAX_STREAM_DELAY_SECONDS } from "@nodetool-ai/kernels";
-import { prop } from "@nodetool-ai/node-sdk";
+import { prop, type LiveDspDescriptor } from "@nodetool-ai/node-sdk";
+import { DEFAULT_Q } from "../lib/biquad.js";
 import type { Chunk } from "@nodetool-ai/protocol";
 import type { StreamingInputs, StreamingOutputs } from "@nodetool-ai/runtime";
 import { CHUNK_PROP_DEFAULT } from "../lib/cv.js";
@@ -223,6 +224,26 @@ import { HighShelfFilterEffect } from "../lib/effect-descriptors.js";
 export class StreamingHighShelfFilterNode extends HighShelfFilterProperties {
   static readonly nodeType = "nodetool.audio.realtime.StreamingHighShelf";
   static readonly title = "Streaming High Shelf";
+  static readonly liveDescriptor: LiveDspDescriptor = {
+    kind: "dsp",
+    kernel: "biquad.highshelf",
+    stateVersion: 1,
+    inputs: ["chunk"],
+    output: "chunk",
+    params: [
+      {
+        property: "cutoff_frequency_hz",
+        default: 5000,
+        smoothing: { kind: "onePole", timeConstant: 0.01 }
+      },
+      { property: "q", default: DEFAULT_Q, smoothing: { kind: "none" } },
+      {
+        property: "gain_db",
+        default: 0,
+        smoothing: { kind: "ramp" }
+      }
+    ]
+  };
   static readonly description =
     "Processes audio chunks with persistent highshelffilter state. Properties apply at the next block.\n    audio, stream, effect, realtime";
   static readonly metadataOutputTypes = { chunk: "chunk" };
@@ -248,6 +269,26 @@ import { LowShelfFilterEffect } from "../lib/effect-descriptors.js";
 export class StreamingLowShelfFilterNode extends LowShelfFilterProperties {
   static readonly nodeType = "nodetool.audio.realtime.StreamingLowShelf";
   static readonly title = "Streaming Low Shelf";
+  static readonly liveDescriptor: LiveDspDescriptor = {
+    kind: "dsp",
+    kernel: "biquad.lowshelf",
+    stateVersion: 1,
+    inputs: ["chunk"],
+    output: "chunk",
+    params: [
+      {
+        property: "cutoff_frequency_hz",
+        default: 200,
+        smoothing: { kind: "onePole", timeConstant: 0.01 }
+      },
+      { property: "q", default: DEFAULT_Q, smoothing: { kind: "none" } },
+      {
+        property: "gain_db",
+        default: 0,
+        smoothing: { kind: "ramp" }
+      }
+    ]
+  };
   static readonly description =
     "Processes audio chunks with persistent lowshelffilter state. Properties apply at the next block.\n    audio, stream, effect, realtime";
   static readonly metadataOutputTypes = { chunk: "chunk" };
@@ -273,6 +314,30 @@ import { PeakFilterEffect } from "../lib/effect-descriptors.js";
 export class StreamingPeakFilterNode extends PeakFilterProperties {
   static readonly nodeType = "nodetool.audio.realtime.StreamingPeak";
   static readonly title = "Streaming Peak";
+  static readonly liveDescriptor: LiveDspDescriptor = {
+    kind: "dsp",
+    kernel: "biquad.peaking",
+    stateVersion: 1,
+    inputs: ["chunk"],
+    output: "chunk",
+    params: [
+      {
+        property: "cutoff_frequency_hz",
+        default: 1000,
+        smoothing: { kind: "onePole", timeConstant: 0.01 }
+      },
+      {
+        property: "q_factor",
+        default: 1,
+        smoothing: { kind: "onePole", timeConstant: 0.01 }
+      },
+      {
+        property: "gain_db",
+        default: 0,
+        smoothing: { kind: "ramp" }
+      }
+    ]
+  };
   static readonly description =
     "Processes audio chunks with persistent peakfilter state. Properties apply at the next block.\n    audio, stream, effect, realtime";
   static readonly metadataOutputTypes = { chunk: "chunk" };

@@ -766,6 +766,8 @@ struct AudioEngine::Impl {
     // directly inside its real-time audio data loop. Never acquires any mutex, never
     // queries OS latency, and never writes feed.device; the non-audio worker thread drains
     // notifState and publishes feed.device.
+    // The backend can also report a reroute from inside PlaybackDevice::open before start()
+    // sets `running`; start() reads latency again after `running` becomes true.
     std::uint64_t onNotification(PlaybackDevice::Notification type) noexcept {
         if (!running.load(std::memory_order_acquire)) {
             return notifState.load(std::memory_order_acquire) >> kNotifSeqShift;
@@ -1556,7 +1558,11 @@ bool AudioEngine::start(const Options& options, std::string* error) {
     d.heldCurrent = nullptr;
     // Publish initial DeviceInfo before starting worker or device so the worker
     // is the sole writer to feed.device for the entire running lifetime.
+    // Re-read latency after `running` becomes true so a reroute that arrived
+    // during open() is covered and any later reroute is handled by onNotification.
     d.running.store(true, std::memory_order_release);
+    d.deviceLatencySec.store(d.queryLatency(), std::memory_order_release);
+    d.updateTotalLatency();
     d.generation.fetch_add(1, std::memory_order_acq_rel);
     d.publishDevice(true);
     {

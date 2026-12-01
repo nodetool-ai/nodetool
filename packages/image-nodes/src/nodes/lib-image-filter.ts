@@ -1,5 +1,10 @@
-import { BaseNode, registerDeclaredProperty } from "@nodetool-ai/node-sdk";
-import type { NodeClass } from "@nodetool-ai/node-sdk";
+import {
+  BaseNode,
+  liveExpr,
+  registerDeclaredProperty,
+  type LiveShaderDescriptor,
+  type NodeClass
+} from "@nodetool-ai/node-sdk";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 import * as d from "typegpu/data";
 import {
@@ -15,6 +20,124 @@ import { runShaderNode, type Desc } from "./lib-shader-utils.js";
 import { decodeRgba, imageDimensions, rawRgbaImageRef } from "./image-io.js";
 import { tagAsBrowserGpu, tagAsContentCard } from "@nodetool-ai/nodes-utils";
 
+const FILTER_TEXTURE_INPUTS = {
+  image: {
+    colorSpace: "encoded-sdr" as const,
+    alpha: "premultiplied" as const
+  }
+};
+
+const FILTER_TEXTURE_OUTPUT = {
+  format: "rgba8unorm" as const,
+  colorSpace: "encoded-sdr" as const,
+  alpha: "premultiplied" as const,
+  size: { kind: "input" as const, input: "image", scale: 1 }
+};
+
+// RT-F6, RT-Q5: single-pass GPU image filter nodes declare their catalog
+// module and uniform expressions as static data so existing image graphs join
+// live regions without calling JavaScript process().
+const FILTER_LIVE_DESCRIPTORS: Readonly<Record<string, LiveShaderDescriptor>> = {
+  "lib.image.filter.Invert": {
+    kind: "shader",
+    module: "color.invert@1",
+    output: "output",
+    textureInputs: FILTER_TEXTURE_INPUTS,
+    uniforms: [liveExpr.bind("amount", 1)],
+    texture: FILTER_TEXTURE_OUTPUT,
+    retention: "retained"
+  },
+  "lib.image.filter.ConvertToGrayscale": {
+    kind: "shader",
+    module: "color.grayscale@1",
+    output: "output",
+    textureInputs: FILTER_TEXTURE_INPUTS,
+    uniforms: [liveExpr.bind("amount", 1)],
+    texture: FILTER_TEXTURE_OUTPUT,
+    retention: "retained"
+  },
+  "lib.image.filter.Solarize": {
+    kind: "shader",
+    module: "color.solarize@1",
+    output: "output",
+    textureInputs: FILTER_TEXTURE_INPUTS,
+    uniforms: [
+      liveExpr.bind(
+        "threshold",
+        liveExpr.div(liveExpr.prop("threshold", 128), 255)
+      )
+    ],
+    texture: FILTER_TEXTURE_OUTPUT,
+    retention: "retained"
+  },
+  "lib.image.filter.Posterize": {
+    kind: "shader",
+    module: "color.posterize@1",
+    output: "output",
+    textureInputs: FILTER_TEXTURE_INPUTS,
+    uniforms: [
+      liveExpr.bind(
+        "levels",
+        liveExpr.pow(2, liveExpr.clamp(liveExpr.prop("bits", 4), 1, 8))
+      )
+    ],
+    texture: FILTER_TEXTURE_OUTPUT,
+    retention: "retained"
+  },
+  "lib.image.filter.Emboss": {
+    kind: "shader",
+    module: "filters.convolve3x3@1",
+    output: "output",
+    textureInputs: FILTER_TEXTURE_INPUTS,
+    uniforms: [
+      liveExpr.bind("row0", [-1, 0, 0, 128 / 255]),
+      liveExpr.bind("row1", [0, 1, 0, 0]),
+      liveExpr.bind("row2", [0, 0, 0, 1])
+    ],
+    texture: FILTER_TEXTURE_OUTPUT,
+    retention: "retained"
+  },
+  "lib.image.filter.FindEdges": {
+    kind: "shader",
+    module: "filters.convolve3x3@1",
+    output: "output",
+    textureInputs: FILTER_TEXTURE_INPUTS,
+    uniforms: [
+      liveExpr.bind("row0", [-1, -1, -1, 0]),
+      liveExpr.bind("row1", [-1, 8, -1, 0]),
+      liveExpr.bind("row2", [-1, -1, -1, 1])
+    ],
+    texture: FILTER_TEXTURE_OUTPUT,
+    retention: "retained"
+  },
+  "lib.image.filter.Contour": {
+    kind: "shader",
+    module: "filters.convolve3x3@1",
+    output: "output",
+    textureInputs: FILTER_TEXTURE_INPUTS,
+    uniforms: [
+      liveExpr.bind("row0", [-1, -1, -1, 1]),
+      liveExpr.bind("row1", [-1, 8, -1, 0]),
+      liveExpr.bind("row2", [-1, -1, -1, 1])
+    ],
+    texture: FILTER_TEXTURE_OUTPUT,
+    retention: "retained"
+  },
+  "lib.image.filter.Smooth": {
+    kind: "shader",
+    module: "filters.convolve3x3@1",
+    output: "output",
+    textureInputs: FILTER_TEXTURE_INPUTS,
+    uniforms: [
+      liveExpr.bind("row0", [1, 1, 1, 0]),
+      liveExpr.bind("row1", [1, 5, 1, 0]),
+      liveExpr.bind("row2", [1, 1, 1, 13])
+    ],
+    texture: FILTER_TEXTURE_OUTPUT,
+    retention: "retained"
+  }
+};
+
 function createFilterNode(desc: Desc): NodeClass {
   const C = class extends BaseNode {
     static readonly nodeType = desc.nodeType;
@@ -23,6 +146,7 @@ function createFilterNode(desc: Desc): NodeClass {
     static readonly inlineFields = desc.inlineFields;
     static readonly inputFields  = desc.inputFields;
     static readonly metadataOutputTypes = desc.outputs;
+    static readonly liveDescriptor = FILTER_LIVE_DESCRIPTORS[desc.nodeType];
 
     async process(
       context?: ProcessingContext

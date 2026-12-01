@@ -95,6 +95,9 @@ capability modules. Both forms reach one implementation past one gate.
 
 - \`ref.output()\` is the default output slot, \`ref.output("mask")\` names one.
   A handle passed as an input value wires the edge.
+- An issue from \`validate\`, \`run\` or \`debug\` about a node this action
+  built starts with \`line N:\`, the line of that node's factory call. Fix
+  that line.
 - Only nodes reachable from the terminals you pass ship, and \`workflow()\`
   clears the registry — one graph per call.
 - A node type the catalog does not have has no export, so the import fails

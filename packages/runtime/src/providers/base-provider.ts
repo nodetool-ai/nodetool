@@ -32,6 +32,11 @@ import type {
   TextToMusicParams,
   MusicTaskParams,
   MusicTaskResult,
+  MusicCoverParams,
+  MusicExtendParams,
+  MusicInpaintParams,
+  StemSeparationParams,
+  StemSeparationResult,
   TextToSpeechParams,
   RelightImageParams,
   RemoveBackgroundParams,
@@ -256,6 +261,10 @@ export type ProviderCapability =
   | "text_to_speech"
   | "text_to_music"
   | "music_task"
+  | "music_cover"
+  | "music_extend"
+  | "music_inpaint"
+  | "stem_separation"
   | "audio_to_audio"
   | "video_to_audio"
   | "automatic_speech_recognition"
@@ -1993,6 +2002,48 @@ export abstract class BaseProvider {
   }
 
   /**
+   * Re-render a song in a new style while it keeps its melody and structure
+   * (`music_cover`). The source bytes are passed positionally. Providers list
+   * the models that take it with `supportedTasks: ["music_cover"]`.
+   */
+  async musicCover(
+    _source: Uint8Array,
+    _params: MusicCoverParams
+  ): Promise<EncodedAudioResult> {
+    throw new Error(`${this.provider} does not support musicCover`);
+  }
+
+  /**
+   * Continue a song forward, add an intro before it, or branch off at a
+   * point inside it (`music_extend`).
+   */
+  async musicExtend(
+    _source: Uint8Array,
+    _params: MusicExtendParams
+  ): Promise<EncodedAudioResult> {
+    throw new Error(`${this.provider} does not support musicExtend`);
+  }
+
+  /**
+   * Regenerate a time window of a song, add a layer over it, or extract one
+   * part of it (`music_inpaint`). See {@link MusicInpaintParams.mode}.
+   */
+  async musicInpaint(
+    _source: Uint8Array,
+    _params: MusicInpaintParams
+  ): Promise<EncodedAudioResult> {
+    throw new Error(`${this.provider} does not support musicInpaint`);
+  }
+
+  /** Split a finished mix into its stems (`stem_separation`). */
+  async separateStems(
+    _source: Uint8Array,
+    _params: StemSeparationParams
+  ): Promise<StemSeparationResult> {
+    throw new Error(`${this.provider} does not support separateStems`);
+  }
+
+  /**
    * Optional video-conditioned sound task. Call through requestVideoToAudio
    * for input and capability validation before dispatch.
    */
@@ -2419,6 +2470,10 @@ const MODALITY_PROMISE_METHODS = [
   "textToSpeechEncoded",
   "textToMusic",
   "musicTask",
+  "musicCover",
+  "musicExtend",
+  "musicInpaint",
+  "separateStems",
   "videoToAudio",
   "automaticSpeechRecognition",
   "textToVideo",

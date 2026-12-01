@@ -307,7 +307,19 @@ Fifteen ops, applied in order, at most 60 per call:
 | `set_style` | `entity_id` (a style entity becomes the board preset and its descriptor the board style) or `style` (the descriptor alone) |
 | `select_version` | `target`, `kind` (`keyframe`\|`clip`), `version` (0-based, oldest first) — nothing re-renders |
 | `delete_version` | `target`, `kind`, `version` — the asset stays in the library |
-| `add_keyframe_version` | `target`, `asset_id`, `flip_of?` — attaches a stored image as a new still and selects it |
+| `add_keyframe_version` | `target`, one of `asset_id` \| `svg` \| `sketch_id`, `flip_of?` — attaches a still as a new version and selects it |
+| `edit_keyframe_svg` | `target`, `find`, `replace` — replaces one exact passage of the shot's selected SVG still, saved as a new version |
+
+A still does not have to be generated. `add_keyframe_version` takes any stored
+image (`asset_id`, SVG included), SVG markup you write (`svg`, a complete
+document rooted at `<svg>`) or a sketch (`sketch_id`, rendered to PNG). Write
+an SVG for a simple sketch, diagram or layout frame. To change it, read the
+markup with `read_asset` on the shot's `keyframe_asset_id` from `get_storyboard`
+and send `edit_keyframe_svg`, or send a new `svg`. A sketch still keeps its
+`keyframe_sketch_id`: edit the sketch with `edit_sketch`, then add it again to
+re-render. Every edit adds a version, so the previous still stays a take. SVG
+and sketch stills animate like generated ones, because an SVG is rendered to
+PNG before a model reads it.
 
 `set_entities` is accepted as an alias of `set_board`, and a few other near-miss
 names resolve the same way; an unknown op is refused.

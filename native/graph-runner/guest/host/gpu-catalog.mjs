@@ -127,6 +127,18 @@ export async function buildGpuCatalog() {
       writeToArrayBuffer(data, module.params, module.paramDefaults);
       packedDefaults = hex(data);
     }
+    // A compute module writes its output through a storage texture of one
+    // format. The float specialization is what the Executor dispatches in an
+    // rgba16float working chain. Fragment modules need none, because the
+    // render attachment carries the format.
+    let working = null;
+    if (module.kind === "compute" && module.precision?.output === "working") {
+      const float = pool.resolveVariant(pool.resolveWorkingModule(module, "rgba16float"), bound, CAPABILITIES);
+      if (float.entryPoint !== shader.entryPoint || float.variant !== shader.variant) {
+        throw new Error(`${key}: float specialization picked another entry point or variant`);
+      }
+      working = { format: "rgba16float", wgsl: float.wgsl, layout: root.unwrap(float.layout).desc.entries };
+    }
     modules[key] = {
       kind: module.kind,
       variant: shader.variant ?? null,
@@ -139,7 +151,8 @@ export async function buildGpuCatalog() {
       uniform: hasUniform ? uniformLayout(key, module.params, d) : null,
       io,
       paramDefaults: module.paramDefaults,
-      packedDefaults
+      packedDefaults,
+      working
     };
   }
   return {

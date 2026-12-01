@@ -1120,7 +1120,12 @@ async function collectProviderModelsForKind(
           }
           case "text_to_music": {
             const models = await instance.getAvailableMusicModels();
-            for (const m of models) out.push(toUnifiedModel(m, "music_model"));
+            for (const m of models) {
+              // A cover-, edit- or stem-only model cannot generate from a prompt.
+              if (m.supportedTasks && !m.supportedTasks.includes(kind))
+                continue;
+              out.push(toUnifiedModel(m, "music_model"));
+            }
             return;
           }
           case "audio_to_audio": {

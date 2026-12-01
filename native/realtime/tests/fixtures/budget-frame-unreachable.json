@@ -1,0 +1,6 @@
+{
+  "description": "An unreachable frame interval budget. The live-bench-frame-budget-check test expects this budget to miss.",
+  "frames": {
+    "maxMeanIntervalMs": 0.001
+  }
+}

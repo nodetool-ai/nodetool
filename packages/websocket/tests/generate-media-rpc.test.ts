@@ -60,7 +60,7 @@ vi.mock("@nodetool-ai/models", async (orig) => {
 
 vi.mock("@nodetool-ai/asset-services/asset-paths", async (orig) => {
   const actual =
-    await orig<typeof import("../src/lib/asset-paths.js")>();
+    await orig<typeof import("@nodetool-ai/asset-services/asset-paths")>();
   return {
     ...actual,
     retrieveAssetBytes: vi.fn(

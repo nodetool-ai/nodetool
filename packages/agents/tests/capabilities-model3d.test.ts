@@ -245,6 +245,67 @@ describe("model3d capabilities against the database", () => {
         ops: [{ op: "set_figure", target: "Ana", pose: "fly" }]
       })
     ).toMatchObject({ error: expect.stringMatching(/stand, sit, walk, run, lie/) });
+
+    const posed = (await run.invoke("edit_model3d", {
+      model_id: created.model_id,
+      ops: [
+        { op: "pose_figure", target: "Ana", lookAt: [3, 1.6, 0], aim: { rightArm: [3, 1.2, 0] } },
+        { op: "key_figure_pose", target: "Ana", atMs: 0 },
+        { op: "key_figure_pose", target: "Ana", atMs: 2000, pose: "stand" }
+      ]
+    })) as {
+      objects: Array<SceneObject & Record<string, unknown>>;
+      validation: { ok: boolean };
+    };
+    expect(posed.validation).toMatchObject({ ok: true });
+    const figure = posed.objects[0]["figure"] as { bones?: Record<string, unknown>; keys?: unknown[] };
+    expect(Object.keys(figure.bones ?? {})).toEqual(
+      expect.arrayContaining(["neck", "head", "rightUpperArm"])
+    );
+    expect(figure.keys).toHaveLength(2);
+  });
+
+  it("adds a library model to a set and refuses a model it cannot read", async () => {
+    const { context } = makeContext();
+    const run = runWith(context);
+
+    const prop = (await run.invoke("create_model3d", {
+      name: "Crate.glb",
+      ops: [{ op: "add_object", kind: "box", name: "Box" }]
+    })) as { model_id: string };
+    const set = (await run.invoke("create_model3d", {
+      name: "set.glb",
+      ops: [{ op: "add_object", kind: "plane", name: "Ground" }]
+    })) as { model_id: string };
+
+    const edited = (await run.invoke("edit_model3d", {
+      model_id: set.model_id,
+      ops: [
+        {
+          op: "add_model",
+          model: `asset://${prop.model_id}.glb`,
+          name: "Crate",
+          position: [1, 0, 2],
+          height: 2
+        }
+      ]
+    })) as { objects: SceneObject[]; validation: { ok: boolean } };
+    expect(edited.validation).toMatchObject({ ok: true });
+    expect(edited.objects.map((o) => o.name)).toEqual(["Ground", "Crate", "Crate Pivot", "Box"]);
+    expect(edited.objects[1]).toMatchObject({ position: [1, 0, 2], scale: [2, 2, 2] });
+
+    // The prop's own asset is left as it was.
+    const propScene = (await run.invoke("get_model3d", { model_id: prop.model_id })) as {
+      objects: SceneObject[];
+    };
+    expect(propScene.objects.map((o) => o.name)).toEqual(["Box"]);
+
+    expect(
+      await run.invoke("edit_model3d", {
+        model_id: set.model_id,
+        ops: [{ op: "add_model", model: "0123456789abcdef0123456789abcdef" }]
+      })
+    ).toMatchObject({ error: expect.stringMatching(/ops\[0\] \(add_model\).*not found/) });
   });
 
   it("builds, reads, edits and re-reads a scene with no editor open", async () => {

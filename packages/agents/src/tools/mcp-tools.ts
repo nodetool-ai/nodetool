@@ -101,7 +101,15 @@ export type SketchLoader = (
 /** Renders a stored graph as a TypeScript DSL program. */
 export type WorkflowDslExporter = (
   graph: unknown,
-  options: { workflowName?: string }
+  options: {
+    workflowName?: string;
+    /** `"sandbox"` emits a `@nodetool-ai/sandbox-dsl` program; default TypeScript. */
+    target?: "typescript" | "sandbox";
+    /** Pin node ids with `{ id }`; default true. */
+    includeIds?: boolean;
+    /** Leave out unwired properties equal to the node's default; default false. */
+    omitDefaults?: boolean;
+  }
 ) => string;
 
 /**
@@ -253,6 +261,7 @@ export function getAllMcpCapabilitySpecs(
     "resolve_workflow_escalation",
     "validate_workflow",
     "get_example_workflow",
+    "search_examples",
     "export_workflow_digraph",
     "start_background_job",
     // The guided Workflow flow: write the brief, plan the steps (the planner
@@ -282,6 +291,8 @@ export function getAllMcpCapabilitySpecs(
     // projects. `delete_project` reads the host's injected deleter off the run.
     "list_projects",
     "search_projects",
+    "get_project",
+    "summarize_projects",
     "create_project",
     "update_project",
     "move_to_project",

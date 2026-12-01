@@ -9,7 +9,7 @@ import {
 import {
   errorTraceSyncConfig,
   syncErrorTraces
-} from "../src/error-traces.js";
+} from "@nodetool-ai/error-trace-services";
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";

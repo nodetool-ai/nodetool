@@ -1,11 +1,19 @@
 #pragma once
 #include "control.h"
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <limits>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace nt::realtime {
 inline constexpr unsigned NO_RENDER_TEXTURE = std::numeric_limits<unsigned>::max();
 enum class RenderFormat { rgba8unorm, rgba16float };
 enum class RenderColorSpace { linear, srgb, encodedSdr, data };
+enum class RenderAlphaMode { premultiplied, straight, opaque };
 // Immutable prepare-thread descriptions, transferred with the schedule.
 struct RenderTextureSpec {
     unsigned width = 0;
@@ -13,6 +21,94 @@ struct RenderTextureSpec {
     RenderFormat format = RenderFormat::rgba8unorm;
     bool operator==(const RenderTextureSpec&) const = default;
     std::size_t bytes() const noexcept;
+};
+// State identity for retained render outputs and feedback pairs (section 11.3,
+// last paragraph): graph node, module, output contract, and resolved size.
+struct RenderPassKey {
+    std::string node;
+    std::string module;
+    RenderTextureSpec output;
+    RenderColorSpace colorSpace = RenderColorSpace::linear;
+    RenderAlphaMode alpha = RenderAlphaMode::premultiplied;
+    bool operator==(const RenderPassKey&) const = default;
+};
+// Persistent state of one retained render pass across plan swaps (11.3).
+// Owned by RenderStateStore and shared by consecutive schedules while the old
+// schedule waits for retirement. Only the render thread reads or writes the
+// live cache fields, and only through the active schedule. Destroyed on the
+// prepare thread once the last schedule and store entry referencing it drop.
+class RenderRetainedState {
+public:
+    RenderRetainedState(std::uint64_t resourceId, std::size_t inputCapacity, std::size_t uniformCapacity);
+    ~RenderRetainedState();
+    RenderRetainedState(const RenderRetainedState&) = delete;
+    RenderRetainedState& operator=(const RenderRetainedState&) = delete;
+
+    // Immutable after prepare-thread creation: persistent texture identity.
+    std::uint64_t resourceId() const noexcept;
+    // Render thread only.
+    bool valid() const noexcept;
+    std::uint64_t version() const noexcept;
+
+private:
+    friend class RenderSchedule;
+    friend class RenderStateStore;
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
+};
+// Persistent double-buffered texture pair for one feedback pass across plan
+// swaps (sections 9.4, 9.5, 11.3). Same follow rule as RenderRetainedState:
+// follows its graph node when module, output contract and size are equal.
+// Owned by RenderStateStore; live ping-pong state mutated only on the render
+// thread; destroyed on the prepare thread after retirement.
+class RenderFeedbackState {
+public:
+    RenderFeedbackState(std::uint64_t resourceA, std::uint64_t resourceB);
+    ~RenderFeedbackState();
+    RenderFeedbackState(const RenderFeedbackState&) = delete;
+    RenderFeedbackState& operator=(const RenderFeedbackState&) = delete;
+
+    // Immutable after prepare-thread creation.
+    std::array<std::uint64_t, 2> resourceIds() const noexcept;
+    // Render thread only.
+    std::uint64_t readResourceId() const noexcept;
+    std::uint64_t writeResourceId() const noexcept;
+    unsigned frontIndex() const noexcept;
+    bool initialized() const noexcept;
+    std::uint64_t advances() const noexcept;
+    // Advances the feedback pair by one frame while transport runs (9.4, 9.5).
+    void advance() noexcept;
+    // Marks the pair uninitialized (for example after GPU failure).
+    void invalidate() noexcept;
+
+private:
+    std::array<std::uint64_t, 2> m_resourceIds{};
+    unsigned m_front = 0;
+    bool m_initialized = false;
+    std::uint64_t m_advances = 0;
+};
+// The session's render state store (section 11.3, last paragraph). Prepare
+// thread only. Links retained outputs and feedback pairs by RenderPassKey
+// (node, module, output contract, size). `collect` removes entries no schedule
+// names and optionally reports freed resource IDs so a GPU backend can release
+// their textures on the prepare thread.
+class RenderStateStore {
+public:
+    bool hasRetained(const RenderPassKey& key) const;
+    std::shared_ptr<RenderRetainedState> acquireRetained(
+        const RenderPassKey& key, std::size_t inputCount, std::size_t uniformCount, bool& created);
+    std::shared_ptr<RenderFeedbackState> acquireFeedback(const RenderPassKey& key, bool& created);
+    // Removes entries referenced only by the store. Returns dropped entry count.
+    std::size_t collect(std::vector<std::uint64_t>* reclaimedResourceIds = nullptr);
+    std::size_t retainedCount() const noexcept { return m_retained.size(); }
+    std::size_t feedbackCount() const noexcept { return m_feedback.size(); }
+    std::size_t size() const noexcept { return m_retained.size() + m_feedback.size(); }
+
+private:
+    static std::string encodeKey(const RenderPassKey& key);
+    std::uint64_t m_nextResourceId = 1;
+    std::unordered_map<std::string, std::shared_ptr<RenderRetainedState>> m_retained;
+    std::unordered_map<std::string, std::shared_ptr<RenderFeedbackState>> m_feedback;
 };
 struct RenderSlotSpec {
     std::string id;
@@ -28,11 +124,15 @@ struct RenderPassSpec {
     RenderTextureSpec output;
     RenderColorSpace colorSpace = RenderColorSpace::linear;
     bool retained = true;
+    bool premultiplied = true;
 };
 struct RenderOptions {
     std::size_t textureBudget = 512ull * 1024 * 1024;
     // Other session textures, including a present target, share the budget.
     std::size_t reservedTextureBytes = 0;
+    // Borrowed for the prepare() call. When set, retained outputs link their
+    // persistent state across plan swaps by (node, module, contract, size).
+    RenderStateStore* states = nullptr;
 };
 // Render-thread snapshots. Textures use slot indices followed by pool indices.
 // Versions must change whenever a slot's pixels or backing texture change.
@@ -74,6 +174,11 @@ public:
     // Slot textures first, then separate volatile and retained pools. Allocate
     // these once before activating the schedule. Retained pool cells use LRU.
     std::span<const RenderTextureSpec> textures() const noexcept;
+    // Parallel to textures(): non-zero persistent resourceId for cells bound
+    // to a RenderStateStore retained entry, 0 for transient or slot cells.
+    std::span<const std::uint64_t> textureIds() const noexcept;
+    // Reachable retained passes whose state linked from an earlier plan.
+    std::size_t linkedRetainedOutputs() const noexcept;
     // Fixed possible output indices, for prepare-time GPU bind-group caching.
     // Unreachable passes have no candidates. Span lasts for this schedule.
     std::span<const unsigned> outputCandidates(unsigned pass) const noexcept;

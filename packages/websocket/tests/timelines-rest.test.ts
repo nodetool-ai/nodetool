@@ -26,7 +26,7 @@ vi.mock("@nodetool-ai/asset-services/storage", () => ({
 const timelinesRoutes = (await import("../src/routes/timelines.js")).default;
 const { resolveProjectWorkspace } = await import("@nodetool-ai/execution/service");
 const { projectWithFolder } = await import("./project-folder-fixture.js");
-const { unpackTimelineBundle } = await import("../src/lib/timeline-bundle.js");
+const { unpackTimelineBundle } = await import("@nodetool-ai/project-services/timeline-bundle");
 
 const USER_ID = "user-1";
 const VIDEO = new Uint8Array([1, 2, 3, 4]);

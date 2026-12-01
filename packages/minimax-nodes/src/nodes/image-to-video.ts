@@ -59,6 +59,7 @@ export class MinimaxImageToVideoNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: { type: "image", uri: "", asset_id: null, data: null },
     title: "End Image",
     description:

@@ -35,9 +35,20 @@ import {
 import { SANDBOX_CAPABILITY_PACK } from "@nodetool-ai/protocol";
 import type { GraphData, NodeDescriptor } from "@nodetool-ai/protocol";
 import { authorGraph, type AuthorGraphOptions } from "../author-graph.js";
+import { catalogWithout } from "../examples/example-search.js";
+import type { ExampleWorkflowCatalog } from "../tools/mcp-tool-support.js";
+import type { WorkflowDslExporter } from "../tools/mcp-tools.js";
 import { EXECUTE_CODE_TOOL_NAME } from "../codeact/codeact-executor.js";
 import { AGENT_NODE_TYPE } from "../graph-builder.js";
 import { GRAPH_PLANNER_EVAL_CASES } from "./graph-planner-cases.js";
+import {
+  AuthoringMetricsRecorder,
+  emptyAuthoringMetrics,
+  formatAuthoringMetricsLine,
+  summarizeAuthoringMetrics,
+  type AuthoringMetrics,
+  type AuthoringMetricsSummary
+} from "./authoring-metrics.js";
 import { isRecord, isString } from "../utils/type-guards.js";
 
 export interface GraphPlannerEvalExpectations {
@@ -71,6 +82,13 @@ export interface GraphPlannerEvalExpectations {
    * wired — they run, validate clean, and do nothing.
    */
   requireConnected?: boolean;
+  /**
+   * Looser than {@link requireConnected}: every node touches an edge and every
+   * non-output node feeds something. A node with a typed-in prompt and no
+   * incoming edge is a valid source here, which is what a workflow with no
+   * inputs looks like.
+   */
+  requireWired?: boolean;
   /** Minimum number of `nodetool.code.Code` nodes. */
   minCodeNodes?: number;
   /**
@@ -108,6 +126,12 @@ export interface GraphPlannerEvalExpectations {
 
 export interface GraphPlannerEvalCase {
   id: string;
+  /**
+   * `<package>/<name>` of the shipped example this case was written from.
+   * Hidden from `search_examples` while the case runs, so retrieval cannot
+   * hand the agent the answer.
+   */
+  referenceExample?: string;
   description: string;
   objective: string;
   inputs?: Record<string, unknown>;
@@ -149,6 +173,10 @@ export interface GraphPlannerCaseResult {
   costUsd: number;
   nodes: number;
   edges: number;
+  /** Tokens and validation calls the authoring run spent. */
+  metrics: AuthoringMetrics;
+  /** The run's first `validate_workflow` call passed; undefined when none ran. */
+  firstValidationPassed?: boolean;
   error?: string;
 }
 
@@ -171,10 +199,19 @@ export interface GraphPlannerEvalReport {
     avgToolCalls: number;
     avgDurationMs: number;
     totalCostUsd: number;
+    /** Pass rate, validation rounds and tokens per success (accepted = success). */
+    metrics: AuthoringMetricsSummary;
   };
 }
 
 export interface RunGraphPlannerEvalOptions {
+  /**
+   * Shipped examples for `search_examples`. Omitted, the author works without
+   * retrieval — the baseline.
+   */
+  examples?: ExampleWorkflowCatalog;
+  /** Renders a retrieved example as a sandbox DSL program. */
+  exportDsl?: WorkflowDslExporter;
   provider: BaseProvider;
   model: string;
   registry: NodeRegistry;
@@ -379,6 +416,24 @@ export function checkExpectations(
     });
   }
 
+  if (expect.requireWired) {
+    const hasOut = new Set(graph.edges.map((e) => e.source));
+    const touched = new Set(graph.edges.flatMap((e) => [e.source, e.target]));
+    const loose = graph.nodes
+      .filter(
+        (n) =>
+          !touched.has(n.id) ||
+          (!n.type.startsWith("nodetool.output.") && !hasOut.has(n.id))
+      )
+      .filter((n) => n.type !== "nodetool.workflows.base_node.Comment")
+      .map((n) => n.id);
+    checks.push({
+      name: "wired",
+      pass: loose.length === 0,
+      detail: loose.length === 0 ? undefined : `unwired: ${loose.join(", ")}`
+    });
+  }
+
   const codeNodes = graph.nodes.filter((n) => isJsCodeNodeType(n.type));
 
   if (expect.minCodeNodes !== undefined) {
@@ -526,6 +581,7 @@ async function runCase(
 ): Promise<GraphPlannerCaseResult> {
   const toolCalls: Record<string, number> = {};
   const costBefore = opts.provider.getTotalCost();
+  const recorder = new AuthoringMetricsRecorder(opts.provider);
   const startedAt = Date.now();
 
   // A real context: the authoring sub-agent runs code in the sandbox, so it
@@ -550,11 +606,18 @@ async function runCase(
       authorOptions.outputSchema = evalCase.outputSchema;
     }
     if (opts.maxIterations) authorOptions.maxIterations = opts.maxIterations;
+    if (opts.examples) {
+      authorOptions.examples = evalCase.referenceExample
+        ? catalogWithout(opts.examples, new Set([evalCase.referenceExample]))
+        : opts.examples;
+      if (opts.exportDsl) authorOptions.exportDsl = opts.exportDsl;
+    }
     if (opts.signal) authorOptions.signal = opts.signal;
     const gen = authorGraph(evalCase.objective, authorOptions);
     let res = await gen.next();
     while (!res.done) {
       const m = res.value;
+      recorder.observe(m);
       if (m.type === "tool_call_update") {
         const name = String(m.name ?? "unknown");
         toolCalls[name] = (toolCalls[name] ?? 0) + 1;
@@ -592,8 +655,15 @@ async function runCase(
     costUsd,
     nodes: graph?.nodes.length ?? 0,
     edges: graph?.edges.length ?? 0,
+    metrics: recorder.finish(),
+    firstValidationPassed: recorder.firstValidationPassed,
     error
   };
+}
+
+/** A planner result in the shape the shared metrics summary reads. */
+function asAuthoringCase(r: GraphPlannerCaseResult) {
+  return { ...r, success: r.accepted };
 }
 
 export async function runGraphPlannerEval(
@@ -620,7 +690,8 @@ export async function runGraphPlannerEval(
         durationMs: 0,
         costUsd: 0,
         nodes: 0,
-        edges: 0
+        edges: 0,
+        metrics: emptyAuthoringMetrics()
       });
       continue;
     }
@@ -665,7 +736,8 @@ export async function runGraphPlannerEval(
       ran.length > 0
         ? ran.reduce((a, r) => a + r.durationMs, 0) / ran.length
         : 0,
-    totalCostUsd: ran.reduce((a, r) => a + r.costUsd, 0)
+    totalCostUsd: ran.reduce((a, r) => a + r.costUsd, 0),
+    metrics: summarizeAuthoringMetrics(results.map(asAuthoringCase))
   };
 
   return {
@@ -725,5 +797,6 @@ export function formatEvalReport(report: GraphPlannerEvalReport): string {
       (s.totalCostUsd > 0 ? `  cost $${s.totalCostUsd.toFixed(4)}` : "") +
       (s.skipped > 0 ? `  (${s.skipped} skipped)` : "")
   );
+  lines.push(formatAuthoringMetricsLine(s.metrics));
   return lines.join("\n");
 }

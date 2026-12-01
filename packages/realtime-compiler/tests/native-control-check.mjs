@@ -73,7 +73,13 @@ export function checkAudioControls(executable, root) {
           ...compiled.plan.control, ops: compiled.plan.control.ops.map((op) => ({ ...op, domain: "render" })),
           stateful: compiled.plan.control.stateful.map((op) => ({ ...op, domain: "render" }))
         } : { ...compiled.plan.control, ops: compiled.plan.control.ops.map((op) => op.node === "control" ? { ...op, values: [0.25, 0.5] } : op) };
-        writeFileSync(invalidFile, JSON.stringify({ ...compiled.plan, control }));
+        // Keep the control params consistent with the edited registers, so the executor check under test fires.
+        const params = compiled.plan.params.map((param) => {
+          if (param.audioConstant === undefined) { return param; }
+          if (mode === "damp") { const { audioConstant, ...rest } = param; return { ...rest, sync: "immediate", renderConstant: audioConstant }; }
+          return param.node === "control" ? { ...param, value: [0.25, 0.5] } : param;
+        });
+        writeFileSync(invalidFile, JSON.stringify({ ...compiled.plan, params, control }));
         const invalid = run(invalidFile, invalidOutput, 60);
         assert.ifError(invalid.error); assert.equal(invalid.status, 1);
         assert.match(invalid.stderr, mode === "damp" ? /^gain\/register:/m : /^gain\/control_width:/m);

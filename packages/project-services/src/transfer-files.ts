@@ -192,7 +192,9 @@ export async function planFileOperations(input: {
       case "put_workspace_file": {
         const stored = await cloud.hashAt(op.path);
         if (stored === op.hash) break;
-        if (stored === op.base_hash) {
+        // A path the cloud no longer holds is free: there is no file to keep
+        // the sent one beside, and a kept name would be sent again every time.
+        if (stored === op.base_hash || stored === null) {
           plan.placements.push({ path: op.path, hash: op.hash });
           break;
         }

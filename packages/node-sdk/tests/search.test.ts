@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   PROVIDER_NAMESPACES,
   namespaceClass,
+  NodeSearchIndex,
   rankNodeMetadata,
   scoreNodeMetadata
 } from "../src/search.js";
@@ -107,6 +108,18 @@ describe("scoreNodeMetadata", () => {
     const coreScore = scoreNodeMetadata(core, ["image"]);
     const libScore = scoreNodeMetadata(otherLib, ["image"]);
     expect(coreScore).toBeGreaterThan(libScore);
+  });
+
+  it("counts a comma-separated keyword as an exact token", () => {
+    const keywords = meta({
+      node_type: "lib.x.Judge",
+      title: "Judge",
+      description: "Judge a value.\n    decision, brand, guidelines"
+    });
+    // description weight 1, plus 2 for the exact token: "brand," is "brand".
+    expect(scoreNodeMetadata(keywords, ["brand"])).toBe(3);
+    const index = new NodeSearchIndex([keywords]);
+    expect(index.rank(["brand"])[0]?.score).toBe(3);
   });
 
   it("gives an exact-token bonus over substring", () => {

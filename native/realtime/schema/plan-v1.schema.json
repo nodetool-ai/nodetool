@@ -92,10 +92,21 @@
             "minimum": 0,
             "maximum": 99999
           },
+          "renderConstant": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 99999
+          },
+          "audioConstant": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 99999
+          },
           "sync": {
             "enum": [
               "immediate",
-              "audio"
+              "audio",
+              "synced"
             ]
           },
           "value": {

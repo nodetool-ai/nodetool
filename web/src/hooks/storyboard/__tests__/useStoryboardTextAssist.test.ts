@@ -28,7 +28,7 @@ afterEach(() => {
 
 describe("useStoryboardTextAssist", () => {
   it("asks for a model when neither the board nor the chat has one", async () => {
-    useGlobalChatStore.setState({ selectedModel: null } as never);
+    useGlobalChatStore.setState({ selectedModel: undefined });
     const { result } = renderHook(() => useStoryboardTextAssist(BOARD));
     await act(() => result.current.ask(request));
     expect(result.current.error).toBe("no_model");
@@ -48,7 +48,7 @@ describe("useStoryboardTextAssist", () => {
 
     await act(() => result.current.followUp("shorter"));
     expect(result.current.reply?.text).toBe("Nova crouches.");
-    const messages = (mockRpcRequest.mock.calls[1][1] as { messages: Array<{ role: string; content: string }> }).messages;
+    const messages: Array<{ role: string; content: string }> = mockRpcRequest.mock.calls[1][1].messages;
     expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
     expect(messages[2].content).toContain("Follow-up instruction: shorter");
   });

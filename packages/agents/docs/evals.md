@@ -44,12 +44,15 @@ Harness tests (scripted provider, no network): `tests/graph-planner-eval.test.ts
 
 The `graph-planner` suite stops at the graph: it scores structure, which says
 nothing about whether the workflow does what was asked. `src/evals/graph-e2e-
-{cases,eval}.ts` closes that loop — every case runs three phases and only counts
-as a success when all three hold:
+{cases,eval}.ts` closes that loop. It has 11 cases. Every case runs four
+phases and counts as a success only when all four hold:
 
 1. **plan** — `authorGraph()` produces a graph, scored structurally by the
    same `checkExpectations` the graph-planner suite uses.
-2. **execute** — `applyRunPolicy` (`src/run-policy.ts`) stamps the run's
+2. **validate** — the planned graph goes through the `validate_workflow`
+   capability against the live registry. A graph it refuses is not run. The
+   `validateGraph` option replaces this check in harness tests.
+3. **execute** — `applyRunPolicy` (`src/run-policy.ts`) stamps the run's
    provider/model onto the planner's Agent nodes (the planner leaves them
    model-less on purpose — the run owns that choice — so an unstamped graph
    dies on "Select a model"). This suite is its only importer, and the reason
@@ -59,7 +62,7 @@ as a success when all three hold:
    no execution dependency and the harness tests can drive scripted runs with
    no kernel; the CLI wires the real one over `ExecutionSession`
    (`packages/cli-harness/src/evals/graph-runner.ts`).
-3. **judge** — deterministic output checks (an output by name exists, is
+4. **judge** — deterministic output checks (an output by name exists, is
    non-empty, matches/doesn't match a literal) plus an LLM judge
    (`src/evals/goal-judge.ts`) that reads the case's goal statement and the
    actual outputs and answers `{achieved, score, reasoning}` as plain JSON. A
@@ -67,13 +70,63 @@ as a success when all three hold:
    the judge can. A provider failure or unparseable answer is reported as a
    judge error, never as a pass.
 
-Metrics per case: planned, executed, goalAchieved, score, submit rounds, node/
+Metrics per case: planned, validated, executed, goalAchieved, score, submit rounds, node/
 edge counts, plan and run duration, cost, plus the outputs themselves.
 Aggregate: end-to-end success rate (the `--min-success` gate), plan rate,
 execution rate, mean score. Cases whose graph needs a real model
 (`needsModelProviders`) skip without configured providers; the two deterministic
 cases (`concat`, `arithmetic`) run anywhere and use `skipJudge`, since their
 outputs are pinned exactly by pattern.
+
+### Authoring verdict
+
+A run can fail for reasons that have nothing to do with the graph: no key for
+the image provider, no media on disk, no GPU. Most `graph-examples` cases are
+generative media, so the end-to-end rate alone mostly measures the machine.
+Each case therefore also gets an **authoring verdict** (`authored`), which
+holds when all of these hold:
+
+- the graph validated with no error;
+- it is **type-clean**: no type warning from `validate_workflow`
+  (`type_mismatch`, `dynamic_type_mismatch`, `invalid_choice`,
+  `unknown_property`, ...) and no compiler error when the program of the
+  author's last `execute_code` action is type-checked against the
+  sandbox-dsl declarations;
+- every structural expectation in `expectGraph` passed;
+- the **graph judge** (`src/evals/graph-judge.ts`) calls the design sound. It
+  reads the objective, a compact rendering of the graph and, for
+  example-derived cases, the reference graph's node types as one known-good
+  design. It tags each problem with one category (`wrong-node`,
+  `missing-step`, `wrong-wiring`, `unused-input`, `hardcoded-input`,
+  `missing-output`, `prompt-loses-intent`, `placeholder-value`, `overbuilt`).
+  `judgeGraphs: false` turns it off.
+
+A run that did not complete gets a cause (`runFailure`): `provider` (no key,
+no model, model not downloaded), `media` (an input file is missing),
+`timeout`, or `graph`. Each case has a capability class (`deterministic`,
+`llm`, `image`, `audio`, `video`) from its reference graph's model kinds, and
+the report splits ran / authored / executed / success by class. Only
+`success` gates `--min-success`.
+
+`--model-providers <ids>` limits the providers `find_model` may pick from. A
+cloud or CI machine sees local providers such as `node_llama_cpp` as
+configured even when no model is downloaded, so an unrestricted run can author
+a graph around a model that cannot load.
+
+`--fake-media` runs image, video, speech, music, transcription and embedding
+steps against a no-cost provider (`cli-harness/src/evals/fake-media-provider.ts`)
+that returns tiny valid files. The author finds its models through
+`find_model` under the id `eval_media`, and the runner serves every provider a
+graph selects from it, except the `--model-providers` list (or `-p`), so
+Agent steps still produce real text. Media inputs that point at
+`package://` files are replaced by fake files of the same kind, so the suite
+runs on a machine without `npm run media:pull`. A case with a media capability
+or a replaced input is judged on its output checks and the graph judge, since
+fake outputs say nothing about the goal.
+
+A case whose graph starts at a trigger carries a `triggerPayload`, and the
+runner delivers it to the authored graph's first trigger node. A webhook case
+without one completes with no outputs.
 
 Each case costs inference twice — the run, then the judge — so it is the most
 expensive suite here. A full pass on `claude_agent_sdk`/`sonnet` runs ~$0.07.
@@ -87,6 +140,62 @@ npm run dev:nodetool -- eval graph-e2e -p anthropic -m ... --timeout 600000 --mi
 
 Harness tests (scripted provider, fake runner, no network):
 `tests/graph-e2e-eval.test.ts`.
+
+## Authoring metrics
+
+`src/evals/authoring-metrics.ts` adds the cost of authoring to the three graph
+suites (`graph-planner`, `graph-e2e`, `graph-examples`). An
+`AuthoringMetricsRecorder` reads the authoring message stream and the
+provider's usage totals for each case. It counts `validate_workflow` calls,
+the calls that refused the graph (`ok: false`, an error, or no answer because
+the capability threw), `search_examples` calls and tokens. The report prints
+one summary line:
+
+```
+metrics: pass <n>/<cases> (<%>)  avg rounds <r>  avg validations <v> (<refused> refused)  first-validation pass <%>  tokens <in> in / <out> out  tokens/success <t>
+```
+
+`formatAuthoringMetricsMarkdown` renders several runs as one comparison table
+for a PR body. The recorder also counts how the author looked things up:
+node lookups (`search_nodes`, `get_node_info`, `list_nodes`), `find_model`,
+and skill loads (`list_skills`, `load_skill`). The summary reports the share
+of cases that made each kind of lookup. Tests:
+`tests/authoring-metrics.test.ts`, `tests/graph-e2e-authoring.test.ts`.
+
+## Example-derived eval suite (`graph-examples`)
+
+`src/evals/graph-examples-cases.ts` holds 100 graph-e2e cases generated from
+the shipped `nodetool-base` examples by
+`scripts/generate-graph-example-cases.ts`. The generator keeps native graphs
+with no ComfyUI nodes, at most 20 nodes, at least one output, no control edges
+and short inputs. It samples 100 of them in a stable hash order and assigns
+each to the `dev` or `held-out` split by a hash of its key. A case's objective
+is the example's description plus its input and output contract. It is scored
+by validate, run and judge, never by similarity to the reference graph. Each
+case carries the reference graph's node types (`referenceNodeTypes`, read only
+by the graph judge), its model kinds (`modelKinds`) and the inputs that are
+media files (`mediaInputs`, which need `npm run media:pull` or `--fake-media`).
+
+```bash
+npm run generate:graph-example-cases --workspace=packages/agents            # rewrite the cases
+npm run generate:graph-example-cases --workspace=packages/agents -- --check # fail on drift
+```
+
+The suite runs the `dev` split unless `--split held-out` or `--split all` is
+given. `--examples` gives the author `search_examples` over the shipped
+examples. The CLI removes every held-out example from that index, and the
+runner also hides each case's own reference example, so a case can never
+retrieve its answer. An A/B run of example retrieval is the same split with
+and without the flag:
+
+```bash
+npm run dev:nodetool -- eval graph-examples --list
+npm run dev:nodetool -- eval graph-examples -p anthropic -m claude-sonnet-5 --split dev
+npm run dev:nodetool -- eval graph-examples -p anthropic -m claude-sonnet-5 --split dev --examples
+```
+
+Tune on `dev` and report `held-out` once. Tests:
+`tests/graph-examples-cases.test.ts`.
 
 ## Code node authoring eval (`code-gen`)
 
@@ -258,6 +367,7 @@ Thirteen suites are registered:
 | `audio-tools` | `ui_audio_*` audio sample editor | `surfaces/audio.ts` |
 | `app-tools` | `ui_app_*` App Builder | `surfaces/app.ts` |
 | `memory-tools` | `memory_*` / `asset_*` | `surfaces/memory.ts` |
+| `text-document-tools` | `create_document`, `read_document`, `edit_document`, `list_document_versions`, `restore_document_version` | `surfaces/text-documents.ts` |
 | `creative-pipeline` | the three creative surfaces, composed, plus `ui_brief_*` / `ui_review_*` | `surfaces/creative-pipeline.ts` |
 
 `creative-pipeline` is the long-horizon suite: one commission carried through
@@ -417,6 +527,13 @@ against an in-memory DB (`initTestDb`), so it exercises the actual persistence
 media → remember it with an asset reference → recall it — and one case seeds a
 memory in a *different* thread, which only a cross-thread `memory_search`
 finds.
+
+`text-document-tools` runs the real text-document capabilities the same way,
+against an in-memory DB and a project folder in a temporary directory. A seed
+writes each document, and its version history, through those capabilities in
+turns of its own. One case revises a plan in place and keeps the rest of it.
+The other restores the version from before an unwanted edit, and fails when
+the model retypes the old text instead.
 
 Bridges reuse the pure packages where the real logic already lives —
 `@nodetool-ai/timeline` (`splitClip`, `ANIMATION_PRESETS`, subtitle assembly,

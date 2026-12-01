@@ -6,15 +6,22 @@ import { callNode, streamNode } from "../guest-core.js";
 
 // Output — nodetool.output.Output
 export type OutputInputs = {
+  /** The parameter name for the workflow. */
   name?: string;
+  /** The value of the output. */
   value?: unknown;
+  /** The description of the output for the workflow. */
   description?: string;
 };
 
 export interface OutputOutputs {
-  output: unknown;
+  output: any;
 }
 
+/**
+ * Generic output node for any type.
+ * output, result, sink, return
+ */
 export function output(inputs: OutputInputs): Promise<OutputOutputs> {
   return callNode<OutputOutputs>("nodetool.output.Output", inputs);
 }

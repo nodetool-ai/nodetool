@@ -210,6 +210,21 @@ and the research it follows (CodeAct, ICML 2024): docs/codeact-design.md.
   allowlist entry covers that specifier's subpaths, which is what makes
   seventy-two namespace modules one prompt line. Tests:
   `tests/codeact-graph-dsl.test.ts`.
+- A graph program is **type-checked** before it runs. The pack ships a
+  declaration file per module under `types/`, generated from the same
+  TypeScript source as its JavaScript, and `typecheckDslProgram`
+  (`src/codeact/typecheck-dsl.ts`) runs the TypeScript checker over an action
+  that imports the pack: a required input left out, an input or output slot
+  the node does not have, an output wired into an input of another type, a
+  model ref of the wrong capability. The action is checked as JavaScript
+  (`checkJs`) and only errors on calls into the DSL declarations are kept, so
+  untyped `nodetool.*` code and top-level `return` raise nothing. The errors
+  are warnings for now: `mountActionModules` returns them as `typeWarnings`,
+  the action runs, and both executors put them in the observation's
+  `typeWarnings` field. `validate_workflow({code})` reports the same errors as
+  `type_error` warnings. A host without the `typescript` package or without
+  the pack's `types/` skips the check. Tests:
+  `tests/codeact-typecheck-dsl.test.ts`.
 - Timeline authoring uses `@nodetool-ai/sandbox-timeline` for scene builders,
   loops, custom curves and `video(...).save(nodetool.timelines)`. `withTimelinePackage`
   (`src/codeact/timeline-package.ts`) adds the installed pack to chat and step

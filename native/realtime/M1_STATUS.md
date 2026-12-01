@@ -56,19 +56,19 @@ Hardware evidence, driver auditing, the unsupported live preparation APIs and
 merge ordering are the remaining M1 acceptance dependencies. Later compiler,
 synchronization, swap and editor work is not part of the M1 implementation scope.
 
-## Unverified M0 dependencies
+## M0 hardware spike status
 
-| Dependency | Evidence still needed |
+| Dependency | Status on macOS arm64 (Apple M4 Pro) |
 |---|---|
-| [WP01 #7392](https://github.com/nodetool-ai/nodetool/issues/7392) | Qt/wgpu Metal surface, catalog chains, measured refresh and presentation timing, same-device submit gate versus no gate and second device, pipeline creation cost |
-| [WP02 #7393](https://github.com/nodetool-ai/nodetool/issues/7393) | macOS realtime policy and device workgroup, ten-minute hardware/load profiles, hardware rate conversion, complete allocation audit and audible swap assessment |
-| [WP03 #7394](https://github.com/nodetool-ai/nodetool/issues/7394) | Required aggregate verification remains incomplete. Offline byte parity does not establish live-device deadlines |
-| [WP04 #7395](https://github.com/nodetool-ai/nodetool/issues/7395) | Combined sound/picture producer, calibrated physical recording, measured budgets and R1/R2 decisions |
+| [WP01 #7392](https://github.com/nodetool-ai/nodetool/issues/7392) | Measured in [wp01-macos-arm64.json](../../docs/plans/graph-runner-realtime-bench/wp01-macos-arm64.json): Qt container + wgpu Metal `Fifo` surface proven (R1), `SubmitGate` vs ungated vs second device measured (R2), cold and warm pipeline creation timed |
+| [WP02 #7393](https://github.com/nodetool-ai/nodetool/issues/7393) | Measured in [wp02-macos-arm64.json](../../docs/plans/graph-runner-realtime-bench/wp02-macos-arm64.json): macOS `THREAD_TIME_CONSTRAINT_POLICY` + CoreAudio `os_workgroup_join` granted (R9), all five 10-minute CoreAudio profiles at 0 underruns and 0 C++/C allocations, 48 kHz conversion measured (Q3), swap WAV recorded and analyzed (R11) |
+| [WP03 #7394](https://github.com/nodetool-ai/nodetool/issues/7394) | Measured in [wp03-macos-arm64.json](../../docs/plans/graph-runner-realtime-bench/wp03-macos-arm64.json): Apple clang 21 native, Node Wasm, and Chrome 158 AudioWorklet byte-identical across 512 quanta (`sha256: 0df66eb1467ab839f933a0e861b5246cc15d443e3c43f85220ae3bf026d38ad6`), mean 7.17 µs / worst 110 µs |
+| [WP04 #7395](https://github.com/nodetool-ai/nodetool/issues/7395) | Combined WP01+WP02 click/flash producer (`realtime-wp04-sync-spike`) built and verified on macOS ([wp04-macos-sync-telemetry.json](../../docs/plans/graph-runner-realtime-bench/wp04-macos-sync-telemetry.json)), R1/R2/Q3/section 13 budgets updated. Physical phone camera + microphone recording for D7h remains open |
 
-R1, R2 and Q3 remain open. The shared-device strategy, buffering and rate
-choices remain provisional. No hardware-dependent issue receives a closing
-reference from this branch. Timing thresholds in the design remain targets,
-not measurements. Q8 selects C++/Wasm from the WP10 native/browser comparison.
+R1 (macOS), R2, R9 (unsigned macOS), R11, and Q3 are answered from macOS M0
+measurements. Q8 selects C++/Wasm from the WP10 native/browser comparison.
+WP04 physical camera-and-microphone sync recording for D7h remains open before
+full M0 qualification.
 
 ## M1 work packages
 
@@ -572,7 +572,7 @@ dry run pass. Broad local checks were deferred under the targeted-check policy.
 
 WP16 remains open. Mixed audio/render lowering, cross-domain control sharing, render
 parameter slots and the full descriptor
-expression vocabulary, reverse/floating-point alpha conversion, delayed feedback, batch graph rewriting
+expression vocabulary, delayed feedback, batch graph rewriting
 and cross-domain stateful handoffs remain unimplemented. Product descriptors,
 runner/editor integration and live-device behavior also remain outside this slice.
 The dependency-order deferral above still applies while WP09 remains open. M1
@@ -603,10 +603,8 @@ above stay open. This adds no product descriptors or live-device integration.
 The compiler now inserts the catalog's straight-to-premultiplied RGBA8 pass
 before consumers that require it. Conversions are shared by source, preserve
 color-space tags and dimensions, and retain stable identities across revisions.
-The batch slot keeps its original straight-alpha contract. Reverse conversion
-and floating-point conversion remain unsupported and reject explicitly. The
-current IR requires premultiplied pass outputs, so reverse conversion needs
-contract work before it can be lowered.
+The batch slot keeps its original straight-alpha contract. Reverse and
+floating-point conversion followed in the sections below.
 
 A stored snapshot and native fixture cover fractional and zero-alpha pixels.
 The native checker compares decoded PNG pixels with an independent quantized
@@ -750,8 +748,94 @@ mixed plans with the GPU build and requires WAV bytes equal to the audio-only pl
 and PNG bytes equal to the render-only plan. That check runs in CI only, because
 this host cannot fetch the GPU dependencies.
 
-WP16 remains open. Shared stateful controls, render parameter slots, batch graph
-rewriting, delayed feedback and the full expression vocabulary remain unimplemented.
+WP16 remains open. Shared stateful controls, batch graph rewriting, delayed
+feedback and the full expression vocabulary remain unimplemented.
+
+## WP16 render parameter slots
+
+An unconnected property uniform of a shader now compiles to a plan param with
+`immediate` sync, `none` smoothing and a new `renderConstant` field that names the
+render-domain constant register holding its initial value. Connected uniforms and
+expression property leaves get no param. Render and audio regions of a mixed plan
+draw slots from one session ledger, audio first.
+
+The loader rejects a render param whose register is missing, shared with another
+param, produced by a non-constant op or of a different width (`register`,
+`parameter`), one with `audio` sync (`param_sync`), one with smoothing
+(`smoothing`) and one that also names `audioControl` (`parameter`). Each check
+fails `realtime-plan-test` when removed. Compiler tests cover slot stability
+across value edits, node order, an inserted pass, removal and reintroduction, and
+the shared ledger. Removing the shared ledger, the connected or expression checks,
+or the ledger input each fails them. The render, expression and mixed snapshots
+and two plans with render params load through the core Release loader, and both
+control domains and the audio executor prepare from them.
+
+The render executor does not yet write param table values into the register.
+That wiring belongs to the runner integration (WP19).
+
+## WP16 control property params and sync policies
+
+Every unconnected property that lowers to a constant register is now a param:
+constant control values and the inputs of analytic and stateful controls, in
+addition to shader uniforms. `audioConstant` joins `renderConstant` (renamed from
+`renderControl`, which no executor read yet). A property read only by the render
+region is `immediate`, only by audio is `audio`, and by both is one `synced` param
+with a register in each domain, as design section 11.1 assigns. The shared
+`level` control of the mixed snapshot is the stored example.
+
+The loader rejects a param whose sync policy does not match the domains it names
+(`param_sync`), a missing, shared, non-constant or differently sized register in
+either domain (`register`, `parameter`), smoothing, and a combination with
+`audioControl`. Removing each of the five policy, smoothing and exclusion checks
+fails `realtime-plan-test`. Compiler tests cover the synced, audio-only and
+render-only policies, slot stability when a control moves between domains, the
+inputs of a stateful control, connected inputs and vector values. Dropping the
+synced merge, the audio-domain params, the constant-control params or the input
+params fails 3 to 12 tests each. Every stored snapshot that loaded before still
+loads through the core Release loader and prepares both control domains.
+
+The executors do not yet write param table values into either register (WP19).
+
+## WP16 premultiplied-to-straight conversion
+
+A consumer whose texture input requires straight alpha, such as chroma key or
+denoise, now receives an explicit `alpha.premulToStraight@1` pass from a
+premultiplied RGBA8 source. Consumers of one source share it, and it follows the
+source's retention and size. The conversion's output is the only straight pass
+output. The loader now checks a pass output's alpha against its module's
+declared output (`ModuleDefinition::outputAlpha`, read from the catalog) instead
+of requiring premultiplied everywhere, and rejects a presented straight pass.
+The offline GPU host records each pass's alpha and checks catalog outputs and
+inputs against it.
+
+Loader tests accept a premultiplied, straight, premultiplied chain and reject a
+conversion with a premultiplied output, an ordinary module with a straight
+output, a premultiplied source on a straight input, and a presented straight
+pass. Removing the module-output or present check fails `realtime-plan-test`.
+Compiler tests and the stored [reverse snapshot](../../packages/realtime-compiler/tests/fixtures/render-reverse-alpha-plan.json)
+cover insertion, sharing beside a premultiplied input of the same source,
+volatile retention, and a straight batch source that needs no conversion. The snapshot loads through the core Release loader.
+`offline_gpu_test` gains a round trip through both conversion modules that must
+return the source bytes, and a premultiplied slot feeding a straight input must
+fail preparation.
+
+## WP16 floating-point alpha conversion
+
+Alpha conversion now keeps an `rgba16float` source's format in both directions.
+The GPU catalog exports a `working` entry for each compute module with working
+output precision: the WGSL and bind-group layout specialized by
+`resolveWorkingModule` to `rgba16float` storage. Fragment modules need no entry,
+because the render attachment carries the format. The offline GPU host runs the
+`working` entry for a compute pass with an `rgba16float` output and fails
+preparation at the pass's node when the entry is missing. The loader reads the
+same fact into `ModuleDefinition::floatOutput` and rejects an `rgba16float`
+pass on a module without float output with reason `format`.
+
+Compiler tests cover float conversion in both directions. A loader test rejects
+a float pass on a module without float output. `offline_gpu_test` converts a
+half-float slot to straight alpha in float storage and back to premultiplied
+RGBA8, compares the pixels, and rejects the plan against a catalog without the
+`working` entry. Both offline GPU tests pass locally on lavapipe.
 
 ## WP11 audio-io extraction
 
@@ -808,10 +892,143 @@ check, and publishing without draining fails the swap test. With the section
 runs, because a take that runs before a drain can push after it. The queue now
 holds `maxSlots + 3`, and the design section says why.
 
-Not covered: the render thread and the plan staging of section 11.2 (WP14),
-synced params (WP13), state follow on swap (WP18), tap and capture rings, live
+Not covered: the render thread (WP14), state follow on swap (WP18), tap and
+capture rings, live
 slot replacement inside the executors (WP19), and the macOS device workgroup.
 The Linux `SCHED_FIFO` request is exercised. The macOS time-constraint and
 Windows MMCSS paths are not compiled by Linux CI. Device-timing qualification
 needs the hardware of WP02 and WP15.
+
+## WP13 params and synced changes
+
+[params.h](include/nodetool/realtime/params.h) adds the param table, the three
+sync policies, the audio-applied table, the render-side apply rule of D7g, the
+event queue, and plan staging in the render domain of
+[live.h](include/nodetool/realtime/live.h). The live session reads params at
+each quantum start, records synced changes and plan revisions, and passes
+events to the audio executor.
+
+`realtime-params` and `realtime-live` pass with GCC Release, ASan/UBSan and
+TSan, and with Clang TSan. They check:
+
+- The synced change of section 15 against a simulated 48 kHz audio clock with a
+  lead of 8 quanta and a 60 Hz display: the sound takes the change at the next
+  quantum start, and the picture takes it in the first frame whose audible time
+  reaches that quantum, not one frame earlier or later. An immediate param
+  written at the same time shows in the next frame.
+- Rapid revisions within one ring lead: two synced revisions each reach the
+  picture in the frame where their sound is audible. With three, the oldest
+  shows at its sound, the middle one is replaced, and the newest wins at its
+  sound. A render-only revision swaps at the next frame.
+- The fallbacks: a clock generation change or a stopped device applies a synced
+  value or the newest staged plan at once, and a lost record of a staged plan
+  after a newer audio revision swaps to the newest.
+- 5,000 synced revisions through threads for the prepare, audio and render
+  roles: no deferred take, and only the prepare thread destroys plans.
+- On the null device: plan values enter the table, a host write reaches the
+  audio-applied table at a quantum start, a plan with an equal value keeps the
+  host revision, a slot outside the table is rejected, and an event with an
+  unknown node is dropped while quanta continue.
+
+Inverted checks: a `syncedDue` that always returns true fails the synced change
+test, and a staged swap that ignores audibility fails the rapid revision test.
+
+The render staging needs two more retire entries per domain than section 11.4
+counts, since a staged plan can retire without a take. A staged domain holds
+`maxSlots + 5`. The section 15 check here is offline. The render thread, visual
+clock and presentation latency are WP14, so the audible frame of a real frame is
+not yet measured.
+
+## WP14 visual clock and submit gate (part 1)
+
+[`VisualClock`](include/nodetool/realtime/visual_clock.h) and
+[`SubmitGate`](include/nodetool/realtime/submit_gate.h) are the headless parts
+of WP14. `realtime-render-loop` passes with GCC Release, ASan/UBSan and TSan,
+and with Clang TSan. It checks:
+
+- Ten minutes of frames on a 59.94 Hz display reported as 60 Hz, with 0.3 ms
+  acquire jitter, an audio clock 100 ppm fast and 1.5 ms jitter in the
+  predicted audio position. After 600 frames the clock stays within 1 ms of
+  the true audio position at each presentation, never steps, and its frame
+  steps vary by less than a tenth of the prediction's. The measured period
+  converges to within 0.05% of the display's.
+- A frame that misses two refreshes advances three periods and counts two
+  misses. A device change without a re-anchor steps once and counts it, and
+  with a re-anchor sets the clock to the prediction. The first frame after an
+  idle skip anchors without counting misses. A non-finite or backward
+  observation leaves the clock unchanged.
+- The gate, deterministic: with a device slower than one frame, no two batch
+  units sit between frames, and no unit is submitted before the one before it
+  is done. Under threads: four batch threads queue 2,000 units, no two are
+  ever in flight, no frame has more than one unit before it, and in
+  unsanitized builds the render thread allocates nothing for a unit.
+- The render thread never destroys a unit, including one whose `batchDone`
+  runs inside its own submit. Finished units wait in a preallocated ring
+  until a batch or poll thread collects them.
+
+Inverted checks: a gate that ignores the in-flight unit, a clock without error
+correction, and an estimator that keeps the mode period each fail the test.
+
+Not covered: the surface presenter and its adapter check, the change that
+routes the graph runner GPU host's batch uploads through the gate, device
+polling on the prepare thread, resize, surface loss, adaptive render scale and
+device-lost handling. The WP01 spike has no committed measurements to compare
+the gate against, so that exit check is open. Frame timing on a real display
+is not measured.
+
+## WP18 state across plan swaps
+
+`AudioStateStore` and `AudioStateBlock` in
+[audio.h](include/nodetool/realtime/audio.h) link a node's DSP state into the
+next plan when its state key is equal. `SinkContinuity` in
+[continuity.h](include/nodetool/realtime/continuity.h) runs the sink offset
+ramp of section 11.3 when a swap changed the sink's `subgraphHash`. The store
+belongs to the prepare thread and the continuity table to the audio render
+thread. A block is destroyed on the prepare thread, with the last plan or the
+store entry that names it.
+
+`realtime-swap-state` and `realtime-live` pass with GCC Release, ASan/UBSan and
+TSan. They check:
+
+- The swap state test of section 15. An edit off the audio path (a new
+  oscillator into a tap) gives the same output bytes as a run without the
+  edit. An edit on the path (a gain after the delay, with a new
+  `subgraphHash`) starts from the slope-predicted sample, no sample-to-sample
+  change exceeds the wave's slope plus the ramp's decay, and the output equals
+  the new plan's own output after 256 frames.
+- A changed structural param or graph node starts from cleared state, and the
+  block of a removed node is collected.
+- An event after a swap applies at its stream frame.
+- On the null device, under 400 swaps faster than the audio thread takes them:
+  the oscillator's state follows every swap, the store holds one block, no ramp
+  runs for an unchanged `subgraphHash`, one ramp runs for a changed one, and a
+  plan with 17 device sinks is rejected.
+
+Inverted checks: always creating a block, ramping on every swap, predicting
+from the last sample only, ignoring `continueAt`, skipping collection and
+ending the ramp after one quantum each fail `realtime-swap-state`.
+
+Not covered: the hand-over of stateful control operations between the render
+and audio domains, and the follow rule for retained render outputs and
+feedback pairs. The live session has no render thread yet (WP14), so neither
+has a running plan to follow. The audio control executor still starts each
+plan with fresh state.
+
+## WP15 live bench and stall test
+
+`live bench` (see the [README](README.md#live-bench-and-the-stall-test)) runs
+the idle, busy, stall and swap profiles and checks the section 13 audio budget
+in [budgets/live-null.json](budgets/live-null.json). The live session records
+the render time of each quantum on the audio render thread (a fixed 10 µs
+histogram, no allocation) and the minimum ring fill in the device callback.
+
+`realtime-live-stall`, `realtime-live-bench-swap` and
+`realtime-live-bench-budget-check` pass with GCC Release, ASan/UBSan and TSan on
+the null device. With a 4 ms sleep added to each quantum, the stall run misses
+the budget with 261 underruns and a minimum ring fill of 0 frames. A 2 s stall
+run misses because no stall ran.
+
+Not covered: the GPU profile and the frame statistics, which need the render
+thread and the surface presenter (WP14), and the 10 minute runs on the
+reference machine with a real device, whose results section 13 requires.
 

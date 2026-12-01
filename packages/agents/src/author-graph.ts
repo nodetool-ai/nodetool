@@ -56,6 +56,8 @@ import {
   resolveAvailableGenericNodes
 } from "./prompts/workflow-authoring-knowledge.js";
 import { runSubAgent } from "./subagent.js";
+import type { ExampleWorkflowCatalog } from "./tools/mcp-tool-support.js";
+import type { WorkflowDslExporter } from "./tools/mcp-tools.js";
 import { isObjectLike } from "./utils/type-guards.js";
 
 const log = createLogger("nodetool.agents.author-graph");
@@ -132,6 +134,14 @@ export interface AuthorGraphOptions {
    * (`gateFromContext`), which is the parent run's when a host set one.
    */
   gate?: CapabilityGate;
+  /**
+   * The shipped examples. With them (and {@link exportDsl}) the belt carries
+   * `search_examples`, and the preamble tells the agent to read a similar
+   * example before it writes a graph from scratch.
+   */
+  examples?: ExampleWorkflowCatalog;
+  /** Renders an example graph as a sandbox DSL program for `search_examples`. */
+  exportDsl?: WorkflowDslExporter;
 }
 
 /**
@@ -301,8 +311,11 @@ export function buildAuthoringBelt(opts: AuthorGraphOptions): Tool[] {
     nodeRegistry: opts.registry
   };
   if (opts.providers) runOptions.providers = opts.providers;
+  if (opts.examples) runOptions.examples = opts.examples;
+  if (opts.exportDsl) runOptions.exportDsl = opts.exportDsl;
   const run = createCapabilityRun(runOptions);
   const names: string[] = [...AUTHORING_CAPABILITIES];
+  if (opts.examples) names.push("search_examples");
   if (opts.providers && Object.keys(opts.providers).length > 0) {
     names.unshift("find_model");
   } else {
@@ -335,6 +348,16 @@ export function buildAuthoringPreamble(opts: AuthorGraphOptions): string {
       "you do not run it — the caller owns both."
   );
   sections.push(renderWorkflowAuthoringKnowledge(available));
+  if (opts.examples) {
+    sections.push(`## Start from an example
+
+Before you write the graph, call
+\`await nodetool.workflows.searchExamples("<what the workflow does>")\`. Each
+hit carries a \`dsl\` program that builds a shipped example. Reuse the nodes
+and wiring that fit the objective, and change what does not. An example is a
+reference, not the answer: the objective, inputs and outputs above decide the
+graph.`);
+  }
   sections.push(`## Finishing
 
 1. Build the graph: \`const graph = workflow(...terminals);\`

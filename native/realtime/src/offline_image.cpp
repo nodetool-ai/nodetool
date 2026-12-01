@@ -24,6 +24,8 @@ std::string loadOfflineCatalog(const std::filesystem::path& path, Registry& regi
             definition.inputs.emplace(input, TextureInput{"linear", contract.value("alpha", "premultiplied"), {}, contract.value("optional", false)});
         }
         if (module.contains("uniform") && module["uniform"].is_object()) { definition.uniforms = module["uniform"].at("fields").size(); }
+        definition.outputAlpha = module.at("io").at("output").value("alpha", "premultiplied");
+        definition.floatOutput = module.at("kind") == "fragment" || (module.contains("working") && module["working"].is_object());
         registry.modules.emplace(name, std::move(definition));
     }
     return text;

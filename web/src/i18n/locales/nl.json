@@ -5724,7 +5724,19 @@
             "dutch": "Dutch angle"
           },
           "cameraDrag": "Camera slepen in voorbeeld",
-          "cameraDragHelp": "Sleep in het voorbeeld om te orbiten, houd Shift ingedrukt om te trucken, scroll om te dollyen en houd Ctrl ingedrukt tijdens het scrollen om de lens te wijzigen."
+          "cameraDragHelp": "Sleep in het voorbeeld om te orbiten, houd Shift ingedrukt om te trucken, scroll om te dollyen en houd Ctrl ingedrukt tijdens het scrollen om de lens te wijzigen.",
+          "addModel": "Model toevoegen",
+          "addModelHelp": "Voeg een 3D-model uit je bibliotheek toe aan de set van deze clip. Het staat op de grond waar de camera naar kijkt.",
+          "addModelTitle": "Een model aan de set toevoegen",
+          "addModelDescription": "Het model wordt als één object in de set gekopieerd, met materialen en animaties. Elke clip die deze set filmt, toont het.",
+          "addModelSearch": "3D-modellen zoeken",
+          "addModelNone": "Nog geen 3D-modellen",
+          "addModelNoMatch": "Geen 3D-modellen gevonden",
+          "addModelUploadHint": "Upload een .glb- of .gltf-bestand, of voeg het eerst toe aan de bibliotheek.",
+          "uploadModel": "Model uploaden",
+          "addingModel": "Model toevoegen…",
+          "addModelFailed": "Kan het model niet toevoegen: {{reason}}",
+          "modelAdded": "{{name}} aan de set toegevoegd"
         },
         "reframe": {
           "title": "Slim herkaderen",
@@ -6646,7 +6658,13 @@
         },
         "showAllWays": "Alle manieren om te beginnen tonen",
         "showAllWaysHint": "Studio's, vaardigheden, kant-en-klare voorbeelden, je projecten en lege documenten",
-        "needHelp": "Nieuw bij NodeTool? Bekijk een tutorial of open een voorbeeld dat direct werkt."
+        "needHelp": "Nieuw bij NodeTool? Bekijk een tutorial of open een voorbeeld dat direct werkt.",
+        "community": {
+          "label": "Community",
+          "lead": "NodeTool is open source.",
+          "star": "Geef een ster op GitHub",
+          "discord": "Doe mee op Discord"
+        }
       }
     }
   },
@@ -7364,8 +7382,8 @@
         "slotMusic": "{{id}}: muziek",
         "templates": {
           "topdown": {
-            "title": "Kamer van bovenaf",
-            "description": "Loop door een ommuurde kamer, van bovenaf gezien, en pak het verzamelobject om te winnen."
+            "title": "Avontuur van bovenaf",
+            "description": "Verken een kerker vol kamers van bovenaf, verzamel alle edelstenen terwijl je vijanden en gevaren ontwijkt, en ontsnap via de uitgang."
           }
         },
         "animationFrames": "{{name}} ({{count}} kaders)"
@@ -7397,7 +7415,22 @@
         "slotImage": "{{id}}: {{width}}×{{height}} afbeelding",
         "slotSound": "{{id}}: geluidseffect",
         "slotMusic": "{{id}}: muziek",
-        "animationFrames": "{{name}} ({{count}} kaders)"
+        "animationFrames": "{{name}} ({{count}} kaders)",
+        "layoutSection": "Het level",
+        "layoutDescription": "De build deelt kamers, edelstenen, vijanden en gevaren in op basis van deze twee keuzes.",
+        "sizeField": "Grootte",
+        "difficultyField": "Moeilijkheid",
+        "size": {
+          "small": "Klein (6 kamers)",
+          "medium": "Middel (9 kamers)",
+          "large": "Groot (12 kamers)"
+        },
+        "difficulty": {
+          "relaxed": "Ontspannen (5 gezondheid, trage vijanden)",
+          "normal": "Normaal (4 gezondheid)",
+          "hard": "Moeilijk (3 gezondheid, snelle vijanden, meer gevaren)"
+        },
+        "musicHint": "Wordt als loopend nummer gemaakt als er een muziekmodel beschikbaar is. Anders speelt het level zonder muziek."
       },
       "look": {
         "title": "Kies het uiterlijk",
@@ -20520,6 +20553,29 @@
     },
     "opening": "Openen…",
     "startFailed": "Kan de starter niet openen: {{error}}"
+  },
+  "localAgents": {
+    "ariaLabel": "Je codeeragents",
+    "heading": "Gebruik {{agents}} met NodeTool",
+    "description": "Gevonden op deze computer. Chat hier in NodeTool met ze en verbind ze, zodat ze NodeTool vanuit hun eigen terminal kunnen gebruiken.",
+    "connect": "{{agents}} verbinden",
+    "connecting": "Verbinden…",
+    "connectFailed": "Verbinden mislukt. Controleer of het configuratiebestand van de agent schrijfbaar is en probeer het opnieuw.",
+    "connectedHeading": "{{agents}} kan NodeTool nu gebruiken",
+    "nextStep": "Start {{agents}} opnieuw en vraag:",
+    "examplePrompt": "Gebruik NodeTool om mijn workflows te tonen.",
+    "copyPrompt": "Prompt kopiëren",
+    "codePromptIntro": "Om een workflow als code te bouwen, vraag:",
+    "codePrompt": "Gebruik NodeTool om een workflow als TypeScript-bestand te bouwen. Begin met npx nodetool workflows init, controleer hem met tsc en sla hem op met nodetool dsl push.",
+    "done": "Klaar",
+    "dismiss": "Verbergen",
+    "connected": "Verbonden",
+    "chatWith": "Chatten met {{agent}}",
+    "chatSelected": "Gekozen voor chat",
+    "signInChatGpt": "Inloggen met ChatGPT",
+    "signingIn": "Wachten op inloggen…",
+    "signInFirst": "Log op deze computer in bij {{agent}} om er hier mee te chatten.",
+    "connectHint": "Hiermee kunnen ze vanuit hun eigen terminal workflows bouwen, media genereren en je projecten in NodeTool bewerken."
   },
   "timelineClipPanels": {
     "noClip": "Geen clip geselecteerd",

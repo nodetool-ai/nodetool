@@ -644,9 +644,13 @@ describe("MCP server surface", () => {
     await client.close();
   });
 
-  it("publishes the guest contract as server instructions", async () => {
+  it("publishes the guest contract and the local workflow loop as server instructions", async () => {
     const client = await connectClient();
-    expect(client.getInstructions()).toBe(MCP_GUEST_CONTRACT);
+    const instructions = client.getInstructions() ?? "";
+    expect(instructions.startsWith(MCP_GUEST_CONTRACT)).toBe(true);
+    expect(instructions).toContain("npx nodetool workflows init");
+    expect(instructions).toContain("npx tsc --noEmit");
+    expect(instructions).toContain("nodetool dsl push");
     await client.close();
   });
 

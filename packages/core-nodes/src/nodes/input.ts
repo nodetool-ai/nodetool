@@ -643,6 +643,7 @@ export class DocumentInputNode extends BaseNode {
 
   @prop({
     type: "document",
+    required: false,
     default: documentRefDefault,
     title: "Value",
     description: "The document to use as input."
@@ -676,6 +677,7 @@ export class ImageInputNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: imageRefDefault,
     title: "Value",
     description: "The image to use as input."
@@ -851,6 +853,7 @@ export class VideoInputNode extends BaseNode {
 
   @prop({
     type: "video",
+    required: false,
     default: videoRefDefault,
     title: "Value",
     description: "The video to use as input."
@@ -882,6 +885,7 @@ export class AudioInputNode extends BaseNode {
 
   @prop({
     type: "audio",
+    required: false,
     default: audioRefDefault,
     title: "Value",
     description: "The audio to use as input."
@@ -1120,6 +1124,7 @@ export class RealtimeAudioInputNode extends BaseNode {
 
   @prop({
     type: "audio",
+    required: false,
     default: audioRefDefault,
     title: "Value",
     description: "The audio to use as input."

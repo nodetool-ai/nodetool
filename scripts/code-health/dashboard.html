@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>NodeTool Code Health</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-2: #f1f3f6;
+  --border: #e3e6eb;
+  --grid: #eceef2;
+  --text: #191919;
+  --text-2: #5c6370;
+  --text-3: #8a909c;
+  --accent: #257de0;
+  --accent-soft: #e4effc;
+  --good: #0a8f1f;
+  --good-soft: #e3f5e6;
+  --warn: #b77900;
+  --warn-soft: #fdf3dc;
+  --serious: #d4622d;
+  --serious-soft: #fde9df;
+  --critical: #dc3c3d;
+  --critical-soft: #fde4e4;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #111214;
+    --surface: #191a1d;
+    --surface-2: #222328;
+    --border: #2c2e34;
+    --grid: #26282d;
+    --text: #efefef;
+    --text-2: #a3a8b3;
+    --text-3: #757b87;
+    --accent: #338ced;
+    --accent-soft: #17283d;
+    --good: #2fbf45;
+    --good-soft: #15291a;
+    --warn: #fbb315;
+    --warn-soft: #2e2512;
+    --serious: #f18a59;
+    --serious-soft: #321f17;
+    --critical: #eb6263;
+    --critical-soft: #341a1b;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --shadow: none;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111214;
+  --surface: #191a1d;
+  --surface-2: #222328;
+  --border: #2c2e34;
+  --grid: #26282d;
+  --text: #efefef;
+  --text-2: #a3a8b3;
+  --text-3: #757b87;
+  --accent: #338ced;
+  --accent-soft: #17283d;
+  --good: #2fbf45;
+  --good-soft: #15291a;
+  --warn: #fbb315;
+  --warn-soft: #2e2512;
+  --serious: #f18a59;
+  --serious-soft: #321f17;
+  --critical: #eb6263;
+  --critical-soft: #341a1b;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --shadow: none;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 28px 24px 64px; }
+header.top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+.eyebrow { color: var(--text-3); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+h1 { margin: 4px 0 6px; font-size: 26px; font-weight: 600; letter-spacing: -0.01em; }
+.meta { color: var(--text-2); font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.meta span { white-space: nowrap; }
+.theme-toggle { border: 1px solid var(--border); background: var(--surface); color: var(--text-2); border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+.theme-toggle:hover { color: var(--text); }
+.hero { display: grid; grid-template-columns: 240px 1fr; gap: 16px; margin-bottom: 16px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); }
+.card h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.card .sub { color: var(--text-3); font-size: 12px; margin-top: 2px; }
+.card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 16px 18px 0; }
+.score-card { padding: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.ring { position: relative; width: 148px; height: 148px; }
+.ring svg { transform: rotate(-90deg); }
+.ring .value { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.ring .num { font-size: 40px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.ring .of { color: var(--text-3); font-size: 12px; margin-top: 4px; }
+.score-card .label { margin-top: 10px; font-weight: 600; }
+.score-card .hint { color: var(--text-3); font-size: 12px; }
+.kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.kpi { padding: 14px 16px 10px; display: flex; flex-direction: column; min-width: 0; }
+.kpi .name { color: var(--text-2); font-size: 12.5px; font-weight: 500; }
+.kpi .row { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; }
+.kpi .big { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.delta { font-size: 12px; font-weight: 600; padding: 1px 6px; border-radius: 999px; white-space: nowrap; }
+.delta.up { color: var(--good); background: var(--good-soft); }
+.delta.down { color: var(--critical); background: var(--critical-soft); }
+.delta.flat { color: var(--text-3); background: var(--surface-2); }
+.spark { margin-top: 6px; height: 34px; width: 100%; }
+.spark path.line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.spark path.area { fill: var(--accent); opacity: 0.08; }
+.spark circle { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.spark-empty { color: var(--text-3); font-size: 11.5px; display: flex; align-items: center; }
+.grid2 { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; margin-bottom: 16px; }
+.chart { padding: 8px 12px 12px; position: relative; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.axis text { fill: var(--text-3); font-size: 11px; }
+.axis line, .axis path { stroke: var(--grid); }
+.axis .title { fill: var(--text-2); font-size: 11.5px; font-weight: 500; }
+.quad { fill: var(--text-3); font-size: 11px; opacity: 0.8; }
+.dot { stroke: var(--surface); stroke-width: 2; cursor: pointer; transition: opacity 0.15s; }
+.dot:hover, .dot.hl { stroke: var(--text); }
+.dimmed .dot:not(.hl) { opacity: 0.25; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 4px 18px 0; color: var(--text-2); font-size: 12px; }
+.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+.bars .row { display: grid; grid-template-columns: minmax(0, 1fr) 72px; gap: 10px; align-items: center; padding: 6px 18px; cursor: default; }
+.bars .row:hover { background: var(--surface-2); }
+.bars .lbl { font-size: 12.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bars .track { height: 8px; border-radius: 4px; background: var(--surface-2); margin-top: 5px; overflow: hidden; }
+.bars .fill { height: 100%; border-radius: 0 4px 4px 0; background: var(--series-2); }
+.bars .n { text-align: right; font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--text-2); }
+.gradebar { display: flex; height: 12px; gap: 2px; margin: 14px 18px 8px; }
+.gradebar span { border-radius: 3px; min-width: 3px; }
+.gradekey { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 0 18px 16px; font-size: 12px; color: var(--text-2); }
+.badge { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; border-radius: 6px; font-weight: 600; font-size: 12.5px; }
+.g-A { color: var(--good); background: var(--good-soft); }
+.g-B { color: var(--accent); background: var(--accent-soft); }
+.g-C { color: var(--warn); background: var(--warn-soft); }
+.g-D { color: var(--serious); background: var(--serious-soft); }
+.g-F { color: var(--critical); background: var(--critical-soft); }
+.table-card { overflow: hidden; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+.toolbar input { flex: 1 1 220px; max-width: 320px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 13px; }
+.toolbar input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid var(--border); background: var(--surface); color: var(--text-2); border-radius: 999px; padding: 4px 11px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 600; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 9px 10px; text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; padding-left: 18px; }
+th { position: sticky; top: 0; background: var(--surface); color: var(--text-3); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 1px solid var(--border); cursor: pointer; user-select: none; }
+th:hover { color: var(--text); }
+th[aria-sort="ascending"]::after { content: " ▲"; font-size: 9px; }
+th[aria-sort="descending"]::after { content: " ▼"; font-size: 9px; }
+tbody tr.pkg { border-top: 1px solid var(--grid); cursor: pointer; }
+tbody tr.pkg:hover { background: var(--surface-2); }
+tbody tr.pkg.open { background: var(--surface-2); }
+td.name { font-weight: 500; }
+td.name .npm { display: block; color: var(--text-3); font-size: 11.5px; font-weight: 400; }
+.covcell { display: inline-flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.covbar { width: 64px; height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.covbar b { display: block; height: 100%; border-radius: 0 3px 3px 0; }
+.muted { color: var(--text-3); }
+.status { font-size: 12px; font-weight: 600; }
+.status.pass { color: var(--good); }
+.status.fail, .status.timeout { color: var(--critical); }
+.status.no-tests, .status.not-run { color: var(--text-3); font-weight: 500; }
+tr.detail td { padding: 0; text-align: left; white-space: normal; background: var(--surface-2); }
+.detail-inner { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 14px 18px 18px; }
+.detail-inner h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; }
+.detail-inner ol, .detail-inner ul { margin: 0; padding: 0; list-style: none; }
+.detail-inner li { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px dashed var(--border); font-size: 12.5px; }
+.detail-inner li:last-child { border-bottom: 0; }
+.detail-inner li a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.detail-inner li .v { color: var(--text-2); font-variant-numeric: tabular-nums; flex: none; }
+.detail-inner .facts { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 12.5px; }
+.detail-inner .facts span:nth-child(even) { text-align: right; font-variant-numeric: tabular-nums; }
+.empty-row td { text-align: center; color: var(--text-3); padding: 28px; }
+.method { margin-top: 16px; padding: 16px 18px; color: var(--text-2); font-size: 13px; }
+.method h2 { margin-bottom: 8px; color: var(--text); }
+.method dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+.method dt { font-weight: 600; color: var(--text); }
+.method dd { margin: 0; }
+#tip { position: fixed; pointer-events: none; z-index: 10; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14); padding: 8px 10px; font-size: 12px; min-width: 160px; opacity: 0; transition: opacity 0.1s; }
+#tip.on { opacity: 1; }
+#tip b { display: block; margin-bottom: 4px; font-size: 12.5px; }
+#tip .kv { display: flex; justify-content: space-between; gap: 14px; color: var(--text-2); }
+#tip .kv span:last-child { color: var(--text); font-variant-numeric: tabular-nums; }
+.nodata { padding: 80px 24px; text-align: center; color: var(--text-2); }
+@media (max-width: 980px) {
+  .hero, .grid2 { grid-template-columns: 1fr; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .detail-inner { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .wrap { padding: 20px 16px 48px; }
+  .kpis { grid-template-columns: 1fr; }
+  h1 { font-size: 22px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<div id="tip" role="tooltip"></div>
+<script>
+const PAYLOAD = /*__CODE_HEALTH_DATA__*/null;
+
+(function () {
+  const app = document.getElementById("app");
+  const tip = document.getElementById("tip");
+
+  // Theme toggle: stamps data-theme on <html> and remembers the choice per viewer.
+  const THEME_KEY = "code-health-theme";
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === "light" || saved === "dark") document.documentElement.dataset.theme = saved;
+  } catch (e) { /* storage unavailable */ }
+
+  if (!PAYLOAD || !PAYLOAD.data) {
+    app.innerHTML = '<div class="nodata">No code-health data in this build. Run <code>node scripts/code-health.mjs report</code>.</div>';
+    return;
+  }
+
+  const { data, history } = PAYLOAD;
+  const T = data.totals;
+  const prev = history.length > 1 ? history[history.length - 2] : null;
+  const repoUrl = "https://github.com/" + data.repository;
+  const srcUrl = (file, line) => repoUrl + "/blob/" + data.commit + "/" + file + (line ? "#L" + line : "");
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const num = (n) => (n === null || n === undefined ? "–" : Number(n).toLocaleString("en-US"));
+  const pct = (n) => (n === null || n === undefined ? "–" : n.toFixed(1) + "%");
+  const gradeColor = { A: "var(--good)", B: "var(--accent)", C: "var(--warn)", D: "var(--serious)", F: "var(--critical)" };
+  const covColor = (v) => (v === null ? "var(--text-3)" : v >= 80 ? "var(--good)" : v >= 60 ? "var(--accent)" : v >= 40 ? "var(--warn)" : "var(--critical)");
+  const svgNS = "http://www.w3.org/2000/svg";
+
+  function showTip(evt, html) {
+    tip.innerHTML = html;
+    tip.classList.add("on");
+    const pad = 14;
+    const w = tip.offsetWidth;
+    const h = tip.offsetHeight;
+    let x = evt.clientX + pad;
+    let y = evt.clientY + pad;
+    if (x + w > window.innerWidth - 8) x = evt.clientX - w - pad;
+    if (y + h > window.innerHeight - 8) y = evt.clientY - h - pad;
+    tip.style.left = Math.max(8, x) + "px";
+    tip.style.top = Math.max(8, y) + "px";
+  }
+  function hideTip() { tip.classList.remove("on"); }
+  const kv = (k, v) => '<div class="kv"><span>' + esc(k) + "</span><span>" + esc(v) + "</span></div>";
+
+  // ---------------------------------------------------------------- header
+  const when = new Date(data.generatedAt);
+  const short = (data.commit || "").slice(0, 7);
+  app.insertAdjacentHTML("beforeend",
+    '<header class="top"><div>' +
+      '<div class="eyebrow">packages/*</div>' +
+      "<h1>NodeTool code health</h1>" +
+      '<div class="meta">' +
+        "<span>" + num(T.packages) + " packages · " + num(T.sloc) + " lines · " + num(T.functions) + " functions</span>" +
+        '<span>Commit <a class="mono" href="' + repoUrl + "/commit/" + esc(data.commit) + '">' + esc(short) + "</a></span>" +
+        '<span title="' + esc(data.generatedAt) + '">Measured ' + esc(when.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })) + "</span>" +
+        (data.runUrl ? '<span><a href="' + esc(data.runUrl) + '">Workflow run</a></span>' : "") +
+        '<span><a href="data.json">data.json</a></span>' +
+      "</div>" +
+    '</div><button class="theme-toggle" id="theme" type="button">Toggle theme</button></header>');
+
+  document.getElementById("theme").addEventListener("click", () => {
+    const root = document.documentElement;
+    const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "light" : "dark";
+    try { localStorage.setItem(THEME_KEY, root.dataset.theme); } catch (e) { /* storage unavailable */ }
+  });
+
+  // ---------------------------------------------------------------- hero: score ring + KPI tiles
+  function sparkline(values, fmt) {
+    const pts = values.map((v, i) => [i, v]).filter((p) => p[1] !== null && p[1] !== undefined);
+    const W = 220, H = 34;
+    if (pts.length < 2) {
+      return '<div class="spark spark-empty">Trend appears after the next run</div>';
+    }
+    const ys = pts.map((p) => p[1]);
+    let lo = Math.min(...ys), hi = Math.max(...ys);
+    if (hi === lo) { hi += 1; lo -= 1; }
+    const n = values.length - 1;
+    const sx = (i) => 4 + (i / n) * (W - 8);
+    const sy = (v) => 4 + (1 - (v - lo) / (hi - lo)) * (H - 8);
+    const d = pts.map((p, k) => (k ? "L" : "M") + sx(p[0]).toFixed(1) + " " + sy(p[1]).toFixed(1)).join(" ");
+    const last = pts[pts.length - 1];
+    const area = d + " L" + sx(last[0]).toFixed(1) + " " + H + " L" + sx(pts[0][0]).toFixed(1) + " " + H + " Z";
+    return '<svg class="spark" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" role="img" aria-label="Trend over ' + pts.length + ' runs, latest ' + esc(fmt(last[1])) + '">' +
+      '<path class="area" d="' + area + '"/><path class="line" d="' + d + '" vector-effect="non-scaling-stroke"/>' +
+      '<circle cx="' + sx(last[0]).toFixed(1) + '" cy="' + sy(last[1]).toFixed(1) + '" r="3" vector-effect="non-scaling-stroke"/></svg>';
+  }
+
+  function deltaChip(cur, before, betterUp, unit) {
+    if (cur === null || cur === undefined || before === null || before === undefined) return "";
+    const d = Math.round((cur - before) * 10) / 10;
+    if (d === 0) return '<span class="delta flat">±0</span>';
+    const good = betterUp ? d > 0 : d < 0;
+    return '<span class="delta ' + (good ? "up" : "down") + '" title="Change since the previous run">' + (d > 0 ? "+" : "") + d.toLocaleString("en-US") + (unit || "") + "</span>";
+  }
+
+  const measured = T.untested ? (T.packages - T.untested) + " of " + T.packages + " packages measured" : null;
+  const series = (key) => history.map((h) => (h.totals ? h.totals[key] : null));
+  const kpis = [
+    { name: "Line coverage", key: "lineCoverage", value: pct(T.lineCoverage), up: true, unit: " pt", fmt: pct, note: measured },
+    { name: "Branch coverage", key: "branchCoverage", value: pct(T.branchCoverage), up: true, unit: " pt", fmt: pct, note: measured },
+    { name: "Mean cyclomatic complexity", key: "meanComplexity", value: T.meanComplexity.toFixed(1), up: false, fmt: (v) => v.toFixed(1) },
+    { name: "Functions with CC > " + data.thresholds.complex, key: "complex", value: num(T.complex), up: false, fmt: num },
+    { name: "Anti-slop findings", key: "slop", value: num(T.slop), up: false, fmt: num },
+    { name: "Functions with CRAP > " + data.thresholds.crap, key: null, value: num(T.crapOver), up: false, fmt: num, sub: T.failing + " packages with failing tests" }
+  ];
+
+  const R = 64, C = 2 * Math.PI * R;
+  const scoreGrade = T.score >= 85 ? "A" : T.score >= 70 ? "B" : T.score >= 55 ? "C" : T.score >= 40 ? "D" : "F";
+  app.insertAdjacentHTML("beforeend",
+    '<section class="hero">' +
+      '<div class="card score-card">' +
+        '<div class="ring"><svg width="148" height="148" viewBox="0 0 148 148" aria-hidden="true">' +
+          '<circle cx="74" cy="74" r="' + R + '" fill="none" stroke="var(--surface-2)" stroke-width="12"/>' +
+          '<circle cx="74" cy="74" r="' + R + '" fill="none" stroke="' + gradeColor[scoreGrade] + '" stroke-width="12" stroke-linecap="round" stroke-dasharray="' + (C * T.score / 100).toFixed(1) + " " + C.toFixed(1) + '"/>' +
+        '</svg><div class="value"><span class="num">' + T.score + '</span><span class="of">of 100</span></div></div>' +
+        '<div class="label">Health score <span class="badge g-' + scoreGrade + '">' + scoreGrade + "</span> " + deltaChip(T.score, prev && prev.totals.score, true) + "</div>" +
+        '<div class="hint">Weighted by lines of code</div>' +
+      "</div>" +
+      '<div class="kpis">' + kpis.map((k) =>
+        '<div class="card kpi"><span class="name">' + esc(k.name) + (k.note ? ' <span class="muted">· ' + esc(k.note) + "</span>" : "") + "</span>" +
+        '<div class="row"><span class="big">' + k.value + "</span>" + (k.key ? deltaChip(T[k.key], prev && prev.totals[k.key], k.up, k.unit) : "") + "</div>" +
+        (k.key ? sparkline(series(k.key), k.fmt) : '<div class="sub" style="margin-top:12px">' + esc(k.sub) + "</div>") +
+        "</div>").join("") +
+      "</div>" +
+    "</section>");
+
+  // ---------------------------------------------------------------- scatter + rules
+  const grid2 = document.createElement("section");
+  grid2.className = "grid2";
+  app.appendChild(grid2);
+
+  const scatterCard = document.createElement("div");
+  scatterCard.className = "card";
+  scatterCard.innerHTML = '<div class="card-head"><div><h2>Coverage against complexity</h2><div class="sub">One dot per package, sized by lines of code. Bottom right is healthiest.' + (data.packages.some((p) => p.coverage.lines === null) ? " Packages without coverage are not plotted." : "") + '</div></div></div>' +
+    '<div class="legend">' + ["A", "B", "C", "D", "F"].map((g) => '<span><i style="background:' + gradeColor[g] + '"></i>Grade ' + g + "</span>").join("") + "</div>";
+  const chart = document.createElement("div");
+  chart.className = "chart";
+  scatterCard.appendChild(chart);
+  grid2.appendChild(scatterCard);
+
+  const pts = data.packages.filter((p) => p.functions > 0 && p.coverage.lines !== null);
+  const W = 640, H = 380, M = { l: 52, r: 16, t: 14, b: 44 };
+  const maxY = Math.max(10, Math.ceil(Math.max(0, ...pts.map((p) => 100 - p.complexity.simpleShare)) / 5) * 5);
+  const sx = (v) => M.l + (v / 100) * (W - M.l - M.r);
+  const sy = (v) => M.t + (1 - v / maxY) * (H - M.t - M.b);
+  const maxSloc = Math.max(1, ...pts.map((p) => p.sloc));
+  const rr = (s) => 4 + Math.sqrt(s / maxSloc) * 18;
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Scatter plot of line coverage against share of complex functions per package");
+  let s = '<g class="axis">';
+  for (let x = 0; x <= 100; x += 20) {
+    s += '<line x1="' + sx(x) + '" x2="' + sx(x) + '" y1="' + M.t + '" y2="' + (H - M.b) + '"/><text x="' + sx(x) + '" y="' + (H - M.b + 16) + '" text-anchor="middle">' + x + "%</text>";
+  }
+  const stepY = maxY <= 20 ? 5 : 10;
+  for (let y = 0; y <= maxY; y += stepY) {
+    s += '<line x1="' + M.l + '" x2="' + (W - M.r) + '" y1="' + sy(y) + '" y2="' + sy(y) + '"/><text x="' + (M.l - 8) + '" y="' + (sy(y) + 4) + '" text-anchor="end">' + y + "%</text>";
+  }
+  s += '<text class="title" x="' + (M.l + (W - M.l - M.r) / 2) + '" y="' + (H - 6) + '" text-anchor="middle">Line coverage</text>';
+  s += '<text class="title" transform="translate(13 ' + (M.t + (H - M.t - M.b) / 2) + ') rotate(-90)" text-anchor="middle">Functions with CC &gt; ' + data.thresholds.complex + "</text></g>";
+  s += '<text class="quad" x="' + (W - M.r - 6) + '" y="' + (H - M.b - 8) + '" text-anchor="end">well tested, simple</text>';
+  s += '<text class="quad" x="' + (M.l + 6) + '" y="' + (M.t + 14) + '">untested, complex</text>';
+  svg.innerHTML = s;
+  const dots = document.createElementNS(svgNS, "g");
+  [...pts].sort((a, b) => b.sloc - a.sloc).forEach((p) => {
+    const c = document.createElementNS(svgNS, "circle");
+    c.setAttribute("class", "dot");
+    c.setAttribute("cx", sx(p.coverage.lines ?? 0));
+    c.setAttribute("cy", sy(100 - p.complexity.simpleShare));
+    c.setAttribute("r", rr(p.sloc));
+    c.setAttribute("fill", gradeColor[p.grade]);
+    c.setAttribute("fill-opacity", "0.78");
+    c.dataset.pkg = p.name;
+    c.addEventListener("mousemove", (e) => showTip(e,
+      "<b>" + esc(p.name) + ' <span class="badge g-' + p.grade + '">' + p.grade + "</span></b>" +
+      kv("Line coverage", p.coverage.lines === null ? "no tests" : pct(p.coverage.lines)) +
+      kv("CC > " + data.thresholds.complex, num(p.complexity.complex) + " (" + (100 - p.complexity.simpleShare).toFixed(1) + "%)") +
+      kv("Anti-slop", num(p.slop.total)) + kv("Lines", num(p.sloc))));
+    c.addEventListener("mouseleave", hideTip);
+    c.addEventListener("click", () => focusRow(p.name));
+    dots.appendChild(c);
+  });
+  svg.appendChild(dots);
+  chart.appendChild(svg);
+
+  const ruleCard = document.createElement("div");
+  ruleCard.className = "card bars";
+  const rules = Object.entries(T.slopRules).sort((a, b) => b[1] - a[1]);
+  const maxRule = Math.max(1, ...rules.map((r) => r[1]));
+  const grades = ["A", "B", "C", "D", "F"].map((g) => [g, data.packages.filter((p) => p.grade === g).length]);
+  ruleCard.innerHTML =
+    '<div class="card-head"><div><h2>Grades</h2><div class="sub">Packages per health grade</div></div></div>' +
+    '<div class="gradebar" role="img" aria-label="' + grades.map((g) => g[1] + " grade " + g[0]).join(", ") + '">' +
+      grades.filter((g) => g[1] > 0).map((g) => '<span style="flex:' + g[1] + ";background:" + gradeColor[g[0]] + '" title="Grade ' + g[0] + ": " + g[1] + '"></span>').join("") + "</div>" +
+    '<div class="gradekey">' + grades.map((g) => '<span><span class="badge g-' + g[0] + '">' + g[0] + "</span> " + g[1] + "</span>").join("") + "</div>" +
+    '<div class="card-head" style="padding-top:4px"><div><h2>Anti-slop findings by rule</h2><div class="sub"><code>.oxlintrc.anti-slop.json</code> backlog, packages/* only</div></div></div>' +
+    '<div style="padding:8px 0 10px">' + (rules.length ? rules.map((r) =>
+      '<div class="row" data-rule="' + esc(r[0]) + '"><div><div class="lbl mono">' + esc(r[0]) + '</div><div class="track"><div class="fill" style="width:' + (100 * r[1] / maxRule).toFixed(1) + '%"></div></div></div><div class="n">' + num(r[1]) + "</div></div>").join("")
+      : '<div class="row"><div class="lbl muted">No findings</div></div>') + "</div>";
+  grid2.appendChild(ruleCard);
+  ruleCard.querySelectorAll("[data-rule]").forEach((row) => {
+    const rule = row.dataset.rule;
+    const top = data.packages.filter((p) => p.slop.rules[rule]).sort((a, b) => b.slop.rules[rule] - a.slop.rules[rule]).slice(0, 5);
+    row.addEventListener("mousemove", (e) => showTip(e, "<b>" + esc(rule) + "</b>" + top.map((p) => kv(p.name, num(p.slop.rules[rule]))).join("")));
+    row.addEventListener("mouseleave", hideTip);
+  });
+
+  // ---------------------------------------------------------------- package table
+  const pkgHistory = (name, key) => history.map((h) => (h.packages && h.packages[name] ? h.packages[name][key] : null));
+  const columns = [
+    { key: "name", label: "Package", get: (p) => p.name, asc: true },
+    { key: "grade", label: "Grade", get: (p) => p.score },
+    { key: "sloc", label: "Lines", get: (p) => p.sloc },
+    { key: "cc", label: "Mean CC", get: (p) => p.complexity.mean },
+    { key: "complex", label: "CC > " + data.thresholds.complex, get: (p) => p.complexity.complex },
+    { key: "lines", label: "Line cov", get: (p) => (p.coverage.lines === null ? -1 : p.coverage.lines) },
+    { key: "branches", label: "Branch cov", get: (p) => (p.coverage.branches === null ? -1 : p.coverage.branches) },
+    { key: "crap", label: "CRAP > " + data.thresholds.crap, get: (p) => p.crap.over },
+    { key: "slop", label: "Anti-slop", get: (p) => p.slop.total },
+    { key: "density", label: "Slop / 1k", get: (p) => p.slop.perKloc },
+    { key: "tests", label: "Tests", get: (p) => p.tests.status }
+  ];
+  const filters = [
+    { key: "all", label: "All", test: () => true },
+    { key: "low", label: "Grade D or F", test: (p) => p.grade === "D" || p.grade === "F" },
+    { key: "failing", label: "Failing tests", test: (p) => p.tests.status === "fail" || p.tests.status === "timeout" },
+    { key: "untested", label: "No coverage", test: (p) => p.coverage.lines === null },
+    { key: "slop", label: "Has anti-slop", test: (p) => p.slop.total > 0 }
+  ];
+  let sortKey = "grade", sortDir = 1, filterKey = "all", query = "";
+  const open = new Set();
+
+  const tableCard = document.createElement("section");
+  tableCard.className = "card table-card";
+  tableCard.innerHTML =
+    '<div class="toolbar"><div><h2 style="margin:0;font-size:14px">Packages</h2><div class="sub" id="count"></div></div>' +
+    '<input id="q" type="search" placeholder="Filter packages" aria-label="Filter packages">' +
+    '<div class="chips" role="group" aria-label="Filters">' + filters.map((f) => '<button class="chip" type="button" data-f="' + f.key + '" aria-pressed="' + (f.key === filterKey) + '">' + esc(f.label) + "</button>").join("") + "</div></div>" +
+    '<div class="scroll"><table><thead><tr>' + columns.map((c) => '<th data-k="' + c.key + '" scope="col">' + esc(c.label) + "</th>").join("") + '</tr></thead><tbody id="rows"></tbody></table></div>';
+  app.appendChild(tableCard);
+  const tbody = tableCard.querySelector("#rows");
+
+  function covCell(v) {
+    if (v === null) return '<span class="muted">–</span>';
+    return '<span class="covcell"><span>' + v.toFixed(1) + '%</span><span class="covbar"><b style="width:' + v + "%;background:" + covColor(v) + '"></b></span></span>';
+  }
+  const statusLabel = { pass: "Pass", fail: "Fail", timeout: "Timeout", "no-tests": "No suite", "not-run": "Not run" };
+
+  function fnList(items, value) {
+    if (!items.length) return '<li><span class="muted">None</span></li>';
+    return items.map((f) => '<li><a class="mono" href="' + srcUrl(f.file, f.line) + '" title="' + esc(f.file + ":" + f.line) + '">' + esc(f.name) + '</a><span class="v">' + value(f) + "</span></li>").join("");
+  }
+
+  function detailRow(p) {
+    const ruleItems = Object.entries(p.slop.rules).sort((a, b) => b[1] - a[1]);
+    const trend = pkgHistory(p.name, "score");
+    return '<tr class="detail"><td colspan="' + columns.length + '"><div class="detail-inner">' +
+      "<div><h3>Overview</h3><div class=\"facts\">" +
+        "<span>npm name</span><span class=\"mono\">" + esc(p.npm) + (p.private ? " (private)" : "") + "</span>" +
+        "<span>Source files</span><span>" + num(p.files) + "</span>" +
+        "<span>Health score</span><span>" + p.score + " / 100</span>" +
+        "<span>Simple functions</span><span>" + p.complexity.simpleShare.toFixed(1) + "%</span>" +
+        "<span>Functions</span><span>" + num(p.functions) + "</span>" +
+        "<span>CC, 90th percentile / max</span><span>" + p.complexity.p90 + " / " + p.complexity.max + "</span>" +
+        "<span>Lines hit</span><span>" + num(p.coverage.linesHit) + " / " + num(p.coverage.linesFound) + "</span>" +
+        "<span>Test run</span><span>" + esc(statusLabel[p.tests.status] || p.tests.status) + (p.tests.durationMs ? " · " + Math.round(p.tests.durationMs / 1000) + "s" : "") + "</span>" +
+      "</div><h3 style=\"margin-top:14px\">Score trend</h3>" + sparkline(trend, (v) => String(v)) +
+      '<h3 style="margin-top:14px">Anti-slop by rule</h3><ul>' + (ruleItems.length ? ruleItems.map((r) => '<li><span class="mono">' + esc(r[0]) + '</span><span class="v">' + num(r[1]) + "</span></li>").join("") : '<li><span class="muted">None</span></li>') + "</ul></div>" +
+      "<div><h3>Worst CRAP scores</h3><ol>" + fnList(p.crap.worst, (f) => f.crap.toFixed(0) + " · CC " + f.complexity + " · " + f.coverage.toFixed(0) + "%") + "</ol></div>" +
+      "<div><h3>Most complex functions</h3><ol>" + fnList(p.mostComplex, (f) => "CC " + f.complexity) + "</ol></div>" +
+      "</div></td></tr>";
+  }
+
+  function render() {
+    const col = columns.find((c) => c.key === sortKey);
+    const f = filters.find((x) => x.key === filterKey);
+    const rows = data.packages
+      .filter((p) => f.test(p) && (!query || p.name.includes(query) || p.npm.includes(query)))
+      .sort((a, b) => {
+        const va = col.get(a), vb = col.get(b);
+        const d = typeof va === "string" ? va.localeCompare(vb) : va - vb;
+        return d * sortDir || a.name.localeCompare(b.name);
+      });
+    tableCard.querySelector("#count").textContent = rows.length + " of " + data.packages.length + " packages · click a row for details";
+    tableCard.querySelectorAll("th").forEach((th) => {
+      th.setAttribute("aria-sort", th.dataset.k === sortKey ? (sortDir === 1 ? "ascending" : "descending") : "none");
+    });
+    if (!rows.length) {
+      tbody.innerHTML = '<tr class="empty-row"><td colspan="' + columns.length + '">No packages match.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = rows.map((p) =>
+      '<tr class="pkg' + (open.has(p.name) ? " open" : "") + '" data-pkg="' + esc(p.name) + '" tabindex="0" aria-expanded="' + open.has(p.name) + '">' +
+        '<td class="name">' + esc(p.name) + (p.npm !== "@nodetool-ai/" + p.name ? '<span class="npm">' + esc(p.npm) + "</span>" : "") + "</td>" +
+        '<td><span class="badge g-' + p.grade + '" title="Score ' + p.score + '">' + p.grade + "</span></td>" +
+        "<td>" + num(p.sloc) + "</td>" +
+        "<td>" + p.complexity.mean.toFixed(1) + "</td>" +
+        "<td>" + (p.complexity.complex ? num(p.complexity.complex) : '<span class="muted">0</span>') + "</td>" +
+        "<td>" + covCell(p.coverage.lines) + "</td><td>" + covCell(p.coverage.branches) + "</td>" +
+        "<td>" + (p.crap.over ? num(p.crap.over) : '<span class="muted">0</span>') + "</td>" +
+        "<td>" + (p.slop.total ? num(p.slop.total) : '<span class="muted">0</span>') + "</td>" +
+        "<td>" + p.slop.perKloc.toFixed(1) + "</td>" +
+        '<td><span class="status ' + p.tests.status + '">' + esc(statusLabel[p.tests.status] || p.tests.status) + "</span></td>" +
+      "</tr>" + (open.has(p.name) ? detailRow(p) : "")).join("");
+  }
+
+  function focusRow(name) {
+    filterKey = "all"; query = "";
+    tableCard.querySelector("#q").value = "";
+    tableCard.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.f === "all")));
+    open.add(name);
+    render();
+    const row = tbody.querySelector('tr[data-pkg="' + CSS.escape(name) + '"]');
+    if (row) { row.scrollIntoView({ behavior: "smooth", block: "center" }); row.focus({ preventScroll: true }); }
+  }
+
+  tableCard.querySelectorAll("th").forEach((th) => th.addEventListener("click", () => {
+    const col = columns.find((c) => c.key === th.dataset.k);
+    if (sortKey === col.key) sortDir = -sortDir; else { sortKey = col.key; sortDir = col.asc ? 1 : (col.key === "grade" ? 1 : -1); }
+    render();
+  }));
+  tableCard.querySelector("#q").addEventListener("input", (e) => { query = e.target.value.trim().toLowerCase(); render(); });
+  tableCard.querySelectorAll(".chip").forEach((chip) => chip.addEventListener("click", () => {
+    filterKey = chip.dataset.f;
+    tableCard.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c === chip)));
+    render();
+  }));
+  function toggle(row) {
+    const name = row.dataset.pkg;
+    if (open.has(name)) open.delete(name); else open.add(name);
+    render();
+  }
+  tbody.addEventListener("click", (e) => {
+    if (e.target.closest("a")) return;
+    const row = e.target.closest("tr.pkg");
+    if (row) toggle(row);
+  });
+  tbody.addEventListener("keydown", (e) => {
+    const row = e.target.closest("tr.pkg");
+    if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(row); }
+  });
+  tbody.addEventListener("mouseover", (e) => {
+    const row = e.target.closest("tr.pkg");
+    chart.classList.toggle("dimmed", Boolean(row));
+    dots.querySelectorAll(".dot").forEach((d) => d.classList.toggle("hl", Boolean(row) && d.dataset.pkg === row.dataset.pkg));
+  });
+  tbody.addEventListener("mouseleave", () => { chart.classList.remove("dimmed"); dots.querySelectorAll(".dot").forEach((d) => d.classList.remove("hl")); });
+  render();
+
+  // ---------------------------------------------------------------- methodology
+  app.insertAdjacentHTML("beforeend",
+    '<section class="card method"><h2>How these numbers are made</h2><dl>' +
+      "<dt>Scope</dt><dd>TypeScript under <code>packages/*/src</code>, without tests, declaration files, or <code>dist/</code>. Lines are non-blank, non-comment lines.</dd>" +
+      "<dt>Complexity</dt><dd>McCabe cyclomatic complexity per function from <code>scripts/crap-score.mjs</code>: 1 plus each <code>if</code>, loop, <code>catch</code>, <code>?:</code>, <code>case</code>, <code>&amp;&amp;</code>, <code>||</code>, <code>??</code> and <code>?.</code>. A function is complex above CC " + data.thresholds.complex + ".</dd>" +
+      "<dt>Coverage</dt><dd>Each package's Vitest suite with V8 coverage over <code>src/**</code>, so files no test loads count as uncovered. A package without a Vitest suite shows no coverage.</dd>" +
+      "<dt>CRAP</dt><dd>CC² × (1 − coverage)³ + CC per function, using branch coverage where the function has branches. Above " + data.thresholds.crap + " the function is complex and under-tested.</dd>" +
+      "<dt>Anti-slop</dt><dd>Findings from the backlog rules in <code>.oxlintrc.anti-slop.json</code> (<code>npm run lint:anti-slop</code>). oxlint's own default rules are not counted.</dd>" +
+      "<dt>Health score</dt><dd>40% line coverage, 30% share of functions at or below CC " + data.thresholds.complex + ", 30% anti-slop density (0 per 1k lines scores full marks, 20 or more scores zero). A 85+, B 70+, C 55+, D 40+, F below. The headline score weights packages by lines.</dd>" +
+    "</dl></section>");
+})();
+</script>
+</body>
+</html>

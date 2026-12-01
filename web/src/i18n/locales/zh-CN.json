@@ -5724,7 +5724,19 @@
             "dutch": "荷兰角"
           },
           "cameraDrag": "在预览中拖动摄像机",
-          "cameraDragHelp": "在预览中拖动可环绕，加 Shift 可横移，滚动可推拉，滚动时加 Ctrl 可更换镜头。"
+          "cameraDragHelp": "在预览中拖动可环绕，加 Shift 可横移，滚动可推拉，滚动时加 Ctrl 可更换镜头。",
+          "addModel": "添加模型",
+          "addModelHelp": "将资源库中的 3D 模型添加到此片段的场景中。它会放在摄像机注视的地面位置。",
+          "addModelTitle": "向场景添加模型",
+          "addModelDescription": "模型会连同材质和动画作为一个对象复制到场景中。拍摄此场景的每个片段都会显示它。",
+          "addModelSearch": "搜索 3D 模型",
+          "addModelNone": "还没有 3D 模型",
+          "addModelNoMatch": "没有匹配的 3D 模型",
+          "addModelUploadHint": "上传 .glb 或 .gltf 文件，或先将其添加到资源库。",
+          "uploadModel": "上传模型",
+          "addingModel": "正在添加模型…",
+          "addModelFailed": "无法添加模型：{{reason}}",
+          "modelAdded": "已将 {{name}} 添加到场景"
         },
         "reframe": {
           "title": "智能重构图",
@@ -6646,7 +6658,13 @@
         },
         "showAllWays": "显示所有开始方式",
         "showAllWaysHint": "工作室、技能、现成示例、你的项目和空白文档",
-        "needHelp": "第一次使用 NodeTool？看一个教程，或打开一个可直接运行的示例。"
+        "needHelp": "第一次使用 NodeTool？看一个教程，或打开一个可直接运行的示例。",
+        "community": {
+          "label": "社区",
+          "lead": "NodeTool 是开源软件。",
+          "star": "在 GitHub 上加星标",
+          "discord": "加入 Discord"
+        }
       }
     }
   },
@@ -7363,8 +7381,8 @@
         "slotMusic": "{{id}}：音乐",
         "templates": {
           "topdown": {
-            "title": "俯视房间",
-            "description": "在一个有围墙的俯视房间里行走，拾取收藏品即可获胜。"
+            "title": "俯视角冒险",
+            "description": "以俯视角探索由房间组成的地牢，避开敌人和陷阱收集所有宝石，然后从出口逃出。"
           }
         },
         "animationFrames": "{{name}}（{{count}} 帧）",
@@ -7397,7 +7415,22 @@
         "slotImage": "{{id}}：{{width}}×{{height}} 图像",
         "slotSound": "{{id}}：音效",
         "slotMusic": "{{id}}：音乐",
-        "animationFrames": "{{name}}（{{count}} 帧）"
+        "animationFrames": "{{name}}（{{count}} 帧）",
+        "layoutSection": "关卡",
+        "layoutDescription": "构建会根据这两项选择布置房间、宝石、敌人和陷阱。",
+        "sizeField": "大小",
+        "difficultyField": "难度",
+        "size": {
+          "small": "小（6 个房间）",
+          "medium": "中（9 个房间）",
+          "large": "大（12 个房间）"
+        },
+        "difficulty": {
+          "relaxed": "轻松（5 点生命，敌人较慢）",
+          "normal": "普通（4 点生命）",
+          "hard": "困难（3 点生命，敌人更快，陷阱更多）"
+        },
+        "musicHint": "有可用的音乐模型时会生成循环音轨，否则关卡没有音乐。"
       },
       "look": {
         "title": "选择画风",
@@ -20520,6 +20553,29 @@
     },
     "opening": "正在打开…",
     "startFailed": "无法打开该入门项：{{error}}"
+  },
+  "localAgents": {
+    "ariaLabel": "你的编程智能体",
+    "heading": "在 NodeTool 中使用 {{agents}}",
+    "description": "已在这台电脑上找到。可以在 NodeTool 中直接与它们对话，也可以连接它们，让它们在自己的终端里使用 NodeTool。",
+    "connect": "连接 {{agents}}",
+    "connecting": "正在连接…",
+    "connectFailed": "连接失败。请确认智能体的配置文件可写，然后重试。",
+    "connectedHeading": "{{agents}} 现在可以使用 NodeTool 了",
+    "nextStep": "重启 {{agents}}，然后问它：",
+    "examplePrompt": "用 NodeTool 列出我的工作流。",
+    "copyPrompt": "复制提示词",
+    "codePromptIntro": "要以代码构建工作流，可以这样问：",
+    "codePrompt": "用 NodeTool 把工作流写成 TypeScript 文件。先运行 npx nodetool workflows init，用 tsc 检查，再用 nodetool dsl push 保存。",
+    "done": "完成",
+    "dismiss": "隐藏",
+    "connected": "已连接",
+    "chatWith": "与 {{agent}} 对话",
+    "chatSelected": "已选为对话模型",
+    "signInChatGpt": "使用 ChatGPT 登录",
+    "signingIn": "正在等待登录…",
+    "signInFirst": "请先在这台电脑上登录 {{agent}}，然后即可在这里与它对话。",
+    "connectHint": "让它们在自己的终端里构建工作流、生成媒体并编辑你在 NodeTool 中的项目。"
   },
   "timelineClipPanels": {
     "noClip": "未选择片段",

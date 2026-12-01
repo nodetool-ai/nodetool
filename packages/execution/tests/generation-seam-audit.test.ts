@@ -44,6 +44,10 @@ const MEDIA_METHODS = [
   "textToSpeech",
   "textToSpeechEncoded",
   "textToMusic",
+  "musicCover",
+  "musicExtend",
+  "musicInpaint",
+  "separateStems",
   "audioToAudio",
   "videoToAudio",
   "textToVideo",
@@ -81,6 +85,18 @@ const ALLOWED: ReadonlyArray<{ file: string; why: string }> = [
   // The hermetic provider itself, delegating to its test clip source.
   {
     file: "packages/websocket/src/fake-runtime.ts",
+    why: "fake provider implementation, called through the seam like any provider"
+  },
+  // The eval runner makes stand-in input files from the fake provider before
+  // a run starts; nothing is generated or billed.
+  {
+    file: "packages/cli-harness/src/evals/graph-runner.ts",
+    why: "fake input files for --fake-media eval runs, made before the run"
+  },
+  // The eval fake provider calls its base fake for the call count, then
+  // returns its own clip; it is itself called through the seam.
+  {
+    file: "packages/cli-harness/src/evals/fake-media-provider.ts",
     why: "fake provider implementation, called through the seam like any provider"
   },
   // The seam itself.

@@ -34,7 +34,7 @@ import {
   STEP_PATTERN_METADATA_KEY,
   patternFromText
 } from "@nodetool-ai/timeline";
-import { getAssetStorageKey } from "../src/lib/asset-paths.js";
+import { getAssetStorageKey } from "@nodetool-ai/asset-services/asset-paths";
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";

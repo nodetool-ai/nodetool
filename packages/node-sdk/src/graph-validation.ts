@@ -152,6 +152,13 @@ export interface GraphValidationIssue {
   nodeType?: string;
   edgeId?: string;
   message: string;
+  /**
+   * Line in the authoring program that built `nodeId` (or, for a program-level
+   * finding, the line it refers to). Set when the graph came from a program.
+   */
+  line?: number;
+  /** Column for {@link line}, when known. */
+  column?: number;
 }
 
 export interface GraphValidationReport {
@@ -1085,6 +1092,13 @@ export interface GraphValidationOptions {
    */
   sandboxModuleCatalog?: SandboxModuleCatalog | null;
   /**
+   * Severity of `unknown_property`. A person editing a saved graph keeps the
+   * default warning; an agent authoring one gets an error, because a
+   * misspelled input name it wrote is a node that silently runs on its
+   * default.
+   */
+  unknownPropertySeverity?: "warning" | "error";
+  /**
    * Resolves a Code node's pinned `script` link. Validation is synchronous, so
    * a caller that can reach the script store prefetches every link
    * ({@link collectJsScriptLinks}) and passes a lookup over what it found.
@@ -1152,15 +1166,17 @@ function collectLeftoverWiringHandleIssues(
  * Properties the node does not have. A misspelled name is dead data: the value
  * sits in the graph, the real property keeps its default, and nothing reports
  * it. A required property left unset is already an error elsewhere, so what
- * reaches here is an optional one silently ignored — a warning, not a refusal.
- * Nodes taking dynamic properties are exempt: an undeclared name is the
+ * reaches here is an optional one silently ignored — a warning by default,
+ * an error where the caller asks for one (agent authoring). Nodes taking
+ * dynamic properties are exempt: an undeclared name is the
  * feature there.
  */
 function collectUnknownPropertyIssues(
   nodeId: string,
   nodeType: string,
   node: GraphValidationNode,
-  meta: NodeMetadata
+  meta: NodeMetadata,
+  severity: GraphValidationSeverity = "warning"
 ): GraphValidationIssue[] {
   if (meta.supports_dynamic_inputs === true) return [];
   const declaredNames = new Set(meta.properties.map((prop) => prop.name));
@@ -1178,7 +1194,7 @@ function collectUnknownPropertyIssues(
   const known = [...declaredNames].sort().join(", ");
   return [
     {
-      severity: "warning",
+      severity,
       code: "unknown_property",
       nodeId,
       nodeType,
@@ -1534,7 +1550,13 @@ export function validateGraph(
           connected,
           registry
         ),
-        ...collectUnknownPropertyIssues(id, type, node, meta),
+        ...collectUnknownPropertyIssues(
+          id,
+          type,
+          node,
+          meta,
+          options.unknownPropertySeverity
+        ),
         ...collectInvalidChoiceIssues(id, type, node, meta, connected)
       );
     }

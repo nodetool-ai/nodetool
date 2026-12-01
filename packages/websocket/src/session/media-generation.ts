@@ -39,9 +39,9 @@ import type {
 import type { GenerationReceipt } from "@nodetool-ai/protocol";
 
 import { createAssetModelInterface } from "../lib/asset-model-interface.js";
-import { thumbnailKey } from "../lib/thumbnail.js";
+import { thumbnailKey } from "@nodetool-ai/asset-services/thumbnail";
 import { assetObjectKey } from "@nodetool-ai/storage";
-import { getAssetAdapter } from "../lib/storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import {
   deleteProjectAssetFile,
   saveProjectAsset

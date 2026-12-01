@@ -40,6 +40,12 @@ interface EvalCliOptions {
   keyless?: boolean;
   /** commander negated flag: `--no-find-model` sets this to false. */
   findModel?: boolean;
+  /** `--model-providers a,b`: keep only these configured providers for `find_model`. */
+  modelProviders?: string;
+  /** `--allow-unset-models`: an unselected model does not fail the authoring verdict. */
+  allowUnsetModels?: boolean;
+  /** `--fake-media`: serve image, video and audio generation from a no-cost fake provider. */
+  fakeMedia?: boolean;
   /** Caller preamble for the planner suites; `--bare-prompt` clears it. */
   systemPrompt?: string;
   /** commander negated flag: `--no-agent-prompt` sets this to false. */
@@ -48,6 +54,10 @@ interface EvalCliOptions {
   maxCostUsd?: string;
   /** Exit non-zero when the p95 case duration (ms) exceeds this. */
   maxP95DurationMs?: string;
+  /** Give the graph author `search_examples` over the shipped examples. */
+  examples?: boolean;
+  /** Which `graph-examples` cases to run: dev, held-out or all. */
+  split?: string;
 }
 
 /** Metadata for one eval case, shown by `--list`. */
@@ -95,6 +105,32 @@ interface EvalRunDeps {
    * `""` scores the bare planner contract.
    */
   systemPrompt?: string;
+  /**
+   * The shipped examples for `search_examples`, from `--examples`. Held-out
+   * `graph-examples` references are already hidden. Undefined runs the graph
+   * suites without retrieval, the baseline.
+   */
+  examples?: ExampleSearchDeps;
+  /** `--split` for `graph-examples`. */
+  split?: "dev" | "held-out" | "all";
+  /** `--allow-unset-models` for `graph-e2e` and `graph-examples`. */
+  allowUnsetModels?: boolean;
+  /** `--fake-media`: the fake provider, also in {@link providers}. */
+  fakeProvider?: BaseProvider;
+  /**
+   * With `--fake-media`, the provider ids a run still calls for real: the
+   * `--model-providers` list, else the authoring provider. The fake serves
+   * every other provider a graph selects.
+   */
+  realProviderIds?: string[];
+}
+
+/** What the graph suites hand `authorGraph` to enable example retrieval. */
+interface ExampleSearchDeps {
+  examples: import("@nodetool-ai/agents").ExampleWorkflowCatalog;
+  exportDsl: NonNullable<
+    import("@nodetool-ai/agents").GetAllMcpToolsOptions["exportDsl"]
+  >;
 }
 
 /**
@@ -324,6 +360,10 @@ const graphPlannerSuite: EvalSuite = {
     if (deps.maxIterations) {
       evalOptions.maxIterations = deps.maxIterations;
     }
+    if (deps.examples) {
+      evalOptions.examples = deps.examples.examples;
+      evalOptions.exportDsl = deps.examples.exportDsl;
+    }
     const report = await runGraphPlannerEval(evalOptions);
 
     return {
@@ -377,9 +417,16 @@ const graphE2eSuite: EvalSuite = {
       model: deps.model,
       registry: deps.registry,
       providers: deps.providers,
-      runGraph: await createEvalGraphRunner(),
+      runGraph: await createEvalGraphRunner({
+        fakeProvider: deps.fakeProvider,
+        realProviderIds: deps.realProviderIds,
+        languageModel: { providerId: deps.providerId, modelId: deps.model }
+      }),
       cases,
       timeoutMs: deps.timeoutMs,
+      systemPrompt: deps.systemPrompt,
+      allowUnsetModels: deps.allowUnsetModels,
+      fakeMedia: deps.fakeProvider !== undefined,
       onEvent: deps.onEvent
     };
     // Without this the judge is the run's own provider/model grading itself.
@@ -389,6 +436,10 @@ const graphE2eSuite: EvalSuite = {
     }
     if (deps.maxIterations) {
       evalOptions.maxIterations = deps.maxIterations;
+    }
+    if (deps.examples) {
+      evalOptions.examples = deps.examples.examples;
+      evalOptions.exportDsl = deps.examples.exportDsl;
     }
     const report = await runGraphE2eEval(evalOptions);
 
@@ -401,6 +452,125 @@ const graphE2eSuite: EvalSuite = {
     };
   }
 };
+
+/**
+ * The benchmark generated from the shipped examples: about a hundred
+ * `graph-e2e` cases, each asking for what one example does. Scored the same
+ * way — validate, run, judge — never by similarity to the example graph.
+ * `--split held-out` is the set nobody tunes on.
+ */
+const graphExamplesSuite: EvalSuite = {
+  id: "graph-examples",
+  description:
+    "Run the ~100 graph-e2e cases generated from the shipped examples (validate, run, judge); --split picks dev or held-out",
+  async listCases() {
+    const { GRAPH_EXAMPLE_EVAL_CASES } = await import("@nodetool-ai/agents");
+    return GRAPH_EXAMPLE_EVAL_CASES.map((c) => ({
+      id: c.id,
+      description: `[${c.split}] ${c.description}`,
+      needsModelProviders: c.needsModelProviders
+    }));
+  },
+  async run(deps) {
+    const { GRAPH_EXAMPLE_EVAL_CASES, runGraphE2eEval, formatGraphE2eReport } =
+      await import("@nodetool-ai/agents");
+    const { createEvalGraphRunner } = await import("../evals/graph-runner.js");
+
+    const split = deps.split ?? "dev";
+    const inSplit = GRAPH_EXAMPLE_EVAL_CASES.filter(
+      (c) => split === "all" || c.split === split
+    );
+    const cases = selectCases(inSplit, deps.caseIds);
+
+    deps.log(
+      `Running ${cases.length} graph-examples case(s) [${split}] with ${deps.providerId}/${deps.model}` +
+        (deps.examples ? " with search_examples" : " without retrieval") +
+        (deps.providers && Object.keys(deps.providers).length > 0
+          ? ` (find_model: ${Object.keys(deps.providers).join(", ")})`
+          : " (no model providers — model-dependent cases skipped)")
+    );
+
+    const evalOptions: Parameters<typeof runGraphE2eEval>[0] = {
+      provider: deps.provider,
+      model: deps.model,
+      registry: deps.registry,
+      providers: deps.providers,
+      runGraph: await createEvalGraphRunner({
+        fakeProvider: deps.fakeProvider,
+        realProviderIds: deps.realProviderIds,
+        languageModel: { providerId: deps.providerId, modelId: deps.model }
+      }),
+      cases,
+      timeoutMs: deps.timeoutMs,
+      systemPrompt: deps.systemPrompt,
+      allowUnsetModels: deps.allowUnsetModels,
+      fakeMedia: deps.fakeProvider !== undefined,
+      onEvent: deps.onEvent
+    };
+    if (deps.judge) {
+      evalOptions.judgeProvider = deps.judge.provider;
+      evalOptions.judgeModel = deps.judge.model;
+    }
+    if (deps.maxIterations) {
+      evalOptions.maxIterations = deps.maxIterations;
+    }
+    if (deps.examples) {
+      evalOptions.examples = deps.examples.examples;
+      evalOptions.exportDsl = deps.examples.exportDsl;
+    }
+    const report = await runGraphE2eEval(evalOptions);
+
+    return {
+      report,
+      ...runMetrics(report.cases),
+      formatted: formatGraphE2eReport(report),
+      successRate: report.summary.successRate,
+      casesRan: report.summary.total - report.summary.skipped
+    };
+  }
+};
+
+/**
+ * Narrow the configured providers to the ids `--model-providers` names. An id
+ * that is not configured is an error: a run that silently drops it would
+ * report numbers for a provider set nobody asked for.
+ */
+function keepProviders<T>(
+  providers: Record<string, T>,
+  ids: string | undefined
+): Record<string, T> {
+  if (!ids) return providers;
+  const wanted = ids
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  const missing = wanted.filter((id) => !(id in providers));
+  if (missing.length > 0) {
+    throw new Error(
+      `--model-providers: not configured: ${missing.join(", ")} (configured: ${Object.keys(providers).join(", ") || "none"})`
+    );
+  }
+  return Object.fromEntries(wanted.map((id) => [id, providers[id] as T]));
+}
+
+/**
+ * The shipped example catalog for `--examples`, with every held-out
+ * `graph-examples` reference removed: retrieval must never hand an agent the
+ * graph a held-out case is graded against. Each case also hides its own
+ * reference while it runs (`referenceExample`).
+ */
+async function loadExampleSearchDeps(): Promise<ExampleSearchDeps> {
+  const [{ exampleSearchDeps }, { catalogWithout, heldOutExampleKeys }] =
+    await Promise.all([
+      import("@nodetool-ai/project-services/mcp-tool-host-deps"),
+      import("@nodetool-ai/agents")
+    ]);
+  const deps = exampleSearchDeps();
+  return {
+    examples: catalogWithout(deps.examples, heldOutExampleKeys()),
+    exportDsl: deps.exportDsl
+  };
+}
 
 /**
  * Code node authoring suite (`CodePlanner` + `submit_code`).
@@ -771,6 +941,7 @@ function makeToolLoopSuite<TFinal>(
 export const EVAL_SUITES: readonly EvalSuite[] = [
   graphPlannerSuite,
   graphE2eSuite,
+  graphExamplesSuite,
   codeGenSuite,
   taskPlannerSuite,
   subtaskSuite,
@@ -835,6 +1006,11 @@ export const EVAL_SUITES: readonly EvalSuite[] = [
     "memory-tools",
     "Run the memory tool-loop eval suite (memory_*/asset tools, real DB) against a provider/model",
     (mod) => mod.MEMORY_TOOL_LOOP_CASES
+  ),
+  makeToolLoopSuite(
+    "text-document-tools",
+    "Run the text-documents tool-loop eval suite (create, read, edit and restore Markdown documents, real DB and project folder) against a provider/model",
+    (mod) => mod.TEXT_DOCUMENTS_TOOL_LOOP_CASES
   ),
   makeToolLoopSuite(
     "creative-pipeline",
@@ -928,7 +1104,9 @@ async function runSuite(suite: EvalSuite, opts: EvalCliOptions): Promise<void> {
     const provider = await createProviderStrict(opts.provider);
     const registry = await registryMod.buildFullRegistry();
     const providers =
-      opts.findModel === false ? undefined : await buildConfiguredProviders();
+      opts.findModel === false
+        ? undefined
+        : keepProviders(await buildConfiguredProviders(), opts.modelProviders);
 
     const caseIds = await resolveCaseIds(suite, opts);
 
@@ -974,6 +1152,29 @@ async function runSuite(suite: EvalSuite, opts: EvalCliOptions): Promise<void> {
     }
     if (judge) {
       runOptions.judge = judge;
+    }
+    if (opts.examples) {
+      runOptions.examples = await loadExampleSearchDeps();
+    }
+    if (opts.allowUnsetModels) {
+      runOptions.allowUnsetModels = true;
+    }
+    if (opts.fakeMedia) {
+      const { createFakeMediaProvider } = await import(
+        "../evals/fake-media-provider.js"
+      );
+      const fake = createFakeMediaProvider();
+      runOptions.fakeProvider = fake;
+      runOptions.realProviderIds = opts.modelProviders
+        ? opts.modelProviders.split(",").map((id) => id.trim()).filter(Boolean)
+        : [opts.provider];
+      runOptions.providers = { ...(runOptions.providers ?? {}), [fake.provider]: fake };
+    }
+    if (opts.split !== undefined) {
+      if (opts.split !== "dev" && opts.split !== "held-out" && opts.split !== "all") {
+        throw new Error(`--split must be dev, held-out or all (got "${opts.split}")`);
+      }
+      runOptions.split = opts.split;
     }
     const result = await suite.run(runOptions);
 
@@ -1077,6 +1278,18 @@ export function registerEvalCommand(program: Command): void {
         "Run without configured model providers (skips model-dependent cases)"
       )
       .option(
+        "--fake-media",
+        "graph-e2e, graph-examples: serve image, video, speech and music from a no-cost fake provider so media cases run end to end; their goal is judged on the graph, not the fake outputs"
+      )
+      .option(
+        "--allow-unset-models",
+        "graph-e2e, graph-examples: an unselected model does not fail the authoring verdict (for machines with no provider of that kind); it still fails validation and success"
+      )
+      .option(
+        "--model-providers <ids>",
+        "Comma-separated provider ids find_model may pick from (default: every configured provider). Keeps a run off local models that are configured but not downloaded"
+      )
+      .option(
         "--min-score <rate>",
         "Exit non-zero when the mean expectation score is below this threshold (0..1)"
       )
@@ -1096,6 +1309,19 @@ export function registerEvalCommand(program: Command): void {
         "--max-p95-duration-ms <ms>",
         "Exit non-zero when the p95 case duration (skipped cases excluded) exceeds this"
       )
-      .action((opts: EvalCliOptions) => runSuite(suite, opts));
+      .option(
+        "--examples",
+        "Give the graph author search_examples over the shipped examples (graph-planner, graph-e2e, graph-examples). Held-out graph-examples references stay hidden"
+      )
+      .option(
+        "--split <name>",
+        "graph-examples only: dev (default), held-out or all"
+      )
+      .action(async (opts: EvalCliOptions) => {
+        await runSuite(suite, opts);
+        // A graph run that touched the GPU leaves Dawn's event poller alive,
+        // so the loop never drains. Exit once the report is out.
+        process.exit(process.exitCode ?? 0);
+      });
   }
 }

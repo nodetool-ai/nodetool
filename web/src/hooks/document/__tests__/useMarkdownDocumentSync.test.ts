@@ -1,5 +1,12 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { $getRoot, $isElementNode, $createTextNode, createEditor, type LexicalEditor } from "lexical";
+import {
+  $getRoot,
+  $isElementNode,
+  $createTextNode,
+  createEditor,
+  HISTORIC_TAG,
+  type LexicalEditor
+} from "lexical";
 
 import { trpcClient } from "../../../trpc/client";
 import { useAssetStore } from "../../../stores/AssetStore";
@@ -9,7 +16,10 @@ import {
   DOCUMENT_NODES,
   MarkdownDocumentBinding
 } from "../../../components/documentEditor/markdownBlockCodec";
-import { useMarkdownDocumentSync } from "../useMarkdownDocumentSync";
+import {
+  useMarkdownDocumentSync,
+  type MarkdownSourceView
+} from "../useMarkdownDocumentSync";
 
 jest.mock("../../../trpc/client", () => ({
   trpcClient: { assets: { update: { mutate: jest.fn() } } }
@@ -265,6 +275,121 @@ describe("useMarkdownDocumentSync", () => {
     await waitFor(() => expect(rendered.result.current.status).toBe("reloaded"));
     expect(rendered.result.current.changes).toHaveLength(1);
     expect(rendered.result.current.changes[0].kind).toBe("modified");
+    rendered.unmount();
+  });
+
+  it("keeps the identity of its functions across renders", async () => {
+    const { rendered } = await mount("alpha\n");
+    const first = rendered.result.current;
+    rendered.rerender();
+    const second = rendered.result.current;
+    expect(second.flush).toBe(first.flush);
+    expect(second.applySource).toBe(first.applySource);
+    expect(second.getSource).toBe(first.getSource);
+    expect(second.revertChange).toBe(first.revertChange);
+    expect(second.dismissChanges).toBe(first.dismissChanges);
+    rendered.unmount();
+  });
+
+  /** Mount with a source view that holds its own copy of the text, as Monaco does. */
+  const mountWithSourceView = async (text: string) => {
+    server.text = text;
+    const editor = newEditor();
+    const binding = new MarkdownDocumentBinding(() => `new-${++nextId}`);
+    const view = { shown: "", pending: null as string | null };
+    const sourceView: { current: MarkdownSourceView | null } = { current: null };
+    const rendered = renderHook(() =>
+      useMarkdownDocumentSync("doc-1", editor, binding, sourceView)
+    );
+    sourceView.current = {
+      flushPending: () => {
+        if (view.pending !== null) {
+          rendered.result.current.applySource(view.pending);
+          view.pending = null;
+        }
+      },
+      refresh: () => {
+        view.shown = rendered.result.current.getSource();
+      }
+    };
+    await waitFor(() => expect(rendered.result.current.loadState).toBe("ready"));
+    view.shown = rendered.result.current.getSource();
+    /** Type in the source view; the text is applied on the next flush. */
+    const type = (next: string) => {
+      view.shown = next;
+      view.pending = next;
+    };
+    return { editor, rendered, view, type, sourceView };
+  };
+
+  const notifyOutsideWrite = () =>
+    act(() => {
+      handleDocumentResourceChange("asset", {
+        event: "updated",
+        id: "doc-1",
+        updatedAt: server.updatedAt
+      });
+    });
+
+  it("shows an outside write in the source view, so typing there keeps it", async () => {
+    const { rendered, view, type, sourceView } = await mountWithSourceView("alpha\n\nbeta\n");
+    writeOutside("alpha\n\nbeta by agent\n", "2026-01-02T00:00:00.000Z");
+    notifyOutsideWrite();
+    await waitFor(() => expect(rendered.result.current.status).toBe("reloaded"));
+    expect(view.shown).toBe("alpha\n\nbeta by agent\n");
+
+    // One keystroke in the source view applies the whole buffer it shows.
+    type(view.shown.replace("alpha", "alpha by me"));
+    act(() => sourceView.current?.flushPending());
+    await act(() => rendered.result.current.flush());
+    expect(server.text).toBe("alpha by me\n\nbeta by agent\n");
+    rendered.unmount();
+  });
+
+  it("merges text still pending in the source view with an outside write", async () => {
+    const { rendered, view, type } = await mountWithSourceView("alpha\n\nbeta\n");
+    type("alpha by me\n\nbeta\n");
+    writeOutside("alpha\n\nbeta by agent\n", "2026-01-02T00:00:00.000Z");
+    notifyOutsideWrite();
+    await waitFor(() => expect(view.shown).toBe("alpha by me\n\nbeta by agent\n"));
+    await act(() => rendered.result.current.flush());
+    expect(server.text).toBe("alpha by me\n\nbeta by agent\n");
+    rendered.unmount();
+  });
+
+  it("saves text still pending in the source view when the tab closes", async () => {
+    const { rendered, type } = await mountWithSourceView("alpha\n");
+    type("alpha by me\n");
+    rendered.unmount();
+    await waitFor(() => expect(server.text).toBe("alpha by me\n"));
+  });
+
+  it("merges the last draft when the save on close meets an outside write", async () => {
+    const { editor, rendered } = await mount("alpha\n\nbeta\n");
+    setText(editor, 0, "alpha by me");
+    // The outside write lands without a notice reaching this tab.
+    writeOutside("alpha\n\nbeta by agent\n", "2026-01-02T00:00:00.000Z");
+    rendered.unmount();
+    await waitFor(() => expect(server.text).toBe("alpha by me\n\nbeta by agent\n"));
+  });
+
+  it("keeps untouched blocks byte for byte when a revert is undone", async () => {
+    const source = "* star item\n* other\n\nbeta\n\n- [X] done\n\n1. one\n1. two\n";
+    const { editor, rendered } = await mount(source);
+    const agent = source.replace("beta", "beta by agent");
+    writeOutside(agent, "2026-01-02T00:00:00.000Z");
+    notifyOutsideWrite();
+    await waitFor(() => expect(rendered.result.current.changes).toHaveLength(1));
+
+    const before = editor.getEditorState();
+    act(() => rendered.result.current.revertChange(rendered.result.current.changes[0].blockId));
+    await act(() => rendered.result.current.flush());
+    expect(server.text).toBe(source);
+
+    // Undo puts the agent's block back; nothing else may change.
+    act(() => editor.setEditorState(before, { tag: HISTORIC_TAG }));
+    await act(() => rendered.result.current.flush());
+    expect(server.text).toBe(agent);
     rendered.unmount();
   });
 });

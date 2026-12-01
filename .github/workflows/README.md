@@ -92,6 +92,7 @@ in fork pull requests, the jobs fall back to ccache with the Actions cache.
 | `copilot-setup-steps.yml` | Environment setup for the Copilot coding agent | none/maintenance | n/a (setup only) |
 | `crash-fuzzer.yaml` | Daily fuzz of `validate` / `jsscript validate` / `node run` over mutated documents; agent root-causes each crash or hang | none/maintenance | Advisory (`continue-on-error`) |
 | `dead-code-cleanup.yaml` | Scheduled agent removes unused exports/imports/code | none/maintenance | Advisory (`continue-on-error`) |
+| `code-health.yml` | Nightly and dispatch: every package suite with coverage in three shards, then `scripts/code-health.mjs report` measures cyclomatic complexity, coverage, CRAP and anti-slop findings per package. Writes the job summary and the dashboard artifact that `jekyll.yml` publishes at docs.nodetool.ai/code-health/ | none/maintenance | Advisory (report only) |
 | `codeql.yml` | CodeQL for TypeScript and the workflow files on pull requests, pushes to `main`, and weekly | none/maintenance | Advisory |
 | `dependency-audit.yml` | `scripts/check-npm-audit.mjs` on pull requests that change a manifest or lockfile (fails on an added high or critical advisory) and nightly (fails on any advisory `.github/npm-audit-allowlist.json` does not explain) | none/maintenance | Advisory; needs the npm registry, so it stays out of Ring 0 |
 | `dependency-cleanup.yaml` | Weekly agent removes unused dependencies and moves misplaced ones. Version updates are Dependabot's | none/maintenance | Advisory (`continue-on-error`) |
@@ -107,7 +108,7 @@ in fork pull requests, the jobs fall back to ccache with the Actions cache.
 | `homebrew-cask.yml` | Audit, install, launch and zap-test the `nodetool` Homebrew cask on Apple silicon and Intel runners for packaging PRs and each stable release. Publishes nothing, since BrewTestBot bumps the cask in homebrew-cask | none/maintenance | Required for its own job |
 | `internal-only-shipper.yaml` | Scheduled agent ships or deletes features gated to dev/internal builds | none/maintenance | Advisory (`continue-on-error`) |
 | `issue-triage.yml` | Labels new issues, flags duplicates, requests repro details | none/maintenance | n/a (read-only) |
-| `jekyll.yml` | Build and deploy the docs site to GitHub Pages on pushes to `main` that change `docs/` | none/maintenance | Required for docs deploy |
+| `jekyll.yml` | Build and deploy the docs site to GitHub Pages on pushes to `main` that change `docs/`, and after each successful `code-health.yml` run on `main`. Every deploy adds the latest code-health dashboard under `/code-health/` | none/maintenance | Required for docs deploy |
 | `logic-bugfixer.yaml` | Scheduled agent models the decidable functions of one module, enumerates their inputs, and fixes divergences with a reproduction | none/maintenance | Advisory (`continue-on-error`) |
 | `logic-simplifier.yaml` | Scheduled agent simplifies the convoluted functions of one branch-dense module | none/maintenance | Advisory (`continue-on-error`) |
 | `marketing-ci.yml` | Typecheck/lint/build/Playwright smoke for the marketing site; deploys to Cloudflare Workers on push to main | none/maintenance | Required for `marketing/**` |
@@ -422,7 +423,10 @@ shape. `.github/tests/agent-workflows.test.mjs` enforces it in the `lint` leg of
 - **Impact ranking.** Every routine except quality-assurance runs
   `.github/scripts/agent-impact.mjs` before the agent starts. It writes
   `$RUNNER_TEMP/agent-impact.md`: the areas and files maintainers committed to
-  most in the last 90 days (no bot commits, tests or docs) and the open issues.
+  most in the last 90 days (no bot commits, tests or docs) and the open issues
+  filed by an owner, member or collaborator. Issues from other authors are left
+  out, and the file and the policy both tell the agent that issue text is
+  untrusted data, because the routines hold write tokens.
   The agent reads [`.github/agent-routines.md`](../agent-routines.md), ranks its
   scan's candidates by those signals, fixes every instance of the theme in the
   module it picks, and opens the PR body with an Impact section. Prompts carry

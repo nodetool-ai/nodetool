@@ -11,6 +11,7 @@
  */
 
 import type { ProcessingContext } from "@nodetool-ai/runtime";
+import { readCredentialEnv } from "@nodetool-ai/runtime";
 import { OpenAiSearchProvider } from "./serp-providers/openai-provider.js";
 import { isFunction, isString } from "../utils/type-guards.js";
 
@@ -22,7 +23,7 @@ async function getOpenAIApiKey(context?: ProcessingContext): Promise<string> {
     isFunction(context?.getSecret)
       ? await context.getSecret("OPENAI_API_KEY")
       : null;
-  const apiKey = fromCtx ?? process.env["OPENAI_API_KEY"];
+  const apiKey = fromCtx ?? readCredentialEnv("OPENAI_API_KEY");
   if (!apiKey) throw new Error("OPENAI_API_KEY is not set");
   return apiKey;
 }
@@ -39,7 +40,7 @@ export async function openAiSearchConfigured(
     isFunction(context?.getSecret)
       ? await context.getSecret("OPENAI_API_KEY")
       : null;
-  return Boolean(fromCtx ?? process.env["OPENAI_API_KEY"]);
+  return Boolean(fromCtx ?? readCredentialEnv("OPENAI_API_KEY"));
 }
 
 /** Search the web with OpenAI's web-search model. */

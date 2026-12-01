@@ -90,7 +90,7 @@ import {
   publishSave,
   ensureVersionSets
 } from "../../lib/document-refs.js";
-import { getAssetAdapter } from "../../lib/storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { serverModelInterfaces } from "../../session/model-interfaces.js";
 
 const log = createLogger("nodetool.websocket.trpc.timeline");

@@ -91,7 +91,8 @@ import {
   GRAPH_MODEL_TOOL_NAMES,
   hasGraphModelTools
 } from "./graph-model.js";
-import { annotateFailure } from "./action-diagnostics.js";
+import { actionLineOffset, annotateFailure } from "./action-diagnostics.js";
+import { dslSourceLineGlobals } from "../graph-dsl-source-lines.js";
 import {
   NODETOOL_API_PRELUDE_FULL,
   buildNodetoolApiPromptSection,
@@ -228,6 +229,8 @@ type CallTool = (
 
 interface ActionObservation {
   ok: boolean;
+  /** Type errors in a graph program; the action ran regardless. */
+  typeWarnings?: string;
   result?: unknown;
   error?: string;
   stack?: string;
@@ -732,7 +735,8 @@ export function createChatCodeActSession(
         __toolModules: graftedModules,
         __finish: finishBridge,
         __searchTools: searchToolsBridge,
-        __graphQueues: graphQueues
+        __graphQueues: graphQueues,
+        ...dslSourceLineGlobals(actionLineOffset(prelude, code), code)
       }
     };
     if (resolveMediaRef !== undefined) {
@@ -746,6 +750,9 @@ export function createChatCodeActSession(
       ok: outcome.success,
       toolCalls: action.calls
     };
+    if (mount.typeWarnings !== undefined) {
+      observation.typeWarnings = mount.typeWarnings;
+    }
     if (outcome.success) {
       if (outcome.result !== undefined) observation.result = outcome.result;
     } else {

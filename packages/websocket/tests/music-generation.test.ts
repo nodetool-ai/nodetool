@@ -54,7 +54,7 @@ vi.mock("@nodetool-ai/asset-services/project-asset", async (orig) => ({
 }));
 
 vi.mock("@nodetool-ai/asset-services/asset-paths", async (orig) => {
-  const actual = await orig<typeof import("../src/lib/asset-paths.js")>();
+  const actual = await orig<typeof import("@nodetool-ai/asset-services/asset-paths")>();
   return {
     ...actual,
     // Storage adapters answer with a Node Buffer, whose slice is a view.

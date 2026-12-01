@@ -70,6 +70,7 @@ import { documentBytes, isPdfBytes } from "../outputRendererModel";
 import { isStoredUri } from "../outputValueResolvers";
 import { JSONRenderer } from "./JSONRenderer";
 import DocumentEmbed from "../../documentEditor/nodes/DocumentEmbed";
+import { isEmbedLocator } from "../../documentEditor/documentEmbeds";
 import {
   DocumentLocationProvider,
   type DocumentLocation
@@ -89,9 +90,8 @@ const SCROLL_KEYS = new Set([
 ]);
 const SAFE_LINK_SCHEME = /^(https?:|mailto:)/i;
 /** Embed locators a document may hold; ReactMarkdown would blank them. */
-const EMBED_SCHEME = /^(asset|storyboard):\/\//i;
 const markdownUrlTransform = (url: string): string =>
-  EMBED_SCHEME.test(url) ? url : defaultUrlTransform(url);
+  isEmbedLocator(url) ? url : defaultUrlTransform(url);
 const SNIFF_BYTES = 4096;
 
 /** Query key shared with DocumentEditor, TextPreview, and resourceChangeHandler. */

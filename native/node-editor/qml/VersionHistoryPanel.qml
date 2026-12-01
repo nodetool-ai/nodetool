@@ -222,7 +222,7 @@ Rectangle {
                                     iconName: "history"
                                     accessibleName: "Restore this version"
                                     description: accessibleName
-                                    enabled: entry.showActions && root.controller.available && !root.controller.busy
+                                    enabled: entry.showActions && root.controller.available && !root.controller.busy && !root.controller.lockReason
                                     onClicked: {
                                         root.controller.inspect(entry.index)
                                         root.controller.restore(confirmation.checked)
@@ -413,7 +413,7 @@ Rectangle {
                         density: Ui.EditorButton.Compact
                         Layout.minimumWidth: implicitWidth
                         loading: root.controller.busy
-                        enabled: root.controller.selectedIndex >= 0 && root.controller.available && !root.controller.busy
+                        enabled: root.controller.selectedIndex >= 0 && root.controller.available && !root.controller.busy && !root.controller.lockReason
                         onClicked: root.controller.restore(confirmation.checked)
                     }
                     Ui.EditorButton {

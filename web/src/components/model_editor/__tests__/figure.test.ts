@@ -1,15 +1,21 @@
 import * as THREE from "three";
 import {
   applyOperations,
+  buildFigure,
   createModel3DFile,
   FIGURE_BODIES,
+  FIGURE_EXTRA,
   FIGURE_JOINTS,
   FIGURE_POSES,
+  type FigureBody,
+  type FigureInfo,
+  type FigurePoseKey,
   type GltfNode
 } from "@nodetool-ai/model3d";
 
 import { cameraPatchCommand, describeCamera } from "../agentEdits";
 import {
+  applyFigureInfo,
   createFigure,
   figureInfoOf,
   figureMaterials,
@@ -48,11 +54,24 @@ describe("createFigure", () => {
     const figure = createFigure();
     const parts = figureParts(figure);
     expect([...parts.keys()].sort()).toEqual([...FIGURE_JOINTS].sort());
-    expect(parts.get("footL")?.parent).toBe(parts.get("lowerLegL"));
-    expect(parts.get("lowerLegL")?.parent).toBe(parts.get("upperLegL"));
-    expect(parts.get("upperLegL")?.parent).toBe(parts.get("pelvis"));
-    expect(parts.get("handR")?.parent?.parent).toBe(parts.get("upperArmR"));
-    expect(parts.get("pelvis")?.parent).toBe(figure);
+    expect(parts.get("leftFoot")?.parent).toBe(parts.get("leftLowerLeg"));
+    expect(parts.get("leftLowerLeg")?.parent).toBe(parts.get("leftUpperLeg"));
+    expect(parts.get("leftUpperLeg")?.parent).toBe(parts.get("hips"));
+    expect(parts.get("rightHand")?.parent?.parent).toBe(parts.get("rightUpperArm"));
+    expect(parts.get("hips")?.parent).toBe(figure);
+  });
+
+  it("rebuilds a figure saved with the earlier joint names on its next change", () => {
+    const figure = createFigure({ pose: "walk" });
+    figure.traverse((node) => {
+      if (node !== figure) {
+        node.userData.nodetool_figure_part = "upperArmL";
+      }
+    });
+    expect(figureParts(figure).size).toBe(0);
+    applyFigureInfo(figure, { body: "male", pose: "walk", height: 1.8, label: "Ana" });
+    expect([...figureParts(figure).keys()].sort()).toEqual([...FIGURE_JOINTS].sort());
+    expect(figure.children).toHaveLength(1);
   });
 
   it.each(FIGURE_BODIES.flatMap((body) => FIGURE_POSES.map((pose) => [body, pose] as const)))(
@@ -136,7 +155,7 @@ describe("a figure in the scene", () => {
 
   it("selects the figure when one of its joints is clicked", () => {
     const { figure, box } = scene();
-    const hand = figureParts(figure).get("handL") as THREE.Object3D;
+    const hand = figureParts(figure).get("leftHand") as THREE.Object3D;
     expect(isFigurePart(hand)).toBe(true);
     expect(selectableOf(hand)).toBe(figure);
     expect(selectableOf(box)).toBe(box);
@@ -156,7 +175,7 @@ describe("a figure in the scene", () => {
 
   it("poses, reshapes and recolors with one undoable command", () => {
     const figure = createFigure({ label: "Ana" });
-    const thigh = figureParts(figure).get("upperLegL") as THREE.Mesh;
+    const thigh = figureParts(figure).get("leftUpperLeg") as THREE.Mesh;
     const standGeometry = thigh.geometry;
     const pose = figurePatchCommand(figure, { pose: "sit" });
     expect(figureInfoOf(figure)).toMatchObject({ pose: "sit", label: "Ana" });
@@ -181,14 +200,103 @@ describe("a figure in the scene", () => {
     expect(heightOf(figure).max).toBeCloseTo(1.2, 2);
   });
 
-  it("refuses to pose another object or a figure that lost a joint", () => {
+  describe("a keyed figure's animation", () => {
+    const keys: FigurePoseKey[] = [
+      { atMs: 0, pose: "stand" },
+      { atMs: 1000, pose: "sit" }
+    ];
+
+    /** A keyed figure and the clip the loader hands the editor for it. */
+    const keyedFigure = () => {
+      const figure = createFigure();
+      const info = { ...(figureInfoOf(figure) as FigureInfo), keys };
+      figure.userData[FIGURE_EXTRA] = info;
+      const built = keys.map((key) => buildFigure(info.body, key.pose, info.height).parts);
+      const times = keys.map((key) => key.atMs / 1000);
+      const parts = figureParts(figure);
+      const tracks: THREE.KeyframeTrack[] = FIGURE_JOINTS.map((joint, j) => {
+        const values = built.flatMap((frame) =>
+          new THREE.Quaternion()
+            .setFromEuler(
+              new THREE.Euler(
+                ...frame[j].rotation.map((deg) => THREE.MathUtils.degToRad(deg)) as [number, number, number]
+              )
+            )
+            .toArray()
+        );
+        return new THREE.QuaternionKeyframeTrack(
+          `${parts.get(joint)?.uuid}.quaternion`,
+          times,
+          values
+        );
+      });
+      const hips = new THREE.VectorKeyframeTrack(
+        `${parts.get("hips")?.uuid}.position`,
+        times,
+        built.flatMap((frame) => [...frame[0].translation])
+      );
+      const clip = new THREE.AnimationClip("Figure Pose", -1, [...tracks, hips]);
+      return { figure, clip, hips };
+    };
+
+    const hipsOf = (body: FigureBody, height: number): number[] =>
+      keys.flatMap((key) => [...buildFigure(body, key.pose, height).parts[0].translation]);
+
+    it("moves the hips track to the new height, and back on undo", () => {
+      const { figure, clip, hips } = keyedFigure();
+      const before = Array.from(hips.values);
+      expect(before).toEqual(hipsOf("male", 1.8).map((value) => Math.fround(value)));
+
+      const command = figurePatchCommand(figure, { height: 1.2 }, [clip]);
+      const expected = hipsOf("male", 1.2).map((value) => Math.fround(value));
+      expect(Array.from(hips.values)).toEqual(expected);
+      expect(hips.values[1]).toBeLessThan(before[1]);
+      // The editor and a running preview hold this clip: it is changed in place.
+      expect(clip.tracks.at(-1)).toBe(hips);
+      // The keys pass through, so the headless operations still find them.
+      expect(figureInfoOf(figure)?.keys).toEqual(keys);
+
+      command.undo();
+      expect(Array.from(hips.values)).toEqual(before);
+      command.redo();
+      expect(Array.from(hips.values)).toEqual(expected);
+    });
+
+    it("follows a new body and leaves a pose change and other clips alone", () => {
+      const { figure, clip, hips } = keyedFigure();
+      const other = keyedFigure();
+      const otherBefore = Array.from(other.hips.values);
+      const prop = new THREE.Mesh();
+      const propClip = new THREE.AnimationClip("Spin", -1, [
+        new THREE.VectorKeyframeTrack(`${prop.uuid}.position`, [0, 1], [0, 0, 0, 0, 1, 0])
+      ]);
+
+      const before = Array.from(hips.values);
+      figurePatchCommand(figure, { pose: "walk" }, [clip, other.clip, propClip]);
+      expect(Array.from(hips.values)).toEqual(before);
+
+      applyFigureInfo(
+        figure,
+        { ...(figureInfoOf(figure) as FigureInfo), body: "child", height: 1.2 },
+        [clip, other.clip, propClip]
+      );
+      expect(Array.from(hips.values)).toEqual(
+        hipsOf("child", 1.2).map((value) => Math.fround(value))
+      );
+      expect(Array.from(other.hips.values)).toEqual(otherBefore);
+      expect(Array.from(propClip.tracks[0].values)).toEqual([0, 0, 0, 0, 1, 0]);
+    });
+  });
+
+  it("refuses to pose another object and rebuilds a figure that lost a joint", () => {
     expect(() => figurePatchCommand(createPrimitive("box"), { pose: "sit" })).toThrow(
       /not a figure/
     );
     const figure = createFigure();
-    const hand = figureParts(figure).get("handL") as THREE.Object3D;
+    const hand = figureParts(figure).get("leftHand") as THREE.Object3D;
     hand.removeFromParent();
-    expect(() => figurePatchCommand(figure, { pose: "sit" })).toThrow(/handL/);
+    figurePatchCommand(figure, { pose: "sit" });
+    expect([...figureParts(figure).keys()].sort()).toEqual([...FIGURE_JOINTS].sort());
   });
 });
 

@@ -7,7 +7,7 @@ import { loadAssetStorageConfig } from "@nodetool-ai/config";
 import { Asset } from "@nodetool-ai/models";
 import { createAssetUrlBuilder } from "@nodetool-ai/storage";
 
-import { getAssetStorageKey } from "./asset-paths.js";
+import { getAssetStorageKey } from "@nodetool-ai/asset-services/asset-paths";
 
 const ASSET_URI_PREFIX = "asset://";
 

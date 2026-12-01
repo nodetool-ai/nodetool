@@ -54,6 +54,7 @@ describe("MinimaxProvider", () => {
       { client: {} as any }
     );
     const models = await provider.getAvailableLanguageModels();
+    expect(models.map((m) => m.id)).toContain("MiniMax-M3.1-Flash");
     expect(models.map((m) => m.id)).toContain("MiniMax-M2.7");
     expect(models.every((m) => m.provider === "minimax")).toBe(true);
   });
@@ -615,7 +616,7 @@ describe("MinimaxProvider", () => {
     expect(body.output_format).toBe("hex");
   });
 
-  it("defaults missing lyrics to an instrumental marker", async () => {
+  it("requests an instrumental when no lyrics are given", async () => {
     const mockFetch = vi.fn().mockResolvedValueOnce({
       ok: true,
       json: async () => ({
@@ -634,7 +635,66 @@ describe("MinimaxProvider", () => {
     const body = JSON.parse(
       (mockFetch.mock.calls[0][1] as { body: string }).body
     );
-    expect(body.lyrics).toBe("[Instrumental]");
+    expect(body.lyrics).toBeUndefined();
+    expect(body.is_instrumental).toBe(true);
+  });
+
+  it("lists the cover model under music_cover only", async () => {
+    const provider = new MinimaxProvider(
+      { MINIMAX_API_KEY: "k" },
+      { client: {} as any, fetchFn: vi.fn() as any }
+    );
+    expect(provider.getCapabilities()).toContain("music_cover");
+    const models = await provider.getAvailableMusicModels();
+    expect(models.find((m) => m.id === "music-cover")?.supportedTasks).toEqual([
+      "music_cover"
+    ]);
+    expect(models.find((m) => m.id === "music-3.0")?.supportedTasks).toEqual([
+      "text_to_music"
+    ]);
+  });
+
+  it("covers a song with music-cover and the source as base64", async () => {
+    const mockFetch = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        data: { audio: "0102" },
+        base_resp: { status_code: 0 }
+      })
+    });
+    const provider = new MinimaxProvider(
+      { MINIMAX_API_KEY: "k" },
+      { client: {} as any, fetchFn: mockFetch as any }
+    );
+    const encoded = await provider.musicCover(new Uint8Array([7, 8, 9]), {
+      model: { id: "music-cover", name: "MiniMax Music Cover", provider: "minimax" },
+      prompt: "acoustic folk cover, warm vocals",
+      audioFormat: "wav"
+    });
+    expect(encoded.mimeType).toBe("audio/wav");
+    expect(Array.from(encoded.data)).toEqual([1, 2]);
+    expect(mockFetch.mock.calls[0][0]).toContain("/v1/music_generation");
+    const body = JSON.parse(
+      (mockFetch.mock.calls[0][1] as { body: string }).body
+    );
+    expect(body.model).toBe("music-cover");
+    expect(body.prompt).toBe("acoustic folk cover, warm vocals");
+    expect(body.audio_base64).toBe(Buffer.from([7, 8, 9]).toString("base64"));
+    expect(body.lyrics).toBeUndefined();
+    expect(body.is_instrumental).toBeUndefined();
+    expect(body.audio_setting.format).toBe("wav");
+  });
+
+  it("refuses a cover without a style prompt", async () => {
+    const provider = new MinimaxProvider(
+      { MINIMAX_API_KEY: "k" },
+      { client: {} as any, fetchFn: vi.fn() as any }
+    );
+    await expect(
+      provider.musicCover(new Uint8Array([1]), {
+        model: { id: "music-cover", name: "c", provider: "minimax" }
+      })
+    ).rejects.toThrow("style prompt");
   });
 
   it("generates a chat completion via the compat chat client", async () => {

@@ -35,6 +35,7 @@ import { createProviderStrict } from "@nodetool-ai/cli-providers";
 import { asJson, printTable, printKv } from "@nodetool-ai/cli-common/commands/output";
 import { setupLocalDb, LOCAL_USER_ID } from "@nodetool-ai/cli-local/local-db";
 import { isString } from "@nodetool-ai/cli-common/predicates";
+import { assetKind, promptOf, registerGenerationsPreviewCommand, type GalleryDeps } from "./generations-preview.js";
 
 const PUBLIC_STATUSES = new Set([
   "pending",
@@ -197,6 +198,46 @@ function providerSummaryRow(row: ProviderGeneration): Record<string, string> {
   };
 }
 
+/** The gallery's database reads: the listed generations and their saved assets. */
+async function galleryDeps(filters: Parameters<typeof Prediction.listGenerations>[1]): Promise<GalleryDeps> {
+  const { Asset } = await import("@nodetool-ai/models");
+  const { ProcessingContext } = await import("@nodetool-ai/runtime");
+  const { FileStorageAdapter } = await import("@nodetool-ai/storage");
+  const { getDefaultAssetsPath } = await import("@nodetool-ai/config");
+  const context = new ProcessingContext({
+    jobId: "generations-preview",
+    userId: LOCAL_USER_ID,
+    storage: new FileStorageAdapter(getDefaultAssetsPath())
+  });
+  return {
+    list: async () => {
+      const [rows] = await Prediction.listGenerations(LOCAL_USER_ID, filters);
+      const assets = new Map(
+        (await Asset.findMany(LOCAL_USER_ID, rows.flatMap((row) => row.asset_ids ?? []))).map((asset) => [asset.id, asset])
+      );
+      return rows.map((row) => ({
+        id: row.id,
+        status: publicGenerationStatus(row),
+        provider: row.provider,
+        model: row.model,
+        capability: row.capability ?? null,
+        cost: row.cost ?? null,
+        prompt: promptOf(row.parameters),
+        startedAt: row.started_at ?? row.created_at ?? null,
+        durationSeconds: row.duration ?? null,
+        error: row.error ?? lifecycleError(row, "provider_error") ?? lifecycleError(row, "output_error"),
+        assets: (row.asset_ids ?? []).flatMap((id) => {
+          const asset = assets.get(id);
+          return asset
+            ? [{ id, name: asset.name, contentType: asset.content_type, kind: assetKind(asset.content_type) }]
+            : [];
+        })
+      }));
+    },
+    assetPath: (assetId) => context.localPath(assetId)
+  };
+}
+
 export function registerGenerationsCommands(program: Command): void {
   const generations = program
     .command("generations")
@@ -257,6 +298,11 @@ export function registerGenerationsCommands(program: Command): void {
         }
       }
     );
+
+  registerGenerationsPreviewCommand(generations, async (filters) => {
+    await setupLocalDb();
+    return galleryDeps(filters);
+  });
 
   generations
     .command("get <generation_id>")

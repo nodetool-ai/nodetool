@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { Secret } from "@nodetool-ai/models";
+import { readCredentialEnv } from "@nodetool-ai/runtime";
 import {
   isNumber,
   isString
@@ -32,7 +33,7 @@ async function resolveFalApiKey(): Promise<string | null> {
       console.error("[fal-pricing-estimate] decryption failed:", err);
     }
   }
-  return apiKey ?? process.env.FAL_API_KEY ?? null;
+  return apiKey ?? readCredentialEnv("FAL_API_KEY") ?? null;
 }
 
 interface EstimateRequestBody {

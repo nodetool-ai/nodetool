@@ -748,9 +748,19 @@ describe("FalProvider — music", () => {
     const models = await p.getAvailableMusicModels();
     expect(models.length).toBeGreaterThan(0);
     expect(models.every((m) => m.provider === "fal_ai")).toBe(true);
-    expect(
-      models.every((m) => m.supportedTasks?.includes("text_to_music"))
-    ).toBe(true);
+    // Generators list text_to_music; the song editors list their edit task.
+    const generators = models.filter((m) =>
+      m.supportedTasks?.includes("text_to_music")
+    );
+    expect(generators.length).toBeGreaterThan(0);
+    const editors = models.filter((m) => !generators.includes(m));
+    expect(editors.map((m) => m.supportedTasks?.[0]).sort()).toEqual([
+      "music_cover",
+      "music_extend",
+      "music_inpaint",
+      "music_inpaint",
+      "music_inpaint"
+    ]);
   });
 
   it("sends ElevenLabs Music duration in milliseconds", async () => {

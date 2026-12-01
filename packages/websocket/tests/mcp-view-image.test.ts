@@ -17,7 +17,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Asset, initTestDb } from "@nodetool-ai/models";
 import { FileStorageAdapter } from "@nodetool-ai/storage";
 import { createMcpServer, type McpServerOptions } from "../src/mcp-server.js";
-import * as storage from "../src/lib/storage.js";
+import * as storage from "@nodetool-ai/asset-services/storage";
 
 let root: string;
 let png: Buffer;

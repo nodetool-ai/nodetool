@@ -11,7 +11,7 @@ import { existsSync, promises as fsp } from "node:fs";
 import nodePath from "node:path";
 import os from "node:os";
 import { GZIP_THRESHOLD } from "./lib/compression.js";
-import { loadExampleGraph, deriveExampleAssetsDir } from "./example-workflows.js";
+import { loadExampleGraph, deriveExampleAssetsDir } from "@nodetool-ai/project-services/example-workflows";
 import { createLogger } from "@nodetool-ai/config";
 import { workflowToDsl } from "@nodetool-ai/dsl";
 import {
@@ -54,13 +54,13 @@ import {
   type StorageHandlerOptions
 } from "./storage-api.js";
 import { handleFileRequest } from "./file-api.js";
-import { getAssetAdapter } from "./lib/storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { extractAudio } from "./lib/media.js";
 import {
   packWorkflowsBundle,
   importWorkflowBundle,
   type BundledWorkflow
-} from "./lib/workflow-bundle.js";
+} from "@nodetool-ai/workflow-services/workflow-bundle";
 import { getExampleAppBundle, listExampleApps } from "./lib/example-apps.js";
 import {
   createWorkflow,
@@ -97,7 +97,7 @@ import {
   retrieveAssetBytes,
   localAssetPath,
   normalizeAssetContentType
-} from "./lib/asset-paths.js";
+} from "@nodetool-ai/asset-services/asset-paths";
 import { resolveAssetBytesForExport } from "./lib/asset-export.js";
 import {
   directoryFolderResponse,

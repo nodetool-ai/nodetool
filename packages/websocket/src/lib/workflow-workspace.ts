@@ -22,7 +22,7 @@ import {
   onDocumentFileStateChange,
   type DocumentFileStateChange
 } from "@nodetool-ai/project-services/document-file-sync";
-import { getAssetAdapter } from "./storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { discardVideoProxy, scheduleVideoProxy } from "./video-proxy.js";
 import { notifyResourceChange } from "../resource-events.js";
 

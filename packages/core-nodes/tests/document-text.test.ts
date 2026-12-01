@@ -38,6 +38,16 @@ describe("document text output", () => {
     );
   });
 
+  it("reads a shipped package:// document", async () => {
+    const uri = "package://nodetool-base/recipe-inputs/catalog/products.csv";
+    const context = contextWith({ [uri]: encode("sku,title\nTT-1,Tumbler\n") });
+    const node = new DocumentInputNode();
+    node.assign({ value: { type: "document", uri } });
+    const result = await node.process(context);
+    expect(result.text).toBe("sku,title\nTT-1,Tumbler\n");
+    expect(context.asked).toEqual([uri]);
+  });
+
   it("gives an empty string for a PDF and for no document", async () => {
     const pdf = encode("%PDF-1.7 binary");
     const context = contextWith({ "asset://pdf": pdf });

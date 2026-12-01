@@ -26,7 +26,7 @@ import {
   getWorkflowRuntimeEnvironment,
   type HttpApiOptions
 } from "../http-api.js";
-import { getAssetAdapter } from "../lib/storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { isJsonContentType } from "../lib/json-body.js";
 
 const TRACK_OBJECT_HOST = "track-object route";

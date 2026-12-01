@@ -8,6 +8,7 @@
 
 import {
   applyContentCardBody,
+  assetKindOf,
   BaseNode,
   classifyFields,
   classNameToTitle,
@@ -549,6 +550,9 @@ export function createKieNodeClass(spec: KieManifestEntry): NodeClass {
     if (field.values?.length) propOptions.values = field.values;
     if (field.min !== undefined) propOptions.min = field.min;
     if (field.max !== undefined) propOptions.max = field.max;
+    // Manifest fields say whether they are required. Without an explicit
+    // `required: false`, node-sdk derives an empty media input as required.
+    if (assetKindOf(field.type) !== null) propOptions.required = false;
 
     registerDeclaredProperty(KieNodeClass, field.name, propOptions);
   }

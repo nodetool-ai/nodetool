@@ -98,7 +98,8 @@ import {
 } from "./execute-code-contract.js";
 import { searchTools } from "../tools/tool-search.js";
 import { buildCodeActSystemPrompt } from "./prompt.js";
-import { annotateFailure } from "./action-diagnostics.js";
+import { actionLineOffset, annotateFailure } from "./action-diagnostics.js";
+import { dslSourceLineGlobals } from "../graph-dsl-source-lines.js";
 import {
   mountActionModules,
   packagePromptLines,
@@ -391,6 +392,8 @@ interface ActionObservation {
   finished?: boolean;
   /** Why `finished` is false, when the action looked like it finished. */
   note?: string;
+  /** Type errors in a graph program; the action ran regardless. */
+  typeWarnings?: string;
   error?: string;
   stack?: string;
   /** Set when this program was already run and failed the same way. */
@@ -1037,7 +1040,8 @@ export class CodeActExecutor {
               ...bridge.globals,
               __finish: finishBridge,
               __searchTools: searchToolsBridge,
-              __graphQueues: this.graphQueues
+              __graphQueues: this.graphQueues,
+              ...dslSourceLineGlobals(actionLineOffset(this.prelude, code), code)
             }
           });
 
@@ -1114,6 +1118,9 @@ export class CodeActExecutor {
           }
           if (note !== undefined) {
             observation.note = note;
+          }
+          if (mount.typeWarnings !== undefined) {
+            observation.typeWarnings = mount.typeWarnings;
           }
           if (repeated) {
             observation.error =

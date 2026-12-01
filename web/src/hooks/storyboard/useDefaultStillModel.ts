@@ -16,7 +16,6 @@ import { useEffect } from "react";
 import useModelPreferencesStore from "../../stores/ModelPreferencesStore";
 import { useImageModelsByProvider } from "../useModelsByProvider";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
-import type { Provider } from "@nodetool-ai/protocol";
 import type { ImageModelValue } from "../../stores/ApiTypes";
 
 export const useDefaultStillModel = (boardId: string, enabled = true): void => {
@@ -46,7 +45,7 @@ export const useDefaultStillModel = (boardId: string, enabled = true): void => {
     const model: ImageModelValue = {
       type: "image_model",
       id: listed.id,
-      provider: (listed.provider ?? "") as Provider,
+      provider: listed.provider ?? "",
       name: listed.name ?? listed.id,
       path: ""
     };

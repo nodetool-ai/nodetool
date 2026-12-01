@@ -13,7 +13,7 @@ const send = jest.fn();
 jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
   globalWebSocketManager: {
     ensureConnection: jest.fn().mockResolvedValue(undefined),
-    send: (...args: unknown[]) => send(...(args as [])),
+    send: (...args: unknown[]) => send(...args),
     subscribe: jest.fn().mockReturnValue(() => {})
   }
 }));
@@ -153,7 +153,7 @@ describe("useRenderSceneClip", () => {
     await act(async () => {
       await result.current.renderSceneClip(clip);
     });
-    const requestId = send.mock.calls[0][0].request_id as string;
+    const requestId: string = send.mock.calls[0][0].request_id;
     const job = useStoryboardGenerationStore.getState().shotJobs.s2;
     act(() => {
       __handleShotJobMessageForTests(

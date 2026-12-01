@@ -59,9 +59,9 @@ import {
   type MusicAlignment
 } from "@nodetool-ai/timeline/music/process";
 
-import { retrieveAssetBytes } from "../lib/asset-paths.js";
+import { retrieveAssetBytes } from "@nodetool-ai/asset-services/asset-paths";
 import { encodeFloatWav, readFloatWav, readWavInfo } from "../lib/float-wav.js";
-import { getAssetAdapter } from "../lib/storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import type { GenerationRun } from "./media-generation.js";
 
 const log = createLogger("nodetool.websocket.music-generation");

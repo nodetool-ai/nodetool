@@ -459,7 +459,10 @@ void revalidationAndOverflow() {
   CHECK(r.usage().deferredEntries == 2);
   f.gate->release();
   // 'grow' runs and waits on gate2. 'overflow' fails at its revalidation.
-  CHECK(r.runUntil(*f.engine, [&] { return f.logged() == 2 && f.probe->runs == 2; }) == RunExit::Done);
+  // The lane counts 'grow' as run without waking the loop, so the loop
+  // waits only for the log and the test polls the count.
+  CHECK(r.runUntil(*f.engine, [&] { return f.logged() == 2; }) == RunExit::Done);
+  CHECK(eventually([&] { return f.probe->runs == 2; }));
   const LedgerUsage running = r.usage();
   CHECK(running.operations == 1);
   CHECK(running.bytes == 16);

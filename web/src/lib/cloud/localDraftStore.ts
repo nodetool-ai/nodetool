@@ -24,6 +24,7 @@ export interface LocalDraftsClient {
   get: { query: (input: Drafts["get"]) => Promise<DraftsOut["get"]> };
   accept: { mutate: (input: Drafts["accept"]) => Promise<DraftsOut["accept"]> };
   markUnsent: { mutate: (input: Drafts["markUnsent"]) => Promise<DraftsOut["markUnsent"]> };
+  discard: { mutate: (input: Drafts["discard"]) => Promise<DraftsOut["discard"]> };
 }
 
 /** A call the desktop app answers from this computer's server. */
@@ -54,7 +55,8 @@ export function cloudLocalDraftsClient(call: CloudLocalCaller): LocalDraftsClien
     put: { mutate: (input) => invoke("put", input) },
     get: { query: (input) => invoke("get", input) },
     accept: { mutate: (input) => invoke("accept", input) },
-    markUnsent: { mutate: (input) => invoke("markUnsent", input) }
+    markUnsent: { mutate: (input) => invoke("markUnsent", input) },
+    discard: { mutate: (input) => invoke("discard", input) }
   };
 }
 
@@ -127,6 +129,16 @@ export class LocalDraftStore implements DraftStore {
     try {
       // The store keeps reasons up to 256 characters.
       await this.drafts.markUnsent.mutate({ ...ref(key), draft_id: draftId, reason: reason.slice(0, 256) || "REFUSED" });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Deletes the document's draft. False when the store did not answer. */
+  async discard(key: CloudDocumentKey): Promise<boolean> {
+    try {
+      await this.drafts.discard.mutate(ref(key));
       return true;
     } catch {
       return false;

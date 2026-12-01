@@ -11,6 +11,7 @@ import { SUBGRAPH_NODES } from "./nodes/subgraph.js";
 import { COMPARE_NODES } from "./nodes/compare.js";
 import { ENTITY_NODES } from "./nodes/entity.js";
 import { VECTOR_NODES } from "./nodes/vector.js";
+import { LIVE_CONTROL_NODES } from "./nodes/live-control.js";
 
 export * from "./nodes/control.js";
 export * from "./nodes/compare.js";
@@ -24,6 +25,7 @@ export * from "./nodes/app.js";
 export * from "./nodes/vector.js";
 export * from "./nodes/extended-placeholders.js";
 export * from "./nodes/entity.js";
+export * from "./nodes/live-control.js";
 
 export const ALL_CORE_NODES: readonly NodeClass[] = [
   ...CONTROL_NODES,
@@ -39,6 +41,12 @@ export const ALL_CORE_NODES: readonly NodeClass[] = [
   ...ENTITY_NODES,
   ...VECTOR_NODES,
 ];
+
+export function registerLiveCoreNodes(registry: NodeRegistry): void {
+  for (const nodeClass of LIVE_CONTROL_NODES) {
+    registry.register(nodeClass);
+  }
+}
 
 export function registerCoreNodes(registry: NodeRegistry): void {
   for (const nodeClass of ALL_CORE_NODES) {

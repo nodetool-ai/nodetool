@@ -12,6 +12,7 @@ import { benchmarkNativeGame } from "./game-benchmark.js";
 import { printCommandError } from "@nodetool-ai/pack-manager/command-errors";
 import { checkoutPackageAssetsDir } from "@nodetool-ai/cli-common/package-assets";
 import { registerGameSmokeCommand } from "./game-smoke.js";
+import { registerGamePreviewCommand } from "./game-preview.js";
 import { isSweep, runSimulateSweep, type SweepOptions } from "./game-sweep.js";
 import { applyDocumentOverrides, type DocumentOverrideOptions } from "./game-overrides.js";
 
@@ -338,6 +339,19 @@ function checkTick(assertion: TickAssertion | undefined, snapshot: GameSnapshot,
   return failures;
 }
 
+/** Build the standalone web player for a validated document into `outputDir`. */
+async function buildWebPlayer(
+  document: NonNullable<ReturnType<typeof validateCliDocument>["document"]>,
+  outputDir: string,
+  assetsDir: string | undefined
+): Promise<{ outputDir: string }> {
+  return document.schemaVersion === 3 ? await (await importPack<typeof import("@nodetool-ai/game-renderer/build3d")>("game", "@nodetool-ai/game-renderer/build3d")).buildStandaloneGame3D({
+    document, outputDir: resolve(outputDir), resolveAsset: (assetId) => readBuildAsset(assetsDir, assetId)
+  }) : await (await importPack<typeof import("@nodetool-ai/game-renderer/build")>("game", "@nodetool-ai/game-renderer/build")).buildStandaloneGame({
+    document, outputDir, resolveAsset: (assetId) => readBuildAsset(assetsDir, assetId)
+  });
+}
+
 function validateCliDocument(value: unknown) {
   const legacyVersion = z.object({ schemaVersion: z.union([z.literal(1), z.literal(2)]) }).safeParse(value);
   if (legacyVersion.success) { return validateGame(value); }
@@ -351,6 +365,12 @@ function validateCliDocument(value: unknown) {
 export function registerGameCommands(program: Command): void {
   const game = program.command("game").description("Validate and playtest native games");
   registerGameSmokeCommand(game);
+  registerGamePreviewCommand(game, { load: async (path) => {
+    const validated = validateCliDocument(await readGameDocument(path));
+    return validated.valid && validated.document
+      ? { document: validated.document, errors: [] }
+      : { document: null, errors: [...validated.errors] };
+  }, build: buildWebPlayer });
 
   game
     .command("validate <game_file>")
@@ -741,11 +761,7 @@ export function registerGameCommands(program: Command): void {
             : `Built desktop app project in ${project.outputDir}\n${compiled ? `Compiled ${compiled.binaryPath}\n` : "Run npm install && npm run build there to make installers.\n"}`);
           return;
         }
-        const result = validated.document.schemaVersion === 3 ? await (await importPack<typeof import("@nodetool-ai/game-renderer/build3d")>("game", "@nodetool-ai/game-renderer/build3d")).buildStandaloneGame3D({
-          document: validated.document, outputDir: resolve(options.out), resolveAsset: (assetId) => readBuildAsset(options.assetsDir, assetId)
-        }) : await (await importPack<typeof import("@nodetool-ai/game-renderer/build")>("game", "@nodetool-ai/game-renderer/build")).buildStandaloneGame({
-          document: validated.document, outputDir: options.out, resolveAsset: (assetId) => readBuildAsset(options.assetsDir, assetId)
-        });
+        const result = await buildWebPlayer(validated.document, options.out, options.assetsDir);
         process.stdout.write(options.json ? `${JSON.stringify(result)}\n` : `Built game in ${result.outputDir}\n`);
       } catch (error) {
         process.exitCode = printCommandError(error, options.json);

@@ -9,7 +9,62 @@
     "height": 4,
     "seed": 17
   },
-  "params": [],
+  "params": [
+    {
+      "slot": 0,
+      "node": "damp",
+      "field": "target",
+      "value": 0.75,
+      "smooth": "none",
+      "sync": "immediate",
+      "renderConstant": 0
+    },
+    {
+      "slot": 1,
+      "node": "damp",
+      "field": "tau",
+      "value": 0.2,
+      "smooth": "none",
+      "sync": "immediate",
+      "renderConstant": 1
+    },
+    {
+      "slot": 2,
+      "node": "color",
+      "field": "g",
+      "value": 0,
+      "smooth": "none",
+      "sync": "immediate",
+      "renderConstant": 3
+    },
+    {
+      "slot": 3,
+      "node": "color",
+      "field": "b",
+      "value": 0,
+      "smooth": "none",
+      "sync": "immediate",
+      "renderConstant": 4
+    },
+    {
+      "slot": 4,
+      "node": "color",
+      "field": "a",
+      "value": 1,
+      "smooth": "none",
+      "sync": "immediate",
+      "renderConstant": 5
+    },
+    {
+      "slot": 5,
+      "node": "invert",
+      "field": "amount",
+      "value": 1,
+      "smooth": "none",
+      "sync": "immediate",
+      "renderConstant": 7
+    }
+  ],
   "slots": [],
   "control": {
     "registers": 8,

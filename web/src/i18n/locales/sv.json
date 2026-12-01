@@ -5724,7 +5724,19 @@
             "dutch": "Lutad bild"
           },
           "cameraDrag": "Dra kameran i förhandsvisningen",
-          "cameraDragHelp": "I förhandsvisningen drar du för att kretsa, lägger till Skift för att åka i sidled, scrollar för dolly och lägger till Ctrl medan du scrollar för att byta objektiv."
+          "cameraDragHelp": "I förhandsvisningen drar du för att kretsa, lägger till Skift för att åka i sidled, scrollar för dolly och lägger till Ctrl medan du scrollar för att byta objektiv.",
+          "addModel": "Lägg till modell",
+          "addModelHelp": "Lägg till en 3D-modell från biblioteket i det här klippets set. Den står på marken där kameran tittar.",
+          "addModelTitle": "Lägg till en modell i setet",
+          "addModelDescription": "Modellen kopieras in i setet som ett objekt, med material och animationer. Alla klipp som filmar setet visar den.",
+          "addModelSearch": "Sök 3D-modeller",
+          "addModelNone": "Inga 3D-modeller än",
+          "addModelNoMatch": "Inga 3D-modeller matchar",
+          "addModelUploadHint": "Ladda upp en .glb- eller .gltf-fil, eller lägg till den i biblioteket först.",
+          "uploadModel": "Ladda upp modell",
+          "addingModel": "Lägger till modell…",
+          "addModelFailed": "Det gick inte att lägga till modellen: {{reason}}",
+          "modelAdded": "{{name}} har lagts till i setet"
         },
         "reframe": {
           "title": "Smart omramning",
@@ -6646,7 +6658,13 @@
         },
         "showAllWays": "Visa alla sätt att börja",
         "showAllWaysHint": "Studior, färdigheter, färdiga exempel, dina projekt och tomma dokument",
-        "needHelp": "Ny i NodeTool? Titta på en självstudie eller öppna ett exempel som fungerar direkt."
+        "needHelp": "Ny i NodeTool? Titta på en självstudie eller öppna ett exempel som fungerar direkt.",
+        "community": {
+          "label": "Gemenskap",
+          "lead": "NodeTool är öppen källkod.",
+          "star": "Ge en stjärna på GitHub",
+          "discord": "Gå med i Discord"
+        }
       }
     }
   },
@@ -7364,8 +7382,8 @@
         "slotMusic": "{{id}}: musik",
         "templates": {
           "topdown": {
-            "title": "Rum uppifrån och ner",
-            "description": "Gå ett rum med väggar sett från ovan och plocka upp samlarobjektet för att vinna."
+            "title": "Äventyr ovanifrån",
+            "description": "Utforska en fängelsehåla av rum sedd ovanifrån, samla alla ädelstenar medan du undviker fiender och faror, och fly genom utgången."
           }
         },
         "animationFrames": "{{name}} ({{count}} ramar)"
@@ -7397,7 +7415,22 @@
         "slotImage": "{{id}}: {{width}}×{{height}} bild",
         "slotSound": "{{id}}: ljudeffekt",
         "slotMusic": "{{id}}: musik",
-        "animationFrames": "{{name}} ({{count}} ramar)"
+        "animationFrames": "{{name}} ({{count}} ramar)",
+        "layoutSection": "Nivån",
+        "layoutDescription": "Bygget placerar rum, ädelstenar, fiender och faror utifrån de här två valen.",
+        "sizeField": "Storlek",
+        "difficultyField": "Svårighetsgrad",
+        "size": {
+          "small": "Liten (6 rum)",
+          "medium": "Mellan (9 rum)",
+          "large": "Stor (12 rum)"
+        },
+        "difficulty": {
+          "relaxed": "Avslappnad (5 hälsa, långsamma fiender)",
+          "normal": "Normal (4 hälsa)",
+          "hard": "Svår (3 hälsa, snabba fiender, fler faror)"
+        },
+        "musicHint": "Skapas som ett loopande spår när en musikmodell finns. Annars spelas nivån utan musik."
       },
       "look": {
         "title": "Välj utseende",
@@ -20520,6 +20553,29 @@
     },
     "opening": "Öppnar…",
     "startFailed": "Det gick inte att öppna startern: {{error}}"
+  },
+  "localAgents": {
+    "ariaLabel": "Dina kodagenter",
+    "heading": "Använd {{agents}} med NodeTool",
+    "description": "Hittades på den här datorn. Chatta med dem här i NodeTool och anslut dem så att de kan använda NodeTool från sin egen terminal.",
+    "connect": "Anslut {{agents}}",
+    "connecting": "Ansluter…",
+    "connectFailed": "Det gick inte att ansluta. Kontrollera att agentens konfigurationsfil är skrivbar och försök igen.",
+    "connectedHeading": "{{agents}} kan nu använda NodeTool",
+    "nextStep": "Starta om {{agents}} och fråga sedan:",
+    "examplePrompt": "Använd NodeTool för att lista mina arbetsflöden.",
+    "copyPrompt": "Kopiera prompt",
+    "codePromptIntro": "För att bygga ett arbetsflöde som kod, fråga:",
+    "codePrompt": "Använd NodeTool för att bygga ett arbetsflöde som en TypeScript-fil. Börja med npx nodetool workflows init, kontrollera det med tsc och spara det med nodetool dsl push.",
+    "done": "Klar",
+    "dismiss": "Dölj",
+    "connected": "Ansluten",
+    "chatWith": "Chatta med {{agent}}",
+    "chatSelected": "Vald för chatt",
+    "signInChatGpt": "Logga in med ChatGPT",
+    "signingIn": "Väntar på inloggning…",
+    "signInFirst": "Logga in på {{agent}} på den här datorn för att chatta med den här.",
+    "connectHint": "Låter dem bygga arbetsflöden, generera media och redigera dina projekt i NodeTool från sin egen terminal."
   },
   "timelineClipPanels": {
     "noClip": "Inget klipp markerat",

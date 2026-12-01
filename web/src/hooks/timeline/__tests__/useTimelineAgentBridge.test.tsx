@@ -18,7 +18,11 @@ import {
  * @jest-environment jsdom
  */
 import { renderHook } from "@testing-library/react";
-import { createMediaEditRequest, makeClip } from "@nodetool-ai/timeline";
+import {
+  createMediaEditRequest,
+  DEFAULT_MODEL3D_STYLE,
+  makeClip
+} from "@nodetool-ai/timeline";
 import type { MidiInstrument, TimelineClip } from "@nodetool-ai/timeline";
 import {
   createTimelineStore,
@@ -69,6 +73,16 @@ jest.mock("../useTimelineDirectGenJob", () => ({
   useTimelineDirectGenJob: () => ({
     start: jest.fn(),
     startEdit: mockStartEdit
+  })
+}));
+const mockRenderReferenceAsset = jest.fn();
+jest.mock("../useBlockoutReference", () => ({
+  ...jest.requireActual("../useBlockoutReference"),
+  useBlockoutReference: () => ({
+    renderReference: jest.fn(),
+    ensureReference: jest.fn(),
+    renderReferenceAsset: mockRenderReferenceAsset,
+    cancel: jest.fn()
   })
 }));
 const { landMediaEdit } = jest.requireActual<
@@ -1119,6 +1133,102 @@ describe("shared timeline fixtures through the web handler", () => {
     expect(mockDoc.getState().clips).toEqual(initial.clips);
   });
 });
+describe("useTimelineAgentBridge render_model3d_reference", () => {
+  const seedModelClip = (): void => {
+    mockDoc.getState().addTrack("video", "Video 1");
+    const trackId = mockDoc.getState().tracks[0].id;
+    mockDoc.getState().addClip(
+      makeClip({
+        id: "set-1",
+        name: "Set",
+        trackId,
+        mediaType: "model3d",
+        sourceType: "imported",
+        status: "generated",
+        startMs: 0,
+        durationMs: 2000,
+        currentAssetId: "asset-glb",
+        model3dStyle: DEFAULT_MODEL3D_STYLE
+      })
+    );
+    mockDoc.getState().addClip(
+      makeClip({
+        id: "other",
+        name: "Other",
+        trackId,
+        mediaType: "video",
+        sourceType: "imported",
+        startMs: 3000,
+        durationMs: 1000
+      })
+    );
+  };
+
+  beforeEach(() => {
+    mockRenderReferenceAsset.mockReset();
+    mockAssetGet.mockResolvedValue({
+      id: "asset-glb",
+      name: "set.glb",
+      content_type: "model/gltf-binary",
+      updated_at: "2026-01-01T00:00:00.000Z"
+    });
+  });
+
+  it("renders once when the document changes during the render", async () => {
+    seedModelClip();
+    let renders = 0;
+    mockRenderReferenceAsset.mockImplementation(async () => {
+      renders++;
+      // The user edits another clip while the frames render. Bounded, so a
+      // bridge that renders per edit fails this test instead of hanging it.
+      if (renders <= 2) {
+        mockDoc.getState().patchClip("other", { name: `Other ${renders}` });
+      }
+      return { assetId: `reference-${renders}` };
+    });
+    renderHook(() => useTimelineAgentBridge(SEQ_ID));
+    const result = await getTimelineAgentHandler(SEQ_ID).applyOp({
+      op: "render_model3d_reference",
+      target: "set-1"
+    });
+
+    expect(mockRenderReferenceAsset).toHaveBeenCalledTimes(1);
+    expect(result.referenceRendered).toBe(true);
+    expect(clipById("set-1").model3dStyle?.reference?.assetId).toBe("reference-1");
+    // The user's edit is kept.
+    expect(clipById("other").name).toBe("Other 1");
+  });
+
+  it("renders again when the set was saved during the render", async () => {
+    seedModelClip();
+    let renders = 0;
+    mockRenderReferenceAsset.mockImplementation(async () => {
+      renders++;
+      if (renders === 1) {
+        mockDoc.getState().patchClip("other", { name: "Edited" });
+        mockAssetGet.mockResolvedValue({
+          id: "asset-glb",
+          name: "set.glb",
+          content_type: "model/gltf-binary",
+          updated_at: "2026-01-02T00:00:00.000Z"
+        });
+      }
+      return { assetId: `reference-${renders}` };
+    });
+    renderHook(() => useTimelineAgentBridge(SEQ_ID));
+    await getTimelineAgentHandler(SEQ_ID).applyOp({
+      op: "render_model3d_reference",
+      target: "set-1"
+    });
+
+    expect(mockRenderReferenceAsset).toHaveBeenCalledTimes(2);
+    expect(clipById("set-1").model3dStyle?.reference).toMatchObject({
+      assetId: "reference-2",
+      assetRevision: "2026-01-02T00:00:00.000Z"
+    });
+  });
+});
+
 describe("useTimelineAgentBridge target resolution", () => {
   it("refuses a beat id that only shares leading digits with a position", async () => {
     const beats = [

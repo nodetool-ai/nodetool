@@ -12,11 +12,12 @@ namespace: "nodetool.agents"
 ## Description
 
 Let an LLM make a yes/no decision about the inputs, then route the value down the matching branch.
-    decision, judge, condition, branch, if, evaluate, approve, verify, gate, loop, agent
+    decision, judge, condition, branch, if, evaluate, approve, approval, review, check, brand, guidelines, compliance, quality, verify, gate, loop, agent
 
-    Write the question in prompt. Wire the value to route into value, and any other context as extra inputs; images and audio are shown to the model. decision carries the answer as a bool, reason explains it, and only the taken branch (if_true or if_false) emits value.
+    Write the question in prompt. Wire the value to route into value, and any other context as extra inputs, such as brand guidelines. Images and audio are shown to the model, and a video is shown as evenly spaced frames. decision carries the answer as a bool, reason explains it, and only the taken branch (if_true or if_false) emits value.
 
     Use cases:
+    - Approve generated images or video against brand guidelines before they reach the output
     - Judge whether a draft or generated image meets a brief
     - Drive a Loop's condition from a model's judgement
     - Route items to different branches by a natural-language rule

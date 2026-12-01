@@ -41,7 +41,16 @@ describe("mixed audio/render plans", () => {
     const render = only(input, ["out"]); const audio = only(input, ["audio-out"]);
     expect(mixed.plan.render).toEqual(render.plan.render);
     expect(mixed.plan.audio).toEqual(audio.plan.audio);
-    expect(mixed.plan.params).toEqual(audio.plan.params);
+    // A property both regions read is one synced param. The others keep their region's policy.
+    const strip = ({ slot: _slot, renderConstant: _render, audioConstant: _audio, sync: _sync, ...rest }: typeof mixed.plan.params[number]) => rest;
+    expect(mixed.plan.params.filter((param) => param.sync !== "immediate").map(strip)).toEqual(audio.plan.params.map(strip));
+    const byName = (a: { node: string; field: string }, b: { node: string; field: string }) => `${a.node}.${a.field}` < `${b.node}.${b.field}` ? -1 : 1;
+    expect(mixed.plan.params.filter((param) => param.renderConstant !== undefined).map(strip).sort(byName)).toEqual(render.plan.params.map(strip).sort(byName));
+    expect(mixed.plan.params.filter((param) => param.sync === "synced").map((param) => [param.node, param.field])).toEqual([["level", "value"]]);
+    for (const param of mixed.plan.params) {
+      expect(param.renderConstant).toBe(render.plan.params.find((other) => other.node === param.node && other.field === param.field)?.renderConstant);
+      expect(param.audioConstant).toBe(audio.plan.params.find((other) => other.node === param.node && other.field === param.field)?.audioConstant);
+    }
     expect(mixed.plan.control.ops.filter((op) => op.domain === "render")).toEqual(render.plan.control.ops);
     expect(mixed.plan.control.ops.filter((op) => op.domain === "audio")).toEqual(audio.plan.control.ops);
     expect(mixed.plan.control.registers).toBe(Math.max(render.plan.control.registers, audio.plan.control.registers));
@@ -58,7 +67,8 @@ describe("mixed audio/render plans", () => {
     expect(edited.plan.control.ops).not.toEqual(first.plan.control.ops);
     expect(edited.plan.control.ops.filter((op) => op.domain === "audio")).toEqual(first.plan.control.ops.filter((op) => op.domain === "audio"));
     expect(edited.plan.audio).toEqual(first.plan.audio);
-    expect(edited.plan.params).toEqual(first.plan.params);
+    expect(edited.plan.params.filter((param) => param.sync !== "immediate")).toEqual(first.plan.params.filter((param) => param.sync !== "immediate"));
+    expect(edited.plan.params.find((param) => param.node === "color" && param.field === "g")?.value).toBe(1);
     expect(edited.allocation).toEqual(first.allocation); expect(edited.stateKeys).toEqual(first.stateKeys);
     const shared = success({ ...withProperty(input, "level", { value: 0.25 }), allocation: first.allocation });
     expect(shared.plan.audio.sinks[0].subgraphHash).not.toBe(first.plan.audio.sinks[0].subgraphHash);

@@ -35,19 +35,19 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@nodetool-ai/asset-services/storage", async (orig) => ({
-  ...(await orig<typeof import("../src/lib/storage.js")>()),
+  ...(await orig<typeof import("@nodetool-ai/asset-services/storage")>()),
   getAssetAdapter: () => mocks.adapter
 }));
 
 vi.mock("@nodetool-ai/asset-services/thumbnail", async (orig) => {
-  const actual = await orig<typeof import("../src/lib/thumbnail.js")>();
+  const actual = await orig<typeof import("@nodetool-ai/asset-services/thumbnail")>();
   return { ...actual, generateThumbnailForStoredAsset: vi.fn(async () => {}) };
 });
 
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";
-import { lookupExternalAssetPath } from "../src/lib/external-asset-lookup.js";
+import { lookupExternalAssetPath } from "@nodetool-ai/asset-services/external-asset-lookup";
 import { createStorageHandler } from "../src/storage-api.js";
 import {
   encodeVideoProxy,

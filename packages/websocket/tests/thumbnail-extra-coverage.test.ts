@@ -14,7 +14,7 @@ vi.mock("@nodetool-ai/asset-services/storage", () => ({
 }));
 
 import sharp from "sharp";
-import { storeAssetWithThumbnail, thumbnailKey } from "../src/lib/thumbnail.js";
+import { storeAssetWithThumbnail, thumbnailKey } from "@nodetool-ai/asset-services/thumbnail";
 
 async function tinyPng(): Promise<Uint8Array> {
   const width = 8;

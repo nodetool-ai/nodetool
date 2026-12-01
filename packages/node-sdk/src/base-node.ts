@@ -14,6 +14,7 @@ import type {
   TriggerEvent
 } from "@nodetool-ai/runtime";
 import { getDeclaredPropertiesForClass } from "./decorators.js";
+import type { LiveDescriptor } from "./live-descriptors.js";
 import type { TypeMetadata } from "./metadata.js";
 import { slotTypeToString } from "./type-compat.js";
 import { isObjectLike, isRecord, isString } from "./type-predicates.js";
@@ -218,6 +219,7 @@ export type NodeClass = {
   pollTrigger?: PollTrigger;
   alwaysEmitOutputUpdates?: boolean;
   readonly audioSink?: "live" | "render";
+  readonly liveDescriptor?: LiveDescriptor;
   inputMode?: InputMode;
   outputCorrelation?: Record<string, OutputCorrelation>;
   supportsDynamicInputs: boolean;
@@ -421,6 +423,7 @@ export abstract class BaseNode {
    */
   static readonly alwaysEmitOutputUpdates: boolean = false;
   static readonly audioSink?: "live" | "render";
+  static readonly liveDescriptor?: LiveDescriptor;
   static readonly inputMode: InputMode | undefined = undefined;
   static readonly outputCorrelation:
     | Record<string, OutputCorrelation>
