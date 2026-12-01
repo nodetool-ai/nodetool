@@ -5280,3 +5280,83 @@ binding = "onTapped"
 rule = "manual-control"
 owner = "Timeline mixer"
 reason = "A tap on the strip background selects the strip for its lighter border; every strip control keeps its own keyboard-reachable primitive."
+
+[[file]]
+path = "native/dock/qml/DockCanvas.qml"
+category = "chrome"
+controls = ["DockRegionView", "DockResizeHandle", "Rectangle"]
+signals = []
+test_host = "tst_dock_ui"
+test_scope = "interaction"
+qml_callers = []
+replacement = "Shared dock canvas built with NodeTool.UiPrimitives tokens and NodeTool.Dock C++ state"
+
+[[file]]
+path = "native/dock/qml/DockGroup.qml"
+category = "chrome"
+controls = ["Rectangle", "DockTabStrip", "DockPanelHeader", "Ui.ContextMenu", "Ui.MenuItem", "Ui.MenuSeparator"]
+signals = []
+test_host = "tst_dock_ui"
+test_scope = "interaction"
+qml_callers = ["native/dock/qml/DockRegionView.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.ContextMenu, Ui.MenuItem, Ui.MenuSeparator"
+
+[[file]]
+path = "native/dock/qml/DockLayoutMenu.qml"
+category = "chrome"
+controls = ["Ui.EditorButton", "Ui.ContextMenu", "Ui.MenuHeader", "Ui.MenuItem", "Ui.MenuSeparator"]
+signals = []
+test_host = "tst_dock_ui"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: Ui.EditorButton, Ui.ContextMenu, Ui.MenuHeader, Ui.MenuItem, Ui.MenuSeparator"
+
+[[file]]
+path = "native/dock/qml/DockPanelHeader.qml"
+category = "chrome"
+controls = ["Ui.Text", "Ui.Separator"]
+signals = []
+test_host = "tst_dock_ui"
+test_scope = "build/import"
+qml_callers = ["native/dock/qml/DockGroup.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.Separator"
+
+[[file]]
+path = "native/dock/qml/DockRegionView.qml"
+category = "chrome"
+controls = ["DockGroup", "DockResizeHandle"]
+signals = []
+test_host = "tst_dock_ui"
+test_scope = "interaction"
+qml_callers = ["native/dock/qml/DockCanvas.qml"]
+replacement = "Shared dock region layout using NodeTool.UiPrimitives metrics"
+
+[[file]]
+path = "native/dock/qml/DockResizeHandle.qml"
+category = "chrome"
+controls = ["Rectangle", "MouseArea"]
+signals = ["resizeStarted", "resizeRequested", "resizeFinished"]
+test_host = "tst_dock_ui"
+test_scope = "interaction: live region/group resize, release commit, Escape rollback"
+qml_callers = ["native/dock/qml/DockCanvas.qml", "native/dock/qml/DockRegionView.qml"]
+replacement = "Dock resize gesture geometry with Ui.Theme and Ui.Metrics tokens"
+
+[[file]]
+path = "native/dock/qml/DockTabStrip.qml"
+category = "chrome"
+controls = ["Rectangle", "Flickable", "Ui.Icon", "Ui.Text", "Ui.Tooltip", "MouseArea", "Ui.ToolbarIconButton"]
+signals = []
+test_host = "tst_dock_ui"
+test_scope = "interaction"
+qml_callers = ["native/dock/qml/DockGroup.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.Icon, Ui.Text, Ui.Tooltip, Ui.ToolbarIconButton"
+
+[[file]]
+path = "native/dock/qml/StablePanelHost.qml"
+category = "chrome"
+controls = []
+signals = []
+test_host = "tst_dock_ui"
+test_scope = "interaction"
+qml_callers = []
+replacement = "Retained dock item host tracking DockSlotRegistry body geometry"
