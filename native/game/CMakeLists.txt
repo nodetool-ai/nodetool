@@ -106,3 +106,4 @@ endif()
 include(cmake/Delivery.cmake)
 
 include(cmake/Spatial2D.cmake)
+include(cmake/Fuzz.cmake)

@@ -1,0 +1,6 @@
+if(BUILD_TESTING)
+  add_executable(game-fuzz-property-tests tests/FuzzPropertyTest.cpp)
+  target_link_libraries(game-fuzz-property-tests PRIVATE game_service)
+  add_test(NAME native-game-fuzz-property COMMAND game-fuzz-property-tests)
+  set_tests_properties(native-game-fuzz-property PROPERTIES LABELS "fuzz")
+endif()
