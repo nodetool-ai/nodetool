@@ -449,7 +449,12 @@ inline QVariantList propertyFields(const QJsonObject& rawNode, const QJsonObject
             if (select && !option.isString()) { continue; }
             options.append(QVariantMap{{"label", option.toVariant().toString()}, {"value", option.toVariant()}});
         }
-        QVariantMap row{{"siblingModel", node.value("data").toObject().value("model").toVariant()}, {"nodeType", node.value("type").toString()}, {"name", name}, {"label", p.value("title").toString(name)}, {"description", p.value("description").toString()},
+        const auto nodeType = node.value("type").toString();
+        const auto nodeData = node.value("data").toObject();
+        const auto declaredStep = p.value("step").isDouble() ? p.value("step") : p.value("json_schema_extra").toObject().value("step");
+        const double step = declaredStep.isDouble() && std::isfinite(declaredStep.toDouble()) && declaredStep.toDouble() > 0
+            ? declaredStep.toDouble() : (kind == "integer" ? 1.0 : 0.1);
+        QVariantMap row{{"siblingModel", nodeData.value("model").toVariant()}, {"nodeType", nodeType}, {"name", name}, {"label", p.value("title").toString(name)}, {"description", p.value("description").toString()},
             {"dataType", propertyEditorType(p).toVariantMap()}, {"kind", kind}, {"value", value.toVariant()}, {"editable", conditionSatisfied && (!connected || appendStatic) && kind != "unsupported"}, {"conditionalUnavailable", !conditionSatisfied}, {"appendStatic", appendStatic}, {"connected", connected},
             {"required", p.value("required").toBool()}, {"nullable", propertyNullable(p)},
             {"hasValue", data.contains(name)}, {"hasDefault", p.contains("default")}, {"defaultValue", p.value("default").toVariant()},
@@ -458,10 +463,21 @@ inline QVariantList propertyFields(const QJsonObject& rawNode, const QJsonObject
             {"hasResetDefault", !p.value("default").isNull() && !p.value("default").isUndefined()},
             {"changed", data.contains(name) && !p.value("default").isNull() && !p.value("default").isUndefined() && data.value(name) != p.value("default")},
             {"options", options}, {"storage", storage}, {"error", !conditionSatisfied ? QStringLiteral("Unavailable for the selected settings") : connected && !appendStatic ? QStringLiteral("Value supplied by a connected input") : (kind == "unsupported" ? QStringLiteral("Preserved. Edit this value in the web editor.") : (value.isUndefined() || select ? QString{} : validatePropertyValue(p, value)))},
-            {"step", kind == "integer" ? 1.0 : 0.1}};
+            {"step", step}};
+        const bool isNumberInputNode = nodeType == QLatin1String("nodetool.input.IntegerInput")
+            || nodeType == QLatin1String("nodetool.input.FloatInput");
         for (const auto& bound : {QStringLiteral("min"), QStringLiteral("max")}) {
-            const auto v = p.value(bound);
+            // Match web useInputMinMax.ts: IntegerInput and FloatInput "value" reads
+            // its range bounds from the node's own min/max data properties first.
+            const auto nodeBound = isNumberInputNode && name == QLatin1String("value")
+                ? nodeData.value(bound) : QJsonValue{};
+            const auto v = nodeBound.isDouble() && std::isfinite(nodeBound.toDouble()) ? nodeBound : p.value(bound);
             row.insert(bound, v.isDouble() && std::isfinite(v.toDouble()) ? v.toVariant() : QVariant{});
+        }
+        if (kind == "number" || kind == "integer") {
+            // Match web NumberProperty.tsx: hide slider on min/max properties of input nodes.
+            const bool isMinMaxProperty = name == QLatin1String("min") || name == QLatin1String("max");
+            row.insert(QStringLiteral("showSlider"), !(isNumberInputNode && isMinMaxProperty));
         }
         if (select) { row.insert("optionsFromNode", true); }
         if (kind == "media" || kind == "media_list") { row.insert("mediaType", propertyMediaType(p)); }

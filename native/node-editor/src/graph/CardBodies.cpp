@@ -2751,8 +2751,16 @@ double sliderValueAt(const NodeRow &row, double x) {
     auto value = row.minimum + fraction * (row.maximum - row.minimum);
     if (row.step > 0) {
         value = row.minimum + std::round((value - row.minimum) / row.step) * row.step;
+        if (std::trunc(row.step) == row.step && std::trunc(row.minimum) == row.minimum) {
+            value = std::round(value);
+        } else if (row.step < 1.0) {
+            const int decimals = std::clamp(int(std::ceil(std::log10(1.0 / row.step) - 1e-12)), 0, 12);
+            const double scale = std::pow(10.0, decimals);
+            value = std::round(value * scale) / scale;
+        }
     }
-    return std::clamp(value, row.minimum, row.maximum);
+    value = std::clamp(value, row.minimum, row.maximum);
+    return value == 0.0 ? 0.0 : value;
 }
 
 QString sliderText(const NodeRow &row, double value) {
