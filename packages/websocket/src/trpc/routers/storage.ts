@@ -13,8 +13,8 @@ import {
   callerOwnsStorageKey,
   canReadStorageKey
 } from "../../lib/storage-access.js";
-import { resolveExistingAssetKey } from "../../lib/asset-paths.js";
-import { getAssetAdapter } from "../../lib/storage.js";
+import { resolveExistingAssetKey } from "@nodetool-ai/asset-services/asset-paths";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import {
   eraseFileInput,
   eraseFileOutput,

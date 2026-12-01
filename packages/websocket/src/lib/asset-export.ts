@@ -16,10 +16,10 @@ import nodePath from "node:path";
 import { Asset } from "@nodetool-ai/models";
 import { safeFetch } from "@nodetool-ai/runtime";
 import type { StorageAdapter } from "@nodetool-ai/storage";
-import { getAssetAdapter } from "./storage.js";
-import { localAssetPath, retrieveAssetBytes } from "./asset-paths.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
+import { localAssetPath, retrieveAssetBytes } from "@nodetool-ai/asset-services/asset-paths";
 import { canReadStorageKey } from "./storage-access.js";
-import { isLocalFileSource, type ExportSource } from "./zip-stream.js";
+import { isLocalFileSource, type ExportSource } from "@nodetool-ai/project-services/zip-stream";
 
 /**
  * The asset id in an `asset://` locator, or null when the locator names a

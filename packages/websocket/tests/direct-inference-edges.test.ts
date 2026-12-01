@@ -28,9 +28,9 @@ import {
   type DirectMediaGenerationRequest
 } from "../src/session/inference.js";
 import { releaseSpend, reserveSpend, reservedSpendUsd } from "../src/credit-gate.js";
-import { getAssetFileName, retrieveAssetBytes } from "../src/lib/asset-paths.js";
-import { getAssetAdapter } from "../src/lib/storage.js";
-import { storeAssetWithThumbnail } from "../src/lib/thumbnail.js";
+import { getAssetFileName, retrieveAssetBytes } from "@nodetool-ai/asset-services/asset-paths";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
+import { storeAssetWithThumbnail } from "@nodetool-ai/asset-services/thumbnail";
 import { FakeClientSession } from "./fake-client-session.js";
 
 // A valid 1x1 PNG so the bytes store and the sharp thumbnail path both work.

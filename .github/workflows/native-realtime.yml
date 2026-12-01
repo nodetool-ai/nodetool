@@ -114,6 +114,13 @@ jobs:
           node native/realtime/spike/browser/verify.mjs native/realtime/build/wp10/candidate native/realtime/build-gpu/nodetool-realtime
           python3 native/realtime/spike/browser/build_candidate.py --sdk native/realtime/build/wp10/emsdk --native-build native/realtime/build-gpu --port native/realtime/build/wp10/port/emdawnwebgpu_pkg/emdawnwebgpu.port.py --out native/realtime/build/wp10/benchmark --benchmark
           node native/realtime/spike/browser/benchmark.mjs native/realtime/build/wp10/benchmark native/realtime/build/wp10/ci-benchmark.json
+      - name: Verify wasm32 AudioWorklet build and per-kernel audio parity (WP24)
+        if: matrix.mode == 'release'
+        env:
+          SPIKE_BROWSER: chromium
+        run: |
+          python3 native/realtime/wasm/build_audio_wasm.py --sdk native/realtime/build/wp10/emsdk --native-build native/realtime/build-gpu --out native/realtime/build/wp24/wasm
+          node native/realtime/wasm/verify_audio_parity.mjs native/realtime/build/wp24/wasm native/realtime/build-gpu/nodetool-realtime native/realtime/build/wp24/parity-report.json
   core:
     name: Core / ${{ matrix.preset }}
     runs-on: ubuntu-24.04

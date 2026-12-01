@@ -22,7 +22,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import nodePath from "node:path";
 import { z } from "zod";
-import { withCacheBuster } from "../../lib/example-thumbnail.js";
+import { withCacheBuster } from "@nodetool-ai/project-services/example-thumbnail";
 import {
   Workflow,
   WorkflowVersion,
@@ -39,7 +39,7 @@ import { workflowToScript } from "@nodetool-ai/dsl";
 import { createLogger } from "@nodetool-ai/config";
 import {
   deriveExampleAssetsDir
-} from "../../example-workflows.js";
+} from "@nodetool-ai/project-services/example-workflows";
 import { exampleRecipeSummary } from "@nodetool-ai/protocol/api-schemas/recipes.js";
 import { listExampleRecipes } from "../../lib/example-recipes.js";
 import { ApiErrorCode } from "../../error-codes.js";

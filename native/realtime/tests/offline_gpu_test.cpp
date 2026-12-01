@@ -10,8 +10,8 @@
 namespace {
 using namespace nt::realtime;
 void require(bool value, const char* reason) { if (!value) { throw std::runtime_error(reason); } }
-Plan output(bool straight = false) {
-    return {{"format", "rgba8unorm"}, {"size", {{"kind", "session"}}}, {"colorSpace", "linear"}, {"alpha", straight ? "straight" : "premultiplied"}};
+Plan output(bool straight = false, const std::string& format = "rgba8unorm") {
+    return {{"format", format}, {"size", {{"kind", "session"}}}, {"colorSpace", "linear"}, {"alpha", straight ? "straight" : "premultiplied"}};
 }
 // Test-thread-owned fixtures, with no GPU resources until prepare().
 struct Fixture {
@@ -23,10 +23,10 @@ struct Fixture {
     Registry registry;
     std::vector<ControlValue> values;
     std::vector<std::uint64_t> versions;
-    void slot(const std::string& id, bool straight = false) {
-        plan["slots"].push_back({{"id", id}, {"kind", "texture"}, {"source", "fixture"}, {"output", output(straight)}}); versions.push_back(0);
+    void slot(const std::string& id, bool straight = false, const std::string& format = "rgba8unorm") {
+        plan["slots"].push_back({{"id", id}, {"kind", "texture"}, {"source", "fixture"}, {"output", output(straight, format)}}); versions.push_back(0);
     }
-    void add(const Plan& catalog, const std::string& key, Plan inputs = Plan::object(), Plan overrides = Plan::object()) {
+    void add(const Plan& catalog, const std::string& key, Plan inputs = Plan::object(), Plan overrides = Plan::object(), const std::string& format = "rgba8unorm") {
         const auto& module = catalog["modules"][key];
         const auto name = "pass-" + std::to_string(plan["render"]["passes"].size());
         auto params = module.value("paramDefaults", Plan::object()); params.update(overrides);
@@ -50,7 +50,7 @@ struct Fixture {
         const bool straight = definition.outputAlpha == "straight";
         registry.modules.insert_or_assign(key, std::move(definition));
         plan["control"]["registers"] = values.size();
-        plan["render"]["passes"].push_back({{"node", name}, {"module", key}, {"inputs", inputs}, {"uniforms", uniforms}, {"retention", "retained"}, {"output", output(straight)}});
+        plan["render"]["passes"].push_back({{"node", name}, {"module", key}, {"inputs", inputs}, {"uniforms", uniforms}, {"retention", "retained"}, {"output", output(straight, format)}});
         plan["render"]["present"] = {{"source", name}, {"colorSpace", "linear"}};
     }
     std::unique_ptr<OfflineGpu> prepare(const Plan& catalog, OfflineGpuOptions options = {}) const {
@@ -221,6 +221,22 @@ void reverseAlphaRoundTrip(const Plan& catalog) {
     Fixture direct; direct.slot("source"); direct.add(catalog, "alpha.straightToPremul@1", {{"source", "source"}});
     require(!OfflineGpu::prepare(direct.plan, direct.registry, catalog.dump(), {}).gpu, "Premultiplied slot fed a straight input");
 }
+// A float slot converts to straight alpha in float storage, then back to premultiplied rgba8unorm.
+void floatAlphaRoundTrip(const Plan& catalog) {
+    Fixture fixture; fixture.slot("source", false, "rgba16float");
+    fixture.add(catalog, "alpha.premulToStraight@1", {{"source", "source"}}, Plan::object(), "rgba16float");
+    fixture.add(catalog, "alpha.straightToPremul@1", {{"source", "pass-0"}});
+    auto gpu = fixture.prepare(catalog);
+    // Half-float 0.5 is 0x3800, stored little-endian.
+    std::vector<std::byte> pixels(128);
+    for (std::size_t i = 0; i < 16; ++i) { pixels[i * 8 + 1] = std::byte{0x38}; pixels[i * 8 + 7] = std::byte{0x38}; }
+    require(gpu->uploadSlot(0, pixels), "Float slot upload rejected"); ++fixture.versions[0];
+    require(gpu->render({fixture.values, fixture.versions}, true).accepted, "Float alpha frame rejected");
+    golden(read(*gpu, 0), {128, 0, 0, 128});
+    auto missing = catalog; missing["modules"]["alpha.premulToStraight@1"].erase("working");
+    const auto result = OfflineGpu::prepare(fixture.plan, fixture.registry, missing.dump());
+    require(!result.gpu && result.error && result.error->node == "pass-0", "Float pass ran without a float specialization");
+}
 void computeAndRejections(const Plan& catalog) {
     Fixture fixture; fixture.slot("source", true); fixture.add(catalog, "alpha.straightToPremul@1", {{"source", "source"}});
     auto gpu = fixture.prepare(catalog);
@@ -245,7 +261,7 @@ void computeAndRejections(const Plan& catalog) {
 int main() {
     try {
         std::ifstream input(NT_GPU_CATALOG); require(bool(input), "Export the GPU catalog before testing"); Plan catalog; input >> catalog;
-        chains(catalog); retainedPixelsAndResize(catalog); cachePressure(catalog); readbackRecovery(catalog); computeAndRejections(catalog); reverseAlphaRoundTrip(catalog);
+        chains(catalog); retainedPixelsAndResize(catalog); cachePressure(catalog); readbackRecovery(catalog); computeAndRejections(catalog); reverseAlphaRoundTrip(catalog); floatAlphaRoundTrip(catalog);
         std::cout << "Offline software-adapter GPU tests passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

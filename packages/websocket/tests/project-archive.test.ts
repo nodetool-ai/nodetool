@@ -48,7 +48,7 @@ import {
 } from "@nodetool-ai/project-services/document-file-sync";
 import { reconcileProjectIndex } from "@nodetool-ai/project-services/project-index";
 import { timelineFileAdapter } from "@nodetool-ai/project-services/timeline-file";
-import { getAssetStorageKey } from "../src/lib/asset-paths.js";
+import { getAssetStorageKey } from "@nodetool-ai/asset-services/asset-paths";
 import {
   importProjectArchive,
   prepareProjectExport,
@@ -57,8 +57,8 @@ import {
   readProjectArchiveManifest,
   writeProjectArchive,
   type OpenWorkspace
-} from "../src/lib/project-archive.js";
-import { collectZip, ZipStreamWriter } from "../src/lib/zip-stream.js";
+} from "@nodetool-ai/project-services/project-archive";
+import { collectZip, ZipStreamWriter } from "@nodetool-ai/project-services/zip-stream";
 
 const owner = "archive-owner";
 const importer = "archive-importer";
@@ -801,10 +801,10 @@ describe("project files", () => {
     const records = JSON.parse(strFromU8(entries["records.json"]!));
     delete records.storyboards[0].document;
     entries["records.json"] = strToU8(JSON.stringify(records));
-    const { projectArchiveHost } = await import("../src/lib/project-archive-host.js");
+    const { projectArchiveHost } = await import("@nodetool-ai/project-services/project-archive-host");
     const host = projectArchiveHost();
-    const { getAssetAdapter } = await import("../src/lib/storage.js");
-    const { getAssetThumbnailKey } = await import("../src/lib/asset-paths.js");
+    const { getAssetAdapter } = await import("@nodetool-ai/asset-services/storage");
+    const { getAssetThumbnailKey } = await import("@nodetool-ai/asset-services/asset-paths");
     let thumbnail = "";
     await expect(importProjectArchive(zipSync(entries), {
       userId: importer, storage: getAssetAdapter(), openWorkspace, workspacePath,

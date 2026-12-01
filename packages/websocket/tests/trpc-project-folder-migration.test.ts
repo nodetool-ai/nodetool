@@ -35,7 +35,7 @@ import {
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";
-import { getAssetStorageKey } from "../src/lib/asset-paths.js";
+import { getAssetStorageKey } from "@nodetool-ai/asset-services/asset-paths";
 import { useProjectFolders, type ProjectFolderFixture } from "./project-folder-fixture.js";
 
 const createCaller = createCallerFactory(appRouter);

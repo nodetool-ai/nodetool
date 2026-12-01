@@ -38,6 +38,8 @@ import { isBoolean, isFiniteNumber, isNonEmptyString, isObjectLike, isString } f
 export type NodePropertyValidationCode =
   | "required"
   | "unset_model"
+  /** A model ref selected for another capability, e.g. a language model on an image property. */
+  | "model_kind_mismatch"
   | "unsupported_platform"
   /** An inline dynamic-slot value does not match the slot's declared type. */
   | "dynamic_type_mismatch"
@@ -278,6 +280,19 @@ export function validateNodeProperties(
           `not \`model_id\`). \`find_model\` answers this shape on its ` +
           `top-level \`ref\` — assign that verbatim.`
       });
+    } else if (isModelType(typeStr) && isObjectLike(value)) {
+      const kind = (value as Record<string, unknown>).type;
+      if (isString(kind) && kind.endsWith(MODEL_TYPE_SUFFIX) && kind !== typeStr) {
+        issues.push({
+          nodeId: options.nodeId,
+          nodeType: options.nodeType,
+          property: name,
+          code: "model_kind_mismatch",
+          message:
+            `Property "${name}" takes a ${typeStr}, but it holds a ${kind}. ` +
+            `Pick a model for this capability with \`find_model\`.`
+        });
+      }
     }
   }
 

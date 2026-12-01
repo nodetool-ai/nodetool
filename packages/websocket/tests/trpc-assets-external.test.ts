@@ -21,16 +21,16 @@ vi.mock("@nodetool-ai/asset-services/storage", () => ({
 }));
 
 vi.mock("@nodetool-ai/asset-services/thumbnail", async (orig) => {
-  const actual = await orig<typeof import("../src/lib/thumbnail.js")>();
+  const actual = await orig<typeof import("@nodetool-ai/asset-services/thumbnail")>();
   return { ...actual, generateThumbnailForStoredAsset: mocks.generateThumb };
 });
 
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";
-import { lookupExternalAssetPath } from "../src/lib/external-asset-lookup.js";
-import { THUMBNAIL_SOURCE_MAX_BYTES } from "../src/lib/thumbnail.js";
-import { retrieveAssetBytes } from "../src/lib/asset-paths.js";
+import { lookupExternalAssetPath } from "@nodetool-ai/asset-services/external-asset-lookup";
+import { THUMBNAIL_SOURCE_MAX_BYTES } from "@nodetool-ai/asset-services/thumbnail";
+import { retrieveAssetBytes } from "@nodetool-ai/asset-services/asset-paths";
 import { createStorageHandler } from "../src/storage-api.js";
 import {
   DEFAULT_EXTERNAL_ASSET_THRESHOLD_BYTES,

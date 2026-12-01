@@ -82,7 +82,7 @@ import { z } from "zod";
 
 import { bridge } from "../lib/bridge.js";
 import { getUserId, type HttpApiOptions } from "../http-api.js";
-import { getAssetAdapter } from "../lib/storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 
 interface RouteOptions {
   apiOptions: HttpApiOptions;

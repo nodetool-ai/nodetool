@@ -1,7 +1,7 @@
 import { installExampleGameAssets as installAssets, getExampleGameBundle, type ExampleGameOptions } from "@nodetool-ai/agents/game-examples";
 import { ApiErrorCode } from "../error-codes.js";
 import { throwApiError } from "../trpc/error-formatter.js";
-import { getAssetAdapter } from "./storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 
 export { getExampleGameBundle, listExampleGames, readExampleGameFile, resolveExampleGamesDir, type ExampleGameBundle, type ExampleGameOptions } from "@nodetool-ai/agents/game-examples";
 

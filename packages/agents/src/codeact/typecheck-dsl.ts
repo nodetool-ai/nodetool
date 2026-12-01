@@ -313,14 +313,22 @@ function check(
   for (const diagnostic of program.getSemanticDiagnostics(action)) {
     if (diagnostic.category !== ts.DiagnosticCategory.Error) continue;
     if (diagnostic.start === undefined) continue;
-    if (!isDslDiagnostic(ts, checker, action, diagnostic.start)) continue;
+    let message = ts.flattenDiagnosticMessageText(diagnostic.messageText, " ");
+    // A method called on a DSL handle has no DSL callee to resolve, so the
+    // callee test cannot claim it. The handle's type names the DSL itself.
+    if (
+      !HANDLE_MISUSE.test(message) &&
+      !isDslDiagnostic(ts, checker, action, diagnostic.start)
+    ) {
+      continue;
+    }
     const { line, character } = action.getLineAndCharacterOfPosition(
       diagnostic.start
     );
-    let message = ts.flattenDiagnosticMessageText(diagnostic.messageText, " ");
     if (message.length > MAX_MESSAGE_LENGTH) {
       message = `${message.slice(0, MAX_MESSAGE_LENGTH)}…`;
     }
+    message += hintFor(message);
     kept.push({
       line: line + 1,
       column: character + 1,
@@ -332,6 +340,20 @@ function check(
   return kept.length > 0
     ? { status: "errors", diagnostics: kept }
     : { status: "ok" };
+}
+
+/**
+ * A fix for a diagnostic whose compiler wording does not say what to change.
+ * `x.output("text").output()` reads to the model as a missing method on a
+ * node, when the handle it holds is already the thing to wire.
+ */
+const HANDLE_MISUSE = /Property 'output' does not exist on type 'OutputHandle</;
+
+function hintFor(message: string): string {
+  if (HANDLE_MISUSE.test(message)) {
+    return " This value is already an output handle: wire it as it is, without `.output()`.";
+  }
+  return "";
 }
 
 /**

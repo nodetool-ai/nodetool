@@ -4,7 +4,7 @@ import { getSetting } from "./settings-registry.js";
 import { ConfiguredProviderCache } from "./configured-providers.js";
 import { packWebSocketMessage, unpackWebSocketMessage } from "./messagepack.js";
 import { createLogger, getByteLimitEnv } from "@nodetool-ai/config";
-import { getAssetAdapter } from "./lib/storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { isObjectLike, isString } from "./lib/wire-values.js";
 import { onDrain } from "./drain.js";
 import {
@@ -52,7 +52,7 @@ import {
 import type { NodeMetadata, NodeRegistry } from "@nodetool-ai/node-sdk";
 import type { PythonBridge } from "@nodetool-ai/runtime";
 import type { HttpApiOptions } from "./http-api.js";
-import { retrieveAssetBytes } from "./lib/asset-paths.js";
+import { retrieveAssetBytes } from "@nodetool-ai/asset-services/asset-paths";
 import type { AppSessionScope } from "./lib/app-session-scope.js";
 import type {
   FrontendRendererRegistry,

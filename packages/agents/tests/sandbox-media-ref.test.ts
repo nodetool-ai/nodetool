@@ -178,6 +178,22 @@ describe("media.bytes / media.text", () => {
     expect(result.result).toBe("hello");
   });
 
+  it("decodes a raw RGBA image ref, as an in-process image node emits it", async () => {
+    // Two red pixels, 2x1, straight RGBA, carried as base64 the way a Code
+    // node input crosses into the guest.
+    const pixels = Buffer.from([255, 0, 0, 255, 255, 0, 0, 255]).toString("base64");
+    const result = await runInSandbox({
+      code: `
+        const ref = { type: "image", mimeType: "image/x-raw-rgba", width: 2, height: 1, data: "${pixels}" };
+        const info = await image.info(ref);
+        return { width: info.width, height: info.height };
+      `,
+      context: contextWith()
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({ width: 2, height: 1 });
+  });
+
   it("reads an absolute file path under host filesystem access", async () => {
     // Host mode is the scope where an absolute path means what it says. Under
     // the default workspace scope it is resolved workspace-relative instead —

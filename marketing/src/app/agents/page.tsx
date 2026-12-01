@@ -5,6 +5,7 @@ import FaqBlock from "../../components/FaqBlock";
 import MarketingClosingAction from "../../components/MarketingClosingAction";
 import MarketingPageShell from "../../components/MarketingPageShell";
 import SpecStrip from "../../components/SpecStrip";
+import TestimonialsSection from "../../components/TestimonialsSection";
 import AgentRunHero from "../../components/agents/AgentRunHero";
 import AgentSurfaceGrid from "../../components/agents/AgentSurfaceGrid";
 import PageUpdated from "@/components/PageUpdated";
@@ -281,6 +282,8 @@ export default function AgentsPage() {
           </div>
         </div>
       </section>
+
+      <TestimonialsSection className="rhythm-section" />
 
       <SpecStrip items={["plan", "models", "cost", "source"]} className="rhythm-section" />
 

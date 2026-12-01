@@ -209,6 +209,66 @@ function makeAddItemTool(): ToolLike {
   };
 }
 
+const SUBMIT_ITEMS_TOOL = "submit_items";
+
+/**
+ * The whole list from one forced `submit_items` call: the shape a provider
+ * that supports only a forced result tool can answer.
+ */
+async function listItemsViaForcedTool(
+  context: ProcessingContext,
+  providerId: string,
+  modelId: string,
+  prompt: string,
+  maxTokens: number
+): Promise<string[]> {
+  const provider = await context.getProvider(providerId);
+  const tools = toProviderTools([
+    {
+      name: SUBMIT_ITEMS_TOOL,
+      description: "Submit every item of the list at once, in order.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["items"],
+        properties: {
+          items: {
+            type: "array",
+            items: { type: "string" },
+            description: "The list items, one string each."
+          }
+        }
+      },
+      process: async () => ({ ok: true })
+    }
+  ]);
+  const items: string[] = [];
+  for await (const item of streamProviderMessages(provider, {
+    messages: [
+      {
+        role: "system",
+        content:
+          "You generate a list. Submit all of it in one `submit_items` call. " +
+          "If the user does not specify a count, submit 5 items."
+      },
+      { role: "user", content: prompt }
+    ],
+    model: modelId,
+    tools,
+    toolChoice: SUBMIT_ITEMS_TOOL,
+    maxTokens
+  })) {
+    if (!isToolCall(item) || item.name !== SUBMIT_ITEMS_TOOL) continue;
+    const list = (item.args as { items?: unknown })?.items;
+    if (!Array.isArray(list)) continue;
+    for (const entry of list) {
+      const text = asText(entry).trim();
+      if (text) items.push(text);
+    }
+  }
+  return items;
+}
+
 async function* streamListItemsViaToolCalls(
   context: ProcessingContext,
   providerId: string,
@@ -749,6 +809,22 @@ export class ListGeneratorNode extends BaseNode {
         }
         if (index > 0) {
           break;
+        }
+      }
+      if (index === 0) {
+        // Some providers answer a forced single tool but return no calls for
+        // an open tool list (claude_agent_sdk runs one tool-free turn). Ask
+        // for the whole list in one forced call before giving up.
+        for (const item of await listItemsViaForcedTool(
+          context,
+          providerId,
+          modelId,
+          userMessage,
+          maxTokens
+        )) {
+          items.push(item);
+          yield { item, index };
+          index += 1;
         }
       }
       if (index === 0) {

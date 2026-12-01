@@ -30,7 +30,7 @@ import {
   existingAssetUri,
   getAssetStorageKey,
   localAssetPath
-} from "./asset-paths.js";
+} from "@nodetool-ai/asset-services/asset-paths";
 
 export class ProjectCopyError extends Error {
   constructor(message: string) {

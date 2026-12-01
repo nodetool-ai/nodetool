@@ -1863,6 +1863,26 @@ describe("ListGeneratorNode", () => {
     );
   });
 
+  it("falls back to one forced submit_items call when no add_item call comes", async () => {
+    // claude_agent_sdk answers a forced result tool but returns no calls for
+    // an open tool list, so the list arrives through the fallback.
+    const n = new (ListGeneratorNode as any)();
+    const mockContext = {
+      getProvider: async () => ({
+        async *generateMessages(args: { toolChoice?: string }) {
+          if (args.toolChoice === "submit_items") {
+            yield { id: "r", name: "submit_items", args: { items: ["first", " ", "second"] } };
+            return;
+          }
+          yield { type: "chunk", content: "prose only", content_type: "text", done: true };
+        }
+      })
+    };
+    n.assign({ prompt: "Generate items", model: { provider: "mock", id: "m" } });
+    const result = await n.process(mockContext as any);
+    expect(result.output).toEqual(["first", "second"]);
+  });
+
   it("re-runs with an enforcement prompt when the first attempt yields no items", async () => {
     const n = new (ListGeneratorNode as any)();
     // First attempt: no tool calls (model answered in prose). The enforcement

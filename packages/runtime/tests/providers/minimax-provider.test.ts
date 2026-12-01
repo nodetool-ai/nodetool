@@ -54,6 +54,7 @@ describe("MinimaxProvider", () => {
       { client: {} as any }
     );
     const models = await provider.getAvailableLanguageModels();
+    expect(models.map((m) => m.id)).toContain("MiniMax-M3.1-Flash");
     expect(models.map((m) => m.id)).toContain("MiniMax-M2.7");
     expect(models.every((m) => m.provider === "minimax")).toBe(true);
   });

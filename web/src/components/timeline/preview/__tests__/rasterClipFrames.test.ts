@@ -56,12 +56,11 @@ jest.mock("../textRender", () => ({
   }))
 }));
 
-jest.mock("../shapeRender", () => ({
-  ShapeRasterizer: jest.fn().mockImplementation(() => ({
-    rasterize: jest.fn(),
-    dispose: jest.fn()
-  }))
-}));
+jest.mock("../shapeRender", () =>
+  jest
+    .requireActual("../../../../test-utils/timelineRasterizerMocks")
+    .shapeRasterizerMock()
+);
 
 /** The canvas a render session would hand back, one per requested frame. */
 const model3dCanvas = stub<OffscreenCanvas>({ width: 320, height: 180 });

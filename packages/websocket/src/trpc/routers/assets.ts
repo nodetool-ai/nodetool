@@ -30,18 +30,18 @@ import {
   getAssetStorageKey,
   normalizeAssetContentType,
   assetFileNameCandidates
-} from "../../lib/asset-paths.js";
-import { getAssetAdapter } from "../../lib/storage.js";
+} from "@nodetool-ai/asset-services/asset-paths";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import {
   directoryFolderResponse,
   toAssetResponse
 } from "../../lib/asset-response.js";
-import { probeAssetDurationSeconds } from "../../lib/asset-duration.js";
+import { probeAssetDurationSeconds } from "@nodetool-ai/asset-services/asset-duration";
 import {
   externalAssetsAvailable,
   getExternalAssetThresholdBytes
 } from "../../lib/external-assets.js";
-import { EXTERNAL_FINGERPRINT_KEYS } from "../../lib/external-asset-lookup.js";
+import { EXTERNAL_FINGERPRINT_KEYS } from "@nodetool-ai/asset-services/external-asset-lookup";
 import {
   ProjectDirectoryError,
   listProjectDirectories,
@@ -106,7 +106,7 @@ import {
   generateThumbnailForStoredAsset,
   storeAssetThumbnail,
   thumbnailKey
-} from "../../lib/thumbnail.js";
+} from "@nodetool-ai/asset-services/thumbnail";
 import {
   discardVideoProxy,
   scheduleVideoProxy,

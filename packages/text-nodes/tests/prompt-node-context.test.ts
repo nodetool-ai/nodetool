@@ -144,3 +144,15 @@ describe("TemplateTextNode asset variables", () => {
     expect((await node.process()).output).toBe("look at asset://xyz.png");
   });
 });
+
+describe("TemplateTextNode object variables", () => {
+  it("renders an object variable as JSON", async () => {
+    const node = new TemplateTextNode();
+    node.assign({ string: "Body: {{ body }}" });
+    node.setDynamic("body", { event: "payment.failed", items: [1, 2] });
+
+    expect((await node.process()).output).toBe(
+      'Body: {"event":"payment.failed","items":[1,2]}'
+    );
+  });
+});

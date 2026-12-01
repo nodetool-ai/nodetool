@@ -14,14 +14,14 @@
  */
 import { strToU8 } from "fflate";
 import type { Shot } from "@nodetool-ai/protocol";
-import { mediaExtension } from "./package-asset-export.js";
+import { mediaExtension } from "@nodetool-ai/workflow-services/package-asset-export";
 import {
   collectZip,
   exportSourceSize,
   MAX_ZIP_ENTRY_BYTES,
   type ExportSource,
   type ZipStreamWriter
-} from "./zip-stream.js";
+} from "@nodetool-ai/project-services/zip-stream";
 import { isString } from "./wire-values.js";
 
 /** The board fields the export reads, as `Storyboard.toDocument()` holds them. */

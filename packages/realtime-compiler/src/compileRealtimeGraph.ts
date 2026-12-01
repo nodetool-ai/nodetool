@@ -176,13 +176,8 @@ function compile(input: CompileInput): CompileSuccess {
         if (!edge) { if (contract.optional) { continue; } return fail(id, "missing_input", port); }
         let source = texture(edge);
         if (contract.format && source.contract.format !== contract.format) { fail(id, "format", port); }
-        if (source.contract.alpha !== contract.alpha) {
-          // The catalog conversion modules write rgba8unorm storage textures.
-          if (source.contract.format !== "rgba8unorm" || (contract.alpha !== "premultiplied" && contract.alpha !== "straight")) {
-            fail(id, "alpha_conversion_required", port);
-          }
-          source = convertAlpha(edge, source, contract.alpha);
-        }
+        // The conversion pass keeps the source format. The catalog has both storage formats.
+        if (source.contract.alpha !== contract.alpha) { source = convertAlpha(edge, source, contract.alpha); }
         if (descriptor.retention === "retained" && !source.retained) { fail(id, "retention", "Retained input depends on a volatile output"); }
         if (source.contract.colorSpace !== contract.colorSpace) { warnings.push({ node: id, reason: "color_space", detail: port }); }
         inputs.set(port, source.id);

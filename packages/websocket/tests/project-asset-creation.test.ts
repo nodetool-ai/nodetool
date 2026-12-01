@@ -52,8 +52,8 @@ import {
 } from "@nodetool-ai/execution/service";
 import { ProjectAssetStorageAdapter } from "@nodetool-ai/asset-services/project-asset-storage";
 import { createAssetModelInterface } from "../src/lib/asset-model-interface.js";
-import { lookupExternalAssetPath } from "../src/lib/external-asset-lookup.js";
-import { getAssetStorageKey } from "../src/lib/asset-paths.js";
+import { lookupExternalAssetPath } from "@nodetool-ai/asset-services/external-asset-lookup";
+import { getAssetStorageKey } from "@nodetool-ai/asset-services/asset-paths";
 import { handleAssetsRoot } from "../src/http-api.js";
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";

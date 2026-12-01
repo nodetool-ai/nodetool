@@ -225,6 +225,10 @@ ${renderGenericNodeList(genericNodes)}
   \`prompt\`, since a handle cannot be interpolated into a string.
 - A node with several outputs has no default handle: \`.output("text")\` on an
   Agent, \`.output("audio")\` on \`textToSpeech\`.
+- \`.output(...)\` returns a handle. Wire it as it is; a handle has no
+  \`.output()\` of its own.
+- A \`list[...]\` input, such as \`imageToImage\`'s \`image\`, takes one
+  handle or an array of handles, \`[a.output(), b.output()]\`, one edge each.
 - An input node's \`name\` must equal the runtime parameter key exactly, with
   one typed input node per parameter (\`stringInput\`, \`imageInput\`, …).
   \`output({name, value})\` is the only output node.

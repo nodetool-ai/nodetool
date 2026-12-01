@@ -32,19 +32,19 @@ import { FileStorageAdapter, type StorageAdapter } from "@nodetool-ai/storage";
 
 const mocks = vi.hoisted(() => ({ adapter: null as StorageAdapter | null }));
 vi.mock("@nodetool-ai/asset-services/storage", async (orig) => ({
-  ...(await orig<typeof import("../src/lib/storage.js")>()),
+  ...(await orig<typeof import("@nodetool-ai/asset-services/storage")>()),
   getAssetAdapter: () => mocks.adapter,
   getTempAdapter: () => mocks.adapter
 }));
 
 const timelinesRoutes = (await import("../src/routes/timelines.js")).default;
-const { unpackTimelineBundle } = await import("../src/lib/timeline-bundle.js");
+const { unpackTimelineBundle } = await import("@nodetool-ai/project-services/timeline-bundle");
 const { resolveExportSource, resolveAssetBytesForExport } =
   await import("../src/lib/asset-export.js");
 const { copyProjectDocument } =
   await import("../src/lib/project-document-copy.js");
 const { lookupExternalAssetPath } =
-  await import("../src/lib/external-asset-lookup.js");
+  await import("@nodetool-ai/asset-services/external-asset-lookup");
 
 const USER_ID = "user-1";
 

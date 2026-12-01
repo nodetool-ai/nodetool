@@ -28,7 +28,7 @@ import { syncRegistrations } from "../triggers/registration-sync.js";
 import {
   loadExampleGraph,
   defaultExamplePackageName
-} from "../example-workflows.js";
+} from "@nodetool-ai/project-services/example-workflows";
 
 type ExampleLoadOptions = NonNullable<Parameters<typeof loadExampleGraph>[2]>;
 

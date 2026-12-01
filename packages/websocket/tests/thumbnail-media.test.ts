@@ -21,7 +21,7 @@ vi.mock("@nodetool-ai/asset-services/storage", () => ({
   getAssetAdapter: () => mocks.adapter
 }));
 
-import { storeAssetWithThumbnail } from "../src/lib/thumbnail.js";
+import { storeAssetWithThumbnail } from "@nodetool-ai/asset-services/thumbnail";
 
 const USER = "user-1";
 const ASSET = "0192a7f3c4e5b6d7a8f9e0c1b2d3e4f5";

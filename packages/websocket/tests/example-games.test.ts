@@ -10,8 +10,8 @@ import { parsePackageAssetUri } from "@nodetool-ai/protocol";
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";
-import { retrieveAssetBytes } from "../src/lib/asset-paths.js";
-import { getAssetAdapter } from "../src/lib/storage.js";
+import { retrieveAssetBytes } from "@nodetool-ai/asset-services/asset-paths";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import {
   getExampleGameBundle,
   listExampleGames,

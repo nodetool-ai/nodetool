@@ -69,7 +69,7 @@ import {
   type WebSocketReceiveFrame
 } from "../src/websocket-client-session.js";
 import { isAppSessionCommandAllowed } from "../src/lib/app-session-scope.js";
-import { lookupExternalAssetPath } from "../src/lib/external-asset-lookup.js";
+import { lookupExternalAssetPath } from "@nodetool-ai/asset-services/external-asset-lookup";
 import { toAssetResponse } from "../src/lib/asset-response.js";
 import { handleAssetPeaks } from "../src/lib/audio-peaks.js";
 import { initWorkspaceChangeEvents } from "../src/lib/workflow-workspace.js";

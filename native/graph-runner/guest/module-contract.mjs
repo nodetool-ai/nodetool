@@ -125,6 +125,7 @@ export const MODULES = {
       driveGetFile: google,
       driveReadFile: google,
       driveSearchFiles: google,
+      encodeRawRgbaToPng: unavailable("native-addon", "encodes with sharp in the runtime's image codec"),
       executeBlender: blender,
       executeComfy: comfy,
       expandAssetReferences: realRuntime("prompt-asset-refs"),

@@ -43,7 +43,7 @@ describe("websocket without node packs or imaging", () => {
 
   it("defers the imaging error until a thumbnail is requested", () => {
     const child = withoutDependencies(`
-      const { generateImageThumb } = await import(${JSON.stringify(source("lib/thumbnail.ts"))});
+      const { generateImageThumb } = await import("@nodetool-ai/asset-services/thumbnail");
       await assert.rejects(generateImageThumb(new Uint8Array([1, 2, 3])), error => error.details?.runtimePackage === 'imaging');
     `);
     expect(child.status, child.stderr).toBe(0);

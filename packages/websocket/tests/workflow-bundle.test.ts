@@ -17,7 +17,7 @@ import {
   WORKFLOW_BUNDLE_SCHEME,
   WORKFLOW_BUNDLE_VERSION,
   type BundledWorkflow
-} from "../src/lib/workflow-bundle.js";
+} from "@nodetool-ai/workflow-services/workflow-bundle";
 
 /** Build a raw .nodetool zip from a workflow graph + named asset entries. */
 function makeZip(

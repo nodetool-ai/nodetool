@@ -90,20 +90,17 @@ jest.mock("../../preview/textRender", () => ({
   }))
 }));
 
-jest.mock("../../preview/captionRender", () => ({
-  CaptionRasterizer: jest.fn().mockImplementation(() => ({
-    rasterize: jest.fn(),
-    dispose: jest.fn()
-  }))
-}));
+jest.mock("../../preview/captionRender", () =>
+  jest
+    .requireActual("../../../../test-utils/timelineRasterizerMocks")
+    .captionRasterizerMock()
+);
 
-jest.mock("../../preview/shapeRender", () => ({
-  ShapeRasterizer: jest.fn().mockImplementation(() => ({
-    rasterize: jest.fn(),
-    windowOf: jest.fn(),
-    dispose: jest.fn()
-  }))
-}));
+jest.mock("../../preview/shapeRender", () =>
+  jest
+    .requireActual("../../../../test-utils/timelineRasterizerMocks")
+    .shapeRasterizerMock()
+);
 
 import { renderTimeline } from "../TimelineRenderer";
 

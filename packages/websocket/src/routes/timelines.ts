@@ -41,7 +41,7 @@ import {
   writeTimelineBundle,
   zipEntryNames,
   type BundledTimeline
-} from "../lib/timeline-bundle.js";
+} from "@nodetool-ai/project-services/timeline-bundle";
 import {
   findPremiereXml,
   importPremiereArchive
@@ -55,7 +55,7 @@ import {
   type PremiereMediaInfo
 } from "../lib/timeline-premiere.js";
 import { loadMediaModule } from "@nodetool-ai/runtime";
-import { isLocalFileSource, streamZip, type ExportSource } from "../lib/zip-stream.js";
+import { isLocalFileSource, streamZip, type ExportSource } from "@nodetool-ai/project-services/zip-stream";
 
 interface RouteOptions {
   apiOptions: HttpApiOptions;

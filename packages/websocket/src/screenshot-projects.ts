@@ -37,8 +37,8 @@ import {
   TimelineSequence
 } from "@nodetool-ai/models";
 
-import { getAssetFileName } from "./lib/asset-paths.js";
-import { storeAssetWithThumbnail } from "./lib/thumbnail.js";
+import { getAssetFileName } from "@nodetool-ai/asset-services/asset-paths";
+import { storeAssetWithThumbnail } from "@nodetool-ai/asset-services/thumbnail";
 
 // This file compiles to packages/websocket/dist/, so the repo root is three
 // levels up either way (src or dist → websocket → packages → root).
