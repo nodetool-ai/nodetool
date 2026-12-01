@@ -70,6 +70,18 @@ import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import { createContextFactory, type Context } from "../src/trpc/context.js";
 import { LOCAL_PATHS_HEADER } from "@nodetool-ai/protocol/api-schemas/assets.js";
+import { attachLocalPaths } from "../src/lib/local-paths.js";
+import { unpack } from "msgpackr";
+import { initTestDb } from "@nodetool-ai/models";
+import {
+  WebSocketClientSession,
+  type WebSocketConnection,
+  type WebSocketReceiveFrame
+} from "../src/websocket-client-session.js";
+import {
+  CommandRouter,
+  type CommandRouterDeps
+} from "../src/session/commands.js";
 
 const createCaller = createCallerFactory(appRouter);
 
@@ -231,5 +243,139 @@ describe("assets.get local_path", () => {
     expect(factory({ req: { headers: { [LOCAL_PATHS_HEADER]: "1" } } }).localPaths).toBe(true);
     expect(factory({ req: { headers: { [LOCAL_PATHS_HEADER]: "0" } } }).localPaths).toBe(false);
     expect(factory({ req: { headers: {} } }).localPaths).toBe(false);
+  });
+});
+
+describe("WebSocket local paths", () => {
+  const TEMP = "/api/storage/temp/11111111-2222-4333-8444-555555555555.png";
+
+  it("adds local_path to the media refs of a run's outputs", async () => {
+    const message = {
+      type: "output_update",
+      node_id: "n1",
+      value: {
+        images: [
+          { type: "image", uri: TEMP },
+          { type: "image", uri: "", asset_id: OWN },
+          { type: "image", uri: "https://cdn.example.com/x.png" }
+        ],
+        caption: "kept as is"
+      }
+    };
+    const out = await attachLocalPaths(message, "user-1");
+    expect(out.value).toEqual({
+      images: [
+        {
+          type: "image",
+          uri: TEMP,
+          local_path: join(root, "temp", "11111111-2222-4333-8444-555555555555.png")
+        },
+        { type: "image", uri: "", asset_id: OWN, local_path: join(root, "user-1", `${OWN}.png`) },
+        { type: "image", uri: "https://cdn.example.com/x.png", local_path: null }
+      ],
+      caption: "kept as is"
+    });
+    expect(out.node_id).toBe("n1");
+  });
+
+  it("does not resolve another user's asset", async () => {
+    const out = await attachLocalPaths(
+      { type: "node_update", result: { output: { type: "image", asset_id: OWN } } },
+      "user-2"
+    );
+    expect(out.result).toEqual({ output: { type: "image", asset_id: OWN, local_path: null } });
+  });
+
+  it("returns a message without media refs unchanged", async () => {
+    const message = { type: "node_update", result: { output: "text" } };
+    expect(await attachLocalPaths(message, "user-1")).toBe(message);
+  });
+
+  function commandRouter(setLocalPaths: (enabled: boolean) => void): CommandRouter {
+    // SAFETY: set_local_paths reads only the session's app scope and the
+    // host's setter.
+    return new CommandRouter({
+      session: { appSession: null },
+      host: { setLocalPaths },
+      jobs: { resolveJobControl: () => null, activeJobIds: () => [] }
+    } as unknown as CommandRouterDeps);
+  }
+
+  it("set_local_paths turns paths on where the server can give them", async () => {
+    const setLocalPaths = vi.fn();
+    const reply = await commandRouter(setLocalPaths).handle("set_local_paths", { enabled: true });
+    expect(reply).toMatchObject({ local_paths: true });
+    expect(setLocalPaths).toHaveBeenCalledWith(true);
+  });
+
+  it("set_local_paths stays off where external assets are off", async () => {
+    state.localServer = false;
+    const setLocalPaths = vi.fn();
+    const reply = await commandRouter(setLocalPaths).handle("set_local_paths", { enabled: true });
+    expect(reply).toMatchObject({ local_paths: false });
+    expect(setLocalPaths).toHaveBeenCalledWith(false);
+  });
+
+  it("set_local_paths refuses a missing flag", async () => {
+    const setLocalPaths = vi.fn();
+    const reply = await commandRouter(setLocalPaths).handle("set_local_paths", {});
+    expect(reply).toEqual({ error: "enabled must be true or false" });
+    expect(setLocalPaths).not.toHaveBeenCalled();
+  });
+});
+
+describe("WebSocket frames with set_local_paths", () => {
+  class RecordingSocket implements WebSocketConnection {
+    clientState: "connected" | "disconnected" = "connected";
+    applicationState: "connected" | "disconnected" = "connected";
+    sent: Uint8Array[] = [];
+    async accept(): Promise<void> {}
+    async receive(): Promise<WebSocketReceiveFrame> {
+      return { type: "websocket.disconnect" };
+    }
+    async sendBytes(data: Uint8Array): Promise<void> {
+      this.sent.push(data);
+    }
+    async sendText(): Promise<void> {}
+    async close(): Promise<void> {
+      this.clientState = "disconnected";
+      this.applicationState = "disconnected";
+    }
+  }
+
+  const frame = {
+    type: "output_update",
+    node_id: "n1",
+    node_name: "Output",
+    output_name: "output",
+    output_type: "image",
+    metadata: {},
+    value: { type: "image", uri: "/api/storage/temp/11111111-2222-4333-8444-555555555555.png" }
+  };
+
+  async function sentValue(enable: boolean): Promise<Record<string, unknown>> {
+    await initTestDb();
+    const socket = new RecordingSocket();
+    const session = new WebSocketClientSession({
+      resolveExecutor: () => ({ async process() { return {}; } })
+    });
+    await session.connect(socket, "user-1");
+    if (enable) {
+      await session.handleCommand({ command: "set_local_paths", data: { enabled: true } });
+    }
+    await session.sendMessage({ ...frame });
+    const frames = socket.sent.map((bytes) => unpack(bytes) as Record<string, unknown>);
+    const output = frames.find((sent) => sent.type === "output_update");
+    return output?.value as Record<string, unknown>;
+  }
+
+  it("carries local_path on output refs once the client asked", async () => {
+    expect((await sentValue(true)).local_path).toBe(
+      join(root, "temp", "11111111-2222-4333-8444-555555555555.png")
+    );
+  });
+
+  it("sends frames unchanged otherwise", async () => {
+    expect(await sentValue(false)).not.toHaveProperty("local_path");
   });
 });

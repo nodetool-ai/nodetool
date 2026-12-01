@@ -63,6 +63,7 @@ import {
   encodeNativeAudioChunks,
   primaryTextOutputName
 } from "./session/asset-autosave.js";
+import { attachLocalPaths } from "./lib/local-paths.js";
 import {
   buildChatAgentSystemPrompt,
   CHAT_AGENT_SYSTEM_PROMPT,
@@ -391,6 +392,8 @@ export class WebSocketClientSession implements ClientSession {
   /** This connection's identity to the watchers of open project folders. */
   private readonly projectClient = Symbol("project-client");
   mode: WebSocketMode = "binary";
+  /** Set by `set_local_paths`; off until the client asks. */
+  localPaths = false;
   userId: string | null;
   authToken: string | null;
   /**
@@ -621,6 +624,9 @@ export class WebSocketClientSession implements ClientSession {
         sendToSocket: (message) => this.sendToSocket(message),
         setMode: (mode) => {
           this.mode = mode;
+        },
+        setLocalPaths: (enabled) => {
+          this.localPaths = enabled;
         },
         clearModels: () => this.clearModels(),
         setOpenProject: (projectId) =>
@@ -947,6 +953,11 @@ export class WebSocketClientSession implements ClientSession {
     // which neither msgpack nor JSON represents. Encode them to base64
     // f32le here — the one and only conversion on the path to the client.
     message = encodeNativeAudioChunks(message);
+
+    // A native client on this machine asked for the files behind media refs.
+    if (this.localPaths && this.userId) {
+      message = await attachLocalPaths(message, this.userId);
+    }
 
     // Snapshot the mode ONCE for this frame. Reading this.mode again after the
     // send-lock await would let a set_mode that lands mid-queue transmit a
