@@ -68,45 +68,34 @@ void loadFonts() {
         }
     });
 }
-QFont fontFor(const scene::TextStyle& style, double spacing = 0) {
-    loadFonts();
+struct FontKey {
+    QString family;
+    double fontSizePx = 0;
+    double fontWeight = 400;
+    QString fontStyle;
+    int dpiY = 96;
+    bool operator==(const FontKey&) const = default;
+};
+struct FontKeyHash {
+    std::size_t operator()(const FontKey& k) const noexcept {
+        std::size_t h = qHash(k.family);
+        h ^= std::hash<double>{}(k.fontSizePx) + 0x9e3779b9 + (h << 6) + (h >> 2);
+        h ^= std::hash<double>{}(k.fontWeight) + 0x9e3779b9 + (h << 6) + (h >> 2);
+        h ^= qHash(k.fontStyle) + 0x9e3779b9 + (h << 6) + (h >> 2);
+        h ^= static_cast<std::size_t>(k.dpiY) + 0x9e3779b9 + (h << 6) + (h >> 2);
+        return h;
+    }
+};
+QString normalizeFamily(const scene::TextStyle& style) {
     auto family = style.fontFamily.section(u',', 0, 0).trimmed();
     if (family.size() > 1 &&
         ((family.startsWith(u'"') && family.endsWith(u'"')) || (family.startsWith(u'\'') && family.endsWith(u'\'')))) {
         family = family.mid(1, family.size() - 2);
     }
     if (family.isEmpty()) {
-        family = "Inter";
+        family = QStringLiteral("Inter");
     }
-    QFont font;
-    font.setFamilies({family, QStringLiteral("Inter")});
-    // Shaping and line metrics read the font's pixel size, which Qt derives
-    // from the point size at its default DPI. FreeType draws at fontSizePx.
-    font.setPointSizeF(std::max(1.0, style.fontSizePx) * 72 / qt_defaultDpiY());
-    const bool interStatic = family.compare("Inter", Qt::CaseInsensitive) == 0 && style.fontStyle != "italic" &&
-                             style.fontStyle != "oblique";
-    // Skia selects Inter's static ExtraBold for 700..900 and SemiBold for
-    // 600 from this corpus. Select those same files rather than Qt's nearest
-    // lower static face. Other weights use the variable face's wght axis.
-    const bool staticFace = interStatic && (style.fontWeight >= 700 || style.fontWeight == 600);
-    const double weight = staticFace ? (style.fontWeight >= 700 ? 800 : 600) : 400;
-    font.setWeight(static_cast<QFont::Weight>(std::clamp(static_cast<int>(std::round(weight)), 1, 1000)));
-    font.setStyle(style.fontStyle == "italic"    ? QFont::StyleItalic
-                  : style.fontStyle == "oblique" ? QFont::StyleOblique
-                                                 : QFont::StyleNormal);
-    // Selecting a bold variable face AND setting wght can synthesize bold
-    // on its italic face. Select its regular face and let the axis set weight.
-    if (staticFace || QRawFont::fromFont(font).fontTable("fvar").isEmpty()) {
-        font.setWeight(static_cast<QFont::Weight>(
-            std::clamp(static_cast<int>(std::round(staticFace ? weight : style.fontWeight)), 1, 1000)));
-    } else {
-        font.setVariableAxis(QFont::Tag("wght"), static_cast<float>(style.fontWeight));
-    }
-    font.setHintingPreference(QFont::PreferVerticalHinting);
-    font.setStyleStrategy(static_cast<QFont::StyleStrategy>(QFont::PreferAntialias | QFont::PreferTypoLineMetrics));
-
-    font.setLetterSpacing(QFont::AbsoluteSpacing, spacing);
-    return font;
+    return family;
 }
 QString bundledFaceFile(const QString& family, const scene::TextStyle& style) {
     const bool italic = style.fontStyle == "italic" || style.fontStyle == "oblique";
@@ -152,17 +141,120 @@ bool colorFont(const QRawFont& font) {
     cache.emplace_back(font, color);
     return color;
 }
+using HbFacePtr = std::unique_ptr<hb_face_t, decltype(&hb_face_destroy)>;
+using HbFontPtr = std::unique_ptr<hb_font_t, decltype(&hb_font_destroy)>;
+struct ResolvedFont {
+    QFont font;
+    QRawFont rawFont;
+    QString bundledFile;
+    bool isColor = false;
+    double ascent = 0;
+    double descent = 0;
+    HbFontPtr hbFont{nullptr, hb_font_destroy};
+};
+const ResolvedFont& resolveFont(const scene::TextStyle& style) {
+    loadFonts();
+    const FontKey key{normalizeFamily(style), std::max(1.0, style.fontSizePx), style.fontWeight, style.fontStyle,
+                      qt_defaultDpiY()};
+    // native-rules #14: thread_local mutable cache
+    thread_local std::unordered_map<FontKey, ResolvedFont, FontKeyHash> cache;
+    if (const auto it = cache.find(key); it != cache.end()) {
+        return it->second;
+    }
+    if (cache.size() >= 256) {
+        cache.clear();
+    }
+    QFont font;
+    font.setFamilies({key.family, QStringLiteral("Inter")});
+    // Shaping and line metrics read the font's pixel size, which Qt derives
+    // from the point size at its default DPI. FreeType draws at fontSizePx.
+    font.setPointSizeF(key.fontSizePx * 72 / key.dpiY);
+    const bool interStatic = key.family.compare("Inter", Qt::CaseInsensitive) == 0 && key.fontStyle != "italic" &&
+                             key.fontStyle != "oblique";
+    // Skia selects Inter's static ExtraBold for 700..900 and SemiBold for
+    // 600 from this corpus. Select those same files rather than Qt's nearest
+    // lower static face. Other weights use the variable face's wght axis.
+    const bool staticFace = interStatic && (key.fontWeight >= 700 || key.fontWeight == 600);
+    const double weight = staticFace ? (key.fontWeight >= 700 ? 800 : 600) : 400;
+    font.setWeight(static_cast<QFont::Weight>(std::clamp(static_cast<int>(std::round(weight)), 1, 1000)));
+    font.setStyle(key.fontStyle == "italic"    ? QFont::StyleItalic
+                  : key.fontStyle == "oblique" ? QFont::StyleOblique
+                                               : QFont::StyleNormal);
+    // Selecting a bold variable face AND setting wght can synthesize bold
+    // on its italic face. Select its regular face and let the axis set weight.
+    if (staticFace || QRawFont::fromFont(font).fontTable("fvar").isEmpty()) {
+        font.setWeight(static_cast<QFont::Weight>(
+            std::clamp(static_cast<int>(std::round(staticFace ? weight : key.fontWeight)), 1, 1000)));
+    } else {
+        font.setVariableAxis(QFont::Tag("wght"), static_cast<float>(key.fontWeight));
+    }
+    font.setHintingPreference(QFont::PreferVerticalHinting);
+    font.setStyleStrategy(static_cast<QFont::StyleStrategy>(QFont::PreferAntialias | QFont::PreferTypoLineMetrics));
+
+    ResolvedFont entry;
+    entry.font = font;
+    entry.rawFont = QRawFont::fromFont(font);
+    entry.bundledFile = bundledFaceFile(entry.rawFont.familyName(), style);
+    entry.isColor = colorFont(entry.rawFont);
+    const QFontMetricsF metrics(font);
+    entry.ascent = metrics.ascent();
+    entry.descent = metrics.descent();
+
+    if (!entry.isColor) {
+        HbFacePtr face(nullptr, hb_face_destroy);
+        if (!entry.bundledFile.isEmpty()) {
+            const auto file = (fontDirectory() + u'/' + entry.bundledFile).toUtf8();
+            using Blob = std::unique_ptr<hb_blob_t, decltype(&hb_blob_destroy)>;
+            Blob blob(hb_blob_create_from_file(file.constData()), hb_blob_destroy);
+            if (hb_blob_get_length(blob.get()) > 0) {
+                face.reset(hb_face_create(blob.get(), 0));
+            }
+        }
+        if (!face) {
+            auto tableFont = std::make_unique<QRawFont>(entry.rawFont);
+            face.reset(hb_face_create_for_tables(
+                [](hb_face_t*, hb_tag_t tag, void* data) {
+                    const auto* source = static_cast<const QRawFont*>(data);
+                    const std::array<char, 5> name{static_cast<char>(tag >> 24), static_cast<char>(tag >> 16),
+                                                   static_cast<char>(tag >> 8), static_cast<char>(tag), 0};
+                    const auto table = source->fontTable(name.data());
+                    return hb_blob_create(table.constData(), static_cast<unsigned>(table.size()),
+                                          HB_MEMORY_MODE_DUPLICATE, nullptr, nullptr);
+                },
+                // native-rules #2: naked delete in a callback after tableFont.release()
+                tableFont.release(), [](void* data) { delete static_cast<QRawFont*>(data); }));
+        }
+        HbFontPtr hbFont(hb_font_create(face.get()), hb_font_destroy);
+        hb_ot_font_set_funcs(hbFont.get());
+        const int scale = static_cast<int>(std::round(entry.rawFont.pixelSize() * 65536));
+        hb_font_set_scale(hbFont.get(), scale, scale);
+        const hb_variation_t wght{HB_TAG('w', 'g', 'h', 't'), static_cast<float>(key.fontWeight)};
+        hb_font_set_variations(hbFont.get(), &wght, 1);
+        hb_face_make_immutable(face.get());
+        entry.hbFont = std::move(hbFont);
+    }
+    return cache.emplace(key, std::move(entry)).first->second;
+}
+QFont fontFor(const scene::TextStyle& style, double spacing = 0) {
+    QFont font = resolveFont(style).font;
+    if (spacing != 0) {
+        font.setLetterSpacing(QFont::AbsoluteSpacing, spacing);
+    }
+    return font;
+}
 ShapedText shapeText(const QString& text, const scene::TextStyle& style, double spacing = 0) {
-    const auto font = fontFor(style);
-    auto raw = QRawFont::fromFont(font);
-    const auto codepoints = text.toUcs4();
-    const bool needsFallback = colorFont(raw) || std::any_of(codepoints.begin(), codepoints.end(),
-        [&](char32_t ch) {
+    const auto& resolved = resolveFont(style);
+    const auto& rawFont = resolved.rawFont;
+    bool needsFallback = resolved.isColor || !resolved.hbFont;
+    if (!needsFallback) {
+        const auto codepoints = text.toUcs4();
+        needsFallback = std::any_of(codepoints.begin(), codepoints.end(), [&](char32_t ch) {
             const auto script = QChar::script(ch);
-            return !raw.supportsCharacter(ch) ||
+            return !rawFont.supportsCharacter(ch) ||
                    (script != QChar::Script_Latin && script != QChar::Script_Common &&
                     script != QChar::Script_Inherited);
         });
+    }
     if (needsFallback) {
         // QTextLayout itemizes scripts and resolves fallback per run. A single
         // HarfBuzz face substitutes glyph zero for every unsupported character.
@@ -171,7 +263,7 @@ ShapedText shapeText(const QString& text, const scene::TextStyle& style, double 
         const auto line = layout.createLine();
         layout.endLayout();
         ShapedText result;
-        result.font = raw;
+        result.font = rawFont;
         if (line.isValid()) {
             result.width = line.naturalTextWidth();
             result.fallbackRuns = layout.glyphRuns();
@@ -185,55 +277,10 @@ ShapedText shapeText(const QString& text, const scene::TextStyle& style, double 
         }
         return result;
     }
-    using Face = std::unique_ptr<hb_face_t, decltype(&hb_face_destroy)>;
-    using Font = std::unique_ptr<hb_font_t, decltype(&hb_font_destroy)>;
     using Buffer = std::unique_ptr<hb_buffer_t, decltype(&hb_buffer_destroy)>;
-    // Qt's simple Latin kerning differs from HarfBuzz's full GPOS walk on
-    // Lora and Space Grotesk. Use the same shaper as Canvas/Skia, on Qt's
-    // selected bundled face, for both advances and glyph placement.
-    // native-rules #14: thread_local mutable cache
-    thread_local std::unordered_map<std::string, Font> fonts;
-    const auto filename = bundledFaceFile(raw.familyName(), style);
-    const auto key = (font.key() + u'/' + filename + u'/' + QString::number(style.fontWeight)).toStdString();
-    auto found = fonts.find(key);
-    if (found == fonts.end()) {
-        if (fonts.size() >= 256) {
-            fonts.clear();
-        }
-        auto tableFont = std::make_unique<QRawFont>(raw);
-        Face face(hb_face_create_for_tables(
-                      [](hb_face_t*, hb_tag_t tag, void* data) {
-                          const auto* source = static_cast<const QRawFont*>(data);
-                          const std::array<char, 5> name{static_cast<char>(tag >> 24), static_cast<char>(tag >> 16),
-                                                         static_cast<char>(tag >> 8), static_cast<char>(tag), 0};
-                          const auto table = source->fontTable(name.data());
-                          return hb_blob_create(table.constData(), static_cast<unsigned>(table.size()),
-                                                HB_MEMORY_MODE_DUPLICATE, nullptr, nullptr);
-                      },
-                      // native-rules #2: naked delete in a callback after tableFont.release()
-                      tableFont.release(), [](void* data) { delete static_cast<QRawFont*>(data); }),
-                  hb_face_destroy);
-        // A platform font matcher may choose the variable Inter face even
-        // when the corpus's static 800 face wins in Canvas. Shape the exact
-        // same file used for FreeType coverage and outlines.
-        if (!filename.isEmpty()) {
-            const auto file = (fontDirectory() + u'/' + filename).toUtf8();
-            using Blob = std::unique_ptr<hb_blob_t, decltype(&hb_blob_destroy)>;
-            Blob blob(hb_blob_create_from_file(file.constData()), hb_blob_destroy);
-            if (hb_blob_get_length(blob.get()) > 0) {
-                face.reset(hb_face_create(blob.get(), 0));
-            }
-        }
-        Font hbFont(hb_font_create(face.get()), hb_font_destroy);
-        hb_ot_font_set_funcs(hbFont.get());
-        const int scale = static_cast<int>(std::round(raw.pixelSize() * 65536));
-        hb_font_set_scale(hbFont.get(), scale, scale);
-        const hb_variation_t weight{HB_TAG('w', 'g', 'h', 't'), static_cast<float>(style.fontWeight)};
-        hb_font_set_variations(hbFont.get(), &weight, 1);
-        hb_face_make_immutable(face.get());
-        found = fonts.emplace(key, std::move(hbFont)).first;
-    }
-    Buffer buffer(hb_buffer_create(), hb_buffer_destroy);
+    // native-rules #14: thread_local reusable HarfBuzz buffer
+    thread_local Buffer buffer(hb_buffer_create(), hb_buffer_destroy);
+    hb_buffer_clear_contents(buffer.get());
     const std::span utf16(std::bit_cast<const uint16_t*>(text.utf16()), static_cast<std::size_t>(text.size()));
     hb_buffer_add_utf16(buffer.get(), utf16.data(), static_cast<int>(utf16.size()), 0, static_cast<int>(utf16.size()));
     hb_buffer_guess_segment_properties(buffer.get());
@@ -241,13 +288,15 @@ ShapedText shapeText(const QString& text, const scene::TextStyle& style, double 
     // tracking keeps them and charges spacing once per shaped cluster.
     const std::array<hb_feature_t, 2> features{{{HB_TAG('l', 'i', 'g', 'a'), 0, 0, HB_FEATURE_GLOBAL_END},
                                                 {HB_TAG('c', 'l', 'i', 'g'), 0, 0, HB_FEATURE_GLOBAL_END}}};
-    hb_shape(found->second.get(), buffer.get(), spacing > 0 ? features.data() : nullptr,
+    hb_shape(resolved.hbFont.get(), buffer.get(), spacing > 0 ? features.data() : nullptr,
              spacing > 0 ? static_cast<unsigned>(features.size()) : 0);
     unsigned count = 0;
     const auto* glyphs = hb_buffer_get_glyph_infos(buffer.get(), &count);
     const auto* positions = hb_buffer_get_glyph_positions(buffer.get(), &count);
     ShapedText result;
-    result.font = raw;
+    result.font = rawFont;
+    result.glyphs.reserve(static_cast<qsizetype>(count));
+    result.positions.reserve(static_cast<qsizetype>(count));
     double advance = 0;
     unsigned cluster = 0;
     for (unsigned i = 0; i < count; ++i) {
@@ -274,6 +323,8 @@ FT_Face freeTypeFace(const QRawFont& raw, const scene::TextStyle& style, double 
         std::unique_ptr<std::remove_pointer_t<FT_Library>, decltype(&FT_Done_FreeType)> library{nullptr,
                                                                                                 FT_Done_FreeType};
         std::unique_ptr<std::remove_pointer_t<FT_Face>, decltype(&FT_Done_Face)> face{nullptr, FT_Done_Face};
+        double lastWeight = -1;
+        double lastPixelSize = -1;
     };
     const auto filename = bundledFaceFile(raw.familyName(), style);
     if (filename.isEmpty()) {
@@ -304,7 +355,10 @@ FT_Face freeTypeFace(const QRawFont& raw, const scene::TextStyle& style, double 
         found = faces.emplace(key, std::move(loaded)).first;
     }
     auto& font = found->second;
-    if (font.face && FT_HAS_MULTIPLE_MASTERS(font.face.get())) {
+    if (!font.face) {
+        return nullptr;
+    }
+    if (font.lastWeight != style.fontWeight && FT_HAS_MULTIPLE_MASTERS(font.face.get())) {
         FT_MM_Var* axes = nullptr;
         if (FT_Get_MM_Var(font.face.get(), &axes) == 0) {
             const auto freeAxes = [&](FT_MM_Var* value) { FT_Done_MM_Var(font.library.get(), value); };
@@ -318,10 +372,14 @@ FT_Face freeTypeFace(const QRawFont& raw, const scene::TextStyle& style, double 
             FT_Set_Var_Design_Coordinates(font.face.get(), static_cast<FT_UInt>(coordinates.size()),
                                           coordinates.data());
         }
+        font.lastWeight = style.fontWeight;
     }
-    if (!font.face || FT_Set_Char_Size(font.face.get(), 0,
-                                       static_cast<FT_F26Dot6>(std::max(1.0, pixelSize) * 64), 72, 72) != 0) {
-        return nullptr;
+    const double clampedSize = std::max(1.0, pixelSize);
+    if (font.lastPixelSize != clampedSize) {
+        if (FT_Set_Char_Size(font.face.get(), 0, static_cast<FT_F26Dot6>(clampedSize * 64), 72, 72) != 0) {
+            return nullptr;
+        }
+        font.lastPixelSize = clampedSize;
     }
     FT_Set_Transform(font.face.get(), nullptr, nullptr);
     return font.face.get();
@@ -357,12 +415,11 @@ QPainterPath glyphOutline(FT_Face face, quint32 glyph) {
     path.setFillRule(Qt::WindingFill);
     return path;
 }
-bool paintFreeTypeRun(QPainter& painter, const ShapedText& shaped, const scene::TextStyle& style, QPointF origin) {
-
+bool blitFreeTypeRun(QImage& ink, QPoint boundsTopLeft, const QTransform& transform, const ShapedText& shaped,
+                     const scene::TextStyle& style, QPointF origin) {
     if (!shaped.fallbackRuns.isEmpty()) {
         return false;
     }
-    const auto transform = painter.worldTransform();
     const bool rotated = std::abs(transform.m12()) > 1e-9 || std::abs(transform.m21()) > 1e-9;
     FT_Matrix matrix{static_cast<FT_Fixed>(std::round(transform.m11() * 65536)),
                      static_cast<FT_Fixed>(std::round(-transform.m21() * 65536)),
@@ -372,17 +429,20 @@ bool paintFreeTypeRun(QPainter& painter, const ShapedText& shaped, const scene::
     if (!face) {
         return false;
     }
+    const int inkW = ink.width();
+    const int inkH = ink.height();
     // Match Canvas's light hinting for axis-aligned glyphs and unhinted
     // outlines for rotations. Transform before rasterizing, so path text
     // does not resample an already antialiased glyph bitmap.
+    const FT_Int32 loadFlags = rotated ? FT_LOAD_NO_HINTING : FT_LOAD_TARGET_LIGHT;
     for (qsizetype i = 0; i < shaped.glyphs.size(); ++i) {
         const auto position = transform.map(origin + shaped.positions[i]);
-        const QPointF pixel(std::floor(position.x()), std::floor(position.y()));
-        FT_Vector delta{static_cast<FT_Pos>(std::round((position.x() - pixel.x()) * 64)),
-                        static_cast<FT_Pos>(-std::round((position.y() - pixel.y()) * 64))};
+        const double px = std::floor(position.x());
+        const double py = std::floor(position.y());
+        FT_Vector delta{static_cast<FT_Pos>(std::round((position.x() - px) * 64)),
+                        static_cast<FT_Pos>(-std::round((position.y() - py) * 64))};
         FT_Set_Transform(face, &matrix, &delta);
-        if (FT_Load_Glyph(face, shaped.glyphs[i], (rotated ? FT_LOAD_NO_HINTING : FT_LOAD_TARGET_LIGHT)) !=
-                0 ||
+        if (FT_Load_Glyph(face, shaped.glyphs[i], loadFlags) != 0 ||
             FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL) != 0) {
             continue;
         }
@@ -390,24 +450,53 @@ bool paintFreeTypeRun(QPainter& painter, const ShapedText& shaped, const scene::
         if (bitmap.width == 0 || bitmap.rows == 0) {
             continue;
         }
-        auto image = surface({static_cast<int>(bitmap.width), static_cast<int>(bitmap.rows)});
-        for (unsigned y = 0; y < bitmap.rows; ++y) {
-            const std::span pixels(image.scanLine(static_cast<int>(y)), static_cast<std::size_t>(image.bytesPerLine()));
-            for (unsigned x = 0; x < bitmap.width; ++x) {
-                const std::span row(bitmap.buffer + static_cast<std::ptrdiff_t>(y) * bitmap.pitch,
-                                    static_cast<std::size_t>(bitmap.width));
-                const auto alpha = row[x];
-                for (int channel = 0; channel < 4; ++channel) {
-                    pixels[x * 4 + channel] = alpha;
+        const int dstX0 = static_cast<int>(px) + face->glyph->bitmap_left - boundsTopLeft.x();
+        const int dstY0 = static_cast<int>(py) - face->glyph->bitmap_top - boundsTopLeft.y();
+        const int srcX0 = std::max(0, -dstX0);
+        const int srcY0 = std::max(0, -dstY0);
+        const int copyW = std::min(static_cast<int>(bitmap.width), inkW - dstX0) - srcX0;
+        const int copyH = std::min(static_cast<int>(bitmap.rows), inkH - dstY0) - srcY0;
+        if (copyW <= 0 || copyH <= 0) {
+            continue;
+        }
+        for (int rowIdx = 0; rowIdx < copyH; ++rowIdx) {
+            const uchar* src = bitmap.buffer + static_cast<std::ptrdiff_t>(srcY0 + rowIdx) * bitmap.pitch + srcX0;
+            uchar* dst = ink.scanLine(dstY0 + srcY0 + rowIdx) + static_cast<std::size_t>(dstX0 + srcX0) * 4;
+            for (int col = 0; col < copyW; ++col, dst += 4) {
+                const unsigned sa = src[col];
+                if (sa == 0) {
+                    continue;
                 }
+                const unsigned da = dst[3];
+                const unsigned outA = da == 0 ? sa : sa + ((da * (255u - sa) + 127u) / 255u);
+                dst[3] = static_cast<uchar>(outA);
             }
         }
-        painter.save();
-        painter.resetTransform();
-        painter.drawImage(pixel + QPointF(face->glyph->bitmap_left, -face->glyph->bitmap_top), image);
-        painter.restore();
     }
     return true;
+}
+const std::array<uchar, 256>& luminanceCoverageLut(const QColor& color) {
+    const double foreground = 0.2126 * color.redF() + 0.7152 * color.greenF() + 0.0722 * color.blueF();
+    const int key = static_cast<int>(std::lround(foreground * 65536.0));
+    // native-rules #14: thread_local mutable cache
+    thread_local std::unordered_map<int, std::array<uchar, 256>> cache;
+    if (const auto it = cache.find(key); it != cache.end()) {
+        return it->second;
+    }
+    if (cache.size() >= 64) {
+        cache.clear();
+    }
+    const double background = 1.0 - foreground;
+    std::array<uchar, 256> lut{};
+    for (int i = 0; i < 256; ++i) {
+        const double alpha = i / 255.0;
+        const double linear = std::pow(foreground, 1.8) * alpha + std::pow(background, 1.8) * (1.0 - alpha);
+        const double corrected = std::abs(foreground - background) < 0.01
+                                     ? alpha
+                                     : (std::pow(linear, 1.0 / 1.8) - background) / (foreground - background);
+        lut[static_cast<std::size_t>(i)] = static_cast<uchar>(std::round(255.0 * std::clamp(corrected, 0.0, 1.0)));
+    }
+    return cache.emplace(key, lut).first->second;
 }
 void setup(QPainter& p) {
     p.setRenderHint(QPainter::Antialiasing);
@@ -430,13 +519,15 @@ void scrim(QPainter& p, const QJsonObject& background, QRectF box) {
                       std::min({radius, box.width() / 2, box.height() / 2}));
 }
 void paintRun(QPainter& p, const QJsonObject& style, const scene::TextStyle& parsed, const QString& text, double x,
-              double y, const QRectF& box, QSize size, bool middle = true) {
+              double y, const QRectF& box, QSize, bool middle = true) {
     if (text.isEmpty()) {
         return;
     }
     const double spacing = parsed.letterSpacingPx.value_or(0);
-    const auto font = fontFor(parsed);
-    const QFontMetricsF metrics(font);
+    const auto& resolved = resolveFont(parsed);
+    const auto& font = resolved.font;
+    const double ascent = resolved.ascent;
+    const double descent = resolved.descent;
     const auto shaped = shapeText(text, parsed, spacing);
     const auto transform = p.worldTransform();
     const bool rotated = std::abs(transform.m12()) > 1e-9 || std::abs(transform.m21()) > 1e-9;
@@ -445,122 +536,153 @@ void paintRun(QPainter& p, const QJsonObject& style, const scene::TextStyle& par
     const double glyphScale = std::max(std::hypot(transform.m11(), transform.m12()),
                                        std::hypot(transform.m21(), transform.m22()));
     const bool pathText = shaped.fallbackRuns.isEmpty() && parsed.fontSizePx * glyphScale > 256;
-    auto pathFont = shaped.font;
-    if (pathText) {
-        pathFont.setPixelSize(64);
-    }
-    // Keep bundled outlines independent of Qt's platform font engine.
-    // Paths and bitmap glyphs must use the same FreeType face.
-    const auto outlineFace = freeTypeFace(shaped.font, parsed, pathText ? 64 : parsed.fontSizePx);
     // Skia places a middle-aligned paragraph from its rounded line height,
     // then snaps the top and the ascent separately when rasterizing glyphs.
     const double baseline = !middle   ? std::floor(y + 0.5)
-                            : pathText ? y - std::round(metrics.ascent() + metrics.descent()) / 2 +
-                                             std::floor(metrics.ascent() + 0.5)
-                            : rotated ? y + metrics.ascent() - std::round(metrics.ascent() + metrics.descent()) / 2
-                                      : std::floor(y - std::round(metrics.ascent() + metrics.descent()) / 2 + 0.5) +
-                                            std::floor(metrics.ascent() + 0.5);
-    QPainterPath path;
-    std::vector<QPainterPath> glyphPaths;
-    if (pathText) {
-        path.setFillRule(Qt::WindingFill);
-    }
-    for (qsizetype i = 0; i < shaped.glyphs.size(); ++i) {
-        QTransform at;
-        at.translate(x + shaped.positions[i].x(), baseline + shaped.positions[i].y());
-        if (pathText) {
-            at.scale(parsed.fontSizePx / 64, parsed.fontSizePx / 64);
-        }
-        auto glyphPath = at.map(outlineFace ? glyphOutline(outlineFace, shaped.glyphs[i])
-                                            : pathFont.pathForGlyph(shaped.glyphs[i]));
-        if (pathText) {
-            glyphPath.setFillRule(Qt::WindingFill);
-            glyphPaths.push_back(glyphPath);
-        }
-        path.addPath(glyphPath);
-    }
-    for (const auto& run : shaped.fallbackRuns) {
-        const auto raw = run.rawFont();
-        // Loading a bitmap-only glyph as an outline can poison Qt's glyph
-        // cache, leaving later color draws empty on the FreeType backend.
-        if (colorFont(raw)) {
-            continue;
-        }
-        const auto glyphs = run.glyphIndexes();
-        const auto positions = run.positions();
-        for (qsizetype i = 0; i < glyphs.size(); ++i) {
-            QTransform at;
-            at.translate(x + positions[i].x(), baseline + positions[i].y());
-            path.addPath(at.map(raw.pathForGlyph(glyphs[i])));
-        }
-    }
+                            : pathText ? y - std::round(ascent + descent) / 2 +
+                                             std::floor(ascent + 0.5)
+                            : rotated ? y + ascent - std::round(ascent + descent) / 2
+                                      : std::floor(y - std::round(ascent + descent) / 2 + 0.5) +
+                                            std::floor(ascent + 0.5);
     const auto outline = style.value(u"stroke").toObject(), shadow = style.value(u"shadow").toObject();
     const double strokeWidth = outline.value(u"widthPx").toDouble();
+    const bool needOutline = pathText || strokeWidth > 0 || !shadow.isEmpty();
+    QPainterPath path;
+    std::vector<QPainterPath> glyphPaths;
+    if (needOutline) {
+        auto pathFont = shaped.font;
+        if (pathText) {
+            pathFont.setPixelSize(64);
+            path.setFillRule(Qt::WindingFill);
+        }
+        // Keep bundled outlines independent of Qt's platform font engine.
+        // Paths and bitmap glyphs must use the same FreeType face.
+        const auto outlineFace = freeTypeFace(shaped.font, parsed, pathText ? 64 : parsed.fontSizePx);
+        for (qsizetype i = 0; i < shaped.glyphs.size(); ++i) {
+            QTransform at;
+            at.translate(x + shaped.positions[i].x(), baseline + shaped.positions[i].y());
+            if (pathText) {
+                at.scale(parsed.fontSizePx / 64, parsed.fontSizePx / 64);
+            }
+            auto glyphPath = at.map(outlineFace ? glyphOutline(outlineFace, shaped.glyphs[i])
+                                                : pathFont.pathForGlyph(shaped.glyphs[i]));
+            if (pathText) {
+                glyphPath.setFillRule(Qt::WindingFill);
+                glyphPaths.push_back(glyphPath);
+            }
+            path.addPath(glyphPath);
+        }
+        for (const auto& run : shaped.fallbackRuns) {
+            const auto raw = run.rawFont();
+            // Loading a bitmap-only glyph as an outline can poison Qt's glyph
+            // cache, leaving later color draws empty on the FreeType backend.
+            if (colorFont(raw)) {
+                continue;
+            }
+            const auto glyphs = run.glyphIndexes();
+            const auto positions = run.positions();
+            for (qsizetype i = 0; i < glyphs.size(); ++i) {
+                QTransform at;
+                at.translate(x + positions[i].x(), baseline + positions[i].y());
+                path.addPath(at.map(raw.pathForGlyph(glyphs[i])));
+            }
+        }
+    }
     const QPen pen(cssColor(outline.value(u"color").toString()), strokeWidth, Qt::SolidLine, Qt::FlatCap,
                    Qt::RoundJoin);
     const auto fill = style.contains(u"fill") ? style.value(u"fill") : style.value(u"color");
+    const QSize deviceSize(p.device()->width(), p.device()->height());
     if (!shadow.isEmpty()) {
         const double shadowBlur = std::max(0.0, shadow.value(u"blurPx").toDouble());
         auto shadowColor = cssColor(shadow.value(u"color").toString());
-        auto mask = surface(size);
-        {
-            QPainter painter(&mask);
-            setup(painter);
-            painter.setWorldTransform(p.worldTransform());
-            if (pathText) {
-                // napi Canvas 0.1.100 overrides the solid source alpha with
-                // shadow alpha, blurs each glyph mask, then filters the run.
-                const double padding = 3 * shadowBlur / 2 + strokeWidth * glyphScale / 2 + 2;
-                for (const auto& glyphPath : glyphPaths) {
-                    const auto bounds = p.worldTransform().map(glyphPath).boundingRect()
-                                            .adjusted(-padding, -padding, padding, padding).toAlignedRect()
-                                            .intersected(QRect(QPoint{}, size));
-                    if (bounds.isEmpty()) { continue; }
-                    auto glyphMask = surface(bounds.size());
-                    {
-                        QPainter glyphPainter(&glyphMask);
-                        setup(glyphPainter);
-                        glyphPainter.translate(-bounds.left(), -bounds.top());
-                        glyphPainter.setWorldTransform(p.worldTransform(), true);
-                        glyphPainter.setOpacity(shadowColor.alphaF());
-                        if (strokeWidth > 0) {
-                            glyphPainter.strokePath(glyphPath, QPen(Qt::white, strokeWidth, Qt::SolidLine,
-                                                                   Qt::FlatCap, Qt::RoundJoin));
-                        } else {
-                            const auto brush = fillBrush(fill, box);
-                            glyphPainter.fillPath(glyphPath, brush.style() == Qt::SolidPattern ? QBrush(Qt::white) : brush);
+        const bool hasColorFallback = std::any_of(shaped.fallbackRuns.begin(), shaped.fallbackRuns.end(),
+                                                  [](const auto& run) { return colorFont(run.rawFont()); });
+        const double blurPad = std::ceil((pathText ? shadowBlur : shadowBlur / 2.0) * 3.0) +
+                               std::ceil(strokeWidth * glyphScale / 2.0) + 4.0;
+        const QRect shadowBounds = hasColorFallback
+                                       ? QRect(QPoint{}, deviceSize)
+                                       : p.worldTransform()
+                                             .map(path)
+                                             .boundingRect()
+                                             .adjusted(-blurPad, -blurPad, blurPad, blurPad)
+                                             .toAlignedRect()
+                                             .intersected(QRect(QPoint{}, deviceSize));
+        if (!shadowBounds.isEmpty()) {
+            auto mask = surface(shadowBounds.size());
+            {
+                QPainter painter(&mask);
+                setup(painter);
+                painter.translate(-shadowBounds.left(), -shadowBounds.top());
+                painter.setWorldTransform(p.worldTransform(), true);
+                if (pathText) {
+                    // napi Canvas 0.1.100 overrides the solid source alpha with
+                    // shadow alpha, blurs each glyph mask, then filters the run.
+                    const double padding = 3 * shadowBlur / 2 + strokeWidth * glyphScale / 2 + 2;
+                    for (const auto& glyphPath : glyphPaths) {
+                        const auto bounds = p.worldTransform()
+                                                .map(glyphPath)
+                                                .boundingRect()
+                                                .adjusted(-padding, -padding, padding, padding)
+                                                .toAlignedRect()
+                                                .intersected(shadowBounds);
+                        if (bounds.isEmpty()) { continue; }
+                        auto glyphMask = surface(bounds.size());
+                        {
+                            QPainter glyphPainter(&glyphMask);
+                            setup(glyphPainter);
+                            glyphPainter.translate(-bounds.left(), -bounds.top());
+                            glyphPainter.setWorldTransform(p.worldTransform(), true);
+                            glyphPainter.setOpacity(shadowColor.alphaF());
+                            if (strokeWidth > 0) {
+                                glyphPainter.strokePath(glyphPath, QPen(Qt::white, strokeWidth, Qt::SolidLine,
+                                                                        Qt::FlatCap, Qt::RoundJoin));
+                            } else {
+                                const auto brush = fillBrush(fill, box);
+                                glyphPainter.fillPath(glyphPath, brush.style() == Qt::SolidPattern ? QBrush(Qt::white) : brush);
+                            }
                         }
+                        painter.save();
+                        painter.resetTransform();
+                        painter.drawImage(bounds.topLeft() - shadowBounds.topLeft(), blurred(glyphMask, shadowBlur / 2));
+                        painter.restore();
                     }
-                    painter.save();
-                    painter.resetTransform();
-                    painter.drawImage(bounds.topLeft(), blurred(glyphMask, shadowBlur / 2));
-                    painter.restore();
+                } else {
+                    painter.fillPath(path, Qt::white);
+                    if (strokeWidth > 0) {
+                        painter.strokePath(path, QPen(Qt::white, strokeWidth, Qt::SolidLine, Qt::FlatCap, Qt::RoundJoin));
+                    }
                 }
-            } else {
-                painter.fillPath(path, Qt::white);
-                if (strokeWidth > 0) {
-                    painter.strokePath(path, QPen(Qt::white, strokeWidth, Qt::SolidLine, Qt::FlatCap, Qt::RoundJoin));
-                }
-            }
-            for (const auto& run : shaped.fallbackRuns) {
-                if (colorFont(run.rawFont())) {
-                    painter.drawGlyphRun(QPointF(x, baseline), run);
+                for (const auto& run : shaped.fallbackRuns) {
+                    if (colorFont(run.rawFont())) {
+                        painter.drawGlyphRun(QPointF(x, baseline), run);
+                    }
                 }
             }
+            mask = blurred(mask, shadowBlur / 2);
+            if (pathText && shadowBlur == 0) {
+                shadowColor.setAlpha(255);
+            }
+            const unsigned sr = static_cast<unsigned>(shadowColor.red());
+            const unsigned sg = static_cast<unsigned>(shadowColor.green());
+            const unsigned sb = static_cast<unsigned>(shadowColor.blue());
+            const unsigned sa = static_cast<unsigned>(shadowColor.alpha());
+            for (int rowIdx = 0; rowIdx < mask.height(); ++rowIdx) {
+                uchar* pixels = mask.scanLine(rowIdx);
+                for (int col = 0; col < mask.width(); ++col, pixels += 4) {
+                    const unsigned a = (static_cast<unsigned>(pixels[3]) * sa + 127u) / 255u;
+                    pixels[0] = static_cast<uchar>((sr * a + 127u) / 255u);
+                    pixels[1] = static_cast<uchar>((sg * a + 127u) / 255u);
+                    pixels[2] = static_cast<uchar>((sb * a + 127u) / 255u);
+                    pixels[3] = static_cast<uchar>(a);
+                }
+            }
+            p.save();
+            p.resetTransform();
+            p.drawImage(QPointF(shadowBounds.left() + shadow.value(u"offsetX").toDouble(),
+                                shadowBounds.top() + shadow.value(u"offsetY").toDouble()),
+                        mask);
+            p.restore();
         }
-        mask = blurred(mask, shadowBlur / 2);
-        if (pathText && shadowBlur == 0) {
-            shadowColor.setAlpha(255);
-        }
-        {
-            QPainter painter(&mask);
-            painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-            painter.fillRect(mask.rect(), shadowColor);
-        }
-        p.save();
-        p.resetTransform();
-        p.drawImage(QPointF(shadow.value(u"offsetX").toDouble(), shadow.value(u"offsetY").toDouble()), mask);
-        p.restore();
     }
     if (strokeWidth > 0) {
         if (pathText) {
@@ -571,12 +693,14 @@ void paintRun(QPainter& p, const QJsonObject& style, const scene::TextStyle& par
             p.strokePath(path, pen);
         }
     }
-    const auto bounds = p.worldTransform()
-                            .map(path)
-                            .boundingRect()
-                            .adjusted(-2, -2, 2, 2)
-                            .toAlignedRect()
-                            .intersected(QRect(0, 0, p.device()->width(), p.device()->height()));
+    const double pad = std::max(8.0, parsed.fontSizePx * 0.5);
+    const QRect bounds = (needOutline
+                              ? p.worldTransform().map(path).boundingRect().adjusted(-2, -2, 2, 2)
+                              : p.worldTransform()
+                                    .mapRect(QRectF(x - pad, baseline - ascent - pad, shaped.width + 2 * pad,
+                                                    ascent + descent + 2 * pad)))
+                             .toAlignedRect()
+                             .intersected(QRect(QPoint{}, deviceSize));
     if (pathText) {
         // Each shaped glyph composites its paint separately, including alpha
         // where negative tracking makes neighboring glyphs overlap.
@@ -585,7 +709,7 @@ void paintRun(QPainter& p, const QJsonObject& style, const scene::TextStyle& par
         }
     } else if (!bounds.isEmpty()) {
         auto ink = surface(bounds.size());
-        {
+        if (!blitFreeTypeRun(ink, bounds.topLeft(), p.worldTransform(), shaped, parsed, {x, baseline})) {
             QPainter painter(&ink);
             setup(painter);
             painter.translate(-bounds.left(), -bounds.top());
@@ -596,14 +720,12 @@ void paintRun(QPainter& p, const QJsonObject& style, const scene::TextStyle& par
             run.setRawFont(shaped.font);
             run.setGlyphIndexes(shaped.glyphs);
             run.setPositions(shaped.positions);
-            if (!paintFreeTypeRun(painter, shaped, parsed, {x, baseline})) {
-                if (shaped.fallbackRuns.isEmpty()) {
-                    painter.drawGlyphRun(QPointF(x, baseline), run);
-                } else {
-                    for (const auto& fallback : shaped.fallbackRuns) {
-                        if (!colorFont(fallback.rawFont())) {
-                            painter.drawGlyphRun(QPointF(x, baseline), fallback);
-                        }
+            if (shaped.fallbackRuns.isEmpty()) {
+                painter.drawGlyphRun(QPointF(x, baseline), run);
+            } else {
+                for (const auto& fallback : shaped.fallbackRuns) {
+                    if (!colorFont(fallback.rawFont())) {
+                        painter.drawGlyphRun(QPointF(x, baseline), fallback);
                     }
                 }
             }
@@ -612,27 +734,36 @@ void paintRun(QPainter& p, const QJsonObject& style, const scene::TextStyle& par
         // complementary background. Boosting every mask as white text makes
         // dark counters too heavy, even with identical glyph geometry.
         const auto color = cssColor(style.value(u"color").toString("#ffffff"));
-        const double foreground = (0.2126 * color.redF() + 0.7152 * color.greenF() + 0.0722 * color.blueF());
-        const double background = 1 - foreground;
-        std::array<uchar, 256> coverage{};
-        for (int i = 0; i < 256; ++i) {
-            const double alpha = i / 255.0;
-            const double linear = std::pow(foreground, 1.8) * alpha + std::pow(background, 1.8) * (1 - alpha);
-            const double corrected = std::abs(foreground - background) < 0.01
-                                         ? alpha
-                                         : (std::pow(linear, 1 / 1.8) - background) / (foreground - background);
-            coverage[i] = static_cast<uchar>(std::round(255 * std::clamp(corrected, 0.0, 1.0)));
-        }
-        for (int row = 0; row < ink.height(); ++row) {
-            const std::span pixels(ink.scanLine(row), static_cast<std::size_t>(ink.bytesPerLine()));
-            for (int column = 0; column < ink.width(); ++column) {
-                const auto alpha = coverage[pixels[column * 4 + 3]];
-                for (int c = 0; c < 4; ++c) {
-                    pixels[column * 4 + c] = alpha;
+        const auto& coverage = luminanceCoverageLut(color);
+        if (!fill.isObject()) {
+            const auto fillColor = cssColor(fill.toString("#ffffff"));
+            const unsigned fr = static_cast<unsigned>(fillColor.red());
+            const unsigned fg = static_cast<unsigned>(fillColor.green());
+            const unsigned fb = static_cast<unsigned>(fillColor.blue());
+            const unsigned fa = static_cast<unsigned>(fillColor.alpha());
+            for (int rowIdx = 0; rowIdx < ink.height(); ++rowIdx) {
+                uchar* pixels = ink.scanLine(rowIdx);
+                for (int col = 0; col < ink.width(); ++col, pixels += 4) {
+                    const unsigned cov = coverage[pixels[3]];
+                    if (cov == 0) {
+                        pixels[0] = pixels[1] = pixels[2] = pixels[3] = 0;
+                        continue;
+                    }
+                    const unsigned a = (cov * fa + 127u) / 255u;
+                    pixels[0] = static_cast<uchar>((fr * a + 127u) / 255u);
+                    pixels[1] = static_cast<uchar>((fg * a + 127u) / 255u);
+                    pixels[2] = static_cast<uchar>((fb * a + 127u) / 255u);
+                    pixels[3] = static_cast<uchar>(a);
                 }
             }
-        }
-        {
+        } else {
+            for (int rowIdx = 0; rowIdx < ink.height(); ++rowIdx) {
+                uchar* pixels = ink.scanLine(rowIdx);
+                for (int col = 0; col < ink.width(); ++col, pixels += 4) {
+                    const uchar alpha = coverage[pixels[3]];
+                    pixels[0] = pixels[1] = pixels[2] = pixels[3] = alpha;
+                }
+            }
             QPainter painter(&ink);
             painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
             painter.translate(-bounds.left(), -bounds.top());
@@ -732,16 +863,22 @@ void paintText(QPainter& p, const ActiveLayer& layer, QSize size) {
             }
             const auto s = samples[std::min(static_cast<qsizetype>(i), samples.size() - 1)].toObject();
             const auto glyph = s.value(u"glyph").toObject();
-            auto unitStyle = style;
-            if (glyph.contains(u"color")) {
+            const bool hasGlyphColor = glyph.contains(u"color");
+            const bool hasGlyphTracking = glyph.contains(u"trackingPx");
+            QJsonObject unitStyle = (hasGlyphColor || hasGlyphTracking) ? style : QJsonObject{};
+            scene::TextStyle unitParsed = parsed;
+            if (hasGlyphColor) {
                 unitStyle.insert("color", glyph.value(u"color"));
                 unitStyle.remove("fill");
             }
-            if (glyph.contains(u"trackingPx")) {
-                unitStyle.insert("letterSpacingPx", glyph.value(u"trackingPx"));
+            if (hasGlyphTracking) {
+                const double trackPx = glyph.value(u"trackingPx").toDouble();
+                unitStyle.insert("letterSpacingPx", trackPx);
+                unitParsed.letterSpacingPx = trackPx;
             }
+            const QJsonObject& activeStyle = (hasGlyphColor || hasGlyphTracking) ? unitStyle : style;
             const double shift = unit == "character" ? tracking : 0;
-            if (unit == "character" && glyph.contains(u"trackingPx")) {
+            if (unit == "character" && hasGlyphTracking) {
                 tracking += glyph.value(u"trackingPx").toDouble() - layout.letterSpacingPx;
             }
             const double opacity = s.value(u"opacity").toDouble(1), sx = s.value(u"scaleX").toDouble(1),
@@ -759,24 +896,51 @@ void paintText(QPainter& p, const ActiveLayer& layer, QSize size) {
             const double py = (s.contains(u"positionY") ? size.height() / 2.0 + s.value(u"positionY").toDouble()
                                                         : u.y + (ay - 0.5) * u.height) +
                               s.value(u"offsetY").toDouble();
+            const double rotDeg = s.value(u"rotation").toDouble() * 180 / std::numbers::pi;
             auto drawUnit = [&](QPainter& painter) {
                 painter.translate(px, py);
-                painter.rotate(s.value(u"rotation").toDouble() * 180 / std::numbers::pi);
+                painter.rotate(rotDeg);
                 painter.scale(sx, sy);
                 painter.setOpacity(opacity);
                 const QRectF unitBox((box.x() - px) / sx, (box.y() - py) / sy, box.width() / sx, box.height() / sy);
-                paintRun(painter, unitStyle, scene::parseTextStyle(unitStyle), u.text, -u.width * ax,
-                         -(ay - 0.5) * u.height, unitBox, size);
+                paintRun(painter, activeStyle, unitParsed, u.text, -u.width * ax, -(ay - 0.5) * u.height, unitBox, size);
             };
             const double blur = glyph.value(u"blurPx").toDouble();
             if (blur > 0) {
-                auto image = surface(size);
+                QTransform unitXf;
+                unitXf.translate(px, py);
+                unitXf.rotate(rotDeg);
+                unitXf.scale(sx, sy);
+                const auto& unitRes = resolveFont(unitParsed);
+                const double localHalfH = (unitRes.ascent + unitRes.descent) * 0.65;
+                const QRectF localRect(-u.width * ax - parsed.fontSizePx * 0.2,
+                                       -(ay - 0.5) * u.height - localHalfH,
+                                       u.width + parsed.fontSizePx * 0.4, localHalfH * 2.0);
+                const auto shadowObj = activeStyle.value(u"shadow").toObject();
+                const double shadowPad =
+                    shadowObj.isEmpty()
+                        ? 0.0
+                        : std::ceil(std::max(0.0, shadowObj.value(u"blurPx").toDouble()) * 3.0) +
+                              std::max(std::abs(shadowObj.value(u"offsetX").toDouble()),
+                                       std::abs(shadowObj.value(u"offsetY").toDouble()));
+                const double strokePad =
+                    std::ceil(activeStyle.value(u"stroke").toObject().value(u"widthPx").toDouble() * std::max(sx, sy));
+                const double pad = std::ceil(blur * 3.0) + strokePad + shadowPad + 8.0;
+                const QRect unitBounds = unitXf.mapRect(localRect)
+                                             .adjusted(-pad, -pad, pad, pad)
+                                             .toAlignedRect()
+                                             .intersected(QRect(QPoint{}, size));
+                if (unitBounds.isEmpty()) {
+                    continue;
+                }
+                auto image = surface(unitBounds.size());
                 {
                     QPainter painter(&image);
                     setup(painter);
+                    painter.translate(-unitBounds.left(), -unitBounds.top());
                     drawUnit(painter);
                 }
-                p.drawImage(0, 0, blurred(image, blur));
+                p.drawImage(unitBounds.topLeft(), blurred(image, blur));
             } else {
                 p.save();
                 drawUnit(p);
@@ -885,13 +1049,38 @@ void paintCaption(QPainter& p, const QJsonObject& caption, QSize size) {
         y += lineHeight;
     }
 }
+struct MeasureKey {
+    FontKey font;
+    QString text;
+    bool operator==(const MeasureKey&) const = default;
+};
+struct MeasureKeyHash {
+    std::size_t operator()(const MeasureKey& k) const noexcept {
+        std::size_t h = FontKeyHash{}(k.font);
+        h ^= qHash(k.text) + 0x9e3779b9 + (h << 6) + (h >> 2);
+        return h;
+    }
+};
 } // namespace
 void loadTimelineFonts() { loadFonts(); }
 scene::MeasureText textMeasurer() {
     return [](const QString& text, const scene::TextStyle& style) {
+        const MeasureKey key{
+            {normalizeFamily(style), std::max(1.0, style.fontSizePx), style.fontWeight, style.fontStyle, qt_defaultDpiY()},
+            text};
+        // native-rules #14: thread_local mutable cache
+        thread_local std::unordered_map<MeasureKey, double, MeasureKeyHash> widths;
+        if (const auto it = widths.find(key); it != widths.end()) {
+            return it->second;
+        }
+        if (widths.size() >= 4096) {
+            widths.clear();
+        }
         // Canvas returns a float32 width rounded to hundredths. Preserve
         // that boundary, including the strict wrap at a Yoga-sized width.
-        return static_cast<double>(static_cast<float>(std::round(shapeText(text, style).width * 100) / 100));
+        const double width = static_cast<double>(static_cast<float>(std::round(shapeText(text, style).width * 100) / 100));
+        widths.emplace(key, width);
+        return width;
     };
 }
 QImage rasterize(const ActiveLayer& layer) {

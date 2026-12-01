@@ -17,6 +17,9 @@ struct ParseResult {
     QString unsupportedColorSpaceVersionText;
 };
 
+// Completes legacy instrument cores while preserving native controls.
+QJsonObject normalizeMidiInstrument(QJsonObject instrument);
+
 // Parses a supported timeline sequence document. Unknown fields stay in raw.
 // Relative `mediaPath` values resolve against `baseDir`.
 ParseResult parseTimelineJson(const QByteArray& json, const QString& baseDir = QString());

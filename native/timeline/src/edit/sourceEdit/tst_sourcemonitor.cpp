@@ -142,8 +142,8 @@ private slots:
     void playbackUpdatesNoModel() {
         SourceMonitor monitor(m_testCache.root()); monitor.openLocal(video, numbered, {}); QTRY_VERIFY(monitor.ready());
         TimelineModel program;
-        QSignalSpy timeline(monitor.timeline(), &TimelineModel::timelineChanged), clips(monitor.timeline(), &TimelineModel::clipsChanged), preview(monitor.timeline(), &TimelineModel::previewChanged);
-        QSignalSpy pt(&program, &TimelineModel::timelineChanged), pc(&program, &TimelineModel::clipsChanged), pp(&program, &TimelineModel::previewChanged);
+        QSignalSpy timeline(monitor.timeline(), &TimelineModel::changed), clips(monitor.timeline(), &TimelineModel::changed), preview(monitor.timeline(), &TimelineModel::previewChanged);
+        QSignalSpy pt(&program, &TimelineModel::changed), pc(&program, &TimelineModel::changed), pp(&program, &TimelineModel::previewChanged);
         monitor.togglePlay(); QTest::qWait(100); monitor.clock()->tick(); monitor.seek(3000); monitor.pause();
         QCOMPARE(timeline.count(), 0); QCOMPARE(clips.count(), 0); QCOMPARE(preview.count(), 0);
         QCOMPARE(pt.count(), 0); QCOMPARE(pc.count(), 0); QCOMPARE(pp.count(), 0);

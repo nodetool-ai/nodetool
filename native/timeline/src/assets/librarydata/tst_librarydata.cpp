@@ -1,3 +1,4 @@
+#include "model/DocumentEdit.h"
 #include "../../../tests/TestAssetCacheRoot.h"
 #include "assets/AssetBrowser.h"
 #include "../../../tests/TestHttpServer.h"
@@ -194,7 +195,7 @@ private slots:
         attach(browser, http);
         TimelineModel timeline;
         nt::Timeline document;
-        document.raw = {{"projectId", "same-project"}};
+        document.root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(QJsonObject{{"projectId", "same-project"}}));
         timeline.setTimeline(document);
         browser.setTimeline(&timeline);
         int searches = 0;
@@ -280,7 +281,7 @@ private slots:
         browser.m_target = nt::server::SaveTarget{QUrl("http://localhost:1234"), "token", {}, {}, {}};
         TimelineModel timeline;
         nt::Timeline first;
-        first.raw = {{"projectId", "first-project"}};
+        first.root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(QJsonObject{{"projectId", "first-project"}}));
         timeline.setTimeline(first);
         browser.setTimeline(&timeline);
         const auto firstScope = browser.libraryScope();
@@ -288,7 +289,7 @@ private slots:
         const auto generation = browser.m_queryGeneration;
         QSignalSpy scopeChanged(&browser, &AssetBrowser::libraryScopeChanged);
         nt::Timeline second;
-        second.raw = {{"projectId", "second-project"}};
+        second.root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(QJsonObject{{"projectId", "second-project"}}));
         timeline.setTimeline(second);
         QVERIFY(browser.libraryScope() != firstScope);
         QVERIFY(!scopeChanged.isEmpty());

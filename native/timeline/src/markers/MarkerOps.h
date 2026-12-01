@@ -7,6 +7,8 @@
 // (see licenses/FilmCraft-MIT.txt). Every function returns the array it was
 // given when it changes nothing, so a caller can tell a refused edit.
 
+#include "model/DocumentEdit.h"
+
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
@@ -42,6 +44,14 @@ QJsonArray add(QJsonArray markers, const QJsonObject& fields);
 QJsonArray update(QJsonArray markers, const QStringList& ids, const QJsonObject& patch);
 // Removes the markers in `ids`. Unknown ids are ignored.
 QJsonArray remove(QJsonArray markers, const QStringList& ids);
+
+// The registered edits markers.add ({id?, timeMs, ...}), markers.update
+// ({ids, patch}) and markers.remove ({ids}) on the typed root (typed-document.md
+// step 3.3). Each gives the document of the JSON functions above. A document
+// with no `markers` key gets one, as the JSON edits insert it.
+nt::app::EditResult addTyped(const nt::schema::Root& root, const QJsonObject& payload);
+nt::app::EditResult updateTyped(const nt::schema::Root& root, const QJsonObject& payload);
+nt::app::EditResult removeTyped(const nt::schema::Root& root, const QJsonObject& payload);
 
 // Markers in time order (then id), the order the panel and the CSV list them.
 std::vector<QJsonObject> sorted(const QJsonArray& markers);

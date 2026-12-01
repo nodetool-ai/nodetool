@@ -1,0 +1,289 @@
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+
+namespace rhodex::dsp {
+
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kTwoPi = 6.28318530717958647692;
+
+inline float clampf(float x, float lo, float hi) noexcept {
+    return x < lo ? lo : (x > hi ? hi : x);
+}
+
+inline double clampd(double x, double lo, double hi) noexcept {
+    return x < lo ? lo : (x > hi ? hi : x);
+}
+
+inline float lerpf(float a, float b, float t) noexcept {
+    return a + (b - a) * t;
+}
+
+inline float dbToGain(float db) noexcept {
+    return std::pow(10.0f, db * 0.05f);
+}
+
+inline float midiToFreq(float midiNote) noexcept {
+    return 440.0f * std::pow(2.0f, (midiNote - 69.0f) / 12.0f);
+}
+
+// Fast deterministic hash for per-key analog character in [-1, 1]
+inline float keyHash(int key, int salt) noexcept {
+    uint32_t x = static_cast<uint32_t>(key) * 73856093U ^ static_cast<uint32_t>(salt) * 19349663U ^ 0x9e3779b9U;
+    x ^= x >> 16;
+    x *= 0x85ebca6bu;
+    x ^= x >> 13;
+    x *= 0xc2b2ae35u;
+    x ^= x >> 16;
+    return (static_cast<float>(x & 0x00FFFFFFu) / 8388607.5f) - 1.0f;
+}
+
+// Fast xorshift32 PRNG for mechanical noise / subtle analog dithering
+struct FastNoise {
+    uint32_t state = 0x12345678u;
+
+    void seed(uint32_t s) noexcept { state = s ? s : 0x12345678u; }
+
+    // Uniform in [-1, 1]
+    float next() noexcept {
+        uint32_t x = state;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        state = x;
+        return (static_cast<float>(x & 0x00FFFFFFu) / 8388607.5f) - 1.0f;
+    }
+};
+
+// Smooth parameter / signal one-pole lowpass
+struct OnePole {
+    float z = 0.0f;
+    float a = 0.1f;
+
+    void setCutoff(float freqHz, float sampleRate) noexcept {
+        float w = static_cast<float>(kTwoPi) * clampf(freqHz, 0.5f, 0.45f * sampleRate) / sampleRate;
+        a = 1.0f - std::exp(-w);
+    }
+
+    void setTimeMs(float ms, float sampleRate) noexcept {
+        float samples = std::max(1.0f, ms * 0.001f * sampleRate);
+        a = 1.0f - std::exp(-1.0f / samples);
+    }
+
+    void reset(float v = 0.0f) noexcept { z = v; }
+
+    float process(float x) noexcept {
+        z += a * (x - z);
+        return z;
+    }
+};
+
+// High-precision DC blocker (highpass ~8-12 Hz)
+struct DcBlocker {
+    double x1 = 0.0;
+    double y1 = 0.0;
+    double r = 0.9985;
+
+    void prepare(double sampleRate, double cutoffHz = 10.0) noexcept {
+        r = std::exp(-kTwoPi * cutoffHz / std::max(1.0, sampleRate));
+        reset();
+    }
+
+    void reset() noexcept {
+        x1 = 0.0;
+        y1 = 0.0;
+    }
+
+    float process(float x) noexcept {
+        double xd = static_cast<double>(x);
+        double y = xd - x1 + r * y1;
+        x1 = xd;
+        y1 = y;
+        return static_cast<float>(y);
+    }
+};
+
+// Direct Form II Transposed Biquad (double precision state for clean bass EQ & resonant filters)
+struct Biquad {
+    double b0 = 1.0, b1 = 0.0, b2 = 0.0;
+    double a1 = 0.0, a2 = 0.0;
+    double s1 = 0.0, s2 = 0.0;
+
+    void reset() noexcept { s1 = 0.0; s2 = 0.0; }
+
+    float process(float x) noexcept {
+        double in = static_cast<double>(x);
+        double out = b0 * in + s1;
+        s1 = b1 * in - a1 * out + s2;
+        s2 = b2 * in - a2 * out;
+        return static_cast<float>(out);
+    }
+
+    void setLowpass(double sr, double freq, double q) noexcept {
+        freq = clampd(freq, 15.0, 0.45 * sr);
+        q = std::max(0.1, q);
+        double w0 = kTwoPi * freq / sr;
+        double c = std::cos(w0);
+        double alpha = std::sin(w0) / (2.0 * q);
+        double a0 = 1.0 + alpha;
+        b0 = ((1.0 - c) * 0.5) / a0;
+        b1 = (1.0 - c) / a0;
+        b2 = ((1.0 - c) * 0.5) / a0;
+        a1 = (-2.0 * c) / a0;
+        a2 = (1.0 - alpha) / a0;
+    }
+
+    void setHighpass(double sr, double freq, double q) noexcept {
+        freq = clampd(freq, 10.0, 0.45 * sr);
+        q = std::max(0.1, q);
+        double w0 = kTwoPi * freq / sr;
+        double c = std::cos(w0);
+        double alpha = std::sin(w0) / (2.0 * q);
+        double a0 = 1.0 + alpha;
+        b0 = ((1.0 + c) * 0.5) / a0;
+        b1 = -(1.0 + c) / a0;
+        b2 = ((1.0 + c) * 0.5) / a0;
+        a1 = (-2.0 * c) / a0;
+        a2 = (1.0 - alpha) / a0;
+    }
+
+    void setBandpass(double sr, double freq, double q) noexcept {
+        freq = clampd(freq, 20.0, 0.45 * sr);
+        q = std::max(0.1, q);
+        double w0 = kTwoPi * freq / sr;
+        double c = std::cos(w0);
+        double alpha = std::sin(w0) / (2.0 * q);
+        double a0 = 1.0 + alpha;
+        b0 = alpha / a0;
+        b1 = 0.0;
+        b2 = -alpha / a0;
+        a1 = (-2.0 * c) / a0;
+        a2 = (1.0 - alpha) / a0;
+    }
+
+    void setPeak(double sr, double freq, double q, double gainDb) noexcept {
+        freq = clampd(freq, 20.0, 0.45 * sr);
+        q = std::max(0.1, q);
+        double A = std::pow(10.0, gainDb / 40.0);
+        double w0 = kTwoPi * freq / sr;
+        double c = std::cos(w0);
+        double alpha = std::sin(w0) / (2.0 * q);
+        double a0 = 1.0 + alpha / A;
+        b0 = (1.0 + alpha * A) / a0;
+        b1 = (-2.0 * c) / a0;
+        b2 = (1.0 - alpha * A) / a0;
+        a1 = (-2.0 * c) / a0;
+        a2 = (1.0 - alpha / A) / a0;
+    }
+
+    void setLowShelf(double sr, double freq, double slope, double gainDb) noexcept {
+        freq = clampd(freq, 20.0, 0.45 * sr);
+        double A = std::pow(10.0, gainDb / 40.0);
+        double w0 = kTwoPi * freq / sr;
+        double c = std::cos(w0);
+        double s = std::sin(w0);
+        double alpha = (s * 0.5) * std::sqrt(std::max(0.01, (A + 1.0 / A) * (1.0 / slope - 1.0) + 2.0));
+        double twoSqrtAAlpha = 2.0 * std::sqrt(A) * alpha;
+        double a0 = (A + 1.0) + (A - 1.0) * c + twoSqrtAAlpha;
+        b0 = (A * ((A + 1.0) - (A - 1.0) * c + twoSqrtAAlpha)) / a0;
+        b1 = (2.0 * A * ((A - 1.0) - (A + 1.0) * c)) / a0;
+        b2 = (A * ((A + 1.0) - (A - 1.0) * c - twoSqrtAAlpha)) / a0;
+        a1 = (-2.0 * ((A - 1.0) + (A + 1.0) * c)) / a0;
+        a2 = ((A + 1.0) + (A - 1.0) * c - twoSqrtAAlpha) / a0;
+    }
+
+    void setHighShelf(double sr, double freq, double slope, double gainDb) noexcept {
+        freq = clampd(freq, 20.0, 0.45 * sr);
+        double A = std::pow(10.0, gainDb / 40.0);
+        double w0 = kTwoPi * freq / sr;
+        double c = std::cos(w0);
+        double s = std::sin(w0);
+        double alpha = (s * 0.5) * std::sqrt(std::max(0.01, (A + 1.0 / A) * (1.0 / slope - 1.0) + 2.0));
+        double twoSqrtAAlpha = 2.0 * std::sqrt(A) * alpha;
+        double a0 = (A + 1.0) - (A - 1.0) * c + twoSqrtAAlpha;
+        b0 = (A * ((A + 1.0) + (A - 1.0) * c + twoSqrtAAlpha)) / a0;
+        b1 = (-2.0 * A * ((A - 1.0) + (A + 1.0) * c)) / a0;
+        b2 = (A * ((A + 1.0) + (A - 1.0) * c - twoSqrtAAlpha)) / a0;
+        a1 = (2.0 * ((A - 1.0) - (A + 1.0) * c)) / a0;
+        a2 = ((A + 1.0) - (A - 1.0) * c - twoSqrtAAlpha) / a0;
+    }
+};
+
+// ==============================================================================
+// High-quality HIIR-style Polyphase Allpass Halfband Upsampler / Downsampler (2x & 4x)
+// Steep stopband (>75 dB), ultra-low CPU, zero ringing artifacts!
+// ==============================================================================
+struct Halfband2x {
+    // 4-coeff polyphase allpass halfband (2 per branch, ~78 dB stopband)
+    static constexpr double cA0 = 0.07711507983241622;
+    static constexpr double cA1 = 0.4820706250610472;
+    static constexpr double cB0 = 0.2659685265210946;
+    static constexpr double cB1 = 0.8087641684217791;
+
+    struct Allpass {
+        double x1 = 0.0, y1 = 0.0;
+        double process(double x, double c) noexcept {
+            double y = c * (x - y1) + x1;
+            x1 = x;
+            y1 = y;
+            return y;
+        }
+        void reset() noexcept { x1 = 0.0; y1 = 0.0; }
+    };
+
+    Allpass a0, a1, b0, b1;
+
+    void reset() noexcept {
+        a0.reset(); a1.reset();
+        b0.reset(); b1.reset();
+    }
+
+    // Upsample 1 sample -> 2 samples (y0, y1)
+    void upsample(double x, double& y0, double& y1) noexcept {
+        y0 = a1.process(a0.process(x, cA0), cA1);
+        y1 = b1.process(b0.process(x, cB0), cB1);
+    }
+
+    // Downsample 2 samples (x0 earlier, x1 later) -> 1 sample
+    // Branch B has ~1 sample less group delay than Branch A, so x0 goes to B and x1 goes to A
+    // to time-align both samples before averaging.
+    double downsample(double x0, double x1) noexcept {
+        double pb = b1.process(b0.process(x0, cB0), cB1);
+        double pa = a1.process(a0.process(x1, cA0), cA1);
+        return 0.5 * (pa + pb);
+    }
+};
+
+struct Oversampler4x {
+    Halfband2x up1, up2;
+    Halfband2x dn1, dn2;
+
+    void reset() noexcept {
+        up1.reset(); up2.reset();
+        dn1.reset(); dn2.reset();
+    }
+
+    template <typename Fn>
+    float process(float x, Fn&& fn) noexcept {
+        double m0, m1;
+        up1.upsample(static_cast<double>(x), m0, m1);
+
+        double s0, s1, s2, s3;
+        up2.upsample(m0, s0, s1);
+        up2.upsample(m1, s2, s3);
+
+        s0 = fn(s0);
+        s1 = fn(s1);
+        s2 = fn(s2);
+        s3 = fn(s3);
+
+        double d0 = dn2.downsample(s0, s1);
+        double d1 = dn2.downsample(s2, s3);
+        return static_cast<float>(dn1.downsample(d0, d1));
+    }
+};
+
+} // namespace rhodex::dsp

@@ -75,7 +75,9 @@ void TrimMode::rebind() {
         setPoints({}, true);
         m_timeline = m_gestures.timeline();
         if (m_timeline) {
-            connect(m_timeline, &TimelineModel::clipsChanged, this, &TrimMode::onClipsChanged);
+            connect(m_timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+                if (changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty()) { onClipsChanged(); }
+            });
             connect(m_timeline, &TimelineModel::documentReplaced, this, [this] {
                 endDynamic();
                 m_drag.reset();
@@ -112,7 +114,14 @@ Env TrimMode::env() {
     result.fps = m_timeline ? m_timeline->fps() : 30;
     result.linked = m_gestures.linkedSelection();
     result.targeting = nt::targeting::TrackTargeting::current().state();
-    result.sourceDuration = [this](const QJsonObject& clip) { return m_gestures.sourceCap(clip); };
+    result.sourceDuration = [this](const QJsonObject& clip) {
+        if (m_timeline) {
+            if (const auto* typed = m_timeline->findSchemaClip(clip.value(u"id").toString())) {
+                return m_gestures.sourceCap(*typed);
+            }
+        }
+        return m_gestures.sourceCap(nt::schema::TimelineClip::fromJson(clip));
+    };
     result.edit = [this](const EditDoc& doc, const EdgeRequest& request) { return runEdge(doc, request); };
     return result;
 }
@@ -121,7 +130,7 @@ Env TrimMode::env() {
 ClipList TrimMode::runEdge(const EditDoc& doc, const EdgeRequest& request) {
     const auto edit = nt::app::findEdit(request.action);
     if (!edit || !m_timeline) return plainEdgeEdit(doc, request, nt::targeting::TrackTargeting::current().state());
-    QJsonObject raw = m_timeline->timeline().raw;
+    QJsonObject raw = m_timeline->documentObject();  // json-boundary: JSON-only API or QML payload
     raw.insert("clips", structure::clipsToJson(doc.clips));
     QJsonObject payload = m_gestures.targetingPayload();
     payload.insert("clipId", request.clipId);
@@ -199,8 +208,12 @@ void TrimMode::showMonitor(bool on) {
 }
 
 void TrimMode::write(const ClipList& clips) {
+    if (!m_timeline) return;
     const QScopedValueRollback writing(m_writing, true);
-    m_gestures.setDoc(clips);
+    if (m_timeline->replaceClips(structure::clipsToJson(clips))) {
+        ++m_gestures.m_liveUpdates;
+        emit m_gestures.gestureChanged();
+    }
 }
 
 bool TrimMode::commit(const QString& text, const QJsonArray& before, const QJsonArray& after, bool mergeable, bool merge) {
@@ -265,7 +278,7 @@ bool TrimMode::extendToPlayhead(bool merge) {
 bool TrimMode::applyDefaultTransition() {
     if (!active() || !m_timeline) return false;
     settle();
-    QJsonObject raw = m_timeline->timeline().raw;
+    QJsonObject raw = m_timeline->documentObject();  // json-boundary: JSON-only API or QML payload
     const QJsonArray before = m_timeline->clipsJson();
     raw.insert("clips", before);
     const EditDoc doc = structure::editDocument(raw);
@@ -291,8 +304,10 @@ bool TrimMode::applyDefaultTransition() {
             const IdSet both{cut->first, cut->second};
             if (editableUserTargets(doc, both, false, false).size() != both.size()) continue;
             if (right.value("mediaType").toString() != u"audio") {
-                raw = transitions::setTransitionDuration(std::move(raw), {{"clipId", cut->second},
-                    {"durationMs", DEFAULT_TRANSITION_MS}, {"sourceCaps", caps}});
+                const QJsonObject payload{{"clipId", cut->second}, {"durationMs", DEFAULT_TRANSITION_MS}, {"sourceCaps", caps}};
+                raw = nt::app::applyTypedToRaw(std::move(raw), [&payload](const nt::schema::Root& root) {
+                    return transitions::setTransitionDurationTyped(root, payload);
+                });
                 continue;
             }
             // Clips that overlapped already have their cross-fade, and a second would only

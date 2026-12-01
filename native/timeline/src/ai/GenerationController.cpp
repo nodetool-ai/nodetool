@@ -1,4 +1,6 @@
 #include "ai/GenerationController.h"
+#include "aiassist/StoryEdits.h"
+#include "model/DocumentFields.h"
 #include "ai/Take.h"
 #include "ai/WorkflowInputs.h"
 #include "ai/WorkflowCost.h"
@@ -38,76 +40,25 @@
 
 namespace {
 QString id() { return QUuid::createUuid().toString(QUuid::Id128); }
-QJsonObject insertClip(QJsonObject raw, const QJsonObject& payload) {
-    auto tracks = raw.value("tracks").toArray();
-    const auto type = payload.value("mediaType").toString() == u"image"
-        ? QStringLiteral("video") : payload.value("mediaType").toString();
-    QString trackId;
-    bool foundType = false;
-    for (const auto& v : tracks) {
-        const auto track = v.toObject();
-        if (track.value("type").toString() != type) continue;
-        foundType = true;
-        if (!track.value("locked").toBool()) { trackId = track.value("id").toString(); break; }
-    }
-    if (trackId.isEmpty() && foundType) return raw;
-    if (trackId.isEmpty()) {
-        trackId = nt::edit::newId();
-        tracks.append(QJsonObject{{"id", trackId}, {"type", type}, {"name", type == "video" ? "Video" : "Audio"},
-            {"index", tracks.size()}, {"visible", true}, {"locked", false}});
-        raw.insert("tracks", tracks);
-    }
-    auto clip = payload;
-    clip.insert("trackId", trackId);
-    auto clips = raw.value("clips").toArray();
-    clips.append(clip);
-    raw.insert("clips", clips);
-    return raw;
-}
-QJsonObject insertImageVideo(QJsonObject raw, const QJsonObject& payload) {
-    auto clip = payload.value("clip").toObject();
-    auto tracks = raw.value("tracks").toArray();
-    QList<QJsonObject> ordered;
-    for (const auto& value : tracks) ordered.append(value.toObject());
-    std::stable_sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) {
-        return a.value("index").toInt() < b.value("index").toInt();
-    });
-    int slot = 0;
-    for (int i = 0; i < ordered.size(); ++i) if (ordered[i].value("id") == payload.value("sourceTrackId")) { slot = i; break; }
-    QString trackId;
-    if (slot > 0) {
-        const auto above = ordered[slot - 1];
-        bool occupied = false;
-        const double start = clip.value("startMs").toDouble(), end = start + clip.value("durationMs").toDouble();
-        for (const auto& value : raw.value("clips").toArray()) {
-            const auto other = value.toObject();
-            if (other.value("trackId") == above.value("id") && other.value("startMs").toDouble() < end &&
-                other.value("startMs").toDouble() + other.value("durationMs").toDouble() > start) { occupied = true; break; }
-        }
-        if (above.value("type") == "video" && !above.value("locked").toBool() && above.value("visible").toBool(true) && !occupied)
-            trackId = above.value("id").toString();
-    }
-    if (trackId.isEmpty()) {
-        trackId = nt::edit::newId();
-        ordered.insert(slot, QJsonObject{{"id", trackId}, {"type", "video"}, {"name", "Video"}, {"visible", true}, {"locked", false}});
-        tracks = {};
-        for (int i = 0; i < ordered.size(); ++i) { auto track = ordered[i]; track.insert("index", i); tracks.append(track); }
-        raw.insert("tracks", tracks);
-    }
-    clip.insert("trackId", trackId);
-    auto clips = raw.value("clips").toArray(); clips.append(clip); raw.insert("clips", clips);
-    return raw;
-}
-const bool registered = nt::app::registerEdit("ai.insertGeneration", insertClip);
-const bool imageRegistered = nt::app::registerEdit("ai.insertImageVideo", insertImageVideo);
+const bool registered = nt::app::registerEdit("ai.insertGeneration", nt::aiassist::typed::insertGeneration);
+const bool imageRegistered = nt::app::registerEdit("ai.insertImageVideo", nt::aiassist::typed::insertImageVideo);
 bool clipLocked(const TimelineModel& model, const QJsonObject& clip) {
     if (clip.value("locked").toBool()) return true;
-    const auto document = model.timeline().raw;
-    for (const auto& value : document.value("tracks").toArray()) {
-        const auto track = value.toObject();
-        if (track.value("id") == clip.value("trackId")) return track.value("locked").toBool();
+    const auto trackId = clip.value("trackId").toString();
+    for (const auto& track : model.timeline().document().tracks) {
+        if (track.get().idOr() == trackId) return track.get().lockedOr();
     }
     return true;
+}
+// The clip as the JSON that the generation requests, the recovery file and
+// commitEdit take. Empty when the clip is absent.
+QJsonObject clipJson(const TimelineModel& model, const QString& clipId) {
+    const nt::Clip* clip = model.findClip(clipId);
+    return clip ? model.clipObject(*clip) : QJsonObject{};  // json-boundary: generation requests, recovery files and commitEdit take clip JSON
+}
+// `clip.value("paramOverrides").toObject()` of the typed clip.
+QJsonObject paramOverridesOf(const nt::schema::TimelineClip& clip) {
+    return clip.paramOverrides() ? clip.paramOverrides()->toObject() : clip.extras.value(u"paramOverrides").toObject();
 }
 QString pendingPrefix(const nt::server::SaveTarget& target) {
     return nt::server::safePathPart(target.timelineId) + QStringLiteral(".ai-generation-");
@@ -147,6 +98,7 @@ GenerationController::GenerationController(QObject* parent) : TimelineMediaConsu
     connect(&m_reconnect, &QTimer::timeout, this, [this] { if (busy()) open(); });
     connect(&m_poll, &QTimer::timeout, this, &GenerationController::lookup);
     connect(&m_transport, &nt::ai::GenerationTransport::response, this, &GenerationController::receive);
+    connect(this, &GenerationController::changed, this, &GenerationController::candidatesChanged);
     connect(&m_transport, &nt::ai::GenerationTransport::readyChanged, this, [this] {
         emit changed();
         if (m_transport.ready()) { m_reconnect.stop(); m_reconnectAttempts = 0; }
@@ -211,16 +163,43 @@ void GenerationController::setTimeline(TimelineModel* timeline) {
     resetMediaProtection();
     m_job = {}; m_candidates = {}; m_previews.clear(); m_state.clear(); m_error.clear();
     m_target = nt::server::serverSaveTarget();
+    m_lastTakesRevision = m_timeline ? m_timeline->takesRevision() : 0;
     if (m_timeline) {
         m_generation = m_timeline->documentGeneration();
-        connect(m_timeline, &TimelineModel::clipsChanged, this, [this] {
-            emit changed();
-            emit workflowInputsChanged();
-            syncWorkflowCost();
+        connect(m_timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (!(changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty())) { return; }
+            const quint64 takesRev = m_timeline->takesRevision();
+            bool takesMightChange = changes.fullReplacement || takesRev != m_lastTakesRevision;
+            if (takesMightChange && !changes.fullReplacement && m_candidates.isEmpty() &&
+                m_candidatesCache && m_candidatesCache->timeline == m_timeline &&
+                m_candidatesCache->result.isEmpty()) {
+                bool anyTouchedHasVersions = false;
+                for (auto it = changes.clips.cbegin(); it != changes.clips.cend(); ++it) {
+                    const auto* clip = m_timeline->findSchemaClip(it.key());
+                    if (clip && !clip->versions().empty()) {
+                        anyTouchedHasVersions = true;
+                        break;
+                    }
+                }
+                if (!anyTouchedHasVersions) {
+                    m_candidatesCache->takesRevision = takesRev;
+                    m_lastTakesRevision = takesRev;
+                    takesMightChange = false;
+                }
+            }
+            if (takesMightChange) {
+                m_lastTakesRevision = takesRev;
+                emit candidatesChanged();
+            }
+            if (!m_workflowInputClipId.isEmpty() && (changes.fullReplacement || m_timeline->clipTouched(m_workflowInputClipId))) {
+                emit workflowInputsChanged();
+                syncWorkflowCost();
+            }
         });
         connect(m_timeline, &TimelineModel::documentReplaced, this, [this] {
             m_transport.close(); m_poll.stop(); m_reconnect.stop(); m_reconnectAttempts = 0; m_workflow->reset();
             m_generation = m_timeline->documentGeneration();
+            m_lastTakesRevision = m_timeline->takesRevision();
             ++m_workflowCostRevision; m_workflowCostHasInputs = false; m_workflowCostPending = false;
             ++m_workflowInputsRevision; m_workflowInputClipId.clear(); m_workflowInputWorkflowId.clear();
             m_workflowInputDocument = {}; m_workflowInputsError.clear(); m_workflowCostLabel.clear(); m_workflowCostDetail.clear(); m_workflowInputsLoading = false;
@@ -238,19 +217,16 @@ void GenerationController::setTimeline(TimelineModel* timeline) {
 }
 QVariantList GenerationController::workflowInputs() const {
     if (!m_timeline || m_workflowInputDocument.isEmpty() || m_workflowInputClipId.isEmpty()) return {};
-    for (const auto& value : m_timeline->clipsJson()) {
-        const auto clip = value.toObject();
-        if (clip.value("id").toString() == m_workflowInputClipId && clip.value("workflowId").toString() == m_workflowInputWorkflowId)
-            return nt::ai::workflowInputs(m_workflowInputDocument, clip.value("paramOverrides").toObject()).toVariantList();
-    }
+    const nt::Clip* clip = m_timeline->findClip(m_workflowInputClipId);
+    if (clip && clip->node.get().workflowIdOr() == m_workflowInputWorkflowId)
+        return nt::ai::workflowInputs(m_workflowInputDocument, paramOverridesOf(clip->node.get())).toVariantList();
     return {};
 }
 void GenerationController::loadWorkflowInputs(const QString& clipId) {
     if (!m_timeline || !m_target) { m_workflowInputClipId = clipId; m_workflowInputsError = "Open a server timeline to load workflow inputs."; emit workflowInputsChanged(); return; }
     if (!canonicalizeTarget()) { m_workflowInputClipId = clipId; m_workflowInputsError = m_error; emit workflowInputsChanged(); return; }
-    QJsonObject clip;
-    for (const auto& value : m_timeline->clipsJson()) if (value.toObject().value("id") == clipId) { clip = value.toObject(); break; }
-    const auto workflowId = clip.value("workflowId").toString();
+    const nt::Clip* found = m_timeline->findClip(clipId);
+    const auto workflowId = found ? found->node.get().workflowIdOr() : QString();
     if (workflowId.isEmpty()) {
         ++m_workflowCostRevision; m_workflowCostHasInputs = false; m_workflowCostPending = false;
         ++m_workflowInputsRevision; m_workflowInputClipId.clear(); m_workflowInputWorkflowId.clear();
@@ -275,11 +251,8 @@ void GenerationController::loadWorkflowInputs(const QString& clipId) {
         QMetaObject::invokeMethod(self, [self, model, generation, workflowId, clipId, revision, result] {
             if (!self || !model || self->m_timeline != model || model->documentGeneration() != generation ||
                 self->m_workflowInputsRevision != revision || self->m_workflowInputClipId != clipId) return;
-            bool matches = false;
-            for (const auto& value : model->clipsJson()) {
-                const auto current = value.toObject();
-                if (current.value("id") == clipId && current.value("workflowId") == workflowId) { matches = true; break; }
-            }
+            const nt::Clip* current = model->findClip(clipId);
+            const bool matches = current && current->node.get().workflowId() == workflowId;
             if (!matches) { self->loadWorkflowInputs(clipId); return; }
             if (!result.ok()) { self->m_workflowInputsLoading = false; self->m_workflowInputsError = result.describe(); }
             else if (result.data.toObject().value("id").toString() != workflowId) { self->m_workflowInputsLoading = false; self->m_workflowInputsError = "The loaded workflow does not match the clip."; }
@@ -305,13 +278,12 @@ void GenerationController::syncWorkflowCost() {
     // Only the open clip matters, and an edit elsewhere leaves it alone.
     if (!m_timeline->clipTouched(m_workflowInputClipId)) return;
     const auto* found = m_timeline->findClip(m_workflowInputClipId);
-    const QJsonObject clip = found ? found->raw : QJsonObject{};
-    if (clip.isEmpty() || clip.value("workflowId").toString() != m_workflowInputWorkflowId) {
+    if (!found || found->node.get().workflowIdOr() != m_workflowInputWorkflowId) {
         const auto clipId = m_workflowInputClipId;
         loadWorkflowInputs(clipId);
         return;
     }
-    const auto inputs = clip.value("paramOverrides").toObject();
+    const auto inputs = found->node.get().paramOverrides().value_or(QJsonValue()).toObject();
     if (m_workflowCostHasInputs && inputs == m_workflowCostInputs) return;
     m_workflowCostInputs = inputs; m_workflowCostHasInputs = true; m_workflowCostPending = true;
     ++m_workflowCostRevision;
@@ -362,7 +334,7 @@ bool GenerationController::setWorkflowInput(const QString& clipId, const QString
     bool found = false;
     for (const auto& entry : definitions) if (entry.toMap().value("name").toString() == name) { found = true; break; }
     if (!found) return false;
-    auto clips = m_timeline->clipsJson();
+    auto clips = m_timeline->clipsJson();  // json-boundary: commitEdit takes the clip arrays
     for (int i = 0; i < clips.size(); ++i) {
         auto clip = clips[i].toObject();
         if (clip.value("id") != clipId || clip.value("workflowId").toString() != m_workflowInputWorkflowId) continue;
@@ -377,7 +349,7 @@ bool GenerationController::setWorkflowInput(const QString& clipId, const QString
         overrides.insert(name, next); clip.insert("paramOverrides", overrides);
         if (!nextStatus.isUndefined()) clip.insert("status", nextStatus);
         clips.replace(i, clip);
-        return m_timeline->commitEdit("Change workflow input", m_timeline->clipsJson(), clips) != 0;
+        return m_timeline->commitEdit("Change workflow input", m_timeline->clipsJson() /* json-boundary: commitEdit takes the clip arrays */, clips) != 0;
     }
     return false;
 }
@@ -407,11 +379,14 @@ QVariantList GenerationController::candidates() const {
     };
     for (int i = 0; i < entries.size(); ++i) remember(entries[i].toObject(), i);
     if (m_timeline) {
-        for (const auto& value : m_timeline->clipsJson()) {
-            const auto clip = value.toObject();
-            for (const auto& value : clip.value("versions").toArray()) {
-                auto version = value.toObject();
-                const auto clipKey = key(clip.value("id"));
+        for (const auto& row : m_timeline->timeline().clips) {
+            const auto& clip = row.node.get();
+            const auto versions = clip.versions();
+            if (versions.empty()) { continue; }
+            const QJsonValue clipIdValue = clip.has(nt::schema::TimelineClip::Field::Id) ? QJsonValue(clip.id) : clip.extras.value(u"id");
+            for (const auto& item : versions) {
+                auto version = item.toJson();  // a QML candidate entry
+                const auto clipKey = key(clipIdValue);
                 const auto takeKey = qMakePair(clipKey, key(version.value("id")));
                 const auto assetKey = qMakePair(clipKey, key(version.value("assetId")));
                 const int byTake = seenTake.value(takeKey, -1);
@@ -428,7 +403,7 @@ QVariantList GenerationController::candidates() const {
                     remember(item, index);
                     continue;
                 }
-                version.insert("clipId", clip.value("id"));
+                version.insert("clipId", clipIdValue);
                 version.insert("recorded", true);
                 if (!version.contains("label")) version.insert("label", "Previous take");
                 entries.append(version);
@@ -438,7 +413,7 @@ QVariantList GenerationController::candidates() const {
     }
     QSet<QString> clipIds;
     if (m_timeline) {
-        for (const auto& value : m_timeline->clipsJson()) clipIds.insert(value.toObject().value("id").toString());
+        for (const auto& row : m_timeline->timeline().clips) clipIds.insert(row.node.get().idOr());
     }
     for (int i = 0; i < entries.size(); ++i) {
         auto item = entries[i].toObject();
@@ -450,7 +425,7 @@ QVariantList GenerationController::candidates() const {
 }
 bool GenerationController::canonicalizeTarget() {
     if (!m_target || !m_timeline) { setError("Open a server timeline to generate media."); return false; }
-    const auto canonical = m_timeline->timeline().raw.value("id").toString();
+    const auto canonical = m_timeline->timeline().document().idOr();
     const auto supplied = m_target->timelineId;
     if (!canonical.isEmpty() && supplied == canonical) return true;
     const auto isHex = [](QChar c) { return (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'f'); };
@@ -559,9 +534,7 @@ void GenerationController::lookup() {
 }
 void GenerationController::restoreClip(const QString& clipId) {
     if (!m_timeline || !m_target) return;
-    for (const auto& value : m_timeline->clipsJson()) {
-        if (value.toObject().value("id") == clipId) { setError("The clip already exists."); return; }
-    }
+    if (m_timeline->findClip(clipId)) { setError("The clip already exists."); return; }
     QJsonObject clip;
     if (m_job.value("clipId") == clipId) clip = m_job.value("clip").toObject();
     if (clip.isEmpty()) {
@@ -578,8 +551,7 @@ void GenerationController::restoreClip(const QString& clipId) {
 void GenerationController::submitWorkflow(const QString& clipId) {
     if (!m_timeline || !m_target || !ready() || busy() || m_resolving || m_worker) { setError("Wait for the current request."); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
-    QJsonObject clip;
-    for (const auto& value : m_timeline->clipsJson()) if (value.toObject().value("id") == clipId) { clip = value.toObject(); break; }
+    QJsonObject clip = clipJson(*m_timeline, clipId);
     const auto workflowId = clip.value("workflowId").toString();
     if (clip.isEmpty() || clipLocked(*m_timeline, clip) || workflowId.isEmpty()) { setError("Choose an unlocked workflow-bound clip."); return; }
     const auto target = *m_target; const auto model = m_timeline; const auto generation = model->documentGeneration();
@@ -592,7 +564,7 @@ void GenerationController::submitWorkflow(const QString& clipId) {
             if (!self) { return; }
             self->m_resolving = false;
             if (!model || self->m_timeline != model || model->documentGeneration() != generation) return;
-            QJsonObject current; for (const auto& value : model->clipsJson()) if (value.toObject().value("id") == clipId) { current = value.toObject(); break; }
+            const QJsonObject current = clipJson(*model, clipId);
             if (current != clip || clipLocked(*model, current)) { self->setError("The clip changed while loading its workflow."); return; }
             if (!result.ok()) { self->setError(result.describe()); return; }
             if (!self->m_target || !QDir().mkpath(self->m_target->backupDir)) { self->setError("Could not create generation recovery folder."); return; }
@@ -620,8 +592,7 @@ void GenerationController::submitWorkflow(const QString& clipId) {
 }
 void GenerationController::submitLineDelivery(const QString& clipId, const QVariantMap& options) {
     if (!m_timeline || !m_target || !ready() || busy() || m_resolving || m_worker) { setError("Wait for the current request."); return; }
-    QJsonObject clip;
-    for (const auto& value : m_timeline->clipsJson()) if (value.toObject().value("id") == clipId) { clip = value.toObject(); break; }
+    QJsonObject clip = clipJson(*m_timeline, clipId);
     const auto scriptId = clip.value("scriptId").toString(), lineId = clip.value("scriptLineId").toString();
     if (clip.isEmpty() || clipLocked(*m_timeline, clip) || clip.value("mediaType") != "audio" || scriptId.isEmpty() || lineId.isEmpty()) {
         setError("Choose an unlocked audio clip linked to a script line."); return;
@@ -637,8 +608,7 @@ void GenerationController::submitLineDelivery(const QString& clipId, const QVari
             if (!self) return;
             self->m_resolving = false;
             if (!model || self->m_timeline != model || model->documentGeneration() != generation) return;
-            QJsonObject current;
-            for (const auto& value : model->clipsJson()) if (value.toObject().value("id") == clipId) { current = value.toObject(); break; }
+            const QJsonObject current = clipJson(*model, clipId);
             if (current != clip) { self->setError("The clip changed while loading its script."); return; }
             if (!result.ok()) { self->setError(result.describe()); return; }
             const auto script = result.data.toObject(); const auto document = script.value("document").toObject();
@@ -673,8 +643,7 @@ void GenerationController::submitLineDelivery(const QString& clipId, const QVari
 void GenerationController::submitLineDeliveryContext(const QString& clipId, const QVariantMap& input) {
     if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a server timeline and wait for the current generation."); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
-    QJsonObject clip;
-    for (const auto& value : m_timeline->clipsJson()) if (value.toObject().value("id") == clipId) { clip = value.toObject(); break; }
+    QJsonObject clip = clipJson(*m_timeline, clipId);
     const auto context = QJsonObject::fromVariantMap(input);
     if (clip.isEmpty() || clipLocked(*m_timeline, clip) || clip.value("mediaType") != "audio" ||
         clip.value("scriptId").toString().isEmpty() || clip.value("scriptId") != context.value("scriptId") ||
@@ -735,8 +704,7 @@ void GenerationController::regenerateProductionPrepared(const QString& clipId, c
 void GenerationController::regenerateRequest(const QString& clipId, const QString& requestId, const QJsonObject& production) {
     if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a server timeline and wait for the current generation."); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
-    QJsonObject clip;
-    for (const auto& value : m_timeline->clipsJson()) if (value.toObject().value("id") == clipId) { clip = value.toObject(); break; }
+    QJsonObject clip = clipJson(*m_timeline, clipId);
     if (clip.isEmpty() || clipLocked(*m_timeline, clip)) { setError("Choose an unlocked clip on an unlocked track."); return; }
     const auto originalClip = clip;
     if (!production.isEmpty()) {
@@ -754,7 +722,7 @@ void GenerationController::regenerateRequest(const QString& clipId, const QStrin
     QJsonObject source;
     if (kind == "image-to-image" || kind == "image-to-video") {
         const auto sourceId = clip.value("sourceClipId").toString();
-        for (const auto& value : m_timeline->clipsJson()) if (value.toObject().value("id").toString() == sourceId) { source = value.toObject(); break; }
+        source = clipJson(*m_timeline, sourceId);
         if (source.isEmpty() || source.value("mediaType") != "image" || source.value("currentAssetId").toString().isEmpty()) {
             setError("Resolve the source image before generating."); return;
         }
@@ -765,9 +733,9 @@ void GenerationController::regenerateRequest(const QString& clipId, const QStrin
     if (!submissionLock.tryLock(0)) { setError("Another editor is starting a generation."); return; }
     if (activeRecoveryExists(*m_target)) { setError("A generation is already in progress for this timeline."); return; }
     if (QFile::exists(pendingPath(*m_target, requestId))) { setError("This generation request already exists."); return; }
-    for (const auto& value : m_timeline->clipsJson()) {
-        for (const auto& version : value.toObject().value("versions").toArray()) {
-            if (version.toObject().value("requestId").toString() == requestId) { setError("This generation request already exists."); return; }
+    for (const auto& row : m_timeline->timeline().clips) {
+        for (const auto& version : row.node.get().versions()) {
+            if (version.requestIdOr() == requestId) { setError("This generation request already exists."); return; }
         }
     }
     m_job = {{"requestId", requestId}, {"clipId", clipId}, {"operation", "regenerate"}, {"clip", originalClip}, {"mode", mode},
@@ -813,8 +781,7 @@ void GenerationController::regenerateRequest(const QString& clipId, const QStrin
 void GenerationController::submitExtension(const QString& clipId, const QVariantMap& model, const QVariantMap& options) {
     if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a server timeline and wait for the current generation."); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
-    QJsonObject clip;
-    for (const auto& value : m_timeline->clipsJson()) if (value.toObject().value("id") == clipId) { clip = value.toObject(); break; }
+    QJsonObject clip = clipJson(*m_timeline, clipId);
     if (clip.isEmpty() || clipLocked(*m_timeline, clip)) { setError("Choose an unlocked clip on an unlocked track."); return; }
     const auto requestId = id();
     const auto request = nt::ai::extensionRequest(m_target->timelineId, requestId, clip, QJsonObject::fromVariantMap(model), QJsonObject::fromVariantMap(options));
@@ -839,8 +806,7 @@ void GenerationController::submitExtension(const QString& clipId, const QVariant
 void GenerationController::submitImageToVideo(const QString& clipId, const QVariantMap& model, const QVariantMap& options) {
     if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a server timeline and wait for the current generation."); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
-    QJsonObject source;
-    for (const auto& value : m_timeline->clipsJson()) if (value.toObject().value("id") == clipId) { source = value.toObject(); break; }
+    QJsonObject source = clipJson(*m_timeline, clipId);
     if (source.isEmpty() || clipLocked(*m_timeline, source)) { setError("Choose an unlocked image clip."); return; }
     const auto targetId = nt::edit::newId();
     auto parameters = QJsonObject::fromVariantMap(options); parameters.insert("targetClipId", targetId);
@@ -888,10 +854,7 @@ void GenerationController::submitImageToVideo(const QString& clipId, const QVari
 void GenerationController::submitMediaEdit(const QString& clipId, const QVariantMap& options) {
     if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a server timeline and wait for the current generation."); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
-    QJsonObject clip;
-    for (const auto& value : m_timeline->clipsJson()) {
-        if (value.toObject().value("id") == clipId) { clip = value.toObject(); break; }
-    }
+    QJsonObject clip = clipJson(*m_timeline, clipId);
     if (clip.isEmpty() || clipLocked(*m_timeline, clip)) { setError("Choose an unlocked clip on an unlocked track."); return; }
     const auto request = nt::ai::mediaEditRequest(m_target->timelineId, clip, QJsonObject::fromVariantMap(options));
     if (!request.ok()) { setError(request.error); return; }
@@ -1056,7 +1019,7 @@ QJsonObject GenerationController::candidate(const QString& clipId, const QString
 }
 void GenerationController::renameTake(const QString& clipId, const QString& takeId, const QString& label) {
     if (!m_timeline) return;
-    auto clips = m_timeline->clipsJson();
+    auto clips = m_timeline->clipsJson();  // json-boundary: the take edits and commitEdit take the clip arrays
     for (int i = 0; i < clips.size(); ++i) {
         const auto clip = clips[i].toObject();
         if (clip.value("id") != clipId) continue;
@@ -1064,7 +1027,7 @@ void GenerationController::renameTake(const QString& clipId, const QString& take
         const auto result = nt::ai::renameTake(clip, takeId, label);
         if (!result.error.isEmpty()) { setError(result.error); return; }
         clips.replace(i, result.clip);
-        m_timeline->commitEdit("Rename take", m_timeline->clipsJson(), clips);
+        m_timeline->commitEdit("Rename take", m_timeline->clipsJson() /* json-boundary: commitEdit */, clips);
         emit changed(); return;
     }
 }
@@ -1076,7 +1039,7 @@ void GenerationController::deleteTake(const QString& clipId, const QString& take
         if (item.value("clipId") == clipId && item.value("id") == takeId) { selected = item; break; }
     }
     if (selected.isEmpty()) { setError("Take not found."); return; }
-    auto clips = m_timeline->clipsJson();
+    auto clips = m_timeline->clipsJson();  // json-boundary: the take edits and commitEdit take the clip arrays
     int clipIndex = -1;
     for (int i = 0; i < clips.size(); ++i) if (clips[i].toObject().value("id") == clipId) { clipIndex = i; break; }
     const bool recorded = selected.value("recorded").toBool();
@@ -1123,7 +1086,7 @@ void GenerationController::deleteTake(const QString& clipId, const QString& take
     }
     if (recorded) {
         clips.replace(clipIndex, result.clip);
-        m_timeline->commitEdit("Delete take", m_timeline->clipsJson(), clips);
+        m_timeline->commitEdit("Delete take", m_timeline->clipsJson() /* json-boundary: commitEdit */, clips);
     }
     stopPreview();
     m_previews.remove(clipId + ':' + takeId);
@@ -1149,8 +1112,7 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
         if (item.value("clipId") == clipId && item.value("id") == takeId) { generatedCandidate = true; break; }
     }
     if (take.isEmpty()) { setError("Candidate not found."); return; }
-    QJsonObject rawClip;
-    for (const auto& v : m_timeline->clipsJson()) if (v.toObject().value("id") == clipId) rawClip = v.toObject();
+    QJsonObject rawClip = clipJson(*m_timeline, clipId);
     if (rawClip.isEmpty()) { setError("The clip no longer exists."); return; }
     const auto model = m_timeline; const auto generation = m_timeline->documentGeneration();
     const auto target = *m_target; const auto assetId = take.value("assetId").toString();
@@ -1198,7 +1160,7 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
             }
             const QString path = QString::fromStdString(rawClip.value("mediaType").toString() == "audio" ? media.audioPath : media.mediaPath);
             if (!result.ok() || path.isEmpty() || !QFileInfo::exists(path)) { controller->setError("Candidate media could not be resolved."); return; }
-            auto clips = model->clipsJson();
+            auto clips = model->clipsJson();  // json-boundary: the take edits and commitEdit take the clip arrays
             for (int i = 0; i < clips.size(); ++i) {
                 auto clip = clips[i].toObject();
                 if (clip.value("id") != clipId) continue;
@@ -1271,10 +1233,10 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
                 for (const auto* field : {"inPointMs", "outPointMs", "speedMultiplier", "speedBaked", "timeRemap"}) {
                     if (previewClip.contains(field)) neutralClip.insert(field, previewClip.value(field));
                 }
-                const auto document = model->timeline().raw;
+                const auto& document = model->timeline().document();
                 const auto trackType = neutralClip.value("mediaType") == "audio" ? QStringLiteral("audio") : QStringLiteral("video");
                 QJsonObject previewDocument{{"id", "review"}, {"name", "Candidate review"},
-                    {"fps", document.value("fps")}, {"width", document.value("width")}, {"height", document.value("height")},
+                    {"fps", document.fpsOr()}, {"width", document.widthOr()}, {"height", document.heightOr()},
                     {"durationMs", neutralClip.value("durationMs")},
                     {"tracks", QJsonArray{QJsonObject{{"id", "reviewTrack"}, {"type", trackType}, {"index", 0}, {"visible", true}, {"muted", false}}}},
                     {"clips", QJsonArray{neutralClip}}};
@@ -1283,7 +1245,7 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
                     controller->m_previewClock->pause(); controller->m_previewClock->seek(0);
                     controller->m_previewTimeline->setTimeline(*parsed.timeline);
                     auto previewMedia = media;
-                    previewMedia.raw = neutralClip;
+                    previewMedia.node = nt::doc::clipNode(neutralClip);
                     controller->m_previewTimeline->registerMedia(previewMedia);
                     controller->m_previewClock->setDurationMs(previewClip.value("durationMs").toDouble());
                     controller->m_loadedPreviewKey = key;
@@ -1405,13 +1367,13 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
                         if (timing.isEmpty()) { controller->setError("Choose an extension timing mode."); return; }
                         clips.replace(i, clip);
                         QSet<QString> lockedTracks;
-                        for (const auto& entry : model->timeline().raw.value("tracks").toArray()) {
-                            const auto track = entry.toObject(); if (track.value("locked").toBool()) lockedTracks.insert(track.value("id").toString());
+                        for (const auto& track : model->timeline().document().tracks) {
+                            if (track.get().lockedOr()) lockedTracks.insert(track.get().idOr());
                         }
                         const auto extended = nt::ai::applyExtension(clips, extensionSnapshot.value("source").toObject(), version.value("id").toString(),
                             extensionSnapshot.value("direction").toString(), extensionSnapshot.value("addedSourceDurationMs").toDouble(), timing, lockedTracks);
                         if (!extended.ok()) { controller->setError(extended.error); return; }
-                        model->registerMedia(media); model->commitEdit("Apply extension", model->clipsJson(), extended.clips);
+                        model->registerMedia(media); model->commitEdit("Apply extension", model->clipsJson() /* json-boundary: commitEdit */, extended.clips);
                         emit controller->changed(); return;
                     }
                     const auto applied = nt::ai::applyTake(clip, version.value("id").toString());
@@ -1438,7 +1400,7 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
                     }
                     clips.replace(i, appliedClip);
                     model->registerMedia(media);
-                    model->commitEdit("Apply generated take", model->clipsJson(), clips);
+                    model->commitEdit("Apply generated take", model->clipsJson() /* json-boundary: commitEdit */, clips);
                 }
                 emit controller->changed(); return;
             }

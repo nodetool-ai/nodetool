@@ -37,6 +37,11 @@ enum class ParamKind {
     MarkerIds,
     EffectId,     // resolved in the effects of the track or clip before it, else the master's
     Number,
+    NullableNumber,
+    NullableObject,
+    NullableText,
+    Object,
+    Array,
     Boolean,
     Text,
     Choice,
@@ -52,7 +57,7 @@ struct Param {
     double min = -std::numeric_limits<double>::infinity();
     double max = std::numeric_limits<double>::infinity();
 };
-enum class Runs { Action, Edit };
+enum class Runs { Action, Edit, Query };
 // What must be true before the command can run: the reason it can't, or empty.
 using Need = std::function<QString(ClipGestureController&)>;
 struct Command {

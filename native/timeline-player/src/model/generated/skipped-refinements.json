@@ -1,0 +1,215 @@
+{
+  "source": "packages/protocol/src/api-schemas/timeline.ts",
+  "policy": "validation-only; server remains validator",
+  "count": 26,
+  "refinements": [
+    {
+      "path": "TimelineDocument.tracks[].instrument|1.zones[]",
+      "schemaName": "SamplerZone",
+      "defType": "object",
+      "kind": "refine",
+      "index": 1,
+      "client": "validateSamplerZones"
+    },
+    {
+      "path": "TimelineDocument.tracks[].instrument|1.zones[]",
+      "schemaName": "SamplerZone",
+      "defType": "object",
+      "kind": "refine",
+      "index": 2,
+      "client": "validateSamplerZones"
+    },
+    {
+      "path": "TimelineDocument.tracks[].instrument|1.zones[]",
+      "schemaName": "SamplerZone",
+      "defType": "object",
+      "kind": "refine",
+      "index": 3,
+      "client": "validateSamplerZones"
+    },
+    {
+      "path": "TimelineDocument.tracks[].instrument|1.zones[]",
+      "schemaName": "SamplerZone",
+      "defType": "object",
+      "kind": "refine",
+      "index": 4,
+      "client": "validateSamplerZones"
+    },
+    {
+      "path": "TimelineDocument.tracks[].stepTemplate.rows[]",
+      "schemaName": "StepRow",
+      "defType": "object",
+      "kind": "superRefine",
+      "index": 1,
+      "client": "validateStepPattern"
+    },
+    {
+      "path": "TimelineDocument.tracks[].stepTemplate.rows[].steps[].condition|1",
+      "schemaName": "(anon)",
+      "defType": "object",
+      "kind": "refine",
+      "index": 1,
+      "client": "validateStepPattern"
+    },
+    {
+      "path": "TimelineDocument.clips[]",
+      "schemaName": "TimelineClip",
+      "defType": "object",
+      "kind": "superRefine",
+      "index": 1,
+      "client": "validateClip"
+    },
+    {
+      "path": "TimelineDocument.clips[].versions[].productionSnapshot",
+      "schemaName": "ProductionGenerationSnapshot",
+      "defType": "object",
+      "kind": "superRefine",
+      "index": 1,
+      "client": "server-only: server writes production snapshots"
+    },
+    {
+      "path": "TimelineDocument.clips[].versions[].productionSnapshot.playableWindow",
+      "schemaName": "ProductionPlayableWindow",
+      "defType": "object",
+      "kind": "refine",
+      "index": 1,
+      "client": "server-only: server writes production snapshots"
+    },
+    {
+      "path": "TimelineDocument.clips[].versions[].productionSnapshot.sourceContext",
+      "schemaName": "(anon)",
+      "defType": "object",
+      "kind": "refine",
+      "index": 1,
+      "client": "server-only: server writes production snapshots"
+    },
+    {
+      "path": "TimelineDocument.clips[].versions[].productionResult",
+      "schemaName": "ProductionCandidateResult",
+      "defType": "object",
+      "kind": "superRefine",
+      "index": 1,
+      "client": "server-only: server writes production results"
+    },
+    {
+      "path": "TimelineDocument.clips[].effects[]|0|1.analysis",
+      "schemaName": "ClipStabilizeAnalysis",
+      "defType": "object",
+      "kind": "refine",
+      "index": 1,
+      "client": "server-only: server computes stabilize analysis"
+    },
+    {
+      "path": "TimelineDocument.clips[].effects[]|0|2.analysis",
+      "schemaName": "ClipDeflickerAnalysis",
+      "defType": "object",
+      "kind": "refine",
+      "index": 1,
+      "client": "server-only: server computes deflicker analysis"
+    },
+    {
+      "path": "TimelineDocument.clips[].effects[]|1.type",
+      "schemaName": "(anon)",
+      "defType": "string",
+      "kind": "refine",
+      "index": 1,
+      "client": "server-only: forward union dispatch excludes known effect types"
+    },
+    {
+      "path": "TimelineDocument.clips[].transitionIn|1.type",
+      "schemaName": "(anon)",
+      "defType": "string",
+      "kind": "refine",
+      "index": 1,
+      "client": "server-only: forward union dispatch excludes known transition types"
+    },
+    {
+      "path": "TimelineDocument.clips[].notes[]",
+      "schemaName": "MidiNote",
+      "defType": "object",
+      "kind": "superRefine",
+      "index": 1,
+      "client": "validateMidiNotes"
+    },
+    {
+      "path": "TimelineDocument.clips[].notes[].expression.pitch",
+      "schemaName": "(anon)",
+      "defType": "array",
+      "kind": "superRefine",
+      "index": 1,
+      "client": "validateMidiExpression"
+    },
+    {
+      "path": "TimelineDocument.clips[].notes[].expression.volume",
+      "schemaName": "(anon)",
+      "defType": "array",
+      "kind": "superRefine",
+      "index": 1,
+      "client": "validateMidiExpression"
+    },
+    {
+      "path": "TimelineDocument.clips[].notes[].expression.pan",
+      "schemaName": "(anon)",
+      "defType": "array",
+      "kind": "superRefine",
+      "index": 1,
+      "client": "validateMidiExpression"
+    },
+    {
+      "path": "TimelineDocument.clips[].notes[].expression.brightness",
+      "schemaName": "(anon)",
+      "defType": "array",
+      "kind": "superRefine",
+      "index": 1,
+      "client": "validateMidiExpression"
+    },
+    {
+      "path": "TimelineDocument.clips[].controllers",
+      "schemaName": "MidiControllerLanes",
+      "defType": "array",
+      "kind": "superRefine",
+      "index": 1,
+      "client": "validateMidiControllers"
+    },
+    {
+      "path": "TimelineDocument.clips[].controllers[]",
+      "schemaName": "MidiControllerLane",
+      "defType": "object",
+      "kind": "superRefine",
+      "index": 1,
+      "client": "validateMidiControllers"
+    },
+    {
+      "path": "TimelineDocument.setup.beats[].production",
+      "schemaName": "Production",
+      "defType": "object",
+      "kind": "superRefine",
+      "index": 1,
+      "client": "server-only: server writes production authoring"
+    },
+    {
+      "path": "TimelineDocument.setup.beats[].production.speech_binding",
+      "schemaName": "ProductionSpeechBinding",
+      "defType": "object",
+      "kind": "superRefine",
+      "index": 1,
+      "client": "server-only: server writes production authoring"
+    },
+    {
+      "path": "TimelineDocument.setup.beats[].production.protected_inputs[]",
+      "schemaName": "ProductionProtectedInput",
+      "defType": "object",
+      "kind": "superRefine",
+      "index": 1,
+      "client": "server-only: server writes production authoring"
+    },
+    {
+      "path": "TimelineDocument.setup.beats[].production.protected_inputs[].value",
+      "schemaName": "(anon)",
+      "defType": "string",
+      "kind": "refine",
+      "index": 1,
+      "client": "server-only: server writes production authoring"
+    }
+  ]
+}

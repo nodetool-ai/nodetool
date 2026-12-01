@@ -13,6 +13,9 @@ and its provisional milestone gates. [Audio I/O rules](audio-io/AGENTS.md) cover
 device layer that the realtime engine and the timeline player share. [Timeline player rules](timeline-player/AGENTS.md)
 cover the preview module that the timeline app and the node editor share.
 
+[Instrument library rules](instruments/AGENTS.md) cover the imported JUCE synths
+and their shared dependency and console tests.
+
 The memory and thread ownership rules below are non-negotiable. Code that
 breaks any of them has a bug, even when it compiles and its tests pass. If a
 requirement cannot be met cleanly, stop and explain the conflict instead of

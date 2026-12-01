@@ -40,7 +40,7 @@ QVariantMap tool(const QString& name, const QString& description, QVariantMap pr
 }
 TimelineChatHost::TimelineChatHost(TimelineModel& model, PlaybackClock& clock, QObject* parent)
     : QObject(parent), m_model(model), m_clock(clock) {
-    connect(&model, &TimelineModel::timelineChanged, this, &TimelineChatHost::contextChanged);
+    connect(&model, &TimelineModel::changed, this, &TimelineChatHost::contextChanged);
     connect(&model, &TimelineModel::markersChanged, this, &TimelineChatHost::contextChanged);
     connect(&model, &TimelineModel::documentReplaced, this, [this] { setSelection({}); });
 }
@@ -50,7 +50,7 @@ void TimelineChatHost::setSelection(const QStringList& ids) {
     emit contextChanged();
 }
 QVariantMap TimelineChatHost::context() const {
-    auto id = m_model.timeline().raw.value("id").toString();
+    auto id = m_model.timeline().document().idOr();
     if (id.isEmpty()) id = QStringLiteral("native-local:%1").arg(m_model.documentGeneration());
     return {{"timeline_id", id}, {"name", m_model.name()}, {"selected_clip_ids", m_selection}};
 }
@@ -73,7 +73,7 @@ QVariantMap TimelineChatHost::execute(const QString& name, const QVariantMap& ar
         return failure("The requested timeline is not open in this native editor.");
     }
     if (name == "ui_timeline_get_state") {
-        auto result = m_model.timeline().raw.toVariantMap();
+        auto result = m_model.documentObject().toVariantMap();  // json-boundary: the state reply carries the whole document
         result.insert("ok", true);
         result.insert("timeline_id", timelineId);
         result.insert("playheadMs", m_clock.currentTimeMs());
@@ -109,8 +109,7 @@ QVariantMap TimelineChatHost::execute(const QString& name, const QVariantMap& ar
         const auto after = nt::markers::add(before, {{"id", id}, {"timeMs", ms}, {"label", args.value("label").toString()},
                                                      {"note", args.value("note").toString()}, {"color", args.value("color").toString()},
                                                      {"durationMs", durationMs}, {"author", QStringLiteral("Assistant")}});
-        // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
-        m_model.undoStack()->push(new AddMarkerCommand(m_model, before, after));
+        m_model.pushCommand(std::make_unique<AddMarkerCommand>(m_model, before, after));
         for (const auto& marker : m_model.markers()) {
             if (marker.toMap().value("id").toString() == id) { return {{"ok", true}, {"marker", marker}}; }
         }

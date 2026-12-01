@@ -11,12 +11,8 @@ Column {
     property bool bypassed: false
     readonly property var controller: panel.controller
     readonly property string rowId: row.id
-    // Reads the document on edits only, so a seek touches no diamond.
-    // The text compares equal through a value preview, which keeps the lane's delegates and drags.
-    readonly property string docKey: { const revision = controller.revision; return JSON.stringify(controller.rowDocument(rowId)) }
-    readonly property var doc: JSON.parse(docKey)
-    readonly property var live: { const revision = controller.revision; if (doc.keyframed) { const playhead = controller.playheadMs; } return controller.rowLive(rowId) }
-    readonly property bool editable: !panel.locked && !bypassed && !doc.blocked
+    readonly property EffectControlRowState rowObject: controller.row(rowId)
+    readonly property bool editable: !panel.locked && !bypassed && !rowObject.blocked
     readonly property bool active: panel.activeRow === rowId
     property bool graphsOpen: false
     readonly property real laneCenterY: controls.height / 2
@@ -53,8 +49,8 @@ Column {
                 objectName: "effectControlsGraphs_" + root.rowId
                 Layout.preferredWidth: Ui.Metrics.iconLg
                 Layout.preferredHeight: Ui.Metrics.iconLg
-                opacity: root.doc.keyframed ? 1 : 0
-                enabled: root.doc.keyframed
+                opacity: root.rowObject.keyframed ? 1 : 0
+                enabled: root.rowObject.keyframed
                 iconName: root.graphsOpen ? "arrowDropDown" : "navigateNext"
                 accessibleName: (root.graphsOpen ? "Hide graphs of " : "Show graphs of ") + root.row.label
                 description: accessibleName
@@ -65,10 +61,10 @@ Column {
                 Layout.preferredWidth: Ui.Metrics.iconLg
                 Layout.preferredHeight: Ui.Metrics.iconLg
                 iconName: "timer"
-                active: root.doc.keyframed
+                active: root.rowObject.keyframed
                 enabled: root.editable && root.controller.playheadOnClip
-                label: root.doc.blocked ? "An animation on this clip drives " + root.row.label
-                    : !root.controller.playheadOnClip ? "Move the playhead onto the clip to animate" : (root.doc.keyframed ? "Stop animating " : "Animate ") + root.row.label
+                label: root.rowObject.blocked ? "An animation on this clip drives " + root.row.label
+                    : !root.controller.playheadOnClip ? "Move the playhead onto the clip to animate" : (root.rowObject.keyframed ? "Stop animating " : "Animate ") + root.row.label
                 onClicked: { root.selectRow(); root.controller.write({action: "stopwatch", row: root.rowId}) }
             }
             Ui.Text {
@@ -92,10 +88,10 @@ Column {
                     objectName: "effectControlsPrev_" + root.rowId
                     width: Ui.Metrics.iconLg
                     height: Ui.Metrics.iconLg
-                    opacity: root.doc.keyframed ? 1 : 0
+                    opacity: root.rowObject.keyframed ? 1 : 0
                     text: "‹"
                     label: "Previous keyframe"
-                    enabled: root.doc.keyframed && root.live.hasPrev
+                    enabled: root.rowObject.keyframed && root.rowObject.hasPrev
                     onClicked: { root.selectRow(); root.controller.step(root.rowId, -1) }
                 }
                 KeyframeButton {
@@ -103,10 +99,10 @@ Column {
                     width: Ui.Metrics.iconLg
                     height: Ui.Metrics.iconLg
                     text: "◆"
-                    label: root.live.here ? "Delete keyframe at playhead" : "Add keyframe at playhead"
-                    active: root.live.here
+                    label: root.rowObject.here ? "Delete keyframe at playhead" : "Add keyframe at playhead"
+                    active: root.rowObject.here
                     // As in Premiere, the navigator shows on an animated property only.
-                    opacity: root.doc.keyframed ? 1 : 0
+                    opacity: root.rowObject.keyframed ? 1 : 0
                     enabled: root.editable && root.controller.playheadOnClip
                     onClicked: { root.selectRow(); root.controller.write({action: "toggle", row: root.rowId}) }
                 }
@@ -114,10 +110,10 @@ Column {
                     objectName: "effectControlsNext_" + root.rowId
                     width: Ui.Metrics.iconLg
                     height: Ui.Metrics.iconLg
-                    opacity: root.doc.keyframed ? 1 : 0
+                    opacity: root.rowObject.keyframed ? 1 : 0
                     text: "›"
                     label: "Next keyframe"
-                    enabled: root.doc.keyframed && root.live.hasNext
+                    enabled: root.rowObject.keyframed && root.rowObject.hasNext
                     onClicked: { root.selectRow(); root.controller.step(root.rowId, 1) }
                 }
             }
@@ -134,13 +130,13 @@ Column {
                     required property int index
                     objectName: "effectControls_" + root.rowId + "_input_" + index
                     readonly property real displayScale: modelData.displayScale || 1
-                    value: ((root.live.values[index] || 0) * displayScale).toFixed(modelData.decimals)
+                    value: ((root.rowObject.live.values[index] || 0) * displayScale).toFixed(modelData.decimals)
                     unit: modelData.unit
                     minWidth: Ui.Metrics.touch * 1.45
                     quiet: true
                     quietColor: TimelineVisuals.editBlue
                     ariaLabel: modelData.label
-                    disabled: !root.editable || (root.doc.keyframed && !root.controller.playheadOnClip)
+                    disabled: !root.editable || (root.rowObject.keyframed && !root.controller.playheadOnClip)
                     scrub: ({step: modelData.step, min: modelData.min, max: modelData.max})
                     function payload(raw) { return {action: "input", row: root.rowId, input: index, value: Number(raw) / displayScale} }
                     function usable(raw) { return raw.trim() !== "" && Number.isFinite(Number(raw)) }
@@ -168,7 +164,7 @@ Column {
             width: root.panel.laneWidth
             height: parent.height
             clip: true
-            readonly property var times: root.doc.times
+            readonly property var times: root.rowObject.document.times
             Rectangle {
                 visible: lane.times.length > 1
                 x: root.panel.xOf(lane.times[0] || 0)
@@ -178,13 +174,13 @@ Column {
                 color: Ui.Theme.borderControl
             }
             Repeater {
-                model: lane.times
+                model: lane.times.length
                 delegate: EffectControlsDiamond {
-                    required property real modelData
+                    required property int index
                     panel: root.panel
                     rowId: root.rowId
                     rowLabel: root.row.label
-                    ms: modelData
+                    ms: index < lane.times.length ? lane.times[index] : 0
                     editable: root.editable
                     y: (lane.height - height) / 2
                     onActivated: root.selectRow()
@@ -194,7 +190,7 @@ Column {
     }
     Loader {
         objectName: "effectControlsGraphLoader_" + root.rowId
-        active: root.graphsOpen && root.doc.keyframed
+        active: root.graphsOpen && root.rowObject.keyframed
         visible: active
         width: root.width
         sourceComponent: EffectControlsGraph {

@@ -1,5 +1,6 @@
 #include "../../../tests/TestAssetCacheRoot.h"
 #include "ReframeEditing.h"
+#include "app/EditRegistry.h"
 #include "ReframeController.h"
 #include "preview/SceneEval.h"
 #include "app/PanelRegistry.h"
@@ -39,6 +40,13 @@ QJsonObject document() {
         .object();
 }
 } // namespace
+namespace {
+// Runs the typed edit on a JSON document, as a JSON caller does.
+QJsonObject editDocument(const QJsonObject& doc, const QString& action, const QJsonObject& payload) {
+    return nt::app::applyTypedToRaw(doc, [&](const nt::schema::Root& root) { return nt::reframe::editTyped(root, action, payload); });
+}
+}  // namespace
+
 class TestReframe : public QObject {
     Q_OBJECT
   private slots:
@@ -188,15 +196,15 @@ class TestReframe : public QObject {
         auto* frame = findItem(root, "previewFrame");
         QVERIFY(frame);
         QCOMPARE(overlay->size(), frame->size());
-        // A zoomed frame is far larger than the screen, and the handle's Canvas must not follow it.
+        // The handle stays small when the preview frame is zoomed beyond the screen.
         auto* monitorState = object->findChild<QObject*>("monitorViewState");
         QVERIFY(monitorState);
         QVERIFY(QMetaObject::invokeMethod(monitorState, "setZoomPercent", Q_ARG(double, 1600)));
-        auto* handleCanvas = findItem(overlay, "reframeHandleCanvas");
-        QVERIFY(handleCanvas);
+        auto* handleItem = findItem(overlay, "reframeFocusHandle");
+        QVERIFY(handleItem);
         QTRY_COMPARE(overlay->size(), frame->size());
         QVERIFY(frame->width() > root->width());
-        QVERIFY2(handleCanvas->width() <= root->width() && handleCanvas->height() <= root->height(), "The Canvas allocated the zoomed frame");
+        QVERIFY2(handleItem->width() <= root->width() && handleItem->height() <= root->height(), "The handle allocated the zoomed frame");
         QVERIFY(QMetaObject::invokeMethod(monitorState, "setFit"));
         QTRY_COMPARE(overlay->size(), frame->size());
         const auto geometry = QJsonObject::fromVariantMap(qmlMap(overlay->property("geometry")));
@@ -210,7 +218,7 @@ class TestReframe : public QObject {
         const auto displayed = qmlMap(overlay->property("displayed"));
         QVERIFY(std::abs(displayed["x"].toDouble() - expected["x"].toDouble()) < .01);
         QVERIFY(std::abs(displayed["y"].toDouble() - expected["y"].toDouble()) < .01);
-        QSignalSpy changes(&model, &TimelineModel::clipsChanged);
+        QSignalSpy changes(&model, &TimelineModel::changed);
         clock.seek(400);
         QCOMPARE(changes.count(), 0);
         gestures->setSelection({});
@@ -290,7 +298,7 @@ class TestReframe : public QObject {
         QVERIFY(add);
         QVERIFY(!add->isEnabled());
         QVERIFY(object->setProperty("focusX", .8));
-        QSignalSpy changes(&model, &TimelineModel::clipsChanged);
+        QSignalSpy changes(&model, &TimelineModel::changed);
         clock.seek(300);
         QCOMPARE(changes.count(), 0);
         QVERIFY(add->isEnabled());
@@ -310,6 +318,7 @@ class TestReframe : public QObject {
         auto parsed = nt::parseTimelineJson(QJsonDocument(document()).toJson());
         QVERIFY(parsed.timeline);
         model.setTimeline(std::move(*parsed.timeline));
+        const auto loadedClips = model.clipsJson();
         ReframeController controller;
         controller.setModel(&model);
         QQmlEngine engine;
@@ -348,7 +357,7 @@ class TestReframe : public QObject {
         model.undoStack()->undo();
         model.undoStack()->undo();
         model.undoStack()->undo();
-        QCOMPARE(model.clipsJson(), document().value("clips").toArray());
+        QCOMPARE(model.clipsJson(), loadedClips);
     }
     void gestureAndUndo() {
         TimelineModel model;
@@ -393,17 +402,17 @@ class TestReframe : public QObject {
             clip.insert("locked", true);
             clips[0] = clip;
             doc.insert("clips", clips);
-            QCOMPARE(nt::reframe::edit(doc, action, payload), doc);
+            QCOMPARE(editDocument(doc, action, payload), doc);
             doc = document();
             auto tracks = doc.value("tracks").toArray();
             auto track = tracks[0].toObject();
             track.insert("locked", true);
             tracks[0] = track;
             doc.insert("tracks", tracks);
-            QCOMPARE(nt::reframe::edit(doc, action, payload), doc);
+            QCOMPARE(editDocument(doc, action, payload), doc);
             auto unknown = payload;
             unknown.insert("clipId", "missing");
-            QCOMPARE(nt::reframe::edit(document(), action, unknown), document());
+            QCOMPARE(editDocument(document(), action, unknown), document());
         }
     }
     void subjectMode() {
@@ -421,10 +430,10 @@ class TestReframe : public QObject {
         model.undoStack()->undo();
         model.undoStack()->undo();
         QCOMPARE(model.documentJson(), before);
-        auto next = nt::reframe::edit(doc, "setClipReframeSubject",
+        auto next = editDocument(doc, "setClipReframeSubject",
                                       {{"clipId", "c"}, {"mode", "track"}, {"trackId", "subject"}});
         QCOMPARE(next["clips"].toArray()[0].toObject()["reframe"].toObject()["trackId"].toString(), QString("subject"));
-        next = nt::reframe::edit(next, "setClipReframeSubject", {{"clipId", "c"}, {"mode", "center"}});
+        next = editDocument(next, "setClipReframeSubject", {{"clipId", "c"}, {"mode", "center"}});
         QVERIFY(!next["clips"].toArray()[0].toObject()["reframe"].toObject().contains("trackId"));
         QCOMPARE(next["clips"].toArray()[0].toObject()["reframe"].toObject()["mode"].toString(), QString("center"));
     }
@@ -475,19 +484,20 @@ class TestReframe : public QObject {
                  (QJsonObject{{"x", 10}, {"y", 4}, {"width", 71}, {"height", 79}}));
         QCOMPARE(nt::reframe::cropMax(crop, "left"), .75);
         auto doc = document();
-        auto next = nt::reframe::edit(doc, "setClipCropEdge", {{"clipId", "c"}, {"edge", "left"}, {"value", .2}});
+        auto next = editDocument(doc, "setClipCropEdge", {{"clipId", "c"}, {"edge", "left"}, {"value", .2}});
         QCOMPARE(next["clips"].toArray()[0].toObject()["crop"].toObject()["left"].toDouble(), .2);
-        next = nt::reframe::edit(next, "setClipCropEdge", {{"clipId", "c"}, {"edge", "right"}, {"value", .8}});
+        next = editDocument(next, "setClipCropEdge", {{"clipId", "c"}, {"edge", "right"}, {"value", .8}});
         QVERIFY(!next["clips"].toArray()[0].toObject().contains("crop"));
         QCOMPARE(next, doc);
         TimelineModel model;
         auto parsed = nt::parseTimelineJson(QJsonDocument(doc).toJson());
         QVERIFY(parsed.timeline);
         model.setTimeline(std::move(*parsed.timeline));
+        const auto loadedClips = model.clipsJson();
         QVERIFY(model.applyEdit("setClipCropEdge", {{"clipId", "c"}, {"edge", "top"}, {"value", .3}}));
         QCOMPARE(model.undoStack()->count(), 1);
         model.undoStack()->undo();
-        QCOMPARE(model.clipsJson(), doc["clips"].toArray());
+        QCOMPARE(model.clipsJson(), loadedClips);
     }
     void dragUsesTransientPreviewUntilCommit() {
         TimelineModel model;
@@ -499,8 +509,8 @@ class TestReframe : public QObject {
         QVERIFY(!controller.hasReframe({}));
         QVERIFY(!controller.hasReframe({"c"}));
         QVERIFY(!controller.hasReframe({"c", "other"}));
-        QSignalSpy clipsChanged(&model, &TimelineModel::clipsChanged);
-        QSignalSpy timelineChanged(&model, &TimelineModel::timelineChanged);
+        QSignalSpy clipsChanged(&model, &TimelineModel::changed);
+        QSignalSpy timelineChanged(&model, &TimelineModel::changed);
         QSignalSpy previewChanged(&model, &TimelineModel::previewChanged);
         QSignalSpy docChanged(&controller, &ReframeController::documentChanged);
 

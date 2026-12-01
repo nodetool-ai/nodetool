@@ -1,5 +1,6 @@
 // Behaviour ported from FilmCraft (https://github.com/storytold/filmcraft), MIT OR Apache-2.0.
 #include "FrameHold.h"
+#include "edit/StructureEdits.h"
 #include "edit/clipboard/RawDocument.h"
 #include "scene/TimeRemap.h"
 #include "edit/targeting/TargetingEdits.h"
@@ -12,72 +13,6 @@ namespace {
 using namespace nt::edit;
 const QString curveError = "Clear the time remap on this clip first.";
 const QString targetError = "Place the playhead over a video clip.";
-QJsonObject holdRemap(double sourceMs) {
-    return {{"keyframes", QJsonArray{QJsonObject{{"t", 0}, {"sourceMs", sourceMs}},
-                                     QJsonObject{{"t", 1}, {"sourceMs", sourceMs}}}}};
-}
-bool hasRemap(const QJsonObject& clip) {
-    return !clip.value("timeRemap").toObject().value("keyframes").toArray().isEmpty();
-}
-// A hold's duration no longer follows its source, so a window that was implicit must be written down first.
-void writeSourceWindow(QJsonObject& clip) {
-    const double in = clip.value("inPointMs").toDouble();
-    clip.insert("inPointMs", in);
-    clip.insert("outPointMs", clip.value("outPointMs").toDouble(in + clipDurationMs(clip) * sourceRate(clip)));
-}
-bool spans(const QJsonObject& clip, double atMs) {
-    return std::isfinite(atMs) && clipStartMs(clip) <= atMs && atMs < clipEndMs(clip);
-}
-QString validate(const EditDoc& doc, const QJsonObject& clip, bool split) {
-    if (clip.value("mediaType") != "video") { return targetError; }
-    if (!editableUserTargets(doc, {clipId(clip)}, split, false).contains(clipId(clip))) {
-        return "Unlock the clip and its track before adding a frame hold.";
-    }
-    if (split && hasRemap(clip) && !isHold(clip)) { return curveError; }
-    return {};
-}
-bool sourceAnchored(const QJsonObject& animation) {
-    const auto custom = animation.value("custom").toObject();
-    return animation.value("preset").toString() == u"custom" && custom.value("timeBase").toString() == u"source" &&
-           !custom.value("curves").toArray().isEmpty();
-}
-// `piece` is the right half of `original`, whose source curves were cut at the split. Its own animations keep their ids.
-void restoreSourceCurves(QJsonObject& piece, const QJsonObject& original, double fromMs) {
-    if (!original.value("animations").isArray() || !piece.value("animations").isArray()) { return; }
-    const double in = original.value("inPointMs").toDouble();
-    const double out = original.value("outPointMs").toDouble(in + clipDurationMs(original) * sourceRate(original));
-    const auto whole = sourceAnimationsForWindow(original.value("animations").toArray(), fromMs, out, clipDurationMs(piece));
-    QList<QJsonObject> curves;
-    for (const auto& value : whole) {
-        if (sourceAnchored(value.toObject())) { curves.append(value.toObject()); }
-    }
-    auto own = piece.value("animations").toArray();
-    qsizetype next = 0;
-    for (qsizetype i = 0; i < own.size() && next < curves.size(); ++i) {
-        auto animation = own[i].toObject();
-        if (!sourceAnchored(animation)) { continue; }
-        auto restored = curves[next++];
-        restored.insert("id", animation.value("id"));
-        own[i] = restored;
-    }
-    piece.insert("animations", own);
-}
-struct Split {
-    ClipList clips;
-    std::map<QString, QString> rightIds;
-};
-Split splitAt(const EditDoc& doc, const QStringList& ids, double atMs) {
-    Split result{splitSelectedAtPlayhead(doc, atMs, ids).clips, {}};
-    size_t index = 0;
-    for (const auto& original : doc.clips) {
-        if (clipId(result.clips[index]) == clipId(original)) { ++index; }
-        else {
-            result.rightIds.emplace(clipId(original), clipId(result.clips[index + 1]));
-            index += 2;
-        }
-    }
-    return result;
-}
 }
 bool isHold(const QJsonObject& clip) { return nt::edit::isHoldRemap(clip); }
 double sourceMsAt(const QJsonObject& clip, double requestedMs) {
@@ -94,166 +29,357 @@ double sourceMsAt(const QJsonObject& clip, double requestedMs) {
     }
     return std::max(0.0, clip.value("inPointMs").toDouble() + (timelineMs - clipStartMs(clip)) * sourceRate(clip));
 }
-Result addFrameHold(const QJsonObject& raw, const QStringList& ids, double atMs) {
-    const auto doc = structure::editDocument(raw);
+
+namespace {
+namespace st = nt::edit::structural;
+using Clip = st::Clip;
+const QString unlockError = "Unlock the clip and its track before adding a frame hold.";
+const QString splitError = "This clip and its linked clips could not be split here.";
+
+// sourceMsAt on a typed clip: the stepped clock, then the time remap, else the source rate.
+double sourceMsOf(const Clip& clip, double requestedMs) {
+    double timelineMs = requestedMs;
+    const double steppedFps = clip.steppedTime() ? clip.steppedTime()->get().fpsOr(0) : clip.extras.value(u"steppedTime").toObject().value(u"fps").toDouble();
+    const double start = clip.startMsOr();
+    if (std::isfinite(steppedFps) && steppedFps > 0) {
+        const double step = 1000 / steppedFps;
+        timelineMs = start + std::floor((requestedMs - start) / step) * step;
+    }
+    // parseTimeRemap reads any remap object, also one with no keyframes.
+    if (clip.timeRemap()) {
+        std::vector<TimeRemapKeyframe> keyframes;
+        for (const auto& frame : clip.timeRemap()->get().keyframes) {
+            keyframes.push_back({frame.tOr(0), frame.sourceMsOr(0), frame.easingOr().toStdString()});
+        }
+        const double duration = clip.durationMsOr();
+        const double t = duration > 0 ? (timelineMs - start) / duration : 0;
+        if (const auto source = nt::speed::evaluateTimeRemapMs(keyframes, t)) { return std::max(0.0, *source); }
+    }
+    return std::max(0.0, clip.inPointMsOr(0) + (timelineMs - start) * sourceRate(clip));
+}
+
+// holdRemap on typed rows: two keys that hold one source time.
+nt::schema::Box<nt::schema::ClipTimeRemap> holdRemapBox(double sourceMs) {
+    nt::schema::ClipTimeRemap remap;
+    for (const double t : {0.0, 1.0}) {
+        nt::schema::ClipTimeRemapKeyframesItem key;
+        key.t = t;
+        key.sourceMs = sourceMs;
+        remap.keyframes = std::move(remap.keyframes).push_back(std::move(key));
+    }
+    return nt::schema::Box<nt::schema::ClipTimeRemap>(std::move(remap));
+}
+
+void setHold(Clip& clip, double sourceMs) {
+    clip.editCold([&](auto& cold) { cold.timeRemap = holdRemapBox(sourceMs); });
+    nt::schema::dropExtrasKey(clip.extras, QStringLiteral("timeRemap"));
+}
+
+void clearRemap(Clip& clip) {
+    if (clip.timeRemap()) { clip.editCold([](auto& cold) { cold.timeRemap.reset(); }); }
+    nt::schema::dropExtrasKey(clip.extras, QStringLiteral("timeRemap"));
+}
+
+void writeWindow(Clip& clip) {
+    const double in = clipInPointMs(clip);
+    const double out = clipOutPointMs(clip);
+    setClipInPointMs(clip, in);
+    setClipOutPointMs(clip, out);
+}
+
+bool spansAt(const Clip& clip, double atMs) {
+    return std::isfinite(atMs) && clip.startMsOr() <= atMs && atMs < clipEndMs(clip);
+}
+
+bool isVideo(const Clip& clip) { return clip.mediaTypeOr() == u"video"; }
+
+bool anchored(const nt::schema::ClipAnimation& animation) {
+    return animation.presetOr() == u"custom" && animation.custom &&
+           animation.custom->get().timeBase == nt::schema::CustomClipAnimationTimeBase::Source &&
+           !animation.custom->get().curves.empty();
+}
+
+void restoreCurves(Clip& piece, const Clip& original, double fromMs) {
+    if (!original.animations || !piece.animations) { return; }
+    const double out = clipOutPointMs(original);
+    const auto whole = resliceSourceAnimations(*original.animations, fromMs, out, piece.durationMsOr());
+    std::vector<nt::schema::ClipAnimation> curves;
+    for (const auto& animation : whole) {
+        if (anchored(animation)) { curves.push_back(animation); }
+    }
+    nt::schema::List<nt::schema::ClipAnimation> own;
+    std::size_t next = 0;
+    for (const auto& animation : *piece.animations) {
+        if (anchored(animation) && next < curves.size()) {
+            own = std::move(own).push_back(curves[next++].withId(animation.id));
+        } else {
+            own = std::move(own).push_back(animation);
+        }
+    }
+    piece.animations = std::move(own);
+}
+
+struct SplitOutcome {
+    st::Work work;
+    std::map<QString, QString> rightIds;
+};
+
+// splitSelectedAtPlayhead: the selected clips split at `atMs`, and each right half by its original.
+SplitOutcome splitAtTyped(const nt::schema::Root& root, const DocIndex& index, const QStringList& ids, double atMs) {
+    const IdSet selected(ids.begin(), ids.end());
+    QStringList requested;
+    for (std::size_t i = 0; i < index.clipCount(); ++i) {
+        const auto& c = index.clipAt(i);
+        const bool wanted = !selected.empty() ? selected.count(c.id) > 0 : !index.lockedTrackIds().count(c.trackIdOr());
+        if (wanted && atMs > c.startMsOr() && atMs < clipEndMs(c)) { requested.append(c.id); }
+    }
+    const IdSet targets = index.editableTargets(IdSet(requested.begin(), requested.end()), true, false);
+    QStringList targetList;
+    for (const auto& id : requested) {
+        if (targets.count(id)) { targetList.append(id); }
+    }
+    SplitOutcome result;
+    result.work = st::splitClipsLinkAware(st::workOf(root), atMs, targetList, st::mediaOwnerIds(*root),
+                                          st::tempoBpm(*root), QStringLiteral("shorten"), st::tempoOffsetMs(*root));
+    std::size_t at = 0;
+    for (std::size_t i = 0; i < index.clipCount() && at < result.work.size(); ++i) {
+        if (result.work[at]->id == index.clipAt(i).id) {
+            ++at;
+        } else if (at + 1 < result.work.size()) {
+            result.rightIds.emplace(index.clipAt(i).id, result.work[at + 1]->id);
+            at += 2;
+        }
+    }
+    return result;
+}
+
+TypedResult failure(const QString& error, bool unchanged = false) { return {{}, {}, error, unchanged}; }
+
+// rippleFrozenTrackIds of the app's targeting state.
+IdSet frozenOf(const DocIndex& index, const IdSet& edited) {
+    const auto& state = nt::targeting::TrackTargeting::current().state();
+    IdSet result;
+    for (const auto& track : index.doc().tracks) {
+        const auto id = track->idOr();
+        if (track->lockedOr() || (state.syncLockOffTrackIds.contains(id) && !edited.contains(id))) { result.insert(id); }
+    }
+    return result;
+}
+}  // namespace
+
+TypedResult addFrameHoldTyped(const nt::schema::Root& root, const QStringList& ids, double atMs) {
+    if (!root) { return failure({}); }
+    const DocIndex index(root);
     std::map<QString, double> sources;
     QStringList selected;
     for (const auto& id : ids) {
-        const int index = doc.indexOf(id);
-        if (index < 0) { continue; }
-        const auto& clip = doc.clips[static_cast<size_t>(index)];
-        if (!spans(clip, atMs) || clip.value("mediaType") != "video") { continue; }
-        if (hasRemap(clip) && !isHold(clip)) { return {raw, {}, curveError}; }
-        if (sources.emplace(id, sourceMsAt(clip, atMs)).second) { selected.append(id); }
+        const auto* clip = index.clip(id);
+        if (!clip) { continue; }
+        if (!spansAt(*clip, atMs) || !isVideo(*clip)) { continue; }
+        if (hasTimeRemap(*clip) && !isHoldRemap(*clip)) { return failure(curveError); }
+        if (sources.emplace(id, sourceMsOf(*clip, atMs)).second) { selected.append(id); }
     }
-    if (selected.isEmpty()) { return {raw, {}, targetError}; }
-    if (editableUserTargets(doc, IdSet(selected.begin(), selected.end()), true, false).size() != sources.size()) {
-        return {raw, {}, "Unlock the clip and its track before adding a frame hold."};
+    if (selected.isEmpty()) { return failure(targetError); }
+    if (index.editableTargets(IdSet(selected.begin(), selected.end()), true, false).size() != sources.size()) {
+        return failure(unlockError);
     }
-    auto split = splitAt(doc, selected, atMs);
+    auto split = splitAtTyped(root, index, selected, atMs);
     QStringList heldIds;
     std::map<QString, double> heldSources;
     for (const auto& id : selected) {
-        const auto& original = doc.clips[static_cast<size_t>(doc.indexOf(id))];
+        const auto& original = *index.clip(id);
         const auto found = split.rightIds.find(id);
-        if (clipStartMs(original) < atMs && found == split.rightIds.end()) {
-            return {raw, {}, "This clip and its linked clips could not be split here."};
+        if (original.startMsOr() < atMs && found == split.rightIds.end()) {
+            return failure("This clip and its linked clips could not be split here.");
         }
         const auto target = found == split.rightIds.end() ? id : found->second;
         heldSources.emplace(target, sources.at(id));
         heldIds.append(target);
         // A stepped clip holds a frame from before the cut, so the piece needs the curve from there.
-        if (found != split.rightIds.end() && sources.at(id) < original.value("inPointMs").toDouble() + (atMs - clipStartMs(original)) * sourceRate(original)) {
-            for (auto& clip : split.clips) {
-                if (clipId(clip) == target) { restoreSourceCurves(clip, original, sources.at(id)); }
+        if (found != split.rightIds.end() &&
+            sources.at(id) < clipInPointMs(original) + (atMs - original.startMsOr()) * sourceRate(original)) {
+            for (auto& box : split.work) {
+                if (box->id != target) { continue; }
+                auto piece = box.get();
+                restoreCurves(piece, original, sources.at(id));
+                box = st::ClipBox(std::move(piece));
             }
         }
     }
-    for (auto& clip : split.clips) {
-        if (const auto source = heldSources.find(clipId(clip)); source != heldSources.end()) {
-            writeSourceWindow(clip);
-            clip.insert("timeRemap", holdRemap(source->second));
-        }
+    for (auto& box : split.work) {
+        const auto source = heldSources.find(box->id);
+        if (source == heldSources.end()) { continue; }
+        auto clip = box.get();
+        writeWindow(clip);
+        setHold(clip, source->second);
+        box = st::ClipBox(std::move(clip));
     }
-    return {structure::withClips(raw, split.clips), heldIds, {}};
+    return {st::rootOf(root, split.work), heldIds, {}};
 }
-Result insertFrameHoldSegment(const QJsonObject& raw, const QString& id, double atMs, double durationMs) {
-    if (!std::isfinite(durationMs) || durationMs <= 0) { return {raw, {}, "Enter a positive duration for the frame hold."}; }
-    auto doc = structure::editDocument(raw);
-    const int index = doc.indexOf(id);
-    if (index < 0 || !spans(doc.clips[static_cast<size_t>(index)], atMs)) { return {raw, {}, targetError}; }
-    const auto original = doc.clips[static_cast<size_t>(index)];
-    const auto error = validate(doc, original, true);
-    if (!error.isEmpty()) { return {raw, {}, error}; }
-    const double fps = raw.value("fps").toDouble(30);
+
+TypedResult insertFrameHoldSegmentTyped(const nt::schema::Root& root, const QString& id, double atMs, double durationMs) {
+    if (!root) { return failure({}); }
+    if (!std::isfinite(durationMs) || durationMs <= 0) { return failure("Enter a positive duration for the frame hold."); }
+    const DocIndex index(root);
+    const auto* found = index.clip(id);
+    if (!found || !spansAt(*found, atMs)) { return failure(targetError); }
+    const Clip original = *found;
+    if (!isVideo(original)) { return failure(targetError); }
+    if (!index.editable(id, true, false)) { return failure(unlockError); }
+    if (hasTimeRemap(original) && !isHoldRemap(original)) { return failure(curveError); }
+    const double fps = root->fpsOr(30);
     const double duration = std::max(durationMs, 1000.0 / (std::isfinite(fps) && fps > 0 ? fps : 30));
-    const double source = sourceMsAt(original, atMs);
-    auto split = splitAt(doc, {id}, atMs);
-    if (atMs > clipStartMs(original) && !split.rightIds.contains(id)) {
-        return {raw, {}, "This clip and its linked clips could not be split here."};
-    }
+    const double source = sourceMsOf(original, atMs);
+    auto split = splitAtTyped(root, index, {id}, atMs);
+    if (atMs > original.startMsOr() && !split.rightIds.contains(id)) { return failure(splitError); }
+    const auto owners = st::mediaOwnerIds(*root);
     // At the video's first frame nothing splits, so linked audio that started earlier must be cut here.
     // Its tail stays linked to the video, and the head stays in place as a clip of its own.
-    if (atMs == clipStartMs(original) && !clipLinkId(original).isEmpty()) {
-        ClipList cut;
-        for (const auto& clip : split.clips) {
-            if (clipId(clip) == id || clipLinkId(clip) != clipLinkId(original) || !(clipStartMs(clip) < atMs && atMs < clipEndMs(clip))) {
-                cut.push_back(clip);
+    if (atMs == original.startMsOr() && !clipLinkId(original).isEmpty()) {
+        st::Work cut;
+        for (const auto& box : split.work) {
+            const auto& clip = box.get();
+            if (clip.id == id || clipLinkId(clip) != clipLinkId(original) || !(clip.startMsOr() < atMs && atMs < clipEndMs(clip))) {
+                cut.push_back(box);
                 continue;
             }
             // Its media tracks name this clip by id, and a split gives it new ids (the same refusal as an ordinary split).
-            if (doc.clipsWithMediaTracks.count(clipId(clip))) {
-                return {raw, {}, "A linked clip with motion tracking spans this point. Remove the tracking or choose another position."};
+            if (owners.count(clip.id)) {
+                return failure("A linked clip with motion tracking spans this point. Remove the tracking or choose another position.");
             }
             try {
-                auto [head, tail] = splitClip(clip, atMs);
-                head.remove("linkId");
-                cut.push_back(head);
-                cut.push_back(tail);
-            } catch (const OpError&) { return {raw, {}, "This clip and its linked clips could not be split here."}; }
+                auto [head, tail] = st::splitClip(clip, atMs);
+                cut.emplace_back(st::withoutLinkId(std::move(head)));
+                cut.emplace_back(std::move(tail));
+            } catch (const OpError&) { return failure(splitError); }
         }
-        split.clips = std::move(cut);
+        split.work = std::move(cut);
     }
-    auto segment = original;
-    const auto newId = nt::edit::newId();
-    segment.insert("id", newId); segment.insert("startMs", atMs); segment.insert("durationMs", duration);
-    const double originalIn = original.value("inPointMs").toDouble();
-    const double originalOut = original.value("outPointMs").toDouble(originalIn + clipDurationMs(original) * sourceRate(original));
+    const auto segmentId = nt::edit::newId();
+    const double originalIn = clipInPointMs(original);
+    const double originalOut = clipOutPointMs(original);
     // A hold may show a frame outside the clip's source window. The window stays valid, and it is what Disable plays.
     const bool inside = source < originalOut;
-    segment.insert("inPointMs", inside ? source : originalIn);
-    segment.insert("outPointMs", inside ? std::min(source + duration * sourceRate(original), originalOut) : originalOut);
-    segment.insert("timeRemap", holdRemap(source));
+    // The segment is a copy of the clip without its link, captions, animations, curves, transitions and fades.
+    auto segment = original.withId(segmentId).withStartMs(atMs).withDurationMs(duration);
+    setClipInPointMs(segment, inside ? source : originalIn);
+    setClipOutPointMs(segment, inside ? std::min(source + duration * sourceRate(original), originalOut) : originalOut);
+    setHold(segment, source);
+    segment.animations.reset();
+    segment.paramCurves.reset();
+    segment.fadeInMs.reset();
+    segment.fadeOutMs.reset();
+    segment.editCold([](auto& cold) {
+        cold.linkId.reset();
+        cold.caption.reset();
+        cold.transitionIn.reset();
+        cold.fadeInShape.reset();
+        cold.fadeOutShape.reset();
+    });
     for (const auto* key : {"linkId", "caption", "animations", "paramCurves", "transitionIn", "transitionOut", "transitions",
                             "fadeInMs", "fadeOutMs", "fadeInShape", "fadeOutShape", "markers"}) {
-        segment.remove(key);
+        nt::schema::dropExtrasKey(segment.extras, QLatin1String(key));
     }
-    doc.clips = std::move(split.clips);
-    doc.clips.push_back(segment);
-    const auto unresolved = doc.clips;
-    const auto& state = nt::targeting::TrackTargeting::current().state();
+    auto work = split.work;
+    work.emplace_back(segment);
+    const auto unresolved = work;
+    const auto current = st::materialize(root, work);
+    const DocIndex currentIndex(current);
     const QString blocked = "A locked or linked clip is in the way. Unlock it or choose another position.";
-    try { doc.clips = nt::targeting::resolveDropAction(doc, state, {newId}, "insert"); }
-    catch (const OpError&) { return {raw, {}, blocked}; }
-    if (doc.clips == unresolved) {
-        const auto frozen = nt::targeting::rippleFrozenTrackIds(doc, state, {clipTrackId(segment)});
-        const auto locked = lockedUserTargetIds(doc);
-        for (const auto& c : doc.clips) {
-            if (clipId(c) != newId && clipStartMs(c) >= atMs && !frozen.contains(clipTrackId(c)) &&
-                !locked.contains(clipId(c))) { return {raw, {}, blocked}; }
+    {
+        const auto locked = currentIndex.lockedTargetIds();
+        IdSet moved;
+        if (!locked.count(segmentId)) { moved.insert(segmentId); }
+        if (!moved.empty()) {
+            RippleOptions options;
+            options.lockedTrackIds = frozenOf(currentIndex, {segment.trackIdOr()});
+            options.lockedClipIds = locked;
+            options.bpm = st::tempoBpm(*root);
+            options.gridOffsetMs = st::tempoOffsetMs(*root);
+            try {
+                auto resolved = st::resolveDrop(current, work, moved, QStringLiteral("insert"), options);
+                IdSet kept;
+                for (const auto& box : resolved) { kept.insert(box->id); }
+                bool ownersKept = true;
+                for (const auto& box : work) {
+                    if (owners.count(box->id) && !kept.count(box->id)) { ownersKept = false; }
+                }
+                if (ownersKept) { work = std::move(resolved); }
+            } catch (const OpError&) { return failure(blocked); }
         }
     }
-    for (const auto& c : doc.clips) {
-        if (clipId(c) != newId && clipTrackId(c) == clipTrackId(segment) &&
-            clipStartMs(c) < atMs + duration && atMs < clipEndMs(c)) { return {raw, {}, blocked}; }
+    const auto sameWork = [&](const st::Work& a, const st::Work& b) {
+        if (a.size() != b.size()) { return false; }
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            if (!(a[i].get() == b[i].get())) { return false; }
+        }
+        return true;
+    };
+    const auto resolvedRoot = st::materialize(root, work);
+    const DocIndex resolvedIndex(resolvedRoot);
+    if (sameWork(work, unresolved)) {
+        const auto frozen = frozenOf(resolvedIndex, {segment.trackIdOr()});
+        const auto locked = resolvedIndex.lockedTargetIds();
+        for (const auto& box : work) {
+            const auto& c = box.get();
+            if (c.id != segmentId && c.startMsOr() >= atMs && !frozen.contains(c.trackIdOr()) && !locked.contains(c.id)) {
+                return failure(blocked);
+            }
+        }
     }
-    return {structure::withClips(raw, doc.clips), {newId}, {}};
+    for (const auto& box : work) {
+        const auto& c = box.get();
+        if (c.id != segmentId && c.trackIdOr() == segment.trackIdOr() && c.startMsOr() < atMs + duration && atMs < clipEndMs(c)) {
+            return failure(blocked);
+        }
+    }
+    return {st::rootOf(root, work), {segmentId}, {}};
 }
-Result setFrameHoldOptions(const QJsonObject& raw, const OptionsRequest& request) {
+
+TypedResult setFrameHoldOptionsTyped(const nt::schema::Root& root, const OptionsRequest& request) {
+    if (!root) { return failure({}); }
     const QStringList modes{"in", "out", "playhead", "sequenceTime", "sourceTime"};
     if (request.enabled && (!modes.contains(request.holdOn) ||
         (request.holdOn == "playhead" && !std::isfinite(request.playheadMs)) ||
         ((request.holdOn == "sequenceTime" || request.holdOn == "sourceTime") && !std::isfinite(request.timeMs)))) {
-        return {raw, {}, "Choose a valid frame to hold."};
+        return failure("Choose a valid frame to hold.");
     }
-    auto doc = structure::editDocument(raw);
+    const DocIndex index(root);
     const IdSet ids(request.clipIds.begin(), request.clipIds.end());
-    const auto editable = editableUserTargets(doc, ids, false, false);
-    const double fps = raw.value("fps").toDouble(30);
+    const auto editable = index.editableTargets(ids, false, false);
+    const double fps = root->fpsOr(30);
     const double frame = 1000.0 / (std::isfinite(fps) && fps > 0 ? fps : 30);
     QStringList changed;
-    for (auto& clip : doc.clips) {
-        if (!ids.contains(clipId(clip)) || clip.value("mediaType") != "video") { continue; }
-        if (!editable.contains(clipId(clip))) {
-            return {raw, {}, "Unlock the clip and its track before adding a frame hold."};
-        }
-        auto next = clip;
+    auto work = st::workOf(root);
+    for (auto& box : work) {
+        const Clip& clip = box.get();
+        if (!ids.contains(clip.id) || !isVideo(clip)) { continue; }
+        if (!editable.contains(clip.id)) { return failure(unlockError); }
+        Clip next = clip;
         if (!request.enabled) {
-            if (!isHold(clip)) { continue; }
-            next.remove("timeRemap");
+            if (!isHoldRemap(clip)) { continue; }
+            clearRemap(next);
             // A hold can run past its source window. In motion the clip ends where the window does.
-            const double in = clip.value("inPointMs").toDouble();
+            const double in = clipInPointMs(clip);
             const double rate = sourceRate(clip);
-            const double window = (clip.value("outPointMs").toDouble(in + clipDurationMs(clip) * rate) - in) / rate;
-            if (window > 0 && clipDurationMs(clip) > window) {
-                next.insert("durationMs", window);
-                if (next.value("animations").isArray()) {
-                    next.insert("animations", sourceAnimationsForWindow(next.value("animations").toArray(), in, in + window * rate, window));
-                }
+            const double window = (clipOutPointMs(clip) - in) / rate;
+            if (window > 0 && clip.durationMsOr() > window) {
+                setClipDurationMs(next, window);
+                if (next.animations) { next.animations = resliceSourceAnimations(*next.animations, in, in + window * rate, window); }
             }
         } else {
-            auto moving = clip;
-            if (isHold(moving)) { moving.remove("timeRemap"); }
-            const double start = clipStartMs(clip);
+            Clip moving = clip;
+            if (isHoldRemap(moving)) { clearRemap(moving); }
+            const double start = clip.startMsOr();
             const double end = clipEndMs(clip);
-            const double in = clip.value("inPointMs").toDouble();
+            const double in = clipInPointMs(clip);
             const double rate = sourceRate(clip);
-            const double out = clip.value("outPointMs").toDouble(in + clipDurationMs(clip) * rate);
+            const double out = clipOutPointMs(clip);
             const double lastSource = std::max(in, out - frame * rate);
             // A hold can outlast its source window, so a time mapped at the clip's rate can land past the media.
             const auto at = [&](double time) {
-                const double mapped = sourceMsAt(moving, std::clamp(time, start, std::max(start, std::nextafter(end, start))));
-                return hasRemap(moving) ? mapped : std::min(mapped, lastSource);
+                const double mapped = sourceMsOf(moving, std::clamp(time, start, std::max(start, std::nextafter(end, start))));
+                return hasTimeRemap(moving) ? mapped : std::min(mapped, lastSource);
             };
             double source = at(start);
             if (request.holdOn == "out") {
@@ -261,12 +387,15 @@ Result setFrameHoldOptions(const QJsonObject& raw, const OptionsRequest& request
             } else if (request.holdOn == "playhead") { source = at(request.playheadMs); }
             else if (request.holdOn == "sequenceTime") { source = at(request.timeMs); }
             else if (request.holdOn == "sourceTime") { source = std::max(0.0, request.timeMs); }
-            writeSourceWindow(next);
-            next.insert("timeRemap", holdRemap(source));
+            writeWindow(next);
+            setHold(next, source);
         }
-        if (next != clip) { changed.append(clipId(clip)); clip = next; }
+        if (!(next == clip)) {
+            changed.append(clip.id);
+            box = st::ClipBox(std::move(next));
+        }
     }
-    if (changed.isEmpty()) { return {raw, {}, "No frame holds changed.", true}; }
-    return {structure::withClips(raw, doc.clips), changed, {}};
+    if (changed.isEmpty()) { return failure("No frame holds changed.", true); }
+    return {st::rootOf(root, work), changed, {}};
 }
 }

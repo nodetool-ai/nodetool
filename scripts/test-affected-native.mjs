@@ -149,6 +149,9 @@ export const PROJECTS = {
     dependsOn: ["kernels"],
     sharedDirs: [
       "native/timeline-player",
+      "native/juce-bridge",
+      "native/instruments",
+      "native/cmake",
       "native/audio-io",
       "native/ui_primitives",
       "native/chat",
@@ -164,6 +167,9 @@ export const PROJECTS = {
   },
   // Built and tested only inside the timeline build.
   "timeline-player": {
+    partOf: "timeline"
+  },
+  "juce-bridge": {
     partOf: "timeline"
   }
 };

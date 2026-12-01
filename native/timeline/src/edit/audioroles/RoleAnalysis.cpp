@@ -180,7 +180,7 @@ private:
 
 const Track* trackOf(const Timeline& timeline, const Clip& clip) { return timeline.findTrack(clip.trackId); }
 
-QString roleOf(const Clip& clip) { return effectiveRole(clip.raw); }
+QString roleOf(const Clip& clip) { return effectiveClipRole(clip.node.get()); }
 
 // A lane is a line between its points, so a dip must not reach into the clips next to it. The points of a clip
 // stay inside [start, end - 1 ms], and a flat point at the base level holds the clip's start and end. A clip that
@@ -205,21 +205,60 @@ void bounded(DuckPlan& plan) {
 
 namespace {
 
+// An audio effect as the mix reads it: its `enabled` and `type`. An effect that matched no generated struct is the
+// QJsonValue fallback that the list stores, so it is read from that value.
+struct AudioEffectState {
+    bool enabled = false;
+    QString type;
+};
+AudioEffectState effectState(const schema::ClipAudioEffect& effect) {
+    return std::visit(
+        [](const auto& e) -> AudioEffectState {
+            if constexpr (std::is_same_v<std::decay_t<decltype(e)>, QJsonValue>) {
+                const auto object = e.toObject();
+                return {object.value("enabled").toBool(), object.value("type").toString()};
+            } else {
+                return {e.enabledOr(), e.typeOr()};
+            }
+        },
+        effect);
+}
+
 // Reverb gives each side its own impulse response, so the two channels of a mono clip differ after it.
 bool makesStereo(const Clip& clip) {
-    for (const auto& value : clip.raw.value("audioEffects").toArray()) {
-        const auto effect = value.toObject();
-        if (effect.value("enabled").toBool() && effect.value("type").toString() == u"reverb") return true;
+    const auto& effects = clip.node.get().audioEffects;
+    if (!effects) return false;
+    for (const auto& effect : *effects) {
+        const auto state = effectState(effect);
+        if (state.enabled && state.type == u"reverb") return true;
     }
     return false;
 }
 
 bool hasEffects(const Clip& clip) {
-    for (const auto& value : clip.raw.value("audioEffects").toArray()) {
-        // As the mix reads it: an effect plays only when it says enabled.
-        if (value.toObject().value("enabled").toBool()) return true;
+    const auto& effects = clip.node.get().audioEffects;
+    if (!effects) return false;
+    // As the mix reads it: an effect plays only when it says enabled.
+    for (const auto& effect : *effects) {
+        if (effectState(effect).enabled) return true;
     }
     return false;
+}
+
+// Whether a lane drives the track fader: a mixer target with the param volumeDb.
+bool isVolumeLane(const schema::AutomationLane& lane) {
+    return std::visit(
+        [](const auto& target) {
+            if constexpr (std::is_same_v<std::decay_t<decltype(target)>, schema::AutomationTargetMixer>) {
+                return target.kindOr() == u"mixer" && target.paramOr() == u"volumeDb";
+            } else if constexpr (std::is_same_v<std::decay_t<decltype(target)>, QJsonValue>) {
+                const auto object = target.toObject();
+                return object.value("kind").toString() == u"mixer" && object.value("param").toString() == u"volumeDb";
+            } else {
+                return false;
+            }
+        },
+        lane.target);
 }
 
 
@@ -467,23 +506,20 @@ std::vector<DuckPlan> planDucking(const Timeline& timeline, const std::vector<st
         // lane held inside the clip is replaced. A lane that is switched off would hide the dips, so it is left alone.
         plan.baseDb = track->volumeDb;
         int outside = 0;
-        if (track->raw.value("automation").toArray().size() >= kMaxLanes) {
+        static const schema::List<schema::AutomationLane> noLanes;
+        const auto& lanes = track->node.get().automation ? *track->node.get().automation : noLanes;
+        if (static_cast<int>(lanes.size()) >= kMaxLanes) {
             bool hasVolumeLane = false;
-            for (const auto& value : track->raw.value("automation").toArray()) {
-                const auto target = value.toObject().value("target").toObject();
-                hasVolumeLane |= target.value("kind").toString() == u"mixer" && target.value("param").toString() == u"volumeDb";
-            }
+            for (const auto& lane : lanes) hasVolumeLane |= isVolumeLane(lane);
             if (!hasVolumeLane) plan.problem = QStringLiteral("This track already has as many automation lanes as it can hold.");
         }
-        for (const auto& value : track->raw.value("automation").toArray()) {
-            const auto lane = value.toObject();
-            const auto target = lane.value("target").toObject();
-            if (target.value("kind").toString() != u"mixer" || target.value("param").toString() != u"volumeDb") continue;
-            if (lane.value("enabled").toBool(true) == false) {
+        for (const auto& lane : lanes) {
+            if (!isVolumeLane(lane)) continue;
+            if (lane.enabledOr(true) == false) {
                 plan.problem = QStringLiteral("The volume automation of this track is switched off, so ducking would not be heard.");
             }
-            for (const auto& p : lane.value("points").toArray()) {
-                const double t = p.toObject().value("timeMs").toDouble();
+            for (const auto& p : lane.points) {
+                const double t = p.timeMsOr();
                 if (t < plan.fromMs || t >= plan.toMs) ++outside;
             }
             break;

@@ -23,7 +23,7 @@
 //     The conflict property stays true throughout recovery until the merged
 //     document is saved or clean again, and while recovery is stopped.
 //   - any other failure: the current document is written to
-//     `<id>.recovery.json`; a transient one (no answer, 5xx, 429) is retried
+//     `<id>.recovery.json`; a transient one (no answer, 5xx, 408, 429) is retried
 //     with a doubling delay, up to 30 s.
 // A recovery or conflict file that cannot be written is reported
 // (`recoveryError`, `lastError`). The client never saves without a base.
@@ -31,7 +31,7 @@
 // Dirty compares the document and editable row settings (fps, width, height)
 // with acknowledged content, so a merged command, an undo during a save, or a branch
 // cannot pass for saved. The undo stack's clean state follows it, for the UI.
-// Autosave runs 750 ms after the last command (D34) while the document is
+// Autosave runs after 5 s idle or 30 s of continued edits (D34) while the document is
 // dirty. A document differing from the last undo-stack notification is a
 // gesture preview: timers wait and recheck until it is committed or cancelled.
 // Explicit saves also refuse previews. `flushBeforeQuit` saves what is pending
@@ -52,9 +52,8 @@
 // the server content, retain refused units' previous merge base, and debounce
 // a save of the merged draft. Refused values are offered as externalConflicts.
 // Accept is one undoable acceptExternalUnit edit. Discard keeps the draft.
-// Known difference from web rebaseTimelineSnapshots: setTimeline clears native
-// undo history on adopt/merge, making external work the new base. Rebasing
-// native history requires a TimelineModel API outside this controller.
+// The document applier rebases native undo checkpoints with the external
+// delta. Typed checkpoints retain the JSON rebaser and replay fallback.
 // A missing applier or invalid merge keeps the draft and a local copy, with
 // an error. A deleted sequence stops server writes and keeps committed work
 // locally. Quit allows one synchronous CAS recovery within its total budget.
@@ -70,6 +69,7 @@
 #include "server/ServerTimeline.h"
 #include "server/sync/ResourceChangeClient.h"
 #include "server/sync/TimelineMerge.h"
+#include "model/generated/TimelineSchema.h"
 
 #include <QElapsedTimer>
 #include <QDeadlineTimer>
@@ -112,8 +112,29 @@ struct SaveResult {
     QString recoveryError;  // a recovery or conflict file that could not be written
 };
 
+// What a manual save returns to QML, the menus and the assistant.
+struct SaveDocumentResult {
+    Q_GADGET
+    Q_PROPERTY(bool ok MEMBER ok)
+    Q_PROPERTY(QString error MEMBER error)
+    Q_PROPERTY(bool conflict MEMBER conflict)
+public:
+    bool ok = false;
+    QString error;
+    bool conflict = false;
+};
+
 // The document part of a raw sequence: everything but the sequence-row fields.
 QJsonObject documentForSave(const QJsonObject& rawSequence);
+// The same projection of a typed root (D9 boundary: `toJson`, then the selection).
+QJsonObject documentForSave(const nt::schema::Root& root);
+// What a save sends and acknowledges: `{document, fps, width, height}`.
+QJsonObject saveContent(const nt::schema::Root& root);
+// D22: true when the save projections of the two roots are equal. Equal
+// pointers give the answer with no field comparison.
+bool sameSaveContent(const nt::schema::Root& a, const nt::schema::Root& b);
+// The typed root of a raw sequence, with no normalization (D1, D9 boundary).
+nt::schema::Root rootFromJson(const QJsonObject& rawSequence);
 
 class AutosaveController : public QObject {
     Q_OBJECT
@@ -133,7 +154,9 @@ class AutosaveController : public QObject {
     Q_PROPERTY(bool restoringEarlier READ restoringEarlier NOTIFY stateChanged)
 
 public:
-    using DocumentFn = std::function<QJsonObject()>;
+    // Returns the current typed root on the UI thread (D8). A save captures it
+    // and encodes it on a worker.
+    using DocumentFn = std::function<nt::schema::Root()>;
 
     AutosaveController(AssetCacheRoot cache, SaveTarget target, QUndoStack* undo, DocumentFn document,
                        QString baseUpdatedAt, QObject* parent = nullptr);
@@ -170,6 +193,7 @@ public:
     Q_INVOKABLE bool discardEarlierCopy();
 
     void setDebounceMs(int ms) { m_timer.setInterval(ms); }
+    void setMaxDeferMs(int ms) { m_deadline.setInterval(ms); }
     void setAutosave(bool on);
     void setRetryBaseMs(int ms) { m_retryBaseMs = ms; }
     // Fallback roots for quit recovery and strip copies, each with server/user
@@ -177,9 +201,12 @@ public:
     void setQuitFallbackDirs(const QStringList& dirs);
     // Borrowed stream for the final quit recovery log.
     void setLastResortStream(FILE* stream) { m_lastResortStream = stream; }
+    // Test seam: runs on the encoding worker before a save encodes its captured root.
+    void setBeforeEncode(std::function<void()> hook) { m_beforeEncode = std::move(hook); }
 
     // Saves now, dirty or not. Blocks until the server answers.
     SaveResult saveNow();
+    Q_INVOKABLE nt::server::SaveDocumentResult saveDocument();
     // Before the app quits: saves pending edits within `timeoutMs` of elapsed
     // time. Returns true when the server holds the current document; otherwise
     // the current document is in `<id>.recovery.json` (or `<id>.local.json` on
@@ -193,6 +220,8 @@ public:
 
 signals:
     void stateChanged();
+    // Legacy measurement seam. Save identity comparisons do not serialize or hash.
+    void contentHashed() const;
     void saved(const QString& updatedAt);
     void conflictDetected();
     void strippedWarning(const QStringList& paths);
@@ -217,7 +246,15 @@ private:
     QStringList copyDirs() const;
     SaveResult keepConflictCopy();
     SaveResult save(ServerClient& client);
-    QByteArray currentHash() const;
+    struct Encoded {
+        QJsonObject document;  // the full sequence of the captured root
+        QJsonObject content;  // saveContent of the captured root
+    };
+    // Encodes `root` on a worker while this thread runs its event loop (D8, D22).
+    Encoded encodeOnWorker(const nt::schema::Root& root);
+    // The root of the last committed-change notification differs from the
+    // current one: a gesture preview is active.
+    bool previewActive() const;
     void syncClean();
     // Writes `doc` to `<id>.<suffix>.json`; returns the path, or sets `error`.
     QString writeCopy(const QString& suffix, const QJsonObject& doc, QString* error = nullptr);
@@ -233,6 +270,7 @@ private:
     QString m_base;
     std::unique_ptr<ServerClient> m_client;
     QTimer m_timer;
+    QTimer m_deadline;
     QTimer m_retry;
     bool m_retryRecovery = false;
     QPointer<QThread> m_fetchWorker;
@@ -268,10 +306,13 @@ private:
     QElapsedTimer m_fetchElapsed;
     int m_retryBaseMs = 1000;
     int m_retryAttempt = 0;
-    QByteArray m_ackHash;  // the content the server acknowledged (or the load)
-    QByteArray m_committedHash;  // updated only by committed-change notifications
+    // D22. Shared with the model and its undo history: each root is an
+    // immutable snapshot that several owners keep (typed-document.md D3).
+    nt::schema::Root m_ackRoot;  // the root whose save the server acknowledged (or the load)
+    nt::schema::Root m_committedRoot;  // updated only by committed-change notifications
     bool m_ackComplete = true;  // false when the server stripped fields
-    QByteArray m_copyHash;  // the raw document in m_keptCopy
+    nt::schema::Root m_copyRoot;  // the document in m_keptCopy
+    std::function<void()> m_beforeEncode;
     bool m_syncing = false;
     bool m_autosave = true;
     bool m_saving = false;

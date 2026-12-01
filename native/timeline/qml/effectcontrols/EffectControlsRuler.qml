@@ -14,8 +14,10 @@ Rectangle {
     Canvas {
         id: ticks
         anchors.fill: parent
-        readonly property var view: [root.panel.scrollMs, root.panel.pxPerMs, root.panel.clipStartMs, root.panel.durationMs, root.panel.fps, width]
-        onViewChanged: requestPaint()
+        readonly property string viewKey: root.visible
+            ? root.panel.scrollMs + "|" + root.panel.pxPerMs + "|" + root.panel.clipStartMs + "|" + root.panel.durationMs + "|" + root.panel.fps + "|" + width
+            : ""
+        onViewKeyChanged: if (root.visible && visible) requestPaint()
         onPaint: {
             const ctx = getContext("2d")
             ctx.reset()

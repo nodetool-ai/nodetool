@@ -9,11 +9,19 @@ Item {
     property string accessibleValueText: ""
     property real stepSize: 0.01
     property real resetValue: 0
+    property bool cancelOnFocusLoss: false
     property bool editing: false
     property bool customEndKey: false
     property real draft: value
     property real grabOffset: 0
     property real lastY: 0
+    // The cap geometry and fill. The defaults keep the plain white cap; a mixer can pass a
+    // smaller grey cap with a center line.
+    property real capWidth: Metrics.compact
+    property real capHeight: Metrics.iconLg
+    property real capRadius: Metrics.xs
+    property color capColor: Theme.textPrimary
+    property bool capCenterLine: false
     signal editStarted()
     signal valuePreviewed(real value)
     signal valueCommitted(real value)
@@ -31,7 +39,7 @@ Item {
     function preview(v) { draft = clamp(v); valuePreviewed(draft) }
     function finish() { if (editing) { editing = false; valueCommitted(draft) } }
     function cancel() { if (editing) { editing = false; editCanceled() } }
-    onActiveFocusChanged: if (!activeFocus && editing) { if (enabled) finish(); else cancel() }
+    onActiveFocusChanged: if (!activeFocus && editing) { if (enabled && !cancelOnFocusLoss) finish(); else cancel() }
     onEnabledChanged: if (!enabled) cancel()
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape && editing) { cancel(); event.accepted = true; return }
@@ -51,21 +59,22 @@ Item {
         begin(); preview(next); event.accepted = true
     }
     Keys.onReleased: event => { if (editing && !event.isAutoRepeat && [Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right, Qt.Key_PageUp, Qt.Key_PageDown, Qt.Key_Home, Qt.Key_End, Qt.Key_Delete, Qt.Key_Backspace].includes(event.key)) { finish(); event.accepted = true } }
-    Rectangle { x: Metrics.lg; y: Metrics.sm + Metrics.xs; width: Metrics.xs; height: Math.max(0, parent.height - 2 * y); radius: Metrics.micro; color: Theme.borderControl }
+    Rectangle { x: (root.capWidth - width) / 2; y: Metrics.sm + Metrics.xs; width: Metrics.xs; height: Math.max(0, parent.height - 2 * y); radius: Metrics.micro; color: Theme.borderControl }
     Repeater {
         model: root.marks
         delegate: Ui.Text {
             required property var modelData
-            x: Metrics.compact + Metrics.xs; y: Metrics.sm + Metrics.xs + (root.height - 2 * (Metrics.sm + Metrics.xs)) * (1 - modelData.position) - height / 2
+            x: root.capWidth + Metrics.xs; y: Metrics.sm + Metrics.xs + (root.height - 2 * (Metrics.sm + Metrics.xs)) * (1 - modelData.position) - height / 2
             text: modelData.label; role: Typography.MonoCaption; tone: Ui.Text.Secondary
         }
     }
     Rectangle {
         id: cap
         x: 0; y: (root.height - height) * (1 - (root.editing ? root.draft : root.value))
-        width: Metrics.compact; height: Metrics.iconLg; radius: Metrics.xs
-        color: Theme.textPrimary; border.width: root.activeFocus ? Metrics.focus : Metrics.border
+        width: root.capWidth; height: root.capHeight; radius: root.capRadius
+        color: root.capColor; border.width: root.activeFocus ? Metrics.focus : Metrics.border
         border.color: root.activeFocus ? Theme.borderFocus : Theme.borderControl
+        Rectangle { visible: root.capCenterLine; anchors.centerIn: parent; width: parent.width - 2 * Metrics.xs; height: Metrics.border; color: Theme.borderControl }
     }
     MouseArea {
         anchors.fill: parent; cursorShape: Qt.SizeVerCursor

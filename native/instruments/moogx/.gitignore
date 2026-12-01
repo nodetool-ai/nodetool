@@ -1,0 +1,6 @@
+build/
+.DS_Store
+*.png
+*.wav
+*.user
+CMakeUserPresets.json

@@ -10,6 +10,7 @@
 // licenses/FilmCraft-MIT.txt): a word belongs to a clip when its midpoint lies in the clip,
 // its bounds are clamped to the clip, the search ignores case and punctuation and the last query
 // word may be a prefix, and a selection snaps outward to frames.
+#include "model/DocumentEdit.h"
 #include "transcript/CaptionCues.h"
 
 #include <QJsonArray>
@@ -84,13 +85,18 @@ std::optional<TimeSpan> wordSpan(const std::vector<Word>& words, int first, int 
 
 std::vector<Cue> sequenceCues(const QJsonObject& document);
 
-// Pure caption edits. Each returns the document unchanged when it refuses. The clip must be
-// editable, and firstWord and wordCount must still name one cue of the clip.
-QJsonObject setCueText(QJsonObject document, const QJsonObject& payload);   // clipId, firstWord, wordCount, text
-QJsonObject setCueTimes(QJsonObject document, const QJsonObject& payload);  // + startMs, endMs in sequence time
-QJsonObject splitCue(QJsonObject document, const QJsonObject& payload);     // + atWord: the first word of the new cue
-QJsonObject mergeCue(QJsonObject document, const QJsonObject& payload);     // with the next cue of the clip
-QJsonObject deleteCue(QJsonObject document, const QJsonObject& payload);
-QJsonObject addCue(QJsonObject document, const QJsonObject& payload);       // atMs, text, optional durationMs
+// The caption edits. Each returns a null root when it refuses or changes nothing. The clip must
+// be editable, and firstWord and wordCount must still name one cue of the clip.
+// clipId, firstWord, wordCount, text
+app::EditResult setCueText(const schema::Root& root, const QJsonObject& payload);
+// + startMs, endMs in sequence time
+app::EditResult setCueTimes(const schema::Root& root, const QJsonObject& payload);
+// + atWord: the first word of the new cue
+app::EditResult splitCue(const schema::Root& root, const QJsonObject& payload);
+// with the next cue of the clip
+app::EditResult mergeCue(const schema::Root& root, const QJsonObject& payload);
+app::EditResult deleteCue(const schema::Root& root, const QJsonObject& payload);
+// atMs, text, optional durationMs
+app::EditResult addCue(const schema::Root& root, const QJsonObject& payload);
 
 }  // namespace nt::transcript

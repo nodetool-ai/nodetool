@@ -1,5 +1,6 @@
 #pragma once
 #include "edit/ClipOps.h"
+#include "model/DocumentEdit.h"
 #include <QJsonArray>
 #include <QMap>
 
@@ -26,5 +27,8 @@ struct TrackBounds {
 };
 QStringList marqueeSelection(const ClipList &clips, const std::vector<TrackBounds> &rows, double startMs, double endMs,
                              double top, double bottom, const QStringList &baseSelection = {});
-QJsonObject applyClipboardEdit(const QString &name, QJsonObject raw, const QJsonObject &payload);
+// The clipboard edits on the typed rows: copy, cut, paste, pasteInsert, the
+// paste attributes pair, the three duplicates and altDragCopy. The clipboard
+// holds clip JSON: that is the boundary. A null root: no change.
+nt::app::EditResult applyClipboardEditTyped(const QString &name, const nt::schema::Root &root, const QJsonObject &payload);
 } // namespace nt::edit::clipboard

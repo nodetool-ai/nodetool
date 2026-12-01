@@ -9,6 +9,7 @@ test("track parameter previews reach the model before release", () => {
   assert.ok(method, "Effect card preview entry point exists");
   const previews = [], starts = [];
   const context = vm.createContext({
+    panel: { isVideo: true },
     draft: {},
     payload: patch => ({trackId: "video", effectId: "vignette", patch}),
     edits: {

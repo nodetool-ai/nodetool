@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "open: %s\n", qPrintable(opened.error));
         return 1;
     }
-    const auto base = opened.timeline->raw.value("updatedAt").toString();
+    const auto base = opened.timeline->document().updatedAtOr();
     TimelineModel model;
     model.setTimeline(std::move(*opened.timeline));
     PlaybackClock clock;
@@ -85,7 +85,7 @@ int main(int argc, char** argv) {
         nt::server::safePathPart(client.userKey()) + QStringLiteral("/timelines"));
     nt::server::AutosaveController save(cache, {server, token, id, backup,
         qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE")}, model.undoStack(),
-        [&model] { return model.timeline().raw; }, base);
+        [&model] { return model.root(); }, base);
     if (parser.isSet("sync-url")) {
         save.setExternalSyncUrl(QUrl(parser.value("sync-url")));
     }
@@ -158,6 +158,9 @@ int main(int argc, char** argv) {
             } else if (cmd == u"sync") {
                 save.setExternalSync(command.value("on").toBool());
                 reply({{"ok", true}});
+            } else if (cmd == u"saveDocument") {
+                const auto saved = save.saveDocument();
+                reply(QJsonObject{{"ok", saved.ok}, {"error", saved.error}, {"conflict", saved.conflict}});
             } else if (cmd == u"saveNow") {
                 reply(resultJson(save.saveNow()));
             } else if (cmd == u"undo") {

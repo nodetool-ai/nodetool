@@ -53,12 +53,20 @@ Column {
     signal gestureStarted
     signal gestureCancelled
     spacing: Ui.Metrics.md
-    onPointsChanged: if (graph)
+    readonly property string paintKey: {
+        if (!root.visible) return ""
+        const specKey = customSpec ? (customSpec.value + ":" + (customSpec.strip || "")) : ""
+        return specKey + "|" + curveColor + "|" + (flat ? 1 : 0) + "|" + JSON.stringify(points)
+    }
+    property string lastPaintKey: ""
+    function maybePaint() {
+        if (!graph || !root.visible || !graph.visible) return
+        if (paintKey === lastPaintKey) return
+        lastPaintKey = paintKey
         graph.requestPaint()
-    onCurveColorChanged: if (graph)
-        graph.requestPaint()
-    onCustomSpecChanged: if (graph)
-        graph.requestPaint()
+    }
+    onPaintKeyChanged: maybePaint()
+    onVisibleChanged: if (visible) maybePaint()
     onDisabledChanged: if (disabled)
         cancelDrag()
     Component.onDestruction: if (dragIndex >= 0)

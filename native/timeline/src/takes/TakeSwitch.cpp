@@ -94,6 +94,28 @@ QString takeBadge(const QJsonObject& clip) {
     return QStringLiteral("%1/%2").arg(active < 0 ? QStringLiteral("–") : QString::number(active + 1)).arg(count);
 }
 
+QString takeBadge(const schema::TimelineClip& clip) {
+    // selectableTakes and activeTakeIndex over the typed versions.
+    const QString active = clip.activeTakeIdOr();
+    const QString asset = clip.currentAssetIdOr();
+    int count = 0;
+    int assetMatch = -1;
+    int idMatch = -1;
+    int both = -1;
+    for (const auto& take : clip.versions()) {
+        if (take.statusOr() != u"success" || take.assetIdOr().isEmpty()) { continue; }
+        const bool sameAsset = !asset.isEmpty() && take.assetIdOr() == asset;
+        const bool sameId = !active.isEmpty() && take.idOr() == active;
+        if (sameAsset && sameId && both < 0) { both = count; }
+        if (sameAsset && assetMatch < 0) { assetMatch = count; }
+        if (sameId && idMatch < 0) { idMatch = count; }
+        ++count;
+    }
+    if (count < 2) { return {}; }
+    const int index = both >= 0 ? both : assetMatch >= 0 ? assetMatch : asset.isEmpty() ? idMatch : -1;
+    return QStringLiteral("%1/%2").arg(index < 0 ? QStringLiteral("–") : QString::number(index + 1)).arg(count);
+}
+
 double takeSourceMs(const QJsonObject& clip, const QString& takeId, double timeMs) {
     const auto applied = nt::ai::applyTake(clip, takeId);
     const auto& shown = applied.error.isEmpty() ? applied.clip : clip;

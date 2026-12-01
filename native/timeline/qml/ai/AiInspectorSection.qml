@@ -12,11 +12,12 @@ P.InspectorSection {
     property var controller: null
     // Use the revision in the result so late host registration refreshes the binding.
     readonly property var host: AiHostRegistry.revision > 0 ? AiHostRegistry.host(gestures) : null
-    readonly property var clip: controller ? controller.clip : ({})
     title: "AI"
     defaultOpen: true
-    readonly property bool eligible: !!host && !!clip.id && (clip.mediaType === "video" || clip.mediaType === "image" ||
-             (clip.mediaType === "audio" && (!!clip.workflowId || !!clip.scriptLineId || !!clip.bindingKind)))
+    readonly property string selectedClipId: controller ? controller.selectedClipId : ""
+    readonly property string mediaType: controller ? controller.mediaType : ""
+    readonly property bool eligible: !!host && !!selectedClipId && (mediaType === "video" || mediaType === "image" ||
+             (mediaType === "audio" && (!!controller.workflowId || !!controller.scriptLineId || !!controller.bindingKind)))
     visible: eligible
     Loader {
         width: parent.width
@@ -24,10 +25,10 @@ P.InspectorSection {
         sourceComponent: Column {
             width: parent.width
             spacing: Ui.Metrics.md
-            WorkflowClip { width: parent.width; timeline: root.timelineModel; gestures: root.gestures; controller: root.host.generationController }
-            RegenerateClip { width: parent.width; timeline: root.timelineModel; gestures: root.gestures; controller: root.host.generationController }
-            LineDelivery { width: parent.width; timeline: root.timelineModel; gestures: root.gestures; controller: root.host.generationController }
-            ClipOperations { width: parent.width; timeline: root.timelineModel; gestures: root.gestures; controller: root.host.generationController }
+            WorkflowClip { width: parent.width; timeline: root.timelineModel; gestures: root.gestures; controller: root.host.generationController; active: root.visible && root.open }
+            RegenerateClip { width: parent.width; timeline: root.timelineModel; gestures: root.gestures; controller: root.host.generationController; active: root.visible && root.open }
+            LineDelivery { width: parent.width; timeline: root.timelineModel; gestures: root.gestures; controller: root.host.generationController; active: root.visible && root.open }
+            ClipOperations { width: parent.width; timeline: root.timelineModel; gestures: root.gestures; controller: root.host.generationController; active: root.visible && root.open }
             Ui.EditorButton {
                 objectName: "inspectorReviewTakes"
                 text: "Review takes"

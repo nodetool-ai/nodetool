@@ -1,5 +1,6 @@
 #include "wiring/WiringFixture.h"
 #include <QQmlComponent>
+#include <QScopeGuard>
 
 class TestWiringEdit : public WiringFixture {
     Q_OBJECT
@@ -107,11 +108,13 @@ private slots:
         QCOMPARE(model.undoStack()->count(), 2);
     }
     void targetingSplit() {
+        // Targeting is process-wide, so the next test starts with every track targeted again.
+        const auto restore = qScopeGuard([] { nt::targeting::TrackTargeting::current().setTrackTargeted("v", true); });
         const auto before = doc(); click("trackTarget-v");
         QVERIFY(!nt::targeting::TrackTargeting::current().isTargeted("v"));
-        QVERIFY(item("trackTarget-v")->property("opacity").toDouble() < 1);
+        QVERIFY(!item("trackTarget-v")->property("checked").toBool());
         auto* targetButton = item("trackTarget-v");
-        targetButton->forceActiveFocus();
+        targetButton->forceActiveFocus(Qt::TabFocusReason);
         QTest::keyClick(view.get(), Qt::Key_Space);
         QVERIFY(nt::targeting::TrackTargeting::current().isTargeted("v"));
         QTest::keyClick(view.get(), Qt::Key_Space);

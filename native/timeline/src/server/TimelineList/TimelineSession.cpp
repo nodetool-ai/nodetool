@@ -16,7 +16,11 @@ void TimelineSession::Loader::run() {
 TimelineSession::TimelineSession(TimelineModel& model, PlaybackClock& clock, AssetCacheRoot cache, bool cloudTimeline,
                                  QObject* parent)
     : QObject(parent), m_model(model), m_clock(clock), m_cache(std::move(cache)), m_cloudTimeline(cloudTimeline) {
-    connect(&m_model, &TimelineModel::timelineChanged, this, &TimelineSession::updateWindowTitle);
+    connect(&m_model, &TimelineModel::nameChanged, this, &TimelineSession::updateWindowTitle);
+    connect(&m_model, &TimelineModel::documentReplaced, this, &TimelineSession::canSaveChanged);
+    connect(&m_model, &TimelineModel::readOnlyChanged, this, &TimelineSession::canSaveChanged);
+    connect(this, &TimelineSession::switchingChanged, this, &TimelineSession::canSaveChanged);
+    connect(this, &TimelineSession::autosaveChanged, this, &TimelineSession::canSaveChanged);
 }
 
 TimelineSession::~TimelineSession() {
@@ -34,6 +38,26 @@ TimelineSession::~TimelineSession() {
         }
     }
     teardownAutosave();
+}
+
+bool TimelineSession::canSave() const {
+    return m_model.hasDocument() && !m_model.readOnly() && !m_switching && (m_autosave || m_flushLocal);
+}
+
+SaveDocumentResult TimelineSession::saveDocument() {
+    if (!canSave()) {
+        return {.ok = false, .error = QStringLiteral("Open a writable document first.")};
+    }
+    if (m_autosave) {
+        return m_autosave->saveDocument();
+    }
+    const bool ok = m_flushLocal && m_flushLocal();
+    QString error;
+    if (!ok) {
+        error = m_localSaveError ? m_localSaveError() : QString();
+        if (error.isEmpty()) { error = QStringLiteral("Could not save the local document."); }
+    }
+    return {.ok = ok, .error = error};
 }
 
 void TimelineSession::setWindow(QQuickWindow* window) {
@@ -56,11 +80,11 @@ void TimelineSession::updateWindowTitle() {
 
 void TimelineSession::installAutosave(const SaveTarget& target, const QString& baseUpdatedAt) {
     m_autosave = std::make_unique<AutosaveController>(
-        m_cache, target, m_model.undoStack(), [this]() { return m_model.timeline().raw; }, baseUpdatedAt);
+        m_cache, target, m_model.undoStack(), [this]() { return m_model.root(); }, baseUpdatedAt);
     connect(&m_model, &TimelineModel::commandSettled, m_autosave.get(), &AutosaveController::documentChanged);
     connect(m_autosave.get(), &AutosaveController::projectChanged, &m_model, &TimelineModel::setProjectId);
     // The Library's project check can also move the document (AssetBrowser::receive).
-    connect(&m_model, &TimelineModel::timelineChanged, m_autosave.get(), &AutosaveController::syncOpenProject);
+    connect(&m_model, &TimelineModel::projectIdChanged, m_autosave.get(), &AutosaveController::syncOpenProject);
     emit autosaveChanged();
 }
 
@@ -236,7 +260,8 @@ void TimelineSession::finishSwitch(const QUrl& server, const QString& timelineId
     // The same for a local file: replacing the document discards the saver's
     // pending write, so an edit inside its debounce is written now.
     if (m_flushLocal && !m_flushLocal()) {
-        fail(QStringLiteral("Could not save the current timeline."));
+        fail(QStringLiteral("Could not save the current timeline. %1")
+                 .arg(m_localSaveError ? m_localSaveError() : QString()));
         return;
     }
 
@@ -255,7 +280,7 @@ void TimelineSession::finishSwitch(const QUrl& server, const QString& timelineId
         m_refreshMedia();
     }
     if (const auto target = serverSaveTarget()) {
-        installAutosave(*target, m_model.timeline().raw.value(u"updatedAt").toString());
+        installAutosave(*target, m_model.timeline().document().updatedAtOr());
         if (preferences) {
             const QString title = !label.isEmpty() ? label : m_model.name();
             preferences->addRecentServer(title.isEmpty() ? QStringLiteral("Untitled video") : title, *target);
