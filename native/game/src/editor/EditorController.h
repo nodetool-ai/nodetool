@@ -69,6 +69,7 @@ public:
   Q_INVOKABLE bool open(const QString &path, bool recover = true);
   Q_INVOKABLE bool save(const QString &path = {});
   Q_INVOKABLE void select(const QString &id);
+  Q_INVOKABLE void pickViewport(double x, double y);
   Q_INVOKABLE bool editEntity(const QString &json);
   Q_INVOKABLE bool editEntityField(const QString &path, const QVariant &value);
   Q_INVOKABLE bool addComponent(const QString &componentKey,

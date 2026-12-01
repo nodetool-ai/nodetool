@@ -7,6 +7,7 @@
 #include <QImageReader>
 #include <QKeyEvent>
 #include <QMatrix4x4>
+#include <QMetaObject>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QQuaternion>
@@ -14,6 +15,7 @@
 #include <QVector3D>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <iomanip>
@@ -318,6 +320,16 @@ std::string jsonQuote(std::string_view text) {
   out.push_back('"');
   return out;
 }
+std::string formatTimingMs(double ms) {
+  if (!std::isfinite(ms) || ms < 0.0) {
+    ms = 0.0;
+  }
+  std::ostringstream ss;
+  ss.imbue(std::locale::classic());
+  ss << std::fixed << std::setprecision(4) << ms;
+  return ss.str();
+}
+
 std::string formatCameraJson(const schema::NativeGameFixedCamera &cam) {
   std::ostringstream ss;
   ss.imbue(std::locale::classic());
@@ -411,7 +423,14 @@ QImage paintHudTyped(const schema::NativeGameDocument &document,
   return image;
 }
 
+// Thread affinity: Qt RHI render thread only (synchronize() runs at Qt Quick's
+// GUI-blocked sync point; pick results cross back to the GUI thread via
+// pickBridge_ and QMetaObject::invokeMethod with Qt::QueuedConnection).
 class GameViewportRenderer final : public QQuickRhiItemRenderer {
+  // Shared with GameViewport so async pick callbacks cannot race with GUI-side
+  // viewport destruction.
+  std::shared_ptr<GameViewport::PickBridge> pickBridge_;
+  std::deque<GameViewport::PickRequest> pendingPicks_;
   schema::NativeGameDocument document_;
   std::uint64_t documentRevision_ = 0;
   std::shared_ptr<const schema::NativeFrame> framePtr_;
@@ -577,8 +596,92 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
       error_ = QString::fromUtf8(error.what());
     }
   }
+  void deliverPickResult(const std::shared_ptr<GameViewport::PickBridge> &bridge,
+                         std::optional<std::string> picked) {
+    if (!bridge) {
+      return;
+    }
+    std::scoped_lock lock(bridge->mutex);
+    if (!bridge->viewport) {
+      return;
+    }
+    QPointer<GameViewport> target = bridge->viewport;
+    const QString id = picked ? QString::fromStdString(*picked) : QString{};
+    QMetaObject::invokeMethod(
+        target,
+        [target, id]() {
+          if (target) {
+            emit target->entityPicked(id);
+          }
+        },
+        Qt::QueuedConnection);
+  }
+  void processPendingPicks3D(QRhiCommandBuffer *cb, QSize pixelSize,
+                             const schema::NativeGame3dDocument &doc3d,
+                             const schema::NativeFrame3D &frame3d) {
+    if (pendingPicks_.empty()) {
+      return;
+    }
+    auto picks = std::move(pendingPicks_);
+    pendingPicks_.clear();
+    auto bridge = pickBridge_;
+    for (const auto &req : picks) {
+      int px = 0;
+      int py = 0;
+      if (req.itemWidth > 0.0F && req.itemHeight > 0.0F) {
+        const double sx =
+            static_cast<double>(pixelSize.width()) / req.itemWidth;
+        const double sy =
+            static_cast<double>(pixelSize.height()) / req.itemHeight;
+        px = static_cast<int>(std::lround(static_cast<double>(req.x) * sx));
+        py = static_cast<int>(std::lround(static_cast<double>(req.y) * sy));
+      } else {
+        px = static_cast<int>(std::lround(req.x));
+        py = static_cast<int>(std::lround(req.y));
+      }
+      if (rhi()->isRecordingFrame()) {
+        scene3d_.requestPickInFrame(
+            rhi(), cb, pixelSize, doc3d, frame3d, models_, images_, px, py,
+            [bridge](std::optional<std::string> picked) {
+              if (!bridge) {
+                return;
+              }
+              std::scoped_lock lock(bridge->mutex);
+              if (!bridge->viewport) {
+                return;
+              }
+              QPointer<GameViewport> target = bridge->viewport;
+              const QString id =
+                  picked ? QString::fromStdString(*picked) : QString{};
+              QMetaObject::invokeMethod(
+                  target,
+                  [target, id]() {
+                    if (target) {
+                      emit target->entityPicked(id);
+                    }
+                  },
+                  Qt::QueuedConnection);
+            });
+      } else {
+        auto picked = scene3d_.pickEntity(rhi(), pixelSize, doc3d, frame3d,
+                                          models_, images_, px, py);
+        deliverPickResult(bridge, std::move(picked));
+      }
+    }
+  }
   void synchronize(QQuickRhiItem *base) override {
     auto *item = static_cast<GameViewport *>(base);
+    pickBridge_ = item->pickBridge_;
+    if (pickBridge_) {
+      std::scoped_lock lock(pickBridge_->mutex);
+      while (!pickBridge_->pendingPicks.empty()) {
+        if (pendingPicks_.size() >= GameViewport::PickBridge::kMaxPendingPicks) {
+          pendingPicks_.pop_front();
+        }
+        pendingPicks_.push_back(pickBridge_->pendingPicks.front());
+        pickBridge_->pendingPicks.pop_front();
+      }
+    }
     if (documentRevision_ != item->documentRevision_ ||
         images_ != item->images_ || models_ != item->models_ ||
         fonts_ != item->fonts_) {
@@ -603,16 +706,45 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
     if (!error_.isEmpty()) {
       return;
     }
+    const auto renderStart = std::chrono::steady_clock::now();
+    const bool gpuTimestampsSupported =
+        rhi() != nullptr && rhi()->isFeatureSupported(QRhi::Timestamps);
+    const double rawGpuSec =
+        (gpuTimestampsSupported && cb != nullptr) ? cb->lastCompletedGpuTime()
+                                                  : 0.0;
+    const double gpuFrameMs =
+        (std::isfinite(rawGpuSec) && rawGpuSec >= 0.0) ? (rawGpuSec * 1000.0)
+                                                       : 0.0;
+    const auto attachTimingExtras = [&](RenderReport &targetReport) {
+      const auto renderEnd = std::chrono::steady_clock::now();
+      const double renderCpuMs =
+          std::chrono::duration<double, std::milli>(renderEnd - renderStart)
+              .count();
+      targetReport.extras["renderCpuMs"] =
+          schema::OpaqueJson{formatTimingMs(renderCpuMs)};
+      targetReport.extras["gpuTimestampsSupported"] =
+          schema::OpaqueJson{gpuTimestampsSupported ? "true" : "false"};
+      targetReport.extras["gpuFrameMs"] =
+          schema::OpaqueJson{formatTimingMs(gpuFrameMs)};
+    };
     try {
       const auto size = renderTarget()->pixelSize();
       if (const auto *doc2d =
               std::get_if<schema::NativeGame2dDocument>(&document_)) {
+        if (!pendingPicks_.empty()) {
+          const auto count = pendingPicks_.size();
+          pendingPicks_.clear();
+          for (std::size_t i = 0; i < count; ++i) {
+            deliverPickResult(pickBridge_, std::nullopt);
+          }
+        }
         if (!images_) {
           cb->beginPass(renderTarget(), QColor(18, 22, 30), {1, 0});
           cb->endPass();
           report_.backend = backendName_;
           report_.extras["device"] = schema::OpaqueJson{jsonQuote(deviceName_)};
           report_.extras["loading"] = schema::OpaqueJson{"true"};
+          attachTimingExtras(report_);
           return;
         }
         const schema::NativeFrame2D *f2d =
@@ -643,6 +775,7 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
         next.extras["width"] = schema::OpaqueJson{std::to_string(size.width())};
         next.extras["height"] =
             schema::OpaqueJson{std::to_string(size.height())};
+        attachTimingExtras(next);
         report_ = std::move(next);
         return;
       }
@@ -683,11 +816,13 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
           report_.backend = backendName_;
           report_.extras["device"] = schema::OpaqueJson{jsonQuote(deviceName_)};
           report_.extras["loading"] = schema::OpaqueJson{"true"};
+          attachTimingExtras(report_);
           return;
         }
         auto next =
             scene3d_.renderTyped(rhi(), cb, renderTarget(), doc3d,
                                  *presentationPtr, models_, images_, fonts_);
+        processPendingPicks3D(cb, size, doc3d, *presentationPtr);
         next.backend = backendName_;
         next.extras["device"] = schema::OpaqueJson{jsonQuote(deviceName_)};
         next.extras["loading"] = schema::OpaqueJson{"false"};
@@ -871,6 +1006,7 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
       cb->setVertexInput(0, 1, &input);
       cb->draw(4);
       cb->endPass();
+      processPendingPicks3D(cb, size, doc3d, f3d);
       RenderReport next;
       next.backend = backendName_;
       next.dimension = "3d";
@@ -887,6 +1023,7 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
       next.extras.emplace("shadowMapSize", schema::OpaqueJson{"1024"});
       next.extras.emplace("camera",
                           schema::OpaqueJson{formatCameraJson(camera)});
+      attachTimingExtras(next);
       report_ = std::move(next);
     } catch (const std::exception &error) {
       error_ = QString::fromUtf8(error.what());
@@ -894,14 +1031,38 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
   }
 };
 
-GameViewport::GameViewport(QQuickItem *parent) : QQuickRhiItem(parent) {
+GameViewport::GameViewport(QQuickItem *parent)
+    : QQuickRhiItem(parent), pickBridge_(std::make_shared<PickBridge>()) {
+  pickBridge_->viewport = this;
   initializeGameShaders();
   setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton);
   setAcceptHoverEvents(true);
   setFlag(ItemIsFocusScope);
   setFocus(true);
 }
-GameViewport::~GameViewport() { releaseLook(); }
+GameViewport::~GameViewport() {
+  if (pickBridge_) {
+    std::scoped_lock lock(pickBridge_->mutex);
+    pickBridge_->viewport = nullptr;
+    pickBridge_->pendingPicks.clear();
+  }
+  releaseLook();
+}
+void GameViewport::requestPick(float x, float y) {
+  if (!std::isfinite(x) || !std::isfinite(y) || !pickBridge_) {
+    return;
+  }
+  {
+    std::scoped_lock lock(pickBridge_->mutex);
+    if (pickBridge_->pendingPicks.size() >= PickBridge::kMaxPendingPicks) {
+      pickBridge_->pendingPicks.pop_front();
+    }
+    pickBridge_->pendingPicks.push_back(
+        PickRequest{x, y, static_cast<float>(width()),
+                    static_cast<float>(height())});
+  }
+  update();
+}
 bool GameViewport::acceptsCameraLookTyped(
     const schema::NativeGameDocument &document) {
   const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document);

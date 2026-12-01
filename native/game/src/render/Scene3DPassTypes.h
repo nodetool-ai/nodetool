@@ -36,6 +36,7 @@ inline constexpr std::size_t kMaxGpuJoints = 128;
 inline constexpr std::size_t kSkinPaletteBlockBytes =
     kMaxGpuJoints * 3 * 4 * sizeof(float);
 inline constexpr int kSkinPaletteBinding = 10;
+inline constexpr int kGtaoMapBinding = 11;
 
 struct SceneVertex3D {
   float x = 0, y = 0, z = 0, nx = 0, ny = 0, nz = 0, u = 0, v = 0, r = 1, g = 1,
@@ -247,6 +248,27 @@ struct PrepassOutput3D {
   std::size_t triangles = 0;
 };
 
+struct GtaoPassInput3D {
+  QRhi *rhi = nullptr;
+  QRhiCommandBuffer *cb = nullptr;
+  QSize size;
+  QRhiTexture *depthTexture = nullptr;
+  bool depthIsLinear = false;
+  float fovDegrees = 60.0F;
+  float nearPlane = 0.05F;
+  float farPlane = 10000.0F;
+  float radius = 1.25F;
+  float strength = 1.35F;
+  float falloffStart = 0.6F;
+};
+
+struct GtaoPassOutput3D {
+  QRhiTexture *aoTexture = nullptr;
+  QSize targetSize;
+  std::size_t textureBytes = 0;
+  std::size_t passCount = 0;
+};
+
 struct ForwardPbrPassInput3D {
   QRhi *rhi = nullptr;
   QRhiCommandBuffer *cb = nullptr;
@@ -261,6 +283,7 @@ struct ForwardPbrPassInput3D {
   QRhiTexture *skyEnvironment = nullptr;
   QRhiSampler *skySampler = nullptr;
   QRhiTexture *dfgTexture = nullptr;
+  QRhiTexture *gtaoTexture = nullptr;
   QRhiSampler *clampSampler = nullptr;
   QRhiSampler *shadowSampler = nullptr;
   const std::map<std::string, SceneTextureEntry3D> *textures = nullptr;

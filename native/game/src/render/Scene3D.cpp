@@ -2,6 +2,7 @@
 #include "Decals3D.h"
 #include "Effects3D.h"
 #include "ForwardPbrPass3D.h"
+#include "GtaoPass3D.h"
 #include "PostFX3D.h"
 #include "Prepass3D.h"
 #include "Scene3DPassTypes.h"
@@ -21,6 +22,7 @@
 #include <QVector3D>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -279,6 +281,46 @@ std::string jsonStringArray(const std::vector<std::string> &items) {
   return out;
 }
 
+std::string formatTimingMs(double ms) {
+  if (!std::isfinite(ms) || ms < 0.0) {
+    ms = 0.0;
+  }
+  std::ostringstream ss;
+  ss.imbue(std::locale::classic());
+  ss << std::fixed << std::setprecision(4) << ms;
+  return ss.str();
+}
+
+std::optional<std::string>
+readEntityIdFromReadback(const QRhiReadbackResult &rb, bool yUp,
+                         const std::vector<std::string> &entityIdTable,
+                         int pixelX, int pixelY) {
+  if (rb.data.isEmpty()) {
+    return std::nullopt;
+  }
+  const int width = rb.pixelSize.width();
+  const int height = rb.pixelSize.height();
+  if (width <= 0 || height <= 0 || pixelX < 0 || pixelY < 0 ||
+      pixelX >= width || pixelY >= height) {
+    return std::nullopt;
+  }
+  const int texY = yUp ? (height - 1 - pixelY) : pixelY;
+  const std::size_t totalBytes = static_cast<std::size_t>(rb.data.size());
+  const std::size_t rowBytes = totalBytes / static_cast<std::size_t>(height);
+  const std::size_t offset =
+      static_cast<std::size_t>(texY) * rowBytes +
+      static_cast<std::size_t>(pixelX) * sizeof(std::uint32_t);
+  if (offset + sizeof(std::uint32_t) > totalBytes) {
+    return std::nullopt;
+  }
+  std::uint32_t index = 0;
+  std::memcpy(&index, rb.data.constData() + offset, sizeof(std::uint32_t));
+  if (index == 0 || index >= entityIdTable.size()) {
+    return std::nullopt;
+  }
+  return entityIdTable[index];
+}
+
 std::string formatCameraJson(const schema::NativeGameFixedCamera &cam) {
   std::ostringstream ss;
   ss.imbue(std::locale::classic());
@@ -449,6 +491,8 @@ struct Scene3D::State {
   std::size_t lastSkinnedDrawCount = 0;
   std::size_t lastSkinnedSkeletonCount = 0;
   std::unique_ptr<QRhiTexture> dfg;
+  std::unique_ptr<QRhiTexture> whiteAo;
+  QRhiTexture::Format whiteAoFormat = QRhiTexture::R8;
   std::unique_ptr<QRhiTexture> hud;
   std::unique_ptr<QRhiSampler> clampSampler;
   std::unique_ptr<QRhiSampler> shadowSampler;
@@ -477,7 +521,9 @@ struct Scene3D::State {
 
   ShadowPass3D shadowPass;
   Prepass3D prepass;
+  GtaoPass3D gtaoPass;
   ForwardPbrPass3D forwardPass;
+  QRhiTexture *lastGtaoTexture = nullptr;
   PostFX3D post;
   Sky3D sky;
   QRhiTexture *skyTexture = nullptr;
@@ -515,6 +561,27 @@ struct Scene3D::State {
   std::vector<Affine3x4> skinPaletteScratch;
   std::vector<std::uint8_t> skinPaletteUploadScratch;
   std::unique_ptr<WorkerPool> animationPool;
+
+  struct PendingPickReadback {
+    QRhiReadbackResult result;
+    bool yUp = false;
+    int pixelX = 0;
+    int pixelY = 0;
+    std::vector<std::string> entityIdTable;
+    std::function<void(std::optional<std::string>)> onResult;
+    bool finished = false;
+  };
+  static constexpr std::size_t kMaxPendingPickReadbacks = 16;
+  std::vector<std::unique_ptr<PendingPickReadback>> pendingPickReadbacks;
+
+  ~State() {
+    const bool hasUnfinished = std::any_of(
+        pendingPickReadbacks.begin(), pendingPickReadbacks.end(),
+        [](const auto &entry) { return entry && !entry->finished; });
+    if (hasUnfinished && rhi && !rhi->isRecordingFrame()) {
+      rhi->finish();
+    }
+  }
 
   void texture(const std::string &id, const QImage &source, bool srgb,
                QRhiResourceUpdateBatch *update) {
@@ -892,7 +959,11 @@ struct Scene3D::State {
       throw Error("render", "Scene shared sampler creation failed");
     }
     dfg.reset(rhi->newTexture(QRhiTexture::RGBA16F, {16, 16}));
-    if (!dfg->create()) {
+    whiteAoFormat = rhi->isTextureFormatSupported(QRhiTexture::R8)
+                        ? QRhiTexture::R8
+                        : QRhiTexture::RGBA8;
+    whiteAo.reset(rhi->newTexture(whiteAoFormat, {1, 1}));
+    if (!dfg->create() || !whiteAo->create()) {
       throw Error("render", "Scene lighting target allocation failed");
     }
     shadowPass.initialize(rhi);
@@ -988,6 +1059,13 @@ struct Scene3D::State {
         dfg.get(),
         QRhiTextureUploadDescription({QRhiTextureUploadEntry(
             0, 0, QRhiTextureSubresourceUploadDescription(rgba))}));
+    const QByteArray whiteAoBytes =
+        whiteAoFormat == QRhiTexture::R8 ? QByteArray(1, char(0xFF))
+                                         : QByteArray(4, char(0xFF));
+    update->uploadTexture(
+        whiteAo.get(),
+        QRhiTextureUploadDescription({QRhiTextureUploadEntry(
+            0, 0, QRhiTextureSubresourceUploadDescription(whiteAoBytes))}));
     defaultsUploaded = true;
   }
 
@@ -1456,6 +1534,10 @@ void Scene3D::setEntityPickingEnabled(bool enabled) {
 
 bool Scene3D::entityPickingEnabled() const { return entityPickingEnabled_; }
 
+void Scene3D::setGtaoEnabled(bool enabled) { gtaoEnabled_ = enabled; }
+
+bool Scene3D::gtaoEnabled() const { return gtaoEnabled_; }
+
 std::optional<std::string> Scene3D::pickEntityId(int pixelX, int pixelY) const {
   return state_->prepass.pickEntityId(pixelX, pixelY);
 }
@@ -1529,6 +1611,108 @@ Scene3D::pickEntity(QRhi *rhi, QSize viewportSize,
   return s.prepass.pickEntityId(pixelX, pixelY);
 }
 
+void Scene3D::requestPickInFrame(
+    QRhi *rhi, QRhiCommandBuffer *cb, QSize viewportSize,
+    const schema::NativeGame3dDocument &document,
+    const schema::NativeFrame3D &frame,
+    const std::shared_ptr<const SceneModels3D> &models,
+    const std::shared_ptr<const RenderImages> &images, int pixelX, int pixelY,
+    std::function<void(std::optional<std::string>)> onResult) {
+  if (!rhi || !cb || viewportSize.width() <= 0 || viewportSize.height() <= 0) {
+    if (onResult) {
+      onResult(std::nullopt);
+    }
+    return;
+  }
+  if (state_->rhi != rhi) {
+    state_ = std::make_unique<State>();
+    state_->initialize(rhi, 1);
+  }
+  auto &s = *state_;
+
+  // Prune completed async readbacks before queueing a new one.
+  std::erase_if(s.pendingPickReadbacks, [](const auto &entry) {
+    return !entry || entry->finished;
+  });
+  if (s.pendingPickReadbacks.size() >= State::kMaxPendingPickReadbacks) {
+    if (onResult) {
+      onResult(std::nullopt);
+    }
+    return;
+  }
+
+  auto *update = rhi->nextResourceUpdateBatch();
+  s.syncAssetCaches(models, images, document, frame, update);
+
+  const auto camera = resolveCamera3D(document, frame);
+  const auto eye = vector(camera.position);
+  const auto destination = vector(camera.target);
+  const auto up =
+      camera.up.has_value() ? vector(*camera.up) : QVector3D(0, 1, 0);
+  QMatrix4x4 view, projection;
+  view.lookAt(eye, destination, up);
+  const float near = static_cast<float>(camera.near.value_or(.05));
+  const float far = static_cast<float>(camera.far.value_or(10000.0));
+  projection.perspective(
+      static_cast<float>(camera.fov),
+      float(viewportSize.width()) / std::max(1, viewportSize.height()), near,
+      far);
+  const QMatrix4x4 viewProjection =
+      rhi->clipSpaceCorrMatrix() * projection * view;
+
+  DecalTransforms3D world;
+  std::vector<const schema::NativeFrameEntity3D *> orderedEntities;
+  resolveWorldTransformsAndOrder(frame, world, orderedEntities);
+  (void)s.collectEntityDraws(frame, orderedEntities, world, view, update);
+  s.trimDynamicMeshes();
+
+  PrepassInput3D prepassInput;
+  prepassInput.rhi = rhi;
+  prepassInput.cb = cb;
+  prepassInput.size = viewportSize;
+  prepassInput.viewProjection = viewProjection;
+  prepassInput.skinPaletteBuffer = s.skinPaletteBuffer.get();
+  prepassInput.textures = &s.textures;
+  prepassInput.samplers = &s.samplers;
+  prepassInput.draws = &s.draws;
+  prepassInput.entityIdTable = &s.entityIdTable;
+  prepassInput.requestReadback = false;
+  const auto prepassOut = s.prepass.execute(prepassInput, update);
+  if (!prepassOut.entityIdTexture) {
+    if (onResult) {
+      onResult(std::nullopt);
+    }
+    return;
+  }
+
+  auto entry = std::make_unique<State::PendingPickReadback>();
+  entry->yUp = rhi->isYUpInFramebuffer();
+  entry->pixelX = pixelX;
+  entry->pixelY = pixelY;
+  entry->entityIdTable = s.entityIdTable;
+  entry->onResult = std::move(onResult);
+  auto *rawEntry = entry.get();
+  rawEntry->result.completed = [rawEntry]() {
+    if (rawEntry->finished) {
+      return;
+    }
+    rawEntry->finished = true;
+    auto picked = readEntityIdFromReadback(
+        rawEntry->result, rawEntry->yUp, rawEntry->entityIdTable,
+        rawEntry->pixelX, rawEntry->pixelY);
+    if (rawEntry->onResult) {
+      auto callback = std::move(rawEntry->onResult);
+      callback(std::move(picked));
+    }
+  };
+  s.pendingPickReadbacks.push_back(std::move(entry));
+
+  auto *rb = rhi->nextResourceUpdateBatch();
+  rb->readBackTexture(QRhiReadbackDescription(prepassOut.entityIdTexture),
+                      &rawEntry->result);
+  cb->resourceUpdate(rb);
+}
+
 RenderReport
 Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
                      const schema::NativeGame3dDocument &document,
@@ -1536,6 +1720,16 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
                      const std::shared_ptr<const SceneModels3D> &models,
                      const std::shared_ptr<const RenderImages> &images,
                      const std::shared_ptr<const RenderFonts> &fonts) {
+  const auto renderStart = std::chrono::steady_clock::now();
+  const bool gpuTimestampsSupported =
+      rhi != nullptr && rhi->isFeatureSupported(QRhi::Timestamps);
+  const double rawGpuSec =
+      (gpuTimestampsSupported && cb != nullptr) ? cb->lastCompletedGpuTime()
+                                                : 0.0;
+  const double gpuFrameMs =
+      (std::isfinite(rawGpuSec) && rawGpuSec >= 0.0) ? (rawGpuSec * 1000.0)
+                                                     : 0.0;
+
   if (state_->rhi != rhi || state_->outputSamples != output->sampleCount()) {
     state_ = std::make_unique<State>();
     state_->initialize(rhi, output->sampleCount());
@@ -1779,7 +1973,8 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
   shadowExecInput.draws = &s.draws;
   const auto shadowStats = s.shadowPass.execute(shadowExecInput, update);
 
-  if (entityPickingEnabled_) {
+  PrepassOutput3D prepassOut;
+  if (entityPickingEnabled_ || gtaoEnabled_) {
     PrepassInput3D prepassInput;
     prepassInput.rhi = rhi;
     prepassInput.cb = cb;
@@ -1790,8 +1985,30 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
     prepassInput.samplers = &s.samplers;
     prepassInput.draws = &s.draws;
     prepassInput.entityIdTable = &s.entityIdTable;
-    prepassInput.requestReadback = true;
-    (void)s.prepass.execute(prepassInput, update);
+    prepassInput.requestReadback = entityPickingEnabled_;
+    prepassOut = s.prepass.execute(prepassInput, update);
+  }
+
+  GtaoPassOutput3D gtaoOut;
+  QRhiTexture *activeGtaoTexture = s.whiteAo.get();
+  if (gtaoEnabled_ && prepassOut.depthTexture != nullptr) {
+    GtaoPassInput3D gtaoInput;
+    gtaoInput.rhi = rhi;
+    gtaoInput.cb = cb;
+    gtaoInput.size = s.size;
+    gtaoInput.depthTexture = prepassOut.depthTexture;
+    gtaoInput.depthIsLinear = false;
+    gtaoInput.fovDegrees = static_cast<float>(camera.fov);
+    gtaoInput.nearPlane = near;
+    gtaoInput.farPlane = far;
+    gtaoOut = s.gtaoPass.execute(gtaoInput, update);
+    if (gtaoOut.aoTexture != nullptr) {
+      activeGtaoTexture = gtaoOut.aoTexture;
+    }
+  }
+  if (s.lastGtaoTexture != activeGtaoTexture) {
+    s.forwardPass.invalidatePipelinesAndBindings();
+    s.lastGtaoTexture = activeGtaoTexture;
   }
 
   const auto background = parseLinearColor(env.background);
@@ -1810,6 +2027,7 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
   forwardInput.skyEnvironment = s.sky.environmentTexture();
   forwardInput.skySampler = s.sky.sampler();
   forwardInput.dfgTexture = s.dfg.get();
+  forwardInput.gtaoTexture = activeGtaoTexture;
   forwardInput.clampSampler = s.clampSampler.get();
   forwardInput.shadowSampler = s.shadowSampler.get();
   forwardInput.textures = &s.textures;
@@ -1823,6 +2041,11 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
       s.post.renderTyped(rhi, cb, forwardOutput.hdrTexture, s.size, env);
   s.copyFinalAndHud(cb, output, finalTex);
 
+  const auto renderEnd = std::chrono::steady_clock::now();
+  const double renderCpuMs =
+      std::chrono::duration<double, std::milli>(renderEnd - renderStart)
+          .count();
+
   const auto postReport = s.post.reportTyped();
   const auto skyReport = s.sky.reportTyped();
   const std::size_t postPasses =
@@ -1830,7 +2053,7 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
           ? (4 + (postReport.bloom ? 13 : 0) + (postReport.vignette ? 1 : 0))
           : 0;
   const std::size_t sceneDrawCalls = s.draws.size() + s.effects.batches().size();
-  const std::size_t fullscreenDrawCalls = postPasses + 3;
+  const std::size_t fullscreenDrawCalls = postPasses + gtaoOut.passCount + 3;
   const auto *cube = s.sky.cubeTexture();
   std::size_t skyTexBytes =
       cube ? std::size_t(cube->pixelSize().width()) *
@@ -1902,6 +2125,12 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
   setExtra("skinnedDraws", std::to_string(s.lastSkinnedDrawCount));
   setExtra("skinnedSkeletons", std::to_string(s.lastSkinnedSkeletonCount));
   setExtra("skinPaletteBytes", std::to_string(s.skinPaletteUsedBytes));
+  setExtra("gtaoEnabled", gtaoEnabled_ ? "true" : "false");
+  setExtra("gtaoTextureBytes", std::to_string(gtaoOut.textureBytes));
+  setExtra("renderCpuMs", formatTimingMs(renderCpuMs));
+  setExtra("gpuTimestampsSupported",
+           gpuTimestampsSupported ? "true" : "false");
+  setExtra("gpuFrameMs", formatTimingMs(gpuFrameMs));
   return report;
 }
 

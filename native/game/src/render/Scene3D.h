@@ -6,6 +6,7 @@
 #include "render/Hud3D.h"
 #include "render/Scene2D.h"
 #include <QSize>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -40,6 +41,12 @@ public:
   void setEntityPickingEnabled(bool enabled);
   [[nodiscard]] bool entityPickingEnabled() const;
 
+  // Opt-in horizon-based GTAO + 5x5 bilateral denoise pass modulating ambient
+  // and IBL indirect lighting. Disabled by default so existing material parity
+  // baselines remain bit-identical via a 1x1 white fallback texture.
+  void setGtaoEnabled(bool enabled);
+  [[nodiscard]] bool gtaoEnabled() const;
+
   // Reads the entity ID at top-left viewport coordinates (pixelX, pixelY) from
   // the most recently completed entity-ID prepass readback.
   [[nodiscard]] std::optional<std::string> pickEntityId(int pixelX,
@@ -56,9 +63,21 @@ public:
              const std::shared_ptr<const RenderImages> &images, int pixelX,
              int pixelY);
 
+  // Records an in-frame Prepass3D + async GPU readback onto an active command
+  // buffer (when rhi->isRecordingFrame() is true). Invokes onResult on the Qt
+  // RHI render thread once the readback completes.
+  void requestPickInFrame(
+      QRhi *rhi, QRhiCommandBuffer *cb, QSize viewportSize,
+      const schema::NativeGame3dDocument &document,
+      const schema::NativeFrame3D &frame,
+      const std::shared_ptr<const SceneModels3D> &models,
+      const std::shared_ptr<const RenderImages> &images, int pixelX, int pixelY,
+      std::function<void(std::optional<std::string>)> onResult);
+
 private:
   struct State;
   std::unique_ptr<State> state_;
   bool entityPickingEnabled_ = false;
+  bool gtaoEnabled_ = false;
 };
 } // namespace nodetool::game

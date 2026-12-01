@@ -49,6 +49,7 @@ target_sources(game_render PRIVATE
   src/render/Scene3DPassTypes.h
   src/render/ShadowPass3D.cpp src/render/ShadowPass3D.h
   src/render/Prepass3D.cpp src/render/Prepass3D.h
+  src/render/GtaoPass3D.cpp src/render/GtaoPass3D.h
   src/render/ForwardPbrPass3D.cpp src/render/ForwardPbrPass3D.h
   src/render/Sky3D.cpp src/render/Sky3D.h
   src/render/Hud3D.cpp src/render/Hud3D.h
@@ -61,6 +62,7 @@ qt_add_shaders(game_render game_pbr_shaders GLSL "300 es,330" PREFIX "/game" BAS
   src/render/shaders/pbr.vert src/render/shaders/pbr_skinned.vert src/render/shaders/pbr.frag src/render/shaders/pbr_transparent.frag
   src/render/shaders/pbr_shadow.vert src/render/shaders/pbr_shadow_skinned.vert src/render/shaders/pbr_shadow.frag
   src/render/shaders/entity_id.vert src/render/shaders/entity_id_skinned.vert src/render/shaders/entity_id.frag
+  src/render/shaders/gtao.frag src/render/shaders/gtao_denoise.frag
   src/render/shaders/scene_copy.vert src/render/shaders/scene_copy.frag src/render/shaders/scene_hud.frag
   src/render/shaders/particles.vert src/render/shaders/particles.frag
   src/render/shaders/postfx.vert src/render/shaders/postfx.frag

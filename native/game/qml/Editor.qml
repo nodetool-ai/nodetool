@@ -58,11 +58,11 @@ ApplicationWindow {
     Item {Layout.fillWidth:true;Layout.fillHeight:true;clip:true
      GameViewport {id:viewport;objectName:"editorViewport";anchors.fill:parent;Component.onCompleted:editor.attachViewport(viewport)}
      Rectangle {anchors.fill:parent;color:tokens.transparent;border.width:editor.selectedId.length>0?tokens.selectionBorder:0;border.color:tokens.accent}
-     MouseArea {id:gesture;anchors.fill:parent;acceptedButtons:Qt.LeftButton|Qt.RightButton;focus:true;property real startX;property real startY;property bool editing:false
-      onPressed:function(mouse) {startX=mouse.x;startY=mouse.y;if(mouse.button===Qt.LeftButton&&editor.selectedId.length>0) {editing=editor.beginDrag(root.transformTool)}}
-      onPositionChanged:function(mouse) {if(editing) {let dx=(mouse.x-startX)/tokens.dragPixelsPerUnit;let dy=(startY-mouse.y)/tokens.dragPixelsPerUnit;editor.previewDrag(dx,dy,0,root.snap)}else if(pressedButtons&Qt.RightButton) {editor.navigateCamera((startX-mouse.x)/tokens.cameraPixelsPerUnit,editor.is2D?(mouse.y-startY)/tokens.cameraPixelsPerUnit:0,editor.is2D?0:(startY-mouse.y)/tokens.cameraPixelsPerUnit);startX=mouse.x;startY=mouse.y}}
-      onReleased: {if(editing) {editor.endDrag();editing=false}}
-      onCanceled: {editor.cancelDrag();editing=false}
+     MouseArea {id:gesture;anchors.fill:parent;acceptedButtons:Qt.LeftButton|Qt.RightButton;focus:true;property real startX;property real startY;property bool editing:false;property bool dragged:false
+      onPressed:function(mouse) {startX=mouse.x;startY=mouse.y;dragged=false;if(mouse.button===Qt.LeftButton&&editor.selectedId.length>0) {editing=editor.beginDrag(root.transformTool)}}
+      onPositionChanged:function(mouse) {if(!dragged&&Math.hypot(mouse.x-startX,mouse.y-startY)>=4) {dragged=true}if(editing) {let dx=(mouse.x-startX)/tokens.dragPixelsPerUnit;let dy=(startY-mouse.y)/tokens.dragPixelsPerUnit;editor.previewDrag(dx,dy,0,root.snap)}else if(pressedButtons&Qt.RightButton) {editor.navigateCamera((startX-mouse.x)/tokens.cameraPixelsPerUnit,editor.is2D?(mouse.y-startY)/tokens.cameraPixelsPerUnit:0,editor.is2D?0:(startY-mouse.y)/tokens.cameraPixelsPerUnit);startX=mouse.x;startY=mouse.y}}
+      onReleased:function(mouse) {const dist=Math.hypot(mouse.x-startX,mouse.y-startY);if(editing) {if(dragged) {editor.endDrag()}else {editor.cancelDrag();if(mouse.button===Qt.LeftButton&&dist<4) {editor.pickViewport(mouse.x,mouse.y)}}editing=false}else if(!dragged&&mouse.button===Qt.LeftButton&&dist<4) {editor.pickViewport(mouse.x,mouse.y)}dragged=false}
+      onCanceled: {editor.cancelDrag();editing=false;dragged=false}
       Keys.onEscapePressed: {editor.cancelDrag();editing=false}
       Keys.onPressed:function(event) {const map={};map[Qt.Key_Space]="jump";map[Qt.Key_Left]="left";map[Qt.Key_Right]="right";map[Qt.Key_Up]="forward";map[Qt.Key_Down]="backward";if(editor.playing&&map[event.key]) {editor.setAction(map[event.key],true)}else {event.accepted=false}}
       Keys.onReleased:function(event) {const map={};map[Qt.Key_Space]="jump";map[Qt.Key_Left]="left";map[Qt.Key_Right]="right";map[Qt.Key_Up]="forward";map[Qt.Key_Down]="backward";if(editor.playing&&map[event.key]) {editor.setAction(map[event.key],false)}else {event.accepted=false}}

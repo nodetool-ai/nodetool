@@ -1696,6 +1696,315 @@ private slots:
       QSKIP("No real GPU QRhi backend available in this offscreen environment");
     }
   }
+
+  void scene3dGtaoDarkensCornerCreviceAndReportsGpuTiming() {
+    initializePbrShaders();
+
+    const auto runGtaoOnBackend = [&](QRhi *rhi, bool checkPixels) {
+      constexpr int width = 256;
+      constexpr int height = 192;
+      const QSize viewportSize(width, height);
+
+      std::unique_ptr<QRhiTexture> colorTex(
+          rhi->newTexture(QRhiTexture::RGBA8, viewportSize, 1,
+                          QRhiTexture::RenderTarget |
+                              QRhiTexture::UsedAsTransferSource));
+      QVERIFY(colorTex->create());
+      QRhiTextureRenderTargetDescription rtDesc{
+          QRhiColorAttachment(colorTex.get())};
+      std::unique_ptr<QRhiTextureRenderTarget> target(
+          rhi->newTextureRenderTarget(rtDesc));
+      std::unique_ptr<QRhiRenderPassDescriptor> pass(
+          target->newCompatibleRenderPassDescriptor());
+      target->setRenderPassDescriptor(pass.get());
+      QVERIFY(target->create());
+
+      auto models = std::make_shared<SceneModels3D>();
+      auto images = std::make_shared<RenderImages>();
+      auto fonts = std::make_shared<RenderFonts>();
+
+      schema::NativeGame3dDocument doc;
+      doc.schemaVersion = 5;
+      doc.engine = "native-cpp-1";
+      doc.dimension = "3d";
+      doc.id = "gtao-corner-doc";
+      doc.title = "GTAO Corner Test";
+      doc.revision = 1;
+      doc.initialSceneId = "main";
+
+      schema::NativeGameEnvironment3D env;
+      env.background = "#10141c";
+      env.ambient.color = "#ffffff";
+      env.ambient.intensity = 2.0;
+      env.shadows.enabled = false;
+      env.postProcessing.enabled = true;
+      env.postProcessing.toneMapping = "agx";
+      env.postProcessing.antialias = "smaa";
+      env.postProcessing.exposure = 1.0;
+
+      schema::NativeGameFixedCamera cam;
+      cam.position = {0.0, 2.2, 4.0};
+      cam.target = {0.0, 0.4, 0.0};
+      cam.fov = 45.0;
+      cam.near = 0.1;
+      cam.far = 50.0;
+
+      auto makeWallBox = [](const std::string &id, double x, double y, double z,
+                            double sx, double sy, double sz) {
+        schema::NativeFrameEntity3D entity;
+        entity.id = id;
+        entity.transform.position = {x, y, z};
+        schema::NativeGameVisualPrimitive vis;
+        vis.kind = "primitive";
+        vis.shape = schema::NativeGameVisualPrimitiveShape::Box;
+        vis.size = {sx, sy, sz};
+        schema::NativeGameMaterial3D mat;
+        mat.color = "#d8d8d8";
+        mat.metalness = 0.0;
+        mat.roughness = 0.9;
+        vis.material = mat;
+        entity.visual = vis;
+        return entity;
+      };
+
+      // Concave 90-degree corner: floor top at y = 0.0, wall front at z = 0.0.
+      schema::NativeFrame3D frame;
+      frame.dimension = "3d";
+      frame.tick = 1;
+      frame.generation = 1;
+      frame.sceneId = "main";
+      frame.environment = env;
+      frame.camera = cam;
+      frame.entities = {
+          makeWallBox("floor", 0.0, -0.25, 0.0, 12.0, 0.5, 12.0),
+          makeWallBox("wall", 0.0, 3.0, -0.25, 12.0, 6.0, 0.5),
+      };
+
+      QMatrix4x4 view, projection;
+      view.lookAt(QVector3D(0.0F, 2.2F, 4.0F), QVector3D(0.0F, 0.4F, 0.0F),
+                  QVector3D(0.0F, 1.0F, 0.0F));
+      projection.perspective(45.0F, float(width) / float(height), 0.1F, 50.0F);
+      const QMatrix4x4 vp = projection * view;
+      const auto projectToTopLeftPixel = [&](QVector3D worldPos) -> QPoint {
+        const QVector4D clipPos = vp * QVector4D(worldPos, 1.0F);
+        const float ndcX = clipPos.x() / clipPos.w();
+        const float ndcY = clipPos.y() / clipPos.w();
+        const int px = static_cast<int>((ndcX * 0.5F + 0.5F) * float(width));
+        const int py = static_cast<int>((0.5F - ndcY * 0.5F) * float(height));
+        return QPoint(std::clamp(px, 1, width - 2),
+                      std::clamp(py, 1, height - 2));
+      };
+
+      const QPoint creviceWallPx = projectToTopLeftPixel({0.0F, 0.10F, 0.0F});
+      const QPoint creviceFloorPx = projectToTopLeftPixel({0.0F, 0.0F, 0.12F});
+      const QPoint openWallPx = projectToTopLeftPixel({0.0F, 2.2F, 0.0F});
+      const QPoint openFloorPx = projectToTopLeftPixel({0.0F, 0.0F, 2.2F});
+
+      const auto sampleLuma = [&](const QRhiReadbackResult &rb,
+                                  QPoint pt) -> double {
+        const int h = rb.pixelSize.height();
+        const int texY = rhi->isYUpInFramebuffer() ? (h - 1 - pt.y()) : pt.y();
+        const std::size_t rowBytes =
+            static_cast<std::size_t>(rb.data.size()) /
+            static_cast<std::size_t>(h);
+        const std::size_t off =
+            static_cast<std::size_t>(texY) * rowBytes +
+            static_cast<std::size_t>(pt.x()) * 4U;
+        const auto *raw =
+            reinterpret_cast<const std::uint8_t *>(rb.data.constData() + off);
+        return (double(raw[0]) + double(raw[1]) + double(raw[2])) / 3.0;
+      };
+
+      Scene3D scene3d;
+      QCOMPARE(scene3d.gtaoEnabled(), false);
+
+      const auto renderAndReadback = [&](QRhiReadbackResult &rb) {
+        QRhiCommandBuffer *cb = nullptr;
+        const auto began = rhi->beginOffscreenFrame(&cb);
+        if (began != QRhi::FrameOpSuccess) {
+          throw Error("render", "beginOffscreenFrame failed");
+        }
+        const RenderReport r = scene3d.renderTyped(
+            rhi, cb, target.get(), doc, frame, models, images, fonts);
+        auto *rbBatch = rhi->nextResourceUpdateBatch();
+        rbBatch->readBackTexture(QRhiReadbackDescription(colorTex.get()), &rb);
+        cb->resourceUpdate(rbBatch);
+        const auto ended = rhi->endOffscreenFrame();
+        if (ended != QRhi::FrameOpSuccess) {
+          throw Error("render", "endOffscreenFrame failed");
+        }
+        rhi->finish();
+        return r;
+      };
+
+      // Render 2 frames with GTAO disabled so GPU timestamp query completes on
+      // backends that support QRhi::Timestamps.
+      QRhiReadbackResult rbOff;
+      (void)renderAndReadback(rbOff);
+      frame.tick = 2;
+      const RenderReport reportOff = renderAndReadback(rbOff);
+
+      QCOMPARE(reportOff.extras.at("gtaoEnabled").raw, std::string("false"));
+      QCOMPARE(std::stoull(reportOff.extras.at("gtaoTextureBytes").raw),
+               std::size_t(0));
+      QVERIFY(reportOff.extras.contains("renderCpuMs"));
+      const double cpuMsOff = std::stod(reportOff.extras.at("renderCpuMs").raw);
+      QVERIFY(std::isfinite(cpuMsOff) && cpuMsOff >= 0.0);
+      QVERIFY(reportOff.extras.contains("gpuTimestampsSupported"));
+      const bool tsSupported =
+          reportOff.extras.at("gpuTimestampsSupported").raw == "true";
+      QVERIFY(reportOff.extras.at("gpuTimestampsSupported").raw == "true" ||
+              reportOff.extras.at("gpuTimestampsSupported").raw == "false");
+      QVERIFY(reportOff.extras.contains("gpuFrameMs"));
+      const double gpuMsOff = std::stod(reportOff.extras.at("gpuFrameMs").raw);
+      QVERIFY(std::isfinite(gpuMsOff) && gpuMsOff >= 0.0);
+
+      // Render 2 frames with GTAO enabled.
+      scene3d.setGtaoEnabled(true);
+      QCOMPARE(scene3d.gtaoEnabled(), true);
+      QRhiReadbackResult rbOn;
+      frame.tick = 3;
+      (void)renderAndReadback(rbOn);
+      frame.tick = 4;
+      const RenderReport reportOn = renderAndReadback(rbOn);
+
+      QCOMPARE(reportOn.extras.at("gtaoEnabled").raw, std::string("true"));
+      QVERIFY(std::stoull(reportOn.extras.at("gtaoTextureBytes").raw) > 0);
+      const double cpuMsOn = std::stod(reportOn.extras.at("renderCpuMs").raw);
+      QVERIFY(std::isfinite(cpuMsOn) && cpuMsOn >= 0.0);
+      const double gpuMsOn = std::stod(reportOn.extras.at("gpuFrameMs").raw);
+      QVERIFY(std::isfinite(gpuMsOn) && gpuMsOn >= 0.0);
+      if (tsSupported) {
+        QVERIFY(reportOn.extras.at("gpuTimestampsSupported").raw == "true");
+      }
+
+      if (checkPixels) {
+        const double creviceOff =
+            0.5 * (sampleLuma(rbOff, creviceWallPx) +
+                   sampleLuma(rbOff, creviceFloorPx));
+        const double creviceOn =
+            0.5 * (sampleLuma(rbOn, creviceWallPx) +
+                   sampleLuma(rbOn, creviceFloorPx));
+        const double openWallOff = sampleLuma(rbOff, openWallPx);
+        const double openWallOn = sampleLuma(rbOn, openWallPx);
+        const double openFloorOff = sampleLuma(rbOff, openFloorPx);
+        const double openFloorOn = sampleLuma(rbOn, openFloorPx);
+
+        QVERIFY2(
+            creviceOn + 12.0 < creviceOff,
+            qPrintable(QString("Expected GTAO to darken 90-deg corner crevice "
+                               "(off=%1, on=%2)")
+                           .arg(creviceOff)
+                           .arg(creviceOn)));
+        QVERIFY2(
+            creviceOn + 12.0 < openWallOn,
+            qPrintable(QString("Expected corner crevice (%1) to be darker than "
+                               "open wall (%2)")
+                           .arg(creviceOn)
+                           .arg(openWallOn)));
+        QVERIFY2(
+            openWallOn >= openWallOff - 12.0,
+            qPrintable(QString("Expected flat open wall to stay bright "
+                               "(off=%1, on=%2)")
+                           .arg(openWallOff)
+                           .arg(openWallOn)));
+        QVERIFY2(
+            openFloorOn >= openFloorOff - 12.0,
+            qPrintable(QString("Expected flat open floor to stay bright "
+                               "(off=%1, on=%2)")
+                           .arg(openFloorOff)
+                           .arg(openFloorOn)));
+
+        // Also verify in-frame async picking callback on an active command buffer.
+        std::optional<std::string> pickedWall;
+        std::optional<std::string> pickedFloor;
+        bool wallDone = false;
+        bool floorDone = false;
+        {
+          QRhiCommandBuffer *cb = nullptr;
+          QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+          scene3d.requestPickInFrame(
+              rhi, cb, viewportSize, doc, frame, models, images, openWallPx.x(),
+              openWallPx.y(), [&](std::optional<std::string> id) {
+                pickedWall = std::move(id);
+                wallDone = true;
+              });
+          scene3d.requestPickInFrame(
+              rhi, cb, viewportSize, doc, frame, models, images,
+              openFloorPx.x(), openFloorPx.y(),
+              [&](std::optional<std::string> id) {
+                pickedFloor = std::move(id);
+                floorDone = true;
+              });
+          QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+          rhi->finish();
+        }
+        QVERIFY(wallDone);
+        QVERIFY(floorDone);
+        QCOMPARE(pickedWall, std::optional<std::string>("wall"));
+        QCOMPARE(pickedFloor, std::optional<std::string>("floor"));
+      }
+    };
+
+    // Always verify QRhi::Null execution path (timing + GTAO passes).
+    {
+      QRhiNullInitParams nullParams;
+      std::unique_ptr<QRhi> nullRhi(QRhi::create(QRhi::Null, &nullParams));
+      QVERIFY(bool(nullRhi));
+      runGtaoOnBackend(nullRhi.get(), false);
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+    }
+
+    int testedBackends = 0;
+#ifdef Q_OS_MACOS
+    {
+      QRhiMetalInitParams metalParams;
+      std::unique_ptr<QRhi> metalRhi(
+          QRhi::create(QRhi::Metal, &metalParams, QRhi::EnableTimestamps));
+      if (metalRhi) {
+        runGtaoOnBackend(metalRhi.get(), true);
+        if (QTest::currentTestFailed()) {
+          return;
+        }
+        ++testedBackends;
+      }
+    }
+#endif
+    const bool tryOpenGl =
+#ifdef Q_OS_MACOS
+        QGuiApplication::platformName() != QLatin1String("offscreen");
+#else
+        true;
+#endif
+    if (tryOpenGl) {
+      QRhiGles2InitParams glParams;
+      std::unique_ptr<QOffscreenSurface> glSurface;
+#ifdef Q_OS_MACOS
+      QSurfaceFormat format;
+      format.setVersion(3, 3);
+      format.setProfile(QSurfaceFormat::CoreProfile);
+      glParams.format = format;
+      glSurface.reset(QRhiGles2InitParams::newFallbackSurface(format));
+#else
+      glSurface.reset(QRhiGles2InitParams::newFallbackSurface());
+#endif
+      glParams.fallbackSurface = glSurface.get();
+      std::unique_ptr<QRhi> glRhi(
+          QRhi::create(QRhi::OpenGLES2, &glParams, QRhi::EnableTimestamps));
+      if (glRhi) {
+        runGtaoOnBackend(glRhi.get(), true);
+        if (QTest::currentTestFailed()) {
+          return;
+        }
+        ++testedBackends;
+      }
+    }
+    if (testedBackends == 0) {
+      QSKIP("No real GPU QRhi backend available in this offscreen environment");
+    }
+  }
 };
 int main(int argc, char **argv) {
   QGuiApplication app(argc, argv);

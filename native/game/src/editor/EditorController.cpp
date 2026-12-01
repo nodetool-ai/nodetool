@@ -1130,6 +1130,16 @@ void EditorController::select(const QString &id) {
   emit changed();
 }
 
+void EditorController::pickViewport(double x, double y) {
+  if (!viewport_ || !document_ || is2D()) {
+    return;
+  }
+  if (!std::isfinite(x) || !std::isfinite(y)) {
+    return;
+  }
+  viewport_->requestPick(static_cast<float>(x), static_cast<float>(y));
+}
+
 QString EditorController::selectedJson() const {
   try {
     return QString::fromStdString(
@@ -2074,7 +2084,15 @@ void EditorController::setAction(const QString &action, bool active) {
 }
 
 void EditorController::attachViewport(GameViewport *viewport) {
+  if (viewport_) {
+    disconnect(viewport_, &GameViewport::entityPicked, this, nullptr);
+  }
   viewport_ = viewport;
+  if (!viewport_) {
+    return;
+  }
+  connect(viewport_, &GameViewport::entityPicked, this,
+          &EditorController::select);
   viewport_->setMailbox(mailbox_);
   viewport_->setModels(models_);
   viewport_->setImages(images_);

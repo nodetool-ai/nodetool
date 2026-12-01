@@ -10,6 +10,7 @@
 #include <QPointer>
 #include <QQuickRhiItem>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -17,6 +18,7 @@
 #include <optional>
 
 namespace nodetool::game {
+// Thread-safe: latestTyped_ is guarded by mutex_.
 // A single immutable committed frame replaces the previous one. Simulation
 // events are consumed by their own host channel and are never dropped by this
 // mailbox.
@@ -39,6 +41,10 @@ private:
 
 using RenderModels =
     std::map<std::string, std::shared_ptr<const PreparedModel>>;
+
+// Thread affinity: Qt GUI thread only (pickBridge_ synchronizes pending GPU
+// pick requests and cross-thread result delivery with GameViewportRenderer on
+// the Qt RHI render thread).
 class GameViewport : public QQuickRhiItem {
   Q_OBJECT
 public:
@@ -68,6 +74,12 @@ public:
   void setInputHandlerTyped(std::function<void(const TickInput &)> handler) {
     inputTyped_ = std::move(handler);
   }
+  // Queues an asynchronous GPU entity pick at item-local logical coordinates
+  // (x, y). Emits entityPicked(entityId) on the GUI thread when complete.
+  Q_INVOKABLE void requestPick(float x, float y);
+
+signals:
+  void entityPicked(const QString &entityId);
 
 protected:
   QQuickRhiItemRenderer *createRenderer() override;
@@ -81,6 +93,22 @@ protected:
 
 private:
   friend class GameViewportRenderer;
+  struct PickRequest {
+    float x = 0.0F;
+    float y = 0.0F;
+    float itemWidth = 0.0F;
+    float itemHeight = 0.0F;
+  };
+  // Thread-safe: mutex guards viewport and pendingPicks across GUI and Qt RHI
+  // render threads. Shared via std::shared_ptr because Qt Quick owns
+  // GameViewportRenderer independently of GameViewport's GUI-thread lifetime.
+  struct PickBridge {
+    static constexpr std::size_t kMaxPendingPicks = 16;
+    std::mutex mutex;
+    GameViewport *viewport = nullptr;
+    std::deque<PickRequest> pendingPicks;
+  };
+  std::shared_ptr<PickBridge> pickBridge_;
   schema::NativeGameDocument typedDocument_;
   std::uint64_t documentRevision_ = 0;
   std::shared_ptr<const RenderModels> models_;

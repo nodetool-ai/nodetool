@@ -22,7 +22,8 @@ struct ForwardPbrPass3D::State {
   std::map<std::uint32_t, std::unique_ptr<QRhiGraphicsPipeline>> pipelines;
 
   QRhiShaderResourceBindings *binding(const ForwardPbrPassInput3D &input,
-                                      const SceneDraw3D &draw) {
+                                      const SceneDraw3D &draw,
+                                      bool transparent) {
     const auto &b = draw.baseSampler;
     const auto &n = draw.normalSampler;
     const auto &mr = draw.metallicRoughnessSampler;
@@ -34,7 +35,7 @@ struct ForwardPbrPass3D::State {
         std::to_string(n.minFilter) + '|' + draw.metallicRoughness + '|' +
         std::to_string(mr.wrapS) + ':' + std::to_string(mr.wrapT) + ':' +
         std::to_string(mr.magFilter) + ':' + std::to_string(mr.minFilter) +
-        (draw.skinned ? "|skin" : "");
+        (draw.skinned ? "|skin" : "") + (transparent ? "|t" : "|o");
     auto found = bindings.find(key);
     if (found != bindings.end()) {
       return found->second.get();
@@ -42,9 +43,12 @@ struct ForwardPbrPass3D::State {
     QRhiTexture *envTex = input.skyEnvironment
                               ? input.skyEnvironment
                               : input.textures->at("white").value.get();
+    QRhiTexture *aoTex = input.gtaoTexture
+                             ? input.gtaoTexture
+                             : input.textures->at("white").value.get();
     auto value = std::unique_ptr<QRhiShaderResourceBindings>(
         rhi->newShaderResourceBindings());
-    QVarLengthArray<QRhiShaderResourceBinding, 11> entries{
+    QVarLengthArray<QRhiShaderResourceBinding, 12> entries{
         QRhiShaderResourceBinding::uniformBuffer(
             0,
             QRhiShaderResourceBinding::VertexStage |
@@ -89,6 +93,11 @@ struct ForwardPbrPass3D::State {
       entries.append(QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
           kSkinPaletteBinding, QRhiShaderResourceBinding::VertexStage,
           input.skinPaletteBuffer, static_cast<int>(kSkinPaletteBlockBytes)));
+    }
+    if (!transparent) {
+      entries.append(QRhiShaderResourceBinding::sampledTexture(
+          kGtaoMapBinding, QRhiShaderResourceBinding::FragmentStage, aoTex,
+          input.clampSampler));
     }
     value->setBindings(entries.cbegin(), entries.cend());
     if (!value->create()) {
@@ -153,7 +162,7 @@ struct ForwardPbrPass3D::State {
            {0, 3, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)}});
     }
     value->setVertexInputLayout(layout);
-    value->setShaderResourceBindings(binding(input, draw));
+    value->setShaderResourceBindings(binding(input, draw, transparent));
     value->setRenderPassDescriptor(transparent ? transparentPass.get()
                                                : hdrPass.get());
     QRhiGraphicsPipeline::TargetBlend colorBlend;
@@ -189,7 +198,8 @@ struct ForwardPbrPass3D::State {
       const QRhiCommandBuffer::DynamicOffset offsets[] = {
           {1, quint32(value.uniform * input.materialStride)},
           {kSkinPaletteBinding, value.skinPaletteOffset}};
-      input.cb->setShaderResources(binding(input, value), 2, offsets);
+      input.cb->setShaderResources(binding(input, value, transparent), 2,
+                                   offsets);
       const QRhiCommandBuffer::VertexInput vertexInputs[] = {
           {value.mesh->vertices.get(), 0},
           {value.mesh->skinWeights.get(), 0}};
@@ -198,7 +208,8 @@ struct ForwardPbrPass3D::State {
     } else {
       const QRhiCommandBuffer::DynamicOffset offset{
           1, quint32(value.uniform * input.materialStride)};
-      input.cb->setShaderResources(binding(input, value), 1, &offset);
+      input.cb->setShaderResources(binding(input, value, transparent), 1,
+                                   &offset);
       const QRhiCommandBuffer::VertexInput vertexInput(
           value.mesh->vertices.get(), 0);
       input.cb->setVertexInput(0, 1, &vertexInput, value.mesh->indices.get(), 0,
