@@ -12,7 +12,7 @@ try {
   const limits=JSON.parse(await readFile(new URL('../benchmarks/scenario-budgets.json',import.meta.url),'utf8'));
   let passed=true;
   const cases=Object.entries(await scenarios());
-  if(cases.length!==4||!['course','hierarchy','queries','churn'].every(name=>cases.some(([key])=>key===name))) { throw new Error('Expected nonempty complete benchmark scenario set'); }
+  if(cases.length!==5||!['course','hierarchy','queries','churn','script_compute'].every(name=>cases.some(([key])=>key===name))) { throw new Error('Expected nonempty complete benchmark scenario set'); }
   for(const [name,document] of cases) {
     const file=join(stage,`${name}.json`); await writeFile(file,JSON.stringify(document));
     reports[name]=await new Promise((done,reject)=>{
