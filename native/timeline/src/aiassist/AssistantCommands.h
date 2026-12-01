@@ -1,12 +1,14 @@
 #pragma once
 // The editor's commands as Assistant tools: ui_timeline_list_commands, ui_timeline_run_command,
-// ui_timeline_read_scopes and ui_timeline_capture_frame. Commands come from the registries the keys
+// ui_timeline_read_scopes and ui_timeline_capture_frame, and the three music operations of
+// src/music/MusicAssistant.h. Commands come from the registries the keys
 // and menus use. The tables in AssistantCommandTable.cpp say which ones the Assistant may run, so a
 // new registration fails `nodetool-timeline --audit-assistant-commands` until someone decides.
 // The id, enabled state and undo model follow FilmCraft's crates/engine/src/commands.rs at 8c171a0
 // (MIT OR Apache-2.0, see licenses/FilmCraft-MIT.txt).
 #include "model/TimelineModel.h"
 #include "playback/PlaybackClock.h"
+#include <QHash>
 #include <QJsonObject>
 #include <QObject>
 #include <QPointer>
@@ -14,6 +16,8 @@
 #include <QStringList>
 #include <QThreadPool>
 #include <QVariantMap>
+#include <optional>
+#include <stop_token>
 
 class ClipGestureController;
 class FrameCapture;
@@ -37,7 +41,7 @@ CommandAudit auditCommands(const QSet<QString>& registered = registeredCommandId
 // more than one would otherwise take several undos to reverse.
 void foldUndoEntries(TimelineModel& model, int indexBefore, const QString& label);
 
-// native-rules #9: a QThreadPool job posts results back to it from another thread, no affinity comment
+// GUI thread only. Worker jobs receive snapshots and post results through queued invocations.
 class AssistantCommands : public QObject {
     Q_OBJECT
 public:
@@ -56,7 +60,9 @@ private:
     ClipGestureController* gestures() const;
     FrameCapture* capture() const;
     QString timelineId() const;
-    QJsonObject state(ClipGestureController& gestures) const;
+    // The reply state as the Assistant reads it. It reuses the summary of each clip node and
+    // the marker list while they stay the same, so a reply re-encodes only the rows that changed.
+    QVariantMap state(ClipGestureController& gestures) const;
     QJsonObject listCommands(const QJsonObject& args);
     QJsonObject runCommand(const QJsonObject& args);
     QJsonObject readScopes(const QJsonObject& args, const QString& callId);
@@ -65,6 +71,23 @@ private:
     PlaybackClock& m_clock;
     QPointer<QObject> m_editor;
     ScopesController* m_scopes = nullptr;
+    std::stop_source m_pluginStop;
     QThreadPool m_encoder;
+    // state() caches, by clip id: the clip node a summary was built from, and the summary.
+    struct ClipSummary {
+        nt::schema::Box<nt::schema::TimelineClip> node;
+        QVariant value;
+    };
+    mutable QHash<QString, ClipSummary> m_clipSummaries;
+    // The clip and marker rows the cached lists were built from.
+    mutable nt::schema::Rows<nt::schema::TimelineClip> m_summaryClipRows;
+    mutable QVariantList m_summaryClips;
+    mutable std::optional<nt::schema::List<nt::schema::TimelineMarker>> m_summaryMarkerRows;
+    mutable QVariantList m_summaryMarkers;
+    // The marker summaries by marker id, with the marker each was built from.
+    mutable QHash<QString, std::pair<nt::schema::TimelineMarker, QVariant>> m_markerSummaries;
+    // runCommand's reply state. execute adds it to the reply map, so the clip list is
+    // not converted from JSON on each reply.
+    std::optional<QVariantMap> m_replyState;
 };
 }

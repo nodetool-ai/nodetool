@@ -101,10 +101,10 @@ int saveCli(int argc, char** argv) {
         out.insert(QStringLiteral("error"), loaded.error);
         return finish(1);
     }
-    const QString base = loaded.timeline->raw.value(u"updatedAt").toString();
+    const QString base = loaded.timeline->document().updatedAtOr();
     TimelineModel model;
     model.setTimeline(*loaded.timeline);
-    AutosaveController save(assetCache, *target, model.undoStack(), [&model]() { return model.timeline().raw; }, base);
+    AutosaveController save(assetCache, *target, model.undoStack(), [&model]() { return model.root(); }, base);
     save.setAutosave(parser.isSet(autoOpt));
     out.insert(QStringLiteral("baseUpdatedAt"), base);
 
@@ -188,7 +188,7 @@ int saveCli(int argc, char** argv) {
     if (!r.error.isEmpty()) out.insert(QStringLiteral("error"), r.error);
     if (!r.keptCopy.isEmpty()) out.insert(QStringLiteral("keptCopy"), r.keptCopy);
     // The document as this client holds it now, for the round-trip check.
-    out.insert(QStringLiteral("document"), documentForSave(model.timeline().raw));
+    out.insert(QStringLiteral("document"), documentForSave(model.root()));
     return finish(r.ok ? 0 : r.conflict ? 3 : 1);
 }
 

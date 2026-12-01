@@ -12,42 +12,103 @@ void ClipInspectorController::setTimeline(TimelineModel* model) {
     if (m_timeline) {
         disconnect(m_timeline, nullptr, this, nullptr);
     }
+    // The keyed connections belong to the previous model's notifiers.
+    for (auto* connection : {&m_clipConnection, &m_trackConnection, &m_beforeCommand}) {
+        disconnect(*connection);
+        *connection = {};
+    }
+    m_connectedClipId.clear();
+    m_connectedTrackId.clear();
     m_timeline = model;
     if (model) {
-        connect(model, &TimelineModel::beforeCommand, this, [this] {
-            if (m_gesturing) { cancelGesture(); m_ignoreCommit = true; }
-        });
-        // Clip contents arrive on clipsChanged, a track lock on timelineChanged alone.
-        connect(model, &TimelineModel::clipsChanged, this, [this] {
-            if (m_active && m_timeline->clipTouched(m_clipId)) { refresh(); }
-        });
-        connect(model, &TimelineModel::timelineChanged, this, [this] {
-            if (m_active && computeLocked(m_clip) != m_locked) { refresh(); }
-        });
         connect(model, &TimelineModel::documentReplaced, this, [this] {
             m_ignoreCommit = m_gesturing;
-            m_gesturing = false;
+            setGesturing(false);
             m_before = {};
+            m_beforeRoot = {};
             m_preview = {};
             updatePlayhead(true);
         });
         connect(model, &QObject::destroyed, this, [this] {
-            m_gesturing = false;
+            setGesturing(false);
             m_clip = {};
             m_locked = true;
             m_clipMapValid = false;
             emit changed();
+            emit identityChanged();
+            emit timingChanged();
             updatePlayhead(false);
         });
     }
     refresh(true);
     updatePlayhead(true);
 }
+void ClipInspectorController::keyChanged(const ChangeSet& changes) {
+    auto fields = changes.clips.value(m_clipId);
+    fields.remove("notes");
+    fields.remove("controllers");
+    if (!changes.fullReplacement && changes.clipChanged(m_clipId) && fields.isEmpty() &&
+        !changes.trackChanged(m_clip.value("trackId").toString())) {
+        // Notes and controller lanes are absent from every inspector property.
+        // Keep the internal document current without invalidating scalar bindings.
+        m_clip = selected();
+        return;
+    }
+    static const QSet<QString> timing{QStringLiteral("startMs"), QStringLiteral("trackId")};
+    if (!changes.fullReplacement && timing.contains(fields)) {
+        // A move: no inspector property except startMs reads these fields.
+        const auto next = selected();
+        if (next.isEmpty() || computeLocked(next) != m_locked) {
+            refresh();
+            return;
+        }
+        // Keyframe times are relative to the clip, so the row caches stay valid.
+        if (m_rowClip == m_clip) { m_rowClip = next; }
+        m_clip = next;
+        m_clipMapValid = false;
+        updateConnections();
+        emit timingChanged();
+        updatePlayhead(false);
+        return;
+    }
+    refresh();
+}
+void ClipInspectorController::updateConnections() {
+    const bool listen = m_timeline && m_active && !m_clipId.isEmpty();
+    const QString clipId = listen ? m_clipId : QString{};
+    const QString trackId = listen ? m_clip.value("trackId").toString() : QString{};
+    if (clipId != m_connectedClipId || (!clipId.isEmpty() && !m_clipConnection)) {
+        disconnect(m_clipConnection);
+        m_clipConnection = clipId.isEmpty() ? QMetaObject::Connection{}
+            : connect(m_timeline->clipNotifier(clipId), &ChangeKeyNotifier::changed, this, &ClipInspectorController::keyChanged);
+        m_connectedClipId = clipId;
+    }
+    if (trackId != m_connectedTrackId || (!trackId.isEmpty() && !m_trackConnection)) {
+        disconnect(m_trackConnection);
+        m_trackConnection = trackId.isEmpty() ? QMetaObject::Connection{}
+            : connect(m_timeline->trackNotifier(trackId), &ChangeKeyNotifier::changed, this, &ClipInspectorController::keyChanged);
+        m_connectedTrackId = trackId;
+    }
+    const bool guard = m_timeline && m_gesturing;
+    if (guard && !m_beforeCommand) {
+        m_beforeCommand = connect(m_timeline, &TimelineModel::beforeCommand, this, [this] {
+            if (m_gesturing) { cancelGesture(); m_ignoreCommit = true; }
+        });
+    } else if (!guard && m_beforeCommand) {
+        disconnect(m_beforeCommand);
+        m_beforeCommand = {};
+    }
+}
+void ClipInspectorController::setGesturing(bool gesturing) {
+    m_gesturing = gesturing;
+    updateConnections();
+}
 void ClipInspectorController::setActive(bool active) {
     if (active == m_active) {
         return;
     }
     m_active = active;
+    updateConnections();
     emit activeChanged();
     if (active) {
         refresh();
@@ -59,10 +120,24 @@ void ClipInspectorController::refresh(bool force) {
     if (!force && next == m_clip && lockedNow == m_locked) {
         return;
     }
+    const auto identityDiffer = [&] {
+        if (force) { return true; }
+        for (const QStringView key : {u"id", u"name", u"mediaType", u"workflowId", u"selectedOutputNodeId",
+                                      u"scriptId", u"scriptLineId", u"bindingKind", u"currentAssetId", u"sourceClipId"}) {
+            if (m_clip.value(key) != next.value(key)) { return true; }
+        }
+        return false;
+    }();
     m_clip = next;
     m_locked = lockedNow;
     m_clipMapValid = false;
+    updateConnections();
     emit changed();
+    if (identityDiffer) {
+        emit identityChanged();
+    }
+    // startMs notifies through timingChanged only.
+    emit timingChanged();
     updatePlayhead(false);
 }
 void ClipInspectorController::updatePlayhead(bool forcePlayheadSignal) {
@@ -106,12 +181,13 @@ QJsonObject ClipInspectorController::selected() const {
     if (!m_timeline || m_clipId.isEmpty()) {
         return {};
     }
-    const auto* clip = m_timeline->findClip(m_clipId);
-    return clip ? clip->raw : QJsonObject{};
+    // Without notes, controllers and versions, which no inspector property reads.
+    return m_timeline->clipInspectorObject(m_clipId);
 }
 QVariantMap ClipInspectorController::clip() const {
     if (!m_clipMapValid) {
-        m_clipMap = m_clip.toVariantMap();
+        // refresh() set m_clip from the model, so the shared map is the same clip.
+        m_clipMap = m_timeline && !m_clip.isEmpty() ? m_timeline->clipInspectorMap(m_clipId) : QVariantMap{};
         m_clipMapValid = true;
     }
     return m_clipMap;
@@ -123,7 +199,7 @@ bool ClipInspectorController::computeLocked(const QJsonObject& c) const {
     const auto trackId = c["trackId"].toString().toStdString();
     for (const auto& track : m_timeline->timeline().tracks) {
         if (track.id == trackId) {
-            return track.raw["locked"].toBool();
+            return track.node.get().lockedOr();
         }
     }
     return false;
@@ -168,21 +244,47 @@ QVariantMap ClipInspectorController::rowState(const QString& row) const {
     state.insert("times", nt::keyframes::times(c, nt::keyframes::properties(row)).toVariantList());
     return state;
 }
+QJsonObject ClipInspectorController::rowClip() const {
+    const auto current = selected();
+    if (current != m_rowClip) {
+        m_rowClip = current;
+        ++m_rowGeneration;
+        m_playbackRows.clear();
+        m_documentRows.clear();
+        m_graphRows.clear();
+    }
+    return current;
+}
 QVariantMap ClipInspectorController::rowDocument(const QString& row) const {
-    const auto c = nt::keyframes::withBypassRestored(selected());
-    return {{"keyframed", nt::keyframes::helper("isRowKeyframed", {c, row}).toBool()},
-            {"blocked", nt::keyframes::rowDrivenElsewhere(c, row)},
-            {"times", nt::keyframes::times(c, nt::keyframes::properties(row)).toVariantList()}};
+    const auto clip = rowClip();
+    auto found = m_documentRows.constFind(row);
+    if (found == m_documentRows.cend()) {
+        const auto c = nt::keyframes::withBypassRestored(clip);
+        m_documentRows.insert(row, {{"keyframed", nt::keyframes::helper("isRowKeyframed", {c, row}).toBool()},
+                                   {"blocked", nt::keyframes::rowDrivenElsewhere(c, row)},
+                                   {"times", nt::keyframes::times(c, nt::keyframes::properties(row)).toVariantList()}});
+    }
+    return m_documentRows.value(row);
 }
 QVariantMap ClipInspectorController::rowLive(const QString& row) const {
-    const auto c = nt::keyframes::withBypassRestored(selected());
-    return liveState(c, row, m_clock && !c.isEmpty() ? m_clock->currentTimeMs() - c["startMs"].toDouble() : -1);
+    const auto clip = rowClip();
+    auto& prepared = m_playbackRows[row];
+    if (!prepared) {
+        prepared = std::make_unique<nt::keyframes::RowPlayback>(nt::keyframes::withBypassRestored(clip), row);
+        ++m_preparedRowCount;
+    }
+    return prepared->live(m_clock && !clip.isEmpty() ? m_clock->currentTimeMs() - clip.value("startMs").toDouble() : -1).toVariantMap();
 }
 QVariantMap ClipInspectorController::rowGraph(const QString& row, double fromMs, double toMs, int samples) const {
     return nt::keyframes::rowGraphSamples(nt::keyframes::withBypassRestored(selected()), row, fromMs, toMs, samples).toVariantMap();
 }
 QVariantMap ClipInspectorController::rowGraphKeys(const QString& row) const {
-    return nt::keyframes::rowGraphKeys(nt::keyframes::withBypassRestored(selected()), row).toVariantMap();
+    const auto clip = rowClip();
+    if (!m_graphRows.contains(row)) {
+        ++m_graphBuildCount;
+        m_graphRows.insert(row, nt::keyframes::rowGraphKeys(nt::keyframes::withBypassRestored(clip), row).toVariantMap());
+    }
+    return m_graphRows.value(row);
 }
 double ClipInspectorController::fieldValue(const QString& field) const {
     const auto t = nt::keyframes::transform(nt::keyframes::withBypassRestored(selected()));
@@ -215,9 +317,10 @@ void ClipInspectorController::beginGesture() {
     if (!m_timeline || locked()) {
         return;
     }
-    m_gesturing = true;
+    setGesturing(true);
     m_generation = m_timeline->documentGeneration();
     m_before = m_timeline->clipsJson();
+    m_beforeRoot = m_timeline->root();
     m_preview = m_before;
 }
 void ClipInspectorController::preview(const QVariantMap& value) {
@@ -226,16 +329,23 @@ void ClipInspectorController::preview(const QVariantMap& value) {
     }
     if (m_generation != m_timeline->documentGeneration() || m_preview != m_timeline->clipsJson()) {
         m_ignoreCommit = true;
-        m_gesturing = false;
+        setGesturing(false);
         return;
     }
     if (locked()) {
         cancelGesture();
         return;
     }
-    auto raw = m_timeline->timeline().raw;
-    raw.insert("clips", m_before);
-    m_preview = nt::keyframes::edit(raw, payload(value))["clips"].toArray();
+    // The typed edit runs on the document from the gesture's start. Only a changed clip gets a new JSON row.
+    const auto after = nt::keyframes::editTyped(m_beforeRoot, payload(value)).root;
+    m_preview = m_before;
+    if (after && after->clips.size() == static_cast<std::size_t>(m_before.size())) {
+        for (std::size_t i = 0; i < after->clips.size(); ++i) {
+            if (&after->clips[i].get() != &m_beforeRoot->clips[i].get()) {
+                m_preview[static_cast<qsizetype>(i)] = after->clips[i]->toJson();
+            }
+        }
+    }
     m_timeline->replaceClips(m_preview);
 }
 void ClipInspectorController::commit(const QVariantMap& value) {
@@ -251,20 +361,22 @@ void ClipInspectorController::commit(const QVariantMap& value) {
     if (!m_gesturing || !m_timeline) {
         return;
     }
-    m_gesturing = false;
+    setGesturing(false);
     m_timeline->commitEdit("Inspector", m_before, m_preview);
     m_before = {};
+    m_beforeRoot = {};
     m_preview = {};
 }
 void ClipInspectorController::cancelGesture() {
     if (!m_gesturing) {
         return;
     }
-    m_gesturing = false;
+    setGesturing(false);
     if (m_timeline && m_generation == m_timeline->documentGeneration() && m_preview == m_timeline->clipsJson()) {
         m_timeline->replaceClips(m_before);
     }
     m_before = {};
+    m_beforeRoot = {};
     m_preview = {};
 }
 void ClipInspectorController::seek(double ms) {
@@ -304,4 +416,64 @@ QString ClipInspectorController::easingAt(const QString& row, double atMs) const
         return {};
     }
     return nt::keyframes::helper("keyframeEasingAt", {selected(), ps.first(), atMs}).toString();
+}
+
+EffectControlRowState* ClipInspectorController::row(const QString& id) {
+    if (m_timeline) { m_timeline->crossing("EffectControlRowState.lookup", [] { return QJsonValue{}; }); }
+    if (!m_rows.contains(id)) {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): parented to this inspector
+        m_rows.insert(id, new EffectControlRowState(this, id));
+    }
+    return m_rows.value(id);
+}
+EffectControlRowState::EffectControlRowState(ClipInspectorController* controller, QString id)
+    : QObject(controller), m_controller(controller), m_id(std::move(id)) {
+    connect(controller, &ClipInspectorController::changed, this, &EffectControlRowState::refreshDocument);
+    connect(controller, &ClipInspectorController::playheadChanged, this, &EffectControlRowState::refreshPlayhead);
+    refreshDocument();
+}
+// The authored times do not depend on the playhead. They are read again only when the
+// clip itself changed, as for an inactive inspector that takes no change notifications.
+void EffectControlRowState::refreshPlayhead() {
+    refreshLive();
+    if (m_controller->rowGeneration() != m_documentGeneration) { refreshDocument(); }
+}
+void EffectControlRowState::refreshDocument() {
+    const auto doc = m_controller->rowDocument(m_id);
+    m_documentGeneration = m_controller->rowGeneration();
+    QList<double> times;
+    const auto authored = doc.value("times").toList();
+    for (const auto& time : authored) { times.append(time.toDouble()); }
+    const bool keyframed = doc.value("keyframed").toBool();
+    const bool blocked = doc.value("blocked").toBool();
+    if (keyframed != m_keyframed || blocked != m_blocked || times != m_times) {
+        m_keyframed = keyframed;
+        m_blocked = blocked;
+        m_times = std::move(times);
+        emit documentChanged();
+    }
+    refreshLive();
+}
+void EffectControlRowState::refreshLive() {
+    const auto live = m_controller->rowLive(m_id);
+    QList<double> values;
+    const auto inputs = live.value("values").toList();
+    for (const auto& value : inputs) { values.append(value.toDouble()); }
+    const bool here = live.value("here").toBool();
+    const bool prev = live.value("hasPrev").toBool();
+    const bool next = live.value("hasNext").toBool();
+    if (values != m_values || here != m_here || prev != m_hasPrev || next != m_hasNext) {
+        m_values = std::move(values);
+        m_here = here;
+        m_hasPrev = prev;
+        m_hasNext = next;
+        emit liveChanged();
+    }
+}
+
+EffectControlRowDocument ClipInspectorController::animationTimes() const {
+    QList<double> result;
+    const auto times = nt::keyframes::times(selected());
+    for (const auto& time : times) { result.append(time.toDouble()); }
+    return {result};
 }

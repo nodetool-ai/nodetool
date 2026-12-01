@@ -267,7 +267,7 @@ private slots:
         QTemporaryDir cache;
         QUndoStack undo;
         nt::server::AutosaveController save(nt::server::AssetCacheRoot(cache.path()), {server.http.base(), {}, "seq", cache.path(), {}}, &undo,
-                                            [&] { return model->timeline().raw; }, "u0");
+                                            [&] { return model->root(); }, "u0");
         save.setExternalSync(false);
         save.setAutosave(false);
         ProjectFolderState folder;

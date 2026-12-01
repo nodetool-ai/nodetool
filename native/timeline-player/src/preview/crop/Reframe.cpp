@@ -1,3 +1,4 @@
+#include "preview/ClipFieldJson.h"
 #include "Reframe.h"
 #include "scene/ClipScene.h"
 #include <QJsonArray>
@@ -42,7 +43,7 @@ QJsonObject cropRectPx(const QJsonObject& crop, double w, double h) {
                               h - y))}};
 }
 QJsonObject cropAt(const nt::Clip& clip, double timeMs) {
-    auto crop = clip.raw.value("crop").toObject();
+    auto crop = nt::preview::cropJson(clip.node.get());  // json-boundary: the reframe crop functions take a JSON crop
     const auto curves = clip.scene ? clip.scene->paramCurves : nullptr;
     if (!curves || clip.durationMs <= 0) {
         return crop;
@@ -58,7 +59,7 @@ QJsonObject cropAt(const nt::Clip& clip, double timeMs) {
         }
     }
     if (!keyed) {
-        return clip.raw.value("crop").toObject();
+        return nt::preview::cropJson(clip.node.get());  // json-boundary: the reframe crop functions take a JSON crop
     }
     // Opposite edges are keyed at their own times, so between keys they can meet. They leave 5% of the
     // picture, as the crop edit does, rather than make the crop unusable and show the whole frame.

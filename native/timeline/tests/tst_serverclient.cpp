@@ -954,7 +954,8 @@ private slots:
         } else {
             QVERIFY(clip("ready").generatedMattePath.empty());
         }
-        QCOMPARE(clip("ready").raw.value("generatedMatte").toObject(), matte);
+        QVERIFY(clip("ready").node.get().generatedMatte());
+        QCOMPARE(clip("ready").node.get().generatedMatte()->get().toJson(), matte);  // json-boundary: clip JSON equals the expected JSON
         QCOMPARE(variantOf(clip("pending").mediaPath), QStringLiteral("original"));
         QCOMPARE(variantOf(clip("failed").mediaPath), QStringLiteral("original"));
         QCOMPARE(variantOf(clip("none").mediaPath), QStringLiteral("original"));
@@ -967,7 +968,7 @@ private slots:
         QVERIFY(!QFileInfo::exists(QString::fromStdString(clip("missing").mediaPath)));
         QVERIFY(clip("title").mediaPath.empty());
         // Raw JSON per entity is kept (D4).
-        QCOMPARE(clip("ready").raw.value(u"currentAssetId").toString(), kReady);
+        QCOMPARE(clip("ready").node.get().currentAssetIdOr(), kReady);
 
         const QJsonObject report = r.report;
         const QJsonArray missing = report.value(u"missingAssets").toArray();

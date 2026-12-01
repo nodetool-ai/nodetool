@@ -57,7 +57,7 @@ Rectangle {
     readonly property bool busy: roles ? roles.busy : false
     Connections {
         target: root.timelineModel
-        function onClipsChanged() { root.revision++ }
+        function onChanged(changes) { if (changes.affectsClips(root.selection)) root.revision++ }
         function onDocumentReplaced() { root.revision++ }
     }
 

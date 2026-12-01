@@ -11,15 +11,14 @@ void TransitionController::setModel(TimelineModel* model) {
     m_model = model;
     if (model) {
         connect(model, &TimelineModel::beforeCommand, this, &TransitionController::cancelGesture);
-        // The model emits timelineChanged after every clipsChanged, so one connection hears both.
-        connect(model, &TimelineModel::timelineChanged, this, &TransitionController::documentChanged);
+        connect(model, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty() || changes.documentFields.contains("mediaTracks") || changes.documentFields.contains("tempo") || changes.documentFields.contains("fps") || changes.documentFields.contains("width") || changes.documentFields.contains("height")) { emit documentChanged(); }
+        });
         connect(model, &TimelineModel::documentReplaced, this, [this] { m_before = {}; });
     }
     emit modelChanged(); emit documentChanged();
 }
-QVariantMap TransitionController::document() const {
-    return m_model ? m_model->timeline().raw.toVariantMap() : QVariantMap{};
-}
+
 QJsonObject TransitionController::withSourceCaps(QJsonObject payload) const {
     QJsonObject caps;
     if (m_model) {
@@ -41,7 +40,7 @@ bool TransitionController::apply(const QString& action, const QJsonObject& paylo
 void TransitionController::beginGesture(const QString& action, const QJsonObject& payload) {
     if (!m_model) { return; }
     m_cancelled = false;
-    m_before = m_model->timeline().raw;
+    m_before = m_model->documentObject();  // json-boundary: JSON-only API or QML payload
     m_lastPreview = m_model->clipsJson();
     m_generation = m_model->documentGeneration(); m_action = action; m_payload = withSourceCaps(payload); m_gesture = true;
 }

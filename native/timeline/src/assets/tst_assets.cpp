@@ -16,6 +16,12 @@
 #include <QtTest>
 
 namespace {
+// The typed assets.dropAsset on a JSON fixture: the result document, or the input when nothing changes.
+QJsonObject dropTyped(const QJsonObject& raw, const QJsonObject& payload) {
+    const auto root = std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(raw));
+    const auto result = nt::assets::dropAssetEdit(root, payload);
+    return (result.root ? result.root : root)->toJson();
+}
 constexpr auto chunkFrames = nt::assets::stereoWavChunkFrames;
 
 std::optional<quint64> writeFromReader(const QString& path, const nt::assets::StereoWavReader& read,
@@ -61,7 +67,7 @@ private slots:
             tracks.append(QJsonObject{{"id", "free"}, {"type", "audio"}});
         }
         const QJsonObject raw{{"tracks", tracks}, {"clips", QJsonArray{}}};
-        const auto dropped = nt::assets::dropAsset(raw, {{"trackId", "v"}, {"startMs", 0},
+        const auto dropped = dropTyped(raw, {{"trackId", "v"}, {"startMs", 0},
             {"asset", QJsonObject{{"id", "video"}, {"name", "take.mp4"},
                 {"content_type", "video/mp4"}, {"duration", 2}}}});
         const auto clips = dropped["clips"].toArray();
@@ -249,7 +255,7 @@ private slots:
         QVERIFY(!nt::assets::writeStereoWav(path, std::span(samples).first(3)));
     }
     void settleOutcomes() {
-        const auto dropped = nt::assets::dropAsset({{"tracks", QJsonArray{}}, {"clips", QJsonArray{}}},
+        const auto dropped = dropTyped({{"tracks", QJsonArray{}}, {"clips", QJsonArray{}}},
             {{"asset", QJsonObject{{"id", "v"}, {"name", "take.mp4"}, {"content_type", "video/mp4"}, {"duration", 2}}}});
         const auto id = dropped.value("clips").toArray()[1].toObject().value("id");
         const auto settled = nt::assets::settleLinkedAudio(dropped, {{"audioClipId", id}, {"outcome", "audio"},
@@ -329,7 +335,7 @@ private slots:
         const QJsonObject raw{{"tracks", QJsonArray{}}, {"clips", QJsonArray{}}, {"custom", "kept"}};
         const QJsonObject payload{{"asset", QJsonObject{{"id", "media"}, {"name", "take.mp4"},
             {"content_type", "video/mp4"}}}, {"startMs", 120}, {"mode", "overlap"}};
-        const auto dropped = nt::assets::dropAsset(raw, payload);
+        const auto dropped = dropTyped(raw, payload);
         QCOMPARE(dropped.value("tracks").toArray().size(), 2);
         QCOMPARE(dropped.value("clips").toArray().size(), 2);
         QCOMPARE(dropped.value("custom").toString(), QString("kept"));
@@ -337,11 +343,11 @@ private slots:
         onto.insert("trackId", "target");
         auto document = raw;
         document.insert("tracks", QJsonArray{QJsonObject{{"id", "target"}, {"type", "audio"}}});
-        QCOMPARE(nt::assets::dropAsset(document, onto), document);
+        QCOMPARE(dropTyped(document, onto), document);
         document.insert("tracks", QJsonArray{QJsonObject{{"id", "target"}, {"type", "video"}, {"locked", true}}});
-        QCOMPARE(nt::assets::dropAsset(document, onto), document);
+        QCOMPARE(dropTyped(document, onto), document);
         document.insert("tracks", QJsonArray{QJsonObject{{"id", "target"}, {"type", "overlay"}}});
-        QCOMPARE(nt::assets::dropAsset(document, onto).value("clips").toArray().size(), 1);
+        QCOMPARE(dropTyped(document, onto).value("clips").toArray().size(), 1);
     }
     void largeOccupiedAudioTrackList() {
         QJsonArray tracks{QJsonObject{{"id", "v"}, {"type", "video"}, {"index", 0}}};
@@ -352,7 +358,7 @@ private slots:
             clips.append(QJsonObject{{"id", "c" + id}, {"trackId", "a" + id}, {"mediaType", "audio"},
                 {"startMs", 0}, {"durationMs", 8000}});
         }
-        const auto dropped = nt::assets::dropAsset({{"tracks", tracks}, {"clips", clips}},
+        const auto dropped = dropTyped({{"tracks", tracks}, {"clips", clips}},
             {{"asset", QJsonObject{{"id", "media"}, {"name", "take.mp4"}, {"content_type", "video/mp4"}}},
              {"trackId", "v"}, {"startMs", 1000}, {"mode", "overlap"}});
         QCOMPARE(dropped.value("tracks").toArray().size(), 32002);
@@ -362,7 +368,7 @@ private slots:
         const QJsonObject raw{{"tracks", QJsonArray{
             QJsonObject{{"id", "first"}, {"type", "video"}, {"index", 4}},
             QJsonObject{{"id", "second"}, {"type", "audio"}, {"index", 8}}}}, {"clips", QJsonArray{}}};
-        const auto dropped = nt::assets::dropAsset(raw,
+        const auto dropped = dropTyped(raw,
             {{"asset", QJsonObject{{"id", "media"}, {"name", "still.png"}, {"content_type", "image/png"}}}});
         const auto tracks = dropped.value("tracks").toArray();
         QCOMPARE(tracks.size(), 3);

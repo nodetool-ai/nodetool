@@ -36,7 +36,9 @@ Ui.Surface {
         }
         return {value: "default", label: qsTr("Default"), description: ""}
     }
-    variant: Ui.Surface.Panel
+    // Music-mode polish: the composer is an overlay card with a 10 radius.
+    variant: Ui.Surface.Overlay
+    radius: ChatMetrics.composerRadius
     implicitHeight: composerContent.implicitHeight + Ui.Metrics.md * 2
     objectName: "chatComposer"
     // The host app's provider settings dialog. The standalone chat app has none and opens the web settings.
@@ -273,6 +275,7 @@ Ui.Surface {
             Ui.TextArea {
                 id: editor
                 objectName: "chatInput"
+                variant: Ui.TextArea.Plain
                 value: root.session ? root.session.draft : ""
                 placeholderText: qsTr("Ask anything, or type @ to add an asset…")
                 wrapMode: TextEdit.Wrap

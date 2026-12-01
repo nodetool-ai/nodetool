@@ -142,7 +142,7 @@ export class TableOscillator {
 // ── Filter ──────────────────────────────────────────────────────────────────
 
 /** The filter shapes both WT-1 and BL-1 offer. */
-export const SVF_TYPES = ["lp12", "lp24", "bp12", "hp12", "notch"] as const;
+export const SVF_TYPES = ["lp12", "lp24", "bp12", "hp12", "notch", "hp24", "bp24", "none"] as const;
 export type SvfType = (typeof SVF_TYPES)[number];
 
 /**
@@ -172,9 +172,10 @@ export class StateVariableFilter {
     resonance: number,
     sampleRate: number
   ): number {
+    if (type === "none") return x;
     const res = Math.min(0.999, Math.max(0, resonance));
     const cut = Math.min(sampleRate * 0.45, Math.max(20, cutoffHz));
-    const twoPole = type === "lp24";
+    const twoPole = type === "lp24" || type === "hp24" || type === "bp24";
     let k1: number;
     let k2: number;
     if (twoPole) {
@@ -207,9 +208,11 @@ export class StateVariableFilter {
         y = v2;
         break;
       case "bp12":
+      case "bp24":
         y = k1 * v1;
         break;
       case "hp12":
+      case "hp24":
         y = x - k1 * v1 - v2;
         break;
       default:
@@ -226,6 +229,8 @@ export class StateVariableFilter {
     const w2 = this.ic2b + a2b * this.ic1b + a3b * w3;
     this.ic1b = 2 * w1 - this.ic1b;
     this.ic2b = 2 * w2 - this.ic2b;
+    if (type === "hp24") return y - k2 * w1 - w2;
+    if (type === "bp24") return k2 * w1;
     return w2;
   }
 }

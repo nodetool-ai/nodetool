@@ -30,7 +30,8 @@ class TestFollowPathControls : public QObject {
         QSignalSpy changed(&controls, &FollowPathControls::changed);
         QVERIFY(controller.write({{"action", "animations"}, {"animations", QVariantList{anim}}}));
         QCOMPARE(model.undoStack()->count(), 1);
-        QVERIFY(changed.count() > 0);
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(controls.options()[0].toMap().value("label").toString(), QString("Box"));
         QCOMPARE(model.clipsJson()[0].toObject()["animations"].toArray()[0].toObject()["params"].toObject()["unknown"].toInt(), 42);
         model.undoStack()->undo();
         QCOMPARE(model.documentJson(), before);

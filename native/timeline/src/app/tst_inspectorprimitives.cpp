@@ -1,4 +1,5 @@
 #include "app/EditRegistry.h"
+#include "../../tests/JsonTestEdit.h"
 #include "app/PanelRegistry.h"
 #include "app/MenuRegistry.h"
 #include "model/TimelineModel.h"
@@ -279,6 +280,34 @@ InspectorPillInput { width: 200; value: "10"; scrub: ({step:1,min:0,max:1000}) }
         QTest::keyClick(&window, Qt::Key_Space);
         QCOMPARE(clicks.count(), 0);
     }
+    void iconButtonsCreateOnlyTheirVisibleContent() {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import QtQuick.Controls.Basic as Basic
+import NodeTool.UiPrimitives as Ui
+Ui.ToolbarIconButton {
+    property bool showLabel: false
+    display: showLabel ? Basic.AbstractButton.TextBesideIcon : Basic.AbstractButton.IconOnly
+    iconName: "add"
+    text: "Add"
+})", QUrl());
+        std::unique_ptr<QObject> object(component.create());
+        QVERIFY2(object, qPrintable(component.errorString()));
+        QVERIFY(!object->findChild<QObject*>("nativeButtonLabel"));
+        QVERIFY(!object->findChild<QObject*>("nativeButtonTrailingIcon"));
+        QVERIFY(!object->findChild<QObject*>("nativeDisabledButtonHover"));
+        object->setProperty("showLabel", true);
+        auto* label = object->findChild<QObject*>("nativeButtonLabel");
+        QVERIFY(label);
+        QCOMPARE(label->property("text").toString(), QString("Add"));
+        object->setProperty("enabled", false);
+        object->setProperty("disabledReason", "Unlock the track");
+        QVERIFY(object->findChild<QObject*>("nativeDisabledButtonHover"));
+        object->setProperty("showLabel", false);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!object->findChild<QObject*>("nativeButtonLabel"));
+    }
     void documentEditsUseIncrementalPaths() {
         TimelineModel model;
         auto parsed = nt::parseTimelineJson(R"({"name":"Before","width":640,"height":360,"fps":30,"durationMs":5000,"tracks":[{"id":"v","type":"video","name":"Video","index":0}],"clips":[{"id":"c","trackId":"v","startMs":0,"durationMs":1000,"mediaType":"video"}]})");
@@ -287,7 +316,7 @@ InspectorPillInput { width: 200; value: "10"; scrub: ({step:1,min:0,max:1000}) }
         const auto before = model.documentJson();
         const auto generation = model.documentGeneration();
         QSignalSpy resets(model.tracks(), &QAbstractItemModel::modelReset);
-        QSignalSpy clips(&model, &TimelineModel::clipsChanged);
+        QSignalSpy clips(&model, &TimelineModel::changed);
         QSignalSpy markers(&model, &TimelineModel::markersChanged);
         QVERIFY(model.applyEdit("moveClip", {{"clipId", "c"}, {"deltaMs", 100}}));
         QCOMPARE(model.clipsJson()[0].toObject().value("startMs").toDouble(), 100.0);
@@ -298,7 +327,7 @@ InspectorPillInput { width: 200; value: "10"; scrub: ({step:1,min:0,max:1000}) }
         QVERIFY(model.applyEdit("addMarker", {{"id", "m"}, {"timeMs", 32.5}, {"label", "Marker"}}));
         QCOMPARE(model.markersJson()[0].toObject().value("timeMs").toDouble(), 33.0);
         QCOMPARE(markers.count(), 1);
-        QCOMPARE(clips.count(), 2);
+        QCOMPARE(clips.count(), 3);
         QCOMPARE(resets.count(), 0);
         QVERIFY(model.applyEdit("deleteMarker", {{"id", "m"}}));
         QVERIFY(model.markersJson().isEmpty());
@@ -306,7 +335,7 @@ InspectorPillInput { width: 200; value: "10"; scrub: ({step:1,min:0,max:1000}) }
         model.undoStack()->undo();
         model.undoStack()->undo();
         QCOMPARE(model.documentJson(), before);
-        nt::app::registerEdit("test.settings", [](QJsonObject raw, const QJsonObject&) {
+        nt::app::registerEdit("test.settings", nt::test::jsonTestEdit([](QJsonObject raw, const QJsonObject&) {
             raw.insert("width", 1280);
             raw.insert("fps", 24);
             auto tracks = raw.value("tracks").toArray();
@@ -315,7 +344,7 @@ InspectorPillInput { width: 200; value: "10"; scrub: ({step:1,min:0,max:1000}) }
             tracks[0] = track;
             raw.insert("tracks", tracks);
             return raw;
-        });
+        }));
         QVERIFY(model.applyEdit("test.settings", {}));
         QCOMPARE(model.canvasWidth(), 1280);
         QCOMPARE(model.fps(), 24.0);

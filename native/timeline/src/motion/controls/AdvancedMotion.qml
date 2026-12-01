@@ -20,7 +20,7 @@ InspectorSection {
     defaultOpen: false
     visible: !!clip.id && clip.mediaType !== "audio" && clip.mediaType !== "midi"
     FollowPathControls { id: clips; timeline: root.timelineModel }
-    readonly property var clipOptions: clips.allClipOptions
+    readonly property var clipOptions: (root.open && root.visible && root.links.length > 0) ? clips.allClipOptions : []
     InspectorEdits { id: edits; model: root.timelineModel }
     property string gestureClipId: ""
     Connections { target: root.controller; function onChanged() { if (root.gestureClipId && root.gestureClipId !== root.clip.id) { edits.cancelGesture(); root.gestureClipId = "" } } }
@@ -85,7 +85,7 @@ InspectorSection {
             }
         }
     }
-    Ui.EditorButton { objectName:"motionAddLink"; text: "Add link"; enabled: !root.locked && root.links.length < 32 && root.clipOptions.length > 0; onClicked: root.write("animationLinks",root.links.concat([{target:"positionX",sourceClipId:root.clipOptions[0].value,source:"positionX"}]),"") }
+    Ui.EditorButton { objectName:"motionAddLink"; text: "Add link"; enabled: !root.locked && root.links.length < 32 && clips.hasAnyClip; onClicked: { const first = clips.firstClipId(); if (first) root.write("animationLinks",root.links.concat([{target:"positionX",sourceClipId:first,source:"positionX"}]),"") } }
     Ui.EditorButton { objectName:"motionAddWiggle"; text: "Add wiggle"; enabled: !root.locked && root.links.length < 32; onClicked: root.write("animationLinks",root.links.concat([{target:"positionX",kind:"wiggle",amplitude:10,frequencyHz:1}]),"") }
     Repeater {
         model: Array.from({length:Number(root.linkIdentity.split(":").pop())}, (_,i) => root.linkIdentity + ":" + i)

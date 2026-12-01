@@ -1,7 +1,10 @@
 #include "Markdown.h"
 #include "RichContent.h"
+#include <cmath>
 #include <functional>
 #include <QRegularExpression>
+#include <QFontInfo>
+#include <QFontMetricsF>
 #include <QTextBlock>
 #include <QTextCursor>
 namespace nt::chat {
@@ -21,7 +24,13 @@ void styleMarkdownLinks(QTextDocument &document, const QColor &colour) {
   }
 }
 void styleReadingRhythm(QTextDocument &document, qreal blockGap, qreal itemGap, qreal headingGap) {
-  constexpr qreal readingLineHeight = 165;
+  // A reply reads at 1.6 times the font size, as the design reference sets
+  // it. Qt scales the font's line spacing, not the font size, so convert.
+  constexpr qreal readingLineHeightEm = 1.6;
+  const auto font = document.defaultFont();
+  const qreal size = font.pixelSize() > 0 ? font.pixelSize() : QFontInfo(font).pixelSize();
+  const qreal spacing = QFontMetricsF(font).lineSpacing();
+  const qreal readingLineHeight = spacing > 0 ? std::round(100 * readingLineHeightEm * size / spacing) : 100 * readingLineHeightEm;
   for (auto block = document.begin(); block.isValid(); block = block.next()) {
     const auto next = block.next();
     const auto *list = block.textList();

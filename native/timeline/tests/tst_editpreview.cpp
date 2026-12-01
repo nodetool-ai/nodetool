@@ -219,9 +219,9 @@ private slots:
             QCOMPARE(got[i].hidden, want[i].hidden);
             QCOMPARE(got[i].transitionIn.has_value(), want[i].transitionIn.has_value());
             QCOMPARE(got[i].mediaPath, want[i].mediaPath);
-            QCOMPARE(got[i].raw, want[i].raw);
+            QCOMPARE(got[i].node.get().toJson(), want[i].node.get().toJson());  // json-boundary: clip JSON equals the expected JSON
         }
-        QCOMPARE(doc.timeline().raw, full.timeline->raw);
+        QCOMPARE(doc.documentObject(), full.timeline->document().toJson());  // json-boundary: whole-document JSON equals the expected JSON
     }
 
     // F2: a clip deleted and brought back by undo keeps the media its load

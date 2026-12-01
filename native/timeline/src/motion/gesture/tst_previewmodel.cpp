@@ -1,4 +1,5 @@
 #include "model/TimelineJson.h"
+#include "../../../tests/JsonTestEdit.h"
 #include "model/TimelineModel.h"
 #include "app/EditRegistry.h"
 #include <QJsonArray>
@@ -153,7 +154,7 @@ class TestPreviewModel : public QObject {
             if (gesturing) { gesturing = false; ++cancellations; model.replaceClips(committed); }
         });
         QSignalSpy preparations(&model,&TimelineModel::beforeCommand);
-        QVERIFY(nt::app::registerEdit("test.preview.noop",[](QJsonObject raw, QJsonObject) { return raw; }));
+        QVERIFY(nt::app::registerEdit("test.preview.noop",[](const nt::schema::Root&, const QJsonObject&) { return nt::app::EditResult{}; }));
         QVERIFY(!model.applyEdit("test.preview.noop",{}));
         QVERIFY(!model.commitEdit("noop",preview,preview));
         QCOMPARE(cancellations,0);
@@ -183,14 +184,14 @@ class TestPreviewModel : public QObject {
         preview[0] = clip;
         QVERIFY(model.replaceClips(preview));
         QObject::connect(&model,&TimelineModel::beforeCommand,&model,[&] { model.replaceClips(committed); });
-        QVERIFY(nt::app::registerEdit("test.preview.increment",[](QJsonObject raw, QJsonObject) {
+        QVERIFY(nt::app::registerEdit("test.preview.increment",nt::test::jsonTestEdit([](QJsonObject raw, const QJsonObject&) {
             auto clips = raw["clips"].toArray();
             auto first = clips[0].toObject();
             first.insert("value",first["value"].toInt()+1);
             clips[0] = first;
             raw.insert("clips",clips);
             return raw;
-        }));
+        })));
         QVERIFY(model.applyEdit("test.preview.increment",{}));
         QCOMPARE(model.clipsJson()[0].toObject()["value"].toInt(),5);
         model.undoStack()->undo();

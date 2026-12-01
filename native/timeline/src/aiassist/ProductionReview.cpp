@@ -1,6 +1,7 @@
 #include "aiassist/ProductionReview.h"
 #include "aiassist/ShotPlacement.h"
 #include "aiassist/AssistDocument.h"
+#include "aiassist/StoryEdits.h"
 #include "aiassist/ShotPlan.h"
 #include "app/EditRegistry.h"
 #include "server/ServerSource.h"
@@ -10,9 +11,7 @@
 #include <QJsonDocument>
 #include <cmath>
 namespace {
-const bool registered = nt::app::registerEdit("storyboard.placeShot", [](QJsonObject raw, const QJsonObject& payload) {
-    return raw == payload.value("before").toObject() ? payload.value("after").toObject() : raw;
-});
+const bool registered = nt::app::registerEdit("storyboard.placeShot", nt::aiassist::typed::placeShot);
 QJsonObject reviewInput(const QJsonObject& board, const QString& shotId, const QString& kind, const QJsonObject& model,
                         const QJsonArray& entities, const QJsonObject& script) {
     return {{"board", board}, {"shotId", shotId}, {"kind", kind}, {"model", model}, {"entities", entities}, {"script", script}};
@@ -30,7 +29,7 @@ void ProductionReview::setTimeline(TimelineModel* model) {
     ++m_serial; m_timeline = model; m_summary = {}; m_token.clear(); m_inputToken.clear(); m_approvedToken.clear(); m_error.clear();
     if (model) {
         connect(model, &TimelineModel::documentReplaced, this, [this] { ++m_serial; m_summary = {}; m_token.clear(); m_inputToken.clear(); m_approvedToken.clear(); resetProtection(); emit changed(); });
-        connect(model, &TimelineModel::timelineChanged, this, [this] { if (!m_approvedToken.isEmpty()) { m_approvedToken.clear(); emit changed(); } });
+        connect(model, &TimelineModel::changed, this, [this] { if (!m_approvedToken.isEmpty()) { m_approvedToken.clear(); emit changed(); } });
     }
     resetProtection(); emit changed();
 }
@@ -132,7 +131,9 @@ bool ProductionReview::consume(const QJsonObject& board, const QString& shotId, 
 }
 bool ProductionReview::placeShot(const QJsonObject& board, const QString& shotId, double startMs, const QString& trackId, const QString& dropMode) {
     if (busy() || !m_timeline) { return false; }
-    const auto before = m_timeline->timeline().raw;
+    const auto before = m_timeline->documentObject();  // json-boundary: placeStoryboardShot and the edit payload take JSON
+    // The placement applies only to this root: any edit makes a new root (D5, D21).
+    const nt::schema::Root beforeRoot = m_timeline->root();
     const auto placement = nt::aiassist::placeStoryboardShot(before, board, shotId, startMs, trackId, dropMode);
     if (!placement.error.isEmpty()) { m_error = placement.error; emit changed(); return false; }
     const auto target = nt::server::serverSaveTarget();
@@ -140,7 +141,7 @@ bool ProductionReview::placeShot(const QJsonObject& board, const QString& shotId
     ++m_serial; const auto serial = m_serial; const auto generation = m_timeline->documentGeneration(); const auto timeline = m_timeline;
     const auto call = m_call; const auto resolver = m_resolver; const auto protection = mediaProtection(); const auto mediaGeneration = protection->generation();
     const QPointer<ProductionReview> guard(this); m_error.clear(); m_approvedToken.clear();
-    auto* worker = QThread::create([guard, timeline, before, placement, serial, generation, target, call, resolver, protection, mediaGeneration] {
+    auto* worker = QThread::create([guard, timeline, before, beforeRoot, placement, serial, generation, target, call, resolver, protection, mediaGeneration] {
         nt::server::ServerClient server(target ? target->server : QUrl("http://127.0.0.1:1"), target ? target->token : QString{});
         std::vector<nt::Clip> media; QString error;
         for (const auto& value : placement.addedClips) {
@@ -155,10 +156,10 @@ bool ProductionReview::placeShot(const QJsonObject& board, const QString& shotId
             media.push_back(std::move(resolved));
         }
         if (!guard) { return; }
-        QMetaObject::invokeMethod(guard, [guard, timeline, before, placement, serial, generation, media, error] {
+        QMetaObject::invokeMethod(guard, [guard, timeline, before, beforeRoot, placement, serial, generation, media, error] {
             if (!guard || serial != guard->m_serial || !timeline || guard->m_timeline != timeline || generation != timeline->documentGeneration()) { return; }
             if (!error.isEmpty()) { guard->m_error = error; }
-            else if (timeline->timeline().raw != before) { guard->m_error = "The timeline changed while loading the shot. Place it again."; }
+            else if (timeline->root() != beforeRoot) { guard->m_error = "The timeline changed while loading the shot. Place it again."; }
             else if (!timeline->applyEdit("storyboard.placeShot", {{"before", before}, {"after", placement.document}})) { guard->m_error = "The shot placement could not be applied."; }
             else { for (const auto& resolved : media) { timeline->registerMedia(resolved); } emit guard->placed(placement.clipId); }
             emit guard->changed();

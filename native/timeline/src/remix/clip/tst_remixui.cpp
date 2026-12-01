@@ -3,6 +3,7 @@
 // events, the audition on the silent backend, the commit as one undo entry with
 // undo, redo and revert, and the refusals. The server is a fake that keeps files
 // in a folder.
+#include "TestDocument.h"
 #include "app/MenuRegistry.h"
 #include "app/Menus/ShellMenus.h"
 #include "assets/AssetWav.h"
@@ -74,7 +75,7 @@ public:
         --waiting;
         if (!files.contains(assetId)) { out.error = "No such asset."; return out; }
         out.asset = QJsonObject{{"id", assetId}};
-        out.media.raw = QJsonObject{{"mediaType", "audio"}, {"currentAssetId", assetId}};
+        nt::testjson::set(out.media, QJsonObject{{"mediaType", "audio"}, {"currentAssetId", assetId}});
         out.media.mediaType = nt::MediaType::Audio;
         out.media.audioPath = files.value(assetId).toStdString();
         return out;
@@ -116,7 +117,7 @@ class TestRemixUi : public WiringFixture {
         QVERIFY(parsed.timeline);
         model.setTimeline(std::move(*parsed.timeline));
         nt::Clip media;
-        media.raw = QJsonObject{{"mediaType", "audio"}, {"currentAssetId", "asset-src"}};
+        nt::testjson::set(media, QJsonObject{{"mediaType", "audio"}, {"currentAssetId", "asset-src"}});
         media.mediaType = nt::MediaType::Audio;
         media.audioPath = srcFile.toStdString();
         model.registerMedia(media);
@@ -329,6 +330,19 @@ private slots:
         QTRY_COMPARE(clip("m").value("currentAssetId").toString(), QString("asset-src"));
         QCOMPARE(clip("m").value("durationMs").toDouble(), 20000.0);
     }
+    void movingNeighborUpdatesReadyPlan() {
+        openMusic(true);
+        openDialogReady();
+        typeTarget("29");
+        QVERIFY(item("remixApply")->property("enabled").toBool());
+        QVERIFY(model.moveClip("n", 26000));
+        QCOMPARE(controller()->gapMs(), 25000.0);
+        QTRY_VERIFY(!item("remixApply")->property("enabled").toBool());
+        QTest::mouseClick(view.get(), Qt::LeftButton, Qt::NoModifier, center(item("remixFitGap")));
+        QTRY_COMPARE(controller()->targetMs(), 25000.0);
+        QTRY_VERIFY(item("remixApply")->property("enabled").toBool());
+    }
+
     void aResultThatWouldOverlapTheNextClipIsRefused() {
         openMusic(true);
         openDialogReady();

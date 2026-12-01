@@ -253,6 +253,11 @@ private slots:
     void effectMaskOverlay();
 };
 
+// The first effect of a clip as its generated struct. The effect list stores each struct inside a nested variant.
+template <typename E> E effectAs(const TimelineModel& model, const QString& clipId) {
+    const auto* clip=model.findClip(clipId);
+    return std::get<E>(std::get<nt::schema::ClipEffectOption0>((*clip->node.get().effects)[0]));
+}
 void TestClipEffects::stabilizationLifecycle() {
     Editor editor; QVERIFY2(editor.object,qPrintable(editor.error));
     const auto directory=QString(NT_TIMELINE_DIR)+"/src/preview/effects/fixtures/";
@@ -264,16 +269,19 @@ void TestClipEffects::stabilizationLifecycle() {
     controller.setModel(&editor.model); controller.setClipId("picture"); controller.setEffectId("analysis");
     controller.analyze(); QVERIFY(controller.busy()); QTRY_VERIFY_WITH_TIMEOUT(!controller.busy(),30000);
     QVERIFY2(controller.status().startsWith("Analysis ready"),qPrintable(controller.status()));
-    const auto data=editor.model.findClip("picture")->raw.value("effects").toArray()[0].toObject().value("analysis").toObject();
-    QCOMPARE(data.value("kind").toString(),QString("stabilize")); QVERIFY(data.value("trackedFrames").toInt()>=50);
-    const auto samples=data.value("samples").toArray(); QCOMPARE(samples.size(),60);
+    const auto stabilize=effectAs<nt::schema::ClipStabilizeEffect>(editor.model,"picture");
+    QVERIFY(stabilize.analysis.has_value());
+    const auto& data=stabilize.analysis->get();
+    QCOMPARE(data.kindOr(),QString("stabilize")); QVERIFY(data.trackedFramesOr()>=50);
+    const auto& samples=data.samples; QCOMPARE(static_cast<int>(samples.size()),60);
     QFile reference(directory+"clip-stabilize.json"); QVERIFY(reference.open(QIODevice::ReadOnly));
     const auto expected=QJsonDocument::fromJson(reference.readAll()).object().value("clips").toArray()[0].toObject()
         .value("effects").toArray()[0].toObject().value("analysis").toObject().value("samples").toArray();
     for (int i : {10,11,20,31,40,50}) { for (const auto* axis : {"x","y"}) {
-        QVERIFY2(std::abs(samples[i].toObject().value(axis).toDouble()-expected[i].toObject().value(axis).toDouble())<.004,axis);
+        const double actual=QString(axis)=="x" ? samples[i].xOr() : samples[i].yOr();
+        QVERIFY2(std::abs(actual-expected[i].toObject().value(axis).toDouble())<.004,axis);
     } }
-    QVERIFY(data.value("requiredZoom").toDouble()>1.01); QVERIFY(data.value("requiredZoom").toDouble()<1.15);
+    QVERIFY(data.requiredZoomOr()>1.01); QVERIFY(data.requiredZoomOr()<1.15);
     QCOMPARE(editor.model.undoStack()->count(),1); const auto saved=editor.model.documentJson();
     editor.model.undoStack()->undo(); QVERIFY(controller.status().startsWith("Analyze the source"));
     editor.model.undoStack()->redo(); QCOMPARE(editor.model.documentJson(),saved);
@@ -293,25 +301,28 @@ void TestClipEffects::analysisLifecycle() {
     QTRY_VERIFY_WITH_TIMEOUT(!controller.busy(),10000);
     QVERIFY2(controller.status().startsWith("Analysis ready"),qPrintable(controller.status()));
     QCOMPARE(editor.model.undoStack()->count(),1);
-    const auto samples=editor.model.findClip("picture")->raw.value("effects").toArray()[0].toObject()
-        .value("analysis").toObject().value("samples").toArray();
-    QCOMPARE(samples.size(),90);
+    const auto deflicker=effectAs<nt::schema::ClipDeflickerEffect>(editor.model,"picture");
+    QVERIFY(deflicker.analysis.has_value());
+    const auto& samples=deflicker.analysis->get().samples;
+    QCOMPARE(static_cast<int>(samples.size()),90);
     for (int i=8;i<22;++i) {
         const double expected=i%2 ? -.5 : .5;
-        QVERIFY(std::abs(samples[i].toObject().value("stops").toDouble()-expected)<.1);
+        QVERIFY(std::abs(samples[i].stopsOr()-expected)<.1);
     }
-    for (int i=60;i<90;++i) { QCOMPARE(samples[i].toObject().value("stops").toDouble(),0.); }
+    for (int i=60;i<90;++i) { QCOMPARE(samples[i].stopsOr(),0.); }
     const auto saved=editor.model.documentJson();
     editor.model.undoStack()->undo(); QVERIFY(controller.status().startsWith("Analyze the source"));
     editor.model.undoStack()->redo(); QCOMPARE(editor.model.documentJson(),saved);
     controller.analyze(); QVERIFY(controller.busy()); controller.cancel();
     QTest::qWait(50); QCOMPARE(editor.model.documentJson(),saved); QCOMPARE(editor.model.undoStack()->count(),1);
     controller.analyze(); QVERIFY(controller.busy());
-    effect=editor.model.findClip("picture")->raw.value("effects").toArray()[0].toObject();
-    const auto oldAnalysis=effect.value("analysis"); effect.insert("windowMs",1000);
+    const auto oldEffect=effectAs<nt::schema::ClipDeflickerEffect>(editor.model,"picture");
+    const auto oldAnalysis=oldEffect.analysis;
+    effect=nt::schema::toJson_ClipEffect(nt::schema::ClipEffect{nt::schema::ClipEffectOption0{oldEffect}}).toObject();  // json-boundary: the effect is the JSON payload of patchClip
+    effect.insert("windowMs",1000);
     editor.model.applyEdit("patchClip",{{"clipId","picture"},{"patch",QJsonObject{{"effects",QJsonArray{effect}}}}});
     QTRY_VERIFY(!controller.busy()); QTest::qWait(50);
-    QCOMPARE(editor.model.findClip("picture")->raw.value("effects").toArray()[0].toObject().value("analysis"),oldAnalysis);
+    QVERIFY(effectAs<nt::schema::ClipDeflickerEffect>(editor.model,"picture").analysis==oldAnalysis);
     QCOMPARE(editor.model.undoStack()->count(),2);
     controller.analyze(); QVERIFY(controller.busy()); editor.model.close();
     QTRY_VERIFY(!controller.busy()); QTest::qWait(50); QCOMPARE(editor.model.clipCount(),0);
@@ -723,8 +734,8 @@ void TestClipEffects::cancellationLocksAndPlayhead() {
         QCOMPARE(e.model.documentJson(),locked); QCOMPARE(e.model.undoStack()->count(),0);
         e.patch({{"locked",false}});
         const auto unedited = e.model.documentJson();
-        QSignalSpy clips(&e.model,&TimelineModel::clipsChanged);
-        QSignalSpy timeline(&e.model,&TimelineModel::timelineChanged);
+        QSignalSpy clips(&e.model,&TimelineModel::changed);
+        QSignalSpy timeline(&e.model,&TimelineModel::changed);
         for (int i = 0; i < 100; ++i) { e.clock.seek(i*10); }
         QCOMPARE(clips.count(),0); QCOMPARE(timeline.count(),0); QCOMPARE(e.model.documentJson(),unedited);
     }

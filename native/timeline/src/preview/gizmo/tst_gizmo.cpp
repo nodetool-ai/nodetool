@@ -1,8 +1,14 @@
+#include "../../../tests/JsonTestEdit.h"
+#include "preview/ClipFieldJson.h"
 #include "../../../tests/TestAssetCacheRoot.h"
 #include "GizmoMath.h"
 #include "TransformGizmoController.h"
 #include "app/PanelRegistry.h"
+#include "app/EditRegistry.h"
+#include "app/startup/LocalDocumentSaver.h"
+#include <QFile>
 #include "model/TimelineJson.h"
+#include "preview/SceneEval.h"
 #include <QJsonDocument>
 #include "edit/ClipGestureController.h"
 #include "edit/keyframes/ClipInspectorController.h"
@@ -81,6 +87,28 @@ void near(QPointF a, QPointF b) { QVERIFY2(QLineF(a, b).length() < 0.001, qPrint
 class TestGizmo : public QObject {
     Q_OBJECT
 private slots:
+    void canvasResizeMovesOffsetHandles() {
+        TimelineModel model;
+        auto c = clip();
+        c.insert("transform", QJsonObject{{"position", QJsonObject{{"x", 20}, {"y", 0}}}});
+        load(model, c);
+        PlaybackClock clock;
+        TransformGizmoController controller;
+        bind(controller, model, clock);
+        QVERIFY(controller.available());
+        const auto before = controller.clipCorners();
+        QVERIFY(model.applyEdit("Resize canvas", {}, nt::test::jsonTestEdit([](QJsonObject raw, const QJsonObject&) {
+            raw.insert("width", 100);
+            raw.insert("height", 50);
+            return raw;
+        })));
+        TransformGizmoController fresh;
+        bind(fresh, model, clock);
+        QVERIFY(fresh.available());
+        QVERIFY(before != fresh.clipCorners());
+        QCOMPARE(controller.clipCorners(), fresh.clipCorners());
+    }
+
     void pointerCancellation_data() {
         QTest::addColumn<bool>("loseGrab");
         QTest::newRow("escape") << false;
@@ -386,6 +414,70 @@ TransformGizmoController { width: 200; height: 100; selection: ["picture"] })", 
         window.setRenderTarget({});
         control.invalidate();
     }
+    // The gizmo evaluates a clip with no camera, parent, link or cut alone. Other clips
+    // in the document must not change its geometry.
+    void otherClipsLeaveTheGeometryUnchanged() {
+        auto c = clip();
+        c.insert("transform", QJsonObject{{"position", QJsonObject{{"x", 20}, {"y", 10}}}, {"rotation", 0.3}});
+        c.insert("animations", QJsonArray{animation()});
+        TimelineModel alone;
+        load(alone, c);
+        TimelineModel crowded;
+        QJsonArray clips{c};
+        for (int i = 0; i < 40; ++i) {
+            clips.append(QJsonObject{{"id", QString("other-%1").arg(i)}, {"trackId", i % 2 ? "v" : "v2"}, {"mediaType", "image"},
+                                     {"startMs", i % 2 ? 2200 + i * 10 : 0}, {"durationMs", 3000}, {"width", 50}, {"height", 50},
+                                     {"transform", QJsonObject{{"scale", QJsonObject{{"x", 2}, {"y", 2}}}}}});
+        }
+        QJsonObject raw{{"name", "Test"}, {"fps", 30}, {"width", 200}, {"height", 100}, {"durationMs", 3000},
+                        {"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"name", "Video"}, {"type", "video"}, {"index", 0}},
+                                              QJsonObject{{"id", "v2"}, {"name", "Video 2"}, {"type", "video"}, {"index", 1}}}},
+                        {"clips", clips}};
+        auto parsed = nt::parseTimelineJson(QJsonDocument(raw).toJson());
+        QVERIFY(parsed.timeline);
+        crowded.setTimeline(std::move(*parsed.timeline));
+        PlaybackClock clock;
+        TransformGizmoController single;
+        bind(single, alone, clock);
+        TransformGizmoController many;
+        bind(many, crowded, clock);
+        QVERIFY(single.available());
+        QVERIFY(many.available());
+        QCOMPARE(many.clipCorners(), single.clipCorners());
+    }
+    // The whole scene draws at most kMaxVideoLayers video layers. The gizmo shows only
+    // for a clip that the scene draws, also when the clip has no camera, parent or cut.
+    void aVideoClipOverTheLayerCapHasNoGizmo() {
+        QJsonArray tracks;
+        QJsonArray clips;
+        const int count = nt::kMaxVideoLayers + 2;
+        for (int i = 0; i < count; ++i) {
+            const QString track = QString("v%1").arg(i);
+            tracks.append(QJsonObject{{"id", track}, {"name", track}, {"type", "video"}, {"index", i}});
+            clips.append(QJsonObject{{"id", QString("video-%1").arg(i)}, {"trackId", track}, {"mediaType", "video"},
+                                     {"startMs", 0}, {"durationMs", 3000}, {"width", 100}, {"height", 100},
+                                     {"status", "generated"}, {"currentAssetId", QString("asset-%1").arg(i)}});
+        }
+        QJsonObject raw{{"name", "Test"}, {"fps", 30}, {"width", 200}, {"height", 100}, {"durationMs", 3000},
+                        {"tracks", tracks}, {"clips", clips}};
+        auto parsed = nt::parseTimelineJson(QJsonDocument(raw).toJson());
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(std::move(*parsed.timeline));
+        PlaybackClock clock;
+        const auto layers = nt::activeLayersAt(model.timeline(), 1100);
+        int dropped = 0;
+        for (int i = 0; i < count; ++i) {
+            const auto id = QString("video-%1").arg(i);
+            const bool drawn = std::any_of(layers.begin(), layers.end(), [&](const auto& l) { return l.clipId == id.toStdString(); });
+            dropped += drawn ? 0 : 1;
+            TransformGizmoController controller;
+            bind(controller, model, clock);
+            controller.setSelection({id});
+            QCOMPARE(controller.available(), drawn);
+        }
+        QCOMPARE(dropped, 2);
+    }
     void geometryAndDrag() {
         const auto s = space();
         const nt::ClipTransform identity;
@@ -487,6 +579,53 @@ TransformGizmoController { width: 200; height: 100; selection: ["picture"] })", 
         QVERIFY(dragged > 0);
         QCOMPARE(rows.rowLive("position").value("values").toList().at(0).toDouble(), dragged);
     }
+    void typedHistoryCancelsGizmoBeforeLocalSave() {
+        TimelineModel model;
+        load(model);
+        PlaybackClock clock;
+        TransformGizmoController controller;
+        bind(controller, model, clock);
+        QTemporaryDir folder;
+        const auto path = folder.filePath("timeline.json");
+        auto raw = model.timeline().document().toJson();  // json-boundary: test builds a JSON fixture
+        auto tracks = raw.value("tracks").toArray();
+        tracks.append(QJsonObject{{"id", "m"}, {"name", "Midi"}, {"type", "midi"}});
+        raw.insert("tracks", tracks);
+        auto clips = raw.value("clips").toArray();
+        clips.append(QJsonObject{{"id", "notes"}, {"trackId", "m"}, {"mediaType", "midi"},
+            {"startMs", 0}, {"durationMs", 2000}, {"notes", QJsonArray{QJsonObject{
+                {"id", "n"}, {"pitch", 60}, {"velocity", 90}, {"startTick", 0}, {"durationTick", 480}}}}});
+        raw.insert("clips", clips);
+        auto parsed = nt::parseTimeline(raw);
+        QVERIFY(parsed.timeline);
+        model.setTimeline(std::move(*parsed.timeline));
+        nt::app::LocalDocumentSaver noteSaver(model, path, 60000);
+        const auto edit = nt::app::findEdit("midi.moveNotes");
+        QVERIFY(edit.isTyped());
+        QVERIFY(model.applyEdit("midi.moveNotes", {{"clipId", "notes"},
+            {"notes", QJsonArray{QJsonObject{{"id", "n"}, {"pitch", 62}}}}}));
+        const auto checkSaved = [&] {
+            QVERIFY(noteSaver.flush());
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const auto saved = QJsonDocument::fromJson(file.readAll()).object();
+            QCOMPARE(transformOf(saved.value("clips").toArray()[0].toObject()).position.x, 0.0);
+        };
+        QVERIFY(controller.begin("body", {100, 50}));
+        controller.move({130, 70});
+        QVERIFY(transformOf(model.clipsJson()[0].toObject()).position.x != 0);
+        model.undoStack()->undo();
+        controller.cancel();
+        QCOMPARE(transformOf(model.clipsJson()[0].toObject()).position.x, 0.0);
+        checkSaved();
+        QVERIFY(controller.begin("body", {100, 50}));
+        controller.move({130, 70});
+        model.undoStack()->redo();
+        controller.end();
+        QCOMPARE(transformOf(model.clipsJson()[0].toObject()).position.x, 0.0);
+        checkSaved();
+    }
+
     void gestureIsOneUndoAndActionsAreSeparate() {
         TimelineModel model;
         load(model);
@@ -605,7 +744,7 @@ TransformGizmoController { width: 200; height: 100; selection: ["picture"] })", 
         QVERIFY(image.save(path));
         c.insert("mediaPath", path);
         load(model, c);
-        QSignalSpy changes(&model, &TimelineModel::clipsChanged);
+        QSignalSpy changes(&model, &TimelineModel::changed);
         QTRY_VERIFY(controller.available());
         QCOMPARE(changes.count(), 0);
         const double width = QLineF(controller.box().corners[0], controller.box().corners[1]).length();
@@ -699,7 +838,7 @@ TransformGizmoController { width: 200; height: 100; selection: ["picture"] })", 
         bind(controller, model, clock);
         QVERIFY(controller.available());
         const auto revision = model.timeline().revision;
-        QSignalSpy modelChanges(&model, &TimelineModel::clipsChanged);
+        QSignalSpy modelChanges(&model, &TimelineModel::changed);
         clock.seek(50);
         QVERIFY(!controller.available());
         clock.seek(1100);
@@ -741,8 +880,8 @@ TransformGizmoController { width: 200; height: 100; selection: ["picture"] })", 
         QVERIFY(controller.available());
         QVERIFY(peer.available());
 
-        QSignalSpy clipsChanged(&model, &TimelineModel::clipsChanged);
-        QSignalSpy timelineChanged(&model, &TimelineModel::timelineChanged);
+        QSignalSpy clipsChanged(&model, &TimelineModel::changed);
+        QSignalSpy timelineChanged(&model, &TimelineModel::changed);
         QSignalSpy previewChanged(&model, &TimelineModel::previewChanged);
         QSignalSpy geometryChanged(&controller, &TransformGizmoController::geometryChanged);
         QSignalSpy peerGeometry(&peer, &TransformGizmoController::geometryChanged);

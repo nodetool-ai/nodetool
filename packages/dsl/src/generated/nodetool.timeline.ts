@@ -1,7 +1,7 @@
 // Auto-generated — do not edit manually
 
 import { createNode, Connectable, NodeWithOutputs, NodeOptions } from "../core.js";
-import type { VideoRef } from "../types.js";
+import type { AudioRef, VideoRef } from "../types.js";
 
 // Render Timeline — nodetool.timeline.RenderTimeline
 export type RenderTimelineInputs = {
@@ -10,7 +10,7 @@ export type RenderTimelineInputs = {
   /** Mix audio-track clips into the rendered video. */
   include_audio?: Connectable<boolean>;
   /** Output container. mp4 is H.264. webm is VP9, mov is ProRes, and png_sequence is a zip of PNGs with a manifest.json — those three carry alpha. */
-  format?: Connectable<"mp4" | "webm" | "mov" | "png_sequence">;
+  format?: Connectable<"mp4" | "webm" | "mov" | "png_sequence" | "wav">;
   /** Composite over a transparent ground and keep the alpha channel. Needs a format that carries alpha: webm, mov, png_sequence. */
   alpha?: Connectable<boolean>;
   /** Override the container's default video encoder (mp4 only — webm pins VP9 and mov pins ProRes, the codecs that carry their alpha). Empty uses the default. */
@@ -23,11 +23,14 @@ export type RenderTimelineInputs = {
   bitrate?: Connectable<number>;
   /** Render at this fraction of the sequence size. 0.5 is a quarter of the pixels and roughly a quarter of the time — a draft to look at before spending on the full render. 1 is full size. */
   preview_scale?: Connectable<number>;
+  audio_sample_rate?: Connectable<number>;
+  audio_bit_depth?: Connectable<number>;
 };
 
 export interface RenderTimelineOutputs {
   output: VideoRef;
-  frames: any;
+  frames: unknown;
+  audio: AudioRef;
 }
 
 /**
@@ -41,7 +44,7 @@ export interface RenderTimelineOutputs {
  * - Automate exports of timelines built by other workflow nodes
  */
 export function renderTimeline(inputs: RenderTimelineInputs, options?: NodeOptions): NodeWithOutputs<RenderTimelineOutputs> {
-  return createNode("nodetool.timeline.RenderTimeline", inputs, { id: options?.id, outputNames: ["output", "frames"], outputTypes: {"output":"video","frames":"document"} });
+  return createNode("nodetool.timeline.RenderTimeline", inputs, { id: options?.id, outputNames: ["output", "frames", "audio"], outputTypes: {"output":"video","frames":"document","audio":"audio"} });
 }
 
 // Timeline Transcript — nodetool.timeline.Transcript

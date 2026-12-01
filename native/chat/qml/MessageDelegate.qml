@@ -90,11 +90,27 @@ ColumnLayout {
         property bool emphasis: false
         property bool quiet: false
         property bool chevron: true
+        // A finished call shows a success check at the end of the row.
+        property bool done: false
+        // The category glyph. A running row draws it inside its frame.
+        property string glyph: ""
+        readonly property bool framed: running && !!glyph
         flat: true
         Layout.fillWidth: true
         // The hover background reaches past the text, as tool-row-header does.
-        Layout.leftMargin: -Ui.Metrics.sm
-        implicitHeight: ChatMetrics.toolRow
+        // A running row spans the stream width, over the rail.
+        Layout.leftMargin: framed ? -(ChatMetrics.toolRail + Ui.Metrics.lg) : -Ui.Metrics.sm
+        implicitHeight: running ? ChatMetrics.toolRowRunning : ChatMetrics.toolRow
+        // The running row sits on a faint accent fill with an accent border.
+        Rectangle {
+            objectName: "toolRowRunningFill"
+            visible: header.running
+            anchors.fill: parent
+            radius: Ui.Metrics.radiusControl
+            color: Qt.alpha(Ui.Theme.accentPrimary, ChatMetrics.runningFillOpacity)
+            border.width: Ui.Metrics.border
+            border.color: Ui.Theme.accentPrimary
+        }
         // The content item draws the row. The text names it for assistive
         // technology and for searches by text.
         text: detail ? label + " " + detail : label
@@ -105,6 +121,8 @@ ColumnLayout {
         // the preview gives way first, and then the argument gives way before
         // the verb does, down to 60% for the verb.
         readonly property real fixedWidth: (headerTiming.visible ? headerTiming.implicitWidth + Ui.Metrics.xs : Ui.Metrics.none)
+            + (framed ? ChatMetrics.toolRail + Ui.Metrics.lg - Ui.Metrics.sm : Ui.Metrics.none)
+            + (running || done ? Ui.Metrics.iconSm + Ui.Metrics.xs : Ui.Metrics.none)
             + (headerChevron.visible ? headerChevron.width + Ui.Metrics.xs : Ui.Metrics.none)
         readonly property real noteWidth: headerNote.visible ? Math.max(Ui.Metrics.none, Math.min(headerNote.implicitWidth,
             width - Ui.Metrics.sm * 2 - fixedWidth - headerLabel.implicitWidth - (detail ? headerDetail.implicitWidth + Ui.Metrics.xs : Ui.Metrics.none)
@@ -120,6 +138,14 @@ ColumnLayout {
             anchors.leftMargin: Ui.Metrics.sm
             anchors.rightMargin: Ui.Metrics.sm
             spacing: Ui.Metrics.xs
+            Ui.Icon {
+                visible: header.framed
+                name: header.glyph || "wrench"
+                size: ChatMetrics.toolRowIcon
+                tone: Ui.Text.Secondary
+                Layout.leftMargin: (ChatMetrics.toolRail - ChatMetrics.toolRowIcon) / 2 - Ui.Metrics.sm
+                Layout.rightMargin: Ui.Metrics.lg - Ui.Metrics.xs
+            }
             Ui.Text {
                 id: headerLabel
                 objectName: "toolRowLabel"
@@ -170,6 +196,20 @@ ColumnLayout {
                 tight: true
                 text: header.failed ? qsTr("Failed") : header.timing
                 tone: header.failed ? Ui.Text.Error : Ui.Text.Disabled
+            }
+            Ui.BusyIndicator {
+                objectName: "toolRowBusy"
+                visible: header.running
+                running: header.running
+                Layout.preferredWidth: Ui.Metrics.iconSm
+                Layout.preferredHeight: Ui.Metrics.iconSm
+            }
+            Ui.Icon {
+                objectName: "toolRowDone"
+                visible: header.done && !header.failed && !header.running
+                name: "check"
+                size: Ui.Metrics.iconSm
+                tone: Ui.Text.Success
             }
             Ui.Icon {
                 id: headerChevron
@@ -373,10 +413,11 @@ ColumnLayout {
         Layout.maximumWidth: root.userMessage ? root.width * (root.width < ChatMetrics.narrow ? 0.88 : 0.75) : root.width
         Layout.alignment: root.userMessage ? Qt.AlignRight : Qt.AlignLeft
         implicitWidth: root.userMessage ? Math.min(root.width * (root.width < ChatMetrics.narrow ? 0.88 : 0.75), Math.max(Ui.Metrics.xxxl, Math.ceil(userMetrics.advanceWidth) + Ui.Metrics.xl * 2)) : root.width
-        implicitHeight: prose.implicitHeight + (root.userMessage ? 0 : Ui.Metrics.xl * 2)
+        // Assistant prose sits flush with the stream, as the tool rows do.
+        implicitHeight: prose.implicitHeight
         PagedText {
             id: prose
-            x: root.userMessage ? 0 : Ui.Metrics.xl
+            x: Ui.Metrics.none
             y: x
             width: parent.width - x * 2
             visible: root.text.length > 0
@@ -478,11 +519,12 @@ ColumnLayout {
                 height: parent.height
                 Ui.Icon {
                     objectName: "toolGlyph"
+                    visible: !(partFrame.toolRow && partFrame.part.displayStatus === "Running") && !partFrame.part.todos
                     x: (parent.width - width) / 2
                     y: (ChatMetrics.toolRow - height) / 2
                     name: partFrame.kind === "tool_timeline" ? "dragIndicator" : (partFrame.part.icon || "wrench")
-                    size: Ui.Metrics.iconXs
-                    tone: Ui.Text.Disabled
+                    size: ChatMetrics.toolRowIcon
+                    tone: Ui.Text.Secondary
                 }
                 Rectangle {
                     objectName: "toolConnector"
@@ -514,8 +556,9 @@ ColumnLayout {
                 spacing: partFrame.railed ? Ui.Metrics.xs : Ui.Metrics.md
                 ToolRowHeader {
                     objectName: "toolDetails_" + (partFrame.part.tool_call_id || partFrame.index)
-                    visible: partFrame.toolRow
+                    visible: partFrame.toolRow && !partFrame.part.todos
                     enabled: partFrame.toolExpandable
+                    glyph: partFrame.part.icon || "wrench"
                     label: partFrame.part.detail ? (partFrame.part.verb || "") : (partFrame.part.label || partFrame.part.name || "")
                     detail: partFrame.part.detail || ""
                     // Folded, a counted row previews what it touched and a
@@ -527,8 +570,17 @@ ColumnLayout {
                     open: partFrame.detailsOpen
                     running: partFrame.part.displayStatus === "Running"
                     failed: partFrame.part.displayStatus === "Failed"
+                    done: partFrame.part.displayStatus === "Done"
                     emphasis: !!partFrame.part.subAgent || partFrame.part.name === "create_plan"
                     onClicked: root.parts.toggleExpanded(partFrame.index)
+                }
+                PlanCard {
+                    visible: !!partFrame.part.todos && partFrame.part.todos.length > 0
+                    todos: partFrame.part.todos || []
+                    done: partFrame.part.todoDone || 0
+                    Layout.fillWidth: true
+                    // The card spans the stream width, past the tool rail.
+                    Layout.leftMargin: -(ChatMetrics.toolRail + Ui.Metrics.lg)
                 }
                 // ToolCallTimeline footer: how long the sequence took, and the
                 // control that folds its rows away.
@@ -1134,8 +1186,10 @@ ColumnLayout {
         id: messageActions
         objectName: "messageActions"
         readonly property bool shown: rowHover.hovered || root.versionNav !== null || (root.latest && !root.userMessage)
+        // A hidden row takes no height, so blocks keep the stream gap.
         visible: !root.editingPrompt && (root.text.length > 0 || root.versionNav !== null) && (root.userMessage || root.role === "assistant")
         opacity: shown ? 1 : 0
+        Layout.preferredHeight: shown ? implicitHeight : Ui.Metrics.none
         Layout.alignment: root.userMessage ? Qt.AlignRight : Qt.AlignLeft
         Layout.leftMargin: root.userMessage ? 0 : Ui.Metrics.md
         spacing: Ui.Metrics.micro

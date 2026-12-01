@@ -507,7 +507,7 @@ private slots:
         InspectorEdits edits; edits.setModel(&model); edits.setParentId("g");
         QCOMPARE(edits.childCount(), 1); QCOMPARE(edits.groupClips().size(), 1);
         ClipInspectorController inspectA; inspectA.setTimeline(&model); inspectA.setClipId("a");
-        QSignalSpy clips(&model, &TimelineModel::clipsChanged);
+        QSignalSpy clips(&model, &TimelineModel::changed);
         QSignalSpy aChanged(&inspectA, &ClipInspectorController::changed);
         QSignalSpy groups(&edits, &InspectorEdits::groupClipsChanged);
         QSignalSpy children(&edits, &InspectorEdits::childCountChanged);
@@ -516,7 +516,7 @@ private slots:
         QCOMPARE(clips.count(), 0);
         edits.commit("patchClip", {{"clipId","b"},{"patch",QJsonObject{{"opacity",0.5}}}});
         QCOMPARE(clips.count(), 1);
-        QCOMPARE(model.findClip("b")->raw["opacity"].toDouble(), 0.5);
+        QCOMPARE(model.findClip("b")->node.get().opacityOr(), 0.5);
         QCOMPARE(model.undoStack()->count(), 1);
         QCOMPARE(aChanged.count(), 0);
         QCOMPARE(groups.count(), 0); QCOMPARE(children.count(), 0);

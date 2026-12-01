@@ -9,6 +9,7 @@
 // the dialog promises is what the edit does.
 
 #include "edit/EditActions.h"
+#include "model/DocumentEdit.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -58,3 +59,10 @@ CutPlan planCuts(const edit::EditDoc& doc, const std::vector<CutRequest>& reques
 QJsonArray addCutMarkers(QJsonArray markers, std::span<const double> timesMs, double fps);
 
 }  // namespace nt::shots
+
+namespace nt::shots::typed {
+// "sceneEdit.cut" (payload: clips[{id, startMs, durationMs, inPointMs, atMs[]}]) and "sceneEdit.markers"
+// (payload: timesMs[]) on the typed document. A null root: nothing changes.
+app::EditResult cut(const schema::Root& root, const QJsonObject& payload);
+app::EditResult markers(const schema::Root& root, const QJsonObject& payload);
+}  // namespace nt::shots::typed
