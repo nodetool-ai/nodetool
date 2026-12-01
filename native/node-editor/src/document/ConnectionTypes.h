@@ -32,7 +32,11 @@ inline schema::PropertyTypeMetadata normalizedDynamicPortTypeTyped(const schema:
         return name->isEmpty() ? schema::PropertyTypeMetadata{} : schema::PropertyTypeMetadata{}.withType(*name);
     }
     if (const auto *meta = std::get_if<schema::DynamicSlotMetadata>(&slot)) {
-        return meta->type.type.isEmpty() ? schema::PropertyTypeMetadata{} : meta->type;
+        if (!meta->type.type.isEmpty()) { return meta->type; }
+        if (meta->extras.contains(QLatin1String("type"))) {
+            return normalizedDynamicPortTypeFromJson(meta->toJson());
+        }
+        return {};
     }
     if (const auto *raw = std::get_if<QJsonValue>(&slot)) { // json-boundary: unparsed legacy dynamic slot variant arm
         return normalizedDynamicPortTypeFromJson(*raw);
