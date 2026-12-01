@@ -29,8 +29,7 @@ inline TickInput consumeInputTyped(InputState &state) {
     result.actions[action] = true;
   }
   if (state.lookEnabled) {
-    result.look =
-        schema::NativeGame2dVector{.x = state.lookX, .y = state.lookY};
+    result.look = schema::NativeGame2dVector{.x = state.lookX, .y = state.lookY};
     state.lookX = 0;
     state.lookY = 0;
   }
@@ -42,15 +41,14 @@ inline TickInput consumeInputTyped(InputState &state) {
   }
   state.pendingPhysicalPresses.clear();
   for (auto &[key, value] : state.actions) {
-    if (key != "left" && key != "right" && key != "forward" &&
-        key != "backward" && !state.heldActions.contains(key)) {
+    if (key != "left" && key != "right" && key != "forward" && key != "backward" &&
+        !state.heldActions.contains(key)) {
       value = false;
     }
   }
   return result;
 }
-inline void setPhysicalActions(InputState &state,
-                               const std::vector<std::string> &actions,
+inline void setPhysicalActions(InputState &state, const std::vector<std::string> &actions,
                                bool pressed) {
   std::scoped_lock lock(state.mutex);
   for (const auto &action : actions) {
@@ -79,11 +77,18 @@ inline void addLookTyped(InputState &state, double x, double y) {
     state.lookY += y;
   }
 }
-inline void setActionValuesTyped(InputState &state,
-                                 const std::map<std::string, bool> &actions) {
+inline void setActionValuesTyped(InputState &state, const std::map<std::string, bool> &actions) {
   std::scoped_lock lock(state.mutex);
   for (const auto &[key, value] : actions) {
     state.actions[key] = value;
   }
+}
+inline void clearInput(InputState &state) {
+  std::scoped_lock lock(state.mutex);
+  state.actions.clear();
+  state.heldActions.clear();
+  state.pendingPhysicalPresses.clear();
+  state.lookX = 0;
+  state.lookY = 0;
 }
 } // namespace nodetool::game::player

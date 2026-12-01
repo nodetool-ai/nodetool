@@ -42,6 +42,12 @@ Item {
         }
     }
 
+    function launchExternalPlayerWithFeedback(): void {
+        if (root.editor.launchExternalPlayer()) {
+            toast.show(qsTr("Launched external player"))
+        }
+    }
+
     function togglePanel(panelId: string): void {
         if (dockStore.isPanelShown(panelId)) {
             dockStore.hidePanel(panelId)
@@ -95,6 +101,8 @@ Item {
             root.editor.stop()
         } else if (commandId === "play.restart") {
             root.editor.restartPlay()
+        } else if (commandId === "play.external") {
+            root.launchExternalPlayerWithFeedback()
         } else if (commandId === "play.saveState") {
             if (root.editor.savePlayState()) {
                 toast.show(qsTr("Play state saved"))
@@ -214,20 +222,26 @@ Item {
     }
 
     Shortcut {
+        sequence: "Ctrl+Shift+P"
+        enabled: root.editor.externalPlayerAvailable
+        onActivated: root.launchExternalPlayerWithFeedback()
+    }
+
+    Shortcut {
         sequences: [StandardKey.Undo]
-        enabled: !root.textInputFocused
+        enabled: !root.textInputFocused && (!root.editor.playing || root.editor.paused)
         onActivated: root.editor.undo()
     }
 
     Shortcut {
         sequences: [StandardKey.Redo]
-        enabled: !root.textInputFocused
+        enabled: !root.textInputFocused && (!root.editor.playing || root.editor.paused)
         onActivated: root.editor.redo()
     }
 
     Shortcut {
         sequences: [StandardKey.Copy]
-        enabled: !root.textInputFocused && root.editor.hasSelection
+        enabled: !root.textInputFocused && root.editor.hasSelection && (!root.editor.playing || root.editor.paused)
         onActivated: {
             if (root.editor.copySelection()) {
                 toast.show(qsTr("Copied selection"))
@@ -237,25 +251,25 @@ Item {
 
     Shortcut {
         sequences: [StandardKey.Paste]
-        enabled: !root.textInputFocused
+        enabled: !root.textInputFocused && (!root.editor.playing || root.editor.paused)
         onActivated: root.editor.pasteSelection()
     }
 
     Shortcut {
         sequence: "Ctrl+D"
-        enabled: !root.textInputFocused && root.editor.hasSelection
+        enabled: !root.textInputFocused && root.editor.hasSelection && (!root.editor.playing || root.editor.paused)
         onActivated: root.editor.duplicateSelection()
     }
 
     Shortcut {
         sequences: [StandardKey.SelectAll]
-        enabled: !root.textInputFocused
+        enabled: !root.textInputFocused && (!root.editor.playing || root.editor.paused)
         onActivated: root.editor.selectAll()
     }
 
     Shortcut {
         sequences: ["Delete", "Backspace"]
-        enabled: !root.textInputFocused && root.editor.hasSelection
+        enabled: !root.textInputFocused && root.editor.hasSelection && (!root.editor.playing || root.editor.paused)
         onActivated: root.editor.deleteSelection()
     }
 
@@ -291,24 +305,25 @@ Item {
 
     Shortcut {
         sequence: "F"
-        enabled: !root.textInputFocused && root.editor.hasSelection
+        enabled: !root.textInputFocused && root.editor.hasSelection && (!root.editor.playing || root.editor.paused)
         onActivated: root.editor.frameSelection()
     }
 
     Shortcut {
         sequence: "End"
-        enabled: !root.textInputFocused && root.editor.hasSelection
+        enabled: !root.textInputFocused && root.editor.hasSelection && (!root.editor.playing || root.editor.paused)
         onActivated: root.editor.alignSelectionToGround()
     }
 
     Shortcut {
         sequence: "Escape"
+        enabled: !root.editor.playing || root.editor.paused
         onActivated: root.cancelActiveViewportDrag()
     }
 
     Shortcut {
         sequence: "Shift+Space"
-        enabled: !root.textInputFocused
+        enabled: !root.textInputFocused && (!root.editor.playing || root.editor.paused)
         onActivated: root.toggleMaximizeFocusedGroup()
     }
 
@@ -330,6 +345,7 @@ Item {
             assistantVisible: root.assistantShown
             onOpenRequested: openFileDialog.open()
             onSaveRequested: root.saveWithFeedback()
+            onLaunchExternalPlayerRequested: root.launchExternalPlayerWithFeedback()
             onSavePlayStateRequested: {
                 if (root.editor.savePlayState()) {
                     toast.show(qsTr("Play state saved"))

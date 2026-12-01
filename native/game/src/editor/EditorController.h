@@ -13,10 +13,12 @@
 #include "ScriptListModel.h"
 #include "core/Session.h"
 #include "player/JsonSaveHost.h"
+#include "player/PlayerInput.h"
 #include "render/GameViewport.h"
 #include <QLocalServer>
 #include <QObject>
 #include <QPointer>
+#include <QProcess>
 #include <QQuaternion>
 #include <QStringList>
 #include <QTimer>
@@ -39,7 +41,7 @@
 #include <vector>
 
 namespace nodetool::game {
-// Thread affinity: Qt GUI thread only (playback_ worker communicates via inputMutex_ and
+// Thread affinity: Qt GUI thread only (playback_ worker communicates via playInput_ and
 // FrameMailbox).
 class EditorController final : public QObject {
   Q_OBJECT
@@ -127,6 +129,7 @@ class EditorController final : public QObject {
   Q_PROPERTY(bool gpuTimestampsSupported READ gpuTimestampsSupported NOTIFY playbackChanged)
 
   // Optional capabilities, host-injected assistant, and server connection config
+  Q_PROPERTY(bool externalPlayerAvailable READ externalPlayerAvailable CONSTANT)
   Q_PROPERTY(bool hasMediaPlayer READ hasMediaPlayer CONSTANT)
   Q_PROPERTY(bool hasChat READ hasChat CONSTANT)
   Q_PROPERTY(QObject *assistantSession READ assistantSession WRITE setAssistantSession NOTIFY
@@ -247,6 +250,9 @@ public:
   bool gpuTimestampsSupported() const;
 
   // Capabilities, assistant session & server config
+  bool externalPlayerAvailable() const;
+  QString resolveExternalPlayerExecutable() const;
+  QString prepareExternalPlayerDocument();
   bool hasMediaPlayer() const noexcept {
 #ifdef GAME_EDITOR_HAS_MEDIA_PLAYER
     return true;
@@ -391,12 +397,14 @@ public:
   Q_INVOKABLE bool savePlayState();
   Q_INVOKABLE bool loadPlayState();
   Q_INVOKABLE bool applySimulation();
+  Q_INVOKABLE bool launchExternalPlayer();
 
   // Inspection & runtime input
   Q_INVOKABLE QString selectedJson() const;
   Q_INVOKABLE QString source(const QString &id) const;
   Q_INVOKABLE QString classify(const QString &operations) const;
   Q_INVOKABLE void setAction(const QString &action, bool active);
+  Q_INVOKABLE void clearPlayInputs();
   Q_INVOKABLE bool discardDraft();
 
 signals:
@@ -520,13 +528,18 @@ private:
   QTimer timer_;
   QLocalServer server_;
   int connections_ = 0;
-  std::map<std::string, bool> actions_;
+  player::InputState playInput_;
+  struct ExternalPlayerRun {
+    QPointer<QProcess> process;
+    QString tempDocumentPath;
+  };
+  std::vector<ExternalPlayerRun> externalPlayers_;
+  void cleanupExternalPlayers();
   // Shared with GameViewport so GUI/playback/render threads can exchange immutable frames
   // lock-minimally.
   std::shared_ptr<FrameMailbox> mailbox_ = std::make_shared<FrameMailbox>();
   QPointer<GameViewport> viewport_;
   std::jthread playback_;
-  std::mutex inputMutex_;
   std::atomic<bool> advancing_ = false;
   std::string playbackError_;
   std::optional<schema::NativeGameDocument> savedBase_;

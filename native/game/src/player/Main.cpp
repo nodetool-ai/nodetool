@@ -4,7 +4,7 @@
 #include "core/Session.h"
 #include "player/JsonSaveHost.h"
 #include "player/PlayerAudio.h"
-#include "player/PlayerInput.h"
+#include "player/QtPlayerInput.h"
 #include "render/GameViewport.h"
 #include <QCommandLineParser>
 #include <QFile>
@@ -62,25 +62,21 @@ std::uint64_t frameTick(const schema::NativeFrame &frame) {
   }
   return 0;
 }
-bool presentationMatches(const schema::NativeFrame &a,
-                         const schema::NativeFrame &b) {
+bool presentationMatches(const schema::NativeFrame &a, const schema::NativeFrame &b) {
   if (a.index() != b.index()) {
     return false;
   }
   if (const auto *a3 = std::get_if<schema::NativeFrame3D>(&a)) {
     const auto &b3 = std::get<schema::NativeFrame3D>(b);
-    return a3->tick == b3.tick && a3->entities == b3.entities &&
-           a3->camera == b3.camera;
+    return a3->tick == b3.tick && a3->entities == b3.entities && a3->camera == b3.camera;
   }
   if (const auto *a2 = std::get_if<schema::NativeFrame2D>(&a)) {
     const auto &b2 = std::get<schema::NativeFrame2D>(b);
-    return a2->tick == b2.tick && a2->entities == b2.entities &&
-           a2->camera == b2.camera;
+    return a2->tick == b2.tick && a2->entities == b2.entities && a2->camera == b2.camera;
   }
   return a == b;
 }
-Json serializeAudioReport(const PlayerAudioReport &audio,
-                          const JsonSaveHostReport &saves) {
+Json serializeAudioReport(const PlayerAudioReport &audio, const JsonSaveHostReport &saves) {
   auto out = boundary::playerAudioReportToJson(audio);
   out["voices"] = audio.activeVoices;
   Json diags = Json::array();
@@ -92,15 +88,8 @@ Json serializeAudioReport(const PlayerAudioReport &audio,
                             {"diagnostics", std::move(diags)}};
   return out;
 }
-std::string unquoteExtra(const std::string &raw) {
-  if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') {
-    return raw.substr(1, raw.size() - 2);
-  }
-  return raw;
-}
-int capture(GameViewport &item, QQuickRenderControl &control,
-            QQuickWindow &window, QSize size, const QString &path,
-            std::size_t benchmarkFrames, Json &captureTimings) {
+int capture(GameViewport &item, QQuickRenderControl &control, QQuickWindow &window, QSize size,
+            const QString &path, std::size_t benchmarkFrames, Json &captureTimings) {
   item.setParentItem(window.contentItem());
   item.setSize(size);
   window.resize(size);
@@ -110,20 +99,16 @@ int capture(GameViewport &item, QQuickRenderControl &control,
   }
   auto *rhi = control.rhi();
   std::unique_ptr<QRhiTexture> texture(rhi->newTexture(
-      QRhiTexture::RGBA8, size, 1,
-      QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
+      QRhiTexture::RGBA8, size, 1, QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
   std::unique_ptr<QRhiRenderBuffer> depth(
       rhi->newRenderBuffer(QRhiRenderBuffer::DepthStencil, size));
   if (!texture->create() || !depth->create()) {
     throw Error("render", "Capture target allocation failed");
   }
-  QRhiTextureRenderTargetDescription description{
-      QRhiColorAttachment(texture.get())};
+  QRhiTextureRenderTargetDescription description{QRhiColorAttachment(texture.get())};
   description.setDepthStencilBuffer(depth.get());
-  std::unique_ptr<QRhiTextureRenderTarget> target(
-      rhi->newTextureRenderTarget(description));
-  std::unique_ptr<QRhiRenderPassDescriptor> pass(
-      target->newCompatibleRenderPassDescriptor());
+  std::unique_ptr<QRhiTextureRenderTarget> target(rhi->newTextureRenderTarget(description));
+  std::unique_ptr<QRhiRenderPassDescriptor> pass(target->newCompatibleRenderPassDescriptor());
   target->setRenderPassDescriptor(pass.get());
   if (!target->create()) {
     throw Error("render", "Capture render target creation failed");
@@ -149,9 +134,9 @@ int capture(GameViewport &item, QQuickRenderControl &control,
     if (benchmarkFrames) {
       rhi->finish();
       if (frame >= 30) {
-        frameTimes.push_back(std::chrono::duration<double, std::milli>(
-                                 std::chrono::steady_clock::now() - started)
-                                 .count());
+        frameTimes.push_back(
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
+                .count());
       }
     }
     if (!item.renderError().isEmpty()) {
@@ -164,9 +149,7 @@ int capture(GameViewport &item, QQuickRenderControl &control,
     captureTimings = {
         {"samples", frameTimes.size()},
         {"warmup", 30},
-        {"p95Ms",
-         frameTimes.at(
-             static_cast<std::size_t>(std::ceil(frameTimes.size() * .95)) - 1)},
+        {"p95Ms", frameTimes.at(static_cast<std::size_t>(std::ceil(frameTimes.size() * .95)) - 1)},
         {"p50Ms", frameTimes.at((frameTimes.size() - 1) / 2)},
         {"maxMs", frameTimes.back()},
         {"measurement", "wall time including command recording, upload "
@@ -179,9 +162,8 @@ int capture(GameViewport &item, QQuickRenderControl &control,
                               rhi->driverInfo().deviceName.toStdString());
   }
   auto image =
-      QImage(reinterpret_cast<const uchar *>(readback.data.constData()),
-             readback.pixelSize.width(), readback.pixelSize.height(),
-             QImage::Format_RGBA8888)
+      QImage(reinterpret_cast<const uchar *>(readback.data.constData()), readback.pixelSize.width(),
+             readback.pixelSize.height(), QImage::Format_RGBA8888)
           .copy();
   if (rhi->isYUpInFramebuffer()) {
     image = image.flipped(Qt::Vertical);
@@ -216,14 +198,10 @@ int main(int argc, char **argv) {
   parser.addHelpOption();
   parser.addPositionalArgument("document", "Native game document JSON");
   parser.addOptions(
-      {{{"c", "capture"},
-        "Capture an exact committed tick without a window",
-        "path"},
+      {{{"c", "capture"}, "Capture an exact committed tick without a window", "path"},
        {"tick", "Tick to capture", "tick", "0"},
-       {"verify-restore",
-        "Verify same-session snapshot restoration before capturing"},
-       {"quit-after", "Exit interactive playback after this committed tick",
-        "tick"},
+       {"verify-restore", "Verify same-session snapshot restoration before capturing"},
+       {"quit-after", "Exit interactive playback after this committed tick", "tick"},
        {"width", "Viewport width", "pixels", "640"},
        {"height", "Viewport height", "pixels", "480"},
        {"inputs", "Recorded input frames JSON array", "path"},
@@ -232,8 +210,7 @@ int main(int argc, char **argv) {
        {"record-inputs", "Write interactive input frames on exit", "path"},
        {"assets-dir", "Root of the prepared asset manifest", "path"},
        {"audio-capture", "Write offline stereo WAV while capturing", "path"},
-       {"benchmark-frames",
-        "Measure synchronized render frames after 30 warmup frames", "count",
+       {"benchmark-frames", "Measure synchronized render frames after 30 warmup frames", "count",
         "0"}});
   parser.process(app);
   try {
@@ -244,26 +221,22 @@ int main(int argc, char **argv) {
     const int width = parser.value("width").toInt(&validWidth),
               height = parser.value("height").toInt(&validHeight);
     const auto ticks = parser.value("tick").toULongLong(&validTick);
-    if (!validWidth || !validHeight || !validTick || width < 64 ||
-        height < 64 || width > 4096 || height > 4096 || ticks > 1'000'000) {
-      throw Error("argument",
-                  "Viewport must be 64..4096 pixels and tick 0..1000000");
+    if (!validWidth || !validHeight || !validTick || width < 64 || height < 64 || width > 4096 ||
+        height > 4096 || ticks > 1'000'000) {
+      throw Error("argument", "Viewport must be 64..4096 pixels and tick 0..1000000");
     }
     bool validBenchmark = false;
-    const auto benchmarkFrames =
-        parser.value("benchmark-frames").toULongLong(&validBenchmark);
+    const auto benchmarkFrames = parser.value("benchmark-frames").toULongLong(&validBenchmark);
     if (!validBenchmark || benchmarkFrames > 10000 ||
         (benchmarkFrames && !parser.isSet("capture"))) {
-      throw Error("argument",
-                  "Benchmark requires capture and 1..10000 measured frames");
+      throw Error("argument", "Benchmark requires capture and 1..10000 measured frames");
     }
     if (parser.isSet("verify-restore") && !parser.isSet("capture")) {
       throw Error("argument", "Restore verification requires capture");
     }
     const auto assetStarted = std::chrono::steady_clock::now();
     // Boundary ingress: decode document and recorded inputs JSON once.
-    const auto typedDoc =
-        validateDocumentTyped(readJson(parser.positionalArguments().front()));
+    const auto typedDoc = validateDocumentTyped(readJson(parser.positionalArguments().front()));
     std::vector<TickInput> typedInputs;
     if (parser.isSet("inputs")) {
       const auto rawInputs = readJson(parser.value("inputs"));
@@ -279,17 +252,14 @@ int main(int argc, char **argv) {
     const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&typedDoc);
     const bool is2D = doc2d != nullptr;
     const std::string gameId = doc3d ? doc3d->id : (doc2d ? doc2d->id : "");
-    const std::string gameTitle =
-        doc3d ? doc3d->title : (doc2d ? doc2d->title : "NodeTool game");
+    const std::string gameTitle = doc3d ? doc3d->title : (doc2d ? doc2d->title : "NodeTool game");
     const std::vector<schema::NativeGameInputAction> emptyInputActions;
     const auto &inputActions =
-        doc3d ? doc3d->inputActions
-              : (doc2d ? doc2d->inputActions : emptyInputActions);
+        doc3d ? doc3d->inputActions : (doc2d ? doc2d->inputActions : emptyInputActions);
     const auto root =
         parser.isSet("assets-dir")
             ? std::filesystem::path(parser.value("assets-dir").toStdString())
-            : std::filesystem::path(
-                  parser.positionalArguments().front().toStdString())
+            : std::filesystem::path(parser.positionalArguments().front().toStdString())
                   .parent_path();
     std::vector<AssetManifestEntry> manifestEntries;
     const auto appendAsset = [&](const auto &asset) {
@@ -305,20 +275,17 @@ int main(int argc, char **argv) {
         if (!asset.importSettings->omittedFields_.test(
                 schema::NativeGameAssetImportSettings::kOmitted_maxVertices) &&
             asset.importSettings->maxVertices >= 0) {
-          settings.maxVertices =
-              static_cast<std::size_t>(asset.importSettings->maxVertices);
+          settings.maxVertices = static_cast<std::size_t>(asset.importSettings->maxVertices);
         }
         if (!asset.importSettings->omittedFields_.test(
                 schema::NativeGameAssetImportSettings::kOmitted_maxIndices) &&
             asset.importSettings->maxIndices >= 0) {
-          settings.maxIndices =
-              static_cast<std::size_t>(asset.importSettings->maxIndices);
+          settings.maxIndices = static_cast<std::size_t>(asset.importSettings->maxIndices);
         }
         if (!asset.importSettings->omittedFields_.test(
                 schema::NativeGameAssetImportSettings::kOmitted_maxNodes) &&
             asset.importSettings->maxNodes >= 0) {
-          settings.maxNodes =
-              static_cast<std::size_t>(asset.importSettings->maxNodes);
+          settings.maxNodes = static_cast<std::size_t>(asset.importSettings->maxNodes);
         }
         entry.importSettings = settings;
       }
@@ -349,8 +316,7 @@ int main(int argc, char **argv) {
           if (!e3d || !e3d->authored.visual.has_value()) {
             continue;
           }
-          if (const auto *vm = std::get_if<schema::NativeGameVisualModel>(
-                  &*e3d->authored.visual)) {
+          if (const auto *vm = std::get_if<schema::NativeGameVisualModel>(&*e3d->authored.visual)) {
             (*renderModels)[vm->assetId] = assets.model(vm->assetId);
           }
         }
@@ -358,20 +324,16 @@ int main(int argc, char **argv) {
     });
     assetLoad.get();
     if (doc3d) {
-      renderImages = std::make_shared<RenderImages>(
-          prepareImagesTyped(assets, doc3d->assets));
+      renderImages = std::make_shared<RenderImages>(prepareImagesTyped(assets, doc3d->assets));
     } else if (doc2d) {
-      renderImages = std::make_shared<RenderImages>(
-          prepareImagesTyped(assets, doc2d->assets));
+      renderImages = std::make_shared<RenderImages>(prepareImagesTyped(assets, doc2d->assets));
     } else {
       renderImages = std::make_shared<RenderImages>();
     }
-    const auto renderFonts =
-        doc3d ? prepareHudFonts3DTyped(assets, doc3d->assets)
-              : std::make_shared<const RenderFonts>();
+    const auto renderFonts = doc3d ? prepareHudFonts3DTyped(assets, doc3d->assets)
+                                   : std::make_shared<const RenderFonts>();
     const auto assetPrepareMs =
-        std::chrono::duration<double, std::milli>(
-            std::chrono::steady_clock::now() - assetStarted)
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - assetStarted)
             .count();
     PlayerAudioReport typedAudioReport;
     JsonSaveHostReport typedSaveReport;
@@ -400,8 +362,7 @@ int main(int argc, char **argv) {
           const auto pcm = audio.mixTick();
           if (parser.isSet("audio-capture")) {
             if (audioCapture.size() + pcm.size() > 48'000 * 2 * 300) {
-              throw Error("resource_limit",
-                          "Audio capture exceeds five minutes");
+              throw Error("resource_limit", "Audio capture exceeds five minutes");
             }
             audioCapture.insert(audioCapture.end(), pcm.begin(), pcm.end());
           }
@@ -413,8 +374,7 @@ int main(int argc, char **argv) {
           session.restoreTyped(checkpoint);
           const auto restored = session.frameTyped();
           if (!presentationMatches(restored, committed)) {
-            throw Error("snapshot_error",
-                        "Restored committed presentation differs");
+            throw Error("snapshot_error", "Restored committed presentation differs");
           }
         }
         mailbox->publishTyped(session.frameTyped());
@@ -445,8 +405,7 @@ int main(int argc, char **argv) {
             mailbox->publishTyped(std::move(stepped));
           }
           std::this_thread::sleep_until(deadline);
-          if (std::chrono::steady_clock::now() - deadline >
-              std::chrono::milliseconds(250)) {
+          if (std::chrono::steady_clock::now() - deadline > std::chrono::milliseconds(250)) {
             deadline = std::chrono::steady_clock::now();
           }
         }
@@ -463,20 +422,17 @@ int main(int argc, char **argv) {
                                {"message", error.what()},
                                {"path", error.path}};
         } catch (const std::exception &error) {
-          simulationFailure = {{"status", "error"},
-                               {"code", "simulation"},
-                               {"message", error.what()}};
+          simulationFailure = {
+              {"status", "error"}, {"code", "simulation"}, {"message", error.what()}};
         } catch (...) {
-          simulationFailure = {{"status", "error"},
-                               {"code", "simulation"},
-                               {"message", "Player simulation failed"}};
+          simulationFailure = {
+              {"status", "error"}, {"code", "simulation"}, {"message", "Player simulation failed"}};
         }
         try {
           prepared.set_exception(failure);
         } catch (const std::future_error &) {
           std::cerr << simulationFailure.dump() << '\n';
-          QMetaObject::invokeMethod(
-              &app, [&app]() { app.exit(1); }, Qt::QueuedConnection);
+          QMetaObject::invokeMethod(&app, [&app]() { app.exit(1); }, Qt::QueuedConnection);
         }
       }
     });
@@ -490,15 +446,13 @@ int main(int argc, char **argv) {
     if (useVulkan) {
       QQuickWindow::setGraphicsApi(QSGRendererInterface::Vulkan);
       if (!vulkan.create()) {
-        throw Error("render", "Vulkan instance creation failed: " +
-                                  std::to_string(vulkan.errorCode()));
+        throw Error("render",
+                    "Vulkan instance creation failed: " + std::to_string(vulkan.errorCode()));
       }
     }
 #else
     if (useVulkan) {
-      throw Error(
-          "render",
-          "Vulkan was requested, but this Qt build has no Vulkan support");
+      throw Error("render", "Vulkan was requested, but this Qt build has no Vulkan support");
     }
 #endif
     if (offscreen) {
@@ -516,9 +470,8 @@ int main(int argc, char **argv) {
       item.setFonts(renderFonts);
       item.setMailbox(mailbox);
       Json captureTimings = Json::object();
-      const int result =
-          capture(item, control, window, {width, height},
-                  parser.value("capture"), benchmarkFrames, captureTimings);
+      const int result = capture(item, control, window, {width, height}, parser.value("capture"),
+                                 benchmarkFrames, captureTimings);
       // Boundary egress: serialize typed reports to CLI JSON.
       auto report = boundary::renderReportToBoundaryJson(item.reportTyped());
       const auto latestFrame = mailbox->latestTyped();
@@ -533,10 +486,8 @@ int main(int argc, char **argv) {
       report["frameTimings"] = captureTimings;
       if (parser.isSet("audio-capture")) {
         const auto bytes = encodeWave(audioCapture);
-        std::ofstream file(parser.value("audio-capture").toStdString(),
-                           std::ios::binary);
-        file.write(reinterpret_cast<const char *>(bytes.data()),
-                   std::streamsize(bytes.size()));
+        std::ofstream file(parser.value("audio-capture").toStdString(), std::ios::binary);
+        file.write(reinterpret_cast<const char *>(bytes.data()), std::streamsize(bytes.size()));
         if (!file) {
           throw Error("file", "Cannot write audio capture");
         }
@@ -552,8 +503,8 @@ int main(int argc, char **argv) {
       window.setVulkanInstance(&vulkan);
     }
 #endif
-    window.setTitle(QString::fromStdString(
-        gameTitle.empty() ? std::string("NodeTool game") : gameTitle));
+    window.setTitle(
+        QString::fromStdString(gameTitle.empty() ? std::string("NodeTool game") : gameTitle));
     window.resize(width, height);
     GameViewport item;
     item.setParentItem(window.contentItem());
@@ -564,66 +515,7 @@ int main(int argc, char **argv) {
     item.setFonts(renderFonts);
     item.setMailbox(mailbox);
     item.setInputHandlerTyped([&](const TickInput &value) {
-      const auto keyIt = value.extras.find("key");
-      const auto mouseIt = value.extras.find("mouse");
-      const auto pressedIt = value.extras.find("pressed");
-      const bool pressed =
-          pressedIt != value.extras.end() && pressedIt->second.raw == "true";
-      if (keyIt != value.extras.end()) {
-        const int key = std::stoi(keyIt->second.raw);
-        if (key == Qt::Key_P && pressed) {
-          player::togglePause(input);
-          return;
-        }
-        std::string action;
-        if (key == Qt::Key_A || key == Qt::Key_Left) {
-          action = "left";
-        }
-        if (key == Qt::Key_D || key == Qt::Key_Right) {
-          action = "right";
-        }
-        if (key == Qt::Key_W || key == Qt::Key_Up) {
-          action = "forward";
-        }
-        if (key == Qt::Key_S || key == Qt::Key_Down) {
-          action = "backward";
-        }
-        if (key == Qt::Key_Space) {
-          action = "jump";
-        }
-        std::vector<std::string> actions;
-        if (!action.empty()) {
-          actions.push_back(action);
-        }
-        const auto name = QKeySequence(key)
-                              .toString(QKeySequence::PortableText)
-                              .toStdString();
-        for (const auto &binding : inputActions) {
-          for (const auto &physical : binding.bindings) {
-            if (physical == name || physical == "Key" + name) {
-              actions.push_back(binding.id);
-              break;
-            }
-          }
-        }
-        player::setPhysicalActions(input, actions, pressed);
-      } else if (mouseIt != value.extras.end()) {
-        const auto mouseName = unquoteExtra(mouseIt->second.raw);
-        std::vector<std::string> actions;
-        for (const auto &binding : inputActions) {
-          for (const auto &physical : binding.bindings) {
-            if (physical == mouseName) {
-              actions.push_back(binding.id);
-              break;
-            }
-          }
-        }
-        player::setPhysicalActions(input, actions, pressed);
-      } else if (value.look.has_value()) {
-        player::addLookTyped(input, value.look->x, value.look->y);
-      } else if (!value.actions.empty()) {
-        player::setActionValuesTyped(input, value.actions);
-      }
+      player::applyViewportInput(input, value, inputActions, true);
     });
     QObject::connect(&window, &QQuickWindow::widthChanged, &item,
                      [&]() { item.setWidth(window.width()); });
@@ -633,10 +525,8 @@ int main(int argc, char **argv) {
     QObject::connect(&timer, &QTimer::timeout, &item, [&]() {
       item.update();
       const auto latestFrame = mailbox->latestTyped();
-      if (parser.isSet("quit-after") &&
-          item.reportTyped().vertices.has_value() && latestFrame &&
-          frameTick(*latestFrame) >=
-              parser.value("quit-after").toULongLong()) {
+      if (parser.isSet("quit-after") && item.reportTyped().vertices.has_value() && latestFrame &&
+          frameTick(*latestFrame) >= parser.value("quit-after").toULongLong()) {
         app.quit();
       }
       if (!item.renderError().isEmpty()) {
@@ -651,22 +541,18 @@ int main(int argc, char **argv) {
     simulation.join();
     // Boundary egress: serialize final report and recorded inputs to JSON.
     auto finalReport = boundary::renderReportToBoundaryJson(item.reportTyped());
-    finalReport["audio"] =
-        serializeAudioReport(typedAudioReport, typedSaveReport);
+    finalReport["audio"] = serializeAudioReport(typedAudioReport, typedSaveReport);
     const auto committed = mailbox->latestTyped();
     finalReport["committedTick"] = committed ? frameTick(*committed) : 0ULL;
     finalReport["entityTransforms"] = Json::object();
     if (committed) {
       if (const auto *f3 = std::get_if<schema::NativeFrame3D>(committed.get())) {
         for (const auto &entity : f3->entities) {
-          finalReport["entityTransforms"][entity.id] =
-              schema::toJson(entity.transform);
+          finalReport["entityTransforms"][entity.id] = schema::toJson(entity.transform);
         }
-      } else if (const auto *f2 =
-                     std::get_if<schema::NativeFrame2D>(committed.get())) {
+      } else if (const auto *f2 = std::get_if<schema::NativeFrame2D>(committed.get())) {
         for (const auto &entity : f2->entities) {
-          finalReport["entityTransforms"][entity.id] =
-              schema::toJson(entity.transform);
+          finalReport["entityTransforms"][entity.id] = schema::toJson(entity.transform);
         }
       }
     }
@@ -697,8 +583,7 @@ int main(int argc, char **argv) {
     }
     std::cerr << Json({{"code", error.code},
                        {"message", error.what()},
-                       {"graphicsBackend",
-                        qgetenv("QSG_RHI_BACKEND").toStdString()}})
+                       {"graphicsBackend", qgetenv("QSG_RHI_BACKEND").toStdString()}})
                      .dump()
               << '\n';
     return 1;
@@ -710,8 +595,7 @@ int main(int argc, char **argv) {
                                          {"message", error.what()}});
     } catch (...) {
     }
-    std::cerr << Json({{"code", "player"}, {"message", error.what()}}).dump()
-              << '\n';
+    std::cerr << Json({{"code", "player"}, {"message", error.what()}}).dump() << '\n';
     return 1;
   }
 }

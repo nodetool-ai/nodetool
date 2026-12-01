@@ -19,38 +19,11 @@ Item {
         editGesture.dragged = false
     }
 
-    function clearPlayActions(): void {
-        root.editor.setAction("jump", false)
-        root.editor.setAction("left", false)
-        root.editor.setAction("right", false)
-        root.editor.setAction("forward", false)
-        root.editor.setAction("backward", false)
-    }
-
-    function actionForKey(key: int): string {
-        if (key === Qt.Key_Space) {
-            return "jump"
-        }
-        if (key === Qt.Key_Left || key === Qt.Key_A) {
-            return "left"
-        }
-        if (key === Qt.Key_Right || key === Qt.Key_D) {
-            return "right"
-        }
-        if (key === Qt.Key_Up || key === Qt.Key_W) {
-            return "forward"
-        }
-        if (key === Qt.Key_Down || key === Qt.Key_S) {
-            return "backward"
-        }
-        return ""
-    }
-
     onPlayInputActiveChanged: {
-        if (!playInputActive) {
-            clearPlayActions()
+        if (playInputActive) {
+            Qt.callLater(() => viewport.forceActiveFocus())
         } else {
-            playInput.forceActiveFocus()
+            root.editor.clearPlayInputs()
         }
     }
 
@@ -106,6 +79,12 @@ Item {
                 id: viewport
                 objectName: "editorViewport"
                 anchors.fill: parent
+                focus: root.playInputActive
+                onActiveFocusChanged: {
+                    if (!activeFocus && root.playInputActive) {
+                        root.editor.clearPlayInputs()
+                    }
+                }
                 Component.onCompleted: root.editor.attachViewport(viewport)
             }
 
@@ -207,52 +186,9 @@ Item {
                 anchors.topMargin: Ui.Metrics.sm
                 anchors.rightMargin: Ui.Metrics.sm
                 z: Ui.Metrics.layerOverlay
-                visible: !root.editor.is2D
+                visible: !root.editor.is2D && !root.playInputActive
                 editor: root.editor
                 viewport: viewport
-            }
-
-            Item {
-                id: playInput
-                objectName: "viewportPlayInput"
-                anchors.fill: parent
-                enabled: root.playInputActive
-
-                onActiveFocusChanged: {
-                    if (!activeFocus) {
-                        root.clearPlayActions()
-                    }
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    enabled: root.playInputActive
-                    onPressed: playInput.forceActiveFocus()
-                }
-
-                Keys.onPressed: event => {
-                    if (!root.playInputActive) {
-                        event.accepted = false
-                        return
-                    }
-                    const action = root.actionForKey(event.key)
-                    if (action.length > 0) {
-                        root.editor.setAction(action, true)
-                        event.accepted = true
-                    } else {
-                        event.accepted = false
-                    }
-                }
-
-                Keys.onReleased: event => {
-                    const action = root.actionForKey(event.key)
-                    if (action.length > 0) {
-                        root.editor.setAction(action, false)
-                        event.accepted = true
-                    } else {
-                        event.accepted = false
-                    }
-                }
             }
         }
     }

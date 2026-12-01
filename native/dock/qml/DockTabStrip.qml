@@ -119,7 +119,7 @@ Rectangle {
                         title.implicitWidth + Ui.Metrics.md * 2 + (glyph.visible ? glyph.width + Ui.Metrics.sm : 0) + (showClose ? Ui.Metrics.compact : 0))
                     height: selected ? root.height : root.height - Ui.Metrics.border
                     color: selected ? Ui.Theme.surfacePanel : hover.containsMouse ? Ui.Theme.actionHover : Ui.Theme.surfaceCanvas
-                    activeFocusOnTab: selected
+                    activeFocusOnTab: selected || activeFocus
                     Accessible.role: Accessible.PageTab
                     Accessible.name: root.dock.layoutRevision >= 0 ? root.dock.store.panelTitle(panelId) : panelId
                     Accessible.selected: selected

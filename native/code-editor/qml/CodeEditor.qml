@@ -225,7 +225,7 @@ Rectangle {
             objectName: "codeTextArea"
             x: root.gutterWidth + Ui.Metrics.md
             y: Ui.Metrics.sm
-            width: Math.max(scroll.width - x - Ui.Metrics.md, contentWidth + Ui.Metrics.md)
+            width: Math.max(scroll.width - x - Ui.Metrics.md, root._measuredTextWidth + Ui.Metrics.md)
             height: Math.max(scroll.height - Ui.Metrics.sm * 2, contentHeight + Ui.Metrics.sm)
             value: root._syncedValue
             readOnly: root.readOnly
@@ -236,8 +236,13 @@ Rectangle {
             persistentSelection: true
             accessibleName: root.accessibleName
             onContentWidthChanged: {
-                if (Math.abs(root._measuredTextWidth - contentWidth) > 0.5) {
-                    root._measuredTextWidth = contentWidth
+                const measured = contentWidth
+                if (Math.abs(root._measuredTextWidth - measured) > 0.5) {
+                    Qt.callLater(() => {
+                        if (Math.abs(root._measuredTextWidth - editor.contentWidth) > 0.5) {
+                            root._measuredTextWidth = editor.contentWidth
+                        }
+                    })
                 }
             }
 

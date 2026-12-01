@@ -1356,8 +1356,9 @@ bool GameViewport::acceptsCameraLookTyped(const schema::NativeGameDocument &docu
   }
   return false;
 }
+bool GameViewport::acceptsInput() const { return inputEnabled_ && bool(inputTyped_); }
 bool GameViewport::cameraLookInput() const {
-  return bool(inputTyped_) && acceptsCameraLookTyped(typedDocument_);
+  return acceptsInput() && acceptsCameraLookTyped(typedDocument_);
 }
 void GameViewport::releaseLook() {
   lookDragging_ = false;
@@ -1380,7 +1381,7 @@ void GameViewport::captureLook() {
   QCursor::setPos(capturedWindow_->mapToGlobal(center.toPoint()));
 }
 void GameViewport::hoverMoveEvent(QHoverEvent *event) {
-  if (!lookReleasedByUser_ && window() && window()->isActive()) {
+  if (cameraLookInput() && !lookReleasedByUser_ && window() && window()->isActive()) {
     forceActiveFocus();
     captureLook();
   }
@@ -1440,12 +1441,15 @@ std::optional<std::string> GameViewport::actionAt(QPointF position) const {
   return std::nullopt;
 }
 void GameViewport::mousePressEvent(QMouseEvent *event) {
+  if (!acceptsInput()) {
+    event->ignore();
+    return;
+  }
   if (const auto action = actionAt(event->position())) {
-    if (inputTyped_) {
-      TickInput input;
-      input.actions[*action] = true;
-      inputTyped_(input);
-    }
+    forceActiveFocus();
+    TickInput input;
+    input.actions[*action] = true;
+    inputTyped_(input);
     event->accept();
     return;
   }
@@ -1467,7 +1471,14 @@ void GameViewport::mousePressEvent(QMouseEvent *event) {
     event->accept();
     return;
   }
-  event->ignore();
+  forceActiveFocus();
+  if (event->button() == Qt::LeftButton) {
+    TickInput input;
+    input.extras.emplace("mouse", schema::OpaqueJson{"\"MouseLeft\""});
+    input.extras.emplace("pressed", schema::OpaqueJson{"true"});
+    inputTyped_(input);
+  }
+  event->accept();
 }
 void GameViewport::mouseMoveEvent(QMouseEvent *event) {
   if (lookDragging_ && cameraLookInput()) {
@@ -1482,9 +1493,14 @@ void GameViewport::mouseMoveEvent(QMouseEvent *event) {
   event->ignore();
 }
 void GameViewport::mouseReleaseEvent(QMouseEvent *event) {
+  if (!acceptsInput()) {
+    lookDragging_ = false;
+    event->ignore();
+    return;
+  }
   if (event->button() == Qt::RightButton) {
     lookDragging_ = false;
-  } else if (event->button() == Qt::LeftButton && inputTyped_) {
+  } else if (event->button() == Qt::LeftButton) {
     TickInput input;
     input.extras.emplace("mouse", schema::OpaqueJson{"\"MouseLeft\""});
     input.extras.emplace("pressed", schema::OpaqueJson{"false"});
@@ -1493,6 +1509,10 @@ void GameViewport::mouseReleaseEvent(QMouseEvent *event) {
   event->accept();
 }
 void GameViewport::keyPressEvent(QKeyEvent *event) {
+  if (!acceptsInput()) {
+    event->ignore();
+    return;
+  }
   if (event->key() == Qt::Key_Escape && (capturedWindow_ || lookDragging_)) {
     lookReleasedByUser_ = true;
     releaseLook();
@@ -1503,25 +1523,25 @@ void GameViewport::keyPressEvent(QKeyEvent *event) {
     event->accept();
     return;
   }
-  if (inputTyped_) {
-    TickInput input;
-    input.extras.emplace("key", schema::OpaqueJson{std::to_string(event->key())});
-    input.extras.emplace("pressed", schema::OpaqueJson{"true"});
-    inputTyped_(input);
-  }
+  TickInput input;
+  input.extras.emplace("key", schema::OpaqueJson{std::to_string(event->key())});
+  input.extras.emplace("pressed", schema::OpaqueJson{"true"});
+  inputTyped_(input);
   event->accept();
 }
 void GameViewport::keyReleaseEvent(QKeyEvent *event) {
+  if (!acceptsInput()) {
+    event->ignore();
+    return;
+  }
   if (event->isAutoRepeat()) {
     event->accept();
     return;
   }
-  if (inputTyped_) {
-    TickInput input;
-    input.extras.emplace("key", schema::OpaqueJson{std::to_string(event->key())});
-    input.extras.emplace("pressed", schema::OpaqueJson{"false"});
-    inputTyped_(input);
-  }
+  TickInput input;
+  input.extras.emplace("key", schema::OpaqueJson{std::to_string(event->key())});
+  input.extras.emplace("pressed", schema::OpaqueJson{"false"});
+  inputTyped_(input);
   event->accept();
 }
 } // namespace nodetool::game

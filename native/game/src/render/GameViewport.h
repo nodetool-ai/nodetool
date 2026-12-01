@@ -74,6 +74,15 @@ public:
   std::optional<std::string> actionAt(QPointF position) const;
   void setInputHandlerTyped(std::function<void(const TickInput &)> handler) {
     inputTyped_ = std::move(handler);
+    if (!cameraLookInput()) {
+      releaseLook();
+    }
+  }
+  void setInputEnabled(bool enabled) {
+    inputEnabled_ = enabled;
+    if (!cameraLookInput()) {
+      releaseLook();
+    }
   }
   // Queues an asynchronous GPU entity pick at item-local logical coordinates
   // (x, y). Emits entityPicked(entityId) on the GUI thread when complete.
@@ -143,9 +152,11 @@ private:
   QString error_;
   RenderReport typedReport_;
   std::function<void(const TickInput &)> inputTyped_;
+  bool inputEnabled_ = true;
   bool lookDragging_ = false;
   QPointF previousPointer_;
   QPointer<QQuickWindow> capturedWindow_;
+  bool acceptsInput() const;
   bool cameraLookInput() const;
   bool lookReleasedByUser_ = false;
   void captureLook();

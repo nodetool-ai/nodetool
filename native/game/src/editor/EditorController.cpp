@@ -4,14 +4,18 @@
 #include "NativeGameReflection.h"
 #include "core/PlayerInput.h"
 #include "core/VisualHierarchy3D.h"
+#include "player/QtPlayerInput.h"
 #include "scripts/ScriptHost.h"
 #include <QColor>
+#include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalSocket>
+#include <QProcess>
 #include <QQuaternion>
 #include <QSaveFile>
 #include <QUuid>
@@ -1084,8 +1088,13 @@ EditorController::EditorController(QObject *parent) : QObject(parent) {
 }
 
 EditorController::~EditorController() {
+  cleanupExternalPlayers();
   stopScriptDiagnosticThread();
   halt();
+  if (viewport_) {
+    viewport_->setInputHandlerTyped({});
+    viewport_->setInputEnabled(false);
+  }
   if (assetCancel_) {
     assetCancel_->store(true);
   }
@@ -1118,7 +1127,12 @@ void EditorController::resume() {
   }
   halt();
   session_->recordTimings(true);
+  playInput_.lookEnabled = GameViewport::acceptsCameraLookTyped(document_->typed());
+  playInput_.paused = false;
   advancing_ = true;
+  if (viewport_) {
+    viewport_->setInputEnabled(true);
+  }
   playbackError_.clear();
   lastLoggedPlaybackError_.clear();
   lastProfilerSampleTime_.reset();
@@ -1131,12 +1145,13 @@ void EditorController::resume() {
     auto next = std::chrono::steady_clock::now();
     while (!stop.stop_requested()) {
       try {
-        std::map<std::string, bool> inputActions;
-        {
-          std::scoped_lock lock(inputMutex_);
-          inputActions = actions_;
+        auto consumed = player::consumeInputTyped(playInput_);
+        const auto look = consumed.look;
+        auto tickInput = movementInputTyped(consumed.actions, docIs2D);
+        if (look.has_value()) {
+          tickInput.look = look;
         }
-        auto frame = jsonSaves_.stepTyped(*session_, movementInputTyped(inputActions, docIs2D));
+        auto frame = jsonSaves_.stepTyped(*session_, tickInput);
         {
           std::scoped_lock lock(telemetryMutex_);
           latestTimings_ = session_->timingsTyped();
@@ -1158,6 +1173,9 @@ void EditorController::resume() {
                 self->consoleLogModel_.appendEntry(
                     QStringLiteral("error"), QStringLiteral("runtime"), error, self->activeSceneId_,
                     {}, {}, static_cast<qint64>(self->currentTick()));
+              }
+              if (self->viewport_) {
+                self->viewport_->setInputEnabled(false);
               }
               self->timer_.stop();
               self->commandRegistry_.setPlaying(self->playing());
@@ -3895,6 +3913,9 @@ void EditorController::cancelDrag() {
 bool EditorController::start() {
   try {
     halt();
+    clearPlayInputs();
+    playInput_.lookEnabled = GameViewport::acceptsCameraLookTyped(typedDocument());
+    playInput_.paused = false;
     session_ = std::make_unique<Session>(typedDocument(),
                                          static_cast<std::uint32_t>(std::max(1, documentSeed_)));
     session_->recordTimings(true);
@@ -3925,9 +3946,9 @@ void EditorController::stop() {
   halt();
   session_.reset();
   lastProfilerSampleTime_.reset();
-  {
-    std::scoped_lock lock(inputMutex_);
-    actions_.clear();
+  clearPlayInputs();
+  if (viewport_) {
+    viewport_->setInputEnabled(false);
   }
   commandRegistry_.setPlaying(false);
   publish();
@@ -3938,6 +3959,9 @@ void EditorController::stop() {
 
 bool EditorController::step() {
   halt();
+  if (viewport_) {
+    viewport_->setInputEnabled(false);
+  }
   try {
     if (!session_) {
       throw Error("unavailable", "Start play first");
@@ -3946,12 +3970,14 @@ bool EditorController::step() {
       throw Error("script_error", playbackError_);
     }
     session_->recordTimings(true);
-    std::map<std::string, bool> inputActions;
-    {
-      std::scoped_lock lock(inputMutex_);
-      inputActions = actions_;
+    playInput_.lookEnabled = GameViewport::acceptsCameraLookTyped(typedDocument());
+    auto consumed = player::consumeInputTyped(playInput_);
+    const auto look = consumed.look;
+    auto tickInput = movementInputTyped(consumed.actions, is2D());
+    if (look.has_value()) {
+      tickInput.look = look;
     }
-    auto frame = jsonSaves_.stepTyped(*session_, movementInputTyped(inputActions, is2D()));
+    auto frame = jsonSaves_.stepTyped(*session_, tickInput);
     {
       std::scoped_lock lock(telemetryMutex_);
       latestTimings_ = session_->timingsTyped();
@@ -3990,6 +4016,10 @@ void EditorController::pause() {
     return;
   }
   halt();
+  clearPlayInputs();
+  if (viewport_) {
+    viewport_->setInputEnabled(false);
+  }
   commandRegistry_.setPlaying(playing());
   publish();
   syncViewportOverlay();
@@ -4342,13 +4372,166 @@ void EditorController::setCameraPreset(const QString &preset) {
 }
 
 void EditorController::setAction(const QString &action, bool active) {
-  std::scoped_lock lock(inputMutex_);
-  actions_[action.toStdString()] = active;
+  player::setPhysicalActions(playInput_, {action.toStdString()}, active);
+}
+
+void EditorController::clearPlayInputs() { player::clearInput(playInput_); }
+
+bool EditorController::externalPlayerAvailable() const {
+  return !resolveExternalPlayerExecutable().isEmpty();
+}
+
+QString EditorController::resolveExternalPlayerExecutable() const {
+  const QString appDir = QCoreApplication::applicationDirPath();
+  if (appDir.isEmpty()) {
+    return {};
+  }
+  const QDir base(appDir);
+  QStringList candidates;
+#ifdef Q_OS_WIN
+  candidates << base.filePath(QStringLiteral("game-player.exe"))
+             << base.filePath(QStringLiteral("game-player"));
+#elif defined(Q_OS_MACOS)
+  candidates << base.filePath(QStringLiteral("game-player"))
+             << base.filePath(QStringLiteral("game-player.app/Contents/MacOS/game-player"))
+             << base.filePath(QStringLiteral("../../../game-player"))
+             << base.filePath(
+                    QStringLiteral("../../../game-player.app/Contents/MacOS/game-player"));
+#else
+  candidates << base.filePath(QStringLiteral("game-player"));
+#endif
+  for (const auto &candidate : candidates) {
+    const QFileInfo info(candidate);
+    if (info.exists() && info.isFile() && info.isExecutable()) {
+      const QString canonical = info.canonicalFilePath();
+      return canonical.isEmpty() ? info.absoluteFilePath() : canonical;
+    }
+  }
+  return {};
+}
+
+QString EditorController::prepareExternalPlayerDocument() {
+  if (!document_) {
+    throw Error("unavailable", "Open a game first");
+  }
+  const QString dirPath = path_.isEmpty() ? QDir::tempPath() : QFileInfo(path_).absolutePath();
+  const QString shortId = QUuid::createUuid().toString(QUuid::Id128).left(12);
+  const QString tempPath =
+      QDir(dirPath).filePath(QStringLiteral(".nodetool-play-%1.json").arg(shortId));
+  write(tempPath, document());
+  return tempPath;
+}
+
+void EditorController::cleanupExternalPlayers() {
+  auto runs = std::move(externalPlayers_);
+  externalPlayers_.clear();
+  for (auto &run : runs) {
+    if (run.process) {
+      run.process->disconnect(this);
+      if (run.process->state() != QProcess::NotRunning) {
+        run.process->terminate();
+        if (!run.process->waitForFinished(1000)) {
+          run.process->kill();
+          run.process->waitForFinished(1000);
+        }
+      }
+      run.process->deleteLater();
+    }
+    if (!run.tempDocumentPath.isEmpty()) {
+      QFile::remove(run.tempDocumentPath);
+    }
+  }
+}
+
+bool EditorController::launchExternalPlayer() {
+  try {
+    if (!document_) {
+      throw Error("unavailable", "Open a game first");
+    }
+    const QString executable = resolveExternalPlayerExecutable();
+    if (executable.isEmpty()) {
+      throw Error("unavailable", "External game-player executable not found");
+    }
+    if (playing() && !paused()) {
+      pause();
+    }
+    const QString tempDocPath = prepareExternalPlayerDocument();
+    auto *process = new QProcess(this);
+    process->setProgram(executable);
+    process->setArguments({tempDocPath});
+
+    auto cleanupRun = [this, procPtr = QPointer<QProcess>(process), tempDocPath]() {
+      if (!tempDocPath.isEmpty()) {
+        QFile::remove(tempDocPath);
+      }
+      std::erase_if(externalPlayers_,
+                    [procPtr](const ExternalPlayerRun &run) { return run.process == procPtr; });
+      if (procPtr) {
+        procPtr->disconnect(this);
+        procPtr->deleteLater();
+      }
+    };
+
+    connect(process, &QProcess::finished, this,
+            [this, process, cleanupRun](int exitCode, QProcess::ExitStatus exitStatus) {
+              if (exitStatus != QProcess::NormalExit || exitCode != 0) {
+                const QString errOutput =
+                    QString::fromUtf8(process->readAllStandardError()).trimmed();
+                const QString msg =
+                    errOutput.isEmpty()
+                        ? QStringLiteral("External player exited with code %1").arg(exitCode)
+                        : QStringLiteral("External player exited (%1): %2")
+                              .arg(exitCode)
+                              .arg(errOutput.left(240));
+                consoleLogModel_.appendEntry(QStringLiteral("warning"), QStringLiteral("runtime"),
+                                             msg, activeSceneId_, {}, {},
+                                             static_cast<qint64>(currentTick()));
+              }
+              cleanupRun();
+            });
+    connect(process, &QProcess::errorOccurred, this,
+            [this, process, cleanupRun](QProcess::ProcessError) {
+              if (process->state() == QProcess::NotRunning) {
+                const QString msg =
+                    QStringLiteral("External player failed: %1").arg(process->errorString());
+                diagnostic_ = msg;
+                consoleLogModel_.appendEntry(QStringLiteral("error"), QStringLiteral("runtime"),
+                                             msg, activeSceneId_, {}, {},
+                                             static_cast<qint64>(currentTick()));
+                emit diagnosticChanged();
+                cleanupRun();
+              }
+            });
+
+    externalPlayers_.push_back(ExternalPlayerRun{
+        .process = process,
+        .tempDocumentPath = tempDocPath,
+    });
+
+    process->start();
+    if (!process->waitForStarted(2000)) {
+      const QString err = process->errorString();
+      cleanupRun();
+      throw Error("runtime", ("Failed to launch external player: " + err.toStdString()));
+    }
+    consoleLogModel_.appendEntry(
+        QStringLiteral("info"), QStringLiteral("runtime"),
+        QStringLiteral("Launched external player (%1)").arg(QFileInfo(executable).fileName()),
+        activeSceneId_, {}, {}, static_cast<qint64>(currentTick()));
+    return true;
+  } catch (const std::exception &e) {
+    consoleLogModel_.appendEntry(QStringLiteral("error"), QStringLiteral("runtime"),
+                                 QString::fromUtf8(e.what()), activeSceneId_, {}, {},
+                                 static_cast<qint64>(currentTick()));
+    return fail(e);
+  }
 }
 
 void EditorController::attachViewport(GameViewport *viewport) {
   if (viewport_) {
     disconnect(viewport_, &GameViewport::entityPicked, this, nullptr);
+    viewport_->setInputHandlerTyped({});
+    viewport_->setInputEnabled(false);
   }
   viewport_ = viewport;
   if (!viewport_) {
@@ -4359,6 +4542,19 @@ void EditorController::attachViewport(GameViewport *viewport) {
   viewport_->setModels(models_);
   viewport_->setImages(images_);
   viewport_->setFonts(fonts_);
+  viewport_->setInputHandlerTyped([this](const TickInput &value) {
+    if (!playing() || paused() || !document_) {
+      return;
+    }
+    const auto &doc = document_->typed();
+    const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc);
+    const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&doc);
+    const std::vector<schema::NativeGameInputAction> emptyActions;
+    const auto &inputActions =
+        doc3d ? doc3d->inputActions : (doc2d ? doc2d->inputActions : emptyActions);
+    player::applyViewportInput(playInput_, value, inputActions, false);
+  });
+  viewport_->setInputEnabled(playing() && !paused());
   publish();
   syncViewportOverlay();
 }

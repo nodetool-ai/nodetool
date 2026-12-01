@@ -22,6 +22,7 @@ Rectangle {
 
     signal openRequested()
     signal saveRequested()
+    signal launchExternalPlayerRequested()
     signal savePlayStateRequested()
     signal loadPlayStateRequested()
     signal toggleHierarchyRequested()
@@ -160,6 +161,15 @@ Rectangle {
                 accessibleName: qsTr("Restart from tick 0")
                 enabled: root.editor.playing
                 onClicked: root.editor.restartPlay()
+            }
+
+            Ui.ToolbarIconButton {
+                objectName: "playExternalButton"
+                iconName: "openInNew"
+                accessibleName: qsTr("Play in external window")
+                shortcutText: "Mod+Shift+P"
+                enabled: root.editor.externalPlayerAvailable
+                onClicked: root.launchExternalPlayerRequested()
             }
 
             Ui.Separator {

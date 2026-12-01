@@ -259,6 +259,8 @@ void GameCommandRegistry::registerDefaultCommands() {
   add("play.step", "Step one tick", "Play", "shell", "", true, true, true);
   add("play.stop", "Stop play session", "Play", "shell", "", true, true, true);
   add("play.restart", "Restart play session", "Play", "shell", "", true, true, true);
+  add("play.external", "Play in External Window", "Play", "shell", "Ctrl+Shift+P", true, true,
+      true);
   add("play.saveState", "Save play state", "Play", "shell", "", true, true, true);
   add("play.loadState", "Load play state", "Play", "shell", "", true, true, true);
 

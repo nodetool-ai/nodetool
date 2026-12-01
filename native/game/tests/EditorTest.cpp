@@ -1,11 +1,15 @@
 #include "editor/EditorController.h"
+#include "player/QtPlayerInput.h"
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QKeyEvent>
 #include <QLocalSocket>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <memory>
@@ -2157,6 +2161,246 @@ private slots:
     QCOMPARE(perfEditor.document()["scenes"][0]["entities"][250]["transform"]["position"][0]
                  .get<double>(),
              5.0);
+  }
+  void qtKeyMapperAndApplyViewportInput() {
+    const auto containsName = [](const std::vector<std::string> &names, const char *target) {
+      return std::ranges::find(names, target) != names.end();
+    };
+    const auto returnNames = player::physicalNamesForQtKey(Qt::Key_Return);
+    const auto enterNames = player::physicalNamesForQtKey(Qt::Key_Enter);
+    QVERIFY(containsName(returnNames, "Return") && containsName(returnNames, "Enter"));
+    QVERIFY(containsName(enterNames, "Return") && containsName(enterNames, "Enter"));
+
+    const auto shiftNames = player::physicalNamesForQtKey(Qt::Key_Shift);
+    QVERIFY(containsName(shiftNames, "Shift") && containsName(shiftNames, "ShiftLeft") &&
+            containsName(shiftNames, "ShiftRight"));
+
+    const auto escNames = player::physicalNamesForQtKey(Qt::Key_Escape);
+    QVERIFY(containsName(escNames, "Escape") && containsName(escNames, "Esc"));
+
+    const auto leftNames = player::physicalNamesForQtKey(Qt::Key_Left);
+    const auto rightNames = player::physicalNamesForQtKey(Qt::Key_Right);
+    const auto upNames = player::physicalNamesForQtKey(Qt::Key_Up);
+    const auto downNames = player::physicalNamesForQtKey(Qt::Key_Down);
+    QVERIFY(containsName(leftNames, "Left") && containsName(leftNames, "ArrowLeft"));
+    QVERIFY(containsName(rightNames, "Right") && containsName(rightNames, "ArrowRight"));
+    QVERIFY(containsName(upNames, "Up") && containsName(upNames, "ArrowUp"));
+    QVERIFY(containsName(downNames, "Down") && containsName(downNames, "ArrowDown"));
+
+    const auto eNames = player::physicalNamesForQtKey(Qt::Key_E);
+    QVERIFY(containsName(eNames, "E") && containsName(eNames, "KeyE"));
+
+    const auto makeAction = [](const char *id, std::vector<std::string> bindings) {
+      schema::NativeGameInputAction action;
+      action.id = id;
+      action.bindings = std::move(bindings);
+      return action;
+    };
+    const std::vector<schema::NativeGameInputAction> sunrushActions = {
+        makeAction("start", {"Enter", "Return"}),
+        makeAction("drift", {"ShiftLeft", "ShiftRight", "Shift"}),
+        makeAction("item", {"Space", "KeyE", "E"}),
+        makeAction("recover", {"KeyR", "R"}),
+        makeAction("pause", {"KeyP", "P", "Escape", "Esc"}),
+        makeAction("lookBack", {"KeyQ", "Q"}),
+        makeAction("accelerate", {"KeyW", "W", "ArrowUp", "Up"}),
+        makeAction("brake", {"KeyS", "S", "ArrowDown", "Down"}),
+        makeAction("steerLeft", {"KeyA", "A", "ArrowLeft", "Left"}),
+        makeAction("steerRight", {"KeyD", "D", "ArrowRight", "Right"}),
+        makeAction("fire", {"MouseLeft"}),
+    };
+    const auto sendKey = [&](player::InputState &state, int key, bool pressed,
+                             const std::vector<schema::NativeGameInputAction> &bindings,
+                             bool hostPause = false) {
+      TickInput input;
+      input.extras.emplace("key", schema::OpaqueJson{std::to_string(key)});
+      input.extras.emplace("pressed", schema::OpaqueJson{pressed ? "true" : "false"});
+      player::applyViewportInput(state, input, bindings, hostPause);
+    };
+
+    player::InputState state;
+    state.lookEnabled = true;
+
+    // Short Enter tap (press + immediate release before consume) must survive via
+    // pendingPhysicalPresses.
+    sendKey(state, Qt::Key_Return, true, sunrushActions);
+    sendKey(state, Qt::Key_Return, false, sunrushActions);
+    const auto tapTick1 = player::consumeInputTyped(state);
+    const auto tapTick2 = player::consumeInputTyped(state);
+    QCOMPARE(tapTick1.actions.at("start"), true);
+    QCOMPARE(tapTick2.actions.at("start"), false);
+
+    // Sunrush Kart bindings: Shift, Space, E, R, Q, Escape, P (hostPause=false), WASD, Arrows.
+    sendKey(state, Qt::Key_Shift, true, sunrushActions);
+    sendKey(state, Qt::Key_Space, true, sunrushActions);
+    sendKey(state, Qt::Key_R, true, sunrushActions);
+    sendKey(state, Qt::Key_Q, true, sunrushActions);
+    sendKey(state, Qt::Key_Escape, true, sunrushActions);
+    sendKey(state, Qt::Key_W, true, sunrushActions);
+    sendKey(state, Qt::Key_A, true, sunrushActions);
+    const auto heldTick = player::consumeInputTyped(state);
+    QCOMPARE(heldTick.actions.at("drift"), true);
+    QCOMPARE(heldTick.actions.at("jump"), true);
+    QCOMPARE(heldTick.actions.at("item"), true);
+    QCOMPARE(heldTick.actions.at("recover"), true);
+    QCOMPARE(heldTick.actions.at("lookBack"), true);
+    QCOMPARE(heldTick.actions.at("pause"), true);
+    QCOMPARE(heldTick.actions.at("forward"), true);
+    QCOMPARE(heldTick.actions.at("accelerate"), true);
+    QCOMPARE(heldTick.actions.at("left"), true);
+    QCOMPARE(heldTick.actions.at("steerLeft"), true);
+
+    // Clear and check P with hostPause=false vs hostPause=true.
+    player::clearInput(state);
+    sendKey(state, Qt::Key_P, true, sunrushActions, false);
+    QVERIFY(!state.paused.load());
+    QCOMPARE(player::consumeInputTyped(state).actions.at("pause"), true);
+    sendKey(state, Qt::Key_P, false, sunrushActions, false);
+    sendKey(state, Qt::Key_P, true, sunrushActions, true);
+    QVERIFY(state.paused.load());
+    player::togglePause(state);
+
+    // MouseLeft binding, look delta, and HUD button action.
+    TickInput mousePress;
+    mousePress.extras.emplace("mouse", schema::OpaqueJson{"\"MouseLeft\""});
+    mousePress.extras.emplace("pressed", schema::OpaqueJson{"true"});
+    player::applyViewportInput(state, mousePress, sunrushActions, false);
+    TickInput lookInput;
+    lookInput.look = schema::NativeGame2dVector{.x = 4.5, .y = -2.25};
+    player::applyViewportInput(state, lookInput, sunrushActions, false);
+    TickInput hudInput;
+    hudInput.actions["hudBoost"] = true;
+    player::applyViewportInput(state, hudInput, sunrushActions, false);
+    const auto combined = player::consumeInputTyped(state);
+    QCOMPARE(combined.actions.at("fire"), true);
+    QCOMPARE(combined.actions.at("hudBoost"), true);
+    QVERIFY(combined.look.has_value());
+    QCOMPARE(combined.look->x, 4.5);
+    QCOMPARE(combined.look->y, -2.25);
+
+    // Kindle bindings: ArrowLeft, ArrowRight, Space.
+    const std::vector<schema::NativeGameInputAction> kindleActions = {
+        makeAction("space", {"Space"}),
+        makeAction("left", {"ArrowLeft", "Left"}),
+        makeAction("right", {"ArrowRight", "Right"}),
+    };
+    player::InputState kindleState;
+    sendKey(kindleState, Qt::Key_Left, true, kindleActions);
+    sendKey(kindleState, Qt::Key_Space, true, kindleActions);
+    sendKey(kindleState, Qt::Key_Space, false, kindleActions);
+    const auto kindleTick = player::consumeInputTyped(kindleState);
+    QCOMPARE(kindleTick.actions.at("left"), true);
+    QCOMPARE(kindleTick.actions.at("space"), true);
+    QCOMPARE(kindleTick.actions.at("jump"), true);
+  }
+  void playModeRoutesCustomInputActionsToLuau() {
+    auto doc = fixture();
+    doc["inputActions"] = Json::array({
+        {{"id", "start"}, {"bindings", Json::array({"Enter", "Return"})}},
+        {{"id", "drift"}, {"bindings", Json::array({"ShiftLeft", "ShiftRight", "Shift"})}},
+    });
+    doc["scripts"][0]["source"] =
+        "return function(ctx)\n"
+        "  local state = ctx.state or { sawStart = false, sawDrift = false }\n"
+        "  local actions = (ctx.input and ctx.input.actions) or {}\n"
+        "  local cmds = ctx.array()\n"
+        "  if actions.start and not state.sawStart then\n"
+        "    state.sawStart = true\n"
+        "    table.insert(cmds, { kind = 'score', amount = 1 })\n"
+        "  end\n"
+        "  if actions.drift and not state.sawDrift then\n"
+        "    state.sawDrift = true\n"
+        "    table.insert(cmds, { kind = 'score', amount = 10 })\n"
+        "  end\n"
+        "  return { state = state, commands = cmds }\n"
+        "end";
+
+    EditorController editor;
+    editor.openDocument(doc);
+    GameViewport viewport;
+    editor.attachViewport(&viewport);
+
+    // In Edit mode, GameViewport must ignore key events so editor shortcuts work.
+    {
+      QKeyEvent editPress(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+      editPress.setAccepted(false);
+      QCoreApplication::sendEvent(&viewport, &editPress);
+      QVERIFY(!editPress.isAccepted());
+    }
+
+    QVERIFY(editor.start());
+    QVERIFY(editor.playing() && !editor.paused());
+
+    // Short Enter tap (press + immediate release) + Shift press routed through GameViewport.
+    {
+      QKeyEvent enterDown(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+      QKeyEvent enterUp(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+      QKeyEvent shiftDown(QEvent::KeyPress, Qt::Key_Shift, Qt::ShiftModifier);
+      QCoreApplication::sendEvent(&viewport, &enterDown);
+      QCoreApplication::sendEvent(&viewport, &enterUp);
+      QCoreApplication::sendEvent(&viewport, &shiftDown);
+      QVERIFY(enterDown.isAccepted());
+      QVERIFY(shiftDown.isAccepted());
+    }
+
+    QTRY_COMPARE_WITH_TIMEOUT(editor.currentScore(), 11.0, 2000);
+
+    editor.clearPlayInputs();
+    editor.pause();
+    QVERIFY(editor.paused());
+    {
+      QKeyEvent pausedPress(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+      pausedPress.setAccepted(false);
+      QCoreApplication::sendEvent(&viewport, &pausedPress);
+      QVERIFY(!pausedPress.isAccepted());
+    }
+    editor.stop();
+  }
+  void externalPlayerResolutionAndTempDocument() {
+    EditorController editor;
+    QCOMPARE(editor.commandRegistry()->matchShortcut("Ctrl+Shift+P", false, false),
+             QString("play.external"));
+    QCOMPARE(editor.commandRegistry()->matchShortcut("Ctrl+Shift+P", true, true),
+             QString("play.external"));
+
+    const QString playerExe = editor.resolveExternalPlayerExecutable();
+    QVERIFY2(!playerExe.isEmpty(), "Expected sibling game-player executable next to test binary");
+    QVERIFY(editor.externalPlayerAvailable());
+    QVERIFY(QFileInfo(playerExe).isExecutable());
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    auto doc = fixture();
+    doc["title"] = "External Launch Check";
+    editor.openDocument(doc);
+    const QString savedPath = dir.filePath("game.json");
+    QVERIFY(editor.save(savedPath));
+
+    const QString tempDocPath = editor.prepareExternalPlayerDocument();
+    QVERIFY(!tempDocPath.isEmpty());
+    QFileInfo tempInfo(tempDocPath);
+    QVERIFY(tempInfo.exists());
+    QCOMPARE(tempInfo.absolutePath(), QFileInfo(savedPath).absolutePath());
+    QVERIFY(tempInfo.fileName().startsWith(QStringLiteral(".nodetool-play-")));
+    QVERIFY(tempInfo.fileName().endsWith(QStringLiteral(".json")));
+
+    QFile file(tempDocPath);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const Json parsed = Json::parse(file.readAll().toStdString());
+    file.close();
+    QCOMPARE(parsed.at("title"), Json("External Launch Check"));
+    QVERIFY(QFile::remove(tempDocPath));
+    QVERIFY(!QFile::exists(tempDocPath));
+
+    // Unsaved document falls back cleanly to QDir::tempPath().
+    EditorController unsavedEditor;
+    unsavedEditor.openDocument(doc);
+    const QString fallbackTempPath = unsavedEditor.prepareExternalPlayerDocument();
+    QVERIFY(!fallbackTempPath.isEmpty());
+    QFileInfo fallbackInfo(fallbackTempPath);
+    QVERIFY(fallbackInfo.exists());
+    QCOMPARE(fallbackInfo.absolutePath(), QFileInfo(QDir::tempPath()).absoluteFilePath());
+    QVERIFY(QFile::remove(fallbackTempPath));
   }
 };
 QTEST_MAIN(EditorTest)
