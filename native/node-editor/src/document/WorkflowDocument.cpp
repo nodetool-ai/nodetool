@@ -357,24 +357,11 @@ bool loopFeedback(const schema::GraphNode& node, const QString& handle) {
 }
 
 schema::GraphNode withVisibleCodePortsTyped(const schema::GraphNode& node) {
-    if (node.type != QLatin1String("nodetool.code.Code")) { return node; }
-    // Bridge to CodeInference until Slice 7 migrates properties/.
-    return schema::GraphNode::fromJson(withVisibleCodePorts(node.toJson())); // json-boundary: CodeInference bridge
+    return withVisibleCodePorts(node);
 }
 
 schema::GraphNode withInferredCodePortsTyped(const schema::GraphNode& node, schema::Rows<schema::GraphEdge>& edges) {
-    if (node.type != QLatin1String("nodetool.code.Code")) { return node; }
-    QJsonArray rawEdges; // json-boundary: CodeInference bridge
-    for (const auto& box : edges) { rawEdges.append(box.get().toJson()); }
-    const auto updated = withInferredCodePorts(node.toJson(), rawEdges);
-    schema::Rows<schema::GraphEdge> nextEdges;
-    {
-        auto t = nextEdges.transient();
-        for (const auto& v : rawEdges) { t.push_back(schema::Box<schema::GraphEdge>{schema::GraphEdge::fromJson(v.toObject())}); }
-        nextEdges = t.persistent();
-    }
-    edges = std::move(nextEdges);
-    return schema::GraphNode::fromJson(updated);
+    return withInferredCodePorts(node, edges);
 }
 
 std::optional<schema::PropertyTypeMetadata> portType(const schema::GraphNode& rawNode, const QString& handle, bool output,

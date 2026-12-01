@@ -1,6 +1,6 @@
 #pragma once
 #include <QObject>
-#include <QJsonObject>
+#include <QJsonObject> // json-boundary: tRPC HTTP transport
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QPointer>
@@ -32,7 +32,7 @@ signals:
  void verified(QString key, QString id, bool available);
  void failed(QString key, QString message);
 private:
- void query(const QString& key, const QString& procedure, const QJsonObject& input, std::function<void(QJsonObject, int)> done);
+ void query(const QString& key, const QString& procedure, const QJsonObject& input, std::function<void(QJsonObject, int)> done); // json-boundary: tRPC HTTP transport
  QNetworkAccessManager m_network;
  QUrl m_origin;
  QString m_token, m_user;

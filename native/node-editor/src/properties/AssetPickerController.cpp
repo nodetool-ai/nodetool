@@ -2,9 +2,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHttpMultiPart>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
+#include <QJsonArray> // json-boundary: tRPC HTTP transport
+#include <QJsonDocument> // json-boundary: tRPC HTTP transport
+#include <QJsonObject> // json-boundary: tRPC HTTP transport
 #include <QMimeDatabase>
 #include <QNetworkCookieJar>
 #include <QUrlQuery>
@@ -47,17 +47,17 @@ QNetworkRequest AssetPickerController::request(const QUrl& url) const {
 void AssetPickerController::search(const QString& key, const QString& kind, const QString& text, const QString& cursor) {
  const auto serial = begin(key);
  if (!ready(key, kind)) { return; }
- QJsonObject input{{"query", text}, {"page_size", 100}};
+ QJsonObject input{{"query", text}, {"page_size", 100}}; // json-boundary: tRPC HTTP query input
  if (kind != "asset") { input.insert("content_type", kind); }
  if (!cursor.isEmpty()) { input.insert("cursor", cursor); }
  auto url = m_origin.resolved(QUrl("/trpc/assets.search"));
- QUrlQuery parameters; parameters.addQueryItem("input", QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact))); url.setQuery(parameters);
+ QUrlQuery parameters; parameters.addQueryItem("input", QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact))); url.setQuery(parameters); // json-boundary: tRPC HTTP query input
  auto* reply = m_network.get(request(url)); m_replies.insert(key, reply);
  connect(reply, &QNetworkReply::readyRead, this, [reply] { if (reply->bytesAvailable() > 16 * 1024 * 1024) { reply->abort(); } });
  connect(reply, &QNetworkReply::finished, this, [this, reply, key, serial, kind] {
   reply->deleteLater(); if (!current(key, serial)) { return; } m_replies.remove(key); m_serials.remove(key);
   const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-  const auto data = QJsonDocument::fromJson(reply->readAll()).object().value("result").toObject().value("data").toObject();
+  const auto data = QJsonDocument::fromJson(reply->readAll()).object().value("result").toObject().value("data").toObject(); // json-boundary: tRPC HTTP response
   if (reply->error() != QNetworkReply::NoError || status != 200 || !data.value("assets").isArray()) { emit failed(key, tr("Could not load assets (HTTP %1). Retry the search.").arg(status)); return; }
   QVariantList rows;
   for (const auto& entry : data.value("assets").toArray()) {
@@ -75,7 +75,7 @@ void AssetPickerController::describe(const QString& key, const QString& id) {
     if (!ready(key, "asset")) { return; }
     auto url = m_origin.resolved(QUrl("/trpc/assets.get"));
     QUrlQuery query;
-    query.addQueryItem("input", QString::fromUtf8(QJsonDocument(QJsonObject{{"id", id}}).toJson(QJsonDocument::Compact)));
+    query.addQueryItem("input", QString::fromUtf8(QJsonDocument(QJsonObject{{"id", id}}).toJson(QJsonDocument::Compact))); // json-boundary: tRPC HTTP query input
     url.setQuery(query);
     auto* reply = m_network.get(request(url));
     m_replies.insert(key, reply);
@@ -84,7 +84,7 @@ void AssetPickerController::describe(const QString& key, const QString& id) {
         if (!current(key, serial)) { return; }
         m_replies.remove(key);
         m_serials.remove(key);
-        auto asset = QJsonDocument::fromJson(reply->readAll()).object().value("result").toObject().value("data").toObject();
+        auto asset = QJsonDocument::fromJson(reply->readAll()).object().value("result").toObject().value("data").toObject(); // json-boundary: tRPC HTTP response
         if (!asset.value("thumb_url").toString().isEmpty()) {
             asset.insert("thumb_url", m_origin.resolved(QUrl(asset.value("thumb_url").toString())).toString());
         }
@@ -104,9 +104,9 @@ void AssetPickerController::upload(const QString& key, const QString& kind, cons
  auto* file = new QFile(url.toLocalFile(), multipart.get());
  if (!file->open(QIODevice::ReadOnly)) { emit failed(key, tr("Could not read the selected file")); return; }
  QHttpPart metadata; metadata.setHeader(QNetworkRequest::ContentDispositionHeader, "form-data; name=\"json\"");
- QJsonObject fields{{"name", QFileInfo(*file).fileName()}, {"content_type", mime}, {"parent_id", m_user}};
+ QJsonObject fields{{"name", QFileInfo(*file).fileName()}, {"content_type", mime}, {"parent_id", m_user}}; // json-boundary: REST multipart metadata
  if (!workflowId.isEmpty()) { fields.insert("workflow_id", workflowId); }
- metadata.setBody(QJsonDocument(fields).toJson(QJsonDocument::Compact));
+ metadata.setBody(QJsonDocument(fields).toJson(QJsonDocument::Compact)); // json-boundary: REST multipart metadata
  multipart->append(metadata);
  QHttpPart data; data.setHeader(QNetworkRequest::ContentTypeHeader, mime);
  // The user filename is metadata. A fixed multipart filename avoids header injection.
@@ -118,7 +118,7 @@ void AssetPickerController::upload(const QString& key, const QString& kind, cons
  connect(reply, &QNetworkReply::finished, this, [this, reply, key, serial, kind] {
   reply->deleteLater(); if (!current(key, serial)) { return; } m_replies.remove(key); m_serials.remove(key);
   const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-  const auto asset = QJsonDocument::fromJson(reply->readAll()).object();
+  const auto asset = QJsonDocument::fromJson(reply->readAll()).object(); // json-boundary: REST upload response
   const auto id = asset.value("id").toString();
     if (reply->error() != QNetworkReply::NoError || status < 200 || status >= 300 || id.isEmpty() || ((kind == "asset" || kind == "document") ? asset.value("content_type").toString().isEmpty() || asset.value("content_type") == "folder" : !asset.value("content_type").toString().startsWith(kind + "/"))) {
         emit failed(key, tr("Upload failed (HTTP %1). Choose the file again to retry.").arg(status));
