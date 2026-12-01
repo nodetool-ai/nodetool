@@ -5370,3 +5370,93 @@ test_host = "tst_code_editor"
 test_scope = "interaction"
 qml_callers = []
 replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.TextArea, Ui.ScrollBar"
+
+[[file]]
+path = "native/game/qml/Editor.qml"
+category = "chrome"
+controls = ["ApplicationWindow", "Dock.DockLayoutStore", "Dock.DockCanvas", "Dock.StablePanelHost", "GameToolbar", "GameNoticesBar", "GameStatusBar", "HierarchyPanel", "ViewportPanel", "InspectorPanel", "Ui.Toast", "Ui.Dialog", "Ui.Text", "Ui.EditorButton", "FileDialog", "Shortcut"]
+signals = []
+test_host = "game-editor-gesture-tests"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.Dock + NodeTool.UiPrimitives: Dock.DockCanvas, Ui.Toast, Ui.Dialog, Ui.Text, Ui.EditorButton"
+
+[[file]]
+path = "native/game/qml/GameToolbar.qml"
+category = "chrome"
+controls = ["Rectangle", "Ui.Icon", "Ui.Text", "Ui.Chip", "Ui.Separator", "Ui.ToolbarIconButton", "Ui.EditorButton", "Dock.DockLayoutMenu"]
+signals = ["openRequested", "saveRequested", "savePlayStateRequested", "loadPlayStateRequested", "toggleHierarchyRequested", "toggleInspectorRequested"]
+test_host = "game-editor-gesture-tests"
+test_scope = "interaction"
+qml_callers = ["native/game/qml/Editor.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.Icon, Ui.Text, Ui.Chip, Ui.Separator, Ui.ToolbarIconButton, Ui.EditorButton"
+
+[[file]]
+path = "native/game/qml/GameNoticesBar.qml"
+category = "chrome"
+controls = ["Ui.Banner"]
+signals = ["restartPlayRequested", "dismissConflictRequested"]
+test_host = "game-editor-gesture-tests"
+test_scope = "build/import"
+qml_callers = ["native/game/qml/Editor.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.Banner"
+
+[[file]]
+path = "native/game/qml/GameStatusBar.qml"
+category = "chrome"
+controls = ["Ui.Surface", "Ui.Separator", "Ui.Text"]
+signals = []
+test_host = "game-editor-gesture-tests"
+test_scope = "build/import"
+qml_callers = ["native/game/qml/Editor.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.Surface, Ui.Separator, Ui.Text"
+
+[[file]]
+path = "native/game/qml/HierarchyPanel.qml"
+category = "chrome"
+controls = ["Rectangle", "Ui.Select", "Ui.MenuButton", "Ui.ContextMenu", "Ui.MenuItem", "Ui.MenuSeparator", "Ui.TextField", "Ui.Separator", "ListView", "Ui.ScrollBar", "Ui.ListRow", "Ui.ToolbarIconButton", "Ui.Icon", "Ui.Text", "Ui.EmptyState", "MouseArea"]
+signals = []
+test_host = "game-editor-gesture-tests"
+test_scope = "interaction"
+qml_callers = ["native/game/qml/Editor.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.Select, Ui.MenuButton, Ui.ContextMenu, Ui.MenuItem, Ui.TextField, Ui.ListRow, Ui.ToolbarIconButton, Ui.Icon, Ui.Text, Ui.EmptyState, Ui.ScrollBar"
+
+[[file]]
+path = "native/game/qml/ViewportPanel.qml"
+category = "domain"
+controls = ["Dock.DockPanelHeader", "ViewportToolbar", "GameViewport", "MouseArea"]
+signals = []
+test_host = "game-editor-gesture-tests"
+test_scope = "interaction"
+qml_callers = ["native/game/qml/Editor.qml"]
+replacement = "GameViewport with mode-scoped transform drag and play input; chrome in Dock.DockPanelHeader and ViewportToolbar"
+
+[[file]]
+path = "native/game/qml/ViewportToolbar.qml"
+category = "chrome"
+controls = ["Ui.Chip", "Ui.Separator", "Ui.SegmentedControl", "Ui.EditorButton", "Ui.ToolbarIconButton", "Ui.MenuButton", "Ui.ContextMenu", "Ui.Popover", "Ui.Text", "Ui.InspectorRow", "Ui.NumberField", "Ui.Select"]
+signals = []
+test_host = "game-editor-gesture-tests"
+test_scope = "interaction"
+qml_callers = ["native/game/qml/ViewportPanel.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.Chip, Ui.SegmentedControl, Ui.EditorButton, Ui.ToolbarIconButton, Ui.MenuButton, Ui.Popover, Ui.NumberField, Ui.Select"
+
+[[file]]
+path = "native/game/qml/InspectorPanel.qml"
+category = "chrome"
+controls = ["Rectangle", "Ui.Text", "Ui.SegmentedControl", "Ui.Separator", "Ui.Select", "Ui.EditorButton", "Ui.EmptyState", "ListView", "Ui.ScrollBar", "Ui.ToolbarIconButton", "ComponentFieldRow", "ScrollView", "Ui.TextArea"]
+signals = []
+test_host = "game-editor-gesture-tests"
+test_scope = "interaction"
+qml_callers = ["native/game/qml/Editor.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.SegmentedControl, Ui.Select, Ui.EditorButton, Ui.EmptyState, Ui.ScrollBar, Ui.ToolbarIconButton, Ui.TextArea"
+
+[[file]]
+path = "native/game/qml/ComponentFieldRow.qml"
+category = "chrome"
+controls = ["Ui.Text", "Ui.CheckBox", "Ui.Select", "Ui.NumberField", "Ui.ColorField", "Ui.TextField"]
+signals = []
+test_host = "game-editor-gesture-tests"
+test_scope = "interaction"
+qml_callers = ["native/game/qml/InspectorPanel.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.CheckBox, Ui.Select, Ui.NumberField, Ui.ColorField, Ui.TextField"

@@ -9,6 +9,12 @@ if(NOT TARGET nodetool_ui_primitives)
                    EXCLUDE_FROM_ALL)
 endif()
 
+if(NOT TARGET nodetool_dock)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../dock"
+                   "${CMAKE_CURRENT_BINARY_DIR}/dock"
+                   EXCLUDE_FROM_ALL)
+endif()
+
 set(GAME_EDITOR_HAS_MEDIA_PLAYER OFF)
 if(GAME_EDITOR_MEDIA_PLAYER)
   find_package(Qt6 6.12 QUIET COMPONENTS Multimedia)
@@ -50,7 +56,18 @@ target_include_directories(game_editor_model PUBLIC src)
 target_link_libraries(game_editor_model PUBLIC game_core game_render Qt6::Network)
 
 qt_add_library(game_editor_qml STATIC)
-set_source_files_properties(qml/Editor.qml PROPERTIES QT_RESOURCE_ALIAS Editor.qml)
+foreach(qml_name
+    Editor
+    GameToolbar
+    GameNoticesBar
+    GameStatusBar
+    HierarchyPanel
+    ViewportPanel
+    ViewportToolbar
+    InspectorPanel
+    ComponentFieldRow)
+  set_source_files_properties(qml/${qml_name}.qml PROPERTIES QT_RESOURCE_ALIAS ${qml_name}.qml)
+endforeach()
 qt_add_qml_module(game_editor_qml
   URI NodeTool.GameEditor
   VERSION 1.0
@@ -61,10 +78,19 @@ qt_add_qml_module(game_editor_qml
     src/editor/EditorBootstrap.h
     src/editor/EditorBootstrap.cpp
   QML_FILES
-    qml/Editor.qml)
+    qml/Editor.qml
+    qml/GameToolbar.qml
+    qml/GameNoticesBar.qml
+    qml/GameStatusBar.qml
+    qml/HierarchyPanel.qml
+    qml/ViewportPanel.qml
+    qml/ViewportToolbar.qml
+    qml/InspectorPanel.qml
+    qml/ComponentFieldRow.qml)
 target_link_libraries(game_editor_qml PUBLIC
   game_editor_model
   nodetool_ui_primitives
+  nodetool_dock
   Qt6::QuickControls2)
 if(GAME_EDITOR_HAS_MEDIA_PLAYER)
   target_link_libraries(game_editor_qml PUBLIC nodetool_media_player nodetool_media_playerplugin)
@@ -77,7 +103,7 @@ endif()
 
 add_executable(game-editor src/editor/Main.cpp)
 target_link_libraries(game-editor PRIVATE game_editor_qml game_editor_qmlplugin Qt6::QuickControls2)
-nodetool_use_ui_primitives(game-editor)
+nodetool_use_dock(game-editor)
 
 if(BUILD_TESTING)
   add_executable(game-editor-tests tests/EditorTest.cpp)
@@ -89,7 +115,7 @@ if(BUILD_TESTING)
 
   add_executable(game-editor-gesture-tests tests/EditorGestureTest.cpp)
   target_link_libraries(game-editor-gesture-tests PRIVATE game_editor_qml game_editor_qmlplugin Qt6::QuickControls2 Qt6::Test)
-  nodetool_use_ui_primitives(game-editor-gesture-tests)
+  nodetool_use_dock(game-editor-gesture-tests)
   add_test(NAME native-game-editor-gestures COMMAND game-editor-gesture-tests)
   set_tests_properties(native-game-editor-gestures PROPERTIES LABELS "player;editor")
 endif()

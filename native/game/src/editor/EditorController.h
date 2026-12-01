@@ -31,15 +31,6 @@ namespace nodetool::game {
 // FrameMailbox).
 class EditorController final : public QObject {
   Q_OBJECT
-  // Legacy QVariantList/QVariantMap properties retained for Editor.qml / EditorGestureTest
-  // compatibility until A3-Frontend replaces Editor.qml.
-  Q_PROPERTY(QVariantList entities READ entities NOTIFY changed)
-  Q_PROPERTY(QVariantList assets READ assets NOTIFY changed)
-  Q_PROPERTY(QVariantList scripts READ scripts NOTIFY changed)
-  Q_PROPERTY(QVariantList selectedFields READ selectedFields NOTIFY changed)
-  Q_PROPERTY(QVariantList selectedComponents READ selectedComponents NOTIFY changed)
-  Q_PROPERTY(QVariantList addableComponents READ addableComponents NOTIFY changed)
-  Q_PROPERTY(QVariantMap selection READ selection NOTIFY changed)
 
   // Row-level list models
   Q_PROPERTY(nodetool::game::SceneListModel *sceneModel READ sceneModel CONSTANT)
