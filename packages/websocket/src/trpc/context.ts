@@ -3,6 +3,7 @@ import type { PythonBridge } from "@nodetool-ai/runtime";
 import type { WorkerConnection, WorkerManager } from "@nodetool-ai/compute";
 import type { HttpApiOptions } from "../http-api.js";
 import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
+import { LOCAL_PATHS_HEADER } from "@nodetool-ai/protocol/api-schemas/assets.js";
 import type { AuthKind } from "../auth-kind.js";
 
 /**
@@ -55,6 +56,11 @@ export interface Context {
    * caller the auth hook did not resolve, such as a server-side caller.
    */
   authKind?: AuthKind | null;
+  /**
+   * The client sent `x-nodetool-local-paths: 1`: asset responses carry the
+   * local file path where the server can give one.
+   */
+  localPaths?: boolean;
   registry: NodeRegistry;
   apiOptions: HttpApiOptions;
   pythonBridge: PythonBridge;
@@ -104,6 +110,7 @@ export function createContextFactory(
     ),
     nativeSessionId: req.nativeSessionId ?? null,
     authKind: req.authKind ?? null,
+    localPaths: req.headers?.[LOCAL_PATHS_HEADER] === "1",
     registry: deps.registry,
     apiOptions: deps.apiOptions,
     pythonBridge: deps.pythonBridge,
