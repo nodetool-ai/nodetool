@@ -396,9 +396,7 @@ export function planMusicOperation(input: MusicPlanInput): MusicPlan {
 export interface MusicRequestExtras {
   candidates: number;
   seed?: number;
-  steps?: number;
-  lmModel?: string;
-  audioCodes?: string;
+  providerOptions?: Record<string, unknown>;
   /** The uploaded context bounce. Required for Regenerate and Add instrument. */
   contextAssetId?: string;
   /** Generate: measure and correct the grid offset. Defaults to true. */
@@ -435,9 +433,7 @@ export function planToMusicRequest(plan: MusicPlan, extras: MusicRequestExtras):
   };
   if (plan.key) request.key = plan.key;
   if (extras.seed !== undefined) request.seed = extras.seed;
-  if (extras.steps !== undefined) request.steps = extras.steps;
-  if (extras.lmModel !== undefined) request.lm_model = extras.lmModel;
-  if (extras.audioCodes !== undefined) request.audio_codes = extras.audioCodes;
+  if (extras.providerOptions) request.provider_options = extras.providerOptions;
   if (task === "text2music") {
     request.beat_phase_frames = plan.beatPhaseFrames;
     request.segments = (plan.segments ?? []).map(wireRange);

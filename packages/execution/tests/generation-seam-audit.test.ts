@@ -99,6 +99,10 @@ const ALLOWED: ReadonlyArray<{ file: string; why: string }> = [
     file: "packages/cli-harness/src/evals/fake-media-provider.ts",
     why: "fake provider implementation, called through the seam like any provider"
   },
+  {
+    file: "packages/websocket/src/session/music-generation.ts",
+    why: "timeline music generation runs inside run.generate()"
+  },
   // The seam itself.
   { file: "packages/runtime/src/context.ts", why: "the seam's dispatch" },
   {

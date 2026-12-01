@@ -2,7 +2,7 @@
  * Music mode generation with acestep.cpp's `ace-server` (MUSIC-MODE.md
  * section 12).
  *
- * The provider advertises one capability, `music_task`. It starts a local
+ * The provider starts a local
  * `ace-server` on demand (`acestep-server.ts`), or talks to a remote one named
  * by `ACESTEP_SERVER_URL` (BE-7). Every request and response shape here
  * follows acestep.cpp at commit 07abf07: `tools/ace-server.cpp` for the
@@ -31,13 +31,15 @@ import {
 import { BaseProvider, type ProviderCapability } from "./base-provider.js";
 import type {
   Message,
-  MusicTaskCandidate,
-  MusicTaskName,
-  MusicTaskParams,
-  MusicTaskResult,
+  EncodedAudioResult,
+  MusicModel,
+  MusicCoverParams,
+  MusicInpaintParams,
+  TextToMusicParams,
   ProviderStreamItem
 } from "./types.js";
-import { ACESTEP_TURBO_DIT, ACESTEP_REPO_ID, aceStepDitFor } from "./acestep-models.js";
+import { probeMedia } from "../media/probe.js";
+import { ACESTEP_BASE_DIT, ACESTEP_TURBO_DIT, ACESTEP_REPO_ID, aceStepDitFor } from "./acestep-models.js";
 import {
   AceServerSupervisor,
   abortable,
@@ -100,7 +102,10 @@ export interface AceStepProviderOptions {
   pollIntervalMs?: number;
 }
 
-/** One field set of an `AceRequest` (`src/request.h:11-126`). */
+type AceTask = "text2music" | "cover" | "repaint" | "lego" | "extract";
+const supportedTasks = ["text_to_music", "music_cover", "music_inpaint"] as const;
+
+/** Fields sent to ace-server. */
 type AceRequest = Record<string, unknown>;
 
 /** The backend lost a job: the process exited or `GET /job` forgot the id. */
@@ -138,7 +143,7 @@ export class AceStepProvider extends BaseProvider {
   }
 
   protected override declaredCapabilities(): readonly ProviderCapability[] {
-    return ["music_task"];
+    return supportedTasks;
   }
 
   async generateMessage(_args: Parameters<BaseProvider["generateMessage"]>[0]): Promise<Message> {
@@ -169,29 +174,56 @@ export class AceStepProvider extends BaseProvider {
     }
   }
 
-  override async musicTask(params: MusicTaskParams): Promise<MusicTaskResult> {
-    const task = supportedTask(params.task);
-    const caption = params.caption.trim();
-    if (!caption && task !== "lego") {
-      // ace-server.cpp:1031-1035 refuses a captionless text2music or repaint.
+  override async getAvailableMusicModels(): Promise<MusicModel[]> {
+    return [
+      { id: ACESTEP_TURBO_DIT, name: "ACE-Step 1.5 Turbo" },
+      { id: ACESTEP_BASE_DIT, name: "ACE-Step 1.5 Base" }
+    ].map(model => ({ ...model, provider: ACESTEP_PROVIDER_ID, inpaintModes: ["replace", "layer", "extract"], supportedTasks: [...supportedTasks] }));
+  }
+
+  override textToMusic(params: TextToMusicParams): Promise<EncodedAudioResult> {
+    return this.generateTrack("text2music", params, undefined, params.durationSeconds);
+  }
+
+  override musicCover(source: Uint8Array, params: MusicCoverParams): Promise<EncodedAudioResult> {
+    return this.generateTrack("cover", params, source);
+  }
+
+  override musicInpaint(source: Uint8Array, params: MusicInpaintParams): Promise<EncodedAudioResult> {
+    const task = params.mode === "layer" ? "lego" : params.mode === "extract" ? "extract" : "repaint";
+    return this.generateTrack(task, params, source);
+  }
+
+  private async generateTrack(
+    task: AceTask,
+    params: MusicInpaintParams & Pick<MusicCoverParams, "strength">,
+    source?: Uint8Array,
+    duration?: number | null
+  ): Promise<EncodedAudioResult> {
+    const caption = params.prompt?.trim() ?? "";
+    if (!caption && (task === "text2music" || task === "repaint")) {
       throw new Error("ACE-Step needs a caption");
     }
-    if ((task === "repaint" || task === "lego") && !params.sourceAudio?.length) {
+    if (task !== "text2music" && !source?.length) {
       throw new Error(`ACE-Step ${task} needs source audio`);
     }
-    if (task === "lego" && !params.trackRole) {
-      throw new Error("ACE-Step lego needs a track role");
+    if ((task === "lego" || task === "extract") && !params.track) {
+      throw new Error(`ACE-Step ${task} needs a track role`);
     }
-    const candidates = Math.max(1, Math.trunc(params.candidates));
     const backend = this.backend();
     const signal = params.signal;
     signal?.throwIfAborted();
-    return inOwnQueue(backend.key, signal, async (queueMs) => {
+    // Before the first await, so the caller knows the job waits behind an
+    // earlier job of this provider (MusicConditioning.onQueued).
+    if (ownQueues.has(backend.key)) {
+      params.onQueued?.();
+    }
+    return inOwnQueue(backend.key, signal, async () => {
       params.onRunning?.();
       const job = new TaskRun(backend, this.pollIntervalMs, signal);
       backend.hold();
       try {
-        return await runTask(job, task, { ...params, caption }, candidates, queueMs);
+        return await runTask(job, task, params, caption, source, duration);
       } finally {
         backend.release();
       }
@@ -272,7 +304,7 @@ interface Backend {
   release(): void;
 }
 
-/** State of one `musicTask` call across its backend jobs. */
+/** State of one generation call across its backend jobs. */
 class TaskRun {
   /** One resubmit per request (MUSIC-MODE.md 12.3, JB-2 first layer). */
   resubmitsLeft = 1;
@@ -284,38 +316,33 @@ class TaskRun {
   ) {}
 }
 
-function supportedTask(task: MusicTaskName): "text2music" | "repaint" | "lego" {
-  if (task === "text2music" || task === "repaint" || task === "lego") {
-    return task;
-  }
-  throw new Error(`ACE-Step music mode does not run the ${task} task (GN-9)`);
-}
-
 async function runTask(
   run: TaskRun,
-  task: "text2music" | "repaint" | "lego",
-  params: MusicTaskParams,
-  candidates: number,
-  queueMs: number
-): Promise<MusicTaskResult> {
-  const baseSeed = resolveSeed(params.seed);
-  const synthModel = aceStepDitFor(task, params.model);
+  task: AceTask,
+  params: MusicInpaintParams & Pick<MusicCoverParams, "strength">,
+  caption: string,
+  source?: Uint8Array,
+  duration?: number | null
+): Promise<EncodedAudioResult> {
+  const baseSeed = resolveSeed(params.seed ?? undefined);
+  const synthModel = aceStepDitFor(task, params.model.id);
+  const options = params.providerOptions;
   const common: AceRequest = {
     task_type: task,
-    caption: params.caption,
+    caption,
     lyrics: params.lyrics ?? "[Instrumental]",
-    bpm: Math.round(params.bpm),
+    bpm: params.bpm === undefined ? undefined : Math.round(params.bpm),
     // An empty keyscale lets the language model choose the key (12.2).
     keyscale: params.key?.trim() ?? "",
-    timesignature: String(Math.trunc(params.timeSignature)),
+    timesignature: params.timeSignature === undefined ? undefined : String(Math.trunc(params.timeSignature)),
     seed: baseSeed,
     synth_model: synthModel
   };
-  if (params.lmModel) {
-    common.lm_model = params.lmModel;
+  if (typeof options?.lm_model === "string") {
+    common.lm_model = options.lm_model;
   }
-  if (params.steps && params.steps > 0) {
-    common.inference_steps = Math.trunc(params.steps);
+  if (typeof options?.steps === "number" && Number.isInteger(options.steps) && options.steps > 0) {
+    common.inference_steps = options.steps;
   }
   // Fields every request of this task carries, also the ones /lm returns.
   // wav32 is the one output ace-server does not renormalise (MF4).
@@ -327,16 +354,19 @@ async function runTask(
   if (common.inference_steps !== undefined) {
     synthFields.inference_steps = common.inference_steps;
   }
-  if (task === "lego") {
-    synthFields.track = params.trackRole;
+  if (task === "lego" || task === "extract") {
+    synthFields.track = params.track;
+  }
+  if (task === "cover" && params.strength != null) {
+    synthFields.audio_cover_strength = params.strength;
   }
   // Lego runs over the whole context and the handler cuts the region. With a
   // region, ace-server 07abf07 sets the latent bounds for repaint only
   // (pipeline-synth-ops.cpp:605-618), so the mask and both splices keep the
   // source everywhere and the result is the mix, sample for sample.
   if (task === "repaint") {
-    synthFields.repainting_start = params.regionStartSec ?? 0;
-    synthFields.repainting_end = params.regionEndSec ?? -1;
+    synthFields.repainting_start = params.startSeconds ?? 0;
+    synthFields.repainting_end = params.endSeconds ?? -1;
   }
   // The language model skips its metadata pass only when the duration is
   // given too (ARCHITECTURE.md:292-295). Repaint takes the source length.
@@ -344,104 +374,32 @@ async function runTask(
   // the output from the codes the model writes for them
   // (pipeline-synth-ops.cpp:318-319), so the window is rounded up: rounded
   // down, the output would end before the window does.
-  if (task !== "repaint") {
-    common.duration = Math.ceil(params.durationSec);
+  if (task === "lego" && source) {
+    duration = (await probeMedia(source, { signal: run.signal })).durationSec;
   }
+  if (duration != null) common.duration = Math.ceil(duration);
 
-  const source = task === "text2music" ? undefined : params.sourceAudio;
-  let lmMs = 0;
-  let synthRequests: AceRequest[];
-  if (task === "repaint" || params.audioCodes) {
-    const request: AceRequest = { ...common, ...synthFields, synth_batch_size: candidates };
-    if (params.audioCodes) {
-      request.audio_codes = params.audioCodes;
-    }
-    synthRequests = [request];
-  } else {
-    const lmStart = Date.now();
-    const lmBody = { ...common, ...synthFields, lm_batch_size: candidates };
-    const lmResult = await runBackendJob(run, "lm", (baseUrl) => postJson(`${baseUrl}/lm`, lmBody));
-    lmMs = Date.now() - lmStart;
-    const produced = parseLmResult(lmResult.bytes);
-    // `--max-batch` caps `lm_batch_size` (ace-server.cpp:668-674) and the
-    // default is 1, but `synth_batch_size` is capped only at nine tracks per
-    // call. The missing candidates are rendered as seed variants of the
-    // results /lm returned (backlog M4).
-    const variants = splitCandidates(candidates, produced.length);
-    if (produced.length < candidates) {
-      log.info("ace-server returned fewer language model results than candidates", {
-        requested: candidates,
-        returned: produced.length
-      });
-    }
-    synthRequests = produced.map((request, index) => {
-      const synth: AceRequest = { ...request, ...synthFields };
-      if ((variants[index] ?? 1) > 1) {
-        synth.synth_batch_size = variants[index];
-      }
-      return synth;
-    });
+  let request: AceRequest = { ...common, ...synthFields };
+  if (typeof options?.audio_codes === "string" && options.audio_codes) {
+    request.audio_codes = options.audio_codes;
+  } else if (task === "text2music" || task === "lego") {
+    const lm = await runBackendJob(run, "lm", url => postJson(`${url}/lm`, { ...request, lm_batch_size: 1 }));
+    const [item] = parseLmResult(lm.bytes);
+    request = { ...item, ...synthFields };
   }
-
-  const synthStart = Date.now();
-  const synthResult = await runBackendJob(run, "synth", (baseUrl) =>
-    source
-      ? postMultipart(`${baseUrl}/synth`, synthRequests, source)
-      : postJson(`${baseUrl}/synth`, synthRequests.length === 1 ? synthRequests[0]! : synthRequests)
+  request.synth_batch_size = 1;
+  const result = await runBackendJob(run, "synth", url =>
+    source ? postMultipart(`${url}/synth`, [request], source) : postJson(`${url}/synth`, request)
   );
-  const synthMs = Date.now() - synthStart;
-  const audio = synthAudioParts(synthResult.bytes, synthResult.contentType);
-  const expected = expectedTracks(synthRequests);
-  if (audio.length !== expected.length) {
-    throw new Error(`ace-server returned ${audio.length} audio tracks, expected ${expected.length}`);
-  }
-  const results: MusicTaskCandidate[] = audio.map((bytes, index) => {
-    const track = expected[index]!;
-    const candidate: MusicTaskCandidate = { audio: bytes, seed: track.seed };
-    if (track.audioCodes) {
-      candidate.audioCodes = track.audioCodes;
-    }
-    return candidate;
-  });
+  const parts = synthAudioParts(result.bytes, result.contentType);
+  if (parts.length !== 1) throw new Error(`ace-server returned ${parts.length} audio tracks, expected one`);
   return {
-    candidates: results,
+    data: parts[0]!,
+    mimeType: "audio/wav",
     backend: ACESTEP_BACKEND,
-    timing: { queueMs, lmMs, synthMs }
+    seed: typeof request.seed === "number" ? request.seed : baseSeed,
+    ...(typeof request.audio_codes === "string" && { providerData: { audio_codes: request.audio_codes } })
   };
-}
-
-/**
- * How many `/synth` variants each of `results` language model results
- * renders so that together they make `candidates` tracks. Earlier results take
- * the remainder.
- */
-export function splitCandidates(candidates: number, results: number): number[] {
-  if (results <= 0) {
-    return [];
-  }
-  const each = Math.floor(candidates / results);
-  const rest = candidates % results;
-  return Array.from({ length: results }, (_, index) => Math.max(1, each + (index < rest ? 1 : 0)));
-}
-
-/**
- * The seed and audio codes of each track a `/synth` call renders, in wire
- * order. `synth_worker` expands each request into `synth_batch_size` variants
- * with seeds `seed + i` (`ace-server.cpp:794-818`).
- */
-function expectedTracks(requests: AceRequest[]): Array<{ seed: number; audioCodes?: string }> {
-  const tracks: Array<{ seed: number; audioCodes?: string }> = [];
-  for (const request of requests) {
-    const batch = typeof request.synth_batch_size === "number" ? request.synth_batch_size : 1;
-    const variants = Math.min(9, Math.max(1, Math.trunc(batch)));
-    const seed = typeof request.seed === "number" ? request.seed : 0;
-    const codes = typeof request.audio_codes === "string" && request.audio_codes ? request.audio_codes : undefined;
-    for (let i = 0; i < variants; i++) {
-      tracks.push({ seed: seed + i, audioCodes: codes });
-    }
-  }
-  // ace-server.cpp:722-725 clamps one /synth call to nine tracks.
-  return tracks.slice(0, 9);
 }
 
 /**
@@ -636,7 +594,7 @@ async function cancelJob(server: AceServerInstance, jobUrl: string): Promise<voi
 async function inOwnQueue<T>(
   key: string,
   signal: AbortSignal | undefined,
-  work: (queueMs: number) => Promise<T>
+  work: () => Promise<T>
 ): Promise<T> {
   const previous = ownQueues.get(key) ?? Promise.resolve();
   let finish!: () => void;
@@ -645,15 +603,16 @@ async function inOwnQueue<T>(
   });
   const tail = previous.then(() => mine);
   ownQueues.set(key, tail);
-  const queuedAt = Date.now();
-  try {
-    await abortable(previous, signal);
-    return await work(Date.now() - queuedAt);
-  } finally {
-    finish();
+  void tail.then(() => {
     if (ownQueues.get(key) === tail) {
       ownQueues.delete(key);
     }
+  });
+  try {
+    await abortable(previous, signal);
+    return await work();
+  } finally {
+    finish();
   }
 }
 

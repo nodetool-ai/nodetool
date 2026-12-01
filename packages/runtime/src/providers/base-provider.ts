@@ -30,8 +30,6 @@ import type {
   ProviderToolResult,
   EncodedAudioResult,
   TextToMusicParams,
-  MusicTaskParams,
-  MusicTaskResult,
   MusicCoverParams,
   MusicExtendParams,
   MusicInpaintParams,
@@ -260,7 +258,6 @@ export type ProviderCapability =
   | "lip_sync"
   | "text_to_speech"
   | "text_to_music"
-  | "music_task"
   | "music_cover"
   | "music_extend"
   | "music_inpaint"
@@ -1993,15 +1990,6 @@ export abstract class BaseProvider {
   }
 
   /**
-   * Run one music mode backend job: text2music, repaint or lego (MUSIC-MODE.md
-   * section 12.1). Providers that advertise the `music_task` capability
-   * override this.
-   */
-  async musicTask(_params: MusicTaskParams): Promise<MusicTaskResult> {
-    throw new Error(`${this.provider} does not support musicTask`);
-  }
-
-  /**
    * Re-render a song in a new style while it keeps its melody and structure
    * (`music_cover`). The source bytes are passed positionally. Providers list
    * the models that take it with `supportedTasks: ["music_cover"]`.
@@ -2469,7 +2457,6 @@ const MODALITY_PROMISE_METHODS = [
   "segmentImage",
   "textToSpeechEncoded",
   "textToMusic",
-  "musicTask",
   "musicCover",
   "musicExtend",
   "musicInpaint",
