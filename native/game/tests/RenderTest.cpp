@@ -723,8 +723,16 @@ private slots:
     target->setRenderPassDescriptor(pass.get());
     QVERIFY(target->create());
 
+    // Build a >kMaxGpuJoints (129-joint) skinned rig so it exercises the
+    // graceful CPU-skinning dynamic-mesh fallback and tests dynamic cache
+    // retention, scene/revision eviction, and the 256-entry LRU cap.
     auto skinnedModel = std::make_shared<PreparedModel>();
-    skinnedModel->source = {{"nodes", AssetJson::array({AssetJson::object()})}};
+    constexpr std::size_t kFallbackJointCount = 129;
+    AssetJson nodesJson = AssetJson::array();
+    for (std::size_t j = 0; j < kFallbackJointCount; ++j) {
+      nodesJson.push_back(AssetJson::object());
+    }
+    skinnedModel->source = {{"nodes", std::move(nodesJson)}};
     ModelPrimitive prim;
     for (const auto &pos : std::array<std::array<float, 3>, 3>{
              {{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}}}) {
@@ -737,16 +745,20 @@ private slots:
     }
     prim.indices = {0, 1, 2};
     skinnedModel->meshes = {{prim}};
-    ModelNode node;
-    node.local = identityMatrix();
-    node.mesh = 0;
-    node.skin = 0;
-    skinnedModel->nodes.push_back(node);
-    skinnedModel->roots = {0};
     ModelSkin skin;
-    skin.joints = {0};
-    skin.inverseBind = {identityMatrix()};
-    skinnedModel->skins.push_back(skin);
+    for (std::size_t j = 0; j < kFallbackJointCount; ++j) {
+      ModelNode node;
+      node.local = identityMatrix();
+      if (j == 0) {
+        node.mesh = 0;
+        node.skin = 0;
+      }
+      skinnedModel->nodes.push_back(node);
+      skin.joints.push_back(static_cast<int>(j));
+      skin.inverseBind.push_back(identityMatrix());
+    }
+    skinnedModel->roots = {0};
+    skinnedModel->skins.push_back(std::move(skin));
 
     auto models = std::make_shared<SceneModels3D>();
     (*models)["hero-model"] = skinnedModel;
@@ -1208,6 +1220,472 @@ private slots:
       std::unique_ptr<QRhi> glRhi(QRhi::create(QRhi::OpenGLES2, &glParams));
       if (glRhi) {
         runPickingOnBackend(glRhi.get());
+        if (QTest::currentTestFailed()) {
+          return;
+        }
+        ++testedBackends;
+      }
+    }
+    if (testedBackends == 0) {
+      QSKIP("No real GPU QRhi backend available in this offscreen environment");
+    }
+  }
+
+  void scene3dGpuSkinningForwardShadowAndPicking() {
+    initializePbrShaders();
+    const auto runSkinningOnBackend = [&](QRhi *rhi) {
+      constexpr int width = 256;
+      constexpr int height = 192;
+      const QSize viewportSize(width, height);
+
+      std::unique_ptr<QRhiTexture> colorTex(
+          rhi->newTexture(QRhiTexture::RGBA8, viewportSize, 1,
+                          QRhiTexture::RenderTarget |
+                              QRhiTexture::UsedAsTransferSource));
+      QVERIFY(colorTex->create());
+      QRhiTextureRenderTargetDescription rtDesc{
+          QRhiColorAttachment(colorTex.get())};
+      std::unique_ptr<QRhiTextureRenderTarget> target(
+          rhi->newTextureRenderTarget(rtDesc));
+      std::unique_ptr<QRhiRenderPassDescriptor> pass(
+          target->newCompatibleRenderPassDescriptor());
+      target->setRenderPassDescriptor(pass.get());
+      QVERIFY(target->create());
+
+      // Build a 2-joint rigged quad centered at origin in bind pose:
+      // joint 0 = root, joint 1 = moving bone translating from x = -2.0 at
+      // t = 0.0 to x = +2.0 at t = 0.5 while rotating around Y so both
+      // position and normal deform on the GPU.
+      auto riggedModel = std::make_shared<PreparedModel>();
+      riggedModel->source = {{"nodes", AssetJson::array({AssetJson::object(),
+                                                         AssetJson::object()})}};
+      ModelMaterial mat;
+      mat.color = {0.95F, 0.2F, 0.15F, 1.0F};
+      mat.emissive = {0.6F, 0.1F, 0.08F};
+      mat.emissiveStrength = 1.0F;
+      mat.metallic = 0.0F;
+      mat.roughness = 0.5F;
+      mat.doubleSided = true;
+      riggedModel->materials.push_back(mat);
+
+      ModelPrimitive prim;
+      prim.material = 0;
+      const std::array<std::array<float, 3>, 4> quadPos = {{
+          {-0.8F, -0.8F, 0.0F},
+          {0.8F, -0.8F, 0.0F},
+          {0.8F, 0.8F, 0.0F},
+          {-0.8F, 0.8F, 0.0F},
+      }};
+      for (const auto &pos : quadPos) {
+        ModelVertex v;
+        v.position = pos;
+        v.normal = {0.0F, 0.0F, 1.0F};
+        v.joints = {1, 0, 0, 0};
+        v.weights = {1.0F, 0.0F, 0.0F, 0.0F};
+        prim.vertices.push_back(v);
+      }
+      prim.indices = {0, 1, 2, 0, 2, 3};
+      riggedModel->meshes = {{prim}};
+
+      ModelNode rootNode;
+      rootNode.local = identityMatrix();
+      rootNode.children = {1};
+      rootNode.mesh = 0;
+      rootNode.skin = 0;
+
+      ModelNode boneNode;
+      boneNode.local = identityMatrix();
+
+      riggedModel->nodes = {rootNode, boneNode};
+      riggedModel->roots = {0};
+
+      ModelSkin skin;
+      skin.joints = {0, 1};
+      skin.inverseBind = {identityMatrix(), identityMatrix()};
+      riggedModel->skins.push_back(skin);
+
+      ModelAnimation clip;
+      clip.name = "slide_bend";
+      clip.duration = 0.5F;
+      AnimationChannel transCh;
+      transCh.node = 1;
+      transCh.path = "translation";
+      transCh.interpolation = "LINEAR";
+      transCh.times = {0.0F, 0.5F};
+      transCh.values = {{-2.0F, 0.0F, 0.0F, 0.0F}, {2.0F, 0.0F, 0.0F, 0.0F}};
+      clip.channels.push_back(transCh);
+
+      AnimationChannel rotCh;
+      rotCh.node = 1;
+      rotCh.path = "rotation";
+      rotCh.interpolation = "LINEAR";
+      rotCh.times = {0.0F, 0.5F};
+      // Slight yaw rotation (~20 deg) so normal transforms visibly without
+      // turning edge-on to the camera.
+      rotCh.values = {{0.0F, 0.0F, 0.0F, 1.0F},
+                      {0.0F, 0.173648F, 0.0F, 0.984808F}};
+      clip.channels.push_back(rotCh);
+      riggedModel->animations.push_back(std::move(clip));
+
+      auto models = std::make_shared<SceneModels3D>();
+      (*models)["rigged-hero"] = riggedModel;
+      auto images = std::make_shared<RenderImages>();
+      auto fonts = std::make_shared<RenderFonts>();
+
+      schema::NativeGame3dDocument doc;
+      doc.schemaVersion = 5;
+      doc.engine = "native-cpp-1";
+      doc.dimension = "3d";
+      doc.id = "gpu-skinning-doc";
+      doc.title = "GPU Skinning Parity";
+      doc.revision = 1;
+      doc.initialSceneId = "main";
+
+      schema::NativeGameEnvironment3D env;
+      env.background = "#080c14";
+      env.ambient.color = "#ffffff";
+      env.ambient.intensity = 0.6;
+      env.shadows.enabled = true;
+      env.shadows.mapSize = int64_t(512);
+      env.shadows.extent = 10.0;
+      env.postProcessing.enabled = true;
+      env.postProcessing.toneMapping = "agx";
+      env.postProcessing.antialias = "smaa";
+      env.postProcessing.exposure = 1.0;
+
+      schema::NativeGameFixedCamera cam;
+      cam.position = {0.0, 0.0, 8.0};
+      cam.target = {0.0, 0.0, 0.0};
+      cam.fov = 45.0;
+      cam.near = 0.1;
+      cam.far = 100.0;
+
+      schema::NativeFrameEntity3D sun;
+      sun.id = "sun";
+      sun.transform.position = {0.0, 4.0, 6.0};
+      // Pitch sun down slightly so the skinned hero casts an unoccluded shadow
+      // below it onto the backdrop at y ~= -1.35.
+      sun.transform.rotation = {-0.258819045, 0.0, 0.0, 0.965925826};
+      schema::NativeGameLight3DDirectional dirLight;
+      dirLight.kind = "directional";
+      dirLight.color = "#ffffff";
+      dirLight.intensity = 2.5;
+      dirLight.castShadow = true;
+      sun.light3d = dirLight;
+
+      schema::NativeFrameEntity3D backdrop;
+      backdrop.id = "backdrop";
+      backdrop.transform.position = {0.0, 0.0, -2.5};
+      schema::NativeGameVisualPrimitive backdropVis;
+      backdropVis.kind = "primitive";
+      backdropVis.shape = schema::NativeGameVisualPrimitiveShape::Box;
+      backdropVis.size = {12.0, 8.0, 0.2};
+      backdropVis.castShadow = false;
+      backdropVis.receiveShadow = true;
+      backdrop.visual = backdropVis;
+
+      auto makeRiggedEntity = [](const std::string &id, double animTime,
+                                 double yOffset = 0.0) {
+        schema::NativeFrameEntity3D entity;
+        entity.id = id;
+        entity.transform.position = {0.0, yOffset, 0.0};
+        schema::NativeFrameEntity3DVisualModel vis;
+        vis.kind = "model";
+        vis.assetId = "rigged-hero";
+        vis.animation = 0;
+        vis.animationTime = animTime;
+        vis.animationLoop = false;
+        vis.castShadow = true;
+        vis.receiveShadow = true;
+        entity.visual = vis;
+        return entity;
+      };
+
+      QMatrix4x4 view, projection;
+      view.lookAt(QVector3D(0.0F, 0.0F, 8.0F), QVector3D(0.0F, 0.0F, 0.0F),
+                  QVector3D(0.0F, 1.0F, 0.0F));
+      projection.perspective(45.0F, float(width) / float(height), 0.1F, 100.0F);
+      const QMatrix4x4 vp = projection * view;
+      const auto projectToTopLeftPixel = [&](QVector3D worldPos) -> QPoint {
+        const QVector4D clipPos = vp * QVector4D(worldPos, 1.0F);
+        const float ndcX = clipPos.x() / clipPos.w();
+        const float ndcY = clipPos.y() / clipPos.w();
+        const int px = static_cast<int>((ndcX * 0.5F + 0.5F) * float(width));
+        const int py = static_cast<int>((0.5F - ndcY * 0.5F) * float(height));
+        return QPoint(px, py);
+      };
+
+      const QPoint leftPx = projectToTopLeftPixel({-2.0F, 0.0F, 0.0F});
+      const QPoint rightPx = projectToTopLeftPixel({2.0F, 0.0F, 0.0F});
+
+      const auto sampleRgba = [&](const QRhiReadbackResult &rb,
+                                  QPoint pt) -> std::array<std::uint8_t, 4> {
+        const int h = rb.pixelSize.height();
+        const int texY = rhi->isYUpInFramebuffer() ? (h - 1 - pt.y()) : pt.y();
+        const std::size_t rowBytes =
+            static_cast<std::size_t>(rb.data.size()) /
+            static_cast<std::size_t>(h);
+        const std::size_t off =
+            static_cast<std::size_t>(texY) * rowBytes +
+            static_cast<std::size_t>(pt.x()) * 4U;
+        const auto *raw =
+            reinterpret_cast<const std::uint8_t *>(rb.data.constData() + off);
+        return {raw[0], raw[1], raw[2], raw[3]};
+      };
+
+      Scene3D scene3d;
+      scene3d.setEntityPickingEnabled(true);
+
+      const auto renderAndReadback = [&](const schema::NativeFrame3D &f,
+                                         QRhiReadbackResult &rb) {
+        QRhiCommandBuffer *cb = nullptr;
+        const auto began = rhi->beginOffscreenFrame(&cb);
+        if (began != QRhi::FrameOpSuccess) {
+          throw Error("render", "beginOffscreenFrame failed");
+        }
+        const RenderReport r = scene3d.renderTyped(
+            rhi, cb, target.get(), doc, f, models, images, fonts);
+        auto *rbBatch = rhi->nextResourceUpdateBatch();
+        rbBatch->readBackTexture(QRhiReadbackDescription(colorTex.get()), &rb);
+        cb->resourceUpdate(rbBatch);
+        const auto ended = rhi->endOffscreenFrame();
+        if (ended != QRhi::FrameOpSuccess) {
+          throw Error("render", "endOffscreenFrame failed");
+        }
+        rhi->finish();
+        return r;
+      };
+
+      // Frame 1 at t = 0.0: rigged hero is deformed to x = -2.0 (left).
+      schema::NativeFrame3D frame0;
+      frame0.dimension = "3d";
+      frame0.tick = 1;
+      frame0.generation = 1;
+      frame0.sceneId = "main";
+      frame0.environment = env;
+      frame0.camera = cam;
+      frame0.entities = {sun, backdrop, makeRiggedEntity("hero", 0.0)};
+
+      QRhiReadbackResult rb0;
+      const RenderReport r0 = renderAndReadback(frame0, rb0);
+      QCOMPARE(r0.extras.at("gpuSkinning").raw, std::string("true"));
+      QCOMPARE(std::stoull(r0.extras.at("skinnedDraws").raw), std::size_t(1));
+      QCOMPARE(std::stoull(r0.extras.at("skinnedSkeletons").raw),
+               std::size_t(1));
+      QVERIFY(std::stoull(r0.extras.at("skinPaletteBytes").raw) > 0);
+      QCOMPARE(std::stoull(r0.extras.at("dynamicMeshAllocations").raw),
+               std::size_t(0));
+      QVERIFY(std::stoull(r0.extras.at("shadowDrawCalls").raw) >= 1);
+      const std::size_t meshCountAfterFirst =
+          std::stoull(r0.extras.at("sceneMeshCount").raw);
+
+      // Picking at t = 0.0 hits "hero" on the left and "backdrop" on the right.
+      QCOMPARE(scene3d.pickEntityId(leftPx.x(), leftPx.y()),
+               std::optional<std::string>("hero"));
+      QCOMPARE(scene3d.pickEntityId(rightPx.x(), rightPx.y()),
+               std::optional<std::string>("backdrop"));
+
+      // Frame 2 at t = 0.5: rigged hero moves to x = +2.0 (right).
+      schema::NativeFrame3D frame1 = frame0;
+      frame1.tick = 31;
+      frame1.entities = {sun, backdrop, makeRiggedEntity("hero", 0.5)};
+
+      QRhiReadbackResult rb1;
+      const RenderReport r1 = renderAndReadback(frame1, rb1);
+      QCOMPARE(std::stoull(r1.extras.at("skinnedDraws").raw), std::size_t(1));
+      QCOMPARE(std::stoull(r1.extras.at("dynamicMeshAllocations").raw),
+               std::size_t(0));
+      QCOMPARE(std::stoull(r1.extras.at("sceneMeshCount").raw),
+               meshCountAfterFirst);
+
+      // Picking at t = 0.5 hits "hero" on the right and "backdrop" on the left.
+      QCOMPARE(scene3d.pickEntityId(rightPx.x(), rightPx.y()),
+               std::optional<std::string>("hero"));
+      QCOMPARE(scene3d.pickEntityId(leftPx.x(), leftPx.y()),
+               std::optional<std::string>("backdrop"));
+
+      // On-demand Scene3D::pickEntity also resolves the deformed GPU-skinned
+      // position cleanly.
+      const auto onDemandHit =
+          scene3d.pickEntity(rhi, viewportSize, doc, frame1, models, images,
+                             rightPx.x(), rightPx.y());
+      QCOMPARE(onDemandHit, std::optional<std::string>("hero"));
+      const auto onDemandLeft =
+          scene3d.pickEntity(rhi, viewportSize, doc, frame1, models, images,
+                             leftPx.x(), leftPx.y());
+      QCOMPARE(onDemandLeft, std::optional<std::string>("backdrop"));
+
+      // Verify Forward PBR pixels visibly changed between t = 0.0 and t = 0.5
+      // at both the left and right projected positions (reddish hero vs grey
+      // backdrop).
+      const auto px0Left = sampleRgba(rb0, leftPx);
+      const auto px0Right = sampleRgba(rb0, rightPx);
+      const auto px1Left = sampleRgba(rb1, leftPx);
+      const auto px1Right = sampleRgba(rb1, rightPx);
+      const int leftRedDelta =
+          std::abs(int(px0Left[0]) - int(px1Left[0])) +
+          std::abs(int(px0Left[1]) - int(px1Left[1])) +
+          std::abs(int(px0Left[2]) - int(px1Left[2]));
+      const int rightRedDelta =
+          std::abs(int(px0Right[0]) - int(px1Right[0])) +
+          std::abs(int(px0Right[1]) - int(px1Right[1])) +
+          std::abs(int(px0Right[2]) - int(px1Right[2]));
+      QVERIFY2(leftRedDelta > 40,
+               "Left pixel should change visibly as skinned mesh moves away");
+      QVERIFY2(rightRedDelta > 40,
+               "Right pixel should change visibly as skinned mesh arrives");
+      QVERIFY(px0Left[0] > px0Left[2] + 30);
+      QVERIFY(px1Right[0] > px1Right[2] + 30);
+
+      // Frame 3: two animated instances share the same immutable GPU mesh
+      // with distinct dynamic joint palette slices and zero dynamic mesh
+      // allocations.
+      schema::NativeFrame3D frame2 = frame0;
+      frame2.tick = 32;
+      frame2.entities = {sun, backdrop, makeRiggedEntity("hero-left", 0.0),
+                         makeRiggedEntity("hero-right", 0.5)};
+      QRhiReadbackResult rb2;
+      const RenderReport r2 = renderAndReadback(frame2, rb2);
+      QCOMPARE(std::stoull(r2.extras.at("skinnedDraws").raw), std::size_t(2));
+      QCOMPARE(std::stoull(r2.extras.at("skinnedSkeletons").raw),
+               std::size_t(2));
+      QCOMPARE(std::stoull(r2.extras.at("dynamicMeshAllocations").raw),
+               std::size_t(0));
+      QCOMPARE(std::stoull(r2.extras.at("sceneMeshCount").raw),
+               meshCountAfterFirst);
+      QCOMPARE(scene3d.pickEntityId(leftPx.x(), leftPx.y()),
+               std::optional<std::string>("hero-left"));
+      QCOMPARE(scene3d.pickEntityId(rightPx.x(), rightPx.y()),
+               std::optional<std::string>("hero-right"));
+
+      // Verify the GPU-skinned shadow on the backdrop shifted from left to
+      // right between t = 0.0 and t = 0.5 (shadow lands at y ~= -1.39 on z=-2.4).
+      const QPoint shadowLeftPx = projectToTopLeftPixel({-2.0F, -1.35F, -2.4F});
+      const QPoint shadowRightPx = projectToTopLeftPixel({2.0F, -1.35F, -2.4F});
+      const auto sh0L = sampleRgba(rb0, shadowLeftPx);
+      const auto sh0R = sampleRgba(rb0, shadowRightPx);
+      const auto sh1L = sampleRgba(rb1, shadowLeftPx);
+      const auto sh1R = sampleRgba(rb1, shadowRightPx);
+      const int luma0L = int(sh0L[0]) + int(sh0L[1]) + int(sh0L[2]);
+      const int luma0R = int(sh0R[0]) + int(sh0R[1]) + int(sh0R[2]);
+      const int luma1L = int(sh1L[0]) + int(sh1L[1]) + int(sh1L[2]);
+      const int luma1R = int(sh1R[0]) + int(sh1R[1]) + int(sh1R[2]);
+      QVERIFY2(luma0L + 20 < luma0R,
+               "Left shadow pixel should be darker than right at t = 0.0");
+      QVERIFY2(luma1R + 20 < luma1L,
+               "Right shadow pixel should be darker than left at t = 0.5");
+
+      // Frame 4: 20 simultaneous skinned characters (> kDefaultBatchSize = 16)
+      // exercise WorkerPool parallel batch evaluation + dynamic palette packing
+      // with zero dynamic mesh allocations and zero extra GPU mesh entries.
+      schema::NativeFrame3D crowdFrame = frame0;
+      crowdFrame.tick = 33;
+      crowdFrame.entities = {sun, backdrop};
+      for (int i = 0; i < 20; ++i) {
+        crowdFrame.entities.push_back(
+            makeRiggedEntity("crowd-" + std::to_string(i),
+                             (i % 2 == 0) ? 0.0 : 0.5, -2.0 + 0.2 * double(i)));
+      }
+      QRhiReadbackResult rbCrowd;
+      const RenderReport rCrowd = renderAndReadback(crowdFrame, rbCrowd);
+      QCOMPARE(std::stoull(rCrowd.extras.at("skinnedDraws").raw),
+               std::size_t(20));
+      QCOMPARE(std::stoull(rCrowd.extras.at("skinnedSkeletons").raw),
+               std::size_t(20));
+      QCOMPARE(std::stoull(rCrowd.extras.at("dynamicMeshAllocations").raw),
+               std::size_t(0));
+      QCOMPARE(std::stoull(rCrowd.extras.at("sceneMeshCount").raw),
+               meshCountAfterFirst);
+
+      // Verify non-skinned animated node hierarchy via evaluateJointWorld().
+      auto rigidAnimModel = std::make_shared<PreparedModel>();
+      rigidAnimModel->source = {{"nodes", AssetJson::array({AssetJson::object()})}};
+      rigidAnimModel->materials.push_back(mat);
+      ModelPrimitive rigidPrim = prim;
+      for (auto &v : rigidPrim.vertices) {
+        v.joints = {0, 0, 0, 0};
+        v.weights = {0.0F, 0.0F, 0.0F, 0.0F};
+      }
+      rigidAnimModel->meshes = {{rigidPrim}};
+      ModelNode rigidNode;
+      rigidNode.local = identityMatrix();
+      rigidNode.mesh = 0;
+      rigidNode.skin = -1;
+      rigidAnimModel->nodes = {rigidNode};
+      rigidAnimModel->roots = {0};
+      ModelAnimation rigidClip;
+      rigidClip.name = "slide_rigid";
+      rigidClip.duration = 0.5F;
+      AnimationChannel rigidTrans;
+      rigidTrans.node = 0;
+      rigidTrans.path = "translation";
+      rigidTrans.interpolation = "LINEAR";
+      rigidTrans.times = {0.0F, 0.5F};
+      rigidTrans.values = {{-2.0F, 0.0F, 0.0F, 0.0F},
+                           {2.0F, 0.0F, 0.0F, 0.0F}};
+      rigidClip.channels.push_back(rigidTrans);
+      rigidAnimModel->animations.push_back(rigidClip);
+
+      auto rigidModels = std::make_shared<SceneModels3D>(*models);
+      (*rigidModels)["rigid-anim"] = rigidAnimModel;
+      schema::NativeFrame3D rigidFrame = frame0;
+      rigidFrame.tick = 40;
+      schema::NativeFrameEntity3D rigidEntity;
+      rigidEntity.id = "rigid-mover";
+      schema::NativeFrameEntity3DVisualModel rigidVis;
+      rigidVis.kind = "model";
+      rigidVis.assetId = "rigid-anim";
+      rigidVis.animation = 0;
+      rigidVis.animationTime = 0.5;
+      rigidVis.animationLoop = false;
+      rigidEntity.visual = rigidVis;
+      rigidFrame.entities = {sun, backdrop, rigidEntity};
+      const auto rigidHitRight =
+          scene3d.pickEntity(rhi, viewportSize, doc, rigidFrame, rigidModels,
+                             images, rightPx.x(), rightPx.y());
+      QCOMPARE(rigidHitRight, std::optional<std::string>("rigid-mover"));
+      const auto rigidHitLeft =
+          scene3d.pickEntity(rhi, viewportSize, doc, rigidFrame, rigidModels,
+                             images, leftPx.x(), leftPx.y());
+      QCOMPARE(rigidHitLeft, std::optional<std::string>("backdrop"));
+    };
+
+    int testedBackends = 0;
+#ifdef Q_OS_MACOS
+    {
+      QRhiMetalInitParams metalParams;
+      std::unique_ptr<QRhi> metalRhi(QRhi::create(QRhi::Metal, &metalParams));
+      if (metalRhi) {
+        runSkinningOnBackend(metalRhi.get());
+        if (QTest::currentTestFailed()) {
+          return;
+        }
+        ++testedBackends;
+      }
+    }
+#endif
+    const bool tryOpenGl =
+#ifdef Q_OS_MACOS
+        QGuiApplication::platformName() != QLatin1String("offscreen");
+#else
+        true;
+#endif
+    if (tryOpenGl) {
+      QRhiGles2InitParams glParams;
+      std::unique_ptr<QOffscreenSurface> glSurface;
+#ifdef Q_OS_MACOS
+      QSurfaceFormat format;
+      format.setVersion(3, 3);
+      format.setProfile(QSurfaceFormat::CoreProfile);
+      glParams.format = format;
+      glSurface.reset(QRhiGles2InitParams::newFallbackSurface(format));
+#else
+      glSurface.reset(QRhiGles2InitParams::newFallbackSurface());
+#endif
+      glParams.fallbackSurface = glSurface.get();
+      std::unique_ptr<QRhi> glRhi(QRhi::create(QRhi::OpenGLES2, &glParams));
+      if (glRhi) {
+        runSkinningOnBackend(glRhi.get());
         if (QTest::currentTestFailed()) {
           return;
         }

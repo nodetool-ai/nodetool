@@ -11,6 +11,9 @@ qt_add_shaders(game_render game_shaders PREFIX "/game" BASE "${CMAKE_CURRENT_SOU
 if(TARGET game_assets)
   target_link_libraries(game_render PUBLIC game_assets)
 endif()
+if(TARGET game_animation)
+  target_link_libraries(game_render PUBLIC game_animation)
+endif()
 add_executable(game-player src/player/Main.cpp)
 target_link_libraries(game-player PRIVATE game_render game_core game_player_audio game_assets Qt6::Qml Threads::Threads)
 if(BUILD_TESTING)
@@ -55,9 +58,9 @@ target_sources(game_render PRIVATE
 qt_add_shaders(game_render game_pbr_shaders GLSL "300 es,330" PREFIX "/game" BASE "${CMAKE_CURRENT_SOURCE_DIR}/src/render" FILES
   src/render/shaders/sky_filter.vert src/render/shaders/sky_cube_to_uv.frag src/render/shaders/sky_pmrem.frag
   src/render/shaders/sky_background.vert src/render/shaders/sky_background.frag
-  src/render/shaders/pbr.vert src/render/shaders/pbr.frag src/render/shaders/pbr_transparent.frag
-  src/render/shaders/pbr_shadow.vert src/render/shaders/pbr_shadow.frag
-  src/render/shaders/entity_id.vert src/render/shaders/entity_id.frag
+  src/render/shaders/pbr.vert src/render/shaders/pbr_skinned.vert src/render/shaders/pbr.frag src/render/shaders/pbr_transparent.frag
+  src/render/shaders/pbr_shadow.vert src/render/shaders/pbr_shadow_skinned.vert src/render/shaders/pbr_shadow.frag
+  src/render/shaders/entity_id.vert src/render/shaders/entity_id_skinned.vert src/render/shaders/entity_id.frag
   src/render/shaders/scene_copy.vert src/render/shaders/scene_copy.frag src/render/shaders/scene_hud.frag
   src/render/shaders/particles.vert src/render/shaders/particles.frag
   src/render/shaders/postfx.vert src/render/shaders/postfx.frag

@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QMatrix4x4>
 #include <QSize>
+#include <QVarLengthArray>
 #include <QVector3D>
 #include <algorithm>
 #include <array>
@@ -31,11 +32,21 @@ using SceneVec4 = std::array<float, 4>;
 inline constexpr int kMaxSceneDraws = 4096;
 inline constexpr int kMaxSceneShadows = 28;
 inline constexpr int kMaxSceneLights = 32;
+inline constexpr std::size_t kMaxGpuJoints = 128;
+inline constexpr std::size_t kSkinPaletteBlockBytes =
+    kMaxGpuJoints * 3 * 4 * sizeof(float);
+inline constexpr int kSkinPaletteBinding = 10;
 
 struct SceneVertex3D {
   float x = 0, y = 0, z = 0, nx = 0, ny = 0, nz = 0, u = 0, v = 0, r = 1, g = 1,
         b = 1, a = 1;
 };
+
+struct SceneSkinVertex3D {
+  float j0 = 0, j1 = 0, j2 = 0, j3 = 0;
+  float w0 = 0, w1 = 0, w2 = 0, w3 = 0;
+};
+static_assert(sizeof(SceneSkinVertex3D) == 32);
 
 struct alignas(16) SceneGpuMatrix3D {
   std::array<float, 16> values{};
@@ -78,6 +89,7 @@ struct SceneTextureEntry3D {
 
 struct SceneMesh3D {
   std::unique_ptr<QRhiBuffer> vertices;
+  std::unique_ptr<QRhiBuffer> skinWeights;
   std::unique_ptr<QRhiBuffer> indices;
   int vertexCount = 0;
   int indexCount = 0;
@@ -104,6 +116,8 @@ struct SceneDraw3D {
   bool depthWrite = true;
   bool additive = false;
   bool mirrored = false;
+  bool skinned = false;
+  quint32 skinPaletteOffset = 0;
   float depth = 0;
   int uniform = 0;
 };
@@ -202,6 +216,7 @@ struct ShadowPassExecuteInput3D {
   QRhiCommandBuffer *cb = nullptr;
   QRhiBuffer *materialBuffer = nullptr;
   int materialStride = 0;
+  QRhiBuffer *skinPaletteBuffer = nullptr;
   const std::map<std::string, SceneTextureEntry3D> *textures = nullptr;
   SceneSamplerCache3D *samplers = nullptr;
   const std::vector<SceneDraw3D> *draws = nullptr;
@@ -217,6 +232,7 @@ struct PrepassInput3D {
   QRhiCommandBuffer *cb = nullptr;
   QSize size;
   QMatrix4x4 viewProjection;
+  QRhiBuffer *skinPaletteBuffer = nullptr;
   const std::map<std::string, SceneTextureEntry3D> *textures = nullptr;
   SceneSamplerCache3D *samplers = nullptr;
   const std::vector<SceneDraw3D> *draws = nullptr;
@@ -239,6 +255,7 @@ struct ForwardPbrPassInput3D {
   QRhiBuffer *sceneBuffer = nullptr;
   QRhiBuffer *materialBuffer = nullptr;
   int materialStride = 0;
+  QRhiBuffer *skinPaletteBuffer = nullptr;
   QRhiTexture *directionalDepth = nullptr;
   QRhiTexture *pointDepth = nullptr;
   QRhiTexture *skyEnvironment = nullptr;

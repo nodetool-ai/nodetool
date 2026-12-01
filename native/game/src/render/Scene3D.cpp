@@ -8,6 +8,8 @@
 #include "SelectedModelNodes.h"
 #include "ShadowPass3D.h"
 #include "Sky3D.h"
+#include "core/WorkerPool.h"
+#include "presentation/AnimationSystem.h"
 #include <QBuffer>
 #include <QColor>
 #include <QFile>
@@ -23,16 +25,21 @@
 #include <cstdio>
 #include <cstring>
 #include <iomanip>
+#include <limits>
 #include <locale>
 #include <numbers>
 #include <qfloat16.h>
 #include <set>
+#include <span>
 #include <sstream>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace nodetool::game {
 namespace {
+
+static_assert(sizeof(Affine3x4) == 48);
 
 constexpr std::size_t MeshByteBudget = 128ULL * 1024ULL * 1024ULL;
 constexpr std::size_t DynamicMeshByteBudget = 32ULL * 1024ULL * 1024ULL;
@@ -40,6 +47,10 @@ constexpr std::size_t MaxDynamicMeshEntries = 256;
 constexpr std::size_t TexturePixelBudget = 64ULL * 1024ULL * 1024ULL;
 constexpr std::size_t TextureByteBudget = 256ULL * 1024ULL * 1024ULL;
 constexpr std::uint64_t PostFXMaxTargetBytes = 512ULL * 1024 * 1024;
+constexpr std::size_t kInitialSkinPaletteBytes = 64ULL * 1024ULL;
+constexpr std::size_t kMaxSkinPaletteBufferBytes = 16ULL * 1024ULL * 1024ULL;
+constexpr std::size_t kNonSkinnedCursorSlot =
+    std::numeric_limits<std::size_t>::max();
 
 struct alignas(16) CopyUniform {
   SceneGpuMatrix3D correction;
@@ -63,8 +74,107 @@ QMatrix4x4 matrix(const schema::NativeGameTransform &t) {
   return m;
 }
 
-QMatrix4x4 matrix(const Matrix4 &value) {
-  return QMatrix4x4(value.data()).transposed();
+QMatrix4x4 matrixFromAffine(const Affine3x4 &a) {
+  return QMatrix4x4(a.m[0], a.m[1], a.m[2], a.m[3], a.m[4], a.m[5], a.m[6],
+                    a.m[7], a.m[8], a.m[9], a.m[10], a.m[11], 0.0F, 0.0F, 0.0F,
+                    1.0F);
+}
+
+std::vector<QMatrix4x4> computeRestWorldMatrices(const PreparedModel &model) {
+  const std::size_t n = model.nodes.size();
+  std::vector<int> parents(n, -1);
+  for (std::size_t i = 0; i < n; ++i) {
+    for (const int child : model.nodes[i].children) {
+      if (child >= 0 && static_cast<std::size_t>(child) < n &&
+          parents[static_cast<std::size_t>(child)] < 0) {
+        parents[static_cast<std::size_t>(child)] = static_cast<int>(i);
+      }
+    }
+  }
+  std::vector<int> topo;
+  topo.reserve(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    if (parents[i] < 0) {
+      topo.push_back(static_cast<int>(i));
+    }
+  }
+  for (std::size_t q = 0; q < topo.size(); ++q) {
+    const int idx = topo[q];
+    for (const int child :
+         model.nodes[static_cast<std::size_t>(idx)].children) {
+      if (child >= 0 && static_cast<std::size_t>(child) < n &&
+          parents[static_cast<std::size_t>(child)] == idx) {
+        topo.push_back(child);
+      }
+    }
+  }
+  std::vector<Affine3x4> world(n, affineIdentity());
+  for (const int idx : topo) {
+    const auto i = static_cast<std::size_t>(idx);
+    const Affine3x4 local = affineFromMatrix4(model.nodes[i].local);
+    const int parent = parents[i];
+    world[i] = parent < 0
+                   ? local
+                   : multiplyAffine(world[static_cast<std::size_t>(parent)],
+                                    local);
+  }
+  std::vector<QMatrix4x4> out(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    out[i] = matrixFromAffine(world[i]);
+  }
+  return out;
+}
+
+SceneVertex3D skinVertexCpuFallback(const ModelVertex &v,
+                                    std::span<const Affine3x4> palette) {
+  std::array<float, 12> blended{};
+  float weightSum = 0.0F;
+  const std::size_t maxJoint = palette.empty() ? 0 : (palette.size() - 1);
+  for (int j = 0; j < 4; ++j) {
+    const float w = v.weights[j];
+    if (!std::isfinite(w) || w <= 0.0F) {
+      continue;
+    }
+    const auto &jm = palette[std::min<std::size_t>(v.joints[j], maxJoint)].m;
+    for (std::size_t k = 0; k < 12; ++k) {
+      blended[k] += jm[k] * w;
+    }
+    weightSum += w;
+  }
+  QVector3D position(v.position[0], v.position[1], v.position[2]);
+  QVector3D normal(v.normal[0], v.normal[1], v.normal[2]);
+  if (weightSum > 1e-6F) {
+    const float px = v.position[0];
+    const float py = v.position[1];
+    const float pz = v.position[2];
+    position = QVector3D(
+        blended[0] * px + blended[1] * py + blended[2] * pz + blended[3],
+        blended[4] * px + blended[5] * py + blended[6] * pz + blended[7],
+        blended[8] * px + blended[9] * py + blended[10] * pz + blended[11]);
+    const QVector3D c0(blended[0], blended[4], blended[8]);
+    const QVector3D c1(blended[1], blended[5], blended[9]);
+    const QVector3D c2(blended[2], blended[6], blended[10]);
+    const QVector3D cof0 = QVector3D::crossProduct(c1, c2);
+    const QVector3D cof1 = QVector3D::crossProduct(c2, c0);
+    const QVector3D cof2 = QVector3D::crossProduct(c0, c1);
+    const float det = QVector3D::dotProduct(c0, cof0);
+    QVector3D n = cof0 * v.normal[0] + cof1 * v.normal[1] + cof2 * v.normal[2];
+    if (det < 0.0F) {
+      n = -n;
+    }
+    if (n.lengthSquared() > 1e-20F) {
+      normal = n.normalized();
+    } else {
+      QVector3D fallbackN =
+          c0 * v.normal[0] + c1 * v.normal[1] + c2 * v.normal[2];
+      if (fallbackN.lengthSquared() > 1e-20F) {
+        normal = fallbackN.normalized();
+      }
+    }
+  }
+  return {position.x(), position.y(), position.z(), normal.x(),
+          normal.y(),   normal.z(),   v.uv[0],      v.uv[1],
+          v.color[0],   v.color[1],   v.color[2],   v.color[3]};
 }
 
 QImage decodeImage(const ModelImage &source) {
@@ -332,7 +442,12 @@ struct Scene3D::State {
   std::unique_ptr<QRhiBuffer> sceneBuffer;
   std::unique_ptr<QRhiBuffer> materialBuffer;
   std::unique_ptr<QRhiBuffer> copyBuffer;
+  std::unique_ptr<QRhiBuffer> skinPaletteBuffer;
   int materialStride = 0;
+  std::size_t skinPaletteCapacity = 0;
+  std::size_t skinPaletteUsedBytes = 0;
+  std::size_t lastSkinnedDrawCount = 0;
+  std::size_t lastSkinnedSkeletonCount = 0;
   std::unique_ptr<QRhiTexture> dfg;
   std::unique_ptr<QRhiTexture> hud;
   std::unique_ptr<QRhiSampler> clampSampler;
@@ -388,6 +503,18 @@ struct Scene3D::State {
 
   std::vector<SceneDraw3D> draws;
   std::vector<std::string> entityIdTable;
+
+  // Render-thread-only skeletal animation evaluation state (R13 GPU skinning).
+  // animationPool is declared after workspaces and cursors so worker threads
+  // join before any scratch or cursor storage is destroyed.
+  std::vector<AnimationWorkspace> animationWorkspaces;
+  std::map<std::pair<std::string, std::size_t>, AnimationCursorState>
+      animationCursors;
+  std::map<const PreparedModel *, std::vector<QMatrix4x4>> restWorldCache;
+  std::vector<AnimationEvalRequest> animationRequestsScratch;
+  std::vector<Affine3x4> skinPaletteScratch;
+  std::vector<std::uint8_t> skinPaletteUploadScratch;
+  std::unique_ptr<WorkerPool> animationPool;
 
   void texture(const std::string &id, const QImage &source, bool srgb,
                QRhiResourceUpdateBatch *update) {
@@ -558,6 +685,106 @@ struct Scene3D::State {
     return meshes.emplace(id, std::move(result)).first->second;
   }
 
+  SceneMesh3D &skinnedMesh(const std::string &id,
+                           const std::vector<SceneVertex3D> &vertices,
+                           const std::vector<SceneSkinVertex3D> &skinWeights,
+                           const std::vector<std::uint32_t> &indices,
+                           QRhiResourceUpdateBatch *update) {
+    auto found = meshes.find(id);
+    if (found != meshes.end()) {
+      return found->second;
+    }
+    const std::size_t bytes = vertices.size() * sizeof(SceneVertex3D) +
+                              skinWeights.size() * sizeof(SceneSkinVertex3D) +
+                              indices.size() * sizeof(std::uint32_t);
+    if (vertices.empty() || skinWeights.size() != vertices.size() ||
+        bytes > MeshByteBudget) {
+      throw Error("resource_limit", "Scene GPU mesh cache budget exceeded");
+    }
+    while (bytes > MeshByteBudget - meshBytes) {
+      if (!evictOldestUnusedDynamicMesh()) {
+        break;
+      }
+    }
+    if (bytes > MeshByteBudget - meshBytes) {
+      throw Error("resource_limit", "Scene GPU mesh cache budget exceeded");
+    }
+    SceneMesh3D result;
+    result.vertexCount = static_cast<int>(vertices.size());
+    result.indexCount = static_cast<int>(indices.size());
+    result.vertices.reset(rhi->newBuffer(
+        QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
+        static_cast<int>(vertices.size() * sizeof(SceneVertex3D))));
+    result.skinWeights.reset(rhi->newBuffer(
+        QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
+        static_cast<int>(skinWeights.size() * sizeof(SceneSkinVertex3D))));
+    if (!result.vertices->create() || !result.skinWeights->create()) {
+      throw Error("render", "Scene skinned vertex buffer allocation failed");
+    }
+    update->uploadStaticBuffer(result.vertices.get(), vertices.data());
+    update->uploadStaticBuffer(result.skinWeights.get(), skinWeights.data());
+    if (!indices.empty()) {
+      result.indices.reset(rhi->newBuffer(
+          QRhiBuffer::Immutable, QRhiBuffer::IndexBuffer,
+          static_cast<int>(indices.size() * sizeof(std::uint32_t))));
+      if (!result.indices->create()) {
+        throw Error("render", "Scene index buffer allocation failed");
+      }
+      update->uploadStaticBuffer(result.indices.get(), indices.data());
+    }
+    QVector3D minimum(vertices.front().x, vertices.front().y,
+                      vertices.front().z);
+    QVector3D maximum = minimum;
+    for (const auto &v : vertices) {
+      minimum.setX(std::min(minimum.x(), v.x));
+      minimum.setY(std::min(minimum.y(), v.y));
+      minimum.setZ(std::min(minimum.z(), v.z));
+      maximum.setX(std::max(maximum.x(), v.x));
+      maximum.setY(std::max(maximum.y(), v.y));
+      maximum.setZ(std::max(maximum.z(), v.z));
+    }
+    result.center = (minimum + maximum) / 2;
+    result.bytes = bytes;
+    meshBytes += bytes;
+    return meshes.emplace(id, std::move(result)).first->second;
+  }
+
+  void ensureSkinPaletteBuffer(std::size_t requiredBytes) {
+    if (skinPaletteBuffer && skinPaletteCapacity >= requiredBytes) {
+      return;
+    }
+    if (requiredBytes > kMaxSkinPaletteBufferBytes) {
+      throw Error("resource_limit",
+                  "Scene GPU skin palette buffer budget exceeded");
+    }
+    const std::size_t grown =
+        std::max(requiredBytes,
+                 std::max(kInitialSkinPaletteBytes, skinPaletteCapacity * 2));
+    const std::size_t newCapacity = std::min(kMaxSkinPaletteBufferBytes, grown);
+    const bool replacing = skinPaletteBuffer != nullptr;
+    skinPaletteBuffer.reset(rhi->newBuffer(QRhiBuffer::Dynamic,
+                                           QRhiBuffer::UniformBuffer,
+                                           static_cast<int>(newCapacity)));
+    if (!skinPaletteBuffer->create()) {
+      throw Error("render", "Scene skin palette buffer allocation failed");
+    }
+    skinPaletteCapacity = newCapacity;
+    if (replacing) {
+      forwardPass.invalidatePipelinesAndBindings();
+      shadowPass.invalidateBindings();
+      prepass.invalidateBindings();
+    }
+  }
+
+  const std::vector<QMatrix4x4> &restNodeWorlds(const PreparedModel &model) {
+    if (auto found = restWorldCache.find(&model);
+        found != restWorldCache.end()) {
+      return found->second;
+    }
+    return restWorldCache.emplace(&model, computeRestWorldMatrices(model))
+        .first->second;
+  }
+
   SceneMesh3D &dynamicMesh(const std::string &key,
                            const std::vector<SceneVertex3D> &vertices,
                            const std::vector<std::uint32_t> &indices,
@@ -651,6 +878,9 @@ struct Scene3D::State {
         !copyBuffer->create()) {
       throw Error("render", "Scene uniform buffer allocation failed");
     }
+    ensureSkinPaletteBuffer(kInitialSkinPaletteBytes);
+    animationPool = std::make_unique<WorkerPool>();
+    animationWorkspaces.resize(animationPool->workerCount());
     clampSampler.reset(rhi->newSampler(
         QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::None,
         QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
@@ -707,6 +937,8 @@ struct Scene3D::State {
       models = newModels;
       images = newImages;
       decals.clear();
+      restWorldCache.clear();
+      animationCursors.clear();
     }
     const std::string activeSceneId =
         frame.sceneId.empty() ? document.initialSceneId : frame.sceneId;
@@ -714,6 +946,7 @@ struct Scene3D::State {
                                   frame.generation};
     if (!dynamicCacheScope.has_value() || *dynamicCacheScope != scope) {
       clearDynamicMeshes();
+      animationCursors.clear();
       dynamicCacheScope = scope;
     }
     ++frameIndex;
@@ -761,9 +994,9 @@ struct Scene3D::State {
   void appendDraw(SceneMesh3D &gpuMesh, MaterialUniform3D matUniform,
                   const ModelMaterial &source, const std::string &asset,
                   const QMatrix4x4 &view, QRhiResourceUpdateBatch *update,
-                  bool cast, bool decal = false,
-                  std::string entityId = {},
-                  std::uint32_t entityPickId = 0) {
+                  bool cast, bool decal = false, std::string entityId = {},
+                  std::uint32_t entityPickId = 0, bool skinned = false,
+                  quint32 skinPaletteOffset = 0) {
     if (draws.size() >= static_cast<std::size_t>(kMaxSceneDraws)) {
       throw Error("resource_limit", "Scene draw budget exceeded");
     }
@@ -776,6 +1009,8 @@ struct Scene3D::State {
     draw.decal = decal;
     draw.depthWrite = source.alphaMode != "BLEND" && !decal;
     draw.mirrored = draw.material.model.matrix().determinant() < 0;
+    draw.skinned = skinned;
+    draw.skinPaletteOffset = skinPaletteOffset;
     draw.base = "white";
     draw.normal = "normal";
     draw.metallicRoughness = "white";
@@ -826,10 +1061,132 @@ struct Scene3D::State {
     draws.clear();
     entityIdTable.clear();
     entityIdTable.emplace_back(); // 0 = background / sky
+    lastSkinnedDrawCount = 0;
+    lastSkinnedSkeletonCount = 0;
+    skinPaletteUsedBytes = 0;
     std::size_t renderedEntityCount = 0;
 
-    for (const auto *entry : orderedEntities) {
-      const auto &entity = *entry;
+    struct SkinSlotInfo {
+      std::size_t paletteOffset = 0;
+      std::size_t jointCount = 0;
+      quint32 gpuByteOffset = 0;
+      bool gpuSkinned = false;
+    };
+    struct PreparedModelEntry {
+      const PreparedModel *model = nullptr;
+      std::vector<bool> selectedNodes;
+    };
+
+    std::vector<PreparedModelEntry> modelEntries(orderedEntities.size());
+    std::map<std::pair<std::string, std::size_t>, SkinSlotInfo> skinSlots;
+    animationRequestsScratch.clear();
+    std::size_t totalScratchJoints = 0;
+    std::size_t alignedSkinOffset = 0;
+
+    // Pass 1: validate prepared models and collect all visible skinning jobs
+    // for a single parallel AnimationSystem::evaluateBatch() dispatch.
+    for (std::size_t entityIdx = 0; entityIdx < orderedEntities.size();
+         ++entityIdx) {
+      const auto &entity = *orderedEntities[entityIdx];
+      if (!entity.visual.has_value()) {
+        continue;
+      }
+      const auto *vis =
+          std::get_if<schema::NativeFrameEntity3DVisualModel>(&*entity.visual);
+      if (!vis) {
+        continue;
+      }
+      const auto &id = vis->assetId;
+      if (!models || !models->contains(id)) {
+        throw Error("asset", "Scene model is not prepared: " + id);
+      }
+      const auto &model = *models->at(id);
+      auto &entry = modelEntries[entityIdx];
+      entry.model = &model;
+      entry.selectedNodes = selectedModelNodes(model);
+
+      const auto animationIndex = static_cast<std::size_t>(
+          std::max<int64_t>(0, vis->animation.value_or(0)));
+      const double animationTime =
+          vis->animationTime.value_or(static_cast<double>(frame.tick) / 60.0);
+      const bool animationLoop = vis->animationLoop.value_or(true);
+
+      for (std::size_t nodeIndex = 0; nodeIndex < model.nodes.size();
+           ++nodeIndex) {
+        const auto &node = model.nodes[nodeIndex];
+        if (!entry.selectedNodes[nodeIndex] || node.mesh < 0 || node.skin < 0) {
+          continue;
+        }
+        const auto skinIndex = static_cast<std::size_t>(node.skin);
+        if (skinIndex >= model.skins.size() ||
+            model.skins[skinIndex].joints.empty()) {
+          continue;
+        }
+        const auto slotKey = std::make_pair(entity.id, skinIndex);
+        if (skinSlots.contains(slotKey)) {
+          continue;
+        }
+        const std::size_t jointCount = model.skins[skinIndex].joints.size();
+        const bool gpuSkinned = jointCount <= kMaxGpuJoints;
+        SkinSlotInfo info;
+        info.paletteOffset = totalScratchJoints;
+        info.jointCount = jointCount;
+        info.gpuSkinned = gpuSkinned;
+        if (gpuSkinned) {
+          info.gpuByteOffset = static_cast<quint32>(alignedSkinOffset);
+          const int slotBytes =
+              static_cast<int>(jointCount * sizeof(Affine3x4));
+          alignedSkinOffset +=
+              static_cast<std::size_t>(rhi->ubufAligned(slotBytes));
+        }
+        totalScratchJoints += jointCount;
+        skinSlots.emplace(slotKey, info);
+
+        auto &cursor = animationCursors[slotKey];
+        AnimationEvalRequest req;
+        req.model = &model;
+        req.skinIndex = skinIndex;
+        req.clipIndex = animationIndex;
+        req.time = animationTime;
+        req.loop = animationLoop;
+        req.cursor = &cursor;
+        req.paletteOffset = info.paletteOffset;
+        req.paletteCount = jointCount;
+        req.visible = true;
+        animationRequestsScratch.push_back(req);
+      }
+    }
+
+    if (!animationRequestsScratch.empty()) {
+      skinPaletteScratch.resize(totalScratchJoints);
+      const auto batchResult = AnimationSystem::evaluateBatch(
+          animationRequestsScratch, skinPaletteScratch, animationWorkspaces,
+          animationPool.get());
+      lastSkinnedSkeletonCount = batchResult.evaluated;
+
+      if (alignedSkinOffset > 0) {
+        ensureSkinPaletteBuffer(alignedSkinOffset + kSkinPaletteBlockBytes);
+        skinPaletteUploadScratch.resize(alignedSkinOffset);
+        for (const auto &[key, slot] : skinSlots) {
+          if (!slot.gpuSkinned) {
+            continue;
+          }
+          std::memcpy(skinPaletteUploadScratch.data() + slot.gpuByteOffset,
+                      skinPaletteScratch.data() + slot.paletteOffset,
+                      slot.jointCount * sizeof(Affine3x4));
+        }
+        update->updateDynamicBuffer(skinPaletteBuffer.get(), 0,
+                                    static_cast<int>(alignedSkinOffset),
+                                    skinPaletteUploadScratch.data());
+        skinPaletteUsedBytes = alignedSkinOffset;
+      }
+    }
+
+    // Pass 2: emit draws referencing immutable vertex buffers and GPU palette
+    // offsets.
+    for (std::size_t entityIdx = 0; entityIdx < orderedEntities.size();
+         ++entityIdx) {
+      const auto &entity = *orderedEntities[entityIdx];
       if (!entity.visual.has_value()) {
         continue;
       }
@@ -855,34 +1212,66 @@ struct Scene3D::State {
                      std::get_if<schema::NativeFrameEntity3DVisualModel>(
                          &*entity.visual)) {
         const auto &id = vis->assetId;
-        if (!models || !models->contains(id)) {
-          throw Error("asset", "Scene model is not prepared: " + id);
-        }
-        const auto &model = *models->at(id);
+        const auto &entry = modelEntries[entityIdx];
+        const auto &model = *entry.model;
         const auto animationIndex = static_cast<std::size_t>(
             std::max<int64_t>(0, vis->animation.value_or(0)));
         const double animationTime =
             vis->animationTime.value_or(static_cast<double>(frame.tick) / 60.0);
         const bool animationLoop = vis->animationLoop.value_or(true);
-        const auto pose =
-            sampleModel(model, animationIndex, animationTime, animationLoop);
-        const auto selectedNodes = selectedModelNodes(model);
+        const bool hasActiveAnimation =
+            animationIndex < model.animations.size();
+        const std::vector<QMatrix4x4> *restWorlds =
+            hasActiveAnimation ? nullptr : &restNodeWorlds(model);
+
         std::uint32_t pickId = 0;
         bool drewAny = false;
         for (std::size_t nodeIndex = 0; nodeIndex < model.nodes.size();
              ++nodeIndex) {
           const auto &node = model.nodes[nodeIndex];
-          if (!selectedNodes[nodeIndex] || node.mesh < 0) {
+          if (!entry.selectedNodes[nodeIndex] || node.mesh < 0) {
             continue;
           }
-          const auto nodeMatrix = matrix(pose.world.at(nodeIndex));
+          const bool hasValidSkin =
+              node.skin >= 0 &&
+              static_cast<std::size_t>(node.skin) < model.skins.size() &&
+              !model.skins[static_cast<std::size_t>(node.skin)].joints.empty();
+
+          QMatrix4x4 drawModelMatrix = transform;
+          if (!hasValidSkin) {
+            QMatrix4x4 nodeMatrix;
+            if (hasActiveAnimation) {
+              if (animationWorkspaces.empty()) {
+                animationWorkspaces.resize(1);
+              }
+              auto &cursor = animationCursors[std::make_pair(
+                  entity.id, kNonSkinnedCursorSlot)];
+              AnimationEvalRequest nodeReq;
+              nodeReq.model = &model;
+              nodeReq.clipIndex = animationIndex;
+              nodeReq.time = animationTime;
+              nodeReq.loop = animationLoop;
+              nodeReq.cursor = &cursor;
+              const Affine3x4 worldAffine = AnimationSystem::evaluateJointWorld(
+                  model, nodeReq, static_cast<int>(nodeIndex),
+                  animationWorkspaces[0]);
+              nodeMatrix = matrixFromAffine(worldAffine);
+            } else {
+              nodeMatrix = restWorlds->at(nodeIndex);
+            }
+            drawModelMatrix = transform * nodeMatrix;
+          }
+
           const auto &primitives = model.meshes.at(node.mesh);
           for (std::size_t i = 0; i < primitives.size(); ++i) {
             const auto &source = primitives[i];
-            const auto key =
-                id + ":" + std::to_string(node.mesh) + ":" + std::to_string(i);
             SceneMesh3D *gpu = nullptr;
-            if (node.skin < 0) {
+            bool isGpuSkinned = false;
+            quint32 skinPaletteOffset = 0;
+
+            if (!hasValidSkin) {
+              const auto key = id + ":" + std::to_string(node.mesh) + ":" +
+                               std::to_string(i);
               if (meshes.contains(key)) {
                 gpu = &meshes.at(key);
               } else {
@@ -897,35 +1286,64 @@ struct Scene3D::State {
                 gpu = &mesh(key, vertices, source.indices, update);
               }
             } else {
-              std::vector<SceneVertex3D> vertices;
-              vertices.reserve(source.vertices.size());
-              for (const auto &v : source.vertices) {
-                QVector3D position, normal;
-                const QVector3D original(v.position[0], v.position[1],
-                                         v.position[2]);
-                const QVector3D originalNormal(v.normal[0], v.normal[1],
-                                               v.normal[2]);
-                for (int joint = 0; joint < 4; ++joint) {
-                  if (v.weights[joint] <= 0) {
-                    continue;
+              const auto skinIndex = static_cast<std::size_t>(node.skin);
+              const auto &slot =
+                  skinSlots.at(std::make_pair(entity.id, skinIndex));
+              if (slot.gpuSkinned) {
+                isGpuSkinned = true;
+                skinPaletteOffset = slot.gpuByteOffset;
+                const auto key = "skinned:" + id + ":" +
+                                 std::to_string(node.mesh) + ":" +
+                                 std::to_string(i) + ":" +
+                                 std::to_string(skinIndex);
+                if (meshes.contains(key)) {
+                  gpu = &meshes.at(key);
+                } else {
+                  const std::size_t maxJoint = slot.jointCount - 1;
+                  std::vector<SceneVertex3D> vertices;
+                  std::vector<SceneSkinVertex3D> skinWeights;
+                  vertices.reserve(source.vertices.size());
+                  skinWeights.reserve(source.vertices.size());
+                  for (const auto &v : source.vertices) {
+                    vertices.push_back({v.position[0], v.position[1],
+                                        v.position[2], v.normal[0], v.normal[1],
+                                        v.normal[2], v.uv[0], v.uv[1],
+                                        v.color[0], v.color[1], v.color[2],
+                                        v.color[3]});
+                    std::array<float, 4> jIdx{};
+                    std::array<float, 4> jWeight{};
+                    for (int k = 0; k < 4; ++k) {
+                      const float w =
+                          (std::isfinite(v.weights[k]) && v.weights[k] > 0.0F)
+                              ? v.weights[k]
+                              : 0.0F;
+                      jWeight[k] = w;
+                      jIdx[k] = w > 0.0F
+                                    ? static_cast<float>(std::min<std::size_t>(
+                                          v.joints[k], maxJoint))
+                                    : 0.0F;
+                    }
+                    skinWeights.push_back({jIdx[0], jIdx[1], jIdx[2], jIdx[3],
+                                           jWeight[0], jWeight[1], jWeight[2],
+                                           jWeight[3]});
                   }
-                  const auto jointTransform =
-                      matrix(pose.joints.at(node.skin).at(v.joints[joint]));
-                  position += jointTransform.map(original) * v.weights[joint];
-                  normal += jointTransform.inverted().transposed().mapVector(
-                                originalNormal) *
-                            v.weights[joint];
+                  gpu = &skinnedMesh(key, vertices, skinWeights, source.indices,
+                                     update);
                 }
-                normal.normalize();
-                vertices.push_back({position.x(), position.y(), position.z(),
-                                    normal.x(), normal.y(), normal.z(), v.uv[0],
-                                    v.uv[1], v.color[0], v.color[1], v.color[2],
-                                    v.color[3]});
+              } else {
+                const std::span<const Affine3x4> palette(
+                    skinPaletteScratch.data() + slot.paletteOffset,
+                    slot.jointCount);
+                std::vector<SceneVertex3D> vertices;
+                vertices.reserve(source.vertices.size());
+                for (const auto &v : source.vertices) {
+                  vertices.push_back(skinVertexCpuFallback(v, palette));
+                }
+                gpu = &dynamicMesh("dynamic:skin:" + entity.id + ":" +
+                                       std::to_string(nodeIndex) + ":" +
+                                       std::to_string(i),
+                                   vertices, source.indices, update);
               }
-              gpu = &dynamicMesh("dynamic:skin:" + entity.id + ":" +
-                                     std::to_string(nodeIndex) + ":" +
-                                     std::to_string(i),
-                                 vertices, source.indices, update);
             }
             if (pickId == 0) {
               pickId = static_cast<std::uint32_t>(entityIdTable.size());
@@ -937,11 +1355,14 @@ struct Scene3D::State {
             }
             appendDraw(*gpu,
                        ForwardPbrPass3D::buildMaterialUniform(
-                           mat,
-                           node.skin >= 0 ? transform : transform * nodeMatrix,
+                           mat, drawModelMatrix,
                            vis->receiveShadow.value_or(true)),
                        mat, id, view, update, vis->castShadow.value_or(true),
-                       false, entity.id, pickId);
+                       false, entity.id, pickId, isGpuSkinned,
+                       skinPaletteOffset);
+            if (isGpuSkinned) {
+              ++lastSkinnedDrawCount;
+            }
             drewAny = true;
           }
         }
@@ -1090,6 +1511,7 @@ Scene3D::pickEntity(QRhi *rhi, QSize viewportSize,
     prepassInput.cb = cb;
     prepassInput.size = viewportSize;
     prepassInput.viewProjection = viewProjection;
+    prepassInput.skinPaletteBuffer = s.skinPaletteBuffer.get();
     prepassInput.textures = &s.textures;
     prepassInput.samplers = &s.samplers;
     prepassInput.draws = &s.draws;
@@ -1351,6 +1773,7 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
   shadowExecInput.cb = cb;
   shadowExecInput.materialBuffer = s.materialBuffer.get();
   shadowExecInput.materialStride = s.materialStride;
+  shadowExecInput.skinPaletteBuffer = s.skinPaletteBuffer.get();
   shadowExecInput.textures = &s.textures;
   shadowExecInput.samplers = &s.samplers;
   shadowExecInput.draws = &s.draws;
@@ -1362,6 +1785,7 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
     prepassInput.cb = cb;
     prepassInput.size = s.size;
     prepassInput.viewProjection = viewProjection;
+    prepassInput.skinPaletteBuffer = s.skinPaletteBuffer.get();
     prepassInput.textures = &s.textures;
     prepassInput.samplers = &s.samplers;
     prepassInput.draws = &s.draws;
@@ -1380,6 +1804,7 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
   forwardInput.sceneBuffer = s.sceneBuffer.get();
   forwardInput.materialBuffer = s.materialBuffer.get();
   forwardInput.materialStride = s.materialStride;
+  forwardInput.skinPaletteBuffer = s.skinPaletteBuffer.get();
   forwardInput.directionalDepth = s.shadowPass.directionalDepthTexture();
   forwardInput.pointDepth = s.shadowPass.pointDepthTexture();
   forwardInput.skyEnvironment = s.sky.environmentTexture();
@@ -1473,6 +1898,10 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
   setExtra("width", std::to_string(s.size.width()));
   setExtra("height", std::to_string(s.size.height()));
   setExtra("pipeline", "\"linear-hdr-pbr\"");
+  setExtra("gpuSkinning", "true");
+  setExtra("skinnedDraws", std::to_string(s.lastSkinnedDrawCount));
+  setExtra("skinnedSkeletons", std::to_string(s.lastSkinnedSkeletonCount));
+  setExtra("skinPaletteBytes", std::to_string(s.skinPaletteUsedBytes));
   return report;
 }
 

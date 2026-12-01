@@ -86,24 +86,34 @@ struct ShadowPass3D::State {
                             std::to_string(draw.baseSampler.wrapS) + ":" +
                             std::to_string(draw.baseSampler.wrapT) + ":" +
                             std::to_string(draw.baseSampler.minFilter) + ":" +
-                            std::to_string(draw.baseSampler.magFilter);
+                            std::to_string(draw.baseSampler.magFilter) +
+                            (draw.skinned ? ":skin" : "");
     if (shadowBindings.contains(key)) {
       return shadowBindings.at(key).get();
     }
     auto value = std::unique_ptr<QRhiShaderResourceBindings>(
         rhi->newShaderResourceBindings());
-    value->setBindings(
-        {QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
-             1,
-             QRhiShaderResourceBinding::VertexStage |
-                 QRhiShaderResourceBinding::FragmentStage,
-             input.materialBuffer, sizeof(MaterialUniform3D)),
-         QRhiShaderResourceBinding::sampledTexture(
-             2, QRhiShaderResourceBinding::FragmentStage,
-             input.textures->at(draw.base).value.get(),
-             input.samplers->getOrCreate(rhi, draw.baseSampler)),
-         QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
-             8, QRhiShaderResourceBinding::VertexStage, passBuffer.get(), 64)});
+    QVarLengthArray<QRhiShaderResourceBinding, 4> entries{
+        QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
+            1,
+            QRhiShaderResourceBinding::VertexStage |
+                QRhiShaderResourceBinding::FragmentStage,
+            input.materialBuffer, sizeof(MaterialUniform3D)),
+        QRhiShaderResourceBinding::sampledTexture(
+            2, QRhiShaderResourceBinding::FragmentStage,
+            input.textures->at(draw.base).value.get(),
+            input.samplers->getOrCreate(rhi, draw.baseSampler)),
+        QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
+            8, QRhiShaderResourceBinding::VertexStage, passBuffer.get(), 64)};
+    if (draw.skinned) {
+      if (!input.skinPaletteBuffer) {
+        throw Error("render", "Shadow pass skinned draw missing skin palette");
+      }
+      entries.append(QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
+          kSkinPaletteBinding, QRhiShaderResourceBinding::VertexStage,
+          input.skinPaletteBuffer, static_cast<int>(kSkinPaletteBlockBytes)));
+    }
+    value->setBindings(entries.cbegin(), entries.cend());
     if (!value->create()) {
       throw Error("render", "Scene shadow bindings creation failed");
     }
@@ -113,7 +123,8 @@ struct ShadowPass3D::State {
   QRhiGraphicsPipeline *shadowPipeline(const ShadowPassExecuteInput3D &input,
                                        const SceneDraw3D &draw) {
     const std::uint32_t key =
-        (draw.material.flags[2] > .5F ? 1U : 0U) | (draw.mirrored ? 2U : 0U);
+        (draw.material.flags[2] > .5F ? 1U : 0U) | (draw.mirrored ? 2U : 0U) |
+        (draw.skinned ? 4U : 0U);
     if (shadowPipelines.contains(key)) {
       return shadowPipelines.at(key).get();
     }
@@ -128,15 +139,28 @@ struct ShadowPass3D::State {
                                       : QRhiGraphicsPipeline::CCW);
     value->setShaderStages(
         {{QRhiShaderStage::Vertex,
-          loadSceneShader(":/game/shaders/pbr_shadow.vert.qsb")},
+          loadSceneShader(draw.skinned
+                              ? ":/game/shaders/pbr_shadow_skinned.vert.qsb"
+                              : ":/game/shaders/pbr_shadow.vert.qsb")},
          {QRhiShaderStage::Fragment,
           loadSceneShader(":/game/shaders/pbr_shadow.frag.qsb")}});
     QRhiVertexInputLayout layout;
-    layout.setBindings({{sizeof(SceneVertex3D)}});
-    layout.setAttributes(
-        {{0, 0, QRhiVertexInputAttribute::Float3, 0},
-         {0, 2, QRhiVertexInputAttribute::Float2, 6 * sizeof(float)},
-         {0, 3, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)}});
+    if (draw.skinned) {
+      layout.setBindings(
+          {{sizeof(SceneVertex3D)}, {sizeof(SceneSkinVertex3D)}});
+      layout.setAttributes(
+          {{0, 0, QRhiVertexInputAttribute::Float3, 0},
+           {0, 2, QRhiVertexInputAttribute::Float2, 6 * sizeof(float)},
+           {0, 3, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)},
+           {1, 4, QRhiVertexInputAttribute::Float4, 0},
+           {1, 5, QRhiVertexInputAttribute::Float4, 4 * sizeof(float)}});
+    } else {
+      layout.setBindings({{sizeof(SceneVertex3D)}});
+      layout.setAttributes(
+          {{0, 0, QRhiVertexInputAttribute::Float3, 0},
+           {0, 2, QRhiVertexInputAttribute::Float2, 6 * sizeof(float)},
+           {0, 3, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)}});
+    }
     value->setVertexInputLayout(layout);
     value->setShaderResourceBindings(shadowBinding(input, draw));
     value->setRenderPassDescriptor(shadowPass.get());
@@ -408,14 +432,29 @@ ShadowPassStats3D ShadowPass3D::execute(const ShadowPassExecuteInput3D &input,
         input.cb->setGraphicsPipeline(s.shadowPipeline(input, draw));
         input.cb->setViewport(
             {0, 0, float(dimensions.width()), float(dimensions.height())});
-        const QRhiCommandBuffer::DynamicOffset offsets[] = {
-            {1, quint32(draw.uniform * input.materialStride)},
-            {8, quint32(target.uniform * s.passStride)}};
-        input.cb->setShaderResources(s.shadowBinding(input, draw), 2, offsets);
-        const QRhiCommandBuffer::VertexInput vertexInput(
-            draw.mesh->vertices.get(), 0);
-        input.cb->setVertexInput(0, 1, &vertexInput, draw.mesh->indices.get(),
-                                 0, QRhiCommandBuffer::IndexUInt32);
+        if (draw.skinned) {
+          const QRhiCommandBuffer::DynamicOffset offsets[] = {
+              {1, quint32(draw.uniform * input.materialStride)},
+              {8, quint32(target.uniform * s.passStride)},
+              {kSkinPaletteBinding, draw.skinPaletteOffset}};
+          input.cb->setShaderResources(s.shadowBinding(input, draw), 3,
+                                       offsets);
+          const QRhiCommandBuffer::VertexInput vertexInputs[] = {
+              {draw.mesh->vertices.get(), 0},
+              {draw.mesh->skinWeights.get(), 0}};
+          input.cb->setVertexInput(0, 2, vertexInputs, draw.mesh->indices.get(),
+                                   0, QRhiCommandBuffer::IndexUInt32);
+        } else {
+          const QRhiCommandBuffer::DynamicOffset offsets[] = {
+              {1, quint32(draw.uniform * input.materialStride)},
+              {8, quint32(target.uniform * s.passStride)}};
+          input.cb->setShaderResources(s.shadowBinding(input, draw), 2,
+                                       offsets);
+          const QRhiCommandBuffer::VertexInput vertexInput(
+              draw.mesh->vertices.get(), 0);
+          input.cb->setVertexInput(0, 1, &vertexInput, draw.mesh->indices.get(),
+                                   0, QRhiCommandBuffer::IndexUInt32);
+        }
         if (draw.mesh->indexCount) {
           input.cb->drawIndexed(draw.mesh->indexCount);
         } else {
