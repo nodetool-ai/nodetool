@@ -144,6 +144,19 @@ Json encodeTransactionResult(const DocumentTransactionResult &txResult) {
               {"inverseOperations",
                encodeOperations(txResult.inverseOperations)}};
 }
+bool hasValidProtocolVersion(const Json &request) noexcept {
+  const auto it = request.find("protocolVersion");
+  if (it == request.end()) {
+    return false;
+  }
+  if (it->is_number_unsigned()) {
+    return it->get<std::uint64_t>() == 1;
+  }
+  if (it->is_number_integer()) {
+    return it->get<std::int64_t>() == 1;
+  }
+  return false;
+}
 } // namespace
 
 // Thread affinity: single service/worker thread only (not thread-safe).
@@ -158,7 +171,7 @@ public:
   Json dispatch(const Json &request) {
     const auto requestId = request.value("requestId", std::string{});
     if (requestId.empty() || requestId.size() > 128 ||
-        request.value("protocolVersion", 0) != 1) {
+        !hasValidProtocolVersion(request)) {
       throw Error("protocol_error",
                   "Expected protocolVersion 1 and bounded requestId");
     }

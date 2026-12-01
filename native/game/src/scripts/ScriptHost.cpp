@@ -228,6 +228,7 @@ private:
     X(jump) \
     X(jumpSpeed) \
     X(kind) \
+    X(lateUpdate) \
     X(layer) \
     X(left) \
     X(length) \
@@ -1618,6 +1619,8 @@ JSValue marshalScriptCall(
         if (JS_IsException(life.get())) { return life.release(); }
         if (call.lifecycle.destroy) {
             if (!defineProp(ctx, life.get(), atoms.destroy, JS_TRUE, false)) { return JS_EXCEPTION; }
+        } else if (call.lifecycle.lateUpdate) {
+            if (!defineProp(ctx, life.get(), atoms.lateUpdate, JS_TRUE, false)) { return JS_EXCEPTION; }
         } else {
             if (call.lifecycle.start && !defineProp(ctx, life.get(), atoms.start, JS_TRUE, false)) { return JS_EXCEPTION; }
             if (call.lifecycle.started && !defineProp(ctx, life.get(), atoms.started, JS_TRUE, false)) { return JS_EXCEPTION; }
@@ -3656,7 +3659,7 @@ const char* const HARNESS = R"JS(
      try {
        const behavior = factory();
        if(!behavior || (typeof behavior!=='object'&&typeof behavior!=='function')) throw Error('Behavior must be a function or lifecycle object');
-       for(const name of ['onStart','onSceneEnter','onTriggerEnter','onTriggerExit','onContact','onEvent','onFixedUpdate','onUpdate','onDestroy']) {
+       for(const name of ['onStart','onSceneEnter','onTriggerEnter','onTriggerExit','onContact','onEvent','onFixedUpdate','onUpdate','onLateUpdate','onDestroy']) {
          if(behavior[name]!==undefined && typeof behavior[name]!=='function') throw Error('Hook '+name+' must be a function');
        }
        return true;
@@ -3697,13 +3700,15 @@ const char* const HARNESS = R"JS(
          accept(fn.call(behavior,arg));
        }
      };
-     for(const name of ['onStart','onSceneEnter','onTriggerEnter','onTriggerExit','onContact','onEvent','onFixedUpdate','onUpdate','onDestroy']) {
+     for(const name of ['onStart','onSceneEnter','onTriggerEnter','onTriggerExit','onContact','onEvent','onFixedUpdate','onUpdate','onLateUpdate','onDestroy']) {
        if(behavior[name]!==undefined && typeof behavior[name]!=='function') throw Error('Hook '+name+' must be a function');
      }
      if(typeof behavior==='function') {
-       if(!life.destroy) { currentHook='update'; accept(behavior(arg)); }
+       if(!life.destroy && !life.lateUpdate) { currentHook='update'; accept(behavior(arg)); }
      } else if(life.destroy) {
        hook('onDestroy');
+     } else if(life.lateUpdate) {
+       hook('onLateUpdate');
      } else {
        if(life.start || (life.started === undefined && tick === 0)) hook('onStart');
        if(life.sceneEnter) hook('onSceneEnter');

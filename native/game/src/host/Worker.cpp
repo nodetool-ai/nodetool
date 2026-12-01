@@ -130,8 +130,14 @@ int main() {
         throw Error("protocol_error", "Request must be an object");
       }
       requestId = request.value("requestId", std::string{});
+      const auto pvIt = request.find("protocolVersion");
+      const bool validProtocolVersion =
+          pvIt != request.end() &&
+          (pvIt->is_number_unsigned()
+               ? pvIt->get<std::uint64_t>() == 1
+               : (pvIt->is_number_integer() && pvIt->get<std::int64_t>() == 1));
       if (requestId.empty() || requestId.size() > 128 ||
-          request.value("protocolVersion", 0) != 1) {
+          !validProtocolVersion) {
         throw Error("protocol_error", "Invalid protocol version or request id");
       }
       if (request.value("operation", std::string{}) == "cancel") {

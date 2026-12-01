@@ -3,9 +3,11 @@
 #include <memory>
 #include <span>
 namespace nodetool::game {
+// Thread affinity: single simulation thread only.
 class PhysicsWorld final : public SpatialWorld {
 public:
-  explicit PhysicsWorld(std::span<const RuntimeEntity3D> entities);
+  explicit PhysicsWorld(std::span<const RuntimeEntity3D> entities,
+                        Vec3 gravity = {0.0, -9.81, 0.0});
   ~PhysicsWorld() override;
   PhysicsWorld(PhysicsWorld &&) noexcept;
   PhysicsWorld &operator=(PhysicsWorld &&) noexcept;

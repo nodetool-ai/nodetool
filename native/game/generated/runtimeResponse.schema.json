@@ -7551,6 +7551,29 @@
                           "type": "string",
                           "pattern": "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$"
                         },
+                        "gravity": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number",
+                              "minimum": -1000,
+                              "maximum": 1000
+                            },
+                            {
+                              "type": "number",
+                              "minimum": -1000,
+                              "maximum": 1000
+                            },
+                            {
+                              "type": "number",
+                              "minimum": -1000,
+                              "maximum": 1000
+                            }
+                          ],
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "items": false
+                        },
                         "scenes": {
                           "minItems": 1,
                           "maxItems": 1024,
@@ -7566,6 +7589,29 @@
                                 "default": "Scene",
                                 "type": "string",
                                 "maxLength": 256
+                              },
+                              "gravity": {
+                                "type": "array",
+                                "prefixItems": [
+                                  {
+                                    "type": "number",
+                                    "minimum": -1000,
+                                    "maximum": 1000
+                                  },
+                                  {
+                                    "type": "number",
+                                    "minimum": -1000,
+                                    "maximum": 1000
+                                  },
+                                  {
+                                    "type": "number",
+                                    "minimum": -1000,
+                                    "maximum": 1000
+                                  }
+                                ],
+                                "minItems": 3,
+                                "maxItems": 3,
+                                "items": false
                               },
                               "environment": {
                                 "type": "object",

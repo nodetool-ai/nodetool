@@ -48,6 +48,7 @@ private:
   struct ScriptSource {
     std::string source;
     std::string digest;
+    bool hasLateUpdate = false;
   };
   struct InternalCheckpoint {
     std::uint64_t tick = 0;
@@ -111,6 +112,7 @@ private:
   bool recordTimings_ = false;
   Json timings_ = Json::object();
   std::map<std::string, ScriptSource> sources_;
+  bool anyScriptHasLateUpdate_ = false;
   std::map<std::string, std::size_t> authoredOrderSeed_;
   std::string authoredOrderSceneId_;
 

@@ -3355,6 +3355,11 @@ NativeGameScene fromJson_NativeGameScene(const nlohmann::json& obj) {
                 out.omittedFields_.reset(NativeGameScene::kOmitted_name);
             }
         }
+        else if (key == "gravity") {
+            if ((val.is_array() && val.size() == 3)) {
+                out.gravity = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
+            }
+        }
         else if (key == "environment") {
             if (val.is_object()) {
                 out.environment = fromJson_NativeGameEnvironment3D(val);
@@ -3382,6 +3387,9 @@ nlohmann::json toJson_NativeGameScene(const NativeGameScene& value) {
     }
     if (!value.omittedFields_.test(NativeGameScene::kOmitted_name)) {
         obj["name"] = nlohmann::json(value.name);
+    }
+    if (value.gravity.has_value()) {
+        obj["gravity"] = [&]() { const auto& tup = (*value.gravity); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
     }
     if (value.environment.has_value()) {
         obj["environment"] = toJson_NativeGameEnvironment3D(*value.environment);
@@ -4623,6 +4631,11 @@ NativeGame3dDocument fromJson_NativeGame3dDocument(const nlohmann::json& obj) {
                 out.omittedFields_.reset(NativeGame3dDocument::kOmitted_initialSceneId);
             }
         }
+        else if (key == "gravity") {
+            if ((val.is_array() && val.size() == 3)) {
+                out.gravity = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
+            }
+        }
         else if (key == "scenes") {
             if (val.is_array()) {
                 out.scenes = [&]() { std::vector<NativeGameScene> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameScene(el)); } return v; }();
@@ -4698,6 +4711,9 @@ nlohmann::json toJson_NativeGame3dDocument(const NativeGame3dDocument& value) {
     }
     if (!value.omittedFields_.test(NativeGame3dDocument::kOmitted_initialSceneId)) {
         obj["initialSceneId"] = nlohmann::json(value.initialSceneId);
+    }
+    if (value.gravity.has_value()) {
+        obj["gravity"] = [&]() { const auto& tup = (*value.gravity); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
     }
     if (!value.omittedFields_.test(NativeGame3dDocument::kOmitted_scenes)) {
         obj["scenes"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.scenes)) { a.push_back(toJson_NativeGameScene(el)); } return a; }();

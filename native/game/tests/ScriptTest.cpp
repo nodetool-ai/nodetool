@@ -258,6 +258,58 @@ void typedScriptHostWorldAndCommands() {
  const ScriptResult res2dDestroy = host.invokeTyped(call2d, world2d);
  require(res2dDestroy.hooks == std::vector<std::string>{"onDestroy"}, "Typed 2D onDestroy isolated");
 
+ // onLateUpdate lifecycle isolation & validation
+ {
+  ScriptCall lateCall = makeCall(
+      "({"
+      "  onStart(i) { i.state.seen = (i.state.seen || []).concat(['start']); after(1, 'alarm'); },"
+      "  alarm(i) { i.state.seen = (i.state.seen || []).concat(['alarm']); },"
+      "  onFixedUpdate(i) { i.state.seen = (i.state.seen || []).concat(['fixed']); },"
+      "  onUpdate(i) { i.state.seen = (i.state.seen || []).concat(['update']); },"
+      "  onLateUpdate(i) { i.state.seen = (i.state.seen || []).concat(['late']); command({kind: 'score', amount: 3}); },"
+      "  onDestroy(i) { i.state.seen = (i.state.seen || []).concat(['destroy']); }"
+      "})",
+      0);
+  lateCall.lifecycle.start = true;
+  const ScriptResult preRes = host.invokeTyped(lateCall, world3d);
+  require(preRes.hooks == std::vector<std::string>{"onStart", "onFixedUpdate", "onUpdate"},
+          "Normal tick skips onLateUpdate");
+
+  lateCall.tick = 1;
+  lateCall.state = preRes.state;
+  lateCall.timers = preRes.timers; // alarm is due at tick 1, must NOT run during lateUpdate
+  lateCall.lifecycle = ScriptLifecycle{};
+  lateCall.lifecycle.lateUpdate = true;
+  const ScriptResult lateRes = host.invokeTyped(lateCall, world3d);
+  require(lateRes.hooks == std::vector<std::string>{"onLateUpdate"},
+          "lateUpdate invokes ONLY onLateUpdate and skips onUpdate/onFixedUpdate/timers");
+  require(Json::parse(lateRes.state.raw).at("seen") == Json::array({"start", "fixed", "update", "late"}),
+          "onLateUpdate preserves and updates behavior state");
+  require(lateRes.timers.size() == 1 && lateRes.timers[0].name == "alarm",
+          "onLateUpdate leaves pending timers untouched");
+  require(lateRes.commands.size() == 1, "onLateUpdate emits commands");
+
+  // Plain function behaviors must not run during lateUpdate
+  ScriptCall fnLate = makeCall("i => ({state: {ran: true}})", 0);
+  fnLate.lifecycle.lateUpdate = true;
+  const ScriptResult fnLateRes = host.invokeTyped(fnLate, world3d);
+  require(fnLateRes.hooks.empty() && fnLateRes.state.raw == "{}",
+          "Plain function behavior does not execute during lateUpdate");
+
+  // Non-function onLateUpdate rejected in both validateSource and invokeTyped
+  bool validateRejected = false;
+  try { host.validateSource("({onLateUpdate: 123})", "bad_late"); }
+  catch (const Error& err) { validateRejected = err.code == "SCRIPT_ERROR"; }
+  require(validateRejected, "validateSource rejects non-function onLateUpdate");
+
+  ScriptCall badLate = makeCall("({onLateUpdate: 'not-a-fn'})", 0);
+  badLate.lifecycle.lateUpdate = true;
+  bool invokeRejected = false;
+  try { host.invokeTyped(badLate, world3d); }
+  catch (const Error& err) { invokeRejected = err.code == "SCRIPT_ERROR"; }
+  require(invokeRejected, "invokeTyped rejects non-function onLateUpdate");
+ }
+
  // Error handling in invokeTyped
  ScriptCall badCmd = call3d;
  badCmd.source = "() => ({commands: [{kind: 'setPosition', position: [1, 2]}]})";

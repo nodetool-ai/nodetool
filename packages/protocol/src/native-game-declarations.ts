@@ -47,7 +47,7 @@ export function nativeGameScriptDeclarations(dimension: "2d" | "3d" = "3d"): str
     "declare function every(ticks: number, name: string): void;",
     "declare function cancelTimer(name: string): void;",
     "declare function log(...values: ReadonlyArray<unknown>): void;",
-    "interface NativeGameHooks { readonly onStart?: NativeGameHook; readonly onSceneEnter?: NativeGameHook; readonly onTriggerEnter?: NativeGameHook; readonly onTriggerExit?: NativeGameHook; readonly onContact?: NativeGameHook; readonly onEvent?: NativeGameHook; readonly onFixedUpdate?: NativeGameHook; readonly onUpdate?: NativeGameHook; readonly onDestroy?: NativeGameHook }",
+    "interface NativeGameHooks { readonly onStart?: NativeGameHook; readonly onSceneEnter?: NativeGameHook; readonly onTriggerEnter?: NativeGameHook; readonly onTriggerExit?: NativeGameHook; readonly onContact?: NativeGameHook; readonly onEvent?: NativeGameHook; readonly onFixedUpdate?: NativeGameHook; readonly onUpdate?: NativeGameHook; readonly onLateUpdate?: NativeGameHook; readonly onDestroy?: NativeGameHook }",
     ""
   ].join("\n");
 }

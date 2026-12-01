@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 namespace nodetool::game {
+// Thread affinity: single simulation thread only.
 class SpatialWorld {
 public:
   virtual ~SpatialWorld() = default;
@@ -23,5 +24,6 @@ std::unique_ptr<SpatialWorld> makeSpatialWorldTyped(
     std::span<const RuntimeEntity> entities,
     bool is2D,
     schema::NativeGame2dVector gravity = {0.0, -9.81},
-    double tickRate = 60.0);
+    double tickRate = 60.0,
+    Vec3 gravity3d = {0.0, -9.81, 0.0});
 } // namespace nodetool::game

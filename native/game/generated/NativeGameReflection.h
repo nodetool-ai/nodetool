@@ -409,9 +409,10 @@ inline constexpr std::array<FieldMeta, 19> kFields_NativeGameEntity = {{
     {"assetIds", "assetIds", FieldKind::Array, "string", false, false, true, "[]", false, 0.0, false, false, 0.0, false, -1, 128, -1, "", std::span<const std::string_view>{}, 5},
     {"behaviors", "behaviors", FieldKind::Array, "NativeGameBehavior", false, false, true, "[]", false, 0.0, false, false, 0.0, false, -1, 128, -1, "", std::span<const std::string_view>{}, 6},
 }};
-inline constexpr std::array<FieldMeta, 5> kFields_NativeGameScene = {{
+inline constexpr std::array<FieldMeta, 6> kFields_NativeGameScene = {{
     {"id", "id", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, 0},
     {"name", "name", FieldKind::String, "string", false, false, true, "\"Scene\"", false, 0.0, false, false, 0.0, false, -1, 256, -1, "", std::span<const std::string_view>{}, 1},
+    {"gravity", "gravity", FieldKind::Tuple, "double", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, 3, "", std::span<const std::string_view>{}, -1},
     {"environment", "environment", FieldKind::Struct, "NativeGameEnvironment3D", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
     {"activeCameraId", "activeCameraId", FieldKind::String, "string", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, -1},
     {"entities", "entities", FieldKind::Array, "NativeGameEntity", false, false, true, "[]", false, 0.0, false, false, 0.0, false, -1, 100000, -1, "", std::span<const std::string_view>{}, 2},
@@ -543,7 +544,7 @@ inline constexpr std::array<FieldMeta, 5> kFields_NativeGameHudWidgetButton = {{
     {"text", "text", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, 256, -1, "", std::span<const std::string_view>{}, 3},
     {"action", "action", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, 4},
 }};
-inline constexpr std::array<FieldMeta, 16> kFields_NativeGame3dDocument = {{
+inline constexpr std::array<FieldMeta, 17> kFields_NativeGame3dDocument = {{
     {"schemaVersion", "schemaVersion", FieldKind::Int, "int64_t", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 0},
     {"engine", "engine", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 1},
     {"dimension", "dimension", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 2},
@@ -551,6 +552,7 @@ inline constexpr std::array<FieldMeta, 16> kFields_NativeGame3dDocument = {{
     {"title", "title", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, 1, 256, -1, "", std::span<const std::string_view>{}, 4},
     {"revision", "revision", FieldKind::Int, "int64_t", false, false, true, "0", true, 0.0, false, true, 9007199254740991.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 5},
     {"initialSceneId", "initialSceneId", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, 6},
+    {"gravity", "gravity", FieldKind::Tuple, "double", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, 3, "", std::span<const std::string_view>{}, -1},
     {"scenes", "scenes", FieldKind::Array, "NativeGameScene", false, false, false, "", false, 0.0, false, false, 0.0, false, 1, 1024, -1, "", std::span<const std::string_view>{}, 7},
     {"prefabs", "prefabs", FieldKind::Array, "NativeGamePrefab", false, false, true, "[]", false, 0.0, false, false, 0.0, false, -1, 10000, -1, "", std::span<const std::string_view>{}, 8},
     {"scripts", "scripts", FieldKind::Array, "NativeGameScript", false, false, true, "[]", false, 0.0, false, false, 0.0, false, -1, 10000, -1, "", std::span<const std::string_view>{}, 9},

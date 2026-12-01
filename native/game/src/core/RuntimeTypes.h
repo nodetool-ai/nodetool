@@ -162,6 +162,7 @@ struct ScriptLifecycle {
   bool start = false;
   bool started = false;
   bool sceneEnter = false;
+  bool lateUpdate = false;
   bool destroy = false;
   std::vector<ContactEvent> contacts;
   bool operator==(const ScriptLifecycle &) const = default;

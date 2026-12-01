@@ -138,6 +138,7 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
 #endif
   JPH::JobSystemSingleThreaded jobs{JPH::cMaxPhysicsJobs};
   std::vector<RuntimeEntity3D> authored;
+  Vec3 gravity{0.0, -9.81, 0.0};
   std::map<JPH::uint32, std::string> names;
   std::map<std::pair<JPH::uint32, JPH::uint32>, bool> activeContacts;
   std::map<std::string, JPH::BodyID> bodies;
@@ -165,11 +166,13 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
   }
 
   explicit Impl(std::span<const RuntimeEntity3D> entities,
+                Vec3 gravityVec = {0.0, -9.81, 0.0},
                 const std::map<std::string, JPH::uint32> *restoredIds = nullptr)
-      : authored(entities.begin(), entities.end()) {
+      : authored(entities.begin(), entities.end()), gravity(gravityVec) {
     init();
     world.SetContactListener(this);
     world.Init(20000, 0, 40000, 20000, broad, broadFilter, pairFilter);
+    world.SetGravity(toJoltVec(gravity));
     for (const auto &e : authored) {
       add(e, restoredIds);
     }
@@ -339,8 +342,9 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
   }
 };
 
-PhysicsWorld::PhysicsWorld(std::span<const RuntimeEntity3D> entities)
-    : impl_((init(), std::make_unique<Impl>(entities).release())) {}
+PhysicsWorld::PhysicsWorld(std::span<const RuntimeEntity3D> entities,
+                           Vec3 gravity)
+    : impl_((init(), std::make_unique<Impl>(entities, gravity).release())) {}
 
 void PhysicsWorld::ImplDeleter::operator()(Impl *impl) const noexcept {
   delete impl;
@@ -694,7 +698,7 @@ void PhysicsWorld::restoreTyped(const PhysicsSnapshot &saved) {
               static_cast<JPH::uint32>(c.bodyB)}] = c.sensor;
   }
 
-  auto next = std::make_unique<Impl>(impl_->authored, &bodyIds);
+  auto next = std::make_unique<Impl>(impl_->authored, impl_->gravity, &bodyIds);
   if (next->bodies.size() != bodyIds.size()) {
     throw Error("snapshot_error", "Mismatched physics body layout");
   }

@@ -391,6 +391,24 @@ int main() {
                   unknown.dump());
     }
 
+    // 15b. Boolean / non-integer protocolVersion coercion is rejected with protocol_error
+    {
+      for (const Json &badPv : {Json(true), Json(false), Json(1.0), Json("1"),
+                                Json(static_cast<std::int64_t>(4294967297LL))}) {
+        bool rejected = false;
+        try {
+          (void)dispatcher.dispatch(Json{{"protocolVersion", badPv},
+                                         {"requestId", "req-bad-pv"},
+                                         {"operation", "hello"}});
+        } catch (const Error &error) {
+          rejected = (error.code == "protocol_error");
+        }
+        require(rejected,
+                "protocolVersion must reject non-integer/boolean coercion: " +
+                    badPv.dump());
+      }
+    }
+
     // 16. close (3D & 2D)
     {
       const auto close3d = dispatcher.dispatch(

@@ -1065,6 +1065,7 @@ struct NativeGameEntity {
 struct NativeGameScene {
     std::string id{};
     std::string name = std::string("Scene");
+    std::optional<std::array<double, 3>> gravity{};
     std::optional<NativeGameEnvironment3D> environment{};
     std::optional<std::string> activeCameraId{};
     std::vector<NativeGameEntity> entities = {};
@@ -1336,6 +1337,7 @@ struct NativeGame3dDocument {
     std::string title{};
     int64_t revision = 0;
     std::string initialSceneId{};
+    std::optional<std::array<double, 3>> gravity{};
     std::vector<NativeGameScene> scenes{};
     std::vector<NativeGamePrefab> prefabs = {};
     std::vector<NativeGameScript> scripts = {};

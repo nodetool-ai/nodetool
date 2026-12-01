@@ -24,6 +24,11 @@ export const nativeGameId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$
 export const nativeGameJson = z.json();
 const props = z.record(z.string().max(128), nativeGameJson).default({});
 export const nativeGameVector = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
+export const nativeGameGravity3d = z.tuple([
+  z.number().finite().min(-1_000).max(1_000),
+  z.number().finite().min(-1_000).max(1_000),
+  z.number().finite().min(-1_000).max(1_000)
+]);
 export const nativeGameTransform = z.strictObject({
   position: nativeGameVector.default([0, 0, 0]),
   rotation: z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()]).default([0, 0, 0, 1]),
@@ -157,6 +162,7 @@ export type NativeGameScriptCommand = z.infer<typeof nativeGameScriptCommand>;
 export const nativeGameScene = z.strictObject({
   id: nativeGameId,
   name: z.string().max(256).default("Scene"),
+  gravity: nativeGameGravity3d.optional(),
   environment: nativeGameEnvironment3D.optional(), activeCameraId: nativeGameId.optional(),
   entities: z.array(nativeGameEntity).max(100_000).default([])
 });
@@ -195,6 +201,7 @@ export const nativeGame3dDocument = z.strictObject({
   title: z.string().min(1).max(256),
   revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
   initialSceneId: nativeGameId,
+  gravity: nativeGameGravity3d.optional(),
   scenes: z.array(nativeGameScene).min(1).max(1024),
   prefabs: z.array(nativeGamePrefab).max(10_000).default([]),
   scripts: z.array(nativeGameScript).max(10_000).default([]),
@@ -229,7 +236,7 @@ export const nativeGame2dEntity = z.strictObject({
   assetIds: z.array(nativeGameId).max(128).default([]),
   behaviors: z.array(nativeGameBehavior).max(128).default([])
 });
-export const nativeGame2dScene = nativeGameScene.omit({ environment: true, activeCameraId: true }).extend({
+export const nativeGame2dScene = nativeGameScene.omit({ environment: true, activeCameraId: true, gravity: true }).extend({
   entities: z.array(nativeGame2dEntity).max(20_000).default([]),
   gravity: nativeGame2dVector.optional(),
   lighting: gameLightingComponent,
@@ -241,7 +248,7 @@ export const nativeGame2dAsset = nativeGameAsset.extend({
   pivot: z.strictObject({ x: z.number().finite().min(0).max(1), y: z.number().finite().min(0).max(1) }).optional(),
   trim: z.strictObject({ sourceWidth: z.number().int().positive(), sourceHeight: z.number().int().positive(), x: z.number().int().nonnegative(), y: z.number().int().nonnegative() }).optional(),
 });
-export const nativeGame2dDocument = nativeGame3dDocument.omit({ camera: true, presentation: true, ui: true }).extend({
+export const nativeGame2dDocument = nativeGame3dDocument.omit({ camera: true, presentation: true, ui: true, gravity: true }).extend({
   schemaVersion: z.literal(NATIVE_GAME_2D_SCHEMA_VERSION),
   dimension: z.literal("2d"),
   scenes: z.array(nativeGame2dScene).min(1).max(1024),

@@ -953,6 +953,145 @@ int main() {
                   capRollback.snapshotTyped() == beforeCapTyped,
               "16-round cap rollback restores exact SceneRegistry and BehaviorRuntimeComponent state");
     }
+    {
+      std::cerr << "Session case " << ++caseIndex << "\n";
+      // R3 regression (#8077): Post-physics onLateUpdate observes updated Jolt transform
+      // in the exact same tick (zero 1-frame lag), commits setPosition/setVisual/score,
+      // replays identically, and rolls back atomically on failure.
+      auto ball = entity("ball", {0, 5, 0});
+      ball["body"] = {{"type", "dynamic"}, {"velocity", {0, 0, 0}}};
+      ball["collider"] = {{"shape", "sphere"}, {"radius", 0.5}};
+      auto follower = entity("follower", {0, 0, 0});
+      follower["body"] = {{"type", "kinematic"}};
+      follower["collider"] = {{"shape", "sphere"}, {"radius", 0.25}, {"sensor", true}};
+      follower["behaviors"] = Json::array({{{"id", "track"}, {"scriptId", "tracker"}}});
+      auto rig = entity("rig", {0, 0, 0});
+      auto doc = document(
+          Json::array({ball, follower, rig}),
+          Json::array({{{"id", "tracker"},
+                        {"source",
+                         "({"
+                         "  onUpdate(i) {"
+                         "    const b = i.world.get('ball');"
+                         "    i.state.preY = b.transform.position[1];"
+                         "  },"
+                         "  onLateUpdate(i) {"
+                         "    const b = i.world.get('ball');"
+                         "    const pos = b.transform.position;"
+                         "    i.state.postY = pos[1];"
+                         "    i.command({kind: 'setPosition', position: [pos[0], pos[1] + 1.0, pos[2]]});"
+                         "    i.command({kind: 'setVisual', entityId: 'rig', rotation: [0, 0, 0.7071067811865475, 0.7071067811865475]});"
+                         "    i.command({kind: 'score', amount: 2});"
+                         "  }"
+                         "})"}}}));
+      Session lateSession(doc);
+      const auto initialSnap = lateSession.snapshot();
+      const auto frame1 = lateSession.step();
+      auto findEntity = [](const Json &f, const std::string &id) -> const Json & {
+        for (const auto &e : f.at("entities")) {
+          if (e.at("id") == id) { return e; }
+        }
+        throw std::runtime_error("Missing entity: " + id);
+      };
+      const double ballY1 = findEntity(frame1, "ball").at("transform").at("position")[1].get<double>();
+      const double followerY1 = findEntity(frame1, "follower").at("transform").at("position")[1].get<double>();
+      const auto &rig1 = findEntity(frame1, "rig");
+      const auto trackerState = lateSession.snapshot().at("states").at("follower/track");
+      require(ballY1 < 5.0, "Dynamic ball falls under gravity on tick 1");
+      require(std::abs(trackerState.at("preY").get<double>() - 5.0) < 1e-6,
+              "onUpdate observes pre-physics ball position");
+      require(std::abs(trackerState.at("postY").get<double>() - ballY1) < 1e-6,
+              "onLateUpdate observes post-physics ball position on the same tick");
+      require(std::abs(followerY1 - (ballY1 + 1.0)) < 1e-5,
+              "onLateUpdate setPosition commits before frame output with zero 1-frame lag");
+      require(std::abs(rig1.at("transform").at("rotation")[2].get<double>() - 0.7071067811865475) < 1e-6 &&
+                  std::abs(rig1.at("transform").at("rotation")[3].get<double>() - 0.7071067811865475) < 1e-6,
+              "onLateUpdate setVisual commits resolved rotation before frame output");
+      require(frame1.at("score") == 2, "onLateUpdate score commits on same tick");
+
+      // Snapshot replay determinism with onLateUpdate
+      lateSession.restore(initialSnap);
+      auto replayed1 = lateSession.step();
+      replayed1["generation"] = frame1.at("generation");
+      require(replayed1 == frame1, "onLateUpdate replays identically from snapshot");
+
+      // Atomic rollback when onLateUpdate throws after physics step
+      auto failDoc = doc;
+      failDoc["scripts"][0]["source"] =
+          "({onUpdate(i){i.state.ran=true;},onLateUpdate(i){throw Error('late boom');}})";
+      Session lateFail(failDoc);
+      const auto beforeFail = lateFail.snapshot();
+      expectError([&] { lateFail.step(); });
+      require(lateFail.snapshot() == beforeFail,
+              "Exception in onLateUpdate rolls back physics and script state atomically");
+    }
+    {
+      std::cerr << "Session case " << ++caseIndex << "\n";
+      // R3 regression (#8077): Honor 3D document & scene gravity in Jolt
+      auto makeDropDoc = [](std::optional<Json> docGravity, std::optional<Json> sceneGravity) {
+        auto ball = entity("ball", {0, 5, 0});
+        ball["body"] = {{"type", "dynamic"}, {"velocity", {0, 0, 0}}};
+        ball["collider"] = {{"shape", "sphere"}, {"radius", 0.5}};
+        auto doc = document(Json::array({ball}));
+        if (docGravity.has_value()) { doc["gravity"] = *docGravity; }
+        if (sceneGravity.has_value()) { doc["scenes"][0]["gravity"] = *sceneGravity; }
+        return doc;
+      };
+      auto ballYAndVy = [](const Json &frame) {
+        const auto &b = frame.at("entities")[0];
+        return std::pair<double, double>{
+            b.at("transform").at("position")[1].get<double>(),
+            b.at("velocity")[1].get<double>()};
+      };
+
+      // 1. Default omitted gravity falls at -9.81 m/s^2
+      {
+        Session defaultGrav(makeDropDoc(std::nullopt, std::nullopt));
+        for (int i = 0; i < 15; ++i) { defaultGrav.step(); }
+        const auto [y, vy] = ballYAndVy(defaultGrav.frame());
+        require(y < 4.8 && vy < -2.0, "Default omitted 3D gravity pulls dynamic body downward");
+      }
+
+      // 2. Zero gravity keeps dynamic body stationary
+      {
+        Session zeroGrav(makeDropDoc(Json::array({0.0, 0.0, 0.0}), std::nullopt));
+        for (int i = 0; i < 20; ++i) { zeroGrav.step(); }
+        const auto [y, vy] = ballYAndVy(zeroGrav.frame());
+        require(std::abs(y - 5.0) < 1e-6 && std::abs(vy) < 1e-6,
+                "3D document gravity [0, 0, 0] keeps dynamic body stationary");
+      }
+
+      // 3. Upward gravity lifts dynamic body and survives snapshot/restore
+      {
+        Session upGrav(makeDropDoc(Json::array({0.0, 9.81, 0.0}), std::nullopt));
+        for (int i = 0; i < 10; ++i) { upGrav.step(); }
+        const auto snap = upGrav.snapshot();
+        for (int i = 0; i < 10; ++i) { upGrav.step(); }
+        const auto [yCont, vyCont] = ballYAndVy(upGrav.frame());
+        require(yCont > 5.3 && vyCont > 2.5,
+                "3D document gravity [0, 9.81, 0] accelerates dynamic body upward");
+        upGrav.restore(snap);
+        for (int i = 0; i < 10; ++i) { upGrav.step(); }
+        const auto [yRestored, vyRestored] = ballYAndVy(upGrav.frame());
+        require(std::abs(yRestored - yCont) < 1e-6 && std::abs(vyRestored - vyCont) < 1e-6,
+                "Custom 3D gravity persists across snapshot restore");
+      }
+
+      // 4. Scene-level gravity overrides document-level gravity
+      {
+        Session sceneOverride(makeDropDoc(Json::array({0.0, -9.81, 0.0}),
+                                          Json::array({0.0, 9.81, 0.0})));
+        for (int i = 0; i < 15; ++i) { sceneOverride.step(); }
+        const auto [y, vy] = ballYAndVy(sceneOverride.frame());
+        require(y > 5.2 && vy > 2.0,
+                "3D scene gravity overrides document gravity");
+      }
+
+      // 5. Out-of-bounds gravity is rejected by schema validation
+      expectError([&] {
+        Session invalid(makeDropDoc(Json::array({0.0, 5000.0, 0.0}), std::nullopt));
+      });
+    }
     std::cout << "Native session simulation, scripting, Jolt, restoration and "
                  "failure cases passed\n";
     return 0;

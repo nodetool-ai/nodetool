@@ -690,7 +690,10 @@ Session::Session(Json document, std::uint32_t seed)
     }
     for (const auto &s : doc3d->scripts) {
       scripts_.validateSource(s.source, s.id);
-      sources_[s.id] = ScriptSource{s.source, digest(s.source)};
+      const bool hasLateUpdate =
+          s.source.find("onLateUpdate") != std::string::npos;
+      anyScriptHasLateUpdate_ = anyScriptHasLateUpdate_ || hasLateUpdate;
+      sources_[s.id] = ScriptSource{s.source, digest(s.source), hasLateUpdate};
     }
     openScene(doc3d->initialSceneId);
     particlePresentation_ = std::make_unique<ParticlePresentation3D>(seed_);
@@ -701,7 +704,10 @@ Session::Session(Json document, std::uint32_t seed)
                  std::get_if<schema::NativeGame2dDocument>(&typedDocument_)) {
     for (const auto &s : doc2d->scripts) {
       scripts_.validateSource(s.source, s.id);
-      sources_[s.id] = ScriptSource{s.source, digest(s.source)};
+      const bool hasLateUpdate =
+          s.source.find("onLateUpdate") != std::string::npos;
+      anyScriptHasLateUpdate_ = anyScriptHasLateUpdate_ || hasLateUpdate;
+      sources_[s.id] = ScriptSource{s.source, digest(s.source), hasLateUpdate};
     }
     openScene(doc2d->initialSceneId);
   } else {
@@ -719,7 +725,16 @@ void Session::requireRecoverable() const {
 void Session::createSpatialWorld() {
   const auto view = ensureEntityView();
   if (!is2D_) {
-    physics_ = makeSpatialWorldTyped(view, false);
+    const auto &doc3d = std::get<schema::NativeGame3dDocument>(typedDocument_);
+    Vec3 gravity3d = doc3d.gravity.value_or(Vec3{0.0, -9.81, 0.0});
+    for (const auto &scene : doc3d.scenes) {
+      if (scene.id == sceneId_ && scene.gravity.has_value()) {
+        gravity3d = *scene.gravity;
+        break;
+      }
+    }
+    physics_ =
+        makeSpatialWorldTyped(view, false, {0.0, -9.81}, 60.0, gravity3d);
     return;
   }
   const auto &doc2d = std::get<schema::NativeGame2dDocument>(typedDocument_);
@@ -1889,10 +1904,30 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
       }
     }
 
+    bool willRunLateUpdate = false;
+    if (anyScriptHasLateUpdate_ && !leavingScene) {
+      for (auto [entity, brc, ref] :
+           registry_.raw()
+               .view<BehaviorRuntimeComponent, ImmutableAuthoredRef>(
+                   entt::exclude<PendingDestroyTag>)
+               .each()) {
+        (void)entity;
+        (void)brc;
+        for (const auto &b : authoredBehaviorsOf(ref)) {
+          const auto srcIt = sources_.find(b.scriptId);
+          if (srcIt != sources_.end() && srcIt->second.hasLateUpdate) {
+            willRunLateUpdate = true;
+            break;
+          }
+        }
+        if (willRunLateUpdate) { break; }
+      }
+    }
+
     // Only capture a full physics checkpoint lazily when post-validation mutations can still throw
-    // (scene transition cancellation, imperative physics commands, or Phase 1 onDestroy flush).
+    // (scene transition cancellation, imperative physics commands, Phase 6 onLateUpdate, or Phase 1 onDestroy flush).
     if (!transition.empty() || !stagedPhysicsCommands.empty() ||
-        mightThrowPostPhysics) {
+        mightThrowPostPhysics || willRunLateUpdate) {
       rb.fullCheckpoint = captureInternalCheckpoint();
       rb.fullCheckpoint.rngState = rb.rng;
       rb.fullCheckpoint.cameraYawPitch = rb.cameraYawPitch;
@@ -1948,8 +1983,11 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     physics_->stepTyped(intents);
     measure("physicsMs");
 
-    const auto spatial = physics_->entitiesTyped();
-    if (!spatial.empty()) {
+    auto syncSpatialToRegistry = [&]() {
+      const auto spatial = physics_->entitiesTyped();
+      if (spatial.empty()) {
+        return;
+      }
       auto &raw = registry_.raw();
       for (const auto &s : spatial) {
         const entt::entity entity = registry_.findById(s.id);
@@ -1993,7 +2031,8 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
         }
       }
       entityViewDirty_ = true;
-    }
+    };
+    syncSpatialToRegistry();
     measure("spatialSyncMs");
 
     auto touching = physics_->contactsTyped();
@@ -2071,7 +2110,8 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
 
     auto applyFlushCommand = [&](const TaggedCommand &tc,
                                  std::vector<std::string> *nextDespawns,
-                                 std::span<const RuntimeEntity> flushView) {
+                                 std::span<const RuntimeEntity> flushView,
+                                 bool *physicsMutated = nullptr) {
       const std::string &srcId = tc.sourceEntityId;
       std::visit(
           [&](const auto &dimCmd) {
@@ -2308,6 +2348,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
                     auto copy = cmd;
                     if (!copy.entityId.has_value()) { copy.entityId = srcId; }
                     physics_->commandTyped(PhysicsCommand{std::move(copy)});
+                    if (physicsMutated) { *physicsMutated = true; }
                   } else if constexpr (
                       std::is_same_v<
                           T, schema::NativeGameScriptCommandSetVisual>) {
@@ -2389,6 +2430,77 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           tc.command);
     };
 
+    // Phase 6: post-physics onLateUpdate hooks (skipped with zero overhead when unused).
+    if (willRunLateUpdate) {
+      std::vector<entt::entity> lateEntities;
+      {
+        const auto view =
+            registry_.raw().view<IdentityComponent, BehaviorRuntimeComponent,
+                                 ImmutableAuthoredRef>(
+                entt::exclude<PendingDestroyTag>);
+        for (auto [entity, identity, brc, ref] : view.each()) {
+          (void)identity;
+          (void)brc;
+          for (const auto &b : authoredBehaviorsOf(ref)) {
+            const auto srcIt = sources_.find(b.scriptId);
+            if (srcIt != sources_.end() && srcIt->second.hasLateUpdate) {
+              lateEntities.push_back(entity);
+              break;
+            }
+          }
+        }
+      }
+      if (!lateEntities.empty()) {
+        if (registry_.poolsDirty()) {
+          std::sort(lateEntities.begin(), lateEntities.end(),
+                    [this](entt::entity a, entt::entity b) {
+                      return registry_.idOf(a) < registry_.idOf(b);
+                    });
+        }
+        scriptCamera_ = resolveCameraAimTyped();
+        const auto lateView = ensureEntityView();
+        const ScriptWorld lateWorld(lateView);
+        std::vector<TaggedCommand> lateCommands;
+        for (const entt::entity entity : lateEntities) {
+          if (!registry_.isValid(entity)) { continue; }
+          const auto *identity =
+              registry_.raw().try_get<IdentityComponent>(entity);
+          const auto *ref =
+              registry_.raw().try_get<ImmutableAuthoredRef>(entity);
+          if (!identity || !ref) { continue; }
+          const std::string eid = identity->id;
+          const ImmutableAuthoredRef authoredCopy = *ref;
+          for (const auto &b : authoredBehaviorsOf(authoredCopy)) {
+            const auto srcIt = sources_.find(b.scriptId);
+            if (srcIt == sources_.end() || !srcIt->second.hasLateUpdate) {
+              continue;
+            }
+            checkCancellation();
+            scriptBudget.checkBudget();
+            ScriptLifecycle life;
+            life.lateUpdate = true;
+            auto result = invokeTyped(entity, eid, b, input, lateWorld, life);
+            for (auto &c : result.commands) {
+              lateCommands.push_back(TaggedCommand{eid, std::move(c)});
+              if (++totalCommands > 4096) {
+                throw Error("resource_limit", "Tick command limit exceeded");
+              }
+            }
+          }
+        }
+        scriptBudget.checkBudget();
+        bool latePhysicsMutated = false;
+        for (const auto &c : lateCommands) {
+          applyFlushCommand(c, &pendingDespawnRoots, lateView,
+                            &latePhysicsMutated);
+        }
+        if (latePhysicsMutated) {
+          syncSpatialToRegistry();
+        }
+      }
+    }
+    measure("lateUpdateMs");
+
     auto markRootsPending = [&](std::vector<std::string> &roots) {
       for (const auto &rootId : roots) {
         const entt::entity root = registry_.findById(rootId);
@@ -2453,8 +2565,13 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           }
         }
         scriptBudget.checkBudget();
+        bool flushPhysicsMutated = false;
         for (const auto &c : flushCommands) {
-          applyFlushCommand(c, &pendingDespawnRoots, flushView);
+          applyFlushCommand(c, &pendingDespawnRoots, flushView,
+                            &flushPhysicsMutated);
+        }
+        if (flushPhysicsMutated) {
+          syncSpatialToRegistry();
         }
       }
 
@@ -3743,6 +3860,7 @@ void Session::adopt(Session &other) noexcept {
   sceneId_.swap(other.sceneId_);
   physics_.swap(other.physics_);
   sources_.swap(other.sources_);
+  std::swap(anyScriptHasLateUpdate_, other.anyScriptHasLateUpdate_);
   authoredOrderSeed_.swap(other.authoredOrderSeed_);
   authoredOrderSceneId_.swap(other.authoredOrderSceneId_);
   usedIds_.swap(other.usedIds_);

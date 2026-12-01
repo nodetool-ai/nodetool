@@ -7,7 +7,8 @@ std::unique_ptr<SpatialWorld> makeSpatialWorldTyped(
     std::span<const RuntimeEntity> entities,
     bool is2D,
     schema::NativeGame2dVector gravity,
-    double tickRate) {
+    double tickRate,
+    Vec3 gravity3d) {
   if (!is2D) {
     std::vector<RuntimeEntity3D> typed3d;
     typed3d.reserve(entities.size());
@@ -18,7 +19,8 @@ std::unique_ptr<SpatialWorld> makeSpatialWorldTyped(
       }
       typed3d.push_back(*e3d);
     }
-    return std::make_unique<PhysicsWorld>(std::span<const RuntimeEntity3D>(typed3d));
+    return std::make_unique<PhysicsWorld>(
+        std::span<const RuntimeEntity3D>(typed3d), gravity3d);
   }
   std::vector<RuntimeEntity2D> typed2d;
   typed2d.reserve(entities.size());
