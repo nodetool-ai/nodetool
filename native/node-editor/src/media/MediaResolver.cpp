@@ -303,9 +303,19 @@ QString MediaResolver::suggestedFilename(const QString &key, const QString &requ
     if (extension.isEmpty() && (mime.startsWith("video/") || mime.startsWith("image/"))) {
       extension = QMimeDatabase().mimeTypeForName(mime).preferredSuffix();
     }
+    if (extension.isEmpty()) {
+      static const QHash<QString, QString> extraExtensions{
+        {"model/gltf-binary", "glb"}, {"model/gltf+json", "gltf"}, {"model/obj", "obj"},
+        {"application/pdf", "pdf"}, {"text/markdown", "md"}, {"text/plain", "txt"},
+        {"text/html", "html"}, {"application/json", "json"}
+      };
+      extension = extraExtensions.value(mime);
+    }
     if (extension.isEmpty()) { extension = QFileInfo(entry->url.path()).suffix(); }
   }
-  if (name.isEmpty()) { name = kind == "audio" ? "audio" : kind == "video" ? "video" : "image"; }
+  if (name.isEmpty()) {
+    name = kind == "audio" ? "audio" : kind == "video" ? "video" : kind == "model_3d" ? "model" : kind == "document" ? "document" : "image";
+  }
   return extension.isEmpty() ? name : name + '.' + extension;
 }
 QByteArray MediaResolver::savedLocalImage(const QString &identity) const {

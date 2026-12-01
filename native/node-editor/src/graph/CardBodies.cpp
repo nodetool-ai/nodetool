@@ -447,10 +447,13 @@ void resizeResultArea(NodeLayout &layout, int extra) {
             row.height = row.rect.height();
             continue;
         }
-        if (row.rect.top() < bottom) {
+        const auto top = row.rect.isEmpty() ? row.y : row.rect.top();
+        if (top < bottom) {
             continue;
         }
-        row.rect.translate(0, extra);
+        if (!row.rect.isEmpty()) {
+            row.rect.translate(0, extra);
+        }
         row.y += extra;
         row.fieldY += extra;
         for (auto &part : row.parts) {
@@ -1918,11 +1921,69 @@ void layoutCollection(NodeLayout &layout, const CardBodyInput &input) {
 }
 } // namespace
 
+// Mirrors isContentCardNode in web/src/components/node_types/contentCardRegistry.ts.
+bool isContentCardNodeTyped(const QString &type, const schema::NodeMetadata *metadata) {
+    if (!metadata) {
+        return false;
+    }
+    if (metadata->bodyOr() == QLatin1String("content_card")) {
+        return true;
+    }
+    const QString nodeType = !type.isEmpty() ? type : metadataNodeType(*metadata);
+    if (nodeType.startsWith(QLatin1String("nodetool.constant."))
+        || nodeType.startsWith(QLatin1String("nodetool.input."))) {
+        return false;
+    }
+    if (!metadata->outputs.has_value() || metadata->outputs->empty()) {
+        return false;
+    }
+    const schema::OutputSlot *primary = &metadata->outputs->front();
+    const auto named = metadata->primary_outputOr();
+    if (!named.isEmpty()) {
+        for (const auto &slot : *metadata->outputs) {
+            if (slot.name == named) {
+                primary = &slot;
+                break;
+            }
+        }
+    }
+    auto kind = outputTypeName(*primary);
+    if (kind == QLatin1String("list") && primary->type.type_args.has_value()
+        && !primary->type.type_args->empty() && primary->type.type_args->front().get()
+        && primary->type.type_args->front().get()->type == QLatin1String("image")) {
+        kind = QStringLiteral("image");
+    }
+    static const QSet<QString> mediaVariants{
+        QStringLiteral("image"), QStringLiteral("image_mask"), QStringLiteral("mask"),
+        QStringLiteral("video"), QStringLiteral("audio"), QStringLiteral("model_3d"),
+        QStringLiteral("asset_3d")};
+    return mediaVariants.contains(kind);
+}
+
+// Mirrors which canvas nodes display runtime output in the web editor:
+// OutputNode, PreviewNode, ContentCardBody, AudioOutBody, and bespoke preview bodies.
+// Generic BaseNode, constants, inputs, Prompt, GetVariable, ListGenerator, Collection,
+// and SynthModule do not render a generic output box on the canvas card.
+bool showsCardOutput(CardBody body) {
+    switch (body) {
+    case CardBody::Generic:
+    case CardBody::Prompt:
+    case CardBody::GetVariable:
+    case CardBody::ConstantString:
+    case CardBody::ListGenerator:
+    case CardBody::Collection:
+    case CardBody::SynthModule:
+        return false;
+    default:
+        return true;
+    }
+}
+
 CardBody cardBodyForTyped(const QString &type, const schema::NodeMetadata *metadata) {
     if (type == QStringLiteral("nodetool.text.Prompt")) {
         return CardBody::Prompt;
     }
-    if (type == QStringLiteral("nodetool.output.Output")) {
+    if (type == QStringLiteral("nodetool.output.Output") || type.startsWith(QLatin1String("nodetool.output."))) {
         return CardBody::Output;
     }
     if (type == QStringLiteral("nodetool.workflows.base_node.Preview")) {
@@ -1995,7 +2056,7 @@ CardBody cardBodyForTyped(const QString &type, const schema::NodeMetadata *metad
     if (type == QLatin1String(collectionNodeType)) {
         return CardBody::Collection;
     }
-    return metadata && metadata->bodyOr() == QStringLiteral("content_card") ? CardBody::Content : CardBody::Generic;
+    return isContentCardNodeTyped(type, metadata) ? CardBody::Content : CardBody::Generic;
 }
 
 CardBody cardBodyFor(const QString &type, const QJsonObject &metadata) { // json-boundary: legacy JSON overload
@@ -2473,6 +2534,7 @@ void layoutBespokeBody(NodeLayout &layout, const CardBodyInput &input) {
         break;
     case CardBody::Output:
         layoutOutput(layout, input);
+        growPreview(layout, input);
         break;
     case CardBody::Preview:
         layoutPreview(layout, input);

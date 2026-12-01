@@ -691,22 +691,26 @@ bool WorkflowGraphModel::authoredHeightApplies(NodeId id, const schema::GraphNod
 }
 QImage WorkflowGraphModel::runtimePreview(NodeId id) const { return previews_.value(resourceId(id)); }
 bool WorkflowGraphModel::hasRuntimeOutput(NodeId id) const {
-    // A constant or a content card already shows its value. A run leaves the card as it is.
+    const auto state = runtimeState(id);
+    // Errors show on every node card, matching BaseNode's NodeErrors on the web.
+    if (!state.error.isEmpty()) {
+        return true;
+    }
     const auto *node = typedNode(id);
     const auto type = node ? node->type : QString{};
     const auto body = cardBodyForTyped(type, typedMetadata(id));
-    if (type.startsWith(QStringLiteral("nodetool.constant.")) || body == CardBody::Content || body == CardBody::ConstantString) {
+    // Match the web editor: only Output, Preview, ContentCard, AudioOut and bespoke
+    // preview bodies display runtime output on the canvas card.
+    if (type.startsWith(QStringLiteral("nodetool.constant."))
+        || type.startsWith(QStringLiteral("nodetool.input."))
+        || !showsCardOutput(body)) {
         return false;
     }
-    const auto state = runtimeState(id);
-    // The List Generator lists its own items and a Collection shows its tiles. Only an error still shows below them.
-    if (body == CardBody::ListGenerator || body == CardBody::Collection) {
-        return !state.error.isEmpty();
-    }
-    if (!state.error.isEmpty() || !state.text.isEmpty()) {
+    if (!state.text.isEmpty() || state.result.has_value()) {
         return true;
     }
-    return state.result.has_value() || previews_.contains(resourceId(id));
+    const auto key = resourceId(id);
+    return previews_.contains(key) || canvasMediaNodes_.contains(key);
 }
 QJsonValue WorkflowGraphModel::upstreamImage(const QString &node, const QString &handle) const { // json-boundary: dynamic media ref / runtime output value
   const auto id = ids_.value(node, InvalidNodeId);
@@ -1185,8 +1189,14 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
           result.flexHeight = std::max(0, result.flexHeight + extra);
       }
       if (canvasMediaNodes_.contains(resourceId(id))) {
-          result.mediaTop = result.size.height();
-          result.size.rheight() += nm::playbackHeight + nm::rowHeight;
+          if (result.resultRect.isEmpty()) {
+              result.mediaTop = result.size.height();
+              result.size.rheight() += nm::playbackHeight + nm::rowHeight;
+          } else if (result.body == CardBody::Output && result.resultRect.height() < nm::playbackHeight) {
+              const auto extra = int(std::ceil(nm::playbackHeight - result.resultRect.height()));
+              resizeResultArea(result, extra);
+              result.flexHeight += extra;
+          }
       } else if (result.resultRect.isEmpty() && hasRuntimeOutput(id)) {
           result.size.rheight() += nm::previewHeight + nm::rowHeight;
       }
@@ -1311,9 +1321,11 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
   const auto titleOf = [&](const PortDescriptor &port) {
     return !port.title.isEmpty() ? port.title : displayName(port.name);
   };
+  const auto cardWidth = width > 0 ? width : double(nm::defaultWidth);
+  const auto inset = double(nm::borderWidth + nm::padding);
   // A content card overlays its handle column on the preview, and the other
   // bodies reserve a band for it above their inline rows.
-  const bool contentCard = meta.bodyOr() == QLatin1String("content_card");
+  const bool contentCard = result.body == CardBody::Content;
   bool anyHandle = false;
   for (int i = 0; i < inputs.size(); ++i) {
     const auto &port = inputs[i];
@@ -1370,6 +1382,8 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
     }
     row.y = nm::contentPreviewTop;
     row.height = std::max<double>(nm::previewHeight - (nm::contentPreviewTop - nm::contentTop), y - row.y);
+    row.rect = QRectF(inset, row.y, cardWidth - 2 * inset, row.height);
+    result.resultRect = row.rect;
     result.rows.append(row);
     y = row.y + row.height + nm::micro;
     // The content card body pads 4 px below its preview, inside the card border.
@@ -1378,8 +1392,6 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
     y += nm::padding + nm::borderWidth;
     end = y;
   }
-  const auto cardWidth = width > 0 ? width : double(nm::defaultWidth);
-  const auto inset = double(nm::borderWidth + nm::padding);
   // Model chips sit under a content card's preview and after a generic card's rows.
   const auto chipNames = modelChipNamesTyped(meta, ui);
   // The field's button text from ModelProperty.tsx: the model name and its
@@ -1784,10 +1796,18 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
   result.size = QSize(width > 0 ? int(width) : nm::defaultWidth,
                       int(std::ceil(std::max<double>(end, minimum) + nm::padding)));
   if (canvasMediaNodes_.contains(resourceId(id))) {
-    result.mediaTop = result.size.height();
-    result.size.rheight() += nm::playbackHeight + nm::rowHeight;
+    if (!result.resultRect.isEmpty()) {
+      if (result.resultRect.height() < nm::playbackHeight) {
+        const auto extra = int(std::ceil(nm::playbackHeight - result.resultRect.height()));
+        resizeResultArea(result, extra);
+        result.flexHeight += extra;
+      }
+    } else {
+      result.mediaTop = result.size.height();
+      result.size.rheight() += nm::playbackHeight + nm::rowHeight;
+    }
   }
-  else if (hasRuntimeOutput(id)) { result.size.rheight() += nm::previewHeight + nm::rowHeight; }
+  else if (result.resultRect.isEmpty() && hasRuntimeOutput(id)) { result.size.rheight() += nm::previewHeight + nm::rowHeight; }
     const auto state = runtimeState(id);
     const bool hasRunningProgress = state.status == "running" && state.total.value_or(0.0) > 0;
     result.runningProgress = result.subgraph && hasRunningProgress;
@@ -1801,7 +1821,15 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
     if (result.subgraph) { result.size.rheight() += nm::handleRowStep; }
   result.minimumSize = QSize(150, result.size.height());
   const auto natural = result.size.height();
-  if (authoredHeightApplies(id, ui)) { result.size.setHeight(std::max(result.size.height(), qRound(ui.heightOr()))); }
+  if (authoredHeightApplies(id, ui)) {
+    const int target = std::max(natural, qRound(ui.heightOr()));
+    if (result.body == CardBody::Content && !result.resultRect.isEmpty() && target > natural) {
+      resizeResultArea(result, target - natural);
+      result.flexHeight += target - natural;
+    } else {
+      result.size.setHeight(target);
+    }
+  }
   stretchCodeField(result, result.size.height() - natural);
   stretchCardMedia(result, type);
   addRenameControls();

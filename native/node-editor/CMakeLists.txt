@@ -112,6 +112,8 @@ if(BUILD_TESTING)
      src/media/MediaResolver.cpp src/media/MediaResolver.h
      src/media/AudioWaveform.cpp src/media/AudioWaveform.h
      src/media/VideoFrameView.cpp src/media/VideoFrameView.h
+     src/media/Model3DView.cpp src/media/Model3DView.h
+     src/media/ChartView.cpp src/media/ChartView.h
      src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
      src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
      src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)
@@ -124,6 +126,8 @@ if(BUILD_TESTING)
      src/media/MediaResolver.cpp src/media/MediaResolver.h
      src/media/AudioWaveform.cpp src/media/AudioWaveform.h
      src/media/VideoFrameView.cpp src/media/VideoFrameView.h
+     src/media/Model3DView.cpp src/media/Model3DView.h
+     src/media/ChartView.cpp src/media/ChartView.h
      src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
      src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
      src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)
@@ -136,6 +140,8 @@ if(BUILD_TESTING)
      src/media/MediaResolver.cpp src/media/MediaResolver.h
      src/media/AudioWaveform.cpp src/media/AudioWaveform.h
      src/media/VideoFrameView.cpp src/media/VideoFrameView.h
+     src/media/Model3DView.cpp src/media/Model3DView.h
+     src/media/ChartView.cpp src/media/ChartView.h
      src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
      src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
      src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)
@@ -243,6 +249,8 @@ add_library(node_editor_core STATIC
  src/media/AudioWaveform.cpp src/media/AudioWaveform.h
  src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h
  src/media/VideoFrameView.cpp src/media/VideoFrameView.h
+ src/media/Model3DView.cpp src/media/Model3DView.h
+ src/media/ChartView.cpp src/media/ChartView.h
  src/ui/EditorChat.cpp src/ui/EditorChatTools.cpp src/ui/EditorChatSearch.cpp src/ui/EditorChatSearch.h
  src/ui/EditorWindow.cpp src/ui/EditorTabs.cpp src/ui/ChildSourceLoader.cpp src/ui/EditorComfy.cpp src/ui/CompositorLayoutDialog.cpp src/ui/CodeEditorDialog.cpp src/ui/EditorAppMenu.cpp src/ui/EditorWindow.h src/ui/CommandScore.h src/ui/EditorMenus.cpp src/ui/EditorViewport.cpp src/ui/EditorPanels.cpp src/ui/EditorPriceChip.cpp
  src/ui/CanvasCapture.cpp src/ui/CanvasCapture.h
@@ -322,6 +330,8 @@ if(BUILD_TESTING)
         src/properties/AssetPickerController.cpp src/properties/AssetPickerController.h
         src/media/AudioWaveform.cpp src/media/AudioWaveform.h
         src/media/VideoFrameView.cpp src/media/VideoFrameView.h
+     src/media/Model3DView.cpp src/media/Model3DView.h
+     src/media/ChartView.cpp src/media/ChartView.h
         src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
         src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
         src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)
@@ -591,6 +601,8 @@ set_tests_properties(node_editor_chat_window_component PROPERTIES ENVIRONMENT "Q
   src/media/MediaResolver.cpp src/media/MediaResolver.h
   src/media/AudioWaveform.cpp src/media/AudioWaveform.h
   src/media/VideoFrameView.cpp src/media/VideoFrameView.h
+ src/media/Model3DView.cpp src/media/Model3DView.h
+ src/media/ChartView.cpp src/media/ChartView.h
   src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
   src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
   src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)

@@ -17,7 +17,8 @@ ColumnLayout {
             measure.text = String(columns[c])
             let size = measure.advanceWidth
             for (let r = 0; r < rows.length; ++r) {
-                measure.text = String(rows[r].cells[c] || "")
+                const cells = rows[r] && rows[r].cells ? rows[r].cells : []
+                measure.text = String(cells[c] !== undefined && cells[c] !== null ? cells[c] : "")
                 size = Math.max(size, measure.advanceWidth)
             }
             widths.push(Math.max(Ui.Metrics.touch * 2, Math.min(Ui.Metrics.dialogCompactWidth, size + Ui.Metrics.xl * 2)))

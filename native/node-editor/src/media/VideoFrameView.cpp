@@ -1,7 +1,9 @@
 #include "VideoFrameView.h"
 #include "AudioWaveform.h"
+#include "ChartView.h"
 #include "LiveAudioVisualizer.h"
 #include "MediaGalleryModel.h"
+#include "Model3DView.h"
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QImage>
@@ -87,7 +89,17 @@ void ImageThumbnail::paint(QPainter *painter) {
 void registerMediaTypes() {
   // native-rules #14: function-static mutable registration flag
   static std::once_flag registered;
-  std::call_once(registered, [] { qmlRegisterType<MediaViewerHost>("NodeTool.NodeEditor.Media", 1, 0, "MediaViewerHost"); qmlRegisterType<MediaClipboard>("NodeTool.NodeEditor.Media", 1, 0, "MediaClipboard"); qmlRegisterType<MediaGalleryModel>("NodeTool.NodeEditor.Media", 1, 0, "MediaGalleryModel"); qmlRegisterType<LiveAudioVisualizer>("NodeTool.NodeEditor.Media", 1, 0, "LiveAudioVisualizer"); qmlRegisterType<AudioWaveform>("NodeTool.NodeEditor.Media", 1, 0, "AudioWaveform"); qmlRegisterType<VideoFrameView>("NodeTool.NodeEditor.Media", 1, 0, "VideoFrameView"); qmlRegisterType<ImageThumbnail>("NodeTool.NodeEditor.Media", 1, 0, "ImageThumbnail"); });
+  std::call_once(registered, [] {
+    qmlRegisterType<MediaViewerHost>("NodeTool.NodeEditor.Media", 1, 0, "MediaViewerHost");
+    qmlRegisterType<MediaClipboard>("NodeTool.NodeEditor.Media", 1, 0, "MediaClipboard");
+    qmlRegisterType<MediaGalleryModel>("NodeTool.NodeEditor.Media", 1, 0, "MediaGalleryModel");
+    qmlRegisterType<LiveAudioVisualizer>("NodeTool.NodeEditor.Media", 1, 0, "LiveAudioVisualizer");
+    qmlRegisterType<AudioWaveform>("NodeTool.NodeEditor.Media", 1, 0, "AudioWaveform");
+    qmlRegisterType<VideoFrameView>("NodeTool.NodeEditor.Media", 1, 0, "VideoFrameView");
+    qmlRegisterType<ImageThumbnail>("NodeTool.NodeEditor.Media", 1, 0, "ImageThumbnail");
+    qmlRegisterType<Model3DView>("NodeTool.NodeEditor.Media", 1, 0, "Model3DView");
+    qmlRegisterType<ChartView>("NodeTool.NodeEditor.Media", 1, 0, "ChartView");
+  });
 }
 }
 

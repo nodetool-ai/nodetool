@@ -12,6 +12,8 @@ ColumnLayout {
     // Web output Actions: a Copy button over text, JSON and value outputs on hover.
     // A Preview card has its own Copy, and nested outputs leave it to the outer one.
     property bool showCopy: true
+    // Top-level RunOutput renders its own MediaGallery above rows; nested fields render media inline.
+    property bool nested: false
     readonly property string copyText: (modelData.renderer === "text" || modelData.renderer === "json" || modelData.renderer === "generic") && !modelData.textUri && (!modelData.items || modelData.items.length === 0) ? (modelData.text || "") : ""
     property string copyStatus: ""
     spacing: Ui.Metrics.xs
@@ -104,6 +106,53 @@ Loader {
     visible: active
     sourceComponent: Component { DataframeOutput { modelData: richOutput.modelData } }
 }
+Loader {
+    Layout.fillWidth: true
+    active: modelData.renderer === "model_3d"
+    visible: active
+    sourceComponent: Component { Model3DOutput { modelData: richOutput.modelData; resolver: richOutput.resolver } }
+}
+Loader {
+    Layout.fillWidth: true
+    active: modelData.renderer === "document"
+    visible: active
+    sourceComponent: Component { DocumentOutput { modelData: richOutput.modelData; resolver: richOutput.resolver } }
+}
+Loader {
+    Layout.fillWidth: true
+    active: modelData.renderer === "sketch"
+    visible: active
+    sourceComponent: Component { SketchOutput { modelData: richOutput.modelData } }
+}
+Loader {
+    Layout.fillWidth: true
+    active: modelData.renderer === "timeline"
+    visible: active
+    sourceComponent: Component { TimelineOutput { modelData: richOutput.modelData } }
+}
+Loader {
+    Layout.fillWidth: true
+    active: modelData.renderer === "plotly"
+    visible: active
+    sourceComponent: Component { ChartOutput { modelData: richOutput.modelData } }
+}
+Loader {
+    Layout.fillWidth: true
+    active: richOutput.nested && modelData.renderer === "generic" && (modelData.items || []).length > 0
+    visible: active
+    sourceComponent: Component {
+        MediaGallery {
+            objectName: "nested-output-gallery"
+            Layout.fillWidth: true
+            Layout.preferredHeight: preferredHeight
+            items: richOutput.modelData.items || []
+            scopeKey: "nested:" + String(richOutput)
+            notice: richOutput.modelData.previewNotice || ""
+            compact: true
+            resolver: richOutput.resolver
+        }
+    }
+}
 // AgentStatusRenderer.tsx: an accent bar, an icon, the kind's label and the message.
 Rectangle {
     id: agentStatus
@@ -151,10 +200,10 @@ Rectangle {
     }
 }
 Ui.Text {
-    visible: modelData.renderer === "plotly" || (modelData.renderer === "object" && !!modelData.objectNotice)
+    visible: modelData.renderer === "object" && !!modelData.objectNotice
     Layout.fillWidth: true
     role: Ui.Typography.SansCaption
-    text: modelData.renderer === "plotly" ? "Plotly chart unavailable in native editor. Configuration and data:" : (modelData.objectNotice || "")
+    text: modelData.objectNotice || ""
     wrapMode: Text.Wrap
 }
 ObjectOutput {
@@ -168,7 +217,7 @@ Repeater {
     Loader {
         required property var modelData
         Layout.fillWidth: true
-        Component.onCompleted: setSource("RichOutput.qml", {modelData: modelData, resolver: richOutput.resolver, showCopy: false})
+        Component.onCompleted: setSource("RichOutput.qml", {modelData: modelData, resolver: richOutput.resolver, showCopy: false, nested: true})
     }
 }
 TextOutput {
@@ -180,7 +229,13 @@ TextOutput {
 Ui.TextArea {
     objectName: "run-output-text"
     id: plainOutput
-    visible: modelData.renderer !== "pcm" && modelData.renderer !== "text" && modelData.renderer !== "sequence" && (!modelData.items || modelData.items.length === 0) && modelData.renderer !== "dataframe" && modelData.renderer !== "object" && modelData.renderer !== "tool_call" && modelData.renderer !== "image_comparison" && modelData.renderer !== "agent_status"
+    visible: modelData.renderer !== "pcm" && modelData.renderer !== "text" && modelData.renderer !== "sequence"
+        && (!modelData.items || modelData.items.length === 0)
+        && modelData.renderer !== "dataframe" && modelData.renderer !== "object"
+        && modelData.renderer !== "tool_call" && modelData.renderer !== "image_comparison"
+        && modelData.renderer !== "agent_status" && modelData.renderer !== "model_3d"
+        && modelData.renderer !== "document" && modelData.renderer !== "sketch"
+        && modelData.renderer !== "timeline" && modelData.renderer !== "plotly"
     Layout.fillWidth: true
     variant: Ui.TextArea.Plain
     role: modelData.renderer === "text" ? Ui.Typography.SansBody : Ui.Typography.MonoCode
