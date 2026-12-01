@@ -17,7 +17,7 @@ import {
   canReadStorageKey
 } from "./lib/storage-access.js";
 import { streamedResponse } from "./lib/bridge.js";
-import { lookupExternalAssetPath } from "./lib/external-asset-lookup.js";
+import { lookupExternalAssetPath } from "@nodetool-ai/asset-services/external-asset-lookup";
 
 // ── SVG headers ───────────────────────────────────────────────────
 

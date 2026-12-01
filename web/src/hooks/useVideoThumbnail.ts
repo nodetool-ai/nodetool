@@ -3,7 +3,7 @@
  *
  * The server mints `thumb_url` for every video asset from a deterministic
  * storage key, without checking that the object exists. When the server
- * could not generate it (see `packages/websocket/src/lib/thumbnail.ts`), the
+ * could not generate it (see `packages/asset-services/src/thumbnail.ts`), the
  * URL is a 404 and the asset grid paints an empty tile — `background-image` fails silently, and the video branch's
  * `thumb_url || get_url` fallback is no better, because no browser paints an
  * MP4 as a background image.

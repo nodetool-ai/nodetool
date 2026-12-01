@@ -8,7 +8,7 @@ vi.mock("node:fs", () => ({
   readFileSync: (p: string) => readFileSyncMock(p)
 }));
 
-import { thumbnailHash, withCacheBuster } from "../src/lib/example-thumbnail.js";
+import { thumbnailHash, withCacheBuster } from "@nodetool-ai/project-services/example-thumbnail";
 
 describe("thumbnailHash", () => {
   beforeEach(() => {

@@ -3,7 +3,7 @@ import { Asset, initTestDb, ModelObserver } from "@nodetool-ai/models";
 import { ENTITY_METADATA_KEY, readEntityMarker } from "@nodetool-ai/protocol";
 import { ProcessingContext } from "@nodetool-ai/runtime";
 import { CreateEntityNode } from "@nodetool-ai/base-nodes";
-import { entityModelInterfaces } from "../src/lib/document-model-interfaces.js";
+import { entityModelInterfaces } from "@nodetool-ai/document-services";
 
 const USER = "owner";
 const args = {

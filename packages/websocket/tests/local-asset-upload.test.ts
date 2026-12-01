@@ -30,7 +30,7 @@ vi.mock("@nodetool-ai/models", async (original) => ({
 }));
 
 import { Asset } from "@nodetool-ai/models";
-import { getAssetAdapter } from "../src/lib/storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import assetsRoutes from "../src/routes/assets.js";
 
 describe("local asset uploads", () => {

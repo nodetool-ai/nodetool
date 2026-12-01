@@ -7,7 +7,7 @@ import {
   resolveExampleJsonPath,
   defaultExamplePackageName,
   deriveExampleAssetsDir
-} from "../src/example-workflows.js";
+} from "@nodetool-ai/project-services/example-workflows";
 
 const tempDirs: string[] = [];
 

@@ -19,7 +19,7 @@ const scripted = vi.hoisted(() => ({ generate: null as null | ((run: { invoke: (
 
 vi.mock("@nodetool-ai/asset-services/storage", async (original) => {
   const { FileStorageAdapter } = await import("@nodetool-ai/storage");
-  return { ...await original<typeof import("../src/lib/storage.js")>(), getAssetAdapter: () => new FileStorageAdapter(assetRoot.current) };
+  return { ...await original<typeof import("@nodetool-ai/asset-services/storage")>(), getAssetAdapter: () => new FileStorageAdapter(assetRoot.current) };
 });
 vi.mock("../src/configured-providers.js", async (original) => ({
   ...await original<typeof import("../src/configured-providers.js")>(),

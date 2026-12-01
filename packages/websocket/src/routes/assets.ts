@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import multipart from "@fastify/multipart";
 import { FileStorageAdapter } from "@nodetool-ai/storage";
-import { getAssetAdapter } from "../lib/storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { handleLocalAssetUpload } from "../lib/local-asset-upload.js";
 import { bridge, streamedResponse } from "../lib/bridge.js";
 import {

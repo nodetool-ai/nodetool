@@ -30,7 +30,7 @@ Assets, workflow artifacts and temp files go through the adapters in `@nodetool-
 | Amazon S3 or compatible | `s3-storage-adapter.ts` | `s3` |
 | In-memory | `memory-storage-adapter.ts` | Tests only. Not selectable by configuration |
 
-- `loadAssetStorageConfig()` and `loadTempStorageConfig()` in `@nodetool-ai/config` (`src/storage-config.ts`) read the variables, and `createStorageAdapter()` (`src/factory.ts`) builds the adapter. The temp adapter is `getTempAdapter()` in `packages/websocket/src/lib/storage.ts`.
+- `loadAssetStorageConfig()` and `loadTempStorageConfig()` in `@nodetool-ai/config` (`src/storage-config.ts`) read the variables, and `createStorageAdapter()` (`src/factory.ts`) builds the adapter. The temp adapter is `getTempAdapter()` in `packages/asset-services/src/storage.ts`.
 - The upload size limit is `getMaxUploadBytes()` (`src/storage-limits.ts`), from `NODETOOL_MAX_UPLOAD_BYTES`.
 - S3 credentials come from `src/s3/credentials.ts`: the `AWS_*` variables or a profile. ECS, EC2 IMDS and EKS web identity chains are not built in. Pass a custom `credentialProvider` to `S3Client` for those.
 - `createAssetUrlBuilder()` (`src/url-builder.ts`) returns a pre-signed S3 URL or a Supabase signed URL, valid for `SIGNED_URL_TTL` (7 days, from `@nodetool-ai/config`).

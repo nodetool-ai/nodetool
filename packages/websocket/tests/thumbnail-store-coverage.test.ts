@@ -10,7 +10,7 @@ import {
   thumbnailKey,
   storeAssetWithThumbnail,
   generateImageThumb
-} from "../src/lib/thumbnail.js";
+} from "@nodetool-ai/asset-services/thumbnail";
 
 async function tinyPng(): Promise<Buffer> {
   return sharp({

@@ -16,7 +16,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Asset, initTestDb } from "@nodetool-ai/models";
 import { InMemoryStorageAdapter } from "@nodetool-ai/storage";
 import { createMcpServer } from "../src/mcp-server.js";
-import * as storage from "../src/lib/storage.js";
+import * as storage from "@nodetool-ai/asset-services/storage";
 
 // The hosted server stores assets in S3/Supabase, whose adapters accept only
 // their own uri scheme, and signs the URLs a client loads them from. The

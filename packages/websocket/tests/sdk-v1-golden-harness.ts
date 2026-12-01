@@ -34,7 +34,7 @@ import { createSdkV1Service } from "../src/sdk/sdk-v1-service.js";
 import { createSdkV1ImplementationBoundary } from "../src/sdk/sdk-v1-handler-map.js";
 import type { SdkV1RouteApiOptions } from "../src/routes/sdk-v1.js";
 import { createSdkV1TemporaryAssetService } from "../src/sdk/sdk-temporary-asset-service.js";
-import { getTempAdapter } from "../src/lib/storage.js";
+import { getTempAdapter } from "@nodetool-ai/asset-services/storage";
 import nodesRoutes from "../src/routes/nodes.js";
 import workflowsRoutes from "../src/routes/workflows.js";
 import assetsRoutes from "../src/routes/assets.js";

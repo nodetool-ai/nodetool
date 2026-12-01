@@ -43,8 +43,8 @@ import { setCredentialCheckOverride } from "@nodetool-ai/runtime";
 import { createTestUiServer } from "./test-ui-server.js";
 import { seedProjects } from "./screenshot-projects.js";
 import { seedDocsExtras } from "./screenshot-docs-seed.js";
-import { getAssetFileName } from "./lib/asset-paths.js";
-import { storeAssetWithThumbnail } from "./lib/thumbnail.js";
+import { getAssetFileName } from "@nodetool-ai/asset-services/asset-paths";
+import { storeAssetWithThumbnail } from "@nodetool-ai/asset-services/thumbnail";
 import type { NodeRegistry } from "@nodetool-ai/node-sdk";
 import {
   createFakeExecutorResolver,

@@ -4,7 +4,7 @@ import {
   type SdkV1TemporaryAssetUpload
 } from "@nodetool-ai/protocol/api-schemas/sdk-lifecycle-v1.js";
 import { getMaxUploadBytes, type StorageAdapter } from "@nodetool-ai/storage";
-import { getAssetFileName } from "../lib/asset-paths.js";
+import { getAssetFileName } from "@nodetool-ai/asset-services/asset-paths";
 import { SdkV1ServiceError } from "./sdk-v1-service-error.js";
 
 export interface SdkV1TemporaryAssetInput {

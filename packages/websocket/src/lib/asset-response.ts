@@ -16,14 +16,14 @@ import {
 } from "@nodetool-ai/storage";
 import type { AssetResponse } from "@nodetool-ai/protocol/api-schemas/assets.js";
 
-import { getAssetFileName } from "./asset-paths.js";
-import { assetHasRasterThumbnail, thumbnailKey } from "./thumbnail.js";
+import { getAssetFileName } from "@nodetool-ai/asset-services/asset-paths";
+import { assetHasRasterThumbnail, thumbnailKey } from "@nodetool-ai/asset-services/thumbnail";
 import {
   externalAssetMtime,
   isExternalAssetOffline
-} from "./external-asset-lookup.js";
+} from "@nodetool-ai/asset-services/external-asset-lookup";
 import { videoProxyState } from "./video-proxy.js";
-import { getAssetAdapter } from "./storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import {
   isProjectAssetOffline,
   projectAssetFile,

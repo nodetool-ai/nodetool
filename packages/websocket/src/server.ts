@@ -141,7 +141,7 @@ import {
   applyHfEndpointSetting,
   applyTransformersJsCacheSetting,
   resolveWorkerSettingsEnv
-} from "./worker-settings-env.js";
+} from "@nodetool-ai/project-services/worker-settings-env";
 import {
   isLocalMcpSession,
   isMcpHttpEnabled,
@@ -239,7 +239,7 @@ import { SdkLiveRunnerRegistry } from "./sdk/sdk-live-runner-registry.js";
 import { createSdkV1Service } from "./sdk/sdk-v1-service.js";
 import { createSdkV1ImplementationBoundary } from "./sdk/sdk-v1-handler-map.js";
 import { createSdkV1TemporaryAssetService } from "./sdk/sdk-temporary-asset-service.js";
-import { getAssetAdapter, getTempAdapter } from "./lib/storage.js";
+import { getAssetAdapter, getTempAdapter } from "@nodetool-ai/asset-services/storage";
 import { FrontendRendererRegistry } from "./frontend-renderer-registry.js";
 import workspaceRoutes from "./routes/workspace.js";
 import {
@@ -280,7 +280,7 @@ import {
   logTrpcRequestError,
   traceTrpcRequestError
 } from "./trpc/error-logging.js";
-import { captureError, startErrorTraceMaintenance } from "./error-traces.js";
+import { captureError, startErrorTraceMaintenance } from "@nodetool-ai/error-trace-services";
 import { detectPipMetadataRoots } from "./lib/python-metadata-roots.js";
 import { getSetting } from "./settings-registry.js";
 import { loadBundledPackSource, setDefaultPackSource, type PackSource } from "./pack-source.js";

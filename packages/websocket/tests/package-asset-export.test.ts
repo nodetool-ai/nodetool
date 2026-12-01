@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import {
   materializeWorkflowConstantAssets,
   type WorkflowGraphLike
-} from "../src/lib/package-asset-export.js";
+} from "@nodetool-ai/workflow-services/package-asset-export";
 
 let root: string;
 

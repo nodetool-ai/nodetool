@@ -25,9 +25,9 @@ import { importPack } from "@nodetool-ai/node-catalog";
 import { CLOUD_PROFILE_ENV, NODE_ENV_VAR, isCloudProfileActive, missingRuntimePackageOf } from "@nodetool-ai/protocol";
 import { bridge, streamedResponse } from "../lib/bridge.js";
 import { getUserId, type HttpApiOptions } from "../http-api.js";
-import { getAssetAdapter } from "../lib/storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { verifyGamePlayToken } from "../lib/game-play-token.js";
-import { streamZip } from "../lib/zip-stream.js";
+import { streamZip } from "@nodetool-ai/project-services/zip-stream";
 
 interface RouteOptions {
   apiOptions: HttpApiOptions;

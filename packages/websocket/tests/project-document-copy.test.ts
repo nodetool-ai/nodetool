@@ -10,7 +10,7 @@ import {
   type StoryboardDocument
 } from "@nodetool-ai/models";
 import { InMemoryStorageAdapter } from "@nodetool-ai/storage";
-import { getAssetStorageKey } from "../src/lib/asset-paths.js";
+import { getAssetStorageKey } from "@nodetool-ai/asset-services/asset-paths";
 import {
   copyProjectDocument,
   ProjectCopyError

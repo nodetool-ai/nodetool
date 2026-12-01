@@ -28,7 +28,7 @@ vi.mock("../src/lib/asset-response.js", async (orig) => {
 });
 
 import { registerAgentMcpTools } from "../src/mcp-agent-tools.js";
-import * as storage from "../src/lib/storage.js";
+import * as storage from "@nodetool-ai/asset-services/storage";
 
 const ASSET_ID = "6b2f4e8a1c3d4f5e9a7b0c1d2e3f4a5b";
 const BUCKET = "s3://nodetool-assets/";

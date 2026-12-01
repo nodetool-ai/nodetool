@@ -24,13 +24,13 @@ import {
   type InterchangeReport,
   type InterchangeSequence
 } from "@nodetool-ai/timeline";
-import type { FetchedTimelineAsset } from "./timeline-bundle.js";
+import type { FetchedTimelineAsset } from "@nodetool-ai/project-services/timeline-bundle";
 import {
   exportSourceSize,
   MAX_ZIP_ENTRY_BYTES,
   type ExportSource,
   type ZipStreamWriter
-} from "./zip-stream.js";
+} from "@nodetool-ai/project-services/zip-stream";
 
 /** What a probe could tell about one media file. Absent means unknown. */
 export interface PremiereMediaInfo {

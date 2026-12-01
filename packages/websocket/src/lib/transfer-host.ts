@@ -6,7 +6,7 @@
 import type { TransferHost } from "@nodetool-ai/project-services/cloud-transfer";
 import { grantedAccess } from "./document-access.js";
 import { findUnreadableFile, publishStoredDocument } from "./document-refs.js";
-import { getAssetAdapter } from "./storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 
 export function transferHost(): TransferHost {
   return {

@@ -35,7 +35,7 @@ import {
   type ErrorTraceResponse
 } from "@nodetool-ai/protocol/api-schemas/error-traces.js";
 import { ApiErrorCode } from "../../error-codes.js";
-import { isErrorTracingEnabled } from "../../error-traces.js";
+import { isErrorTracingEnabled } from "@nodetool-ai/error-trace-services";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 import { throwApiError } from "../error-formatter.js";

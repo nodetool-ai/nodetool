@@ -57,7 +57,7 @@ export {
   type CollectOptions,
   type CollectResult,
   type CollectedAsset
-} from "./lib/package-asset-export.js";
+} from "@nodetool-ai/workflow-services/package-asset-export";
 export {
   packWorkflowBundle,
   packWorkflowsBundle,
@@ -76,7 +76,7 @@ export {
   type ImportBundleOptions,
   type ImportBundleResult,
   type StoreAssetInput
-} from "./lib/workflow-bundle.js";
+} from "@nodetool-ai/workflow-services/workflow-bundle";
 export {
   importProjectArchive,
   managedImportWorkspacePath,
@@ -90,9 +90,9 @@ export {
   type ImportProjectArchiveResult,
   type ProjectArchiveManifest,
   type WriteProjectArchiveOptions
-} from "./lib/project-archive.js";
-export { projectArchiveHost } from "./lib/project-archive-host.js";
-export { ZipStreamWriter, collectZip, streamZip } from "./lib/zip-stream.js";
+} from "@nodetool-ai/project-services/project-archive";
+export { projectArchiveHost } from "@nodetool-ai/project-services/project-archive-host";
+export { ZipStreamWriter, collectZip, streamZip } from "@nodetool-ai/project-services/zip-stream";
 export { mcpToolHostDeps, createExampleWorkflowCatalog } from "./mcp-tool-deps.js";
 export {
   createAssetModelInterface,

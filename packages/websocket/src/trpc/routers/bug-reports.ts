@@ -15,7 +15,7 @@ import {
   submitOutput
 } from "@nodetool-ai/protocol/api-schemas/bug-reports.js";
 import { ApiErrorCode } from "../../error-codes.js";
-import { getAssetAdapter } from "../../lib/storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 import { throwApiError } from "../error-formatter.js";

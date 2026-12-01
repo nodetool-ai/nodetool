@@ -15,14 +15,14 @@ import {
   interchangeAssetIds,
   type InterchangeSequence
 } from "@nodetool-ai/timeline";
-import type { FetchedTimelineAsset } from "./timeline-bundle.js";
+import type { FetchedTimelineAsset } from "@nodetool-ai/project-services/timeline-bundle";
 import { mediaFileName } from "./timeline-premiere.js";
 import {
   exportSourceSize,
   MAX_ZIP_ENTRY_BYTES,
   type ExportSource,
   type ZipStreamWriter
-} from "./zip-stream.js";
+} from "@nodetool-ai/project-services/zip-stream";
 
 export interface MediaExportPlan {
   media: Array<{ file: string; source: ExportSource }>;

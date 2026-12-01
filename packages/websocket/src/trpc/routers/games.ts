@@ -12,8 +12,8 @@ import { contextSecretAvailability, createCapabilityRun, gateFromContext } from 
 import { gameAuthoringCandidate, gameAuthoringProgram, gameAuthoringConflict } from "@nodetool-ai/protocol";
 import { PERMISSION_GATE_CONTEXT_KEY, ProcessingContext, headlessGate } from "@nodetool-ai/runtime";
 import type { Workspace as RunWorkspace } from "@nodetool-ai/runtime";
-import { getAssetAdapter } from "../../lib/storage.js";
-import { getAssetStorageKey, retrieveAssetBytes } from "../../lib/asset-paths.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
+import { getAssetStorageKey, retrieveAssetBytes } from "@nodetool-ai/asset-services/asset-paths";
 import { getExampleGameBundle, installExampleGameAssets, listExampleGames } from "../../lib/example-games.js";
 import { workspaceFromRow } from "../../lib/workflow-workspace.js";
 import { loadConfiguredProviders } from "../../configured-providers.js";

@@ -9,7 +9,7 @@
 import { loadAssetStorageConfig } from "@nodetool-ai/config";
 import { FileStorageAdapter } from "@nodetool-ai/storage";
 import { getSetting } from "../settings-registry.js";
-import { getAssetAdapter } from "./storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 
 /** Setting (and env var) holding the size, in bytes, at which imports stay in place. */
 export const EXTERNAL_ASSET_THRESHOLD_SETTING =

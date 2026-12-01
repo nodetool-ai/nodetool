@@ -26,8 +26,8 @@ import { createContextFactory } from "../src/trpc/context.js";
 
 const storage = new InMemoryStorageAdapter();
 
-vi.mock("../src/lib/storage.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/lib/storage.js")>()),
+vi.mock("@nodetool-ai/asset-services/storage", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@nodetool-ai/asset-services/storage")>()),
   getAssetAdapter: () => storage
 }));
 
