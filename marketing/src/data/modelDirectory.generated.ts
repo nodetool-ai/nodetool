@@ -3047,7 +3047,7 @@ export const canonicalModels: CanonicalModel[] = [
 export const modelDirectory: ModelDirectoryGroup[] = [
   {
     "kind": "language",
-    "total": 232,
+    "total": 233,
     "providers": [
       {
         "provider": "replicate",
@@ -3759,6 +3759,47 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "minimax",
+        "models": [
+          {
+            "id": "MiniMax-M2",
+            "name": "MiniMax M2"
+          },
+          {
+            "id": "MiniMax-M2.1",
+            "name": "MiniMax M2.1"
+          },
+          {
+            "id": "MiniMax-M2.1-highspeed",
+            "name": "MiniMax M2.1 Highspeed"
+          },
+          {
+            "id": "MiniMax-M2.5",
+            "name": "MiniMax M2.5"
+          },
+          {
+            "id": "MiniMax-M2.5-highspeed",
+            "name": "MiniMax M2.5 Highspeed"
+          },
+          {
+            "id": "MiniMax-M2.7",
+            "name": "MiniMax M2.7"
+          },
+          {
+            "id": "MiniMax-M2.7-highspeed",
+            "name": "MiniMax M2.7 Highspeed"
+          },
+          {
+            "id": "MiniMax-M3",
+            "name": "MiniMax M3"
+          },
+          {
+            "id": "MiniMax-M3.1-Flash",
+            "name": "MiniMax M3.1 Flash"
+          }
+        ]
+      },
+      {
         "provider": "zai",
         "models": [
           {
@@ -3833,43 +3874,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "gpt-6.1-sol",
             "name": "GPT-6.1-Sol"
-          }
-        ]
-      },
-      {
-        "provider": "minimax",
-        "models": [
-          {
-            "id": "MiniMax-M2",
-            "name": "MiniMax M2"
-          },
-          {
-            "id": "MiniMax-M2.1",
-            "name": "MiniMax M2.1"
-          },
-          {
-            "id": "MiniMax-M2.1-highspeed",
-            "name": "MiniMax M2.1 Highspeed"
-          },
-          {
-            "id": "MiniMax-M2.5",
-            "name": "MiniMax M2.5"
-          },
-          {
-            "id": "MiniMax-M2.5-highspeed",
-            "name": "MiniMax M2.5 Highspeed"
-          },
-          {
-            "id": "MiniMax-M2.7",
-            "name": "MiniMax M2.7"
-          },
-          {
-            "id": "MiniMax-M2.7-highspeed",
-            "name": "MiniMax M2.7 Highspeed"
-          },
-          {
-            "id": "MiniMax-M3",
-            "name": "MiniMax M3"
           }
         ]
       },
