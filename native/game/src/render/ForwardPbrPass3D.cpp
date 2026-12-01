@@ -399,6 +399,13 @@ void ForwardPbrPass3D::packLights(
     if (!entity.light3d.has_value()) {
       continue;
     }
+    const auto *dir =
+        std::get_if<schema::NativeGameLight3DDirectional>(&*entity.light3d);
+    const auto *pt =
+        std::get_if<schema::NativeGameLight3DPoint>(&*entity.light3d);
+    if (!dir && !pt) {
+      continue;
+    }
     const auto index = static_cast<int>(scene.ambientCount[3]);
     if (index >= kMaxSceneLights) {
       throw Error("resource_limit", "Scene light budget exceeded");
@@ -406,8 +413,7 @@ void ForwardPbrPass3D::packLights(
     const auto m = worldTransforms.at(entity.id);
     const auto position = m.map(QVector3D());
     const auto direction = m.mapVector({0, 0, 1}).normalized();
-    if (const auto *dir = std::get_if<schema::NativeGameLight3DDirectional>(
-            &*entity.light3d)) {
+    if (dir) {
       scene.lightPositionRange[index] = {position.x(), position.y(),
                                          position.z(), -1.F};
       auto c = parseLinearColor(dir->color);
@@ -419,8 +425,7 @@ void ForwardPbrPass3D::packLights(
           -1, 0, static_cast<float>(dir->shadowNormalBias.value_or(0.0)),
           static_cast<float>(dir->shadowBias.value_or(0.0))};
       scene.ambientCount[3] += 1;
-    } else if (const auto *pt = std::get_if<schema::NativeGameLight3DPoint>(
-                   &*entity.light3d)) {
+    } else if (pt) {
       scene.lightPositionRange[index] = {position.x(), position.y(),
                                          position.z(),
                                          static_cast<float>(pt->range)};

@@ -1,10 +1,13 @@
 #include "render/Prepass3D.h"
 #include <QByteArray>
 #include <QColor>
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace nodetool::game {
@@ -37,9 +40,41 @@ struct Prepass3D::State {
   std::map<std::string, std::unique_ptr<QRhiShaderResourceBindings>> bindings;
   std::map<std::uint32_t, std::unique_ptr<QRhiGraphicsPipeline>> pipelines;
 
-  QRhiReadbackResult readbackResult;
-  bool readbackYUp = false;
-  std::vector<std::string> entityIdTable;
+  struct ReadbackSnapshot {
+    QRhiReadbackResult result;
+    bool yUp = false;
+    std::vector<std::string> entityIdTable;
+    bool completed = false;
+  };
+  static constexpr std::size_t kMaxPendingReadbacks = 16;
+
+  // Shared ownership is required so QRhiReadbackResult::completed callbacks
+  // capture a weak_ptr to ReadbackState and their ReadbackSnapshot without raw
+  // pointer lifetime hazards or reference cycles.
+  struct ReadbackState {
+    QRhi *rhi = nullptr;
+    QByteArray completedData;
+    QSize completedPixelSize;
+    bool completedYUp = false;
+    std::vector<std::string> completedEntityIdTable;
+    std::vector<std::shared_ptr<ReadbackSnapshot>> pending;
+
+    ReadbackState() = default;
+    ReadbackState(const ReadbackState &) = delete;
+    ReadbackState &operator=(const ReadbackState &) = delete;
+    ReadbackState(ReadbackState &&) = delete;
+    ReadbackState &operator=(ReadbackState &&) = delete;
+
+    ~ReadbackState() {
+      const bool hasUnfinished = std::any_of(
+          pending.begin(), pending.end(),
+          [](const auto &entry) { return entry && !entry->completed; });
+      if (hasUnfinished && rhi && !rhi->isRecordingFrame()) {
+        rhi->finish();
+      }
+    }
+  };
+  std::shared_ptr<ReadbackState> readbacks = std::make_shared<ReadbackState>();
 
   void ensureInitialized(QRhi *device) {
     if (rhi == device && sceneBuffer && drawBuffer) {
@@ -47,6 +82,7 @@ struct Prepass3D::State {
     }
     *this = State{};
     rhi = device;
+    readbacks->rhi = device;
     drawStride = rhi->ubufAligned(sizeof(PrepassDrawUniform));
     sceneBuffer.reset(rhi->newBuffer(QRhiBuffer::Dynamic,
                                      QRhiBuffer::UniformBuffer,
@@ -200,11 +236,6 @@ PrepassOutput3D Prepass3D::execute(const PrepassInput3D &input,
   auto &s = *state_;
   s.ensureInitialized(input.rhi);
   s.ensureTargets(input.size);
-  if (input.entityIdTable) {
-    s.entityIdTable = *input.entityIdTable;
-  } else {
-    s.entityIdTable.clear();
-  }
 
   std::vector<const SceneDraw3D *> opaqueDraws;
   if (input.draws) {
@@ -291,30 +322,55 @@ PrepassOutput3D Prepass3D::execute(const PrepassInput3D &input,
   input.cb->endPass();
 
   if (input.requestReadback) {
-    s.readbackResult = QRhiReadbackResult{};
-    s.readbackYUp = input.rhi->isYUpInFramebuffer();
-    auto *rb = input.rhi->nextResourceUpdateBatch();
-    rb->readBackTexture(QRhiReadbackDescription(s.entityIdTexture.get()),
-                        &s.readbackResult);
-    input.cb->resourceUpdate(rb);
+    auto &rbState = *s.readbacks;
+    std::erase_if(rbState.pending, [](const auto &entry) {
+      return !entry || entry->completed;
+    });
+    if (rbState.pending.size() < State::kMaxPendingReadbacks) {
+      auto snapshot = std::make_shared<State::ReadbackSnapshot>();
+      snapshot->yUp = input.rhi->isYUpInFramebuffer();
+      if (input.entityIdTable) {
+        snapshot->entityIdTable = *input.entityIdTable;
+      }
+      std::weak_ptr<State::ReadbackState> weakState = s.readbacks;
+      std::weak_ptr<State::ReadbackSnapshot> weakSnapshot = snapshot;
+      snapshot->result.completed = [weakState, weakSnapshot]() {
+        auto snap = weakSnapshot.lock();
+        if (!snap || snap->completed) {
+          return;
+        }
+        snap->completed = true;
+        if (auto st = weakState.lock()) {
+          st->completedData = snap->result.data;
+          st->completedPixelSize = snap->result.pixelSize;
+          st->completedYUp = snap->yUp;
+          st->completedEntityIdTable = std::move(snap->entityIdTable);
+        }
+      };
+      rbState.pending.push_back(snapshot);
+      auto *rb = input.rhi->nextResourceUpdateBatch();
+      rb->readBackTexture(QRhiReadbackDescription(s.entityIdTexture.get()),
+                          &snapshot->result);
+      input.cb->resourceUpdate(rb);
+    }
   }
   return output;
 }
 
 std::uint32_t Prepass3D::readEntityIndex(int pixelX, int pixelY) const {
-  const auto &s = *state_;
-  if (s.readbackResult.data.isEmpty()) {
+  const auto &rbState = *state_->readbacks;
+  if (rbState.completedData.isEmpty()) {
     return 0;
   }
-  const int width = s.readbackResult.pixelSize.width();
-  const int height = s.readbackResult.pixelSize.height();
+  const int width = rbState.completedPixelSize.width();
+  const int height = rbState.completedPixelSize.height();
   if (width <= 0 || height <= 0 || pixelX < 0 || pixelY < 0 ||
       pixelX >= width || pixelY >= height) {
     return 0;
   }
-  const int texY = s.readbackYUp ? (height - 1 - pixelY) : pixelY;
+  const int texY = rbState.completedYUp ? (height - 1 - pixelY) : pixelY;
   const std::size_t totalBytes =
-      static_cast<std::size_t>(s.readbackResult.data.size());
+      static_cast<std::size_t>(rbState.completedData.size());
   const std::size_t rowBytes = totalBytes / static_cast<std::size_t>(height);
   const std::size_t offset =
       static_cast<std::size_t>(texY) * rowBytes +
@@ -323,7 +379,7 @@ std::uint32_t Prepass3D::readEntityIndex(int pixelX, int pixelY) const {
     return 0;
   }
   std::uint32_t value = 0;
-  std::memcpy(&value, s.readbackResult.data.constData() + offset,
+  std::memcpy(&value, rbState.completedData.constData() + offset,
               sizeof(std::uint32_t));
   return value;
 }
@@ -331,10 +387,11 @@ std::uint32_t Prepass3D::readEntityIndex(int pixelX, int pixelY) const {
 std::optional<std::string> Prepass3D::pickEntityId(int pixelX,
                                                    int pixelY) const {
   const std::uint32_t index = readEntityIndex(pixelX, pixelY);
-  if (index == 0 || index >= state_->entityIdTable.size()) {
+  const auto &table = state_->readbacks->completedEntityIdTable;
+  if (index == 0 || index >= table.size()) {
     return std::nullopt;
   }
-  return state_->entityIdTable[index];
+  return table[index];
 }
 
 QRhiTexture *Prepass3D::entityIdTexture() const {
@@ -346,7 +403,7 @@ QRhiTexture *Prepass3D::depthTexture() const {
 }
 
 bool Prepass3D::hasReadbackData() const {
-  return !state_->readbackResult.data.isEmpty();
+  return !state_->readbacks->completedData.isEmpty();
 }
 
 std::size_t Prepass3D::pipelineCount() const {

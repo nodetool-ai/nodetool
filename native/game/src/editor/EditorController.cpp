@@ -1757,21 +1757,24 @@ bool EditorController::undo() {
   const bool running = advancing_;
   halt();
   try {
+    if (!document_) {
+      throw Error("unavailable", "Open a game first");
+    }
     if (!externalEdit_ && (!localRevision_ || *localRevision_ != revision())) {
       throw Error("conflict", "An agent edited after your last command. Review "
                               "the current document before undoing.");
     }
-    const auto backup = typedDocument();
-    document_->undoTyped(revision());
-    try {
-      compileTyped(document_->typed());
-      if (session_) {
-        session_ = std::make_unique<Session>(document_->typed());
-        jsonSaves_ = JsonSaveHost{};
-      }
-    } catch (...) {
-      document_ = std::make_unique<Document>(backup);
-      throw;
+    Document candidate = *document_;
+    candidate.undoTyped(revision());
+    compileTyped(candidate.typed());
+    std::unique_ptr<Session> prepared;
+    if (session_) {
+      prepared = std::make_unique<Session>(candidate.typed());
+    }
+    *document_ = std::move(candidate);
+    if (prepared) {
+      session_ = std::move(prepared);
+      jsonSaves_ = JsonSaveHost{};
     }
     dirty_ = true;
     if (!externalEdit_) {
@@ -1795,21 +1798,24 @@ bool EditorController::redo() {
   const bool running = advancing_;
   halt();
   try {
+    if (!document_) {
+      throw Error("unavailable", "Open a game first");
+    }
     if (!externalEdit_ && (!localRevision_ || *localRevision_ != revision())) {
       throw Error("conflict", "An agent edited after your last command. Review "
                               "the current document before redoing.");
     }
-    const auto backup = typedDocument();
-    document_->redoTyped(revision());
-    try {
-      compileTyped(document_->typed());
-      if (session_) {
-        session_ = std::make_unique<Session>(document_->typed());
-        jsonSaves_ = JsonSaveHost{};
-      }
-    } catch (...) {
-      document_ = std::make_unique<Document>(backup);
-      throw;
+    Document candidate = *document_;
+    candidate.redoTyped(revision());
+    compileTyped(candidate.typed());
+    std::unique_ptr<Session> prepared;
+    if (session_) {
+      prepared = std::make_unique<Session>(candidate.typed());
+    }
+    *document_ = std::move(candidate);
+    if (prepared) {
+      session_ = std::move(prepared);
+      jsonSaves_ = JsonSaveHost{};
     }
     dirty_ = true;
     if (!externalEdit_) {

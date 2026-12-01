@@ -314,8 +314,14 @@ bool ShadowPass3D::plan(const ShadowPassPlanInput3D &input,
         std::get_if<schema::NativeGameLight3DDirectional>(&*entity.light3d);
     const auto *pt =
         std::get_if<schema::NativeGameLight3DPoint>(&*entity.light3d);
+    if (!dir && !pt) {
+      continue;
+    }
+    if (lightIndex >= kMaxSceneLights) {
+      break;
+    }
     const bool castsShadow =
-        dir ? dir->castShadow : (pt ? pt->castShadow.value_or(false) : false);
+        dir ? dir->castShadow : pt->castShadow.value_or(false);
     if (!castsShadow) {
       ++lightIndex;
       continue;

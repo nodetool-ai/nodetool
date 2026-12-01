@@ -288,6 +288,102 @@ private slots:
     QVERIFY(editor.redo());
     QCOMPARE(editor.revision(), 3ULL);
   }
+  void failedUndoRedoPreservesHistory() {
+    EditorController editor;
+    editor.openDocument(fixture());
+    editor.select("cube");
+
+    // Build edit-mode history containing a revision (sphere collider with
+    // radius 1e-6) that validates in edit mode but fails Session construction
+    // in play mode ("Sphere radius too small").
+    QVERIFY(editor.transact(QString::fromStdString(title("Step 1").dump()), 0));
+    QVERIFY(editor.addComponent("collider"));
+    QVERIFY(editor.editComponentField("collider", "shape", QString("sphere")));
+    QVERIFY(editor.editComponentField("collider", "radius", 1e-6));
+    QVERIFY(editor.editComponentField("collider", "radius", 0.5));
+    QVERIFY(editor.transact(QString::fromStdString(title("Step 5").dump()), 5));
+    QCOMPARE(editor.revision(), 6ULL);
+    QCOMPARE(editor.document().at("title").get<std::string>(),
+             std::string("Step 5"));
+
+    // Enter play mode at the valid tip, undo once to populate future_, then
+    // attempt to undo into the too-small sphere radius revision.
+    QVERIFY(editor.start());
+    QVERIFY(editor.undo());
+    QCOMPARE(editor.document().at("title").get<std::string>(),
+             std::string("Step 1"));
+    const auto revBeforeFailedUndo = editor.revision();
+
+    QVERIFY(!editor.undo());
+    QCOMPARE(editor.revision(), revBeforeFailedUndo);
+    QVERIFY(!editor.diagnostic().isEmpty());
+    QCOMPARE(editor.document().at("title").get<std::string>(),
+             std::string("Step 1"));
+
+    // future_ must still be intact: redoing back to "Step 5" succeeds.
+    QVERIFY(editor.redo());
+    QCOMPARE(editor.document().at("title").get<std::string>(),
+             std::string("Step 5"));
+
+    // Undo back to rev 5, exit play mode, and verify past_ is intact all the
+    // way back to revision 0 ("Editor fixture").
+    QVERIFY(editor.undo());
+    editor.stop();
+    QVERIFY(editor.undo());
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]["radius"]
+                 .get<double>(),
+             1e-6);
+    QVERIFY(editor.undo());
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]["shape"]
+                 .get<std::string>(),
+             std::string("sphere"));
+    QVERIFY(editor.undo());
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]["shape"]
+                 .get<std::string>(),
+             std::string("box"));
+    QVERIFY(editor.undo());
+    QVERIFY(!editor.document()["scenes"][0]["entities"][0].contains("collider"));
+    QCOMPARE(editor.document().at("title").get<std::string>(),
+             std::string("Step 1"));
+    QVERIFY(editor.undo());
+    QCOMPARE(editor.document().at("title").get<std::string>(),
+             std::string("Editor fixture"));
+
+    // Now test failed redo: step forward to the valid sphere revision, enter
+    // play mode, and attempt to redo into the invalid radius revision.
+    QVERIFY(editor.redo());
+    QVERIFY(editor.redo());
+    QVERIFY(editor.redo());
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]["shape"]
+                 .get<std::string>(),
+             std::string("sphere"));
+    QVERIFY(editor.start());
+    const auto revBeforeFailedRedo = editor.revision();
+
+    QVERIFY(!editor.redo());
+    QCOMPARE(editor.revision(), revBeforeFailedRedo);
+    QVERIFY(!editor.diagnostic().isEmpty());
+
+    // past_ must still be intact while playing.
+    QVERIFY(editor.undo());
+    QVERIFY(editor.undo());
+    QCOMPARE(editor.document().at("title").get<std::string>(),
+             std::string("Step 1"));
+    QVERIFY(editor.undo());
+    QCOMPARE(editor.document().at("title").get<std::string>(),
+             std::string("Editor fixture"));
+
+    // Exit play mode and verify future_ is intact all the way to "Step 5".
+    editor.stop();
+    QVERIFY(editor.redo());
+    QVERIFY(editor.redo());
+    QVERIFY(editor.redo());
+    QVERIFY(editor.redo());
+    QVERIFY(editor.redo());
+    QVERIFY(editor.redo());
+    QCOMPARE(editor.document().at("title").get<std::string>(),
+             std::string("Step 5"));
+  }
   void gestureCommitCancelAndConflict() {
     EditorController editor;
     editor.openDocument(fixture());

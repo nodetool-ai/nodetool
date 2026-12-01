@@ -25,6 +25,7 @@
 #include <rhi/qshader.h>
 #include <sstream>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 static void initializeGameShaders() {
@@ -423,10 +424,73 @@ QImage paintHudTyped(const schema::NativeGameDocument &document,
   return image;
 }
 
+// Thread affinity: Qt RHI render thread only.
+// RAII guard returning an unsubmitted QRhiResourceUpdateBatch on exception.
+class ViewportBatchGuard {
+public:
+  explicit ViewportBatchGuard(QRhiResourceUpdateBatch *batch) : batch_(batch) {}
+  ~ViewportBatchGuard() {
+    if (batch_) {
+      batch_->release();
+    }
+  }
+  ViewportBatchGuard(const ViewportBatchGuard &) = delete;
+  ViewportBatchGuard &operator=(const ViewportBatchGuard &) = delete;
+
+  [[nodiscard]] QRhiResourceUpdateBatch *take() noexcept {
+    return std::exchange(batch_, nullptr);
+  }
+  QRhiResourceUpdateBatch *operator->() const noexcept { return batch_; }
+
+private:
+  QRhiResourceUpdateBatch *batch_ = nullptr;
+};
+
 // Thread affinity: Qt RHI render thread only (synchronize() runs at Qt Quick's
 // GUI-blocked sync point; pick results cross back to the GUI thread via
 // pickBridge_ and QMetaObject::invokeMethod with Qt::QueuedConnection).
 class GameViewportRenderer final : public QQuickRhiItemRenderer {
+public:
+  GameViewportRenderer() = default;
+  GameViewportRenderer(const GameViewportRenderer &) = delete;
+  GameViewportRenderer &operator=(const GameViewportRenderer &) = delete;
+  GameViewportRenderer(GameViewportRenderer &&) = delete;
+  GameViewportRenderer &operator=(GameViewportRenderer &&) = delete;
+  ~GameViewportRenderer() override {
+    try {
+      drainPendingPicksAsEmpty();
+    } catch (...) {
+      std::fputs("GameViewportRenderer: suppressed exception during pick "
+                 "teardown\n",
+                 stderr);
+    }
+  }
+  static void
+  deliverPickResult(const std::shared_ptr<GameViewport::PickBridge> &bridge,
+                    std::optional<std::string> picked) {
+    if (!bridge) {
+      return;
+    }
+    QPointer<GameViewport> target;
+    {
+      std::scoped_lock lock(bridge->mutex);
+      target = bridge->viewport;
+    }
+    if (!target) {
+      return;
+    }
+    const QString id = picked ? QString::fromStdString(*picked) : QString{};
+    QMetaObject::invokeMethod(
+        target,
+        [target, id]() {
+          if (target) {
+            emit target->entityPicked(id);
+          }
+        },
+        Qt::QueuedConnection);
+  }
+
+private:
   // Shared with GameViewport so async pick callbacks cannot race with GUI-side
   // viewport destruction.
   std::shared_ptr<GameViewport::PickBridge> pickBridge_;
@@ -596,25 +660,15 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
       error_ = QString::fromUtf8(error.what());
     }
   }
-  void deliverPickResult(const std::shared_ptr<GameViewport::PickBridge> &bridge,
-                         std::optional<std::string> picked) {
-    if (!bridge) {
+  void drainPendingPicksAsEmpty() {
+    if (pendingPicks_.empty()) {
       return;
     }
-    std::scoped_lock lock(bridge->mutex);
-    if (!bridge->viewport) {
-      return;
+    const auto count = pendingPicks_.size();
+    pendingPicks_.clear();
+    for (std::size_t i = 0; i < count; ++i) {
+      deliverPickResult(pickBridge_, std::nullopt);
     }
-    QPointer<GameViewport> target = bridge->viewport;
-    const QString id = picked ? QString::fromStdString(*picked) : QString{};
-    QMetaObject::invokeMethod(
-        target,
-        [target, id]() {
-          if (target) {
-            emit target->entityPicked(id);
-          }
-        },
-        Qt::QueuedConnection);
   }
   void processPendingPicks3D(QRhiCommandBuffer *cb, QSize pixelSize,
                              const schema::NativeGame3dDocument &doc3d,
@@ -639,48 +693,40 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
         px = static_cast<int>(std::lround(req.x));
         py = static_cast<int>(std::lround(req.y));
       }
-      if (rhi()->isRecordingFrame()) {
-        scene3d_.requestPickInFrame(
-            rhi(), cb, pixelSize, doc3d, frame3d, models_, images_, px, py,
-            [bridge](std::optional<std::string> picked) {
-              if (!bridge) {
-                return;
-              }
-              std::scoped_lock lock(bridge->mutex);
-              if (!bridge->viewport) {
-                return;
-              }
-              QPointer<GameViewport> target = bridge->viewport;
-              const QString id =
-                  picked ? QString::fromStdString(*picked) : QString{};
-              QMetaObject::invokeMethod(
-                  target,
-                  [target, id]() {
-                    if (target) {
-                      emit target->entityPicked(id);
-                    }
-                  },
-                  Qt::QueuedConnection);
-            });
-      } else {
-        auto picked = scene3d_.pickEntity(rhi(), pixelSize, doc3d, frame3d,
-                                          models_, images_, px, py);
-        deliverPickResult(bridge, std::move(picked));
+      try {
+        if (rhi()->isRecordingFrame()) {
+          scene3d_.requestPickInFrame(
+              rhi(), cb, pixelSize, doc3d, frame3d, models_, images_, px, py,
+              [bridge](std::optional<std::string> picked) {
+                deliverPickResult(bridge, std::move(picked));
+              });
+        } else {
+          auto picked = scene3d_.pickEntity(rhi(), pixelSize, doc3d, frame3d,
+                                            models_, images_, px, py);
+          deliverPickResult(bridge, std::move(picked));
+        }
+      } catch (...) {
+        deliverPickResult(bridge, std::nullopt);
       }
     }
   }
   void synchronize(QQuickRhiItem *base) override {
     auto *item = static_cast<GameViewport *>(base);
     pickBridge_ = item->pickBridge_;
+    std::size_t dropped = 0;
     if (pickBridge_) {
       std::scoped_lock lock(pickBridge_->mutex);
       while (!pickBridge_->pendingPicks.empty()) {
         if (pendingPicks_.size() >= GameViewport::PickBridge::kMaxPendingPicks) {
           pendingPicks_.pop_front();
+          ++dropped;
         }
         pendingPicks_.push_back(pickBridge_->pendingPicks.front());
         pickBridge_->pendingPicks.pop_front();
       }
+    }
+    for (std::size_t i = 0; i < dropped; ++i) {
+      deliverPickResult(pickBridge_, std::nullopt);
     }
     if (documentRevision_ != item->documentRevision_ ||
         images_ != item->images_ || models_ != item->models_ ||
@@ -704,6 +750,7 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
   }
   void render(QRhiCommandBuffer *cb) override {
     if (!error_.isEmpty()) {
+      drainPendingPicksAsEmpty();
       return;
     }
     const auto renderStart = std::chrono::steady_clock::now();
@@ -731,13 +778,7 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
       const auto size = renderTarget()->pixelSize();
       if (const auto *doc2d =
               std::get_if<schema::NativeGame2dDocument>(&document_)) {
-        if (!pendingPicks_.empty()) {
-          const auto count = pendingPicks_.size();
-          pendingPicks_.clear();
-          for (std::size_t i = 0; i < count; ++i) {
-            deliverPickResult(pickBridge_, std::nullopt);
-          }
-        }
+        drainPendingPicksAsEmpty();
         if (!images_) {
           cb->beginPass(renderTarget(), QColor(18, 22, 30), {1, 0});
           cb->endPass();
@@ -811,6 +852,7 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
       }
       if (presentationPtr->environment.has_value()) {
         if (!models_ || !images_ || !fonts_) {
+          drainPendingPicksAsEmpty();
           cb->beginPass(renderTarget(), QColor(18, 22, 30), {1, 0});
           cb->endPass();
           report_.backend = backendName_;
@@ -831,7 +873,7 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
       }
       const auto draw = geometry(f3d, models_);
       const auto &data = draw.vertices;
-      auto *update = rhi()->nextResourceUpdateBatch();
+      ViewportBatchGuard update(rhi()->nextResourceUpdateBatch());
       QImage white(1, 1, QImage::Format_RGBA8888);
       white.fill(Qt::white);
       update->uploadTexture(surfaces_.at("").texture.get(), white);
@@ -972,7 +1014,8 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
           hud_.get(),
           paintHudTyped(document_, framePtr_ ? *framePtr_ : emptyHudFrame,
                         size));
-      cb->beginPass(shadowTarget_.get(), Qt::transparent, {1, 0}, update);
+      cb->beginPass(shadowTarget_.get(), Qt::transparent, {1, 0},
+                    update.take());
       cb->setViewport({0, 0, 1024, 1024});
       if (!data.empty()) {
         cb->setGraphicsPipeline(shadowPipeline_.get());
@@ -1026,6 +1069,7 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
       attachTimingExtras(next);
       report_ = std::move(next);
     } catch (const std::exception &error) {
+      drainPendingPicksAsEmpty();
       error_ = QString::fromUtf8(error.what());
     }
   }
@@ -1049,17 +1093,26 @@ GameViewport::~GameViewport() {
   releaseLook();
 }
 void GameViewport::requestPick(float x, float y) {
-  if (!std::isfinite(x) || !std::isfinite(y) || !pickBridge_) {
+  if (!pickBridge_) {
     return;
   }
+  if (!std::isfinite(x) || !std::isfinite(y)) {
+    GameViewportRenderer::deliverPickResult(pickBridge_, std::nullopt);
+    return;
+  }
+  bool evicted = false;
   {
     std::scoped_lock lock(pickBridge_->mutex);
     if (pickBridge_->pendingPicks.size() >= PickBridge::kMaxPendingPicks) {
       pickBridge_->pendingPicks.pop_front();
+      evicted = true;
     }
     pickBridge_->pendingPicks.push_back(
         PickRequest{x, y, static_cast<float>(width()),
                     static_cast<float>(height())});
+  }
+  if (evicted) {
+    GameViewportRenderer::deliverPickResult(pickBridge_, std::nullopt);
   }
   update();
 }

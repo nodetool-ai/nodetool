@@ -17,10 +17,119 @@
 #include <QVector3D>
 #include <QVector4D>
 #include <QtTest>
+#include <cstdio>
+#include <limits>
 #include <rhi/qrhi_platform.h>
+#if QT_CONFIG(vulkan)
+#include <QVulkanInstance>
+#endif
 static void initializePbrShaders() { Q_INIT_RESOURCE(game_pbr_shaders); }
 using namespace nodetool::game;
 using Json = nlohmann::json;
+
+namespace {
+template <typename Fn>
+int runOnGpuBackends(QRhi::Flags flags, Fn &&run) {
+  const QByteArray requested = qgetenv("QSG_RHI_BACKEND").trimmed().toLower();
+  const bool enableDebugLayer = qgetenv("QT_RHI_DEBUG_LAYER") == "1" ||
+                                qgetenv("QSG_RHI_DEBUG_LAYER") == "1";
+  int testedBackends = 0;
+
+  const auto tryMetal = [&]() {
+#ifdef Q_OS_MACOS
+    QRhiMetalInitParams metalParams;
+    std::unique_ptr<QRhi> metalRhi(
+        QRhi::create(QRhi::Metal, &metalParams, flags));
+    if (metalRhi) {
+      std::fprintf(stderr, "[rhi] backend=metal\n");
+      std::fflush(stderr);
+      run(metalRhi.get());
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+      ++testedBackends;
+    }
+#endif
+  };
+
+  const auto tryVulkan = [&]() {
+#if QT_CONFIG(vulkan)
+    auto vkInstance = std::make_unique<QVulkanInstance>();
+    if (enableDebugLayer) {
+      vkInstance->setLayers({QByteArrayLiteral("VK_LAYER_KHRONOS_validation")});
+    }
+    if (!vkInstance->create()) {
+      return;
+    }
+    QRhiVulkanInitParams vkParams;
+    vkParams.inst = vkInstance.get();
+    std::unique_ptr<QRhi> vkRhi(QRhi::create(QRhi::Vulkan, &vkParams, flags));
+    if (vkRhi) {
+      std::fprintf(stderr, "[rhi] backend=vulkan\n");
+      std::fflush(stderr);
+      run(vkRhi.get());
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+      ++testedBackends;
+    }
+#else
+    (void)enableDebugLayer;
+#endif
+  };
+
+  const auto tryOpenGl = [&]() {
+    QRhiGles2InitParams glParams;
+    std::unique_ptr<QOffscreenSurface> glSurface;
+#ifdef Q_OS_MACOS
+    if (QGuiApplication::platformName() == QLatin1String("offscreen") &&
+        requested != "opengl" && requested != "gles2") {
+      return;
+    }
+    QSurfaceFormat format;
+    format.setVersion(3, 3);
+    format.setProfile(QSurfaceFormat::CoreProfile);
+    glParams.format = format;
+    glSurface.reset(QRhiGles2InitParams::newFallbackSurface(format));
+#else
+    glSurface.reset(QRhiGles2InitParams::newFallbackSurface());
+#endif
+    glParams.fallbackSurface = glSurface.get();
+    std::unique_ptr<QRhi> glRhi(
+        QRhi::create(QRhi::OpenGLES2, &glParams, flags));
+    if (glRhi) {
+      std::fprintf(stderr, "[rhi] backend=opengl\n");
+      std::fflush(stderr);
+      run(glRhi.get());
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+      ++testedBackends;
+    }
+  };
+
+  if (requested == "metal") {
+    tryMetal();
+  } else if (requested == "vulkan") {
+    tryVulkan();
+  } else if (requested == "opengl" || requested == "gles2") {
+    tryOpenGl();
+  } else {
+    tryMetal();
+    if (QTest::currentTestFailed()) {
+      return testedBackends;
+    }
+    tryOpenGl();
+    if (QTest::currentTestFailed()) {
+      return testedBackends;
+    }
+    if (testedBackends == 0) {
+      tryVulkan();
+    }
+  }
+  return testedBackends;
+}
+} // namespace
 class RenderTest final : public QObject {
   Q_OBJECT
 private slots:
@@ -1186,47 +1295,10 @@ private slots:
       QVERIFY(!emptySky.has_value());
     };
 
-    int testedBackends = 0;
-#ifdef Q_OS_MACOS
-    {
-      QRhiMetalInitParams metalParams;
-      std::unique_ptr<QRhi> metalRhi(QRhi::create(QRhi::Metal, &metalParams));
-      if (metalRhi) {
-        runPickingOnBackend(metalRhi.get());
-        if (QTest::currentTestFailed()) {
-          return;
-        }
-        ++testedBackends;
-      }
-    }
-#endif
-    const bool tryOpenGl =
-#ifdef Q_OS_MACOS
-        QGuiApplication::platformName() != QLatin1String("offscreen");
-#else
-        true;
-#endif
-    if (tryOpenGl) {
-      QRhiGles2InitParams glParams;
-      std::unique_ptr<QOffscreenSurface> glSurface;
-#ifdef Q_OS_MACOS
-      QSurfaceFormat format;
-      format.setVersion(3, 3);
-      format.setProfile(QSurfaceFormat::CoreProfile);
-      glParams.format = format;
-      glSurface.reset(QRhiGles2InitParams::newFallbackSurface(format));
-#else
-      glSurface.reset(QRhiGles2InitParams::newFallbackSurface());
-#endif
-      glParams.fallbackSurface = glSurface.get();
-      std::unique_ptr<QRhi> glRhi(QRhi::create(QRhi::OpenGLES2, &glParams));
-      if (glRhi) {
-        runPickingOnBackend(glRhi.get());
-        if (QTest::currentTestFailed()) {
-          return;
-        }
-        ++testedBackends;
-      }
+    const int testedBackends =
+        runOnGpuBackends(QRhi::Flags{}, runPickingOnBackend);
+    if (QTest::currentTestFailed()) {
+      return;
     }
     if (testedBackends == 0) {
       QSKIP("No real GPU QRhi backend available in this offscreen environment");
@@ -1652,47 +1724,10 @@ private slots:
       QCOMPARE(rigidHitLeft, std::optional<std::string>("backdrop"));
     };
 
-    int testedBackends = 0;
-#ifdef Q_OS_MACOS
-    {
-      QRhiMetalInitParams metalParams;
-      std::unique_ptr<QRhi> metalRhi(QRhi::create(QRhi::Metal, &metalParams));
-      if (metalRhi) {
-        runSkinningOnBackend(metalRhi.get());
-        if (QTest::currentTestFailed()) {
-          return;
-        }
-        ++testedBackends;
-      }
-    }
-#endif
-    const bool tryOpenGl =
-#ifdef Q_OS_MACOS
-        QGuiApplication::platformName() != QLatin1String("offscreen");
-#else
-        true;
-#endif
-    if (tryOpenGl) {
-      QRhiGles2InitParams glParams;
-      std::unique_ptr<QOffscreenSurface> glSurface;
-#ifdef Q_OS_MACOS
-      QSurfaceFormat format;
-      format.setVersion(3, 3);
-      format.setProfile(QSurfaceFormat::CoreProfile);
-      glParams.format = format;
-      glSurface.reset(QRhiGles2InitParams::newFallbackSurface(format));
-#else
-      glSurface.reset(QRhiGles2InitParams::newFallbackSurface());
-#endif
-      glParams.fallbackSurface = glSurface.get();
-      std::unique_ptr<QRhi> glRhi(QRhi::create(QRhi::OpenGLES2, &glParams));
-      if (glRhi) {
-        runSkinningOnBackend(glRhi.get());
-        if (QTest::currentTestFailed()) {
-          return;
-        }
-        ++testedBackends;
-      }
+    const int testedBackends =
+        runOnGpuBackends(QRhi::Flags{}, runSkinningOnBackend);
+    if (QTest::currentTestFailed()) {
+      return;
     }
     if (testedBackends == 0) {
       QSKIP("No real GPU QRhi backend available in this offscreen environment");
@@ -1959,49 +1994,11 @@ private slots:
       }
     }
 
-    int testedBackends = 0;
-#ifdef Q_OS_MACOS
-    {
-      QRhiMetalInitParams metalParams;
-      std::unique_ptr<QRhi> metalRhi(
-          QRhi::create(QRhi::Metal, &metalParams, QRhi::EnableTimestamps));
-      if (metalRhi) {
-        runGtaoOnBackend(metalRhi.get(), true);
-        if (QTest::currentTestFailed()) {
-          return;
-        }
-        ++testedBackends;
-      }
-    }
-#endif
-    const bool tryOpenGl =
-#ifdef Q_OS_MACOS
-        QGuiApplication::platformName() != QLatin1String("offscreen");
-#else
-        true;
-#endif
-    if (tryOpenGl) {
-      QRhiGles2InitParams glParams;
-      std::unique_ptr<QOffscreenSurface> glSurface;
-#ifdef Q_OS_MACOS
-      QSurfaceFormat format;
-      format.setVersion(3, 3);
-      format.setProfile(QSurfaceFormat::CoreProfile);
-      glParams.format = format;
-      glSurface.reset(QRhiGles2InitParams::newFallbackSurface(format));
-#else
-      glSurface.reset(QRhiGles2InitParams::newFallbackSurface());
-#endif
-      glParams.fallbackSurface = glSurface.get();
-      std::unique_ptr<QRhi> glRhi(
-          QRhi::create(QRhi::OpenGLES2, &glParams, QRhi::EnableTimestamps));
-      if (glRhi) {
-        runGtaoOnBackend(glRhi.get(), true);
-        if (QTest::currentTestFailed()) {
-          return;
-        }
-        ++testedBackends;
-      }
+    const int testedBackends = runOnGpuBackends(
+        QRhi::EnableTimestamps,
+        [&](QRhi *rhi) { runGtaoOnBackend(rhi, true); });
+    if (QTest::currentTestFailed()) {
+      return;
     }
     if (testedBackends == 0) {
       QSKIP("No real GPU QRhi backend available in this offscreen environment");
@@ -2233,13 +2230,14 @@ private slots:
           const auto *rowB = reinterpret_cast<const std::uint8_t *>(
               b.data.constData() + static_cast<std::size_t>(y) * rowBytes);
           for (int x = 0; x < w; ++x) {
-            for (int c = 0; c < 3; ++c) {
-              const int diff = std::abs(int(rowA[x * 4 + c]) -
-                                        int(rowB[x * 4 + c]));
+            const std::size_t pxOffset = static_cast<std::size_t>(x) * 4U;
+            for (std::size_t c = 0; c < 3; ++c) {
+              const int diff = std::abs(int(rowA[pxOffset + c]) -
+                                        int(rowB[pxOffset + c]));
               maxDiff = std::max(maxDiff, diff);
             }
-            if (rowA[x * 4] > 40 || rowA[x * 4 + 1] > 40 ||
-                rowA[x * 4 + 2] > 40) {
+            if (rowA[pxOffset] > 40 || rowA[pxOffset + 1] > 40 ||
+                rowA[pxOffset + 2] > 40) {
               ++nonBackgroundPixels;
             }
           }
@@ -2447,47 +2445,506 @@ private slots:
       }
     }
 
-    int testedBackends = 0;
-#ifdef Q_OS_MACOS
-    {
-      QRhiMetalInitParams metalParams;
-      std::unique_ptr<QRhi> metalRhi(QRhi::create(QRhi::Metal, &metalParams));
-      if (metalRhi) {
-        runInstancingOnBackend(metalRhi.get(), true);
-        if (QTest::currentTestFailed()) {
-          return;
+    const int testedBackends = runOnGpuBackends(
+        QRhi::Flags{},
+        [&](QRhi *rhi) { runInstancingOnBackend(rhi, true); });
+    if (QTest::currentTestFailed()) {
+      return;
+    }
+    if (testedBackends == 0) {
+      QSKIP("No real GPU QRhi backend available in this offscreen environment");
+    }
+  }
+
+  void scene3dUnnormalizedSkinWeightsMatchNormalized() {
+    initializePbrShaders();
+    const auto runWeightNormOnBackend = [&](QRhi *rhi) {
+      constexpr int width = 128;
+      constexpr int height = 128;
+      const QSize viewportSize(width, height);
+
+      std::unique_ptr<QRhiTexture> colorTex(
+          rhi->newTexture(QRhiTexture::RGBA8, viewportSize, 1,
+                          QRhiTexture::RenderTarget |
+                              QRhiTexture::UsedAsTransferSource));
+      QVERIFY(colorTex->create());
+      QRhiTextureRenderTargetDescription rtDesc{
+          QRhiColorAttachment(colorTex.get())};
+      std::unique_ptr<QRhiTextureRenderTarget> target(
+          rhi->newTextureRenderTarget(rtDesc));
+      std::unique_ptr<QRhiRenderPassDescriptor> pass(
+          target->newCompatibleRenderPassDescriptor());
+      target->setRenderPassDescriptor(pass.get());
+      QVERIFY(target->create());
+
+      auto makeRiggedQuad = [](std::size_t jointCount,
+                               std::array<std::uint16_t, 4> joints,
+                               std::array<float, 4> weights) {
+        auto model = std::make_shared<PreparedModel>();
+        AssetJson nodeArray = AssetJson::array();
+        for (std::size_t i = 0; i < jointCount; ++i) {
+          nodeArray.push_back(AssetJson::object());
         }
-        ++testedBackends;
+        model->source = {{"nodes", std::move(nodeArray)}};
+        ModelMaterial mat;
+        mat.color = {0.92F, 0.35F, 0.2F, 1.0F};
+        mat.metallic = 0.0F;
+        mat.roughness = 0.6F;
+        mat.alphaMode = "OPAQUE";
+        mat.doubleSided = true;
+        model->materials.push_back(mat);
+
+        ModelPrimitive prim;
+        prim.material = 0;
+        const std::array<std::array<float, 3>, 4> quad = {{{-0.9F, -0.9F, 0.0F},
+                                                           {0.9F, -0.9F, 0.0F},
+                                                           {0.9F, 0.9F, 0.0F},
+                                                           {-0.9F, 0.9F, 0.0F}}};
+        for (const auto &pos : quad) {
+          ModelVertex v;
+          v.position = pos;
+          v.normal = {0.0F, 0.0F, 1.0F};
+          v.joints = joints;
+          v.weights = weights;
+          prim.vertices.push_back(v);
+        }
+        prim.indices = {0, 1, 2, 0, 2, 3};
+        model->meshes = {{prim}};
+
+        model->nodes.resize(jointCount);
+        for (std::size_t i = 0; i < jointCount; ++i) {
+          model->nodes[i].local = identityMatrix();
+        }
+        model->nodes[0].mesh = 0;
+        model->nodes[0].skin = 0;
+        for (std::size_t i = 1; i < jointCount; ++i) {
+          model->nodes[0].children.push_back(static_cast<int>(i));
+        }
+        model->roots = {0};
+
+        ModelSkin skin;
+        for (std::size_t i = 0; i < jointCount; ++i) {
+          skin.joints.push_back(static_cast<int>(i));
+          skin.inverseBind.push_back(identityMatrix());
+        }
+        model->skins.push_back(std::move(skin));
+
+        ModelAnimation clip;
+        clip.name = "shift";
+        clip.duration = 1.0F;
+        AnimationChannel ch;
+        ch.node = 1;
+        ch.path = "translation";
+        ch.interpolation = "LINEAR";
+        ch.times = {0.0F, 1.0F};
+        ch.values = {{1.4F, 0.25F, 0.0F, 0.0F}, {1.4F, 0.25F, 0.0F, 0.0F}};
+        clip.channels.push_back(std::move(ch));
+        model->animations.push_back(std::move(clip));
+        return model;
+      };
+
+      schema::NativeGame3dDocument doc;
+      doc.schemaVersion = 5;
+      doc.engine = "native-cpp-1";
+      doc.dimension = "3d";
+      doc.id = "skin-weight-norm-doc";
+      doc.title = "Skin Weight Normalization";
+      doc.revision = 1;
+      doc.initialSceneId = "main";
+
+      schema::NativeGameEnvironment3D env;
+      env.background = "#05070c";
+      env.ambient.color = "#ffffff";
+      env.ambient.intensity = 0.85;
+      env.shadows.enabled = false;
+      env.shadows.mapSize = int64_t(512);
+      env.shadows.extent = 10.0;
+      env.postProcessing.enabled = true;
+      env.postProcessing.toneMapping = "agx";
+      env.postProcessing.antialias = "smaa";
+      env.postProcessing.exposure = 1.0;
+
+      schema::NativeGameFixedCamera cam;
+      cam.position = {0.0, 0.0, 6.5};
+      cam.target = {0.0, 0.0, 0.0};
+      cam.fov = 45.0;
+      cam.near = 0.1;
+      cam.far = 100.0;
+
+      auto images = std::make_shared<RenderImages>();
+      auto fonts = std::make_shared<RenderFonts>();
+
+      auto renderModel = [&](const std::shared_ptr<PreparedModel> &model,
+                             QRhiReadbackResult &rbOut) -> RenderReport {
+        Scene3D scene;
+        auto models = std::make_shared<SceneModels3D>();
+        (*models)["rig"] = model;
+        schema::NativeFrame3D frame;
+        frame.dimension = "3d";
+        frame.tick = 1;
+        frame.generation = 1;
+        frame.sceneId = "main";
+        frame.environment = env;
+        frame.camera = cam;
+
+        schema::NativeFrameEntity3D entity;
+        entity.id = "quad";
+        schema::NativeFrameEntity3DVisualModel vis;
+        vis.kind = "model";
+        vis.assetId = "rig";
+        vis.animation = int64_t(0);
+        vis.animationTime = 0.5;
+        vis.animationLoop = true;
+        vis.castShadow = false;
+        vis.receiveShadow = false;
+        entity.visual = vis;
+        frame.entities.push_back(std::move(entity));
+
+        QRhiCommandBuffer *cb = nullptr;
+        const auto began = rhi->beginOffscreenFrame(&cb);
+        if (began != QRhi::FrameOpSuccess) {
+          return {};
+        }
+        const RenderReport report = scene.renderTyped(
+            rhi, cb, target.get(), doc, frame, models, images, fonts);
+        auto *rbBatch = rhi->nextResourceUpdateBatch();
+        rbBatch->readBackTexture(QRhiReadbackDescription(colorTex.get()),
+                                 &rbOut);
+        cb->resourceUpdate(rbBatch);
+        (void)rhi->endOffscreenFrame();
+        rhi->finish();
+        return report;
+      };
+
+      auto assertParity = [&](const QRhiReadbackResult &a,
+                              const QRhiReadbackResult &b, const char *label) {
+        QCOMPARE(a.pixelSize, b.pixelSize);
+        QCOMPARE(a.data.size(), b.data.size());
+        QVERIFY(!a.data.isEmpty());
+        const int h = a.pixelSize.height();
+        const int w = a.pixelSize.width();
+        const std::size_t rowBytes =
+            static_cast<std::size_t>(a.data.size()) /
+            static_cast<std::size_t>(h);
+        int maxDiff = 0;
+        int litPixels = 0;
+        for (int y = 0; y < h; ++y) {
+          const auto *rowA = reinterpret_cast<const std::uint8_t *>(
+              a.data.constData() + static_cast<std::size_t>(y) * rowBytes);
+          const auto *rowB = reinterpret_cast<const std::uint8_t *>(
+              b.data.constData() + static_cast<std::size_t>(y) * rowBytes);
+          for (int x = 0; x < w; ++x) {
+            const std::size_t px = static_cast<std::size_t>(x) * 4U;
+            for (std::size_t c = 0; c < 3; ++c) {
+              maxDiff = std::max(
+                  maxDiff, std::abs(int(rowA[px + c]) - int(rowB[px + c])));
+            }
+            if (rowA[px] > 60) {
+              ++litPixels;
+            }
+          }
+        }
+        QVERIFY2(litPixels > 100,
+                 qPrintable(QString("%1: expected rendered skinned quad pixels")
+                                .arg(label)));
+        QVERIFY2(maxDiff <= 2,
+                 qPrintable(QString("%1: expected maxChannelDiff <= 2, got %2")
+                                .arg(label)
+                                .arg(maxDiff)));
+      };
+
+      // 1) GPU skinning (2 joints): sum 0.5 vs normalized sum 1.0.
+      QRhiReadbackResult gpuNormRb;
+      QRhiReadbackResult gpuHalfRb;
+      const auto gpuNormRep = renderModel(
+          makeRiggedQuad(2, {0, 1, 0, 0}, {0.6F, 0.4F, 0.0F, 0.0F}), gpuNormRb);
+      const auto gpuHalfRep = renderModel(
+          makeRiggedQuad(2, {0, 1, 0, 0}, {0.3F, 0.2F, 0.0F, 0.0F}), gpuHalfRb);
+      QCOMPARE(std::stoull(gpuNormRep.extras.at("skinnedDraws").raw),
+               std::size_t(1));
+      QCOMPARE(std::stoull(gpuHalfRep.extras.at("skinnedDraws").raw),
+               std::size_t(1));
+      assertParity(gpuNormRb, gpuHalfRb, "gpu-skin-sum-0.5-vs-1.0");
+
+      // 2) GPU skinning degenerate weights (0, negative, NaN) fall back to
+      //    (1, 0, 0, 0) on joint 0.
+      QRhiReadbackResult gpuJoint0Rb;
+      QRhiReadbackResult gpuZeroRb;
+      (void)renderModel(
+          makeRiggedQuad(2, {0, 1, 0, 0}, {1.0F, 0.0F, 0.0F, 0.0F}),
+          gpuJoint0Rb);
+      (void)renderModel(
+          makeRiggedQuad(2, {1, 1, 1, 1},
+                         {0.0F, -0.5F, std::numeric_limits<float>::quiet_NaN(),
+                          0.0F}),
+          gpuZeroRb);
+      assertParity(gpuJoint0Rb, gpuZeroRb, "gpu-skin-degenerate-fallback");
+
+      // 3) CPU fallback (>128 joints): sum 0.5 vs normalized sum 1.0.
+      QRhiReadbackResult cpuNormRb;
+      QRhiReadbackResult cpuHalfRb;
+      const auto cpuNormRep = renderModel(
+          makeRiggedQuad(130, {0, 1, 0, 0}, {0.6F, 0.4F, 0.0F, 0.0F}),
+          cpuNormRb);
+      const auto cpuHalfRep = renderModel(
+          makeRiggedQuad(130, {0, 1, 0, 0}, {0.3F, 0.2F, 0.0F, 0.0F}),
+          cpuHalfRb);
+      QCOMPARE(std::stoull(cpuNormRep.extras.at("skinnedDraws").raw),
+               std::size_t(0));
+      QCOMPARE(std::stoull(cpuHalfRep.extras.at("skinnedDraws").raw),
+               std::size_t(0));
+      assertParity(cpuNormRb, cpuHalfRb, "cpu-fallback-skin-sum-0.5-vs-1.0");
+      assertParity(gpuNormRb, cpuNormRb, "gpu-vs-cpu-fallback-parity");
+    };
+
+    const int testedBackends =
+        runOnGpuBackends(QRhi::Flags{}, runWeightNormOnBackend);
+    if (QTest::currentTestFailed()) {
+      return;
+    }
+    if (testedBackends == 0) {
+      QSKIP("No real GPU QRhi backend available in this offscreen environment");
+    }
+  }
+
+  void scene3dInFramePickPreservesDynamicMeshesAndFrameIndex() {
+    initializePbrShaders();
+    const auto runInFramePickCheck = [&](QRhi *rhi, bool checkPickPixels) {
+      constexpr int width = 128;
+      constexpr int height = 128;
+      const QSize viewportSize(width, height);
+
+      std::unique_ptr<QRhiTexture> colorTex(
+          rhi->newTexture(QRhiTexture::RGBA8, viewportSize, 1,
+                          QRhiTexture::RenderTarget |
+                              QRhiTexture::UsedAsTransferSource));
+      QVERIFY(colorTex->create());
+      QRhiTextureRenderTargetDescription rtDesc{
+          QRhiColorAttachment(colorTex.get())};
+      std::unique_ptr<QRhiTextureRenderTarget> target(
+          rhi->newTextureRenderTarget(rtDesc));
+      std::unique_ptr<QRhiRenderPassDescriptor> pass(
+          target->newCompatibleRenderPassDescriptor());
+      target->setRenderPassDescriptor(pass.get());
+      QVERIFY(target->create());
+
+      // Build a 130-joint model so Scene3D allocates a dynamic CPU-skinned mesh
+      // ("dynamic:skin:*"), plus a static box entity to pick.
+      auto cpuSkinnedModel = std::make_shared<PreparedModel>();
+      AssetJson nodeArray = AssetJson::array();
+      for (std::size_t i = 0; i < 130; ++i) {
+        nodeArray.push_back(AssetJson::object());
+      }
+      cpuSkinnedModel->source = {{"nodes", std::move(nodeArray)}};
+      ModelMaterial mat;
+      mat.color = {0.3F, 0.7F, 0.9F, 1.0F};
+      mat.alphaMode = "OPAQUE";
+      cpuSkinnedModel->materials.push_back(mat);
+      ModelPrimitive prim;
+      prim.material = 0;
+      const std::array<std::array<float, 3>, 3> tri = {
+          {{-0.5F, -0.5F, 0.0F}, {0.5F, -0.5F, 0.0F}, {0.0F, 0.5F, 0.0F}}};
+      for (const auto &pos : tri) {
+        ModelVertex v;
+        v.position = pos;
+        v.normal = {0.0F, 0.0F, 1.0F};
+        v.joints = {0, 0, 0, 0};
+        v.weights = {1.0F, 0.0F, 0.0F, 0.0F};
+        prim.vertices.push_back(v);
+      }
+      prim.indices = {0, 1, 2};
+      cpuSkinnedModel->meshes = {{prim}};
+      cpuSkinnedModel->nodes.resize(130);
+      for (std::size_t i = 0; i < 130; ++i) {
+        cpuSkinnedModel->nodes[i].local = identityMatrix();
+      }
+      cpuSkinnedModel->nodes[0].mesh = 0;
+      cpuSkinnedModel->nodes[0].skin = 0;
+      cpuSkinnedModel->roots = {0};
+      ModelSkin skin;
+      for (std::size_t i = 0; i < 130; ++i) {
+        skin.joints.push_back(static_cast<int>(i));
+        skin.inverseBind.push_back(identityMatrix());
+      }
+      cpuSkinnedModel->skins.push_back(std::move(skin));
+
+      auto models = std::make_shared<SceneModels3D>();
+      (*models)["cpu-rig"] = cpuSkinnedModel;
+      auto images = std::make_shared<RenderImages>();
+      auto fonts = std::make_shared<RenderFonts>();
+
+      schema::NativeGame3dDocument doc;
+      doc.schemaVersion = 5;
+      doc.engine = "native-cpp-1";
+      doc.dimension = "3d";
+      doc.id = "in-frame-pick-doc";
+      doc.title = "In-Frame Pick Dynamic Cache";
+      doc.revision = 1;
+      doc.initialSceneId = "main";
+
+      schema::NativeGameEnvironment3D env;
+      env.background = "#080c14";
+      env.ambient.color = "#ffffff";
+      env.ambient.intensity = 0.8;
+      env.shadows.enabled = false;
+      env.shadows.mapSize = int64_t(512);
+      env.shadows.extent = 10.0;
+      env.postProcessing.enabled = true;
+      env.postProcessing.toneMapping = "agx";
+      env.postProcessing.antialias = "smaa";
+      env.postProcessing.exposure = 1.0;
+
+      schema::NativeGameFixedCamera cam;
+      cam.position = {0.0, 0.0, 6.0};
+      cam.target = {0.0, 0.0, 0.0};
+      cam.fov = 45.0;
+      cam.near = 0.1;
+      cam.far = 100.0;
+
+      schema::NativeFrame3D frame;
+      frame.dimension = "3d";
+      frame.tick = 1;
+      frame.generation = 1;
+      frame.sceneId = "main";
+      frame.environment = env;
+      frame.camera = cam;
+
+      schema::NativeFrameEntity3D box;
+      box.id = "pick-target";
+      box.transform.position = {0.0, 0.0, 0.0};
+      schema::NativeGameVisualPrimitive boxVis;
+      boxVis.kind = "primitive";
+      boxVis.shape = schema::NativeGameVisualPrimitiveShape::Box;
+      boxVis.size = {1.8, 1.8, 1.8};
+      boxVis.color = {0.9, 0.3, 0.2, 1.0};
+      box.visual = boxVis;
+      frame.entities.push_back(box);
+
+      schema::NativeFrameEntity3D rigEntity;
+      rigEntity.id = "cpu-rig-entity";
+      rigEntity.transform.position = {2.5, 0.0, 0.0};
+      schema::NativeFrameEntity3DVisualModel rigVis;
+      rigVis.kind = "model";
+      rigVis.assetId = "cpu-rig";
+      rigEntity.visual = rigVis;
+      frame.entities.push_back(rigEntity);
+
+      Scene3D scene;
+      QRhiCommandBuffer *cb = nullptr;
+
+      // Frame 1: renderTyped followed by two in-frame picks on the same frame.
+      QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+      const RenderReport report1 = scene.renderTyped(
+          rhi, cb, target.get(), doc, frame, models, images, fonts);
+      const auto allocs1 =
+          std::stoull(report1.extras.at("dynamicMeshAllocations").raw);
+      QCOMPARE(allocs1, std::size_t(1));
+
+      bool hitCalled = false;
+      std::optional<std::string> hitId;
+      scene.requestPickInFrame(
+          rhi, cb, viewportSize, doc, frame, models, images, width / 2,
+          height / 2, [&](std::optional<std::string> picked) {
+            hitCalled = true;
+            hitId = std::move(picked);
+          });
+      bool skyCalled = false;
+      std::optional<std::string> skyId;
+      scene.requestPickInFrame(
+          rhi, cb, viewportSize, doc, frame, models, images, 2, 2,
+          [&](std::optional<std::string> picked) {
+            skyCalled = true;
+            skyId = std::move(picked);
+          });
+      QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+      rhi->finish();
+
+      QVERIFY(hitCalled);
+      QVERIFY(skyCalled);
+      if (checkPickPixels) {
+        QCOMPARE(hitId, std::optional<std::string>("pick-target"));
+        QVERIFY(!skyId.has_value());
+      }
+
+      // Frame 2: rendering again must reuse the existing dynamic mesh without
+      // any eviction or reallocation from Frame 1's in-frame picks.
+      QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+      const RenderReport report2 = scene.renderTyped(
+          rhi, cb, target.get(), doc, frame, models, images, fonts);
+      QCOMPARE(std::stoull(report2.extras.at("dynamicMeshAllocations").raw),
+               allocs1);
+
+      // Cache-miss in-frame pick (different entity list, without cpu-rig) must
+      // still not increment frameIndex or evict Frame 2's dynamic mesh.
+      auto pickOnlyFrame = frame;
+      pickOnlyFrame.entities.pop_back();
+      bool missCalled = false;
+      std::optional<std::string> missHit;
+      scene.requestPickInFrame(
+          rhi, cb, viewportSize, doc, pickOnlyFrame, models, images, width / 2,
+          height / 2, [&](std::optional<std::string> picked) {
+            missCalled = true;
+            missHit = std::move(picked);
+          });
+      QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+      rhi->finish();
+      QVERIFY(missCalled);
+      if (checkPickPixels) {
+        QCOMPARE(missHit, std::optional<std::string>("pick-target"));
+      }
+
+      // Frame 3: dynamic mesh from Frame 2 is still cached (zero reallocs).
+      QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+      const RenderReport report3 = scene.renderTyped(
+          rhi, cb, target.get(), doc, frame, models, images, fonts);
+      QCOMPARE(std::stoull(report3.extras.at("dynamicMeshAllocations").raw),
+               allocs1);
+      QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+      rhi->finish();
+
+      // R18 check: Prepass3D readback keeps its own entity-ID table snapshot
+      // even when a later frame executes Prepass3D without readback (e.g. GTAO)
+      // using a different entity list.
+      if (checkPickPixels) {
+        scene.setEntityPickingEnabled(true);
+        QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+        (void)scene.renderTyped(rhi, cb, target.get(), doc, frame, models,
+                                images, fonts);
+        QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+        rhi->finish();
+        QCOMPARE(scene.pickEntityId(width / 2, height / 2),
+                 std::optional<std::string>("pick-target"));
+
+        auto renamedFrame = frame;
+        renamedFrame.entities[0].id = "other-entity";
+        scene.setEntityPickingEnabled(false);
+        scene.setGtaoEnabled(true);
+        QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+        (void)scene.renderTyped(rhi, cb, target.get(), doc, renamedFrame,
+                                models, images, fonts);
+        QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+        rhi->finish();
+        QCOMPARE(scene.pickEntityId(width / 2, height / 2),
+                 std::optional<std::string>("pick-target"));
+      }
+    };
+
+    // Always verify dynamic mesh retention on QRhi::Null.
+    {
+      QRhiNullInitParams nullParams;
+      std::unique_ptr<QRhi> nullRhi(QRhi::create(QRhi::Null, &nullParams));
+      QVERIFY(bool(nullRhi));
+      runInFramePickCheck(nullRhi.get(), false);
+      if (QTest::currentTestFailed()) {
+        return;
       }
     }
-#endif
-    const bool tryOpenGl =
-#ifdef Q_OS_MACOS
-        QGuiApplication::platformName() != QLatin1String("offscreen");
-#else
-        true;
-#endif
-    if (tryOpenGl) {
-      QRhiGles2InitParams glParams;
-      std::unique_ptr<QOffscreenSurface> glSurface;
-#ifdef Q_OS_MACOS
-      QSurfaceFormat format;
-      format.setVersion(3, 3);
-      format.setProfile(QSurfaceFormat::CoreProfile);
-      glParams.format = format;
-      glSurface.reset(QRhiGles2InitParams::newFallbackSurface(format));
-#else
-      glSurface.reset(QRhiGles2InitParams::newFallbackSurface());
-#endif
-      glParams.fallbackSurface = glSurface.get();
-      std::unique_ptr<QRhi> glRhi(QRhi::create(QRhi::OpenGLES2, &glParams));
-      if (glRhi) {
-        runInstancingOnBackend(glRhi.get(), true);
-        if (QTest::currentTestFailed()) {
-          return;
-        }
-        ++testedBackends;
-      }
+
+    const int testedBackends = runOnGpuBackends(
+        QRhi::Flags{},
+        [&](QRhi *rhi) { runInFramePickCheck(rhi, true); });
+    if (QTest::currentTestFailed()) {
+      return;
     }
     if (testedBackends == 0) {
       QSKIP("No real GPU QRhi backend available in this offscreen environment");
