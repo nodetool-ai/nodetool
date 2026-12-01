@@ -84,6 +84,27 @@ private slots:
   model.ingest("a",{{"type","output_update"},{"job_id","a"},{"node_id","n"},{"output_name","image"},{"value",image}});
   QCOMPARE(model.nodeState("n").outputs.value_or(QJsonObject{})["image"].toObject(), image);
  }
+ void structuredAndMediaOutputsNeverLeakJsonIntoText() {
+  NodeRuntimeModel model; model.beginRun("a");
+  const QJsonObject video{{"type","video"},{"uri","asset://0123456789abcdef0123456789abcdef"}};
+  model.ingest("a",{{"type","output_update"},{"job_id","a"},{"job_seq",1},{"node_id","v"},{"output_name","output"},{"value",video}});
+  QCOMPARE(model.nodeState("v").outputs.value_or(QJsonObject{})["output"].toObject(), video);
+  QVERIFY(model.nodeState("v").text.isEmpty());
+
+  const QJsonObject textChunk1{{"type","chunk"},{"content_type","text"},{"content","Hello "}};
+  const QJsonObject textChunk2{{"type","chunk"},{"content_type","text"},{"content","world"}};
+  model.ingest("a",{{"type","output_update"},{"job_id","a"},{"job_seq",2},{"node_id","llm"},{"output_name","text"},{"value",textChunk1}});
+  model.ingest("a",{{"type","output_update"},{"job_id","a"},{"job_seq",3},{"node_id","llm"},{"output_name","text"},{"value",textChunk2}});
+  QCOMPARE(model.nodeState("llm").text, QString("Hello world"));
+
+  const QJsonObject audioChunk{{"type","chunk"},{"content_type","audio"},{"content","AAAA"}};
+  model.ingest("a",{{"type","output_update"},{"job_id","a"},{"job_seq",4},{"node_id","aud"},{"output_name","audio"},{"value",audioChunk}});
+  QCOMPARE(model.nodeState("aud").text, QString("Streaming PCM audio"));
+
+  const QJsonObject toolChunk{{"type","chunk"},{"content_type","tool_call"},{"content","search()"}};
+  model.ingest("a",{{"type","output_update"},{"job_id","a"},{"job_seq",5},{"node_id","tool"},{"output_name","output"},{"value",toolChunk}});
+  QVERIFY(model.nodeState("tool").text.isEmpty());
+ }
  void edgeStorageIsBoundedAndReported() {
   NodeRuntimeModel model; model.beginRun("a");
   model.ingest("a",{{"type","node_update"},{"job_id","a"},{"node_id","n"},{"status","running"}});

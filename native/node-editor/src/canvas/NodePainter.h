@@ -42,6 +42,7 @@ struct CardPaintState {
   node_editor::NodeRuntimeState runtime;
   QRectF outputRect;
   QImage preview;
+  bool hasCanvasMedia = false;
   CardBodyPaintState body;
   QList<HandlePaintState> handles;
   // Non-owning per-scene SVG icon cache, borrowed for this paint call.

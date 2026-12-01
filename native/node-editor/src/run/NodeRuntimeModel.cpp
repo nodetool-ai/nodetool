@@ -95,9 +95,22 @@ QJsonValue previewValue(const QJsonValue &value, bool &truncated) { // json-boun
 }
 QString text(const QJsonValue &value) { // json-boundary: dynamic preview payload
   if (value.isString()) { return value.toString(); }
-  if (value.isUndefined() || value.isNull()) { return {}; }
-  const auto bytes = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact); // json-boundary: dynamic preview payload
-  return QString::fromUtf8(bytes.mid(1, bytes.size() - 2));
+  if (value.isBool()) { return value.toBool() ? QStringLiteral("true") : QStringLiteral("false"); }
+  if (value.isDouble()) { return QString::number(value.toDouble(), 'g', 12); }
+  if (value.isObject()) {
+    const auto object = value.toObject();
+    if (object.value(QStringLiteral("type")) == QStringLiteral("chunk")) {
+      const auto contentType = object.value(QStringLiteral("content_type")).toString();
+      if (contentType == QStringLiteral("audio")) { return QStringLiteral("Streaming PCM audio"); }
+      if (contentType == QStringLiteral("tool_call")) { return {}; }
+      const auto content = object.value(QStringLiteral("content"));
+      if (content.isString()) { return content.toString(); }
+    }
+    // Structured/media payloads stay in state.outputs and state.result for dedicated renderers;
+    // never stringify raw JSON into the card's plain text preview.
+    return {};
+  }
+  return {};
 }
 }
 NodeRuntimeModel::NodeRuntimeModel(QObject *parent) : QObject(parent) {}
@@ -285,7 +298,8 @@ void NodeRuntimeModel::ingest(QString jobId, const QJsonObject event) { // json-
     }
     QJsonObject outputs = state.outputs.value_or(QJsonObject{}); // json-boundary: dynamic streamed output map
     auto value = event["value"];
-    if (value.isString() && event["disposition"] != "replace") {
+    const bool replaceDisposition = event["disposition"] == "replace";
+    if (value.isString() && !replaceDisposition) {
       value = outputs[name].toString() + value.toString();
     }
     value = previewValue(value, truncated);
@@ -295,7 +309,16 @@ void NodeRuntimeModel::ingest(QString jobId, const QJsonObject event) { // json-
     }
     outputs[name] = value;
     state.outputs = previewValue(outputs, truncated).toObject();
-    const auto display = text(value);
+    QString display = text(value);
+    if (!replaceDisposition && value.isObject()) {
+      const auto obj = value.toObject();
+      if (obj.value(QStringLiteral("type")) == QStringLiteral("chunk")
+          && obj.value(QStringLiteral("content_type")) != QStringLiteral("audio")
+          && obj.value(QStringLiteral("content_type")) != QStringLiteral("tool_call")
+          && obj.value(QStringLiteral("content")).isString()) {
+        display = state.text + display;
+      }
+    }
     if (display.size() > TextLimit) { truncated = true; }
     state.text = display.left(TextLimit);
     state.done = event["done"].toBool();

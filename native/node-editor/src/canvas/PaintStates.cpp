@@ -42,6 +42,7 @@ CardPaintState cardPaintState(const EditorSceneApi &scene, const WorkflowGraphMo
       .runtime = model.runtimeState(id),
       .outputRect = hasResult ? model.canvasResultRect(id) : QRectF{},
       .preview = hasResult ? model.runtimePreview(id) : QImage{},
+      .hasCanvasMedia = hasResult && !model.canvasPlaybackRect(id).isEmpty(),
       .body = {},
       .handles = {},
   };

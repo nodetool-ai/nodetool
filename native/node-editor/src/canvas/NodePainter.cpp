@@ -963,18 +963,41 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
       auto target = QRectF(QPointF(), image.size().scaled(output.size().toSize(), Qt::KeepAspectRatio));
       target.moveCenter(output.center());
       painter->drawImage(target, image);
-    } else if (!output.isEmpty() && output.intersects(paintClip)) {
+    } else if (!output.isEmpty() && output.intersects(paintClip) && !state.hasCanvasMedia) {
       auto outputText = runtime.error;
       if (outputText.isEmpty()) { outputText = runtime.text; }
       if (outputText.isEmpty() && runtime.result.has_value()) {
-        outputText = QString::fromUtf8(QJsonDocument(*runtime.result).toJson(QJsonDocument::Compact)); // json-boundary: dynamic result display
+        // Only surface plain scalar values on the card. Media refs and structured objects
+        // are rendered by state.preview or CanvasMediaPresenter overlays, never as raw JSON.
+        QStringList scalarLines;
+        bool hasStructured = false;
+        for (auto it = runtime.result->constBegin(); it != runtime.result->constEnd(); ++it) {
+          const auto &val = it.value();
+          if (val.isObject() || val.isArray()) {
+            hasStructured = true;
+          } else if (val.isString()) {
+            const auto str = val.toString();
+            if (!str.isEmpty()) { scalarLines.append(runtime.result->size() == 1 ? str : it.key() + QStringLiteral(": ") + str); }
+          } else if (val.isBool()) {
+            const auto str = val.toBool() ? QStringLiteral("true") : QStringLiteral("false");
+            scalarLines.append(runtime.result->size() == 1 ? str : it.key() + QStringLiteral(": ") + str);
+          } else if (val.isDouble()) {
+            const auto str = QString::number(val.toDouble(), 'g', 12);
+            scalarLines.append(runtime.result->size() == 1 ? str : it.key() + QStringLiteral(": ") + str);
+          }
+        }
+        if (!hasStructured && !scalarLines.isEmpty()) {
+          outputText = scalarLines.join(QChar('\n'));
+        }
       }
-      painter->save();
-      painter->setClipRect(output);
-      painter->setPen(theme.textSecondary);
-      painter->setFont(canvasFont(theme, nm::fontValue, QFont::Normal));
-      painter->drawText(output, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, outputText.left(4096));
-      painter->restore();
+      if (!outputText.isEmpty()) {
+        painter->save();
+        painter->setClipRect(output);
+        painter->setPen(theme.textSecondary);
+        painter->setFont(canvasFont(theme, nm::fontValue, QFont::Normal));
+        painter->drawText(output, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, outputText.left(4096));
+        painter->restore();
+      }
     }
     const auto &status = runtime.status;
     const bool running = !disabled && state.runningShown;
