@@ -1092,6 +1092,179 @@ int main() {
         Session invalid(makeDropDoc(Json::array({0.0, 5000.0, 0.0}), std::nullopt));
       });
     }
+    {
+      std::cerr << "Session case " << ++caseIndex << "\n";
+      // R1 regression: Cancellation during physics_->stepTyped() rolls back atomically
+      // when pre-physics mutations exist, and marks irrecoverable (refusing snapshot/frame)
+      // when an uncheckpointed physics step is interrupted mid-flight.
+      {
+        auto doc = scripted(
+            "i=>({commands:[{kind:'score',amount:5},{kind:'health',amount:-10},"
+            "{kind:'ui',id:'hud',text:'mutated'}]})");
+        doc["scenes"][0]["entities"].push_back(dynamic("ball", {0, 5, 0}));
+        doc["scenes"][0]["entities"].push_back(ground());
+        doc["presentation"] = {{"aspectRatio", 16. / 9.}, {"hudWidth", 1280}, {"hudHeight", 720}};
+        doc["ui"] = {{"nodes", Json::array({{{"kind", "text"}, {"id", "hud"}, {"text", "initial"}}})}};
+        Session s(doc);
+        const auto before = s.snapshot();
+        int checks = 0;
+        // Call 1: start of stepTyped; Call 2: before behavior; Call 3: pre-commit;
+        // Call 4: inside PhysicsWorld::stepTyped().
+        setCancellationCheck([&] {
+          if (++checks == 4) {
+            throw Error("cancelled", "cancel during physics step");
+          }
+        });
+        std::string errCode;
+        try { s.step(); } catch (const Error &e) { errCode = e.code; }
+        setCancellationCheck({});
+        require(errCode == "cancelled" && checks == 4,
+                "R1: Cancellation triggered inside physics step");
+        require(!s.irrecoverable(),
+                "R1: Staged pre-physics mutations capture full checkpoint for atomic rollback");
+        require(s.snapshot() == before &&
+                    s.frame().at("score") == 0 &&
+                    s.frame().at("ui").at("nodes")[0].at("text") == "initial",
+                "R1: Cancellation during physics rolls back score, health, UI, and physics atomically");
+        s.restore(before);
+        const auto resumed = s.step();
+        require(resumed.at("tick") == 1 && resumed.at("score") == 5 &&
+                    resumed.at("ui").at("nodes")[0].at("text") == "mutated",
+                "R1: Restored session after physics cancellation resumes cleanly");
+      }
+      {
+        // Pure unscripted physics tick interrupted inside PhysicsWorld::stepTyped():
+        // no full checkpoint was taken, so session must become irrecoverable and refuse snapshot/frame.
+        auto hero = entity("hero", {0, 1, 0});
+        hero["character"] = Json::object();
+        hero["collider"] = {{"shape", "capsule"}};
+        Session s(document(Json::array({hero, dynamic("ball", {0, 5, 0}), ground()})));
+        int checks = 0;
+        // Call 1: start of stepTyped; Call 2: pre-commit; Call 3: inside PhysicsWorld::stepTyped().
+        setCancellationCheck([&] {
+          if (++checks == 3) {
+            throw Error("cancelled", "cancel during uncheckpointed physics step");
+          }
+        });
+        std::string errCode;
+        try { s.step({{"move", {1, 0, 0}}}); } catch (const Error &e) { errCode = e.code; }
+        setCancellationCheck({});
+        require(errCode == "cancelled" && checks == 3,
+                "R1: Unscripted cancellation triggered inside physics step");
+        require(s.irrecoverable(),
+                "R1: Uncheckpointed physics interruption marks session irrecoverable");
+        auto expectFaulted = [](const std::function<void()> &fn, const char *msg) {
+          std::string code;
+          try { fn(); } catch (const Error &e) { code = e.code; }
+          require(code == "session_faulted", msg);
+        };
+        expectFaulted([&] { (void)s.snapshot(); }, "R1: snapshot() refuses on irrecoverable session");
+        expectFaulted([&] { (void)s.snapshotTyped(); }, "R1: snapshotTyped() refuses on irrecoverable session");
+        expectFaulted([&] { (void)s.frame(); }, "R1: frame() refuses on irrecoverable session");
+        expectFaulted([&] { (void)s.frameTyped(); }, "R1: frameTyped() refuses on irrecoverable session");
+      }
+    }
+    {
+      std::cerr << "Session case " << ++caseIndex << "\n";
+      // R14 regression: applyHealthDelta emplaces NativeGameGameplay (dirtying pools)
+      // without structural spawns/despawns; pool order must still sync before gameplay/score
+      // iteration so live runs and restored snapshots produce identical order and scores.
+      auto ctrl = entity("ctrl");
+      ctrl["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "ctrl"}}});
+      auto zEnt = entity("z_target", {10, 0, 0}); // No authored gameplay
+      auto aEnt = entity("a_target", {12, 0, 0}); // No authored gameplay
+      auto hero = entity("hero", {0, 0.5, 0});
+      hero["body"] = {{"type", "kinematic"}};
+      hero["collider"] = {{"shape", "box"}, {"halfExtents", {2, 2, 2}}};
+      // Non-associative IEEE-754 collectible scores within [-1e6, 1e6]:
+      // canonical ID order ("c1", "c2", "c3"): ((0.0 + 0.1) + 0.2) + 0.3.
+      auto makeCol = [](std::string id, double scoreVal) {
+        auto c = entity(std::move(id), {0, 0.5, 0});
+        c["collider"] = {{"shape", "box"}, {"halfExtents", {0.5, 0.5, 0.5}}, {"sensor", true}};
+        c["gameplay"] = {{"collectible", true}, {"scoreValue", scoreVal}};
+        return c;
+      };
+      auto doc = document(
+          Json::array({ctrl, zEnt, aEnt, hero, makeCol("c1", 0.1), makeCol("c2", 0.2), makeCol("c3", 0.3)}),
+          Json::array({{{"id", "ctrl"},
+                        {"source",
+                         "({onUpdate(i){"
+                         "if(i.tick===0){"
+                         "  i.command({kind:'health',entityId:'z_target',amount:-15});"
+                         "  i.command({kind:'health',entityId:'a_target',amount:-5});"
+                         "}"
+                         "}})"}}}));
+      Session live(doc);
+      const auto initialSnap = live.snapshot();
+      const auto f1 = live.step(); // tick 0 -> 1: emplaces gameplay on z_target then a_target, then collects c1/c2/c3
+      const auto snapAfter1 = live.snapshot();
+      const auto f2 = live.step();
+      live.restore(snapAfter1);
+      auto f2Restored = live.step();
+      f2Restored["generation"] = f2.at("generation");
+      const double expectedScore = ((0.0 + 0.1) + 0.2) + 0.3;
+      require(f1.at("score").get<double>() == expectedScore,
+              "R14: Collectible score summation runs in canonical sorted pool order after applyHealthDelta");
+      require(f2Restored == f2,
+              "R14: Post-applyHealthDelta tick matches restored snapshot identically");
+      live.restore(initialSnap);
+      auto f1Replayed = live.step();
+      f1Replayed["generation"] = f1.at("generation");
+      require(f1Replayed == f1, "R14: Replay from initial snapshot matches live run identically");
+    }
+    {
+      std::cerr << "Session case " << ++caseIndex << "\n";
+      // R15 regression: Failed tick restores previous tick's presentationEvents, hostRequests, and logs
+      // instead of wiping them (both for lightweight pre-commit rollback and full-checkpoint rollback).
+      auto runR15Check = [](const std::string &failScript, const char *label) {
+        auto doc = scripted(failScript);
+        doc["assets"] = Json::array({{{"id", "sfx1"}, {"kind", "audio"}, {"path", "sfx1.wav"}, {"size", 1}, {"digest", std::string(64, 'a')}},
+                                     {{"id", "sfx2"}, {"kind", "audio"}, {"path", "sfx2.wav"}, {"size", 1}, {"digest", std::string(64, 'b')}}});
+        Session s(doc);
+        const auto committed = s.step();
+        require(committed.at("tick") == 1 &&
+                    committed.at("logs").size() == 1 &&
+                    committed.at("presentationEvents").size() == 1 &&
+                    committed.at("hostRequests").size() == 1,
+                "R15: Tick 1 commits logs, presentationEvents, and hostRequests");
+        expectError([&] { s.step(); });
+        const auto afterFail = s.frame();
+        require(afterFail.at("tick") == 1 &&
+                    afterFail.at("logs") == committed.at("logs") &&
+                    afterFail.at("presentationEvents") == committed.at("presentationEvents") &&
+                    afterFail.at("hostRequests") == committed.at("hostRequests"),
+                label);
+      };
+      // Lightweight rollback (failure during main script phase before commit).
+      runR15Check(
+          "({onUpdate(i){"
+          "if(i.tick===0){"
+          "  log('committed-tick-0');"
+          "  i.command({kind:'audio',assetId:'sfx1',volume:0.5});"
+          "  i.command({kind:'save',scope:'progress',slot:'slot1',data:{v:1}});"
+          "} else {"
+          "  log('transient-tick-1');"
+          "  throw Error('fail tick 1');"
+          "}"
+          "}})",
+          "R15: Lightweight rollback preserves previous tick logs, presentationEvents, and hostRequests");
+      // Full-checkpoint rollback (failure during post-physics onLateUpdate).
+      runR15Check(
+          "({onUpdate(i){"
+          "if(i.tick===0){"
+          "  log('committed-tick-0');"
+          "  i.command({kind:'audio',assetId:'sfx1',volume:0.5});"
+          "  i.command({kind:'save',scope:'progress',slot:'slot1',data:{v:1}});"
+          "} else {"
+          "  log('transient-tick-1');"
+          "  i.command({kind:'audio',assetId:'sfx2',volume:0.5});"
+          "  i.command({kind:'save',scope:'progress',slot:'slot2',data:{v:2}});"
+          "}"
+          "},onLateUpdate(i){"
+          "if(i.tick===1){ throw Error('fail lateUpdate tick 1'); }"
+          "}})",
+          "R15: Full-checkpoint rollback preserves previous tick logs, presentationEvents, and hostRequests");
+    }
     std::cout << "Native session simulation, scripting, Jolt, restoration and "
                  "failure cases passed\n";
     return 0;

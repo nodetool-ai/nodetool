@@ -223,7 +223,7 @@ struct ValidatedDocument {
 ValidatedDocument validateDocumentWithSize(Json document) {
     document = normalizeSchema(documentSchema(), std::move(document));
     const std::size_t serializedBytes = document.dump().size();
-    if (serializedBytes > 4 * 1024 * 1024) { throw Error("resource_limit", "Normalized document exceeds 4 MiB budget"); }
+    if (serializedBytes > std::size_t{4} * 1024 * 1024) { throw Error("resource_limit", "Normalized document exceeds 4 MiB budget"); }
     const auto scenes = index(document.at("scenes"), "/scenes");
     const auto prefabs = index(document.at("prefabs"), "/prefabs");
     const auto scripts = index(document.at("scripts"), "/scripts");
@@ -1850,7 +1850,7 @@ const Json& Document::inspect() const {
 
 void Document::pushPast(HistoryEntry entry) {
     constexpr std::size_t kMaxHistoryEntries = 64;
-    constexpr std::size_t kMaxHistoryBytes = 8 * 1024 * 1024;
+    constexpr std::size_t kMaxHistoryBytes = std::size_t{8} * 1024 * 1024;
     const std::size_t entryBytes = entry.approxBytes;
     past_.push_back(std::move(entry));
     historyBytes_ += entryBytes;

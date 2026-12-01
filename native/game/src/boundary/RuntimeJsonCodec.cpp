@@ -7,8 +7,8 @@
 namespace nodetool::game::boundary {
 namespace {
 
-constexpr std::size_t kMaxPhysicsBytes = 16 * 1024 * 1024;
-constexpr std::size_t kMaxParticleStateBytes = 8 * 1024 * 1024;
+constexpr std::size_t kMaxPhysicsBytes = std::size_t{16} * 1024 * 1024;
+constexpr std::size_t kMaxParticleStateBytes = std::size_t{8} * 1024 * 1024;
 constexpr std::size_t kMaxParticleEmitters = 1024;
 
 std::string base64Encode(const std::vector<std::uint8_t> &bytes) {

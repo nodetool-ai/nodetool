@@ -685,7 +685,7 @@ void PhysicsWorld::restoreTyped(const PhysicsSnapshot &saved) {
     throw Error("snapshot_error", "Invalid 3D physics snapshot");
   }
   if (snap->joltStateBytes.empty() ||
-      snap->joltStateBytes.size() > 16 * 1024 * 1024) {
+      snap->joltStateBytes.size() > std::size_t{16} * 1024 * 1024) {
     throw Error("snapshot_error", "Invalid physics world state");
   }
   std::map<std::string, JPH::uint32> bodyIds;
@@ -722,7 +722,7 @@ void PhysicsWorld::restoreTyped(const PhysicsSnapshot &saved) {
   for (const auto &[id, c] : next->characters) {
     const auto it = snap->characterStateBytes.find(id);
     if (it == snap->characterStateBytes.end() ||
-        it->second.size() > 16 * 1024 * 1024) {
+        it->second.size() > std::size_t{16} * 1024 * 1024) {
       throw Error("snapshot_error", "Missing character state");
     }
     JPH::StateRecorderImpl state;

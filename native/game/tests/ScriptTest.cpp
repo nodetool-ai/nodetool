@@ -657,6 +657,113 @@ void directJsValueBridgeAndDeterministicBudgets() {
   require(!scopedHost.watchdogTriggered(), "Deterministic op-count budget does not trigger fatal watchdog");
  }
 }
+
+void hardeningRegressionsR3AndR9() {
+ const ScriptWorld emptyWorld(std::span<const RuntimeEntity>{});
+
+ // R9: Wrapper breakout attempts must be rejected as syntax errors in both validateSource and invokeTyped.
+ {
+  ScriptHost host;
+  const std::vector<std::string> breakouts = {
+      "0); }); let n=0; (function(){ return ({})",
+      "0); }); let n=0; (function(){ return ({onUpdate(i){i.state.n=++n;}})",
+      "0)); let n=0; ((() => ({state:{n:++n}}))",
+      "0), (() => { let n=0; return () => () => ({state:{n:++n}}); })(",
+      "0); let n=0; (1",
+  };
+  for (const auto& src : breakouts) {
+   bool validateFailed = false;
+   try { host.validateSource(src, "breakout"); }
+   catch (const Error& err) { validateFailed = (err.code == "SCRIPT_ERROR"); }
+   require(validateFailed, "R9: validateSource must reject wrapper breakout syntax");
+
+   bool invokeFailed = false;
+   try { host.invokeTyped(makeCall(src), emptyWorld); }
+   catch (const Error& err) { invokeFailed = (err.code == "SCRIPT_ERROR"); }
+   require(invokeFailed, "R9: invokeTyped must reject wrapper breakout syntax");
+  }
+
+  // R9: Factory must not expose `arguments.callee` or writable properties across calls.
+  bool calleeFailed = false;
+  try {
+   (void)host.invokeTyped(
+       makeCall("() => { arguments.callee.n = (arguments.callee.n || 0) + 1; return {state: {n: arguments.callee.n}}; }"),
+       emptyWorld);
+  } catch (const Error& err) {
+   calleeFailed = (err.code == "SCRIPT_ERROR");
+  }
+  require(calleeFailed, "R9: arguments.callee.n on factory arrow wrapper must fail");
+
+  // Even inside a regular function expression returned by the factory, each call creates a fresh closure.
+  const ScriptCall fnCalleeCall = makeCall(
+      "(function () { arguments.callee.n = (arguments.callee.n || 0) + 1; return {state: {n: arguments.callee.n}}; })");
+  const ScriptResult fc1 = host.invokeTyped(fnCalleeCall, emptyWorld);
+  const ScriptResult fc2 = host.invokeTyped(fnCalleeCall, emptyWorld);
+  require(Json::parse(fc1.state.raw).at("n") == 1 && Json::parse(fc2.state.raw).at("n") == 1,
+          "R9: Inner function arguments.callee cannot persist state across calls");
+ }
+
+ // R3: QuickJS interrupt_counter resets deterministically before every call, so near-budget
+ // scripts produce identical pass/fail outcomes across repeated calls and realm resets.
+ {
+  const std::string countedLoop =
+      "i => { let s = 0; const n = i.props.n; for (let k = 0; k < n; ++k) { s = (s + k) | 0; } return {state: {s}}; }";
+  auto callWithN = [&](int n) {
+   ScriptCall c = makeCall(countedLoop);
+   c.props["n"] = schema::OpaqueJson{std::to_string(n)};
+   return c;
+  };
+  auto succeedsUnderOneInterrupt = [&](ScriptHost& h, int n) -> bool {
+   try {
+    (void)h.invokeTyped(callWithN(n), emptyWorld, 0.05); // 1 interrupt budget
+    return true;
+   } catch (const Error& err) {
+    require(err.code == "SCRIPT_LIMIT", "R3: Expected SCRIPT_LIMIT on budget exhaustion");
+    return false;
+   }
+  };
+
+  // Binary search the exact 1-interrupt pass/fail threshold on a fresh host.
+  int lo = 100;
+  int hi = 20000;
+  {
+   ScriptHost probe;
+   require(succeedsUnderOneInterrupt(probe, lo), "R3: Small loop must pass 1-interrupt budget");
+   require(!succeedsUnderOneInterrupt(probe, hi), "R3: Large loop must trip 1-interrupt budget");
+   while (lo + 1 < hi) {
+    const int mid = lo + (hi - lo) / 2;
+    ScriptHost stepProbe;
+    if (succeedsUnderOneInterrupt(stepProbe, mid)) {
+     lo = mid;
+    } else {
+     hi = mid;
+    }
+   }
+  }
+  const int passN = lo;
+  const int failN = hi;
+
+  // Without JS_ResetInterruptCounter, running passN repeatedly on the same warm realm
+  // would drain the leftover counter and trip SCRIPT_LIMIT on the second call.
+  ScriptHost warmHost;
+  for (int iter = 0; iter < 10; ++iter) {
+   require(succeedsUnderOneInterrupt(warmHost, passN),
+           "R3: Near-budget script must pass consistently across repeated warm calls");
+   require(warmHost.lastCallInterrupts() == 0, "R3: Passing call under 1-interrupt budget reports 0 interrupts");
+  }
+  // Half-budget call followed immediately by near-budget call must still pass identically.
+  require(succeedsUnderOneInterrupt(warmHost, passN / 2), "R3: Half-budget call succeeds");
+  require(succeedsUnderOneInterrupt(warmHost, passN),
+          "R3: Near-budget call passes immediately after partial-budget call on same realm");
+
+  // Just-over-budget call fails identically on both the warm realm and a freshly constructed host.
+  require(!succeedsUnderOneInterrupt(warmHost, failN), "R3: Over-budget call fails on warm realm");
+  require(warmHost.lastCallInterrupts() == 1, "R3: Warm over-budget call trips at interrupt 1");
+  ScriptHost freshHost;
+  require(!succeedsUnderOneInterrupt(freshHost, failN), "R3: Over-budget call fails on fresh host");
+  require(freshHost.lastCallInterrupts() == 1, "R3: Fresh over-budget call trips at interrupt 1");
+ }
+}
 }
 int main(int argc, char** argv) {
  try {
@@ -724,6 +831,7 @@ int main(int argc, char** argv) {
   typedScriptHostWorldAndCommands();
   typedJsonSaveAndMovementInput();
   directJsValueBridgeAndDeterministicBudgets();
+  hardeningRegressionsR3AndR9();
   std::cout<<"Bounded QuickJS, lifecycle, timers, query transport, replacement admission, typed ScriptHost/JsonSave/PlayerInput passed\n";
   return 0;
  } catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}

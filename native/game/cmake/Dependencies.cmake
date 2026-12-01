@@ -13,7 +13,7 @@ if(NOT TARGET EnTT::EnTT)
   add_library(EnTT::EnTT ALIAS game_entt)
 endif()
 add_library(game_quickjs STATIC
-  ${quickjs_SOURCE_DIR}/quickjs.c ${quickjs_SOURCE_DIR}/dtoa.c
+  "${CMAKE_CURRENT_LIST_DIR}/../src/scripts/quickjs_nodetool.c" ${quickjs_SOURCE_DIR}/dtoa.c
   ${quickjs_SOURCE_DIR}/libregexp.c ${quickjs_SOURCE_DIR}/libunicode.c
   ${quickjs_SOURCE_DIR}/cutils.c)
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/quickjs-include")

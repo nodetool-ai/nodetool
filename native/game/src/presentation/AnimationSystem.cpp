@@ -909,12 +909,19 @@ Affine3x4 AnimationSystem::evaluateJointWorld(const PreparedModel &model,
   struct AncestorMaskGuard {
     std::vector<int> &chain;
     std::vector<std::uint8_t> &mask;
+    AncestorMaskGuard(std::vector<int> &c,
+                      std::vector<std::uint8_t> &m) noexcept
+        : chain(c), mask(m) {}
     ~AncestorMaskGuard() {
       for (const int idx : chain) {
         mask[static_cast<std::size_t>(idx)] = 0u;
       }
     }
-  } maskGuard{scratch.ancestorChain, scratch.ancestorMask};
+    AncestorMaskGuard(const AncestorMaskGuard &) = delete;
+    AncestorMaskGuard &operator=(const AncestorMaskGuard &) = delete;
+    AncestorMaskGuard(AncestorMaskGuard &&) = delete;
+    AncestorMaskGuard &operator=(AncestorMaskGuard &&) = delete;
+  } maskGuard(scratch.ancestorChain, scratch.ancestorMask);
 
   if (scratch.trsPrimary.size() < nodeCount) {
     scratch.trsPrimary.resize(nodeCount);

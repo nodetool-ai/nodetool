@@ -1210,6 +1210,12 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     std::vector<RuntimeEntity> removed;
     std::optional<std::pair<double, double>> cameraYawPitch;
     std::uint32_t rng = 1;
+    bool savedLogs = false;
+    std::vector<schema::NativeFrame2DLogsItem> prevLogs;
+    bool savedOutputs = false;
+    std::vector<schema::NativeSaveRequest> prevHostRequests;
+    std::vector<schema::NativePresentationEvent> prevPresentation;
+    bool committedPrePhysics = false;
   } rb;
   rb.rng = rng_;
   rb.cameraYawPitch = cameraYawPitch_;
@@ -1275,6 +1281,8 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     std::vector<TaggedCommand> commands;
     std::unordered_set<std::string> destroyedThisTick;
     bool leavingScene = false;
+    rb.prevLogs = std::move(logs_);
+    rb.savedLogs = true;
     logs_.clear();
 
     if (anyBehaviors) {
@@ -1924,14 +1932,22 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
       }
     }
 
-    // Only capture a full physics checkpoint lazily when post-validation mutations can still throw
-    // (scene transition cancellation, imperative physics commands, Phase 6 onLateUpdate, or Phase 1 onDestroy flush).
-    if (!transition.empty() || !stagedPhysicsCommands.empty() ||
-        mightThrowPostPhysics || willRunLateUpdate) {
+    // Capture a full physics/registry checkpoint before mutating committed state
+    // whenever any staged mutation, structural change, query, transition,
+    // post-physics script hook, or cascade destroy can occur.
+    const bool hasPostValidationWork =
+        !transition.empty() || !stagedPhysicsCommands.empty() ||
+        mightThrowPostPhysics || willRunLateUpdate ||
+        !stagedHostRequests.empty() || !stagedPresentation.empty() ||
+        musicModified || stagedScoreDelta != 0.0 ||
+        !stagedUiEdits.empty() || !stagedEntityMutations.empty() ||
+        !preExpandedSpawns.empty() || !pendingDespawnRoots.empty() ||
+        !newQueries.empty();
+    if (hasPostValidationWork) {
       rb.fullCheckpoint = captureInternalCheckpoint();
       rb.fullCheckpoint.rngState = rb.rng;
       rb.fullCheckpoint.cameraYawPitch = rb.cameraYawPitch;
-      if (rb.savedScriptState) {
+      if (rb.savedScriptState && rb.fullCheckpoint.registry.has_value()) {
         auto &cpRaw = rb.fullCheckpoint.registry->raw();
         for (const auto &[entity, savedBrc] : rb.savedBehaviors) {
           cpRaw.emplace_or_replace<BehaviorRuntimeComponent>(entity, savedBrc);
@@ -1942,6 +1958,10 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     }
 
     // Commit staged non-physics mutations.
+    rb.prevHostRequests = std::move(hostRequests_);
+    rb.prevPresentation = std::move(presentation_);
+    rb.savedOutputs = true;
+    rb.committedPrePhysics = true;
     hostRequests_ = std::move(stagedHostRequests);
     presentation_ = std::move(stagedPresentation);
     if (musicModified) { music_ = std::move(stagedMusic); }
@@ -2006,7 +2026,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
               }
             }
             if (s.grounded.has_value()) {
-              ps.grounded = *s.grounded;
+              ps.grounded = s.grounded;
             }
           }
         } else {
@@ -2078,6 +2098,10 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
       auto result = physics_->queryTyped(q);
       result.ownerId = q.ownerId;
       queries_.push_back(std::move(result));
+    }
+
+    if (registry_.poolsDirty()) {
+      registry_.syncPoolOrder();
     }
 
     for (auto [entity, identity, meta, gp] :
@@ -2610,6 +2634,8 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
       }
       entityViewDirty_ = true;
       physics_->reconcileTyped(ensureEntityView());
+    } else if (registry_.poolsDirty()) {
+      registry_.syncPoolOrder();
     }
 
     if (!transition.empty() && !leavingScene) {
@@ -2712,10 +2738,22 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     return presentation;
   } catch (...) {
     const bool fatalWatchdog = scripts_.watchdogTriggered();
+    bool rollbackIncomplete = false;
     try {
       const CancellationRecoveryScope recovery;
       if (rb.hasFullCheckpoint) {
         restoreInternalCheckpoint(rb.fullCheckpoint);
+        if (rb.savedOutputs) {
+          hostRequests_ = std::move(rb.prevHostRequests);
+          presentation_ = std::move(rb.prevPresentation);
+        }
+        if (rb.savedLogs) {
+          logs_ = std::move(rb.prevLogs);
+        }
+      } else if (rb.committedPrePhysics) {
+        // Post-commit state or physics was mutated without a full checkpoint.
+        // Mark irrecoverable so snapshot()/frame() cannot expose partial state.
+        rollbackIncomplete = true;
       } else {
         rng_ = rb.rng;
         cameraYawPitch_ = rb.cameraYawPitch;
@@ -2729,9 +2767,9 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           }
           removed_ = std::move(rb.removed);
         }
-        logs_.clear();
-        hostRequests_.clear();
-        presentation_.clear();
+        if (rb.savedLogs) {
+          logs_ = std::move(rb.prevLogs);
+        }
       }
     } catch (...) {
       faulted_ = true;
@@ -2739,7 +2777,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
       throw Error("session_faulted", "Tick rollback failed");
     }
     faulted_ = true;
-    if (fatalWatchdog) {
+    if (fatalWatchdog || rollbackIncomplete) {
       irrecoverable_ = true;
     }
     throw;
@@ -3605,6 +3643,9 @@ void Session::restoreInternalCheckpoint(InternalCheckpoint &cp) {
   sceneId_ = std::move(cp.sceneId);
   if (authoredOrderSceneId_ != sceneId_) {
     cacheAuthoredOrder(sceneId_, resolvePrefabsTyped(typedDocument_, sceneId_));
+  }
+  if (!cp.registry.has_value()) {
+    throw Error("session_faulted", "Missing checkpoint registry");
   }
   registry_ = std::move(*cp.registry);
   entityViewDirty_ = true;

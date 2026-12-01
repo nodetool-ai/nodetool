@@ -968,15 +968,15 @@ PhysicsSnapshot World2D::snapshotTyped() const {
   PhysicsSnapshot2D snap;
   snap.entities.reserve(w.states.size());
   for (std::size_t i = 0; i < w.states.size(); ++i) {
+    const auto &state = states[i];
     RuntimeEntity2D item = w.states[i].entity;
     item.authored.transform =
-        std::get<schema::NativeGame2dTransform>(states[i].transform);
-    if (states[i].velocity.has_value()) {
-      item.velocity =
-          std::get<schema::NativeGame2dVector>(*states[i].velocity);
+        std::get<schema::NativeGame2dTransform>(state.transform);
+    if (const auto &velocity = state.velocity; velocity.has_value()) {
+      item.velocity = std::get<schema::NativeGame2dVector>(*velocity);
     }
-    if (states[i].touching.has_value()) {
-      item.touching = *states[i].touching;
+    if (state.touching.has_value()) {
+      item.touching = state.touching;
     }
     snap.entities.push_back(std::move(item));
   }

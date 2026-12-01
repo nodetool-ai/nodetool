@@ -144,7 +144,7 @@ Json encodeTransactionResult(const DocumentTransactionResult &txResult) {
               {"inverseOperations",
                encodeOperations(txResult.inverseOperations)}};
 }
-bool hasValidProtocolVersion(const Json &request) noexcept {
+bool hasValidProtocolVersion(const Json &request) {
   const auto it = request.find("protocolVersion");
   if (it == request.end()) {
     return false;

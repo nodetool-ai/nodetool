@@ -4,6 +4,7 @@
 #include "document/Schema.h"
 extern "C" {
 #include <quickjs.h>
+void JS_ResetInterruptCounter(JSContext* ctx);
 }
 #include <algorithm>
 #include <charconv>
@@ -21,15 +22,15 @@ extern "C" {
 namespace nodetool::game {
 namespace {
 
-constexpr std::size_t MAX_INPUT_BYTES = 2 * 1024 * 1024;
-constexpr std::size_t MAX_SOURCE_BYTES = 1024 * 1024;
-constexpr std::size_t MAX_WORLD_ENTITY_BYTES = 1024 * 1024;
-constexpr std::size_t MAX_SAVE_DATA_BYTES = 16 * 1024;
+constexpr std::size_t MAX_INPUT_BYTES = std::size_t{2} * 1024 * 1024;
+constexpr std::size_t MAX_SOURCE_BYTES = std::size_t{1024} * 1024;
+constexpr std::size_t MAX_WORLD_ENTITY_BYTES = std::size_t{1024} * 1024;
+constexpr std::size_t MAX_SAVE_DATA_BYTES = std::size_t{16} * 1024;
 constexpr std::size_t MAX_SAVE_DATA_KEYS = 256;
 constexpr std::size_t MAX_SAVE_DATA_DEPTH = 16;
 constexpr std::size_t MAX_JSON_DEPTH = 128;
 constexpr std::size_t MAX_REALMS = 256;
-constexpr std::size_t GUEST_MEMORY_BYTES = 16 * 1024 * 1024;
+constexpr std::size_t GUEST_MEMORY_BYTES = std::size_t{16} * 1024 * 1024;
 constexpr double MAX_SAFE_INTEGER = 9007199254740991.0;
 
 struct RuntimeDeleter {
@@ -362,7 +363,7 @@ struct AtomCache {
     }
     void free(JSContext* ctx) noexcept {
 #define FREE_ATOM(name) \
-        if (name != JS_ATOM_NULL) { JS_FreeAtom(ctx, name); name = JS_ATOM_NULL; }
+        if ((name) != JS_ATOM_NULL) { JS_FreeAtom(ctx, (name)); (name) = JS_ATOM_NULL; }
         SCRIPT_HOST_ATOMS(FREE_ATOM)
 #undef FREE_ATOM
     }
@@ -409,9 +410,14 @@ int interrupt(JSRuntime*, void* opaque) noexcept {
 }
 
 // Distinguishes a guest exception, after which only its realm is discarded, from runtime faults.
-struct GuestError {
-    Error error;
+struct GuestError : Error {
+    explicit GuestError(Error err) : Error(std::move(err)) {}
 };
+
+Error withDetails(Error err, std::string details) {
+    err.details = schema::OpaqueJson{std::move(details)};
+    return err;
+}
 
 struct CallContext {
     const ScriptWorld* world = nullptr;
@@ -564,16 +570,23 @@ bool deepFreezeValue(JSContext* ctx, JSValueConst val, int depth = 0) noexcept {
             return false;
         }
         if (res > 0) {
-            int descFlags = JS_PROP_THROW | JS_PROP_HAS_CONFIGURABLE;
-            if ((desc.flags & JS_PROP_GETSET) == 0 && (desc.flags & JS_PROP_WRITABLE) != 0) {
-                descFlags |= JS_PROP_HAS_WRITABLE;
+            const auto flags = static_cast<unsigned int>(desc.flags);
+            unsigned int descFlags =
+                static_cast<unsigned int>(JS_PROP_THROW) |
+                static_cast<unsigned int>(JS_PROP_HAS_CONFIGURABLE);
+            if ((flags & static_cast<unsigned int>(JS_PROP_GETSET)) == 0U &&
+                (flags & static_cast<unsigned int>(JS_PROP_WRITABLE)) != 0U) {
+                descFlags |= static_cast<unsigned int>(JS_PROP_HAS_WRITABLE);
             }
-            const bool isDataObj = (desc.flags & JS_PROP_GETSET) == 0 && JS_IsObject(desc.value);
+            const bool isDataObj =
+                (flags & static_cast<unsigned int>(JS_PROP_GETSET)) == 0U &&
+                JS_IsObject(desc.value);
             JSValue child = isDataObj ? JS_DupValue(ctx, desc.value) : JS_UNDEFINED;
             JS_FreeValue(ctx, desc.value);
             JS_FreeValue(ctx, desc.getter);
             JS_FreeValue(ctx, desc.setter);
-            if (JS_DefineProperty(ctx, val, atom, JS_UNDEFINED, JS_UNDEFINED, JS_UNDEFINED, descFlags) < 0) {
+            if (JS_DefineProperty(ctx, val, atom, JS_UNDEFINED, JS_UNDEFINED, JS_UNDEFINED,
+                                  static_cast<int>(descFlags)) < 0) {
                 JS_FreeValue(ctx, child);
                 return false;
             }
@@ -653,7 +666,7 @@ JSValue makeQuat(JSContext* ctx, const AtomCache& atoms, const std::array<double
     return arr.release();
 }
 
-JSValue makeVec2(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dVector& v, bool frozen) noexcept {
+JSValue makeVec2(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dVector& v, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!v.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.x, JS_NewFloat64(ctx, v.x), frozen)) {
@@ -666,7 +679,7 @@ JSValue makeVec2(JSContext* ctx, const AtomCache& atoms, const schema::NativeGam
     return obj.release();
 }
 
-JSValue makeOpaqueMap(JSContext* ctx, const AtomCache& atoms, const std::map<std::string, schema::OpaqueJson>& m, bool frozen) noexcept {
+JSValue makeOpaqueMap(JSContext* ctx, const AtomCache& atoms, const std::map<std::string, schema::OpaqueJson>& m, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     for (const auto& [k, v] : m) {
@@ -678,7 +691,7 @@ JSValue makeOpaqueMap(JSContext* ctx, const AtomCache& atoms, const std::map<std
     return obj.release();
 }
 
-JSValue makeStringArray(JSContext* ctx, const AtomCache& atoms, const std::vector<std::string>& vec, bool frozen) noexcept {
+JSValue makeStringArray(JSContext* ctx, const AtomCache& atoms, const std::vector<std::string>& vec, bool frozen) {
     Value arr(ctx, JS_NewArray(ctx));
     if (JS_IsException(arr.get())) { return arr.release(); }
     for (std::size_t i = 0; i < vec.size(); ++i) {
@@ -692,7 +705,7 @@ JSValue makeStringArray(JSContext* ctx, const AtomCache& atoms, const std::vecto
 
 // --- Direct RuntimeEntity -> frozen JSValue marshaling (world.get) ---
 
-JSValue marshalTransform3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameTransform& t, bool frozen) noexcept {
+JSValue marshalTransform3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameTransform& t, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!t.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.position, makeVec3(ctx, atoms, t.position, frozen), frozen)) { return JS_EXCEPTION; }
@@ -702,7 +715,7 @@ JSValue marshalTransform3D(JSContext* ctx, const AtomCache& atoms, const schema:
     return obj.release();
 }
 
-JSValue marshalBehavior(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameBehavior& b, bool frozen) noexcept {
+JSValue marshalBehavior(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameBehavior& b, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!b.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.id, makeString(ctx, b.id), frozen)) { return JS_EXCEPTION; }
@@ -716,7 +729,7 @@ JSValue marshalBehavior(JSContext* ctx, const AtomCache& atoms, const schema::Na
     return obj.release();
 }
 
-JSValue marshalBehaviors(JSContext* ctx, const AtomCache& atoms, const std::vector<schema::NativeGameBehavior>& vec, bool frozen) noexcept {
+JSValue marshalBehaviors(JSContext* ctx, const AtomCache& atoms, const std::vector<schema::NativeGameBehavior>& vec, bool frozen) {
     Value arr(ctx, JS_NewArray(ctx));
     if (JS_IsException(arr.get())) { return arr.release(); }
     for (std::size_t i = 0; i < vec.size(); ++i) {
@@ -728,7 +741,7 @@ JSValue marshalBehaviors(JSContext* ctx, const AtomCache& atoms, const std::vect
     return arr.release();
 }
 
-JSValue marshalGameplay(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameGameplay& g, bool frozen) noexcept {
+JSValue marshalGameplay(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameGameplay& g, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!g.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.health, JS_NewFloat64(ctx, g.health), frozen)) { return JS_EXCEPTION; }
@@ -739,7 +752,7 @@ JSValue marshalGameplay(JSContext* ctx, const AtomCache& atoms, const schema::Na
     return obj.release();
 }
 
-JSValue marshalPrefabOverride3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGamePrefabOverride& p, bool frozen) noexcept {
+JSValue marshalPrefabOverride3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGamePrefabOverride& p, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!p.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.entityId, makeString(ctx, p.entityId), frozen)) { return JS_EXCEPTION; }
@@ -752,7 +765,7 @@ JSValue marshalPrefabOverride3D(JSContext* ctx, const AtomCache& atoms, const sc
     return obj.release();
 }
 
-JSValue marshalBody3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameBody& b, bool frozen) noexcept {
+JSValue marshalBody3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameBody& b, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!b.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.type, makeString(ctx, schema::toJsonString(b.type)), frozen)) { return JS_EXCEPTION; }
@@ -762,7 +775,7 @@ JSValue marshalBody3D(JSContext* ctx, const AtomCache& atoms, const schema::Nati
     return obj.release();
 }
 
-JSValue marshalCollider3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameCollider& c, bool frozen) noexcept {
+JSValue marshalCollider3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameCollider& c, bool frozen) {
     if (const auto* opt0 = std::get_if<schema::NativeGameColliderOption0>(&c)) {
         Value obj(ctx, JS_NewObject(ctx));
         if (JS_IsException(obj.get())) { return obj.release(); }
@@ -807,7 +820,7 @@ JSValue marshalCollider3D(JSContext* ctx, const AtomCache& atoms, const schema::
     return parseOpaqueToJS(ctx, atoms, std::get<schema::OpaqueJson>(c), frozen);
 }
 
-JSValue marshalCharacter3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameCharacter& ch, bool frozen) noexcept {
+JSValue marshalCharacter3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameCharacter& ch, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!ch.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.speed, JS_NewFloat64(ctx, ch.speed), frozen)) { return JS_EXCEPTION; }
@@ -818,7 +831,7 @@ JSValue marshalCharacter3D(JSContext* ctx, const AtomCache& atoms, const schema:
     return obj.release();
 }
 
-JSValue marshalMaterial3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameMaterial3D& m, bool frozen) noexcept {
+JSValue marshalMaterial3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameMaterial3D& m, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!m.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.color, makeString(ctx, m.color), frozen)) { return JS_EXCEPTION; }
@@ -832,7 +845,7 @@ JSValue marshalMaterial3D(JSContext* ctx, const AtomCache& atoms, const schema::
     return obj.release();
 }
 
-JSValue marshalVisual3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameVisual& v, bool frozen) noexcept {
+JSValue marshalVisual3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameVisual& v, bool frozen) {
     if (const auto* prim = std::get_if<schema::NativeGameVisualPrimitive>(&v)) {
         Value obj(ctx, JS_NewObject(ctx));
         if (JS_IsException(obj.get())) { return obj.release(); }
@@ -860,7 +873,7 @@ JSValue marshalVisual3D(JSContext* ctx, const AtomCache& atoms, const schema::Na
     return parseOpaqueToJS(ctx, atoms, std::get<schema::OpaqueJson>(v), frozen);
 }
 
-JSValue marshalCamera3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameCamera3D& cam, bool frozen) noexcept {
+JSValue marshalCamera3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameCamera3D& cam, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!cam.omittedFields_.test(0)) {
@@ -885,7 +898,7 @@ JSValue marshalCamera3D(JSContext* ctx, const AtomCache& atoms, const schema::Na
     return obj.release();
 }
 
-JSValue marshalAnimator3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameAnimator3D& a, bool frozen) noexcept {
+JSValue marshalAnimator3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameAnimator3D& a, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!a.omittedFields_.test(0)) {
@@ -904,7 +917,7 @@ JSValue marshalAnimator3D(JSContext* ctx, const AtomCache& atoms, const schema::
     return obj.release();
 }
 
-JSValue marshalLight3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameLight3D& l, bool frozen) noexcept {
+JSValue marshalLight3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameLight3D& l, bool frozen) {
     if (const auto* dir = std::get_if<schema::NativeGameLight3DDirectional>(&l)) {
         Value obj(ctx, JS_NewObject(ctx));
         if (JS_IsException(obj.get())) { return obj.release(); }
@@ -934,7 +947,7 @@ JSValue marshalLight3D(JSContext* ctx, const AtomCache& atoms, const schema::Nat
     return parseOpaqueToJS(ctx, atoms, std::get<schema::OpaqueJson>(l), frozen);
 }
 
-JSValue marshalDecal3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameDecal3D& d, bool frozen) noexcept {
+JSValue marshalDecal3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameDecal3D& d, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!d.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.assetId, makeString(ctx, d.assetId), frozen)) { return JS_EXCEPTION; }
@@ -955,7 +968,7 @@ JSValue marshalDecal3D(JSContext* ctx, const AtomCache& atoms, const schema::Nat
 }
 
 template <typename RangeVariant, typename RangeOpt>
-JSValue marshalParticleRange(JSContext* ctx, const AtomCache& atoms, const RangeVariant& rv, bool frozen) noexcept {
+JSValue marshalParticleRange(JSContext* ctx, const AtomCache& atoms, const RangeVariant& rv, bool frozen) {
     if (const auto* d = std::get_if<double>(&rv)) {
         return JS_NewFloat64(ctx, *d);
     }
@@ -970,7 +983,7 @@ JSValue marshalParticleRange(JSContext* ctx, const AtomCache& atoms, const Range
     return parseOpaqueToJS(ctx, atoms, std::get<schema::OpaqueJson>(rv), frozen);
 }
 
-JSValue marshalParticleShape(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameParticleEmitterShape& s, bool frozen) noexcept {
+JSValue marshalParticleShape(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameParticleEmitterShape& s, bool frozen) {
     if (const auto* pt = std::get_if<schema::NativeGameParticleEmitterShapePoint>(&s)) {
         Value obj(ctx, JS_NewObject(ctx));
         if (JS_IsException(obj.get())) { return obj.release(); }
@@ -1015,7 +1028,7 @@ JSValue marshalParticleShape(JSContext* ctx, const AtomCache& atoms, const schem
     return parseOpaqueToJS(ctx, atoms, std::get<schema::OpaqueJson>(s), frozen);
 }
 
-JSValue marshalParticleRender(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameParticleRender& r, bool frozen) noexcept {
+JSValue marshalParticleRender(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameParticleRender& r, bool frozen) {
     if (const auto* bb = std::get_if<schema::NativeGameParticleRenderBillboard>(&r)) {
         Value obj(ctx, JS_NewObject(ctx));
         if (JS_IsException(obj.get())) { return obj.release(); }
@@ -1044,7 +1057,7 @@ JSValue marshalParticleRender(JSContext* ctx, const AtomCache& atoms, const sche
     return parseOpaqueToJS(ctx, atoms, std::get<schema::OpaqueJson>(r), frozen);
 }
 
-JSValue marshalParticles3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameParticles& p, bool frozen) noexcept {
+JSValue marshalParticles3D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGameParticles& p, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!p.omittedFields_.test(0)) {
@@ -1155,7 +1168,7 @@ JSValue marshalParticles3D(JSContext* ctx, const AtomCache& atoms, const schema:
     return obj.release();
 }
 
-JSValue marshalTransform2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dTransform& t, bool frozen) noexcept {
+JSValue marshalTransform2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dTransform& t, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!t.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.x, JS_NewFloat64(ctx, t.x), frozen)) { return JS_EXCEPTION; }
@@ -1167,7 +1180,7 @@ JSValue marshalTransform2D(JSContext* ctx, const AtomCache& atoms, const schema:
     return obj.release();
 }
 
-JSValue marshalVel2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dEntityBody2dVelocity& v, bool frozen) noexcept {
+JSValue marshalVel2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dEntityBody2dVelocity& v, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!v.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.x, JS_NewFloat64(ctx, v.x), frozen)) { return JS_EXCEPTION; }
@@ -1176,7 +1189,7 @@ JSValue marshalVel2D(JSContext* ctx, const AtomCache& atoms, const schema::Nativ
     return obj.release();
 }
 
-JSValue marshalSpriteFrame2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dEntitySpriteFrame& f, bool frozen) noexcept {
+JSValue marshalSpriteFrame2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dEntitySpriteFrame& f, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!f.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.x, JS_NewInt64(ctx, f.x), frozen)) { return JS_EXCEPTION; }
@@ -1187,7 +1200,7 @@ JSValue marshalSpriteFrame2D(JSContext* ctx, const AtomCache& atoms, const schem
     return obj.release();
 }
 
-JSValue marshalPrefabOverride2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dPrefabOverride& p, bool frozen) noexcept {
+JSValue marshalPrefabOverride2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dPrefabOverride& p, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!p.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.entityId, makeString(ctx, p.entityId), frozen)) { return JS_EXCEPTION; }
@@ -1200,7 +1213,7 @@ JSValue marshalPrefabOverride2D(JSContext* ctx, const AtomCache& atoms, const sc
     return obj.release();
 }
 
-JSValue marshalBody2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dEntityBody2d& b, bool frozen) noexcept {
+JSValue marshalBody2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dEntityBody2d& b, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!b.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.type, makeString(ctx, schema::toJsonString(b.type)), frozen)) { return JS_EXCEPTION; }
@@ -1210,7 +1223,7 @@ JSValue marshalBody2D(JSContext* ctx, const AtomCache& atoms, const schema::Nati
     return obj.release();
 }
 
-JSValue marshalCollider2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dEntityCollider2d& c, bool frozen) noexcept {
+JSValue marshalCollider2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dEntityCollider2d& c, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!c.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.width, JS_NewFloat64(ctx, c.width), frozen)) { return JS_EXCEPTION; }
@@ -1223,7 +1236,7 @@ JSValue marshalCollider2D(JSContext* ctx, const AtomCache& atoms, const schema::
     return obj.release();
 }
 
-JSValue marshalSprite2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dEntitySprite& s, bool frozen) noexcept {
+JSValue marshalSprite2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dEntitySprite& s, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!s.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.assetId, makeString(ctx, s.assetId), frozen)) { return JS_EXCEPTION; }
@@ -1241,7 +1254,7 @@ JSValue marshalSprite2D(JSContext* ctx, const AtomCache& atoms, const schema::Na
     return obj.release();
 }
 
-JSValue marshalAnimator2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dEntityAnimator& a, bool frozen) noexcept {
+JSValue marshalAnimator2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dEntityAnimator& a, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!a.omittedFields_.test(0)) {
@@ -1282,7 +1295,7 @@ JSValue marshalAnimator2D(JSContext* ctx, const AtomCache& atoms, const schema::
     return obj.release();
 }
 
-JSValue marshalTilemap2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dEntityTilemap& tm, bool frozen) noexcept {
+JSValue marshalTilemap2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dEntityTilemap& tm, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!tm.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.assetId, makeString(ctx, tm.assetId), frozen)) { return JS_EXCEPTION; }
@@ -1314,7 +1327,7 @@ JSValue marshalTilemap2D(JSContext* ctx, const AtomCache& atoms, const schema::N
     return obj.release();
 }
 
-JSValue marshalCamera2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dEntityCamera2d& c, bool frozen) noexcept {
+JSValue marshalCamera2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dEntityCamera2d& c, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!c.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.zoom, JS_NewFloat64(ctx, c.zoom), frozen)) { return JS_EXCEPTION; }
@@ -1324,7 +1337,7 @@ JSValue marshalCamera2D(JSContext* ctx, const AtomCache& atoms, const schema::Na
     return obj.release();
 }
 
-JSValue marshalLight2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dEntityLight2d& l, bool frozen) noexcept {
+JSValue marshalLight2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dEntityLight2d& l, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!l.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.color, makeString(ctx, l.color), frozen)) { return JS_EXCEPTION; }
@@ -1336,7 +1349,7 @@ JSValue marshalLight2D(JSContext* ctx, const AtomCache& atoms, const schema::Nat
     return obj.release();
 }
 
-JSValue marshalTouching2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeFrameEntity2DTouching& t, bool frozen) noexcept {
+JSValue marshalTouching2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeFrameEntity2DTouching& t, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (!t.omittedFields_.test(0) && !defineProp(ctx, obj.get(), atoms.up, JS_NewBool(ctx, t.up), frozen)) { return JS_EXCEPTION; }
@@ -1347,7 +1360,7 @@ JSValue marshalTouching2D(JSContext* ctx, const AtomCache& atoms, const schema::
     return obj.release();
 }
 
-JSValue marshalVisualOverride2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dVisualOverride& v, bool frozen) noexcept {
+JSValue marshalVisualOverride2D(JSContext* ctx, const AtomCache& atoms, const schema::NativeGame2dVisualOverride& v, bool frozen) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
     if (v.frame.has_value() && !defineProp(ctx, obj.get(), atoms.frame, marshalSpriteFrame2D(ctx, atoms, *v.frame, frozen), frozen)) { return JS_EXCEPTION; }
@@ -1361,7 +1374,7 @@ JSValue marshalVisualOverride2D(JSContext* ctx, const AtomCache& atoms, const sc
     return obj.release();
 }
 
-std::size_t estimateRuntimeEntityBytes(const RuntimeEntity& entity) noexcept {
+std::size_t estimateRuntimeEntityBytes(const RuntimeEntity& entity) {
     std::size_t bytes = 256;
     if (const auto* e3d = std::get_if<RuntimeEntity3D>(&entity)) {
         const auto& a = e3d->authored;
@@ -1386,7 +1399,7 @@ std::size_t estimateRuntimeEntityBytes(const RuntimeEntity& entity) noexcept {
     return bytes;
 }
 
-JSValue marshalRuntimeEntityFrozen(JSContext* ctx, const AtomCache& atoms, const RuntimeEntity& entity) noexcept {
+JSValue marshalRuntimeEntityFrozen(JSContext* ctx, const AtomCache& atoms, const RuntimeEntity& entity) {
     constexpr bool frozen = true;
     if (const auto* e3d = std::get_if<RuntimeEntity3D>(&entity)) {
         const auto& a = e3d->authored;
@@ -1479,7 +1492,7 @@ JSValue marshalRuntimeEntityFrozen(JSContext* ctx, const AtomCache& atoms, const
 
 // --- Direct ScriptCall -> JSValue marshaling ---
 
-std::size_t estimateInputBytes(const ScriptCall& call) noexcept {
+std::size_t estimateInputBytes(const ScriptCall& call) {
     std::size_t bytes = 512 + call.dimension.size() + call.entityId.size() + call.behaviorId.size() +
                         call.scriptId.size() + call.sourceDigest.size() + call.state.raw.size();
     for (const auto& [k, v] : call.props) { bytes += k.size() + v.raw.size() + 8; }
@@ -1498,7 +1511,7 @@ JSValue marshalScriptCall(
     const AtomCache& atoms,
     const ScriptCall& call,
     bool validateOnly,
-    double effectiveMaxTickMs) noexcept {
+    double effectiveMaxTickMs) {
     Value obj(ctx, JS_NewObject(ctx));
     if (JS_IsException(obj.get())) { return obj.release(); }
 
@@ -1764,7 +1777,9 @@ struct JsonSerializeOpts {
     std::string scriptId;
 };
 
-struct JsExceptionSignal {};
+struct JsExceptionSignal : std::exception {
+    const char* what() const noexcept override { return "QuickJS exception"; }
+};
 
 void appendJsonString(std::string& out, std::string_view text, const JsonSerializeOpts& opts) {
     out.push_back('"');
@@ -1781,9 +1796,10 @@ void appendJsonString(std::string& out, std::string_view text, const JsonSeriali
         default:
             if (c < 0x20U) {
                 static constexpr char kHex[] = "0123456789abcdef";
+                const auto uc = static_cast<unsigned int>(c);
                 out += "\\u00";
-                out.push_back(kHex[(c >> 4U) & 0x0fU]);
-                out.push_back(kHex[c & 0x0fU]);
+                out.push_back(kHex[(uc >> 4U) & 0x0fU]);
+                out.push_back(kHex[uc & 0x0fU]);
             } else {
                 out.push_back(ch);
             }
@@ -1870,8 +1886,13 @@ void serializeJsValueImpl(
         ancestors.push_back(ptr);
         struct PopGuard {
             std::vector<void*>& stack;
+            explicit PopGuard(std::vector<void*>& s) noexcept : stack(s) {}
             ~PopGuard() { stack.pop_back(); }
-        } popGuard{ancestors};
+            PopGuard(const PopGuard&) = delete;
+            PopGuard& operator=(const PopGuard&) = delete;
+            PopGuard(PopGuard&&) = delete;
+            PopGuard& operator=(PopGuard&&) = delete;
+        } popGuard(ancestors);
 
         // Honor custom toJSON() on objects (matching JSON.stringify).
         if (JS_IsArray(ctx, val) == 0) {
@@ -3554,22 +3575,30 @@ JSValue nativeCommand(JSContext* context, JSValueConst, int argc, JSValueConst* 
     } catch (const JsExceptionSignal&) {
         return JS_EXCEPTION;
     } catch (const GuestError& failure) {
-        if (auto* cc = static_cast<CallContext*>(JS_GetContextOpaque(context))) {
-            cc->commandError = failure.error;
-            cc->commandErrorIsGuest = true;
-        }
-        return JS_ThrowTypeError(context, "%s", failure.error.what());
-    } catch (const Error& err) {
-        if (auto* cc = static_cast<CallContext*>(JS_GetContextOpaque(context))) {
-            if (err.code == "resource_limit") {
-                cc->commandError = err;
-                cc->commandErrorIsGuest = false;
-            } else {
-                cc->commandError = Error("SCRIPT_ERROR", std::string("Invalid script command: ") + err.what(), cc->scriptId);
+        try {
+            if (auto* cc = static_cast<CallContext*>(JS_GetContextOpaque(context))) {
+                cc->commandError = static_cast<const Error&>(failure);
                 cc->commandErrorIsGuest = true;
             }
+            return JS_ThrowTypeError(context, "%s", failure.what());
+        } catch (...) {
+            return JS_ThrowInternalError(context, "Command decoding failed");
         }
-        return JS_ThrowTypeError(context, "%s", err.what());
+    } catch (const Error& err) {
+        try {
+            if (auto* cc = static_cast<CallContext*>(JS_GetContextOpaque(context))) {
+                if (err.code == "resource_limit") {
+                    cc->commandError = err;
+                    cc->commandErrorIsGuest = false;
+                } else {
+                    cc->commandError = Error("SCRIPT_ERROR", std::string("Invalid script command: ") + err.what(), cc->scriptId);
+                    cc->commandErrorIsGuest = true;
+                }
+            }
+            return JS_ThrowTypeError(context, "%s", err.what());
+        } catch (...) {
+            return JS_ThrowInternalError(context, "Command decoding failed");
+        }
     } catch (...) {
         return JS_ThrowInternalError(context, "Command decoding failed");
     }
@@ -3871,7 +3900,7 @@ ScriptResult executeTyped(
                 }
                 throw GuestError{std::move(err)};
             }
-            throw err;
+            throw Error(std::move(err));
         }
 
         // Exception getters and string conversion remain interruptible guest execution.
@@ -3891,17 +3920,18 @@ ScriptResult executeTyped(
         }
         if (budget.watchdogExceeded) {
             outWatchdogTriggered = true;
-            Error failure("SCRIPT_LIMIT", "Script outer watchdog timeout exceeded", scriptId);
-            failure.details = schema::OpaqueJson{buildDiagnosticJson(hookName, scriptId, effectiveMaxTickMs, call, failure.what())};
-            throw failure;
+            throw withDetails(
+                Error("SCRIPT_LIMIT", "Script outer watchdog timeout exceeded", scriptId),
+                buildDiagnosticJson(hookName, scriptId, effectiveMaxTickMs, call, "Script outer watchdog timeout exceeded"));
         }
         if (budget.tickExceeded) {
             throw Error("SCRIPT_LIMIT", "Total script phase budget exceeded");
         }
-        Error failure(budget.exceeded ? "SCRIPT_LIMIT" : "SCRIPT_ERROR", message, scriptId);
-        failure.details = schema::OpaqueJson{buildDiagnosticJson(hookName, scriptId, effectiveMaxTickMs, call, message)};
+        auto failure = withDetails(
+            Error(budget.exceeded ? "SCRIPT_LIMIT" : "SCRIPT_ERROR", message, scriptId),
+            buildDiagnosticJson(hookName, scriptId, effectiveMaxTickMs, call, message));
         if (budget.exceeded) {
-            throw failure;
+            throw Error(std::move(failure));
         }
         throw GuestError{std::move(failure)};
     };
@@ -3937,9 +3967,40 @@ ScriptResult executeTyped(
         }
         const std::string_view harness(HARNESS);
         Value run(ctx, check(ctx, JS_Eval(ctx, harness.data(), harness.size(), "native-script-host.js", JS_EVAL_TYPE_GLOBAL)));
+        const std::string filename = scriptId + ".js";
+        // Validate that source is strictly a single JS expression before wrapping so
+        // unbalanced delimiters or comma/statement injections cannot break out of the factory.
+        const unsigned int compileOnlyStrictFlags =
+            static_cast<unsigned int>(JS_EVAL_TYPE_GLOBAL) |
+            static_cast<unsigned int>(JS_EVAL_FLAG_COMPILE_ONLY) |
+            static_cast<unsigned int>(JS_EVAL_FLAG_STRICT);
+        const std::string parenCheck = "(\n" + source + "\n)";
+        JS_ResetInterruptCounter(ctx);
+        Value compiledParen(ctx, check(ctx, JS_Eval(ctx, parenCheck.data(), parenCheck.size(),
+                                                    filename.c_str(), static_cast<int>(compileOnlyStrictFlags))));
+        const std::string ternaryCheck = "(0 ? (\n" + source + "\n) : 0)";
+        JS_ResetInterruptCounter(ctx);
+        Value compiledTernary(ctx, check(ctx, JS_Eval(ctx, ternaryCheck.data(), ternaryCheck.size(),
+                                                      filename.c_str(), static_cast<int>(compileOnlyStrictFlags))));
         // Expression semantics follow the TS game runtime: function or lifecycle object.
-        const std::string expression = "(function () { return (\n" + source + "\n); })";
-        Value factory(ctx, check(ctx, JS_Eval(ctx, expression.data(), expression.size(), (scriptId + ".js").c_str(), JS_EVAL_TYPE_GLOBAL)));
+        // An arrow factory has no `arguments` binding and no `.prototype`; freezing it
+        // prevents any property writes on the factory across calls while keeping sloppy-mode
+        // no-op semantics on frozen intrinsics.
+        const std::string expression = "(() => (\n" + source + "\n))";
+        JS_ResetInterruptCounter(ctx);
+        Value factory(ctx, check(ctx, JS_Eval(ctx, expression.data(), expression.size(), filename.c_str(), JS_EVAL_TYPE_GLOBAL)));
+        {
+            Value global(ctx, JS_GetGlobalObject(ctx));
+            Value objectCtor(ctx, check(ctx, JS_GetPropertyStr(ctx, global.get(), "Object")));
+            Value freezeFn(ctx, check(ctx, JS_GetPropertyStr(ctx, objectCtor.get(), "freeze")));
+            JSValue target = factory.get();
+            Value frozenFactory(ctx, check(ctx, JS_Call(ctx, freezeFn.get(), objectCtor.get(), 1, &target)));
+            Value proto(ctx, check(ctx, JS_GetPropertyStr(ctx, factory.get(), "prototype")));
+            if (JS_IsObject(proto.get())) {
+                JSValue protoArg = proto.get();
+                Value frozenProto(ctx, check(ctx, JS_Call(ctx, freezeFn.get(), objectCtor.get(), 1, &protoArg)));
+            }
+        }
 
         ScriptHost::Engine::Realm realm;
         realm.context = ctx;
@@ -3957,7 +4018,8 @@ ScriptResult executeTyped(
     const AtomCache& atoms = realm.atoms;
 
     // Apply the exact per-behavior and remaining per-tick op-count budgets right before guest
-    // execution so cold realm creation and warm replay observe identical interrupt counts.
+    // execution and reset QuickJS's interrupt_counter so cold realm creation, warm replay,
+    // and restored snapshots observe identical interrupt counts.
     budget.interrupts = 0;
     budget.maxInterrupts = maxInterrupts;
     budget.tickRemainingInterrupts = tickRemainingInterrupts;
@@ -3978,6 +4040,7 @@ ScriptResult executeTyped(
 
         Value inputVal(context, check(context, marshalScriptCall(context, atoms, call, validateOnly, effectiveMaxTickMs), &callCtx));
         JSValue args[2] = {inputVal.get(), realm.factory};
+        JS_ResetInterruptCounter(context);
         Value retVal(context, check(context, JS_Call(context, realm.run, JS_UNDEFINED, 2, args), &callCtx));
 
         // Even if guest JS caught a native command error in try/catch, fail cleanly.
@@ -3987,7 +4050,7 @@ ScriptResult executeTyped(
                 err.details = schema::OpaqueJson{buildDiagnosticJson("command", scriptId, effectiveMaxTickMs, call, err.what())};
                 throw GuestError{std::move(err)};
             }
-            throw err;
+            throw Error(std::move(err));
         }
 
         if (!validateOnly) {
@@ -4198,14 +4261,14 @@ ScriptResult ScriptHost::invokeTyped(
                 tickInterruptsUsed_ += callInterrupts;
             }
             return result;
-        } catch (GuestError& failure) {
+        } catch (const GuestError&) {
             lastCallInterrupts_ = callInterrupts;
             if (tickBudgetActive_) {
                 tickInterruptsUsed_ += callInterrupts;
             }
             engine_->discard(call.source);
             engine_->measureBaseline();
-            throw failure.error;
+            throw;
         } catch (...) {
             lastCallInterrupts_ = callInterrupts;
             watchdogTriggered_ = watchdogHit;
@@ -4216,8 +4279,7 @@ ScriptResult ScriptHost::invokeTyped(
             throw;
         }
     } catch (const Error& error) {
-        auto failure = error;
-        if (!failure.hasDetails()) {
+        if (!error.hasDetails()) {
             const Json diagnostic = {
                 {"entityId", call.entityId},
                 {"behaviorId", call.behaviorId},
@@ -4225,9 +4287,9 @@ ScriptResult ScriptHost::invokeTyped(
                 {"tick", call.tick},
                 {"message", error.what()},
             };
-            failure.details = schema::OpaqueJson{diagnostic.dump()};
+            throw withDetails(error, diagnostic.dump());
         }
-        throw failure;
+        throw;
     } catch (const std::exception& error) {
         throw Error("SCRIPT_ERROR", error.what(), call.behaviorId.empty() ? "script" : call.behaviorId);
     }
@@ -4247,10 +4309,10 @@ void ScriptHost::validateSource(const std::string& source, const std::string& sc
     try {
         (void)executeTyped(*engine_, call, true, nullptr, 100.0,
                            std::numeric_limits<std::uint64_t>::max(), callInterrupts, watchdogHit);
-    } catch (GuestError& failure) {
+    } catch (const GuestError&) {
         engine_->discard(source);
         engine_->measureBaseline();
-        throw failure.error;
+        throw;
     } catch (...) {
         watchdogTriggered_ = watchdogHit;
         engine_.reset();
