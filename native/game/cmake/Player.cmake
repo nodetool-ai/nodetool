@@ -7,7 +7,7 @@ add_library(game_render src/render/GameViewport.cpp src/render/GameViewport.h sr
 target_include_directories(game_render PUBLIC src)
 target_link_libraries(game_render PUBLIC game_document Qt6::Quick Qt6::GuiPrivate)
 qt_add_shaders(game_render game_shaders PREFIX "/game" BASE "${CMAKE_CURRENT_SOURCE_DIR}/src/render" FILES
-  src/render/shaders/sprite.vert src/render/shaders/sprite.frag src/render/shaders/shadow.vert src/render/shaders/shadow.frag src/render/shaders/mesh.vert src/render/shaders/mesh.frag src/render/shaders/hud.vert src/render/shaders/hud.frag)
+  src/render/shaders/sprite.vert src/render/shaders/sprite.frag src/render/shaders/shadow.vert src/render/shaders/shadow.frag src/render/shaders/mesh.vert src/render/shaders/mesh.frag src/render/shaders/hud.vert src/render/shaders/hud.frag src/render/shaders/editor_overlay.vert src/render/shaders/editor_overlay.frag)
 if(TARGET game_assets)
   target_link_libraries(game_render PUBLIC game_assets)
 endif()
@@ -45,6 +45,8 @@ endif()
 # The environment renderer is opt-in; the established fixed renderer and 2D
 # renderer retain their existing pipelines for documents without this contract.
 target_sources(game_render PRIVATE
+  src/render/EditorOverlayState.h
+  src/render/EditorOverlayPass3D.cpp src/render/EditorOverlayPass3D.h
   src/render/Scene3D.cpp src/render/Scene3D.h
   src/render/Scene3DPassTypes.h
   src/render/ShadowPass3D.cpp src/render/ShadowPass3D.h

@@ -3,12 +3,14 @@
 #include "assets/PreparedAssets.h"
 #include "core/Error.h"
 #include "core/RuntimeTypes.h"
+#include "render/EditorOverlayState.h"
 #include "render/Scene2D.h"
 #include "render/Scene3D.h"
 #include <QImage>
 #include <QMutex>
 #include <QPointer>
 #include <QQuickRhiItem>
+#include <QVector3D>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -81,6 +83,22 @@ public:
   // GUI thread when complete so callers can discard stale responses.
   Q_INVOKABLE void requestPickTagged(float x, float y, quint64 requestId);
 
+  // Configures GPU editor overlays (grid, colliders, lights, cameras,
+  // selection, gizmo). Default mask == OverlayNone skips all overlay rendering.
+  void setEditorOverlay(const EditorOverlayState &state);
+  [[nodiscard]] const EditorOverlayState &editorOverlay() const { return editorOverlay_; }
+
+  // Projects the selected entity's 3D/2D transform gizmo into item-local
+  // logical coordinates and returns 1 (X), 2 (Y), 3 (Z), or 0 (none) within
+  // hit threshold. Pure CPU math on GUI thread with zero GPU stalls.
+  Q_INVOKABLE int hitTestGizmoAxis(float x, float y) const;
+
+  // Read-only normalized 3D camera basis vectors for OrientationGizmo3D.
+  // Returns default (1,0,0) / (0,1,0) / (0,0,-1) when no 3D camera is active.
+  Q_INVOKABLE QVector3D cameraRightAxis() const;
+  Q_INVOKABLE QVector3D cameraUpAxis() const;
+  Q_INVOKABLE QVector3D cameraForwardAxis() const;
+
 signals:
   void entityPicked(const QString &entityId);
   void entityPickedTagged(quint64 requestId, const QString &entityId);
@@ -121,6 +139,7 @@ private:
   std::shared_ptr<const RenderImages> images_;
   std::shared_ptr<const RenderFonts> fonts_;
   std::shared_ptr<FrameMailbox> mailbox_;
+  EditorOverlayState editorOverlay_;
   QString error_;
   RenderReport typedReport_;
   std::function<void(const TickInput &)> inputTyped_;

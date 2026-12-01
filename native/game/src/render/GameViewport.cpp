@@ -1,4 +1,5 @@
 #include "GameViewport.h"
+#include "EditorOverlayPass3D.h"
 #include "SelectedModelNodes.h"
 #include <QBuffer>
 #include <QCursor>
@@ -13,6 +14,7 @@
 #include <QQuaternion>
 #include <QQuickWindow>
 #include <QVector3D>
+#include <QVector4D>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -315,6 +317,7 @@ public:
   ViewportBatchGuard(const ViewportBatchGuard &) = delete;
   ViewportBatchGuard &operator=(const ViewportBatchGuard &) = delete;
 
+  [[nodiscard]] QRhiResourceUpdateBatch *get() const noexcept { return batch_; }
   [[nodiscard]] QRhiResourceUpdateBatch *take() noexcept { return std::exchange(batch_, nullptr); }
   QRhiResourceUpdateBatch *operator->() const noexcept { return batch_; }
 
@@ -386,6 +389,8 @@ private:
   std::shared_ptr<const RenderFonts> fonts_;
   Scene3D scene3d_;
   Scene2D scene2d_;
+  EditorOverlayState editorOverlay_;
+  EditorOverlayPass3D editorOverlayPass3d_;
   struct Surface {
     std::unique_ptr<QRhiTexture> texture;
     std::unique_ptr<QRhiShaderResourceBindings> bindings;
@@ -414,6 +419,7 @@ private:
     previousRhi_ = rhi();
     previousSamples_ = renderTarget()->sampleCount();
     try {
+      editorOverlayPass3d_.releaseResources();
       shadowPipeline_.reset();
       shadowBindings_.reset();
       shadowTarget_.reset();
@@ -612,6 +618,11 @@ private:
       if (const auto frame = item->mailbox_->latestTyped()) {
         framePtr_ = frame;
       }
+    }
+    if (editorOverlay_ != item->editorOverlay_) {
+      editorOverlay_ = item->editorOverlay_;
+      scene3d_.setEditorOverlay(editorOverlay_);
+      scene2d_.setEditorOverlay(editorOverlay_);
     }
     item->error_ = error_;
     item->typedReport_ = report_;
@@ -861,19 +872,45 @@ private:
         cb->draw(int(data.size()));
       }
       cb->endPass();
-      cb->beginPass(renderTarget(), QColor(18, 22, 30), {1, 0});
-      cb->setViewport({0, 0, float(size.width()), float(size.height())});
-      if (!data.empty()) {
-        cb->setGraphicsPipeline(meshPipeline_.get());
+      if (editorOverlay_.mask != OverlayNone) {
+        ViewportBatchGuard overlayUpdate(rhi()->nextResourceUpdateBatch());
+        const bool drawOverlay = editorOverlayPass3d_.prepare(
+            rhi(), renderTarget(), overlayUpdate.get(), vp, vector3(camera.position), doc3d, f3d,
+            editorOverlay_, true);
+        cb->beginPass(renderTarget(), QColor(18, 22, 30), {1, 0},
+                      drawOverlay ? overlayUpdate.take() : nullptr);
         cb->setViewport({0, 0, float(size.width()), float(size.height())});
-        cb->setShaderResources(meshBindings_.get());
-        const QRhiCommandBuffer::VertexInput input(mesh_.get(), 0);
-        cb->setVertexInput(0, 1, &input);
-        for (const auto &batch : draw.draws) {
-          cb->setShaderResources(batch.texture.empty()
-                                     ? meshBindings_.get()
-                                     : surfaces_.at(batch.texture).bindings.get());
-          cb->draw(batch.count, 1, batch.offset);
+        if (!data.empty()) {
+          cb->setGraphicsPipeline(meshPipeline_.get());
+          cb->setViewport({0, 0, float(size.width()), float(size.height())});
+          cb->setShaderResources(meshBindings_.get());
+          const QRhiCommandBuffer::VertexInput input(mesh_.get(), 0);
+          cb->setVertexInput(0, 1, &input);
+          for (const auto &batch : draw.draws) {
+            cb->setShaderResources(batch.texture.empty()
+                                       ? meshBindings_.get()
+                                       : surfaces_.at(batch.texture).bindings.get());
+            cb->draw(batch.count, 1, batch.offset);
+          }
+        }
+        if (drawOverlay) {
+          editorOverlayPass3d_.recordDraw(cb, size);
+        }
+      } else {
+        cb->beginPass(renderTarget(), QColor(18, 22, 30), {1, 0});
+        cb->setViewport({0, 0, float(size.width()), float(size.height())});
+        if (!data.empty()) {
+          cb->setGraphicsPipeline(meshPipeline_.get());
+          cb->setViewport({0, 0, float(size.width()), float(size.height())});
+          cb->setShaderResources(meshBindings_.get());
+          const QRhiCommandBuffer::VertexInput input(mesh_.get(), 0);
+          cb->setVertexInput(0, 1, &input);
+          for (const auto &batch : draw.draws) {
+            cb->setShaderResources(batch.texture.empty()
+                                       ? meshBindings_.get()
+                                       : surfaces_.at(batch.texture).bindings.get());
+            cb->draw(batch.count, 1, batch.offset);
+          }
         }
       }
       cb->setGraphicsPipeline(hudPipeline_.get());
@@ -969,6 +1006,339 @@ void GameViewport::requestPickTagged(float x, float y, quint64 requestId) {
                                             evicted->tagged);
   }
   update();
+}
+
+namespace {
+
+float distancePointToSegment2D(QPointF p, QPointF a, QPointF b) {
+  const double dx = b.x() - a.x();
+  const double dy = b.y() - a.y();
+  const double lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-8) {
+    return static_cast<float>(std::hypot(p.x() - a.x(), p.y() - a.y()));
+  }
+  const double t = std::clamp(((p.x() - a.x()) * dx + (p.y() - a.y()) * dy) / lenSq, 0.0, 1.0);
+  const double projX = a.x() + t * dx;
+  const double projY = a.y() + t * dy;
+  return static_cast<float>(std::hypot(p.x() - projX, p.y() - projY));
+}
+
+struct CameraBasis3D {
+  QVector3D right{1.0F, 0.0F, 0.0F};
+  QVector3D up{0.0F, 1.0F, 0.0F};
+  QVector3D forward{0.0F, 0.0F, -1.0F};
+};
+
+CameraBasis3D computeCameraBasis3D(const schema::NativeGameDocument &document,
+                                   const std::shared_ptr<const schema::NativeFrame> &framePtr) {
+  CameraBasis3D basis;
+  const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document);
+  if (!doc3d) {
+    return basis;
+  }
+  static const schema::NativeFrame3D emptyFrame3d = [] {
+    schema::NativeFrame3D f;
+    f.omittedFields_.set();
+    return f;
+  }();
+  const auto *f3dPtr = framePtr ? std::get_if<schema::NativeFrame3D>(framePtr.get()) : nullptr;
+  if (!f3dPtr && !doc3d->camera.has_value()) {
+    return basis;
+  }
+  const auto camera = resolveCamera3D(*doc3d, f3dPtr ? *f3dPtr : emptyFrame3d);
+  const QVector3D eye = vector3(camera.position);
+  const QVector3D target = vector3(camera.target);
+  const QVector3D worldUp =
+      camera.up.has_value() ? vector3(*camera.up) : QVector3D(0.0F, 1.0F, 0.0F);
+  QVector3D fwd = target - eye;
+  if (fwd.lengthSquared() <= 1e-8F) {
+    return basis;
+  }
+  fwd.normalize();
+  QVector3D right = QVector3D::crossProduct(fwd, worldUp);
+  if (right.lengthSquared() <= 1e-8F) {
+    right = QVector3D::crossProduct(fwd, QVector3D(0.0F, 0.0F, 1.0F));
+    if (right.lengthSquared() <= 1e-8F) {
+      right = QVector3D::crossProduct(fwd, QVector3D(1.0F, 0.0F, 0.0F));
+    }
+  }
+  right.normalize();
+  basis.right = right;
+  basis.up = QVector3D::crossProduct(right, fwd).normalized();
+  basis.forward = fwd;
+  return basis;
+}
+
+std::optional<schema::NativeGame2dTransform>
+resolveEntityWorldTransform2D(const schema::NativeFrame2D &frame, const std::string &entityId) {
+  if (!frame.omittedFields_.test(14) && !frame.worldTransforms.empty()) {
+    if (const auto found = frame.worldTransforms.find(entityId);
+        found != frame.worldTransforms.end()) {
+      return found->second;
+    }
+  }
+  std::map<std::string, const schema::NativeFrameEntity2D *> defs;
+  for (const auto &entity : frame.entities) {
+    defs.emplace(entity.id, &entity);
+  }
+  if (!defs.contains(entityId)) {
+    return std::nullopt;
+  }
+  std::vector<std::string> chain;
+  std::string current = entityId;
+  while (!current.empty()) {
+    if (chain.size() > defs.size()) {
+      return std::nullopt;
+    }
+    const auto it = defs.find(current);
+    if (it == defs.end()) {
+      return std::nullopt;
+    }
+    chain.push_back(current);
+    current = it->second->parentId.value_or(std::string{});
+  }
+  schema::NativeGame2dTransform world;
+  bool hasParent = false;
+  for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+    const auto &local = defs.at(*it)->transform;
+    if (!hasParent) {
+      world = local;
+      hasParent = true;
+    } else {
+      const double angle = world.rotation;
+      const double lx = local.x * world.scaleX;
+      const double ly = local.y * world.scaleY;
+      world.x += std::cos(angle) * lx - std::sin(angle) * ly;
+      world.y += std::sin(angle) * lx + std::cos(angle) * ly;
+      world.rotation += local.rotation;
+      world.scaleX *= local.scaleX;
+      world.scaleY *= local.scaleY;
+    }
+  }
+  return world;
+}
+
+} // namespace
+
+void GameViewport::setEditorOverlay(const EditorOverlayState &state) {
+  if (editorOverlay_ == state) {
+    return;
+  }
+  editorOverlay_ = state;
+  update();
+}
+
+int GameViewport::hitTestGizmoAxis(float x, float y) const {
+  constexpr float kHitThresholdPx = 12.0F;
+  if (!std::isfinite(x) || !std::isfinite(y) || width() <= 0.0 || height() <= 0.0) {
+    return 0;
+  }
+  if ((editorOverlay_.mask & OverlayGizmo) == 0U || editorOverlay_.selectedEntityId.empty()) {
+    return 0;
+  }
+  const auto framePtr = mailbox_ ? mailbox_->latestTyped() : nullptr;
+  if (!framePtr) {
+    return 0;
+  }
+  const QPointF cursor(x, y);
+  const float w = static_cast<float>(width());
+  const float h = static_cast<float>(height());
+
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&typedDocument_)) {
+    const auto *f3d = std::get_if<schema::NativeFrame3D>(framePtr.get());
+    if (!f3d) {
+      return 0;
+    }
+    const auto camera = resolveCamera3D(*doc3d, *f3d);
+    const QVector3D eye = vector3(camera.position);
+    const QVector3D target = vector3(camera.target);
+    const QVector3D up = camera.up.has_value() ? vector3(*camera.up) : QVector3D(0.0F, 1.0F, 0.0F);
+    QMatrix4x4 view;
+    QMatrix4x4 projection;
+    view.lookAt(eye, target, up);
+    projection.perspective(static_cast<float>(camera.fov), w / std::max(1.0F, h),
+                           static_cast<float>(camera.near.value_or(0.05)),
+                           static_cast<float>(camera.far.value_or(10000.0)));
+    const QMatrix4x4 vp = projection * view;
+
+    const auto basis = EditorOverlayPass3D::computeGizmoBasis(*f3d, editorOverlay_, eye);
+    if (!basis.has_value()) {
+      return 0;
+    }
+    const auto project3D = [&](const QVector3D &p) -> std::optional<QPointF> {
+      const QVector4D clip = vp * QVector4D(p, 1.0F);
+      if (clip.w() <= 1e-4F) {
+        return std::nullopt;
+      }
+      const float ndcX = clip.x() / clip.w();
+      const float ndcY = clip.y() / clip.w();
+      return QPointF((ndcX * 0.5F + 0.5F) * w, (0.5F - ndcY * 0.5F) * h);
+    };
+
+    int bestAxis = 0;
+    float bestDist = kHitThresholdPx;
+    if (editorOverlay_.transformTool == "rotate") {
+      constexpr int kSegments = 24;
+      const float radius = basis->scale * 0.85F;
+      const float step = 2.0F * std::numbers::pi_v<float> / float(kSegments);
+      const std::array<std::pair<QVector3D, QVector3D>, 3> planes = {{
+          {basis->axisY, basis->axisZ},
+          {basis->axisX, basis->axisZ},
+          {basis->axisX, basis->axisY},
+      }};
+      for (int axis = 0; axis < 3; ++axis) {
+        const auto &[u, v] = planes[static_cast<std::size_t>(axis)];
+        auto prevScreen = project3D(basis->origin + u * radius);
+        for (int s = 1; s <= kSegments; ++s) {
+          const float ang = step * float(s);
+          const QVector3D pt = basis->origin + (u * std::cos(ang) + v * std::sin(ang)) * radius;
+          const auto currScreen = project3D(pt);
+          if (prevScreen.has_value() && currScreen.has_value()) {
+            const float d = distancePointToSegment2D(cursor, *prevScreen, *currScreen);
+            if (d <= bestDist) {
+              bestDist = d;
+              bestAxis = axis + 1;
+            }
+          }
+          prevScreen = currScreen;
+        }
+      }
+      return bestAxis;
+    }
+
+    const auto originScreen = project3D(basis->origin);
+    if (!originScreen.has_value()) {
+      return 0;
+    }
+    const std::array<QVector3D, 3> axes = {basis->axisX, basis->axisY, basis->axisZ};
+    for (int axis = 0; axis < 3; ++axis) {
+      const auto tipScreen =
+          project3D(basis->origin + axes[static_cast<std::size_t>(axis)] * basis->scale);
+      if (!tipScreen.has_value()) {
+        continue;
+      }
+      const float d = distancePointToSegment2D(cursor, *originScreen, *tipScreen);
+      if (d <= bestDist) {
+        bestDist = d;
+        bestAxis = axis + 1;
+      }
+    }
+    return bestAxis;
+  }
+
+  if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&typedDocument_)) {
+    const auto *f2d = std::get_if<schema::NativeFrame2D>(framePtr.get());
+    if (!f2d) {
+      return 0;
+    }
+    double zoom = 1.0;
+    double cx = 0.0;
+    double cy = 0.0;
+    double cameraWidth = 16.0;
+    double cameraHeight = 9.0;
+    if (doc2d->camera2d.has_value()) {
+      const auto &docCam = *doc2d->camera2d;
+      if (!docCam.omittedFields_.test(0) && docCam.zoom > 0.0) {
+        zoom = docCam.zoom;
+      }
+      if (!docCam.omittedFields_.test(1) && docCam.width > 0.0) {
+        cameraWidth = docCam.width;
+      }
+      if (!docCam.omittedFields_.test(2) && docCam.height > 0.0) {
+        cameraHeight = docCam.height;
+      }
+    }
+    const bool frameHasCamera =
+        !f2d->omittedFields_.test(16) &&
+        ((!f2d->camera.omittedFields_.test(1) && f2d->camera.width > 0.0) ||
+         (!f2d->camera.omittedFields_.test(2) && f2d->camera.height > 0.0) ||
+         (!f2d->camera.omittedFields_.test(3) && f2d->camera.x != 0.0) ||
+         (!f2d->camera.omittedFields_.test(4) && f2d->camera.y != 0.0) ||
+         (!f2d->camera.omittedFields_.test(0) && f2d->camera.zoom > 0.0 &&
+          f2d->camera.zoom != 1.0));
+    if (frameHasCamera) {
+      const auto &cam = f2d->camera;
+      if (!cam.omittedFields_.test(0) && cam.zoom > 0.0) {
+        zoom = cam.zoom;
+      }
+      if (!cam.omittedFields_.test(1) && cam.width > 0.0) {
+        cameraWidth = cam.width;
+      }
+      if (!cam.omittedFields_.test(2) && cam.height > 0.0) {
+        cameraHeight = cam.height;
+      }
+      if (!cam.omittedFields_.test(3)) {
+        cx = cam.x;
+      }
+      if (!cam.omittedFields_.test(4)) {
+        cy = cam.y;
+      }
+    }
+    const double viewWidth = cameraWidth / zoom;
+    const double viewHeight = cameraHeight / zoom;
+    const double aspect = double(w) / std::max(1.0, double(h));
+    const double worldW = std::max(viewWidth, viewHeight * aspect);
+    const double worldH = std::max(viewHeight, viewWidth / aspect);
+
+    const auto transformOpt = resolveEntityWorldTransform2D(*f2d, editorOverlay_.selectedEntityId);
+    if (!transformOpt.has_value()) {
+      return 0;
+    }
+    const auto &t = *transformOpt;
+    const auto worldToScreen = [&](double wx, double wy) -> QPointF {
+      const double nx = (wx - cx) * 2.0 / worldW;
+      const double ny = (wy - cy) * 2.0 / worldH;
+      return QPointF((nx * 0.5 + 0.5) * double(w), (0.5 - ny * 0.5) * double(h));
+    };
+    const double pixelWorld =
+        std::max(worldW / std::max(1.0, double(w)), worldH / std::max(1.0, double(h)));
+    const double armLen = std::max(pixelWorld * 56.0, std::min(worldW, worldH) * 0.12);
+    const double basisAngle = (editorOverlay_.coordinateSpace == "local") ? t.rotation : 0.0;
+
+    if (editorOverlay_.transformTool == "rotate") {
+      constexpr int kSegments = 24;
+      const double radius = armLen * 0.85;
+      const double step = 2.0 * std::numbers::pi / double(kSegments);
+      QPointF prev = worldToScreen(t.x + radius, t.y);
+      for (int s = 1; s <= kSegments; ++s) {
+        const double ang = step * double(s);
+        const QPointF curr =
+            worldToScreen(t.x + std::cos(ang) * radius, t.y + std::sin(ang) * radius);
+        if (distancePointToSegment2D(cursor, prev, curr) <= kHitThresholdPx) {
+          return 3;
+        }
+        prev = curr;
+      }
+      return 0;
+    }
+
+    const QPointF originScreen = worldToScreen(t.x, t.y);
+    const QPointF tipX =
+        worldToScreen(t.x + std::cos(basisAngle) * armLen, t.y + std::sin(basisAngle) * armLen);
+    const QPointF tipY =
+        worldToScreen(t.x - std::sin(basisAngle) * armLen, t.y + std::cos(basisAngle) * armLen);
+    const float distX = distancePointToSegment2D(cursor, originScreen, tipX);
+    const float distY = distancePointToSegment2D(cursor, originScreen, tipY);
+    if (distX <= kHitThresholdPx && distX <= distY) {
+      return 1;
+    }
+    if (distY <= kHitThresholdPx) {
+      return 2;
+    }
+  }
+  return 0;
+}
+
+QVector3D GameViewport::cameraRightAxis() const {
+  return computeCameraBasis3D(typedDocument_, mailbox_ ? mailbox_->latestTyped() : nullptr).right;
+}
+
+QVector3D GameViewport::cameraUpAxis() const {
+  return computeCameraBasis3D(typedDocument_, mailbox_ ? mailbox_->latestTyped() : nullptr).up;
+}
+
+QVector3D GameViewport::cameraForwardAxis() const {
+  return computeCameraBasis3D(typedDocument_, mailbox_ ? mailbox_->latestTyped() : nullptr).forward;
 }
 bool GameViewport::acceptsCameraLookTyped(const schema::NativeGameDocument &document) {
   const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document);
