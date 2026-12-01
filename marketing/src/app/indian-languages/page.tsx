@@ -7,6 +7,7 @@ import JsonLd from "../../components/JsonLd";
 import PageUpdated from "@/components/PageUpdated";
 import { SmartDownloadButton } from "../SmartDownloadButton";
 import { breadcrumbSchema } from "@/lib/jsonld";
+import { DEFAULT_OG_IMAGES } from "@/lib/defaultOgImage";
 import {
   COST_POINTS,
   FLOW_STEPS,
@@ -28,7 +29,7 @@ export const metadata: Metadata = {
   title: INDIAN_TITLE,
   description: INDIAN_DESCRIPTION,
   alternates: { canonical: "/indian-languages" },
-  openGraph: { title: INDIAN_TITLE, description: INDIAN_DESCRIPTION, url: "https://nodetool.ai/indian-languages", siteName: "NodeTool", type: "website", locale: "en_IN" },
+  openGraph: { title: INDIAN_TITLE, description: INDIAN_DESCRIPTION, url: "https://nodetool.ai/indian-languages", siteName: "NodeTool", type: "website", locale: "en_IN", images: DEFAULT_OG_IMAGES },
   twitter: { card: "summary_large_image", title: INDIAN_TITLE, description: INDIAN_DESCRIPTION },
 };
 
