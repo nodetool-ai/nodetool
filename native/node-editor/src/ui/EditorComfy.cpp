@@ -42,11 +42,11 @@ void EditorWindow::installComfy() {
 }
 
 void EditorWindow::syncComfyWorkflow() {
-    const bool comfy = node_editor::comfyWorkflow(document_.snapshot());
+    const bool comfy = node_editor::comfyWorkflowTyped(document_.typedSnapshot());
     if (comfy != comfyWorkflow_) {
         comfyWorkflow_ = comfy;
         // The node menu offers the other kind of node now.
-        setCatalog(baseCatalog_);
+        setTypedCatalog(baseCatalog_);
     }
     if (comfy && !comfyCatalogLoaded_ && !comfyCatalogLoading_ && comfyBackend()->ready()) { reloadComfyCatalog(); }
     syncComfyTarget();
@@ -57,7 +57,7 @@ void EditorWindow::reloadComfyCatalog() {
     const auto epoch = ++comfyCatalogEpoch_;
     // The backend outlives no tab's callback: it is the root's, and a closed tab is a null QPointer.
     QPointer<EditorWindow> self(this);
-    comfyBackend()->loadCatalog([self, epoch](const QJsonArray &records, const QString &error) {
+    comfyBackend()->loadCatalogTyped([self, epoch](const QVector<node_editor::schema::NodeMetadata> &records, const QString &error) {
         if (!self || epoch != self->comfyCatalogEpoch_) { return; }
         self->comfyCatalogLoading_ = false;
         if (!error.isEmpty()) {
@@ -66,8 +66,8 @@ void EditorWindow::reloadComfyCatalog() {
             return;
         }
         self->comfyCatalogLoaded_ = true;
-        self->comfyRecords_ = node_editor::nextComfyRecords(self->comfyRecords_, records);
-        self->setCatalog(self->baseCatalog_);
+        self->comfyRecords_ = node_editor::nextComfyRecordsTyped(self->comfyRecords_, records);
+        self->setTypedCatalog(self->baseCatalog_);
     });
 }
 
@@ -233,23 +233,25 @@ void EditorWindow::addComfySubgraphAt(const QPointF &position) {
     }
     const auto epoch = documentEpoch_;
     QPointer<EditorWindow> self(this);
-    comfy->starterGraph([self, epoch, position](const QJsonObject &graph, const QString &error) {
+    comfy->starterGraph([self, epoch, position](const QJsonObject &graph, const QString &error) { // json-boundary: REST import-graph wire payload
         if (!self || epoch != self->documentEpoch_ || self->readOnly()) { return; }
         if (!error.isEmpty()) {
             self->notify(QStringLiteral("error"), tr("Could not add Comfy subgraph: %1").arg(error));
             return;
         }
         static const auto subgraphType = QStringLiteral("nodetool.workflows.subgraph.Subgraph");
-        for (const auto &entry : self->metadata_) {
-            const auto metadata = entry.toObject();
-            if (metadata["node_type"].toString(metadata["type"].toString()) != subgraphType) { continue; }
-            auto node = createNativeNode(metadata, position, self->document_.nodes(), {{"graph", graph}});
-            auto ui = node["ui_properties"].toObject();
-            ui["title"] = QStringLiteral("Comfy subgraph");
-            node["ui_properties"] = ui;
+        const auto found = self->metadataByType_.constFind(subgraphType);
+        if (found != self->metadataByType_.cend()) {
+            auto node = createNativeNodeTyped(*found, position, self->document_.typedGraph().nodes, {{"graph", graph}});
+            auto ui = node.ui_properties.has_value() && node.ui_properties->value.has_value()
+                          ? node.ui_properties->value->get()
+                          : node_editor::schema::GraphNodeUiProperties{};
+            ui.title = node_editor::schema::Nullable<QString>{QStringLiteral("Comfy subgraph")};
+            node.ui_properties = node_editor::schema::Nullable<node_editor::schema::Box<node_editor::schema::GraphNodeUiProperties>>{
+                node_editor::schema::Box<node_editor::schema::GraphNodeUiProperties>{std::move(ui)}};
             // The prompt input and image output the server derives on a run.
-            node = node_editor::withChildPorts(node, self->metadata_);
-            if (self->apply({{"op", "addNode"}, {"node", node}})) { self->rememberRecentNode(subgraphType); }
+            node = node_editor::withChildPorts(node, self->metadataByType_);
+            if (self->apply({{"op", "addNode"}, {"node", node.toJson()}})) { self->rememberRecentNode(subgraphType); }
             return;
         }
         self->notify(QStringLiteral("error"), tr("The node catalog has no Subgraph node."));

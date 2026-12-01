@@ -45,6 +45,9 @@ public:
     [[nodiscard]] EditResult loadTyped(const schema::WorkflowResponse& workflow);
     void reconcileTypedMetadata(const schema::WorkflowResponse& workflow);
     [[nodiscard]] const schema::WorkflowResponse& typedSnapshot() const;
+    [[nodiscard]] const QString& workflowId() const { return workflow_.id; }
+    [[nodiscard]] const QString& workflowName() const { return workflow_.name; }
+    [[nodiscard]] QString projectId() const { return workflow_.project_id().value_or(QString{}); }
     [[nodiscard]] const schema::Graph& typedGraph() const;
     [[nodiscard]] const std::vector<schema::Box<schema::GraphNode>>& typedNodes() const { return nodeValues_; }
     [[nodiscard]] const std::vector<schema::Box<schema::GraphEdge>>& typedEdges() const { return edgeValues_; }
@@ -63,6 +66,7 @@ public:
     [[nodiscard]] EditResult loadJson(const QByteArray& json);
     [[nodiscard]] QJsonObject snapshot() const; // json-boundary: JSON workflow boundary
     [[nodiscard]] qsizetype nodeCount() const { return static_cast<qsizetype>(nodeValues_.size()); }
+    [[nodiscard]] bool hasLegacyNodes() const { return legacyNodeCount_ > 0; }
     [[nodiscard]] QJsonObject graph() const; // json-boundary: legacy JSON facade
     [[nodiscard]] QJsonArray nodes() const; // json-boundary: legacy JSON facade
     [[nodiscard]] QJsonArray edges() const; // json-boundary: legacy JSON facade
@@ -96,6 +100,7 @@ private:
     QHash<QString, qsizetype> edgeIndices_;
     QHash<QString, QStringList> outgoing_;
     QHash<QString, qsizetype> nodeIndices_;
+    qsizetype legacyNodeCount_ = 0;
     // Graph projection into workflow_.graph is materialized lazily on snapshot reads.
     mutable bool graphDirty_ = false;
     QHash<QString, schema::NodeMetadata> metadata_;

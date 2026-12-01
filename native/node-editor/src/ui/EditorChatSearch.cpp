@@ -3,7 +3,7 @@
 #include "graph/NodeDocumentation.h"
 #include <QCollator>
 #include <QHash>
-#include <QJsonObject>
+#include <QJsonObject> // json-boundary: legacy JSON overload
 #include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
@@ -19,7 +19,7 @@
 namespace nodetool {
 namespace {
 struct Meta {
-    QJsonObject json;
+    node_editor::schema::NodeMetadata schema;
     QString nodeType;
     QString title;
     QString nameSpace;
@@ -668,7 +668,7 @@ std::vector<const Meta *> rankNodes(const std::vector<Meta> &nodes, const QStrin
     }
     std::vector<std::pair<const Meta *, double>> scored;
     for (const auto &meta : nodes) {
-        if (meta.json["hidden"].toBool()) {
+        if (meta.schema.hidden.value_or(false)) {
             continue;
         }
         const auto *candidate = boosts.find(meta.nodeType);
@@ -682,7 +682,7 @@ std::vector<const Meta *> rankNodes(const std::vector<Meta> &nodes, const QStrin
             raw += fieldScore(meta.description, lowerTerms, 1);
             if (raw != 0) {
                 double multiplier = meta.nameSpace.startsWith("nodetool.") || meta.nameSpace == "nodetool" ? 1.5 : 1;
-                if (meta.json["deprecated"].toBool()) {
+                if (meta.schema.deprecated.value_or(false)) {
                     multiplier *= 0.15;
                 }
                 baseScore = raw * multiplier;
@@ -742,48 +742,63 @@ std::vector<const Meta *> rankSearchNodes(const std::vector<Meta> &nodes, const 
     return ranked;
 }
 
-QJsonObject typeOf(const QJsonValue &field) {
-    return field.toObject()["type"].toObject();
+template <typename Fn>
+void forEachFieldType(const node_editor::schema::NodeMetadata &meta, bool output, Fn &&fn) {
+    if (output) {
+        if (!meta.outputs.has_value()) { return; }
+        for (const auto &slot : *meta.outputs) { fn(slot.type); }
+    } else {
+        if (!meta.properties.has_value()) { return; }
+        for (const auto &prop : *meta.properties) { fn(prop.type); }
+    }
+}
+
+bool hasFields(const node_editor::schema::NodeMetadata &meta, bool output) {
+    return output ? (meta.outputs.has_value() && !meta.outputs->empty())
+                  : (meta.properties.has_value() && !meta.properties->empty());
 }
 
 // components/node_menu/typeFilterUtils.ts getInputMatchPriority and getOutputMatchPriority.
-int matchPriority(const QJsonObject &wanted, const Meta &meta, bool output) {
+int matchPriority(const node_editor::schema::PropertyTypeMetadata &wanted, const Meta &meta, bool output) {
     int best = 4;
-    for (const auto &field : meta.json[output ? "outputs" : "properties"].toArray()) {
-        const auto type = typeOf(field);
+    forEachFieldType(meta.schema, output, [&](const node_editor::schema::PropertyTypeMetadata &type) {
+        if (best == 0) { return; }
         const bool connectable = output ? node_editor::connectionTypesCompatible(type, wanted)
                                         : node_editor::connectionTypesCompatible(wanted, type);
         if (!connectable) {
-            continue;
+            return;
         }
-        if (type["type"] == "any" && wanted["type"] != "any") {
+        if (type.type == QLatin1String("any") && wanted.type != QLatin1String("any")) {
             best = std::min(best, 3);
-            continue;
+            return;
         }
-        if (type["type"] == wanted["type"]) {
-            if (wanted["type"] != "enum" || type["type_name"] == wanted["type_name"]) {
-                return 0;
+        if (type.type == wanted.type) {
+            if (wanted.type != QLatin1String("enum") || type.type_nameOr() == wanted.type_nameOr()) {
+                best = 0;
+                return;
             }
             best = std::min(best, 1);
         } else {
             best = std::min(best, 2);
         }
-    }
+    });
     return best;
 }
 
 // typeFilterUtils.ts filterTypesByInputType and filterTypesByOutputType.
 std::vector<Meta> filterConnectable(const std::vector<Meta> &nodes, const QString &name, bool output) {
-    const QJsonObject wanted{{"type", name}, {"optional", true}, {"type_args", QJsonArray{}}, {"type_name", name}};
+    node_editor::schema::PropertyTypeMetadata wanted;
+    wanted = wanted.withType(name);
+    wanted.optional = true;
+    wanted.type_name = node_editor::schema::Nullable<QString>{name};
     std::vector<std::pair<int, const Meta *>> matches;
     for (const auto &meta : nodes) {
         const int priority = matchPriority(wanted, meta, output);
         bool connectable = false;
-        for (const auto &field : meta.json[output ? "outputs" : "properties"].toArray()) {
-            const auto type = typeOf(field);
+        forEachFieldType(meta.schema, output, [&](const node_editor::schema::PropertyTypeMetadata &type) {
             connectable = connectable || (output ? node_editor::connectionTypesCompatible(type, wanted)
                                                  : node_editor::connectionTypesCompatible(wanted, type));
-        }
+        });
         if (connectable) {
             matches.emplace_back(priority, &meta);
         }
@@ -804,11 +819,10 @@ std::vector<Meta> filterConnectable(const std::vector<Meta> &nodes, const QStrin
 std::vector<Meta> filterExact(const std::vector<Meta> &nodes, const QString &name, bool output) {
     std::vector<Meta> filtered;
     for (const auto &meta : nodes) {
-        const auto fields = meta.json[output ? "outputs" : "properties"].toArray();
-        bool matches = output && name == "notype" && fields.isEmpty();
-        for (const auto &field : fields) {
-            matches = matches || (!(output && name == "notype") && typeOf(field)["type"] == name);
-        }
+        bool matches = output && name == QLatin1String("notype") && !hasFields(meta.schema, true);
+        forEachFieldType(meta.schema, output, [&](const node_editor::schema::PropertyTypeMetadata &type) {
+            matches = matches || (!(output && name == QLatin1String("notype")) && type.type == name);
+        });
         if (matches) {
             filtered.push_back(meta);
         }
@@ -834,39 +848,55 @@ std::vector<Meta> filterByType(std::vector<Meta> nodes, const QString &inputType
 }
 } // namespace
 
-QJsonArray computeNodeSearchResults(const QJsonArray &metadata, const QString &term, const QString &inputType,
-                                    const QString &outputType, bool strictMatch) {
+QVector<node_editor::schema::NodeMetadata> computeNodeSearchResultsTyped(
+    const QVector<node_editor::schema::NodeMetadata> &metadata, const QString &term, const QString &inputType,
+    const QString &outputType, bool strictMatch) {
     // The web state keys metadata by node_type, so a repeated type keeps its
     // first position and its last value.
     std::vector<Meta> nodes;
     QHash<QString, std::size_t> positions;
-    for (const auto &value : metadata) {
-        const auto json = value.toObject();
+    for (const auto &entry : metadata) {
         Meta meta;
-        meta.json = json;
-        meta.nodeType = json["node_type"].toString();
-        meta.title = json["title"].toString();
-        meta.nameSpace = json["namespace"].toString();
-        meta.description = json["description"].toString();
+        meta.schema = entry;
+        meta.nodeType = entry.node_type;
+        meta.title = entry.title;
+        meta.nameSpace = entry.namespace_;
+        meta.description = entry.description;
         splitDocumentation(meta);
         const auto found = positions.constFind(meta.nodeType);
         if (found != positions.cend()) {
-            nodes[*found] = meta;
+            nodes[*found] = std::move(meta);
             continue;
         }
         positions.insert(meta.nodeType, nodes.size());
-        nodes.push_back(meta);
+        nodes.push_back(std::move(meta));
     }
     std::vector<Meta> visible;
     for (const auto &meta : nodes) {
-        if (meta.nameSpace != "default") {
+        if (meta.nameSpace != QLatin1String("default")) {
             visible.push_back(meta);
         }
     }
     const auto filtered = filterByType(visible, inputType, outputType, strictMatch);
-    QJsonArray results;
-    for (const auto *meta : rankSearchNodes(filtered, term)) {
-        results.append(meta->json);
+    QVector<node_editor::schema::NodeMetadata> results;
+    const auto ranked = rankSearchNodes(filtered, term);
+    results.reserve(static_cast<qsizetype>(ranked.size()));
+    for (const auto *meta : ranked) {
+        results.append(meta->schema);
+    }
+    return results;
+}
+
+QJsonArray computeNodeSearchResults(const QJsonArray &metadata, const QString &term, const QString &inputType, // json-boundary: legacy JSON overload
+                                    const QString &outputType, bool strictMatch) {
+    QVector<node_editor::schema::NodeMetadata> typed;
+    typed.reserve(metadata.size());
+    for (const auto &value : metadata) {
+        typed.append(node_editor::schema::NodeMetadata::fromJson(value.toObject()));
+    }
+    QJsonArray results; // json-boundary: legacy JSON overload
+    for (const auto &entry : computeNodeSearchResultsTyped(typed, term, inputType, outputType, strictMatch)) {
+        results.append(entry.toJson());
     }
     return results;
 }

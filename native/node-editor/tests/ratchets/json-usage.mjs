@@ -8,7 +8,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const TOTAL_CEILING = 265;
+const TOTAL_CEILING = 0;
 const SUBSYSTEM_CEILINGS = {
   canvas: 0,
   document: 0,
@@ -20,7 +20,7 @@ const SUBSYSTEM_CEILINGS = {
   properties: 0,
   run: 0,
   server: 0,
-  ui: 265,
+  ui: 0,
   root: 0
 };
 

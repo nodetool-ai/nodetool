@@ -56,7 +56,7 @@
 #include "server/WorkflowVersions.h"
 #include "runtime/ChatSession.h"
 #include <QDateTime>
-#include <QJsonArray>
+#include <QJsonArray> // json-boundary: legacy catalog/command overloads
 #include "run/PreviewSourceAssets.h"
 #include <QMainWindow>
 #include <QPointer>
@@ -82,6 +82,13 @@ struct EditorWindowOptions {
   // False for headless CLI invocations (--screenshot, --dump, --save, --replay)
   // so they never read the user's shared data folder or OS keychain.
   bool cloudAccount = true;
+};
+struct CodeSnippetSpec {
+  QString nodeType;
+  QString title;
+  QString code;
+  QJsonObject data; // json-boundary: dynamic snippet property defaults
+  node_editor::schema::NodeMetadata metadata;
 };
 // UI thread only.
 class EditorWindow final : public QMainWindow, private canvas::CanvasViewportHost {
@@ -117,7 +124,7 @@ public:
   bool guideStarted() const { return guideStarted_; }
   bool guideVisible() const { return session_.connected() && setup_.firstWorkflowEligible() && !guideDismissed_ && (emptyCanvas() || guideStarted_); }
   QVariantList guideReadiness() const;
-  bool emptyCanvas() const { return document_.nodes().isEmpty(); }
+  bool emptyCanvas() const { return document_.nodeCount() == 0; }
   node_editor::SetupController *setup() { return &setup_; }
     node_editor::PackSetup *packSetup() { return tabOwner_ ? &tabOwner_->packSetup_ : &packSetup_; }
     // Where Comfy workflows run, shared by every tab and held by the root window.
@@ -305,7 +312,7 @@ public:
     // Loads the account's generations.list page into the Generations panel.
     void refreshGenerations();
     // Opens a workflow document ({name, graph}) in a new unsaved tab.
-    void openWorkflowDocument(const QJsonObject &workflow);
+    void openWorkflowDocument(const QJsonObject &workflow); // json-boundary: wire workflow document payload
     // Opens a cloud workflow of the current account in its own tab, or
     // switches to the tab that has it. `role` is owner, editor or viewer.
     void openCloudDocument(const QString &documentId, const QString &role);
@@ -355,7 +362,7 @@ public:
             return storyWorkspace_->property("dirty").toBool();
         }
         if (inlineChild_ && childParent_) {
-            return childParent_->hasUnsavedChanges() || document_.graph() != syncedChildGraph_;
+            return childParent_->hasUnsavedChanges() || document_.typedGraph() != syncedChildGraph_;
         }
         // A cloud workflow keeps its edits in the local draft store.
         // confirmTabClose writes the last one, and asks when it can't.
@@ -412,7 +419,8 @@ public:
   bool selectNode(const QString &resourceId);
   // Theme.Scheme values are Dark 2 and Light 3 in NodeTool.UiPrimitives.
   void setDarkTheme(bool dark);
-  void setCatalog(const QJsonArray &metadata);
+  void setTypedCatalog(const QVector<node_editor::schema::NodeMetadata> &metadata);
+  void setCatalog(const QJsonArray &metadata); // json-boundary: legacy JSON overload
   QString shortcutCommand(int key, Qt::KeyboardModifiers modifiers) const override;
 signals:
   void catalogPlacementChanged();
@@ -450,8 +458,18 @@ private:
   // in-process run may serve it.
   struct InstantEdit {
     QString node;
-    QJsonObject draft;
+    QJsonObject draft; // json-boundary: dynamic property draft payload
     bool localOnly = false;
+  };
+  struct ProjectSummary {
+    QString id;
+    QString name;
+    bool operator==(const ProjectSummary &) const = default;
+  };
+  struct SourcePreviewEntry {
+    QString node;
+    QJsonValue value; // json-boundary: dynamic node preview value
+    bool operator==(const SourcePreviewEntry &) const = default;
   };
   // Reruns an edited node and every node downstream of it. Upstream nodes
   // reuse their current generation (web buildDownstreamRunGraph).
@@ -459,8 +477,8 @@ private:
   // Instant Update reruns every property edit. Without it, an edit from a card
   // body control still previews when the rerun runs in process, as the web's
   // live slider bodies do (web hooks/nodes/useLiveSliderWriter.ts).
-  void scheduleInstantRerun(const QString &node, const QJsonObject &draft, bool cardBody, bool immediate);
-  void previewCardEdit(const QJsonArray &commands) override;
+  void scheduleInstantRerun(const QString &node, const QJsonObject &draft, bool cardBody, bool immediate); // json-boundary: dynamic property draft payload
+  void previewCardEdit(const QJsonArray &commands) override; // json-boundary: document command batch
   // Live property changes: a property edit made while a run is in progress
   // goes to that run, so a node that reads its properties while it runs,
   // such as a synthesis node, follows the edit at once.
@@ -469,7 +487,7 @@ private:
   // Sends the saved properties that differ from what the tracked run has.
   void sendLiveEdits();
   // Sends one value that is not in the document yet, such as a slider draft.
-  void sendLiveDraft(const QString &node, const QString &name, const QJsonValue &value);
+  void sendLiveDraft(const QString &node, const QString &name, const QJsonValue &value); // json-boundary: dynamic property value
   void setScrubbing(bool scrubbing);
   void showDynamicPortDialog(const QString &id, bool output, const QString &name, const QRectF &sceneAnchor);
   void clearDynamicPortDialogs();
@@ -502,7 +520,7 @@ private:
     node_editor::RunOutputModel *shownRunOutput_ = nullptr;
     QPointer<EditorWindow> shownSurface_;
     QTimer *childWriteTimer_ = nullptr;
-  QJsonObject syncedChildGraph_;
+  node_editor::schema::Graph syncedChildGraph_;
   quint64 childParentEpoch_ = 0;
   bool childSyncing_ = false;
   QUrl tabsOrigin_;
@@ -521,12 +539,12 @@ private:
     QString activeProject() const;
     void closeTabs(const QList<EditorWindow *> &targets, EditorWindow *keep);
     void installTabShortcuts();
-    void harvestProjects(const QJsonArray &projects);
+    void harvestProjects(const QVariantList &projects);
     void populateProjectMenu();
     QVariantList projectEntries() const;
     QQuickWidget *tabBarWidget() const;
     QString assignedProject_;
-    QJsonArray projects_;
+    QVector<ProjectSummary> projects_;
     QString projectsAccount_;
     QHash<QString, QPointer<EditorWindow>> projectActive_;
     QPointer<QQuickWidget> projectMenu_;
@@ -561,7 +579,7 @@ private:
   void scheduleLineage();
   bool lineagePending_ = false;
   node_editor::LineageLayer *lineage_ = nullptr;
-  bool apply(const QJsonObject &command) override;
+  bool apply(const QJsonObject &command) override; // json-boundary: document command dispatch
   bool knownNodeType(const QString &type) const override;
   // clearOverlap moves the new card vertically off the top-level cards it would cover,
   // as a node menu add does (web hooks/useCreateNode.ts resolveVerticalOverlap).
@@ -691,8 +709,8 @@ private:
   QHash<QString, qint64> toolbarSelectedAt_;
   QElapsedTimer toolbarClock_;
   QTimer toolbarDelay_;
-  QJsonArray dragGroupCommands(const QJsonObject &positions, QtNodes::NodeId group, bool detach) override;
-  QJsonArray expandParentCommands(const QJsonObject &positions, const QStringList &dragged, const QStringList &detached);
+  QJsonArray dragGroupCommands(const QJsonObject &positions, QtNodes::NodeId group, bool detach) override; // json-boundary: CanvasViewportHost command batch
+  QJsonArray expandParentCommands(const QJsonObject &positions, const QStringList &dragged, const QStringList &detached); // json-boundary: document command batch
   void showActionMenu(const QString &kind, const QPoint &position);
   bool menuActionEnabled(const QString &name) const;
   // Context menus are Quick popups on a transparent overlay (EditorMenus.cpp).
@@ -730,7 +748,7 @@ private:
     node_editor::ComfyBackend comfy_;
     // This tab's catalog before the Comfy records join it, and the records of
     // the Comfy targets it has loaded (see nextComfyRecords).
-    QJsonArray baseCatalog_, comfyRecords_;
+    QVector<node_editor::schema::NodeMetadata> baseCatalog_, comfyRecords_;
     quint64 comfyCatalogEpoch_ = 0;
     bool comfyWorkflow_ = false, comfyCatalogLoaded_ = false, comfyCatalogLoading_ = false;
     void installComfy();
@@ -895,7 +913,7 @@ private:
   // The saved properties of each node as liveRun_ has them: the document's
   // values when the run was submitted, then each value sent to it. A node
   // added after the submit is absent, because the run does not have it.
-  QHash<QString, QJsonObject> liveProperties_;
+  QHash<QString, QJsonObject> liveProperties_; // json-boundary: dynamic node property map
   // Whether liveRun_ plays live audio until it is stopped.
   bool liveRunPlays_ = false;
   // True from a card slider preview until its last rerun settles. Running
@@ -957,7 +975,7 @@ private:
   // Values that Preview nodes show without a run: the `value` of a wired input or constant node.
   node_editor::RunOutputModel sourcePreviews_;
   node_editor::PreviewSourceAssets previewAssets_;
-  QJsonArray sourcePreviewValues_;
+  QVector<SourcePreviewEntry> sourcePreviewValues_;
   node_editor::RunTraceController runTrace_;
   node_editor::NodeRuntimeModel runtime_;
   node_editor::MediaResolver mediaResolver_;
@@ -968,10 +986,11 @@ private:
   QDockWidget *outputDock_ = nullptr;
   WorkflowGraphModel model_;
   std::unique_ptr<QuickCanvas> canvas_;
-  QJsonArray metadata_;
+  QVector<node_editor::schema::NodeMetadata> metadata_;
+  QHash<QString, node_editor::schema::NodeMetadata> metadataByType_;
   // Code snippets keyed by their menu node type, read from the generated
   // resource on the first catalog (scripts/generate-code-snippets.mjs).
-  QHash<QString, QJsonObject> codeSnippets_;
+  QHash<QString, CodeSnippetSpec> codeSnippets_;
   QString selected_, message_, file_, run_;
   QVariantList outputMedia_;
   QHash<QString, QVariant> runtimePreviewSources_;

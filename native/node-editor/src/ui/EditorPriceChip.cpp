@@ -16,16 +16,14 @@ void EditorWindow::syncPriceChip() {
     // The web chip shows under each selected FAL or KIE card. Native shows it
     // for a single selected card, where the card toolbar also shows.
     const auto ids = selectedIds();
-    const auto node = ids.size() == 1 ? document_.node(ids.first()) : QJsonObject();
-    const auto type = node.value("type").toString();
-    QJsonObject metadata;
-    for (const auto &v : metadata_) {
-        if (v.toObject().value("node_type").toString() == type) {
-            metadata = v.toObject();
-            break;
-        }
-    }
-    const auto content = type.isEmpty() ? std::nullopt : node_editor::provider_pricing::chip(type, metadata, pricingBundle_);
+    const auto *node = ids.size() == 1 ? document_.typedNode(ids.first()) : nullptr;
+    const auto type = node ? node->type : QString{};
+    const auto metaIt = type.isEmpty() ? metadataByType_.cend() : metadataByType_.constFind(type);
+    const auto content = type.isEmpty()
+                             ? std::nullopt
+                             : node_editor::provider_pricing::chipTyped(
+                                   type, metaIt != metadataByType_.cend() ? *metaIt : node_editor::schema::NodeMetadata{},
+                                   pricingBundle_);
     if (!content) {
         ++priceRequest_;
         priceEstimateEndpoint_.clear();
@@ -94,7 +92,7 @@ void EditorWindow::togglePricePopover() {
     auto *session = &workflowHost()->session_;
     QPointer<EditorWindow> self(this);
     priceChip_.setCredits(QStringLiteral("loading"), {});
-    session->providerCredits(provider, [self, request, provider](QJsonObject response, QString error) {
+    session->providerCredits(provider, [self, request, provider](QJsonObject response, QString error) { // json-boundary: REST provider credits wire response
         if (!self || self->priceRequest_ != request) { return; }
         if (!error.isEmpty()) {
             self->priceChip_.setCredits(QStringLiteral("error"), tr("Could not load credits"));
@@ -110,7 +108,7 @@ void EditorWindow::togglePricePopover() {
     });
     if (priceEstimateEndpoint_.isEmpty()) { return; }
     priceChip_.setEstimate(QStringLiteral("loading"), {});
-    session->falPricingEstimate(priceEstimateEndpoint_, [self, request](QJsonObject response, QString error) {
+    session->falPricingEstimate(priceEstimateEndpoint_, [self, request](QJsonObject response, QString error) { // json-boundary: REST fal pricing wire response
         if (!self || self->priceRequest_ != request) { return; }
         if (!error.isEmpty() || !response.value("total_cost").isDouble()) {
             self->priceChip_.setEstimate({}, {});

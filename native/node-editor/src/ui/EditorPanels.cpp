@@ -15,7 +15,7 @@
 #include <QDateTime>
 #include <QDockWidget>
 #include "ui/CanvasSurface.h"
-#include <QJsonDocument>
+#include <QJsonDocument> // json-boundary: cloud draft and document wire codec
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWidget>
@@ -46,7 +46,7 @@ QString formatUsd(double usd) {
 // The compact caption of WorkflowCostEstimatePanel.tsx, read from the
 // preflight cost summary. The summary has no per-node rows, so a lower bound
 // ("≥") cannot be told apart and an estimate reads as approximate ("~").
-QString costCaption(const QJsonObject &cost) {
+QString costCaption(const QJsonObject &cost) { // json-boundary: REST preflight cost summary decode
   const auto unknown = cost["unknown_cost_nodes"].toArray().size();
   const auto confidence = cost["confidence"].toString();
   const bool priced = cost["amount"].isDouble() && confidence != "unknown";
@@ -86,7 +86,7 @@ void EditorWindow::initializePanels() {
       notify(QStringLiteral("warning"), message);
     });
   }
-  connect(&session_, &node_editor::WorkflowSession::runEvent, this, [this](const QString &id, const QJsonObject &event) {
+  connect(&session_, &node_editor::WorkflowSession::runEvent, this, [this](const QString &id, const QJsonObject &event) { // json-boundary: runEvent wire signal
     const auto status = event["status"].toString();
     if (event["type"] != "job_update" || !terminalStatus(status)) { return; }
     if (status == "failed" && !event["error"].toString().isEmpty()) {
@@ -210,7 +210,7 @@ void EditorWindow::copyText(const QString &text) {
 }
 
 void EditorWindow::reportBug(node_editor::BugReportContext context) {
-  if (context.workflowId.isEmpty()) { context.workflowId = document_.snapshot()["id"].toString(); }
+  if (context.workflowId.isEmpty()) { context.workflowId = document_.workflowId(); }
   if (context.jobId.isEmpty()) { context.jobId = run_; }
   const auto system = QStringLiteral("NodeTool native editor\nQt %1\n%2 (%3)")
                           .arg(QString::fromLatin1(qVersion()), QSysInfo::prettyProductName(), QSysInfo::currentCpuArchitecture());
@@ -229,7 +229,7 @@ QVariantMap EditorWindow::costEstimate() const {
 void EditorWindow::requestCostEstimate() {
   if (!session_.serverBound()) { return; }
   const auto documentEpoch = documentEpoch_, credentialsEpoch = credentialsEpoch_;
-  session_.preflightCost([this, documentEpoch, credentialsEpoch](const QJsonObject &cost, const QString &error) {
+  session_.preflightCost([this, documentEpoch, credentialsEpoch](const QJsonObject &cost, const QString &error) { // json-boundary: REST preflight wire response
     if (documentEpoch != documentEpoch_ || credentialsEpoch != credentialsEpoch_) { return; }
     costEstimate_ = error.isEmpty() ? QVariantMap{{"available", true}, {"caption", costCaption(cost)}} : QVariantMap{};
     emit costEstimateChanged();
@@ -449,19 +449,19 @@ void EditorWindow::refreshGenerations() {
   activity->setWorkflowNames(names);
   activity->setLoading(true);
   const QPointer<node_editor::GenerationActivity> target(activity);
-  session_.listGenerations([target](const QJsonArray &records, const QString &error) {
+  session_.listGenerations([target](const QJsonArray &records, const QString &error) { // json-boundary: tRPC generations.list wire response
     if (!target) { return; }
     target->setLoading(false, error);
     if (error.isEmpty()) { target->replaceHistory(records, QDateTime::currentMSecsSinceEpoch()); }
   });
 }
 
-void EditorWindow::openWorkflowDocument(const QJsonObject &workflow) {
+void EditorWindow::openWorkflowDocument(const QJsonObject &workflow) { // json-boundary: wire workflow document payload
   if (!tabOwner_) { activeEditor_->openWorkflowDocument(workflow); return; }
   auto *owner = tabOwner_;
-  if (!file_.isEmpty() || !document_.nodes().isEmpty() || hasUnsavedChanges() || session_.serverBound()) { owner->newTab(); }
+  if (!file_.isEmpty() || !document_.typedNodes().empty() || hasUnsavedChanges() || session_.serverBound()) { owner->newTab(); }
   // An unsaved tab: Save asks for a file, as for an opened example.
-  owner->activeEditor_->openDocument(QJsonDocument(workflow).toJson(QJsonDocument::Compact), {});
+  owner->activeEditor_->openDocument(QJsonDocument(workflow).toJson(QJsonDocument::Compact), {}); // json-boundary: wire workflow document codec
 }
 
 void EditorWindow::openCloudDocument(const QString &documentId, const QString &role) {
@@ -492,7 +492,7 @@ void EditorWindow::openCloudDocument(const QString &documentId, const QString &r
     notify("error", tr("Connect to the local server to open cloud workflows. It keeps their edits on this computer."));
     return;
   }
-  if (!file_.isEmpty() || !document_.nodes().isEmpty() || hasUnsavedChanges() || session_.serverBound() || cloud_ ||
+  if (!file_.isEmpty() || document_.nodeCount() > 0 || hasUnsavedChanges() || session_.serverBound() || cloud_ ||
       !cloudId_.isEmpty()) { owner->newTab(); }
   owner->activeEditor_->startCloudDocument(session, documentId, role);
 }
@@ -550,10 +550,10 @@ void EditorWindow::startCloudDocument(std::shared_ptr<nodetool::account::Account
     schedulePanelChanged();
   });
   connect(cloud_.get(), &account::qt::CloudDocument::opened, this, [this](const QString &revision, const QString &draft) {
-    auto workflow = QJsonDocument::fromJson(revision.toUtf8()).object();
+    auto workflow = QJsonDocument::fromJson(revision.toUtf8()).object(); // json-boundary: cloud revision wire decode
     // A draft this account left on this computer opens over the revision.
     // It is {graph, name}, or the graph alone when kept by an earlier version.
-    const auto kept = QJsonDocument::fromJson(draft.toUtf8()).object();
+    const auto kept = QJsonDocument::fromJson(draft.toUtf8()).object(); // json-boundary: cloud draft wire decode
     if (kept.value("graph").isObject()) {
       workflow["graph"] = kept.value("graph");
       if (!kept.value("name").toString().isEmpty()) { workflow["name"] = kept.value("name"); }
@@ -561,7 +561,7 @@ void EditorWindow::startCloudDocument(std::shared_ptr<nodetool::account::Account
       workflow["graph"] = kept;
     }
     cloudLoading_ = true;
-    openDocument(QJsonDocument(workflow).toJson(QJsonDocument::Compact), {});
+    openDocument(QJsonDocument(workflow).toJson(QJsonDocument::Compact), {}); // json-boundary: wire workflow document codec
     cloudLoading_ = false;
     schedulePanelChanged();
   });

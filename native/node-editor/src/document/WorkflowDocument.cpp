@@ -1789,7 +1789,13 @@ void WorkflowDocument::appendEdge(const schema::Box<schema::GraphEdge>& value) {
     edgeIndices_.insert(id, static_cast<qsizetype>(edgeValues_.size()));
     outgoing_[value.get().source].append(id);
     edgeValues_.push_back(value);
-    graphDirty_ = true;
+    if (!graphDirty_ && workflow_.graph.has_value() && workflow_.graph->value.has_value()) {
+        auto g = workflow_.graph->value->get();
+        g.edges = g.edges.push_back(value);
+        workflow_.graph = schema::Nullable<schema::Box<schema::Graph>>{schema::Box<schema::Graph>{std::move(g)}};
+    } else {
+        graphDirty_ = true;
+    }
 }
 
 void WorkflowDocument::popEdge() {
@@ -1797,12 +1803,21 @@ void WorkflowDocument::popEdge() {
     outgoing_[edge.get().source].removeLast();
     edgeIndices_.remove(edgeIdOf(edge.get()));
     edgeValues_.pop_back();
-    graphDirty_ = true;
+    if (!graphDirty_ && workflow_.graph.has_value() && workflow_.graph->value.has_value()
+        && !workflow_.graph->value->get().edges.empty()) {
+        auto g = workflow_.graph->value->get();
+        g.edges = g.edges.take(g.edges.size() - 1);
+        workflow_.graph = schema::Nullable<schema::Box<schema::Graph>>{schema::Box<schema::Graph>{std::move(g)}};
+    } else {
+        graphDirty_ = true;
+    }
 }
 
 void WorkflowDocument::rebuildGraph() {
+    graphDirty_ = true;
     nodeValues_.clear();
     nodeIndices_.clear();
+    legacyNodeCount_ = 0;
     edgeValues_.clear();
     edgeIndices_.clear();
     outgoing_.clear();
@@ -1810,7 +1825,11 @@ void WorkflowDocument::rebuildGraph() {
         const auto& g = workflow_.graph->value->get();
         nodeValues_.reserve(g.nodes.size());
         for (const auto& box : g.nodes) {
-            nodeIndices_.insert(box.get().id, static_cast<qsizetype>(nodeValues_.size()));
+            const auto& node = box.get();
+            if (node.type == QLatin1String("group") || node.type == QLatin1String("comment")) {
+                ++legacyNodeCount_;
+            }
+            nodeIndices_.insert(node.id, static_cast<qsizetype>(nodeValues_.size()));
             nodeValues_.push_back(box);
         }
         edgeValues_.reserve(g.edges.size());
@@ -1833,22 +1852,48 @@ void WorkflowDocument::flushGraph() const {
 }
 
 void WorkflowDocument::writeNode(const QString& id, const std::optional<schema::Box<schema::GraphNode>>& value) {
+    const auto isLegacy = [](const schema::GraphNode& node) {
+        return node.type == QLatin1String("group") || node.type == QLatin1String("comment");
+    };
     const auto found = nodeIndices_.constFind(id);
     if (!value.has_value()) {
         if (found == nodeIndices_.cend()) { return; }
         const auto index = *found;
+        if (isLegacy(nodeValues_[static_cast<size_t>(index)].get())) { --legacyNodeCount_; }
         nodeValues_.erase(nodeValues_.begin() + index);
         nodeIndices_.remove(id);
         for (qsizetype i = index; i < nodeCount(); ++i) {
             nodeIndices_[nodeValues_[static_cast<size_t>(i)].get().id] = i;
         }
-    } else if (found == nodeIndices_.cend()) {
+        graphDirty_ = true;
+        return;
+    }
+    if (found == nodeIndices_.cend()) {
+        if (isLegacy(value->get())) { ++legacyNodeCount_; }
         nodeIndices_.insert(id, static_cast<qsizetype>(nodeValues_.size()));
         nodeValues_.push_back(*value);
+        if (!graphDirty_ && workflow_.graph.has_value() && workflow_.graph->value.has_value()) {
+            auto g = workflow_.graph->value->get();
+            g.nodes = g.nodes.push_back(*value);
+            workflow_.graph = schema::Nullable<schema::Box<schema::Graph>>{schema::Box<schema::Graph>{std::move(g)}};
+        } else {
+            graphDirty_ = true;
+        }
     } else {
-        nodeValues_[static_cast<size_t>(*found)] = *value;
+        const auto idx = static_cast<size_t>(*found);
+        const bool wasLegacy = isLegacy(nodeValues_[idx].get());
+        const bool nowLegacy = isLegacy(value->get());
+        if (wasLegacy != nowLegacy) { legacyNodeCount_ += nowLegacy ? 1 : -1; }
+        nodeValues_[idx] = *value;
+        if (!graphDirty_ && workflow_.graph.has_value() && workflow_.graph->value.has_value()
+            && idx < workflow_.graph->value->get().nodes.size()) {
+            auto g = workflow_.graph->value->get();
+            g.nodes = g.nodes.set(idx, *value);
+            workflow_.graph = schema::Nullable<schema::Box<schema::Graph>>{schema::Box<schema::Graph>{std::move(g)}};
+        } else {
+            graphDirty_ = true;
+        }
     }
-    graphDirty_ = true;
 }
 
 WorkflowDocument::WorkflowDocument(QObject* parent) : QObject(parent) {

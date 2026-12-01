@@ -61,7 +61,7 @@ void EditorWindow::showCompositorLayoutDialog(const QString &nodeId) {
     });
     connect(&model_, &WorkflowGraphModel::projectionChanged, editor, refresh);
     connect(this, &EditorWindow::documentEpochChanged, dialog, &QDialog::reject);
-    connect(editor, &node_editor::CompositorLayoutEditor::commandRequested, this, [this, editor, nodeId](const QJsonObject &command, const QString &title) {
+    connect(editor, &node_editor::CompositorLayoutEditor::commandRequested, this, [this, editor, nodeId](const QJsonObject &command, const QString &title) { // json-boundary: document command dispatch
         if (readOnly()) { return; }
         const auto result = document_.applyCommand(command, title);
         if (!result) {
