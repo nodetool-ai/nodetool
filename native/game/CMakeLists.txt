@@ -67,10 +67,17 @@ if(BUILD_TESTING)
   add_executable(game-types-tests tests/NativeGameTypesTest.cpp)
   target_link_libraries(game-types-tests PRIVATE game_document)
   add_test(NAME native-game-types COMMAND game-types-tests)
+  add_executable(game-feature-coverage-tests tests/FeatureCoverageTest.cpp)
+  target_link_libraries(game-feature-coverage-tests PRIVATE game_core)
+  add_test(NAME native-game-feature-coverage COMMAND game-feature-coverage-tests)
+  add_executable(game-rpc-coverage-tests tests/RpcCoverageTest.cpp)
+  target_link_libraries(game-rpc-coverage-tests PRIVATE game_service)
+  add_test(NAME native-game-rpc-coverage COMMAND game-rpc-coverage-tests)
   find_package(Python3 COMPONENTS Interpreter REQUIRED)
   add_test(NAME native-game-worker COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/worker_test.py $<TARGET_FILE:game-worker>)
   find_program(GAME_NODE_EXECUTABLE NAMES node REQUIRED)
   add_test(NAME native-game-no-internal-json COMMAND ${GAME_NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-no-internal-json.mjs)
+  add_test(NAME native-game-skills COMMAND ${GAME_NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/check-native-game-skills.mjs)
   add_test(NAME native-game-blacksite-fixtures COMMAND ${GAME_NODE_EXECUTABLE} --test
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/blacksite/adapt.test.mjs
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/blacksite/lossless-glb.test.mjs
