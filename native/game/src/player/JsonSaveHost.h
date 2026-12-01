@@ -30,6 +30,7 @@ struct JsonSaveHostReport {
   bool operator==(const JsonSaveHostReport &) const = default;
 };
 
+// Thread affinity: single thread or externally mutex-guarded (not thread-safe).
 class JsonSaveStore {
 public:
   explicit JsonSaveStore(std::string gameId = {}, bool durable = false,
@@ -167,6 +168,8 @@ private:
 
 /** A serialized bounded IO worker. Completions retain their originating live
  * epoch. */
+// Thread affinity: owns a background save worker thread; public methods are
+// thread-safe via an internal mutex and condition variable queue.
 class JsonSaveWorker {
 public:
   explicit JsonSaveWorker(JsonSaveStore store)
@@ -289,6 +292,8 @@ private:
 
 /** Post-commit JSON storage. Editor memory is ephemeral. Durable IO never runs
  * in simulation. */
+// Thread affinity: simulation thread for step/submit/takeLoaded/drain;
+// reportTyped()/report() are safe to read from the Qt GUI thread.
 class JsonSaveHost {
 public:
   explicit JsonSaveHost(std::string gameId = {}, bool durable = false,

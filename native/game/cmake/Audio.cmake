@@ -1,7 +1,6 @@
 add_library(game_audio src/audio/Audio.cpp src/audio/AudioDevice.cpp)
-target_include_directories(game_audio PUBLIC src generated)
 target_include_directories(game_audio SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../audio-io/third_party")
-target_link_libraries(game_audio PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+target_link_libraries(game_audio PUBLIC game_types PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 if(APPLE)
   target_link_libraries(game_audio PRIVATE "-framework CoreAudio" "-framework AudioToolbox" "-framework CoreFoundation")
 endif()

@@ -23,6 +23,7 @@ struct SkyCamera3D {
 QVector3D proceduralSkyRadiance3DTyped(
     const schema::NativeGameEnvironment3DSkyProcedural &sky,
     QVector3D sunDirection, QVector3D direction);
+// Thread affinity: Qt RHI render thread only.
 class Sky3D {
 public:
   static constexpr int MaxMip = 8;

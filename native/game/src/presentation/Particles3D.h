@@ -6,7 +6,7 @@
 #include <vector>
 
 namespace nodetool::game {
-// Simulation thread only.
+// Thread affinity: single simulation thread only (not thread-safe).
 class ParticlePresentation3D {
 public:
   explicit ParticlePresentation3D(std::uint32_t seed = 1);

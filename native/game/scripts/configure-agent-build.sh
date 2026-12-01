@@ -32,15 +32,19 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GAME_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 BUILD_DIR="$GAME_DIR/build-$AGENT_ID"
 
-# Locate pre-populated _deps from current checkout or main git worktree.
+# Locate pre-populated _deps from current checkout or another git worktree.
 if [[ -z "$DEPS_ROOT" ]]; then
   if [[ -d "$GAME_DIR/build/_deps/jolt-src" ]]; then
     DEPS_ROOT="$GAME_DIR/build/_deps"
   else
-    MAIN_WORKTREE="$(git -C "$GAME_DIR" worktree list --porcelain | awk '/^worktree /{print substr($0,10); exit}')"
-    if [[ -n "$MAIN_WORKTREE" && -d "$MAIN_WORKTREE/native/game/build/_deps/jolt-src" ]]; then
-      DEPS_ROOT="$MAIN_WORKTREE/native/game/build/_deps"
-    fi
+    while IFS= read -r wt; do
+      if [[ -d "$wt/native/game/build/_deps/jolt-src" ]]; then
+        DEPS_ROOT="$wt/native/game/build/_deps"
+        if [[ -d "$DEPS_ROOT/entt-src" ]]; then
+          break
+        fi
+      fi
+    done < <(git -C "$GAME_DIR" worktree list --porcelain | awk '/^worktree /{print substr($0,10)}')
   fi
 fi
 
@@ -63,12 +67,19 @@ if command -v ccache >/dev/null 2>&1; then
   )
 fi
 
-if [[ -n "$DEPS_ROOT" && -d "$DEPS_ROOT/jolt-src" && -d "$DEPS_ROOT/quickjs-src" && -d "$DEPS_ROOT/json-src" ]]; then
-  CMAKE_ARGS+=(
-    "-DFETCHCONTENT_SOURCE_DIR_JOLT=$DEPS_ROOT/jolt-src"
-    "-DFETCHCONTENT_SOURCE_DIR_QUICKJS=$DEPS_ROOT/quickjs-src"
-    "-DFETCHCONTENT_SOURCE_DIR_JSON=$DEPS_ROOT/json-src"
-  )
+if [[ -n "$DEPS_ROOT" ]]; then
+  if [[ -d "$DEPS_ROOT/jolt-src" ]]; then
+    CMAKE_ARGS+=("-DFETCHCONTENT_SOURCE_DIR_JOLT=$DEPS_ROOT/jolt-src")
+  fi
+  if [[ -d "$DEPS_ROOT/quickjs-src" ]]; then
+    CMAKE_ARGS+=("-DFETCHCONTENT_SOURCE_DIR_QUICKJS=$DEPS_ROOT/quickjs-src")
+  fi
+  if [[ -d "$DEPS_ROOT/json-src" ]]; then
+    CMAKE_ARGS+=("-DFETCHCONTENT_SOURCE_DIR_JSON=$DEPS_ROOT/json-src")
+  fi
+  if [[ -d "$DEPS_ROOT/entt-src" ]]; then
+    CMAKE_ARGS+=("-DFETCHCONTENT_SOURCE_DIR_ENTT=$DEPS_ROOT/entt-src")
+  fi
 fi
 
 case "$MODE" in
