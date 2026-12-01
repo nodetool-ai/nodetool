@@ -67,6 +67,7 @@ Most people need one row from the first table. The other tables are for running 
 | Runcrate | DeepSeek, Qwen, GLM, Kimi, GPT-OSS, and other downloadable models |
 | Standard Compute | Downloadable and commercial models, plus a `StandardCompute` model that picks one for you |
 | UberLLM | Claude, GPT, Gemini, DeepSeek, Qwen, and more, plus image models such as FLUX, Seedream, and Qwen Image |
+| Morse | GLM, DeepSeek, Qwen, Kimi, and other downloadable models, including uncensored variants |
 | Evolink | GPT, Claude, Gemini, and DeepSeek |
 | kie.ai | GPT, Claude, Grok, Kimi, DeepSeek, and Gemini |
 | FAL | The OpenRouter catalog, on your FAL key |

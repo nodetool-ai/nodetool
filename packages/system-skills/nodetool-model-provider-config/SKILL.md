@@ -58,7 +58,7 @@ Other registered chat providers (any of these is valid for the CLI's `-p/--provi
 `groq`, `mistral`, `deepseek`, `moonshot`, `sarvam` (`SARVAM_API_KEY`, also
 Bulbul TTS and Saaras ASR), `minimax`, `zai`, `cerebras`, `alibaba`
 (`DASHSCOPE_API_KEY`, Qwen via Alibaba Cloud Model Studio), `together`,
-`openrouter`, `requesty`, `opper`, `cheaperinference`, `api_route`, `runcrate`, `standardcompute`, `uberllm`, `codex`, `claude_agent_sdk`, `lmstudio`,
+`openrouter`, `requesty`, `opper`, `cheaperinference`, `api_route`, `runcrate`, `standardcompute`, `uberllm`, `morse`, `codex`, `claude_agent_sdk`, `lmstudio`,
 `azure_openai` (`AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, models from
 `AZURE_OPENAI_DEPLOYMENTS`), `bedrock` (`BEDROCK_ACCESS_KEY_ID`,
 `BEDROCK_SECRET_ACCESS_KEY`, `BEDROCK_REGION`).

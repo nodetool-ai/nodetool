@@ -9482,6 +9482,10 @@
           "button": "Получить API-ключ UberLLM",
           "tooltip": "Перейти на страницу API-ключей UberLLM"
         },
+        "MORSE_API_KEY": {
+          "button": "Получить API-ключ Morse",
+          "tooltip": "Перейти на страницу API-ключей Morse"
+        },
         "HF_TOKEN": {
           "button": "Получить токен Hugging Face",
           "tooltip": "Перейти на страницу токенов Hugging Face"

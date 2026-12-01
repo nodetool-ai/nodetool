@@ -50,6 +50,7 @@ export const KEYED_PROVIDERS: readonly ProviderCredential[] = [
   { id: "runcrate", name: "Runcrate", credentials: ["RUNCRATE_API_KEY"] },
   { id: "standardcompute", name: "Standard Compute", credentials: ["STANDARDCOMPUTE_API_KEY"] },
   { id: "uberllm", name: "UberLLM", credentials: ["UBERLLM_API_KEY"] },
+  { id: "morse", name: "Morse", credentials: ["MORSE_API_KEY"] },
   { id: "together", name: "Together", credentials: ["TOGETHER_API_KEY"] },
   { id: "alibaba", name: "Alibaba", credentials: ["DASHSCOPE_API_KEY"] },
   { id: "byteplus", name: "BytePlus", credentials: ["BYTEPLUS_ARK_API_KEY"] },

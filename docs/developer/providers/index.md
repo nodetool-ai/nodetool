@@ -22,7 +22,7 @@ One runbook per provider for adding models and nodes. Each guide names the files
 - **[Anthropic (Claude)](anthropic.md)** — models fetched live from the Anthropic API.
 - **[Google Gemini](gemini.md)** — text auto-fetches; image, Veo, Omni, and Lyria models are static lists.
 - **[xAI (Grok)](xai.md)** — a static catalog plus chat, image, and video rows classified from `/v1/models`.
-- **[OpenAI-compatible providers](openai-compatible.md)** — Groq, Mistral, DeepSeek, Moonshot, Cerebras, Alibaba Cloud, Cohere, OpenRouter, Requesty, Opper, API Route, Cheaper Inference, Runcrate, Standard Compute, UberLLM, and how to add a new one.
+- **[OpenAI-compatible providers](openai-compatible.md)** — Groq, Mistral, DeepSeek, Moonshot, Cerebras, Alibaba Cloud, Cohere, OpenRouter, Requesty, Opper, API Route, Cheaper Inference, Runcrate, Standard Compute, UberLLM, Morse, and how to add a new one.
 - **[FAL](fal.md)** — nodes generated from FAL OpenAPI schemas via codegen.
 - **[Replicate](replicate.md)** — nodes generated from Replicate model schemas via codegen.
 - **[KIE](kie.md)** — configs and manifest generated from KIE's published API docs.
@@ -98,7 +98,7 @@ Several providers issue keys that work in one region only.
 
 - **Alibaba Cloud media:** Wan video tasks are polled every 15 seconds. Media models are a hand-kept list because Model Studio has no listing endpoint that says which models generate media. Tool calling is gated per model family.
 - **BytePlus:** the chat picker reads `GET /models` and falls back to a short built-in list of Seed models when the listing fails.
-- **Gateways:** Requesty, Opper, Cheaper Inference, API Route, Runcrate, Standard Compute, and UberLLM each read `/v1/models` and keep chat rows through the shared model classifier. See the [OpenAI-compatible providers guide](openai-compatible.md).
+- **Gateways:** Requesty, Opper, Cheaper Inference, API Route, Runcrate, Standard Compute, UberLLM, and Morse each read `/v1/models` and keep chat rows through the shared model classifier. See the [OpenAI-compatible providers guide](openai-compatible.md).
 - **Kling AI and ToAPIs:** neither has a cancel endpoint, so a stopped run stops waiting but the task still finishes and is billed. Kling's model list is a static array in `kling-provider.ts`.
 - **HuggingFace:** model lists are the most-liked models per task, fetched from the Hub and cached for 10 minutes.
 - **Antigravity:** each turn spawns `agy` in an empty scratch directory. Turns that offer NodeTool tools run on `agy acp`, with the tools served as an MCP server on a loopback port under a per-turn bearer token. Shell commands stay blocked because `--dangerously-skip-permissions` is never passed.
