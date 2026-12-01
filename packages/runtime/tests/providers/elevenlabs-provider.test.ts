@@ -12,7 +12,8 @@ describe("ElevenLabsProvider", () => {
     expect(models.length).toBeGreaterThan(0);
     expect(models.every((m) => m.provider === "elevenlabs")).toBe(true);
     const ml2 = models.find((m) => m.id === "eleven_multilingual_v2");
-    expect(ml2?.voices).toContain("Aria");
+    expect(ml2?.voices).toContain("Elara");
+    expect(ml2?.voices).not.toContain("Aria");
   });
 
   it("advertises the text_to_speech capability", () => {
@@ -34,7 +35,7 @@ describe("ElevenLabsProvider", () => {
     for await (const chunk of p.textToSpeech({
       text: "hi",
       model: "eleven_multilingual_v2",
-      voice: "Aria"
+      voice: "Eldrin"
     })) {
       out.push(chunk.samples);
       expect(chunk.sampleRate).toBe(24000);
@@ -42,7 +43,7 @@ describe("ElevenLabsProvider", () => {
     expect(Array.from(out[0])).toEqual([1, -2, 3, -4]);
 
     const url = fetchFn.mock.calls[0][0] as string;
-    expect(url).toContain("/text-to-speech/9BWtsMINqrJLrRacOk9x"); // Aria's id
+    expect(url).toContain("/text-to-speech/6WwXjDDEMyNmFG95zycZ"); // Eldrin's id
     expect(url).toContain("output_format=pcm_24000");
     const body = JSON.parse(fetchFn.mock.calls[0][1].body as string);
     expect(body.model_id).toBe("eleven_multilingual_v2");
