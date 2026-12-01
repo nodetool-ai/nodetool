@@ -100,22 +100,6 @@ export const escalationVerdictBodySchema = z.object({
   verdict: z.unknown()
 });
 
-/** `POST|PUT /api/workflows/:id/autosave` */
-export const workflowAutosaveBodySchema = z.object({
-  name: unchecked<string>(),
-  access: lenientString(),
-  description: unchecked<string>(),
-  graph: unchecked<WorkflowGraphBody>(),
-  force: unchecked<boolean>(),
-  max_versions: lenientNumber()
-});
-
-/** `POST /api/workflows/:id/versions` */
-export const workflowVersionCreateBodySchema = z.object({
-  name: unchecked<string>(),
-  description: unchecked<string>()
-});
-
 /** `POST /api/workflows/export-bundle` */
 export const workflowsExportBundleBodySchema = z.object({
   workflow_ids: stringList()
@@ -141,11 +125,6 @@ export const workflowRequestBodySchema = z.object({
   app_doc: unchecked<Record<string, unknown> | null>(),
   expected_updated_at: unchecked<string>()
 });
-
-/** The workflow body as the routes read it: every field may be absent. */
-export type ParsedWorkflowRequestBody = z.output<
-  typeof workflowRequestBodySchema
->;
 
 /** `POST /api/assets` — the JSON body, or the multipart `json`/`asset` field. */
 export const assetCreateBodySchema = z.object({
