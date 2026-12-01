@@ -17,17 +17,66 @@
 #include <tuple>
 
 namespace nodetool {
-namespace {
-namespace nm = node_metrics;
-
-QString typeName(const QJsonValue &port) {
-    const QJsonValue type = port.toObject()["type"];
-    return type.isString() ? type.toString() : type.toObject()["type"].toString();
+QJsonObject PortDescriptor::toJson() const { // json-boundary: legacy WorkflowGraphModel::ports() facade
+    QJsonObject obj; // json-boundary: legacy WorkflowGraphModel::ports() facade
+    obj.insert(QStringLiteral("name"), name);
+    if (!title.isEmpty()) {
+        obj.insert(QStringLiteral("title"), title);
+    }
+    if (typeAsString) {
+        obj.insert(QStringLiteral("type"), type.type);
+    } else if (!type.type.isEmpty() || !type.extras.isEmpty()) {
+        obj.insert(QStringLiteral("type"), type.toJson());
+    }
+    return obj;
 }
 
-int portIndex(const QJsonArray &inputs, const QString &name) {
+namespace {
+namespace nm = node_metrics;
+namespace schema = node_editor::schema;
+
+QString propertyTypeName(const schema::Property &property) {
+    if (!property.type.type.isEmpty()) { return property.type.type; }
+    if (property.type.extras.value(QLatin1String("type")).isString()) {
+        return property.type.extras.value(QLatin1String("type")).toString();
+    }
+    if (property.extras.value(QLatin1String("type")).isString()) {
+        return property.extras.value(QLatin1String("type")).toString();
+    }
+    return {};
+}
+
+QString outputTypeName(const schema::OutputSlot &slot) {
+    if (!slot.type.type.isEmpty()) { return slot.type.type; }
+    if (slot.extras.value(QLatin1String("type")).isString()) {
+        return slot.extras.value(QLatin1String("type")).toString();
+    }
+    return {};
+}
+
+schema::GraphNodeUiProperties uiOf(const schema::GraphNode &node) {
+    if (node.ui_properties.has_value() && node.ui_properties->value.has_value()) {
+        return node.ui_properties->value->get();
+    }
+    return {};
+}
+
+QJsonObject dataOf(const schema::GraphNode &node) { // json-boundary: dynamic node data map
+    return node.data.has_value() ? node.data->toObject() : QJsonObject{}; // json-boundary: dynamic node data map
+}
+
+QJsonObject dynamicPropsOf(const schema::GraphNode &node) { // json-boundary: dynamic node properties map
+    return node.dynamic_properties().has_value() ? node.dynamic_properties()->toObject() : QJsonObject{}; // json-boundary: dynamic node properties map
+}
+
+QString metadataNodeType(const schema::NodeMetadata &metadata) {
+    if (!metadata.node_type.isEmpty()) { return metadata.node_type; }
+    return metadata.extras.value(QLatin1String("type")).toString();
+}
+
+int portIndex(const QVector<PortDescriptor> &inputs, const QString &name) {
     for (int i = 0; i < inputs.size(); ++i) {
-        if (inputs[i].toObject()["name"].toString() == name) {
+        if (inputs[i].name == name) {
             return i;
         }
     }
@@ -60,7 +109,7 @@ double wrappedHeight(const QString &text, const QFont &font, double width, doubl
 }
 
 // Places a port's handle on the card edge when the port exists.
-void placePort(NodeLayout &layout, const QJsonArray &inputs, const QString &name, double y) {
+void placePort(NodeLayout &layout, const QVector<PortDescriptor> &inputs, const QString &name, double y) {
     const auto index = portIndex(inputs, name);
     if (index >= 0) {
         layout.inputY[index] = y;
@@ -135,7 +184,7 @@ void layoutPrompt(NodeLayout &layout, const CardBodyInput &input) {
     const auto x = double(nm::borderWidth + nm::padding + nm::micro);
     const auto field = input.fields.value(QStringLiteral("prompt"));
     const auto prompt = fieldValue(field).toString();
-    const auto dynamic = input.node["dynamic_properties"].toObject();
+    const auto dynamic = dynamicPropsOf(input.node);
     auto composer = controlRow(NodeRowKind::Composer, QStringLiteral("prompt"), QStringLiteral("Prompt"),
                                QRectF(x, nm::bodyTop, width - 2 * x, nm::composerHeight));
     composer.value = prompt;
@@ -197,14 +246,14 @@ void layoutPrompt(NodeLayout &layout, const CardBodyInput &input) {
     y = line.bottom();
     // Each variable is a dynamic input row with its own handle, as the composer's NodeInputs.
     for (int i = 0; i < input.inputs.size(); ++i) {
-        const auto name = input.inputs[i].toObject()["name"].toString();
+        const auto &name = input.inputs[i].name;
         if (!dynamic.contains(name)) {
             continue;
         }
         NodeRow row;
         row.kind = NodeRowKind::Handle;
         row.label = name;
-        row.typeName = typeName(input.inputs[i]);
+        row.typeName = input.inputs[i].type.type;
         row.port = i;
         row.y = y + nm::micro + nm::rowHeight / 2.0;
         layout.inputY[i] = row.y;
@@ -225,11 +274,11 @@ void layoutOutput(NodeLayout &layout, const CardBodyInput &input) {
 }
 
 void layoutPreview(NodeLayout &layout, const CardBodyInput &input) {
-    const auto ui = input.node["ui_properties"].toObject();
-    if (ui["width"].toDouble() <= 0) {
+    const auto ui = uiOf(input.node);
+    if (ui.widthOr() <= 0) {
         layout.size.setWidth(nm::previewNodeWidth);
     }
-    const auto height = ui["height"].toDouble();
+    const auto height = ui.heightOr();
     layout.size.setHeight(height > 0 ? int(height) : nm::previewNodeHeight);
     // PreviewNode puts its value handle and its output in the header row.
     placePort(layout, input.inputs, QStringLiteral("value"), nm::headerHandleY);
@@ -421,7 +470,7 @@ namespace {
 // A web preview-area is flex 1 1 auto, so a card taller than its natural size
 // grows the preview and keeps every control below it at the bottom.
 void growPreview(NodeLayout &layout, const CardBodyInput &input, int fallbackHeight = 0) {
-    const auto authored = input.node["ui_properties"].toObject()["height"].toDouble();
+    const auto authored = uiOf(input.node).heightOr();
     const auto target = authored > 0 ? int(authored) : fallbackHeight;
     const auto extra = std::max(0, target - layout.size.height());
     if (extra == 0 || layout.resultRect.isEmpty()) {
@@ -443,10 +492,6 @@ QString humanize(const QString &name) {
     return text;
 }
 
-QString propertyType(const QJsonObject &property) {
-    return typeName(property);
-}
-
 struct SliderSpec {
     QString name;
     QString label;
@@ -459,23 +504,26 @@ struct SliderSpec {
 
 // toSliderSpecs in AdjustmentBody.tsx and the slider specs of GeneratorBody.tsx:
 // one slider per float or int property with a numeric min and max.
-QVector<SliderSpec> metadataSliders(const QJsonObject &metadata) {
+QVector<SliderSpec> metadataSliders(const schema::NodeMetadata &metadata) {
     QVector<SliderSpec> specs;
-    const auto type = metadata["node_type"].toString();
-    for (const auto &value : metadata["properties"].toArray()) {
-        const auto property = value.toObject();
-        const auto kind = propertyType(property);
+    const auto type = metadataNodeType(metadata);
+    if (!metadata.properties.has_value()) { return specs; }
+    for (const auto &property : *metadata.properties) {
+        const auto kind = propertyTypeName(property);
         if (kind != QStringLiteral("float") && kind != QStringLiteral("int")) {
             continue;
         }
         SliderSpec spec;
-        spec.name = property["name"].toString();
-        spec.label = property["title"].toString(humanize(spec.name));
+        spec.name = property.name;
+        const auto title = property.titleOr();
+        spec.label = title.isEmpty() ? humanize(spec.name) : title;
         spec.step = kind == QStringLiteral("int") ? 1 : 0.01;
-        spec.fallback = property["default"].isDouble() ? property["default"].toDouble() : 0;
-        bool ranged = property["min"].isDouble() && property["max"].isDouble();
-        spec.minimum = property["min"].toDouble();
-        spec.maximum = property["max"].toDouble();
+        spec.fallback = (property.default_.has_value() && property.default_->isDouble()) ? property.default_->toDouble() : 0;
+        const bool hasMin = property.min.has_value() && property.min->value.has_value();
+        const bool hasMax = property.max.has_value() && property.max->value.has_value();
+        bool ranged = hasMin && hasMax;
+        spec.minimum = hasMin ? *property.min->value : 0.0;
+        spec.maximum = hasMax ? *property.max->value : 0.0;
         // GeneratorBody's PARAM_OVERRIDES for GaussianNoise, whose metadata omits the range.
         if (type == QStringLiteral("lib.image.draw.GaussianNoise") && spec.name == QStringLiteral("mean")) {
             spec.minimum = -1;
@@ -705,9 +753,11 @@ NodeRow toggleRow(Column &column, double left, const QString &name, const QStrin
 void layoutAdjustment(NodeLayout &layout, const CardBodyInput &input) {
     Column column(layout, input);
     QStringList images;
-    for (const auto &value : input.metadata["properties"].toArray()) {
-        if (propertyType(value.toObject()) == QStringLiteral("image")) {
-            images.append(value.toObject()["name"].toString());
+    if (input.metadata.properties.has_value()) {
+        for (const auto &property : *input.metadata.properties) {
+            if (propertyTypeName(property) == QStringLiteral("image")) {
+                images.append(property.name);
+            }
         }
     }
     column.handles(images);
@@ -719,7 +769,7 @@ void layoutAdjustment(NodeLayout &layout, const CardBodyInput &input) {
     }
     grid.place(column);
     // bespokeNodeSizes.ts gives two slider-heavy adjustments a taller default.
-    const auto type = input.metadata["node_type"].toString();
+    const auto type = metadataNodeType(input.metadata);
     column.finish(type == QStringLiteral("lib.image.color_grading.LiftGammaGain") ? nm::liftGammaGainHeight
                   : type == QStringLiteral("lib.image.color_grading.SplitToning") ? nm::splitToningHeight : 0);
 }
@@ -937,14 +987,15 @@ void layoutGenerator(NodeLayout &layout, const CardBodyInput &input) {
     // GeneratorBody.tsx: no image input and no icon in the empty preview.
     column.preview(QObject::tr("Run to preview"), QStringLiteral("none"));
     column.y += nm::bodyGap;
-    for (const auto &value : input.metadata["properties"].toArray()) {
-        const auto property = value.toObject();
-        if (propertyType(property) != QStringLiteral("color")) {
-            continue;
+    if (input.metadata.properties.has_value()) {
+        for (const auto &property : *input.metadata.properties) {
+            if (propertyTypeName(property) != QStringLiteral("color")) {
+                continue;
+            }
+            const auto title = property.titleOr();
+            colorRow(column, property.name, title.isEmpty() ? humanize(property.name) : title);
+            column.y += nm::bodyGap;
         }
-        const auto name = property["name"].toString();
-        colorRow(column, name, property["title"].toString(humanize(name)));
-        column.y += nm::bodyGap;
     }
     Grid grid;
     for (const auto &spec : metadataSliders(input.metadata)) {
@@ -1009,9 +1060,9 @@ NodeRow iconAction(const QString &action, const QString &name, const QString &ic
 
 void layoutCompareImages(NodeLayout &layout, const CardBodyInput &input) {
     // The card has no content that sizes it, so it takes its 300 by 250 minimum.
-    const auto ui = input.node["ui_properties"].toObject();
-    layout.size.setWidth(std::max(nm::compareMinimumWidth, qRound(ui["width"].toDouble())));
-    layout.size.setHeight(std::max(nm::compareMinimumHeight, qRound(ui["height"].toDouble())));
+    const auto ui = uiOf(input.node);
+    layout.size.setWidth(std::max(nm::compareMinimumWidth, qRound(ui.widthOr())));
+    layout.size.setHeight(std::max(nm::compareMinimumHeight, qRound(ui.heightOr())));
     layout.minimumSize.setWidth(nm::compareMinimumWidth);
     layout.flexHeight = layout.size.height() - nm::compareMinimumHeight;
     // Both handles start under the header on the 28 px pitch, level with the outputs.
@@ -1115,7 +1166,7 @@ void layoutConstantString(NodeLayout &layout, const CardBodyInput &input) {
     const auto content = std::max<double>(nm::stringTextMinimum, 2 * nm::stringTextPadding + lines * nm::fontValue * nm::stringLineHeight);
     const auto overhead = nm::contentTop + inset;
     const auto natural = int(std::ceil(std::min<double>(overhead + content, nm::stringMaximumHeight)));
-    const auto height = std::max(natural, qRound(input.node["ui_properties"].toObject()["height"].toDouble()));
+    const auto height = std::max(natural, qRound(uiOf(input.node).heightOr()));
     layout.size.setHeight(height);
     // The card can shrink to the 60 px text area, which then scrolls.
     layout.flexHeight = height - int(overhead + nm::stringTextMinimum);
@@ -1436,8 +1487,8 @@ void layoutPainter(NodeLayout &layout, const CardBodyInput &input) {
 // delete), Add another layer, and Edit layout, which opens the layout editor.
 void layoutCompositor(NodeLayout &layout, const CardBodyInput &input) {
     Column column(layout, input);
-    const auto keys = compositorLayerKeys(input.node);
-    const auto layers = compositorLayers(input.node);
+    const auto keys = compositorLayerKeysTyped(input.node);
+    const auto layers = compositorLayersTyped(input.node);
     column.handles(keys);
     column.preview(QObject::tr("Add layers, then run"));
     column.y += nm::micro;
@@ -1523,7 +1574,7 @@ void layoutCompositor(NodeLayout &layout, const CardBodyInput &input) {
     for (const auto &key : keys) { anySource = anySource || readySource(input, key); }
     if (!anySource) { return; }
     layout.sourceTab = true;
-    const auto canvas = compositorCanvasSize(input.node, input.sources);
+    const auto canvas = compositorCanvasSizeTyped(input.node, input.sources);
     CardMediaItem composite;
     composite.state = CardMediaState::Ready;
     composite.image = compositeLayers(keys, layers, input.sources, canvas, layout.resultRect.size() * 2);
@@ -1547,7 +1598,7 @@ void layoutCrop(NodeLayout &layout, const CardBodyInput &input) {
     // right or bottom edge is the image's, as props.right ?? imgDims.w ?? 512.
     const auto natural = source ? QSizeF(source->natural) : QSizeF();
     const auto bounds = source ? natural : QSizeF(4096, 4096);
-    const auto data = input.node["data"].toObject();
+    const auto data = dataOf(input.node);
     const auto edge = [&data](const char *name, double fallback) {
         const auto value = data.value(QLatin1String(name));
         return value.isDouble() ? value.toDouble() : fallback;
@@ -1643,8 +1694,8 @@ NodeRow bodyCaption(const QString &icon, const QString &text, const QRectF &rect
 }
 
 void layoutExtractVideoFrame(NodeLayout &layout, const CardBodyInput &input) {
-    const auto ui = input.node["ui_properties"].toObject();
-    if (ui["width"].toDouble() <= 0) {
+    const auto ui = uiOf(input.node);
+    if (ui.widthOr() <= 0) {
         layout.size.setWidth(videoFrameWidth);
     }
     Column column(layout, input);
@@ -1703,10 +1754,12 @@ void layoutListGenerator(NodeLayout &layout, const CardBodyInput &input) {
     const auto inner = layout.size.width() - 2 * x;
     // The stacked HandleColumn: handle dots only, 28 px apart, levelled with the outputs.
     int handles = 0;
-    for (const auto &name : input.metadata["input_fields"].toArray()) {
-        if (portIndex(input.inputs, name.toString()) >= 0) {
-            placePort(layout, input.inputs, name.toString(), nm::contentTop + nm::rowHeight / 2.0 + handles * nm::handleRowStep);
-            ++handles;
+    if (input.metadata.input_fields.has_value()) {
+        for (const auto &name : *input.metadata.input_fields) {
+            if (portIndex(input.inputs, name) >= 0) {
+                placePort(layout, input.inputs, name, nm::contentTop + nm::rowHeight / 2.0 + handles * nm::handleRowStep);
+                ++handles;
+            }
         }
     }
     auto y = double(nm::contentTop);
@@ -1760,7 +1813,8 @@ void layoutListGenerator(NodeLayout &layout, const CardBodyInput &input) {
     }
     // NodeModelChips under the list, then the body padding, card padding and border.
     QVector<NodeRow> chips;
-    for (const auto &name : modelChipNames(input.metadata, input.node["ui_properties"].toObject())) {
+    const auto ui = uiOf(input.node);
+    for (const auto &name : modelChipNamesTyped(input.metadata, ui)) {
         const auto field = input.fields.value(name);
         if (field.isEmpty() || field["connected"].toBool()) {
             continue;
@@ -1772,7 +1826,7 @@ void layoutListGenerator(NodeLayout &layout, const CardBodyInput &input) {
     }
     const auto chipsHeight = chips.size() * (nm::modelChipHeight + listGap);
     const auto natural = int(std::ceil(y + chipsHeight + listPadding + nm::padding + nm::borderWidth));
-    const auto authored = qRound(input.node["ui_properties"].toObject()["height"].toDouble());
+    const auto authored = qRound(ui.heightOr());
     const auto height = std::max(natural, authored > 0 ? authored : listGeneratorHeight);
     layout.size.setHeight(height);
     layout.flexHeight = height - natural;
@@ -1792,8 +1846,8 @@ void layoutCollection(NodeLayout &layout, const CardBodyInput &input) {
     const auto inner = layout.size.width() - 2 * x;
     const auto top = nm::contentTop - nm::chipGap + listPadding;
     const auto value = fieldValue(input.fields.value(QStringLiteral("items")));
-    QJsonArray items;
-    for (const auto &item : QJsonValue::fromVariant(value).toArray()) {
+    QJsonArray items; // json-boundary: dynamic collection items property array
+    for (const auto &item : QJsonValue::fromVariant(value).toArray()) { // json-boundary: dynamic collection items property array
         if (item.isObject() && item.toObject()["type"].isString()) {
             items.append(item);
         }
@@ -1824,7 +1878,7 @@ void layoutCollection(NodeLayout &layout, const CardBodyInput &input) {
         const auto locator = item.toVariantMap();
         if (zone.mediaKind == QStringLiteral("image")) {
             const auto identity = cardMediaIdentity(locator);
-            auto loaded = input.media ? input.media->item(input.node["id"].toString(), QStringLiteral("items"), int(media.size()), identity)
+            auto loaded = input.media ? input.media->item(input.node.id, QStringLiteral("items"), int(media.size()), identity)
                                       : CardMediaItem{};
             loaded.identity = identity;
             loaded.locator = locator;
@@ -1851,7 +1905,7 @@ void layoutCollection(NodeLayout &layout, const CardBodyInput &input) {
                                       QObject::tr("Clear collection"), QRectF(x + inner - button, top, button, button)));
     }
     const auto natural = int(std::ceil(bottom + listPadding + nm::padding + nm::borderWidth));
-    const auto authored = qRound(input.node["ui_properties"].toObject()["height"].toDouble());
+    const auto authored = qRound(uiOf(input.node).heightOr());
     const auto height = std::max(natural, authored > 0 ? authored : collectionHeight);
     layout.size.setHeight(height);
     layout.flexHeight = height - natural;
@@ -1864,7 +1918,7 @@ void layoutCollection(NodeLayout &layout, const CardBodyInput &input) {
 }
 } // namespace
 
-CardBody cardBodyFor(const QString &type, const QJsonObject &metadata) {
+CardBody cardBodyForTyped(const QString &type, const schema::NodeMetadata *metadata) {
     if (type == QStringLiteral("nodetool.text.Prompt")) {
         return CardBody::Prompt;
     }
@@ -1941,7 +1995,13 @@ CardBody cardBodyFor(const QString &type, const QJsonObject &metadata) {
     if (type == QLatin1String(collectionNodeType)) {
         return CardBody::Collection;
     }
-    return metadata["body"] == QStringLiteral("content_card") ? CardBody::Content : CardBody::Generic;
+    return metadata && metadata->bodyOr() == QStringLiteral("content_card") ? CardBody::Content : CardBody::Generic;
+}
+
+CardBody cardBodyFor(const QString &type, const QJsonObject &metadata) { // json-boundary: legacy JSON overload
+    if (metadata.isEmpty()) { return cardBodyForTyped(type, nullptr); }
+    const auto parsed = schema::NodeMetadata::fromJson(metadata);
+    return cardBodyForTyped(type, &parsed);
 }
 
 bool readsBodySources(CardBody body) {
@@ -2091,10 +2151,10 @@ bool isCardControl(const QString &name) {
     return isCropControl(name) || isPainterControl(name) || isCompositorControl(name);
 }
 
-QStringList compositorLayerKeys(const QJsonObject &node) {
+QStringList compositorLayerKeysTyped(const schema::GraphNode &node) {
     static const QRegularExpression layer(QStringLiteral("^image_(\\d+)$"));
     QVector<std::pair<int, QString>> found;
-    const auto values = node["dynamic_properties"].toObject();
+    const auto values = dynamicPropsOf(node);
     for (auto it = values.begin(); it != values.end(); ++it) {
         if (const auto match = layer.match(it.key()); match.hasMatch()) { found.append({match.captured(1).toInt(), it.key()}); }
     }
@@ -2102,6 +2162,10 @@ QStringList compositorLayerKeys(const QJsonObject &node) {
     QStringList keys;
     for (const auto &entry : found) { keys.append(entry.second); }
     return keys;
+}
+
+QStringList compositorLayerKeys(const QJsonObject &node) { // json-boundary: legacy JSON overload
+    return compositorLayerKeysTyped(schema::GraphNode::fromJson(node));
 }
 
 const QVector<std::pair<QString, QString>> &compositorBlendModes() {
@@ -2114,10 +2178,10 @@ const QVector<std::pair<QString, QString>> &compositorBlendModes() {
     return modes;
 }
 
-QVector<CompositorLayer> compositorLayers(const QJsonObject &node) {
-    const auto stored = node["data"].toObject().value(QStringLiteral("layers")).toArray();
+QVector<CompositorLayer> compositorLayersTyped(const schema::GraphNode &node) {
+    const auto stored = dataOf(node).value(QStringLiteral("layers")).toArray();
     QVector<CompositorLayer> layers;
-    for (qsizetype i = 0; i < compositorLayerKeys(node).size(); ++i) {
+    for (qsizetype i = 0; i < compositorLayerKeysTyped(node).size(); ++i) {
         const auto raw = stored.at(i).toObject();
         CompositorLayer layer;
         if (raw["opacity"].isDouble()) { layer.opacity = std::clamp(raw["opacity"].toDouble(), 0.0, 1.0); }
@@ -2128,17 +2192,21 @@ QVector<CompositorLayer> compositorLayers(const QJsonObject &node) {
         }
         if (!raw["visible"].isUndefined()) { layer.visible = raw["visible"].toBool() || (raw["visible"].isDouble() && raw["visible"].toDouble() != 0); }
         const auto transform = raw["transform"].toObject();
-        if (transform["x"].isDouble() && transform["y"].isDouble()) { layer.transform = transform; }
+        if (const auto parsed = compositor::transformFromJson(transform)) { layer.transform = *parsed; }
         layers.append(layer);
     }
     return layers;
 }
 
-QJsonArray compositorLayersJson(const QVector<CompositorLayer> &layers) {
-    QJsonArray result;
+QVector<CompositorLayer> compositorLayers(const QJsonObject &node) { // json-boundary: legacy JSON overload
+    return compositorLayersTyped(schema::GraphNode::fromJson(node));
+}
+
+QJsonArray compositorLayersJson(const QVector<CompositorLayer> &layers) { // json-boundary: dynamic compositor layers property payload
+    QJsonArray result; // json-boundary: dynamic compositor layers property payload
     for (const auto &layer : layers) {
-        QJsonObject entry{{"opacity", layer.opacity}, {"blend_mode", layer.blend}, {"visible", layer.visible}};
-        if (layer.transform) { entry["transform"] = *layer.transform; }
+        QJsonObject entry{{"opacity", layer.opacity}, {"blend_mode", layer.blend}, {"visible", layer.visible}}; // json-boundary: dynamic compositor layers property payload
+        if (layer.transform) { entry["transform"] = compositor::transformJson(*layer.transform); }
         result.append(entry);
     }
     return result;
@@ -2171,8 +2239,7 @@ QImage compositeLayers(const QStringList &keys, const QVector<CompositorLayer> &
             continue;
         }
         const QSizeF natural = source->natural.isValid() ? QSizeF(source->natural) : QSizeF(source->image.size());
-        const auto t = layer.transform ? compositor::transformFromJson(*layer.transform).value_or(compositor::defaultTransform(natural, canvas))
-                                       : compositor::defaultTransform(natural, canvas);
+        const auto t = layer.transform.value_or(compositor::defaultTransform(natural, canvas));
         painter.save();
         painter.scale(scale, scale);
         painter.translate(t.x, t.y);
@@ -2187,9 +2254,9 @@ QImage compositeLayers(const QStringList &keys, const QVector<CompositorLayer> &
     return result;
 }
 
-QSize compositorCanvasSize(const QJsonObject &node, const QHash<QString, CardMediaItem> &sources) {
-    const auto keys = compositorLayerKeys(node);
-    const auto layers = compositorLayers(node);
+QSize compositorCanvasSizeTyped(const schema::GraphNode &node, const QHash<QString, CardMediaItem> &sources) {
+    const auto keys = compositorLayerKeysTyped(node);
+    const auto layers = compositorLayersTyped(node);
     QSize canvas;
     for (int i = 0; i < keys.size() && canvas.isEmpty(); ++i) {
         const auto source = sources.constFind(keys[i]);
@@ -2198,9 +2265,13 @@ QSize compositorCanvasSize(const QJsonObject &node, const QHash<QString, CardMed
             canvas = source->natural;
         }
     }
-    const auto data = node["data"].toObject();
+    const auto data = dataOf(node);
     const auto width = data.value(QStringLiteral("canvas_width")).toDouble(), height = data.value(QStringLiteral("canvas_height")).toDouble();
     return {width > 0 ? int(width) : canvas.isEmpty() ? 512 : canvas.width(), height > 0 ? int(height) : canvas.isEmpty() ? 512 : canvas.height()};
+}
+
+QSize compositorCanvasSize(const QJsonObject &node, const QHash<QString, CardMediaItem> &sources) { // json-boundary: legacy JSON overload
+    return compositorCanvasSizeTyped(schema::GraphNode::fromJson(node), sources);
 }
 
 QSize painterCanvasSize(const CardBodyInput &input) {
@@ -2208,7 +2279,7 @@ QSize painterCanvasSize(const CardBodyInput &input) {
     if (found != input.sources.cend() && found->state == CardMediaState::Ready && found->natural.isValid()) {
         return found->natural;
     }
-    const auto data = input.node["data"].toObject();
+    const auto data = dataOf(input.node);
     const auto side = [&data](const char *name) {
         const auto value = data.value(QLatin1String(name)).toDouble();
         return value > 0 ? int(value) : 512;
@@ -2263,7 +2334,7 @@ bool drawsOwnHandles(CardBody body) {
     return body != CardBody::Generic && body != CardBody::Content;
 }
 
-bool bespokeHandle(CardBody body, const QJsonObject &metadata, const QString &name) {
+bool bespokeHandleTyped(CardBody body, const schema::NodeMetadata *metadata, const QString &name) {
     switch (body) {
     case CardBody::Prompt:
         return false;
@@ -2303,9 +2374,11 @@ bool bespokeHandle(CardBody body, const QJsonObject &metadata, const QString &na
     case CardBody::Mask:
         return name == QStringLiteral("image1") || name == QStringLiteral("image2") || name == QStringLiteral("mask");
     case CardBody::Adjustment:
-        for (const auto &value : metadata["properties"].toArray()) {
-            if (value.toObject()["name"].toString() == name) {
-                return typeName(value) == QStringLiteral("image");
+        if (metadata && metadata->properties.has_value()) {
+            for (const auto &property : *metadata->properties) {
+                if (property.name == name) {
+                    return propertyTypeName(property) == QStringLiteral("image");
+                }
             }
         }
         return false;
@@ -2316,39 +2389,64 @@ bool bespokeHandle(CardBody body, const QJsonObject &metadata, const QString &na
     case CardBody::ExtractVideoFrame:
         return name == QStringLiteral("video");
     case CardBody::SynthModule: {
-        const auto *cfg = synthModuleConfig(metadata["node_type"].toString());
+        const auto *cfg = metadata ? synthModuleConfig(metadataNodeType(*metadata)) : nullptr;
         return cfg && cfg->inputs.contains(name);
     }
     case CardBody::AudioOut:
         return name == QStringLiteral("chunk");
     default:
-        return metadata["input_fields"].toArray().contains(name);
+        if (metadata && metadata->input_fields.has_value()) {
+            for (const auto &field : *metadata->input_fields) {
+                if (field == name) { return true; }
+            }
+        }
+        return false;
     }
+}
+
+bool bespokeHandle(CardBody body, const QJsonObject &metadata, const QString &name) { // json-boundary: legacy JSON overload
+    if (metadata.isEmpty()) { return bespokeHandleTyped(body, nullptr, name); }
+    const auto parsed = schema::NodeMetadata::fromJson(metadata);
+    return bespokeHandleTyped(body, &parsed, name);
 }
 
 bool isModelTypeName(const QString &type) {
     return type.endsWith(QStringLiteral("_model")) || type.startsWith(QStringLiteral("hf.")) || type.startsWith(QStringLiteral("tjs."));
 }
 
-QStringList modelChipNames(const QJsonObject &metadata, const QJsonObject &ui) {
+QStringList modelChipNamesTyped(const schema::NodeMetadata &metadata, const schema::GraphNodeUiProperties &ui) {
     QSet<QString> placed;
-    for (const auto &list : {metadata["inline_fields"].toArray(), metadata["input_fields"].toArray(), ui["exposed_inputs"].toArray(),
-                             ui["exposed_inputs_labeled"].toArray(), ui["exposed_inputs_hidden"].toArray()}) {
-        for (const auto &name : list) {
-            placed.insert(name.toString());
-        }
+    if (metadata.inline_fields.has_value()) {
+        for (const auto &name : *metadata.inline_fields) { placed.insert(name); }
+    }
+    if (metadata.input_fields.has_value()) {
+        for (const auto &name : *metadata.input_fields) { placed.insert(name); }
+    }
+    if (ui.exposed_inputs.has_value() && ui.exposed_inputs->value.has_value()) {
+        for (const auto &name : *ui.exposed_inputs->value) { placed.insert(name); }
+    }
+    if (ui.exposed_inputs_hidden.has_value() && ui.exposed_inputs_hidden->value.has_value()) {
+        for (const auto &name : *ui.exposed_inputs_hidden->value) { placed.insert(name); }
+    }
+    for (const auto &name : ui.extras.value(QLatin1String("exposed_inputs_labeled")).toArray()) {
+        placed.insert(name.toString());
     }
     QStringList names;
-    for (const auto &property : metadata["properties"].toArray()) {
-        const auto name = property.toObject()["name"].toString();
-        if (isModelTypeName(typeName(property)) && !placed.contains(name)) {
-            names.append(name);
+    if (metadata.properties.has_value()) {
+        for (const auto &property : *metadata.properties) {
+            if (isModelTypeName(propertyTypeName(property)) && !placed.contains(property.name)) {
+                names.append(property.name);
+            }
         }
     }
     return names;
 }
 
-QString headerIconType(CardBody body, const QJsonObject &metadata) {
+QStringList modelChipNames(const QJsonObject &metadata, const QJsonObject &ui) { // json-boundary: legacy JSON overload
+    return modelChipNamesTyped(schema::NodeMetadata::fromJson(metadata), schema::GraphNodeUiProperties::fromJson(ui));
+}
+
+QString headerIconTypeTyped(CardBody body, const schema::NodeMetadata &metadata) {
     if (body == CardBody::Preview) {
         return QStringLiteral("preview");
     }
@@ -2356,12 +2454,16 @@ QString headerIconType(CardBody body, const QJsonObject &metadata) {
     if (body == CardBody::CompareImages) {
         return QStringLiteral("image");
     }
-    const auto outputs = metadata["outputs"].toArray();
-    const auto properties = metadata["properties"].toArray();
-    if (body != CardBody::Output && !outputs.isEmpty()) {
-        return typeName(outputs.first());
+    if (body != CardBody::Output && metadata.outputs.has_value() && !metadata.outputs->empty()) {
+        return outputTypeName(metadata.outputs->front());
     }
-    return properties.isEmpty() ? QStringLiteral("any") : typeName(properties.first());
+    return (!metadata.properties.has_value() || metadata.properties->empty())
+        ? QStringLiteral("any")
+        : propertyTypeName(metadata.properties->front());
+}
+
+QString headerIconType(CardBody body, const QJsonObject &metadata) { // json-boundary: legacy JSON overload
+    return headerIconTypeTyped(body, schema::NodeMetadata::fromJson(metadata));
 }
 
 void layoutBespokeBody(NodeLayout &layout, const CardBodyInput &input) {
@@ -2513,14 +2615,14 @@ void layoutBespokeBody(NodeLayout &layout, const CardBodyInput &input) {
     }
 }
 
-QStringList graphVariableNames(const QJsonArray &nodes) {
+QStringList graphVariableNamesTyped(const schema::Rows<schema::GraphNode> &nodes) {
     QStringList names;
-    for (const auto &value : nodes) {
-        const auto node = value.toObject();
-        if (node["type"].toString() != QLatin1String(setVariableType)) {
+    for (const auto &box : nodes) {
+        const auto &node = box.get();
+        if (node.type != QLatin1String(setVariableType)) {
             continue;
         }
-        const auto name = node["data"].toObject()["name"].toString().trimmed();
+        const auto name = dataOf(node).value(QLatin1String("name")).toString().trimmed();
         if (!name.isEmpty() && !names.contains(name)) {
             names.append(name);
         }
@@ -2528,6 +2630,14 @@ QStringList graphVariableNames(const QJsonArray &nodes) {
     // localeCompare order.
     std::sort(names.begin(), names.end(), [](const QString &a, const QString &b) { return QString::localeAwareCompare(a, b) < 0; });
     return names;
+}
+
+QStringList graphVariableNames(const QJsonArray &nodes) { // json-boundary: legacy JSON overload
+    schema::Rows<schema::GraphNode> parsed;
+    for (const auto &value : nodes) {
+        parsed = parsed.push_back(schema::Box<schema::GraphNode>{schema::GraphNode::fromJson(value.toObject())});
+    }
+    return graphVariableNamesTyped(parsed);
 }
 
 SchemaProvider schemaProvider(const QString &type) {
@@ -2551,8 +2661,8 @@ SchemaProvider schemaProvider(const QString &type) {
     return {};
 }
 
-QString schemaTitleDetail(const SchemaProvider &provider, const QJsonObject &ui) {
-    auto detail = ui[provider.detailKey].toString();
+QString schemaTitleDetailTyped(const SchemaProvider &provider, const schema::GraphNodeUiProperties &ui) {
+    auto detail = ui.extras.value(provider.detailKey).toString();
     // endpoint_id.replace("fal-ai/", "") drops the first occurrence.
     if (!provider.titlePrefix.isEmpty()) {
         const auto at = detail.indexOf(provider.titlePrefix);
@@ -2563,9 +2673,17 @@ QString schemaTitleDetail(const SchemaProvider &provider, const QJsonObject &ui)
     return detail;
 }
 
-QString schemaFooter(const SchemaProvider &provider, const QJsonObject &ui) {
-    const auto model = ui[provider.detailKey].toString();
+QString schemaFooterTyped(const SchemaProvider &provider, const schema::GraphNodeUiProperties &ui) {
+    const auto model = ui.extras.value(provider.detailKey).toString();
     return model.isEmpty() ? provider.label : QStringLiteral("%1 · %2").arg(provider.label, model);
+}
+
+QString schemaTitleDetail(const SchemaProvider &provider, const QJsonObject &ui) { // json-boundary: legacy JSON overload
+    return schemaTitleDetailTyped(provider, schema::GraphNodeUiProperties::fromJson(ui));
+}
+
+QString schemaFooter(const SchemaProvider &provider, const QJsonObject &ui) { // json-boundary: legacy JSON overload
+    return schemaFooterTyped(provider, schema::GraphNodeUiProperties::fromJson(ui));
 }
 
 ChildPicker childPicker(const QString &type) {
@@ -2579,7 +2697,7 @@ ChildPicker childPicker(const QString &type) {
     return {};
 }
 
-QVariantMap childPickerReference(const ChildPicker &picker, const QJsonObject &data) {
+QVariantMap childPickerReference(const ChildPicker &picker, const QJsonObject &data) { // json-boundary: dynamic node data map
     if (picker.property.isEmpty()) {
         return {};
     }
@@ -2704,7 +2822,7 @@ double steppedVideoTime(double seconds, int frames, double fps) {
 
 QStringList listGeneratorItems(const node_editor::NodeRuntimeState &runtime) {
     // pullString in ListGeneratorBody.tsx: a string, or an object's item, output or text data.
-    const auto pull = [](const QJsonValue &value) -> std::optional<QString> {
+    const auto pull = [](const QJsonValue &value) -> std::optional<QString> { // json-boundary: dynamic runtime output payload
         if (value.isString()) {
             return value.toString();
         }
@@ -2720,7 +2838,7 @@ QStringList listGeneratorItems(const node_editor::NodeRuntimeState &runtime) {
         return std::nullopt;
     };
     // The settled list on the output handle, from the run's outputs or its final result.
-    QJsonValue list = runtime.outputs ? runtime.outputs->value(QStringLiteral("output")) : QJsonValue{};
+    QJsonValue list = runtime.outputs ? runtime.outputs->value(QStringLiteral("output")) : QJsonValue{}; // json-boundary: dynamic runtime output payload
     if (!list.isArray() && runtime.result) {
         list = runtime.result->value(QStringLiteral("output"));
     }
@@ -2756,11 +2874,11 @@ QString listItemPreview(const QString &item) {
     return line.trimmed();
 }
 
-QString collectionType(const QJsonArray &items) {
+QString collectionType(const QJsonArray &items) { // json-boundary: dynamic collection items property array
     return items.isEmpty() ? QString{} : items.first().toObject()["type"].toString();
 }
 
-CollectionAppend appendCollectionItems(const QJsonArray &existing, const QJsonArray &incoming) {
+CollectionAppend appendCollectionItems(const QJsonArray &existing, const QJsonArray &incoming) { // json-boundary: dynamic collection items property array
     CollectionAppend result;
     result.items = existing;
     if (incoming.isEmpty()) {
@@ -2768,7 +2886,7 @@ CollectionAppend appendCollectionItems(const QJsonArray &existing, const QJsonAr
     }
     result.expected = existing.isEmpty() ? incoming.first().toObject()["type"].toString() : collectionType(existing);
     // An item is the same asset when its asset id, or else its uri, matches.
-    const auto key = [](const QJsonObject &item) {
+    const auto key = [](const QJsonObject &item) { // json-boundary: dynamic collection item object
         const auto asset = item["asset_id"].toString();
         return asset.isEmpty() ? item["uri"].toString() : asset;
     };

@@ -36,7 +36,7 @@ void CompositorLayoutEditor::setNode(const QJsonObject &node, const QHash<QStrin
 
 QVector<CompositorLayer> CompositorLayoutEditor::displayLayers() const {
     auto layers = layers_;
-    if (drag_ && drag_->current && drag_->layer < layers.size()) { layers[drag_->layer].transform = transformJson(*drag_->current); }
+    if (drag_ && drag_->current && drag_->layer < layers.size()) { layers[drag_->layer].transform = *drag_->current; }
     if (opacityDraft_ && opacityDraft_->first < layers.size()) { layers[opacityDraft_->first].opacity = opacityDraft_->second; }
     return layers;
 }
@@ -52,7 +52,7 @@ LayerTransform CompositorLayoutEditor::layerTransform(int index) const {
     const auto layers = displayLayers();
     const auto fallback = defaultTransform(layerSize(index), canvas_);
     if (index < 0 || index >= layers.size() || !layers[index].transform) { return fallback; }
-    return transformFromJson(*layers[index].transform).value_or(fallback);
+    return *layers[index].transform;
 }
 
 QVariantMap CompositorLayoutEditor::transformFields() const {
@@ -225,7 +225,7 @@ void CompositorLayoutEditor::commitLayers(const QVector<CompositorLayer> &layers
 void CompositorLayoutEditor::commitTransform(int index, const LayerTransform &transform, const QString &title) {
     auto layers = layers_;
     if (index < 0 || index >= layers.size()) { return; }
-    layers[index].transform = transformJson(transform);
+    layers[index].transform = transform;
     commitLayers(layers, title);
 }
 

@@ -92,12 +92,12 @@ QFont monoFont() {
 }
 
 // The input jacks in metadata order, as HandleColumn's filtered properties.
-QStringList jackNames(const QJsonObject &metadata, const QStringList &configured) { // json-boundary: CardBodyInput metadata until Slice 8B
+QStringList jackNames(const node_editor::schema::NodeMetadata &metadata, const QStringList &configured) {
     QStringList names;
-    for (const auto &value : metadata["properties"].toArray()) {
-        const auto name = value.toObject()["name"].toString();
-        if (configured.contains(name)) {
-            names.append(name);
+    if (!metadata.properties.has_value()) { return names; }
+    for (const auto &prop : *metadata.properties) {
+        if (configured.contains(prop.name)) {
+            names.append(prop.name);
         }
     }
     return names;
@@ -108,7 +108,7 @@ void placeJacks(NodeLayout &layout, const CardBodyInput &input, const QStringLis
     for (int i = 0; i < names.size(); ++i) {
         const auto y = nm::contentTop + nm::rowHeight / 2.0 + i * nm::handleRowStep;
         for (int port = 0; port < input.inputs.size(); ++port) {
-            if (input.inputs[port].toObject()["name"].toString() == names[i]) {
+            if (input.inputs[port].name == names[i]) {
                 layout.inputY[port] = y;
             }
         }
@@ -343,7 +343,9 @@ void paintCaption(QPainter *painter, const CanvasTheme &theme, const NodeLayout 
 // SynthModuleBody's flex column grows its knob grid to the card's height, so a
 // card taller than its content centers the knobs in the extra room.
 int targetHeight(const CardBodyInput &input, int fallback) {
-    const auto authored = input.node["ui_properties"].toObject()["height"].toDouble();
+    const auto authored = (input.node.ui_properties.has_value() && input.node.ui_properties->value.has_value())
+        ? input.node.ui_properties->value->get().heightOr()
+        : 0.0;
     return authored > 0 ? int(authored) : fallback;
 }
 } // namespace
@@ -474,7 +476,7 @@ QRectF knobFace(const NodeRow &row) {
 }
 
 void layoutSynthModule(NodeLayout &layout, const CardBodyInput &input) {
-    const auto *config = synthModuleConfig(input.node["type"].toString());
+    const auto *config = synthModuleConfig(input.node.type);
     if (!config) { return; }
     const auto width = double(layout.size.width());
     const auto left = nm::borderWidth + nm::padding + bodyPadding;
