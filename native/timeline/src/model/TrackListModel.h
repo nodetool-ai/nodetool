@@ -34,6 +34,7 @@ public:
         AutomationModeRole,
         HasAutomationRole,
         MusicRoleRole,
+        InstrumentLabelRole,
     };
 
     explicit TrackListModel(QObject* parent = nullptr);

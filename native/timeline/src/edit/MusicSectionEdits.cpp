@@ -263,7 +263,7 @@ struct ChordEntry {
 struct LaneEntry {
     QString trackId;
     QJsonValue laneId;
-    QJsonValue target;
+    std::optional<schema::AutomationTarget> target;
     Points points;
     bool disabled = false;
 };
@@ -281,8 +281,10 @@ QJsonValue laneIdValue(const schema::AutomationLane& lane) {
     return lane.has(schema::AutomationLane::Field::Id) ? QJsonValue(lane.id) : lane.extras.value(u"id");
 }
 
-QJsonValue laneTargetValue(const schema::AutomationLane& lane) {
-    return lane.has(schema::AutomationLane::Field::Target) ? schema::toJson_AutomationTarget(lane.target) : lane.extras.value(u"target");
+std::optional<schema::AutomationTarget> laneTarget(const schema::AutomationLane& lane) {
+    if (lane.has(schema::AutomationLane::Field::Target)) { return lane.target; }
+    if (lane.extras.contains(u"target")) { return schema::AutomationTarget{lane.extras.value(u"target")}; }
+    return std::nullopt;
 }
 
 bool isShortId(const QString& id) {
@@ -310,7 +312,9 @@ Content contentFromJson(const schema::Document& doc, const QJsonObject& json) {
     }
     for (const auto& value : json.value(u"automation").toArray()) {
         const auto item = value.toObject();
-        LaneEntry entry{trackOf(item), item.value(u"laneId"), item.value(u"target"), {}, item.value(u"enabled") == QJsonValue(false)};
+        std::optional<schema::AutomationTarget> target;
+        if (item.contains(u"target")) { target = schema::fromJson_AutomationTarget(item.value(u"target")); }  // json-boundary: the paste payload
+        LaneEntry entry{trackOf(item), item.value(u"laneId"), std::move(target), {}, item.value(u"enabled") == QJsonValue(false)};
         for (const auto& point : item.value(u"points").toArray()) { entry.points.push_back(Point::fromJson(point.toObject())); }  // json-boundary: the paste payload
         content.automation.push_back(std::move(entry));
     }
@@ -337,7 +341,8 @@ QJsonObject contentToJson(const Content& content) {
     for (const auto& entry : content.automation) {
         QJsonArray points;
         for (const auto& point : entry.points) { points.append(point.toJson()); }  // json-boundary: the clipboard content
-        QJsonObject item{{"trackId", entry.trackId}, {"laneId", entry.laneId}, {"target", entry.target}, {"points", points}};
+        const QJsonValue target = entry.target ? schema::toJson_AutomationTarget(*entry.target) : QJsonValue(QJsonValue::Undefined);  // json-boundary: the clipboard content
+        QJsonObject item{{"trackId", entry.trackId}, {"laneId", entry.laneId}, {"target", target}, {"points", points}};
         if (entry.disabled) { item.insert(QStringLiteral("enabled"), false); }
         automation.append(item);
     }
@@ -764,7 +769,7 @@ Content sectionRead(const Work& work, double from, double to, const Tracks& trac
         for (const auto& lane : track.automation.value_or(schema::List<schema::AutomationLane>{})) {
             const auto points = sortedPoints(lane.points);
             if (points.empty() || points.front().timeMsOr() >= to - SECTION_EPS) { continue; }
-            content.automation.push_back({id, laneIdValue(lane), laneTargetValue(lane), shiftPoints(lanePiece(points, from, to), -from),
+            content.automation.push_back({id, laneIdValue(lane), laneTarget(lane), shiftPoints(lanePiece(points, from, to), -from),
                                           lane.enabled == std::optional<bool>(false) || lane.extras.value(u"enabled") == QJsonValue(false)});
         }
     }
@@ -867,7 +872,7 @@ void sectionPlace(Work& work, const Content& content, double at) {
             if (entry.trackId != id) { continue; }
             std::optional<std::size_t> index;
             for (std::size_t j = 0; j < lanes.size(); ++j) {
-                if (laneIdValue(lanes[j]) == entry.laneId || laneTargetValue(lanes[j]) == entry.target) {
+                if (laneIdValue(lanes[j]) == entry.laneId || laneTarget(lanes[j]) == entry.target) {
                     index = j;
                     break;
                 }
@@ -876,9 +881,10 @@ void sectionPlace(Work& work, const Content& content, double at) {
             if (index) {
                 lane = lanes[*index];
             } else {
-                QJsonObject created{{"id", newId()}, {"target", entry.target}};
-                if (entry.disabled) { created.insert(QStringLiteral("enabled"), false); }
-                lane = schema::AutomationLane::fromJson(created);  // json-boundary: a new lane for the paste payload target
+                lane.omittedFields_.set();
+                lane = lane.withId(newId());
+                if (entry.target) { lane = lane.withTarget(*entry.target); }
+                if (entry.disabled) { lane.enabled = false; }
             }
             lane = lane.withPoints(listOf(lanePaste(lane.points, at, content.lengthMs, entry.points)));
             if (index) {

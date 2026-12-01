@@ -6,10 +6,24 @@
 #include <QMetaMethod>
 #include <QMetaProperty>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 
 namespace {
+struct UnitPoint { double c, s; };
+const std::array<UnitPoint, 7>& chromeQuarterTable() {
+    static const auto table = [] {
+        constexpr double kPi = 3.14159265358979323846;
+        std::array<UnitPoint, 7> t{};
+        for (int i = 0; i <= 6; ++i) {
+            const double a = i * (kPi / 2.0) / 6.0;
+            t[static_cast<std::size_t>(i)] = {std::cos(a), std::sin(a)};
+        }
+        return t;
+    }();
+    return table;
+}
 QColor alpha(QColor color, double opacity) { color.setAlphaF(color.alphaF()*opacity); return color; }
 QColor tint(const QColor& base, const QColor& over) {
     const double a = over.alphaF() + base.alphaF()*(1-over.alphaF());
@@ -42,6 +56,9 @@ ClipChromeLayer::ClipChromeLayer(QQuickItem* parent) : SceneLayerItem(parent) {
     connect(this, &ClipChromeLayer::mediumChanged, this, &SceneLayerItem::requestPaint);
     connect(this, &ClipChromeLayer::microChanged, this, &SceneLayerItem::requestPaint);
     connect(this, &ClipChromeLayer::darkChanged, this, &SceneLayerItem::requestPaint);
+    connect(this, &QQuickItem::visibleChanged, this, [this] {
+        if (isVisible()) { updateRange(); requestPaint(); }
+    });
 }
 void ClipChromeLayer::setDetail(QObject* detail) {
     if (m_detail == detail) { return; }
@@ -120,8 +137,26 @@ void ClipChromeLayer::setViewState(TimelineViewState* view) {
     }
     m_scale = 0; updateRange(); requestPaint(); emit viewStateChanged();
 }
+void ClipChromeLayer::setGestures(ClipGestureController* gestures) {
+    if (gestures == m_gestures) { return; }
+    if (m_gestures) { disconnect(m_gestures, nullptr, this, nullptr); }
+    m_gestures = gestures;
+    m_hadLiveClips = false;
+    if (gestures) {
+        const QPointer<ClipChromeLayer> self(this);
+        connect(gestures, &ClipGestureController::liveChanged, this, [self] {
+            if (!self || !self->m_model || !self->m_gestures) { return; }
+            const bool active = self->m_gestures->liveAffectsTrackOtherThan(self->m_model->trackId(), self->m_details);
+            if (active || self->m_hadLiveClips) {
+                self->m_hadLiveClips = active;
+                self->requestPaint();
+            }
+        });
+    }
+    emit gesturesChanged();
+}
 void ClipChromeLayer::updateRange() {
-    if (!m_view) { return; }
+    if (!m_view || (!m_detail && !isVisible())) { return; }
     const double left = m_view->scrollLeftPx(), viewport = m_view->viewportWidthPx();
     if (m_scale == m_view->msPerPx() && left >= x() && left+viewport <= x()+width()) { return; }
     m_scale = m_view->msPerPx();
@@ -129,6 +164,22 @@ void ClipChromeLayer::updateRange() {
     setX(std::max(0.0,left-margin));
     setWidth(left+viewport+margin-x());
     requestPaint();
+}
+double ClipChromeLayer::cachedNameAdvance(const QString& text, const QFontMetricsF& metrics) {
+    auto it = m_nameAdvances.constFind(text);
+    if (it != m_nameAdvances.cend()) { return *it; }
+    if (m_nameAdvances.size() > 1024) { m_nameAdvances.clear(); }
+    const double w = metrics.horizontalAdvance(text);
+    m_nameAdvances.insert(text, w);
+    return w;
+}
+double ClipChromeLayer::cachedDurationAdvance(const QString& text, const QFontMetricsF& metrics) {
+    auto it = m_durationAdvances.constFind(text);
+    if (it != m_durationAdvances.cend()) { return *it; }
+    if (m_durationAdvances.size() > 512) { m_durationAdvances.clear(); }
+    const double w = metrics.horizontalAdvance(text);
+    m_durationAdvances.insert(text, w);
+    return w;
 }
 void ClipChromeLayer::setDetailed(const QString& id, bool detailed) {
     if (id.isEmpty()) { return; }
@@ -145,6 +196,12 @@ void ClipChromeLayer::prepare() {
     }
     const QFont nameFont = m_nameStyle ? m_nameStyle->property("font").value<QFont>() : QFont();
     const QFont durationFont = m_durationStyle ? m_durationStyle->property("font").value<QFont>() : QFont();
+    if (nameFont != m_cachedNameFont) { m_cachedNameFont = nameFont; m_nameAdvances.clear(); }
+    if (durationFont != m_cachedDurationFont) { m_cachedDurationFont = durationFont; m_durationAdvances.clear(); }
+    const QFontMetricsF nameMetrics(nameFont), durationMetrics(durationFont);
+    const double nameHeight = nameMetrics.height();
+    const double durationHeight = durationMetrics.height();
+    const double fxBadgeWidth = cachedDurationAdvance(QStringLiteral("fx"), durationMetrics) + 2 * m_micro;
     if (m_detail) {
         const bool selected = m_detail->property("selected").toBool();
         Chrome clip;
@@ -157,11 +214,12 @@ void ClipChromeLayer::prepare() {
         clip.border = m_outlineColor;
         clip.borderWidth = selected ? 1.5 : 1;
         clip.hasEffects = m_detail->property("hasEffects").toBool();
-        drawChrome(clip, nameFont, durationFont, m_backgroundOnly, !m_backgroundOnly);
+        drawChrome(clip, nameFont, durationFont, nameMetrics, durationMetrics,
+                   nameHeight, durationHeight, fxBadgeWidth, m_backgroundOnly, !m_backgroundOnly);
         return;
     }
     const auto* timeline = m_model ? m_model->timeline() : nullptr;
-    if (!timeline || !m_view || m_scale <= 0) {
+    if (!timeline || !m_view || m_scale <= 0 || !isVisible()) {
         if (!m_overlaps.isEmpty()) { m_overlaps.clear(); ++m_overlapRevision; emit overlapsChanged(); }
         if (m_coversLane) { m_coversLane = false; emit coversLaneChanged(); }
         return;
@@ -169,24 +227,43 @@ void ClipChromeLayer::prepare() {
     // Share the model's immutable snapshot during GUI notifications, which
     // can replace the document. Drawing commands retain values, never clips.
     const auto snapshot = timeline->snapshot();
-    std::vector<const nt::Clip*> rows;
-    for (const auto index : timeline->trackClipIndices(m_model->trackId())) {
-        rows.push_back(&snapshot->clips[index]);
+    struct LaneEntry {
+        const nt::Clip* clip = nullptr;
+        QString id;
+        double startMs = 0;
+        double durationMs = 0;
+    };
+    std::vector<LaneEntry> rows;
+    bool anyLive = false;
+    const auto& indices = timeline->trackClipIndices(m_model->trackId());
+    rows.reserve(indices.size());
+    for (const auto index : indices) {
+        const nt::Clip* c = &snapshot->clips[index];
+        QString id = QString::fromStdString(c->id);
+        double startMs = c->startMs;
+        double durationMs = c->durationMs;
+        if (m_gestures && m_gestures->liveClipFor(id, startMs, durationMs)) { anyLive = true; }
+        rows.push_back({c, std::move(id), startMs, durationMs});
+    }
+    if (anyLive) {
+        std::stable_sort(rows.begin(), rows.end(), [](const LaneEntry& a, const LaneEntry& b) {
+            return a.startMs < b.startMs;
+        });
     }
     QSet<QString> overlaps;
     size_t groupStart = 0;
     double groupEnd = -1;
     const auto finishGroup = [&](size_t end) {
         if (end - groupStart > 1) {
-            for (size_t i = groupStart; i < end; ++i) { overlaps.insert(QString::fromStdString(rows[i]->id)); }
+            for (size_t i = groupStart; i < end; ++i) { overlaps.insert(rows[i].id); }
         }
     };
     for (size_t i = 0; i < rows.size(); ++i) {
-        if (rows[i]->startMs >= groupEnd) {
+        if (rows[i].startMs >= groupEnd) {
             finishGroup(i);
             groupStart = i;
         }
-        groupEnd = std::max(groupEnd, rows[i]->endMs());
+        groupEnd = std::max(groupEnd, rows[i].startMs + rows[i].durationMs);
     }
     finishGroup(rows.size());
     if (overlaps != m_overlaps) {
@@ -196,13 +273,14 @@ void ClipChromeLayer::prepare() {
     }
     const bool covers = m_overlaps.isEmpty();
     if (covers != m_coversLane) { m_coversLane = covers; emit coversLaneChanged(); }
-    for (const auto& row : rows) {
-        const auto id = QString::fromStdString(row->id);
+    for (const auto& entry : rows) {
+        const auto* row = entry.clip;
+        const auto& id = entry.id;
         // Only overlapping participants need interleaved QML chrome/content.
         // Other clips in the lane keep the cached scene-graph drawing.
         if (m_details.contains(id) || m_overlaps.contains(id)) { continue; }
-        const double left = row->startMs/m_scale-x(), w = std::max(4.0,row->durationMs/m_scale);
-        if (left+w <= 0 || left >= width()) { continue; }
+        const double left = entry.startMs / m_scale - x(), w = std::max(4.0, entry.durationMs / m_scale);
+        if (left + w <= 0 || left >= width()) { continue; }
         ++m_clipCount;
         QColor base(row->node.get().labelColorOr());
         if (!base.isValid()) {
@@ -221,7 +299,7 @@ void ClipChromeLayer::prepare() {
         Chrome clip;
         clip.name = QString::fromStdString(row->name) + m_nameSuffix;
         clip.showLength = !m_lengthOnHover;
-        clip.durationMs = row->durationMs;
+        clip.durationMs = entry.durationMs;
         clip.left = left;
         clip.width = w;
         clip.opacity = row->hidden ? 0.4 : 1;
@@ -229,10 +307,13 @@ void ClipChromeLayer::prepare() {
         clip.body = body;
         clip.border = band.darker(160);
         clip.hasEffects = row->node.get().effects && !row->node.get().effects->empty();
-        drawChrome(clip, nameFont, durationFont, true, true);
+        drawChrome(clip, nameFont, durationFont, nameMetrics, durationMetrics,
+                   nameHeight, durationHeight, fxBadgeWidth, true, true);
     }
 }
 void ClipChromeLayer::drawChrome(const Chrome& clip, const QFont& nameFont, const QFont& durationFont,
+                                 const QFontMetricsF& nameMetrics, const QFontMetricsF& durationMetrics,
+                                 double nameHeight, double durationHeight, double fxBadgeWidth,
                                  bool background, bool foreground) {
     const auto boundedRect = [&](QRectF r, QColor color) {
         rect(r.intersected(QRectF(0, 0, width(), height())), alpha(color, clip.opacity));
@@ -252,18 +333,20 @@ void ClipChromeLayer::drawChrome(const Chrome& clip, const QFont& nameFont, cons
         rect({left + r, height() - b, w - 2 * r, b}, edge);
         rect({left, r, b, height() - 2 * r}, edge);
         rect({left + w - b, r, b, height() - 2 * r}, edge);
-        constexpr double pi = 3.14159265358979323846;
         const double ar = std::max(0.0, r - b / 2);
-        const auto arc = [&](QPointF c, double start) {
+        const auto& q = chromeQuarterTable();
+        const auto arc = [&](QPointF c, double sx, double sy) {
             for (int i = 0; i < 6; ++i) {
-                const double a0 = start + i * pi / 12, a1 = start + (i + 1) * pi / 12;
-                line(c + QPointF(std::cos(a0), std::sin(a0)) * ar, c + QPointF(std::cos(a1), std::sin(a1)) * ar, edge, b);
+                const auto& u0 = q[static_cast<std::size_t>(i)];
+                const auto& u1 = q[static_cast<std::size_t>(i + 1)];
+                line(c + QPointF(sx * u0.c * ar, sy * u0.s * ar),
+                     c + QPointF(sx * u1.c * ar, sy * u1.s * ar), edge, b);
             }
         };
-        arc({left + r, r}, pi);
-        arc({left + w - r, r}, 1.5 * pi);
-        arc({left + w - r, height() - r}, 0);
-        arc({left + r, height() - r}, 0.5 * pi);
+        arc({left + r, r}, -1.0, -1.0);
+        arc({left + w - r, r}, 1.0, -1.0);
+        arc({left + w - r, height() - r}, 1.0, 1.0);
+        arc({left + r, height() - r}, -1.0, 1.0);
     } else {
     if (background) {
         boundedRect({left, 0, w, height()}, clip.body);
@@ -276,23 +359,26 @@ void ClipChromeLayer::drawChrome(const Chrome& clip, const QFont& nameFont, cons
     boundedRect({left, 0, border, height()}, clip.border);
     boundedRect({left + w - border, 0, border, height()}, clip.border);
     }
-    const QFontMetricsF nameMetrics(nameFont), durationMetrics(durationFont);
     double nameLeft = left + m_small;
     if (clip.hasEffects) {
-        const double badgeWidth = durationMetrics.horizontalAdvance("fx") + 2 * m_micro;
-        boundedRect({nameLeft, (m_bandHeight - 11) / 2, badgeWidth, 11}, m_fxFill);
-        label("fx", {nameLeft + m_micro, (m_bandHeight - durationMetrics.height()) / 2},
+        boundedRect({nameLeft, (m_bandHeight - 11) / 2, fxBadgeWidth, 11}, m_fxFill);
+        label(QStringLiteral("fx"), {nameLeft + m_micro, (m_bandHeight - durationHeight) / 2},
               durationFont, alpha(m_fxInk, clip.opacity));
-        nameLeft += badgeWidth + m_small;
+        nameLeft += fxBadgeWidth + m_small;
     }
     double nameRight = left + w - m_medium;
     if (w >= 96 && clip.showLength) {
         const auto duration = nt::ui::formatClipDuration(clip.durationMs);
-        const double durationLeft = left + w - m_small - durationMetrics.horizontalAdvance(duration);
-        label(duration, {durationLeft, (m_bandHeight - durationMetrics.height()) / 2},
+        const double durationLeft = left + w - m_small - cachedDurationAdvance(duration, durationMetrics);
+        label(duration, {durationLeft, (m_bandHeight - durationHeight) / 2},
               durationFont, alpha(m_ink, clip.opacity * 0.7));
         nameRight = durationLeft - m_small;
     }
-    const auto text = nameMetrics.elidedText(clip.name, Qt::ElideRight, std::max(0.0, nameRight - nameLeft));
-    label(text, {nameLeft, (m_bandHeight - nameMetrics.height()) / 2}, nameFont, alpha(m_ink, clip.opacity));
+    const double avail = std::max(0.0, nameRight - nameLeft);
+    if (avail > 0) {
+        const auto text = cachedNameAdvance(clip.name, nameMetrics) <= avail
+            ? clip.name
+            : nameMetrics.elidedText(clip.name, Qt::ElideRight, avail);
+        label(text, {nameLeft, (m_bandHeight - nameHeight) / 2}, nameFont, alpha(m_ink, clip.opacity));
+    }
 }

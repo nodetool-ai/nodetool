@@ -798,6 +798,42 @@ private slots:
             QVERIFY2(QFileInfo::exists(path), qPrintable("open document media was evicted: " + path));
         }
     }
+    void droppedModel3dQueuesAndRegistersMedia() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        TestHttpServer http;
+        const QByteArray glb("glTF\x02\x00\x00\x00\x0c\x00\x00\x00", 12);
+        http.setFile("/scene.glb", ServedFile(glb));
+        auto parsed = nt::parseTimelineJson(R"({"fps":30,"width":640,"height":360,"tracks":[{"id":"v","type":"video","index":0}],"clips":[]})");
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(std::move(*parsed.timeline));
+        AssetBrowser browser{nt::server::AssetCacheRoot(dir.path())};
+        browser.setTimeline(&model);
+        nt::server::SaveTarget target;
+        target.server = http.base();
+        target.backupDir = dir.filePath("server/user/timelines");
+        browser.m_target = target;
+        QThread occupiedWorker;
+        browser.m_thread = &occupiedWorker;
+        const QJsonObject asset{{"id", "m3d-asset"}, {"name", "scene.glb"}, {"get_url", "/scene.glb"},
+            {"size", glb.size()}, {"content_type", "model/gltf-binary"}};
+        QVERIFY(browser.drop(asset.toVariantMap(), "v", 0, "overlap", 0));
+        QCOMPARE(browser.m_requests.size(), std::size_t{1});
+        auto requests = std::move(browser.m_requests);
+        browser.m_thread.clear();
+        nt::server::ServerClient client(http.base());
+        const auto result = requests.front().work(client);
+        QVERIFY(result.media);
+        QCOMPARE(result.media->mediaType, nt::MediaType::Model3d);
+        QVERIFY(!result.media->mediaPath.empty());
+        QCOMPARE(result.media->originalMediaPath, result.media->mediaPath);
+        QVERIFY(result.media->audioPath.empty());
+        QVERIFY(QFileInfo::exists(QString::fromStdString(result.media->mediaPath)));
+        requests.front().done(result);
+        QCOMPARE(model.timeline().clips.size(), std::size_t{1});
+        QCOMPARE(model.timeline().clips.front().mediaPath, result.media->mediaPath);
+    }
     void linkedAudioHistory_data() {
         QTest::addColumn<QString>("scenario");
         for (const auto& scenario : {"audio", "undone", "silent", "later", "later-undone", "deleted"}) {

@@ -5,6 +5,7 @@
 // session/commands.ts).
 
 #include "midi/PatternExpand.h"
+#include "midi/StepPatternTyped.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
 #include "music/MusicAssistant.h"
@@ -145,7 +146,7 @@ private slots:
         QFETCH(QString, field); QFETCH(QJsonValue, value);
         auto t = track(kDrums, 0); t.insert("type", "midi");
         auto timeline = model(sequence(QJsonArray{t}, QJsonArray{QJsonObject{{"id", kClip}, {"trackId", kDrums},
-            {"mediaType", "midi"}, {"startMs", 0}, {"durationMs", 2000}, {"pattern", nt::midi::normalizePattern()}}}));
+            {"mediaType", "midi"}, {"startMs", 0}, {"durationMs", 2000}, {"pattern", nt::midi::typed::normalizePattern({}).toJson()}}}));
         MusicJobs jobs;
         const auto before = timeline->documentObject();  // json-boundary: whole-document equality
         const auto result = run("add_pattern_rows", {{"clipId", kClip}, {"rows", QJsonArray{QJsonObject{{"pitch", 60}, {field, value}}}}}, *timeline, jobs);
@@ -155,8 +156,8 @@ private slots:
     }
     void reviewF26ClearStepRate() {
         auto t = track(kDrums, 0); t.insert("type", "midi");
-        const auto pattern = nt::midi::normalizePattern({{"rows", QJsonArray{QJsonObject{{"id", "r"}, {"assignment", QJsonObject{{"type", "note"}, {"pitch", 60}}},
-            {"steps", QJsonArray{QJsonObject{{"on", true}, {"stepRate", "1/8"}}}}}}}});
+        const auto pattern = nt::midi::typed::normalizePattern(nt::schema::StepPattern::fromJson(QJsonObject{{"rows", QJsonArray{QJsonObject{{"id", "r"}, {"assignment", QJsonObject{{"type", "note"}, {"pitch", 60}}},
+            {"steps", QJsonArray{QJsonObject{{"on", true}, {"stepRate", "1/8"}}}}}}}})).toJson();
         auto timeline = model(sequence(QJsonArray{t}, QJsonArray{QJsonObject{{"id", kClip}, {"trackId", kDrums},
             {"mediaType", "midi"}, {"startMs", 0}, {"durationMs", 2000}, {"pattern", pattern}}}));
         MusicJobs jobs;
@@ -179,7 +180,7 @@ private slots:
         QFETCH(int, busy);
         auto t = track(kDrums, 0); t.insert("type", "midi");
         auto timeline = model(sequence(QJsonArray{t}, QJsonArray{QJsonObject{{"id", kClip}, {"trackId", kDrums},
-            {"mediaType", "midi"}, {"startMs", 0}, {"durationMs", 2000}, {"pattern", nt::midi::normalizePattern()}}}));
+            {"mediaType", "midi"}, {"startMs", 0}, {"durationMs", 2000}, {"pattern", nt::midi::typed::normalizePattern({}).toJson()}}}));
         MusicJobs jobs;
         const nt::music::assistant::EditState state{busy == 0, busy == 1, busy == 2};
         const auto before = timeline->documentObject();  // json-boundary: whole-document equality
@@ -204,7 +205,7 @@ private slots:
     }
     void reviewF22UndoLabel() {
         auto t = track(kDrums, 0); t.insert("type", "midi");
-        const auto pat = nt::midi::normalizePattern();
+        const auto pat = nt::midi::typed::normalizePattern({}).toJson();
         auto timeline = model(sequence(QJsonArray{t}, QJsonArray{QJsonObject{{"id", kClip}, {"trackId", kDrums},
             {"mediaType", "midi"}, {"startMs", 0}, {"durationMs", 2000}, {"pattern", pat}}}));
         MusicJobs jobs;
@@ -214,7 +215,7 @@ private slots:
     }
     void reviewF21RebasesBeforeCommand() {
         auto t = track(kDrums, 0); t.insert("type", "midi");
-        const auto pat = nt::midi::normalizePattern();
+        const auto pat = nt::midi::typed::normalizePattern({}).toJson();
         QJsonObject clip{{"id", kClip}, {"trackId", kDrums}, {"mediaType", "midi"}, {"startMs", 0}, {"durationMs", 2000}, {"pattern", pat}};
         auto timeline = model(sequence(QJsonArray{t}, QJsonArray{clip}));
         MusicJobs jobs;

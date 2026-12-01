@@ -1106,20 +1106,17 @@ DrumSamplerProcessor::DrumSamplerProcessor(const Timeline& timeline, const Track
         }
         const bool isPatternClip = nt::audio::nodejson::isPatternClip(clip.node.get());
         double windowStart = std::max(0.0, clip.inPointMs);
+        std::optional<ExpandPatternResult> expandedPattern;
         QJsonArray clipNotes;
         if (isPatternClip) {
-            QJsonObject effectiveClip = nt::doc::clipJson(clip);  // json-boundary: applyRegionParams and expandPatternClipForPlayback take JSON
-            effectiveClip.insert(QStringLiteral("inPointMs"), windowStart);
-            effectiveClip.insert(QStringLiteral("durationMs"), clip.durationMs);
-            auto doc = nt::doc::documentJson(timeline);  // json-boundary: expandPatternClipForPlayback takes the document JSON
-            auto tempo = doc.value(u"tempo").toObject();
-            tempo.insert(QStringLiteral("bpm"), bpm);
-            if (!tempo.contains(u"offsetMs")) tempo.insert(QStringLiteral("offsetMs"), 0.0);
-            doc.insert(QStringLiteral("tempo"), tempo);
-            clipNotes = expandPatternClipForPlayback(effectiveClip, doc).value(u"notes").toArray();
+            auto effectiveClip = clip.node.get();
+            effectiveClip.inPointMs = windowStart;
+            effectiveClip.durationMs = clip.durationMs;
+            effectiveClip.setOmitted(schema::TimelineClip::Field::DurationMs, false);
+            expandedPattern = expandPatternClipForPlayback(effectiveClip, &timeline.document(), bpm);
             windowStart = 0.0;
         } else {
-            auto effectiveClip = nt::doc::clipJson(clip);  // json-boundary: applyRegionParams and expandPatternClipForPlayback take JSON
+            auto effectiveClip = nt::doc::clipJson(clip);  // json-boundary: applyRegionParams takes JSON
             effectiveClip.insert(QStringLiteral("inPointMs"), windowStart);
             effectiveClip.insert(QStringLiteral("durationMs"), clip.durationMs);
             clipNotes = applyRegionParams(effectiveClip, bpm, tempoOffsetMs).value(u"notes").toArray();
@@ -1132,35 +1129,49 @@ DrumSamplerProcessor::DrumSamplerProcessor(const Timeline& timeline, const Track
         const double loop = isPatternClip ? 0.0 : clip.node.get().loopLengthMsOr();
         const double period = std::isfinite(loop) && loop > 0.0 && loop < clip.durationMs ? loop : clip.durationMs;
 
+        auto pushNote = [&](double offset, double windowEnd, bool muted, double startTick, double durationTick,
+                            double pitchVal, double velocityVal) {
+            if (muted) return;
+            if (!std::isfinite(startTick) || startTick < 0.0 || !std::isfinite(durationTick) || durationTick <= 0.0) {
+                return;
+            }
+            const double noteStartMs = (startTick / static_cast<double>(kMidiPpq)) * msPerQuarter;
+            if (noteStartMs < windowStart || noteStartMs >= windowEnd) return;
+            const double relStartMs = offset + noteStartMs - windowStart;
+            const double start = clip.startMs + relStartMs;
+            if (start >= clip.startMs + clip.durationMs) return;
+            const int pitch = clampDoubleToInt(pitchVal, 0, 127, 60);
+            const int vel = clampDoubleToInt(velocityVal, 1, 127, 100);
+            notes_.push_back(ScheduledNote{
+                start,
+                pitch,
+                std::clamp(static_cast<float>(vel) / 127.0f, 0.0f, 1.0f),
+                clip.startMs,
+                clip.durationMs,
+                clipGain,
+                fades,
+            });
+        };
+
         for (int k = 0; k * period < clip.durationMs; ++k) {
             const double offset = static_cast<double>(k) * period;
             const double length = std::min(period, clip.durationMs - offset);
             const double windowEnd = windowStart + length;
-            for (const auto& entry : clipNotes) {
-                if (!entry.isObject()) continue;
-                const QJsonObject n = entry.toObject();
-                if (n.value(u"muted").toBool(false)) continue;
-                const double startTick = n.value(u"startTick").toDouble(-1.0);
-                const double durationTick = n.value(u"durationTick").toDouble(0.0);
-                if (!std::isfinite(startTick) || startTick < 0.0 || !std::isfinite(durationTick) || durationTick <= 0.0) {
-                    continue;
+            if (isPatternClip) {
+                if (!expandedPattern) continue;
+                for (const auto& n : expandedPattern->notes) {
+                    pushNote(offset, windowEnd, n.mutedOr(false), static_cast<double>(n.startTick),
+                             static_cast<double>(n.durationTick), static_cast<double>(n.pitch),
+                             static_cast<double>(n.velocity));
                 }
-                const double noteStartMs = (startTick / static_cast<double>(kMidiPpq)) * msPerQuarter;
-                if (noteStartMs < windowStart || noteStartMs >= windowEnd) continue;
-                const double relStartMs = offset + noteStartMs - windowStart;
-                const double start = clip.startMs + relStartMs;
-                if (start >= clip.startMs + clip.durationMs) continue;
-                const int pitch = clampDoubleToInt(n.value(u"pitch").toDouble(60.0), 0, 127, 60);
-                const int vel = clampDoubleToInt(n.value(u"velocity").toDouble(100.0), 1, 127, 100);
-                notes_.push_back(ScheduledNote{
-                    start,
-                    pitch,
-                    std::clamp(static_cast<float>(vel) / 127.0f, 0.0f, 1.0f),
-                    clip.startMs,
-                    clip.durationMs,
-                    clipGain,
-                    fades,
-                });
+            } else {
+                for (const auto& entry : clipNotes) {
+                    if (!entry.isObject()) continue;
+                    const QJsonObject n = entry.toObject();
+                    pushNote(offset, windowEnd, n.value(u"muted").toBool(false), n.value(u"startTick").toDouble(-1.0),
+                             n.value(u"durationTick").toDouble(0.0), n.value(u"pitch").toDouble(60.0),
+                             n.value(u"velocity").toDouble(100.0));
+                }
             }
         }
     }

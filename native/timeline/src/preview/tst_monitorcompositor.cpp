@@ -7,7 +7,10 @@
 #include "preview/hw/HwWindow.h"
 #include "preview/layers/SceneHooks.h"
 #include "preview/layers/LayerRegistry.h"
+#include "render3d/Render3dRegistrations.h"
+#include <QFile>
 #include <QGuiApplication>
+#include <QTemporaryDir>
 #include <QDir>
 #include <QCryptographicHash>
 #include <QJsonArray>
@@ -623,6 +626,79 @@ private slots:
         }
         QVERIFY(monitor.item->setProperty("canvasRegion", QRectF(0, 0, 1, 1)));
         QCOMPARE(monitor.frame(false), before);
+    }
+    void model3dCompositesThroughMonitorAfterRegisterMedia() {
+        auto hooks = nt::render3d::registerRender3dHooks();
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        // Minimal valid unlit green quad GLB centered at origin facing +Z.
+        const float pos[] = {-1.f, -1.f, 0.f,  1.f, -1.f, 0.f,  1.f, 1.f, 0.f,  -1.f, 1.f, 0.f};
+        const std::uint16_t idx[] = {0, 1, 2, 0, 2, 3};
+        QByteArray bin;
+        bin.append(reinterpret_cast<const char*>(pos), sizeof(pos));
+        bin.append(reinterpret_cast<const char*>(idx), sizeof(idx));
+        while (bin.size() % 4 != 0) bin.append('\0');
+        QByteArray json = R"({"asset":{"version":"2.0"},"extensionsUsed":["KHR_materials_unlit"],)"
+            R"("scenes":[{"nodes":[0]}],"scene":0,"nodes":[{"mesh":0}],)"
+            R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],)"
+            R"("materials":[{"pbrMetallicRoughness":{"baseColorFactor":[0.1,0.95,0.2,1.0]},"doubleSided":true,"extensions":{"KHR_materials_unlit":{}}}],)"
+            R"("buffers":[{"byteLength":60}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48},{"buffer":0,"byteOffset":48,"byteLength":12}],)"
+            R"("accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-1,-1,0],"max":[1,1,0]},)"
+            R"({"bufferView":1,"componentType":5123,"count":6,"type":"SCALAR"}]})";
+        while (json.size() % 4 != 0) json.append(' ');
+        const auto put32 = [](QByteArray& out, std::uint32_t v) {
+            out.append(char(v & 0xff)); out.append(char((v >> 8) & 0xff));
+            out.append(char((v >> 16) & 0xff)); out.append(char((v >> 24) & 0xff));
+        };
+        QByteArray glb;
+        const std::uint32_t total = 12u + 8u + std::uint32_t(json.size()) + 8u + std::uint32_t(bin.size());
+        put32(glb, 0x46546c67u); put32(glb, 2u); put32(glb, total);
+        put32(glb, std::uint32_t(json.size())); put32(glb, 0x4e4f534au); glb.append(json);
+        put32(glb, std::uint32_t(bin.size())); put32(glb, 0x004e4942u); glb.append(bin);
+        const QString glbPath = dir.filePath(QStringLiteral("quad.glb"));
+        QFile f(glbPath);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        QCOMPARE(f.write(glb), glb.size());
+        f.close();
+
+        const QJsonObject clipObj{
+            {"id", "m3d"}, {"trackId", "v"}, {"mediaType", "model3d"}, {"status", "generated"},
+            {"currentAssetId", "0123456789abcdef0123456789abcdef"}, {"startMs", 0}, {"durationMs", 4000},
+            {"model3dStyle", QJsonObject{
+                {"camera", QJsonObject{{"mode", "orbit"}, {"azimuthDeg", 0}, {"elevationDeg", 0}, {"fovDeg", 45}, {"zoom", 1}}},
+                {"animation", QJsonObject{{"loop", true}, {"speed", 1}}},
+                {"lighting", "studio"}, {"lightIntensity", 1}, {"background", QJsonObject{{"transparent", true}}},
+            }},
+        };
+        const auto parsed = nt::parseTimeline(QJsonObject{{"width", 320}, {"height", 180}, {"fps", 30},
+            {"durationMs", 4000}, {"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"type", "video"}, {"visible", true}}}},
+            {"clips", QJsonArray{clipObj}}});
+        QVERIFY(parsed.timeline.has_value());
+
+        Monitor monitor;
+        monitor.model.setTimeline(*parsed.timeline);
+        const int beforeEdits = monitor.item->visualEditCount();
+        nt::Clip media = parsed.timeline->clips.front();
+        media.mediaPath = glbPath.toStdString();
+        media.originalMediaPath = glbPath.toStdString();
+        monitor.model.registerMedia(media);
+        QVERIFY2(monitor.item->visualEditCount() > beforeEdits, "registerMedia did not trigger PreviewCompositor repaint");
+
+        QImage result;
+        for (int i = 0; i < 40; ++i) {
+            result = monitor.frame();
+            const QColor center = result.pixelColor(160, 90);
+            if (center.green() > 150) { break; }
+            QTest::qWait(15);
+        }
+        const QColor center = result.pixelColor(160, 90);
+        const QColor corner = result.pixelColor(4, 4);
+        QVERIFY2(center.green() > 150 && center.red() < 120,
+                 qPrintable(QStringLiteral("expected green 3D quad at center, got rgba(%1,%2,%3,%4)")
+                                .arg(center.red()).arg(center.green()).arg(center.blue()).arg(center.alpha())));
+        QVERIFY2(corner.red() < 10 && corner.green() < 10 && corner.blue() < 10,
+                 qPrintable(QStringLiteral("expected dark background at corner, got rgba(%1,%2,%3,%4)")
+                                .arg(corner.red()).arg(corner.green()).arg(corner.blue()).arg(corner.alpha())));
     }
 };
 QTEST_MAIN(MonitorCompositorTest)

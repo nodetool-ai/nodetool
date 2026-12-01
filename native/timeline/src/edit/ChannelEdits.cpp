@@ -157,12 +157,21 @@ void patchKey(schema::TrackChromaKeyEffect& e, const QString& key, const QJsonVa
 // The keys of a typed effect as the JSON form held them, except `type`: a type change keeps them in `extras`.
 using Fields = std::vector<std::pair<QString, QJsonValue>>;
 
+QJsonValue fieldValue(const schema::VstPluginRef& ref) {
+    QJsonObject obj = ref.extras;
+    if (ref.has(schema::VstPluginRef::Field::Uid)) { obj.insert(QStringLiteral("uid"), ref.uid); }
+    if (ref.has(schema::VstPluginRef::Field::Name)) { obj.insert(QStringLiteral("name"), ref.name); }
+    if (ref.has(schema::VstPluginRef::Field::Vendor)) { obj.insert(QStringLiteral("vendor"), ref.vendor); }
+    if (ref.has(schema::VstPluginRef::Field::Path)) { obj.insert(QStringLiteral("path"), ref.path); }
+    if (ref.format.has_value()) { obj.insert(QStringLiteral("format"), schema::toJsonString(*ref.format)); }
+    return obj;
+}
+
 template <typename V>
 QJsonValue fieldValue(const V& value) {
     if constexpr (std::is_enum_v<V>) { return schema::toJsonString(value); }
     else if constexpr (std::is_same_v<V, QJsonValue>) { return value; }
     else if constexpr (requires { value.get(); }) { return fieldValue(value.get()); }
-    else if constexpr (requires { value.toJson(); }) { return value.toJson(); }
     else { return QJsonValue(value); }
 }
 
@@ -203,18 +212,55 @@ Fields fieldsOf(const schema::TrackChromaKeyEffect& e) {
 #undef NT_O
 #undef NT_BASE
 
+template <typename T>
+T emptyTypedEffect(const QString& type) {
+    T out;
+    out.omittedFields_.set();
+    out.type = type;
+    out.setOmitted(T::Field::Type, false);
+    return out;
+}
+
+TrackEffect emptyEffectForType(const QJsonValue& typeValue) {
+    if (typeValue.isString()) {
+        const QString type = typeValue.toString();
+        if (type == u"gain") { return emptyTypedEffect<schema::TrackGainEffect>(type); }
+        if (type == u"eq3") { return emptyTypedEffect<schema::TrackEq3Effect>(type); }
+        if (type == u"filter") { return emptyTypedEffect<schema::TrackFilterEffect>(type); }
+        if (type == u"compressor") { return emptyTypedEffect<schema::TrackCompressorEffect>(type); }
+        if (type == u"fable") { return emptyTypedEffect<schema::TrackFableEffect>(type); }
+        if (type == u"vst") { return emptyTypedEffect<schema::TrackVstEffect>(type); }
+        if (type == u"colorCorrection") { return emptyTypedEffect<schema::TrackColorCorrectionEffect>(type); }
+        if (type == u"videoBlur") { return emptyTypedEffect<schema::TrackVideoBlurEffect>(type); }
+        if (type == u"sharpen") { return emptyTypedEffect<schema::TrackSharpenEffect>(type); }
+        if (type == u"vignette") { return emptyTypedEffect<schema::TrackVignetteEffect>(type); }
+        if (type == u"chromaKey") { return emptyTypedEffect<schema::TrackChromaKeyEffect>(type); }
+    }
+    QJsonObject object;
+    if (!typeValue.isUndefined()) { object.insert(QStringLiteral("type"), typeValue); }
+    return QJsonValue(object);
+}
+
 // `effect.insert(key, value)` on a typed effect. A new `type` makes a new effect of that type. The keys of the
 // old effect stay on it: a key that the new type has is typed, any other is in `extras`.
 void applyKey(TrackEffect& effect, const QString& key, const QJsonValue& value) {
     if (auto* untyped = std::get_if<QJsonValue>(&effect)) {
         auto object = untyped->toObject();
-        object.insert(key, value);
-        effect = schema::fromJson_TrackEffect(object);
+        if (key != u"type") {
+            object.insert(key, value);
+            *untyped = object;
+            return;
+        }
+        auto next = emptyEffectForType(value);
+        for (auto it = object.constBegin(); it != object.constEnd(); ++it) {
+            if (it.key() != u"type") { applyKey(next, it.key(), it.value()); }
+        }
+        effect = std::move(next);
         return;
     }
     if (key == u"type") {
         if (effectKeyValue(effect, key) == value) { return; }
-        auto next = schema::fromJson_TrackEffect(QJsonObject{{"type", value}});  // json-boundary: a new effect of the payload type
+        auto next = emptyEffectForType(value);
         const auto old = std::visit(
             [](const auto& item) -> Fields {
                 if constexpr (std::is_same_v<std::decay_t<decltype(item)>, QJsonValue>) { return {}; }

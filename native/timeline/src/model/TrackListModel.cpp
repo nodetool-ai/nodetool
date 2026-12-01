@@ -1,4 +1,5 @@
 #include "model/TrackListModel.h"
+#include "audio/NodeJson.h"
 
 #include <algorithm>
 #include <QJsonArray>
@@ -16,6 +17,30 @@ QString trackTypeName(nt::TrackType type) {
     case nt::TrackType::Chord: return QStringLiteral("chord");
     }
     return QStringLiteral("video");
+}
+
+QString trackInstrumentLabel(nt::TrackType type, const nt::schema::TimelineTrack& node) {
+    if (type != nt::TrackType::Midi) { return {}; }
+    const QString instType = nt::audio::nodejson::instrumentType(node);
+    if (instType == u"vst") {
+        QString pluginName;
+        if (!node.instrument) {
+            pluginName = node.extras.value(u"instrument").toObject().value(u"plugin").toObject().value(u"name").toString();
+        } else if (const auto* vst = std::get_if<nt::schema::VstMidiInstrument>(&node.instrument->get())) {
+            pluginName = vst->plugin ? vst->plugin->get().nameOr()
+                                     : vst->extras.value(u"plugin").toObject().value(u"name").toString();
+        } else if (const auto* raw = std::get_if<QJsonValue>(&node.instrument->get())) {
+            pluginName = raw->toObject().value(u"plugin").toObject().value(u"name").toString();
+        }
+        return pluginName.isEmpty() ? QStringLiteral("VST3 Instrument") : pluginName;
+    }
+    const QString effective = instType.isEmpty() ? QStringLiteral("subtractive") : instType;
+    if (effective == u"subtractive") { return QStringLiteral("Synth"); }
+    if (effective == u"wavetable") { return QStringLiteral("WT-1 Wavetable"); }
+    if (effective == u"bass") { return QStringLiteral("BL-1 Bass"); }
+    if (effective == u"drum") { return QStringLiteral("DR-1 Drums"); }
+    if (effective == u"sampler") { return QStringLiteral("Sampler"); }
+    return QStringLiteral("Instrument");
 }
 
 }  // namespace
@@ -99,7 +124,8 @@ bool TrackListModel::refresh(const nt::Timeline* timeline, const ChangeSet& chan
         QList<int> roles;
         if (fields.contains(QStringLiteral("id"))) roles.append(TrackIdRole);
         if (fields.contains(QStringLiteral("name"))) roles.append(NameRole);
-        if (fields.contains(QStringLiteral("type"))) { roles.append(TypeRole); roles.append(TypedIndexRole); }
+        if (fields.contains(QStringLiteral("type"))) { roles.append(TypeRole); roles.append(TypedIndexRole); roles.append(InstrumentLabelRole); }
+        if (fields.contains(QStringLiteral("instrument"))) roles.append(InstrumentLabelRole);
         if (fields.contains(QStringLiteral("index"))) roles.append(IndexRole);
         if (fields.contains(QStringLiteral("visible"))) roles.append(VisibleRole);
         if (fields.contains(QStringLiteral("locked"))) roles.append(LockedRole);
@@ -166,6 +192,7 @@ QVariant TrackListModel::data(const QModelIndex& index, int role) const {
     case AutomationModeRole: return node.automationModeOr(QStringLiteral("read"));
     case HasAutomationRole: return node.automation && !node.automation->empty();
     case MusicRoleRole: return node.musicRoleOr();
+    case InstrumentLabelRole: return trackInstrumentLabel(t.type, node);
     case TypedIndexRole: return m_typedIndex[static_cast<size_t>(index.row())];
     default: return {};
     }
@@ -179,6 +206,6 @@ QHash<int, QByteArray> TrackListModel::roleNames() const {
         {TypedIndexRole, "typedIndex"},
         {ColorRole, "trackColor"}, {VolumeRole, "volume"}, {PanRole, "pan"},
         {AutomationModeRole, "automationMode"}, {HasAutomationRole, "hasAutomation"},
-        {MusicRoleRole, "musicRole"},
+        {MusicRoleRole, "musicRole"}, {InstrumentLabelRole, "instrumentLabel"},
     };
 }

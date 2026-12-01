@@ -33,121 +33,103 @@ Rectangle {
             icon: "deleteOutline"
         }
     ]
-    readonly property var laneEntries: [
-        {
-            id: "newController",
-            label: qsTr("New Controller Lane"),
-            enabled: editable,
-            submenu: [
-                {
-                    id: "cc:7",
-                    label: qsTr("Volume")
-                },
-                {
-                    id: "cc:1",
-                    label: qsTr("Modulation")
-                },
-                {
-                    id: "cc:10",
-                    label: qsTr("Pan")
-                },
-                {
-                    id: "cc:11",
-                    label: qsTr("Expression")
-                },
-                {
-                    id: "cc:64",
-                    label: qsTr("Sustain")
-                },
-                {
-                    id: "pitchBend",
-                    label: qsTr("Pitch Bend")
-                },
-                {
-                    id: "channelPressure",
-                    label: qsTr("Channel Pressure")
-                },
-                {
-                    id: "otherCc",
-                    label: qsTr("Other CC...")
-                }
-            ]
-        },
-        {
-            id: "newNote",
-            label: qsTr("New Note Lane"),
-            enabled: editable
-        },
-        {
-            id: "deleteLane",
-            label: qsTr("Delete Lane"),
-            enabled: editable && panel.laneSet === "automatic" && !!panel.selectedLane
-        }
-    ]
-    readonly property var editEntries: [
-        {
-            id: "undo",
-            label: qsTr("Undo"),
-            enabled: !panel.gestureActive && !!panel.undoStack && panel.undoStack.canUndo
-        },
-        {
-            id: "redo",
-            label: qsTr("Redo"),
-            enabled: !panel.gestureActive && !!panel.undoStack && panel.undoStack.canRedo
-        },
-        {
-            separator: true
-        },
-        {
-            id: "delete",
-            label: qsTr("Delete"),
-            enabled: editable && selected
-        },
-        {
-            id: "selectAll",
-            label: qsTr("Select All"),
-            enabled: !panel.gestureActive
-        },
-        {
-            id: "deselectAll",
-            label: qsTr("Deselect All"),
-            enabled: !panel.gestureActive
-        }
-    ]
-    readonly property var functionEntries: [
-        {
-            id: "scale",
-            label: qsTr("Scale Values"),
-            enabled: editable && selected
-        },
-        {
-            id: "set",
-            label: qsTr("Set to Value"),
-            enabled: editable && selected
-        },
-        {
-            id: "thin",
-            label: qsTr("Thin Out"),
-            enabled: editable && selected
-        }
-    ]
-    readonly property var viewEntries: [
-        {
-            id: "inspector",
-            label: qsTr("Lane Inspector"),
-            checked: panel.inspectorVisible
-        },
-        {
-            id: "catch",
-            label: qsTr("Catch Playhead"),
-            checked: panel.catchOn
-        },
-        {
-            id: "link",
-            label: qsTr("Link"),
-            checked: panel.linkOn
-        }
-    ]
+    function buildLaneEntries() {
+        return [
+            {
+                id: "newController",
+                label: qsTr("New Controller Lane"),
+                enabled: editable,
+                submenu: [
+                    { id: "cc:7", label: qsTr("Volume") },
+                    { id: "cc:1", label: qsTr("Modulation") },
+                    { id: "cc:10", label: qsTr("Pan") },
+                    { id: "cc:11", label: qsTr("Expression") },
+                    { id: "cc:64", label: qsTr("Sustain") },
+                    { id: "pitchBend", label: qsTr("Pitch Bend") },
+                    { id: "channelPressure", label: qsTr("Channel Pressure") },
+                    { id: "otherCc", label: qsTr("Other CC...") }
+                ]
+            },
+            {
+                id: "newNote",
+                label: qsTr("New Note Lane"),
+                enabled: editable
+            },
+            {
+                id: "deleteLane",
+                label: qsTr("Delete Lane"),
+                enabled: editable && panel.laneSet === "automatic" && !!panel.selectedLane
+            }
+        ];
+    }
+    function buildEditEntries() {
+        return [
+            {
+                id: "undo",
+                label: qsTr("Undo"),
+                enabled: !panel.gestureActive && !!panel.undoStack && panel.undoStack.canUndo
+            },
+            {
+                id: "redo",
+                label: qsTr("Redo"),
+                enabled: !panel.gestureActive && !!panel.undoStack && panel.undoStack.canRedo
+            },
+            { separator: true },
+            {
+                id: "delete",
+                label: qsTr("Delete"),
+                enabled: editable && selected
+            },
+            {
+                id: "selectAll",
+                label: qsTr("Select All"),
+                enabled: !panel.gestureActive
+            },
+            {
+                id: "deselectAll",
+                label: qsTr("Deselect All"),
+                enabled: !panel.gestureActive
+            }
+        ];
+    }
+    function buildFunctionEntries() {
+        return [
+            {
+                id: "scale",
+                label: qsTr("Scale Values"),
+                enabled: editable && selected
+            },
+            {
+                id: "set",
+                label: qsTr("Set to Value"),
+                enabled: editable && selected
+            },
+            {
+                id: "thin",
+                label: qsTr("Thin Out"),
+                enabled: editable && selected
+            }
+        ];
+    }
+    function buildViewEntries() {
+        return [
+            {
+                id: "inspector",
+                label: qsTr("Lane Inspector"),
+                checked: panel.inspectorVisible
+            },
+            {
+                id: "catch",
+                label: qsTr("Catch Playhead"),
+                checked: panel.catchOn
+            },
+            {
+                id: "link",
+                label: qsTr("Link"),
+                checked: panel.linkOn
+            }
+        ];
+    }
     function toolEntries(current) {
         return tools.map(entry => ({
                     id: entry.tool,
@@ -173,7 +155,7 @@ Rectangle {
                 menu: laneMenu
                 Ui.ContextMenu {
                     id: laneMenu
-                    entries: root.laneEntries
+                    entries: visible ? root.buildLaneEntries() : []
                     onEntryTriggered: id => root.panel.runAction(id)
                 }
             }
@@ -182,7 +164,7 @@ Rectangle {
                 menu: editMenu
                 Ui.ContextMenu {
                     id: editMenu
-                    entries: root.editEntries
+                    entries: visible ? root.buildEditEntries() : []
                     onEntryTriggered: id => root.panel.runAction(id)
                 }
             }
@@ -191,7 +173,7 @@ Rectangle {
                 menu: functionsMenu
                 Ui.ContextMenu {
                     id: functionsMenu
-                    entries: root.functionEntries
+                    entries: visible ? root.buildFunctionEntries() : []
                     onEntryTriggered: id => root.panel.runAction(id)
                 }
             }
@@ -200,7 +182,7 @@ Rectangle {
                 menu: viewMenu
                 Ui.ContextMenu {
                     id: viewMenu
-                    entries: root.viewEntries
+                    entries: visible ? root.buildViewEntries() : []
                     onEntryTriggered: id => root.panel.runAction(id)
                 }
             }

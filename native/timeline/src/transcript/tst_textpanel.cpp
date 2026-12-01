@@ -6,6 +6,7 @@
 #include "wiring/WiringFixture.h"
 #include "platform/SanitizerBuild.h"
 #include <QElapsedTimer>
+#include <QSettings>
 #include <QSignalSpy>
 #include <QUndoStack>
 
@@ -13,6 +14,9 @@ using nt::targeting::TrackTargeting;
 
 class TestTextPanel : public WiringFixture {
     Q_OBJECT
+    QTemporaryDir m_isolatedSettings;
+    QByteArray m_savedPreferences;
+    bool m_hadPreferences = false;
     static QJsonObject word(const QString& text, double start, double end) {
         return {{"word", text}, {"startMs", start}, {"endMs", end}};
     }
@@ -31,16 +35,28 @@ class TestTextPanel : public WiringFixture {
                 QJsonObject{{"id", "shot"}, {"trackId", "v"}, {"name", "Shot"}, {"mediaType", "image"}, {"startMs", 10000}, {"durationMs", 1000}},
                 QJsonObject{{"id", "music"}, {"trackId", "m"}, {"name", "Music"}, {"mediaType", "audio"}, {"startMs", 10000}, {"durationMs", 1000}}}}};
     }
-    void load(const QJsonObject& raw) {
+    bool load(const QJsonObject& raw) {
         auto parsed = nt::parseTimelineJson(QJsonDocument(raw).toJson());
-        QVERIFY(parsed.timeline);
+        if (!parsed.timeline) {
+            QTest::qFail("Failed to parse timeline document.", __FILE__, __LINE__);
+            return false;
+        }
         model.setTimeline(std::move(*parsed.timeline));
         clock.setDurationMs(raw.value("durationMs").toDouble());
         clock.seek(0);
         settle();
-        panelItem()->setProperty("tab", "transcript");
+        auto* panel = panelItem();
+        if (!panel) {
+            QTest::qFail("The Text panel item is missing.", __FILE__, __LINE__);
+            return false;
+        }
+        panel->setProperty("tab", "transcript");
         settle();
-        QVERIFY2(panelItem()->isVisible(), "The Text panel is not the active tab of its group.");
+        if (!panel->isVisible()) {
+            QTest::qFail("The Text panel is not the active tab of its group.", __FILE__, __LINE__);
+            return false;
+        }
+        return true;
     }
     void settle() {
         QCoreApplication::processEvents();
@@ -48,9 +64,15 @@ class TestTextPanel : public WiringFixture {
         QCoreApplication::processEvents();
     }
     QQuickItem* panelItem() const { return item("timelineTextPanel"); }
-    TranscriptSession* session() const { return panelItem()->findChild<TranscriptSession*>(); }
+    TranscriptSession* session() const {
+        auto* panel = panelItem();
+        return panel ? panel->findChild<TranscriptSession*>() : nullptr;
+    }
     TranscriptWords* wordsOf(int word) const {
-        const int row = session()->paragraphOfWord(word);
+        auto* s = session();
+        if (!s) { return nullptr; }
+        const int row = s->paragraphOfWord(word);
+        if (row < 0) { return nullptr; }
         auto* paragraph = item("transcriptParagraph_" + QString::number(row));
         return paragraph ? paragraph->findChild<TranscriptWords*>() : nullptr;
     }
@@ -95,8 +117,23 @@ class TestTextPanel : public WiringFixture {
     }
 private slots:
     // As main() does. A font added after the UI has text garbles that text (see loadTimelineFonts).
-    void initTestCase() { nt::render2d::loadTimelineFonts(); }
-    void init() { open(300); }
+    void initTestCase() {
+        QVERIFY(m_isolatedSettings.isValid());
+        m_hadPreferences = qEnvironmentVariableIsSet("NODETOOL_TIMELINE_PREFERENCES");
+        m_savedPreferences = qgetenv("NODETOOL_TIMELINE_PREFERENCES");
+        qputenv("NODETOOL_TIMELINE_PREFERENCES", QFile::encodeName(m_isolatedSettings.filePath("preferences.ini")));
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_isolatedSettings.path());
+        nt::render2d::loadTimelineFonts();
+    }
+    void cleanupTestCase() {
+        if (m_hadPreferences) { qputenv("NODETOOL_TIMELINE_PREFERENCES", m_savedPreferences); }
+        else { qunsetenv("NODETOOL_TIMELINE_PREFERENCES"); }
+    }
+    void init() {
+        QFile::remove(m_isolatedSettings.filePath("preferences.ini"));
+        open(300);
+    }
     void cleanup() { view.reset(); }
 
     void panelIsADockTabWithTwoTabs() {
@@ -128,7 +165,7 @@ private slots:
         clips[0] = ana;
         clips[1] = ben;
         raw.insert("clips", clips);
-        load(raw);
+        if (!load(raw)) { return; }
         QVERIFY(state->property("message").toString().contains("“Ana”"));
         QCOMPARE(state->property("actionText").toString(), QString("Transcribe clip"));
         shot("next-step-transcribe");
@@ -145,13 +182,13 @@ private slots:
         clips[0] = ana;
         clips.removeAt(1);
         raw.insert("clips", clips);
-        load(raw);
+        if (!load(raw)) { return; }
         QVERIFY(state->property("message").toString().contains("reversed"));
         click("textTab_captions");
         QVERIFY(!item("captionsEmptyState")->isVisible());
     }
     void clickSelectsAWordAndShiftClickExtends() {
-        load(document());
+        if (!load(document())) { return; }
         QVERIFY(!item("transcriptNextStep")->isVisible());
         auto* s = session();
         QCOMPARE(s->wordCount(), 9);
@@ -181,7 +218,7 @@ private slots:
         QCOMPARE(viewState->rangeInMs(), 400.0);
     }
     void arrowKeysMoveAndExtendTheSelection() {
-        load(document());
+        if (!load(document())) { return; }
         auto* s = session();
         clickWord(1);
         QTest::keyClick(view.get(), Qt::Key_Right);
@@ -194,7 +231,7 @@ private slots:
         QCOMPARE(gestures()->viewState()->rangeInMs(), -1.0);
     }
     void deleteLiftsWithOneUndoEntry() {
-        load(document());
+        if (!load(document())) { return; }
         clickWord(1);
         clickWord(2, Qt::ShiftModifier);
         const auto before = model.undoStack()->count();
@@ -214,7 +251,7 @@ private slots:
     }
     void shiftDeleteAndBackspaceExtractWithOneUndoEntry() {
         for (const auto& key : {std::pair{Qt::Key_Delete, Qt::ShiftModifier}, std::pair{Qt::Key_Backspace, Qt::NoModifier}}) {
-            load(document());
+            if (!load(document())) { return; }
             clickWord(1);
             clickWord(2, Qt::ShiftModifier);
             const auto before = model.undoStack()->count();
@@ -233,7 +270,7 @@ private slots:
         }
     }
     void buttonsLiftAndExtract() {
-        load(document());
+        if (!load(document())) { return; }
         QVERIFY(!item("transcriptLift")->isEnabled());
         clickWord(0);
         QVERIFY(item("transcriptLift")->isEnabled());
@@ -251,7 +288,7 @@ private slots:
         auto& targets = TrackTargeting::current();
         targets.setTrackTargeted("m", false);
         targets.setTrackSyncLocked("m", false);
-        load(document());
+        if (!load(document())) { return; }
         clickWord(0);
         QTest::keyClick(view.get(), Qt::Key_Backspace);
         settle();
@@ -267,7 +304,7 @@ private slots:
             tracks[i] = t;
         }
         raw.insert("tracks", tracks);
-        load(raw);
+        if (!load(raw)) { return; }
         clickWord(1);
         const auto in = gestures()->viewState()->rangeInMs();
         QTest::keyClick(view.get(), Qt::Key_Delete);
@@ -281,7 +318,7 @@ private slots:
         QCOMPARE(gestures()->viewState()->rangeInMs(), in);
     }
     void searchFindsJumpsAndSteps() {
-        load(document());
+        if (!load(document())) { return; }
         auto* s = session();
         auto* field = item("transcriptSearch");
         typeInto(field, "find");
@@ -309,7 +346,7 @@ private slots:
         QVERIFY(!item("transcriptNextMatch")->isEnabled());
     }
     void currentWordFollowsThePlayheadWithoutModelWork() {
-        load(document());
+        if (!load(document())) { return; }
         auto* s = session();
         QSignalSpy paragraphsData(s->paragraphs(), &QAbstractItemModel::dataChanged);
         QSignalSpy paragraphsReset(s->paragraphs(), &QAbstractItemModel::modelReset);
@@ -319,6 +356,7 @@ private slots:
         QVERIFY(mark);
         QVERIFY(!mark->isVisible());
         auto* first = wordsOf(0);
+        QVERIFY(first);
         const int paints = first->paintCount();
         clock.seek(1600);
         QCoreApplication::processEvents();
@@ -356,12 +394,14 @@ private slots:
         clips.append(QJsonObject{{"id", "long"}, {"trackId", "a"}, {"name", "Long"}, {"mediaType", "audio"}, {"startMs", 0}, {"durationMs", 400000}, {"inPointMs", 0}, {"outPointMs", 400000}, {"caption", QJsonObject{{"words", words}}}});
         raw.insert("clips", clips);
         raw.insert("durationMs", 400000);
-        load(raw);
+        if (!load(raw)) { return; }
         clock.seek(300000);
         QCoreApplication::processEvents();
         QTest::qWait(30);
         auto* mark = item("transcriptCurrentWord");
         auto* list = item("transcriptParagraphs");
+        QVERIFY(mark);
+        QVERIFY(list);
         QVERIFY(mark->isVisible());
         const auto y = mark->mapToItem(list, {0, 0}).y();
         QVERIFY2(y >= 0 && y + mark->height() <= list->height() + 1, qPrintable(QString::number(y)));
@@ -374,7 +414,7 @@ private slots:
         auto raw = document();
         raw.insert("clips", QJsonArray{QJsonObject{{"id", "long"}, {"trackId", "a"}, {"name", "Long"}, {"mediaType", "audio"}, {"startMs", 0}, {"durationMs", 4000000}, {"inPointMs", 0}, {"outPointMs", 4000000}, {"caption", QJsonObject{{"words", words}}}}});
         raw.insert("durationMs", 4000000);
-        load(raw);
+        if (!load(raw)) { return; }
         QElapsedTimer timer;
         auto* list = qobject_cast<QQuickItem*>(item("transcriptParagraphs"));
         QVERIFY(list);
@@ -426,7 +466,7 @@ private slots:
         auto raw = document();
         raw.insert("clips", QJsonArray{QJsonObject{{"id", "long"}, {"trackId", "a"}, {"name", "Long"}, {"mediaType", "audio"}, {"startMs", 0}, {"durationMs", 4000000}, {"inPointMs", 0}, {"outPointMs", 4000000}, {"caption", QJsonObject{{"words", words}}}}});
         raw.insert("durationMs", 4000000);
-        load(raw);
+        if (!load(raw)) { return; }
         click("textTab_captions");
         settle();
         QCOMPARE(session()->cueCount(), 2000);
@@ -445,18 +485,20 @@ private slots:
         QVERIFY2(frames[frames.size() * 95 / 100] < 8000, qPrintable(QString::number(frames[frames.size() * 95 / 100])));
     }
     void aWordChangeKeepsTheListWhereItWas() {
-        load(document());
+        if (!load(document())) { return; }
         auto* s = session();
         // Correcting a word updates its paragraph in place and keeps the delegates.
         auto* first = wordsOf(0);
+        QVERIFY(first);
         QVERIFY(model.applyEdit("assist.correctTranscript", {{"clipId", "ana"}, {"wordIndex", 1}, {"text", "TWO"}}));
         settle();
+        QVERIFY(s->words().size() > 1);
         QCOMPARE(s->words()[1].text, QString("TWO"));
         QCOMPARE(wordsOf(0), first);
         QCOMPARE(first->property("text").toString(), QString("one TWO three four"));
     }
     void captionRowsEditTextAndTimesWithOneUndoEntryEach() {
-        load(document());
+        if (!load(document())) { return; }
         click("textTab_captions");
         settle();
         QVERIFY(item("captionsTab")->isVisible());
@@ -508,7 +550,7 @@ private slots:
         QCOMPARE(childNamed("captionRow_0", "captionText")->property("text").toString(), QString("one two three four"));
     }
     void captionRowsSplitMergeDeleteAndAdd() {
-        load(document());
+        if (!load(document())) { return; }
         click("textTab_captions");
         settle();
         auto* undo = model.undoStack();
@@ -580,7 +622,7 @@ private slots:
         auto clips = raw.value("clips").toArray();
         for (int i : {0, 1}) { auto c = clips[i].toObject(); c.remove("caption"); clips[i] = c; }
         raw.insert("clips", clips);
-        load(raw);
+        if (!load(raw)) { return; }
         click("textTab_captions");
         settle();
         QVERIFY(item("captionsEmptyState")->isVisible());
@@ -600,7 +642,7 @@ private slots:
         c.insert("locked", true);
         clips[0] = c;
         raw.insert("clips", clips);
-        load(raw);
+        if (!load(raw)) { return; }
         click("textTab_captions");
         settle();
         QVERIFY(!childNamed("captionRow_0", "captionText")->isEnabled());
@@ -612,7 +654,7 @@ private slots:
         QVERIFY(item("captionDelete")->isEnabled());
     }
     void currentCaptionIsMarkedWithoutModelWork() {
-        load(document());
+        if (!load(document())) { return; }
         click("textTab_captions");
         settle();
         QSignalSpy cuesData(session()->cues(), &QAbstractItemModel::dataChanged);
@@ -631,7 +673,7 @@ private slots:
     // draws it with the wrong glyphs, all over the editor.
     void drawingACaptionAddsNoFont() {
         QSignalSpy changed(qApp, &QGuiApplication::fontDatabaseChanged);
-        load(document());
+        if (!load(document())) { return; }
         clock.seek(1500);
         settle();
         QImage grabbed = view->grabWindow();
@@ -641,6 +683,7 @@ private slots:
     void panelActionRevealsTheTab() {
         QVERIFY(gestures()->runAction("panelText"));
         settle();
+        QVERIFY(panelItem());
         QVERIFY(panelItem()->isVisible());
     }
     // A long word that wraps, and text that is not Latin, still map clicks to words.
@@ -648,7 +691,7 @@ private slots:
         auto raw = document();
         const QJsonArray words{word(QString(200, 'x'), 0, 500), word("次の", 500, 900), word("كلمة", 900, 1300)};
         raw.insert("clips", QJsonArray{QJsonObject{{"id", "w"}, {"trackId", "a"}, {"name", "W"}, {"mediaType", "audio"}, {"startMs", 0}, {"durationMs", 3000}, {"inPointMs", 0}, {"outPointMs", 3000}, {"caption", QJsonObject{{"words", words}}}}});
-        load(raw);
+        if (!load(raw)) { return; }
         auto* items = wordsOf(0);
         QVERIFY(items);
         for (int i = 0; i < 3; ++i) {

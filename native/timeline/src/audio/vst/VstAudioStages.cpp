@@ -267,16 +267,23 @@ MidiTrackStream buildStream(const Timeline& timeline, const std::string& trackId
             envelopes->push_back(env);
         }
         const bool isPatternClip = nodejson::isPatternClip(clip.node.get());
-        const QJsonObject expandedPattern =
-            isPatternClip ? nt::midi::expandPatternClipForPlayback(nt::doc::clipJson(clip), nt::doc::documentJson(timeline))  // json-boundary: expandPatternClipForPlayback takes JSON
-                          : QJsonObject{};
+        const auto expandedPattern =
+            isPatternClip ? nt::midi::expandPatternClipForPlayback(clip.node.get(), &timeline.document())
+                          : std::optional<nt::midi::ExpandPatternResult>{};
         const double windowStart = isPatternClip ? 0.0 : std::max(0.0, clip.inPointMs);
         const auto projected = isPatternClip ? QJsonObject{} : nt::midi::applyRegionParams(nt::doc::clipJson(clip), bpm,  // json-boundary: applyRegionParams takes JSON
             nt::doc::tempoOffsetMs(timeline.document()));
-        const QJsonArray notes = isPatternClip ? expandedPattern.value(u"notes").toArray()
-                                               : projected.value(u"notes").toArray();
-        const QJsonArray controllers = isPatternClip ? expandedPattern.value(u"controllers").toArray()
-                                                     : projected.value(u"controllers").toArray();
+        QJsonArray notes;
+        QJsonArray controllers;
+        if (isPatternClip) {
+            if (expandedPattern) {
+                for (const auto& n : expandedPattern->notes) notes.append(n.toJson());
+                for (const auto& c : expandedPattern->controllers) controllers.append(c.toJson());
+            }
+        } else {
+            notes = projected.value(u"notes").toArray();
+            controllers = projected.value(u"controllers").toArray();
+        }
         const double loop = isPatternClip ? 0.0 : clip.node.get().loopLengthMsOr();
         const double period = std::isfinite(loop) && loop > 0 && loop < clip.durationMs ? loop : clip.durationMs;
         for (int k = 0; k * period < clip.durationMs; ++k) {
@@ -1364,15 +1371,14 @@ std::vector<VstNoteEvent> extractMidiNoteEvents(const QJsonObject& clipRaw, doub
     double windowStart = std::max(0.0, inPointMs);
     QJsonArray notes;
     if (isPatternClip) {
-        QJsonObject effectiveClip = clipRaw;
-        effectiveClip.insert(QStringLiteral("inPointMs"), windowStart);
-        effectiveClip.insert(QStringLiteral("durationMs"), durationMs);
-        auto doc = document;
-        auto tempo = doc.value(u"tempo").toObject();
-        tempo.insert(QStringLiteral("bpm"), bpm);
-        if (!tempo.contains(u"offsetMs")) tempo.insert(QStringLiteral("offsetMs"), 0.0);
-        doc.insert(QStringLiteral("tempo"), tempo);
-        notes = nt::midi::expandPatternClipForPlayback(effectiveClip, doc).value(u"notes").toArray();
+        auto effectiveClip = schema::TimelineClip::fromJson(clipRaw);
+        effectiveClip.inPointMs = windowStart;
+        effectiveClip.durationMs = durationMs;
+        effectiveClip.setOmitted(schema::TimelineClip::Field::DurationMs, false);
+        const auto doc = schema::Document::fromJson(document);
+        if (const auto expanded = nt::midi::expandPatternClipForPlayback(effectiveClip, &doc, bpm)) {
+            for (const auto& n : expanded->notes) notes.append(n.toJson());
+        }
         windowStart = 0.0;
     } else {
         auto effectiveClip = clipRaw;
@@ -1412,6 +1418,72 @@ std::vector<VstNoteEvent> extractMidiNoteEvents(const QJsonObject& clipRaw, doub
         return a.startFrame != b.startFrame ? a.startFrame < b.startFrame : a.pitch < b.pitch;
     });
     return events;
+}
+
+std::vector<VstNoteEvent> extractMidiNoteEvents(const schema::TimelineClip& clip, double bpm,
+                                                double sampleRate, double inPointMs, double durationMs,
+                                                const schema::Document* document) {
+    std::vector<VstNoteEvent> events;
+    if (!std::isfinite(bpm) || bpm <= 0.0 || !std::isfinite(sampleRate) || sampleRate <= 0.0 || durationMs <= 0.0) {
+        return events;
+    }
+    const double msPerQuarter = 60000.0 / bpm;
+    const bool isPatternClip = clip.pattern().has_value() || clip.extras.value(u"pattern").isObject();
+    double windowStart = std::max(0.0, inPointMs);
+    const auto collectTyped = [&](const auto& typedNotes, double loopMs) {
+        const double period = std::isfinite(loopMs) && loopMs > 0 && loopMs < durationMs ? loopMs : durationMs;
+        for (int k = 0; k * period < durationMs; ++k) {
+            const double offset = k * period;
+            const double length = std::min(period, durationMs - offset);
+            const double windowEnd = windowStart + length;
+            for (const auto& n : typedNotes) {
+                if (n.mutedOr()) continue;
+                const double startTick = static_cast<double>(n.startTick);
+                const double durationTick = static_cast<double>(n.durationTick);
+                if (!std::isfinite(startTick) || startTick < 0.0 || !std::isfinite(durationTick) || durationTick <= 0.0) {
+                    continue;
+                }
+                const double noteStartMs = (startTick / kMidiPpq) * msPerQuarter;
+                if (noteStartMs < windowStart || noteStartMs >= windowEnd) continue;
+                const double noteEndMs = noteStartMs + (durationTick / kMidiPpq) * msPerQuarter;
+                const double relStartMs = offset + noteStartMs - windowStart;
+                const double relEndMs = std::max(relStartMs, std::min(offset + length, offset + noteEndMs - windowStart));
+                const auto startFrame = std::max<std::int64_t>(0, std::llround(relStartMs * sampleRate / 1000.0));
+                const auto gateOffFrame = std::max<std::int64_t>(startFrame + 1, std::llround(relEndMs * sampleRate / 1000.0));
+                const int pitch = std::clamp(static_cast<int>(n.pitch), 0, 127);
+                const int velocity = std::clamp(static_cast<int>(n.velocity), 1, 127);
+                events.push_back(VstNoteEvent{pitch, velocity, startFrame, gateOffFrame});
+            }
+        }
+        std::sort(events.begin(), events.end(), [](const VstNoteEvent& a, const VstNoteEvent& b) {
+            return a.startFrame != b.startFrame ? a.startFrame < b.startFrame : a.pitch < b.pitch;
+        });
+    };
+    if (isPatternClip) {
+        auto effectiveClip = clip;
+        effectiveClip.inPointMs = windowStart;
+        effectiveClip.durationMs = durationMs;
+        effectiveClip.setOmitted(schema::TimelineClip::Field::DurationMs, false);
+        windowStart = 0.0;
+        if (const auto expanded = nt::midi::expandPatternClipForPlayback(effectiveClip, document, bpm)) {
+            collectTyped(expanded->notes, 0.0);
+        }
+        return events;
+    }
+    const double quantizeStrength = clip.quantize() ? clip.quantize()->get().strengthOr(0.0) : 0.0;
+    const bool hasRegionParams =
+        clip.transposeOr(0) != 0 || clip.velocityOffsetOr(0) != 0 || quantizeStrength > 0.0;
+    if (!hasRegionParams) {
+        if (clip.notes) {
+            collectTyped(*clip.notes, clip.loopLengthMsOr());
+        }
+        return events;
+    }
+    QJsonObject docTempo;
+    if (document) {
+        docTempo.insert(QStringLiteral("tempo"), QJsonObject{{QStringLiteral("offsetMs"), nt::doc::tempoOffsetMs(*document)}});
+    }
+    return extractMidiNoteEvents(clip.toJson(), bpm, sampleRate, inPointMs, durationMs, docTempo);
 }
 
 void runVstInstrumentsStage(const Timeline& timeline, MixPlan& plan, VstHostClient& client, VstLivePool& pool) {

@@ -98,5 +98,52 @@ Item {
             editor.custom = {timeBase:"source", curves:[{property:"opacity",keyframes:[{sourceMs:100,value:0},{sourceMs:200,value:1}]}]}
             tryCompare(warning,"visible",false)
         }
+        function test_customCurvesRowLevelUpdate() {
+            const component = Qt.createComponent("../../../../qml/Inspector/KeyframeClipCustomCurves.qml")
+            compare(component.status, Component.Ready, component.errorString())
+            const editor = createTemporaryObject(component, host, {
+                controller: controller,
+                width: 800,
+                custom: {curves: [{property: "opacity", keyframes: [{t: 0, value: 0}, {t: 0.5, value: 1}]}]}
+            })
+            verify(editor)
+            const timeItems = () => {
+                const out = []
+                const walk = item => {
+                    if (item.objectName === "keyframeTime") out.push(item)
+                    for (let i = 0; i < item.children.length; ++i) walk(item.children[i])
+                }
+                walk(editor)
+                return out
+            }
+            const before = timeItems()
+            compare(before.length, 2)
+            compare(before[0].value, "0.00")
+            compare(before[1].value, "0.50")
+
+            // Moving keyframe 1 updates row 1 in place without recreating delegates.
+            editor.custom = {curves: [{property: "opacity", keyframes: [{t: 0, value: 0}, {t: 0.75, value: 0.8}]}]}
+            const afterMove = timeItems()
+            compare(afterMove.length, 2)
+            verify(afterMove[0] === before[0])
+            verify(afterMove[1] === before[1])
+            compare(afterMove[0].value, "0.00")
+            compare(afterMove[1].value, "0.75")
+
+            // Inserting a 3rd keyframe keeps existing delegates alive.
+            editor.custom = {curves: [{property: "opacity", keyframes: [{t: 0, value: 0}, {t: 0.75, value: 0.8}, {t: 1, value: 1}]}]}
+            const afterInsert = timeItems()
+            compare(afterInsert.length, 3)
+            verify(afterInsert[0] === before[0])
+            verify(afterInsert[1] === before[1])
+            compare(afterInsert[2].value, "1.00")
+
+            // Removing the 3rd keyframe keeps the first two alive.
+            editor.custom = {curves: [{property: "opacity", keyframes: [{t: 0, value: 0}, {t: 0.75, value: 0.8}]}]}
+            const afterRemove = timeItems()
+            compare(afterRemove.length, 2)
+            verify(afterRemove[0] === before[0])
+            verify(afterRemove[1] === before[1])
+        }
     }
 }

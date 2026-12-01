@@ -119,6 +119,15 @@ add_library(nodetool_timeline_scene STATIC
     src/preview/transitions/TransitionResolver.cpp
     src/platform/CpuUsage.h
     src/platform/CpuUsage.cpp
+    src/render3d/Model3dTypes.h
+    src/render3d/MeshoptDecode.h
+    src/render3d/MeshoptDecode.cpp
+    src/render3d/GltfLoader.h
+    src/render3d/GltfLoader.cpp
+    src/render3d/PoseEvaluator.h
+    src/render3d/PoseEvaluator.cpp
+    src/render3d/CameraMath.h
+    src/render3d/CameraMath.cpp
     src/transcript/CaptionCues.h
     src/transcript/CaptionCues.cpp)
 set_target_properties(nodetool_timeline_scene PROPERTIES AUTOMOC ON)
@@ -142,7 +151,7 @@ if(NOT MSVC)
     set_source_files_properties(
         src/scene/Animation.cpp src/scene/ClipScene.cpp src/scene/FlexLayout.cpp src/scene/SvgPath.cpp
         src/scene/TextAnimation.cpp src/scene/TextBlock.cpp src/preview/SceneEval.cpp
-        src/preview/transitions/TransitionResolver.cpp
+        src/preview/transitions/TransitionResolver.cpp src/render3d/CameraMath.cpp
         PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 endif()
 
@@ -256,6 +265,16 @@ add_library(nodetool_timeline_decode STATIC
     src/render2d/RasterSource.cpp
     src/render2d/Render2dRegistrations.h
     src/render2d/Render2dRegistrations.cpp
+    src/render3d/Model3dLayerStyle.h
+    src/render3d/Model3dLayerStyle.cpp
+    src/render3d/Model3dCache.h
+    src/render3d/Model3dCache.cpp
+    src/render3d/Model3dRenderer.h
+    src/render3d/Model3dRenderer.cpp
+    src/render3d/Model3dSource.h
+    src/render3d/Model3dSource.cpp
+    src/render3d/Render3dRegistrations.h
+    src/render3d/Render3dRegistrations.cpp
     ${NT_PLAYER_DECODE_PLATFORM_SOURCES})
 target_link_libraries(nodetool_timeline_decode
     PUBLIC nodetool_timeline_scene Qt6::Gui Qt6::GuiPrivate PkgConfig::FFMPEG ${NT_PLAYER_DECODE_PLATFORM_LIBS}
@@ -270,6 +289,11 @@ qt_add_shaders(nodetool_timeline_decode nodetool_timeline_effects_shaders
     PREFIX "/effects" BASE shaders/effects GLSL "330,440"
     FILES shaders/effects/blend.vert shaders/effects/blend.frag
         shaders/effects/clip.vert shaders/effects/clip.frag shaders/effects/denoise.frag)
+qt_add_shaders(nodetool_timeline_decode nodetool_timeline_render3d_shaders
+    PREFIX "/render3d" BASE shaders/render3d GLSL "330,440"
+    FILES shaders/render3d/model3d.vert shaders/render3d/model3d_beauty.frag
+        shaders/render3d/model3d_clay.frag shaders/render3d/model3d_depth.frag
+        shaders/render3d/model3d_normal.frag)
 
 # The startup registrars of the standard hooks (src/preview/StandardHooks.h).
 # Object libraries, so their objects link into each executable that names
@@ -278,6 +302,8 @@ add_library(nodetool_timeline_effects_registrar OBJECT src/preview/effects/Effec
 target_link_libraries(nodetool_timeline_effects_registrar PUBLIC nodetool_timeline_decode)
 add_library(nodetool_timeline_render2d_registrar OBJECT src/render2d/Render2dStartup.cpp)
 target_link_libraries(nodetool_timeline_render2d_registrar PUBLIC nodetool_timeline_decode)
+add_library(nodetool_timeline_render3d_registrar OBJECT src/render3d/Render3dStartup.cpp)
+target_link_libraries(nodetool_timeline_render3d_registrar PUBLIC nodetool_timeline_decode)
 
 # The mixer uses the same Web Audio filter kernels as the audio nodes.
 if(NOT TARGET nodetool_kernels)
@@ -429,7 +455,7 @@ if(BUILD_TESTING)
     qt_add_executable(tst_standardhooks tests/tst_standardhooks.cpp)
     target_compile_definitions(tst_standardhooks PRIVATE NT_STARTUP_REGISTRARS)
     target_link_libraries(tst_standardhooks PRIVATE nodetool_timeline_hooks
-        nodetool_timeline_effects_registrar nodetool_timeline_render2d_registrar nodetool_timeline_playback_registrar Qt6::Test)
+        nodetool_timeline_effects_registrar nodetool_timeline_render2d_registrar nodetool_timeline_render3d_registrar nodetool_timeline_playback_registrar Qt6::Test)
     qt_add_executable(tst_standardhooks_explicit tests/tst_standardhooks.cpp)
     target_link_libraries(tst_standardhooks_explicit PRIVATE nodetool_timeline_hooks Qt6::Test)
     qt_add_executable(tst_standardhooks_effects_first tests/tst_standardhooks.cpp)

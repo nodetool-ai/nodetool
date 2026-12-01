@@ -1,4 +1,5 @@
 #include "midi/StepSequencerController.h"
+#include "midi/StepPatternTyped.h"
 
 #include "audio/automation/Automation.h"
 #include "audio/NodeJson.h"
@@ -413,8 +414,7 @@ void StepSequencerController::reload() {
     const auto previousState = std::tuple(m_convertible, m_clipName, m_locked, m_trackId, m_trackName, m_trackColor);
     m_valid = midi && nt::audio::nodejson::isPatternClip(clipNode);
     m_convertible = midi && !m_valid;
-    // Only a pattern clip reads its step spans, and a MIDI clip JSON holds every note.
-    m_clipRaw = m_valid ? m_timeline->clipObject(*clip) : QJsonObject{};  // json-boundary: patternStepSpans takes the clip JSON
+    m_clipNode = (m_valid && clip) ? std::optional(clip->node) : std::nullopt;
     m_clipName = clipNode.nameOr();
     m_locked = clipNode.lockedOr();
     m_trackId = clipNode.trackIdOr();
@@ -425,8 +425,10 @@ void StepSequencerController::reload() {
     m_instrument = {};
     m_effects = {};
     m_trackNode = trackNode();
+    const nt::schema::TimelineTrack* trackPtr = nullptr;
     if (const auto* trackRow = midi ? m_timeline->timeline().findTrack(m_trackId.toStdString()) : nullptr) {
         const auto& trackNode = trackRow->node.get();
+        trackPtr = &trackNode;
         m_locked = m_locked || trackNode.lockedOr();
         m_trackName = trackNode.nameOr();
         m_trackColor = trackNode.extras.value(u"color").toString();
@@ -437,35 +439,90 @@ void StepSequencerController::reload() {
         }
     }
     m_tempoDoc = tempoDoc();
-    const auto pattern = m_valid ? nt::midi::normalizePattern(nt::doc::patternJson(clipNode)) : QJsonObject{};  // json-boundary: normalizePattern takes the pattern JSON
+    const auto pattern = (m_valid && clipNode.pattern()) ? nt::midi::typed::normalizePattern(clipNode.pattern()->get())
+                                                         : nt::schema::StepPattern{};
     m_settings.clear();
     m_patternText.clear();
     QVariantList rows;
     if (m_valid) {
-        auto settings = pattern;
+        auto settings = pattern.toJson();  // json-boundary: m_settings is a QML property
         settings.remove(QStringLiteral("rows"));
         settings.insert(QStringLiteral("patternPhaseTicks"), static_cast<double>(clipNode.patternPhaseTicksOr()));
         m_settings = settings.toVariantMap();
-        for (const auto& value : pattern.value(u"rows").toArray()) {
-            const auto row = value.toObject();
-            const auto assignment = row.value(u"assignment").toObject();
+        const auto instView = nt::midi::typed::instrumentView(trackPtr);
+        nt::midi::StepPitchContext pitchCtx;
+        if (trackPtr && trackPtr->instrument) {
+            pitchCtx.instrument = &trackPtr->instrument->get();
+        } else if (!m_instrument.isEmpty()) {
+            pitchCtx.rawInstrument = &m_instrument;
+        }
+        nt::schema::StepCell onStep;
+        onStep.on = true;
+        const auto stepSetKeys = [](const nt::schema::StepCell& s) {
+            QStringList keys = s.extras.keys();
+            if (s.on) keys.append(QStringLiteral("on"));
+            if (s.velocity) keys.append(QStringLiteral("velocity"));
+            if (s.gate) keys.append(QStringLiteral("gate"));
+            if (s.tie) keys.append(QStringLiteral("tie"));
+            if (s.note) keys.append(QStringLiteral("note"));
+            if (s.octave) keys.append(QStringLiteral("octave"));
+            if (s.repeat) keys.append(QStringLiteral("repeat"));
+            if (s.chance) keys.append(QStringLiteral("chance"));
+            if (s.offset) keys.append(QStringLiteral("offset"));
+            if (s.stepRate) keys.append(QStringLiteral("stepRate"));
+            if (s.skip) keys.append(QStringLiteral("skip"));
+            if (s.value) keys.append(QStringLiteral("value"));
+            if (s.condition) keys.append(QStringLiteral("condition"));
+            if (s.midiChannel) keys.append(QStringLiteral("midiChannel"));
+            if (s.articulation) keys.append(QStringLiteral("articulation"));
+            if (s.velocityRamp) keys.append(QStringLiteral("velocityRamp"));
+            if (s.velocityCurve) keys.append(QStringLiteral("velocityCurve"));
+            if (s.distribution) keys.append(QStringLiteral("distribution"));
+            keys.sort();
+            return keys.join(u',');
+        };
+        for (const auto& row : pattern.rows) {
             QVariantList steps;
-            for (const auto& step : row.value(u"steps").toArray()) {
-                auto n = nt::midi::normalizeStep(step.toObject());
-                n.insert(QStringLiteral("set"), step.toObject().keys().join(u','));
-                steps.append(n.toVariantMap());
+            for (const auto& step : row.steps) {
+                const auto n = nt::midi::typed::normalizeStep(step);
+                QVariantMap cond{{QStringLiteral("type"), n.condition.type}};
+                if (n.condition.type == u"recurrence") {
+                    cond.insert(QStringLiteral("cycles"), n.condition.cycles);
+                    cond.insert(QStringLiteral("iteration"), n.condition.iteration);
+                }
+                QVariantMap stepMap{
+                    {QStringLiteral("on"), n.on},
+                    {QStringLiteral("velocity"), n.velocity},
+                    {QStringLiteral("gate"), n.gate},
+                    {QStringLiteral("tie"), n.tie},
+                    {QStringLiteral("note"), n.note},
+                    {QStringLiteral("repeat"), n.repeat},
+                    {QStringLiteral("chance"), n.chance},
+                    {QStringLiteral("offset"), n.offset},
+                    {QStringLiteral("skip"), n.skip},
+                    {QStringLiteral("condition"), cond},
+                    {QStringLiteral("articulation"), n.articulation},
+                    {QStringLiteral("velocityRamp"), n.velocityRamp},
+                    {QStringLiteral("velocityCurve"), n.velocityCurve},
+                    {QStringLiteral("distribution"), n.distribution},
+                    {QStringLiteral("set"), stepSetKeys(step)},
+                };
+                if (n.octave) stepMap.insert(QStringLiteral("octave"), *n.octave);
+                if (n.stepRate) stepMap.insert(QStringLiteral("stepRate"), *n.stepRate);
+                if (n.value) stepMap.insert(QStringLiteral("value"), *n.value);
+                if (n.midiChannel) stepMap.insert(QStringLiteral("midiChannel"), *n.midiChannel);
+                steps.append(stepMap);
             }
-            auto entry = row.toVariantMap();
-            entry.insert("label", nt::midi::rowLabel(row, m_instrument));
-            entry.insert("type", assignment.value(u"type").toString());
-            entry.insert("targetKind", assignment.value(u"target").toObject().value(u"kind").toString());
-            const QJsonObject pitchCtx{{QStringLiteral("instrument"), m_instrument}};
-            const auto pitch = nt::midi::stepPitch(row, QJsonObject{{QStringLiteral("on"), true}}, pitchCtx);
+            auto entry = row.toJson().toVariantMap();  // json-boundary: rowModel holds QVariantMaps for QML
+            entry.insert("label", nt::midi::typed::rowLabel(row, instView));
+            entry.insert("type", nt::midi::typed::assignmentType(row.assignment));
+            entry.insert("targetKind", nt::midi::typed::targetField(row.assignment, QLatin1StringView("kind")).toString());
+            const auto pitch = nt::midi::stepPitch(row, onStep, pitchCtx);
             entry.insert("pitch", pitch ? *pitch : -1);
             entry.insert("steps", steps);
             rows.append(entry);
         }
-        m_patternText = nt::midi::patternToText(pattern, m_instrument);
+        m_patternText = nt::midi::typed::patternToText(pattern, instView);
     }
     setRecordStep(m_recordStep);
     if (!editable()) { setLearnMode({}); setStepRecording(false); }
@@ -551,7 +608,9 @@ QVariantMap StepSequencerController::runOps(const QVariantList& ops) {
 void StepSequencerController::ensureSpans() {
     if (!m_spansDirty) return;
     m_spansDirty = false;
-    m_spans = m_valid ? nt::midi::patternStepSpans(m_clipRaw, m_tempoDoc) : nt::midi::PatternStepSpans{};
+    m_spans = (m_valid && m_clipNode)
+                  ? nt::midi::patternStepSpans(m_clipNode->get(), m_timeline ? m_timeline->root().get() : nullptr)
+                  : nt::midi::PatternStepSpans{};
 }
 
 int StepSequencerController::stepAt(const QString& rowId, double ms) {

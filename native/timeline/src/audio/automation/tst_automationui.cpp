@@ -1,4 +1,5 @@
 #include "audio/automation/AutomationLayerItem.h"
+#include <immer/flex_vector_transient.hpp>
 #include "../../../tests/RequireValue.h"
 #include <QDir>
 #include "../../../tests/TestAssetCacheRoot.h"
@@ -261,29 +262,46 @@ private slots:
     }
 
     void mixerChannelRowCarriesTrackColor() {
-        QCOMPARE(MixerChannelRow(QJsonObject{{"id","a"},{"color","#d65c5c"}}).color(),QString("#d65c5c"));
-        QCOMPARE(MixerChannelRow(QJsonObject{{"id","a"}}).color(),QString());
+        QCOMPARE(MixerChannelRow::fromTrack(nt::schema::TimelineTrack::fromJson(QJsonObject{{"id","a"},{"color","#d65c5c"}})).color(),QString("#d65c5c"));
+        QCOMPARE(MixerChannelRow::fromTrack(nt::schema::TimelineTrack::fromJson(QJsonObject{{"id","a"}})).color(),QString());
     }
     void perf2MixerModelKeepsPersistentRows() {
         MixerChannelModel channels;
         QAbstractItemModelTester tester(&channels,QAbstractItemModelTester::FailureReportingMode::QtTest);
-        const auto audio=[](const QString& id) { return QJsonObject{{"id",id},{"type","audio"}}; };
-        channels.apply({audio("a"),audio("b"),audio("c")});
+        const auto audio=[](const QString& id) {
+            return nt::schema::Box<nt::schema::TimelineTrack>(nt::schema::TimelineTrack::fromJson(QJsonObject{{"id",id},{"type","audio"}}));
+        };
+        const auto rowsOf=[](std::initializer_list<nt::schema::Box<nt::schema::TimelineTrack>> items) {
+            nt::schema::Rows<nt::schema::TimelineTrack> out;
+            auto t = out.transient();
+            for (const auto& item : items) { t.push_back(item); }
+            return t.persistent();
+        };
+        channels.apply(rowsOf({audio("a"),audio("b"),audio("c")}));
         QPersistentModelIndex retained(channels.index(1));
         QSignalSpy resets(&channels,&QAbstractItemModel::modelReset);
-        channels.apply({audio("c"),audio("a"),audio("b"),audio("d")});
+        channels.apply(rowsOf({audio("c"),audio("a"),audio("b"),audio("d")}));
         QCOMPARE(retained.data(Qt::UserRole).toString(),QString("b"));
         QCOMPARE(retained.row(),2);
-        channels.apply({audio("d"),audio("b"),audio("a")});
+        channels.apply(rowsOf({audio("d"),audio("b"),audio("a")}));
         QCOMPARE(retained.data(Qt::UserRole).toString(),QString("b"));
         QCOMPARE(retained.row(),1);
         QCOMPARE(resets.count(),0);
-        QJsonArray many;
-        for (int i=0;i<10000;++i) { many.append(audio(QString::number(i))); }
+        nt::schema::Rows<nt::schema::TimelineTrack> many;
+        {
+            auto t = many.transient();
+            for (int i=0;i<10000;++i) { t.push_back(audio(QString::number(i))); }
+            many = t.persistent();
+        }
         channels.apply(many);
         QSignalSpy moves(&channels,&QAbstractItemModel::rowsMoved);
-        QJsonArray rotated; rotated.append(many.last());
-        for (int i=0;i<many.size()-1;++i) { rotated.append(many[i]); }
+        nt::schema::Rows<nt::schema::TimelineTrack> rotated;
+        {
+            auto t = rotated.transient();
+            t.push_back(many[many.size()-1]);
+            for (size_t i=0;i<many.size()-1;++i) { t.push_back(many[i]); }
+            rotated = t.persistent();
+        }
         channels.apply(rotated);
         QCOMPARE(channels.rowCount(),10000);
         QCOMPARE(moves.count(),1);

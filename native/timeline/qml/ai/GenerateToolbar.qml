@@ -172,10 +172,10 @@ Item {
             ColumnLayout {
                 width: dialog.availableWidth
                 spacing: Ui.Metrics.md
-                WorkflowClip { timeline: root.timeline; gestures: root.gestures; controller: generation; Layout.fillWidth: true }
-                RegenerateClip { timeline: root.timeline; gestures: root.gestures; controller: generation; Layout.fillWidth: true }
-                LineDelivery { timeline: root.timeline; gestures: root.gestures; controller: generation; Layout.fillWidth: true }
-                ClipOperations { timeline: root.timeline; gestures: root.gestures; controller: generation; Layout.fillWidth: true }
+                WorkflowClip { timeline: root.timeline; gestures: root.gestures; controller: generation; active: dialog.visible; Layout.fillWidth: true }
+                RegenerateClip { timeline: root.timeline; gestures: root.gestures; controller: generation; active: dialog.visible; Layout.fillWidth: true }
+                LineDelivery { timeline: root.timeline; gestures: root.gestures; controller: generation; active: dialog.visible; Layout.fillWidth: true }
+                ClipOperations { timeline: root.timeline; gestures: root.gestures; controller: generation; active: dialog.visible; Layout.fillWidth: true }
                 Ui.Text { role: Ui.Typography.SansLabel; text: "New clip"; }
                 Ui.Text { role: Ui.Typography.SansLabel; text: "Media"; tone: Ui.Text.Secondary }
                 Ui.Select {
@@ -342,9 +342,9 @@ Item {
                         Ui.Slider { Layout.fillWidth: true; from: 0; to: Math.max(1, generation.previewTimeline.contentEndMs); value: generation.previewClock.time; onValuePreviewed: next => generation.previewClock.seek(next); accessibleName: "Preview time" }
                     }
                 }
-                Ui.Text { role: Ui.Typography.SansLabel; visible: generation.candidates.length > 0; text: "Review takes"; }
+                Ui.Text { role: Ui.Typography.SansLabel; visible: dialog.visible && generation.candidates.length > 0; text: "Review takes"; }
                 Repeater {
-                    model: generation.candidates
+                    model: dialog.visible ? generation.candidates : []
                     delegate: ColumnLayout {
                         id: takeRow
                         required property var modelData

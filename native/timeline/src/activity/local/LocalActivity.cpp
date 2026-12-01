@@ -1,6 +1,13 @@
 #include "LocalActivity.h"
 #include "LocalActivityStore.h"
 #include "server/ServerSource.h"
+namespace {
+QJsonObject scopeHeader(const TimelineModel& model) {
+    const auto& doc = model.timeline().document();
+    const auto project = doc.projectIdOr(doc.extras.value(u"project_id").toString());
+    return {{QStringLiteral("projectId"), project}, {QStringLiteral("id"), doc.idOr()}};
+}
+}  // namespace
 LocalActivity::LocalActivity(QObject* parent) : QObject(parent) {
     connect(&nt::activity::LocalActivityStore::instance(), &nt::activity::LocalActivityStore::changed, this, &LocalActivity::changed);
 }
@@ -12,7 +19,7 @@ void LocalActivity::setTimeline(TimelineModel* timeline) {
     m_scope.clear();
     if (m_timeline) {
         m_scopeInputs = scopeInputs();
-        m_scope = nt::activity::localScope(m_timeline->documentObject());  // json-boundary: localScope takes a JSON document
+        m_scope = nt::activity::localScope(scopeHeader(*m_timeline));
         connect(m_timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
             if (changes.fullReplacement || changes.documentFields.contains("id") || changes.documentFields.contains("projectId") ||
                 changes.documentFields.contains("project_id")) { syncScope(); }
@@ -36,7 +43,7 @@ QString LocalActivity::resolvedScope() const {
     const auto inputs = scopeInputs();
     if (inputs != m_scopeInputs || m_scope.isEmpty()) {
         m_scopeInputs = inputs;
-        m_scope = nt::activity::localScope(m_timeline->documentObject());  // json-boundary: localScope takes a JSON document
+        m_scope = nt::activity::localScope(scopeHeader(*m_timeline));
     }
     return m_scope;
 }
@@ -45,7 +52,7 @@ void LocalActivity::syncScope() {
     const auto inputs = scopeInputs();
     if (inputs == m_scopeInputs) { return; }
     m_scopeInputs = inputs;
-    m_scope = nt::activity::localScope(m_timeline->documentObject());  // json-boundary: localScope takes a JSON document
+    m_scope = nt::activity::localScope(scopeHeader(*m_timeline));
     emit changed();
 }
 QVariantList LocalActivity::rows() const {

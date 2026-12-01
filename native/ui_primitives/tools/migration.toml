@@ -593,6 +593,16 @@ qml_callers = ["native/timeline/qml/Inspector/CaptionStyle.qml", "native/timelin
 replacement = "Feature composition through migrated native Ui wrappers"
 
 [[file]]
+path = "native/timeline/qml/Inspector/Model3dStyleSection.qml"
+category = "chrome"
+controls = ["InspectorSection", "InspectorRow", "InspectorSelect", "InspectorPillInput", "InspectorSliderRow", "InspectorToggleRow", "InspectorColour", "InspectorStaticValue", "InspectorDivider", "Ui.Text"]
+signals = ["cameraMoveRequested", "referencePassChanged", "cameraDragToggled"]
+test_host = "tst_model3dinspector"
+test_scope = "interaction"
+qml_callers = []
+replacement = "Feature composition through migrated native Ui wrappers"
+
+[[file]]
 path = "native/timeline/qml/Inspector/TextStyleSection.qml"
 category = "chrome"
 controls = ["InspectorSection", "TextContentInput", "InspectorRow", "InspectorSelect", "InspectorToggleRow"]
@@ -2061,6 +2071,16 @@ test_host = "tst_monitorui"
 test_scope = "interaction"
 qml_callers = ["native/timeline/qml/TimelineEditor.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.ToolbarIconButton, Ui.Text, Ui.MenuButton, Ui.ContextMenu, Ui.MenuItem; MonitorMiniTimeline and MonitorZoomBar paint the domain time ruler"
+
+[[file]]
+path = "native/timeline/qml/preview/Model3dCameraOverlay.qml"
+category = "chrome"
+controls = ["MouseArea", "WheelHandler", "Ui.Surface", "Ui.Text"]
+signals = ["previewCameraChanged", "cameraCommitted"]
+test_host = "tst_model3dinspector"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: Ui.Surface, Ui.Text"
 
 [[file]]
 path = "native/timeline/qml/preview/TimecodeField.qml"

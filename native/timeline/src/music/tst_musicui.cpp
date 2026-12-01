@@ -18,6 +18,7 @@
 #include "audio/Mixer.h"
 #include "audio/vst/VstAudioStages.h"
 #include "midi/PatternExpand.h"
+#include "midi/StepPatternTyped.h"
 #include "midi/RegionParams.h"
 #include "midi/PianoRollController.h"
 #include "edit/ClipOps.h"
@@ -214,31 +215,37 @@ private slots:
         if (many) { playback = "wander"; }
         auto raw = musicDocument(false); auto c = audioClip("m", "a", 0, many ? 700000 : 3000); c.insert("mediaType", "midi");
         c.insert("loopLengthMs", 700); c.insert("inPointMs", 50); c.insert("patternPhaseTicks", 250);
-        c.insert("pattern", nt::midi::normalizePattern({{"seed", 42}, {"rows", QJsonArray{QJsonObject{{"id", "r"},
+        c.insert("pattern", nt::midi::typed::normalizePattern(nt::schema::StepPattern::fromJson(QJsonObject{{"seed", 42}, {"rows", QJsonArray{QJsonObject{{"id", "r"},
             {"assignment", QJsonObject{{"type", "note"}, {"pitch", 60}}}, {"lengthSteps", 3}, {"stepRate", "1/8"}, {"playback", playback},
-            {"steps", QJsonArray{QJsonObject{{"on", true}, {"note", 0}}, QJsonObject{{"on", true}, {"note", 2}, {"condition", QJsonObject{{"type", "recurrence"}, {"cycles", 2}, {"iteration", 1}}}}, QJsonObject{{"on", true}, {"note", 4}}}}}}}}));
+            {"steps", QJsonArray{QJsonObject{{"on", true}, {"note", 0}}, QJsonObject{{"on", true}, {"note", 2}, {"condition", QJsonObject{{"type", "recurrence"}, {"cycles", 2}, {"iteration", 1}}}}, QJsonObject{{"on", true}, {"note", 4}}}}}}}})).toJson());
         raw.insert("clips", QJsonArray{c});
-        const auto full = nt::midi::expandPatternClip(c, raw).value("notes").toArray();
-        QJsonArray notes;
+        const auto docTyped = nt::schema::Document::fromJson(raw);
+        const auto fullExp = nt::midi::expandPatternClip(nt::schema::TimelineClip::fromJson(c), &docTyped);
+        QVERIFY(fullExp.has_value());
+        const auto& full = fullExp->notes;
+        std::vector<nt::schema::MidiNote> notes;
         for (const auto& part : nt::edit::mclip::unrollClip(nt::schema::TimelineClip::fromJson(c), raw.value("tempo").toObject().value("bpm").toDouble(120),
                                                             raw.value("tempo").toObject().value("offsetMs").toDouble())) {
-            const auto clip = part.toJson(); const double shift = std::floor(clip.value("startMs").toDouble() * 1.92 + 0.5);
-            for (auto note : nt::midi::expandPatternClip(clip, raw).value("notes").toArray()) {
-                auto n = note.toObject(); n.insert("startTick", n.value("startTick").toDouble() + shift); notes.append(n);
+            const auto shift = static_cast<std::int64_t>(std::floor(part.startMsOr() * 1.92 + 0.5));
+            const auto partExp = nt::midi::expandPatternClip(part, &docTyped);
+            QVERIFY(partExp.has_value());
+            for (auto n : partExp->notes) {
+                n.startTick += shift;
+                notes.push_back(std::move(n));
             }
         }
         QCOMPARE(notes.size(), full.size());
-        for (int i = 0; i < notes.size(); ++i) {
-            QCOMPARE(notes[i].toObject().value("startTick"), full[i].toObject().value("startTick"));
-            QCOMPARE(notes[i].toObject().value("pitch"), full[i].toObject().value("pitch"));
+        for (std::size_t i = 0; i < notes.size(); ++i) {
+            QCOMPARE(notes[i].startTick, full[i].startTick);
+            QCOMPARE(notes[i].pitch, full[i].pitch);
         }
         auto tail = audioClip("tail", "a", c.value("durationMs").toDouble(), 100); tail.insert("mediaType", "midi");
         raw.insert("clips", QJsonArray{c,tail});
         const auto joined = runMusicEdit(raw, "join_clips", {{"clips", QJsonArray{"m", "tail"}}}).value("clips").toArray()[0].toObject().value("notes").toArray();
-        QCOMPARE(joined.size(), full.size());
+        QCOMPARE(static_cast<std::size_t>(joined.size()), full.size());
         for (int i = 0; i < joined.size(); ++i) {
-            QCOMPARE(joined[i].toObject().value("startTick"), full[i].toObject().value("startTick"));
-            QCOMPARE(joined[i].toObject().value("pitch"), full[i].toObject().value("pitch"));
+            QCOMPARE(joined[i].toObject().value("startTick").toInteger(), static_cast<qint64>(full[static_cast<std::size_t>(i)].startTick));
+            QCOMPARE(joined[i].toObject().value("pitch").toInteger(), static_cast<qint64>(full[static_cast<std::size_t>(i)].pitch));
         }
     }
     void reviewF19JoinMenuRefusals_data() {
@@ -482,8 +489,8 @@ private slots:
     void reviewF7PatternNoteLines() {
         auto raw = musicDocument(false);
         auto c = audioClip("m", "a", 0, 2000); c.insert("mediaType", "midi");
-        c.insert("pattern", nt::midi::normalizePattern({{"rows", QJsonArray{QJsonObject{{"id", "r"},
-            {"assignment", QJsonObject{{"type", "note"}, {"pitch", 60}}}, {"steps", QJsonArray{QJsonObject{{"on", true}}}}}}}}));
+        c.insert("pattern", nt::midi::typed::normalizePattern(nt::schema::StepPattern::fromJson(QJsonObject{{"rows", QJsonArray{QJsonObject{{"id", "r"},
+            {"assignment", QJsonObject{{"type", "note"}, {"pitch", 60}}}, {"steps", QJsonArray{QJsonObject{{"on", true}}}}}}}})).toJson());
         raw.insert("clips", QJsonArray{c});
         auto parsed = nt::parseTimeline(raw); QVERIFY(parsed.timeline); model.setTimeline(requireValue(std::move(parsed.timeline)));
         nt::ui::MidiNoteLinesItem lines; lines.setTimeline(&model); lines.setClipId("m");
@@ -712,9 +719,9 @@ private slots:
             auto clips = raw.value("clips").toArray();
             for (int i : {1, 2}) { auto c = clips[i].toObject(); c.insert("mediaType", "midi"); c.insert("notes", QJsonArray{}); clips[i] = c; }
             if (operation == "join-pattern") {
-                const auto pattern = nt::midi::normalizePattern({{"lengthSteps", 4}, {"stepRate", "1/4"}, {"rows", QJsonArray{
+                const auto pattern = nt::midi::typed::normalizePattern(nt::schema::StepPattern::fromJson(QJsonObject{{"lengthSteps", 4}, {"stepRate", "1/4"}, {"rows", QJsonArray{
                     QJsonObject{{"id", "r"}, {"assignment", QJsonObject{{"type", "note"}, {"pitch", 60}}}, {"lengthSteps", 4},
-                        {"stepRate", "1/4"}, {"steps", QJsonArray{QJsonObject{{"on", true}}, QJsonObject{}, QJsonObject{}, QJsonObject{}}}}}}});
+                        {"stepRate", "1/4"}, {"steps", QJsonArray{QJsonObject{{"on", true}}, QJsonObject{}, QJsonObject{}, QJsonObject{}}}}}}})).toJson();
                 for (int i : {1, 2}) { auto c = clips[i].toObject(); c.remove("notes"); c.insert("pattern", pattern); if (i == 2) { c.insert("startMs", 10000); } clips[i] = c; }
             }
             raw.insert("clips", clips);
@@ -1359,16 +1366,15 @@ private slots:
             dockStore()->resetWorkspace();
             QTRY_VERIFY(visiblePanels().contains("files"));
         }
-        // The role chips, one per track, named after the role.
-        const QStringList labels{"Drums", "Bass", "Keyboard", "Guitar"};
+        // Tracks use icons only; no role or instrument text appears beside the track title.
         const auto tracks = raw.value("tracks").toArray();
         QCOMPARE(tracks.size(), 4);
         for (int i = 0; i < 4; ++i) {
             const auto id = tracks[i].toObject().value("id").toString();
-            QTRY_VERIFY(item("trackRole-" + id));
-            auto* chip = item("trackRole-" + id);
-            QVERIFY(chip->isVisible());
-            QCOMPARE(chip->property("label").toString(), labels[i]);
+            QTRY_VERIFY(item("trackInstrumentIcon-" + id));
+            QVERIFY(item("trackInstrumentIcon-" + id)->isVisible());
+            QCOMPARE(item("trackRole-" + id), nullptr);
+            QCOMPARE(item("trackInstrument-" + id), nullptr);
         }
         // The Music layout's toolbar carries the Range tool in place of the editing tools.
         // The tool list lives in the toolbar tool menu, as in Logic; the range tool is active.
@@ -1528,11 +1534,10 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(modelObject, "setTrackRole", Q_ARG(QString, QStringLiteral("synth"))));
         QCOMPARE(track("c").value("musicRole").toString(), QStringLiteral("synth"));
         QCOMPARE(model.undoStack()->count(), 1);
-        QTRY_COMPARE(item("trackRole-c")->property("label").toString(), QStringLiteral("Synth"));
         QCOMPARE(modelObject->property("trackRole").toString(), QStringLiteral("synth"));
         model.undoStack()->undo();
         QCOMPARE(track("c").value("musicRole").toString(), QStringLiteral("keyboard"));
-        QTRY_COMPARE(item("trackRole-c")->property("label").toString(), QStringLiteral("Keyboard"));
+        QCOMPARE(modelObject->property("trackRole").toString(), QStringLiteral("keyboard"));
     }
 
     // MM2 exit 4 here: with the Selection tool a lane drag is today's rubber band and leaves the range.

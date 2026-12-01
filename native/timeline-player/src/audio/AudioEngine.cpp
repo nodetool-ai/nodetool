@@ -351,6 +351,20 @@ struct AudioEngine::Impl {
     std::vector<float> shuttleOutput;
     static_assert(std::atomic<float>::is_always_lock_free);
 
+    // ---- async plan builder ----
+    // Serializes buildMixPlan + prepareMixPlan off the GUI thread with latest-wins
+    // coalescing. Lock order: planBuildMutex is never held across publishPlan(),
+    // and never acquired while holding mutex.
+    std::jthread planBuilder;
+    std::mutex planBuildMutex;
+    std::condition_variable planBuildWake;
+    bool stopPlanBuilder = false;
+    bool planBuildPending = false;
+    std::shared_ptr<const Timeline> pendingTimeline;
+    std::uint64_t pendingSeq = 0;
+    std::uint64_t completedSeq = 0;
+    std::uint64_t lastPublishedVersion = 1;
+
     // ---- worker ----
     std::jthread worker;
     std::mutex mutex;  // guards plan, controlTimeline, planVersion, stopWorker
@@ -1355,8 +1369,29 @@ bool AudioEngine::running() const {
 }
 
 void AudioEngine::setTimeline(std::shared_ptr<const Timeline> timeline) {
-    const auto version = publishPlan(std::move(timeline));
     Impl& d = *m_impl;
+    std::uint64_t version = 0;
+    bool queued = false;
+    std::uint64_t targetSeq = 0;
+    {
+        std::lock_guard lock(d.planBuildMutex);
+        if (d.planBuilder.joinable() && !d.stopPlanBuilder) {
+            d.pendingTimeline = std::move(timeline);
+            d.planBuildPending = true;
+            targetSeq = ++d.pendingSeq;
+            queued = true;
+        }
+    }
+    if (queued) {
+        d.planBuildWake.notify_all();
+        std::unique_lock lock(d.planBuildMutex);
+        d.planBuildWake.wait(lock, [&d, targetSeq] {
+            return d.stopPlanBuilder || d.completedSeq >= targetSeq;
+        });
+        version = d.lastPublishedVersion;
+    } else {
+        version = publishPlan(std::move(timeline));
+    }
     std::unique_lock lock(d.mutex);
     // The caller may wait for the worker, never the real-time callback.
     // On return, any callback that starts observes this plan or a newer one.
@@ -1366,7 +1401,22 @@ void AudioEngine::setTimeline(std::shared_ptr<const Timeline> timeline) {
 }
 
 void AudioEngine::setTimelineAsync(std::shared_ptr<const Timeline> timeline) {
-    publishPlan(std::move(timeline));
+    Impl& d = *m_impl;
+    bool queued = false;
+    {
+        std::lock_guard lock(d.planBuildMutex);
+        if (d.planBuilder.joinable() && !d.stopPlanBuilder) {
+            d.pendingTimeline = std::move(timeline);
+            d.planBuildPending = true;
+            ++d.pendingSeq;
+            queued = true;
+        }
+    }
+    if (queued) {
+        d.planBuildWake.notify_all();
+    } else {
+        publishPlan(std::move(timeline));
+    }
 }
 
 std::uint64_t AudioEngine::publishPlan(std::shared_ptr<const Timeline> timeline) {
@@ -1513,6 +1563,36 @@ bool AudioEngine::start(const Options& options, std::string* error) {
         std::lock_guard lock(d.mutex);
         d.stopWorker = false;
     }
+    {
+        std::lock_guard lock(d.planBuildMutex);
+        d.stopPlanBuilder = false;
+        d.planBuildPending = false;
+        d.pendingTimeline.reset();
+    }
+    d.planBuilder = std::jthread([this]() {
+        Impl& impl = *m_impl;
+        for (;;) {
+            std::shared_ptr<const Timeline> next;
+            std::uint64_t seq = 0;
+            {
+                std::unique_lock lock(impl.planBuildMutex);
+                impl.planBuildWake.wait(lock, [&impl] {
+                    return impl.stopPlanBuilder || impl.planBuildPending;
+                });
+                if (impl.stopPlanBuilder) { return; }
+                next = std::move(impl.pendingTimeline);
+                impl.planBuildPending = false;
+                seq = impl.pendingSeq;
+            }
+            const auto version = publishPlan(std::move(next));
+            {
+                std::lock_guard lock(impl.planBuildMutex);
+                impl.lastPublishedVersion = version;
+                impl.completedSeq = seq;
+            }
+            impl.planBuildWake.notify_all();
+        }
+    });
     d.worker = std::jthread([&d]() { d.workerLoop(); });
     if (!manual && !d.device->start()) return fail("cannot start the audio device");
     return true;
@@ -1526,6 +1606,16 @@ void AudioEngine::renderManual(std::span<float> out, std::int64_t hostNs) {
 
 void AudioEngine::stop() {
     Impl& d = *m_impl;
+    if (d.planBuilder.joinable()) {
+        {
+            std::lock_guard lock(d.planBuildMutex);
+            d.stopPlanBuilder = true;
+            d.planBuildPending = false;
+            d.pendingTimeline.reset();
+        }
+        d.planBuildWake.notify_all();
+        d.planBuilder.join();
+    }
     const bool wasRunning = d.running.exchange(false);
     d.wake.notify_all();
     if (d.worker.joinable()) {

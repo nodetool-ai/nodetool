@@ -128,6 +128,7 @@ TextLayout layoutTextBlock(const MeasureText& measure, const TextStyle& style, d
     // `wrapTextLines`: greedy, by summed word widths plus one space a gap.
     struct Line {
         std::vector<QString> words;
+        std::vector<double> wordWidths;
     };
     std::vector<Line> lines;
     const double spaceWidth = advance(QStringLiteral(" "));
@@ -139,10 +140,11 @@ TextLayout layoutTextBlock(const MeasureText& measure, const TextStyle& style, d
             const double candidate = line.words.empty() ? wordWidth : lineWidth + spaceWidth + wordWidth;
             if (!line.words.empty() && candidate > maxWidth) {
                 lines.push_back(std::move(line));
-                line = Line{{word}};
+                line = Line{{word}, {wordWidth}};
                 lineWidth = wordWidth;
             } else {
                 line.words.push_back(word);
+                line.wordWidths.push_back(wordWidth);
                 lineWidth = candidate;
             }
         }
@@ -161,18 +163,17 @@ TextLayout layoutTextBlock(const MeasureText& measure, const TextStyle& style, d
     result.lineHeight = lineHeight;
     result.spaceWidth = spaceWidth;
     result.letterSpacingPx = spacing;
-    for (const Line& line : lines) {
+    for (Line& line : lines) {
         TextLine placed;
-        placed.words = line.words;
+        placed.words = std::move(line.words);
+        placed.wordWidths = std::move(line.wordWidths);
         double lineWidth = 0;
-        for (const QString& word : line.words) {
-            const double wordWidth = advance(word);
-            placed.wordWidths.push_back(wordWidth);
-            lineWidth += wordWidth;
+        for (std::size_t i = 0; i < placed.words.size(); ++i) {
+            lineWidth += placed.wordWidths[i];
             if (!placed.text.isEmpty()) { placed.text += u' '; }
-            placed.text += word;
+            placed.text += placed.words[i];
         }
-        lineWidth += spaceWidth * std::max<double>(0, static_cast<double>(line.words.size()) - 1);
+        lineWidth += spaceWidth * std::max<double>(0, static_cast<double>(placed.words.size()) - 1);
         const double x = style.align == u"left"    ? (width - maxWidth) / 2
                          : style.align == u"right" ? (width + maxWidth) / 2 - lineWidth
                                                    : (width - lineWidth) / 2;

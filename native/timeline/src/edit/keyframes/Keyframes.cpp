@@ -152,6 +152,19 @@ std::vector<Input> inputs(const QString& row) {
     if (row == "cameraZoom") {
         return {{"cameraZoom", "camera", "zoom", 1, 0.05}};
     }
+    if (row == "cameraPosition") {
+        return {{"cameraPosX", "camera", "position.0", 0},
+                {"cameraPosY", "camera", "position.1", 1.6},
+                {"cameraPosZ", "camera", "position.2", 5}};
+    }
+    if (row == "cameraTarget") {
+        return {{"cameraTargetX", "camera", "target.0", 0},
+                {"cameraTargetY", "camera", "target.1", 1},
+                {"cameraTargetZ", "camera", "target.2", 0}};
+    }
+    if (row == "cameraRoll") {
+        return {{"cameraRoll", "camera", "rollDeg", 0}};
+    }
     return {};
 }
 // A field of the clip itself, rather than of its transform.
@@ -561,9 +574,17 @@ double base(const QJsonObject& clip, const Input& i) {
         const auto* param = findEffectParam(effect["type"].toString(), i.member);
         return effect[i.member].toDouble(param ? param->fallback : 0);
     }
-    const auto from = i.group == "camera" ? cameraStyle(clip)["camera"].toObject()
-                      : i.group.isEmpty() ? transform(clip)
-                                          : transform(clip)[i.group].toObject();
+    if (i.group == "camera") {
+        const auto camera = cameraStyle(clip)["camera"].toObject();
+        if (i.member.startsWith("position.") || i.member.startsWith("target.")) {
+            const bool isPos = i.member.startsWith("position.");
+            const auto arr = camera[isPos ? "position" : "target"].toArray();
+            const int axis = i.member.mid(isPos ? 9 : 7).toInt();
+            return (axis >= 0 && axis < arr.size() && arr[axis].isDouble()) ? arr[axis].toDouble() : i.defaultValue;
+        }
+        return camera[i.member].toDouble(i.defaultValue);
+    }
+    const auto from = i.group.isEmpty() ? transform(clip) : transform(clip)[i.group].toObject();
     return from[i.member].toDouble(i.defaultValue);
 }
 QJsonObject basePatch(const QJsonObject& clip, const Input& i, double value) {
@@ -587,7 +608,26 @@ QJsonObject basePatch(const QJsonObject& clip, const Input& i, double value) {
     }
     if (i.group == "camera") {
         auto style = cameraStyle(clip);
-        style.insert("camera", merged(style["camera"].toObject(), {{i.member, value}}));
+        auto camera = style["camera"].toObject();
+        if (i.member.startsWith("position.") || i.member.startsWith("target.")) {
+            const bool isPos = i.member.startsWith("position.");
+            const QString key = isPos ? QStringLiteral("position") : QStringLiteral("target");
+            const int axis = i.member.mid(isPos ? 9 : 7).toInt();
+            const std::array<double, 3> defaults = isPos ? std::array<double, 3>{0.0, 1.6, 5.0}
+                                                         : std::array<double, 3>{0.0, 1.0, 0.0};
+            const auto existing = camera[key].toArray();
+            QJsonArray vec;
+            for (int k = 0; k < 3; ++k) {
+                const double cur = (k < existing.size() && existing[k].isDouble())
+                                       ? existing[k].toDouble()
+                                       : defaults[static_cast<size_t>(k)];
+                vec.append(k == axis ? value : cur);
+            }
+            camera.insert(key, vec);
+        } else {
+            camera.insert(i.member, value);
+        }
+        style.insert("camera", camera);
         // model3dStyleWithPatch always materializes the animation object.
         style.insert("animation", style["animation"].toObject());
         return {{"model3dStyle", style}};
@@ -1530,7 +1570,25 @@ const QJsonArray& rowSpecs() {
             {"id", "cameraZoom"},
             {"label", "Zoom"},
             {"inputs", QJsonArray{QJsonObject{
-                           {"label", "Camera zoom"}, {"unit", "×"}, {"decimals", 2}, {"step", 0.01}, {"min", 0.05}}}}}};
+                           {"label", "Camera zoom"}, {"unit", "×"}, {"decimals", 2}, {"step", 0.01}, {"min", 0.05}}}}},
+        QJsonObject{
+            {"id", "cameraPosition"},
+            {"label", "Position"},
+            {"inputs",
+             QJsonArray{QJsonObject{{"label", "Camera position X"}, {"unit", ""}, {"decimals", 2}, {"step", 0.05}},
+                        QJsonObject{{"label", "Camera position Y"}, {"unit", ""}, {"decimals", 2}, {"step", 0.05}},
+                        QJsonObject{{"label", "Camera position Z"}, {"unit", ""}, {"decimals", 2}, {"step", 0.05}}}}},
+        QJsonObject{
+            {"id", "cameraTarget"},
+            {"label", "Target"},
+            {"inputs",
+             QJsonArray{QJsonObject{{"label", "Camera target X"}, {"unit", ""}, {"decimals", 2}, {"step", 0.05}},
+                        QJsonObject{{"label", "Camera target Y"}, {"unit", ""}, {"decimals", 2}, {"step", 0.05}},
+                        QJsonObject{{"label", "Camera target Z"}, {"unit", ""}, {"decimals", 2}, {"step", 0.05}}}}},
+        QJsonObject{
+            {"id", "cameraRoll"},
+            {"label", "Roll"},
+            {"inputs", QJsonArray{QJsonObject{{"label", "Camera roll"}, {"unit", "°"}, {"decimals", 1}, {"step", 0.5}}}}}};
     return specs;
 }
 } // namespace nt::keyframes

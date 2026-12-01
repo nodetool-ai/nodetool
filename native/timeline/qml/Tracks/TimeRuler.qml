@@ -7,7 +7,6 @@ pragma ComponentBehavior: Bound
 // clears it. A
 // range marker (durationMs) also shows its length on the canvas.
 import QtQuick
-import QtQuick.Shapes
 import NodeTool.Timeline
 import NodeTool.UiPrimitives as Ui
 
@@ -23,9 +22,14 @@ Rectangle {
         retainWindow: true
         reuseRows: true
         timeline: ruler.timeline
-        fromMs: (ruler.viewState.scrollLeftPx - 200) * ruler.viewState.msPerPx
-        toMs: (ruler.viewState.scrollLeftPx + ruler.width + 200) * ruler.viewState.msPerPx
     }
+    function updateMarkerWindow() {
+        const msPerPx = ruler.viewState.msPerPx
+        const scrollLeft = ruler.viewState.scrollLeftPx
+        markerWindow.setWindow((scrollLeft - 200) * msPerPx, (scrollLeft + ruler.width + 200) * msPerPx)
+    }
+    Component.onCompleted: updateMarkerWindow()
+    onWidthChanged: updateMarkerWindow()
     property Item hoveredMarker: null
     Ui.Tooltip {
         objectName: "markerTooltip"
@@ -63,6 +67,12 @@ Rectangle {
         tickColor: Ui.Theme.borderSubtle
         font: Ui.Typography.font(Ui.Typography.MonoCaption)
         markerColor: Ui.Theme.accentPrimary
+        selectedMarkerIds: MarkerSession.selectedIds
+        selectedBorderColor: Ui.Theme.textPrimary
+        selectedBorderWidth: Ui.Metrics.border
+        flagWidth: Ui.Metrics.md
+        flagHeight: ruler.height * 0.34
+        flagY: Ui.Metrics.border
         rangeInMs: ruler.viewState.rangeInMs
         rangeOutMs: ruler.viewState.rangeOutMs
     }
@@ -133,8 +143,8 @@ Rectangle {
     }
     Connections {
         target: ruler.viewState
-        function onScrollLeftPxChanged() { ruler.closeSharedMenus() }
-        function onMsPerPxChanged() { ruler.closeSharedMenus() }
+        function onScrollLeftPxChanged() { ruler.closeSharedMenus(); ruler.updateMarkerWindow() }
+        function onMsPerPxChanged() { ruler.closeSharedMenus(); ruler.updateMarkerWindow() }
     }
     // Marker flags, in content space, culled to the view with 200 px of
     // overscan. Over the seek area: a press on a flag never seeks the ruler.
@@ -152,10 +162,10 @@ Rectangle {
                 id: flag
                 // Typed row supplied by the window model.
                 required property markerRow marker
-                readonly property double contentPx: marker.timeMs / ruler.viewState.msPerPx
+                readonly property double contentPx: marker.id !== "" ? marker.timeMs / ruler.viewState.msPerPx : 0
                 readonly property string label: marker.label ? marker.label : "Marker"
-                readonly property bool chosen: MarkerSession.selectedIds.indexOf(marker.id) >= 0
-                readonly property double durationPx: (marker.durationMs ?? 0) / ruler.viewState.msPerPx
+                readonly property bool chosen: marker.id !== "" && MarkerSession.selectedIds.indexOf(marker.id) >= 0
+                readonly property double durationPx: marker.id !== "" && marker.durationMs > 0 ? marker.durationMs / ruler.viewState.msPerPx : 0
                 readonly property color color: marker.color ? marker.color : Ui.Theme.accentPrimary
                 // A free row of the reused model holds an empty marker and shows nothing.
                 objectName: marker.id !== "" ? "timelineMarker" : "pooledMarker"
@@ -170,22 +180,11 @@ Rectangle {
                 Accessible.name: label + (marker.note ? ", " + marker.note : "")
                 Accessible.selected: chosen
                 Accessible.ignored: !glyphInViewport
-                Shape {
+                // The pentagon glyph itself is drawn in RulerCanvas (single batched scene-graph node).
+                Item {
                     objectName: "markerGlyph"
                     visible: flag.glyphInViewport
                     anchors.fill: parent
-                    preferredRendererType: Shape.CurveRenderer
-                    ShapePath {
-                        fillColor: flag.color
-                        strokeColor: flag.chosen ? Ui.Theme.textPrimary : "transparent"
-                        strokeWidth: flag.chosen ? Ui.Metrics.border : 0
-                        startX: 0; startY: 0
-                        PathLine { x: flag.width; y: 0 }
-                        PathLine { x: flag.width; y: flag.height * 0.65 }
-                        PathLine { x: flag.width / 2; y: flag.height }
-                        PathLine { x: 0; y: flag.height * 0.65 }
-                        PathLine { x: 0; y: 0 }
-                    }
                 }
                 readonly property string tooltipText: flagHover.hovered
                     ? flag.label + "  " + MarkerSession.timecode(flag.marker.timeMs, ruler.fps)
@@ -208,7 +207,7 @@ Rectangle {
                 Ui.Text {
                     id: rangeLabel
                     objectName: "markerRangeLabel"
-                    readonly property double room: flag.durationPx - flag.width / 2 - Ui.Metrics.xs
+                    readonly property double room: flag.durationPx > 0 ? flag.durationPx - flag.width / 2 - Ui.Metrics.xs : 0
                     visible: flag.durationPx > 0 && room >= Ui.Metrics.xl
                     x: flag.width + Ui.Metrics.micro
                     width: Math.max(0, room)
@@ -232,12 +231,12 @@ Rectangle {
                         const at = ruler.viewState.timeAtViewportX(mapToItem(ruler, mouseX, 0).x)
                         return Math.max(0, Math.round(at - flag.marker.timeMs))
                     }
-                    x: flag.width / 2 + flag.durationPx - width / 2
+                    x: shown ? flag.width / 2 + flag.durationPx - width / 2 : 0
                     y: -flag.y
                     width: Ui.Metrics.md
                     height: ruler.height
-                    enabled: pressed || flag.contentPx + flag.durationPx >= ruler.viewState.scrollLeftPx - width / 2
-                        && flag.contentPx + flag.durationPx <= ruler.viewState.scrollLeftPx + ruler.width + width / 2
+                    enabled: shown && (pressed || (flag.contentPx + flag.durationPx >= ruler.viewState.scrollLeftPx - width / 2
+                        && flag.contentPx + flag.durationPx <= ruler.viewState.scrollLeftPx + ruler.width + width / 2))
                     cursorShape: Qt.SizeHorCursor
                     preventStealing: true
                     onPressed: mouse => { draftMs = msAt(mouse.x) }
@@ -253,8 +252,8 @@ Rectangle {
                     Rectangle {
                         objectName: "markerRangeDraft"
                         visible: grip.draftMs >= 0
-                        x: grip.width / 2 - flag.durationPx
-                        width: grip.draftMs / ruler.viewState.msPerPx
+                        x: visible ? grip.width / 2 - flag.durationPx : 0
+                        width: grip.draftMs >= 0 ? grip.draftMs / ruler.viewState.msPerPx : 0
                         height: parent.height
                         color: flag.color
                         opacity: 0.35
@@ -305,7 +304,7 @@ Rectangle {
                         visible: seekArea.altDraftMs >= 0
                         x: flag.width / 2
                         y: -flag.y
-                        width: seekArea.altDraftMs / ruler.viewState.msPerPx
+                        width: seekArea.altDraftMs >= 0 ? seekArea.altDraftMs / ruler.viewState.msPerPx : 0
                         height: ruler.height
                         color: flag.color
                         opacity: 0.35

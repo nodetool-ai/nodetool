@@ -1,7 +1,13 @@
 nt_sources(core src/edit/keyframes/Keyframes.h src/edit/keyframes/Keyframes.cpp
-    src/edit/keyframes/KeyframeSpecs.h src/edit/keyframes/KeyframeRules.cpp)
+    src/edit/keyframes/KeyframeSpecs.h src/edit/keyframes/KeyframeRules.cpp
+    src/edit/keyframes/Model3dCameraMoves.h src/edit/keyframes/Model3dCameraMoves.cpp)
 nt_qml_sources(src/edit/keyframes/KeyframeEdits.cpp
-    src/edit/keyframes/ClipInspectorController.h src/edit/keyframes/ClipInspectorController.cpp)
+    src/edit/keyframes/ClipInspectorController.h src/edit/keyframes/ClipInspectorController.cpp
+    src/edit/keyframes/CustomCurvesModel.h src/edit/keyframes/CustomCurvesModel.cpp
+    src/edit/keyframes/Model3dBridge.h src/edit/keyframes/Model3dBridge.cpp
+    src/edit/keyframes/Model3dSections.cpp)
+nt_qml_files(qml/Inspector/Model3dStyleSection.qml
+    qml/preview/Model3dCameraOverlay.qml)
 function(nt_keyframe_tests)
     qt_add_executable(tst_keyframes src/edit/keyframes/tst_keyframes.cpp
         src/model/TimelineModel.cpp
@@ -51,3 +57,16 @@ function(nt_keyed_render_tests)
     set_tests_properties(tst_keyedrender PROPERTIES LABELS render)
 endfunction()
 nt_tests(nt_keyed_render_tests)
+function(nt_model3d_inspector_tests)
+    qt_add_executable(tst_model3dinspector src/edit/keyframes/tst_model3dinspector.cpp
+        src/app/BuiltinEdits.cpp src/edit/groups/GroupRegistrations.cpp
+        src/edit/transitions/TransitionRegistrations.cpp)
+    set_target_properties(tst_model3dinspector PROPERTIES MACOSX_BUNDLE FALSE)
+    target_compile_options(tst_model3dinspector PRIVATE ${NT_WARNINGS})
+    target_link_libraries(tst_model3dinspector PRIVATE timeline_core timeline_decode timeline_audio timeline_server
+        Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Test PkgConfig::FFMPEG ${NT_APP_PLATFORM_LIBS})
+    nt_add_timeline_qml(tst_model3dinspector OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tst_model3dinspector_qml/NodeTool/Timeline)
+    add_test(NAME tst_model3dinspector COMMAND tst_model3dinspector)
+    set_tests_properties(tst_model3dinspector PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+endfunction()
+nt_tests(nt_model3d_inspector_tests)

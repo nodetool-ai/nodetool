@@ -119,7 +119,9 @@ private slots:
             auto* probe = item("probe-trackLane-" + QString::fromLatin1(id)); QVERIFY(probe);
             auto* lane = item("trackLane-" + QString::fromLatin1(id)); QVERIFY(lane);
             auto* header = item("trackHeader-" + QString::fromLatin1(id)); QVERIFY(header);
-            QCOMPARE(probe->property("track").toMap(), track(id).toVariantMap());
+            QCOMPARE(probe->property("trackId").toString(), track(id).value("id").toString());
+            QCOMPARE(probe->property("trackType").toString(), track(id).value("type").toString());
+            QCOMPARE(probe->property("locked").toBool(), track(id).value("locked").toBool());
             QCOMPARE(probe->property("timeline").value<QObject*>(), &model);
             QCOMPARE(lane->height(), 80.0); QCOMPARE(header->height(), 80.0);
             QCOMPARE(probe->mapToScene({0, 0}).y(), lane->mapToScene({0, lane->height()}).y());

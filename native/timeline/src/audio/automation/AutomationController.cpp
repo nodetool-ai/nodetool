@@ -8,6 +8,110 @@
 #include <QUuid>
 #include <algorithm>
 
+namespace {
+QString trackInstrumentPluginName(const nt::schema::TimelineTrack& track) {
+    if (!track.instrument) {
+        return track.extras.value(u"instrument").toObject().value(u"plugin").toObject().value(u"name").toString();
+    }
+    if (const auto* vst = std::get_if<nt::schema::VstMidiInstrument>(&track.instrument->get())) {
+        return vst->plugin ? vst->plugin->get().nameOr()
+                           : vst->extras.value(u"plugin").toObject().value(u"name").toString();
+    }
+    if (const auto* raw = std::get_if<QJsonValue>(&track.instrument->get())) {
+        return raw->toObject().value(u"plugin").toObject().value(u"name").toString();
+    }
+    return {};
+}
+
+QString trackInstrumentLabel(const QString& trackType, const QString& instType, const QString& pluginName) {
+    if (trackType != u"midi") { return {}; }
+    if (instType == u"vst") { return pluginName.isEmpty() ? QStringLiteral("VST3 Instrument") : pluginName; }
+    const QString effective = instType.isEmpty() ? QStringLiteral("subtractive") : instType;
+    if (effective == u"subtractive") { return QStringLiteral("Synth"); }
+    if (effective == u"wavetable") { return QStringLiteral("WT-1 Wavetable"); }
+    if (effective == u"bass") { return QStringLiteral("BL-1 Bass"); }
+    if (effective == u"drum") { return QStringLiteral("DR-1 Drums"); }
+    if (effective == u"sampler") { return QStringLiteral("Sampler"); }
+    return QStringLiteral("Instrument");
+}
+
+QString effectPluginName(const nt::schema::TrackEffect& effect) {
+    if (const auto* vst = std::get_if<nt::schema::TrackVstEffect>(&effect)) {
+        return vst->plugin ? vst->plugin->get().nameOr()
+                           : vst->extras.value(u"plugin").toObject().value(u"name").toString();
+    }
+    if (const auto* raw = std::get_if<QJsonValue>(&effect)) {
+        return raw->toObject().value(u"plugin").toObject().value(u"name").toString();
+    }
+    return {};
+}
+
+QList<MixerEffectRow> buildEffectRows(const nt::schema::List<nt::schema::TrackEffect>& effects, bool& anyEnabled) {
+    QList<MixerEffectRow> rows;
+    rows.reserve(static_cast<qsizetype>(effects.size()));
+    for (const auto& effect : effects) {
+        const auto info = nt::audio::nodejson::effectRead(effect);
+        if (info.enabled) { anyEnabled = true; }
+        rows.append(MixerEffectRow(info.id, info.type, info.kind, info.enabled, effectPluginName(effect)));
+    }
+    return rows;
+}
+}  // namespace
+
+MixerChannelRow MixerChannelRow::fromTrack(const nt::schema::TimelineTrack& track) {
+    MixerChannelRow row;
+    row.m_id = track.idOr();
+    row.m_name = track.nameOr();
+    row.m_type = track.typeOr();
+    row.m_color = track.extras.value(u"color").toString();
+    row.m_volumeDb = track.volumeDbOr(0.0);
+    row.m_pan = track.panOr(0.0);
+    row.m_muted = track.mutedOr(false);
+    row.m_solo = track.soloOr(false);
+    row.m_locked = track.lockedOr(false);
+    row.m_automationMode = track.automationModeOr(QStringLiteral("read"));
+    row.m_hasAutomation = !nt::audio::nodejson::automationLanes(track).empty();
+    const QString instType = nt::audio::nodejson::instrumentType(track);
+    const QString pluginName = trackInstrumentPluginName(track);
+    row.m_instrument = MixerInstrumentRow(instType, pluginName);
+    row.m_instrumentLabel = trackInstrumentLabel(row.m_type, instType, pluginName);
+    row.m_effects = buildEffectRows(nt::audio::nodejson::trackEffects(track), row.m_hasEnabledEffects);
+    return row;
+}
+
+MixerChannelRow MixerChannelRow::fromMaster(const nt::schema::Document& doc) {
+    MixerChannelRow row;
+    if (doc.master) {
+        const auto& m = doc.master->get();
+        row.m_volumeDb = m.volumeDbOr(0.0);
+        row.m_muted = m.extras.value(u"muted").toBool(false);
+        row.m_solo = m.extras.value(u"solo").toBool(false);
+        row.m_automationMode = m.extras.value(u"automationMode").toString(QStringLiteral("read"));
+        row.m_hasAutomation = !m.extras.value(u"automation").toArray().isEmpty();
+        if (m.effects) {
+            row.m_effects = buildEffectRows(*m.effects, row.m_hasEnabledEffects);
+        }
+    } else {
+        const auto m = doc.extras.value(u"master").toObject();
+        row.m_volumeDb = m.value(u"volumeDb").toDouble(0.0);
+        row.m_muted = m.value(u"muted").toBool(false);
+        row.m_solo = m.value(u"solo").toBool(false);
+        row.m_automationMode = m.value(u"automationMode").toString(QStringLiteral("read"));
+        row.m_hasAutomation = !m.value(u"automation").toArray().isEmpty();
+        const auto effects = m.value(u"effects").toArray();
+        row.m_effects.reserve(effects.size());
+        for (const auto& val : effects) {
+            const auto o = val.toObject();
+            const bool en = o.value(u"enabled").toBool(false);
+            if (en) { row.m_hasEnabledEffects = true; }
+            row.m_effects.append(MixerEffectRow(o.value(u"id").toString(), o.value(u"type").toString(),
+                                                o.value(u"kind").toString(), en,
+                                                o.value(u"plugin").toObject().value(u"name").toString()));
+        }
+    }
+    return row;
+}
+
 AutomationController::AutomationController(QObject* parent) : QObject(parent) {
     connect(this,&AutomationController::changed,this,&AutomationController::refresh);
 }
@@ -106,27 +210,101 @@ void AutomationController::commitDevice(const QString& deviceId,const QJsonObjec
     if (!master) { payload["trackId"]=trackId; }
     if (!timeline_->applyEdit(action,payload)) { timeline_->setDeviceOverride(master ? QString{} : trackId,deviceId,{}); }
 }
-void AutomationController::refresh() {
-    QJsonObject channel;
-    if (timeline_) {
-        // channelState_ feeds QML properties, which take JSON.
-        if (master) { channel=nt::doc::masterJson(timeline_->timeline().document()); }
-        else if (const auto* track=timeline_->timeline().findTrack(trackId.toStdString())) { channel=timeline_->trackObject(*track); }  // json-boundary: channelState_ is a QML property
+void AutomationController::connectNotify(const QMetaMethod& signal) {
+    if (signal == QMetaMethod::fromSignal(&AutomationController::tracksChanged) && !m_tracksConnected) {
+        m_tracksConnected = true;
+        syncTrackConnection();
+        refreshTracks();
     }
-    if (channel!=channelState_) { channelState_=channel; emit channelChanged(); }
+}
+void AutomationController::syncTrackConnection() {
+    disconnect(trackChangedConnection_);
+    disconnect(trackPreviewedConnection_);
+    trackChangedConnection_ = {};
+    trackPreviewedConnection_ = {};
+    if (!timeline_) { return; }
+    const bool needsList = master || m_channelsUsed || m_tracksConnected || trackId.isEmpty();
+    auto* notifier = needsList ? timeline_->trackListNotifier() : timeline_->trackNotifier(trackId);
+    trackChangedConnection_ = connect(notifier, &ChangeKeyNotifier::changed, this, &AutomationController::refresh);
+    trackPreviewedConnection_ = connect(notifier, &ChangeKeyNotifier::previewed, this, &AutomationController::refresh);
+}
+void AutomationController::refresh() {
+    bool channelDidChange = (cachedTrackId_ != trackId || cachedMaster_ != master);
+    cachedTrackId_ = trackId;
+    cachedMaster_ = master;
+    if (!timeline_ || !timeline_->root()) {
+        if (trackNode_ || masterNode_ || !masterExtras_.isEmpty() || hasMasterChannel_) {
+            trackNode_.reset();
+            masterNode_.reset();
+            masterExtras_ = {};
+            hasMasterChannel_ = false;
+            channelDidChange = true;
+        }
+    } else if (master) {
+        const auto& doc = *timeline_->root();
+        const bool sameNode = doc.master && masterNode_ && &doc.master->get() == &masterNode_->get();
+        const bool sameExtras = !doc.master && !masterNode_ && hasMasterChannel_ &&
+            doc.extras.value(u"master").toObject() == masterExtras_;
+        if (!sameNode && !sameExtras) {
+            trackNode_.reset();
+            masterNode_ = doc.master;
+            masterExtras_ = doc.master ? QJsonObject{} : doc.extras.value(u"master").toObject();
+            hasMasterChannel_ = true;
+            channelDidChange = true;
+        }
+    } else {
+        const auto* track = timeline_->timeline().findTrack(trackId.toStdString());
+        if (track) {
+            if (!trackNode_ || &trackNode_->get() != &track->node.get() || hasMasterChannel_) {
+                trackNode_ = track->node;
+                masterNode_.reset();
+                masterExtras_ = {};
+                hasMasterChannel_ = false;
+                channelDidChange = true;
+            }
+        } else if (trackNode_ || hasMasterChannel_) {
+            trackNode_.reset();
+            masterNode_.reset();
+            masterExtras_ = {};
+            hasMasterChannel_ = false;
+            channelDidChange = true;
+        }
+    }
+    if (channelDidChange) {
+        channelMapCache_.reset();
+        channelRowCache_.reset();
+        emit channelChanged();
+    }
     refreshTracks();
 }
 // The track list feeds the mixer channels and tracksChanged. Most controllers serve one
 // track header and use neither, so they skip the list: a track edit reaches every
 // controller, and the list work per controller was the largest cost of that edit.
 void AutomationController::refreshTracks() {
-    if (!m_channelsUsed && !isSignalConnected(QMetaMethod::fromSignal(&AutomationController::tracksChanged))) { return; }
-    // One array cached per track list in the model, so the compare is O(1) when it is unchanged.
-    const QJsonArray tracks = timeline_ ? timeline_->tracksJson() : QJsonArray{};  // json-boundary: m_channels.apply takes JSON
-    if (tracks!=tracksState_) { tracksState_=tracks; m_channels.apply(tracks); emit tracksChanged(); }
+    if (!m_channelsUsed && !m_tracksConnected && !isSignalConnected(QMetaMethod::fromSignal(&AutomationController::tracksChanged))) { return; }
+    if (!timeline_ || !timeline_->root()) {
+        if (hasTracksState_) {
+            hasTracksState_ = false;
+            tracksState_ = {};
+            m_channels.apply(tracksState_);
+            emit tracksChanged();
+        }
+        return;
+    }
+    const auto& next = timeline_->root()->tracks;
+    if (!hasTracksState_ || next.identity() != tracksState_.identity()) {
+        hasTracksState_ = true;
+        tracksState_ = next;
+        m_channels.apply(tracksState_);
+        emit tracksChanged();
+    }
 }
 MixerChannelModel* AutomationController::channels() {
-    if (!m_channelsUsed) { m_channelsUsed = true; refreshTracks(); }
+    if (!m_channelsUsed) {
+        m_channelsUsed = true;
+        syncTrackConnection();
+        refreshTracks();
+    }
     return &m_channels;
 }
 void AutomationController::setTimeline(TimelineModel* timeline) {
@@ -134,9 +312,11 @@ void AutomationController::setTimeline(TimelineModel* timeline) {
     cancelDevices();
     if (timeline_) {
         disconnect(timeline_, nullptr, this, nullptr);
-        // The keyed notifier belongs to the model, so its connections go explicitly.
-        disconnect(timeline_->trackListNotifier(), nullptr, this, nullptr);
     }
+    disconnect(trackChangedConnection_);
+    disconnect(trackPreviewedConnection_);
+    trackChangedConnection_ = {};
+    trackPreviewedConnection_ = {};
     if (history_) { disconnect(history_, nullptr, this, nullptr); }
     externalEditConnection_ = {};
     timeline_ = timeline;
@@ -150,13 +330,12 @@ void AutomationController::setTimeline(TimelineModel* timeline) {
             if (!self) { return; }
             self->history_ = nullptr;
             self->externalEditConnection_ = {};
+            self->trackChangedConnection_ = {};
+            self->trackPreviewedConnection_ = {};
             ++self->gestureGeneration_;
             emit self->changed();
         });
-        // Any track row, the track order or `master` changed (settled or previewed).
-        auto* trackList = timeline_->trackListNotifier();
-        connect(trackList, &ChangeKeyNotifier::changed, this, &AutomationController::refresh);
-        connect(trackList, &ChangeKeyNotifier::previewed, this, &AutomationController::refresh);
+        syncTrackConnection();
     }
     emit changed();
 }
@@ -165,6 +344,7 @@ void AutomationController::setTrackId(const QString& value) {
     cancelDevices();
     trackId = value;
     ++gestureGeneration_;
+    syncTrackConnection();
     emit changed();
 }
 void AutomationController::setMaster(bool value) {
@@ -172,6 +352,7 @@ void AutomationController::setMaster(bool value) {
     cancelDevices();
     master = value;
     ++gestureGeneration_;
+    syncTrackConnection();
     emit changed();
 }
 quint64 AutomationController::gestureGeneration() {
@@ -198,14 +379,67 @@ void AutomationController::createWithGesturePoints(const QJsonObject& target, co
     createWithPoints(target, points, generation());
 }
 QVariantMap AutomationController::channel() const {
-    if (!timeline_) { return {}; }
-    if (master) { return nt::doc::masterJson(timeline_->timeline().document()).toVariantMap(); }
-    const auto* track = timeline_->timeline().findTrack(trackId.toStdString());
-    return track ? timeline_->trackObject(*track).toVariantMap() : QVariantMap{};  // json-boundary: QML property channel
+    if (!timeline_ || !timeline_->root()) { return {}; }
+    if (cachedTrackId_ != trackId || cachedMaster_ != master) {
+        // Direct member write from C++ test without setter: read live without mutating cache.
+        if (master) { return nt::doc::masterJson(*timeline_->root()).toVariantMap(); }
+        const auto* track = timeline_->timeline().findTrack(trackId.toStdString());
+        return track ? track->node.get().toJson().toVariantMap() : QVariantMap{};  // json-boundary: QML property channel
+    }
+    if (!channelMapCache_) {
+        if (master) {
+            channelMapCache_ = nt::doc::masterJson(*timeline_->root()).toVariantMap();
+        } else if (trackNode_) {
+            channelMapCache_ = trackNode_->get().toJson().toVariantMap();  // json-boundary: QML property channel
+        } else {
+            channelMapCache_ = QVariantMap{};
+        }
+    }
+    return *channelMapCache_;
+}
+MixerChannelRow AutomationController::channelRow() const {
+    if (!timeline_ || !timeline_->root()) { return {}; }
+    if (cachedTrackId_ != trackId || cachedMaster_ != master) {
+        if (master) { return MixerChannelRow::fromMaster(*timeline_->root()); }
+        const auto* track = timeline_->timeline().findTrack(trackId.toStdString());
+        return track ? MixerChannelRow::fromTrack(track->node.get()) : MixerChannelRow{};
+    }
+    if (!channelRowCache_) {
+        if (master) {
+            channelRowCache_ = MixerChannelRow::fromMaster(*timeline_->root());
+        } else if (trackNode_) {
+            channelRowCache_ = MixerChannelRow::fromTrack(trackNode_->get());
+        } else {
+            channelRowCache_ = MixerChannelRow{};
+        }
+    }
+    return *channelRowCache_;
+}
+bool AutomationController::hasChannel() const {
+    if (!timeline_ || !timeline_->root()) { return false; }
+    if (master) { return true; }
+    if (cachedTrackId_ == trackId && cachedMaster_ == master) { return trackNode_.has_value(); }
+    return timeline_->timeline().findTrack(trackId.toStdString()) != nullptr;
 }
 QVariantList AutomationController::tracks() const {
-    if (!timeline_) { return {}; }
-    return timeline_->tracksJson().toVariantList();  // json-boundary: QML property tracks
+    if (!timeline_ || !timeline_->root()) { return {}; }
+    QVariantList result;
+    result.reserve(static_cast<qsizetype>(timeline_->root()->tracks.size()));
+    for (const auto& box : timeline_->root()->tracks) {
+        result.append(box->toJson().toVariantMap());  // json-boundary: QML property tracks
+    }
+    return result;
+}
+bool AutomationController::hasLane(const QString& laneId) const {
+    if (!timeline_ || !timeline_->root() || master) { return false; }
+    const nt::schema::TimelineTrack* track = (cachedTrackId_ == trackId && !cachedMaster_ && trackNode_)
+        ? &trackNode_->get()
+        : timeline_->findSchemaTrack(trackId);
+    if (!track) { return false; }
+    for (const auto& lane : nt::audio::nodejson::automationLanes(*track)) {
+        if (lane.idOr() == laneId) { return true; }
+    }
+    return false;
 }
 QVariant AutomationController::call(const QString& name, const QJsonArray& args) const {
     if (name==u"moveAutomationPoint") { ++pointMoveCalls_; }
@@ -410,9 +644,23 @@ void AutomationReadout::overrideChanged(const QString& trackId, const QString& p
 }
 
 double AutomationController::laneValueAt(const QString& laneId, double timeMs, double fallback) const {
-    for (const auto& value : channelState_["automation"].toArray()) {
-        const auto lane=value.toObject();
-        if (lane["id"]==laneId) { return nt::automation::automationValueAt(lane["points"].toArray(),timeMs,fallback); }
+    if (!timeline_ || !timeline_->root()) { return fallback; }
+    if (master) {
+        const auto m = nt::doc::masterJson(*timeline_->root());
+        for (const auto& value : m.value(u"automation").toArray()) {
+            const auto lane = value.toObject();
+            if (lane.value(u"id") == laneId) { return nt::automation::automationValueAt(lane.value(u"points").toArray(), timeMs, fallback); }
+        }
+        return fallback;
+    }
+    const nt::schema::TimelineTrack* track = (cachedTrackId_ == trackId && !cachedMaster_ && trackNode_)
+        ? &trackNode_->get()
+        : timeline_->findSchemaTrack(trackId);
+    if (!track) { return fallback; }
+    for (const auto& lane : nt::audio::nodejson::automationLanes(*track)) {
+        if (lane.idOr() == laneId) {
+            return nt::automation::automationValueAt(nt::audio::nodejson::lanePointsJson(lane), timeMs, fallback);
+        }
     }
     return fallback;
 }
@@ -420,11 +668,11 @@ double AutomationController::laneValueAt(const QString& laneId, double timeMs, d
 QJsonArray AutomationParameters::instrumentTargets(const QJsonObject& instrument) const { return nt::automation::instrumentAutomationSpecs(instrument); }
 QJsonObject AutomationParameters::effectDefaults(const QString& type) const { return nt::automation::trackEffectDefaults(type); }
 
-void MixerChannelModel::apply(const QJsonArray& tracks) {
+void MixerChannelModel::apply(const nt::schema::Rows<nt::schema::TimelineTrack>& tracks) {
     QStringList next;
-    for (const auto& value : tracks) {
-        const auto track=value.toObject();
-        if (track["type"]=="audio" || track["type"]=="midi") { next.append(track["id"].toString()); }
+    for (const auto& box : tracks) {
+        const auto type = box->typeOr();
+        if (type == u"audio" || type == u"midi") { next.append(box->idOr()); }
     }
     if (next==m_ids) { return; }
     const QSet<QString> wanted(next.begin(),next.end());

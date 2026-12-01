@@ -570,40 +570,56 @@ bool planShift(ClipChanges& changes, double fromMs, double deltaMs, const IdSet&
     if (deltaMs == 0) { return true; }
     const auto& index = changes.index();
     const std::size_t count = index.clipCount();
+    const bool hasExcluded = !excludeIds.empty();
+    const bool hasLockedTracks = !options.lockedTrackIds.empty();
+    const bool hasLockedClips = !options.lockedClipIds.empty();
     const auto pinned = [&](const TimelineClip& c) {
-        return excludeIds.count(c.id) || options.lockedTrackIds.count(c.trackIdOr()) || options.lockedClipIds.count(c.id);
+        return (hasExcluded && excludeIds.count(c.id))
+            || (hasLockedTracks && options.lockedTrackIds.count(c.trackIdOr()))
+            || (hasLockedClips && options.lockedClipIds.count(c.id));
     };
     std::vector<char> moving(count, 0);
     IdSet movingLinks;
     for (std::size_t i = 0; i < count; ++i) {
         const auto& c = changes.clip(i);
-        if (pinned(c) || c.startMsOr() < fromMs) { continue; }
+        if (c.startMsOr() < fromMs || pinned(c)) { continue; }
         moving[i] = 1;
         if (const auto link = index.linkOf(c)) { movingLinks.insert(*link); }
     }
-    for (std::size_t i = 0; i < count; ++i) {
-        const auto& c = changes.clip(i);
-        const auto link = index.linkOf(c);
-        if (!link || !movingLinks.count(*link) || excludeIds.count(c.id)) { continue; }
-        if (pinned(c)) { return false; }
-        moving[i] = 1;
+    if (!movingLinks.empty()) {
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto& c = changes.clip(i);
+            const auto link = index.linkOf(c);
+            if (!link || !movingLinks.count(*link) || (hasExcluded && excludeIds.count(c.id))) { continue; }
+            if (pinned(c)) { return false; }
+            moving[i] = 1;
+        }
     }
     if (deltaMs < 0) {
         const double landingMs = fromMs + deltaMs;
         IdSet frozenTracks;
         for (std::size_t i = 0; i < count; ++i) {
+            if (moving[i]) { continue; }
             const auto& c = changes.clip(i);
-            if (!moving[i] && c.startMsOr() < fromMs && clipEndMs(c) > landingMs) { frozenTracks.insert(c.trackIdOr()); }
+            if (c.startMsOr() < fromMs && clipEndMs(c) > landingMs) { frozenTracks.insert(c.trackIdOr()); }
         }
-        for (std::size_t i = 0; i < count; ++i) {
-            const auto& c = changes.clip(i);
-            if (!moving[i] || !frozenTracks.count(c.trackIdOr())) { continue; }
-            if (const auto link = index.linkOf(c); link && movingLinks.count(*link)) { return false; }
-            moving[i] = 0;
+        if (!frozenTracks.empty()) {
+            const bool hasLinks = !movingLinks.empty();
+            for (std::size_t i = 0; i < count; ++i) {
+                if (!moving[i]) { continue; }
+                const auto& c = changes.clip(i);
+                if (!frozenTracks.count(c.trackIdOr())) { continue; }
+                if (hasLinks) {
+                    if (const auto link = index.linkOf(c); link && movingLinks.count(*link)) { return false; }
+                }
+                moving[i] = 0;
+            }
         }
     }
-    for (std::size_t i = 0; i < count; ++i) {
-        if (moving[i] && changes.clip(i).startMsOr() + deltaMs < 0 && index.linkOf(changes.clip(i))) { return false; }
+    if (deltaMs < 0 && !movingLinks.empty()) {
+        for (std::size_t i = 0; i < count; ++i) {
+            if (moving[i] && changes.clip(i).startMsOr() + deltaMs < 0 && index.linkOf(changes.clip(i))) { return false; }
+        }
     }
     for (std::size_t i = 0; i < count; ++i) {
         if (!moving[i]) { continue; }

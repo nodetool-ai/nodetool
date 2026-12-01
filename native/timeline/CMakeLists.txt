@@ -225,6 +225,7 @@ set(NT_MODULES
     src/remix/clip/module.cmake
     src/remix/module.cmake
     src/render2d/module.cmake
+    src/render3d/module.cmake
     src/scene/module.cmake
     src/scenedetect/module.cmake
     src/server/TimelineList/module.cmake

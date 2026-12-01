@@ -114,7 +114,14 @@ Env TrimMode::env() {
     result.fps = m_timeline ? m_timeline->fps() : 30;
     result.linked = m_gestures.linkedSelection();
     result.targeting = nt::targeting::TrackTargeting::current().state();
-    result.sourceDuration = [this](const QJsonObject& clip) { return m_gestures.sourceCap(clip); };
+    result.sourceDuration = [this](const QJsonObject& clip) {
+        if (m_timeline) {
+            if (const auto* typed = m_timeline->findSchemaClip(clip.value(u"id").toString())) {
+                return m_gestures.sourceCap(*typed);
+            }
+        }
+        return m_gestures.sourceCap(nt::schema::TimelineClip::fromJson(clip));
+    };
     result.edit = [this](const EditDoc& doc, const EdgeRequest& request) { return runEdge(doc, request); };
     return result;
 }
@@ -201,8 +208,12 @@ void TrimMode::showMonitor(bool on) {
 }
 
 void TrimMode::write(const ClipList& clips) {
+    if (!m_timeline) return;
     const QScopedValueRollback writing(m_writing, true);
-    m_gestures.setDoc(clips);
+    if (m_timeline->replaceClips(structure::clipsToJson(clips))) {
+        ++m_gestures.m_liveUpdates;
+        emit m_gestures.gestureChanged();
+    }
 }
 
 bool TrimMode::commit(const QString& text, const QJsonArray& before, const QJsonArray& after, bool mergeable, bool merge) {

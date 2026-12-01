@@ -7,6 +7,7 @@
 #include "edit/TimingEdits.h"
 #include "edit/TypedEdits.h"
 #include "midi/PatternExpand.h"
+#include "midi/StepPatternTyped.h"
 #include "model/DocumentFields.h"
 #include "music/MusicDocument.h"
 #include "music/MusicPlan.h"
@@ -324,26 +325,6 @@ void pruneLinks(std::vector<schema::Box<TimelineClip>>& clips, const IdSet& touc
     }
 }
 
-// The pattern library (midi/PatternExpand.h) reads JSON only. Its context is the
-// tempo, the instrument of the clip track and the chord tracks: a few values, never the document.
-QJsonObject patternContext(const schema::Document& doc, const QString& trackId) {
-    QJsonObject tempo{{"bpm", nt::doc::tempoBpm(doc)}, {"offsetMs", nt::doc::tempoOffsetMs(doc)}};
-    if (doc.tempo() && doc.tempo()->get().key) { tempo.insert(QStringLiteral("key"), doc.tempo()->get().key->get().toJson()); }
-    QJsonArray tracks;
-    for (const auto& box : doc.tracks) {
-        const auto& track = *box;
-        QJsonObject entry{{"id", track.idOr()}, {"type", track.typeOr()}};
-        if (track.idOr() == trackId && track.instrument) { entry.insert(QStringLiteral("instrument"), schema::toJson_MidiInstrument(track.instrument->get())); }
-        if (track.typeOr() == u"chord" && track.chords) {
-            QJsonArray chords;
-            for (const auto& chord : *track.chords) { chords.append(chord.toJson()); }
-            entry.insert(QStringLiteral("chords"), chords);
-        }
-        tracks.append(entry);
-    }
-    return {{"tempo", tempo}, {"tracks", tracks}};
-}
-
 double phaseOf(const TimelineClip& c, double ticksPerMs) {
     return double(c.patternPhaseTicksOr(0)) + std::max(0.0, std::floor(c.inPointMsOr(0.0) * ticksPerMs + 0.5));
 }
@@ -388,17 +369,14 @@ app::EditResult joinClipsEdit(const schema::Root& root, const QJsonObject& p) {
     }
     const double ticksPerMs = bpm * 960 / 60000;
     const auto phase = [ticksPerMs](const TimelineClip& c) { return phaseOf(c, ticksPerMs); };
-    // The pattern value enters the pattern library as JSON.
-    const auto pattern = head.pattern() ? nt::midi::normalizePattern(head.pattern()->get().toJson()) : QJsonObject{};
+    const auto pattern = head.pattern() ? nt::midi::typed::normalizePattern(head.pattern()->get()) : schema::StepPattern{};
     bool invariant = true;
-    for (const auto& value : pattern.value(u"rows").toArray()) {
-        const auto row = value.toObject();
-        const auto playback = row.value(u"playback").toString();
+    for (const auto& row : pattern.rows) {
+        const auto playback = row.playbackOr();
         if (playback == u"shuffle" || playback == u"random" || playback == u"wander") { invariant = false; }
-        for (const auto& item : row.value(u"steps").toArray()) {
-            const auto step = item.toObject();
-            if (step.value(u"chance").toDouble(100) != 100 ||
-                (step.value(u"condition").isObject() && step.value(u"condition").toObject().value(u"type").toString() != u"always")) {
+        for (const auto& step : row.steps) {
+            const auto norm = nt::midi::typed::normalizeStep(step);
+            if (norm.chance != 100 || norm.condition.type != u"always") {
                 invariant = false;
             }
         }
@@ -406,7 +384,7 @@ app::EditResult joinClipsEdit(const schema::Root& root, const QJsonObject& p) {
     bool keepPattern = type == u"midi" && mclip::hasPattern(head);
     for (std::size_t i = 0; keepPattern && i < parts.size(); ++i) {
         const auto& c = parts[i];
-        keepPattern = mclip::hasPattern(c) && nt::midi::normalizePattern(c.pattern()->get().toJson()) == pattern &&
+        keepPattern = mclip::hasPattern(c) && nt::midi::typed::normalizePattern(c.pattern()->get()) == pattern &&
                       c.transposeOr(0) == head.transposeOr(0) && c.velocityOffsetOr(0) == head.velocityOffsetOr(0) &&
                       c.quantize() == head.quantize();
         if (i == 0 || !keepPattern) { continue; }
@@ -421,9 +399,9 @@ app::EditResult joinClipsEdit(const schema::Root& root, const QJsonObject& p) {
             keepPattern = false;
             break;
         }
-        for (const auto& value : pattern.value(u"rows").toArray()) {
+        for (const auto& row : pattern.rows) {
             std::int64_t cycle = 0;
-            for (const auto& entry : nt::midi::rowSchedule(value.toObject(), static_cast<std::uint32_t>(pattern.value(u"seed").toDouble()), 0)) {
+            for (const auto& entry : nt::midi::rowSchedule(row, static_cast<std::uint32_t>(pattern.seedOr(1)), 0)) {
                 cycle += entry.lengthTicks;
             }
             if (cycle > 0 && static_cast<std::int64_t>(expected) % cycle != 0) {
@@ -468,40 +446,30 @@ app::EditResult joinClipsEdit(const schema::Root& root, const QJsonObject& p) {
             if (mclip::hasPattern(parts[k])) { patternParts.push_back(k); }
         }
         if (!patternParts.empty()) {
-            const auto context = patternContext(doc, head.trackIdOr());
-            QJsonArray patternClips;
-            for (const auto k : patternParts) { patternClips.append(parts[k].toJson()); }
+            std::vector<TimelineClip> patternClips;
+            patternClips.reserve(patternParts.size());
+            for (const auto k : patternParts) { patternClips.push_back(parts[k]); }
             for (std::size_t t = 0; t < tracks.size(); ++t) {
                 const auto& track = *tracks[t];
                 if (track.idOr() != head.trackIdOr()) { continue; }
-                QJsonArray stored;
-                for (const auto& lane : track.automation.value_or(schema::List<schema::AutomationLane>{})) { stored.append(lane.toJson()); }
-                const auto lanes = nt::midi::deriveTrackAutomationFromPatterns(
-                    QJsonObject{{"id", track.idOr()}, {"automation", stored}}, patternClips, context);
-                if (!lanes.isEmpty() || track.automation) {
+                const auto lanes = nt::midi::deriveTrackAutomationFromPatterns(track, patternClips, &doc);
+                if (!lanes.empty() || track.automation) {
                     auto next = track;
-                    schema::List<schema::AutomationLane> list;
-                    for (const auto& lane : lanes) { list = list.push_back(schema::AutomationLane::fromJson(lane.toObject())); }
-                    next.automation = list;
+                    next.automation = lanes;
                     schema::dropExtrasKey(next.extras, QStringLiteral("automation"));
                     if (!(next == track)) { tracks = tracks.set(t, schema::Box<schema::TimelineTrack>(std::move(next))); }
                 }
             }
             for (const auto k : patternParts) {
                 auto& c = parts[k];
-                const auto expanded = nt::midi::expandPatternClip(c.toJson(), context);
-                if (expanded.contains(u"error")) { throw OpError(expanded.value(u"error").toString().toStdString()); }
-                schema::List<schema::MidiNote> notes;
-                for (const auto& note : expanded.value(u"notes").toArray()) { notes = notes.push_back(schema::MidiNote::fromJson(note.toObject())); }
-                c.notes = notes;
+                const auto expanded = nt::midi::expandPatternClip(c, &doc);
+                if (expanded && expanded->error) { throw OpError(expanded->error->toStdString()); }
+                c.notes = expanded ? expanded->notes : schema::List<schema::MidiNote>{};
                 schema::dropExtrasKey(c.extras, QStringLiteral("notes"));
-                const auto controllers = expanded.value(u"controllers").toArray();
-                if (controllers.isEmpty()) {
+                if (!expanded || expanded->controllers.empty()) {
                     mclip::removeKey(c, u"controllers");
                 } else {
-                    schema::List<schema::MidiControllerLane> lanes;
-                    for (const auto& lane : controllers) { lanes = lanes.push_back(schema::MidiControllerLane::fromJson(lane.toObject())); }
-                    c.controllers = lanes;
+                    c.controllers = expanded->controllers;
                     schema::dropExtrasKey(c.extras, QStringLiteral("controllers"));
                 }
                 setClipInPointMs(c, 0);

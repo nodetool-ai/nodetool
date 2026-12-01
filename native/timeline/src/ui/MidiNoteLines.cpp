@@ -4,6 +4,7 @@
 #include "Tempo/TempoJson.h"
 #include "midi/RegionParams.h"
 #include "midi/PatternExpand.h"
+#include "model/DocumentFields.h"
 #include "model/TimelineModel.h"
 
 #include <QJsonObject>
@@ -239,9 +240,80 @@ void MidiNoteLinesItem::geometryChange(const QRectF& newGeometry, const QRectF& 
     if (newGeometry.size() != oldGeometry.size()) { markDirty(); }
 }
 
+namespace {
+template <typename NoteSeq>
+std::vector<NoteLine> computeNoteLinesTyped(const NoteSeq& notes, const NoteLineView& view) {
+    std::vector<NoteLine> out;
+    if (view.widthPx <= 0 || view.heightPx <= 0 || view.msPerPx <= 0 || view.bpm <= 0) { return out; }
+    const double periodPx = view.loopLengthMs / view.msPerPx;
+    if (periodPx > 0 && periodPx < view.widthPx && std::isfinite(periodPx)) {
+        const double from = std::max(0.0, view.fromPx);
+        const double to = std::min(view.widthPx, view.toPx);
+        auto window = view;
+        window.loopLengthMs = 0;
+        window.widthPx = periodPx;
+        window.fromPx = 0;
+        window.toPx = periodPx;
+        const auto sourceLines = computeNoteLinesTyped(notes, window);
+        const double stride = std::max(1.0, std::ceil(1.0 / periodPx));
+        for (double repeat = std::floor(from / periodPx); repeat * periodPx < to; repeat += stride) {
+            const double offset = repeat * periodPx;
+            const double end = std::min(offset + periodPx, view.widthPx);
+            for (auto line : sourceLines) {
+                line.rect.translate(offset, 0);
+                const double right = std::min(end, line.rect.right());
+                if (line.rect.left() >= right || right < from || line.rect.left() > to) { continue; }
+                line.rect.setRight(right);
+                line.repeated = repeat > 0;
+                out.push_back(line);
+            }
+        }
+        return out;
+    }
+    const double msPerTick = 60000.0 / (view.bpm * nt::tempo::MIDI_PPQ);
+    const double windowEndMs = view.inPointMs + view.widthPx * view.msPerPx;
+    struct Hit { double x0, x1; int pitch; bool muted; };
+    std::vector<Hit> hits;
+    hits.reserve(notes.size());
+    int lowest = 127;
+    int highest = 0;
+    for (const auto& n : notes) {
+        const double startTick = static_cast<double>(n.startTick);
+        const double durationTick = static_cast<double>(n.durationTick);
+        if (!std::isfinite(startTick) || startTick < 0.0 || !std::isfinite(durationTick) || durationTick <= 0.0) { continue; }
+        const double startMs = startTick * msPerTick;
+        if (startMs < view.inPointMs || startMs >= windowEndMs) { continue; }
+        const int pitch = std::clamp(static_cast<int>(n.pitch), 0, 127);
+        lowest = std::min(lowest, pitch);
+        highest = std::max(highest, pitch);
+        const double x0 = (startMs - view.inPointMs) / view.msPerPx;
+        const double x1 = std::min(view.widthPx, x0 + durationTick * msPerTick / view.msPerPx);
+        hits.push_back({x0, x1, pitch, n.mutedOr()});
+    }
+    const double thickness = noteLineThickness(view.heightPx);
+    const double usable = std::max(0.0, view.heightPx - 2 * view.marginPx - thickness);
+    out.reserve(hits.size());
+    for (const Hit& h : hits) {
+        if (h.x1 < view.fromPx || h.x0 > view.toPx) { continue; }
+        double x0 = h.x0;
+        double x1 = h.x1;
+        if (x1 - x0 < view.minLengthPx) {
+            x1 = std::min(view.widthPx, x0 + view.minLengthPx);
+            x0 = std::max(0.0, x1 - view.minLengthPx);
+        }
+        const double top = highest == lowest
+            ? (view.heightPx - thickness) / 2
+            : view.marginPx + (static_cast<double>(highest - h.pitch) / (highest - lowest)) * usable;
+        out.push_back({QRectF(x0, std::round(top), x1 - x0, thickness), h.muted});
+    }
+    return out;
+}
+}  // namespace
+
 NoteLineView MidiNoteLinesItem::currentView(const nt::Clip& clip) const {
     NoteLineView view;
-    view.bpm = nt::tempo::json::tempo(nt::tempo::json::resolveTempo(m_timeline->documentObject())).bpm;  // json-boundary: resolveTempo takes a JSON document
+    const double bpm = nt::doc::tempoBpm(m_timeline->timeline().document());
+    view.bpm = (std::isfinite(bpm) && bpm > 0.0) ? bpm : 120.0;
     view.inPointMs = std::max(0.0, clip.inPointMs);
     view.msPerPx = m_msPerPx;
     view.widthPx = width();
@@ -257,15 +329,30 @@ std::vector<NoteLine> MidiNoteLinesItem::build() const {
     if (!m_timeline || m_clipId.isEmpty()) { return {}; }
     const nt::Clip* clip = m_timeline->findClip(m_clipId);
     if (!clip || clip->mediaType != nt::MediaType::Midi) { return {}; }
-    const auto tempo = nt::tempo::json::resolveTempo(m_timeline->documentObject());  // json-boundary: resolveTempo takes a JSON document
-    const bool pattern = clip->node.get().pattern().has_value();
-    const auto projected = pattern
-        ? nt::midi::expandPatternClipForPlayback(m_timeline->clipObject(*clip), m_timeline->documentObject())  // json-boundary: the midi projection takes JSON
-        : nt::midi::applyRegionParams(m_timeline->clipObject(*clip),  // json-boundary: the midi projection takes JSON
- tempo.value("bpm").toDouble(120), tempo.value("offsetMs").toDouble());
+    const auto& doc = m_timeline->timeline().document();
+    const auto& node = clip->node.get();
+    const bool pattern = node.pattern().has_value();
     auto view = currentView(*clip);
-    if (pattern) { view.inPointMs = 0; view.loopLengthMs = 0; }
-    return computeNoteLines(projected.value("notes").toArray(), view);
+    if (pattern) {
+        view.inPointMs = 0;
+        view.loopLengthMs = 0;
+        if (const auto expanded = nt::midi::expandPatternClipForPlayback(node, m_timeline->root().get())) {
+            return computeNoteLinesTyped(expanded->notes, view);
+        }
+        return {};
+    }
+    const double quantizeStrength = node.quantize() ? node.quantize()->get().strengthOr(0.0) : 0.0;
+    const bool hasRegionParams =
+        node.transposeOr(0) != 0 || node.velocityOffsetOr(0) != 0 || quantizeStrength > 0.0;
+    if (!hasRegionParams) {
+        return node.notes ? computeNoteLinesTyped(*node.notes, view) : std::vector<NoteLine>{};
+    }
+    const double rawBpm = nt::doc::tempoBpm(doc);
+    const double bpm = (std::isfinite(rawBpm) && rawBpm > 0.0) ? rawBpm : 120.0;
+    const double offsetMs = nt::doc::tempoOffsetMs(doc);
+    const QJsonArray notes = nt::midi::applyRegionParams(m_timeline->clipObject(*clip),  // json-boundary: the midi projection takes JSON
+        bpm, offsetMs).value("notes").toArray();
+    return computeNoteLines(notes, view);
 }
 
 std::vector<CurveSegment> MidiNoteLinesItem::buildCurve() const {

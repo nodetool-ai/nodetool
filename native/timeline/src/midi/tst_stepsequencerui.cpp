@@ -4,6 +4,7 @@
 #include "app/EditRegistry.h"
 #include "midi/PatternExpand.h"
 #include "midi/PatternOps.h"
+#include "midi/StepPatternTyped.h"
 #include "midi/tst_patternopsjson.h"
 #include "midi/StepSequencerController.h"
 #include "model/TimelineJson.h"
@@ -152,11 +153,11 @@ class TestStepSequencerUi : public QObject {
         if (QByteArray(QTest::currentTestFunction()) == "perf1SelectionToFirstFrame") {
             return;
         }
-        const auto pat = nt::midi::normalizePattern(QJsonObject{
+        const auto pat = nt::midi::typed::normalizePattern(nt::schema::StepPattern::fromJson(QJsonObject{
             {"name", "Crazy Beat"},
             {"lengthSteps", 16},
             {"rows", QJsonArray{row("k", "Kick", 36, "xxx.....x.xx...x"), row("s", "Snare", 38, "....x.......x..."),
-                                row("h", "Hi-Hat", 42, "x.x.x.x.x.x.x.x."), row("o", "Hi-Hat Open", 46, "..............x.")}}});
+                                row("h", "Hi-Hat", 42, "x.x.x.x.x.x.x.x."), row("o", "Hi-Hat Open", 46, "..............x.")}}})).toJson();
         const QJsonObject raw{
             {"id", "tl"}, {"name", "Song"}, {"fps", 30}, {"width", 1920}, {"height", 1080}, {"durationMs", 4000},
             {"tempo", QJsonObject{{"bpm", 120}, {"offsetMs", 0}, {"timeSignature", QJsonObject{{"beatsPerBar", 4}, {"beatUnit", 4}}}}},
@@ -209,7 +210,7 @@ Item {
             rows.append(row(QString::number(i), QStringLiteral("Row %1").arg(i), 36 + i,
                             QStringLiteral("x...").repeated(16)));
         }
-        const auto pat = nt::midi::normalizePattern({{"lengthSteps", 64}, {"rows", rows}});
+        const auto pat = nt::midi::typed::normalizePattern(nt::schema::StepPattern::fromJson(QJsonObject{{"lengthSteps", 64}, {"rows", rows}})).toJson();
         const auto parsed = nt::parseTimelineJson(QJsonDocument(QJsonObject{
             {"id", "perf1"}, {"fps", 30}, {"width", 1920}, {"height", 1080}, {"durationMs", 8000},
             {"tracks", QJsonArray{QJsonObject{{"id", "m"}, {"name", "Drums"}, {"type", "midi"}}}},
@@ -1058,7 +1059,7 @@ QtObject {
         clip["loopLengthMs"] = 1.0;
         QElapsedTimer timer;
         timer.start();
-        const auto spans = nt::midi::patternStepSpans(clip, QJsonObject{{"tempo", QJsonObject{{"bpm", 120}}}});
+        const auto spans = nt::midi::patternStepSpans(nt::schema::TimelineClip::fromJson(clip), 120.0);
         QVERIFY2(timer.elapsed() < 20, qPrintable(QString::number(timer.elapsed())));
         QVERIFY(spans.rows.isEmpty());
     }

@@ -1,13 +1,11 @@
 pragma ComponentBehavior: Bound
 // Mirrors web/src/components/timeline/Tracks/TrackHeader.tsx: the left strip
-// of a track row. Top row: reorder grip, type glyph, name, index chip (V1,
-// A1). Bottom row: the visibility, lock, sync-lock, mute, solo, effects,
-// and delete buttons. An audio track with a music role shows the
-// role as a chip before its name (docs/MUSIC-MODE.md MD4, UI-3). A color strip
-// on the left edge shows the track color. An audio or midi track also shows an
-// instrument icon and a volume slider with a level meter on a second row. The
-// slider records through the mixer automation service and hides when
-// the header is too narrow.
+// of a track row. Top row: reorder grip, type glyph, name, and mute/solo.
+// Bottom row: source patch, lock, track target, sync lock, visibility,
+// effects, and volume slider with level meter. A color strip on the left edge
+// shows the track color. Track kinds are distinguished by icon only (no role
+// or instrument text next to the track title). The volume slider records
+// through the mixer automation service and hides when the header is too narrow.
 import QtQuick
 import QtQuick.Controls as Controls
 import NodeTool.Timeline
@@ -28,8 +26,7 @@ Rectangle {
     required property string musicRole
     required property int typedIndex
     required property double rowHeight
-    // Registered row contributions receive the complete track document.
-    required property var track
+    required property string instrumentLabel
     property TimelineModel timeline: null
     property ClipGestureController gestures: null
     property TimelineViewState viewState: null
@@ -119,9 +116,7 @@ Rectangle {
             id: nameText
             objectName: "trackName-" + header.trackId
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(implicitWidth, Math.max(0, muteSolo.x - topRow.x - Ui.Metrics.sm - x
-                                                    - (roleChip.visible ? Math.min(roleChip.implicitWidth, Ui.Metrics.xxxl * 2) + topRow.spacing : 0)
-                                                    - (instrumentName.visible ? Math.min(instrumentName.implicitWidth, Ui.Metrics.xxxl * 2) + topRow.spacing : 0)))
+            width: Math.min(implicitWidth, Math.max(0, muteSolo.x - topRow.x - Ui.Metrics.sm - x))
             text: header.name
             role: Ui.Typography.SansLabel
             tone: Ui.Text.Primary
@@ -133,34 +128,6 @@ Rectangle {
                 visible: nameText.truncated && (nameHover.hovered || header.activeFocus)
                 text: header.name
             }
-        }
-        // The music role after the name, in the caption ink.
-        Ui.Text {
-            id: roleChip
-            objectName: "trackRole-" + header.trackId
-            readonly property string musicRole: header.musicRole
-            readonly property string label: musicRole !== "" ? MusicProjectRules.roleLabel(musicRole) : ""
-            visible: label !== "" && header.trackType === "audio"
-            anchors.verticalCenter: parent.verticalCenter
-            width: Math.max(0, Math.min(implicitWidth, muteSolo.x - topRow.x - Ui.Metrics.sm - x))
-            text: label
-            role: Ui.Typography.SansCaption
-            tone: Ui.Text.Secondary
-            elide: Text.ElideRight
-            Accessible.role: Accessible.StaticText
-            Accessible.name: "Role: " + label
-        }
-        // The instrument a MIDI track plays, in the caption ink.
-        Ui.Text {
-            id: instrumentName
-            objectName: "trackInstrument-" + header.trackId
-            visible: text !== ""
-            anchors.verticalCenter: parent.verticalCenter
-            width: Math.max(0, Math.min(implicitWidth, muteSolo.x - topRow.x - Ui.Metrics.sm - x))
-            text: TimelineVisuals.instrumentLabel(header.track)
-            role: Ui.Typography.SansCaption
-            tone: Ui.Text.Secondary
-            elide: Text.ElideRight
         }
     }
 
@@ -455,8 +422,8 @@ Rectangle {
         opacity: shown ? 1 : 0
         spacing: Ui.Metrics.micro
         TrackEffectsButton {
-            effectCount: automation.channelRow.effects.length
-            hasEnabledEffects: automation.channelRow.effects.some(effect => effect.enabled)
+            effectCount: automation.channelRow.effectCount
+            hasEnabledEffects: automation.channelRow.hasEnabledEffects
             visible: header.isSoundTrack || header.trackType === "video"
             trackId: header.trackId
             timeline: header.timeline

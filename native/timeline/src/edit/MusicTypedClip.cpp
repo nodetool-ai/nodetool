@@ -2,6 +2,7 @@
 
 #include "edit/TypedEdits.h"
 #include "midi/PatternExpand.h"
+#include "midi/StepPatternTyped.h"
 #include "scene/Animation.h"
 
 #include <QJsonArray>
@@ -405,36 +406,36 @@ void setControllers(Clip& clip, schema::List<MidiControllerLane> lanes) {
 
 // ── Pattern loops (computeRowSegmentStates in stepPatternExpand.ts) ──
 
-// The step-pattern library (midi/PatternExpand.h) reads its pattern as JSON: the pattern value is its input.
 std::vector<QJsonObject> loopPatternStates(const Clip& clip, double bpm) {
     const double tpm = bpm * 960 / 60000;
     const auto total = static_cast<std::int64_t>(std::floor(clip.durationMsOr() * tpm + 0.5));
     const auto period = std::max<std::int64_t>(1, static_cast<std::int64_t>(std::floor(clip.loopLengthMsOr(0.0) * tpm + 0.5)));
     const auto count = static_cast<std::size_t>((total + period - 1) / period);
     std::vector<QJsonObject> states(count);
-    const auto pattern = nt::midi::normalizePattern(clip.pattern()->get().toJson());
+    const auto pattern = nt::midi::typed::normalizePattern(clip.pattern()->get());
     const auto initial = clip.cold().patternRowCycles.value_or(QJsonValue()).toObject();
     const auto phase = std::max(0.0, std::floor(double(clip.patternPhaseTicksOr(0)) + 0.5)) +
                        std::max(0.0, std::floor(clip.inPointMsOr(0.0) * tpm + 0.5));
-    for (const auto& value : pattern.value(u"rows").toArray()) {
-        const auto row = value.toObject();
-        const auto id = row.value(u"id").toString();
-        const auto playback = row.value(u"playback").toString();
-        const auto steps = row.value(u"steps").toArray();
+    const auto seed = static_cast<std::uint32_t>(pattern.seedOr(1));
+    for (const auto& row : pattern.rows) {
+        const auto id = row.idOr();
+        const auto playback = row.playbackOr(QStringLiteral("forward"));
+        const int nSteps = static_cast<int>(row.steps.size());
+        const int loopStart = static_cast<int>(row.loopStartOr(0));
+        const int loopEnd = static_cast<int>(row.loopEndOr(nSteps));
+        const auto rowRate = row.stepRateOr(QStringLiteral("1/16"));
         bool dependent = initial.contains(id) || playback == u"shuffle" || playback == u"random" || playback == u"wander";
         bool hasLast = false;
         std::vector<int> active;
-        for (int i = 0; i < steps.size(); ++i) {
-            const auto step = steps[i].toObject();
-            const auto condition = step.value(u"condition").toObject().value(u"type").toString();
-            hasLast |= condition == u"last";
-            dependent |= step.value(u"chance").toDouble(100) < 100 || (!condition.isEmpty() && condition != u"always");
-            if (i >= row.value(u"loopStart").toInt() && i < row.value(u"loopEnd").toInt(steps.size()) && !step.value(u"skip").toBool()) {
+        for (int i = 0; i < nSteps; ++i) {
+            const auto norm = nt::midi::typed::normalizeStep(row.steps[static_cast<std::size_t>(i)]);
+            hasLast |= norm.condition.type == u"last";
+            dependent |= norm.chance < 100 || norm.condition.type != u"always";
+            if (i >= loopStart && i < loopEnd && !norm.skip) {
                 active.push_back(i);
             }
         }
         if (!dependent) { continue; }
-        const auto seed = static_cast<std::uint32_t>(pattern.value(u"seed").toDouble());
         auto cycle = static_cast<std::int64_t>(initial.value(id).toObject().value(u"cycleOffset").toDouble());
         std::optional<int> wander;
         if (initial.value(id).toObject().contains(u"wanderPos")) { wander = initial.value(id).toObject().value(u"wanderPos").toInt(); }
@@ -454,8 +455,9 @@ std::vector<QJsonObject> loopPatternStates(const Clip& clip, double bpm) {
                 localLast[k] = cycle;
                 std::int64_t length = 0;
                 for (const auto position : order) {
-                    const auto step = steps[active[static_cast<std::size_t>(position)]].toObject();
-                    length += nt::midi::stepRateTicks(step.value(u"stepRate").toString(row.value(u"stepRate").toString()).toStdString()).value_or(240);
+                    const auto& step = row.steps[static_cast<std::size_t>(active[static_cast<std::size_t>(position)])];
+                    const QString rate = step.stepRate ? schema::toJsonString(*step.stepRate) : step.extras.value(u"stepRate").toString(rowRate);
+                    length += nt::midi::stepRateTicks(rate.toStdString()).value_or(240);
                 }
                 if (length <= 0) { break; }
                 cursor += length;

@@ -239,6 +239,7 @@ struct AnimatedProps {
     std::optional<scene::WipeMask> mask;
     bool cameraBlur = false;
     double borderRadius = 0.0;
+    scene::AnimationSample sample;
 };
 
 // One animation link as the old JSON read saw it. A link that failed to decode stays in the list as a
@@ -318,6 +319,7 @@ AnimatedProps resolveAnimated(const Clip& clip, const std::optional<ClipTransfor
         props.borderRadius = scene::animatedBorderRadius(props.borderRadius, preview::animationsJson(clip.node.get()), compiled, t - clip.startMs);  // json-boundary: scene::animatedBorderRadius takes a QJsonArray
         if (!compiled.empty()) {
             const auto s = scene::sampleAnimations(compiled, t - clip.startMs, clipSourceMsAt(clip, steppedTime(clip, t)));
+            props.sample = s;
             if (!s.isIdentity()) {
                 const ClipTransform base = layerTransform.value_or(identityTransform());
                 ClipTransform x;
@@ -558,6 +560,10 @@ std::vector<const Clip*> expandTemporal(const std::vector<Clip>& clips, std::deq
     out.reserve(clips.size());
     for (const Clip& clip : clips) {
         const auto& s = sceneOf(clip);
+        if (!s.repeater && !s.temporalEcho) {
+            out.push_back(&clip);
+            continue;
+        }
         std::vector<const Clip*> instances{&clip};
         if (s.repeater) {
             const auto& r = *s.repeater;
@@ -577,7 +583,10 @@ std::vector<const Clip*> expandTemporal(const std::vector<Clip>& clips, std::deq
                 copy.startMs = clip.startMs + index * r.timeStepMs;
                 auto cs = std::make_shared<scene::ClipScene>(s);
                 cs->repeater.reset();
-                preview::editClipNode(copy, [](schema::TimelineClip& n) { n.editCold([&](auto& cold) { cold.layout.reset(); }); n.extras.remove("layout"); });
+                preview::editClipNode(copy, [](schema::TimelineClip& n) {
+                    if (n.layout()) { n.editCold([](auto& cold) { cold.layout.reset(); }); }
+                    n.extras.remove("layout");
+                });
                 const double hue = index * r.hueDegrees, brightness = index * r.brightness;
                 if (hue != 0 || brightness != 0) {
                     cs->anyEnabledEffect = true;
@@ -606,7 +615,10 @@ std::vector<const Clip*> expandTemporal(const std::vector<Clip>& clips, std::deq
                 Clip copy = *instance;
                 copy.id = instance->id + ":echo:" + std::to_string(index);
                 copy.name = instance->name + " echo " + std::to_string(index);
-                preview::editClipNode(copy, [](schema::TimelineClip& n) { n.editCold([&](auto& cold) { cold.layout.reset(); }); n.extras.remove("layout"); });
+                preview::editClipNode(copy, [](schema::TimelineClip& n) {
+                    if (n.layout()) { n.editCold([](auto& cold) { cold.layout.reset(); }); }
+                    n.extras.remove("layout");
+                });
                 copy.startMs = instance->startMs + index * echo.intervalMs;
                 copy.opacity = instance->opacity * std::pow(echo.opacityDecay, index);
                 auto cs = std::make_shared<scene::ClipScene>(is);
@@ -652,6 +664,7 @@ std::unordered_map<std::string, ResolvedGroup> resolveGroups(
         if (!groupById.count(c->id)) order.push_back(c->id);
         groupById[c->id] = c;
     }
+    if (order.empty()) return {};
     std::unordered_set<std::string> adjusted;
     for (const Clip* c : clips) {
         if (c->mediaType != MediaType::Adjustment || sceneOf(*c).parentId.empty()) continue;
@@ -949,6 +962,13 @@ std::array<float, 16> layerMatrix(const ClipTransform& transform, int sourceWidt
 }
 
 motion::Shutter resolveFrameShutter(const Timeline& timeline, double frameTimeMs, double frameMs) {
+    const bool anyMotionBlur = std::any_of(timeline.clips.begin(), timeline.clips.end(), [](const Clip& clip) {
+        const auto& node = clip.node.get();
+        return node.motionBlur().has_value() || node.extras.contains(u"motionBlur");
+    });
+    if (!anyMotionBlur) {
+        return motion::Shutter{1, 0};
+    }
     std::deque<Clip> store;
     const auto expanded = expandTemporal(timeline.clips, store);
     return motion::frameShutter(timeline, expanded, frameTimeMs, frameMs);
@@ -961,7 +981,10 @@ SceneFrame evaluateScene(const Timeline& timeline, double timeMs) {
 SceneFrame evaluateSceneTap(const Timeline& timeline, double timeMs, double frameTimeMs,
                             int sampleIndex, int sampleCount) {
     const auto layerTime = [&](const Clip& clip) {
-        return motion::layerShutterTime(preview::motionBlurHolder(clip.node.get()), frameTimeMs, sampleIndex, sampleCount,  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
+        if (sampleCount <= 1) { return frameTimeMs; }
+        const auto& node = clip.node.get();
+        if (!node.motionBlur().has_value() && !node.extras.contains(u"motionBlur")) { return frameTimeMs; }
+        return motion::layerShutterTime(preview::motionBlurHolder(node), frameTimeMs, sampleIndex, sampleCount,  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
                                         (timeline.fps > 0 ? 1000.0 / timeline.fps : 1000.0 / 30.0));
     };
     const auto hooks = sceneHooks();
@@ -982,6 +1005,7 @@ SceneFrame evaluateSceneTap(const Timeline& timeline, double timeMs, double fram
         }
     }
     std::unordered_map<std::string, const Track*> trackById;
+    trackById.reserve(timeline.tracks.size());
     for (const auto& track : timeline.tracks) { trackById.emplace(track.id, &track); }
     const auto decorationContext = [&](const Clip& clip, double evaluationTimeMs, double sampleTimeMs) {
         const auto track = trackById.find(clip.trackId);
@@ -1017,10 +1041,17 @@ SceneFrame evaluateSceneTap(const Timeline& timeline, double timeMs, double fram
             }
         }
     }
+    std::optional<QJsonObject> cachedTempoJson;
     const auto resolveBeat = [&](const Clip* clip) -> const Clip* {
         const auto& definitions = sceneOf(*clip).animations;
+        if (!definitions || std::none_of(definitions->begin(), definitions->end(), [](const auto& def) { return def.hasBeat; })) {
+            return clip;
+        }
+        if (!cachedTempoJson) {
+            cachedTempoJson = preview::tempoJson(timeline.document());  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
+        }
         const auto resolved = motion::resolvedBeatDefinitions(definitions, preview::animationsJson(clip->node.get()),  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
-                                                             clip->startMs, preview::tempoJson(timeline.document()));  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
+                                                             clip->startMs, *cachedTempoJson);
         if (resolved == definitions) {
             return clip;
         }
@@ -1035,9 +1066,17 @@ SceneFrame evaluateSceneTap(const Timeline& timeline, double timeMs, double fram
         clip = resolveBeat(clip);
     }
     std::unordered_map<std::string, const Clip*> sources;
+    sources.reserve(timeline.clips.size());
     for (const auto& clip : timeline.clips) {
         sources[clip.id] = resolveBeat(&clip);
     }
+    std::optional<QJsonArray> cachedMediaTracksJson;
+    const auto mediaTracksJson = [&]() -> const QJsonArray& {
+        if (!cachedMediaTracksJson) {
+            cachedMediaTracksJson = preview::mediaTracksJson(timeline.document());  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
+        }
+        return *cachedMediaTracksJson;
+    };
     const auto transitions = resolveDocumentTransitions(clips, timeMs);
     // Flex layout (layout.ts) over every clip, active or not. A laid-out
     // group places its children from its resolved transform; a nested flex
@@ -1045,25 +1084,31 @@ SceneFrame evaluateSceneTap(const Timeline& timeline, double timeMs, double fram
     // hold its translation (`groupPatchedFor`).
     std::shared_ptr<const scene::FlexResult> flex;
     if (scene::hasFlexLayout(clips)) flex = flexLayoutFor(timeline, clips, timeMs, W, H, hooks.measureText);
-    std::vector<const Clip*> groupClips = clips;
-    if (flex && !flex->transforms.empty()) {
-        for (const Clip*& c : groupClips) {
-            if (c->mediaType != MediaType::Group) continue;
-            const auto it = flex->transforms.find(c->id);
-            if (it == flex->transforms.end()) continue;
-            Clip patched = *c;
-            patched.transform = it->second;
-            if (preview::layoutIsFlex(patched.node.get())) {
-                patched.transform->position = Vec2{0, 0};
+    const bool anyGroups = std::any_of(clips.begin(), clips.end(), [](const Clip* c) { return c->mediaType == MediaType::Group; });
+    std::unordered_map<std::string, ResolvedGroup> groups;
+    if (anyGroups) {
+        std::vector<const Clip*> groupClips = clips;
+        if (flex && !flex->transforms.empty()) {
+            for (const Clip*& c : groupClips) {
+                if (c->mediaType != MediaType::Group) continue;
+                const auto it = flex->transforms.find(c->id);
+                if (it == flex->transforms.end()) continue;
+                Clip patched = *c;
+                patched.transform = it->second;
+                if (preview::layoutIsFlex(patched.node.get())) {
+                    patched.transform->position = Vec2{0, 0};
+                }
+                store.push_back(std::move(patched));
+                c = &store.back();
             }
-            store.push_back(std::move(patched));
-            c = &store.back();
         }
+        groups = resolveGroups(groupClips, timeMs, W, H, transitions, camera, sources, mediaTracksJson());
     }
-    const auto groups = resolveGroups(groupClips, timeMs, W, H, transitions, camera, sources, preview::mediaTracksJson(timeline.document()));  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
 
     std::unordered_map<std::string, const Clip*> clipById;
+    clipById.reserve(clips.size());
     std::unordered_map<std::string, std::vector<const Clip*>> clipsByTrack;
+    clipsByTrack.reserve(timeline.tracks.size());
     for (const Clip* c : clips) {
         clipById[c->id] = c;
         clipsByTrack[c->trackId].push_back(c);
@@ -1110,7 +1155,7 @@ SceneFrame evaluateSceneTap(const Timeline& timeline, double timeMs, double fram
                 if (parent && (timeMs < parent->windowStart || timeMs >= parent->windowEnd)) { continue; }
                 const double base = clip->opacity * (parent ? parent->opacity : 1) *
                     clipFadeGain(*clip, timeMs - clip->startMs);
-                const auto animated = resolveAnimated(*clip, {}, base, nullptr, timeMs, W, H, sources, (parent ? parent->opacity : 1) * clipFadeGain(*clip, timeMs - clip->startMs), {}, preview::mediaTracksJson(timeline.document()));  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
+                const auto animated = resolveAnimated(*clip, {}, base, nullptr, timeMs, W, H, sources, (parent ? parent->opacity : 1) * clipFadeGain(*clip, timeMs - clip->startMs), {}, mediaTracksJson());
                 SceneAdjustment adjustment;
                 adjustment.clipId = clip->id;
                 adjustment.trackIndex = track->index;
@@ -1339,11 +1384,12 @@ SceneFrame evaluateSceneTap(const Timeline& timeline, double timeMs, double fram
         return !adjustment.precomposeGroupId.empty() && !surfaceById.contains(adjustment.precomposeGroupId);
     });
     const auto finish = [&](Pending& p) {
-        const AnimatedProps a = resolveAnimated(*p.clip, p.transform, p.layer.opacity, p.camera ? camera : nullptr, layerTime(*p.clip), W, H, sources, p.opacityCoverage, p.layer.flexTextMaxWidthFrac, preview::mediaTracksJson(timeline.document()));  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
+        const AnimatedProps a = resolveAnimated(*p.clip, p.transform, p.layer.opacity, p.camera ? camera : nullptr, layerTime(*p.clip), W, H, sources, p.opacityCoverage, p.layer.flexTextMaxWidthFrac, mediaTracksJson());
         p.layer.transform = a.transform;
         p.layer.opacity = a.opacity;
         p.layer.borderRadius = a.borderRadius;
         p.layer.mask = a.mask;
+        p.layer.animationSample = a.sample;
         p.layer.z = trackZ(p.layer.trackIndex);
         double draw = a.opacity;
         std::string surface = p.layer.precomposeGroupId;

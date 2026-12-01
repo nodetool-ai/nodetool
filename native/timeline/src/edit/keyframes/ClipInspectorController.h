@@ -73,9 +73,16 @@ class ClipInspectorController : public QObject {
     Q_PROPERTY(TimelineModel* timeline READ timeline WRITE setTimeline NOTIFY changed)
     Q_PROPERTY(PlaybackClock* clock READ clock WRITE setClock NOTIFY playheadChanged)
     Q_PROPERTY(QString clipId READ clipId WRITE setClipId NOTIFY changed)
-    Q_PROPERTY(QString selectedClipId READ selectedClipId NOTIFY changed)
-    Q_PROPERTY(QString clipName READ clipName NOTIFY changed)
-    Q_PROPERTY(QString mediaType READ mediaType NOTIFY changed)
+    Q_PROPERTY(QString selectedClipId READ selectedClipId NOTIFY identityChanged)
+    Q_PROPERTY(QString clipName READ clipName NOTIFY identityChanged)
+    Q_PROPERTY(QString mediaType READ mediaType NOTIFY identityChanged)
+    Q_PROPERTY(QString workflowId READ workflowId NOTIFY identityChanged)
+    Q_PROPERTY(QString selectedOutputNodeId READ selectedOutputNodeId NOTIFY identityChanged)
+    Q_PROPERTY(QString scriptId READ scriptId NOTIFY identityChanged)
+    Q_PROPERTY(QString scriptLineId READ scriptLineId NOTIFY identityChanged)
+    Q_PROPERTY(QString bindingKind READ bindingKind NOTIFY identityChanged)
+    Q_PROPERTY(QString currentAssetId READ currentAssetId NOTIFY identityChanged)
+    Q_PROPERTY(QString sourceClipId READ sourceClipId NOTIFY identityChanged)
     // A move changes only startMs and trackId. It notifies timingChanged, not changed, so the
     // panels keep their bindings during a drag. `clip` holds the new values on its next read.
     Q_PROPERTY(double startMs READ startMs NOTIFY timingChanged)
@@ -106,6 +113,13 @@ class ClipInspectorController : public QObject {
     QString selectedClipId() const { return m_clip.value("id").toString(); }
     QString clipName() const { return m_clip.value("name").toString(); }
     QString mediaType() const { return m_clip.value("mediaType").toString(); }
+    QString workflowId() const { return m_clip.value("workflowId").toString(); }
+    QString selectedOutputNodeId() const { return m_clip.value("selectedOutputNodeId").toString(); }
+    QString scriptId() const { return m_clip.value("scriptId").toString(); }
+    QString scriptLineId() const { return m_clip.value("scriptLineId").toString(); }
+    QString bindingKind() const { return m_clip.value("bindingKind").toString(); }
+    QString currentAssetId() const { return m_clip.value("currentAssetId").toString(); }
+    QString sourceClipId() const { return m_clip.value("sourceClipId").toString(); }
     double startMs() const { return m_clip.value("startMs").toDouble(); }
     double durationMs() const { return m_clip.value("durationMs").toDouble(); }
     double clipWidth() const { return m_clip.value("width").toDouble(); }
@@ -149,6 +163,7 @@ class ClipInspectorController : public QObject {
     Q_INVOKABLE QVariantMap effectParamSpec(const QString& type, const QString& key) const;
   signals:
     void changed();
+    void identityChanged();
     void timingChanged();
     void playheadChanged();
     void playheadOnClipChanged();

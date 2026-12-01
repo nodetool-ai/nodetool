@@ -130,6 +130,9 @@ struct LiveBlockMidi {
 [[nodiscard]] std::vector<VstNoteEvent> extractMidiNoteEvents(const QJsonObject& clipRaw, double bpm,
                                                               double sampleRate, double inPointMs, double durationMs,
                                                               const QJsonObject& document = {});
+[[nodiscard]] std::vector<VstNoteEvent> extractMidiNoteEvents(const schema::TimelineClip& clip, double bpm,
+                                                              double sampleRate, double inPointMs, double durationMs,
+                                                              const schema::Document* document = nullptr);
 
 // Real-time dry-path PDC ring buffer for parallel VST effects and latency-aligned
 // disconnect/timeout passthrough.

@@ -9,14 +9,14 @@ ColumnLayout {
     required property TimelineModel timeline
     required property ClipGestureController gestures
     required property var controller
+    property bool active: true
     readonly property string clipId: gestures && gestures.selection.length === 1 ? gestures.selection[0] : ""
-    readonly property var selectedClip: inspector.clip
-    visible: clipId !== "" && selectedClip.mediaType === "audio" && !!selectedClip.scriptId && !!selectedClip.scriptLineId
-    readonly property var script: scriptLoader.result && scriptLoader.result.id === selectedClip.scriptId ? scriptLoader.result.document : null
+    visible: clipId !== "" && inspector.mediaType === "audio" && !!inspector.scriptId && !!inspector.scriptLineId
+    readonly property var script: scriptLoader.result && scriptLoader.result.id === inspector.scriptId ? scriptLoader.result.document : null
     readonly property var line: {
         const sections = script ? (script.sections || []) : []
         for (const section of sections) for (const item of (section.lines || []))
-            if (item.id === selectedClip.scriptLineId) return item
+            if (item.id === inspector.scriptLineId) return item
         return null
     }
     readonly property var voice: {
@@ -27,7 +27,7 @@ ColumnLayout {
     }
     onVisibleChanged: if (visible) scriptLoader.openClipScript(clipId)
     onClipIdChanged: if (visible) scriptLoader.openClipScript(clipId)
-    ClipInspectorController { id: inspector; timeline: root.timeline; clipId: root.clipId }
+    ClipInspectorController { id: inspector; timeline: root.timeline; clipId: root.clipId; active: root.active }
     AssistController { id: scriptLoader; timeline: root.timeline }
     Ui.Text { role: Ui.Typography.SansLabel; text: "Revise line delivery"; }
     Ui.Text { role: Ui.Typography.SansLabel;

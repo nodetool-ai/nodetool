@@ -12,6 +12,8 @@
 #include <QPointer>
 #include <QColor>
 #include <QFont>
+#include <QSet>
+#include <QStringList>
 #include "ui/SceneLayerItem.h"
 #include "markers/MarkerWindowModel.h"
 #include <QVariantList>
@@ -34,6 +36,12 @@ class RulerCanvas : public SceneLayerItem {
     Q_PROPERTY(QColor tickColor READ tickColor WRITE setTickColor NOTIFY changed)
     Q_PROPERTY(QFont font READ font WRITE setFont NOTIFY changed)
     Q_PROPERTY(QColor markerColor READ markerColor WRITE setMarkerColor NOTIFY changed)
+    Q_PROPERTY(QStringList selectedMarkerIds READ selectedMarkerIds WRITE setSelectedMarkerIds NOTIFY changed)
+    Q_PROPERTY(QColor selectedBorderColor READ selectedBorderColor WRITE setSelectedBorderColor NOTIFY changed)
+    Q_PROPERTY(double selectedBorderWidth READ selectedBorderWidth WRITE setSelectedBorderWidth NOTIFY changed)
+    Q_PROPERTY(double flagWidth READ flagWidth WRITE setFlagWidth NOTIFY changed)
+    Q_PROPERTY(double flagHeight READ flagHeight WRITE setFlagHeight NOTIFY changed)
+    Q_PROPERTY(double flagY READ flagY WRITE setFlagY NOTIFY changed)
     // -1: not set.
     Q_PROPERTY(double rangeInMs READ rangeInMs WRITE setRangeInMs NOTIFY changed)
     Q_PROPERTY(double rangeOutMs READ rangeOutMs WRITE setRangeOutMs NOTIFY changed)
@@ -70,6 +78,18 @@ public:
     void setFont(const QFont& f);
     QColor markerColor() const { return m_marker; }
     void setMarkerColor(const QColor& c);
+    QStringList selectedMarkerIds() const { return m_selectedMarkerIds; }
+    void setSelectedMarkerIds(const QStringList& ids);
+    QColor selectedBorderColor() const { return m_selectedBorderColor; }
+    void setSelectedBorderColor(const QColor& c);
+    double selectedBorderWidth() const { return m_selectedBorderWidth; }
+    void setSelectedBorderWidth(double v);
+    double flagWidth() const { return m_flagWidth; }
+    void setFlagWidth(double v);
+    double flagHeight() const { return m_flagHeight; }
+    void setFlagHeight(double v);
+    double flagY() const { return m_flagY; }
+    void setFlagY(double v);
     double rangeInMs() const { return m_rangeInMs; }
     void setRangeInMs(double v);
     double rangeOutMs() const { return m_rangeOutMs; }
@@ -104,6 +124,13 @@ private:
     QColor m_tick;
     QFont m_font;
     QColor m_marker;
+    QStringList m_selectedMarkerIds;
+    QSet<QString> m_selectedMarkerSet;
+    QColor m_selectedBorderColor;
+    double m_selectedBorderWidth = 0.0;
+    double m_flagWidth = 0.0;
+    double m_flagHeight = 0.0;
+    double m_flagY = 1.0;
     double m_rangeInMs = -1;
     double m_rangeOutMs = -1;
     bool m_laneGrid = false;

@@ -2,7 +2,7 @@ import sys
 import unittest
 
 sys.dont_write_bytecode = True
-from check_perf import check_edit_counters, check_visible_parity, check_connections, coarse_connections, check, loads, ratchet, result_from, update_budget
+from check_perf import check_bindings, check_edit_counters, check_visible_parity, check_connections, coarse_connections, check, loads, ratchet, result_from, update_budget
 from unittest.mock import patch
 import json
 import subprocess
@@ -299,6 +299,25 @@ class BudgetTest(unittest.TestCase):
     def test_reject_negative(self):
         with self.assertRaises(ValueError):
             check({'objects': -1}, {'objects': 10})
+
+    def test_bindings_per_step_gate_and_ratchet(self):
+        check_bindings({'bindingsPerStep': 530}, 530)
+        check_bindings({'bindingsPerStep': 500}, 530)
+        with self.assertRaisesRegex(ValueError, 'bindingsPerStep'):
+            check_bindings({'bindingsPerStep': 2271}, 530)
+        with self.assertRaisesRegex(ValueError, 'missing bindingsPerStep'):
+            check_bindings({}, 530)
+        for bad in (-1, 1.5, True):
+            with self.assertRaises(ValueError):
+                check_bindings({'bindingsPerStep': bad}, 530)
+        base = {'scenarios': {}, 'bindingCeilings': {'zoom': 530}}
+        ratchet(base, base)
+        ratchet({'scenarios': {}, 'bindingCeilings': {'zoom': 500}}, base)
+        with self.assertRaises(ValueError):
+            ratchet({'scenarios': {}, 'bindingCeilings': {'zoom': 531}}, base)
+        with self.assertRaises(ValueError):
+            ratchet({'scenarios': {}, 'bindingCeilings': {'zoom': 530, 'scroll': 775}}, base)
+        ratchet({'scenarios': {}, 'bindingCeilings': {'zoom': 530, 'scroll': 775}}, base, allow_new=True)
 
 
 if __name__ == '__main__':

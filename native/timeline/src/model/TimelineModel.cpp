@@ -1,4 +1,5 @@
 #include "midi/MultisampleSampler.h"
+#include "audio/NodeJson.h"
 #include "model/InstrumentParameterLink.h"
 #include "audio/automation/Automation.h"
 #include "midi/BassSynthPresets.h"
@@ -957,6 +958,13 @@ bool TimelineModel::previewClips(const QJsonArray& changed) {
     return patch(changed, true);
 }
 
+bool TimelineModel::replaceRoot(const Root& nextRoot, bool transient) {
+    if (!nextRoot || nextRoot == m_root) { return false; }
+    const ChangeSet pending = nt::app::diff(m_root, nextRoot);
+    if (!nt::app::validate(*nextRoot, &pending).isEmpty()) { return false; }
+    return installRoot(nextRoot, false, transient);
+}
+
 bool TimelineModel::patch(const QJsonArray& changed, bool transient) {
     if (!m_root || changed.isEmpty()) { return false; }
     Document next = *m_root;
@@ -1105,6 +1113,62 @@ quint64 TimelineModel::commitEdit(const QString& text, const QJsonArray& before,
     const QPointer<TimelineModel> owner(this);
     auto command = std::make_unique<DocumentCommand>(
         text, beforeRoot, afterRoot,
+        [owner](const Root& root) { if (owner) owner->installFromHistory(root); },
+        token, mergeId, continuation);
+    pushCommand(std::move(command));
+    return token;
+}
+
+quint64 TimelineModel::commitRoot(const QString& text, const Root& before, const Root& after, int mergeId,
+                                  bool continuation) {
+    if (m_readOnly || !before || !after || before == after) { return 0; }
+    const Measurement measurement(*this, "commit_edit");
+    const Root liveBefore = m_root;
+    const QPointer<TimelineModel> owner(this);
+    { const Measurement fanout(*this, "before_command_fanout"); emit beforeCommand(); }
+    if (!owner || m_readOnly) { return 0; }
+
+    Root commandBefore = before;
+    Root commandAfter = after;
+    if (m_root != liveBefore) {
+        // An external command settled during beforeCommand: rebase clip delta onto m_root.
+        QHash<QString, Box<TimelineClip>> baseById;
+        for (const auto& box : m_root->clips) { baseById.insert(box->id, box); }
+        QHash<QString, Box<TimelineClip>> beforeById;
+        for (const auto& box : before->clips) { beforeById.insert(box->id, box); }
+        std::vector<Box<TimelineClip>> rebased;
+        rebased.reserve(after->clips.size());
+        for (const auto& afterBox : after->clips) {
+            const auto beforeIt = beforeById.constFind(afterBox->id);
+            const auto baseIt = baseById.constFind(afterBox->id);
+            if (beforeIt == beforeById.cend() || baseIt == baseById.cend()) {
+                rebased.push_back(afterBox);
+            } else if (&beforeIt.value().get() == &afterBox.get()) {
+                rebased.push_back(baseIt.value());
+            } else if (&baseIt.value().get() == &beforeIt.value().get()) {
+                rebased.push_back(afterBox);
+            } else {
+                const QJsonArray merged = nt::motion::rebaseClipDelta(
+                    QJsonArray{baseIt.value()->toJson()},
+                    QJsonArray{beforeIt.value()->toJson()},
+                    QJsonArray{afterBox->toJson()});
+                rebased.emplace_back(TimelineClip::fromJson(merged[0].toObject()));
+            }
+        }
+        Document doc = *m_root;
+        doc.clips = Rows<TimelineClip>(rebased.begin(), rebased.end());
+        doc.setOmitted(Document::Field::Clips, false);
+        commandBefore = m_root;
+        commandAfter = std::make_shared<const Document>(std::move(doc));
+        if (commandBefore->clips == commandAfter->clips) { return 0; }
+    }
+
+    const ChangeSet pending = nt::app::diff(commandBefore, commandAfter);
+    if (!nt::app::validate(*commandAfter, &pending).isEmpty()) { return 0; }
+
+    const auto token = nextCommandToken();
+    auto command = std::make_unique<DocumentCommand>(
+        text, commandBefore, commandAfter,
         [owner](const Root& root) { if (owner) owner->installFromHistory(root); },
         token, mergeId, continuation);
     pushCommand(std::move(command));
@@ -1579,25 +1643,50 @@ std::shared_ptr<const nt::Timeline> TimelineModel::snapshot() const {
     auto next=std::make_shared<nt::Timeline>(*m_timeline);
     QSet<QString> present;
     QSet<QString> deviceKeys;
-    const auto attachDevices=[&](const QString& trackId,const QJsonObject& raw,std::vector<nt::DeviceParameter>& parameters) {
-        auto& revision=m_deviceRevisions[trackId];
+    const auto attachValues = [&](const QString& trackId, const QString& device, const QJsonObject& values,
+                                  std::vector<nt::DeviceParameter>& parameters) {
+        auto& revision = m_deviceRevisions[trackId];
         // The model and audio plans share this lock-free input revision.
-        if (!revision) { revision=std::make_shared<std::atomic<std::uint64_t>>(0); }
-        const auto append=[&](const QString& device,const QJsonObject& values) {
-            for (auto it=values.begin();it!=values.end();++it) {
-                const auto key=deviceKey(trackId,device,it.key()); deviceKeys.insert(key);
-                auto& state=m_deviceOverrides[key];
-                // Both the model and immutable plans retain the handoff until their last release.
-                if (!state) { state=std::make_shared<nt::MixerOverride>(); }
-                parameters.push_back({device.toStdString(),it.key().toStdString(),it.value().toDouble(),state,revision,state->volumeReturn.generation()});
-            }
-        };
-        if (raw["instrument"].isObject()) { append("instrument",deviceValues(raw["instrument"].toObject(),true)); }
-        for (const auto& value:raw["effects"].toArray()) {
-            const auto effect=value.toObject(); append(effect["id"].toString(),deviceValues(effect,false));
+        if (!revision) { revision = std::make_shared<std::atomic<std::uint64_t>>(0); }
+        for (auto it = values.begin(); it != values.end(); ++it) {
+            const auto key = deviceKey(trackId, device, it.key()); deviceKeys.insert(key);
+            auto& state = m_deviceOverrides[key];
+            // Both the model and immutable plans retain the handoff until their last release.
+            if (!state) { state = std::make_shared<nt::MixerOverride>(); }
+            parameters.push_back({device.toStdString(), it.key().toStdString(), it.value().toDouble(), state, revision, state->volumeReturn.generation()});
         }
     };
-    attachDevices({},(next->document().master ? next->document().master->get().toJson() : next->document().extras.value(u"master").toObject()),next->masterDeviceParameters);
+    const auto ensureRevision = [&](const QString& trackId) {
+        auto& revision = m_deviceRevisions[trackId];
+        if (!revision) { revision = std::make_shared<std::atomic<std::uint64_t>>(0); }
+    };
+    ensureRevision({});
+    if (next->document().master) {
+        const auto& m = next->document().master->get();
+        if (m.extras.value(u"instrument").isObject()) {
+            attachValues({}, QStringLiteral("instrument"), deviceValues(m.extras.value(u"instrument").toObject(), true), next->masterDeviceParameters);
+        }
+        if (m.effects) {
+            for (const auto& effect : *m.effects) {
+                const auto obj = nt::audio::nodejson::effectJson(effect);
+                attachValues({}, obj.value(u"id").toString(), deviceValues(obj, false), next->masterDeviceParameters);
+            }
+        } else {
+            for (const auto& value : m.extras.value(u"effects").toArray()) {
+                const auto obj = value.toObject();
+                attachValues({}, obj.value(u"id").toString(), deviceValues(obj, false), next->masterDeviceParameters);
+            }
+        }
+    } else if (next->document().extras.value(u"master").isObject()) {
+        const auto m = next->document().extras.value(u"master").toObject();
+        if (m.value(u"instrument").isObject()) {
+            attachValues({}, QStringLiteral("instrument"), deviceValues(m.value(u"instrument").toObject(), true), next->masterDeviceParameters);
+        }
+        for (const auto& value : m.value(u"effects").toArray()) {
+            const auto obj = value.toObject();
+            attachValues({}, obj.value(u"id").toString(), deviceValues(obj, false), next->masterDeviceParameters);
+        }
+    }
     auto& master=m_masterMixerOverride;
     // The model and immutable audio plans share this atomic handoff.
     if (!master) { master=std::make_shared<nt::MixerOverride>(); }
@@ -1609,7 +1698,22 @@ std::shared_ptr<const nt::Timeline> TimelineModel::snapshot() const {
         // Every published sound track already has its handoff, including before its first gesture.
         if (!state) { state=std::make_shared<nt::MixerOverride>(); }
         track.mixerOverride=state;
-        attachDevices(id,trackObject(track),track.deviceParameters);
+        ensureRevision(id);
+        const auto& node = track.node.get();
+        if (node.instrument || node.extras.value(u"instrument").isObject()) {
+            attachValues(id, QStringLiteral("instrument"), deviceValues(nt::audio::nodejson::instrumentJson(node), true), track.deviceParameters);
+        }
+        if (node.effects) {
+            for (const auto& effect : *node.effects) {
+                const auto obj = nt::audio::nodejson::effectJson(effect);
+                attachValues(id, obj.value(u"id").toString(), deviceValues(obj, false), track.deviceParameters);
+            }
+        } else {
+            for (const auto& value : node.extras.value(u"effects").toArray()) {
+                const auto obj = value.toObject();
+                attachValues(id, obj.value(u"id").toString(), deviceValues(obj, false), track.deviceParameters);
+            }
+        }
         if (track.type==nt::TrackType::Midi) {
             auto& link=m_instrumentLinks[id];
             // The model and every plan built for this track share the editor link.

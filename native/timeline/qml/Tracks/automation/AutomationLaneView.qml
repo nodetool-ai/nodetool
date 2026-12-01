@@ -18,8 +18,8 @@ Rectangle {
     readonly property string targetKey: Targets.key(lane.target)
     readonly property color parameterColor: spec ? Targets.color(Ui.Theme,controller.call("automationParamColorRole",[Targets.automationTargetSpecs(currentTrack).findIndex(s => s.key === targetKey),lane.target])) : Ui.Theme.textDisabled
     // JSON data from the document, controller, or shared JavaScript API.
-    readonly property var currentTrack: controller.channel.id ? controller.channel : track
-    readonly property bool storedLane: (controller.channel.automation || []).some(l => l.id === lane.id)
+    readonly property var currentTrack: controller.hasChannel ? controller.channel : track
+    readonly property bool storedLane: controller.hasLane(lane.id)
     // JSON data from the document, controller, or shared JavaScript API.
     readonly property var currentLane: (currentTrack.automation || []).find(l => l.id === lane.id) || lane
     // JSON data from the document, controller, or shared JavaScript API.

@@ -1,7 +1,11 @@
 #pragma once
 
 #include "SceneLayerItem.h"
+#include "edit/ClipGestureController.h"
 #include "model/LaneClipModel.h"
+#include <QFont>
+#include <QFontMetricsF>
+#include <QHash>
 #include <QPointer>
 #include <QSet>
 
@@ -15,6 +19,7 @@ class ClipChromeLayer : public SceneLayerItem {
     Q_PROPERTY(bool backgroundOnly MEMBER m_backgroundOnly NOTIFY backgroundOnlyChanged)
     Q_PROPERTY(LaneClipModel* model READ model WRITE setModel NOTIFY modelChanged)
     Q_PROPERTY(TimelineViewState* viewState READ viewState WRITE setViewState NOTIFY viewStateChanged)
+    Q_PROPERTY(ClipGestureController* gestures READ gestures WRITE setGestures NOTIFY gesturesChanged)
     Q_PROPERTY(QColor videoFill MEMBER m_videoFill NOTIFY videoFillChanged)
     Q_PROPERTY(QColor audioFill MEMBER m_audioFill NOTIFY audioFillChanged)
     Q_PROPERTY(QColor overlayFill MEMBER m_overlayFill NOTIFY overlayFillChanged)
@@ -53,6 +58,8 @@ public:
     void setModel(LaneClipModel* model);
     TimelineViewState* viewState() const { return m_view; }
     void setViewState(TimelineViewState* view);
+    ClipGestureController* gestures() const { return m_gestures; }
+    void setGestures(ClipGestureController* gestures);
     bool coversLane() const { return m_coversLane; }
     int overlapRevision() const { return m_overlapRevision; }
     Q_INVOKABLE bool overlaps(const QString& id) const { return m_overlaps.contains(id); }
@@ -64,6 +71,7 @@ signals:
     void backgroundOnlyChanged();
     void modelChanged();
     void viewStateChanged();
+    void gesturesChanged();
     void videoFillChanged();
     void audioFillChanged();
     void overlayFillChanged();
@@ -98,17 +106,26 @@ private:
         bool hasEffects = false;
         bool showLength = true;
     };
-    void drawChrome(const Chrome& clip, const QFont& nameFont, const QFont& durationFont, bool background, bool foreground);
+    void drawChrome(const Chrome& clip, const QFont& nameFont, const QFont& durationFont,
+                    const QFontMetricsF& nameMetrics, const QFontMetricsF& durationMetrics,
+                    double nameHeight, double durationHeight, double fxBadgeWidth,
+                    bool background, bool foreground);
+    double cachedNameAdvance(const QString& text, const QFontMetricsF& metrics);
+    double cachedDurationAdvance(const QString& text, const QFontMetricsF& metrics);
     void updateRange();
     QPointer<QObject> m_detail;
     bool m_backgroundOnly = false;
     QPointer<LaneClipModel> m_model;
     QPointer<TimelineViewState> m_view;
+    QPointer<ClipGestureController> m_gestures;
+    bool m_hadLiveClips = false;
     QSet<QString> m_details, m_overlaps;
     int m_overlapRevision = 0;
     QColor m_videoFill, m_audioFill, m_overlayFill, m_midiFill, m_adjustmentFill, m_fallbackFill;
     QColor m_canvas, m_ink, m_fxFill, m_fxInk, m_outlineColor;
     QPointer<QObject> m_nameStyle, m_durationStyle;
+    QFont m_cachedNameFont, m_cachedDurationFont;
+    QHash<QString, double> m_nameAdvances, m_durationAdvances;
     double m_bandHeight = 16, m_small = 4, m_medium = 8, m_micro = 2;
     double m_scale = 0;
     bool m_dark = true;

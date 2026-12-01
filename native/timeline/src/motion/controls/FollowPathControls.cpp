@@ -2,47 +2,56 @@
 #include <QJsonArray>
 #include <QJsonObject>
 
+void FollowPathControls::updateHasAnyClip() {
+    const bool next = m_timeline && m_timeline->root() && !m_timeline->root()->clips.empty();
+    if (next != m_hasAnyClip) {
+        m_hasAnyClip = next;
+        emit hasAnyClipChanged();
+    }
+}
 void FollowPathControls::setTimeline(TimelineModel* timeline) {
     if (m_timeline == timeline) { return; }
     if (m_timeline) { disconnect(m_timeline, nullptr, this, nullptr); }
     m_timeline = timeline;
     if (m_timeline) { connect(m_timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+        updateHasAnyClip();
         if (changes.clipFieldsChanged({"name", "mediaType", "shapeStyle"})) { emit changed(); }
     }); }
+    updateHasAnyClip();
     emit changed();
+}
+QString FollowPathControls::firstClipId() const {
+    if (!m_timeline || !m_timeline->root() || m_timeline->root()->clips.empty()) { return {}; }
+    return m_timeline->root()->clips.front().get().id;
 }
 QVariantList FollowPathControls::options() const {
     QVariantList result;
-    if (!m_timeline) { return result; }
-    for (const auto& value : m_timeline->clipsJson()) {
-        const auto clip = value.toObject();
-        if (clip.value("mediaType").toString() != "shape") { continue; }
-        const auto id = clip.value("id").toString();
-        const auto name = clip.value("name").toString();
-        result.append(QVariantMap{{"value", id}, {"label", name.isEmpty() ? id : name}});
+    if (!m_timeline || !m_timeline->root()) { return result; }
+    for (const auto& box : m_timeline->root()->clips) {
+        const auto& clip = box.get();
+        if (clip.mediaTypeOr() != u"shape") { continue; }
+        const auto name = clip.nameOr();
+        result.append(QVariantMap{{"value", clip.id}, {"label", name.isEmpty() ? clip.id : name}});
     }
     return result;
 }
 QVariantList FollowPathControls::clipOptions() const {
     QVariantList result;
-    if (!m_timeline) { return result; }
-    for (const auto& value : m_timeline->clipsJson()) {
-        const auto clip = value.toObject();
-        const auto id = clip.value("id").toString();
-        const auto name = clip.value("name").toString();
-        result.append(QVariantMap{{"value", id}, {"label", name.isEmpty() ? id : name}});
+    if (!m_timeline || !m_timeline->root()) { return result; }
+    for (const auto& box : m_timeline->root()->clips) {
+        const auto& clip = box.get();
+        const auto name = clip.nameOr();
+        result.append(QVariantMap{{"value", clip.id}, {"label", name.isEmpty() ? clip.id : name}});
     }
     return result;
 }
 QVariantMap FollowPathControls::params(const QString& id) const {
-    if (!m_timeline) { return {}; }
-    for (const auto& value : m_timeline->clipsJson()) {
-        const auto clip = value.toObject();
-        if (clip.value("id").toString() == id && clip.value("mediaType").toString() == "shape") {
-            return shapeParams(clip.value("shapeStyle").toObject().toVariantMap());
-        }
-    }
-    return {};
+    const auto* clip = m_timeline ? m_timeline->findSchemaClip(id) : nullptr;
+    if (!clip || clip->mediaTypeOr() != u"shape") { return {}; }
+    const QJsonObject style = clip->shapeStyle()
+        ? clip->shapeStyle()->get().toJson()
+        : clip->extras.value(u"shapeStyle").toObject();
+    return shapeParams(style.toVariantMap());
 }
 QVariantMap FollowPathControls::shapeParams(const QVariantMap& shape) {
     const auto kind = shape.value("kind").toString();

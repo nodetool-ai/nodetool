@@ -223,9 +223,10 @@ Rectangle {
         timeline: root.editor ? root.editor.timeline : null
         onClipIdChanged: root.framed = false
         onNotesReset: { root.cancelNotePreview(); root.pruneSelection() }
-        onNotesPatched: { root.cancelNotePreview(); root.pruneSelection() }
+        // notesPatched guarantees unchanged note ids; only prune point selection if active.
+        onNotesPatched: { root.cancelNotePreview(); if (root.selectedPointIds.length > 0) root.prunePointSelection() }
         onToolChanged: root.toolRevision += 1
-        onControllersChanged: root.pruneSelection()
+        onControllersChanged: if (root.selectedPointIds.length > 0) root.prunePointSelection()
         onWindowChanged: { root.cancelNotePreview(); root.pruneSelection(); root.frameIfNeeded() }
         onClipChanged: {
             root.cancelNotePreview()
@@ -528,6 +529,10 @@ Rectangle {
         if (gridMouse.drag || controller.noteDragActive || controller.toolActive || liveControllers !== null) { return }
         const keptIds = controller.selectNotes("keep", root.selectedIds)
         if (keptIds.length !== root.selectedIds.length) { root.selectedIds = keptIds }
+        prunePointSelection()
+    }
+    function prunePointSelection() {
+        if (gridMouse.drag || controller.noteDragActive || controller.toolActive || liveControllers !== null) { return }
         if (root.laneInfo.type === "controller") {
             const pointIds = {}
             for (const lane of root.controllers) for (const point of lane.points) pointIds[point.id] = true

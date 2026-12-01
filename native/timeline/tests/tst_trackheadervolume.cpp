@@ -56,7 +56,7 @@ TrackHeader {
     trackId: "%1"; name: "Track"; trackType: "%2"; trackVisible: true; locked: false
     muted: false; solo: false; typedIndex: 1; rowHeight: %4; width: %3
     musicRole: ""; trackColor: "%1" === "m" ? "#c04040" : ""
-    track: ({id: "%1", type: "%2", color: "%1" === "m" ? "#c04040" : ""})
+    instrumentLabel: ""
 }
 )").arg(id, type).arg(width).arg(height).toUtf8(), QUrl());
         header.reset(component.createWithInitialProperties({{"timeline", QVariant::fromValue(&model)}}));

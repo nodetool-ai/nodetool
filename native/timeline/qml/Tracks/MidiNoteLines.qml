@@ -14,9 +14,10 @@ Item {
     property ClipGestureController gestures: null
     property TimelineViewState viewState: null
     readonly property real step: 256
+    readonly property bool activeMidi: root.visible && root.clip.mediaType === "midi"
     readonly property real bodyX: body ? body.contentX : 0
-    readonly property real scrollLeft: viewState ? viewState.scrollLeftPx : 0
-    readonly property real viewportWidth: viewState ? viewState.viewportWidthPx : width
+    readonly property int scrollBucket: activeMidi && viewState ? Math.floor((viewState.scrollLeftPx - bodyX) / step) : 0
+    readonly property int endBucket: activeMidi && viewState ? Math.ceil((viewState.scrollLeftPx + viewState.viewportWidthPx - bodyX) / step) : 0
     readonly property ClipBody body: {
         let item = parent
         while (item) {
@@ -43,9 +44,9 @@ Item {
             objectName: root.clip.mediaType === "midi" ? "midiNoteLines-" + root.clip.clipId : "pooledMidiNoteLines"
             timeline: root.timeline
             clipId: root.clip.clipId || ""
-            msPerPx: root.viewState ? root.viewState.msPerPx : 10
-            visibleFromPx: Math.floor((root.scrollLeft - root.bodyX - root.step) / root.step) * root.step
-            visibleToPx: Math.ceil((root.scrollLeft + root.viewportWidth - root.bodyX + root.step) / root.step) * root.step
+            msPerPx: root.activeMidi && root.viewState ? root.viewState.msPerPx : 10
+            visibleFromPx: (root.scrollBucket - 1) * root.step
+            visibleToPx: (root.endBucket + 1) * root.step
             color: Qt.alpha(TimelineVisuals.clipText, 0.85)
             mutedColor: Qt.alpha(TimelineVisuals.clipText, 0.3)
         }

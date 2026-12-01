@@ -35,6 +35,7 @@ void ClipInspectorController::setTimeline(TimelineModel* model) {
             m_locked = true;
             m_clipMapValid = false;
             emit changed();
+            emit identityChanged();
             emit timingChanged();
             updatePlayhead(false);
         });
@@ -119,11 +120,22 @@ void ClipInspectorController::refresh(bool force) {
     if (!force && next == m_clip && lockedNow == m_locked) {
         return;
     }
+    const auto identityDiffer = [&] {
+        if (force) { return true; }
+        for (const QStringView key : {u"id", u"name", u"mediaType", u"workflowId", u"selectedOutputNodeId",
+                                      u"scriptId", u"scriptLineId", u"bindingKind", u"currentAssetId", u"sourceClipId"}) {
+            if (m_clip.value(key) != next.value(key)) { return true; }
+        }
+        return false;
+    }();
     m_clip = next;
     m_locked = lockedNow;
     m_clipMapValid = false;
     updateConnections();
     emit changed();
+    if (identityDiffer) {
+        emit identityChanged();
+    }
     // startMs notifies through timingChanged only.
     emit timingChanged();
     updatePlayhead(false);

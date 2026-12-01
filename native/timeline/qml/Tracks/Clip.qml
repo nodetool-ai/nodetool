@@ -59,7 +59,7 @@ Item {
     property TimelineViewState viewState
     property ClipGestureController gestures
 
-    readonly property double msPerPx: viewState ? viewState.msPerPx : 10
+    readonly property double msPerPx: visible && viewState ? viewState.msPerPx : 10
     readonly property bool interactionLocked: locked || trackLocked
     ClipInteractionState { id: interaction; gestures: clipItem.gestures; clipId: clipItem.clipId }
     readonly property bool selected: interaction.selected
@@ -102,13 +102,18 @@ Item {
         if (gestures && previousClipId !== "") { gestures.clearToolHover(previousClipId) }
         if (previousClipId !== "") { identityReleased(previousClipId) }
     }
-    // A move shows its steps through the controller's live list until the
-    // document has them.
-    readonly property double liveStartMs: gestures && gestures.liveRevision >= 0 ? gestures.liveStartMs(clipId) : -1
-    readonly property double liveDurationMs: liveStartMs >= 0 ? gestures.liveDurationMs(clipId) : -1
-    x: (liveStartMs >= 0 ? liveStartMs : startMs) / msPerPx
+    // A move or trim shows its steps through the controller's live list until
+    // the document has them.
+    readonly property bool liveActive: visible && gestures && gestures.liveRevision >= 0 && gestures.liveStartMs(clipId) >= 0
+    readonly property double liveStartMs: liveActive && gestures.liveRevision >= 0 ? gestures.liveStartMs(clipId) : -1
+    readonly property double liveDurationMs: liveActive && gestures.liveRevision >= 0 ? gestures.liveDurationMs(clipId) : -1
+    readonly property double liveInPointMs: liveActive && gestures.liveRevision >= 0 ? gestures.liveInPointMs(clipId) : -1
+    readonly property double liveSourceOutMs: liveActive && gestures.liveRevision >= 0 ? gestures.liveSourceOutMs(clipId) : -1
+    readonly property double effectiveStartMs: liveStartMs >= 0 ? liveStartMs : startMs
+    readonly property double effectiveDurationMs: liveDurationMs >= 0 ? liveDurationMs : durationMs
+    x: effectiveStartMs / msPerPx
     y: TimelineMetrics.regionInset
-    width: Math.max(4, (liveDurationMs >= 0 ? liveDurationMs : durationMs) / msPerPx)       // MIN_CLIP_WIDTH_PX
+    width: Math.max(4, effectiveDurationMs / msPerPx)       // MIN_CLIP_WIDTH_PX
     height: Math.max(0, laneHeight - 2 * TimelineMetrics.regionInset)
     z: underGesture ? TimelineMetrics.clipBodyLayer + stackCount : Ui.Metrics.layerContent + stackOrder
     opacity: mutedTrack ? TimelineMetrics.regionDimmedOpacity : 1
@@ -123,7 +128,7 @@ Item {
         hasActiveTake: clipItem.hasActiveTake
         activeTakeDrifting: clipItem.activeTakeDrifting
         clipId: clipItem.clipId
-        startMs: clipItem.startMs
+        startMs: clipItem.effectiveStartMs
         labelColor: clipItem.labelColor
         trackColor: clipItem.trackColor
         nameSuffix: clipItem.nameSuffix
@@ -140,7 +145,7 @@ Item {
         anchors.fill: parent
         name: clipItem.name
         mediaType: clipItem.mediaType
-        durationMs: clipItem.durationMs
+        durationMs: clipItem.effectiveDurationMs
         msPerPx: clipItem.msPerPx
         hovered: hover.hovered && clipItem.hoverIdentityValid
             && (!clipItem.gestures || clipItem.gestures.activeClipId === "" || clipItem.underGesture)
@@ -154,8 +159,8 @@ Item {
         transitionType: clipItem.transitionType
         transitionMs: clipItem.transitionMs
         mediaSource: clipItem.mediaSource
-        inPointMs: clipItem.inPointMs
-        sourceOutMs: clipItem.sourceOutMs
+        inPointMs: clipItem.liveInPointMs >= 0 ? clipItem.liveInPointMs : clipItem.inPointMs
+        sourceOutMs: clipItem.liveSourceOutMs >= 0 ? clipItem.liveSourceOutMs : clipItem.sourceOutMs
         contentX: clipItem.x
         viewState: clipItem.viewState
         // Only a clip with a transition reads the scroll.
@@ -182,8 +187,8 @@ Item {
             // JSON data from the document, controller, or shared JavaScript API.
             readonly property gestureFeedback range: clipItem.gestures.sourceFeedback
             visible: range.clipId === clipItem.clipId
-            readonly property real sourceX: ((range.startMs || 0) - clipItem.startMs) / clipItem.msPerPx
-            readonly property real sourceEndX: ((range.endMs || 0) - clipItem.startMs) / clipItem.msPerPx
+            readonly property real sourceX: ((range.startMs || 0) - clipItem.effectiveStartMs) / clipItem.msPerPx
+            readonly property real sourceEndX: ((range.endMs || 0) - clipItem.effectiveStartMs) / clipItem.msPerPx
             Rectangle {
                 visible: sourceGuide.range.hasSource === true && sourceGuide.range.bounded === true
                 objectName: "trimSourceExtent-" + clipItem.clipId

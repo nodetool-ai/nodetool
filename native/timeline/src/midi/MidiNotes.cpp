@@ -711,6 +711,194 @@ nt::app::EditResult changeTypedNotes(const schema::Root& before, std::size_t cli
     return {nextRoot, {}};
 }
 
+bool sanitizeTypedExpressionCurve(const std::optional<schema::List<schema::MidiExpressionPoint>>& curve,
+                                  double low, double high, double neutral, int64_t durationTick, bool trim,
+                                  std::optional<schema::List<schema::MidiExpressionPoint>>& out) {
+    if (!curve) {
+        out.reset();
+        return true;
+    }
+    if (curve->size() > static_cast<std::size_t>(MAX_EXPRESSION_POINTS)) {
+        return false;
+    }
+    const double maxAllowedTick = trim ? kMaxTick : static_cast<double>(durationTick);
+    std::vector<schema::MidiExpressionPoint> valid;
+    valid.reserve(curve->size());
+    int64_t previous = 0;
+    for (const auto& point : *curve) {
+        if (!point.has(schema::MidiExpressionPoint::Field::Tick) ||
+            !point.has(schema::MidiExpressionPoint::Field::Value)) {
+            return false;
+        }
+        const double tick = static_cast<double>(point.tick);
+        if (!std::isfinite(tick) || point.tick < 0 || tick > maxAllowedTick || point.tick < previous ||
+            !std::isfinite(point.value) || point.value < low || point.value > high) {
+            return false;
+        }
+        previous = point.tick;
+        valid.push_back(schema::MidiExpressionPoint{}.withTick(point.tick).withValue(point.value));
+    }
+    if (trim) {
+        std::vector<schema::MidiExpressionPoint> kept;
+        kept.reserve(valid.size() + 1);
+        for (const auto& point : valid) {
+            if (point.tick <= durationTick) {
+                kept.push_back(point);
+            }
+        }
+        if (kept.size() < valid.size() && (kept.empty() || kept.back().tick < durationTick)) {
+            double atEnd = neutral;
+            const double duration = static_cast<double>(durationTick);
+            for (std::size_t p = 0; p < valid.size(); ++p) {
+                const double tick = static_cast<double>(valid[p].tick);
+                if (tick > duration) {
+                    if (p > 0) {
+                        const double from = static_cast<double>(valid[p - 1].tick);
+                        const double val = valid[p - 1].value;
+                        atEnd = val + (valid[p].value - val) * (duration - from) / (tick - from);
+                    }
+                    break;
+                }
+                atEnd = valid[p].value;
+            }
+            if (!std::isfinite(atEnd) || atEnd < low || atEnd > high) {
+                return false;
+            }
+            kept.push_back(schema::MidiExpressionPoint{}.withTick(durationTick).withValue(atEnd));
+        }
+        if (kept.size() > static_cast<std::size_t>(MAX_EXPRESSION_POINTS)) {
+            return false;
+        }
+        valid = std::move(kept);
+    }
+    out = schema::List<schema::MidiExpressionPoint>(valid.begin(), valid.end());
+    return true;
+}
+
+std::optional<schema::MidiNote> updatedTypedNote(const QString& name, const schema::MidiNote* existing,
+                                                 const QJsonObject& patch, bool adding) {
+    if (adding || name == u"midi.patchNotes") {
+        const auto updated = updatedNote(name, {}, patch, adding);
+        if (!updated) { return std::nullopt; }
+        return noteFromCleanJson(*updated);
+    }
+    if (!existing) { return std::nullopt; }
+    const bool isMove = (name == u"midi.moveNotes");
+    const bool isResize = (name == u"midi.resizeNotes");
+    const bool isVelocity = (name == u"midi.setNoteVelocities");
+    if (!isMove && !isResize && !isVelocity) { return std::nullopt; }
+    if ((isResize && !patch.contains(u"durationTick")) || (isVelocity && !patch.contains(u"velocity"))) {
+        return std::nullopt;
+    }
+    for (auto it = patch.begin(); it != patch.end(); ++it) {
+        const QString& k = it.key();
+        const bool allowed = (k == u"id") ||
+                             (isMove && (k == u"startTick" || k == u"pitch")) ||
+                             (isResize && k == u"durationTick") ||
+                             (isVelocity && k == u"velocity");
+        if (!allowed) { return std::nullopt; }
+    }
+
+    const auto readIntField = [&](QLatin1StringView key, bool hasTyped, int64_t typedValue,
+                                  double low, double high, int64_t& out) -> bool {
+        if (patch.contains(key)) {
+            double v = 0;
+            if (!integerIn(patch.value(key), low, high, v)) { return false; }
+            out = static_cast<int64_t>(v);
+            return true;
+        }
+        if (hasTyped) {
+            const double v = static_cast<double>(typedValue);
+            if (!std::isfinite(v) || v < low || v > high) { return false; }
+            out = typedValue;
+            return true;
+        }
+        if (existing->extras.contains(key)) {
+            double v = 0;
+            if (!integerIn(existing->extras.value(key), low, high, v)) { return false; }
+            out = static_cast<int64_t>(v);
+            return true;
+        }
+        return false;
+    };
+
+    int64_t pitch = 0;
+    int64_t velocity = 0;
+    int64_t startTick = 0;
+    int64_t durationTick = 0;
+    if (!readIntField(QLatin1StringView("pitch"), existing->has(schema::MidiNote::Field::Pitch), existing->pitch, 0, 127, pitch) ||
+        !readIntField(QLatin1StringView("velocity"), existing->has(schema::MidiNote::Field::Velocity), existing->velocity, 1, 127, velocity) ||
+        !readIntField(QLatin1StringView("startTick"), existing->has(schema::MidiNote::Field::StartTick), existing->startTick, 0, kMaxTick, startTick) ||
+        !readIntField(QLatin1StringView("durationTick"), existing->has(schema::MidiNote::Field::DurationTick), existing->durationTick, 1, kMaxTick, durationTick)) {
+        return std::nullopt;
+    }
+
+    std::optional<bool> muted;
+    if (existing->muted()) {
+        muted = *existing->muted();
+    } else if (existing->extras.contains(u"muted")) {
+        if (!existing->extras.value(u"muted").isBool()) { return std::nullopt; }
+        muted = existing->extras.value(u"muted").toBool();
+    }
+
+    std::optional<int64_t> channel;
+    if (existing->channel()) {
+        if (*existing->channel() < 0 || *existing->channel() > 15) { return std::nullopt; }
+        channel = *existing->channel();
+    } else if (existing->extras.contains(u"channel")) {
+        double v = 0;
+        if (!integerIn(existing->extras.value(u"channel"), 0, 15, v)) { return std::nullopt; }
+        channel = static_cast<int64_t>(v);
+    }
+
+    std::optional<int64_t> releaseVelocity;
+    if (existing->releaseVelocity()) {
+        if (*existing->releaseVelocity() < 0 || *existing->releaseVelocity() > 127) { return std::nullopt; }
+        releaseVelocity = *existing->releaseVelocity();
+    } else if (existing->extras.contains(u"releaseVelocity")) {
+        double v = 0;
+        if (!integerIn(existing->extras.value(u"releaseVelocity"), 0, 127, v)) { return std::nullopt; }
+        releaseVelocity = static_cast<int64_t>(v);
+    }
+
+    std::optional<schema::MidiNoteExpression> expression;
+    if (existing->expression()) {
+        const auto& srcExpr = existing->expression()->get();
+        if (srcExpr.extras.contains(u"pitch") || srcExpr.extras.contains(u"volume") ||
+            srcExpr.extras.contains(u"pan") || srcExpr.extras.contains(u"brightness")) {
+            return std::nullopt;
+        }
+        schema::MidiNoteExpression cleanExpr;
+        if (!sanitizeTypedExpressionCurve(srcExpr.pitch, -48.0, 48.0, 0.0, durationTick, isResize, cleanExpr.pitch) ||
+            !sanitizeTypedExpressionCurve(srcExpr.volume, 0.0, 4.0, 1.0, durationTick, isResize, cleanExpr.volume) ||
+            !sanitizeTypedExpressionCurve(srcExpr.pan, -1.0, 1.0, 0.0, durationTick, isResize, cleanExpr.pan) ||
+            !sanitizeTypedExpressionCurve(srcExpr.brightness, 0.0, 1.0, 0.5, durationTick, isResize, cleanExpr.brightness)) {
+            return std::nullopt;
+        }
+        expression = std::move(cleanExpr);
+    } else if (existing->extras.contains(u"expression")) {
+        return std::nullopt;
+    }
+
+    auto noteId = patch.value(u"id").toString();
+    if (noteId.isEmpty()) {
+        noteId = QUuid::createUuid().toString(QUuid::Id128);
+    }
+    schema::MidiNote out;
+    out = out.withId(noteId).withPitch(pitch).withVelocity(velocity).withStartTick(startTick).withDurationTick(durationTick);
+    if (muted || channel || releaseVelocity || expression) {
+        out.editCold([&](schema::MidiNoteCold& cold) {
+            cold.muted = muted;
+            cold.channel = channel;
+            cold.releaseVelocity = releaseVelocity;
+            if (expression) {
+                cold.expression = schema::Box<schema::MidiNoteExpression>(std::move(*expression));
+            }
+        });
+    }
+    return out;
+}
+
 }  // namespace
 
 nt::app::EditResult moveTypedNotes(const schema::Root& before, const QString& clipId, const QStringList& ids,
@@ -816,12 +1004,11 @@ nt::app::EditResult patchTypedNotes(const QString& name, const schema::Root& bef
             }
             seen.insert(noteId);
             const std::size_t pos = adding ? 0 : positions.value(noteId);
-            const QJsonObject existingRaw = adding ? QJsonObject{} : oldNotes[pos].toJson();
-            const auto updated = updatedNote(name, existingRaw, patch, adding);
+            const auto updated = updatedTypedNote(name, adding ? nullptr : &oldNotes[pos], patch, adding);
             if (!updated) {
                 throw std::invalid_argument("Invalid note patch fields, values or expression.");
             }
-            schema::MidiNote note = noteFromCleanJson(*updated);
+            schema::MidiNote note = *updated;
             if (adding) {
                 addedEntries.push_back(std::move(note));
             } else if (oldNotes[pos] != note) {

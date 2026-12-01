@@ -692,7 +692,7 @@ void AssetBrowser::resolveClipMedia(const QVariantMap& asset, const QString& cli
 void AssetBrowser::queueMedia(const QJsonObject& asset, const QJsonObject& clip,
                              QPointer<TimelineModel> model, quint64 generation) {
     const auto type = clip.value("mediaType").toString();
-    if (!m_target || (type != "video" && type != "image" && type != "audio") ||
+    if (!m_target || (type != "video" && type != "image" && type != "audio" && type != "model3d") ||
         clip.value("currentAssetId").toString() != asset.value("id").toString()) { return; }
 
     protectDocumentMedia();

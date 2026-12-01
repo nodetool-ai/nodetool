@@ -236,7 +236,7 @@ class StepSequencerController : public QObject {
     QVariantMap m_settings;
     QString m_patternText;
     QString m_lastError;
-    QJsonObject m_clipRaw;
+    std::optional<nt::schema::Box<nt::schema::TimelineClip>> m_clipNode;
     double m_clipStartMs = 0.0;
     QJsonObject m_tempoDoc;
     std::optional<nt::schema::Box<nt::schema::TimelineTrack>> m_trackNode;

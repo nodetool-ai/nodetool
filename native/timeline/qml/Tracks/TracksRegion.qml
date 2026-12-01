@@ -544,7 +544,7 @@ Rectangle {
                         height: region.extraHeightRevision >= 0 ? rowModel.extraHeight(header.trackId) : 0
                         slot: "trackHeaderLane"
                         vertical: true
-                        slotProperties: ({ track: header.track, timeline: region.timeline })
+                        slotProperties: ({ trackId: header.trackId, trackType: header.trackType, locked: header.locked, timeline: region.timeline })
                     }
                     MouseArea {
                         anchors.fill: parent
@@ -714,7 +714,7 @@ Rectangle {
                     locked: row ? row.locked : retainedLocked
                     muted: row ? row.muted : retainedMuted
                     trackColor: row ? row.trackColor : retainedTrackColor
-                    nameSuffix: row && TimelineVisuals.instrumentLabel(row.track) !== "" ? " \u00b7 " + TimelineVisuals.instrumentLabel(row.track) : ""
+                    nameSuffix: row && row.instrumentLabel !== "" ? " \u00b7 " + row.instrumentLabel : ""
                     lengthOnHover: view.rulerMode === "bars"
                     soloedElsewhere: region.timeline.tracks.anySolo && !!row && !row.solo
                     timeline: region.timeline
@@ -756,8 +756,8 @@ Rectangle {
                         height: trackRow.baseRowHeight
                         overlay: true
                         slot: "laneOverlay"
-                        slotProperties: ({ track: trackRow.track, timeline: region.timeline,
-                                           gestures: clipGestures, viewState: view })
+                        slotProperties: ({ trackId: trackRow.trackId, trackType: trackRow.trackType, locked: trackRow.locked,
+                                           timeline: region.timeline, gestures: clipGestures, viewState: view })
                     }
                     SlotItems {
                         id: laneRows
@@ -765,7 +765,8 @@ Rectangle {
                         width: parent.width
                         slot: "trackLane"
                         vertical: true
-                        slotProperties: ({ track: trackRow.track, timeline: region.timeline })
+                        slotProperties: ({ trackId: trackRow.trackId, trackType: trackRow.trackType, locked: trackRow.locked,
+                                           timeline: region.timeline })
                         function reportHeight(): void { rowModel.reportExtraHeight(trackRow.trackId, implicitHeight) }
                         Timer { id: reportLater; interval: 0; onTriggered: laneRows.reportHeight() }
                         onImplicitHeightChanged: reportLater.restart()

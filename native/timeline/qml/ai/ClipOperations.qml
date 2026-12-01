@@ -15,28 +15,29 @@ ColumnLayout {
     required property TimelineModel timeline
     required property ClipGestureController gestures
     required property var controller
+    property bool active: true
     readonly property string clipId: gestures && gestures.selection.length === 1 ? gestures.selection[0] : ""
-    readonly property var selectedClip: inspector.clip
-    visible: clipId !== "" && (selectedClip.mediaType === "video" || selectedClip.mediaType === "image")
+    readonly property string mediaType: inspector.mediaType
+    visible: clipId !== "" && (mediaType === "video" || mediaType === "image")
     spacing: Ui.Metrics.md
-    ClipInspectorController { id: inspector; timeline: root.timeline; clipId: root.clipId }
+    ClipInspectorController { id: inspector; timeline: root.timeline; clipId: root.clipId; active: root.active }
     ModelCatalogController {
         id: catalog
-        mode: root.selectedClip.mediaType === "image" ? "image_to_video" : operation.currentIndex === 1 ? "extend_video" : "video_to_video"
+        mode: root.mediaType === "image" ? "image_to_video" : operation.currentIndex === 1 ? "extend_video" : "video_to_video"
     }
     Connections { target: root.timeline; function onDocumentReplaced() { catalog.reload() } }
-    Ui.Text { role: Ui.Typography.SansLabel; text: "Selected clip: " + (root.selectedClip.name || "Clip"); }
+    Ui.Text { role: Ui.Typography.SansLabel; text: "Selected clip: " + (inspector.clipName || "Clip"); }
     Ui.Select {
         id: operation
         objectName: "clipAiOperation"
-        visible: root.selectedClip.mediaType === "video"
+        visible: root.mediaType === "video"
         Layout.fillWidth: true
         options: [{label:"AI edit",value:"AI edit"},{label:"Extend",value:"Extend"}]
         value: root.operationValue
         accessibleName: "Clip operation"
         onValueCommitted: next => root.operationValue = next
     }
-    Ui.Text { role: Ui.Typography.SansLabel; text: root.selectedClip.mediaType === "image" ? "Image to video" : operation.currentIndex === 1 ? "Extend" : "AI edit"; tone: Ui.Text.Secondary }
+    Ui.Text { role: Ui.Typography.SansLabel; text: root.mediaType === "image" ? "Image to video" : operation.currentIndex === 1 ? "Extend" : "AI edit"; tone: Ui.Text.Secondary }
     ModelPickerButton {
         id: modelPicker
         objectName: "clipAiModel"
@@ -55,11 +56,11 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.preferredHeight: 80
         wrapMode: TextEdit.Wrap
-        placeholderText: root.selectedClip.mediaType === "image" ? "Describe the motion" : operation.currentIndex === 1 ? "Describe the extension" : "Describe the edit"
+        placeholderText: root.mediaType === "image" ? "Describe the motion" : operation.currentIndex === 1 ? "Describe the extension" : "Describe the edit"
         accessibleName: "Generation instructions"
     }
     RowLayout {
-        visible: root.selectedClip.mediaType === "video" && operation.currentIndex === 1
+        visible: root.mediaType === "video" && operation.currentIndex === 1
         Ui.Text { role: Ui.Typography.SansLabel; text: "Extend from"; tone: Ui.Text.Secondary }
         Ui.Select {
             id: direction
@@ -83,22 +84,22 @@ ColumnLayout {
     }
     Ui.EditorButton {
         objectName: "clipAiSubmit"
-        text: root.selectedClip.mediaType === "image" ? "Generate video" : operation.currentIndex === 1 ? "Generate extension" : "Generate edit"
+        text: root.mediaType === "image" ? "Generate video" : operation.currentIndex === 1 ? "Generate extension" : "Generate edit"
         enabled: root.controller.ready && !root.controller.busy && !inspector.locked && catalog.selectionAvailable &&
-                 (root.selectedClip.mediaType === "video" && operation.currentIndex === 1 || instruction.text.trim() !== "")
+                 (root.mediaType === "video" && operation.currentIndex === 1 || instruction.text.trim() !== "")
         onClicked: {
             const selected = catalog.selectedModel
             const videoModel = { id: selected.id, provider: selected.provider, durations: catalog.constraints.durations || [],
                 aspectRatios: catalog.constraints.aspectRatios || [], resolutions: catalog.constraints.resolutions || [],
                 supportedTasks: selected.supported_tasks || [] }
-            if (root.selectedClip.mediaType === "image") {
+            if (root.mediaType === "image") {
                 root.controller.submitImageToVideo(root.clipId, videoModel, { prompt: instruction.text.trim() })
             } else if (operation.currentIndex === 1) {
                 root.controller.submitExtension(root.clipId, videoModel, { direction: direction.value === "End" ? "end" : "start",
                     prompt: instruction.text.trim(), addedSourceDurationMs: Number(extraDuration.value) * 1000 })
             } else {
                 root.controller.submitMediaEdit(root.clipId, { instruction: instruction.text.trim(), provider: selected.provider,
-                    model: selected.id, resolution: (catalog.constraints.resolutions || [])[0] || root.selectedClip.resolution || "" })
+                    model: selected.id, resolution: (catalog.constraints.resolutions || [])[0] || inspector.clip.resolution || "" })
             }
         }
     }

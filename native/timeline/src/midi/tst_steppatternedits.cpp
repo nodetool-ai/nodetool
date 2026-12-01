@@ -9,6 +9,7 @@
 // after a change that is meant to change them. Read the diff.
 #include "midi/PatternExpand.h"
 #include "midi/PatternOps.h"
+#include "midi/StepPatternTyped.h"
 #include "model/DocumentEdit.h"
 
 #include <QCoreApplication>
@@ -25,6 +26,10 @@
 using namespace nt::midi;
 
 namespace {
+
+QJsonObject normPat(const QJsonObject& partial = {}) {
+    return typed::normalizePattern(nt::schema::StepPattern::fromJson(partial)).toJson();
+}
 
 
 QJsonArray steps(const QString& on, const QJsonObject& extra = {}) {
@@ -56,7 +61,7 @@ QJsonObject patternClip(const QString& id, const QString& trackId, const QString
                         const QJsonObject& more = {}) {
     QJsonObject clip{{"id", id}, {"trackId", trackId}, {"name", name}, {"startMs", startMs}, {"durationMs", 4000}, {"inPointMs", 0},
                      {"outPointMs", 4000}, {"mediaType", "midi"}, {"sourceType", "imported"}, {"status", "generated"},
-                     {"locked", false}, {"versions", QJsonArray()}, {"pattern", normalizePattern(pattern)}};
+                     {"locked", false}, {"versions", QJsonArray()}, {"pattern", normPat(pattern)}};
     for (auto it = more.begin(); it != more.end(); ++it) clip.insert(it.key(), it.value());
     return clip;
 }
@@ -83,7 +88,7 @@ QJsonObject fixture() {
         track("ts", "Samp", "midi", 3, {{"instrument", sampler}}),
         track("tc", "Chords", "chord", 4, {{"chords", QJsonArray{QJsonObject{{"id", "ch1"}, {"startTick", 0}, {"durationTick", 3840}, {"root", 2}, {"quality", "min"}, {"inversion", 0}}}}}),
         track("tl", "Locked", "midi", 5, {{"locked", true}}),
-        track("tt", "Tmpl", "midi", 6, {{"stepTemplate", normalizePattern(tpl)}}),
+        track("tt", "Tmpl", "midi", 6, {{"stepTemplate", normPat(tpl)}}),
         track("te", "Empty", "midi", 7),
     };
     const QJsonObject drums{{"name", "Beat"}, {"seed", 7}, {"rows", QJsonArray{
@@ -201,7 +206,7 @@ QJsonObject largeDocument() {
         rows.append(QJsonObject{{"id", QStringLiteral("r%1").arg(r + 1)}, {"assignment", QJsonObject{{"type", "note"}, {"pitch", 24 + (r % 80)}}},
                                 {"steps", cells}});
     }
-    const auto pattern = normalizePattern(QJsonObject{{"lengthSteps", 64}, {"rows", rows}});
+    const auto pattern = normPat(QJsonObject{{"lengthSteps", 64}, {"rows", rows}});
     clips.append(QJsonObject{{"id", "p"}, {"trackId", "tm"}, {"name", "Big"}, {"startMs", 0}, {"durationMs", 8000}, {"mediaType", "midi"},
                              {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray()}, {"pattern", pattern}});
     return QJsonObject{{"id", "doc"}, {"tempo", QJsonObject{{"bpm", 120}}}, {"tracks", tracks}, {"clips", clips}};

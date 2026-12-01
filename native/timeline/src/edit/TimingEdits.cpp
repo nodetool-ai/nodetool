@@ -269,13 +269,20 @@ void rippleTrim(ClipChanges& changes, std::size_t at, const QString& edge, doubl
     const IdSet group = index.linkGroupIds(clip, options.followLinks);
     const double oldEndMs = clipEndMs(clip);
     double trimmedDuration = clip.durationMsOr();
-    for (std::size_t i = 0; i < index.clipCount(); ++i) {
-        const auto& c = index.clipAt(i);
-        if (!group.count(c.id)) { continue; }
-        auto next = trimClip(c, edge, deltaMs, c.id == clip.id ? maxSourceMs : std::nullopt);
-        if (edge == u"start") { setClipStartMs(next, c.startMsOr()); }
-        if (c.id == clip.id) { trimmedDuration = next.durationMsOr(); }
-        changes.set(i, std::move(next));
+    if (group.size() <= 1) {
+        auto next = trimClip(clip, edge, deltaMs, maxSourceMs);
+        if (edge == u"start") { setClipStartMs(next, clip.startMsOr()); }
+        trimmedDuration = next.durationMsOr();
+        changes.set(at, std::move(next));
+    } else {
+        for (std::size_t i = 0; i < index.clipCount(); ++i) {
+            const auto& c = index.clipAt(i);
+            if (!group.count(c.id)) { continue; }
+            auto next = trimClip(c, edge, deltaMs, c.id == clip.id ? maxSourceMs : std::nullopt);
+            if (edge == u"start") { setClipStartMs(next, c.startMsOr()); }
+            if (c.id == clip.id) { trimmedDuration = next.durationMsOr(); }
+            changes.set(i, std::move(next));
+        }
     }
     if (!planShift(changes, oldEndMs, trimmedDuration - clip.durationMsOr(), group, options)) {
         throw OpError("rippleTrim: the ripple would separate linked clips");
@@ -306,9 +313,13 @@ EditResult rippleTrimEdge(const QString& name, const DocIndex& index, const QJso
     // The tracks of the edited clips stay sync-locked (TargetingEdits.cpp rippleFrozenTrackIds).
     IdSet edited;
     const QString link = clipLinkId(clip);
-    for (std::size_t i = 0; i < index.clipCount(); ++i) {
-        const auto& c = index.clipAt(i);
-        if (c.id == id || (linked && !link.isEmpty() && clipLinkId(c) == link)) { edited.insert(c.trackIdOr()); }
+    if (!linked || link.isEmpty()) {
+        edited.insert(clip.trackIdOr());
+    } else {
+        for (std::size_t i = 0; i < index.clipCount(); ++i) {
+            const auto& c = index.clipAt(i);
+            if (c.id == id || clipLinkId(c) == link) { edited.insert(c.trackIdOr()); }
+        }
     }
     const IdSet syncOff = !mode.syncLock ? IdSet{}
         : idSet(p.contains(u"syncLockOffTrackIds") ? p.value(u"syncLockOffTrackIds")

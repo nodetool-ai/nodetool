@@ -34,6 +34,8 @@ QString extensionFor(const QUrl& url, const QString& contentType) {
         {QStringLiteral("video/quicktime"), QStringLiteral("mov")}, {QStringLiteral("image/png"), QStringLiteral("png")},
         {QStringLiteral("image/jpeg"), QStringLiteral("jpg")},  {QStringLiteral("image/webp"), QStringLiteral("webp")},
         {QStringLiteral("audio/wav"), QStringLiteral("wav")},   {QStringLiteral("audio/mpeg"), QStringLiteral("mp3")},
+        {QStringLiteral("model/gltf-binary"), QStringLiteral("glb")},
+        {QStringLiteral("model/gltf+json"), QStringLiteral("gltf")},
     };
     const auto it = byType.find(contentType.toLower());
     return it != byType.end() ? it->second : QStringLiteral("bin");
@@ -88,7 +90,7 @@ bool showsAsset(const QString& status) {
     return status == u"generated" || status == u"stale" || status == u"locked" || status == u"generating";
 }
 
-bool needsPicture(MediaType t) { return t == MediaType::Video || t == MediaType::Image; }
+bool needsPicture(MediaType t) { return t == MediaType::Video || t == MediaType::Image || t == MediaType::Model3d; }
 bool needsAudio(MediaType t) { return t == MediaType::Video || t == MediaType::Audio; }
 
 }  // namespace
@@ -295,7 +297,7 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
         Need& n = needs[ref.id];
         n.ref = ref;
         n.picture = n.picture || pic;
-        n.proxyEligible = n.proxyEligible || pic;
+        n.proxyEligible = n.proxyEligible || (clip.mediaType == MediaType::Video);
         n.audio = n.audio || aud;
         n.clips.push_back(i);
     }
@@ -523,7 +525,7 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
     if (options.probeMedia && probe) {
         std::map<std::string, QString> rejections;
         for (const Clip& clip : tl.clips) {
-            if (clip.mediaPath.empty() || !needsPicture(clip.mediaType)) continue;
+            if (clip.mediaPath.empty() || !needsPicture(clip.mediaType) || clip.mediaType == MediaType::Model3d) continue;
             if (QString::fromStdString(clip.mediaPath).startsWith(missingDir)) continue;
             auto it = rejections.find(clip.mediaPath);
             if (it == rejections.end()) it = rejections.emplace(clip.mediaPath, probe(clip.mediaPath)).first;

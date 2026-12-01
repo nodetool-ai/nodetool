@@ -18,6 +18,24 @@ double automationValueAt(const QJsonArray& points, double time, double fallback)
     const double f=end>start ? scene::ease(b["easing"].toString("linear").toStdString(),(time-start)/(end-start)) : 1;
     return a["value"].toDouble() + (b["value"].toDouble()-a["value"].toDouble())*f;
 }
+double automationValueAt(const schema::List<schema::AutomationLanePointsItem>& points, double time, double fallback) {
+    if (points.empty()) { return fallback; }
+    if (time <= points[0].timeMsOr()) { return points[0].valueOr(); }
+    if (time >= points[points.size() - 1].timeMsOr()) { return points[points.size() - 1].valueOr(); }
+    std::size_t lo = 1;
+    std::size_t hi = points.size();
+    while (lo < hi) {
+        const std::size_t mid = lo + (hi - lo) / 2;
+        if (points[mid].timeMsOr() < time) { lo = mid + 1; }
+        else { hi = mid; }
+    }
+    if (lo == points.size()) { return points[points.size() - 1].valueOr(); }
+    const auto& b = points[lo];
+    const auto& a = points[lo - 1];
+    const double end = b.timeMsOr(), start = a.timeMsOr();
+    const double f = end > start ? scene::ease(b.easingOr(QStringLiteral("linear")).toStdString(), (time - start) / (end - start)) : 1;
+    return a.valueOr() + (b.valueOr() - a.valueOr()) * f;
+}
 QJsonArray automationBreakpoints(const QJsonArray& points,double from,const QJsonObject& options) {
     if (points.empty()) { return {}; }
     const double step=std::max(1.,options["maxStepMs"].toDouble(10));

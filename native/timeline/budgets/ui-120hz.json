@@ -80,7 +80,7 @@
       "valueTypeWriteBacks": 0,
       "bytesKeptPerUndoStep": 1888,
       "snapshotClipsKeptPerUndoStep": 0,
-      "editJsonConversions": 32
+      "editJsonConversions": 0
     },
     "note_drag": {
       "clipSignals": 0,
@@ -109,7 +109,7 @@
       "dataChangedRows": 24,
       "delegateCreations": 0,
       "jsonParses": 0,
-      "listenersCalled": 3442,
+      "listenersCalled": 2970,
       "localSerializations": 0,
       "markerSignals": 14,
       "menuItemCreations": 0,
@@ -121,7 +121,7 @@
       "valueTypeWriteBacks": 0,
       "bytesKeptPerUndoStep": 1152,
       "snapshotClipsKeptPerUndoStep": 0,
-      "editJsonConversions": 24
+      "editJsonConversions": 0
     },
     "agent": {
       "clipSignals": 0,
@@ -129,7 +129,7 @@
       "dataChangedRows": 24,
       "delegateCreations": 0,
       "jsonParses": 0,
-      "listenersCalled": 3442,
+      "listenersCalled": 2970,
       "localSerializations": 0,
       "markerSignals": 14,
       "menuItemCreations": 0,
@@ -141,7 +141,7 @@
       "valueTypeWriteBacks": 0,
       "bytesKeptPerUndoStep": 1152,
       "snapshotClipsKeptPerUndoStep": 0,
-      "editJsonConversions": 24
+      "editJsonConversions": 0
     },
     "note_patch": {
       "clipSignals": 0,
@@ -201,15 +201,15 @@
       "sourceSignals": 120,
       "timelineSignals": 0,
       "valueTypeWriteBacks": 0,
-      "editJsonConversions": 80
+      "editJsonConversions": 0
     },
     "trim_drag": {
-      "bytesKeptPerUndoStep": 1424,
+      "bytesKeptPerUndoStep": 1152,
       "clipSignals": 0,
       "crossings": 53,
       "dataChangedRows": 53,
       "delegateCreations": 0,
-      "editJsonConversions": 54,
+      "editJsonConversions": 0,
       "jsonParses": 0,
       "listenersCalled": 3665,
       "localSerializations": 0,
@@ -224,12 +224,12 @@
       "valueTypeWriteBacks": 18
     },
     "ripple_trim": {
-      "bytesKeptPerUndoStep": 15808,
+      "bytesKeptPerUndoStep": 15536,
       "clipSignals": 0,
       "crossings": 53,
       "dataChangedRows": 212,
       "delegateCreations": 0,
-      "editJsonConversions": 1697,
+      "editJsonConversions": 0,
       "jsonParses": 0,
       "listenersCalled": 3665,
       "localSerializations": 0,
@@ -289,9 +289,9 @@
       "crossings": 0,
       "dataChangedRows": 100,
       "delegateCreations": 0,
-      "editJsonConversions": 100,
+      "editJsonConversions": 0,
       "jsonParses": 0,
-      "listenersCalled": 13500,
+      "listenersCalled": 7500,
       "localSerializations": 0,
       "markerSignals": 0,
       "menuItemCreations": 0,
@@ -309,7 +309,7 @@
       "crossings": 0,
       "dataChangedRows": 0,
       "delegateCreations": 0,
-      "editJsonConversions": 200,
+      "editJsonConversions": 0,
       "jsonParses": 0,
       "listenersCalled": 8100,
       "localSerializations": 0,
@@ -329,7 +329,7 @@
       "crossings": 0,
       "dataChangedRows": 18,
       "delegateCreations": 0,
-      "editJsonConversions": 100,
+      "editJsonConversions": 0,
       "jsonParses": 0,
       "listenersCalled": 8100,
       "localSerializations": 0,
@@ -388,54 +388,54 @@
     "model_change": {
       "0": {
         "jsonParses": 0,
-        "listenersCalled": 57,
+        "listenersCalled": 56,
         "dataChangedRows": 0
       },
       "1": {
         "jsonParses": 0,
-        "listenersCalled": 120,
+        "listenersCalled": 118,
         "dataChangedRows": 0
       },
       "2": {
         "jsonParses": 0,
-        "listenersCalled": 136,
+        "listenersCalled": 76,
         "dataChangedRows": 3
       },
       "3": {
         "jsonParses": 0,
-        "listenersCalled": 71,
+        "listenersCalled": 70,
         "dataChangedRows": 0
       },
       "4": {
         "jsonParses": 0,
-        "listenersCalled": 67,
+        "listenersCalled": 66,
         "dataChangedRows": 0
       }
     },
     "agent": {
       "0": {
-        "jsonParses": 1,
-        "listenersCalled": 57,
+        "jsonParses": 0,
+        "listenersCalled": 56,
         "dataChangedRows": 0
       },
       "1": {
         "jsonParses": 0,
-        "listenersCalled": 120,
+        "listenersCalled": 118,
         "dataChangedRows": 0
       },
       "2": {
         "jsonParses": 0,
-        "listenersCalled": 136,
+        "listenersCalled": 76,
         "dataChangedRows": 3
       },
       "3": {
-        "jsonParses": 1,
-        "listenersCalled": 71,
+        "jsonParses": 0,
+        "listenersCalled": 70,
         "dataChangedRows": 0
       },
       "4": {
         "jsonParses": 0,
-        "listenersCalled": 67,
+        "listenersCalled": 66,
         "dataChangedRows": 0
       }
     },

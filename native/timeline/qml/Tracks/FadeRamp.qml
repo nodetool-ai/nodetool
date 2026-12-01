@@ -23,6 +23,7 @@ Shape {
         }
     }
     readonly property string rampPath: {
+        if (!visible || width <= 0 || height <= 0) return ""
         const samples = shape === "linear" ? 1 : 24       // CURVE_SAMPLES
         let d = ""
         for (let i = 0; i <= samples; ++i) {

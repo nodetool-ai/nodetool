@@ -22,17 +22,27 @@ protected:
     void itemChange(ItemChange, const ItemChangeData&) override;
     void geometryChange(const QRectF&, const QRectF&) override;
     void rect(const QRectF&, const QColor&);
+    void triangle(QPointF, QPointF, QPointF, const QColor&);
     void line(QPointF, QPointF, const QColor&, double thickness = 1);
     void circle(QPointF, double radius, const QColor&);
     // A rectangle with rounded corners; with topOnly the bottom corners stay square.
     void roundedRect(const QRectF&, double radius, const QColor&, bool topOnly = false);
     void label(const QString&, QPointF, const QFont&, const QColor&, bool vertical = false);
 private:
-    struct Vertex { float x, y; QColor color; };
-    struct Label { QImage image; QRectF rect; bool vertical; };
+    struct PremulColor {
+        uchar pr = 0, pg = 0, pb = 0, pa = 0;
+        QRgb rgba = 0;
+        static PremulColor from(const QColor& c);
+    };
+    struct Vertex { float x, y; PremulColor color; };
+    struct Label { QString key; QImage image; QRectF rect; bool vertical; };
     std::vector<Vertex> m_vertices;
     std::vector<Label> m_labels;
     QHash<QString, QImage> m_text;
+    QFont m_lastFont;
+    QString m_lastFontKey;
+    QColor m_lastColor;
+    QString m_lastColorKey;
     qreal m_dpr = 1;
     bool m_dirty = true;
 };

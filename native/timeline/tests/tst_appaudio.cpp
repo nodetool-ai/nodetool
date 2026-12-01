@@ -243,6 +243,59 @@ private slots:
         // 2 ms polling would give about 250 wakes.
         QVERIFY2(b - a < 80, qPrintable(QString::number(b - a)));
     }
+
+    void transientPreviewWhilePausedDefersMixPlan() {
+        TimelineModel model;
+        nt::Timeline tl;
+        nt::Clip clip;
+        clip.id = "c1";
+        clip.trackId = "t1";
+        clip.startMs = 0;
+        clip.durationMs = 2000;
+        tl.clips.push_back(clip);
+        model.setTimeline(tl);
+        PlaybackClock clock;
+        AppAudio audio;
+        QString error;
+        QVERIFY2(audio.start(QStringLiteral("null"), 0, model, clock, &error), qPrintable(error));
+        const auto before = audio.engine()->stats().planBuilds;
+        // Transient preview while paused must not rebuild the mix plan on the GUI thread.
+        auto nextDoc = model.root()->withDurationMs(5000);
+        QVERIFY(model.replaceRoot(std::make_shared<const nt::schema::Document>(std::move(nextDoc)), true));
+        QTest::qWait(30);
+        QCOMPARE(audio.engine()->stats().planBuilds, before);
+        // Settling the transient builds the plan once.
+        model.settleTransient();
+        QTRY_COMPARE_WITH_TIMEOUT(audio.engine()->stats().planBuilds, before + 1, 1000);
+    }
+
+    void rapidSetTimelineAsyncCoalescesOffGuiThread() {
+        TimelineModel model;
+        PlaybackClock clock;
+        AppAudio audio;
+        QString error;
+        QVERIFY2(audio.start(QStringLiteral("null"), 0, model, clock, &error), qPrintable(error));
+        AudioEngine* engine = audio.engine();
+        QVERIFY(engine != nullptr);
+        const auto before = engine->stats().planBuilds;
+        // Fire 20 rapid async updates; setTimelineAsync must return immediately without
+        // building 20 plans synchronously on the caller thread, and the latest update
+        // must still land on the background planBuilder.
+        QElapsedTimer elapsed;
+        elapsed.start();
+        for (int i = 0; i < 20; ++i) {
+            auto tl = std::make_shared<nt::Timeline>();
+            tl->durationMs = 1000.0 + i * 100.0;
+            engine->setTimelineAsync(tl);
+        }
+        QVERIFY2(elapsed.elapsed() < 50, qPrintable(QString::number(elapsed.elapsed())));
+        QTRY_VERIFY_WITH_TIMEOUT(engine->stats().planBuilds > before, 1000);
+        // A final synchronous setTimeline waits for all queued async work to finish.
+        auto finalTl = std::make_shared<nt::Timeline>();
+        finalTl->durationMs = 9999.0;
+        engine->setTimeline(finalTl);
+        QVERIFY(engine->stats().planBuilds >= before + 2);
+    }
 };
 QTEST_MAIN(TstAppAudio)
 #include "tst_appaudio.moc"

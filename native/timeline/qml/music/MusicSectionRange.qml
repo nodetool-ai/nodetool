@@ -7,7 +7,9 @@ import NodeTool.UiPrimitives as Ui
 
 Item {
     id: root
-    required property var track
+    property string trackId: ""
+    property var track: ({})
+    readonly property string effectiveTrackId: trackId !== "" ? trackId : (track.id || "")
     property ClipGestureController gestures: null
     property TimelineViewState viewState: null
     readonly property var range: gestures ? gestures.sectionRange : ({})
@@ -25,11 +27,11 @@ Item {
         border.color: TimelineVisuals.editBlue
         border.width: Ui.Metrics.border
         Ui.EditorButton {
-            objectName: "musicRangeSection-" + (root.track.id || "")
+            objectName: "musicRangeSection-" + root.effectiveTrackId
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.margins: Ui.Metrics.xs
-            visible: root.range.trackId === root.track.id
+            visible: root.range.trackId === root.effectiveTrackId
             density: Ui.EditorButton.Compact
             variant: Ui.EditorButton.Flat
             iconName: "moreHoriz"
@@ -67,7 +69,7 @@ Item {
                 onTriggered: root.gestures.editMusicSection("insert")
             }
             Ui.MenuItem {
-                objectName: "musicSectionDuplicate-" + (root.track.id || "")
+                objectName: "musicSectionDuplicate-" + root.effectiveTrackId
                 text: qsTr("Duplicate section")
                 onTriggered: root.gestures.editMusicSection("duplicate")
             }

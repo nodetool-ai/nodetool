@@ -96,6 +96,15 @@ def ratchet(budget, base, allow_new=False):
             if not prior.keys() <= limits.keys():
                 raise ValueError('Per-edit counters removed')
             check(limits, dict(prior, **{key: limits[key] if allow_new else 0 for key in limits.keys() - prior.keys()}))
+    old_bindings = base.get('bindingCeilings', {})
+    new_bindings = budget.get('bindingCeilings', {})
+    if not old_bindings.keys() <= new_bindings.keys():
+        raise ValueError('Binding ceiling scenarios removed')
+    if new_bindings.keys() != old_bindings.keys() and not allow_new:
+        raise ValueError('Binding ceiling scenario schema changed')
+    for scenario, limit in new_bindings.items():
+        prior = old_bindings.get(scenario, limit if allow_new else 0)
+        check({'bindingsPerStep': limit}, {'bindingsPerStep': prior})
 
 
 def check_edit_counters(actual, ceilings):
@@ -107,6 +116,12 @@ def check_edit_counters(actual, ceilings):
         if 'dataChangedRows' not in limits:
             raise ValueError('Per-edit budget must include dataChangedRows')
         check({key: operation[key] for key in limits}, limits)
+
+
+def check_bindings(profile_summary, ceiling):
+    if 'bindingsPerStep' not in profile_summary:
+        raise ValueError('Profile summary missing bindingsPerStep counter')
+    check({'bindingsPerStep': profile_summary['bindingsPerStep']}, {'bindingsPerStep': ceiling})
 
 
 def result_from(stdout):
@@ -230,6 +245,9 @@ def main():
         check_edit_counters(actual, budget['editCounters'][scenario])
     profile = run(True)
     actual['profileSummary'] = profile.get('profileSummary', {})
+    binding_ceilings = budget.get('bindingCeilings', {})
+    if not args.record and scenario in binding_ceilings:
+        check_bindings(actual['profileSummary'], binding_ceilings[scenario])
     if args.update:
         update_budget(args.budget, scenario, actual['counters'], base, args.allow_new_budget)
     print(json.dumps(actual, indent=2))

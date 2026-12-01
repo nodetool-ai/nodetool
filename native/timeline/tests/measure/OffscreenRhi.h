@@ -4,6 +4,7 @@
 #include <QQuickRenderTarget>
 #include <QQuickWindow>
 #include <rhi/qrhi.h>
+#include <chrono>
 #include <memory>
 
 // UI thread only. The render control owns QRhi. Its target owns every GPU
@@ -43,12 +44,39 @@ public:
         m_window.setRenderTarget(QQuickRenderTarget::fromRhiRenderTarget(m_target.get()));
         return true;
     }
+    struct StageTotals {
+        double polishMs = 0;
+        double beginFrameMs = 0;
+        double syncMs = 0;
+        double renderMs = 0;
+        double endFrameMs = 0;
+        int frames = 0;
+    };
+    void resetStageTotals() { m_stages = {}; }
+    const StageTotals& stageTotals() const { return m_stages; }
+
     void render() {
+        auto ms = [] {
+            using namespace std::chrono;
+            return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
+        };
+        const double t0 = ms();
         m_control.polishItems();
+        const double t1 = ms();
         m_control.beginFrame();
+        const double t2 = ms();
         m_control.sync();
+        const double t3 = ms();
         m_control.render();
+        const double t4 = ms();
         m_control.endFrame();
+        const double t5 = ms();
+        m_stages.polishMs += t1 - t0;
+        m_stages.beginFrameMs += t2 - t1;
+        m_stages.syncMs += t3 - t2;
+        m_stages.renderMs += t4 - t3;
+        m_stages.endFrameMs += t5 - t4;
+        ++m_stages.frames;
     }
     QImage capture() {
         auto* rhi = m_control.rhi();
@@ -77,4 +105,5 @@ private:
     std::unique_ptr<QRhiRenderBuffer> m_depth;
     std::unique_ptr<QRhiTextureRenderTarget> m_target;
     std::unique_ptr<QRhiRenderPassDescriptor> m_pass;
+    StageTotals m_stages;
 };

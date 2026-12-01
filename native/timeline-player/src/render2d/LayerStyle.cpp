@@ -257,13 +257,46 @@ QJsonObject captionAt(const QJsonObject& caption, double localMs, double duratio
     }
     return {{"words", words}, {"style", caption.value(u"style")}};
 }
+struct StaticTextCacheEntry {
+    std::optional<schema::Box<schema::ClipTextStyle>> textStyle;
+    QJsonValue extrasTextStyle;
+    std::optional<double> flexTextMaxWidthFrac;
+    QJsonObject encoded;
+};
+const QJsonObject& cachedStaticTextStyle(const Clip& clip, std::optional<double> flexTextMaxWidthFrac) {
+    // native-rules #14: thread_local mutable cache
+    thread_local std::unordered_map<std::string, StaticTextCacheEntry> cache;
+    const auto& node = clip.node.get();
+    const auto ts = node.textStyle();
+    const auto extrasTs = node.extras.value(u"textStyle");
+    if (const auto it = cache.find(clip.id); it != cache.end() && it->second.textStyle == ts &&
+                                             it->second.extrasTextStyle == extrasTs &&
+                                             it->second.flexTextMaxWidthFrac == flexTextMaxWidthFrac) {
+        return it->second.encoded;
+    }
+    if (cache.size() >= 512) {
+        cache.clear();
+    }
+    auto text = preview::textStyleJson(node);  // json-boundary: style tracks edit text and shape styles by dotted path
+    if (flexTextMaxWidthFrac) {
+        text.insert("maxWidthFrac", *flexTextMaxWidthFrac);
+    }
+    StaticTextCacheEntry entry{ts, extrasTs, flexTextMaxWidthFrac, std::move(text)};
+    return cache.insert_or_assign(clip.id, std::move(entry)).first->second.encoded;
+}
 } // namespace
 void decorateLayer(ActiveLayer& layer, const Clip& clip, double timeMs) {
     if (layer.kind != "text" && layer.kind != "shape" && layer.kind != "caption") {
         return;
     }
-    double local = timeMs - clip.startMs;
     const auto& steppedNode = clip.node.get();
+    const bool hasAnimations =
+        (steppedNode.animations && !steppedNode.animations->empty()) || steppedNode.extras.contains(u"animations");
+    if (layer.kind == "text" && !hasAnimations) {
+        layer.ext.insert("textStyle", cachedStaticTextStyle(clip, layer.flexTextMaxWidthFrac));
+        return;
+    }
+    double local = timeMs - clip.startMs;
     const double steppedFps = steppedNode.steppedTime() ? steppedNode.steppedTime()->get().fps
                                                       : steppedNode.extras.value(u"steppedTime").toObject().value(u"fps").toDouble();
     if (steppedFps > 0) {
@@ -277,7 +310,8 @@ void decorateLayer(ActiveLayer& layer, const Clip& clip, double timeMs) {
     }
     const auto& compiled = compiledFor(clip, {layer.sourceWidth, layer.sourceHeight});
     const auto animations = preview::animationsJson(clip.node.get());  // json-boundary: style tracks edit text and shape styles by dotted path
-    auto text = preview::textStyleJson(clip.node.get()), shape = preview::shapeStyleJson(clip.node.get());  // json-boundary: style tracks edit text and shape styles by dotted path
+    auto text = layer.kind == "text" ? preview::textStyleJson(clip.node.get()) : QJsonObject{};  // json-boundary: style tracks edit text and shape styles by dotted path
+    auto shape = layer.kind == "shape" ? preview::shapeStyleJson(clip.node.get()) : QJsonObject{};  // json-boundary: style tracks edit text and shape styles by dotted path
     for (const auto& value : animations) {
         const auto raw = value.toObject();
         const auto* animation = byId(compiled, raw);

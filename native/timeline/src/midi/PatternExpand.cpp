@@ -294,16 +294,6 @@ int degreeSemitones(std::string_view degree, int root, const ChordQualityDef& q,
     return 0;
 }
 
-std::optional<QJsonObject> chordAtTick(const QJsonArray& chords, double tick) {
-    for (const auto& entry : chords) {
-        const auto c = entry.toObject();
-        const double st = c.value(u"startTick").toDouble();
-        const double dur = c.value(u"durationTick").toDouble();
-        if (tick >= st && tick < st + dur) return c;
-    }
-    return std::nullopt;
-}
-
 // ── GM drum lanes & aliases (mirrors stepEditor.ts + stepPattern.ts) ────────
 
 struct GmDrumLane {
@@ -363,17 +353,6 @@ std::optional<int> tonicToPc(const QString& tonic) {
     return it == kMap.constEnd() ? std::nullopt : std::optional<int>(it.value());
 }
 
-bool isValidRowSort(const QString& sort) {
-    static const QSet<QString> kValid{
-        QStringLiteral("none"),             QStringLiteral("typeAsc"),
-        QStringLiteral("typeDesc"),         QStringLiteral("typeAndNoteAsc"),
-        QStringLiteral("typeAndNoteDesc"),  QStringLiteral("typeAndNameAsc"),
-        QStringLiteral("typeAndNameDesc"),  QStringLiteral("typeAndKitPadAsc"),
-        QStringLiteral("typeAndKitPadDesc"),
-    };
-    return kValid.contains(sort);
-}
-
 // ── Expansion internals ─────────────────────────────────────────────────────
 
 bool conditionPasses(const QJsonObject& cond, std::int64_t cycle, std::int64_t lastCycle) {
@@ -398,14 +377,6 @@ struct Segment {
     std::int64_t phase = 0;
 };
 
-struct ScheduledOccurrence {
-    int stepIndex = 0;
-    QJsonObject step;
-    std::int64_t rawStartTick = 0;
-    int lengthTicks = 0;
-    std::int64_t cycle = 0;
-};
-
 std::vector<Segment> buildSegments(double clipLengthTicks, std::optional<double> loopLengthTicks,
                                    double patternPhaseTicks) {
     const std::int64_t total = std::max<std::int64_t>(0, jsRoundInt64(clipLengthTicks));
@@ -426,141 +397,9 @@ std::vector<Segment> buildSegments(double clipLengthTicks, std::optional<double>
     return out;
 }
 
-struct RowOccurrencesResult {
-    std::vector<std::vector<ScheduledOccurrence>> perSegment;
-    std::int64_t lastCycle = -1;
-    bool exceededBudget = false;
-};
-
-RowOccurrencesResult rowSegmentOccurrences(const QJsonObject& row, std::uint32_t seed,
-                                           const std::vector<Segment>& segments, const QJsonObject& rowState, std::size_t& budget) {
-    const auto steps = row.value(u"steps").toArray();
-    const int nSteps = static_cast<int>(steps.size());
-    const int start = std::max(0, std::min(nSteps, row.value(u"loopStart").toInt(0)));
-    const int end = std::max(start, std::min(nSteps, row.value(u"loopEnd").toInt(nSteps)));
-    const auto rowRate = row.value(u"stepRate").toString(QStringLiteral("1/16"));
-    const auto playback = row.value(u"playback").toString(QStringLiteral("forward")).toStdString();
-
-    std::vector<int> active;
-    std::int64_t maxNegPull = 0;
-    for (int i = start; i < end; ++i) {
-        const auto st = steps.at(i).toObject();
-        if (st.value(u"skip").toBool(false)) continue;
-        active.push_back(i);
-        const double off = st.value(u"offset").toDouble(0.0);
-        if (off < 0.0) {
-            const int len = stepRateTicksOrDefault(st.contains(u"stepRate") ? st.value(u"stepRate").toString() : rowRate);
-            const std::int64_t pull = -jsRoundInt64((off / 100.0) * static_cast<double>(len));
-            if (pull > maxNegPull) maxNegPull = pull;
-        }
-    }
-
-    const bool hasRowState = !rowState.isEmpty();
-    const bool hasExplicitLast = hasRowState && rowState.value(u"lastCycle").isDouble();
-    if (active.empty()) {
-        return {std::vector<std::vector<ScheduledOccurrence>>(segments.size()),
-                hasExplicitLast ? jsRoundInt64(rowState.value(u"lastCycle").toDouble(-1)) : -1};
-    }
-
-    const auto rowIdUtf8 = row.value(u"id").toString().toUtf8();
-    const std::uint32_t rk = rowKeyHash(std::string_view(rowIdUtf8.constData(), static_cast<std::size_t>(rowIdUtf8.size())));
-
-    std::vector<std::vector<ScheduledOccurrence>> perSegment;
-    perSegment.reserve(segments.size());
-    std::int64_t cycle = hasRowState ? jsRoundInt64(rowState.value(u"cycleOffset").toDouble(0)) : 0;
-    std::int64_t lastCycle = -1;
-    std::optional<int> prevWanderPos;
-    if (hasRowState && rowState.value(u"wanderPos").isDouble()) {
-        prevWanderPos = static_cast<int>(std::fmod(rowState.value(u"wanderPos").toDouble(), static_cast<double>(active.size())));
-    }
-
-    for (const auto& seg : segments) {
-        const std::int64_t limit = seg.phase + seg.segLen;
-        const std::int64_t passLimit = (segments.size() == 1) ? (limit + maxNegPull) : limit;
-        std::vector<ScheduledOccurrence> occs;
-        std::int64_t passStart = 0;
-        int safety = 0;
-        while (passStart < passLimit && safety < 16384) {
-            ++safety;
-            const auto order = playOrder(static_cast<int>(active.size()), playback, seed,
-                                         cycle, rk, prevWanderPos);
-            if (order.empty()) break;
-            prevWanderPos = order.back();
-            std::int64_t cursor = 0;
-            if (passStart < limit) {
-                lastCycle = cycle;
-            }
-            for (int pos : order) {
-                const int stepIndex = active[static_cast<std::size_t>(pos)];
-                const auto step = steps.at(stepIndex).toObject();
-                const int lengthTicks =
-                    stepRateTicksOrDefault(step.contains(u"stepRate") ? step.value(u"stepRate").toString() : rowRate);
-                if (budget == 0) return {{}, -1, true};
-                --budget;
-                occs.push_back(ScheduledOccurrence{stepIndex, step, passStart + cursor, lengthTicks, cycle});
-                cursor += lengthTicks;
-            }
-            if (cursor <= 0) break;
-            passStart += cursor;
-            ++cycle;
-        }
-        perSegment.push_back(std::move(occs));
-    }
-
-    return {std::move(perSegment), hasExplicitLast ? jsRoundInt64(rowState.value(u"lastCycle").toDouble()) : lastCycle};
-}
-
-double defaultAutomationValue(const QJsonObject& target) noexcept {
-    if (target.value(u"kind").toString() == u"cc" && target.value(u"cc").toInt(-1) == 10) return 64.0;
-    return 0.0;
-}
-
 std::pair<int, int> controllerValueRange(const QString& kind) noexcept {
     if (kind == u"pitchBend") return {-8192, 8191};
     return {0, 127};
-}
-
-std::optional<double> controllerValueAt(const QJsonObject& lane, double tick) {
-    const auto points = lane.value(u"points").toArray();
-    if (points.isEmpty()) return std::nullopt;
-    if (tick < points.at(0).toObject().value(u"tick").toDouble()) return std::nullopt;
-    const bool linear = lane.value(u"interpolation").toString() != u"step";
-    qsizetype lo = 0;
-    qsizetype hi = points.size() - 1;
-    while (lo < hi) {
-        const qsizetype mid = (lo + hi + 1) >> 1;
-        if (points.at(mid).toObject().value(u"tick").toDouble() <= tick) lo = mid;
-        else hi = mid - 1;
-    }
-    const auto a = points.at(lo).toObject();
-    const double aTick = a.value(u"tick").toDouble();
-    const double aVal = a.value(u"value").toDouble();
-    if (!linear || lo + 1 >= points.size()) return aVal;
-    const auto b = points.at(lo + 1).toObject();
-    const double bTick = b.value(u"tick").toDouble();
-    const double bVal = b.value(u"value").toDouble();
-    if (bTick == aTick) return aVal;
-    return jsRound(aVal + ((bVal - aVal) * (tick - aTick)) / (bTick - aTick));
-}
-
-QJsonArray sortNotes(QJsonArray notes) {
-    std::vector<QJsonObject> vec;
-    vec.reserve(static_cast<std::size_t>(notes.size()));
-    for (const auto& v : notes) vec.push_back(v.toObject());
-    const QCollator collator(QLocale(QLocale::English, QLocale::UnitedStates));
-    std::stable_sort(vec.begin(), vec.end(), [&collator](const QJsonObject& a, const QJsonObject& b) {
-        const std::int64_t sa = static_cast<std::int64_t>(a.value(u"startTick").toDouble());
-        const std::int64_t sb = static_cast<std::int64_t>(b.value(u"startTick").toDouble());
-        if (sa != sb) return sa < sb;
-        const int pa = a.value(u"pitch").toInt();
-        const int pb = b.value(u"pitch").toInt();
-        if (pa != pb) return pa < pb;
-        return collator.compare(
-            a.value(u"id").toString(), b.value(u"id").toString()) < 0;
-    });
-    QJsonArray out;
-    for (auto& o : vec) out.append(std::move(o));
-    return out;
 }
 
 std::uint32_t readSeed(const QJsonValue& val, std::uint32_t fallback = 1u) noexcept {
@@ -571,22 +410,18 @@ std::uint32_t readSeed(const QJsonValue& val, std::uint32_t fallback = 1u) noexc
     return static_cast<std::uint32_t>(modular < 0 ? modular + 4294967296.0 : modular);
 }
 
-double resolveDocBpm(const QJsonObject& doc) noexcept {
-    const double bpm = doc.value(u"tempo").toObject().value(u"bpm").toDouble(120.0);
-    return (std::isfinite(bpm) && bpm > 0.0) ? bpm : 120.0;
-}
-
-double resolveDocOffsetMs(const QJsonObject& doc) noexcept {
-    const double off = doc.value(u"tempo").toObject().value(u"offsetMs").toDouble(0.0);
-    return std::isfinite(off) ? off : 0.0;
-}
-
-std::optional<double> activeLoopMsOf(const QJsonObject& clip) noexcept {
-    if (!clip.value(u"loopLengthMs").isDouble()) return std::nullopt;
-    const double len = clip.value(u"loopLengthMs").toDouble();
-    const double dur = clip.value(u"durationMs").toDouble(0.0);
-    if (!std::isfinite(len) || len <= 0.0 || len >= dur) return std::nullopt;
-    return len;
+int kitPadPitchRaw(int pad, const QJsonObject& instrument) {
+    const auto type = instrument.value(u"type").toString();
+    if (type == u"drum") {
+        return clampInt(instrument.value(u"baseNote").toDouble(36) + static_cast<double>(pad), 0, 127);
+    }
+    if (type == u"sampler") {
+        const auto zones = instrument.value(u"zones").toArray();
+        if (pad >= 0 && pad < zones.size()) {
+            return std::clamp(zones.at(pad).toObject().value(u"rootNote").toInt(60), 0, 127);
+        }
+    }
+    return clampInt(36.0 + static_cast<double>(pad), 0, 127);
 }
 
 // ── CE6 region params for playback (mirrors regionParams.ts + edit.ts) ──────
@@ -599,167 +434,6 @@ std::optional<double> quantizeDivisionTicks(const QString& grid) noexcept {
     if (grid == u"1/8T") return (static_cast<double>(kMidiPpq) / 2.0) * (2.0 / 3.0);
     if (grid == u"1/16T") return (static_cast<double>(kMidiPpq) / 4.0) * (2.0 / 3.0);
     return std::nullopt;
-}
-
-double expressionValueAt(const QJsonArray& points, double tick, double neutral) {
-    if (points.isEmpty() || tick < points.at(0).toObject().value(u"tick").toDouble()) return neutral;
-    const auto last = points.at(points.size() - 1).toObject();
-    if (tick >= last.value(u"tick").toDouble()) return last.value(u"value").toDouble();
-    for (qsizetype i = 1; i < points.size(); ++i) {
-        const auto b = points.at(i).toObject();
-        const double bt = b.value(u"tick").toDouble();
-        if (tick < bt) {
-            const auto a = points.at(i - 1).toObject();
-            const double at = a.value(u"tick").toDouble();
-            const double span = bt - at;
-            const double av = a.value(u"value").toDouble();
-            const double bv = b.value(u"value").toDouble();
-            return span <= 0.0 ? bv : av + ((bv - av) * (tick - at)) / span;
-        }
-    }
-    return last.value(u"value").toDouble();
-}
-
-QJsonObject fitExpressionToDuration(QJsonObject note) {
-    if (!note.value(u"expression").isObject()) return note;
-    const auto expr = note.value(u"expression").toObject();
-    const double dur = note.value(u"durationTick").toDouble();
-    struct Spec {
-        QLatin1StringView key;
-        double neutral = 0;
-    };
-    constexpr std::array<Spec, 4> kSpecs{{
-        {QLatin1StringView("pitch"), 0.0},
-        {QLatin1StringView("volume"), 1.0},
-        {QLatin1StringView("pan"), 0.0},
-        {QLatin1StringView("brightness"), 0.5},
-    }};
-    QJsonObject nextExpr;
-    bool changed = false;
-    for (const auto& s : kSpecs) {
-        const QString k = QString(s.key);
-        if (!expr.value(k).isArray()) continue;
-        const auto pts = expr.value(k).toArray();
-        bool allInside = true;
-        for (const auto& pv : pts) {
-            if (pv.toObject().value(u"tick").toDouble() > dur) {
-                allInside = false;
-                break;
-            }
-        }
-        if (allInside) {
-            nextExpr.insert(k, pts);
-            continue;
-        }
-        changed = true;
-        QJsonArray kept;
-        for (const auto& pv : pts) {
-            if (pv.toObject().value(u"tick").toDouble() <= dur) kept.append(pv);
-        }
-        const double endVal = expressionValueAt(pts, dur, s.neutral);
-        if (kept.isEmpty() || kept.at(kept.size() - 1).toObject().value(u"tick").toDouble() < dur) {
-            kept.append(QJsonObject{{QStringLiteral("tick"), dur}, {QStringLiteral("value"), endVal}});
-        }
-        nextExpr.insert(k, kept);
-    }
-    if (changed) note.insert(QStringLiteral("expression"), nextExpr);
-    return note;
-}
-
-bool notesOverlap(const QJsonObject& a, const QJsonObject& b) noexcept {
-    const std::int64_t a0 = static_cast<std::int64_t>(a.value(u"startTick").toDouble());
-    const std::int64_t a1 = a0 + static_cast<std::int64_t>(a.value(u"durationTick").toDouble());
-    const std::int64_t b0 = static_cast<std::int64_t>(b.value(u"startTick").toDouble());
-    const std::int64_t b1 = b0 + static_cast<std::int64_t>(b.value(u"durationTick").toDouble());
-    return a0 < b1 && b0 < a1;
-}
-
-QJsonArray applyMidiRegionParamsToExpandedNotes(const QJsonArray& rawNotes, const QJsonObject& clip, double bpm,
-                                                double gridOffsetMs) {
-    std::vector<QJsonObject> out;
-    out.reserve(static_cast<std::size_t>(rawNotes.size()));
-    for (const auto& v : rawNotes) out.push_back(v.toObject());
-
-    const auto q = clip.value(u"quantize").toObject();
-    const double qStrength = q.value(u"strength").toDouble(0.0);
-    if (!q.isEmpty() && std::isfinite(qStrength) && qStrength > 0.0) {
-        if (const auto gridOpt = quantizeDivisionTicks(q.value(u"grid").toString())) {
-            const double grid = *gridOpt;
-            const double strength = std::clamp(qStrength / 100.0, 0.0, 1.0);
-            // Expanded pattern clip is materialized at inPointMs = 0 (clipLoop.ts line 208).
-            const double phase = msToTicks(gridOffsetMs - clip.value(u"startMs").toDouble(0.0), bpm);
-            const std::int64_t from = 0;
-            const std::int64_t to = jsRoundInt64(msToTicks(clip.value(u"durationMs").toDouble(0.0), bpm));
-
-            std::vector<QJsonObject> raw = out;
-            for (std::size_t i = 0; i < out.size(); ++i) {
-                const double rawStart = raw[i].value(u"startTick").toDouble();
-                const double k = jsRound((rawStart - phase) / grid);
-                const double startTarget = phase + k * grid;
-                const std::int64_t qStart =
-                    std::max<std::int64_t>(0, jsRoundInt64(rawStart + (startTarget - rawStart) * strength));
-                const bool wasShown = static_cast<std::int64_t>(rawStart) >= from &&
-                                      static_cast<std::int64_t>(rawStart) < to;
-                const bool isShown = qStart >= from && qStart < to;
-                out[i].insert(QStringLiteral("startTick"),
-                              static_cast<double>(wasShown && !isShown ? static_cast<std::int64_t>(rawStart) : qStart));
-            }
-
-            // trimNewOverlaps (regionParams.ts lines 106-136).
-            std::unordered_map<std::int64_t, std::vector<std::size_t>> groups;
-            for (std::size_t i = 0; i < out.size(); ++i) {
-                if (out[i].value(u"muted").toBool(false)) continue;
-                const int ch = out[i].value(u"channel").toInt(0);
-                const int pitch = out[i].value(u"pitch").toInt(0);
-                groups[(static_cast<std::int64_t>(ch) << 8) | pitch].push_back(i);
-            }
-            std::vector<bool> dropped(out.size(), false);
-            for (auto& [_, idxs] : groups) {
-                if (idxs.size() < 2) continue;
-                std::stable_sort(idxs.begin(), idxs.end(), [&](std::size_t x, std::size_t y) {
-                    return out[x].value(u"startTick").toDouble() < out[y].value(u"startTick").toDouble();
-                });
-                for (std::size_t k = 0; k + 1 < idxs.size(); ++k) {
-                    const std::size_t a = idxs[k];
-                    const std::size_t b = idxs[k + 1];
-                    if (!notesOverlap(out[a], out[b]) || notesOverlap(raw[a], raw[b])) continue;
-                    const std::int64_t gap = static_cast<std::int64_t>(out[b].value(u"startTick").toDouble()) -
-                                             static_cast<std::int64_t>(out[a].value(u"startTick").toDouble());
-                    if (gap <= 0) {
-                        dropped[a] = true;
-                    } else {
-                        out[a].insert(QStringLiteral("durationTick"), static_cast<double>(gap));
-                        out[a] = fitExpressionToDuration(std::move(out[a]));
-                    }
-                }
-            }
-            std::vector<QJsonObject> filtered;
-            filtered.reserve(out.size());
-            for (std::size_t i = 0; i < out.size(); ++i) {
-                if (!dropped[i]) filtered.push_back(std::move(out[i]));
-            }
-            out = std::move(filtered);
-        }
-    }
-
-    const int transpose = clampInt(clip.value(u"transpose").toDouble(0.0), -127, 127);
-    if (transpose != 0) {
-        for (auto& n : out) {
-            const int p = std::clamp(n.value(u"pitch").toInt(60) + transpose, 0, 127);
-            n.insert(QStringLiteral("pitch"), p);
-        }
-    }
-    const double velOffset = clip.value(u"velocityOffset").toDouble(0.0);
-    if (std::isfinite(velOffset) && velOffset != 0.0) {
-        for (auto& n : out) {
-            const int v = clampInt(n.value(u"velocity").toDouble(100.0) + velOffset, 1, 127);
-            n.insert(QStringLiteral("velocity"), v);
-        }
-    }
-
-    QJsonArray res;
-    for (auto& n : out) res.append(std::move(n));
-    return res;
 }
 
 }  // namespace
@@ -913,64 +587,6 @@ std::vector<int> playOrder(int n, std::string_view mode, std::uint32_t seed, std
     return playOrder(n, mode, seed, cycle, rowKeyHash(rowId), prevPos);
 }
 
-std::vector<RowScheduleEntry> rowSchedule(const QJsonObject& row, std::uint32_t seed, std::uint32_t cycle) {
-    const auto steps = row.value(u"steps").toArray();
-    const int nSteps = static_cast<int>(steps.size());
-    const int start = std::max(0, std::min(nSteps, row.value(u"loopStart").toInt(0)));
-    const int end = std::max(start, std::min(nSteps, row.value(u"loopEnd").toInt(nSteps)));
-    std::vector<int> active;
-    for (int i = start; i < end; ++i) {
-        if (!steps.at(i).toObject().value(u"skip").toBool(false)) active.push_back(i);
-    }
-    if (active.empty()) return {};
-    const auto rowIdUtf8 = row.value(u"id").toString().toUtf8();
-    const auto playback = row.value(u"playback").toString(QStringLiteral("forward")).toStdString();
-    const auto rowRate = row.value(u"stepRate").toString(QStringLiteral("1/16"));
-    const auto order = playOrder(static_cast<int>(active.size()), playback, seed, cycle,
-                                 rowKeyHash(std::string_view(rowIdUtf8.constData(), static_cast<std::size_t>(rowIdUtf8.size()))));
-    std::vector<RowScheduleEntry> out;
-    out.reserve(order.size());
-    std::int64_t cursor = 0;
-    for (int pos : order) {
-        const int stepIndex = active[static_cast<std::size_t>(pos)];
-        const auto step = steps.at(stepIndex).toObject();
-        const int len = stepRateTicksOrDefault(step.contains(u"stepRate") ? step.value(u"stepRate").toString() : rowRate);
-        out.push_back(RowScheduleEntry{stepIndex, cursor, len});
-        cursor += len;
-    }
-    return out;
-}
-
-std::int64_t patternMusicalLengthTicks(const QJsonObject& pattern, std::int64_t barTicks) {
-    const auto cap = static_cast<std::uint64_t>(std::max<std::int64_t>(1, jsRoundInt64(64.0 * static_cast<double>(barTicks))));
-    const std::uint32_t seed = readSeed(pattern.value(u"seed"), 1u);
-    std::uint64_t acc = 0;
-    for (const auto& rv : pattern.value(u"rows").toArray()) {
-        const auto row = rv.toObject();
-        if (row.value(u"playback").toString() == u"random") continue;
-        const auto sched = rowSchedule(row, seed, 0u);
-        std::uint64_t cycleLen = 0;
-        for (const auto& e : sched) cycleLen += static_cast<std::uint64_t>(std::max(0, e.lengthTicks));
-        if (cycleLen == 0) continue;
-        if (acc == 0) {
-            acc = cycleLen;
-        } else {
-            const std::uint64_t g = std::gcd(acc, cycleLen);
-            const std::uint64_t q = acc / g;
-            if (q >= cap || cycleLen >= cap || q > cap / cycleLen) return static_cast<std::int64_t>(cap);
-            acc = q * cycleLen;
-        }
-        if (acc >= cap) return static_cast<std::int64_t>(cap);
-    }
-    if (acc == 0) {
-        const std::uint64_t lenSteps = static_cast<std::uint64_t>(std::max(1, pattern.value(u"lengthSteps").toInt(16)));
-        const std::uint64_t rateTicks = static_cast<std::uint64_t>(
-            stepRateTicksOrDefault(pattern.value(u"stepRate").toString(QStringLiteral("1/16"))));
-        return static_cast<std::int64_t>(std::min(cap, lenSteps * rateTicks));
-    }
-    return static_cast<std::int64_t>(acc);
-}
-
 // ── Swing & repeats ─────────────────────────────────────────────────────────
 
 std::int64_t swingDelay(std::int64_t tick, std::string_view division, double swing) noexcept {
@@ -1034,299 +650,6 @@ int shortestTonicDelta(int fromTonic, int toTonic) noexcept {
     return d;
 }
 
-int kitPadPitch(int pad, const QJsonObject& instrument) {
-    const auto type = instrument.value(u"type").toString();
-    if (type == u"drum") {
-        return clampInt(instrument.value(u"baseNote").toDouble(36) + static_cast<double>(pad), 0, 127);
-    }
-    if (type == u"sampler") {
-        const auto zones = instrument.value(u"zones").toArray();
-        if (pad >= 0 && pad < zones.size()) {
-            return std::clamp(zones.at(pad).toObject().value(u"rootNote").toInt(60), 0, 127);
-        }
-    }
-    return clampInt(36.0 + static_cast<double>(pad), 0, 127);
-}
-
-int kitStepPitchBend(int padPitch, const QJsonObject& step) noexcept {
-    const int baseOctave = static_cast<int>(std::floor(static_cast<double>(padPitch) / 12.0)) - 2;
-    const double octShift = step.value(u"octave").isDouble() ? (step.value(u"octave").toDouble() - baseOctave) * 12.0 : 0;
-    return clampInt(step.value(u"note").toDouble(0.0) + static_cast<double>(octShift), -48, 48);
-}
-
-std::optional<int> stepPitch(const QJsonObject& row, const QJsonObject& step, const QJsonObject& ctx) {
-    const auto assign = row.value(u"assignment").toObject();
-    const auto type = assign.value(u"type").toString();
-    if (type == u"automation") return std::nullopt;
-    if (type == u"kit") {
-        return kitPadPitch(assign.value(u"pad").toInt(0), ctx.value(u"instrument").toObject());
-    }
-
-    const bool hasPattern = ctx.value(u"pattern").isObject();
-    const auto pattern = hasPattern ? ctx.value(u"pattern").toObject() : QJsonObject{};
-    const auto pitchSource = hasPattern ? pattern.value(u"pitchSource").toString() : QString{};
-    const auto patternKey = resolveStepKey(hasPattern ? pattern.value(u"key") : QJsonValue{});
-    const auto projectKey =
-        resolveStepKey(ctx.contains(u"key") && !ctx.value(u"key").isNull() ? ctx.value(u"key")
-                                                                           : (hasPattern ? pattern.value(u"key") : QJsonValue{}));
-    const auto activeKey = (pitchSource == u"key") ? projectKey : patternKey;
-
-    double pitch = 0.0;
-    if (type == u"degree") {
-        if (hasPattern && pitchSource != u"chords") return std::nullopt;
-        if (!ctx.value(u"chords").isArray()) return std::nullopt;
-        const auto chordOpt = chordAtTick(ctx.value(u"chords").toArray(), ctx.value(u"docTick").toDouble(0.0));
-        if (!chordOpt) return std::nullopt;
-        const auto& chord = *chordOpt;
-        const auto qName = chord.value(u"quality").toString().toStdString();
-        const auto* qDef = findChordQuality(qName);
-        if (!qDef) return std::nullopt;
-        const int root = chord.value(u"root").toInt(0);
-        const int keyMask = scaleMask(activeKey.tonic, activeKey.mode);
-        const int semi = degreeSemitones(assign.value(u"degree").toString().toStdString(), root, *qDef, keyMask);
-        const double octave = step.value(u"octave").isDouble() ? step.value(u"octave").toDouble() : assign.value(u"octave").toDouble(3);
-        pitch = static_cast<double>((octave + 2) * 12 + root + semi) + step.value(u"note").toDouble(0.0);
-    } else {
-        const double basePitch = assign.value(u"pitch").toDouble(60);
-        const double pc = std::fmod(std::fmod(basePitch, 12.0) + 12.0, 12.0);
-        const double base = step.value(u"octave").isDouble() ? (step.value(u"octave").toDouble() + 2) * 12 + pc : basePitch;
-        pitch = static_cast<double>(base) + step.value(u"note").toDouble(0.0);
-        if (hasPattern && pitchSource == u"key" && !pattern.value(u"noTranspose").toBool(false)) {
-            pitch += static_cast<double>(shortestTonicDelta(patternKey.tonic, projectKey.tonic));
-        }
-        if (hasPattern && pattern.value(u"scaleQuantize").toBool(false)) {
-            const auto patScale = pattern.value(u"scale").toString(QStringLiteral("chromatic")).toStdString();
-            const std::string scaleId =
-                (patScale != "chromatic") ? patScale : (pitchSource == u"key" ? activeKey.mode : std::string("chromatic"));
-            if (scaleId != "chromatic") {
-                const auto table = scaleRemap(scaleMask(activeKey.tonic, scaleId), 0);
-                pitch = static_cast<double>(remapNote(table, clampInt(pitch, 0, 127)));
-            }
-        }
-    }
-
-    return clampInt(pitch, 0, 127);
-}
-
-// ── Normalization, compaction, validation, labels ───────────────────────────
-
-QJsonObject normalizeStep(const QJsonObject& step) {
-    QJsonObject cond;
-    const auto rawCond = step.value(u"condition").toObject();
-    const auto cType = rawCond.value(u"type").toString();
-    if (cType == u"recurrence") {
-        const int cycles = clampInt(rawCond.value(u"cycles").toDouble(2.0), 2, 16);
-        const int iteration = clampInt(rawCond.value(u"iteration").toDouble(1.0), 1, cycles);
-        cond = QJsonObject{{QStringLiteral("type"), QStringLiteral("recurrence")},
-                           {QStringLiteral("cycles"), cycles},
-                           {QStringLiteral("iteration"), iteration}};
-    } else if (cType == u"first" || cType == u"last") {
-        cond = QJsonObject{{QStringLiteral("type"), cType}};
-    } else {
-        cond = QJsonObject{{QStringLiteral("type"), QStringLiteral("always")}};
-    }
-
-    QJsonObject out{
-        {QStringLiteral("on"), step.value(u"on").toBool(false)},
-        {QStringLiteral("velocity"),
-         step.value(u"velocity").isDouble() ? clampInt(step.value(u"velocity").toDouble(), 1, 127) : 100},
-        {QStringLiteral("gate"), step.value(u"gate").isDouble() ? clampInt(step.value(u"gate").toDouble(), 1, 100) : 100},
-        {QStringLiteral("tie"), step.value(u"tie").toBool(false)},
-        {QStringLiteral("note"), step.value(u"note").isDouble() ? clampInt(step.value(u"note").toDouble(), -12, 12) : 0},
-        {QStringLiteral("repeat"), step.value(u"repeat").isDouble() ? clampInt(step.value(u"repeat").toDouble(), 1, 16) : 1},
-        {QStringLiteral("chance"),
-         step.value(u"chance").isDouble() ? clampInt(step.value(u"chance").toDouble(), 0, 100) : 100},
-        {QStringLiteral("offset"),
-         step.value(u"offset").isDouble() ? clampInt(step.value(u"offset").toDouble(), -50, 50) : 0},
-        {QStringLiteral("skip"), step.value(u"skip").toBool(false)},
-        {QStringLiteral("condition"), cond},
-        {QStringLiteral("articulation"),
-         step.value(u"articulation").isDouble() ? clampInt(step.value(u"articulation").toDouble(), 0, 255) : 0},
-        {QStringLiteral("velocityRamp"),
-         step.value(u"velocityRamp").isDouble() ? clampInt(step.value(u"velocityRamp").toDouble(), -100, 100) : 0},
-        {QStringLiteral("velocityCurve"),
-         step.value(u"velocityCurve").isDouble() ? clampInt(step.value(u"velocityCurve").toDouble(), -100, 100) : 0},
-        {QStringLiteral("distribution"),
-         step.value(u"distribution").isDouble() ? clampInt(step.value(u"distribution").toDouble(), -100, 100) : 0},
-    };
-    if (step.value(u"octave").isDouble()) {
-        out.insert(QStringLiteral("octave"), clampInt(step.value(u"octave").toDouble(), -2, 8));
-    }
-    if (step.value(u"stepRate").isString() && !step.value(u"stepRate").toString().isEmpty()) {
-        out.insert(QStringLiteral("stepRate"), step.value(u"stepRate").toString());
-    }
-    if (step.value(u"value").isDouble() && std::isfinite(step.value(u"value").toDouble())) {
-        const double v = step.value(u"value").toDouble();
-        out.insert(QStringLiteral("value"), v == 0.0 ? 0.0 : v);
-    }
-    if (step.value(u"midiChannel").isDouble()) {
-        out.insert(QStringLiteral("midiChannel"), clampInt(step.value(u"midiChannel").toDouble(), 1, 16));
-    }
-    return out;
-}
-
-QJsonObject compactStep(const QJsonObject& step) {
-    const auto n = normalizeStep(step);
-    QJsonObject out;
-    if (n.value(u"on").toBool()) out.insert(QStringLiteral("on"), true);
-    if (n.value(u"velocity").toInt() != 100) out.insert(QStringLiteral("velocity"), n.value(u"velocity").toInt());
-    if (n.value(u"gate").toInt() != 100) out.insert(QStringLiteral("gate"), n.value(u"gate").toInt());
-    if (n.value(u"tie").toBool()) out.insert(QStringLiteral("tie"), true);
-    if (n.value(u"note").toInt() != 0) out.insert(QStringLiteral("note"), n.value(u"note").toInt());
-    if (n.contains(u"octave")) out.insert(QStringLiteral("octave"), n.value(u"octave").toInt());
-    if (n.value(u"repeat").toInt() != 1) out.insert(QStringLiteral("repeat"), n.value(u"repeat").toInt());
-    if (n.value(u"chance").toInt() != 100) out.insert(QStringLiteral("chance"), n.value(u"chance").toInt());
-    if (n.value(u"offset").toInt() != 0) out.insert(QStringLiteral("offset"), n.value(u"offset").toInt());
-    if (n.contains(u"stepRate")) out.insert(QStringLiteral("stepRate"), n.value(u"stepRate").toString());
-    if (n.value(u"skip").toBool()) out.insert(QStringLiteral("skip"), true);
-    if (n.contains(u"value")) out.insert(QStringLiteral("value"), n.value(u"value"));
-    if (n.value(u"condition").toObject().value(u"type").toString() != u"always") {
-        out.insert(QStringLiteral("condition"), n.value(u"condition").toObject());
-    }
-    if (n.contains(u"midiChannel")) out.insert(QStringLiteral("midiChannel"), n.value(u"midiChannel").toInt());
-    if (n.value(u"articulation").toInt() != 0) out.insert(QStringLiteral("articulation"), n.value(u"articulation").toInt());
-    if (n.value(u"velocityRamp").toInt() != 0) out.insert(QStringLiteral("velocityRamp"), n.value(u"velocityRamp").toInt());
-    if (n.value(u"velocityCurve").toInt() != 0) {
-        out.insert(QStringLiteral("velocityCurve"), n.value(u"velocityCurve").toInt());
-    }
-    if (n.value(u"distribution").toInt() != 0) out.insert(QStringLiteral("distribution"), n.value(u"distribution").toInt());
-    return out;
-}
-
-QJsonArray defaultSubrowsForAssignment(const QJsonObject& assignment) {
-    const auto type = assignment.value(u"type").toString();
-    if (type == u"melodic") return QJsonArray{QStringLiteral("note"), QStringLiteral("octave")};
-    if (type == u"degree") return QJsonArray{QStringLiteral("velocity"), QStringLiteral("octave")};
-    if (type == u"automation") return QJsonArray{QStringLiteral("value")};
-    return QJsonArray{QStringLiteral("velocity"), QStringLiteral("gate")};
-}
-
-QJsonObject normalizeRow(const QJsonObject& partial, const QJsonObject& patternDefaults) {
-    const int maxLen = clampInt(patternDefaults.value(u"lengthSteps").toDouble(16.0), 1, kStepPatternMaxSteps);
-    const int lengthSteps =
-        clampInt(partial.value(u"lengthSteps").isDouble() ? partial.value(u"lengthSteps").toDouble() : maxLen, 1, maxLen);
-    const int loopEnd =
-        clampInt(partial.value(u"loopEnd").isDouble() ? partial.value(u"loopEnd").toDouble() : lengthSteps, 1, lengthSteps);
-    const int loopStart =
-        clampInt(partial.value(u"loopStart").isDouble() ? partial.value(u"loopStart").toDouble() : 0.0, 0, loopEnd - 1);
-
-    const auto assignment = partial.value(u"assignment").toObject();
-    QJsonArray subrows;
-    if (partial.value(u"subrows").isArray()) {
-        QSet<QString> seen;
-        for (const auto& sv : partial.value(u"subrows").toArray()) {
-            const auto s = sv.toString();
-            if (!seen.contains(s)) {
-                seen.insert(s);
-                subrows.append(s);
-            }
-        }
-    } else {
-        subrows = defaultSubrowsForAssignment(assignment);
-    }
-
-    const auto srcSteps = partial.value(u"steps").toArray();
-    QJsonArray steps;
-    for (int i = 0; i < lengthSteps; ++i) {
-        steps.append(i < srcSteps.size() && srcSteps.at(i).isObject() ? compactStep(srcSteps.at(i).toObject())
-                                                                      : QJsonObject{});
-    }
-
-    const QString defRate = patternDefaults.value(u"stepRate").toString(QStringLiteral("1/16"));
-    const QString defPlay = patternDefaults.value(u"playback").toString(QStringLiteral("forward"));
-    const double defChan = patternDefaults.value(u"midiChannel").toDouble(1);
-    const QString defAuto = patternDefaults.value(u"automationMode").toString(QStringLiteral("latch"));
-
-    QJsonObject row{
-        {QStringLiteral("id"), partial.value(u"id").toString()},
-        {QStringLiteral("assignment"), assignment},
-        {QStringLiteral("mute"), partial.value(u"mute").toBool(false)},
-        {QStringLiteral("solo"), partial.value(u"solo").toBool(false)},
-        {QStringLiteral("lengthSteps"), lengthSteps},
-        {QStringLiteral("loopStart"), loopStart},
-        {QStringLiteral("loopEnd"), loopEnd},
-        {QStringLiteral("stepRate"), partial.value(u"stepRate").isString() ? partial.value(u"stepRate").toString() : defRate},
-        {QStringLiteral("playback"), partial.value(u"playback").isString() ? partial.value(u"playback").toString() : defPlay},
-        {QStringLiteral("midiChannel"),
-         clampInt(partial.value(u"midiChannel").isDouble() ? partial.value(u"midiChannel").toDouble() : defChan, 1, 16)},
-        {QStringLiteral("automationMode"),
-         partial.value(u"automationMode").isString() ? partial.value(u"automationMode").toString() : defAuto},
-        {QStringLiteral("subrows"), subrows},
-        {QStringLiteral("steps"), steps},
-    };
-    if (partial.value(u"name").isString()) row.insert(QStringLiteral("name"), partial.value(u"name").toString());
-    if (partial.value(u"color").isString()) row.insert(QStringLiteral("color"), partial.value(u"color").toString());
-    if (partial.value(u"subrowsExpanded").isBool()) {
-        row.insert(QStringLiteral("subrowsExpanded"), partial.value(u"subrowsExpanded").toBool());
-    }
-    return row;
-}
-
-QJsonObject normalizePattern(const QJsonObject& partial) {
-    const int lengthSteps =
-        clampInt(partial.value(u"lengthSteps").isDouble() ? partial.value(u"lengthSteps").toDouble() : 16.0, 1,
-                 kStepPatternMaxSteps);
-    const QString stepRate =
-        partial.value(u"stepRate").isString() ? partial.value(u"stepRate").toString() : QStringLiteral("1/16");
-    const QString playback =
-        partial.value(u"playback").isString() ? partial.value(u"playback").toString() : QStringLiteral("forward");
-    const int midiChannel =
-        clampInt(partial.value(u"midiChannel").isDouble() ? partial.value(u"midiChannel").toDouble() : 1.0, 1, 16);
-    const QString automationMode =
-        partial.value(u"automationMode").isString() ? partial.value(u"automationMode").toString() : QStringLiteral("latch");
-    const std::uint32_t seed = readSeed(partial.value(u"seed"), 1u);
-
-    const QJsonObject defaults{
-        {QStringLiteral("lengthSteps"), lengthSteps},
-        {QStringLiteral("stepRate"), stepRate},
-        {QStringLiteral("playback"), playback},
-        {QStringLiteral("midiChannel"), midiChannel},
-        {QStringLiteral("automationMode"), automationMode},
-    };
-    QJsonArray rows;
-    const auto srcRows = partial.value(u"rows").toArray();
-    const qsizetype count = std::min<qsizetype>(srcRows.size(), kStepPatternMaxRows);
-    for (qsizetype i = 0; i < count; ++i) {
-        rows.append(normalizeRow(srcRows.at(i).toObject(), defaults));
-    }
-
-    QJsonObject out{
-        {QStringLiteral("version"), 1},
-        {QStringLiteral("seed"), static_cast<double>(seed)},
-        {QStringLiteral("lengthSteps"), lengthSteps},
-        {QStringLiteral("stepRate"), stepRate},
-        {QStringLiteral("playback"), playback},
-        {QStringLiteral("legato"), partial.value(u"legato").toBool(false)},
-        {QStringLiteral("swing"), clampInt(partial.value(u"swing").toDouble(0.0), 0, 100)},
-        {QStringLiteral("swingDivision"), partial.value(u"swingDivision").isString()
-                                              ? partial.value(u"swingDivision").toString()
-                                              : QStringLiteral("1/16")},
-        {QStringLiteral("pitchSource"), partial.value(u"pitchSource").isString()
-                                            ? partial.value(u"pitchSource").toString()
-                                            : QStringLiteral("off")},
-        {QStringLiteral("scale"), partial.value(u"scale").isString() ? partial.value(u"scale").toString()
-                                                                     : QStringLiteral("chromatic")},
-        {QStringLiteral("noTranspose"), partial.value(u"noTranspose").toBool(false)},
-        {QStringLiteral("scaleQuantize"), partial.value(u"scaleQuantize").toBool(false)},
-        {QStringLiteral("midiChannel"), midiChannel},
-        {QStringLiteral("automationMode"), automationMode},
-        {QStringLiteral("mono"), partial.value(u"mono").toBool(false)},
-        {QStringLiteral("name"), partial.value(u"name").isString() ? partial.value(u"name").toString()
-                                                                   : QStringLiteral("Pattern")},
-        {QStringLiteral("rows"), rows},
-    };
-    if (partial.value(u"key").isObject()) {
-        const auto k = resolveStepKey(partial.value(u"key"));
-        out.insert(QStringLiteral("key"), QJsonObject{{QStringLiteral("tonic"), k.tonic},
-                                                      {QStringLiteral("mode"), QString::fromStdString(k.mode)}});
-    }
-    if (partial.value(u"rowSort").isString()) {
-        const auto rs = partial.value(u"rowSort").toString();
-        if (rs != u"none" && isValidRowSort(rs)) out.insert(QStringLiteral("rowSort"), rs);
-    }
-    return out;
-}
-
 QStringList validateStepPattern(const QJsonObject& pattern) {
     return validateStoredStepPattern(pattern);
 }
@@ -1360,181 +683,6 @@ std::optional<int> parseStepNoteName(const QString& name) {
     const int oct = m.captured(3).toInt();
     const int pitch = (oct + 2) * 12 + base + acc;
     return (pitch >= 0 && pitch <= 127) ? std::optional<int>(pitch) : std::nullopt;
-}
-
-QString rowLabel(const QJsonObject& row, const QJsonObject& instrument) {
-    const auto explicitName = row.value(u"name").toString();
-    if (!explicitName.trimmed().isEmpty()) return explicitName;
-    const auto a = row.value(u"assignment").toObject();
-    const auto type = a.value(u"type").toString();
-    const auto instType = instrument.value(u"type").toString();
-    if (type == u"kit") {
-        const int pad = a.value(u"pad").toInt(0);
-        if (instType == u"drum") {
-            const auto pads = instrument.value(u"pads").toArray();
-            if (pad >= 0 && pad < pads.size()) {
-                const auto pn = pads.at(pad).toObject().value(u"name").toString();
-                if (!pn.isEmpty()) return pn;
-            }
-            return QStringLiteral("Pad %1").arg(pad + 1);
-        }
-        if (instType == u"sampler") {
-            const auto zones = instrument.value(u"zones").toArray();
-            if (pad >= 0 && pad < zones.size()) {
-                const auto zn = zones.at(pad).toObject().value(u"name").toString();
-                if (!zn.isEmpty()) return zn;
-            }
-            return QStringLiteral("Pad %1").arg(pad + 1);
-        }
-        if (const char* gm = gmLaneNameForPitch(36 + pad)) return QString::fromLatin1(gm);
-        return QStringLiteral("Pad %1").arg(pad + 1);
-    }
-    if (type == u"note") {
-        const int pitch = a.value(u"pitch").toInt(60);
-        const bool isNonMelodic =
-            (instType == u"drum") || (instType == u"sampler" && instrument.value(u"oneShot").toBool(false));
-        if (isNonMelodic) {
-            if (const char* gm = gmLaneNameForPitch(pitch)) return QString::fromLatin1(gm);
-        }
-        return stepNoteName(pitch);
-    }
-    if (type == u"melodic") return stepNoteName(a.value(u"pitch").toInt(60));
-    if (type == u"degree") {
-        const auto deg = a.value(u"degree").toString();
-        const QString lbl = (deg == u"root") ? QStringLiteral("Root") : deg;
-        return QStringLiteral("%1 : %2").arg(lbl).arg(a.value(u"octave").toInt(3));
-    }
-    if (type == u"automation") {
-        const auto t = a.value(u"target").toObject();
-        const auto kind = t.value(u"kind").toString();
-        if (kind == u"cc") return QStringLiteral("CC %1").arg(t.value(u"cc").toInt(0));
-        if (kind == u"pitchBend") return QStringLiteral("Pitch Bend");
-        if (kind == u"channelPressure") return QStringLiteral("Channel Pressure");
-        return t.value(u"param").toString();
-    }
-    return QStringLiteral("Row");
-}
-
-InferredAssignment assignmentFromRowName(const QString& name, const QJsonObject& instrument) {
-    const QString trimmed = name.trimmed();
-    const QString lower = trimmed.toLower();
-    const auto instType = instrument.value(u"type").toString();
-
-    if (instType == u"drum") {
-        const auto pads = instrument.value(u"pads").toArray();
-        for (qsizetype i = 0; i < pads.size(); ++i) {
-            if (pads.at(i).toObject().value(u"name").toString().toLower() == lower) {
-                return {QJsonObject{{QStringLiteral("type"), QStringLiteral("kit")},
-                                    {QStringLiteral("pad"), static_cast<int>(i)}},
-                        std::nullopt};
-            }
-        }
-    } else if (instType == u"sampler") {
-        const auto zones = instrument.value(u"zones").toArray();
-        for (qsizetype i = 0; i < zones.size() && i < 16; ++i) {
-            if (zones.at(i).toObject().value(u"name").toString().toLower() == lower) {
-                return {QJsonObject{{QStringLiteral("type"), QStringLiteral("kit")},
-                                    {QStringLiteral("pad"), static_cast<int>(i)}},
-                        std::nullopt};
-            }
-        }
-    }
-
-    static const QRegularExpression ccRe(QStringLiteral("^cc\\s*(\\d+)$"), QRegularExpression::CaseInsensitiveOption);
-    if (const auto m = ccRe.match(trimmed); m.hasMatch()) {
-        const int cc = m.captured(1).toInt();
-        if (cc >= 0 && cc <= 127) {
-            return {QJsonObject{{QStringLiteral("type"), QStringLiteral("automation")},
-                                {QStringLiteral("target"),
-                                 QJsonObject{{QStringLiteral("kind"), QStringLiteral("cc")}, {QStringLiteral("cc"), cc}}}},
-                    std::nullopt};
-        }
-    }
-    if (lower == u"pitch bend" || lower == u"pitchbend") {
-        return {QJsonObject{{QStringLiteral("type"), QStringLiteral("automation")},
-                            {QStringLiteral("target"),
-                             QJsonObject{{QStringLiteral("kind"), QStringLiteral("pitchBend")}}}},
-                std::nullopt};
-    }
-    if (lower == u"channel pressure" || lower == u"channelpressure") {
-        return {QJsonObject{{QStringLiteral("type"), QStringLiteral("automation")},
-                            {QStringLiteral("target"),
-                             QJsonObject{{QStringLiteral("kind"), QStringLiteral("channelPressure")}}}},
-                std::nullopt};
-    }
-
-    static const QRegularExpression degRe(QStringLiteral("^(root|2nd|3rd|4th|5th|6th|7th)\\s*:\\s*(-?\\d+)$"),
-                                          QRegularExpression::CaseInsensitiveOption);
-    if (const auto m = degRe.match(trimmed); m.hasMatch()) {
-        return {QJsonObject{{QStringLiteral("type"), QStringLiteral("degree")},
-                            {QStringLiteral("degree"), m.captured(1).toLower()},
-                            {QStringLiteral("octave"), clampInt(m.captured(2).toInt(), -2, 8)}},
-                std::nullopt};
-    }
-
-    for (const auto& gm : kGmDrumLanes) {
-        if (lower == QString::fromLatin1(gm.name).toLower()) {
-            if (instType == u"drum") {
-                const int idx = gm.pitch - instrument.value(u"baseNote").toInt(36);
-                if (idx >= 0 && idx < instrument.value(u"pads").toArray().size()) {
-                    return {QJsonObject{{QStringLiteral("type"), QStringLiteral("kit")}, {QStringLiteral("pad"), idx}},
-                            std::nullopt};
-                }
-            }
-            return {QJsonObject{{QStringLiteral("type"), QStringLiteral("note")}, {QStringLiteral("pitch"), gm.pitch}},
-                    QString::fromLatin1(gm.name)};
-        }
-    }
-    if (const auto aliasPitch = findDrumAlias(lower)) {
-        if (instType == u"drum") {
-            const int idx = *aliasPitch - instrument.value(u"baseNote").toInt(36);
-            if (idx >= 0 && idx < instrument.value(u"pads").toArray().size()) {
-                return {QJsonObject{{QStringLiteral("type"), QStringLiteral("kit")}, {QStringLiteral("pad"), idx}},
-                        std::nullopt};
-            }
-        }
-        return {QJsonObject{{QStringLiteral("type"), QStringLiteral("note")}, {QStringLiteral("pitch"), *aliasPitch}},
-                trimmed};
-    }
-
-    if (const auto notePitch = parseStepNoteName(trimmed)) {
-        return {QJsonObject{{QStringLiteral("type"), QStringLiteral("note")}, {QStringLiteral("pitch"), *notePitch}},
-                std::nullopt};
-    }
-
-    return {QJsonObject{{QStringLiteral("type"), QStringLiteral("note")}, {QStringLiteral("pitch"), 60}}, trimmed};
-}
-
-// ── Pattern text format (SQ47) ──────────────────────────────────────────────
-
-QString patternToText(const QJsonObject& pattern, const QJsonObject& instrument) {
-    const auto patRate = pattern.value(u"stepRate").toString(QStringLiteral("1/16"));
-    QStringList lines;
-    for (const auto& rv : pattern.value(u"rows").toArray()) {
-        const auto row = rv.toObject();
-        const QString label = rowLabel(row, instrument);
-        const auto rowRate = row.value(u"stepRate").toString(patRate);
-        const QString ratePart = (rowRate != patRate) ? QStringLiteral(" | %1").arg(rowRate) : QString{};
-        const auto steps = row.value(u"steps").toArray();
-        QString chars;
-        chars.reserve(steps.size());
-        for (const auto& sv : steps) {
-            const auto st = sv.toObject();
-            if (st.value(u"skip").toBool(false)) chars.append(u'_');
-            else if (st.value(u"tie").toBool(false)) chars.append(u'-');
-            else if (!st.value(u"on").toBool(false)) chars.append(u'.');
-            else {
-                const int vel = st.value(u"velocity").toInt(100);
-                if (vel >= 120) chars.append(u'X');
-                else if (vel <= 60) chars.append(u'o');
-                else chars.append(u'x');
-            }
-        }
-        QStringList groups;
-        for (qsizetype i = 0; i < chars.size(); i += 4) groups.append(chars.mid(i, 4));
-        lines.append(QStringLiteral("%1%2: %3").arg(label, ratePart, groups.join(u' ')));
-    }
-    return lines.join(u'\n');
 }
 
 std::vector<ParsedPatternLine> parsePatternTextLines(const QString& text, QString* error) {
@@ -1605,846 +753,6 @@ std::vector<ParsedPatternLine> parsePatternTextLines(const QString& text, QStrin
         parsed.push_back(ParsedPatternLine{name, stepRate, steps});
     }
     return parsed;
-}
-
-QJsonObject patternFromText(const QString& text, const QJsonObject& options, QString* error) {
-    QString parseErr;
-    const auto lines = parsePatternTextLines(text, &parseErr);
-    if (!parseErr.isEmpty()) {
-        if (error) *error = parseErr;
-        return {};
-    }
-    int lengthSteps = 16;
-    if (!lines.empty()) {
-        int maxSteps = 1;
-        for (const auto& l : lines) maxSteps = std::max(maxSteps, static_cast<int>(l.steps.size()));
-        lengthSteps = clampInt(maxSteps, 1, kStepPatternMaxSteps);
-    }
-    const QString baseRate =
-        options.value(u"stepRate").isString() ? options.value(u"stepRate").toString() : QStringLiteral("1/16");
-    const auto instrument = options.value(u"instrument").toObject();
-    const QJsonObject defaults{
-        {QStringLiteral("lengthSteps"), lengthSteps},
-        {QStringLiteral("stepRate"), baseRate},
-        {QStringLiteral("playback"), QStringLiteral("forward")},
-        {QStringLiteral("midiChannel"), 1},
-        {QStringLiteral("automationMode"), QStringLiteral("latch")},
-    };
-    QJsonArray rows;
-    for (std::size_t i = 0; i < lines.size(); ++i) {
-        const auto& line = lines[i];
-        const auto inferred = assignmentFromRowName(line.name, instrument);
-        QJsonObject partial{
-            {QStringLiteral("id"), QStringLiteral("row_%1").arg(i + 1)},
-            {QStringLiteral("assignment"), inferred.assignment},
-            {QStringLiteral("lengthSteps"), static_cast<int>(line.steps.size())},
-            {QStringLiteral("loopStart"), 0},
-            {QStringLiteral("loopEnd"), static_cast<int>(line.steps.size())},
-            {QStringLiteral("stepRate"), line.stepRate.value_or(baseRate)},
-            {QStringLiteral("steps"), line.steps},
-        };
-        if (inferred.customName.has_value()) partial.insert(QStringLiteral("name"), *inferred.customName);
-        rows.append(normalizeRow(partial, defaults));
-    }
-    QJsonObject pat{
-        {QStringLiteral("name"), options.value(u"name").isString() ? options.value(u"name").toString()
-                                                                   : QStringLiteral("Pattern")},
-        {QStringLiteral("seed"), static_cast<double>(readSeed(options.value(u"seed"), 1u))},
-        {QStringLiteral("lengthSteps"), lengthSteps},
-        {QStringLiteral("stepRate"), baseRate},
-        {QStringLiteral("rows"), rows},
-    };
-    return normalizePattern(pat);
-}
-
-// ── Pattern expansion (SQ9-SQ19, SQ41-SQ42, SQ60) ───────────────────────────
-
-QJsonObject expandPattern(const QJsonObject& pattern, const QJsonObject& ctx) {
-    const double clipLengthTicks = ctx.value(u"clipLengthTicks").toDouble(0.0);
-    std::optional<double> loopLengthTicks;
-    if (ctx.value(u"loopLengthTicks").isDouble()) loopLengthTicks = ctx.value(u"loopLengthTicks").toDouble();
-    const double patternPhaseTicks = ctx.value(u"patternPhaseTicks").toDouble(0.0);
-    const auto resourceError = [](const QString& message) {
-        return QJsonObject{{"notes", QJsonArray{}}, {"controllers", QJsonArray{}},
-                           {"deviceAutomation", QJsonArray{}}, {"error", message}};
-    };
-    if (loopLengthTicks && *loopLengthTicks > 0 &&
-        std::ceil(std::max(0.0, clipLengthTicks) / std::max(1.0, jsRound(*loopLengthTicks))) > 16384) {
-        return resourceError(QStringLiteral("Pattern expansion exceeds 16384 loop segments."));
-    }
-    for (const auto& rv : pattern.value(u"rows").toArray()) {
-        const auto row = rv.toObject();
-        const auto state = ctx.value(u"rowCycles").toObject().value(row.value(u"id").toString()).toObject();
-        if (row.value(u"steps").toArray().size() > 1 && row.value(u"playback").toString() == u"wander" &&
-            state.value(u"cycleOffset").toDouble() > 16384 &&
-            !state.value(u"wanderPos").isDouble()) {
-            return resourceError(QStringLiteral("Wander replay exceeds the work budget. Supply wanderPos."));
-        }
-    }
-    std::size_t occurrenceBudget = 262144;
-    const auto segments = buildSegments(clipLengthTicks, loopLengthTicks, patternPhaseTicks);
-    const auto rows = pattern.value(u"rows").toArray();
-    if (segments.empty() || rows.isEmpty()) {
-        return QJsonObject{{QStringLiteral("notes"), QJsonArray{}},
-                           {QStringLiteral("controllers"), QJsonArray{}},
-                           {QStringLiteral("deviceAutomation"), QJsonArray{}}};
-    }
-
-    bool hasSolo = false;
-    for (const auto& rv : rows) {
-        if (rv.toObject().value(u"solo").toBool(false)) {
-            hasSolo = true;
-            break;
-        }
-    }
-
-    const std::uint32_t seed = readSeed(pattern.value(u"seed"), 1u);
-    const double patMidiChannel = pattern.value(u"midiChannel").toDouble(1);
-    const double patSwing = pattern.value(u"swing").toDouble(0);
-    const auto patSwingDiv = pattern.value(u"swingDivision").toString(QStringLiteral("1/16")).toStdString();
-    const bool patLegato = pattern.value(u"legato").toBool(false);
-    const double clipStartDocTick = ctx.value(u"clipStartDocTick").toDouble(0.0);
-    const auto rowCycles = ctx.value(u"rowCycles").toObject();
-
-    QJsonArray notes;
-    std::vector<QJsonObject> controllerLanes;
-    QHash<QString, std::size_t> controllerIndex;
-    QJsonArray deviceAutomation;
-
-    QJsonObject pitchCtxBase;
-    pitchCtxBase.insert(QStringLiteral("pattern"), pattern);
-    if (ctx.value(u"chords").isArray()) pitchCtxBase.insert(QStringLiteral("chords"), ctx.value(u"chords"));
-    if (ctx.contains(u"key") && !ctx.value(u"key").isNull()) pitchCtxBase.insert(QStringLiteral("key"), ctx.value(u"key"));
-    if (ctx.value(u"instrument").isObject()) {
-        pitchCtxBase.insert(QStringLiteral("instrument"), ctx.value(u"instrument"));
-    }
-
-    for (const auto& rv : rows) {
-        const auto row = rv.toObject();
-        const bool muted = row.value(u"mute").toBool(false) || (hasSolo && !row.value(u"solo").toBool(false));
-        if (muted) continue;
-
-        const QString rowId = row.value(u"id").toString();
-        const auto rowIdUtf8 = rowId.toUtf8();
-        const std::uint32_t rowKey =
-            rowKeyHash(std::string_view(rowIdUtf8.constData(), static_cast<std::size_t>(rowIdUtf8.size())));
-        const auto occurrences = rowSegmentOccurrences(row, seed, segments, rowCycles.value(rowId).toObject(), occurrenceBudget);
-        if (occurrences.exceededBudget) return resourceError(QStringLiteral("Pattern expansion exceeds 262144 scheduled steps."));
-        const auto& perSegment = occurrences.perSegment;
-        const auto lastCycle = occurrences.lastCycle;
-
-        const auto assignment = row.value(u"assignment").toObject();
-        const auto assignType = assignment.value(u"type").toString();
-
-        if (assignType == u"automation") {
-            const auto target = assignment.value(u"target").toObject();
-            const double rCh = row.value(u"midiChannel").toDouble(0);
-            const double effectiveCh = (rCh != 0) ? rCh : (patMidiChannel != 0 ? patMidiChannel : 1);
-            const double rowChannel = std::clamp(effectiveCh - 1, 0.0, 15.0);
-            const auto autoMode = row.value(u"automationMode").toString(QStringLiteral("latch"));
-            const QString interpolation = (autoMode == u"slide") ? QStringLiteral("linear") : QStringLiteral("step");
-
-            struct AutoPt {
-                QString id;
-                std::int64_t tick = 0;
-                double value = 0.0;
-            };
-            std::vector<AutoPt> pts;
-            for (std::size_t sIdx = 0; sIdx < segments.size(); ++sIdx) {
-                const auto& seg = segments[sIdx];
-                for (const auto& occ : perSegment[sIdx]) {
-                    const auto& step = occ.step;
-                    if (!step.value(u"on").toBool(false)) continue;
-                    if (!conditionPasses(step.value(u"condition").toObject(), occ.cycle, lastCycle)) continue;
-                    const double chance = step.value(u"chance").toDouble(100);
-                    if (chance <= 0) continue;
-                    if (chance < 100 &&
-                        stepHash(seed, rowKey, static_cast<std::uint32_t>(occ.stepIndex),
-                                 static_cast<std::uint32_t>(occ.cycle)) *
-                                100.0 >=
-                            static_cast<double>(chance)) {
-                        continue;
-                    }
-                    const std::int64_t swung = occ.rawStartTick + swingDelay(occ.rawStartTick, patSwingDiv, patSwing);
-                    const std::int64_t offsetTicks =
-                        jsRoundInt64((step.value(u"offset").toDouble(0.0) / 100.0) * static_cast<double>(occ.lengthTicks));
-                    std::int64_t rawTick = swung + offsetTicks;
-                    if (seg.phase == 0 && rawTick < 0) rawTick = 0;
-                    if (rawTick < seg.phase || rawTick >= seg.phase + seg.segLen) continue;
-                    const std::int64_t tick = seg.segStart + (rawTick - seg.phase);
-                    const double val =
-                        step.value(u"value").isDouble() ? step.value(u"value").toDouble() : defaultAutomationValue(target);
-                    pts.push_back(AutoPt{
-                        QStringLiteral("pa:%1:%2:%3:%4").arg(rowId).arg(seg.segIdx).arg(occ.cycle).arg(occ.stepIndex),
-                        tick, val == 0.0 ? 0.0 : val});
-                }
-            }
-            if (pts.empty()) continue;
-            std::stable_sort(pts.begin(), pts.end(), [](const AutoPt& a, const AutoPt& b) { return a.tick < b.tick; });
-            std::vector<AutoPt> deduped;
-            deduped.reserve(pts.size());
-            for (const auto& pt : pts) {
-                if (!deduped.empty() && deduped.back().tick == pt.tick) deduped.back() = pt;
-                else deduped.push_back(pt);
-            }
-
-            const auto kind = target.value(u"kind").toString();
-            if (kind == u"device") {
-                QJsonArray outPts;
-                for (const auto& pt : deduped) {
-                    outPts.append(QJsonObject{{QStringLiteral("tick"), static_cast<double>(pt.tick)},
-                                              {QStringLiteral("value"), pt.value}});
-                }
-                deviceAutomation.append(QJsonObject{{QStringLiteral("rowId"), rowId},
-                                                    {QStringLiteral("target"), target},
-                                                    {QStringLiteral("automationMode"), autoMode},
-                                                    {QStringLiteral("points"), outPts}});
-            } else {
-                const auto [lo, hi] = controllerValueRange(kind);
-                const QString key = QStringLiteral("%1|%2|%3")
-                                        .arg(kind,
-                                             kind == u"cc" ? QString::number(target.value(u"cc").toInt(0)) : QString{},
-                                             QString::number(rowChannel));
-                QJsonArray clampedPoints;
-                for (const auto& pt : deduped) {
-                    clampedPoints.append(QJsonObject{{QStringLiteral("id"), pt.id},
-                                                     {QStringLiteral("tick"), static_cast<double>(pt.tick)},
-                                                     {QStringLiteral("value"), clampInt(pt.value, lo, hi)}});
-                }
-                if (const auto it = controllerIndex.constFind(key); it != controllerIndex.constEnd()) {
-                    auto& lane = controllerLanes[it.value()];
-                    std::vector<QJsonObject> merged;
-                    for (const auto& pv : lane.value(u"points").toArray()) merged.push_back(pv.toObject());
-                    for (const auto& pv : clampedPoints) merged.push_back(pv.toObject());
-                    std::stable_sort(merged.begin(), merged.end(), [](const QJsonObject& a, const QJsonObject& b) {
-                        return a.value(u"tick").toDouble() < b.value(u"tick").toDouble();
-                    });
-                    QJsonArray mergedArr;
-                    for (auto& m : merged) mergedArr.append(std::move(m));
-                    lane.insert(QStringLiteral("points"), mergedArr);
-                } else {
-                    QJsonObject lane{
-                        {QStringLiteral("id"), QStringLiteral("p:%1").arg(rowId)},
-                        {QStringLiteral("kind"), kind},
-                        {QStringLiteral("channel"), rowChannel},
-                        {QStringLiteral("interpolation"), interpolation},
-                        {QStringLiteral("points"), clampedPoints},
-                    };
-                    if (kind == u"cc") lane.insert(QStringLiteral("cc"), target.value(u"cc").toInt(0));
-                    controllerIndex.insert(key, controllerLanes.size());
-                    controllerLanes.push_back(std::move(lane));
-                }
-            }
-            continue;
-        }
-
-        // Note, melodic, kit or degree row.
-        for (std::size_t sIdx = 0; sIdx < segments.size(); ++sIdx) {
-            const auto& seg = segments[sIdx];
-            const auto& occs = perSegment[sIdx];
-            for (std::size_t i = 0; i < occs.size(); ++i) {
-                const auto& occ = occs[i];
-                const auto& step = occ.step;
-                if (step.value(u"tie").toBool(false)) continue;
-                if (!step.value(u"on").toBool(false)) continue;
-                if (!conditionPasses(step.value(u"condition").toObject(), occ.cycle, lastCycle)) continue;
-                const double chance = step.value(u"chance").toDouble(100);
-                if (chance <= 0) continue;
-                if (chance < 100 &&
-                    stepHash(seed, rowKey, static_cast<std::uint32_t>(occ.stepIndex),
-                             static_cast<std::uint32_t>(occ.cycle)) *
-                            100.0 >=
-                        static_cast<double>(chance)) {
-                    continue;
-                }
-
-                // Tie chain (SQ12).
-                std::vector<const ScheduledOccurrence*> chain;
-                chain.push_back(&occ);
-                for (std::size_t j = i + 1; j < occs.size(); ++j) {
-                    const auto& next = occs[j];
-                    if (!next.step.value(u"tie").toBool(false)) break;
-                    if (!conditionPasses(next.step.value(u"condition").toObject(), next.cycle, lastCycle)) break;
-                    const double nextChance = next.step.value(u"chance").toDouble(100);
-                    if (nextChance <= 0) break;
-                    if (nextChance < 100 &&
-                        stepHash(seed, rowKey, static_cast<std::uint32_t>(next.stepIndex),
-                                 static_cast<std::uint32_t>(next.cycle)) *
-                                100.0 >=
-                            static_cast<double>(nextChance)) {
-                        break;
-                    }
-                    chain.push_back(&next);
-                }
-
-                const std::int64_t swung = occ.rawStartTick + swingDelay(occ.rawStartTick, patSwingDiv, patSwing);
-                const std::int64_t offsetTicks =
-                    jsRoundInt64((step.value(u"offset").toDouble(0.0) / 100.0) * static_cast<double>(occ.lengthTicks));
-                std::int64_t rawTick = swung + offsetTicks;
-                if (seg.phase == 0 && rawTick < 0) rawTick = 0;
-                if (rawTick < seg.phase || rawTick >= seg.phase + seg.segLen) continue;
-
-                const std::int64_t contentStart = seg.segStart + (rawTick - seg.phase);
-                pitchCtxBase.insert(QStringLiteral("docTick"), clipStartDocTick + static_cast<double>(contentStart));
-                const auto pitchOpt = stepPitch(row, step, pitchCtxBase);
-                if (!pitchOpt) continue;
-                const int pitch = *pitchOpt;
-
-                const auto& lastOcc = *chain.back();
-                const double lastGate = lastOcc.step.value(u"gate").toDouble(100);
-                const int repeat = clampInt(step.value(u"repeat").toDouble(1.0), 1, 16);
-                const int velocity = clampInt(step.value(u"velocity").toDouble(100.0), 1, 127);
-                const double ch1 = step.value(u"midiChannel").isDouble()
-                                    ? step.value(u"midiChannel").toDouble()
-                                    : (row.value(u"midiChannel").isDouble() ? row.value(u"midiChannel").toDouble()
-                                                                            : patMidiChannel);
-                const int channel = clampInt(ch1 - 1, 0, 15);
-                const int kitBend = (assignType == u"kit") ? kitStepPitchBend(pitch, step) : 0;
-
-                if (repeat == 1) {
-                    std::int64_t prefixTicks = 0;
-                    for (std::size_t c = 0; c + 1 < chain.size(); ++c) prefixTicks += chain[c]->lengthTicks;
-                    std::int64_t durationTick = std::max<std::int64_t>(
-                        1, prefixTicks + jsRoundInt64((static_cast<double>(lastOcc.lengthTicks) * lastGate) / 100.0));
-                    if (patLegato && lastGate == 100) durationTick += 1;
-                    const std::int64_t maxDur = seg.segEnd - contentStart;
-                    if (maxDur <= 0) continue;
-                    if (durationTick > maxDur) durationTick = maxDur;
-                    QJsonObject note{
-                        {QStringLiteral("id"),
-                         QStringLiteral("p:%1:%2:%3:%4:0").arg(rowId).arg(seg.segIdx).arg(occ.cycle).arg(occ.stepIndex)},
-                        {QStringLiteral("pitch"), pitch},
-                        {QStringLiteral("velocity"), velocity},
-                        {QStringLiteral("startTick"), static_cast<double>(contentStart)},
-                        {QStringLiteral("durationTick"), static_cast<double>(durationTick)},
-                        {QStringLiteral("channel"), channel},
-                    };
-                    if (kitBend != 0) {
-                        note.insert(QStringLiteral("expression"),
-                                    QJsonObject{{QStringLiteral("pitch"),
-                                                 QJsonArray{QJsonObject{{QStringLiteral("tick"), 0},
-                                                                        {QStringLiteral("value"), kitBend}}}}});
-                    }
-                    notes.append(std::move(note));
-                } else {
-                    std::int64_t chainLen = 0;
-                    for (const auto* c : chain) chainLen += c->lengthTicks;
-                    const auto positions = repeatPositions(chainLen, repeat, step.value(u"distribution").toDouble(0));
-                    const auto velocities = repeatVelocities(velocity, repeat, step.value(u"velocityRamp").toDouble(0),
-                                                             step.value(u"velocityCurve").toDouble(0));
-                    for (int k = 0; k < repeat; ++k) {
-                        const std::int64_t subStart = contentStart + positions[static_cast<std::size_t>(k)];
-                        if (subStart >= seg.segEnd) break;
-                        const std::int64_t nextPos =
-                            (k + 1 < repeat) ? positions[static_cast<std::size_t>(k) + 1] : chainLen;
-                        const std::int64_t subSpan =
-                            std::max<std::int64_t>(1, nextPos - positions[static_cast<std::size_t>(k)]);
-                        std::int64_t subDur =
-                            std::max<std::int64_t>(1, jsRoundInt64((static_cast<double>(subSpan) * lastGate) / 100.0));
-                        if (patLegato && lastGate == 100) subDur += 1;
-                        const std::int64_t maxDur = seg.segEnd - subStart;
-                        if (maxDur <= 0) continue;
-                        if (subDur > maxDur) subDur = maxDur;
-                        QJsonObject note{
-                            {QStringLiteral("id"), QStringLiteral("p:%1:%2:%3:%4:%5")
-                                                       .arg(rowId)
-                                                       .arg(seg.segIdx)
-                                                       .arg(occ.cycle)
-                                                       .arg(occ.stepIndex)
-                                                       .arg(k)},
-                            {QStringLiteral("pitch"), pitch},
-                            {QStringLiteral("velocity"), velocities[static_cast<std::size_t>(k)]},
-                            {QStringLiteral("startTick"), static_cast<double>(subStart)},
-                            {QStringLiteral("durationTick"), static_cast<double>(subDur)},
-                            {QStringLiteral("channel"), channel},
-                        };
-                        if (kitBend != 0) {
-                            note.insert(QStringLiteral("expression"),
-                                        QJsonObject{{QStringLiteral("pitch"),
-                                                     QJsonArray{QJsonObject{{QStringLiteral("tick"), 0},
-                                                                            {QStringLiteral("value"), kitBend}}}}});
-                        }
-                        notes.append(std::move(note));
-                    }
-                }
-            }
-        }
-    }
-
-    QJsonArray controllers;
-    for (auto& lane : controllerLanes) controllers.append(std::move(lane));
-    return QJsonObject{{QStringLiteral("notes"), sortNotes(std::move(notes))},
-                       {QStringLiteral("controllers"), controllers},
-                       {QStringLiteral("deviceAutomation"), deviceAutomation}};
-}
-
-QJsonObject expandPatternClip(const QJsonObject& clip, const QJsonObject& doc) {
-    if (!clip.value(u"pattern").isObject()) return {};
-    const double bpm = resolveDocBpm(doc);
-    const double offsetMs = resolveDocOffsetMs(doc);
-    const std::int64_t clipLengthTicks =
-        std::max<std::int64_t>(0, jsRoundInt64(msToTicks(clip.value(u"durationMs").toDouble(0.0), bpm)));
-    const auto loopMs = activeLoopMsOf(clip);
-    const std::int64_t inPointTicks =
-        std::max<std::int64_t>(0, jsRoundInt64(msToTicks(clip.value(u"inPointMs").toDouble(0.0), bpm)));
-    const std::int64_t patternPhaseTicks =
-        jsRoundInt64(clip.value(u"patternPhaseTicks").toDouble(0.0)) + inPointTicks;
-    const std::int64_t clipStartDocTick =
-        jsRoundInt64(msToTicks(clip.value(u"startMs").toDouble(0.0) - offsetMs, bpm));
-
-    QJsonObject ctx{
-        {QStringLiteral("clipLengthTicks"), static_cast<double>(clipLengthTicks)},
-        {QStringLiteral("patternPhaseTicks"), static_cast<double>(patternPhaseTicks)},
-        {QStringLiteral("clipStartDocTick"), static_cast<double>(clipStartDocTick)},
-    };
-    if (loopMs.has_value()) {
-        ctx.insert(QStringLiteral("loopLengthTicks"),
-                   static_cast<double>(std::max<std::int64_t>(1, jsRoundInt64(msToTicks(*loopMs, bpm)))));
-    }
-    if (clip.value(u"patternRowCycles").isObject()) {
-        ctx.insert(QStringLiteral("rowCycles"), clip.value(u"patternRowCycles").toObject());
-    }
-    const auto tempoKey = doc.value(u"tempo").toObject().value(u"key");
-    if (tempoKey.isObject()) ctx.insert(QStringLiteral("key"), tempoKey);
-
-    const auto trackId = clip.value(u"trackId").toString();
-    const auto tracks = doc.value(u"tracks").toArray();
-    for (const auto& tv : tracks) {
-        const auto t = tv.toObject();
-        if (t.value(u"id").toString() == trackId && t.value(u"instrument").isObject()) {
-            ctx.insert(QStringLiteral("instrument"), t.value(u"instrument").toObject());
-        }
-        if (t.value(u"type").toString() == u"chord" && !ctx.contains(u"chords")) {
-            ctx.insert(QStringLiteral("chords"), t.value(u"chords").toArray());
-        }
-    }
-
-    return expandPattern(clip.value(u"pattern").toObject(), ctx);
-}
-
-QJsonObject expandPatternClipForPlayback(const QJsonObject& clip, const QJsonObject& doc) {
-    if (!clip.value(u"pattern").isObject()) return {};
-    auto expanded = expandPatternClip(clip, doc);
-    const double bpm = resolveDocBpm(doc);
-    const double offsetMs = resolveDocOffsetMs(doc);
-
-    const bool hasRegionParams =
-        (clip.value(u"transpose").toDouble(0.0) != 0.0) || (clip.value(u"velocityOffset").toDouble(0.0) != 0.0) ||
-        (clip.value(u"quantize").isObject() && clip.value(u"quantize").toObject().value(u"strength").toDouble(0.0) > 0.0);
-    if (!hasRegionParams) return expanded;
-
-    expanded.insert(QStringLiteral("notes"),
-                    applyMidiRegionParamsToExpandedNotes(expanded.value(u"notes").toArray(), clip, bpm, offsetMs));
-    const int transpose = clampInt(clip.value(u"transpose").toDouble(0.0), -127, 127);
-    if (transpose != 0 && expanded.value(u"controllers").isArray()) {
-        QJsonArray nextCtrl;
-        for (const auto& lv : expanded.value(u"controllers").toArray()) {
-            auto lane = lv.toObject();
-            if (lane.value(u"kind").toString() == u"polyPressure" && lane.value(u"pitch").isDouble()) {
-                lane.insert(QStringLiteral("pitch"), std::clamp(lane.value(u"pitch").toInt() + transpose, 0, 127));
-            }
-            nextCtrl.append(std::move(lane));
-        }
-        expanded.insert(QStringLiteral("controllers"), nextCtrl);
-    }
-    return expanded;
-}
-
-// ── Track device-automation overlay (SQ41) ──────────────────────────────────
-
-QJsonArray deriveTrackAutomationFromPatterns(const QJsonObject& track, const QJsonArray& clips, const QJsonObject& doc) {
-    constexpr double kBoundaryEpsMs = 1e-3;
-    const double bpm = resolveDocBpm(doc);
-    const QString trackId = track.value(u"id").toString();
-
-    std::vector<QJsonObject> patternClips;
-    for (const auto& cv : clips) {
-        const auto c = cv.toObject();
-        if (c.value(u"trackId").toString() == trackId && c.value(u"pattern").isObject() &&
-            !c.value(u"muted").toBool(false) && !c.value(u"hidden").toBool(false)) {
-            patternClips.push_back(c);
-        }
-    }
-    std::stable_sort(patternClips.begin(), patternClips.end(), [](const QJsonObject& a, const QJsonObject& b) {
-        return a.value(u"startMs").toDouble() < b.value(u"startMs").toDouble();
-    });
-
-    std::vector<QJsonObject> base;
-    for (const auto& lv : track.value(u"automation").toArray()) base.push_back(lv.toObject());
-    if (patternClips.empty()) {
-        QJsonArray out;
-        for (auto& l : base) out.append(std::move(l));
-        return out;
-    }
-
-    QHash<QString, std::size_t> byKey;
-    QHash<QString, QJsonArray> originalStored;
-    for (std::size_t i = 0; i < base.size(); ++i) {
-        const auto target = base[i].value(u"target").toObject();
-        if (target.value(u"kind").toString() == u"device") {
-            const QString key = target.value(u"deviceId").toString() + u':' + target.value(u"param").toString();
-            byKey.insert(key, i);
-            const auto pts = base[i].value(u"points").toArray();
-            if (!pts.isEmpty()) originalStored.insert(key, pts);
-        }
-    }
-
-    QJsonObject expandDoc = doc;
-    if (!expandDoc.value(u"tracks").isArray()) expandDoc.insert(QStringLiteral("tracks"), QJsonArray{track});
-
-    for (const auto& clip : patternClips) {
-        const auto expanded = expandPatternClip(clip, expandDoc);
-        const auto devAuto = expanded.value(u"deviceAutomation").toArray();
-        if (devAuto.isEmpty()) continue;
-        const double clipStart = clip.value(u"startMs").toDouble(0.0);
-        const double clipEnd = clipStart + clip.value(u"durationMs").toDouble(0.0);
-
-        for (const auto& dv : devAuto) {
-            const auto derived = dv.toObject();
-            const auto dPts = derived.value(u"points").toArray();
-            if (dPts.isEmpty()) continue;
-            const auto target = derived.value(u"target").toObject();
-            const QString key = target.value(u"deviceId").toString() + u':' + target.value(u"param").toString();
-            const bool isLatch = derived.value(u"automationMode").toString() == u"latch";
-
-            std::vector<QJsonObject> clipPoints;
-            clipPoints.reserve(static_cast<std::size_t>(dPts.size()));
-            for (qsizetype idx = 0; idx < dPts.size(); ++idx) {
-                const auto p = dPts.at(idx).toObject();
-                QJsonObject pt{{QStringLiteral("timeMs"), clipStart + ticksToMs(p.value(u"tick").toDouble(), bpm)},
-                               {QStringLiteral("value"), p.value(u"value").toDouble()}};
-                if (idx > 0 && isLatch) pt.insert(QStringLiteral("easing"), QStringLiteral("hold"));
-                clipPoints.push_back(std::move(pt));
-            }
-
-            if (const auto it = byKey.constFind(key); it == byKey.constEnd()) {
-                QJsonArray ptsArr;
-                for (auto& pt : clipPoints) ptsArr.append(std::move(pt));
-                QJsonObject created{
-                    {QStringLiteral("id"), QStringLiteral("pattern-auto:%1:%2")
-                                               .arg(clip.value(u"id").toString(), derived.value(u"rowId").toString())},
-                    {QStringLiteral("target"), target},
-                    {QStringLiteral("points"), ptsArr},
-                    {QStringLiteral("enabled"), true},
-                };
-                byKey.insert(key, base.size());
-                base.push_back(std::move(created));
-            } else {
-                auto& existing = base[it.value()];
-                const auto existingPts = existing.value(u"points").toArray();
-                const double entryTime = clipPoints.front().value(u"timeMs").toDouble();
-
-                std::vector<QJsonObject> combined;
-                QJsonObject lastBefore;
-                bool hasLastBefore = false;
-                for (const auto& pv : existingPts) {
-                    const auto p = pv.toObject();
-                    if (p.value(u"timeMs").toDouble() < entryTime) {
-                        combined.push_back(p);
-                        lastBefore = p;
-                        hasLastBefore = true;
-                    }
-                }
-                if (!existingPts.isEmpty() && entryTime > 0.0) {
-                    const double preTime = std::max(0.0, entryTime - kBoundaryEpsMs);
-                    if (!hasLastBefore || lastBefore.value(u"timeMs").toDouble() < preTime - 1e-6) {
-                        combined.push_back(QJsonObject{
-                            {QStringLiteral("timeMs"), preTime},
-                            {QStringLiteral("value"), nt::automation::automationValueAt(existingPts, preTime)}});
-                    }
-                    clipPoints.front().insert(QStringLiteral("easing"), QStringLiteral("hold"));
-                }
-                for (const auto& pt : clipPoints) combined.push_back(pt);
-
-                if (const auto origIt = originalStored.constFind(key); origIt != originalStored.constEnd() && !origIt->isEmpty()) {
-                    const double lastClipTime = clipPoints.back().value(u"timeMs").toDouble();
-                    if (clipEnd > lastClipTime) {
-                        combined.push_back(QJsonObject{
-                            {QStringLiteral("timeMs"), clipEnd},
-                            {QStringLiteral("value"), nt::automation::automationValueAt(*origIt, clipEnd)},
-                            {QStringLiteral("easing"), QStringLiteral("hold")}});
-                    }
-                }
-                for (const auto& pv : existingPts) {
-                    const auto p = pv.toObject();
-                    if (p.value(u"timeMs").toDouble() > clipEnd) combined.push_back(p);
-                }
-
-                std::stable_sort(combined.begin(), combined.end(), [](const QJsonObject& a, const QJsonObject& b) {
-                    return a.value(u"timeMs").toDouble() < b.value(u"timeMs").toDouble();
-                });
-                QJsonArray ptsArr;
-                for (auto& pt : combined) ptsArr.append(std::move(pt));
-                existing.insert(QStringLiteral("points"), ptsArr);
-            }
-        }
-    }
-
-    QJsonArray out;
-    for (auto& l : base) out.append(std::move(l));
-    return out;
-}
-
-// ── MIDI -> Pattern conversion (SQ21, SQ60) ─────────────────────────────────
-
-QJsonObject midiToPattern(const QJsonArray& notes, const QJsonArray& controllers, const QJsonObject& options) {
-    if (options.contains(u"stepRate") && (!options.value(u"stepRate").isString() ||
-        !isValidStepRate(options.value(u"stepRate").toString().toStdString()))) {
-        return {{"error", "Invalid stepRate."}};
-    }
-    const QString stepRate =
-        options.value(u"stepRate").isString() ? options.value(u"stepRate").toString() : QStringLiteral("1/16");
-    const int stepTicks = stepRateTicksOrDefault(stepRate, 240);
-    const double windowStart = options.value(u"windowStartTick").toDouble(0.0);
-    const double clipLengthTicks = options.value(u"clipLengthTicks").toDouble(3840.0);
-    const int rawSteps = clampInt(std::ceil(std::max(1.0, clipLengthTicks) / static_cast<double>(stepTicks)), 1, kStepPatternMaxSteps);
-    const int lengthSteps = std::clamp(rawSteps, 1, kStepPatternMaxSteps);
-    const double windowEnd = windowStart + clipLengthTicks;
-    const auto instrument = options.value(u"instrument").toObject();
-
-    std::unordered_map<int, std::vector<QJsonObject>> byPitch;
-    for (const auto& nv : notes) {
-        const auto n = nv.toObject();
-        if (n.value(u"muted").toBool(false)) continue;
-        const double st = n.value(u"startTick").toDouble(-1.0);
-        if (st >= windowStart && st < windowEnd) {
-            byPitch[n.value(u"pitch").toInt(60)].push_back(n);
-        }
-    }
-    std::vector<int> pitches;
-    pitches.reserve(byPitch.size());
-    for (const auto& [p, _] : byPitch) pitches.push_back(p);
-    std::sort(pitches.begin(), pitches.end(), std::greater<int>{});
-
-    int droppedNotes = 0;
-    int mergedCollisions = 0;
-    QJsonArray rows;
-    int rowCounter = 0;
-    auto nextRowId = [&rowCounter]() { return QStringLiteral("row_%1").arg(++rowCounter); };
-    const QJsonObject patternDefaults{
-        {QStringLiteral("lengthSteps"), lengthSteps},
-        {QStringLiteral("stepRate"), stepRate},
-        {QStringLiteral("playback"), QStringLiteral("forward")},
-        {QStringLiteral("midiChannel"), 1},
-        {QStringLiteral("automationMode"), QStringLiteral("latch")},
-    };
-
-    for (int pitch : pitches) {
-        auto& pitchNotes = byPitch[pitch];
-        if (rows.size() >= kStepPatternMaxRows) {
-            droppedNotes += static_cast<int>(pitchNotes.size());
-            continue;
-        }
-        std::stable_sort(pitchNotes.begin(), pitchNotes.end(), [](const QJsonObject& a, const QJsonObject& b) {
-            return a.value(u"startTick").toDouble() < b.value(u"startTick").toDouble();
-        });
-
-        struct Placed {
-            int idx = 0;
-            QJsonObject note;
-            int offset = 0;
-        };
-        std::vector<Placed> placed;
-        std::unordered_map<int, std::size_t> byStep;
-        for (const auto& note : pitchNotes) {
-            const double rel = note.value(u"startTick").toDouble() - windowStart;
-            if (rel < 0.0 || rel >= static_cast<double>(lengthSteps * stepTicks)) {
-                ++droppedNotes;
-                continue;
-            }
-            const int idx = std::min(lengthSteps - 1, clampInt(rel / static_cast<double>(stepTicks), 0, lengthSteps));
-            const double rem = rel - static_cast<double>(idx * stepTicks);
-            const int offset = clampInt((rem / static_cast<double>(stepTicks)) * 100.0, -50, 50);
-            if (const auto it = byStep.find(idx); it != byStep.end()) {
-                ++mergedCollisions;
-                if (note.value(u"velocity").toInt(100) > placed[it->second].note.value(u"velocity").toInt(100)) {
-                    placed[it->second].note = note;
-                    placed[it->second].offset = offset;
-                }
-            } else {
-                byStep.emplace(idx, placed.size());
-                placed.push_back(Placed{idx, note, offset});
-            }
-        }
-        if (placed.empty()) continue;
-        std::sort(placed.begin(), placed.end(), [](const Placed& a, const Placed& b) { return a.idx < b.idx; });
-
-        std::vector<QJsonObject> stepsVec(static_cast<std::size_t>(lengthSteps));
-        for (std::size_t p = 0; p < placed.size(); ++p) {
-            const auto& entry = placed[p];
-            const int nextNoteIdx = (p + 1 < placed.size()) ? placed[p + 1].idx : lengthSteps;
-            const int maxSpan = std::max(1, nextNoteIdx - entry.idx);
-            const double durTick = entry.note.value(u"durationTick").toDouble(static_cast<double>(stepTicks));
-            const int desiredSpan = clampInt(std::ceil(durTick / static_cast<double>(stepTicks)), 1, maxSpan);
-            const int span = std::min(maxSpan, desiredSpan);
-            const int ch1 = entry.note.value(u"channel").toInt(0) + 1;
-            const int vel = entry.note.value(u"velocity").toInt(100);
-
-            if (span == 1) {
-                const int gate = clampInt((durTick / static_cast<double>(stepTicks)) * 100.0, 1, 100);
-                QJsonObject st{{QStringLiteral("on"), true},
-                               {QStringLiteral("velocity"), vel},
-                               {QStringLiteral("gate"), gate},
-                               {QStringLiteral("offset"), entry.offset}};
-                if (ch1 != 1) st.insert(QStringLiteral("midiChannel"), ch1);
-                stepsVec[static_cast<std::size_t>(entry.idx)] = compactStep(st);
-            } else {
-                QJsonObject st{{QStringLiteral("on"), true},
-                               {QStringLiteral("velocity"), vel},
-                               {QStringLiteral("gate"), 100},
-                               {QStringLiteral("offset"), entry.offset}};
-                if (ch1 != 1) st.insert(QStringLiteral("midiChannel"), ch1);
-                stepsVec[static_cast<std::size_t>(entry.idx)] = compactStep(st);
-                for (int k = 1; k < span; ++k) {
-                    const bool isLast = (k == span - 1);
-                    const double tailTicks = durTick - static_cast<double>((span - 1) * stepTicks);
-                    const int gate = isLast ? clampInt((tailTicks / static_cast<double>(stepTicks)) * 100.0, 1, 100) : 100;
-                    stepsVec[static_cast<std::size_t>(entry.idx) + static_cast<std::size_t>(k)] =
-                        compactStep(QJsonObject{{QStringLiteral("tie"), true}, {QStringLiteral("gate"), gate}});
-                }
-            }
-        }
-
-        QJsonObject assignment{{QStringLiteral("type"), QStringLiteral("note")}, {QStringLiteral("pitch"), pitch}};
-        const auto instType = instrument.value(u"type").toString();
-        if (instType == u"drum") {
-            const int pad = pitch - instrument.value(u"baseNote").toInt(36);
-            if (pad >= 0 && pad < instrument.value(u"pads").toArray().size()) {
-                assignment = QJsonObject{{QStringLiteral("type"), QStringLiteral("kit")}, {QStringLiteral("pad"), pad}};
-            }
-        } else if (instType == u"sampler") {
-            const auto zones = instrument.value(u"zones").toArray();
-            for (qsizetype z = 0; z < zones.size() && z < 16; ++z) {
-                if (zones.at(z).toObject().value(u"rootNote").toInt(-1) == pitch) {
-                    assignment = QJsonObject{{QStringLiteral("type"), QStringLiteral("kit")},
-                                             {QStringLiteral("pad"), static_cast<int>(z)}};
-                    break;
-                }
-            }
-        }
-
-        QJsonArray stepsArr;
-        for (auto& s : stepsVec) stepsArr.append(std::move(s));
-        rows.append(normalizeRow(QJsonObject{{QStringLiteral("id"), nextRowId()},
-                                             {QStringLiteral("assignment"), assignment},
-                                             {QStringLiteral("lengthSteps"), lengthSteps},
-                                             {QStringLiteral("loopStart"), 0},
-                                             {QStringLiteral("loopEnd"), lengthSteps},
-                                             {QStringLiteral("steps"), stepsArr}},
-                                 patternDefaults));
-    }
-
-    for (const auto& lv : controllers) {
-        if (rows.size() >= kStepPatternMaxRows) break;
-        const auto lane = lv.toObject();
-        const auto kind = lane.value(u"kind").toString();
-        QJsonObject target;
-        if (kind == u"cc" && lane.value(u"cc").isDouble()) {
-            target = QJsonObject{{QStringLiteral("kind"), QStringLiteral("cc")},
-                                 {QStringLiteral("cc"), lane.value(u"cc").toInt()}};
-        } else if (kind == u"pitchBend" || kind == u"channelPressure") {
-            target = QJsonObject{{QStringLiteral("kind"), kind}};
-        } else {
-            continue;
-        }
-
-        const auto lanePts = lane.value(u"points").toArray();
-        QJsonArray stepsArr;
-        bool anyOn = false;
-        for (int i = 0; i < lengthSteps; ++i) {
-            const double s0 = windowStart + static_cast<double>(i * stepTicks);
-            const double s1 = s0 + static_cast<double>(stepTicks);
-            std::optional<double> firstInStep;
-            for (const auto& pv : lanePts) {
-                const auto p = pv.toObject();
-                const double t = p.value(u"tick").toDouble();
-                if (t >= s0 && t < s1) {
-                    firstInStep = p.value(u"value").toDouble();
-                    break;
-                }
-            }
-            if (!firstInStep.has_value()) {
-                stepsArr.append(QJsonObject{});
-                continue;
-            }
-            const double val = controllerValueAt(lane, s0).value_or(*firstInStep);
-            stepsArr.append(compactStep(QJsonObject{{QStringLiteral("on"), true},
-                                                    {QStringLiteral("value"), static_cast<double>(jsRoundInt64(val))}}));
-            anyOn = true;
-        }
-        if (!anyOn) continue;
-
-        rows.append(normalizeRow(
-            QJsonObject{{QStringLiteral("id"), nextRowId()},
-                        {QStringLiteral("assignment"),
-                         QJsonObject{{QStringLiteral("type"), QStringLiteral("automation")},
-                                     {QStringLiteral("target"), target}}},
-                        {QStringLiteral("lengthSteps"), lengthSteps},
-                        {QStringLiteral("loopStart"), 0},
-                        {QStringLiteral("loopEnd"), lengthSteps},
-                        {QStringLiteral("midiChannel"), lane.value(u"channel").toInt(0) + 1},
-                        {QStringLiteral("automationMode"), lane.value(u"interpolation").toString() == u"step"
-                                                               ? QStringLiteral("latch")
-                                                               : QStringLiteral("slide")},
-                        {QStringLiteral("steps"), stepsArr}},
-            patternDefaults));
-    }
-
-    const QJsonObject pattern = normalizePattern(QJsonObject{
-        {QStringLiteral("name"), options.value(u"name").isString() ? options.value(u"name").toString()
-                                                                   : QStringLiteral("Pattern")},
-        {QStringLiteral("seed"), static_cast<double>(readSeed(options.value(u"seed"), 1u))},
-        {QStringLiteral("lengthSteps"), lengthSteps},
-        {QStringLiteral("stepRate"), stepRate},
-        {QStringLiteral("rows"), rows},
-    });
-    return QJsonObject{{QStringLiteral("pattern"), pattern},
-                       {QStringLiteral("droppedNotes"), droppedNotes},
-                       {QStringLiteral("mergedCollisions"), mergedCollisions}};
-}
-
-// ── Pattern-level mutation helpers ──────────────────────────────────────────
-
-QJsonObject setStepValue(const QJsonObject& row, int stepIndex, const QJsonObject& values, bool keepOff,
-                         QString* error) {
-    if (error) error->clear();
-    const auto steps = row.value(u"steps").toArray();
-    if (stepIndex < 0 || stepIndex >= steps.size()) {
-        if (error) {
-            *error = QStringLiteral("Step %1 is outside row length 1..%2.").arg(stepIndex + 1).arg(steps.size());
-        }
-        return row;
-    }
-    auto assign = row.value(u"assignment").toObject();
-    if (assign.value(u"type").toString() == u"note" &&
-        (values.contains(u"note") || values.contains(u"octave"))) {
-        assign.insert(QStringLiteral("type"), QStringLiteral("melodic"));
-    }
-    const auto current = steps.at(stepIndex).toObject();
-    auto merged = current;
-    for (auto it = values.begin(); it != values.end(); ++it) {
-        if (it.value().isNull() || it.value().isUndefined()) merged.remove(it.key());
-        else merged.insert(it.key(), it.value());
-    }
-    static constexpr std::array<const char*, 14> kActivationKeys{
-        "velocity", "gate", "note", "octave", "repeat", "chance", "offset",
-        "value", "condition", "midiChannel", "articulation", "velocityRamp", "velocityCurve", "distribution"};
-    bool setsValue = false;
-    for (const char* k : kActivationKeys) {
-        if (values.contains(QLatin1String(k)) && !values.value(QLatin1String(k)).isUndefined()) {
-            setsValue = true;
-            break;
-        }
-    }
-    if (setsValue && !values.contains(u"on") && !keepOff && !current.value(u"on").toBool(false)) {
-        merged.insert(QStringLiteral("on"), true);
-    }
-    auto nextSteps = steps;
-    nextSteps.replace(stepIndex, compactStep(merged));
-    QJsonObject out = row;
-    out.insert(QStringLiteral("assignment"), assign);
-    out.insert(QStringLiteral("steps"), nextSteps);
-    return out;
 }
 
 std::optional<std::vector<int>> parseStepSelection(const QJsonValue& spec, int maxSteps, QString* error) {
@@ -2530,33 +838,2026 @@ double jsToFixed(double value, int digits) {
     return value < 0 && parsed != 0 ? -parsed : parsed;
 }
 
-PatternStepSpans patternStepSpans(const QJsonObject& clip, const QJsonObject& doc) {
+const char* gmDrumLaneName(int pitch) noexcept { return gmLaneNameForPitch(pitch); }
+
+std::optional<int> drumAliasPitch(const QString& lower) { return findDrumAlias(lower); }
+
+std::vector<std::pair<int, QString>> gmDrumLanes() {
+    std::vector<std::pair<int, QString>> out;
+    out.reserve(kGmDrumLanes.size());
+    for (const auto& lane : kGmDrumLanes) out.emplace_back(lane.pitch, QString::fromLatin1(lane.name));
+    return out;
+}
+
+// ── Typed Step Pattern engine (D9) ──────────────────────────────────────────
+
+namespace {
+
+using namespace Qt::Literals::StringLiterals;
+
+template <class... Fs>
+struct Overloaded : Fs... {
+    using Fs::operator()...;
+};
+template <class... Fs>
+Overloaded(Fs...) -> Overloaded<Fs...>;
+
+int stepRateTicksEnum(schema::StepRate rate) noexcept {
+    switch (rate) {
+        case schema::StepRate::V_4: return 15360;
+        case schema::StepRate::V_2: return 7680;
+        case schema::StepRate::V_1: return 3840;
+        case schema::StepRate::V_12: return 1920;
+        case schema::StepRate::V_14: return 960;
+        case schema::StepRate::V_18: return 480;
+        case schema::StepRate::V_116: return 240;
+        case schema::StepRate::V_132: return 120;
+        case schema::StepRate::V_164: return 60;
+        case schema::StepRate::V_1T: return 2560;
+        case schema::StepRate::V_2T: return 1280;
+        case schema::StepRate::V_4T: return 640;
+        case schema::StepRate::V_8T: return 320;
+        case schema::StepRate::V_16T: return 160;
+        case schema::StepRate::V_32T: return 80;
+        case schema::StepRate::V_1D: return 5760;
+        case schema::StepRate::V_2D: return 2880;
+        case schema::StepRate::V_4D: return 1440;
+        case schema::StepRate::V_8D: return 720;
+        case schema::StepRate::V_16D: return 360;
+        case schema::StepRate::V_32D: return 180;
+        case schema::StepRate::V_64D: return 90;
+    }
+    return 240;
+}
+
+std::string_view playbackModeView(schema::StepPlaybackMode mode) noexcept {
+    switch (mode) {
+        case schema::StepPlaybackMode::Forward: return "forward";
+        case schema::StepPlaybackMode::Backward: return "backward";
+        case schema::StepPlaybackMode::PingPong: return "pingPong";
+        case schema::StepPlaybackMode::Pendulum: return "pendulum";
+        case schema::StepPlaybackMode::Wander: return "wander";
+        case schema::StepPlaybackMode::Shuffle: return "shuffle";
+        case schema::StepPlaybackMode::Random: return "random";
+    }
+    return "forward";
+}
+
+std::string_view scaleIdView(schema::StepScaleId scale) noexcept {
+    switch (scale) {
+        case schema::StepScaleId::Chromatic: return "chromatic";
+        case schema::StepScaleId::Major: return "major";
+        case schema::StepScaleId::Minor: return "minor";
+        case schema::StepScaleId::Dorian: return "dorian";
+        case schema::StepScaleId::Mixolydian: return "mixolydian";
+        case schema::StepScaleId::Phrygian: return "phrygian";
+        case schema::StepScaleId::Lydian: return "lydian";
+        case schema::StepScaleId::Locrian: return "locrian";
+        case schema::StepScaleId::HarmMinor: return "harmMinor";
+        case schema::StepScaleId::MelMinor: return "melMinor";
+        case schema::StepScaleId::PhrygDom: return "phrygDom";
+        case schema::StepScaleId::LydDom: return "lydDom";
+        case schema::StepScaleId::Locrian2: return "locrian2";
+        case schema::StepScaleId::Altered: return "altered";
+        case schema::StepScaleId::WholeTone: return "wholeTone";
+        case schema::StepScaleId::DimHW: return "dimHW";
+        case schema::StepScaleId::DimWH: return "dimWH";
+        case schema::StepScaleId::MajPent: return "majPent";
+        case schema::StepScaleId::MinPent: return "minPent";
+        case schema::StepScaleId::Blues: return "blues";
+    }
+    return "chromatic";
+}
+
+std::string_view degreeView(schema::StepDegree deg) noexcept {
+    switch (deg) {
+        case schema::StepDegree::Root: return "root";
+        case schema::StepDegree::V_2nd: return "2nd";
+        case schema::StepDegree::V_3rd: return "3rd";
+        case schema::StepDegree::V_4th: return "4th";
+        case schema::StepDegree::V_5th: return "5th";
+        case schema::StepDegree::V_6th: return "6th";
+        case schema::StepDegree::V_7th: return "7th";
+    }
+    return "root";
+}
+
+std::uint32_t readSeedDouble(double d, std::uint32_t fallback = 1u) noexcept {
+    if (!std::isfinite(d)) return fallback;
+    const double modular = std::fmod(std::trunc(d), 4294967296.0);
+    return static_cast<std::uint32_t>(modular < 0 ? modular + 4294967296.0 : modular);
+}
+
+std::uint32_t readPatternSeed(const schema::StepPattern& pattern) noexcept {
+    if (pattern.has(schema::StepPattern::Field::Seed)) {
+        return readSeedDouble(static_cast<double>(pattern.seed), 1u);
+    }
+    if (!pattern.extras.isEmpty()) {
+        return readSeed(pattern.extras.value(u"seed"), 1u);
+    }
+    return 1u;
+}
+
+inline bool stepBool(const std::optional<bool>& v, const QJsonObject& extras, QLatin1StringView key,
+                     bool fallback = false) noexcept {
+    if (v.has_value()) return *v;
+    if (!extras.isEmpty()) return extras.value(key).toBool(fallback);
+    return fallback;
+}
+
+inline double stepDouble(const std::optional<int64_t>& v, const QJsonObject& extras, QLatin1StringView key,
+                         double fallback) noexcept {
+    if (v.has_value()) return static_cast<double>(*v);
+    if (!extras.isEmpty()) return extras.value(key).toDouble(fallback);
+    return fallback;
+}
+
+inline std::optional<double> stepDoubleMaybe(const std::optional<int64_t>& v, const QJsonObject& extras,
+                                             QLatin1StringView key) noexcept {
+    if (v.has_value()) return static_cast<double>(*v);
+    if (!extras.isEmpty()) {
+        const auto ev = extras.value(key);
+        if (ev.isDouble()) return ev.toDouble();
+    }
+    return std::nullopt;
+}
+
+inline std::optional<double> stepValueMaybe(const schema::StepCell& step) noexcept {
+    if (step.value.has_value()) return *step.value;
+    if (!step.extras.isEmpty()) {
+        const auto ev = step.extras.value(u"value");
+        if (ev.isDouble()) return ev.toDouble();
+    }
+    return std::nullopt;
+}
+
+inline int stepRateTicksForCell(const schema::StepCell& step, int rowRateTicks) noexcept {
+    if (step.stepRate.has_value()) return stepRateTicksEnum(*step.stepRate);
+    if (!step.extras.isEmpty() && step.extras.contains(u"stepRate")) {
+        return stepRateTicksOrDefault(step.extras.value(u"stepRate").toString());
+    }
+    return rowRateTicks;
+}
+
+inline int resolveRowRateTicks(const schema::StepRow& row) noexcept {
+    if (row.has(schema::StepRow::Field::StepRate)) return stepRateTicksEnum(row.stepRate);
+    if (!row.extras.isEmpty()) return stepRateTicksOrDefault(row.extras.value(u"stepRate").toString(QStringLiteral("1/16")));
+    return 240;
+}
+
+inline std::string resolveRowPlayback(const schema::StepRow& row) {
+    if (row.has(schema::StepRow::Field::Playback)) return std::string(playbackModeView(row.playback));
+    if (!row.extras.isEmpty()) return row.extras.value(u"playback").toString(QStringLiteral("forward")).toStdString();
+    return "forward";
+}
+
+inline QString resolveRowAutomationMode(const schema::StepRow& row) {
+    if (row.has(schema::StepRow::Field::AutomationMode)) {
+        return row.automationMode == schema::StepAutomationMode::Slide ? QStringLiteral("slide") : QStringLiteral("latch");
+    }
+    if (!row.extras.isEmpty()) return row.extras.value(u"automationMode").toString(QStringLiteral("latch"));
+    return QStringLiteral("latch");
+}
+
+inline bool rowMute(const schema::StepRow& row) noexcept {
+    return row.has(schema::StepRow::Field::Mute) ? row.mute : (!row.extras.isEmpty() && row.extras.value(u"mute").toBool(false));
+}
+
+inline bool rowSolo(const schema::StepRow& row) noexcept {
+    return row.has(schema::StepRow::Field::Solo) ? row.solo : (!row.extras.isEmpty() && row.extras.value(u"solo").toBool(false));
+}
+
+inline int rowLoopStart(const schema::StepRow& row, int nSteps) noexcept {
+    const int raw = row.has(schema::StepRow::Field::LoopStart)
+                        ? static_cast<int>(row.loopStart)
+                        : (row.extras.isEmpty() ? 0 : row.extras.value(u"loopStart").toInt(0));
+    return std::max(0, std::min(nSteps, raw));
+}
+
+inline int rowLoopEnd(const schema::StepRow& row, int start, int nSteps) noexcept {
+    const int raw = row.has(schema::StepRow::Field::LoopEnd)
+                        ? static_cast<int>(row.loopEnd)
+                        : (row.extras.isEmpty() ? nSteps : row.extras.value(u"loopEnd").toInt(nSteps));
+    return std::max(start, std::min(nSteps, raw));
+}
+
+inline std::optional<double> rowMidiChannelMaybe(const schema::StepRow& row) noexcept {
+    if (row.has(schema::StepRow::Field::MidiChannel)) return static_cast<double>(row.midiChannel);
+    if (!row.extras.isEmpty()) {
+        const auto v = row.extras.value(u"midiChannel");
+        if (v.isDouble()) return v.toDouble();
+    }
+    return std::nullopt;
+}
+
+inline bool conditionPassesTyped(const schema::StepCell& step, std::int64_t cycle, std::int64_t lastCycle) {
+    if (!step.condition) {
+        if (step.extras.isEmpty()) return true;
+        const auto ev = step.extras.value(u"condition");
+        return ev.isObject() ? conditionPasses(ev.toObject(), cycle, lastCycle) : true;
+    }
+    return std::visit(
+        Overloaded{
+            [](const schema::StepConditionAlways&) { return true; },
+            [cycle](const schema::StepConditionFirst&) { return cycle == 0; },
+            [cycle, lastCycle](const schema::StepConditionLast&) { return cycle == lastCycle; },
+            [cycle](const schema::StepConditionRecurrence& c) {
+                const int cycles = std::max(
+                    1, c.has(schema::StepConditionRecurrence::Field::Cycles)
+                           ? static_cast<int>(c.cycles)
+                           : (c.extras.isEmpty() ? 2 : c.extras.value(u"cycles").toInt(2)));
+                const int iteration = c.has(schema::StepConditionRecurrence::Field::Iteration)
+                                          ? static_cast<int>(c.iteration)
+                                          : (c.extras.isEmpty() ? 1 : c.extras.value(u"iteration").toInt(1));
+                return (cycle % cycles) == (iteration - 1);
+            },
+            [cycle, lastCycle](const QJsonValue& raw) { return conditionPasses(raw.toObject(), cycle, lastCycle); },
+        },
+        step.condition->get());
+}
+
+struct TypedScheduledOccurrence {
+    int stepIndex = 0;
+    const schema::StepCell* step = nullptr;
+    std::int64_t rawStartTick = 0;
+    int lengthTicks = 0;
+    std::int64_t cycle = 0;
+};
+
+struct TypedRowOccurrencesResult {
+    std::vector<std::vector<TypedScheduledOccurrence>> perSegment;
+    std::int64_t lastCycle = -1;
+    bool exceededBudget = false;
+};
+
+TypedRowOccurrencesResult rowSegmentOccurrencesTyped(const schema::StepRow& row,
+                                                     const std::vector<const schema::StepCell*>& stepPtrs,
+                                                     std::uint32_t seed, const std::vector<Segment>& segments,
+                                                     const RowCycleState* rowState, std::size_t& budget) {
+    const int nSteps = static_cast<int>(stepPtrs.size());
+    const int start = rowLoopStart(row, nSteps);
+    const int end = rowLoopEnd(row, start, nSteps);
+    const int rowRateTicks = resolveRowRateTicks(row);
+    const std::string playback = resolveRowPlayback(row);
+
+    std::vector<int> active;
+    active.reserve(static_cast<std::size_t>(std::max(0, end - start)));
+    std::int64_t maxNegPull = 0;
+    for (int i = start; i < end; ++i) {
+        const auto& st = *stepPtrs[static_cast<std::size_t>(i)];
+        if (stepBool(st.skip, st.extras, "skip"_L1, false)) continue;
+        active.push_back(i);
+        const double off = stepDouble(st.offset, st.extras, "offset"_L1, 0.0);
+        if (off < 0.0) {
+            const int len = stepRateTicksForCell(st, rowRateTicks);
+            const std::int64_t pull = -jsRoundInt64((off / 100.0) * static_cast<double>(len));
+            if (pull > maxNegPull) maxNegPull = pull;
+        }
+    }
+
+    const bool hasExplicitLast = rowState && rowState->lastCycle.has_value();
+    if (active.empty()) {
+        return {std::vector<std::vector<TypedScheduledOccurrence>>(segments.size()),
+                hasExplicitLast ? jsRoundInt64(*rowState->lastCycle) : -1, false};
+    }
+
+    const auto rowIdUtf8 = row.idOr().toUtf8();
+    const std::uint32_t rk = rowKeyHash(std::string_view(rowIdUtf8.constData(), static_cast<std::size_t>(rowIdUtf8.size())));
+
+    std::vector<std::vector<TypedScheduledOccurrence>> perSegment;
+    perSegment.reserve(segments.size());
+    std::int64_t cycle = rowState ? jsRoundInt64(rowState->cycleOffset) : 0;
+    std::int64_t lastCycle = -1;
+    std::optional<int> prevWanderPos;
+    if (rowState && rowState->wanderPos.has_value()) {
+        prevWanderPos = static_cast<int>(std::fmod(*rowState->wanderPos, static_cast<double>(active.size())));
+    }
+
+    for (const auto& seg : segments) {
+        const std::int64_t limit = seg.phase + seg.segLen;
+        const std::int64_t passLimit = (segments.size() == 1) ? (limit + maxNegPull) : limit;
+        std::vector<TypedScheduledOccurrence> occs;
+        std::int64_t passStart = 0;
+        int safety = 0;
+        while (passStart < passLimit && safety < 16384) {
+            ++safety;
+            const auto order = playOrder(static_cast<int>(active.size()), playback, seed, cycle, rk, prevWanderPos);
+            if (order.empty()) break;
+            prevWanderPos = order.back();
+            std::int64_t cursor = 0;
+            if (passStart < limit) {
+                lastCycle = cycle;
+            }
+            for (int pos : order) {
+                const int stepIndex = active[static_cast<std::size_t>(pos)];
+                const auto* step = stepPtrs[static_cast<std::size_t>(stepIndex)];
+                const int lengthTicks = stepRateTicksForCell(*step, rowRateTicks);
+                if (budget == 0) return {{}, -1, true};
+                --budget;
+                occs.push_back(TypedScheduledOccurrence{stepIndex, step, passStart + cursor, lengthTicks, cycle});
+                cursor += lengthTicks;
+            }
+            if (cursor <= 0) break;
+            passStart += cursor;
+            ++cycle;
+        }
+        perSegment.push_back(std::move(occs));
+    }
+
+    return {std::move(perSegment), hasExplicitLast ? jsRoundInt64(*rowState->lastCycle) : lastCycle, false};
+}
+
+double resolveDocBpmTyped(const schema::Document* doc, std::optional<double> overrideBpm = std::nullopt) noexcept {
+    if (overrideBpm.has_value()) {
+        return (std::isfinite(*overrideBpm) && *overrideBpm > 0.0) ? *overrideBpm : 120.0;
+    }
+    if (!doc) return 120.0;
+    double bpm = 120.0;
+    if (doc->tempo()) {
+        const auto& t = doc->tempo()->get();
+        bpm = t.has(schema::TimelineTempo::Field::Bpm) ? t.bpm : t.extras.value(u"bpm").toDouble(120.0);
+    } else if (!doc->extras.isEmpty()) {
+        bpm = doc->extras.value(u"tempo").toObject().value(u"bpm").toDouble(120.0);
+    }
+    return (std::isfinite(bpm) && bpm > 0.0) ? bpm : 120.0;
+}
+
+double resolveDocOffsetMsTyped(const schema::Document* doc) noexcept {
+    if (!doc) return 0.0;
+    double off = 0.0;
+    if (doc->tempo()) {
+        const auto& t = doc->tempo()->get();
+        off = t.has(schema::TimelineTempo::Field::OffsetMs) ? t.offsetMs : t.extras.value(u"offsetMs").toDouble(0.0);
+    } else if (!doc->extras.isEmpty()) {
+        off = doc->extras.value(u"tempo").toObject().value(u"offsetMs").toDouble(0.0);
+    }
+    return std::isfinite(off) ? off : 0.0;
+}
+
+std::optional<StepKey> resolveDocKeyTyped(const schema::Document* doc) {
+    if (!doc) return std::nullopt;
+    if (doc->tempo()) {
+        const auto& t = doc->tempo()->get();
+        if (t.key) return resolveStepKey(t.key->get());
+        if (!t.extras.isEmpty() && t.extras.value(u"key").isObject()) {
+            return resolveStepKey(t.extras.value(u"key"));
+        }
+    } else if (!doc->extras.isEmpty()) {
+        const auto k = doc->extras.value(u"tempo").toObject().value(u"key");
+        if (k.isObject()) return resolveStepKey(k);
+    }
+    return std::nullopt;
+}
+
+std::optional<double> activeLoopMsOfTyped(const schema::TimelineClip& clip) noexcept {
+    std::optional<double> lenOpt;
+    if (clip.loopLengthMs().has_value()) {
+        lenOpt = *clip.loopLengthMs();
+    } else if (!clip.extras.isEmpty() && clip.extras.value(u"loopLengthMs").isDouble()) {
+        lenOpt = clip.extras.value(u"loopLengthMs").toDouble();
+    }
+    if (!lenOpt.has_value()) return std::nullopt;
+    const double len = *lenOpt;
+    const double dur = clip.durationMsOr(0.0);
+    if (!std::isfinite(len) || len <= 0.0 || len >= dur) return std::nullopt;
+    return len;
+}
+
+double clipPatternPhaseTicks(const schema::TimelineClip& clip) noexcept {
+    if (clip.patternPhaseTicks().has_value()) return static_cast<double>(*clip.patternPhaseTicks());
+    if (!clip.extras.isEmpty()) return clip.extras.value(u"patternPhaseTicks").toDouble(0.0);
+    return 0.0;
+}
+
+double clipInPointMs(const schema::TimelineClip& clip) noexcept {
+    if (clip.inPointMs.has_value()) return *clip.inPointMs;
+    if (!clip.extras.isEmpty()) return clip.extras.value(u"inPointMs").toDouble(0.0);
+    return 0.0;
+}
+
+const schema::TimelineChord* chordAtTickTyped(const schema::List<schema::TimelineChord>& chords, double tick) {
+    for (const auto& c : chords) {
+        const double st = c.has(schema::TimelineChord::Field::StartTick)
+                              ? static_cast<double>(c.startTick)
+                              : c.extras.value(u"startTick").toDouble(0.0);
+        const double dur = c.has(schema::TimelineChord::Field::DurationTick)
+                               ? static_cast<double>(c.durationTick)
+                               : c.extras.value(u"durationTick").toDouble(0.0);
+        if (tick >= st && tick < st + dur) return &c;
+    }
+    return nullptr;
+}
+
+const ChordQualityDef* chordQualityDefOf(const schema::TimelineChord& chord) noexcept {
+    if (chord.has(schema::TimelineChord::Field::Quality)) {
+        const auto idx = static_cast<std::size_t>(chord.quality);
+        if (idx < kChordQualities.size()) return &kChordQualities[idx];
+    }
+    if (!chord.extras.isEmpty()) {
+        const auto qStr = chord.extras.value(u"quality").toString().toStdString();
+        return findChordQuality(qStr);
+    }
+    return nullptr;
+}
+
+struct TargetInfo {
+    QString kind;
+    int cc = -1;
+    QString deviceId;
+    QString param;
+};
+
+TargetInfo inspectStepAutoTarget(const schema::StepAutomationTarget& target) {
+    TargetInfo out;
+    std::visit(
+        Overloaded{
+            [&](const schema::StepAutomationTargetCc& t) {
+                out.kind = t.kindOr();
+                out.cc = t.has(schema::StepAutomationTargetCc::Field::Cc)
+                             ? static_cast<int>(t.cc)
+                             : (t.extras.isEmpty() ? -1 : t.extras.value(u"cc").toInt(-1));
+            },
+            [&](const schema::StepAutomationTargetPitchBend& t) { out.kind = t.kindOr(); },
+            [&](const schema::StepAutomationTargetChannelPressure& t) { out.kind = t.kindOr(); },
+            [&](const schema::StepAutomationTargetDevice& t) {
+                out.kind = t.kindOr();
+                out.deviceId = t.deviceIdOr();
+                out.param = t.paramOr();
+            },
+            [&](const QJsonValue& raw) {
+                const auto obj = raw.toObject();
+                out.kind = obj.value(u"kind").toString();
+                out.cc = obj.value(u"cc").toInt(-1);
+                out.deviceId = obj.value(u"deviceId").toString();
+                out.param = obj.value(u"param").toString();
+            },
+        },
+        target);
+    return out;
+}
+
+schema::AutomationTarget toTrackAutomationTarget(const schema::StepAutomationTarget& t) {
+    if (const auto* dev = std::get_if<schema::StepAutomationTargetDevice>(&t)) {
+        schema::AutomationTargetDevice out;
+        out.omittedFields_.set();
+        if (dev->has(schema::StepAutomationTargetDevice::Field::Kind)) {
+            out.kind = dev->kind;
+            out.setOmitted(schema::AutomationTargetDevice::Field::Kind, false);
+        }
+        if (dev->has(schema::StepAutomationTargetDevice::Field::DeviceId)) {
+            out.deviceId = dev->deviceId;
+            out.setOmitted(schema::AutomationTargetDevice::Field::DeviceId, false);
+        }
+        if (dev->has(schema::StepAutomationTargetDevice::Field::Param)) {
+            out.param = dev->param;
+            out.setOmitted(schema::AutomationTargetDevice::Field::Param, false);
+        }
+        out.extras = dev->extras;
+        return out;
+    }
+    if (const auto* raw = std::get_if<QJsonValue>(&t)) {
+        return *raw;
+    }
+    schema::AutomationTargetDevice fallback;
+    fallback.kind = QStringLiteral("device");
+    return fallback;
+}
+
+void sortTypedNotes(std::vector<schema::MidiNote>& vec) {
+    std::optional<QCollator> collator;
+    std::stable_sort(vec.begin(), vec.end(), [&collator](const schema::MidiNote& a, const schema::MidiNote& b) {
+        if (a.startTick != b.startTick) return a.startTick < b.startTick;
+        if (a.pitch != b.pitch) return a.pitch < b.pitch;
+        if (!collator) collator.emplace(QLocale(QLocale::English, QLocale::UnitedStates));
+        return collator->compare(a.id, b.id) < 0;
+    });
+}
+
+double expressionValueAtTyped(const schema::List<schema::MidiExpressionPoint>& points, double tick, double neutral) {
+    if (points.empty()) return neutral;
+    const auto ptTick = [](const schema::MidiExpressionPoint& p) {
+        return p.has(schema::MidiExpressionPoint::Field::Tick) ? static_cast<double>(p.tick)
+                                                               : p.extras.value(u"tick").toDouble(0.0);
+    };
+    const auto ptVal = [](const schema::MidiExpressionPoint& p) {
+        return p.has(schema::MidiExpressionPoint::Field::Value) ? p.value : p.extras.value(u"value").toDouble(0.0);
+    };
+    if (tick < ptTick(points[0])) return neutral;
+    const auto& last = points[points.size() - 1];
+    if (tick >= ptTick(last)) return ptVal(last);
+    for (std::size_t i = 1; i < points.size(); ++i) {
+        const auto& b = points[i];
+        const double bt = ptTick(b);
+        if (tick < bt) {
+            const auto& a = points[i - 1];
+            const double at = ptTick(a);
+            const double span = bt - at;
+            const double av = ptVal(a);
+            const double bv = ptVal(b);
+            return span <= 0.0 ? bv : av + ((bv - av) * (tick - at)) / span;
+        }
+    }
+    return ptVal(last);
+}
+
+void fitExpressionToDurationTyped(schema::MidiNote& note) {
+    if (!note.expression().has_value()) return;
+    const auto& expr = note.expression()->get();
+    const double dur = static_cast<double>(note.durationTick);
+    const auto trimChannel = [&](const std::optional<schema::List<schema::MidiExpressionPoint>>& chOpt,
+                                 double neutral, bool& changed) -> std::optional<schema::List<schema::MidiExpressionPoint>> {
+        if (!chOpt.has_value()) return std::nullopt;
+        const auto& pts = *chOpt;
+        bool allInside = true;
+        for (const auto& p : pts) {
+            if (static_cast<double>(p.tickOr()) > dur) {
+                allInside = false;
+                break;
+            }
+        }
+        if (allInside) return chOpt;
+        changed = true;
+        std::vector<schema::MidiExpressionPoint> kept;
+        kept.reserve(pts.size() + 1);
+        for (const auto& p : pts) {
+            if (static_cast<double>(p.tickOr()) <= dur) kept.push_back(p);
+        }
+        const double endVal = expressionValueAtTyped(pts, dur, neutral);
+        if (kept.empty() || static_cast<double>(kept.back().tickOr()) < dur) {
+            schema::MidiExpressionPoint endPt;
+            endPt.tick = static_cast<int64_t>(dur);
+            endPt.value = endVal;
+            kept.push_back(std::move(endPt));
+        }
+        return schema::List<schema::MidiExpressionPoint>(kept.begin(), kept.end());
+    };
+
+    bool changed = false;
+    auto nextPitch = trimChannel(expr.pitch, 0.0, changed);
+    auto nextVol = trimChannel(expr.volume, 1.0, changed);
+    auto nextPan = trimChannel(expr.pan, 0.0, changed);
+    auto nextBright = trimChannel(expr.brightness, 0.5, changed);
+    if (!changed) return;
+
+    schema::MidiNoteExpression nextExpr = expr;
+    nextExpr.pitch = std::move(nextPitch);
+    nextExpr.volume = std::move(nextVol);
+    nextExpr.pan = std::move(nextPan);
+    nextExpr.brightness = std::move(nextBright);
+    note.editCold([&](schema::MidiNoteCold& cold) {
+        cold.expression = schema::Box<schema::MidiNoteExpression>(std::move(nextExpr));
+    });
+}
+
+bool notesOverlapTyped(const schema::MidiNote& a, const schema::MidiNote& b) noexcept {
+    const std::int64_t a0 = a.startTick;
+    const std::int64_t a1 = a0 + a.durationTick;
+    const std::int64_t b0 = b.startTick;
+    const std::int64_t b1 = b0 + b.durationTick;
+    return a0 < b1 && b0 < a1;
+}
+
+std::optional<double> quantizeGridTicksOfClip(const schema::TimelineClip& clip, double& outStrength) noexcept {
+    if (clip.quantize().has_value()) {
+        const auto& q = clip.quantize()->get();
+        outStrength = q.has(schema::TimelineClipQuantize::Field::Strength)
+                          ? q.strength
+                          : q.extras.value(u"strength").toDouble(0.0);
+        if (!std::isfinite(outStrength) || outStrength <= 0.0) return std::nullopt;
+        if (q.has(schema::TimelineClipQuantize::Field::Grid)) {
+            switch (q.grid) {
+                case schema::TimelineClipQuantizeGrid::V_14: return static_cast<double>(kMidiPpq);
+                case schema::TimelineClipQuantizeGrid::V_18: return static_cast<double>(kMidiPpq) / 2.0;
+                case schema::TimelineClipQuantizeGrid::V_116: return static_cast<double>(kMidiPpq) / 4.0;
+                case schema::TimelineClipQuantizeGrid::V_132: return static_cast<double>(kMidiPpq) / 8.0;
+                case schema::TimelineClipQuantizeGrid::V_18T: return (static_cast<double>(kMidiPpq) / 2.0) * (2.0 / 3.0);
+                case schema::TimelineClipQuantizeGrid::V_116T: return (static_cast<double>(kMidiPpq) / 4.0) * (2.0 / 3.0);
+            }
+        }
+        return quantizeDivisionTicks(q.extras.value(u"grid").toString());
+    }
+    if (!clip.extras.isEmpty() && clip.extras.value(u"quantize").isObject()) {
+        const auto q = clip.extras.value(u"quantize").toObject();
+        outStrength = q.value(u"strength").toDouble(0.0);
+        if (!std::isfinite(outStrength) || outStrength <= 0.0) return std::nullopt;
+        return quantizeDivisionTicks(q.value(u"grid").toString());
+    }
+    outStrength = 0.0;
+    return std::nullopt;
+}
+
+double clipTransposeDouble(const schema::TimelineClip& clip) noexcept {
+    if (clip.transpose().has_value()) return static_cast<double>(*clip.transpose());
+    if (!clip.extras.isEmpty()) return clip.extras.value(u"transpose").toDouble(0.0);
+    return 0.0;
+}
+
+double clipVelocityOffsetDouble(const schema::TimelineClip& clip) noexcept {
+    if (clip.velocityOffset().has_value()) return static_cast<double>(*clip.velocityOffset());
+    if (!clip.extras.isEmpty()) return clip.extras.value(u"velocityOffset").toDouble(0.0);
+    return 0.0;
+}
+
+schema::List<schema::MidiNote> applyMidiRegionParamsToExpandedNotesTyped(const schema::List<schema::MidiNote>& rawNotes,
+                                                                         const schema::TimelineClip& clip, double bpm,
+                                                                         double gridOffsetMs) {
+    std::vector<schema::MidiNote> out(rawNotes.begin(), rawNotes.end());
+
+    double qStrength = 0.0;
+    if (const auto gridOpt = quantizeGridTicksOfClip(clip, qStrength)) {
+        const double grid = *gridOpt;
+        const double strength = std::clamp(qStrength / 100.0, 0.0, 1.0);
+        const double phase = msToTicks(gridOffsetMs - clip.startMsOr(0.0), bpm);
+        const std::int64_t from = 0;
+        const std::int64_t to = jsRoundInt64(msToTicks(clip.durationMsOr(0.0), bpm));
+
+        std::vector<schema::MidiNote> raw = out;
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            const double rawStart = static_cast<double>(raw[i].startTick);
+            const double k = jsRound((rawStart - phase) / grid);
+            const double startTarget = phase + k * grid;
+            const std::int64_t qStart =
+                std::max<std::int64_t>(0, jsRoundInt64(rawStart + (startTarget - rawStart) * strength));
+            const bool wasShown = raw[i].startTick >= from && raw[i].startTick < to;
+            const bool isShown = qStart >= from && qStart < to;
+            out[i].startTick = (wasShown && !isShown) ? raw[i].startTick : qStart;
+        }
+
+        std::unordered_map<std::int64_t, std::vector<std::size_t>> groups;
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            if (out[i].mutedOr(false)) continue;
+            const int ch = static_cast<int>(out[i].channelOr(0));
+            const int pitch = static_cast<int>(out[i].pitch);
+            groups[(static_cast<std::int64_t>(ch) << 8) | pitch].push_back(i);
+        }
+        std::vector<bool> dropped(out.size(), false);
+        for (auto& [_, idxs] : groups) {
+            if (idxs.size() < 2) continue;
+            std::stable_sort(idxs.begin(), idxs.end(),
+                             [&](std::size_t x, std::size_t y) { return out[x].startTick < out[y].startTick; });
+            for (std::size_t k = 0; k + 1 < idxs.size(); ++k) {
+                const std::size_t a = idxs[k];
+                const std::size_t b = idxs[k + 1];
+                if (!notesOverlapTyped(out[a], out[b]) || notesOverlapTyped(raw[a], raw[b])) continue;
+                const std::int64_t gap = out[b].startTick - out[a].startTick;
+                if (gap <= 0) {
+                    dropped[a] = true;
+                } else {
+                    out[a].durationTick = gap;
+                    fitExpressionToDurationTyped(out[a]);
+                }
+            }
+        }
+        std::vector<schema::MidiNote> filtered;
+        filtered.reserve(out.size());
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            if (!dropped[i]) filtered.push_back(std::move(out[i]));
+        }
+        out = std::move(filtered);
+    }
+
+    const int transpose = clampInt(clipTransposeDouble(clip), -127, 127);
+    if (transpose != 0) {
+        for (auto& n : out) {
+            n.pitch = std::clamp(static_cast<int>(n.pitch) + transpose, 0, 127);
+        }
+    }
+    const double velOffset = clipVelocityOffsetDouble(clip);
+    if (std::isfinite(velOffset) && velOffset != 0.0) {
+        for (auto& n : out) {
+            n.velocity = clampInt(static_cast<double>(n.velocity) + velOffset, 1, 127);
+        }
+    }
+
+    return schema::List<schema::MidiNote>(out.begin(), out.end());
+}
+
+std::optional<double> controllerValueAtTyped(const schema::MidiControllerLane& lane, double tick) {
+    const auto& points = lane.points;
+    if (points.empty()) return std::nullopt;
+    const auto ptTick = [](const schema::MidiControllerPoint& p) {
+        return p.has(schema::MidiControllerPoint::Field::Tick) ? static_cast<double>(p.tick)
+                                                               : p.extras.value(u"tick").toDouble(0.0);
+    };
+    const auto ptVal = [](const schema::MidiControllerPoint& p) {
+        return p.has(schema::MidiControllerPoint::Field::Value) ? static_cast<double>(p.value)
+                                                                : p.extras.value(u"value").toDouble(0.0);
+    };
+    if (tick < ptTick(points[0])) return std::nullopt;
+    const bool linear = lane.interpolationOr() != u"step";
+    std::size_t lo = 0;
+    std::size_t hi = points.size() - 1;
+    while (lo < hi) {
+        const std::size_t mid = (lo + hi + 1) >> 1;
+        if (ptTick(points[mid]) <= tick) lo = mid;
+        else hi = mid - 1;
+    }
+    const auto& a = points[lo];
+    const double aTick = ptTick(a);
+    const double aVal = ptVal(a);
+    if (!linear || lo + 1 >= points.size()) return aVal;
+    const auto& b = points[lo + 1];
+    const double bTick = ptTick(b);
+    const double bVal = ptVal(b);
+    if (bTick == aTick) return aVal;
+    return jsRound(aVal + ((bVal - aVal) * (tick - aTick)) / (bTick - aTick));
+}
+
+schema::List<schema::AutomationLane> deriveTrackAutomationImpl(const schema::TimelineTrack& track,
+                                                               const std::vector<const schema::TimelineClip*>& allClips,
+                                                               const schema::Document* doc) {
+    constexpr double kBoundaryEpsMs = 1e-3;
+    const double bpm = resolveDocBpmTyped(doc);
+    const QString trackId = track.idOr();
+
+    std::vector<const schema::TimelineClip*> patternClips;
+    for (const auto* c : allClips) {
+        if (c->trackIdOr() == trackId && c->pattern().has_value() && !c->mutedOr(false) && !c->hiddenOr(false)) {
+            patternClips.push_back(c);
+        }
+    }
+    std::stable_sort(patternClips.begin(), patternClips.end(),
+                     [](const schema::TimelineClip* a, const schema::TimelineClip* b) {
+                         return a->startMsOr(0.0) < b->startMsOr(0.0);
+                     });
+
+    std::vector<schema::AutomationLane> base;
+    if (track.automation.has_value()) {
+        base.assign(track.automation->begin(), track.automation->end());
+    }
+    if (patternClips.empty()) {
+        return schema::List<schema::AutomationLane>(base.begin(), base.end());
+    }
+
+    QHash<QString, std::size_t> byKey;
+    QHash<QString, schema::List<schema::AutomationLanePointsItem>> originalStored;
+    for (std::size_t i = 0; i < base.size(); ++i) {
+        QString kind;
+        QString deviceId;
+        QString param;
+        std::visit(
+            Overloaded{
+                [&](const schema::AutomationTargetDevice& d) {
+                    kind = d.kindOr();
+                    deviceId = d.deviceIdOr();
+                    param = d.paramOr();
+                },
+                [&](const QJsonValue& raw) {
+                    const auto obj = raw.toObject();
+                    kind = obj.value(u"kind").toString();
+                    deviceId = obj.value(u"deviceId").toString();
+                    param = obj.value(u"param").toString();
+                },
+                [](const auto&) {},
+            },
+            base[i].target);
+        if (kind == u"device") {
+            const QString key = deviceId + u':' + param;
+            byKey.insert(key, i);
+            if (!base[i].points.empty()) originalStored.insert(key, base[i].points);
+        }
+    }
+
+    // Build a fallback doc with `track` if `doc` has no tracks (matches JSON engine line 2093).
+    std::optional<schema::Document> fallbackDoc;
+    const schema::Document* expandDoc = doc;
+    if (!doc || doc->tracks.empty()) {
+        fallbackDoc = doc ? *doc : schema::Document{};
+        fallbackDoc->tracks = fallbackDoc->tracks.push_back(schema::Box<schema::TimelineTrack>(track));
+        expandDoc = &(*fallbackDoc);
+    }
+
+    for (const auto* clipPtr : patternClips) {
+        const auto& clip = *clipPtr;
+        const auto expandedOpt = expandPatternClip(clip, expandDoc);
+        if (!expandedOpt || expandedOpt->deviceAutomation.empty()) continue;
+        const double clipStart = clip.startMsOr(0.0);
+        const double clipEnd = clipStart + clip.durationMsOr(0.0);
+
+        for (const auto& derived : expandedOpt->deviceAutomation) {
+            if (derived.points.empty()) continue;
+            const auto tInfo = inspectStepAutoTarget(derived.target);
+            const QString key = tInfo.deviceId + u':' + tInfo.param;
+            const bool isLatch = (derived.automationMode == u"latch");
+
+            std::vector<schema::AutomationLanePointsItem> clipPoints;
+            clipPoints.reserve(derived.points.size());
+            for (std::size_t idx = 0; idx < derived.points.size(); ++idx) {
+                const auto& p = derived.points[idx];
+                schema::AutomationLanePointsItem pt;
+                pt.timeMs = clipStart + ticksToMs(static_cast<double>(p.tick), bpm);
+                pt.value = p.value;
+                if (idx > 0 && isLatch) pt.easing = QStringLiteral("hold");
+                clipPoints.push_back(std::move(pt));
+            }
+
+            if (const auto it = byKey.constFind(key); it == byKey.constEnd()) {
+                schema::AutomationLane created;
+                created.id = QStringLiteral("pattern-auto:%1:%2").arg(clip.idOr(), derived.rowId);
+                created.target = toTrackAutomationTarget(derived.target);
+                created.points = schema::List<schema::AutomationLanePointsItem>(clipPoints.begin(), clipPoints.end());
+                created.enabled = true;
+                byKey.insert(key, base.size());
+                base.push_back(std::move(created));
+            } else {
+                auto& existing = base[it.value()];
+                const auto& existingPts = existing.points;
+                const double entryTime = clipPoints.front().timeMs;
+
+                std::vector<schema::AutomationLanePointsItem> combined;
+                combined.reserve(existingPts.size() + clipPoints.size() + 2);
+                double lastBeforeTime = 0.0;
+                bool hasLastBefore = false;
+                for (const auto& p : existingPts) {
+                    const double t = p.timeMsOr(0.0);
+                    if (t < entryTime) {
+                        combined.push_back(p);
+                        lastBeforeTime = t;
+                        hasLastBefore = true;
+                    }
+                }
+                if (!existingPts.empty() && entryTime > 0.0) {
+                    const double preTime = std::max(0.0, entryTime - kBoundaryEpsMs);
+                    if (!hasLastBefore || lastBeforeTime < preTime - 1e-6) {
+                        schema::AutomationLanePointsItem prePt;
+                        prePt.timeMs = preTime;
+                        prePt.value = nt::automation::automationValueAt(existingPts, preTime);
+                        combined.push_back(std::move(prePt));
+                    }
+                    clipPoints.front().easing = QStringLiteral("hold");
+                }
+                for (const auto& pt : clipPoints) combined.push_back(pt);
+
+                if (const auto origIt = originalStored.constFind(key);
+                    origIt != originalStored.constEnd() && !origIt->empty()) {
+                    const double lastClipTime = clipPoints.back().timeMs;
+                    if (clipEnd > lastClipTime) {
+                        schema::AutomationLanePointsItem endPt;
+                        endPt.timeMs = clipEnd;
+                        endPt.value = nt::automation::automationValueAt(*origIt, clipEnd);
+                        endPt.easing = QStringLiteral("hold");
+                        combined.push_back(std::move(endPt));
+                    }
+                }
+                for (const auto& p : existingPts) {
+                    if (p.timeMsOr(0.0) > clipEnd) combined.push_back(p);
+                }
+
+                std::stable_sort(combined.begin(), combined.end(),
+                                 [](const schema::AutomationLanePointsItem& a, const schema::AutomationLanePointsItem& b) {
+                                     return a.timeMsOr(0.0) < b.timeMsOr(0.0);
+                                 });
+                existing = existing.withPoints(
+                    schema::List<schema::AutomationLanePointsItem>(combined.begin(), combined.end()));
+            }
+        }
+    }
+
+    return schema::List<schema::AutomationLane>(base.begin(), base.end());
+}
+
+}  // namespace
+
+std::vector<RowScheduleEntry> rowSchedule(const schema::StepRow& row, std::uint32_t seed, std::uint32_t cycle) {
+    const int nSteps = static_cast<int>(row.steps.size());
+    std::vector<const schema::StepCell*> stepPtrs;
+    stepPtrs.reserve(static_cast<std::size_t>(nSteps));
+    for (const auto& st : row.steps) stepPtrs.push_back(&st);
+
+    const int start = rowLoopStart(row, nSteps);
+    const int end = rowLoopEnd(row, start, nSteps);
+    std::vector<int> active;
+    active.reserve(static_cast<std::size_t>(std::max(0, end - start)));
+    for (int i = start; i < end; ++i) {
+        const auto& st = *stepPtrs[static_cast<std::size_t>(i)];
+        if (!stepBool(st.skip, st.extras, "skip"_L1, false)) active.push_back(i);
+    }
+    if (active.empty()) return {};
+    const auto rowIdUtf8 = row.idOr().toUtf8();
+    const std::string playback = resolveRowPlayback(row);
+    const int rowRateTicks = resolveRowRateTicks(row);
+    const auto order =
+        playOrder(static_cast<int>(active.size()), playback, seed, cycle,
+                  rowKeyHash(std::string_view(rowIdUtf8.constData(), static_cast<std::size_t>(rowIdUtf8.size()))));
+    std::vector<RowScheduleEntry> out;
+    out.reserve(order.size());
+    std::int64_t cursor = 0;
+    for (int pos : order) {
+        const int stepIndex = active[static_cast<std::size_t>(pos)];
+        const int len = stepRateTicksForCell(*stepPtrs[static_cast<std::size_t>(stepIndex)], rowRateTicks);
+        out.push_back(RowScheduleEntry{stepIndex, cursor, len});
+        cursor += len;
+    }
+    return out;
+}
+
+std::int64_t patternMusicalLengthTicks(const schema::StepPattern& pattern, std::int64_t barTicks) {
+    const auto cap =
+        static_cast<std::uint64_t>(std::max<std::int64_t>(1, jsRoundInt64(64.0 * static_cast<double>(barTicks))));
+    const std::uint32_t seed = readPatternSeed(pattern);
+    std::uint64_t acc = 0;
+    for (const auto& row : pattern.rows) {
+        if (resolveRowPlayback(row) == "random") continue;
+        const auto sched = rowSchedule(row, seed, 0u);
+        std::uint64_t cycleLen = 0;
+        for (const auto& e : sched) cycleLen += static_cast<std::uint64_t>(std::max(0, e.lengthTicks));
+        if (cycleLen == 0) continue;
+        if (acc == 0) {
+            acc = cycleLen;
+        } else {
+            const std::uint64_t g = std::gcd(acc, cycleLen);
+            const std::uint64_t q = acc / g;
+            if (q >= cap || cycleLen >= cap || q > cap / cycleLen) return static_cast<std::int64_t>(cap);
+            acc = q * cycleLen;
+        }
+        if (acc >= cap) return static_cast<std::int64_t>(cap);
+    }
+    if (acc == 0) {
+        const int rawLen = pattern.has(schema::StepPattern::Field::LengthSteps)
+                               ? static_cast<int>(pattern.lengthSteps)
+                               : pattern.extras.value(u"lengthSteps").toInt(16);
+        const std::uint64_t lenSteps = static_cast<std::uint64_t>(std::max(1, rawLen));
+        const int rateTicks = pattern.has(schema::StepPattern::Field::StepRate)
+                                  ? stepRateTicksEnum(pattern.stepRate)
+                                  : stepRateTicksOrDefault(pattern.extras.value(u"stepRate").toString(QStringLiteral("1/16")));
+        return static_cast<std::int64_t>(std::min(cap, lenSteps * static_cast<std::uint64_t>(rateTicks)));
+    }
+    return static_cast<std::int64_t>(acc);
+}
+
+StepKey resolveStepKey(const schema::StepKey& key) {
+    const std::string mode = key.has(schema::StepKey::Field::Mode)
+                                 ? (key.mode == schema::StepKeyMode::Minor ? "minor" : "major")
+                                 : key.extras.value(u"mode").toString(QStringLiteral("major")).toStdString();
+    if (key.has(schema::StepKey::Field::Tonic)) {
+        return StepKey{floorMod(static_cast<int>(std::fmod(jsRound(static_cast<double>(key.tonic)), 12.0)), 12), mode};
+    }
+    if (!key.extras.isEmpty()) {
+        const auto tv = key.extras.value(u"tonic");
+        if (tv.isDouble()) {
+            return StepKey{floorMod(static_cast<int>(std::fmod(jsRound(tv.toDouble()), 12.0)), 12), mode};
+        }
+        if (tv.isString()) {
+            return StepKey{tonicToPc(tv.toString()).value_or(0), mode};
+        }
+    }
+    return StepKey{0, mode};
+}
+
+StepKey resolveStepKey(const schema::MusicKey& key) {
+    const std::string mode = key.has(schema::MusicKey::Field::Mode)
+                                 ? (key.mode == schema::MusicKeyMode::Minor ? "minor" : "major")
+                                 : key.extras.value(u"mode").toString(QStringLiteral("major")).toStdString();
+    if (key.has(schema::MusicKey::Field::Tonic)) {
+        return StepKey{tonicToPc(schema::toJsonString(key.tonic)).value_or(0), mode};
+    }
+    if (!key.extras.isEmpty()) {
+        const auto tv = key.extras.value(u"tonic");
+        if (tv.isDouble()) {
+            return StepKey{floorMod(static_cast<int>(std::fmod(jsRound(tv.toDouble()), 12.0)), 12), mode};
+        }
+        if (tv.isString()) {
+            return StepKey{tonicToPc(tv.toString()).value_or(0), mode};
+        }
+    }
+    return StepKey{0, mode};
+}
+
+int kitPadPitch(int pad, const schema::MidiInstrument* instrument, const QJsonObject* rawInstrument) {
+    if (instrument) {
+        return std::visit(
+            Overloaded{
+                [pad](const schema::MidiInstrumentDrum& drum) {
+                    const double base = drum.has(schema::MidiInstrumentDrum::Field::BaseNote)
+                                            ? static_cast<double>(drum.baseNote)
+                                            : drum.extras.value(u"baseNote").toDouble(36.0);
+                    return clampInt(base + static_cast<double>(pad), 0, 127);
+                },
+                [pad](const schema::SamplerMidiInstrument& sampler) {
+                    if (pad >= 0 && static_cast<std::size_t>(pad) < sampler.zones.size()) {
+                        const auto& z = sampler.zones[static_cast<std::size_t>(pad)];
+                        const int root = z.has(schema::SamplerZone::Field::RootNote)
+                                             ? static_cast<int>(z.rootNote)
+                                             : z.extras.value(u"rootNote").toInt(60);
+                        return std::clamp(root, 0, 127);
+                    }
+                    return clampInt(36.0 + static_cast<double>(pad), 0, 127);
+                },
+                [pad](const QJsonValue& raw) { return kitPadPitchRaw(pad, raw.toObject()); },
+                [pad](const auto&) { return clampInt(36.0 + static_cast<double>(pad), 0, 127); },
+            },
+            *instrument);
+    }
+    if (rawInstrument && !rawInstrument->isEmpty()) {
+        return kitPadPitchRaw(pad, *rawInstrument);
+    }
+    return clampInt(36.0 + static_cast<double>(pad), 0, 127);
+}
+
+int kitStepPitchBend(int padPitch, const schema::StepCell& step) noexcept {
+    const int baseOctave = static_cast<int>(std::floor(static_cast<double>(padPitch) / 12.0)) - 2;
+    const auto oct = stepDoubleMaybe(step.octave, step.extras, "octave"_L1);
+    const double octShift = oct.has_value() ? (*oct - baseOctave) * 12.0 : 0.0;
+    const double note = stepDouble(step.note, step.extras, "note"_L1, 0.0);
+    return clampInt(note + octShift, -48, 48);
+}
+
+std::optional<int> stepPitch(const schema::StepRow& row, const schema::StepCell& step, const StepPitchContext& ctx) {
+    // Fast classification of assignment.
+    enum class Kind { Note, Kit, Degree, Automation };
+    Kind kind = Kind::Note;
+    int kitPad = 0;
+    double assignPitch = 60.0;
+    double assignOctave = 3.0;
+    std::string assignDegree;
+
+    std::visit(
+        Overloaded{
+            [&](const schema::StepRowAssignmentAutomation&) { kind = Kind::Automation; },
+            [&](const schema::StepRowAssignmentKit& k) {
+                kind = Kind::Kit;
+                kitPad = k.has(schema::StepRowAssignmentKit::Field::Pad)
+                             ? static_cast<int>(k.pad)
+                             : k.extras.value(u"pad").toInt(0);
+            },
+            [&](const schema::StepRowAssignmentDegree& d) {
+                kind = Kind::Degree;
+                assignDegree = d.has(schema::StepRowAssignmentDegree::Field::Degree)
+                                   ? std::string(degreeView(d.degree))
+                                   : d.extras.value(u"degree").toString().toStdString();
+                assignOctave = d.has(schema::StepRowAssignmentDegree::Field::Octave)
+                                   ? static_cast<double>(d.octave)
+                                   : d.extras.value(u"octave").toDouble(3.0);
+            },
+            [&](const schema::StepRowAssignmentNote& n) {
+                kind = Kind::Note;
+                assignPitch = n.has(schema::StepRowAssignmentNote::Field::Pitch)
+                                  ? static_cast<double>(n.pitch)
+                                  : n.extras.value(u"pitch").toDouble(60.0);
+            },
+            [&](const schema::StepRowAssignmentMelodic& m) {
+                kind = Kind::Note;
+                assignPitch = m.has(schema::StepRowAssignmentMelodic::Field::Pitch)
+                                  ? static_cast<double>(m.pitch)
+                                  : m.extras.value(u"pitch").toDouble(60.0);
+            },
+            [&](const QJsonValue& raw) {
+                const auto obj = raw.toObject();
+                const auto t = obj.value(u"type").toString();
+                if (t == u"automation") {
+                    kind = Kind::Automation;
+                } else if (t == u"kit") {
+                    kind = Kind::Kit;
+                    kitPad = obj.value(u"pad").toInt(0);
+                } else if (t == u"degree") {
+                    kind = Kind::Degree;
+                    assignDegree = obj.value(u"degree").toString().toStdString();
+                    assignOctave = obj.value(u"octave").toDouble(3.0);
+                } else {
+                    kind = Kind::Note;
+                    assignPitch = obj.value(u"pitch").toDouble(60.0);
+                }
+            },
+        },
+        row.assignment);
+
+    if (kind == Kind::Automation) return std::nullopt;
+    if (kind == Kind::Kit) return kitPadPitch(kitPad, ctx.instrument, ctx.rawInstrument);
+
+    const bool hasPattern = (ctx.pattern != nullptr);
+    QString pitchSource;
+    StepKey patternKey{0, "major"};
+    if (hasPattern) {
+        const auto& pat = *ctx.pattern;
+        pitchSource = pat.has(schema::StepPattern::Field::PitchSource)
+                          ? schema::toJsonString(pat.pitchSource)
+                          : pat.extras.value(u"pitchSource").toString();
+        if (pat.key) {
+            patternKey = resolveStepKey(pat.key->get());
+        } else if (!pat.extras.isEmpty() && pat.extras.contains(u"key")) {
+            patternKey = resolveStepKey(pat.extras.value(u"key"));
+        }
+    }
+    const StepKey projectKey = ctx.key.value_or(patternKey);
+    const StepKey& activeKey = (pitchSource == u"key") ? projectKey : patternKey;
+
+    const auto stepOctave = stepDoubleMaybe(step.octave, step.extras, "octave"_L1);
+    const double stepNote = stepDouble(step.note, step.extras, "note"_L1, 0.0);
+
+    double pitch = 0.0;
+    if (kind == Kind::Degree) {
+        if (hasPattern && pitchSource != u"chords") return std::nullopt;
+        if (!ctx.chords) return std::nullopt;
+        const auto* chord = chordAtTickTyped(*ctx.chords, ctx.docTick);
+        if (!chord) return std::nullopt;
+        const auto* qDef = chordQualityDefOf(*chord);
+        if (!qDef) return std::nullopt;
+        const int root = chord->has(schema::TimelineChord::Field::Root)
+                             ? static_cast<int>(chord->root)
+                             : chord->extras.value(u"root").toInt(0);
+        const int keyMask = scaleMask(activeKey.tonic, activeKey.mode);
+        const int semi = degreeSemitones(assignDegree, root, *qDef, keyMask);
+        const double octave = stepOctave.value_or(assignOctave);
+        pitch = static_cast<double>((octave + 2.0) * 12.0 + root + semi) + stepNote;
+    } else {
+        const double pc = std::fmod(std::fmod(assignPitch, 12.0) + 12.0, 12.0);
+        const double base = stepOctave.has_value() ? (*stepOctave + 2.0) * 12.0 + pc : assignPitch;
+        pitch = base + stepNote;
+        if (hasPattern) {
+            const auto& pat = *ctx.pattern;
+            const bool noTranspose = pat.has(schema::StepPattern::Field::NoTranspose)
+                                         ? pat.noTranspose
+                                         : (!pat.extras.isEmpty() && pat.extras.value(u"noTranspose").toBool(false));
+            if (pitchSource == u"key" && !noTranspose) {
+                pitch += static_cast<double>(shortestTonicDelta(patternKey.tonic, projectKey.tonic));
+            }
+            const bool scaleQuant = pat.has(schema::StepPattern::Field::ScaleQuantize)
+                                        ? pat.scaleQuantize
+                                        : (!pat.extras.isEmpty() && pat.extras.value(u"scaleQuantize").toBool(false));
+            if (scaleQuant) {
+                const std::string patScale =
+                    pat.has(schema::StepPattern::Field::Scale)
+                        ? std::string(scaleIdView(pat.scale))
+                        : pat.extras.value(u"scale").toString(QStringLiteral("chromatic")).toStdString();
+                const std::string scaleId =
+                    (patScale != "chromatic") ? patScale : (pitchSource == u"key" ? activeKey.mode : std::string("chromatic"));
+                if (scaleId != "chromatic") {
+                    const auto table = scaleRemap(scaleMask(activeKey.tonic, scaleId), 0);
+                    pitch = static_cast<double>(remapNote(table, clampInt(pitch, 0, 127)));
+                }
+            }
+        }
+    }
+
+    return clampInt(pitch, 0, 127);
+}
+
+QHash<QString, RowCycleState> parsePatternRowCycles(const QJsonValue& value) {
+    QHash<QString, RowCycleState> out;
+    if (!value.isObject()) return out;
+    const auto obj = value.toObject();
+    for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
+        if (!it.value().isObject()) continue;
+        const auto s = it.value().toObject();
+        RowCycleState st;
+        st.cycleOffset = s.value(u"cycleOffset").toDouble(0.0);
+        if (s.value(u"lastCycle").isDouble()) st.lastCycle = s.value(u"lastCycle").toDouble();
+        if (s.value(u"wanderPos").isDouble()) st.wanderPos = s.value(u"wanderPos").toDouble();
+        out.insert(it.key(), st);
+    }
+    return out;
+}
+
+ExpandPatternResult expandPattern(const schema::StepPattern& pattern, const ExpandPatternContext& ctx) {
+    const auto resourceError = [](const QString& message) {
+        ExpandPatternResult err;
+        err.error = message;
+        return err;
+    };
+    if (ctx.loopLengthTicks && *ctx.loopLengthTicks > 0 &&
+        std::ceil(std::max(0.0, ctx.clipLengthTicks) / std::max(1.0, jsRound(*ctx.loopLengthTicks))) > 16384) {
+        return resourceError(QStringLiteral("Pattern expansion exceeds 16384 loop segments."));
+    }
+    for (const auto& row : pattern.rows) {
+        if (row.steps.size() > 1 && resolveRowPlayback(row) == "wander") {
+            const auto it = ctx.rowCycles.constFind(row.idOr());
+            if (it != ctx.rowCycles.constEnd() && it->cycleOffset > 16384.0 && !it->wanderPos.has_value()) {
+                return resourceError(QStringLiteral("Wander replay exceeds the work budget. Supply wanderPos."));
+            }
+        }
+    }
+
+    std::size_t occurrenceBudget = 262144;
+    const auto segments = buildSegments(ctx.clipLengthTicks, ctx.loopLengthTicks, ctx.patternPhaseTicks);
+    if (segments.empty() || pattern.rows.empty()) {
+        return {};
+    }
+
+    bool hasSolo = false;
+    for (const auto& row : pattern.rows) {
+        if (rowSolo(row)) {
+            hasSolo = true;
+            break;
+        }
+    }
+
+    const std::uint32_t seed = readPatternSeed(pattern);
+    const double patMidiChannel = pattern.has(schema::StepPattern::Field::MidiChannel)
+                                      ? static_cast<double>(pattern.midiChannel)
+                                      : pattern.extras.value(u"midiChannel").toDouble(1.0);
+    const double patSwing = pattern.has(schema::StepPattern::Field::Swing)
+                                ? static_cast<double>(pattern.swing)
+                                : pattern.extras.value(u"swing").toDouble(0.0);
+    const std::string patSwingDiv =
+        pattern.has(schema::StepPattern::Field::SwingDivision)
+            ? (pattern.swingDivision == schema::StepSwingDivision::V_18 ? "1/8" : "1/16")
+            : pattern.extras.value(u"swingDivision").toString(QStringLiteral("1/16")).toStdString();
+    const bool patLegato = pattern.has(schema::StepPattern::Field::Legato)
+                               ? pattern.legato
+                               : (!pattern.extras.isEmpty() && pattern.extras.value(u"legato").toBool(false));
+
+    std::vector<schema::MidiNote> notesVec;
+    struct PendingLane {
+        schema::MidiControllerLane lane;
+        std::vector<schema::MidiControllerPoint> points;
+    };
+    std::vector<PendingLane> controllerLanes;
+    QHash<QString, std::size_t> controllerIndex;
+    std::vector<DerivedDeviceAutomation> deviceAutomation;
+
+    StepPitchContext pitchCtx;
+    pitchCtx.pattern = &pattern;
+    pitchCtx.chords = ctx.chords;
+    pitchCtx.key = ctx.key;
+    pitchCtx.instrument = ctx.instrument;
+    pitchCtx.rawInstrument = ctx.rawInstrument;
+
+    std::vector<const schema::StepCell*> stepPtrs;
+    std::vector<const TypedScheduledOccurrence*> chain;
+
+    for (const auto& row : pattern.rows) {
+        if (rowMute(row) || (hasSolo && !rowSolo(row))) continue;
+
+        stepPtrs.clear();
+        stepPtrs.reserve(row.steps.size());
+        for (const auto& st : row.steps) stepPtrs.push_back(&st);
+
+        const QString rowId = row.idOr();
+        const auto rowIdUtf8 = rowId.toUtf8();
+        const std::uint32_t rowKey =
+            rowKeyHash(std::string_view(rowIdUtf8.constData(), static_cast<std::size_t>(rowIdUtf8.size())));
+        const auto rowStateIt = ctx.rowCycles.constFind(rowId);
+        const RowCycleState* rowState = (rowStateIt != ctx.rowCycles.constEnd()) ? &(*rowStateIt) : nullptr;
+
+        const auto occurrences = rowSegmentOccurrencesTyped(row, stepPtrs, seed, segments, rowState, occurrenceBudget);
+        if (occurrences.exceededBudget) {
+            return resourceError(QStringLiteral("Pattern expansion exceeds 262144 scheduled steps."));
+        }
+        const auto& perSegment = occurrences.perSegment;
+        const auto lastCycle = occurrences.lastCycle;
+
+        // Check if automation row.
+        const schema::StepAutomationTarget* autoTarget = nullptr;
+        schema::StepAutomationTarget fallbackTarget;
+        bool isAutomation = false;
+        bool isKit = false;
+        if (const auto* au = std::get_if<schema::StepRowAssignmentAutomation>(&row.assignment)) {
+            isAutomation = true;
+            if (au->has(schema::StepRowAssignmentAutomation::Field::Target)) {
+                autoTarget = &au->target;
+            } else {
+                fallbackTarget = schema::fromJson_StepAutomationTarget(au->extras.value(u"target"));
+                autoTarget = &fallbackTarget;
+            }
+        } else if (std::holds_alternative<schema::StepRowAssignmentKit>(row.assignment)) {
+            isKit = true;
+        } else if (const auto* raw = std::get_if<QJsonValue>(&row.assignment)) {
+            const auto obj = raw->toObject();
+            const auto t = obj.value(u"type").toString();
+            if (t == u"automation") {
+                isAutomation = true;
+                fallbackTarget = schema::fromJson_StepAutomationTarget(obj.value(u"target"));
+                autoTarget = &fallbackTarget;
+            } else if (t == u"kit") {
+                isKit = true;
+            }
+        }
+
+        if (isAutomation) {
+            const auto tInfo = inspectStepAutoTarget(*autoTarget);
+            const double defaultVal = (tInfo.kind == u"cc" && tInfo.cc == 10) ? 64.0 : 0.0;
+            const double rCh = rowMidiChannelMaybe(row).value_or(0.0);
+            const double effectiveCh = (rCh != 0.0) ? rCh : (patMidiChannel != 0.0 ? patMidiChannel : 1.0);
+            const double rowChannel = std::clamp(effectiveCh - 1.0, 0.0, 15.0);
+            const QString autoMode = resolveRowAutomationMode(row);
+
+            struct AutoPt {
+                QString id;
+                std::int64_t tick = 0;
+                double value = 0.0;
+            };
+            std::vector<AutoPt> pts;
+            for (std::size_t sIdx = 0; sIdx < segments.size(); ++sIdx) {
+                const auto& seg = segments[sIdx];
+                for (const auto& occ : perSegment[sIdx]) {
+                    const auto& step = *occ.step;
+                    if (!stepBool(step.on, step.extras, "on"_L1, false)) continue;
+                    if (!conditionPassesTyped(step, occ.cycle, lastCycle)) continue;
+                    const double chance = stepDouble(step.chance, step.extras, "chance"_L1, 100.0);
+                    if (chance <= 0.0) continue;
+                    if (chance < 100.0 &&
+                        stepHash(seed, rowKey, static_cast<std::uint32_t>(occ.stepIndex),
+                                 static_cast<std::uint32_t>(occ.cycle)) *
+                                100.0 >=
+                            chance) {
+                        continue;
+                    }
+                    const std::int64_t swung = occ.rawStartTick + swingDelay(occ.rawStartTick, patSwingDiv, patSwing);
+                    const std::int64_t offsetTicks = jsRoundInt64(
+                        (stepDouble(step.offset, step.extras, "offset"_L1, 0.0) / 100.0) * static_cast<double>(occ.lengthTicks));
+                    std::int64_t rawTick = swung + offsetTicks;
+                    if (seg.phase == 0 && rawTick < 0) rawTick = 0;
+                    if (rawTick < seg.phase || rawTick >= seg.phase + seg.segLen) continue;
+                    const std::int64_t tick = seg.segStart + (rawTick - seg.phase);
+                    const double val = stepValueMaybe(step).value_or(defaultVal);
+                    pts.push_back(AutoPt{
+                        QStringLiteral("pa:%1:%2:%3:%4").arg(rowId).arg(seg.segIdx).arg(occ.cycle).arg(occ.stepIndex),
+                        tick, val == 0.0 ? 0.0 : val});
+                }
+            }
+            if (pts.empty()) continue;
+            std::stable_sort(pts.begin(), pts.end(), [](const AutoPt& a, const AutoPt& b) { return a.tick < b.tick; });
+            std::vector<AutoPt> deduped;
+            deduped.reserve(pts.size());
+            for (const auto& pt : pts) {
+                if (!deduped.empty() && deduped.back().tick == pt.tick) deduped.back() = pt;
+                else deduped.push_back(pt);
+            }
+
+            if (tInfo.kind == u"device") {
+                DerivedDeviceAutomation da;
+                da.rowId = rowId;
+                da.target = *autoTarget;
+                da.automationMode = autoMode;
+                da.points.reserve(deduped.size());
+                for (const auto& pt : deduped) {
+                    da.points.push_back(DeviceAutomationPoint{pt.tick, pt.value});
+                }
+                deviceAutomation.push_back(std::move(da));
+            } else {
+                const auto [lo, hi] = controllerValueRange(tInfo.kind);
+                const int ccNum = (tInfo.kind == u"cc" && tInfo.cc >= 0) ? tInfo.cc : 0;
+                const QString key = QStringLiteral("%1|%2|%3")
+                                        .arg(tInfo.kind,
+                                             tInfo.kind == u"cc" ? QString::number(ccNum) : QString{},
+                                             QString::number(rowChannel));
+                if (const auto it = controllerIndex.constFind(key); it != controllerIndex.constEnd()) {
+                    auto& pl = controllerLanes[it.value()];
+                    pl.points.reserve(pl.points.size() + deduped.size());
+                    for (const auto& pt : deduped) {
+                        schema::MidiControllerPoint cp;
+                        cp.id = pt.id;
+                        cp.tick = pt.tick;
+                        cp.value = clampInt(pt.value, lo, hi);
+                        pl.points.push_back(std::move(cp));
+                    }
+                    std::stable_sort(pl.points.begin(), pl.points.end(),
+                                     [](const schema::MidiControllerPoint& a, const schema::MidiControllerPoint& b) {
+                                         return a.tick < b.tick;
+                                     });
+                } else {
+                    PendingLane pl;
+                    pl.lane.id = QStringLiteral("p:%1").arg(rowId);
+                    if (const auto kEnum = schema::fromJsonString_MidiControllerKind(tInfo.kind)) {
+                        pl.lane.kind = *kEnum;
+                    } else {
+                        pl.lane.setOmitted(schema::MidiControllerLane::Field::Kind, true);
+                        pl.lane.extras.insert(QStringLiteral("kind"), tInfo.kind);
+                    }
+                    if (rowChannel == std::floor(rowChannel)) {
+                        pl.lane.channel = static_cast<int64_t>(rowChannel);
+                    } else {
+                        pl.lane.extras.insert(QStringLiteral("channel"), rowChannel);
+                    }
+                    pl.lane.interpolation = (autoMode == u"slide") ? schema::MidiControllerLaneInterpolation::Linear
+                                                                   : schema::MidiControllerLaneInterpolation::Step;
+                    if (tInfo.kind == u"cc") pl.lane.cc = ccNum;
+                    pl.points.reserve(deduped.size());
+                    for (const auto& pt : deduped) {
+                        schema::MidiControllerPoint cp;
+                        cp.id = pt.id;
+                        cp.tick = pt.tick;
+                        cp.value = clampInt(pt.value, lo, hi);
+                        pl.points.push_back(std::move(cp));
+                    }
+                    controllerIndex.insert(key, controllerLanes.size());
+                    controllerLanes.push_back(std::move(pl));
+                }
+            }
+            continue;
+        }
+
+        const auto rowChOpt = rowMidiChannelMaybe(row);
+
+        // Note, melodic, kit or degree row.
+        for (std::size_t sIdx = 0; sIdx < segments.size(); ++sIdx) {
+            const auto& seg = segments[sIdx];
+            const auto& occs = perSegment[sIdx];
+            for (std::size_t i = 0; i < occs.size(); ++i) {
+                const auto& occ = occs[i];
+                const auto& step = *occ.step;
+                if (stepBool(step.tie, step.extras, "tie"_L1, false)) continue;
+                if (!stepBool(step.on, step.extras, "on"_L1, false)) continue;
+                if (!conditionPassesTyped(step, occ.cycle, lastCycle)) continue;
+                const double chance = stepDouble(step.chance, step.extras, "chance"_L1, 100.0);
+                if (chance <= 0.0) continue;
+                if (chance < 100.0 &&
+                    stepHash(seed, rowKey, static_cast<std::uint32_t>(occ.stepIndex),
+                             static_cast<std::uint32_t>(occ.cycle)) *
+                            100.0 >=
+                        chance) {
+                    continue;
+                }
+
+                // Tie chain (SQ12).
+                chain.clear();
+                chain.push_back(&occ);
+                for (std::size_t j = i + 1; j < occs.size(); ++j) {
+                    const auto& next = occs[j];
+                    const auto& nStep = *next.step;
+                    if (!stepBool(nStep.tie, nStep.extras, "tie"_L1, false)) break;
+                    if (!conditionPassesTyped(nStep, next.cycle, lastCycle)) break;
+                    const double nextChance = stepDouble(nStep.chance, nStep.extras, "chance"_L1, 100.0);
+                    if (nextChance <= 0.0) break;
+                    if (nextChance < 100.0 &&
+                        stepHash(seed, rowKey, static_cast<std::uint32_t>(next.stepIndex),
+                                 static_cast<std::uint32_t>(next.cycle)) *
+                                100.0 >=
+                            nextChance) {
+                        break;
+                    }
+                    chain.push_back(&next);
+                }
+
+                const std::int64_t swung = occ.rawStartTick + swingDelay(occ.rawStartTick, patSwingDiv, patSwing);
+                const std::int64_t offsetTicks = jsRoundInt64(
+                    (stepDouble(step.offset, step.extras, "offset"_L1, 0.0) / 100.0) * static_cast<double>(occ.lengthTicks));
+                std::int64_t rawTick = swung + offsetTicks;
+                if (seg.phase == 0 && rawTick < 0) rawTick = 0;
+                if (rawTick < seg.phase || rawTick >= seg.phase + seg.segLen) continue;
+
+                const std::int64_t contentStart = seg.segStart + (rawTick - seg.phase);
+                pitchCtx.docTick = ctx.clipStartDocTick + static_cast<double>(contentStart);
+                const auto pitchOpt = stepPitch(row, step, pitchCtx);
+                if (!pitchOpt) continue;
+                const int pitch = *pitchOpt;
+
+                const auto& lastOcc = *chain.back();
+                const double lastGate = stepDouble(lastOcc.step->gate, lastOcc.step->extras, "gate"_L1, 100.0);
+                const int repeat = clampInt(stepDouble(step.repeat, step.extras, "repeat"_L1, 1.0), 1, 16);
+                const int velocity = clampInt(stepDouble(step.velocity, step.extras, "velocity"_L1, 100.0), 1, 127);
+                const auto stepChOpt = stepDoubleMaybe(step.midiChannel, step.extras, "midiChannel"_L1);
+                const double ch1 = stepChOpt.value_or(rowChOpt.value_or(patMidiChannel));
+                const int channel = clampInt(ch1 - 1.0, 0, 15);
+                const int kitBend = isKit ? kitStepPitchBend(pitch, step) : 0;
+
+                auto makeNote = [&](QString id, int vel, std::int64_t st, std::int64_t dur) {
+                    schema::MidiNote note;
+                    note.id = std::move(id);
+                    note.pitch = pitch;
+                    note.velocity = vel;
+                    note.startTick = st;
+                    note.durationTick = dur;
+                    note.editCold([&](schema::MidiNoteCold& cold) {
+                        cold.channel = channel;
+                        if (kitBend != 0) {
+                            schema::MidiExpressionPoint ep;
+                            ep.tick = 0;
+                            ep.value = static_cast<double>(kitBend);
+                            schema::MidiNoteExpression expr;
+                            expr.pitch = schema::List<schema::MidiExpressionPoint>{ep};
+                            cold.expression = schema::Box<schema::MidiNoteExpression>(std::move(expr));
+                        }
+                    });
+                    return note;
+                };
+
+                if (repeat == 1) {
+                    std::int64_t prefixTicks = 0;
+                    for (std::size_t c = 0; c + 1 < chain.size(); ++c) prefixTicks += chain[c]->lengthTicks;
+                    std::int64_t durationTick = std::max<std::int64_t>(
+                        1, prefixTicks + jsRoundInt64((static_cast<double>(lastOcc.lengthTicks) * lastGate) / 100.0));
+                    if (patLegato && lastGate == 100.0) durationTick += 1;
+                    const std::int64_t maxDur = seg.segEnd - contentStart;
+                    if (maxDur <= 0) continue;
+                    if (durationTick > maxDur) durationTick = maxDur;
+                    notesVec.push_back(makeNote(
+                        QStringLiteral("p:%1:%2:%3:%4:0").arg(rowId).arg(seg.segIdx).arg(occ.cycle).arg(occ.stepIndex),
+                        velocity, contentStart, durationTick));
+                } else {
+                    std::int64_t chainLen = 0;
+                    for (const auto* c : chain) chainLen += c->lengthTicks;
+                    const auto positions =
+                        repeatPositions(chainLen, repeat, stepDouble(step.distribution, step.extras, "distribution"_L1, 0.0));
+                    const auto velocities =
+                        repeatVelocities(velocity, repeat, stepDouble(step.velocityRamp, step.extras, "velocityRamp"_L1, 0.0),
+                                         stepDouble(step.velocityCurve, step.extras, "velocityCurve"_L1, 0.0));
+                    for (int k = 0; k < repeat; ++k) {
+                        const std::int64_t subStart = contentStart + positions[static_cast<std::size_t>(k)];
+                        if (subStart >= seg.segEnd) break;
+                        const std::int64_t nextPos =
+                            (k + 1 < repeat) ? positions[static_cast<std::size_t>(k) + 1] : chainLen;
+                        const std::int64_t subSpan =
+                            std::max<std::int64_t>(1, nextPos - positions[static_cast<std::size_t>(k)]);
+                        std::int64_t subDur =
+                            std::max<std::int64_t>(1, jsRoundInt64((static_cast<double>(subSpan) * lastGate) / 100.0));
+                        if (patLegato && lastGate == 100.0) subDur += 1;
+                        const std::int64_t maxDur = seg.segEnd - subStart;
+                        if (maxDur <= 0) continue;
+                        if (subDur > maxDur) subDur = maxDur;
+                        notesVec.push_back(makeNote(
+                            QStringLiteral("p:%1:%2:%3:%4:%5")
+                                .arg(rowId)
+                                .arg(seg.segIdx)
+                                .arg(occ.cycle)
+                                .arg(occ.stepIndex)
+                                .arg(k),
+                            velocities[static_cast<std::size_t>(k)], subStart, subDur));
+                    }
+                }
+            }
+        }
+    }
+
+    sortTypedNotes(notesVec);
+
+    std::vector<schema::MidiControllerLane> lanesOut;
+    lanesOut.reserve(controllerLanes.size());
+    for (auto& pl : controllerLanes) {
+        pl.lane.points = schema::List<schema::MidiControllerPoint>(pl.points.begin(), pl.points.end());
+        lanesOut.push_back(std::move(pl.lane));
+    }
+
+    ExpandPatternResult out;
+    out.notes = schema::List<schema::MidiNote>(notesVec.begin(), notesVec.end());
+    out.controllers = schema::List<schema::MidiControllerLane>(lanesOut.begin(), lanesOut.end());
+    out.deviceAutomation = std::move(deviceAutomation);
+    return out;
+}
+
+std::optional<ExpandPatternResult> expandPatternClip(const schema::TimelineClip& clip, const schema::Document* doc,
+                                                     std::optional<double> overrideBpm) {
+    if (!clip.pattern().has_value()) return std::nullopt;
+    const double bpm = resolveDocBpmTyped(doc, overrideBpm);
+    const double offsetMs = resolveDocOffsetMsTyped(doc);
+    const std::int64_t clipLengthTicks =
+        std::max<std::int64_t>(0, jsRoundInt64(msToTicks(clip.durationMsOr(0.0), bpm)));
+    const auto loopMs = activeLoopMsOfTyped(clip);
+    const std::int64_t inPointTicks = std::max<std::int64_t>(0, jsRoundInt64(msToTicks(clipInPointMs(clip), bpm)));
+    const std::int64_t patternPhaseTicks = jsRoundInt64(clipPatternPhaseTicks(clip)) + inPointTicks;
+    const std::int64_t clipStartDocTick = jsRoundInt64(msToTicks(clip.startMsOr(0.0) - offsetMs, bpm));
+
+    ExpandPatternContext ctx;
+    ctx.clipLengthTicks = static_cast<double>(clipLengthTicks);
+    ctx.patternPhaseTicks = static_cast<double>(patternPhaseTicks);
+    ctx.clipStartDocTick = static_cast<double>(clipStartDocTick);
+    if (loopMs.has_value()) {
+        ctx.loopLengthTicks = static_cast<double>(std::max<std::int64_t>(1, jsRoundInt64(msToTicks(*loopMs, bpm))));
+    }
+    if (clip.patternRowCycles().has_value()) {
+        ctx.rowCycles = parsePatternRowCycles(*clip.patternRowCycles());
+    } else if (!clip.extras.isEmpty() && clip.extras.value(u"patternRowCycles").isObject()) {
+        ctx.rowCycles = parsePatternRowCycles(clip.extras.value(u"patternRowCycles"));
+    }
+    ctx.key = resolveDocKeyTyped(doc);
+
+    const schema::List<schema::TimelineChord> emptyChords;
+    QJsonObject rawInstHolder;
+    if (doc) {
+        const QString trackId = clip.trackIdOr();
+        bool foundChordTrack = false;
+        for (const auto& box : doc->tracks) {
+            const auto& t = box.get();
+            if (t.idOr() == trackId) {
+                if (t.instrument) {
+                    ctx.instrument = &t.instrument->get();
+                } else if (!t.extras.isEmpty() && t.extras.value(u"instrument").isObject()) {
+                    rawInstHolder = t.extras.value(u"instrument").toObject();
+                    ctx.rawInstrument = &rawInstHolder;
+                }
+            }
+            if (t.typeOr() == u"chord" && !foundChordTrack) {
+                foundChordTrack = true;
+                ctx.chords = t.chords ? &(*t.chords) : &emptyChords;
+            }
+        }
+    }
+
+    return expandPattern(clip.pattern()->get(), ctx);
+}
+
+std::optional<ExpandPatternResult> expandPatternClipForPlayback(const schema::TimelineClip& clip,
+                                                                const schema::Document* doc,
+                                                                std::optional<double> overrideBpm) {
+    if (!clip.pattern().has_value()) return std::nullopt;
+    auto expanded = expandPatternClip(clip, doc, overrideBpm);
+    if (!expanded) return std::nullopt;
+    const double bpm = resolveDocBpmTyped(doc, overrideBpm);
+    const double offsetMs = resolveDocOffsetMsTyped(doc);
+
+    double qStrength = 0.0;
+    const bool hasQuantize = quantizeGridTicksOfClip(clip, qStrength).has_value();
+    const bool hasRegionParams =
+        (clipTransposeDouble(clip) != 0.0) || (clipVelocityOffsetDouble(clip) != 0.0) || hasQuantize;
+    if (!hasRegionParams) return expanded;
+
+    expanded->notes = applyMidiRegionParamsToExpandedNotesTyped(expanded->notes, clip, bpm, offsetMs);
+    const int transpose = clampInt(clipTransposeDouble(clip), -127, 127);
+    if (transpose != 0 && !expanded->controllers.empty()) {
+        std::vector<schema::MidiControllerLane> nextCtrl;
+        nextCtrl.reserve(expanded->controllers.size());
+        for (auto lane : expanded->controllers) {
+            if (lane.kindOr() == u"polyPressure" && lane.pitch.has_value()) {
+                lane.pitch = std::clamp(static_cast<int>(*lane.pitch) + transpose, 0, 127);
+            }
+            nextCtrl.push_back(std::move(lane));
+        }
+        expanded->controllers = schema::List<schema::MidiControllerLane>(nextCtrl.begin(), nextCtrl.end());
+    }
+    return expanded;
+}
+
+schema::List<schema::AutomationLane> deriveTrackAutomationFromPatterns(const schema::TimelineTrack& track,
+                                                                       std::span<const schema::TimelineClip> clips,
+                                                                       const schema::Document* doc) {
+    std::vector<const schema::TimelineClip*> ptrs;
+    ptrs.reserve(clips.size());
+    for (const auto& c : clips) ptrs.push_back(&c);
+    return deriveTrackAutomationImpl(track, ptrs, doc);
+}
+
+schema::List<schema::AutomationLane> deriveTrackAutomationFromPatterns(const schema::TimelineTrack& track,
+                                                                       const schema::Rows<schema::TimelineClip>& clips,
+                                                                       const schema::Document* doc) {
+    std::vector<const schema::TimelineClip*> ptrs;
+    ptrs.reserve(clips.size());
+    for (const auto& box : clips) ptrs.push_back(&box.get());
+    return deriveTrackAutomationImpl(track, ptrs, doc);
+}
+
+MidiToPatternResult midiToPattern(const schema::List<schema::MidiNote>& notes,
+                                  const schema::List<schema::MidiControllerLane>& controllers,
+                                  const MidiToPatternOptions& options) {
+    if (options.invalidStepRate) {
+        return {std::nullopt, 0, 0, QStringLiteral("Invalid stepRate.")};
+    }
+    QString stepRateStr = QStringLiteral("1/16");
+    schema::StepRate stepRateEnum = schema::StepRate::V_116;
+    if (options.stepRate.has_value()) {
+        const auto parsedRate = schema::fromJsonString_StepRate(*options.stepRate);
+        if (!parsedRate) {
+            return {std::nullopt, 0, 0, QStringLiteral("Invalid stepRate.")};
+        }
+        stepRateStr = *options.stepRate;
+        stepRateEnum = *parsedRate;
+    }
+    const int stepTicks = stepRateTicksEnum(stepRateEnum);
+    const double windowStart = options.windowStartTick;
+    const double clipLengthTicks = options.clipLengthTicks;
+    const int rawSteps =
+        clampInt(std::ceil(std::max(1.0, clipLengthTicks) / static_cast<double>(stepTicks)), 1, kStepPatternMaxSteps);
+    const int lengthSteps = std::clamp(rawSteps, 1, kStepPatternMaxSteps);
+    const double windowEnd = windowStart + clipLengthTicks;
+
+    std::unordered_map<int, std::vector<const schema::MidiNote*>> byPitch;
+    for (const auto& n : notes) {
+        if (n.mutedOr(false)) continue;
+        const double st = n.has(schema::MidiNote::Field::StartTick) ? static_cast<double>(n.startTick)
+                                                                    : n.extras.value(u"startTick").toDouble(-1.0);
+        if (st >= windowStart && st < windowEnd) {
+            const int pitch = n.has(schema::MidiNote::Field::Pitch) ? static_cast<int>(n.pitch)
+                                                                    : n.extras.value(u"pitch").toInt(60);
+            byPitch[pitch].push_back(&n);
+        }
+    }
+    std::vector<int> pitches;
+    pitches.reserve(byPitch.size());
+    for (const auto& [p, _] : byPitch) pitches.push_back(p);
+    std::sort(pitches.begin(), pitches.end(), std::greater<int>{});
+
+    const auto noteStart = [](const schema::MidiNote& n) {
+        return n.has(schema::MidiNote::Field::StartTick) ? static_cast<double>(n.startTick)
+                                                         : n.extras.value(u"startTick").toDouble(0.0);
+    };
+    const auto noteVel = [](const schema::MidiNote& n) {
+        return n.has(schema::MidiNote::Field::Velocity) ? static_cast<int>(n.velocity)
+                                                        : n.extras.value(u"velocity").toInt(100);
+    };
+    const auto noteDur = [stepTicks](const schema::MidiNote& n) {
+        return n.has(schema::MidiNote::Field::DurationTick)
+                   ? static_cast<double>(n.durationTick)
+                   : n.extras.value(u"durationTick").toDouble(static_cast<double>(stepTicks));
+    };
+    const auto noteChan = [](const schema::MidiNote& n) {
+        return n.channel().has_value() ? static_cast<int>(*n.channel()) : n.extras.value(u"channel").toInt(0);
+    };
+
+    // Pre-extract drum/sampler info once outside the pitch loop.
+    enum class InstKind { None, Drum, Sampler };
+    InstKind instKind = InstKind::None;
+    int drumBaseNote = 36;
+    int drumPadCount = 0;
+    std::vector<int> samplerRootNotes;
+    auto inspectRawInst = [&](const QJsonObject& raw) {
+        const auto t = raw.value(u"type").toString();
+        if (t == u"drum") {
+            instKind = InstKind::Drum;
+            drumBaseNote = raw.value(u"baseNote").toInt(36);
+            drumPadCount = static_cast<int>(raw.value(u"pads").toArray().size());
+        } else if (t == u"sampler") {
+            instKind = InstKind::Sampler;
+            const auto zones = raw.value(u"zones").toArray();
+            for (qsizetype z = 0; z < zones.size() && z < 16; ++z) {
+                samplerRootNotes.push_back(zones.at(z).toObject().value(u"rootNote").toInt(-1));
+            }
+        }
+    };
+    if (options.instrument) {
+        std::visit(
+            Overloaded{
+                [&](const schema::MidiInstrumentDrum& drum) {
+                    instKind = InstKind::Drum;
+                    drumBaseNote = drum.has(schema::MidiInstrumentDrum::Field::BaseNote)
+                                       ? static_cast<int>(drum.baseNote)
+                                       : drum.extras.value(u"baseNote").toInt(36);
+                    drumPadCount = static_cast<int>(drum.pads.size());
+                },
+                [&](const schema::SamplerMidiInstrument& sampler) {
+                    instKind = InstKind::Sampler;
+                    const std::size_t n = std::min<std::size_t>(sampler.zones.size(), 16);
+                    samplerRootNotes.reserve(n);
+                    for (std::size_t z = 0; z < n; ++z) {
+                        const auto& zone = sampler.zones[z];
+                        samplerRootNotes.push_back(zone.has(schema::SamplerZone::Field::RootNote)
+                                                       ? static_cast<int>(zone.rootNote)
+                                                       : zone.extras.value(u"rootNote").toInt(-1));
+                    }
+                },
+                [&](const QJsonValue& raw) { inspectRawInst(raw.toObject()); },
+                [](const auto&) {},
+            },
+            *options.instrument);
+    } else if (options.rawInstrument && !options.rawInstrument->isEmpty()) {
+        inspectRawInst(*options.rawInstrument);
+    }
+
+    int droppedNotes = 0;
+    int mergedCollisions = 0;
+    std::vector<schema::StepRow> rowsVec;
+    int rowCounter = 0;
+    auto nextRowId = [&rowCounter]() { return QStringLiteral("row_%1").arg(++rowCounter); };
+
+    const std::vector<schema::StepEditMode> noteSubrows{schema::StepEditMode::Velocity, schema::StepEditMode::Gate};
+    const std::vector<schema::StepEditMode> autoSubrows{schema::StepEditMode::Value};
+
+    for (int pitch : pitches) {
+        auto& pitchNotes = byPitch[pitch];
+        if (static_cast<int>(rowsVec.size()) >= kStepPatternMaxRows) {
+            droppedNotes += static_cast<int>(pitchNotes.size());
+            continue;
+        }
+        std::stable_sort(pitchNotes.begin(), pitchNotes.end(),
+                         [&](const schema::MidiNote* a, const schema::MidiNote* b) { return noteStart(*a) < noteStart(*b); });
+
+        struct Placed {
+            int idx = 0;
+            const schema::MidiNote* note = nullptr;
+            int offset = 0;
+        };
+        std::vector<Placed> placed;
+        std::unordered_map<int, std::size_t> byStep;
+        for (const auto* note : pitchNotes) {
+            const double rel = noteStart(*note) - windowStart;
+            if (rel < 0.0 || rel >= static_cast<double>(lengthSteps * stepTicks)) {
+                ++droppedNotes;
+                continue;
+            }
+            const int idx = std::min(lengthSteps - 1, clampInt(rel / static_cast<double>(stepTicks), 0, lengthSteps));
+            const double rem = rel - static_cast<double>(idx * stepTicks);
+            const int offset = clampInt((rem / static_cast<double>(stepTicks)) * 100.0, -50, 50);
+            if (const auto it = byStep.find(idx); it != byStep.end()) {
+                ++mergedCollisions;
+                if (noteVel(*note) > noteVel(*placed[it->second].note)) {
+                    placed[it->second].note = note;
+                    placed[it->second].offset = offset;
+                }
+            } else {
+                byStep.emplace(idx, placed.size());
+                placed.push_back(Placed{idx, note, offset});
+            }
+        }
+        if (placed.empty()) continue;
+        std::sort(placed.begin(), placed.end(), [](const Placed& a, const Placed& b) { return a.idx < b.idx; });
+
+        std::vector<schema::StepCell> stepsVec(static_cast<std::size_t>(lengthSteps));
+        for (std::size_t p = 0; p < placed.size(); ++p) {
+            const auto& entry = placed[p];
+            const int nextNoteIdx = (p + 1 < placed.size()) ? placed[p + 1].idx : lengthSteps;
+            const int maxSpan = std::max(1, nextNoteIdx - entry.idx);
+            const double durTick = noteDur(*entry.note);
+            const int desiredSpan = clampInt(std::ceil(durTick / static_cast<double>(stepTicks)), 1, maxSpan);
+            const int span = std::min(maxSpan, desiredSpan);
+            const int rawCh1 = noteChan(*entry.note) + 1;
+            const int vel = clampInt(static_cast<double>(noteVel(*entry.note)), 1, 127);
+
+            schema::StepCell st;
+            st.on = true;
+            if (vel != 100) st.velocity = vel;
+            if (entry.offset != 0) st.offset = entry.offset;
+            if (rawCh1 != 1) st.midiChannel = clampInt(static_cast<double>(rawCh1), 1, 16);
+
+            if (span == 1) {
+                const int gate = clampInt((durTick / static_cast<double>(stepTicks)) * 100.0, 1, 100);
+                if (gate != 100) st.gate = gate;
+                stepsVec[static_cast<std::size_t>(entry.idx)] = std::move(st);
+            } else {
+                stepsVec[static_cast<std::size_t>(entry.idx)] = std::move(st);
+                for (int k = 1; k < span; ++k) {
+                    const bool isLast = (k == span - 1);
+                    const double tailTicks = durTick - static_cast<double>((span - 1) * stepTicks);
+                    const int gate = isLast ? clampInt((tailTicks / static_cast<double>(stepTicks)) * 100.0, 1, 100) : 100;
+                    schema::StepCell tieCell;
+                    tieCell.tie = true;
+                    if (gate != 100) tieCell.gate = gate;
+                    stepsVec[static_cast<std::size_t>(entry.idx) + static_cast<std::size_t>(k)] = std::move(tieCell);
+                }
+            }
+        }
+
+        schema::StepRowAssignment assignment;
+        bool matchedKit = false;
+        if (instKind == InstKind::Drum) {
+            const int pad = pitch - drumBaseNote;
+            if (pad >= 0 && pad < drumPadCount) {
+                schema::StepRowAssignmentKit k;
+                k.type = QStringLiteral("kit");
+                k.pad = pad;
+                assignment = std::move(k);
+                matchedKit = true;
+            }
+        } else if (instKind == InstKind::Sampler) {
+            for (std::size_t z = 0; z < samplerRootNotes.size(); ++z) {
+                if (samplerRootNotes[z] == pitch) {
+                    schema::StepRowAssignmentKit k;
+                    k.type = QStringLiteral("kit");
+                    k.pad = static_cast<int64_t>(z);
+                    assignment = std::move(k);
+                    matchedKit = true;
+                    break;
+                }
+            }
+        }
+        if (!matchedKit) {
+            schema::StepRowAssignmentNote n;
+            n.type = QStringLiteral("note");
+            n.pitch = pitch;
+            assignment = std::move(n);
+        }
+
+        schema::StepRow row;
+        row.id = nextRowId();
+        row.assignment = std::move(assignment);
+        row.mute = false;
+        row.solo = false;
+        row.lengthSteps = lengthSteps;
+        row.loopStart = 0;
+        row.loopEnd = lengthSteps;
+        row.stepRate = stepRateEnum;
+        row.playback = schema::StepPlaybackMode::Forward;
+        row.midiChannel = 1;
+        row.automationMode = schema::StepAutomationMode::Latch;
+        row.subrows = noteSubrows;
+        row.steps = schema::List<schema::StepCell>(stepsVec.begin(), stepsVec.end());
+        rowsVec.push_back(std::move(row));
+    }
+
+    for (const auto& lane : controllers) {
+        if (static_cast<int>(rowsVec.size()) >= kStepPatternMaxRows) break;
+        const QString kind = lane.kindOr();
+        schema::StepAutomationTarget target;
+        if (kind == u"cc" && (lane.cc.has_value() || lane.extras.value(u"cc").isDouble())) {
+            schema::StepAutomationTargetCc t;
+            t.kind = QStringLiteral("cc");
+            t.cc = lane.cc.has_value() ? *lane.cc : lane.extras.value(u"cc").toInt();
+            target = std::move(t);
+        } else if (kind == u"pitchBend") {
+            schema::StepAutomationTargetPitchBend t;
+            t.kind = QStringLiteral("pitchBend");
+            target = std::move(t);
+        } else if (kind == u"channelPressure") {
+            schema::StepAutomationTargetChannelPressure t;
+            t.kind = QStringLiteral("channelPressure");
+            target = std::move(t);
+        } else {
+            continue;
+        }
+
+        std::vector<schema::StepCell> stepsVec;
+        stepsVec.reserve(static_cast<std::size_t>(lengthSteps));
+        bool anyOn = false;
+        for (int i = 0; i < lengthSteps; ++i) {
+            const double s0 = windowStart + static_cast<double>(i * stepTicks);
+            const double s1 = s0 + static_cast<double>(stepTicks);
+            std::optional<double> firstInStep;
+            for (const auto& p : lane.points) {
+                const double t = p.has(schema::MidiControllerPoint::Field::Tick)
+                                     ? static_cast<double>(p.tick)
+                                     : p.extras.value(u"tick").toDouble(0.0);
+                if (t >= s0 && t < s1) {
+                    firstInStep = p.has(schema::MidiControllerPoint::Field::Value)
+                                      ? static_cast<double>(p.value)
+                                      : p.extras.value(u"value").toDouble(0.0);
+                    break;
+                }
+            }
+            if (!firstInStep.has_value()) {
+                stepsVec.emplace_back();
+                continue;
+            }
+            const double val = controllerValueAtTyped(lane, s0).value_or(*firstInStep);
+            const double rounded = static_cast<double>(jsRoundInt64(val));
+            schema::StepCell cell;
+            cell.on = true;
+            cell.value = (rounded == 0.0) ? 0.0 : rounded;
+            stepsVec.push_back(std::move(cell));
+            anyOn = true;
+        }
+        if (!anyOn) continue;
+
+        schema::StepRowAssignmentAutomation au;
+        au.type = QStringLiteral("automation");
+        au.target = std::move(target);
+
+        const int laneChan =
+            lane.channel.has_value() ? static_cast<int>(*lane.channel) : lane.extras.value(u"channel").toInt(0);
+
+        schema::StepRow row;
+        row.id = nextRowId();
+        row.assignment = std::move(au);
+        row.mute = false;
+        row.solo = false;
+        row.lengthSteps = lengthSteps;
+        row.loopStart = 0;
+        row.loopEnd = lengthSteps;
+        row.stepRate = stepRateEnum;
+        row.playback = schema::StepPlaybackMode::Forward;
+        row.midiChannel = clampInt(static_cast<double>(laneChan + 1), 1, 16);
+        row.automationMode =
+            (lane.interpolationOr() == u"step") ? schema::StepAutomationMode::Latch : schema::StepAutomationMode::Slide;
+        row.subrows = autoSubrows;
+        row.steps = schema::List<schema::StepCell>(stepsVec.begin(), stepsVec.end());
+        rowsVec.push_back(std::move(row));
+    }
+
+    const std::uint32_t seed = options.seed.has_value() ? readSeedDouble(*options.seed, 1u) : 1u;
+
+    schema::StepPattern pat;
+    pat.version = 1;
+    pat.seed = seed;
+    pat.lengthSteps = lengthSteps;
+    pat.stepRate = stepRateEnum;
+    pat.playback = schema::StepPlaybackMode::Forward;
+    pat.legato = false;
+    pat.swing = 0;
+    pat.swingDivision = schema::StepSwingDivision::V_116;
+    pat.pitchSource = schema::StepPitchSource::Off;
+    pat.scale = schema::StepScaleId::Chromatic;
+    pat.noTranspose = false;
+    pat.scaleQuantize = false;
+    pat.midiChannel = 1;
+    pat.automationMode = schema::StepAutomationMode::Latch;
+    pat.mono = false;
+    pat.name = options.name.value_or(QStringLiteral("Pattern"));
+    pat.rows = schema::List<schema::StepRow>(rowsVec.begin(), rowsVec.end());
+
+    return {std::move(pat), droppedNotes, mergedCollisions, std::nullopt};
+}
+
+PatternStepSpans patternStepSpans(const schema::TimelineClip& clip, double bpm) {
     PatternStepSpans out;
-    if (!clip.value(u"pattern").isObject()) return out;
-    const double bpm = resolveDocBpm(doc);
-    out.ticksPerMs = msToTicks(1.0, bpm);
-    out.clipLengthTicks = std::max<std::int64_t>(0, jsRoundInt64(msToTicks(clip.value(u"durationMs").toDouble(0.0), bpm)));
-    const auto loopMs = activeLoopMsOf(clip);
+    if (!clip.pattern().has_value()) return out;
+    const double safeBpm = (std::isfinite(bpm) && bpm > 0.0) ? bpm : 120.0;
+    out.ticksPerMs = msToTicks(1.0, safeBpm);
+    out.clipLengthTicks = std::max<std::int64_t>(0, jsRoundInt64(msToTicks(clip.durationMsOr(0.0), safeBpm)));
+    const auto loopMs = activeLoopMsOfTyped(clip);
     std::optional<double> loopTicks;
-    if (loopMs) loopTicks = static_cast<double>(std::max<std::int64_t>(1, jsRoundInt64(msToTicks(*loopMs, bpm))));
-    const std::int64_t inPointTicks =
-        std::max<std::int64_t>(0, jsRoundInt64(msToTicks(clip.value(u"inPointMs").toDouble(0.0), bpm)));
-    const double phase = jsRoundInt64(clip.value(u"patternPhaseTicks").toDouble(0.0)) + inPointTicks;
-    // The expander's segment budget: past it, expandPattern reports a resource error.
+    if (loopMs) loopTicks = static_cast<double>(std::max<std::int64_t>(1, jsRoundInt64(msToTicks(*loopMs, safeBpm))));
+    const std::int64_t inPointTicks = std::max<std::int64_t>(0, jsRoundInt64(msToTicks(clipInPointMs(clip), safeBpm)));
+    const double phase = static_cast<double>(jsRoundInt64(clipPatternPhaseTicks(clip)) + inPointTicks);
     if (loopTicks && std::ceil(static_cast<double>(out.clipLengthTicks) / *loopTicks) > 16384) return out;
     const auto segments = buildSegments(static_cast<double>(out.clipLengthTicks), loopTicks, phase);
-    const auto pattern = clip.value(u"pattern").toObject();
-    const std::uint32_t seed = readSeed(pattern.value(u"seed"), 1u);
-    const auto rowCycles = clip.value(u"patternRowCycles").toObject();
+    const auto& pattern = clip.pattern()->get();
+    const std::uint32_t seed = readPatternSeed(pattern);
+    QHash<QString, RowCycleState> rowCycles;
+    if (clip.patternRowCycles().has_value()) {
+        rowCycles = parsePatternRowCycles(*clip.patternRowCycles());
+    } else if (!clip.extras.isEmpty() && clip.extras.value(u"patternRowCycles").isObject()) {
+        rowCycles = parsePatternRowCycles(clip.extras.value(u"patternRowCycles"));
+    }
     std::size_t budget = 262144;
-    for (const auto& rv : pattern.value(u"rows").toArray()) {
-        const auto row = rv.toObject();
-        const auto rowId = row.value(u"id").toString();
-        RowOccurrencesResult occurrences;
+    std::vector<const schema::StepCell*> stepPtrs;
+    for (const auto& row : pattern.rows) {
+        const auto rowId = row.idOr();
+        stepPtrs.clear();
+        stepPtrs.reserve(row.steps.size());
+        for (const auto& st : row.steps) stepPtrs.push_back(&st);
+        const auto it = rowCycles.constFind(rowId);
+        const RowCycleState* rowState = (it != rowCycles.constEnd()) ? &(*it) : nullptr;
+        TypedRowOccurrencesResult occurrences;
         try {
-            occurrences = rowSegmentOccurrences(row, seed, segments, rowCycles.value(rowId).toObject(), budget);
+            occurrences = rowSegmentOccurrencesTyped(row, stepPtrs, seed, segments, rowState, budget);
         } catch (const std::exception&) {
-            continue;  // The expander reports the same row as a resource error.
+            continue;
         }
         if (occurrences.exceededBudget) break;
         std::vector<StepSpan> spans;
@@ -2574,15 +2875,8 @@ PatternStepSpans patternStepSpans(const QJsonObject& clip, const QJsonObject& do
     return out;
 }
 
-const char* gmDrumLaneName(int pitch) noexcept { return gmLaneNameForPitch(pitch); }
-
-std::optional<int> drumAliasPitch(const QString& lower) { return findDrumAlias(lower); }
-
-std::vector<std::pair<int, QString>> gmDrumLanes() {
-    std::vector<std::pair<int, QString>> out;
-    out.reserve(kGmDrumLanes.size());
-    for (const auto& lane : kGmDrumLanes) out.emplace_back(lane.pitch, QString::fromLatin1(lane.name));
-    return out;
+PatternStepSpans patternStepSpans(const schema::TimelineClip& clip, const schema::Document* doc) {
+    return patternStepSpans(clip, resolveDocBpmTyped(doc));
 }
 
 }  // namespace nt::midi

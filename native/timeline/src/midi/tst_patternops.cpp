@@ -3,6 +3,7 @@
 
 #include "midi/PatternExpand.h"
 #include "midi/PatternOps.h"
+#include "midi/StepPatternTyped.h"
 #include "midi/tst_patternopsjson.h"
 
 #include <QJsonArray>
@@ -27,12 +28,12 @@ QJsonArray steps(const QString& grid) {
 }
 
 QJsonObject document(bool locked = false) {
-    const auto pattern = normalizePattern(QJsonObject{
+    const auto pattern = typed::normalizePattern(nt::schema::StepPattern::fromJson(QJsonObject{
         {"lengthSteps", 8},
         {"rows", QJsonArray{
             QJsonObject{{"id", "r1"}, {"name", "Kick"}, {"assignment", QJsonObject{{"type", "note"}, {"pitch", 36}}}, {"steps", steps("x...x...")}},
             QJsonObject{{"id", "r2"}, {"name", "Lead"}, {"assignment", QJsonObject{{"type", "melodic"}, {"pitch", 60}}}, {"steps", steps("x.x.....")}},
-            QJsonObject{{"id", "r3"}, {"name", "Cutoff"}, {"assignment", QJsonObject{{"type", "automation"}, {"target", QJsonObject{{"kind", "cc"}, {"cc", 74}}}}}, {"steps", steps("........")}}}}});
+            QJsonObject{{"id", "r3"}, {"name", "Cutoff"}, {"assignment", QJsonObject{{"type", "automation"}, {"target", QJsonObject{{"kind", "cc"}, {"cc", 74}}}}}, {"steps", steps("........")}}}}})).toJson();
     return QJsonObject{
         {"tempo", QJsonObject{{"bpm", 120}}},
         {"tracks", QJsonArray{QJsonObject{{"id", "t"}, {"name", "Drums"}, {"type", "midi"}, {"index", 0}, {"locked", locked}}}},
@@ -119,7 +120,7 @@ private slots:
         QCOMPARE(rowOf(out.nextDocument, "r1").value("steps"), rowOf(document(), "r1").value("steps"));
         out = run("nudge_pattern_values", {{"row", "r1"}, {"mode", "velocity"}, {"delta", 1e20}});
         QVERIFY2(out.ok, qPrintable(out.error));
-        QCOMPARE(normalizeStep(rowOf(out.nextDocument, "r1").value("steps").toArray().at(0).toObject()).value("velocity").toInt(), 127);
+        QCOMPARE(typed::normalizeStep(nt::schema::StepCell::fromJson(rowOf(out.nextDocument, "r1").value("steps").toArray().at(0).toObject())).velocity, 127);
         out = run("nudge_pattern_values", {{"row", "r1"}, {"mode", "loop"}, {"delta", -1e20}});
         QVERIFY2(out.ok, qPrintable(out.error));
         QCOMPARE(rowOf(out.nextDocument, "r1").value("loopEnd").toInt(), 1);
@@ -301,7 +302,10 @@ private slots:
         auto rows = patternOf(out.nextDocument).value("rows").toArray();
         QCOMPARE(rows.size(), 4);
         bool snare = false;
-        for (const auto& r : rows) snare = snare || rowLabel(r.toObject(), kit) == u"Snare";
+        nt::schema::TimelineTrack kitTrack;
+        kitTrack.instrument = nt::schema::Box<nt::schema::MidiInstrument>(nt::schema::fromJson_MidiInstrument(kit));
+        const auto kitView = typed::instrumentView(&kitTrack);
+        for (const auto& r : rows) snare = snare || typed::rowLabel(nt::schema::StepRow::fromJson(r.toObject()), kitView) == u"Snare";
         QVERIFY(snare);
         out = run("learn_pattern_row", {{"pitch", 38}}, out.nextDocument);
         QVERIFY2(out.ok, qPrintable(out.error));
@@ -333,8 +337,13 @@ private slots:
         QVERIFY2(learned.ok, qPrintable(learned.error));
         const auto learnedPattern = patternOf(learned.nextDocument);
         const auto rows = learnedPattern["rows"].toArray();
-        const auto sounding = stepPitch(rows.last().toObject(), {{"on", true}},
-                                       {{"pattern", learnedPattern}, {"key", doc["key"]}});
+        const auto lpTyped = nt::schema::StepPattern::fromJson(learnedPattern);
+        nt::schema::StepCell onStep;
+        onStep.on = true;
+        StepPitchContext spCtx;
+        spCtx.pattern = &lpTyped;
+        spCtx.key = resolveStepKey(doc["key"]);
+        const auto sounding = stepPitch(nt::schema::StepRow::fromJson(rows.last().toObject()), onStep, spCtx);
         QVERIFY(sounding.has_value());
         QCOMPARE(*sounding, 60);
         const auto repeated = run("learn_pattern_row", {{"pitch", 60}}, learned.nextDocument);
@@ -343,8 +352,9 @@ private slots:
         QCOMPARE(patternOf(repeated.nextDocument)["rows"].toArray().size(), rows.size());
         const auto assigned = run("learn_pattern_row", {{"mode", "assign"}, {"row", "r1"}, {"pitch", 60}}, doc);
         QVERIFY(assigned.ok);
-        QCOMPARE(stepPitch(rowOf(assigned.nextDocument, "r1"), {{"on", true}},
-                           {{"pattern", patternOf(assigned.nextDocument)}, {"key", doc["key"]}}).value_or(-1), 60);
+        const auto apTyped = nt::schema::StepPattern::fromJson(patternOf(assigned.nextDocument));
+        spCtx.pattern = &apTyped;
+        QCOMPARE(stepPitch(nt::schema::StepRow::fromJson(rowOf(assigned.nextDocument, "r1")), onStep, spCtx).value_or(-1), 60);
         const auto recorded = run("step_record", {{"step", 2}, {"pitches", QJsonArray{60}}}, learned.nextDocument);
         QVERIFY(recorded.ok);
         QCOMPARE(patternOf(recorded.nextDocument)["rows"].toArray().size(), rows.size());
@@ -487,7 +497,12 @@ private slots:
         clip["pattern"] = pat;
         clips[0] = clip;
         doc["clips"] = clips;
-        const auto pitch = stepPitch(r, {{"on", true}}, {{"pattern", pat}});
+        const auto patTyped = nt::schema::StepPattern::fromJson(pat);
+        nt::schema::StepCell onStep;
+        onStep.on = true;
+        StepPitchContext spCtx;
+        spCtx.pattern = &patTyped;
+        const auto pitch = stepPitch(nt::schema::StepRow::fromJson(r), onStep, spCtx);
         QVERIFY(pitch.has_value());
         const int learnedPitch = pitch.value_or(-1);
         QVERIFY(learnedPitch != 61);

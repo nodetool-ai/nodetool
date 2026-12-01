@@ -16,22 +16,24 @@ Item {
     readonly property bool hasSelection: panel.selectedIds.length > 0
     implicitHeight: Ui.Metrics.standard
 
-    readonly property var editEntries: [
-        {id: "undo", label: qsTr("Undo"), shortcut: modifier + "Z", enabled: panel.canUndo},
-        {id: "redo", label: qsTr("Redo"), shortcut: mac ? "Cmd+Shift+Z" : "Ctrl+Y", enabled: panel.canRedo},
-        {separator: true},
-        {id: "cut", label: qsTr("Cut"), shortcut: modifier + "X", enabled: panel.controllerEditable && hasSelection},
-        {id: "copy", label: qsTr("Copy"), shortcut: modifier + "C", enabled: hasSelection},
-        {id: "paste", label: qsTr("Paste"), shortcut: modifier + "V", enabled: panel.controllerEditable && panel.clipboard.length > 0},
-        {id: "delete", label: qsTr("Delete"), shortcut: "Delete", enabled: panel.controllerEditable && hasSelection},
-        {separator: true},
-        {id: "selectAll", label: qsTr("Select All"), shortcut: modifier + "A"},
-        {id: "deselectAll", label: qsTr("Deselect All"), shortcut: "Esc", enabled: hasSelection},
-        {id: "selectFollowing", label: qsTr("Select All Following")},
-        {id: "selectSamePitch", label: qsTr("Select Same Pitch"), enabled: hasSelection},
-        {id: "selectMuted", label: qsTr("Select Muted Notes")},
-        {id: "invertSelection", label: qsTr("Invert Selection")}
-    ]
+    function buildEditEntries() {
+        return [
+            {id: "undo", label: qsTr("Undo"), shortcut: modifier + "Z", enabled: panel.canUndo},
+            {id: "redo", label: qsTr("Redo"), shortcut: mac ? "Cmd+Shift+Z" : "Ctrl+Y", enabled: panel.canRedo},
+            {separator: true},
+            {id: "cut", label: qsTr("Cut"), shortcut: modifier + "X", enabled: panel.controllerEditable && hasSelection},
+            {id: "copy", label: qsTr("Copy"), shortcut: modifier + "C", enabled: hasSelection},
+            {id: "paste", label: qsTr("Paste"), shortcut: modifier + "V", enabled: panel.controllerEditable && panel.clipboard.length > 0},
+            {id: "delete", label: qsTr("Delete"), shortcut: "Delete", enabled: panel.controllerEditable && hasSelection},
+            {separator: true},
+            {id: "selectAll", label: qsTr("Select All"), shortcut: modifier + "A"},
+            {id: "deselectAll", label: qsTr("Deselect All"), shortcut: "Esc", enabled: hasSelection},
+            {id: "selectFollowing", label: qsTr("Select All Following")},
+            {id: "selectSamePitch", label: qsTr("Select Same Pitch"), enabled: hasSelection},
+            {id: "selectMuted", label: qsTr("Select Muted Notes")},
+            {id: "invertSelection", label: qsTr("Invert Selection")}
+        ]
+    }
     readonly property var functionEntries: [
         {id: "quantize", label: qsTr("Quantize"), shortcut: "Q", enabled: panel.controllerEditable},
         {id: "quantizeLength", label: qsTr("Quantize Starts and Lengths"), enabled: panel.controllerEditable},
@@ -110,7 +112,7 @@ Item {
                 Ui.ContextMenu {
                     id: editMenu
                     objectName: "pianoRollEditMenu"
-                    entries: root.editEntries
+                    entries: visible ? root.buildEditEntries() : []
                     onEntryTriggered: id => root.panel.runAction(id)
                 }
             }

@@ -7,6 +7,7 @@
 #include "../../tests/RequireValue.h"
 #include "model/TimelineJson.h"
 #include "midi/PatternExpand.h"
+#include "midi/StepPatternTyped.h"
 #include "music/MusicDocument.h"
 #include "server/AutosaveController.h"
 #include "TestHttpServer.h"
@@ -60,7 +61,7 @@ private slots:
     }
     void reviewF19RowText() {
         QFETCH(QString, field); QFETCH(QJsonValue, value); QFETCH(bool, stepTemplate);
-        auto pattern = nt::midi::normalizePattern({{"rows", QJsonArray{QJsonObject{{"id", "r"}, {"assignment", QJsonObject{{"type", "note"}, {"pitch", 60}}}}}}});
+        auto pattern = nt::midi::typed::normalizePattern(nt::schema::StepPattern::fromJson(QJsonObject{{"rows", QJsonArray{QJsonObject{{"id", "r"}, {"assignment", QJsonObject{{"type", "note"}, {"pitch", 60}}}}}}})).toJson();
         QVERIFY(nt::midi::validateStepPattern(pattern).isEmpty());
         auto row = pattern.value("rows").toArray().first().toObject();
         row.insert(field, value); pattern.insert("rows", QJsonArray{row});
@@ -79,7 +80,7 @@ private slots:
     }
     void reviewF25IndependentRowLength() {
         QFETCH(bool, stepTemplate);
-        auto pattern = nt::midi::normalizePattern({{"lengthSteps", 16}, {"rows", QJsonArray{QJsonObject{{"id", "r"}, {"assignment", QJsonObject{{"type", "note"}, {"pitch", 60}}}}}}});
+        auto pattern = nt::midi::typed::normalizePattern(nt::schema::StepPattern::fromJson(QJsonObject{{"lengthSteps", 16}, {"rows", QJsonArray{QJsonObject{{"id", "r"}, {"assignment", QJsonObject{{"type", "note"}, {"pitch", 60}}}}}}})).toJson();
         auto row = pattern.value("rows").toArray().first().toObject();
         QJsonArray steps; for (int i = 0; i < 32; ++i) { steps.append(QJsonObject{{"on", true}}); }
         row.insert("lengthSteps", 32); row.insert("loopEnd", 32); row.insert("steps", steps);

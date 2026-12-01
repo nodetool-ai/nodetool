@@ -89,8 +89,8 @@ class ClipGestureController : public QQuickItem {
     // The candidate a moving edge locked onto, or -1.
     Q_PROPERTY(double snapGuideMs READ snapGuideMs NOTIFY snapGuideChanged)
     Q_PROPERTY(QString snapGuideLabel READ snapGuideLabel NOTIFY snapGuideChanged)
-    Q_PROPERTY(int liveUpdates READ liveUpdates NOTIFY gestureChanged)
-    // Goes up when the live list of a move changes (liveStartMs).
+    Q_PROPERTY(int liveUpdates READ liveUpdates NOTIFY liveChanged)
+    // Goes up when the live list of a move or trim changes (liveStartMs).
     Q_PROPERTY(int liveRevision READ liveRevision NOTIFY liveChanged)
     Q_PROPERTY(double trackDropY READ trackDropY NOTIFY gestureChanged)
     Q_PROPERTY(QVariantMap rubberBand READ rubberBand NOTIFY rubberBandChanged)
@@ -157,11 +157,15 @@ public:
     QString snapGuideLabel() const;
     int liveUpdates() const { return m_liveUpdates; }
     int liveRevision() const { return m_liveUpdates; }
-    // The place of a clip a move shows before the document has it. -1: the
+    // The place of a clip a move or trim shows before the document has it. -1: the
     // clip is not in the live list, so the document has its place.
     Q_INVOKABLE QString resolveKeyAction(int key, const QString& text, int modifiers) const;
     Q_INVOKABLE double liveStartMs(const QString& clipId) const;
     Q_INVOKABLE double liveDurationMs(const QString& clipId) const;
+    Q_INVOKABLE double liveInPointMs(const QString& clipId) const;
+    Q_INVOKABLE double liveSourceOutMs(const QString& clipId) const;
+    bool liveClipFor(const QString& clipId, double& startMs, double& durationMs) const;
+    bool liveAffectsTrackOtherThan(const QString& trackId, const QSet<QString>& excluded) const;
     double trackDropY() const { return m_trackDropY; }
     QVariantMap rubberBand() const { return m_rubberBand; }
     GestureFeedback gapFeedback() const { return GestureFeedback::fromMap(m_selectedGap); }
@@ -324,8 +328,7 @@ private:
         double inAtStart = 0;  // slip: the source in-point at the press
         bool dragging = false;
         SnapCandidates candidates;
-        QJsonArray before;
-        // loop: the document at the press, the root of each loop_clip step.
+        // The typed document root at the press, used by all clip gestures (cancel/commit/loop).
         nt::schema::Root rootBefore;
         // The document the gesture edits; a replacement ends it.
         quint64 generation = 0;
@@ -341,18 +344,18 @@ private:
         QVariantMap sectionRangeAtStart;
     };
 
-    nt::edit::ClipList resolveEdit(const QString& name, QJsonObject payload,
-                                   const std::function<nt::edit::ClipList()>& fallback,
-                                   std::optional<double> maxSourceDurationMs = std::nullopt) const;
-    void setDoc(const nt::edit::ClipList& clips);
-    void setLiveDoc(const nt::edit::ClipList& clips);
+    nt::schema::Root resolveEditRoot(const QString& name, QJsonObject payload,
+                                     std::optional<double> maxSourceDurationMs = std::nullopt,
+                                     const nt::schema::Root& baseRoot = {}) const;
+    void setRoot(const nt::schema::Root& next);
+    void setLiveRoot(const nt::schema::Root& next);
     void flushLive();
     void clearLive();
     void applyMove();
     void applyTrim();
     void applyLoop();
     void setSectionRange(QVariantMap range);
-    void updateTrimFeedback(const nt::edit::EditDoc& doc, const QJsonObject& clip, double requestedMs, bool landed);
+    void updateTrimFeedback(const nt::schema::Root& root, const nt::schema::TimelineClip& clip, double requestedMs, bool landed);
     void applySlip();
     void applySlide();
     void updateTrackDrag();
@@ -372,7 +375,7 @@ private:
     void nudge(double deltaMs, bool merge);
     void dropGesture();
     double resizedTrackHeight(const Gesture& g) const;
-    std::optional<double> sourceCap(const QJsonObject& clip);
+    std::optional<double> sourceCap(const nt::schema::TimelineClip& clip);
     void probeSources(bool all = true);
     void syncPlaybackRange();
     // Ends a selection of clips, an edge and a gap, leaving trim mode's edit points.
@@ -417,13 +420,20 @@ private:
     mutable std::shared_ptr<const QHash<QString, int>> m_editIndex;
     // native-rules #1: shared_ptr without a comment on why unique ownership is impossible
     mutable std::shared_ptr<const std::unordered_map<std::string, std::size_t>> m_editIndexSource;
-    // A move's changed clips (start, duration) and its whole result, while
+    struct LiveClip {
+        double startMs = -1;
+        double durationMs = -1;
+        double inPointMs = -1;
+        double sourceOutMs = -1;
+        QString trackId;
+    };
+    // A move or trim's changed clips and its typed root result, while
     // the document does not have them.
-    QHash<QString, QPair<double, double>> m_live;
-    nt::edit::ClipList m_liveClips;
-    // The snapshot the lanes last heard of while a move shows its steps live.
-    // native-rules #1: shared_ptr without a comment on why unique ownership is impossible
-    std::shared_ptr<const nt::Timeline> m_liveBase;
+    QHash<QString, LiveClip> m_live;
+    // Shared immutable document root during live drag preview (D3/D8).
+    nt::schema::Root m_liveRoot;
+    // The typed root the lanes last heard of while a move shows its steps live (D3/D8).
+    nt::schema::Root m_liveBaseRoot;
     double m_trackDropY = -1;
     QStringList m_trackOrder;
     QVariantMap m_rubberBand;
@@ -433,8 +443,8 @@ private:
     void publishToolPreview(const QVariantMap& preview);
     QVariantMap m_toolPreview;
     QString m_hoverPlanId;
-    nt::edit::ClipList m_hoverClips;
-    QJsonObject m_hoverClip;
+    std::vector<nt::schema::Box<nt::schema::TimelineClip>> m_hoverClips;
+    std::optional<nt::schema::TimelineClip> m_hoverClip;
     QHash<QString, bool> m_hoverRollAvailable;
     nt::edit::IdSet m_hoverMediaOwners;
     bool m_hoverAvailable = false;

@@ -110,23 +110,24 @@ double msToTicks(double ms, double bpm) noexcept {
     return (ms / (60000.0 / bpm)) * static_cast<double>(kMidiPpq);
 }
 
-QJsonArray uniqueBakedEventIds(const QJsonArray& events) {
-    QJsonArray result;
+template <typename Event>
+schema::List<Event> uniqueBakedEventIds(const schema::List<Event>& events) {
+    std::vector<Event> result;
+    result.reserve(events.size());
     QSet<QString> ids;
     QHash<QString, int> nextSuffix;
-    for (const auto& value : events) {
-        auto event = value.toObject();
-        const auto original = event.value(u"id").toString();
+    for (auto event : events) {
+        const auto original = event.idOr();
         if (!original.isEmpty()) {
             auto id = original;
             int& occurrence = nextSuffix[original];
             while (ids.contains(id)) id = original + QStringLiteral(":baked:%1").arg(++occurrence);
             ids.insert(id);
-            event.insert("id", id);
+            event = event.withId(id);
         }
-        result.append(event);
+        result.push_back(std::move(event));
     }
-    return result;
+    return schema::List<Event>(result.begin(), result.end());
 }
 
 using namespace typed;
@@ -1331,30 +1332,76 @@ std::optional<StepRowAssignment> payloadAssignment(QJsonObject assignment, const
 // The pitch that one `on` step of an assignment plays (stepPitch), for Learn.
 std::optional<int> learnedPitch(const StepRowAssignment& assignment, const StepPattern& pattern, const InstrumentView& instrument,
                                 const schema::Document& doc) {
-    // stepPitch reads scalar fields only. These small objects carry them.
-    QJsonObject assign{{QStringLiteral("type"), assignmentType(assignment)}};
-    for (const auto key : {"pitch"_L1, "pad"_L1, "degree"_L1, "octave"_L1}) {
-        if (const auto v = assignmentField(assignment, key); !v.isUndefined()) assign.insert(QString(key), v);
+    StepRow row;
+    row.assignment = assignment;
+    StepCell onStep;
+    onStep.on = true;
+    StepPitchContext ctx;
+    ctx.pattern = &pattern;
+    if (doc.extras.contains(u"key") && !doc.extras.value(u"key").isNull()) {
+        ctx.key = resolveStepKey(doc.extras.value(u"key"));
     }
-    QJsonObject patternFields;
-    for (const auto key : {"pitchSource"_L1, "noTranspose"_L1, "scaleQuantize"_L1, "scale"_L1}) {
-        if (const auto v = patternValue(pattern, key); !v.isUndefined()) patternFields.insert(QString(key), v);
+    schema::List<schema::TimelineChord> chords;
+    if (doc.extras.value(u"chords").isArray()) {
+        std::vector<schema::TimelineChord> vec;
+        for (const auto& ch : doc.extras.value(u"chords").toArray()) {
+            vec.push_back(schema::TimelineChord::fromJson(ch.toObject()));  // json-boundary: legacy top-level chords in document extras
+        }
+        chords = schema::List<schema::TimelineChord>(vec.begin(), vec.end());
+        ctx.chords = &chords;
     }
-    if (const auto key = patternKey(pattern); pattern.key || pattern.extras.contains(u"key")) {
-        patternFields.insert(QStringLiteral("key"), QJsonObject{{QStringLiteral("tonic"), key.tonic},
-                                                               {QStringLiteral("mode"), QString::fromStdString(key.mode)}});
+    QJsonObject rawInst;
+    if (instrument.present) {
+        rawInst.insert(QStringLiteral("type"), instrument.type);
+        if (!instrument.baseNote.isUndefined()) rawInst.insert(QStringLiteral("baseNote"), instrument.baseNote);
+        QJsonArray zones;
+        for (const auto& root : instrument.zoneRootNotes) zones.append(QJsonObject{{QStringLiteral("rootNote"), root}});
+        rawInst.insert(QStringLiteral("zones"), zones);
+        ctx.rawInstrument = &rawInst;
     }
-    QJsonObject instrumentFields{{QStringLiteral("type"), instrument.type}};
-    if (!instrument.baseNote.isUndefined()) instrumentFields.insert(QStringLiteral("baseNote"), instrument.baseNote);
-    QJsonArray zones;
-    for (const auto& root : instrument.zoneRootNotes) zones.append(QJsonObject{{QStringLiteral("rootNote"), root}});
-    instrumentFields.insert(QStringLiteral("zones"), zones);
-    // The JSON form read the top-level `key` and `chords`: the document holds them in `extras`.
-    const QJsonObject ctx{{QStringLiteral("instrument"), instrument.present ? instrumentFields : QJsonObject{}},
-                          {QStringLiteral("pattern"), patternFields},
-                          {QStringLiteral("key"), doc.extras.value(u"key")},
-                          {QStringLiteral("chords"), doc.extras.value(u"chords")}};
-    return stepPitch(QJsonObject{{QStringLiteral("assignment"), assign}}, QJsonObject{{QStringLiteral("on"), true}}, ctx);
+    return stepPitch(row, onStep, ctx);
+}
+
+QJsonObject defaultValidationPatternJson(int lengthSteps, const QJsonArray& rows = {}) {
+    return QJsonObject{
+        {QStringLiteral("version"), 1},
+        {QStringLiteral("seed"), 1.0},
+        {QStringLiteral("lengthSteps"), lengthSteps},
+        {QStringLiteral("stepRate"), QStringLiteral("1/16")},
+        {QStringLiteral("playback"), QStringLiteral("forward")},
+        {QStringLiteral("legato"), false},
+        {QStringLiteral("swing"), 0},
+        {QStringLiteral("swingDivision"), QStringLiteral("1/16")},
+        {QStringLiteral("pitchSource"), QStringLiteral("off")},
+        {QStringLiteral("scale"), QStringLiteral("chromatic")},
+        {QStringLiteral("noTranspose"), false},
+        {QStringLiteral("scaleQuantize"), false},
+        {QStringLiteral("midiChannel"), 1},
+        {QStringLiteral("automationMode"), QStringLiteral("latch")},
+        {QStringLiteral("mono"), false},
+        {QStringLiteral("name"), QStringLiteral("Pattern")},
+        {QStringLiteral("rows"), rows},
+    };
+}
+
+QJsonObject defaultValidationRowJson(int lengthSteps) {
+    QJsonArray steps;
+    for (int i = 0; i < lengthSteps; ++i) steps.append(QJsonObject{});
+    return QJsonObject{
+        {QStringLiteral("id"), QStringLiteral("validation")},
+        {QStringLiteral("assignment"), QJsonObject{{QStringLiteral("type"), QStringLiteral("note")}, {QStringLiteral("pitch"), 60}}},
+        {QStringLiteral("mute"), false},
+        {QStringLiteral("solo"), false},
+        {QStringLiteral("lengthSteps"), lengthSteps},
+        {QStringLiteral("loopStart"), 0},
+        {QStringLiteral("loopEnd"), lengthSteps},
+        {QStringLiteral("stepRate"), QStringLiteral("1/16")},
+        {QStringLiteral("playback"), QStringLiteral("forward")},
+        {QStringLiteral("midiChannel"), 1},
+        {QStringLiteral("automationMode"), QStringLiteral("latch")},
+        {QStringLiteral("subrows"), QJsonArray{QStringLiteral("velocity"), QStringLiteral("gate")}},
+        {QStringLiteral("steps"), steps},
+    };
 }
 
 // Copies one row field as the JSON form did: the value when present, else no key.
@@ -1399,7 +1446,7 @@ static StepPatternOpOutcome runStepPatternOpImpl(const schema::Root& root, const
         }
     }
     if (op == u"set_pattern") {
-        auto candidate = normalizePattern();
+        auto candidate = defaultValidationPatternJson(16);
         for (auto it = args.begin(); it != args.end(); ++it) {
             if (candidate.contains(it.key()) || it.key() == u"key") candidate.insert(it.key(), it.value());
         }
@@ -1414,11 +1461,9 @@ static StepPatternOpOutcome runStepPatternOpImpl(const schema::Root& root, const
         }
     }
     const auto validationPattern = [](const QJsonObject& row) {
-        auto candidate = normalizePattern({{"lengthSteps", 1}, {"rows", QJsonArray{QJsonObject{{"id", "validation"}, {"assignment", QJsonObject{{"type", "note"}, {"pitch", 60}}}}}}});
-        auto base = candidate.value(u"rows").toArray().first().toObject();
+        auto base = defaultValidationRowJson(1);
         for (auto it = row.begin(); it != row.end(); ++it) base.insert(it.key(), it.value());
-        candidate.insert("rows", QJsonArray{base});
-        return validateStepPattern(candidate);
+        return validateStepPattern(defaultValidationPatternJson(1, QJsonArray{base}));
     };
     if (op == u"set_steps") {
         auto values = args.value(u"values").toObject();
@@ -1450,11 +1495,9 @@ static StepPatternOpOutcome runStepPatternOpImpl(const schema::Root& root, const
                 if (input.contains(QLatin1String(field))) row.insert(QLatin1String(field), input.value(QLatin1String(field)));
             }
             if (input.contains(u"degree")) row.insert("assignment", QJsonObject{{"type", "degree"}, {"degree", input.value(u"degree")}, {"octave", input.value(u"octave").toDouble(3)}});
-            auto candidate = normalizePattern({{"rows", QJsonArray{QJsonObject{{"id", "validation"}, {"assignment", QJsonObject{{"type", "note"}, {"pitch", 60}}}}}}});
-            auto base = candidate.value(u"rows").toArray().first().toObject();
+            auto base = defaultValidationRowJson(16);
             for (auto it = row.begin(); it != row.end(); ++it) base.insert(it.key(), it.value());
-            candidate.insert("rows", QJsonArray{base});
-            const auto problems = validateStepPattern(candidate);
+            const auto problems = validateStepPattern(defaultValidationPatternJson(16, QJsonArray{base}));
             if (!problems.isEmpty()) return fail(problems.join(' '));
         }
     }
@@ -1802,8 +1845,6 @@ static StepPatternOpOutcome runStepPatternOpImpl(const schema::Root& root, const
     }
 
     // ── 7. convert_pattern_to_midi ──────────────────────────────────────────
-    // The pattern expander (PatternExpand.cpp) is the JSON engine that playback
-    // also uses, so one clip and its track cross JSON here.
     if (op == u"convert_pattern_to_midi") {
         const auto idsArr = args.value(u"clipIds").toArray();
         if (idsArr.isEmpty()) return fail(QStringLiteral("convert_pattern_to_midi requires `clipIds`."));
@@ -1817,18 +1858,28 @@ static StepPatternOpOutcome runStepPatternOpImpl(const schema::Root& root, const
             if (!checkWritable(doc, pc->clip, &err)) return fail(err);
             targets.push_back(std::move(*pc));
         }
-        QJsonArray chords;
+        const schema::List<schema::TimelineChord>* chordsPtr = nullptr;
+        const schema::List<schema::TimelineChord> emptyChords;
         for (const auto& box : doc.tracks) {
             const auto& t = box.get();
             if (t.typeOr() != u"chord") continue;
-            if (t.chords) {
-                for (const auto& chord : *t.chords) chords.append(chord.toJson());
-            } else {
-                chords = t.extras.value(u"chords").toArray();
-            }
+            chordsPtr = t.chords ? &(*t.chords) : &emptyChords;
             break;
         }
-        const QJsonObject tempoDoc{{QStringLiteral("tempo"), QJsonObject{{QStringLiteral("bpm"), bpm}}}};
+        schema::Document tempoDoc;
+        tempoDoc.editCold([bpm](auto& cold) {
+            schema::TimelineTempo t;
+            t.bpm = bpm;
+            t.offsetMs = 0.0;
+            t.setOmitted(schema::TimelineTempo::Field::TimeSignature, true);
+            cold.tempo = schema::Box<schema::TimelineTempo>(std::move(t));
+        });
+        std::optional<StepKey> docKey;
+        if (doc.tempo() && doc.tempo()->get().key) {
+            docKey = resolveStepKey(doc.tempo()->get().key->get());
+        } else if (const auto key = tempoKeyValue(doc); key.isObject()) {
+            docKey = resolveStepKey(key);
+        }
         // The JSON test: a `condition` object whose type is not "always".
         const auto conditionNotAlways = [](const StepCell& s) {
             if (!s.condition) {
@@ -1845,14 +1896,14 @@ static StepPatternOpOutcome runStepPatternOpImpl(const schema::Root& root, const
         };
         QJsonArray converted;
         for (auto& t : targets) {
-            const QJsonObject clipJson = out.doc().clips[t.index].get().toJson();
-            const QJsonObject instrumentJson =
-                t.track && t.track->instrument ? schema::toJson_MidiInstrument(t.track->instrument->get()).toObject() : QJsonObject{};
-            const QJsonObject patternJson = t.pattern.toJson();
+            const auto curClip = out.doc().clips[t.index].get();
             const auto loopMs = activeLoopMs(t.clip);
-            const std::int64_t inPointTicks =
-                std::max<std::int64_t>(0, tickInt64(jsRound(msToTicks(clipJson.value(u"inPointMs").toDouble(0.0), bpm))));
-            const std::int64_t phaseTicks = tickInt64(clipJson.value(u"patternPhaseTicks").toDouble(0.0)) + inPointTicks;
+            const double inPointMs = curClip.inPointMs.has_value() ? *curClip.inPointMs : curClip.extras.value(u"inPointMs").toDouble(0.0);
+            const double phaseRaw = curClip.patternPhaseTicks().has_value()
+                                        ? static_cast<double>(*curClip.patternPhaseTicks())
+                                        : curClip.extras.value(u"patternPhaseTicks").toDouble(0.0);
+            const std::int64_t inPointTicks = std::max<std::int64_t>(0, tickInt64(jsRound(msToTicks(inPointMs, bpm))));
+            const std::int64_t phaseTicks = tickInt64(phaseRaw) + inPointTicks;
             bool hasCycleDependentRow = false;
             for (const auto& row : t.pattern.rows) {
                 const auto pb = rowValue(row, "playback"_L1).toString();
@@ -1870,53 +1921,78 @@ static StepPatternOpOutcome runStepPatternOpImpl(const schema::Root& root, const
             const double durMs = t.clip.durationMsOr(0.0);
             const double expandDurMs = repeatVaries ? durMs : loopMs.value_or(durMs);
             const std::int64_t clipLengthTicks = std::max<std::int64_t>(1, tickInt64(jsRound(msToTicks(expandDurMs, bpm))));
-            QJsonObject ctx{
-                {QStringLiteral("clipLengthTicks"), static_cast<double>(clipLengthTicks)},
-                {QStringLiteral("patternPhaseTicks"), static_cast<double>(phaseTicks)},
-                {QStringLiteral("clipStartDocTick"), jsRound(msToTicks(t.clip.startMsOr(0.0) - offsetMs, bpm))},
-            };
+            ExpandPatternContext ctx;
+            ctx.clipLengthTicks = static_cast<double>(clipLengthTicks);
+            ctx.patternPhaseTicks = static_cast<double>(phaseTicks);
+            ctx.clipStartDocTick = jsRound(msToTicks(t.clip.startMsOr(0.0) - offsetMs, bpm));
             if (repeatVaries && loopMs.has_value()) {
-                ctx.insert(QStringLiteral("loopLengthTicks"),
-                           static_cast<double>(std::max<std::int64_t>(1, tickInt64(jsRound(msToTicks(*loopMs, bpm))))));
+                ctx.loopLengthTicks = static_cast<double>(std::max<std::int64_t>(1, tickInt64(jsRound(msToTicks(*loopMs, bpm)))));
             }
-            if (clipJson.value(u"patternRowCycles").isObject()) ctx.insert(QStringLiteral("rowCycles"), clipJson.value(u"patternRowCycles"));
-            if (!instrumentJson.isEmpty()) ctx.insert(QStringLiteral("instrument"), instrumentJson);
-            if (!chords.isEmpty()) ctx.insert(QStringLiteral("chords"), chords);
-            if (const auto key = tempoKeyValue(doc); key.isObject()) ctx.insert(QStringLiteral("key"), key);
-
-            const auto expanded = expandPattern(patternJson, ctx);
-            if (expanded.contains(u"error")) return fail(expanded.value(u"error").toString());
-            if (!expanded.value(u"deviceAutomation").toArray().isEmpty() && t.track) {
-                if (const auto ti = trackIndexById(out.doc(), t.clip.trackIdOr())) {
-                    auto trackJson = out.doc().tracks[*ti].get().toJson();
-                    trackJson.insert(QStringLiteral("automation"), deriveTrackAutomationFromPatterns(trackJson, QJsonArray{clipJson}, tempoDoc));
-                    out.setTrack(*ti, TimelineTrack::fromJson(trackJson));
+            if (curClip.patternRowCycles().has_value()) {
+                ctx.rowCycles = parsePatternRowCycles(*curClip.patternRowCycles());
+            } else if (curClip.extras.value(u"patternRowCycles").isObject()) {
+                ctx.rowCycles = parsePatternRowCycles(curClip.extras.value(u"patternRowCycles"));
+            }
+            QJsonObject rawInstHolder;
+            if (t.track) {
+                if (t.track->instrument) {
+                    ctx.instrument = &t.track->instrument->get();
+                } else if (t.track->extras.value(u"instrument").isObject()) {
+                    rawInstHolder = t.track->extras.value(u"instrument").toObject();
+                    ctx.rawInstrument = &rawInstHolder;
                 }
             }
-            auto bakedJson = clipJson;
-            bakedJson.remove(QStringLiteral("pattern"));
-            bakedJson.remove(QStringLiteral("patternPhaseTicks"));
-            bakedJson.remove(QStringLiteral("patternRowCycles"));
-            if (repeatVaries) bakedJson.remove(QStringLiteral("loopLengthMs"));
-            bakedJson.insert(QStringLiteral("inPointMs"), 0.0);
-            if (bakedJson.contains(u"outPointMs")) bakedJson.insert(QStringLiteral("outPointMs"), repeatVaries ? durMs : loopMs.value_or(durMs));
-            bakedJson.insert(QStringLiteral("notes"), uniqueBakedEventIds(expanded.value(u"notes").toArray()));
-            QJsonArray ctrls;
-            for (const auto& value : expanded.value(u"controllers").toArray()) {
-                auto lane = value.toObject();
-                lane.insert("points", uniqueBakedEventIds(lane.value(u"points").toArray()));
-                ctrls.append(lane);
+            ctx.chords = chordsPtr;
+            ctx.key = docKey;
+
+            const auto expanded = expandPattern(t.pattern, ctx);
+            if (expanded.error) return fail(*expanded.error);
+            if (!expanded.deviceAutomation.empty() && t.track) {
+                if (const auto ti = trackIndexById(out.doc(), t.clip.trackIdOr())) {
+                    auto track = out.doc().tracks[*ti].get();
+                    track.automation = deriveTrackAutomationFromPatterns(track, std::span<const TimelineClip>(&curClip, 1), &tempoDoc);
+                    schema::dropExtrasKey(track.extras, QStringLiteral("automation"));
+                    out.setTrack(*ti, std::move(track));
+                }
             }
-            if (!ctrls.isEmpty()) bakedJson.insert(QStringLiteral("controllers"), ctrls);
-            else bakedJson.remove(QStringLiteral("controllers"));
-            out.setClip(t.index, TimelineClip::fromJson(bakedJson));
+            auto baked = curClip;
+            baked.editCold([&](auto& cold) {
+                cold.pattern.reset();
+                cold.patternPhaseTicks.reset();
+                cold.patternRowCycles.reset();
+                if (repeatVaries) cold.loopLengthMs.reset();
+            });
+            schema::dropExtrasKey(baked.extras, QStringLiteral("pattern"));
+            schema::dropExtrasKey(baked.extras, QStringLiteral("patternPhaseTicks"));
+            schema::dropExtrasKey(baked.extras, QStringLiteral("patternRowCycles"));
+            if (repeatVaries) schema::dropExtrasKey(baked.extras, QStringLiteral("loopLengthMs"));
+            baked.inPointMs = 0.0;
+            schema::dropExtrasKey(baked.extras, QStringLiteral("inPointMs"));
+            if (baked.outPointMs.has_value() || baked.extras.contains(u"outPointMs")) {
+                baked.outPointMs = repeatVaries ? durMs : loopMs.value_or(durMs);
+                schema::dropExtrasKey(baked.extras, QStringLiteral("outPointMs"));
+            }
+            baked.notes = uniqueBakedEventIds(expanded.notes);
+            schema::dropExtrasKey(baked.extras, QStringLiteral("notes"));
+            if (!expanded.controllers.empty()) {
+                std::vector<schema::MidiControllerLane> ctrls;
+                ctrls.reserve(expanded.controllers.size());
+                for (auto lane : expanded.controllers) {
+                    lane = lane.withPoints(uniqueBakedEventIds(lane.points));
+                    ctrls.push_back(std::move(lane));
+                }
+                baked.controllers = schema::List<schema::MidiControllerLane>(ctrls.begin(), ctrls.end());
+            } else {
+                baked.controllers.reset();
+            }
+            schema::dropExtrasKey(baked.extras, QStringLiteral("controllers"));
+            out.setClip(t.index, std::move(baked));
             converted.append(clipOut(out.doc().clips[t.index].get()));
         }
         return changed(QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("clips"), converted}});
     }
 
     // ── 8. convert_midi_to_pattern ──────────────────────────────────────────
-    // midiToPattern (PatternExpand.cpp) is a JSON engine, so the notes cross JSON here.
     if (op == u"convert_midi_to_pattern") {
         const auto idsArr = args.value(u"clipIds").toArray();
         if (idsArr.isEmpty()) return fail(QStringLiteral("convert_midi_to_pattern requires `clipIds`."));
@@ -1936,38 +2012,52 @@ static StepPatternOpOutcome runStepPatternOpImpl(const schema::Root& root, const
         QJsonArray conversions;
         QJsonArray clipsOut;
         for (const auto index : targets) {
-            auto clipJson = out.doc().clips[index].get().toJson();
-            const auto* track = findTrackById(doc, clipJson.value(u"trackId").toString());
-            const QJsonObject inst = track && track->instrument ? schema::toJson_MidiInstrument(track->instrument->get()).toObject() : QJsonObject{};
-            const std::int64_t windowStartTick = std::max<std::int64_t>(0, tickInt64(jsRound(msToTicks(clipJson.value(u"inPointMs").toDouble(0.0), bpm))));
-            const double durMs = activeLoopMs(out.doc().clips[index].get()).value_or(clipJson.value(u"durationMs").toDouble(0.0));
+            auto clip = out.doc().clips[index].get();
+            const auto* track = findTrackById(doc, clip.trackIdOr());
+            const double inPointMs = clip.inPointMs.has_value() ? *clip.inPointMs : clip.extras.value(u"inPointMs").toDouble(0.0);
+            const std::int64_t windowStartTick = std::max<std::int64_t>(0, tickInt64(jsRound(msToTicks(inPointMs, bpm))));
+            const double durMs = activeLoopMs(clip).value_or(clip.durationMsOr(0.0));
             const std::int64_t clipLengthTicks = std::max<std::int64_t>(1, tickInt64(jsRound(msToTicks(durMs, bpm))));
-            QJsonObject opts{
-                {QStringLiteral("clipLengthTicks"), static_cast<double>(clipLengthTicks)},
-                {QStringLiteral("windowStartTick"), static_cast<double>(windowStartTick)},
-                {QStringLiteral("seed"), static_cast<double>(seedForClipId(clipJson.value(u"id").toString()))},
-                {QStringLiteral("name"), clipJson.value(u"name").toString()},
-            };
-            if (args.value(u"stepRate").isString()) opts.insert(QStringLiteral("stepRate"), args.value(u"stepRate"));
-            if (!inst.isEmpty()) opts.insert(QStringLiteral("instrument"), inst);
-            const auto res = midiToPattern(clipJson.value(u"notes").toArray(), clipJson.value(u"controllers").toArray(), opts);
-            const auto pat = res.value(u"pattern").toObject();
-            clipJson.remove(QStringLiteral("notes"));
-            clipJson.remove(QStringLiteral("controllers"));
-            clipJson.remove(QStringLiteral("patternPhaseTicks"));
-            clipJson.insert(QStringLiteral("inPointMs"), 0.0);
-            clipJson.insert(QStringLiteral("pattern"), pat);
-            out.setClip(index, TimelineClip::fromJson(clipJson));
-            const int dropped = res.value(u"droppedNotes").toInt();
-            const int coll = res.value(u"mergedCollisions").toInt();
-            totalDropped += dropped;
-            totalCollisions += coll;
-            conversions.append(QJsonObject{{QStringLiteral("clipId"), clipJson.value(u"id")},
-                                           {QStringLiteral("droppedNotes"), dropped},
-                                           {QStringLiteral("collisions"), coll},
-                                           {QStringLiteral("stepRate"), pat.value(u"stepRate")},
-                                           {QStringLiteral("lengthSteps"), pat.value(u"lengthSteps")},
-                                           {QStringLiteral("rowCount"), pat.value(u"rows").toArray().size()}});
+            MidiToPatternOptions opts;
+            opts.clipLengthTicks = static_cast<double>(clipLengthTicks);
+            opts.windowStartTick = static_cast<double>(windowStartTick);
+            opts.seed = static_cast<double>(seedForClipId(clip.idOr()));
+            opts.name = clip.nameOr();
+            if (args.value(u"stepRate").isString()) opts.stepRate = args.value(u"stepRate").toString();
+            QJsonObject rawInstHolder;
+            if (track) {
+                if (track->instrument) {
+                    opts.instrument = &track->instrument->get();
+                } else if (track->extras.value(u"instrument").isObject()) {
+                    rawInstHolder = track->extras.value(u"instrument").toObject();
+                    opts.rawInstrument = &rawInstHolder;
+                }
+            }
+            const auto res = midiToPattern(clip.notes.value_or({}), clip.controllers.value_or({}), opts);
+            if (res.error) return fail(*res.error);
+            const auto pat = res.pattern.value_or(StepPattern{});
+            clip.notes.reset();
+            clip.controllers.reset();
+            clip.inPointMs = 0.0;
+            clip.editCold([&](auto& cold) {
+                cold.patternPhaseTicks.reset();
+                cold.pattern = schema::Box<StepPattern>(pat);
+            });
+            schema::dropExtrasKey(clip.extras, QStringLiteral("notes"));
+            schema::dropExtrasKey(clip.extras, QStringLiteral("controllers"));
+            schema::dropExtrasKey(clip.extras, QStringLiteral("patternPhaseTicks"));
+            schema::dropExtrasKey(clip.extras, QStringLiteral("inPointMs"));
+            schema::dropExtrasKey(clip.extras, QStringLiteral("pattern"));
+            const QString clipId = clip.idOr();
+            out.setClip(index, std::move(clip));
+            totalDropped += res.droppedNotes;
+            totalCollisions += res.mergedCollisions;
+            conversions.append(QJsonObject{{QStringLiteral("clipId"), clipId},
+                                           {QStringLiteral("droppedNotes"), res.droppedNotes},
+                                           {QStringLiteral("collisions"), res.mergedCollisions},
+                                           {QStringLiteral("stepRate"), pat.stepRateOr()},
+                                           {QStringLiteral("lengthSteps"), static_cast<qint64>(pat.lengthStepsOr())},
+                                           {QStringLiteral("rowCount"), static_cast<qint64>(pat.rows.size())}});
             clipsOut.append(clipOut(out.doc().clips[index].get()));
         }
         return changed(QJsonObject{{QStringLiteral("ok"), true},
@@ -1979,7 +2069,7 @@ static StepPatternOpOutcome runStepPatternOpImpl(const schema::Root& root, const
 
     // A library pattern: the factory and user files are JSON.
     const auto libraryPattern = [](const QJsonObject& pattern) {
-        return StepPattern::fromJson(normalizePattern(pattern));  // json-boundary: the step pattern library is JSON files
+        return normalizePattern(StepPattern::fromJson(pattern));  // json-boundary: the step pattern library is JSON files
     };
 
     // ── 9. apply_step_pattern ───────────────────────────────────────────────

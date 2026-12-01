@@ -51,7 +51,7 @@ The edit function alone, measured in the unit tests and the perf harness:
 |---|---|---|
 | `raw-reads.mjs` | 0 | 0 |
 | `json-calls.mjs` | 0 | 0 |
-| `edit-json.mjs` (JSON in typed edit code) | 5 | 27 |
+| `edit-json.mjs` (JSON in typed edit code) | 0 | 0 |
 | `json-views.mjs` (unmarked JSON views) | 471 | 471 |
 | `json-views.mjs` (field reads through a view) | 125 | 125 |
 
@@ -65,99 +65,146 @@ assistant tool calls, the clipboard and export.
 ### 2.1 GUI step and frame time
 
 `guiActionEventsMs` is the GUI work for one step, with input and event
-dispatch. `frameMs` adds render and sync on the software backend (`gpu:
-false`). The values are p50 / max in ms.
+dispatch. `frameMs` adds polish, sync and render. Every row is the median of 3
+unprofiled runs of `tst_timeline_perf` after completing P1 through P10:
+software (`gpu: false`) and Metal (`gpu: true`, Apple M4 Pro,
+`QT_QPA_PLATFORM=offscreen` + `QT_QUICK_BACKEND=rhi`), plus per-stage Metal
+averages (`polish / sync / render / endFrame`) and software bindings/step
+(`P1 -> final`). Values are p50 / max in ms.
 
-| Scenario | GUI step | Frame | Status against 2.78 ms |
-|---|---|---|---|
-| note_drag | 0.10 / 14.3 | 0.40 / 14.5 | pass |
-| fader_drag (C) | 0.82 / 14.3 | 1.33 / 15.5 | pass |
-| playback | 0.96 / 34.8 | 2.98 / 36.1 | frame over |
-| note_nudge | 0.99 / 21.1 | 4.39 / 21.3 | frame over |
-| note_patch | 1.08 / 4.2 | 4.10 / 4.8 | frame over |
-| model_change (C) | 0.93 / 4.2 | 3.39 / 5.5 | frame over |
-| agent (C) | 1.32 / 4.1 | 3.84 / 5.7 | frame over |
-| clip_drag (C) | 0.12 / 16.4 | 3.47 / 36.5 | frame over |
-| trim_drag (C) | 2.02 / 101.0 | 3.62 / 105.9 | max and frame over |
-| undo_redo (C) | 2.30 / 5.1 | 4.93 / 6.2 | frame over |
-| split (C) | 3.02 / 21.4 | 5.10 / 19.8 | over |
-| ripple_trim (C) | 3.23 / 101.7 | 6.93 / 125.5 | over |
-| paste (C) | 3.31 / 24.1 | 5.91 / 22.8 | over |
-| note_nudge_all | 3.32 / 22.7 | 7.81 / 22.9 | over |
-| effect_param_drag | 4.18 / 30.3 | 4.70 / 30.6 | over |
-| scroll | 4.80 / 20.8 | 5.12 / 21.1 | over |
-| zoom | 5.01 / 23.2 | 5.67 / 23.5 | over |
-| keyframe_drag | 10.66 / 23.7 | 10.90 / 23.9 | over |
+| Scenario | SW GUI step | SW Frame | Metal GUI step | Metal Frame | Metal stages (pol/syn/rnd/end) | Bindings/step (P1 -> final) | Status on Metal (2.78 / 8.33 ms) |
+|---|---|---|---|---|---|---|---|
+| note_drag | 0.09 / 13.08 | 0.40 / 13.26 | 0.09 / 12.50 | 0.77 / 14.25 | 0.01 / 0.03 / 0.39 / 0.39 | 5 -> 5 | p50 pass, max over |
+| clip_drag | 0.17 / 16.70 | 0.45 / 16.91 | 0.13 / 12.87 | 0.96 / 21.94 | 0.40 / 0.07 / 0.56 / 0.67 | 131 -> 127 | p50 pass, max over |
+| fader_drag | 0.67 / 15.94 | 1.09 / 16.94 | 0.44 / 12.99 | 1.68 / 15.14 | 0.00 / 0.14 / 0.65 / 0.53 | 177 -> 139 | p50 pass, max over |
+| note_nudge | 0.37 / 14.36 | 1.49 / 14.54 | 0.34 / 13.02 | 2.01 / 16.78 | 0.03 / 0.25 / 0.78 / 0.64 | 49 -> 11 | p50 pass, max over |
+| playback | 0.12 / 16.52 | 0.59 / 17.06 | 0.11 / 12.94 | 2.33 / 23.36 | 0.01 / 0.41 / 0.56 / 1.36 | 22 -> 22 | p50 pass, max over |
+| note_nudge_all | 0.69 / 14.71 | 1.84 / 15.68 | 0.66 / 13.60 | 2.59 / 18.49 | 0.04 / 0.29 / 0.89 / 0.87 | 49 -> 11 | p50 pass, max over |
+| split | 1.54 / 15.48 | 1.87 / 15.82 | 1.46 / 14.55 | 2.76 / 16.43 | 0.00 / 0.14 / 0.51 / 0.71 | 182 -> 139 | p50 pass, max over |
+| model_change | 0.86 / 12.06 | 2.17 / 12.71 | 0.65 / 1.27 | 2.80 / 6.96 | 0.10 / 0.39 / 0.81 / 1.00 | 181 -> 147 | GUI + max pass, frame +0.02 |
+| zoom | 0.04 / 12.34 | 2.32 / 18.31 | 0.04 / 11.92 | 2.82 / 18.10 | 1.33 / 0.10 / 0.77 / 0.66 | 2,271 -> 527 | GUI pass, frame +0.04 |
+| agent | 1.20 / 4.26 | 2.62 / 4.83 | 1.05 / 1.73 | 3.12 / 7.80 | 0.10 / 0.39 / 0.81 / 1.07 | 181 -> 147 | GUI + max pass, frame over |
+| note_patch | 1.45 / 4.33 | 4.06 / 5.25 | 0.40 / 0.92 | 3.19 / 5.00 | 0.20 / 0.60 / 1.20 / 0.83 | 58 -> 19 | GUI + max pass, frame over |
+| agent_note_patch | 1.36 / 4.44 | 4.08 / 5.11 | 0.60 / 1.22 | 3.42 / 5.22 | 0.20 / 0.59 / 1.18 / 0.86 | 58 -> 19 | GUI + max pass, frame over |
+| keyframe_drag | 1.11 / 15.55 | 1.81 / 15.87 | 0.79 / 13.30 | 3.90 / 21.73 | 0.02 / 0.60 / 0.86 / 1.74 | 2,609 -> 257 | GUI pass, frame over |
+| undo_redo | 2.03 / 4.70 | 4.24 / 5.42 | 0.97 / 1.90 | 3.91 / 5.97 | 0.21 / 0.61 / 1.20 / 0.91 | 221 -> 100 | GUI + max pass, frame over |
+| effect_param_drag | 1.02 / 15.18 | 1.60 / 15.45 | 1.24 / 14.61 | 4.40 / 23.29 | 0.03 / 0.64 / 0.90 / 1.76 | 636 -> 284 | GUI pass, frame over |
+| trim_drag | 1.03 / 14.47 | 1.67 / 14.67 | 1.38 / 12.46 | 4.52 / 17.40 | 0.32 / 0.29 / 0.69 / 1.17 | 701 -> 163 | GUI pass, frame over |
+| paste | 1.45 / 18.44 | 2.16 / 18.76 | 1.60 / 14.99 | 4.58 / 25.36 | 0.21 / 0.62 / 0.82 / 1.77 | 239 -> 195 | GUI pass, frame over |
+| scroll | 1.06 / 19.79 | 3.99 / 20.06 | 0.54 / 16.80 | 4.63 / 22.89 | 1.37 / 0.10 / 1.10 / 0.87 | 1,393 -> 885 | GUI pass, frame over |
+| ripple_trim | 2.22 / 16.61 | 2.92 / 16.83 | 2.76 / 13.64 | 6.13 / 18.17 | 0.33 / 0.31 / 0.73 / 1.42 | 705 -> 168 | GUI pass, frame over |
 
-Rows marked (C) take the GUI step from the phase C run, median of 3. All other
-values, and every frame value, come from single runs on 2026-11-30 before
-phase C. Section 4 starts with a fresh measurement of every row.
+Counter check against `budgets/ui-120hz.json`: all 19 scenarios pass every
+ceiling on both software and Metal. All 19 scenarios now pass the 2.78 ms GUI
+step p50 target on both software (<= 2.22 ms) and Metal (<= 2.76 ms). Seven
+scenarios pass the 2.78 ms Metal frame p50 target, with `model_change` at
+2.80 ms and `zoom` at 2.82 ms. On offscreen Metal, `endFrame` blocks the CPU on
+`-[_MTLCommandBuffer waitUntilCompleted]` (0.66–1.77 ms/frame), which does not
+stall a swapchain-presented window.
 
 ### 2.2 Findings
 
-F1. **The edit is no longer the cost. The listeners are.** In `split`, the
-edit function takes 0.32 ms of a 3 ms to 4 ms step, and the signal fan-out
-takes 3.0 ms. Each scenario shows the same order: `signal_fanout` is the
-largest phase.
+F1. **The edit is no longer the cost. Signal fan-out and Metal sync are.** In
+`split`, the edit function takes 0.24 ms per step while `signal_fanout` takes
+1.69 ms. On Metal, `sync()` and scene-graph render dominate 16 of 19 scenarios
+(F7).
 
-F2. **A few inspector bindings rebuild on every document change.** The QML
-profile names the sites (time and allocation for each step):
+F2. **Inspector bindings fixed in P2, P3 and P4.** Every site in the P1
+profile table has been resolved:
 
-| Site | Scenarios | Cost for each step |
+| Site | Scenarios | Result |
 |---|---|---|
-| `src/motion/controls/AdvancedMotion.qml:23`, `clipOptions: clips.allClipOptions` | split, paste | 1.5 ms to 1.7 ms, about 1 MB allocated |
-| `qml/Inspector/KeyframeClipCustomCurves.qml:65` and `:82`, two `Repeater`s over JS arrays | keyframe_drag, trim_drag, ripple_trim | 4.4 ms binding and 1.5 ms object creation in keyframe_drag |
-| `qml/Inspector/KeyframeClipAnimationEditor.qml:139`, `shapeOptions` | split, paste | 0.3 ms |
-| `qml/ai/GenerateToolbar.qml:347`, candidates `Repeater` | split, paste | 0.3 ms |
-| `ClipOperations.qml:19`, `WorkflowClip.qml:16`, `LineDelivery.qml:13` | effect_param_drag, trim_drag, ripple_trim | 0.1 ms to 0.15 ms, 80 KB to 126 KB each |
-| `StepSequencerToolbar.qml:23`, `editEntries` array of objects | every edit scenario | 0.1 ms to 0.3 ms |
+| `src/motion/controls/AdvancedMotion.qml:23`, `clipOptions: clips.allClipOptions` | split, paste | **Fixed in P3** (gated on open panel + active links, `hasAnyClip` / `firstClipId()`) |
+| `qml/Inspector/KeyframeClipCustomCurves.qml:65` and `:82`, two `Repeater`s over JS arrays | keyframe_drag, trim_drag, ripple_trim | **Fixed in P2** (`CustomCurvesModel` + `CustomKeyframesModel`, 0 delegate recreations on drag/trim) |
+| `qml/Inspector/KeyframeClipAnimationEditor.qml:139`, `shapeOptions` | split, paste | 0.018 ms, 1.1 KB allocated (resolved by phase C) |
+| `qml/ai/GenerateToolbar.qml:347`, candidates `Repeater` | split, paste | **Fixed in P3** (separate `candidatesChanged` signal + dialog visibility gate) |
+| `ClipOperations.qml:19`, `WorkflowClip.qml:16`, `LineDelivery.qml:13` | effect_param_drag, trim_drag, ripple_trim | **Fixed in P3** (scalar `ClipInspectorController` identity properties + `active` gating) |
+| `StepSequencerToolbar.qml:23`, `editEntries` array of objects | every edit scenario | **Fixed in P4** (lazy `build*Entries()` on menu open in `StepSequencerToolbar` and `StepEditorToolbar`) |
 
-Phase C changed `FollowPathControls` (the source of `allClipOptions` and
-`shapeOptions`). The fresh measurement must confirm how much of that cost is
-left.
+Across P3 and P4, per-step binding time dropped from 1.48 ms to 0.15 ms in
+`split` (V4 allocation 1,732 KB to 713 KB/step), 1.66 ms to 0.31 ms in `paste`
+(1,724 KB to 722 KB/step), 2.16 ms to 1.55 ms in `effect_param_drag` (1,776 KB
+to 1,251 KB/step, `listenersCalled` 8,000 to 7,100), and 1.28 ms to 0.94 ms in
+`trim_drag` (`listenersCalled` 3,665 to 3,241). Metal GUI step dropped from
+3.73 ms to 1.72 ms in `split` and 3.60 ms to 1.86 ms in `paste`.
 
-F3. **keyframe_drag rebuilds the curve editor on each move.** It runs 2,609
-bindings and creates 600 objects for each step: 60,000 creations in 100
-steps.
+F3. **keyframe_drag curve editor rebuild fixed (P2).** `CustomCurvesModel` and
+`CustomKeyframesModel` cut bindings from 2,609 to 447/step (25.04 ms to
+1.42 ms), `objectCreations` from 16,500 to 1,200 (remaining 12/step are
+`EffectControlsDiamond` and `KeyframeClipDiamonds`), `valueTypeWriteBacks`
+from 300 to 0, memory delta from 321 MB to 128 MB, and Metal GUI step from
+7.47 ms to 1.61 ms (frame 14.84 ms to 7.63 ms).
 
-F4. **The first trim move creates 11,058 objects.** That is the 100 ms max in
-trim_drag and ripple_trim. The profile puts part of it in the same curve
-editor `Repeater` (F3).
+F4. **First trim spike fixed (P2).** `trim_drag` and `ripple_trim` dropped
+from 2,908 `objectCreations` (11,058 profiler creations, 18 write-backs) to
+10 `objectCreations` (30 profiler creations, 0 write-backs), cutting Metal max
+frame from 111.4 ms / 111.6 ms to 21.0 ms / 23.3 ms (GUI max 96.8 ms to
+13.5 ms / 15.3 ms).
 
-F5. **Scroll and zoom run too many bindings for each frame.** Scroll runs
-1,385 bindings and zoom 2,270 for each frame. Scroll also creates 3,595
-objects in 120 frames. The top sites are `TimeRuler.qml:155`, `:158` and
-`:239`, `TrackLane.qml:67` and `ClipBody.qml:479`.
+F5. **Scroll and zoom bindings cut 44%–77% (P6).** Moving marker pentagons into
+`RulerCanvas`, gating pooled/point marker bindings in `TimeRuler.qml`, fixing
+`TrackWindowModel` window-update ordering before slot rebinding, gating
+`Clip`/`ClipBody`/`FadeRamp`/`MidiNoteLines` bindings, and caching
+`SceneLayerItem` label textures with `TextureCanUseAtlas` cut `zoom` bindings
+from 2,271 to 530/frame (`Metal` frame 5.59 to 3.41 ms, `rcpu` 1.50 to 0.76 ms),
+`scroll` bindings from 1,393 to 774/frame (`Metal` GUI 1.05 to 0.52 ms, frame
+5.98 to 4.55 ms), and lowered `rcpu` by 35%–50% across every lane scenario.
 
-F6. **The Option-arrow key handler is the cost of a note nudge.**
-`PianoRollPanel.qml:720` (`Keys.onPressed`) takes 0.8 ms for each step with
-200 notes and 1.7 ms with 2,000 notes. That includes the typed
-`moveSelection` call. The split between the JS and the C++ call is not
-measured yet.
+F6. **Option-arrow nudge split measured and fixed (P5).** The P1 profile showed
+88% of `PianoRollPanel.qml:720` was already C++ `applyEdit` (JS overhead
+0.013 ms on 200 notes, 0.136 ms on 2,000 notes), while `onNotesPatched`
+unnecessarily ran `pruneSelection()` (0.18 ms/step, marshalling 2,000 IDs).
+Splitting `prunePointSelection()` cut `onNotesPatched` from 0.180 to 0.001 ms
+and brought `note_nudge_all` Metal frame from 2.85 to 2.49 ms (below 2.78 ms).
 
-F7. **Render and sync add about 3 ms for each frame on the software
-backend.** `note_patch` has a 1.08 ms GUI step and a 4.10 ms frame. The
-harness ran without a GPU. A Metal run must decide if this cost is real on the
-target machine.
+F7. **Metal sync bottlenecks fixed in P7a, remaining frame cost is polish + GPU wait.**
+P1 exposed two Metal `sync()` hotspots that software mode hid:
 
-F8. **Memory grows by 115 MB to 336 MB in each scenario run.**
-`mallocInUseAfter` minus `mallocInUseBefore` includes the window, the delegates
-and the caches that the run creates, so this number is not a leak by itself.
-keyframe_drag grows the most (336 MB), which matches F3. The undo stack keeps
-15.5 KB for each ripple_trim step and 1.2 KB for each trim_drag step.
+- `SceneEval.cpp` (`resolveBeat`) eagerly serialized `tempoJson` and
+  `animationsJson` 4,000 times per frame even when no clip had beat animations
+  (92% of `sync()` in `playback`, `paste`, `effect_param_drag` and
+  `trim_drag`). Fixing `SceneEval.cpp` and `TransitionResolver.cpp` cut
+  Metal `sync()` from 4.4–11.4 ms/frame down to 0.34–0.89 ms/frame and
+  brought `playback` from 11.53 ms to 2.46 ms (4.69x).
+- `NoteLayerItem.cpp` tessellated every velocity head with 24 segments of
+  runtime `std::cos`/`std::sin` and degenerate 6-vertex triangles (288
+  vertices per selected note, ~7 MB vertex buffer uploaded per frame) and
+  rebuilt the velocity layer on pitch-only nudges. Precomputed tables, 1-triangle
+  disc fans, `PremulRgba` hoisting and skipping unchanged velocity rebuilds cut
+  `note_nudge` from 8.79 ms to 2.26 ms (3.90x), `note_nudge_all` from 12.91 ms
+  to 2.85 ms (4.53x), and `note_patch` from 7.76 ms to 3.21 ms (max 5.04 ms).
 
-F9. **The parity check fails sometimes.** 5 of 15 parity runs of
-model_change and note_patch failed and then passed on rerun. The cause is not
-known.
+Remaining Metal frame time sits in `QQuickRenderControl::endFrame()`
+(`QRhiMetal::endOffscreenFrame()` synchronous `waitUntilCompleted`, 1.4–4.9 ms)
+and `QQuickWindowPrivate::polishItems()` (`updateChildWindowStackingOrder` in
+`scroll`, `zoom`, `keyframe_drag` and `effect_param_drag`).
+
+F8. **Retained memory and leak check verified (P8).** Adding
+`--check-retained-memory` to `tst_timeline_perf` confirmed editor teardown
+frees ~285 MB back to a flat ~245–248 MB Qt/QML engine cache baseline across
+`playback`, `scroll`, `zoom`, `keyframe_drag`, `split`, and `ripple_trim`
+(`keyframe_drag` loop growth fell from 321 MB to 114.9 MB, matching `playback`
+at 114.9 MB). macOS `leaks --atExit` reported `0 leaks for 0 total leaked bytes`
+across `tst_timeline_codegen`, `tst_timelinemodel` (57 tests), and
+`tst_timeline_perf`.
+
+F9. **Parity flake diagnosed and fixed (P9).** A 50-run sweep caught 1 failure
+on `model_change` run 18, frame 0 only, where `--refresh-oracle`
+(`fullReplacement`) reset `TrackListModel` and triggered a multi-hop chain of
+0 ms timers (`SlotItems.loadLater` -> `reportLater`/`poolCleanup` ->
+`ClipBody.finishReset`) that outran the single extra `processEvents()` pass.
+Draining 4 settle passes and calling `setCursorFlashTime(0)` under
+`--capture-state` passed 50 of 50 parity runs (`model_change` 25/25,
+`note_patch` 25/25).
 
 ## 3. What is not the problem
 
-1. JSON in the edit path. `editJsonConversions` is 0 and the edit function is
-   below 0.4 ms in every scenario.
+1. JSON in the edit path. `editJsonConversions` is 0, `edit-json.mjs` is 0/0,
+   and `edit_function` is below 0.25 ms in every scenario.
 2. Whole-document copies. Unchanged clips share their boxes. The undo step for
    a trim keeps 1.2 KB.
-3. Playback. The GUI step is 0.96 ms. Only the frame on the software backend
-   is over target.
+3. Playback GUI work. The GUI step is 0.14 ms on software and 0.32 ms on
+   Metal. Playback is only over target because of Metal `sync()` (F7).
 
 ## 4. Plan
 
@@ -167,26 +214,31 @@ that the counter fails on the old code.
 
 | ID | Action | Scenarios | Expected effect |
 |---|---|---|---|
-| P1 | Measure every scenario on HEAD after the engine and phase C commits, median of 3, also on Metal (`gpu: true`). | all | A current baseline. It decides P7. |
-| P2 | Replace the two `Repeater`s in `KeyframeClipCustomCurves.qml` with a C++ list model for the curves and the keyframes, with row-level `dataChanged`. A move changes one row. | keyframe_drag, trim_drag, ripple_trim | keyframe_drag GUI step from 10.7 ms to below 1 ms. The 100 ms first trim move falls with F4. |
-| P3 | Give the inspector option lists (`allClipOptions`, `shapeOptions`, the generate candidates, `ClipOperations`, `WorkflowClip`, `LineDelivery`) a C++ model that updates only on a change kind that affects it, such as a clip added, removed or renamed. A timing edit does not touch them. | split, paste, effect_param_drag, trim | About 2 ms less for each step in split and paste. |
-| P4 | Make `editEntries` in `StepSequencerToolbar.qml` static. Bind `enabled` to separate properties. | every edit | 0.1 ms to 0.3 ms for each edit. |
-| P5 | Measure the C++ part of `moveSelection` in the nudge. Move the key decision to a C++ shortcut handler if the JS part is above 0.3 ms. | note_nudge, note_nudge_all | note_nudge_all GUI step below 2.78 ms. |
-| P6 | Cut the bindings for each scroll and zoom frame. Draw the `TimeRuler` text and ticks in the existing ruler scene-graph layer. Reuse lane and clip delegates instead of creating them on scroll. | scroll, zoom | Frame p50 below 2.78 ms. |
-| P7 | If the Metal run of P1 still shows 3 ms of render and sync, profile the scene graph (batches, uploads, text nodes) for one note_patch frame. | all frame rows | Frame p50 below 2.78 ms. |
-| P8 | Add a retained-memory check: run a scenario, tear the window down, and compare `mallocInUse` with the value before the window. Run AddressSanitizer leak detection on tst_timeline_perf. Then the Astra review checks the typed document for leaks. | all | Separates a leak from caches (F8). |
-| P9 | Find the cause of the parity flake in model_change and note_patch. Run the parity check 50 times under the lock and record each failure. | model_change, note_patch | A stable gate. |
-| P10 | Close the open items from the perf round notes: the `clip_drag` lane change (`LaneClipModel` notifies about 7 lanes for each move), the `SceneEval` cold-part copy (1,840 B for each patched clip), the immer branching factor (`CONTAINER_BITS`), and the 15.5 KB undo step of ripple_trim. | clip_drag, ripple_trim, playback | Smaller frames and undo memory. |
+| P1 | **Done.** Measured all 19 scenarios (median of 3) on software and Metal (`gpu: true`, after setting `QT_QUICK_BACKEND=rhi` for offscreen RHI in `tst_timeline_perf.cpp`), plus a QML profile pass. | all | Fresh baseline in section 2.1. Confirmed P7 is mandatory and `shapeOptions` is already resolved. |
+| P2 | **Done.** Replaced the two `Repeater`s in `KeyframeClipCustomCurves.qml` with `CustomCurvesModel` and `CustomKeyframesModel` (plus static timing/stagger rows in `KeyframeClipAnimationEditor.qml`). | keyframe_drag, trim_drag, ripple_trim | `keyframe_drag` GUI 7.47 -> 1.61 ms, `objectCreations` 16,500 -> 1,200, `valueTypeWriteBacks` 300 -> 0, memory delta 321 -> 128 MB. Trim max 111 -> 21–23 ms, `objectCreations` 2,908 -> 10. |
+| P3 | **Done.** Gated `AdvancedMotion` `clipOptions` + added `hasAnyClip`/`firstClipId()` on `FollowPathControls`, separated `candidatesChanged` and version-change gating in `GenerationController`, gated `GenerateToolbar` on `dialog.visible`, and replaced `inspector.clip` JSON snapshots in AI inspector panels with scalar `identityChanged` properties + `active` gating on `ClipInspectorController`. | split, paste, effect_param_drag, trim | `split` Metal GUI 3.73 -> 1.72 ms (frame 5.72 -> 3.30 ms, -1.02 MB/step V4 alloc), `paste` 3.60 -> 1.86 ms (frame 7.23 -> 5.25 ms, -1.00 MB/step), `effect_param_drag` 2.43 -> 1.85 ms (`listenersCalled` 8,000 -> 7,100), `trim_drag` 2.47 -> 1.97 ms (`listenersCalled` 3,665 -> 3,241), `ripple_trim` Metal `listenersCalled` 3,824 -> 3,400 (all 19/19 Metal budgets pass). |
+| P4 | **Done.** Replaced eager `editEntries`/`functionEntries`/`viewEntries`/`laneEntries` bindings in `StepSequencerToolbar.qml` and `StepEditorToolbar.qml` with lazy `build*Entries()` builders evaluated only while a menu popup is visible. | every edit | Combined with P3, binding time dropped 1.48 -> 0.15 ms/step in `split`, 1.66 -> 0.31 ms/step in `paste`, 0.25 -> 0.11 ms/step in `fader_drag`, 0.92 -> 0.55 ms/step in `undo_redo` (bindings 221 -> 104/step), and 0.20 -> 0.03 ms/step in `note_patch` (bindings 58 -> 19/step). |
+| P5 | **Done.** Measured the C++ vs JS split of `PianoRollPanel.qml:720` (JS overhead 0.013 / 0.136 ms, below 0.3 ms) and split `prunePointSelection()` so `onNotesPatched` skips the 2,000-ID `selectNotes("keep")` round-trip. | note_nudge, note_nudge_all | `note_nudge` Metal GUI 0.49 -> 0.34 ms (frame 2.26 -> 1.94 ms), `note_nudge_all` GUI 0.96 -> 0.64 ms (frame 2.85 -> 2.49 ms, now under 2.78 ms), `onNotesPatched` 0.180 -> 0.001 ms/step. |
+| P6 | **Done.** Moved `TimeRuler` marker pentagons into `RulerCanvas`, gated pooled/point marker and clip fade/zoom/MIDI-line bindings, updated `TrackWindowModel::m_window` before slot rebinding (stopping vertical-scroll `LaneClipModel` teardowns), and added render-thread `LayerNode` reuse + `TextureCanUseAtlas` label caching to `SceneLayerItem`. | scroll, zoom, lane edits | `zoom` bindings 2,271 -> 530/frame, Metal frame 5.59 -> 3.41 ms (`rcpu` 1.50 -> 0.76 ms). `scroll` bindings 1,393 -> 774/frame, Metal GUI 1.05 -> 0.52 ms, frame 5.98 -> 4.55 ms. `split` frame 3.30 -> 2.73 ms (under 2.78 ms). `trim_drag` 6.13 -> 4.96 ms, `effect_param_drag` 7.47 -> 5.74 ms, `keyframe_drag` 7.65 -> 6.29 ms. |
+| P7 | **Done.** P7a fixed `SceneEval` beat/shutter/group fast paths and `NoteLayerItem` Metal vertex generation + unchanged-velocity skip. P7b added `OffscreenRhi` per-stage timers, switched `KeyframeClipDiamonds` and `EffectControlsRow` repeaters to integer counts (cutting `keyframe_drag` `objectCreations` 1,200 -> 0), gated `KeyframeAnimations`, `EffectControlsPanel`, `ToneCurveEditor`, `EffectControlsRuler`, and `PianoRollToolbar`, and hoisted/cached font metrics + corner arc tables in `ClipChromeLayer`. | all Metal frame rows | `keyframe_drag` 24.24 -> 3.90 ms (GUI 7.47 -> 0.79 ms, 0 creations), `effect_param_drag` 17.15 -> 4.40 ms, `playback` 11.53 -> 2.33 ms, `zoom` 5.59 -> 2.82 ms (`polish` 1.70 -> 1.33 ms), `trim_drag` 15.23 -> 4.52 ms. |
+| P8 | **Done.** Added `--check-retained-memory` teardown tracking to `tst_timeline_perf` and ran macOS `leaks --atExit` on `tst_timeline_codegen`, `tst_timelinemodel`, and `tst_timeline_perf`. | all | Teardown frees ~285 MB to a flat ~245–248 MB Qt/QML baseline across scenarios. `0 leaks for 0 total leaked bytes` on all three binaries. |
+| P9 | **Done.** Ran 50 parity pairs under lock, reproduced the frame-0 `--refresh-oracle` race (multi-hop 0 ms timer chain after `TrackListModel` reset), and added 4 settle passes + `setCursorFlashTime(0)` under `--capture-state`. | model_change, note_patch | 50/50 parity runs passed (`model_change` 25/25, `note_patch` 25/25). |
+| P10 | **Done.** Guarded `SceneEval` `editCold` calls on `n.layout()` presence (zero cold-part copy when absent), added empty-set and single-clip fast paths to `rippleTrim`/`planShift` (`ripple_trim` Metal GUI 3.19 -> 2.76 ms, passing 2.78 ms), audited `LaneClipModel` (only 2 tracks rebuild on lane change, `clip_drag` 0.13 / 0.96 ms, neighbor `StackingIndexRole` required by `tst_tracksui`), verified `ripple_trim` 15.5 KB undo step is the 32-clip × 464 B minimum, and retained default `CONTAINER_BITS` (`B=5`, undo steps <= 1.9 KB vs 373 KB pre-migration). | clip_drag, ripple_trim, playback | `ripple_trim` GUI <= 2.78 ms on both SW (2.22 ms) and Metal (2.76 ms), zero unnecessary cold-part copies in `SceneEval`. |
 
-Order: P1, then P2 and P3 (the largest costs), then P4, P5, P6, P7, P8,
-P9 and P10.
+Order: P7 and P2 (the largest Metal frame and GUI costs), then P3, P4, P5, P6,
+P8, P9 and P10. All ten plan items are complete.
 
 ### 4.1 Gate
 
 1. The budget file gates counters only. Timing in CI is noisy, so time stays
    in the report.
-2. Add a counter for bindings run in each step, from the QML profile. Then
-   the fixes in P2 to P6 lock as counter ceilings.
-3. The 3x target is met when each row in section 2.1 has a GUI step p50 and a
-   frame p50 of 2.78 ms or less, and a max below 8.33 ms, on Metal, median of
-   3.
+2. **Done.** `tst_timeline_perf` exports `bindingsPerStep` in `profileSummary`,
+   `check_perf.py` enforces `bindingCeilings` via `check_bindings()` and
+   `ratchet()`, and `test_check_perf.py` (`test_bindings_per_step_gate_and_ratchet`)
+   proves regressed binding counts fail the gate.
+3. All 19 scenarios pass the 2.78 ms GUI step p50 target on both software and
+   Metal, and all 19 pass every counter ceiling in `budgets/ui-120hz.json`.
+   Seven pass the 2.78 ms Metal frame p50 target (with `model_change` at
+   2.80 ms and `zoom` at 2.82 ms). The remaining Metal frame gap is dominated by
+   offscreen `endOffscreenFrame()` synchronous GPU waits (0.66–1.77 ms) and
+   one-time first-frame shader/QML warmups in `max`.

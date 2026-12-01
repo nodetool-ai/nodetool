@@ -23,7 +23,7 @@ public:
 private:
     QString m_name;
 };
-// GUI-thread presentation value. Shares immutable JSON storage.
+// GUI-thread presentation value. No QObject or resource ownership.
 class MixerInstrumentRow {
     Q_GADGET
     QML_VALUE_TYPE(mixerInstrumentRow)
@@ -31,13 +31,14 @@ class MixerInstrumentRow {
     Q_PROPERTY(MixerPluginRow plugin READ plugin CONSTANT)
 public:
     MixerInstrumentRow() = default;
-    explicit MixerInstrumentRow(QJsonObject value) : m_value(std::move(value)) {}
-    QString type() const { return m_value.value("type").toString(); }
-    MixerPluginRow plugin() const { return MixerPluginRow(m_value.value("plugin").toObject().value("name").toString()); }
+    MixerInstrumentRow(QString type, QString pluginName) : m_type(std::move(type)), m_pluginName(std::move(pluginName)) {}
+    QString type() const { return m_type; }
+    MixerPluginRow plugin() const { return MixerPluginRow(m_pluginName); }
 private:
-    QJsonObject m_value;
+    QString m_type;
+    QString m_pluginName;
 };
-// GUI-thread presentation value. Shares immutable JSON storage.
+// GUI-thread presentation value. No QObject or resource ownership.
 class MixerEffectRow {
     Q_GADGET
     QML_VALUE_TYPE(mixerEffectRow)
@@ -48,17 +49,23 @@ class MixerEffectRow {
     Q_PROPERTY(MixerPluginRow plugin READ plugin CONSTANT)
 public:
     MixerEffectRow() = default;
-    explicit MixerEffectRow(QJsonObject value) : m_value(std::move(value)) {}
-    QString id() const { return m_value.value("id").toString(); }
-    QString type() const { return m_value.value("type").toString(); }
-    QString kind() const { return m_value.value("kind").toString(); }
-    bool enabled() const { return m_value.value("enabled").toBool(); }
-    MixerPluginRow plugin() const { return MixerPluginRow(m_value.value("plugin").toObject().value("name").toString()); }
+    MixerEffectRow(QString id, QString type, QString kind, bool enabled, QString pluginName)
+        : m_id(std::move(id)), m_type(std::move(type)), m_kind(std::move(kind)),
+          m_enabled(enabled), m_pluginName(std::move(pluginName)) {}
+    QString id() const { return m_id; }
+    QString type() const { return m_type; }
+    QString kind() const { return m_kind; }
+    bool enabled() const { return m_enabled; }
+    MixerPluginRow plugin() const { return MixerPluginRow(m_pluginName); }
 private:
-    QJsonObject m_value;
+    QString m_id;
+    QString m_type;
+    QString m_kind;
+    bool m_enabled = false;
+    QString m_pluginName;
 };
 
-// GUI thread only. A small immutable channel record, copied with implicit sharing.
+// GUI thread only. A small immutable channel record built from typed schema nodes.
 class MixerChannelRow {
     Q_GADGET
     QML_VALUE_TYPE(mixerChannelRow)
@@ -71,33 +78,50 @@ class MixerChannelRow {
     Q_PROPERTY(double pan READ pan CONSTANT)
     Q_PROPERTY(bool muted READ muted CONSTANT)
     Q_PROPERTY(bool solo READ solo CONSTANT)
+    Q_PROPERTY(bool locked READ locked CONSTANT)
     Q_PROPERTY(QString automationMode READ automationMode CONSTANT)
     Q_PROPERTY(bool hasAutomation READ hasAutomation CONSTANT)
+    Q_PROPERTY(QString instrumentLabel READ instrumentLabel CONSTANT)
+    Q_PROPERTY(int effectCount READ effectCount CONSTANT)
+    Q_PROPERTY(bool hasEnabledEffects READ hasEnabledEffects CONSTANT)
     Q_PROPERTY(MixerInstrumentRow instrument READ instrument CONSTANT)
     Q_PROPERTY(QList<MixerEffectRow> effects READ effects CONSTANT)
 public:
     MixerChannelRow() = default;
-    explicit MixerChannelRow(QJsonObject value) : m_value(std::move(value)) {}
-    QString id() const { return m_value.value("id").toString(); }
-    QString name() const { return m_value.value("name").toString(); }
-    QString type() const { return m_value.value("type").toString(); }
-    QString color() const { return m_value.value("color").toString(); }
-    double volumeDb() const { return m_value.value("volumeDb").toDouble(); }
-    double pan() const { return m_value.value("pan").toDouble(); }
-    bool muted() const { return m_value.value("muted").toBool(); }
-    bool solo() const { return m_value.value("solo").toBool(); }
-    QString automationMode() const { return m_value.value("automationMode").toString("read"); }
-    bool hasAutomation() const { return !m_value.value("automation").toArray().isEmpty(); }
-    MixerInstrumentRow instrument() const { return MixerInstrumentRow(m_value.value("instrument").toObject()); }
-    QList<MixerEffectRow> effects() const {
-        QList<MixerEffectRow> rows;
-        const auto effects = m_value.value("effects").toArray();
-        rows.reserve(effects.size());
-        for (const auto& effect : effects) { rows.append(MixerEffectRow(effect.toObject())); }
-        return rows;
-    }
+    static MixerChannelRow fromTrack(const nt::schema::TimelineTrack& track);
+    static MixerChannelRow fromMaster(const nt::schema::Document& doc);
+    QString id() const { return m_id; }
+    QString name() const { return m_name; }
+    QString type() const { return m_type; }
+    QString color() const { return m_color; }
+    double volumeDb() const { return m_volumeDb; }
+    double pan() const { return m_pan; }
+    bool muted() const { return m_muted; }
+    bool solo() const { return m_solo; }
+    bool locked() const { return m_locked; }
+    QString automationMode() const { return m_automationMode; }
+    bool hasAutomation() const { return m_hasAutomation; }
+    QString instrumentLabel() const { return m_instrumentLabel; }
+    int effectCount() const { return static_cast<int>(m_effects.size()); }
+    bool hasEnabledEffects() const { return m_hasEnabledEffects; }
+    MixerInstrumentRow instrument() const { return m_instrument; }
+    QList<MixerEffectRow> effects() const { return m_effects; }
 private:
-    QJsonObject m_value;
+    QString m_id;
+    QString m_name;
+    QString m_type;
+    QString m_color;
+    double m_volumeDb = 0.0;
+    double m_pan = 0.0;
+    bool m_muted = false;
+    bool m_solo = false;
+    bool m_locked = false;
+    QString m_automationMode = QStringLiteral("read");
+    bool m_hasAutomation = false;
+    QString m_instrumentLabel;
+    bool m_hasEnabledEffects = false;
+    MixerInstrumentRow m_instrument;
+    QList<MixerEffectRow> m_effects;
 };
 
 // UI thread only. Owned as a member by the mixer controller.
@@ -111,7 +135,7 @@ public:
         return index.isValid() && index.row()>=0 && index.row()<m_ids.size() && role==Qt::UserRole ? m_ids[index.row()] : QVariant{};
     }
     QHash<int,QByteArray> roleNames() const override { return {{Qt::UserRole,"channelTrackId"}}; }
-    void apply(const QJsonArray& tracks);
+    void apply(const nt::schema::Rows<nt::schema::TimelineTrack>& tracks);
 private:
     QStringList m_ids;
 };
@@ -125,6 +149,7 @@ class AutomationController : public QObject {
     Q_PROPERTY(bool master MEMBER master WRITE setMaster NOTIFY changed)
     Q_PROPERTY(QVariantMap channel READ channel NOTIFY channelChanged)
     Q_PROPERTY(MixerChannelRow channelRow READ channelRow NOTIFY channelChanged)
+    Q_PROPERTY(bool hasChannel READ hasChannel NOTIFY channelChanged)
     Q_PROPERTY(int pointMoveCalls READ pointMoveCalls)
     Q_PROPERTY(QVariantList tracks READ tracks NOTIFY tracksChanged)
     Q_PROPERTY(MixerChannelModel* channels READ channels CONSTANT)
@@ -138,11 +163,13 @@ public:
     QString trackId;
     bool master = false;
     QVariantMap channel() const;
-    MixerChannelRow channelRow() const { return MixerChannelRow(channelState_); }
+    MixerChannelRow channelRow() const;
+    bool hasChannel() const;
     int pointMoveCalls() const { return pointMoveCalls_; }
     // The mixer channels fill on first use. A track header controller never reads them.
     MixerChannelModel* channels();
     QVariantList tracks() const;
+    Q_INVOKABLE bool hasLane(const QString& laneId) const;
     Q_INVOKABLE QVariant call(const QString& name, const QJsonArray& args) const;
     Q_INVOKABLE QString newId() const;
     // Legacy document tokens can be shared across controllers on the same timeline.
@@ -168,6 +195,8 @@ signals:
     void changed();
     void channelChanged();
     void tracksChanged();
+protected:
+    void connectNotify(const QMetaMethod& signal) override;
 private:
     mutable int pointMoveCalls_=0;
     QSet<QString> previewDevices_;
@@ -177,7 +206,10 @@ private:
     // Connects externalEdit while a device or mixer preview is open, so an
     // external edit cancels the preview, and disconnects it otherwise.
     void syncExternalEditConnection();
+    void syncTrackConnection();
     QMetaObject::Connection externalEditConnection_;
+    QMetaObject::Connection trackChangedConnection_;
+    QMetaObject::Connection trackPreviewedConnection_;
     // The model's externalEditGeneration() that the gesture generation saw.
     quint64 seenExternalEdit_ = 0;
     quint64 gestureGeneration_ = 0;
@@ -185,10 +217,19 @@ private:
     bool gestureMaster_ = false;
     QPointer<QUndoStack> history_;
     QPointer<TimelineModel> timeline_;
-    QJsonObject channelState_;
-    QJsonArray tracksState_;
+    std::optional<nt::schema::Box<nt::schema::TimelineTrack>> trackNode_;
+    std::optional<nt::schema::Box<nt::schema::TimelineMasterChannel>> masterNode_;
+    QJsonObject masterExtras_;
+    bool hasMasterChannel_ = false;
+    QString cachedTrackId_;
+    bool cachedMaster_ = false;
+    mutable std::optional<QVariantMap> channelMapCache_;
+    mutable std::optional<MixerChannelRow> channelRowCache_;
+    nt::schema::Rows<nt::schema::TimelineTrack> tracksState_;
+    bool hasTracksState_ = false;
     MixerChannelModel m_channels;
     bool m_channelsUsed = false;
+    bool m_tracksConnected = false;
     void refresh();
     void refreshTracks();
 };

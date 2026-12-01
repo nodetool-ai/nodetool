@@ -10,6 +10,7 @@
 #include "edit/clipboard/RawDocument.h"
 #include "edit/clipboard/ClipboardOps.h"
 #include "midi/PatternExpand.h"
+#include "midi/StepPatternTyped.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -563,9 +564,9 @@ private slots:
     }
     void joinPatternRegions() {
         QFETCH(double, nextStart); QFETCH(bool, keepsPattern);
-        const auto pattern = nt::midi::normalizePattern({{"lengthSteps", 4}, {"stepRate", "1/4"}, {"rows", QJsonArray{
+        const auto pattern = nt::midi::typed::normalizePattern(nt::schema::StepPattern::fromJson(QJsonObject{{"lengthSteps", 4}, {"stepRate", "1/4"}, {"rows", QJsonArray{
             QJsonObject{{"id", "r"}, {"assignment", QJsonObject{{"type", "note"}, {"pitch", 60}}}, {"lengthSteps", 4},
-                {"stepRate", "1/4"}, {"steps", QJsonArray{QJsonObject{{"on", true}}, QJsonObject{}, QJsonObject{}, QJsonObject{}}}}}}});
+                {"stepRate", "1/4"}, {"steps", QJsonArray{QJsonObject{{"on", true}}, QJsonObject{}, QJsonObject{}, QJsonObject{}}}}}}})).toJson();
         auto a = clip("a", "m", 0, 2000, "midi");
         auto b = clip("b", "m", nextStart, 2000, "midi");
         a.insert("pattern", pattern); b.insert("pattern", pattern);

@@ -13,7 +13,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const CEILING = 27;
+const CEILING = 0;
 
 const timeline = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const roots = ["src/edit", "src/music", "src/midi", "src/aiassist", "src/audio/automation"];

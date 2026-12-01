@@ -28,10 +28,11 @@ Item {
     }
     z: TimelineMetrics.clipOverlayLayer
     Repeater {
-        model: root.timesMs
+        model: root.timesMs.length
         delegate: Item {
             id: mark
-            required property real modelData
+            required property int index
+            readonly property real modelData: index < root.timesMs.length ? root.timesMs[index] : 0
             readonly property real shownMs: root.drag && root.drag.fromMs === modelData ? root.drag.toMs : modelData
             objectName: "clip-keyframe-" + root.clipId + "-" + modelData
             x: shownMs / Math.max(0.000001,root.msPerPx) - width / 2

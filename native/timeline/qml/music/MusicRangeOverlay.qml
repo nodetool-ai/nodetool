@@ -11,12 +11,18 @@ import NodeTool.UiPrimitives as Ui
 
 Item {
     id: root
+    property string trackId: ""
+    property string trackType: ""
+    property bool locked: false
     property var track: ({})
     property TimelineModel timeline: null
     property ClipGestureController gestures: null
     property TimelineViewState viewState: null
+    readonly property string effectiveTrackId: trackId !== "" ? trackId : (track.id || "")
+    readonly property string effectiveTrackType: trackType !== "" ? trackType : (track.type || "")
+    readonly property bool effectiveLocked: trackId !== "" ? locked : !!track.locked
     readonly property MusicSelection selection: gestures ? gestures.musicSelection : null
-    readonly property bool shown: !!selection && selection.active && selection.trackId === (track.id || "")
+    readonly property bool shown: !!selection && selection.active && selection.trackId === effectiveTrackId
     readonly property double msPerPx: viewState ? viewState.msPerPx : 10
     readonly property PlaybackClock clock: gestures ? gestures.clock : null
     readonly property bool looping: shown && !!clock && clock.loop && !!viewState
@@ -34,7 +40,7 @@ Item {
 
     Rectangle {
         id: band
-        objectName: "musicRangeBand-" + (root.track.id || "")
+        objectName: "musicRangeBand-" + root.effectiveTrackId
         visible: root.shown
         x: root.shown ? root.selection.startMs / root.msPerPx : 0
         width: root.shown ? Math.max(Ui.Metrics.border, (root.selection.endMs - root.selection.startMs) / root.msPerPx) : 0
@@ -68,8 +74,8 @@ Item {
 
             Ui.EditorButton {
                 id: createButton
-                objectName: "musicRangeCreate-" + (root.track.id || "")
-                visible: root.track.type === "midi" && !root.track.locked
+                objectName: "musicRangeCreate-" + root.effectiveTrackId
+                visible: root.effectiveTrackType === "midi" && !root.effectiveLocked
                 density: Ui.EditorButton.Compact
                 variant: Ui.EditorButton.Flat
                 iconName: "add"
@@ -78,7 +84,7 @@ Item {
                 onClicked: createMenu.openAt(createButton)
             }
             Ui.EditorButton {
-                objectName: "musicRangeLoop-" + (root.track.id || "")
+                objectName: "musicRangeLoop-" + root.effectiveTrackId
                 density: Ui.EditorButton.Compact
                 variant: Ui.EditorButton.Flat
                 iconName: "repeat"
@@ -91,7 +97,7 @@ Item {
     }
     Ui.ContextMenu {
         id: createMenu
-        objectName: "musicRangeCreateMenu-" + (root.track.id || "")
+        objectName: "musicRangeCreateMenu-" + root.effectiveTrackId
         parent: Overlay.overlay
         entries: [
             {id: "midi", label: qsTr("MIDI")},
@@ -116,7 +122,7 @@ Item {
     }
     MusicSectionRange {
         anchors.fill: parent
-        track: root.track
+        trackId: root.effectiveTrackId
         gestures: root.gestures
         viewState: root.viewState
     }

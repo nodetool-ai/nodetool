@@ -98,6 +98,7 @@ GenerationController::GenerationController(QObject* parent) : TimelineMediaConsu
     connect(&m_reconnect, &QTimer::timeout, this, [this] { if (busy()) open(); });
     connect(&m_poll, &QTimer::timeout, this, &GenerationController::lookup);
     connect(&m_transport, &nt::ai::GenerationTransport::response, this, &GenerationController::receive);
+    connect(this, &GenerationController::changed, this, &GenerationController::candidatesChanged);
     connect(&m_transport, &nt::ai::GenerationTransport::readyChanged, this, [this] {
         emit changed();
         if (m_transport.ready()) { m_reconnect.stop(); m_reconnectAttempts = 0; }
@@ -162,17 +163,43 @@ void GenerationController::setTimeline(TimelineModel* timeline) {
     resetMediaProtection();
     m_job = {}; m_candidates = {}; m_previews.clear(); m_state.clear(); m_error.clear();
     m_target = nt::server::serverSaveTarget();
+    m_lastTakesRevision = m_timeline ? m_timeline->takesRevision() : 0;
     if (m_timeline) {
         m_generation = m_timeline->documentGeneration();
         connect(m_timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
             if (!(changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty())) { return; }
-            emit changed();
-            emit workflowInputsChanged();
-            syncWorkflowCost();
+            const quint64 takesRev = m_timeline->takesRevision();
+            bool takesMightChange = changes.fullReplacement || takesRev != m_lastTakesRevision;
+            if (takesMightChange && !changes.fullReplacement && m_candidates.isEmpty() &&
+                m_candidatesCache && m_candidatesCache->timeline == m_timeline &&
+                m_candidatesCache->result.isEmpty()) {
+                bool anyTouchedHasVersions = false;
+                for (auto it = changes.clips.cbegin(); it != changes.clips.cend(); ++it) {
+                    const auto* clip = m_timeline->findSchemaClip(it.key());
+                    if (clip && !clip->versions().empty()) {
+                        anyTouchedHasVersions = true;
+                        break;
+                    }
+                }
+                if (!anyTouchedHasVersions) {
+                    m_candidatesCache->takesRevision = takesRev;
+                    m_lastTakesRevision = takesRev;
+                    takesMightChange = false;
+                }
+            }
+            if (takesMightChange) {
+                m_lastTakesRevision = takesRev;
+                emit candidatesChanged();
+            }
+            if (!m_workflowInputClipId.isEmpty() && (changes.fullReplacement || m_timeline->clipTouched(m_workflowInputClipId))) {
+                emit workflowInputsChanged();
+                syncWorkflowCost();
+            }
         });
         connect(m_timeline, &TimelineModel::documentReplaced, this, [this] {
             m_transport.close(); m_poll.stop(); m_reconnect.stop(); m_reconnectAttempts = 0; m_workflow->reset();
             m_generation = m_timeline->documentGeneration();
+            m_lastTakesRevision = m_timeline->takesRevision();
             ++m_workflowCostRevision; m_workflowCostHasInputs = false; m_workflowCostPending = false;
             ++m_workflowInputsRevision; m_workflowInputClipId.clear(); m_workflowInputWorkflowId.clear();
             m_workflowInputDocument = {}; m_workflowInputsError.clear(); m_workflowCostLabel.clear(); m_workflowCostDetail.clear(); m_workflowInputsLoading = false;
@@ -354,8 +381,10 @@ QVariantList GenerationController::candidates() const {
     if (m_timeline) {
         for (const auto& row : m_timeline->timeline().clips) {
             const auto& clip = row.node.get();
+            const auto versions = clip.versions();
+            if (versions.empty()) { continue; }
             const QJsonValue clipIdValue = clip.has(nt::schema::TimelineClip::Field::Id) ? QJsonValue(clip.id) : clip.extras.value(u"id");
-            for (const auto& item : clip.versions()) {
+            for (const auto& item : versions) {
                 auto version = item.toJson();  // a QML candidate entry
                 const auto clipKey = key(clipIdValue);
                 const auto takeKey = qMakePair(clipKey, key(version.value("id")));

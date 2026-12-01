@@ -59,7 +59,7 @@ public:
     double toMs() const { return m_to; }
     void setFromMs(double value) { setWindow(value,m_to); }
     void setToMs(double value) { setWindow(m_from,value); }
-    void setWindow(double from,double to) {
+    Q_INVOKABLE void setWindow(double from,double to) {
         const bool left=from!=m_from,right=to!=m_to;
         if (!left && !right) { return; }
         m_from=from; m_to=to;

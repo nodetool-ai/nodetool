@@ -37,6 +37,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
+#include <QStyleHints>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -539,7 +540,8 @@ int main(int argc, char* argv[]) try {
         qputenv("QT_QUICK_BACKEND", "software");
         QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
     } else {
-        qunsetenv("QT_QUICK_BACKEND");
+        // Offscreen QPA advertises no RHI capability; request the default RHI adaptation explicitly.
+        qputenv("QT_QUICK_BACKEND", "rhi");
         if (qEnvironmentVariableIsEmpty("QSG_RHI_BACKEND")) {
 #ifdef Q_OS_MACOS
             QQuickWindow::setGraphicsApi(QSGRendererInterface::Metal);
@@ -577,6 +579,7 @@ int main(int argc, char* argv[]) try {
     parser.addOption({QStringLiteral("agent"), QStringLiteral("Use registered assistant edits")});
     parser.addOption({QStringLiteral("profile"), QStringLiteral("Enable in-process QQmlProfiler + QV4::Profiler")});
     parser.addOption({QStringLiteral("prof-out"), QStringLiteral("Write detailed profiler JSON to path"), QStringLiteral("path")});
+    parser.addOption({QStringLiteral("check-retained-memory"), QStringLiteral("Tear down the window and editor after the run and report retained heap bytes")});
     parser.process(app);
     if (parser.isSet(QStringLiteral("selfcheck"))) { return measurementChecks(); }
 
@@ -586,6 +589,9 @@ int main(int argc, char* argv[]) try {
     const bool enableProfile = parser.isSet(QStringLiteral("profile"));
     const QString profOutPath = parser.value(QStringLiteral("prof-out"));
     auto animations = parser.isSet("capture-state") ? std::make_unique<FrameAnimationDriver>() : nullptr;
+    if (parser.isSet(QStringLiteral("capture-state"))) {
+        QGuiApplication::styleHints()->setCursorFlashTime(0);
+    }
     const QSize viewSize(parser.value(QStringLiteral("width")).toInt(), parser.value(QStringLiteral("height")).toInt());
 
     StressStats stress;
@@ -749,6 +755,7 @@ int main(int argc, char* argv[]) try {
                          });
     }
 
+    const std::uint64_t memBeforeWindow = mallocBytesInUse();
     QQmlComponent component(&engine);
     component.loadFromModule("NodeTool.Timeline", "TimelineEditor");
     std::unique_ptr<QObject> rootObj(component.createWithInitialProperties({
@@ -1156,6 +1163,7 @@ int main(int argc, char* argv[]) try {
         QCoreApplication::processEvents();
     }
     model.resetListeners();
+    if (gpu) { rhiTarget->resetStageTotals(); }
     const qint64 jsonEncodesBefore = model.jsonViewEncodes();
     const int undoCountBefore = model.undoStack()->count();
     const double tWall0 = nowMs();
@@ -1184,10 +1192,9 @@ int main(int argc, char* argv[]) try {
             }
             if (!patchNotes(name, payload)) { workloadError = 3; }
             if (parser.isSet("history")) {
-                // The check encodes the whole document twice. It is harness work, so the
-                // GUI action time leaves it out.
+                // Compare the typed document root before and after undo+redo.
                 double start = nowMs();
-                const auto beforeUndo = model.documentObject();  // json-boundary: whole-document JSON equals the expected JSON
+                const auto beforeUndo = model.root();
                 checkMs += nowMs() - start;
                 start = nowMs();
                 model.undoStack()->undo();
@@ -1196,7 +1203,7 @@ int main(int argc, char* argv[]) try {
                 model.undoStack()->redo();
                 redoMs.push_back(nowMs() - start);
                 start = nowMs();
-                if (model.documentObject() != beforeUndo) { workloadError = 3; }  // json-boundary: whole-document JSON equals the expected JSON
+                if (!beforeUndo || !model.root() || *model.root() != *beforeUndo) { workloadError = 3; }
                 checkMs += nowMs() - start;
             }
         } else if (scenario == QLatin1String("model_change")) {
@@ -1282,10 +1289,13 @@ int main(int argc, char* argv[]) try {
         renderScene();
         const double f2 = nowMs();
         if (parser.isSet("capture-state")) {
-            // Drain deferred bindings before comparing the settled presentation.
-            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-            QCoreApplication::processEvents();
-            renderScene();
+            // Drain multi-hop deferred bindings and 0 ms timers (SlotItems loadLater,
+            // reportLater, poolCleanup, ClipBody finishReset) before comparing settled frames.
+            for (int settle = 0; settle < 4; ++settle) {
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+                QCoreApplication::processEvents();
+                renderScene();
+            }
             const auto image = (gpu ? rhiTarget->capture() : visibleFrame).convertToFormat(QImage::Format_RGBA8888);
             if (image.isNull()) { return 51; }
             const auto frameDirectory = qEnvironmentVariable("NT_TIMELINE_PERF_FRAMES");
@@ -1443,6 +1453,15 @@ int main(int argc, char* argv[]) try {
         {QStringLiteral("guiActionMs"), statsOf(actionMs)},
         {QStringLiteral("deferredEventsMs"), statsOf(deferredEventsMs)},
         {QStringLiteral("renderSyncReadbackMs"), statsOf(polishMs)},
+        {QStringLiteral("rhiStagesMs"), gpu ? QJsonObject{
+            {QStringLiteral("polishMs"), rhiTarget->stageTotals().polishMs},
+            {QStringLiteral("beginFrameMs"), rhiTarget->stageTotals().beginFrameMs},
+            {QStringLiteral("syncMs"), rhiTarget->stageTotals().syncMs},
+            {QStringLiteral("renderMs"), rhiTarget->stageTotals().renderMs},
+            {QStringLiteral("endFrameMs"), rhiTarget->stageTotals().endFrameMs},
+            {QStringLiteral("frames"), rhiTarget->stageTotals().frames},
+        } : QJsonObject{}},
+        {QStringLiteral("mallocInUseBeforeWindow"), static_cast<qint64>(memBeforeWindow)},
         {QStringLiteral("mallocInUseBefore"), static_cast<qint64>(memBefore)},
         {QStringLiteral("mallocInUseAfter"), static_cast<qint64>(memAfter)},
         {QStringLiteral("scene"), QJsonObject{
@@ -1531,6 +1550,7 @@ int main(int argc, char* argv[]) try {
         out.insert(QStringLiteral("profileSummary"), QJsonObject{
             {QStringLiteral("uniqueSites"), static_cast<int>(siteMap.size())},
             {QStringLiteral("bindingCount"), totalBindingCount},
+            {QStringLiteral("bindingsPerStep"), static_cast<qint64>(std::ceil(double(totalBindingCount) / std::max(1, frames)))},
             {QStringLiteral("bindingTotalMs"), totalBindingNs / 1e6},
             {QStringLiteral("jsCount"), totalJsCount},
             {QStringLiteral("jsTotalMs"), totalJsNs / 1e6},
@@ -1548,6 +1568,29 @@ int main(int argc, char* argv[]) try {
     counters.remove("menuCreationRanges");
     counters["valueTypeWriteBacks"] = valueWriteBacks.writes;
     out["counters"] = counters;
+    QObject::disconnect(&model, nullptr, &counterContext, nullptr);
+    QObject::disconnect(&window, nullptr, &renderContext, nullptr);
+    if (qmlProf) { QObject::disconnect(qmlProf, nullptr, &profilerContext, nullptr); }
+    if (v4Prof) { QObject::disconnect(v4Prof, nullptr, &profilerContext, nullptr); }
+    if (parser.isSet(QStringLiteral("check-retained-memory"))) {
+        assistant.setEditor(nullptr);
+        rootObj.reset();
+        rhiTarget.reset();
+        window.destroy();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCoreApplication::processEvents();
+        engine.collectGarbage();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCoreApplication::processEvents();
+        model.undoStack()->clear();
+        QCoreApplication::processEvents();
+        const std::uint64_t memAfterTeardown = mallocBytesInUse();
+        out.insert(QStringLiteral("mallocInUseAfterTeardown"), static_cast<qint64>(memAfterTeardown));
+        out.insert(QStringLiteral("retainedBytesVsBeforeWindow"),
+                   static_cast<qint64>(memAfterTeardown) - static_cast<qint64>(memBeforeWindow));
+        out.insert(QStringLiteral("retainedBytesVsBeforeLoop"),
+                   static_cast<qint64>(memAfterTeardown) - static_cast<qint64>(memBefore));
+    }
     if (!profOutPath.isEmpty() && !enableProfile) {
         QFile output(profOutPath);
         if (!output.open(QIODevice::WriteOnly)) { return 5; }
@@ -1555,10 +1598,6 @@ int main(int argc, char* argv[]) try {
     }
     std::printf("PERF_RESULT=%s\n", QJsonDocument(out).toJson(QJsonDocument::Compact).constData());
     std::fflush(stdout);
-    QObject::disconnect(&model, nullptr, &counterContext, nullptr);
-    QObject::disconnect(&window, nullptr, &renderContext, nullptr);
-    if (qmlProf) { QObject::disconnect(qmlProf, nullptr, &profilerContext, nullptr); }
-    if (v4Prof) { QObject::disconnect(v4Prof, nullptr, &profilerContext, nullptr); }
     if (scenario == "scroll" && (reboundClipRows == 0 || reboundTrackRows == 0)) { return 7; }
     if (scenario == "note_drag" && (liveNoteCount != 2000 || model.findClip(QStringLiteral("clip-midi-hero"))->node.get().notes == parsed.timeline->findClip("clip-midi-hero")->node.get().notes)) { return 8; }
     if (workloadError) { return workloadError; }

@@ -6,7 +6,10 @@ namespace nt::assets {
 ImportResult importFile(nt::server::ServerClient& client, const QString& file, const QJsonObject& fields) {
     const QFileInfo info(file);
     if (!info.isFile() || !info.isReadable()) { return {{}, "Cannot read " + file, {}, false}; }
-    const auto contentType = QMimeDatabase().mimeTypeForFile(file).name();
+    const QString suffix = info.suffix().toLower();
+    QString contentType = QMimeDatabase().mimeTypeForFile(file).name();
+    if (suffix == u"glb") { contentType = QStringLiteral("model/gltf-binary"); }
+    else if (suffix == u"gltf") { contentType = QStringLiteral("model/gltf+json"); }
     QJsonObject json{{"name", info.fileName()}, {"content_type", contentType}};
     for (const auto& key : {QStringLiteral("workflow_id"), QStringLiteral("parent_id"), QStringLiteral("project_id")}) {
         if (!fields.value(key).toString().isEmpty()) { json.insert(key, fields.value(key)); }

@@ -115,6 +115,7 @@ Rectangle {
         objectName: "clipChrome-" + lane.trackId
         model: clips
         viewState: lane.viewState
+        gestures: lane.gestures
         y: TimelineMetrics.regionInset
         height: Math.max(0, lane.height - 2 * TimelineMetrics.regionInset)
         opacity: lane.mutedSoundTrack ? TimelineMetrics.regionDimmedOpacity : 1

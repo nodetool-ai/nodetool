@@ -59,7 +59,7 @@ Item {
         width: parent.width; height: TimelineMetrics.mixerSlotHeight
         // JSON data from the document, controller, or shared JavaScript API.
         // The same label the track header shows.
-        readonly property string midiDeviceText: TimelineVisuals.instrumentLabel(root.channel)
+        readonly property string midiDeviceText: root.channel && root.channel.instrumentLabel !== undefined ? root.channel.instrumentLabel : TimelineVisuals.instrumentLabel(root.channel)
         Ui.Text {
             id: deviceLabel
             visible: root.master || root.channel.type !== "midi"

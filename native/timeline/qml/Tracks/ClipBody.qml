@@ -108,15 +108,17 @@ Item {
 
     // resolveClipFades over the on-screen duration, then the ramp widths of
     // deriveClipFadeMarkers (capped to the clip, dropped under 2 px).
-    readonly property double spanMs: width * msPerPx
-    readonly property double cappedFadeInMs: Math.min(spanMs, Math.max(0, fadeInMs))
-    readonly property double cappedFadeOutMs: Math.min(spanMs, Math.max(0, fadeOutMs))
-    readonly property bool overlappingFades: cappedFadeInMs + cappedFadeOutMs > spanMs
-    readonly property double fadeInPx: Math.min(width,
-        (overlappingFades ? Math.min(cappedFadeInMs, spanMs / 2) : cappedFadeInMs) / msPerPx)
-    readonly property double fadeOutPx: Math.min(width,
-        (overlappingFades ? Math.min(cappedFadeOutMs, spanMs / 2) : cappedFadeOutMs) / msPerPx)
-    readonly property double transitionPx: Math.min(width, Math.max(0, transitionMs / msPerPx))
+    // Gate on non-zero fade/transition ms so plain clips do not subscribe to width/msPerPx.
+    readonly property bool hasFades: fadeInMs > 0 || fadeOutMs > 0
+    readonly property double spanMs: hasFades ? width * msPerPx : 0
+    readonly property double cappedFadeInMs: fadeInMs > 0 ? Math.min(spanMs, fadeInMs) : 0
+    readonly property double cappedFadeOutMs: fadeOutMs > 0 ? Math.min(spanMs, fadeOutMs) : 0
+    readonly property bool overlappingFades: hasFades && cappedFadeInMs + cappedFadeOutMs > spanMs
+    readonly property double fadeInPx: fadeInMs > 0 ? Math.min(width,
+        (overlappingFades ? Math.min(cappedFadeInMs, spanMs / 2) : cappedFadeInMs) / msPerPx) : 0
+    readonly property double fadeOutPx: fadeOutMs > 0 ? Math.min(width,
+        (overlappingFades ? Math.min(cappedFadeOutMs, spanMs / 2) : cappedFadeOutMs) / msPerPx) : 0
+    readonly property double transitionPx: transitionMs > 0 ? Math.min(width, transitionMs / msPerPx) : 0
 
     opacity: disabled ? 0.4 : 1     // DISABLED_CLIP_OPACITY
 
@@ -462,6 +464,43 @@ Item {
             size: Ui.Metrics.iconXs
             domainColor: TimelineVisuals.clipText
             opacity: 0.85
+        }
+    }
+
+    Loader {
+        id: model3dBadgeLoader
+        objectName: "model3dBadgeLoader"
+        active: body.mediaType === "model3d"
+        visible: active && body.width >= Ui.Metrics.compact && body.height >= TimelineMetrics.clipNameBandHeight + Ui.Metrics.iconXs
+        anchors.right: parent.right
+        anchors.rightMargin: Ui.Metrics.sm
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Ui.Metrics.xs
+        z: TimelineMetrics.clipOverlayLayer
+        sourceComponent: Row {
+            id: model3dBadge
+            objectName: "clipModel3dBadge-" + body.clipId
+            spacing: Ui.Metrics.xs
+            Model3dBridge {
+                id: model3dBadgeBridge
+                metadataEnabled: false
+                timeline: body.timeline
+                clipId: body.clipId
+            }
+            Ui.Icon {
+                objectName: "clipModel3dIcon-" + body.clipId
+                name: "viewInAr"
+                size: Ui.Metrics.iconXs
+                domainColor: TimelineVisuals.clipText
+                opacity: 0.85
+            }
+            Ui.Icon {
+                objectName: "clipModel3dBakeIcon-" + body.clipId
+                name: model3dBadgeBridge.baked ? "checkCircle" : "autoAwesome"
+                size: Ui.Metrics.iconXs
+                domainColor: model3dBadgeBridge.baked ? Ui.Theme.statusSuccess : TimelineVisuals.clipText
+                opacity: model3dBadgeBridge.baked ? 0.95 : 0.65
+            }
         }
     }
 

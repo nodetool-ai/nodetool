@@ -28,7 +28,8 @@ nt::Timeline pictureTimeline(const nt::Timeline& timeline) {
                 clip.node = nt::schema::Box<nt::schema::TimelineClip>(std::move(node));
             }
         }
-        if ((clip.mediaType == MediaType::Video || clip.mediaType == MediaType::Image) &&
+        if ((clip.mediaType == MediaType::Video || clip.mediaType == MediaType::Image ||
+             clip.mediaType == MediaType::Model3d) &&
             !clip.originalMediaPath.empty()) {
             clip.mediaPath = clip.originalMediaPath;
         }

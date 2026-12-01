@@ -72,10 +72,9 @@ public:
         gain_ = std::pow(10.0, bounded(instrument, "gainDb", -6, -6000, maxGainDb) / 20.0);
         const double documentBpm = nt::doc::tempoBpm(timeline.document());
         const double bpm = std::isfinite(documentBpm) && documentBpm > 0 ? documentBpm : 120;
-        nt::doc::LazyDocumentJson documentJson(timeline);  // json-boundary: extractMidiNoteEvents takes the document JSON
         for (const auto& clip : timeline.clips) {
             if (clip.trackId != track.id || clip.mediaType != MediaType::Midi || clip.muted || clip.hidden || clip.durationMs <= 0) { continue; }
-            const auto events = audio::vst::extractMidiNoteEvents(nt::doc::clipJson(clip), bpm, 48000, clip.inPointMs, clip.durationMs, documentJson.get());  // json-boundary: extractMidiNoteEvents takes the clip JSON
+            const auto events = audio::vst::extractMidiNoteEvents(clip.node.get(), bpm, 48000, clip.inPointMs, clip.durationMs, &timeline.document());
             const auto fades = audio::resolveClipFades(clip.fadeInMs, clip.fadeOutMs,
                 audio::parseFadeShape(clip.fadeInShape), audio::parseFadeShape(clip.fadeOutShape), clip.durationMs);
             for (const auto& event : events) {
@@ -308,11 +307,10 @@ void runSubtractiveInstrumentsStage(const Timeline& timeline, audio::MixPlan& pl
             processor = std::make_shared<MultisampleSamplerProcessor>(timeline, track);
         } else if (type == u"juce") {
             std::vector<jucebridge::Note> notes;
-            nt::doc::LazyDocumentJson documentJson(timeline);  // json-boundary: extractMidiNoteEvents takes the document JSON
             const double bpm = nt::doc::tempoBpm(timeline.document());
             for (const auto& clip : timeline.clips) {
                 if (clip.trackId != track.id || clip.mediaType != MediaType::Midi || clip.muted || clip.hidden || clip.durationMs <= 0) { continue; }
-                for (const auto& note : audio::vst::extractMidiNoteEvents(nt::doc::clipJson(clip), bpm, 48000, clip.inPointMs, clip.durationMs, documentJson.get())) {  // json-boundary: extractMidiNoteEvents takes the clip JSON
+                for (const auto& note : audio::vst::extractMidiNoteEvents(clip.node.get(), bpm, 48000, clip.inPointMs, clip.durationMs, &timeline.document())) {
                     notes.push_back({clip.startMs + static_cast<double>(note.startFrame) / 48.0,
                                      clip.startMs + static_cast<double>(note.gateOffFrame) / 48.0, note.pitch, note.velocity});
                 }
@@ -347,7 +345,7 @@ struct Breakpoint {
 // heap allocations (mirrors nt::automation::Ramp in AutomationStage.cpp).
 class PatternRamp {
 public:
-    PatternRamp(const QJsonArray& points, bool gain, bool subdivide, bool eqGain) {
+    PatternRamp(const schema::List<schema::AutomationLanePointsItem>& points, bool gain, bool subdivide, bool eqGain) {
         const double limit = static_cast<double>(std::numeric_limits<float>::max()) / 4.0;
         // EQ band gain uses the target range in Tracks/automation/automationTargets.ts.
         const double minimum = eqGain ? -24.0 : (gain ? -6000.0 : -limit);
@@ -355,10 +353,12 @@ public:
         // Bound values before curve subdivision and f32 conversion. This also
         // keeps endpoint subtraction finite during callback interpolation.
         QJsonArray bounded;
-        for (const auto& value : points) {
-            auto point = value.toObject();
-            point.insert("value", std::clamp(point.value(u"value").toDouble(), minimum, maximum));
-            bounded.append(point);
+        for (const auto& p : points) {
+            QJsonObject pt{{QStringLiteral("timeMs"), p.timeMsOr()},
+                           {QStringLiteral("value"), std::clamp(p.valueOr(), minimum, maximum)}};
+            if (p.easing.has_value()) pt.insert(QStringLiteral("easing"), *p.easing);
+            else if (p.extras.contains(u"easing")) pt.insert(QStringLiteral("easing"), p.extras.value(u"easing"));
+            bounded.append(std::move(pt));
         }
         const auto breakpoints = nt::automation::automationBreakpoints(
             bounded, 0.0, QJsonObject{{QStringLiteral("maxStepMs"), 10}, {QStringLiteral("subdivideLinear"), subdivide}});
@@ -571,8 +571,7 @@ bool trackHasPatternDeviceAutomation(const Timeline& timeline, const std::string
 }  // namespace
 
 void runPatternDeviceAutomationStage(const Timeline& timeline, audio::MixPlan& plan) {
-    const auto clipsArr = nt::doc::clipsJson(timeline);  // json-boundary: deriveTrackAutomationFromPatterns takes the clips JSON
-    nt::doc::LazyDocumentJson documentJson(timeline);  // json-boundary: extractMidiNoteEvents takes the document JSON
+    const auto& doc = timeline.document();
     for (auto& bus : plan.tracks) {
         const Track* track = timeline.findTrack(bus.trackId);
         if (!track || track->node.get().automationModeOr() == u"off" ||
@@ -581,8 +580,8 @@ void runPatternDeviceAutomationStage(const Timeline& timeline, audio::MixPlan& p
         }
         if (!trackHasPatternDeviceAutomation(timeline, track->id)) continue;
 
-        const QJsonArray mergedLanes = deriveTrackAutomationFromPatterns(nt::doc::trackJson(*track), clipsArr, documentJson.get());  // json-boundary: deriveTrackAutomationFromPatterns takes the track JSON
-        if (mergedLanes.isEmpty()) continue;
+        const auto mergedLanes = deriveTrackAutomationFromPatterns(track->node.get(), doc.clips, &doc);
+        if (mergedLanes.empty()) continue;
 
         const auto& effects = nt::audio::nodejson::trackEffects(track->node.get());
         for (auto& processor : bus.processors) {
@@ -600,14 +599,27 @@ void runPatternDeviceAutomationStage(const Timeline& timeline, audio::MixPlan& p
             if (type.isEmpty()) continue;
 
             std::vector<PatternAutomatedParam> params;
-            for (const auto& lv : mergedLanes) {
-                const auto lane = lv.toObject();
-                const auto target = lane.value(u"target").toObject();
-                const auto points = lane.value(u"points").toArray();
-                const auto param = target.value(u"param").toString();
-                if (lane.value(u"enabled") == false || points.isEmpty() ||
-                    target.value(u"kind").toString() != u"device" ||
-                    target.value(u"deviceId").toString().toStdString() != (instrument ? "instrument" : processor->id) ||
+            for (const auto& lane : mergedLanes) {
+                if ((lane.enabled.has_value() && !*lane.enabled) ||
+                    (!lane.enabled.has_value() && lane.extras.value(u"enabled") == false) ||
+                    lane.points.empty()) {
+                    continue;
+                }
+                QString targetKind;
+                QString deviceId;
+                QString param;
+                if (const auto* dev = std::get_if<schema::AutomationTargetDevice>(&lane.target)) {
+                    targetKind = dev->kindOr();
+                    deviceId = dev->deviceIdOr();
+                    param = dev->paramOr();
+                } else if (const auto* raw = std::get_if<QJsonValue>(&lane.target)) {
+                    const auto obj = raw->toObject();
+                    targetKind = obj.value(u"kind").toString();
+                    deviceId = obj.value(u"deviceId").toString();
+                    param = obj.value(u"param").toString();
+                }
+                if (targetKind != u"device" ||
+                    deviceId.toStdString() != (instrument ? "instrument" : processor->id) ||
                     !supportsDeviceParam(type, param)) {
                     continue;
                 }
@@ -615,7 +627,7 @@ void runPatternDeviceAutomationStage(const Timeline& timeline, audio::MixPlan& p
                 const bool curved = gain || (type == u"eq3" && param.endsWith(u"Freq")) ||
                                     (type == u"filter" && param == u"frequency") ||
                                     (type == u"fable" && isFableLogParam(param));
-                params.push_back({param.toStdString(), PatternRamp(points, gain, curved, type == u"eq3" && param.endsWith(u"GainDb")), gain});
+                params.push_back({param.toStdString(), PatternRamp(lane.points, gain, curved, type == u"eq3" && param.endsWith(u"GainDb")), gain});
             }
             if (!params.empty()) {
                 processor = std::make_shared<PatternDeviceAutomationProcessor>(

@@ -14,6 +14,7 @@
 #include "audio/vst/PluginAssistant.h"
 #include "audio/vst/VstLiveChannel.h"
 #include "midi/PatternExpand.h"
+#include "midi/StepPatternTyped.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
 
@@ -821,12 +822,12 @@ for line in sys.stdin:
         QFETCH(QString, type); QFETCH(QString, param); QFETCH(double, base); QFETCH(double, automated); QFETCH(bool, defaultInstrument);
         const auto render = [&](bool patternEnabled, double fixed, double clipDb = 0.0) {
             const auto device = type == "instrument" ? QString("instrument") : QString("fx");
-            const auto pattern = nt::midi::normalizePattern({{"lengthSteps", 1}, {"rows", QJsonArray{
+            const auto pattern = nt::midi::typed::normalizePattern(nt::schema::StepPattern::fromJson(QJsonObject{{"lengthSteps", 1}, {"rows", QJsonArray{
                 QJsonObject{{"id", "note"}, {"assignment", QJsonObject{{"type", "note"}, {"pitch", 69}}},
                     {"steps", QJsonArray{QJsonObject{{"on", true}, {"gate", 100}}}}},
                 QJsonObject{{"id", "auto"}, {"mute", !patternEnabled},
                     {"assignment", QJsonObject{{"type", "automation"}, {"target", QJsonObject{{"kind", "device"}, {"deviceId", device}, {"param", param}}}}},
-                    {"steps", QJsonArray{QJsonObject{{"on", true}, {"value", automated}}}}}}}});
+                    {"steps", QJsonArray{QJsonObject{{"on", true}, {"value", automated}}}}}}}})).toJson();
             QJsonObject instrument{{"type", "subtractive"}, {"waveform", "saw"}, {"attackMs", 0},
                 {"decayMs", 0}, {"sustain", 1}, {"releaseMs", 0}, {"resonance", 0.707},
                 {"cutoffHz", type == "instrument" ? fixed : 18000.0}, {"gainDb", 0}};
@@ -871,9 +872,9 @@ for line in sys.stdin:
                 {"startMs", 0}, {"durationMs", 2000}, {"notes", QJsonArray{midiNote("n", 69, 0, 3840)}}}};
             QJsonArray points{QJsonObject{{"timeMs", 0}, {"value", 500}}};
             if (mode == 1) {
-                const auto pattern = nt::midi::normalizePattern({{"lengthSteps", 2}, {"stepRate", "1/4"}, {"automationMode", "slide"},
+                const auto pattern = nt::midi::typed::normalizePattern(nt::schema::StepPattern::fromJson(QJsonObject{{"lengthSteps", 2}, {"stepRate", "1/4"}, {"automationMode", "slide"},
                     {"rows", QJsonArray{QJsonObject{{"id", "cutoff"}, {"assignment", QJsonObject{{"type", "automation"}, {"target", target}}},
-                        {"steps", QJsonArray{QJsonObject{{"on", true}, {"value", 2000}}, QJsonObject{{"on", true}, {"value", 80}}}}}}}});
+                        {"steps", QJsonArray{QJsonObject{{"on", true}, {"value", 2000}}, QJsonObject{{"on", true}, {"value", 80}}}}}}}})).toJson();
                 clips.append(QJsonObject{{"id", "pattern"}, {"trackId", "m1"}, {"mediaType", "midi"},
                     {"startMs", 500}, {"durationMs", 1000}, {"pattern", pattern}});
             } else if (mode == 2) {
@@ -919,7 +920,7 @@ for line in sys.stdin:
             input.insert("lengthSteps", 1);
             input.insert("rows", QJsonArray{QJsonObject{{"id", "r"}, {"assignment", assignment},
                 {"steps", QJsonArray{QJsonObject{{"on", true}, {"offset", offset}}}}}});
-            return nt::midi::normalizePattern(input);
+            return nt::midi::typed::normalizePattern(nt::schema::StepPattern::fromJson(input)).toJson();
         };
         const auto add = [](const char* name, const QJsonObject& pattern, const QJsonObject& doc, int expectedPitch, bool quantize = false) {
             QJsonObject clip{{"id", "c"}, {"trackId", "t"}, {"mediaType", "midi"}, {"startMs", 100}, {"durationMs", 125}, {"pattern", pattern}};

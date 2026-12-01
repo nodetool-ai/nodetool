@@ -174,13 +174,13 @@ Column {
                 color: Ui.Theme.borderControl
             }
             Repeater {
-                model: lane.times
+                model: lane.times.length
                 delegate: EffectControlsDiamond {
-                    required property real modelData
+                    required property int index
                     panel: root.panel
                     rowId: root.rowId
                     rowLabel: root.row.label
-                    ms: modelData
+                    ms: index < lane.times.length ? lane.times[index] : 0
                     editable: root.editable
                     y: (lane.height - height) / 2
                     onActivated: root.selectRow()

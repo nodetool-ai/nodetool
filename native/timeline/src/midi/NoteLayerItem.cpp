@@ -74,6 +74,13 @@ struct NoteRoot : QSGTransformNode {
 // Render thread only. Values are copied from the item in updatePaintNode.
 class Drawing {
 public:
+    struct PremulRgba { uchar r, g, b, a; };
+    static PremulRgba premul(const QColor& c) {
+        const double af = c.alphaF();
+        return {static_cast<uchar>(std::lround(c.red() * af)), static_cast<uchar>(std::lround(c.green() * af)),
+                static_cast<uchar>(std::lround(c.blue() * af)), static_cast<uchar>(c.alpha())};
+    }
+
     Drawing(QRectF bounds, qreal dpr, bool software) : m_software(software), m_bounds(bounds) {
         const QSize size(static_cast<int>(std::ceil(bounds.width())), static_cast<int>(std::ceil(bounds.height())));
         if (software) {
@@ -83,33 +90,62 @@ public:
             painter->translate(-bounds.topLeft());
         }
     }
+    void reserveVertices(std::size_t count) {
+        if (!m_software && count > vertices.capacity()) { vertices.reserve(count); }
+    }
     void rect(double x, double y, double w, double h, const QColor& c) {
         if (c.alpha() == 0 || w <= 0 || h <= 0 || x+w < m_bounds.left() || x > m_bounds.right() || y+h < m_bounds.top() || y > m_bounds.bottom()) { return; }
         if (m_software) { painter->fillRect(QRectF(x, y, w, h), c); return; }
-        vertex(x,y,c); vertex(x+w,y,c); vertex(x,y+h,c);
-        vertex(x+w,y,c); vertex(x+w,y+h,c); vertex(x,y+h,c);
+        const PremulRgba p = premul(c);
+        const float x0 = static_cast<float>(x), y0 = static_cast<float>(y);
+        const float x1 = static_cast<float>(x + w), y1 = static_cast<float>(y + h);
+        vertex(x0, y0, p); vertex(x1, y0, p); vertex(x0, y1, p);
+        vertex(x1, y0, p); vertex(x1, y1, p); vertex(x0, y1, p);
     }
     void rounded(double x, double y, double w, double h, double radius, const QColor& color) {
-        if (w <= 0 || h <= 0) { return; }
+        if (color.alpha() == 0 || w <= 0 || h <= 0) { return; }
         if (m_software) {
             QPainterPath shape; shape.addRoundedRect(QRectF(x,y,w,h), radius, radius); painter->fillPath(shape,color); return;
         }
-        radius = std::clamp(radius,0.0,std::min(w,h)/2);
-        const QPointF center(x+w/2,y+h/2);
-        QPointF previous;
-        QPointF first;
-        constexpr double pi = 3.14159265358979323846;
-        for (int corner = 0; corner < 4; ++corner) {
-            const QPointF origin(x+(corner == 0 || corner == 3 ? w-radius : radius),y+(corner < 2 ? h-radius : radius));
-            for (int segment = 0; segment <= 4; ++segment) {
-                const double angle = (corner*0.5+segment/8.0)*pi;
-                const QPointF point = origin+QPointF(radius*std::cos(angle),radius*std::sin(angle));
-                if (corner == 0 && segment == 0) { first = point; }
-                else { vertex(center.x(),center.y(),color); vertex(previous.x(),previous.y(),color); vertex(point.x(),point.y(),color); }
-                previous = point;
+        radius = std::clamp(radius, 0.0, std::min(w, h) / 2);
+        if (radius <= 0.0) { rect(x, y, w, h, color); return; }
+        // Precomputed unit-circle points for the 4 corners (5 points/corner for smooth radii, 3 for <= 2.5 px).
+        // Corner 0: [0, pi/2], Corner 1: [pi/2, pi], Corner 2: [pi, 3pi/2], Corner 3: [3pi/2, 2pi].
+        static constexpr std::array<std::pair<float, float>, 20> kArc4{{
+            {1.0f, 0.0f}, {0.9238795f, 0.3826834f}, {0.7071068f, 0.7071068f}, {0.3826834f, 0.9238795f}, {0.0f, 1.0f},
+            {0.0f, 1.0f}, {-0.3826834f, 0.9238795f}, {-0.7071068f, 0.7071068f}, {-0.9238795f, 0.3826834f}, {-1.0f, 0.0f},
+            {-1.0f, 0.0f}, {-0.9238795f, -0.3826834f}, {-0.7071068f, -0.7071068f}, {-0.3826834f, -0.9238795f}, {0.0f, -1.0f},
+            {0.0f, -1.0f}, {0.3826834f, -0.9238795f}, {0.7071068f, -0.7071068f}, {0.9238795f, -0.3826834f}, {1.0f, 0.0f},
+        }};
+        static constexpr std::array<std::pair<float, float>, 12> kArc2{{
+            {1.0f, 0.0f}, {0.7071068f, 0.7071068f}, {0.0f, 1.0f},
+            {0.0f, 1.0f}, {-0.7071068f, 0.7071068f}, {-1.0f, 0.0f},
+            {-1.0f, 0.0f}, {-0.7071068f, -0.7071068f}, {0.0f, -1.0f},
+            {0.0f, -1.0f}, {0.7071068f, -0.7071068f}, {1.0f, 0.0f},
+        }};
+        const PremulRgba p = premul(color);
+        const float cx = static_cast<float>(x + w * 0.5), cy = static_cast<float>(y + h * 0.5);
+        const float r = static_cast<float>(radius);
+        const float ox[4] = {static_cast<float>(x + w - radius), static_cast<float>(x + radius),
+                             static_cast<float>(x + radius), static_cast<float>(x + w - radius)};
+        const float oy[4] = {static_cast<float>(y + h - radius), static_cast<float>(y + h - radius),
+                             static_cast<float>(y + radius), static_cast<float>(y + radius)};
+        const auto emitFan = [&](const auto& arc, int perCorner) {
+            float firstX = 0, firstY = 0, prevX = 0, prevY = 0;
+            for (int corner = 0; corner < 4; ++corner) {
+                for (int s = 0; s < perCorner; ++s) {
+                    const auto [ca, sa] = arc[static_cast<std::size_t>(corner * perCorner + s)];
+                    const float px = ox[corner] + r * ca;
+                    const float py = oy[corner] + r * sa;
+                    if (corner == 0 && s == 0) { firstX = px; firstY = py; }
+                    else { vertex(cx, cy, p); vertex(prevX, prevY, p); vertex(px, py, p); }
+                    prevX = px; prevY = py;
+                }
             }
-        }
-        vertex(center.x(),center.y(),color); vertex(previous.x(),previous.y(),color); vertex(first.x(),first.y(),color);
+            vertex(cx, cy, p); vertex(prevX, prevY, p); vertex(firstX, firstY, p);
+        };
+        if (radius <= 2.5) { emitFan(kArc2, 3); }
+        else { emitFan(kArc4, 5); }
     }
     void polyline(const std::vector<QPointF>& input, const QColor& color, double width = 1) {
         std::vector<QPointF> points;
@@ -137,24 +173,64 @@ public:
             if (length > 5*width) { offset *= 5*width/length; }
             offsets[i] = offset;
         }
+        const PremulRgba col = premul(color);
         for (std::size_t i = 1; i < points.size(); ++i) {
             for (const auto& p : {points[i-1]+offsets[i-1],points[i]+offsets[i],points[i-1]-offsets[i-1],
-                                  points[i]+offsets[i],points[i]-offsets[i],points[i-1]-offsets[i-1]}) { vertex(p.x(),p.y(),color); }
+                                  points[i]+offsets[i],points[i]-offsets[i],points[i-1]-offsets[i-1]}) {
+                vertex(static_cast<float>(p.x()), static_cast<float>(p.y()), col);
+            }
         }
     }
     void circle(double x, double y, double radius, const QColor& color, double innerRadius = 0) {
+        if (color.alpha() == 0 || radius <= 0) { return; }
         if (m_software) {
             QPainterPath shape; shape.addEllipse(QPointF(x,y),radius,radius);
             if (innerRadius > 0) { shape.addEllipse(QPointF(x,y),innerRadius,innerRadius); }
             painter->fillPath(shape,color); return;
         }
-        constexpr double pi = 3.14159265358979323846;
-        for (int segment = 0; segment < 24; ++segment) {
-            const double a = segment*pi/12, b = (segment+1)*pi/12;
-            const QPointF outerA(x+radius*std::cos(a),y+radius*std::sin(a)), outerB(x+radius*std::cos(b),y+radius*std::sin(b));
-            const QPointF innerA(x+innerRadius*std::cos(a),y+innerRadius*std::sin(a)), innerB(x+innerRadius*std::cos(b),y+innerRadius*std::sin(b));
-            for (const auto& p : {outerA,outerB,innerA,outerB,innerB,innerA}) { vertex(p.x(),p.y(),color); }
-        }
+        // Precomputed unit-circle tables avoid per-segment trig; 12 segments has 0.136 px chord error at r=4.
+        static constexpr std::array<std::pair<float, float>, 13> kCircle12{{
+            {1.0f, 0.0f}, {0.8660254f, 0.5f}, {0.5f, 0.8660254f}, {0.0f, 1.0f},
+            {-0.5f, 0.8660254f}, {-0.8660254f, 0.5f}, {-1.0f, 0.0f}, {-0.8660254f, -0.5f},
+            {-0.5f, -0.8660254f}, {0.0f, -1.0f}, {0.5f, -0.8660254f}, {0.8660254f, -0.5f},
+            {1.0f, 0.0f},
+        }};
+        static constexpr std::array<std::pair<float, float>, 25> kCircle24{{
+            {1.0f, 0.0f}, {0.9659258f, 0.2588190f}, {0.8660254f, 0.5f}, {0.7071068f, 0.7071068f},
+            {0.5f, 0.8660254f}, {0.2588190f, 0.9659258f}, {0.0f, 1.0f}, {-0.2588190f, 0.9659258f},
+            {-0.5f, 0.8660254f}, {-0.7071068f, 0.7071068f}, {-0.8660254f, 0.5f}, {-0.9659258f, 0.2588190f},
+            {-1.0f, 0.0f}, {-0.9659258f, -0.2588190f}, {-0.8660254f, -0.5f}, {-0.7071068f, -0.7071068f},
+            {-0.5f, -0.8660254f}, {-0.2588190f, -0.9659258f}, {0.0f, -1.0f}, {0.2588190f, -0.9659258f},
+            {0.5f, -0.8660254f}, {0.7071068f, -0.7071068f}, {0.8660254f, -0.5f}, {0.9659258f, -0.2588190f},
+            {1.0f, 0.0f},
+        }};
+        const PremulRgba p = premul(color);
+        const float cx = static_cast<float>(x), cy = static_cast<float>(y);
+        const float r = static_cast<float>(radius), ir = static_cast<float>(innerRadius);
+        const auto emitDisc = [&](const auto& table, int segments) {
+            if (ir <= 0.0f) {
+                for (int i = 0; i < segments; ++i) {
+                    const auto [ca, sa] = table[static_cast<std::size_t>(i)];
+                    const auto [cb, sb] = table[static_cast<std::size_t>(i + 1)];
+                    vertex(cx, cy, p);
+                    vertex(cx + r * ca, cy + r * sa, p);
+                    vertex(cx + r * cb, cy + r * sb, p);
+                }
+            } else {
+                for (int i = 0; i < segments; ++i) {
+                    const auto [ca, sa] = table[static_cast<std::size_t>(i)];
+                    const auto [cb, sb] = table[static_cast<std::size_t>(i + 1)];
+                    const float oxA = cx + r * ca, oyA = cy + r * sa;
+                    const float oxB = cx + r * cb, oyB = cy + r * sb;
+                    const float ixA = cx + ir * ca, iyA = cy + ir * sa;
+                    const float ixB = cx + ir * cb, iyB = cy + ir * sb;
+                    vertex(oxA, oyA, p); vertex(oxB, oyB, p); vertex(ixA, iyA, p);
+                    vertex(oxB, oyB, p); vertex(ixB, iyB, p); vertex(ixA, iyA, p);
+                }
+            }
+        };
+        if (radius <= 8.0) { emitDisc(kCircle12, 12); }
+        else { emitDisc(kCircle24, 24); }
     }
 
     void text(const QImage& mask, double advance, double x, double middle, const QColor& color, bool right = false) {
@@ -204,11 +280,9 @@ public:
 private:
     struct Label { QImage image; QPointF origin; std::size_t vertexEnd; };
     std::vector<Label> labels;
-    void vertex(double x, double y, const QColor& c) {
+    void vertex(float x, float y, PremulRgba p) {
         QSGGeometry::ColoredPoint2D v{};
-        v.set(static_cast<float>(x), static_cast<float>(y),
-              static_cast<uchar>(std::lround(c.red() * c.alphaF())), static_cast<uchar>(std::lround(c.green() * c.alphaF())),
-              static_cast<uchar>(std::lround(c.blue() * c.alphaF())), static_cast<uchar>(c.alpha()));
+        v.set(x, y, p.r, p.g, p.b, p.a);
         vertices.push_back(v);
     }
     bool m_software;
@@ -329,10 +403,16 @@ void NoteLayerItem::invalidateClip() {
 void NoteLayerItem::invalidateNotes() {
     m_indexDirty = true;
     m_snapshotNotesDirty = true;
-    repaintNotes();
+    if (m_drawingKind == "notes") {
+        repaintNotes();
+    } else if (m_drawingKind == "velocity") {
+        m_notesDirty = true;
+        polish();
+        update();
+    }
 }
 void NoteLayerItem::repaintNotes() {
-    if (m_drawingKind == "notes" || m_drawingKind == "velocity") { m_notesDirty = true; polish(); update(); }
+    if (m_drawingKind == "notes" || m_drawingKind == "velocity") { m_notesDirty = true; m_notesStyleDirty = true; polish(); update(); }
 }
 void NoteLayerItem::invalidateOverlay() {
     if (m_drawingKind == "notes" || m_drawingKind == "velocity") { m_overlayDirty = true; polish(); update(); }
@@ -351,7 +431,24 @@ void NoteLayerItem::updatePolish() {
     Q_ASSERT(QThread::currentThread() == thread());
     m_valid = m_controller && m_controller->valid();
     if (m_snapshotNotesDirty) {
-        m_renderNotes = m_valid ? m_controller->noteStorage() : nt::schema::List<nt::schema::MidiNote>{};
+        auto nextNotes = m_valid ? m_controller->noteStorage() : nt::schema::List<nt::schema::MidiNote>{};
+        if (m_drawingKind == "velocity" && !m_dirty && !m_notesStyleDirty && m_hasRenderNotes && m_valid &&
+            m_renderNotes.size() == nextNotes.size()) {
+            bool same = true;
+            for (std::size_t i = 0; i < nextNotes.size(); ++i) {
+                const auto& a = m_renderNotes[i];
+                const auto& b = nextNotes[i];
+                if (&a == &b) { continue; }
+                if (a.startTick != b.startTick || a.velocity != b.velocity ||
+                    a.muted() != b.muted() || a.id != b.id ||
+                    (a.pitch >= 0 && a.pitch < 128) != (b.pitch >= 0 && b.pitch < 128)) {
+                    same = false;
+                    break;
+                }
+            }
+            if (same) { m_notesDirty = false; }
+        }
+        m_renderNotes = std::move(nextNotes);
         m_hasRenderNotes = m_valid;
         m_snapshotNotesDirty = false;
     }
@@ -778,6 +875,7 @@ QSGNode* NoteLayerItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
                         visible = visibleRows(root->tick - 1 / m_pxPerTick, root->tick + root->span, root->pitch - root->rows, root->pitch);
                     }
                 }
+                draw.reserveVertices(visible.size() * (m_drawingKind == "velocity" ? 96 : 64));
                 // Velocity stems draw selected notes last, reusing the visible query.
                 for (int pass = 0; pass < (m_drawingKind == "velocity" ? 2 : 1); ++pass) {
                     for (const int row : visible) {
@@ -804,6 +902,6 @@ QSGNode* NoteLayerItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
         if (m_dirty || m_notesDirty) { replaceLayer(*root,root->notes,drawNotes(false)); }
         if (m_dirty || m_notesDirty || m_overlayDirty) { m_overlayBuildCount.fetch_add(1,std::memory_order_relaxed); replaceLayer(*root,root->overlay,drawNotes(true)); }
     }
-    m_dirty=false; m_notesDirty=false; m_overlayDirty=false;
+    m_dirty=false; m_notesDirty=false; m_notesStyleDirty=false; m_overlayDirty=false;
     return root.release();
 }

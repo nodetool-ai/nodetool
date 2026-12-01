@@ -27,6 +27,14 @@ Column {
         const spread = stagger.offsetMs * Math.max(0, staggerCount - 1)
         return animation.durationMs + (stagger.from === "center" ? spread / 2 : spread)
     }
+    readonly property var easingOptions: [
+        {value:"linear",label:"linear"},{value:"easeIn",label:"easeIn"},{value:"easeOut",label:"easeOut"},
+        {value:"easeInOut",label:"easeInOut"},{value:"easeOutBack",label:"easeOutBack"},
+        {value:"easeOutElastic",label:"easeOutElastic"},{value:"easeOutBounce",label:"easeOutBounce"},
+        {value:"hold",label:"Hold"}
+    ]
+    readonly property var staggerUnitOptions: [{value:"word",label:"Word"},{value:"character",label:"Character"},{value:"line",label:"Line"}]
+    readonly property var staggerFromOptions: [{value:"start",label:"Start"},{value:"end",label:"End"},{value:"center",label:"Center"}]
     signal patch(var values, string phase)
     signal presetChange(string value)
     signal remove()
@@ -43,24 +51,33 @@ Column {
     }
     InspectorToggleRow { width: root.width; label: "Enabled"; checked: root.animation.enabled !== false; disabled: root.controller.locked; onChange: next => root.patch({enabled:next},"") }
     InspectorRow { width: root.width; label: "Preset"; InspectorSelect { label: root.roleLabel + " animation preset"; value: root.animation.preset; options: root.options; disabled: root.controller.locked; onChange: next => root.presetChange(next) } }
-    Repeater {
-        model: root.timed ? [{field:"durationMs",label:root.animation.role === "loop" ? "Period" : "Duration",min:1},{field:"delayMs",label:"Delay",min:0}] : []
-        InspectorRow {
-            id: timingRow
-            required property var modelData
-            width: root.width
-            label: modelData.label
-            InspectorPillInput {
-                value: String(root.animation[timingRow.modelData.field] || 0)
-                unit: "ms"
-                ariaLabel: root.roleLabel + " animation " + timingRow.modelData.label.toLowerCase()
-                disabled: root.controller.locked
-                onCommit: raw => {
-                    const n = Number(raw)
-                    if (Number.isFinite(n) && n >= timingRow.modelData.min) {
-                        const p = {}; p[timingRow.modelData.field] = n; root.patch(p,"")
-                    }
-                }
+    InspectorRow {
+        width: root.width
+        visible: root.timed
+        label: root.animation.role === "loop" ? "Period" : "Duration"
+        InspectorPillInput {
+            value: String(root.animation.durationMs || 0)
+            unit: "ms"
+            ariaLabel: root.roleLabel + " animation " + (root.animation.role === "loop" ? "period" : "duration")
+            disabled: root.controller.locked
+            onCommit: raw => {
+                const n = Number(raw)
+                if (Number.isFinite(n) && n >= 1) root.patch({durationMs:n},"")
+            }
+        }
+    }
+    InspectorRow {
+        width: root.width
+        visible: root.timed
+        label: "Delay"
+        InspectorPillInput {
+            value: String(root.animation.delayMs || 0)
+            unit: "ms"
+            ariaLabel: root.roleLabel + " animation delay"
+            disabled: root.controller.locked
+            onCommit: raw => {
+                const n = Number(raw)
+                if (Number.isFinite(n) && n >= 0) root.patch({delayMs:n},"")
             }
         }
     }
@@ -72,7 +89,7 @@ Column {
         InspectorSelect {
             label: root.roleLabel + " animation easing"
             value: root.animation.easing || (root.preset ? root.preset.defaultEasing : "") || "linear"
-            options: ["linear","easeIn","easeOut","easeInOut","easeOutBack","easeOutElastic","easeOutBounce","hold"].map(e => ({value:e,label:e === "hold" ? "Hold" : e}))
+            options: root.easingOptions
             disabled: root.controller.locked
             onChange: next => root.patch({easing:next},"")
         }
@@ -88,20 +105,26 @@ Column {
     Column {
         width: root.width
         visible: !!root.animation.stagger
-        Repeater {
-            model: [{field:"unit",label:"Unit",options:[{value:"word",label:"Word"},{value:"character",label:"Character"},{value:"line",label:"Line"}]},{field:"from",label:"From",options:[{value:"start",label:"Start"},{value:"end",label:"End"},{value:"center",label:"Center"}]}]
-            InspectorRow {
-                id: staggerRow
-                required property var modelData
-                width: root.width
-                label: modelData.label
-                InspectorSelect {
-                    label: root.roleLabel + " animation stagger " + staggerRow.modelData.label.toLowerCase()
-                    value: root.animation.stagger ? (root.animation.stagger[staggerRow.modelData.field] || "start") : ""
-                    options: staggerRow.modelData.options
-                    disabled: root.controller.locked
-                    onChange: next => { const p = {}; p[staggerRow.modelData.field] = next; root.patch({stagger:Object.assign({},root.animation.stagger,p)},"") }
-                }
+        InspectorRow {
+            width: root.width
+            label: "Unit"
+            InspectorSelect {
+                label: root.roleLabel + " animation stagger unit"
+                value: root.animation.stagger ? (root.animation.stagger.unit || "start") : ""
+                options: root.staggerUnitOptions
+                disabled: root.controller.locked
+                onChange: next => root.patch({stagger:Object.assign({},root.animation.stagger,{unit:next})},"")
+            }
+        }
+        InspectorRow {
+            width: root.width
+            label: "From"
+            InspectorSelect {
+                label: root.roleLabel + " animation stagger from"
+                value: root.animation.stagger ? (root.animation.stagger.from || "start") : ""
+                options: root.staggerFromOptions
+                disabled: root.controller.locked
+                onChange: next => root.patch({stagger:Object.assign({},root.animation.stagger,{from:next})},"")
             }
         }
         InspectorRow {

@@ -610,7 +610,7 @@ private slots:
             {"effects", QJsonArray{QJsonObject{{"id", "gain"}, {"type", "gain"}, {"enabled", true}},
                                    QJsonObject{{"id", "vst"}, {"type", "vst"}, {"enabled", false},
                                                {"plugin", QJsonObject{{"name", "Echo"}}}}}}};
-        MixerChannelRow row(raw);
+        const auto row = MixerChannelRow::fromTrack(nt::schema::TimelineTrack::fromJson(raw));
         QCOMPARE(row.id(), QString("a"));
         QCOMPARE(row.name(), QString("Keys"));
         QCOMPARE(row.type(), QString("midi"));
@@ -3258,6 +3258,46 @@ private slots:
         QCOMPARE(controller()->liveStartMs("c-0-2"), -1.0);
     }
 
+    // Trimming a clip's end updates live geometry without emitting document
+    // change or preview signals when the playhead frame is unaffected, then
+    // commits once on release.
+    void trimEndStaysLiveUntilRelease() {
+        load({2, 10}, 10, 0);
+        seed(10, 0);
+        const QJsonObject clip = clipJson("c-0-2");
+        const double startMs = clip.value("startMs").toDouble();
+        const double durMs = clip.value("durationMs").toDouble();
+        // Playhead sits inside the clip well before the trimmed end: frame is unchanged.
+        clock->seek(startMs + 100);
+        controller()->setSnapEnabled(false);
+        const QByteArray original = model->documentJson();
+        const QPoint handle = clipPoint("c-0-2", durMs / 10.0 - 3);
+        QSignalSpy preview(model, &TimelineModel::previewChanged);
+        QSignalSpy changed(model, &TimelineModel::changed);
+        QSignalSpy source(model, &TimelineSource::sourceChanged);
+        QTest::mousePress(view.get(), Qt::LeftButton, {}, handle);
+        QTest::mouseMove(view.get(), handle + QPoint(-15, 0));
+        QTest::mouseMove(view.get(), handle + QPoint(-30, 0));
+        QCOMPARE(controller()->liveDurationMs("c-0-2"), durMs - 300.0);
+        QCOMPARE(model->documentJson(), original);
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(preview.count(), 0);
+        QCOMPARE(source.count(), 0);
+        auto* clipItem = itemNamed("clip-c-0-2");
+        QVERIFY(clipItem);
+        QCOMPARE(clipItem->width(), (durMs - 300.0) / 10.0);
+        // Dragging past the playhead updates the preview once, still without settled changed.
+        QTest::mouseMove(view.get(), handle + QPoint(-(durMs / 10.0 - 5), 0));
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(preview.count(), 1);
+        // Release settles and pushes one undo step.
+        QTest::mouseRelease(view.get(), Qt::LeftButton, {}, handle + QPoint(-(durMs / 10.0 - 5), 0));
+        frame();
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(model->undoStack()->count(), 1);
+        QCOMPARE(controller()->liveDurationMs("c-0-2"), -1.0);
+    }
+
     // F6: Escape cancels the gesture and restores the press state; a key
     // command during a gesture cancels the gesture before it runs.
     void escapeCancelsAndKeysEndTheGesture() {
@@ -4038,24 +4078,30 @@ private slots:
             collect(rootItem, [&](QQuickItem* it) { if (!found && it->objectName() == name) found = it; });
             return found;
         };
-        const auto label = [&]() { return find("saveLabel")->property("text").toString(); };
+        const auto label = [&]() { return find("saveStatus")->property("label").toString(); };
         const auto shot = [&](const QString& name) {
             frame();
             if (qEnvironmentVariableIsSet("NT_SHOT_DIR"))
                 view->grabWindow().copy(0, 0, 900, 200).save(qEnvironmentVariable("NT_SHOT_DIR") + "/save-" + name + ".png");
         };
+        QCOMPARE(find("saveLabel"), nullptr);
+        const qreal indicatorWidth = find("saveStatus")->width();
+        QVERIFY(indicatorWidth > 0);
         QCOMPARE(label(), QStringLiteral("Saved"));
         QCOMPARE(find("saveDot")->property("color").value<QColor>(), QColor("#50fa7b"));
         shot("saved");
         saver->setProperty("dirty", true);
         QCOMPARE(label(), QStringLiteral("Unsaved changes"));
         QCOMPARE(find("saveDot")->property("color").value<QColor>(), QColor("#ffb86c"));
+        QCOMPARE(find("saveStatus")->width(), indicatorWidth);
         saver->setProperty("saving", true);
         QCOMPARE(label(), QStringLiteral("Saving…"));
         QVERIFY(find("saveSpinner")->isVisible());
+        QCOMPARE(find("saveStatus")->width(), indicatorWidth);
         saver->setProperty("saving", false);
         saver->setProperty("lastError", "HTTP 500");
         QCOMPARE(label(), QStringLiteral("Not saved"));
+        QCOMPARE(find("saveStatus")->width(), indicatorWidth);
         QVERIFY(!find("conflictBanner")->isVisible());  // a failed save is the status, not a banner
         saver->setProperty("conflict", true);
         saver->setProperty("lastError", "the timeline changed on the server; your copy is in 8941.local.json");

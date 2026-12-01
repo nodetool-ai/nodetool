@@ -143,7 +143,7 @@ def module_policy(module):
                 'nodetool_timeline_player', 'nodetool_timeline_playerplugin', 'nodetool_timeline_player_server',
                 'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_kernels',
                 'nodetool_timeline_effects_registrar', 'nodetool_timeline_render2d_registrar',
-                'nodetool_timeline_playback_registrar',
+                'nodetool_timeline_render3d_registrar', 'nodetool_timeline_playback_registrar',
                 'nodetool_audio_io', 'nodetool_audio_io_test_support',
                 'PkgConfig::FFMPEG', 'harfbuzz::harfbuzz', 'Freetype::Freetype',
             },

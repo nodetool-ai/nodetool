@@ -69,6 +69,43 @@ void RulerCanvas::setMarkerColor(const QColor& c) {
     changedValue();
 }
 
+void RulerCanvas::setSelectedMarkerIds(const QStringList& ids) {
+    if (ids == m_selectedMarkerIds) return;
+    m_selectedMarkerIds = ids;
+    m_selectedMarkerSet = QSet<QString>(ids.cbegin(), ids.cend());
+    changedValue();
+}
+
+void RulerCanvas::setSelectedBorderColor(const QColor& c) {
+    if (c == m_selectedBorderColor) return;
+    m_selectedBorderColor = c;
+    changedValue();
+}
+
+void RulerCanvas::setSelectedBorderWidth(double v) {
+    if (v == m_selectedBorderWidth) return;
+    m_selectedBorderWidth = v;
+    changedValue();
+}
+
+void RulerCanvas::setFlagWidth(double v) {
+    if (v == m_flagWidth) return;
+    m_flagWidth = v;
+    changedValue();
+}
+
+void RulerCanvas::setFlagHeight(double v) {
+    if (v == m_flagHeight) return;
+    m_flagHeight = v;
+    changedValue();
+}
+
+void RulerCanvas::setFlagY(double v) {
+    if (v == m_flagY) return;
+    m_flagY = v;
+    changedValue();
+}
+
 void RulerCanvas::setRangeInMs(double v) {
     if (v == m_rangeInMs) return;
     m_rangeInMs = v;
@@ -118,13 +155,44 @@ void RulerCanvas::prepare() {
         const double textX=m_rulerMode==u"timecode"?std::max(0.0,std::min(x+3,w-metrics.horizontalAdvance(tick.label)-3)):x+3;
         label(tick.label,{textX,h*.36},m_font,m_text); ++m_labelCount;
     }
-    m_markerModel.setWindow(m_scrollLeftPx*m_msPerPx,(m_scrollLeftPx+w)*m_msPerPx);
-    for (const auto& marker:m_markerModel.rows()) {
+    const double padMs = m_flagWidth * 0.5 * m_msPerPx;
+    m_markerModel.setWindow(m_scrollLeftPx*m_msPerPx-padMs,(m_scrollLeftPx+w)*m_msPerPx+padMs);
+    const auto& markers = m_markerModel.rows();
+    for (const auto& marker:markers) {
         if (marker.durationMs<=0) { continue; }
         const double x=marker.timeMs/m_msPerPx-m_scrollLeftPx;
         QColor span=marker.color.isEmpty()?m_marker:QColor(marker.color); span.setAlphaF(.45*span.alphaF());
         const double left=std::max(0.0,x),right=std::min(w,x+marker.durationMs/m_msPerPx);
         rect(QRectF(left,1,right-left,h*.34-1),span);
+    }
+    if (m_flagWidth > 0 && m_flagHeight > 0) {
+        const double fw = m_flagWidth;
+        const double halfW = fw * 0.5;
+        const double fy = m_flagY;
+        const double shoulderY = fy + m_flagHeight * 0.65;
+        const double tipY = fy + m_flagHeight;
+        for (const auto& marker : markers) {
+            const double cx = marker.timeMs / m_msPerPx - m_scrollLeftPx;
+            if (cx + halfW < 0.0 || cx - halfW > w) { continue; }
+            const double left = cx - halfW;
+            const double right = cx + halfW;
+            const QPointF p0(left, fy);
+            const QPointF p1(right, fy);
+            const QPointF p2(right, shoulderY);
+            const QPointF p3(cx, tipY);
+            const QPointF p4(left, shoulderY);
+            const QColor fill = marker.color.isEmpty() ? m_marker : QColor(marker.color);
+            triangle(p0, p1, p2, fill);
+            triangle(p0, p2, p3, fill);
+            triangle(p0, p3, p4, fill);
+            if (m_selectedBorderWidth > 0 && m_selectedMarkerSet.contains(marker.id)) {
+                line(p0, p1, m_selectedBorderColor, m_selectedBorderWidth);
+                line(p1, p2, m_selectedBorderColor, m_selectedBorderWidth);
+                line(p2, p3, m_selectedBorderColor, m_selectedBorderWidth);
+                line(p3, p4, m_selectedBorderColor, m_selectedBorderWidth);
+                line(p4, p0, m_selectedBorderColor, m_selectedBorderWidth);
+            }
+        }
     }
     emit painted();
 }
@@ -184,7 +252,7 @@ std::vector<nt::wiring::RulerTick> RulerCanvas::typedTicks() const {
     request.toMs = request.fromMs + width() * m_msPerPx;
     request.fps = m_fps;
     request.gridDivision = m_gridDivision;
-    if (m_timeline) { request.document = m_timeline->documentObject(); }  // json-boundary: rulerTicks takes a JSON document
+    if (m_timeline) { request.root = m_timeline->root(); }
     for (const auto& tick : nt::wiring::rulerTicks(m_rulerMode, request)) {
         if (!std::isfinite(tick.timeMs) || tick.timeMs < request.fromMs || tick.timeMs > request.toMs) { continue; }
         result.push_back(tick);

@@ -478,7 +478,8 @@ bool sameVisualContent(const nt::Timeline& a, const nt::Timeline& b) {
         if (i == a.clips.size() || j == b.clips.size()) { return i == a.clips.size() && j == b.clips.size(); }
         const nt::Clip& x = a.clips[i++];
         const nt::Clip& y = b.clips[j++];
-        if (x.id != y.id || (&x.node.get() != &y.node.get() && visualClip(x.node.get()) != visualClip(y.node.get()))) {
+        if (x.id != y.id || x.mediaPath != y.mediaPath || x.generatedMattePath != y.generatedMattePath ||
+            (&x.node.get() != &y.node.get() && visualClip(x.node.get()) != visualClip(y.node.get()))) {
             return false;
         }
     }
@@ -1132,6 +1133,7 @@ PreviewCompositorRenderer::TapResult PreviewCompositorRenderer::renderSceneTap(Q
     if (m_interop) m_interop->flush();
     nt::FrameContext fctx;
     fctx.rhi = m_rhi;
+    fctx.cb = cb;
     fctx.updates = updates;
     fctx.frameNumber = m_frame;
     fctx.retire = &m_retire;

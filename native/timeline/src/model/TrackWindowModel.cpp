@@ -188,8 +188,11 @@ void TrackWindowModel::updateWindow() {
         return;
     }
     if (m_reuseRows) {
-        updatePooledRows(next);
+        // Update m_window before rebinding slots so delegates whose sourceRow
+        // moves straight into the new window stay visible without tearing down
+        // and rebuilding their LaneClipModel.
         m_window = next;
+        updatePooledRows(next);
         if (next.start != prev.start || next.end != prev.end) {
             ++m_windowUpdates;
             emit windowChanged();

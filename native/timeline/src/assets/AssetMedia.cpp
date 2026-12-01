@@ -91,8 +91,10 @@ nt::Clip resolveDroppedMedia(nt::server::ServerClient& client,
     media.node = nt::doc::clipNode(raw);
     const auto type = raw.value("mediaType").toString();
     media.mediaType = type == "image" ? nt::MediaType::Image
-        : type == "audio" ? nt::MediaType::Audio : nt::MediaType::Video;
-    const bool picture = media.mediaType == nt::MediaType::Video || media.mediaType == nt::MediaType::Image;
+        : type == "audio" ? nt::MediaType::Audio
+        : type == "model3d" ? nt::MediaType::Model3d : nt::MediaType::Video;
+    const bool picture = media.mediaType == nt::MediaType::Video || media.mediaType == nt::MediaType::Image ||
+                         media.mediaType == nt::MediaType::Model3d;
     const bool audio = media.mediaType == nt::MediaType::Video || media.mediaType == nt::MediaType::Audio;
     const auto id = asset.value("id").toString();
     nt::server::AssetCache cache(protection.cache(), client.serverKey(), client.userKey(),
@@ -115,7 +117,7 @@ nt::Clip resolveDroppedMedia(nt::server::ServerClient& client,
     const auto original = nt::server::originalFile(client, asset, &why);
     bool failed = !original;
     if (original && picture) {
-        const auto proxy = nt::server::proxyFile(client, asset, &why);
+        const auto proxy = media.mediaType == nt::MediaType::Video ? nt::server::proxyFile(client, asset, &why) : std::nullopt;
         bool usedOriginal = !proxy;
         auto fetched = proxy ? fetch("proxy", *proxy) : fetch("original", *original);
         if (!fetched.ok() && proxy) {

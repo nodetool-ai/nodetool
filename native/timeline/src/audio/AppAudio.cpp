@@ -1,10 +1,12 @@
 #include "audio/AppAudio.h"
 #include "audio/loudness/AppReadout.h"
+#include "JuceInstrument.h"
 
 #include "model/TimelineSource.h"
 #include "model/TimelineTypes.h"
 #include "playback/PlaybackClock.h"
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -28,6 +30,8 @@ public:
     AudioEngine engine;
     std::uint64_t appliedRevision = 0;
     QMetaObject::Connection schedule;
+    QMetaObject::Connection playingSchedule;
+    QMetaObject::Connection scrubSchedule;
 };
 
 AppAudio::AppAudio() = default;
@@ -128,6 +132,11 @@ bool AppAudio::openEngine(QString* error) {
         options.sampleRate = m_systemRate;  // 0: the device's own rate (D24)
     }
     if (m_publishLoudness) options.loudness = &appLoudnessReadout();
+    // Pin JUCE's MessageManager on the main thread before AudioEngine's background
+    // planBuilder thread can construct JUCE instruments.
+    if (QCoreApplication::instance()) {
+        const nt::jucebridge::JuceRuntimeLease pinJuce;
+    }
     m_update = std::make_unique<UpdateTimer>();
     const auto initial = source.snapshot();
     m_update->engine.setTimeline(initial);
@@ -140,8 +149,14 @@ bool AppAudio::openEngine(QString* error) {
     m_update->setInterval(0);
     const QPointer<UpdateTimer> update(m_update.get());
     const QPointer<TimelineSource> watched(&source);
-    QObject::connect(m_update.get(), &QTimer::timeout, m_update.get(), [update, watched]() {
+    const QPointer<PlaybackClock> clock(m_clock);
+    QObject::connect(m_update.get(), &QTimer::timeout, m_update.get(), [update, watched, clock]() {
         if (!update || !watched) {
+            return;
+        }
+        // Transient drag previews while paused do not produce sound; defer the
+        // synchronous MixPlan rebuild until the drag settles, playback starts, or scrub runs.
+        if (watched->hasTransient() && clock && !clock->playing()) {
             return;
         }
         const auto snapshot = watched->snapshot();
@@ -158,6 +173,12 @@ bool AppAudio::openEngine(QString* error) {
     });
     m_update->schedule = QObject::connect(&source, &TimelineSource::sourceChanged, m_update.get(),
                                           qOverload<>(&QTimer::start));
+    m_update->playingSchedule = QObject::connect(m_clock, &PlaybackClock::playingChanged, m_update.get(),
+                                                 [update, clock]() {
+                                                     if (update && clock && clock->playing()) { update->start(); }
+                                                 });
+    m_update->scrubSchedule = QObject::connect(m_clock, &PlaybackClock::scrubRequested, m_update.get(),
+                                               qOverload<>(&QTimer::start));
     std::string why;
     AudioEngine& engine = m_update->engine;
     if (!(m_startEngine ? m_startEngine(engine, options, &why) : engine.start(options, &why))) {
@@ -175,6 +196,8 @@ bool AppAudio::openEngine(QString* error) {
 
 void AppAudio::detachUpdate() {
     QObject::disconnect(m_update->schedule);
+    QObject::disconnect(m_update->playingSchedule);
+    QObject::disconnect(m_update->scrubSchedule);
     m_update->stop();
     m_update->disconnect();
     if (m_attachedClock) m_attachedClock->setAudioFeed(nullptr);

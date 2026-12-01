@@ -23,7 +23,15 @@ function groups(clip, rowSpecs, visualEffects, audioEffects, sections) {
         result.push({id: "motion", kind: "fixed", label: "Motion", rows: rows(["position", "scale", "rotation", "anchor", "rotationX", "rotationY", "perspective", "depth"])});
     }
     if (type === "model3d") {
-        result.push({id: "camera", kind: "camera", label: "Camera", rows: rows(["cameraOrbit", "cameraFov", "cameraZoom"])});
+        const cameraMode = (clip.model3dStyle && clip.model3dStyle.camera && clip.model3dStyle.camera.mode) || "orbit";
+        const cameraRowIds = cameraMode === "free"
+            ? ["cameraPosition", "cameraTarget", "cameraRoll", "cameraFov"]
+            : cameraMode === "scene"
+                ? []
+                : ["cameraOrbit", "cameraFov", "cameraZoom"];
+        if (cameraRowIds.length > 0) {
+            result.push({id: "camera", kind: "camera", label: "Camera", rows: rows(cameraRowIds)});
+        }
     }
     if (!sound) {
         result.push({id: "opacity", kind: "fixed", label: "Opacity", rows: rows(["opacity"])});

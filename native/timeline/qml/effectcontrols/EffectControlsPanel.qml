@@ -56,6 +56,7 @@ Rectangle {
         id: inspector
         objectName: "effectControlsController"
         timeline: root.editor ? root.editor.timeline : null
+        active: root.visible
         // A hidden panel takes no playhead ticks.
         clock: root.editor && root.visible ? root.editor.clock : null
         clipId: root.selectionIds.length === 1 ? root.selectionIds[0] : ""
@@ -79,7 +80,8 @@ Rectangle {
     readonly property string groupIdentity: {
         const visual = effectEdits.orderedEffects().map(effect => effect.id)
         const sound = (clipData.audioEffects || []).map(effect => effect.id)
-        return JSON.stringify([clipData.id || "", clipData.mediaType || "", visual, sound])
+        const cameraMode = clipData.model3dStyle && clipData.model3dStyle.camera ? (clipData.model3dStyle.camera.mode || "") : ""
+        return JSON.stringify([clipData.id || "", clipData.mediaType || "", cameraMode, visual, sound])
     }
     readonly property var ownSections: InspectorSectionRegistry.sections.filter(section => section.panel === "effectControls")
     property var groups: []

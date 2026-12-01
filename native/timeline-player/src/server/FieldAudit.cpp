@@ -132,7 +132,7 @@ void auditClip(const QJsonObject& c, Collector& out) {
         }
         if (key == u"mediaType") {
             const QString t = v.toString();
-            if (t == u"image" || t == u"video" || t == u"audio" || t == u"group") continue;
+            if (t == u"image" || t == u"video" || t == u"audio" || t == u"group" || t == u"model3d") continue;
             out.add(QStringLiteral("mediaType=") + t, t == u"midi" ? "audio" : "pixels");
         } else if (key == u"blendMode") {
             if (v.toString() != u"normal") out.add(QStringLiteral("blendMode=") + v.toString(), "pixels");

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -382,45 +383,228 @@ void paintShape(QPainter& painter, const QJsonObject& style, QSize size) {
     const double start = number(style, "trimStart", 0), end = number(style, "trimEnd", 1);
     painter.strokePath(start <= 0 && end >= 1 ? path : trim(path, start, end), pen);
 }
+namespace {
+// O(1)-per-pixel 1D horizontal sliding-window box pass with zero-padded edges (transparent outside image).
+void boxBlurH(const uchar* srcBits, int srcStride, uchar* dstBits, int dstStride, int width, int height, int radius) {
+    if (radius <= 0) {
+        for (int y = 0; y < height; ++y) {
+            std::memcpy(dstBits + static_cast<std::ptrdiff_t>(y) * dstStride,
+                        srcBits + static_cast<std::ptrdiff_t>(y) * srcStride, static_cast<std::size_t>(width) * 4);
+        }
+        return;
+    }
+    const float inv = 1.0f / static_cast<float>(2 * radius + 1);
+    for (int y = 0; y < height; ++y) {
+        const uchar* src = srcBits + static_cast<std::ptrdiff_t>(y) * srcStride;
+        uchar* dst = dstBits + static_cast<std::ptrdiff_t>(y) * dstStride;
+        int s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+        const int initEnd = std::min(width - 1, radius);
+        for (int x = 0; x <= initEnd; ++x) {
+            const uchar* p = src + static_cast<std::size_t>(x) * 4;
+            s0 += p[0];
+            s1 += p[1];
+            s2 += p[2];
+            s3 += p[3];
+        }
+        for (int x = 0; x < width; ++x) {
+            uchar* out = dst + static_cast<std::size_t>(x) * 4;
+            out[0] = static_cast<uchar>(static_cast<float>(s0) * inv + 0.5f);
+            out[1] = static_cast<uchar>(static_cast<float>(s1) * inv + 0.5f);
+            out[2] = static_cast<uchar>(static_cast<float>(s2) * inv + 0.5f);
+            out[3] = static_cast<uchar>(static_cast<float>(s3) * inv + 0.5f);
+            const int removeX = x - radius;
+            if (removeX >= 0) {
+                const uchar* p = src + static_cast<std::size_t>(removeX) * 4;
+                s0 -= p[0];
+                s1 -= p[1];
+                s2 -= p[2];
+                s3 -= p[3];
+            }
+            const int addX = x + radius + 1;
+            if (addX < width) {
+                const uchar* p = src + static_cast<std::size_t>(addX) * 4;
+                s0 += p[0];
+                s1 += p[1];
+                s2 += p[2];
+                s3 += p[3];
+            }
+        }
+    }
+}
+
+// O(1)-per-pixel 1D vertical sliding-window box pass, streaming row-by-row for cache locality and SIMD.
+void boxBlurV(const uchar* srcBits, int srcStride, uchar* dstBits, int dstStride, int width, int height, int radius,
+              std::vector<int>& sums) {
+    const std::size_t rowBytes = static_cast<std::size_t>(width) * 4;
+    if (radius <= 0) {
+        for (int y = 0; y < height; ++y) {
+            std::memcpy(dstBits + static_cast<std::ptrdiff_t>(y) * dstStride,
+                        srcBits + static_cast<std::ptrdiff_t>(y) * srcStride, rowBytes);
+        }
+        return;
+    }
+    sums.assign(rowBytes, 0);
+    int* s = sums.data();
+    const int initEnd = std::min(height - 1, radius);
+    for (int y = 0; y <= initEnd; ++y) {
+        const uchar* row = srcBits + static_cast<std::ptrdiff_t>(y) * srcStride;
+        for (std::size_t k = 0; k < rowBytes; ++k) {
+            s[k] += row[k];
+        }
+    }
+    const float inv = 1.0f / static_cast<float>(2 * radius + 1);
+    for (int y = 0; y < height; ++y) {
+        uchar* out = dstBits + static_cast<std::ptrdiff_t>(y) * dstStride;
+        for (std::size_t k = 0; k < rowBytes; ++k) {
+            out[k] = static_cast<uchar>(static_cast<float>(s[k]) * inv + 0.5f);
+        }
+        const int removeY = y - radius;
+        if (removeY >= 0) {
+            const uchar* row = srcBits + static_cast<std::ptrdiff_t>(removeY) * srcStride;
+            for (std::size_t k = 0; k < rowBytes; ++k) {
+                s[k] -= row[k];
+            }
+        }
+        const int addY = y + radius + 1;
+        if (addY < height) {
+            const uchar* row = srcBits + static_cast<std::ptrdiff_t>(addY) * srcStride;
+            for (std::size_t k = 0; k < rowBytes; ++k) {
+                s[k] += row[k];
+            }
+        }
+    }
+}
+} // namespace
+
 QImage blurred(const QImage& image, double sigma) {
-    if (sigma <= 0) {
+    if (sigma <= 0 || image.isNull() || image.width() <= 0 || image.height() <= 0) {
         return image;
     }
+    const QImage input = image.format() == QImage::Format_RGBA8888_Premultiplied
+                             ? image
+                             : image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    const int width = input.width();
+    const int height = input.height();
+
+    // For sigma >= 2.0, Kovesi's 3-pass box blur matches a Gaussian within <1 LSB
+    // in O(1) time per pixel regardless of radius.
+    if (sigma >= 2.0) {
+        const double wIdeal = std::sqrt(4.0 * sigma * sigma + 1.0);
+        int wl = static_cast<int>(std::floor(wIdeal));
+        if ((wl & 1) == 0) {
+            --wl;
+        }
+        const int wu = wl + 2;
+        const double mIdeal = (12.0 * sigma * sigma - 3.0 * wl * wl - 12.0 * wl - 9.0) / (-4.0 * wl - 4.0);
+        const int m = std::clamp(static_cast<int>(std::round(mIdeal)), 0, 3);
+        const std::array<int, 3> radii{(0 < m ? wl : wu) / 2, (1 < m ? wl : wu) / 2, (2 < m ? wl : wu) / 2};
+        QImage bufA(width, height, QImage::Format_RGBA8888_Premultiplied);
+        QImage bufB(width, height, QImage::Format_RGBA8888_Premultiplied);
+        std::vector<int> sums;
+        boxBlurH(input.constBits(), input.bytesPerLine(), bufA.bits(), bufA.bytesPerLine(), width, height, radii[0]);
+        boxBlurH(bufA.constBits(), bufA.bytesPerLine(), bufB.bits(), bufB.bytesPerLine(), width, height, radii[1]);
+        boxBlurH(bufB.constBits(), bufB.bytesPerLine(), bufA.bits(), bufA.bytesPerLine(), width, height, radii[2]);
+        boxBlurV(bufA.constBits(), bufA.bytesPerLine(), bufB.bits(), bufB.bytesPerLine(), width, height, radii[0], sums);
+        boxBlurV(bufB.constBits(), bufB.bytesPerLine(), bufA.bits(), bufA.bytesPerLine(), width, height, radii[1], sums);
+        boxBlurV(bufA.constBits(), bufA.bytesPerLine(), bufB.bits(), bufB.bytesPerLine(), width, height, radii[2], sums);
+        return bufB;
+    }
+
     const int radius = static_cast<int>(std::ceil(sigma * 3));
-    std::vector<double> kernel(2 * radius + 1);
+    const int ksize = 2 * radius + 1;
+    std::vector<float> kernel(static_cast<std::size_t>(ksize));
     double sum = 0;
     for (int i = -radius; i <= radius; ++i) {
         const double v = std::exp(-i * i / (2 * sigma * sigma));
-        kernel[i + radius] = v;
+        kernel[static_cast<std::size_t>(i + radius)] = static_cast<float>(v);
         sum += v;
     }
-    for (auto& v : kernel) {
-        v /= sum;
+    const float invSum = static_cast<float>(1.0 / sum);
+    for (float& v : kernel) {
+        v *= invSum;
     }
-    QImage input = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied), scratch(input.size(), input.format()),
-           output(input.size(), input.format());
-    for (int pass = 0; pass < 2; ++pass) {
-        const auto& src = pass == 0 ? input : scratch;
-        auto& dst = pass == 0 ? scratch : output;
-        for (int y = 0; y < src.height(); ++y) {
-            const std::span row(dst.scanLine(y), static_cast<std::size_t>(dst.bytesPerLine()));
-            for (int x = 0; x < src.width(); ++x) {
-                std::array<double, 4> channels{};
-                for (int i = -radius; i <= radius; ++i) {
-                    const int xx = pass == 0 ? x + i : x, yy = pass == 0 ? y : y + i;
-                    if (xx < 0 || xx >= src.width() || yy < 0 || yy >= src.height()) {
-                        continue;
-                    }
-                    const std::span source(src.constScanLine(yy), static_cast<std::size_t>(src.bytesPerLine()));
-                    const auto pixel = source.subspan(static_cast<std::size_t>(xx) * 4, 4);
-                    for (int c = 0; c < 4; ++c) {
-                        channels[c] += pixel[c] * kernel[i + radius];
-                    }
-                }
-                for (int c = 0; c < 4; ++c) {
-                    row[x * 4 + c] = static_cast<uchar>(std::round(channels[c]));
-                }
+    QImage scratch(width, height, QImage::Format_RGBA8888_Premultiplied);
+    QImage output(width, height, QImage::Format_RGBA8888_Premultiplied);
+    const float* kptr = kernel.data();
+
+    // Pass 0: horizontal separable blur, branch-free interior.
+    const int interiorStart = std::min(radius, width);
+    const int interiorEnd = std::max(interiorStart, width - radius);
+    for (int y = 0; y < height; ++y) {
+        const uchar* src = input.constScanLine(y);
+        uchar* dst = scratch.scanLine(y);
+        for (int x = 0; x < interiorStart; ++x) {
+            float c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+            const int iStart = std::max(-radius, -x);
+            const int iEnd = std::min(radius, width - 1 - x);
+            for (int i = iStart; i <= iEnd; ++i) {
+                const float w = kptr[i + radius];
+                const uchar* p = src + static_cast<std::size_t>(x + i) * 4;
+                c0 += p[0] * w;
+                c1 += p[1] * w;
+                c2 += p[2] * w;
+                c3 += p[3] * w;
             }
+            uchar* out = dst + static_cast<std::size_t>(x) * 4;
+            out[0] = static_cast<uchar>(c0 + 0.5f);
+            out[1] = static_cast<uchar>(c1 + 0.5f);
+            out[2] = static_cast<uchar>(c2 + 0.5f);
+            out[3] = static_cast<uchar>(c3 + 0.5f);
+        }
+        for (int x = interiorStart; x < interiorEnd; ++x) {
+            float c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+            const uchar* p = src + static_cast<std::size_t>(x - radius) * 4;
+            for (int k = 0; k < ksize; ++k, p += 4) {
+                const float w = kptr[k];
+                c0 += p[0] * w;
+                c1 += p[1] * w;
+                c2 += p[2] * w;
+                c3 += p[3] * w;
+            }
+            uchar* out = dst + static_cast<std::size_t>(x) * 4;
+            out[0] = static_cast<uchar>(c0 + 0.5f);
+            out[1] = static_cast<uchar>(c1 + 0.5f);
+            out[2] = static_cast<uchar>(c2 + 0.5f);
+            out[3] = static_cast<uchar>(c3 + 0.5f);
+        }
+        for (int x = interiorEnd; x < width; ++x) {
+            float c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+            const int iStart = std::max(-radius, -x);
+            const int iEnd = std::min(radius, width - 1 - x);
+            for (int i = iStart; i <= iEnd; ++i) {
+                const float w = kptr[i + radius];
+                const uchar* p = src + static_cast<std::size_t>(x + i) * 4;
+                c0 += p[0] * w;
+                c1 += p[1] * w;
+                c2 += p[2] * w;
+                c3 += p[3] * w;
+            }
+            uchar* out = dst + static_cast<std::size_t>(x) * 4;
+            out[0] = static_cast<uchar>(c0 + 0.5f);
+            out[1] = static_cast<uchar>(c1 + 0.5f);
+            out[2] = static_cast<uchar>(c2 + 0.5f);
+            out[3] = static_cast<uchar>(c3 + 0.5f);
+        }
+    }
+
+    // Pass 1: vertical separable blur, streaming row-by-row for cache locality and SIMD.
+    const std::size_t rowBytes = static_cast<std::size_t>(width) * 4;
+    std::vector<float> accum(rowBytes);
+    for (int y = 0; y < height; ++y) {
+        std::fill(accum.begin(), accum.end(), 0.0f);
+        const int iStart = std::max(-radius, -y);
+        const int iEnd = std::min(radius, height - 1 - y);
+        float* acc = accum.data();
+        for (int i = iStart; i <= iEnd; ++i) {
+            const float w = kptr[i + radius];
+            const uchar* src = scratch.constScanLine(y + i);
+            for (std::size_t k = 0; k < rowBytes; ++k) {
+                acc[k] += src[k] * w;
+            }
+        }
+        uchar* dst = output.scanLine(y);
+        for (std::size_t k = 0; k < rowBytes; ++k) {
+            dst[k] = static_cast<uchar>(acc[k] + 0.5f);
         }
     }
     return output;

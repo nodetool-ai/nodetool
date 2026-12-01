@@ -209,6 +209,7 @@ public:
     // Counts document replacements (setTimeline, close). A gesture started
     // under one generation never writes into another.
     quint64 documentGeneration() const override { return m_generation; }
+    bool hasTransient() const override { return m_hasTransient; }
     // Keyed notifications. Each notifier is created on first use and lives as long
     // as the model. A full replacement reaches every notifier.
     ChangeKeyNotifier* clipNotifier(const QString& clipId);
@@ -261,6 +262,8 @@ public:
     bool patchClips(const QJsonArray& changed);
     // Transient preview for one step of a drag (previewChanged only).
     bool previewClips(const QJsonArray& changed);
+    // Replaces `m_root` with a typed root, with no undo entry (typed gestures & live preview).
+    bool replaceRoot(const nt::schema::Root& nextRoot, bool transient = false);
     // Updates only track effects in the render/audio snapshot, retaining the UI rows.
     bool previewTrackEffects(const QJsonArray& tracks);
     // Shows a track at a height during a resize drag, with no undo entry.
@@ -290,6 +293,9 @@ public:
     // Pushes one undo command from `before` to `after` (and applies `after`).
     quint64 commitEdit(const QString& text, const QJsonArray& before, const QJsonArray& after, int mergeId = 0,
                        bool continuation = false);
+    // Typed commit: pushes one undo command from `before` to `after` without JSON conversion.
+    quint64 commitRoot(const QString& text, const nt::schema::Root& before, const nt::schema::Root& after,
+                       int mergeId = 0, bool continuation = false);
 
     Q_INVOKABLE quint64 applyEdit(const QString& name, const QJsonObject& payload);
     // Synchronous edit callable (accepts either a typed Edit or a legacy JSON Edit).

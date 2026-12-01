@@ -227,6 +227,7 @@ private:
     std::atomic<int> m_overlayBuildCount = 0;
     bool m_dirty = true;
     bool m_notesDirty = true;
+    bool m_notesStyleDirty = true;
     bool m_overlayDirty = true;
     bool m_indexDirty = true;
     struct Interval { double start; double end; double maxEnd; int row; };

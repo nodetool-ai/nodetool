@@ -10,6 +10,8 @@
 // safe to call from any thread (GUI, plan-build, worker, tests). Never called
 // on the real-time audio callback thread.
 
+#include "model/generated/TimelineSchema.h"
+
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -69,10 +71,6 @@ struct RowScheduleEntry {
     std::int64_t startTick = 0;
     int lengthTicks = 0;
 };
-[[nodiscard]] std::vector<RowScheduleEntry> rowSchedule(const QJsonObject& row, std::uint32_t seed,
-                                                        std::uint32_t cycle = 0);
-[[nodiscard]] std::int64_t patternMusicalLengthTicks(const QJsonObject& pattern,
-                                                     std::int64_t barTicks = std::int64_t{4} * kMidiPpq);
 
 // Swing and note repeats (SQ14, SQ15, SQ60).
 [[nodiscard]] std::int64_t swingDelay(std::int64_t tick, std::string_view division, double swing) noexcept;
@@ -86,17 +84,8 @@ struct StepKey {
 };
 [[nodiscard]] StepKey resolveStepKey(const QJsonValue& keyValue);
 [[nodiscard]] int shortestTonicDelta(int fromTonic, int toTonic) noexcept;
-[[nodiscard]] int kitPadPitch(int pad, const QJsonObject& instrument = {});
-[[nodiscard]] int kitStepPitchBend(int padPitch, const QJsonObject& step) noexcept;
-[[nodiscard]] std::optional<int> stepPitch(const QJsonObject& row, const QJsonObject& step,
-                                           const QJsonObject& ctx = {});
 
-// Normalization, compaction, validation, labels (SQ1-SQ8).
-[[nodiscard]] QJsonObject normalizeStep(const QJsonObject& step = {});
-[[nodiscard]] QJsonObject compactStep(const QJsonObject& step);
-[[nodiscard]] QJsonArray defaultSubrowsForAssignment(const QJsonObject& assignment);
-[[nodiscard]] QJsonObject normalizeRow(const QJsonObject& partial, const QJsonObject& patternDefaults);
-[[nodiscard]] QJsonObject normalizePattern(const QJsonObject& partial = {});
+// Validation and note/drum tables (SQ1-SQ8).
 [[nodiscard]] QStringList validateStepPattern(const QJsonObject& pattern);
 [[nodiscard]] QString stepNoteName(int pitch);
 // The GM drum lanes the Add Row menu offers (stepEditor.ts GM_DRUM_LANES): pitch and name.
@@ -106,58 +95,17 @@ struct StepKey {
 // The GM pitch of a lower-case drum alias ("bd", "hat", "tamb"), or nullopt.
 [[nodiscard]] std::optional<int> drumAliasPitch(const QString& lower);
 [[nodiscard]] std::optional<int> parseStepNoteName(const QString& name);
-[[nodiscard]] QString rowLabel(const QJsonObject& row, const QJsonObject& instrument = {});
 
-struct InferredAssignment {
-    QJsonObject assignment;
-    std::optional<QString> customName;
-};
-[[nodiscard]] InferredAssignment assignmentFromRowName(const QString& name, const QJsonObject& instrument = {});
-
-// Pattern text format (SQ47, SQ60).
+// Pattern text format line parser (SQ47, SQ60).
 struct ParsedPatternLine {
     QString name;
     std::optional<QString> stepRate;
     QJsonArray steps;
 };
-[[nodiscard]] QString patternToText(const QJsonObject& pattern, const QJsonObject& instrument = {});
 [[nodiscard]] std::vector<ParsedPatternLine> parsePatternTextLines(const QString& text, QString* error = nullptr);
-[[nodiscard]] QJsonObject patternFromText(const QString& text, const QJsonObject& options = {},
-                                          QString* error = nullptr);
 
-// Expansion (SQ9-SQ19, SQ41-SQ42, SQ60).
-// Returns {notes: QJsonArray, controllers: QJsonArray, deviceAutomation: QJsonArray}
-// matching TS `expandPattern(pattern, ctx)` JSON exactly. Resource-limit
-// failures return empty arrays and an `error`; conversion must refuse that result.
-[[nodiscard]] QJsonObject expandPattern(const QJsonObject& pattern, const QJsonObject& ctx);
-
-// Expands a clip's `pattern` against document tempo, chords, key and track
-// instrument. Returns empty QJsonObject if `clip` has no `pattern` object.
-[[nodiscard]] QJsonObject expandPatternClip(const QJsonObject& clip, const QJsonObject& doc = {});
-
-// Expands a pattern clip for native playback (`notes` and `controllers` in
-// clip content ticks starting at 0, with CE6 `quantize`, `transpose`, and
-// `velocityOffset` applied in TS `expandMidiLoop` / `applyMidiRegionParams`
-// order). Returns empty QJsonObject when `clip` has no `pattern`.
-[[nodiscard]] QJsonObject expandPatternClipForPlayback(const QJsonObject& clip, const QJsonObject& doc = {});
-
-// Overlays derived `kind: "device"` automation from pattern clips on `track`
-// onto `track.automation` (SQ41). Stored automation wins outside each pattern
-// clip's `[startMs, startMs + durationMs)` window.
-[[nodiscard]] QJsonArray deriveTrackAutomationFromPatterns(const QJsonObject& track, const QJsonArray& clips,
-                                                           const QJsonObject& doc = {});
-
-// MIDI -> Pattern conversion (SQ21, SQ60).
-// Returns {pattern: QJsonObject, droppedNotes: int, mergedCollisions: int},
-// or {error: QString} for an invalid step rate.
-[[nodiscard]] QJsonObject midiToPattern(const QJsonArray& notes, const QJsonArray& controllers,
-                                        const QJsonObject& options);
-
-[[nodiscard]] QJsonObject setStepValue(const QJsonObject& row, int stepIndex, const QJsonObject& values,
-                                       bool keepOff = false, QString* error = nullptr);
 [[nodiscard]] std::optional<std::vector<int>> parseStepSelection(const QJsonValue& spec, int maxSteps,
                                                                  QString* error = nullptr);
-
 
 // JS Number(x.toFixed(digits)): exact decimal rounding, ties away from zero.
 [[nodiscard]] double jsToFixed(double value, int digits);
@@ -177,6 +125,103 @@ struct PatternStepSpans {
     std::int64_t clipLengthTicks = 0;
     double ticksPerMs = 0;
 };
-[[nodiscard]] PatternStepSpans patternStepSpans(const QJsonObject& clip, const QJsonObject& doc = {});
+
+// ── Typed Step Pattern engine (D9) ──────────────────────────────────────────
+
+struct StepPitchContext {
+    const schema::StepPattern* pattern = nullptr;
+    const schema::List<schema::TimelineChord>* chords = nullptr;
+    std::optional<StepKey> key;
+    const schema::MidiInstrument* instrument = nullptr;
+    const QJsonObject* rawInstrument = nullptr;
+    double docTick = 0.0;
+};
+
+struct RowCycleState {
+    double cycleOffset = 0.0;
+    std::optional<double> lastCycle;
+    std::optional<double> wanderPos;
+};
+
+struct ExpandPatternContext {
+    double clipLengthTicks = 0.0;
+    std::optional<double> loopLengthTicks;
+    double patternPhaseTicks = 0.0;
+    double clipStartDocTick = 0.0;
+    QHash<QString, RowCycleState> rowCycles;
+    const schema::List<schema::TimelineChord>* chords = nullptr;
+    std::optional<StepKey> key;
+    const schema::MidiInstrument* instrument = nullptr;
+    const QJsonObject* rawInstrument = nullptr;
+};
+
+struct DeviceAutomationPoint {
+    std::int64_t tick = 0;
+    double value = 0.0;
+};
+
+struct DerivedDeviceAutomation {
+    QString rowId;
+    schema::StepAutomationTarget target;
+    QString automationMode;
+    std::vector<DeviceAutomationPoint> points;
+};
+
+struct ExpandPatternResult {
+    schema::List<schema::MidiNote> notes;
+    schema::List<schema::MidiControllerLane> controllers;
+    std::vector<DerivedDeviceAutomation> deviceAutomation;
+    std::optional<QString> error;
+};
+
+struct MidiToPatternOptions {
+    std::optional<QString> stepRate;
+    bool invalidStepRate = false;
+    double windowStartTick = 0.0;
+    double clipLengthTicks = 3840.0;
+    std::optional<QString> name;
+    std::optional<double> seed;
+    const schema::MidiInstrument* instrument = nullptr;
+    const QJsonObject* rawInstrument = nullptr;
+};
+
+struct MidiToPatternResult {
+    std::optional<schema::StepPattern> pattern;
+    int droppedNotes = 0;
+    int mergedCollisions = 0;
+    std::optional<QString> error;
+};
+
+[[nodiscard]] std::vector<RowScheduleEntry> rowSchedule(const schema::StepRow& row, std::uint32_t seed,
+                                                        std::uint32_t cycle = 0);
+[[nodiscard]] std::int64_t patternMusicalLengthTicks(const schema::StepPattern& pattern,
+                                                     std::int64_t barTicks = std::int64_t{4} * kMidiPpq);
+[[nodiscard]] StepKey resolveStepKey(const schema::StepKey& key);
+[[nodiscard]] StepKey resolveStepKey(const schema::MusicKey& key);
+[[nodiscard]] int kitPadPitch(int pad, const schema::MidiInstrument* instrument,
+                              const QJsonObject* rawInstrument = nullptr);
+[[nodiscard]] int kitStepPitchBend(int padPitch, const schema::StepCell& step) noexcept;
+[[nodiscard]] std::optional<int> stepPitch(const schema::StepRow& row, const schema::StepCell& step,
+                                           const StepPitchContext& ctx = {});
+[[nodiscard]] QHash<QString, RowCycleState> parsePatternRowCycles(const QJsonValue& value);
+[[nodiscard]] ExpandPatternResult expandPattern(const schema::StepPattern& pattern, const ExpandPatternContext& ctx);
+[[nodiscard]] std::optional<ExpandPatternResult> expandPatternClip(const schema::TimelineClip& clip,
+                                                                   const schema::Document* doc = nullptr,
+                                                                   std::optional<double> overrideBpm = std::nullopt);
+[[nodiscard]] std::optional<ExpandPatternResult> expandPatternClipForPlayback(
+    const schema::TimelineClip& clip, const schema::Document* doc = nullptr,
+    std::optional<double> overrideBpm = std::nullopt);
+[[nodiscard]] schema::List<schema::AutomationLane> deriveTrackAutomationFromPatterns(
+    const schema::TimelineTrack& track, std::span<const schema::TimelineClip> clips,
+    const schema::Document* doc = nullptr);
+[[nodiscard]] schema::List<schema::AutomationLane> deriveTrackAutomationFromPatterns(
+    const schema::TimelineTrack& track, const schema::Rows<schema::TimelineClip>& clips,
+    const schema::Document* doc = nullptr);
+[[nodiscard]] MidiToPatternResult midiToPattern(const schema::List<schema::MidiNote>& notes,
+                                                const schema::List<schema::MidiControllerLane>& controllers,
+                                                const MidiToPatternOptions& options = {});
+[[nodiscard]] PatternStepSpans patternStepSpans(const schema::TimelineClip& clip,
+                                                const schema::Document* doc = nullptr);
+[[nodiscard]] PatternStepSpans patternStepSpans(const schema::TimelineClip& clip, double bpm);
 
 }  // namespace nt::midi

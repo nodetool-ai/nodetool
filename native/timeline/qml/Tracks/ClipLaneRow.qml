@@ -15,8 +15,7 @@ Item {
     required property bool muted
     required property bool solo
     required property string trackColor
-    // The track document, for registry contributions and the instrument name.
-    required property var track
+    required property string instrumentLabel
     y: rowTop
     height: rowHeight
 }

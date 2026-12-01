@@ -43,7 +43,8 @@ QJsonObject nt::exporting::exportSnapshot(const TimelineModel& model) {
 QString nt::exporting::unavailableOriginalMedia(const nt::Timeline& timeline, bool videoOutput) {
     for (const auto& clip : timeline.clips) {
         const auto label = QString::fromStdString(clip.name.empty() ? clip.id : clip.name);
-        if (videoOutput && (clip.mediaType == nt::MediaType::Video || clip.mediaType == nt::MediaType::Image)) {
+        if (videoOutput && (clip.mediaType == nt::MediaType::Video || clip.mediaType == nt::MediaType::Image ||
+                            clip.mediaType == nt::MediaType::Model3d)) {
             const auto assetId = clip.node.get().currentAssetIdOr();
             if (!assetId.isEmpty() && clip.originalMediaPath.empty()) {
                 return QStringLiteral("The original media for %1 is unavailable. Reconnect and reload the timeline before exporting.").arg(label);

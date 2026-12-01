@@ -579,16 +579,77 @@ double cropEdge(const schema::ClipCrop& crop, const QString& edge, double fallba
 }
 
 double cameraMember(const schema::ClipModel3DCamera& camera, const QString& member, double fallback) {
-    return member == u"azimuthDeg"     ? camera.azimuthDegOr(fallback)
-           : member == u"elevationDeg" ? camera.elevationDegOr(fallback)
-           : member == u"fovDeg"       ? camera.fovDegOr(fallback)
-                                       : camera.zoomOr(fallback);
+    if (member == u"azimuthDeg") {
+        return camera.azimuthDegOr(fallback);
+    }
+    if (member == u"elevationDeg") {
+        return camera.elevationDegOr(fallback);
+    }
+    if (member == u"fovDeg") {
+        return camera.fovDegOr(fallback);
+    }
+    if (member == u"rollDeg") {
+        return camera.rollDegOr(fallback);
+    }
+    if (member.startsWith(u"position.") || member.startsWith(u"target.")) {
+        const bool isPos = member.startsWith(u"position.");
+        const int axis = member.mid(isPos ? 9 : 7).toInt();
+        if (axis >= 0 && axis < 3) {
+            const auto& vec = isPos ? camera.position : camera.target;
+            if (vec) {
+                return (*vec)[static_cast<std::size_t>(axis)];
+            }
+            const auto arr = camera.extras.value(isPos ? QStringLiteral("position") : QStringLiteral("target")).toArray();
+            if (axis < arr.size() && arr[axis].isDouble()) {
+                return arr[axis].toDouble();
+            }
+        }
+        return fallback;
+    }
+    return camera.zoomOr(fallback);
 }
 schema::ClipModel3DCamera withCameraMember(const schema::ClipModel3DCamera& camera, const QString& member, double value) {
-    return member == u"azimuthDeg"     ? camera.withAzimuthDeg(value)
-           : member == u"elevationDeg" ? camera.withElevationDeg(value)
-           : member == u"fovDeg"       ? camera.withFovDeg(value)
-                                       : camera.withZoom(value);
+    if (member == u"azimuthDeg") {
+        return camera.withAzimuthDeg(value);
+    }
+    if (member == u"elevationDeg") {
+        return camera.withElevationDeg(value);
+    }
+    if (member == u"fovDeg") {
+        return camera.withFovDeg(value);
+    }
+    if (member == u"rollDeg") {
+        auto copy = camera;
+        copy.rollDeg = value;
+        schema::dropExtrasKey(copy.extras, QStringLiteral("rollDeg"));
+        return copy;
+    }
+    if (member.startsWith(u"position.") || member.startsWith(u"target.")) {
+        const bool isPos = member.startsWith(u"position.");
+        const QString key = isPos ? QStringLiteral("position") : QStringLiteral("target");
+        const int axis = member.mid(isPos ? 9 : 7).toInt();
+        auto copy = camera;
+        if (axis >= 0 && axis < 3) {
+            std::array<double, 3> vec = isPos ? std::array<double, 3>{0.0, 1.6, 5.0}
+                                              : std::array<double, 3>{0.0, 1.0, 0.0};
+            const auto& existing = isPos ? copy.position : copy.target;
+            if (existing) {
+                vec = *existing;
+            } else if (copy.extras.contains(key)) {
+                const auto arr = copy.extras.value(key).toArray();
+                for (int k = 0; k < 3; ++k) {
+                    if (k < arr.size() && arr[k].isDouble()) {
+                        vec[static_cast<std::size_t>(k)] = arr[k].toDouble();
+                    }
+                }
+            }
+            vec[static_cast<std::size_t>(axis)] = value;
+            (isPos ? copy.position : copy.target) = vec;
+            schema::dropExtrasKey(copy.extras, key);
+        }
+        return copy;
+    }
+    return camera.withZoom(value);
 }
 
 // ── Video effect parameters ──
