@@ -186,6 +186,22 @@ const helperReplySchema = z
   .object({ id: z.number(), ok: z.boolean(), error: z.string().optional() })
   .passthrough();
 const scanReplySchema = z.object({ plugins: z.array(z.unknown()).catch([]) });
+const nonEmptyStateSchema = z.string().min(1).catch("");
+const listPresetsReplySchema = z.object({
+  currentPresetIndex: z.number().catch(0),
+  presets: z.array(z.unknown()).catch([]),
+});
+const selectPresetReplySchema = z.object({
+  preset: z.unknown().optional(),
+  presets: z.array(z.unknown()).catch([]),
+  currentPresetIndex: z.number().int().min(0).catch(0),
+  state: nonEmptyStateSchema,
+});
+const setParametersReplySchema = z.object({
+  parameters: z.array(z.unknown()).catch([]),
+  state: nonEmptyStateSchema,
+});
+type SelectPresetReply = z.infer<typeof selectPresetReplySchema>;
 
 function parseRequest<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
   const parsed = schema.safeParse(value);
@@ -325,21 +341,21 @@ export class VstHost {
   async listPresets(input: VstListPresetsRequest): Promise<VstListPresetsResult> {
     const request = parseRequest(listPresetsRequestSchema, input, "listPresets request");
     const plugin = await this.checkPlugin(request.plugin);
-    const reply = await this.request({
-      cmd: "listPresets",
-      instance: request.instance,
-      path: plugin.path,
-      uid: plugin.uid,
-      state: request.state ?? "",
+    const reply = listPresetsReplySchema.parse(
+      await this.request({
+        cmd: "listPresets",
+        instance: request.instance,
+        path: plugin.path,
+        uid: plugin.uid,
+        state: request.state ?? "",
+      }),
+    );
+    const presets = reply.presets.flatMap((entry) => {
+      const parsed = presetInfoSchema.safeParse(entry);
+      return parsed.success ? [parsed.data] : [];
     });
-    const presets = Array.isArray(reply.presets)
-      ? reply.presets.flatMap((entry) => {
-          const parsed = presetInfoSchema.safeParse(entry);
-          return parsed.success ? [parsed.data] : [];
-        })
-      : [];
     return {
-      currentPresetIndex: typeof reply.currentPresetIndex === "number" ? reply.currentPresetIndex : 0,
+      currentPresetIndex: reply.currentPresetIndex,
       presets,
     };
   }
@@ -347,32 +363,43 @@ export class VstHost {
   async selectPreset(input: VstSelectPresetRequest): Promise<VstSelectPresetResult> {
     const request = parseRequest(selectPresetRequestSchema, input, "selectPreset request");
     const plugin = await this.checkPlugin(request.plugin);
-    const reply = await this.request({
+    const payload: {
+      cmd: "selectPreset";
+      instance: string;
+      path: string;
+      uid: string;
+      state: string;
+      presetIndex?: number;
+      presetName?: string;
+    } = {
       cmd: "selectPreset",
       instance: request.instance,
       path: plugin.path,
       uid: plugin.uid,
       state: request.state ?? "",
-      ...(request.presetIndex !== undefined ? { presetIndex: request.presetIndex } : {}),
-      ...(request.presetName !== undefined ? { presetName: request.presetName } : {}),
-    });
+    };
+    if (request.presetIndex !== undefined) {
+      payload.presetIndex = request.presetIndex;
+    }
+    if (request.presetName !== undefined) {
+      payload.presetName = request.presetName;
+    }
+    const reply = selectPresetReplySchema.parse(await this.request(payload));
     const preset = this.resolveSelectedPreset(reply, request);
-    const state = typeof reply.state === "string" && reply.state.length > 0 ? reply.state : request.state;
+    const state = reply.state.length > 0 ? reply.state : request.state;
     return { preset, state };
   }
 
   private resolveSelectedPreset(
-    reply: Record<string, unknown>,
+    reply: SelectPresetReply,
     request: { presetIndex?: number; presetName?: string },
   ): { index: number; name: string } {
     const direct = presetInfoSchema.safeParse(reply.preset);
     if (direct.success) return direct.data;
-    const presets = Array.isArray(reply.presets)
-      ? reply.presets.flatMap((entry) => {
-          const parsed = presetInfoSchema.safeParse(entry);
-          return parsed.success ? [parsed.data] : [];
-        })
-      : [];
+    const presets = reply.presets.flatMap((entry) => {
+      const parsed = presetInfoSchema.safeParse(entry);
+      return parsed.success ? [parsed.data] : [];
+    });
     if (request.presetIndex !== undefined) {
       const byIndex = presets.find((p) => p.index === request.presetIndex);
       if (byIndex) return byIndex;
@@ -382,13 +409,7 @@ export class VstHost {
       const lower = request.presetName.toLowerCase();
       const byName = presets.find((p) => p.name.toLowerCase() === lower);
       if (byName) return byName;
-      const currentIdx =
-        typeof reply.currentPresetIndex === "number" &&
-        Number.isInteger(reply.currentPresetIndex) &&
-        reply.currentPresetIndex >= 0
-          ? reply.currentPresetIndex
-          : 0;
-      return { index: currentIdx, name: request.presetName };
+      return { index: reply.currentPresetIndex, name: request.presetName };
     }
     return { index: 0, name: "" };
   }
@@ -415,21 +436,21 @@ export class VstHost {
   async setParameters(input: VstSetParametersRequest): Promise<VstSetParametersResult> {
     const request = parseRequest(setParametersRequestSchema, input, "setParameters request");
     const plugin = await this.checkPlugin(request.plugin);
-    const reply = await this.request({
-      cmd: "setParameters",
-      instance: request.instance,
-      path: plugin.path,
-      uid: plugin.uid,
-      state: request.state ?? "",
-      changes: request.changes,
+    const reply = setParametersReplySchema.parse(
+      await this.request({
+        cmd: "setParameters",
+        instance: request.instance,
+        path: plugin.path,
+        uid: plugin.uid,
+        state: request.state ?? "",
+        changes: request.changes,
+      }),
+    );
+    const parameters = reply.parameters.flatMap((entry) => {
+      const parsed = parameterInfoSchema.safeParse(entry);
+      return parsed.success ? [parsed.data] : [];
     });
-    const parameters = Array.isArray(reply.parameters)
-      ? reply.parameters.flatMap((entry) => {
-          const parsed = parameterInfoSchema.safeParse(entry);
-          return parsed.success ? [parsed.data] : [];
-        })
-      : [];
-    const state = typeof reply.state === "string" && reply.state.length > 0 ? reply.state : request.state;
+    const state = reply.state.length > 0 ? reply.state : request.state;
     return { parameters, state };
   }
 
@@ -542,7 +563,7 @@ export function getVstHost(): VstHost {
       for (const w of BrowserWindow.getAllWindows()) {
         if (w.isDestroyed()) continue;
         if (isCloudWindowId(w.webContents.id) || excludedVstEventWindow?.(w.webContents.id)) continue;
-        const url = typeof w.webContents.getURL === "function" ? w.webContents.getURL() : "";
+        const url = w.webContents.getURL?.() ?? "";
         if (url && !isTrustedAppOrigin(url)) continue;
         w.webContents.send(IpcChannels.VST_EVENT, event);
       }

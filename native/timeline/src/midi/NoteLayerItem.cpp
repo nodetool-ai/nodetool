@@ -559,7 +559,7 @@ QStringList NoteLayerItem::notesInRect(double from, double to, int pitchA, int p
     return result;
 }
 
-QVariantMap NoteLayerItem::noteNear(double x, double radius) {
+PianoRollNote NoteLayerItem::noteNear(double x, double radius) {
     if (!m_controller || m_pxPerTick <= 0) { return {}; }
     rebuildIndex();
     const double tick = m_scrollTick + x / m_pxPerTick;

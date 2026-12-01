@@ -934,7 +934,11 @@ describe("shared track document operations", () => {
 
 describe("shared timeline fixtures through the web handler", () => {
   for (const fixture of FIXTURES) {
-    it(fixture.tool, async () => {
+    const label =
+      fixture.tool === fixture.op.op
+        ? fixture.tool
+        : `${fixture.tool} (${fixture.op.op})`;
+    it(label, async () => {
       const initial = directState();
       mockDoc.setState({ ...initial, sequenceId: SEQ_ID });
       // The web bridge creates MIDI tracks with the web default instrument.

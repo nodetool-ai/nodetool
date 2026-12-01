@@ -5663,6 +5663,13 @@
           "applyQuantize": "मात्रा निर्धारित करें",
           "velocity": "Velocity ×",
           "applyVelocity": "वेग लागू करें",
+          "regionTranspose": "रीजन ट्रांसपोज़",
+          "regionVelocity": "रीजन वेलोसिटी ऑफ़सेट",
+          "regionQuantize": "रीजन क्वांटाइज़",
+          "regionQuantizeGrid": "रीजन क्वांटाइज़ ग्रिड",
+          "regionStrength": "रीजन क्वांटाइज़ शक्ति",
+          "regionOff": "बंद",
+          "regionHelp": "रीजन पैरामीटर प्लेबैक और एक्सपोर्ट को बदलते हैं। सहेजे गए नोट वैसे ही रहते हैं। नीचे दिए गए बटन नोट्स को फिर से लिखते हैं।",
           "velocityHelp": "वेग 1–127 तक क्लैंप किए जाते हैं, इसलिए एक बड़ा कारक इसे ज़ोर से बनाने के बजाय भाग को समतल करता है - स्तर के लिए ट्रैक लाभ निर्धारित करता है।"
         },
         "model3d": {
@@ -17007,11 +17014,38 @@
         "chord": "तारामंडल ट्रैक"
       }
     },
+    "rangeMenu": {
+      "cut": "खंड काटें",
+      "copy": "खंड कॉपी करें",
+      "paste": "प्लेहेड पर खंड पेस्ट करें",
+      "delete": "खंड हटाएँ",
+      "insertSilence": "मौन डालें",
+      "duplicate": "खंड डुप्लिकेट करें",
+      "clear": "रेंज साफ़ करें",
+      "overlay": "सभी ट्रैक पर चयनित रेंज",
+      "splitAtEdges": "रेंज के किनारों पर क्लिप विभाजित करें",
+      "setLocators": "इन और आउट पॉइंट को रेंज पर सेट करें"
+    },
     "clipMenu": {
+      "insertSilence": "चयन से पहले मौन डालें",
+      "deleteSection": "सभी ट्रैक से खंड हटाएँ",
+      "duplicateSection": "सभी ट्रैक पर खंड डुप्लिकेट करें",
       "splitAtPlayhead": "प्लेहेड पर स्प्लिट",
       "editNotes": "नोट संपादित करें",
       "editVideo": "Video Editor",
       "duplicate": "डुप्लिकेट",
+      "splitKeepNotes": "विभाजित करें, पार करने वाले नोट जारी रखें",
+      "repeat": "दोहराएँ…",
+      "repeatTitle": "क्लिप दोहराएँ",
+      "repeatConfirm": "दोहराएँ",
+      "renameConfirm": "नाम बदलें",
+      "copies": "प्रतियाँ",
+      "rename": "नाम बदलें…",
+      "renameTitle": "क्लिप का नाम बदलें",
+      "name": "नाम",
+      "color": "रंग…",
+      "colorTitle": "क्लिप का रंग",
+      "noColor": "कोई रंग नहीं",
       "removeTransition": "संक्रमण को दूर करें",
       "crossFadeIn": "क्रॉस-फेड में",
       "removeFades": "फीका हटा दें",
@@ -17969,7 +18003,9 @@
       "markerAt": "{{label}} पर {{time}}",
       "deleteMarker": "मार्कर हटाएं {{label}}",
       "barsHint": "बार्स शासक - क्लिक करें या प्लेहेड सेट करने के लिए खींचें",
-      "timeHint": "टाइम शासक - प्लेहेड सेट करने के लिए क्लिक करें या खींचें"
+      "timeHint": "टाइम शासक - प्लेहेड सेट करने के लिए क्लिक करें या खींचें",
+      "rangeStart": "रेंज की शुरुआत",
+      "rangeEnd": "रेंज का अंत"
     },
     "clip": {
       "fallbackName": "क्लिप {{id}}",
@@ -18122,6 +18158,9 @@
         "chordsHint": "ACH CHORD SETS the SCALE · GAPS USE होम"
       },
       "chordRows": {
+        "showNumerals": "रोमन अंकों के रूप में दिखाएँ",
+        "preview": "पूर्वावलोकन",
+        "tabHint": "Tab: अगला कॉर्ड, Shift-Tab: पिछला",
         "signature": "सिग्नेचर",
         "chord": "कॉर्ड",
         "menu": "कॉर्ड क्रियाएँ",
@@ -20944,6 +20983,7 @@
     "convertToMidi": "Convert to MIDI Region",
     "separateRows": "Separate Rows to Tracks",
     "patternNotice": "This is a pattern region. Edit it in the Step Sequencer, or convert it to a MIDI region to edit notes here.",
+    "readOnlyNotes": "पैटर्न नोट्स, केवल पढ़ने के लिए",
     "emptyRows": "No rows yet. Click + to add a row.",
     "learnAdd": "Learn (Add)",
     "learnAssign": "Learn (Assign)",
@@ -21071,7 +21111,9 @@
         "wander": "Row Playback: Wander",
         "shuffle": "Row Playback: Shuffle",
         "random": "Row Playback: Random"
-      }
+      },
+      "extendUp": "चयन ऊपर बढ़ाएँ",
+      "extendDown": "चयन नीचे बढ़ाएँ"
     },
     "menu": {
       "edit": "Edit",
@@ -21084,7 +21126,9 @@
       "grid": "Step grid",
       "step": "Step {{step}}, {{state}}",
       "on": "on",
-      "off": "off"
+      "off": "off",
+      "strip": "{{row}}, {{mode}}, सक्रिय चरण {{steps}}",
+      "stripEmpty": "{{row}}, {{mode}}, कोई चरण सक्रिय नहीं"
     },
     "row": {
       "addSubrow": "Add Subrow",
@@ -21102,6 +21146,10 @@
       "clear": "Clear",
       "subrowMode": "Subrow edit mode",
       "rename": "Row name",
+      "more": "पंक्ति क्रियाएँ",
+      "delete": "पंक्ति हटाएँ",
+      "renameTitle": "पंक्ति का नाम बदलें",
+      "subrowMore": "उप-पंक्ति क्रियाएँ",
       "assign": "Row assignment",
       "color": "Row Color",
       "colorDefault": "Default Color",
@@ -21125,9 +21173,12 @@
       "decrement": "Decrement current mode values",
       "increment": "Increment current mode values",
       "patternName": "Pattern name",
+      "renamePattern": "पैटर्न का नाम बदलें",
       "page": "Page {{page}}",
       "length": "Pattern length",
       "steps": "{{n}} Steps",
+      "stepRuler": "चरण संख्याएँ",
+      "stepWidth": "चरण की चौड़ाई",
       "lengthBased": "{{n}} Based"
     },
     "addRow": {
@@ -21139,6 +21190,27 @@
       "pitchBend": "Pitch Bend",
       "channelPressure": "Channel Pressure",
       "learnAssign": "Learn (Assign)",
+      "emptyTitle": "अभी कोई पंक्ति नहीं है",
+      "emptyDescription": "ड्रम, नोट या कंट्रोलर के लिए एक पंक्ति जोड़ें, फिर चरणों को चालू करने के लिए उन पर क्लिक करें।",
+      "automationCc": "{{name}} (CC {{cc}})",
+      "pad": "पैड {{n}}",
+      "cc": {
+        "1": "मॉड्यूलेशन",
+        "7": "वॉल्यूम",
+        "10": "पैन",
+        "11": "एक्सप्रेशन",
+        "64": "सस्टेन",
+        "74": "चमक"
+      },
+      "degree": {
+        "root": "मूल स्वर",
+        "2nd": "दूसरा",
+        "3rd": "तीसरा",
+        "4th": "चौथा",
+        "5th": "पाँचवाँ",
+        "6th": "छठा",
+        "7th": "सातवाँ"
+      },
       "melodic": "Melodic",
       "controllers": "MIDI Controllers",
       "ccNumber": "CC {{cc}}",
@@ -21230,6 +21302,8 @@
       "minor": "minor",
       "mixed": "Mixed"
     },
+    "editFailed": "स्टेप सीक्वेंसर संपादन विफल रहा",
+    "midiUnavailable": "MIDI इनपुट उपलब्ध नहीं है: {{reason}}",
     "pageMenu": {
       "cut": "Cut Page",
       "copy": "Copy Page",

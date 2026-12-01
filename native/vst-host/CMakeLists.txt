@@ -13,6 +13,9 @@ include(${CMAKE_CURRENT_LIST_DIR}/../cmake/Juce.cmake)
 set(VSTHOST_DEFS
     JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_AU=$<BOOL:${APPLE}> JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
     NODETOOL_VSTHOST_VERSION="${PROJECT_VERSION}")
+if(WIN32)
+    list(APPEND VSTHOST_DEFS NOMINMAX)
+endif()
 set(VSTHOST_LIBS
     juce::juce_audio_processors
     juce::juce_recommended_config_flags

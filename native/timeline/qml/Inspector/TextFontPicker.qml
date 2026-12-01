@@ -5,16 +5,19 @@ import NodeTool.Timeline
 
 InspectorSelect {
     id: root
-    readonly property var bundledFamilies: ["Inter", "Space Grotesk", "Bebas Neue", "Playfair Display", "Lora", "JetBrains Mono"]
-    property var installedFamilies: null
+    readonly property list<string> bundledFamilies: ["Inter", "Space Grotesk", "Bebas Neue", "Playfair Display", "Lora", "JetBrains Mono"]
+    property list<string> installedFamilies: []
+    property bool installedLoaded: false
     grow: true
     onVisibleChanged: {
-        if (visible && installedFamilies === null) {
+        if (visible && !installedLoaded) {
+            installedLoaded = true;
             installedFamilies = Qt.fontFamilies();
         }
     }
     Component.onCompleted: {
-        if (visible && installedFamilies === null) {
+        if (visible && !installedLoaded) {
+            installedLoaded = true;
             installedFamilies = Qt.fontFamilies();
         }
     }
@@ -26,15 +29,17 @@ InspectorSelect {
             }
         ];
         const known = {};
-        for (const name of bundledFamilies) {
+        for (let i = 0; i < bundledFamilies.length; ++i) {
+            const name = bundledFamilies[i];
             listed.push({
                 value: name,
                 label: name + " · portable"
             });
             known[name] = true;
         }
-        if (installedFamilies !== null) {
-            for (const name of installedFamilies) {
+        if (installedLoaded) {
+            for (let i = 0; i < installedFamilies.length; ++i) {
+                const name = installedFamilies[i];
                 if (!known[name]) {
                     listed.push({
                         value: name,

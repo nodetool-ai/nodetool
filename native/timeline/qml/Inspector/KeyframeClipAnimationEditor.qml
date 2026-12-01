@@ -157,14 +157,13 @@ Column {
     InspectorRow {
         id: shapeRow
         width: root.width
-        visible: root.animation.preset === "followPath" && shapeOptions.length > 0
+        visible: root.animation.preset === "followPath" && followPathControls.shapeOptions.length > 0
         label: "Use shape clip"
-        readonly property var shapeOptions: followPathControls.shapeOptions
         InspectorSelect {
             objectName: "followPathShapePicker"
             label: "Use shape clip"
             value: ""
-            options: [{value:"",label:"Choose shape clip"}].concat(shapeRow.shapeOptions)
+            options: [{value:"",label:"Choose shape clip"}].concat(followPathControls.shapeOptions)
             disabled: root.controller.locked
             onChange: next => {
                 const geometry = followPathControls.params(next)

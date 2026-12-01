@@ -788,7 +788,7 @@ Item {
         QTRY_VERIFY(panel->hasActiveFocus());
         // The inspector reads the earliest note and the mixed channel without a note list.
         QCOMPARE(panel->property("shownVelocity").toInt(), 90);
-        QCOMPARE(panel->property("channelState").toMap().value("mixed").toBool(), true);
+        QCOMPARE(panel->property("channelState").value<SelectionFieldState>().mixed, true);
         const auto pitchOf = [&](const QString& id) {
             for (const auto& value : notes()) { if (value.toObject()["id"].toString() == id) { return value.toObject()["pitch"].toInt(); } }
             return -1;
@@ -1609,13 +1609,13 @@ Item {
         QVERIFY(controller);
         QSignalSpy summary(controller, controller->metaObject()->property(
             controller->metaObject()->indexOfProperty("noteSummary")).notifySignal());
-        QCOMPARE(controller->noteSummary().value("to").toDouble(), 3840.0);
+        QCOMPARE(controller->noteSummary().to, 3840.0);
         auto after = model.clipsJson();
         auto clip = after[0].toObject();
         clip.insert("durationMs", 4000);
         after[0] = clip;
         QVERIFY(model.commitEdit("Extend MIDI", model.clipsJson(), after));
-        QCOMPARE(controller->noteSummary().value("to").toDouble(), 7680.0);
+        QCOMPARE(controller->noteSummary().to, 7680.0);
         QCOMPARE(summary.count(), 1);
         QVERIFY(QMetaObject::invokeMethod(item("panel"), "zoomToFit"));
         const auto extendedZoom = item("panel")->property("pxPerTick").toDouble();

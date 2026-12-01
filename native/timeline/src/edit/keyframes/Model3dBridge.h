@@ -13,12 +13,12 @@
 #include "model/TimelineModel.h"
 
 #include <QHash>
+#include <QList>
 #include <QMetaObject>
 #include <QObject>
 #include <QPointer>
 #include <QString>
 #include <QStringList>
-#include <QVariantList>
 #include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
 
@@ -26,6 +26,61 @@
 #include <memory>
 
 class Model3dCameraDragState;
+
+struct Model3dBounds {
+    Q_GADGET
+    QML_VALUE_TYPE(model3dBounds)
+    Q_PROPERTY(bool valid MEMBER valid)
+    Q_PROPERTY(QList<double> center MEMBER center)
+    Q_PROPERTY(double radius MEMBER radius)
+    Q_PROPERTY(QList<double> min MEMBER min)
+    Q_PROPERTY(QList<double> max MEMBER max)
+public:
+    bool valid = false;
+    QList<double> center;
+    double radius = 0.0;
+    QList<double> min;
+    QList<double> max;
+    bool operator==(const Model3dBounds&) const = default;
+};
+
+struct Model3dCameraMoveSpec {
+    Q_GADGET
+    QML_VALUE_TYPE(model3dCameraMoveSpec)
+    Q_PROPERTY(QString id MEMBER id)
+    Q_PROPERTY(QString label MEMBER label)
+    Q_PROPERTY(QString unit MEMBER unit)
+    Q_PROPERTY(double defaultAmount MEMBER defaultAmount)
+    Q_PROPERTY(QString describe MEMBER describe)
+    Q_PROPERTY(QStringList properties MEMBER properties)
+    Q_PROPERTY(bool sampled MEMBER sampled)
+public:
+    QString id;
+    QString label;
+    QString unit;
+    double defaultAmount = 0.0;
+    QString describe;
+    QStringList properties;
+    bool sampled = false;
+    bool operator==(const Model3dCameraMoveSpec&) const = default;
+};
+
+struct Model3dFreeCamera {
+    Q_GADGET
+    QML_VALUE_TYPE(model3dFreeCamera)
+    Q_PROPERTY(QString mode MEMBER mode)
+    Q_PROPERTY(QList<double> position MEMBER position)
+    Q_PROPERTY(QList<double> target MEMBER target)
+    Q_PROPERTY(double rollDeg MEMBER rollDeg)
+    Q_PROPERTY(double fovDeg MEMBER fovDeg)
+public:
+    QString mode = QStringLiteral("free");
+    QList<double> position;
+    QList<double> target;
+    double rollDeg = 0.0;
+    double fovDeg = 35.0;
+    bool operator==(const Model3dFreeCamera&) const = default;
+};
 
 class Model3dBridge : public QObject {
     Q_OBJECT
@@ -36,7 +91,7 @@ class Model3dBridge : public QObject {
     Q_PROPERTY(bool metadataEnabled READ metadataEnabled WRITE setMetadataEnabled NOTIFY metadataEnabledChanged)
     Q_PROPERTY(QStringList cameraNames READ cameraNames NOTIFY metadataChanged)
     Q_PROPERTY(QStringList animationNames READ animationNames NOTIFY metadataChanged)
-    Q_PROPERTY(QVariantMap bounds READ bounds NOTIFY metadataChanged)
+    Q_PROPERTY(Model3dBounds bounds READ bounds NOTIFY metadataChanged)
     Q_PROPERTY(QString status READ status NOTIFY metadataChanged)
     Q_PROPERTY(QString statusMessage READ statusMessage NOTIFY metadataChanged)
     Q_PROPERTY(bool cameraDragEnabled READ cameraDragEnabled WRITE setCameraDragEnabled NOTIFY cameraDragEnabledChanged)
@@ -60,7 +115,7 @@ public:
 
     QStringList cameraNames() const { return m_cameraNames; }
     QStringList animationNames() const { return m_animationNames; }
-    QVariantMap bounds() const { return m_bounds; }
+    Model3dBounds bounds() const { return m_bounds; }
     QString status() const { return m_status; }
     QString statusMessage() const { return m_statusMessage; }
 
@@ -69,11 +124,12 @@ public:
 
     bool baked() const { return m_baked; }
 
-    Q_INVOKABLE QVariantList cameraMoveSpecs() const;
+    Q_INVOKABLE QList<Model3dCameraMoveSpec> cameraMoveSpecs() const;
+    Q_INVOKABLE Model3dCameraMoveSpec cameraMoveSpec(const QString& moveId) const;
     Q_INVOKABLE bool applyCameraMove(const QString& clipId, const QString& moveId, double amount, double startMs,
                                      double durationMs, const QString& easing = QStringLiteral("linear"));
     Q_INVOKABLE bool setReferencePass(const QString& clipId, const QString& pass);
-    Q_INVOKABLE QVariantMap orbitToFree(const QVariantMap& orbitCamera, double aspect = 16.0 / 9.0) const;
+    Q_INVOKABLE Model3dFreeCamera orbitToFree(const QVariantMap& orbitCamera, double aspect = 16.0 / 9.0) const;
 
 signals:
     void timelineChanged();
@@ -89,7 +145,7 @@ private:
         QString cacheKey;
         QStringList cameraNames;
         QStringList animationNames;
-        QVariantMap bounds;
+        Model3dBounds bounds;
         QString status;
         QString statusMessage;
     };
@@ -112,7 +168,7 @@ private:
 
     QStringList m_cameraNames;
     QStringList m_animationNames;
-    QVariantMap m_bounds;
+    Model3dBounds m_bounds;
     QString m_status = QStringLiteral("ready");
     QString m_statusMessage;
     bool m_localCameraDragEnabled = false;

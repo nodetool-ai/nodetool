@@ -63,7 +63,6 @@ class CustomCurvesModel : public QAbstractListModel {
     Q_PROPERTY(QString validationError READ validationError NOTIFY validationErrorChanged)
     Q_PROPERTY(bool canAddCurve READ canAddCurve NOTIFY canAddCurveChanged)
     Q_PROPERTY(QStringList properties READ properties CONSTANT)
-    Q_PROPERTY(QVariantList propertyOptions READ propertyOptions CONSTANT)
 public:
     enum Roles {
         PropertyRole = Qt::UserRole + 1,
@@ -85,7 +84,6 @@ public:
     QString validationError() const { return m_validationError; }
     bool canAddCurve() const { return m_canAddCurve; }
     QStringList properties() const;
-    QVariantList propertyOptions() const;
 
     Q_INVOKABLE QString curveError(const QVariant& input) const;
     Q_INVOKABLE QString firstUnusedProperty() const;

@@ -48,6 +48,9 @@
 #include "VstHost.h"
 #include "VstShmProtocol.h"
 #if JUCE_WINDOWS
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #else
 #include <cerrno>
@@ -657,7 +660,7 @@ public:
             std::uint64_t latencyGen = 0;
             String error;
             const double rate = req.hasProperty("sampleRate") ? (double)req["sampleRate"] : 0.0;
-            const int maxFrames = req.hasProperty("maxBlockFrames") ? std::max(64, (int)req["maxBlockFrames"]) : 512;
+            const int maxFrames = req.hasProperty("maxBlockFrames") ? (std::max)(64, (int)req["maxBlockFrames"]) : 512;
             if (!it->second->probeLiveLatency(rate, maxFrames, latency, error, &latencyGen)) { fail(id, error); return; }
             auto body = object();
             body.getDynamicObject()->setProperty("latencySamples", latency);

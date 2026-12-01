@@ -10,27 +10,33 @@ InspectorSection {
     id: root
     objectName: "inspectorModel3d"
 
-    property var timelineModel: null
-    property var gestures: null
-    property var controller: null
+    property TimelineModel timelineModel: null
+    property QtObject gestures: null
+    property ClipInspectorController controller: null
     // Optional C++ metadata & action bridge supplied in Stage 2:
     //   animationNames: list<string>
     //   cameraNames: list<string>
-    //   bounds: { center: [x, y, z], radius: real } | null
+    //   bounds: model3dBounds ({ valid, center, radius, min, max })
     //   status: "ready" | "loading" | "unavailable"
     //   statusMessage: string
     //   cameraDragEnabled: bool (read/write)
     //   applyCameraMove(clipId, moveId, amount, startMs, durationMs, easing)
     //   setReferencePass(clipId, pass)
-    property var metadataBridge: null
+    property QtObject metadataBridge: null
 
     signal cameraMoveRequested(string clipId, string moveId, real amount, real startMs, real durationMs, string easing)
     signal referencePassChanged(string clipId, string pass)
     signal cameraDragToggled(bool enabled)
 
-    readonly property var clip: controller ? controller.clip : ({})
+    function currentClip() { return controller ? controller.clip : ({}) }
+    function currentStyle() { return currentClip().model3dStyle || ({}) }
+    function currentCamera() { return currentStyle().camera || ({}) }
+    function currentAnimation() { return currentStyle().animation || ({}) }
+    function currentBackground() { return currentStyle().background || ({}) }
+    function currentReference() { return currentStyle().reference || null }
+
     readonly property bool locked: !controller || controller.locked
-    readonly property var activeBridge: metadataBridge || defaultBridge
+    readonly property QtObject activeBridge: metadataBridge || defaultBridge
 
     Model3dBridge {
         id: defaultBridge
@@ -40,39 +46,45 @@ InspectorSection {
         metadataEnabled: root.visible && root.metadataBridge === null
     }
 
-    readonly property var rawStyle: clip.model3dStyle || ({})
-    readonly property var rawCamera: rawStyle.camera || ({})
-    readonly property var rawAnimation: rawStyle.animation || ({})
-    readonly property var rawBackground: rawStyle.background || ({})
-    readonly property var rawReference: rawStyle.reference || null
+    readonly property string cameraMode: currentCamera().mode || "orbit"
+    readonly property real azimuthDeg: currentCamera().azimuthDeg !== undefined ? Number(currentCamera().azimuthDeg) : 45
+    readonly property real elevationDeg: currentCamera().elevationDeg !== undefined ? Number(currentCamera().elevationDeg) : 25
+    readonly property real fovDeg: currentCamera().fovDeg !== undefined ? Number(currentCamera().fovDeg) : 35
+    readonly property real zoom: currentCamera().zoom !== undefined ? Number(currentCamera().zoom) : 1
+    readonly property list<real> targetOffset: {
+        const cam = currentCamera()
+        return Array.isArray(cam.targetOffset) && cam.targetOffset.length === 3
+            ? [Number(cam.targetOffset[0]), Number(cam.targetOffset[1]), Number(cam.targetOffset[2])]
+            : [0, 0, 0]
+    }
+    readonly property string sceneCameraName: currentCamera().sceneCameraName || ""
+    readonly property list<real> freePosition: {
+        const cam = currentCamera()
+        return Array.isArray(cam.position) && cam.position.length === 3
+            ? [Number(cam.position[0]), Number(cam.position[1]), Number(cam.position[2])]
+            : [0, 1.6, 5]
+    }
+    readonly property list<real> freeTarget: {
+        const cam = currentCamera()
+        return Array.isArray(cam.target) && cam.target.length === 3
+            ? [Number(cam.target[0]), Number(cam.target[1]), Number(cam.target[2])]
+            : [0, 1, 0]
+    }
+    readonly property real freeRollDeg: currentCamera().rollDeg !== undefined ? Number(currentCamera().rollDeg) : 0
 
-    readonly property string cameraMode: rawCamera.mode || "orbit"
-    readonly property real azimuthDeg: rawCamera.azimuthDeg !== undefined ? Number(rawCamera.azimuthDeg) : 45
-    readonly property real elevationDeg: rawCamera.elevationDeg !== undefined ? Number(rawCamera.elevationDeg) : 25
-    readonly property real fovDeg: rawCamera.fovDeg !== undefined ? Number(rawCamera.fovDeg) : 35
-    readonly property real zoom: rawCamera.zoom !== undefined ? Number(rawCamera.zoom) : 1
-    readonly property var targetOffset: Array.isArray(rawCamera.targetOffset) && rawCamera.targetOffset.length === 3
-        ? rawCamera.targetOffset : [0, 0, 0]
-    readonly property string sceneCameraName: rawCamera.sceneCameraName || ""
-    readonly property var freePosition: Array.isArray(rawCamera.position) && rawCamera.position.length === 3
-        ? rawCamera.position : [0, 1.6, 5]
-    readonly property var freeTarget: Array.isArray(rawCamera.target) && rawCamera.target.length === 3
-        ? rawCamera.target : [0, 1, 0]
-    readonly property real freeRollDeg: rawCamera.rollDeg !== undefined ? Number(rawCamera.rollDeg) : 0
+    readonly property string animationClipName: currentAnimation().clipName || ""
+    readonly property bool animationLoop: currentAnimation().loop !== undefined ? !!currentAnimation().loop : true
+    readonly property real animationSpeed: currentAnimation().speed !== undefined ? Number(currentAnimation().speed) : 1
 
-    readonly property string animationClipName: rawAnimation.clipName || ""
-    readonly property bool animationLoop: rawAnimation.loop !== undefined ? !!rawAnimation.loop : true
-    readonly property real animationSpeed: rawAnimation.speed !== undefined ? Number(rawAnimation.speed) : 1
-
-    readonly property string lightingPreset: rawStyle.lighting || "studio"
-    readonly property real lightIntensity: rawStyle.lightIntensity !== undefined ? Number(rawStyle.lightIntensity) : 1
-    readonly property bool backgroundTransparent: rawBackground.transparent !== undefined ? !!rawBackground.transparent : true
+    readonly property string lightingPreset: currentStyle().lighting || "studio"
+    readonly property real lightIntensity: currentStyle().lightIntensity !== undefined ? Number(currentStyle().lightIntensity) : 1
+    readonly property bool backgroundTransparent: currentBackground().transparent !== undefined ? !!currentBackground().transparent : true
     // Scene content default matching render3d-core.ts (#ffffff), sourced from a constant token.
     readonly property string defaultBackgroundColor: String(Ui.Theme.textOnAccent)
-    readonly property string backgroundColor: rawBackground.color || defaultBackgroundColor
+    readonly property string backgroundColor: currentBackground().color || defaultBackgroundColor
 
-    readonly property var loadedCameraNames: activeBridge && activeBridge.cameraNames ? activeBridge.cameraNames : []
-    readonly property var loadedAnimationNames: activeBridge && activeBridge.animationNames ? activeBridge.animationNames : []
+    readonly property list<string> loadedCameraNames: activeBridge && activeBridge.cameraNames ? activeBridge.cameraNames : []
+    readonly property list<string> loadedAnimationNames: activeBridge && activeBridge.animationNames ? activeBridge.animationNames : []
     readonly property string metadataStatus: activeBridge && activeBridge.status ? String(activeBridge.status) : "ready"
     readonly property string metadataMessage: activeBridge && activeBridge.statusMessage ? String(activeBridge.statusMessage) : ""
 
@@ -83,37 +95,29 @@ InspectorSection {
     property bool localCameraDrag: false
     property string observedClipId: ""
 
-    readonly property string activeReferencePass: rawReference && rawReference.pass ? String(rawReference.pass) : "beauty"
+    readonly property string activeReferencePass: {
+        const ref = currentReference()
+        return ref && ref.pass ? String(ref.pass) : "beauty"
+    }
     readonly property bool cameraDragEnabled: activeBridge && activeBridge.cameraDragEnabled !== undefined
         ? !!activeBridge.cameraDragEnabled
         : (gestures && gestures.model3dCameraDrag !== undefined ? !!gestures.model3dCameraDrag : localCameraDrag)
 
-    readonly property var cameraMoves: {
+    readonly property list<model3dCameraMoveSpec> cameraMoves: {
         if (activeBridge && typeof activeBridge.cameraMoveSpecs === "function") {
             const specs = activeBridge.cameraMoveSpecs()
             if (specs && specs.length > 0)
                 return specs
         }
-        return [
-            { id: "pushIn", label: "Push in", unit: "distance", defaultAmount: 0.3 },
-            { id: "pan", label: "Pan", unit: "degrees", defaultAmount: 30 },
-            { id: "tilt", label: "Tilt", unit: "degrees", defaultAmount: 15 },
-            { id: "orbit", label: "Orbit", unit: "degrees", defaultAmount: 45 },
-            { id: "truck", label: "Truck", unit: "distance", defaultAmount: 0.25 },
-            { id: "crane", label: "Crane", unit: "distance", defaultAmount: 0.25 },
-            { id: "pedestal", label: "Pedestal", unit: "distance", defaultAmount: 0.25 },
-            { id: "zoom", label: "Zoom", unit: "factor", defaultAmount: 1.5 },
-            { id: "dollyZoom", label: "Dolly zoom", unit: "distance", defaultAmount: 0.4 },
-            { id: "dutch", label: "Dutch", unit: "degrees", defaultAmount: 15 }
-        ]
+        return defaultBridge.cameraMoveSpecs()
     }
 
-    readonly property var activeMoveSpec: {
+    readonly property model3dCameraMoveSpec activeMoveSpec: {
         for (let i = 0; i < cameraMoves.length; ++i) {
             if (cameraMoves[i].id === selectedMoveId)
                 return cameraMoves[i]
         }
-        return cameraMoves[0]
+        return defaultBridge.cameraMoveSpec(selectedMoveId)
     }
     readonly property real moveAmountScale: activeMoveSpec.unit === "distance" ? 100 : 1
     readonly property string moveAmountUnit: activeMoveSpec.unit === "degrees" ? "°" : activeMoveSpec.unit === "distance" ? "%" : "×"
@@ -131,7 +135,7 @@ InspectorSection {
     title: "3D Model"
     icon: "viewInAr"
     defaultOpen: true
-    visible: clip.mediaType === "model3d" && clip.sourceType !== "generated"
+    visible: currentClip().mediaType === "model3d" && currentClip().sourceType !== "generated"
 
     InspectorEdits {
         id: edits
@@ -158,27 +162,30 @@ InspectorSection {
     }
 
     function normalizedStyle() {
+        const styleObj = currentStyle()
+        const camObj = currentCamera()
+        const animObj = currentAnimation()
         const cam = Object.assign({
             mode: "orbit",
             azimuthDeg: 45,
             elevationDeg: 25,
             fovDeg: 35,
             zoom: 1
-        }, rawCamera)
-        if (Array.isArray(rawCamera.targetOffset) && rawCamera.targetOffset.length === 3)
-            cam.targetOffset = [Number(rawCamera.targetOffset[0]), Number(rawCamera.targetOffset[1]), Number(rawCamera.targetOffset[2])]
-        if (Array.isArray(rawCamera.position) && rawCamera.position.length === 3)
-            cam.position = [Number(rawCamera.position[0]), Number(rawCamera.position[1]), Number(rawCamera.position[2])]
-        if (Array.isArray(rawCamera.target) && rawCamera.target.length === 3)
-            cam.target = [Number(rawCamera.target[0]), Number(rawCamera.target[1]), Number(rawCamera.target[2])]
+        }, camObj)
+        if (Array.isArray(camObj.targetOffset) && camObj.targetOffset.length === 3)
+            cam.targetOffset = [Number(camObj.targetOffset[0]), Number(camObj.targetOffset[1]), Number(camObj.targetOffset[2])]
+        if (Array.isArray(camObj.position) && camObj.position.length === 3)
+            cam.position = [Number(camObj.position[0]), Number(camObj.position[1]), Number(camObj.position[2])]
+        if (Array.isArray(camObj.target) && camObj.target.length === 3)
+            cam.target = [Number(camObj.target[0]), Number(camObj.target[1]), Number(camObj.target[2])]
         const anim = Object.assign({
             loop: true,
             speed: 1
-        }, rawAnimation)
+        }, animObj)
         const bg = backgroundTransparent
             ? { transparent: true }
             : { transparent: false, color: backgroundColor }
-        const style = Object.assign({}, rawStyle, {
+        const style = Object.assign({}, styleObj, {
             camera: cam,
             animation: anim,
             lighting: lightingPreset,
@@ -189,11 +196,13 @@ InspectorSection {
     }
 
     function beginStyleGesture() {
+        const clip = currentClip()
         if (!locked && clip.id)
             edits.beginGesture("patchClip", { clipId: clip.id })
     }
 
     function writeStyle(nextStyle, previewOnly) {
+        const clip = currentClip()
         if (locked || !clip.id) {
             edits.cancelGesture()
             return
@@ -251,15 +260,15 @@ InspectorSection {
             if (activeBridge && typeof activeBridge.orbitToFree === "function") {
                 const converted = activeBridge.orbitToFree(style.camera, aspect)
                 style.camera.mode = "free"
-                style.camera.position = converted.position
-                style.camera.target = converted.target
-                style.camera.rollDeg = converted.rollDeg
-                style.camera.fovDeg = converted.fovDeg
+                style.camera.position = [Number(converted.position[0]), Number(converted.position[1]), Number(converted.position[2])]
+                style.camera.target = [Number(converted.target[0]), Number(converted.target[1]), Number(converted.target[2])]
+                style.camera.rollDeg = Number(converted.rollDeg)
+                style.camera.fovDeg = Number(converted.fovDeg)
             } else {
                 const bounds = activeBridge && activeBridge.bounds ? activeBridge.bounds : null
-                const center = bounds && Array.isArray(bounds.center) && bounds.center.length === 3
-                    ? bounds.center : [0, 0, 0]
-                const radius = Math.max(bounds && Number.isFinite(Number(bounds.radius)) ? Number(bounds.radius) : 1, 1e-6)
+                const hasCenter = bounds && bounds.center && bounds.center.length === 3
+                const center = hasCenter ? bounds.center : [0, 0, 0]
+                const radius = Math.max(bounds && Number.isFinite(Number(bounds.radius)) && Number(bounds.radius) > 0 ? Number(bounds.radius) : 1, 1e-6)
                 const deg = Math.PI / 180
                 const vFov = Math.max(fovDeg, 1) * deg
                 const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(aspect, 1e-6))
@@ -318,6 +327,7 @@ InspectorSection {
     }
 
     function applySelectedMove() {
+        const clip = currentClip()
         if (locked || !clip.id)
             return
         const span = moveSpan()
@@ -327,6 +337,13 @@ InspectorSection {
         if (activeBridge && typeof activeBridge.applyCameraMove === "function")
             activeBridge.applyCameraMove(clip.id, selectedMoveId, moveAmount, span.startMs, durationMs, "linear")
         cameraMoveRequested(clip.id, selectedMoveId, moveAmount, span.startMs, durationMs, "linear")
+    }
+
+    function cameraMoveOptions() {
+        const options = []
+        for (let i = 0; i < cameraMoves.length; ++i)
+            options.push({ value: cameraMoves[i].id, label: cameraMoves[i].label })
+        return options
     }
 
     function buildNameOptions(names, autoLabel, currentVal) {
@@ -686,7 +703,7 @@ InspectorSection {
             objectName: "model3dCameraMoveSelect"
             label: "Camera move preset"
             value: root.selectedMoveId
-            options: root.cameraMoves.map(move => ({ value: move.id, label: move.label }))
+            options: root.cameraMoveOptions()
             disabled: root.locked
             onChange: next => {
                 root.selectedMoveId = next
@@ -875,17 +892,19 @@ InspectorSection {
             disabled: root.locked
             onChange: next => {
                 root.selectedReferencePass = next
+                const clip = root.currentClip()
+                const ref = root.currentReference()
                 if (root.activeBridge && typeof root.activeBridge.setReferencePass === "function") {
-                    root.activeBridge.setReferencePass(root.clip.id, next)
-                } else if (root.rawReference) {
+                    root.activeBridge.setReferencePass(clip.id, next)
+                } else if (ref) {
                     const style = root.normalizedStyle()
                     if (next === "beauty")
                         delete style.reference
                     else
-                        style.reference = Object.assign({}, root.rawReference, { pass: next })
+                        style.reference = Object.assign({}, ref, { pass: next })
                     root.writeStyle(style, false)
                 }
-                root.referencePassChanged(root.clip.id || "", next)
+                root.referencePassChanged(clip.id || "", next)
             }
         }
     }

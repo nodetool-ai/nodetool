@@ -5663,6 +5663,13 @@
           "applyQuantize": "Kwantisering toepassen",
           "velocity": "Snelheid ×",
           "applyVelocity": "Snelheid toepassen",
+          "regionTranspose": "Regio-transpositie",
+          "regionVelocity": "Regio-velocity-offset",
+          "regionQuantize": "Regio-kwantisering",
+          "regionQuantizeGrid": "Regio-kwantiseringsraster",
+          "regionStrength": "Regio-kwantiseringssterkte",
+          "regionOff": "Uit",
+          "regionHelp": "Regioparameters passen aan wat wordt afgespeeld en geëxporteerd. De opgeslagen noten blijven zoals geschreven. De knoppen hieronder herschrijven de noten.",
           "velocityHelp": "De snelheden zijn beperkt tot 1–127, dus een grote factor maakt het onderdeel vlakker in plaats van luider — stel de trackversterking in op niveau."
         },
         "model3d": {
@@ -17007,11 +17014,38 @@
         "chord": "Akkoord spoor"
       }
     },
+    "rangeMenu": {
+      "cut": "Sectie knippen",
+      "copy": "Sectie kopiëren",
+      "paste": "Sectie plakken bij afspeelkop",
+      "delete": "Sectie verwijderen",
+      "insertSilence": "Stilte invoegen",
+      "duplicate": "Sectie dupliceren",
+      "clear": "Bereik wissen",
+      "overlay": "Geselecteerd bereik over alle sporen",
+      "splitAtEdges": "Clips splitsen bij bereikranden",
+      "setLocators": "In- en uitpunten op bereik instellen"
+    },
     "clipMenu": {
+      "insertSilence": "Stilte invoegen vóór selectie",
+      "deleteSection": "Sectie over alle sporen verwijderen",
+      "duplicateSection": "Sectie over alle sporen dupliceren",
       "splitAtPlayhead": "Splitsen bij afspeelkop",
       "editNotes": "Bewerk notities",
       "editVideo": "Video bewerken…",
       "duplicate": "Duplicaat",
+      "splitKeepNotes": "Splitsen, doorlopende noten behouden",
+      "repeat": "Herhalen…",
+      "repeatTitle": "Clip herhalen",
+      "repeatConfirm": "Herhalen",
+      "renameConfirm": "Hernoemen",
+      "copies": "Kopieën",
+      "rename": "Hernoemen…",
+      "renameTitle": "Clip hernoemen",
+      "name": "Naam",
+      "color": "Kleur…",
+      "colorTitle": "Clipkleur",
+      "noColor": "Geen kleur",
       "removeTransition": "Overgang verwijderen",
       "crossFadeIn": "Cross-fade-in",
       "removeFades": "Vervagingen verwijderen",
@@ -17969,7 +18003,9 @@
       "markerAt": "{{label}} bij {{time}}",
       "deleteMarker": "Markering verwijderen {{label}}",
       "barsHint": "Stavenliniaal: klik of sleep om de afspeelkop in te stellen",
-      "timeHint": "Tijdliniaal: klik of sleep om de afspeelkop in te stellen"
+      "timeHint": "Tijdliniaal: klik of sleep om de afspeelkop in te stellen",
+      "rangeStart": "Begin van bereik",
+      "rangeEnd": "Einde van bereik"
     },
     "clip": {
       "fallbackName": "Clip {{id}}",
@@ -18122,6 +18158,9 @@
         "chordsHint": "ELK AKKOORD BEPAALT DE SCHAAL · GAPS GEBRUIK THUIS"
       },
       "chordRows": {
+        "showNumerals": "Weergeven als Romeinse cijfers",
+        "preview": "Voorbeeld",
+        "tabHint": "Tab: volgend akkoord, Shift+Tab: vorig",
         "signature": "Maatsoort",
         "chord": "Akkoord",
         "menu": "Akkoordacties",
@@ -20944,6 +20983,7 @@
     "convertToMidi": "Convert to MIDI Region",
     "separateRows": "Separate Rows to Tracks",
     "patternNotice": "This is a pattern region. Edit it in the Step Sequencer, or convert it to a MIDI region to edit notes here.",
+    "readOnlyNotes": "Patroonnoten, alleen-lezen",
     "emptyRows": "No rows yet. Click + to add a row.",
     "learnAdd": "Learn (Add)",
     "learnAssign": "Learn (Assign)",
@@ -21071,7 +21111,9 @@
         "wander": "Row Playback: Wander",
         "shuffle": "Row Playback: Shuffle",
         "random": "Row Playback: Random"
-      }
+      },
+      "extendUp": "Selectie naar boven uitbreiden",
+      "extendDown": "Selectie naar beneden uitbreiden"
     },
     "menu": {
       "edit": "Edit",
@@ -21084,7 +21126,9 @@
       "grid": "Step grid",
       "step": "Step {{step}}, {{state}}",
       "on": "on",
-      "off": "off"
+      "off": "off",
+      "strip": "{{row}}, {{mode}}, actief op stappen {{steps}}",
+      "stripEmpty": "{{row}}, {{mode}}, geen stappen actief"
     },
     "row": {
       "addSubrow": "Add Subrow",
@@ -21102,6 +21146,10 @@
       "clear": "Clear",
       "subrowMode": "Subrow edit mode",
       "rename": "Row name",
+      "more": "Rijacties",
+      "delete": "Rij verwijderen",
+      "renameTitle": "Rij hernoemen",
+      "subrowMore": "Subrijacties",
       "assign": "Row assignment",
       "color": "Row Color",
       "colorDefault": "Default Color",
@@ -21125,9 +21173,12 @@
       "decrement": "Decrement current mode values",
       "increment": "Increment current mode values",
       "patternName": "Pattern name",
+      "renamePattern": "Patroon hernoemen",
       "page": "Page {{page}}",
       "length": "Pattern length",
       "steps": "{{n}} Steps",
+      "stepRuler": "Stapnummers",
+      "stepWidth": "Stapbreedte",
       "lengthBased": "{{n}} Based"
     },
     "addRow": {
@@ -21139,6 +21190,27 @@
       "pitchBend": "Pitch Bend",
       "channelPressure": "Channel Pressure",
       "learnAssign": "Learn (Assign)",
+      "emptyTitle": "Nog geen rijen",
+      "emptyDescription": "Voeg een rij toe voor een drum, een noot of een controller en klik vervolgens op stappen om ze in te schakelen.",
+      "automationCc": "{{name}} (CC {{cc}})",
+      "pad": "Pad {{n}}",
+      "cc": {
+        "1": "Modulatie",
+        "7": "Volume",
+        "10": "Pan",
+        "11": "Expressie",
+        "64": "Sustain",
+        "74": "Helderheid"
+      },
+      "degree": {
+        "root": "Grondtoon",
+        "2nd": "2e",
+        "3rd": "3e",
+        "4th": "4e",
+        "5th": "5e",
+        "6th": "6e",
+        "7th": "7e"
+      },
       "melodic": "Melodic",
       "controllers": "MIDI Controllers",
       "ccNumber": "CC {{cc}}",
@@ -21230,6 +21302,8 @@
       "minor": "minor",
       "mixed": "Mixed"
     },
+    "editFailed": "Bewerken van stepsequencer mislukt",
+    "midiUnavailable": "MIDI-invoer is niet beschikbaar: {{reason}}",
     "pageMenu": {
       "cut": "Cut Page",
       "copy": "Copy Page",

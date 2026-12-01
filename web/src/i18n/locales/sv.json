@@ -5663,6 +5663,13 @@
           "applyQuantize": "Använd kvantisera",
           "velocity": "Hastighet ×",
           "applyVelocity": "Applicera hastighet",
+          "regionTranspose": "Regiontransponering",
+          "regionVelocity": "Regionens anslagsförskjutning",
+          "regionQuantize": "Regionkvantisering",
+          "regionQuantizeGrid": "Regionens kvantiseringsrutnät",
+          "regionStrength": "Regionens kvantiseringsstyrka",
+          "regionOff": "Av",
+          "regionHelp": "Regionparametrar ändrar det som spelas upp och exporteras. De lagrade tonerna förblir oförändrade. Knapparna nedan skriver om tonerna.",
           "velocityHelp": "Hastigheterna är klämda till 1–127, så en stor faktor plattar ut delen snarare än att göra den högre – ställ in spårförstärkningen för nivå."
         },
         "model3d": {
@@ -17007,11 +17014,38 @@
         "chord": "Ackordspår"
       }
     },
+    "rangeMenu": {
+      "cut": "Klipp ut sektion",
+      "copy": "Kopiera sektion",
+      "paste": "Klistra in sektion vid spelhuvudet",
+      "delete": "Ta bort sektion",
+      "insertSilence": "Infoga tystnad",
+      "duplicate": "Duplicera sektion",
+      "clear": "Rensa intervall",
+      "overlay": "Valt intervall över alla spår",
+      "splitAtEdges": "Dela klipp vid intervallets kanter",
+      "setLocators": "Ställ in in- och utpunkter efter intervall"
+    },
     "clipMenu": {
+      "insertSilence": "Infoga tystnad före markering",
+      "deleteSection": "Ta bort sektion över alla spår",
+      "duplicateSection": "Duplicera sektion över alla spår",
       "splitAtPlayhead": "Delad vid spelhuvudet",
       "editNotes": "Redigera anteckningar",
       "editVideo": "Redigera video...",
       "duplicate": "Duplicera",
+      "splitKeepNotes": "Dela, behåll överlappande toner",
+      "repeat": "Upprepa…",
+      "repeatTitle": "Upprepa klipp",
+      "repeatConfirm": "Upprepa",
+      "renameConfirm": "Byt namn",
+      "copies": "Kopior",
+      "rename": "Byt namn…",
+      "renameTitle": "Byt namn på klipp",
+      "name": "Namn",
+      "color": "Färg…",
+      "colorTitle": "Klippfärg",
+      "noColor": "Ingen färg",
       "removeTransition": "Ta bort övergången",
       "crossFadeIn": "Cross-fade in",
       "removeFades": "Ta bort blekning",
@@ -17969,7 +18003,9 @@
       "markerAt": "{{label}} vid {{time}}",
       "deleteMarker": "Ta bort markör {{label}}",
       "barsHint": "Staplar linjal — klicka eller dra för att ställa in spelhuvudet",
-      "timeHint": "Tidslinjal – klicka eller dra för att ställa in spelhuvudet"
+      "timeHint": "Tidslinjal – klicka eller dra för att ställa in spelhuvudet",
+      "rangeStart": "Intervallstart",
+      "rangeEnd": "Intervallslut"
     },
     "clip": {
       "fallbackName": "Klipp {{id}}",
@@ -18122,6 +18158,9 @@
         "chordsHint": "VARJE ACKORD SÄTTAR SKALAN · LUCKOR ANVÄND HEM"
       },
       "chordRows": {
+        "showNumerals": "Visa som romerska siffror",
+        "preview": "Förhandsgranska",
+        "tabHint": "Tab: nästa ackord, Skift+Tab: föregående",
         "signature": "Taktart",
         "chord": "Ackord",
         "menu": "Ackordåtgärder",
@@ -20944,6 +20983,7 @@
     "convertToMidi": "Convert to MIDI Region",
     "separateRows": "Separate Rows to Tracks",
     "patternNotice": "This is a pattern region. Edit it in the Step Sequencer, or convert it to a MIDI region to edit notes here.",
+    "readOnlyNotes": "Mönstertoner, skrivskyddade",
     "emptyRows": "No rows yet. Click + to add a row.",
     "learnAdd": "Learn (Add)",
     "learnAssign": "Learn (Assign)",
@@ -21071,7 +21111,9 @@
         "wander": "Row Playback: Wander",
         "shuffle": "Row Playback: Shuffle",
         "random": "Row Playback: Random"
-      }
+      },
+      "extendUp": "Utöka markering uppåt",
+      "extendDown": "Utöka markering nedåt"
     },
     "menu": {
       "edit": "Edit",
@@ -21084,7 +21126,9 @@
       "grid": "Step grid",
       "step": "Step {{step}}, {{state}}",
       "on": "on",
-      "off": "off"
+      "off": "off",
+      "strip": "{{row}}, {{mode}}, på steg {{steps}}",
+      "stripEmpty": "{{row}}, {{mode}}, inga aktiva steg"
     },
     "row": {
       "addSubrow": "Add Subrow",
@@ -21102,6 +21146,10 @@
       "clear": "Clear",
       "subrowMode": "Subrow edit mode",
       "rename": "Row name",
+      "more": "Radåtgärder",
+      "delete": "Ta bort rad",
+      "renameTitle": "Byt namn på rad",
+      "subrowMore": "Underradåtgärder",
       "assign": "Row assignment",
       "color": "Row Color",
       "colorDefault": "Default Color",
@@ -21125,9 +21173,12 @@
       "decrement": "Decrement current mode values",
       "increment": "Increment current mode values",
       "patternName": "Pattern name",
+      "renamePattern": "Byt namn på mönster",
       "page": "Page {{page}}",
       "length": "Pattern length",
       "steps": "{{n}} Steps",
+      "stepRuler": "Stegnummer",
+      "stepWidth": "Stegbredd",
       "lengthBased": "{{n}} Based"
     },
     "addRow": {
@@ -21139,6 +21190,27 @@
       "pitchBend": "Pitch Bend",
       "channelPressure": "Channel Pressure",
       "learnAssign": "Learn (Assign)",
+      "emptyTitle": "Inga rader ännu",
+      "emptyDescription": "Lägg till en rad för en trumma, en ton eller en styrenhet och klicka sedan på steg för att aktivera dem.",
+      "automationCc": "{{name}} (CC {{cc}})",
+      "pad": "Pad {{n}}",
+      "cc": {
+        "1": "Modulering",
+        "7": "Volym",
+        "10": "Panorering",
+        "11": "Uttryck",
+        "64": "Sustain",
+        "74": "Ljushet"
+      },
+      "degree": {
+        "root": "Grundton",
+        "2nd": "2:a",
+        "3rd": "3:e",
+        "4th": "4:e",
+        "5th": "5:e",
+        "6th": "6:e",
+        "7th": "7:e"
+      },
       "melodic": "Melodic",
       "controllers": "MIDI Controllers",
       "ccNumber": "CC {{cc}}",
@@ -21230,6 +21302,8 @@
       "minor": "minor",
       "mixed": "Mixed"
     },
+    "editFailed": "Redigering av stegsekvenserare misslyckades",
+    "midiUnavailable": "MIDI-ingång är inte tillgänglig: {{reason}}",
     "pageMenu": {
       "cut": "Cut Page",
       "copy": "Copy Page",

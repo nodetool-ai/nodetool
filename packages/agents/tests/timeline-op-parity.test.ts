@@ -96,8 +96,9 @@ describe("timeline op parity", () => {
   });
   it("covers every op the module handles", () => {
     // An op with several argument shapes (set_clip_params) has several
-    // fixtures. Each op needs at least one, and no fixture names a stray op.
-    expect([...new Set(FIXTURES.map((f) => f.tool))].sort()).toEqual(
+    // fixtures, and narrow automation ops ride through `set_track`'s
+    // `automationEdit`. Each op needs at least one fixture, with no strays.
+    expect([...new Set(FIXTURES.map((f) => f.op.op))].sort()).toEqual(
       [...TIMELINE_OP_NAMES].sort()
     );
   });
@@ -155,7 +156,11 @@ describe("timeline op parity", () => {
   });
 
   for (const fixture of FIXTURES) {
-    it(`${fixture.tool} agrees between the bridge and applyTimelineOp`, async () => {
+    const label =
+      fixture.tool === fixture.op.op
+        ? fixture.tool
+        : `${fixture.tool} (${fixture.op.op})`;
+    it(`${label} agrees between the bridge and applyTimelineOp`, async () => {
       const bridge = createTimelineToolBridge(bridgeInit());
       if (fixture.tool === "apply_transition_at_cut") {
         const entry = bridge.tools.find(

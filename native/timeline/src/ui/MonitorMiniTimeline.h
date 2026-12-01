@@ -17,6 +17,19 @@
 
 class TimelineModel;
 
+struct MiniTimelineMarker {
+    Q_GADGET
+    QML_VALUE_TYPE(miniTimelineMarker)
+    Q_PROPERTY(QString id MEMBER id)
+    Q_PROPERTY(double timeMs MEMBER timeMs)
+    Q_PROPERTY(QString color MEMBER color)
+public:
+    QString id;
+    double timeMs = 0;
+    QString color;
+    bool operator==(const MiniTimelineMarker&) const = default;
+};
+
 // Properties belong to the UI thread. Qt paints while the UI thread is blocked.
 class MonitorMiniTimeline : public QQuickPaintedItem {
     Q_OBJECT
@@ -63,8 +76,8 @@ public:
     void setMarkers(const QVariantList& v);
     TimelineModel* timeline() const { return m_timeline; }
     void setTimeline(TimelineModel* timeline);
-    // The marker of a flag index as {id, timeMs, color}, or an empty map.
-    Q_INVOKABLE QVariantMap marker(int index) const;
+    // The marker of a flag index as a typed gadget, or a default empty record.
+    Q_INVOKABLE MiniTimelineMarker marker(int index) const;
     double uiScale() const { return m_scale; }
     void setUiScale(double v);
     QColor tickColor() const { return m_tick; }

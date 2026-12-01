@@ -5663,6 +5663,13 @@
           "applyQuantize": "应用量化",
           "velocity": "力度 ×",
           "applyVelocity": "应用力度",
+          "regionTranspose": "区域移调",
+          "regionVelocity": "区域力度偏移",
+          "regionQuantize": "区域量化",
+          "regionQuantizeGrid": "区域量化网格",
+          "regionStrength": "区域量化强度",
+          "regionOff": "关",
+          "regionHelp": "区域参数仅改变播放和导出的效果，已保存的音符保持不变。下方按钮会重写音符。",
           "velocityHelp": "力度范围限制为 1–127，因此较大的系数会压平声部，而不会让它更响。请调整音轨增益来改变音量。"
         },
         "model3d": {
@@ -17007,11 +17014,38 @@
         "chord": "和弦轨道"
       }
     },
+    "rangeMenu": {
+      "cut": "剪切段落",
+      "copy": "复制段落",
+      "paste": "在播放头处粘贴段落",
+      "delete": "删除段落",
+      "insertSilence": "插入静音",
+      "duplicate": "复写段落",
+      "clear": "清除范围",
+      "overlay": "跨所有轨道选中的范围",
+      "splitAtEdges": "在范围边界处分割片段",
+      "setLocators": "将入点和出点设为当前范围"
+    },
     "clipMenu": {
+      "insertSilence": "在选区前插入静音",
+      "deleteSection": "跨轨道删除段落",
+      "duplicateSection": "跨轨道复写段落",
       "splitAtPlayhead": "在播放头处分割",
       "editNotes": "编辑音符",
       "editVideo": "编辑视频…",
       "duplicate": "复制",
+      "splitKeepNotes": "分割并延续跨界音符",
+      "repeat": "重复…",
+      "repeatTitle": "重复片段",
+      "repeatConfirm": "重复",
+      "renameConfirm": "重命名",
+      "copies": "份数",
+      "rename": "重命名…",
+      "renameTitle": "重命名片段",
+      "name": "名称",
+      "color": "颜色…",
+      "colorTitle": "片段颜色",
+      "noColor": "无颜色",
       "removeTransition": "移除转场",
       "crossFadeIn": "淡入交叉",
       "removeFades": "移除淡化",
@@ -17023,12 +17057,12 @@
       "enable": "启用",
       "disable": "停用",
       "replaceClip": "替换片段…",
+      "sendToWorkflow": "发送到工作流…",
       "sendClipsToWorkflow_one": "将 {{count}} 个片段发送到工作流…",
       "sendClipsToWorkflow_other": "将 {{count}} 个片段发送到工作流…",
       "openNodeEditor": "在节点编辑器中打开",
       "unlink": "取消链接",
-      "delete": "删除",
-      "sendToWorkflow": "发送到工作流…"
+      "delete": "删除"
     },
     "fadeShapes": {
       "fadeIn": "淡入形状",
@@ -17969,7 +18003,9 @@
       "markerAt": "{{label}}，位于 {{time}}",
       "deleteMarker": "删除标记 {{label}}",
       "barsHint": "小节标尺 — 点击或拖动以设置播放头",
-      "timeHint": "时间标尺 — 点击或拖动以设置播放头"
+      "timeHint": "时间标尺 — 点击或拖动以设置播放头",
+      "rangeStart": "范围起点",
+      "rangeEnd": "范围终点"
     },
     "clip": {
       "fallbackName": "片段 {{id}}",
@@ -18122,6 +18158,9 @@
         "chordsHint": "每个和弦设置音阶 · 空隙使用主音"
       },
       "chordRows": {
+        "showNumerals": "显示为罗马数字",
+        "preview": "试听",
+        "tabHint": "Tab：下一个和弦，Shift-Tab：上一个",
         "signature": "拍号",
         "chord": "和弦",
         "menu": "和弦操作",
@@ -20944,6 +20983,7 @@
     "convertToMidi": "Convert to MIDI Region",
     "separateRows": "Separate Rows to Tracks",
     "patternNotice": "This is a pattern region. Edit it in the Step Sequencer, or convert it to a MIDI region to edit notes here.",
+    "readOnlyNotes": "样式音符（只读）",
     "emptyRows": "No rows yet. Click + to add a row.",
     "learnAdd": "Learn (Add)",
     "learnAssign": "Learn (Assign)",
@@ -21071,7 +21111,9 @@
         "wander": "Row Playback: Wander",
         "shuffle": "Row Playback: Shuffle",
         "random": "Row Playback: Random"
-      }
+      },
+      "extendUp": "向上扩展选区",
+      "extendDown": "向下扩展选区"
     },
     "menu": {
       "edit": "Edit",
@@ -21084,7 +21126,9 @@
       "grid": "Step grid",
       "step": "Step {{step}}, {{state}}",
       "on": "on",
-      "off": "off"
+      "off": "off",
+      "strip": "{{row}}，{{mode}}，已开启步进 {{steps}}",
+      "stripEmpty": "{{row}}，{{mode}}，未开启步进"
     },
     "row": {
       "addSubrow": "Add Subrow",
@@ -21102,6 +21146,10 @@
       "clear": "Clear",
       "subrowMode": "Subrow edit mode",
       "rename": "Row name",
+      "more": "行操作",
+      "delete": "删除行",
+      "renameTitle": "重命名行",
+      "subrowMore": "子行操作",
       "assign": "Row assignment",
       "color": "Row Color",
       "colorDefault": "Default Color",
@@ -21125,9 +21173,12 @@
       "decrement": "Decrement current mode values",
       "increment": "Increment current mode values",
       "patternName": "Pattern name",
+      "renamePattern": "重命名样式",
       "page": "Page {{page}}",
       "length": "Pattern length",
       "steps": "{{n}} Steps",
+      "stepRuler": "步进编号",
+      "stepWidth": "步进宽度",
       "lengthBased": "{{n}} Based"
     },
     "addRow": {
@@ -21139,6 +21190,27 @@
       "pitchBend": "Pitch Bend",
       "channelPressure": "Channel Pressure",
       "learnAssign": "Learn (Assign)",
+      "emptyTitle": "尚无行",
+      "emptyDescription": "为鼓组、音符或控制器添加一行，然后点击步进将其开启。",
+      "automationCc": "{{name}} (CC {{cc}})",
+      "pad": "打击垫 {{n}}",
+      "cc": {
+        "1": "调制",
+        "7": "音量",
+        "10": "声像",
+        "11": "表情",
+        "64": "延音",
+        "74": "明亮度"
+      },
+      "degree": {
+        "root": "根音",
+        "2nd": "二度",
+        "3rd": "三度",
+        "4th": "四度",
+        "5th": "五度",
+        "6th": "六度",
+        "7th": "七度"
+      },
       "melodic": "Melodic",
       "controllers": "MIDI Controllers",
       "ccNumber": "CC {{cc}}",
@@ -21230,6 +21302,8 @@
       "minor": "minor",
       "mixed": "Mixed"
     },
+    "editFailed": "步进音序器编辑失败",
+    "midiUnavailable": "MIDI 输入不可用：{{reason}}",
     "pageMenu": {
       "cut": "Cut Page",
       "copy": "Copy Page",

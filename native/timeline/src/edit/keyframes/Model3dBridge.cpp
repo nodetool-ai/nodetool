@@ -356,11 +356,11 @@ void Model3dBridge::refreshFromClip() {
 void Model3dBridge::clearMetadata() {
     ++m_requestGeneration;
     m_loadedCacheKey.clear();
-    const bool changed = !m_cameraNames.isEmpty() || !m_animationNames.isEmpty() || !m_bounds.isEmpty() ||
+    const bool changed = !m_cameraNames.isEmpty() || !m_animationNames.isEmpty() || m_bounds.valid ||
                          m_status != u"ready" || !m_statusMessage.isEmpty();
     m_cameraNames.clear();
     m_animationNames.clear();
-    m_bounds.clear();
+    m_bounds = {};
     m_status = QStringLiteral("ready");
     m_statusMessage.clear();
     if (changed) {
@@ -392,7 +392,7 @@ void Model3dBridge::loadMetadataForPath(const QString& path) {
     m_loadedCacheKey = cacheKey;
     m_cameraNames.clear();
     m_animationNames.clear();
-    m_bounds.clear();
+    m_bounds = {};
     m_status = QStringLiteral("loading");
     m_statusMessage.clear();
     emit metadataChanged();
@@ -421,18 +421,17 @@ void Model3dBridge::loadMetadataForPath(const QString& path) {
                 result.animationNames.append(QString::fromStdString(name));
             }
             if (model.bounds.valid) {
-                result.bounds = QVariantMap{
-                    {QStringLiteral("center"), QVariantList{static_cast<double>(model.bounds.center[0]),
-                                                            static_cast<double>(model.bounds.center[1]),
-                                                            static_cast<double>(model.bounds.center[2])}},
-                    {QStringLiteral("radius"), static_cast<double>(model.bounds.radius)},
-                    {QStringLiteral("min"), QVariantList{static_cast<double>(model.bounds.min[0]),
-                                                         static_cast<double>(model.bounds.min[1]),
-                                                         static_cast<double>(model.bounds.min[2])}},
-                    {QStringLiteral("max"), QVariantList{static_cast<double>(model.bounds.max[0]),
-                                                         static_cast<double>(model.bounds.max[1]),
-                                                         static_cast<double>(model.bounds.max[2])}},
-                };
+                result.bounds.valid = true;
+                result.bounds.center = {static_cast<double>(model.bounds.center[0]),
+                                        static_cast<double>(model.bounds.center[1]),
+                                        static_cast<double>(model.bounds.center[2])};
+                result.bounds.radius = static_cast<double>(model.bounds.radius);
+                result.bounds.min = {static_cast<double>(model.bounds.min[0]),
+                                     static_cast<double>(model.bounds.min[1]),
+                                     static_cast<double>(model.bounds.min[2])};
+                result.bounds.max = {static_cast<double>(model.bounds.max[0]),
+                                     static_cast<double>(model.bounds.max[1]),
+                                     static_cast<double>(model.bounds.max[2])};
             }
             result.status = QStringLiteral("ready");
         } else {
@@ -464,25 +463,35 @@ void Model3dBridge::loadMetadataForPath(const QString& path) {
     });
 }
 
-QVariantList Model3dBridge::cameraMoveSpecs() const {
+QList<Model3dCameraMoveSpec> Model3dBridge::cameraMoveSpecs() const {
     const auto& specs = nt::keyframes::model3dCameraMoveSpecs();
-    QVariantList out;
+    QList<Model3dCameraMoveSpec> out;
     out.reserve(static_cast<qsizetype>(specs.size()));
     for (const auto& spec : specs) {
-        out.append(QVariantMap{
-            {QStringLiteral("id"), spec.idString},
-            {QStringLiteral("label"), spec.label},
-            {QStringLiteral("unit"), unitString(spec.unit)},
-            {QStringLiteral("defaultAmount"), spec.defaultAmount},
-            {QStringLiteral("describe"), spec.describe},
-            {QStringLiteral("properties"), spec.properties},
-            {QStringLiteral("sampled"), spec.sampled},
+        out.append(Model3dCameraMoveSpec{
+            spec.idString,
+            spec.label,
+            unitString(spec.unit),
+            spec.defaultAmount,
+            spec.describe,
+            spec.properties,
+            spec.sampled,
         });
     }
     return out;
 }
 
-QVariantMap Model3dBridge::orbitToFree(const QVariantMap& orbitCamera, double aspect) const {
+Model3dCameraMoveSpec Model3dBridge::cameraMoveSpec(const QString& moveId) const {
+    const auto specs = cameraMoveSpecs();
+    for (const auto& spec : specs) {
+        if (spec.id == moveId) {
+            return spec;
+        }
+    }
+    return specs.isEmpty() ? Model3dCameraMoveSpec{} : specs.first();
+}
+
+Model3dFreeCamera Model3dBridge::orbitToFree(const QVariantMap& orbitCamera, double aspect) const {
     const auto readDouble = [](const QVariantMap& map, const QString& key, double fallback) {
         if (!map.contains(key)) {
             return fallback;
@@ -503,25 +512,23 @@ QVariantMap Model3dBridge::orbitToFree(const QVariantMap& orbitCamera, double as
     }
 
     nt::keyframes::Model3dOrbitFit fit;
-    const auto centerList = m_bounds.value(QStringLiteral("center")).toList();
-    if (centerList.size() == 3) {
-        fit.center = {centerList[0].toDouble(), centerList[1].toDouble(), centerList[2].toDouble()};
+    if (m_bounds.valid && m_bounds.center.size() == 3) {
+        fit.center = {m_bounds.center[0], m_bounds.center[1], m_bounds.center[2]};
     }
-    const double r = readDouble(m_bounds, QStringLiteral("radius"), 1.0);
-    if (r > 0.0) {
-        fit.radius = r;
+    if (m_bounds.valid && std::isfinite(m_bounds.radius) && m_bounds.radius > 0.0) {
+        fit.radius = m_bounds.radius;
     }
     if (std::isfinite(aspect) && aspect > 0.0) {
         fit.aspect = aspect;
     }
 
     const auto pose = nt::keyframes::orbitCameraToFree(orbit, fit);
-    return QVariantMap{
-        {QStringLiteral("mode"), QStringLiteral("free")},
-        {QStringLiteral("position"), QVariantList{pose.position[0], pose.position[1], pose.position[2]}},
-        {QStringLiteral("target"), QVariantList{pose.target[0], pose.target[1], pose.target[2]}},
-        {QStringLiteral("rollDeg"), pose.rollDeg},
-        {QStringLiteral("fovDeg"), pose.fovDeg},
+    return Model3dFreeCamera{
+        QStringLiteral("free"),
+        {pose.position[0], pose.position[1], pose.position[2]},
+        {pose.target[0], pose.target[1], pose.target[2]},
+        pose.rollDeg,
+        pose.fovDeg,
     };
 }
 

@@ -96,7 +96,19 @@ Column {
     }
     Component {
         id: jucePanel
-        JuceInstrumentPanel { timeline: root.timeline; trackId: root.trackId; readOnly: root.readOnly; instrument: root.instrument }
+        JuceInstrumentPanel {
+            timeline: root.timeline
+            trackId: root.trackId
+            readOnly: root.readOnly
+            device: root.instrument.device ? String(root.instrument.device) : ""
+            instrumentState: root.instrument.state ? String(root.instrument.state) : ""
+            onStateCommitted: state => {
+                if (!root.timeline || root.trackId === "" || root.readOnly) return
+                const next = Object.assign({}, root.instrument)
+                next.state = state
+                root.timeline.applyEdit("setTrackInstrument", { trackId: root.trackId, instrument: next })
+            }
+        }
     }
     Component {
         id: subtractiveNote

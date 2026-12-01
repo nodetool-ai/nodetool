@@ -40,8 +40,8 @@ Rectangle {
     readonly property real dragThreshold: Ui.Metrics.xs
     readonly property bool mac: Qt.platform.os === "osx"
 
-    property var editor: null
-    property var region: null
+    property QtObject editor: null
+    property QtObject region: null
     function editorAbove() {
         let item = parent
         while (item) {
@@ -79,7 +79,7 @@ Rectangle {
     property alias clipId: controller.clipId
     readonly property ClipGestureController gestures: region ? region.gestures : null
     readonly property PlaybackClock clock: editor ? editor.clock : null
-    readonly property var undoStack: controller.timeline ? controller.timeline.undoStack : null
+    readonly property QtObject undoStack: controller.timeline ? controller.timeline.undoStack : null
     readonly property bool canUndo: !!undoStack && undoStack.canUndo
     readonly property bool canRedo: !!undoStack && undoStack.canRedo
     readonly property bool controllerEditable: controller.editable
@@ -109,7 +109,7 @@ Rectangle {
         const luminance = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
         return luminance > 0.179 ? Qt.rgba(Ui.Theme.scrimModal.r, Ui.Theme.scrimModal.g, Ui.Theme.scrimModal.b, 1) : Ui.Theme.textOnAccent
     }
-    readonly property var clipRgb: [Math.round(clipAccent.r * 255), Math.round(clipAccent.g * 255), Math.round(clipAccent.b * 255)]
+    readonly property list<int> clipRgb: [Math.round(clipAccent.r * 255), Math.round(clipAccent.g * 255), Math.round(clipAccent.b * 255)]
 
     readonly property PianoRollController noteController: controller
     component PianoLayer: NoteLayerItem {
@@ -302,7 +302,7 @@ Rectangle {
     // A lane gesture draws from these lanes and writes them once, on release.
     property var liveControllers: null
     readonly property var controllers: liveControllers !== null ? liveControllers : controller.controllers
-    readonly property bool singleNoteSelected: selectedIds.length === 1 && selectedNotes().length === 1
+    readonly property bool singleNoteSelected: selectedIds.length === 1 && selectionSummary.count === 1
     readonly property string effectiveLane: laneChoice.indexOf("note:") === 0 && !singleNoteSelected ? "velocity" : laneChoice
     readonly property var laneInfo: Lanes.describeLane(effectiveLane, otherCc)
     readonly property var editingNote: laneInfo.type === "expression" && singleNoteSelected ? selectedNotes()[0] : null
@@ -321,29 +321,26 @@ Rectangle {
     readonly property real laneBaseTick: laneInfo.type === "expression" && editingNote ? editingNote.startTick : 0
     // One typed read of the selection for the inspector, with no note conversion. The scalar
     // dependencies refresh it after an edit or a tool preview.
-    readonly property var selectionSummary: {
+    readonly property noteSelectionSummary selectionSummary: {
         const revision = controller.noteRevision
         const active = controller.toolActive
         const toolRevision = root.toolRevision
         return controller.selectionSummary(selectedIds)
     }
-    readonly property var channelState: selectionSummary.channel
-    readonly property var releaseState: selectionSummary.releaseVelocity
+    readonly property selectionFieldState channelState: selectionSummary.channel
+    readonly property selectionFieldState releaseState: selectionSummary.releaseVelocity
     // The velocity slider follows the earliest selected note, including its preview.
     readonly property int shownVelocity: {
         if (!controller.noteDragActive) return selectionSummary.velocity
         let first = null
-        for (const note of selectedNotes()) {
-            if (selectedSet[note.id] && (first === null || note.startTick < first.startTick)) {
-                first = controller.noteDragActive ? controller.previewNote(note.id) : note
-            }
+        for (const id of selectedIds) {
+            const note = controller.previewNote(id)
+            if (note.pitch >= 0 && (first === null || note.startTick < first.startTick)) first = note
         }
-        if (controller.noteDragActive) {
-            for (const id of controller.noteDragIds()) {
-                if (!selectedSet[id]) continue
-                const note = controller.previewNote(id)
-                if (first === null || note.startTick < first.startTick) first = note
-            }
+        for (const id of controller.noteDragIds()) {
+            if (!selectedSet[id]) continue
+            const note = controller.previewNote(id)
+            if (note.pitch >= 0 && (first === null || note.startTick < first.startTick)) first = note
         }
         return first ? first.velocity : 100
     }
@@ -452,7 +449,7 @@ Rectangle {
             return applyView(before)
         }
         const useSelection = target === "selection" || (target === "toggle" && selectedIds.length > 0)
-        const notes = useSelection ? selectedNotes() : controller.selectedNotes(allIds())
+        const notes = useSelection ? selectedNotes() : readNotes(allIds())
         if (notes.length === 0) return false
         let from = Infinity, to = -Infinity, low = 127, high = 0
         for (const note of notes) {
@@ -539,9 +536,7 @@ Rectangle {
             root.selectedPointIds = root.selectedPointIds.filter(id => pointIds[id])
         } else if (root.laneInfo.type === "expression") {
             // Expression points carry index ids. Keep the ones the edited note still has.
-            const target = root.selectedIds.length === 1 ? controller.noteById(root.selectedIds[0]) : null
-            const curve = target && target.expression ? target.expression[root.laneInfo.key] : null
-            const count = curve ? curve.length : 0
+            const count = root.selectedIds.length === 1 ? controller.expressionPointCount(root.selectedIds[0], root.laneInfo.key) : 0
             root.selectedPointIds = root.selectedPointIds.filter(id => parseInt(String(id).substring(1), 10) < count)
         } else if (root.selectedPointIds.length > 0) {
             root.selectedPointIds = []
@@ -605,12 +600,16 @@ Rectangle {
         const note = hit === 0 ? null : controller.noteAtRow(Math.floor((hit - 1) / 2))
         return note && note.id ? {note: note, edge: hit % 2 === 0 ? "end" : "body"} : null
     }
+    function readNotes(ids) {
+        const text = controller.selectedNotesJson(ids)
+        return text ? JSON.parse(text) : []
+    }
     function selectedNotes() {
         // Scalar notification dependencies keep inspector values current without a note-list binding.
         const revision = controller.noteRevision
         const active = controller.toolActive
         const toolRevision = root.toolRevision
-        return controller.selectedNotes(selectedIds)
+        return readNotes(selectedIds)
     }
     function newId() { return controller.newNoteId() }
     function allIds() { return controller.selectNotes("all") }
@@ -629,7 +628,7 @@ Rectangle {
     function quantize(target, ids) {
         const chosen = ids || (selectedIds.length > 0 ? selectedIds : allIds())
         if (chosen.length === 0 || !controller.editable) return
-        write(Notes.quantizeWith(controller.selectedNotes(chosen), chosen, quantizeOptions(target)), chosen)
+        write(Notes.quantizeWith(readNotes(chosen), chosen, quantizeOptions(target)), chosen)
     }
     function chooseQuantizeValue(value) {
         quantizeValue = value
@@ -638,7 +637,7 @@ Rectangle {
     function scaleQuantize() {
         if (!scaleActive || !controller.editable) return
         const chosen = selectedIds.length > 0 ? selectedIds : allIds()
-        if (chosen.length > 0) write(Notes.scaleQuantizeNotes(controller.selectedNotes(chosen), scaleRoot, scaleIv, chosen), chosen)
+        if (chosen.length > 0) write(Notes.scaleQuantizeNotes(readNotes(chosen), scaleRoot, scaleIv, chosen), chosen)
     }
     property var velocityGesture: null
     function velocityBegin() {
@@ -1125,7 +1124,7 @@ Rectangle {
                         if (controller.glueNotes(ids)) root.selectedIds = controller.selectNotes("keep", root.selectedIds)
                     } else if (tool === "mute") {
                         const ids = root.selectedSet[clicked] ? root.selectedIds : [clicked]
-                        root.write(Tools.toggleMuteAt(controller.selectedNotes(ids), clicked, ids), ids)
+                        root.write(Tools.toggleMuteAt(root.readNotes(ids), clicked, ids), ids)
                     } else if (tool === "velocity") {
                         const ids = root.selectedSet[clicked] ? root.selectedIds : [clicked]
                         if (!root.selectedSet[clicked]) root.selectedIds = ids
@@ -1313,7 +1312,8 @@ Rectangle {
                     root.forceActiveFocus()
                     root.laneFocused = false
                     const note = noteNear(mouse.x)
-                    if (!note || !controller.editable) { mouse.accepted = !!note; return }
+                    const hit = !!(note && note.id)
+                    if (!hit || !controller.editable) { mouse.accepted = hit; return }
                     const ids = root.selectedSet[note.id] ? root.selectedIds : [note.id]
                     if (!root.selectedSet[note.id]) root.selectedIds = ids
                     if (!controller.beginNoteDrag(ids, "velocity")) return

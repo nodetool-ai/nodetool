@@ -218,7 +218,7 @@ Column {
     }
     function menuTargetValid() {
         return !!plan && plan.takeClipId === menuClipId
-            && plan.takeById(menuTakeId).canRegenerate === true
+            && plan.canRegenerateTake(menuTakeId)
     }
     Connections {
         target: root.plan

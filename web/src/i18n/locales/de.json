@@ -5663,6 +5663,13 @@
           "applyQuantize": "Quantisierung anwenden",
           "velocity": "Anschlagstärke ×",
           "applyVelocity": "Anschlagstärke anwenden",
+          "regionTranspose": "Region-Transponierung",
+          "regionVelocity": "Region-Anschlagstärke-Versatz",
+          "regionQuantize": "Region-Quantisierung",
+          "regionQuantizeGrid": "Region-Quantisierungsraster",
+          "regionStrength": "Region-Quantisierungsstärke",
+          "regionOff": "Aus",
+          "regionHelp": "Region-Parameter ändern Wiedergabe und Export. Die gespeicherten Noten bleiben unverändert. Die Schaltflächen unten schreiben die Noten neu.",
           "velocityHelp": "Anschlagstärken werden auf 1–127 begrenzt. Ein großer Faktor komprimiert den Dynamikbereich, statt den Part lauter zu machen. Passe für die Lautstärke den Spur-Gain an."
         },
         "model3d": {
@@ -17007,11 +17014,38 @@
         "chord": "Akkordspur"
       }
     },
+    "rangeMenu": {
+      "cut": "Abschnitt ausschneiden",
+      "copy": "Abschnitt kopieren",
+      "paste": "Abschnitt am Abspielkopf einfügen",
+      "delete": "Abschnitt löschen",
+      "insertSilence": "Stille einfügen",
+      "duplicate": "Abschnitt duplizieren",
+      "clear": "Bereich leeren",
+      "overlay": "Ausgewählter Bereich über alle Spuren",
+      "splitAtEdges": "Clips an Bereichsgrenzen teilen",
+      "setLocators": "In- und Out-Punkte auf Bereich setzen"
+    },
     "clipMenu": {
+      "insertSilence": "Stille vor Auswahl einfügen",
+      "deleteSection": "Abschnitt spurenübergreifend löschen",
+      "duplicateSection": "Abschnitt spurenübergreifend duplizieren",
       "splitAtPlayhead": "Am Abspielkopf teilen",
       "editNotes": "Noten bearbeiten",
       "editVideo": "Video bearbeiten…",
       "duplicate": "Duplizieren",
+      "splitKeepNotes": "Teilen, übergreifende Noten fortsetzen",
+      "repeat": "Wiederholen…",
+      "repeatTitle": "Clip wiederholen",
+      "repeatConfirm": "Wiederholen",
+      "renameConfirm": "Umbenennen",
+      "copies": "Kopien",
+      "rename": "Umbenennen…",
+      "renameTitle": "Clip umbenennen",
+      "name": "Name",
+      "color": "Farbe…",
+      "colorTitle": "Clipfarbe",
+      "noColor": "Keine Farbe",
       "removeTransition": "Übergang entfernen",
       "crossFadeIn": "Überblenden am Anfang",
       "removeFades": "Ausblendungen entfernen",
@@ -17969,7 +18003,9 @@
       "markerAt": "{{label}} bei {{time}}",
       "deleteMarker": "Marker {{label}} löschen",
       "barsHint": "Taktlineal — klicken oder ziehen, um den Abspielkopf zu setzen",
-      "timeHint": "Zeitleiste — klicken oder ziehen, um den Abspielkopf zu setzen"
+      "timeHint": "Zeitleiste — klicken oder ziehen, um den Abspielkopf zu setzen",
+      "rangeStart": "Bereichsanfang",
+      "rangeEnd": "Bereichsende"
     },
     "clip": {
       "fallbackName": "Clip {{id}}",
@@ -18122,6 +18158,9 @@
         "chordsHint": "JEDER AKKORD BESTIMMT DIE TONLEITER · LÜCKEN NUTZEN DAS ZENTRUM"
       },
       "chordRows": {
+        "showNumerals": "Als römische Ziffern anzeigen",
+        "preview": "Vorschau",
+        "tabHint": "Tab: nächster Akkord, Umschalt+Tab: vorheriger",
         "signature": "Taktart",
         "chord": "Akkord",
         "menu": "Akkordaktionen",
@@ -20944,6 +20983,7 @@
     "convertToMidi": "Convert to MIDI Region",
     "separateRows": "Separate Rows to Tracks",
     "patternNotice": "This is a pattern region. Edit it in the Step Sequencer, or convert it to a MIDI region to edit notes here.",
+    "readOnlyNotes": "Pattern-Noten, schreibgeschützt",
     "emptyRows": "No rows yet. Click + to add a row.",
     "learnAdd": "Learn (Add)",
     "learnAssign": "Learn (Assign)",
@@ -21071,7 +21111,9 @@
         "wander": "Row Playback: Wander",
         "shuffle": "Row Playback: Shuffle",
         "random": "Row Playback: Random"
-      }
+      },
+      "extendUp": "Auswahl nach oben erweitern",
+      "extendDown": "Auswahl nach unten erweitern"
     },
     "menu": {
       "edit": "Edit",
@@ -21084,7 +21126,9 @@
       "grid": "Step grid",
       "step": "Step {{step}}, {{state}}",
       "on": "on",
-      "off": "off"
+      "off": "off",
+      "strip": "{{row}}, {{mode}}, aktiv auf Steps {{steps}}",
+      "stripEmpty": "{{row}}, {{mode}}, keine Steps aktiv"
     },
     "row": {
       "addSubrow": "Add Subrow",
@@ -21102,6 +21146,10 @@
       "clear": "Clear",
       "subrowMode": "Subrow edit mode",
       "rename": "Row name",
+      "more": "Zeilenaktionen",
+      "delete": "Zeile löschen",
+      "renameTitle": "Zeile umbenennen",
+      "subrowMore": "Unterzeilenaktionen",
       "assign": "Zeilenzuweisung",
       "color": "Zeilenfarbe",
       "colorDefault": "Standardfarbe",
@@ -21125,9 +21173,12 @@
       "decrement": "Decrement current mode values",
       "increment": "Increment current mode values",
       "patternName": "Pattern name",
+      "renamePattern": "Pattern umbenennen",
       "page": "Page {{page}}",
       "length": "Pattern length",
       "steps": "{{n}} Steps",
+      "stepRuler": "Step-Nummern",
+      "stepWidth": "Step-Breite",
       "lengthBased": "{{n}} Based"
     },
     "addRow": {
@@ -21139,6 +21190,27 @@
       "pitchBend": "Pitch Bend",
       "channelPressure": "Channel Pressure",
       "learnAssign": "Learn (Assign)",
+      "emptyTitle": "Noch keine Zeilen",
+      "emptyDescription": "Füge eine Zeile für ein Schlagzeug, eine Note oder einen Controller hinzu und klicke dann auf Steps, um sie zu aktivieren.",
+      "automationCc": "{{name}} (CC {{cc}})",
+      "pad": "Pad {{n}}",
+      "cc": {
+        "1": "Modulation",
+        "7": "Lautstärke",
+        "10": "Panorama",
+        "11": "Expression",
+        "64": "Sustain",
+        "74": "Brillanz"
+      },
+      "degree": {
+        "root": "Grundton",
+        "2nd": "2.",
+        "3rd": "3.",
+        "4th": "4.",
+        "5th": "5.",
+        "6th": "6.",
+        "7th": "7."
+      },
       "melodic": "Melodisch",
       "controllers": "MIDI-Controller",
       "ccNumber": "CC {{cc}}",
@@ -21230,6 +21302,8 @@
       "minor": "minor",
       "mixed": "Mixed"
     },
+    "editFailed": "Step-Sequencer-Bearbeitung fehlgeschlagen",
+    "midiUnavailable": "MIDI-Eingang ist nicht verfügbar: {{reason}}",
     "pageMenu": {
       "cut": "Cut Page",
       "copy": "Copy Page",

@@ -194,13 +194,15 @@ const mockVstHost = {
   setParameters: jest.fn(async () => ({ parameters: [], state: "c2V0" })),
 };
 
-const registeredHandlers = new Map<string, (event: unknown, data?: unknown) => Promise<unknown>>();
+type RegisteredIpcHandler = (event: unknown, data?: unknown) => Promise<void>;
+
+const registeredHandlers = new Map<string, RegisteredIpcHandler>();
 const mockWindows: Array<{ isDestroyed: () => boolean; webContents: { id: number; getURL: () => string; send: jest.Mock } }> = [];
 
 jest.mock("electron", () => ({
   app: { isPackaged: false, getPath: jest.fn(() => "/mock/userData"), getAppPath: jest.fn(() => "/mock/app"), on: jest.fn() },
   ipcMain: {
-    handle: jest.fn((channel: string, fn: (event: unknown, data?: unknown) => Promise<unknown>) => {
+    handle: jest.fn((channel: string, fn: RegisteredIpcHandler) => {
       registeredHandlers.set(channel, fn);
     }),
     on: jest.fn(),

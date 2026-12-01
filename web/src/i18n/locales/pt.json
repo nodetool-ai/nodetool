@@ -5739,6 +5739,13 @@
           "applyQuantize": "Aplicar quantização",
           "velocity": "Velocidade ×",
           "applyVelocity": "Aplicar velocidade",
+          "regionTranspose": "Transposição de região",
+          "regionVelocity": "Deslocamento de velocidade da região",
+          "regionQuantize": "Quantização de região",
+          "regionQuantizeGrid": "Grade de quantização da região",
+          "regionStrength": "Força de quantização da região",
+          "regionOff": "Desativado",
+          "regionHelp": "Os parâmetros da região alteram o que é reproduzido e exportado. As notas armazenadas permanecem como foram escritas. Os botões abaixo reescrevem as notas.",
           "velocityHelp": "As velocidades são fixadas em 1–127, portanto, um grande fator nivela a peça em vez de torná-la mais alta – defina o ganho da trilha para o nível."
         },
         "model3d": {
@@ -17297,11 +17304,38 @@
         "chord": "Faixa de acordes"
       }
     },
+    "rangeMenu": {
+      "cut": "Cortar seção",
+      "copy": "Copiar seção",
+      "paste": "Colar seção no cursor de reprodução",
+      "delete": "Excluir seção",
+      "insertSilence": "Inserir silêncio",
+      "duplicate": "Duplicar seção",
+      "clear": "Limpar intervalo",
+      "overlay": "Intervalo selecionado em todas as faixas",
+      "splitAtEdges": "Dividir clipes nas bordas do intervalo",
+      "setLocators": "Definir pontos de entrada e saída para o intervalo"
+    },
     "clipMenu": {
+      "insertSilence": "Inserir silêncio antes da seleção",
+      "deleteSection": "Excluir seção em todas as faixas",
+      "duplicateSection": "Duplicar seção em todas as faixas",
       "splitAtPlayhead": "Dividir no playhead",
       "editNotes": "Editar notas",
       "editVideo": "Editar vídeo…",
       "duplicate": "Duplicar",
+      "splitKeepNotes": "Dividir e continuar notas que cruzam",
+      "repeat": "Repetir…",
+      "repeatTitle": "Repetir clipe",
+      "repeatConfirm": "Repetir",
+      "renameConfirm": "Renomear",
+      "copies": "Cópias",
+      "rename": "Renomear…",
+      "renameTitle": "Renomear clipe",
+      "name": "Nome",
+      "color": "Cor…",
+      "colorTitle": "Cor do clipe",
+      "noColor": "Sem cor",
       "removeTransition": "Remover transição",
       "crossFadeIn": "Fade cruzado",
       "removeFades": "Remover fades",
@@ -18268,7 +18302,9 @@
       "markerAt": "{{label}} em {{time}}",
       "deleteMarker": "Excluir marcador {{label}}",
       "barsHint": "Régua de barras – clique ou arraste para definir o playhead",
-      "timeHint": "Régua de tempo — clique ou arraste para definir o indicador de reprodução"
+      "timeHint": "Régua de tempo — clique ou arraste para definir o indicador de reprodução",
+      "rangeStart": "Início do intervalo",
+      "rangeEnd": "Fim do intervalo"
     },
     "clip": {
       "fallbackName": "Clipe {{id}}",
@@ -18421,6 +18457,9 @@
         "chordsHint": "CADA ACORDE DEFINE A ESCALA · LACUNAS USE HOME"
       },
       "chordRows": {
+        "showNumerals": "Mostrar como algarismos romanos",
+        "preview": "Pré-visualizar",
+        "tabHint": "Tab: próximo acorde, Shift+Tab: anterior",
         "signature": "Compasso",
         "chord": "Acorde",
         "menu": "Ações de acordes",
@@ -21260,6 +21299,7 @@
     "convertToMidi": "Convert to MIDI Region",
     "separateRows": "Separate Rows to Tracks",
     "patternNotice": "This is a pattern region. Edit it in the Step Sequencer, or convert it to a MIDI region to edit notes here.",
+    "readOnlyNotes": "Notas do padrão, somente leitura",
     "emptyRows": "No rows yet. Click + to add a row.",
     "learnAdd": "Learn (Add)",
     "learnAssign": "Learn (Assign)",
@@ -21387,7 +21427,9 @@
         "wander": "Row Playback: Wander",
         "shuffle": "Row Playback: Shuffle",
         "random": "Row Playback: Random"
-      }
+      },
+      "extendUp": "Estender seleção para cima",
+      "extendDown": "Estender seleção para baixo"
     },
     "menu": {
       "edit": "Edit",
@@ -21400,7 +21442,9 @@
       "grid": "Step grid",
       "step": "Step {{step}}, {{state}}",
       "on": "on",
-      "off": "off"
+      "off": "off",
+      "strip": "{{row}}, {{mode}}, nos passos {{steps}}",
+      "stripEmpty": "{{row}}, {{mode}}, nenhum passo ativo"
     },
     "row": {
       "addSubrow": "Add Subrow",
@@ -21418,6 +21462,10 @@
       "clear": "Clear",
       "subrowMode": "Subrow edit mode",
       "rename": "Row name",
+      "more": "Ações da linha",
+      "delete": "Excluir linha",
+      "renameTitle": "Renomear linha",
+      "subrowMore": "Ações da sublinha",
       "assign": "Row assignment",
       "color": "Row Color",
       "colorDefault": "Default Color",
@@ -21441,9 +21489,12 @@
       "decrement": "Decrement current mode values",
       "increment": "Increment current mode values",
       "patternName": "Pattern name",
+      "renamePattern": "Renomear padrão",
       "page": "Page {{page}}",
       "length": "Pattern length",
       "steps": "{{n}} Steps",
+      "stepRuler": "Números dos passos",
+      "stepWidth": "Largura do passo",
       "lengthBased": "{{n}} Based"
     },
     "addRow": {
@@ -21455,6 +21506,27 @@
       "pitchBend": "Pitch Bend",
       "channelPressure": "Channel Pressure",
       "learnAssign": "Learn (Assign)",
+      "emptyTitle": "Ainda não há linhas",
+      "emptyDescription": "Adicione uma linha para bateria, nota ou controlador e clique nos passos para ativá-los.",
+      "automationCc": "{{name}} (CC {{cc}})",
+      "pad": "Pad {{n}}",
+      "cc": {
+        "1": "Modulação",
+        "7": "Volume",
+        "10": "Pan",
+        "11": "Expressão",
+        "64": "Sustain",
+        "74": "Brilho"
+      },
+      "degree": {
+        "root": "Tônica",
+        "2nd": "2ª",
+        "3rd": "3ª",
+        "4th": "4ª",
+        "5th": "5ª",
+        "6th": "6ª",
+        "7th": "7ª"
+      },
       "melodic": "Melodic",
       "controllers": "MIDI Controllers",
       "ccNumber": "CC {{cc}}",
@@ -21546,6 +21618,8 @@
       "minor": "minor",
       "mixed": "Mixed"
     },
+    "editFailed": "Falha ao editar no sequenciador de passos",
+    "midiUnavailable": "Entrada MIDI não disponível: {{reason}}",
     "pageMenu": {
       "cut": "Cut Page",
       "copy": "Copy Page",

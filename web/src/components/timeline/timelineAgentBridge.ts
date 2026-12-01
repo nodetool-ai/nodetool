@@ -27,6 +27,7 @@ import type {
   MusicRole,
   QuantizeOptions,
   StaggerUnit,
+  TimelineClip,
   TimelineMasterChannel,
   TimelineMusic,
   TimelineTempo,
@@ -341,7 +342,7 @@ interface TimelineClipParamsPatch {
   volumeDb?: number;
   fadeInMs?: number;
   fadeOutMs?: number;
-  blendMode?: string;
+  blendMode?: TimelineClip["blendMode"] | null;
   borderRadius?: number;
   hidden?: boolean;
   muted?: boolean;

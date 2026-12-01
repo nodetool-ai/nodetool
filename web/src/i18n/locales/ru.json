@@ -5815,6 +5815,13 @@
           "applyQuantize": "Применить квантование",
           "velocity": "Велосити ×",
           "applyVelocity": "Применить велосити",
+          "regionTranspose": "Транспонирование региона",
+          "regionVelocity": "Смещение велосити региона",
+          "regionQuantize": "Квантование региона",
+          "regionQuantizeGrid": "Сетка квантования региона",
+          "regionStrength": "Сила квантования региона",
+          "regionOff": "Выкл.",
+          "regionHelp": "Параметры региона влияют на воспроизведение и экспорт. Исходные ноты остаются без изменений. Кнопки ниже перезаписывают ноты.",
           "velocityHelp": "Велосити ограничивается диапазоном 1–127, поэтому большой множитель сглаживает партию, а не делает её громче — для уровня настройте усиление дорожки."
         },
         "model3d": {
@@ -17587,11 +17594,38 @@
         "chord": "Дорожка аккордов"
       }
     },
+    "rangeMenu": {
+      "cut": "Вырезать секцию",
+      "copy": "Копировать секцию",
+      "paste": "Вставить секцию по указателю воспроизведения",
+      "delete": "Удалить секцию",
+      "insertSilence": "Вставить тишину",
+      "duplicate": "Дублировать секцию",
+      "clear": "Очистить диапазон",
+      "overlay": "Выделенный диапазон на всех дорожках",
+      "splitAtEdges": "Разрезать клипы по краям диапазона",
+      "setLocators": "Задать точки входа и выхода по диапазону"
+    },
     "clipMenu": {
+      "insertSilence": "Вставить тишину перед выделением",
+      "deleteSection": "Удалить секцию на всех дорожках",
+      "duplicateSection": "Дублировать секцию на всех дорожках",
       "splitAtPlayhead": "Разрезать по указателю воспроизведения",
       "editNotes": "Редактировать ноты",
       "editVideo": "Редактировать видео…",
       "duplicate": "Дублировать",
+      "splitKeepNotes": "Разрезать, сохраняя переходящие ноты",
+      "repeat": "Повторить…",
+      "repeatTitle": "Повторить клип",
+      "repeatConfirm": "Повторить",
+      "renameConfirm": "Переименовать",
+      "copies": "Копии",
+      "rename": "Переименовать…",
+      "renameTitle": "Переименовать клип",
+      "name": "Название",
+      "color": "Цвет…",
+      "colorTitle": "Цвет клипа",
+      "noColor": "Без цвета",
       "removeTransition": "Удалить переход",
       "crossFadeIn": "Плавный переход на входе",
       "removeFades": "Удалить фейды",
@@ -18567,7 +18601,9 @@
       "markerAt": "{{label}} на {{time}}",
       "deleteMarker": "Удалить маркер {{label}}",
       "barsHint": "Линейка тактов — щёлкните или перетащите, чтобы установить указатель воспроизведения",
-      "timeHint": "Линейка времени — щёлкните или перетащите, чтобы установить указатель воспроизведения"
+      "timeHint": "Линейка времени — щёлкните или перетащите, чтобы установить указатель воспроизведения",
+      "rangeStart": "Начало диапазона",
+      "rangeEnd": "Конец диапазона"
     },
     "clip": {
       "fallbackName": "Клип {{id}}",
@@ -18720,6 +18756,9 @@
         "chordsHint": "КАЖДЫЙ АККОРД ЗАДАЁТ ЛАД · В ПРОМЕЖУТКАХ — ОСНОВНОЙ"
       },
       "chordRows": {
+        "showNumerals": "Показывать римскими цифрами",
+        "preview": "Предпросмотр",
+        "tabHint": "Tab: следующий аккорд, Shift+Tab: предыдущий",
         "signature": "Размер",
         "chord": "Аккорд",
         "menu": "Действия с аккордами",
@@ -21576,6 +21615,7 @@
     "convertToMidi": "Convert to MIDI Region",
     "separateRows": "Separate Rows to Tracks",
     "patternNotice": "This is a pattern region. Edit it in the Step Sequencer, or convert it to a MIDI region to edit notes here.",
+    "readOnlyNotes": "Ноты паттерна, только для чтения",
     "emptyRows": "No rows yet. Click + to add a row.",
     "learnAdd": "Learn (Add)",
     "learnAssign": "Learn (Assign)",
@@ -21703,7 +21743,9 @@
         "wander": "Row Playback: Wander",
         "shuffle": "Row Playback: Shuffle",
         "random": "Row Playback: Random"
-      }
+      },
+      "extendUp": "Расширить выделение вверх",
+      "extendDown": "Расширить выделение вниз"
     },
     "menu": {
       "edit": "Edit",
@@ -21716,7 +21758,9 @@
       "grid": "Step grid",
       "step": "Step {{step}}, {{state}}",
       "on": "on",
-      "off": "off"
+      "off": "off",
+      "strip": "{{row}}, {{mode}}, активные шаги {{steps}}",
+      "stripEmpty": "{{row}}, {{mode}}, нет активных шагов"
     },
     "row": {
       "addSubrow": "Add Subrow",
@@ -21734,6 +21778,10 @@
       "clear": "Clear",
       "subrowMode": "Subrow edit mode",
       "rename": "Row name",
+      "more": "Действия со строкой",
+      "delete": "Удалить строку",
+      "renameTitle": "Переименовать строку",
+      "subrowMore": "Действия с подстрокой",
       "assign": "Row assignment",
       "color": "Row Color",
       "colorDefault": "Default Color",
@@ -21757,9 +21805,12 @@
       "decrement": "Decrement current mode values",
       "increment": "Increment current mode values",
       "patternName": "Pattern name",
+      "renamePattern": "Переименовать паттерн",
       "page": "Page {{page}}",
       "length": "Pattern length",
       "steps": "{{n}} Steps",
+      "stepRuler": "Номера шагов",
+      "stepWidth": "Ширина шага",
       "lengthBased": "{{n}} Based"
     },
     "addRow": {
@@ -21771,6 +21822,27 @@
       "pitchBend": "Pitch Bend",
       "channelPressure": "Channel Pressure",
       "learnAssign": "Learn (Assign)",
+      "emptyTitle": "Строк пока нет",
+      "emptyDescription": "Добавьте строку для ударных, ноты или контроллера, затем нажмите на шаги, чтобы включить их.",
+      "automationCc": "{{name}} (CC {{cc}})",
+      "pad": "Пэд {{n}}",
+      "cc": {
+        "1": "Модуляция",
+        "7": "Громкость",
+        "10": "Панорама",
+        "11": "Экспрессия",
+        "64": "Сустейн",
+        "74": "Яркость"
+      },
+      "degree": {
+        "root": "Тоника",
+        "2nd": "2-я",
+        "3rd": "3-я",
+        "4th": "4-я",
+        "5th": "5-я",
+        "6th": "6-я",
+        "7th": "7-я"
+      },
       "melodic": "Melodic",
       "controllers": "MIDI Controllers",
       "ccNumber": "CC {{cc}}",
@@ -21862,6 +21934,8 @@
       "minor": "minor",
       "mixed": "Mixed"
     },
+    "editFailed": "Не удалось выполнить редактирование в пошаговом секвенсоре",
+    "midiUnavailable": "MIDI-вход недоступен: {{reason}}",
     "pageMenu": {
       "cut": "Cut Page",
       "copy": "Copy Page",

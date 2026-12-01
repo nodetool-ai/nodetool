@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import NodeTool.Timeline
+import NodeTool.TimelinePlayer
 import NodeTool.UiPrimitives as Ui
 
 Item {
@@ -11,9 +12,9 @@ Item {
     objectName: "model3dCameraOverlay"
 
     // Injected by SlotItems in PreviewArea.qml, or set directly by host/tests.
-    property var timeline: null
-    property var clock: null
-    property var gestures: null
+    property TimelineModel timeline: null
+    property PlaybackClock clock: null
+    property QtObject gestures: null
     property MonitorViewState monitor: null
     // Optional explicit clip ID override (otherwise follows single selection in gestures).
     property string clipIdOverride: ""
@@ -22,34 +23,36 @@ Item {
     // Optional Stage 2 C++ bridge for direct preview camera updates without touching document state:
     //   setPreviewCamera(clipId, cameraObject)
     //   clearPreviewCamera(clipId)
-    property var cameraBridge: null
+    property QtObject cameraBridge: null
 
     signal previewCameraChanged(string clipId, var camera)
     signal cameraCommitted(string clipId, var camera)
 
-    readonly property var activeTimeline: timeline || discoveredTimeline
-    readonly property var activeClock: clock || discoveredClock
-    readonly property var activeGestures: gestures || discoveredGestures
-    readonly property var selection: activeGestures ? activeGestures.selection : []
+    readonly property TimelineModel activeTimeline: timeline || discoveredTimeline
+    readonly property PlaybackClock activeClock: clock || discoveredClock
+    readonly property QtObject activeGestures: gestures || discoveredGestures
+    readonly property list<string> selection: activeGestures && activeGestures.selection ? activeGestures.selection : []
     readonly property string selectedClipId: clipIdOverride !== ""
         ? clipIdOverride
         : (selection && selection.length === 1 ? String(selection[0]) : "")
 
-    property var discoveredTimeline: null
-    property var discoveredClock: null
-    property var discoveredGestures: null
+    property TimelineModel discoveredTimeline: null
+    property PlaybackClock discoveredClock: null
+    property QtObject discoveredGestures: null
 
     readonly property bool toolModeOn: cameraToolActive
         || (activeCameraBridge !== null && activeCameraBridge !== undefined && activeCameraBridge.cameraDragEnabled === true)
         || (activeGestures !== null && activeGestures !== undefined && (activeGestures.activeTool === "camera3d" || activeGestures.model3dCameraDrag === true))
-    readonly property var activeCameraBridge: cameraBridge || defaultCameraBridge
+    readonly property QtObject activeCameraBridge: cameraBridge || defaultCameraBridge
 
-    readonly property var clip: inspector.clip
+    function currentClip() { return inspector.clip || ({}) }
+    function currentStyle() { return currentClip().model3dStyle || ({}) }
+    function currentCamera() { return currentStyle().camera || ({}) }
+    function parseJsonObject(text) { return text !== "" ? JSON.parse(text) : null }
+
     readonly property bool locked: inspector.locked
-    readonly property var rawStyle: clip.model3dStyle || ({})
-    readonly property var rawCamera: rawStyle.camera || ({})
-    readonly property string cameraMode: rawCamera.mode || "orbit"
-    readonly property bool clipEligible: clip.mediaType === "model3d"
+    readonly property string cameraMode: currentCamera().mode || "orbit"
+    readonly property bool clipEligible: currentClip().mediaType === "model3d"
         && !locked
         && (cameraMode === "orbit" || cameraMode === "free")
 
@@ -62,9 +65,9 @@ Item {
     property real dragStartX: 0
     property real dragStartY: 0
     property bool dragMoved: false
-    property var gestureStartStyle: null
-    property var gestureStartCamera: null
-    property var gestureLiveCamera: null
+    property string gestureStartStyleJson: ""
+    property string gestureStartCameraJson: ""
+    property string gestureLiveCameraJson: ""
     property string gestureClipId: ""
     property bool gestureOpen: false
 
@@ -343,25 +346,27 @@ Item {
     // ── Gesture lifecycle: preview in-flight, one coalesced undo entry on commit ──
 
     function beginGesture() {
+        const clip = currentClip()
         if (gestureOpen || !clipEligible || !clip.id)
             return
         gestureOpen = true
         gestureClipId = String(clip.id)
-        gestureStartStyle = JSON.parse(JSON.stringify(rawStyle))
-        gestureStartCamera = normalizedCamera(rawCamera)
-        gestureLiveCamera = gestureStartCamera
+        gestureStartStyleJson = JSON.stringify(currentStyle())
+        const startCam = normalizedCamera(currentCamera())
+        gestureStartCameraJson = JSON.stringify(startCam)
+        gestureLiveCameraJson = gestureStartCameraJson
         if (activeTimeline)
             edits.beginGesture("patchClip", { clipId: gestureClipId })
     }
 
     function publishPreview(nextCam) {
-        gestureLiveCamera = nextCam
+        gestureLiveCameraJson = nextCam ? JSON.stringify(nextCam) : ""
         readoutText = formatReadout(nextCam)
         if (cameraBridge && typeof cameraBridge.setPreviewCamera === "function")
             cameraBridge.setPreviewCamera(gestureClipId, nextCam)
         previewCameraChanged(gestureClipId, nextCam)
         if (activeTimeline && gestureOpen) {
-            const style = normalizedStyleWithCamera(gestureStartStyle, nextCam)
+            const style = normalizedStyleWithCamera(parseJsonObject(gestureStartStyleJson), nextCam)
             edits.preview({ clipId: gestureClipId, patch: { model3dStyle: style } })
         }
     }
@@ -374,9 +379,9 @@ Item {
         dragMoved = false
         dragKind = ""
         gestureOpen = false
-        gestureStartStyle = null
-        gestureStartCamera = null
-        gestureLiveCamera = null
+        gestureStartStyleJson = ""
+        gestureStartCameraJson = ""
+        gestureLiveCameraJson = ""
         gestureClipId = ""
         if (cameraBridge && typeof cameraBridge.clearPreviewCamera === "function" && cid !== "")
             cameraBridge.clearPreviewCamera(cid)
@@ -387,8 +392,8 @@ Item {
         if (!gestureOpen)
             return
         const cid = gestureClipId
-        const finalCam = gestureLiveCamera
-        const baseStyle = gestureStartStyle
+        const finalCam = parseJsonObject(gestureLiveCameraJson)
+        const baseStyle = parseJsonObject(gestureStartStyleJson)
         if (!changed || !finalCam || !cid) {
             edits.cancelGesture()
             clearPreview()
@@ -473,7 +478,7 @@ Item {
                 const rawDelta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.pixelDelta.y
                 // Qt positive angleDelta.y is scroll up; invert to match web deltaY sign.
                 const browserDeltaY = -rawDelta
-                const base = overlay.gestureLiveCamera || overlay.normalizedCamera(overlay.rawCamera)
+                const base = overlay.parseJsonObject(overlay.gestureLiveCameraJson) || overlay.normalizedCamera(overlay.currentCamera())
                 let nextCam
                 if (base.mode === "free") {
                     const lensMod = (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
@@ -520,11 +525,12 @@ Item {
                     overlay.dragKind = isPan ? "orbitPan" : "orbitRotate"
                 }
                 interactionArea.forceActiveFocus()
-                overlay.publishPreview(overlay.gestureStartCamera)
+                overlay.publishPreview(overlay.parseJsonObject(overlay.gestureStartCameraJson))
             }
 
             onPositionChanged: mouse => {
-                if (!overlay.dragging || !overlay.gestureStartCamera)
+                const startCam = overlay.parseJsonObject(overlay.gestureStartCameraJson)
+                if (!overlay.dragging || !startCam)
                     return
                 const dx = mouse.x - overlay.dragStartX
                 const dy = mouse.y - overlay.dragStartY
@@ -534,15 +540,15 @@ Item {
                 const h = interactionArea.height
                 let nextCam
                 if (overlay.dragKind === "orbitRotate")
-                    nextCam = overlay.orbitFromDrag(overlay.gestureStartCamera, dx, dy, h)
+                    nextCam = overlay.orbitFromDrag(startCam, dx, dy, h)
                 else if (overlay.dragKind === "orbitPan")
-                    nextCam = overlay.orbitPanFromDrag(overlay.gestureStartCamera, dx, dy, h)
+                    nextCam = overlay.orbitPanFromDrag(startCam, dx, dy, h)
                 else if (overlay.dragKind === "freeTruck")
-                    nextCam = overlay.freeTruckFromDrag(overlay.gestureStartCamera, dx, dy, h)
+                    nextCam = overlay.freeTruckFromDrag(startCam, dx, dy, h)
                 else if (overlay.dragKind === "freeLook")
-                    nextCam = overlay.freeLookFromDrag(overlay.gestureStartCamera, dx, dy, h)
+                    nextCam = overlay.freeLookFromDrag(startCam, dx, dy, h)
                 else
-                    nextCam = overlay.freeOrbitFromDrag(overlay.gestureStartCamera, dx, dy, h)
+                    nextCam = overlay.freeOrbitFromDrag(startCam, dx, dy, h)
                 overlay.publishPreview(nextCam)
             }
 

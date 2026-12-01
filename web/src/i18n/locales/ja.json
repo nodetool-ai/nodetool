@@ -5663,6 +5663,13 @@
           "applyQuantize": "クオンタイズを適用する",
           "velocity": "速度×",
           "applyVelocity": "速度を適用する",
+          "regionTranspose": "リージョントランスポーズ",
+          "regionVelocity": "リージョンベロシティオフセット",
+          "regionQuantize": "リージョンクオンタイズ",
+          "regionQuantizeGrid": "リージョンクオンタイズグリッド",
+          "regionStrength": "リージョンクオンタイズ強度",
+          "regionOff": "オフ",
+          "regionHelp": "リージョンパラメーターは再生と書き出しに適用されます。保存されたノート自体は変更されません。下のボタンはノートを書き換えます。",
           "velocityHelp": "ベロシティは 1 ～ 127 にクランプされるため、係数を大きくするとパートの音量が大きくなるのではなく平坦になります。レベルのトラック ゲインを設定します。"
         },
         "model3d": {
@@ -17007,11 +17014,38 @@
         "chord": "コードトラック"
       }
     },
+    "rangeMenu": {
+      "cut": "セクションを切り取り",
+      "copy": "セクションをコピー",
+      "paste": "再生ヘッドにセクションを貼り付け",
+      "delete": "セクションを削除",
+      "insertSilence": "無音を挿入",
+      "duplicate": "セクションを複製",
+      "clear": "範囲をクリア",
+      "overlay": "全トラックの選択範囲",
+      "splitAtEdges": "範囲の端でクリップを分割",
+      "setLocators": "イン点とアウト点を範囲に設定"
+    },
     "clipMenu": {
+      "insertSilence": "選択範囲の前に無音を挿入",
+      "deleteSection": "全トラックのセクションを削除",
+      "duplicateSection": "全トラックのセクションを複製",
       "splitAtPlayhead": "再生ヘッドで分割",
       "editNotes": "メモを編集する",
       "editVideo": "ビデオを編集…",
       "duplicate": "重複",
+      "splitKeepNotes": "分割（またぐノートを継続）",
+      "repeat": "繰り返し…",
+      "repeatTitle": "クリップを繰り返す",
+      "repeatConfirm": "繰り返す",
+      "renameConfirm": "名前を変更",
+      "copies": "コピー数",
+      "rename": "名前を変更…",
+      "renameTitle": "クリップの名前を変更",
+      "name": "名前",
+      "color": "色…",
+      "colorTitle": "クリップの色",
+      "noColor": "色なし",
       "removeTransition": "トランジションを削除する",
       "crossFadeIn": "クロスフェードイン",
       "removeFades": "フェードを削除する",
@@ -17969,7 +18003,9 @@
       "markerAt": "{{label}} で {{time}}",
       "deleteMarker": "マーカー {{label}} を削除します",
       "barsHint": "バールーラー — クリックまたはドラッグして再生ヘッドを設定します",
-      "timeHint": "タイム ルーラー — クリックまたはドラッグして再生ヘッドを設定します"
+      "timeHint": "タイム ルーラー — クリックまたはドラッグして再生ヘッドを設定します",
+      "rangeStart": "範囲の開始",
+      "rangeEnd": "範囲の終了"
     },
     "clip": {
       "fallbackName": "クリップ {{id}}",
@@ -18122,6 +18158,9 @@
         "chordsHint": "各コードはスケールを設定します・ギャップはホームを使用します"
       },
       "chordRows": {
+        "showNumerals": "ローマ数字で表示",
+        "preview": "プレビュー",
+        "tabHint": "Tab: 次のコード、Shift+Tab: 前のコード",
         "signature": "拍子記号",
         "chord": "コード",
         "menu": "コード操作",
@@ -20944,6 +20983,7 @@
     "convertToMidi": "Convert to MIDI Region",
     "separateRows": "Separate Rows to Tracks",
     "patternNotice": "This is a pattern region. Edit it in the Step Sequencer, or convert it to a MIDI region to edit notes here.",
+    "readOnlyNotes": "パターンノート（読み取り専用）",
     "emptyRows": "No rows yet. Click + to add a row.",
     "learnAdd": "Learn (Add)",
     "learnAssign": "Learn (Assign)",
@@ -21071,7 +21111,9 @@
         "wander": "Row Playback: Wander",
         "shuffle": "Row Playback: Shuffle",
         "random": "Row Playback: Random"
-      }
+      },
+      "extendUp": "選択範囲を上に拡張",
+      "extendDown": "選択範囲を下に拡張"
     },
     "menu": {
       "edit": "Edit",
@@ -21084,7 +21126,9 @@
       "grid": "Step grid",
       "step": "Step {{step}}, {{state}}",
       "on": "on",
-      "off": "off"
+      "off": "off",
+      "strip": "{{row}}、{{mode}}、ステップ {{steps}} がオン",
+      "stripEmpty": "{{row}}、{{mode}}、オンのステップなし"
     },
     "row": {
       "addSubrow": "Add Subrow",
@@ -21102,6 +21146,10 @@
       "clear": "Clear",
       "subrowMode": "Subrow edit mode",
       "rename": "Row name",
+      "more": "行の操作",
+      "delete": "行を削除",
+      "renameTitle": "行の名前を変更",
+      "subrowMore": "サブ行の操作",
       "assign": "Row assignment",
       "color": "Row Color",
       "colorDefault": "Default Color",
@@ -21125,9 +21173,12 @@
       "decrement": "Decrement current mode values",
       "increment": "Increment current mode values",
       "patternName": "Pattern name",
+      "renamePattern": "パターンの名前を変更",
       "page": "Page {{page}}",
       "length": "Pattern length",
       "steps": "{{n}} Steps",
+      "stepRuler": "ステップ番号",
+      "stepWidth": "ステップ幅",
       "lengthBased": "{{n}} Based"
     },
     "addRow": {
@@ -21139,6 +21190,27 @@
       "pitchBend": "Pitch Bend",
       "channelPressure": "Channel Pressure",
       "learnAssign": "Learn (Assign)",
+      "emptyTitle": "行がまだありません",
+      "emptyDescription": "ドラム、ノート、またはコントローラーの行を追加してから、ステップをクリックしてオンにします。",
+      "automationCc": "{{name}} (CC {{cc}})",
+      "pad": "パッド {{n}}",
+      "cc": {
+        "1": "モジュレーション",
+        "7": "ボリューム",
+        "10": "パン",
+        "11": "エクスプレッション",
+        "64": "サステイン",
+        "74": "ブライトネス"
+      },
+      "degree": {
+        "root": "ルート",
+        "2nd": "2度",
+        "3rd": "3度",
+        "4th": "4度",
+        "5th": "5度",
+        "6th": "6度",
+        "7th": "7度"
+      },
       "melodic": "Melodic",
       "controllers": "MIDI Controllers",
       "ccNumber": "CC {{cc}}",
@@ -21230,6 +21302,8 @@
       "minor": "minor",
       "mixed": "Mixed"
     },
+    "editFailed": "ステップシーケンサーの編集に失敗しました",
+    "midiUnavailable": "MIDI入力は利用できません: {{reason}}",
     "pageMenu": {
       "cut": "Cut Page",
       "copy": "Copy Page",

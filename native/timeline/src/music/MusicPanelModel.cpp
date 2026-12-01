@@ -333,8 +333,8 @@ void MusicPanelModel::refreshTakes(const QJsonObject& raw) {
     m_takeClipTitle.clear();
     m_takeClipPending = false;
     m_takes.clear();
-    m_takesById.clear();
-    m_activeTakeContext.clear();
+    m_canRegenerateById.clear();
+    m_activeTakeContext = {};
     if (clip.isEmpty() || !tempo) { return; }
     m_takeClipId = clip.value(u"id").toString();
     m_takeClipTitle = (m_trackName.isEmpty() ? tr("Untitled track") : m_trackName) + QStringLiteral(" · ") + bars(clipFrames(clip), *tempo);
@@ -420,10 +420,10 @@ void MusicPanelModel::refreshTakes(const QJsonObject& raw) {
             {"contextStartFrame", static_cast<double>(heard.startFrame)},
             {"contextEndFrame", static_cast<double>(heard.endFrame)},
             {"record", rows}});
-        m_takesById.insert(id, m_takes.last().toMap());
+        m_canRegenerateById.insert(id, !record.isEmpty());
         if (isActive && !contextLabel.isEmpty()) {
-            m_activeTakeContext = {{"id", id}, {"label", contextLabel},
-                {"startFrame", static_cast<double>(heard.startFrame)}, {"endFrame", static_cast<double>(heard.endFrame)}};
+            m_activeTakeContext = {id, contextLabel,
+                static_cast<double>(heard.startFrame), static_cast<double>(heard.endFrame)};
         }
     }
 }

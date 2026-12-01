@@ -1069,18 +1069,14 @@ export function initializeIpcHandlers(): void {
   setVstEventWindowFilter((webContentsId) => getCloudWindow().isCloudWindow(webContentsId));
   const assertTrustedLocalVstSender = (event: Electron.IpcMainInvokeEvent): void => {
     const sender = event?.sender;
-    if (!sender || typeof sender.id !== "number") {
+    if (!sender || !Number.isInteger(sender.id)) {
       throw new Error("VST host is only available to trusted local windows");
     }
     if (getCloudWindow().isCloudWindow(sender.id)) {
       throw new Error("VST host is not available in the cloud window");
     }
-    const url =
-      typeof event.senderFrame?.url === "string" && event.senderFrame.url.length > 0
-        ? event.senderFrame.url
-        : typeof sender.getURL === "function"
-          ? sender.getURL()
-          : "";
+    const frameUrl = event.senderFrame?.url;
+    const url = isNonEmptyString(frameUrl) ? frameUrl : (sender.getURL?.() ?? "");
     if (url && !isTrustedAppOrigin(url)) {
       throw new Error("VST host is only available to trusted local windows");
     }
