@@ -590,7 +590,7 @@ void ExecutionGenerationStore::submitted(const QString &jobId,
   submissions_.insert(jobId, std::move(submission));
 }
 void ExecutionGenerationStore::submitted(const QString &jobId, const QJsonObject &snapshot, // json-boundary: legacy JSON submission bridge
-                                         const QJsonArray &metadata, const QStringList &executed) {
+                                         const QJsonArray &metadata, const QStringList &executed) { // json-boundary: legacy JSON submission bridge
   submitted(jobId, schema::WorkflowResponse::fromJson(snapshot), decodeMetadataMap(metadata), executed);
 }
 void ExecutionGenerationStore::ingest(const QString &jobId, const QJsonObject &event, qint64 now) { // json-boundary: wire run event decode

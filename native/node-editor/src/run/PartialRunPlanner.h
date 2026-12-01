@@ -83,7 +83,7 @@ public:
                  const QHash<QString, schema::NodeMetadata> &metadata,
                  const QStringList &executed);
   void submitted(const QString &jobId, const QJsonObject &fullSnapshot, // json-boundary: legacy JSON submission bridge
-                 const QJsonArray &metadata, const QStringList &executed);
+                 const QJsonArray &metadata, const QStringList &executed); // json-boundary: legacy JSON submission bridge
   void ingest(const QString &jobId, const QJsonObject &event, qint64 now); // json-boundary: wire run event decode
   [[nodiscard]] ExecutionGenerations generations(const QString &workflowId) const;
 private:

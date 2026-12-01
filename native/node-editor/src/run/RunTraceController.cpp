@@ -5,7 +5,8 @@
 #include <QClipboard>
 #include <QDateTime>
 #include <QGuiApplication>
-#include <QJsonDocument>
+#include <QJsonArray>    // json-boundary: tRPC response decode
+#include <QJsonDocument> // json-boundary: tRPC JSON I/O and span JSON export
 #include <QNetworkCookieJar>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -61,21 +62,21 @@ QString usdText(double value)
 {
     return QStringLiteral("$") + QString::number(value, 'f', 4);
 }
-QString valueText(const QJsonValue &value)
+QString valueText(const QJsonValue &value) // json-boundary: dynamic OTel attribute formatting
 {
     if (value.isString()) {
         return value.toString();
     }
     if (value.isObject()) {
-        return QString::fromUtf8(QJsonDocument(value.toObject()).toJson(QJsonDocument::Indented)).trimmed();
+        return QString::fromUtf8(QJsonDocument(value.toObject()).toJson(QJsonDocument::Indented)).trimmed(); // json-boundary: dynamic OTel attribute formatting
     }
     if (value.isArray()) {
-        return QString::fromUtf8(QJsonDocument(value.toArray()).toJson(QJsonDocument::Indented)).trimmed();
+        return QString::fromUtf8(QJsonDocument(value.toArray()).toJson(QJsonDocument::Indented)).trimmed(); // json-boundary: dynamic OTel attribute formatting
     }
-    const auto wrapped = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
+    const auto wrapped = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact); // json-boundary: dynamic OTel attribute formatting
     return QString::fromUtf8(wrapped.mid(1, wrapped.size() - 2));
 }
-QVariantList attributeRows(const QJsonObject &attributes)
+QVariantList attributeRows(const QJsonObject &attributes) // json-boundary: dynamic OTel attribute decode
 {
     QStringList keys = attributes.keys();
     std::sort(keys.begin(), keys.end());
@@ -90,7 +91,7 @@ QString spanStatusLabel(const QString &code)
     return code == QStringLiteral("OK") ? QStringLiteral("ok") : code == QStringLiteral("ERROR") ? QStringLiteral("error") : QStringLiteral("unset");
 }
 // Spans record failures as a status message, an exception event, or an error attribute.
-QString spanError(const QJsonObject &record)
+QString spanError(const QJsonObject &record) // json-boundary: tRPC trace record decode
 {
     const auto message = record["status"].toObject()["message"].toString();
     if (!message.isEmpty()) {
@@ -128,7 +129,7 @@ QString levelLabel(const QString &level)
     }
     return level;
 }
-QString logText(const QJsonObject &log)
+QString logText(const QJsonObject &log) // json-boundary: tRPC log record decode
 {
     const auto attributes = log["attributes"].toObject();
     for (const auto &key : {"log.message", "console.output", "text"}) {
@@ -136,25 +137,36 @@ QString logText(const QJsonObject &log)
             return attributes.value(QLatin1String(key)).toString();
         }
     }
-    return QString::fromUtf8(QJsonDocument(attributes).toJson(QJsonDocument::Compact));
+    return QString::fromUtf8(QJsonDocument(attributes).toJson(QJsonDocument::Compact)); // json-boundary: dynamic log attributes fallback
 }
 QString clockText(double ms)
 {
     return QDateTime::fromMSecsSinceEpoch(qint64(ms)).toString(QStringLiteral("HH:mm:ss"));
 }
-QStringList flagNotices(const QJsonObject &flags, bool limited)
+struct TraceFlags {
+    bool contentExpired = false;
+    QString contentState;
+    bool truncated = false;
+    bool incomplete = false;
+};
+TraceFlags decodeFlags(const QJsonObject &flags) // json-boundary: tRPC response flags decode
+{
+    return {flags["content_expired"].toBool(), flags["content_state"].toString(),
+            flags["truncated"].toBool(), flags["incomplete"].toBool()};
+}
+QStringList flagNotices(const TraceFlags &flags, bool limited)
 {
     QStringList notices;
-    if (flags["content_expired"].toBool()) {
+    if (flags.contentExpired) {
         notices.append(QStringLiteral("Run content expired."));
     }
-    if (flags["content_state"].toString() == QStringLiteral("public")) {
+    if (flags.contentState == QStringLiteral("public")) {
         notices.append(QStringLiteral("Visitor run. Content was not recorded."));
     }
-    if (flags["truncated"].toBool()) {
+    if (flags.truncated) {
         notices.append(QStringLiteral("Recording was truncated at the run limit."));
     }
-    if (flags["incomplete"].toBool()) {
+    if (flags.incomplete) {
         notices.append(QStringLiteral("The trace is incomplete."));
     }
     if (limited) {
@@ -162,23 +174,86 @@ QStringList flagNotices(const QJsonObject &flags, bool limited)
     }
     return notices;
 }
-QString runTitle(const QJsonObject &run, const QString &workflowName, const QString &workflowId)
+RunTraceController::RunRecord decodeRun(const QJsonObject &run) // json-boundary: tRPC run record decode
 {
+    RunTraceController::RunRecord out;
+    out.id = run["id"].toString();
+    out.kind = run["kind"].toString();
+    out.status = run["status"].toString();
+    out.startedAt = run["started_at"].toString();
+    if (run["ended_at"].isString()) { out.endedAt = run["ended_at"].toString(); }
+    if (run["error"].isString()) { out.hasError = true; out.error = run["error"].toString(); }
     const auto app = run["app"].toObject();
-    if (!app.isEmpty() && app["operation_id"].isString()) {
-        return app["operation_id"].toString();
+    if (!app.isEmpty() && app["operation_id"].isString()) { out.appOperationId = app["operation_id"].toString(); }
+    for (const auto &parent : run["parents"].toArray()) {
+        const auto obj = parent.toObject();
+        out.parents.append({obj["kind"].toString(), obj["id"].toString()});
     }
-    const auto kind = run["kind"].toString();
-    if (kind == QStringLiteral("workflow")) {
-        for (const auto &parent : run["parents"].toArray()) {
-            const auto object = parent.toObject();
-            if (object["kind"].toString() == QStringLiteral("workflow") && object["id"].toString() == workflowId && !workflowName.isEmpty()) {
+    return out;
+}
+QList<RunTraceController::TraceSpanNode> decodeTraceNodes(const QJsonArray &nodes, bool includeContent) // json-boundary: tRPC trace node array decode
+{
+    QList<RunTraceController::TraceSpanNode> out;
+    out.reserve(nodes.size());
+    for (const auto &value : nodes) {
+        const auto node = value.toObject();
+        const auto record = node["record"].toObject();
+        const auto attributes = record["attributes"].toObject();
+        RunTraceController::TraceSpanNode span;
+        span.depth = node["depth"].toInt();
+        span.spanId = record["span_id"].toString();
+        span.name = record["name"].toString();
+        span.statusCode = record["status"].toObject()["code"].toString();
+        span.error = spanError(record);
+        span.traceSource = record["resource"].toObject()["nodetool.trace.source"].toString();
+        span.nodeId = attributes["node.id"].toString();
+        span.startTimeMs = record["start_time_ms"].toDouble();
+        span.endTimeMs = record["end_time_ms"].toDouble();
+        span.durationMs = record["duration_ms"].toDouble();
+        const auto cost = attributes["gen_ai.usage.cost_usd"];
+        if (cost.isDouble()) { span.costUsd = cost.toDouble(); }
+        if (includeContent) {
+            span.rawJson = QString::fromUtf8(QJsonDocument(record).toJson(QJsonDocument::Indented)); // json-boundary: raw span JSON copy payload
+            span.attributes = attributeRows(attributes);
+            for (const auto &eventValue : record["events"].toArray()) {
+                const auto event = eventValue.toObject();
+                span.events.append({event["name"].toString(), event["time_ms"].toDouble(),
+                                    attributeRows(event["attributes"].toObject())});
+            }
+        }
+        out.append(std::move(span));
+    }
+    return out;
+}
+RunTraceController::TraceLogEntry decodeLogEntry(const QJsonObject &entry) // json-boundary: tRPC log entry decode
+{
+    RunTraceController::TraceLogEntry out;
+    out.id = entry["id"].toString();
+    out.hasLevel = entry["level"].isString();
+    out.level = out.hasLevel ? entry["level"].toString() : QString{};
+    out.name = entry["name"].toString();
+    out.source = entry["source"].isString() ? entry["source"].toString() : QString{};
+    out.spanId = entry["span_id"].toString();
+    out.spanName = entry["span_name"].toString();
+    out.timeMs = entry["time_ms"].toDouble();
+    out.message = logText(entry).left(LogMessageLimit);
+    out.attributes = attributeRows(entry["attributes"].toObject());
+    return out;
+}
+QString runTitle(const RunTraceController::RunRecord &run, const QString &workflowName, const QString &workflowId)
+{
+    if (!run.appOperationId.isEmpty()) {
+        return run.appOperationId;
+    }
+    if (run.kind == QStringLiteral("workflow")) {
+        for (const auto &parent : run.parents) {
+            if (parent.kind == QStringLiteral("workflow") && parent.id == workflowId && !workflowName.isEmpty()) {
                 return workflowName;
             }
         }
         return QStringLiteral("Workflow run");
     }
-    return kind == QStringLiteral("chat") ? QStringLiteral("Chat turn") : QStringLiteral("App run");
+    return run.kind == QStringLiteral("chat") ? QStringLiteral("Chat turn") : QStringLiteral("App run");
 }
 QString statusWord(const QString &status)
 {
@@ -187,13 +262,13 @@ QString statusWord(const QString &status)
     }
     return status.left(1).toUpper() + status.mid(1);
 }
-QString runDuration(const QJsonObject &run)
+QString runDuration(const RunTraceController::RunRecord &run)
 {
-    if (!run["ended_at"].isString()) {
+    if (run.endedAt.isEmpty()) {
         return {};
     }
-    const auto start = QDateTime::fromString(run["started_at"].toString(), Qt::ISODateWithMs);
-    const auto end = QDateTime::fromString(run["ended_at"].toString(), Qt::ISODateWithMs);
+    const auto start = QDateTime::fromString(run.startedAt, Qt::ISODateWithMs);
+    const auto end = QDateTime::fromString(run.endedAt, Qt::ISODateWithMs);
     if (!start.isValid() || !end.isValid() || end < start) {
         return {};
     }
@@ -241,7 +316,7 @@ void RunTraceController::configure(const QUrl &origin, const QString &token, con
     m_origin = QUrl{};
     m_token.clear();
     m_user.clear();
-    m_runs = {};
+    m_runs.clear();
     m_run = {};
     m_summary = {};
     m_focus = {};
@@ -252,8 +327,8 @@ void RunTraceController::configure(const QUrl &origin, const QString &token, con
     m_focusedSpan.clear();
     m_selectedLog.clear();
     m_pendingNode.clear();
-    m_traceNodes = {};
-    m_focusNodes = {};
+    m_traceNodes.clear();
+    m_focusNodes.clear();
     m_browserSpans = {};
     m_serverSpans = {};
     m_choices = {};
@@ -307,14 +382,14 @@ void RunTraceController::setWorkflow(const QString &id, const QString &name)
     m_copyTimer.stop();
     m_pendingNode.clear();
     m_logsExpired = false;
-    m_runs = {};
+    m_runs.clear();
     m_run = {};
     m_summary = {};
     m_selectedRun.clear();
     m_nextRuns.clear();
     m_focusedSpan.clear();
-    m_traceNodes = {};
-    m_focusNodes = {};
+    m_traceNodes.clear();
+    m_focusNodes.clear();
     m_focus = {};
     m_focusJson.clear();
     m_browserSpans = {};
@@ -341,27 +416,26 @@ void RunTraceController::setActive(bool active)
 
 QVariantList RunTraceController::runs() const
 {
-    QJsonArray rows = m_runs;
+    QList<RunRecord> rows = m_runs;
     bool found = false;
-    for (const auto &value : m_runs) {
-        found = found || value.toObject()["id"].toString() == m_run["id"].toString();
+    for (const auto &run : m_runs) {
+        found = found || run.id == m_run.id;
     }
     if (!m_run.isEmpty() && !found) {
         rows.prepend(m_run);
     }
     const auto now = QDateTime::currentDateTimeUtc();
     QVariantList result;
-    for (const auto &value : rows) {
-        const auto run = value.toObject();
+    for (const auto &run : rows) {
         const auto title = runTitle(run, m_workflowName, m_workflowId);
-        const auto started = QDateTime::fromString(run["started_at"].toString(), Qt::ISODateWithMs);
+        const auto started = QDateTime::fromString(run.startedAt, Qt::ISODateWithMs);
         const auto when = started.isValid() ? WorkflowVersions::relativeTime(started, now) : QString{};
-        const auto status = statusWord(run["status"].toString());
+        const auto status = statusWord(run.status);
         QStringList parts{title, status};
         if (!when.isEmpty()) {
             parts.append(when);
         }
-        result.append(QVariantMap{{"id", run["id"].toString()}, {"title", title}, {"status", run["status"].toString()},
+        result.append(QVariantMap{{"id", run.id}, {"title", title}, {"status", run.status},
                                   {"label", parts.join(QStringLiteral(" · "))}, {"duration", runDuration(run)}});
     }
     return result;
@@ -388,15 +462,15 @@ QVariantMap RunTraceController::selectedLog() const
         return {};
     }
     for (const auto &entry : m_logEntries) {
-        if (entry["id"].toString() != m_selectedLog) {
+        if (entry.id != m_selectedLog) {
             continue;
         }
-        const auto level = entry["level"].isString() ? levelLabel(entry["level"].toString()) : entry["name"].toString();
+        const auto level = entry.hasLevel ? levelLabel(entry.level) : entry.name;
         return {{"id", m_selectedLog},
-                {"spanId", entry["span_id"].toString()},
-                {"spanName", entry["span_name"].toString()},
-                {"meta", clockText(entry["time_ms"].toDouble()) + QStringLiteral(" · ") + level},
-                {"attributes", attributeRows(entry["attributes"].toObject())}};
+                {"spanId", entry.spanId},
+                {"spanName", entry.spanName},
+                {"meta", clockText(entry.timeMs) + QStringLiteral(" · ") + level},
+                {"attributes", entry.attributes}};
     }
     return {};
 }
@@ -411,13 +485,13 @@ void RunTraceController::fail(Kind kind, const QString &message)
     emit changed();
 }
 
-void RunTraceController::request(Kind kind, const QString &procedure, const QJsonObject &input, Result done)
+void RunTraceController::request(Kind kind, const QString &procedure, const QJsonObject &input, Result done) // json-boundary: tRPC request/reply
 {
     if (m_origin.isEmpty()) {
         fail(kind, tr("Connect to a server first"));
         return;
     }
-    const auto input_text = QJsonDocument(input).toJson(QJsonDocument::Compact);
+    const auto input_text = QJsonDocument(input).toJson(QJsonDocument::Compact); // json-boundary: tRPC query input encode
     const auto path = QStringLiteral("/trpc/") + procedure + QStringLiteral("?input=") + QString::fromLatin1(QUrl::toPercentEncoding(QString::fromUtf8(input_text)));
     QNetworkRequest request(m_origin.resolved(QUrl(path)));
     request.setTransferTimeout(30000);
@@ -442,15 +516,15 @@ void RunTraceController::request(Kind kind, const QString &procedure, const QJso
         }
         const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const auto body = reply->readAll();
-        QJsonParseError parse;
-        const auto document = QJsonDocument::fromJson(body, &parse);
+        QJsonParseError parse; // json-boundary: tRPC response decode
+        const auto document = QJsonDocument::fromJson(body, &parse); // json-boundary: tRPC response decode
         if (reply->error() != QNetworkReply::NoError || status < 200 || status >= 300) {
             const auto message = document.object()["error"].toObject()["message"].toString();
             fail(kind, message.isEmpty() ? tr("Server request failed (HTTP %1)").arg(status) : message);
             return;
         }
-        const QJsonValue data = document.object()["result"].toObject()["data"];
-        if (parse.error != QJsonParseError::NoError || !data.isObject()) {
+        const QJsonValue data = document.object()["result"].toObject()["data"]; // json-boundary: tRPC response decode
+        if (parse.error != QJsonParseError::NoError || !data.isObject()) { // json-boundary: tRPC response decode
             fail(kind, tr("Server returned an invalid run response"));
             return;
         }
@@ -479,38 +553,38 @@ void RunTraceController::loadMoreRuns()
 
 void RunTraceController::loadRuns(bool append)
 {
-    QJsonObject input{{"limit", RunPageSize}};
+    QJsonObject input{{"limit", RunPageSize}}; // json-boundary: tRPC runs.list input
     if (!m_workflowId.isEmpty()) {
         input.insert("workflow_id", m_workflowId);
     }
     if (append) {
         input.insert("cursor", m_nextRuns);
     }
-    request(ListKind, QStringLiteral("runs.list"), input, [this, append](QJsonObject result) {
+    request(ListKind, QStringLiteral("runs.list"), input, [this, append](QJsonObject result) { // json-boundary: tRPC runs.list decode
         if (!result["runs"].isArray() || (!result["next_cursor"].isNull() && !result["next_cursor"].isString())) {
             fail(ListKind, tr("Server returned an invalid run list"));
             return;
         }
-        QJsonArray rows = append ? m_runs : QJsonArray{};
+        QList<RunRecord> rows = append ? m_runs : QList<RunRecord>{};
         QSet<QString> ids;
         for (const auto &row : rows) {
-            ids.insert(row.toObject()["id"].toString());
+            ids.insert(row.id);
         }
         for (const auto &row : result["runs"].toArray()) {
-            const auto id = row.toObject()["id"].toString();
-            if (id.isEmpty()) {
+            auto decoded = decodeRun(row.toObject());
+            if (decoded.id.isEmpty()) {
                 fail(ListKind, tr("Server returned an invalid run row"));
                 return;
             }
-            if (!ids.contains(id)) {
-                rows.append(row);
-                ids.insert(id);
+            if (!ids.contains(decoded.id)) {
+                ids.insert(decoded.id);
+                rows.append(std::move(decoded));
             }
         }
-        m_runs = rows;
+        m_runs = std::move(rows);
         m_nextRuns = result["next_cursor"].toString();
-        if (m_selectedRun.isEmpty() && !rows.isEmpty()) {
-            m_selectedRun = rows.first().toObject()["id"].toString();
+        if (m_selectedRun.isEmpty() && !m_runs.isEmpty()) {
+            m_selectedRun = m_runs.first().id;
             loadRunData();
         }
         emit changed();
@@ -529,8 +603,8 @@ void RunTraceController::selectRun(const QString &id)
     m_focusedSpan.clear();
     m_focus = {};
     m_focusJson.clear();
-    m_focusNodes = {};
-    m_traceNodes = {};
+    m_focusNodes.clear();
+    m_traceNodes.clear();
     m_browserSpans = {};
     m_serverSpans = {};
     m_choices = {};
@@ -565,18 +639,18 @@ void RunTraceController::loadRunData()
 void RunTraceController::loadSummary()
 {
     const auto runId = m_selectedRun;
-    request(SummaryKind, QStringLiteral("runs.get"), QJsonObject{{"id", runId}}, [this, runId](QJsonObject result) {
+    request(SummaryKind, QStringLiteral("runs.get"), QJsonObject{{"id", runId}}, [this, runId](QJsonObject result) { // json-boundary: tRPC runs.get decode
         if (runId != m_selectedRun) {
             return;
         }
-        const auto run = result["run"].toObject();
+        const auto run = decodeRun(result["run"].toObject());
         const auto summary = result["summary"].toObject();
-        if (run["id"].toString().isEmpty() || summary.isEmpty()) {
+        if (run.id.isEmpty() || summary.isEmpty()) {
             fail(SummaryKind, tr("Server returned an invalid run summary"));
             return;
         }
         m_run = run;
-        const auto status = run["status"].toString();
+        const auto &status = run.status;
         double cost = 0;
         const auto costs = summary["cost_by_provider"].toObject();
         for (auto it = costs.begin(); it != costs.end(); ++it) {
@@ -595,27 +669,35 @@ void RunTraceController::loadSummary()
             line.append(usdText(cost));
         }
         QVariantMap map{{"status", status}, {"statusLabel", statusWord(status)}, {"line", line.join(QStringLiteral(" · "))},
-                        {"failureVisible", false}, {"notices", flagNotices(summary.isEmpty() ? QJsonObject{} : QJsonObject{{"content_expired", summary["content_expired"]}, {"content_state", summary["content_state"]}, {"truncated", summary["truncated"]}, {"incomplete", summary["incomplete"]}}, false)}};
+                        {"failureVisible", false}, {"notices", flagNotices(decodeFlags(summary), false)}};
         const auto failedSpan = summary["first_failed_span_id"].toString();
         if (status == QStringLiteral("failed") || !failedSpan.isEmpty()) {
             const auto path = summary["failure_path"].toArray();
-            QJsonObject failing = path.isEmpty() ? QJsonObject{} : path.last().toObject();
+            QString failingName, failingError;
+            bool hasFailingError = false;
+            if (!path.isEmpty()) {
+                const auto last = path.last().toObject();
+                failingName = last["name"].toString();
+                if (last["error"].isString()) { hasFailingError = true; failingError = last["error"].toString(); }
+            }
             for (auto it = path.end(); it != path.begin();) {
                 --it;
-                if (it->toObject()["error"].isString()) {
-                    failing = it->toObject();
+                const auto step = it->toObject();
+                if (step["error"].isString()) {
+                    failingName = step["name"].toString();
+                    failingError = step["error"].toString();
+                    hasFailingError = true;
                     break;
                 }
             }
-            const auto name = failing["name"].toString();
-            const auto message = run["error"].isString() ? run["error"].toString()
-                : failing["error"].isString() ? failing["error"].toString() : QStringLiteral("No error message was recorded.");
+            const auto message = run.hasError ? run.error
+                : hasFailingError ? failingError : QStringLiteral("No error message was recorded.");
             const bool failed = status == QStringLiteral("failed");
             QString title;
             if (failed) {
-                title = name.isEmpty() ? QStringLiteral("Run failed") : QStringLiteral("Run failed in ") + name;
+                title = failingName.isEmpty() ? QStringLiteral("Run failed") : QStringLiteral("Run failed in ") + failingName;
             } else {
-                title = name.isEmpty() ? QStringLiteral("A span failed, but the run continued") : QStringLiteral("A span failed in %1, but the run continued").arg(name);
+                title = failingName.isEmpty() ? QStringLiteral("A span failed, but the run continued") : QStringLiteral("A span failed in %1, but the run continued").arg(failingName);
             }
             map["failureVisible"] = true;
             map["failureSeverity"] = failed ? QStringLiteral("error") : QStringLiteral("warning");
@@ -632,138 +714,131 @@ void RunTraceController::loadTrace()
 {
     const auto runId = m_selectedRun;
     const bool trace = m_view == QStringLiteral("trace");
-    QJsonObject input{{"id", runId}, {"depth", trace ? m_depth : 64}, {"limit", TraceLimit}, {"errors_only", trace && m_errorsOnly}};
+    QJsonObject input{{"id", runId}, {"depth", trace ? m_depth : 64}, {"limit", TraceLimit}, {"errors_only", trace && m_errorsOnly}}; // json-boundary: tRPC runs.trace input
     if (trace && !m_name.isEmpty()) {
         input.insert("name", m_name);
     }
     if (runId.isEmpty()) { return; }
-    request(TraceKind, QStringLiteral("runs.trace"), input, [this, runId](QJsonObject result) {
+    request(TraceKind, QStringLiteral("runs.trace"), input, [this, runId](QJsonObject result) { // json-boundary: tRPC runs.trace decode
         if (runId == m_selectedRun) {
             applyTrace(result);
         }
     });
 }
 
-void RunTraceController::applyTrace(const QJsonObject &result)
+void RunTraceController::applyTrace(const QJsonObject &result) // json-boundary: tRPC runs.trace decode
 {
     if (!result["nodes"].isArray()) {
         fail(TraceKind, tr("Server returned an invalid trace"));
         return;
     }
-    m_traceNodes = result["nodes"].toArray();
-    m_traceNotices = flagNotices(result, result["limited"].toBool());
+    const bool limited = result["limited"].toBool();
+    m_traceNodes = decodeTraceNodes(result["nodes"].toArray(), false);
+    m_traceNotices = flagNotices(decodeFlags(result), limited);
     m_runStart = std::numeric_limits<double>::max();
     for (const auto &node : m_traceNodes) {
-        m_runStart = std::min(m_runStart, node.toObject()["record"].toObject()["start_time_ms"].toDouble());
+        m_runStart = std::min(m_runStart, node.startTimeMs);
     }
     if (m_traceNodes.isEmpty()) {
         m_runStart = 0;
     }
     m_keepContext = false;
-    if (!result["limited"].toBool()) {
+    if (!limited) {
         for (const auto &node : m_traceNodes) {
-            m_keepContext = m_keepContext || node.toObject()["record"].toObject()["span_id"].toString() == m_focusedSpan;
+            m_keepContext = m_keepContext || node.spanId == m_focusedSpan;
         }
     }
     QVariantList choices;
-    for (const auto &value : m_traceNodes) {
-        const auto node = value.toObject();
-        const auto record = node["record"].toObject();
-        const auto indent = QString(qMin(node["depth"].toInt(), 8) * 2, QLatin1Char(' '));
-        const auto offset = std::max(0.0, record["start_time_ms"].toDouble() - m_runStart);
-        choices.append(QVariantMap{{"value", record["span_id"].toString()},
-                                   {"name", record["name"].toString()},
-                                   {"status", record["status"].toObject()["code"].toString()},
-                                   {"depth", std::clamp(node["depth"].toInt(), 0, 8)},
-                                   {"timing", QStringLiteral("+") + durationText(offset) + QStringLiteral(" · ") + durationText(record["duration_ms"].toDouble())},
-                                   {"label", indent + record["name"].toString() + QStringLiteral(" · +") + durationText(offset) + QStringLiteral(" · ") + durationText(record["duration_ms"].toDouble())}});
+    for (const auto &node : m_traceNodes) {
+        const auto indent = QString(qMin(node.depth, 8) * 2, QLatin1Char(' '));
+        const auto offset = std::max(0.0, node.startTimeMs - m_runStart);
+        choices.append(QVariantMap{{"value", node.spanId},
+                                   {"name", node.name},
+                                   {"status", node.statusCode},
+                                   {"depth", std::clamp(node.depth, 0, 8)},
+                                   {"timing", QStringLiteral("+") + durationText(offset) + QStringLiteral(" · ") + durationText(node.durationMs)},
+                                   {"label", indent + node.name + QStringLiteral(" · +") + durationText(offset) + QStringLiteral(" · ") + durationText(node.durationMs)}});
     }
     m_choices = choices;
     rebuildLogs();
     resolvePendingNode();
     // The spans shown depend on the focus result.
-    applyFocus(QJsonObject{{"__rebuild", true}});
+    rebuildSpans();
 }
 
 void RunTraceController::loadFocus()
 {
     const auto runId = m_selectedRun;
     const auto span = m_focusedSpan;
-    request(FocusKind, QStringLiteral("runs.trace"), QJsonObject{{"id", runId}, {"focus_span_id", span}, {"include_content", true}},
-            [this, runId, span](QJsonObject result) {
+    request(FocusKind, QStringLiteral("runs.trace"), QJsonObject{{"id", runId}, {"focus_span_id", span}, {"include_content", true}}, // json-boundary: tRPC runs.trace focus input
+            [this, runId, span](QJsonObject result) { // json-boundary: tRPC runs.trace focus decode
                 if (runId == m_selectedRun && span == m_focusedSpan) {
                     applyFocus(result);
                 }
             });
 }
 
-void RunTraceController::applyFocus(const QJsonObject &result)
+void RunTraceController::applyFocus(const QJsonObject &result) // json-boundary: tRPC runs.trace focus decode
 {
-    if (!result.contains("__rebuild")) {
-        if (!result["nodes"].isArray()) {
-            fail(FocusKind, tr("Server returned an invalid trace"));
-            return;
-        }
-        m_focusNodes = result["nodes"].toArray();
-        m_focusNotices = flagNotices(result, result["limited"].toBool());
-        m_focus = {};
-        m_focusJson.clear();
-        if (!result["content_expired"].toBool()) {
-            for (const auto &value : m_focusNodes) {
-                const auto record = value.toObject()["record"].toObject();
-                if (record["span_id"].toString() != m_focusedSpan) {
-                    continue;
-                }
-                const auto code = record["status"].toObject()["code"].toString();
-                const auto error = spanError(record);
-                const auto attributes = record["attributes"].toObject();
-                QStringList meta{durationText(record["duration_ms"].toDouble()),
-                                 QStringLiteral("starts at +") + durationText(std::max(0.0, record["start_time_ms"].toDouble() - m_runStart))};
-                if (attributes["gen_ai.usage.cost_usd"].isDouble()) {
-                    meta.append(usdText(attributes["gen_ai.usage.cost_usd"].toDouble()));
-                }
-                QVariantList events;
-                for (const auto &eventValue : record["events"].toArray()) {
-                    const auto event = eventValue.toObject();
-                    events.append(QVariantMap{{"label", QStringLiteral("+") + durationText(std::max(0.0, event["time_ms"].toDouble() - record["start_time_ms"].toDouble())) + QStringLiteral(" · ") + event["name"].toString()},
-                                              {"attributes", attributeRows(event["attributes"].toObject())}});
-                }
-                m_focusJson = QString::fromUtf8(QJsonDocument(record).toJson(QJsonDocument::Indented));
-                m_focus = {{"spanId", m_focusedSpan}, {"name", record["name"].toString()}, {"status", code},
-                           {"statusLabel", spanStatusLabel(code)}, {"error", error}, {"meta", meta.join(QStringLiteral(" · "))},
-                           {"attributes", attributeRows(attributes)}, {"events", events},
-                           {"json", boundedText(m_focusJson)}};
+    if (!result["nodes"].isArray()) {
+        fail(FocusKind, tr("Server returned an invalid trace"));
+        return;
+    }
+    const auto flags = decodeFlags(result);
+    m_focusNodes = decodeTraceNodes(result["nodes"].toArray(), !flags.contentExpired);
+    m_focusNotices = flagNotices(flags, result["limited"].toBool());
+    m_focus = {};
+    m_focusJson.clear();
+    if (!flags.contentExpired) {
+        for (const auto &node : m_focusNodes) {
+            if (node.spanId != m_focusedSpan) {
+                continue;
             }
+            QStringList meta{durationText(node.durationMs),
+                             QStringLiteral("starts at +") + durationText(std::max(0.0, node.startTimeMs - m_runStart))};
+            if (node.costUsd.has_value()) {
+                meta.append(usdText(*node.costUsd));
+            }
+            QVariantList events;
+            for (const auto &event : node.events) {
+                events.append(QVariantMap{{"label", QStringLiteral("+") + durationText(std::max(0.0, event.timeMs - node.startTimeMs)) + QStringLiteral(" · ") + event.name},
+                                          {"attributes", event.attributes}});
+            }
+            m_focusJson = node.rawJson;
+            m_focus = {{"spanId", m_focusedSpan}, {"name", node.name}, {"status", node.statusCode},
+                       {"statusLabel", spanStatusLabel(node.statusCode)}, {"error", node.error}, {"meta", meta.join(QStringLiteral(" · "))},
+                       {"attributes", node.attributes}, {"events", events},
+                       {"json", boundedText(m_focusJson)}};
         }
     }
+    rebuildSpans();
+}
+
+void RunTraceController::rebuildSpans()
+{
     // The whole run stays visible around a focused span unless the list is a bounded portion.
     const auto &source = !m_focusedSpan.isEmpty() && !m_keepContext ? m_focusNodes : m_traceNodes;
     double start = std::numeric_limits<double>::max();
     double end = 0;
     for (const auto &node : source) {
-        const auto record = node.toObject()["record"].toObject();
-        start = std::min(start, record["start_time_ms"].toDouble());
-        end = std::max(end, record["end_time_ms"].toDouble());
+        start = std::min(start, node.startTimeMs);
+        end = std::max(end, node.endTimeMs);
     }
     const auto duration = std::max(1.0, end - (source.isEmpty() ? 0 : start));
     const auto horizon = durationText(duration);
     QVariantList browser, server;
-    for (const auto &value : source) {
-        const auto node = value.toObject();
-        const auto record = node["record"].toObject();
-        const auto code = record["status"].toObject()["code"].toString();
-        const auto offset = std::max(0.0, (record["start_time_ms"].toDouble() - start) / duration * 100);
-        const auto width = std::max(0.5, std::min(100 - offset, record["duration_ms"].toDouble() / duration * 100));
-        auto durationLabel = durationText(record["duration_ms"].toDouble());
-        const QJsonValue cost = record["attributes"].toObject()["gen_ai.usage.cost_usd"];
-        if (cost.isDouble()) {
-            durationLabel += QStringLiteral(" · ") + usdText(cost.toDouble());
+    for (const auto &node : source) {
+        const auto offset = std::max(0.0, (node.startTimeMs - start) / duration * 100);
+        const auto width = std::max(0.5, std::min(100 - offset, node.durationMs / duration * 100));
+        auto durationLabel = durationText(node.durationMs);
+        if (node.costUsd.has_value()) {
+            durationLabel += QStringLiteral(" · ") + usdText(*node.costUsd);
         }
-        const QVariantMap row{{"spanId", record["span_id"].toString()}, {"name", record["name"].toString()}, {"status", code},
-                              {"statusLabel", spanStatusLabel(code)}, {"depth", node["depth"].toInt()}, {"duration", durationLabel},
-                              {"offset", offset}, {"width", width}, {"horizon", horizon}, {"error", spanError(record)},
-                              {"timeline", QStringLiteral("%1 timeline: %2 ms from start, %3 ms duration").arg(record["name"].toString(), QString::number(std::max(0.0, record["start_time_ms"].toDouble() - start), 'f', 1), QString::number(record["duration_ms"].toDouble(), 'f', 1))}};
-        if (record["resource"].toObject()["nodetool.trace.source"].toString() == QStringLiteral("browser")) {
+        const QVariantMap row{{"spanId", node.spanId}, {"name", node.name}, {"status", node.statusCode},
+                              {"statusLabel", spanStatusLabel(node.statusCode)}, {"depth", node.depth}, {"duration", durationLabel},
+                              {"offset", offset}, {"width", width}, {"horizon", horizon}, {"error", node.error},
+                              {"timeline", QStringLiteral("%1 timeline: %2 ms from start, %3 ms duration").arg(node.name, QString::number(std::max(0.0, node.startTimeMs - start), 'f', 1), QString::number(node.durationMs, 'f', 1))}};
+        if (node.traceSource == QStringLiteral("browser")) {
             browser.append(row);
         } else {
             server.append(row);
@@ -780,7 +855,7 @@ void RunTraceController::loadLogs(bool append)
         return;
     }
     const auto runId = m_selectedRun;
-    QJsonObject input{{"id", runId}, {"include_content", true}, {"limit", LogPageSize}};
+    QJsonObject input{{"id", runId}, {"include_content", true}, {"limit", LogPageSize}}; // json-boundary: tRPC runs.logs input
     if (!m_logLevel.isEmpty()) {
         input.insert("level", m_logLevel);
     }
@@ -794,7 +869,7 @@ void RunTraceController::loadLogs(bool append)
         input.insert("cursor", m_nextLogs);
     }
     m_moreLogs = append;
-    request(LogsKind, QStringLiteral("runs.logs"), input, [this, runId, append](QJsonObject result) {
+    request(LogsKind, QStringLiteral("runs.logs"), input, [this, runId, append](QJsonObject result) { // json-boundary: tRPC runs.logs decode
         m_moreLogs = false;
         if (runId == m_selectedRun) {
             applyLogs(result, append);
@@ -802,7 +877,7 @@ void RunTraceController::loadLogs(bool append)
     });
 }
 
-void RunTraceController::applyLogs(const QJsonObject &result, bool append)
+void RunTraceController::applyLogs(const QJsonObject &result, bool append) // json-boundary: tRPC runs.logs decode
 {
     if (!result["logs"].isArray() || (!result["next_cursor"].isNull() && !result["next_cursor"].isString())) {
         fail(LogsKind, tr("Server returned an invalid log page"));
@@ -813,24 +888,25 @@ void RunTraceController::applyLogs(const QJsonObject &result, bool append)
     }
     QSet<QString> ids;
     for (const auto &entry : m_logEntries) {
-        ids.insert(entry["id"].toString());
+        ids.insert(entry.id);
     }
     for (const auto &value : result["logs"].toArray()) {
-        const auto entry = value.toObject();
-        if (!ids.contains(entry["id"].toString())) {
-            m_logEntries.append(entry);
-            ids.insert(entry["id"].toString());
+        auto entry = decodeLogEntry(value.toObject());
+        if (!ids.contains(entry.id)) {
+            ids.insert(entry.id);
+            m_logEntries.append(std::move(entry));
         }
     }
-    std::stable_sort(m_logEntries.begin(), m_logEntries.end(), [](const QJsonObject &a, const QJsonObject &b) {
-        if (a["time_ms"].toDouble() != b["time_ms"].toDouble()) {
-            return a["time_ms"].toDouble() < b["time_ms"].toDouble();
+    std::stable_sort(m_logEntries.begin(), m_logEntries.end(), [](const TraceLogEntry &a, const TraceLogEntry &b) {
+        if (a.timeMs != b.timeMs) {
+            return a.timeMs < b.timeMs;
         }
-        return a["id"].toString() < b["id"].toString();
+        return a.id < b.id;
     });
+    const auto flags = decodeFlags(result);
     m_nextLogs = result["next_cursor"].toString();
-    m_logsExpired = result["content_expired"].toBool() || (append && m_logsExpired);
-    m_logNotices = flagNotices(result, result["limited"].toBool());
+    m_logsExpired = flags.contentExpired || (append && m_logsExpired);
+    m_logNotices = flagNotices(flags, result["limited"].toBool());
     rebuildLogs();
     emit changed();
 }
@@ -840,15 +916,13 @@ void RunTraceController::rebuildLogs()
     QVariantList rows;
     QStringList sources;
     for (const auto &entry : m_logEntries) {
-        const auto source = entry["source"].isString() ? entry["source"].toString() : QString{};
-        if (!source.isEmpty() && !sources.contains(source)) {
-            sources.append(source);
+        if (!entry.source.isEmpty() && !sources.contains(entry.source)) {
+            sources.append(entry.source);
         }
-        auto message = logText(entry).left(LogMessageLimit);
-        rows.append(QVariantMap{{"id", entry["id"].toString()}, {"time", clockText(entry["time_ms"].toDouble())},
-                                {"level", levelLabel(entry["level"].toString())}, {"levelKey", entry["level"].toString()},
-                                {"source", source.isEmpty() ? entry["name"].toString() : source}, {"spanId", entry["span_id"].toString()},
-                                {"spanName", entry["span_name"].toString()}, {"message", message}});
+        rows.append(QVariantMap{{"id", entry.id}, {"time", clockText(entry.timeMs)},
+                                {"level", levelLabel(entry.level)}, {"levelKey", entry.level},
+                                {"source", entry.source.isEmpty() ? entry.name : entry.source}, {"spanId", entry.spanId},
+                                {"spanName", entry.spanName}, {"message", entry.message}});
     }
     if (!m_logSource.isEmpty() && !sources.contains(m_logSource)) {
         sources.append(m_logSource);
@@ -862,11 +936,10 @@ void RunTraceController::resolvePendingNode()
     if (m_pendingNode.isEmpty()) {
         return;
     }
-    for (const auto &value : m_traceNodes) {
-        const auto record = value.toObject()["record"].toObject();
-        if (record["attributes"].toObject()["node.id"].toString() == m_pendingNode) {
+    for (const auto &node : m_traceNodes) {
+        if (node.nodeId == m_pendingNode) {
             m_pendingNode.clear();
-            focusSpan(record["span_id"].toString());
+            focusSpan(node.spanId);
             return;
         }
     }
@@ -936,7 +1009,7 @@ void RunTraceController::focusSpan(const QString &spanId)
     m_focusedSpan = spanId;
     m_focus = {};
     m_focusJson.clear();
-    m_focusNodes = {};
+    m_focusNodes.clear();
     m_focusNotices.clear();
     m_selectedLog.clear();
     emit changed();
@@ -954,12 +1027,12 @@ void RunTraceController::clearFocus()
     m_focusedSpan.clear();
     m_focus = {};
     m_focusJson.clear();
-    m_focusNodes = {};
+    m_focusNodes.clear();
     m_focusNotices.clear();
     ++m_sequence[FocusKind];
     m_loading[FocusKind] = false;
     m_errors[FocusKind].clear();
-    applyFocus(QJsonObject{{"__rebuild", true}});
+    rebuildSpans();
     if (m_view == QStringLiteral("logs")) {
         loadLogs(false);
     }
