@@ -15,6 +15,7 @@
 #include "player/JsonSaveHost.h"
 #include "player/PlayerInput.h"
 #include "render/GameViewport.h"
+#include <QImage>
 #include <QLocalServer>
 #include <QObject>
 #include <QPointer>
@@ -301,7 +302,16 @@ public:
   void setActiveDragAxis(int axis);
 
   std::shared_ptr<FrameMailbox> mailbox() const { return mailbox_; }
+  GameViewport *viewport() const noexcept { return viewport_.data(); }
+  bool hasDocument() const noexcept { return bool(document_); }
+  bool isDragging() const noexcept { return drag_.has_value() || activeDragAxis_ != 0; }
+  quint64 documentGeneration() const noexcept { return documentGeneration_; }
   Q_INVOKABLE void attachViewport(GameViewport *viewport);
+  Q_INVOKABLE void registerShellBridge(QObject *shellRoot, QObject *dockStore);
+  QObject *shellRoot() const noexcept { return shellRoot_.data(); }
+  QObject *dockStore() const noexcept { return dockStore_.data(); }
+  void setOffscreenGrabber(std::function<QImage()> grabber);
+  QImage grabEditorWindowImage() const;
   static std::span<const std::string_view> supportedRpcOperations() noexcept;
   Json dispatch(const Json &request);
   bool listen(const QString &name);
@@ -325,6 +335,7 @@ public:
 
   // Viewport picking & camera actions
   Q_INVOKABLE void pickViewport(double x, double y, bool additive = false);
+  quint64 pickViewportAsync(double x, double y, bool additive = false);
   Q_INVOKABLE void frameSelection();
   Q_INVOKABLE void alignSelectionToGround();
   Q_INVOKABLE void setCameraPreset(const QString &preset);
@@ -403,6 +414,7 @@ public:
   Q_INVOKABLE bool launchExternalPlayer();
 
   // Inspection & runtime input
+  Q_INVOKABLE QString documentJson() const;
   Q_INVOKABLE QString selectedJson() const;
   Q_INVOKABLE QString source(const QString &id) const;
   Q_INVOKABLE QString classify(const QString &operations) const;
@@ -423,6 +435,8 @@ signals:
   void scriptDiagnosticChanged();
   void assistantSessionChanged();
   void serverConfigChanged();
+  void pickCompleted(quint64 requestId, const QString &entityId);
+  void shellBridgeChanged();
 
 private:
   using AuthoredEntity = std::variant<schema::NativeGameEntity, schema::NativeGame2dEntity>;
@@ -525,6 +539,10 @@ private:
 
   // Optional host-injected assistant session and server connection settings
   QPointer<QObject> assistantSession_;
+  QPointer<QObject> shellRoot_;
+  QPointer<QObject> dockStore_;
+  std::function<QImage()> offscreenGrabber_;
+  quint64 documentGeneration_ = 0;
   QString serverUrl_;
   QString cloudGameId_;
 

@@ -56,6 +56,40 @@ Item {
         }
     }
 
+    function revealPanelInDock(panelId: string): void {
+        dockCanvas.revealPanel(panelId)
+    }
+
+    function maximizedGroupId(): string {
+        return dockCanvas.maximizedGroup
+    }
+
+    function themeMode(): string {
+        if (Ui.Theme.preference === Ui.Theme.Dark) {
+            return "dark"
+        }
+        if (Ui.Theme.preference === Ui.Theme.Light) {
+            return "light"
+        }
+        return "system"
+    }
+
+    function setThemeMode(mode: string): bool {
+        if (mode === "dark") {
+            Ui.Theme.preference = Ui.Theme.Dark
+            return true
+        }
+        if (mode === "light") {
+            Ui.Theme.preference = Ui.Theme.Light
+            return true
+        }
+        if (mode === "system") {
+            Ui.Theme.preference = Ui.Theme.System
+            return true
+        }
+        return false
+    }
+
     function openScriptInPanel(scriptId: string): void {
         dockCanvas.revealPanel("scripts")
         if (scriptsHost.item) {
@@ -208,6 +242,7 @@ Item {
                 "animation-graph",
                 "assistant"
             ])
+            root.editor.registerShellBridge(root, dockStore)
         }
     }
 

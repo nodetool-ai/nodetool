@@ -17,6 +17,8 @@
 #include <QLocalSocket>
 #include <QProcess>
 #include <QQuaternion>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QSaveFile>
 #include <QUuid>
 #include <QVector3D>
@@ -1921,6 +1923,7 @@ void EditorController::openDocumentTyped(schema::NativeGameDocument doc, QString
   compileTyped(candidate->typed());
   stop();
   document_ = std::move(candidate);
+  ++documentGeneration_;
   path_ = std::move(path);
   selected_.clear();
   selectedIds_.clear();
@@ -2994,15 +2997,19 @@ void EditorController::pickViewport2D(double x, double y, bool additive) {
 }
 
 void EditorController::pickViewport(double x, double y, bool additive) {
+  (void)pickViewportAsync(x, y, additive);
+}
+
+quint64 EditorController::pickViewportAsync(double x, double y, bool additive) {
   if (!document_ || !std::isfinite(x) || !std::isfinite(y)) {
-    return;
+    return 0;
   }
   if (is2D()) {
     pickViewport2D(x, y, additive);
-    return;
+    return 0;
   }
   if (!viewport_) {
-    return;
+    return 0;
   }
   constexpr std::size_t kMaxPendingPickMeta = 32;
   const quint64 reqId = ++pickRequestSeq_;
@@ -3016,6 +3023,7 @@ void EditorController::pickViewport(double x, double y, bool additive) {
       .additive = additive,
   });
   viewport_->requestPickTagged(static_cast<float>(x), static_cast<float>(y), reqId);
+  return reqId;
 }
 
 void EditorController::handlePickResult(quint64 requestId, const QString &entityId) {
@@ -3028,16 +3036,19 @@ void EditorController::handlePickResult(quint64 requestId, const QString &entity
   pendingPicks_.erase(it);
 
   if (!document_) {
+    emit pickCompleted(requestId, {});
     return;
   }
   const QString currentScene = QString::fromStdString(resolveActiveSceneId(document_->typed()));
   if (currentScene != pending.sceneId || revision() != pending.revision) {
+    emit pickCompleted(requestId, {});
     return;
   }
   if (entityId.isEmpty()) {
     if (!pending.additive) {
       clearSelection();
     }
+    emit pickCompleted(requestId, {});
     return;
   }
   if (pending.additive) {
@@ -3045,6 +3056,7 @@ void EditorController::handlePickResult(quint64 requestId, const QString &entity
   } else {
     select(entityId);
   }
+  emit pickCompleted(requestId, entityId);
 }
 
 QVector3D EditorController::quaternionToEulerDegrees(double x, double y, double z, double w) const {
@@ -3070,6 +3082,17 @@ bool EditorController::setEntityRotationEuler(double pitch, double yaw, double r
                             QVariantList{static_cast<double>(q.x()), static_cast<double>(q.y()),
                                          static_cast<double>(q.z()),
                                          static_cast<double>(q.scalar())});
+}
+
+QString EditorController::documentJson() const {
+  if (!document_) {
+    return {};
+  }
+  try {
+    return QString::fromStdString(document().dump());
+  } catch (...) {
+    return {};
+  }
 }
 
 QString EditorController::selectedJson() const {
@@ -4694,6 +4717,32 @@ bool EditorController::launchExternalPlayer() {
                                  static_cast<qint64>(currentTick()));
     return fail(e);
   }
+}
+
+void EditorController::registerShellBridge(QObject *shellRoot, QObject *dockStore) {
+  if (shellRoot_ == shellRoot && dockStore_ == dockStore) {
+    return;
+  }
+  shellRoot_ = shellRoot;
+  dockStore_ = dockStore;
+  emit shellBridgeChanged();
+}
+
+void EditorController::setOffscreenGrabber(std::function<QImage()> grabber) {
+  offscreenGrabber_ = std::move(grabber);
+}
+
+QImage EditorController::grabEditorWindowImage() const {
+  if (offscreenGrabber_) {
+    return offscreenGrabber_();
+  }
+  if (viewport_ && viewport_->window()) {
+    return viewport_->window()->grabWindow();
+  }
+  if (auto *item = qobject_cast<QQuickItem *>(shellRoot_.data()); item && item->window()) {
+    return item->window()->grabWindow();
+  }
+  return {};
 }
 
 void EditorController::attachViewport(GameViewport *viewport) {

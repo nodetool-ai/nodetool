@@ -62,6 +62,8 @@ add_library(game_editor_model
   src/editor/EntityTreeModel.h
   src/editor/GameAssetThumbnailProvider.cpp
   src/editor/GameAssetThumbnailProvider.h
+  src/editor/GameChatHost.cpp
+  src/editor/GameChatHost.h
   src/editor/GameCommandRegistry.cpp
   src/editor/GameCommandRegistry.h
   src/editor/InspectorModel.cpp
@@ -163,5 +165,12 @@ if(BUILD_TESTING)
   nodetool_use_code_editor(game-editor-gesture-tests)
   add_test(NAME native-game-editor-gestures COMMAND game-editor-gesture-tests)
   set_tests_properties(native-game-editor-gestures PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+  add_executable(game-chat-host-tests tests/GameChatHostTest.cpp)
+  target_link_libraries(game-chat-host-tests PRIVATE game_editor_qml game_editor_qmlplugin Qt6::QuickControls2 Qt6::Test)
+  nodetool_use_dock(game-chat-host-tests)
+  nodetool_use_code_editor(game-chat-host-tests)
+  add_test(NAME native-game-chat-host COMMAND game-chat-host-tests)
+  set_tests_properties(native-game-chat-host PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 qt_finalize_target(game-editor)

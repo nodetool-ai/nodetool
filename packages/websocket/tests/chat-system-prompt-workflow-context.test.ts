@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { ChatSource } from "@nodetool-ai/protocol";
 
-import { buildChatAgentSystemPrompt } from "../src/websocket-client-session.js";
+import {
+  buildChatAgentSystemPrompt,
+  focusedUiToolNames
+} from "../src/session/chat-prompt.js";
 
 describe("buildChatAgentSystemPrompt — the workflow the turn is bound to", () => {
   it("directs an agent from a typed run/span reference to summary-first owner-scoped readers", () => {
@@ -96,6 +99,43 @@ describe("buildChatAgentSystemPrompt — the workflow the turn is bound to", () 
     expect(prompt).toContain("get_native_game");
     expect(prompt).toContain("capture_native_game_frame");
     expect(prompt).toContain("Leave publishing to the user");
+  });
+
+  it("directs the native game editor assistant to live ui_game_* tools when present", () => {
+    const nativeTools = [
+      "ui_game_get_state",
+      "ui_game_edit_entity",
+      "ui_game_capture_viewport",
+      "ui_game_script_diagnostic",
+      "ui_timeline_get_state"
+    ];
+    const uiContext = {
+      focused: { type: "game" as const, id: "native-local:1", title: "Kindle" },
+      open: [{ type: "game" as const, id: "native-local:1", title: "Kindle" }],
+      selection: { entity_ids: ["hero"] },
+      source: "game_assistant" as const
+    };
+    const prompt = buildChatAgentSystemPrompt("default", null, uiContext, null, nativeTools);
+    expect(prompt).toContain('native game "Kindle" (id: native-local:1)');
+    expect(prompt).toContain("ui_game_get_state");
+    expect(prompt).toContain("ui_game_capture_viewport");
+    expect(prompt).toContain("ui_game_script_diagnostic");
+    expect(prompt).not.toContain("get_native_game");
+
+    expect(focusedUiToolNames(uiContext, nativeTools)).toEqual([
+      "ui_game_get_state",
+      "ui_game_edit_entity",
+      "ui_game_capture_viewport",
+      "ui_game_script_diagnostic"
+    ]);
+    expect(
+      focusedUiToolNames({ source: "game_assistant" }, nativeTools)
+    ).toEqual([
+      "ui_game_get_state",
+      "ui_game_edit_entity",
+      "ui_game_capture_viewport",
+      "ui_game_script_diagnostic"
+    ]);
   });
 
   it("still names a source when no document is open", () => {
