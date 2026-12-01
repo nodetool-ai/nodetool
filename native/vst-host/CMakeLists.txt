@@ -90,7 +90,7 @@ if(VSTHOST_BUILD_TESTS)
 
     juce_add_console_app(vst_host_test PRODUCT_NAME "vst_host_test")
     target_sources(vst_host_test PRIVATE test/vst_host_test.cpp source/VstHost.cpp)
-    target_compile_definitions(vst_host_test PRIVATE ${VSTHOST_DEFS})
+    target_compile_definitions(vst_host_test PRIVATE ${VSTHOST_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1)
     target_link_libraries(vst_host_test PRIVATE ${VSTHOST_LIBS})
     add_dependencies(vst_host_test tst_vsthostprotocol)
     if(VSTHOST_BUILD_TEST_PLUGINS)

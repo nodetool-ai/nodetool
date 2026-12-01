@@ -294,8 +294,7 @@ void pumpMessageQueue(int milliseconds) {
     }
 #else
     if (auto* mm = juce::MessageManager::getInstanceWithoutCreating()) {
-        juce::Timer::callAfterDelay(milliseconds, [mm] { mm->stopDispatchLoop(); });
-        mm->runDispatchLoop();
+        mm->runDispatchLoopUntil(milliseconds);
     }
 #endif
 }

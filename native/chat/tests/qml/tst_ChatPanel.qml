@@ -1232,11 +1232,14 @@ TestCase {
         view.positionViewAtEnd()
         wait(30)
         // Wheel scrolling is movement too. A drag over the rows would select
-        // their text instead.
-        for (let i = 0; i < 10; ++i) {
+        // their text instead. Flickable turns each wheel step into a distance
+        // from the event timing, so scroll until the view is past the follow
+        // threshold instead of a fixed number of steps.
+        for (let i = 0; i < 60 && conversation.nearEnd; ++i) {
             mouseWheel(view, view.width / 2, view.height / 2, 0, 120)
             wait(20)
         }
+        verify(!conversation.nearEnd, "wheel scrolling left the view near the end")
         tryCompare(view, "moving", false)
         compare(conversation.followBottom, false)
         const jump = findChild(conversation, "chatScrollToLatest")
