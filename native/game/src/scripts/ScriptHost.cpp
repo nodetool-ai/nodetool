@@ -1,6 +1,5 @@
 #include "ScriptHost.h"
 #include "LuauBackend.h"
-#include "QuickJsBackend.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -152,10 +151,11 @@ ScriptHost &ScriptHost::operator=(ScriptHost &&) noexcept = default;
 IScriptBackend &ScriptHost::resolveBackend(ScriptLanguage language, const std::string &scriptId) {
   switch (language) {
   case ScriptLanguage::Js:
-    if (!jsBackend_) {
-      jsBackend_ = makeQuickJsBackend();
-    }
-    return *jsBackend_;
+    throw Error("SCRIPT_ERROR",
+                "Legacy JavaScript script '" + scriptId +
+                    "' is no longer executed by native-cpp-1; migrate script source to Luau and "
+                    "set language: \"luau\".",
+                scriptId);
   case ScriptLanguage::Luau:
     if (!luauBackend_) {
       luauBackend_ = makeLuauBackend();

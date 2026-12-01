@@ -16,9 +16,10 @@ do not select the engine. The legacy web reference below has a different envelop
 
 Both dimensions share scenes, prefabs, scripts, prepared assets, input actions,
 HUD, audio, document operations, and the **Luau (`0.748`)** script lifecycle.
-Always set explicit `language: "luau"` on every `scripts[]` entry (omitted
-`language` defaults to legacy `"js"` on v4/v5 documents during QuickJS
-coexistence until QuickJS retirement). Native 3D transforms use
+Always set explicit `language: "luau"` on every `scripts[]` entry (`native-cpp-1`
+executes Luau `0.748` exclusively; legacy v4/v5 documents with omitted or `"js"`
+language decode cleanly to preserve source bytes and return an explicit migration
+diagnostic until migrated to Luau). Native 3D transforms use
 position in meters, Y-up, quaternion rotation, and unit scale for physics.
 Collision layers are 0–15 with 16-bit masks. Both masks must admit the other layer.
 Mesh colliders require static bodies.
@@ -152,7 +153,9 @@ ticks. Audio `position:{x,y}` is explicit world-space placement. Native 2D rejec
 A behavior references a script by `scriptId` and owns explicit JSON-compatible
 state stored as copy-on-write `ScriptValue` trees on the hot path. Set
 `language: "luau"` explicitly on every `scripts[]` entry in v4/v5 documents
-(omitted `language` defaults to legacy `"js"` during QuickJS coexistence).
+(`native-cpp-1` executes Luau `0.748` exclusively and rejects omitted or `"js"`
+scripts with an explicit migration diagnostic while preserving original source
+bytes).
 
 Each behavior invocation runs inside a fresh isolated Luau child thread
 (`lua_newthread` + `luaL_sandboxthread`) with a locked `_ENV` metatable. Persist

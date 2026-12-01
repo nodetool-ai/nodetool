@@ -1,9 +1,8 @@
 add_library(game_scripts
   ${GAME_SOURCE_DIR}/src/scripts/ScriptHost.cpp
-  ${GAME_SOURCE_DIR}/src/scripts/QuickJsBackend.cpp
   ${GAME_SOURCE_DIR}/src/scripts/LuauBackend.cpp)
 target_include_directories(game_scripts PUBLIC ${GAME_SOURCE_DIR}/src)
-target_link_libraries(game_scripts PUBLIC game_document game_quickjs game_luau)
+target_link_libraries(game_scripts PUBLIC game_document game_luau)
 if(BUILD_TESTING)
   add_executable(game-script-tests tests/ScriptTest.cpp)
   target_link_libraries(game-script-tests PRIVATE game_scripts)

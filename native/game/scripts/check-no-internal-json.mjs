@@ -6,8 +6,8 @@
  * boundary/RuntimeJsonCodec.h, or reference nlohmann::json directly.
  *
  * Only explicitly allowlisted external boundaries (schema/disk I/O, wire RPC,
- * browser bridge, QuickJS guest FFI, CLI/editor raw-JSON views, glTF asset
- * parsing, and authenticated snapshot boundary codecs) may touch JSON.
+ * browser bridge, CLI/editor raw-JSON views, glTF asset parsing, and
+ * authenticated snapshot boundary codecs) may touch JSON.
  */
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -28,12 +28,11 @@ const ALLOWED_JSON_FILES = new Set([
   "src/document/Document.h",
   "src/document/Document.cpp",
   "src/assets/PreparedAssets.cpp",
-  // External wire RPC, CLI, WASM bridge, host save files, and QuickJS guest FFI
+  // External wire RPC, CLI, WASM bridge, and host save files
   "src/core/JsonSave.h",
   "src/player/JsonSaveHost.h",
   "src/player/Main.cpp",
   "src/bench/Main.cpp",
-  "src/scripts/QuickJsBackend.cpp",
   "src/service/Dispatcher.h",
   "src/service/Dispatcher.cpp",
   "src/host/Worker.cpp",

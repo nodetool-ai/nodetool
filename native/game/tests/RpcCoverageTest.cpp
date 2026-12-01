@@ -390,49 +390,108 @@ int main() {
       exercisedOperations.insert("close");
     }
 
-    // 16b. M1 script language routing across validate, open, transaction(setScript), reload
+    // 16b. M6 script language routing & legacy-JS rejection across validate, open,
+    // transaction(setScript), and reload
     {
-      auto jsDoc = make3dDoc("Lang Routing");
-      jsDoc["scripts"] = Json::array({{{"id", "main_js"}, {"source", "i => ({})"}}});
-      const auto valOk =
-          dispatcher.dispatch(makeRequest("req-lang-val-ok", "validate", {{"document", jsDoc}}));
-      requireOk(valOk, "validate(omitted language -> js)");
-      require(valOk.at("result").at("document").at("scripts")[0].at("language") == "js",
-              "validate must normalize omitted script language to js");
+      const auto isLegacyJsRejection = [](const std::string &code, const std::string &message,
+                                          const std::string &path, const std::string &scriptId) {
+        return code == "SCRIPT_ERROR" && path == scriptId &&
+               message.find("Legacy JavaScript script '" + scriptId +
+                            "' is no longer executed by native-cpp-1") != std::string::npos &&
+               message.find("language: \"luau\"") != std::string::npos;
+      };
 
-      auto mixedDoc = jsDoc;
-      mixedDoc["scripts"].push_back(
-          {{"id", "hero_luau"}, {"language", "luau"}, {"source", "i => ({})"}});
-      bool mixedValidateRejected = false;
+      // Legacy v4 3D document with omitted language: Document preserves source bytes and decodes
+      // as "js", while Dispatcher validate/open explicitly reject execution with migration message.
+      auto jsOmittedDoc = make3dDoc("Legacy JS Omitted");
+      jsOmittedDoc["scripts"] = Json::array({{{"id", "main_js"}, {"source", "i => ({})"}}});
+      {
+        const auto normalized = validateDocument(jsOmittedDoc);
+        require(normalized.at("scripts")[0].at("language") == "js" &&
+                    normalized.at("scripts")[0].at("source") == "i => ({})",
+                "M6: validateDocument preserves omitted-language legacy JS source bytes");
+      }
+      bool jsValidateRejected = false;
       try {
         (void)dispatcher.dispatch(
-            makeRequest("req-lang-val-luau", "validate", {{"document", mixedDoc}}));
+            makeRequest("req-lang-val-js-omitted", "validate", {{"document", jsOmittedDoc}}));
       } catch (const Error &err) {
-        mixedValidateRejected = (err.code == "SCRIPT_ERROR" &&
-                                 std::string(err.what()).find("Luau") != std::string::npos);
+        jsValidateRejected = isLegacyJsRejection(err.code, err.what(), err.path, "main_js");
       }
-      require(mixedValidateRejected,
-              "validate must route luau script to Luau backend and reject in M1");
+      require(jsValidateRejected,
+              "M6: validate must explicitly reject legacy omitted-language JS script");
 
-      bool mixedOpenRejected = false;
+      auto jsExplicitDoc = jsOmittedDoc;
+      jsExplicitDoc["scripts"][0]["language"] = "js";
+      bool jsOpenRejected = false;
       try {
-        (void)dispatcher.dispatch(makeRequest(
-            "req-lang-open-luau", "open", {{"sessionId", "s-luau-fail"}, {"document", mixedDoc}}));
+        (void)dispatcher.dispatch(
+            makeRequest("req-lang-open-js-explicit", "open",
+                        {{"sessionId", "s-js-fail"}, {"document", jsExplicitDoc}}));
       } catch (const Error &err) {
-        mixedOpenRejected = (err.code == "SCRIPT_ERROR" &&
-                             std::string(err.what()).find("Luau") != std::string::npos);
+        jsOpenRejected = isLegacyJsRejection(err.code, err.what(), err.path, "main_js");
       }
-      require(mixedOpenRejected, "open must route luau script to Luau backend and reject in M1");
+      require(jsOpenRejected, "M6: open must explicitly reject explicit language=js script");
 
-      const auto openJs = dispatcher.dispatch(
-          makeRequest("req-lang-open-js", "open", {{"sessionId", "s-lang"}, {"document", jsDoc}}));
-      requireOk(openJs, "open(js)");
-      const auto startJs =
-          dispatcher.dispatch(makeRequest("req-lang-start-js", "start", {{"sessionId", "s-lang"}}));
-      requireOk(startJs, "start(js)");
+      // Valid Luau document opens and starts cleanly
+      auto luauDoc = make3dDoc("Luau Routing");
+      luauDoc["scripts"] =
+          Json::array({{{"id", "main_luau"}, {"language", "luau"}, {"source", "return {}"}}});
+      const auto valLuauOk =
+          dispatcher.dispatch(makeRequest("req-lang-val-ok", "validate", {{"document", luauDoc}}));
+      requireOk(valLuauOk, "validate(explicit language=luau)");
+      require(valLuauOk.at("result").at("document").at("scripts")[0].at("language") == "luau",
+              "validate must preserve explicit language=luau");
 
-      // setScript with luau must fail cleanly without mutating revision
-      const auto txLuau = dispatcher.dispatch(makeRequest(
+      auto badLuauDoc = luauDoc;
+      badLuauDoc["scripts"].push_back(
+          {{"id", "hero_luau"}, {"language", "luau"}, {"source", "i => ({})"}});
+      bool badLuauValidateRejected = false;
+      try {
+        (void)dispatcher.dispatch(
+            makeRequest("req-lang-val-bad-luau", "validate", {{"document", badLuauDoc}}));
+      } catch (const Error &err) {
+        badLuauValidateRejected = (err.code == "SCRIPT_ERROR" &&
+                                   std::string(err.what()).find("Luau") != std::string::npos);
+      }
+      require(badLuauValidateRejected,
+              "validate must route invalid luau script to Luau backend and reject");
+
+      bool badLuauOpenRejected = false;
+      try {
+        (void)dispatcher.dispatch(
+            makeRequest("req-lang-open-bad-luau", "open",
+                        {{"sessionId", "s-luau-fail"}, {"document", badLuauDoc}}));
+      } catch (const Error &err) {
+        badLuauOpenRejected = (err.code == "SCRIPT_ERROR" &&
+                               std::string(err.what()).find("Luau") != std::string::npos);
+      }
+      require(badLuauOpenRejected, "open must route invalid luau script to Luau backend");
+
+      const auto openLuau = dispatcher.dispatch(makeRequest(
+          "req-lang-open-luau", "open", {{"sessionId", "s-lang"}, {"document", luauDoc}}));
+      requireOk(openLuau, "open(luau)");
+      const auto startLuau = dispatcher.dispatch(
+          makeRequest("req-lang-start-luau", "start", {{"sessionId", "s-lang"}}));
+      requireOk(startLuau, "start(luau)");
+
+      // setScript with omitted/explicit js must fail cleanly without mutating revision
+      const auto txLegacyJs = dispatcher.dispatch(makeRequest(
+          "req-lang-tx-js", "transaction",
+          {{"sessionId", "s-lang"},
+           {"expectedRevision", 0},
+           {"operations",
+            Json::array({{{"kind", "setScript"},
+                          {"script", {{"id", "legacy_tx"}, {"source", "i => ({})"}}}}})}}));
+      require(txLegacyJs.at("status") == "error" &&
+                  isLegacyJsRejection(txLegacyJs.at("error").at("code").get<std::string>(),
+                                      txLegacyJs.at("error").at("message").get<std::string>(),
+                                      txLegacyJs.at("error").at("path").get<std::string>(),
+                                      "legacy_tx"),
+              "M6: transaction(setScript omitted language -> js) must reject with migration error");
+
+      // setScript with invalid luau must fail cleanly without mutating revision
+      const auto txBadLuau = dispatcher.dispatch(makeRequest(
           "req-lang-tx-luau", "transaction",
           {{"sessionId", "s-lang"},
            {"expectedRevision", 0},
@@ -441,21 +500,32 @@ int main() {
                 {{{"kind", "setScript"},
                   {"script",
                    {{"id", "hero_luau"}, {"language", "luau"}, {"source", "i => ({})"}}}}})}}));
-      require(txLuau.at("status") == "error" && txLuau.at("error").at("code") == "SCRIPT_ERROR" &&
-                  txLuau.at("error").at("message").get<std::string>().find("Luau") !=
+      require(txBadLuau.at("status") == "error" &&
+                  txBadLuau.at("error").at("code") == "SCRIPT_ERROR" &&
+                  txBadLuau.at("error").at("message").get<std::string>().find("Luau") !=
                       std::string::npos,
-              "transaction(setScript luau) must return SCRIPT_ERROR mentioning Luau");
+              "transaction(setScript invalid luau) must return SCRIPT_ERROR mentioning Luau");
 
-      // reload with mixed luau document must fail cleanly without mutating session
-      const auto reloadLuau = dispatcher.dispatch(makeRequest(
-          "req-lang-reload-luau", "reload", {{"sessionId", "s-lang"}, {"document", mixedDoc}}));
-      require(reloadLuau.at("status") == "error" &&
-                  reloadLuau.at("error").at("code") == "SCRIPT_ERROR" &&
-                  reloadLuau.at("error").at("message").get<std::string>().find("Luau") !=
+      // reload with legacy JS document must fail cleanly without mutating session
+      const auto reloadLegacyJs = dispatcher.dispatch(makeRequest(
+          "req-lang-reload-js", "reload", {{"sessionId", "s-lang"}, {"document", jsExplicitDoc}}));
+      require(reloadLegacyJs.at("status") == "error" &&
+                  isLegacyJsRejection(reloadLegacyJs.at("error").at("code").get<std::string>(),
+                                      reloadLegacyJs.at("error").at("message").get<std::string>(),
+                                      reloadLegacyJs.at("error").at("path").get<std::string>(),
+                                      "main_js"),
+              "M6: reload(legacy JS doc) must return SCRIPT_ERROR with migration message");
+
+      // reload with invalid luau document must fail cleanly without mutating session
+      const auto reloadBadLuau = dispatcher.dispatch(makeRequest(
+          "req-lang-reload-luau", "reload", {{"sessionId", "s-lang"}, {"document", badLuauDoc}}));
+      require(reloadBadLuau.at("status") == "error" &&
+                  reloadBadLuau.at("error").at("code") == "SCRIPT_ERROR" &&
+                  reloadBadLuau.at("error").at("message").get<std::string>().find("Luau") !=
                       std::string::npos,
-              "reload(mixed invalid luau doc) must return SCRIPT_ERROR mentioning Luau");
+              "reload(invalid luau doc) must return SCRIPT_ERROR mentioning Luau");
 
-      // M3a: valid Luau script succeeds through setScript, validate, open, start, step, and reload
+      // Valid Luau script succeeds through setScript, validate, open, start, step, and reload
       const auto txValidLuau = dispatcher.dispatch(makeRequest(
           "req-lang-tx-luau-ok", "transaction",
           {{"sessionId", "s-lang"},

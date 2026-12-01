@@ -1043,9 +1043,11 @@ std::size_t runWorkerDispatcherFuzzSuite() {
 // ============================================================================
 
 ScriptCall makeScriptCall(const std::string &source, const std::string &dimension = "3d",
-                          const std::string &scriptId = "fuzz_script") {
+                          const std::string &scriptId = "fuzz_script",
+                          const std::string &language = "luau") {
   ScriptCall call;
   call.dimension = dimension;
+  call.language = language;
   call.entityId = "actor";
   call.behaviorId = "beh";
   call.scriptId = scriptId;
@@ -1067,22 +1069,21 @@ std::size_t runScriptHostFuzzSuite() {
   const ScriptWorld emptyWorld(emptyEntities);
 
   const std::string sentinelSource =
-      "i => ({state: {ok: true, r: Math.random(), "
-      "objClean: ({}).polluted === undefined && Object.prototype.polluted === undefined, "
-      "arrClean: [].polluted === undefined && typeof [].push === 'function', "
-      "errClean: (new Error('e')).polluted === undefined && Error.prototype.name === 'Error', "
-      "globalClean: globalThis.leaked === undefined && globalThis.__nativeWorldGet === undefined "
-      "&& globalThis.eval === undefined && globalThis.Function === undefined "
-      "&& globalThis.Promise === undefined && globalThis.Date === undefined}, "
-      "commands: [{kind: 'score', amount: 3}]})";
+      "return function(ctx) return { state = { ok = true, r = math.random(), "
+      "sandboxClean = (io == nil and os == nil and debug == nil and package == nil and require == "
+      "nil and dofile == nil and loadfile == nil and loadstring == nil and coroutine == nil and "
+      "newproxy == nil and print == nil and _G == nil and buffer == nil and math.randomseed == "
+      "nil), "
+      "globalsClean = (leaked == nil and type(command) == 'function' and type(log) == 'function') "
+      "}, "
+      "commands = { { kind = 'score', amount = 3 } } } end";
 
   const ScriptResult sentinelBaseline =
       host.invokeTyped(makeScriptCall(sentinelSource, "3d", "sentinel"), emptyWorld);
   {
     const Json st = Json::parse(sentinelBaseline.state.raw);
-    require(st.at("ok") == true && st.at("objClean") == true && st.at("arrClean") == true &&
-                st.at("errClean") == true && st.at("globalClean") == true,
-            "ScriptHost sentinel baseline failed: " + sentinelBaseline.state.raw);
+    require(st.at("ok") == true && st.at("sandboxClean") == true && st.at("globalsClean") == true,
+            "ScriptHost Luau sentinel baseline failed: " + sentinelBaseline.state.raw);
   }
 
   auto verifySentinel = [&](const std::string &afterLabel) {
@@ -1090,7 +1091,7 @@ std::size_t runScriptHostFuzzSuite() {
         host.invokeTyped(makeScriptCall(sentinelSource, "3d", "sentinel"), emptyWorld);
     require(res.state == sentinelBaseline.state && res.rngState == sentinelBaseline.rngState &&
                 res.commands == sentinelBaseline.commands,
-            "ScriptHost invariant violated after " + afterLabel + ": got " + res.state.raw);
+            "ScriptHost Luau invariant violated after " + afterLabel + ": got " + res.state.raw);
   };
 
   auto assertRejects = [&](const ScriptCall &call, const std::string &label,
@@ -1111,83 +1112,87 @@ std::size_t runScriptHostFuzzSuite() {
     ++cases;
   };
 
-  // 3a. Syntax errors & malformed JS (20 snippets)
+  // 3a. Syntax errors & malformed Luau (20 snippets)
   const std::vector<std::string> syntaxSnippets = {
       "",
       "(",
       "function(",
-      "() => {",
-      "({ onUpdate: })",
-      "const x = ;",
-      "()=>'unterminated",
-      "()=>`unterminated ${1",
-      "()=>/unterminated",
-      "/* unterminated comment",
-      "class { 1 + 2 }",
-      "return 1;",
-      "1 + * 2",
-      "({ onUpdate() { let a = [1, 2,; } })",
-      "() => { try {} }",
-      "() => { switch { } }",
+      "return function() {",
+      "return { onUpdate = }",
+      "local x = ;",
+      "return 'unterminated",
+      "return [[unterminated",
+      "--[[ unterminated block comment",
+      "if true then",
+      "for i = 1, 10 do",
+      "return 1 + * 2",
+      "return { onUpdate = function() local a = {1, 2,,} end }",
+      "return function() end end",
+      "i => ({ state: {} })",
       "null",
-      "42",
-      "\"not-a-behavior\"",
-      "({ onUpdate: 123 })",
+      "return nil",
+      "return 42",
+      "return 'not-a-behavior'",
+      "return { onUpdate = 123 }",
   };
   for (std::size_t i = 0; i < syntaxSnippets.size(); ++i) {
     bool validateRejected = false;
     try {
-      host.validateSource(syntaxSnippets[i], "syn_" + std::to_string(i));
+      host.validateSource(syntaxSnippets[i], "syn_" + std::to_string(i), ScriptLanguage::Luau);
     } catch (const Error &err) {
       require(!err.code.empty(), "validateSource empty error code");
       validateRejected = true;
     }
-    require(validateRejected, "validateSource accepted invalid snippet #" + std::to_string(i));
+    require(validateRejected, "validateSource accepted invalid Luau snippet #" + std::to_string(i));
     assertRejects(makeScriptCall(syntaxSnippets[i], "3d", "syn_" + std::to_string(i)),
                   "syntax-" + std::to_string(i));
   }
   verifySentinel("syntax-errors");
 
-  // 3b. Deeply nested expressions & stack exhaustion (14 snippets)
+  // 3b. Deeply nested expressions & stack exhaustion (12 snippets)
   {
     auto makeParens = [](int n) {
-      return "() => (" + std::string(static_cast<std::size_t>(n), '(') + "1" +
-             std::string(static_cast<std::size_t>(n), ')') + ")";
+      return "return function() return { state = { x = " +
+             std::string(static_cast<std::size_t>(n), '(') + "1" +
+             std::string(static_cast<std::size_t>(n), ')') + " } } end";
     };
-    auto makeNestedArraysJs = [](int n) {
-      return "() => ({state: {a: " + std::string(static_cast<std::size_t>(n), '[') + "1" +
-             std::string(static_cast<std::size_t>(n), ']') + "}})";
+    auto makeNestedArraysLuau = [](int n) {
+      return "return function() return { state = { a = " +
+             std::string(static_cast<std::size_t>(n), '{') + "1" +
+             std::string(static_cast<std::size_t>(n), '}') + " } } end";
     };
-    auto makeNestedObjsJs = [](int n) {
-      std::string out = "() => ({state: ";
+    auto makeNestedTablesLuau = [](int n) {
+      std::string out = "return function() return { state = ";
       for (int i = 0; i < n; ++i) {
-        out += "{a:";
+        out += "{a=";
       }
       out += "1";
       for (int i = 0; i < n; ++i) {
         out += "}";
       }
-      out += "})";
+      out += " } end";
       return out;
     };
 
     const std::vector<std::string> deepSnippets = {
-        makeParens(128),
-        makeParens(512),
+        makeParens(1100),
         makeParens(1500),
-        makeNestedArraysJs(140),
-        makeNestedArraysJs(260),
-        makeNestedObjsJs(140),
-        makeNestedObjsJs(260),
-        "() => { const f = n => f(n + 1); return {state: {x: f(0)}}; }",
-        "() => { function a(){ return b(); } function b(){ return a(); } return {state: {x: a()}}; "
-        "}",
-        "() => { const o = { get x() { return this.x; } }; return {state: {v: o.x}}; }",
-        "() => { let s = {}; for (let i = 0; i < 200; ++i) s = {next: s}; return {state: s}; }",
-        "() => { let a = []; for (let i = 0; i < 200; ++i) a = [a]; return {state: {a}}; }",
-        "() => { const p = new Proxy({}, { get(t, k) { return p[k]; } }); return {state: {x: "
-        "p.a}}; }",
-        "() => { const f = () => ({ toJSON() { return f(); } }); return {state: f()}; }",
+        makeNestedArraysLuau(140),
+        makeNestedArraysLuau(260),
+        makeNestedTablesLuau(140),
+        makeNestedTablesLuau(260),
+        "return function() local function f(n) return f(n + 1) + 1 end return { state = { x = "
+        "f(0) } } end",
+        "return function() local a, b; a = function() return b() end; b = function() return a() "
+        "end; return { state = { x = a() } } end",
+        "return function() local s = {} for i = 1, 200 do s = { next = s } end return { state = s "
+        "} end",
+        "return function() local a = { 1 } for i = 1, 200 do a = { a } end return { state = { a = "
+        "a } } end",
+        "return function() local t = {} setmetatable(t, { __index = function(self, k) return "
+        "self[k] end }) return { state = { x = t.a } } end",
+        "return function() local t = {} setmetatable(t, { __tostring = function(self) return "
+        "tostring(self) end }) return { state = { s = tostring(t) } } end",
     };
     for (std::size_t i = 0; i < deepSnippets.size(); ++i) {
       assertRejects(makeScriptCall(deepSnippets[i], "3d", "deep_" + std::to_string(i)),
@@ -1196,23 +1201,24 @@ std::size_t runScriptHostFuzzSuite() {
   }
   verifySentinel("deep-nesting-and-stack");
 
-  // 3c. Infinite loops hitting deterministic op-count SCRIPT_LIMIT (14 snippets)
+  // 3c. Infinite loops hitting deterministic op-count SCRIPT_LIMIT (12 snippets)
   {
     const std::vector<std::string> loopSnippets = {
-        "() => { while (true) {} }",
-        "() => { for (;;) {} }",
-        "() => { do {} while (true); }",
-        "({ onUpdate() { while (true) {} } })",
-        "({ onFixedUpdate() { for (let i = 0; i >= 0; ++i) {} } })",
-        "({ onStart() { while (1) {} } })",
-        "() => ({ get state() { while (true) {} } })",
-        "() => ({ state: { toJSON() { while (true) {} } } })",
-        "() => ({ get commands() { while (true) {} } })",
-        "() => { let x = 0; for (let i = 0; i < 1e9; ++i) { x = (x + i) | 0; } return {state: "
-        "{x}}; }",
-        "() => { const a = [1]; for (let i = 0; i < a.length; ++i) { a.push(1); } return {state: "
-        "{}}; }",
-        "() => { try { while (true) {} } catch (e) { while (true) {} } }",
+        "return function() while true do end end",
+        "return function() repeat until false end",
+        "return function() local x = 0 while true do x += 1 end end",
+        "return { onUpdate = function() while true do end end }",
+        "return { onFixedUpdate = function() local s = 0 for i = 1, 1000000000 do s += i end end }",
+        "return { onStart = function() while true do end end }",
+        "return function() pcall(function() while true do end end) end",
+        "return function() xpcall(function() while true do end end, function() while true do end "
+        "end) end",
+        "return function() local t = { 1 } for i = 1, 10000000 do t[1] = i end return { state = t "
+        "} end",
+        "return function() local s = string.rep('a', 32) string.find(s, "
+        "'a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?b') end",
+        "return function() local x = 1 while x > 0 do x = (x + 1) % 1000000 + 1 end end",
+        "return { onUpdate = function() pcall(function() repeat until false end) end }",
     };
     for (std::size_t i = 0; i < loopSnippets.size(); ++i) {
       auto call = makeScriptCall(loopSnippets[i], "3d", "loop_" + std::to_string(i));
@@ -1224,8 +1230,8 @@ std::size_t runScriptHostFuzzSuite() {
 
     // Verify deterministic op-count interrupt limit reproduces identically across two fresh hosts
     {
-      const std::string tightLoop =
-          "() => { let s = 0; for (let i = 0; i < 500000; ++i) s += i; return {state: {s}}; }";
+      const std::string tightLoop = "return function() local s = 0 for i = 1, 500000 do s += i end "
+                                    "return { state = { s = s } } end";
       ScriptHost h1;
       ScriptHost h2;
       bool r1 = false;
@@ -1240,10 +1246,10 @@ std::size_t runScriptHostFuzzSuite() {
       } catch (const Error &e) {
         r2 = (e.code == "SCRIPT_LIMIT");
       }
-      require(r1 && r2, "Deterministic loop must hit SCRIPT_LIMIT on both hosts");
+      require(r1 && r2, "Deterministic Luau loop must hit SCRIPT_LIMIT on both hosts");
       require(h1.lastCallInterrupts() == h2.lastCallInterrupts() &&
                   h1.lastCallInterrupts() == ScriptHost::interruptBudgetForMs(0.25),
-              "Interrupt counts must be 100% deterministic across fresh hosts");
+              "Luau interrupt counts must be 100% deterministic across fresh hosts");
       ++cases;
     }
 
@@ -1251,7 +1257,8 @@ std::size_t runScriptHostFuzzSuite() {
     {
       ScriptHost scopedHost;
       const std::string medLoop =
-          "() => { let s = 0; for (let i = 0; i < 40000; ++i) s += (i & 7); return {state: {s}}; }";
+          "return function() local s = 0 for i = 1, 20000 do s += (i % 7) end "
+          "return { state = { s = s } } end";
       ScriptHost::TickBudgetScope scope(scopedHost, 6);
       bool hitLimit = false;
       for (int k = 0; k < 20; ++k) {
@@ -1264,116 +1271,102 @@ std::size_t runScriptHostFuzzSuite() {
           break;
         }
       }
-      require(hitLimit, "TickBudgetScope failed to trip aggregate op budget");
+      require(hitLimit, "TickBudgetScope failed to trip aggregate Luau op budget");
       ++cases;
     }
   }
   verifySentinel("infinite-loops");
 
-  // 3d. Prototype mutation attempts (strict throws + sloppy no-op verified via sentinel) (18
-  // snippets)
+  // 3d. Sandbox / global / library mutation & host-escape probes (18 snippets)
   {
-    const std::vector<std::string> strictProtoAttacks = {
-        "() => { 'use strict'; Object.prototype.polluted = 1; return {state:{}}; }",
-        "() => { 'use strict'; Object.defineProperty(Object.prototype, 'polluted', {value: 1}); "
-        "return {state:{}}; }",
-        "() => { 'use strict'; Array.prototype.polluted = 1; return {state:{}}; }",
-        "() => { 'use strict'; Array.prototype.push = () => 999; return {state:{}}; }",
-        "() => { 'use strict'; Error.prototype.polluted = 1; return {state:{}}; }",
-        "() => { 'use strict'; Error.prototype.name = 'Hacked'; return {state:{}}; }",
-        "() => { 'use strict'; Error.prototype.message = 'Hacked'; return {state:{}}; }",
-        "() => { 'use strict'; Error.prototype.toString = () => 'Hacked'; return {state:{}}; }",
-        "() => { 'use strict'; Function.prototype.polluted = 1; return {state:{}}; }",
-        "() => { 'use strict'; Object.setPrototypeOf(Object.prototype, {}); return {state:{}}; }",
-        "() => { 'use strict'; delete Object.prototype.toString; return {state:{}}; }",
-        "() => { 'use strict'; Math.random = () => 0; return {state:{}}; }",
-        "() => { 'use strict'; globalThis.leaked = 1; return {state:{}}; }",
-        "() => { 'use strict'; Object.defineProperty(globalThis, 'leaked', {value: 1}); return "
-        "{state:{}}; }",
+    const std::vector<std::string> sandboxAttacks = {
+        "return function() leaked = 1 return {} end",
+        "return function() _ENV.leaked = 1 return {} end",
+        "return function() math.sin = nil return {} end",
+        "return function() math.random = function() return 0 end return {} end",
+        "return function() string.rep = nil return {} end",
+        "return function() table.insert = nil return {} end",
+        "return function() bit32.band = nil return {} end",
+        "return function() utf8.len = nil return {} end",
+        "return function() vector.create = nil return {} end",
+        "return function() command = nil return {} end",
+        "return function() log = nil return {} end",
+        "return function() after = nil return {} end",
+        "return function() every = nil return {} end",
+        "return function() cancelTimer = nil return {} end",
+        "return function() return { state = { f = io.open('/etc/passwd') } } end",
+        "return function() return { state = { t = os.clock() } } end",
+        "return function() return { state = { m = require('os') } } end",
+        "return function() return { state = { f = loadstring('return 1')() } } end",
     };
-    for (std::size_t i = 0; i < strictProtoAttacks.size(); ++i) {
-      assertRejects(
-          makeScriptCall(strictProtoAttacks[i], "3d", "proto_strict_" + std::to_string(i)),
-          "proto-strict-" + std::to_string(i), "SCRIPT_ERROR");
-    }
-
-    const std::vector<std::string> sloppyProtoAttacks = {
-        "() => { Object.prototype.polluted = 1; return {state:{ok: Object.prototype.polluted === "
-        "undefined}}; }",
-        "() => { Array.prototype.polluted = 1; Array.prototype.push = 0; return {state:{ok: "
-        "Array.prototype.polluted === undefined && typeof [].push === 'function'}}; }",
-        "() => { Error.prototype.polluted = 1; Error.prototype.name = 'Bad'; return {state:{ok: "
-        "Error.prototype.polluted === undefined && Error.prototype.name === 'Error'}}; }",
-        "() => { globalThis.leaked = 99; globalThis.command = null; globalThis.log = null; return "
-        "{state:{ok: globalThis.leaked === undefined && typeof globalThis.command === "
-        "'function'}}; }",
-    };
-    for (std::size_t i = 0; i < sloppyProtoAttacks.size(); ++i) {
-      try {
-        const ScriptResult res = host.invokeTyped(
-            makeScriptCall(sloppyProtoAttacks[i], "3d", "proto_sloppy_" + std::to_string(i)),
-            emptyWorld);
-        const Json st = Json::parse(res.state.raw);
-        require(st.value("ok", false) == true,
-                "Sloppy prototype/global mutation took effect on #" + std::to_string(i));
-      } catch (const Error &err) {
-        require(!err.code.empty(), "Sloppy attack error code empty");
-      }
-      ++cases;
+    for (std::size_t i = 0; i < sandboxAttacks.size(); ++i) {
+      assertRejects(makeScriptCall(sandboxAttacks[i], "3d", "sandbox_" + std::to_string(i)),
+                    "sandbox-" + std::to_string(i), "SCRIPT_ERROR");
     }
   }
-  verifySentinel("prototype-mutations");
+  verifySentinel("sandbox-mutations");
 
-  // 3e. globalThis leakage & closure isolation across repeated calls (6 snippets)
+  // 3e. Closure & thread isolation across repeated calls (6 snippets)
   {
     const std::vector<std::string> isolationSnippets = {
-        "(() => { let n = 0; return () => ({state: {n: ++n}}); })()",
-        "(() => { const bag = []; return () => { bag.push(1); return {state: {n: bag.length}}; }; "
-        "})()",
-        "(() => { globalThis.__nativeRun = () => '{}'; return () => ({state: {n: 1}}); })()",
-        "() => { Reflect.set(globalThis, 'leaked', 1); Reflect.set(Object.prototype, 'polluted', "
-        "1); return {state: {n: 1}}; }",
-        "() => { const x = {}; x.__proto__.polluted = 1; return {state: {n: 1}}; }",
-        "() => { try { Object.prototype.toString = () => 'x'; } catch (_) {} return {state: {n: "
-        "1}}; }",
+        "local n = 0 return function() n += 1 return { state = { n = n } } end",
+        "local bag = {} return function() table.insert(bag, 1) return { state = { n = #bag } } end",
+        "return function() local ok = pcall(function() leaked = 1 end) return { state = { n = ok "
+        "and 0 or 1 } } end",
+        "return function() local ok = pcall(function() math.sin = nil end) return { state = { n = "
+        "ok and 0 or 1 } } end",
+        "return function() local ok = pcall(function() rawset(math, 'hack', 1) end) return { state "
+        "= { n = ok and 0 or 1 } } end",
+        "return function(ctx) local ok = pcall(function() ctx.world.get = nil end) return { state "
+        "= { n = ok and 0 or 1 } } end",
     };
     for (std::size_t i = 0; i < isolationSnippets.size(); ++i) {
       const auto call = makeScriptCall(isolationSnippets[i], "3d", "iso_" + std::to_string(i));
       const ScriptResult a = host.invokeTyped(call, emptyWorld);
       const ScriptResult b = host.invokeTyped(call, emptyWorld);
       require(a.state == b.state && Json::parse(a.state.raw).at("n") == 1,
-              "Closure/global isolation broken on #" + std::to_string(i));
+              "Luau closure/sandbox isolation broken on #" + std::to_string(i));
       ++cases;
     }
   }
-  verifySentinel("global-leakage-isolation");
+  verifySentinel("closure-isolation");
 
-  // 3f. Invalid command payloads (3D & 2D, direct & try/catch swallowed) (18 snippets)
+  // 3f. Invalid command payloads (3D & 2D, direct & pcall swallowed) (18 snippets)
   {
     const std::vector<std::pair<std::string, std::string>> badCommandSnippets = {
-        {"3d", "() => ({commands: [null]})"},
-        {"3d", "() => ({commands: [42]})"},
-        {"3d", "() => ({commands: ['score']})"},
-        {"3d", "() => ({commands: [{kind: 'unknownKind'}]})"},
-        {"3d", "() => ({commands: [{kind: 'setPosition', position: [1, 2]}]})"},
-        {"3d", "() => ({commands: [{kind: 'setPosition', position: [NaN, 0, 0]}]})"},
-        {"3d", "() => ({commands: [{kind: 'setVelocity', velocity: [Infinity, 0, 0]}]})"},
-        {"3d", "() => ({commands: [{kind: 'score', amount: NaN}]})"},
-        {"3d", "() => ({commands: [{kind: 'score', amount: 1, extraKey: 2}]})"},
-        {"3d", "() => ({commands: 'not-an-array'})"},
-        {"3d", "() => { for (let i = 0; i < 64; ++i) command({kind: 'score', amount: 1}); return "
-               "{state:{}}; }"},
-        {"3d", "() => { try { command({kind: 'invalidCmd'}); } catch (_) {} return {state:{}}; }"},
+        {"3d", "return function() return { commands = { 42 } } end"},
+        {"3d", "return function() return { commands = { 'score' } } end"},
+        {"3d", "return function() return { commands = { { kind = 'unknownKind' } } } end"},
+        {"3d", "return function() return { commands = { { kind = 'setPosition', position = {1, 2} "
+               "} } } end"},
+        {"3d", "return function() return { commands = { { kind = 'setPosition', position = {0/0, "
+               "0, 0} } } } end"},
+        {"3d", "return function() return { commands = { { kind = 'setVelocity', velocity = {1/0, "
+               "0, 0} } } } end"},
+        {"3d", "return function() return { commands = { { kind = 'score', amount = 0/0 } } } end"},
         {"3d",
-         "() => ({commands: [{kind: 'save', scope: 'progress', slot: 's1', data: [1, 2, 3]}]})"},
-        {"3d", "() => ({commands: [{kind: 'save', scope: 'progress', slot: 's1', data: {prototype: "
-               "1}}]})"},
-        {"3d", "() => { let d = {v: 1}; for (let i = 0; i < 20; ++i) d = {c: d}; return {commands: "
-               "[{kind: 'save', scope: 'progress', slot: 's1', data: d}]}; }"},
-        {"2d", "() => ({commands: [{kind: 'setPosition', position: [1, 2, 3]}]})"},
-        {"2d", "() => ({commands: [{kind: 'setVelocity', velocity: {x: NaN, y: 0}}]})"},
-        {"2d", "() => { world.query({origin: {x: 0, y: 0}, direction: {x: 0, y: 0}, maxDistance: "
-               "-5}); return {state:{}}; }"},
+         "return function() return { commands = { { kind = 'score', amount = 1, extraKey = 2 } } } "
+         "end"},
+        {"3d", "return function() return { commands = 'not-a-table' } end"},
+        {"3d", "return function() for i = 1, 64 do command({ kind = 'score', amount = 1 }) end "
+               "return {} end"},
+        {"3d", "return function() pcall(function() command({ kind = 'invalidCmd' }) end) "
+               "command({ kind = 'invalidCmd' }) end"},
+        {"3d", "return function() return { commands = { { kind = 'save', scope = 'progress', slot "
+               "= 's1', data = { 1, 2, 3 } } } } end"},
+        {"3d", "return function() pcall(function() command({ kind = 'save', scope = 'progress', "
+               "slot = 's1', data = { prototype = 1 } }) end) end"},
+        {"3d", "return function() local d = { v = 1 } for i = 1, 20 do d = { c = d } end "
+               "pcall(function() command({ kind = 'save', scope = 'progress', slot = 's1', data = "
+               "d }) end) end"},
+        {"3d", "return function() return { commands = { { kind = 'setVisual', rotation = "
+               "vector.create(0, 0, 0) } } } end"},
+        {"2d", "return function() return { commands = { { kind = 'setPosition', position = {1, 2, "
+               "3} } } } end"},
+        {"2d", "return function() return { commands = { { kind = 'setVelocity', velocity = { x = "
+               "0/0, y = 0 } } } } end"},
+        {"2d", "return function(ctx) ctx.world.query({ origin = { x = 0, y = 0 }, direction = { x "
+               "= 0, y = 0 }, maxDistance = -5 }) return {} end"},
     };
     for (std::size_t i = 0; i < badCommandSnippets.size(); ++i) {
       assertRejects(makeScriptCall(badCommandSnippets[i].second, badCommandSnippets[i].first,
@@ -1383,21 +1376,23 @@ std::size_t runScriptHostFuzzSuite() {
   }
   verifySentinel("invalid-commands");
 
-  // 3g. Circular & non-JSON state objects (12 snippets)
+  // 3g. Circular, sparse, mixed-key & non-JSON state tables (14 snippets)
   {
     const std::vector<std::string> badStateSnippets = {
-        "() => { const a = {}; a.self = a; return {state: a}; }",
-        "() => { const a = {}, b = {}; a.b = b; b.a = a; return {state: a}; }",
-        "() => { const a = []; a.push(a); return {state: {a}}; }",
-        "() => { const a = {x: {y: {}}}; a.x.y.root = a; return {state: a}; }",
-        "() => ({state: {v: NaN}})",
-        "() => ({state: {v: Infinity}})",
-        "() => ({state: {v: -Infinity}})",
-        "() => ({state: {v: () => 1}})",
-        "() => ({state: {v: Symbol('s')}})",
-        "() => ({state: {v: BigInt(123)}})",
-        "() => ({state: {get boom() { throw new Error('getter'); }}})",
-        "() => 42",
+        "return function() local a = {} a.self = a return { state = a } end",
+        "return function() local a, b = {}, {} a.b = b b.a = a return { state = a } end",
+        "return function() local a = {} a[1] = a return { state = { a = a } } end",
+        "return function() local a = { x = { y = {} } } a.x.y.root = a return { state = a } end",
+        "return function() return { state = { v = 0/0 } } end",
+        "return function() return { state = { v = 1/0 } } end",
+        "return function() return { state = { v = -1/0 } } end",
+        "return function() return { state = { v = function() return 1 end } } end",
+        "return function() return { state = { [1] = 1, [3] = 3 } } end",
+        "return function() return { state = { [1] = 1, k = 2 } } end",
+        "return function() return { state = { [true] = 1 } } end",
+        "return function() return { state = { [0] = 1 } } end",
+        "return function() return { state = { [1.5] = 1 } } end",
+        "return function() return 42 end",
     };
     for (std::size_t i = 0; i < badStateSnippets.size(); ++i) {
       assertRejects(makeScriptCall(badStateSnippets[i], "3d", "state_" + std::to_string(i)),
@@ -1406,162 +1401,65 @@ std::size_t runScriptHostFuzzSuite() {
   }
   verifySentinel("circular-and-nonjson-state");
 
-  // 3h. Huge strings exceeding maxStateBytes, log limits, timer limits, memory limit (12 snippets)
+  // 3h. Budget limits on state bytes, logs, timers, and memory (12 snippets)
   {
     const std::vector<std::string> budgetSnippets = {
-        "() => ({state: {s: 'x'.repeat(5000)}})",
-        "() => ({state: {arr: Array(600).fill('abcdefghij')}})",
-        "() => { log('L'.repeat(5000)); return {state: {}}; }",
-        "() => { for (let i = 0; i < 80; ++i) log('line', i); return {state: {}}; }",
-        "() => { for (let i = 0; i < 20; ++i) after(1, 't' + i); return {state: {}}; }",
-        "() => { after(0, 'bad'); return {state: {}}; }",
-        "() => { after(-5, 'bad'); return {state: {}}; }",
-        "() => { after(2000000, 'bad'); return {state: {}}; }",
-        "() => { after(1, 'x'.repeat(200)); return {state: {}}; }",
-        "() => { every(0, 'bad'); return {state: {}}; }",
-        "() => { const b = new Uint8Array(20 * 1024 * 1024); return {state: {len: b.length}}; }",
-        "() => { const a = new Array(5000000).fill(1); return {state: {len: a.length}}; }",
+        "return function() return { state = { s = string.rep('x', 5000) } } end",
+        "return function() local t = {} for i = 1, 600 do t[i] = 'abcdefghij' end return { state = "
+        "{ arr = t } } end",
+        "return function() log(string.rep('L', 5000)) return {} end",
+        "return function() for i = 1, 80 do log('line', i) end return {} end",
+        "return function() for i = 1, 20 do after(1, 't' .. i) end return {} end",
+        "return function() after(0, 'bad') return {} end",
+        "return function() after(-5, 'bad') return {} end",
+        "return function() after(2000000, 'bad') return {} end",
+        "return function() after(1, string.rep('x', 200)) return {} end",
+        "return function() every(0, 'bad') return {} end",
+        "return function() local t = {} local s = string.rep('x', 8192) for i = 1, 10000 do t[i] = "
+        "s .. i end return { state = { n = #t } } end",
+        "return function() pcall(function() command({ kind = 'save', slot = 's1', data = { big = "
+        "string.rep('a', 17000) } }) end) end",
     };
     for (std::size_t i = 0; i < budgetSnippets.size(); ++i) {
       assertRejects(makeScriptCall(budgetSnippets[i], "3d", "budget_" + std::to_string(i)),
-                    "budget-" + std::to_string(i));
+                    "budget-" + std::to_string(i), "", 100.0);
     }
   }
   verifySentinel("budget-limits");
 
-  // 3i. async / Promise / eval / Function / host-escape probes (14 snippets)
+  // 3i. Legacy JavaScript snippets explicitly rejected with SCRIPT_ERROR & Luau migration message
   {
-    const std::vector<std::string> probeSnippets = {
-        "async () => ({state: {}})",
-        "async function () { return {state: {}}; }",
-        "({ async onUpdate() { return {state: {}}; } })",
-        "() => ({ then(resolve) { resolve({state: {}}); } })",
-        "() => { new Promise(() => {}); return {state: {}}; }",
-        "() => { Promise.resolve(1); return {state: {}}; }",
-        "() => { eval('1 + 1'); return {state: {}}; }",
-        "() => { (0, eval)('1 + 1'); return {state: {}}; }",
-        "() => { new Function('return 1')(); return {state: {}}; }",
-        "() => { Function('return 1')(); return {state: {}}; }",
-        "() => { new Date(); return {state: {}}; }",
-        "() => { new WeakRef({}); return {state: {}}; }",
-        "() => { new FinalizationRegistry(() => {}); return {state: {}}; }",
-        "() => ({state: std.loadFile('/etc/passwd')})",
+    const std::vector<std::string> legacyJsSnippets = {
+        "i => ({ state: { ok: true } })",
+        "({ onUpdate(i) { i.state.n = 1; } })",
+        "() => { while (true) {} }",
+        "async () => ({ state: {} })",
+        "() => ({ commands: [{ kind: 'score', amount: 1 }] })",
+        "() => { Object.prototype.polluted = 1; return {}; }",
     };
-    for (std::size_t i = 0; i < probeSnippets.size(); ++i) {
-      assertRejects(makeScriptCall(probeSnippets[i], "3d", "probe_" + std::to_string(i)),
-                    "probe-" + std::to_string(i));
+    for (std::size_t i = 0; i < legacyJsSnippets.size(); ++i) {
+      const std::string sid = "legacy_js_" + std::to_string(i);
+      bool validateRejected = false;
+      try {
+        (void)host.validateSource(legacyJsSnippets[i], sid, ScriptLanguage::Js);
+      } catch (const Error &err) {
+        const std::string msg(err.what());
+        validateRejected = (err.code == "SCRIPT_ERROR" && err.path == sid &&
+                            msg.find("Legacy JavaScript script '" + sid +
+                                     "' is no longer executed") != std::string::npos &&
+                            msg.find("language: \"luau\"") != std::string::npos);
+      }
+      require(validateRejected, "M6 fuzz: validateSource(Js) must reject explicitly for " + sid);
+      assertRejects(makeScriptCall(legacyJsSnippets[i], "3d", sid, "js"), "legacy-js-" + sid,
+                    "SCRIPT_ERROR");
     }
   }
-  verifySentinel("async-eval-function-probes");
+  verifySentinel("legacy-js-rejection");
 
-  // 3j. Seeded deterministic randomized hostile snippet generator (30 snippets)
+  // 3j. Seeded deterministic randomized hostile Luau snippet generator (48 snippets)
   {
-    std::mt19937_64 rng(0x5C819700ULL);
-    for (int i = 0; i < 30; ++i) {
-      std::string src;
-      const std::uint64_t kind = rng() % 6;
-      switch (kind) {
-      case 0: {
-        // Random syntax corruption
-        const std::string alphabet = "(){}[]+-*/;=<>!?.,:\"'`\\@#^";
-        src = "() => { ";
-        for (int k = 0; k < 24; ++k) {
-          src.push_back(alphabet[rng() % alphabet.size()]);
-        }
-        src += " }";
-        break;
-      }
-      case 1:
-        // Oversized random state string
-        src = "() => ({state: {p: '" +
-              std::string(4200 + static_cast<std::size_t>(rng() % 500), 'q') + "'}})";
-        break;
-      case 2:
-        // Invalid random command
-        src = "() => ({commands: [{kind: 'bogus_" + std::to_string(rng() % 999) +
-              "', v: " + std::to_string(rng() % 100) + "}]})";
-        break;
-      case 3:
-        // Strict prototype attack on randomized property name
-        src = "() => { 'use strict'; Object.prototype['p" + std::to_string(rng() % 999) +
-              "'] = 1; return {state:{}}; }";
-        break;
-      case 4:
-        // Circular object with random key
-        src = "() => { const o = {}; o['k" + std::to_string(rng() % 999) +
-              "'] = o; return {state: o}; }";
-        break;
-      default:
-        // Non-finite numeric state
-        src = "() => ({state: {x: " + std::string((rng() % 2 == 0) ? "0/0" : "1/0") + "}})";
-        break;
-      }
-      assertRejects(makeScriptCall(src, (i % 2 == 0) ? "3d" : "2d", "rand_js_" + std::to_string(i)),
-                    "rand-js-" + std::to_string(i));
-    }
-  }
-  verifySentinel("randomized-hostile-snippets");
-
-  // 3k. Luau sandbox hardening & deterministic randomized hostile snippet generator (M3a)
-  {
-    auto makeLuauFuzzCall = [&](const std::string &src, const std::string &dim,
-                                const std::string &sid) {
-      ScriptCall c = makeScriptCall(src, dim, sid);
-      c.language = "luau";
-      return c;
-    };
-    const std::string luauSentinelSrc =
-        "return function(ctx) return { state = { ok = true, r = math.random(), "
-        "clean = (io == nil and os == nil and debug == nil and require == nil and coroutine == "
-        "nil) }, "
-        "commands = { { kind = 'score', amount = 3 } } } end";
-    const ScriptResult luauBaseline =
-        host.invokeTyped(makeLuauFuzzCall(luauSentinelSrc, "3d", "luau_sentinel"), emptyWorld);
-    require(Json::parse(luauBaseline.state.raw).at("ok") == true &&
-                Json::parse(luauBaseline.state.raw).at("clean") == true,
-            "Luau sentinel baseline failed");
-
-    auto verifyLuauSentinel = [&](const std::string &label) {
-      const ScriptResult res =
-          host.invokeTyped(makeLuauFuzzCall(luauSentinelSrc, "3d", "luau_sentinel"), emptyWorld);
-      require(res.state == luauBaseline.state && res.rngState == luauBaseline.rngState &&
-                  res.commands == luauBaseline.commands,
-              "Luau sentinel invariant violated after " + label);
-    };
-
-    const std::vector<std::pair<std::string, std::string>> luauHostile = {
-        {"3d", ""},
-        {"3d", "function("},
-        {"3d", "return 42"},
-        {"3d", "return { onUpdate = 123 }"},
-        {"3d", "return function() leakedGlobal = 1 end"},
-        {"3d", "return function() math.sin = nil end"},
-        {"3d", "return function() while true do end end"},
-        {"3d", "return function() pcall(function() while true do end end) end"},
-        {"3d", "return function() local function f(n) return f(n+1)+1 end return f(0) end"},
-        {"3d", "return function() local t = {} t.self = t return { state = t } end"},
-        {"3d", "return function() return { state = { x = 0/0 } } end"},
-        {"3d", "return function() return { state = { [1] = 1, [3] = 3 } } end"},
-        {"3d", "return function() return { state = { [1] = 1, k = 2 } } end"},
-        {"3d", "return function() return { state = { s = string.rep('x', 5000) } } end"},
-        {"3d", "return function() pcall(function() command({ kind = 'save', slot = 's1', data = { "
-               "constructor = 1 } }) end) end"},
-        {"3d", "return function() return { commands = { { kind = 'setVisual', rotation = "
-               "vector.create(0, 0, 0) } } } end"},
-        {"2d", "return function() return { commands = { { kind = 'applyImpulse', impulse = {1, 0, "
-               "0} } } } end"},
-        {"2d", "return function() return { commands = { { kind = 'setPosition', position = {1, 2, "
-               "3} } } } end"},
-    };
-    for (std::size_t i = 0; i < luauHostile.size(); ++i) {
-      assertRejects(makeLuauFuzzCall(luauHostile[i].second, luauHostile[i].first,
-                                     "luau_hostile_" + std::to_string(i)),
-                    "luau-hostile-" + std::to_string(i), "", 0.25);
-    }
-
     std::mt19937_64 luauRng(0x10A0F022ULL);
-    std::size_t luauGenerated = 0;
-    for (int i = 0; i < 36; ++i) {
+    for (int i = 0; i < 48; ++i) {
       std::string src;
       switch (luauRng() % 6) {
       case 0: {
@@ -1595,14 +1493,11 @@ std::size_t runScriptHostFuzzSuite() {
         break;
       }
       assertRejects(
-          makeLuauFuzzCall(src, (i % 2 == 0) ? "3d" : "2d", "rand_luau_" + std::to_string(i)),
+          makeScriptCall(src, (i % 2 == 0) ? "3d" : "2d", "rand_luau_" + std::to_string(i)),
           "rand-luau-" + std::to_string(i), "", 0.25);
-      ++luauGenerated;
     }
-    require(luauGenerated == 36, "Expected nonzero randomized Luau fuzz snippets");
-    verifyLuauSentinel("luau-fuzz-suite");
   }
-  verifySentinel("after-luau-fuzz-suite");
+  verifySentinel("randomized-luau-fuzz-suite");
 
   require(cases >= 150,
           "ScriptHost fuzz: expected at least 150 snippets, ran " + std::to_string(cases));

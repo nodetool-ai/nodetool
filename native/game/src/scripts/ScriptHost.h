@@ -91,7 +91,6 @@ private:
 
   IScriptBackend &resolveBackend(ScriptLanguage language, const std::string &scriptId);
 
-  std::unique_ptr<IScriptBackend> jsBackend_;
   std::unique_ptr<IScriptBackend> luauBackend_;
   std::optional<bool> luauCodeGenOverride_;
   bool tickBudgetActive_ = false;

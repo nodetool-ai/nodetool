@@ -1601,14 +1601,17 @@ int main() {
       const auto norm3d = validateDocument(doc3dJson);
       require(norm3d.at("scripts")[0].at("language") == "js",
               "M1: Omitted v4 3D script language must normalize to js");
+      require(norm3d.at("scripts")[0].at("source") == "i => ({})",
+              "M6: Omitted v4 3D legacy JS script source must be preserved untouched");
       require(norm3d.at("scripts")[1].at("language") == "luau",
               "M1: Explicit v4 3D luau language must round-trip in JSON");
       const auto typed3d = validateDocumentTyped(doc3dJson);
       const auto &d3 = std::get<schema::NativeGame3dDocument>(typed3d);
       require(d3.scripts.size() == 2 &&
                   d3.scripts[0].language == schema::NativeGameScriptLanguage::Js &&
+                  d3.scripts[0].source == "i => ({})" &&
                   d3.scripts[1].language == schema::NativeGameScriptLanguage::Luau,
-              "M1: Typed v4 3D script languages mismatch");
+              "M1: Typed v4 3D script languages and preserved legacy source mismatch");
       require(Document(typed3d).inspect() == norm3d,
               "M1: Typed v4 3D mixed-language document round-trip mismatch");
 
@@ -1629,14 +1632,17 @@ int main() {
       const auto norm2d = validateDocument(doc2dJson);
       require(norm2d.at("scripts")[0].at("language") == "js",
               "M1: Omitted v5 2D script language must normalize to js");
+      require(norm2d.at("scripts")[0].at("source") == "i => ({})",
+              "M6: Omitted v5 2D legacy JS script source must be preserved untouched");
       require(norm2d.at("scripts")[1].at("language") == "luau",
               "M1: Explicit v5 2D luau language must round-trip in JSON");
       const auto typed2d = validateDocumentTyped(doc2dJson);
       const auto &d2 = std::get<schema::NativeGame2dDocument>(typed2d);
       require(d2.scripts.size() == 2 &&
                   d2.scripts[0].language == schema::NativeGameScriptLanguage::Js &&
+                  d2.scripts[0].source == "i => ({})" &&
                   d2.scripts[1].language == schema::NativeGameScriptLanguage::Luau,
-              "M1: Typed v5 2D script languages mismatch");
+              "M1: Typed v5 2D script languages and preserved legacy source mismatch");
 
       // Invalid language rejected
       auto badLang = doc3dJson;

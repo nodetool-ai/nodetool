@@ -11,7 +11,7 @@
 namespace nodetool::game {
 
 // Deterministic script interrupt-handler op-count budget constants.
-// QuickJS invokes the interrupt handler once every JS_INTERRUPT_COUNTER_INIT (10,000) VM ops.
+// LuauBackend aggregates 2,048 VM safepoints into one deterministic interrupt unit.
 inline constexpr std::uint64_t kScriptInterruptsPerMs = 20;
 inline constexpr std::uint64_t kDefaultTickInterruptBudget = 200 * kScriptInterruptsPerMs;
 inline constexpr std::int64_t kScriptWatchdogTimeoutMs = 5000;

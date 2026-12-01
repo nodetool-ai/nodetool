@@ -405,7 +405,7 @@ for (const target of vmIsolatedLowerTargets) {
 }
 
 // Rule 1c: game_scripts direct dependencies are strictly allowlisted.
-const allowedGameScriptsDirectDeps = new Set(["game_document", "game_quickjs", "game_luau"]);
+const allowedGameScriptsDirectDeps = new Set(["game_document", "game_luau"]);
 for (const dep of directLinks.get("game_scripts") ?? []) {
   if (!allowedGameScriptsDirectDeps.has(dep)) {
     violations.push(
@@ -445,7 +445,7 @@ const expectedOwnership = [
   ["game_physics", ["World.cpp", "WorldRtti.cpp", "SpatialWorld.cpp", "World2D.cpp"]],
   ["game_presentation", ["VisualHierarchy3D.cpp", "Particles3D.cpp"]],
   ["game_document", ["Document.cpp"]],
-  ["game_scripts", ["ScriptHost.cpp", "QuickJsBackend.cpp"]],
+  ["game_scripts", ["ScriptHost.cpp", "LuauBackend.cpp"]],
   ["game_core", ["Session.cpp"]]
 ];
 for (const [target, requiredSources] of expectedOwnership) {
@@ -475,5 +475,5 @@ if (violations.length > 0) {
 }
 
 process.stdout.write(
-  `CMake layer-boundary check OK: ${declaredLibraries.size} library targets verified across ${cmakeFilesToScan.length} CMake files (DAG acyclic, lower layers JSON/Qt/QuickJS-free, World.cpp RTTI-disabled).\n`
+  `CMake layer-boundary check OK: ${declaredLibraries.size} library targets verified across ${cmakeFilesToScan.length} CMake files (DAG acyclic, lower layers JSON/Qt/Luau/QuickJS-free, World.cpp RTTI-disabled).\n`
 );

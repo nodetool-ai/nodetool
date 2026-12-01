@@ -36,7 +36,7 @@ conform to these architecture and design specifications:
    or explicit queues. Never declare namespace-scope `thread_local` variables
    (use function-local `static thread_local` accessors for MSVC leak-check
    safety).
-6. **C++ safety across script calls (Luau and legacy QuickJS).** Never mutate
+6. **C++ safety across Luau script calls.** Never mutate
    `entities_` or a `SceneRegistry` pool while a `ScriptWorld` view or EnTT
    iterator is live, and never hold entity or component references across
    `ScriptHost::invokeTyped` or structural edits (swap-and-pop and sorting

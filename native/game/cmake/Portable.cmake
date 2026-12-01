@@ -6,7 +6,7 @@ target_include_directories(game_types PUBLIC ${GAME_SOURCE_DIR}/src ${GAME_SOURC
 target_compile_features(game_types PUBLIC cxx_std_20)
 
 set(OBJECT_LAYER_BITS 32 CACHE STRING "Native game collision layer encoding" FORCE)
-option(GAME_BUILD_DEPENDENCY_PROBES "Build QuickJS and Jolt dependency probes" ON)
+option(GAME_BUILD_DEPENDENCY_PROBES "Build Luau and Jolt dependency probes" ON)
 include(${GAME_SOURCE_DIR}/cmake/Dependencies.cmake)
 
 add_library(game_scene STATIC

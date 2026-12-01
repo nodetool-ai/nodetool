@@ -1,7 +1,6 @@
 # Dependency probes deliberately use the same pins for native and Emscripten.
-enable_language(C)
 file(READ "${CMAKE_CURRENT_LIST_DIR}/../dependencies.json" GAME_DEPENDENCIES)
-foreach(dependency quickjs jolt entt luau)
+foreach(dependency jolt entt luau)
   string(JSON dependency_url GET "${GAME_DEPENDENCIES}" ${dependency} url)
   string(JSON dependency_hash GET "${GAME_DEPENDENCIES}" ${dependency} sha256)
   FetchContent_Declare(${dependency} URL "${dependency_url}" URL_HASH "SHA256=${dependency_hash}" SOURCE_SUBDIR nodetool-no-autoload)
@@ -11,28 +10,6 @@ if(NOT TARGET EnTT::EnTT)
   add_library(game_entt INTERFACE)
   target_include_directories(game_entt SYSTEM INTERFACE "${entt_SOURCE_DIR}/single_include")
   add_library(EnTT::EnTT ALIAS game_entt)
-endif()
-add_library(game_quickjs STATIC
-  "${CMAKE_CURRENT_LIST_DIR}/../src/scripts/quickjs_nodetool.c" ${quickjs_SOURCE_DIR}/dtoa.c
-  ${quickjs_SOURCE_DIR}/libregexp.c ${quickjs_SOURCE_DIR}/libunicode.c
-  ${quickjs_SOURCE_DIR}/cutils.c)
-file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/quickjs-include")
-configure_file(${quickjs_SOURCE_DIR}/quickjs.h "${CMAKE_BINARY_DIR}/quickjs-include/quickjs.h" COPYONLY)
-target_include_directories(game_quickjs PRIVATE ${quickjs_SOURCE_DIR})
-target_include_directories(game_quickjs SYSTEM INTERFACE "${CMAKE_BINARY_DIR}/quickjs-include")
-if(MSVC)
-  target_compile_options(game_quickjs PRIVATE /w)
-else()
-  target_compile_options(game_quickjs PRIVATE -w)
-  if(GAME_SANITIZERS)
-    # Pinned QuickJS packs opcode bytes with signed shifts in its M4 macro.
-    # Keep ASan and the other UBSan checks on the dependency and all checks on our code.
-    target_compile_options(game_quickjs PRIVATE -fno-sanitize=shift)
-  endif()
-endif()
-target_compile_definitions(game_quickjs PRIVATE _GNU_SOURCE CONFIG_VERSION="2025-09-13")
-if(UNIX)
-  target_link_libraries(game_quickjs PUBLIC m)
 endif()
 set(OVERRIDE_CXX_FLAGS OFF CACHE BOOL "" FORCE)
 set(INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
@@ -46,7 +23,6 @@ foreach(feature SSE4_1 SSE4_2 AVX AVX2 AVX512 LZCNT TZCNT F16C FMADD)
 endforeach()
 add_subdirectory(${jolt_SOURCE_DIR}/Build ${jolt_BINARY_DIR} EXCLUDE_FROM_ALL)
 if(EMSCRIPTEN)
-  target_compile_definitions(game_quickjs PRIVATE EMSCRIPTEN)
   # Jolt 5.3.0 uses std::is_trivial in Jolt/Math headers without directly including <type_traits>;
   # newer libc++ (e.g. Emscripten 7.0+) no longer pulls it transitively.
   target_compile_options(Jolt PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include type_traits>")
@@ -107,7 +83,7 @@ if(EMSCRIPTEN)
 endif()
 if(GAME_BUILD_DEPENDENCY_PROBES)
   add_executable(game-dependency-probe "${CMAKE_CURRENT_LIST_DIR}/../probes/Dependencies.cpp")
-  target_link_libraries(game-dependency-probe PRIVATE game_quickjs game_luau Jolt)
+  target_link_libraries(game-dependency-probe PRIVATE game_luau Jolt)
   if(EMSCRIPTEN)
     set_target_properties(game-dependency-probe PROPERTIES SUFFIX ".js")
     target_compile_options(game-dependency-probe PRIVATE -fexceptions)
@@ -121,7 +97,6 @@ if(GAME_BUILD_DEPENDENCY_PROBES)
   endif()
 endif()
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/licenses")
-configure_file(${quickjs_SOURCE_DIR}/LICENSE "${CMAKE_BINARY_DIR}/licenses/QuickJS-LICENSE" COPYONLY)
 configure_file(${jolt_SOURCE_DIR}/LICENSE "${CMAKE_BINARY_DIR}/licenses/Jolt-LICENSE" COPYONLY)
 configure_file(${entt_SOURCE_DIR}/LICENSE "${CMAKE_BINARY_DIR}/licenses/EnTT-LICENSE" COPYONLY)
 configure_file(${luau_SOURCE_DIR}/LICENSE.txt "${CMAKE_BINARY_DIR}/licenses/Luau-LICENSE" COPYONLY)
@@ -129,7 +104,7 @@ configure_file(${luau_SOURCE_DIR}/lua_LICENSE.txt "${CMAKE_BINARY_DIR}/licenses/
 if(BUILD_TESTING)
   add_test(NAME native-game-dependency-notices COMMAND ${CMAKE_COMMAND}
     -DGAME_LICENSE_DIR=${CMAKE_BINARY_DIR}/licenses
-    -DGAME_NOTICES=QuickJS-LICENSE\;Jolt-LICENSE\;EnTT-LICENSE\;Luau-LICENSE\;Lua-LICENSE
+    -DGAME_NOTICES=Luau-LICENSE\;Lua-LICENSE\;Jolt-LICENSE\;EnTT-LICENSE
     -P ${CMAKE_CURRENT_LIST_DIR}/../probes/CheckNotices.cmake)
 endif()
 

@@ -1,7 +1,7 @@
 # Dependency probes
 
-`game-dependency-probe` evaluates a bounded native QuickJS call and advances a
-Jolt rigid body for one fixed tick. It has no Qt or GPU dependency. Dependency
+`game-dependency-probe` verifies the pinned Luau (`0.748`) compiler/VM/CodeGen
+and advances a Jolt rigid body for one fixed tick. It has no Qt or GPU dependency. Dependency
 archives and checksums come from `../dependencies.json`. Configuration copies the
 upstream license notices into the build's `licenses/` directory.
 

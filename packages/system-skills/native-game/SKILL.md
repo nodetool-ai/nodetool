@@ -11,7 +11,7 @@ featured: true
 For `engine: "native-cpp-1"`, use the
 `native_cpp_game_*` tools. Native 3D uses schema version 4 and Jolt physics. Native 2D uses schema version 5 and the ported TypeScript swept AABB solver. Both use **Luau (`0.748`)** scripts,
 and support the native Qt player or a static WebAssembly browser player.
-Always set explicit `language: "luau"` on every `scripts[]` entry (omitted `language` defaults to legacy `"js"` on v4/v5 documents during QuickJS coexistence until QuickJS is retired).
+Always set explicit `language: "luau"` on every `scripts[]` entry (`native-cpp-1` executes Luau `0.748` exclusively; legacy v4/v5 documents with omitted or `"js"` language decode cleanly to preserve source bytes and return an explicit migration diagnostic until migrated to Luau).
 Existing `create_native_game` and related tools keep
 the legacy web JS/TS engine contract described below. Choose the engine explicitly before
 creating a game.

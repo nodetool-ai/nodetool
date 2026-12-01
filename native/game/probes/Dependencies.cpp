@@ -8,10 +8,6 @@
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
 
-extern "C" {
-#include <quickjs.h>
-}
-
 #include <Luau/Compiler.h>
 #include <lua.h>
 #include <lualib.h>
@@ -30,14 +26,6 @@ extern "C" {
 static_assert(LUA_USE_LONGJMP == 0, "Luau must use C++ exception unwinding (LUA_USE_LONGJMP=0)");
 
 namespace {
-
-struct RuntimeDeleter {
-  void operator()(JSRuntime *value) const { JS_FreeRuntime(value); }
-};
-
-struct ContextDeleter {
-  void operator()(JSContext *value) const { JS_FreeContext(value); }
-};
 
 struct LuaStateDeleter {
   void operator()(lua_State *value) const { lua_close(value); }
@@ -245,29 +233,6 @@ int verifyLuau() {
 } // namespace
 
 int main() {
-  std::unique_ptr<JSRuntime, RuntimeDeleter> runtime(JS_NewRuntime());
-  if (!runtime) {
-    return 1;
-  }
-  JS_SetMemoryLimit(runtime.get(), 8 * 1024 * 1024);
-  std::unique_ptr<JSContext, ContextDeleter> context(JS_NewContext(runtime.get()));
-  if (!context) {
-    return 2;
-  }
-  constexpr char source[] = "JSON.stringify({state:{score:6*7}})";
-  JSValue result =
-      JS_Eval(context.get(), source, sizeof(source) - 1, "probe.js", JS_EVAL_TYPE_GLOBAL);
-  const char *text = JS_ToCString(context.get(), result);
-  const bool scriptOk =
-      !JS_IsException(result) && text && std::string(text) == "{\"state\":{\"score\":42}}";
-  if (text) {
-    JS_FreeCString(context.get(), text);
-  }
-  JS_FreeValue(context.get(), result);
-  if (!scriptOk) {
-    return 3;
-  }
-
   JPH::RegisterDefaultAllocator();
   const auto factory = std::make_unique<JPH::Factory>();
   JPH::Factory::sInstance = factory.get();
@@ -302,8 +267,8 @@ int main() {
     return luauStatus;
   }
 
-  std::cout << "QuickJS, Luau " << GAME_LUAU_VERSION
+  std::cout << "Luau " << GAME_LUAU_VERSION
             << (GAME_LUAU_HAS_CODEGEN ? " (CodeGen ON)" : " (CodeGen OFF)")
-            << ", and Jolt fixed step passed\n";
+            << " and Jolt fixed step passed\n";
   return 0;
 }

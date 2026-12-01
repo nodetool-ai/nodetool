@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Configure an isolated per-agent CMake build directory for native/game with:
-# - Shared read-only FetchContent sources (no re-downloads or Jolt/QuickJS re-extraction)
+# - Shared read-only FetchContent sources (no re-downloads or Jolt/Luau re-extraction)
 # - ccache compiler launcher (reuses pre-warmed object cache across worktrees)
 # - Strict job pools (compile=2, link=1) to prevent OOMs and 12-core CPU saturation
 #
@@ -71,8 +71,8 @@ if [[ -n "$DEPS_ROOT" ]]; then
   if [[ -d "$DEPS_ROOT/jolt-src" ]]; then
     CMAKE_ARGS+=("-DFETCHCONTENT_SOURCE_DIR_JOLT=$DEPS_ROOT/jolt-src")
   fi
-  if [[ -d "$DEPS_ROOT/quickjs-src" ]]; then
-    CMAKE_ARGS+=("-DFETCHCONTENT_SOURCE_DIR_QUICKJS=$DEPS_ROOT/quickjs-src")
+  if [[ -d "$DEPS_ROOT/luau-src" ]]; then
+    CMAKE_ARGS+=("-DFETCHCONTENT_SOURCE_DIR_LUAU=$DEPS_ROOT/luau-src")
   fi
   if [[ -d "$DEPS_ROOT/json-src" ]]; then
     CMAKE_ARGS+=("-DFETCHCONTENT_SOURCE_DIR_JSON=$DEPS_ROOT/json-src")

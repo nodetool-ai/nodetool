@@ -13,8 +13,9 @@ native QRhi result. These tools run C++ and Luau (`0.748`) scripts with Jolt for
 native 3D or the swept AABB solver for native 2D. Desktop builds on allowlisted
 x86_64/ARM64 targets enable `Luau.CodeGen` (`GAME_LUAU_CODEGEN`), and play-mode
 behavior state uses copy-on-write `ScriptValue` trees with zero per-tick JSON
-parsing on the Luau hot path (legacy v4/v5 `"js"` scripts continue on QuickJS
-only until QuickJS retirement). The legacy web benchmarks below measure a
+parsing on the Luau hot path (`native-cpp-1` executes Luau `0.748` exclusively
+and rejects legacy v4/v5 `"js"` scripts with an explicit migration diagnostic).
+The legacy web benchmarks below measure a
 different implementation.
 
 Keep seed, document revision, prepared asset manifest, tick count, and input route

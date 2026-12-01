@@ -34,7 +34,7 @@ EM_JS(int, nativeGameEntropy, (unsigned char *destination, int length), {
 namespace nodetool::game {
 namespace {
 constexpr const char *Build =
-    "native-cpp-1-jolt5.3.0-layer32-quickjs2025-09-13-luau0.748-snapshot1-camera1-presentation1";
+    "native-cpp-1-jolt5.3.0-layer32-luau0.748-snapshot1-camera1-presentation1";
 using Vector3 = std::array<double, 3>;
 using Quaternion = std::array<double, 4>;
 
@@ -1377,7 +1377,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
       }
       removed_.clear();
 
-      // Rule 1: Materialize entity handles before invoking QuickJS.
+      // Rule 1: Materialize entity handles before invoking scripts.
       std::vector<entt::entity> scriptedEntities;
       {
         const auto view = registry_.raw().view<IdentityComponent, BehaviorRuntimeComponent>(

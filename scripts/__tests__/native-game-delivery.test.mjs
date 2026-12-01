@@ -139,7 +139,7 @@ it('rejects corrupt assets atomically without invoking a runtime', async () => {
     await mkdir(join(runtime,'bin'),{recursive:true});
     await mkdir(join(runtime,'share','nodetool-game','licenses'),{recursive:true});
     for(const name of ['game-player','game-worker']) { await writeFile(join(runtime,'bin',name),'#!/bin/sh\nexit 99\n',{mode:0o755}); }
-    for(const name of ['QuickJS-LICENSE','Jolt-LICENSE','nlohmann-json-LICENSE']) { await writeFile(join(runtime,'share','nodetool-game','licenses',name),'license'); }
+    for(const name of ['Luau-LICENSE','Lua-LICENSE','Jolt-LICENSE','nlohmann-json-LICENSE']) { await writeFile(join(runtime,'share','nodetool-game','licenses',name),'license'); }
     await writeFile(join(root,'asset.bin'),'changed');
     const digest=createHash('sha256').update('expected').digest('hex');
     await writeFile(document,JSON.stringify({engine:'native-cpp-1',schemaVersion:4,dimension:'3d',assets:[{id:'asset',path:'asset.bin',digest,size:8}]}));

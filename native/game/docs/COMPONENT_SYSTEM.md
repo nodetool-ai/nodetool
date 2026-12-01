@@ -59,11 +59,11 @@ Per benchmark data, the per-call JSON script bridge (~250 µs/script) dominates
 current frame time. Implementation proceeds in value-first order:
 
 1. **Luau (`0.748`) backend, copy-on-write `ScriptValue` state, and deterministic
-   script budgets (Implemented):** `ScriptHost` dispatches `language: "luau"` to
-   `LuauBackend` (with allowlisted desktop `Luau.CodeGen`, zero hot-path JSON
-   parsing via `ScriptValue`, and `lua_callbacks->interrupt` fuel) while keeping
-   `QuickJsBackend`'s direct `JSValue` bridge (`#8092`) for legacy v4/v5 `"js"`
-   documents until M6 retirement.
+   script budgets (Implemented):** `ScriptHost` executes `language: "luau"`
+   exclusively via `LuauBackend` (with allowlisted desktop `Luau.CodeGen`, zero
+   hot-path JSON parsing via `ScriptValue`, and `lua_callbacks->interrupt` fuel)
+   and rejects legacy v4/v5 `"js"` scripts with an explicit migration diagnostic
+   while preserving original source bytes in `Document`.
 2. **Typed `Document` and unified validator:** Replace JSON-authoritative
    `Document` internals, cache undo entry byte sizes (moving to operation-level
    inverses), and unify `validateDocument` / `validateSpawnEntity` / editor
@@ -436,7 +436,7 @@ Key ownership invariants:
      `registry.destroy(entity)`.
    - Repeat up to **16 rounds per tick**. Exceeding 16 rounds throws
      `resource_limit` and rolls back the tick atomically.
-3. **Non-negotiable C++ rules across script calls (Luau and legacy QuickJS):**
+3. **Non-negotiable C++ rules across Luau script calls:**
    - Never invoke `ScriptHost::invokeTyped` while iterating a raw `entt::view`.
      Materialize a `std::vector<entt::entity>` snapshot first.
    - Never hold component pointers or references across `ScriptHost::invokeTyped`
@@ -486,9 +486,8 @@ every churn tick:
 - **Compatibility contracts:**
   - Disk documents stay `engine: "native-cpp-1"` (`schemaVersion: 4` for 3D,
     `schemaVersion: 5` for 2D).
-  - `ctx.world.get(id)` (and legacy JS `input.world.get(id)`) continues
-    returning the full deeply frozen entity view (including non-`ScriptReadable`
-    fields like `light3d`).
+  - `ctx.world.get(id)` continues returning the full deeply frozen entity view
+    (including non-`ScriptReadable` fields like `light3d`).
   - `NativeFrame` remains compatible with existing `Scene3D`, `Scene2D`,
     browser WASM, and `game-worker` clients. Future protocol work will add a
     render-only frame entity shape so ticks stop copying behaviors, props,
@@ -526,11 +525,10 @@ and `NativeGameReflection.h`:
      `StructMeta` / `VariantMeta` and updates the typed field directly (using
      named `omittedFields_` bit constants rather than positional indices).
 
-### Direct Script Bridge (Luau and Legacy QuickJS)
+### Direct Script Bridge (Luau)
 
 `Session` supplies a flat read-only `ScriptWorld` view and copy-on-write
-`ScriptValue` state/props/events to `ScriptHost` (`LuauBackend` for
-`language: "luau"` and legacy `QuickJsBackend` during coexistence) so
+`ScriptValue` state/props/events to `ScriptHost` (`LuauBackend`) so
 `game_scripts` never depends on `game_scene`. `ctx.world.get(id)` returns a
 deeply frozen table tree (`lua_setreadonly`) without touching JSON, while future
 granular `world.getComponent(id, key)` and typed component write commands check

@@ -153,6 +153,28 @@ private slots:
       inaccessible.drain();
       QVERIFY(!inaccessible.report().at("diagnostics").empty());
       QCOMPARE(failed.frame().at("tick"), Json(1));
+
+      // F14: Pre-migration durable JSON save file written under the shared native-cpp-1 namespace
+      // loads cleanly into a migrated Luau game without schema changes.
+      const std::string preMigrationGameId = std::string("pre-migration-") + dimension;
+      const auto nsHash =
+          QCryptographicHash::hash(
+              QByteArray::fromStdString(Json::array({preMigrationGameId, "native-cpp-1"}).dump()),
+              QCryptographicHash::Sha256)
+              .toHex();
+      const QString slotDir =
+          directory.path() + "/json-saves/" + QString::fromLatin1(nsHash) + "/progress";
+      QVERIFY(QDir().mkpath(slotDir));
+      QFile legacySave(slotDir + "/slot.json");
+      QVERIFY(legacySave.open(QIODevice::WriteOnly));
+      legacySave.write(R"({"formatVersion":1,"data":{"version":1,"value":13}})");
+      legacySave.close();
+      Session migratedSession(doc);
+      JsonSaveHost migratedHost(preMigrationGameId, true, false, directory.path());
+      migratedHost.step(migratedSession, {{"load", true}});
+      migratedHost.drain();
+      const auto migratedFrame = migratedHost.step(migratedSession, Json::object());
+      QCOMPARE(migratedFrame.at("score"), Json(13));
     }
   }
   void pendingJsonSaveLoadsRespectGenerationChanges() {
@@ -475,7 +497,9 @@ private slots:
     QVERIFY(editor.diagnostic().contains("visible failure"));
     QVERIFY(editor.dirty());
 
-    // M1: opening a mixed-language document with a luau script fails cleanly at admission
+    // M6: opening a document with invalid Luau syntax or legacy JavaScript (omitted or explicit
+    // language: "js") fails cleanly at admission while preserving the original file bytes
+    // untouched.
     auto luauDoc = fixture();
     luauDoc["scripts"].push_back(
         {{"id", "hero_luau"}, {"language", "luau"}, {"source", "i => ({})"}});
@@ -496,6 +520,39 @@ private slots:
     luauFile.close();
     QVERIFY(!luauEditor.open(luauPath));
     QVERIFY(luauEditor.diagnostic().contains("Luau"));
+
+    // Legacy v4 3D omitted-language JS document rejected explicitly while preserving source bytes
+    const std::string legacySource = "i => ({ commands: [{ kind: 'score', amount: 1 }] })";
+    auto legacyDoc = fixture();
+    legacyDoc["scripts"] = Json::array({{{"id", "legacy_ctrl"}, {"source", legacySource}}});
+    legacyDoc["scenes"][0]["entities"][0]["behaviors"][0]["scriptId"] = "legacy_ctrl";
+    EditorController legacyEditor;
+    bool legacyOpenDocRejected = false;
+    try {
+      legacyEditor.openDocument(legacyDoc);
+    } catch (const Error &err) {
+      const std::string msg(err.what());
+      legacyOpenDocRejected =
+          (err.code == "SCRIPT_ERROR" && err.path == "legacy_ctrl" &&
+           msg.find(
+               "Legacy JavaScript script 'legacy_ctrl' is no longer executed by native-cpp-1") !=
+               std::string::npos &&
+           msg.find("language: \"luau\"") != std::string::npos);
+    }
+    QVERIFY(legacyOpenDocRejected);
+    const QString legacyPath = luauDir.filePath("legacy_js_game.json");
+    const QByteArray legacyBytes = QByteArray::fromStdString(legacyDoc.dump());
+    QFile legacyFile(legacyPath);
+    QVERIFY(legacyFile.open(QIODevice::WriteOnly));
+    legacyFile.write(legacyBytes);
+    legacyFile.close();
+    QVERIFY(!legacyEditor.open(legacyPath));
+    QVERIFY(legacyEditor.diagnostic().contains("legacy_ctrl"));
+    QVERIFY(legacyEditor.diagnostic().contains("Luau"));
+    QFile legacyVerify(legacyPath);
+    QVERIFY(legacyVerify.open(QIODevice::ReadOnly));
+    QCOMPARE(legacyVerify.readAll(), legacyBytes);
+    QCOMPARE(Document(legacyDoc).inspect().at("scripts")[0].at("source"), Json(legacySource));
   }
   void externalSaveConflictAndMissingAsset() {
     QTemporaryDir dir;
@@ -1591,11 +1648,13 @@ private slots:
     QVERIFY(editor.redo());
     QCOMPARE(editor.scriptListModel()->languageForScript("hero_ctrl"), QString("luau"));
     QCOMPARE(editor.scriptListModel()->sourceForScript("hero_ctrl"), luauScoreSource);
-    // Atomic language + source switch via editScript, undone back to Luau.
-    QVERIFY(editor.editScript("hero_ctrl", "input => ({ commands: [] })", "js"));
-    QCOMPARE(editor.scriptListModel()->languageForScript("hero_ctrl"), QString("js"));
-    QCOMPARE(editor.document().at("scripts")[1].at("language"), Json("js"));
-    QVERIFY(editor.undo());
+    // M6: switching an existing Luau script to legacy JS is rejected explicitly without mutating
+    // revision or model state.
+    const auto revBeforeJsEdit = editor.revision();
+    QVERIFY(!editor.editScript("hero_ctrl", "input => ({ commands: [] })", "js"));
+    QCOMPARE(editor.revision(), revBeforeJsEdit);
+    QVERIFY(editor.diagnostic().contains("hero_ctrl"));
+    QVERIFY(editor.diagnostic().contains("Luau"));
     QCOMPARE(editor.scriptListModel()->languageForScript("hero_ctrl"), QString("luau"));
     QCOMPARE(editor.document().at("scripts")[1].at("language"), Json("luau"));
     // Save and reopen preserves explicit language="luau" and executes cleanly.
@@ -1615,15 +1674,22 @@ private slots:
     QVERIFY(editor.deleteScript("hero_ctrl"));
     QCOMPARE(editor.scriptListModel()->rowCount(), 1);
 
-    // Explicit JS creation and invalid/valid Luau checks
-    QVERIFY(editor.createScript("ai_move", "input => ({ commands: [] })", "js"));
+    // M6: Explicit JS script creation is rejected cleanly without mutating revision or model,
+    // while valid Luau script creation succeeds and persists language="luau".
+    const auto revBeforeJsCreate = editor.revision();
+    QVERIFY(!editor.createScript("legacy_js_new", "input => ({ commands: [] })", "js"));
+    QCOMPARE(editor.revision(), revBeforeJsCreate);
+    QVERIFY(editor.diagnostic().contains("legacy_js_new"));
+    QVERIFY(editor.diagnostic().contains("Luau"));
+    QCOMPARE(editor.scriptListModel()->rowCount(), 1);
+
+    QVERIFY(editor.createScript("ai_move", "return function() return {} end", "luau"));
     QCOMPARE(editor.scriptListModel()->rowCount(), 2);
     QCOMPARE(editor.scriptListModel()->sourceForScript("ai_move"),
-             QString("input => ({ commands: [] })"));
-    QCOMPARE(editor.scriptListModel()->languageForScript("ai_move"), QString("js"));
-    QCOMPARE(editor.document().at("scripts")[1].at("language"), Json("js"));
-    // M3a: invalid Luau syntax rejected cleanly without mutating revision or model,
-    // while valid Luau script creation succeeds and persists language="luau".
+             QString("return function() return {} end"));
+    QCOMPARE(editor.scriptListModel()->languageForScript("ai_move"), QString("luau"));
+    QCOMPARE(editor.document().at("scripts")[1].at("language"), Json("luau"));
+    // Invalid Luau syntax rejected cleanly without mutating revision or model.
     const auto revBeforeBadLuau = editor.revision();
     QVERIFY(!editor.createScript("bad_luau", "i => ({})", "luau"));
     QCOMPARE(editor.revision(), revBeforeBadLuau);
@@ -1635,10 +1701,13 @@ private slots:
     QCOMPARE(editor.document().at("scripts")[2].at("language"), Json("luau"));
     QVERIFY(editor.deleteScript("hero_luau"));
     QCOMPARE(editor.scriptListModel()->rowCount(), 2);
-    QVERIFY(editor.editScript("ai_move", "input => ({ score: 1 })"));
-    QCOMPARE(editor.document().at("scripts")[1].at("language"), Json("js"));
+    QVERIFY(editor.editScript("ai_move",
+                              "return function() return { commands = { { kind = 'score', amount = "
+                              "1 } } } end"));
+    QCOMPARE(editor.document().at("scripts")[1].at("language"), Json("luau"));
     QCOMPARE(editor.scriptListModel()->sourceForScript("ai_move"),
-             QString("input => ({ score: 1 })"));
+             QString("return function() return { commands = { { kind = 'score', amount = 1 } } } "
+                     "end"));
     QVERIFY(editor.deleteScript("ai_move"));
     QCOMPARE(editor.scriptListModel()->rowCount(), 1);
     QCOMPARE(editor.scriptListModel()->rowForScript("ai_move"), -1);

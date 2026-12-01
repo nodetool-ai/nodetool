@@ -158,15 +158,17 @@ results without storage IO. Pass `--replay-saves` when replaying input through t
 Qt player. Authenticated simulation checkpoints remain restricted to their
 originating live session.
 
-Native behaviors use **Luau (`0.748`)** (`language: "luau"` explicit on every
-`scripts[]` entry) with `Luau.Compiler` and `Luau.VM` across desktop and
-Emscripten WebAssembly, plus allowlisted desktop `Luau.CodeGen` on macOS, Linux,
-and Windows x86_64/ARM64 (`GAME_LUAU_CODEGEN`). Legacy v4/v5 documents with
-omitted or `"js"` language continue running on `QuickJsBackend` during
-coexistence until M6 retirement. Luau builds enforce C++ exception unwinding
-(`LUA_USE_LONGJMP=0`) so VM unwinds never cross live C++ RAII frames. Commands,
-timers, and seeded randomness commit with the tick, and a failed behavior does
-not publish staged commands.
+Native behaviors execute **Luau (`0.748`)** exclusively (`language: "luau"`
+explicit on every `scripts[]` entry) with `Luau.Compiler` and `Luau.VM` across
+desktop and Emscripten WebAssembly, plus allowlisted desktop `Luau.CodeGen` on
+macOS, Linux, and Windows x86_64/ARM64 (`GAME_LUAU_CODEGEN`). Legacy v4/v5
+documents whose `language` is omitted or `"js"` still decode cleanly so original
+script source bytes remain intact in the document, and execution or admission
+returns an explicit `SCRIPT_ERROR` migration diagnostic instructing callers to
+migrate the script to Luau and set `language: "luau"`. Luau builds enforce C++
+exception unwinding (`LUA_USE_LONGJMP=0`) so VM unwinds never cross live C++
+RAII frames. Commands, timers, and seeded randomness commit with the tick, and a
+failed behavior does not publish staged commands.
 
 Luau state, props, events, and checkpoints use copy-on-write `ScriptValue` trees
 with zero per-tick JSON parsing on the hot path. The base `lua_State` is locked

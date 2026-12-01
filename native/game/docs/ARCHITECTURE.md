@@ -31,9 +31,9 @@ Related design specs:
    `ScriptValue` trees (`native/game/src/core/ScriptValue.h`) for Luau hot-path
    state, props, events, and checkpoints. JSON exists only at
    external I/O edges: disk files, JSON-Schema ingress, MsgPack/JSON wire RPC,
-   browser WASM bridge, legacy QuickJS guest FFI (until M6 retirement),
-   authenticated snapshot envelopes, and
-   opt-in raw-JSON editor/CLI surfaces. `LuauBackend.cpp` is JSON-free. Enforced by
+   browser WASM bridge, authenticated snapshot envelopes, and
+   opt-in raw-JSON editor/CLI surfaces. `game_scripts` (`ScriptHost.cpp`,
+   `LuauBackend.cpp`) is completely JSON-free. Enforced by
    `node native/game/scripts/check-no-internal-json.mjs` (see remaining open
    allowlist debt below).
 4. **Unidirectional module layers.** Lower layers never include headers from or
@@ -60,7 +60,7 @@ flowchart TB
     Render["Render (QRhi, Qt Quick): Scene3D, Scene2D, Sky3D, PostFX3D, Effects3D, Decals3D, Hud3D, GameViewport"]
     Service["Boundary & Service: Dispatcher, Bridge, Model, RuntimeJsonCodec, ComponentJsonCodec, NativeGameJsonCodec"]
     Runtime["Runtime: Session (tick loop, rollback, snapshots, hierarchy teardown)"]
-    Scripting["Scripting: ScriptHost (Luau 0.748 VM + CodeGen, ScriptValue bridge, legacy QuickJS coexistence)"]
+    Scripting["Scripting: ScriptHost (Luau 0.748 VM + CodeGen, ScriptValue bridge)"]
     Physics["Physics: SpatialWorld, PhysicsWorld (Jolt 3D), World2D"]
     Audio["Audio: AudioMixer, AudioDevice (miniaudio), PlayerAudio"]
     Animation["Animation & Presentation: AnimationSystem (target), Particles3D, VisualHierarchy3D"]
@@ -95,7 +95,7 @@ This table is the single canonical CMake target contract for `native/game/`.
 | Player audio host | `game_player_audio` | `game_audio`, `game_assets` | `nlohmann_json`, Qt, Jolt, Luau, QuickJS |
 | Physics & hierarchy | `game_physics` (target split from `game_document`/`game_core`) | `game_types`, `game_scene` (RTTI adapter only), Jolt (`-fno-rtti` `World.cpp`) | Qt, Luau, QuickJS, `game_render` |
 | Animation & presentation | `game_presentation` (target split) | `game_types`, `game_scene`, `game_assets` | Qt, Jolt, Luau, QuickJS |
-| Scripting | `game_scripts` | `game_document`, `game_luau` (`Luau.Common`/`Ast`/`Bytecode`/`Compiler`/`VM` + allowlisted desktop `Luau.CodeGen`), `game_quickjs` (coexistence until M6) | Qt, Jolt, `game_core`, `game_scene` |
+| Scripting | `game_scripts` | `game_document`, `game_luau` (`Luau.Common`/`Ast`/`Bytecode`/`Compiler`/`VM` + allowlisted desktop `Luau.CodeGen`) | Qt, Jolt, `game_core`, `game_scene` |
 | Simulation runtime | `game_core` | `game_scene`, `game_document`, `game_physics`, `game_presentation`, `game_scripts`, `game_assets` | Qt, `game_render` |
 | Service & browser bridge | `game_service`, `game_browser_bridge` | `game_core`, `game_boundary_json` | Qt, `game_render` |
 | Desktop render & editor | `game_render`, `game_editor_model` | `game_types`, `game_assets`, Qt6 (`Core`/`Gui`/`Quick`/`Qml`), plus `game_core`/`game_render`/`game_boundary_json` in `game_editor_model` only | `nlohmann_json` in `game_render`, `game_scene` in `game_editor_model` |
@@ -109,13 +109,12 @@ This table is the single canonical CMake target contract for `native/game/`.
   Lower layers (`game_types`, `game_scene`, `game_audio`, `game_physics`,
   `game_presentation`) are already JSON/Qt/Luau/QuickJS-free and enforced by
   `native-game-layer-boundaries` (`#8078`). `game_scripts` direct dependencies
-  are allowlisted to `game_document`, `game_luau`, and `game_quickjs` (until M6
-  QuickJS retirement). Target state: make `game_assets` and `game_boundary_json`
-  JSON linkage `PRIVATE`.
+  are allowlisted to `game_document` and `game_luau`. Target state: make
+  `game_assets` and `game_boundary_json` JSON linkage `PRIVATE`.
 - **Internal JSON allowlist debt:** `World.cpp`, `World2D.cpp`,
-  `Particles3D.cpp`, and `LuauBackend.cpp` are JSON-free. Only
-  `Session.{h,cpp}`'s authenticated JSON snapshot envelope wrappers and legacy
-  `QuickJsBackend.cpp` (retired in M6) remain on the allowlist.
+  `Particles3D.cpp`, `ScriptHost.cpp`, and `LuauBackend.cpp` are JSON-free. Only
+  `Session.{h,cpp}`'s authenticated JSON snapshot envelope wrappers remain on
+  the internal allowlist.
 - **`Scene2D -> Document` coupling:** `Scene2D.cpp` still includes
   `document/Document.h` (`resolvePrefabsTyped`) for edit-mode previews. Target
   state: resolve entities upstream in the host/editor before passing typed
@@ -272,7 +271,7 @@ This module inherits all memory, RAII, and thread rules from
 | **Qt RHI Render thread** | `GameViewportRenderer`, `Scene3D`, `Scene2D`, `Sky3D`, `PostFX3D`, `Effects3D`, `Decals3D`, all `QRhi*` GPU resources | Reads `FrameMailbox::latestTyped()` in `synchronize()`, updates typed `RenderReport`, and owns and destroys all GPU buffers, textures, and pipelines exclusively on the render thread. |
 | **Audio Device callback thread** (OS realtime thread) | `AudioDevice` miniaudio callback | Lock-free SPSC ring buffer read only. Zero heap allocations, zero locks, zero file or JSON I/O. |
 | **Save Worker thread** | `JsonSaveWorker` (`JsonSaveHost.h`) | Mutex + condition variable queue for bounded save/load file I/O (`progress` / `settings` scopes, <= 16 KiB per slot). |
-| **WorkerPool** (target) | Stateless parallel jobs (skeletal pose evaluation chunks, offline baking) | Fork-join per phase. Jobs read immutable inputs, write disjoint output slices, and never call into Qt, Luau, or QuickJS. |
+| **WorkerPool** (target) | Stateless parallel jobs (skeletal pose evaluation chunks, offline baking) | Fork-join per phase. Jobs read immutable inputs, write disjoint output slices, and never call into Qt or Luau. |
 | **Worker RPC threads** (`game-worker`) | Main thread owns stdin MsgPack framing, processor thread exclusively owns `Dispatcher` | Mutex-guarded request queue plus `std::shared_ptr<std::atomic_bool>` per-request cancellation flags. |
 
 ### Portability and Error Discipline
@@ -285,10 +284,10 @@ This module inherits all memory, RAII, and thread rules from
   throws structured `Error(code, message, path)` at bounded C++ boundaries.
   Assertions are reserved for programmer invariants, never user documents,
   assets, or script input.
-- **Pinned dependencies:** Third-party C/C++ archives (`luau` `0.748`,
-  `quickjs` during M6 coexistence, `jolt`, `entt`, and `nlohmann-json`) are
-  pinned with SHA-256 hashes in [dependencies.json](../dependencies.json) and
-  verified by `native-game-dependency-notices`.
+- **Pinned dependencies:** Third-party C/C++ archives (`luau` `0.748`, `jolt`,
+  `entt`, and `nlohmann-json`) are pinned with SHA-256 hashes in
+  [dependencies.json](../dependencies.json) and verified by
+  `native-game-dependency-notices`.
 
 ## 7. Scripting and Determinism Contract
 
@@ -341,9 +340,9 @@ This module inherits all memory, RAII, and thread rules from
   parity across the native Luau interpreter, desktop `Luau.CodeGen`, and
   shipping Emscripten WASM interpreter.
 
-### Shared Resource Limits and Legacy QuickJS Coexistence
+### Resource Limits and Legacy JavaScript Rejection
 
-Both backends enforce the same bounded limits (`native/game/src/scripts/ScriptLimits.h`):
+`LuauBackend` enforces bounded resource limits (`native/game/src/scripts/ScriptLimits.h`):
 
 - State budget: `maxStateBytes` (default 64 KiB, max 1 MiB)
 - Command budget: `maxCommands` per behavior (default 128), 4,096 per tick
@@ -351,11 +350,11 @@ Both backends enforce the same bounded limits (`native/game/src/scripts/ScriptLi
 - Log budget: 64 lines per call, 256 lines per tick, 4 KiB per line
 - Save payload limits: 16 KiB, 256 keys, depth 16 (`resource_limit` even if caught via `pcall`)
 
-Legacy v4/v5 documents whose script `language` is omitted or `"js"` continue
-running through `QuickJsBackend` (`native/game/src/scripts/QuickJsBackend.{h,cpp}`)
-until QuickJS retirement in M6. `QuickJsBackend` retains its frozen-global
-sandbox, 256 KiB stack limit (`JS_SetMaxStackSize`), 16 MiB runtime memory
-limit (`JS_SetMemoryLimit`), deterministic `JS_ResetInterruptCounter` op-count
-budgets, and direct `JSValue` bridge. All new native producers emit explicit
-`language: "luau"`. Guest exceptions discard only the failing call context,
-while runtime limit, OOM, or cancellation faults reset the VM backend.
+`native-cpp-1` executes Luau `0.748` exclusively. Legacy v4/v5 documents whose
+script `language` is omitted or `"js"` still decode cleanly as `"js"` so their
+original script source bytes remain intact in `Document`, and `ScriptHost`
+rejects admission or execution explicitly with `SCRIPT_ERROR` instructing the
+author to migrate the script to Luau and set `language: "luau"`. All native
+producers emit explicit `language: "luau"`. Guest exceptions discard only the
+failing call thread, while runtime limit, OOM, or cancellation faults reset the
+VM backend.

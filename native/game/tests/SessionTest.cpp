@@ -1215,32 +1215,74 @@ int main() {
       require(lateFail.snapshot() == beforeFail,
               "Exception in onLateUpdate rolls back physics and script state atomically");
 
-      // Legacy-JS & mixed-language coexistence: computed JS keys + mixed JS/Luau tick
-      auto compActor = entity("actor", {0, 0, 0});
-      compActor["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "comp"}}});
-      auto mixedLuauActor = entity("luau_peer", {1, 0, 0});
-      mixedLuauActor["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "peer_luau"}}});
-      auto computedDoc = document(
-          Json::array({compActor, mixedLuauActor}),
-          Json::array({{{"id", "comp"},
-                        {"source", "(() => {"
-                                   "  const lk = 'onLate' + 'Update';"
-                                   "  const dk = 'on' + 'Destroy';"
-                                   "  return {"
-                                   "    [lk](i) { i.command({kind: 'score', amount: 5}); "
-                                   "i.command({kind: 'despawn'}); },"
-                                   "    [dk](i) { i.command({kind: 'score', amount: 7}); }"
-                                   "  };"
-                                   "})()"}},
-                       {{"id", "peer_luau"},
-                        {"language", "luau"},
-                        {"source", "return { onFixedUpdate = function(ctx) "
-                                   "ctx.command({ kind = 'score', amount = 3 }) end }"}}}));
-      Session computedSession(computedDoc);
-      const auto computedFrame = computedSession.step();
-      require(computedFrame.at("score") == 15,
-              "Mixed-language coexistence: legacy JS computed onLateUpdate (+5) and onDestroy (+7) "
-              "plus Luau peer (+3) execute together in one Session");
+      // M6: Legacy JavaScript scripts (omitted language and explicit language: "js") decode cleanly
+      // in Document without modifying source bytes, and are explicitly rejected by Session with an
+      // actionable Luau migration diagnostic.
+      {
+        const auto checkLegacyJsRejection = [](const Json &docJson, const std::string &expectedId,
+                                               const std::string &expectedSource,
+                                               const char *label) {
+          Document preserved(docJson);
+          const auto inspected = preserved.inspect();
+          require(inspected.at("scripts")[0].at("language") == "js" &&
+                      inspected.at("scripts")[0].at("source") == expectedSource,
+                  label);
+          bool rejected = false;
+          try {
+            Session legacySession(docJson);
+          } catch (const Error &err) {
+            const std::string msg(err.what());
+            rejected = (err.code == "SCRIPT_ERROR" && err.path == expectedId &&
+                        msg.find("Legacy JavaScript script '" + expectedId +
+                                 "' is no longer executed by native-cpp-1") != std::string::npos &&
+                        msg.find("language: \"luau\"") != std::string::npos);
+          }
+          require(rejected, label);
+        };
+
+        const std::string legacy3dSrc = "i => ({ commands: [{ kind: 'score', amount: 5 }] })";
+        auto legacyActor = entity("actor", {0, 0, 0});
+        legacyActor["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "legacy_3d"}}});
+        auto legacyOmitted3d =
+            document(Json::array({legacyActor}),
+                     Json::array({{{"id", "legacy_3d"}, {"source", legacy3dSrc}}}));
+        checkLegacyJsRejection(legacyOmitted3d, "legacy_3d", legacy3dSrc,
+                               "M6: v4 3D omitted-language JS script preserves source and is "
+                               "explicitly rejected by Session");
+
+        auto legacyExplicit3d = legacyOmitted3d;
+        legacyExplicit3d["scripts"][0]["language"] = "js";
+        checkLegacyJsRejection(legacyExplicit3d, "legacy_3d", legacy3dSrc,
+                               "M6: v4 3D explicit language=js script preserves source and is "
+                               "explicitly rejected by Session");
+
+        const std::string legacy2dSrc = "i => ({ state: { hp: 10 } })";
+        Json legacyOmitted2d = {
+            {"schemaVersion", 5},
+            {"engine", "native-cpp-1"},
+            {"dimension", "2d"},
+            {"id", "legacy-2d"},
+            {"title", "Legacy 2D"},
+            {"initialSceneId", "main"},
+            {"scenes",
+             Json::array(
+                 {{{"id", "main"},
+                   {"entities",
+                    Json::array({{{"id", "hero"},
+                                  {"behaviors",
+                                   Json::array({{{"id", "b"}, {"scriptId", "legacy_2d"}}})}}})}}})},
+            {"scripts", Json::array({{{"id", "legacy_2d"}, {"source", legacy2dSrc}}})},
+        };
+        checkLegacyJsRejection(legacyOmitted2d, "legacy_2d", legacy2dSrc,
+                               "M6: v5 2D omitted-language JS script preserves source and is "
+                               "explicitly rejected by Session");
+
+        auto legacyExplicit2d = legacyOmitted2d;
+        legacyExplicit2d["scripts"][0]["language"] = "js";
+        checkLegacyJsRejection(legacyExplicit2d, "legacy_2d", legacy2dSrc,
+                               "M6: v5 2D explicit language=js script preserves source and is "
+                               "explicitly rejected by Session");
+      }
 
       // M1/M3a: JS syntax tagged as Luau is routed to Luau and rejected cleanly (never silently run
       // as JS)
@@ -1258,9 +1300,42 @@ int main() {
       }
       require(luauRejected, "M3a: Session rejects invalid JS syntax tagged as Luau");
 
-      // M3a: Build fingerprint includes Luau version provenance
-      require(Session::buildIdentity().find("luau0.748") != std::string_view::npos,
-              "M3a: Session::buildIdentity() must include luau0.748 provenance");
+      // M6: Build fingerprint includes Luau version provenance and drops retired QuickJS
+      require(Session::buildIdentity().find("luau0.748") != std::string_view::npos &&
+                  Session::buildIdentity().find("quickjs") == std::string_view::npos,
+              "M6: Session::buildIdentity() must include luau0.748 and exclude quickjs");
+
+      // F14: Pre-migration save JSON entries load cleanly into migrated Luau games
+      {
+        auto saveActor = entity("saver", {0, 0, 0});
+        saveActor["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "save_luau"}}});
+        auto saveDoc = document(
+            Json::array({saveActor}),
+            Json::array({{{"id", "save_luau"},
+                          {"language", "luau"},
+                          {"source", "return function(ctx)\n"
+                                     "  local loaded = ctx.input.loaded or {}\n"
+                                     "  if #loaded > 0 and type(loaded[1].data) == 'table' then\n"
+                                     "    ctx.state.restoredVersion = loaded[1].data.version\n"
+                                     "    ctx.state.restoredCoins = loaded[1].data.coins\n"
+                                     "    return { commands = { { kind = 'score', amount = "
+                                     "loaded[1].data.coins } } }\n"
+                                     "  end\n"
+                                     "  return {}\n"
+                                     "end"}}}));
+        Session saveSession(saveDoc, 19);
+        TickInput loadInput;
+        loadInput.loaded.push_back(LoadedSaveEntry{
+            "progress", "slot_1",
+            schema::OpaqueJson{R"({"version":1,"coins":42,"migratedFrom":"legacy-js"})"}});
+        const auto frame = std::get<schema::NativeFrame3D>(saveSession.stepTyped(loadInput));
+        require(frame.score == 42.0,
+                "F14: Pre-migration LoadedSaveEntry loads cleanly into migrated Luau Session");
+        const auto snap = saveSession.snapshot();
+        require(snap.at("states").at("saver/b").at("restoredVersion") == 1 &&
+                    snap.at("states").at("saver/b").at("restoredCoins") == 42,
+                "F14: Migrated Luau script preserves pre-migration save JSON fields");
+      }
 
       // M3a: End-to-end 3D Luau gameplay, snapshot/restore, onLateUpdate, and onDestroy
       auto luauHero = entity("hero", {0, 1, 0});

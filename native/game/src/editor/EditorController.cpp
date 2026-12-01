@@ -3619,7 +3619,7 @@ bool EditorController::editScript(const QString &id, const QString &sourceText,
     }
     schema::NativeGameScript script;
     script.id = targetId;
-    script.language = requestedLang.value_or(schema::NativeGameScriptLanguage::Js);
+    script.language = requestedLang.value_or(schema::NativeGameScriptLanguage::Luau);
     script.source = sourceText.toStdString();
     script.stateVersion = 1;
     script.omittedFields_.reset();

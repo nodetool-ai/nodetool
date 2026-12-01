@@ -61,7 +61,7 @@ export async function exportNativePlayer(options) {
     const player = join(stage, 'bin', platform() === 'win32' ? 'game-player.exe' : 'game-player');
     const worker = join(stage, 'bin', platform() === 'win32' ? 'game-worker.exe' : 'game-worker');
     await access(player, constants.X_OK); await access(worker, constants.X_OK);
-    for (const notice of ['QuickJS-LICENSE', 'Jolt-LICENSE', 'nlohmann-json-LICENSE']) { await access(join(stage, 'share', 'nodetool-game', 'licenses', notice)); }
+    for (const notice of ['Luau-LICENSE', 'Lua-LICENSE', 'Jolt-LICENSE', 'nlohmann-json-LICENSE']) { await access(join(stage, 'share', 'nodetool-game', 'licenses', notice)); }
     await mkdir(join(stage, 'assets'), {recursive:true});
     const manifest = new Map(); let total = 0;
     for (const asset of document.assets) {
