@@ -48,14 +48,14 @@ Vector3 rotate(const Quaternion &q, const Vector3 &p) {
   return {r[0], r[1], r[2]};
 }
 
-const std::string &entityIdOf(const RuntimeEntity &entity) noexcept {
+const std::string &entityIdOf(const RuntimeEntity &entity) {
   return std::visit(
       [](const auto &e) -> const std::string & { return e.authored.id; },
       entity);
 }
 
 const std::optional<std::string> &
-entityParentIdOf(const RuntimeEntity &entity) noexcept {
+entityParentIdOf(const RuntimeEntity &entity) {
   return std::visit(
       [](const auto &e) -> const std::optional<std::string> & {
         return e.authored.parentId;
@@ -64,7 +64,7 @@ entityParentIdOf(const RuntimeEntity &entity) noexcept {
 }
 
 const std::vector<schema::NativeGameBehavior> &
-entityBehaviorsOf(const RuntimeEntity &entity) noexcept {
+entityBehaviorsOf(const RuntimeEntity &entity) {
   return std::visit(
       [](const auto &e) -> const std::vector<schema::NativeGameBehavior> & {
         return e.authored.behaviors;
@@ -72,7 +72,7 @@ entityBehaviorsOf(const RuntimeEntity &entity) noexcept {
       entity);
 }
 
-void setEntitySpawnTick(RuntimeEntity &entity, std::uint64_t tick) noexcept {
+void setEntitySpawnTick(RuntimeEntity &entity, std::uint64_t tick) {
   std::visit([tick](auto &e) { e.spawnTick = tick; }, entity);
 }
 
@@ -90,7 +90,7 @@ std::string digest(const std::string &text) {
   return assetDigest(std::vector<std::uint8_t>(text.begin(), text.end()));
 }
 
-int compareJsonCanonical(const Json &a, const Json &b) noexcept {
+int compareJsonCanonical(const Json &a, const Json &b) {
   if (a.is_number() && b.is_number()) {
     const double da = a.get<double>();
     const double db = b.get<double>();
@@ -157,7 +157,7 @@ struct EventFieldList {
   }
 };
 
-EventFieldList extractEventFields(const schema::NativeGameEvent &ev) noexcept {
+EventFieldList extractEventFields(const schema::NativeGameEvent &ev) {
   EventFieldList out;
   if (const auto *c = std::get_if<schema::NativeGameEventOption0>(&ev)) {
     if (!c->omittedFields_.test(schema::NativeGameEventOption0::kOmitted_a)) {
@@ -351,7 +351,7 @@ struct TaggedCommand {
   ScriptCommandVariant command;
 };
 
-bool isTransitionCommand(const ScriptCommandVariant &command) noexcept {
+bool isTransitionCommand(const ScriptCommandVariant &command) {
   return std::visit(
       [](const auto &dimCmd) {
         return std::holds_alternative<schema::NativeGameScriptCommandTransition>(
@@ -662,7 +662,8 @@ Session::Session(schema::NativeGameDocument document, std::uint32_t seed)
 
 Session::Session(Json document, std::uint32_t seed)
     : document_(validateDocument(std::move(document))),
-      registry_(SceneDimension::Dim3D), rng_(seed), seed_(seed) {
+      registry_(SceneDimension::Dim3D), rng_(seed), seed_(seed),
+      snapshotKey_{} {
 #ifdef __EMSCRIPTEN__
   if (!nativeGameEntropy(snapshotKey_.data(),
                          static_cast<int>(snapshotKey_.size()))) {
@@ -3219,8 +3220,8 @@ schema::NativeFrame Session::baseFrameTyped() const {
           const auto &ov = vo->value;
           if (ov.frame.has_value()) { fe.sprite->frame = *ov.frame; }
           if (ov.tint.has_value()) { fe.sprite->tint = *ov.tint; }
-          if (ov.opacity.has_value()) { fe.sprite->opacity = *ov.opacity; }
-          if (ov.flipX.has_value()) { fe.sprite->flipX = *ov.flipX; }
+          if (ov.opacity.has_value()) { fe.sprite->opacity = ov.opacity; }
+          if (ov.flipX.has_value()) { fe.sprite->flipX = ov.flipX; }
         }
       }
       if (!selectedCamera && a.camera2d.has_value()) {
@@ -3835,7 +3836,7 @@ void Session::restoreUnchecked(const Json &s) {
 
 void Session::restore(const Json &s) {
   requireRecoverable();
-  if (s.dump().size() > 16 * 1024 * 1024) {
+  if (s.dump().size() > std::size_t{16} * 1024 * 1024) {
     throw Error("snapshot_error", "Snapshot exceeds limit");
   }
   finiteTree(s);

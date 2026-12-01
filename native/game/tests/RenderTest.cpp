@@ -31,8 +31,9 @@ namespace {
 template <typename Fn>
 int runOnGpuBackends(QRhi::Flags flags, Fn &&run) {
   const QByteArray requested = qgetenv("QSG_RHI_BACKEND").trimmed().toLower();
-  const bool enableDebugLayer = qgetenv("QT_RHI_DEBUG_LAYER") == "1" ||
-                                qgetenv("QSG_RHI_DEBUG_LAYER") == "1";
+  const bool enableDebugLayer =
+      qEnvironmentVariableIntValue("QT_RHI_DEBUG_LAYER") != 0 ||
+      qEnvironmentVariableIntValue("QSG_RHI_DEBUG_LAYER") != 0;
   int testedBackends = 0;
 
   const auto tryMetal = [&]() {
@@ -41,8 +42,8 @@ int runOnGpuBackends(QRhi::Flags flags, Fn &&run) {
     std::unique_ptr<QRhi> metalRhi(
         QRhi::create(QRhi::Metal, &metalParams, flags));
     if (metalRhi) {
-      std::fprintf(stderr, "[rhi] backend=metal\n");
-      std::fflush(stderr);
+      std::fprintf(stdout, "[rhi] backend=Metal\n");
+      std::fflush(stdout);
       run(metalRhi.get());
       if (QTest::currentTestFailed()) {
         return;
@@ -55,6 +56,8 @@ int runOnGpuBackends(QRhi::Flags flags, Fn &&run) {
   const auto tryVulkan = [&]() {
 #if QT_CONFIG(vulkan)
     auto vkInstance = std::make_unique<QVulkanInstance>();
+    vkInstance->setExtensions(
+        QRhiVulkanInitParams::preferredInstanceExtensions());
     if (enableDebugLayer) {
       vkInstance->setLayers({QByteArrayLiteral("VK_LAYER_KHRONOS_validation")});
     }
@@ -65,8 +68,8 @@ int runOnGpuBackends(QRhi::Flags flags, Fn &&run) {
     vkParams.inst = vkInstance.get();
     std::unique_ptr<QRhi> vkRhi(QRhi::create(QRhi::Vulkan, &vkParams, flags));
     if (vkRhi) {
-      std::fprintf(stderr, "[rhi] backend=vulkan\n");
-      std::fflush(stderr);
+      std::fprintf(stdout, "[rhi] backend=Vulkan\n");
+      std::fflush(stdout);
       run(vkRhi.get());
       if (QTest::currentTestFailed()) {
         return;
@@ -83,7 +86,7 @@ int runOnGpuBackends(QRhi::Flags flags, Fn &&run) {
     std::unique_ptr<QOffscreenSurface> glSurface;
 #ifdef Q_OS_MACOS
     if (QGuiApplication::platformName() == QLatin1String("offscreen") &&
-        requested != "opengl" && requested != "gles2") {
+        requested != "opengl" && requested != "gl" && requested != "gles2") {
       return;
     }
     QSurfaceFormat format;
@@ -98,8 +101,8 @@ int runOnGpuBackends(QRhi::Flags flags, Fn &&run) {
     std::unique_ptr<QRhi> glRhi(
         QRhi::create(QRhi::OpenGLES2, &glParams, flags));
     if (glRhi) {
-      std::fprintf(stderr, "[rhi] backend=opengl\n");
-      std::fflush(stderr);
+      std::fprintf(stdout, "[rhi] backend=OpenGLES2\n");
+      std::fflush(stdout);
       run(glRhi.get());
       if (QTest::currentTestFailed()) {
         return;
@@ -112,7 +115,8 @@ int runOnGpuBackends(QRhi::Flags flags, Fn &&run) {
     tryMetal();
   } else if (requested == "vulkan") {
     tryVulkan();
-  } else if (requested == "opengl" || requested == "gles2") {
+  } else if (requested == "opengl" || requested == "gl" ||
+             requested == "gles2") {
     tryOpenGl();
   } else {
     tryMetal();

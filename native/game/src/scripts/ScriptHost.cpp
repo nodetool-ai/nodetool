@@ -3787,7 +3787,7 @@ struct ScriptHost::Engine {
         if (!runtime) {
             throw Error("SCRIPT_LIMIT", "Cannot allocate script runtime");
         }
-        JS_SetMaxStackSize(runtime.get(), 256 * 1024);
+        JS_SetMaxStackSize(runtime.get(), std::size_t{256} * 1024);
         JS_SetInterruptHandler(runtime.get(), interrupt, &budget);
     }
     ~Engine() { clear(); }
@@ -4003,11 +4003,10 @@ ScriptResult executeTyped(
         }
 
         ScriptHost::Engine::Realm realm;
-        realm.context = ctx;
         realm.run = run.release();
         realm.factory = factory.release();
         realm.atoms.init(ctx);
-        created.release();
+        realm.context = created.release();
         found = engine.realms.emplace(source, std::move(realm)).first;
         engine.measureBaseline();
         JS_SetMemoryLimit(runtime, engine.baselineBytes + GUEST_MEMORY_BYTES);

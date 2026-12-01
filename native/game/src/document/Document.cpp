@@ -459,7 +459,7 @@ bool isValidGameId(std::string_view id) noexcept {
     }
     return true;
 }
-std::string_view runtimeEntityId(const RuntimeEntity& entity) noexcept {
+std::string_view runtimeEntityId(const RuntimeEntity& entity) {
     return std::visit([](const auto& item) -> std::string_view { return item.authored.id; }, entity);
 }
 bool physical3d(const schema::NativeGameEntity& entity) noexcept {
@@ -513,9 +513,11 @@ std::size_t estimateOverridesBytes(const std::vector<OverrideT>& overrides) noex
                 total += key.size() + value.raw.size() + 8;
             }
         }
-        if (ov.behaviors.has_value()) { total += estimateBehaviorsBytes(*ov.behaviors); }
-        if (ov.assetIds.has_value()) {
-            for (const auto& assetId : *ov.assetIds) { total += assetId.size() + 4; }
+        if (const auto& behaviors = ov.behaviors; behaviors.has_value()) {
+            total += estimateBehaviorsBytes(*behaviors);
+        }
+        if (const auto& assetIds = ov.assetIds; assetIds.has_value()) {
+            for (const auto& assetId : *assetIds) { total += assetId.size() + 4; }
         }
     }
     return total;
@@ -630,7 +632,7 @@ std::vector<RuntimeEntity> resolvePrefabsTypedImpl(
     ids.reserve(selectedScene->entities.size());
     std::size_t bytes = 0;
     std::size_t pendingBytes = 0;
-    constexpr std::size_t byteBudget = 16 * 1024 * 1024;
+    constexpr std::size_t byteBudget = std::size_t{16} * 1024 * 1024;
 
     auto enqueue = [&](EntityT child) {
         const std::size_t size = estimateEntityBytes(child);
@@ -1082,7 +1084,7 @@ Json resolvePrefabs(const Json& document, const std::string& sceneId) {
     std::size_t bytes = 0;
     std::size_t pendingBytes = 0;
     const std::size_t entityBudget = document.at("dimension") == "2d" ? 20000 : 100000;
-    constexpr std::size_t byteBudget = 16 * 1024 * 1024;
+    constexpr std::size_t byteBudget = std::size_t{16} * 1024 * 1024;
     auto enqueue = [&](Json child) {
         const auto size = child.dump().size();
         if (size > byteBudget - pendingBytes) { throw Error("resource_limit", "Prefab expansion work exceeds 16 MiB budget"); }
@@ -1164,7 +1166,7 @@ Json validateAndExpandSpawnEntity(const Json& document, const Json& liveEntities
     }
 
     auto validateSingleEntity = [&](const Json& e, const std::unordered_set<std::string>& newlyAddedIds) {
-        const auto id = e.at("id").get<std::string>();
+        (void)e.at("id").get<std::string>();
         if (e.contains("parentId")) {
             const auto parent = e.at("parentId").get<std::string>();
             if (!liveIndex.contains(parent) && !newlyAddedIds.contains(parent)) {
@@ -1274,7 +1276,7 @@ Json validateAndExpandSpawnEntity(const Json& document, const Json& liveEntities
     }
 
     const std::size_t entityBudget = is2D ? 20000 : 100000;
-    constexpr std::size_t byteBudget = 16 * 1024 * 1024;
+    constexpr std::size_t byteBudget = std::size_t{16} * 1024 * 1024;
     Json created = Json::array();
     std::vector<Json> pending;
     std::unordered_set<std::string> createdIds;
@@ -1530,7 +1532,7 @@ std::vector<RuntimeEntity> validateAndExpandSpawnEntityTypedImpl(
         std::vector<std::string_view> prefabChain;
     };
 
-    constexpr std::size_t byteBudget = 16 * 1024 * 1024;
+    constexpr std::size_t byteBudget = std::size_t{16} * 1024 * 1024;
     std::vector<RuntimeEntity> created;
     std::vector<PendingItem> pending;
     std::unordered_set<std::string> createdIds;

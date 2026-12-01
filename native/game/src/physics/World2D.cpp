@@ -417,16 +417,16 @@ struct World2D::Impl {
         bool spansX =
             c.x - c.w <= b.x - b.w + 1e-6 && c.x + c.w >= b.x + b.w - 1e-6;
         if (spansY && std::abs(c.x - c.w - b.x - b.w) <= 1e-6) {
-          a.internal |= 2;
+          a.internal |= 2U;
         }
         if (spansY && std::abs(c.x + c.w - b.x + b.w) <= 1e-6) {
-          a.internal |= 1;
+          a.internal |= 1U;
         }
         if (spansX && std::abs(c.y - c.h - b.y - b.h) <= 1e-6) {
-          a.internal |= 8;
+          a.internal |= 8U;
         }
         if (spansX && std::abs(c.y + c.h - b.y + b.h) <= 1e-6) {
-          a.internal |= 4;
+          a.internal |= 4U;
         }
       }
     }
@@ -556,11 +556,11 @@ struct World2D::Impl {
       if (x > touchEpsilon && std::abs(a.y + a.h - b.y + b.h) <= touchEpsilon) {
         out.up = true;
       }
-      if (y > touchEpsilon && !(o.internal & 2) &&
+      if (y > touchEpsilon && (o.internal & 2U) == 0U &&
           std::abs(a.x - a.w - b.x - b.w) <= touchEpsilon) {
         out.left = true;
       }
-      if (y > touchEpsilon && !(o.internal & 1) &&
+      if (y > touchEpsilon && (o.internal & 1U) == 0U &&
           std::abs(a.x + a.w - b.x + b.w) <= touchEpsilon) {
         out.right = true;
       }

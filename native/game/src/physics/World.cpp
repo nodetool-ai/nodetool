@@ -110,6 +110,10 @@ struct JoltRuntime {
     JPH::UnregisterTypes();
     JPH::Factory::sInstance = nullptr;
   }
+  JoltRuntime(const JoltRuntime &) = delete;
+  JoltRuntime &operator=(const JoltRuntime &) = delete;
+  JoltRuntime(JoltRuntime &&) = delete;
+  JoltRuntime &operator=(JoltRuntime &&) = delete;
 };
 
 void init() {
@@ -120,7 +124,7 @@ void init() {
 #ifdef __EMSCRIPTEN__
 JPH::TempAllocatorImpl &browserScratch() {
   // Browser dispatch is synchronous and single-threaded, including all worlds.
-  static JPH::TempAllocatorImpl allocator{64 * 1024 * 1024};
+  static JPH::TempAllocatorImpl allocator{std::size_t{64} * 1024 * 1024};
   return allocator;
 }
 #endif
@@ -134,7 +138,7 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
 #ifdef __EMSCRIPTEN__
   JPH::TempAllocatorImpl &allocator = browserScratch();
 #else
-  JPH::TempAllocatorImpl allocator{64 * 1024 * 1024};
+  JPH::TempAllocatorImpl allocator{std::size_t{64} * 1024 * 1024};
 #endif
   JPH::JobSystemSingleThreaded jobs{JPH::cMaxPhysicsJobs};
   std::vector<RuntimeEntity3D> authored;
@@ -248,28 +252,48 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
             throw Error("validation_error",
                         "Box extents must be at least .0001 meters");
           }
-          geometry = new JPH::BoxShape(half, std::min(.05F, minimum * .5F));
+          auto shapeResult =
+              JPH::BoxShapeSettings(half, std::min(.05F, minimum * .5F))
+                  .Create();
+          if (shapeResult.HasError()) {
+            throw Error("validation_error",
+                        "Invalid box collider: " +
+                            std::string(shapeResult.GetError()));
+          }
+          geometry = shapeResult.Get();
         } else if (effectiveShape == schema::NativeGameColliderOption0Shape::Sphere) {
           const auto radius = static_cast<float>(primitive->radius);
           if (radius < .0001F) {
             throw Error("validation_error", "Sphere radius too small");
           }
-          geometry = new JPH::SphereShape(radius);
+          auto shapeResult = JPH::SphereShapeSettings(radius).Create();
+          if (shapeResult.HasError()) {
+            throw Error("validation_error",
+                        "Invalid sphere collider: " +
+                            std::string(shapeResult.GetError()));
+          }
+          geometry = shapeResult.Get();
         } else {
           const auto radius = static_cast<float>(primitive->radius);
           const auto height = static_cast<float>(primitive->halfHeight);
           if (radius < .0001F || height < .0001F) {
             throw Error("validation_error", "Capsule dimensions too small");
           }
-          geometry = new JPH::CapsuleShape(height, radius);
+          auto shapeResult = JPH::CapsuleShapeSettings(height, radius).Create();
+          if (shapeResult.HasError()) {
+            throw Error("validation_error",
+                        "Invalid capsule collider: " +
+                            std::string(shapeResult.GetError()));
+          }
+          geometry = shapeResult.Get();
         }
         isSensor = primitive->sensor;
         objLayer = makeObjectLayer(primitive->layer, primitive->mask);
       } else {
-        geometry = new JPH::CapsuleShape(.5F, .5F);
+        geometry = JPH::CapsuleShapeSettings(.5F, .5F).Create().Get();
       }
     } else {
-      geometry = new JPH::CapsuleShape(.5F, .5F);
+      geometry = JPH::CapsuleShapeSettings(.5F, .5F).Create().Get();
     }
 
     const auto p = toJoltVec(entity.transform.position);
@@ -281,8 +305,9 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
       settings.mID = JPH::CharacterID(nextCharacterId++);
       settings.mMaxSlopeAngle =
           static_cast<float>(entity.character->maxSlopeDegrees) * JPH::JPH_PI / 180.F;
-      characters[id] =
-          new JPH::CharacterVirtual(&settings, JPH::RVec3(p), q, &world);
+      // JPH::Ref manages CharacterVirtual lifetime via intrusive AddRef/Release.
+      characters[id] = new JPH::CharacterVirtual( // NOLINT(cppcoreguidelines-owning-memory)
+          &settings, JPH::RVec3(p), q, &world);
       characters[id]->SetLinearVelocity(
           toJoltVec(e.velocity.value_or(Vec3{0.0, 0.0, 0.0})));
     } else {
@@ -340,6 +365,10 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
       bi.DestroyBody(body);
     }
   }
+  Impl(const Impl &) = delete;
+  Impl &operator=(const Impl &) = delete;
+  Impl(Impl &&) = delete;
+  Impl &operator=(Impl &&) = delete;
 };
 
 PhysicsWorld::PhysicsWorld(std::span<const RuntimeEntity3D> entities,
@@ -347,7 +376,7 @@ PhysicsWorld::PhysicsWorld(std::span<const RuntimeEntity3D> entities,
     : impl_((init(), std::make_unique<Impl>(entities, gravity).release())) {}
 
 void PhysicsWorld::ImplDeleter::operator()(Impl *impl) const noexcept {
-  delete impl;
+  std::default_delete<Impl>{}(impl);
 }
 PhysicsWorld::PhysicsWorld(PhysicsWorld &&) noexcept = default;
 PhysicsWorld &PhysicsWorld::operator=(PhysicsWorld &&) noexcept = default;
@@ -416,7 +445,10 @@ void PhysicsWorld::stepTyped(const std::map<std::string, MovementIntent> &intent
     if (move.LengthSq() > 1.F) {
       move = move.Normalized();
     }
-    const auto &characterCfg = entity.character.value();
+    if (!entity.character.has_value()) {
+      continue;
+    }
+    const auto &characterCfg = *entity.character;
     const float speed = static_cast<float>(characterCfg.speed);
     const float jumpSpeed = static_cast<float>(characterCfg.jumpSpeed);
     const float stepHeight = static_cast<float>(characterCfg.stepHeight);

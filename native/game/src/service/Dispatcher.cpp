@@ -356,7 +356,7 @@ public:
     cache_[id] = {request, response};
     cacheOrder_.push_back(id);
     while (cacheOrder_.size() > 64 ||
-           (cacheBytes_ > 16 * 1024 * 1024 && cacheOrder_.size() > 1)) {
+           (cacheBytes_ > std::size_t{16} * 1024 * 1024 && cacheOrder_.size() > 1)) {
       const auto &oldest = cache_.at(cacheOrder_.front());
       cacheBytes_ -= oldest.first.dump().size() + oldest.second.dump().size();
       cache_.erase(cacheOrder_.front());

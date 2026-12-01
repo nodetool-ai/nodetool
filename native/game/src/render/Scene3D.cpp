@@ -856,6 +856,9 @@ struct Scene3D::State {
 
   static void ensure(std::unique_ptr<State> &state, QRhi *device,
                      int sampleCount, bool matchSampleCount) {
+    if (!device) {
+      throw Error("render", "Scene3D requires a valid QRhi device");
+    }
     if (state->rhi == device &&
         (!matchSampleCount || state->outputSamples == sampleCount)) {
       return;
