@@ -1,0 +1,441 @@
+#include "render/ForwardPbrPass3D.h"
+#include "render/Effects3D.h"
+#include "render/Sky3D.h"
+#include <algorithm>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace nodetool::game {
+
+struct ForwardPbrPass3D::State {
+  QRhi *rhi = nullptr;
+  QSize size;
+  std::unique_ptr<QRhiTexture> hdr;
+  std::unique_ptr<QRhiTexture> linearDepth;
+  std::unique_ptr<QRhiTexture> depth;
+  std::unique_ptr<QRhiTextureRenderTarget> hdrTarget;
+  std::unique_ptr<QRhiTextureRenderTarget> transparentTarget;
+  std::unique_ptr<QRhiRenderPassDescriptor> hdrPass;
+  std::unique_ptr<QRhiRenderPassDescriptor> transparentPass;
+  std::map<std::string, std::unique_ptr<QRhiShaderResourceBindings>> bindings;
+  std::map<std::uint32_t, std::unique_ptr<QRhiGraphicsPipeline>> pipelines;
+
+  QRhiShaderResourceBindings *binding(const ForwardPbrPassInput3D &input,
+                                      const SceneDraw3D &draw) {
+    const auto &b = draw.baseSampler;
+    const auto &n = draw.normalSampler;
+    const auto &mr = draw.metallicRoughnessSampler;
+    const std::string key =
+        draw.base + '|' + draw.normal + '|' + std::to_string(b.wrapS) + ':' +
+        std::to_string(b.wrapT) + ':' + std::to_string(b.magFilter) + ':' +
+        std::to_string(b.minFilter) + '|' + std::to_string(n.wrapS) + ':' +
+        std::to_string(n.wrapT) + ':' + std::to_string(n.magFilter) + ':' +
+        std::to_string(n.minFilter) + '|' + draw.metallicRoughness + '|' +
+        std::to_string(mr.wrapS) + ':' + std::to_string(mr.wrapT) + ':' +
+        std::to_string(mr.magFilter) + ':' + std::to_string(mr.minFilter);
+    auto found = bindings.find(key);
+    if (found != bindings.end()) {
+      return found->second.get();
+    }
+    QRhiTexture *envTex = input.skyEnvironment
+                              ? input.skyEnvironment
+                              : input.textures->at("white").value.get();
+    auto value = std::unique_ptr<QRhiShaderResourceBindings>(
+        rhi->newShaderResourceBindings());
+    value->setBindings(
+        {QRhiShaderResourceBinding::uniformBuffer(
+             0,
+             QRhiShaderResourceBinding::VertexStage |
+                 QRhiShaderResourceBinding::FragmentStage,
+             input.sceneBuffer),
+         QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
+             1,
+             QRhiShaderResourceBinding::VertexStage |
+                 QRhiShaderResourceBinding::FragmentStage,
+             input.materialBuffer, sizeof(MaterialUniform3D)),
+         QRhiShaderResourceBinding::sampledTexture(
+             2, QRhiShaderResourceBinding::FragmentStage,
+             input.textures->at(draw.base).value.get(),
+             input.samplers->getOrCreate(rhi, draw.baseSampler)),
+         QRhiShaderResourceBinding::sampledTexture(
+             3, QRhiShaderResourceBinding::FragmentStage,
+             input.textures->at(draw.normal).value.get(),
+             input.samplers->getOrCreate(rhi, draw.normalSampler)),
+         QRhiShaderResourceBinding::sampledTexture(
+             4, QRhiShaderResourceBinding::FragmentStage,
+             input.directionalDepth, input.shadowSampler),
+         QRhiShaderResourceBinding::sampledTexture(
+             5, QRhiShaderResourceBinding::FragmentStage, input.pointDepth,
+             input.shadowSampler),
+         QRhiShaderResourceBinding::sampledTexture(
+             6, QRhiShaderResourceBinding::FragmentStage, envTex,
+             input.skySampler),
+         QRhiShaderResourceBinding::sampledTexture(
+             7, QRhiShaderResourceBinding::FragmentStage, envTex,
+             input.skySampler),
+         QRhiShaderResourceBinding::sampledTexture(
+             8, QRhiShaderResourceBinding::FragmentStage,
+             input.textures->at(draw.metallicRoughness).value.get(),
+             input.samplers->getOrCreate(rhi, draw.metallicRoughnessSampler)),
+         QRhiShaderResourceBinding::sampledTexture(
+             9, QRhiShaderResourceBinding::FragmentStage, input.dfgTexture,
+             input.clampSampler)});
+    if (!value->create()) {
+      throw Error("render", "Scene material bindings creation failed");
+    }
+    auto *result = value.get();
+    bindings.emplace(key, std::move(value));
+    return result;
+  }
+
+  QRhiGraphicsPipeline *pipeline(const ForwardPbrPassInput3D &input,
+                                 const SceneDraw3D &draw, bool transparent) {
+    const std::uint32_t key =
+        (transparent ? 1U : 0U) | (draw.material.flags[2] > .5F ? 2U : 0U) |
+        (draw.decal ? 4U : 0U) | (draw.depthWrite ? 8U : 0U) |
+        (draw.additive ? 16U : 0U) | (draw.mirrored ? 32U : 0U);
+    auto found = pipelines.find(key);
+    if (found != pipelines.end()) {
+      return found->second.get();
+    }
+    auto value =
+        std::unique_ptr<QRhiGraphicsPipeline>(rhi->newGraphicsPipeline());
+    value->setTopology(QRhiGraphicsPipeline::Triangles);
+    value->setFrontFace(draw.mirrored ? QRhiGraphicsPipeline::CW
+                                      : QRhiGraphicsPipeline::CCW);
+    value->setDepthTest(true);
+    value->setDepthWrite(draw.depthWrite && !draw.decal);
+    value->setDepthOp(QRhiGraphicsPipeline::LessOrEqual);
+    value->setCullMode(draw.material.flags[2] > .5F
+                           ? QRhiGraphicsPipeline::None
+                           : QRhiGraphicsPipeline::Back);
+    if (draw.decal) {
+      value->setDepthBias(-2);
+      value->setSlopeScaledDepthBias(-2);
+    }
+    value->setShaderStages(
+        {{QRhiShaderStage::Vertex,
+          loadSceneShader(":/game/shaders/pbr.vert.qsb")},
+         {QRhiShaderStage::Fragment,
+          loadSceneShader(transparent
+                              ? ":/game/shaders/pbr_transparent.frag.qsb"
+                              : ":/game/shaders/pbr.frag.qsb")}});
+    QRhiVertexInputLayout layout;
+    layout.setBindings({{sizeof(SceneVertex3D)}});
+    layout.setAttributes(
+        {{0, 0, QRhiVertexInputAttribute::Float3, 0},
+         {0, 1, QRhiVertexInputAttribute::Float3, 3 * sizeof(float)},
+         {0, 2, QRhiVertexInputAttribute::Float2, 6 * sizeof(float)},
+         {0, 3, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)}});
+    value->setVertexInputLayout(layout);
+    value->setShaderResourceBindings(binding(input, draw));
+    value->setRenderPassDescriptor(transparent ? transparentPass.get()
+                                               : hdrPass.get());
+    QRhiGraphicsPipeline::TargetBlend colorBlend;
+    colorBlend.enable = transparent || draw.decal;
+    colorBlend.srcColor = QRhiGraphicsPipeline::SrcAlpha;
+    colorBlend.dstColor = draw.additive
+                              ? QRhiGraphicsPipeline::One
+                              : QRhiGraphicsPipeline::OneMinusSrcAlpha;
+    colorBlend.srcAlpha = QRhiGraphicsPipeline::One;
+    colorBlend.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
+    if (transparent) {
+      value->setTargetBlends({colorBlend});
+    } else {
+      QRhiGraphicsPipeline::TargetBlend depthBlend;
+      depthBlend.colorWrite = draw.decal ? QRhiGraphicsPipeline::ColorMask{}
+                                         : QRhiGraphicsPipeline::R;
+      value->setTargetBlends({colorBlend, depthBlend});
+    }
+    if (!value->create()) {
+      throw Error("render", "Scene PBR pipeline creation failed");
+    }
+    auto *result = value.get();
+    pipelines.emplace(key, std::move(value));
+    return result;
+  }
+
+  void drawItem(const ForwardPbrPassInput3D &input, SceneDraw3D &value,
+                bool transparent) {
+    input.cb->setGraphicsPipeline(pipeline(input, value, transparent));
+    input.cb->setViewport(
+        {0, 0, float(size.width()), float(size.height())});
+    const QRhiCommandBuffer::DynamicOffset offset{
+        1, quint32(value.uniform * input.materialStride)};
+    input.cb->setShaderResources(binding(input, value), 1, &offset);
+    const QRhiCommandBuffer::VertexInput vertexInput(
+        value.mesh->vertices.get(), 0);
+    input.cb->setVertexInput(0, 1, &vertexInput, value.mesh->indices.get(), 0,
+                             QRhiCommandBuffer::IndexUInt32);
+    if (value.mesh->indexCount) {
+      input.cb->drawIndexed(value.mesh->indexCount);
+    } else {
+      input.cb->draw(value.mesh->vertexCount);
+    }
+  }
+};
+
+ForwardPbrPass3D::ForwardPbrPass3D() : state_(std::make_unique<State>()) {}
+ForwardPbrPass3D::~ForwardPbrPass3D() = default;
+
+void ForwardPbrPass3D::resize(QRhi *rhi, QSize dimensions) {
+  auto &s = *state_;
+  if (s.rhi == rhi && s.size == dimensions && s.hdr && s.linearDepth &&
+      s.depth) {
+    return;
+  }
+  s.rhi = rhi;
+  s.pipelines.clear();
+  s.bindings.clear();
+  s.hdrTarget.reset();
+  s.transparentTarget.reset();
+  s.hdrPass.reset();
+  s.transparentPass.reset();
+  s.hdr.reset(rhi->newTexture(QRhiTexture::RGBA16F, dimensions, 1,
+                              QRhiTexture::RenderTarget));
+  s.linearDepth.reset(rhi->newTexture(QRhiTexture::R32F, dimensions, 1,
+                                      QRhiTexture::RenderTarget));
+  s.depth.reset(rhi->newTexture(QRhiTexture::D32F, dimensions, 1,
+                                QRhiTexture::RenderTarget));
+  if (!s.hdr->create() || !s.linearDepth->create() || !s.depth->create()) {
+    throw Error("render", "Scene HDR target allocation failed");
+  }
+  QRhiTextureRenderTargetDescription opaque;
+  opaque.setColorAttachments({QRhiColorAttachment(s.hdr.get()),
+                              QRhiColorAttachment(s.linearDepth.get())});
+  opaque.setDepthTexture(s.depth.get());
+  s.hdrTarget.reset(rhi->newTextureRenderTarget(opaque));
+  s.hdrPass.reset(s.hdrTarget->newCompatibleRenderPassDescriptor());
+  s.hdrTarget->setRenderPassDescriptor(s.hdrPass.get());
+
+  QRhiTextureRenderTargetDescription transparent(
+      QRhiColorAttachment(s.hdr.get()));
+  transparent.setDepthTexture(s.depth.get());
+  s.transparentTarget.reset(rhi->newTextureRenderTarget(
+      transparent,
+      QRhiTextureRenderTarget::PreserveColorContents |
+          QRhiTextureRenderTarget::PreserveDepthStencilContents));
+  s.transparentPass.reset(
+      s.transparentTarget->newCompatibleRenderPassDescriptor());
+  s.transparentTarget->setRenderPassDescriptor(s.transparentPass.get());
+  if (!s.hdrTarget->create() || !s.transparentTarget->create()) {
+    throw Error("render", "Scene HDR framebuffer allocation failed");
+  }
+  s.size = dimensions;
+}
+
+void ForwardPbrPass3D::invalidatePipelinesAndBindings() {
+  state_->pipelines.clear();
+  state_->bindings.clear();
+}
+
+void ForwardPbrPass3D::reset() { state_ = std::make_unique<State>(); }
+
+MaterialUniform3D
+ForwardPbrPass3D::buildMaterialUniform(const ModelMaterial &source,
+                                       const QMatrix4x4 &model,
+                                       bool receiveShadow) {
+  MaterialUniform3D result;
+  result.model = model;
+  result.normal = model.inverted().transposed();
+  result.baseColor = source.color;
+  result.emissiveNormal = {source.emissive[0] * source.emissiveStrength,
+                           source.emissive[1] * source.emissiveStrength,
+                           source.emissive[2] * source.emissiveStrength,
+                           source.normalScale};
+  result.surface = {source.metallic, source.roughness, source.alphaCutoff,
+                    source.alphaMode == "BLEND"  ? 2.F
+                    : source.alphaMode == "MASK" ? 1.F
+                                                 : 0.F};
+  result.flags = {source.normalImage >= 0 ? 1.F : 0.F,
+                  receiveShadow ? 1.F : 0.F, source.doubleSided ? 1.F : 0.F, 0};
+  const auto linearMip = [](const ModelSampler &sampler) {
+    return sampler.magFilter == 9729 &&
+           (sampler.minFilter == 9985 || sampler.minFilter == 9987);
+  };
+  result.sampling = {
+      source.image >= 0 && linearMip(source.baseColorSampler) ? 1.F : 0.F,
+      source.normalImage >= 0 && linearMip(source.normalSampler) ? 1.F : 0.F,
+      source.metallicRoughnessImage >= 0 ? 1.F : 0.F,
+      source.metallicRoughnessImage >= 0 &&
+              linearMip(source.metallicRoughnessSampler)
+          ? 1.F
+          : 0.F};
+  return result;
+}
+
+ModelMaterial ForwardPbrPass3D::buildPrimitiveMaterial(
+    const schema::NativeGameVisualPrimitive &visual) {
+  ModelMaterial result;
+  result.metallic = 0;
+  result.roughness = .8F;
+  if (visual.material.has_value()) {
+    const auto &m = *visual.material;
+    result.color = parseLinearColor(m.color, static_cast<float>(m.opacity));
+    result.metallic = static_cast<float>(m.metalness);
+    result.roughness = static_cast<float>(m.roughness);
+    if (m.emissive.has_value()) {
+      auto c = parseLinearColor(*m.emissive);
+      result.emissive = {c[0], c[1], c[2]};
+    }
+    switch (m.alphaMode) {
+    case schema::NativeGameMaterial3DAlphaMode::Blend:
+      result.alphaMode = "BLEND";
+      break;
+    case schema::NativeGameMaterial3DAlphaMode::Mask:
+      result.alphaMode = "MASK";
+      break;
+    case schema::NativeGameMaterial3DAlphaMode::Opaque:
+    default:
+      result.alphaMode = "OPAQUE";
+      break;
+    }
+    result.alphaCutoff = static_cast<float>(m.alphaCutoff);
+  } else {
+    for (std::size_t i = 0; i < 4; ++i) {
+      result.color[i] = static_cast<float>(visual.color[i]);
+    }
+  }
+  return result;
+}
+
+void ForwardPbrPass3D::packLights(
+    SceneUniform3D &scene,
+    const std::vector<const schema::NativeFrameEntity3D *> &orderedEntities,
+    const DecalTransforms3D &worldTransforms) {
+  for (const auto *entry : orderedEntities) {
+    const auto &entity = *entry;
+    if (!entity.light3d.has_value()) {
+      continue;
+    }
+    const auto index = static_cast<int>(scene.ambientCount[3]);
+    if (index >= kMaxSceneLights) {
+      throw Error("resource_limit", "Scene light budget exceeded");
+    }
+    const auto m = worldTransforms.at(entity.id);
+    const auto position = m.map(QVector3D());
+    const auto direction = m.mapVector({0, 0, 1}).normalized();
+    if (const auto *dir = std::get_if<schema::NativeGameLight3DDirectional>(
+            &*entity.light3d)) {
+      scene.lightPositionRange[index] = {position.x(), position.y(),
+                                         position.z(), -1.F};
+      auto c = parseLinearColor(dir->color);
+      scene.lightColorIntensity[index] = {c[0], c[1], c[2],
+                                          static_cast<float>(dir->intensity)};
+      scene.lightDirectionDecay[index] = {direction.x(), direction.y(),
+                                          direction.z(), 2.F};
+      scene.lightShadows[index] = {
+          -1, 0, static_cast<float>(dir->shadowNormalBias.value_or(0.0)),
+          static_cast<float>(dir->shadowBias.value_or(0.0))};
+      scene.ambientCount[3] += 1;
+    } else if (const auto *pt = std::get_if<schema::NativeGameLight3DPoint>(
+                   &*entity.light3d)) {
+      scene.lightPositionRange[index] = {position.x(), position.y(),
+                                         position.z(),
+                                         static_cast<float>(pt->range)};
+      auto c = parseLinearColor(pt->color);
+      scene.lightColorIntensity[index] = {c[0], c[1], c[2],
+                                          static_cast<float>(pt->intensity)};
+      scene.lightDirectionDecay[index] = {direction.x(), direction.y(),
+                                          direction.z(),
+                                          static_cast<float>(pt->decay)};
+      scene.lightShadows[index] = {
+          -1, 0, static_cast<float>(pt->shadowNormalBias.value_or(0.0)),
+          static_cast<float>(pt->shadowBias.value_or(0.0))};
+      scene.ambientCount[3] += 1;
+    }
+  }
+}
+
+ForwardPbrPassOutput3D
+ForwardPbrPass3D::execute(const ForwardPbrPassInput3D &input,
+                          QRhiResourceUpdateBatch *&updates) {
+  auto &s = *state_;
+  input.cb->beginPass(s.hdrTarget.get(), input.backgroundColor, {1, 0},
+                      updates);
+  updates = nullptr;
+  input.sky->drawBackground(input.cb);
+  std::size_t triangles = 0;
+  for (auto &draw : *input.draws) {
+    if (draw.material.surface[3] < 1.5F && !draw.decal) {
+      s.drawItem(input, draw, false);
+      triangles += (draw.mesh->indexCount ? draw.mesh->indexCount
+                                          : draw.mesh->vertexCount) /
+                   3;
+    }
+  }
+  for (auto &draw : *input.draws) {
+    if (draw.decal) {
+      s.drawItem(input, draw, false);
+      triangles += draw.mesh->vertexCount / 3;
+    }
+  }
+  input.cb->endPass();
+
+  struct TransparentItem {
+    float depth;
+    SceneDraw3D *draw;
+    std::size_t particle;
+  };
+  std::vector<TransparentItem> transparent;
+  for (auto &draw : *input.draws) {
+    if (draw.material.surface[3] > 1.5F && !draw.decal) {
+      transparent.push_back({draw.depth, &draw, 0});
+    }
+  }
+  for (std::size_t i = 0; i < input.effects->batches().size(); ++i) {
+    transparent.push_back({input.effects->batches()[i].depth, nullptr, i});
+  }
+  std::stable_sort(
+      transparent.begin(), transparent.end(),
+      [](const auto &a, const auto &b) { return a.depth > b.depth; });
+  if (!transparent.empty()) {
+    input.cb->beginPass(s.transparentTarget.get(), Qt::black, {1, 0});
+    for (const auto &item : transparent) {
+      if (item.draw) {
+        s.drawItem(input, *item.draw, true);
+        triangles +=
+            (item.draw->mesh->indexCount ? item.draw->mesh->indexCount
+                                         : item.draw->mesh->vertexCount) /
+            3;
+      } else {
+        input.effects->drawBatch(input.cb, item.particle);
+        triangles += input.effects->batches()[item.particle].count / 3;
+      }
+    }
+    input.cb->endPass();
+  }
+
+  return ForwardPbrPassOutput3D{
+      .hdrTexture = s.hdr.get(),
+      .linearDepthTexture = s.linearDepth.get(),
+      .depthTexture = s.depth.get(),
+      .triangles = triangles,
+      .pipelineCount = s.pipelines.size(),
+  };
+}
+
+QRhiTexture *ForwardPbrPass3D::hdrTexture() const { return state_->hdr.get(); }
+
+QRhiTexture *ForwardPbrPass3D::linearDepthTexture() const {
+  return state_->linearDepth.get();
+}
+
+QRhiTexture *ForwardPbrPass3D::depthTexture() const {
+  return state_->depth.get();
+}
+
+QRhiRenderPassDescriptor *ForwardPbrPass3D::hdrPassDescriptor() const {
+  return state_->hdrPass.get();
+}
+
+QRhiRenderPassDescriptor *ForwardPbrPass3D::transparentPassDescriptor() const {
+  return state_->transparentPass.get();
+}
+
+std::size_t ForwardPbrPass3D::pipelineCount() const {
+  return state_->pipelines.size();
+}
+
+} // namespace nodetool::game

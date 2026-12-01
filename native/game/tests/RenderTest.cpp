@@ -7,9 +7,15 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include <QMatrix4x4>
 #include <QMouseEvent>
+#include <QOffscreenSurface>
+#include <QSurfaceFormat>
 #include <QTemporaryDir>
+#include <QVector3D>
+#include <QVector4D>
 #include <QtTest>
+#include <rhi/qrhi_platform.h>
 static void initializePbrShaders() { Q_INIT_RESOURCE(game_pbr_shaders); }
 using namespace nodetool::game;
 using Json = nlohmann::json;
@@ -887,6 +893,330 @@ private slots:
     const RenderReport missReport = renderFrame(doc, frame);
     QCOMPARE(std::stoull(missReport.extras.at("dynamicMeshAllocations").raw),
              allocsAfterCap + 1);
+  }
+
+  void scene3dModularShadowAndForwardPassParity() {
+    initializePbrShaders();
+    QRhiNullInitParams nullParams;
+    std::unique_ptr<QRhi> rhi(QRhi::create(QRhi::Null, &nullParams));
+    QVERIFY(bool(rhi));
+
+    std::unique_ptr<QRhiTexture> colorTex(rhi->newTexture(
+        QRhiTexture::RGBA8, {128, 128}, 1, QRhiTexture::RenderTarget));
+    QVERIFY(colorTex->create());
+    QRhiTextureRenderTargetDescription rtDesc{
+        QRhiColorAttachment(colorTex.get())};
+    std::unique_ptr<QRhiTextureRenderTarget> target(
+        rhi->newTextureRenderTarget(rtDesc));
+    std::unique_ptr<QRhiRenderPassDescriptor> pass(
+        target->newCompatibleRenderPassDescriptor());
+    target->setRenderPassDescriptor(pass.get());
+    QVERIFY(target->create());
+
+    auto models = std::make_shared<SceneModels3D>();
+    auto images = std::make_shared<RenderImages>();
+    auto fonts = std::make_shared<RenderFonts>();
+
+    schema::NativeGame3dDocument doc;
+    doc.schemaVersion = 5;
+    doc.engine = "native-cpp-1";
+    doc.dimension = "3d";
+    doc.id = "modular-pass-doc";
+    doc.title = "Modular Pass Parity";
+    doc.revision = 1;
+    doc.initialSceneId = "main";
+
+    schema::NativeGameEnvironment3D env;
+    env.background = "#101820";
+    env.ambient.color = "#ffffff";
+    env.ambient.intensity = 0.5;
+    env.shadows.enabled = true;
+    env.shadows.mapSize = int64_t(512);
+    env.shadows.extent = 15.0;
+    schema::NativeGameEnvironment3DShadowsCascades cascades;
+    cascades.count = 2;
+    cascades.split = 0.5;
+    cascades.maxDistance = 30.0;
+    env.shadows.cascades = cascades;
+    env.postProcessing.enabled = true;
+    env.postProcessing.toneMapping = "agx";
+    env.postProcessing.antialias = "smaa";
+    env.postProcessing.exposure = 1.0;
+
+    schema::NativeFrame3D frame;
+    frame.dimension = "3d";
+    frame.tick = 1;
+    frame.generation = 1;
+    frame.sceneId = "main";
+    frame.environment = env;
+    schema::NativeGameFixedCamera cam;
+    cam.position = {0.0, 2.0, 8.0};
+    cam.target = {0.0, 0.0, 0.0};
+    cam.fov = 45.0;
+    cam.near = 0.1;
+    cam.far = 100.0;
+    frame.camera = cam;
+
+    schema::NativeFrameEntity3D sun;
+    sun.id = "sun";
+    sun.transform.position = {0.0, 10.0, 5.0};
+    schema::NativeGameLight3DDirectional dirLight;
+    dirLight.kind = "directional";
+    dirLight.color = "#ffffff";
+    dirLight.intensity = 2.0;
+    dirLight.castShadow = true;
+    sun.light3d = dirLight;
+
+    schema::NativeFrameEntity3D lamp;
+    lamp.id = "lamp";
+    lamp.transform.position = {2.0, 2.0, 2.0};
+    schema::NativeGameLight3DPoint pointLight;
+    pointLight.kind = "point";
+    pointLight.color = "#ffcc88";
+    pointLight.intensity = 3.0;
+    pointLight.range = 10.0;
+    pointLight.decay = 2.0;
+    pointLight.castShadow = false;
+    lamp.light3d = pointLight;
+
+    schema::NativeFrameEntity3D opaqueBox;
+    opaqueBox.id = "opaque-box";
+    opaqueBox.transform.position = {-1.0, 0.0, 0.0};
+    schema::NativeGameVisualPrimitive opaqueVis;
+    opaqueVis.kind = "primitive";
+    opaqueVis.shape = schema::NativeGameVisualPrimitiveShape::Box;
+    opaqueVis.size = {1.0, 1.0, 1.0};
+    opaqueBox.visual = opaqueVis;
+
+    schema::NativeFrameEntity3D glassBox;
+    glassBox.id = "glass-box";
+    glassBox.transform.position = {1.0, 0.0, 0.0};
+    schema::NativeGameVisualPrimitive glassVis;
+    glassVis.kind = "primitive";
+    glassVis.shape = schema::NativeGameVisualPrimitiveShape::Box;
+    glassVis.size = {1.0, 1.0, 1.0};
+    schema::NativeGameMaterial3D glassMat;
+    glassMat.color = "#88ccff";
+    glassMat.opacity = 0.5;
+    glassMat.alphaMode = schema::NativeGameMaterial3DAlphaMode::Blend;
+    glassVis.material = glassMat;
+    glassBox.visual = glassVis;
+
+    frame.entities = {sun, lamp, opaqueBox, glassBox};
+
+    Scene3D scene3d;
+    QCOMPARE(scene3d.entityPickingEnabled(), false);
+
+    QRhiCommandBuffer *cb = nullptr;
+    QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+    const RenderReport report = scene3d.renderTyped(
+        rhi.get(), cb, target.get(), doc, frame, models, images, fonts);
+    QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+
+    QCOMPARE(report.dimension, std::string("3d"));
+    QCOMPARE(report.entitiesRendered, std::size_t(2));
+    QCOMPARE(report.drawCalls, std::size_t(2));
+    QCOMPARE(std::stoull(report.extras.at("lights").raw), std::size_t(2));
+    QCOMPARE(std::stoull(report.extras.at("shadowLayers").raw), std::size_t(2));
+    QCOMPARE(std::stoull(report.extras.at("shadowDrawCalls").raw),
+             std::size_t(4));
+    QVERIFY(std::stoull(report.extras.at("shadowTriangles").raw) > 0);
+    QVERIFY(std::stoull(report.extras.at("shadowTextureBytes").raw) > 0);
+    QVERIFY(std::stoull(report.extras.at("scenePipelineCount").raw) >= 3);
+    // Picking disabled by default -> no readback data produced.
+    QVERIFY(!scene3d.pickEntityId(64, 64).has_value());
+  }
+
+  void scene3dGpuEntityPickingR32Uint() {
+    initializePbrShaders();
+    const auto runPickingOnBackend = [&](QRhi *rhi) {
+      constexpr int width = 256;
+      constexpr int height = 192;
+      const QSize viewportSize(width, height);
+
+      std::unique_ptr<QRhiTexture> colorTex(rhi->newTexture(
+          QRhiTexture::RGBA8, viewportSize, 1, QRhiTexture::RenderTarget));
+      QVERIFY(colorTex->create());
+      QRhiTextureRenderTargetDescription rtDesc{
+          QRhiColorAttachment(colorTex.get())};
+      std::unique_ptr<QRhiTextureRenderTarget> target(
+          rhi->newTextureRenderTarget(rtDesc));
+      std::unique_ptr<QRhiRenderPassDescriptor> pass(
+          target->newCompatibleRenderPassDescriptor());
+      target->setRenderPassDescriptor(pass.get());
+      QVERIFY(target->create());
+
+      auto models = std::make_shared<SceneModels3D>();
+      auto images = std::make_shared<RenderImages>();
+      auto fonts = std::make_shared<RenderFonts>();
+
+      schema::NativeGame3dDocument doc;
+      doc.schemaVersion = 5;
+      doc.engine = "native-cpp-1";
+      doc.dimension = "3d";
+      doc.id = "gpu-picking-doc";
+      doc.title = "GPU Picking Test";
+      doc.revision = 1;
+      doc.initialSceneId = "main";
+
+      schema::NativeGameEnvironment3D env;
+      env.background = "#000000";
+      env.ambient.color = "#ffffff";
+      env.ambient.intensity = 1.0;
+      env.shadows.enabled = false;
+      env.postProcessing.enabled = true;
+      env.postProcessing.toneMapping = "agx";
+      env.postProcessing.antialias = "smaa";
+      env.postProcessing.exposure = 1.0;
+
+      schema::NativeGameFixedCamera cam;
+      cam.position = {0.0, 0.0, 8.0};
+      cam.target = {0.0, 0.0, 0.0};
+      cam.fov = 45.0;
+      cam.near = 0.1;
+      cam.far = 100.0;
+
+      auto makeBoxEntity = [](const std::string &id, double x, double y,
+                              double z) {
+        schema::NativeFrameEntity3D entity;
+        entity.id = id;
+        entity.transform.position = {x, y, z};
+        schema::NativeGameVisualPrimitive vis;
+        vis.kind = "primitive";
+        vis.shape = schema::NativeGameVisualPrimitiveShape::Box;
+        vis.size = {1.4, 1.4, 1.4};
+        entity.visual = vis;
+        return entity;
+      };
+
+      schema::NativeFrame3D frame;
+      frame.dimension = "3d";
+      frame.tick = 1;
+      frame.generation = 1;
+      frame.sceneId = "main";
+      frame.environment = env;
+      frame.camera = cam;
+      // Two entities side-by-side plus an upper marker to verify Y orientation.
+      frame.entities = {makeBoxEntity("crate-left", -2.2, 0.0, 0.0),
+                        makeBoxEntity("pillar-right", 2.2, 0.0, 0.0),
+                        makeBoxEntity("top-marker", 0.0, 2.0, 0.0)};
+
+      // Project world points to top-left viewport pixel coordinates.
+      QMatrix4x4 view, projection;
+      view.lookAt(QVector3D(0.0F, 0.0F, 8.0F), QVector3D(0.0F, 0.0F, 0.0F),
+                  QVector3D(0.0F, 1.0F, 0.0F));
+      projection.perspective(45.0F, float(width) / float(height), 0.1F, 100.0F);
+      const QMatrix4x4 vp = projection * view;
+      const auto projectToTopLeftPixel = [&](QVector3D worldPos) -> QPoint {
+        const QVector4D clip = vp * QVector4D(worldPos, 1.0F);
+        const float ndcX = clip.x() / clip.w();
+        const float ndcY = clip.y() / clip.w();
+        const int px = static_cast<int>((ndcX * 0.5F + 0.5F) * float(width));
+        const int py = static_cast<int>((0.5F - ndcY * 0.5F) * float(height));
+        return QPoint(px, py);
+      };
+
+      const QPoint leftPx = projectToTopLeftPixel({-2.2F, 0.0F, 0.0F});
+      const QPoint rightPx = projectToTopLeftPixel({2.2F, 0.0F, 0.0F});
+      const QPoint topPx = projectToTopLeftPixel({0.0F, 2.0F, 0.0F});
+      const QPoint skyBottomCenter(width / 2, height - 10);
+      const QPoint skyCorner(2, 2);
+
+      // 1) Opt-in Prepass3D integrated into Scene3D::renderTyped().
+      Scene3D scene3d;
+      scene3d.setEntityPickingEnabled(true);
+      QCOMPARE(scene3d.entityPickingEnabled(), true);
+      {
+        QRhiCommandBuffer *cb = nullptr;
+        QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+        const RenderReport report = scene3d.renderTyped(
+            rhi, cb, target.get(), doc, frame, models, images, fonts);
+        QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+        rhi->finish();
+        QCOMPARE(report.entitiesRendered, std::size_t(3));
+      }
+
+      const auto hitLeft = scene3d.pickEntityId(leftPx.x(), leftPx.y());
+      QVERIFY(hitLeft.has_value());
+      QCOMPARE(*hitLeft, std::string("crate-left"));
+
+      const auto hitRight = scene3d.pickEntityId(rightPx.x(), rightPx.y());
+      QVERIFY(hitRight.has_value());
+      QCOMPARE(*hitRight, std::string("pillar-right"));
+
+      const auto hitTop = scene3d.pickEntityId(topPx.x(), topPx.y());
+      QVERIFY(hitTop.has_value());
+      QCOMPARE(*hitTop, std::string("top-marker"));
+
+      QVERIFY(!scene3d.pickEntityId(skyBottomCenter.x(), skyBottomCenter.y())
+                   .has_value());
+      QVERIFY(!scene3d.pickEntityId(skyCorner.x(), skyCorner.y()).has_value());
+      QVERIFY(!scene3d.pickEntityId(-1, 0).has_value());
+      QVERIFY(!scene3d.pickEntityId(width, height).has_value());
+
+      // 2) On-demand Scene3D::pickEntity() with depth occlusion check.
+      frame.tick = 2;
+      frame.entities.push_back(makeBoxEntity("occluder-front", -2.2, 0.0, 2.5));
+      const auto hitOccluder = scene3d.pickEntity(
+          rhi, viewportSize, doc, frame, models, images, leftPx.x(),
+          leftPx.y());
+      QVERIFY(hitOccluder.has_value());
+      QCOMPARE(*hitOccluder, std::string("occluder-front"));
+
+      const auto stillRight = scene3d.pickEntityId(rightPx.x(), rightPx.y());
+      QVERIFY(stillRight.has_value());
+      QCOMPARE(*stillRight, std::string("pillar-right"));
+
+      const auto emptySky = scene3d.pickEntityId(skyBottomCenter.x(),
+                                                 skyBottomCenter.y());
+      QVERIFY(!emptySky.has_value());
+    };
+
+    int testedBackends = 0;
+#ifdef Q_OS_MACOS
+    {
+      QRhiMetalInitParams metalParams;
+      std::unique_ptr<QRhi> metalRhi(QRhi::create(QRhi::Metal, &metalParams));
+      if (metalRhi) {
+        runPickingOnBackend(metalRhi.get());
+        if (QTest::currentTestFailed()) {
+          return;
+        }
+        ++testedBackends;
+      }
+    }
+#endif
+    const bool tryOpenGl =
+#ifdef Q_OS_MACOS
+        QGuiApplication::platformName() != QLatin1String("offscreen");
+#else
+        true;
+#endif
+    if (tryOpenGl) {
+      QRhiGles2InitParams glParams;
+      std::unique_ptr<QOffscreenSurface> glSurface;
+#ifdef Q_OS_MACOS
+      QSurfaceFormat format;
+      format.setVersion(3, 3);
+      format.setProfile(QSurfaceFormat::CoreProfile);
+      glParams.format = format;
+      glSurface.reset(QRhiGles2InitParams::newFallbackSurface(format));
+#else
+      glSurface.reset(QRhiGles2InitParams::newFallbackSurface());
+#endif
+      glParams.fallbackSurface = glSurface.get();
+      std::unique_ptr<QRhi> glRhi(QRhi::create(QRhi::OpenGLES2, &glParams));
+      if (glRhi) {
+        runPickingOnBackend(glRhi.get());
+        if (QTest::currentTestFailed()) {
+          return;
+        }
+        ++testedBackends;
+      }
+    }
+    if (testedBackends == 0) {
+      QSKIP("No real GPU QRhi backend available in this offscreen environment");
+    }
   }
 };
 int main(int argc, char **argv) {
