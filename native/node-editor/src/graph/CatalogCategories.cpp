@@ -1,38 +1,51 @@
 #include "CatalogCategories.h"
 
 #include <QHash>
-#include <QJsonArray>
 #include <QRegularExpression>
 #include <QSet>
 #include <QVariantMap>
 
 namespace nodetool {
+namespace schema = node_editor::schema;
 namespace {
+QString slotTypeName(const schema::OutputSlot &slot) {
+    if (slot.has(schema::OutputSlot::Field::Type)) {
+        return slot.type.type;
+    }
+    return slot.extras.value(QLatin1String("type")).toString();
+}
+
+QString propertyTypeName(const schema::Property &prop) {
+    if (prop.has(schema::Property::Field::Type)) {
+        return prop.type.type;
+    }
+    return prop.extras.value(QLatin1String("type")).toString();
+}
+
 // The output type name that the web reads for a node body: the kind of its primary output.
 // Source: web/src/components/node_types/contentCardRegistry.ts, getPrimaryOutput and getContentCardVariant.
-QString primaryOutputKind(const QJsonObject &metadata) {
-    const auto outputs = metadata["outputs"].toArray();
-    if (outputs.isEmpty()) {
+QString primaryOutputKind(const schema::NodeMetadata &metadata) {
+    if (!metadata.outputs.has_value() || metadata.outputs->empty()) {
         return {};
     }
-    auto primary = outputs.first().toObject();
-    const auto named = metadata["primary_output"].toString();
+    const auto &outputs = *metadata.outputs;
+    const schema::OutputSlot *primary = &outputs.front();
+    const auto named = metadata.primary_outputOr();
     if (!named.isEmpty()) {
-        for (const auto &value : outputs) {
-            if (value.toObject()["name"].toString() == named) {
-                primary = value.toObject();
+        for (const auto &slot : outputs) {
+            if (slot.name == named) {
+                primary = &slot;
                 break;
             }
         }
     }
-    const auto type = primary["type"];
-    if (type.isString()) {
-        return type.toString();
+    if (!primary->has(schema::OutputSlot::Field::Type)) {
+        return primary->extras.value(QLatin1String("type")).toString();
     }
-    const auto object = type.toObject();
-    const auto kind = object["type"].toString();
-    const auto args = object["type_args"].toArray();
-    if (kind == QLatin1String("list") && !args.isEmpty() && args.first().toObject()["type"].toString() == QLatin1String("image")) {
+    const auto &kind = primary->type.type;
+    if (kind == QLatin1String("list") && primary->type.type_args.has_value()
+        && !primary->type.type_args->empty() && primary->type.type_args->front()
+        && primary->type.type_args->front()->type == QLatin1String("image")) {
         return QStringLiteral("image");
     }
     return kind;
@@ -49,8 +62,8 @@ bool needsProviderKey(const QString &ns) {
 }
 
 // Source: web/src/config/quickAccessCategories.tsx, isAiNode.
-bool isAiNode(const QJsonObject &metadata, const QString &ns) {
-    return metadata["auto_save_asset"].toBool() || needsProviderKey(ns);
+bool isAiNode(const schema::NodeMetadata &metadata, const QString &ns) {
+    return metadata.auto_save_assetOr(false) || needsProviderKey(ns);
 }
 } // namespace
 
@@ -65,9 +78,9 @@ QVariantList catalogCategories() {
             row("agents", "Agents", "smartToy"), row("control-flow", "Control", "callSplit")};
 }
 
-QStringList catalogCategoryIds(const QJsonObject &metadata) {
-    const auto type = metadata["node_type"].toString(metadata["type"].toString());
-    const auto ns = metadata["namespace"].toString(type.section('.', 0, -2));
+QStringList catalogCategoryIds(const schema::NodeMetadata &metadata) {
+    const auto type = metadata.node_typeOr(metadata.extras.value(QLatin1String("type")).toString());
+    const auto ns = metadata.namespace_Or(type.section('.', 0, -2));
     const auto kind = primaryOutputKind(metadata);
     const bool ai = isAiNode(metadata, ns);
     QStringList ids;
@@ -162,11 +175,21 @@ QString catalogProviderName(const QString &providerId) {
     return name.isEmpty() ? providerId.left(1).toUpper() + providerId.mid(1) : name;
 }
 
-QStringList catalogTypeNames(const QJsonArray &fields) {
+QStringList catalogTypeNames(const schema::List<schema::Property> &fields) {
     QStringList names;
-    for (const auto &value : fields) {
-        const QJsonValue type = value.toObject()["type"];
-        const auto name = type.isString() ? type.toString() : type.toObject()["type"].toString();
+    for (const auto &field : fields) {
+        const auto name = propertyTypeName(field);
+        if (!name.isEmpty() && !names.contains(name)) {
+            names << name;
+        }
+    }
+    return names;
+}
+
+QStringList catalogTypeNames(const schema::List<schema::OutputSlot> &fields) {
+    QStringList names;
+    for (const auto &field : fields) {
+        const auto name = slotTypeName(field);
         if (!name.isEmpty() && !names.contains(name)) {
             names << name;
         }

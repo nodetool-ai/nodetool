@@ -10,31 +10,44 @@ NodeCatalog::NodeCatalog(QObject *parent) : QObject(parent) {}
 
 NodeCatalog::~NodeCatalog() = default;
 
-QVariantList NodeCatalog::entriesFromMetadata(const QJsonArray &metadata) {
+QVariantList NodeCatalog::entriesFromMetadata(const QList<schema::NodeMetadata> &metadata) {
     QVariantList entries;
-    for (const auto &value : metadata) {
-        const auto m = value.toObject();
+    entries.reserve(metadata.size());
+    for (const auto &m : metadata) {
         // Hidden nodes stay runnable but never appear in the web node library.
-        if (m["hidden"].toBool()) {
+        if (m.hiddenOr(false)) {
             continue;
         }
-        const auto type = m["node_type"].toString(m["type"].toString());
-        const auto ns = m["namespace"].toString(type.section('.', 0, -2));
-        const auto outputs = m["outputs"].toArray();
-        const auto output = outputs.isEmpty() ? QJsonValue{} : outputs[0].toObject()["type"];
-        const auto outputType = output.isString() ? output.toString() : output.toObject()["type"].toString();
+        const auto type = m.node_typeOr(m.extras.value(QLatin1String("type")).toString());
+        const auto ns = m.namespace_Or(type.section('.', 0, -2));
+        QString outputType;
+        if (m.outputs.has_value() && !m.outputs->empty()) {
+            const auto &first = m.outputs->front();
+            outputType = first.has(schema::OutputSlot::Field::Type)
+                ? first.type.type
+                : first.extras.value(QLatin1String("type")).toString();
+        }
         const auto provider = catalogProviderId(ns);
-        entries.append(QVariantMap{{"type", type}, {"label", m["title"].toString(type)},
+        entries.append(QVariantMap{{"type", type}, {"label", m.titleOr(type)},
                                    {"namespace", ns}, {"categories", catalogCategoryIds(m)},
-                                   {"description", m["description"].toString()},
-                                   {"deprecated", m["deprecated"].toBool()},
-                                   {"inputTypes", catalogTypeNames(m["properties"].toArray())},
-                                   {"outputTypes", catalogTypeNames(outputs)},
+                                   {"description", m.descriptionOr()},
+                                   {"deprecated", m.deprecatedOr(false)},
+                                   {"inputTypes", m.properties ? catalogTypeNames(*m.properties) : QStringList{}},
+                                   {"outputTypes", m.outputs ? catalogTypeNames(*m.outputs) : QStringList{}},
                                    {"provider", provider}, {"providerName", catalogProviderName(provider)},
                                    {"keyGate", catalogKeyGate(ns)},
                                    {"icon", typeIcon(outputType)}, {"color", typeColor(outputType)}});
     }
     return entries;
+}
+
+QVariantList NodeCatalog::entriesFromMetadata(const QJsonArray &metadata) { // json-boundary: decode wire catalog array
+    QList<schema::NodeMetadata> decoded;
+    decoded.reserve(metadata.size());
+    for (const auto &value : metadata) {
+        decoded.append(schema::NodeMetadata::fromJson(value.toObject()));
+    }
+    return entriesFromMetadata(decoded);
 }
 
 QVariantList NodeCatalog::categories() const {

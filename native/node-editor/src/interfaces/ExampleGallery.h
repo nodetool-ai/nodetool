@@ -1,10 +1,12 @@
 #pragma once
-#include <QJsonArray>
-#include <QJsonObject>
+#include "model/generated/NodeEditorSchema.h"
+#include <QJsonArray>  // json-boundary: decode server examples list
+#include <QJsonObject> // json-boundary: drag-drop graph snapshot export
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QUrl>
 #include <QVariantList>
+#include <optional>
 
 namespace nodetool::node_editor {
 
@@ -52,7 +54,7 @@ public:
     void setBundled(const QVariantList &examples);
     // The server's example list as GET /api/workflows/examples returns it.
     // refresh() calls it, and a test can call it directly.
-    void setServerExamples(const QJsonArray &workflows);
+    void setServerExamples(const QJsonArray &workflows); // json-boundary: decode server examples list
 
     QVariantList rows() const;
     QVariantList groups() const;
@@ -71,7 +73,8 @@ public:
     Q_INVOKABLE void open(const QString &key);
     // The example's graph, for a drag onto the canvas that pastes its nodes
     // (the web "example-workflow" drag). Empty for an unknown key.
-    QJsonObject graph(const QString &key) const;
+    QJsonObject graph(const QString &key) const; // json-boundary: drag-drop graph snapshot export
+    std::optional<schema::Graph> typedGraph(const QString &key) const;
     // The drag's MIME type. Its data is the row key.
     static constexpr auto DragMime = "application/x-nodetool-example";
     Q_INVOKABLE void connectServer() { emit connectRequested(); }
@@ -97,7 +100,7 @@ private:
     struct Row {
         QString key, group, name, description, secondary, thumbnail, resource, packageName, seed;
         QStringList tags;
-        QJsonObject graph;
+        std::optional<schema::Graph> graph;
     };
     QVariantMap rowMap(const Row &row) const;
     bool shown(const Row &row) const;

@@ -1,15 +1,21 @@
 #pragma once
+#include "model/generated/NodeEditorSchema.h"
 #include <QHash>
-#include <QJsonArray>
+#include <QJsonArray> // json-boundary: legacy JSON overload bridge
 #include <QString>
+
 namespace nodetool {
 struct ForwardDisplayTypes {
   QHash<QString, QString> sources;
   QHash<QString, QString> rerouteHandles;
 };
 QString displayPortKey(const QString &node, const QString &handle);
-bool forwardDisplayInput(const QString &nodeType, const QString &handle);
-ForwardDisplayTypes resolveForwardDisplayTypes(const QJsonArray &nodes,
+bool forwardDisplayInput(const QString &type, const QString &handle);
+ForwardDisplayTypes resolveForwardDisplayTypes(
+    const node_editor::schema::Rows<node_editor::schema::GraphNode> &nodes,
+    const node_editor::schema::Rows<node_editor::schema::GraphEdge> &edges,
+    const QHash<QString, node_editor::schema::NodeMetadata> &definitions);
+ForwardDisplayTypes resolveForwardDisplayTypes(const QJsonArray &nodes, // json-boundary: decode JSON graph/catalog
                                                const QJsonArray &edges,
                                                const QJsonArray &catalog);
 }
