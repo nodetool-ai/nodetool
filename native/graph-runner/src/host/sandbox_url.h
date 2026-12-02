@@ -571,6 +571,11 @@ inline std::string buildEncodedPath(std::string_view rawPath, bool isFile, bool 
   }
 
   auto normalized = normalizePathSegments(segments, isFile);
+  if (isFile && !normalized.empty() && normalized[0].size() == 2 &&
+      isAsciiAlpha(static_cast<unsigned char>(normalized[0][0])) &&
+      normalized[0][1] == '|') {
+    normalized[0][1] = ':';
+  }
   std::string out;
   for (const auto& s : normalized) {
     out.push_back('/');
@@ -801,6 +806,10 @@ inline std::optional<UrlRecord> parseUrl(std::string_view rawInput,
                                   nullptr);
     } else {
       rec.host = std::string{};
+      // A file drive replaces the base path while retaining its host.
+      if (base && base->scheme == "file") {
+        rec.host = base->host;
+      }
       if (v.starts_with("/")) v.remove_prefix(1);
       rec.path = buildEncodedPath(v, true, !v.empty() && v.back() == '/', nullptr);
     }

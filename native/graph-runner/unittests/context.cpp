@@ -139,6 +139,44 @@ int sandboxRegressions() {
       }
     }
   }
+  for (const char *step : {"step", "stepValue"}) {
+    for (const bool guarded : {false, true}) {
+      try {
+        auto opts = engine->object();
+        std::string code = "const a = Array(100000).fill(new Uint8Array(0));";
+        if (guarded) {
+          // Reaching this getter means conversion built too many host values.
+          code += "Object.defineProperty(a, 1024, { get() { "
+                  "throw new Error('conversion continued past budget'); } });";
+        }
+        code += "return a;";
+        engine->set(opts, "code", engine->string(code));
+        auto limits = engine->object();
+        engine->set(limits, "maxOutputSize", engine->number(1024));
+        engine->set(opts, "limits", limits);
+        auto id = engine->call(engine->get(sandbox, "start"), sandbox, {opts});
+        auto output = engine->call(engine->get(sandbox, step), sandbox, {id});
+        engine->call(engine->get(sandbox, "close"), sandbox, {id});
+        if (std::string(step) == "step") {
+          auto json = engine->get(engine->global(), "JSON");
+          output = engine->call(engine->get(json, "parse"), json, {output});
+        }
+        auto outcome = engine->get(output, "result");
+        const auto error = engine->toString(engine->get(outcome, "error"));
+        if (!engine->toBoolean(engine->get(output, "done")) ||
+            engine->toBoolean(engine->get(outcome, "success")) ||
+            error.find("size limit exceeded") == std::string::npos) {
+          throw std::runtime_error("Expected early size rejection: " + error);
+        }
+        std::cout << "PASS F22.emptyBinaryArray." << step << '.' << guarded
+                  << '\n';
+      } catch (const std::exception &error) {
+        ++failures;
+        std::cerr << "FAIL F22.emptyBinaryArray." << step << '.' << guarded
+                  << ": " << error.what() << '\n';
+      }
+    }
+  }
   check("F7.consoleSymbols", "await console.log(Symbol('x'), { a: Symbol('x') }); return true;");
   check("F8.throwingTag", R"JS(
     try { structuredClone({ get [Symbol.toStringTag]() { throw new Error('tag boom'); } }); }
@@ -177,6 +215,33 @@ int sandboxRegressions() {
     return new URL('file:C:/x', base).href === 'file:///C:/x' &&
       new URL('file:C:/', base).href === 'file:///C:/' &&
       new URL('file:child', base).href === 'file:///D:/base/child';
+  )JS");
+  check("F23.fileDriveBaseHosts", R"JS(
+    // Expected hrefs from Node's URL implementation for every input/base pair.
+    const inputs = ['file:C:/x', 'file:C|/x', 'file:/C:/x', 'file:C:x', 'file:C:'];
+    const cases = [
+      ['file://server/a', [
+        'file://server/C:/x', 'file://server/C:/x', 'file://server/C:/x',
+        'file://server/C:x', 'file://server/C:'
+      ]],
+      ['file:///D:/base/a', [
+        'file:///C:/x', 'file:///C:/x', 'file:///C:/x',
+        'file:///D:/base/C:x', 'file:///C:'
+      ]],
+      ['file:///base/a', [
+        'file:///C:/x', 'file:///C:/x', 'file:///C:/x',
+        'file:///base/C:x', 'file:///C:'
+      ]]
+    ];
+    for (const [base, expected] of cases) {
+      for (let i = 0; i < inputs.length; ++i) {
+        const href = new URL(inputs[i], base).href;
+        if (href !== expected[i]) {
+          throw new Error(inputs[i] + ' against ' + base + ': ' + href + ' !== ' + expected[i]);
+        }
+      }
+    }
+    return true;
   )JS");
   check("F12.constructorRequiresNew", "try { globalThis.URL('https://example.com'); } catch (e) { return "
                                       "e.name === 'TypeError'; } return false;");

@@ -40,7 +40,7 @@ using Json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
 
 constexpr size_t kMaxJsonDepth = 256;
-constexpr size_t kMaxInitialArrayItems = 1024;
+constexpr size_t kMaxInitialContainerItems = 1024;
 constexpr size_t kMaxBridgeBytes = size_t{10} * 1024 * 1024;
 constexpr size_t kMaxGlobalsBytes = size_t{32} * 1024 * 1024;
 constexpr std::string_view kBytesMarker = "__nodetool_sandbox_bytes__";
@@ -334,8 +334,9 @@ SandboxValue fromJson(const Json& j, size_t depth, size_t maxDepth, size_t& budg
       throw std::runtime_error(std::string(what) + " nesting depth limit exceeded");
     charge(2);
     SandboxValue::Array arr;
-    arr.items.reserve(j.size());
+    arr.items.reserve(std::min({j.size(), budget, kMaxInitialContainerItems}));
     for (const auto& elem : j) {
+      charge(1); // Match estimatedSize(), including empty binary elements.
       arr.items.push_back(fromJson(elem, depth + 1, maxDepth, budget, what));
     }
     return SandboxValue(std::move(arr));
@@ -350,7 +351,8 @@ SandboxValue fromJson(const Json& j, size_t depth, size_t maxDepth, size_t& budg
       throw std::runtime_error(std::string(what) + " nesting depth limit exceeded");
     charge(2);
     SandboxValue::Object obj;
-    obj.props.reserve(j.size());
+    obj.props.reserve(
+        std::min({j.size(), budget / 4, kMaxInitialContainerItems}));
     for (auto it = j.begin(); it != j.end(); ++it) {
       charge(it.key().size() + 4);
       obj.props.emplace_back(it.key(), fromJson(it.value(), depth + 1, maxDepth, budget, what));
@@ -440,11 +442,10 @@ SandboxValue fromEngineImpl(js::Engine& en, const js::Value& v, size_t depth,
     AncestorGuard guard{ancestors, identity != nullptr};
     const size_t len = en.arrayLength(v);
     SandboxValue::Array arr;
-    // Empty binary elements cost no payload bytes. Bound the initial
-    // allocation, then charge each value as it is converted, including holes as
-    // null.
-    arr.items.reserve(std::min({len, budget / 2, kMaxInitialArrayItems}));
+    // Each array element costs one byte in estimatedSize(), plus its payload.
+    arr.items.reserve(std::min({len, budget, kMaxInitialContainerItems}));
     for (size_t i = 0; i < len; ++i) {
+      charge(1);
       auto elem = en.getIndex(v, i);
       auto converted = fromEngineImpl(en, elem, depth + 1, maxDepth, budget, what, ancestors);
       if (converted.isUndefined()) {
@@ -484,7 +485,8 @@ SandboxValue fromEngineImpl(js::Engine& en, const js::Value& v, size_t depth,
   if (identity) ancestors.push_back(identity);
   AncestorGuard guard{ancestors, identity != nullptr};
   SandboxValue::Object obj;
-  obj.props.reserve(keys.size());
+  obj.props.reserve(
+      std::min({keys.size(), budget / 4, kMaxInitialContainerItems}));
   bool isMediaRef = false;
   for (const auto& k : keys) {
     if (k == "type") {
@@ -628,8 +630,9 @@ SandboxValue fromInnerImpl(JSContext* ctx, JSValueConst v, size_t depth,
     if (JS_GetLength(ctx, v, &len) < 0) throw std::runtime_error(pendingException(ctx));
     const size_t count = len > 0 ? size_t(len) : 0;
     SandboxValue::Array arr;
-    arr.items.reserve(std::min({count, budget / 2, kMaxInitialArrayItems}));
+    arr.items.reserve(std::min({count, budget, kMaxInitialContainerItems}));
     for (size_t i = 0; i < count; ++i) {
+      charge(1);
       ScopedValue elem(ctx, JS_GetPropertyUint32(ctx, v, uint32_t(i)));
       if (JS_IsException(elem.get())) throw std::runtime_error(pendingException(ctx));
       auto converted = fromInnerImpl(ctx, elem.get(), depth + 1, maxDepth, budget, what, ancestors);
@@ -680,7 +683,8 @@ SandboxValue fromInnerImpl(JSContext* ctx, JSValueConst v, size_t depth,
   } propGuard{ctx, props, propCount};
 
   SandboxValue::Object obj;
-  obj.props.reserve(propCount);
+  obj.props.reserve(
+      std::min({size_t(propCount), budget / 4, kMaxInitialContainerItems}));
   for (uint32_t i = 0; i < propCount; ++i) {
     ScopedValue propVal(ctx, JS_GetProperty(ctx, v, props[i].atom));
     if (JS_IsException(propVal.get())) throw std::runtime_error(pendingException(ctx));
@@ -1037,6 +1041,7 @@ struct DirectTranscodeContext {
       ScopedValue arr(dstCtx, JS_NewArray(dstCtx));
       if (JS_IsException(arr.get())) throwDstError();
       for (size_t i = 0; i < count; ++i) {
+        charge(1);
         ScopedValue elem(srcCtx, JS_GetPropertyUint32(srcCtx, v, uint32_t(i)));
         if (JS_IsException(elem.get())) throw std::runtime_error(pendingException(srcCtx));
         JSValue dstElem = transcode(elem.get(), depth + 1);
