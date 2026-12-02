@@ -1225,14 +1225,14 @@ void sparseComputeStartsCleared() {
   sparse.kind = "compute";
   sparse.entryPoint = "main";
   sparse.wgsl = R"WGSL(
-    @group(0) @binding(0) var target: texture_storage_2d<rgba8unorm, write>;
+    @group(0) @binding(0) var dst: texture_storage_2d<rgba8unorm, write>;
     @compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id: vec3u) {
-      if (id.x == 0u && id.y == 0u) { textureStore(target, vec2i(0, 0), vec4f(1, 0, 0, 1)); }
+      if (id.x == 0u && id.y == 0u) { textureStore(dst, vec2i(0, 0), vec4f(1, 0, 0, 1)); }
     }
   )WGSL";
   sparse.layout = Json::parse(
       R"([{"binding":0,"visibility":4,"storageTexture":{"access":"write-only","format":"rgba8unorm"}}])");
-  sparse.bindings.push_back({"target", 0, gpu::Binding::Kind::StorageTexture});
+  sparse.bindings.push_back({"dst", 0, gpu::Binding::Kind::StorageTexture});
   custom.modules.emplace(sparse.key, sparse);
   const std::string runId = "review-F6";
   std::vector<uint8_t> pixels(size_t{16} * 16 * 4, 255);
