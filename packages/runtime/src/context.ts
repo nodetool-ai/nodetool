@@ -1961,12 +1961,10 @@ export class ProcessingContext implements RuntimeNodeContext {
       nodePath.join(nodeOs.tmpdir(), "nodetool-host-exec-")
     );
     const stageRoot = nodePath.resolve(stageDir);
+    const stagePrefix = `${stageRoot}${nodePath.sep}`;
     const resolveStagedPath = (relPath: string): string => {
       const target = nodePath.resolve(stageRoot, relPath);
-      if (
-        target !== stageRoot &&
-        !target.startsWith(`${stageRoot}${nodePath.sep}`)
-      ) {
+      if (target !== stageRoot && !target.startsWith(stagePrefix)) {
         throw new HostError(
           "invalid",
           `Staged path escapes exec directory: "${relPath}"`,
