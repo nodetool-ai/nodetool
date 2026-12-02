@@ -9405,6 +9405,10 @@
           "button": "Hanki UberLLM API-avain",
           "tooltip": "Siirry UberLLM:n API-avainsivulle"
         },
+        "MORSE_API_KEY": {
+          "button": "Hanki Morse API-avain",
+          "tooltip": "Siirry Morse:n API-avainsivulle"
+        },
         "HF_TOKEN": {
           "button": "Hanki Hugging Face -tunnus",
           "tooltip": "Siirry Hugging Facen tunnussivulle"

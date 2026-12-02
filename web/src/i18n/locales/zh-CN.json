@@ -9405,6 +9405,10 @@
           "button": "获取 UberLLM API 密钥",
           "tooltip": "前往 UberLLM API 密钥页面"
         },
+        "MORSE_API_KEY": {
+          "button": "获取 Morse API 密钥",
+          "tooltip": "前往 Morse API 密钥页面"
+        },
         "HF_TOKEN": {
           "button": "获取 Hugging Face 令牌",
           "tooltip": "前往 Hugging Face 令牌页面"

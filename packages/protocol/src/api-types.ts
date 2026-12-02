@@ -1273,6 +1273,7 @@ export const PROVIDER_IDS = {
   RUNCRATE: "runcrate",
   STANDARD_COMPUTE: "standardcompute",
   UBERLLM: "uberllm",
+  MORSE: "morse",
   TOGETHER: "together",
   ALIBABA: "alibaba",
   // ByteDance BytePlus ModelArk: Seed chat, Seedream images, Seedance video.

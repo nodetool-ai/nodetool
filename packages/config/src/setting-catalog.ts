@@ -556,6 +556,11 @@ sec(
   "UberLLM API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://uberllm.dev/signup"
 );
 sec(
+  "MORSE_API_KEY",
+  "Morse",
+  "Morse API key for uncensored and standard open-weight chat models through a private, OpenAI-compatible API. Get yours at https://console.trymorse.ai"
+);
+sec(
   "ANTHROPIC_API_KEY",
   "Anthropic",
   "Anthropic API key for accessing Claude models and other Anthropic services. Get yours at https://console.anthropic.com/settings/keys"

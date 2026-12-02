@@ -681,6 +681,14 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://uberllm.dev/docs"
   },
   {
+    key: "MORSE_API_KEY",
+    providerId: PROVIDER_IDS.MORSE,
+    name: "Morse",
+    description: "Use uncensored and standard open-weight chat models through a private, OpenAI-compatible API.",
+    section: "gateways",
+    docsUrl: "https://trymorse.ai/inference/docs"
+  },
+  {
     key: "SERPAPI_API_KEY",
     name: "SerpAPI",
     description: "Web search via SerpAPI.",

@@ -52,6 +52,7 @@ One key reaches models from many companies.
 | [Runcrate](#runcrate) | ✅ | | | | | | |
 | [Standard Compute](#standard-compute) | ✅ | | | | | | |
 | [UberLLM](#uberllm) | ✅ | ✅ | | | | | |
+| [Morse](#morse) | ✅ | | | | | | |
 | [Evolink](#evolink) | ✅ | ✅ | ✅ | | | | |
 | [AKI](#aki) | ✅ | ✅ | | | | | |
 
@@ -231,6 +232,10 @@ Standard Compute serves open and frontier chat models. Its default model, `Stand
 ### UberLLM
 
 UberLLM serves chat models (Claude, GPT, Gemini, DeepSeek, Qwen, GLM, Kimi and others) and image models on one key. Cloud only, keyed by `UBERLLM_API_KEY`. Prices are per request from prepaid credit, listed per model at [uberllm.dev/models](https://uberllm.dev/models). Get a key at [UberLLM](https://uberllm.dev/signup). See the [UberLLM docs](https://uberllm.dev/docs).
+
+### Morse
+
+Morse is a private, OpenAI-compatible API whose catalog includes uncensored open-weight models (GLM 5.3, DeepSeek V4.1 Flash, Gemma 4 26B, Kimi K3.1 Pro uncensored variants) next to standard ones, with zero data retention on every model. Text only. Cloud only, keyed by `MORSE_API_KEY`. Get a key at [Morse](https://console.trymorse.ai). See the [Morse docs](https://trymorse.ai/inference/docs).
 
 ### Evolink
 
