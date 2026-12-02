@@ -34,6 +34,7 @@ QJsonValue assetValue(const PreviewSourceAssets::SavedAsset &asset) { // json-bo
   if (asset.contentType.startsWith("video/")) { return typed("video"); }
   if (asset.contentType.startsWith("audio/")) { return typed("audio"); }
   if (asset.contentType.startsWith("text/")) { return asset.text; }
+  if (asset.contentType == "application/pdf") { return typed("document"); }
   if (asset.contentType.contains("json") && asset.json.has_value()) { return *asset.json; }
   if (asset.contentType.startsWith("model/") || asset.name.endsWith(".glb", Qt::CaseInsensitive) || asset.name.endsWith(".gltf", Qt::CaseInsensitive)) {
     return typed("model_3d");

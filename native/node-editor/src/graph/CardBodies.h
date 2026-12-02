@@ -30,6 +30,8 @@ struct PortDescriptor {
 // The body a node type draws, as the bespoke registry in
 // web/src/components/node_types/editing/bespokeRegistry.ts, ReactFlowWrapper.tsx
 // and the content card registry route it.
+bool isContentCardNodeTyped(const QString &type, const node_editor::schema::NodeMetadata *metadata = nullptr);
+bool showsCardOutput(CardBody body);
 CardBody cardBodyForTyped(const QString &type, const node_editor::schema::NodeMetadata *metadata = nullptr);
 CardBody cardBodyFor(const QString &type, const QJsonObject &metadata); // json-boundary: legacy JSON overload
 

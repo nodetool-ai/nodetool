@@ -1622,11 +1622,20 @@ void EditorWindow::syncRuntimePreviews() {
   }
   if (outputMedia_ != mediaEntries) { outputMedia_ = mediaEntries; emit mediaChanged(); }
   QHash<QString, QString> primaryOutputs;
-  QSet<QString> contentCards;
+  // Match the web editor: only Output, Preview, ContentCard, AudioOut and bespoke
+  // preview bodies display runtime output on their canvas card.
+  QSet<QString> cardOutputNodes;
   for (const auto id : model_.allNodeIds()) {
+    const auto *node = model_.typedNode(id);
+    const auto *meta = model_.typedMetadata(id);
     const auto metadata = model_.metadata(id);
-    const auto body = cardBodyFor(metadata["node_type"].toString(metadata["type"].toString()), metadata);
-    if (body == CardBody::Content || body == CardBody::ConstantString) { contentCards.insert(model_.resourceId(id)); }
+    const auto type = node ? node->type : metadata["node_type"].toString(metadata["type"].toString());
+    const auto body = cardBodyForTyped(type, meta);
+    if (!type.startsWith(QLatin1String("nodetool.constant."))
+        && !type.startsWith(QLatin1String("nodetool.input."))
+        && showsCardOutput(body)) {
+      cardOutputNodes.insert(model_.resourceId(id));
+    }
     const auto outputs = metadata["outputs"].toArray();
     if (outputs.isEmpty()) { continue; }
     auto primary = outputs.first().toObject()["name"].toString();
@@ -1638,14 +1647,13 @@ void EditorWindow::syncRuntimePreviews() {
   }
   QVariantList canvasCollections;
   QSet<QString> previews;
-  // A node whose card already shows its content (a content card or a constant)
-  // shows no run result below it.
-  QSet<QString> ownContent = contentCards;
+  QSet<QString> namedSinks;
   for (const auto &value : document_.nodes()) {
     const auto node = value.toObject();
     const auto type = node["type"].toString();
-    if (type == "nodetool.workflows.base_node.Preview") { previews.insert(node["id"].toString()); }
-    if (type.startsWith("nodetool.constant.")) { ownContent.insert(node["id"].toString()); }
+    const auto nodeId = node["id"].toString();
+    if (type == "nodetool.workflows.base_node.Preview") { previews.insert(nodeId); namedSinks.insert(nodeId); }
+    if (type == "nodetool.output.Output" || type.startsWith("nodetool.output.")) { namedSinks.insert(nodeId); }
   }
   // The kernel sends output_update only for an output with no outgoing wire. A
   // node inside a chain reports its result in node_update, so its audio or
@@ -1656,8 +1664,9 @@ void EditorWindow::syncRuntimePreviews() {
     const auto id = entry["nodeId"].toString();
     const auto primary = primaryOutputs.constFind(id);
     const auto items = entry["items"].toList();
-    if (ownContent.contains(id) || primary == primaryOutputs.cend()) { continue; }
+    if (!cardOutputNodes.contains(id) || (primary == primaryOutputs.cend() && !namedSinks.contains(id))) { continue; }
     if (entry["kind"] == "status") {
+      if (primary == primaryOutputs.cend()) { continue; }
       const auto path = "$/" + *primary;
       QVariantList played;
       for (const auto &item : items) {
@@ -1672,8 +1681,8 @@ void EditorWindow::syncRuntimePreviews() {
       chainMedia.append(QVariantMap{{"nodeId", id}, {"runId", runOutput_.selectedRunId()}, {"outputName", *primary}, {"items", played}, {"notice", entry["previewNotice"]}, {"richEntry", rich}, {"previewActions", previews.contains(id)}});
       continue;
     }
-    // A Preview with a name reports its one output under that name (clientFacingOutputName in runner.ts).
-    if (entry["kind"] != "output" || (*primary != entry["outputName"].toString() && !previews.contains(id))) { continue; }
+    // Output and Preview sinks with a name report their one output under that name (clientFacingOutputName in runner.ts).
+    if (entry["kind"] != "output" || (!namedSinks.contains(id) && *primary != entry["outputName"].toString())) { continue; }
     canvasCollections.append(QVariantMap{{"nodeId", entry["nodeId"]}, {"runId", runOutput_.selectedRunId()}, {"outputName", entry["outputName"]}, {"items", items}, {"notice", entry["previewNotice"]}, {"richEntry", entry}, {"previewActions", previews.contains(id)}});
   }
   // setCollections keeps the first collection of a node, so an output_update wins.
@@ -1695,7 +1704,7 @@ void EditorWindow::syncRuntimePreviews() {
   for (const auto &value : runOutput_.entries()) {
     const auto entry = value.toMap();
     const auto id = entry["nodeId"].toString();
-    if (id.isEmpty() || ownContent.contains(id)) { continue; }
+    if (id.isEmpty() || !cardOutputNodes.contains(id)) { continue; }
     // A running or queued status is not a new result. The card keeps the
     // held image until the node outputs, completes or fails in this run.
     const auto status = entry["status"].toString();
