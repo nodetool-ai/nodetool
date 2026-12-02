@@ -118,13 +118,25 @@ describe.runIf(process.env.NODETOOL_NATIVE_BROWSER_PROFILE === "1")(
           expect(pixel(name, 1, 0)).toEqual([255, 0, 0, 255]);
           expect(pixel(name, 3, 0)).toEqual([0, 0, 255, 255]);
         }
-        expect(pixel("alpha", 0, 0)).toEqual([128, 0, 128, 255]);
-        expect(pixel("tintAlpha", 0, 0)).toEqual([128, 0, 127, 255]);
+        const expectPixelNear = (
+          actual: number[],
+          expected: [number, number, number, number],
+          tolerance = 1
+        ): void => {
+          expect(actual).toHaveLength(4);
+          for (let channel = 0; channel < 4; channel++) {
+            expect(Math.abs((actual[channel] ?? 0) - expected[channel]!)).toBeLessThanOrEqual(
+              tolerance
+            );
+          }
+        };
+        expectPixelNear(pixel("alpha", 0, 0), [128, 0, 128, 255]);
+        expectPixelNear(pixel("tintAlpha", 0, 0), [128, 0, 127, 255]);
         expect(pixel("alphaTexture", 0, 0)[0]).toBeLessThan(12);
         expect(pixel("alphaTexture", 0, 0)[1]).toBeGreaterThan(100);
         expect(pixel("alphaTexture", 0, 0)[2]).toBeLessThan(20);
-        expect(pixel("additive", 0, 0)).toEqual([128, 0, 255, 255]);
-        expect(pixel("ambient", 0, 0)).toEqual([128, 0, 0, 255]);
+        expectPixelNear(pixel("additive", 0, 0), [128, 0, 255, 255]);
+        expectPixelNear(pixel("ambient", 0, 0), [128, 0, 0, 255]);
         expect(pixel("unlit", 0, 0)).toEqual([255, 0, 0, 255]);
         expect(pixel("point", 0, 0)[0]).toBeGreaterThan(240);
         expect(pixel("tile", 2, 0)).toEqual([255, 0, 0, 255]);

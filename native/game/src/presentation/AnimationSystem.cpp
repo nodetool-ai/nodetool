@@ -810,10 +810,73 @@ AnimationBatchResult AnimationSystem::evaluateBatch(
   if (workspaces.size() < neededWorkspaces) {
     workspaces.resize(neededWorkspaces);
   }
+  std::size_t maxNodes = 0;
+  std::size_t maxSkins = 0;
+  std::size_t maxSkinJoints = 0;
+  std::size_t maxClips = 0;
+  std::size_t maxChannels = 0;
+  const PreparedModel *prevModel = nullptr;
+  for (const auto &req : requests) {
+    if ((!req.visible && !req.updateWhenOffscreen) || req.model == nullptr ||
+        req.model == prevModel) {
+      continue;
+    }
+    prevModel = req.model;
+    maxNodes = std::max(maxNodes, req.model->nodes.size());
+    maxSkins = std::max(maxSkins, req.model->skins.size());
+    std::size_t joints = 0;
+    for (const auto &skin : req.model->skins) {
+      joints += skin.joints.size();
+    }
+    maxSkinJoints = std::max(maxSkinJoints, joints);
+    maxClips = std::max(maxClips, req.model->animations.size());
+    std::size_t channels = 0;
+    for (const auto &anim : req.model->animations) {
+      channels += anim.channels.size();
+    }
+    maxChannels = std::max(maxChannels, channels);
+  }
   for (std::size_t i = 0; i < neededWorkspaces; ++i) {
-    workspaces[i].clearBatchCache();
-    workspaces[i].lastEvaluated = 0;
-    workspaces[i].lastCulled = 0;
+    auto &ws = workspaces[i];
+    ws.clearBatchCache();
+    ws.lastEvaluated = 0;
+    ws.lastCulled = 0;
+    if (ws.parents.capacity() < maxNodes) {
+      ws.parents.reserve(maxNodes);
+    }
+    if (ws.topoOrder.capacity() < maxNodes) {
+      ws.topoOrder.reserve(maxNodes);
+    }
+    if (ws.restLocal.capacity() < maxNodes) {
+      ws.restLocal.reserve(maxNodes);
+    }
+    if (ws.restTrs.capacity() < maxNodes) {
+      ws.restTrs.reserve(maxNodes);
+    }
+    if (ws.trsPrimary.capacity() < maxNodes) {
+      ws.trsPrimary.reserve(maxNodes);
+    }
+    if (ws.trsSecondary.capacity() < maxNodes) {
+      ws.trsSecondary.reserve(maxNodes);
+    }
+    if (ws.dirtyMask.capacity() < maxNodes) {
+      ws.dirtyMask.reserve(maxNodes);
+    }
+    if (ws.worldMatrices.capacity() < maxNodes) {
+      ws.worldMatrices.reserve(maxNodes);
+    }
+    if (ws.skinOffsets.capacity() < maxSkins) {
+      ws.skinOffsets.reserve(maxSkins);
+    }
+    if (ws.skinInverseBind.capacity() < maxSkinJoints) {
+      ws.skinInverseBind.reserve(maxSkinJoints);
+    }
+    if (ws.clipChannelOffsets.capacity() < maxClips) {
+      ws.clipChannelOffsets.reserve(maxClips);
+    }
+    if (ws.compiledChannels.capacity() < maxChannels) {
+      ws.compiledChannels.reserve(maxChannels);
+    }
   }
   BatchCacheResetGuard resetGuard(workspaces, neededWorkspaces);
 
