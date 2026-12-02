@@ -15,7 +15,7 @@ export function registerPresetCommands(program: Command): void {
     .command("presets")
     .description("Browse presets and studios, compile and eject generation presets");
   const catalog = runtimePresetCatalog;
-  const print = (value: unknown): void => {
+  const print = <T>(value: T): void => {
     process.stdout.write(JSON.stringify(value, null, 2) + "\n");
   };
   presets
