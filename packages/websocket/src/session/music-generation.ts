@@ -44,8 +44,7 @@ import {
 import { loadMediaModule } from "@nodetool-ai/runtime";
 import type {
   BaseProvider,
-  MusicTaskParams,
-  MusicTaskResult
+  EncodedAudioResult
 } from "@nodetool-ai/runtime";
 import {
   MUSIC_CHANNELS,
@@ -84,7 +83,7 @@ export interface MusicGenerationRequestContext {
   userId: string;
   provider: BaseProvider;
   providerId: string;
-  /** The DiT model id. */
+  /** The selected music model id. */
   model: string;
   /** The caption, after entity expansion. */
   prompt: string;
@@ -152,60 +151,14 @@ async function loadOwnedAsset(
   return { id: asset.id, bytes };
 }
 
-/** Refuse a provider that does not advertise `music_task`. */
-function requireMusicTask(provider: BaseProvider, providerId: string): void {
-  const capabilities =
-    typeof provider.getCapabilities === "function"
-      ? provider.getCapabilities()
-      : [];
-  if (!capabilities.includes("music_task")) {
-    throw new Error(
-      `Provider ${providerId} does not support the music_task capability`
-    );
-  }
-}
-
 function frameSeconds(frames: number): number {
   return frames / MUSIC_SAMPLE_RATE;
-}
-
-/** The backend job the request names (MUSIC-MODE.md section 12.1). */
-function musicTaskParams(
-  context: MusicGenerationRequestContext,
-  sourceAudio: Uint8Array | undefined,
-  signal: AbortSignal,
-  onRunning: () => void
-): MusicTaskParams {
-  const { music } = context;
-  const params: MusicTaskParams = {
-    task: music.task,
-    model: context.model,
-    caption: context.prompt,
-    bpm: music.bpm,
-    timeSignature: music.beats_per_bar,
-    durationSec: frameSeconds(music.request_frames),
-    candidates: music.candidates,
-    signal,
-    onRunning
-  };
-  if (music.lm_model) params.lmModel = music.lm_model;
-  if (music.key) params.key = `${music.key.tonic} ${music.key.mode}`;
-  if (music.seed !== undefined) params.seed = music.seed;
-  if (music.steps !== undefined) params.steps = music.steps;
-  if (music.audio_codes) params.audioCodes = music.audio_codes;
-  if (music.track_role) params.trackRole = music.track_role;
-  if (sourceAudio) params.sourceAudio = sourceAudio;
-  if (music.region) {
-    params.regionStartSec = frameSeconds(music.region.start_frame);
-    params.regionEndSec = frameSeconds(music.region.end_frame);
-  }
-  return params;
 }
 
 /** The record fields every take of this request shares. */
 function baseRecord(
   context: MusicGenerationRequestContext,
-  result: MusicTaskResult,
+  result: EncodedAudioResult,
   contextAssetId: string | undefined
 ): Omit<
   MusicGenerationRecord,
@@ -218,14 +171,16 @@ function baseRecord(
     "seed" | "candidateIndex" | "segmentIndex" | "targetStartFrame" | "targetEndFrame"
   > = {
     task: music.task,
-    backend: result.backend,
-    steps: music.steps ?? 0,
+    backend: result.backend ?? context.providerId,
+    provider: context.providerId,
+    model: context.model,
     bpm: music.bpm,
     beatsPerBar: music.beats_per_bar,
     beatUnit: music.beat_unit,
     requestFrames: music.request_frames
   };
-  if (music.lm_model) record.lmModel = music.lm_model;
+  if (music.provider_options) record.providerOptions = music.provider_options;
+  if (result.providerData) record.providerData = result.providerData;
   if (music.key) record.key = music.key;
   if (music.track_role) record.trackRole = music.track_role;
   if (contextAssetId) {
@@ -484,7 +439,18 @@ export async function runMusicGeneration(
   context: MusicGenerationRequestContext
 ): Promise<MusicGenerationResult> {
   const { userId, provider, providerId, music, run } = context;
-  requireMusicTask(provider, providerId);
+  const capability = music.task === "text2music" ? "text_to_music" : "music_inpaint";
+  if (!provider.getCapabilities().includes(capability)) {
+    throw new Error(`Provider ${providerId} model ${context.model} does not support ${capability}`);
+  }
+
+  const selected = (await provider.getAvailableMusicModels()).find(model => model.id === context.model);
+  const mode = music.task === "lego" ? "layer" : "replace";
+  if (!selected?.supportedTasks?.includes(capability) ||
+      (capability === "music_inpaint" && !(selected.inpaintModes ?? ["replace"]).includes(mode))) {
+    const need = capability === "music_inpaint" ? `${capability}:${mode}` : capability;
+    throw new Error(`Provider ${providerId} model ${context.model} does not support ${need}`);
+  }
 
   // Load and decode the inputs first, so a missing or unreadable asset fails
   // before the backend spends minutes on the job.
@@ -521,28 +487,75 @@ export async function runMusicGeneration(
     rowParams,
     null,
     async (abort) => {
-      let result: MusicTaskResult;
+      const outputs: EncodedAudioResult[] = [];
+      let queueMs: number | undefined;
+      const start = performance.now();
+      const markRunning = () => {
+        if (status.value === "running" || abort.aborted) return;
+        status.value = "running";
+        void row.patch({ music_status: "running" });
+      };
+      const onRunning = () => {
+        queueMs ??= Math.round(performance.now() - start);
+        markRunning();
+      };
+      let elapsed: number;
       try {
-          result = await provider.musicTask(
-            musicTaskParams(context, contextAsset?.bytes, abort, () => {
-              if (status.value === "running" || abort.aborted) return;
-              status.value = "running";
-              void row.patch({ music_status: "running" });
-            })
-          );
-        } finally {
-          await row.settled();
-        }
-        if (result.candidates.length === 0) {
-          throw new Error("Music backend returned no candidates");
-        }
-        const assetIds: string[] = [];
-        const takes: MusicTakeResult[] = [];
-        const shared = baseRecord(context, result, contextAsset?.id);
-        try {
-        for (const [candidate, output] of result.candidates.entries()) {
+        // One provider call per candidate (D2). With a seed, candidate i uses
+        // seed + i, so a replay of one candidate is exact.
+        for (let i = 0; i < music.candidates; i++) {
           abort.throwIfAborted();
-          const { samples } = await decodeMusicPcm(output.audio, abort);
+          let queued = false;
+          const params = {
+            model: { id: context.model, name: context.model, provider: providerId },
+            prompt: context.prompt,
+            bpm: music.bpm,
+            key: music.key && `${music.key.tonic} ${music.key.mode}`,
+            timeSignature: music.beats_per_bar,
+            providerOptions: music.provider_options,
+            ...(music.seed !== undefined && { seed: music.seed + i }),
+            signal: abort,
+            onQueued: () => {
+              queued = true;
+            },
+            onRunning
+          };
+          let pending: Promise<EncodedAudioResult>;
+          if (music.task === "text2music") {
+            pending = provider.textToMusic({
+              ...params,
+              durationSeconds: frameSeconds(music.request_frames)
+            });
+          } else {
+            if (!contextAsset || !music.region) {
+              throw new Error(`${music.task} needs a context and region`);
+            }
+            pending = provider.musicInpaint(contextAsset.bytes, {
+              ...params,
+              mode,
+              track: music.track_role,
+              ...(music.task === "repaint" && {
+                startSeconds: frameSeconds(music.region.start_frame),
+                endSeconds: frameSeconds(music.region.end_frame)
+              })
+            });
+          }
+          // A provider without its own queue never calls onQueued, and its
+          // job runs from the call on.
+          if (!queued) markRunning();
+          outputs.push(await pending);
+        }
+        elapsed = Math.round(performance.now() - start);
+      } finally {
+        await row.settled();
+      }
+      const assetIds: string[] = [];
+      const takes: MusicTakeResult[] = [];
+      try {
+        for (const [candidate, output] of outputs.entries()) {
+          const shared = baseRecord(context, output, contextAsset?.id);
+          abort.throwIfAborted();
+          const { samples } = await decodeMusicPcm(output.data, abort);
           let built: CandidateTakes;
           if (music.task === "text2music") {
             built = await generateTakes(music, samples, candidate);
@@ -561,13 +574,12 @@ export async function runMusicGeneration(
             );
             const record: MusicGenerationRecord = {
               ...shared,
-              seed: output.seed,
+              seed: output.seed ?? (music.seed === undefined ? -1 : music.seed + candidate),
               candidateIndex: candidate,
               segmentIndex: take.segment,
               targetStartFrame: take.record.targetStartFrame ?? 0,
               targetEndFrame: take.record.targetEndFrame ?? 0
             };
-            if (output.audioCodes) record.audioCodes = output.audioCodes;
             if (take.record.alignment) record.alignment = take.record.alignment;
             if (take.record.splice) record.splice = take.record.splice;
             if (take.record.gainDb !== undefined) record.gainDb = take.record.gainDb;
@@ -586,9 +598,8 @@ export async function runMusicGeneration(
         throw error;
       }
       const timing: MusicGenerationTiming = {
-        queue_ms: result.timing.queueMs,
-        lm_ms: result.timing.lmMs,
-        synth_ms: result.timing.synthMs
+        queue_ms: queueMs ?? 0,
+        run_ms: elapsed - (queueMs ?? 0)
       };
       // Before the seam closes the row, so a client that reconnects reads the
       // takes from `lookup_generations` as soon as the row is completed.

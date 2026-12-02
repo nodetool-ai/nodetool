@@ -214,6 +214,14 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isFiniteNumber(value: unknown): value is number {
+  return Number.isFinite(value);
+}
+
+function isInteger(value: unknown): value is number {
+  return Number.isInteger(value);
+}
+
 function validateVstInstance(instance: unknown): string {
   if (!isString(instance) || !VST_INSTANCE_PATTERN.test(instance)) {
     throw new Error("Invalid VST instance id");
@@ -250,11 +258,11 @@ function validateVstRenderRequest(request: unknown): VstRenderRequest {
   const plugin = validateVstPluginTarget(request.plugin);
   const state = validateVstState(request.state);
   const sampleRate = request.sampleRate;
-  if (typeof sampleRate !== "number" || !Number.isFinite(sampleRate) || sampleRate < 8000 || sampleRate > 384_000) {
+  if (!isFiniteNumber(sampleRate) || sampleRate < 8000 || sampleRate > 384_000) {
     throw new Error("Invalid VST sampleRate");
   }
   const frames = request.frames;
-  if (typeof frames !== "number" || !Number.isInteger(frames) || frames < 0 || frames > VST_MAX_RENDER_FRAMES) {
+  if (!isInteger(frames) || frames < 0 || frames > VST_MAX_RENDER_FRAMES) {
     throw new Error("Invalid VST frames");
   }
   if (!Array.isArray(request.events) || request.events.length > VST_MAX_EVENTS) {
@@ -266,10 +274,10 @@ function validateVstRenderRequest(request: unknown): VstRenderRequest {
     }
     const { pitch, velocity, startFrame, gateOffFrame } = ev;
     if (
-      typeof pitch !== "number" || !Number.isInteger(pitch) || pitch < 0 || pitch > 127 ||
-      typeof velocity !== "number" || !Number.isInteger(velocity) || velocity < 1 || velocity > 127 ||
-      typeof startFrame !== "number" || !Number.isInteger(startFrame) || startFrame < 0 ||
-      typeof gateOffFrame !== "number" || !Number.isInteger(gateOffFrame) || gateOffFrame < 0
+      !isInteger(pitch) || pitch < 0 || pitch > 127 ||
+      !isInteger(velocity) || velocity < 1 || velocity > 127 ||
+      !isInteger(startFrame) || startFrame < 0 ||
+      !isInteger(gateOffFrame) || gateOffFrame < 0
     ) {
       throw new Error("Invalid VST note event");
     }
@@ -315,8 +323,7 @@ function validateVstSelectPresetRequest(request: unknown): VstSelectPresetReques
   let presetName: string | undefined;
   if (request.presetIndex !== undefined) {
     if (
-      typeof request.presetIndex !== "number" ||
-      !Number.isInteger(request.presetIndex) ||
+      !isInteger(request.presetIndex) ||
       request.presetIndex < 0 ||
       request.presetIndex > VST_MAX_INT32
     ) {
@@ -333,13 +340,18 @@ function validateVstSelectPresetRequest(request: unknown): VstSelectPresetReques
   if (presetIndex === undefined && presetName === undefined) {
     throw new Error("Invalid VST selectPreset request: presetIndex or presetName is required");
   }
-  return {
+  const result: VstSelectPresetRequest = {
     instance,
     plugin,
     state,
-    ...(presetIndex !== undefined ? { presetIndex } : {}),
-    ...(presetName !== undefined ? { presetName } : {}),
   };
+  if (presetIndex !== undefined) {
+    result.presetIndex = presetIndex;
+  }
+  if (presetName !== undefined) {
+    result.presetName = presetName;
+  }
+  return result;
 }
 
 function validateVstGetParametersRequest(request: unknown): VstGetParametersRequest {
@@ -383,8 +395,7 @@ function validateVstSetParametersRequest(request: unknown): VstSetParametersRequ
     }
     if (entry.index !== undefined) {
       if (
-        typeof entry.index !== "number" ||
-        !Number.isInteger(entry.index) ||
+        !isInteger(entry.index) ||
         entry.index < 0 ||
         entry.index > VST_MAX_INT32
       ) {
@@ -396,7 +407,7 @@ function validateVstSetParametersRequest(request: unknown): VstSetParametersRequ
       throw new Error("Invalid VST parameter change: id or index is required");
     }
     if (entry.value !== undefined) {
-      if (typeof entry.value !== "number" || !Number.isFinite(entry.value) || entry.value < 0 || entry.value > 1) {
+      if (!isFiniteNumber(entry.value) || entry.value < 0 || entry.value > 1) {
         throw new Error("Invalid VST parameter value");
       }
       value = entry.value;
@@ -410,12 +421,20 @@ function validateVstSetParametersRequest(request: unknown): VstSetParametersRequ
     if ((value !== undefined) === (displayValue !== undefined)) {
       throw new Error("Invalid VST parameter change: provide value or displayValue");
     }
-    return {
-      ...(id !== undefined ? { id } : {}),
-      ...(index !== undefined ? { index } : {}),
-      ...(value !== undefined ? { value } : {}),
-      ...(displayValue !== undefined ? { displayValue } : {}),
-    };
+    const change: VstPluginParameterChange = {};
+    if (id !== undefined) {
+      change.id = id;
+    }
+    if (index !== undefined) {
+      change.index = index;
+    }
+    if (value !== undefined) {
+      change.value = value;
+    }
+    if (displayValue !== undefined) {
+      change.displayValue = displayValue;
+    }
+    return change;
   });
   return { instance, plugin, state, changes };
 }

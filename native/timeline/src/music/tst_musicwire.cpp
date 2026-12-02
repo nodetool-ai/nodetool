@@ -15,6 +15,7 @@
 //
 // The setup status mirrors packages/websocket/src/acestep-setup.ts status()
 // and aceStepSetupResultSchema in packages/protocol/src/ws-commands.ts.
+#include "ai/catalog/ModelCatalogController.h"
 #include "../../tests/RequireValue.h"
 #include "wiring/WiringFixture.h"
 #include "music/MusicEdits.h"
@@ -63,6 +64,9 @@ QJsonObject modelSet(bool present, const QJsonArray& roles, double bytes) {
 // acestep-setup.ts status(): the binary, both model sets and the operation.
 QJsonObject setupStatus(bool remote, bool installed, const QString& blocked, bool firstRun, bool base,
                         const QJsonValue& operation = QJsonValue::Null) {
+    QJsonArray files;
+    if (firstRun) files.append("turbo");
+    if (base) files.append("base");
     return {{"remote", remote},
             {"binary", QJsonObject{{"installed", installed},
                                    {"version", installed ? QJsonValue("07abf07") : QJsonValue::Null},
@@ -71,7 +75,7 @@ QJsonObject setupStatus(bool remote, bool installed, const QString& blocked, boo
                                                                  : QJsonValue("This NodeTool build has no ace-server release to install yet.")}}},
             {"models", QJsonObject{{"first_run", modelSet(firstRun, {"textEncoder", "languageModel", "ditTurbo", "vae"}, 7.7e9)},
                                    {"add_instrument", modelSet(base, {"ditBase"}, 4.8e9)},
-                                   {"available", true}}},
+                                   {"present_files", files}, {"available", true}}},
             {"operation", operation}};
 }
 
@@ -87,7 +91,7 @@ QJsonObject generatedClip() {
     auto record = [](int candidate, int segment, qint64 start) {
         auto r = takeRecord("text2music", start, start + 4 * kBar, candidate, segment);
         r.insert("seed", 4242 + candidate);
-        r.insert("audioCodes", QStringLiteral("codes-%1").arg(candidate));
+        r.insert("providerData", QJsonObject{{"audio_codes", QStringLiteral("codes-%1").arg(candidate)}});
         auto alignment = r.value("alignment").toObject();
         alignment.insert("drifting", candidate == 1);
         alignment.insert("lastBeatErrorMs", candidate == 1 ? 24.0 : 0.5);
@@ -142,6 +146,20 @@ class TestMusicWire : public WiringFixture {
         QVERIFY(QTest::qWaitForWindowExposed(view.get()));
         QTRY_VERIFY(gestures());
         QTRY_VERIFY(panel() && panel()->isVisible());
+        auto* catalog = panel()->findChild<ModelCatalogController*>("musicCatalog");
+        QVERIFY(catalog);
+        catalog->setQuery([](const QString& method, QJsonObject, ModelCatalogController::Completion done) {
+            const QJsonArray tasks{"text_to_music", "music_inpaint"};
+            QJsonArray data;
+            if (method == "models.providers") data.append(QJsonObject{{"provider", "acestep"}, {"capabilities", tasks}});
+            if (method == "models.musicByProvider") {
+                for (const auto* id : {"turbo", "base"}) {
+                    data.append(QJsonObject{{"id", id}, {"inpaint_modes", QJsonArray{"replace", "layer"}}, {"supported_tasks", tasks}});
+                }
+            }
+            done(data, {});
+        });
+        catalog->configure(QUrl("http://catalog.test"));
         QVERIFY(jobs());
         QVERIFY(setup());
     }
@@ -202,6 +220,44 @@ private slots:
     void initTestCase() { QVERIFY(m_cache.isValid()); }
     void cleanup() { view.reset(); }
 
+    void catalogSelectsModelsByOperation() {
+        openDocument(musicDocument({generatedClip()}));
+        auto* catalog = panel()->findChild<ModelCatalogController*>("musicCatalog");
+        QVERIFY(catalog);
+        jobs()->storeMusicSelection("text_to_music", "acestep", "turbo");
+        catalog->setQuery([](const QString& method, QJsonObject, ModelCatalogController::Completion done) {
+            QJsonArray rows;
+            if (method == "models.providers")
+                rows.append(QJsonObject{{"provider", "studio"}, {"capabilities", QJsonArray{"text_to_music", "music_inpaint"}}});
+            if (method == "models.musicByProvider") {
+                rows.append(QJsonObject{{"id", "undeclared"}});
+                rows.append(QJsonObject{{"id", "replace-only"}, {"supported_tasks", QJsonArray{"music_inpaint"}}});
+                rows.append(QJsonObject{{"id", "compose"}, {"supported_tasks", QJsonArray{"text_to_music"}}});
+                rows.append(QJsonObject{{"id", "strings"}, {"supported_tasks", QJsonArray{"text_to_music"}}});
+            }
+            done(rows, {});
+        });
+        catalog->reload();
+        selection()->set("c", barFrame(9), barFrame(13));
+        QTRY_COMPARE(panel()->property("model").toString(), QStringLiteral("compose"));
+        QCOMPARE(panel()->property("provider").toString(), QStringLiteral("studio"));
+        QCOMPARE(jobs()->selectedModel("text_to_music"), QStringLiteral("turbo"));
+        auto* picker = inPanel("musicModel")->property("popup").value<QObject*>();
+        QVERIFY(picker);
+        QVERIFY(QMetaObject::invokeMethod(picker, "choose", Q_ARG(QVariant, "strings"), Q_ARG(QVariant, "studio")));
+        QTRY_COMPARE(panel()->property("model").toString(), QStringLiteral("strings"));
+        QCOMPARE(jobs()->selectedModel("text_to_music"), QStringLiteral("strings"));
+        panel()->setProperty("prompt", "warm keys");
+        QVERIFY(inPanel("musicGenerate")->isEnabled());
+        QVERIFY(!inPanel("musicSetupView")->isVisible());
+        selection()->set("b", barFrame(5), barFrame(7));
+        QTRY_COMPARE(panel()->property("operation").toString(), QStringLiteral("lego"));
+        QVERIFY(panel()->property("model").toString().isEmpty());
+        QVERIFY(!inPanel("musicGenerate")->isEnabled());
+        selection()->set("c", barFrame(9), barFrame(13));
+        QTRY_COMPARE(panel()->property("model").toString(), QStringLiteral("strings"));
+    }
+
     // Part 5, 6 and the placeholder: the panel's values reach generate_media, and the job list follows.
     void generateSubmitsThePanelValues() {
         Server server;
@@ -230,7 +286,7 @@ private slots:
         const auto data = sent.value("data").toObject();
         const auto music = data.value("music").toObject();
         QCOMPARE(data.value("prompt").toString(), QStringLiteral("warm keys"));
-        QCOMPARE(data.value("model").toString(), QStringLiteral("acestep-v15-turbo-Q8_0.gguf"));
+        QCOMPARE(data.value("model").toString(), QStringLiteral("turbo"));
         QCOMPARE(music.value("task").toString(), QStringLiteral("text2music"));
         QCOMPARE(music.value("candidates").toInt(), 3);
         QVERIFY(!music.contains("seed"));
@@ -427,10 +483,10 @@ private slots:
         auto music = data.value("music").toObject();
         QCOMPARE(music.value("task").toString(), QStringLiteral("text2music"));
         QCOMPARE(music.value("seed").toInteger(), 4243);
-        QCOMPARE(music.value("audio_codes").toString(), QStringLiteral("codes-1"));
+        QCOMPARE(music.value("provider_options").toObject().value("audio_codes").toString(), QStringLiteral("codes-1"));
         QCOMPARE(music.value("candidates").toInt(), 1);
         QCOMPARE(data.value("prompt").toString(), QStringLiteral("warm keys"));
-        QCOMPARE(data.value("model").toString(), QStringLiteral("acestep-v15-turbo-Q8_0.gguf"));
+        QCOMPARE(data.value("model").toString(), QStringLiteral("turbo"));
         QCOMPARE(data.value("timeline_context").toObject().value("target_clip_id").toString(), QStringLiteral("keys"));
         // Segment 1 of the original window only, by index: the window starts at
         // the clip and is as long as the original request.
@@ -450,7 +506,7 @@ private slots:
         selection()->set("c", barFrame(8), barFrame(10));
         QTRY_VERIFY(!panel()->findChild<QObject*>("musicPanelModel")->property("refusal").toString().isEmpty());
         const auto reason = panel()->findChild<QObject*>("musicPanelModel")->property("reason").toString();
-        QVERIFY(jobs()->submit("c", barFrame(8), barFrame(10), {}, "x", 1, -1, "turbo").isEmpty());
+        QVERIFY(jobs()->submit("c", barFrame(8), barFrame(10), {}, "x", 1, -1, "studio", "turbo").isEmpty());
         QCOMPARE(jobs()->error(), reason);
         QVERIFY(jobs()->error().contains(' '));
 
@@ -459,7 +515,7 @@ private slots:
         QTRY_COMPARE(server.all("generate_media").size(), 2);
         music = server.last("generate_media").value("data").toObject().value("music").toObject();
         QVERIFY(!music.contains("seed"));
-        QVERIFY(!music.contains("audio_codes"));
+        QVERIFY(!music.contains("provider_options"));
 
         // A repaint record replays its context, region and splice parent.
         auto repaint = clip("keys");
@@ -532,6 +588,15 @@ private slots:
         QTRY_VERIFY(!inPanel("musicSetupView")->isVisible());
         QVERIFY(inPanel("musicGenerate")->isVisible());
         QVERIFY(inPanel("musicGenerate")->isEnabled());
+
+        QVERIFY(setup()->modelPresent("turbo"));
+        QVERIFY(!setup()->modelPresent("base"));
+        auto* picker = inPanel("musicModel")->property("popup").value<QObject*>();
+        QVERIFY(picker);
+        QVERIFY(QMetaObject::invokeMethod(picker, "choose", Q_ARG(QVariant, "base"), Q_ARG(QVariant, "acestep")));
+        QTRY_COMPARE(panel()->property("model").toString(), QStringLiteral("base"));
+        QVERIFY(!inPanel("musicGenerate")->isEnabled());
+        QVERIFY(inPanel("musicSetupView")->property("needsBase").toBool());
 
         // Add instrument asks for the base model on first use.
         QJsonArray clips{QJsonObject{{"id", "beat"}, {"trackId", "a"}, {"name", "beat"}, {"mediaType", "audio"},

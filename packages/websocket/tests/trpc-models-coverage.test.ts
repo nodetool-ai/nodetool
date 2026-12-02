@@ -398,12 +398,12 @@ describe("models router — extra coverage", () => {
         makeProvider({
           getAvailableMusicModels: vi
             .fn()
-            .mockResolvedValue([{ id: "m1", name: "M", provider: "x" }])
+            .mockResolvedValue([{ id: "m1", name: "M", provider: "x", inpaintModes: ["layer"] }])
         })
       );
       const caller = createCaller(makeCtx());
       const result = await caller.models.musicByProvider({ provider: "x" });
-      expect(result[0].type).toBe("music_model");
+      expect(result[0]).toMatchObject({ type: "music_model", inpaint_modes: ["layer"] });
     });
 
     it("asrByProvider maps asr models", async () => {

@@ -28,7 +28,7 @@ QJsonObject take(const QString& id, const QString& asset, bool music) {
                   {"workflowUpdatedAt", "2026-11-12T00:00:00.000Z"}, {"jobId", ""}, {"dependencyHash", ""},
                   {"paramOverridesSnapshot", QJsonObject{}}, {"label", "Take " + id}, {"source", "generated"}};
     if (music) {
-        t.insert("musicGeneration", QJsonObject{{"task", "text2music"}, {"backend", "acestep.cpp@07abf07"}, {"steps", 8},
+        t.insert("musicGeneration", QJsonObject{{"task", "text2music"}, {"backend", "acestep.cpp@07abf07"}, {"provider", "acestep"}, {"model", "turbo"},
             {"bpm", 120}, {"beatsPerBar", 4}, {"beatUnit", 4}, {"seed", 1}, {"candidateIndex", 0}, {"segmentIndex", 0},
             {"targetStartFrame", 0}, {"targetEndFrame", 96000}, {"requestFrames", 480000}});
     }
@@ -391,7 +391,7 @@ QJsonObject placeholder(const QString& id, const QString& track, double start, d
 
 QJsonObject result(const QString& clipId, const QString& task, const QString& requestId, const QString& asset,
                    const QJsonObject& extra = {}) {
-    QJsonObject record{{"task", task}, {"backend", "acestep.cpp@07abf07"}, {"steps", 8}, {"bpm", 100}, {"beatsPerBar", 4},
+    QJsonObject record{{"task", task}, {"backend", "acestep.cpp@07abf07"}, {"provider", "acestep"}, {"model", "turbo"}, {"bpm", 100}, {"beatsPerBar", 4},
                        {"beatUnit", 4}, {"seed", 1}, {"candidateIndex", 0}, {"segmentIndex", 0},
                        {"targetStartFrame", 96000}, {"targetEndFrame", 192000}, {"requestFrames", 480000}};
     if (task == u"repaint") {

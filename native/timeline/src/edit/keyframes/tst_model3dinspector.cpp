@@ -453,19 +453,18 @@ private slots:
         QCOMPARE(bridge.cameraNames(), (QStringList{QStringLiteral("HeroCam"), QStringLiteral("WideCam")}));
         QCOMPARE(bridge.animationNames(), (QStringList{QStringLiteral("Idle"), QStringLiteral("Walk")}));
         const auto bounds = bridge.bounds();
-        const auto center = bounds.value(QStringLiteral("center")).toList();
-        QCOMPARE(center.size(), 3);
-        QVERIFY(approx(center[0].toDouble(), 1.0, 1e-3));
-        QVERIFY(approx(center[1].toDouble(), 2.0, 1e-3));
-        QVERIFY(approx(center[2].toDouble(), 0.0, 1e-3));
-        QVERIFY(bounds.value(QStringLiteral("radius")).toDouble() > 1.0);
+        QVERIFY(bounds.valid);
+        QCOMPARE(bounds.center.size(), 3);
+        QVERIFY(approx(bounds.center[0], 1.0, 1e-3));
+        QVERIFY(approx(bounds.center[1], 2.0, 1e-3));
+        QVERIFY(approx(bounds.center[2], 0.0, 1e-3));
+        QVERIFY(bounds.radius > 1.0);
 
         // orbitToFree uses loaded bounds.
         const auto converted = bridge.orbitToFree({{"azimuthDeg", 0.0}, {"elevationDeg", 0.0}, {"fovDeg", 35.0}, {"zoom", 1.0}}, 16.0 / 9.0);
-        const auto freeTarget = converted.value(QStringLiteral("target")).toList();
-        QCOMPARE(freeTarget.size(), 3);
-        QVERIFY(approx(freeTarget[0].toDouble(), 1.0, 1e-3));
-        QVERIFY(approx(freeTarget[1].toDouble(), 2.0, 1e-3));
+        QCOMPARE(converted.target.size(), 3);
+        QVERIFY(approx(converted.target[0], 1.0, 1e-3));
+        QVERIFY(approx(converted.target[1], 2.0, 1e-3));
 
         // Non-existent path -> status "unavailable" with message.
         bridge.setAssetPath(dir.filePath(QStringLiteral("missing.glb")));

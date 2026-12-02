@@ -14,7 +14,14 @@ Column {
         sourceAnchored: root.sourceAnchored
     }
     readonly property bool baked: curvesModel.baked
-    readonly property var properties: curvesModel.properties
+    readonly property list<string> properties: curvesModel.properties
+    function propertyOptionList() {
+        const list = curvesModel.properties
+        const out = []
+        for (let i = 0; i < list.length; ++i)
+            out.push({value: list[i], label: list[i]})
+        return out
+    }
     function curveError(input) { return curvesModel.curveError(input) }
     readonly property string validationError: curvesModel.validationError
     signal change(var custom)
@@ -43,7 +50,7 @@ Column {
             InspectorRow {
                 width: root.width
                 label: "Property"
-                InspectorSelect { label: "Curve property"; value: curveEditor.property; options: curvesModel.propertyOptions; disabled: root.controller.locked; onChange: next => root.patchCurve(curveEditor.index,{property:next}) }
+                InspectorSelect { label: "Curve property"; value: curveEditor.property; options: root.propertyOptionList(); disabled: root.controller.locked; onChange: next => root.patchCurve(curveEditor.index,{property:next}) }
             }
             Repeater {
                 model: curveEditor.keyframesModel

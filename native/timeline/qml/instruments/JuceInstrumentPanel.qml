@@ -14,8 +14,9 @@ Column {
     property TimelineModel timeline: null
     property string trackId: ""
     property bool readOnly: false
-    // JSON data from the document, controller, or shared JavaScript API.
-    property var instrument: ({})
+    property string device: ""
+    property string instrumentState: ""
+    signal stateCommitted(string state)
     spacing: Ui.Metrics.sm
 
     JuceInstrumentEditor {
@@ -23,16 +24,11 @@ Column {
         objectName: "juceInstrumentEditor"
         timeline: root.timeline
         trackId: root.trackId
-        device: root.instrument.device ? String(root.instrument.device) : ""
-        instrumentState: root.instrument.state ? String(root.instrument.state) : ""
+        device: root.device
+        instrumentState: root.instrumentState
         readOnly: root.readOnly
         visible: false
-        onStateCommitted: state => {
-            if (!root.timeline || root.trackId === "" || root.readOnly) return
-            const next = Object.assign({}, root.instrument)
-            next.state = state
-            root.timeline.applyEdit("setTrackInstrument", { trackId: root.trackId, instrument: next })
-        }
+        onStateCommitted: state => root.stateCommitted(state)
     }
 
     Ui.EditorButton {
@@ -46,8 +42,7 @@ Column {
             if (editor.windowOpen) {
                 editor.closeEditor()
             } else {
-                const name = root.instrument.device ? String(root.instrument.device) : ""
-                editor.openEditor(name)
+                editor.openEditor(root.device)
             }
         }
     }

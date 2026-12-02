@@ -13,6 +13,9 @@ include(${CMAKE_CURRENT_LIST_DIR}/../cmake/Juce.cmake)
 set(VSTHOST_DEFS
     JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_AU=$<BOOL:${APPLE}> JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
     NODETOOL_VSTHOST_VERSION="${PROJECT_VERSION}")
+if(WIN32)
+    list(APPEND VSTHOST_DEFS NOMINMAX)
+endif()
 set(VSTHOST_LIBS
     juce::juce_audio_processors
     juce::juce_recommended_config_flags
@@ -87,7 +90,7 @@ if(VSTHOST_BUILD_TESTS)
 
     juce_add_console_app(vst_host_test PRODUCT_NAME "vst_host_test")
     target_sources(vst_host_test PRIVATE test/vst_host_test.cpp source/VstHost.cpp)
-    target_compile_definitions(vst_host_test PRIVATE ${VSTHOST_DEFS})
+    target_compile_definitions(vst_host_test PRIVATE ${VSTHOST_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1)
     target_link_libraries(vst_host_test PRIVATE ${VSTHOST_LIBS})
     add_dependencies(vst_host_test tst_vsthostprotocol)
     if(VSTHOST_BUILD_TEST_PLUGINS)

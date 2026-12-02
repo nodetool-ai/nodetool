@@ -32,6 +32,7 @@ import {
   isString
 } from "../lib/wire-values.js";
 import { createCallerFactory } from "../trpc/index.js";
+import { externalAssetsAvailable } from "../lib/external-assets.js";
 import { appRouter } from "../trpc/router.js";
 import type { HttpApiOptions } from "../http-api.js";
 import type { JobRunExecutionHooks } from "../job-run-registry.js";
@@ -129,6 +130,8 @@ export interface CommandRouterHost {
   sendToSocket(message: Record<string, unknown>): Promise<void>;
   /** `set_mode` — the host owns the serialization mode. */
   setMode(mode: WebSocketMode): void;
+  /** `set_local_paths` — the host owns whether frames carry local paths. */
+  setLocalPaths(enabled: boolean): void;
   /** `clear_models` — the host's answer, unchanged by the move. */
   clearModels(): Promise<Record<string, unknown>>;
   /**
@@ -402,6 +405,7 @@ export class CommandRouter {
     const factory = createCallerFactory(appRouter);
     return factory({
       userId: session.userId,
+      localPaths: session.localPaths,
       registry: session.nodeRegistry,
       apiOptions,
       pythonBridge: session.pythonBridge,
@@ -582,6 +586,20 @@ export class CommandRouter {
       }
       this.deps.host.setMode(mode);
       return { message: `Mode set to ${mode}` };
+    },
+
+    set_local_paths: async ({ data }) => {
+      if (typeof data.enabled !== "boolean") {
+        return { error: "enabled must be true or false" };
+      }
+      // The same rule as `storage.localPaths`. A deployed app's visitor never
+      // reaches this command: it is not on the app-session allowlist.
+      const enabled = data.enabled && externalAssetsAvailable();
+      this.deps.host.setLocalPaths(enabled);
+      return {
+        message: enabled ? "Local paths on" : "Local paths off",
+        local_paths: enabled
+      };
     },
 
     set_open_project: async ({ data }) => {

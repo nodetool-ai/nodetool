@@ -5663,6 +5663,13 @@
           "applyQuantize": "퀀타이즈 적용",
           "velocity": "속도 ×",
           "applyVelocity": "속도 적용",
+          "regionTranspose": "리전 조옮김",
+          "regionVelocity": "리전 벨로시티 오프셋",
+          "regionQuantize": "리전 퀀타이즈",
+          "regionQuantizeGrid": "리전 퀀타이즈 그리드",
+          "regionStrength": "리전 퀀타이즈 강도",
+          "regionOff": "끄기",
+          "regionHelp": "리전 매개변수는 재생 및 내보내기 결과만 변경합니다. 저장된 노트는 그대로 유지됩니다. 아래 버튼은 노트를 다시 씁니다.",
           "velocityHelp": "속도는 1~127로 고정되므로 큰 요소는 부품을 더 크게 만드는 대신 평평하게 만듭니다. 레벨에 대한 트랙 게인을 설정합니다."
         },
         "model3d": {
@@ -17007,11 +17014,38 @@
         "chord": "코드 트랙"
       }
     },
+    "rangeMenu": {
+      "cut": "구간 잘라내기",
+      "copy": "구간 복사",
+      "paste": "재생 헤드에 구간 붙여넣기",
+      "delete": "구간 삭제",
+      "insertSilence": "무음 삽입",
+      "duplicate": "구간 복제",
+      "clear": "범위 지우기",
+      "overlay": "모든 트랙의 선택된 범위",
+      "splitAtEdges": "범위 경계에서 클립 분할",
+      "setLocators": "인/아웃 지점을 범위로 설정"
+    },
     "clipMenu": {
+      "insertSilence": "선택 영역 앞에 무음 삽입",
+      "deleteSection": "모든 트랙에서 구간 삭제",
+      "duplicateSection": "모든 트랙에서 구간 복제",
       "splitAtPlayhead": "플레이헤드에서 분할",
       "editNotes": "메모 편집",
       "editVideo": "영상 편집…",
       "duplicate": "복제",
+      "splitKeepNotes": "분할, 걸친 노트 유지",
+      "repeat": "반복…",
+      "repeatTitle": "클립 반복",
+      "repeatConfirm": "반복",
+      "renameConfirm": "이름 바꾸기",
+      "copies": "복사본 수",
+      "rename": "이름 바꾸기…",
+      "renameTitle": "클립 이름 바꾸기",
+      "name": "이름",
+      "color": "색상…",
+      "colorTitle": "클립 색상",
+      "noColor": "색상 없음",
       "removeTransition": "전환 제거",
       "crossFadeIn": "크로스 페이드 인",
       "removeFades": "페이드 제거",
@@ -17969,7 +18003,9 @@
       "markerAt": "{{label}}({{time}})",
       "deleteMarker": "마커 삭제 {{label}}",
       "barsHint": "막대 눈금자 - 재생 헤드를 설정하려면 클릭하거나 드래그하세요.",
-      "timeHint": "시간 눈금자 - 클릭하거나 드래그하여 플레이헤드 설정"
+      "timeHint": "시간 눈금자 - 클릭하거나 드래그하여 플레이헤드 설정",
+      "rangeStart": "범위 시작",
+      "rangeEnd": "범위 끝"
     },
     "clip": {
       "fallbackName": "클립 {{id}}",
@@ -18122,6 +18158,9 @@
         "chordsHint": "각 코드에 따라 음계가 설정됩니다. · 간격 사용 홈"
       },
       "chordRows": {
+        "showNumerals": "로마 숫자로 표시",
+        "preview": "미리 듣기",
+        "tabHint": "Tab: 다음 코드, Shift-Tab: 이전 코드",
         "signature": "박자",
         "chord": "코드",
         "menu": "코드 작업",
@@ -20944,6 +20983,7 @@
     "convertToMidi": "Convert to MIDI Region",
     "separateRows": "Separate Rows to Tracks",
     "patternNotice": "This is a pattern region. Edit it in the Step Sequencer, or convert it to a MIDI region to edit notes here.",
+    "readOnlyNotes": "패턴 노트, 읽기 전용",
     "emptyRows": "No rows yet. Click + to add a row.",
     "learnAdd": "Learn (Add)",
     "learnAssign": "Learn (Assign)",
@@ -21071,7 +21111,9 @@
         "wander": "Row Playback: Wander",
         "shuffle": "Row Playback: Shuffle",
         "random": "Row Playback: Random"
-      }
+      },
+      "extendUp": "선택 영역 위로 확장",
+      "extendDown": "선택 영역 아래로 확장"
     },
     "menu": {
       "edit": "Edit",
@@ -21084,7 +21126,9 @@
       "grid": "Step grid",
       "step": "Step {{step}}, {{state}}",
       "on": "on",
-      "off": "off"
+      "off": "off",
+      "strip": "{{row}}, {{mode}}, 스텝 {{steps}} 켜짐",
+      "stripEmpty": "{{row}}, {{mode}}, 켜진 스텝 없음"
     },
     "row": {
       "addSubrow": "Add Subrow",
@@ -21102,6 +21146,10 @@
       "clear": "Clear",
       "subrowMode": "Subrow edit mode",
       "rename": "Row name",
+      "more": "행 작업",
+      "delete": "행 삭제",
+      "renameTitle": "행 이름 바꾸기",
+      "subrowMore": "하위 행 작업",
       "assign": "Row assignment",
       "color": "Row Color",
       "colorDefault": "Default Color",
@@ -21125,9 +21173,12 @@
       "decrement": "Decrement current mode values",
       "increment": "Increment current mode values",
       "patternName": "Pattern name",
+      "renamePattern": "패턴 이름 바꾸기",
       "page": "Page {{page}}",
       "length": "Pattern length",
       "steps": "{{n}} Steps",
+      "stepRuler": "스텝 번호",
+      "stepWidth": "스텝 너비",
       "lengthBased": "{{n}} Based"
     },
     "addRow": {
@@ -21139,6 +21190,27 @@
       "pitchBend": "Pitch Bend",
       "channelPressure": "Channel Pressure",
       "learnAssign": "Learn (Assign)",
+      "emptyTitle": "아직 행이 없습니다",
+      "emptyDescription": "드럼, 노트 또는 컨트롤러용 행을 추가한 다음 스텝을 클릭해 켜세요.",
+      "automationCc": "{{name}} (CC {{cc}})",
+      "pad": "패드 {{n}}",
+      "cc": {
+        "1": "모듈레이션",
+        "7": "볼륨",
+        "10": "팬",
+        "11": "익스프레션",
+        "64": "서스테인",
+        "74": "밝기"
+      },
+      "degree": {
+        "root": "근음",
+        "2nd": "2도",
+        "3rd": "3도",
+        "4th": "4도",
+        "5th": "5도",
+        "6th": "6도",
+        "7th": "7도"
+      },
       "melodic": "Melodic",
       "controllers": "MIDI Controllers",
       "ccNumber": "CC {{cc}}",
@@ -21230,6 +21302,8 @@
       "minor": "minor",
       "mixed": "Mixed"
     },
+    "editFailed": "스텝 시퀀서 편집에 실패했습니다",
+    "midiUnavailable": "MIDI 입력을 사용할 수 없습니다: {{reason}}",
     "pageMenu": {
       "cut": "Cut Page",
       "copy": "Copy Page",

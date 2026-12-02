@@ -139,6 +139,12 @@ target_include_directories(nodetool_timeline_scene PUBLIC src)
 include(${CMAKE_CURRENT_LIST_DIR}/../cmake/Immer.cmake)
 target_link_libraries(nodetool_timeline_scene PUBLIC Qt6::Core nodetool_audio_io immer PRIVATE yogacore)
 target_compile_options(nodetool_timeline_scene PRIVATE ${NT_PLAYER_WARNINGS})
+# The generated schema in TimelineSchema.h gives TimelineSchema.cpp, and every file that edits
+# the typed document, more sections than a default MSVC object holds. PUBLIC passes the flag on
+# to every target that includes the schema.
+if(MSVC)
+    target_compile_options(nodetool_timeline_scene PUBLIC /bigobj)
+endif()
 if(NT_PORTABLE)
     target_compile_definitions(nodetool_timeline_scene PUBLIC NT_PORTABLE_PLATFORM)
 endif()

@@ -30,7 +30,7 @@ export const softwareApplicationSchema: JsonLdObject = {
     name: "NodeTool",
     url: "https://nodetool.ai",
   },
-  screenshot: "https://nodetool.ai/preview.png",
+  screenshot: "https://nodetool.ai/preview-v2.png",
   featureList: [
     "Agent-first: every editor is exposed to agents as tools",
     "Agents plan, build, run, and repair workflows on the same surfaces you use",
@@ -95,7 +95,7 @@ export const demoVideoSchema: JsonLdObject = {
   name: "NodeTool | Open-source agent-first creative workspace (demo)",
   description:
     "A trailer built end to end in NodeTool: the agent drafts the script, boards the shots, generates the footage, and cuts the timeline — on one canvas, with your own keys.",
-  thumbnailUrl: "https://nodetool.ai/preview.png",
+  thumbnailUrl: "https://nodetool.ai/preview-v2.png",
   contentUrl: "https://nodetool.ai/demo.mp4",
   uploadDate: "2026-01-01T00:00:00+00:00",
   publisher: {

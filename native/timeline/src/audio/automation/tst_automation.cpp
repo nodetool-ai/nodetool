@@ -329,7 +329,7 @@ private slots:
         const QJsonArray points{QJsonObject{{"timeMs",0},{"value",-20}},QJsonObject{{"timeMs",100},{"value",0},{"easing","hold"}}};
         QCOMPARE(automationValueAt(points, 50), -20.);
         QCOMPARE(automationBreakpoints(points, 0).size(), 3);
-        QCOMPARE(automationValueAt({}, 10, 17), 17.);
+        QCOMPARE(automationValueAt(QJsonArray{}, 10, 17), 17.);
     }
     void breakpointsShareOneGrid() {
         // B73: a play start inside an eased segment ramps through the same cuts as a start at zero.

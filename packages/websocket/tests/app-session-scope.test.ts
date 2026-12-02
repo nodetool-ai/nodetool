@@ -73,6 +73,7 @@ describe("isAppSessionCommandAllowed", () => {
       "set_permission_mode",
       "set_open_project",
       "set_mode",
+      "set_local_paths",
       "clear_models",
       "stop"
     ]) {

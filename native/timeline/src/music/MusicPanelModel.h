@@ -16,12 +16,28 @@
 #include "music/MusicPlan.h"
 #include "music/MusicSelection.h"
 
-#include <QObject>
 #include <QAbstractListModel>
+#include <QHash>
+#include <QObject>
 #include <QPointer>
 #include <QStringList>
 #include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
+
+struct MusicTakeContext {
+    Q_GADGET
+    QML_VALUE_TYPE(musicTakeContext)
+    Q_PROPERTY(QString id MEMBER id)
+    Q_PROPERTY(QString label MEMBER label)
+    Q_PROPERTY(double startFrame MEMBER startFrame)
+    Q_PROPERTY(double endFrame MEMBER endFrame)
+public:
+    QString id;
+    QString label;
+    double startFrame = 0;
+    double endFrame = 0;
+    bool operator==(const MusicTakeContext&) const = default;
+};
 
 // UI thread only. Owned by MusicPanelModel, with stable take IDs across plan changes.
 class MusicTakeModel : public QAbstractListModel {
@@ -62,8 +78,6 @@ class MusicPanelModel : public QObject {
     Q_PROPERTY(QString reason READ reason NOTIFY changed)
     // The planner's refusal code, empty when a request can be built.
     Q_PROPERTY(QString refusal READ refusal NOTIFY changed)
-    // [{value, label}] of the DiT models that can run the operation, the routed one first (BE-3).
-    Q_PROPERTY(QVariantList modelOptions READ modelOptions NOTIFY changed)
     // "Keyboard · bars 9–12" and "4 bars · 8.0 s · role Keyboard".
     Q_PROPERTY(QString targetTitle READ targetTitle NOTIFY changed)
     Q_PROPERTY(QString targetDetail READ targetDetail NOTIFY changed)
@@ -88,7 +102,7 @@ class MusicPanelModel : public QObject {
     Q_PROPERTY(QVariantList takes READ takes NOTIFY takesChanged)
     Q_PROPERTY(QAbstractItemModel* takeRows READ takeRows CONSTANT)
     Q_PROPERTY(int takeCount READ takeCount NOTIFY takesChanged)
-    Q_PROPERTY(QVariantMap activeTakeContext READ activeTakeContext NOTIFY takesChanged)
+    Q_PROPERTY(MusicTakeContext activeTakeContext READ activeTakeContext NOTIFY takesChanged)
 
 public:
     explicit MusicPanelModel(QObject* parent = nullptr);
@@ -115,7 +129,6 @@ public:
     QVariantList operations() const { return m_operations; }
     QString reason() const { return m_reason; }
     QString refusal() const { return m_refusal; }
-    QVariantList modelOptions() const { return m_modelOptions; }
     QString targetTitle() const { return m_targetTitle; }
     QString targetDetail() const { return m_targetDetail; }
     QStringList planSummary() const { return m_planSummary; }
@@ -129,8 +142,10 @@ public:
     QVariantList takes() const { return m_takes; }
     QAbstractItemModel* takeRows() { return &m_takeRows; }
     int takeCount() const { return static_cast<int>(m_takes.size()); }
-    QVariantMap activeTakeContext() const { return m_activeTakeContext; }
-    Q_INVOKABLE QVariantMap takeById(const QString& id) const { return m_takesById.value(id); }
+    MusicTakeContext activeTakeContext() const { return m_activeTakeContext; }
+    Q_INVOKABLE bool canRegenerateTake(const QString& id, bool sameSeed = false) const {
+        return sameSeed ? m_takeSeeds.value(id, -1) >= 0 : m_takeSeeds.contains(id);
+    }
 
     // Writes the target track's role through the `music.setTrackRole` edit, one undo step.
     // An empty role removes it.
@@ -170,7 +185,6 @@ private:
     QVariantList m_operations;
     QString m_reason;
     QString m_refusal;
-    QVariantList m_modelOptions;
     int m_candidates = 2;
     QString m_targetTitle;
     QString m_targetDetail;
@@ -185,6 +199,6 @@ private:
     QJsonObject m_takeInputs;
     MusicTakeModel m_takeRows;
     QVariantList m_takes;
-    QHash<QString, QVariantMap> m_takesById;
-    QVariantMap m_activeTakeContext;
+    QHash<QString, qint64> m_takeSeeds;
+    MusicTakeContext m_activeTakeContext;
 };

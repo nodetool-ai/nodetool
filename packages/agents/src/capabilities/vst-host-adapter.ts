@@ -367,15 +367,28 @@ export function createNodePluginHost(
     async selectPreset(req): Promise<PluginHostSelectPresetResult> {
       const parsed = parseRequest(selectPresetRequestSchema, req, "selectPreset request");
       const plugin = await checkPlugin(parsed.plugin);
-      const reply = await request({
+      const payload: {
+        cmd: "selectPreset";
+        instance: string;
+        path: string;
+        uid: string;
+        state: string;
+        presetIndex?: number;
+        presetName?: string;
+      } = {
         cmd: "selectPreset",
         instance: parsed.instance,
         path: plugin.path,
         uid: plugin.uid,
-        state: parsed.state ?? "",
-        ...(parsed.presetIndex !== undefined ? { presetIndex: parsed.presetIndex } : {}),
-        ...(parsed.presetName !== undefined ? { presetName: parsed.presetName } : {})
-      });
+        state: parsed.state ?? ""
+      };
+      if (parsed.presetIndex !== undefined) {
+        payload.presetIndex = parsed.presetIndex;
+      }
+      if (parsed.presetName !== undefined) {
+        payload.presetName = parsed.presetName;
+      }
+      const reply = await request(payload);
       const preset = resolveSelectedPreset(reply, parsed);
       const state =
         typeof reply.state === "string" && reply.state.length > 0

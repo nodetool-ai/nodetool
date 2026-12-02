@@ -1126,12 +1126,10 @@ private slots:
         QCOMPARE(panel.takes().size(), 1);
         const auto takes = panel.takes();
         QVERIFY(panel.metaObject()->indexOfProperty("activeTakeContext") >= 0);
-        const auto context = panel.property("activeTakeContext").toMap();
-        QCOMPARE(context.value("id").toString(), QStringLiteral("take"));
-        QCOMPARE(context.value("endFrame").toDouble(), 384000.0);
-        QVariantMap found;
-        QVERIFY(QMetaObject::invokeMethod(&panel, "takeById", Q_RETURN_ARG(QVariantMap, found), Q_ARG(QString, "take")));
-        QCOMPARE(found, takes[0].toMap());
+        const auto context = panel.activeTakeContext();
+        QCOMPARE(context.id, QStringLiteral("take"));
+        QCOMPARE(context.endFrame, 384000.0);
+        QVERIFY(panel.canRegenerateTake(QStringLiteral("take")));
         QVERIFY(takes[0].toMap().value("drifting").toBool());
         selection.set("track-0", 48000, 96000);
         QCOMPARE(panel.takes(), takes);
@@ -1152,9 +1150,8 @@ private slots:
         selection.set("track-0", 480000, 528000);
         QVERIFY(panel.takes().isEmpty());
         QCOMPARE(panel.takeRows()->rowCount(), 0);
-        QVERIFY(panel.property("activeTakeContext").toMap().isEmpty());
-        QVERIFY(QMetaObject::invokeMethod(&panel, "takeById", Q_RETURN_ARG(QVariantMap, found), Q_ARG(QString, "take")));
-        QVERIFY(found.isEmpty());
+        QVERIFY(panel.activeTakeContext().id.isEmpty());
+        QVERIFY(!panel.canRegenerateTake(QStringLiteral("take")));
     }
 
     void takeRowsShrinkDuplicateIds() {
@@ -1755,7 +1752,7 @@ private slots:
             const auto expectedRanges = computeExpectedNoteRanges(beforeNotes, afterNotes);
             QCOMPARE(qvariant_cast<ChangeSet>(changedSpy.last()[0]).noteRanges.value(QStringLiteral("midi-0")), expectedRanges);
             QCOMPARE(static_cast<qsizetype>(piano.typedNotes().size()), afterNotes.size());
-            QCOMPARE(piano.noteById(QStringLiteral("n-0")).value("pitch").toInt(),
+            QCOMPARE(piano.noteById(QStringLiteral("n-0")).pitch,
                      afterNotes.at(0).toObject().value("pitch").toInt());
 
             // Undo must swap back to exact beforeRoot pointer (D4) with exact ranges.

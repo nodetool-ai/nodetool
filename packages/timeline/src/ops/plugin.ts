@@ -596,15 +596,18 @@ export const PLUGIN_OP_HANDLERS: { [N in PluginOpName]: PluginHandler<N> } = {
     const presets = query
       ? listed.presets.filter((p) => p.name.toLowerCase().includes(query))
       : listed.presets;
-    return {
+    const result: TimelineOpResult = {
       ok: true,
       trackId: slot.isMaster ? "master" : slot.track!.id,
       target: slot.target,
-      ...(slot.effectId ? { effectId: slot.effectId } : {}),
       plugin: slot.plugin,
       currentPresetIndex: listed.currentPresetIndex,
       presets
     };
+    if (slot.effectId) {
+      result.effectId = slot.effectId;
+    }
+    return result;
   },
 
   select_plugin_preset: async (scope, op) => {
@@ -688,18 +691,23 @@ export const PLUGIN_OP_HANDLERS: { [N in PluginOpName]: PluginHandler<N> } = {
       writeSlotState(scope, slot, nextState);
     }
 
-    return {
+    const result: TimelineOpResult = {
       ok: true,
       trackId: slot.isMaster ? "master" : slot.track!.id,
       target: slot.target,
-      ...(slot.effectId ? { effectId: slot.effectId } : {}),
       plugin: slot.plugin,
       preset: selected.preset,
-      stateUpdated,
-      ...(slot.isMaster
-        ? { master: serializeMaster(scope.state.master) }
-        : { track: scope.trackOut(slot.track!) })
+      stateUpdated
     };
+    if (slot.effectId) {
+      result.effectId = slot.effectId;
+    }
+    if (slot.isMaster) {
+      result.master = serializeMaster(scope.state.master);
+    } else {
+      result.track = scope.trackOut(slot.track!);
+    }
+    return result;
   },
 
   get_plugin_parameters: async (scope, op) => {
@@ -724,15 +732,18 @@ export const PLUGIN_OP_HANDLERS: { [N in PluginOpName]: PluginHandler<N> } = {
       parameters = res.parameters;
     }
 
-    return {
+    const result: TimelineOpResult = {
       ok: true,
       trackId: slot.isMaster ? "master" : slot.track!.id,
       target: slot.target,
-      ...(slot.effectId ? { effectId: slot.effectId } : {}),
       plugin: slot.plugin,
       totalCount: res.parameters.length,
       parameters
     };
+    if (slot.effectId) {
+      result.effectId = slot.effectId;
+    }
+    return result;
   },
 
   set_plugin_parameters: async (scope, op) => {
@@ -745,17 +756,27 @@ export const PLUGIN_OP_HANDLERS: { [N in PluginOpName]: PluginHandler<N> } = {
     if (op.parameters !== undefined && op.parameter !== undefined) {
       throw new Error("Pass either `parameters` or single-parameter `parameter`, not both.");
     }
-    const requested = op.parameters
-      ? op.parameters
-      : op.parameter !== undefined
-        ? [
-            {
-              parameter: op.parameter,
-              ...(op.value !== undefined ? { value: op.value } : {}),
-              ...(op.displayValue !== undefined ? { displayValue: op.displayValue } : {})
-            }
-          ]
-        : [];
+    let requested: Array<{
+      parameter: string | number;
+      value?: number;
+      displayValue?: string;
+    }>;
+    if (op.parameters) {
+      requested = op.parameters;
+    } else if (op.parameter !== undefined) {
+      const single: { parameter: string | number; value?: number; displayValue?: string } = {
+        parameter: op.parameter
+      };
+      if (op.value !== undefined) {
+        single.value = op.value;
+      }
+      if (op.displayValue !== undefined) {
+        single.displayValue = op.displayValue;
+      }
+      requested = [single];
+    } else {
+      requested = [];
+    }
     if (!Array.isArray(requested) || requested.length === 0 || requested.length > MAX_PARAMETER_CHANGES) {
       throw new Error(
         `Invalid parameter changes: expected between 1 and ${MAX_PARAMETER_CHANGES} updates.`
@@ -793,14 +814,17 @@ export const PLUGIN_OP_HANDLERS: { [N in PluginOpName]: PluginHandler<N> } = {
     const changes: PluginHostParameterChange[] = validatedRequested.map((entry) => {
       const param = resolveParameterRef(current.parameters, entry.parameter);
       resolvedIds.push(param.id);
-      return {
+      const change: PluginHostParameterChange = {
         id: param.id,
-        index: param.index,
-        ...(entry.value !== undefined ? { value: entry.value } : {}),
-        ...(entry.displayValue !== undefined
-          ? { displayValue: entry.displayValue }
-          : {})
+        index: param.index
       };
+      if (entry.value !== undefined) {
+        change.value = entry.value;
+      }
+      if (entry.displayValue !== undefined) {
+        change.displayValue = entry.displayValue;
+      }
+      return change;
     });
 
     const applied = await host.setParameters({
@@ -823,18 +847,23 @@ export const PLUGIN_OP_HANDLERS: { [N in PluginOpName]: PluginHandler<N> } = {
       .map((id) => byId.get(id))
       .filter((p): p is PluginHostParameterInfo => p !== undefined);
 
-    return {
+    const result: TimelineOpResult = {
       ok: true,
       trackId: slot.isMaster ? "master" : slot.track!.id,
       target: slot.target,
-      ...(slot.effectId ? { effectId: slot.effectId } : {}),
       plugin: slot.plugin,
       updated,
-      stateUpdated,
-      ...(slot.isMaster
-        ? { master: serializeMaster(scope.state.master) }
-        : { track: scope.trackOut(slot.track!) })
+      stateUpdated
     };
+    if (slot.effectId) {
+      result.effectId = slot.effectId;
+    }
+    if (slot.isMaster) {
+      result.master = serializeMaster(scope.state.master);
+    } else {
+      result.track = scope.trackOut(slot.track!);
+    }
+    return result;
   }
 };
 
@@ -899,25 +928,40 @@ function formatMemoryParam(
   value: number
 ): PluginHostParameterInfo {
   const clamped = Math.max(0, Math.min(1, value));
-  return {
+  const param: PluginHostParameterInfo = {
     id: def.id,
     index: def.index,
     name: def.name,
-    ...(def.label !== undefined ? { label: def.label } : {}),
     value: clamped,
     displayValue: def.formatDisplay
       ? def.formatDisplay(clamped)
       : def.label
         ? `${clamped.toFixed(2)} ${def.label}`
         : clamped.toFixed(2),
-    ...(def.defaultValue !== undefined ? { defaultValue: def.defaultValue } : {}),
-    ...(def.minValue !== undefined ? { minValue: def.minValue } : {}),
-    ...(def.maxValue !== undefined ? { maxValue: def.maxValue } : {}),
-    ...(def.numSteps !== undefined ? { numSteps: def.numSteps } : {}),
-    ...(def.isDiscrete !== undefined ? { isDiscrete: def.isDiscrete } : {}),
-    ...(def.isBoolean !== undefined ? { isBoolean: def.isBoolean } : {}),
     isAutomatable: def.isAutomatable ?? true
   };
+  if (def.label !== undefined) {
+    param.label = def.label;
+  }
+  if (def.defaultValue !== undefined) {
+    param.defaultValue = def.defaultValue;
+  }
+  if (def.minValue !== undefined) {
+    param.minValue = def.minValue;
+  }
+  if (def.maxValue !== undefined) {
+    param.maxValue = def.maxValue;
+  }
+  if (def.numSteps !== undefined) {
+    param.numSteps = def.numSteps;
+  }
+  if (def.isDiscrete !== undefined) {
+    param.isDiscrete = def.isDiscrete;
+  }
+  if (def.isBoolean !== undefined) {
+    param.isBoolean = def.isBoolean;
+  }
+  return param;
 }
 
 /** Deterministic in-memory `TimelineOpPluginHost` for unit tests and parity fixtures. */

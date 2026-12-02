@@ -218,7 +218,7 @@ Column {
     }
     function menuTargetValid() {
         return !!plan && plan.takeClipId === menuClipId
-            && plan.takeById(menuTakeId).canRegenerate === true
+            && plan.canRegenerateTake(menuTakeId)
     }
     Connections {
         target: root.plan
@@ -245,6 +245,7 @@ Column {
             Ui.MenuItem {
                 objectName: "musicTakeSameSeed"
                 text: qsTr("Same seed")
+                enabled: !!root.plan && root.plan.canRegenerateTake(root.menuTakeId, true)
                 onTriggered: root.regenerate(true)
             }
             Ui.MenuItem {

@@ -8,6 +8,7 @@
 #include "ui/Tempo/TempoJson.h"
 
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QUuid>
 
 #include <algorithm>
@@ -629,34 +630,47 @@ nt::schema::List<nt::schema::MidiNote> PianoRollController::noteStorage() const 
     return typedNotes();
 }
 
-QVariantMap PianoRollController::noteAtRow(int row) const {
+PianoRollNote PianoRollController::noteAtRow(int row) const {
     const auto& notes = typedNotes();
     if (row < 0 || static_cast<std::size_t>(row) >= notes.size()) { return {}; }
     return noteById(notes[static_cast<std::size_t>(row)].id);
 }
-QVariantMap PianoRollController::noteById(const QString& id) const {
-    for (const auto& note : m_toolNotes) { if (note.id == id) { return note.toJson().toVariantMap(); } }
-    if (m_toolRemoved.contains(id)) { return {}; }
-    const auto row = m_noteIndex.constFind(id);
-    const auto& notes = typedNotes();
-    if (row == m_noteIndex.cend() || *row >= notes.size()) { return {}; }
-    return notes[*row].toJson().toVariantMap();
+PianoRollNote PianoRollController::noteById(const QString& id) const {
+    const auto* note = shownNote(id);
+    if (!note) { return {}; }
+    return {note->id,
+            static_cast<int>(note->pitch),
+            static_cast<int>(note->velocity),
+            static_cast<double>(note->startTick),
+            static_cast<double>(note->durationTick),
+            note->muted().value_or(false),
+            static_cast<int>(note->channelOr(0)),
+            static_cast<int>(note->releaseVelocityOr(0))};
 }
-QVariantList PianoRollController::selectedNotes(const QStringList& ids) const {
-    QVariantList result;
+int PianoRollController::expressionPointCount(const QString& id, const QString& key) const {
+    const auto* note = shownNote(id);
+    if (!note) { return 0; }
+    const auto expr = note->toJson().value(QStringLiteral("expression")).toObject();
+    return static_cast<int>(expr.value(key).toArray().size());
+}
+QJsonArray PianoRollController::selectedNotesArray(const QStringList& ids) const {
+    QJsonArray result;
     std::vector<std::pair<int, QString>> rows;
+    rows.reserve(static_cast<std::size_t>(ids.size()));
     for (const auto& id : ids) {
         const auto row = m_noteIndex.constFind(id);
         rows.emplace_back(row == m_noteIndex.cend() ? maxNotes() : static_cast<int>(*row), id);
     }
     std::stable_sort(rows.begin(), rows.end());
     for (const auto& [row, id] : rows) {
-        const auto note = noteById(id);
-        if (!note.isEmpty()) { result.append(note); }
+        if (const auto* note = shownNote(id)) { result.append(note->toJson()); }
     }
     return result;
 }
-QVariantMap PianoRollController::computeNoteSummary() const {
+QString PianoRollController::selectedNotesJson(const QStringList& ids) const {
+    return QString::fromUtf8(QJsonDocument(selectedNotesArray(ids)).toJson(QJsonDocument::Compact));
+}
+PianoRollNoteSummary PianoRollController::computeNoteSummary() const {
     const auto& notes = typedNotes();
     int low = notes.empty() ? 48 : 127, high = notes.empty() ? 72 : 0;
     double from = notes.empty() ? windowFromTick() : std::numeric_limits<double>::infinity();
@@ -681,7 +695,7 @@ QVariantMap PianoRollController::computeNoteSummary() const {
         for (const int p : std::as_const(extra)) { rows.append(p); }
         std::sort(rows.begin(), rows.end(), std::greater<int>());
     }
-    return {{"low", low}, {"high", high}, {"from", from}, {"to", to}, {"pitches", QVariant::fromValue(rows)}};
+    return {low, high, from, to, std::move(rows)};
 }
 QStringList PianoRollController::selectNotes(const QString& action, const QStringList& ids, double tick) const {
     const QSet<QString> chosen(ids.begin(), ids.end());
@@ -759,7 +773,7 @@ const nt::schema::MidiNote* PianoRollController::shownNote(const QString& id) co
     const auto& notes = typedNotes();
     return row == m_noteIndex.cend() || *row >= notes.size() ? nullptr : &notes[*row];
 }
-QVariantMap PianoRollController::selectionSummary(const QStringList& ids) const {
+NoteSelectionSummary PianoRollController::selectionSummary(const QStringList& ids) const {
     // The order of selectedNotes(): clip rows first, notes without a row after them.
     std::vector<std::pair<int, const nt::schema::MidiNote*>> rows;
     rows.reserve(static_cast<std::size_t>(ids.size()));
@@ -780,12 +794,12 @@ QVariantMap PianoRollController::selectionSummary(const QStringList& ids) const 
         releaseMixed = releaseMixed || note.releaseVelocityOr(0) != release;
         if (!first || note.startTick < first->startTick) { first = &note; }
     }
-    return {{"count", static_cast<int>(rows.size())},
-            {"channel", QVariantMap{{"mixed", channelMixed}, {"value", static_cast<qint64>(channel)}}},
-            {"releaseVelocity", QVariantMap{{"mixed", releaseMixed}, {"value", static_cast<qint64>(release)}}},
-            {"velocity", first ? static_cast<qint64>(first->velocity) : qint64{100}},
-            {"pitch", first ? static_cast<qint64>(first->pitch) : qint64{-1}},
-            {"startTick", first ? static_cast<qint64>(first->startTick) : qint64{0}}};
+    return {static_cast<int>(rows.size()),
+            {channelMixed, static_cast<int>(channel)},
+            {releaseMixed, static_cast<int>(release)},
+            first ? static_cast<int>(first->velocity) : 100,
+            first ? static_cast<int>(first->pitch) : -1,
+            first ? static_cast<double>(first->startTick) : 0.0};
 }
 bool PianoRollController::beginTool(const QString& kind) {
     cancelNoteDrag(); cancelTool();
@@ -834,8 +848,9 @@ void PianoRollController::previewErase(const QString& id) {
 }
 void PianoRollController::previewExpression(const QString& id, const QString& key, const QVariantList& points) {
     if (!toolActive() && !beginTool("expression")) { return; }
-    auto raw = QJsonObject::fromVariantMap(noteById(id));
-    if (raw.isEmpty()) { return; }
+    const auto* shown = shownNote(id);
+    if (!shown) { return; }
+    auto raw = shown->toJson();
     auto expression = raw.value("expression").toObject();
     QJsonArray curve;
     for (const auto& value : points) {
@@ -872,8 +887,8 @@ QStringList PianoRollController::splitNotes(const QStringList& ids, double tick)
     tick = roundGestureValue(tick);
     QJsonArray updates, additions;
     QStringList result;
-    for (const auto& value : selectedNotes(ids)) {
-        const auto note = QJsonObject::fromVariantMap(value.toMap());
+    for (const auto& value : selectedNotesArray(ids)) {
+        const auto note = value.toObject();
         const auto id = note.value("id").toString();
         result.append(id);
         const double start = note.value("startTick").toDouble(), duration = note.value("durationTick").toDouble();
@@ -909,8 +924,8 @@ QStringList PianoRollController::splitNotes(const QStringList& ids, double tick)
 }
 bool PianoRollController::glueNotes(const QStringList& ids) {
     QHash<int, QJsonArray> groups;
-    for (const auto& value : selectedNotes(ids)) {
-        const auto note = QJsonObject::fromVariantMap(value.toMap());
+    for (const auto& value : selectedNotesArray(ids)) {
+        const auto note = value.toObject();
         groups[note.value("pitch").toInt() * 16 + note.value("channel").toInt()].append(note);
     }
     QJsonArray updates, removed;

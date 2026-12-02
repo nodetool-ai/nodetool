@@ -1,13 +1,15 @@
 import { ogImage, ogSize, ogContentType } from "../lib/og";
 
-export const alt = "NodeTool | Open-source agent-first creative workspace";
+// public/preview-v2.png is this card saved as a static file for routes without
+// their own card (src/lib/defaultOgImage.ts). Re-save it when the card changes.
+export const alt = "NodeTool | The open-source AI studio you actually control";
 export const size = ogSize;
 export const contentType = ogContentType;
 
 export default function Image() {
   return ogImage(
-    "Open-source agent-first creative workspace",
-    "Agents build and revise. You inspect and edit.",
-    { image: "screen_canvas.png", accent: "blue" }
+    "The open-source AI studio you actually control.",
+    "Storyboard, generate, and cut video on a live timeline.",
+    { image: "hero-flow-card.jpg", accent: "blue", eyebrow: "Films · agent · node workflows" }
   );
 }

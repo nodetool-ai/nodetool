@@ -1447,12 +1447,10 @@ inline QString checkGetters(const MusicGenerationRecord& node, const QJsonObject
     if (!(node.taskOr(QStringLiteral("fb-b")) == src.value(QLatin1StringView("task")).toString(QStringLiteral("fb-b")))) { return QStringLiteral("MusicGenerationRecord::taskOr"); }
     if (!(node.backendOr(QStringLiteral("fb-a")) == src.value(QLatin1StringView("backend")).toString(QStringLiteral("fb-a")))) { return QStringLiteral("MusicGenerationRecord::backendOr"); }
     if (!(node.backendOr(QStringLiteral("fb-b")) == src.value(QLatin1StringView("backend")).toString(QStringLiteral("fb-b")))) { return QStringLiteral("MusicGenerationRecord::backendOr"); }
-    if (!(node.lmModelOr(QStringLiteral("fb-a")) == src.value(QLatin1StringView("lmModel")).toString(QStringLiteral("fb-a")))) { return QStringLiteral("MusicGenerationRecord::lmModelOr"); }
-    if (!(node.lmModelOr(QStringLiteral("fb-b")) == src.value(QLatin1StringView("lmModel")).toString(QStringLiteral("fb-b")))) { return QStringLiteral("MusicGenerationRecord::lmModelOr"); }
-    if (!(node.stepsOr(static_cast<int64_t>(31337)) == static_cast<int64_t>(src.value(QLatin1StringView("steps")).toInteger(static_cast<int64_t>(31337))))) { return QStringLiteral("MusicGenerationRecord::stepsOr"); }
-    if (!(node.stepsOr(static_cast<int64_t>(-9)) == static_cast<int64_t>(src.value(QLatin1StringView("steps")).toInteger(static_cast<int64_t>(-9))))) { return QStringLiteral("MusicGenerationRecord::stepsOr"); }
-    if (!(node.instructionOr(QStringLiteral("fb-a")) == src.value(QLatin1StringView("instruction")).toString(QStringLiteral("fb-a")))) { return QStringLiteral("MusicGenerationRecord::instructionOr"); }
-    if (!(node.instructionOr(QStringLiteral("fb-b")) == src.value(QLatin1StringView("instruction")).toString(QStringLiteral("fb-b")))) { return QStringLiteral("MusicGenerationRecord::instructionOr"); }
+    if (!(node.providerOr(QStringLiteral("fb-a")) == src.value(QLatin1StringView("provider")).toString(QStringLiteral("fb-a")))) { return QStringLiteral("MusicGenerationRecord::providerOr"); }
+    if (!(node.providerOr(QStringLiteral("fb-b")) == src.value(QLatin1StringView("provider")).toString(QStringLiteral("fb-b")))) { return QStringLiteral("MusicGenerationRecord::providerOr"); }
+    if (!(node.modelOr(QStringLiteral("fb-a")) == src.value(QLatin1StringView("model")).toString(QStringLiteral("fb-a")))) { return QStringLiteral("MusicGenerationRecord::modelOr"); }
+    if (!(node.modelOr(QStringLiteral("fb-b")) == src.value(QLatin1StringView("model")).toString(QStringLiteral("fb-b")))) { return QStringLiteral("MusicGenerationRecord::modelOr"); }
     if (!(node.trackRoleOr(QStringLiteral("fb-a")) == src.value(QLatin1StringView("trackRole")).toString(QStringLiteral("fb-a")))) { return QStringLiteral("MusicGenerationRecord::trackRoleOr"); }
     if (!(node.trackRoleOr(QStringLiteral("fb-b")) == src.value(QLatin1StringView("trackRole")).toString(QStringLiteral("fb-b")))) { return QStringLiteral("MusicGenerationRecord::trackRoleOr"); }
     if (!(node.bpmOr(1234.5) == src.value(QLatin1StringView("bpm")).toDouble(1234.5))) { return QStringLiteral("MusicGenerationRecord::bpmOr"); }
@@ -1463,8 +1461,6 @@ inline QString checkGetters(const MusicGenerationRecord& node, const QJsonObject
     if (!(node.beatUnitOr(static_cast<int64_t>(-9)) == static_cast<int64_t>(src.value(QLatin1StringView("beatUnit")).toInteger(static_cast<int64_t>(-9))))) { return QStringLiteral("MusicGenerationRecord::beatUnitOr"); }
     if (!(node.seedOr(static_cast<int64_t>(31337)) == static_cast<int64_t>(src.value(QLatin1StringView("seed")).toInteger(static_cast<int64_t>(31337))))) { return QStringLiteral("MusicGenerationRecord::seedOr"); }
     if (!(node.seedOr(static_cast<int64_t>(-9)) == static_cast<int64_t>(src.value(QLatin1StringView("seed")).toInteger(static_cast<int64_t>(-9))))) { return QStringLiteral("MusicGenerationRecord::seedOr"); }
-    if (!(node.audioCodesOr(QStringLiteral("fb-a")) == src.value(QLatin1StringView("audioCodes")).toString(QStringLiteral("fb-a")))) { return QStringLiteral("MusicGenerationRecord::audioCodesOr"); }
-    if (!(node.audioCodesOr(QStringLiteral("fb-b")) == src.value(QLatin1StringView("audioCodes")).toString(QStringLiteral("fb-b")))) { return QStringLiteral("MusicGenerationRecord::audioCodesOr"); }
     if (!(node.candidateIndexOr(static_cast<int64_t>(31337)) == static_cast<int64_t>(src.value(QLatin1StringView("candidateIndex")).toInteger(static_cast<int64_t>(31337))))) { return QStringLiteral("MusicGenerationRecord::candidateIndexOr"); }
     if (!(node.candidateIndexOr(static_cast<int64_t>(-9)) == static_cast<int64_t>(src.value(QLatin1StringView("candidateIndex")).toInteger(static_cast<int64_t>(-9))))) { return QStringLiteral("MusicGenerationRecord::candidateIndexOr"); }
     if (!(node.segmentIndexOr(static_cast<int64_t>(31337)) == static_cast<int64_t>(src.value(QLatin1StringView("segmentIndex")).toInteger(static_cast<int64_t>(31337))))) { return QStringLiteral("MusicGenerationRecord::segmentIndexOr"); }

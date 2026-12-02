@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
@@ -8,12 +9,13 @@ import NodeTool.UiPrimitives as Ui
 Ui.Surface {
     id: root
     objectName: "planCard"
-    property var todos: []
+    property list<string> contents: []
+    property list<string> statuses: []
     property int done: 0
     variant: Ui.Surface.Overlay
     implicitHeight: column.implicitHeight
     Accessible.role: Accessible.List
-    Accessible.name: qsTr("Plan, %1 of %2 done").arg(root.done).arg(root.todos.length)
+    Accessible.name: qsTr("Plan, %1 of %2 done").arg(root.done).arg(root.contents.length)
     ColumnLayout {
         id: column
         anchors.left: parent.left
@@ -35,7 +37,7 @@ Ui.Surface {
             }
             Ui.Text {
                 objectName: "planCount"
-                text: qsTr("%1 / %2").arg(root.done).arg(root.todos.length)
+                text: qsTr("%1 / %2").arg(root.done).arg(root.contents.length)
                 role: Ui.Typography.MonoCaption
                 tone: Ui.Text.Disabled
                 tight: true
@@ -48,12 +50,13 @@ Ui.Surface {
         }
         Item { Layout.preferredHeight: Ui.Metrics.xs }
         Repeater {
-            model: root.todos
+            model: root.contents.length
             delegate: RowLayout {
                 id: task
-                required property var modelData
-                readonly property string status: modelData.status || "pending"
-                objectName: "planTask_" + status
+                required property int index
+                readonly property string status: root.statuses[task.index] || "pending"
+                readonly property string content: root.contents[task.index] || ""
+                objectName: "planTask_" + task.status
                 Layout.fillWidth: true
                 Layout.minimumHeight: ChatMetrics.planRow
                 Layout.leftMargin: Ui.Metrics.md
@@ -66,7 +69,7 @@ Ui.Surface {
                     domainColor: task.status === "in_progress" ? Ui.Theme.accentPrimary : undefined
                 }
                 Ui.Text {
-                    text: task.modelData.content || ""
+                    text: task.content
                     role: Ui.Typography.SansLabel
                     tone: task.status === "in_progress" ? Ui.Text.Primary : Ui.Text.Secondary
                     font.strikeout: task.status === "completed"

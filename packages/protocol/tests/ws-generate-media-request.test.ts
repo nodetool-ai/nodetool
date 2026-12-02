@@ -116,6 +116,9 @@ describe("music request segments", () => {
   it("accepts a segment index for a replay, and segments without one", () => {
     const replay = { ...music, segments: [{ start_frame: 2 * 96000, end_frame: 3 * 96000, index: 2 }] };
     expect(musicGenerationRequestSchema.parse(replay).segments).toEqual(replay.segments);
+    const provider_options = { steps: 8, audio_codes: "11,22" };
+    expect(musicGenerationRequestSchema.parse({ ...replay, provider_options }).provider_options).toEqual(provider_options);
+    expect(musicGenerationRequestSchema.safeParse({ ...replay, provider_options: [] }).success).toBe(false);
     const plain = { ...music, segments: [{ start_frame: 0, end_frame: 96000 }] };
     expect(musicGenerationRequestSchema.parse(plain).segments?.[0]?.index).toBeUndefined();
   });

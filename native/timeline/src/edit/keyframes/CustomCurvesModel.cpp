@@ -330,19 +330,6 @@ QStringList CustomCurvesModel::properties() const {
     return allowedProperties();
 }
 
-QVariantList CustomCurvesModel::propertyOptions() const {
-    static const QVariantList kOptions = [] {
-        QVariantList out;
-        const auto& props = allowedProperties();
-        out.reserve(props.size());
-        for (const QString& prop : props) {
-            out.append(QVariantMap{{QStringLiteral("value"), prop}, {QStringLiteral("label"), prop}});
-        }
-        return out;
-    }();
-    return kOptions;
-}
-
 void CustomCurvesModel::setCustom(const QVariant& custom) {
     m_custom = unwrapJs(custom);
     sync();

@@ -10196,27 +10196,27 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
                 out.extras.insert(key, val);
             }
         }
-        else if (key == QStringLiteral("lmModel")) {
+        else if (key == QStringLiteral("provider")) {
             if (val.isString()) {
-                out.lmModel = val.toString();
+                out.provider = val.toString();
+                out.setOmitted(Field::Provider, false);
             } else {
                 out.extras.insert(key, val);
             }
         }
-        else if (key == QStringLiteral("steps")) {
-            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
-                out.steps = static_cast<int64_t>(val.toInteger());
-                out.setOmitted(Field::Steps, false);
+        else if (key == QStringLiteral("model")) {
+            if (val.isString()) {
+                out.model = val.toString();
+                out.setOmitted(Field::Model, false);
             } else {
                 out.extras.insert(key, val);
             }
         }
-        else if (key == QStringLiteral("instruction")) {
-            if (val.isString()) {
-                out.instruction = val.toString();
-            } else {
-                out.extras.insert(key, val);
-            }
+        else if (key == QStringLiteral("providerOptions")) {
+            out.providerOptions = val;
+        }
+        else if (key == QStringLiteral("providerData")) {
+            out.providerData = val;
         }
         else if (key == QStringLiteral("trackRole")) {
             if (val.isString()) {
@@ -10264,13 +10264,6 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.seed = static_cast<int64_t>(val.toInteger());
                 out.setOmitted(Field::Seed, false);
-            } else {
-                out.extras.insert(key, val);
-            }
-        }
-        else if (key == QStringLiteral("audioCodes")) {
-            if (val.isString()) {
-                out.audioCodes = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -10372,14 +10365,17 @@ QJsonObject MusicGenerationRecord::toJson() const {
     if (has(Field::Backend)) {
         obj.insert(QStringLiteral("backend"), QJsonValue(backend));
     }
-    if (lmModel.has_value()) {
-        obj.insert(QStringLiteral("lmModel"), QJsonValue(*lmModel));
+    if (has(Field::Provider)) {
+        obj.insert(QStringLiteral("provider"), QJsonValue(provider));
     }
-    if (has(Field::Steps)) {
-        obj.insert(QStringLiteral("steps"), QJsonValue(static_cast<qint64>(steps)));
+    if (has(Field::Model)) {
+        obj.insert(QStringLiteral("model"), QJsonValue(model));
     }
-    if (instruction.has_value()) {
-        obj.insert(QStringLiteral("instruction"), QJsonValue(*instruction));
+    if (providerOptions.has_value()) {
+        obj.insert(QStringLiteral("providerOptions"), *providerOptions);
+    }
+    if (providerData.has_value()) {
+        obj.insert(QStringLiteral("providerData"), *providerData);
     }
     if (trackRole.has_value()) {
         obj.insert(QStringLiteral("trackRole"), QJsonValue(toJsonString(*trackRole)));
@@ -10398,9 +10394,6 @@ QJsonObject MusicGenerationRecord::toJson() const {
     }
     if (has(Field::Seed)) {
         obj.insert(QStringLiteral("seed"), QJsonValue(static_cast<qint64>(seed)));
-    }
-    if (audioCodes.has_value()) {
-        obj.insert(QStringLiteral("audioCodes"), QJsonValue(*audioCodes));
     }
     if (has(Field::CandidateIndex)) {
         obj.insert(QStringLiteral("candidateIndex"), QJsonValue(static_cast<qint64>(candidateIndex)));

@@ -1500,7 +1500,7 @@ private slots:
         QCOMPARE(panel->property("operation").toString(), QStringLiteral("lego"));
         QCOMPARE(panel->property("candidates").toInt(), 2);
         QCOMPARE(panel->property("seed").toInt(), -1);
-        QCOMPARE(panel->property("model").toString(), QStringLiteral("acestep-v15-base-Q8_0.gguf"));
+        QVERIFY(panel->property("model").toString().isEmpty());
         QVERIFY(!panelItem("musicGenerate")->isEnabled());
         QVERIFY(panelItem("musicGenerateReason")->isVisible());
         QCOMPARE(panelItem("musicTargetTrack")->property("text").toString(), QStringLiteral("Keyboard · bars 1–2"));
@@ -1510,7 +1510,7 @@ private slots:
         QVERIFY(generate->isEnabled());
         QTest::mouseClick(view.get(), Qt::LeftButton, Qt::NoModifier, center(generate));
         QTRY_COMPARE(panel->property("operation").toString(), QStringLiteral("text2music"));
-        QCOMPARE(panel->property("model").toString(), QStringLiteral("acestep-v15-turbo-Q8_0.gguf"));
+        QVERIFY(panel->property("model").toString().isEmpty());
         QVERIFY(panelItem("musicOperationReason")->property("text").toString().contains("in place of"));
         selection()->set("c", barStartFrame(2, kTempo), barStartFrame(3, kTempo));
         QCoreApplication::processEvents();

@@ -87,25 +87,22 @@ const frameIndex = z.number().int().min(0);
 
 /**
  * The generation record of one music take (MUSIC-MODE.md MD5, TK-3). Every
- * frame value counts 48 kHz frames. `ClipVersion` already holds the provider,
- * DiT model, caption, request id and duration.
+ * frame value counts 48 kHz frames.
  */
 export const musicGenerationRecord = z.object({
   task: musicTask,
   /** Backend and pinned commit, e.g. "acestep.cpp@07abf07". */
   backend: z.string(),
-  lmModel: z.string().optional(),
-  steps: z.number().int().min(0),
-  /** Only for a backend that takes an instruction string. */
-  instruction: z.string().optional(),
+  provider: z.string(),
+  model: z.string(),
+  providerOptions: z.record(z.string(), z.unknown()).optional(),
+  providerData: z.record(z.string(), z.unknown()).optional(),
   trackRole: musicRole.optional(),
   bpm: z.number().positive(),
   key: musicKey.optional(),
   beatsPerBar: z.number().int().positive(),
   beatUnit: z.number().int().positive(),
   seed: z.number().int(),
-  /** Language model output. A replay with these codes skips the language model. */
-  audioCodes: z.string().optional(),
   candidateIndex: z.number().int().min(0),
   segmentIndex: z.number().int().min(0),
   /** Timeline position at 48 kHz. */

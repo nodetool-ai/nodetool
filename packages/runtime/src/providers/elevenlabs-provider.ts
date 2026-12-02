@@ -29,6 +29,10 @@ import { unzipSync } from "fflate";
 import { recordGenerationReceipt } from "../generation-receipt.js";
 import { probeDurationSec } from "../media/probe.js";
 import { sniffAudioMime } from "./audio-mime.js";
+import {
+  ELEVENLABS_VOICE_NAMES,
+  resolveElevenLabsVoiceId
+} from "./elevenlabs-voices.js";
 import type {
   AudioStem,
   EncodedAudioResult,
@@ -47,31 +51,6 @@ import type {
 const log = createLogger("nodetool.runtime.providers.elevenlabs");
 
 const ELEVENLABS_API_BASE = "https://api.elevenlabs.io/v1";
-
-/** Built-in ElevenLabs voices (name → voice id). */
-const VOICE_ID_MAP: Record<string, string> = {
-  Aria: "9BWtsMINqrJLrRacOk9x",
-  Roger: "CwhRBWXzGAHq8TQ4Fs17",
-  Sarah: "EXAVITQu4vr4xnSDxMaL",
-  Laura: "FGY2WhTYpPnrIDTdsKH5",
-  Charlie: "IKne3meq5aSn9XLyUdCD",
-  George: "JBFqnCBsd6RMkjVDRZzb",
-  Callum: "N2lVS1w4EtoT3dr4eOWO",
-  River: "SAz9YHcvj6GT2YYXdXww",
-  Liam: "TX3LPaxmHKxFdv7VOQHJ",
-  Charlotte: "XB0fDUnXU5powFXDhCwa",
-  Alice: "Xb7hH8MSUJpSbSDYk0k2",
-  Will: "bIHbv24MWmeRgasZH58o",
-  Jessica: "cgSgspJ2msm6clMCkdW9",
-  Eric: "cjVigY5qzO86Huf0OWal",
-  Chris: "iP95p4xoKVk53GoZ742B",
-  Brian: "nPczCjzI2devNBz1zQrb",
-  Daniel: "onwK4e9ZLuTAKqWW03F9",
-  Lily: "pFZP5JQG7iQjIQuC4Bku",
-  Bill: "pqHfZKP75CvOlQylNhV4"
-};
-
-const VOICE_NAMES = Object.keys(VOICE_ID_MAP);
 
 /** Available TTS models (id → display name). */
 const MODELS: Array<{ id: string; name: string }> = [
@@ -225,7 +204,7 @@ export class ElevenLabsProvider extends BaseProvider {
       id: m.id,
       name: m.name,
       provider: "elevenlabs",
-      voices: VOICE_NAMES
+      voices: [...ELEVENLABS_VOICE_NAMES]
     }));
   }
 
@@ -442,17 +421,11 @@ export class ElevenLabsProvider extends BaseProvider {
     return { data, mimeType: sniffAudioMime(data) };
   }
 
-  /** Resolve a voice name ("Aria") or raw voice id to a voice id. */
-  private resolveVoiceId(voice?: string): string {
-    if (!voice) return VOICE_ID_MAP.Aria;
-    return VOICE_ID_MAP[voice] ?? voice;
-  }
-
   private async requestSpeech(
     args: { text: string; model: string; voice?: string; speed?: number },
     outputFormat: string
   ): Promise<Uint8Array> {
-    const voiceId = this.resolveVoiceId(args.voice);
+    const voiceId = resolveElevenLabsVoiceId(args.voice);
     const url =
       `${ELEVENLABS_API_BASE}/text-to-speech/${voiceId}` +
       `?output_format=${outputFormat}`;
@@ -524,7 +497,8 @@ export class ElevenLabsProvider extends BaseProvider {
     }
     const body = { ...rest };
     if (body.model_id === undefined) body.model_id = req.model;
-    let url = `${ELEVENLABS_API_BASE}/text-to-speech/${encodeURIComponent(voiceId)}`;
+    // Saved graphs still hold retired Default voice ids.
+    let url = `${ELEVENLABS_API_BASE}/text-to-speech/${encodeURIComponent(resolveElevenLabsVoiceId(voiceId))}`;
     if (outputFormat !== undefined) {
       url += `?output_format=${encodeURIComponent(String(outputFormat))}`;
     }

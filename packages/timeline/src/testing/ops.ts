@@ -61,6 +61,16 @@ export function seedTracks(): TimelineTrack[] {
       name: "Music",
       index: 2,
       instrument: DEFAULT_MIDI_INSTRUMENT,
+      automation: [
+        {
+          id: "lane_seed",
+          target: { kind: "mixer", param: "volumeDb" },
+          points: [
+            { timeMs: 0, value: -12 },
+            { timeMs: 1000, value: 0 }
+          ]
+        }
+      ],
       effects: [
         {
           id: "fx_vst_seed",
@@ -390,7 +400,10 @@ export function seedPluginHost() {
 
 export function directContext(state: TimelineOpState): TimelineOpContext {
   const used = new Set<string>();
-  for (const t of state.tracks) used.add(t.id);
+  for (const t of state.tracks) {
+    used.add(t.id);
+    for (const l of t.automation ?? []) used.add(l.id);
+  }
   for (const c of state.clips) {
     used.add(c.id);
     for (const a of c.animations ?? []) used.add(a.id);
@@ -623,6 +636,118 @@ export const FIXTURES: Fixture[] = [
       folder: "Synths",
       musicRole: "synth",
       effects: [{ id: "fx_gain", type: "gain", enabled: true, gainDb: 2 }]
+    }
+  },
+  {
+    tool: "set_track",
+    args: {
+      track: "track_midi",
+      automationEdit: {
+        edit: "automation.addPoints",
+        target: { kind: "mixer", param: "pan" },
+        points: [
+          { timeMs: 0, value: -0.5 },
+          { timeMs: 1000, value: 0.5, easing: "easeInOut" }
+        ]
+      }
+    },
+    op: {
+      op: "automation.addPoints",
+      track_id: "track_midi",
+      target: { kind: "mixer", param: "pan" },
+      points: [
+        { timeMs: 0, value: -0.5 },
+        { timeMs: 1000, value: 0.5, easing: "easeInOut" }
+      ]
+    }
+  },
+  {
+    tool: "set_track",
+    args: {
+      track: "track_midi",
+      automationEdit: {
+        edit: "automation.movePoints",
+        target: { kind: "mixer", param: "volumeDb" },
+        fromMs: 0,
+        toMs: 1000,
+        deltaMs: 500,
+        deltaValue: 3
+      }
+    },
+    op: {
+      op: "automation.movePoints",
+      track_id: "track_midi",
+      target: { kind: "mixer", param: "volumeDb" },
+      fromMs: 0,
+      toMs: 1000,
+      deltaMs: 500,
+      deltaValue: 3
+    }
+  },
+  {
+    tool: "set_track",
+    args: {
+      track: "track_midi",
+      automationEdit: {
+        edit: "automation.deletePoints",
+        target: { kind: "mixer", param: "volumeDb" },
+        fromMs: 0,
+        toMs: 500
+      }
+    },
+    op: {
+      op: "automation.deletePoints",
+      track_id: "track_midi",
+      target: { kind: "mixer", param: "volumeDb" },
+      fromMs: 0,
+      toMs: 500
+    }
+  },
+  {
+    tool: "set_track",
+    args: {
+      track: "track_midi",
+      automationEdit: {
+        edit: "automation.clearLane",
+        target: { kind: "mixer", param: "volumeDb" }
+      }
+    },
+    op: {
+      op: "automation.clearLane",
+      track_id: "track_midi",
+      target: { kind: "mixer", param: "volumeDb" }
+    }
+  },
+  {
+    tool: "set_track",
+    args: {
+      track: "track_midi",
+      automationEdit: {
+        edit: "automation.setLaneEnabled",
+        target: { kind: "mixer", param: "volumeDb" },
+        enabled: false
+      }
+    },
+    op: {
+      op: "automation.setLaneEnabled",
+      track_id: "track_midi",
+      target: { kind: "mixer", param: "volumeDb" },
+      enabled: false
+    }
+  },
+  {
+    tool: "set_track",
+    args: {
+      track: "track_midi",
+      automationEdit: {
+        edit: "setTrackAutomationMode",
+        mode: "latch"
+      }
+    },
+    op: {
+      op: "setTrackAutomationMode",
+      track_id: "track_midi",
+      mode: "latch"
     }
   },
   {

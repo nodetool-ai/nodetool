@@ -576,7 +576,8 @@ ColumnLayout {
                 }
                 PlanCard {
                     visible: !!partFrame.part.todos && partFrame.part.todos.length > 0
-                    todos: partFrame.part.todos || []
+                    contents: (partFrame.part.todos || []).map(item => item.content || "")
+                    statuses: (partFrame.part.todos || []).map(item => item.status || "pending")
                     done: partFrame.part.todoDone || 0
                     Layout.fillWidth: true
                     // The card spans the stream width, past the tool rail.

@@ -33,6 +33,76 @@ public:
     int velocity = 100;
 };
 
+struct PianoRollNote {
+    Q_GADGET
+    QML_VALUE_TYPE(pianoRollNote)
+    Q_PROPERTY(QString id MEMBER id)
+    Q_PROPERTY(int pitch MEMBER pitch)
+    Q_PROPERTY(int velocity MEMBER velocity)
+    Q_PROPERTY(double startTick MEMBER startTick)
+    Q_PROPERTY(double durationTick MEMBER durationTick)
+    Q_PROPERTY(bool muted MEMBER muted)
+    Q_PROPERTY(int channel MEMBER channel)
+    Q_PROPERTY(int releaseVelocity MEMBER releaseVelocity)
+public:
+    QString id;
+    int pitch = -1;
+    int velocity = 100;
+    double startTick = 0;
+    double durationTick = 1;
+    bool muted = false;
+    int channel = 0;
+    int releaseVelocity = 0;
+    bool operator==(const PianoRollNote&) const = default;
+};
+
+struct PianoRollNoteSummary {
+    Q_GADGET
+    QML_VALUE_TYPE(pianoRollNoteSummary)
+    Q_PROPERTY(int low MEMBER low)
+    Q_PROPERTY(int high MEMBER high)
+    Q_PROPERTY(double from MEMBER from)
+    Q_PROPERTY(double to MEMBER to)
+    Q_PROPERTY(QList<int> pitches MEMBER pitches)
+public:
+    int low = 48;
+    int high = 72;
+    double from = 0;
+    double to = 0;
+    QList<int> pitches;
+    bool operator==(const PianoRollNoteSummary&) const = default;
+};
+
+struct SelectionFieldState {
+    Q_GADGET
+    QML_VALUE_TYPE(selectionFieldState)
+    Q_PROPERTY(bool mixed MEMBER mixed)
+    Q_PROPERTY(int value MEMBER value)
+public:
+    bool mixed = false;
+    int value = 0;
+    bool operator==(const SelectionFieldState&) const = default;
+};
+
+struct NoteSelectionSummary {
+    Q_GADGET
+    QML_VALUE_TYPE(noteSelectionSummary)
+    Q_PROPERTY(int count MEMBER count)
+    Q_PROPERTY(SelectionFieldState channel MEMBER channel)
+    Q_PROPERTY(SelectionFieldState releaseVelocity MEMBER releaseVelocity)
+    Q_PROPERTY(int velocity MEMBER velocity)
+    Q_PROPERTY(int pitch MEMBER pitch)
+    Q_PROPERTY(double startTick MEMBER startTick)
+public:
+    int count = 0;
+    SelectionFieldState channel;
+    SelectionFieldState releaseVelocity;
+    int velocity = 100;
+    int pitch = -1;
+    double startTick = 0;
+    bool operator==(const NoteSelectionSummary&) const = default;
+};
+
 // The piano roll's view of one midi clip (web PianoRoll.tsx): its notes, its
 // window and the tempo, with tick <-> timeline-ms math. Notes are measured in
 // ticks (960 per quarter) from the clip's content start, so a trimmed window
@@ -57,7 +127,7 @@ class PianoRollController : public QObject {
     // Legacy list access remains for the step editor and the frozen Canvas oracle.
     Q_PROPERTY(QVariantList notes READ notes NOTIFY notesChanged)
     Q_PROPERTY(int noteRevision READ noteRevision NOTIFY notesChanged)
-    Q_PROPERTY(QVariantMap noteSummary READ noteSummary NOTIFY noteSummaryChanged)
+    Q_PROPERTY(PianoRollNoteSummary noteSummary READ noteSummary NOTIFY noteSummaryChanged)
     Q_PROPERTY(bool toolActive READ toolActive NOTIFY toolChanged)
     Q_PROPERTY(bool noteDragActive READ noteDragActive NOTIFY noteDragChanged)
     // The controller lanes of the clip (cc, pitch bend, pressure), as stored.
@@ -130,10 +200,11 @@ class PianoRollController : public QObject {
     Q_INVOKABLE bool setEvents(const QVariantList& notes, const QVariantList& controllers);
     Q_INVOKABLE QString newNoteId() const;
     int noteRevision() const { return m_noteRevision; }
-    QVariantMap noteSummary() const { return m_noteSummary; }
-    Q_INVOKABLE QVariantMap noteAtRow(int row) const;
-    Q_INVOKABLE QVariantMap noteById(const QString& id) const;
-    Q_INVOKABLE QVariantList selectedNotes(const QStringList& ids) const;
+    PianoRollNoteSummary noteSummary() const { return m_noteSummary; }
+    Q_INVOKABLE PianoRollNote noteAtRow(int row) const;
+    Q_INVOKABLE PianoRollNote noteById(const QString& id) const;
+    Q_INVOKABLE int expressionPointCount(const QString& id, const QString& key) const;
+    Q_INVOKABLE QString selectedNotesJson(const QStringList& ids) const;
     Q_INVOKABLE QStringList selectNotes(const QString& action, const QStringList& ids = {}, double tick = 0) const;
     Q_INVOKABLE bool patchSelection(const QVariantList& values, const QStringList& replacedIds);
     // Moves the notes `ids` by one shared tick and semitone delta as one undo entry. The delta is
@@ -144,7 +215,7 @@ class PianoRollController : public QObject {
     // The inspector values of the notes `ids`, including the tool preview, read without a note
     // conversion: {count, channel: {mixed, value}, releaseVelocity: {mixed, value}, and the
     // velocity, pitch and startTick of the earliest note}. The pitch is -1 when no note is found.
-    Q_INVOKABLE QVariantMap selectionSummary(const QStringList& ids) const;
+    Q_INVOKABLE NoteSelectionSummary selectionSummary(const QStringList& ids) const;
     Q_INVOKABLE QStringList splitNotes(const QStringList& ids, double tick);
     Q_INVOKABLE bool glueNotes(const QStringList& ids);
     Q_INVOKABLE bool finishNotes(const QString& action, const QStringList& ids);
@@ -177,8 +248,9 @@ class PianoRollController : public QObject {
     void toolChanged();
 
   private:
-    QVariantMap computeNoteSummary() const;
-    QVariantMap m_noteSummary{{"low", 48}, {"high", 72}, {"from", 0}, {"to", 0}, {"pitches", QVariantList{}}};
+    PianoRollNoteSummary computeNoteSummary() const;
+    QJsonArray selectedNotesArray(const QStringList& ids) const;
+    PianoRollNoteSummary m_noteSummary;
     mutable QSet<QPair<int, double>> m_noteOnsets;
     mutable bool m_noteOnsetsValid = false;
     QSet<QPair<int, double>> m_toolOnsets;

@@ -40,6 +40,7 @@ export const UNIFIED_COMMAND_TYPES = [
   "update_node_properties",
   "get_status",
   "set_mode",
+  "set_local_paths",
   "set_permission_mode",
   "set_open_project",
   "clear_models",
@@ -234,11 +235,7 @@ export const musicGenerationRequestSchema = z
     beat_unit: z.union([z.literal(4), z.literal(8)]),
     candidates: z.number().int().min(1).max(4),
     seed: z.number().int().optional(),
-    steps: z.number().int().min(0).optional(),
-    /** Optional language model name. The DiT is the request's `model`. */
-    lm_model: z.string().min(1).optional(),
-    /** Stored language model output. When set, the language model is skipped. */
-    audio_codes: z.string().min(1).optional(),
+    provider_options: z.record(z.string(), z.unknown()).optional(),
     request_frames: z
       .number()
       .int()
@@ -640,6 +637,7 @@ export const aceStepSetupStatusSchema = z
       .passthrough(),
     models: z
       .object({
+        present_files: z.array(z.string()),
         first_run: aceStepModelSetStatusSchema,
         add_instrument: aceStepModelSetStatusSchema,
         /** False when the host has no models directory, so no download can start. */
@@ -688,6 +686,7 @@ export const commandDataSchemas = {
   update_node_properties: looseDataSchema,
   get_status: looseDataSchema,
   set_mode: looseDataSchema,
+  set_local_paths: looseDataSchema,
   set_permission_mode: looseDataSchema,
   set_open_project: looseDataSchema,
   clear_models: looseDataSchema,

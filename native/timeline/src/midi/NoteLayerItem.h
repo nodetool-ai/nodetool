@@ -78,7 +78,7 @@ public:
     int contentBuildCount() const { return m_contentBuildCount.load(std::memory_order_relaxed); }
     int overlayBuildCount() const { return m_overlayBuildCount.load(std::memory_order_relaxed); }
     Q_INVOKABLE int hitNote(double x, double y);
-    Q_INVOKABLE QVariantMap noteNear(double x, double radius);
+    Q_INVOKABLE PianoRollNote noteNear(double x, double radius);
     Q_INVOKABLE void requestPaint();
     Q_INVOKABLE void setCurvePoints(const QVariantList& points);
     Q_INVOKABLE void setCollapsePitches(const QList<int>& pitches);

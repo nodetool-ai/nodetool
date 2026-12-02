@@ -86,7 +86,7 @@ private slots:
         QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
         auto* updates = rhi->nextResourceUpdateBatch();
         nt::RetireQueue retire;
-        const auto uploaded = source.frameAt({rhi, updates, 1, withRetireQueue ? &retire : nullptr}, 0.0);
+        const auto uploaded = source.frameAt({rhi, cb, updates, 1, withRetireQueue ? &retire : nullptr}, 0.0);
         QVERIFY(uploaded.planes[0]);
         std::weak_ptr<nt::DecodedFrame> lifetime = decoded;
         if (withRetireQueue) {

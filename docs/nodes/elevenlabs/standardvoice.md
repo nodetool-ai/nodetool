@@ -13,7 +13,7 @@ namespace: "elevenlabs"
 
 | Property | Type | Description | Default |
 |----------|------|-------------|---------|
-| voice | `enum` | Standard ElevenLabs voice to use. | `Aria` |
+| voice | `enum` | Standard ElevenLabs voice to use. | `Elara` |
 
 ## Outputs
 

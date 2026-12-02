@@ -514,7 +514,7 @@ private slots:
         jobs()->m_transport.open();
         QTRY_VERIFY(jobs()->ready());
         const auto id = jobs()->submit("c", double(barFrame(9)), double(barFrame(13)), "text2music", "warm keys", 2, -1,
-                                       "acestep-v15-turbo-Q8_0.gguf");
+                                       "acestep", "acestep-v15-turbo-Q8_0.gguf");
         QVERIFY2(!id.isEmpty(), qPrintable(jobs()->error()));
         QTRY_COMPARE(server.all("generate_media").size(), 1);
         const auto sent = server.last("generate_media");

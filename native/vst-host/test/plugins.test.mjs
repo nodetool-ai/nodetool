@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
+
+const normalizePath = value => {
+  const resolved = resolve(value);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+};
 
 const [executable, path] = process.argv.slice(2);
 test('plugin RPCs match the Electron contract and persist changes', { timeout: 30000 }, async () => {
@@ -98,7 +103,11 @@ test('plugin RPCs match the Electron contract and persist changes', { timeout: 3
     });
     await request('hello');
     assert.equal(scanFinished, false, 'scan must leave the helper message thread responsive');
-    assert.ok((await scanning).plugins.some(plugin => plugin.path === path), 'scan must return the test plugin');
+    const scanned = await scanning;
+    assert.ok(
+      scanned.plugins.some(plugin => normalizePath(plugin.path) === normalizePath(path)),
+      `scan must return the test plugin (${path}); got ${JSON.stringify(scanned.plugins.map(p => p.path))}`
+    );
     assert.equal((await request('getState')).state, changed.state, 'scan must preserve existing live instances');
     await request('closeEditor');
   } finally {

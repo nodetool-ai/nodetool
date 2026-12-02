@@ -18,7 +18,7 @@ const MODELS: Array<{ id: string; name: string }> = [
 // packages/elevenlabs-nodes/src/nodes/text-to-speech.ts: @prop model_id values: ["eleven_v3", …]
 ```
 
-1. To add a voice, add one entry to `VOICE_ID_MAP` in both `elevenlabs-base.ts` and `elevenlabs-provider.ts`.
+1. To add a voice, add one entry to `ELEVENLABS_VOICE_ID_MAP` in `packages/runtime/src/providers/elevenlabs-voices.ts`.
 2. To add a node, create `packages/elevenlabs-nodes/src/nodes/<name>.ts`, export a `readonly NodeClass[]`, and add it to `src/index.ts`.
 3. Run `npm run build:packages` (required, this package loads from `dist/`), then `npm run test:affected`, `npm run typecheck`, and `npm run lint`.
 
@@ -50,12 +50,9 @@ The two lists are independent and not identical. The node's `model_id` enum also
 
 ### Voices
 
-Voices are also static. The canonical map lives in two files that mirror each other:
+Voices are also static. The map lives in `packages/runtime/src/providers/elevenlabs-voices.ts`, which `@nodetool-ai/runtime` exports. The provider lists its names in `getAvailableTTSModels()`, and `packages/elevenlabs-nodes/src/elevenlabs-base.ts` re-exports it as `VOICE_ID_MAP` and `VOICE_NAMES` for the `StandardVoice` node enum.
 
-- `packages/elevenlabs-nodes/src/elevenlabs-base.ts`: voice ID resolution and the `StandardVoice` node enum.
-- `packages/runtime/src/providers/elevenlabs-provider.ts`: voices in the unified TTS picker.
-
-`VOICE_ID_MAP` maps display name to voice id. `VOICE_NAMES = Object.keys(VOICE_ID_MAP)` is passed to `StandardVoiceNode`'s enum values and to `getAvailableTTSModels()` voice lists. The `TextToSpeech` node's `voice_id` prop is a plain string that defaults to the Aria id, so it accepts any ElevenLabs voice id. The provider resolves a voice name through the map and passes an unknown value through as an id.
+The map holds the voices ElevenLabs suggests as [replacements for its Default voices](https://elevenlabs.io/docs/help-center/product/voices/my-voices/what-are-default-voices), which it retires on December 31, 2026. `resolveElevenLabsVoiceId` turns a voice name into its id, maps a retired Default voice name or id (`Aria`, `9BWtsMINqrJLrRacOk9x`) to its replacement, and passes any other value through as an id. Saved graphs keep working because the provider and the realtime node resolve every voice id this way. The `TextToSpeech` node's `voice_id` prop is a plain string that defaults to the Elara id, so it accepts any ElevenLabs voice id.
 
 ### Nodes
 
@@ -99,16 +96,16 @@ Repeat for `realtime-tts.ts` if the model supports streaming.
 
 ### Add a voice
 
-Add the same entry to `VOICE_ID_MAP` in `packages/elevenlabs-nodes/src/elevenlabs-base.ts` and in `packages/runtime/src/providers/elevenlabs-provider.ts`:
+Add an entry to `ELEVENLABS_VOICE_ID_MAP` in `packages/runtime/src/providers/elevenlabs-voices.ts`:
 
 ```ts
-const VOICE_ID_MAP: Record<string, string> = {
+export const ELEVENLABS_VOICE_ID_MAP: Readonly<Record<string, string>> = {
   // existing entries …
-  Matilda: "XrExE9yKIg1WjnnlVkGX",  // new
+  NewVoice: "<voice id from the ElevenLabs Voice Library>"
 };
 ```
 
-`VOICE_NAMES` derives from `Object.keys(VOICE_ID_MAP)` in both files, so no other change is needed.
+`ELEVENLABS_VOICE_NAMES` and the node package's `VOICE_NAMES` derive from it, so no other change is needed. Offer only voices ElevenLabs keeps available, such as its Infinity voices. Never add a Default voice.
 
 ### Add a node
 
@@ -119,7 +116,7 @@ Nodes do not call the ElevenLabs API directly. They call `callElevenLabs(context
 ```ts
 import { BaseNode, isRecord, prop } from "@nodetool-ai/node-sdk";
 import type { NodeClass } from "@nodetool-ai/node-sdk";
-import { callElevenLabs, VOICE_ID_MAP } from "../elevenlabs-base.js";
+import { callElevenLabs, DEFAULT_VOICE_ID } from "../elevenlabs-base.js";
 
 export class QuickVoiceNode extends BaseNode {
   static readonly nodeType = "elevenlabs.QuickVoice";
@@ -140,7 +137,7 @@ export class QuickVoiceNode extends BaseNode {
       capability: "text_to_speech",
       model: "eleven_flash_v2_5",
       route: "text-to-speech",
-      input: { voice_id: VOICE_ID_MAP.Aria, text },
+      input: { voice_id: DEFAULT_VOICE_ID, text },
       nodeId: this.__node_id
     });
     const audio = isRecord(output) ? output.data : undefined;

@@ -721,8 +721,8 @@ private slots:
         QCOMPARE(bar->markers().size(), 1);
         // The flags read the typed markers, so the edit converted no marker list.
         QCOMPARE(bar->timeline(), &model);
-        QCOMPARE(bar->marker(0).value("id").toString(), QStringLiteral("m1"));
-        QCOMPARE(bar->marker(0).value("timeMs").toDouble(), 4000.0);
+        QCOMPARE(bar->marker(0).id, QStringLiteral("m1"));
+        QCOMPARE(bar->marker(0).timeMs, 4000.0);
         clock.seek(0);
         const QPointF flag(bar->xForTime(4000), 3);
         QCOMPARE(bar->markerAt(flag.x(), flag.y()), 0);

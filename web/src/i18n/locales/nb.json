@@ -5663,6 +5663,13 @@
           "applyQuantize": "Påfør kvantisering",
           "velocity": "Hastighet ×",
           "applyVelocity": "Påfør hastighet",
+          "regionTranspose": "Regiontransponering",
+          "regionVelocity": "Region-anslagsforskyvning",
+          "regionQuantize": "Regionkvantisering",
+          "regionQuantizeGrid": "Regionkvantiseringsrutenett",
+          "regionStrength": "Regionkvantiseringsstyrke",
+          "regionOff": "Av",
+          "regionHelp": "Regionparametere endrer det som spilles av og eksporteres. De lagrede notene forblir som skrevet. Knappene nedenfor skriver om notene.",
           "velocityHelp": "Hastighetene er klemt til 1–127, så en stor faktor flater ut delen i stedet for å gjøre den høyere – still inn sporforsterkningen for nivå."
         },
         "model3d": {
@@ -17007,11 +17014,38 @@
         "chord": "Akkordspor"
       }
     },
+    "rangeMenu": {
+      "cut": "Klipp ut seksjon",
+      "copy": "Kopier seksjon",
+      "paste": "Lim inn seksjon ved spillehodet",
+      "delete": "Slett seksjon",
+      "insertSilence": "Sett inn stillhet",
+      "duplicate": "Dupliser seksjon",
+      "clear": "Tøm område",
+      "overlay": "Valgt område på tvers av alle spor",
+      "splitAtEdges": "Del klipp ved områdekantene",
+      "setLocators": "Sett inn- og utpunkter til området"
+    },
     "clipMenu": {
+      "insertSilence": "Sett inn stillhet før utvalget",
+      "deleteSection": "Slett seksjon på tvers av spor",
+      "duplicateSection": "Dupliser seksjon på tvers av spor",
       "splitAtPlayhead": "Splitt ved spillehodet",
       "editNotes": "Rediger notater",
       "editVideo": "Rediger video...",
       "duplicate": "Duplikat",
+      "splitKeepNotes": "Del, fortsett kryssende noter",
+      "repeat": "Gjenta…",
+      "repeatTitle": "Gjenta klipp",
+      "repeatConfirm": "Gjenta",
+      "renameConfirm": "Gi nytt navn",
+      "copies": "Kopier",
+      "rename": "Gi nytt navn…",
+      "renameTitle": "Gi klippet nytt navn",
+      "name": "Navn",
+      "color": "Farge…",
+      "colorTitle": "Klippfarge",
+      "noColor": "Ingen farge",
       "removeTransition": "Fjern overgangen",
       "crossFadeIn": "Cross-fade inn",
       "removeFades": "Fjern fades",
@@ -17969,7 +18003,9 @@
       "markerAt": "{{label}} ved {{time}}",
       "deleteMarker": "Slett markør {{label}}",
       "barsHint": "Linjer for stolper – klikk eller dra for å angi spillehode",
-      "timeHint": "Tidslinjal – klikk eller dra for å angi spillehode"
+      "timeHint": "Tidslinjal – klikk eller dra for å angi spillehode",
+      "rangeStart": "Områdestart",
+      "rangeEnd": "Områdeslutt"
     },
     "clip": {
       "fallbackName": "Klipp {{id}}",
@@ -18122,6 +18158,9 @@
         "chordsHint": "HVER AKKORD SETTER SKALAEN · GAPPER BRUK HJEM"
       },
       "chordRows": {
+        "showNumerals": "Vis som romertall",
+        "preview": "Forhåndsvis",
+        "tabHint": "Tab: neste akkord, Shift+Tab: forrige",
         "signature": "Taktart",
         "chord": "Akkord",
         "menu": "Akkordhandlinger",
@@ -20944,6 +20983,7 @@
     "convertToMidi": "Convert to MIDI Region",
     "separateRows": "Separate Rows to Tracks",
     "patternNotice": "This is a pattern region. Edit it in the Step Sequencer, or convert it to a MIDI region to edit notes here.",
+    "readOnlyNotes": "Mønsternoter, skrivebeskyttet",
     "emptyRows": "No rows yet. Click + to add a row.",
     "learnAdd": "Learn (Add)",
     "learnAssign": "Learn (Assign)",
@@ -21071,7 +21111,9 @@
         "wander": "Row Playback: Wander",
         "shuffle": "Row Playback: Shuffle",
         "random": "Row Playback: Random"
-      }
+      },
+      "extendUp": "Utvid utvalg opp",
+      "extendDown": "Utvid utvalg ned"
     },
     "menu": {
       "edit": "Edit",
@@ -21084,7 +21126,9 @@
       "grid": "Step grid",
       "step": "Step {{step}}, {{state}}",
       "on": "on",
-      "off": "off"
+      "off": "off",
+      "strip": "{{row}}, {{mode}}, på trinn {{steps}}",
+      "stripEmpty": "{{row}}, {{mode}}, ingen trinn på"
     },
     "row": {
       "addSubrow": "Add Subrow",
@@ -21102,6 +21146,10 @@
       "clear": "Clear",
       "subrowMode": "Subrow edit mode",
       "rename": "Row name",
+      "more": "Radhandlinger",
+      "delete": "Slett rad",
+      "renameTitle": "Gi raden nytt navn",
+      "subrowMore": "Underradhandlinger",
       "assign": "Row assignment",
       "color": "Row Color",
       "colorDefault": "Default Color",
@@ -21125,9 +21173,12 @@
       "decrement": "Decrement current mode values",
       "increment": "Increment current mode values",
       "patternName": "Pattern name",
+      "renamePattern": "Gi mønsteret nytt navn",
       "page": "Page {{page}}",
       "length": "Pattern length",
       "steps": "{{n}} Steps",
+      "stepRuler": "Trinnummer",
+      "stepWidth": "Trinnbredde",
       "lengthBased": "{{n}} Based"
     },
     "addRow": {
@@ -21139,6 +21190,27 @@
       "pitchBend": "Pitch Bend",
       "channelPressure": "Channel Pressure",
       "learnAssign": "Learn (Assign)",
+      "emptyTitle": "Ingen rader ennå",
+      "emptyDescription": "Legg til en rad for en tromme, en note eller en kontroller, og klikk deretter på trinnene for å slå dem på.",
+      "automationCc": "{{name}} (CC {{cc}})",
+      "pad": "Pad {{n}}",
+      "cc": {
+        "1": "Modulasjon",
+        "7": "Volum",
+        "10": "Panorering",
+        "11": "Uttrykk",
+        "64": "Sustain",
+        "74": "Lysstyrke"
+      },
+      "degree": {
+        "root": "Grunntone",
+        "2nd": "2.",
+        "3rd": "3.",
+        "4th": "4.",
+        "5th": "5.",
+        "6th": "6.",
+        "7th": "7."
+      },
       "melodic": "Melodic",
       "controllers": "MIDI Controllers",
       "ccNumber": "CC {{cc}}",
@@ -21230,6 +21302,8 @@
       "minor": "minor",
       "mixed": "Mixed"
     },
+    "editFailed": "Redigering av trinnsekvenser mislyktes",
+    "midiUnavailable": "MIDI-inngang er ikke tilgjengelig: {{reason}}",
     "pageMenu": {
       "cut": "Cut Page",
       "copy": "Copy Page",

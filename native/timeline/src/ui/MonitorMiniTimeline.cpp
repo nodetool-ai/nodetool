@@ -133,13 +133,16 @@ void MonitorMiniTimeline::setFlags(std::vector<Flag> flags) {
 QVariantList MonitorMiniTimeline::markers() const {
     if (!m_timeline) { return m_markers; }
     QVariantList out;
-    for (int i = 0; i < static_cast<int>(m_flags.size()); ++i) { out.append(marker(i)); }
+    out.reserve(static_cast<qsizetype>(m_flags.size()));
+    for (const auto& flag : m_flags) {
+        out.append(QVariantMap{{QStringLiteral("id"), flag.id}, {QStringLiteral("timeMs"), flag.timeMs}, {QStringLiteral("color"), flag.color}});
+    }
     return out;
 }
-QVariantMap MonitorMiniTimeline::marker(int index) const {
+MiniTimelineMarker MonitorMiniTimeline::marker(int index) const {
     if (index < 0 || index >= static_cast<int>(m_flags.size())) { return {}; }
     const auto& flag = m_flags[static_cast<std::size_t>(index)];
-    return {{QStringLiteral("id"), flag.id}, {QStringLiteral("timeMs"), flag.timeMs}, {QStringLiteral("color"), flag.color}};
+    return {flag.id, flag.timeMs, flag.color};
 }
 void MonitorMiniTimeline::setUiScale(double v) { if (v > 0 && assign(m_scale, v)) { changedBackdrop(); } }
 void MonitorMiniTimeline::setTickColor(const QColor& c) { if (assign(m_tick, c)) { changedBackdrop(); } }

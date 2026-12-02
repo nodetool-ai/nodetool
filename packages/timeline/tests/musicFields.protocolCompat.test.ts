@@ -12,6 +12,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  musicGenerationRecord,
   timelineDocument,
   timelineSequenceResponse,
   type TimelineSequenceResponse
@@ -51,6 +52,16 @@ describe("music fields through the protocol schema", () => {
     expect(records.map((r) => r?.task)).toEqual(["text2music", "repaint"]);
     expect(records[1]?.splice?.crossfadeFrames).toBe(960);
     expect(records[0]?.alignment?.corrected).toBe(true);
+  });
+
+  it("requires the provider, model and seed and preserves provider facts", () => {
+    const record = fixture.clips[0]!.versions[0]!.musicGeneration!;
+    const parsed = musicGenerationRecord.parse(record);
+    expect(parsed.providerOptions).toMatchObject({ steps: 8 });
+    expect(parsed.providerData?.audio_codes).toEqual(expect.any(String));
+    for (const field of ["provider", "model", "seed"] as const) {
+      expect(musicGenerationRecord.safeParse({ ...record, [field]: undefined }).success).toBe(false);
+    }
   });
 
   it("saves through timelineDocument with nothing stripped", () => {

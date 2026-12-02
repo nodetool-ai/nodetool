@@ -30,7 +30,7 @@ const QString kSequence = QStringLiteral("99999999999900000000000000000009");
 QString hex(int n) { return QStringLiteral("%1").arg(n, 32, 16, QLatin1Char('0')); }
 
 QJsonObject record(const QString& context = {}, const QString& spliceParent = {}) {
-    QJsonObject r{{"task", spliceParent.isEmpty() ? "text2music" : "repaint"}, {"backend", "acestep.cpp@07abf07"}, {"steps", 8},
+    QJsonObject r{{"task", spliceParent.isEmpty() ? "text2music" : "repaint"}, {"backend", "acestep.cpp@07abf07"}, {"provider", "acestep"}, {"model", "turbo"},
                   {"bpm", 120}, {"beatsPerBar", 4}, {"beatUnit", 4}, {"seed", 1}, {"candidateIndex", 0}, {"segmentIndex", 0},
                   {"targetStartFrame", 0}, {"targetEndFrame", 96000}, {"requestFrames", 480000}};
     if (!context.isEmpty()) r.insert("contextAssetId", context);

@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/cli-timeline",
-  "version": "0.8.19",
+  "version": "0.8.20",
   "description": "Independent timeline command feature for NodeTool",
   "type": "module",
   "engines": {
