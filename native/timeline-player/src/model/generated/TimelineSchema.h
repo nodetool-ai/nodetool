@@ -4089,16 +4089,16 @@ struct MusicGenerationRecordAlignment {
 struct MusicGenerationRecord {
     MusicTask task{};
     QString backend{};
-    std::optional<QString> lmModel{};
-    int64_t steps{};
-    std::optional<QString> instruction{};
+    QString provider{};
+    QString model{};
+    std::optional<QJsonValue> providerOptions{};
+    std::optional<QJsonValue> providerData{};
     std::optional<MusicRole> trackRole{};
     double bpm{};
     std::optional<Box<MusicKey>> key{};
     int64_t beatsPerBar{};
     int64_t beatUnit{};
     int64_t seed{};
-    std::optional<QString> audioCodes{};
     int64_t candidateIndex{};
     int64_t segmentIndex{};
     int64_t targetStartFrame{};
@@ -4111,10 +4111,10 @@ struct MusicGenerationRecord {
     std::optional<Box<MusicGenerationRecordAlignment>> alignment{};
     std::optional<double> gainDb{};
     QJsonObject extras;
-    std::bitset<12> omittedFields_{};
+    std::bitset<13> omittedFields_{};
 
     // One enumerator for each non-optional field: its bit in `omittedFields_`.
-    enum class Field : std::size_t { Task = 0, Backend = 1, Steps = 2, Bpm = 3, BeatsPerBar = 4, BeatUnit = 5, Seed = 6, CandidateIndex = 7, SegmentIndex = 8, TargetStartFrame = 9, TargetEndFrame = 10, RequestFrames = 11 };
+    enum class Field : std::size_t { Task = 0, Backend = 1, Provider = 2, Model = 3, Bpm = 4, BeatsPerBar = 5, BeatUnit = 6, Seed = 7, CandidateIndex = 8, SegmentIndex = 9, TargetStartFrame = 10, TargetEndFrame = 11, RequestFrames = 12 };
     // True when the input had the key or C++ code set the field, so `toJson` writes it.
     bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
     void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
@@ -4122,7 +4122,8 @@ struct MusicGenerationRecord {
     bool operator==(const MusicGenerationRecord&) const = default;
     MusicGenerationRecord withTask(MusicTask value) const { MusicGenerationRecord copy = *this; copy.task = std::move(value); copy.setOmitted(Field::Task, false); dropExtrasKey(copy.extras, QStringLiteral("task")); return copy; }
     MusicGenerationRecord withBackend(QString value) const { MusicGenerationRecord copy = *this; copy.backend = std::move(value); copy.setOmitted(Field::Backend, false); dropExtrasKey(copy.extras, QStringLiteral("backend")); return copy; }
-    MusicGenerationRecord withSteps(int64_t value) const { MusicGenerationRecord copy = *this; copy.steps = std::move(value); copy.setOmitted(Field::Steps, false); dropExtrasKey(copy.extras, QStringLiteral("steps")); return copy; }
+    MusicGenerationRecord withProvider(QString value) const { MusicGenerationRecord copy = *this; copy.provider = std::move(value); copy.setOmitted(Field::Provider, false); dropExtrasKey(copy.extras, QStringLiteral("provider")); return copy; }
+    MusicGenerationRecord withModel(QString value) const { MusicGenerationRecord copy = *this; copy.model = std::move(value); copy.setOmitted(Field::Model, false); dropExtrasKey(copy.extras, QStringLiteral("model")); return copy; }
     MusicGenerationRecord withBpm(double value) const { MusicGenerationRecord copy = *this; copy.bpm = std::move(value); copy.setOmitted(Field::Bpm, false); dropExtrasKey(copy.extras, QStringLiteral("bpm")); return copy; }
     MusicGenerationRecord withBeatsPerBar(int64_t value) const { MusicGenerationRecord copy = *this; copy.beatsPerBar = std::move(value); copy.setOmitted(Field::BeatsPerBar, false); dropExtrasKey(copy.extras, QStringLiteral("beatsPerBar")); return copy; }
     MusicGenerationRecord withBeatUnit(int64_t value) const { MusicGenerationRecord copy = *this; copy.beatUnit = std::move(value); copy.setOmitted(Field::BeatUnit, false); dropExtrasKey(copy.extras, QStringLiteral("beatUnit")); return copy; }
@@ -4138,15 +4139,13 @@ struct MusicGenerationRecord {
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     QString taskOr(const QString& fallback_ = {}) const { return has(Field::Task) ? QString(toJsonString(task)) : extras.value(QLatin1StringView("task")).toString(fallback_); }
     QString backendOr(const QString& fallback_ = {}) const { return has(Field::Backend) ? QString(backend) : extras.value(QLatin1StringView("backend")).toString(fallback_); }
-    QString lmModelOr(const QString& fallback_ = {}) const { return lmModel.has_value() ? QString(*lmModel) : extras.value(QLatin1StringView("lmModel")).toString(fallback_); }
-    int64_t stepsOr(int64_t fallback_ = 0) const { return has(Field::Steps) ? int64_t(steps) : static_cast<int64_t>(extras.value(QLatin1StringView("steps")).toInteger(fallback_)); }
-    QString instructionOr(const QString& fallback_ = {}) const { return instruction.has_value() ? QString(*instruction) : extras.value(QLatin1StringView("instruction")).toString(fallback_); }
+    QString providerOr(const QString& fallback_ = {}) const { return has(Field::Provider) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString modelOr(const QString& fallback_ = {}) const { return has(Field::Model) ? QString(model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
     QString trackRoleOr(const QString& fallback_ = {}) const { return trackRole.has_value() ? QString(toJsonString(*trackRole)) : extras.value(QLatin1StringView("trackRole")).toString(fallback_); }
     double bpmOr(double fallback_ = 0) const { return has(Field::Bpm) ? double(bpm) : extras.value(QLatin1StringView("bpm")).toDouble(fallback_); }
     int64_t beatsPerBarOr(int64_t fallback_ = 0) const { return has(Field::BeatsPerBar) ? int64_t(beatsPerBar) : static_cast<int64_t>(extras.value(QLatin1StringView("beatsPerBar")).toInteger(fallback_)); }
     int64_t beatUnitOr(int64_t fallback_ = 0) const { return has(Field::BeatUnit) ? int64_t(beatUnit) : static_cast<int64_t>(extras.value(QLatin1StringView("beatUnit")).toInteger(fallback_)); }
     int64_t seedOr(int64_t fallback_ = 0) const { return has(Field::Seed) ? int64_t(seed) : static_cast<int64_t>(extras.value(QLatin1StringView("seed")).toInteger(fallback_)); }
-    QString audioCodesOr(const QString& fallback_ = {}) const { return audioCodes.has_value() ? QString(*audioCodes) : extras.value(QLatin1StringView("audioCodes")).toString(fallback_); }
     int64_t candidateIndexOr(int64_t fallback_ = 0) const { return has(Field::CandidateIndex) ? int64_t(candidateIndex) : static_cast<int64_t>(extras.value(QLatin1StringView("candidateIndex")).toInteger(fallback_)); }
     int64_t segmentIndexOr(int64_t fallback_ = 0) const { return has(Field::SegmentIndex) ? int64_t(segmentIndex) : static_cast<int64_t>(extras.value(QLatin1StringView("segmentIndex")).toInteger(fallback_)); }
     int64_t targetStartFrameOr(int64_t fallback_ = 0) const { return has(Field::TargetStartFrame) ? int64_t(targetStartFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("targetStartFrame")).toInteger(fallback_)); }

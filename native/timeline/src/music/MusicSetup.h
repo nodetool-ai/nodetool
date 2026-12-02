@@ -77,6 +77,7 @@ public:
 
     QString state() const { return m_state; }
     bool ready() const { return m_state == u"ready" || m_state == u"remote"; }
+    Q_INVOKABLE bool modelPresent(const QString& file) const;
     bool addInstrumentReady() const;
     bool remote() const { return m_state == u"remote"; }
     bool binaryInstalled() const;

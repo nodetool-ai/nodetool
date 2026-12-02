@@ -1,6 +1,6 @@
 /**
  * The music mode path of `generate_media` (MUSIC-MODE.md sections 10 and 11):
- * a scripted `music_task` provider returns synthetic WAV candidates, and the
+ * a scripted music provider returns synthetic WAV candidates, and the
  * test reads back the stored take assets, the RPC response and the generation
  * row that `lookup_generations` recovers from.
  */
@@ -11,8 +11,9 @@ import { Asset, initTestDb, Prediction } from "@nodetool-ai/models";
 import type { MusicGenerationRecord } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import {
   BaseProvider,
-  type MusicTaskParams,
-  type MusicTaskResult,
+  type MusicModel,
+  type TextToMusicParams,
+  type EncodedAudioResult,
   type ProviderCapability,
   type ProviderId
 } from "@nodetool-ai/runtime";
@@ -93,25 +94,33 @@ class MockWebSocket implements WebSocketConnection {
   }
 }
 
-type Script = (params: MusicTaskParams) => Promise<MusicTaskResult>;
+type Call = Parameters<BaseProvider["musicInpaint"]>[1] & {
+  sourceAudio?: Uint8Array;
+  durationSeconds?: number | null;
+};
+type Script = (params: Call, index: number) => Promise<EncodedAudioResult>;
 
-/** A `music_task` provider that answers from a script and records each call. */
 class ScriptedMusicProvider extends BaseProvider {
-  readonly calls: MusicTaskParams[] = [];
-  textToMusicCalls = 0;
+  readonly calls: Call[] = [];
   constructor(private readonly script: Script) {
     super("acestep" as ProviderId);
   }
   protected override declaredCapabilities(): readonly ProviderCapability[] {
-    return ["music_task", "text_to_music"];
+    return ["music_inpaint", "text_to_music"];
   }
-  override async musicTask(params: MusicTaskParams): Promise<MusicTaskResult> {
+  override async getAvailableMusicModels(): Promise<MusicModel[]> {
+    return ["acestep-v15-turbo", "acestep-v15-base", "other-model"].map(id => ({
+      id, name: id, provider: "acestep", supportedTasks: ["text_to_music", "music_inpaint"],
+      inpaintModes: ["replace", "layer"]
+    }));
+  }
+  override async textToMusic(params: TextToMusicParams): Promise<EncodedAudioResult> {
     this.calls.push(params);
-    return this.script(params);
+    return this.script(params, this.calls.length - 1);
   }
-  override async textToMusic(): Promise<{ data: Uint8Array; mimeType: string }> {
-    this.textToMusicCalls += 1;
-    return { data: new Uint8Array([1, 2, 3]), mimeType: "audio/mpeg" };
+  override async musicInpaint(sourceAudio: Uint8Array, params: Call): Promise<EncodedAudioResult> {
+    this.calls.push({ ...params, sourceAudio });
+    return this.script(params, this.calls.length - 1);
   }
   async generateMessage(): Promise<never> {
     throw new Error("not a chat provider");
@@ -268,7 +277,7 @@ describe("music generation: text2music (MM3 exit 2 shape)", () => {
     beat_unit: 4,
     candidates: 2,
     seed: 42,
-    steps: 8,
+    provider_options: { steps: 8 },
     request_frames: requestFrames,
     beat_phase_frames: 0,
     segments,
@@ -277,16 +286,12 @@ describe("music generation: text2music (MM3 exit 2 shape)", () => {
   };
 
   function provider(): ScriptedMusicProvider {
-    return new ScriptedMusicProvider(async (params) => {
+    return new ScriptedMusicProvider(async (params, index) => {
       params.onRunning?.();
       return {
-        candidates: candidates.map((samples, index) => ({
-          audio: wav(samples),
-          seed: 42 + index,
-          audioCodes: `codes-${index}`
-        })),
-        backend: "acestep.cpp@07abf07",
-        timing: { queueMs: 5, lmMs: 1200, synthMs: 3400 }
+        data: wav(candidates[index]!), mimeType: "audio/wav", seed: 42 + index,
+        providerData: { audio_codes: `codes-${index}` },
+        backend: "acestep.cpp@07abf07"
       };
     });
   }
@@ -311,21 +316,20 @@ describe("music generation: text2music (MM3 exit 2 shape)", () => {
       [0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [1, 2]
     ]);
     expect(result.music_takes.map((take) => take.asset_id)).toEqual(result.asset_ids);
-    expect(result.timing).toEqual({ queue_ms: 5, lm_ms: 1200, synth_ms: 3400 });
+    expect(result.timing).toEqual({ queue_ms: expect.any(Number), run_ms: expect.any(Number) });
 
     const call = scripted.calls[0]!;
     expect(call).toMatchObject({
-      task: "text2music",
-      model: "acestep-v15-turbo",
-      caption: "warm analog synth bass groove",
+      model: { id: "acestep-v15-turbo", provider: "acestep" },
+      prompt: "warm analog synth bass groove",
       bpm: 120,
       key: "A minor",
       timeSignature: 4,
-      durationSec: requestFrames / RATE,
-      candidates: 2,
+      durationSeconds: requestFrames / RATE,
       seed: 42,
-      steps: 8
+      providerOptions: { steps: 8 }
     });
+    expect(scripted.calls.map(params => params.seed)).toEqual([42, 43]);
     expect(call.signal).toBeInstanceOf(AbortSignal);
     expect(call.sourceAudio).toBeUndefined();
 
@@ -337,13 +341,13 @@ describe("music generation: text2music (MM3 exit 2 shape)", () => {
       expect(record).toMatchObject({
         task: "text2music",
         backend: "acestep.cpp@07abf07",
-        steps: 8,
+        provider: "acestep", model: "acestep-v15-turbo", providerOptions: { steps: 8 },
         bpm: 120,
         key: { tonic: "A", mode: "minor" },
         beatsPerBar: 4,
         beatUnit: 4,
         seed: 42 + take.candidate,
-        audioCodes: `codes-${take.candidate}`,
+        providerData: { audio_codes: `codes-${take.candidate}` },
         candidateIndex: take.candidate,
         segmentIndex: take.segment,
         // Every segment is a take for the same clip: the first segment's
@@ -416,9 +420,7 @@ describe("music generation: text2music (MM3 exit 2 shape)", () => {
     // A replay of segment 2 renders the window again and cuts that segment only.
     const replay = { ...music, candidates: 1, segments: [{ ...segments[2]!, index: 2 }] };
     const scripted = new ScriptedMusicProvider(async () => ({
-      candidates: [{ audio: wav(candidates[0]!), seed: 42, audioCodes: "codes-0" }],
-      backend: "acestep.cpp@07abf07",
-      timing: { queueMs: 0, lmMs: 0, synthMs: 0 }
+      data: wav(candidates[0]!), mimeType: "audio/wav"
     }));
     const reply = await rpc(scripted, "generate_media", "music-replay", {
       mode: "music",
@@ -435,6 +437,7 @@ describe("music generation: text2music (MM3 exit 2 shape)", () => {
     const take = result.music_takes[0]!;
     expect(take.segment).toBe(2);
     expect(take.record).toMatchObject({
+      seed: 42, backend: "acestep",
       segmentIndex: 2,
       targetStartFrame: windowStart,
       targetEndFrame: windowStart + 2 * BAR
@@ -447,10 +450,9 @@ describe("music generation: text2music (MM3 exit 2 shape)", () => {
   it("fails when a segment reaches past the decoded audio, and keeps no take (item 2)", async () => {
     // The backend rounded the window down: the last segment's tail is missing.
     const short = clickTrack(6 * BAR - 1920, 1440, 0.5);
-    const scripted = new ScriptedMusicProvider(async () => ({
-      candidates: [{ audio: wav(candidates[0]!), seed: 1 }, { audio: wav(short), seed: 2 }],
-      backend: "acestep.cpp@07abf07",
-      timing: { queueMs: 0, lmMs: 0, synthMs: 0 }
+    const scripted = new ScriptedMusicProvider(async (_params, index) => ({
+      data: wav(index === 0 ? candidates[0]! : short), mimeType: "audio/wav",
+      backend: "acestep.cpp@07abf07"
     }));
     const reply = await rpc(scripted, "generate_media", "music-short", {
       mode: "music",
@@ -473,9 +475,8 @@ describe("music generation: text2music (MM3 exit 2 shape)", () => {
     const exact = clickTrack(6 * BAR, 1440, 0.5);
     const scripted = (): ScriptedMusicProvider =>
       new ScriptedMusicProvider(async () => ({
-        candidates: [{ audio: wav(exact), seed: 1 }],
-        backend: "acestep.cpp@07abf07",
-        timing: { queueMs: 0, lmMs: 0, synthMs: 0 }
+        data: wav(exact), mimeType: "audio/wav", seed: 1,
+        backend: "acestep.cpp@07abf07"
       }));
     const aligned = await rpc(scripted(), "generate_media", "music-shifted", {
       mode: "music",
@@ -496,13 +497,9 @@ describe("music generation: text2music (MM3 exit 2 shape)", () => {
   });
 
   it("deletes the takes it stored when a later candidate fails (item 8)", async () => {
-    const scripted = new ScriptedMusicProvider(async () => ({
-      candidates: [
-        { audio: wav(candidates[0]!), seed: 1 },
-        { audio: new Uint8Array([1, 2, 3, 4]), seed: 2 }
-      ],
-      backend: "acestep.cpp@07abf07",
-      timing: { queueMs: 0, lmMs: 0, synthMs: 0 }
+    const scripted = new ScriptedMusicProvider(async (_params, index) => ({
+      data: index === 0 ? wav(candidates[0]!) : new Uint8Array([1, 2, 3, 4]), mimeType: "audio/wav",
+      backend: "acestep.cpp@07abf07"
     }));
     const reply = await rpc(scripted, "generate_media", "music-broken", {
       mode: "music",
@@ -527,6 +524,8 @@ describe("music generation: text2music (MM3 exit 2 shape)", () => {
       return row?.parameters?.music_status;
     };
     const scripted = new ScriptedMusicProvider(async (params) => {
+      // A provider with its own queue says so before its first await.
+      params.onQueued?.();
       seen.push(await readStatus());
       params.onRunning?.();
       for (let attempt = 0; attempt < 50 && (await readStatus()) !== "running"; attempt += 1) {
@@ -534,9 +533,8 @@ describe("music generation: text2music (MM3 exit 2 shape)", () => {
       }
       seen.push(await readStatus());
       return {
-        candidates: [{ audio: wav(candidates[0]!), seed: 1 }],
-        backend: "acestep.cpp@07abf07",
-        timing: { queueMs: 0, lmMs: 0, synthMs: 0 }
+        data: wav(candidates[0]!), mimeType: "audio/wav", seed: 1,
+        backend: "acestep.cpp@07abf07"
       };
     });
     const reply = await rpc(scripted, "generate_media", "music-status", {
@@ -548,6 +546,38 @@ describe("music generation: text2music (MM3 exit 2 shape)", () => {
     });
     expect(reply.error).toBeUndefined();
     expect(seen).toEqual(["queued", "running"]);
+  });
+
+  it("reports running from the call on for a provider without its own queue", async () => {
+    const readStatus = async (): Promise<unknown> => {
+      const [row] = await Prediction.byRequestIds(USER, ["music-no-queue"]);
+      return row?.parameters?.music_status;
+    };
+    let seen: unknown;
+    const scripted = new ScriptedMusicProvider(async () => {
+      for (let attempt = 0; attempt < 50 && (await readStatus()) !== "running"; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      seen = await readStatus();
+      return { data: wav(candidates[0]!), mimeType: "audio/wav" };
+    });
+    const reply = await rpc(scripted, "generate_media", "music-no-queue", {
+      mode: "music",
+      provider: "other",
+      model: "other-model",
+      prompt: "pads",
+      music: { ...music, seed: undefined, candidates: 1 }
+    });
+    expect(reply.error).toBeUndefined();
+    expect(seen).toBe("running");
+    expect(reply.result).toMatchObject({
+      timing: { queue_ms: 0 },
+      music_takes: expect.arrayContaining([
+        expect.objectContaining({ record: expect.objectContaining({
+          provider: "other", model: "other-model", backend: "other", seed: -1
+        }) })
+      ])
+    });
   });
 });
 
@@ -564,10 +594,9 @@ describe("music generation: repaint (MM5 exit 2 shape)", () => {
     const contextBytes = wav(noise(requestFrames, 17));
     const contextId = await seedAsset(contextBytes, "context.wav");
     const candidates = [noise(requestFrames, 23), noise(requestFrames, 29)];
-    const scripted = new ScriptedMusicProvider(async () => ({
-      candidates: candidates.map((samples, index) => ({ audio: wav(samples), seed: 7 + index })),
-      backend: "acestep.cpp@07abf07",
-      timing: { queueMs: 0, lmMs: 0, synthMs: 900 }
+    const scripted = new ScriptedMusicProvider(async (_params, index) => ({
+      data: wav(candidates[index]!), seed: 7 + index, mimeType: "audio/wav",
+      backend: "acestep.cpp@07abf07"
     }));
     const reply = await rpc(scripted, "generate_media", requestId, {
       mode: "music",
@@ -598,12 +627,12 @@ describe("music generation: repaint (MM5 exit 2 shape)", () => {
     );
     expect(reply.error).toBeUndefined();
     const call = scripted.calls[0]!;
-    expect(call.task).toBe("repaint");
+    expect(call.mode).toBe("replace");
     // The context bytes reach the provider unchanged.
     expect(Buffer.compare(Buffer.from(call.sourceAudio!), Buffer.from(contextBytes))).toBe(0);
-    expect(call.regionStartSec).toBe(2);
-    expect(call.regionEndSec).toBe(6);
-    expect(call.durationSec).toBe(12);
+    expect(call.startSeconds).toBe(2);
+    expect(call.endSeconds).toBe(6);
+    expect(call).not.toHaveProperty("seed");
 
     const result = reply.result as {
       asset_ids: string[];
@@ -665,9 +694,8 @@ describe("music generation: lego", () => {
     const contextId = await seedAsset(wav(noise(requestFrames, 41)), "mix.wav");
     const candidate = noise(requestFrames, 43, 0.2);
     const scripted = new ScriptedMusicProvider(async () => ({
-      candidates: [{ audio: wav(candidate), seed: 9, audioCodes: "lego-codes" }],
-      backend: "acestep.cpp@07abf07",
-      timing: { queueMs: 0, lmMs: 400, synthMs: 800 }
+      data: wav(candidate), mimeType: "audio/wav", seed: 9, providerData: { audio_codes: "lego-codes" },
+      backend: "acestep.cpp@07abf07"
     }));
     const reply = await rpc(scripted, "generate_media", "music-lego", {
       mode: "music",
@@ -688,7 +716,9 @@ describe("music generation: lego", () => {
       }
     });
     expect(reply.error).toBeUndefined();
-    expect(scripted.calls[0]).toMatchObject({ task: "lego", trackRole: "bass", model: "acestep-v15-base" });
+    expect(scripted.calls[0]).not.toHaveProperty("startSeconds");
+    expect(scripted.calls[0]).not.toHaveProperty("endSeconds");
+    expect(scripted.calls[0]).toMatchObject({ mode: "layer", track: "bass", model: { id: "acestep-v15-base" } });
     const result = reply.result as {
       music_takes: Array<{ asset_id: string; record: MusicGenerationRecord }>;
     };
@@ -700,7 +730,7 @@ describe("music generation: lego", () => {
       trackRole: "bass",
       targetStartFrame: BAR,
       targetEndFrame: 3 * BAR,
-      audioCodes: "lego-codes"
+      providerData: { audio_codes: "lego-codes" }
     });
     expect(take.record.gainDb).toBeUndefined();
   });
@@ -712,9 +742,8 @@ describe("music generation: short backend audio (item 2)", () => {
     const region = { start_frame: 3 * BAR, end_frame: 5 * BAR };
     const contextId = await seedAsset(wav(noise(requestFrames, 41)), "mix.wav");
     const scripted = new ScriptedMusicProvider(async () => ({
-      candidates: [{ audio: wav(noise(requestFrames - 3840, 43, 0.2)), seed: 9 }],
-      backend: "acestep.cpp@07abf07",
-      timing: { queueMs: 0, lmMs: 0, synthMs: 0 }
+      data: wav(noise(requestFrames - 3840, 43, 0.2)), mimeType: "audio/wav", seed: 9,
+      backend: "acestep.cpp@07abf07"
     }));
     const reply = await rpc(scripted, "generate_media", "music-lego-short", {
       mode: "music",
@@ -740,9 +769,7 @@ describe("music generation: short backend audio (item 2)", () => {
 
 describe("music generation: routing and refusals (MD17)", () => {
   it("runs the plain text-to-music path when the request has no music object", async () => {
-    const scripted = new ScriptedMusicProvider(async () => {
-      throw new Error("musicTask must not run");
-    });
+    const scripted = new ScriptedMusicProvider(async () => ({ data: new Uint8Array([1, 2, 3]), mimeType: "audio/mpeg" }));
     const reply = await rpc(scripted, "generate_media", "plain-music", {
       mode: "music",
       provider: "acestep",
@@ -751,20 +778,20 @@ describe("music generation: routing and refusals (MD17)", () => {
       duration: 30
     });
     expect(reply.error).toBeUndefined();
-    expect(scripted.calls).toHaveLength(0);
-    expect(scripted.textToMusicCalls).toBe(1);
+    expect(scripted.calls).toHaveLength(1);
+    expect(scripted.calls[0]?.onRunning).toBeUndefined();
     const [row] = await Prediction.byRequestIds(USER, ["plain-music"]);
     expect(row?.parameters?.music_takes).toBeUndefined();
   });
 
-  it("refuses a provider without the music_task capability", async () => {
+  it("refuses a provider without the requested capability", async () => {
     class PlainMusicProvider extends ScriptedMusicProvider {
       protected override declaredCapabilities(): readonly ProviderCapability[] {
-        return ["text_to_music"];
+        return ["music_inpaint"];
       }
     }
     const scripted = new PlainMusicProvider(async () => {
-      throw new Error("musicTask must not run");
+      throw new Error("Unexpected provider call");
     });
     const reply = await rpc(scripted, "generate_media", "no-capability", {
       mode: "music",
@@ -781,13 +808,32 @@ describe("music generation: routing and refusals (MD17)", () => {
         segments: [{ start_frame: 0, end_frame: 10 * RATE }]
       }
     });
-    expect(JSON.stringify(reply.error)).toMatch(/does not support the music_task capability/);
+    expect(JSON.stringify(reply.error)).toMatch(/other model music-1 does not support text_to_music/);
+    expect(scripted.calls).toHaveLength(0);
+  });
+
+  it("rejects a replace-only model for a layer before loading the context", async () => {
+    const scripted = new ScriptedMusicProvider(async () => {
+      throw new Error("Unexpected provider call");
+    });
+    vi.spyOn(scripted, "getAvailableMusicModels").mockResolvedValue([{
+      id: "edit", name: "Edit", provider: "acestep", supportedTasks: ["music_inpaint"]
+    }]);
+    const reply = await rpc(scripted, "generate_media", "wrong-inpaint-mode", {
+      mode: "music", provider: "acestep", model: "edit", prompt: "bass",
+      music: {
+        task: "lego", bpm: 120, beats_per_bar: 4, beat_unit: 4, candidates: 1,
+        request_frames: 5 * BAR, context_asset_id: "missing", track_role: "bass",
+        region: { start_frame: 0, end_frame: BAR }
+      }
+    });
+    expect(JSON.stringify(reply.error)).toContain("edit does not support music_inpaint:layer");
     expect(scripted.calls).toHaveLength(0);
   });
 
   it("refuses a music object that fails the schema", async () => {
     const scripted = new ScriptedMusicProvider(async () => {
-      throw new Error("musicTask must not run");
+      throw new Error("Unexpected provider call");
     });
     const reply = await rpc(scripted, "generate_media", "bad-music", {
       mode: "music",
@@ -860,9 +906,8 @@ describe("music generation: event loop (backlog M3)", () => {
         last = now;
       }, 5);
       return {
-        candidates: [{ audio, seed: 1 }],
-        backend: "acestep.cpp@07abf07",
-        timing: { queueMs: 0, lmMs: 0, synthMs: 0 }
+        data: audio, mimeType: "audio/wav", seed: 1,
+        backend: "acestep.cpp@07abf07"
       };
     });
     let reply: Record<string, unknown>;

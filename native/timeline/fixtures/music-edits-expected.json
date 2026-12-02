@@ -7328,7 +7328,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -7528,7 +7529,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -7555,7 +7557,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -19525,7 +19528,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -19552,7 +19556,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -19616,7 +19621,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -19643,7 +19649,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -19941,7 +19948,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -19968,7 +19976,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -20189,7 +20198,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -20216,7 +20226,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -20544,7 +20555,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -20571,7 +20583,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -20951,7 +20964,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -20978,7 +20992,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -21551,7 +21566,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -21578,7 +21594,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -21800,7 +21817,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -21827,7 +21845,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -22298,7 +22317,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -22325,7 +22345,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -30548,7 +30569,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -30611,7 +30633,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -30680,7 +30703,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -30707,7 +30731,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -30750,7 +30775,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 192000,
                                 "targetStartFrame": 96000,
                                 "task": "lego"
@@ -30831,7 +30857,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 192000,
                                 "targetStartFrame": 96000,
                                 "task": "text2music"
@@ -30918,7 +30945,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -30945,7 +30973,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -30993,7 +31022,8 @@
                                     "parentAssetId": "assetA",
                                     "startFrame": 96000
                                 },
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 192000,
                                 "targetStartFrame": 96000,
                                 "task": "repaint"
@@ -31053,7 +31083,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -31080,7 +31111,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -31123,7 +31155,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 192000,
                                 "targetStartFrame": 96000,
                                 "task": "text2music"
@@ -31244,7 +31277,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -31271,7 +31305,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -31346,7 +31381,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -31373,7 +31409,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -32204,7 +32241,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -32231,7 +32269,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -32288,7 +32327,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -32315,7 +32355,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -33630,7 +33671,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -33657,7 +33699,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -33714,7 +33757,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"
@@ -33741,7 +33785,8 @@
                                 "requestFrames": 480000,
                                 "seed": 1,
                                 "segmentIndex": 0,
-                                "steps": 8,
+                                "model": "turbo",
+                                "provider": "acestep",
                                 "targetEndFrame": 96000,
                                 "targetStartFrame": 0,
                                 "task": "text2music"

@@ -104,6 +104,7 @@ export class AceStepSetupService {
     const blocked = installed ? null : this.installBlock(aceStep);
     const modelsDir = resolved.modelsDir ?? aceStepModels;
     const sets = {} as Record<AceStepModelSet, AceStepSetupStatus["models"]["first_run"]>;
+    const presentFiles: string[] = [];
     for (const set of Object.keys(MODEL_SET_ROLES) as AceStepModelSet[]) {
       const roles = MODEL_SET_ROLES[set];
       const files = aceStepModelFiles(roles);
@@ -111,6 +112,7 @@ export class AceStepSetupService {
         ? await aceStepModelStatus(modelsDir, roles)
         : { present: [], missing: [...roles] };
       const missing = new Set(status.missing);
+      presentFiles.push(...files.filter(file => !missing.has(file.role)).map(file => file.file));
       sets[set] = {
         present: status.present,
         missing: status.missing,
@@ -128,7 +130,7 @@ export class AceStepSetupService {
         blocked: blocked?.code ?? null,
         message: blocked?.message ?? null
       },
-      models: { ...sets, available: aceStepModels !== null },
+      models: { ...sets, present_files: presentFiles, available: aceStepModels !== null },
       operation: this.operation
     };
   }

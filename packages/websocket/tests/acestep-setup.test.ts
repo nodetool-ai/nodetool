@@ -53,6 +53,7 @@ describe("AceStepSetupService status", () => {
     writeFileSync(join(aceStepModels, aceStepModelFile("ditTurbo").file), "x");
     writeFileSync(join(aceStepModels, aceStepModelFile("ditBase").file), "x");
     const status = await service.status();
+    expect(status.models.present_files).toEqual([aceStepModelFile("ditTurbo").file, aceStepModelFile("ditBase").file]);
     expect(status.models.first_run.present).toEqual(["ditTurbo"]);
     expect(status.models.add_instrument.missing).toEqual([]);
     expect(status.models.add_instrument.missing_bytes).toBe(0);

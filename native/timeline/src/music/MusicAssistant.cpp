@@ -26,10 +26,6 @@ constexpr int kDefaultCandidates = 2;
 // Far past the 600-second window limit at any music tempo, and small enough
 // that the frame math cannot overflow.
 constexpr double kMaxBar = 100000;
-// The models the music panel offers (MusicPanelModel.cpp): Add instrument
-// runs only on the base model.
-const QString kTurboModel = QStringLiteral("acestep-v15-turbo-Q8_0.gguf");
-const QString kBaseModel = QStringLiteral("acestep-v15-base-Q8_0.gguf");
 
 struct Tool {
     const char* name;
@@ -39,13 +35,13 @@ struct Tool {
 const std::array<Tool, 3> kTools{{
     {"ui_timeline_music_generate", MusicTask::Text2Music,
      "Generate music from a prompt into an empty bar range on one audio track of a music project, where no other track "
-     "plays. The takes arrive on a new clip, with the first one active. Runs on the local ACE-Step backend at no cost."},
+     "plays. The takes arrive on a new clip, with the first one active. Uses the selected music provider."},
     {"ui_timeline_music_regenerate", MusicTask::Repaint,
      "Regenerate a bar range inside one audio clip of a music project. The new takes replace only those bars, and the "
-     "rest of the clip stays as it was. Runs on the local ACE-Step backend at no cost."},
+     "rest of the clip stays as it was. Uses the selected music provider."},
     {"ui_timeline_music_add_instrument", MusicTask::Lego,
      "Add an instrument to an empty bar range on one audio track of a music project, following what the other audible "
-     "tracks play there. The track's music role names the instrument. Runs on the local ACE-Step backend at no cost."},
+     "tracks play there. The track's music role names the instrument. Uses the selected music provider."},
 }};
 
 const Tool* findTool(const QString& name) {
@@ -91,11 +87,6 @@ QString resolveTrack(const QString& input, const schema::Rows<schema::TimelineTr
 QVariantList tools() {
     QVariantList out;
     for (const auto& tool : kTools) {
-        QVariantMap model{{"type", "string"},
-                          {"description", tool.task == MusicTask::Lego
-                                              ? QStringLiteral("The model. Add instrument runs on the base model only.")
-                                              : QStringLiteral("The model. Defaults to the turbo model.")}};
-        model.insert("enum", tool.task == MusicTask::Lego ? QVariantList{kBaseModel} : QVariantList{kTurboModel, kBaseModel});
         const QVariantMap properties{
             {"timeline_id", QVariantMap{{"type", "string"}}},
             {"track_id", QVariantMap{{"type", "string"}, {"description", "The audio track, by the id ui_timeline_get_state returns."}}},
@@ -105,7 +96,8 @@ QVariantList tools() {
             {"prompt", QVariantMap{{"type", "string"}, {"description", "What the music sounds like: genre, instruments, mood."}}},
             {"candidates", QVariantMap{{"type", "integer"}, {"minimum", 1}, {"maximum", 4}, {"description", "How many takes to generate. Defaults to 2."}}},
             {"seed", QVariantMap{{"type", "integer"}, {"minimum", 0}, {"description", "A fixed seed. Defaults to a random one."}}},
-            {"model", model},
+            {"provider", QVariantMap{{"type", "string"}}},
+            {"model", QVariantMap{{"type", "string"}}},
         };
         out.append(QVariantMap{
             {"name", QString::fromLatin1(tool.name)},
@@ -189,11 +181,16 @@ QJsonObject run(const QString& name, const QJsonObject& args, TimelineModel& mod
         if (!value) return failure(QStringLiteral("seed must be a whole number from 0 to 4294967295."));
         seed = *value;
     }
-    const QStringList models = tool->task == MusicTask::Lego ? QStringList{kBaseModel} : QStringList{kTurboModel, kBaseModel};
-    QString modelName = models.first();
-    if (args.contains("model")) {
-        modelName = args.value("model").toString();
-        if (!models.contains(modelName)) return failure(QStringLiteral("model must be one of %1.").arg(models.join(", ")));
+    const auto task = tool->task == MusicTask::Text2Music ? QStringLiteral("text_to_music") :
+        tool->task == MusicTask::Lego ? QStringLiteral("music_inpaint:layer") : QStringLiteral("music_inpaint:replace");
+    // Without a stored choice for this operation, the Generate choice applies.
+    // The server refuses a model that cannot run the operation.
+    const auto key = jobs.selectedModel(task).isEmpty() ? QStringLiteral("text_to_music") : task;
+    const auto provider = args.value("provider").toString(jobs.selectedProvider(key)).trimmed();
+    const auto modelName = args.value("model").toString(jobs.selectedModel(key)).trimmed();
+    for (const auto& field : {QStringLiteral("provider"), QStringLiteral("model")}) {
+        if (args.contains(field) && args.value(field).toString().trimmed().isEmpty())
+            return failure(field + QStringLiteral(" must be a non-empty string."));
     }
 
     // The frame math needs a tempo it can read; the planner states the rule.
@@ -230,7 +227,7 @@ QJsonObject run(const QString& name, const QJsonObject& args, TimelineModel& mod
 
     const auto jobId = jobs.submit(trackId, static_cast<double>(startFrame), static_cast<double>(endFrame),
                                    taskText(tool->task),
-                                   prompt, candidates, seed, modelName);
+                                   prompt, candidates, seed, provider, modelName);
     if (jobId.isEmpty()) return failure(jobs.error());
     const auto job = QJsonObject::fromVariantMap(jobs.job(jobId));
     return {{"ok", true},
@@ -244,7 +241,7 @@ QJsonObject run(const QString& name, const QJsonObject& args, TimelineModel& mod
             {"start_frame", static_cast<double>(startFrame)},
             {"end_frame", static_cast<double>(endFrame)},
             {"candidates", candidates},
-            {"model", modelName},
+            {"provider", provider}, {"model", modelName},
             {"reason", QString::fromStdString(plan.reason)}};
 }
 

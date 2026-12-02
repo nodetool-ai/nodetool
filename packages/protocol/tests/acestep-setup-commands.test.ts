@@ -17,7 +17,7 @@ const set = { present: [], missing: ["ditBase"], approx_bytes: 1, missing_bytes:
 const status = {
   remote: false,
   binary: { installed: false, version: null, blocked: "digest-unset", message: "m" },
-  models: { first_run: set, add_instrument: set, available: true },
+  models: { present_files: [], first_run: set, add_instrument: set, available: true },
   operation
 };
 

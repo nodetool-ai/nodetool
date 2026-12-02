@@ -245,6 +245,7 @@ Column {
             Ui.MenuItem {
                 objectName: "musicTakeSameSeed"
                 text: qsTr("Same seed")
+                enabled: !!root.plan && root.plan.canRegenerateTake(root.menuTakeId, true)
                 onTriggered: root.regenerate(true)
             }
             Ui.MenuItem {

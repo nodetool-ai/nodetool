@@ -238,6 +238,9 @@ private slots:
     void initTestCase() {
         QVERIFY(m_dir.isValid());
         qputenv("NODETOOL_TIMELINE_PREFERENCES", m_dir.filePath("preferences.ini").toUtf8());
+        MusicJobs jobs;
+        jobs.storeMusicSelection("text_to_music", "test-provider", "compose");
+        jobs.storeMusicSelection("music_inpaint:replace", "test-provider", "edit");
     }
 
     void toolsAdvertiseSchemas() {
@@ -298,7 +301,7 @@ private slots:
             QCOMPARE(parameters.value("required").toStringList(),
                      QStringList({"timeline_id", "track_id", "start_bar", "end_bar", "prompt"}));
             const auto properties = parameters.value("properties").toMap();
-            for (const auto* key : {"candidates", "seed", "model"}) QVERIFY(properties.contains(key));
+            for (const auto* key : {"candidates", "seed", "provider", "model"}) QVERIFY(properties.contains(key));
         }
         for (const auto& name : names) QVERIFY(assistant::handles(name));
         for (const auto* bare : {"get_pattern", "set_steps", "set_pattern_text", "set_pattern", "add_pattern_rows",
@@ -307,7 +310,6 @@ private slots:
             QVERIFY(assistant::handles(QLatin1String(bare)));
         }
         QVERIFY(!assistant::handles("ui_timeline_run_command"));
-        // Add instrument runs on the base model only, as in the panel.
         const auto lego = byName.value("ui_timeline_music_add_instrument")
                               .toMap()
                               .value("parameters")
@@ -316,7 +318,7 @@ private slots:
                               .toMap()
                               .value("model")
                               .toMap();
-        QCOMPARE(lego.value("enum").toList().size(), 1);
+        QVERIFY(!lego.contains("enum"));
     }
 
     // The bar range becomes the frames the panel sends, and the job goes through MusicJobs::submit.
@@ -349,8 +351,8 @@ private slots:
         QCOMPARE(timeline->undoStack()->count(), 1);
         QTRY_COMPARE(server.all("generate_media").size(), 1);
         const auto data = server.all("generate_media").first().value("data").toObject();
-        QCOMPARE(data.value("provider").toString(), QString("acestep"));
-        QCOMPARE(data.value("model").toString(), QString("acestep-v15-turbo-Q8_0.gguf"));
+        QCOMPARE(data.value("provider").toString(), QString("test-provider"));
+        QCOMPARE(data.value("model").toString(), QString("compose"));
         QCOMPARE(data.value("prompt").toString(), QString("warm bass line"));
         const auto music = data.value("music").toObject();
         QCOMPARE(music.value("task").toString(), QString("text2music"));
@@ -414,12 +416,13 @@ private slots:
         const auto added = run("ui_timeline_music_add_instrument", {{"track_id", kKeys}, {"start_bar", 1}, {"end_bar", 2}, {"prompt", "pads"}},
                                *timeline, jobs);
         QVERIFY2(added.value("ok").toBool(), qPrintable(added.value("error").toString()));
-        QCOMPARE(added.value("model").toString(), QString("acestep-v15-base-Q8_0.gguf"));
+        QCOMPARE(added.value("model").toString(), QString("compose"));
         QCOMPARE(jobs.job(added.value("job_id").toString()).value("operation").toString(), QString("lego"));
         // Regenerate inside the drum clip.
         const auto again = run("ui_timeline_music_regenerate", {{"track_id", kDrums}, {"start_bar", 3}, {"end_bar", 4}, {"prompt", "fills"}, {"candidates", 1}},
                                *timeline, jobs);
         QVERIFY2(again.value("ok").toBool(), qPrintable(again.value("error").toString()));
+        QCOMPARE(again.value("model").toString(), QString("edit"));
         QCOMPARE(jobs.job(again.value("job_id").toString()).value("operation").toString(), QString("repaint"));
     }
 
@@ -442,7 +445,7 @@ private slots:
         QTest::newRow("no prompt") << generate << with("prompt", " ") << "prompt must describe the music";
         QTest::newRow("candidates") << generate << with("candidates", 5) << "candidates must be from 1 to 4";
         QTest::newRow("seed") << generate << with("seed", -1) << "seed must be a whole number";
-        QTest::newRow("model") << "ui_timeline_music_add_instrument" << with("model", "acestep-v15-turbo-Q8_0.gguf") << "model must be one of";
+        QTest::newRow("model") << "ui_timeline_music_add_instrument" << with("model", 42) << "model must be a non-empty string";
         QTest::newRow("unknown track") << generate << with("track_id", "55555555555500000000000000000005") << "is not on this timeline";
         QTest::newRow("ambiguous short id") << generate << with("track_id", kKeys.left(12)) << "matches more than one track";
         QTest::newRow("no track") << generate << with("track_id", QJsonValue::Undefined) << "track_id must be a track id";

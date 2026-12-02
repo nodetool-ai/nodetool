@@ -820,7 +820,9 @@ describe("FalProvider — music", () => {
     const p = createProvider("key");
     (p as any)._client = { subscribe: subscribeMock };
 
+    const signal = new AbortController().signal;
     const result = await p.textToMusic({
+      signal,
       model: {
         id: "cassetteai/music-generator",
         name: "Cassette",
@@ -831,6 +833,8 @@ describe("FalProvider — music", () => {
     });
     expect(result.mimeType).toBe("audio/mpeg");
     expect(result.data).toEqual(mp3);
+    expect(subscribeMock.mock.calls[0][1].abortSignal).toBe(signal);
+    expect(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.signal).toBe(signal);
     expect(subscribeMock.mock.calls[0][1].input.prompt).toBe("upbeat synthwave");
 
     vi.unstubAllGlobals();

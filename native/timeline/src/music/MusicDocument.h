@@ -23,7 +23,7 @@ struct Track;
 
 namespace nt::music {
 
-// The twelve ACE-Step track names (MUSIC_ROLES in the protocol schema).
+// The music track roles (MUSIC_ROLES in the protocol schema).
 inline constexpr std::array<std::string_view, 12> kMusicRoles{
     "vocals", "backing_vocals", "drums", "bass", "guitar", "keyboard",
     "percussion", "strings", "synth", "fx", "brass", "woodwinds"};

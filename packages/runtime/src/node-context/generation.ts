@@ -49,7 +49,7 @@ import type {
   GenerationContext,
   GenerationHost
 } from "./context-host.js";
-import { dispatchCapability } from "./provider-dispatch.js";
+import { dispatchCapability, textToMusicParams } from "./provider-dispatch.js";
 
 export type PredictionStatus =
   | "pending"
@@ -746,18 +746,9 @@ export async function textToMusic(
   host: GenerationHost,
   req: GenerationRequest
 ): Promise<EncodedAudioResult> {
-  return runEncodedGeneration(host, req, async (provider) => {
-    const params = req.params ?? {};
-    return provider.textToMusic({
-      prompt: String(params.prompt ?? ""),
-      model: { id: req.model, name: req.model, provider: req.provider },
-      lyrics: params.lyrics as string | undefined,
-      durationSeconds: params.duration_seconds as number | undefined,
-      seed: params.seed as number | undefined,
-      audioFormat: params.audioFormat as string | undefined,
-      timeoutSeconds: params.timeout_seconds as number | undefined
-    });
-  });
+  return runEncodedGeneration(host, req, (provider, signal) =>
+    provider.textToMusic(textToMusicParams(req, signal))
+  );
 }
 
 /**

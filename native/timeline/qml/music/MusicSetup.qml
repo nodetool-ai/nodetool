@@ -13,15 +13,13 @@ Column {
     objectName: "musicSetup"
     // The editor's MusicSetupModel.
     property var setup: null
-    // The panel's operation: "lego" asks for the base model as well.
-    property string operation: ""
+    property bool needsBase: false
     readonly property var running: setup && setup.busy ? setup.operation : null
-    readonly property bool needsBase: !!setup && setup.state === "ready" && operation === "lego" && !setup.addInstrumentReady
     spacing: Ui.Metrics.sm
 
     Ui.Text {
         width: parent.width
-        text: root.needsBase ? qsTr("Add instrument needs the base model") : qsTr("Set up music generation")
+        text: root.needsBase ? qsTr("Download the base model") : qsTr("Set up music generation")
         role: Ui.Typography.SansLabel
     }
 

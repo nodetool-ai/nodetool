@@ -15,19 +15,17 @@ import {
   AceServerSupervisor,
   type AceServerTimer
 } from "../../src/providers/acestep-server.js";
-import type { MusicTaskParams } from "../../src/providers/types.js";
+import type { TextToMusicParams } from "../../src/providers/types.js";
 
 const BIN = fileURLToPath(new URL("./acestep-fake-server-bin.mjs", import.meta.url));
 
-const task: MusicTaskParams = {
-  task: "text2music",
-  model: ACESTEP_TURBO_DIT,
-  caption: "dusty breakbeat",
+const task: TextToMusicParams = {
+  model: { id: ACESTEP_TURBO_DIT, name: "Turbo", provider: "acestep" },
+  prompt: "dusty breakbeat",
   bpm: 96,
   timeSignature: 4,
-  durationSec: 12,
-  seed: 3,
-  candidates: 2
+  durationSeconds: 12,
+  seed: 3
 };
 
 const FIRST_RUN_MODELS = ["Qwen3-Embedding-0.6B-Q8_0.gguf", "acestep-5Hz-lm-4B-Q8_0.gguf", ACESTEP_TURBO_DIT, "vae-BF16.gguf"];
@@ -137,7 +135,7 @@ async function exitOf(pid: number, ms = 5000): Promise<void> {
 describe.skipIf(process.platform === "win32")("ace-server supervision", () => {
   it("binds the child to 127.0.0.1 on a picked port at lowered priority (MM6 exit 5, PF-3)", async () => {
     const { supervisor, provider } = setup();
-    await provider.musicTask(task);
+    await provider.textToMusic(task);
 
     const [args] = launches();
     expect(args).toEqual([
@@ -179,16 +177,16 @@ describe.skipIf(process.platform === "win32")("ace-server supervision", () => {
       { ACESTEP_KEEP_LOADED: "true" },
       { supervisor, pollIntervalMs: 10, locateInstall: async () => ({ binary, modelsDir: join(dir, "models") }) }
     );
-    await provider.musicTask({ ...task, candidates: 1 });
+    await provider.textToMusic(task);
     expect(launches()[0]).toContain("--keep-loaded");
   });
 
   it("restarts the process and resubmits once when it dies during a job (MM6 exit 2)", async () => {
     const { supervisor, provider } = setup();
     writeFileSync(crashFile, "1");
-    const result = await provider.musicTask(task);
+    const result = await provider.textToMusic(task);
 
-    expect(result.candidates.map((candidate) => candidate.seed)).toEqual([3, 4]);
+    expect(result.seed).toBe(3);
     expect(launches()).toHaveLength(2);
     expect(supervisor.current()?.generation).toBe(2);
     expect(readFileSync(crashFile, "utf8")).toBe("0");
@@ -197,7 +195,7 @@ describe.skipIf(process.platform === "win32")("ace-server supervision", () => {
   it("fails with the log tail when the process dies a second time (MM6 exit 2)", async () => {
     const { provider } = setup();
     writeFileSync(crashFile, "2");
-    const error = await provider.musicTask(task).then(
+    const error = await provider.textToMusic(task).then(
       () => null,
       (reason: unknown) => reason as Error
     );
@@ -216,7 +214,7 @@ describe.skipIf(process.platform === "win32")("ace-server supervision", () => {
     };
     const { supervisor, provider } = setup({ schedule });
 
-    await provider.musicTask(task);
+    await provider.textToMusic(task);
     const first = supervisor.current();
     expect(first).not.toBeNull();
     const pending = timers.filter((timer) => !timer.cancelled);
@@ -227,7 +225,7 @@ describe.skipIf(process.platform === "win32")("ace-server supervision", () => {
     await exitOf(first!.pid!);
     expect(supervisor.current()).toBeNull();
 
-    await provider.musicTask(task);
+    await provider.textToMusic(task);
     expect(launches()).toHaveLength(2);
     expect(supervisor.current()?.generation).toBe(2);
     expect(supervisor.current()?.pid).not.toBe(first!.pid);
@@ -241,8 +239,8 @@ describe.skipIf(process.platform === "win32")("ace-server supervision", () => {
       return { cancel: () => void (timer.cancelled = true) };
     };
     const { supervisor, provider } = setup({ schedule });
-    await provider.musicTask({ ...task, candidates: 1 });
-    const second = provider.musicTask({ ...task, candidates: 1 });
+    await provider.textToMusic(task);
+    const second = provider.textToMusic(task);
     // The idle timer of the first job is cancelled when the second holds the server.
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(timers[0]!.cancelled).toBe(true);
@@ -254,16 +252,9 @@ describe.skipIf(process.platform === "win32")("ace-server supervision", () => {
   it("restarts the idle process when a model file arrives, so the new model is found (F1)", async () => {
     // ace-server scans --models once at startup (ace-server.cpp:1706-1711).
     const { provider } = setup();
-    const lego: MusicTaskParams = {
-      ...task,
-      task: "lego",
-      trackRole: "bass",
-      candidates: 1,
-      sourceAudio: floatWav(9600),
-      regionStartSec: 0,
-      regionEndSec: 0.2
-    };
-    const missing = await provider.musicTask(lego).then(
+    const source = floatWav(9600);
+    const lego = { ...task, mode: "layer" as const, track: "bass" };
+    const missing = await provider.musicInpaint(source, lego).then(
       () => null,
       (reason: unknown) => reason as Error
     );
@@ -271,8 +262,8 @@ describe.skipIf(process.platform === "win32")("ace-server supervision", () => {
 
     // The base DiT is downloaded while the process runs (first Add instrument).
     writeFileSync(join(dir, "models", ACESTEP_BASE_DIT), "gguf");
-    const result = await provider.musicTask(lego);
-    expect(result.candidates).toHaveLength(1);
+    const result = await provider.musicInpaint(source, lego);
+    expect(result.data.length).toBeGreaterThan(0);
     expect(launches()).toHaveLength(2);
   });
 
@@ -331,6 +322,6 @@ describe.skipIf(process.platform === "win32")("ace-server supervision", () => {
       { supervisor, locateInstall: async () => ({ binary: null, modelsDir: null }) }
     );
     expect(await provider.unavailableReason()).toMatch(/ace-server is not installed/);
-    await expect(provider.musicTask(task)).rejects.toThrow(/ace-server is not installed/);
+    await expect(provider.textToMusic(task)).rejects.toThrow(/ace-server is not installed/);
   });
 });

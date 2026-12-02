@@ -979,14 +979,13 @@ export interface MusicTakeResult {
   asset_id: string;
   candidate: number;
   segment: number;
-  /** The server fills seed, audio codes, alignment, gain and backend. */
+  /** Generation parameters and provider facts for this take. */
   record: MusicGenerationRecord;
 }
 
 export interface MusicGenerationTiming {
   queue_ms: number;
-  lm_ms: number;
-  synth_ms: number;
+  run_ms: number;
 }
 
 /**

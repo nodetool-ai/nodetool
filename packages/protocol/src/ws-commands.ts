@@ -235,11 +235,7 @@ export const musicGenerationRequestSchema = z
     beat_unit: z.union([z.literal(4), z.literal(8)]),
     candidates: z.number().int().min(1).max(4),
     seed: z.number().int().optional(),
-    steps: z.number().int().min(0).optional(),
-    /** Optional language model name. The DiT is the request's `model`. */
-    lm_model: z.string().min(1).optional(),
-    /** Stored language model output. When set, the language model is skipped. */
-    audio_codes: z.string().min(1).optional(),
+    provider_options: z.record(z.string(), z.unknown()).optional(),
     request_frames: z
       .number()
       .int()
@@ -641,6 +637,7 @@ export const aceStepSetupStatusSchema = z
       .passthrough(),
     models: z
       .object({
+        present_files: z.array(z.string()),
         first_run: aceStepModelSetStatusSchema,
         add_instrument: aceStepModelSetStatusSchema,
         /** False when the host has no models directory, so no download can start. */

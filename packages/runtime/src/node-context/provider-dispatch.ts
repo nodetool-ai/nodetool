@@ -30,6 +30,7 @@ import type {
   Model3D,
   MusicInpaintMode,
   MusicSourceParams,
+  TextToMusicParams,
   OutpaintPadding,
   SegmentPoint
 } from "../providers/types.js";
@@ -206,9 +207,27 @@ function musicSourceParams(
     prompt: optionalString(params.prompt),
     lyrics: optionalString(params.lyrics),
     sourceMimeType: optionalString(params.audio_mime_type),
+    bpm: optionalNumber(params.bpm),
+    key: optionalString(params.key),
+    timeSignature: optionalNumber(params.time_signature),
+    providerOptions: isRecord(params.provider_options) ? params.provider_options : undefined,
+    onQueued: isCallable(params.onQueued) ? params.onQueued : undefined,
+    onRunning: isCallable(params.onRunning) ? params.onRunning : undefined,
     seed: optionalNumber(params.seed),
     audioFormat: optionalString(params.audioFormat),
     timeoutSeconds: optionalNumber(params.timeout_seconds)
+  };
+}
+
+export function textToMusicParams(
+  req: ProviderPredictionRequest,
+  signal: AbortSignal | undefined
+): TextToMusicParams {
+  const params = req.params ?? {};
+  return {
+    ...musicSourceParams(params, req, signal),
+    prompt: String(params.prompt ?? ""),
+    durationSeconds: optionalNumber(params.duration_seconds)
   };
 }
 
@@ -570,16 +589,7 @@ export async function dispatchCapability(
         seed: params.seed as number | undefined
       });
     case "text_to_music":
-      return provider.textToMusic({
-        signal,
-        prompt: String(params.prompt ?? ""),
-        model: { id: req.model, name: req.model, provider: req.provider },
-        lyrics: params.lyrics as string | undefined,
-        durationSeconds: params.duration_seconds as number | undefined,
-        seed: params.seed as number | undefined,
-        audioFormat: params.audioFormat as string | undefined,
-        timeoutSeconds: params.timeout_seconds as number | undefined
-      });
+      return provider.textToMusic(textToMusicParams(req, signal));
     case "music_cover":
       return provider.musicCover(params.audio as Uint8Array, {
         ...musicSourceParams(params, req, signal),

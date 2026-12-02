@@ -1631,6 +1631,7 @@ export interface HuggingFaceModel {
 }
 
 export interface UnifiedModel {
+  inpaint_modes?: ("replace" | "layer" | "extract")[] | null;
   id: string;
   name: string;
   provider?: Provider | null;
