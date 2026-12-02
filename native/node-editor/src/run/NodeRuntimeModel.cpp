@@ -110,14 +110,6 @@ QString text(const QJsonValue &value) { // json-boundary: dynamic preview payloa
     // never stringify raw JSON into the card's plain text preview.
     return {};
   }
-  if (value.isArray()) {
-    const auto arr = value.toArray();
-    for (const auto &item : arr) {
-      if (item.isObject() || item.isArray()) { return {}; }
-    }
-    const auto bytes = QJsonDocument(arr).toJson(QJsonDocument::Compact); // json-boundary: scalar array preview
-    return QString::fromUtf8(bytes);
-  }
   return {};
 }
 }
