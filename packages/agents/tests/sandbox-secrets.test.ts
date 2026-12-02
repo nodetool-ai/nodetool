@@ -7,12 +7,12 @@
  */
 import { describe, it, expect } from "vitest";
 
-import { resolveSandboxLimits, runInSandbox } from "../src/js-sandbox.js";
-import { NODETOOL_API_PRELUDE_FULL } from "../src/codeact/nodetool-api.js";
-import { TOOLS_PRELUDE } from "../src/codeact/tools-prelude.js";
-
-/** The prelude a Code node and a CodeAct action both run before user code. */
-const PRELUDE = `${TOOLS_PRELUDE}\n${NODETOOL_API_PRELUDE_FULL}`;
+import {
+  mergeCapabilityFacades,
+  prepareNodetoolModules,
+  resolveSandboxLimits,
+  runInSandbox
+} from "../src/js-sandbox.js";
 
 const STORE: Record<string, string> = {
   NOTION_API_KEY: "notion-key",
@@ -27,12 +27,16 @@ function context() {
 }
 
 async function run(code: string, secretScope?: readonly string[] | null) {
+  const prepared = prepareNodetoolModules(code);
+  if (!prepared.ok) throw new Error(prepared.error);
+  const capabilities = mergeCapabilityFacades(undefined, prepared.facades);
   return runInSandbox({
-    code: `${PRELUDE}\n${code}`,
+    code: `${prepared.imports}${code}`,
     context: context(),
     globals: { __toolNames: [] },
     limits: secretScope === undefined ? {} : { secretScope },
-    timeoutMs: 20000
+    timeoutMs: 20000,
+    ...(capabilities !== undefined ? { capabilities } : {})
   });
 }
 

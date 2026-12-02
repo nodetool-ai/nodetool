@@ -7,8 +7,21 @@ const runInSandbox = vi.fn(async () => ({
 
 vi.mock("@nodetool-ai/agents/js-sandbox", () => ({
   runInSandbox,
-  TOOLS_PRELUDE: "",
-  NODETOOL_API_PRELUDE_FULL: ""
+  prepareNodetoolModules: () => ({
+    ok: true as const,
+    imports: "",
+    facades: new Map<string, string>(),
+    needsToolbelt: false,
+    analysis: {
+      usesNodetool: false,
+      nodetoolMembers: [],
+      usesTools: false,
+      toolsMembers: [],
+      usesToolNames: false,
+      errors: []
+    }
+  }),
+  mergeCapabilityFacades: (base: unknown) => base
 }));
 
 // Import the source module so vitest processes it and the mock above applies.

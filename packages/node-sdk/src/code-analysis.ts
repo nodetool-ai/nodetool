@@ -1092,3 +1092,298 @@ export function plannedCodeStepProblems(
   }
   return problems;
 }
+
+/** Result of statically analyzing `nodetool.*` and `tools.*` surface access. */
+export interface NodetoolSurfaceAnalysis {
+  /** Whether the code references any `nodetool.<member>` statically. */
+  usesNodetool: boolean;
+  /** Distinct top-level member names accessed statically on `nodetool`. */
+  nodetoolMembers: string[];
+  /** Whether the code references any `tools.<member>` statically. */
+  usesTools: boolean;
+  /** Distinct member names accessed statically on `tools`. */
+  toolsMembers: string[];
+  /** Whether the code references the `__toolNames` diagnostic global. */
+  usesToolNames: boolean;
+  /** Policy errors for dynamic access, reflection, or private api imports. */
+  errors: string[];
+}
+
+const OBJECT_REFLECTION_METHODS: ReadonlySet<string> = new Set([
+  "keys",
+  "values",
+  "entries",
+  "getOwnPropertyNames",
+  "getOwnPropertySymbols",
+  "getOwnPropertyDescriptor",
+  "getOwnPropertyDescriptors",
+  "getPrototypeOf",
+  "assign",
+  "defineProperty",
+  "defineProperties",
+  "freeze",
+  "seal",
+  "hasOwn"
+]);
+
+function isReflectionCallee(callee: unknown): boolean {
+  const node = callee as {
+    type?: string;
+    computed?: boolean;
+    object?: { type?: string; name?: string };
+    property?: { type?: string; name?: string };
+  };
+  if (
+    node?.type !== "MemberExpression" ||
+    node.computed ||
+    node.object?.type !== "Identifier" ||
+    node.property?.type !== "Identifier"
+  ) {
+    return false;
+  }
+  if (node.object.name === "Reflect") return true;
+  if (node.object.name === "Object") {
+    return OBJECT_REFLECTION_METHODS.has(node.property.name ?? "");
+  }
+  if (node.object.name === "JSON" && node.property.name === "stringify") {
+    return true;
+  }
+  return false;
+}
+
+function isFreeIdentifierRead(
+  node: acorn.AnyNode,
+  parent: acorn.AnyNode | undefined
+): boolean {
+  if (!parent) return true;
+  switch (parent.type) {
+    case "MemberExpression":
+      if (parent.property === node && !parent.computed) return false;
+      return true;
+    case "Property":
+      if (parent.key === node && !parent.computed && !parent.shorthand) {
+        return false;
+      }
+      return true;
+    case "MethodDefinition":
+    case "PropertyDefinition":
+      if (parent.key === node && !parent.computed) return false;
+      return true;
+    case "LabeledStatement":
+    case "BreakStatement":
+    case "ContinueStatement":
+      if (parent.label === node) return false;
+      return true;
+    case "MetaProperty":
+    case "ImportSpecifier":
+    case "ImportDefaultSpecifier":
+    case "ImportNamespaceSpecifier":
+    case "ExportSpecifier":
+      return false;
+    case "VariableDeclarator":
+    case "FunctionDeclaration":
+    case "FunctionExpression":
+    case "ClassDeclaration":
+    case "ClassExpression":
+      if (parent.id === node) return false;
+      return true;
+    default:
+      return true;
+  }
+}
+
+function checkStaticNamespaceUsage(
+  expr: acorn.AnyNode,
+  ancestors: readonly acorn.AnyNode[],
+  exprIndex: number,
+  path: string,
+  errors: Set<string>,
+  depth = 0
+): void {
+  const parent = ancestors[exprIndex - 1];
+  if (!parent) return;
+
+  if (parent.type === "MemberExpression" && parent.object === expr) {
+    if (parent.computed) {
+      errors.add(
+        `Dynamic access on ${path} (${path}[...]) is not allowed. Call methods statically.`
+      );
+      return;
+    }
+    if (parent.property.type === "Identifier" && depth < 1) {
+      checkStaticNamespaceUsage(
+        parent,
+        ancestors,
+        exprIndex - 1,
+        `${path}.${parent.property.name}`,
+        errors,
+        depth + 1
+      );
+    }
+    return;
+  }
+
+  if (parent.type === "ForInStatement" && parent.right === expr) {
+    errors.add(
+      `Reflection on ${path} (for..in) is not allowed. Call methods statically or use nodetool.capabilities().`
+    );
+    return;
+  }
+  if (parent.type === "SpreadElement" && parent.argument === expr) {
+    errors.add(
+      `Reflection on ${path} (object spread) is not allowed. Call methods statically or use nodetool.capabilities().`
+    );
+    return;
+  }
+  if (
+    parent.type === "BinaryExpression" &&
+    parent.operator === "in" &&
+    parent.right === expr
+  ) {
+    errors.add(
+      `Reflection on ${path} ('in' operator) is not allowed. Call methods statically or use nodetool.capabilities().`
+    );
+    return;
+  }
+  if (
+    parent.type === "CallExpression" &&
+    Array.isArray(parent.arguments) &&
+    parent.arguments.includes(expr as never) &&
+    isReflectionCallee(parent.callee)
+  ) {
+    errors.add(
+      `Reflection on ${path} is not allowed. Call methods statically or use nodetool.capabilities().`
+    );
+  }
+}
+
+/**
+ * Inspect `nodetool.*` and `tools.*` references statically so hosts can mount
+ * only the referenced virtual modules and reject dynamic access or reflection.
+ */
+export function analyzeNodetoolSurface(
+  statements: readonly CodeBodyStatement[]
+): NodetoolSurfaceAnalysis {
+  const bound = collectBoundNamesFrom(statements);
+  const nodetoolMembers = new Set<string>();
+  const toolsMembers = new Set<string>();
+  const errors = new Set<string>();
+  let usesToolNames = false;
+
+  for (const specifier of staticImportSpecifiers(statements)) {
+    if (specifier.startsWith("nodetool:api/")) {
+      errors.add(
+        `Importing "${specifier}" directly is not allowed. Access nodetool.<namespace> statically instead.`
+      );
+    }
+  }
+
+  const seenPositions = new Set<number>();
+  walk(statements, (node, ancestors) => {
+    if (node.type !== "Identifier") return;
+    if (
+      node.name !== "nodetool" &&
+      node.name !== "tools" &&
+      node.name !== "__toolNames"
+    ) {
+      return;
+    }
+    if (bound.has(node.name)) return;
+    const parent = ancestors[ancestors.length - 2];
+    if (!isFreeIdentifierRead(node, parent)) return;
+    if (seenPositions.has(node.start)) return;
+    seenPositions.add(node.start);
+
+    if (node.name === "__toolNames") {
+      usesToolNames = true;
+      return;
+    }
+
+    if (node.name === "nodetool") {
+      if (parent?.type === "MemberExpression" && parent.object === node) {
+        if (parent.computed) {
+          errors.add(
+            "Dynamic access on nodetool (nodetool[...]) is not allowed. Access members statically, e.g. nodetool.workflows.list()."
+          );
+          return;
+        }
+        if (parent.property.type === "Identifier") {
+          const member = parent.property.name;
+          nodetoolMembers.add(member);
+          checkStaticNamespaceUsage(
+            parent,
+            ancestors,
+            ancestors.length - 2,
+            `nodetool.${member}`,
+            errors
+          );
+          return;
+        }
+      }
+      errors.add(
+        "Reflection or bare references to nodetool are not allowed. Access members statically, e.g. nodetool.workflows.list() or nodetool.capabilities()."
+      );
+      return;
+    }
+
+    // node.name === "tools"
+    if (parent?.type === "MemberExpression" && parent.object === node) {
+      if (parent.computed) {
+        errors.add(
+          'Dynamic access on tools (tools[...]) is not allowed. Import capabilities statically from "@nodetool-ai/sandbox-nodetool/<module>".'
+        );
+        return;
+      }
+      if (parent.property.type === "Identifier") {
+        toolsMembers.add(parent.property.name);
+        return;
+      }
+    }
+    errors.add(
+      'Reflection or bare references to tools are not allowed. Import capabilities statically from "@nodetool-ai/sandbox-nodetool/<module>".'
+    );
+  });
+
+  return {
+    usesNodetool: nodetoolMembers.size > 0,
+    nodetoolMembers: [...nodetoolMembers].sort(),
+    usesTools: toolsMembers.size > 0,
+    toolsMembers: [...toolsMembers].sort(),
+    usesToolNames,
+    errors: [...errors]
+  };
+}
+
+const EMPTY_SURFACE_ANALYSIS: NodetoolSurfaceAnalysis = {
+  usesNodetool: false,
+  nodetoolMembers: [],
+  usesTools: false,
+  toolsMembers: [],
+  usesToolNames: false,
+  errors: []
+};
+
+/**
+ * Convenience wrapper around {@link analyzeNodetoolSurface} with a fast regex
+ * pre-check so ordinary Code nodes that never mention `nodetool` or `tools`
+ * avoid parsing completely.
+ */
+export function analyzeNodetoolSurfaceFromCode(
+  code: string
+): NodetoolSurfaceAnalysis {
+  if (
+    !/\b(?:nodetool|tools|__toolNames)\b/.test(code) &&
+    !code.includes("nodetool:api/")
+  ) {
+    return EMPTY_SURFACE_ANALYSIS;
+  }
+  const parsed = parseCodeBody(code);
+  if ("error" in parsed) {
+    // Legacy `yield` bodies are rewritten before execution; try analyzing the
+    // rewritten body so `nodetool.*` inside yield streams is still discovered.
+    const rewritten = parseCodeBody(code.replace(/\byield\b/g, "yield_"));
+    if ("error" in rewritten) return EMPTY_SURFACE_ANALYSIS;
+    return analyzeNodetoolSurface(rewritten.statements);
+  }
+  return analyzeNodetoolSurface(parsed.statements);
+}

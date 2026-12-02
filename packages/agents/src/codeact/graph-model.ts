@@ -49,6 +49,16 @@ export const GRAPH_MODEL_GLOBALS = ["openWorkflow"] as const;
  */
 export const GRAPH_MODEL_PRELUDE = `
 async function openWorkflow(workflowId) {
+  const __callBeltTool = (name) => async (args) => {
+    const __r = await __callTool(
+      name,
+      JSON.stringify(args === undefined ? {} : args)
+    );
+    if (!__r || __r.ok !== true) {
+      throw new Error(__r && __r.error ? __r.error : "tool call failed: " + name);
+    }
+    return __r.result;
+  };
   const __wfArgs = (extra) => {
     const args = extra ? Object.assign({}, extra) : {};
     if (workflowId !== undefined && workflowId !== null) {

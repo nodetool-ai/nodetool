@@ -32,12 +32,9 @@ import {
   getSerpApiTools
 } from "./tools/external-capability-tools.js";
 import { getAllMcpTools } from "./tools/mcp-tools.js";
-import { buildToolBridge, TOOLS_PRELUDE } from "./codeact/tool-api.js";
+import { buildToolBridge } from "./codeact/tool-api.js";
 import { UNGATED } from "./capabilities/invoke.js";
 import { capabilityRunForTools } from "./capabilities/legacy-tools.js";
-import { NODETOOL_API_PRELUDE_FULL } from "./codeact/nodetool-api.js";
-
-export const NODETOOL_PRELUDE = `${TOOLS_PRELUDE}\n${NODETOOL_API_PRELUDE_FULL}`;
 
 export function assembleSandboxToolbelt(
   options: Parameters<typeof getAllMcpTools>[0] = {}

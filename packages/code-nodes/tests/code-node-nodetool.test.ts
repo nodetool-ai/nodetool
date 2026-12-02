@@ -160,11 +160,64 @@ describe("CodeNode — nodetool object model", () => {
       } catch (e) {
         error = e.message;
       }
-      return { caps, hasTools: typeof tools === "object", error };
+      return { caps, error };
     `);
     expect(r["caps"]).toEqual({});
-    expect(r["hasTools"]).toBe(true);
     expect(String(r["error"])).toContain("list_assets");
+  });
+
+  it("rejects dynamic access on nodetool and tools statically", async () => {
+    await expect(
+      runNode('const ns = "workflows"; return await nodetool[ns].list();', fakeContext)
+    ).rejects.toThrow(/Dynamic access on nodetool/i);
+
+    await expect(
+      runNode('const m = "list"; return await nodetool.workflows[m]();', fakeContext)
+    ).rejects.toThrow(/Dynamic access on nodetool\.workflows/i);
+
+    await expect(
+      runNode('const k = "list_workflows"; return await tools[k]();', fakeContext)
+    ).rejects.toThrow(/Dynamic access on tools/i);
+  });
+
+  it("rejects reflection on nodetool, namespaces, and tools statically and at runtime", async () => {
+    await expect(
+      runNode("return { keys: Object.keys(nodetool) };", fakeContext)
+    ).rejects.toThrow(/Reflection or bare references to nodetool/i);
+
+    await expect(
+      runNode("return { keys: Object.keys(nodetool.workflows) };", fakeContext)
+    ).rejects.toThrow(/Reflection on nodetool\.workflows/i);
+
+    await expect(
+      runNode("return { copy: { ...nodetool.workflows } };", fakeContext)
+    ).rejects.toThrow(/Reflection on nodetool\.workflows/i);
+
+    await expect(
+      runNode('return { has: "list" in nodetool.workflows };', fakeContext)
+    ).rejects.toThrow(/Reflection on nodetool\.workflows/i);
+
+    await expect(
+      runNode("return { t: typeof tools };", fakeContext)
+    ).rejects.toThrow(/Reflection or bare references to tools/i);
+
+    // Even when aliased to a local variable, runtime Proxy traps block reflection.
+    await expect(
+      runNode(
+        "const wf = nodetool.workflows; return { keys: Object.keys(wf) };",
+        fakeContext
+      )
+    ).rejects.toThrow(/Reflection on nodetool\.workflows is not allowed/i);
+  });
+
+  it("allows locally shadowed nodetool and tools variables without restriction", async () => {
+    const r = await runNode(`
+      const nodetool = { custom: 42 };
+      const k = "custom";
+      const tools = { x: 7 };
+      return { a: nodetool[k], b: Object.keys(nodetool), c: tools["x"] };
+    `);
+    expect(r).toEqual({ a: 42, b: ["custom"], c: 7 });
   });
 
   it("plain code that never touches nodetool runs unchanged", async () => {

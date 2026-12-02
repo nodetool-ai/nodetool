@@ -416,9 +416,13 @@ export {
 } from "./codeact/tool-api.js";
 export {
   assembleSandboxToolbelt,
-  sandboxToolBridgeGlobals,
-  NODETOOL_PRELUDE
+  sandboxToolBridgeGlobals
 } from "./sandbox-toolbelt.js";
+export {
+  prepareNodetoolModules,
+  mergeCapabilityFacades,
+  type PreparedNodetoolModules
+} from "./codeact/nodetool-api-modules.js";
 export type { ToolBridgeOptions, ToolSignatureSource } from "./codeact/tool-api.js";
 export { compactResourceIds, compactAssetUris } from "./codeact/compact-ids.js";
 export { createChatCodeActSession } from "./codeact/chat-codeact.js";
@@ -435,7 +439,6 @@ export {
 } from "./codeact/graph-model.js";
 export {
   NODETOOL_API_NAMESPACE_TOOLS,
-  NODETOOL_API_PRELUDE_FULL,
   NODETOOL_FOCUS_NAMESPACES,
   buildNodetoolApiPromptSection,
   renderNodetoolNamespaceLine,

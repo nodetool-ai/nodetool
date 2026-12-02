@@ -35,7 +35,6 @@ import { compactResourceIds } from "./compact-ids.js";
 import { rankFocusedTools } from "./focused-tool-usage.js";
 import { GRAPH_MODEL_GLOBALS } from "./graph-model.js";
 import { NODETOOL_API_GLOBALS } from "./nodetool-api.js";
-import { TOOLS_PRELUDE } from "./tools-prelude.js";
 import {
   isBoolean,
   isNonEmptyString,
@@ -44,8 +43,6 @@ import {
   isRecord,
   isString
 } from "../utils/type-guards.js";
-
-export { TOOLS_PRELUDE } from "./tools-prelude.js";
 
 /** Tool-call ceiling per code action; a runaway guest loop stops here. */
 export const DEFAULT_MAX_TOOL_CALLS_PER_ACTION = 50;
@@ -434,7 +431,7 @@ export function buildCoreProviderTools(options: {
  * `nodetool.searchTools()`, so a session reaches every capability under one
  * name.
  */
-export const CODEACT_PRELUDE = `${TOOLS_PRELUDE}
+export const CODEACT_PRELUDE = `
 async function finish(result) {
   const __r = await __finish(JSON.stringify(result === undefined ? null : result));
   if (!__r || __r.ok !== true) {

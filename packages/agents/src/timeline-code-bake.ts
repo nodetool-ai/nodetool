@@ -196,7 +196,13 @@ export async function bakeTimelineCode(
     }
   }
 
-  const { NODETOOL_PRELUDE } = await import("./sandbox-toolbelt.js");
+  const { prepareNodetoolModules, mergeCapabilityFacades } = await import(
+    "./codeact/nodetool-api-modules.js"
+  );
+  const prepared = prepareNodetoolModules(code);
+  if (!prepared.ok) {
+    return fail(prepared.error, []);
+  }
   const { listCapabilitySpecs } = await import("./capabilities/metadata.js");
   // Every catalog name, not just the timeline stub's: a membership miss
   // throws "not in this toolbelt" before `callTool` runs, which would hide
@@ -204,8 +210,9 @@ export async function bakeTimelineCode(
   const toolNames = listCapabilitySpecs().map((spec) => spec.name);
 
   const { runInSandbox } = await import("./js-sandbox.js");
+  const capabilities = mergeCapabilityFacades(undefined, prepared.facades);
   const result = await runInSandbox({
-    code: `${NODETOOL_PRELUDE}\n${code}`,
+    code: `${prepared.imports}${code}`,
     context,
     timeoutMs: TIMELINE_CODE_BAKE_TIMEOUT_SECONDS * 1000,
     globals: {
@@ -217,7 +224,8 @@ export async function bakeTimelineCode(
     // guest's first raw `fetch()` fail rather than reach the network, so a
     // build is a function of the code alone.
     limits: { secretScope: [], maxFetchCalls: 0 },
-    modules: packs.modules
+    modules: packs.modules,
+    ...(capabilities !== undefined ? { capabilities } : {})
   });
 
   const logs = result.logs ?? [];

@@ -24,15 +24,13 @@ import {
   APIFY_TOOL_NAMES,
   SERPAPI_TOOL_NAMES
 } from "../src/tools/external-capability-tools.js";
-import { runInSandbox } from "../src/js-sandbox.js";
 import {
-  NODETOOL_API_NAMESPACE_TOOLS,
-  NODETOOL_API_PRELUDE_FULL
-} from "../src/codeact/nodetool-api.js";
-import { TOOLS_PRELUDE } from "../src/codeact/tools-prelude.js";
+  mergeCapabilityFacades,
+  prepareNodetoolModules,
+  runInSandbox
+} from "../src/js-sandbox.js";
+import { NODETOOL_API_NAMESPACE_TOOLS } from "../src/codeact/nodetool-api.js";
 import { getBuiltinTools } from "../src/tools/builtin-tools.js";
-
-const PRELUDE = `${TOOLS_PRELUDE}\n${NODETOOL_API_PRELUDE_FULL}`;
 
 /** Run a body over a belt of `names`, none of which is really callable. */
 async function run(
@@ -40,8 +38,11 @@ async function run(
   names: readonly string[] = [],
   modules: Record<string, string> = {}
 ) {
+  const prepared = prepareNodetoolModules(code);
+  if (!prepared.ok) throw new Error(prepared.error);
+  const capabilities = mergeCapabilityFacades(undefined, prepared.facades);
   return runInSandbox({
-    code: `${PRELUDE}\n${code}`,
+    code: `${prepared.imports}${code}`,
     context: {} as never,
     globals: {
       __toolNames: [...names],
@@ -51,15 +52,19 @@ async function run(
         result: { called: name }
       })
     },
-    timeoutMs: 20000
+    timeoutMs: 20000,
+    ...(capabilities !== undefined ? { capabilities } : {})
   });
 }
 
 /** The same, plus the arguments every call carried, in order. */
 async function runRecording(code: string, names: readonly string[] = []) {
+  const prepared = prepareNodetoolModules(code);
+  if (!prepared.ok) throw new Error(prepared.error);
+  const capabilities = mergeCapabilityFacades(undefined, prepared.facades);
   const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
   const result = await runInSandbox({
-    code: `${PRELUDE}\n${code}`,
+    code: `${prepared.imports}${code}`,
     context: {} as never,
     globals: {
       __toolNames: [...names],
@@ -72,7 +77,8 @@ async function runRecording(code: string, names: readonly string[] = []) {
         return { ok: true, result: { called: name } };
       }
     },
-    timeoutMs: 20000
+    timeoutMs: 20000,
+    ...(capabilities !== undefined ? { capabilities } : {})
   });
   return { result, calls };
 }
@@ -303,12 +309,15 @@ describe("the retired tools.<name> global", () => {
     expect(result.result).toBe("list_workflows");
   }, 60_000);
 
-  it("is not a thenable, so awaiting it cannot call the thrower", async () => {
+  it("is not a thenable and rejects reflection on tools", async () => {
     const result = await run(
-      `return { keys: Object.keys(tools), then: typeof tools.then };`,
+      `return { then: typeof tools.then };`,
       ["list_workflows", "run_workflow"]
     );
-    expect(result.result).toEqual({ keys: [], then: "undefined" });
+    expect(result.result).toEqual({ then: "undefined" });
+    await expect(
+      run(`return { keys: Object.keys(tools) };`, ["list_workflows"])
+    ).rejects.toThrow(/Reflection or bare references to tools/i);
   }, 60_000);
 });
 
@@ -414,17 +423,19 @@ describe("the nodetool object model's own errors", () => {
     expect(result.result).not.toContain("not a function");
   }, 60_000);
 
-  it("leaves what is really there, awaiting, and logging a namespace alone", async () => {
+  it("leaves what is really there and awaiting a namespace alone, while rejecting reflection", async () => {
     const result = await run(
       `const ns = await nodetool.scripts;
-       return typeof ns.list + "," + typeof ns.voice + "," +
-         Object.keys(nodetool.models).sort().join("/") + "," +
-         JSON.stringify(nodetool.scripts);`,
+       return typeof ns.list + "," + typeof ns.voice;`,
       ["list_scripts"]
     );
     expect(result.error).toBeUndefined();
-    expect(result.result).toBe(
-      "function,function,find/forProvider/generate/list/pick/providers,{}"
-    );
+    expect(result.result).toBe("function,function");
+    await expect(
+      run(`return Object.keys(nodetool.models);`, ["list_models"])
+    ).rejects.toThrow(/Reflection on nodetool\.models/i);
+    await expect(
+      run(`return JSON.stringify(nodetool.scripts);`, ["list_scripts"])
+    ).rejects.toThrow(/Reflection on nodetool\.scripts/i);
   }, 60_000);
 });
