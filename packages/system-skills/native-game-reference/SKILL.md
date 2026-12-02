@@ -1,9 +1,314 @@
 ---
 name: native-game-reference
-description: "Field reference for native game documents: scripts, lifecycle hooks, events, tags and props, 2D visuals, particles, lighting, effects, 3D rendering, physics layers, audio mix, animation graphs, input bindings, HUD widgets, performance and editor panels. Load after native-game when an edit needs one of these fields."
+description: "Field reference for web and native C++ game documents: scripts, lifecycle hooks, events, tags and props, 2D visuals, particles, lighting, effects, 3D rendering, physics layers, audio mix, animation graphs, input bindings, HUD widgets, performance and editor panels. Load after native-game when an edit needs one of these fields."
 ---
 
 # Native game field reference
+
+## Native C++ document contract
+
+Native C++ documents use `engine: "native-cpp-1"`. Native 3D uses
+`schemaVersion: 4`, `dimension: "3d"`, and Jolt. Native 2D uses
+`schemaVersion: 5`, `dimension: "2d"`, and the ported TypeScript swept AABB
+solver. Call `native_cpp_game_schema {dimension:"2d"}` or the `"3d"` variant
+for admitted document, transaction, and command declarations. Schema numbers alone
+do not select the engine. The legacy web reference below has a different envelope.
+
+Both dimensions share scenes, prefabs, scripts, prepared assets, input actions,
+HUD, audio, document operations, and the **Luau (`0.748`)** script lifecycle.
+Always set explicit `language: "luau"` on every `scripts[]` entry (`native-cpp-1`
+executes Luau `0.748` exclusively; legacy v4/v5 documents with omitted or `"js"`
+language decode cleanly to preserve source bytes and return an explicit migration
+diagnostic until migrated to Luau). Native 3D transforms use
+position in meters, Y-up, quaternion rotation, and unit scale for physics.
+Collision layers are 0–15 with 16-bit masks. Both masks must admit the other layer.
+Mesh colliders require static bodies.
+
+Native 3D cameras use either a fixed `camera:{position:[x,y,z],target:[x,y,z],fov}`
+or a first-person camera:
+
+```json
+{"kind":"firstPerson","targetId":"player","offset":[0,0.65,0],"yaw":0,"pitch":0,"sensitivity":0.002,"minPitch":-1.3,"maxPitch":1.3,"fov":78,"near":0.03,"far":160}
+```
+
+Place this object in document `camera`. The target must exist in every scene.
+The eye follows the target's world position plus the world-space `offset`.
+Yaw and pitch are radians, while `fov` is degrees. Session input
+`look:{x,y}` contains raw mouse pixels for that tick. The core subtracts
+`look.x * sensitivity` from yaw and `look.y * sensitivity` from pitch, clamps
+pitch, and preserves the angles in same-session snapshots. Scripts read resolved
+`ctx.camera.position`, `target`, `forward`, `yaw`, `pitch`, `fov`, `near`, and `far`
+after that tick's look input. Use this aim state for queries instead of applying
+look a second time. Raw look is also available as `ctx.input.look`.
+
+Committed frames expose the resolved camera for both desktop and browser
+rendering. Qt captures use that same camera. Fixed cameras keep their previous
+behavior and accept optional clipping planes, defaulting to `near:0.05` and
+`far:10000`. In the Qt first-person player, click the view to capture mouse look,
+press Escape to release it, or hold the right mouse button and drag. Declared
+`inputActions` bindings such as `KeyF` and `KeyR` produce held action states and
+are retained alongside raw look in input recordings.
+
+A model visual can set `cameraRelative:true` for a viewmodel. Its entity must be
+a root with no body, collider, or character. Its descendants must also remain
+nonphysical. Its authored transform is local to the resolved camera. The core emits a world-space frame
+pose and removes the presentation marker, so renderers apply no second camera
+transform. This changes presentation only and keeps the authored transform and
+physical world unchanged.
+
+A scene can instead select `activeCameraId` from its entities. That entity uses
+`camera3d:{projection:{kind:"perspective",fov,near,far},behavior:{kind:"fixed"}}`.
+Its parent hierarchy places and orients the eye. This mode preserves camera,
+weapon, and muzzle child transforms. Native 3D `setVisual` takes a quaternion
+at the top level, for example `{kind:"setVisual",rotation:[0,0,0,1]}`. It
+replaces the issuing nonphysical entity's local visual rotation. The camera's
+resolved `up` vector preserves roll. Follow and orthographic cameras are rejected.
+
+Native 3D presentation frames bake entity hierarchy poses into world TRS and
+remove `parentId` from frame entities. Authored documents retain their parent
+links and local transforms. Parent scale must commute with child rotation:
+uniform scale permits any rotation, while nonuniform scale permits rotations
+within equally scaled axes. Rotations across unequally scaled axes are rejected
+before document commit and before a simulation tick commits. Prepared glTF node
+matrices retain their own model hierarchy.
+
+### Native 3D presentation subset
+
+The native presentation contract admits the fields used by BLACKSITE. Select
+its scene `environment` explicitly when using `light3d`, `decal3d`, `particles`,
+`animator3d`, or primitive material and shadow fields. Its `postProcessing` must
+include `enabled:true`, `toneMapping:"agx"`, and `antialias:"smaa"`. Exposure,
+bloom threshold, softness, radius and intensity, and vignette intensity, radius
+and softness use the shared TypeScript vocabulary. Other tone mapping and
+antialias branches, and disabled post-processing, are rejected. Documents without
+an environment keep the existing fixed shading path.
+
+Environment fields include background, colored ambient light, height fog, solid
+or procedural sky, and shadow settings. Procedural `sunEntityId` must identify a
+directional light in that scene. HDR images, linear fog, and spot lights are not
+admitted. A scene allows 32 directional and point lights combined, one
+shadow-casting directional light, and four shadow-casting point lights. Shadow
+maps are 512, 1024 or 2048 pixels, with two to four directional cascades when
+configured.
+
+Primitive visuals can add `material` with `color`, `metalness`, `roughness`,
+`opacity`, `emissive`, `alphaMode`, and `alphaCutoff`. Use `alphaMode:"blend"`
+for translucent surfaces. Both model and primitive visuals support `castShadow`
+and `receiveShadow`. Prepared model materials preserve glTF base color,
+metalness, roughness, normal-map scale and channel sampler settings, emissive
+color, alpha mode and cutoff, and double-sided state. Their physical rendering
+uses the explicit environment path. `animator3d` selects an `initialClip` from
+`clips`, whose values are `clip:0`, `clip:1`, and so on, with `playbackRate` and
+`loop`. Frames resolve the clip index and committed animation time.
+
+The document can supply `presentation:{aspectRatio,hudWidth,hudHeight}` and
+`ui:{safeArea,nodes}`. Native UI supports panel, text and bar nodes with the shared
+parent, anchor, pivot, offset, visibility and opacity fields. Parents must be
+preceding panels. Panels and bars require dimensions. `fontId` selects a verified
+font asset. `ui` commands update text, bar values and visibility by node ID.
+Other widget kinds and health-derived bar sources are rejected.
+
+Native 3D particles use the shared emitter fields used by BLACKSITE: point,
+sphere, cone or box shapes, local or world space, continuous rates and bursts,
+lifetimes, initial speed, size and opacity curves, color gradients, gravity and drag.
+Drawing supports billboards, stretched billboards, and world-aligned tetrahedron
+meshes. Sprite sheets, child emitters, speed curves, circular and edge shapes,
+velocity-aligned meshes and color ranges are rejected. `emitParticles` selects an
+optional emitter and burst count. The portable native presentation helper
+advances every committed tick and publishes at most 8192 resolved samples.
+Same-session snapshots preserve particle state and UI overrides, including tick
+rollback and replay.
+
+At most 32 `decal3d` projectors use verified image assets and an explicit model
+receiver or a receiver root containing model descendants. Their size, opacity
+and render order follow the shared TypeScript fields. Prepared receiver geometry
+must satisfy the decal helper's rigid and opaque restrictions. Native rendering
+limits each projector to 200,000 eligible receiver triangles, summed across its
+receiver geometry before broadphase filtering. Splitting the same geometry across
+meshes or models leaves this count unchanged. This limit is stricter than the
+legacy web engine's visited-triangle accounting. An over-budget projector is
+dropped with a bounded, nonfatal per-decal diagnostic.
+
+Native 2D uses `transform:{x,y,rotation,scaleX,scaleY}` in Y-up world units with
+radians, plus the TypeScript component vocabulary `body2d`, `collider2d`, `sprite`,
+`animator`, `tilemap`, `camera2d`, and `light2d`. Bodies are static or kinematic.
+Colliders are axis-aligned with 32-bit category/mask filtering, sensors, and
+one-way surfaces. Physics ancestors must remain fixed translations with zero
+rotation and unit scale. Visual-only hierarchies can rotate and scale. A camera
+entity's transform places its `camera2d`; document `camera2d` supplies the default.
+Scene `gravity`, `lighting`, and `backgrounds` override document defaults.
+`healthEntityId` chooses the HUD health entity.
+
+Native 2D commands use `{x,y}` vectors. `move` rejects `jump`; check committed
+`grounded` state and issue `setVelocity` for a jump. Use static-body velocity for
+platform carry/push. `setPosition` teleports without carrying riders. `setVisual`
+can select atlas frame, tint, opacity, flip, rotation, and positive visual scales
+without changing collider transforms. Image assets support `sampling`, normalized
+`pivot`, and `trim:{sourceWidth,sourceHeight,x,y}`. Animation samples committed
+ticks. Audio `position:{x,y}` is explicit world-space placement. Native 2D rejects
+3D vectors, quaternions, impulses, and capsule characters before execution.
+
+### Native Luau scripting (`language: "luau"`)
+
+A behavior references a script by `scriptId` and owns explicit JSON-compatible
+state stored as copy-on-write `ScriptValue` trees on the hot path. Set
+`language: "luau"` explicitly on every `scripts[]` entry in v4/v5 documents
+(`native-cpp-1` executes Luau `0.748` exclusively and rejects omitted or `"js"`
+scripts with an explicit migration diagnostic while preserving original source
+bytes).
+
+Each behavior invocation runs inside a fresh isolated Luau child thread
+(`lua_newthread` + `luaL_sandboxthread`) with a locked `_ENV` metatable. Persist
+data in `ctx.state` or a returned `{ state = ... }` table, never in globals or
+module closures. Writing to an undeclared global raises `SCRIPT_ERROR`. Unsafe
+or non-deterministic globals (`io`, `os`, `package`, `require`, `dofile`,
+`loadfile`, `loadstring`, `debug`, `collectgarbage`, `gcinfo`, `getfenv`,
+`setfenv`, `coroutine`, `newproxy`, `print`, `_G`, `buffer`, and
+`math.randomseed`) are removed. Hooks are synchronous at 60 Hz with no
+filesystem, networking, or Qt access.
+
+A minimal 3D Luau module with lifecycle hooks, a named timer, deterministic
+randomness, frozen world lookup, and JSON round-trip helpers:
+
+```lua
+return {
+  onStart = function(ctx)
+    ctx.state.ticks = 0
+    ctx.state.cleared = ctx.null
+    ctx.state.history = ctx.array()
+    ctx.state.flags = ctx.object()
+    every(30, "pulse")
+  end,
+
+  pulse = function(ctx)
+    local roll = math.random()
+    ctx.log("pulse", ctx.tick, roll)
+    ctx.command({ kind = "score", amount = 1 })
+  end,
+
+  onFixedUpdate = function(ctx)
+    ctx.state.ticks = (ctx.state.ticks or 0) + 1
+    local selfEntity = ctx.world.get(ctx.entityId)
+    if selfEntity ~= nil then
+      local keys = ctx.sortedKeys(ctx.state)
+      if #keys > 0 then
+        ctx.state.lastKey = keys[1]
+      end
+    end
+  end,
+}
+```
+
+A native 2D Luau module reading `ctx.input.actions`, checking `grounded` from
+`ctx.world.get(ctx.entityId)` before jumping, and loading/saving durable progress:
+
+```lua
+return {
+  onStart = function(ctx)
+    ctx.state.best = 0
+    ctx.command({ kind = "load", scope = "progress", slot = "run" })
+  end,
+
+  onFixedUpdate = function(ctx)
+    local loaded = ctx.input.loaded
+    if loaded ~= nil then
+      for _, entry in ipairs(loaded) do
+        if entry.slot == "run" and entry.data ~= nil and entry.data ~= ctx.null then
+          ctx.state.best = entry.data.best or ctx.state.best
+        end
+      end
+    end
+
+    local actions = ctx.input.actions
+    local moveX = ((actions ~= nil and actions.right == true) and 1 or 0)
+      - ((actions ~= nil and actions.left == true) and 1 or 0)
+    local selfEntity = ctx.world.get(ctx.entityId)
+    local grounded = selfEntity ~= nil and selfEntity.grounded == true
+    if grounded and actions ~= nil and actions.jump == true then
+      ctx.command({ kind = "setVelocity", velocity = { x = moveX * 4, y = 7.5 } })
+    elseif moveX ~= 0 then
+      ctx.command({ kind = "move", direction = { x = moveX, y = 0 } })
+    end
+  end,
+}
+```
+
+#### Luau context and host APIs
+
+- **Identity and frame state:** `ctx.dimension` (`"3d"` or `"2d"`),
+  `ctx.entityId`, `ctx.behaviorId`, `ctx.scriptId`, `ctx.tick`, `ctx.rngState`,
+  `ctx.camera` (3D resolved camera fields, empty table in 2D), `ctx.limits`
+  (`maxCommands`, `maxTickMs`, `maxStateBytes`, `maxTimers`).
+- **Mutable data and events:** `ctx.state` (persists across ticks when mutated
+  in place unless the hook returns a table containing an explicit `state` key),
+  `ctx.props` (detached mutable copy), `ctx.events` (1-based array),
+  `ctx.queryResults` (1-based array of previous tick query hits), and
+  `ctx.input` (`move`, `jump`, `look`, `actions`, `loaded`). Inside contact
+  hooks, `ctx.contact` holds `{kind, a, b, sensor, phase?, normalX?, normalY?, normal?}`.
+  Inside `onEvent`, `ctx.event` holds the triggering event value.
+- **World and commands:** `ctx.world.get(id)` returns a deeply frozen table tree
+  (all nested tables read-only, 1 MiB budget) or `nil` when missing.
+  `ctx.world.query(q)` queues a spatial query whose result arrives next tick in
+  `ctx.queryResults`. `ctx.command(cmd)` validates and stages one command.
+  `ctx.log(...)` records bounded JSON diagnostics.
+- **Determinism and JSON fidelity:** `ctx.random()` and `math.random()` (with 0,
+  1, or 2 arguments) both advance the session's deterministic LCG stream.
+  `ctx.null` is a read-only sentinel that serializes to JSON `null` (whereas
+  assigning Lua `nil` deletes a table key). `ctx.array(t?)` and `ctx.object(t?)`
+  tag empty tables so JSON `[]` and `{}` round-trip losslessly.
+  `ctx.sortedKeys(t)` returns a deterministic 1-based array of finite numeric
+  keys sorted ascending followed by string keys sorted lexicographically, because
+  Luau `pairs` dictionary iteration is unordered.
+- **Timers (host globals):** `after(ticks, name)`, `every(ticks, name)`, and
+  `cancelTimer(name)` schedule or remove named methods on the returned module
+  table. Timer state is saved in same-session snapshots.
+- **Return values:** Returning nothing or omitting `state` preserves mutated
+  `ctx.state`. Returning `{ state = ctx.null }` replaces state with JSON `null`.
+  Returning `{ commands = { ... } }` appends commands in 1-based array order.
+
+#### Lifecycle order and Luau pitfalls
+
+Hooks run in deterministic order per tick: `onStart`, `onSceneEnter`, ordered
+contacts (`onTriggerEnter`, `onTriggerExit`, `onContact`), `onEvent`, due named
+timers (repeating timers reschedule before invoking their handler), then
+`onFixedUpdate` or `onUpdate`. Post-physics `onLateUpdate` and cascade
+`onDestroy` run in separate invocations and are skipped by single-function
+scripts.
+
+Watch for these Luau language differences:
+
+1. Arrays are 1-based (`#t`, `t[1]`, `ipairs`). Mixed array/map tables and
+   sparse holes fail state serialization.
+2. Declare all local variables with `local`. Undeclared global assignments error
+   in the locked `_ENV` sandbox.
+3. Inequality is `~=`, not `!=`.
+4. `ctx.input.actions` and `ctx.input.loaded` are `nil` on ticks that omit them,
+   so check for `nil` before indexing.
+5. Assigning `nil` deletes a key from a table. Use `ctx.null` to store JSON
+   `null` or to replace root state with `null`.
+6. Native 3D `setVisual` expects a 4-element quaternion `{x, y, z, w}`, while 3D
+   position/velocity/direction commands take 3-element arrays `{x, y, z}` and
+   native 2D commands take `{x = ..., y = ...}` records.
+
+The generated declarations returned by `native_cpp_game_schema` describe commands
+and world queries. Commands are validated before commit. Movement affects the
+current physics step. Query and contact results reach scripts on the next tick.
+Scripts run in stable entity/behavior order at 60 Hz. A failed script batch rolls
+back state, RNG, timers, commands, and presentation effects. Runtime inspection
+and source replacement errors name the relevant source revision.
+
+Use `native_cpp_game_get` entity/script views to inspect large documents. Use
+native typed operations with `expected_revision` for edits. `setScript` validates
+source before save. A valid simulation-affecting edit restarts the running state
+from the authored document. Saved documents and short resource IDs are handled by
+the authorized host. Native physics snapshots only restore inside their original
+live session.
+
+
+## Legacy web engine reference
+
+The remaining sections describe the web engine, not `native-cpp-1`. Their schema
+versions and command fields must not be copied into native C++ documents.
 
 The fields and runtime rules behind `native-game`. Load `native-game` first for
 the build, playtest and asset loop. The `edit_native_game` op description also
@@ -205,9 +510,22 @@ one before it. Within a tick they run in this order:
 5. Due timers, in the order they were scheduled.
 6. `onFixedUpdate` or `onUpdate`. They are aliases. Define one of them.
 
-`onDestroy` runs alone in the tick after the entity despawns. It may return
-only `hud`, `emit`, `spawn`, `despawn`, `sceneTransition`, `log`, `assert`, `save` and `load` commands. A scene
+In the legacy TypeScript runtime, `onDestroy` runs alone in the tick after the
+entity despawns, may return only `hud`, `emit`, `spawn`, `despawn`,
+`sceneTransition`, `log`, `assert`, `save`, and `load` commands, and a scene
 transition discards behavior state without calling `onDestroy`.
+
+In the Native C++ runtime, despawning an entity cascades through its `parentId`
+descendants in a bounded two-phase flush (up to 16 rounds per tick, throwing
+`resource_limit` if exceeded). Phase 1 runs `onDestroy` on the same tick in
+child-before-parent order while `world.get()` still resolves the intact
+hierarchy. Phase 2 detaches and removes children before parents and releases
+their behavior state and timers. Despawns emitted from `onDestroy` resolve in
+subsequent flush rounds on the same tick. Native scene transitions run outgoing
+`onDestroy` hooks before committing the transition, preserving behavior state
+during the hook, and a same-tick despawn plus transition destroys each outgoing
+behavior once. Function scripts run only as updates and are not called during
+native destruction.
 
 `after(ticks, name)` calls the object's method `name` once, `ticks` ticks
 later. `every(ticks, name)` calls it every `ticks` ticks. `ticks` is an

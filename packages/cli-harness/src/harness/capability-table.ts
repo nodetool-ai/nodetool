@@ -3164,6 +3164,106 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     ],
   },
   {
+    name: "native_cpp_game_schema",
+    module: "native-cpp-game",
+    impl: "packages/agents/src/capabilities/native-cpp-game.ts",
+    contract: "2e1292af79b5",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-native-cpp-game.test.ts",
+    ],
+  },
+  {
+    name: "native_cpp_game_create",
+    module: "native-cpp-game",
+    impl: "packages/agents/src/capabilities/native-cpp-game.ts",
+    contract: "aec2ba526b20",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-native-cpp-game.test.ts",
+    ],
+  },
+  {
+    name: "native_cpp_game_get",
+    module: "native-cpp-game",
+    impl: "packages/agents/src/capabilities/native-cpp-game.ts",
+    contract: "d69b06a49246",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-native-cpp-game.test.ts",
+    ],
+  },
+  {
+    name: "native_cpp_game_edit",
+    module: "native-cpp-game",
+    impl: "packages/agents/src/capabilities/native-cpp-game.ts",
+    contract: "98255ade8649",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-native-cpp-game.test.ts",
+    ],
+  },
+  {
+    name: "native_cpp_game_simulate",
+    module: "native-cpp-game",
+    impl: "packages/agents/src/capabilities/native-cpp-game.ts",
+    contract: "a9a1a1add7a7",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-native-cpp-game.test.ts",
+    ],
+  },
+  {
+    name: "native_cpp_game_capture",
+    module: "native-cpp-game",
+    impl: "packages/agents/src/capabilities/native-cpp-game.ts",
+    contract: "5bec9a7fc49d",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-native-cpp-game.test.ts",
+    ],
+  },
+  {
+    name: "native_cpp_game_bench",
+    module: "native-cpp-game",
+    impl: "packages/agents/src/capabilities/native-cpp-game.ts",
+    contract: "e83ee24e1365",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-native-cpp-game.test.ts",
+    ],
+  },
+  {
+    name: "native_cpp_game_export",
+    module: "native-cpp-game",
+    impl: "packages/agents/src/capabilities/native-cpp-game.ts",
+    contract: "ca187534961e",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-native-cpp-game.test.ts",
+    ],
+  },
+  {
+    name: "native_cpp_game_editor",
+    module: "native-cpp-game",
+    impl: "packages/agents/src/capabilities/native-cpp-game.ts",
+    contract: "619a3acf82a1",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-native-cpp-game.test.ts",
+    ],
+  },
+  {
+    name: "native_cpp_game_install_asset",
+    module: "native-cpp-game",
+    impl: "packages/agents/src/capabilities/native-cpp-game.ts",
+    contract: "dd1195a61158",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-native-cpp-game.test.ts",
+    ],
+  },
+  {
     name: "list_scripts",
     module: "scripts",
     impl: "packages/agents/src/capabilities/scripts.ts",

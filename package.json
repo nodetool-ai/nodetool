@@ -188,6 +188,7 @@
     "chat": "node ./packages/cli-chat/dist/chat-entry.js",
     "node-editor": "node native/node-editor/scripts/run.mjs",
     "timeline": "node native/timeline/scripts/run.mjs",
+    "game-editor": "node native/game/scripts/run-editor.mjs",
     "nodetool": "node ./packages/cli/dist/nodetool.js",
     "generate:logos": "node scripts/generate-logos.mjs",
     "generate:node-docs": "node scripts/generate-node-docs.mjs && node scripts/build-node-index.mjs",

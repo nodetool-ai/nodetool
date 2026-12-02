@@ -1,0 +1,184 @@
+find_package(Qt6 6.12 REQUIRED COMPONENTS QuickControls2 QuickShapes Network Svg)
+
+option(GAME_EDITOR_CHAT "Enable NodeTool.Chat assistant panel in game editor" ON)
+option(GAME_EDITOR_MEDIA_PLAYER "Enable Qt Multimedia preview in game editor" ON)
+
+if(NOT TARGET nodetool_ui_primitives)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../ui_primitives"
+                   "${CMAKE_CURRENT_BINARY_DIR}/ui_primitives"
+                   EXCLUDE_FROM_ALL)
+endif()
+
+if(NOT TARGET nodetool_dock)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../dock"
+                   "${CMAKE_CURRENT_BINARY_DIR}/dock"
+                   EXCLUDE_FROM_ALL)
+endif()
+
+if(NOT TARGET nodetool_code_editor)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../code-editor"
+                   "${CMAKE_CURRENT_BINARY_DIR}/code-editor"
+                   EXCLUDE_FROM_ALL)
+endif()
+
+set(GAME_EDITOR_HAS_MEDIA_PLAYER OFF)
+if(GAME_EDITOR_MEDIA_PLAYER)
+  find_package(Qt6 6.12 QUIET COMPONENTS Multimedia)
+  if(TARGET Qt6::Multimedia AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../media-player/CMakeLists.txt")
+    if(NOT TARGET nodetool_media_player)
+      add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../media-player"
+                       "${CMAKE_CURRENT_BINARY_DIR}/media-player"
+                       EXCLUDE_FROM_ALL)
+    endif()
+    set(GAME_EDITOR_HAS_MEDIA_PLAYER ON)
+  endif()
+endif()
+
+set(GAME_EDITOR_HAS_CHAT OFF)
+if(GAME_EDITOR_CHAT)
+  find_package(Qt6 6.12 QUIET COMPONENTS WebSockets QuickTest)
+  if(TARGET Qt6::WebSockets AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../chat/CMakeLists.txt")
+    if(NOT TARGET nodetool_chat)
+      add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../chat"
+                       "${CMAKE_CURRENT_BINARY_DIR}/chat"
+                       EXCLUDE_FROM_ALL)
+    endif()
+    set(GAME_EDITOR_HAS_CHAT ON)
+  endif()
+endif()
+
+add_library(game_editor_model
+  src/editor/AddableComponentModel.cpp
+  src/editor/AddableComponentModel.h
+  src/editor/AnimationGraphModel.cpp
+  src/editor/AnimationGraphModel.h
+  src/editor/AssetBrowserModel.cpp
+  src/editor/AssetBrowserModel.h
+  src/editor/ConsoleLogModel.cpp
+  src/editor/ConsoleLogModel.h
+  src/editor/EditorController.cpp
+  src/editor/EditorController.h
+  src/editor/EntityTreeModel.cpp
+  src/editor/EntityTreeModel.h
+  src/editor/GameAssetThumbnailProvider.cpp
+  src/editor/GameAssetThumbnailProvider.h
+  src/editor/GameChatHost.cpp
+  src/editor/GameChatHost.h
+  src/editor/GameCommandRegistry.cpp
+  src/editor/GameCommandRegistry.h
+  src/editor/InspectorModel.cpp
+  src/editor/InspectorModel.h
+  src/editor/ParticleEmitterModel.cpp
+  src/editor/ParticleEmitterModel.h
+  src/editor/ProfilerSampleModel.cpp
+  src/editor/ProfilerSampleModel.h
+  src/editor/SceneListModel.cpp
+  src/editor/SceneListModel.h
+  src/editor/ScriptListModel.cpp
+  src/editor/ScriptListModel.h)
+target_include_directories(game_editor_model PUBLIC src)
+target_link_libraries(game_editor_model PUBLIC game_core game_render Qt6::Network)
+if(GAME_EDITOR_HAS_MEDIA_PLAYER)
+  target_compile_definitions(game_editor_model PUBLIC GAME_EDITOR_HAS_MEDIA_PLAYER=1)
+endif()
+if(GAME_EDITOR_HAS_CHAT)
+  target_compile_definitions(game_editor_model PUBLIC GAME_EDITOR_HAS_CHAT=1)
+endif()
+
+qt_add_library(game_editor_qml STATIC)
+set(GAME_EDITOR_QML_NAMES
+  Editor
+  EditorContent
+  GameToolbar
+  GameNoticesBar
+  GameStatusBar
+  HierarchyPanel
+  ViewportPanel
+  ViewportToolbar
+  OrientationGizmo3D
+  InspectorPanel
+  ComponentFieldRow
+  ParticleEditor
+  ScriptsPanel
+  AssetsPanel
+  ConsolePanel
+  ProfilerPanel
+  AnimationGraphPanel
+  SceneSettingsSection
+  CollisionMatrixEditor
+  GameSettingsTab
+  CommandPaletteDialog
+  ShortcutsDialog
+  GameAssistantPanel)
+if(GAME_EDITOR_HAS_MEDIA_PLAYER)
+  list(APPEND GAME_EDITOR_QML_NAMES AudioPreviewEmbed)
+endif()
+if(GAME_EDITOR_HAS_CHAT)
+  list(APPEND GAME_EDITOR_QML_NAMES AssistantChatEmbed)
+endif()
+set(GAME_EDITOR_QML_FILES "")
+foreach(qml_name IN LISTS GAME_EDITOR_QML_NAMES)
+  set_source_files_properties(qml/${qml_name}.qml PROPERTIES QT_RESOURCE_ALIAS ${qml_name}.qml)
+  list(APPEND GAME_EDITOR_QML_FILES qml/${qml_name}.qml)
+endforeach()
+qt_add_qml_module(game_editor_qml
+  URI NodeTool.GameEditor
+  VERSION 1.0
+  RESOURCE_PREFIX "/qt/qml"
+  OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/NodeTool/GameEditor"
+  NO_CACHEGEN
+  SOURCES
+    src/editor/EditorBootstrap.h
+    src/editor/EditorBootstrap.cpp
+  QML_FILES
+    ${GAME_EDITOR_QML_FILES})
+target_link_libraries(game_editor_qml PUBLIC
+  game_editor_model
+  nodetool_ui_primitives
+  nodetool_dock
+  nodetool_code_editor
+  Qt6::QuickControls2
+  Qt6::QuickShapes)
+if(GAME_EDITOR_HAS_MEDIA_PLAYER)
+  target_link_libraries(game_editor_qml PUBLIC nodetool_media_player nodetool_media_playerplugin)
+endif()
+if(GAME_EDITOR_HAS_CHAT)
+  target_link_libraries(game_editor_qml PUBLIC nodetool_chat nodetool_chatplugin nodetool_model_pickerplugin)
+endif()
+
+add_executable(game-editor src/editor/Main.cpp)
+target_link_libraries(game-editor PRIVATE game_editor_qml game_editor_qmlplugin Qt6::QuickControls2)
+nodetool_use_dock(game-editor)
+nodetool_use_code_editor(game-editor)
+
+if(BUILD_TESTING)
+  add_executable(game-editor-tests tests/EditorTest.cpp)
+  target_link_libraries(game-editor-tests PRIVATE game_editor_model Qt6::Test)
+  add_test(NAME native-game-editor COMMAND game-editor-tests)
+  set_tests_properties(native-game-editor PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  add_test(NAME native-game-editor-ui COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/editor_ui_test.py $<TARGET_FILE:game-editor>)
+  set_tests_properties(native-game-editor-ui PROPERTIES LABELS "player;editor")
+
+  add_executable(game-editor-gesture-tests tests/EditorGestureTest.cpp)
+  target_link_libraries(game-editor-gesture-tests PRIVATE game_editor_qml game_editor_qmlplugin Qt6::QuickControls2 Qt6::Test)
+  nodetool_use_dock(game-editor-gesture-tests)
+  nodetool_use_code_editor(game-editor-gesture-tests)
+  add_test(NAME native-game-editor-gestures COMMAND game-editor-gesture-tests)
+  if(APPLE)
+    set_tests_properties(native-game-editor-gestures PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  else()
+    set_tests_properties(native-game-editor-gestures PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=xcb;QT_XCB_GL_INTEGRATION=xcb_egl;LIBGL_ALWAYS_SOFTWARE=1")
+  endif()
+
+  add_executable(game-chat-host-tests tests/GameChatHostTest.cpp)
+  target_link_libraries(game-chat-host-tests PRIVATE game_editor_qml game_editor_qmlplugin Qt6::QuickControls2 Qt6::Test)
+  nodetool_use_dock(game-chat-host-tests)
+  nodetool_use_code_editor(game-chat-host-tests)
+  add_test(NAME native-game-chat-host COMMAND game-chat-host-tests)
+  if(APPLE)
+    set_tests_properties(native-game-chat-host PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  else()
+    set_tests_properties(native-game-chat-host PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=xcb;QT_XCB_GL_INTEGRATION=xcb_egl;LIBGL_ALWAYS_SOFTWARE=1")
+  endif()
+endif()
+qt_finalize_target(game-editor)
