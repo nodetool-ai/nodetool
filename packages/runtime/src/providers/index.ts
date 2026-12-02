@@ -98,6 +98,7 @@ import { RodinProvider } from "./rodin-provider.js";
 import { CohereProvider } from "./cohere-provider.js";
 import { VoyageProvider } from "./voyage-provider.js";
 import { JinaProvider } from "./jina-provider.js";
+import { AssetFeedProvider } from "./assetfeed-provider.js";
 import { FakeProvider } from "./fake-provider.js";
 import { HiggsfieldProvider } from "./higgsfield-provider.js";
 import { UseapiProvider } from "./useapi-provider.js";
@@ -418,6 +419,7 @@ export { RodinProvider };
 export { CohereProvider };
 export { VoyageProvider };
 export { JinaProvider };
+export { AssetFeedProvider };
 export {
   FakeProvider,
   createFakeToolCall,
@@ -860,6 +862,9 @@ registerBuiltinProvider(PROVIDER_IDS.VOYAGE, VoyageProvider, {
   VOYAGE_API_KEY: ""
 });
 registerBuiltinProvider(PROVIDER_IDS.JINA, JinaProvider, { JINA_API_KEY: "" });
+registerBuiltinProvider(PROVIDER_IDS.ASSETFEED, AssetFeedProvider, {
+  ASSETFEED_API_KEY: ""
+});
 registerBuiltinProvider(PROVIDER_IDS.DEEPSEEK, DeepSeekProvider, {
   DEEPSEEK_API_KEY: ""
 });

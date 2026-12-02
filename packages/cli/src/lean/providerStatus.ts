@@ -60,6 +60,7 @@ export const KEYED_PROVIDERS: readonly ProviderCredential[] = [
   { id: "cohere", name: "Cohere", credentials: ["COHERE_API_KEY"] },
   { id: "voyage", name: "Voyage AI", credentials: ["VOYAGE_API_KEY"] },
   { id: "jina", name: "Jina AI", credentials: ["JINA_API_KEY"] },
+  { id: "assetfeed", name: "AssetFeed", credentials: ["ASSETFEED_API_KEY"] },
   { id: "deepseek", name: "DeepSeek", credentials: ["DEEPSEEK_API_KEY"] },
   { id: "xai", name: "xAI", credentials: ["XAI_API_KEY"] },
   { id: "azure_openai", name: "Azure OpenAI", credentials: ["AZURE_OPENAI_API_KEY", "AZURE_OPENAI_ENDPOINT"] },

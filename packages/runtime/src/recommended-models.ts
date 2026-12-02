@@ -129,6 +129,17 @@ export const RECOMMENDED_MODELS: RecommendedUnifiedModel[] = [
     provider: "jina"
   },
   {
+    id: "assetfeed/assetfeed-embed-v1",
+    type: "embedding_model",
+    name: "AssetFeed Embed v1",
+    repo_id: null,
+    path: null,
+    downloaded: false,
+    modality: "language",
+    task: "embedding",
+    provider: "assetfeed"
+  },
+  {
     id: "gpt-image-2",
     type: "image_model",
     name: "GPT Image 2",

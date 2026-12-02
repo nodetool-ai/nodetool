@@ -230,6 +230,7 @@ Embedding models turn text into numbers so that [collections](collections.md) ca
 | Cohere | embed-v4.0, embed-english-v3.0, embed-multilingual-v3.0 |
 | Voyage AI | voyage-3.5 and the Voyage line |
 | Jina AI | jina-embeddings-v3 |
+| AssetFeed | assetfeed/assetfeed-embed-v1 |
 | Together AI | m2-bert, BGE, and other open embedding models |
 | Ollama · llama.cpp local · Transformers.js | Embedding models that run on your machine with no key (Transformers.js downloads its models on first use) |
 | vLLM · OpenRouter · Replicate · HuggingFace | Any embedding model the server or provider lists |

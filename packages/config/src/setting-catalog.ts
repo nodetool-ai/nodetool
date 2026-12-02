@@ -751,6 +751,11 @@ sec(
   "Voyage AI API key for text and multimodal embeddings. Get yours at https://dashboard.voyageai.com/organization/api-keys"
 );
 sec(
+  "ASSETFEED_API_KEY",
+  "AssetFeed",
+  "AssetFeed API key for text embeddings. Get yours at https://assetfeed.com/api-keys"
+);
+sec(
   "LLAMA_API_KEY",
   "LlamaCpp",
   "API key for authenticating with llama-server"
