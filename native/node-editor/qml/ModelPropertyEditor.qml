@@ -140,7 +140,7 @@ ColumnLayout {
         Rectangle {
             objectName: "model-validation-ring-" + root.descriptor.name
             anchors.fill: parent
-            z: 1
+            z: Ui.Metrics.layerOverlay
             visible: root.validationState !== ""
             readonly property color accent: root.validationState === "error" ? Ui.Theme.statusError : Ui.Theme.statusWarning
             color: Qt.alpha(accent, root.validationState === "error" ? 0.10 : 0.06)

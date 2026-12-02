@@ -690,7 +690,8 @@ private slots:
     for (auto *widget : window.activeEditor()->findChildren<QQuickWidget *>()) {
       if (widget->source().fileName() == "Inspector.qml") { inspectorWidget = widget; break; }
     }
-    QVERIFY(inspectorWidget != nullptr && inspectorWidget->rootObject() != nullptr);
+    if (inspectorWidget == nullptr) { QFAIL("The inspector widget is missing"); }
+    QVERIFY(inspectorWidget->rootObject() != nullptr);
     QTRY_VERIFY(inspectorWidget->isVisible());
     QTRY_VERIFY(visibleItem(inspectorWidget->rootObject(), "inspector-validation-errors"));
     auto *bannerText = visibleItem(inspectorWidget->rootObject(), "inspector-validation-text");

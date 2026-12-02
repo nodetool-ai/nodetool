@@ -96,7 +96,7 @@ Rectangle {
                 Rectangle {
                     id: validationBanner
                     objectName: "inspector-validation-errors"
-                    readonly property var errors: root.info.validationErrors || []
+                    readonly property list<string> errors: root.info.validationErrors || []
                     visible: errors.length > 0
                     Layout.fillWidth: true
                     implicitHeight: bannerRow.implicitHeight + Ui.Metrics.md * 2
