@@ -37,15 +37,23 @@ storyboard without a server.
    host scopes every database and storage call to the run's owner and
    project.
 4. **No host paths cross the interface.** Files are addressed by root and
-   relative path, objects by id, bytes by asset id or URI. The one exception
-   is `io.exec`, which stages files for a host program.
+   relative path, objects by id, bytes by asset id or URI. The exceptions are
+   `materialize`, which hands a native decoder a local copy of a file, and
+   `io.exec`, which stages files for a host program.
 5. **Async, cancellable, streaming where bytes are large.** Every call takes
    the run's signal. Reads and fetches can stream.
-6. **One definition, three implementations.** The types live in
-   `@nodetool-ai/runtime-core`. The server, the native host and a test fake
-   implement them, and one contract suite runs against all three.
+6. **One definition, four implementations.** The types live in
+   `@nodetool-ai/runtime-core`. The server's run context, the native host, a
+   client of a NodeTool server and a test fake implement them, and one
+   contract suite runs against all four.
 7. **The same names in QML.** A QML app sees the same namespaces and
    operations, adapted to Qt types.
+8. **Any backend behind the same interface.** A caller never knows whether
+   `Host` is served in process or by a NodeTool server, local, remote or
+   cloud. So every operation is a request and a response of plain JSON plus
+   byte streams, with cursors for paging and error codes instead of thrown
+   host objects. Nothing that only works in one process, such as a live file
+   handle or a callback, crosses the interface.
 
 ## 3. The interface
 
@@ -107,7 +115,10 @@ interface Db {
 - Special queries stay as named query fields, not methods. `findRecastStoryboard`
   becomes `storyboards.list({ recastOf })`.
 - `watch` is new. QML list models need it. On the server it maps onto the
-  existing update events, and in process onto SQLite's update hook.
+  existing `resource_change` bus (`packages/websocket/src/lib/resource-change-bus.ts`).
+  The runner's SQLite exposes no update hook, so in process it needs the
+  repository to publish its own writes, and `PRAGMA data_version` polling to
+  notice commits by another process such as the local server.
 - The 27 current methods stay as thin wrappers until node code has moved.
 
 ### 3.3 `storage`: bytes
@@ -133,7 +144,7 @@ interface Db {
 
 ## 4. Implementations
 
-| Namespace | Server | Native host, in process |
+| Namespace | Inside the server (`ProcessingContext`) | Native host, in process |
 |---|---|---|
 | `io.files` | `LocalWorkspace`, object storage workspace | The runner's `files` capability over granted roots |
 | `io.fetch` | `safeFetch` with credential injection | The runner's `http` capability, plus the streaming host job |
@@ -141,6 +152,38 @@ interface Db {
 | `db` | Drizzle on SQLite or Postgres | The same TypeScript repository in the guest, on the local server's `nodetool.sqlite3` (F7) |
 | `storage.assets` | `StorageAdapter` on files, S3 or Supabase | The runner's `assets` capability on the local server's asset folder |
 | `secrets` | Encrypted secrets table | Keychain, through the host's `secrets` grant |
+
+### Switching to a server
+
+A third implementation, the server client, serves `Host` from a NodeTool
+server over its existing API. The same client works for the local desktop
+server, a remote self-hosted server and the cloud. Only the base URL and the
+credential differ.
+
+| Namespace | Server client |
+|---|---|
+| `db.assets`, `db.storyboards`, other kinds | The tRPC routers that already exist per kind (`assets`, `storyboards`, `scripts`, `timeline`, `settings` and the rest under `packages/websocket/src/trpc/routers/`) |
+| `storage.assets` | `assets.createUpload` and `finalizeUpload` to write, the asset's `get_url` to read |
+| `io.files` | The `files` and `workspace` routers, on the server's project folder |
+| `watch` | `resource_change` messages on the WebSocket |
+| `secrets`, `providers` | Not exposed to the client. Calls that need them run on the server |
+| `io.exec`, `io.media`, `io.gpu` | Not exposed. Work that needs them runs as a workflow on the server |
+
+Who picks the backend:
+
+- **Node code** never picks. It runs inside one runner, and that runner's
+  context serves `Host`. On the server, `ProcessingContext` serves it
+  directly. In the native runner, the guest serves it.
+- **A native app** picks once, at start, from one setting: in process, or a
+  server URL with a credential from `native/account`. `NodeTool.Host` wraps
+  whichever implementation the setting names. App QML is the same in both
+  cases.
+- **A workflow an app runs** goes to the same backend the app uses. An app on
+  a server backend submits its jobs to that server and reads its outputs back
+  through `Host`.
+
+A namespace the chosen backend does not serve fails with `not_granted` and
+names the backend, so an app can show that a feature needs the other mode.
 
 ### QML apps
 
@@ -158,7 +201,9 @@ runner's I/O lane.
 
 ## 5. Decisions
 
-| # | Decision | Recommendation | Reason |
+Matthias agreed to D1 to D4 on 2026-12-02.
+
+| # | Decision | Decided | Reason |
 |---|---|---|---|
 | D1 | Where `db` runs for QML | In the guest, called through the runner | One schema and one migration path, shared with the server. A C++ repository would be a second copy that drifts. Measure the cost per call in S5 and add a read-only C++ path only if it is too slow |
 | D2 | Generic collections or per-type methods | Generic collections | One interface for every document type. A new type is a schema, not three edits |
@@ -167,6 +212,9 @@ runner's I/O lane.
 
 ## 6. Steps
 
+The first slice (S1 to S3 for three kinds) is specified in
+[host interface, slice 1](host-interface-slice-1.md).
+
 | # | Step | Done when |
 |---|---|---|
 | S1 | Add the `Host` types to `runtime-core` and expose them as `context.host`. `ProcessingContext` implements them by wrapping its current members | Server tests pass and one node uses `context.host` |
@@ -174,7 +222,7 @@ runner's I/O lane.
 | S3 | Move the F4 files to `io`, then turn on the lint rule | No node package imports `node:fs`, `node:child_process` or reads `process.env` |
 | S4 | Generic `db` collections with Zod schemas. Old document methods become wrappers | The 27 operations route through collections |
 | S5 | `GraphRunner::call` and the `NodeTool.Host` QML module. First consumer: an asset list model on the local database | A QML list shows local assets with no server process, and updates when a run creates one |
-| S6 | One contract suite run against the server, the guest and the fake | The suite runs in CI for all three |
+| S6 | One contract suite run against the server context, the guest, the server client and the fake | The suite runs in CI for all four |
 
 ## 7. Open questions
 
