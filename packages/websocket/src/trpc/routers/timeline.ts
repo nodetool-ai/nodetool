@@ -60,6 +60,7 @@ import {
   renameStepPatternFolderOutput,
   restoreTimelineVersionInput,
   timelineClipResponse,
+  timelineDocument,
   timelineSequenceListItem,
   timelineSequenceResponse,
   timelineVersionListItem,
@@ -248,6 +249,21 @@ function mapTimelineCodeWriteResult(result: Record<string, unknown>) {
 }
 
 const idInput = z.object({ id: z.string() });
+
+const createInput = createTimelineInput.extend({
+  document: timelineDocument.optional()
+});
+
+function clipsDurationMs(
+  clips: readonly { startMs?: number; durationMs?: number }[]
+): number {
+  let maxEnd = 0;
+  for (const clip of clips) {
+    const end = (Number(clip.startMs) || 0) + (Number(clip.durationMs) || 0);
+    if (end > maxEnd) maxEnd = end;
+  }
+  return maxEnd;
+}
 
 /**
  * `patchTimelineInput.document` is a stripping schema: a clip field this build
@@ -548,7 +564,7 @@ export const timelineRouter = router({
     }),
 
   create: protectedProcedure
-    .input(createTimelineInput)
+    .input(createInput)
     .output(timelineSequenceResponse)
     .mutation(async ({ ctx, input }) => {
       // A client-minted id makes create idempotent: a retry (or a second
@@ -584,13 +600,25 @@ export const timelineRouter = router({
       if (input.templateId !== undefined) {
         const template = await loadOwned(ctx.userId, input.templateId);
         const templateDocument = template.toDocument();
-        fields.document = JSON.stringify({
+        const baseDoc = input.document ?? {
           workingColorSpaceVersion: templateDocument.workingColorSpaceVersion,
           tracks: [],
           clips: [],
-          markers: [],
+          markers: []
+        };
+        fields.document = JSON.stringify({
+          ...baseDoc,
+          workingColorSpaceVersion:
+            baseDoc.workingColorSpaceVersion ??
+            templateDocument.workingColorSpaceVersion,
           templateId: template.id
         });
+        if (input.document !== undefined) {
+          fields.duration_ms = clipsDurationMs(input.document.clips);
+        }
+      } else if (input.document !== undefined) {
+        fields.document = JSON.stringify(input.document);
+        fields.duration_ms = clipsDurationMs(input.document.clips);
       }
       const seq = new TimelineSequence(fields);
       await seq.save();

@@ -64,7 +64,7 @@ const TIMELINE_FIELDS = ['dropFrame', 'tracks', 'trackFolders', 'clips', 'marker
   'transcript', 'scriptEnabled', 'tempo', 'master', 'camera2d', 'setup', 'templateId', 'source', 'mediaTracks'];
 function timelineRow(sequence) {
   const doc = Object.fromEntries(TIMELINE_FIELDS.map((field) => [field, field === 'transcript' ? sequence[field] ?? [] : sequence[field]]));
-  return { id: sequence.id, project_id: sequence.projectId, workflow_id: sequence.workflowId ?? null,
+  return { id: sequence.id, project_id: sequence.projectId ?? 'default', workflow_id: sequence.workflowId ?? null,
     name: sequence.name, fps: sequence.fps ?? 30, width: sequence.width ?? 1920, height: sequence.height ?? 1080,
     duration_ms: sequence.durationMs ?? 0, document: JSON.stringify(doc),
     created_at: sequence.createdAt, updated_at: sequence.updatedAt };
@@ -118,6 +118,7 @@ export function documentModelInterfaces(repository) {
       validate(kind, JSON.parse(fields.document));
     }
     if (args.timelineId !== undefined) fields.timeline_id = args.timelineId;
+    if (kind === 'scripts' && args.storyboardId !== undefined) fields.storyboard_id = args.storyboardId;
     const expected = args.baseUpdatedAt ?? row.updated_at;
     return response(kind, repository.compareAndSwap(kind, row.id, expected, fields, {
       updatedAt: timestamp(kind, expected), incrementRevision: kind !== 'scripts'
@@ -127,16 +128,82 @@ export function documentModelInterfaces(repository) {
     return repository.query('assets', { prefix: { content_type: 'image' }, equals: projectId ? { project_id: projectId } : {},
       orderBy: 'created_at', descending: true, limit: 1000 });
   }
+  function writeEntityMarker(target, args) {
+    if (isSystemEntityMetadata(target.metadata)) {
+      throw new Error(`"${target.name || target.id}" is a shipped style preset and cannot be changed. Use "Add your own style" to make an editable copy.`);
+    }
+    const raw = target.metadata?.[ENTITY_METADATA_KEY];
+    const marker = isRecord(raw) ? { ...raw } : {};
+    Object.assign(marker, { kind: args.kind, name: args.name, descriptor: args.descriptor });
+    if (args.description !== undefined) marker.description = args.description;
+    if (args.tags !== undefined) marker.tags = args.tags;
+    if (args.voiceId !== undefined) {
+      if (args.voiceId === null) delete marker.voice_id;
+      else marker.voice_id = args.voiceId;
+    }
+    if (args.source !== undefined) marker.source = { ...args.source };
+    if (args.imageAssetId && args.imageAssetId !== target.id) marker.reference_asset_id = args.imageAssetId;
+    else delete marker.reference_asset_id;
+    const saved = repository.put('assets', { ...target, metadata: { ...(target.metadata ?? {}), [ENTITY_METADATA_KEY]: marker },
+      ...(args.projectId ? { project_id: args.projectId } : {}) });
+    const entity = entityFromRow(saved);
+    if (!entity) throw new Error(`Entity marker on asset ${saved.id} was not readable`);
+    return entity;
+  }
   return {
     async getImageDocument({ id }) { return response('images', repository.get('images', id)); },
-    async createImageDocument({ name, projectId, width, height, document }) {
-      return create('images', { name, project_id: projectId ?? 'default', width: width ?? 1024, height: height ?? 1024 }, document);
+    async listImageDocuments({ projectId, limit }) {
+      return repository.query('images', { equals: projectId ? { project_id: projectId } : {}, orderBy: 'updated_at',
+        descending: true, limit: limit ?? 50 }).map((row) => response('images', row));
     },
+    async createImageDocument({ id, name, projectId, width, height, backgroundColor, document }) {
+      const fields = { name, project_id: projectId ?? 'default', width: width ?? 1024, height: height ?? 1024,
+        background_color: backgroundColor ?? '#ffffff' };
+      if (id !== undefined) {
+        const existing = repository.get('images', id);
+        if (existing) return response('images', existing);
+        fields.id = id;
+      }
+      return create('images', fields, document);
+    },
+    async updateImageDocument(args) {
+      const row = repository.get('images', args.id);
+      if (!row) return null;
+      const fields = {};
+      if (args.name !== undefined) fields.name = args.name;
+      if (args.width !== undefined) fields.width = args.width;
+      if (args.height !== undefined) fields.height = args.height;
+      if (args.backgroundColor !== undefined) fields.background_color = args.backgroundColor;
+      if (args.document !== undefined) {
+        fields.document = JSON.stringify(args.document);
+        validate('images', JSON.parse(fields.document));
+      }
+      if (args.thumbnailAssetId !== undefined) fields.thumbnail_asset_id = args.thumbnailAssetId;
+      const expected = args.baseUpdatedAt ?? row.updated_at;
+      return response('images', repository.compareAndSwap('images', row.id, expected, fields, {
+        updatedAt: timestamp('images', expected), incrementRevision: true
+      }));
+    },
+    async deleteImageDocument({ id }) { return repository.delete('images', id); },
     async getScript({ id }) { return response('scripts', repository.get('scripts', id)); },
-    async createScript({ name, projectId, document }) {
-      return create('scripts', { name: name ?? 'Untitled script', project_id: projectId ?? 'default' }, document);
+    async listScripts({ projectId, timelineId, limit }) {
+      const equals = {};
+      if (projectId) equals.project_id = projectId;
+      if (timelineId !== undefined) equals.timeline_id = timelineId;
+      return repository.query('scripts', { equals, orderBy: 'updated_at',
+        descending: true, limit: limit ?? 50 }).map((row) => response('scripts', row));
+    },
+    async createScript({ id, name, projectId, document }) {
+      const fields = { name: name ?? 'Untitled script', project_id: projectId ?? 'default' };
+      if (id !== undefined) {
+        const existing = repository.get('scripts', id);
+        if (existing) return response('scripts', existing);
+        fields.id = id;
+      }
+      return create('scripts', fields, document);
     },
     async updateScript(args) { return update('scripts', args); },
+    async deleteScript({ id }) { return repository.delete('scripts', id); },
     async getStoryboard({ id }) { return response('storyboards', repository.get('storyboards', id)); },
     async createStoryboard({ id, name, projectId, document }) {
       const fields = { name: name ?? 'Untitled storyboard', project_id: projectId ?? 'default' };
@@ -157,20 +224,29 @@ export function documentModelInterfaces(repository) {
       return response('storyboards', repository.findRecast({ projectId, templateId, recastKey }));
     },
     async getTimelineSequence({ id }) { return response('timelines', repository.get('timelines', id)); },
+    async listTimelineSequences({ projectId, limit }) {
+      return repository.query('timelines', { equals: projectId ? { project_id: projectId } : {}, orderBy: 'updated_at',
+        descending: true, limit: limit ?? 50 }).map((row) => response('timelines', row));
+    },
     async createTimelineSequence({ sequence }) {
+      if (sequence && typeof sequence.id === 'string' && sequence.id.length > 0) {
+        const existing = repository.get('timelines', sequence.id);
+        if (existing) return response('timelines', existing);
+      }
       const row = timelineRow(sequence);
       return create('timelines', row, JSON.parse(row.document), row.updated_at);
     },
-    async updateTimelineSequence({ id, sequence }) {
+    async updateTimelineSequence({ id, sequence, baseUpdatedAt }) {
       const existing = repository.get('timelines', id);
       if (!existing) return null;
       const next = timelineRow(sequence);
       validate('timelines', JSON.parse(next.document));
-      const expected = next.updated_at ?? new Date().toISOString();
+      const expected = baseUpdatedAt ?? next.updated_at ?? new Date().toISOString();
       const { name, fps, width, height, duration_ms, document } = next;
       return response('timelines', repository.compareAndSwap('timelines', existing.id, expected,
         { name, fps, width, height, duration_ms, document }, { updatedAt: timestamp('timelines', expected), incrementRevision: true }));
     },
+    async deleteTimelineSequence({ id }) { return repository.delete('timelines', id); },
     async getEntity({ id }) { return entityFromRow(repository.get('assets', id)); },
     async listEntities({ projectId, kind, tags, nameContains, limit }) {
       const wanted = nameContains ? norm(nameContains) : '';
@@ -190,26 +266,46 @@ export function documentModelInterfaces(repository) {
         && (!key || !marker.source?.key?.trim()))?.[0];
       const created = !target;
       target ??= image;
-      if (isSystemEntityMetadata(target.metadata)) {
-        throw new Error(`"${target.name || target.id}" is a shipped style preset and cannot be changed. Use "Add your own style" to make an editable copy.`);
-      }
-      const raw = target.metadata?.[ENTITY_METADATA_KEY];
-      const marker = isRecord(raw) ? { ...raw } : {};
-      Object.assign(marker, { kind: args.kind, name: args.name, descriptor: args.descriptor });
-      if (args.description !== undefined) marker.description = args.description;
-      if (args.tags !== undefined) marker.tags = args.tags;
-      if (args.voiceId !== undefined) {
-        if (args.voiceId === null) delete marker.voice_id;
-        else marker.voice_id = args.voiceId;
-      }
-      if (args.source !== undefined) marker.source = { ...args.source };
-      if (image.id !== target.id) marker.reference_asset_id = image.id;
-      else delete marker.reference_asset_id;
-      const saved = repository.put('assets', { ...target, metadata: { ...(target.metadata ?? {}), [ENTITY_METADATA_KEY]: marker },
-        ...(args.projectId ? { project_id: args.projectId } : {}) });
-      const entity = entityFromRow(saved);
-      if (!entity) throw new Error(`Entity marker on asset ${saved.id} was not readable`);
+      const entity = writeEntityMarker(target, { ...args, imageAssetId: image.id });
       return { entity, created };
+    },
+    async updateEntity(args) {
+      const asset = repository.get('assets', args.id);
+      if (!asset) return null;
+      const existing = entityFromRow(asset);
+      if (!existing) return null;
+      const existingMarker = readEntityMarker(asset.metadata);
+      let nextImageAssetId = existingMarker?.reference_asset_id ?? asset.id;
+      if (args.imageAssetId !== undefined) {
+        const imgAsset = repository.get('assets', args.imageAssetId);
+        if (!imgAsset) throw new Error(`Asset ${args.imageAssetId} was not found`);
+        if (!imgAsset.content_type.startsWith('image/')) {
+          throw new Error(`${imgAsset.name || imgAsset.id} is a ${imgAsset.content_type} asset; entities are image assets`);
+        }
+        nextImageAssetId = imgAsset.id;
+      }
+      return writeEntityMarker(asset, {
+        projectId: args.projectId ?? existing.project_id,
+        kind: args.kind ?? existing.kind,
+        name: args.name ?? existing.name,
+        descriptor: args.descriptor ?? existing.descriptor,
+        imageAssetId: nextImageAssetId,
+        description: args.description,
+        tags: args.tags,
+        voiceId: args.voiceId,
+        source: args.source
+      });
+    },
+    async deleteEntity({ id }) {
+      const asset = repository.get('assets', id);
+      if (!asset || !entityFromRow(asset)) return false;
+      if (isSystemEntityMetadata(asset.metadata)) {
+        throw new Error(`"${asset.name || asset.id}" is a shipped style preset and cannot be changed. Use "Add your own style" to make an editable copy.`);
+      }
+      const nextMetadata = { ...(asset.metadata ?? {}) };
+      delete nextMetadata[ENTITY_METADATA_KEY];
+      repository.put('assets', { ...asset, metadata: nextMetadata });
+      return true;
     }
   };
 }

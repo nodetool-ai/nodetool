@@ -10,6 +10,7 @@
  * is covered by `timeline-composite.test.ts`.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createContextHost } from "@nodetool-ai/runtime";
 import {
   concatCall,
   fakeProbe,
@@ -108,16 +109,35 @@ function baseSequence() {
 }
 
 function stubContext(seq: ReturnType<typeof baseSequence> | null) {
+  const getTimelineSequence = vi.fn(async () => seq);
+  const createTimelineSequence = vi.fn(async (s: { id: string }) => s);
+  const updateTimelineSequence = vi.fn(async (_id: string, s: { id: string }) => s);
+  const host = createContextHost({
+    backend: "fake",
+    getSignal: () => undefined,
+    getUserId: () => "test-user",
+    getProjectId: () => "default",
+    getProjectWorkspace: () => null,
+    getScratchWorkspace: () => null,
+    getSetting: async (key) => process.env[key] ?? null,
+    getTimelineSequence: async () =>
+      getTimelineSequence() as Promise<{ id: string } | null>,
+    createTimelineSequence: async (sequence) =>
+      createTimelineSequence(sequence as { id: string }) as Promise<{ id: string }>,
+    updateTimelineSequence: async (id, sequence) =>
+      updateTimelineSequence(id, sequence as { id: string }) as Promise<{ id: string } | null>
+  });
   return {
-    getTimelineSequence: vi.fn(async () => seq),
+    host,
+    getTimelineSequence,
     localPath: vi.fn(async (_assetId: string): Promise<string | null> => null),
     resolveAssetBytes: vi.fn(async (_assetId: string) => ({
       bytes: new Uint8Array([1, 2, 3, 4]),
       attempts: []
     })),
     createAsset: vi.fn(async () => ({ id: "created-asset" })),
-    createTimelineSequence: vi.fn(async (s: { id: string }) => s),
-    updateTimelineSequence: vi.fn(async (_id: string, s: { id: string }) => s)
+    createTimelineSequence,
+    updateTimelineSequence
   };
 }
 

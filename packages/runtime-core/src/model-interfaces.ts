@@ -198,51 +198,103 @@ export interface ProcessingContextModelInterfaces {
     userId: string;
     id: string;
   }) => Promise<PersistedRecordLike | null>;
+  /** List persisted image documents owned by the caller, optionally narrowed by project. */
+  listImageDocuments?: (args: {
+    userId: string;
+    projectId?: string;
+    limit?: number;
+  }) => Promise<PersistedRecordLike[]>;
   /** Create a persisted sketch (image document); returns the created document response. */
   createImageDocument?: (args: {
     userId: string;
+    id?: string;
     name: string;
     projectId?: string;
     width: number;
     height: number;
+    backgroundColor?: string;
     document: unknown;
   }) => Promise<PersistedRecordLike>;
+  /** Update a persisted image document; null when missing, foreign, or CAS conflict. */
+  updateImageDocument?: (args: {
+    userId: string;
+    id: string;
+    name?: string;
+    width?: number;
+    height?: number;
+    backgroundColor?: string;
+    document?: unknown;
+    thumbnailAssetId?: string | null;
+    baseUpdatedAt?: string;
+  }) => Promise<PersistedRecordLike | null>;
+  /** Delete a persisted image document owned by the caller. Returns false when missing or foreign. */
+  deleteImageDocument?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<boolean>;
   /** Load a persisted timeline sequence by id; null when missing or not owned. */
   getTimelineSequence?: (args: {
     userId: string;
     id: string;
   }) => Promise<PersistedRecordLike | null>;
+  /** List persisted timeline sequences owned by the caller, optionally narrowed by project. */
+  listTimelineSequences?: (args: {
+    userId: string;
+    projectId?: string;
+    limit?: number;
+  }) => Promise<PersistedRecordLike[]>;
   /** Create a persisted timeline sequence from a full sequence document. */
   createTimelineSequence?: (args: {
     userId: string;
     sequence: unknown;
   }) => Promise<PersistedRecordLike>;
-  /** Replace a persisted timeline sequence's document; null when missing or not owned. */
+  /** Replace a persisted timeline sequence's document; null when missing, foreign, or CAS conflict. */
   updateTimelineSequence?: (args: {
     userId: string;
     id: string;
     sequence: unknown;
+    baseUpdatedAt?: string;
   }) => Promise<PersistedRecordLike | null>;
+  /** Delete a persisted timeline sequence owned by the caller. Returns false when missing or foreign. */
+  deleteTimelineSequence?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<boolean>;
   /** Load a persisted script by id; null when missing or not owned. */
   getScript?: (args: {
     userId: string;
     id: string;
   }) => Promise<PersistedRecordLike | null>;
+  /** List persisted scripts owned by the caller, optionally narrowed by project or timeline. */
+  listScripts?: (args: {
+    userId: string;
+    projectId?: string;
+    timelineId?: string;
+    limit?: number;
+  }) => Promise<PersistedRecordLike[]>;
   /** Create a persisted script from a name + document. */
   createScript?: (args: {
     userId: string;
+    id?: string;
     name?: string;
     projectId?: string;
     document: unknown;
   }) => Promise<PersistedRecordLike>;
-  /** Replace a persisted script's document (and optional timeline link); null when missing or not owned. */
+  /** Replace a persisted script's fields; null when missing, foreign, or CAS conflict. */
   updateScript?: (args: {
     userId: string;
     id: string;
+    name?: string;
     document?: unknown;
     timelineId?: string | null;
+    storyboardId?: string | null;
     baseUpdatedAt?: string;
   }) => Promise<PersistedRecordLike | null>;
+  /** Delete a persisted script owned by the caller. Returns false when missing or foreign. */
+  deleteScript?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<boolean>;
   /** Load a persisted storyboard by id; null when missing or not owned. */
   getStoryboard?: (args: {
     userId: string;
@@ -305,6 +357,22 @@ export interface ProcessingContextModelInterfaces {
    * updates the entity it made last time instead of growing the library.
    */
   upsertEntity?: (args: EntityUpsertArgs) => Promise<EntityUpsertResult>;
+  /** Update an existing owned entity by id; null when missing, foreign, or untagged. */
+  updateEntity?: (args: {
+    userId: string;
+    id: string;
+    projectId?: string;
+    kind?: EntityKind;
+    name?: string;
+    descriptor?: string;
+    imageAssetId?: string;
+    description?: string;
+    tags?: string[];
+    voiceId?: string | null;
+    source?: EntitySource;
+  }) => Promise<Entity | null>;
+  /** Untag an owned entity asset by id. Returns false when missing, foreign, or untagged. */
+  deleteEntity?: (args: { userId: string; id: string }) => Promise<boolean>;
 }
 
 /** The arguments {@link ProcessingContextModelInterfaces.upsertEntity} takes. */

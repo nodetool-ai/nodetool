@@ -58,8 +58,13 @@ function sequence() {
 let created: Array<Record<string, unknown>> = [];
 
 function contextFor(seq: unknown, withAssetStore: boolean) {
+  const getTimelineSequence = vi.fn().mockResolvedValue(seq);
   const base: Record<string, unknown> = {
-    getTimelineSequence: vi.fn().mockResolvedValue(seq),
+    host: {
+      db: { timelineSequences: { get: getTimelineSequence } },
+      secrets: { setting: async (key: string) => process.env[key] ?? null }
+    },
+    getTimelineSequence,
     localPath: vi.fn(async () => null),
     resolveAssetBytes: vi
       .fn()

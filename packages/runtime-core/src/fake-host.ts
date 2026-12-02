@@ -7,31 +7,72 @@ import {
   assetPut,
   assetQuery,
   assertHostNotCancelled,
+  combineHostSignals,
+  emptyHostImageDocumentData,
+  emptyHostScriptDocument,
   emptyHostStoryboardDocument,
+  emptyHostTimelineDocument,
+  entityCreate,
+  entityPatch,
+  entityQuery,
+  imageDocumentCreate,
+  imageDocumentPatch,
+  imageDocumentQuery,
+  isHostError,
   normalizeHostAssetRow,
+  normalizeHostEntityRow,
+  normalizeHostImageDocumentRow,
+  normalizeHostScriptRow,
   normalizeHostSettingRow,
   normalizeHostStoryboardRow,
+  normalizeHostTimelineSequenceRow,
   notGrantedError,
   paginateHostRows,
+  parseHostFetchAuth,
+  parseHostFetchUrl,
   parseHostId,
   parseHostSchema,
   runHostOp,
+  scriptCreate,
+  scriptPatch,
+  scriptQuery,
   settingQuery,
   storyboardCreate,
   storyboardPatch,
   storyboardQuery,
+  timelineClipsDurationMs,
+  timelineSequenceCreate,
+  timelineSequencePatch,
+  timelineSequenceQuery,
   type AssetPut,
   type AssetQuery,
   type AssetRow,
+  type EntityCreate,
+  type EntityPatch,
+  type EntityQuery,
+  type EntityRow,
   type Host,
+  type HostFetchInit,
   type HostFileRoot,
+  type ImageDocumentCreate,
+  type ImageDocumentPatch,
+  type ImageDocumentQuery,
+  type ImageDocumentRow,
   type Page,
+  type ScriptCreate,
+  type ScriptPatch,
+  type ScriptQuery,
+  type ScriptRow,
   type SettingQuery,
   type SettingRow,
   type StoryboardCreate,
   type StoryboardPatch,
   type StoryboardQuery,
-  type StoryboardRow
+  type StoryboardRow,
+  type TimelineSequenceCreate,
+  type TimelineSequencePatch,
+  type TimelineSequenceQuery,
+  type TimelineSequenceRow
 } from "./host.js";
 
 export type FakeHostNamespace = "io" | "db" | "storage" | "secrets";
@@ -41,6 +82,11 @@ export interface FakeSettingEntry {
   description?: string;
   updated_at?: string | null;
 }
+
+export type FakeFetchHandler = (
+  url: string,
+  init: HostFetchInit
+) => Promise<Response> | Response;
 
 export interface FakeHostOptions {
   userId?: string;
@@ -54,9 +100,16 @@ export interface FakeHostOptions {
   deniedRoots?: readonly HostFileRoot[];
   projectWorkspace?: Workspace | null;
   scratchWorkspace?: Workspace | null;
+  fetchHandler?: FakeFetchHandler;
   initialAssets?: readonly { row: AssetRow; bytes?: Uint8Array }[];
   initialStoryboards?: readonly StoryboardRow[];
+  initialScripts?: readonly ScriptRow[];
+  initialTimelineSequences?: readonly TimelineSequenceRow[];
+  initialImageDocuments?: readonly ImageDocumentRow[];
+  initialEntities?: readonly EntityRow[];
 }
+
+const normEntityName = (value: string): string => value.trim().toLowerCase();
 
 /**
  * In-memory {@link Host} implementation for unit and contract tests.
@@ -107,6 +160,36 @@ export function createFakeHost(options: FakeHostOptions = {}): Host {
   for (const seed of options.initialStoryboards ?? []) {
     const row = normalizeHostStoryboardRow(seed, backend);
     boardsMap.set(row.id, { owner: userId, row });
+  }
+
+  const scriptsMap = new Map<string, { owner: string; row: ScriptRow }>();
+  for (const seed of options.initialScripts ?? []) {
+    const row = normalizeHostScriptRow(seed, backend);
+    scriptsMap.set(row.id, { owner: userId, row });
+  }
+
+  const timelinesMap = new Map<
+    string,
+    { owner: string; row: TimelineSequenceRow }
+  >();
+  for (const seed of options.initialTimelineSequences ?? []) {
+    const row = normalizeHostTimelineSequenceRow(seed, backend);
+    timelinesMap.set(row.id, { owner: userId, row });
+  }
+
+  const imageDocsMap = new Map<
+    string,
+    { owner: string; row: ImageDocumentRow }
+  >();
+  for (const seed of options.initialImageDocuments ?? []) {
+    const row = normalizeHostImageDocumentRow(seed, backend);
+    imageDocsMap.set(row.id, { owner: userId, row });
+  }
+
+  const entitiesMap = new Map<string, { owner: string; row: EntityRow }>();
+  for (const seed of options.initialEntities ?? []) {
+    const row = normalizeHostEntityRow(seed, backend);
+    entitiesMap.set(row.id, { owner: userId, row });
   }
 
   const readSettingRow = (key: string): SettingRow | null => {
@@ -170,6 +253,45 @@ export function createFakeHost(options: FakeHostOptions = {}): Host {
           throw notGrantedError(`io.files("${root}")`, backend);
         }
         return ws;
+      },
+      async fetch(
+        input: string | URL,
+        init?: HostFetchInit
+      ): Promise<Response> {
+        const callSignal = init?.signal;
+        assertHostNotCancelled(signal, backend);
+        assertHostNotCancelled(callSignal, backend);
+        requireNamespace("io");
+        if (!options.fetchHandler) {
+          throw notGrantedError("io.fetch", backend);
+        }
+        const url = parseHostFetchUrl(input, backend);
+        parseHostFetchAuth(init?.auth, backend);
+        const combinedSignal = combineHostSignals(signal, callSignal);
+        const nextInit: HostFetchInit = {
+          ...init,
+          signal: combinedSignal
+        };
+        try {
+          const response = await options.fetchHandler(url, nextInit);
+          assertHostNotCancelled(signal, backend);
+          assertHostNotCancelled(callSignal, backend);
+          return response;
+        } catch (err) {
+          if (isHostError(err)) throw err;
+          if (
+            signal?.aborted ||
+            callSignal?.aborted ||
+            (err instanceof Error && err.name === "AbortError")
+          ) {
+            throw new HostError(
+              "cancelled",
+              `Host fetch cancelled (${backend})`,
+              backend
+            );
+          }
+          throw err;
+        }
       }
     },
     db: {
@@ -379,6 +501,663 @@ export function createFakeHost(options: FakeHostOptions = {}): Host {
               );
             }
             boardsMap.delete(validId);
+          });
+        }
+      },
+      scripts: {
+        async get(id: string): Promise<ScriptRow | null> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const validId = parseHostId(id, backend);
+            const entry = scriptsMap.get(validId);
+            if (!entry || entry.owner !== userId) return null;
+            return normalizeHostScriptRow(entry.row, backend);
+          });
+        },
+        async list(
+          query?: ScriptQuery,
+          cursor?: string | null
+        ): Promise<Page<ScriptRow>> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const parsed =
+              query !== undefined
+                ? parseHostSchema(scriptQuery, query, backend)
+                : {};
+            const rows = [...scriptsMap.values()]
+              .filter((entry) => entry.owner === userId)
+              .map((entry) => entry.row)
+              .filter(
+                (row) =>
+                  parsed.timelineId === undefined ||
+                  row.timelineId === parsed.timelineId
+              )
+              .sort((a, b) => {
+                const byTime = b.updatedAt.localeCompare(a.updatedAt);
+                return byTime !== 0 ? byTime : b.id.localeCompare(a.id);
+              })
+              .map((row) => normalizeHostScriptRow(row, backend));
+            return paginateHostRows(
+              rows,
+              (row) => row.id,
+              parsed.limit ?? 50,
+              cursor,
+              backend
+            );
+          });
+        },
+        async create(input: ScriptCreate): Promise<ScriptRow> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const parsed = parseHostSchema(scriptCreate, input, backend);
+            const id = parsed.id ?? nextId();
+            const existing = scriptsMap.get(id);
+            if (existing) {
+              if (existing.owner !== userId) {
+                throw new HostError(
+                  "not_found",
+                  `Script not found: ${id}`,
+                  backend
+                );
+              }
+              return normalizeHostScriptRow(existing.row, backend);
+            }
+            const now = nextTimestamp();
+            const row = normalizeHostScriptRow(
+              {
+                id,
+                projectId,
+                name: parsed.name,
+                document: parsed.document ?? emptyHostScriptDocument(),
+                createdAt: now,
+                updatedAt: now
+              },
+              backend
+            );
+            scriptsMap.set(id, { owner: userId, row });
+            return normalizeHostScriptRow(row, backend);
+          });
+        },
+        async update(id: string, patch: ScriptPatch): Promise<ScriptRow> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const validId = parseHostId(id, backend);
+            const parsed = parseHostSchema(scriptPatch, patch, backend);
+            const entry = scriptsMap.get(validId);
+            if (!entry || entry.owner !== userId) {
+              throw new HostError(
+                "not_found",
+                `Script not found: ${validId}`,
+                backend
+              );
+            }
+            if (
+              parsed.baseUpdatedAt !== undefined &&
+              entry.row.updatedAt !== parsed.baseUpdatedAt
+            ) {
+              throw new HostError(
+                "conflict",
+                `Script ${validId} was modified concurrently`,
+                backend
+              );
+            }
+            const nextRow: ScriptRow = {
+              id: entry.row.id,
+              projectId: entry.row.projectId,
+              name: parsed.name ?? entry.row.name,
+              document: parsed.document ?? entry.row.document,
+              createdAt: entry.row.createdAt,
+              updatedAt: nextTimestamp(entry.row.updatedAt)
+            };
+            const timelineId =
+              parsed.timelineId !== undefined
+                ? (parsed.timelineId ?? undefined)
+                : entry.row.timelineId;
+            if (timelineId !== undefined) {
+              nextRow.timelineId = timelineId;
+            }
+            const storyboardId =
+              parsed.storyboardId !== undefined
+                ? (parsed.storyboardId ?? undefined)
+                : entry.row.storyboardId;
+            if (storyboardId !== undefined) {
+              nextRow.storyboardId = storyboardId;
+            }
+            const normalized = normalizeHostScriptRow(nextRow, backend);
+            scriptsMap.set(validId, { owner: userId, row: normalized });
+            return normalizeHostScriptRow(normalized, backend);
+          });
+        },
+        async delete(id: string): Promise<void> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const validId = parseHostId(id, backend);
+            const entry = scriptsMap.get(validId);
+            if (!entry || entry.owner !== userId) {
+              throw new HostError(
+                "not_found",
+                `Script not found: ${validId}`,
+                backend
+              );
+            }
+            scriptsMap.delete(validId);
+          });
+        }
+      },
+      timelineSequences: {
+        async get(id: string): Promise<TimelineSequenceRow | null> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const validId = parseHostId(id, backend);
+            const entry = timelinesMap.get(validId);
+            if (!entry || entry.owner !== userId) return null;
+            return normalizeHostTimelineSequenceRow(entry.row, backend);
+          });
+        },
+        async list(
+          query?: TimelineSequenceQuery,
+          cursor?: string | null
+        ): Promise<Page<TimelineSequenceRow>> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const parsed =
+              query !== undefined
+                ? parseHostSchema(timelineSequenceQuery, query, backend)
+                : {};
+            const rows = [...timelinesMap.values()]
+              .filter((entry) => entry.owner === userId)
+              .map((entry) => entry.row)
+              .sort((a, b) => {
+                const byTime = b.updatedAt.localeCompare(a.updatedAt);
+                return byTime !== 0 ? byTime : b.id.localeCompare(a.id);
+              })
+              .map((row) => normalizeHostTimelineSequenceRow(row, backend));
+            return paginateHostRows(
+              rows,
+              (row) => row.id,
+              parsed.limit ?? 50,
+              cursor,
+              backend
+            );
+          });
+        },
+        async create(
+          input: TimelineSequenceCreate
+        ): Promise<TimelineSequenceRow> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const parsed = parseHostSchema(
+              timelineSequenceCreate,
+              input,
+              backend
+            );
+            const id = parsed.id ?? nextId();
+            const existing = timelinesMap.get(id);
+            if (existing) {
+              if (existing.owner !== userId) {
+                throw new HostError(
+                  "not_found",
+                  `Timeline sequence not found: ${id}`,
+                  backend
+                );
+              }
+              return normalizeHostTimelineSequenceRow(existing.row, backend);
+            }
+            const now = nextTimestamp();
+            const doc = parsed.document ?? emptyHostTimelineDocument();
+            const candidate: TimelineSequenceRow = {
+              ...doc,
+              id,
+              projectId,
+              name: parsed.name,
+              fps: parsed.fps,
+              width: parsed.width,
+              height: parsed.height,
+              durationMs: timelineClipsDurationMs(doc.clips),
+              createdAt: now,
+              updatedAt: now
+            };
+            if (parsed.templateId !== undefined) {
+              candidate.templateId = parsed.templateId;
+            }
+            const row = normalizeHostTimelineSequenceRow(candidate, backend);
+            timelinesMap.set(id, { owner: userId, row });
+            return normalizeHostTimelineSequenceRow(row, backend);
+          });
+        },
+        async update(
+          id: string,
+          patch: TimelineSequencePatch
+        ): Promise<TimelineSequenceRow> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const validId = parseHostId(id, backend);
+            const parsed = parseHostSchema(
+              timelineSequencePatch,
+              patch,
+              backend
+            );
+            const entry = timelinesMap.get(validId);
+            if (!entry || entry.owner !== userId) {
+              throw new HostError(
+                "not_found",
+                `Timeline sequence not found: ${validId}`,
+                backend
+              );
+            }
+            if (
+              parsed.baseUpdatedAt !== undefined &&
+              entry.row.updatedAt !== parsed.baseUpdatedAt
+            ) {
+              throw new HostError(
+                "conflict",
+                `Timeline sequence ${validId} was modified concurrently`,
+                backend
+              );
+            }
+            const nextRow: TimelineSequenceRow = {
+              ...entry.row,
+              ...(parsed.document ?? {}),
+              id: entry.row.id,
+              projectId: entry.row.projectId,
+              name: parsed.name ?? entry.row.name,
+              fps: parsed.fps ?? entry.row.fps,
+              width: parsed.width ?? entry.row.width,
+              height: parsed.height ?? entry.row.height,
+              durationMs:
+                parsed.durationMs !== undefined
+                  ? parsed.durationMs
+                  : parsed.document !== undefined
+                    ? timelineClipsDurationMs(parsed.document.clips)
+                    : entry.row.durationMs,
+              createdAt: entry.row.createdAt,
+              updatedAt: nextTimestamp(entry.row.updatedAt)
+            };
+            const normalized = normalizeHostTimelineSequenceRow(
+              nextRow,
+              backend
+            );
+            timelinesMap.set(validId, { owner: userId, row: normalized });
+            return normalizeHostTimelineSequenceRow(normalized, backend);
+          });
+        },
+        async delete(id: string): Promise<void> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const validId = parseHostId(id, backend);
+            const entry = timelinesMap.get(validId);
+            if (!entry || entry.owner !== userId) {
+              throw new HostError(
+                "not_found",
+                `Timeline sequence not found: ${validId}`,
+                backend
+              );
+            }
+            timelinesMap.delete(validId);
+          });
+        }
+      },
+      imageDocuments: {
+        async get(id: string): Promise<ImageDocumentRow | null> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const validId = parseHostId(id, backend);
+            const entry = imageDocsMap.get(validId);
+            if (!entry || entry.owner !== userId) return null;
+            return normalizeHostImageDocumentRow(entry.row, backend);
+          });
+        },
+        async list(
+          query?: ImageDocumentQuery,
+          cursor?: string | null
+        ): Promise<Page<ImageDocumentRow>> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const parsed =
+              query !== undefined
+                ? parseHostSchema(imageDocumentQuery, query, backend)
+                : {};
+            const rows = [...imageDocsMap.values()]
+              .filter((entry) => entry.owner === userId)
+              .map((entry) => entry.row)
+              .sort((a, b) => {
+                const byTime = b.updatedAt.localeCompare(a.updatedAt);
+                return byTime !== 0 ? byTime : b.id.localeCompare(a.id);
+              })
+              .map((row) => normalizeHostImageDocumentRow(row, backend));
+            return paginateHostRows(
+              rows,
+              (row) => row.id,
+              parsed.limit ?? 50,
+              cursor,
+              backend
+            );
+          });
+        },
+        async create(input: ImageDocumentCreate): Promise<ImageDocumentRow> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const parsed = parseHostSchema(imageDocumentCreate, input, backend);
+            const id = parsed.id ?? nextId();
+            const existing = imageDocsMap.get(id);
+            if (existing) {
+              if (existing.owner !== userId) {
+                throw new HostError(
+                  "not_found",
+                  `Image document not found: ${id}`,
+                  backend
+                );
+              }
+              return normalizeHostImageDocumentRow(existing.row, backend);
+            }
+            const now = nextTimestamp();
+            const row = normalizeHostImageDocumentRow(
+              {
+                id,
+                projectId,
+                name: parsed.name,
+                width: parsed.width,
+                height: parsed.height,
+                backgroundColor: parsed.backgroundColor,
+                document:
+                  parsed.document ??
+                  emptyHostImageDocumentData(
+                    parsed.width,
+                    parsed.height,
+                    parsed.backgroundColor
+                  ),
+                createdAt: now,
+                updatedAt: now
+              },
+              backend
+            );
+            imageDocsMap.set(id, { owner: userId, row });
+            return normalizeHostImageDocumentRow(row, backend);
+          });
+        },
+        async update(
+          id: string,
+          patch: ImageDocumentPatch
+        ): Promise<ImageDocumentRow> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const validId = parseHostId(id, backend);
+            const parsed = parseHostSchema(imageDocumentPatch, patch, backend);
+            const entry = imageDocsMap.get(validId);
+            if (!entry || entry.owner !== userId) {
+              throw new HostError(
+                "not_found",
+                `Image document not found: ${validId}`,
+                backend
+              );
+            }
+            if (
+              parsed.baseUpdatedAt !== undefined &&
+              entry.row.updatedAt !== parsed.baseUpdatedAt
+            ) {
+              throw new HostError(
+                "conflict",
+                `Image document ${validId} was modified concurrently`,
+                backend
+              );
+            }
+            const nextRow: ImageDocumentRow = {
+              id: entry.row.id,
+              projectId: entry.row.projectId,
+              name: parsed.name ?? entry.row.name,
+              width: parsed.width ?? entry.row.width,
+              height: parsed.height ?? entry.row.height,
+              backgroundColor:
+                parsed.backgroundColor ?? entry.row.backgroundColor,
+              document: parsed.document ?? entry.row.document,
+              createdAt: entry.row.createdAt,
+              updatedAt: nextTimestamp(entry.row.updatedAt)
+            };
+            if (entry.row.workflowId !== undefined) {
+              nextRow.workflowId = entry.row.workflowId;
+            }
+            const thumbnailAssetId =
+              parsed.thumbnailAssetId !== undefined
+                ? (parsed.thumbnailAssetId ?? undefined)
+                : entry.row.thumbnailAssetId;
+            if (thumbnailAssetId !== undefined) {
+              nextRow.thumbnailAssetId = thumbnailAssetId;
+            }
+            const normalized = normalizeHostImageDocumentRow(nextRow, backend);
+            imageDocsMap.set(validId, { owner: userId, row: normalized });
+            return normalizeHostImageDocumentRow(normalized, backend);
+          });
+        },
+        async delete(id: string): Promise<void> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const validId = parseHostId(id, backend);
+            const entry = imageDocsMap.get(validId);
+            if (!entry || entry.owner !== userId) {
+              throw new HostError(
+                "not_found",
+                `Image document not found: ${validId}`,
+                backend
+              );
+            }
+            imageDocsMap.delete(validId);
+          });
+        }
+      },
+      entities: {
+        async get(id: string): Promise<EntityRow | null> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const validId = parseHostId(id, backend);
+            const entry = entitiesMap.get(validId);
+            if (!entry || entry.owner !== userId) return null;
+            return normalizeHostEntityRow(entry.row, backend);
+          });
+        },
+        async list(
+          query?: EntityQuery,
+          cursor?: string | null
+        ): Promise<Page<EntityRow>> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const parsed =
+              query !== undefined
+                ? parseHostSchema(entityQuery, query, backend)
+                : {};
+            const wanted = parsed.nameContains
+              ? normEntityName(parsed.nameContains)
+              : "";
+            const rows = [...entitiesMap.values()]
+              .filter((entry) => entry.owner === userId)
+              .map((entry) => entry.row)
+              .filter((row) => {
+                if (parsed.kind && row.kind !== parsed.kind) return false;
+                if (wanted && !normEntityName(row.name).includes(wanted)) {
+                  return false;
+                }
+                if (parsed.tags && parsed.tags.length > 0) {
+                  const own = row.tags ?? [];
+                  if (!parsed.tags.every((tag) => own.includes(tag))) {
+                    return false;
+                  }
+                }
+                return true;
+              })
+              .sort((a, b) => {
+                const byTime = (b.created_at ?? "").localeCompare(
+                  a.created_at ?? ""
+                );
+                return byTime !== 0 ? byTime : b.id.localeCompare(a.id);
+              })
+              .map((row) => normalizeHostEntityRow(row, backend));
+            return paginateHostRows(
+              rows,
+              (row) => row.id,
+              parsed.limit ?? 50,
+              cursor,
+              backend
+            );
+          });
+        },
+        async create(input: EntityCreate): Promise<EntityRow> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const parsed = parseHostSchema(entityCreate, input, backend);
+            const assetEntry = assetsMap.get(parsed.imageAssetId);
+            if (!assetEntry || assetEntry.owner !== userId) {
+              throw new HostError(
+                "not_found",
+                `Asset ${parsed.imageAssetId} was not found`,
+                backend
+              );
+            }
+            if (!assetEntry.row.content_type.startsWith("image/")) {
+              throw new HostError(
+                "invalid",
+                `${assetEntry.row.name || assetEntry.row.id} is a ${assetEntry.row.content_type} asset; entities are image assets`,
+                backend
+              );
+            }
+            const sourceKey = parsed.source?.key?.trim();
+            const owned = [...entitiesMap.values()].filter(
+              (entry) =>
+                entry.owner === userId &&
+                (entry.row.project_id ?? "default") === projectId
+            );
+            const existingByKey = sourceKey
+              ? owned.find((entry) => entry.row.source?.key === sourceKey)
+              : undefined;
+            const existingByName = !existingByKey
+              ? owned.find(
+                  (entry) =>
+                    entry.row.kind === parsed.kind &&
+                    normEntityName(entry.row.name) ===
+                      normEntityName(parsed.name) &&
+                    (!sourceKey || !entry.row.source?.key?.trim())
+                )
+              : undefined;
+            const existing = existingByKey ?? existingByName;
+
+            const id = existing ? existing.row.id : assetEntry.row.id;
+            const refUri =
+              id === assetEntry.row.id
+                ? `asset://${assetEntry.row.id}`
+                : `asset://${assetEntry.row.id}`;
+            const candidate: EntityRow = {
+              ...(existing?.row ?? {}),
+              type: "entity",
+              id,
+              kind: parsed.kind,
+              name: parsed.name,
+              descriptor: parsed.descriptor,
+              project_id: projectId,
+              reference_images: [
+                {
+                  type: "image",
+                  asset_id: assetEntry.row.id,
+                  uri: refUri
+                }
+              ],
+              created_at:
+                existing?.row.created_at ??
+                assetEntry.row.created_at ??
+                nextTimestamp()
+            };
+            if (parsed.description !== undefined) {
+              candidate.description = parsed.description;
+            }
+            if (parsed.tags !== undefined) {
+              candidate.tags = [...parsed.tags];
+            }
+            if (parsed.voiceId !== undefined) {
+              candidate.voice_id = parsed.voiceId;
+            }
+            if (parsed.source !== undefined) {
+              candidate.source = { ...parsed.source };
+            }
+            const normalized = normalizeHostEntityRow(candidate, backend);
+            entitiesMap.set(id, { owner: userId, row: normalized });
+            return normalizeHostEntityRow(normalized, backend);
+          });
+        },
+        async update(id: string, patch: EntityPatch): Promise<EntityRow> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const validId = parseHostId(id, backend);
+            const parsed = parseHostSchema(entityPatch, patch, backend);
+            const entry = entitiesMap.get(validId);
+            if (!entry || entry.owner !== userId) {
+              throw new HostError(
+                "not_found",
+                `Entity not found: ${validId}`,
+                backend
+              );
+            }
+            let referenceImages = entry.row.reference_images;
+            if (parsed.imageAssetId !== undefined) {
+              const assetEntry = assetsMap.get(parsed.imageAssetId);
+              if (!assetEntry || assetEntry.owner !== userId) {
+                throw new HostError(
+                  "not_found",
+                  `Asset ${parsed.imageAssetId} was not found`,
+                  backend
+                );
+              }
+              if (!assetEntry.row.content_type.startsWith("image/")) {
+                throw new HostError(
+                  "invalid",
+                  `${assetEntry.row.name || assetEntry.row.id} is a ${assetEntry.row.content_type} asset; entities are image assets`,
+                  backend
+                );
+              }
+              referenceImages = [
+                {
+                  type: "image",
+                  asset_id: assetEntry.row.id,
+                  uri: `asset://${assetEntry.row.id}`
+                }
+              ];
+            }
+            const candidate: EntityRow = {
+              ...entry.row,
+              type: "entity",
+              id: entry.row.id,
+              kind: parsed.kind ?? entry.row.kind,
+              name: parsed.name ?? entry.row.name,
+              descriptor: parsed.descriptor ?? entry.row.descriptor,
+              reference_images: referenceImages,
+              updated_at: nextTimestamp(entry.row.updated_at)
+            };
+            if (parsed.description !== undefined) {
+              candidate.description = parsed.description;
+            }
+            if (parsed.tags !== undefined) {
+              candidate.tags = [...parsed.tags];
+            }
+            if (parsed.voiceId !== undefined) {
+              candidate.voice_id = parsed.voiceId;
+            }
+            if (parsed.source !== undefined) {
+              candidate.source = { ...parsed.source };
+            }
+            const normalized = normalizeHostEntityRow(candidate, backend);
+            entitiesMap.set(validId, { owner: userId, row: normalized });
+            return normalizeHostEntityRow(normalized, backend);
+          });
+        },
+        async delete(id: string): Promise<void> {
+          return runHostOp(signal, backend, async () => {
+            requireNamespace("db");
+            const validId = parseHostId(id, backend);
+            const entry = entitiesMap.get(validId);
+            if (!entry || entry.owner !== userId) {
+              throw new HostError(
+                "not_found",
+                `Entity not found: ${validId}`,
+                backend
+              );
+            }
+            entitiesMap.delete(validId);
           });
         }
       },

@@ -21,6 +21,7 @@ import {
 import {
   ENTITY_METADATA_KEY,
   isRecord,
+  isString,
   readEntityMarker,
   type Entity,
   type EntityMarker
@@ -221,7 +222,7 @@ export function storyboardModelInterfaces(): Pick<
  */
 export function entityModelInterfaces(): Pick<
   ProcessingContextModelInterfaces,
-  "listEntities" | "getEntity" | "upsertEntity"
+  "listEntities" | "getEntity" | "upsertEntity" | "updateEntity" | "deleteEntity"
 > {
   return {
     listEntities: async ({
@@ -278,7 +279,55 @@ export function entityModelInterfaces(): Pick<
           created: false
         };
       }
-      return { entity: await writeEntityMarker(asset, validatedArgs), created: true };
+      return {
+        entity: await writeEntityMarker(asset, validatedArgs),
+        created: true
+      };
+    },
+    updateEntity: async (args) => {
+      const asset = await Asset.find(args.userId, args.id);
+      if (!asset) return null;
+      const existing = entityFromAsset(asset);
+      if (!existing) return null;
+      const existingMarker = readEntityMarker(asset.metadata);
+      let nextImageAssetId = existingMarker?.reference_asset_id ?? asset.id;
+      if (args.imageAssetId !== undefined) {
+        const imgAsset = await Asset.find(args.userId, args.imageAssetId);
+        if (!imgAsset) {
+          throw new Error(`Asset ${args.imageAssetId} was not found`);
+        }
+        if (!imgAsset.content_type.startsWith("image/")) {
+          throw new Error(
+            `${imgAsset.name || imgAsset.id} is a ${imgAsset.content_type} asset; entities are image assets`
+          );
+        }
+        nextImageAssetId = imgAsset.id;
+      }
+      return writeEntityMarker(asset, {
+        userId: args.userId,
+        projectId: args.projectId ?? existing.project_id,
+        kind: args.kind ?? existing.kind,
+        name: args.name ?? existing.name,
+        descriptor: args.descriptor ?? existing.descriptor,
+        imageAssetId: nextImageAssetId,
+        description: args.description,
+        tags: args.tags,
+        voiceId: args.voiceId,
+        source: args.source
+      });
+    },
+    deleteEntity: async ({ userId, id }) => {
+      const asset = await Asset.find(userId, id);
+      if (!asset || !entityFromAsset(asset)) return false;
+      const refusal = Asset.systemEntityRefusal(asset);
+      if (refusal) {
+        throw new Error(refusal);
+      }
+      const nextMetadata = { ...(asset.metadata ?? {}) };
+      delete nextMetadata[ENTITY_METADATA_KEY];
+      asset.metadata = nextMetadata;
+      await asset.save();
+      return true;
     }
   };
 }
@@ -297,11 +346,15 @@ type SequenceDoc = Parameters<typeof TimelineSequence.fromTimelineSequence>[1];
 export function scriptModelInterfaces(): Pick<
   ProcessingContextModelInterfaces,
   | "getTimelineSequence"
+  | "listTimelineSequences"
   | "createTimelineSequence"
   | "updateTimelineSequence"
+  | "deleteTimelineSequence"
   | "getScript"
+  | "listScripts"
   | "createScript"
   | "updateScript"
+  | "deleteScript"
 > {
   return {
     getTimelineSequence: async ({ userId, id }) => {
@@ -309,17 +362,30 @@ export function scriptModelInterfaces(): Pick<
       if (!seq || seq.user_id !== userId) return null;
       return seq.toTimelineSequence();
     },
+    listTimelineSequences: async ({ userId, projectId, limit }) => {
+      const sequences = projectId
+        ? await TimelineSequence.listByProject(projectId, userId, limit)
+        : await TimelineSequence.listByUser(userId, limit);
+      return sequences.map((seq) => seq.toTimelineSequence());
+    },
     createTimelineSequence: async ({ userId, sequence }) => {
-      const seq = TimelineSequence.fromTimelineSequence(
-        userId,
-        // SAFETY: the context contract says nodes pass a TimelineSequence
-        // document, and fromTimelineSequence reads its fields defensively.
-        sequence as SequenceDoc
-      );
+      // SAFETY: the context contract says nodes pass a TimelineSequence
+      // document, and fromTimelineSequence reads its fields defensively.
+      const seqDoc = sequence as SequenceDoc;
+      if (seqDoc && isString(seqDoc.id) && seqDoc.id.length > 0) {
+        const existing = await TimelineSequence.findById(seqDoc.id);
+        if (existing) {
+          if (existing.user_id !== userId) {
+            throw new Error(`Timeline sequence not found: ${seqDoc.id}`);
+          }
+          return existing.toTimelineSequence();
+        }
+      }
+      const seq = TimelineSequence.fromTimelineSequence(userId, seqDoc);
       await seq.save();
       return seq.toTimelineSequence();
     },
-    updateTimelineSequence: async ({ userId, id, sequence }) => {
+    updateTimelineSequence: async ({ userId, id, sequence, baseUpdatedAt }) => {
       const existing = await TimelineSequence.findById(id);
       if (!existing || existing.user_id !== userId) return null;
       const next = TimelineSequence.fromTimelineSequence(
@@ -330,7 +396,7 @@ export function scriptModelInterfaces(): Pick<
       );
       const updated = await TimelineSequence.updateFieldsIfUnchanged(
         id,
-        next.updated_at,
+        baseUpdatedAt ?? next.updated_at,
         {
           name: next.name,
           fps: next.fps,
@@ -342,13 +408,37 @@ export function scriptModelInterfaces(): Pick<
       );
       return updated ? updated.toTimelineSequence() : null;
     },
+    deleteTimelineSequence: async ({ userId, id }) => {
+      return TimelineSequence.deleteOwned(userId, id);
+    },
     getScript: async ({ userId, id }) => {
       const script = await Script.findById(id);
       if (!script || script.user_id !== userId) return null;
       return script.toResponse();
     },
-    createScript: async ({ userId, name, projectId, document }) => {
+    listScripts: async ({ userId, projectId, timelineId, limit }) => {
+      const items = projectId
+        ? await Script.listByProject(projectId, userId, limit)
+        : await Script.listByUser(userId, limit);
+      return items
+        .filter(
+          (script) =>
+            timelineId === undefined || script.timeline_id === timelineId
+        )
+        .map((script) => script.toResponse());
+    },
+    createScript: async ({ userId, id, name, projectId, document }) => {
+      if (id) {
+        const existing = await Script.findById(id);
+        if (existing) {
+          if (existing.user_id !== userId) {
+            throw new Error(`Script not found: ${id}`);
+          }
+          return existing.toResponse();
+        }
+      }
       const script = new Script({
+        id,
         user_id: userId,
         name: name ?? "Untitled script",
         project_id: projectId ?? "default",
@@ -360,21 +450,28 @@ export function scriptModelInterfaces(): Pick<
     updateScript: async ({
       userId,
       id,
+      name,
       document,
       timelineId,
+      storyboardId,
       baseUpdatedAt
     }) => {
       const existing = await Script.findById(id);
       if (!existing || existing.user_id !== userId) return null;
       const fields: Parameters<typeof Script.updateFieldsIfUnchanged>[2] = {};
+      if (name !== undefined) fields.name = name;
       if (document !== undefined) fields.document = JSON.stringify(document);
       if (timelineId !== undefined) fields.timeline_id = timelineId;
+      if (storyboardId !== undefined) fields.storyboard_id = storyboardId;
       const updated = await Script.updateFieldsIfUnchanged(
         id,
         baseUpdatedAt ?? existing.updated_at,
         fields
       );
       return updated ? updated.toResponse() : null;
+    },
+    deleteScript: async ({ userId, id }) => {
+      return Script.deleteOwned(userId, id);
     }
   };
 }
@@ -454,24 +551,78 @@ export function documentModelInterfaces(): ProcessingContextModelInterfaces {
       if (!doc || doc.user_id !== userId) return null;
       return doc.toResponse();
     },
+    listImageDocuments: async ({ userId, projectId, limit }) => {
+      const docs = projectId
+        ? await ImageDocument.listByProject(projectId, userId, limit)
+        : await ImageDocument.listByUser(userId, limit);
+      return docs.map((doc) => doc.toResponse());
+    },
     createImageDocument: async ({
       userId,
+      id,
       name,
       projectId,
       width,
       height,
+      backgroundColor,
       document
     }) => {
+      if (id) {
+        const existing = await ImageDocument.findById(id);
+        if (existing) {
+          if (existing.user_id !== userId) {
+            throw new Error(`Image document not found: ${id}`);
+          }
+          return existing.toResponse();
+        }
+      }
       const doc = new ImageDocument({
+        id,
         user_id: userId,
         project_id: projectId ?? "default",
         name,
         width,
         height,
+        background_color: backgroundColor ?? "#ffffff",
         document: JSON.stringify(document)
       });
       await doc.save();
       return doc.toResponse();
+    },
+    updateImageDocument: async ({
+      userId,
+      id,
+      name,
+      width,
+      height,
+      backgroundColor,
+      document,
+      thumbnailAssetId,
+      baseUpdatedAt
+    }) => {
+      const existing = await ImageDocument.findById(id);
+      if (!existing || existing.user_id !== userId) return null;
+      const fields: Parameters<typeof ImageDocument.updateFieldsIfUnchanged>[2] =
+        {};
+      if (name !== undefined) fields.name = name;
+      if (width !== undefined) fields.width = width;
+      if (height !== undefined) fields.height = height;
+      if (backgroundColor !== undefined) {
+        fields.background_color = backgroundColor;
+      }
+      if (document !== undefined) fields.document = JSON.stringify(document);
+      if (thumbnailAssetId !== undefined) {
+        fields.thumbnail_asset_id = thumbnailAssetId;
+      }
+      const updated = await ImageDocument.updateFieldsIfUnchanged(
+        id,
+        baseUpdatedAt ?? existing.updated_at,
+        fields
+      );
+      return updated ? updated.toResponse() : null;
+    },
+    deleteImageDocument: async ({ userId, id }) => {
+      return ImageDocument.deleteOwned(userId, id);
     },
     ...scriptModelInterfaces(),
     ...storyboardModelInterfaces(),

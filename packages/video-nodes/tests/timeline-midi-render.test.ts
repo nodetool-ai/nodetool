@@ -112,8 +112,13 @@ function sequence(overrides: Record<string, unknown> = {}) {
 }
 
 function contextFor(seq: unknown) {
+  const getTimelineSequence = vi.fn().mockResolvedValue(seq);
   return {
-    getTimelineSequence: vi.fn().mockResolvedValue(seq),
+    host: {
+      db: { timelineSequences: { get: getTimelineSequence } },
+      secrets: { setting: async (key: string) => process.env[key] ?? null }
+    },
+    getTimelineSequence,
     localPath: vi.fn(async () => null),
     resolveAssetBytes: vi
       .fn()

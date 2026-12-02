@@ -1,4 +1,4 @@
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   Asset,
   initTestDb,
@@ -7,23 +7,41 @@ import {
 } from "@nodetool-ai/models";
 import { documentModelInterfaces } from "@nodetool-ai/document-services";
 import { getAssetFileName } from "@nodetool-ai/protocol";
+import { isHostError } from "@nodetool-ai/runtime-core";
 import { InMemoryStorageAdapter } from "@nodetool-ai/storage";
 import {
   ProcessingContext,
   type ProcessingContextModelInterfaces
 } from "../src/context.js";
+import { stubGlobalFetch } from "../src/testing.js";
 import {
   HOST_CONTRACT_CASES,
   type HostContractFixture
 } from "../../runtime-core/tests/host-contract/cases.js";
 
 const USER_ID = "user-1";
+const CONTRACT_FETCH_URL = "https://host-contract.example/ping";
 
 async function createServerContextFixture(): Promise<HostContractFixture> {
   initTestDb();
   const controller = new AbortController();
   const assetStorage = new InMemoryStorageAdapter();
   const docIfaces = documentModelInterfaces();
+  const restoreFetch = stubGlobalFetch(async (input, init) => {
+    const url = typeof input === "string" ? input : input.toString();
+    if (init?.signal?.aborted) {
+      const err = new Error("The operation was aborted.");
+      err.name = "AbortError";
+      throw err;
+    }
+    if (url === CONTRACT_FETCH_URL) {
+      const auth = new Headers(init?.headers).get("authorization") ?? "";
+      return new Response(auth ? `pong-ok:${auth}` : "pong-ok", {
+        status: 200
+      });
+    }
+    return new Response("not found", { status: 404 });
+  });
 
   const modelInterfaces: ProcessingContextModelInterfaces = {
     ...docIfaces,
@@ -78,10 +96,15 @@ async function createServerContextFixture(): Promise<HostContractFixture> {
     modelInterfaces
   });
   context.signal = controller.signal;
+  context.setSecretResolver(async (key) =>
+    key === "OPENAI_API_KEY" ? "sk-test-host-token" : null
+  );
 
   return {
     host: context.host,
     expectedBackend: "server-context",
+    fetchUrl: CONTRACT_FETCH_URL,
+    fetchExpectedBody: "pong-ok",
     async seedSetting(key: string, value: string) {
       await Setting.upsert({ userId: USER_ID, key, value });
     },
@@ -102,6 +125,7 @@ async function createServerContextFixture(): Promise<HostContractFixture> {
       context.host.io.files("project");
     },
     async cleanup() {
+      restoreFetch();
       await context.cleanupHostScratch();
       ModelObserver.clear();
     }
@@ -114,4 +138,87 @@ describe("Host contract suite — server-context", () => {
       await tc.run(createServerContextFixture);
     });
   }
+
+  it("db.entities round trip against SQLite: create, get, list, update, delete", async () => {
+    const fixture = await createServerContextFixture();
+    try {
+      const img = await fixture.host.storage.assets.put(
+        new Uint8Array([137, 80, 78, 71]),
+        {
+          name: "hero.png",
+          contentType: "image/png"
+        }
+      );
+      const created = await fixture.host.db.entities.create({
+        kind: "character",
+        name: "Nova",
+        descriptor: "Red jacket, silver goggles",
+        imageAssetId: img.id,
+        tags: ["lead", "sci-fi"]
+      });
+      expect(created.id).toBe(img.id);
+      expect(created.kind).toBe("character");
+      expect(created.name).toBe("Nova");
+      expect(JSON.parse(JSON.stringify(created))).toEqual(created);
+
+      const fetched = await fixture.host.db.entities.get(created.id);
+      expect(fetched?.name).toBe("Nova");
+
+      const listed = await fixture.host.db.entities.list({
+        kind: "character",
+        tags: ["lead"],
+        nameContains: "nov"
+      });
+      expect(listed.rows.map((r) => r.id)).toContain(created.id);
+
+      const updated = await fixture.host.db.entities.update(created.id, {
+        descriptor: "Blue jacket, silver goggles"
+      });
+      expect(updated.descriptor).toBe("Blue jacket, silver goggles");
+
+      await fixture.host.db.entities.delete(created.id);
+      expect(await fixture.host.db.entities.get(created.id)).toBeNull();
+      expect(await fixture.host.db.assets.get(img.id)).not.toBeNull();
+    } finally {
+      await fixture.cleanup?.();
+    }
+  });
+
+  it("io.fetch enforces safeFetch SSRF policy and supports provider auth", async () => {
+    const fixture = await createServerContextFixture();
+    try {
+      let unsafeErr: unknown = null;
+      try {
+        await fixture.host.io.fetch("http://127.0.0.1:8080/internal");
+      } catch (err) {
+        unsafeErr = err;
+      }
+      expect(isHostError(unsafeErr)).toBe(true);
+      if (isHostError(unsafeErr)) {
+        expect(unsafeErr.code).toBe("not_granted");
+      }
+
+      let unknownProviderErr: unknown = null;
+      try {
+        await fixture.host.io.fetch(CONTRACT_FETCH_URL, {
+          auth: "provider:does-not-exist"
+        });
+      } catch (err) {
+        unknownProviderErr = err;
+      }
+      expect(isHostError(unknownProviderErr)).toBe(true);
+      if (isHostError(unknownProviderErr)) {
+        expect(unknownProviderErr.code).toBe("invalid");
+        expect(unknownProviderErr.message).toContain("does-not-exist");
+      }
+
+      const authedRes = await fixture.host.io.fetch(CONTRACT_FETCH_URL, {
+        auth: "provider:openai"
+      });
+      expect(authedRes.status).toBe(200);
+      expect(await authedRes.text()).toBe("pong-ok:Bearer sk-test-host-token");
+    } finally {
+      await fixture.cleanup?.();
+    }
+  });
 });

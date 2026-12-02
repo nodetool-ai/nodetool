@@ -22,11 +22,12 @@ import * as fs from './fs.mjs';
 
 export const MODEL_METHODS = Object.freeze([
   'getSetting', 'listSettings', 'getJob', 'createAsset', 'updateAssetBytes', 'listFolderAssets',
-  'getAssetInfo', 'getAsset', 'listAssets', 'createMessage', 'getMessages', 'getImageDocument',
-  'createImageDocument', 'getTimelineSequence', 'createTimelineSequence',
-  'updateTimelineSequence', 'getScript', 'createScript', 'updateScript',
-  'getStoryboard', 'listStoryboards', 'findRecastStoryboard', 'createStoryboard',
-  'updateStoryboard', 'deleteStoryboard', 'listEntities', 'getEntity', 'upsertEntity'
+  'getAssetInfo', 'getAsset', 'listAssets', 'createMessage', 'getMessages',
+  'getImageDocument', 'listImageDocuments', 'createImageDocument', 'updateImageDocument', 'deleteImageDocument',
+  'getTimelineSequence', 'listTimelineSequences', 'createTimelineSequence', 'updateTimelineSequence', 'deleteTimelineSequence',
+  'getScript', 'listScripts', 'createScript', 'updateScript', 'deleteScript',
+  'getStoryboard', 'listStoryboards', 'findRecastStoryboard', 'createStoryboard', 'updateStoryboard', 'deleteStoryboard',
+  'listEntities', 'getEntity', 'upsertEntity', 'updateEntity', 'deleteEntity'
 ]);
 
 /** The production tables the repository reads and writes, by repository kind. */

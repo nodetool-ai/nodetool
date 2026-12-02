@@ -2,8 +2,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Asset, initTestDb, ModelObserver, Setting } from "@nodetool-ai/models";
+import { isHostError } from "@nodetool-ai/runtime-core";
 import { initMasterKey } from "@nodetool-ai/security";
 import { createTestUiServer } from "../../websocket/src/test-ui-server.js";
 import { createNodetoolClient } from "../src/client.js";
@@ -15,6 +16,14 @@ import {
 
 const E2E_TEST_MASTER_KEY_B64 = "RTJFX1RFU1RfS0VZX0RPX05PVF9VU0VfSU5fUFJPRCE=";
 const DEFAULT_USER_ID = "1";
+
+// Valid 1x1 red PNG file bytes.
+const SAMPLE_PNG = new Uint8Array(
+  Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+    "base64"
+  )
+);
 
 let tempDir = "";
 let baseUrl = "";
@@ -92,4 +101,93 @@ describe("Host contract suite — server-client", () => {
       await tc.run(createServerClientFixture);
     });
   }
+
+  it("db.entities round trip: create, get, list with filters, update, delete", async () => {
+    const fixture = await createServerClientFixture();
+    try {
+      const { host } = fixture;
+      const img1 = await host.storage.assets.put(SAMPLE_PNG, {
+        name: "nova-portrait.png",
+        contentType: "image/png"
+      });
+      const img2 = await host.storage.assets.put(SAMPLE_PNG, {
+        name: "nova-alt.png",
+        contentType: "image/png"
+      });
+      const txt = await host.storage.assets.put(new Uint8Array([65, 66]), {
+        name: "notes.txt",
+        contentType: "text/plain"
+      });
+
+      let nonImageErr: unknown = null;
+      try {
+        await host.db.entities.create({
+          kind: "character",
+          name: "Bad",
+          descriptor: "not an image",
+          imageAssetId: txt.id
+        });
+      } catch (err) {
+        nonImageErr = err;
+      }
+      expect(isHostError(nonImageErr) && nonImageErr.code).toBe("invalid");
+
+      const created = await host.db.entities.create({
+        kind: "character",
+        name: "Nova",
+        descriptor: "courier in a red coat",
+        imageAssetId: img1.id,
+        tags: ["hero", "lead"],
+        voiceId: "voice-nova"
+      });
+      expect(created.id).toBe(img1.id);
+      expect(created.kind).toBe("character");
+      expect(created.name).toBe("Nova");
+      expect(created.tags).toEqual(["hero", "lead"]);
+      expect(created.voice_id).toBe("voice-nova");
+      expect(JSON.parse(JSON.stringify(created))).toEqual(created);
+
+      const fetched = await host.db.entities.get(created.id);
+      expect(fetched).not.toBeNull();
+      expect(fetched?.id).toBe(created.id);
+      expect(fetched?.descriptor).toBe("courier in a red coat");
+
+      const byKind = await host.db.entities.list({
+        kind: "character",
+        tags: ["hero"],
+        nameContains: "nov"
+      });
+      expect(byKind.rows.map((row) => row.id)).toContain(created.id);
+
+      const wrongKind = await host.db.entities.list({ kind: "prop" });
+      expect(wrongKind.rows.map((row) => row.id)).not.toContain(created.id);
+
+      const updated = await host.db.entities.update(created.id, {
+        descriptor: "courier in a blue coat",
+        imageAssetId: img2.id,
+        voiceId: null
+      });
+      expect(updated.id).toBe(created.id);
+      expect(updated.descriptor).toBe("courier in a blue coat");
+      expect(updated.reference_images?.[0]?.asset_id).toBe(img2.id);
+      expect(updated.voice_id).toBeNull();
+
+      await host.db.entities.delete(created.id);
+      const afterDelete = await host.db.entities.get(created.id);
+      expect(afterDelete).toBeNull();
+      // Underlying image asset remains intact after untagging.
+      const assetStillThere = await host.db.assets.get(img1.id);
+      expect(assetStillThere).not.toBeNull();
+
+      let missingErr: unknown = null;
+      try {
+        await host.db.entities.update(created.id, { name: "Ghost" });
+      } catch (err) {
+        missingErr = err;
+      }
+      expect(isHostError(missingErr) && missingErr.code).toBe("not_found");
+    } finally {
+      await fixture.cleanup?.();
+    }
+  });
 });

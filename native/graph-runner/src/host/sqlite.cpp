@@ -1,5 +1,6 @@
 // The `sqlite` host capability. See sqlite.h for the guest-facing functions.
 #include "host/sqlite.h"
+#include "host/sqlite_schema_guard_internal.h"
 
 #include <sqlite-vec.h>
 #include <sqlite3.h>
@@ -198,6 +199,7 @@ struct State {
   std::string root;      // canonical granted directory, or empty
   std::string given;     // the granted directory as named, lexically normal
   std::string vfs;       // sandbox VFS name
+  SqliteSchemaGuard schemaGuard;
   // native-rules #6: raw sqlite3 handles closed by hand in the destructor
   std::unordered_map<int, sqlite3*> dbs;
   std::unordered_map<int, Statement> statements;
@@ -375,20 +377,30 @@ js::Value fnOpen(State& st, js::Engine& e, Args a) {
                               : mustExist ? SQLITE_OPEN_READWRITE
                                           : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)) |
                     SQLITE_OPEN_NOMUTEX | (memory ? 0 : SQLITE_OPEN_NOFOLLOW);
-  // native-rules #6: raw sqlite3 handle closed by hand on each path
-  sqlite3* db = nullptr;
-  const int rc = sqlite3_open_v2(path.c_str(), &db, flags, st.vfs.c_str());
+  struct SqliteCloser {
+    void operator()(sqlite3* handle) const noexcept {
+      if (handle != nullptr) sqlite3_close_v2(handle);
+    }
+  };
+  sqlite3* rawDb = nullptr;
+  const int rc = sqlite3_open_v2(path.c_str(), &rawDb, flags, st.vfs.c_str());
+  std::unique_ptr<sqlite3, SqliteCloser> db(rawDb);
   if (rc != SQLITE_OK) {
-    const std::string message = db ? sqlite3_errmsg(db) : sqlite3_errstr(rc);
-    const int code = db ? sqlite3_extended_errcode(db) : rc;
-    sqlite3_close_v2(db);
+    const std::string message = db ? sqlite3_errmsg(db.get()) : sqlite3_errstr(rc);
+    const int code = db ? sqlite3_extended_errcode(db.get()) : rc;
     fail(codeName(code), message);
   }
-  sqlite3_extended_result_codes(db, 1);
-  sqlite3_busy_timeout(db, timeout);
-  sqlite3_db_config(db, SQLITE_DBCONFIG_DEFENSIVE, 1, nullptr);
+  sqlite3_extended_result_codes(db.get(), 1);
+  sqlite3_busy_timeout(db.get(), timeout);
+  sqlite3_db_config(db.get(), SQLITE_DBCONFIG_DEFENSIVE, 1, nullptr);
+  if (!memory && shouldGuardSqlitePath(path, st.schemaGuard)) {
+    const SqliteSchemaCheckResult check = checkSqliteSchemaVersion(db.get(), st.schemaGuard);
+    if (!check.ok()) {
+      fail("SQLITE_SCHEMA", check.code + ": " + check.message);
+    }
+  }
   const int id = st.next++;
-  st.dbs[id] = db;
+  st.dbs[id] = db.release();
   return e.number(id);
 }
 
@@ -584,6 +596,7 @@ void installSqlite(js::Engine& engine, const js::Value& object, const HostOption
     }
   }
   state->vfs = sandboxVfs(state->root);
+  state->schemaGuard = options.sqliteSchemaGuard;
 
   const auto add = [&](const char* name, unsigned arity, Fn fn) {
     engine.set(object, name, engine.function(name, arity, [state, fn](js::Engine& e, Args a) {

@@ -78,8 +78,13 @@ export async function writeClip(opts: {
 
 /** A context that serves each asset id from a file on disk. */
 export function diskContext(sequence: unknown, files: Record<string, string>) {
+  const getTimelineSequence = async () => sequence;
   return {
-    getTimelineSequence: async () => sequence,
+    host: {
+      db: { timelineSequences: { get: getTimelineSequence } },
+      secrets: { setting: async (key: string) => process.env[key] ?? null }
+    },
+    getTimelineSequence,
     localPath: async (assetId: string): Promise<string | null> => files[assetId] ?? null,
     resolveAssetBytes: async () => ({ bytes: null, attempts: [] })
   };

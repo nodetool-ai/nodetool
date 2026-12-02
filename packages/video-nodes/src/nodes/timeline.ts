@@ -29,8 +29,11 @@
 import { assertTimelineColorSpaceSupported } from "@nodetool-ai/timeline";
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { AudioRef, DocumentRef, TimelineRef, VideoRef } from "@nodetool-ai/protocol";
-import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { loadMediaRefBytes } from "@nodetool-ai/runtime";
+import type {
+  ProcessingContext,
+  TimelineSequenceCreate
+} from "@nodetool-ai/runtime";
+import { isHostError, loadMediaRefBytes } from "@nodetool-ai/runtime";
 import {
   computeModel3DBakeHash,
   createTimeOrderedUuid,
@@ -143,13 +146,36 @@ async function loadTimelineSequence(
   if (!context) {
     throw new Error("Timeline nodes require a processing context");
   }
-  const seq = (await context.getTimelineSequence(
+  const seq = (await context.host.db.timelineSequences.get(
     timelineRef.id
   )) as TimelineSequence | null;
   if (!seq) {
     throw new Error(`Timeline sequence not found: ${timelineRef.id}`);
   }
   return seq;
+}
+
+function toTimelineDocument(
+  seq: TimelineSequence
+): NonNullable<TimelineSequenceCreate["document"]> {
+  const {
+    id: _id,
+    projectId: _projectId,
+    name: _name,
+    fps: _fps,
+    width: _width,
+    height: _height,
+    durationMs: _durationMs,
+    createdAt: _createdAt,
+    updatedAt: _updatedAt,
+    ...rest
+  } = seq;
+  return {
+    ...rest,
+    tracks: seq.tracks,
+    clips: seq.clips,
+    markers: seq.markers ?? []
+  } as NonNullable<TimelineSequenceCreate["document"]>;
 }
 
 function trackById(
@@ -1243,8 +1269,18 @@ export async function mixCompositedTimelineAudio(opts: {
  * Whether `RenderTimeline` tries headless Chromium first. On unless
  * `NODETOOL_TIMELINE_RENDERER=node` asks for the Node compositor.
  */
-function browserRendererEnabled(): boolean {
-  return process.env["NODETOOL_TIMELINE_RENDERER"]?.trim().toLowerCase() !== "node";
+async function browserRendererEnabled(
+  context: ProcessingContext
+): Promise<boolean> {
+  try {
+    const renderer = await context.host.secrets.setting(
+      "NODETOOL_TIMELINE_RENDERER"
+    );
+    return renderer?.trim().toLowerCase() !== "node";
+  } catch (err) {
+    if (isHostError(err) && err.code === "not_granted") return true;
+    throw err;
+  }
 }
 
 /** Shortest gap between two `node_progress` posts — four a second. */
@@ -1574,7 +1610,7 @@ export class RenderTimelineNode extends BaseNode {
         const file = await assets.path(assetId);
         return file && !proxy.test(file) ? file : null;
       };
-      const renderedInBrowser = browserRendererEnabled()
+      const renderedInBrowser = (await browserRendererEnabled(ctx))
         ? await this.renderInBrowser(ctx, {
             sequence: seq,
             width,
@@ -2209,9 +2245,36 @@ export class AddClipsToTimelineNode extends BaseNode {
       0
     );
 
-    const saved = (timelineRef.id
-      ? await context.updateTimelineSequence(seq.id, seq)
-      : await context.createTimelineSequence(seq)) as { id: string } | null;
+    let saved: { id: string } | null;
+    try {
+      saved = timelineRef.id
+        ? await context.host.db.timelineSequences.update(seq.id, {
+            name: seq.name,
+            fps: seq.fps,
+            width: seq.width,
+            height: seq.height,
+            durationMs: Math.round(seq.durationMs),
+            document: toTimelineDocument(seq)
+          })
+        : await context.host.db.timelineSequences.create({
+            id: seq.id,
+            name: seq.name,
+            fps: seq.fps,
+            width: seq.width,
+            height: seq.height,
+            document: toTimelineDocument(seq)
+          });
+    } catch (err) {
+      if (
+        isHostError(err) &&
+        (err.code === "conflict" || err.code === "not_found")
+      ) {
+        throw new Error("AddClipsToTimeline: failed to save timeline sequence", {
+          cause: err
+        });
+      }
+      throw err;
+    }
     if (!saved) {
       throw new Error("AddClipsToTimeline: failed to save timeline sequence");
     }
@@ -2283,15 +2346,19 @@ export class FillTimelineTextNode extends BaseNode {
     // `fillTimelineText` is a text edit, so it leaves identity alone — an
     // editor may run it on the sequence it has open. This node derives a row
     // instead, so it mints the id and the lineage here.
-    const now = new Date().toISOString();
-    const saved = (await context.createTimelineSequence({
+    const derived: TimelineSequence = {
       ...result.sequence,
+      templateId: source.id
+    };
+    const saved = await context.host.db.timelineSequences.create({
       id: createTimeOrderedUuid(),
-      templateId: source.id,
       name: this.name?.trim() || source.name,
-      createdAt: now,
-      updatedAt: now
-    })) as { id: string } | null;
+      fps: derived.fps,
+      width: derived.width,
+      height: derived.height,
+      templateId: source.id,
+      document: toTimelineDocument(derived)
+    });
     if (!saved) {
       throw new Error("FillTimelineText: failed to create the timeline");
     }
@@ -2370,10 +2437,18 @@ export class RetargetTimelineNode extends BaseNode {
       this.fit === "contain" ? "contain" : "cover"
     );
 
-    const saved = (await context.createTimelineSequence({
-      ...sequence,
-      name: this.name?.trim() || `${source.name} ${ratio}`
-    })) as { id: string } | null;
+    const createInput: TimelineSequenceCreate = {
+      id: sequence.id,
+      name: this.name?.trim() || `${source.name} ${ratio}`,
+      fps: sequence.fps,
+      width: sequence.width,
+      height: sequence.height,
+      document: toTimelineDocument(sequence)
+    };
+    if (sequence.templateId) {
+      createInput.templateId = sequence.templateId;
+    }
+    const saved = await context.host.db.timelineSequences.create(createInput);
     if (!saved) {
       throw new Error("RetargetTimeline: failed to create the timeline");
     }

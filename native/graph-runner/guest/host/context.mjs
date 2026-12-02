@@ -19,10 +19,13 @@ import * as fs from "./fs.mjs";
 import { VariableChannel } from "guest-real:@nodetool-ai/runtime/variable-channel.js";
 import { CostLedger } from "guest-real:@nodetool-ai/runtime-core/cost-ledger";
 import { createContextHost } from "guest-real:@nodetool-ai/runtime-core/context-host";
-import { notGrantedError } from "guest-real:@nodetool-ai/runtime-core/host";
+import { HostError, isHostError, notGrantedError } from "guest-real:@nodetool-ai/runtime-core/host";
+import { isSafePublicHttpsUrl } from "guest-real:@nodetool-ai/runtime-core/safe-url";
 import { extForImageMime, sniffImageMime } from "guest-real:@nodetool-ai/runtime/providers/image-mime.js";
 import { isPackageAssetUri, parsePackageAssetUri } from "@nodetool-ai/protocol";
 import { fakeProviderResolver, fakeProvidersGranted } from "./fake-providers.mjs";
+import { hostResponse } from "./fetch.mjs";
+import { fetchExternalMedia } from "./media-fetch.mjs";
 
 const NEVER_ABORTED = {
   aborted: false,
@@ -174,6 +177,77 @@ export class GuestContext extends ContextServices {
           this._hostScratchWorkspace = new LocalWorkspace(dir);
           return this._hostScratchWorkspace;
         },
+        fetch: async (url, init) => {
+          const callSignal = init?.signal;
+          if (callSignal?.aborted || this.signal?.aborted) {
+            throw new HostError("cancelled", "Host fetch cancelled (native)", "native");
+          }
+          if (!isSafePublicHttpsUrl(url)) {
+            throw new HostError(
+              "not_granted",
+              `Refusing to fetch unsafe URL (must be https to a public host) on backend "native": ${url}`,
+              "native"
+            );
+          }
+          const hostCtx = globalThis.__host?.context;
+          if (hostCtx?.has("http:request")) {
+            const rawHeaders = init?.headers;
+            const headers =
+              rawHeaders && typeof rawHeaders.entries === "function"
+                ? Object.fromEntries(rawHeaders.entries())
+                : Array.isArray(rawHeaders)
+                  ? Object.fromEntries(rawHeaders)
+                  : rawHeaders ?? {};
+            const req = {
+              url: String(url),
+              method: init?.method ?? "GET",
+              headers,
+              body: init?.body ?? null,
+              redirect: init?.redirect ?? "follow",
+              ...(init?.auth !== undefined ? { auth: init.auth } : {})
+            };
+            const result = await contextCall(this, "http:request", req);
+            if (callSignal?.aborted || this.signal?.aborted) {
+              throw new HostError("cancelled", "Host fetch cancelled (native)", "native");
+            }
+            return hostResponse(result, String(url));
+          }
+          if (init?.auth !== undefined) {
+            throw notGrantedError(`io.fetch(auth:${init.auth})`, "native");
+          }
+          const method = (init?.method ?? "GET").toUpperCase();
+          if (method !== "GET") {
+            throw notGrantedError(`io.fetch(${method})`, "native");
+          }
+          try {
+            const response = await fetchExternalMedia(url, init);
+            if (callSignal?.aborted || this.signal?.aborted) {
+              throw new HostError("cancelled", "Host fetch cancelled (native)", "native");
+            }
+            return response;
+          } catch (err) {
+            if (isHostError(err)) throw err;
+            if (
+              callSignal?.aborted ||
+              this.signal?.aborted ||
+              err?.name === "AbortError" ||
+              (err instanceof Error && /was cancelled|aborted/i.test(err.message))
+            ) {
+              throw new HostError("cancelled", "Host fetch cancelled (native)", "native");
+            }
+            if (
+              err instanceof Error &&
+              /turned off in the native runner|http host capability is not installed|built without libcurl|Refusing to fetch unsafe URL/i.test(err.message)
+            ) {
+              throw new HostError(
+                "not_granted",
+                `${err.message} (backend "native")`,
+                "native"
+              );
+            }
+            throw err;
+          }
+        },
         getSecret: async (key) => this.getSecret(key),
         getSetting: async (key) => this.getSetting(key),
         listSettings: async (keys) => {
@@ -283,6 +357,164 @@ export class GuestContext extends ContextServices {
             throw notGrantedError("db.storyboards", "native");
           }
           return this._callModel("deleteStoryboard", { id });
+        },
+        getScript: async (id) => {
+          if (!this.hasModelInterface("getScript")) {
+            throw notGrantedError("db.scripts", "native");
+          }
+          return this.getScript(id);
+        },
+        listScripts: async ({ timelineId, limit }) => {
+          if (!this.hasModelInterface("listScripts")) {
+            throw notGrantedError("db.scripts", "native");
+          }
+          return this._callModel("listScripts", {
+            ...(this.projectId ? { projectId: this.projectId } : {}),
+            ...(timelineId !== undefined ? { timelineId } : {}),
+            ...(limit !== undefined ? { limit } : {})
+          });
+        },
+        createScript: async ({ id, name, document }) => {
+          if (!this.hasModelInterface("createScript")) {
+            throw notGrantedError("db.scripts", "native");
+          }
+          return this.createScript({
+            ...(id !== undefined ? { id } : {}),
+            name,
+            projectId: this.projectId ?? "default",
+            document
+          });
+        },
+        updateScript: async (id, args) => {
+          if (!this.hasModelInterface("updateScript")) {
+            throw notGrantedError("db.scripts", "native");
+          }
+          return this.updateScript(id, args);
+        },
+        deleteScript: async (id) => {
+          if (!this.hasModelInterface("deleteScript")) {
+            throw notGrantedError("db.scripts", "native");
+          }
+          return this._callModel("deleteScript", { id });
+        },
+        getTimelineSequence: async (id) => {
+          if (!this.hasModelInterface("getTimelineSequence")) {
+            throw notGrantedError("db.timelineSequences", "native");
+          }
+          return this.getTimelineSequence(id);
+        },
+        listTimelineSequences: async ({ limit }) => {
+          if (!this.hasModelInterface("listTimelineSequences")) {
+            throw notGrantedError("db.timelineSequences", "native");
+          }
+          return this._callModel("listTimelineSequences", {
+            ...(this.projectId ? { projectId: this.projectId } : {}),
+            ...(limit !== undefined ? { limit } : {})
+          });
+        },
+        createTimelineSequence: async (sequence) => {
+          if (!this.hasModelInterface("createTimelineSequence")) {
+            throw notGrantedError("db.timelineSequences", "native");
+          }
+          return this.createTimelineSequence(sequence);
+        },
+        updateTimelineSequence: async (id, sequence, baseUpdatedAt) => {
+          if (!this.hasModelInterface("updateTimelineSequence")) {
+            throw notGrantedError("db.timelineSequences", "native");
+          }
+          return this._callModel("updateTimelineSequence", {
+            id,
+            sequence,
+            ...(baseUpdatedAt !== undefined ? { baseUpdatedAt } : {})
+          });
+        },
+        deleteTimelineSequence: async (id) => {
+          if (!this.hasModelInterface("deleteTimelineSequence")) {
+            throw notGrantedError("db.timelineSequences", "native");
+          }
+          return this._callModel("deleteTimelineSequence", { id });
+        },
+        getImageDocument: async (id) => {
+          if (!this.hasModelInterface("getImageDocument")) {
+            throw notGrantedError("db.imageDocuments", "native");
+          }
+          return this.getImageDocument(id);
+        },
+        listImageDocuments: async ({ limit }) => {
+          if (!this.hasModelInterface("listImageDocuments")) {
+            throw notGrantedError("db.imageDocuments", "native");
+          }
+          return this._callModel("listImageDocuments", {
+            ...(this.projectId ? { projectId: this.projectId } : {}),
+            ...(limit !== undefined ? { limit } : {})
+          });
+        },
+        createImageDocument: async ({ id, name, width, height, backgroundColor, document }) => {
+          if (!this.hasModelInterface("createImageDocument")) {
+            throw notGrantedError("db.imageDocuments", "native");
+          }
+          return this.createImageDocument({
+            ...(id !== undefined ? { id } : {}),
+            name,
+            projectId: this.projectId ?? "default",
+            width,
+            height,
+            backgroundColor,
+            document
+          });
+        },
+        updateImageDocument: async (id, args) => {
+          if (!this.hasModelInterface("updateImageDocument")) {
+            throw notGrantedError("db.imageDocuments", "native");
+          }
+          return this._callModel("updateImageDocument", { id, ...args });
+        },
+        deleteImageDocument: async (id) => {
+          if (!this.hasModelInterface("deleteImageDocument")) {
+            throw notGrantedError("db.imageDocuments", "native");
+          }
+          return this._callModel("deleteImageDocument", { id });
+        },
+        getEntity: async (id) => {
+          if (!this.hasModelInterface("getEntity")) {
+            throw notGrantedError("db.entities", "native");
+          }
+          return this.getEntity(id);
+        },
+        listEntities: async (args) => {
+          if (!this.hasModelInterface("listEntities")) {
+            throw notGrantedError("db.entities", "native");
+          }
+          return this.listEntities({
+            ...args,
+            ...(this.projectId ? { projectId: this.projectId } : {})
+          });
+        },
+        createEntity: async (args) => {
+          if (!this.hasModelInterface("upsertEntity")) {
+            throw notGrantedError("db.entities", "native");
+          }
+          const result = await this.upsertEntity({
+            ...args,
+            projectId: this.projectId ?? "default"
+          });
+          return result.entity;
+        },
+        updateEntity: async (id, args) => {
+          if (!this.hasModelInterface("updateEntity")) {
+            throw notGrantedError("db.entities", "native");
+          }
+          return this._callModel("updateEntity", {
+            id,
+            ...args,
+            ...(this.projectId ? { projectId: this.projectId } : {})
+          });
+        },
+        deleteEntity: async (id) => {
+          if (!this.hasModelInterface("deleteEntity")) {
+            throw notGrantedError("db.entities", "native");
+          }
+          return this._callModel("deleteEntity", { id });
         }
       });
     }
@@ -688,6 +920,135 @@ export class GuestContext extends ContextServices {
 /** A fresh context for one run. */
 export function createContext(jobId, workflowId) {
   return new GuestContext({ jobId, workflowId });
+}
+
+function serviceError(code, message) {
+  const err = new Error(message);
+  err.code = code;
+  return err;
+}
+
+const HOST_DB_COLLECTIONS = new Set([
+  "assets",
+  "storyboards",
+  "scripts",
+  "timelineSequences",
+  "imageDocuments",
+  "entities",
+  "settings"
+]);
+
+function parseServicePayload(requestJson) {
+  let req;
+  try {
+    req = requestJson ? JSON.parse(requestJson) : {};
+  } catch (err) {
+    throw serviceError(
+      "invalid",
+      `Invalid service request JSON: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+  if (req === null || req === undefined) return {};
+  if (typeof req !== "object" || Array.isArray(req)) {
+    throw serviceError("invalid", "Service request payload must be a JSON object");
+  }
+  return req;
+}
+
+/**
+ * Dispatcher for `globalThis.__nodetool.callService` (`GraphRunner::call`),
+ * serving `"host.db.<collection>.<op>"` against a lazy persistent GuestContext
+ * backed by the runner's granted SQLite handle.
+ */
+export function createHostServiceDispatcher() {
+  let serviceContext = null;
+  const ensureContext = () => {
+    if (!serviceContext) {
+      serviceContext = new GuestContext({ jobId: "service", workflowId: null });
+    }
+    return serviceContext;
+  };
+  return async function callHostService(service, requestJson) {
+    if (typeof service !== "string" || !service.startsWith("host.db.")) {
+      throw serviceError("not_found", `Unknown service: ${String(service)}`);
+    }
+    const parts = service.slice("host.db.".length).split(".");
+    if (parts.length !== 2) {
+      throw serviceError("not_found", `Unknown service: ${service}`);
+    }
+    const [collectionName, op] = parts;
+    if (!HOST_DB_COLLECTIONS.has(collectionName)) {
+      throw serviceError("not_found", `Unknown service: ${service}`);
+    }
+    const ctx = ensureContext();
+    const collection = ctx.host.db[collectionName];
+    if (!collection || typeof collection[op] !== "function") {
+      throw serviceError("not_found", `Unknown service: ${service}`);
+    }
+    const req = parseServicePayload(requestJson);
+    const prevProjectId = ctx.projectId;
+    const prevSignal = ctx.signal;
+    ctx.signal = hostSignal();
+    if (typeof req.projectId === "string" && req.projectId.length > 0) {
+      ctx.projectId = req.projectId;
+    }
+    try {
+      if (op === "get") {
+        const id = collectionName === "settings" ? (req.id ?? req.key) : req.id;
+        if (typeof id !== "string") {
+          throw serviceError("invalid", "id must be a non-empty string");
+        }
+        return await collection.get(id);
+      }
+      if (op === "list") {
+        const cursor = req.cursor ?? null;
+        let query;
+        if (req.query !== undefined) {
+          query = req.query;
+        } else {
+          const { cursor: _c, projectId: _p, ...rest } = req;
+          query = Object.keys(rest).length > 0 ? rest : undefined;
+        }
+        return await collection.list(query, cursor);
+      }
+      if (op === "create") {
+        let input;
+        if (req.input !== undefined) {
+          input = req.input;
+        } else {
+          const { projectId: _p, ...rest } = req;
+          input = rest;
+        }
+        return await collection.create(input);
+      }
+      if (op === "update") {
+        const id = req.id;
+        if (typeof id !== "string") {
+          throw serviceError("invalid", "id must be a non-empty string");
+        }
+        let patch;
+        if (req.patch !== undefined) {
+          patch = req.patch;
+        } else {
+          const { id: _id, projectId: _p, ...rest } = req;
+          patch = rest;
+        }
+        return await collection.update(id, patch);
+      }
+      if (op === "delete") {
+        const id = req.id;
+        if (typeof id !== "string") {
+          throw serviceError("invalid", "id must be a non-empty string");
+        }
+        await collection.delete(id);
+        return null;
+      }
+      throw serviceError("not_found", `Unknown service: ${service}`);
+    } finally {
+      ctx.projectId = prevProjectId;
+      ctx.signal = prevSignal;
+    }
+  };
 }
 
 export { NEVER_ABORTED };

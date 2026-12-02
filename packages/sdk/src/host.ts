@@ -1,42 +1,84 @@
 import { TRPCClientError } from "@trpc/client";
-import { isString } from "@nodetool-ai/protocol";
+import {
+  ENTITY_METADATA_KEY,
+  isRecord,
+  isString,
+  readEntityMarker,
+  type EntityMarker
+} from "@nodetool-ai/protocol";
 import {
   assetResponse,
   type AssetResponse
 } from "@nodetool-ai/protocol/api-schemas/assets.js";
+import type { ScriptDocumentSchema } from "@nodetool-ai/protocol/api-schemas/scripts.js";
 import type { SettingWithValue } from "@nodetool-ai/protocol/api-schemas/settings.js";
+import type { ImageDocumentData } from "@nodetool-ai/protocol/api-schemas/sketch.js";
 import type { StoryboardDocumentSchema } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
+import type { TimelineDocument } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import {
   HostError,
   isHostError,
   assetPut,
   assetQuery,
   assertHostNotCancelled,
+  entityCreate,
+  entityPatch,
+  entityQuery,
+  imageDocumentCreate,
+  imageDocumentPatch,
+  imageDocumentQuery,
   normalizeHostAssetRow,
+  normalizeHostEntityRow,
+  normalizeHostImageDocumentRow,
+  normalizeHostScriptRow,
   normalizeHostSettingRow,
   normalizeHostStoryboardRow,
+  normalizeHostTimelineSequenceRow,
   notGrantedError,
   paginateHostRows,
   parseHostId,
   parseHostSchema,
   runHostOp,
+  scriptCreate,
+  scriptPatch,
+  scriptQuery,
   settingQuery,
   storyboardCreate,
   storyboardPatch,
   storyboardQuery,
+  timelineClipsDurationMs,
+  timelineSequenceCreate,
+  timelineSequencePatch,
+  timelineSequenceQuery,
   type AssetPut,
   type AssetQuery,
   type AssetRow,
+  type EntityCreate,
+  type EntityPatch,
+  type EntityQuery,
+  type EntityRow,
   type Host,
   type HostErrorCode,
   type HostFileRoot,
+  type ImageDocumentCreate,
+  type ImageDocumentPatch,
+  type ImageDocumentQuery,
+  type ImageDocumentRow,
   type Page,
+  type ScriptCreate,
+  type ScriptPatch,
+  type ScriptQuery,
+  type ScriptRow,
   type SettingQuery,
   type SettingRow,
   type StoryboardCreate,
   type StoryboardPatch,
   type StoryboardQuery,
-  type StoryboardRow
+  type StoryboardRow,
+  type TimelineSequenceCreate,
+  type TimelineSequencePatch,
+  type TimelineSequenceQuery,
+  type TimelineSequenceRow
 } from "@nodetool-ai/runtime-core";
 import type { NodetoolClient } from "./client.js";
 
@@ -48,6 +90,27 @@ export interface CreateServerHostOptions {
 }
 
 const BACKEND = "server-client" as const;
+const ENTITY_ASSET_PAGE_SIZE = 1000;
+
+function entityMimeExt(contentType: string): string {
+  switch (contentType) {
+    case "image/jpeg":
+    case "image/jpg":
+      return "jpg";
+    case "image/webp":
+      return "webp";
+    case "image/gif":
+      return "gif";
+    case "image/bmp":
+      return "bmp";
+    default:
+      return "png";
+  }
+}
+
+function normEntityName(value: string): string {
+  return value.trim().toLowerCase();
+}
 
 function trpcCodeToHostCode(code: string | undefined): HostErrorCode | null {
   switch (code) {
@@ -114,6 +177,41 @@ function toAssetRowFromApi(res: AssetResponse): AssetRow {
   return normalizeHostAssetRow(rest, BACKEND);
 }
 
+function entityRowFromAsset(
+  asset: AssetResponse,
+  fallbackProjectId: string
+): EntityRow | null {
+  const marker = readEntityMarker(asset.metadata);
+  if (!marker) return null;
+
+  const { reference_asset_id: swapped, thumbnail, ...fields } = marker;
+  const ext = entityMimeExt(asset.content_type);
+  const referenceImage =
+    swapped && swapped !== asset.id
+      ? { type: "image" as const, asset_id: swapped, uri: `asset://${swapped}` }
+      : thumbnail
+        ? { type: "image" as const, uri: thumbnail }
+        : {
+            type: "image" as const,
+            asset_id: asset.id,
+            uri: `asset://${asset.id}.${ext}`
+          };
+  const candidate: EntityRow = {
+    ...fields,
+    type: "entity",
+    id: asset.id,
+    project_id: asset.project_id ?? fallbackProjectId,
+    reference_images: [referenceImage]
+  };
+  if (asset.created_at) {
+    candidate.created_at = asset.created_at;
+  }
+  if (asset.updated_at) {
+    candidate.updated_at = asset.updated_at;
+  }
+  return normalizeHostEntityRow(candidate, BACKEND);
+}
+
 function resolveServerUrl(baseUrl: string, pathOrUrl: string): string {
   if (
     pathOrUrl.startsWith("http://") ||
@@ -133,6 +231,7 @@ function authHeaders(client: NodetoolClient): Record<string, string> {
 
 interface AssetListCallInput {
   parent_id?: string;
+  project_id?: string;
   content_type?: string;
   workflow_id?: string;
   job_id?: string;
@@ -157,6 +256,74 @@ interface StoryboardUpdateCallInput {
   name?: string;
   document?: StoryboardDocumentSchema;
   timelineId?: string | null;
+  baseUpdatedAt?: string;
+}
+
+interface ScriptListCallInput {
+  projectId?: string;
+  timelineId?: string;
+}
+
+interface ScriptCreateCallInput {
+  id?: string;
+  name: string;
+  projectId?: string;
+  document?: ScriptDocumentSchema;
+}
+
+interface ScriptUpdateCallInput {
+  id: string;
+  name?: string;
+  document?: ScriptDocumentSchema;
+  timelineId?: string | null;
+  storyboardId?: string | null;
+  baseUpdatedAt?: string;
+}
+
+interface ProjectScopedListInput {
+  projectId?: string;
+}
+
+interface TimelineCreateCallInput {
+  id?: string;
+  name: string;
+  projectId: string;
+  fps?: number;
+  width?: number;
+  height?: number;
+  templateId?: string;
+  document?: TimelineDocument;
+}
+
+interface TimelineUpdateCallInput {
+  id: string;
+  name?: string;
+  fps?: number;
+  width?: number;
+  height?: number;
+  durationMs?: number;
+  document?: TimelineDocument;
+  baseUpdatedAt?: string;
+}
+
+interface ImageDocumentCreateCallInput {
+  id?: string;
+  name: string;
+  projectId: string;
+  width?: number;
+  height?: number;
+  backgroundColor?: string;
+  document?: ImageDocumentData;
+}
+
+interface ImageDocumentUpdateCallInput {
+  id: string;
+  name?: string;
+  width?: number;
+  height?: number;
+  backgroundColor?: string;
+  document?: ImageDocumentData;
+  thumbnailAssetId?: string | null;
   baseUpdatedAt?: string;
 }
 
@@ -197,6 +364,7 @@ export function createServerHost(
 ): Host {
   const signal = options.signal;
   const projectId = options.projectId;
+  const defaultProjectId = projectId ?? "default";
 
   const listNonSecretSettings = async (): Promise<SettingRow[]> => {
     const res = await client.trpc.settings.list.query();
@@ -224,6 +392,10 @@ export function createServerHost(
       files(root: HostFileRoot): never {
         assertHostNotCancelled(signal, BACKEND);
         throw notGrantedError(`io.files("${root}")`, BACKEND);
+      },
+      async fetch(): Promise<never> {
+        assertHostNotCancelled(signal, BACKEND);
+        throw notGrantedError("io.fetch", BACKEND);
       }
     },
     db: {
@@ -377,6 +549,578 @@ export function createServerHost(
           });
         }
       },
+      scripts: {
+        async get(id: string): Promise<ScriptRow | null> {
+          return callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            try {
+              const res = await client.trpc.scripts.get.query({ id: validId });
+              return normalizeHostScriptRow(res, BACKEND);
+            } catch (err) {
+              if (err instanceof Error && isTrpcNotFound(err)) {
+                return null;
+              }
+              throw err;
+            }
+          });
+        },
+        async list(
+          query?: ScriptQuery,
+          cursor?: string | null
+        ): Promise<Page<ScriptRow>> {
+          return callServer(signal, async () => {
+            const parsed =
+              query !== undefined
+                ? parseHostSchema(scriptQuery, query, BACKEND)
+                : {};
+            const listArgs: ScriptListCallInput = {};
+            if (projectId !== undefined) listArgs.projectId = projectId;
+            if (parsed.timelineId !== undefined) {
+              listArgs.timelineId = parsed.timelineId;
+            }
+            const summaries = await client.trpc.scripts.list.query(listArgs);
+            const page = paginateHostRows(
+              summaries,
+              (item) => item.id,
+              parsed.limit ?? 50,
+              cursor,
+              BACKEND
+            );
+            const hydrated = await Promise.all(
+              page.rows.map((item) =>
+                client.trpc.scripts.get.query({ id: item.id })
+              )
+            );
+            return {
+              rows: hydrated.map((row) => normalizeHostScriptRow(row, BACKEND)),
+              next: page.next
+            };
+          });
+        },
+        async create(input: ScriptCreate): Promise<ScriptRow> {
+          return callServer(signal, async () => {
+            const parsed = parseHostSchema(scriptCreate, input, BACKEND);
+            const payload: ScriptCreateCallInput = { name: parsed.name };
+            if (parsed.id !== undefined) payload.id = parsed.id;
+            if (projectId !== undefined) payload.projectId = projectId;
+            if (parsed.document !== undefined) {
+              payload.document = parsed.document;
+            }
+            const created = await client.trpc.scripts.create.mutate(payload);
+            return normalizeHostScriptRow(created, BACKEND);
+          });
+        },
+        async update(id: string, patch: ScriptPatch): Promise<ScriptRow> {
+          return callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            const parsed = parseHostSchema(scriptPatch, patch, BACKEND);
+            const payload: ScriptUpdateCallInput = { id: validId };
+            if (parsed.name !== undefined) payload.name = parsed.name;
+            if (parsed.document !== undefined) {
+              payload.document = parsed.document;
+            }
+            if (parsed.timelineId !== undefined) {
+              payload.timelineId = parsed.timelineId;
+            }
+            if (parsed.storyboardId !== undefined) {
+              payload.storyboardId = parsed.storyboardId;
+            }
+            if (parsed.baseUpdatedAt !== undefined) {
+              payload.baseUpdatedAt = parsed.baseUpdatedAt;
+            }
+            const updated = await client.trpc.scripts.update.mutate(payload);
+            return normalizeHostScriptRow(updated, BACKEND);
+          });
+        },
+        async delete(id: string): Promise<void> {
+          await callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            await client.trpc.scripts.delete.mutate({ id: validId });
+          });
+        }
+      },
+      timelineSequences: {
+        async get(id: string): Promise<TimelineSequenceRow | null> {
+          return callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            try {
+              const res = await client.trpc.timeline.get.query({ id: validId });
+              return normalizeHostTimelineSequenceRow(res, BACKEND);
+            } catch (err) {
+              if (err instanceof Error && isTrpcNotFound(err)) {
+                return null;
+              }
+              throw err;
+            }
+          });
+        },
+        async list(
+          query?: TimelineSequenceQuery,
+          cursor?: string | null
+        ): Promise<Page<TimelineSequenceRow>> {
+          return callServer(signal, async () => {
+            const parsed =
+              query !== undefined
+                ? parseHostSchema(timelineSequenceQuery, query, BACKEND)
+                : {};
+            const listArgs: ProjectScopedListInput = {};
+            if (projectId !== undefined) listArgs.projectId = projectId;
+            const summaries = await client.trpc.timeline.list.query(listArgs);
+            const page = paginateHostRows(
+              summaries,
+              (item) => item.id,
+              parsed.limit ?? 50,
+              cursor,
+              BACKEND
+            );
+            const hydrated = await Promise.all(
+              page.rows.map((item) =>
+                client.trpc.timeline.get.query({ id: item.id })
+              )
+            );
+            return {
+              rows: hydrated.map((row) =>
+                normalizeHostTimelineSequenceRow(row, BACKEND)
+              ),
+              next: page.next
+            };
+          });
+        },
+        async create(
+          input: TimelineSequenceCreate
+        ): Promise<TimelineSequenceRow> {
+          return callServer(signal, async () => {
+            const parsed = parseHostSchema(
+              timelineSequenceCreate,
+              input,
+              BACKEND
+            );
+            const payload: TimelineCreateCallInput = {
+              name: parsed.name,
+              projectId: defaultProjectId,
+              fps: parsed.fps,
+              width: parsed.width,
+              height: parsed.height
+            };
+            if (parsed.id !== undefined) payload.id = parsed.id;
+            if (parsed.templateId !== undefined) {
+              payload.templateId = parsed.templateId;
+            }
+            if (parsed.document !== undefined) {
+              payload.document = parsed.document;
+            }
+            const created = await client.trpc.timeline.create.mutate(payload);
+            return normalizeHostTimelineSequenceRow(created, BACKEND);
+          });
+        },
+        async update(
+          id: string,
+          patch: TimelineSequencePatch
+        ): Promise<TimelineSequenceRow> {
+          return callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            const parsed = parseHostSchema(
+              timelineSequencePatch,
+              patch,
+              BACKEND
+            );
+            const payload: TimelineUpdateCallInput = { id: validId };
+            if (parsed.name !== undefined) payload.name = parsed.name;
+            if (parsed.fps !== undefined) payload.fps = parsed.fps;
+            if (parsed.width !== undefined) payload.width = parsed.width;
+            if (parsed.height !== undefined) payload.height = parsed.height;
+            if (parsed.durationMs !== undefined) {
+              payload.durationMs = parsed.durationMs;
+            } else if (parsed.document !== undefined) {
+              payload.durationMs = timelineClipsDurationMs(
+                parsed.document.clips
+              );
+            }
+            if (parsed.document !== undefined) {
+              payload.document = parsed.document;
+            }
+            if (parsed.baseUpdatedAt !== undefined) {
+              payload.baseUpdatedAt = parsed.baseUpdatedAt;
+            }
+            const updated = await client.trpc.timeline.update.mutate(payload);
+            return normalizeHostTimelineSequenceRow(updated, BACKEND);
+          });
+        },
+        async delete(id: string): Promise<void> {
+          await callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            await client.trpc.timeline.delete.mutate({ id: validId });
+          });
+        }
+      },
+      imageDocuments: {
+        async get(id: string): Promise<ImageDocumentRow | null> {
+          return callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            try {
+              const res = await client.trpc.sketch.get.query({ id: validId });
+              return normalizeHostImageDocumentRow(res, BACKEND);
+            } catch (err) {
+              if (err instanceof Error && isTrpcNotFound(err)) {
+                return null;
+              }
+              throw err;
+            }
+          });
+        },
+        async list(
+          query?: ImageDocumentQuery,
+          cursor?: string | null
+        ): Promise<Page<ImageDocumentRow>> {
+          return callServer(signal, async () => {
+            const parsed =
+              query !== undefined
+                ? parseHostSchema(imageDocumentQuery, query, BACKEND)
+                : {};
+            const listArgs: ProjectScopedListInput = {};
+            if (projectId !== undefined) listArgs.projectId = projectId;
+            const summaries = await client.trpc.sketch.list.query(listArgs);
+            const page = paginateHostRows(
+              summaries,
+              (item) => item.id,
+              parsed.limit ?? 50,
+              cursor,
+              BACKEND
+            );
+            const hydrated = await Promise.all(
+              page.rows.map((item) =>
+                client.trpc.sketch.get.query({ id: item.id })
+              )
+            );
+            return {
+              rows: hydrated.map((row) =>
+                normalizeHostImageDocumentRow(row, BACKEND)
+              ),
+              next: page.next
+            };
+          });
+        },
+        async create(input: ImageDocumentCreate): Promise<ImageDocumentRow> {
+          return callServer(signal, async () => {
+            const parsed = parseHostSchema(imageDocumentCreate, input, BACKEND);
+            const payload: ImageDocumentCreateCallInput = {
+              name: parsed.name,
+              projectId: defaultProjectId,
+              width: parsed.width,
+              height: parsed.height,
+              backgroundColor: parsed.backgroundColor
+            };
+            if (parsed.id !== undefined) payload.id = parsed.id;
+            if (parsed.document !== undefined) {
+              payload.document = parsed.document;
+            }
+            const created = await client.trpc.sketch.create.mutate(payload);
+            return normalizeHostImageDocumentRow(created, BACKEND);
+          });
+        },
+        async update(
+          id: string,
+          patch: ImageDocumentPatch
+        ): Promise<ImageDocumentRow> {
+          return callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            const parsed = parseHostSchema(imageDocumentPatch, patch, BACKEND);
+            const payload: ImageDocumentUpdateCallInput = { id: validId };
+            if (parsed.name !== undefined) payload.name = parsed.name;
+            if (parsed.width !== undefined) payload.width = parsed.width;
+            if (parsed.height !== undefined) payload.height = parsed.height;
+            if (parsed.backgroundColor !== undefined) {
+              payload.backgroundColor = parsed.backgroundColor;
+            }
+            if (parsed.document !== undefined) {
+              payload.document = parsed.document;
+            }
+            if (parsed.thumbnailAssetId !== undefined) {
+              payload.thumbnailAssetId = parsed.thumbnailAssetId;
+            }
+            if (parsed.baseUpdatedAt !== undefined) {
+              payload.baseUpdatedAt = parsed.baseUpdatedAt;
+            }
+            const updated = await client.trpc.sketch.update.mutate(payload);
+            return normalizeHostImageDocumentRow(updated, BACKEND);
+          });
+        },
+        async delete(id: string): Promise<void> {
+          await callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            await client.trpc.sketch.delete.mutate({ id: validId });
+          });
+        }
+      },
+      entities: {
+        async get(id: string): Promise<EntityRow | null> {
+          return callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            try {
+              const asset = await client.trpc.assets.get.query({ id: validId });
+              return entityRowFromAsset(asset, defaultProjectId);
+            } catch (err) {
+              if (err instanceof Error && isTrpcNotFound(err)) {
+                return null;
+              }
+              throw err;
+            }
+          });
+        },
+        async list(
+          query?: EntityQuery,
+          cursor?: string | null
+        ): Promise<Page<EntityRow>> {
+          return callServer(signal, async () => {
+            const parsed =
+              query !== undefined
+                ? parseHostSchema(entityQuery, query, BACKEND)
+                : {};
+            const listInput: AssetListCallInput = {
+              content_type: "image",
+              page_size: ENTITY_ASSET_PAGE_SIZE
+            };
+            if (projectId !== undefined) {
+              listInput.project_id = projectId;
+            }
+            const res = await client.trpc.assets.list.query(listInput);
+            const wantedName = parsed.nameContains
+              ? normEntityName(parsed.nameContains)
+              : "";
+            const rows: EntityRow[] = [];
+            for (const asset of res.assets) {
+              const row = entityRowFromAsset(asset, defaultProjectId);
+              if (!row) continue;
+              if (parsed.kind && row.kind !== parsed.kind) continue;
+              if (wantedName && !normEntityName(row.name).includes(wantedName)) {
+                continue;
+              }
+              if (parsed.tags && parsed.tags.length > 0) {
+                const own = row.tags ?? [];
+                if (!parsed.tags.every((tag) => own.includes(tag))) {
+                  continue;
+                }
+              }
+              rows.push(row);
+            }
+            return paginateHostRows(
+              rows,
+              (row) => row.id,
+              parsed.limit ?? 50,
+              cursor,
+              BACKEND
+            );
+          });
+        },
+        async create(input: EntityCreate): Promise<EntityRow> {
+          return callServer(signal, async () => {
+            const parsed = parseHostSchema(entityCreate, input, BACKEND);
+            const imageAsset = await client.trpc.assets.get.query({
+              id: parsed.imageAssetId
+            });
+            if (!imageAsset.content_type.startsWith("image/")) {
+              throw new HostError(
+                "invalid",
+                `${imageAsset.name || imageAsset.id} is a ${imageAsset.content_type} asset; entities are image assets`,
+                BACKEND
+              );
+            }
+
+            const targetProjectId =
+              projectId ?? imageAsset.project_id ?? "default";
+            const existingList = await client.trpc.assets.list.query({
+              content_type: "image",
+              project_id: targetProjectId,
+              page_size: ENTITY_ASSET_PAGE_SIZE
+            });
+            const sourceKey = parsed.source?.key?.trim();
+            let targetAsset: AssetResponse = imageAsset;
+            const markers = existingList.assets.map(
+              (asset) => [asset, readEntityMarker(asset.metadata)] as const
+            );
+            const bySource = sourceKey
+              ? markers.find(([, marker]) => marker?.source?.key === sourceKey)
+              : undefined;
+            const byName = !bySource
+              ? markers.find(
+                  ([, marker]) =>
+                    Boolean(marker) &&
+                    marker?.kind === parsed.kind &&
+                    normEntityName(marker.name) ===
+                      normEntityName(parsed.name) &&
+                    (!sourceKey || !marker.source?.key?.trim())
+                )
+              : undefined;
+            if (bySource) {
+              targetAsset = bySource[0];
+            } else if (byName) {
+              targetAsset = byName[0];
+            }
+
+            const rawExisting = targetAsset.metadata?.[ENTITY_METADATA_KEY];
+            // SAFETY: a stored marker is a JSON object whose keys follow
+            // EntityMarker. Unknown keys are preserved while kind, name, and
+            // descriptor are overwritten below.
+            const nextMarker = (
+              isRecord(rawExisting) ? { ...rawExisting } : {}
+            ) as Partial<EntityMarker>;
+            nextMarker.kind = parsed.kind;
+            nextMarker.name = parsed.name;
+            nextMarker.descriptor = parsed.descriptor;
+            if (parsed.description !== undefined) {
+              nextMarker.description = parsed.description;
+            }
+            if (parsed.tags !== undefined) {
+              nextMarker.tags = [...parsed.tags];
+            }
+            if (parsed.voiceId !== undefined) {
+              if (parsed.voiceId === null) {
+                delete nextMarker.voice_id;
+              } else {
+                nextMarker.voice_id = parsed.voiceId;
+              }
+            }
+            if (parsed.source !== undefined) {
+              nextMarker.source = { ...parsed.source };
+            }
+            if (imageAsset.id !== targetAsset.id) {
+              nextMarker.reference_asset_id = imageAsset.id;
+            } else {
+              delete nextMarker.reference_asset_id;
+            }
+
+            const updated = await client.trpc.assets.update.mutate({
+              id: targetAsset.id,
+              metadata: {
+                ...(targetAsset.metadata ?? {}),
+                [ENTITY_METADATA_KEY]: nextMarker
+              }
+            });
+            let resolvedAsset = updated;
+            if (
+              projectId !== undefined &&
+              updated.project_id !== projectId
+            ) {
+              await client.trpc.projects.assignDocument.mutate({
+                projectId,
+                type: "entity",
+                ref: targetAsset.id
+              });
+              resolvedAsset = { ...updated, project_id: projectId };
+            }
+            const entity = entityRowFromAsset(resolvedAsset, defaultProjectId);
+            if (!entity) {
+              throw new HostError(
+                "invalid",
+                `Entity marker on asset ${targetAsset.id} was not readable`,
+                BACKEND
+              );
+            }
+            return entity;
+          });
+        },
+        async update(id: string, patch: EntityPatch): Promise<EntityRow> {
+          return callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            const parsed = parseHostSchema(entityPatch, patch, BACKEND);
+            const asset = await client.trpc.assets.get.query({ id: validId });
+            const existingMarker = readEntityMarker(asset.metadata);
+            if (!existingMarker) {
+              throw new HostError(
+                "not_found",
+                `Entity not found: ${validId}`,
+                BACKEND
+              );
+            }
+
+            let nextImageAssetId =
+              existingMarker.reference_asset_id ?? asset.id;
+            if (parsed.imageAssetId !== undefined) {
+              const imgAsset = await client.trpc.assets.get.query({
+                id: parsed.imageAssetId
+              });
+              if (!imgAsset.content_type.startsWith("image/")) {
+                throw new HostError(
+                  "invalid",
+                  `${imgAsset.name || imgAsset.id} is a ${imgAsset.content_type} asset; entities are image assets`,
+                  BACKEND
+                );
+              }
+              nextImageAssetId = imgAsset.id;
+            }
+
+            const rawExisting = asset.metadata?.[ENTITY_METADATA_KEY];
+            // SAFETY: a stored marker is a JSON object whose keys follow
+            // EntityMarker. Unknown keys are preserved while patched fields
+            // overwrite them below.
+            const nextMarker = (
+              isRecord(rawExisting) ? { ...rawExisting } : {}
+            ) as Partial<EntityMarker>;
+            nextMarker.kind = parsed.kind ?? existingMarker.kind;
+            nextMarker.name = parsed.name ?? existingMarker.name;
+            nextMarker.descriptor =
+              parsed.descriptor ?? existingMarker.descriptor;
+            if (parsed.description !== undefined) {
+              nextMarker.description = parsed.description;
+            }
+            if (parsed.tags !== undefined) {
+              nextMarker.tags = [...parsed.tags];
+            }
+            if (parsed.voiceId !== undefined) {
+              if (parsed.voiceId === null) {
+                delete nextMarker.voice_id;
+              } else {
+                nextMarker.voice_id = parsed.voiceId;
+              }
+            }
+            if (parsed.source !== undefined) {
+              nextMarker.source = { ...parsed.source };
+            }
+            if (nextImageAssetId !== asset.id) {
+              nextMarker.reference_asset_id = nextImageAssetId;
+            } else {
+              delete nextMarker.reference_asset_id;
+            }
+
+            const updated = await client.trpc.assets.update.mutate({
+              id: asset.id,
+              metadata: {
+                ...(asset.metadata ?? {}),
+                [ENTITY_METADATA_KEY]: nextMarker
+              }
+            });
+            const entity = entityRowFromAsset(updated, defaultProjectId);
+            if (!entity) {
+              throw new HostError(
+                "invalid",
+                `Entity marker on asset ${asset.id} was not readable`,
+                BACKEND
+              );
+            }
+            return entity;
+          });
+        },
+        async delete(id: string): Promise<void> {
+          await callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            const asset = await client.trpc.assets.get.query({ id: validId });
+            if (!readEntityMarker(asset.metadata)) {
+              throw new HostError(
+                "not_found",
+                `Entity not found: ${validId}`,
+                BACKEND
+              );
+            }
+            const { [ENTITY_METADATA_KEY]: removedMarker, ...nextMetadata } =
+              asset.metadata ?? {};
+            void removedMarker;
+            await client.trpc.assets.update.mutate({
+              id: asset.id,
+              metadata: nextMetadata
+            });
+          });
+        }
+      },
       settings: {
         async get(id: string): Promise<SettingRow | null> {
           return callServer(signal, async () => {
@@ -494,10 +1238,18 @@ export function createServerHost(
             if (!response.ok) {
               const bodyText = await response.text().catch(() => "");
               if (response.status === 400) {
-                throw new HostError("invalid", bodyText || "Invalid upload", BACKEND);
+                throw new HostError(
+                  "invalid",
+                  bodyText || "Invalid upload",
+                  BACKEND
+                );
               }
               if (response.status === 401 || response.status === 403) {
-                throw new HostError("not_granted", bodyText || "Unauthorized", BACKEND);
+                throw new HostError(
+                  "not_granted",
+                  bodyText || "Unauthorized",
+                  BACKEND
+                );
               }
               throw new Error(
                 `Multipart asset upload failed with HTTP ${response.status}: ${bodyText}`

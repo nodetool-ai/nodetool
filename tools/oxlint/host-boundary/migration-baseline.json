@@ -71,42 +71,6 @@
       "count": 1
     }
   ],
-  "packages/fal-nodes/src/fal-base.ts": [
-    {
-      "kind": "fetch",
-      "target": "fetch",
-      "statement": "fetch(`http://localhost:${process.env.PORT ?? 7777}${uri}`)",
-      "count": 1
-    },
-    {
-      "kind": "env",
-      "target": "process.env",
-      "statement": "process.env",
-      "count": 1
-    }
-  ],
-  "packages/fal-nodes/src/fal-cost.ts": [
-    {
-      "kind": "import",
-      "target": "node:fs",
-      "statement": "import { readFileSync } from \"node:fs\";",
-      "count": 1
-    }
-  ],
-  "packages/fal-nodes/src/fal-dynamic.ts": [
-    {
-      "kind": "fetch",
-      "target": "fetch",
-      "statement": "fetch(openApiUrl, { signal: AbortSignal.timeout(20_000) })",
-      "count": 1
-    },
-    {
-      "kind": "fetch",
-      "target": "fetch",
-      "statement": "fetch(modelInfoUrl, {\n    signal: AbortSignal.timeout(20_000)\n  })",
-      "count": 1
-    }
-  ],
   "packages/image-nodes/src/nodes/image-io.ts": [
     {
       "kind": "fetch",
@@ -137,100 +101,6 @@
       "count": 1
     }
   ],
-  "packages/integration-nodes/src/nodes/wan2gp.ts": [
-    {
-      "kind": "env",
-      "target": "process.env",
-      "statement": "process.env",
-      "count": 1
-    }
-  ],
-  "packages/llm-nodes/src/nodes/gemini.ts": [
-    {
-      "kind": "fetch",
-      "target": "fetch",
-      "statement": "fetch(`${GEMINI_API_BASE}/models/${model}:${method}?key=${apiKey}`, {\n        method: \"POST\",\n        headers: { \"Content-Type\": \"application/json\" },\n        body: JSON.stringify(body),\n        signal\n      })",
-      "count": 1
-    },
-    {
-      "kind": "fetch",
-      "target": "fetch",
-      "statement": "fetch(`${GEMINI_API_BASE}/${operationName}?key=${apiKey}`, { signal })",
-      "count": 1
-    }
-  ],
-  "packages/llm-nodes/src/nodes/mistral.ts": [
-    {
-      "kind": "fetch",
-      "target": "fetch",
-      "statement": "fetch(`https://api.mistral.ai/v1/${endpoint}`, {\n    method: \"POST\",\n    headers: {\n      Authorization: `Bearer ${apiKey}`,\n      \"Content-Type\": \"application/json\"\n    },\n    body: JSON.stringify(body)\n  })",
-      "count": 1
-    }
-  ],
-  "packages/llm-nodes/src/nodes/openai.ts": [
-    {
-      "kind": "fetch",
-      "target": "fetch",
-      "statement": "fetch(`${OPENAI_API_BASE}/embeddings`, {\n      method: \"POST\",\n      headers: authHeaders(apiKey),\n      body: JSON.stringify({ input: chunks, model })\n    })",
-      "count": 1
-    },
-    {
-      "kind": "fetch",
-      "target": "fetch",
-      "statement": "fetch(`${OPENAI_API_BASE}/responses`, {\n      method: \"POST\",\n      headers: authHeaders(apiKey),\n      body: JSON.stringify({\n        model: OPENAI_WEB_SEARCH_MODEL,\n        tools: [{ type: \"web_search\" }],\n        tool_choice: \"required\",\n        input: query\n      })\n    })",
-      "count": 1
-    },
-    {
-      "kind": "fetch",
-      "target": "fetch",
-      "statement": "fetch(`${OPENAI_API_BASE}/moderations`, {\n      method: \"POST\",\n      headers: authHeaders(apiKey),\n      body: JSON.stringify({ input: text, model })\n    })",
-      "count": 1
-    },
-    {
-      "kind": "fetch",
-      "target": "fetch",
-      "statement": "fetch(`${OPENAI_API_BASE}/images/generations`, {\n      method: \"POST\",\n      headers: authHeaders(apiKey),\n      body: JSON.stringify({\n        prompt,\n        model,\n        n: 1,\n        size,\n        quality,\n        background\n      })\n    })",
-      "count": 1
-    },
-    {
-      "kind": "fetch",
-      "target": "fetch",
-      "statement": "fetch(`${OPENAI_API_BASE}/images/edits`, {\n      method: \"POST\",\n      headers: { Authorization: `Bearer ${apiKey}` },\n      body: formData\n    })",
-      "count": 1
-    },
-    {
-      "kind": "fetch",
-      "target": "fetch",
-      "statement": "fetch(`${OPENAI_API_BASE}/images/variations`, {\n      method: \"POST\",\n      headers: { Authorization: `Bearer ${apiKey}` },\n      body: formData\n    })",
-      "count": 1
-    },
-    {
-      "kind": "fetch",
-      "target": "fetch",
-      "statement": "fetch(`${OPENAI_API_BASE}/audio/speech`, {\n      method: \"POST\",\n      headers: authHeaders(apiKey),\n      body: JSON.stringify(body)\n    })",
-      "count": 1
-    },
-    {
-      "kind": "fetch",
-      "target": "fetch",
-      "statement": "fetch(`${OPENAI_API_BASE}/audio/translations`, {\n      method: \"POST\",\n      headers: { Authorization: `Bearer ${apiKey}` },\n      body: formData\n    })",
-      "count": 1
-    },
-    {
-      "kind": "fetch",
-      "target": "fetch",
-      "statement": "fetch(`${OPENAI_API_BASE}/audio/transcriptions`, {\n      method: \"POST\",\n      headers: { Authorization: `Bearer ${apiKey}` },\n      body: formData\n    })",
-      "count": 1
-    }
-  ],
-  "packages/llm-nodes/src/nodes/xai.ts": [
-    {
-      "kind": "fetch",
-      "target": "fetch",
-      "statement": "fetch(`${XAI_API_BASE}/${endpoint}`, {\n    method: \"POST\",\n    headers: {\n      Authorization: `Bearer ${apiKey}`,\n      \"Content-Type\": \"application/json\"\n    },\n    body: JSON.stringify(body)\n  })",
-      "count": 1
-    }
-  ],
   "packages/manimgx-nodes/src/manimgx-binary.ts": [
     {
       "kind": "import",
@@ -257,14 +127,6 @@
       "target": "process.env",
       "statement": "process.env",
       "count": 3
-    }
-  ],
-  "packages/replicate-nodes/src/replicate-base.ts": [
-    {
-      "kind": "env",
-      "target": "process.env",
-      "statement": "process.env",
-      "count": 1
     }
   ],
   "packages/transformers-js-nodes/src/cache-scan.ts": [
@@ -327,25 +189,11 @@
       "count": 1
     }
   ],
-  "packages/video-nodes/src/nodes/script.ts": [
-    {
-      "kind": "import",
-      "target": "node:fs",
-      "statement": "import { promises as fs } from \"node:fs\";",
-      "count": 1
-    }
-  ],
   "packages/video-nodes/src/nodes/timeline.ts": [
     {
       "kind": "import",
       "target": "node:fs",
       "statement": "import { promises as fs } from \"node:fs\";",
-      "count": 1
-    },
-    {
-      "kind": "env",
-      "target": "process.env",
-      "statement": "process.env",
       "count": 1
     }
   ],

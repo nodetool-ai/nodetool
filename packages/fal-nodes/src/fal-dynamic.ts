@@ -19,7 +19,11 @@
  *                      URL, or a llms.txt URL.
  */
 
-import type { ProcessingContext } from "@nodetool-ai/runtime";
+import {
+  safeFetch,
+  type HostFetchInit,
+  type ProcessingContext
+} from "@nodetool-ai/runtime";
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { NodeValue } from "@nodetool-ai/node-sdk";
 import {
@@ -180,20 +184,33 @@ function validateFalUrl(url: string): void {
   }
 }
 
+async function falSchemaFetch(
+  url: string,
+  context?: ProcessingContext
+): Promise<Response> {
+  const init: HostFetchInit = { signal: AbortSignal.timeout(20_000) };
+  if (context?.host) {
+    return context.host.io.fetch(url, init);
+  }
+  return safeFetch(url, init);
+}
+
 async function fetchOpenApi(
-  openApiUrl: string
+  openApiUrl: string,
+  context?: ProcessingContext
 ): Promise<Record<string, unknown>> {
   validateFalUrl(openApiUrl);
-  const res = await fetch(openApiUrl, { signal: AbortSignal.timeout(20_000) });
+  const res = await falSchemaFetch(openApiUrl, context);
   if (!res.ok) throw new Error(`Failed to fetch OpenAPI schema: ${res.status}`);
   return res.json() as Promise<Record<string, unknown>>;
 }
 
-async function fetchModelInfoText(modelInfoUrl: string): Promise<string> {
+async function fetchModelInfoText(
+  modelInfoUrl: string,
+  context?: ProcessingContext
+): Promise<string> {
   validateFalUrl(modelInfoUrl);
-  const res = await fetch(modelInfoUrl, {
-    signal: AbortSignal.timeout(20_000)
-  });
+  const res = await falSchemaFetch(modelInfoUrl, context);
   if (!res.ok) throw new Error(`Failed to fetch model info: ${res.status}`);
   return res.text();
 }
@@ -592,7 +609,10 @@ export class FalDynamicNode extends BaseNode {
     }
 
     // Resolve OpenAPI schema and endpoint ID
-    const { openapi, endpointId } = await this._resolveSchema(modelInfo);
+    const { openapi, endpointId } = await this._resolveSchema(
+      modelInfo,
+      context
+    );
 
     // Extract input/output schemas
     const inputSchema = extractInputSchema(openapi);
@@ -649,7 +669,8 @@ export class FalDynamicNode extends BaseNode {
   }
 
   private async _resolveSchema(
-    modelInfo: string
+    modelInfo: string,
+    context?: ProcessingContext
   ): Promise<{ openapi: Record<string, unknown>; endpointId: string }> {
     const [modelInfoText, modelInfoUrl, endpointHint] =
       normalizeModelInfo(modelInfo);
@@ -669,7 +690,7 @@ export class FalDynamicNode extends BaseNode {
         openApiUrl = modelInfoUrl;
         endpointId = endpointId ?? endpointFromOpenApiUrl(modelInfoUrl);
       } else {
-        llmInfo = await fetchModelInfoText(modelInfoUrl);
+        llmInfo = await fetchModelInfoText(modelInfoUrl, context);
       }
     }
 
@@ -687,7 +708,7 @@ export class FalDynamicNode extends BaseNode {
       );
     }
 
-    const openapi = await fetchOpenApi(openApiUrl);
+    const openapi = await fetchOpenApi(openApiUrl, context);
     const resolvedEndpointId = endpointIdFromOpenApi(openapi, endpointId);
 
     return { openapi, endpointId: resolvedEndpointId };

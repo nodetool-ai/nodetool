@@ -26,6 +26,11 @@ import {
 import { FileStorageAdapter } from "@nodetool-ai/storage";
 import { getAssetFileName } from "@nodetool-ai/protocol";
 import {
+  emptyHostScriptDocument,
+  emptyHostTimelineDocument,
+  isHostError
+} from "@nodetool-ai/runtime-core";
+import {
   CreateStoryboardNode,
   RecastStoryboardNode
 } from "../../video-nodes/src/nodes/storyboard.js";
@@ -200,11 +205,23 @@ describe("Host interface E2E — real Fastify server, real SQLite DB, real asset
   async function clearServerState(
     client: ReturnType<typeof createNodetoolClient>
   ): Promise<void> {
-    // Delete storyboards and assets through the server's own API so only the
+    // Delete documents and assets through the server's own API so only the
     // server process writes to its SQLite file during live requests.
     const boards = await client.trpc.storyboards.list.query({});
     for (const board of boards) {
       await client.trpc.storyboards.delete.mutate({ id: board.id });
+    }
+    const scripts = await client.trpc.scripts.list.query({});
+    for (const script of scripts) {
+      await client.trpc.scripts.delete.mutate({ id: script.id });
+    }
+    const timelines = await client.trpc.timeline.list.query({});
+    for (const timeline of timelines) {
+      await client.trpc.timeline.delete.mutate({ id: timeline.id });
+    }
+    const sketches = await client.trpc.sketch.list.query({});
+    for (const sketch of sketches) {
+      await client.trpc.sketch.delete.mutate({ id: sketch.id });
     }
     for (;;) {
       const page = await client.trpc.assets.list.query({ page_size: 100 });
@@ -262,12 +279,65 @@ describe("Host interface E2E — real Fastify server, real SQLite DB, real asset
     };
   }
 
-  describe("12-case contract suite against real server + real SQLite + real files", () => {
+  describe("17-case contract suite against real server + real SQLite + real files", () => {
     for (const tc of HOST_CONTRACT_CASES) {
       it(tc.name, async () => {
         await tc.run(createRealServerFixture);
       });
     }
+
+    it("db.entities round trip against real server", async () => {
+      const fixture = await createRealServerFixture();
+      const { host } = fixture;
+      const img1 = await host.storage.assets.put(new Uint8Array(SAMPLE_PNG), {
+        name: "entity-e2e-1.png",
+        contentType: "image/png"
+      });
+      const img2 = await host.storage.assets.put(new Uint8Array(SAMPLE_PNG), {
+        name: "entity-e2e-2.png",
+        contentType: "image/png"
+      });
+
+      const created = await host.db.entities.create({
+        kind: "location",
+        name: "Misty Harbor",
+        descriptor: "foggy docks at dawn",
+        imageAssetId: img1.id,
+        tags: ["exterior", "dawn"]
+      });
+      expect(created.id).toBe(img1.id);
+      expect(created.name).toBe("Misty Harbor");
+
+      const fetched = await host.db.entities.get(created.id);
+      expect(fetched?.descriptor).toBe("foggy docks at dawn");
+
+      const listed = await host.db.entities.list({
+        kind: "location",
+        tags: ["dawn"],
+        nameContains: "harbor"
+      });
+      expect(listed.rows.map((r) => r.id)).toContain(created.id);
+
+      const updated = await host.db.entities.update(created.id, {
+        descriptor: "sunlit docks at noon",
+        imageAssetId: img2.id
+      });
+      expect(updated.descriptor).toBe("sunlit docks at noon");
+      expect(updated.reference_images?.[0]?.asset_id).toBe(img2.id);
+
+      await host.db.entities.delete(created.id);
+      expect(await host.db.entities.get(created.id)).toBeNull();
+
+      let deleteAgainErr: unknown = null;
+      try {
+        await host.db.entities.delete(created.id);
+      } catch (err) {
+        deleteAgainErr = err;
+      }
+      expect(isHostError(deleteAgainErr) && deleteAgainErr.code).toBe(
+        "not_found"
+      );
+    });
   });
 
   it("persists real asset files on disk and survives a full server restart", async () => {
@@ -298,7 +368,7 @@ describe("Host interface E2E — real Fastify server, real SQLite DB, real asset
     expect(pngOnDisk).not.toBeNull();
     expect(txtOnDisk).not.toBeNull();
 
-    // 3. Create & update a storyboard and store a setting.
+    // 3. Create & update a storyboard, script, and timeline sequence, and store a setting.
     const board = await host1.db.storyboards.create({
       name: "Restart Persistence Board"
     });
@@ -306,6 +376,44 @@ describe("Host interface E2E — real Fastify server, real SQLite DB, real asset
       name: "Restart Persistence Board v2",
       baseUpdatedAt: board.updatedAt
     });
+
+    const scriptDoc = emptyHostScriptDocument();
+    scriptDoc.sections = [
+      {
+        id: "sec-restart",
+        title: "Opening",
+        lines: [{ id: "line-1", text: "Survives restart", takes: [] }]
+      }
+    ];
+    const script = await host1.db.scripts.create({
+      name: "Restart Persistence Script",
+      document: scriptDoc
+    });
+    const updatedScript = await host1.db.scripts.update(script.id, {
+      name: "Restart Persistence Script v2",
+      baseUpdatedAt: script.updatedAt
+    });
+
+    const timelineDoc = emptyHostTimelineDocument();
+    timelineDoc.markers = [
+      { id: "m-restart", timeMs: 1500, label: "Restart Beat" }
+    ];
+    const timeline = await host1.db.timelineSequences.create({
+      name: "Restart Persistence Timeline",
+      fps: 24,
+      width: 1280,
+      height: 720,
+      document: timelineDoc
+    });
+    const updatedTimeline = await host1.db.timelineSequences.update(
+      timeline.id,
+      {
+        name: "Restart Persistence Timeline v2",
+        fps: 30,
+        baseUpdatedAt: timeline.updatedAt
+      }
+    );
+
     await client1.trpc.settings.update.mutate({
       settings: { OLLAMA_KEEP_ALIVE: "25m" }
     });
@@ -329,6 +437,21 @@ describe("Host interface E2E — real Fastify server, real SQLite DB, real asset
     expect(boardAfter).not.toBeNull();
     expect(boardAfter!.name).toBe("Restart Persistence Board v2");
     expect(boardAfter!.updatedAt).toBe(updatedBoard.updatedAt);
+
+    const scriptAfter = await host2.db.scripts.get(script.id);
+    expect(scriptAfter).not.toBeNull();
+    expect(scriptAfter!.name).toBe("Restart Persistence Script v2");
+    expect(scriptAfter!.updatedAt).toBe(updatedScript.updatedAt);
+    expect(scriptAfter!.document.sections[0]?.lines[0]?.text).toBe(
+      "Survives restart"
+    );
+
+    const timelineAfter = await host2.db.timelineSequences.get(timeline.id);
+    expect(timelineAfter).not.toBeNull();
+    expect(timelineAfter!.name).toBe("Restart Persistence Timeline v2");
+    expect(timelineAfter!.fps).toBe(30);
+    expect(timelineAfter!.updatedAt).toBe(updatedTimeline.updatedAt);
+    expect(timelineAfter!.markers[0]?.label).toBe("Restart Beat");
 
     const pngRowAfter = await host2.db.assets.get(pngAsset.id);
     expect(pngRowAfter).not.toBeNull();

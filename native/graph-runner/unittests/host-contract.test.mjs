@@ -1,92 +1,219 @@
 import "./context-env.mjs";
 import "../guest/env/index.mjs";
-import { GuestContext } from "../guest/host/context.mjs";
+import { GuestContext, createHostServiceDispatcher } from "../guest/host/context.mjs";
+import { isHostError } from "guest-real:@nodetool-ai/runtime-core/host";
 import { HOST_CONTRACT_CASES } from "../../../packages/runtime-core/tests/host-contract/cases.ts";
 
-const root = globalThis.__hostContractRoot;
-let caseIndex = 0;
-
-async function createNativeFixture() {
-  caseIndex += 1;
-  const dbPath = `${root}/case-${caseIndex}.sqlite3`;
-  const userId = "native-user";
-  let aborted = false;
-  const signal = {
-    get aborted() {
-      return aborted;
-    },
-    reason: undefined,
-    addEventListener() {},
-    removeEventListener() {},
-    throwIfAborted() {
-      if (aborted) throw new Error("Aborted");
-    }
-  };
-  const context = new GuestContext({
-    jobId: `job-${caseIndex}`,
-    workflowId: "wf-contract",
-    userId,
-    signal,
-    modelOptions: { databasePath: dbPath }
-  });
-  const repo = context._models.repository;
-  return {
-    host: context.host,
-    expectedBackend: "native",
-    async seedSetting(key, value) {
-      repo.put("settings", {
-        key,
-        value,
-        description: "seeded setting"
-      });
-    },
-    async createFolder(name) {
-      const folder = repo.put("assets", {
-        name,
-        content_type: "folder",
-        parent_id: userId,
-        project_id: "default",
-        size: 0
-      });
-      return folder.id;
-    },
-    cancel() {
-      aborted = true;
-    },
-    async invokeUnserved() {
-      context.host.io.files("project");
-    },
-    async cleanup() {
-      context.cleanupHostScratch();
-      repo?.close?.();
-    }
-  };
-}
-
-const results = [];
-let passed = 0;
-let failed = 0;
-for (const tc of HOST_CONTRACT_CASES) {
-  try {
-    await tc.run(createNativeFixture);
-    passed += 1;
-    results.push({ id: tc.id, name: tc.name, ok: true });
-  } catch (err) {
-    failed += 1;
-    results.push({
-      id: tc.id,
-      name: tc.name,
-      ok: false,
-      error: err instanceof Error ? `${err.name}: ${err.message}` : String(err)
-    });
+const callHostService = createHostServiceDispatcher();
+globalThis.__nodetool = {
+  types() {
+    return Promise.resolve("{}");
+  },
+  callService(service, requestJson) {
+    return callHostService(service, requestJson);
   }
-}
+};
 
-globalThis.__hostContractResult = JSON.stringify({
-  ok: failed === 0 && passed === HOST_CONTRACT_CASES.length,
-  passed,
-  failed,
-  total: HOST_CONTRACT_CASES.length,
-  results
-});
-globalThis.__nodetool = {};
+const root = globalThis.__hostContractRoot;
+if (typeof root === "string" && root.length > 0) {
+  let caseIndex = 0;
+
+  async function createNativeFixture() {
+    caseIndex += 1;
+    const dbPath = `${root}/case-${caseIndex}.sqlite3`;
+    const userId = "native-user";
+    let aborted = false;
+    const signal = {
+      get aborted() {
+        return aborted;
+      },
+      reason: undefined,
+      addEventListener() {},
+      removeEventListener() {},
+      throwIfAborted() {
+        if (aborted) throw new Error("Aborted");
+      }
+    };
+    const context = new GuestContext({
+      jobId: `job-${caseIndex}`,
+      workflowId: "wf-contract",
+      userId,
+      signal,
+      modelOptions: { databasePath: dbPath }
+    });
+    const repo = context._models.repository;
+    return {
+      host: context.host,
+      expectedBackend: "native",
+      async seedSetting(key, value) {
+        repo.put("settings", {
+          key,
+          value,
+          description: "seeded setting"
+        });
+      },
+      async createFolder(name) {
+        const folder = repo.put("assets", {
+          name,
+          content_type: "folder",
+          parent_id: userId,
+          project_id: "default",
+          size: 0
+        });
+        return folder.id;
+      },
+      cancel() {
+        aborted = true;
+      },
+      async invokeUnserved() {
+        context.host.io.files("project");
+      },
+      async cleanup() {
+        context.cleanupHostScratch();
+        repo?.close?.();
+      }
+    };
+  }
+
+  function assert(condition, message) {
+    if (!condition) throw new Error(`Assertion failed: ${message}`);
+  }
+
+  const extraCases = [
+    {
+      id: 18,
+      name: "18. db.entities round trip: create, get, list filters, update, delete",
+      async run(factory) {
+        const fixture = await factory();
+        try {
+          const { host } = fixture;
+          const img = await host.storage.assets.put(
+            new Uint8Array([137, 80, 78, 71]),
+            {
+              name: "hero.png",
+              contentType: "image/png"
+            }
+          );
+          const created = await host.db.entities.create({
+            kind: "character",
+            name: "Nova",
+            descriptor: "Red jacket, silver goggles",
+            imageAssetId: img.id,
+            tags: ["lead", "sci-fi"]
+          });
+          assert(created.id === img.id, "entity id matches image asset id");
+          assert(created.kind === "character", "entity kind");
+          assert(created.name === "Nova", "entity name");
+          assert(
+            JSON.stringify(JSON.parse(JSON.stringify(created))) === JSON.stringify(created),
+            "entity row survives plain-JSON round trip"
+          );
+
+          const fetched = await host.db.entities.get(created.id);
+          assert(fetched !== null && fetched.name === "Nova", "db.entities.get returns entity");
+
+          const filtered = await host.db.entities.list({
+            kind: "character",
+            tags: ["lead"],
+            nameContains: "nov"
+          });
+          assert(
+            filtered.rows.some((r) => r.id === created.id),
+            "db.entities.list filters match created entity"
+          );
+
+          const updated = await host.db.entities.update(created.id, {
+            descriptor: "Blue jacket, silver goggles",
+            tags: ["lead"]
+          });
+          assert(
+            updated.descriptor === "Blue jacket, silver goggles",
+            "db.entities.update updates descriptor"
+          );
+
+          await host.db.entities.delete(created.id);
+          assert(
+            (await host.db.entities.get(created.id)) === null,
+            "db.entities.get after delete returns null"
+          );
+          assert(
+            (await host.db.assets.get(img.id)) !== null,
+            "underlying image asset remains intact after untagging entity"
+          );
+        } finally {
+          await fixture.cleanup?.();
+        }
+      }
+    },
+    {
+      id: 19,
+      name: "19. io.fetch rejects unsafe URLs with not_granted and aborted signals with cancelled",
+      async run(factory) {
+        const fixture = await factory();
+        try {
+          const { host, cancel } = fixture;
+          let unsafeErr = null;
+          try {
+            await host.io.fetch("http://127.0.0.1:8080/internal");
+          } catch (err) {
+            unsafeErr = err;
+          }
+          assert(isHostError(unsafeErr), "unsafe URL throws HostError");
+          assert(unsafeErr.code === "not_granted", "unsafe URL error code is not_granted");
+          assert(unsafeErr.backend === "native", "unsafe URL error backend is native");
+
+          const callAbort = new AbortController();
+          callAbort.abort();
+          let abortedErr = null;
+          try {
+            await host.io.fetch("https://example.invalid/ping", { signal: callAbort.signal });
+          } catch (err) {
+            abortedErr = err;
+          }
+          assert(isHostError(abortedErr), "aborted call throws HostError");
+          assert(abortedErr.code === "cancelled", "aborted call error code is cancelled");
+
+          cancel();
+          let cancelledErr = null;
+          try {
+            await host.io.fetch("https://example.invalid/ping");
+          } catch (err) {
+            cancelledErr = err;
+          }
+          assert(isHostError(cancelledErr), "run cancel throws HostError");
+          assert(cancelledErr.code === "cancelled", "run cancel error code is cancelled");
+        } finally {
+          await fixture.cleanup?.();
+        }
+      }
+    }
+  ];
+
+  const allCases = [...HOST_CONTRACT_CASES, ...extraCases];
+  const results = [];
+  let passed = 0;
+  let failed = 0;
+  for (const tc of allCases) {
+    try {
+      await tc.run(createNativeFixture);
+      passed += 1;
+      results.push({ id: tc.id, name: tc.name, ok: true });
+    } catch (err) {
+      failed += 1;
+      results.push({
+        id: tc.id,
+        name: tc.name,
+        ok: false,
+        error: err instanceof Error ? `${err.name}: ${err.message}` : String(err)
+      });
+    }
+  }
+
+  globalThis.__hostContractResult = JSON.stringify({
+    ok: failed === 0 && passed === allCases.length,
+    passed,
+    failed,
+    total: allCases.length,
+    results
+  });
+}

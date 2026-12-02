@@ -42,7 +42,7 @@ import {
 import { VariableChannel } from "./variable-channel.js";
 import { loadMediaRefBytes } from "./media-ref-bytes.js";
 import { privateMediaFetchAllowed } from "./external-media-fetch.js";
-import { safeFetch } from "./providers/safe-url.js";
+import { isSafePublicHttpsUrl, safeFetch } from "./providers/safe-url.js";
 import {
   requestVideoToAudio,
   VIDEO_TO_AUDIO_TASK,
@@ -82,14 +82,20 @@ import type {
   ThreadMessagesResultLike
 } from "@nodetool-ai/runtime-core";
 import {
+  HostError,
   assertLocalPathIsOwn,
   createContextHost,
   createLocalWorkspace,
   localPathIsInNestedFolder,
   notGrantedError,
+  parseHostFetchAuth,
   type Host,
+  type HostFetchInit,
   type RawAssetRecord,
-  type RawStoryboardRecord
+  type RawImageDocumentRecord,
+  type RawScriptRecord,
+  type RawStoryboardRecord,
+  type RawTimelineSequenceRecord
 } from "@nodetool-ai/runtime-core";
 import {
   WorkspaceReservedPathError,
@@ -1217,6 +1223,7 @@ export class ProcessingContext implements RuntimeNodeContext {
         getProjectId: () => this.projectId ?? "default",
         getProjectWorkspace: () => this.workspace,
         getScratchWorkspace: () => this.ensureHostScratchWorkspace(),
+        fetch: async (url, init) => this.hostFetch(url, init),
         getSecret: async (key) => this.getSecret(key),
         getSetting: async (key) => this.getSetting(key),
         listSettings: async (keys) => {
@@ -1395,10 +1402,307 @@ export class ProcessingContext implements RuntimeNodeContext {
             throw notGrantedError("db.storyboards", "server-context");
           }
           return fn({ userId: this.userId, id });
+        },
+        getScript: async (id) => {
+          if (!this.hasModelInterface("getScript")) {
+            throw notGrantedError("db.scripts", "server-context");
+          }
+          const raw = await this.getScript(id);
+          // SAFETY: `getScript` returns a script response object validated next by `scriptRow`.
+          return raw as RawScriptRecord | null;
+        },
+        listScripts: async ({ timelineId, limit }) => {
+          const fn = this.modelInterfaces()?.listScripts;
+          if (!fn) {
+            throw notGrantedError("db.scripts", "server-context");
+          }
+          const args: {
+            userId: string;
+            projectId?: string;
+            timelineId?: string;
+            limit?: number;
+          } = { userId: this.userId };
+          if (this.projectId) args.projectId = this.projectId;
+          if (timelineId !== undefined) args.timelineId = timelineId;
+          if (limit !== undefined) args.limit = limit;
+          const rows = await fn(args);
+          // SAFETY: `listScripts` returns script response objects validated next by `scriptRow`.
+          return rows as RawScriptRecord[];
+        },
+        createScript: async ({ id, name, document }) => {
+          if (!this.hasModelInterface("createScript")) {
+            throw notGrantedError("db.scripts", "server-context");
+          }
+          const args: ModelInterfaceArgs<"createScript"> = {
+            name,
+            projectId: this.projectId ?? "default",
+            document
+          };
+          if (id !== undefined) args.id = id;
+          const created = await this.createScript(args);
+          // SAFETY: `createScript` returns a script response object validated next by `scriptRow`.
+          return created as RawScriptRecord;
+        },
+        updateScript: async (id, args) => {
+          if (!this.hasModelInterface("updateScript")) {
+            throw notGrantedError("db.scripts", "server-context");
+          }
+          const updated = await this.updateScript(id, args);
+          // SAFETY: `updateScript` returns a script response object validated next by `scriptRow`.
+          return updated as RawScriptRecord | null;
+        },
+        deleteScript: async (id) => {
+          const fn = this.modelInterfaces()?.deleteScript;
+          if (!fn) {
+            throw notGrantedError("db.scripts", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        getTimelineSequence: async (id) => {
+          if (!this.hasModelInterface("getTimelineSequence")) {
+            throw notGrantedError("db.timelineSequences", "server-context");
+          }
+          const raw = await this.getTimelineSequence(id);
+          // SAFETY: `getTimelineSequence` returns a sequence response validated next by `timelineSequenceRow`.
+          return raw as RawTimelineSequenceRecord | null;
+        },
+        listTimelineSequences: async ({ limit }) => {
+          const fn = this.modelInterfaces()?.listTimelineSequences;
+          if (!fn) {
+            throw notGrantedError("db.timelineSequences", "server-context");
+          }
+          const args: { userId: string; projectId?: string; limit?: number } = {
+            userId: this.userId
+          };
+          if (this.projectId) args.projectId = this.projectId;
+          if (limit !== undefined) args.limit = limit;
+          const rows = await fn(args);
+          // SAFETY: `listTimelineSequences` returns sequence objects validated next by `timelineSequenceRow`.
+          return rows as RawTimelineSequenceRecord[];
+        },
+        createTimelineSequence: async (sequence) => {
+          if (!this.hasModelInterface("createTimelineSequence")) {
+            throw notGrantedError("db.timelineSequences", "server-context");
+          }
+          const created = await this.createTimelineSequence(sequence);
+          // SAFETY: `createTimelineSequence` returns a sequence object validated next by `timelineSequenceRow`.
+          return created as RawTimelineSequenceRecord;
+        },
+        updateTimelineSequence: async (id, sequence, baseUpdatedAt) => {
+          const fn = this.modelInterfaces()?.updateTimelineSequence;
+          if (!fn) {
+            throw notGrantedError("db.timelineSequences", "server-context");
+          }
+          const args: {
+            userId: string;
+            id: string;
+            sequence: unknown;
+            baseUpdatedAt?: string;
+          } = { userId: this.userId, id, sequence };
+          if (baseUpdatedAt !== undefined) {
+            args.baseUpdatedAt = baseUpdatedAt;
+          }
+          const updated = await fn(args);
+          // SAFETY: `updateTimelineSequence` returns a sequence object validated next by `timelineSequenceRow`.
+          return updated as RawTimelineSequenceRecord | null;
+        },
+        deleteTimelineSequence: async (id) => {
+          const fn = this.modelInterfaces()?.deleteTimelineSequence;
+          if (!fn) {
+            throw notGrantedError("db.timelineSequences", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        getImageDocument: async (id) => {
+          if (!this.hasModelInterface("getImageDocument")) {
+            throw notGrantedError("db.imageDocuments", "server-context");
+          }
+          const raw = await this.getImageDocument(id);
+          // SAFETY: `getImageDocument` returns an image document response validated next by `imageDocumentRow`.
+          return raw as RawImageDocumentRecord | null;
+        },
+        listImageDocuments: async ({ limit }) => {
+          const fn = this.modelInterfaces()?.listImageDocuments;
+          if (!fn) {
+            throw notGrantedError("db.imageDocuments", "server-context");
+          }
+          const args: { userId: string; projectId?: string; limit?: number } = {
+            userId: this.userId
+          };
+          if (this.projectId) args.projectId = this.projectId;
+          if (limit !== undefined) args.limit = limit;
+          const rows = await fn(args);
+          // SAFETY: `listImageDocuments` returns image document responses validated next by `imageDocumentRow`.
+          return rows as RawImageDocumentRecord[];
+        },
+        createImageDocument: async ({
+          id,
+          name,
+          width,
+          height,
+          backgroundColor,
+          document
+        }) => {
+          if (!this.hasModelInterface("createImageDocument")) {
+            throw notGrantedError("db.imageDocuments", "server-context");
+          }
+          const args: ModelInterfaceArgs<"createImageDocument"> = {
+            name,
+            projectId: this.projectId ?? "default",
+            width,
+            height,
+            backgroundColor,
+            document
+          };
+          if (id !== undefined) args.id = id;
+          const created = await this.createImageDocument(args);
+          // SAFETY: `createImageDocument` returns an image document response validated next by `imageDocumentRow`.
+          return created as RawImageDocumentRecord;
+        },
+        updateImageDocument: async (id, args) => {
+          const fn = this.modelInterfaces()?.updateImageDocument;
+          if (!fn) {
+            throw notGrantedError("db.imageDocuments", "server-context");
+          }
+          const updated = await fn({ userId: this.userId, id, ...args });
+          // SAFETY: `updateImageDocument` returns an image document response validated next by `imageDocumentRow`.
+          return updated as RawImageDocumentRecord | null;
+        },
+        deleteImageDocument: async (id) => {
+          const fn = this.modelInterfaces()?.deleteImageDocument;
+          if (!fn) {
+            throw notGrantedError("db.imageDocuments", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        getEntity: async (id) => {
+          if (!this.hasModelInterface("getEntity")) {
+            throw notGrantedError("db.entities", "server-context");
+          }
+          return this.getEntity(id);
+        },
+        listEntities: async (args) => {
+          if (!this.hasModelInterface("listEntities")) {
+            throw notGrantedError("db.entities", "server-context");
+          }
+          const listArgs: ModelInterfaceArgs<"listEntities"> = { ...args };
+          if (this.projectId) listArgs.projectId = this.projectId;
+          return this.listEntities(listArgs);
+        },
+        createEntity: async (args) => {
+          if (!this.hasModelInterface("upsertEntity")) {
+            throw notGrantedError("db.entities", "server-context");
+          }
+          const upsertArgs: ModelInterfaceArgs<"upsertEntity"> = {
+            ...args,
+            projectId: this.projectId ?? "default"
+          };
+          const result = await this.upsertEntity(upsertArgs);
+          return result.entity;
+        },
+        updateEntity: async (id, args) => {
+          const fn = this.modelInterfaces()?.updateEntity;
+          if (!fn) {
+            throw notGrantedError("db.entities", "server-context");
+          }
+          const updateArgs: Parameters<typeof fn>[0] = {
+            userId: this.userId,
+            id,
+            ...args
+          };
+          if (this.projectId) updateArgs.projectId = this.projectId;
+          return fn(updateArgs);
+        },
+        deleteEntity: async (id) => {
+          const fn = this.modelInterfaces()?.deleteEntity;
+          if (!fn) {
+            throw notGrantedError("db.entities", "server-context");
+          }
+          return fn({ userId: this.userId, id });
         }
       });
     }
     return this._host;
+  }
+
+  private async hostFetch(
+    url: string,
+    init: HostFetchInit
+  ): Promise<Response> {
+    const backend = "server-context" as const;
+    if (!isSafePublicHttpsUrl(url)) {
+      throw new HostError(
+        "not_granted",
+        `Refusing to fetch unsafe URL (must be https to a public host) on backend "${backend}": ${url}`,
+        backend
+      );
+    }
+
+    const headers = new Headers(init.headers);
+    const providerId = parseHostFetchAuth(init.auth, backend);
+    if (providerId !== undefined) {
+      const {
+        getProviderSecretKey,
+        getRegisteredProvider,
+        resolveCredentialValue
+      } = await import("./providers/index.js");
+      if (!getRegisteredProvider(providerId)) {
+        throw new HostError(
+          "invalid",
+          `Unknown provider for io.fetch auth: "${providerId}"`,
+          backend
+        );
+      }
+      const secretKey = getProviderSecretKey(providerId);
+      if (secretKey) {
+        const credential = await resolveCredentialValue(secretKey, (k) =>
+          this.getSecret(k)
+        );
+        if (!credential) {
+          throw new HostError(
+            "not_granted",
+            `Provider "${providerId}" has no configured credential (${secretKey}) on backend "${backend}"`,
+            backend
+          );
+        }
+        if (providerId === "anthropic") {
+          headers.set("x-api-key", credential);
+        } else if (providerId === "gemini" || providerId === "google") {
+          headers.set("x-goog-api-key", credential);
+        } else if (providerId === "fal") {
+          headers.set("authorization", `Key ${credential}`);
+        } else if (providerId === "elevenlabs") {
+          headers.set("xi-api-key", credential);
+        } else {
+          headers.set("authorization", `Bearer ${credential}`);
+        }
+      }
+    }
+
+    const requestInit: RequestInit = {
+      headers
+    };
+    if (init.method !== undefined) requestInit.method = init.method;
+    if (init.body !== undefined) requestInit.body = init.body;
+    if (init.signal !== undefined) requestInit.signal = init.signal;
+
+    try {
+      if (init.redirect === "manual") {
+        return await fetch(url, { ...requestInit, redirect: "manual" });
+      }
+      if (init.redirect === "error") {
+        return await safeFetch(url, requestInit, 0);
+      }
+      return await safeFetch(url, requestInit);
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        err.message.startsWith("Refusing to fetch unsafe URL")
+      ) {
+        throw new HostError("not_granted", err.message, backend);
+      }
+      throw err;
+    }
   }
 
   private ensureHostScratchWorkspace(): Workspace | null {

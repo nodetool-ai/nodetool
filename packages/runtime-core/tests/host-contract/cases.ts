@@ -1,5 +1,8 @@
 import {
+  emptyHostImageDocumentData,
+  emptyHostScriptDocument,
   emptyHostStoryboardDocument,
+  emptyHostTimelineDocument,
   isHostError,
   type Host,
   type HostBackend,
@@ -19,6 +22,10 @@ export interface HostContractFixture {
   cancel(): void;
   /** Invoke an unserved namespace or root on this backend (must fail with `not_granted`). */
   invokeUnserved(): Promise<void>;
+  /** Optional URL served for `io.fetch` verification. When omitted, `io.fetch` must fail with `not_granted`. */
+  readonly fetchUrl?: string;
+  /** Expected body substring when `fetchUrl` is fetched. Defaults to `"ok"`. */
+  readonly fetchExpectedBody?: string;
   /** Clean up any temporary resources allocated for this fixture. */
   cleanup?(): Promise<void>;
 }
@@ -418,6 +425,314 @@ export const HOST_CONTRACT_CASES: readonly HostContractCase[] = [
         assert(setting !== null, "setting exists for JSON check");
         assertPlainJson(setting, "setting row");
       });
+    }
+  },
+  {
+    id: 13,
+    name: "13. db.scripts round trip with CAS conflict and delete",
+    async run(factory) {
+      await withFixture(factory, async ({ host, expectedBackend }) => {
+        const initialDoc = emptyHostScriptDocument();
+        initialDoc.sections = [
+          {
+            id: "sec-1",
+            title: "Intro",
+            lines: [{ id: "line-1", text: "Hello world", takes: [] }]
+          }
+        ];
+        const created = await host.db.scripts.create({
+          name: "Launch script",
+          document: initialDoc
+        });
+        assert(created.id.length > 0, "created script has non-empty id");
+        assertEqual(created.name, "Launch script", "created script name");
+        assertEqual(
+          created.document.sections[0]?.lines[0]?.text,
+          "Hello world",
+          "created script line text"
+        );
+        assertPlainJson(created, "script row");
+
+        const fetched = await host.db.scripts.get(created.id);
+        assert(fetched !== null, "db.scripts.get returns created script");
+        assertEqual(fetched!.id, created.id, "fetched script id");
+
+        const listed = await host.db.scripts.list();
+        assert(
+          listed.rows.some((row) => row.id === created.id),
+          "db.scripts.list contains created script"
+        );
+
+        const nextDoc = emptyHostScriptDocument();
+        nextDoc.sections = [
+          {
+            id: "sec-1",
+            title: "Intro v2",
+            lines: [{ id: "line-1", text: "Updated line", takes: [] }]
+          }
+        ];
+        const updated = await host.db.scripts.update(created.id, {
+          name: "Launch script v2",
+          document: nextDoc,
+          baseUpdatedAt: created.updatedAt
+        });
+        assertEqual(updated.id, created.id, "updated script id");
+        assertEqual(updated.name, "Launch script v2", "updated script name");
+        assertEqual(
+          updated.document.sections[0]?.lines[0]?.text,
+          "Updated line",
+          "updated script line text"
+        );
+        assert(
+          updated.updatedAt !== created.updatedAt,
+          "script updatedAt advances on update"
+        );
+
+        await expectHostError(
+          () =>
+            host.db.scripts.update(created.id, {
+              name: "Stale script write",
+              baseUpdatedAt: created.updatedAt
+            }),
+          "conflict",
+          expectedBackend,
+          "stale script baseUpdatedAt"
+        );
+
+        await host.db.scripts.delete(created.id);
+        const afterDelete = await host.db.scripts.get(created.id);
+        assertEqual(afterDelete, null, "db.scripts.get after delete returns null");
+      });
+    }
+  },
+  {
+    id: 14,
+    name: "14. db.timelineSequences round trip with CAS conflict and delete",
+    async run(factory) {
+      await withFixture(factory, async ({ host, expectedBackend }) => {
+        const initialDoc = emptyHostTimelineDocument();
+        const created = await host.db.timelineSequences.create({
+          name: "Main edit",
+          fps: 24,
+          width: 1280,
+          height: 720,
+          document: initialDoc
+        });
+        assert(created.id.length > 0, "created timeline has non-empty id");
+        assertEqual(created.name, "Main edit", "created timeline name");
+        assertEqual(created.fps, 24, "created timeline fps");
+        assertEqual(created.width, 1280, "created timeline width");
+        assertEqual(created.height, 720, "created timeline height");
+        assertPlainJson(created, "timeline sequence row");
+
+        const fetched = await host.db.timelineSequences.get(created.id);
+        assert(
+          fetched !== null,
+          "db.timelineSequences.get returns created sequence"
+        );
+        assertEqual(fetched!.id, created.id, "fetched timeline id");
+
+        const listed = await host.db.timelineSequences.list();
+        assert(
+          listed.rows.some((row) => row.id === created.id),
+          "db.timelineSequences.list contains created sequence"
+        );
+
+        const nextDoc = emptyHostTimelineDocument();
+        nextDoc.markers = [
+          { id: "m-1", timeMs: 1000, label: "Beat 1" }
+        ];
+        const updated = await host.db.timelineSequences.update(created.id, {
+          name: "Main edit v2",
+          fps: 30,
+          document: nextDoc,
+          baseUpdatedAt: created.updatedAt
+        });
+        assertEqual(updated.id, created.id, "updated timeline id");
+        assertEqual(updated.name, "Main edit v2", "updated timeline name");
+        assertEqual(updated.fps, 30, "updated timeline fps");
+        assertEqual(
+          updated.markers[0]?.label,
+          "Beat 1",
+          "updated timeline marker"
+        );
+        assert(
+          updated.updatedAt !== created.updatedAt,
+          "timeline updatedAt advances on update"
+        );
+
+        await expectHostError(
+          () =>
+            host.db.timelineSequences.update(created.id, {
+              name: "Stale timeline write",
+              baseUpdatedAt: created.updatedAt
+            }),
+          "conflict",
+          expectedBackend,
+          "stale timeline baseUpdatedAt"
+        );
+
+        await host.db.timelineSequences.delete(created.id);
+        const afterDelete = await host.db.timelineSequences.get(created.id);
+        assertEqual(
+          afterDelete,
+          null,
+          "db.timelineSequences.get after delete returns null"
+        );
+      });
+    }
+  },
+  {
+    id: 15,
+    name: "15. db.imageDocuments round trip: create, get, list, update, delete",
+    async run(factory) {
+      await withFixture(factory, async ({ host }) => {
+        const docData = emptyHostImageDocumentData(512, 512, "#112233");
+        const created = await host.db.imageDocuments.create({
+          name: "Poster sketch",
+          width: 512,
+          height: 512,
+          backgroundColor: "#112233",
+          document: docData
+        });
+        assert(created.id.length > 0, "created image document has non-empty id");
+        assertEqual(created.name, "Poster sketch", "created image document name");
+        assertEqual(created.width, 512, "created image document width");
+        assertEqual(created.height, 512, "created image document height");
+        assertEqual(
+          created.backgroundColor,
+          "#112233",
+          "created image document backgroundColor"
+        );
+        assertPlainJson(created, "image document row");
+
+        const fetched = await host.db.imageDocuments.get(created.id);
+        assert(
+          fetched !== null,
+          "db.imageDocuments.get returns created document"
+        );
+        assertEqual(fetched!.id, created.id, "fetched image document id");
+
+        const listed = await host.db.imageDocuments.list();
+        assert(
+          listed.rows.some((row) => row.id === created.id),
+          "db.imageDocuments.list contains created document"
+        );
+
+        const updated = await host.db.imageDocuments.update(created.id, {
+          name: "Poster sketch v2",
+          width: 1024,
+          height: 768
+        });
+        assertEqual(updated.id, created.id, "updated image document id");
+        assertEqual(
+          updated.name,
+          "Poster sketch v2",
+          "updated image document name"
+        );
+        assertEqual(updated.width, 1024, "updated image document width");
+        assertEqual(updated.height, 768, "updated image document height");
+
+        await host.db.imageDocuments.delete(created.id);
+        const afterDelete = await host.db.imageDocuments.get(created.id);
+        assertEqual(
+          afterDelete,
+          null,
+          "db.imageDocuments.get after delete returns null"
+        );
+      });
+    }
+  },
+  {
+    id: 16,
+    name: "16. secrets.setting returns stored setting and null for unknown key",
+    async run(factory) {
+      await withFixture(
+        factory,
+        async ({ host, expectedBackend, seedSetting }) => {
+          await seedSetting("OLLAMA_KEEP_ALIVE", "30m");
+          if (expectedBackend === "server-client") {
+            const err = await expectHostError(
+              () => host.secrets.setting("OLLAMA_KEEP_ALIVE"),
+              "not_granted",
+              expectedBackend,
+              "secrets.setting on server-client"
+            );
+            assert(
+              err.message.includes(expectedBackend),
+              `not_granted message names backend "${expectedBackend}", got "${err.message}"`
+            );
+            return;
+          }
+          const value = await host.secrets.setting("OLLAMA_KEEP_ALIVE");
+          assertEqual(value, "30m", "stored setting via secrets.setting");
+
+          const missing = await host.secrets.setting(
+            "NON_EXISTENT_SETTING_XYZ"
+          );
+          assertEqual(
+            missing,
+            null,
+            "unknown setting via secrets.setting returns null"
+          );
+        }
+      );
+    }
+  },
+  {
+    id: 17,
+    name: "17. io.fetch returns body and throws cancelled when aborted, or not_granted when unserved",
+    async run(factory) {
+      await withFixture(
+        factory,
+        async ({
+          host,
+          expectedBackend,
+          fetchUrl,
+          fetchExpectedBody,
+          cancel
+        }) => {
+          if (!fetchUrl) {
+            const err = await expectHostError(
+              () => host.io.fetch("https://example.invalid/ping"),
+              "not_granted",
+              expectedBackend,
+              "unserved io.fetch"
+            );
+            assert(
+              err.message.includes(expectedBackend),
+              `not_granted message names backend "${expectedBackend}", got "${err.message}"`
+            );
+            return;
+          }
+
+          const response = await host.io.fetch(fetchUrl);
+          assertEqual(response.status, 200, "io.fetch status");
+          const bodyText = await response.text();
+          const expected = fetchExpectedBody ?? "ok";
+          assert(
+            bodyText.includes(expected),
+            `io.fetch body includes "${expected}", got "${bodyText}"`
+          );
+
+          const callAbort = new AbortController();
+          callAbort.abort();
+          await expectHostError(
+            () => host.io.fetch(fetchUrl, { signal: callAbort.signal }),
+            "cancelled",
+            expectedBackend,
+            "io.fetch with aborted call signal"
+          );
+
+          cancel();
+          await expectHostError(
+            () => host.io.fetch(fetchUrl),
+            "cancelled",
+            expectedBackend,
+            "io.fetch after run cancel"
+          );
+        }
+      );
     }
   }
 ];

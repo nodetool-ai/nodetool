@@ -6,7 +6,12 @@ import {
 } from "./provider-model-prop.js";
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { ImageRef } from "@nodetool-ai/node-sdk";
-import { readCredentialEnv } from "@nodetool-ai/runtime";
+import {
+  readCredentialEnv,
+  safeFetch,
+  type HostFetchInit,
+  type ProcessingContext
+} from "@nodetool-ai/runtime";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
 import { isString } from "@nodetool-ai/node-sdk";
 
@@ -35,16 +40,21 @@ function imageToDataUri(image: ImageRefLike): string {
 async function xaiPost(
   apiKey: string,
   endpoint: string,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  context?: ProcessingContext
 ): Promise<Record<string, unknown>> {
-  const res = await fetch(`${XAI_API_BASE}/${endpoint}`, {
+  const url = `${XAI_API_BASE}/${endpoint}`;
+  const init: HostFetchInit = {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json"
     },
     body: JSON.stringify(body)
-  });
+  };
+  const res = context?.host
+    ? await context.host.io.fetch(url, init)
+    : await safeFetch(url, init);
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`xAI API error ${res.status}: ${text}`);
@@ -126,7 +136,7 @@ export class ChatComplete extends BaseNode {
   })
   declare max_tokens: number;
 
-  async process(): Promise<ChatCompleteOutputs> {
+  async process(context?: ProcessingContext): Promise<ChatCompleteOutputs> {
     const apiKey = getApiKey(this._secrets);
     const prompt = this.prompt;
     if (!prompt) throw new Error("Prompt cannot be empty");
@@ -140,12 +150,17 @@ export class ChatComplete extends BaseNode {
     if (systemPrompt) messages.push({ role: "system", content: systemPrompt });
     messages.push({ role: "user", content: prompt });
 
-    const data = await xaiPost(apiKey, "chat/completions", {
-      model,
-      messages,
-      temperature,
-      max_tokens: maxTokens
-    });
+    const data = await xaiPost(
+      apiKey,
+      "chat/completions",
+      {
+        model,
+        messages,
+        temperature,
+        max_tokens: maxTokens
+      },
+      context
+    );
 
     return { output: firstMessageContent(data) };
   }
@@ -209,7 +224,7 @@ export class WebSearch extends BaseNode {
   })
   declare max_results: number;
 
-  async process(): Promise<WebSearchOutputs> {
+  async process(context?: ProcessingContext): Promise<WebSearchOutputs> {
     const apiKey = getApiKey(this._secrets);
     const query = this.query;
     if (!query) throw new Error("Search query cannot be empty");
@@ -218,15 +233,20 @@ export class WebSearch extends BaseNode {
     const mode = this.search_mode;
     const maxResults = this.max_results;
 
-    const data = await xaiPost(apiKey, "chat/completions", {
-      model,
-      messages: [{ role: "user", content: query }],
-      search_parameters: {
-        mode,
-        return_citations: true,
-        max_search_results: maxResults
-      }
-    });
+    const data = await xaiPost(
+      apiKey,
+      "chat/completions",
+      {
+        model,
+        messages: [{ role: "user", content: query }],
+        search_parameters: {
+          mode,
+          return_citations: true,
+          max_search_results: maxResults
+        }
+      },
+      context
+    );
 
     // Live Search returns the source URLs as a top-level `citations` array.
     const citations = Array.isArray(data.citations)
@@ -307,7 +327,7 @@ export class ImageToText extends BaseNode {
   })
   declare max_tokens: number;
 
-  async process(): Promise<ImageToTextOutputs> {
+  async process(context?: ProcessingContext): Promise<ImageToTextOutputs> {
     const apiKey = getApiKey(this._secrets);
     const image = this.image;
     if (!image.data && !image.uri) throw new Error("Image is required");
@@ -321,20 +341,25 @@ export class ImageToText extends BaseNode {
 
     const dataUri = imageToDataUri(image);
 
-    const data = await xaiPost(apiKey, "chat/completions", {
-      model,
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "image_url", image_url: { url: dataUri } },
-            { type: "text", text: prompt }
-          ]
-        }
-      ],
-      temperature,
-      max_tokens: maxTokens
-    });
+    const data = await xaiPost(
+      apiKey,
+      "chat/completions",
+      {
+        model,
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "image_url", image_url: { url: dataUri } },
+              { type: "text", text: prompt }
+            ]
+          }
+        ],
+        temperature,
+        max_tokens: maxTokens
+      },
+      context
+    );
 
     return { output: firstMessageContent(data) };
   }
@@ -379,7 +404,7 @@ export class GenerateImage extends BaseNode {
   )
   declare model: ModelFieldValue;
 
-  async process(): Promise<GenerateImageOutputs> {
+  async process(context?: ProcessingContext): Promise<GenerateImageOutputs> {
     const apiKey = getApiKey(this._secrets);
     const prompt = this.prompt;
     if (!prompt) throw new Error("Prompt cannot be empty");
@@ -388,12 +413,17 @@ export class GenerateImage extends BaseNode {
 
     // xAI's image endpoint mirrors OpenAI but rejects size/quality/style
     // params — only model, prompt, n and response_format are accepted.
-    const data = await xaiPost(apiKey, "images/generations", {
-      model,
-      prompt,
-      n: 1,
-      response_format: "b64_json"
-    });
+    const data = await xaiPost(
+      apiKey,
+      "images/generations",
+      {
+        model,
+        prompt,
+        n: 1,
+        response_format: "b64_json"
+      },
+      context
+    );
 
     const items = data.data as
       | Array<{ b64_json?: string; url?: string; revised_prompt?: string }>

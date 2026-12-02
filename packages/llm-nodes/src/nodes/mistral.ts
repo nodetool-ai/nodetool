@@ -6,7 +6,12 @@ import {
 } from "./provider-model-prop.js";
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { ImageRef } from "@nodetool-ai/node-sdk";
-import { readCredentialEnv } from "@nodetool-ai/runtime";
+import {
+  readCredentialEnv,
+  safeFetch,
+  type HostFetchInit,
+  type ProcessingContext
+} from "@nodetool-ai/runtime";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
 import { isString } from "@nodetool-ai/node-sdk";
 
@@ -32,16 +37,21 @@ function imageToDataUri(image: ImageRefLike): string {
 async function mistralPost(
   apiKey: string,
   endpoint: string,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  context?: ProcessingContext
 ): Promise<Record<string, unknown>> {
-  const res = await fetch(`https://api.mistral.ai/v1/${endpoint}`, {
+  const url = `https://api.mistral.ai/v1/${endpoint}`;
+  const init: HostFetchInit = {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json"
     },
     body: JSON.stringify(body)
-  });
+  };
+  const res = context?.host
+    ? await context.host.io.fetch(url, init)
+    : await safeFetch(url, init);
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`Mistral API error ${res.status}: ${text}`);
@@ -113,7 +123,7 @@ export class ChatComplete extends BaseNode {
   })
   declare max_tokens: number;
 
-  async process(): Promise<ChatCompleteOutputs> {
+  async process(context?: ProcessingContext): Promise<ChatCompleteOutputs> {
     const apiKey = getApiKey(this._secrets);
     const prompt = this.prompt;
     if (!prompt) throw new Error("Prompt cannot be empty");
@@ -127,12 +137,17 @@ export class ChatComplete extends BaseNode {
     if (systemPrompt) messages.push({ role: "system", content: systemPrompt });
     messages.push({ role: "user", content: prompt });
 
-    const data = await mistralPost(apiKey, "chat/completions", {
-      model,
-      messages,
-      temperature,
-      max_tokens: maxTokens
-    });
+    const data = await mistralPost(
+      apiKey,
+      "chat/completions",
+      {
+        model,
+        messages,
+        temperature,
+        max_tokens: maxTokens
+      },
+      context
+    );
 
     const choices = data.choices as
       | { message: { content: string | null } }[]
@@ -200,7 +215,7 @@ export class CodeComplete extends BaseNode {
   })
   declare max_tokens: number;
 
-  async process(): Promise<CodeCompleteOutputs> {
+  async process(context?: ProcessingContext): Promise<CodeCompleteOutputs> {
     const apiKey = getApiKey(this._secrets);
     const prompt = this.prompt;
     if (!prompt) throw new Error("Prompt cannot be empty");
@@ -213,20 +228,30 @@ export class CodeComplete extends BaseNode {
     let data: Record<string, unknown>;
 
     if (suffix) {
-      data = await mistralPost(apiKey, "fim/completions", {
-        model,
-        prompt,
-        suffix,
-        temperature,
-        max_tokens: maxTokens
-      });
+      data = await mistralPost(
+        apiKey,
+        "fim/completions",
+        {
+          model,
+          prompt,
+          suffix,
+          temperature,
+          max_tokens: maxTokens
+        },
+        context
+      );
     } else {
-      data = await mistralPost(apiKey, "chat/completions", {
-        model,
-        messages: [{ role: "user", content: prompt }],
-        temperature,
-        max_tokens: maxTokens
-      });
+      data = await mistralPost(
+        apiKey,
+        "chat/completions",
+        {
+          model,
+          messages: [{ role: "user", content: prompt }],
+          temperature,
+          max_tokens: maxTokens
+        },
+        context
+      );
     }
 
     const choices = data.choices as
@@ -284,7 +309,7 @@ export class Embedding extends BaseNode {
   })
   declare chunk_size: number;
 
-  async process(): Promise<EmbeddingOutputs> {
+  async process(context?: ProcessingContext): Promise<EmbeddingOutputs> {
     const apiKey = getApiKey(this._secrets);
     const input = this.input;
     if (!input) throw new Error("Input text cannot be empty");
@@ -297,10 +322,15 @@ export class Embedding extends BaseNode {
       chunks.push(input.slice(i, i + chunkSize));
     }
 
-    const data = await mistralPost(apiKey, "embeddings", {
-      model,
-      input: chunks
-    });
+    const data = await mistralPost(
+      apiKey,
+      "embeddings",
+      {
+        model,
+        input: chunks
+      },
+      context
+    );
 
     const embData = data.data as { embedding: number[] }[] | undefined;
     if (!embData || embData.length === 0)
@@ -394,7 +424,7 @@ export class ImageToText extends BaseNode {
   })
   declare max_tokens: number;
 
-  async process(): Promise<ImageToTextOutputs> {
+  async process(context?: ProcessingContext): Promise<ImageToTextOutputs> {
     const apiKey = getApiKey(this._secrets);
     const image = this.image;
     if (!image.data && !image.uri) throw new Error("Image is required");
@@ -408,20 +438,25 @@ export class ImageToText extends BaseNode {
 
     const dataUri = imageToDataUri(image);
 
-    const data = await mistralPost(apiKey, "chat/completions", {
-      model,
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "image_url", image_url: { url: dataUri } },
-            { type: "text", text: prompt }
-          ]
-        }
-      ],
-      temperature,
-      max_tokens: maxTokens
-    });
+    const data = await mistralPost(
+      apiKey,
+      "chat/completions",
+      {
+        model,
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "image_url", image_url: { url: dataUri } },
+              { type: "text", text: prompt }
+            ]
+          }
+        ],
+        temperature,
+        max_tokens: maxTokens
+      },
+      context
+    );
 
     const choices = data.choices as
       | { message: { content: string | null } }[]
@@ -475,7 +510,7 @@ export class OCR extends BaseNode {
   )
   declare model: ModelFieldValue;
 
-  async process(): Promise<OCROutputs> {
+  async process(context?: ProcessingContext): Promise<OCROutputs> {
     const apiKey = getApiKey(this._secrets);
     const image = this.image;
     if (!image.data && !image.uri) throw new Error("Image is required");
@@ -483,26 +518,31 @@ export class OCR extends BaseNode {
     const model = modelIdOf(this.model);
     const dataUri = imageToDataUri(image);
 
-    const data = await mistralPost(apiKey, "chat/completions", {
-      model,
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "image_url", image_url: { url: dataUri } },
-            {
-              type: "text",
-              text:
-                "Extract and return all text visible in this image. " +
-                "Preserve the original formatting and structure as much as possible. " +
-                "Return only the extracted text without any additional commentary."
-            }
-          ]
-        }
-      ],
-      temperature: 0.0,
-      max_tokens: 8192
-    });
+    const data = await mistralPost(
+      apiKey,
+      "chat/completions",
+      {
+        model,
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "image_url", image_url: { url: dataUri } },
+              {
+                type: "text",
+                text:
+                  "Extract and return all text visible in this image. " +
+                  "Preserve the original formatting and structure as much as possible. " +
+                  "Return only the extracted text without any additional commentary."
+              }
+            ]
+          }
+        ],
+        temperature: 0.0,
+        max_tokens: 8192
+      },
+      context
+    );
 
     const choices = data.choices as
       | { message: { content: string | null } }[]
