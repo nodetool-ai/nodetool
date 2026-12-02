@@ -14,6 +14,8 @@
 export interface DocumentFileLocation {
   project_id: string;
   file_path: string;
+  /** The hash the row recorded for the file, when the caller read it. */
+  file_hash?: string | null;
 }
 
 /** The row fields a document file sync reads and writes. */

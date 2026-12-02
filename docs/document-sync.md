@@ -28,3 +28,25 @@ bridges. They do not implement debounce, retries, compare-and-swap recovery, or
 external-change handling. All four migrated editors, Script, Storyboard,
 Timeline, and Sketch, construct the shared controller instead of retaining a
 separate synchronization lifecycle.
+
+## Saves on the server
+
+The document update procedures and `workflows.autosave` call `saveDocument` in
+[`packages/document-services`](https://github.com/nodetool-ai/nodetool/blob/main/packages/document-services/src/save.ts).
+
+A conflict has the API code `ALREADY_EXISTS`, and `data.currentUpdatedAt` in the
+tRPC error names the stored revision. A document that is gone is `NOT_FOUND`.
+
+A client that can lose a reply sends a mutation id with the save: `mutationId`,
+or `mutation_id` for a workflow. It is 32 lowercase hex characters, made once per
+save and sent again with each retry of that save. A save that was committed
+before answers with its stored result and `replayed: true`, and writes nothing.
+A full-document reply then carries the revision of that save and the body stored
+now, which can hold a later edit of another writer. Adopt the revision and not
+the body. The next save from that revision then conflicts with the other edit.
+With the newer revision it would replace that edit.
+The server keeps the latest 32 results of a document, for at most 24 hours.
+`PUT /api/workflows/{id}` takes no mutation id.
+
+A timeline or sketch save makes an autosave version when the newest one is at
+least five minutes old, and keeps the newest 20.

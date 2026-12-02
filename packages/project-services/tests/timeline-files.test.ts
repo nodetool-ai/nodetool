@@ -483,6 +483,33 @@ describe.each(["local", "storage"] as const)("timeline files (%s folder)", (kind
       expect(saved?.revision).toBe(timeline.revision + 1);
     });
 
+    it("writes the stored row when the sync of an older save runs late", async () => {
+      const timeline = await makeTimeline("Fox");
+      const older = await reload(timeline.id);
+      await TimelineSequence.updateFieldsIfUnchanged(
+        timeline.id,
+        older.updated_at,
+        { document: JSON.stringify(documentOf(clip("c1", "newer"))) }
+      );
+
+      await older.syncFile();
+
+      expect((await jsonOf(kind, pathOf("Fox"))).document.clips[0]?.name).toBe("newer");
+      const stored = await reload(timeline.id);
+      expect(sha256(await textOf(kind, pathOf("Fox")))).toBe(stored.file_hash);
+    });
+
+    it("writes no file for a row that is gone when its sync runs late", async () => {
+      const timeline = await makeTimeline("Fox");
+      const older = await reload(timeline.id);
+      await TimelineSequence.deleteOwned(USER, timeline.id);
+      expect(await fileNames(kind)).toEqual([]);
+
+      await older.syncFile();
+
+      expect(await fileNames(kind)).toEqual([]);
+    });
+
     it("renames the file when the timeline is renamed", async () => {
       const timeline = await makeTimeline("Fox");
 

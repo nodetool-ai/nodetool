@@ -171,6 +171,8 @@ export const timelineFileAdapter: DocumentFileAdapter<
   // asks for the exact ID only.
   exists: (id) => TimelineSequence.existsExactly(id),
 
+  load: (id) => TimelineSequence.get<TimelineSequence>(id),
+
   async snapshot(row, reason = "before-import") {
     // For a replaced file the row is a copy that carries the file's fields,
     // so its document is the object the file holds and not the stored text.

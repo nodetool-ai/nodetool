@@ -22,6 +22,7 @@ import {
   MIGRATION_LOCK_TABLE
 } from "./migrations/state.js";
 import { MigrationRunner, SQLiteMigrationAdapter } from "./migrations/index.js";
+import type { DBModel, ModelChangeEvent, ModelChangeMeta } from "./base-model.js";
 import { POST_BASELINE_TABLE_DDL } from "./migrations/versions.js";
 import {
   applySqliteBaseline,
@@ -251,6 +252,15 @@ interface AmbientTransaction {
   // False once the transaction committed or rolled back. Work the body
   // started keeps this store after that, so every reader checks it.
   active: boolean;
+  // Set by `withHeldEffects`: the notifications the body raised.
+  held: HeldNotification[] | null;
+}
+
+/** A notification that a `withHeldEffects` body raised. */
+export interface HeldNotification {
+  instance: DBModel;
+  event: ModelChangeEvent;
+  meta?: ModelChangeMeta;
 }
 
 /** The transaction the caller runs in, while it is still open. */
@@ -310,12 +320,87 @@ export function inTransaction(): boolean {
  * while it is open: their queries throw instead of writing into it.
  */
 export async function withTransaction<T>(body: () => Promise<T>): Promise<T> {
-  const ambient = ambientStore();
   if (activeTransaction()) return body();
+  return runTransaction(body, null);
+}
+
+/**
+ * Runs `body` as {@link withTransaction} does, for a save whose caller does
+ * the work after the commit itself. Inside it a model writes its row and
+ * nothing else: the project file sync does not run, and observer
+ * notifications are returned instead of sent. The caller sends them after
+ * this resolves. It starts a transaction of its own, so it throws inside one.
+ */
+export async function withHeldEffects<T>(
+  body: () => Promise<T>
+): Promise<{ result: T; held: HeldNotification[] }> {
+  if (activeTransaction()) {
+    throw new Error("withHeldEffects cannot run inside a transaction.");
+  }
+  const held: HeldNotification[] = [];
+  return { result: await runTransaction(body, held), held };
+}
+
+/** The notifications held by the caller's `withHeldEffects`, if it runs in one. */
+export function heldNotifications(): HeldNotification[] | null {
+  return activeTransaction()?.held ?? null;
+}
+
+/**
+ * Runs `body` in a savepoint of the caller's transaction. When it throws, its
+ * writes are rolled back, the error is thrown on, and the transaction can
+ * continue. PostgreSQL refuses every statement after a failed one without it.
+ */
+export async function withSavepoint<T>(body: () => Promise<T>): Promise<T> {
+  const outer = activeTransaction();
+  if (!outer) throw new Error("withSavepoint needs a transaction.");
+  const heldBefore = outer.held?.length ?? 0;
+  try {
+    if (outer.connection.dialect === "postgres") {
+      const connection = outer.connection;
+      return await connection.db.transaction(async (tx) => {
+        const store: AmbientTransaction = {
+          connection: { ...connection, db: tx },
+          active: true,
+          held: outer.held
+        };
+        try {
+          return await ambientStore().run(store, body);
+        } finally {
+          store.active = false;
+        }
+      });
+    }
+    const sqlite = getRawDb();
+    sqlite.exec("SAVEPOINT nodetool_savepoint");
+    try {
+      const result = await body();
+      sqlite.exec("RELEASE nodetool_savepoint");
+      return result;
+    } catch (error) {
+      sqlite.exec("ROLLBACK TO nodetool_savepoint");
+      sqlite.exec("RELEASE nodetool_savepoint");
+      throw error;
+    }
+  } catch (error) {
+    if (outer.held) outer.held.length = heldBefore;
+    throw error;
+  }
+}
+
+async function runTransaction<T>(
+  body: () => Promise<T>,
+  held: HeldNotification[] | null
+): Promise<T> {
+  const ambient = ambientStore();
   const connection = getDatabase();
   if (connection.dialect === "postgres") {
     return connection.db.transaction(async (tx) => {
-      const store: AmbientTransaction = { connection: { ...connection, db: tx }, active: true };
+      const store: AmbientTransaction = {
+        connection: { ...connection, db: tx },
+        active: true,
+        held
+      };
       try {
         return await ambient.run(store, body);
       } finally {
@@ -328,7 +413,7 @@ export async function withTransaction<T>(body: () => Promise<T>): Promise<T> {
     throw new Error("withTransaction needs the SQLite connection that initDb() opened.");
   }
   await new Promise<void>((resolve) => setImmediate(resolve));
-  const store: AmbientTransaction = { connection, active: true };
+  const store: AmbientTransaction = { connection, active: true, held };
   sqlite.exec("BEGIN IMMEDIATE");
   _openSqliteTransaction = store;
   try {

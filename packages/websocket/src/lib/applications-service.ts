@@ -23,15 +23,12 @@ import {
 } from "@nodetool-ai/app-runtime";
 import {
   Application,
-  ApplicationIdInUseError,
-  InvalidApplicationIdError,
   JsScript,
   JsScriptVersion,
   Workflow,
   createJsScriptResolver,
   createStableUuid,
   createTimeOrderedUuid,
-  normalizeApplicationId,
   releasedApplicationRelease
 } from "@nodetool-ai/models";
 import {
@@ -46,11 +43,18 @@ import {
   type CreateApplicationInput,
   type ImportApplicationBundleInput
 } from "@nodetool-ai/protocol/api-schemas/applications.js";
+import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
+import {
+  createDocument,
+  insertApplication,
+  removeDocument
+} from "@nodetool-ai/document-services/lifecycle";
+import { saveDocument } from "@nodetool-ai/document-services/save";
+import { documentSaveHost } from "./document-save-host.js";
 import { ApiErrorCode } from "../error-codes.js";
-import { throwApiError } from "../trpc/error-formatter.js";
+import { throwApiError, withDocumentRefusal } from "../trpc/error-formatter.js";
 import { isRecord, isString } from "./wire-values.js";
 import { hasDocumentRole, type DocumentRole } from "./document-access.js";
-import { saveUnderAttachRule } from "./document-refs.js";
 
 export const listApplicationsInput = z.object({
   projectId: z.string().optional(),
@@ -61,8 +65,22 @@ export const listApplicationsInput = z.object({
 export const applicationIdInput = z.object({ id: z.string() });
 
 export const updateApplicationInput = patchApplicationInput.and(
-  z.object({ id: z.string(), baseUpdatedAt: z.string().optional() })
+  z.object({
+    id: z.string(),
+    baseUpdatedAt: z.string().optional(),
+    /** See `editingInstanceId` in the protocol's sync.ts. */
+    editingInstance: sync.editingInstanceId.optional(),
+    /** See `documentMutationId` in the protocol's sync.ts. */
+    mutationId: sync.documentMutationId.optional()
+  })
 );
+
+/** The stored row, and whether the save was committed before. */
+export const updateApplicationOutput = applicationResponse.extend({
+  replayed: z.literal(true).optional()
+});
+export type UpdateApplicationOutput = z.infer<typeof updateApplicationOutput>;
+
 export type UpdateApplicationInput = z.infer<typeof updateApplicationInput>;
 
 export function toListItem(app: Application): ApplicationListItem {
@@ -353,134 +371,61 @@ export async function getApplication(
   return applicationResponse.parse(app.toResponse());
 }
 
-/**
- * Create the row, mapping the model's id errors onto API errors.
- *
- * Ids are global: an app the caller does not own occupies its id just as much
- * as one they do, and the row it names is reported the same way a missing one
- * is — the caller learns their id was refused, not who holds it.
- */
-async function insertApplication(
-  userId: string,
-  data: Record<string, unknown>
-): Promise<Application> {
-  try {
-    return await Application.createUnique(data);
-  } catch (error) {
-    if (error instanceof InvalidApplicationIdError) {
-      throwApiError(ApiErrorCode.INVALID_INPUT, "Invalid application id");
-    }
-    if (error instanceof ApplicationIdInUseError) {
-      // The id was taken between the caller's existence check and this insert.
-      // Answer exactly as that check would have: the owner gets their app back
-      // so a retried create stays idempotent, and everyone else gets the same
-      // answer a missing id gets. Reporting "already exists" here would make
-      // the losing side of the race the one place that reveals an id is held.
-      const existing =
-        isString(data.id) ? await Application.findById(data.id) : null;
-      if (existing && existing.user_id === userId) return existing;
-      throwApiError(ApiErrorCode.NOT_FOUND, "Application not found");
-    }
-    throw error;
-  }
-}
-
 export async function createApplication(
   userId: string,
   input: CreateApplicationInput
 ): Promise<ApplicationResponse> {
-  let id: string | undefined;
-  if (input.id) {
-    try {
-      id = normalizeApplicationId(input.id);
-    } catch {
-      throwApiError(ApiErrorCode.INVALID_INPUT, "Invalid application id");
-    }
-    // Creating over an existing id is idempotent for its owner — a retried
-    // create returns the same app — and refused for everyone else. The id must
-    // never be reused, because the app's versions, ledger and budget are keyed
-    // on it and a deleted app's children could otherwise be inherited.
-    const existing = await Application.findById(id);
-    if (existing) {
-      if (existing.user_id !== userId) {
-        throwApiError(ApiErrorCode.NOT_FOUND, "Application not found");
+  const app = await withDocumentRefusal(() =>
+    createDocument({
+      kind: "application",
+      userId,
+      body: {
+        ...input,
+        document: async () => {
+          if (input.document) return input.document;
+          return input.fromWorkflowId
+            ? documentFromWorkflow(input.fromWorkflowId, userId)
+            : createEmptyDocument();
+        }
       }
-      return applicationResponse.parse(existing.toResponse());
-    }
-  }
-  const document =
-    input.document ??
-    (input.fromWorkflowId
-      ? await documentFromWorkflow(input.fromWorkflowId, userId)
-      : createEmptyDocument());
-  const app = await insertApplication(userId, {
-    id,
-    user_id: userId,
-    project_id: input.projectId,
-    name: input.name,
-    description: input.description,
-    document: JSON.stringify(document)
-  });
+    })
+  );
   return applicationResponse.parse(app.toResponse());
 }
 
 export async function updateApplication(
   userId: string,
   input: UpdateApplicationInput
-): Promise<ApplicationResponse> {
-  const app = await loadOwnedApplication(userId, input.id, "editor");
-
-  // CAS on updated_at so the conflict check and the write are atomic.
-  const expectedUpdatedAt = input.baseUpdatedAt ?? app.updated_at;
-  if (input.baseUpdatedAt && app.updated_at !== input.baseUpdatedAt) {
-    throwApiError(
-      ApiErrorCode.ALREADY_EXISTS,
-      "Application was modified since last read (optimistic concurrency conflict)"
-    );
-  }
-
-  const fields: Parameters<typeof Application.updateFieldsIfUnchanged>[2] = {};
-  if (input.name !== undefined) fields.name = input.name;
-  if (input.description !== undefined) fields.description = input.description;
-  if (input.document !== undefined) {
-    if (app.toDocument().recipe && input.document.recipe === undefined) {
-      throwApiError(
-        ApiErrorCode.INVALID_INPUT,
-        "Recipe metadata cannot be removed by an ordinary Application document update. Use a Recipe-compatible client."
-      );
-    }
-    fields.document = JSON.stringify(input.document);
-  }
-
-  const updated = await saveUnderAttachRule(
-    "application",
-    app,
-    userId,
-    fields.document,
-    () => Application.updateFieldsIfUnchanged(input.id, expectedUpdatedAt, fields)
+): Promise<UpdateApplicationOutput> {
+  const saved = await withDocumentRefusal(() =>
+    saveDocument({
+      kind: "application",
+      id: input.id,
+      userId,
+      body: input,
+      baseUpdatedAt: input.baseUpdatedAt,
+      mutationId: input.mutationId,
+      editingInstance: input.editingInstance,
+      host: documentSaveHost
+    })
   );
-  if (!updated) {
-    throwApiError(
-      ApiErrorCode.ALREADY_EXISTS,
-      "Application was modified since last read (optimistic concurrency conflict)"
-    );
-  }
-  return applicationResponse.parse(updated.toResponse());
+  return {
+    ...applicationResponse.parse(saved.row.toResponse()),
+    ...(saved.replayed && {
+      updatedAt: saved.revision.updatedAt,
+      replayed: true as const
+    })
+  };
 }
 
-/**
- * Delete the app together with its versions, ledger and budget.
- *
- * `Application.delete` is the cascade: the child tables carry no owner check
- * of their own, so leaving a row behind hands it to whoever next claims this
- * id — an id a client is free to name.
- */
+/** Delete the app together with its versions, ledger and budget. */
 export async function deleteApplication(
   userId: string,
   id: string
 ): Promise<{ ok: true }> {
-  const app = await loadOwnedApplication(userId, id);
-  await app.delete();
+  await withDocumentRefusal(() =>
+    removeDocument({ kind: "application", id, userId })
+  );
   return { ok: true as const };
 }
 
@@ -659,13 +604,13 @@ export async function importApplicationBundle(
       ? pinScriptVersions(importedDocument, scriptVersions)
       : importedDocument;
 
-  const app = await insertApplication(userId, {
+  const app = await withDocumentRefusal(() => insertApplication(userId, {
     user_id: userId,
     project_id: input.projectId,
     name: result.app.name,
     description: result.app.description,
     document: JSON.stringify(document)
-  });
+  }));
   return applicationResponse.parse(app.toResponse());
 }
 

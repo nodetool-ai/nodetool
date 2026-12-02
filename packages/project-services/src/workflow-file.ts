@@ -192,6 +192,8 @@ export const workflowFileAdapter: DocumentFileAdapter<
   // exact ID only.
   exists: async (id) => (await Workflow.getManyByIds([id])).has(id),
 
+  load: (id) => Workflow.get<Workflow>(id),
+
   async snapshot(row, reason = "before-import") {
     const replaced = reason === "replaced-file";
     await WorkflowVersion.create({

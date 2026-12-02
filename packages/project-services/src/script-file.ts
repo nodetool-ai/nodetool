@@ -86,6 +86,8 @@ export const scriptFileAdapter: DocumentFileAdapter<Script, ScriptFileFields> =
 
     exists: (id) => Script.existsExactly(id),
 
+    load: (id) => Script.get<Script>(id),
+
     // Scripts keep no versions.
     snapshot: async () => undefined,
 

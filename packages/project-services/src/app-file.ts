@@ -109,6 +109,8 @@ export const appFileAdapter: DocumentFileAdapter<Application, AppFileFields> = {
   exists: async (id) =>
     !isApplicationId(id) || (await Application.existsExactly(id)),
 
+  load: (id) => Application.get<Application>(id),
+
   // An edit is no release. See the module comment.
   snapshot: async () => undefined,
 

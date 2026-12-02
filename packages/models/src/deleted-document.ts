@@ -33,6 +33,7 @@ import {
   documentRefSets,
   documentRefs
 } from "./schema/document-refs.js";
+import { documentMutations } from "./schema/document-mutations.js";
 
 /** The rows of one table that belong to a deleted document. */
 export type RetainedRows = Record<string, unknown>[];
@@ -301,6 +302,17 @@ export async function deleteDocumentKeeping(
     for (const { table, where } of spec.dependents) {
       yield runOf(tx.delete(table).where(where));
     }
+    // Save results are never kept: a restored document starts without them.
+    yield runOf(
+      tx
+        .delete(documentMutations)
+        .where(
+          and(
+            eq(documentMutations.kind, spec.kind),
+            eq(documentMutations.document_id, spec.describe(row).documentId)
+          )
+        )
+    );
     yield runOf(tx.delete(spec.table).where(spec.where));
     return { row, sharedWith };
   });

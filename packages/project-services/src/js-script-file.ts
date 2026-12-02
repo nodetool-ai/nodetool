@@ -118,6 +118,8 @@ export const jsScriptFileAdapter: DocumentFileAdapter<
 
   exists: (id) => JsScript.existsExactly(id),
 
+  load: (id) => JsScript.get<JsScript>(id),
+
   async snapshot(row, reason = "before-import") {
     // For a replaced file the row is a copy that carries the file's fields,
     // so its document is the object the file holds and not the stored text.

@@ -20,8 +20,13 @@ import {
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
-import { allowLegacyProjectWritesForTests, getPortableDb } from "./db.js";
+import {
+  allowLegacyProjectWritesForTests,
+  getPortableDb,
+  heldNotifications
+} from "./db.js";
 import { projects } from "./schema/projects.js";
+import { DocumentMutations } from "./document-mutations.js";
 import { timelineSequences } from "./schema/timeline-sequences.js";
 import { timelineSequenceVersions } from "./schema/timeline-sequence-versions.js";
 import { saveKeepingRevision, type KeepRevision } from "./kept-revision.js";
@@ -240,6 +245,7 @@ export class TimelineSequence extends DBModel {
   override async delete(): Promise<void> {
     await deleteWithFile(timelineFileSync, this, async () => {
       await super.delete();
+      await DocumentMutations.removeDocument("timeline", this.id);
       return this;
     });
   }
@@ -257,7 +263,8 @@ export class TimelineSequence extends DBModel {
    * `previous` is the file the row had in the project it left, if it moved.
    */
   async syncFile(previous: DocumentFileLocation | null = null): Promise<void> {
-    await timelineFileSync?.saved(this, previous);
+    // The caller of `withHeldEffects` syncs the file after its commit.
+    if (!heldNotifications()) await timelineFileSync?.saved(this, previous);
     this.rememberFileProject();
   }
 

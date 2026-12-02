@@ -1,16 +1,21 @@
 import { TRPCError } from "@trpc/server";
 import type { TRPCDefaultErrorShape as DefaultErrorShape } from "@trpc/server";
 import { ZodError } from "zod";
+import { isDocumentSaveRefusal } from "@nodetool-ai/document-services/save-rules";
 import { ApiErrorCode } from "../error-codes.js";
 
 export interface TRPCErrorCause {
   apiCode?: ApiErrorCode;
+  /** On a save conflict, the revision stored now. */
+  currentUpdatedAt?: string;
 }
 
 export interface ApiErrorShape extends DefaultErrorShape {
   data: DefaultErrorShape["data"] & {
     apiCode: ApiErrorCode | null;
     zodError: Record<string, string[]> | null;
+    /** Only on a save conflict: the revision stored now. */
+    currentUpdatedAt?: string;
   };
 }
 
@@ -45,13 +50,17 @@ export function errorFormatter({
     data: {
       ...shape.data,
       apiCode: cause?.apiCode ?? API_CODE_BY_TRPC_CODE[error.code] ?? null,
-      zodError
+      zodError,
+      ...(cause?.currentUpdatedAt !== undefined && {
+        currentUpdatedAt: cause.currentUpdatedAt
+      })
     }
   };
 }
 
 interface ThrowApiErrorCause extends Error {
   apiCode: ApiErrorCode;
+  currentUpdatedAt?: string;
 }
 
 const TRPC_CODE_BY_API_CODE = {
@@ -108,15 +117,31 @@ export function withApiRefusal<T>(
   }
 }
 
+/** Run a document save, and answer its refusal as the tRPC error for its code. */
+export async function withDocumentRefusal<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (isDocumentSaveRefusal(error)) {
+      throwApiError(error.code, error.message, undefined, {
+        currentUpdatedAt: error.currentUpdatedAt
+      });
+    }
+    throw error;
+  }
+}
+
 export function throwApiError(
   apiCode: ApiErrorCode,
   message: string,
-  trpcCode?: TRPCError["code"]
+  trpcCode?: TRPCError["code"],
+  data: { currentUpdatedAt?: string } = {}
 ): never {
   const resolvedCode = trpcCode ?? TRPC_CODE_BY_API_CODE[apiCode] ?? "INTERNAL_SERVER_ERROR";
   const cause: ThrowApiErrorCause = Object.assign(new Error(message), {
     apiCode,
-    name: "ApiError"
+    name: "ApiError",
+    ...(data.currentUpdatedAt !== undefined && data)
   });
   throw new TRPCError({ code: resolvedCode, message, cause });
 }

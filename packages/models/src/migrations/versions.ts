@@ -307,6 +307,28 @@ const SHARING_GRANT_INDEX_DDL: readonly string[] = [
 ];
 
 /**
+ * The results of saves that named a mutation id. Applied by its migration,
+ * and by `initTestDb` through {@link POST_BASELINE_TABLE_DDL}. See
+ * schema/document-mutations.ts.
+ */
+const DOCUMENT_MUTATIONS_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS document_mutations (
+    id TEXT PRIMARY KEY NOT NULL,
+    kind TEXT NOT NULL,
+    document_id TEXT NOT NULL,
+    mutation_id TEXT NOT NULL,
+    result_updated_at TEXT NOT NULL,
+    schema_version INTEGER NOT NULL,
+    stripped_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_document_mutations_entry
+    ON document_mutations (kind, document_id, mutation_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_document_mutations_created
+    ON document_mutations (created_at)`
+];
+
+/**
  * The role limits an owner's demotion or removal leaves on a person. Applied
  * by its migration, and by `initTestDb` through {@link POST_BASELINE_TABLE_DDL}.
  * See schema/document-sharing.ts.
@@ -1212,7 +1234,8 @@ export const POST_BASELINE_TABLE_DDL: readonly string[] = [...RESOURCE_CHANGE_OU
   ...SEARCH_IMAGE_EMBEDDING_COLUMNS.map(
     ([name, type]) => `ALTER TABLE nodetool_search_items ADD COLUMN ${name} ${type}`
   ),
-  ...SHARE_ROLE_LIMITS_DDL
+  ...SHARE_ROLE_LIMITS_DDL,
+  ...DOCUMENT_MUTATIONS_DDL
 ];
 
 export const migrations: MigrationDef[] = [
@@ -6022,6 +6045,23 @@ export const migrations: MigrationDef[] = [
     },
     async down() {
       // The column stays: open transfers would lose their declared files.
+    }
+  },
+  // ── Results of document saves ───────────────────────────────────────
+  // A save whose reply was lost is delivered again and gets its result back.
+  {
+    version: "20261207_000001",
+    name: "add_document_mutations",
+    createsTables: ["document_mutations"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of DOCUMENT_MUTATIONS_DDL) await db.execute(statement);
+      if (db.dbType === "postgres") {
+        await db.execute("ALTER TABLE document_mutations ENABLE ROW LEVEL SECURITY");
+      }
+    },
+    async down(db) {
+      await db.execute("DROP TABLE IF EXISTS document_mutations");
     }
   }
 ];

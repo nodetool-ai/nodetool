@@ -41,7 +41,6 @@ import {
   ProcessingContext,
   headlessGate
 } from "@nodetool-ai/runtime";
-import { collectStrippedPaths } from "@nodetool-ai/execution/timeline-debug";
 import { createLogger } from "@nodetool-ai/config";
 import { computeDependencyHash } from "@nodetool-ai/timeline/dependencyHash.js";
 import {
@@ -66,16 +65,22 @@ import {
   timelineVersionListItem,
   timelineVersionResponse
 } from "@nodetool-ai/protocol/api-schemas/timeline.js";
+import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
+import { saveDocument } from "@nodetool-ai/document-services/save";
+import { documentSaveHost } from "../../lib/document-save-host.js";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
-import { throwApiError, withApiRefusal } from "../error-formatter.js";
+import {
+  throwApiError,
+  withApiRefusal,
+  withDocumentRefusal
+} from "../error-formatter.js";
 import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
 import {
   acceptedSchemaVersion,
   isDocumentSaveRefusal,
   keepBeforeRestore,
-  revisionToKeep,
   writerOf
 } from "../../lib/document-save-rules.js";
 import { isString } from "../../lib/wire-values.js";
@@ -254,17 +259,6 @@ const createInput = createTimelineInput.extend({
   document: timelineDocument.optional()
 });
 
-function clipsDurationMs(
-  clips: readonly { startMs?: number; durationMs?: number }[]
-): number {
-  let maxEnd = 0;
-  for (const clip of clips) {
-    const end = (Number(clip.startMs) || 0) + (Number(clip.durationMs) || 0);
-    if (end > maxEnd) maxEnd = end;
-  }
-  return maxEnd;
-}
-
 /**
  * `patchTimelineInput.document` is a stripping schema: a clip field this build
  * does not declare is dropped by the parse and lost on the write, and nothing
@@ -285,6 +279,8 @@ const updateInput = z.preprocess(
       editingInstance: sync.editingInstanceId.optional(),
       /** The document schema version of `document`, see sync.ts. */
       schemaVersion: sync.documentSchemaVersion.optional(),
+      /** See `documentMutationId` in the protocol's sync.ts. */
+      mutationId: sync.documentMutationId.optional(),
       rawDocument: z.unknown().optional()
     })
   )
@@ -292,28 +288,6 @@ const updateInput = z.preprocess(
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-
-/**
- * Paths the schema dropped between what the client sent and what is stored.
- * Same walk the timeline debug report uses, so the save path and the report
- * cannot disagree about what was lost.
- */
-function strippedDocumentPaths(raw: unknown, parsed: unknown): string[] {
-  const found = new Set<string>();
-  collectStrippedPaths(raw, parsed, "", found);
-  return [...found].sort();
-}
-
-/**
- * A client that saves back the sequence it read sends the row's
- * `schemaVersion` inside the document. It is a row field, so it is not
- * reported as a document field the schema dropped.
- */
-function withoutRowSchemaVersion(raw: unknown): unknown {
-  if (!isRecord(raw)) return raw;
-  const { schemaVersion: _rowField, ...document } = raw;
-  return document;
-}
 
 const okOutput = z.object({ ok: z.literal(true) });
 
@@ -323,7 +297,9 @@ const okOutput = z.object({ ok: z.literal(true) });
  * is unaffected.
  */
 const updateOutput = timelineSequenceResponse.extend({
-  stripped: z.array(z.string()).optional()
+  stripped: z.array(z.string()).optional(),
+  /** The save was committed before. Nothing was written again. */
+  replayed: z.literal(true).optional()
 });
 
 // ── helpers ─────────────────────────────────────────────────────────────────
@@ -361,32 +337,6 @@ function toVersionListItem(
     durationMs: version.duration_ms,
     createdAt: version.created_at
   };
-}
-
-// ── autosave snapshot cadence ───────────────────────────────────────────────
-
-/** A document write only snapshots when the last autosave is this old. */
-const AUTOSAVE_VERSION_INTERVAL_MS = 5 * 60 * 1000;
-/** Autosave snapshots kept per timeline; older ones are pruned. */
-const MAX_AUTOSAVE_VERSIONS = 20;
-
-const lastAutosaveVersionTime = new Map<string, number>();
-
-// Entries older than the interval can never suppress a snapshot again, so drop
-// them. Without this the map grows one permanent entry per timeline ever saved
-// (including deleted ones) for the lifetime of the process.
-function recordAutosaveVersion(id: string, now: number): void {
-  for (const [key, ts] of lastAutosaveVersionTime) {
-    if (now - ts >= AUTOSAVE_VERSION_INTERVAL_MS) {
-      lastAutosaveVersionTime.delete(key);
-    }
-  }
-  lastAutosaveVersionTime.set(id, now);
-}
-
-/** Test hook: forget the autosave cadence so a suite can drive it from zero. */
-export function __resetTimelineAutosaveVersionState(): void {
-  lastAutosaveVersionTime.clear();
 }
 
 /**
@@ -567,61 +517,9 @@ export const timelineRouter = router({
     .input(createInput)
     .output(timelineSequenceResponse)
     .mutation(async ({ ctx, input }) => {
-      // A client-minted id makes create idempotent: a retry (or a second
-      // surface racing to create the same sequence) returns the existing row
-      // instead of duplicating it.
-      if (input.id) {
-        const existing = await TimelineSequence.findById(input.id);
-        if (existing) {
-          if (existing.user_id !== ctx.userId) {
-            throwApiError(
-              ApiErrorCode.NOT_FOUND,
-              "Timeline sequence not found"
-            );
-          }
-          return existing.toTimelineSequence();
-        }
-      }
-
-      const fields: ConstructorParameters<typeof TimelineSequence>[0] = {
-        user_id: ctx.userId,
-        project_id: input.projectId,
-        name: input.name,
-        fps: input.fps,
-        width: input.width,
-        height: input.height
-      };
-      // Set only when the client supplied one — the model defaults an id it
-      // does not already own as a property.
-      if (input.id) {
-        fields.id = input.id;
-      }
-      // Lineage names one of the caller's own sequences, by its full id.
-      if (input.templateId !== undefined) {
-        const template = await loadOwned(ctx.userId, input.templateId);
-        const templateDocument = template.toDocument();
-        const baseDoc = input.document ?? {
-          workingColorSpaceVersion: templateDocument.workingColorSpaceVersion,
-          tracks: [],
-          clips: [],
-          markers: []
-        };
-        fields.document = JSON.stringify({
-          ...baseDoc,
-          workingColorSpaceVersion:
-            baseDoc.workingColorSpaceVersion ??
-            templateDocument.workingColorSpaceVersion,
-          templateId: template.id
-        });
-        if (input.document !== undefined) {
-          fields.duration_ms = clipsDurationMs(input.document.clips);
-        }
-      } else if (input.document !== undefined) {
-        fields.document = JSON.stringify(input.document);
-        fields.duration_ms = clipsDurationMs(input.document.clips);
-      }
-      const seq = new TimelineSequence(fields);
-      await seq.save();
+      const seq = await withDocumentRefusal(() =>
+        createDocument({ kind: "timeline", userId: ctx.userId, body: input })
+      );
       return seq.toTimelineSequence();
     }),
 
@@ -629,162 +527,49 @@ export const timelineRouter = router({
     .input(updateInput)
     .output(updateOutput)
     .mutation(async ({ ctx, input }) => {
-      const seq = await loadOwned(ctx.userId, input.id, "editor");
-
-      // The write CAS-es on this value, so the conflict check and the write are
-      // atomic (no TOCTOU window). When the client supplies baseUpdatedAt, honor
-      // it; otherwise fall back to the just-loaded updated_at.
-      const expectedUpdatedAt = input.baseUpdatedAt ?? seq.updated_at;
-      if (
-        input.baseUpdatedAt !== undefined &&
-        input.baseUpdatedAt !== seq.updated_at
-      ) {
-        throwApiError(
-          ApiErrorCode.ALREADY_EXISTS,
-          "Timeline has been modified since last load"
-        );
-      }
-
-      let stripped: string[] = [];
-
-      const fields: Parameters<
-        typeof TimelineSequence.updateFieldsIfUnchanged
-      >[2] = {};
-      if (input.name !== undefined) fields.name = input.name;
-      if (input.fps !== undefined) fields.fps = input.fps;
-      if (input.width !== undefined) fields.width = input.width;
-      if (input.height !== undefined) fields.height = input.height;
-      if (input.durationMs !== undefined) fields.duration_ms = input.durationMs;
-
-      if (input.document !== undefined) {
-        const current = seq.toDocument();
-        const merged: TimelineDocument = {
-          workingColorSpaceVersion: input.document.workingColorSpaceVersion ?? current.workingColorSpaceVersion,
-          dropFrame: input.document.dropFrame ?? current.dropFrame,
-          tracks: input.document.tracks ?? current.tracks,
-          trackFolders: input.document.trackFolders ?? current.trackFolders,
-          clips:
-            (input.document.clips as TimelineDocument["clips"]) ??
-            current.clips,
-          markers: input.document.markers ?? current.markers,
-          storyboardMaterializations: input.document.storyboardMaterializations ?? current.storyboardMaterializations,
-          transcript: input.document.transcript ?? current.transcript,
-          scriptEnabled: input.document.scriptEnabled ?? current.scriptEnabled,
-          tempo: input.document.tempo ?? current.tempo,
-          master: input.document.master ?? current.master,
-          music: input.document.music ?? current.music,
-          camera2d: input.document.camera2d === undefined ? current.camera2d : input.document.camera2d,
-          setup: input.document.setup ?? current.setup,
-          mediaTracks: input.document.mediaTracks ?? current.mediaTracks,
-          // Lineage is set when a sequence is retargeted; a save keeps it.
-          templateId: current.templateId,
-          // The authoring code and its scene hashes belong to the server. An
-          // editor save never carries them, and must not remove them.
-          source: current.source
-        };
-        fields.document = JSON.stringify(merged);
-        fields.schema_version = withApiRefusal(
-          () =>
-            acceptedSchemaVersion(
-              "timeline",
-              seq.schema_version,
-              input.schemaVersion,
-              ctx.clientProtocol == null
-            ),
-          isDocumentSaveRefusal
-        );
-        fields.last_writer_instance = writerOf(ctx.userId, input.editingInstance);
-
-        stripped = strippedDocumentPaths(
-          withoutRowSchemaVersion(input.rawDocument),
-          input.document
-        );
-        if (stripped.length > 0) {
-          log.warn("Timeline document fields dropped by the schema on save", {
-            timelineId: input.id,
-            strippedPaths: stripped
-          });
-        }
-      }
-
-      // The attach rule: refuse a file the writer may not read, before
-      // anything is written. Admissions wait for the stored save.
-      let toAdmit: string[] = [];
-      if (fields.document !== undefined) {
-        toAdmit = await checkAttach(
-          "timeline",
-          { id: seq.id, user_id: seq.user_id, before: seq.document },
-          ctx.userId,
-          fields.document
-        );
-      }
-
-      const updated = await TimelineSequence.updateFieldsIfUnchanged(
-        seq.id,
-        expectedUpdatedAt,
-        fields,
-        undefined,
-        input.document === undefined
-          ? undefined
-          : revisionToKeep("timeline", seq, {
-              writer: writerOf(ctx.userId, input.editingInstance),
-              base: input.baseUpdatedAt
-            })
+      const saved = await withDocumentRefusal(() =>
+        saveDocument({
+          kind: "timeline",
+          id: input.id,
+          userId: ctx.userId,
+          body: input,
+          rawDocument: input.rawDocument,
+          baseUpdatedAt: input.baseUpdatedAt,
+          mutationId: input.mutationId,
+          editingInstance: input.editingInstance,
+          schemaVersion: input.schemaVersion,
+          legacyClient: ctx.clientProtocol == null,
+          host: documentSaveHost
+        })
       );
-      if (!updated) {
-        // The row changed between load and write (or was deleted). Report a
-        // conflict rather than silently overwriting the concurrent change.
-        throwApiError(
-          ApiErrorCode.ALREADY_EXISTS,
-          "Timeline has been modified since last load"
-        );
+      const { stripped, replayed } = saved;
+      if (stripped.length > 0 && !replayed) {
+        log.warn("Timeline document fields dropped by the schema on save", {
+          timelineId: input.id,
+          strippedPaths: stripped
+        });
       }
-      if (fields.document !== undefined) {
-        await publishSave("timeline", updated, toAdmit);
-      }
-
-      if (input.document !== undefined) {
-        // Best-effort history: a snapshot that fails must never fail the save
-        // the user actually asked for (and the versions table may not exist on
-        // an older database).
-        try {
-          const now = Date.now();
-          const last = lastAutosaveVersionTime.get(input.id);
-          if (
-            last === undefined ||
-            now - last >= AUTOSAVE_VERSION_INTERVAL_MS
-          ) {
-            recordAutosaveVersion(input.id, now);
-            await TimelineSequenceVersion.snapshot(updated, {
-              saveType: "autosave"
-            });
-            await TimelineSequenceVersion.pruneAutosaves(
-              input.id,
-              MAX_AUTOSAVE_VERSIONS
-            );
-          }
-        } catch {
-          // non-fatal — the document write already succeeded
-        }
-      }
-
       // Reported, never refused: the write the user asked for already
       // happened, and refusing a document because one field is unknown would
       // lose far more than the field does.
-      return stripped.length > 0
-        ? { ...updated.toTimelineSequence(), stripped }
-        : updated.toTimelineSequence();
+      return {
+        ...saved.row.toTimelineSequence(),
+        ...(replayed && {
+          updatedAt: saved.revision.updatedAt,
+          schemaVersion: saved.revision.schemaVersion,
+          replayed
+        }),
+        ...(stripped.length > 0 && { stripped })
+      };
     }),
 
   delete: protectedProcedure
     .input(idInput)
     .output(okOutput)
     .mutation(async ({ ctx, input }) => {
-      // Ownership, the row, and its version rows are one operation on the
-      // model, shared with the sandbox's `delete_timeline` capability.
-      await loadOwned(ctx.userId, input.id);
-      await TimelineSequence.deleteOwned(ctx.userId, input.id);
-      lastAutosaveVersionTime.delete(input.id);
+      await withDocumentRefusal(() =>
+        removeDocument({ kind: "timeline", id: input.id, userId: ctx.userId })
+      );
       return { ok: true as const };
     }),
 

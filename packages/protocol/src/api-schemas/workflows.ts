@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isRecord } from "../predicates.js";
 import { exampleNeeds } from "../example-needs.js";
-import { documentSchemaVersion, editingInstanceId } from "./sync.js";
+import { documentMutationId, documentSchemaVersion, editingInstanceId } from "./sync.js";
 
 // ── WorkflowRunMode ──────────────────────────────────────────────────────────
 
@@ -400,7 +400,9 @@ export const updateInput = workflowBody.extend({
   /** See {@link editingInstanceId}. */
   editing_instance: editingInstanceId.optional(),
   /** The document schema version of `graph`, see `sync.ts`. */
-  schema_version: documentSchemaVersion.optional()
+  schema_version: documentSchemaVersion.optional(),
+  /** See {@link documentMutationId}. */
+  mutation_id: documentMutationId.optional()
 });
 export type UpdateInput = z.infer<typeof updateInput>;
 
@@ -454,7 +456,9 @@ export const autosaveInput = z.object({
   /** See {@link editingInstanceId}. */
   editing_instance: editingInstanceId.optional(),
   /** The document schema version of `graph`, see `sync.ts`. */
-  schema_version: documentSchemaVersion.optional()
+  schema_version: documentSchemaVersion.optional(),
+  /** See {@link documentMutationId}. */
+  mutation_id: documentMutationId.optional()
 });
 export type AutosaveInput = z.infer<typeof autosaveInput>;
 
@@ -471,7 +475,11 @@ export const autosaveOutput = z.object({
   message: z.string(),
   skipped: z.boolean(),
   updated_at: z.string().nullable(),
-  etag: z.string().nullable().optional()
+  etag: z.string().nullable().optional(),
+  project_id: z.string().optional(),
+  schema_version: documentSchemaVersion.optional(),
+  /** The save was committed before. Nothing was written again. */
+  replayed: z.boolean().optional()
 });
 export type AutosaveOutput = z.infer<typeof autosaveOutput>;
 

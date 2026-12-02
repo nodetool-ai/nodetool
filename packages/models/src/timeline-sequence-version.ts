@@ -128,6 +128,22 @@ export class TimelineSequenceVersion extends DBModel {
     return Number(rows[0]?.value ?? 0) + 1;
   }
 
+  /** When the newest autosave was made, or null when there is none. */
+  static async newestAutosaveAt(timelineId: string): Promise<string | null> {
+    const [row] = await getPortableDb()
+      .select({ created_at: timelineSequenceVersions.created_at })
+      .from(timelineSequenceVersions)
+      .where(
+        and(
+          eq(timelineSequenceVersions.timeline_id, timelineId),
+          eq(timelineSequenceVersions.save_type, "autosave")
+        )
+      )
+      .orderBy(desc(timelineSequenceVersions.version))
+      .limit(1);
+    return row?.created_at ?? null;
+  }
+
   /**
    * Snapshot a sequence as the next version.
    *

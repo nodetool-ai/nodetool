@@ -56,10 +56,15 @@ import {
   sketchVersionListItem,
   sketchVersionResponse
 } from "@nodetool-ai/protocol/api-schemas/sketch.js";
+import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
+import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
+import { sketchSaveContent } from "@nodetool-ai/document-services/refs";
+import { saveDocument } from "@nodetool-ai/document-services/save";
+import { documentSaveHost } from "../../lib/document-save-host.js";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
-import { throwApiError } from "../error-formatter.js";
+import { throwApiError, withDocumentRefusal } from "../error-formatter.js";
 import { isString } from "../../lib/wire-values.js";
 import {
   effectiveAccess,
@@ -103,7 +108,11 @@ const updateInput = z
     backgroundColor: z.string().optional(),
     document: imageDocumentData.optional(),
     thumbnailAssetId: z.string().nullable().optional(),
-    baseUpdatedAt: z.string().optional()
+    baseUpdatedAt: z.string().optional(),
+    /** See `editingInstanceId` in the protocol's sync.ts. */
+    editingInstance: sync.editingInstanceId.optional(),
+    /** See `documentMutationId` in the protocol's sync.ts. */
+    mutationId: sync.documentMutationId.optional()
   })
   .refine(
     (value) =>
@@ -142,7 +151,11 @@ const MAX_SUCCESSFUL_VERSIONS = 10;
 const MAX_FAILED_VERSIONS = 5;
 
 const okOutput = z.object({ ok: z.literal(true) });
-const DEFAULT_SKETCH_ACTIVE_TOOL = "brush";
+
+/** The stored row, and whether the save was committed before. */
+const updateOutput = imageDocumentResponse.extend({
+  replayed: z.literal(true).optional()
+});
 
 function toListItem(doc: ImageDocument) {
   return {
@@ -188,32 +201,6 @@ function toDocumentVersionListItem(
   };
 }
 
-// ── autosave snapshot cadence ───────────────────────────────────────────────
-
-/** A document write only snapshots when the last autosave is this old. */
-const AUTOSAVE_VERSION_INTERVAL_MS = 5 * 60 * 1000;
-/** Autosave snapshots kept per sketch; older ones are pruned. */
-const MAX_AUTOSAVE_VERSIONS = 20;
-
-const lastAutosaveVersionTime = new Map<string, number>();
-
-// Entries older than the interval can never suppress a snapshot again, so drop
-// them. Without this the map grows one permanent entry per sketch ever saved
-// (including deleted ones) for the lifetime of the process.
-function recordAutosaveVersion(id: string, now: number): void {
-  for (const [key, ts] of lastAutosaveVersionTime) {
-    if (now - ts >= AUTOSAVE_VERSION_INTERVAL_MS) {
-      lastAutosaveVersionTime.delete(key);
-    }
-  }
-  lastAutosaveVersionTime.set(id, now);
-}
-
-/** Test hook: forget the autosave cadence so a suite can drive it from zero. */
-export function __resetSketchAutosaveVersionState(): void {
-  lastAutosaveVersionTime.clear();
-}
-
 /**
  * Load a sketch the caller holds at least `minimum` on: reads take "viewer",
  * saves "editor", and delete stays with the owner. See lib/document-access.ts.
@@ -249,29 +236,6 @@ async function loadWithHistory(
     throwApiError(ApiErrorCode.NOT_FOUND, "Image document not found");
   }
   return doc;
-}
-
-/**
- * The content a sketch save stores, as the attach rule reads it: the document
- * with its thumbnail. Undefined when the save changes neither.
- */
-function sketchSaveContent(
-  doc: ImageDocument,
-  change: { document?: string; thumbnail_asset_id?: string | null }
-): unknown {
-  if (change.document === undefined && change.thumbnail_asset_id === undefined) {
-    return undefined;
-  }
-  const next = {
-    id: doc.id,
-    user_id: doc.user_id,
-    document: change.document ?? doc.document,
-    thumbnail_asset_id:
-      change.thumbnail_asset_id === undefined
-        ? doc.thumbnail_asset_id
-        : change.thumbnail_asset_id
-  };
-  return currentContent("sketch", next);
 }
 
 function findBinding(
@@ -416,169 +380,44 @@ export const sketchRouter = router({
     .input(createInput)
     .output(imageDocumentResponse)
     .mutation(async ({ ctx, input }) => {
-      const now = new Date().toISOString();
-      const initialLayerId = createTimeOrderedUuid();
-      const defaultSketch: ImageDocumentData["sketch"] = {
-        version: 3,
-        canvas: {
-          width: input.width,
-          height: input.height,
-          backgroundColor: input.backgroundColor
-        },
-        layers: [
-          {
-            id: initialLayerId,
-            name: "Layer 1",
-            type: "raster",
-            visible: true,
-            opacity: 1,
-            locked: false,
-            alphaLock: false,
-            blendMode: "normal",
-            data: null,
-            transform: { x: 0, y: 0 },
-            contentBounds: {
-              x: 0,
-              y: 0,
-              width: input.width,
-              height: input.height
-            },
-            effects: []
-          }
-        ],
-        activeLayerId: initialLayerId,
-        maskLayerId: null,
-        activeTool: DEFAULT_SKETCH_ACTIVE_TOOL,
-        viewport: {
-          zoom: 1,
-          pan: { x: 0, y: 0 }
-        },
-        history: [],
-        historyIndex: -1,
-        metadata: { createdAt: now, updatedAt: now }
-      };
-      const defaultDocData: ImageDocumentData = {
-        sketch: defaultSketch,
-        layerBindings: []
-      };
-
-      // A client-minted id makes create idempotent: a retry (or a second
-      // surface racing to create the same document) returns the existing row
-      // instead of duplicating it.
-      if (input.id) {
-        const existing = await ImageDocument.findById(input.id);
-        if (existing) {
-          if (existing.user_id !== ctx.userId) {
-            throwApiError(ApiErrorCode.NOT_FOUND, "Image document not found");
-          }
-          return existing.toResponse();
-        }
-      }
-
-      const fields: ConstructorParameters<typeof ImageDocument>[0] = {
-        user_id: ctx.userId,
-        project_id: input.projectId,
-        name: input.name,
-        width: input.width,
-        height: input.height,
-        background_color: input.backgroundColor,
-        document: JSON.stringify(input.document ?? defaultDocData),
-        created_at: now,
-        updated_at: now
-      };
-      // Set only when the client supplied one — the model defaults an id it
-      // does not already own as a property.
-      if (input.id) {
-        fields.id = input.id;
-      }
-      const doc = new ImageDocument(fields);
-      await doc.save();
+      const doc = await withDocumentRefusal(() =>
+        createDocument({ kind: "sketch", userId: ctx.userId, body: input })
+      );
       return doc.toResponse();
     }),
 
   update: protectedProcedure
     .input(updateInput)
-    .output(imageDocumentResponse)
+    .output(updateOutput)
     .mutation(async ({ ctx, input }) => {
-      const doc = await loadOwned(ctx.userId, input.id, "editor");
-
-      // CAS on this value so the conflict check and the write are atomic. When
-      // the client supplies baseUpdatedAt, honor it; otherwise fall back to the
-      // just-loaded updated_at so a concurrent write still can't be clobbered.
-      const expectedUpdatedAt = input.baseUpdatedAt ?? doc.updated_at;
-      if (input.baseUpdatedAt && doc.updated_at !== input.baseUpdatedAt) {
-        throwApiError(
-          ApiErrorCode.ALREADY_EXISTS,
-          "Document was modified since last read (optimistic concurrency conflict)"
-        );
-      }
-
-      const fields: Parameters<
-        typeof ImageDocument.updateFieldsIfUnchanged
-      >[2] = {};
-      if (input.name !== undefined) fields.name = input.name;
-      if (input.width !== undefined) fields.width = input.width;
-      if (input.height !== undefined) fields.height = input.height;
-      if (input.backgroundColor !== undefined)
-        fields.background_color = input.backgroundColor;
-      if (input.thumbnailAssetId !== undefined)
-        fields.thumbnail_asset_id = input.thumbnailAssetId;
-      if (input.document !== undefined)
-        fields.document = JSON.stringify(input.document);
-
-      const updated = await saveUnderAttachRule(
-        "sketch",
-        doc,
-        ctx.userId,
-        sketchSaveContent(doc, fields),
-        () => ImageDocument.updateFieldsIfUnchanged(doc.id, expectedUpdatedAt, fields)
+      const saved = await withDocumentRefusal(() =>
+        saveDocument({
+          kind: "sketch",
+          id: input.id,
+          userId: ctx.userId,
+          body: input,
+          baseUpdatedAt: input.baseUpdatedAt,
+          mutationId: input.mutationId,
+          editingInstance: input.editingInstance,
+          host: documentSaveHost
+        })
       );
-      if (!updated) {
-        // Row changed between load and write (or was deleted): report a
-        // conflict rather than overwriting the concurrent change.
-        throwApiError(
-          ApiErrorCode.ALREADY_EXISTS,
-          "Document was modified since last read (optimistic concurrency conflict)"
-        );
-      }
-
-      if (input.document !== undefined) {
-        // Best-effort history: a snapshot that fails must never fail the save
-        // the user actually asked for (and the versions table may not exist on
-        // an older database).
-        try {
-          const now = Date.now();
-          const last = lastAutosaveVersionTime.get(input.id);
-          if (
-            last === undefined ||
-            now - last >= AUTOSAVE_VERSION_INTERVAL_MS
-          ) {
-            recordAutosaveVersion(input.id, now);
-            await ImageDocumentVersion.snapshot(updated, {
-              saveType: "autosave"
-            });
-            await ImageDocumentVersion.pruneAutosaves(
-              input.id,
-              MAX_AUTOSAVE_VERSIONS
-            );
-          }
-        } catch {
-          // non-fatal — the document write already succeeded
-        }
-      }
-
-      return updated.toResponse();
+      return {
+        ...saved.row.toResponse(),
+        ...(saved.replayed && {
+          updatedAt: saved.revision.updatedAt,
+          replayed: saved.replayed
+        })
+      };
     }),
 
   delete: protectedProcedure
     .input(idInput)
     .output(okOutput)
     .mutation(async ({ ctx, input }) => {
-      // Ownership, the row, and its version rows are one operation on the
-      // model, shared with the sandbox's `delete_sketch` capability.
-      await loadOwned(ctx.userId, input.id);
-      await ImageDocument.deleteOwned(ctx.userId, input.id);
-      lastAutosaveVersionTime.delete(input.id);
+      await withDocumentRefusal(() =>
+        removeDocument({ kind: "sketch", id: input.id, userId: ctx.userId })
+      );
       return { ok: true as const };
     }),
 

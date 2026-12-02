@@ -21,6 +21,7 @@ import {
   etagWithoutFileState,
   type DocumentFileFields
 } from "./document-file-binding.js";
+import { DocumentMutations } from "./document-mutations.js";
 import type {
   DocumentFileLocation,
   DocumentFileSync
@@ -151,6 +152,7 @@ export class ImageDocument extends DBModel {
   override async delete(): Promise<void> {
     await imageDocumentFiles.deleting(this, async () => {
       await super.delete();
+      await DocumentMutations.removeDocument("sketch", this.id);
       return this;
     });
   }

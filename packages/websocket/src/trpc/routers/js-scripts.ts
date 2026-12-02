@@ -31,7 +31,6 @@ import {
   createJsScriptInput,
   createJsScriptVersionInput,
   deleteJsScriptVersionInput,
-  emptyJsScriptDocument,
   getJsScriptVersionInput,
   jsScriptListItem,
   jsScriptResponse,
@@ -43,10 +42,14 @@ import {
   restoreJsScriptVersionResponse,
   validateJsScriptDocument
 } from "@nodetool-ai/protocol/api-schemas/js-scripts.js";
+import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
+import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
+import { saveDocument } from "@nodetool-ai/document-services/save";
+import { documentSaveHost } from "../../lib/document-save-host.js";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
-import { throwApiError } from "../error-formatter.js";
+import { throwApiError, withDocumentRefusal } from "../error-formatter.js";
 import { isString } from "../../lib/wire-values.js";
 import {
   effectiveAccess,
@@ -77,9 +80,18 @@ const idInput = z.object({ id: z.string() });
 const updateInput = patchJsScriptInput.and(
   z.object({
     id: z.string(),
-    baseUpdatedAt: z.string().optional()
+    baseUpdatedAt: z.string().optional(),
+    /** See `editingInstanceId` in the protocol's sync.ts. */
+    editingInstance: sync.editingInstanceId.optional(),
+    /** See `documentMutationId` in the protocol's sync.ts. */
+    mutationId: sync.documentMutationId.optional()
   })
 );
+
+/** The stored row, and whether the save was committed before. */
+const updateOutput = jsScriptResponse.extend({
+  replayed: z.literal(true).optional()
+});
 
 const okOutput = z.object({ ok: z.literal(true) });
 
@@ -149,21 +161,6 @@ async function pinCurrentVersion(script: JsScript): Promise<number> {
     name: "Pinned for the node menu"
   });
   return created.version;
-}
-
-/** Refuse an invalid document as the caller's error, not a server fault. */
-function assertValidDocument(document: unknown): void {
-  const errors = validateJsScriptDocument(document).filter(
-    (issue) => issue.severity === "error"
-  );
-  if (errors.length > 0) {
-    throwApiError(
-      ApiErrorCode.INVALID_INPUT,
-      `invalid js script document: ${errors
-        .map((issue) => issue.message)
-        .join("; ")}`
-    );
-  }
 }
 
 /**
@@ -254,86 +251,44 @@ export const jsScriptsRouter = router({
     .input(createJsScriptInput)
     .output(jsScriptResponse)
     .mutation(async ({ ctx, input }) => {
-      // A client-minted id makes create idempotent: a retry returns the
-      // existing row instead of duplicating the document.
-      if (input.id) {
-        const existing = await JsScript.findById(input.id);
-        if (existing) {
-          if (existing.user_id !== ctx.userId) {
-            throwApiError(ApiErrorCode.NOT_FOUND, "JS script not found");
-          }
-          return jsScriptResponse.parse(existing.toResponse());
-        }
-      }
-      if (input.document !== undefined) {
-        assertValidDocument(input.document);
-      }
-      const fields: ConstructorParameters<typeof JsScript>[0] = {
-        user_id: ctx.userId,
-        project_id: input.projectId,
-        name: input.name,
-        document: JSON.stringify(input.document ?? emptyJsScriptDocument())
-      };
-      // Set only when the client supplied one — the model defaults an id it
-      // does not already own as a property.
-      if (input.id) {
-        fields.id = input.id;
-      }
-      const script = new JsScript(fields);
-      await script.save();
+      const script = await withDocumentRefusal(() =>
+        createDocument({ kind: "jsscript", userId: ctx.userId, body: input })
+      );
       return jsScriptResponse.parse(script.toResponse());
     }),
 
   update: protectedProcedure
     .input(updateInput)
-    .output(jsScriptResponse)
+    .output(updateOutput)
     .mutation(async ({ ctx, input }) => {
-      const script = await loadOwned(ctx.userId, input.id, "editor");
-
-      // CAS on this value so the conflict check and the write are atomic. When
-      // the client supplies baseUpdatedAt, honor it; otherwise fall back to the
-      // just-loaded updated_at so a concurrent write still can't be clobbered.
-      const expectedUpdatedAt = input.baseUpdatedAt ?? script.updated_at;
-      if (input.baseUpdatedAt && script.updated_at !== input.baseUpdatedAt) {
-        throwApiError(
-          ApiErrorCode.ALREADY_EXISTS,
-          "JS script was modified since last read (optimistic concurrency conflict)"
-        );
-      }
-
-      const fields: Parameters<typeof JsScript.updateFieldsIfUnchanged>[2] = {};
-      if (input.name !== undefined) fields.name = input.name;
-      if (input.document !== undefined) {
-        assertValidDocument(input.document);
-        fields.document = JSON.stringify(input.document);
-      }
-
-      // The loaded row's id: `input.id` may be a 12-character prefix, which
-      // the conditional write would never match.
-      const updated = await saveUnderAttachRule(
-        "jsscript",
-        script,
-        ctx.userId,
-        fields.document,
-        () => JsScript.updateFieldsIfUnchanged(script.id, expectedUpdatedAt, fields)
+      const saved = await withDocumentRefusal(() =>
+        saveDocument({
+          kind: "jsscript",
+          id: input.id,
+          userId: ctx.userId,
+          body: input,
+          baseUpdatedAt: input.baseUpdatedAt,
+          mutationId: input.mutationId,
+          editingInstance: input.editingInstance,
+          host: documentSaveHost
+        })
       );
-      if (!updated) {
-        throwApiError(
-          ApiErrorCode.ALREADY_EXISTS,
-          "JS script was modified since last read (optimistic concurrency conflict)"
-        );
-      }
-      return jsScriptResponse.parse(updated.toResponse());
+      return {
+        ...jsScriptResponse.parse(saved.row.toResponse()),
+        ...(saved.replayed && {
+          updatedAt: saved.revision.updatedAt,
+          replayed: saved.replayed
+        })
+      };
     }),
 
   delete: protectedProcedure
     .input(idInput)
     .output(okOutput)
     .mutation(async ({ ctx, input }) => {
-      // Ownership, the row, and its version rows are one operation on the
-      // model, shared with the sandbox's `delete_js_script` capability.
-      await loadOwned(ctx.userId, input.id);
-      await JsScript.deleteOwned(ctx.userId, input.id);
+      await withDocumentRefusal(() =>
+        removeDocument({ kind: "jsscript", id: input.id, userId: ctx.userId })
+      );
       return { ok: true as const };
     }),
 

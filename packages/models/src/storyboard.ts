@@ -17,6 +17,7 @@ import {
   etagWithoutFileState,
   type DocumentFileFields
 } from "./document-file-binding.js";
+import { DocumentMutations } from "./document-mutations.js";
 import type {
   DocumentFileLocation,
   DocumentFileSync
@@ -172,6 +173,7 @@ export class Storyboard extends DBModel {
   override async delete(): Promise<void> {
     await storyboardFiles.deleting(this, async () => {
       await super.delete();
+      await DocumentMutations.removeDocument("storyboard", this.id);
       return this;
     });
   }

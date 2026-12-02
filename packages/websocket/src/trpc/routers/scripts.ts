@@ -13,27 +13,25 @@
  */
 
 import { z } from "zod";
-import {
-  Project,
-  Script,
-  countScriptLines,
-  emptyScriptDocument
-} from "@nodetool-ai/models";
+import { Script, countScriptLines } from "@nodetool-ai/models";
 import {
   createScriptInput,
   patchScriptInput,
   scriptListItem,
   scriptResponse
 } from "@nodetool-ai/protocol/api-schemas/scripts.js";
+import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
+import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
+import { saveDocument } from "@nodetool-ai/document-services/save";
+import { documentSaveHost } from "../../lib/document-save-host.js";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
-import { throwApiError } from "../error-formatter.js";
+import { throwApiError, withDocumentRefusal } from "../error-formatter.js";
 import {
   hasDocumentRole,
   type DocumentRole
 } from "../../lib/document-access.js";
-import { saveUnderAttachRule } from "../../lib/document-refs.js";
 
 const listInput = z.object({
   projectId: z.string().optional(),
@@ -46,9 +44,18 @@ const idInput = z.object({ id: z.string() });
 const updateInput = patchScriptInput.and(
   z.object({
     id: z.string(),
-    baseUpdatedAt: z.string().optional()
+    baseUpdatedAt: z.string().optional(),
+    /** See `editingInstanceId` in the protocol's sync.ts. */
+    editingInstance: sync.editingInstanceId.optional(),
+    /** See `documentMutationId` in the protocol's sync.ts. */
+    mutationId: sync.documentMutationId.optional()
   })
 );
+
+/** The stored row, and whether the save was committed before. */
+const updateOutput = scriptResponse.extend({
+  replayed: z.literal(true).optional()
+});
 
 const okOutput = z.object({ ok: z.literal(true) });
 
@@ -111,81 +118,44 @@ export const scriptsRouter = router({
     .input(createScriptInput)
     .output(scriptResponse)
     .mutation(async ({ ctx, input }) => {
-      const personal = await Project.migrateToPersonal(ctx.userId);
-      const projectId =
-        !input.projectId || input.projectId === "default"
-          ? personal.project.id
-          : input.projectId;
-      if (projectId !== personal.project.id) {
-        const project = await Project.findOwned(ctx.userId, projectId);
-        if (!project)
-          throwApiError(ApiErrorCode.NOT_FOUND, "Project not found");
-      }
-      if (input.id) {
-        const existing = await Script.findById(input.id);
-        if (existing) {
-          if (existing.user_id !== ctx.userId) {
-            throwApiError(ApiErrorCode.NOT_FOUND, "Script not found");
-          }
-          return scriptResponse.parse(existing.toResponse());
-        }
-      }
-      const script = new Script({
-        id: input.id,
-        user_id: ctx.userId,
-        project_id: projectId,
-        name: input.name,
-        document: JSON.stringify(input.document ?? emptyScriptDocument())
-      });
-      await script.save();
+      const script = await withDocumentRefusal(() =>
+        createDocument({ kind: "script", userId: ctx.userId, body: input })
+      );
       return scriptResponse.parse(script.toResponse());
     }),
 
   update: protectedProcedure
     .input(updateInput)
-    .output(scriptResponse)
+    .output(updateOutput)
     .mutation(async ({ ctx, input }) => {
-      const script = await loadOwned(ctx.userId, input.id, "editor");
-
-      // CAS on updated_at so the conflict check and the write are atomic.
-      const expectedUpdatedAt = input.baseUpdatedAt ?? script.updated_at;
-      if (input.baseUpdatedAt && script.updated_at !== input.baseUpdatedAt) {
-        throwApiError(
-          ApiErrorCode.ALREADY_EXISTS,
-          "Script was modified since last read (optimistic concurrency conflict)"
-        );
-      }
-
-      const fields: Parameters<typeof Script.updateFieldsIfUnchanged>[2] = {};
-      if (input.name !== undefined) fields.name = input.name;
-      if (input.document !== undefined)
-        fields.document = JSON.stringify(input.document);
-      if (input.timelineId !== undefined) fields.timeline_id = input.timelineId;
-      if (input.storyboardId !== undefined)
-        fields.storyboard_id = input.storyboardId;
-
-      const updated = await saveUnderAttachRule(
-        "script",
-        script,
-        ctx.userId,
-        fields.document,
-        () => Script.updateFieldsIfUnchanged(input.id, expectedUpdatedAt, fields)
+      const saved = await withDocumentRefusal(() =>
+        saveDocument({
+          kind: "script",
+          id: input.id,
+          userId: ctx.userId,
+          body: input,
+          baseUpdatedAt: input.baseUpdatedAt,
+          mutationId: input.mutationId,
+          editingInstance: input.editingInstance,
+          host: documentSaveHost
+        })
       );
-      if (!updated) {
-        throwApiError(
-          ApiErrorCode.ALREADY_EXISTS,
-          "Script was modified since last read (optimistic concurrency conflict)"
-        );
-      }
-      return scriptResponse.parse(updated.toResponse());
+      return {
+        ...scriptResponse.parse(saved.row.toResponse()),
+        ...(saved.replayed && {
+          updatedAt: saved.revision.updatedAt,
+          replayed: saved.replayed
+        })
+      };
     }),
 
   delete: protectedProcedure
     .input(idInput)
     .output(okOutput)
     .mutation(async ({ ctx, input }) => {
-      await loadOwned(ctx.userId, input.id);
-      await Script.deleteOwned(ctx.userId, input.id);
+      await withDocumentRefusal(() =>
+        removeDocument({ kind: "script", id: input.id, userId: ctx.userId })
+      );
       return { ok: true as const };
     })
 });

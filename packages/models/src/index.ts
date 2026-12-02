@@ -14,7 +14,10 @@ export {
   initMigratedDb,
   getPortableDb,
   inTransaction,
+  withHeldEffects,
+  withSavepoint,
   withTransaction,
+  type HeldNotification,
   getDb,
   getDatabase,
   getDbType,
@@ -157,7 +160,7 @@ export type {
   TableErasureReport
 } from "./personal-data.js";
 
-export { Workflow, setWorkflowFileSync } from "./workflow.js";
+export { Workflow, setWorkflowFileSync, workflowFileLeftBy } from "./workflow.js";
 export { DocumentFileMoveError } from "./document-file-sync.js";
 export type {
   DocumentFileLocation,
@@ -167,7 +170,8 @@ export type {
 export type {
   AccessLevel,
   WorkflowGraph,
-  WorkflowSummary
+  WorkflowSummary,
+  WorkflowUpdateFields
 } from "./workflow.js";
 
 export { WorkflowVersion } from "./workflow-version.js";
@@ -198,6 +202,16 @@ export {
   type DocumentRefSetFiles,
   type DocumentRefSetRow
 } from "./document-refs.js";
+export {
+  DocumentMutations,
+  DOCUMENT_MUTATION_LIMIT,
+  DOCUMENT_MUTATION_MAX_AGE_MS,
+  type DocumentMutationResult
+} from "./document-mutations.js";
+export {
+  lockDocumentRow,
+  syncCommittedDocumentFile
+} from "./committed-document.js";
 export {
   getUserSharing,
   listPublicWorkflows,

@@ -125,6 +125,22 @@ export class ImageDocumentVersion extends DBModel {
     return Number(rows[0]?.value ?? 0) + 1;
   }
 
+  /** When the newest autosave was made, or null when there is none. */
+  static async newestAutosaveAt(imageDocumentId: string): Promise<string | null> {
+    const [row] = await getPortableDb()
+      .select({ created_at: imageDocumentVersions.created_at })
+      .from(imageDocumentVersions)
+      .where(
+        and(
+          eq(imageDocumentVersions.image_document_id, imageDocumentId),
+          eq(imageDocumentVersions.save_type, "autosave")
+        )
+      )
+      .orderBy(desc(imageDocumentVersions.version))
+      .limit(1);
+    return row?.created_at ?? null;
+  }
+
   /**
    * Snapshot a sketch as the next version.
    *

@@ -1,0 +1,326 @@
+/**
+ * The one way a document is saved, created and removed, for every kind a
+ * router saves today. A save has three phases:
+ *
+ * 1. Prepare, outside the transaction: load, authorize, look for a committed
+ *    save with this mutation id, compare the base, and run the rules that
+ *    read other rows.
+ * 2. Commit, in one transaction: the lookup again, the compare-and-set with
+ *    the revision it keeps, the file admissions, the snapshot and the record
+ *    of the mutation. On SQLite the transaction awaits only database calls.
+ * 3. After the commit: the project file, the reference set, the notification
+ *    and the pruning. Each works from the row stored now and can be repeated,
+ *    so a second delivery of a save whose process died here repairs it.
+ *
+ * A save with a mutation id that was committed before writes nothing. It
+ * answers with the stored result and runs phase 3 again.
+ */
+
+import {
+  DocumentMutations,
+  DocumentRefs,
+  ModelChangeEvent,
+  ModelObserver,
+  lockDocumentRow,
+  syncCommittedDocumentFile,
+  withHeldEffects,
+  withSavepoint,
+  type DocumentFileLocation,
+  type DocumentMutationResult,
+  type ModelChangeMeta
+} from "@nodetool-ai/models";
+import type { RefDocumentKind } from "@nodetool-ai/protocol";
+import { ApiErrorCode } from "@nodetool-ai/protocol/api-schemas/api-error-code.js";
+import { documentMutationId } from "@nodetool-ai/protocol/api-schemas/sync.js";
+import {
+  DOCUMENT_KINDS,
+  notFound,
+  type DocumentKind,
+  type DocumentRows,
+  type SaveDocumentRequest,
+  type SnapshotRows
+} from "./document-kinds.js";
+import { checkAttach, currentContent, publishSave } from "./refs.js";
+import { DocumentSaveRefusal } from "./save-rules.js";
+
+export type {
+  DocumentRows,
+  SaveBodies,
+  SaveDocumentRequest,
+  SaveHost,
+  SketchSaveBody,
+  WorkflowSaveBody
+} from "./document-kinds.js";
+
+export interface DocumentRevision {
+  updatedAt: string;
+  /** 0 for a kind that records no schema version. */
+  schemaVersion: number;
+}
+
+/**
+ * The answer to a save. On `replayed` a client adopts the revision and not
+ * the body. The row is the one stored now and can hold a later edit of
+ * another writer, while the revision is the one this save wrote. With the
+ * newer revision the client would save its next edit over that other edit.
+ */
+export interface SaveDocumentResult<K extends RefDocumentKind> {
+  /** The revision this save wrote. */
+  revision: DocumentRevision;
+  /** Input paths the save dropped. */
+  stripped: string[];
+  /** The project the document is in. */
+  projectId: string;
+  /** The save was committed before, and this call wrote nothing. */
+  replayed: boolean;
+  /** The row this save wrote, or on a replay the row stored now. */
+  row: DocumentRows[K];
+  /** The snapshot this save made, if any. */
+  snapshot: SnapshotRows[K] | null;
+}
+
+function conflict<K extends RefDocumentKind>(
+  kind: DocumentKind<K>,
+  currentUpdatedAt: string
+): DocumentSaveRefusal {
+  return new DocumentSaveRefusal(
+    ApiErrorCode.ALREADY_EXISTS,
+    kind.conflictMessage,
+    409,
+    currentUpdatedAt
+  );
+}
+
+type Committed<K extends RefDocumentKind> =
+  | { outcome: "written"; row: DocumentRows[K]; snapshot: SnapshotRows[K] | null }
+  | { outcome: "replayed"; stored: DocumentMutationResult }
+  | { outcome: "lost"; currentUpdatedAt: string | null };
+
+/** Save a document. Throws {@link DocumentSaveRefusal} when it is refused. */
+export async function saveDocument<K extends RefDocumentKind>(
+  request: SaveDocumentRequest<K>
+): Promise<SaveDocumentResult<K>> {
+  const kind = DOCUMENT_KINDS[request.kind] as DocumentKind<K>;
+  const { mutationId, userId } = request;
+  if (mutationId !== undefined && !documentMutationId.safeParse(mutationId).success) {
+    throw new DocumentSaveRefusal(
+      ApiErrorCode.INVALID_INPUT,
+      "A mutation id is 32 lowercase hex characters",
+      400
+    );
+  }
+
+  // The row is loaded before the lookup. A row that already holds this save
+  // then always comes with its record.
+  const row = await kind.load(request.id);
+  if (!row || !(await kind.mayEdit(row, userId))) throw notFound(kind);
+  const id = row.id;
+  const before =
+    mutationId === undefined
+      ? null
+      : await DocumentMutations.find(request.kind, id, mutationId);
+  if (before) return replay(kind, request, id, before);
+  // A workflow save answers the other refusals first, as it always has. The
+  // write compares the base of every kind.
+  if (
+    request.kind !== "workflow" &&
+    request.baseUpdatedAt !== undefined &&
+    request.baseUpdatedAt !== row.updated_at
+  ) {
+    throw conflict(kind, row.updated_at);
+  }
+  const plan = await kind.prepare(row, request);
+  const toAdmit =
+    plan.content === undefined
+      ? []
+      : await checkAttach(
+          request.kind,
+          { id, user_id: row.user_id, before: currentContent(request.kind, row) },
+          userId,
+          plan.content
+        );
+
+  const { result, held } = await withHeldEffects(async (): Promise<Committed<K>> => {
+    await lockDocumentRow(request.kind, id);
+    if (mutationId !== undefined) {
+      const stored = await DocumentMutations.find(request.kind, id, mutationId);
+      if (stored) return { outcome: "replayed", stored };
+    }
+    const written = await plan.write(request.baseUpdatedAt ?? row.updated_at);
+    if (!written) {
+      const now = await loadExactly(kind, id);
+      return { outcome: "lost", currentUpdatedAt: now?.updated_at ?? null };
+    }
+    if (toAdmit.length > 0) await DocumentRefs.admit(request.kind, id, toAdmit);
+    let snapshot: SnapshotRows[K] | null = null;
+    const makeSnapshot = plan.snapshot;
+    if (makeSnapshot) {
+      try {
+        snapshot = await withSavepoint(() => makeSnapshot(written));
+      } catch {
+        // History is best effort. It never fails the save the user asked for.
+      }
+    }
+    if (mutationId !== undefined) {
+      await DocumentMutations.record(request.kind, id, mutationId, {
+        ...revisionOf(kind, written),
+        stripped: plan.stripped
+      });
+    }
+    return { outcome: "written", row: written, snapshot };
+  });
+
+  if (result.outcome === "replayed") return replay(kind, request, id, result.stored);
+  if (result.outcome === "lost") {
+    throw result.currentUpdatedAt === null
+      ? notFound(kind)
+      : conflict(kind, result.currentUpdatedAt);
+  }
+  await afterCommit(kind, request, id, {
+    updatedAt: result.row.updated_at,
+    written: result.row,
+    previousFile: plan.previousFile ?? null,
+    publish: plan.content !== undefined,
+    prune: result.snapshot !== null
+  });
+  for (const { instance, event, meta } of held) {
+    // The document's own notification was sent after the commit.
+    if (instance !== result.row) ModelObserver.notify(instance, event, meta);
+  }
+  return {
+    revision: revisionOf(kind, result.row),
+    stripped: plan.stripped,
+    projectId: result.row.project_id,
+    replayed: false,
+    row: result.row,
+    snapshot: result.snapshot
+  };
+}
+
+function revisionOf<K extends RefDocumentKind>(
+  kind: DocumentKind<K>,
+  row: DocumentRows[K]
+): DocumentRevision {
+  return {
+    updatedAt: row.updated_at,
+    schemaVersion: kind.schemaVersion?.(row) ?? 0
+  };
+}
+
+/** The row with exactly this id. A model's lookup also answers a short id. */
+async function loadExactly<K extends RefDocumentKind>(
+  kind: DocumentKind<K>,
+  id: string
+): Promise<DocumentRows[K] | null> {
+  const row = await kind.load(id);
+  return row?.id === id ? row : null;
+}
+
+async function replay<K extends RefDocumentKind>(
+  kind: DocumentKind<K>,
+  request: SaveDocumentRequest<K>,
+  id: string,
+  stored: DocumentMutationResult
+): Promise<SaveDocumentResult<K>> {
+  await afterCommit(kind, request, id, {
+    updatedAt: stored.updatedAt,
+    written: null,
+    previousFile: null,
+    publish: true,
+    prune: true
+  });
+  const row = await loadExactly(kind, id);
+  if (!row) throw notFound(kind);
+  return {
+    revision: { updatedAt: stored.updatedAt, schemaVersion: stored.schemaVersion },
+    stripped: stored.stripped,
+    projectId: row.project_id,
+    replayed: true,
+    row,
+    snapshot: null
+  };
+}
+
+interface AfterCommit<K extends RefDocumentKind> {
+  /** The revision the save wrote. */
+  updatedAt: string;
+  /** The row the save wrote, null on a replay. */
+  written: DocumentRows[K] | null;
+  previousFile: DocumentFileLocation | null;
+  /** Whether the save stored content. */
+  publish: boolean;
+  /** Whether a snapshot may be past the limit. */
+  prune: boolean;
+}
+
+/** Phase 3. Each step works from the row stored now, and none throws. */
+async function afterCommit<K extends RefDocumentKind>(
+  kind: DocumentKind<K>,
+  request: SaveDocumentRequest<K>,
+  id: string,
+  save: AfterCommit<K>
+): Promise<void> {
+  const attempt = async (step: string, run: () => unknown): Promise<void> => {
+    try {
+      await run();
+    } catch (error) {
+      request.host?.afterCommitFailed?.(step, id, error);
+    }
+  };
+  await attempt("file", () =>
+    syncCommittedDocumentFile(request.kind, id, save.previousFile)
+  );
+  let stored: DocumentRows[K] | null = null;
+  try {
+    stored = await loadExactly(kind, id);
+  } catch (error) {
+    request.host?.afterCommitFailed?.("stored row", id, error);
+    // The save is announced from the row it wrote.
+    if (save.written) {
+      ModelObserver.notify(
+        save.written,
+        ModelChangeEvent.UPDATED,
+        changeMeta(kind, request, save.written)
+      );
+    }
+  }
+  if (stored) {
+    const current = stored.updated_at === save.updatedAt;
+    const row = current && save.written ? save.written : stored;
+    if (save.publish) {
+      await attempt("reference set", () => publishSave(request.kind, row, []));
+    }
+    // A save that a later one has passed is silent. The later one announces
+    // its own revision.
+    if (current) {
+      ModelObserver.notify(row, ModelChangeEvent.UPDATED, changeMeta(kind, request, row));
+    }
+    if (request.kind === "workflow") {
+      const saved = row as DocumentRows["workflow"];
+      await attempt("workflow saved", () => request.host?.workflowSaved?.(saved));
+    }
+  }
+  if (save.prune) {
+    await attempt("prune snapshots", () => kind.pruneSnapshots?.(id, request));
+  }
+  if (request.mutationId !== undefined) {
+    await attempt("prune mutations", () => DocumentMutations.prune(request.kind, id));
+  }
+}
+
+function changeMeta<K extends RefDocumentKind>(
+  kind: DocumentKind<K>,
+  request: SaveDocumentRequest<K>,
+  row: DocumentRows[K]
+): ModelChangeMeta | undefined {
+  const schemaVersion = kind.schemaVersion?.(row);
+  if (request.editingInstance === undefined && schemaVersion === undefined) {
+    return undefined;
+  }
+  return {
+    ...(request.editingInstance !== undefined && {
+      writerInstance: request.editingInstance
+    }),
+    ...(schemaVersion !== undefined && { schemaVersion })
+  };
+}

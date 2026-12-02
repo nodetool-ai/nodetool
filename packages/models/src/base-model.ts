@@ -15,7 +15,8 @@ import { isShortResourceId } from "@nodetool-ai/protocol";
 import {
   allowLegacyProjectWritesForTests,
   getPortableDb,
-  getDatabase
+  getDatabase,
+  heldNotifications
 } from "./db.js";
 import { projects } from "./schema/projects.js";
 import type { PgTable } from "drizzle-orm/pg-core";
@@ -48,6 +49,15 @@ export interface ModelChangeMeta {
    * cannot look the grants up afterwards.
    */
   sharedWith?: readonly string[];
+  /**
+   * The editing instance that made this write, without its user. Absent for
+   * a write no editor made. A change feed must take it from here: the row
+   * keeps the instance of its last content write, so after a rename it names
+   * another one.
+   */
+  writerInstance?: string;
+  /** The schema version the written document has, when its kind has one. */
+  schemaVersion?: number;
 }
 
 export type ModelObserverCallback = (
@@ -82,6 +92,11 @@ export class ModelObserver {
     event: ModelChangeEvent,
     meta?: ModelChangeMeta
   ): void {
+    const held = heldNotifications();
+    if (held) {
+      held.push({ instance, event, meta });
+      return;
+    }
     const className = instance.constructor.name;
 
     for (const cb of ModelObserver.observers.get(className) ?? []) {

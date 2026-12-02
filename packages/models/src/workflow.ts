@@ -14,9 +14,14 @@ import {
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
-import { allowLegacyProjectWritesForTests, getPortableDb } from "./db.js";
+import {
+  allowLegacyProjectWritesForTests,
+  getPortableDb,
+  heldNotifications
+} from "./db.js";
 import { projects } from "./schema/projects.js";
 import { eraseRunTraceParentForModelDeletion } from "./run-trace.js";
+import { DocumentMutations } from "./document-mutations.js";
 import { workflows } from "./schema/workflows.js";
 import { workflowVersions } from "./schema/workflow-versions.js";
 import { saveKeepingRevision, type KeepRevision } from "./kept-revision.js";
@@ -110,6 +115,26 @@ export function setWorkflowFileSync(
   workflowFileSync = sync;
 }
 
+/**
+ * The file a workflow leaves behind when a save moves it to `projectId`, or
+ * null when it stays or has no file. Throws `DocumentFileMoveError` when the
+ * file holds an edit that the move would lose. Call it before the write.
+ */
+export async function workflowFileLeftBy(
+  id: string,
+  projectId: string | undefined
+): Promise<DocumentFileLocation | null> {
+  if (!workflowFileSync || projectId === undefined) return null;
+  const [before] = await getPortableDb()
+    .select()
+    .from(workflows)
+    .where(eq(workflows.id, id))
+    .limit(1);
+  if (!before?.file_path || before.project_id === projectId) return null;
+  await assertDocumentFileMayLeave(workflowFileSync, new Workflow(before));
+  return { project_id: before.project_id, file_path: before.file_path };
+}
+
 export class Workflow extends DBModel {
   static override table = workflows;
 
@@ -158,6 +183,7 @@ export class Workflow extends DBModel {
     await eraseRunTraceParentForModelDeletion({ kind: "workflow", id: this.id });
     await deleteWithFile(workflowFileSync, this, async () => {
       await super.delete();
+      await DocumentMutations.removeDocument("workflow", this.id);
       return this;
     });
     await eraseRunTraceParentForModelDeletion({ kind: "workflow", id: this.id });
@@ -218,8 +244,13 @@ export class Workflow extends DBModel {
     await this.syncFile(null);
   }
 
-  private async syncFile(previous: DocumentFileLocation | null): Promise<void> {
-    await workflowFileSync?.saved(this, previous);
+  /**
+   * Write the file of this row, which a caller just wrote without `save()`.
+   * `previous` is the file the row had in the project it left, if it moved.
+   */
+  async syncFile(previous: DocumentFileLocation | null = null): Promise<void> {
+    // The caller of `withHeldEffects` syncs the file after its commit.
+    if (!heldNotifications()) await workflowFileSync?.saved(this, previous);
     this.rememberFileProject();
   }
 
@@ -430,18 +461,11 @@ export class Workflow extends DBModel {
     // A change of project leaves the file in the folder the workflow was in.
     // The row is read first so the file can be taken along, and so that a
     // file edit that would be lost with the file refuses the move.
-    let previous: DocumentFileLocation | null = null;
-    if (workflowFileSync && fields.project_id !== undefined) {
-      const [before] = await db
-        .select()
-        .from(workflows)
-        .where(eq(workflows.id, id))
-        .limit(1);
-      if (before?.file_path && before.project_id !== fields.project_id) {
-        await assertDocumentFileMayLeave(workflowFileSync, new Workflow(before));
-        previous = { project_id: before.project_id, file_path: before.file_path };
-      }
-    }
+    // A caller of `withHeldEffects` asks before its transaction, which must
+    // not wait on a file.
+    const previous = heldNotifications()
+      ? null
+      : await workflowFileLeftBy(id, fields.project_id);
     const unchanged = and(
       eq(workflows.id, id),
       eq(workflows.updated_at, expectedUpdatedAt)

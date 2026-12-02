@@ -87,6 +87,8 @@ export const storyboardFileAdapter: DocumentFileAdapter<
 
   exists: (id) => Storyboard.existsExactly(id),
 
+  load: (id) => Storyboard.get<Storyboard>(id),
+
   // Storyboards keep no versions.
   snapshot: async () => undefined,
 

@@ -25,6 +25,9 @@ import {
   WorkflowVersion,
   initTestDb,
   setWorkflowFileSync,
+  syncCommittedDocumentFile,
+  withHeldEffects,
+  workflowFileLeftBy,
   type ModelChangeMeta
 } from "@nodetool-ai/models";
 import type { NodeRegistry } from "@nodetool-ai/node-sdk";
@@ -497,6 +500,67 @@ describe.each(["local", "storage"] as const)("workflow files (%s folder)", (kind
       await loaded.save();
       expect(await fileNames(kind, OTHER_PROJECT)).toEqual([]);
       expect(await fileNames(kind, PROJECT)).toEqual(["Fox.workflow.json"]);
+    });
+
+    /**
+     * Commit a save of `fields` as `saveDocument` does, and return the work
+     * that is left for after its commit.
+     */
+    async function commitOnly(
+      id: string,
+      fields: Parameters<typeof Workflow.updateFieldsIfUnchanged>[2]
+    ): Promise<() => Promise<void>> {
+      const previous = await workflowFileLeftBy(id, fields.project_id);
+      const { updated_at, file_hash } = await reload(id);
+      await withHeldEffects(() => Workflow.updateFieldsIfUnchanged(id, updated_at, fields));
+      return () =>
+        syncCommittedDocumentFile("workflow", id, previous && { ...previous, file_hash });
+    }
+
+    it.each([
+      ["in order", [0, 1]],
+      ["in reverse order", [1, 0]]
+    ])("keeps the file of a workflow that moved away and back, synced %s", async (_order, order) => {
+      const workflow = await makeWorkflow("Fox");
+      const before = await textOf(kind, pathOf("Fox"));
+      const remove = vi.spyOn(folder(kind), "delete");
+      const syncs = [
+        await commitOnly(workflow.id, { project_id: OTHER_PROJECT }),
+        await commitOnly(workflow.id, { project_id: PROJECT })
+      ];
+
+      for (const index of order) await syncs[index]!();
+
+      expect(remove).not.toHaveBeenCalled();
+      expect(await fileNames(kind, PROJECT)).toEqual(["Fox.workflow.json"]);
+      expect(await fileNames(kind, OTHER_PROJECT)).toEqual([]);
+      expect(await textOf(kind, pathOf("Fox"))).toBe(before);
+      expect(await reload(workflow.id)).toMatchObject({
+        project_id: PROJECT,
+        file_path: pathOf("Fox"),
+        file_hash: sha256(before)
+      });
+    });
+
+    it("keeps the file a later save wrote in the new project when the move syncs late", async () => {
+      const workflow = await makeWorkflow("Fox");
+      const moved = await commitOnly(workflow.id, { project_id: OTHER_PROJECT });
+      const edited = await commitOnly(workflow.id, { description: "edited there" });
+      await edited();
+      const there = folder(kind, OTHER_PROJECT);
+      const text = await there.readText(pathOf("Fox"));
+      expect(text).toContain("edited there");
+      const remove = vi.spyOn(there, "delete");
+
+      await moved();
+
+      expect(remove).not.toHaveBeenCalled();
+      expect(await fileNames(kind, OTHER_PROJECT)).toEqual(["Fox.workflow.json"]);
+      expect(await there.readText(pathOf("Fox"))).toBe(text);
+      expect((await reload(workflow.id)).file_path).toBe(pathOf("Fox"));
+      // The file in the project it left is gone, and it held no edit.
+      expect(await fileNames(kind, PROJECT)).toEqual([]);
+      expect(await WorkflowVersion.listForWorkflow(workflow.id)).toHaveLength(0);
     });
 
     it("keeps a file edit NodeTool has not seen when the workflow changes project", async () => {
