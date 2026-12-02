@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/sandbox-qr",
-  "version": "0.8.19",
+  "version": "0.8.20",
   "description": "Encode QR codes as a matrix or SVG inside the NodeTool sandbox, from uqr",
   "license": "MIT",
   "dependencies": {
