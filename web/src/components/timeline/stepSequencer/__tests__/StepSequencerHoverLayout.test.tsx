@@ -4,15 +4,9 @@
  */
 
 import React from "react";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 
-import { DEFAULT_MIDI_INSTRUMENT, makeTrack, normalizePattern } from "@nodetool-ai/timeline";
-import type { StepPattern, StepRow, TimelineClip } from "@nodetool-ai/timeline";
-
-import mockTheme from "../../../../__mocks__/themeMock";
-import { TimelineProvider, createTimelineInstance, type TimelineInstance } from "../../../../stores/timeline/TimelineInstance";
-import { PianoRollPanel } from "../../pianoRoll/PianoRollPanel";
+import { setup } from "../../../../test-utils/stepSequencerHarness";
 
 jest.mock("../../preview/audition", () => ({
   playAuditionNote: jest.fn(() => Promise.resolve()),
@@ -22,44 +16,6 @@ jest.mock("../../preview/audition", () => ({
 jest.mock("../../../../hooks/timeline/useTimelineAgentBridge", () => ({
   createBrowserStepPatternLibrary: () => ({ list: async () => [], save: async () => ({ id: "u1" }) })
 }));
-
-const CLIP_ID = "clip-pattern";
-
-function seed(instance: TimelineInstance, rows: Array<Partial<StepRow> & Pick<StepRow, "id" | "assignment">>, extra: Partial<StepPattern> = {}): void {
-  const track = makeTrack({ type: "midi", name: "Drums", instrument: DEFAULT_MIDI_INSTRUMENT });
-  const clip: TimelineClip = {
-    id: CLIP_ID,
-    trackId: track.id,
-    name: "Beat",
-    startMs: 0,
-    durationMs: 2000,
-    inPointMs: 0,
-    mediaType: "midi",
-    sourceType: "imported",
-    status: "generated",
-    locked: false,
-    versions: [],
-    pattern: normalizePattern({ lengthSteps: 16, rows: rows as StepRow[], ...extra })
-  };
-  act(() => {
-    instance.doc.setState({ tracks: [track], clips: [clip] });
-    instance.ui.getState().openPianoRoll(CLIP_ID);
-  });
-}
-
-function setup(rows = [{ id: "kick", assignment: { type: "note" as const, pitch: 36 } }], extra: Partial<StepPattern> = {}): TimelineInstance {
-  const instance = createTimelineInstance();
-  render(
-    <ThemeProvider theme={mockTheme}>
-      <TimelineProvider instance={instance}>
-        <PianoRollPanel />
-      </TimelineProvider>
-    </ThemeProvider>
-  );
-  seed(instance, rows, extra);
-  return instance;
-}
-
 
 /** The hover buttons sit in a box that holds none of the header's right-end controls. */
 function expectContained(inline: HTMLElement, rightEnd: HTMLElement): void {
