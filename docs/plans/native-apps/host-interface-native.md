@@ -1330,7 +1330,7 @@ public:
   virtual MediaStore& media() = 0;
   virtual Rows& rows() = 0;
   virtual Documents& documents() = 0;
-  virtual const Grants& grants() const noexcept = 0;
+  virtual Grants grants() const noexcept = 0;
   // Updates session scope without tearing down the Host (section 7.7).
   virtual void setProject(std::string projectId) = 0;
   virtual void grantMediaRoot(std::filesystem::path root) = 0;

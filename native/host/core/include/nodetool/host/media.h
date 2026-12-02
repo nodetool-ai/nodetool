@@ -10,7 +10,19 @@
 
 namespace nodetool::host {
 
-struct OpenFile;
+// Immutable values passed between caller and store.
+struct MediaRef {
+    enum class Kind : std::uint8_t { Asset, File, Package };
+    Kind kind = Kind::Asset;
+    std::string id;
+};
+enum class MediaVariant : std::uint8_t { Original, Proxy, Thumbnail, Package };
+enum class MediaUse : std::uint8_t { Picture, Audio, Thumbnail, Export };
+struct MediaRequest {
+    MediaUse use = MediaUse::Picture;
+    Priority priority = Priority::Default;
+};
+namespace detail { class LeaseSource; }
 
 // One reading thread. The caller may request stop from another thread.
 class ByteReader {
@@ -20,9 +32,26 @@ public:
     ByteReader& operator=(const ByteReader&) = delete;
     virtual ~ByteReader() = default;
     virtual std::uint64_t size() const noexcept = 0;
+    // Legacy readers conservatively advertise no nonblocking bytes.
+    virtual std::uint64_t available(std::uint64_t) const noexcept { return 0; }
     virtual Result<std::size_t> read(std::uint64_t offset, std::span<std::byte> into,
                                      std::stop_token stop = {}) = 0;
 };
+
+namespace detail {
+// Thread-safe source. Implementations retain their own storage and synchronize it.
+class LeaseSource {
+public:
+    virtual ~LeaseSource() = default;
+    virtual std::uint64_t size() const noexcept = 0;
+    virtual std::string_view cacheKey() const noexcept = 0;
+    virtual MediaVariant variant() const noexcept = 0;
+    virtual std::string_view contentType() const noexcept = 0;
+    virtual bool complete() const noexcept = 0;
+    virtual std::unique_ptr<ByteReader> openReader() const = 0;
+    virtual Op<void> whenComplete() const = 0;
+};
+}
 
 // One owning thread per lease. Clones and readers independently pin the open descriptor.
 class MediaLease {
@@ -34,13 +63,36 @@ public:
     MediaLease(MediaLease&&) noexcept = default;
     MediaLease& operator=(MediaLease&&) noexcept = default;
     MediaLease clone() const { return MediaLease(m_file); }
+    MediaVariant variant() const noexcept;
+    std::string_view contentType() const noexcept;
+    bool complete() const noexcept;
+    Op<void> whenComplete() const;
     std::uint64_t size() const noexcept;
     std::string_view cacheKey() const noexcept;
     std::unique_ptr<ByteReader> openReader() const;
 
+    explicit MediaLease(std::shared_ptr<const detail::LeaseSource> source) : m_file(std::move(source)) {}
 private:
-    explicit MediaLease(std::shared_ptr<const OpenFile> file) : m_file(std::move(file)) {}
-    std::shared_ptr<const OpenFile> m_file;
+    // Lease clones and readers independently pin a source and can end in any order.
+    std::shared_ptr<const detail::LeaseSource> m_file;
+};
+
+// Immutable progress snapshot.
+struct MediaProgress {
+    std::string cacheKey;
+    std::uint64_t present = 0;
+    std::uint64_t size = 0;
+};
+
+// Thread-safe. Implementations guard admission, resolution and progress state.
+class MediaStore {
+public:
+    virtual ~MediaStore() = default;
+    virtual Op<void> resolve(std::span<const MediaRef> refs, Priority priority = Priority::Default) = 0;
+    virtual Op<MediaLease> acquire(MediaRef ref, MediaRequest request) = 0;
+    virtual void prefetch(MediaRef ref, MediaRequest request) = 0;
+    virtual Subscription watchProgress(std::shared_ptr<Receiver> on,
+        std::function<void(const MediaProgress&)> fn) = 0;
 };
 
 } // namespace nodetool::host

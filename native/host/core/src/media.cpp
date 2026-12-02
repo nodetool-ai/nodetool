@@ -33,7 +33,7 @@ void setThreadRole(ThreadRole value) noexcept { role = value; }
 ThreadRole detail::threadRole() noexcept { return role; }
 
 // Immutable after open. All readers use explicit offsets on this handle.
-struct OpenFile {
+struct OpenFile final : detail::LeaseSource, std::enable_shared_from_this<OpenFile> {
     OpenFile() = default;
     OpenFile(const OpenFile&) = delete;
     OpenFile& operator=(const OpenFile&) = delete;
@@ -44,8 +44,19 @@ struct OpenFile {
     int fd = -1;
     ~OpenFile() { if (fd >= 0) ::close(fd); }
 #endif
-    std::uint64_t size = 0;
+    std::uint64_t length = 0;
     std::string key;
+    std::uint64_t size() const noexcept override { return length; }
+    std::string_view cacheKey() const noexcept override { return key; }
+    MediaVariant variant() const noexcept override { return MediaVariant::Original; }
+    std::string_view contentType() const noexcept override { return {}; }
+    bool complete() const noexcept override { return true; }
+    std::unique_ptr<ByteReader> openReader() const override;
+    Op<void> whenComplete() const override {
+        Completion<void> completion;
+        completion.complete({});
+        return completion.operation();
+    }
 };
 
 Result<MediaLease> MediaLease::openLocal(const std::filesystem::path& path, std::stop_token stop) {
@@ -67,7 +78,7 @@ Result<MediaLease> MediaLease::openLocal(const std::filesystem::path& path, std:
         return Error{Errc::Invalid, "media source must be a regular file", {}};
     }
     auto wide = [](DWORD high, DWORD low) { return (std::uint64_t(high) << 32) | low; };
-    file->size = wide(info.nFileSizeHigh, info.nFileSizeLow);
+    file->length = wide(info.nFileSizeHigh, info.nFileSizeLow);
     if (stop.stop_requested()) return cancelled();
     FILE_BASIC_INFO basic{};
     const auto changed = GetFileInformationByHandleEx(file->fd, FileBasicInfo, &basic, sizeof(basic))
@@ -108,12 +119,12 @@ Result<MediaLease> MediaLease::openLocal(const std::filesystem::path& path, std:
     const auto changed = info.st_ctim;
 #endif
     if (info.st_size < 0) return Error{Errc::Corrupt, "negative file size", {}};
-    file->size = static_cast<std::uint64_t>(info.st_size);
+    file->length = static_cast<std::uint64_t>(info.st_size);
     file->key = "local:" + std::to_string(info.st_dev) + ":" + std::to_string(info.st_ino) + ":" +
         std::to_string(modified.tv_sec) + ":" + std::to_string(modified.tv_nsec) + ":" +
         std::to_string(changed.tv_sec) + ":" + std::to_string(changed.tv_nsec);
 #endif
-    file->key += ":" + std::to_string(file->size);
+    file->key += ":" + std::to_string(file->length);
     if (stop.stop_requested()) return cancelled();
     return MediaLease(std::move(file));
 }
@@ -129,7 +140,10 @@ struct CloseEvent {
 class LocalReader final : public ByteReader {
 public:
     explicit LocalReader(std::shared_ptr<const OpenFile> file) : m_file(std::move(file)) {}
-    std::uint64_t size() const noexcept override { return m_file->size; }
+    std::uint64_t size() const noexcept override { return m_file->length; }
+    std::uint64_t available(std::uint64_t offset) const noexcept override {
+        return offset < size() ? size() - offset : 0;
+    }
     Result<std::size_t> read(std::uint64_t offset, std::span<std::byte> into, std::stop_token stop) override {
         assert(role == ThreadRole::Worker);
         if (role != ThreadRole::Worker) return Error{Errc::WrongThread, "media read requires a worker thread", {}};
@@ -180,8 +194,18 @@ private:
 };
 } // namespace
 
-std::uint64_t MediaLease::size() const noexcept { return m_file ? m_file->size : 0; }
-std::string_view MediaLease::cacheKey() const noexcept { return m_file ? std::string_view(m_file->key) : std::string_view{}; }
-std::unique_ptr<ByteReader> MediaLease::openReader() const { return m_file ? std::make_unique<LocalReader>(m_file) : nullptr; }
+std::unique_ptr<ByteReader> OpenFile::openReader() const { return std::make_unique<LocalReader>(shared_from_this()); }
+std::uint64_t MediaLease::size() const noexcept { return m_file ? m_file->size() : 0; }
+std::string_view MediaLease::cacheKey() const noexcept { return m_file ? m_file->cacheKey() : std::string_view{}; }
+std::unique_ptr<ByteReader> MediaLease::openReader() const { return m_file ? m_file->openReader() : nullptr; }
+MediaVariant MediaLease::variant() const noexcept { return m_file ? m_file->variant() : MediaVariant::Original; }
+std::string_view MediaLease::contentType() const noexcept { return m_file ? m_file->contentType() : std::string_view{}; }
+bool MediaLease::complete() const noexcept { return m_file && m_file->complete(); }
+Op<void> MediaLease::whenComplete() const {
+    if (m_file) return m_file->whenComplete();
+    Completion<void> completion;
+    completion.complete(Error{Errc::Invalid, "empty lease", {}});
+    return completion.operation();
+}
 
 } // namespace nodetool::host

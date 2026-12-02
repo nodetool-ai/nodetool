@@ -1,0 +1,63 @@
+#pragma once
+
+#include "result.h"
+#include <chrono>
+
+namespace nodetool::host {
+
+// Immutable shutdown outcome.
+enum class ShutdownStatus : std::uint8_t { Complete, TimedOut };
+
+namespace detail {
+// Thread-safe cancellation. Only one lane worker calls run.
+class LaneJob {
+public:
+    virtual ~LaneJob() = default;
+    virtual void run() = 0;
+    virtual void cancel() = 0;
+};
+}
+
+// Thread-safe. Queue, running jobs and shutdown are guarded by State's mutex.
+class Lane {
+public:
+    explicit Lane(unsigned threads);
+    ~Lane();
+    Lane(const Lane&) = delete;
+    Lane& operator=(const Lane&) = delete;
+    static unsigned workThreads(unsigned cores = std::thread::hardware_concurrency()) noexcept;
+    template<class T, class F> Op<T> submit(Priority priority, F work) {
+        // One lane worker owns the callable. Completion synchronizes cancellation.
+        class OperationJob final : public detail::LaneJob {
+        public:
+            OperationJob(Completion<T> endpoint, F function) : completion(std::move(endpoint)), work(std::move(function)) {}
+            void run() override {
+                if (completion.stopToken().stop_requested()) return;
+                try { completion.complete(work(completion.stopToken())); }
+                catch (const std::exception& e) { completion.complete(Error{Errc::Internal, e.what(), {}}); }
+                catch (...) { completion.complete(Error{Errc::Internal, "lane job threw", {}}); }
+            }
+            void cancel() override { completion.cancel(); }
+        private:
+            Completion<T> completion;
+            F work;
+        };
+        Completion<T> completion;
+        auto op = completion.operation();
+        auto error = enqueue(priority, std::make_unique<OperationJob>(completion, std::move(work)));
+        if (error) completion.complete(std::move(*error));
+        return op;
+    }
+    Result<void> post(Priority priority, std::function<void(std::stop_token)> work);
+    void stop();
+    ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline);
+    unsigned liveThreads() const;
+private:
+    struct State;
+    std::optional<Error> enqueue(Priority, std::unique_ptr<detail::LaneJob> job);
+    // Workers retain executor state after Lane or Host destruction. A timeout pins
+    // the thread objects too, until a surviving Lane retries shutdown.
+    std::shared_ptr<State> m_state;
+};
+
+} // namespace nodetool::host
