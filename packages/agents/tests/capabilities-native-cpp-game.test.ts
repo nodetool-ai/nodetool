@@ -14,7 +14,7 @@ const nativeWorkerExecutable = process.env.NODETOOL_NATIVE_GAME_WORKER ?? resolv
 let directory: string;
 let workspaceId: string;
 const USER = "native-cpp-owner", PROJECT = "native-cpp-project";
-const source = nativeGameDocument.parse({ schemaVersion: 4, engine: "native-cpp-1", dimension: "3d", id: "draft", title: "Agent course", initialSceneId: "course", scenes: [{ id: "course", entities: [{ id: "counter", behaviors: [{ id: "score", scriptId: "logic" }] }] }], scripts: [{ id: "logic", source: "input => ({state:{n:(input.state.n||0)+1},commands:[{kind:'score',amount:1}]})" }] });
+const source = nativeGameDocument.parse({ schemaVersion: 4, engine: "native-cpp-1", dimension: "3d", id: "draft", title: "Agent course", initialSceneId: "course", scenes: [{ id: "course", entities: [{ id: "counter", behaviors: [{ id: "score", scriptId: "logic" }] }] }], scripts: [{ id: "logic", language: "luau", source: "return { onFixedUpdate = function(ctx) ctx.state.n = (ctx.state.n or 0) + 1; ctx.command({ kind = 'score', amount = 1 }) end }" }] });
 const createdReply = z.object({ status: z.literal("ok"), game_id: z.string(), revision: z.number() });
 const agent = (user = USER) => createCapabilityRun({ context: new ProcessingContext({ jobId: "cpp-authoring", userId: user }), gate: UNGATED });
 beforeEach(async () => {
@@ -28,7 +28,7 @@ it("authors through compact IDs, rejects invalid/stale edits, saves and verifies
   const run = agent();
   const created = createdReply.parse(await run.invoke("native_cpp_game_create", { project_id: PROJECT, workspace_id: workspaceId.slice(0, 12), document: source }));
   expect(created.game_id).toHaveLength(12);
-  expect(await run.invoke("native_cpp_game_edit", { game_id: created.game_id, expected_revision: 0, operations: [{ kind: "setScript", script: { id: "logic", source: "({broken" } }] })).toMatchObject({ status: "error" });
+  expect(await run.invoke("native_cpp_game_edit", { game_id: created.game_id, expected_revision: 0, operations: [{ kind: "setScript", script: { id: "logic", language: "luau", source: "return function(" } }] })).toMatchObject({ status: "error" });
   expect(await run.invoke("native_cpp_game_get", { game_id: created.game_id })).toMatchObject({ revision: 0, entities: [{ id: "counter" }] });
   expect(await run.invoke("native_cpp_game_edit", { game_id: created.game_id, expected_revision: 0, operations: [{ kind: "setTitle", title: "Changed" }] })).toMatchObject({ status: "ok", revision: 1 });
   expect(await run.invoke("native_cpp_game_edit", { game_id: created.game_id, expected_revision: 0, operations: [{ kind: "setTitle", title: "Lost" }] })).toMatchObject({ status: "conflict", current_revision: 1 });
@@ -72,8 +72,8 @@ it.runIf(process.env.NODETOOL_NATIVE_BROWSER_PROFILE === "1").each(["2d", "3d"] 
   const document = nativeGameDocument.parse({ ...source, schemaVersion: dimension === "2d" ? 5 : 4, dimension, scenes: [{ id: "course", entities: [{ id: "counter", behaviors: [{ id: "score", scriptId: "logic" }] }] }] });
   const run = agent();
   const created = createdReply.parse(await run.invoke("native_cpp_game_create", { project_id: PROJECT, workspace_id: workspaceId, document }));
-  expect(await run.invoke("native_cpp_game_edit", { game_id: created.game_id, expected_revision: 0, operations: [{ kind: "setScript", script: { id: "logic", source: "({broken" } }] })).toMatchObject({ status: "error" });
-  expect(await run.invoke("native_cpp_game_edit", { game_id: created.game_id, expected_revision: 0, operations: [{ kind: "setScript", script: { id: "logic", source: "input => ({commands:[{kind:'score',amount:2}]})" } }] })).toMatchObject({ status: "ok", revision: 1 });
+  expect(await run.invoke("native_cpp_game_edit", { game_id: created.game_id, expected_revision: 0, operations: [{ kind: "setScript", script: { id: "logic", language: "luau", source: "return function(" } }] })).toMatchObject({ status: "error" });
+  expect(await run.invoke("native_cpp_game_edit", { game_id: created.game_id, expected_revision: 0, operations: [{ kind: "setScript", script: { id: "logic", language: "luau", source: "return { onFixedUpdate = function(ctx) ctx.command({ kind = 'score', amount = 2 }) end }" } }] })).toMatchObject({ status: "ok", revision: 1 });
   const reopened = agent();
   expect(await reopened.invoke("native_cpp_game_get", { game_id: created.game_id, view: "document" })).toMatchObject({ revision: 1, document: { dimension, revision: 1 } });
   expect(await reopened.invoke("native_cpp_game_simulate", { game_id: created.game_id, ticks: 4, inputs: [{}, {}, {}, {}], verify_replay: true, assertions: [{ tick: 4, path: ["score"], equals: 8 }] })).toMatchObject({ report: { valid: true, replayVerified: true } });

@@ -481,6 +481,7 @@ export const MODULES = {
   "node:net": { whole: unavailable("server-only", "opens network servers and sockets") },
   "node:readline": { whole: unavailable("host-binary", "reads the output of a host program line by line") },
   "node:perf_hooks": { whole: pure("Node's perf_hooks module, not the global performance the guest has") },
+  "node:sqlite": { whole: unavailable("native-addon", "Node's built-in sqlite module; guest sqlite uses better-sqlite3") },
   "node:stream": { whole: pure("Node streams") },
   "node:stream/promises": { whole: pure("Node streams") },
   "node:stream/web": { whole: pure("web streams") },

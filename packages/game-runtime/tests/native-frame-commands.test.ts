@@ -7,7 +7,7 @@ const executable = process.env.NODETOOL_NATIVE_GAME_WORKER ?? fileURLToPath(new 
 describe("native command frame boundaries", () => {
   it.each(["2d", "3d"] as const)("bounds health in actual %s frames and restores the same state", async dimension => {
     const document = nativeGameDocument.parse({ engine: "native-cpp-1", schemaVersion: dimension === "2d" ? 5 : 4, dimension, id: "health-boundary", title: "Health boundary", initialSceneId: "scene",
-      scripts: [{ id: "script", source: "i=>({commands:i.input.commands||[]})" }],
+      scripts: [{ id: "script", language: "luau", source: "return { onFixedUpdate = function(ctx) for _, cmd in ipairs(ctx.input.commands or {}) do ctx.command(cmd) end end }" }],
       scenes: [{ id: "scene", entities: [{ id: "actor", gameplay: { health: 100 }, behaviors: [{ id: "behavior", scriptId: "script" }] }] }] });
     const worker = new NativeGameWorker({ executable });
     try {

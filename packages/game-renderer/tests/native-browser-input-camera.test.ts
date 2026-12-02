@@ -34,8 +34,8 @@ window.initializeNativeInput=async(factory)=>{
  };
  window.nativeGenerationSave=async()=>{
   request('close');
-  const source="i=>({commands:i.tick===0?[{kind:'load',scope:'progress',slot:'one'},{kind:'save',scope:'progress',slot:'one',data:{value:7}}]:[{kind:'transition',sceneId:'next'}]})";
-  const game=nativeGame3dDocument.parse({engine:'native-cpp-1',schemaVersion:4,dimension:'3d',id:'generation-write',title:'Generation write',initialSceneId:'scene',scripts:[{id:'save',source}],scenes:[{id:'scene',entities:[{id:'actor',behaviors:[{id:'save',scriptId:'save'}]}]},{id:'next',entities:[]}]});
+  const source="return { onFixedUpdate = function(ctx) if ctx.tick == 0 then ctx.command({ kind = 'load', scope = 'progress', slot = 'one' }); ctx.command({ kind = 'save', scope = 'progress', slot = 'one', data = { value = 7 } }) else ctx.command({ kind = 'transition', sceneId = 'next' }) end end }";
+  const game=nativeGame3dDocument.parse({engine:'native-cpp-1',schemaVersion:4,dimension:'3d',id:'generation-write',title:'Generation write',initialSceneId:'scene',scripts:[{id:'save',language:'luau',source}],scenes:[{id:'scene',entities:[{id:'actor',behaviors:[{id:'save',scriptId:'save'}]}]},{id:'next',entities:[]}]});
   request('open',{document:game});request('start');
   const trace=[],memory=createNativeMemorySaveStorage();let finishRead;
   const delayed=new Promise(resolve=>{finishRead=resolve;});

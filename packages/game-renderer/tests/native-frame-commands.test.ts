@@ -12,7 +12,7 @@ const overrides: NonNullable<NativeFrame2D["entities"][number]["visualOverride"]
 it.each(overrides)("renders admitted setVisual override %j from actual native frames", async visual => {
   const document = nativeGame2dDocument.parse({ engine: "native-cpp-1", schemaVersion: 5, dimension: "2d", id: "visual-boundary", title: "Visual boundary", initialSceneId: "scene", gravity: { x: 0, y: 0 },
     assets: [{ id: "image", kind: "image", path: "image.png", size: 1, digest: "a".repeat(64) }],
-    scripts: [{ id: "script", source: "i=>({commands:i.input.commands||[]})" }],
+    scripts: [{ id: "script", language: "luau", source: "return { onFixedUpdate = function(ctx) for _, cmd in ipairs(ctx.input.commands or {}) do ctx.command(cmd) end end }" }],
     scenes: [{ id: "scene", entities: [
       { id: "parent", transform: { x: 1, y: 2 }, body2d: { type: "kinematic", velocity: { x: 0, y: 0 } }, sprite: { assetId: "image", width: 2, height: 2, tint: "#ffffff" }, behaviors: [{ id: "behavior", scriptId: "script" }] },
       { id: "child", parentId: "parent", transform: { x: 2, y: 0 }, sprite: { assetId: "image", width: 2, height: 2, tint: "#ffffff" } }

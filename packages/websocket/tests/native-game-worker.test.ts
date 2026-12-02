@@ -63,12 +63,12 @@ describe("native gameplay through the host interface", () => {
   const course = (source: string, maxCommands = 128) => nativeGameDocument.parse({
     schemaVersion: 4, engine: "native-cpp-1", dimension: "3d", id: "scripted-course", title: "Scripted course",
     initialSceneId: "scene", scenes: [{ id: "scene", entities: [{ id: "player", behaviors: [{ id: "update", scriptId: "behavior", maxCommands }] }] }],
-    scripts: [{ id: "behavior", source }]
+    scripts: [{ id: "behavior", language: "luau", source }]
   });
 
-  it("runs QuickJS gameplay and repeats continuation after restoring a snapshot", async () => {
+  it("runs Luau gameplay and repeats continuation after restoring a snapshot", async () => {
     const worker = new NativeGameWorker({ executable });
-    const document = course("(input) => ({state: {updates: (input.state.updates || 0) + 1}, commands: [{kind: 'score', amount: 2}]})");
+    const document = course("return { onFixedUpdate = function(ctx) ctx.state.updates = (ctx.state.updates or 0) + 1; ctx.command({ kind = 'score', amount = 2 }) end }");
     try {
       await worker.request("open", { sessionId: "play", document });
       expect(await worker.request("start", { sessionId: "play", seed: 7 })).toMatchObject({ tick: 0, score: 0 });
@@ -83,7 +83,7 @@ describe("native gameplay through the host interface", () => {
   });
 
   it("rejects a checkpoint from another worker without replacing the active session", async () => {
-    const document = course("(input) => ({state: {updates: (input.state.updates || 0) + 1}, commands: [{kind: 'score', amount: 2}]})");
+    const document = course("return { onFixedUpdate = function(ctx) ctx.state.updates = (ctx.state.updates or 0) + 1; ctx.command({ kind = 'score', amount = 2 }) end }");
     const first = new NativeGameWorker({ executable });
     let snapshot: unknown;
     try {
@@ -104,15 +104,15 @@ describe("native gameplay through the host interface", () => {
 
   it("keeps a failed source replacement unchanged and restarts after a valid replacement", async () => {
     const worker = new NativeGameWorker({ executable });
-    const document = course("() => ({commands: [{kind: 'score', amount: 2}]})");
+    const document = course("return { onFixedUpdate = function(ctx) ctx.command({ kind = 'score', amount = 2 }) end }");
     try {
       await worker.request("open", { sessionId: "reload", document });
       await worker.request("start", { sessionId: "reload" });
       await worker.request("step", { sessionId: "reload" });
-      const invalid = course("(() =>");
+      const invalid = course("return function(");
       await expect(worker.request("reload", { sessionId: "reload", document: invalid })).rejects.toBeInstanceOf(NativeGameWorkerError);
       expect(await worker.request("frame", { sessionId: "reload" })).toMatchObject({ tick: 1, score: 2 });
-      const replacement = course("() => ({commands: [{kind: 'score', amount: 5}]})");
+      const replacement = course("return { onFixedUpdate = function(ctx) ctx.command({ kind = 'score', amount = 5 }) end }");
       expect(await worker.request("reload", { sessionId: "reload", document: replacement })).toMatchObject({ tick: 0, score: 0 });
       expect(await worker.request("step", { sessionId: "reload" })).toMatchObject({ tick: 1, score: 5 });
     } finally { worker.close(); }
@@ -120,17 +120,17 @@ describe("native gameplay through the host interface", () => {
 
   it("validates source edits before committing the authored revision or restarting gameplay", async () => {
     const worker = new NativeGameWorker({ executable });
-    const document = course("() => ({commands: [{kind: 'score', amount: 2}]})");
+    const document = course("return { onFixedUpdate = function(ctx) ctx.command({ kind = 'score', amount = 2 }) end }");
     try {
       await worker.request("open", { sessionId: "edit-source", document });
       await worker.request("start", { sessionId: "edit-source", seed: 7 });
       await worker.request("step", { sessionId: "edit-source" });
       await expect(worker.request("transaction", { sessionId: "edit-source", expectedRevision: 0,
-        operations: [{ kind: "setScript", script: { id: "behavior", source: "(() =>" } }] })).rejects.toBeInstanceOf(NativeGameWorkerError);
+        operations: [{ kind: "setScript", script: { id: "behavior", language: "luau", source: "return function(" } }] })).rejects.toBeInstanceOf(NativeGameWorkerError);
       expect(await worker.request("inspect", { sessionId: "edit-source" })).toMatchObject({ revision: 0 });
       expect(await worker.request("frame", { sessionId: "edit-source" })).toMatchObject({ tick: 1, score: 2 });
       expect(await worker.request("transaction", { sessionId: "edit-source", expectedRevision: 0,
-        operations: [{ kind: "setScript", script: { id: "behavior", source: "() => ({commands: [{kind: 'score', amount: 5}]})" } }] })).toMatchObject({ revision: 1 });
+        operations: [{ kind: "setScript", script: { id: "behavior", language: "luau", source: "return { onFixedUpdate = function(ctx) ctx.command({ kind = 'score', amount = 5 }) end }" } }] })).toMatchObject({ revision: 1 });
       expect(await worker.request("frame", { sessionId: "edit-source" })).toMatchObject({ tick: 0, score: 0 });
       expect(await worker.request("step", { sessionId: "edit-source" })).toMatchObject({ tick: 1, score: 5 });
     } finally { worker.close(); }
@@ -138,7 +138,7 @@ describe("native gameplay through the host interface", () => {
 
   it("does not publish staged gameplay commands when a behavior exceeds its command limit", async () => {
     const worker = new NativeGameWorker({ executable });
-    const document = course("() => ({commands: [{kind: 'score', amount: 2}, {kind: 'score', amount: 3}]})", 1);
+    const document = course("return { onFixedUpdate = function(ctx) ctx.command({ kind = 'score', amount = 2 }); ctx.command({ kind = 'score', amount = 3 }) end }", 1);
     try {
       await worker.request("open", { sessionId: "limits", document });
       await worker.request("start", { sessionId: "limits" });

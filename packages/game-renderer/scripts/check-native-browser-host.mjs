@@ -15,9 +15,9 @@ export async function checkNativeBrowserHost(runtimeDirectory, reportPath) {
     window.nativeHostSelfcheck=async()=>{
       const reports=[];
       for(const dimension of ['2d','3d']){
-        const source='i=>({commands:i.tick===0?[{kind:"save",scope:"progress",slot:"slot",data:{value:3}},{kind:"save",scope:"settings",slot:"slot",data:{value:4}},{kind:"load",scope:"progress",slot:"slot"},{kind:"load",scope:"settings",slot:"slot"}]:(i.input.loaded||[]).map(r=>({kind:"score",amount:r.data.value}))})';
+        const source='return { onFixedUpdate = function(ctx) if ctx.tick == 0 then ctx.command({ kind = "save", scope = "progress", slot = "slot", data = { value = 3 } }); ctx.command({ kind = "save", scope = "settings", slot = "slot", data = { value = 4 } }); ctx.command({ kind = "load", scope = "progress", slot = "slot" }); ctx.command({ kind = "load", scope = "settings", slot = "slot" }) else for _, r in ipairs(ctx.input.loaded or {}) do ctx.command({ kind = "score", amount = r.data.value }) end end end }';
         const actor=dimension==='2d'?{id:'actor',body2d:{type:'kinematic',gravityScale:0},collider2d:{width:1,height:1},behaviors:[{id:'behavior',scriptId:'script'}]}:{id:'actor',behaviors:[{id:'behavior',scriptId:'script'}]};
-        const document=nativeGameDocument.parse({engine:'native-cpp-1',schemaVersion:dimension==='2d'?5:4,dimension,id:'browser-selfcheck-'+dimension,title:'Real browser host selfcheck',initialSceneId:'scene',scenes:[{id:'scene',entities:[actor]}],scripts:[{id:'script',source}]});
+        const document=nativeGameDocument.parse({engine:'native-cpp-1',schemaVersion:dimension==='2d'?5:4,dimension,id:'browser-selfcheck-'+dimension,title:'Real browser host selfcheck',initialSceneId:'scene',scenes:[{id:'scene',entities:[actor]}],scripts:[{id:'script',language:'luau',source}]});
         const options={workerUrl:new URL('/worker.js',location.href),moduleUrl:new URL('/native-game.mjs',location.href),wasmUrl:new URL('/native-game.wasm',location.href)};
         const session=await createNativeBrowserSession(options);let sequence=0;
         const request=async(operation,extra={},sessionId='live')=>{
@@ -57,7 +57,7 @@ export async function checkNativeBrowserHost(runtimeDirectory, reportPath) {
             assert((await send('start')).status==='ok','Foreign fixture start failed');
             const rejected=await send('restore',{snapshot});assert(rejected.status==='error','Foreign live-instance snapshot was accepted');
           }finally{await foreign.close();}
-          const rollback=nativeGameDocument.parse({...document,id:'rollback-'+dimension,scripts:[{id:'script',source:'i=>({commands:[{kind:"save",scope:"progress",slot:"bad",data:{value:9}},{kind:"invalid"}]})'}]});
+          const rollback=nativeGameDocument.parse({...document,id:'rollback-'+dimension,scripts:[{id:'script',language:'luau',source:'return { onFixedUpdate = function(ctx) ctx.command({ kind = "save", scope = "progress", slot = "bad", data = { value = 9 } }); ctx.command({ kind = "invalid" }) end }'}]});
           await request('open',{document:rollback},'rollback');await request('start',{},'rollback');
           const failure=await session.request({protocolVersion:1,requestId:'rollback-'+sequence++,operation:'step',sessionId:'rollback',input:input.sample()});
           assert(failure.status==='error','Invalid command did not roll back its tick');

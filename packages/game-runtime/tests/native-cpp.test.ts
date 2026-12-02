@@ -33,15 +33,15 @@ describe("native C++ creation and verification", () => {
 
   it.each(["2d", "3d"] as const)("replays music started after the %s checkpoint", async (dimension) => {
     const course = dimension === "2d" ? createNativeCpp2dCourse("d".repeat(32)) : createNativeCppCourse("e".repeat(32));
-    const document = nativeGameDocument.parse({ ...course.document, initialSceneId: "music", scenes: [{ id: "music", entities: [{ id: "actor", behaviors: [{ id: "play", scriptId: "music" }] }] }], scripts: [{ id: "music", source: "i=>({commands:i.tick===2?[{kind:\x27audio\x27,assetId:\x27collect-tone\x27,music:true,loop:true}]:[]})" }] });
+    const document = nativeGameDocument.parse({ ...course.document, initialSceneId: "music", scenes: [{ id: "music", entities: [{ id: "actor", behaviors: [{ id: "play", scriptId: "music" }] }] }], scripts: [{ id: "music", language: "luau", source: "return { onFixedUpdate = function(ctx) if ctx.tick == 2 then ctx.command({ kind = 'audio', assetId = 'collect-tone', music = true, loop = true }) end end }" }] });
     const result = await simulateNativeCppGame(document, { executable, ticks: 4, verifyReplay: true });
     expect(result.replayVerified).toBe(true);
     expect(z.object({ music: z.array(z.object({ assetId: z.string() })) }).parse(result.frame).music).toEqual([expect.objectContaining({ assetId: "collect-tone" })]);
   });
 
   it.each(["2d", "3d"] as const)("records bounded JSON save loads and replays %s source without durable IO", async (dimension) => {
-    const source = "i=>({commands:i.tick===0?[{kind:'save',scope:'progress',slot:'slot',data:{version:1,value:7}},{kind:'save',scope:'settings',slot:'slot',data:{version:1,value:2}},{kind:'load',scope:'progress',slot:'slot'},{kind:'load',scope:'settings',slot:'slot'}]:(i.input.loaded||[]).map(r=>({kind:'score',amount:r.data.value}))})";
-    const document = nativeGameDocument.parse({ engine: "native-cpp-1", schemaVersion: dimension === "2d" ? 5 : 4, dimension, id: `save-${dimension}`, title: "JSON save fixture", initialSceneId: "scene", scenes: [{ id: "scene", entities: [{ id: "actor", behaviors: [{ id: "behavior", scriptId: "script" }] }] }], scripts: [{ id: "script", source }] });
+    const source = "return { onFixedUpdate = function(ctx) if ctx.tick == 0 then ctx.command({ kind = 'save', scope = 'progress', slot = 'slot', data = { version = 1, value = 7 } }); ctx.command({ kind = 'save', scope = 'settings', slot = 'slot', data = { version = 1, value = 2 } }); ctx.command({ kind = 'load', scope = 'progress', slot = 'slot' }); ctx.command({ kind = 'load', scope = 'settings', slot = 'slot' }) else for _, r in ipairs(ctx.input.loaded or {}) do ctx.command({ kind = 'score', amount = r.data.value }) end end end }";
+    const document = nativeGameDocument.parse({ engine: "native-cpp-1", schemaVersion: dimension === "2d" ? 5 : 4, dimension, id: `save-${dimension}`, title: "JSON save fixture", initialSceneId: "scene", scenes: [{ id: "scene", entities: [{ id: "actor", behaviors: [{ id: "behavior", scriptId: "script" }] }] }], scripts: [{ id: "script", language: "luau", source }] });
     const storage = createNativeMemorySaveStorage(), read = vi.spyOn(storage, "read"), write = vi.spyOn(storage, "write");
     const result = await simulateNativeCppGame(document, { ticks: 4, executable, storage, verifyReplay: true, assertions: [{ tick: 4, path: ["score"], equals: 9 }] });
     expect(result.valid).toBe(true); expect(result.replayVerified).toBe(true);
@@ -69,10 +69,10 @@ describe("native C++ creation and verification", () => {
       };
       await request("hello");
       await request("open", { sessionId: "author", document: course.document });
-      await expect(request("transaction", { sessionId: "author", expectedRevision: 0, operations: [{ kind: "setScript", script: { id: "faulty", source: "({ invalid source" } }] })).rejects.toThrow();
+      await expect(request("transaction", { sessionId: "author", expectedRevision: 0, operations: [{ kind: "setScript", script: { id: "faulty", language: "luau", source: "return function(" } }] })).rejects.toThrow();
       const unchanged = z.object({ revision: z.number() }).parse(await request("inspect", { sessionId: "author" }));
       expect(unchanged.revision).toBe(0);
-      await request("transaction", { sessionId: "author", expectedRevision: 0, operations: [{ kind: "setTitle", title: "Verified course" }, { kind: "setScript", script: { id: "fixed", source: "i=>({state:i.state})" } }] });
+      await request("transaction", { sessionId: "author", expectedRevision: 0, operations: [{ kind: "setTitle", title: "Verified course" }, { kind: "setScript", script: { id: "fixed", language: "luau", source: "return { onFixedUpdate = function(ctx) end }" } }] });
       const accepted = z.object({ document: nativeGameDocument }).parse(await request("inspect", { sessionId: "author" }));
       await writeFile(join(directory, "game.json"), JSON.stringify(accepted.document));
       const reopened = nativeGameDocument.parse(JSON.parse(await readFile(join(directory, "game.json"), "utf8")));
@@ -96,7 +96,7 @@ describe("native C++ creation and verification", () => {
       for (const [path, bytes] of Object.entries(course.files)) { await writeFile(join(directory, path), bytes); }
       expect(course.document.dimension).toBe("2d");
       await worker.request("open", { sessionId: "author2d", document: course.document });
-      await expect(worker.request("transaction", { sessionId: "author2d", expectedRevision: 0, operations: [{ kind: "setScript", script: { id: "faulty", source: "({ invalid source" } }] })).rejects.toThrow();
+      await expect(worker.request("transaction", { sessionId: "author2d", expectedRevision: 0, operations: [{ kind: "setScript", script: { id: "faulty", language: "luau", source: "return function(" } }] })).rejects.toThrow();
       expect(z.object({ revision: z.number() }).parse(await worker.request("inspect", { sessionId: "author2d" })).revision).toBe(0);
       await worker.request("transaction", { sessionId: "author2d", expectedRevision: 0, operations: [{ kind: "addEntity", sceneId: "course", entity: { id: "authored" } }] });
       const accepted = z.object({ document: nativeGameDocument }).parse(await worker.request("inspect", { sessionId: "author2d" }));

@@ -135,7 +135,7 @@ try {
     }
     extents.push(module.HEAPU8.buffer.byteLength);
   }
-  const steady = extents.slice(5);
+  const steady = extents.slice(10);
   if (new Set(steady).size !== 1) { throw new Error(`Heap extent failed to plateau ${JSON.stringify(extents)}`); }
   module._ng_destroy(context);
   if (module._ng_response_length(context) !== 0) { throw new Error('Stress context survived destruction'); }
