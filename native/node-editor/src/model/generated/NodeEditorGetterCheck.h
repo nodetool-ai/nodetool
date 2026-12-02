@@ -30,8 +30,6 @@ inline QString checkGetters(const GraphNodeUiProperties& node, const QJsonObject
     if (!(node.collapsedOr(false) == src.value(QLatin1StringView("collapsed")).toBool(false))) { return QStringLiteral("GraphNodeUiProperties::collapsedOr"); }
     if (!(node.bypassedOr(true) == src.value(QLatin1StringView("bypassed")).toBool(true))) { return QStringLiteral("GraphNodeUiProperties::bypassedOr"); }
     if (!(node.bypassedOr(false) == src.value(QLatin1StringView("bypassed")).toBool(false))) { return QStringLiteral("GraphNodeUiProperties::bypassedOr"); }
-    if (!(node.exposed_inputs_labeledOr(true) == src.value(QLatin1StringView("exposed_inputs_labeled")).toBool(true))) { return QStringLiteral("GraphNodeUiProperties::exposed_inputs_labeledOr"); }
-    if (!(node.exposed_inputs_labeledOr(false) == src.value(QLatin1StringView("exposed_inputs_labeled")).toBool(false))) { return QStringLiteral("GraphNodeUiProperties::exposed_inputs_labeledOr"); }
     if (!(node.media_fit_ratioOr(1234.5) == src.value(QLatin1StringView("media_fit_ratio")).toDouble(1234.5))) { return QStringLiteral("GraphNodeUiProperties::media_fit_ratioOr"); }
     if (!(node.media_fit_ratioOr(-7.25) == src.value(QLatin1StringView("media_fit_ratio")).toDouble(-7.25))) { return QStringLiteral("GraphNodeUiProperties::media_fit_ratioOr"); }
     return {};

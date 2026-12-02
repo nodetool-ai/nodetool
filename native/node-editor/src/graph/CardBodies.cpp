@@ -2428,8 +2428,8 @@ QStringList modelChipNamesTyped(const schema::NodeMetadata &metadata, const sche
     if (ui.exposed_inputs_hidden.has_value() && ui.exposed_inputs_hidden->value.has_value()) {
         for (const auto &name : *ui.exposed_inputs_hidden->value) { placed.insert(name); }
     }
-    for (const auto &name : ui.extras.value(QLatin1String("exposed_inputs_labeled")).toArray()) {
-        placed.insert(name.toString());
+    if (ui.exposed_inputs_labeled.has_value() && ui.exposed_inputs_labeled->value.has_value()) {
+        for (const auto &name : *ui.exposed_inputs_labeled->value) { placed.insert(name); }
     }
     QStringList names;
     if (metadata.properties.has_value()) {
