@@ -1,0 +1,123 @@
+{
+  "nodes": [
+    {
+      "id": "grad",
+      "type": "lib.image.draw.LinearGradient",
+      "properties": {
+        "width": 1024,
+        "height": 1024,
+        "color_a": "#1b2845",
+        "color_b": "#e86f51",
+        "angle": 35,
+        "midpoint": 0.5
+      }
+    },
+    {
+      "id": "bc",
+      "type": "lib.image.color.BrightnessContrast",
+      "properties": {
+        "brightness": 0.08,
+        "contrast": 0.15
+      }
+    },
+    {
+      "id": "gblur",
+      "type": "lib.image.filter.GaussianBlur",
+      "properties": {
+        "radius": 8,
+        "sigma": 3
+      }
+    },
+    {
+      "id": "grade",
+      "type": "lib.image.color.Grade",
+      "properties": {
+        "saturation": 1.2,
+        "temperature": 0.1,
+        "contrast": 1.05
+      }
+    },
+    {
+      "id": "unsharp",
+      "type": "lib.image.filter.UnsharpMask",
+      "properties": {
+        "amount": 0.8,
+        "threshold": 0.02
+      }
+    },
+    {
+      "id": "spherize",
+      "type": "lib.image.warp.Spherize",
+      "properties": {
+        "amount": 0.35
+      }
+    },
+    {
+      "id": "vignette",
+      "type": "lib.image.filter.Vignette",
+      "properties": {
+        "intensity": 0.45,
+        "radius": 0.75,
+        "softness": 0.35
+      }
+    },
+    {
+      "id": "out",
+      "type": "nodetool.output.Output",
+      "properties": {
+        "name": "result"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "grad",
+      "sourceHandle": "output",
+      "target": "bc",
+      "targetHandle": "image"
+    },
+    {
+      "id": "e2",
+      "source": "bc",
+      "sourceHandle": "output",
+      "target": "gblur",
+      "targetHandle": "image"
+    },
+    {
+      "id": "e3",
+      "source": "gblur",
+      "sourceHandle": "output",
+      "target": "grade",
+      "targetHandle": "image"
+    },
+    {
+      "id": "e4",
+      "source": "grade",
+      "sourceHandle": "output",
+      "target": "unsharp",
+      "targetHandle": "image"
+    },
+    {
+      "id": "e5",
+      "source": "unsharp",
+      "sourceHandle": "output",
+      "target": "spherize",
+      "targetHandle": "image"
+    },
+    {
+      "id": "e6",
+      "source": "spherize",
+      "sourceHandle": "output",
+      "target": "vignette",
+      "targetHandle": "image"
+    },
+    {
+      "id": "e_out",
+      "source": "vignette",
+      "sourceHandle": "output",
+      "target": "out",
+      "targetHandle": "value"
+    }
+  ]
+}

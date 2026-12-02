@@ -1,0 +1,1182 @@
+{
+  "nodes": [
+    {
+      "id": "svg_doc",
+      "type": "lib.svg.Document",
+      "properties": {
+        "elements": [
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "0",
+              "cy": "0",
+              "r": "10",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "83",
+              "cy": "127",
+              "r": "11",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "166",
+              "cy": "254",
+              "r": "12",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "249",
+              "cy": "381",
+              "r": "13",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "332",
+              "cy": "508",
+              "r": "14",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "415",
+              "cy": "635",
+              "r": "15",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "498",
+              "cy": "762",
+              "r": "16",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "581",
+              "cy": "889",
+              "r": "17",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "664",
+              "cy": "1016",
+              "r": "18",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "747",
+              "cy": "119",
+              "r": "19",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "830",
+              "cy": "246",
+              "r": "20",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "913",
+              "cy": "373",
+              "r": "21",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "996",
+              "cy": "500",
+              "r": "22",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "55",
+              "cy": "627",
+              "r": "23",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "138",
+              "cy": "754",
+              "r": "24",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "221",
+              "cy": "881",
+              "r": "25",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "304",
+              "cy": "1008",
+              "r": "26",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "387",
+              "cy": "111",
+              "r": "27",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "470",
+              "cy": "238",
+              "r": "28",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "553",
+              "cy": "365",
+              "r": "29",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "636",
+              "cy": "492",
+              "r": "30",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "719",
+              "cy": "619",
+              "r": "31",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "802",
+              "cy": "746",
+              "r": "32",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "885",
+              "cy": "873",
+              "r": "33",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "968",
+              "cy": "1000",
+              "r": "34",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "27",
+              "cy": "103",
+              "r": "35",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "110",
+              "cy": "230",
+              "r": "36",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "193",
+              "cy": "357",
+              "r": "37",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "276",
+              "cy": "484",
+              "r": "38",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "359",
+              "cy": "611",
+              "r": "39",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "442",
+              "cy": "738",
+              "r": "10",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "525",
+              "cy": "865",
+              "r": "11",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "608",
+              "cy": "992",
+              "r": "12",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "691",
+              "cy": "95",
+              "r": "13",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "774",
+              "cy": "222",
+              "r": "14",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "857",
+              "cy": "349",
+              "r": "15",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "940",
+              "cy": "476",
+              "r": "16",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "1023",
+              "cy": "603",
+              "r": "17",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "82",
+              "cy": "730",
+              "r": "18",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "165",
+              "cy": "857",
+              "r": "19",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "248",
+              "cy": "984",
+              "r": "20",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "331",
+              "cy": "87",
+              "r": "21",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "414",
+              "cy": "214",
+              "r": "22",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "497",
+              "cy": "341",
+              "r": "23",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "580",
+              "cy": "468",
+              "r": "24",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "663",
+              "cy": "595",
+              "r": "25",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "746",
+              "cy": "722",
+              "r": "26",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "829",
+              "cy": "849",
+              "r": "27",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "912",
+              "cy": "976",
+              "r": "28",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "995",
+              "cy": "79",
+              "r": "29",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "54",
+              "cy": "206",
+              "r": "30",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "137",
+              "cy": "333",
+              "r": "31",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "220",
+              "cy": "460",
+              "r": "32",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "303",
+              "cy": "587",
+              "r": "33",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "386",
+              "cy": "714",
+              "r": "34",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "469",
+              "cy": "841",
+              "r": "35",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "552",
+              "cy": "968",
+              "r": "36",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "635",
+              "cy": "71",
+              "r": "37",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "718",
+              "cy": "198",
+              "r": "38",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "801",
+              "cy": "325",
+              "r": "39",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "884",
+              "cy": "452",
+              "r": "10",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "967",
+              "cy": "579",
+              "r": "11",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "26",
+              "cy": "706",
+              "r": "12",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "109",
+              "cy": "833",
+              "r": "13",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "192",
+              "cy": "960",
+              "r": "14",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "275",
+              "cy": "63",
+              "r": "15",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "358",
+              "cy": "190",
+              "r": "16",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "441",
+              "cy": "317",
+              "r": "17",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "524",
+              "cy": "444",
+              "r": "18",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "607",
+              "cy": "571",
+              "r": "19",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "690",
+              "cy": "698",
+              "r": "20",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "773",
+              "cy": "825",
+              "r": "21",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "856",
+              "cy": "952",
+              "r": "22",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "939",
+              "cy": "55",
+              "r": "23",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "1022",
+              "cy": "182",
+              "r": "24",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "81",
+              "cy": "309",
+              "r": "25",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "164",
+              "cy": "436",
+              "r": "26",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "247",
+              "cy": "563",
+              "r": "27",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "330",
+              "cy": "690",
+              "r": "28",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "413",
+              "cy": "817",
+              "r": "29",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "496",
+              "cy": "944",
+              "r": "30",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "579",
+              "cy": "47",
+              "r": "31",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "662",
+              "cy": "174",
+              "r": "32",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "745",
+              "cy": "301",
+              "r": "33",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "828",
+              "cy": "428",
+              "r": "34",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "911",
+              "cy": "555",
+              "r": "35",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "994",
+              "cy": "682",
+              "r": "36",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "53",
+              "cy": "809",
+              "r": "37",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "136",
+              "cy": "936",
+              "r": "38",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "219",
+              "cy": "39",
+              "r": "39",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "302",
+              "cy": "166",
+              "r": "10",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "385",
+              "cy": "293",
+              "r": "11",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "468",
+              "cy": "420",
+              "r": "12",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "551",
+              "cy": "547",
+              "r": "13",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "634",
+              "cy": "674",
+              "r": "14",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "717",
+              "cy": "801",
+              "r": "15",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "800",
+              "cy": "928",
+              "r": "16",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "883",
+              "cy": "31",
+              "r": "17",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "966",
+              "cy": "158",
+              "r": "18",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "25",
+              "cy": "285",
+              "r": "19",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "108",
+              "cy": "412",
+              "r": "20",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "191",
+              "cy": "539",
+              "r": "21",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "274",
+              "cy": "666",
+              "r": "22",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "357",
+              "cy": "793",
+              "r": "23",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "440",
+              "cy": "920",
+              "r": "24",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "523",
+              "cy": "23",
+              "r": "25",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "606",
+              "cy": "150",
+              "r": "26",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "689",
+              "cy": "277",
+              "r": "27",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "772",
+              "cy": "404",
+              "r": "28",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "855",
+              "cy": "531",
+              "r": "29",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "938",
+              "cy": "658",
+              "r": "30",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "1021",
+              "cy": "785",
+              "r": "31",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "80",
+              "cy": "912",
+              "r": "32",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "163",
+              "cy": "15",
+              "r": "33",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "246",
+              "cy": "142",
+              "r": "34",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "329",
+              "cy": "269",
+              "r": "35",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "412",
+              "cy": "396",
+              "r": "36",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "495",
+              "cy": "523",
+              "r": "37",
+              "fill": "#ff6b6b"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "578",
+              "cy": "650",
+              "r": "38",
+              "fill": "#4ecdc4"
+            }
+          },
+          {
+            "name": "circle",
+            "attributes": {
+              "cx": "661",
+              "cy": "777",
+              "r": "39",
+              "fill": "#ff6b6b"
+            }
+          }
+        ],
+        "width": 1024,
+        "height": 1024,
+        "viewBox": "0 0 1024 1024"
+      }
+    },
+    {
+      "id": "svg_len",
+      "type": "nodetool.code.Code",
+      "properties": {
+        "code": "return { len: inputs.doc?.data ? inputs.doc.data.length : 0 };",
+        "timeout": 60,
+        "max_response_mb": 1,
+        "allow_local_network": false,
+        "allow_host_filesystem": false
+      },
+      "dynamic_properties": {
+        "doc": {}
+      },
+      "dynamic_outputs": {
+        "len": {
+          "type": "any",
+          "type_args": [],
+          "optional": false
+        }
+      }
+    },
+    {
+      "id": "chart",
+      "type": "nodetool.code.Code",
+      "properties": {
+        "code": "const W = 1024, H = 768;\nconst canvas = createCanvas(W, H);\nconst ctx = canvas.getContext(\"2d\");\nctx.fillStyle = \"#0f172a\";\nctx.fillRect(0, 0, W, H);\n// Grid lines\nctx.strokeStyle = \"rgba(148,163,184,0.2)\";\nctx.lineWidth = 1;\nfor (let y = 80; y <= 680; y += 60) {\n  ctx.beginPath(); ctx.moveTo(80, y); ctx.lineTo(960, y); ctx.stroke();\n}\n// 60 bar + line chart series\nconst n = 60;\nconst step = (960 - 80) / n;\nfor (let i = 0; i < n; i++) {\n  const v = 50 + 40 * Math.sin(i * 0.25);\n  const bh = v * 5.2;\n  ctx.fillStyle = \"#38bdf8\";\n  ctx.fillRect(82 + i * step, 680 - bh, step * 0.65, bh);\n}\nctx.strokeStyle = \"#f97316\";\nctx.lineWidth = 3;\nctx.beginPath();\nfor (let i = 0; i < n; i++) {\n  const v = 45 + 32 * Math.cos(i * 0.18);\n  const x = 82 + i * step + step * 0.32;\n  const y = 680 - v * 5.2;\n  if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);\n}\nctx.stroke();\n// Vector legend markers (no system font required)\nctx.fillStyle = \"#38bdf8\";\nctx.fillRect(80, 28, 24, 16);\nctx.fillStyle = \"#f97316\";\nctx.fillRect(120, 28, 24, 16);\nif (inputs.svgDocLen <= 0) throw new Error(\"Empty SVG document\");\nconst png = await canvas.toBytes();\nreturn { image: { type: \"image\", uri: \"\", data: toBase64(png) } };",
+        "timeout": 60,
+        "max_response_mb": 10,
+        "allow_local_network": false,
+        "allow_host_filesystem": false
+      },
+      "dynamic_properties": {
+        "svgDocLen": 0
+      },
+      "dynamic_outputs": {
+        "image": {
+          "type": "image",
+          "type_args": [],
+          "optional": false
+        }
+      }
+    },
+    {
+      "id": "resize",
+      "type": "nodetool.image.Resize",
+      "properties": {
+        "width": 512,
+        "height": 384
+      }
+    },
+    {
+      "id": "out",
+      "type": "nodetool.output.Output",
+      "properties": {
+        "name": "result"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "svg_doc",
+      "sourceHandle": "output",
+      "target": "svg_len",
+      "targetHandle": "doc"
+    },
+    {
+      "id": "e2",
+      "source": "svg_len",
+      "sourceHandle": "len",
+      "target": "chart",
+      "targetHandle": "svgDocLen"
+    },
+    {
+      "id": "e3",
+      "source": "chart",
+      "sourceHandle": "image",
+      "target": "resize",
+      "targetHandle": "image"
+    },
+    {
+      "id": "e_out",
+      "source": "resize",
+      "sourceHandle": "output",
+      "target": "out",
+      "targetHandle": "value"
+    }
+  ]
+}

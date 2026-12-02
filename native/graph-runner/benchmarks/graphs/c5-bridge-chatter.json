@@ -1,0 +1,39 @@
+{
+  "nodes": [
+    {
+      "id": "chatter",
+      "type": "nodetool.code.Code",
+      "properties": {
+        "code": "const enc = new TextEncoder();\n\nlet seqXor = 0;\nfor (let i = 0; i < 200; i++) {\n  const d = await crypto.digest(\"SHA-256\", enc.encode(\"seq-\" + i));\n  seqXor ^= d[0];\n}\n\nconst batch = new Array(200);\nfor (let i = 0; i < 200; i++) {\n  batch[i] = crypto.digest(\"SHA-256\", enc.encode(\"par-\" + i));\n}\nconst results = await Promise.all(batch);\nlet parXor = 0;\nfor (let i = 0; i < results.length; i++) parXor ^= results[i][0];\n\nlet totalLen = 0;\nfor (let i = 0; i < 50; i++) {\n  const name = \"c5_\" + (i & 7) + \".txt\";\n  const body = \"payload-\" + i + \"-\" + (i * 13);\n  await workspace.write(name, body);\n  const back = await workspace.read(name);\n  totalLen += back.length;\n}\n\nreturn {\n  summary: {\n    seqCount: 200,\n    parCount: results.length,\n    wsOps: 100,\n    seqXor,\n    parXor,\n    totalLen\n  }\n};",
+        "timeout": 60,
+        "max_response_mb": 1,
+        "allow_local_network": false,
+        "allow_host_filesystem": false
+      },
+      "dynamic_properties": {},
+      "dynamic_outputs": {
+        "summary": {
+          "type": "any",
+          "type_args": [],
+          "optional": false
+        }
+      }
+    },
+    {
+      "id": "out",
+      "type": "nodetool.output.Output",
+      "properties": {
+        "name": "result"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_out",
+      "source": "chatter",
+      "sourceHandle": "summary",
+      "target": "out",
+      "targetHandle": "value"
+    }
+  ]
+}

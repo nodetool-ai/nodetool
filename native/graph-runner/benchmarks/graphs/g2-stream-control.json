@@ -1,0 +1,67 @@
+{
+  "nodes": [
+    {
+      "id": "gen",
+      "type": "nodetool.control.RepeatCount",
+      "properties": {
+        "count": 2000
+      }
+    },
+    {
+      "id": "filt",
+      "type": "nodetool.control.FilterCode",
+      "properties": {
+        "predicate": "item % 2 === 0 && item % 5 !== 0"
+      }
+    },
+    {
+      "id": "chunk",
+      "type": "nodetool.control.Chunk",
+      "properties": {
+        "size": 20
+      }
+    },
+    {
+      "id": "cnt",
+      "type": "nodetool.control.Count",
+      "properties": {}
+    },
+    {
+      "id": "out",
+      "type": "nodetool.output.Output",
+      "properties": {
+        "name": "result"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "gen",
+      "sourceHandle": "output",
+      "target": "filt",
+      "targetHandle": "input_item"
+    },
+    {
+      "id": "e2",
+      "source": "filt",
+      "sourceHandle": "output",
+      "target": "chunk",
+      "targetHandle": "input_item"
+    },
+    {
+      "id": "e3",
+      "source": "chunk",
+      "sourceHandle": "output",
+      "target": "cnt",
+      "targetHandle": "input_item"
+    },
+    {
+      "id": "e_out",
+      "source": "cnt",
+      "sourceHandle": "output",
+      "target": "out",
+      "targetHandle": "value"
+    }
+  ]
+}

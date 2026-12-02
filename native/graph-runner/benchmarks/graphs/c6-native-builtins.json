@@ -1,0 +1,39 @@
+{
+  "nodes": [
+    {
+      "id": "builtins",
+      "type": "nodetool.code.Code",
+      "properties": {
+        "code": "// 1. TextEncoder / TextDecoder (UTF-8 + CJK/emoji + encodeInto)\nconst enc = new TextEncoder();\nconst dec = new TextDecoder(\"utf-8\");\nconst sample = \"NodeTool native sandbox — 日本語 & 🚀 \".repeat(64);\nlet encBytes = 0;\nconst scratch = new Uint8Array(4096);\nfor (let i = 0; i < 200; i++) {\n  const bytes = enc.encode(sample + i);\n  encBytes += bytes.byteLength;\n  const back = dec.decode(bytes);\n  if (back.length < sample.length) throw new Error(\"TextDecoder mismatch\");\n  enc.encodeInto(\"ascii-fast-path-\" + i, scratch);\n}\n\n// 2. URL & URLSearchParams (500 parses + relative resolution + IDNA + query mutation)\nlet urlsParsed = 0;\nfor (let i = 0; i < 500; i++) {\n  const u = new URL(\"/api/v1/items/\" + i + \"?z=1&a=\" + (i & 15), \"https://bücher.example.com:8443/root/\");\n  u.searchParams.set(\"page\", String(i));\n  u.searchParams.sort();\n  if (u.hostname !== \"xn--bcher-kva.example.com\") throw new Error(\"IDNA mismatch\");\n  urlsParsed++;\n}\n\n// 3. structuredClone (200 nested clones + 50 ArrayBuffer transfers)\nlet cloned = 0;\nconst template = {\n  id: 42,\n  when: new Date(\"2026-01-01T00:00:00Z\"),\n  re: /node-[0-9]+/gi,\n  map: new Map([[\"a\", 1], [\"b\", 2]]),\n  set: new Set([\"x\", \"y\", \"z\"]),\n  bytes: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])\n};\nfor (let i = 0; i < 200; i++) {\n  const copy = structuredClone(template);\n  if (copy.map.get(\"b\") !== 2 || copy.bytes[7] !== 8) throw new Error(\"clone mismatch\");\n  cloned++;\n}\nfor (let i = 0; i < 50; i++) {\n  const ab = new ArrayBuffer(256);\n  new Uint8Array(ab)[0] = i & 0xff;\n  const moved = structuredClone({ ab }, { transfer: [ab] });\n  if (ab.byteLength !== 0 || new Uint8Array(moved.ab)[0] !== (i & 0xff)) {\n    throw new Error(\"transfer mismatch\");\n  }\n  cloned++;\n}\n\n// 4. Base64 & Hex codecs (50 x 16 KB round-trips)\nconst raw = new Uint8Array(16384);\nfor (let i = 0; i < raw.length; i++) raw[i] = (i * 73) & 0xff;\nlet codecOps = 0;\nfor (let i = 0; i < 50; i++) {\n  const b64 = toBase64(raw);\n  const back = fromBase64(b64);\n  if (back.byteLength !== raw.byteLength) throw new Error(\"base64 mismatch\");\n  const h = toHex(raw.subarray(0, 512));\n  const hb = fromHex(h);\n  if (hb.byteLength !== 512) throw new Error(\"hex mismatch\");\n  codecOps += 2;\n}\n\n// 5. Native CommonCrypto digest & hmac (200 ops)\nlet hashes = 0;\nfor (let i = 0; i < 100; i++) {\n  const d = await crypto.digest(\"SHA-256\", \"msg-\" + i);\n  const h = await crypto.hmac(\"SHA-256\", \"secret-key\", d);\n  if (h.byteLength !== 32) throw new Error(\"hmac mismatch\");\n  hashes += 2;\n}\n\n// 6. Native Cairo createCanvas (256x256, 200 shapes + gradient + PNG via toImage)\nconst canvas = createCanvas(256, 256);\nconst ctx = canvas.getContext(\"2d\");\nconst grad = ctx.createLinearGradient(0, 0, 256, 256);\ngrad.addColorStop(0, \"#102040\");\ngrad.addColorStop(1, \"#e06030\");\nctx.fillStyle = grad;\nctx.fillRect(0, 0, 256, 256);\nfor (let i = 0; i < 200; i++) {\n  ctx.fillStyle = i % 2 === 0 ? \"rgba(255,255,255,0.25)\" : \"rgba(0,220,180,0.3)\";\n  ctx.beginPath();\n  ctx.arc((i * 37) % 256, (i * 53) % 256, 4 + (i % 12), 0, Math.PI * 2);\n  ctx.fill();\n}\nconst png = await canvas.toBytes();\n\nreturn {\n  summary: {\n    encBytes,\n    urlsParsed,\n    cloned,\n    codecOps,\n    hashes,\n    pngBytes: png.byteLength\n  }\n};",
+        "timeout": 60,
+        "max_response_mb": 1,
+        "allow_local_network": false,
+        "allow_host_filesystem": false
+      },
+      "dynamic_properties": {},
+      "dynamic_outputs": {
+        "summary": {
+          "type": "any",
+          "type_args": [],
+          "optional": false
+        }
+      }
+    },
+    {
+      "id": "out",
+      "type": "nodetool.output.Output",
+      "properties": {
+        "name": "result"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_out",
+      "source": "builtins",
+      "sourceHandle": "summary",
+      "target": "out",
+      "targetHandle": "value"
+    }
+  ]
+}
