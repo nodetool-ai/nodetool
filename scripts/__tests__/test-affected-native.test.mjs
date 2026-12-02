@@ -231,6 +231,20 @@ describe("selectTests", () => {
     expect(selection.reason).toBe(`${file}: file under the project that maps to no test input`);
   });
 
+  it("selects nothing for a directory that no ctest reads, not even a test without a command", () => {
+    const file = "native/ui_primitives/tools/migration.toml";
+    const config = { prepare: [], bundleInputs: [], sharedDirs: ["native/ui_primitives"] };
+    const unbuilt = ["instrument_prophetx"];
+    expect(names(selectTests(setup({ unbuilt, config }).model, [file]))).toEqual(unbuilt);
+    const { model } = setup({ unbuilt, config: { ...config, untested: ["native/ui_primitives/tools"] } });
+    const selection = selectTests(model, [file]);
+    expect(selection.all).toBe(false);
+    expect(selection.selected).toEqual([]);
+    expect(names(selectTests(model, ["native/ui_primitives/qml/Button.qml"]))).toEqual(unbuilt);
+    expect(projectHasOwnChanges("timeline", [file])).toBe(false);
+    expect(projectHasOwnChanges("timeline", ["native/ui_primitives/qml/Button.qml"])).toBe(true);
+  });
+
   it("selects nothing for documentation", () => {
     const selection = select(["native/graph-runner/README.md", "native/graph-runner/guest/host/README.md", "docs/cli.md"]);
     expect(selection.selected).toEqual([]);
@@ -440,6 +454,7 @@ describe("build directories and helpers", () => {
     expect(parseNinjaDeps(text, "/repo/build")).toEqual([
       { object: "CMakeFiles/gr_js.dir/src/js/engine.cpp.o", files: ["/repo/src/js/engine.cpp", "/usr/include/stdio.h"].map(path => resolve(path)) }
     ]);
+    expect(parseNinjaDeps(Buffer.from(text), "/repo/build")).toEqual(parseNinjaDeps(text, "/repo/build"));
     expect(targetOfObject("_deps/quickjs-build/CMakeFiles/qjs.dir/quickjs.c.o")).toBe("qjs");
   });
 
