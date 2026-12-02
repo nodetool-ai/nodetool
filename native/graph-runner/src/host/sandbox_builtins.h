@@ -104,7 +104,7 @@ inline JSValue chainPromiseThen(JSContext* ctx, JSValue promise, JSValue onFulfi
 
 // Largest array-like (`{length: n}`) accepted as bytes. Real byte buffers are
 // already bounded by the guest memory limit.
-inline constexpr int64_t kMaxArrayLikeBytes = 16 * 1024 * 1024;
+inline constexpr int64_t kMaxArrayLikeBytes = int64_t{16} * 1024 * 1024;
 
 bool pollBytesInterrupt(JSContext* ctx);
 
@@ -246,13 +246,14 @@ inline JSValue toBase64Fn(JSContext* ctx, JSValueConst, int argc, JSValueConst* 
   out.resize(((len + 2) / 3) * 4);
   size_t o = 0;
   for (size_t i = 0; i < len; i += 3) {
-    const uint32_t c = (static_cast<uint32_t>(data[i]) << 16) |
-                       (i + 1 < len ? static_cast<uint32_t>(data[i + 1]) << 8 : 0) |
-                       (i + 2 < len ? static_cast<uint32_t>(data[i + 2]) : 0);
-    out[o++] = kAlpha[(c >> 18) & 63];
-    out[o++] = kAlpha[(c >> 12) & 63];
-    out[o++] = i + 1 < len ? kAlpha[(c >> 6) & 63] : '=';
-    out[o++] = i + 2 < len ? kAlpha[c & 63] : '=';
+    const uint32_t c =
+        (static_cast<uint32_t>(data[i]) << 16u) |
+        (i + 1 < len ? static_cast<uint32_t>(data[i + 1]) << 8u : 0) |
+        (i + 2 < len ? static_cast<uint32_t>(data[i + 2]) : 0);
+    out[o++] = kAlpha[(c >> 18u) & 63u];
+    out[o++] = kAlpha[(c >> 12u) & 63u];
+    out[o++] = i + 1 < len ? kAlpha[(c >> 6u) & 63u] : '=';
+    out[o++] = i + 2 < len ? kAlpha[c & 63u] : '=';
   }
   return JS_NewStringLen(ctx, out.data(), out.size());
 }
@@ -263,7 +264,8 @@ inline JSValue fromBase64Fn(JSContext* ctx, JSValueConst, int argc, JSValueConst
     t.fill(-1);
     constexpr char kAlpha[] =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    for (int i = 0; i < 64; ++i) t[static_cast<size_t>(kAlpha[i])] = static_cast<int8_t>(i);
+    for (int i = 0; i < 64; ++i)
+      t[static_cast<unsigned char>(kAlpha[i])] = static_cast<int8_t>(i);
     t['-'] = 62;
     t['_'] = 63;
     return t;
@@ -281,11 +283,12 @@ inline JSValue fromBase64Fn(JSContext* ctx, JSValueConst, int argc, JSValueConst
     const unsigned char c = static_cast<unsigned char>(s[i]);
     const int8_t val = c < 128 ? kLookup[c] : -1;
     if (val < 0) continue;
-    acc = ((acc << 6) | static_cast<uint32_t>(val)) & 0xFFFFFFu;
+    acc = ((acc << 6u) | static_cast<uint32_t>(val)) & 0xFFFFFFu;
     bits += 6;
     if (bits >= 8) {
       bits -= 8;
-      out.push_back(static_cast<uint8_t>((acc >> bits) & 0xFFu));
+      out.push_back(
+          static_cast<uint8_t>((acc >> static_cast<unsigned>(bits)) & 0xFFu));
     }
   }
   JS_FreeCString(ctx, s);
@@ -303,8 +306,8 @@ inline JSValue toHexFn(JSContext* ctx, JSValueConst, int argc, JSValueConst* arg
   std::string out;
   out.resize(len * 2);
   for (size_t i = 0; i < len; ++i) {
-    out[i * 2] = kHex[(data[i] >> 4) & 0x0F];
-    out[i * 2 + 1] = kHex[data[i] & 0x0F];
+    out[i * 2] = kHex[(static_cast<unsigned>(data[i]) >> 4u) & 0x0Fu];
+    out[i * 2 + 1] = kHex[data[i] & 0x0Fu];
   }
   return JS_NewStringLen(ctx, out.data(), out.size());
 }
@@ -327,7 +330,8 @@ inline JSValue fromHexFn(JSContext* ctx, JSValueConst, int argc, JSValueConst* a
     if (hi < 0) {
       hi = nib;
     } else {
-      out.push_back(static_cast<uint8_t>((hi << 4) | nib));
+      out.push_back(static_cast<uint8_t>((static_cast<unsigned>(hi) << 4u) |
+                                         static_cast<unsigned>(nib)));
       hi = -1;
     }
   }
@@ -493,7 +497,7 @@ inline void formatJsonValue(JSContext* ctx, JSValueConst val, std::unordered_set
     JSPropertyEnum* props = nullptr;
     uint32_t count = 0;
     if (JS_GetOwnPropertyNames(ctx, &props, &count, val,
-                               JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0) {
+                               kQuickJsEnumerableStrings) < 0) {
       JS_FreeValue(ctx, JS_GetException(ctx));
       out += "{}";
     } else {
@@ -561,6 +565,9 @@ inline std::string formatConsoleArg(JSContext* ctx, JSValueConst val) {
 
 // Thread affinity: owning QuickJS runtime thread only.
 struct ParallelMapState {
+  ParallelMapState() = default;
+  ParallelMapState(const ParallelMapState &) = delete;
+  ParallelMapState &operator=(const ParallelMapState &) = delete;
   JSRuntime* runtime = nullptr;
   JSValue list = JS_UNDEFINED;
   JSValue fn = JS_UNDEFINED;
@@ -812,8 +819,10 @@ inline void pushCanvasOp(JSContext* ctx, JSValueConst opsArr, const char* opName
   int64_t len = 0;
   JS_GetLength(ctx, opsArr, &len);
   JSValue entry = JS_NewObject(ctx);
-  JS_DefinePropertyValueStr(ctx, entry, "op", JS_NewString(ctx, opName), JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, entry, "args", argsArr, JS_PROP_C_W_E);
+  JS_DefinePropertyValueStr(ctx, entry, "op", JS_NewString(ctx, opName),
+                            kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(ctx, entry, "args", argsArr,
+                            kQuickJsEnumerableWritableConfigurable);
   JS_SetPropertyUint32(ctx, opsArr, static_cast<uint32_t>(len), entry);
 }
 
@@ -851,7 +860,8 @@ inline JSValue canvasPropSetter(JSContext* ctx, JSValueConst, int argc, JSValueC
     if (JS_IsString(marker)) {
       JS_FreeValue(ctx, styleVal);
       styleVal = JS_NewObject(ctx);
-      JS_DefinePropertyValueStr(ctx, styleVal, kCanvasGradMarker, marker, JS_PROP_C_W_E);
+      JS_DefinePropertyValueStr(ctx, styleVal, kCanvasGradMarker, marker,
+                                kQuickJsEnumerableWritableConfigurable);
     } else {
       JS_FreeValue(ctx, marker);
     }
@@ -888,18 +898,23 @@ inline JSValue canvasGradientFactory(JSContext* ctx, JSValueConst, int argc, JSV
   std::string id = "g" + std::to_string(seq);
   JSValue stops = JS_NewArray(ctx);
   JSValue spec = JS_NewObject(ctx);
-  JS_DefinePropertyValueStr(ctx, spec, "type", JS_DupValue(ctx, funcData[2]), JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, spec, "coords", makeArgsArray(ctx, argc, argv), JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, spec, "stops", JS_DupValue(ctx, stops), JS_PROP_C_W_E);
+  JS_DefinePropertyValueStr(ctx, spec, "type", JS_DupValue(ctx, funcData[2]),
+                            kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(ctx, spec, "coords", makeArgsArray(ctx, argc, argv),
+                            kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(ctx, spec, "stops", JS_DupValue(ctx, stops),
+                            kQuickJsEnumerableWritableConfigurable);
   JS_SetPropertyStr(ctx, funcData[0], id.c_str(), spec);
 
   JSValue handle = JS_NewObject(ctx);
   JS_DefinePropertyValueStr(ctx, handle, kCanvasGradMarker,
-                            JS_NewStringLen(ctx, id.data(), id.size()), JS_PROP_C_W_E);
+                            JS_NewStringLen(ctx, id.data(), id.size()),
+                            kQuickJsEnumerableWritableConfigurable);
   JSValue stopData[1] = {stops};
-  JS_DefinePropertyValueStr(ctx, handle, "addColorStop",
-                            JS_NewCFunctionData(ctx, gradientAddColorStop, 2, 0, 1, stopData),
-                            JS_PROP_C_W_E);
+  JS_DefinePropertyValueStr(
+      ctx, handle, "addColorStop",
+      JS_NewCFunctionData(ctx, gradientAddColorStop, 2, 0, 1, stopData),
+      kQuickJsEnumerableWritableConfigurable);
   JS_FreeValue(ctx, stops);
   return handle;
 }
@@ -920,18 +935,24 @@ inline JSValue canvasToSpec(JSContext* ctx, JSValueConst, int argc, JSValueConst
                             JSValue* funcData) {
   // funcData: [width, height, gradientsObj, opsArr]
   JSValue spec = JS_NewObject(ctx);
-  JS_DefinePropertyValueStr(ctx, spec, "width", JS_DupValue(ctx, funcData[0]), JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, spec, "height", JS_DupValue(ctx, funcData[1]), JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, spec, "gradients", JS_DupValue(ctx, funcData[2]), JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, spec, "ops", JS_DupValue(ctx, funcData[3]), JS_PROP_C_W_E);
+  JS_DefinePropertyValueStr(ctx, spec, "width", JS_DupValue(ctx, funcData[0]),
+                            kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(ctx, spec, "height", JS_DupValue(ctx, funcData[1]),
+                            kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(ctx, spec, "gradients",
+                            JS_DupValue(ctx, funcData[2]),
+                            kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(ctx, spec, "ops", JS_DupValue(ctx, funcData[3]),
+                            kQuickJsEnumerableWritableConfigurable);
   if (argc >= 1 && JS_IsObject(argv[0])) {
     JSPropertyEnum* props = nullptr;
     uint32_t count = 0;
     if (JS_GetOwnPropertyNames(ctx, &props, &count, argv[0],
-                               JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) == 0) {
+                               kQuickJsEnumerableStrings) == 0) {
       for (uint32_t i = 0; i < count; ++i) {
         JSValue pv = JS_GetProperty(ctx, argv[0], props[i].atom);
-        JS_DefinePropertyValue(ctx, spec, props[i].atom, pv, JS_PROP_C_W_E);
+        JS_DefinePropertyValue(ctx, spec, props[i].atom, pv,
+                               kQuickJsEnumerableWritableConfigurable);
       }
       for (uint32_t i = 0; i < count; ++i) JS_FreeAtom(ctx, props[i].atom);
       js_free(ctx, props);
@@ -990,17 +1011,19 @@ inline JSValue createCanvasFn(JSContext* ctx, JSValueConst, int argc, JSValueCon
   for (const char* method : kCanvasMethods) {
     JSValue mName = JS_NewString(ctx, method);
     JSValue data[2] = {ops, mName};
-    JS_DefinePropertyValueStr(ctx, drawCtx, method,
-                              JS_NewCFunctionData(ctx, canvasMethodFn, 0, 0, 2, data),
-                              JS_PROP_C_W_E);
+    JS_DefinePropertyValueStr(
+        ctx, drawCtx, method,
+        JS_NewCFunctionData(ctx, canvasMethodFn, 0, 0, 2, data),
+        kQuickJsEnumerableWritableConfigurable);
     JS_FreeValue(ctx, mName);
   }
   {
     JSValue mName = JS_NewString(ctx, "drawImage");
     JSValue data[2] = {ops, mName};
-    JS_DefinePropertyValueStr(ctx, drawCtx, "drawImage",
-                              JS_NewCFunctionData(ctx, canvasMethodFn, 1, 0, 2, data),
-                              JS_PROP_C_W_E);
+    JS_DefinePropertyValueStr(
+        ctx, drawCtx, "drawImage",
+        JS_NewCFunctionData(ctx, canvasMethodFn, 1, 0, 2, data),
+        kQuickJsEnumerableWritableConfigurable);
     JS_FreeValue(ctx, mName);
   }
   for (const char* prop : kAllCanvasProperties) {
@@ -1009,18 +1032,20 @@ inline JSValue createCanvasFn(JSContext* ctx, JSValueConst, int argc, JSValueCon
     JSValue setData[3] = {values, ops, pName};
     JSAtom atom = JS_NewAtom(ctx, prop);
     JS_DefinePropertyGetSet(
-        ctx, drawCtx, atom, JS_NewCFunctionData(ctx, canvasPropGetter, 0, 0, 2, getData),
+        ctx, drawCtx, atom,
+        JS_NewCFunctionData(ctx, canvasPropGetter, 0, 0, 2, getData),
         JS_NewCFunctionData(ctx, canvasPropSetter, 1, 0, 3, setData),
-        JS_PROP_CONFIGURABLE | JS_PROP_ENUMERABLE);
+        kQuickJsConfigurable | kQuickJsEnumerable);
     JS_FreeAtom(ctx, atom);
     JS_FreeValue(ctx, pName);
   }
   for (const auto& [factoryName, typeName] : kCanvasGradientFactories) {
     JSValue tStr = JS_NewString(ctx, typeName);
     JSValue gData[3] = {gradients, seqObj, tStr};
-    JS_DefinePropertyValueStr(ctx, drawCtx, factoryName,
-                              JS_NewCFunctionData(ctx, canvasGradientFactory, 0, 0, 3, gData),
-                              JS_PROP_C_W_E);
+    JS_DefinePropertyValueStr(
+        ctx, drawCtx, factoryName,
+        JS_NewCFunctionData(ctx, canvasGradientFactory, 0, 0, 3, gData),
+        kQuickJsEnumerableWritableConfigurable);
     JS_FreeValue(ctx, tStr);
   }
 
@@ -1028,20 +1053,26 @@ inline JSValue createCanvasFn(JSContext* ctx, JSValueConst, int argc, JSValueCon
   JSValue toSpecFn = JS_NewCFunctionData(ctx, canvasToSpec, 1, 0, 4, specData);
 
   JSValue surface = JS_NewObject(ctx);
-  JS_DefinePropertyValueStr(ctx, surface, "width", width, JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, surface, "height", height, JS_PROP_C_W_E);
+  JS_DefinePropertyValueStr(ctx, surface, "width", width,
+                            kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(ctx, surface, "height", height,
+                            kQuickJsEnumerableWritableConfigurable);
   JSValue ctxData[1] = {drawCtx};
-  JS_DefinePropertyValueStr(ctx, surface, "getContext",
-                            JS_NewCFunctionData(ctx, canvasGetContext, 1, 0, 1, ctxData),
-                            JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, surface, "toSpec", JS_DupValue(ctx, toSpecFn), JS_PROP_C_W_E);
+  JS_DefinePropertyValueStr(
+      ctx, surface, "getContext",
+      JS_NewCFunctionData(ctx, canvasGetContext, 1, 0, 1, ctxData),
+      kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(ctx, surface, "toSpec", JS_DupValue(ctx, toSpecFn),
+                            kQuickJsEnumerableWritableConfigurable);
   JSValue imgData[1] = {toSpecFn};
-  JS_DefinePropertyValueStr(ctx, surface, "toImage",
-                            JS_NewCFunctionData(ctx, canvasToImage, 1, 0, 1, imgData),
-                            JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, surface, "toBytes",
-                            JS_NewCFunctionData(ctx, canvasToBytes, 1, 0, 1, imgData),
-                            JS_PROP_C_W_E);
+  JS_DefinePropertyValueStr(
+      ctx, surface, "toImage",
+      JS_NewCFunctionData(ctx, canvasToImage, 1, 0, 1, imgData),
+      kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(
+      ctx, surface, "toBytes",
+      JS_NewCFunctionData(ctx, canvasToBytes, 1, 0, 1, imgData),
+      kQuickJsEnumerableWritableConfigurable);
 
   JS_FreeValue(ctx, toSpecFn);
   JS_FreeValue(ctx, drawCtx);
@@ -1073,7 +1104,8 @@ struct HookBox {
 };
 
 inline void hookBoxFinalizer(JSRuntime*, JSValue val) {
-  delete static_cast<HookBox*>(JS_GetOpaque(val, JS_GetClassID(val)));
+  std::unique_ptr<HookBox> owner(
+      static_cast<HookBox *>(JS_GetOpaque(val, JS_GetClassID(val))));
 }
 
 inline const BridgeHooks& getHooks(JSValueConst box) {
@@ -1156,15 +1188,16 @@ inline JSValue fetchWrapResponse(JSContext* ctx, JSValueConst, int argc, JSValue
   JSValue out = JS_NewObject(ctx);
   JSPropertyEnum* props = nullptr;
   uint32_t count = 0;
-  if (JS_GetOwnPropertyNames(ctx, &props, &count, raw, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) ==
-      0) {
+  if (JS_GetOwnPropertyNames(ctx, &props, &count, raw,
+                             kQuickJsEnumerableStrings) == 0) {
     for (uint32_t i = 0; i < count; ++i) {
       const char* k = JS_AtomToCString(ctx, props[i].atom);
       const bool skip = k && std::strcmp(k, "bodyBytes") == 0;
       if (k) JS_FreeCString(ctx, k);
       if (!skip) {
-        JS_DefinePropertyValue(ctx, out, props[i].atom, JS_GetProperty(ctx, raw, props[i].atom),
-                               JS_PROP_C_W_E);
+        JS_DefinePropertyValue(ctx, out, props[i].atom,
+                               JS_GetProperty(ctx, raw, props[i].atom),
+                               kQuickJsEnumerableWritableConfigurable);
       }
     }
     for (uint32_t i = 0; i < count; ++i) JS_FreeAtom(ctx, props[i].atom);
@@ -1173,18 +1206,22 @@ inline JSValue fetchWrapResponse(JSContext* ctx, JSValueConst, int argc, JSValue
 
   JSValue textData[1] = {bodyText};
   JSValue bytesData[1] = {bodyBytes};
-  JS_DefinePropertyValueStr(ctx, out, "text",
-                            JS_NewCFunctionData(ctx, fetchTextFn, 0, 0, 1, textData),
-                            JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, out, "json",
-                            JS_NewCFunctionData(ctx, fetchJsonFn, 0, 0, 1, textData),
-                            JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, out, "bytes",
-                            JS_NewCFunctionData(ctx, fetchBytesFn, 0, 0, 1, bytesData),
-                            JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, out, "arrayBuffer",
-                            JS_NewCFunctionData(ctx, fetchArrayBufferFn, 0, 0, 1, bytesData),
-                            JS_PROP_C_W_E);
+  JS_DefinePropertyValueStr(
+      ctx, out, "text",
+      JS_NewCFunctionData(ctx, fetchTextFn, 0, 0, 1, textData),
+      kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(
+      ctx, out, "json",
+      JS_NewCFunctionData(ctx, fetchJsonFn, 0, 0, 1, textData),
+      kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(
+      ctx, out, "bytes",
+      JS_NewCFunctionData(ctx, fetchBytesFn, 0, 0, 1, bytesData),
+      kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(
+      ctx, out, "arrayBuffer",
+      JS_NewCFunctionData(ctx, fetchArrayBufferFn, 0, 0, 1, bytesData),
+      kQuickJsEnumerableWritableConfigurable);
 
   JS_FreeValue(ctx, bodyBytes);
   JS_FreeValue(ctx, bodyText);
@@ -1353,19 +1390,23 @@ inline JSValue streamNextTransform(JSContext* ctx, JSValueConst, int argc, JSVal
   JS_FreeValue(ctx, doneVal);
 
   JSValue out = JS_NewObject(ctx);
-  JS_DefinePropertyValueStr(ctx, out, "done", JS_NewBool(ctx, done), JS_PROP_C_W_E);
+  JS_DefinePropertyValueStr(ctx, out, "done", JS_NewBool(ctx, done),
+                            kQuickJsEnumerableWritableConfigurable);
   if (done) {
-    JS_DefinePropertyValueStr(ctx, out, "value", JS_UNDEFINED, JS_PROP_C_W_E);
+    JS_DefinePropertyValueStr(ctx, out, "value", JS_UNDEFINED,
+                              kQuickJsEnumerableWritableConfigurable);
     return out;
   }
   if (isAny) {
     JSValue pair = JS_NewArray(ctx);
     JS_SetPropertyUint32(ctx, pair, 0, JS_GetPropertyStr(ctx, item, "handle"));
     JS_SetPropertyUint32(ctx, pair, 1, JS_GetPropertyStr(ctx, item, "value"));
-    JS_DefinePropertyValueStr(ctx, out, "value", pair, JS_PROP_C_W_E);
+    JS_DefinePropertyValueStr(ctx, out, "value", pair,
+                              kQuickJsEnumerableWritableConfigurable);
   } else {
-    JS_DefinePropertyValueStr(ctx, out, "value", JS_GetPropertyStr(ctx, item, "value"),
-                              JS_PROP_C_W_E);
+    JS_DefinePropertyValueStr(ctx, out, "value",
+                              JS_GetPropertyStr(ctx, item, "value"),
+                              kQuickJsEnumerableWritableConfigurable);
   }
   return out;
 }
@@ -1386,9 +1427,10 @@ inline JSValue streamSelfIterator(JSContext* ctx, JSValueConst, int, JSValueCons
                                   JSValue* funcData) {
   // funcData: [hookBox, nameOrNull, isAnyBool]
   JSValue iter = JS_NewObject(ctx);
-  JS_DefinePropertyValueStr(ctx, iter, "next",
-                            JS_NewCFunctionData(ctx, streamIterNext, 0, 0, 3, funcData),
-                            JS_PROP_C_W_E);
+  JS_DefinePropertyValueStr(
+      ctx, iter, "next",
+      JS_NewCFunctionData(ctx, streamIterNext, 0, 0, 3, funcData),
+      kQuickJsEnumerableWritableConfigurable);
   return iter;
 }
 
@@ -1406,7 +1448,8 @@ inline JSValue makeStreamIterable(JSContext* ctx, JSValueConst hookBox, JSValueC
   JSValue sym = JS_GetPropertyStr(ctx, global, "Symbol");
   JSValue asyncIterSym = JS_GetPropertyStr(ctx, sym, "asyncIterator");
   JSAtom atom = JS_ValueToAtom(ctx, asyncIterSym);
-  JS_DefinePropertyValue(ctx, iterable, atom, fn, JS_PROP_C_W_E);
+  JS_DefinePropertyValue(ctx, iterable, atom, fn,
+                         kQuickJsEnumerableWritableConfigurable);
   JS_FreeAtom(ctx, atom);
   JS_FreeValue(ctx, asyncIterSym);
   JS_FreeValue(ctx, sym);
@@ -1470,8 +1513,9 @@ inline JSValue lazyGlobalSetter(JSContext* ctx, JSValueConst, int argc, JSValueC
   JSValue global = JS_GetGlobalObject(ctx);
   JSAtom atom = JS_ValueToAtom(ctx, funcData[0]);
   JS_DeleteProperty(ctx, global, atom, 0);
-  JS_DefinePropertyValue(ctx, global, atom, argc >= 1 ? JS_DupValue(ctx, argv[0]) : JS_UNDEFINED,
-                         JS_PROP_C_W_E);
+  JS_DefinePropertyValue(ctx, global, atom,
+                         argc >= 1 ? JS_DupValue(ctx, argv[0]) : JS_UNDEFINED,
+                         kQuickJsEnumerableWritableConfigurable);
   JS_FreeAtom(ctx, atom);
   JS_FreeValue(ctx, global);
   return JS_UNDEFINED;
@@ -1483,7 +1527,7 @@ inline void defineLazyGetter(JSContext* ctx, JSValueConst global, const char* na
   JSValue setter = JS_NewCFunctionData(ctx, lazyGlobalSetter, 1, 0, 1, &nameVal);
   JSAtom atom = JS_NewAtom(ctx, name);
   JS_DefinePropertyGetSet(ctx, global, atom, getter, setter,
-                          JS_PROP_CONFIGURABLE | JS_PROP_ENUMERABLE);
+                          kQuickJsConfigurable | kQuickJsEnumerable);
   JS_FreeAtom(ctx, atom);
   JS_FreeValue(ctx, nameVal);
 }
@@ -1589,13 +1633,16 @@ inline JSValue lazyStaticGetter(JSContext* ctx, JSValueConst, int, JSValueConst*
       JS_NewClass(rt, parallelClassId, &kParallelClass);
       JS_DefinePropertyValueStr(
           ctx, global.get(), "parallelMap",
-          JS_NewCFunctionMagic(ctx, parallelMapFn, "parallelMap", 2, JS_CFUNC_generic_magic,
+          JS_NewCFunctionMagic(ctx, parallelMapFn, "parallelMap", 2,
+                               JS_CFUNC_generic_magic,
                                static_cast<int>(parallelClassId)),
-          JS_PROP_C_W_E);
+          kQuickJsEnumerableWritableConfigurable);
       returnName = "parallelMap";
       break;
     }
-  }
+    default:
+      return JS_ThrowInternalError(ctx, "Unknown lazy sandbox builtin");
+    }
   JSValue result = returnName ? JS_GetPropertyStr(ctx, global.get(), returnName) : JS_UNDEFINED;
   return result;
 }
@@ -1608,12 +1655,14 @@ inline JSValue lazyConsoleGetter(JSContext* ctx, JSValueConst, int, JSValueConst
   for (const char* level : {"log", "info", "warn", "error"}) {
     JSValue lvlVal = JS_NewString(ctx, level);
     JSValue data[2] = {funcData[0], lvlVal};
-    JS_DefinePropertyValueStr(ctx, con, level,
-                              JS_NewCFunctionData(ctx, consoleMethodFn, 0, 0, 2, data),
-                              JS_PROP_C_W_E);
+    JS_DefinePropertyValueStr(
+        ctx, con, level,
+        JS_NewCFunctionData(ctx, consoleMethodFn, 0, 0, 2, data),
+        kQuickJsEnumerableWritableConfigurable);
     JS_FreeValue(ctx, lvlVal);
   }
-  JS_DefinePropertyValueStr(ctx, global, "console", JS_DupValue(ctx, con), JS_PROP_C_W_E);
+  JS_DefinePropertyValueStr(ctx, global, "console", JS_DupValue(ctx, con),
+                            kQuickJsEnumerableWritableConfigurable);
   JS_FreeValue(ctx, global);
   return con;
 }
@@ -1627,10 +1676,12 @@ inline JSValue lazyWorkspaceGetter(JSContext* ctx, JSValueConst, int, JSValueCon
        {"readText", "readBytes", "writeBytes", "write", "read", "stat", "list", "root", "mkdir",
         "remove", "delete", "copy", "move", "exists"}) {
     std::string op = std::string("workspace.") + method;
-    JS_DefinePropertyValueStr(ctx, ws, method, makeDirectBridge(ctx, funcData[0], op.c_str(), -1),
-                              JS_PROP_C_W_E);
+    JS_DefinePropertyValueStr(
+        ctx, ws, method, makeDirectBridge(ctx, funcData[0], op.c_str(), -1),
+        kQuickJsEnumerableWritableConfigurable);
   }
-  JS_DefinePropertyValueStr(ctx, global, "workspace", JS_DupValue(ctx, ws), JS_PROP_C_W_E);
+  JS_DefinePropertyValueStr(ctx, global, "workspace", JS_DupValue(ctx, ws),
+                            kQuickJsEnumerableWritableConfigurable);
   JS_FreeValue(ctx, global);
   return ws;
 }
@@ -1641,15 +1692,19 @@ inline JSValue lazyStreamGetter(JSContext* ctx, JSValueConst, int, JSValueConst*
   deleteGlobalProp(ctx, global, "stream");
   JSValue sData[1] = {funcData[0]};
   JSValue stream = JS_NewCFunctionData(ctx, streamFn, 1, 0, 1, sData);
-  JS_DefinePropertyValueStr(ctx, stream, "any",
-                            JS_NewCFunctionData(ctx, streamAnyFn, 0, 0, 1, sData), JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, stream, "first",
-                            JS_NewCFunctionData(ctx, streamFirstFn, 1, 0, 1, sData),
-                            JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, stream, "open",
-                            JS_NewCFunctionData(ctx, streamOpenFn, 1, 0, 1, sData),
-                            JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, global, "stream", JS_DupValue(ctx, stream), JS_PROP_C_W_E);
+  JS_DefinePropertyValueStr(
+      ctx, stream, "any", JS_NewCFunctionData(ctx, streamAnyFn, 0, 0, 1, sData),
+      kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(
+      ctx, stream, "first",
+      JS_NewCFunctionData(ctx, streamFirstFn, 1, 0, 1, sData),
+      kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(
+      ctx, stream, "open",
+      JS_NewCFunctionData(ctx, streamOpenFn, 1, 0, 1, sData),
+      kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(ctx, global, "stream", JS_DupValue(ctx, stream),
+                            kQuickJsEnumerableWritableConfigurable);
   JS_FreeValue(ctx, global);
   return stream;
 }
@@ -1668,24 +1723,29 @@ inline JSValue lazyHelperNsGetter(JSContext* ctx, JSValueConst, int, JSValueCons
   JSValue target = JS_NewObject(ctx);
   if (std::strcmp(ns, "crypto") == 0) {
     JSValue sData[1] = {funcData[0]};
-    JS_DefinePropertyValueStr(ctx, target, "randomUUID",
-                              JS_NewCFunctionData(ctx, cryptoRandomUuidFn, 0, 0, 1, sData),
-                              JS_PROP_C_W_E);
-    JS_DefinePropertyValueStr(ctx, target, "getRandomValues",
-                              JS_NewCFunctionData(ctx, cryptoGetRandomValuesFn, 1, 0, 1, sData),
-                              JS_PROP_C_W_E);
+    JS_DefinePropertyValueStr(
+        ctx, target, "randomUUID",
+        JS_NewCFunctionData(ctx, cryptoRandomUuidFn, 0, 0, 1, sData),
+        kQuickJsEnumerableWritableConfigurable);
+    JS_DefinePropertyValueStr(
+        ctx, target, "getRandomValues",
+        JS_NewCFunctionData(ctx, cryptoGetRandomValuesFn, 1, 0, 1, sData),
+        kQuickJsEnumerableWritableConfigurable);
 #if defined(__APPLE__)
     JS_DefinePropertyValueStr(ctx, target, "digest",
-                              JS_NewCFunction(ctx, cryptoDigestFn, "digest", 2), JS_PROP_C_W_E);
-    JS_DefinePropertyValueStr(ctx, target, "hmac", JS_NewCFunction(ctx, cryptoHmacFn, "hmac", 3),
-                              JS_PROP_C_W_E);
+                              JS_NewCFunction(ctx, cryptoDigestFn, "digest", 2),
+                              kQuickJsEnumerableWritableConfigurable);
+    JS_DefinePropertyValueStr(ctx, target, "hmac",
+                              JS_NewCFunction(ctx, cryptoHmacFn, "hmac", 3),
+                              kQuickJsEnumerableWritableConfigurable);
 #endif
   }
   JSValue trapData[2] = {funcData[0], funcData[1]};
   JSValue handler = JS_NewObject(ctx);
-  JS_DefinePropertyValueStr(ctx, handler, "get",
-                            JS_NewCFunctionData(ctx, helperProxyGet, 3, 0, 2, trapData),
-                            JS_PROP_C_W_E);
+  JS_DefinePropertyValueStr(
+      ctx, handler, "get",
+      JS_NewCFunctionData(ctx, helperProxyGet, 3, 0, 2, trapData),
+      kQuickJsEnumerableWritableConfigurable);
   JSValue proxyCtor = JS_GetPropertyStr(ctx, global, "Proxy");
   JSValue pArgs[2] = {target, handler};
   JSValue proxy = JS_CallConstructor(ctx, proxyCtor, 2, pArgs);
@@ -1693,7 +1753,8 @@ inline JSValue lazyHelperNsGetter(JSContext* ctx, JSValueConst, int, JSValueCons
   JS_FreeValue(ctx, target);
   JS_FreeValue(ctx, handler);
 
-  JS_DefinePropertyValueStr(ctx, global, ns, JS_DupValue(ctx, proxy), JS_PROP_C_W_E);
+  JS_DefinePropertyValueStr(ctx, global, ns, JS_DupValue(ctx, proxy),
+                            kQuickJsEnumerableWritableConfigurable);
   JS_FreeCString(ctx, ns);
   JS_FreeValue(ctx, global);
   return proxy;
@@ -1710,47 +1771,68 @@ inline void install(JSContext* ctx, const BridgeHooks& hooks) {
                                            nullptr};
   JS_NewClass(rt, hookBoxClassId, &kHookBoxClass);
   JSValue hookBox = JS_NewObjectClass(ctx, static_cast<int>(hookBoxClassId));
-  JS_SetOpaque(hookBox, new HookBox{hooks});
+  auto hooksOwner = std::make_unique<HookBox>(HookBox{hooks});
+  JS_SetOpaque(hookBox, hooksOwner.release());
 
   // Cheap single-function direct bridge bindings
-  JS_DefinePropertyValueStr(ctx, global, "output", makeDirectBridge(ctx, hookBox, "output", 2),
-                            JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, global, "emit", makeDirectBridge(ctx, hookBox, "emit", 2),
-                            JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, global, "__callTool", makeDirectBridge(ctx, hookBox, "tool", 2),
-                            JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, global, "__nativeCapabilityDispatch",
-                            makeDirectBridge(ctx, hookBox, "capabilityModule", -1), JS_PROP_C_W_E);
+  JS_DefinePropertyValueStr(ctx, global, "output",
+                            makeDirectBridge(ctx, hookBox, "output", 2),
+                            kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(ctx, global, "emit",
+                            makeDirectBridge(ctx, hookBox, "emit", 2),
+                            kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(ctx, global, "__callTool",
+                            makeDirectBridge(ctx, hookBox, "tool", 2),
+                            kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(
+      ctx, global, "__nativeCapabilityDispatch",
+      makeDirectBridge(ctx, hookBox, "capabilityModule", -1),
+      kQuickJsEnumerableWritableConfigurable);
   JS_DefinePropertyValueStr(ctx, global, "__nativeWasmDispatch",
-                            makeDirectBridge(ctx, hookBox, "wasmModule", -1), JS_PROP_C_W_E);
+                            makeDirectBridge(ctx, hookBox, "wasmModule", -1),
+                            kQuickJsEnumerableWritableConfigurable);
   JS_DefinePropertyValueStr(ctx, global, "__nativeHostDispatch",
-                            makeDirectBridge(ctx, hookBox, "hostModule", -1), JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, global, "getSecret", makeDirectBridge(ctx, hookBox, "secret", 1),
-                            JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, global, "sleep", makeDirectBridge(ctx, hookBox, "sleep", 1),
-                            JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, global, "progress", makeDirectBridge(ctx, hookBox, "progress", 2),
-                            JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, global, "assetToSandbox",
-                            makeDirectBridge(ctx, hookBox, "assetToSandbox", -1), JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, global, "sandboxToAsset",
-                            makeDirectBridge(ctx, hookBox, "sandboxToAsset", -1), JS_PROP_C_W_E);
+                            makeDirectBridge(ctx, hookBox, "hostModule", -1),
+                            kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(ctx, global, "getSecret",
+                            makeDirectBridge(ctx, hookBox, "secret", 1),
+                            kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(ctx, global, "sleep",
+                            makeDirectBridge(ctx, hookBox, "sleep", 1),
+                            kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(ctx, global, "progress",
+                            makeDirectBridge(ctx, hookBox, "progress", 2),
+                            kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(
+      ctx, global, "assetToSandbox",
+      makeDirectBridge(ctx, hookBox, "assetToSandbox", -1),
+      kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(
+      ctx, global, "sandboxToAsset",
+      makeDirectBridge(ctx, hookBox, "sandboxToAsset", -1),
+      kQuickJsEnumerableWritableConfigurable);
   {
     JSValue fData[1] = {hookBox};
     JS_DefinePropertyValueStr(ctx, global, "fetch",
-                              JS_NewCFunctionData(ctx, fetchFn, 1, 0, 1, fData), JS_PROP_C_W_E);
+                              JS_NewCFunctionData(ctx, fetchFn, 1, 0, 1, fData),
+                              kQuickJsEnumerableWritableConfigurable);
   }
   JS_DefinePropertyValueStr(ctx, global, "toBase64",
-                            JS_NewCFunction(ctx, toBase64Fn, "toBase64", 1), JS_PROP_C_W_E);
+                            JS_NewCFunction(ctx, toBase64Fn, "toBase64", 1),
+                            kQuickJsEnumerableWritableConfigurable);
   JS_DefinePropertyValueStr(ctx, global, "fromBase64",
-                            JS_NewCFunction(ctx, fromBase64Fn, "fromBase64", 1), JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, global, "toHex", JS_NewCFunction(ctx, toHexFn, "toHex", 1),
-                            JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, global, "fromHex", JS_NewCFunction(ctx, fromHexFn, "fromHex", 1),
-                            JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, global, "createCanvas",
-                            JS_NewCFunction(ctx, createCanvasFn, "createCanvas", 2),
-                            JS_PROP_C_W_E);
+                            JS_NewCFunction(ctx, fromBase64Fn, "fromBase64", 1),
+                            kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(ctx, global, "toHex",
+                            JS_NewCFunction(ctx, toHexFn, "toHex", 1),
+                            kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(ctx, global, "fromHex",
+                            JS_NewCFunction(ctx, fromHexFn, "fromHex", 1),
+                            kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(
+      ctx, global, "createCanvas",
+      JS_NewCFunction(ctx, createCanvasFn, "createCanvas", 2),
+      kQuickJsEnumerableWritableConfigurable);
 
   // The private array retains the original getter identities without exposing
   // them to guest mutation. QuickJS traces the function-data cycle.
@@ -1783,7 +1865,8 @@ inline void install(JSContext* ctx, const BridgeHooks& hooks) {
     JS_FreeValue(ctx, nsStr);
   }
 
-  JS_DefinePropertyValueStr(ctx, global, "__runDone", JS_FALSE, JS_PROP_C_W_E);
+  JS_DefinePropertyValueStr(ctx, global, "__runDone", JS_FALSE,
+                            kQuickJsEnumerableWritableConfigurable);
 
   JS_FreeValue(ctx, hookBox);
   JS_FreeValue(ctx, global);

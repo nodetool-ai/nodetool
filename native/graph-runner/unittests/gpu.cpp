@@ -1303,7 +1303,7 @@ void textureAndStagingPoolReuse() {
     const uint8_t r = uint8_t(20 + i * 35);
     const uint8_t g = uint8_t(220 - i * 30);
     const uint8_t b = uint8_t(40 + i * 25);
-    std::vector<uint8_t> px(64 * 64 * 4);
+    std::vector<uint8_t> px(size_t{64} * 64 * 4);
     for (size_t p = 0; p < px.size(); p += 4) {
       px[p] = r; px[p + 1] = g; px[p + 2] = b; px[p + 3] = 255;
     }
@@ -1351,21 +1351,6 @@ int main(int argc, char** argv) {
   catalogText.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
   catalog = gpu::parseCatalog(catalogText);
 
-#ifdef NODETOOL_GRAPH_RUNNER_GPU
-  if (argc > 2 && std::string(argv[2]) == "--review-F6") {
-    sparseComputeStartsCleared();
-    return failures ? 1 : 0;
-  }
-  if (argc > 2 && std::string(argv[2]) == "--review-F5") {
-    failedBatchPassPreservesEarlierWork();
-    return failures ? 1 : 0;
-  }
-#endif
-  if (argc > 2 && std::string(argv[2]) == "--review-codec") {
-    codecRoundTrips();
-    std::printf("codecRoundTrips: %d checks, %d failures\n", checks, failures);
-    return failures ? 1 : 0;
-  }
   packerMatchesTypegpu();
   numbersFollowJavaScript();
   recipeParamsResolve();

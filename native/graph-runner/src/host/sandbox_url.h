@@ -81,8 +81,8 @@ inline bool isSpecialScheme(std::string_view scheme) {
 inline void appendPercentEncoded(std::string& out, uint8_t b) {
   static constexpr char kHex[] = "0123456789ABCDEF";
   out.push_back('%');
-  out.push_back(kHex[(b >> 4) & 0x0F]);
-  out.push_back(kHex[b & 0x0F]);
+  out.push_back(kHex[(static_cast<unsigned>(b) >> 4u) & 0x0Fu]);
+  out.push_back(kHex[b & 0x0Fu]);
 }
 
 // Percent-encoding predicates per WHATWG URL Standard §1.3.
@@ -130,7 +130,7 @@ inline std::string decodeFormComponent(std::string_view s) {
                isHexDigit(static_cast<unsigned char>(s[i + 1])) &&
                isHexDigit(static_cast<unsigned char>(s[i + 2]))) {
       const uint8_t b = static_cast<uint8_t>(
-          (hexVal(static_cast<unsigned char>(s[i + 1])) << 4) |
+          hexVal(static_cast<unsigned char>(s[i + 1])) * 16 +
           hexVal(static_cast<unsigned char>(s[i + 2])));
       raw.push_back(b);
       i += 2;
@@ -153,9 +153,9 @@ inline std::string percentDecodeRaw(std::string_view s) {
     if (s[i] == '%' && i + 2 < s.size() &&
         isHexDigit(static_cast<unsigned char>(s[i + 1])) &&
         isHexDigit(static_cast<unsigned char>(s[i + 2]))) {
-      out.push_back(static_cast<char>(
-          (hexVal(static_cast<unsigned char>(s[i + 1])) << 4) |
-          hexVal(static_cast<unsigned char>(s[i + 2]))));
+      out.push_back(
+          static_cast<char>(hexVal(static_cast<unsigned char>(s[i + 1])) * 16 +
+                            hexVal(static_cast<unsigned char>(s[i + 2]))));
       i += 2;
     } else {
       out.push_back(s[i]);
@@ -249,7 +249,8 @@ inline std::optional<std::string> parseIpv6(std::string_view input) {
     int length = 0;
     size_t start = i;
     while (length < 4 && i < input.size() && isHexDigit(static_cast<unsigned char>(input[i]))) {
-      value = (value << 4) | static_cast<uint32_t>(hexVal(static_cast<unsigned char>(input[i])));
+      value = (value << 4u) | static_cast<uint32_t>(
+                                  hexVal(static_cast<unsigned char>(input[i])));
       ++i;
       ++length;
     }
@@ -282,7 +283,8 @@ inline std::optional<std::string> parseIpv6(std::string_view input) {
           if (*ipv4Piece > 255) return std::nullopt;
           ++i;
         }
-        address[pieceIndex] = static_cast<uint16_t>((address[pieceIndex] << 8) | *ipv4Piece);
+        address[pieceIndex] = static_cast<uint16_t>(
+            (static_cast<uint32_t>(address[pieceIndex]) << 8u) | *ipv4Piece);
         ++numbersSeen;
         if (numbersSeen == 2 || numbersSeen == 4) ++pieceIndex;
       }
@@ -365,8 +367,8 @@ inline std::optional<uint32_t> parseIpv4Number(std::string_view part) {
   uint64_t val = 0;
   for (unsigned char c : part) {
     int d = -1;
-    if (base == 8 && c >= '0' && c <= '7') d = c - '0';
-    else if (base == 10 && isAsciiDigit(c)) d = c - '0';
+    if ((base == 8 && c >= '0' && c <= '7') || (base == 10 && isAsciiDigit(c)))
+      d = c - '0';
     else if (base == 16 && isHexDigit(c)) d = hexVal(c);
     else return std::nullopt;
     val = val * static_cast<uint64_t>(base) + static_cast<uint64_t>(d);
@@ -423,8 +425,8 @@ inline std::optional<std::string> tryParseIpv4(std::string_view asciiDomain) {
     ipv4 += nums[i] << (8 * (3 - i));
   }
   char buf[32];
-  std::snprintf(buf, sizeof(buf), "%u.%u.%u.%u", (ipv4 >> 24) & 255, (ipv4 >> 16) & 255,
-                (ipv4 >> 8) & 255, ipv4 & 255);
+  std::snprintf(buf, sizeof(buf), "%u.%u.%u.%u", (ipv4 >> 24u) & 255u,
+                (ipv4 >> 16u) & 255u, (ipv4 >> 8u) & 255u, ipv4 & 255u);
   return std::string(buf);
 }
 
@@ -503,7 +505,7 @@ inline std::optional<std::string> parseHost(std::string_view input, bool isOpaqu
 
   if (auto ip = tryParseIpv4(asciiDomain)) {
     if (ip->empty()) return std::nullopt;  // Invalid IPv4.
-    return *ip;
+    return ip;
   }
   return asciiDomain;
 }
@@ -685,7 +687,12 @@ inline std::optional<UrlRecord> parseUrl(std::string_view rawInput,
   if (schemeEnd != std::string::npos && base && scheme == base->scheme && isSpecialScheme(scheme)) {
     const auto rest = std::string_view(input).substr(schemeEnd + 1);
     const auto slash = [](char c) { return c == '/' || c == '\\'; };
-    if (rest.size() < 2 || !slash(rest[0]) || !slash(rest[1])) {
+    const bool fileDrive = scheme == "file" && rest.size() >= 2 &&
+                           isAsciiAlpha(static_cast<unsigned char>(rest[0])) &&
+                           (rest[1] == ':' || rest[1] == '|') &&
+                           (rest.size() == 2 || slash(rest[2]) ||
+                            rest[2] == '?' || rest[2] == '#');
+    if (!fileDrive && (rest.size() < 2 || !slash(rest[0]) || !slash(rest[1]))) {
       input.erase(0, schemeEnd + 1);
       schemeEnd = std::string::npos;
     }
@@ -906,12 +913,12 @@ inline void paramsFinalizer(JSRuntime*, JSValue val) {
 }
 
 inline void urlFinalizer(JSRuntime* rt, JSValue val) {
-  auto* w = static_cast<UrlWrapper*>(JS_GetOpaque(val, JS_GetClassID(val)));
+  std::unique_ptr<UrlWrapper> w(
+      static_cast<UrlWrapper *>(JS_GetOpaque(val, JS_GetClassID(val))));
   if (w) {
     if (!JS_IsUndefined(w->searchParamsObj)) {
       JS_FreeValueRT(rt, w->searchParamsObj);
     }
-    delete w;
   }
 }
 
@@ -1357,11 +1364,14 @@ inline JSValue createUrlObject(JSContext* ctx, JSValueConst proto, JSClassID url
     JS_FreeValue(ctx, obj);
     return JS_EXCEPTION;
   }
-  JS_SetOpaque(paramsObj, new ParamsWrapper{sharedParams});
+  auto paramsOwner =
+      std::make_unique<ParamsWrapper>(ParamsWrapper{sharedParams});
+  JS_SetOpaque(paramsObj, paramsOwner.release());
 
-  auto* wrapper = new UrlWrapper{std::move(sharedRec), std::move(sharedParams), paramsObj,
-                                 JS_GetRuntime(ctx)};
-  JS_SetOpaque(obj, wrapper);
+  auto wrapper = std::make_unique<UrlWrapper>(
+      UrlWrapper{std::move(sharedRec), std::move(sharedParams), paramsObj,
+                 JS_GetRuntime(ctx)});
+  JS_SetOpaque(obj, wrapper.release());
   return obj;
 }
 
@@ -1749,7 +1759,7 @@ inline void defineProp(JSContext* ctx, JSValueConst proto, const char* name, JSV
                        JSValue setter = JS_UNDEFINED) {
   JSAtom atom = JS_NewAtom(ctx, name);
   JS_DefinePropertyGetSet(ctx, proto, atom, getter, setter,
-                          JS_PROP_CONFIGURABLE | JS_PROP_ENUMERABLE);
+                          kQuickJsConfigurable | kQuickJsEnumerable);
   JS_FreeAtom(ctx, atom);
 }
 
@@ -1813,7 +1823,7 @@ inline void install(JSContext* ctx, bool publishUrl = true, bool publishParams =
     JSValue iterSym = JS_GetPropertyStr(ctx, sym, "iterator");
     JSAtom iterAtom = JS_ValueToAtom(ctx, iterSym);
     JS_DefinePropertyValue(ctx, pProto, iterAtom, entriesFn,
-                           JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE);
+                           kQuickJsWritableConfigurable);
     JS_FreeAtom(ctx, iterAtom);
     JS_FreeValue(ctx, iterSym);
     JS_FreeValue(ctx, sym);

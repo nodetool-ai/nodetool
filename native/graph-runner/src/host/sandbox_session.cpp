@@ -40,8 +40,9 @@ using Json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
 
 constexpr size_t kMaxJsonDepth = 256;
-constexpr size_t kMaxBridgeBytes = 10 * 1024 * 1024;
-constexpr size_t kMaxGlobalsBytes = 32 * 1024 * 1024;
+constexpr size_t kMaxInitialArrayItems = 1024;
+constexpr size_t kMaxBridgeBytes = size_t{10} * 1024 * 1024;
+constexpr size_t kMaxGlobalsBytes = size_t{32} * 1024 * 1024;
 constexpr std::string_view kBytesMarker = "__nodetool_sandbox_bytes__";
 
 // RAII owner for an inner QuickJS JSValue.
@@ -121,7 +122,7 @@ std::string pendingException(JSContext* ctx) {
 // for the C++ frames that the nested runtime's host calls add. Zero when the
 // platform cannot tell.
 size_t remainingStack() {
-  constexpr size_t headroom = 1024 * 1024;
+  constexpr size_t headroom = size_t{1024} * 1024;
   char here = 0;
   const auto sp = reinterpret_cast<uintptr_t>(&here);
   uintptr_t low = 0;
@@ -169,17 +170,20 @@ std::string encodeBase64(std::span<const uint8_t> bytes) {
   char* dst = out.data();
   size_t i = 0;
   for (; i + 2 < bytes.size(); i += 3) {
-    const uint32_t v = (uint32_t(bytes[i]) << 16) | (uint32_t(bytes[i + 1]) << 8) | uint32_t(bytes[i + 2]);
-    *dst++ = kTable[(v >> 18) & 63];
-    *dst++ = kTable[(v >> 12) & 63];
-    *dst++ = kTable[(v >> 6) & 63];
-    *dst++ = kTable[v & 63];
+    const uint32_t v = (uint32_t(bytes[i]) << 16u) |
+                       (uint32_t(bytes[i + 1]) << 8u) | uint32_t(bytes[i + 2]);
+    *dst++ = kTable[(v >> 18u) & 63u];
+    *dst++ = kTable[(v >> 12u) & 63u];
+    *dst++ = kTable[(v >> 6u) & 63u];
+    *dst++ = kTable[v & 63u];
   }
   if (i < bytes.size()) {
-    const uint32_t v = (uint32_t(bytes[i]) << 16) | (i + 1 < bytes.size() ? (uint32_t(bytes[i + 1]) << 8) : 0);
-    *dst++ = kTable[(v >> 18) & 63];
-    *dst++ = kTable[(v >> 12) & 63];
-    *dst++ = (i + 1 < bytes.size()) ? kTable[(v >> 6) & 63] : '=';
+    const uint32_t v =
+        (uint32_t(bytes[i]) << 16u) |
+        (i + 1 < bytes.size() ? (uint32_t(bytes[i + 1]) << 8u) : 0);
+    *dst++ = kTable[(v >> 18u) & 63u];
+    *dst++ = kTable[(v >> 12u) & 63u];
+    *dst++ = (i + 1 < bytes.size()) ? kTable[(v >> 6u) & 63u] : '=';
     *dst++ = '=';
   }
   return out;
@@ -190,10 +194,11 @@ std::vector<uint8_t> decodeBase64(std::string_view input) {
     std::array<int8_t, 256> t{};
     t.fill(-1);
     for (int i = 0; i < 26; ++i) {
-      t[size_t('A' + i)] = int8_t(i);
-      t[size_t('a' + i)] = int8_t(i + 26);
+      t[size_t('A') + size_t(i)] = int8_t(i);
+      t[size_t('a') + size_t(i)] = int8_t(i + 26);
     }
-    for (int i = 0; i < 10; ++i) t[size_t('0' + i)] = int8_t(i + 52);
+    for (int i = 0; i < 10; ++i)
+      t[size_t('0') + size_t(i)] = int8_t(i + 52);
     t[size_t('+')] = 62;
     t[size_t('/')] = 63;
     t[size_t('-')] = 62;
@@ -208,11 +213,11 @@ std::vector<uint8_t> decodeBase64(std::string_view input) {
     if (ch == '=' || ch == ' ' || ch == '\n' || ch == '\r' || ch == '\t') continue;
     const int8_t v = kDecode[ch];
     if (v < 0) throw std::runtime_error("Invalid base64 byte payload");
-    acc = (acc << 6) | uint32_t(v);
+    acc = (acc << 6u) | uint32_t(v);
     bits += 6;
     if (bits >= 8) {
       bits -= 8;
-      out.push_back(uint8_t((acc >> bits) & 0xff));
+      out.push_back(uint8_t((acc >> static_cast<unsigned>(bits)) & 0xffu));
     }
   }
   return out;
@@ -361,11 +366,10 @@ Json toJson(const SandboxValue& v) {
     using T = std::decay_t<decltype(x)>;
     if constexpr (std::is_same_v<T, std::monostate> || std::is_same_v<T, std::nullptr_t>) {
       return Json(nullptr);
-    } else if constexpr (std::is_same_v<T, bool>) {
-      return Json(x);
     } else if constexpr (std::is_same_v<T, double>) {
       return std::isfinite(x) ? Json(x) : Json(nullptr);
-    } else if constexpr (std::is_same_v<T, std::string>) {
+    } else if constexpr (std::is_same_v<T, bool> ||
+                         std::is_same_v<T, std::string>) {
       return Json(x);
     } else if constexpr (std::is_same_v<T, SandboxValue::Bytes>) {
       return Json{{std::string(kBytesMarker), encodeBase64(x.data)}};
@@ -419,6 +423,10 @@ SandboxValue fromEngineImpl(js::Engine& en, const js::Value& v, size_t depth,
     }
   }
   struct AncestorGuard {
+    AncestorGuard(std::vector<const void *> &ancestors, bool active)
+        : list(ancestors), pushed(active) {}
+    AncestorGuard(const AncestorGuard &) = delete;
+    AncestorGuard &operator=(const AncestorGuard &) = delete;
     std::vector<const void*>& list;
     bool pushed;
     ~AncestorGuard() { if (pushed) list.pop_back(); }
@@ -432,11 +440,10 @@ SandboxValue fromEngineImpl(js::Engine& en, const js::Value& v, size_t depth,
     AncestorGuard guard{ancestors, identity != nullptr};
     const size_t len = en.arrayLength(v);
     SandboxValue::Array arr;
-    // Every serialized element costs at least two bytes (including [] and "").
-    if (len > budget / 2) {
-      throw std::runtime_error(std::string(what) + " size limit exceeded");
-    }
-    arr.items.reserve(len);
+    // Empty binary elements cost no payload bytes. Bound the initial
+    // allocation, then charge each value as it is converted, including holes as
+    // null.
+    arr.items.reserve(std::min({len, budget / 2, kMaxInitialArrayItems}));
     for (size_t i = 0; i < len; ++i) {
       auto elem = en.getIndex(v, i);
       auto converted = fromEngineImpl(en, elem, depth + 1, maxDepth, budget, what, ancestors);
@@ -603,6 +610,10 @@ SandboxValue fromInnerImpl(JSContext* ctx, JSValueConst v, size_t depth,
     if (active == ptr) throw std::runtime_error("TypeError: Converting circular structure");
   }
   struct AncestorGuard {
+    explicit AncestorGuard(std::vector<const void *> &ancestors)
+        : list(ancestors) {}
+    AncestorGuard(const AncestorGuard &) = delete;
+    AncestorGuard &operator=(const AncestorGuard &) = delete;
     std::vector<const void*>& list;
     ~AncestorGuard() { list.pop_back(); }
   };
@@ -617,10 +628,7 @@ SandboxValue fromInnerImpl(JSContext* ctx, JSValueConst v, size_t depth,
     if (JS_GetLength(ctx, v, &len) < 0) throw std::runtime_error(pendingException(ctx));
     const size_t count = len > 0 ? size_t(len) : 0;
     SandboxValue::Array arr;
-    if (count > budget / 2) {
-      throw std::runtime_error(std::string(what) + " size limit exceeded");
-    }
-    arr.items.reserve(count);
+    arr.items.reserve(std::min({count, budget / 2, kMaxInitialArrayItems}));
     for (size_t i = 0; i < count; ++i) {
       ScopedValue elem(ctx, JS_GetPropertyUint32(ctx, v, uint32_t(i)));
       if (JS_IsException(elem.get())) throw std::runtime_error(pendingException(ctx));
@@ -657,10 +665,14 @@ SandboxValue fromInnerImpl(JSContext* ctx, JSValueConst v, size_t depth,
   JSPropertyEnum* props = nullptr;
   uint32_t propCount = 0;
   if (JS_GetOwnPropertyNames(ctx, &props, &propCount, v,
-                             JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0) {
+                             kQuickJsEnumerableStrings) < 0) {
     throw std::runtime_error(pendingException(ctx));
   }
   struct PropGuard {
+    PropGuard(JSContext *context, JSPropertyEnum *properties, uint32_t length)
+        : ctx(context), props(properties), count(length) {}
+    PropGuard(const PropGuard &) = delete;
+    PropGuard &operator=(const PropGuard &) = delete;
     JSContext* ctx;
     JSPropertyEnum* props;
     uint32_t count;
@@ -746,8 +758,9 @@ JSValue adoptIntoInner(JSContext* ctx, ExternalMemoryTracker* tracker,
   JSValue buf = JS_NewArrayBuffer(ctx, rawData, len, 0, &innerAdoptedRealloc, box.get(), false);
   if (JS_IsException(buf)) throw std::runtime_error(pendingException(ctx));
   // `buf` now owns `box`; innerAdoptedRealloc releases `box` and refunds `tracker->used`.
-  if (tracker) tracker->used += len;
-  (void)box.release();
+  auto *adopted = box.release();
+  if (adopted->tracker)
+    adopted->tracker->used += adopted->charged;
   ScopedValue bufGuard(ctx, buf);
   JSValueConst argv[] = {bufGuard.get()};
   JSValue arr = JS_NewTypedArray(ctx, 1, argv, JS_TYPED_ARRAY_UINT8);
@@ -784,7 +797,9 @@ JSValue toInner(JSContext* ctx, SandboxValue v, ExternalMemoryTracker* tracker =
       if (JS_IsException(arr.get())) throw std::runtime_error(pendingException(ctx));
       for (size_t i = 0; i < x.items.size(); ++i) {
         JSValue elem = toInner(ctx, std::move(x.items[i]), tracker);
-        if (JS_DefinePropertyValueUint32(ctx, arr.get(), uint32_t(i), elem, JS_PROP_C_W_E) < 0) {
+        if (JS_DefinePropertyValueUint32(
+                ctx, arr.get(), uint32_t(i), elem,
+                kQuickJsEnumerableWritableConfigurable) < 0) {
           throw std::runtime_error(pendingException(ctx));
         }
       }
@@ -794,7 +809,9 @@ JSValue toInner(JSContext* ctx, SandboxValue v, ExternalMemoryTracker* tracker =
       if (JS_IsException(obj.get())) throw std::runtime_error(pendingException(ctx));
       for (auto& [k, val] : x.props) {
         JSValue prop = toInner(ctx, std::move(val), tracker);
-        if (JS_DefinePropertyValueStr(ctx, obj.get(), k.c_str(), prop, JS_PROP_C_W_E) < 0) {
+        if (JS_DefinePropertyValueStr(ctx, obj.get(), k.c_str(), prop,
+                                      kQuickJsEnumerableWritableConfigurable) <
+            0) {
           throw std::runtime_error(pendingException(ctx));
         }
       }
@@ -815,17 +832,29 @@ struct DirectTranscodeContext {
     size_t keyLen = 0;
   };
   struct CStringGuard {
+    CStringGuard(JSContext *context, const char *text)
+        : ctx(context), ptr(text) {}
+    CStringGuard(const CStringGuard &) = delete;
+    CStringGuard &operator=(const CStringGuard &) = delete;
     JSContext* ctx;
     const char* ptr;
     ~CStringGuard() { if (ptr) JS_FreeCString(ctx, ptr); }
   };
   struct PropGuard {
+    PropGuard(JSContext *context, JSPropertyEnum *properties, uint32_t length)
+        : ctx(context), props(properties), count(length) {}
+    PropGuard(const PropGuard &) = delete;
+    PropGuard &operator=(const PropGuard &) = delete;
     JSContext* ctx;
     JSPropertyEnum* props;
     uint32_t count;
     ~PropGuard() { JS_FreePropertyEnum(ctx, props, count); }
   };
   struct AncestorGuard {
+    explicit AncestorGuard(std::vector<const void *> &ancestors)
+        : list(ancestors) {}
+    AncestorGuard(const AncestorGuard &) = delete;
+    AncestorGuard &operator=(const AncestorGuard &) = delete;
     std::vector<const void*>& list;
     ~AncestorGuard() { list.pop_back(); }
   };
@@ -870,6 +899,9 @@ struct DirectTranscodeContext {
       srcDataAtom = JS_NewAtom(srcCtx, "data");
     }
   }
+
+  DirectTranscodeContext(const DirectTranscodeContext &) = delete;
+  DirectTranscodeContext &operator=(const DirectTranscodeContext &) = delete;
 
   ~DirectTranscodeContext() {
     if (srcToJsonAtom != JS_ATOM_NULL) JS_FreeAtom(srcCtx, srcToJsonAtom);
@@ -1012,7 +1044,9 @@ struct DirectTranscodeContext {
           charge(4);
           dstElem = JS_NULL;
         }
-        if (JS_DefinePropertyValueUint32(dstCtx, arr.get(), uint32_t(i), dstElem, JS_PROP_C_W_E) < 0) {
+        if (JS_DefinePropertyValueUint32(
+                dstCtx, arr.get(), uint32_t(i), dstElem,
+                kQuickJsEnumerableWritableConfigurable) < 0) {
           throwDstError();
         }
       }
@@ -1035,7 +1069,7 @@ struct DirectTranscodeContext {
     JSPropertyEnum* props = nullptr;
     uint32_t propCount = 0;
     if (JS_GetOwnPropertyNames(srcCtx, &props, &propCount, v,
-                               JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0) {
+                               kQuickJsEnumerableStrings) < 0) {
       throw std::runtime_error(pendingException(srcCtx));
     }
     PropGuard propGuard{srcCtx, props, propCount};
@@ -1092,14 +1126,18 @@ struct DirectTranscodeContext {
         charge(b64.size() + 2);
         JSValue s = JS_NewStringLen(dstCtx, b64.data(), b64.size());
         if (JS_IsException(s)) throwDstError();
-        if (JS_DefinePropertyValue(dstCtx, obj.get(), dstAtom, s, JS_PROP_C_W_E) < 0) {
+        if (JS_DefinePropertyValue(dstCtx, obj.get(), dstAtom, s,
+                                   kQuickJsEnumerableWritableConfigurable) <
+            0) {
           throwDstError();
         }
         continue;
       }
       JSValue dstProp = transcode(propVal.get(), depth + 1);
       if (!JS_IsUndefined(dstProp)) {
-        if (JS_DefinePropertyValue(dstCtx, obj.get(), dstAtom, dstProp, JS_PROP_C_W_E) < 0) {
+        if (JS_DefinePropertyValue(dstCtx, obj.get(), dstAtom, dstProp,
+                                   kQuickJsEnumerableWritableConfigurable) <
+            0) {
           throwDstError();
         }
       }
@@ -1119,7 +1157,7 @@ struct DirectTranscodeContext {
     JSPropertyEnum* props = nullptr;
     uint32_t propCount = 0;
     if (JS_GetOwnPropertyNames(srcCtx, &props, &propCount, outerGlobals,
-                               JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0) {
+                               kQuickJsEnumerableStrings) < 0) {
       throw std::runtime_error(pendingException(srcCtx));
     }
     PropGuard propGuard{srcCtx, props, propCount};
@@ -1128,6 +1166,10 @@ struct DirectTranscodeContext {
     const JSAtom skipSync = JS_NewAtom(srcCtx, "__sync");
     const JSAtom skipOpen = JS_NewAtom(srcCtx, "__openStream");
     struct SkipGuard {
+      SkipGuard(JSContext *context, JSAtom first, JSAtom second, JSAtom third)
+          : ctx(context), a(first), b(second), c(third) {}
+      SkipGuard(const SkipGuard &) = delete;
+      SkipGuard &operator=(const SkipGuard &) = delete;
       JSContext* ctx;
       JSAtom a, b, c;
       ~SkipGuard() {
@@ -1149,7 +1191,9 @@ struct DirectTranscodeContext {
       charge(keyLen + 4);
       JSValue dstVal = transcode(propVal.get(), 1);
       if (!JS_IsUndefined(dstVal)) {
-        if (JS_DefinePropertyValue(dstCtx, innerGlobal, dstAtom, dstVal, JS_PROP_C_W_E) < 0) {
+        if (JS_DefinePropertyValue(dstCtx, innerGlobal, dstAtom, dstVal,
+                                   kQuickJsEnumerableWritableConfigurable) <
+            0) {
           throwDstError();
         }
       }
@@ -1181,7 +1225,9 @@ JSValue toOuterRaw(JSContext* outerCtx, js::Engine& en, SandboxValue v) {
       if (JS_IsException(arr.get())) throw std::runtime_error(pendingException(outerCtx));
       for (size_t i = 0; i < x.items.size(); ++i) {
         JSValue elem = toOuterRaw(outerCtx, en, std::move(x.items[i]));
-        if (JS_DefinePropertyValueUint32(outerCtx, arr.get(), uint32_t(i), elem, JS_PROP_C_W_E) < 0) {
+        if (JS_DefinePropertyValueUint32(
+                outerCtx, arr.get(), uint32_t(i), elem,
+                kQuickJsEnumerableWritableConfigurable) < 0) {
           throw std::runtime_error(pendingException(outerCtx));
         }
       }
@@ -1191,7 +1237,9 @@ JSValue toOuterRaw(JSContext* outerCtx, js::Engine& en, SandboxValue v) {
       if (JS_IsException(obj.get())) throw std::runtime_error(pendingException(outerCtx));
       for (auto& [k, val] : x.props) {
         JSValue prop = toOuterRaw(outerCtx, en, std::move(val));
-        if (JS_DefinePropertyValueStr(outerCtx, obj.get(), k.c_str(), prop, JS_PROP_C_W_E) < 0) {
+        if (JS_DefinePropertyValueStr(outerCtx, obj.get(), k.c_str(), prop,
+                                      kQuickJsEnumerableWritableConfigurable) <
+            0) {
           throw std::runtime_error(pendingException(outerCtx));
         }
       }
@@ -1223,17 +1271,22 @@ struct SessionOptions {
   SandboxValue::Object globals;
   size_t outputLimit = 100000;
   size_t timeoutMs = 30000;
-  size_t memoryLimitBytes = 64 * 1024 * 1024;
-  size_t stackLimitBytes = 512 * 1024;
+  size_t memoryLimitBytes = size_t{64} * 1024 * 1024;
+  size_t stackLimitBytes = size_t{512} * 1024;
 };
 
 SessionOptions optionsFromJson(const Json& options) {
   SessionOptions out;
   const auto limits = options.value("limits", Json::object());
-  out.outputLimit = boundedJson(limits, "maxOutputSize", 100000, 1024, 10 * 1024 * 1024);
+  out.outputLimit = boundedJson(limits, "maxOutputSize", 100000, 1024,
+                                size_t{10} * 1024 * 1024);
   out.timeoutMs = boundedJson(options, "timeoutMs", 30000, 1, 600000);
-  out.memoryLimitBytes = boundedJson(limits, "memoryLimitBytes", 64 * 1024 * 1024, 1024 * 1024, 512 * 1024 * 1024);
-  out.stackLimitBytes = boundedJson(limits, "stackLimitBytes", 512 * 1024, 16 * 1024, 8 * 1024 * 1024);
+  out.memoryLimitBytes =
+      boundedJson(limits, "memoryLimitBytes", size_t{64} * 1024 * 1024,
+                  size_t{1024} * 1024, size_t{512} * 1024 * 1024);
+  out.stackLimitBytes =
+      boundedJson(limits, "stackLimitBytes", size_t{512} * 1024,
+                  size_t{16} * 1024, size_t{8} * 1024 * 1024);
   out.code = options.at("code").get<std::string>();
   out.bootstrap = options.value("bootstrap", std::string());
   for (const auto& decl : options.value("imports", Json::array())) {
@@ -1264,10 +1317,15 @@ SessionOptions optionsFromEngine(js::Engine& en, const js::Value& options, bool 
   if (!en.isObject(options)) throw std::runtime_error("Sandbox options must be an object or JSON string");
   SessionOptions out;
   auto limits = en.hasOwn(options, "limits") ? en.get(options, "limits") : en.undefined();
-  out.outputLimit = boundedEngine(en, limits, "maxOutputSize", 100000, 1024, 10 * 1024 * 1024);
+  out.outputLimit = boundedEngine(en, limits, "maxOutputSize", 100000, 1024,
+                                  size_t{10} * 1024 * 1024);
   out.timeoutMs = boundedEngine(en, options, "timeoutMs", 30000, 1, 600000);
-  out.memoryLimitBytes = boundedEngine(en, limits, "memoryLimitBytes", 64 * 1024 * 1024, 1024 * 1024, 512 * 1024 * 1024);
-  out.stackLimitBytes = boundedEngine(en, limits, "stackLimitBytes", 512 * 1024, 16 * 1024, 8 * 1024 * 1024);
+  out.memoryLimitBytes =
+      boundedEngine(en, limits, "memoryLimitBytes", size_t{64} * 1024 * 1024,
+                    size_t{1024} * 1024, size_t{512} * 1024 * 1024);
+  out.stackLimitBytes =
+      boundedEngine(en, limits, "stackLimitBytes", size_t{512} * 1024,
+                    size_t{16} * 1024, size_t{8} * 1024 * 1024);
   out.code = en.toString(en.get(options, "code"));
   if (en.hasOwn(options, "bootstrap")) {
     auto b = en.get(options, "bootstrap");
@@ -1415,7 +1473,7 @@ struct Session {
       return nullptr;
     }
     auto value = JS_Eval(ctx, found->second.c_str(), found->second.size(), name,
-                         JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+                         kQuickJsCompileModule);
     if (JS_IsException(value)) return nullptr;
     auto* module = static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(value));
     JS_FreeValue(ctx, value);
@@ -1503,7 +1561,8 @@ struct Session {
   }
 
   void evaluate(const std::string& code, const char* filename) {
-    ScopedValue value(context, JS_Eval(context, code.c_str(), code.size(), filename, JS_EVAL_TYPE_GLOBAL));
+    ScopedValue value(context, JS_Eval(context, code.c_str(), code.size(),
+                                       filename, js::kQuickJsGlobal));
     if (JS_IsException(value.get())) error = pendingException(context);
   }
 
@@ -1514,7 +1573,9 @@ struct Session {
     key.append(code);
 
     if (auto cached = lookupCachedBytecode(key); !cached.empty()) {
-      ScopedValue fn(context, JS_ReadObject(context, cached.data(), cached.size(), JS_READ_OBJ_BYTECODE));
+      ScopedValue fn(context,
+                     JS_ReadObject(context, cached.data(), cached.size(),
+                                   js::kQuickJsReadBytecode));
       if (JS_IsException(fn.get())) {
         error = pendingException(context);
         return;
@@ -1524,14 +1585,15 @@ struct Session {
       return;
     }
 
-    ScopedValue fn(context, JS_Eval(context, code.c_str(), code.size(), filename,
-                                    JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY));
+    ScopedValue fn(context, JS_Eval(context, code.c_str(), code.size(),
+                                    filename, js::kQuickJsCompileGlobal));
     if (JS_IsException(fn.get())) {
       error = pendingException(context);
       return;
     }
     size_t bcSize = 0;
-    uint8_t* bcBuf = JS_WriteObject(context, &bcSize, fn.get(), JS_WRITE_OBJ_BYTECODE);
+    uint8_t *bcBuf =
+        JS_WriteObject(context, &bcSize, fn.get(), js::kQuickJsWriteBytecode);
     if (bcBuf) {
       std::vector<uint8_t> bytes(bcBuf, bcBuf + bcSize);
       js_free(context, bcBuf);
@@ -1575,7 +1637,8 @@ struct Session {
       }
     }
     for (const auto& [_, src] : moduleSources) sourceBytes += src.size();
-    if (sourceBytes > 16 * 1024 * 1024) throw std::runtime_error("Sandbox module source limit exceeded");
+    if (sourceBytes > size_t{16} * 1024 * 1024)
+      throw std::runtime_error("Sandbox module source limit exceeded");
     JS_SetModuleLoaderFunc(runtime, normalize, load, this);
 
     // Install caller globals directly as native QuickJS values (no JSON parse, no JS revive).
@@ -1583,8 +1646,9 @@ struct Session {
       ScopedValue global(context, JS_GetGlobalObject(context));
       if (outerCtx && !JS_IsUndefined(outerGlobals) && !JS_IsNull(outerGlobals)) {
         try {
-          DirectTranscodeContext tc(outerCtx, context, /*outerToInner=*/true,
-                                    kMaxJsonDepth, kMaxGlobalsBytes, "Sandbox globals");
+          DirectTranscodeContext tc(outerCtx, context, /*o2i=*/true,
+                                    kMaxJsonDepth, kMaxGlobalsBytes,
+                                    "Sandbox globals");
           tc.installGlobals(outerGlobals, global.get());
         } catch (const DirectTranscodeContext::InnerAllocError& err) {
           error = err.what();
@@ -1594,7 +1658,9 @@ struct Session {
           for (auto& [key, val] : options.globals.props) {
             if (key == "__nativeBridge" || key == "__sync" || key == "__openStream") continue;
             JSValue innerVal = toInner(context, std::move(val), &externalMemory);
-            if (JS_DefinePropertyValueStr(context, global.get(), key.c_str(), innerVal, JS_PROP_C_W_E) < 0) {
+            if (JS_DefinePropertyValueStr(
+                    context, global.get(), key.c_str(), innerVal,
+                    kQuickJsEnumerableWritableConfigurable) < 0) {
               throw std::runtime_error(pendingException(context));
             }
           }
@@ -1623,8 +1689,9 @@ struct Session {
     for (const auto& declaration : options.imports) source += declaration + "\n";
     source += "globalThis.__task = (async()=>{" + options.code +
               "\n})().then(value=>{globalThis.__runValue=value;globalThis.__runDone=true;},error=>{globalThis.__runError=String(error);globalThis.__runDone=true;});";
-    ScopedValue compiled(context, JS_Eval(context, source.c_str(), source.size(), "code-node.mjs",
-                                          JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY));
+    ScopedValue compiled(context,
+                         JS_Eval(context, source.c_str(), source.size(),
+                                 "code-node.mjs", kQuickJsCompileModule));
     if (!JS_IsException(compiled.get()) && JS_ResolveModule(context, compiled.get()) >= 0) {
       loaderLocked = true;
       ScopedValue evaluated(context, JS_EvalFunction(context, compiled.release()));
@@ -1782,13 +1849,20 @@ struct Session {
   static JSValue makeFailureDirect(JSContext* outerCtx, const std::string& message) {
     ScopedValue res(outerCtx, JS_NewObject(outerCtx));
     if (JS_IsException(res.get())) throw std::runtime_error(pendingException(outerCtx));
-    JS_DefinePropertyValueStr(outerCtx, res.get(), "success", JS_NewBool(outerCtx, false), JS_PROP_C_W_E);
-    JS_DefinePropertyValueStr(outerCtx, res.get(), "error",
-                              JS_NewStringLen(outerCtx, message.data(), message.size()), JS_PROP_C_W_E);
+    JS_DefinePropertyValueStr(outerCtx, res.get(), "success",
+                              JS_NewBool(outerCtx, false),
+                              kQuickJsEnumerableWritableConfigurable);
+    JS_DefinePropertyValueStr(
+        outerCtx, res.get(), "error",
+        JS_NewStringLen(outerCtx, message.data(), message.size()),
+        kQuickJsEnumerableWritableConfigurable);
     ScopedValue wrapper(outerCtx, JS_NewObject(outerCtx));
     if (JS_IsException(wrapper.get())) throw std::runtime_error(pendingException(outerCtx));
-    JS_DefinePropertyValueStr(outerCtx, wrapper.get(), "done", JS_NewBool(outerCtx, true), JS_PROP_C_W_E);
-    JS_DefinePropertyValueStr(outerCtx, wrapper.get(), "result", res.release(), JS_PROP_C_W_E);
+    JS_DefinePropertyValueStr(outerCtx, wrapper.get(), "done",
+                              JS_NewBool(outerCtx, true),
+                              kQuickJsEnumerableWritableConfigurable);
+    JS_DefinePropertyValueStr(outerCtx, wrapper.get(), "result", res.release(),
+                              kQuickJsEnumerableWritableConfigurable);
     return wrapper.release();
   }
 
@@ -1843,15 +1917,24 @@ struct Session {
       }
       ScopedValue eventObj(outerCtx, JS_NewObject(outerCtx));
       if (JS_IsException(eventObj.get())) throw std::runtime_error(pendingException(outerCtx));
-      JS_DefinePropertyValueStr(outerCtx, eventObj.get(), "token", JS_NewUint32(outerCtx, ev.token), JS_PROP_C_W_E);
-      JS_DefinePropertyValueStr(outerCtx, eventObj.get(), "operation",
-                                JS_NewStringLen(outerCtx, ev.operation.data(), ev.operation.size()), JS_PROP_C_W_E);
+      JS_DefinePropertyValueStr(outerCtx, eventObj.get(), "token",
+                                JS_NewUint32(outerCtx, ev.token),
+                                kQuickJsEnumerableWritableConfigurable);
+      JS_DefinePropertyValueStr(
+          outerCtx, eventObj.get(), "operation",
+          JS_NewStringLen(outerCtx, ev.operation.data(), ev.operation.size()),
+          kQuickJsEnumerableWritableConfigurable);
       JS_DefinePropertyValueStr(outerCtx, eventObj.get(), "args",
-                                toOuterRaw(outerCtx, en, std::move(ev.args)), JS_PROP_C_W_E);
+                                toOuterRaw(outerCtx, en, std::move(ev.args)),
+                                kQuickJsEnumerableWritableConfigurable);
       ScopedValue wrapper(outerCtx, JS_NewObject(outerCtx));
       if (JS_IsException(wrapper.get())) throw std::runtime_error(pendingException(outerCtx));
-      JS_DefinePropertyValueStr(outerCtx, wrapper.get(), "done", JS_NewBool(outerCtx, false), JS_PROP_C_W_E);
-      JS_DefinePropertyValueStr(outerCtx, wrapper.get(), "event", eventObj.release(), JS_PROP_C_W_E);
+      JS_DefinePropertyValueStr(outerCtx, wrapper.get(), "done",
+                                JS_NewBool(outerCtx, false),
+                                kQuickJsEnumerableWritableConfigurable);
+      JS_DefinePropertyValueStr(outerCtx, wrapper.get(), "event",
+                                eventObj.release(),
+                                kQuickJsEnumerableWritableConfigurable);
       return js::quickJsWrapValue(en, wrapper.release());
     }
 
@@ -1861,8 +1944,12 @@ struct Session {
     if (!finished && !pending.empty()) {
       ScopedValue wrapper(outerCtx, JS_NewObject(outerCtx));
       if (JS_IsException(wrapper.get())) throw std::runtime_error(pendingException(outerCtx));
-      JS_DefinePropertyValueStr(outerCtx, wrapper.get(), "done", JS_NewBool(outerCtx, false), JS_PROP_C_W_E);
-      JS_DefinePropertyValueStr(outerCtx, wrapper.get(), "waiting", JS_NewBool(outerCtx, true), JS_PROP_C_W_E);
+      JS_DefinePropertyValueStr(outerCtx, wrapper.get(), "done",
+                                JS_NewBool(outerCtx, false),
+                                kQuickJsEnumerableWritableConfigurable);
+      JS_DefinePropertyValueStr(outerCtx, wrapper.get(), "waiting",
+                                JS_NewBool(outerCtx, true),
+                                kQuickJsEnumerableWritableConfigurable);
       return js::quickJsWrapValue(en, wrapper.release());
     }
     if (!finished) return js::quickJsWrapValue(en, makeFailureDirect(outerCtx, "Sandbox promise did not settle"));
@@ -1881,7 +1968,7 @@ struct Session {
       ScopedValue runVal(context, JS_GetPropertyStr(context, global.get(), "__runValue"));
       ScopedValue outerResult(outerCtx, JS_NULL);
       if (!JS_IsUndefined(runVal.get())) {
-        DirectTranscodeContext tc(context, outerCtx, /*outerToInner=*/false,
+        DirectTranscodeContext tc(context, outerCtx, /*o2i=*/false,
                                   kMaxJsonDepth, outputLimit, "Sandbox result");
         JSValue converted = tc.transcode(runVal.get(), 0);
         if (JS_IsUndefined(converted)) {
@@ -1899,7 +1986,7 @@ struct Session {
       bool hasState = !JS_IsUndefined(stateVal.get());
       ScopedValue outerState(outerCtx, JS_UNDEFINED);
       if (hasState) {
-        DirectTranscodeContext tc(context, outerCtx, /*outerToInner=*/false,
+        DirectTranscodeContext tc(context, outerCtx, /*o2i=*/false,
                                   kMaxJsonDepth, outputLimit, "Sandbox result");
         JSValue converted = tc.transcode(stateVal.get(), 0);
         if (JS_IsUndefined(converted)) {
@@ -1915,7 +2002,9 @@ struct Session {
       for (auto& [k, v] : outputs) {
         totalBytes += k.size() + estimatedSize(v) + 4;
         if (JS_DefinePropertyValueStr(outerCtx, outputsObj.get(), k.c_str(),
-                                      toOuterRaw(outerCtx, en, std::move(v)), JS_PROP_C_W_E) < 0) {
+                                      toOuterRaw(outerCtx, en, std::move(v)),
+                                      kQuickJsEnumerableWritableConfigurable) <
+            0) {
           throw std::runtime_error(pendingException(outerCtx));
         }
       }
@@ -1928,12 +2017,16 @@ struct Session {
         totalBytes += name.size() + estimatedSize(val) + 24;
         ScopedValue entry(outerCtx, JS_NewObject(outerCtx));
         if (JS_IsException(entry.get())) throw std::runtime_error(pendingException(outerCtx));
-        JS_DefinePropertyValueStr(outerCtx, entry.get(), "name",
-                                  JS_NewStringLen(outerCtx, name.data(), name.size()), JS_PROP_C_W_E);
+        JS_DefinePropertyValueStr(
+            outerCtx, entry.get(), "name",
+            JS_NewStringLen(outerCtx, name.data(), name.size()),
+            kQuickJsEnumerableWritableConfigurable);
         JS_DefinePropertyValueStr(outerCtx, entry.get(), "value",
-                                  toOuterRaw(outerCtx, en, std::move(val)), JS_PROP_C_W_E);
-        if (JS_DefinePropertyValueUint32(outerCtx, emittedArr.get(), uint32_t(i),
-                                         entry.release(), JS_PROP_C_W_E) < 0) {
+                                  toOuterRaw(outerCtx, en, std::move(val)),
+                                  kQuickJsEnumerableWritableConfigurable);
+        if (JS_DefinePropertyValueUint32(
+                outerCtx, emittedArr.get(), uint32_t(i), entry.release(),
+                kQuickJsEnumerableWritableConfigurable) < 0) {
           throw std::runtime_error(pendingException(outerCtx));
         }
       }
@@ -1943,8 +2036,10 @@ struct Session {
       if (JS_IsException(logsArr.get())) throw std::runtime_error(pendingException(outerCtx));
       for (size_t i = 0; i < logs.size(); ++i) {
         totalBytes += estimatedSize(logs[i]) + 1;
-        if (JS_DefinePropertyValueUint32(outerCtx, logsArr.get(), uint32_t(i),
-                                         toOuterRaw(outerCtx, en, std::move(logs[i])), JS_PROP_C_W_E) < 0) {
+        if (JS_DefinePropertyValueUint32(
+                outerCtx, logsArr.get(), uint32_t(i),
+                toOuterRaw(outerCtx, en, std::move(logs[i])),
+                kQuickJsEnumerableWritableConfigurable) < 0) {
           throw std::runtime_error(pendingException(outerCtx));
         }
       }
@@ -1954,13 +2049,24 @@ struct Session {
         return js::quickJsWrapValue(en, makeFailureDirect(outerCtx, "Sandbox output size limit exceeded"));
       }
 
-      JS_DefinePropertyValueStr(outerCtx, res.get(), "success", JS_NewBool(outerCtx, true), JS_PROP_C_W_E);
-      JS_DefinePropertyValueStr(outerCtx, res.get(), "result", outerResult.release(), JS_PROP_C_W_E);
-      JS_DefinePropertyValueStr(outerCtx, res.get(), "outputs", outputsObj.release(), JS_PROP_C_W_E);
-      JS_DefinePropertyValueStr(outerCtx, res.get(), "emitted", emittedArr.release(), JS_PROP_C_W_E);
-      JS_DefinePropertyValueStr(outerCtx, res.get(), "logs", logsArr.release(), JS_PROP_C_W_E);
+      JS_DefinePropertyValueStr(outerCtx, res.get(), "success",
+                                JS_NewBool(outerCtx, true),
+                                kQuickJsEnumerableWritableConfigurable);
+      JS_DefinePropertyValueStr(outerCtx, res.get(), "result",
+                                outerResult.release(),
+                                kQuickJsEnumerableWritableConfigurable);
+      JS_DefinePropertyValueStr(outerCtx, res.get(), "outputs",
+                                outputsObj.release(),
+                                kQuickJsEnumerableWritableConfigurable);
+      JS_DefinePropertyValueStr(outerCtx, res.get(), "emitted",
+                                emittedArr.release(),
+                                kQuickJsEnumerableWritableConfigurable);
+      JS_DefinePropertyValueStr(outerCtx, res.get(), "logs", logsArr.release(),
+                                kQuickJsEnumerableWritableConfigurable);
       if (hasState) {
-        JS_DefinePropertyValueStr(outerCtx, res.get(), "state", outerState.release(), JS_PROP_C_W_E);
+        JS_DefinePropertyValueStr(outerCtx, res.get(), "state",
+                                  outerState.release(),
+                                  kQuickJsEnumerableWritableConfigurable);
       }
     } catch (const std::exception& err) {
       return js::quickJsWrapValue(en, makeFailureDirect(outerCtx, err.what()));
@@ -1968,8 +2074,11 @@ struct Session {
 
     ScopedValue wrapper(outerCtx, JS_NewObject(outerCtx));
     if (JS_IsException(wrapper.get())) throw std::runtime_error(pendingException(outerCtx));
-    JS_DefinePropertyValueStr(outerCtx, wrapper.get(), "done", JS_NewBool(outerCtx, true), JS_PROP_C_W_E);
-    JS_DefinePropertyValueStr(outerCtx, wrapper.get(), "result", res.release(), JS_PROP_C_W_E);
+    JS_DefinePropertyValueStr(outerCtx, wrapper.get(), "done",
+                              JS_NewBool(outerCtx, true),
+                              kQuickJsEnumerableWritableConfigurable);
+    JS_DefinePropertyValueStr(outerCtx, wrapper.get(), "result", res.release(),
+                              kQuickJsEnumerableWritableConfigurable);
     return js::quickJsWrapValue(en, wrapper.release());
   }
 
@@ -1979,9 +2088,9 @@ struct Session {
     const auto it = pending.find(token);
     if (it == pending.end()) throw std::runtime_error("Unknown sandbox bridge token");
     if (inputWaits.erase(token) && inputWaits.empty()) deadline += Clock::now() - suspendedAt;
-    DirectTranscodeContext tc(outerCtx, context, /*outerToInner=*/true,
-                              kMaxJsonDepth, kMaxBridgeBytes, "Sandbox response",
-                              &en, &externalMemory, transfer);
+    DirectTranscodeContext tc(outerCtx, context, /*o2i=*/true, kMaxJsonDepth,
+                              kMaxBridgeBytes, "Sandbox response", &en,
+                              &externalMemory, transfer);
     ScopedValue value(context, tc.transcode(outerVal, 0));
     JSValue arg = value.get();
     ScopedValue returned(context, JS_Call(context, failed ? it->second.second : it->second.first,

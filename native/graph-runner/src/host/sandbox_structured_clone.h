@@ -589,13 +589,14 @@ inline void install(JSContext* ctx, bool publishClone = true, bool publishDom = 
     JSValue errCtor = JS_GetPropertyStr(ctx, global, "Error");
     JSValue errProto = JS_GetPropertyStr(ctx, errCtor, "prototype");
     JSValue domProto = JS_NewObjectProto(ctx, errProto);
-    JS_DefinePropertyValueStr(ctx, domProto, "name", JS_NewString(ctx, "DOMException"),
-                              JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE);
+    JS_DefinePropertyValueStr(ctx, domProto, "name",
+                              JS_NewString(ctx, "DOMException"),
+                              kQuickJsWritableConfigurable);
     JSValue domCtor =
         JS_NewCFunction2(ctx, domExceptionCtor, "DOMException", 0, JS_CFUNC_constructor, 0);
     JS_SetConstructor(ctx, domCtor, domProto);
     JS_DefinePropertyValueStr(ctx, global, "DOMException", domCtor,
-                              JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE);
+                              kQuickJsWritableConfigurable);
     JS_FreeValue(ctx, domProto);
     JS_FreeValue(ctx, errProto);
     JS_FreeValue(ctx, errCtor);

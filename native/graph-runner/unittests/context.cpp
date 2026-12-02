@@ -16,7 +16,7 @@
 #include <thread>
 using Json = nlohmann::json;
 // Runs focused native sandbox regressions without the guest fixture bundle.
-int reviewRegressions(const std::string& selected) {
+int sandboxRegressions() {
   auto engine = gr::js::createQuickJsEngine();
   auto sandbox = engine->object();
   size_t interruptChecks = 0;
@@ -27,9 +27,6 @@ int reviewRegressions(const std::string& selected) {
   const auto check = [&](const std::string& name, const std::string& code,
                          const std::string& expectedError = "",
                          std::source_location line = std::source_location::current()) {
-    if (!selected.empty() && name.find(selected) == std::string::npos) {
-      return;
-    }
     interruptChecks = 0;
     interruptAfter = name == "F1.arrayLikeInterrupt" ? 32 : 0;
     try {
@@ -66,6 +63,17 @@ int reviewRegressions(const std::string& selected) {
   check("F3.emptyArrayBufferDecode", "return new TextDecoder().decode(new ArrayBuffer(0)) === '';");
   check("F3.emptyDataViewDecode",
         "return new TextDecoder().decode(new DataView(new ArrayBuffer(0))) === '';");
+  check("F21.sharedBufferDecode", R"JS(
+    const decoder = new TextDecoder();
+    const buffer = new SharedArrayBuffer(1);
+    return decoder.decode(buffer) === '\u0000' && decoder.decode(new SharedArrayBuffer(0)) === '';
+  )JS");
+  check("F21.sharedDataViewDecode", R"JS(
+    const buffer = new SharedArrayBuffer(3);
+    new Uint8Array(buffer).set([88, 65, 89]);
+    return new TextDecoder().decode(new DataView(buffer, 1, 1)) === 'A' &&
+      new TextDecoder().decode(new DataView(new SharedArrayBuffer(1))) === '\u0000';
+  )JS");
   check("F3.emptyEncodeInto", "const r = new TextEncoder().encodeInto('abc', new Uint8Array(0)); return "
                               "r.read === 0 && r.written === 0;");
   check("F1.arrayLikeInterrupt", "toHex({ length: 1024 * 1024 }); return true;", "interrupted");
@@ -81,11 +89,56 @@ int reviewRegressions(const std::string& selected) {
     return false;
   )JS");
   check("F2.sparseResultBudget", R"JS(
-    const a = []; a.length = 50001;
-    Object.defineProperty(a, 0, { get() { throw new Error('walked oversized array'); } });
+    const a = []; a.length = 0xffffffff;
     return a;
   )JS",
         "size limit exceeded");
+  {
+    for (const char *step : {"step", "stepValue"}) {
+      try {
+        auto opts = engine->object();
+        engine->set(
+            opts, "code",
+            engine->string("return Array(600).fill(new Uint8Array(0));"));
+        auto limits = engine->object();
+        engine->set(limits, "maxOutputSize", engine->number(1024));
+        engine->set(opts, "limits", limits);
+        auto id = engine->call(engine->get(sandbox, "start"), sandbox, {opts});
+        auto output = engine->call(engine->get(sandbox, step), sandbox, {id});
+        engine->call(engine->get(sandbox, "close"), sandbox, {id});
+        if (std::string(step) == "step") {
+          auto json = engine->get(engine->global(), "JSON");
+          output = engine->call(engine->get(json, "parse"), json, {output});
+        }
+        auto outcome = engine->get(output, "result");
+        if (!engine->toBoolean(engine->get(outcome, "success"))) {
+          throw std::runtime_error(
+              engine->toString(engine->get(outcome, "error")));
+        }
+        auto values = engine->get(outcome, "result");
+        if (engine->arrayLength(values) != 600) {
+          throw std::runtime_error("Empty binary array lost elements");
+        }
+        for (size_t i = 0; i < 600; ++i) {
+          auto value = engine->getIndex(values, i);
+          if (std::string(step) == "step") {
+            if (engine->toString(
+                    engine->get(value, "__nodetool_sandbox_bytes__")) != "") {
+              throw std::runtime_error("Empty binary JSON payload changed");
+            }
+          } else if (!engine->isUint8OrBuffer(value) ||
+                     engine->byteLength(value) != 0) {
+            throw std::runtime_error("Empty binary value changed");
+          }
+        }
+        std::cout << "PASS F19.emptyBinaryArray." << step << '\n';
+      } catch (const std::exception &error) {
+        ++failures;
+        std::cerr << "FAIL F19.emptyBinaryArray." << step << ": "
+                  << error.what() << '\n';
+      }
+    }
+  }
   check("F7.consoleSymbols", "await console.log(Symbol('x'), { a: Symbol('x') }); return true;");
   check("F8.throwingTag", R"JS(
     try { structuredClone({ get [Symbol.toStringTag]() { throw new Error('tag boom'); } }); }
@@ -118,6 +171,12 @@ int reviewRegressions(const std::string& selected) {
     return new URL('http:foo/bar', base).href === 'http://example.com/a/foo/bar' &&
       new URL('http:/foo', base).href === 'http://example.com/foo' &&
       new URL('http://other/a', base).href === 'http://other/a';
+  )JS");
+  check("F20.fileDriveResolution", R"JS(
+    const base = 'file:///D:/base/a';
+    return new URL('file:C:/x', base).href === 'file:///C:/x' &&
+      new URL('file:C:/', base).href === 'file:///C:/' &&
+      new URL('file:child', base).href === 'file:///D:/base/child';
   )JS");
   check("F12.constructorRequiresNew", "try { globalThis.URL('https://example.com'); } catch (e) { return "
                                       "e.name === 'TypeError'; } return false;");
@@ -254,12 +313,9 @@ int reviewRegressions(const std::string& selected) {
 
 int main(int argc, char **argv) {
   try {
-    if (argc >= 2 && std::string(argv[1]) == "--review") {
-      return reviewRegressions(argc >= 3 ? argv[2] : "");
-    }
     if (argc != 2)
       throw std::runtime_error("Expected fixture bundle");
-    if (reviewRegressions("") != 0) {
+    if (sandboxRegressions() != 0) {
       return 1;
     }
     auto engine = gr::js::createQuickJsEngine();
@@ -481,7 +537,7 @@ int main(int argc, char **argv) {
       // A 5 MB buffer crosses the bridge in each direction in < 100 ms. The
       // fastest of three crossings is measured, so one slow scheduling slice
       // on a shared runner does not decide the result.
-      const std::string zeros64((5u << 20) / 3 * 4 + 4, 'A');
+      const std::string zeros64((5u << 20u) / 3 * 4 + 4, 'A');
       const auto ms = [](auto d) {
         return std::chrono::duration_cast<std::chrono::milliseconds>(d)
             .count();
@@ -497,7 +553,7 @@ int main(int argc, char **argv) {
                            {{"buf", {{"__nodetool_sandbox_bytes__", zeros64}}}}}});
         const auto ended = std::chrono::steady_clock::now();
         if (out.at("success") != true ||
-            in.at("result") != (5u << 20) / 3 * 3 + 3)
+            in.at("result") != (5u << 20u) / 3 * 3 + 3)
           throw std::runtime_error("5 MB bridge result differs: " +
                                    in.dump().substr(0, 200));
         const auto o = ms(mid - started), i = ms(ended - mid);
@@ -512,8 +568,9 @@ int main(int argc, char **argv) {
                                  std::to_string(budget) + " ms");
 
       // Direct zero-JSON / zero-base64 crossing via start(object) + stepValue + resumeValue.
-      std::vector<uint8_t> fiveMb(5u << 20);
-      for (size_t i = 0; i < fiveMb.size(); ++i) fiveMb[i] = uint8_t(i & 0xff);
+      std::vector<uint8_t> fiveMb(5u << 20u);
+      for (size_t i = 0; i < fiveMb.size(); ++i)
+        fiveMb[i] = uint8_t(i & 0xffu);
       auto directOutMs = -1LL, directInMs = -1LL;
       for (int attempt = 0; attempt < 3; ++attempt) {
         auto outOpts = engine->object();
@@ -528,8 +585,9 @@ int main(int argc, char **argv) {
         const auto t1 = std::chrono::steady_clock::now();
         auto resOut = engine->get(stepOut, "result");
         auto bytesOut = engine->get(resOut, "result");
-        if (!engine->toBoolean(engine->get(resOut, "success")) || !engine->isUint8OrBuffer(bytesOut) ||
-            engine->byteLength(bytesOut) != (5u << 20))
+        if (!engine->toBoolean(engine->get(resOut, "success")) ||
+            !engine->isUint8OrBuffer(bytesOut) ||
+            engine->byteLength(bytesOut) != (5u << 20u))
           throw std::runtime_error("Direct 5 MB out result is not a 5 MB Uint8Array");
         auto spanOut = engine->viewBytes(bytesOut);
         if (spanOut.front() != 42 || spanOut.back() != 99)
@@ -766,7 +824,11 @@ int main(int argc, char **argv) {
 
         // O3/O4/O5: Native crypto.digest/hmac, direct transcode (Date/media-ref/atomCache),
         // and zero-copy ArrayBuffer transfer detaching outer adoptBytes buffer.
-        {
+#if defined(__APPLE__)
+        for (const bool bridgeCrypto : {false, true}) {
+#else
+        for (const bool bridgeCrypto : {true}) {
+#endif
           struct VecBytes final : gr::js::AdoptedBytes {
             explicit VecBytes(std::vector<uint8_t> d) : data_(std::move(d)) {}
             uint8_t* data() override { return data_.data(); }
@@ -786,21 +848,61 @@ int main(int argc, char **argv) {
           engine->set(globals2, "img", mediaRef);
           engine->set(globals2, "when", engine->evaluateScript("new Date('2025-01-02T03:04:05.000Z')", "d.js"));
           engine->set(opts2, "globals", globals2);
-          engine->set(opts2, "code", engine->string(
-              "const d = toHex(await crypto.digest('SHA-256', 'abc'));"
-              "const h = toHex(await crypto.hmac('SHA-256', 'key', 'The quick brown fox jumps over the lazy dog'));"
-              "const transferred = await sleep(1);"
-              "const rows = [{a:1,b:'x'},{a:2,b:'y'},{a:3,b:'z'}];"
-              "return { d, h, imgData: img.data, when, len: transferred.byteLength, first: transferred[0], last: transferred[1023], rows };"));
+          const std::string cryptoSetup =
+              bridgeCrypto ? "delete crypto.digest; delete crypto.hmac;" : "";
+          engine->set(
+              opts2, "code",
+              engine->string(
+                  cryptoSetup +
+                  "const d = toHex(await crypto.digest('SHA-256', 'abc'));"
+                  "const h = toHex(await crypto.hmac('SHA-256', 'key', 'The "
+                  "quick brown fox jumps over the lazy dog'));"
+                  "const transferred = await sleep(1);"
+                  "const rows = [{a:1,b:'x'},{a:2,b:'y'},{a:3,b:'z'}];"
+                  "return { d, h, imgData: img.data, when, len: "
+                  "transferred.byteLength, first: transferred[0], last: "
+                  "transferred[1023], rows };"));
           auto id2 = engine->call(engine->get(sandbox, "start"), sandbox, {opts2});
           auto step1 = engine->call(engine->get(sandbox, "stepValue"), sandbox, {id2});
           auto ev = engine->get(step1, "event");
           // On macOS, crypto.digest and crypto.hmac settle natively without hitting the bridge,
           // so the very first bridge event is `sleep`.
 #if defined(__APPLE__)
-          if (engine->toString(engine->get(ev, "operation")) != "sleep")
+          if (!bridgeCrypto &&
+              engine->toString(engine->get(ev, "operation")) != "sleep")
             throw std::runtime_error("Expected native crypto.digest/hmac to bypass async bridge");
 #endif
+          if (bridgeCrypto) {
+            for (const auto &[method, hex] :
+                 {std::pair{"digest", "ba7816bf8f01cfea414140de5dae2223b00361a3"
+                                      "96177a9cb410ff61f20015ad"},
+                  std::pair{"hmac", "f7bc83f430538424b13298e6aa6fb143ef4d59a149"
+                                    "46175997479dbc2d1a3cd8"}}) {
+              auto args = engine->get(ev, "args");
+              if (engine->toString(engine->get(ev, "operation")) != "helper" ||
+                  engine->toString(engine->getIndex(args, 0)) != "crypto" ||
+                  engine->toString(engine->getIndex(args, 1)) != method) {
+                throw std::runtime_error("Expected crypto bridge method: " +
+                                         std::string(method));
+              }
+              std::vector<uint8_t> digest;
+              for (size_t i = 0; i < 64; i += 2) {
+                digest.push_back(static_cast<uint8_t>(
+                    std::stoul(std::string(hex + i, 2), nullptr, 16)));
+              }
+              engine->call(engine->get(sandbox, "resumeValue"), sandbox,
+                           {id2, engine->get(ev, "token"),
+                            engine->bytes(digest.data(), digest.size()),
+                            engine->boolean(false)});
+              step1 = engine->call(engine->get(sandbox, "stepValue"), sandbox,
+                                   {id2});
+              ev = engine->get(step1, "event");
+            }
+            if (engine->toString(engine->get(ev, "operation")) != "sleep") {
+              throw std::runtime_error(
+                  "Expected sleep after crypto bridge operations");
+            }
+          }
           std::vector<uint8_t> bufData(1024, 0x5A);
           bufData[0] = 0x11;
           bufData[1023] = 0xEE;
@@ -828,6 +930,8 @@ int main(int argc, char **argv) {
               engine->arrayLength(engine->get(val2, "rows")) != 3) {
             throw std::runtime_error("O3/O4/O5 sandbox result mismatch");
           }
+          std::cout << "PASS L1.cryptoTransfer."
+                    << (bridgeCrypto ? "bridge" : "native") << '\n';
         }
       }
     }

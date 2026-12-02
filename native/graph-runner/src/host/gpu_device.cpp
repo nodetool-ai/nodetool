@@ -1377,11 +1377,12 @@ private:
 
   static uint64_t textureByteEstimate(uint32_t width, uint32_t height, WGPUTextureFormat format) {
     uint64_t bpp = 4;
-    if (format == WGPUTextureFormat_RGBA16Float) bpp = 8;
+    if (format == WGPUTextureFormat_RGBA16Float ||
+        format == WGPUTextureFormat_RG32Float)
+      bpp = 8;
     else if (format == WGPUTextureFormat_RGBA32Float) bpp = 16;
     else if (format == WGPUTextureFormat_R8Unorm) bpp = 1;
     else if (format == WGPUTextureFormat_R16Float) bpp = 2;
-    else if (format == WGPUTextureFormat_RG32Float) bpp = 8;
     return uint64_t(width) * uint64_t(height) * bpp;
   }
 
@@ -1906,11 +1907,11 @@ private:
   // Guarded by mutex_, retained until the next throwing GPU call consumes it.
   std::string deferredBatchError_;
   static constexpr size_t kMaxTexturePoolCount = 24;
-  static constexpr uint64_t kMaxTexturePoolBytes = 64u << 20;
+  static constexpr uint64_t kMaxTexturePoolBytes = 64u << 20u;
   static constexpr size_t kMaxStagingPoolCount = 4;
-  static constexpr uint64_t kMaxStagingPoolBytes = 32u << 20;
+  static constexpr uint64_t kMaxStagingPoolBytes = 32u << 20u;
   static constexpr size_t kMaxUniformPoolCount = 32;
-  static constexpr uint64_t kMaxUniformPoolBytes = 64u << 10;
+  static constexpr uint64_t kMaxUniformPoolBytes = 64u << 10u;
   static constexpr size_t kMaxBatchPasses = 32;
 
   std::map<uint64_t, Stored> textures_;

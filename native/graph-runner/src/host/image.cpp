@@ -82,10 +82,10 @@ EncodedImageInfo encodedImageInfo(const uint8_t* data, size_t size) {
 namespace {
 
 void writeBE32(uint8_t* dst, uint32_t v) noexcept {
-  dst[0] = uint8_t((v >> 24) & 0xff);
-  dst[1] = uint8_t((v >> 16) & 0xff);
-  dst[2] = uint8_t((v >> 8) & 0xff);
-  dst[3] = uint8_t(v & 0xff);
+  dst[0] = uint8_t((v >> 24u) & 0xffu);
+  dst[1] = uint8_t((v >> 16u) & 0xffu);
+  dst[2] = uint8_t((v >> 8u) & 0xffu);
+  dst[3] = uint8_t(v & 0xffu);
 }
 
 void appendBE32(std::vector<uint8_t>& out, uint32_t v) {
@@ -159,9 +159,9 @@ std::vector<uint8_t> encodePng(const uint8_t* rgba, uint32_t width, uint32_t hei
 
   auto stripAlphaRow = [width](const uint8_t* srcRgba, uint8_t* dstRgb) {
     for (uint32_t x = 0; x < width; ++x) {
-      dstRgb[x * 3] = srcRgba[x * 4];
-      dstRgb[x * 3 + 1] = srcRgba[x * 4 + 1];
-      dstRgb[x * 3 + 2] = srcRgba[x * 4 + 2];
+      dstRgb[size_t(x) * 3] = srcRgba[size_t(x) * 4];
+      dstRgb[size_t(x) * 3 + 1] = srcRgba[size_t(x) * 4 + 1];
+      dstRgb[size_t(x) * 3 + 2] = srcRgba[size_t(x) * 4 + 2];
     }
   };
 
@@ -180,6 +180,9 @@ std::vector<uint8_t> encodePng(const uint8_t* rgba, uint32_t width, uint32_t hei
       return;
     }
     struct ZGuard {
+      explicit ZGuard(z_stream *stream) : s(stream) {}
+      ZGuard(const ZGuard &) = delete;
+      ZGuard &operator=(const ZGuard &) = delete;
       z_stream* s;
       ~ZGuard() { deflateEnd(s); }
     } zguard{&zs};
@@ -276,6 +279,10 @@ std::vector<uint8_t> encodePng(const uint8_t* rgba, uint32_t width, uint32_t hei
     std::vector<std::thread> workers;
     workers.reserve(strips - 1);
     struct JoinGuard {
+      explicit JoinGuard(std::vector<std::thread> &workers)
+          : threads(workers) {}
+      JoinGuard(const JoinGuard &) = delete;
+      JoinGuard &operator=(const JoinGuard &) = delete;
       std::vector<std::thread>& threads;
       ~JoinGuard() {
         for (auto& t : threads) {
@@ -379,18 +386,20 @@ std::string base64Encode(const uint8_t* data, size_t size) {
   char* dst = out.data();
   size_t i = 0;
   for (; i + 2 < size; i += 3) {
-    const uint32_t v = (uint32_t(data[i]) << 16) | (uint32_t(data[i + 1]) << 8) | data[i + 2];
-    *dst++ = kAlphabet[v >> 18];
-    *dst++ = kAlphabet[(v >> 12) & 63];
-    *dst++ = kAlphabet[(v >> 6) & 63];
-    *dst++ = kAlphabet[v & 63];
+    const uint32_t v = (uint32_t(data[i]) << 16u) |
+                       (uint32_t(data[i + 1]) << 8u) | data[i + 2];
+    *dst++ = kAlphabet[v >> 18u];
+    *dst++ = kAlphabet[(v >> 12u) & 63u];
+    *dst++ = kAlphabet[(v >> 6u) & 63u];
+    *dst++ = kAlphabet[v & 63u];
   }
   if (i < size) {
-    uint32_t v = uint32_t(data[i]) << 16;
-    if (i + 1 < size) v |= uint32_t(data[i + 1]) << 8;
-    *dst++ = kAlphabet[v >> 18];
-    *dst++ = kAlphabet[(v >> 12) & 63];
-    *dst++ = i + 1 < size ? kAlphabet[(v >> 6) & 63] : '=';
+    uint32_t v = uint32_t(data[i]) << 16u;
+    if (i + 1 < size)
+      v |= uint32_t(data[i + 1]) << 8u;
+    *dst++ = kAlphabet[v >> 18u];
+    *dst++ = kAlphabet[(v >> 12u) & 63u];
+    *dst++ = i + 1 < size ? kAlphabet[(v >> 6u) & 63u] : '=';
     *dst++ = '=';
   }
   return out;

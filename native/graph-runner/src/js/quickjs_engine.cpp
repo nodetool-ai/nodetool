@@ -1,5 +1,6 @@
 // QuickJS-ng backend for the gr::js::Engine interface.
 #include "js/engine.h"
+#include "js/quickjs_flags.h"
 #include "js/quickjs_interop.h"
 #include "js/thread_owner.h"
 
@@ -149,11 +150,14 @@ public:
   JSValue throwHostError(std::string_view message, const std::string& name) {
     JSValue error = JS_NewError(ctx_);
     if (JS_IsException(error)) return error;
-    JS_DefinePropertyValueStr(ctx_, error, "message", JS_NewStringLen(ctx_, message.data(), message.size()),
-                              JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
+    JS_DefinePropertyValueStr(
+        ctx_, error, "message",
+        JS_NewStringLen(ctx_, message.data(), message.size()),
+        kQuickJsWritableConfigurable);
     if (!name.empty()) {
-      JS_DefinePropertyValueStr(ctx_, error, "name", JS_NewStringLen(ctx_, name.data(), name.size()),
-                                JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
+      JS_DefinePropertyValueStr(ctx_, error, "name",
+                                JS_NewStringLen(ctx_, name.data(), name.size()),
+                                kQuickJsWritableConfigurable);
     }
     return JS_Throw(ctx_, error);
   }
@@ -206,7 +210,7 @@ public:
     own();
     std::string src(source);
     return wrap(check(JS_Eval(ctx_, src.c_str(), src.size(), filename.c_str(),
-                              JS_EVAL_TYPE_MODULE)));
+                              kQuickJsModule)));
   }
 
   std::vector<uint8_t> compileModule(std::string_view source,
@@ -215,7 +219,7 @@ public:
     std::string src(source);
     // native-rules #6: raw JSValue freed by hand with JS_FreeValue, not an RAII handle
     JSValue m = check(JS_Eval(ctx_, src.c_str(), src.size(), filename.c_str(),
-                              JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY));
+                              kQuickJsCompileModule));
     size_t size = 0;
     // native-rules #6: raw QuickJS buffer freed by hand with js_free
     uint8_t* buf = JS_WriteObject(ctx_, &size, m, JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_STRIP_SOURCE);
@@ -317,7 +321,7 @@ public:
     JS_FreeValue(ctx_, box);
     check(f);
     JS_DefinePropertyValueStr(ctx_, f, "name", JS_NewString(ctx_, name.c_str()),
-                              JS_PROP_CONFIGURABLE);
+                              kQuickJsConfigurable);
     return wrap(f);
   }
 
@@ -498,7 +502,7 @@ public:
     own();
     if (JS_DefinePropertyValueStr(ctx_, raw(object), name.c_str(),
                                   JS_DupValue(ctx_, raw(value)),
-                                  JS_PROP_C_W_E) < 0) {
+                                  kQuickJsEnumerableWritableConfigurable) < 0) {
       throwPending();
     }
   }
@@ -508,10 +512,14 @@ public:
     JSPropertyEnum* props = nullptr;
     uint32_t count = 0;
     if (JS_GetOwnPropertyNames(ctx_, &props, &count, raw(object),
-                               JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0) {
+                               kQuickJsEnumerableStrings) < 0) {
       throwPending();
     }
     struct Guard {
+      Guard(JSContext *context, JSPropertyEnum *properties, uint32_t length)
+          : ctx(context), props(properties), count(length) {}
+      Guard(const Guard &) = delete;
+      Guard &operator=(const Guard &) = delete;
       JSContext* ctx;
       JSPropertyEnum* props;
       uint32_t count;
@@ -540,9 +548,9 @@ public:
   }
   void setIndex(const Value& array, size_t index, const Value& value) override {
     own();
-    if (JS_DefinePropertyValueUint32(ctx_, raw(array), uint32_t(index),
-                                     JS_DupValue(ctx_, raw(value)),
-                                     JS_PROP_C_W_E) < 0) {
+    if (JS_DefinePropertyValueUint32(
+            ctx_, raw(array), uint32_t(index), JS_DupValue(ctx_, raw(value)),
+            kQuickJsEnumerableWritableConfigurable) < 0) {
       throwPending();
     }
   }
@@ -643,6 +651,10 @@ public:
       return nullptr;
     }
     struct BufGuard {
+      BufGuard(JSContext *context, JSValue value, bool owns)
+          : ctx(context), val(value), owned(owns) {}
+      BufGuard(const BufGuard &) = delete;
+      BufGuard &operator=(const BufGuard &) = delete;
       JSContext* ctx;
       JSValue val;
       bool owned;

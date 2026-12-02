@@ -3,24 +3,27 @@
 // zero-parse C++ classes installed directly on globalThis.
 #pragma once
 
-#include <quickjs.h>
+#include "js/quickjs_flags.h"
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <quickjs.h>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace gr::host {
-inline constexpr int kQuickJsWritableConfigurable = static_cast<int>(
-    static_cast<unsigned>(JS_PROP_CONFIGURABLE) | static_cast<unsigned>(JS_PROP_WRITABLE)); // NOLINT(bugprone-signed-bitwise): QuickJS macros use nonnegative signed shifts.
-inline constexpr int kQuickJsEnumerableStrings = static_cast<int>(
-    static_cast<unsigned>(JS_GPN_STRING_MASK) | static_cast<unsigned>(JS_GPN_ENUM_ONLY)); // NOLINT(bugprone-signed-bitwise): QuickJS macros use nonnegative signed shifts.
-inline constexpr unsigned kQuickJsGetSet = static_cast<unsigned>(JS_PROP_GETSET); // NOLINT(bugprone-signed-bitwise): QuickJS uses a nonnegative signed shift.
-inline constexpr int kQuickJsEnumerableWritableConfigurable = JS_PROP_C_W_E; // NOLINT(bugprone-signed-bitwise): QuickJS combines nonnegative signed flag macros.
+using js::kQuickJsCompileModule;
+using js::kQuickJsConfigurable;
+using js::kQuickJsEnumerable;
+using js::kQuickJsEnumerableStrings;
+using js::kQuickJsEnumerableWritableConfigurable;
+using js::kQuickJsGetSet;
+using js::kQuickJsModule;
+using js::kQuickJsWritableConfigurable;
 // Thread affinity: owning QuickJS context thread only.
 class QuickJsValueOwner {
 public:
@@ -104,17 +107,17 @@ inline void appendUtf8(std::string& out, uint32_t cp) {
   if (cp <= 0x7F) {
     out.push_back(static_cast<char>(cp));
   } else if (cp <= 0x7FF) {
-    out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
-    out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    out.push_back(static_cast<char>(0xC0u | (cp >> 6u)));
+    out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
   } else if (cp <= 0xFFFF) {
-    out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
-    out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-    out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    out.push_back(static_cast<char>(0xE0u | (cp >> 12u)));
+    out.push_back(static_cast<char>(0x80u | ((cp >> 6u) & 0x3Fu)));
+    out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
   } else {
-    out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
-    out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
-    out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-    out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    out.push_back(static_cast<char>(0xF0u | (cp >> 18u)));
+    out.push_back(static_cast<char>(0x80u | ((cp >> 12u) & 0x3Fu)));
+    out.push_back(static_cast<char>(0x80u | ((cp >> 6u) & 0x3Fu)));
+    out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
   }
 }
 
@@ -179,19 +182,19 @@ inline bool decodeUtf8(DecoderState& st, const uint8_t* data, size_t len, bool s
         ++i;
       } else if (b >= 0xC2 && b <= 0xDF) {
         st.bytesNeeded = 1;
-        st.codePoint = b & 0x1F;
+        st.codePoint = b & 0x1Fu;
         ++i;
       } else if (b >= 0xE0 && b <= 0xEF) {
         if (b == 0xE0) st.lowerBoundary = 0xA0;
         if (b == 0xED) st.upperBoundary = 0x9F;
         st.bytesNeeded = 2;
-        st.codePoint = b & 0x0F;
+        st.codePoint = b & 0x0Fu;
         ++i;
       } else if (b >= 0xF0 && b <= 0xF4) {
         if (b == 0xF0) st.lowerBoundary = 0x90;
         if (b == 0xF4) st.upperBoundary = 0x8F;
         st.bytesNeeded = 3;
-        st.codePoint = b & 0x07;
+        st.codePoint = b & 0x07u;
         ++i;
       } else {
         if (st.fatal) {
@@ -227,7 +230,7 @@ inline bool decodeUtf8(DecoderState& st, const uint8_t* data, size_t len, bool s
 
     st.lowerBoundary = 0x80;
     st.upperBoundary = 0xBF;
-    st.codePoint = (st.codePoint << 6) | (b & 0x3F);
+    st.codePoint = (st.codePoint << 6u) | (b & 0x3Fu);
     ++st.bytesSeen;
     ++i;
 
@@ -267,7 +270,8 @@ inline bool decodeUtf16(DecoderState& st, const uint8_t* data, size_t len, bool 
       st.leadSurrogate = 0;
       if (unit >= 0xDC00 && unit <= 0xDFFF) {
         const uint32_t cp =
-            0x10000u + ((static_cast<uint32_t>(lead - 0xD800) << 10) | (unit - 0xDC00));
+            0x10000u + ((static_cast<uint32_t>(lead - 0xD800) << 10u) |
+                        (static_cast<uint32_t>(unit) - 0xDC00u));
         st.bomSeen = true;
         appendUtf8(out, cp);
         return true;
@@ -305,9 +309,10 @@ inline bool decodeUtf16(DecoderState& st, const uint8_t* data, size_t len, bool 
     const uint8_t b0 = st.leadByte;
     const uint8_t b1 = data[i];
     st.hasLeadByte = false;
-    const uint16_t unit = bigEndian
-                              ? static_cast<uint16_t>((static_cast<uint16_t>(b0) << 8) | b1)
-                              : static_cast<uint16_t>(b0 | (static_cast<uint16_t>(b1) << 8));
+    const uint16_t unit =
+        bigEndian
+            ? static_cast<uint16_t>((static_cast<uint32_t>(b0) << 8u) | b1)
+            : static_cast<uint16_t>(b0 | (static_cast<uint32_t>(b1) << 8u));
     if (!emitCodeUnit(unit)) {
       if (!stream) st.reset();
       return false;
@@ -352,17 +357,24 @@ inline bool extractBufferView(JSContext* ctx, JSValueConst input, const uint8_t*
     outLen = 0;
     return true;
   }
-  if (JS_IsArrayBuffer(input)) {
+  const int typedArray = JS_GetTypedArrayType(input);
+  if (typedArray < 0) {
     size_t size = 0;
     auto* data = JS_GetArrayBuffer(ctx, &size, input);
-    if (JS_HasException(ctx)) {
+    if (!JS_HasException(ctx)) {
+      outPtr = data;
+      outLen = size;
+      return true;
+    }
+    if (JS_IsArrayBuffer(input)) {
+      // Preserve a detached ArrayBuffer error. Shared buffers cannot detach.
       return false;
     }
-    outPtr = data;
-    outLen = size;
-    return true;
+    // The native probe accepts both buffer brands without guest getters.
+    // A non-buffer falls through to the view paths below.
+    JS_FreeValue(ctx, JS_GetException(ctx));
   }
-  if (JS_GetTypedArrayType(input) >= 0) {
+  if (typedArray >= 0) {
     size_t offset = 0, length = 0;
     QuickJsValueOwner backing(ctx, JS_GetTypedArrayBuffer(ctx, input, &offset, &length, nullptr));
     if (JS_IsException(backing.get())) {
@@ -388,7 +400,7 @@ inline bool extractBufferView(JSContext* ctx, JSValueConst input, const uint8_t*
     if (JS_IsException(backing.get())) {
       return false;
     }
-    if (JS_IsArrayBuffer(backing.get())) {
+    if (!JS_IsUndefined(backing.get())) {
       QuickJsValueOwner offset(ctx, JS_GetPropertyStr(ctx, input, "byteOffset"));
       if (JS_IsException(offset.get())) {
         return false;
@@ -512,23 +524,21 @@ inline JSValue encoderEncodeInto(JSContext* ctx, JSValueConst, int argc, JSValue
     size_t seqLen = 1;
     size_t utf16Units = 1;
     uint8_t tmp[4];
-    if (src[i] < 0x80) {
-      tmp[0] = src[i];
-    } else if (isWtf8Surrogate(src + i, srcLen - i)) {
+    if (isWtf8Surrogate(src + i, srcLen - i)) {
       seqLen = 3;
       tmp[0] = 0xEF;
       tmp[1] = 0xBF;
       tmp[2] = 0xBD;
-    } else if ((src[i] & 0xE0) == 0xC0 && i + 1 < srcLen) {
+    } else if ((src[i] & 0xE0u) == 0xC0 && i + 1 < srcLen) {
       seqLen = 2;
       tmp[0] = src[i];
       tmp[1] = src[i + 1];
-    } else if ((src[i] & 0xF0) == 0xE0 && i + 2 < srcLen) {
+    } else if ((src[i] & 0xF0u) == 0xE0 && i + 2 < srcLen) {
       seqLen = 3;
       tmp[0] = src[i];
       tmp[1] = src[i + 1];
       tmp[2] = src[i + 2];
-    } else if ((src[i] & 0xF8) == 0xF0 && i + 3 < srcLen) {
+    } else if ((src[i] & 0xF8u) == 0xF0 && i + 3 < srcLen) {
       seqLen = 4;
       utf16Units = 2;
       tmp[0] = src[i];
@@ -550,14 +560,18 @@ inline JSValue encoderEncodeInto(JSContext* ctx, JSValueConst, int argc, JSValue
 
   JSValue out = JS_NewObject(ctx);
   if (JS_IsException(out)) return JS_EXCEPTION;
-  JS_DefinePropertyValueStr(ctx, out, "read", JS_NewInt64(ctx, static_cast<int64_t>(read)), JS_PROP_C_W_E);
-  JS_DefinePropertyValueStr(ctx, out, "written", JS_NewInt64(ctx, static_cast<int64_t>(written)), JS_PROP_C_W_E);
+  JS_DefinePropertyValueStr(ctx, out, "read",
+                            JS_NewInt64(ctx, static_cast<int64_t>(read)),
+                            kQuickJsEnumerableWritableConfigurable);
+  JS_DefinePropertyValueStr(ctx, out, "written",
+                            JS_NewInt64(ctx, static_cast<int64_t>(written)),
+                            kQuickJsEnumerableWritableConfigurable);
   return out;
 }
 
 inline void decoderFinalizer(JSRuntime*, JSValue val) {
-  auto* state = static_cast<DecoderState*>(JS_GetOpaque(val, JS_GetClassID(val)));
-  delete state;
+  std::unique_ptr<DecoderState> owner(
+      static_cast<DecoderState *>(JS_GetOpaque(val, JS_GetClassID(val))));
 }
 
 inline JSValue decoderCtor(JSContext* ctx, JSValueConst newTarget, int argc, JSValueConst* argv,
@@ -604,11 +618,11 @@ inline JSValue decoderCtor(JSContext* ctx, JSValueConst newTarget, int argc, JSV
   JS_FreeValue(ctx, proto);
   if (JS_IsException(obj)) return JS_EXCEPTION;
 
-  auto* state = new DecoderState();
+  auto state = std::make_unique<DecoderState>();
   state->kind = kind;
   state->fatal = fatal;
   state->ignoreBom = ignoreBom;
-  JS_SetOpaque(obj, state);
+  JS_SetOpaque(obj, state.release());
   return obj;
 }
 
@@ -687,7 +701,7 @@ inline JSValue decoderDecode(JSContext* ctx, JSValueConst thisVal, int argc, JSV
 inline void defineGetter(JSContext* ctx, JSValueConst proto, const char* name, JSValue getter) {
   JSAtom atom = JS_NewAtom(ctx, name);
   JS_DefinePropertyGetSet(ctx, proto, atom, getter, JS_UNDEFINED,
-                          JS_PROP_CONFIGURABLE | JS_PROP_ENUMERABLE);
+                          kQuickJsConfigurable | kQuickJsEnumerable);
   JS_FreeAtom(ctx, atom);
 }
 
