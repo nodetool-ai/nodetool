@@ -18,7 +18,10 @@ ColumnLayout {
     readonly property var effectiveValue: descriptor.hasValue ? descriptor.value : descriptor.hasDefault ? descriptor.defaultValue : null
     readonly property string title: descriptor.label || descriptor.name || ""
     // A connected or preserved value explains itself in the hint below the label.
-    readonly property string error: descriptor.editable === false || (descriptor.connected && !descriptor.appendStatic) ? "" : (descriptor.error || "")
+    readonly property string validationError: descriptor.editable === false || (descriptor.connected && !descriptor.appendStatic) ? "" : (descriptor.validationError || "")
+    readonly property string error: descriptor.editable === false || (descriptor.connected && !descriptor.appendStatic) ? "" : (validationError || descriptor.error || "")
+    readonly property bool missingRequired: error === "" && descriptor.missingRequired === true && !descriptor.connected
+    readonly property string missingHint: missingRequired ? (descriptor.missingMessage || "Required field") : ""
     spacing: Ui.Metrics.xs
     // ListProperty.tsx and DictProperty.tsx show a table on the constant nodes only;
     // DataframeProperty.tsx shows one for every dataframe.
@@ -80,10 +83,10 @@ ColumnLayout {
         spacing: Ui.Metrics.sm
         Ui.Text {
             id: fieldLabel
-            text: root.title + (root.descriptor.required ? " *" : "")
+            text: root.title + (root.descriptor.required || root.missingRequired ? " *" : "")
             role: Ui.Typography.SansLabel
             weight: Font.Normal
-            tone: root.writable ? Ui.Text.Secondary : Ui.Text.Disabled
+            tone: root.error !== "" ? Ui.Text.Error : root.writable ? Ui.Text.Secondary : Ui.Text.Disabled
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             readonly property string helpText: root.descriptor.description || ""
@@ -171,7 +174,7 @@ ColumnLayout {
             placeholderText: root.effectiveValue === null ? "Not set" : ""
             accessibleName: root.title
             enabled: root.writable
-            valid: true
+            valid: root.error === ""
             errorText: root.error
             topPadding: Ui.Metrics.sm; bottomPadding: Ui.Metrics.sm
             leftPadding: Ui.Metrics.nodeFieldPadding; rightPadding: Ui.Metrics.nodeFieldPadding
@@ -194,7 +197,7 @@ ColumnLayout {
             variant: Ui.TextArea.Node
             accessibleName: root.title
             enabled: root.writable
-            valid: true
+            valid: root.error === ""
             errorText: root.error
             onEditStarted: root.begin()
             onValueCommitted: value => root.commit(value)
@@ -465,6 +468,7 @@ ColumnLayout {
             descriptor: root.descriptor
             value: root.effectiveValue
             writable: root.writable
+            validationState: root.error !== "" ? "error" : root.missingRequired ? "warning" : ""
             onValueCommitted: value => root.immediate(value)
         }
     }
@@ -477,7 +481,7 @@ ColumnLayout {
         }
     }
     Ui.Text {
-        visible: text !== "" && !["document_ref", "model3d"].includes(root.descriptor.kind)
+        visible: text !== "" && !["document_ref", "model3d"].includes(root.descriptor.kind) && root.error === "" && root.missingHint === ""
         text: root.descriptor.conditionalUnavailable ? "Unavailable for the selected settings"
             : root.descriptor.connected && root.descriptor.appendStatic ? "Connected items precede these editable static items."
             : root.descriptor.connected ? "Connected input. Disconnect it to edit this value."
@@ -490,6 +494,16 @@ ColumnLayout {
         wrapMode: Text.Wrap
     }
     Ui.Text {
+        objectName: "property-missing-" + root.descriptor.name
+        visible: root.missingHint !== ""
+        text: root.missingHint
+        role: Ui.Typography.SansCaption
+        domainColor: Ui.Theme.statusWarning
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+    }
+    Ui.Text {
+        objectName: "property-error-" + root.descriptor.name
         visible: text !== ""
         tone: Ui.Text.Error
         text: root.error || (fieldLoader.item && ["number", "integer"].includes(root.descriptor.kind) && (fieldLoader.item.editing || fieldLoader.item.text.trim() !== "") && (!fieldLoader.item.draftValid || !fieldLoader.item.valid) ? "Enter a valid " + root.descriptor.kind + " within the allowed range." : "")

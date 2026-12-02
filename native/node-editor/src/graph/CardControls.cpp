@@ -423,17 +423,34 @@ void paintField(QPainter *painter, const CanvasTheme &theme, const NodeLayout &l
 
 void paintModelChip(QPainter *painter, const CanvasTheme &theme, const NodeRow &row) {
     if (!row.bare) {
-        painter->setPen(theme.textSecondary);
+        painter->setPen(row.error ? theme.error : theme.textSecondary);
         painter->setFont(sans(theme, nm::fontLabel));
         painter->drawText(QRectF(row.rect.x(), row.rect.y() - nm::rowHeight, row.rect.width(), nm::rowHeight), Qt::AlignLeft | Qt::AlignVCenter, row.label);
     }
-    painter->setPen(QPen(theme.divider, nm::borderWidth));
+    const QColor borderColor = row.error ? theme.error : row.warning ? theme.warning : theme.divider;
+    const double borderWidth = row.error ? 1.5 * nm::borderWidth : nm::borderWidth;
+    painter->setPen(QPen(borderColor, borderWidth));
     painter->setBrush(theme.field);
     painter->drawRoundedRect(outlined(row.rect), nm::fieldRadius, nm::fieldRadius);
-    const auto text = row.rect.adjusted(nm::padding, 0, -nm::choiceInset, 0);
+    if (row.error || row.warning) {
+        QColor tint = row.error ? theme.error : theme.warning;
+        tint.setAlphaF(row.error ? 0.12 : 0.07);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(tint);
+        painter->drawRoundedRect(outlined(row.rect), nm::fieldRadius, nm::fieldRadius);
+    }
+    auto text = row.rect.adjusted(nm::padding, 0, -nm::choiceInset, 0);
+    if (row.error || row.warning) {
+        constexpr double dot = 6.0;
+        const QRectF indicator(text.left(), row.rect.center().y() - dot / 2.0, dot, dot);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(row.error ? theme.error : theme.warning);
+        painter->drawEllipse(indicator);
+        text.adjust(dot + nm::chipGap + 2.0, 0, 0, 0);
+    }
     painter->setFont(sans(theme, nm::fontValue));
-    painter->setPen(row.placeholder ? theme.textSecondary : theme.textPrimary);
-    const auto name = painter->fontMetrics().elidedText(row.value, Qt::ElideRight, int(text.width()));
+    painter->setPen(row.error ? theme.error : row.warning ? theme.warning : row.placeholder ? theme.textSecondary : theme.textPrimary);
+    const auto name = painter->fontMetrics().elidedText(row.value, Qt::ElideRight, int(std::max(0.0, text.width())));
     painter->drawText(text, Qt::AlignLeft | Qt::AlignVCenter, name);
     if (!row.typeName.isEmpty()) {
         const auto offset = painter->fontMetrics().horizontalAdvance(name + QStringLiteral(" "));

@@ -335,6 +335,8 @@ struct NodeRow {
   // centered uppercase caption in warning ink on a faint warning fill. An
   // Action row with it draws the filled warning button.
   bool warning = false;
+  // A field or node validation error band/highlight (run validation_issues).
+  bool error = false;
   // A slider thumb turns primary once its value leaves this default, as
   // AdjustmentSlider's changed flag. A bare NodeSlider keeps a neutral thumb.
   bool tracksDefault = false;
@@ -378,6 +380,7 @@ struct NodeLayout {
   // entries, as getNodeColors in web/src/components/node/BaseNode.tsx.
   QVector<QColor> runningColors;
   bool unknown = false;
+  bool hasValidationError = false;
     // A header-only strip: every handle sits on its midline and no body draws.
     bool collapsed = false;
     bool subgraph = false;

@@ -1,6 +1,7 @@
 #pragma once
 #include "PropertyVisibility.h"
 #include "document/ChildPorts.h"
+#include "run/ValidationIssues.h"
 #include <QJsonArray> // json-boundary: dynamic property values and legacy metadata overloads
 #include <QJsonObject> // json-boundary: dynamic property values and legacy metadata overloads
 #include <QJsonDocument> // json-boundary: validates JSON property text payload
@@ -454,9 +455,24 @@ inline QVariantList propertyFields(const QJsonObject& rawNode, const QJsonObject
         const auto declaredStep = p.value("step").isDouble() ? p.value("step") : p.value("json_schema_extra").toObject().value("step");
         const double step = declaredStep.isDouble() && std::isfinite(declaredStep.toDouble()) && declaredStep.toDouble() > 0
             ? declaredStep.toDouble() : (kind == "integer" ? 1.0 : 0.1);
+        const bool editable = conditionSatisfied && (!connected || appendStatic) && kind != "unsupported";
+        const bool required = p.value("required").toBool();
+        const bool nullable = propertyNullable(p);
+        bool missingRequired = false;
+        QString missingMessage;
+        if (editable && !connected && !nullable) {
+            if (kind == "model" && isUnsetModelValue(value)) {
+                missingRequired = true;
+                missingMessage = selectModelPrompt(scalarPropertyType(p));
+            } else if (required && (value.isUndefined() || value.isNull()
+                       || (value.isString() && value.toString().trimmed().isEmpty()))) {
+                missingRequired = true;
+                missingMessage = QStringLiteral("Required field");
+            }
+        }
         QVariantMap row{{"siblingModel", nodeData.value("model").toVariant()}, {"nodeType", nodeType}, {"name", name}, {"label", p.value("title").toString(name)}, {"description", p.value("description").toString()},
-            {"dataType", propertyEditorType(p).toVariantMap()}, {"kind", kind}, {"value", value.toVariant()}, {"editable", conditionSatisfied && (!connected || appendStatic) && kind != "unsupported"}, {"conditionalUnavailable", !conditionSatisfied}, {"appendStatic", appendStatic}, {"connected", connected},
-            {"required", p.value("required").toBool()}, {"nullable", propertyNullable(p)},
+            {"dataType", propertyEditorType(p).toVariantMap()}, {"kind", kind}, {"value", value.toVariant()}, {"editable", editable}, {"conditionalUnavailable", !conditionSatisfied}, {"appendStatic", appendStatic}, {"connected", connected},
+            {"required", required}, {"nullable", nullable}, {"missingRequired", missingRequired}, {"missingMessage", missingMessage},
             {"hasValue", data.contains(name)}, {"hasDefault", p.contains("default")}, {"defaultValue", p.value("default").toVariant()},
             // The web resets only a property with a non-null default, and marks it changed once its
             // stored value differs. A null default has nothing to reset to.

@@ -41,9 +41,10 @@ struct CanvasTheme {
   QColor primary;
   // web palette secondary.main, the node progress bar.
   QColor progress;
-  // web palette success.main and warning.main, the prompt variable chips.
+  // web palette success.main, warning.main, and error.main.
   QColor success;
   QColor warning;
+  QColor error;
   // Ui.Theme.statusInfo, the keyword color of painted code.
   QColor info;
   // ControlEdge.tsx CONTROL_EDGE_COLOR, a fixed amber in both themes.

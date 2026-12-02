@@ -132,6 +132,7 @@ CanvasTheme CanvasTheme::fromRoles(const QVariantMap &roles) {
   theme.progress = color("progress");
   theme.success = color("success");
   theme.warning = color("warning");
+  theme.error = color("error").isValid() ? color("error") : QColor(QStringLiteral("#ff5555"));
   theme.info = color("info");
   theme.controlWire = color("controlWire");
   theme.groupHeader = color("groupHeader");

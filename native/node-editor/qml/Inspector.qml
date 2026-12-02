@@ -93,6 +93,36 @@ Rectangle {
                 y: Ui.Metrics.lg
                 width: scroll.width - Ui.Metrics.lg * 2
                 spacing: Ui.Metrics.lg
+                Rectangle {
+                    id: validationBanner
+                    objectName: "inspector-validation-errors"
+                    readonly property var errors: root.info.validationErrors || []
+                    visible: errors.length > 0
+                    Layout.fillWidth: true
+                    implicitHeight: bannerRow.implicitHeight + Ui.Metrics.md * 2
+                    radius: Ui.Metrics.radiusControl
+                    color: Ui.Theme.statusErrorSurface
+                    clip: true
+                    Rectangle { width: Ui.Metrics.focus; height: parent.height; color: Ui.Theme.statusError }
+                    RowLayout {
+                        id: bannerRow
+                        anchors.fill: parent
+                        anchors.leftMargin: Ui.Metrics.md + Ui.Metrics.focus
+                        anchors.rightMargin: Ui.Metrics.md
+                        anchors.topMargin: Ui.Metrics.md
+                        anchors.bottomMargin: Ui.Metrics.md
+                        spacing: Ui.Metrics.sm
+                        Ui.Icon { name: "error"; domainColor: Ui.Theme.statusError; Layout.alignment: Qt.AlignTop }
+                        Ui.Text {
+                            objectName: "inspector-validation-text"
+                            Layout.fillWidth: true
+                            text: validationBanner.errors.join("\n")
+                            role: Ui.Typography.SansCaption
+                            tone: Ui.Text.Error
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                }
                 Repeater {
                     model: root.fieldsModel.length
                     PropertyField {
