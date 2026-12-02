@@ -46,6 +46,7 @@ runs:
         sudo apt-get install -y gdb ccache ninja-build pkg-config nasm ffmpeg libmp3lame-dev libopenh264-dev libopus-dev libvpx-dev libva-dev libvulkan-dev \
           mesa-vulkan-drivers vulkan-tools libgl1-mesa-dev libxkbcommon-dev libfontconfig1-dev libegl1 \
           libasound2-dev libpulse-dev libharfbuzz-dev libfreetype-dev \
+          libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev \
           xvfb xauth libx11-xcb1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
           libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xfixes0 \
           libxcb-xinerama0 libxcb-xkb1

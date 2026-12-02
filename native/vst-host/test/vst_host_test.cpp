@@ -298,6 +298,15 @@ void pumpMessageQueue(int milliseconds) {
     }
 #endif
 }
+// Pumps until done() holds or timeoutMs passes, so a slow runner gets the
+// message-thread timer callback the check waits for.
+template <typename Done>
+void pumpMessageQueueUntil(Done done, int timeoutMs) {
+    const auto end = juce::Time::getMillisecondCounterHiRes() + static_cast<double>(timeoutMs);
+    while (!done() && juce::Time::getMillisecondCounterHiRes() < end) {
+        pumpMessageQueue(10);
+    }
+}
 juce::File testTempFile(const juce::String& extension) {
     const auto directory = juce::SystemStats::getEnvironmentVariable("NT_VST_TEST_TMPDIR", {});
     if (directory.isEmpty()) return juce::File::createTempFile(extension);
@@ -818,7 +827,7 @@ int main(int argc, char** argv) {
                         callbackCount = 0;
                         callbackLat = -1;
                         bypassParam->setValueNotifyingHost(1.0f);
-                        pumpMessageQueue(60);
+                        pumpMessageQueueUntil([&] { return callbackCount >= 1; }, 2000);
                         check(dynFx.latencySamples() == 0,
                               "D12.4: bypassed VST3 plugin reports 0 effective latency",
                               juce::String(dynFx.latencySamples()));
@@ -829,7 +838,7 @@ int main(int argc, char** argv) {
                         callbackCount = 0;
                         callbackLat = -1;
                         bypassParam->setValueNotifyingHost(0.0f);
-                        pumpMessageQueue(60);
+                        pumpMessageQueueUntil([&] { return callbackCount >= 1; }, 2000);
                         check(dynFx.latencySamples() == 1024,
                               "D12.4: un-bypassing VST3 plugin restores latency",
                               juce::String(dynFx.latencySamples()));
