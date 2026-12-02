@@ -141,6 +141,9 @@ The rules that follow:
    for anything the runner does not admit. Remote and local servers use the
    same setting.
 
+The interface node code and app QML use to reach files, the network, NodeTool
+objects and stored bytes is proposed in the [host interface](host-interface.md).
+
 ## 6. Provider bridge
 
 The runner has the interfaces for model calls and tests them with fakes. It
