@@ -367,6 +367,7 @@ struct AudioEngine::Impl {
 
     // ---- worker ----
     std::jthread worker;
+    std::stop_token readStop;  // decode worker only
     std::mutex mutex;  // guards plan, controlTimeline, planVersion, stopWorker
     std::condition_variable wake;
     bool stopWorker = false;
@@ -751,6 +752,7 @@ struct AudioEngine::Impl {
     }
 
     static void dataCallback(void* user, float* output, std::uint32_t frames) {
+        const nodetool::host::ScopedThreadRole role(nodetool::host::ThreadRole::Realtime);
         static_cast<Impl*>(user)->render(output, frames, steadyNowNs());
     }
 
@@ -871,7 +873,7 @@ struct AudioEngine::Impl {
         auto it = sources.find(key);
         if (it != sources.end()) return it->second.get();
         std::string error;
-        auto src = AudioSource::open(v.mediaPath, static_cast<int>(sampleRate), &error);
+        auto src = AudioSource::open(v.mediaPath, static_cast<int>(sampleRate), &error, {}, readStop);
         AudioSource* raw = src.get();
         if (raw) {
             sourcesOpened.fetch_add(1);
@@ -1599,7 +1601,10 @@ bool AudioEngine::start(const Options& options, std::string* error) {
             impl.planBuildWake.notify_all();
         }
     });
-    d.worker = std::jthread([&d]() { d.workerLoop(); });
+    d.worker = std::jthread([&d](std::stop_token stop) {
+        d.readStop = stop;
+        d.workerLoop();
+    });
     if (!manual && !d.device->start()) return fail("cannot start the audio device");
     return true;
 }
@@ -1630,6 +1635,7 @@ void AudioEngine::stop() {
             d.stopWorker = true;
         }
         d.wake.notify_all();
+        d.worker.request_stop();
         d.worker.join();
     }
     // The worker may query latency, so keep the device alive until it joins.

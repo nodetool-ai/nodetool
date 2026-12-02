@@ -30,6 +30,7 @@
 #include "app/startup/LocalDocumentSaver.h"
 #include "render2d/Rasterizer.h"
 #include "preview/FfmpegSource.h"
+#include "preview/StillImageSource.h"
 #include "preview/SceneEval.h"
 #include "preview/hw/HwInterop.h"
 #include "preview/hw/HwWindow.h"
@@ -763,6 +764,7 @@ int main(int argc, char** argv) {
     nt::app::limitQmlGcStep();
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     QGuiApplication app(argc, argv);
+    nt::StillImageSource::prepareImagePlugins();
     // A window opened from one that runs the bundled server keeps that server running.
     nt::server::joinBundledServer();
     // NT_QMLPROF=PORT: accept `qmlprofiler --attach localhost -p PORT`.

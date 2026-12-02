@@ -1,4 +1,6 @@
 #include "preview/PreviewCompositor.h"
+
+#include <nodetool/host/result.h>
 #include "motion/wipe/Wipe.h"
 
 #include "model/TimelineSource.h"
@@ -125,8 +127,8 @@ public:
         m_retire.clear();
     }
 
-    PreviewCompositorRenderer()
-        : m_steadyOriginNs(std::chrono::duration_cast<std::chrono::nanoseconds>(
+    explicit PreviewCompositorRenderer(std::shared_ptr<nt::FrameCache> cache)
+        : m_pool(std::move(cache)), m_steadyOriginNs(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                std::chrono::steady_clock::now().time_since_epoch())
                                .count()) {
         m_clock.start();
@@ -322,7 +324,29 @@ private:
     std::vector<FrameStat> m_pendingStats;
 };
 
-PreviewCompositor::PreviewCompositor(QQuickItem* parent) : QQuickRhiItem(parent) {}
+PreviewCompositor::PreviewCompositor(QQuickItem* parent, std::shared_ptr<nt::FrameCache> cache)
+    : QQuickRhiItem(parent), m_cache(std::move(cache)) {}
+
+PreviewCompositor::PreviewCompositor(QQuickItem* parent) : PreviewCompositor(parent, {}) {
+    attachWindowCache(window());
+    m_windowCacheConnection = connect(this, &QQuickItem::windowChanged, this, &PreviewCompositor::attachWindowCache);
+}
+
+void PreviewCompositor::attachWindowCache(QQuickWindow* window) {
+    m_cache.reset();
+    if (!window) return;
+    constexpr auto property = "_nt_frameCache";
+    m_cache = window->property(property).value<std::shared_ptr<nt::FrameCache>>();
+    if (!m_cache) {
+        m_cache = std::make_shared<nt::FrameCache>();
+        window->setProperty(property, QVariant::fromValue(m_cache));
+    }
+}
+
+PreviewCompositor::~PreviewCompositor() {
+    // QQuickItem can emit windowChanged while its base destructor detaches the item.
+    disconnect(m_windowCacheConnection);
+}
 
 void PreviewCompositor::setCanvasRegion(const QRectF& region) {
     if (!std::isfinite(region.x()) || !std::isfinite(region.y()) ||
@@ -520,11 +544,12 @@ void PreviewCompositor::setClock(PlaybackClock* clock) {
 }
 
 QQuickRhiItemRenderer* PreviewCompositor::createRenderer() {
-    // native-rules #2: naked new, ownership passes to Qt with no documented parent
-    return new PreviewCompositorRenderer();
+    // Qt takes ownership of the renderer.
+    return std::make_unique<PreviewCompositorRenderer>(m_cache).release();
 }
 
 void PreviewCompositorRenderer::initialize(QRhiCommandBuffer*) {
+    const nodetool::host::ScopedThreadRole role(nodetool::host::ThreadRole::Render);
     if (m_rhi != rhi()) {
         // New QRhi (first run, or a device change): drop every resource.
         m_sources.clear();
@@ -557,6 +582,9 @@ void PreviewCompositorRenderer::initialize(QRhiCommandBuffer*) {
     }
     if (!m_interop) {
         m_interop = nt::hw::PlatformInterop::create(m_rhi);
+#if NT_HW_D3D11VA
+        if (auto* cache = m_pool.frameCache()) cache->setDevice(m_interop ? m_interop->device() : nullptr);
+#endif
     }
     if (!m_vbuf) {
         m_vs = loadShader(QStringLiteral(":/shaders/composite.vert.qsb"));
@@ -574,6 +602,7 @@ void PreviewCompositorRenderer::initialize(QRhiCommandBuffer*) {
 }
 
 void PreviewCompositorRenderer::synchronize(QQuickRhiItem* rhiItem) {
+    const nodetool::host::ScopedThreadRole role(nodetool::host::ThreadRole::Render);
     auto* item = static_cast<PreviewCompositor*>(rhiItem);
 #ifdef NT_SCENE_PRECISION_TEST
     m_workingObserver = item->workingObserver;
@@ -1708,6 +1737,7 @@ PreviewCompositorRenderer::TapResult PreviewCompositorRenderer::renderSceneTap(Q
 }
 
 void PreviewCompositorRenderer::render(QRhiCommandBuffer* cb) {
+    const nodetool::host::ScopedThreadRole role(nodetool::host::ThreadRole::Render);
     const qint64 startNs = m_clock.nsecsElapsed();
     ++m_frame;
 

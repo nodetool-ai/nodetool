@@ -1,5 +1,7 @@
 #pragma once
 
+#include <nodetool/host/media.h>
+
 #include "preview/LayerSource.h"
 
 #include <QImage>
@@ -19,6 +21,10 @@ class StillImageSource final : public LayerSource {
 public:
     explicit StillImageSource(const QString& path, std::shared_ptr<void> mediaLeases = {},
                               std::function<void()> beforeRead = {});
+    StillImageSource(nodetool::host::MediaLease lease, QSize size, std::shared_ptr<void> mediaLeases,
+                     std::function<void()> beforeRead);
+    static void prepareImagePlugins();
+    static QSize imageSize(const nodetool::host::MediaLease& lease, std::stop_token stop);
     ~StillImageSource() override;
 
     QSize frameSize() const override { return m_size; }
@@ -29,7 +35,10 @@ public:
 
 private:
     struct Decode;
+    void start(std::variant<QString, nodetool::host::MediaLease> input, std::shared_ptr<void> pins, std::function<void()> beforeRead);
+    // Detached image decode and render can finish in either order.
     std::shared_ptr<Decode> m_decode;
+    std::stop_source m_stop;
     QSize m_size;
     std::unique_ptr<QRhiTexture> m_texture;
 };

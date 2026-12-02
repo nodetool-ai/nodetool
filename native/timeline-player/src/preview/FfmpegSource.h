@@ -6,6 +6,8 @@
 // D17 frame for its target time. `FfmpegSource` wraps it as a LayerSource and
 // uploads the picked frame's planes as textures.
 
+#include "media/LeaseIo.h"
+#include "preview/FrameCache.h"
 #include "preview/FrameRing.h"
 #include "preview/LayerSource.h"
 #include "preview/YuvFormat.h"
@@ -56,6 +58,7 @@ const char* lastDecodeWorkerQos();
 // What opening a stream found out (D10a facts) and why it was refused.
 struct MediaFacts {
     bool opened = false;
+    QSize stillSize;
     std::string error;      // open, seek or decode failure; empty when fine
     std::string rejection;  // "rotation", "pixel-aspect", "alpha", "hdr" or empty
     int width = 0;
@@ -115,9 +118,9 @@ public:
     // Starts the worker, which opens `path` and pre-rolls to `initialSec`.
     // `mode` overrides the --decode mode for this decoder.
     // `softwareThreads` caps FFmpeg's software decode thread count (0 = auto).
-    FfmpegDecoder(std::string path, double initialSec, std::optional<DecodeMode> mode = std::nullopt,
+    FfmpegDecoder(MediaInput input, double initialSec, std::optional<DecodeMode> mode = std::nullopt,
                   std::shared_ptr<void> mediaLeases = {}, std::function<void()> beforeRead = {},
-                  int softwareThreads = 0);
+                  int softwareThreads = 0, std::shared_ptr<FrameCache> cache = {}, bool image = false);
     // Stops the worker: an interrupt callback ends blocking FFmpeg I/O, then
     // the thread is joined. Call it off the render thread (SourcePool retires
     // decoders on its own thread).
@@ -131,6 +134,10 @@ public:
     enum class FrameAccess { Cached, Sequential };
     // native-rules #1: shared_ptr without a comment on why unique ownership is impossible
     std::shared_ptr<DecodedFrame> frameAt(double targetSec, FrameAccess access = FrameAccess::Cached);
+    std::string cacheKey() const { return m_inputReady.load() ? m_cacheKey : std::string{}; }
+    const nodetool::host::MediaLease* lease() const {
+        return m_inputReady.load() ? std::get_if<nodetool::host::MediaLease>(&m_input) : nullptr;
+    }
     // Render thread. Retargets an adopted decoder for another clip using the
     // same media file without reopening the container or codec, clearing the
     // previous clip's displayed frame so it cannot flash during the seek.
@@ -207,7 +214,14 @@ private:
     // snapshot during retirement and still need to reopen the file.
     const std::shared_ptr<void> m_mediaLeases;
     std::function<void()> m_beforeRead;
-    std::string m_path;
+    MediaInput m_input;
+    // The worker publishes the immutable input and key together.
+    std::atomic<bool> m_inputReady{false};
+    std::string m_cacheKey;
+    // Retired decoders can outlive the pool that supplied their cache.
+    std::weak_ptr<FrameCache> m_cache;
+    bool m_image = false;
+    std::stop_source m_readStop;
     DecodeMode m_mode = DecodeMode::Software;
     int m_failAfterPackets = -1;  // test seam
     int m_failHardwareOnOpen = -1;  // test seam
@@ -288,7 +302,7 @@ private:
     std::mutex m_wakeMutex;
     std::condition_variable m_wake;
     bool m_wakePending = false;
-    std::atomic<bool> m_stop{false};
+
 
     // Render thread only.
     // native-rules #1: shared_ptr without a comment on why unique ownership is impossible
@@ -315,9 +329,9 @@ private:
 // thread while the textures are released on it.
 class FfmpegSource final : public LayerSource {
 public:
-    FfmpegSource(std::string path, double initialSec, QSize nominalSize,
+    FfmpegSource(MediaInput input, double initialSec, QSize nominalSize,
                  std::optional<DecodeMode> mode = std::nullopt, std::shared_ptr<void> mediaLeases = {},
-                 std::function<void()> beforeRead = {}, int softwareThreads = 0);
+                 std::function<void()> beforeRead = {}, int softwareThreads = 0, std::shared_ptr<FrameCache> cache = {}, bool image = false);
     ~FfmpegSource() override;
 
     QSize frameSize() const override;

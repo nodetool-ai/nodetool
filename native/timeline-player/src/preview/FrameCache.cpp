@@ -11,23 +11,18 @@ namespace nt {
 
 FrameCache::FrameCache(size_t budgetBytes) : m_budget(budgetBytes) {}
 
-FrameCache& FrameCache::shared() {
-    // native-rules #14: static process-wide mutable cache
-    static FrameCache cache;
-    return cache;
-}
-
 void FrameCache::insert(const std::string& source, double ptsSec, std::shared_ptr<DecodedFrame> frame,
-                        size_t bytes, double previousPtsSec) {
+                        size_t bytes, double previousPtsSec, std::stop_token stop) {
     // Destroy evicted frames outside the lock so av_frame_free / surface release
     // never blocks the render thread's lookup().
     std::vector<std::shared_ptr<DecodedFrame>> retired;
     {
         std::lock_guard lock(m_mutex);
+        if (stop.stop_requested()) return;
 #if NT_HW_D3D11VA
         // Decoder-bound D3D11 frames retain slots in FFmpeg's fixed surface pool.
         // Admit only independent copies belonging to the current renderer device.
-        if (frame->hardware && (!hw::isCacheFrame(frame->frame) || !hw::cacheDeviceMatches(frame->frame))) {
+        if (frame->hardware && (!hw::isCacheFrame(frame->frame) || hw::frameDevice(frame->frame) != m_device)) {
             return;
         }
 #endif
@@ -104,11 +99,6 @@ const FrameCache::Entry* FrameCache::findProvenLocked(const std::string& source,
     }
     --it;
     const Entry& e = *it->second;
-#if NT_HW_D3D11VA
-    if (e.frame->hardware && !hw::cacheDeviceMatches(e.frame->frame)) {
-        return nullptr;
-    }
-#endif
     if (e.successorPts < 0.0 || frameStartsBy(e.successorPts, targetSec)) {
         return nullptr;
     }
@@ -167,6 +157,11 @@ long long FrameCache::misses() const {
     return m_misses;
 }
 
+void FrameCache::stopInserts(std::stop_source& decoderStop) {
+    std::lock_guard lock(m_mutex);
+    decoderStop.request_stop();
+}
+
 void FrameCache::eraseSource(const std::string& source) {
     std::vector<std::shared_ptr<DecodedFrame>> retired;
     {
@@ -182,6 +177,25 @@ void FrameCache::eraseSource(const std::string& source) {
         m_index.erase(bySource);
     }
 }
+
+#if NT_HW_D3D11VA
+void FrameCache::setDevice(std::shared_ptr<void> device) {
+    Lru retired;
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_device == device) return;
+        m_device.swap(device);
+        retired.swap(m_lru);
+        m_index.clear();
+        m_bytes = 0;
+    }
+}
+
+std::shared_ptr<void> FrameCache::device() const {
+    std::lock_guard lock(m_mutex);
+    return m_device;
+}
+#endif
 
 void FrameCache::clear() {
     std::vector<std::shared_ptr<DecodedFrame>> retired;

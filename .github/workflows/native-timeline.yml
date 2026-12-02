@@ -24,6 +24,7 @@ on:
     paths:
       - "native/timeline/**"
       - "native/timeline-player/**"
+      - "native/host/core/**"
       - "native/juce-bridge/**"
       - "native/instruments/**"
       - "native/cmake/Juce.cmake"
@@ -46,6 +47,7 @@ on:
     paths:
       - "native/timeline/**"
       - "native/timeline-player/**"
+      - "native/host/core/**"
       - "native/juce-bridge/**"
       - "native/instruments/**"
       - "native/cmake/Juce.cmake"

@@ -218,6 +218,17 @@ set(NT_PLAYER_FONTS_DIR "" CACHE PATH "Fallback fonts directory compiled into re
 # Decode and GPU: the media sources and their pools, hardware interop, the
 # layer and compose hook registries, the effects and render2d. The standard
 # hooks register through src/preview/StandardHooks.h.
+if(NOT TARGET nodetool_host_core)
+    add_subdirectory(../host/core ${CMAKE_CURRENT_BINARY_DIR}/host-core)
+endif()
+add_library(nodetool_timeline_media_io STATIC src/media/LeaseIo.cpp)
+target_include_directories(nodetool_timeline_media_io PUBLIC src)
+target_link_libraries(nodetool_timeline_media_io PUBLIC nodetool_host_core PkgConfig::FFMPEG PRIVATE Qt6::Core)
+
+add_executable(lease-bench tools/lease-bench.cpp)
+set_target_properties(lease-bench PROPERTIES MACOSX_BUNDLE FALSE)
+target_link_libraries(lease-bench PRIVATE nodetool_timeline_media_io Qt6::Core)
+
 add_library(nodetool_timeline_decode STATIC
     src/preview/LayerSource.h
     src/preview/WorkingFormat.h
@@ -283,7 +294,7 @@ add_library(nodetool_timeline_decode STATIC
     src/render3d/Render3dRegistrations.cpp
     ${NT_PLAYER_DECODE_PLATFORM_SOURCES})
 target_link_libraries(nodetool_timeline_decode
-    PUBLIC nodetool_timeline_scene Qt6::Gui Qt6::GuiPrivate PkgConfig::FFMPEG ${NT_PLAYER_DECODE_PLATFORM_LIBS}
+    PUBLIC nodetool_timeline_scene nodetool_timeline_media_io Qt6::Gui Qt6::GuiPrivate PkgConfig::FFMPEG ${NT_PLAYER_DECODE_PLATFORM_LIBS}
     PRIVATE harfbuzz::harfbuzz Freetype::Freetype)
 target_compile_definitions(nodetool_timeline_decode PUBLIC ${NT_PLAYER_DECODE_DEFINES})
 target_compile_options(nodetool_timeline_decode PRIVATE ${NT_PLAYER_WARNINGS})
@@ -377,7 +388,7 @@ add_library(nodetool_timeline_audio STATIC
     src/audio/loudness/Loudness.h
     src/audio/loudness/Loudness.cpp)
 target_link_libraries(nodetool_timeline_audio
-    PUBLIC nodetool_timeline_scene PkgConfig::FFMPEG
+    PUBLIC nodetool_timeline_scene nodetool_timeline_media_io PkgConfig::FFMPEG
     PRIVATE nodetool_kernels ${NT_PLAYER_AUDIO_PLATFORM_LIBS})
 target_compile_options(nodetool_timeline_audio PRIVATE ${NT_PLAYER_WARNINGS})
 if(CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")

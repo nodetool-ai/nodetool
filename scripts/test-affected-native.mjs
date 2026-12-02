@@ -175,7 +175,8 @@ export const PROJECTS = {
       "native/chat",
       "native/model-picker",
       "native/storyboard",
-      "native/files"
+      "native/files",
+      "native/host/core"
     ],
     // The design checks: no ctest reads them. The native-ui-design selfcheck runs them.
     untested: ["native/ui_primitives/tools"]

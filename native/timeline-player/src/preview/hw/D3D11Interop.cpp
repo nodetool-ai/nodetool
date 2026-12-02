@@ -3,7 +3,6 @@
 #include "preview/hw/D3D11Interop.h"
 
 #include "preview/hw/HwInterop.h"
-#include "preview/FrameCache.h"
 
 #include <rhi/qrhi.h>
 
@@ -102,13 +101,10 @@ ID3D11Texture2D* arrayOf(const AVFrame* frame) {
 
 }  // namespace
 
-bool cacheDeviceMatches(const AVFrame* frame) {
+std::shared_ptr<void> frameDevice(const AVFrame* frame) {
     ID3D11Device* owner = nullptr;
     arrayOf(frame)->GetDevice(&owner);
-    std::lock_guard lock(g_deviceMutex);
-    const bool matches = !g_sharedDevice || owner == g_sharedDevice;
-    owner->Release();
-    return matches;
+    return {owner, [](void* device) { static_cast<ID3D11Device*>(device)->Release(); }};
 }
 
 void trackCompletion(QRhiCommandBuffer*, long long frameNumber) {
@@ -160,18 +156,11 @@ std::shared_ptr<D3D11Interop> D3D11Interop::create(QRhi* rhi) {
     context->AddRef();
     interop->m_device = device;
     interop->m_context = context;
-    bool deviceChanged = false;
     {
         std::lock_guard lock(g_deviceMutex);
-        deviceChanged = g_sharedDevice != device;
         if (g_sharedDevice) g_sharedDevice->Release();
         device->AddRef();
         g_sharedDevice = device;
-    }
-    // Never hold the device lock while taking the cache lock. Cache reads
-    // also check device identity during the change and decoder shutdown.
-    if (deviceChanged) {
-        FrameCache::shared().clear();
     }
     return interop;
 }
@@ -180,6 +169,12 @@ D3D11Interop::~D3D11Interop() {
     for (auto& [size, tex] : m_pool) static_cast<ID3D11Texture2D*>(tex)->Release();
     if (m_context) static_cast<ID3D11DeviceContext*>(m_context)->Release();
     if (m_device) static_cast<ID3D11Device*>(m_device)->Release();
+}
+
+std::shared_ptr<void> D3D11Interop::device() const {
+    auto* device = static_cast<ID3D11Device*>(m_device);
+    device->AddRef();
+    return {device, [](void* ptr) { static_cast<ID3D11Device*>(ptr)->Release(); }};
 }
 
 void* D3D11Interop::acquireSharedDevice() {
@@ -288,7 +283,7 @@ int pixelFormat() {
     return AV_PIX_FMT_D3D11;
 }
 
-std::string setUpDecoder(AVCodecContext* ctx, const AVCodec* codec, const std::string& codecName, AVBufferRef** device) {
+std::string setUpDecoder(AVCodecContext* ctx, const AVCodec* codec, const std::string& codecName, AVBufferRef** device, void* windowDevice) {
     bool supported = false;
     for (int i = 0;; ++i) {
         const AVCodecHWConfig* config = avcodec_get_hw_config(codec, i);
@@ -300,7 +295,9 @@ std::string setUpDecoder(AVCodecContext* ctx, const AVCodec* codec, const std::s
         }
     }
     if (!supported) return "no D3D11VA decoder for " + codecName;
-    auto* shared = static_cast<ID3D11Device*>(D3D11Interop::acquireSharedDevice());
+    auto* shared = static_cast<ID3D11Device*>(windowDevice);
+    if (shared) shared->AddRef();
+    else shared = static_cast<ID3D11Device*>(D3D11Interop::acquireSharedDevice());
     if (!shared) return "no D3D11 device from the renderer yet";
     // native-rules #6: raw AVBufferRef*, not wrapped at the call site
     AVBufferRef* ref = av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_D3D11VA);

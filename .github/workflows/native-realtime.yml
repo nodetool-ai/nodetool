@@ -6,6 +6,7 @@ on:
     paths:
       - "native/realtime/**"
       - "native/timeline-player/**"
+      - "native/host/core/**"
       - "native/audio-io/**"
       - "native/graph-runner/guest/host/gpu-catalog.mjs"
       - "packages/gpu/**"
@@ -16,6 +17,7 @@ on:
     paths:
       - "native/realtime/**"
       - "native/timeline-player/**"
+      - "native/host/core/**"
       - "native/audio-io/**"
       - "native/graph-runner/guest/host/gpu-catalog.mjs"
       - "packages/gpu/**"

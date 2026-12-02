@@ -1,6 +1,8 @@
 #include "preview/StillImageSource.h"
 
 #include <QImageReader>
+#include <QIODevice>
+#include <QFileInfo>
 
 #include <atomic>
 #include <mutex>
@@ -16,41 +18,75 @@ struct StillImageSource::Decode {
 };
 
 namespace {
-QSize orientedSize(QImageReader& reader) {
-    reader.setAutoTransform(true);
+// Image decode thread only. QImageReader can probe and seek the same open file.
+class ImageDevice final : public QIODevice {
+public:
+    ImageDevice(const nodetool::host::MediaLease& lease, std::stop_token stop)
+        : m_reader(lease.openReader()), m_stop(stop) { open(ReadOnly); }
+    qint64 size() const override { return static_cast<qint64>(m_reader->size()); }
+
+private:
+    qint64 readData(char* data, qint64 length) override {
+        if (length <= 0) return 0;
+        auto n = m_reader->read(static_cast<std::uint64_t>(pos()), std::as_writable_bytes(std::span(data, static_cast<size_t>(length))), m_stop);
+        if (!n) return -1;
+        return static_cast<qint64>(n.value());
+    }
+    qint64 writeData(const char*, qint64) override { return -1; }
+    std::unique_ptr<nodetool::host::ByteReader> m_reader;
+    std::stop_token m_stop;
+};
+
+QByteArray formatHint(const nodetool::host::MediaLease& lease) {
+    return QFileInfo(QString::fromStdString(lease.filenameHint())).suffix().toLatin1();
+}
+} // namespace
+
+QSize StillImageSource::imageSize(const nodetool::host::MediaLease& lease, std::stop_token stop) {
+    ImageDevice device(lease, stop);
+    QImageReader reader(&device, formatHint(lease));
+    if (!reader.canRead()) return {};
     QSize size = reader.size();
     if (reader.transformation() & QImageIOHandler::TransformationRotate90) size.transpose();
     return size;
 }
-}  // namespace
 
 bool StillImageSource::canRead(const QString& path) {
     QImageReader reader(path);
     return reader.canRead() && reader.size().isValid();
 }
 
-StillImageSource::StillImageSource(const QString& path, std::shared_ptr<void> mediaLeases,
-                                   std::function<void()> beforeRead)
+void StillImageSource::prepareImagePlugins() {
+    [[maybe_unused]] static const auto plugins = QImageReader::supportedImageFormats();
+}
+
+StillImageSource::StillImageSource(const QString& path, std::shared_ptr<void> pins, std::function<void()> beforeRead)
     : m_decode(std::make_shared<Decode>()) {
-    // A reader that cannot open its file instantiates every image format
-    // plugin. Doing that on the detached worker races with the plugin
-    // teardown at exit (ThreadSanitizer). Instantiate them here, once.
-    [[maybe_unused]] static const QList<QByteArray> plugins = QImageReader::supportedImageFormats();
-    QImageReader reader(path);
-    m_size = orientedSize(reader);
-    // The thread owns its share of the result, so closing the clip never
-    // waits for a decode.
-    std::thread([decode = m_decode, path, mediaLeases = std::move(mediaLeases),
-                 beforeRead = std::move(beforeRead)] {
-        // The source can go away while the worker is still reading.
-        (void)mediaLeases;
-        if (beforeRead) {
-            beforeRead();
+    start(path, std::move(pins), std::move(beforeRead));
+}
+
+StillImageSource::StillImageSource(nodetool::host::MediaLease lease, QSize size, std::shared_ptr<void> pins,
+                                   std::function<void()> beforeRead)
+    : m_decode(std::make_shared<Decode>()), m_size(size) {
+    start(std::move(lease), std::move(pins), std::move(beforeRead));
+}
+
+void StillImageSource::start(std::variant<QString, nodetool::host::MediaLease> input, std::shared_ptr<void> pins,
+                             std::function<void()> beforeRead) {
+    prepareImagePlugins();
+    std::thread([decode = m_decode, input = std::move(input), pins = std::move(pins),
+                 beforeRead = std::move(beforeRead), stop = m_stop.get_token()]() mutable {
+        if (beforeRead) beforeRead();
+        if (const auto* path = std::get_if<QString>(&input)) {
+            auto opened = nodetool::host::MediaLease::openLocal(path->toStdU16String(), stop);
+            if (!opened) return;
+            input = std::move(opened).value();
         }
-        QImageReader worker(path);
-        // EXIF orientation, as the browser applies it.
-        worker.setAutoTransform(true);
-        QImage image = worker.read().convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+        const auto& lease = std::get<nodetool::host::MediaLease>(input);
+        ImageDevice device(lease, stop);
+        QImageReader imageReader(&device, formatHint(lease));
+        imageReader.setAutoTransform(true);
+        auto image = imageReader.read().convertToFormat(QImage::Format_RGBA8888_Premultiplied);
         {
             std::lock_guard lock(decode->mutex);
             decode->image = std::move(image);
@@ -59,7 +95,7 @@ StillImageSource::StillImageSource(const QString& path, std::shared_ptr<void> me
     }).detach();
 }
 
-StillImageSource::~StillImageSource() = default;
+StillImageSource::~StillImageSource() { m_stop.request_stop(); }
 
 LayerFrame StillImageSource::frameAt(const FrameContext& ctx, double) {
     LayerFrame frame;

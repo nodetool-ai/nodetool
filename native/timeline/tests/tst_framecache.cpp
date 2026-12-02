@@ -2,6 +2,8 @@
 #include "preview/FrameCache.h"
 
 #include <QTest>
+#include <QFile>
+#include <QTemporaryDir>
 
 using namespace nt;
 
@@ -19,6 +21,49 @@ class TestFrameCache : public QObject {
     Q_OBJECT
 
 private slots:
+    void replacementAtSamePathMisses() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath("clip");
+        const std::filesystem::path file(path.toStdU16String());
+        const auto timestamp = std::filesystem::file_time_type::clock::now() - std::chrono::hours(24);
+        auto writeRevision = [&](const char* bytes) {
+            QFile output(path);
+            if (!output.open(QIODevice::WriteOnly) || output.write(bytes, 3) != 3) return false;
+            output.close();
+            std::filesystem::last_write_time(file, timestamp);
+            return true;
+        };
+        QVERIFY(writeRevision("one"));
+        std::string oldKey;
+        {
+            auto old = nodetool::host::MediaLease::openLocal(file);
+            QVERIFY(old);
+            oldKey = old.value().cacheKey();
+        }
+        FrameCache cache;
+        cache.insert(oldKey, 0., frameAt(0.), 100, -1.);
+        cache.insert(oldKey, 1., frameAt(1.), 100, 0.);
+        QVERIFY(cache.lookup(oldKey, 0.5));
+        // Preserve the inode, length and mtime across two acquisitions.
+        QTest::qSleep(20);
+        QVERIFY(writeRevision("two"));
+        auto next = nodetool::host::MediaLease::openLocal(path.toStdU16String());
+        QVERIFY(next);
+        QVERIFY(!cache.lookup(std::string(next.value().cacheKey()), 0.5));
+    }
+
+    void retiredDecoderCannotInsert() {
+        FrameCache cache;
+        std::stop_source stop;
+        cache.insert("clip", 0., frameAt(0.), 100, -1., stop.get_token());
+        QCOMPARE(cache.bytes(), size_t(100));
+        cache.stopInserts(stop);
+        cache.eraseSource("clip");
+        cache.insert("clip", 1., frameAt(1.), 100, -1., stop.get_token());
+        QCOMPARE(cache.bytes(), size_t(0));
+    }
+
     void doesNotPinWindowsDecoderSurfaces() {
 #ifdef _WIN32
         FrameCache cache;
