@@ -102,6 +102,10 @@ inline JSValue chainPromiseThen(JSContext* ctx, JSValue promise, JSValue onFulfi
 // toBase64 / fromBase64 / toHex / fromHex
 // ---------------------------------------------------------------------------
 
+// Largest array-like (`{length: n}`) accepted as bytes. Real byte buffers are
+// already bounded by the guest memory limit.
+inline constexpr int64_t kMaxArrayLikeBytes = 16 * 1024 * 1024;
+
 inline bool extractBytesInput(JSContext* ctx, JSValueConst input, const char* where,
                               std::vector<uint8_t>& owned, const uint8_t*& outPtr,
                               size_t& outLen) {
@@ -158,6 +162,13 @@ inline bool extractBytesInput(JSContext* ctx, JSValueConst input, const char* wh
       JS_ToInt64(ctx, &len, lenVal);
       JS_FreeValue(ctx, lenVal);
       if (len < 0) len = 0;
+      // `owned` is host memory outside JS_SetMemoryLimit and `length` is a
+      // guest number, so bound it before allocating.
+      if (len > kMaxArrayLikeBytes) {
+        JS_ThrowRangeError(ctx, "%s: array-like input is larger than %lld bytes", where,
+                           static_cast<long long>(kMaxArrayLikeBytes));
+        return false;
+      }
       owned.resize(static_cast<size_t>(len));
       for (int64_t i = 0; i < len; ++i) {
         JSValue item = JS_GetPropertyUint32(ctx, input, static_cast<uint32_t>(i));

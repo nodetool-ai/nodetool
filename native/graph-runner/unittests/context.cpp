@@ -403,6 +403,8 @@ int main(int argc, char **argv) {
           const b64Back = Array.from(fromBase64(b64)).join(",");
           const hex = toHex(new Uint8Array([0xde, 0xad, 0xbe, 0xef]));
           const hexBack = Array.from(fromHex(hex)).join(",");
+          let hugeErr = "";
+          try { toBase64({ length: 16 * 1024 * 1024 + 1 }); } catch (e) { hugeErr = e.name; }
 
           // parallelMap
           const mapped = await parallelMap([1, 2, 3, 4], async (v, i) => v * 10 + i, 2);
@@ -426,7 +428,7 @@ int main(int argc, char **argv) {
             errOk: errClone instanceof RangeError && errClone.message === "r" && errClone.cause === "c",
             protoOk: Object.hasOwn(protoClone, "__proto__") && Object.getPrototypeOf(protoClone) === Object.prototype,
             cloneErrName,
-            b64, b64Back, hex, hexBack,
+            b64, b64Back, hex, hexBack, hugeErr,
             mapped,
             canvasOk: spec.width === 10 && spec.height === 20 && spec.ops.length === 2 && spec.gradients.g0.stops.length === 2,
             hardened: typeof eval === "undefined" && typeof Function === "undefined"
@@ -435,7 +437,8 @@ int main(int argc, char **argv) {
         if (nb.at("success") != true)
           throw std::runtime_error("Native sandbox builtins test failed: " + nb.dump());
         const auto& r = nb.at("result");
-        if (r.at("u1") != "file:///workspace/clip%20a.png" ||
+        if (r.at("hugeErr") != "RangeError" ||
+            r.at("u1") != "file:///workspace/clip%20a.png" ||
             r.at("u2") != "https://xn--mnich-kva.example/%F0%9F%98%80?x=hello%20world" ||
             r.at("u3") != "https://user:pass@[::1]/b#x" ||
             r.at("sp1") != "x=%EF%BF%BD&y=%EF%BF%BD&z=a+b" ||
