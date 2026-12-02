@@ -808,6 +808,45 @@ void WorkflowGraphModel::setConfiguredSecrets(const QStringList &keys, bool know
     }
   }
 }
+void WorkflowGraphModel::setValidationIssues(const QVector<node_editor::FieldValidationIssue> &issues) {
+  QHash<QString, QVector<node_editor::FieldValidationIssue>> next;
+  for (const auto &issue : issues) {
+    if (!issue.nodeId.isEmpty()) { next[issue.nodeId].append(issue); }
+  }
+  if (next == validationIssues_) { return; }
+  QSet<QString> affected;
+  for (auto it = validationIssues_.cbegin(); it != validationIssues_.cend(); ++it) { affected.insert(it.key()); }
+  for (auto it = next.cbegin(); it != next.cend(); ++it) { affected.insert(it.key()); }
+  validationIssues_ = std::move(next);
+  for (const auto &resId : affected) {
+    if (const auto id = ids_.value(resId, InvalidNodeId); id != InvalidNodeId) {
+      layouts_.remove(id);
+      emit nodeUpdated(id);
+    }
+  }
+}
+void WorkflowGraphModel::clearValidationIssues() {
+  setValidationIssues({});
+}
+void WorkflowGraphModel::clearNodeValidationIssue(const QString &nodeId, const QString &property) {
+  auto it = validationIssues_.find(nodeId);
+  if (it == validationIssues_.end()) { return; }
+  if (property.isEmpty()) {
+    validationIssues_.erase(it);
+  } else {
+    auto &list = it.value();
+    const auto before = list.size();
+    list.removeIf([&property](const node_editor::FieldValidationIssue &issue) {
+      return issue.property == property;
+    });
+    if (list.size() == before) { return; }
+    if (list.isEmpty()) { validationIssues_.erase(it); }
+  }
+  if (const auto id = ids_.value(nodeId, InvalidNodeId); id != InvalidNodeId) {
+    layouts_.remove(id);
+    emit nodeUpdated(id);
+  }
+}
 void WorkflowGraphModel::setCanvasMediaNodes(const QSet<QString> &nodes) {
   if (canvasMediaNodes_ == nodes) { return; }
   const auto affected = canvasMediaNodes_ | nodes;
@@ -1118,6 +1157,57 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
           row.removeButtonRect = QRectF(x, top, nm::iconSize, nm::rowHeight);
       }
   };
+  const auto applyValidationState = [&](double bandTop) {
+    const auto issues = validationIssues_.value(resourceId(id));
+    QSet<QString> errorProps;
+    for (const auto &issue : issues) {
+      if (!issue.property.isEmpty()) { errorProps.insert(issue.property); }
+    }
+    for (auto &row : result.rows) {
+      if (!row.propertyName.isEmpty() && errorProps.contains(row.propertyName)) {
+        row.error = true;
+      } else if (row.kind == NodeRowKind::ModelChip && row.placeholder) {
+        row.warning = true;
+      }
+    }
+    if (issues.isEmpty()) { return; }
+    result.hasValidationError = true;
+    const double shift = nm::warningBandHeight + nm::micro;
+    for (auto &row : result.rows) {
+      const double rowTop = row.rect.isEmpty() ? row.y : row.rect.top();
+      if (rowTop < bandTop - 1.0) { continue; }
+      if (!row.rect.isEmpty()) { row.rect.translate(0, shift); }
+      row.y += shift;
+      row.fieldY += shift;
+      for (auto &part : row.parts) { part.translate(0, shift); }
+      if (!row.listZone.isEmpty()) { row.listZone.translate(0, shift); }
+      for (auto &item : row.media) {
+        if (!item.rect.isEmpty()) { item.rect.translate(0, shift); }
+      }
+    }
+    if (!result.resultRect.isEmpty() && result.resultRect.top() >= bandTop - 1.0) {
+      result.resultRect.translate(0, shift);
+    }
+    if (result.mediaTop > 0 && result.mediaTop >= bandTop - 1.0) {
+      result.mediaTop += shift;
+    }
+    for (auto &hy : result.inputY) {
+      if (hy >= bandTop - 1.0) { hy += shift; }
+    }
+    const double bandWidth = double(result.size.width()) - 2.0 * nm::borderWidth;
+    NodeRow banner;
+    banner.kind = NodeRowKind::Label;
+    banner.error = true;
+    banner.label = issues.size() == 1
+        ? issues.first().message
+        : tr("%1 (+%2 more)").arg(issues.first().message).arg(issues.size() - 1);
+    banner.rect = QRectF(nm::borderWidth, bandTop, bandWidth, nm::warningBandHeight);
+    banner.y = banner.rect.center().y();
+    banner.height = banner.rect.height();
+    result.rows.prepend(banner);
+    result.size.rheight() += int(std::ceil(shift));
+    result.minimumSize.rheight() += int(std::ceil(shift));
+  };
   if (!result.unknown && drawsOwnHandles(result.body)) {
       result.outputY.resize(outputs.size());
       for (int i = 0; i < outputs.size(); ++i) {
@@ -1207,6 +1297,7 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
       result.minimumSize = QSize(std::max(150, result.minimumSize.width()),
                                  result.body == CardBody::Preview ? nm::outputPlaceholderHeight : result.size.height() - result.flexHeight);
       if (authored) { result.size.setHeight(std::max(result.size.height(), qRound(ui.heightOr()))); }
+      applyValidationState(nm::bodyTop);
       addRenameControls();
       if (ui.collapsedOr()) { result = collapsedLayout(result, ui); }
       return *layouts_.insert(id, result);
@@ -1829,6 +1920,7 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
   }
   stretchCodeField(result, result.size.height() - natural);
   stretchCardMedia(result, type);
+  applyValidationState(nm::contentTop);
   addRenameControls();
   if (ui.collapsedOr()) { result = collapsedLayout(result, ui); }
   return *layouts_.insert(id, result);

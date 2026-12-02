@@ -1,5 +1,6 @@
 #include "../../src/run/OutputValues.h"
 #include "../../src/run/RunOutputModel.h"
+#include "../../src/run/ValidationIssues.h"
 #include <QTest>
 #include <QBuffer>
 #include <QColor>
@@ -593,6 +594,40 @@ private slots:
     {"data", "<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'><script>alert(1)</script><rect width='32' height='32' fill='#ff0000' onclick='evil()'/></svg>"}});
   QCOMPARE(rawSvg["items"].toList().size(), 1);
   QCOMPARE(rawSvg["items"].toList()[0].toMap()["kind"].toString(), QString("image"));
+ }
+ void validationIssuesExtractAndHumanize() {
+  const QJsonObject structured{
+    {"type", "job_update"}, {"status", "failed"},
+    {"validation_issues", QJsonArray{
+      QJsonObject{{"node_id", "bg"}, {"property", "model"}, {"code", "unset_model"},
+        {"message", "Property \"model\" requires a image_model to be selected — assign {type: \"image_model\", provider, id, name} (the field is `id`, not `model_id`). `find_model` answers this shape."}},
+      QJsonObject{{"node_id", "n2"}, {"property", "prompt"}, {"code", "required"},
+        {"message", "Required dynamic input \"prompt\" is not set"}}
+    }}};
+  const auto issues = extractValidationIssues(structured);
+  QCOMPARE(issues.size(), 2);
+  QCOMPARE(issues[0].nodeId, QString("bg"));
+  QCOMPARE(issues[0].property, QString("model"));
+  QCOMPARE(issues[0].message, QString("Select an image model"));
+  QVERIFY(!issues[0].message.contains("find_model"));
+  QCOMPARE(issues[1].nodeId, QString("n2"));
+  QCOMPARE(issues[1].property, QString("prompt"));
+  QCOMPARE(issues[1].message, QString("Required field is not set"));
+
+  // Fallback parsing from formatted error string without validation_issues array.
+  const QJsonObject textOnly{
+    {"type", "job_update"}, {"status", "failed"},
+    {"error", "Graph validation failed with 1 issue(s):\n  - Property \"model\" requires a video_model to be selected — assign {type: \"video_model\"} on node \"vid1\" (nodetool.video.TextToVideo)"}};
+  const auto parsed = extractValidationIssues(textOnly);
+  QCOMPARE(parsed.size(), 1);
+  QCOMPARE(parsed[0].nodeId, QString("vid1"));
+  QCOMPARE(parsed[0].property, QString("model"));
+  QCOMPARE(parsed[0].message, QString("Select a video model"));
+
+  QVERIFY(isUnsetModelValue(QJsonValue::Null));
+  QVERIFY(isUnsetModelValue(QJsonObject{{"type", "image_model"}, {"provider", "empty"}, {"id", ""}}));
+  QVERIFY(!isUnsetModelValue(QJsonObject{{"type", "image_model"}, {"provider", "fal"}, {"id", "bria"}}));
+  QVERIFY(!isUnsetModelValue(QJsonObject{{"type", "hf.image"}, {"repo_id", "org/model"}}));
  }
  void textChunksRenderContent() {
   RunOutputModel model; model.beginRun("chunks");

@@ -19,6 +19,7 @@
 #include <QTimer>
 #include "../run/NodeRuntimeModel.h"
 #include "../run/UntakenBranch.h"
+#include "../run/ValidationIssues.h"
 #include <qtnodes/AbstractGraphModel.hpp>
 #include <functional>
 namespace nodetool {
@@ -110,6 +111,13 @@ public:
   bool focusNextHandle(bool backwards);
   // `secretKeys` lists every secret the server knows, configured or not.
   void setConfiguredSecrets(const QStringList &keys, bool known, const QStringList &secretKeys = {});
+  // Active preflight validation issues keyed by node id (from job_update.validation_issues).
+  void setValidationIssues(const QVector<node_editor::FieldValidationIssue> &issues);
+  void clearValidationIssues();
+  void clearNodeValidationIssue(const QString &nodeId, const QString &property = {});
+  QVector<node_editor::FieldValidationIssue> nodeValidationIssues(const QString &nodeId) const {
+    return validationIssues_.value(nodeId);
+  }
   // Thumbnails and load states of the media values cards show, from CardMediaLoader.
   void setCardMedia(const QString &nodeId, const QString &property, int index, const CardMediaItem &item);
   void clearCardMedia();
@@ -254,6 +262,7 @@ private:
   FocusedHandle focusedHandle_;
   // How many input nodes carry each name, for InputNodeNameWarning.tsx.
   QHash<QString, int> inputNames_;
+  QHash<QString, QVector<node_editor::FieldValidationIssue>> validationIssues_;
   CardMediaStore cardMedia_;
   // The width / height ratio of the media a card shows, or 0 when it shows none
   // or its size is not known yet.

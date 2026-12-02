@@ -416,6 +416,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     emit credentialsEpochChanged();
     runtime_.reset();
     runOutput_.reset();
+    model_.clearValidationIssues();
     if (serverSyncDialog_) { serverSyncDialog_->close(); }
     conflictPresented_ = false;
     if (lineage_) { lineage_->setSelectedLinkIds({}); }
@@ -1107,6 +1108,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
             const QScopedValueRollback syncing(syncingSession_, true);
             if (serverSyncDialog_) { serverSyncDialog_->close(); }
             runOutput_.reset();
+            model_.clearValidationIssues();
             lineage_->setSelectedLinkIds({});
             mediaResolver_.clear();
             dynamicPorts_.setSelectedNode({});
@@ -1143,6 +1145,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
               message_ = session_.runsInProcess(id) ? tr("Run starting (local)") : tr("Run starting");
             }
             schedulePanelChanged();
+            model_.clearValidationIssues();
             runtime_.beginRun(id);
             runOutput_.beginRun(id);
             trackLiveRun(id);
@@ -1159,13 +1162,40 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
             const auto status = event["status"].toString();
             const bool terminal = event["type"] == "job_update" && node_editor::isTerminalRunStatus(status);
             const bool silent = previewRuns_.contains(id) && event["error"].toString().isEmpty() && status != "failed";
+            const auto validationIssues = (terminal && status == QLatin1String("failed"))
+                ? node_editor::extractValidationIssues(event)
+                : QVector<node_editor::FieldValidationIssue>{};
             if (terminal) { previewRuns_.remove(id); }
             if (terminal && id == liveRun_) { trackLiveRun({}); }
             if (id == run_ && status == "running" && !silent) {
                 message_ = session_.runsInProcess(id) ? tr("Run running (local)") : tr("Run running");
                 schedulePanelChanged();
             }
-            if (id == run_ && terminal) {
+            if (!validationIssues.isEmpty()) {
+              model_.setValidationIssues(validationIssues);
+              const auto &first = validationIssues.first();
+              QString nodeLabel = first.nodeId;
+              for (const auto graphId : model_.allNodeIds()) {
+                if (model_.resourceId(graphId) == first.nodeId) {
+                  const auto title = model_.layout(graphId).title;
+                  if (!title.isEmpty()) { nodeLabel = title; }
+                  break;
+                }
+              }
+              const QString summary = validationIssues.size() > 1
+                  ? tr("Fix %1 fields before running (starting at %2).").arg(validationIssues.size()).arg(nodeLabel)
+                  : !first.property.isEmpty()
+                      ? tr("Fix \"%1\" on %2 before running.").arg(displayName(first.property), nodeLabel)
+                      : tr("Fix %1 before running: %2").arg(nodeLabel, first.message);
+              message_ = summary;
+              notify("error", summary);
+              inspectorDismissed_ = false;
+              if (selectNode(first.nodeId)) {
+                syncInspector();
+                if (inspectorDock_) { inspectorDock_->show(); }
+              }
+              schedulePanelChanged();
+            } else if (id == run_ && terminal) {
               if (!silent) {
                 message_ = event["error"].toString().isEmpty() ? tr("Run %1").arg(status) : event["error"].toString();
                 if (session_.runsInProcess(id)) { message_ += tr(" (local)"); }
@@ -1173,6 +1203,8 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
                 if (!plan.stale.isEmpty()) { message_ += tr(" · Reusing generations from edited nodes: %1").arg(plan.stale.join(", ")); }
               }
               schedulePanelChanged();
+            }
+            if (id == run_ && terminal) {
               if (instantPending_) {
                   const auto edit = *std::exchange(instantPending_, std::nullopt);
                   const auto generation = instantUpdateGeneration_;
@@ -1186,7 +1218,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
                   setScrubbing(false);
               }
             }
-            if (event["type"] == "error" || status == "failed" || status == "error") {
+            if (validationIssues.isEmpty() && (event["type"] == "error" || status == "failed" || status == "error")) {
               showOutput();
             }
           });
@@ -2016,11 +2048,18 @@ QVariantMap EditorWindow::selectionInfo() const {
   const auto &type = node->type;
   const char *kind = model_.isGroup(graphId) ? "group" : model_.isComment(graphId) ? "comment" : model_.isReroute(graphId) ? "reroute" : "node";
   const auto headline = node->data.has_value() ? node->data->toObject()["headline"].toString(QStringLiteral("Group")) : QStringLiteral("Group");
+  QStringList validationErrors;
+  for (const auto &issue : model_.nodeValidationIssues(selected_)) {
+    if (!issue.message.isEmpty() && !validationErrors.contains(issue.message)) {
+      validationErrors.append(issue.message);
+    }
+  }
   return {{"kind", kind}, {"childGraph", node_editor::isChildNode(*node)},
           {"title", model_.isComment(graphId) ? QStringLiteral("Comment") : model_.isGroup(graphId) ? headline : layout.title},
           {"icon", layout.icon},
           {"namespace", metadata.namespace_.isEmpty() ? type.section('.', 0, -2) : metadata.namespace_},
           {"description", metadata.description},
+          {"validationErrors", validationErrors},
           {"inputs", ports(QtNodes::PortType::In)}, {"outputs", ports(QtNodes::PortType::Out)}};
 }
 int EditorWindow::zoomPercent() const {
@@ -2583,10 +2622,26 @@ bool EditorWindow::apply(const QJsonObject &c) { // json-boundary: document comm
     message_ = r.error;
     schedulePanelChanged();
   }
-    const auto op = c.value("op").toString();
-    if (r && op != "addNode" && op != "addEdge" && op != "moveNodes") {
-        ensureProjected();
+  const auto op = c.value("op").toString();
+  if (r) {
+    if (op == QLatin1String("setProperty") || op == QLatin1String("removeProperty")) {
+      model_.clearNodeValidationIssue(c.value("id").toString(), c.value("name").toString());
+    } else if (op == QLatin1String("addEdge")) {
+      const auto edge = c.value("edge").toObject();
+      model_.clearNodeValidationIssue(edge.value("target").toString(), edge.value("targetHandle").toString());
+    } else if (op == QLatin1String("removeNode")) {
+      model_.clearNodeValidationIssue(c.value("id").toString());
+    } else if (op == QLatin1String("removeNodes")) {
+      for (const auto &removed : c.value("ids").toArray()) {
+        model_.clearNodeValidationIssue(removed.toString());
+      }
+    } else if (op == QLatin1String("replaceGraph")) {
+      model_.clearValidationIssues();
     }
+    if (op != "addNode" && op != "addEdge" && op != "moveNodes") {
+      ensureProjected();
+    }
+  }
   return r.ok;
 }
 void EditorWindow::setTypedCatalog(const QVector<node_editor::schema::NodeMetadata> &source) {
@@ -2780,9 +2835,19 @@ QVariantList EditorWindow::properties() const {
       *node, metaIt != metadataByType_.cend() ? *metaIt : node_editor::schema::NodeMetadata{}, document_.typedGraph().edges);
   const auto snap = document_.typedSnapshot();
   const auto project = snap.project_id().has_value() ? *snap.project_id() : browser_.projectId();
+  QHash<QString, QString> validationByProperty;
+  for (const auto &issue : model_.nodeValidationIssues(selected_)) {
+    if (!issue.property.isEmpty() && !validationByProperty.contains(issue.property)) {
+      validationByProperty.insert(issue.property, issue.message);
+    }
+  }
   for (auto& value : rows) {
       auto row = value.toMap();
       row.insert("projectId", project.isEmpty() ? QStringLiteral("default") : project);
+      const auto name = row.value("name").toString();
+      if (validationByProperty.contains(name)) {
+        row.insert("validationError", validationByProperty.value(name));
+      }
       value = row;
   }
   if (readOnly()) {
@@ -3647,6 +3712,7 @@ bool EditorWindow::openDocument(const QByteArray &json, const QString &file) {
   mediaResolver_.clear();
   session_.clearGenerations();
   runOutput_.reset();
+  model_.clearValidationIssues();
   dynamicPorts_.setSelectedNode({});
   file_ = file;
   refresh();
