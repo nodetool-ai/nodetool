@@ -7,7 +7,7 @@ describe("model command remote records", () => {
   it("uses the existing model route and validates records", async () => {
     query.mockResolvedValueOnce([{ id: "fixture", name: "Fixture", provider: "fal" }]);
     expect(await createApiClient("http://localhost:7777").models.all.query()).toEqual([{ id: "fixture", name: "Fixture", provider: "fal" }]);
-    expect(query).toHaveBeenLastCalledWith("models.all", undefined);
+    expect(query).toHaveBeenLastCalledWith("models.all");
     query.mockResolvedValueOnce([{ id: "fixture", name: 42 }]);
     await expect(createApiClient("http://localhost:7777").models.all.query()).rejects.toThrow();
   });
