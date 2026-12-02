@@ -34,6 +34,7 @@ export const NODETOOL_ROOT_SPECIFIER = `${NODETOOL_API_SPECIFIER_PREFIX}nodetool
 export const NODETOOL_TOOLS_SPECIFIER = `${NODETOOL_API_SPECIFIER_PREFIX}tools`;
 const RUNTIME_SPECIFIER = `${NODETOOL_API_SPECIFIER_PREFIX}runtime`;
 const GRAPH_DSL_SPECIFIER = `${NODETOOL_API_SPECIFIER_PREFIX}graph-dsl`;
+const WORKFLOWS_CAPABILITY_SPECIFIER = "@nodetool-ai/sandbox-nodetool/workflows";
 
 /** Members that work purely on sandbox globals without the host toolbelt. */
 const BELTLESS_MEMBERS: ReadonlySet<string> = new Set(["secrets", "batch"]);
@@ -369,6 +370,13 @@ export function prepareNodetoolModules(code: string): PreparedNodetoolModules {
     }
     facades.set(NODETOOL_ROOT_SPECIFIER, rootNodetoolModuleSource(knownMembers));
     importLines.push(`import { nodetool } from "${NODETOOL_ROOT_SPECIFIER}";`);
+  }
+
+  // A verb imported from the workflows capability reads its source lines from
+  // a hook this module installs, with or without `nodetool.workflows`.
+  if (code.includes(WORKFLOWS_CAPABILITY_SPECIFIER)) {
+    facades.set(GRAPH_DSL_SPECIFIER, GRAPH_DSL_MODULE_SOURCE);
+    importLines.push(`import "${GRAPH_DSL_SPECIFIER}";`);
   }
 
   if (analysis.usesTools) {

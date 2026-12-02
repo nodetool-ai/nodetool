@@ -34,6 +34,7 @@ import {
   type TimelineClip,
   type TimelineDocumentLike
 } from "@nodetool-ai/timeline";
+import type { RunSandboxOptions } from "./js-sandbox.js";
 import { resolveImportedPacks } from "./sandbox-pack-resolution.js";
 
 /** Wall-clock ceiling on a bake. Building a document is arithmetic over a
@@ -211,7 +212,7 @@ export async function bakeTimelineCode(
 
   const { runInSandbox } = await import("./js-sandbox.js");
   const capabilities = mergeCapabilityFacades(undefined, prepared.facades);
-  const result = await runInSandbox({
+  const sandboxOptions: RunSandboxOptions = {
     code: `${prepared.imports}${code}`,
     context,
     timeoutMs: TIMELINE_CODE_BAKE_TIMEOUT_SECONDS * 1000,
@@ -224,9 +225,12 @@ export async function bakeTimelineCode(
     // guest's first raw `fetch()` fail rather than reach the network, so a
     // build is a function of the code alone.
     limits: { secretScope: [], maxFetchCalls: 0 },
-    modules: packs.modules,
-    ...(capabilities !== undefined ? { capabilities } : {})
-  });
+    modules: packs.modules
+  };
+  if (capabilities !== undefined) {
+    sandboxOptions.capabilities = capabilities;
+  }
+  const result = await runInSandbox(sandboxOptions);
 
   const logs = result.logs ?? [];
   if (!result.success) {

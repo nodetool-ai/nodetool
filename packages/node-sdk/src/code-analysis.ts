@@ -1269,6 +1269,7 @@ export function analyzeNodetoolSurface(
   const toolsMembers = new Set<string>();
   const errors = new Set<string>();
   let usesToolNames = false;
+  let probesNodetool = false;
 
   for (const specifier of staticImportSpecifiers(statements)) {
     if (specifier.startsWith("nodetool:api/")) {
@@ -1296,6 +1297,16 @@ export function analyzeNodetoolSurface(
 
     if (node.name === "__toolNames") {
       usesToolNames = true;
+      return;
+    }
+
+    // `typeof nodetool` only asks whether the object is mounted, so mount it.
+    if (
+      node.name === "nodetool" &&
+      parent?.type === "UnaryExpression" &&
+      parent.operator === "typeof"
+    ) {
+      probesNodetool = true;
       return;
     }
 
@@ -1345,7 +1356,7 @@ export function analyzeNodetoolSurface(
   });
 
   return {
-    usesNodetool: nodetoolMembers.size > 0,
+    usesNodetool: probesNodetool || nodetoolMembers.size > 0,
     nodetoolMembers: [...nodetoolMembers].sort(),
     usesTools: toolsMembers.size > 0,
     toolsMembers: [...toolsMembers].sort(),

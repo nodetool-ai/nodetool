@@ -785,11 +785,14 @@ export class CodeNode extends BaseNode {
       ...this.serialize(),
       ...Object.fromEntries(this.dynamicProps)
     };
-    return {
+    const globals: SandboxGlobals = {
       [CODE_INPUTS_GLOBAL]: deepCopyInputs(extractDynamicInputs(allInputs)),
-      state: this._state,
-      ...(needsToolbelt ? await toolBridgeGlobals(context, code) : {})
+      state: this._state
     };
+    if (needsToolbelt) {
+      Object.assign(globals, await toolBridgeGlobals(context, code));
+    }
+    return globals;
   }
 
   /** Milliseconds the guest may run, or undefined for no limit. */
@@ -835,7 +838,7 @@ export class CodeNode extends BaseNode {
     const capabilities = mergeCapabilityFacades(
       baseCapabilities,
       prepared.facades
-    ) as SandboxCapabilityMount | undefined;
+    );
     return {
       code: `${prepared.imports}${code}`,
       context,
@@ -1208,10 +1211,13 @@ type JsonSafeObject = { [key: string]: JsonSafeValue };
  */
 function jsonSafe(value: NodeValue): JsonSafeValue {
   if (value === null || value === undefined) return value;
-  if (
-    typeof (globalThis as { __host?: { sandbox?: { start?: unknown } } }).__host
-      ?.sandbox?.start === "function"
-  ) {
+  // SAFETY: only the native graph-runner defines `__host`, every level is
+  // optional, and the value is compared and never called.
+  const host = (globalThis as { __host?: { sandbox?: { start?: unknown } } })
+    .__host;
+  if (host?.sandbox?.start !== undefined) {
+    // SAFETY: the native host's `fromEngine` boundary copies this value into
+    // JSON-safe form before the guest sees it.
     return value as JsonSafeValue;
   }
   try {

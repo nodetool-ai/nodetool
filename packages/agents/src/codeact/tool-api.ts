@@ -424,11 +424,10 @@ export function buildCoreProviderTools(options: {
 }
 
 /**
- * Guest-side prelude prepended to every code action. Builds the belt caller
- * over `__callTool` (via {@link TOOLS_PRELUDE}) and `finish()` over
- * `__finish`. Hosts without a `__finish` bridge — the Code node — prepend
- * `TOOLS_PRELUDE` alone. Tool discovery lives on the object model as
- * `nodetool.searchTools()`, so a session reaches every capability under one
+ * Guest-side prelude prepended to every code action. Builds `finish()` over
+ * `__finish`. The `nodetool` object model and its belt caller are virtual
+ * modules (`prepareNodetoolModules`). Tool discovery lives on the object model
+ * as `nodetool.searchTools()`, so a session reaches every capability under one
  * name.
  */
 export const CODEACT_PRELUDE = `
