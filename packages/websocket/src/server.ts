@@ -205,6 +205,7 @@ import {
 
 import websocketPlugin from "./plugins/websocket.js";
 import healthRoute, { getVersion } from "./routes/health.js";
+import { startServerInstance, type ServerInstance } from "./lib/server-instance.js";
 import configRoute, { describeMissingAnonKey } from "./routes/config.js";
 import syncCapabilitiesRoute from "./routes/sync-capabilities.js";
 import oidcAuthRoutes from "./routes/oidc-auth.js";
@@ -1927,7 +1928,8 @@ app.get("/api/server/features", {
   };
 });
 
-await app.register(healthRoute);
+let serverInstance: ServerInstance | null = null;
+await app.register(healthRoute, { serverInstance: () => serverInstance });
 await app.register(configRoute);
 await app.register(syncCapabilitiesRoute);
 if (oidcClient) {
@@ -2219,6 +2221,10 @@ log.info(`Server listening on ${proto}://${host}:${port} [${startupMs()}]`);
 log.info(
   `WebSocket endpoint: ${tlsEnabled ? "wss" : "ws"}://${host}:${port}/ws`
 );
+// After listen, so a start that fails on a used port keeps the file of the
+// server that holds the port.
+serverInstance = await startServerInstance({ enforceAuth });
+process.on("exit", () => serverInstance?.remove());
 // Persist compiled code once startup finishes, including launches later killed.
 flushCompileCache();
 

@@ -1,0 +1,277 @@
+/**
+ * `server.instance.json` and the nonce answers on `/ready`: how a native app
+ * proves that the server it talks to uses the data folder the app reads.
+ */
+import { createHmac } from "node:crypto";
+import * as fs from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Fastify, { type FastifyInstance } from "fastify";
+import { migrations } from "@nodetool-ai/models";
+import healthRoute, {
+  FOLDER_NONCE_HEADER,
+  FOLDER_PATH_HEADER,
+  FOLDER_PROOF_HEADER,
+  INSTANCE_NONCE_HEADER,
+  INSTANCE_PROOF_HEADER
+} from "../src/routes/health.js";
+import {
+  SERVER_INSTANCE_FILE,
+  startServerInstance,
+  writeServerInstance,
+  type ServerInstance
+} from "../src/lib/server-instance.js";
+
+const NONCE = "0123456789abcdef0123456789abcdef";
+
+let folder: string;
+let app: FastifyInstance | null;
+
+beforeEach(async () => {
+  folder = await fs.realpath(
+    await fs.mkdtemp(path.join(os.tmpdir(), "server-instance-ä "))
+  );
+  app = null;
+});
+
+afterEach(async () => {
+  await app?.close();
+  vi.unstubAllEnvs();
+  await fs.rm(folder, { recursive: true, force: true });
+});
+
+const instanceFile = (dir = folder): string => path.join(dir, SERVER_INSTANCE_FILE);
+
+async function readInstanceFile(
+  dir = folder
+): Promise<{ secret: string; schema_version: string }> {
+  return JSON.parse(await fs.readFile(instanceFile(dir), "utf8"));
+}
+
+/** The folder proof as a native client computes it from the file it read. */
+function expectedFolderProof(secret: string, nonce: string, dir: string): string {
+  const key = createHmac("sha256", secret).update("folder-v1").digest();
+  return `v1 ${createHmac("sha256", key).update(`${nonce}\n${dir}`).digest("hex")}`;
+}
+
+async function serve(instance: ServerInstance | null): Promise<FastifyInstance> {
+  app = Fastify({ logger: false });
+  await app.register(healthRoute, { serverInstance: () => instance });
+  return app;
+}
+
+function ready(
+  server: FastifyInstance,
+  headers: Record<string, string>,
+  remoteAddress = "127.0.0.1"
+) {
+  return server.inject({ method: "GET", url: "/ready", headers, remoteAddress });
+}
+
+describe("server.instance.json", () => {
+  it("holds a secret and the schema version, for the user only", async () => {
+    await writeServerInstance(folder);
+    const stored = await readInstanceFile();
+    expect(stored.secret).toMatch(/^[0-9a-f]{64}$/);
+    expect(stored.schema_version).toBe(
+      migrations.map((m) => m.version).sort().at(-1)
+    );
+    if (process.platform !== "win32") {
+      expect((await fs.stat(instanceFile())).mode & 0o777).toBe(0o600);
+    }
+    expect(await fs.readdir(folder)).toEqual([SERVER_INSTANCE_FILE]);
+  });
+
+  it("replaces the file a crashed server left, its mode included", async () => {
+    await fs.writeFile(instanceFile(), '{"secret":"stale"}', { mode: 0o644 });
+    await writeServerInstance(folder);
+    expect((await readInstanceFile()).secret).not.toBe("stale");
+    if (process.platform !== "win32") {
+      expect((await fs.stat(instanceFile())).mode & 0o777).toBe(0o600);
+    }
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "replaces a link instead of writing through it",
+    async () => {
+      const target = path.join(folder, "target");
+      await fs.writeFile(target, "untouched");
+      await fs.symlink(target, instanceFile());
+      await writeServerInstance(folder);
+      expect(await fs.readFile(target, "utf8")).toBe("untouched");
+      expect((await fs.lstat(instanceFile())).isFile()).toBe(true);
+    }
+  );
+
+  it("is removed at exit", async () => {
+    const instance = await writeServerInstance(folder);
+    instance.remove();
+    await expect(fs.stat(instanceFile())).rejects.toThrow();
+    instance.remove();
+  });
+
+  it("with two servers on one folder, only the second one proves it and only it removes the file", async () => {
+    const first = await writeServerInstance(folder);
+    const second = await writeServerInstance(folder);
+    const { secret } = await readInstanceFile();
+    const expected = expectedFolderProof(secret, NONCE, folder);
+    expect(`v1 ${second.folderProof(NONCE)}`).toBe(expected);
+    expect(`v1 ${first.folderProof(NONCE)}`).not.toBe(expected);
+
+    first.remove();
+    expect((await readInstanceFile()).secret).toBe(secret);
+    second.remove();
+    await expect(fs.stat(instanceFile())).rejects.toThrow();
+  });
+});
+
+describe("startServerInstance", () => {
+  let dataDir: string;
+
+  beforeEach(() => {
+    vi.stubEnv("XDG_DATA_HOME", folder);
+    vi.stubEnv("APPDATA", folder);
+    vi.stubEnv("NODETOOL_ENV", "development");
+    vi.stubEnv("NODETOOL_STORAGE_BACKEND", "file");
+    dataDir = path.join(folder, "nodetool");
+  });
+
+  it("writes the file into the data folder in local mode with file storage", async () => {
+    const instance = await startServerInstance({ enforceAuth: false });
+    expect(instance?.dataDir).toBe(dataDir);
+    expect((await readInstanceFile(dataDir)).secret).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it.each([
+    ["auth is enforced", true, {}],
+    ["the server runs in production", false, { NODETOOL_ENV: "production" }],
+    [
+      "storage is not on files",
+      false,
+      {
+        NODETOOL_STORAGE_BACKEND: "s3",
+        ASSET_BUCKET: "bucket",
+        S3_REGION: "eu-central-1"
+      }
+    ]
+  ])("writes nothing when %s, and leaves a stale file alone", async (_name, enforceAuth, env) => {
+    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+    expect(await startServerInstance({ enforceAuth })).toBeNull();
+    await expect(fs.stat(instanceFile(dataDir))).rejects.toThrow();
+
+    await fs.mkdir(dataDir, { recursive: true });
+    await fs.writeFile(instanceFile(dataDir), '{"secret":"stale"}');
+    expect(await startServerInstance({ enforceAuth })).toBeNull();
+    expect((await readInstanceFile(dataDir)).secret).toBe("stale");
+  });
+});
+
+describe("GET /ready nonce answers", () => {
+  it("proves the folder with its canonical path", async () => {
+    const link = `${folder}-link`;
+    await fs.symlink(folder, link, "junction");
+    try {
+      const server = await serve(await writeServerInstance(link));
+      const res = await ready(server, { [FOLDER_NONCE_HEADER]: NONCE });
+      expect(res.json()).toEqual({ status: "ok" });
+      expect(decodeURIComponent(String(res.headers[FOLDER_PATH_HEADER]))).toBe(folder);
+      const { secret } = await readInstanceFile();
+      expect(res.headers[FOLDER_PROOF_HEADER]).toBe(
+        expectedFolderProof(secret, NONCE, folder)
+      );
+      expect(res.headers[INSTANCE_PROOF_HEADER]).toBeUndefined();
+      expect(JSON.stringify(res.headers) + res.payload).not.toContain(secret);
+    } finally {
+      await fs.unlink(link);
+    }
+  });
+
+  it("gives another nonce another proof", async () => {
+    const server = await serve(await writeServerInstance(folder));
+    const { secret } = await readInstanceFile();
+    const other = NONCE.replace("0", "f");
+    const res = await ready(server, { [FOLDER_NONCE_HEADER]: other });
+    expect(res.headers[FOLDER_PROOF_HEADER]).not.toBe(
+      expectedFolderProof(secret, NONCE, folder)
+    );
+    expect(res.headers[FOLDER_PROOF_HEADER]).toBe(
+      expectedFolderProof(secret, other, folder)
+    );
+  });
+
+  it.each([
+    ["missing", {}],
+    ["short", { [FOLDER_NONCE_HEADER]: "abc", [INSTANCE_NONCE_HEADER]: "abc" }],
+    [
+      "the key label",
+      { [FOLDER_NONCE_HEADER]: "folder-v1", [INSTANCE_NONCE_HEADER]: "folder-v1" }
+    ],
+    [
+      "not lowercase hex",
+      {
+        [FOLDER_NONCE_HEADER]: NONCE.toUpperCase(),
+        [INSTANCE_NONCE_HEADER]: NONCE.toUpperCase()
+      }
+    ]
+  ])("answers no proof when the nonce is %s", async (_name, headers) => {
+    const server = await serve(await writeServerInstance(folder));
+    const res = await ready(server, headers);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ status: "ok" });
+    for (const header of [FOLDER_PROOF_HEADER, FOLDER_PATH_HEADER, INSTANCE_PROOF_HEADER]) {
+      expect(res.headers[header]).toBeUndefined();
+    }
+  });
+
+  it("answers no proof from a server without an instance", async () => {
+    const server = await serve(null);
+    const res = await ready(server, {
+      [FOLDER_NONCE_HEADER]: NONCE,
+      [INSTANCE_NONCE_HEADER]: NONCE
+    });
+    expect(res.statusCode).toBe(200);
+    for (const header of [FOLDER_PROOF_HEADER, FOLDER_PATH_HEADER, INSTANCE_PROOF_HEADER]) {
+      expect(res.headers[header]).toBeUndefined();
+    }
+  });
+
+  it("keeps the folder path from another machine and from a rebound name", async () => {
+    const server = await serve(await writeServerInstance(folder));
+    const headers = { [FOLDER_NONCE_HEADER]: NONCE };
+    const remote = await ready(server, headers, "192.168.1.20");
+    const rebound = await ready(server, { ...headers, host: "evil.example" });
+    for (const res of [remote, rebound]) {
+      expect(res.headers[FOLDER_PATH_HEADER]).toBeUndefined();
+      expect(res.headers[FOLDER_PROOF_HEADER]).toBeUndefined();
+    }
+  });
+
+  it("answers the instance nonce with the HMAC of the nonce alone", async () => {
+    const server = await serve(await writeServerInstance(folder));
+    const { secret } = await readInstanceFile();
+    const res = await ready(server, { [INSTANCE_NONCE_HEADER]: NONCE });
+    expect(res.headers[INSTANCE_PROOF_HEADER]).toBe(
+      createHmac("sha256", secret).update(NONCE).digest("hex")
+    );
+    expect(res.headers[FOLDER_PROOF_HEADER]).toBeUndefined();
+  });
+
+  it("lets a proof set on the raw response win, as a scratch server sets it", async () => {
+    const server = await serve(await writeServerInstance(folder));
+    server.addHook("onRequest", async (_req, reply) => {
+      const writeHead = reply.raw.writeHead;
+      reply.raw.writeHead = function (this: typeof reply.raw, ...args: never[]) {
+        this.setHeader(INSTANCE_PROOF_HEADER, "scratch");
+        return writeHead.apply(this, args);
+      } as typeof writeHead;
+    });
+    await server.listen({ port: 0, host: "127.0.0.1" });
+    const address = server.server.address();
+    if (!address || typeof address === "string") throw new Error("no port");
+    const res = await fetch(`http://127.0.0.1:${address.port}/ready`, {
+      headers: { [INSTANCE_NONCE_HEADER]: NONCE }
+    });
+    expect(res.headers.get(INSTANCE_PROOF_HEADER)).toBe("scratch");
+  });
+});
