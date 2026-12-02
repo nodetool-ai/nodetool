@@ -15,7 +15,9 @@
 #include <QElapsedTimer>
 #include <QHostAddress>
 #include <QImage>
+#include <QRandomGenerator>
 #include <QTemporaryDir>
+#include <QTemporaryFile>
 #include <QScopeGuard>
 #include <future>
 #include <QTcpServer>
@@ -171,9 +173,9 @@ private slots:
         auto* source = dynamic_cast<FfmpegSource*>(pool.sourceFor(clip.id));
         QVERIFY(source);
         QTRY_VERIFY_WITH_TIMEOUT(source->decoder().frameAt(clip.inPointMs / 1000.) && source->decoder().exact(), 5000);
-        QVERIFY(source->decoder().lease());
+        QVERIFY(source->decoder().leasedInput());
         std::string error;
-        auto sound = audio::AudioSource::open(source->decoder().lease()->clone(), 48000, &error);
+        auto sound = audio::AudioSource::open(source->decoder().leasedInput()->clone(), 48000, &error);
         QVERIFY2(sound, error.c_str());
         std::array<float, 256> samples{};
         QCOMPARE(sound->read(samples.data(), samples.size() / 2), 128);
@@ -198,7 +200,14 @@ private slots:
         QVERIFY(!acquireLocalInput(local));
         const auto original = nodetool::host::MediaLease::openLocal(path.toStdU16String());
         QVERIFY(original);
-        QCOMPARE(std::get<nodetool::host::MediaLease>(local).cacheKey(), original.value().cacheKey());
+        QCOMPARE(std::get<LeasedInput>(local).lease.cacheKey(), original.value().cacheKey());
+#ifndef _WIN32
+        QTemporaryFile colonFile(QStringLiteral("take:XXXXXX.mp4"));
+        QVERIFY(colonFile.open());
+        MediaInput colon(QFileInfo(colonFile.fileName()).fileName().toStdString());
+        QVERIFY(!acquireLocalInput(colon));
+        QVERIFY(std::holds_alternative<LeasedInput>(colon));
+#endif
         MediaInput network("unregistered+scheme://server/clip");
         QVERIFY(!acquireLocalInput(network));
         QVERIFY(std::holds_alternative<std::string>(network));
@@ -223,7 +232,7 @@ private slots:
         auto entered = reader->entered.get_future();
         auto& waitMutex = reader->mutex;
         std::stop_source stop;
-        LeaseIo io(std::move(reader), stop.get_token(), {});
+        LeaseIo io(std::move(reader), stop.get_token());
         auto result = std::async(std::launch::async, [&] {
             uint8_t byte;
             return avio_read(io.context(), &byte, 1);
@@ -237,6 +246,32 @@ private slots:
         stop.request_stop();
         QVERIFY(result.wait_for(100ms) == std::future_status::ready);
         QCOMPARE(result.get(), AVERROR_EXIT);
+    }
+
+    void largeStillPixels_data() {
+        QTest::addColumn<QString>("name");
+        for (const char* name : {"opaque.png", "alpha.png", "opaque.jpg"}) {
+            QTest::newRow(name) << QString::fromLatin1(name);
+        }
+    }
+
+    void largeStillPixels() {
+        QFETCH(QString, name);
+        QTemporaryDir dir;
+        const auto path = dir.filePath(name);
+        QImage source(384, 256, QImage::Format_ARGB32);
+        QRandomGenerator noise(1234);
+        noise.fillRange(reinterpret_cast<quint32*>(source.bits()), source.sizeInBytes() / sizeof(quint32));
+        if (!name.startsWith(u"alpha")) source = source.convertToFormat(QImage::Format_RGB32);
+        QVERIFY(source.save(path));
+        QVERIFY(QFileInfo(path).size() > 32768);
+        auto lease = nodetool::host::MediaLease::openLocal(path.toStdU16String());
+        QVERIFY(lease);
+        const auto expected = QImage(path).convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+        QVERIFY(!expected.isNull());
+        LeasedInput input(std::move(lease.value()), QFileInfo(path).suffix().toStdString());
+        QCOMPARE(StillImageSource::readImage(input, {}), expected);
+        QVERIFY(StillImageSource::readImage(lease.value().clone(), {}).isNull());
     }
 
     void transparentStillImageDrawsFromRgba_data() {

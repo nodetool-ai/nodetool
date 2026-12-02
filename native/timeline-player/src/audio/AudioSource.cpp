@@ -102,15 +102,11 @@ std::unique_ptr<AudioSource> AudioSource::open(MediaInput input, int sampleRate,
     if (auto issue = acquireLocalInput(input, stop)) {
         return fail(issue->code == nodetool::host::Errc::Invalid ? "audio source must be a regular file" : "cannot open the file");
     }
-    if (const auto* lease = std::get_if<nodetool::host::MediaLease>(&input)) {
-        d.io = std::make_unique<LeaseIo>(*lease, stop);
-    }
     d.fmt = avformat_alloc_context();
     if (!d.fmt) return fail("cannot allocate the audio demuxer");
     d.fmt->interrupt_callback.callback = [](void* opaque) { return static_cast<Impl*>(opaque)->interrupted() ? 1 : 0; };
     d.fmt->interrupt_callback.opaque = &d;
-    const int opened = d.io ? d.io->open(&d.fmt)
-                            : avformat_open_input(&d.fmt, std::get<std::string>(input).c_str(), nullptr, nullptr);
+    const int opened = LeaseIo::openInput(&d.fmt, input, stop, d.io);
     if (opened < 0) return fail("cannot open the file");
     if (avformat_find_stream_info(d.fmt, nullptr) < 0) return fail("cannot read the stream info");
     const AVCodec* codec = nullptr;

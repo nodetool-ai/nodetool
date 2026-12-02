@@ -1,4 +1,5 @@
 #include "audio/AudioEngine.h"
+#include "media/ScopedThreadRole.h"
 #include "audio/NodeJson.h"
 #include "audio/DenormalGuard.h"
 #include "audio/MasterLimiter.h"
@@ -752,7 +753,7 @@ struct AudioEngine::Impl {
     }
 
     static void dataCallback(void* user, float* output, std::uint32_t frames) {
-        const nodetool::host::ScopedThreadRole role(nodetool::host::ThreadRole::Realtime);
+        const auto role = nt::scopedThreadRole(nodetool::host::ThreadRole::Realtime);
         static_cast<Impl*>(user)->render(output, frames, steadyNowNs());
     }
 

@@ -24,7 +24,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
-#include <stop_token>
+#include "preview/hw/HwInterop.h"
 #include <vector>
 
 namespace nt {
@@ -43,7 +43,7 @@ public:
     // frame decoded just before it in the same run (negative when none): the
     // cache records this frame as that frame's successor.
     void insert(const std::string& source, double ptsSec, std::shared_ptr<DecodedFrame> frame, size_t bytes,
-                double previousPtsSec, std::stop_token stop = {});
+                double previousPtsSec, const bool* insertsStopped = nullptr);
 
     // The proven D17 pick for `targetSec`, or null.
     std::shared_ptr<DecodedFrame> lookup(const std::string& source, double targetSec);
@@ -60,11 +60,11 @@ public:
     long long hits() const;
     long long misses() const;
     void clear();
-    void stopInserts(std::stop_source& decoderStop);
-#if defined(_WIN32) && !defined(NT_HW_NONE)
+    // The cache mutex guards this flag for the lifetime of the decoder.
+    void stopInserts(bool& insertsStopped);
+#if NT_HW_D3D11VA
     // Render thread binds this window's device before starting decoders.
     void setDevice(std::shared_ptr<void> device);
-    std::shared_ptr<void> device() const;
 #endif
     // Drops every frame of `source` (its decoder was replaced).
     void eraseSource(const std::string& source);
@@ -86,7 +86,8 @@ private:
 
     size_t m_budget;
     mutable std::mutex m_mutex;
-#if defined(_WIN32) && !defined(NT_HW_NONE)
+#if NT_HW_D3D11VA
+    // The cache, renderer and open decoders each retain the COM device.
     std::shared_ptr<void> m_device;
 #endif
     Lru m_lru;  // front: most recently used

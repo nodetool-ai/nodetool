@@ -55,12 +55,12 @@ private slots:
 
     void retiredDecoderCannotInsert() {
         FrameCache cache;
-        std::stop_source stop;
-        cache.insert("clip", 0., frameAt(0.), 100, -1., stop.get_token());
+        bool stopped = false;
+        cache.insert("clip", 0., frameAt(0.), 100, -1., &stopped);
         QCOMPARE(cache.bytes(), size_t(100));
-        cache.stopInserts(stop);
+        cache.stopInserts(stopped);
         cache.eraseSource("clip");
-        cache.insert("clip", 1., frameAt(1.), 100, -1., stop.get_token());
+        cache.insert("clip", 1., frameAt(1.), 100, -1., &stopped);
         QCOMPARE(cache.bytes(), size_t(0));
     }
 

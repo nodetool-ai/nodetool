@@ -108,6 +108,7 @@ const char* lastDecodeWorkerQos() {
 namespace {
 
 struct FormatCloser {
+    std::unique_ptr<LeaseIo> io;  // outlives avformat_close_input, including during move assignment
     void operator()(AVFormatContext* f) const { avformat_close_input(&f); }
 };
 struct CodecCloser {
@@ -180,18 +181,6 @@ MediaFacts factsFor(AVFormatContext* fmt, AVStream* st) {
 }
 
 struct Opened {
-    Opened() = default;
-    Opened(Opened&&) noexcept = default;
-    Opened& operator=(Opened&& other) noexcept {
-        fmt = std::move(other.fmt);
-        io = std::move(other.io);
-        stream = other.stream;
-        codec = other.codec;
-        facts = std::move(other.facts);
-        return *this;
-    }
-
-    std::unique_ptr<LeaseIo> io;
     std::unique_ptr<AVFormatContext, FormatCloser> fmt;
     AVStream* stream = nullptr;
     const AVCodec* codec = nullptr;
@@ -202,17 +191,13 @@ struct Opened {
 // blocking I/O FFmpeg does here and in later reads.
 Opened openStream(const MediaInput& input, const AVIOInterruptCB* interrupt, std::stop_token stop) {
     Opened o;
-    if (const auto* lease = std::get_if<nodetool::host::MediaLease>(&input)) {
-        o.io = std::make_unique<LeaseIo>(*lease, stop);
-    }
     AVFormatContext* raw = avformat_alloc_context();
     if (!raw) {
         o.facts.error = "cannot allocate video demuxer";
         return o;
     }
     if (interrupt) raw->interrupt_callback = *interrupt;
-    int rc = o.io ? o.io->open(&raw)
-                  : avformat_open_input(&raw, std::get<std::string>(input).c_str(), nullptr, nullptr);
+    int rc = LeaseIo::openInput(&raw, input, stop, o.fmt.get_deleter().io);
     if (rc < 0) {
         o.facts.error = "open: " + avError(rc);
         return o;  // avformat_open_input freed the context
@@ -459,11 +444,13 @@ DecodedFrame::~DecodedFrame() {
 
 FfmpegDecoder::FfmpegDecoder(MediaInput input, double initialSec, std::optional<DecodeMode> mode,
                              std::shared_ptr<void> mediaLeases, std::function<void()> beforeRead,
-                             int softwareThreads, std::shared_ptr<FrameCache> cache, bool image)
+                             int softwareThreads, std::shared_ptr<FrameCache> cache, bool image,
+                             std::shared_ptr<void> windowDevice)
     : m_mediaLeases(std::move(mediaLeases)),
       m_beforeRead(std::move(beforeRead)),
       m_input(std::move(input)),
       m_cache(cache),
+      m_windowDevice(std::move(windowDevice)),
       m_image(image),
       m_mode(mode.value_or(decodeMode())),
       m_failAfterPackets(g_testFailAfterPackets.load()),
@@ -607,8 +594,8 @@ void FfmpegDecoder::reportImportFailure(const std::string& reason, bool hardware
 }
 
 void FfmpegDecoder::requestStop() {
-    if (auto cache = m_cache.lock()) cache->stopInserts(m_readStop);
-    else m_readStop.request_stop();
+    if (auto cache = m_cache.lock()) cache->stopInserts(m_insertsStopped);
+    m_readStop.request_stop();
     {
         std::lock_guard lock(m_wakeMutex);
         m_wakePending = true;
@@ -712,7 +699,7 @@ std::shared_ptr<DecodedFrame> FfmpegDecoder::frameAt(double targetSec, FrameAcce
     }
     if (!queueHasPick && access == FrameAccess::Cached) {
         const auto cache = m_cache.lock();
-        if (auto cached = cache && lease() ? cache->lookup(m_cacheKey, targetSec) : nullptr) {
+        if (auto cached = cache && leasedInput() ? cache->lookup(m_cacheKey, targetSec) : nullptr) {
             m_shown = std::move(cached);
             m_shownLandedGen = std::max(m_shownLandedGen, gen);
             clearLandedUpTo(gen);
@@ -806,16 +793,12 @@ void FfmpegDecoder::run() {
         publishFacts(failed);
         return;
     }
-    if (auto* local = std::get_if<nodetool::host::MediaLease>(&m_input)) m_cacheKey = local->cacheKey();
+    if (auto* local = std::get_if<LeasedInput>(&m_input)) m_cacheKey = local->lease.cacheKey();
     m_inputReady.store(true);
     g_decodeWorkerQos = cpu::currentThreadQos();
     const AVIOInterruptCB interrupt{&FfmpegDecoder::interruptCallback, this};
     const DecodeMode mode = m_mode;
     Stream s;
-    std::shared_ptr<void> windowDevice;
-#if NT_HW_D3D11VA
-    if (auto cache = m_cache.lock()) windowDevice = cache->device();
-#endif
     std::string fallback;  // why VideoToolbox is not used, in Auto
     int opens = 0;
     int activeSwThreads = m_softwareThreads.load(std::memory_order_relaxed);
@@ -828,7 +811,7 @@ void FfmpegDecoder::run() {
         activeSwThreads = m_softwareThreads.load(std::memory_order_relaxed);
         std::string reason;
         bool ok = openDecoder(s, m_input, &interrupt, m_readStop.get_token(), wantHardware, &reason, m_failHardwareOnOpen == opens++,
-                              activeSwThreads, windowDevice.get());
+                              activeSwThreads, m_windowDevice.get());
         const bool streamFine = s.o.facts.opened && s.o.facts.rejection.empty();
         if (wantHardware && streamFine && (!ok || !s.engine.hardware)) {
             if (!ok) reason = s.o.facts.error;  // the codec did not open with VideoToolbox
@@ -843,8 +826,8 @@ void FfmpegDecoder::run() {
             if (!ok) ok = openDecoder(s, m_input, &interrupt, m_readStop.get_token(), false, nullptr, false, activeSwThreads);
         }
         MediaFacts facts = s.o.facts;
-        if (m_image && facts.rejection == "alpha" && lease()) {
-            facts.stillSize = StillImageSource::imageSize(*lease(), m_readStop.get_token());
+        if (m_image && facts.rejection == "alpha" && leasedInput()) {
+            facts.stillSize = StillImageSource::imageSize(*leasedInput(), m_readStop.get_token());
         }
         facts.fallback = fallback;
         if (!ok && facts.error.empty() && facts.rejection.empty()) facts.error = "open failed";
@@ -1294,7 +1277,7 @@ void FfmpegDecoder::run() {
             hybrid = false;
             parkedEngine = CodecEngine{};
             const double keySec = static_cast<double>(switchKeyTs - s.start) * s.tb;
-            if (!seekTo(keySec)) m_readStop.request_stop();
+            if (!seekTo(keySec)) requestStop();
             switchFloorSec = m_ring.newestPts();
         };
 
@@ -1708,7 +1691,7 @@ void FfmpegDecoder::run() {
             if (auto cache = m_cache.lock(); cached && cache) {
                 const bool contiguous = lastCachedPts >= 0.0 && lastCachedPts >= runSkipFloor - kTimestampEpsilonSec;
                 cache->insert(m_cacheKey, pts, std::move(cached), bytes, contiguous ? lastCachedPts : -1.0,
-                              m_readStop.get_token());
+                              &m_insertsStopped);
                 lastCachedPts = pts;
             } else {
                 lastCachedPts = -1.0;  // the next frame has no cached predecessor
@@ -1722,9 +1705,11 @@ void FfmpegDecoder::run() {
 
 FfmpegSource::FfmpegSource(MediaInput input, double initialSec, QSize nominalSize,
                            std::optional<DecodeMode> mode, std::shared_ptr<void> mediaLeases,
-                           std::function<void()> beforeRead, int softwareThreads, std::shared_ptr<FrameCache> cache, bool image)
+                           std::function<void()> beforeRead, int softwareThreads, std::shared_ptr<FrameCache> cache, bool image,
+                             std::shared_ptr<void> windowDevice)
     : m_decoder(std::make_unique<FfmpegDecoder>(std::move(input), initialSec, mode, std::move(mediaLeases),
-                                                std::move(beforeRead), softwareThreads, std::move(cache), image)),
+                                                std::move(beforeRead), softwareThreads, std::move(cache), image,
+                                                std::move(windowDevice))),
       m_nominalSize(nominalSize) {}
 
 FfmpegSource::~FfmpegSource() {

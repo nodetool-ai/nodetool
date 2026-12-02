@@ -44,17 +44,16 @@ double decode(const std::string& path, bool byLease, bool hardware) {
     Clock::time_point start;
     std::unique_ptr<nt::LeaseIo> io;
     std::stop_source stop;
+    nt::MediaInput input(path);
     if (byLease) {
-        auto lease = nodetool::host::MediaLease::openLocal(std::u8string(path.begin(), path.end()), stop.get_token());
-        if (!lease) throw std::runtime_error(lease.error().message);
-        io = std::make_unique<nt::LeaseIo>(lease.value(), stop.get_token());
+        if (auto error = nt::acquireLocalInput(input, stop.get_token())) throw std::runtime_error(error->message);
     }
     auto* raw = avformat_alloc_context();
     if (!raw) throw std::bad_alloc();
     raw->interrupt_callback = {[](void* source) {
         return static_cast<std::stop_source*>(source)->stop_requested() ? 1 : 0;
     }, &stop};
-    check(io ? io->open(&raw) : avformat_open_input(&raw, path.c_str(), nullptr, nullptr), "open input");
+    check(nt::LeaseIo::openInput(&raw, input, stop.get_token(), io), "open input");
     std::unique_ptr<AVFormatContext, Close<AVFormatContext, avformat_close_input>> format(raw);
     check(avformat_find_stream_info(raw, nullptr), "stream info");
     const AVCodec* codec = nullptr;

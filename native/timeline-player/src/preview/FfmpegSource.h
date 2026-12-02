@@ -120,7 +120,8 @@ public:
     // `softwareThreads` caps FFmpeg's software decode thread count (0 = auto).
     FfmpegDecoder(MediaInput input, double initialSec, std::optional<DecodeMode> mode = std::nullopt,
                   std::shared_ptr<void> mediaLeases = {}, std::function<void()> beforeRead = {},
-                  int softwareThreads = 0, std::shared_ptr<FrameCache> cache = {}, bool image = false);
+                  int softwareThreads = 0, std::shared_ptr<FrameCache> cache = {}, bool image = false,
+                  std::shared_ptr<void> windowDevice = {});
     // Stops the worker: an interrupt callback ends blocking FFmpeg I/O, then
     // the thread is joined. Call it off the render thread (SourcePool retires
     // decoders on its own thread).
@@ -135,8 +136,8 @@ public:
     // native-rules #1: shared_ptr without a comment on why unique ownership is impossible
     std::shared_ptr<DecodedFrame> frameAt(double targetSec, FrameAccess access = FrameAccess::Cached);
     std::string cacheKey() const { return m_inputReady.load() ? m_cacheKey : std::string{}; }
-    const nodetool::host::MediaLease* lease() const {
-        return m_inputReady.load() ? std::get_if<nodetool::host::MediaLease>(&m_input) : nullptr;
+    const LeasedInput* leasedInput() const {
+        return m_inputReady.load() ? std::get_if<LeasedInput>(&m_input) : nullptr;
     }
     // Render thread. Retargets an adopted decoder for another clip using the
     // same media file without reopening the container or codec, clearing the
@@ -220,6 +221,9 @@ private:
     std::string m_cacheKey;
     // Retired decoders can outlive the pool that supplied their cache.
     std::weak_ptr<FrameCache> m_cache;
+    // Retired decoders can outlive the renderer that owns the D3D11 device.
+    std::shared_ptr<void> m_windowDevice;
+    bool m_insertsStopped = false;  // accessed only under the cache mutex
     bool m_image = false;
     std::stop_source m_readStop;
     DecodeMode m_mode = DecodeMode::Software;
@@ -331,7 +335,8 @@ class FfmpegSource final : public LayerSource {
 public:
     FfmpegSource(MediaInput input, double initialSec, QSize nominalSize,
                  std::optional<DecodeMode> mode = std::nullopt, std::shared_ptr<void> mediaLeases = {},
-                 std::function<void()> beforeRead = {}, int softwareThreads = 0, std::shared_ptr<FrameCache> cache = {}, bool image = false);
+                 std::function<void()> beforeRead = {}, int softwareThreads = 0, std::shared_ptr<FrameCache> cache = {},
+                 bool image = false, std::shared_ptr<void> windowDevice = {});
     ~FfmpegSource() override;
 
     QSize frameSize() const override;

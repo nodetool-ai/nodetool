@@ -36,7 +36,6 @@ public:
     MediaLease clone() const { return MediaLease(m_file); }
     std::uint64_t size() const noexcept;
     std::string_view cacheKey() const noexcept;
-    std::string filenameHint() const;
     std::unique_ptr<ByteReader> openReader() const;
 
 private:

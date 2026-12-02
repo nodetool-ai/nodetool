@@ -12,18 +12,21 @@ namespace nt {
 FrameCache::FrameCache(size_t budgetBytes) : m_budget(budgetBytes) {}
 
 void FrameCache::insert(const std::string& source, double ptsSec, std::shared_ptr<DecodedFrame> frame,
-                        size_t bytes, double previousPtsSec, std::stop_token stop) {
+                        size_t bytes, double previousPtsSec, const bool* insertsStopped) {
     // Destroy evicted frames outside the lock so av_frame_free / surface release
     // never blocks the render thread's lookup().
     std::vector<std::shared_ptr<DecodedFrame>> retired;
     {
         std::lock_guard lock(m_mutex);
-        if (stop.stop_requested()) return;
+        if (insertsStopped && *insertsStopped) return;
 #if NT_HW_D3D11VA
         // Decoder-bound D3D11 frames retain slots in FFmpeg's fixed surface pool.
         // Admit only independent copies belonging to the current renderer device.
-        if (frame->hardware && (!hw::isCacheFrame(frame->frame) || hw::frameDevice(frame->frame) != m_device)) {
-            return;
+        if (frame->hardware) {
+            if (!hw::isCacheFrame(frame->frame)) return;
+            auto owner = hw::frameDevice(frame->frame);
+            if (!owner || (m_device && m_device != owner)) return;
+            if (!m_device) m_device = std::move(owner);
         }
 #endif
         auto& bySource = m_index[source];
@@ -157,9 +160,9 @@ long long FrameCache::misses() const {
     return m_misses;
 }
 
-void FrameCache::stopInserts(std::stop_source& decoderStop) {
+void FrameCache::stopInserts(bool& insertsStopped) {
     std::lock_guard lock(m_mutex);
-    decoderStop.request_stop();
+    insertsStopped = true;
 }
 
 void FrameCache::eraseSource(const std::string& source) {
@@ -186,15 +189,12 @@ void FrameCache::setDevice(std::shared_ptr<void> device) {
         if (m_device == device) return;
         m_device.swap(device);
         retired.swap(m_lru);
+        m_evicted.clear();
         m_index.clear();
         m_bytes = 0;
     }
 }
 
-std::shared_ptr<void> FrameCache::device() const {
-    std::lock_guard lock(m_mutex);
-    return m_device;
-}
 #endif
 
 void FrameCache::clear() {

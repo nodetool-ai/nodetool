@@ -26,9 +26,9 @@ std::optional<nodetool::host::Error> acquireLocalInput(MediaInput& input, std::s
         name = bytes.toStdString();
 #endif
     } else {
-        if (scheme.size() > 1) return {};
         const char* protocol = avio_find_protocol_name(path->c_str());
-        if (protocol && std::string_view(protocol) != "file") return {};
+        const bool schemeUrl = !scheme.isEmpty() && name.compare(scheme.size(), 3, "://") == 0;
+        if (protocol ? std::string_view(protocol) != "file" : schemeUrl) return {};
     }
 #ifdef _WIN32
     auto lease = nodetool::host::MediaLease::openLocal(std::u8string(name.begin(), name.end()), stop);
@@ -36,43 +36,46 @@ std::optional<nodetool::host::Error> acquireLocalInput(MediaInput& input, std::s
     auto lease = nodetool::host::MediaLease::openLocal(name, stop);
 #endif
     if (!lease) return lease.error();
-    input = std::move(lease).value();
+    const auto dot = name.rfind('.');
+    std::string suffix = dot == name.npos ? std::string{} : name.substr(dot + 1);
+    if (suffix.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") != suffix.npos) suffix.clear();
+    input = LeasedInput(std::move(lease).value(), std::move(suffix));
     return {};
 }
 
-void AvioCloser::operator()(AVIOContext* context) const {
+void LeaseIo::AvioCloser::operator()(AVIOContext* context) const {
     // FFmpeg can replace the original probe buffer.
     av_freep(static_cast<void*>(&context->buffer));
     avio_context_free(&context);
 }
 
-AvioPtr makeReadIo(void* source, int (*read)(void*, uint8_t*, int), int64_t (*seek)(void*, int64_t, int)) {
+LeaseIo::LeaseIo(std::unique_ptr<nodetool::host::ByteReader> reader, std::stop_token stop)
+    : m_reader(std::move(reader)), m_stop(stop) {
     constexpr int size = 64 * 1024;
+    if (!m_reader) return;
     std::unique_ptr<uint8_t, decltype(&av_free)> buffer(static_cast<uint8_t*>(av_malloc(size)), av_free);
-    if (!buffer) return {};
-    AvioPtr io(avio_alloc_context(buffer.get(), size, 0, source, read, nullptr, seek));
-    if (io) io->buffer = buffer.release();
-    return io;
+    if (!buffer) return;
+    m_context.reset(avio_alloc_context(buffer.get(), size, 0, this, read, nullptr, seek));
+    if (m_context) buffer.release(); // NOLINT(bugprone-unused-return-value) The AVIOContext already holds this pointer.
 }
 
-LeaseIo::LeaseIo(const nodetool::host::MediaLease& lease, std::stop_token stop)
-    : LeaseIo(lease.openReader(), stop, lease.filenameHint()) {}
-
-LeaseIo::LeaseIo(std::unique_ptr<nodetool::host::ByteReader> reader, std::stop_token stop, std::string filenameHint)
-    : m_reader(std::move(reader)), m_stop(stop), m_filenameHint(std::move(filenameHint)),
-      m_context(m_reader ? makeReadIo(this, read, seek) : AvioPtr{}) {}
-
-int LeaseIo::open(AVFormatContext** format) {
-    if (!m_context || !*format) {
-        avformat_free_context(*format);
-        *format = nullptr;
-        return AVERROR(ENOMEM);
+int LeaseIo::openInput(AVFormatContext** format, const MediaInput& input, std::stop_token stop,
+                       std::unique_ptr<LeaseIo>& io) {
+    if (const auto* path = std::get_if<std::string>(&input)) {
+        return avformat_open_input(format, path->c_str(), nullptr, nullptr);
     }
-    m_interrupt = (*format)->interrupt_callback.callback;
-    m_interruptContext = (*format)->interrupt_callback.opaque;
-    (*format)->pb = m_context.get();
-    (*format)->flags = static_cast<int>(static_cast<unsigned>((*format)->flags) | AVFMT_FLAG_CUSTOM_IO);
-    return avformat_open_input(format, m_filenameHint.c_str(), nullptr, nullptr);
+    std::unique_ptr<AVFormatContext, decltype(&avformat_free_context)> context(
+        std::exchange(*format, nullptr), avformat_free_context);
+    const auto& local = std::get<LeasedInput>(input);
+    io = std::make_unique<LeaseIo>(local.lease.openReader(), stop);
+    if (!io->m_context || !context) return AVERROR(ENOMEM);
+    io->m_interrupt = context->interrupt_callback.callback;
+    io->m_interruptContext = context->interrupt_callback.opaque;
+    context->pb = io->m_context.get();
+    context->flags = static_cast<int>(static_cast<unsigned>(context->flags) | AVFMT_FLAG_CUSTOM_IO);
+    const auto hint = local.extension.empty() ? std::string{} : "input." + local.extension;
+    *format = context.release();
+    return avformat_open_input(format, hint.c_str(), nullptr, nullptr);
 }
 
 int LeaseIo::read(void* opaque, uint8_t* data, int size) try {
@@ -87,7 +90,7 @@ int LeaseIo::read(void* opaque, uint8_t* data, int size) try {
 } catch (const std::bad_alloc&) {
     return AVERROR(ENOMEM);
 } catch (const std::exception&) {
-    // Thread creation and synchronization failures cannot cross FFmpeg's callback.
+    // Exceptions must not cross FFmpeg's callback.
     return AVERROR(EIO);
 }
 

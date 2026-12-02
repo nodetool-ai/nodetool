@@ -1,11 +1,9 @@
 #include "nodetool/host/media.h"
+#include "nodetool/host/detail/thread_role.h"
 
 #include <algorithm>
 #include <cerrno>
-#include <exception>
-#include <semaphore>
-#include <optional>
-#include <thread>
+#include <cassert>
 #include <system_error>
 
 #ifdef _WIN32
@@ -32,7 +30,7 @@ Error cancelled() { return {Errc::Cancelled, "read cancelled", {}}; }
 } // namespace
 
 void setThreadRole(ThreadRole value) noexcept { role = value; }
-ScopedThreadRole::ScopedThreadRole(ThreadRole value) noexcept : m_previous(role) { setThreadRole(value); }
+ThreadRole detail::threadRole() noexcept { return role; }
 
 // Immutable after open. All readers use explicit offsets on this handle.
 struct OpenFile {
@@ -48,30 +46,34 @@ struct OpenFile {
 #endif
     std::uint64_t size = 0;
     std::string key;
-    std::u8string hint;
 };
 
-namespace {
-Result<std::shared_ptr<const OpenFile>> openFile(const std::filesystem::path& path, std::stop_token stop) {
+Result<MediaLease> MediaLease::openLocal(const std::filesystem::path& path, std::stop_token stop) {
+    assert(role == ThreadRole::Worker);
+    if (role != ThreadRole::Worker) return Error{Errc::WrongThread, "media open requires a worker thread", {}};
     if (stop.stop_requested()) return cancelled();
     auto file = std::make_shared<OpenFile>();
 #ifdef _WIN32
     file->fd = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                            nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
     if (file->fd == INVALID_HANDLE_VALUE) return fileError({static_cast<int>(GetLastError()), std::system_category()});
+    if (stop.stop_requested()) return cancelled();
     BY_HANDLE_FILE_INFORMATION info{};
     if (!GetFileInformationByHandle(file->fd, &info)) {
         return fileError({static_cast<int>(GetLastError()), std::system_category()});
     }
+    if (stop.stop_requested()) return cancelled();
     if (GetFileType(file->fd) != FILE_TYPE_DISK || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
         return Error{Errc::Invalid, "media source must be a regular file", {}};
     }
     auto wide = [](DWORD high, DWORD low) { return (std::uint64_t(high) << 32) | low; };
     file->size = wide(info.nFileSizeHigh, info.nFileSizeLow);
+    if (stop.stop_requested()) return cancelled();
     FILE_BASIC_INFO basic{};
-    if (!GetFileInformationByHandleEx(file->fd, FileBasicInfo, &basic, sizeof(basic))) {
-        return fileError({static_cast<int>(GetLastError()), std::system_category()});
-    }
+    const auto changed = GetFileInformationByHandleEx(file->fd, FileBasicInfo, &basic, sizeof(basic))
+        ? static_cast<std::uint64_t>(basic.ChangeTime.QuadPart)
+        : wide(info.ftCreationTime.dwHighDateTime, info.ftCreationTime.dwLowDateTime);
+    if (stop.stop_requested()) return cancelled();
     FILE_ID_INFO id{};
     if (GetFileInformationByHandleEx(file->fd, FileIdInfo, &id, sizeof(id))) {
         // ReFS uses all 128 bits of the file ID.
@@ -85,7 +87,7 @@ Result<std::shared_ptr<const OpenFile>> openFile(const std::filesystem::path& pa
         file->key = "local64:" + std::to_string(info.dwVolumeSerialNumber) + ":" +
             std::to_string(wide(info.nFileIndexHigh, info.nFileIndexLow));
     }
-    file->key += ":" + std::to_string(basic.ChangeTime.QuadPart);
+    file->key += ":" + std::to_string(changed);
     file->key += ":" + std::to_string(wide(info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime));
 #else
     static_assert(sizeof(off_t) >= 8);
@@ -113,49 +115,7 @@ Result<std::shared_ptr<const OpenFile>> openFile(const std::filesystem::path& pa
 #endif
     file->key += ":" + std::to_string(file->size);
     if (stop.stop_requested()) return cancelled();
-    file->hint = path.filename().u8string();
-    return std::shared_ptr<const OpenFile>(std::move(file));
-}
-
-// The opener owns its path and result until a slow kernel open returns.
-struct PendingOpen {
-    // The worker and the stop callback can each signal once.
-    std::counting_semaphore<2> ready{0};
-    std::optional<Result<std::shared_ptr<const OpenFile>>> result;
-    std::exception_ptr exception;
-};
-} // namespace
-
-Result<MediaLease> MediaLease::openLocal(const std::filesystem::path& path, std::stop_token stop) {
-    if (role != ThreadRole::Worker) return Error{Errc::WrongThread, "media open requires a worker thread", {}};
-    if (stop.stop_requested()) return cancelled();
-    if (!stop.stop_possible()) {
-        auto result = openFile(path, stop);
-        if (!result) return result.error();
-        return MediaLease(std::move(result).value());
-    }
-    auto pending = std::make_shared<PendingOpen>();
-    std::thread opener([pending, path = std::filesystem::path(path), stop] {
-        try {
-            auto result = openFile(path, stop);
-            pending->result.emplace(std::move(result));
-        } catch (...) {
-            pending->exception = std::current_exception();
-        }
-        pending->ready.release();
-    });
-    std::stop_callback wake(stop, [&pending]() noexcept { pending->ready.release(); });
-    pending->ready.acquire();
-    if (stop.stop_requested()) {
-        opener.detach();
-        return cancelled();
-    }
-    opener.join();
-    if (stop.stop_requested()) return cancelled();
-    if (!pending->result) std::rethrow_exception(pending->exception);
-    auto& result = *pending->result;
-    if (!result) return result.error();
-    return MediaLease(std::move(result).value());
+    return MediaLease(std::move(file));
 }
 
 namespace {
@@ -171,6 +131,7 @@ public:
     explicit LocalReader(std::shared_ptr<const OpenFile> file) : m_file(std::move(file)) {}
     std::uint64_t size() const noexcept override { return m_file->size; }
     Result<std::size_t> read(std::uint64_t offset, std::span<std::byte> into, std::stop_token stop) override {
+        assert(role == ThreadRole::Worker);
         if (role != ThreadRole::Worker) return Error{Errc::WrongThread, "media read requires a worker thread", {}};
         if (stop.stop_requested()) return cancelled();
         if (offset >= size() || into.empty()) return std::size_t{0};
@@ -221,9 +182,6 @@ private:
 
 std::uint64_t MediaLease::size() const noexcept { return m_file ? m_file->size : 0; }
 std::string_view MediaLease::cacheKey() const noexcept { return m_file ? std::string_view(m_file->key) : std::string_view{}; }
-std::string MediaLease::filenameHint() const {
-    return m_file ? std::string(m_file->hint.begin(), m_file->hint.end()) : std::string{};
-}
 std::unique_ptr<ByteReader> MediaLease::openReader() const { return m_file ? std::make_unique<LocalReader>(m_file) : nullptr; }
 
 } // namespace nodetool::host

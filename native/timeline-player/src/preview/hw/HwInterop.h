@@ -43,7 +43,7 @@ struct AVFrame;
 namespace nt::hw {
 using PlatformInterop = VideoToolboxInterop;
 }
-#elif defined(_WIN32) && !defined(NT_HW_NONE)
+#elif defined(_WIN32) && !defined(NT_HW_NONE) && !defined(NT_HW_SYNTAX_CHECK_VAAPI)
 #define NT_HW_D3D11VA 1
 #include "preview/hw/D3D11Interop.h"
 namespace nt::hw {

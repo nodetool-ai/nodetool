@@ -64,6 +64,14 @@ private slots:
         QVERIFY(other.frameCache() && program.frameCache() != other.frameCache());
         source.setParentItem(second.contentItem());
         QCOMPARE(source.frameCache(), other.frameCache());
+        auto held = std::make_shared<nt::DecodedFrame>();
+        program.frameCache()->insert("first", 0., held, 1, -1.);
+        QCOMPARE(held.use_count(), 2L);
+        first.sceneGraphInvalidated();
+        QCOMPARE(held.use_count(), 1L);
+        program.frameCache()->insert("last", 0., held, 1, -1.);
+        program.setParentItem(nullptr);
+        QCOMPARE(held.use_count(), 1L);
     }
 
     void queuedVideoUploadOwnsPixels_data() {

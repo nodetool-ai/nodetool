@@ -208,7 +208,7 @@ void SourcePool::update(const Timeline& timeline, double timeMs, const std::set<
             } else {
                 e.decoder = std::make_unique<FfmpegSource>(clip.mediaPath, startSourceMs / 1000.0, e.nominal,
                                                            modeFor(clip.mediaPath), mediaLeases, m_readProbes.video,
-                                                           swThreads, m_cache, isImage);
+                                                           swThreads, m_cache, isImage, m_windowDevice);
             }
             it = m_entries.emplace(clip.id, std::move(e)).first;
         } else if (it->second.decoder && w.priority != 2) {
@@ -222,7 +222,7 @@ void SourcePool::update(const Timeline& timeline, double timeMs, const std::set<
             // reopen the clip in software where it shows now. Its cached
             // frames go too: they hold the stalled session's surfaces.
             m_softwareOnly.insert(clip.mediaPath);
-            auto* lease = e.decoder->decoder().lease();
+            auto* lease = e.decoder->decoder().leasedInput();
             MediaInput input = lease ? MediaInput(lease->clone()) : MediaInput(clip.mediaPath);
             const auto key = e.decoder->decoder().cacheKey();
             retire(e, true);
@@ -230,7 +230,7 @@ void SourcePool::update(const Timeline& timeline, double timeMs, const std::set<
             const double sourceMs = clip.inPointMs + std::max(0.0, timeMs - clip.startMs);
             e.decoder = std::make_unique<FfmpegSource>(std::move(input), sourceMs / 1000.0, e.nominal,
                                                        DecodeMode::Software, mediaLeases, m_readProbes.video,
-                                                       swThreads, m_cache, isImage);
+                                                       swThreads, m_cache, isImage, m_windowDevice);
         }
         checkOpened(clip.id, e, clip.mediaPath, mediaLeases);
     }
@@ -252,7 +252,7 @@ void SourcePool::checkOpened(const std::string& clipId, Entry& e, const std::str
     if (e.image && facts->opened && facts->error.empty() && facts->stillSize.isValid()) {
         // The YUV path has no alpha plane. A still image needs no decoder:
         // one RGBA texture keeps its transparency.
-        e.still = std::make_unique<StillImageSource>(e.decoder->decoder().lease()->clone(),
+        e.still = std::make_unique<StillImageSource>(e.decoder->decoder().leasedInput()->clone(),
             facts->stillSize, mediaLeases, m_readProbes.still);
         MediaReport r;
         r.clipId = clipId;

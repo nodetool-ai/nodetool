@@ -3,6 +3,8 @@
 #include <array>
 #include <barrier>
 #include <chrono>
+#include <csignal>
+#include <cstdlib>
 #include <fstream>
 #include <future>
 #include <iostream>
@@ -77,30 +79,21 @@ void independentReaders(const fs::path& path) {
 void teardown(const fs::path& path, bool preStopped) {
     std::stop_source stop;
     std::promise<void> running;
-    std::promise<bool> finished;
     std::promise<void> release;
-    auto released = release.get_future();
-    auto done = finished.get_future();
     auto ready = running.get_future();
-    auto reader = MediaLease::openLocal(path, stop.get_token()).value().openReader();
-    std::jthread worker([reader = std::move(reader), token = stop.get_token(), preStopped, &running, &finished, &released]() mutable {
+    auto done = std::async(std::launch::async, [&, released = release.get_future()] {
+        auto reader = MediaLease::openLocal(path, stop.get_token()).value().openReader();
         std::array<std::byte, 4> bytes{};
-        bool first = true;
+        const auto token = stop.get_token();
+        if (!reader->read(0, bytes, token)) return false;
+        running.set_value();
+        if (preStopped) released.wait();
         const auto limit = std::chrono::steady_clock::now() + 2s;
-        while (std::chrono::steady_clock::now() < limit) {
+        do {
             auto result = reader->read(0, bytes, token);
-            if (!result) {
-                reader.reset();
-                finished.set_value(result.error().code == Errc::Cancelled);
-                return;
-            }
-            if (first) {
-                first = false;
-                running.set_value();
-                if (preStopped) released.wait();
-            }
-        }
-        finished.set_value(false);
+            if (!result) return result.error().code == Errc::Cancelled;
+        } while (std::chrono::steady_clock::now() < limit);
+        return false;
     });
     const bool started = ready.wait_for(1s) == std::future_status::ready;
     if (preStopped) stop.request_stop();
@@ -117,8 +110,25 @@ void teardown(const fs::path& path, bool preStopped) {
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     try {
+        if (argc == 2) {
+            auto reader = MediaLease::openLocal(argv[0]).value().openReader();
+            std::array<std::byte, 1> byte{};
+            for (auto role : {ThreadRole::Ui, ThreadRole::Render, ThreadRole::Realtime, ThreadRole::HostLane}) {
+                setThreadRole(role);
+#ifndef NDEBUG
+                std::signal(SIGABRT, [](int) { std::_Exit(EXIT_SUCCESS); });
+#endif
+                const auto code = std::string_view(argv[1]) == "read"
+                    ? reader->read(0, byte).error().code : MediaLease::openLocal(argv[0]).error().code;
+                require(code == Errc::WrongThread, "expected WrongThread");
+#ifndef NDEBUG
+                throw std::runtime_error("missing wrong-thread assertion");
+#endif
+            }
+            return 0;
+        }
         Directory dir;
         const auto path = dir.path / "asset";
         require(!MediaLease::openLocal(path), "opened missing file");
@@ -127,16 +137,7 @@ int main() {
         independentReaders(path);
         teardown(path, false);
         teardown(path, true);
-        auto reader = MediaLease::openLocal(path).value().openReader();
         std::array<std::byte, 1> byte{};
-        for (auto role : {ThreadRole::Ui, ThreadRole::Render, ThreadRole::Realtime, ThreadRole::HostLane}) {
-            setThreadRole(role);
-            auto open = MediaLease::openLocal(path);
-            require(!open && open.error().code == Errc::WrongThread, "wrong thread opened file");
-            const auto read = reader->read(0, byte);
-            require(!read && read.error().code == Errc::WrongThread, "wrong thread accepted");
-        }
-        setThreadRole(ThreadRole::Worker);
         auto active = MediaLease::openLocal(path).value().openReader();
         fs::resize_file(path, 0);
         auto shortened = active->read(0, byte);

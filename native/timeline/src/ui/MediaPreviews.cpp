@@ -1,4 +1,3 @@
-#include "media/LeaseIo.h"
 #include "ui/MediaPreviews.h"
 
 #include "ui/MediaVersion.h"
@@ -348,39 +347,93 @@ private:
 
 #endif
 
+struct AvioCloser {
+    void operator()(AVIOContext* context) const {
+        av_freep(&context->buffer);
+        avio_context_free(&context);
+    }
+};
+
 // Declared before FormatPtr by callers: FFmpeg borrows pb and never frees it.
 struct InputIo {
 #ifdef Q_OS_UNIX
     std::unique_ptr<InterruptibleFile> file;
-    nt::AvioPtr context;
+    std::unique_ptr<AVIOContext, AvioCloser> context;
 
     bool open(const QString& path, ReadGuard& guard) {
         file = std::make_unique<InterruptibleFile>(path, guard);
         if (!file->isOpen()) return false;
-        context = nt::makeReadIo(file.get(),
+        constexpr int bufferSize = 32768;
+        // native-rules #6: av_malloc buffer is raw until avio_alloc_context takes it, freed by hand with av_free
+        auto* buffer = static_cast<unsigned char*>(av_malloc(bufferSize));
+        if (!buffer) return false;
+        context.reset(avio_alloc_context(buffer, bufferSize, 0, file.get(),
             [](void* opaque, uint8_t* data, int size) {
                 const int n = static_cast<InterruptibleFile*>(opaque)->readBytes(
                     std::span<char>(reinterpret_cast<char*>(data), static_cast<size_t>(std::max(0, size))));
                 return n == 0 ? AVERROR_EOF : n;
-            },
+            }, nullptr,
             [](void* opaque, int64_t offset, int whence) -> int64_t {
                 auto* file = static_cast<InterruptibleFile*>(opaque);
                 whence &= ~AVSEEK_FORCE;
                 if (whence == AVSEEK_SIZE) return file->isSequential() ? AVERROR(ESPIPE) : file->size();
                 return file->seekOffset(offset, whence);
-            });
-        if (!context) return false;
+            }));
+        if (!context) {
+            av_free(buffer);
+            return false;
+        }
         context->seekable = file->isSequential() ? 0 : AVIO_SEEKABLE_NORMAL;
         return true;
     }
 #elif defined(Q_OS_WIN)
-    std::unique_ptr<nt::LeaseIo> leaseIo;
+    struct FileCloser {
+        void operator()(void* handle) const { CloseHandle(handle); }
+    };
+    std::unique_ptr<void, FileCloser> file;
+    std::unique_ptr<AVIOContext, AvioCloser> context;
 
     bool open(const QString& path, ReadGuard&) {
-        auto lease = nodetool::host::MediaLease::openLocal(path.toStdWString());
-        if (!lease) return false;
-        leaseIo = std::make_unique<nt::LeaseIo>(lease.value());
-        return leaseIo->context() != nullptr;
+        // Preview workers may still be decoding when a user replaces the file.
+        // Keep reading the old handle without preventing unlink or rename.
+        const HANDLE handle = CreateFileW(reinterpret_cast<LPCWSTR>(path.utf16()), GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (handle == INVALID_HANDLE_VALUE) return false;
+        file.reset(handle);
+        constexpr int bufferSize = 32768;
+        // native-rules #6: av_malloc buffer is raw until avio_alloc_context takes it, freed by hand with av_free
+        auto* buffer = static_cast<unsigned char*>(av_malloc(bufferSize));
+        if (!buffer) return false;
+        context.reset(avio_alloc_context(buffer, bufferSize, 0, file.get(),
+            [](void* handle, uint8_t* data, int size) -> int {
+                DWORD read = 0;
+                if (!ReadFile(handle, data, static_cast<DWORD>(size), &read, nullptr)) return AVERROR(EIO);
+                return read ? static_cast<int>(read) : AVERROR_EOF;
+            }, nullptr,
+            [](void* handle, int64_t offset, int whence) -> int64_t {
+                whence &= ~AVSEEK_FORCE;
+                LARGE_INTEGER result{};
+                if (whence == AVSEEK_SIZE) {
+                    return GetFileSizeEx(handle, &result) ? result.QuadPart : AVERROR(EIO);
+                }
+                DWORD method;
+                switch (whence) {
+                case SEEK_SET: method = FILE_BEGIN; break;
+                case SEEK_CUR: method = FILE_CURRENT; break;
+                case SEEK_END: method = FILE_END; break;
+                default: return AVERROR(EINVAL);
+                }
+                LARGE_INTEGER distance{};
+                distance.QuadPart = offset;
+                return SetFilePointerEx(handle, distance, &result, method) ? result.QuadPart : AVERROR(EIO);
+            }));
+        if (!context) {
+            av_free(buffer);
+            return false;
+        }
+        context->seekable = AVIO_SEEKABLE_NORMAL;
+        return true;
     }
 #endif
 };
@@ -403,16 +456,11 @@ bool openStream(const QString& path, AVMediaType type, FormatPtr& format, CodecP
             avformat_free_context(f);
             return false;
         }
-#ifdef Q_OS_WIN
-        if (io.leaseIo->open(&f) < 0) return false;
-#else
         f->pb = io.context.get();
         f->flags |= AVFMT_FLAG_CUSTOM_IO;
-        if (avformat_open_input(&f, path.toUtf8().constData(), nullptr, nullptr) < 0) return false;
-#endif
-    } else if (avformat_open_input(&f, path.toUtf8().constData(), nullptr, nullptr) < 0) {
-        return false;
     }
+    // On failure the open frees the format context, but custom pb stays ours.
+    if (avformat_open_input(&f, path.toUtf8().constData(), nullptr, nullptr) < 0) return false;
 #else
     // On failure the open frees the context.
     if (avformat_open_input(&f, path.toUtf8().constData(), nullptr, nullptr) < 0) return false;

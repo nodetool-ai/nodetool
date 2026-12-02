@@ -39,15 +39,4 @@ private:
 enum class ThreadRole : std::uint8_t { Worker, Ui, Render, Realtime, HostLane };
 void setThreadRole(ThreadRole role) noexcept;
 
-// Restore the caller's role when an embedding thread leaves a render or audio callback.
-class ScopedThreadRole {
-public:
-    explicit ScopedThreadRole(ThreadRole role) noexcept;
-    ~ScopedThreadRole() { setThreadRole(m_previous); }
-    ScopedThreadRole(const ScopedThreadRole&) = delete;
-    ScopedThreadRole& operator=(const ScopedThreadRole&) = delete;
-private:
-    ThreadRole m_previous;
-};
-
 } // namespace nodetool::host

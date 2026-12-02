@@ -8,7 +8,15 @@ struct AVFormatContext;
 
 namespace nt {
 
-using MediaInput = std::variant<std::string, nodetool::host::MediaLease>;
+// Worker-owned input. A clone keeps the demuxer hint when a decoder reopens.
+struct LeasedInput {
+    nodetool::host::MediaLease lease;
+    std::string extension;
+    LeasedInput(nodetool::host::MediaLease value, std::string suffix = {})
+        : lease(std::move(value)), extension(std::move(suffix)) {}
+    LeasedInput clone() const { return {lease.clone(), extension}; }
+};
+using MediaInput = std::variant<std::string, LeasedInput>;
 
 // Convert a local path once on the decode worker. Existing FFmpeg protocol
 // inputs retain their interruptible protocol handler and have no local revision
@@ -16,23 +24,14 @@ using MediaInput = std::variant<std::string, nodetool::host::MediaLease>;
 // explicit protocol (such as pipe:) instead of a FIFO path.
 std::optional<nodetool::host::Error> acquireLocalInput(MediaInput& input, std::stop_token stop = {});
 
-struct AvioCloser {
-    void operator()(AVIOContext* context) const;
-};
-using AvioPtr = std::unique_ptr<AVIOContext, AvioCloser>;
-
-AvioPtr makeReadIo(void* source, int (*read)(void*, uint8_t*, int),
-                   int64_t (*seek)(void*, int64_t, int));
-
 // Demuxer thread only. The format context borrows pb until it closes.
 class LeaseIo {
 public:
-    explicit LeaseIo(const nodetool::host::MediaLease& lease, std::stop_token stop = {});
-    LeaseIo(std::unique_ptr<nodetool::host::ByteReader> reader, std::stop_token stop, std::string filenameHint);
-    ~LeaseIo() = default;
+    LeaseIo(std::unique_ptr<nodetool::host::ByteReader> reader, std::stop_token stop);
     LeaseIo(const LeaseIo&) = delete;
     LeaseIo& operator=(const LeaseIo&) = delete;
-    int open(AVFormatContext** format);
+    static int openInput(AVFormatContext** format, const MediaInput& input, std::stop_token stop,
+                         std::unique_ptr<LeaseIo>& io);
     AVIOContext* context() const { return m_context.get(); }
 
 private:
@@ -40,11 +39,11 @@ private:
     static int64_t seek(void*, int64_t, int);
     std::unique_ptr<nodetool::host::ByteReader> m_reader;
     std::stop_token m_stop;
-    std::string m_filenameHint;
     int (*m_interrupt)(void*) = nullptr;
     void* m_interruptContext = nullptr;
     int64_t m_offset = 0;
-    AvioPtr m_context;
+    struct AvioCloser { void operator()(AVIOContext* context) const; };
+    std::unique_ptr<AVIOContext, AvioCloser> m_context;
 };
 
 } // namespace nt

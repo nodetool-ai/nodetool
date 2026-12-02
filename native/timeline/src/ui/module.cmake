@@ -88,7 +88,7 @@ function(nt_ui_tests)
         src/ui/TimelineViewState.cpp src/ui/TimelineViewState.h)
     set_target_properties(tst_thumbnailcache PROPERTIES MACOSX_BUNDLE FALSE)
     target_compile_options(tst_thumbnailcache PRIVATE ${NT_WARNINGS})
-    target_link_libraries(tst_thumbnailcache PRIVATE nodetool_timeline_media_io timeline_core Qt6::Gui Qt6::GuiPrivate
+    target_link_libraries(tst_thumbnailcache PRIVATE timeline_core Qt6::Gui Qt6::GuiPrivate
         Qt6::Qml Qt6::Quick Qt6::Test PkgConfig::FFMPEG)
     add_test(NAME tst_thumbnailcache COMMAND tst_thumbnailcache)
     set_tests_properties(tst_thumbnailcache PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
@@ -99,7 +99,7 @@ function(nt_ui_tests)
         src/ui/TimelineViewState.cpp src/ui/TimelineViewState.h)
     set_target_properties(tst_peaklevels PROPERTIES MACOSX_BUNDLE FALSE)
     target_compile_options(tst_peaklevels PRIVATE ${NT_WARNINGS})
-    target_link_libraries(tst_peaklevels PRIVATE nodetool_timeline_media_io timeline_core Qt6::Gui Qt6::GuiPrivate
+    target_link_libraries(tst_peaklevels PRIVATE timeline_core Qt6::Gui Qt6::GuiPrivate
         Qt6::Qml Qt6::Quick Qt6::Test PkgConfig::FFMPEG)
     add_test(NAME tst_peaklevels COMMAND tst_peaklevels)
     set_tests_properties(tst_peaklevels PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")

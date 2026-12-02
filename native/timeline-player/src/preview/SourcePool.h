@@ -67,7 +67,12 @@ public:
 
     SourcePool();
     explicit SourcePool(std::shared_ptr<FrameCache> cache);
-    FrameCache* frameCache() const { return m_cache.get(); }
+#if NT_HW_D3D11VA
+    void setDevice(std::shared_ptr<void> device) {
+        m_windowDevice = std::move(device);
+        if (m_cache) m_cache->setDevice(m_windowDevice);
+    }
+#endif
     explicit SourcePool(WorkerReadProbes probes);
     ~SourcePool();
 
@@ -114,6 +119,8 @@ private:
 
     // A retired decoder can finish after the pool is destroyed.
     std::shared_ptr<FrameCache> m_cache;
+    // Each decoder retains this device independently of the window and cache.
+    std::shared_ptr<void> m_windowDevice;
     WorkerReadProbes m_readProbes;
     std::map<std::string, Entry> m_entries;
     std::atomic<int> m_open{0};
