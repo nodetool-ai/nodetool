@@ -12,7 +12,7 @@ inline CanvasTheme darkCanvasTheme() {
       {"divider", QColor(0xff, 0xff, 0xff, 0x14)}, {"field", QColor(0xff, 0xff, 0xff, 0x08)},
       {"text", QColor("#f7f8f8")}, {"secondary", QColor("#8a8f98")}, {"checker", QColor(0xff, 0xff, 0xff, 0x06)},
       {"subgraphAccent", QColor("#7c3aed")}, {"primary", QColor("#3d68a8")}, {"progress", QColor("#e879f9")},
-      {"success", QColor("#50fa7b")}, {"warning", QColor("#ffb86c")}, {"controlWire", QColor("#f59e0b")},
+      {"success", QColor("#50fa7b")}, {"warning", QColor("#ffb86c")}, {"error", QColor("#ff5555")}, {"controlWire", QColor("#f59e0b")},
       {"groupHeader", QColor("#2a2d33")}, {"groupFill", QColor(0x22, 0x22, 0x22, 0x8c)},
       {"zoomedTitle", QColor("#b4b7bd")}, {"previewSelected", QColor("#d4d6db")}, {"outputSelected", QColor("#4adbf1")},
       {"shadow", QColor(0, 0, 0, 77)}, {"mediaScrim", QColor(0, 0, 0, 153)}, {"mediaScrimInk", QColor("#d4d6db")},

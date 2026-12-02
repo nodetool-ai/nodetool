@@ -519,14 +519,14 @@ void paintRow(QPainter *painter, const CanvasTheme &theme, const NodeLayout &lay
   }
   if (row.kind == NodeRowKind::Handle) { return; }
   if (!row.bare) {
-    painter->setPen(theme.textSecondary);
+    painter->setPen(row.error ? theme.error : theme.textSecondary);
     painter->setFont(canvasFont(theme, nm::fontLabel, QFont::Normal));
     const auto labelWidth = row.renameLabelRect.isEmpty() ? width : row.renameLabelRect.width();
     painter->drawText(QRectF(inset, row.y, labelWidth, nm::rowHeight), Qt::AlignLeft | Qt::AlignVCenter,
                       painter->fontMetrics().elidedText(row.label, Qt::ElideRight, int(labelWidth)));
   }
   if (row.kind == NodeRowKind::Number) {
-    painter->setPen(theme.textPrimary);
+    painter->setPen(row.error ? theme.error : theme.textPrimary);
     painter->setFont(canvasFont(theme, nm::fontValue, QFont::Normal));
     painter->drawText(QRectF(inset, row.y, width, nm::rowHeight), Qt::AlignRight | Qt::AlignVCenter, row.value);
   } else if (row.kind == NodeRowKind::Toggle) {
@@ -540,7 +540,9 @@ void paintRow(QPainter *painter, const CanvasTheme &theme, const NodeLayout &lay
     paintCodeField(painter, theme, row, paintClip, icons);
   } else if (row.kind == NodeRowKind::Field || row.kind == NodeRowKind::Multiline) {
     const QRectF field(inset, row.fieldY, width, row.height);
-    paintSolidRoundedRect(painter, field, nm::fieldRadius, theme.field, Qt::transparent, 0);
+    const QColor fieldBorder = row.error ? theme.error : row.warning ? theme.warning : Qt::transparent;
+    const double fieldBorderW = row.error ? 1.5 : row.warning ? 1.0 : 0.0;
+    paintSolidRoundedRect(painter, field, nm::fieldRadius, theme.field, fieldBorder, fieldBorderW);
     painter->setPen(row.placeholder ? theme.textSecondary : theme.textPrimary);
     painter->setFont(canvasFont(theme, nm::fontValue, QFont::Normal));
     const auto text = field.adjusted(8, row.kind == NodeRowKind::Multiline ? 6 : 0, row.choice ? -24 : -8,
@@ -829,10 +831,12 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
   const auto selectedEdge = previewCard ? theme.previewSelected : outputCard ? theme.outputSelected : layout.accent;
   // selectionStyles.ts: the keyboard-focused card is edged dashed in warning.
   const bool focused = state.focused;
-  const QColor edgeColor = focused          ? theme.warning
-                           : state.selected ? (layout.subgraph ? theme.subgraphAccent : selectedEdge)
-                                            : borderColor;
-  const double edgeWidth = layout.subgraph && state.selected ? 2 * nm::borderWidth : nm::borderWidth;
+  const bool validationError = layout.hasValidationError;
+  const QColor edgeColor = focused            ? theme.warning
+                           : validationError  ? theme.error
+                           : state.selected   ? (layout.subgraph ? theme.subgraphAccent : selectedEdge)
+                                              : borderColor;
+  const double edgeWidth = (validationError || (layout.subgraph && state.selected)) ? 2 * nm::borderWidth : nm::borderWidth;
   const QColor fillColor = grouped && !loading ? theme.groupFill : theme.node;
   if (disabled || focused) {
     painter->setPen(QPen(edgeColor, edgeWidth, Qt::DashLine));

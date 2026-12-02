@@ -607,6 +607,117 @@ private slots:
       {"node_id", mathId}, {"status", "error"}, {"error", "Division by zero"}});
     QTRY_VERIFY(model.hasRuntimeOutput(mathNode));
   }
+  void missingFieldShownOnNodeAndInspector() {
+    const QString bgId = "bg";
+    const QJsonArray types{
+      QJsonObject{
+        {"node_type", "nodetool.image.RemoveBackground"}, {"title", "Remove Background"}, {"body", "content_card"},
+        {"properties", QJsonArray{
+          QJsonObject{{"name", "image"}, {"title", "Image"}, {"type", QJsonObject{{"type", "image"}}}},
+          QJsonObject{{"name", "model"}, {"title", "Model"}, {"required", true},
+            {"type", QJsonObject{{"type", "image_model"}}},
+            {"default", QJsonObject{{"type", "image_model"}, {"provider", "empty"}, {"id", ""}, {"name", ""}}}}
+        }},
+        {"input_fields", QJsonArray{"image"}},
+        {"outputs", QJsonArray{QJsonObject{{"name", "output"}, {"type", QJsonObject{{"type", "image"}}}}}}
+      }
+    };
+    const QJsonObject fixture{{"name", "Missing model fixture"}, {"graph", QJsonObject{
+      {"nodes", QJsonArray{
+        QJsonObject{{"id", bgId}, {"type", "nodetool.image.RemoveBackground"},
+          {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 0}, {"y", 0}}}, {"width", 280}, {"height", 220}}}}
+      }},
+      {"edges", QJsonArray{}}}}};
+    EditorWindow window;
+    window.resize(1200, 760);
+    window.setCatalog(types);
+    QVERIFY(window.document()->load(fixture));
+    window.show();
+    window.fit();
+    QTest::qWait(100);
+
+    auto &model = static_cast<WorkflowGraphModel &>(window.scene()->graphModel());
+    QtNodes::NodeId bgNode = QtNodes::InvalidNodeId;
+    for (const auto id : model.allNodeIds()) {
+      if (model.resourceId(id) == bgId) { bgNode = id; }
+    }
+    QVERIFY(bgNode != QtNodes::InvalidNodeId);
+
+    // Proactively before running: unset ModelChip carries warning state on the card.
+    const auto beforeLayout = model.layout(bgNode);
+    QVERIFY(!beforeLayout.hasValidationError);
+    bool foundModelChipWarning = false;
+    for (const auto &row : beforeLayout.rows) {
+      if (row.kind == NodeRowKind::ModelChip && row.propertyName == "model") {
+        foundModelChipWarning = row.warning && !row.error;
+      }
+    }
+    QVERIFY(foundModelChipWarning);
+
+    // Run fails preflight validation: node card shows red border + banner + highlighted chip,
+    // inspector auto-opens on the offending node with red banner + field error, Logs stays closed.
+    emit window.session()->runSubmitted("val-run");
+    emit window.session()->runEvent("val-run", {
+      {"type", "job_update"}, {"job_id", "val-run"}, {"status", "failed"},
+      {"error", "Graph validation failed with 1 issue(s):\n  - Property \"model\" requires a image_model to be selected — assign {type: \"image_model\", provider, id, name} on node \"bg\" (nodetool.image.RemoveBackground)"},
+      {"validation_issues", QJsonArray{
+        QJsonObject{{"node_id", bgId}, {"property", "model"}, {"code", "unset_model"},
+          {"message", "Property \"model\" requires a image_model to be selected — assign {type: \"image_model\", provider, id, name} (the field is `id`, not `model_id`). `find_model` answers this shape on its top-level `ref` — assign that verbatim."}}
+      }}
+    });
+    QTest::qWait(150);
+
+    QVERIFY(!window.outputVisible());
+    QCOMPARE(window.message(), QString("Fix \"Model\" on Remove Background before running."));
+    const auto errorLayout = model.layout(bgNode);
+    QVERIFY(errorLayout.hasValidationError);
+    bool foundBanner = false;
+    bool foundModelChipError = false;
+    for (const auto &row : errorLayout.rows) {
+      if (row.kind == NodeRowKind::Label && row.error) {
+        foundBanner = row.label == QString("Select an image model");
+      }
+      if (row.kind == NodeRowKind::ModelChip && row.propertyName == "model") {
+        foundModelChipError = row.error;
+      }
+    }
+    QVERIFY(foundBanner);
+    QVERIFY(foundModelChipError);
+
+    // Inspector opens automatically on the offending node and displays both banner and field error.
+    QTRY_VERIFY(window.inspectorVisible());
+    QQuickWidget *inspectorWidget = nullptr;
+    for (auto *widget : window.activeEditor()->findChildren<QQuickWidget *>()) {
+      if (widget->source().fileName() == "Inspector.qml") { inspectorWidget = widget; break; }
+    }
+    if (inspectorWidget == nullptr) { QFAIL("The inspector widget is missing"); }
+    QVERIFY(inspectorWidget->rootObject() != nullptr);
+    QTRY_VERIFY(inspectorWidget->isVisible());
+    QTRY_VERIFY(visibleItem(inspectorWidget->rootObject(), "inspector-validation-errors"));
+    auto *bannerText = visibleItem(inspectorWidget->rootObject(), "inspector-validation-text");
+    QVERIFY(bannerText != nullptr);
+    QCOMPARE(bannerText->property("text").toString(), QString("Select an image model"));
+    auto *fieldError = visibleItem(inspectorWidget->rootObject(), "property-error-model");
+    QVERIFY(fieldError != nullptr);
+    QCOMPARE(fieldError->property("text").toString(), QString("Select an image model"));
+    QVERIFY(visibleItem(inspectorWidget->rootObject(), "model-validation-ring-model") != nullptr);
+    QVERIFY(capture(window, "validation-missing-field.png"));
+
+    // Selecting a model immediately clears both node and inspector validation errors.
+    window.commitProperty(bgId, "model", QVariantMap{{"type", "image_model"}, {"provider", "fal"}, {"id", "bria-rmbg"}, {"name", "BRIA RMBG"}});
+    QTest::qWait(150);
+    const auto fixedLayout = model.layout(bgNode);
+    QVERIFY(!fixedLayout.hasValidationError);
+    for (const auto &row : fixedLayout.rows) {
+      QVERIFY(!row.error);
+      if (row.kind == NodeRowKind::ModelChip && row.propertyName == "model") {
+        QVERIFY(!row.warning);
+      }
+    }
+    QTRY_VERIFY(!visibleItem(inspectorWidget->rootObject(), "inspector-validation-errors"));
+    QVERIFY(!visibleItem(inspectorWidget->rootObject(), "property-error-model"));
+    QVERIFY(!visibleItem(inspectorWidget->rootObject(), "property-missing-model"));
+  }
 };
 int main(int argc, char **argv) {
   QApplication app(argc, argv);

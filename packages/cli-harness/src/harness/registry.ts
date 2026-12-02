@@ -3572,6 +3572,11 @@ export const UNCLAIMED_PATHS: Record<string, string> = {
   "examples/nextjs-cloudflare/":
     "Deployment example app, same standing as examples/nextjs-vercel/: " +
     "typechecked in CI, built only on deploy, no headless harness.",
+  "experiments/quickjs-providers/":
+    "Standalone experiment that runs the provider classes in a native " +
+    "QuickJS-ng host. Its scripts need a CMake build of host/ and run by " +
+    "hand (see its README.md). Nothing in the product imports it, so no " +
+    "surface owns it.",
   "native/parity/":
     "The native vs web parity harness is a manual tool for choosing native " +
     "editor work, kept out of the gate on purpose. Its runner needs a Qt " +

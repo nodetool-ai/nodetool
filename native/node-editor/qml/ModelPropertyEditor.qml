@@ -11,6 +11,8 @@ ColumnLayout {
     required property var descriptor
     required property var value
     required property bool writable
+    // "error" (failed run validation), "warning" (unset required model), or "".
+    property string validationState: ""
     // The tab's ModelPickerController, from the property host.
     property var controller: null
     readonly property string modelType: descriptor.modelType || "language_model"
@@ -135,6 +137,17 @@ ColumnLayout {
         description: [root.fieldText.label, root.fieldText.secondary, root.keyWarning, root.fieldText.subLabel].filter(line => line !== "").join("\n")
         onSelected: model => root.commitModel(model)
         onConnectProviderRequested: provider => { if (root.controller) root.controller.openProviderSettings(provider) }
+        Rectangle {
+            objectName: "model-validation-ring-" + root.descriptor.name
+            anchors.fill: parent
+            z: Ui.Metrics.layerOverlay
+            visible: root.validationState !== ""
+            readonly property color accent: root.validationState === "error" ? Ui.Theme.statusError : Ui.Theme.statusWarning
+            color: Qt.alpha(accent, root.validationState === "error" ? 0.10 : 0.06)
+            radius: Ui.Metrics.radiusControl
+            border.width: root.validationState === "error" ? Ui.Metrics.focus : Ui.Metrics.border
+            border.color: accent
+        }
         contentItem: RowLayout {
             spacing: Ui.Metrics.sm
             layoutDirection: button.mirrored ? Qt.RightToLeft : Qt.LeftToRight

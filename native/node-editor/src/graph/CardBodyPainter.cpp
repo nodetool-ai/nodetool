@@ -499,6 +499,18 @@ bool paintCardBodyRow(QPainter *painter, const CanvasTheme &theme, const NodeLay
         if (row.rect.isEmpty()) {
             return false;
         }
+        if (row.error) {
+            auto fill = theme.error;
+            fill.setAlphaF(0.14);
+            painter->fillRect(row.rect, fill);
+            painter->fillRect(QRectF(row.rect.left(), row.rect.top(), 3.0, row.rect.height()), theme.error);
+            painter->setPen(theme.error);
+            painter->setFont(sans(theme, nm::fontValue, QFont::Medium));
+            const auto textRect = row.rect.adjusted(nm::padding + 2.0, 0, -nm::padding, 0);
+            painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter,
+                              painter->fontMetrics().elidedText(row.label, Qt::ElideRight, int(std::max(0.0, textRect.width()))));
+            return true;
+        }
         if (row.warning) {
             auto fill = theme.warning;
             fill.setAlphaF(nm::activeFillOpacity);
