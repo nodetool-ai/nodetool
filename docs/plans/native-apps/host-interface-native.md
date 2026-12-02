@@ -1442,14 +1442,16 @@ From #8138:
 
 | Keep | Drop |
 |---|---|
-| The TypeScript `Host` types and the `host-boundary` lint rule, as their own PR | The hand-written rows and JSON string members in `host.h` (F12) |
+| The TypeScript `Host` types and the `host-boundary` lint rule | The hand-written rows and JSON string members in `host.h` (F12) |
 | `GraphRunner::call`, `callAsync` and `cancelCall`, used only by the two service guests | `Transport`, `RawCallResponse` and string-named services as the C++ data path |
 | `gr::SqliteSchemaGuard` and the `data_version` poll | `HostClient` (F9) |
 | The row-diff logic of `HostDbModel` | `RemoteHostTransport` (F5, F6, F8) |
 | The contract cases in `tst_host.cpp` and the SDK tests, as inputs to the new suite | The public link to the graph runner (F11) and QML `call(service, params)` |
 
-Close #8138. It mixes the Host with unrelated removals (F13), and its C++
-half does not survive this design.
+#8138 stays open and merges on its own schedule (Matthias, 2026-12-02). This
+work stacks on its branch, so it does not land a second copy of the TypeScript
+half. The C++ in the Drop column arrives with #8138. M4 deletes each part when
+its replacement exists.
 
 ## 11. Risks
 
@@ -1472,7 +1474,7 @@ Each step is one PR or a short series. Each leaves the timeline working.
 
 | # | Step | Done when |
 |---|---|---|
-| M0 | Approve section 10. Close #8138. Land its TypeScript types and lint rule as their own PR. Run the R1/R3 QuickJS bundle and 5 MB Zod parse spike (can run in parallel with M1 to M3, must finish before M4) | The decisions are recorded in `host-interface.md`, and the QuickJS spike numbers are recorded before M4 starts |
+| M0 | Approve section 10. Stack on #8138, which brings the TypeScript types and the lint rule. Run the R1/R3 QuickJS bundle and 5 MB Zod parse spike (can run in parallel with M1 to M3, must finish before M4) | The decisions are recorded in `host-interface.md`, and the QuickJS spike numbers are recorded before M4 starts |
 | M1 | **First slice: prove lease-backed local playback.** Minimum `nodetool_host_core` (`result.h`, `media.h`: local-file `MediaLease`, `ByteReader`, `setThreadRole`) with no lanes, no `Op`, no fake backend, no remote scheduling, and no guest startup. `LeaseIo` extracted from `InputIo`. One picture decoder (`FfmpegDecoder`, `FfmpegSource`, `SourcePool`) and the audio reader (`AudioSource`) read through a lease. `FrameCache` loses its static and keys by `cacheKey()`. Local files only, no asset resolution | T3 passes on `lease-bench decode` (uncapped, the same frames by path and by lease). `nodetool-timeline --bench` shows no pacing regression. T2 passes (0 bytes written to cache playing a local fixture timeline from an asset folder). Safe reader teardown passes: an active or stopped `ByteReader` ends cleanly within the F37 grace time under ASan, UBSan, and TSan |
 | M2 | `Op<T>`, `Task`, `Receiver`, `Work` and `Net` lanes, `nodetool_host_fake`, `nodetool_host_cache`, and `nodetool_host_server` media. `AssetCache` and the transport helpers of `ServerClient` move. Whole-file fetch by priority using existing server asset URLs, with `Authorizer` on Work and the `userKey` of D18. Resolution uses `assets.get` and the existing `storage.localPaths`. The timeline opens before its media (D4). The server writes `server.instance.json`, answers the folder nonce, and answers the existing instance nonce unchanged. Media and ready proxies in place after the proof (D17). The server notifies on a finished proxy (F47) | T4 passes. T10 passes on the fake (blocked `Op::wait` or `ByteReader::read` returns within 20 ms of stop, `shutdown` returns within deadline). A test server behind a port forward with no shared folder falls back to the cache, and so does one whose data folder path differs. An asset in a project folder and a linked asset play in place with 0 bytes cached. An existing `ServerClient` with an expected instance still writes to the upgraded server. `resolve`, `acquire` and `prefetch` with empty grants return `NotGranted` for asset, package and file references, also when the bytes are in the cache. A token refresh that takes 2 s delays no running transfer and keeps the same cache folder. The loader report shows no download before the document. The sign-out test of `AssetCache` passes on the new store |
 | M3 | `/api/storage` sends a strong `ETag` and honors `If-Match` from one open handle (F38). Partial entries: 256 KiB durable blocks, progressive in-memory readability, 256 KiB cold-start and seek ranges growing to 2 MiB sequential read-ahead, strong validator checks (`If-Match`, `ETag`, `Content-Range`, single-stream fallback when unavailable), `fsync` and atomic bitmap persistence on `Work`, signed-URL refresh, and the 6-slot priority scheduler on `Net` | T5a (`faststart` and `trailing-moov`), T5b, T5c, and T11 pass. Same-size replacement between range requests fails validation, returns `Conflict` to existing readers with zero spliced bytes, and re-acquires cleanly. Unavailable-validator endpoint falls back to single stream. An endpoint that answers every `Range` with a `200` and a stable strong `ETag` gives one sequential stream and no second request. A body that ends early resumes. An expired signed URL resumes when the validator matches and starts again when it differs. On Windows, two readers of one lease read at the same time, promotion succeeds under open readers, and a final file that another process holds open counts as promoted. Crash between chunk data write and bitmap persistence re-fetches unrecorded blocks and never serves unwritten bytes. A stop during a blocked remote read passes TSan |
@@ -1497,4 +1499,4 @@ project edits (sections 7.4 and 7.8).
 | Q3 | Do you accept D17? It adds `server.instance.json` and the nonce answer to the server. After the proof, the app opens paths that the server names, because project media is outside the data folder (F40). The earlier draft never used a server path |
 | Q4 | Should server proxies carry audio (or a paired audio proxy sidecar)? Recommended yes: reading audio from an interleaved high-bitrate original pulls full original video packets across a remote link and starves picture reads (section 4.5, F21) |
 | Q5 | Is one media cache for all native apps of a user acceptable, with one 20 GiB default budget (sharing completed entries between apps of one account (D18), and isolating per-process partial entries per section 4.3)? Today the cache belongs to the timeline |
-| Q6 | Do you agree to close #8138 and land its TypeScript half alone? |
+| Q6 | Answered on 2026-12-02: #8138 stays open and merges on its own schedule |

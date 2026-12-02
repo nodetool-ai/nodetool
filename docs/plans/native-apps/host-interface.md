@@ -221,7 +221,7 @@ is approved by the implementation order of 2026-12-02. It changes the decisions 
 - Rules 4 and 8: They hold for node code and QML. The C++ media store gives in-process C++ a reader on an open file, and no path.
 - D3: No change.
 
-PR #8138 is to be closed. Its TypeScript `Host` types and the `host-boundary` lint rule land as their own PR. Section 10 lists the native parts that stay.
+PR #8138 stays open and merges on its own schedule. It brings the TypeScript `Host` types and the `host-boundary` lint rule. Section 10 lists its native parts that stay.
 
 ## 6. Steps
 
