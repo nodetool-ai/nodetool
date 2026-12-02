@@ -1,5 +1,6 @@
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
+import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { resolve } from "node:path";
@@ -153,10 +154,7 @@ describe.runIf(process.env.NODETOOL_NATIVE_BROWSER_PROFILE === "1")(
         expect(pixel("parent", 1, 2)).toEqual([255, 0, 0, 255]);
         const nativePlayer = process.env.NATIVE_GAME_PIXEL_PLAYER;
         if (nativePlayer) {
-          const directory = process.env.TMPDIR;
-          if (!directory) {
-            throw new Error("Native parity requires TMPDIR for artifacts");
-          }
+          const directory = process.env.TMPDIR || tmpdir();
           const parityDirectory = resolve(directory, "native-browser2d-parity");
           await mkdir(parityDirectory, { recursive: true });
           await writeFile(
