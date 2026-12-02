@@ -44,6 +44,8 @@ COPY web/src/ web/src/
 COPY web/vite-node-stubs/ web/vite-node-stubs/
 # The realtime compiler bundles this canonical native schema during its build.
 COPY native/realtime/schema/plan-v1.schema.json native/realtime/schema/plan-v1.schema.json
+# The game-renderer package reads the pinned Emscripten SDK version during its build.
+COPY native/game/browser/emsdk.version native/game/browser/emsdk.version
 
 RUN npm run build:packages
 

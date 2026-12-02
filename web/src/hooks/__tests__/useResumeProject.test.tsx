@@ -26,6 +26,14 @@ const detail: ProjectDetail = {
     isPersonal: false,
     archivedAt: null,
     threadId: null,
+    folder: {
+      workspace_id: "ws-aurora",
+      path: "/Users/me/NodeTool/Aurora",
+      origin: "created",
+      is_accessible: true,
+      on_delete: "trash",
+      moving: null
+    },
     createdAt: "2026-10-19T00:00:00.000Z",
     updatedAt: "2026-10-19T00:00:00.000Z"
   },

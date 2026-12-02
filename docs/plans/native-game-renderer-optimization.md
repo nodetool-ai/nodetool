@@ -2,9 +2,9 @@
 
 Improve the Release renderer without changing pixels, light selection, painter
 order, input behavior, resource limits, or simulation state. Follow the
-[native game rules](../../native/game/AGENTS.md),
-[performance workflow](../../.agents/skills/native-game-performance/SKILL.md), and
-[development standards](../DEVELOPMENT_STANDARDS.md).
+native game rules (`native/game/AGENTS.md`),
+performance workflow (`.agents/skills/native-game-performance/SKILL.md`), and
+development standards (`docs/DEVELOPMENT_STANDARDS.md`).
 
 ## Evidence and ownership
 
@@ -17,9 +17,9 @@ Linux hardware measurement. Reproduce it on the same backend before claiming
 a measured improvement.
 
 Implementation belongs in
-[`Scene2D.cpp`](../../native/game/src/render/Scene2D.cpp),
-[`Scene2D.h`](../../native/game/src/render/Scene2D.h), and
-[`GameViewport.cpp`](../../native/game/src/render/GameViewport.cpp).
+`native/game/src/render/Scene2D.cpp`,
+`native/game/src/render/Scene2D.h`, and
+`native/game/src/render/GameViewport.cpp`.
 `Session.cpp` remains outside this change. Freeze the preceding presentation
 correctness fixes before capturing the renderer baseline.
 
@@ -135,7 +135,7 @@ Use the same Qt version, backend, device, and sample count for an old/new pair.
 Run one change at a time in A1–A4 order and compare decoded RGBA pixels exactly
 on each backend. Cross-backend images need their own comparison baseline.
 
-The existing [render probe](../../native/game/tests/RenderProbe.cpp) accepts:
+The existing render probe (`native/game/tests/RenderProbe.cpp`) accepts:
 
 ```sh
 game-render-probe --document game.json --frame frame.json \
@@ -170,8 +170,8 @@ and assets change. Retain exact simulation frame/snapshot parity, normalizing
 only session authentication where necessary. Do not change generation, build,
 document, or scope fields for the comparison.
 
-After each successful local proof, run the repository's
-[mandatory checks](../../AGENTS.md#mandatory-post-change-verification).
+After each successful local proof, run the repository's mandatory checks
+(`AGENTS.md`).
 Report actual exits and failed budgets. If an optimization changes pixels,
 selection, input, or limits, stop and correct it before measuring another
 optimization. Software Vulkan results establish correctness and local wall

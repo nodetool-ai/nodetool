@@ -51,6 +51,8 @@ jobs:
           node-version-file: ".nvmrc"
       - name: Install dependencies
         run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
           npm ci --ignore-scripts
           npm run rebuild:native
           npx playwright install --with-deps chromium

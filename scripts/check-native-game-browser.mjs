@@ -4,6 +4,9 @@ import { readdir } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
 import { checkNativeBrowserHost } from '../packages/game-renderer/scripts/check-native-browser-host.mjs';
+const { values } = parseArgs({ options: { fixtures: { type: 'string', default: 'packages/game-renderer/tests' }, 'native-player': { type: 'string', default: process.env.NODETOOL_NATIVE_GAME_PLAYER }, 'native-runtime': { type: 'string', default: process.env.NODETOOL_NATIVE_GAME_RUNTIME_DIR }, 'native-worker': { type: 'string', default: process.env.NODETOOL_NATIVE_GAME_WORKER ?? 'native/game/build/game-worker' } } });
+const fixtures = (await readdir(values.fixtures)).filter(name => name === 'native-browser-export.test.ts');
+if (fixtures.length !== 1) { throw new Error('Native browser fixture discovery must be nonempty and unambiguous'); }
 // SwANGLE's Vulkan Xcb display needs a valid X server even in headless Chromium.
 if (process.platform === 'linux' && process.env.NODETOOL_NATIVE_BROWSER_XVFB !== '1') {
   const result = spawnSync('xvfb-run', ['-a', '-s', '-screen 0 1920x1080x24', process.execPath, ...process.argv.slice(1)], {
@@ -12,9 +15,6 @@ if (process.platform === 'linux' && process.env.NODETOOL_NATIVE_BROWSER_XVFB !==
   if (result.error) { throw result.error; }
   process.exit(result.status ?? 1);
 }
-const { values } = parseArgs({ options: { fixtures: { type: 'string', default: 'packages/game-renderer/tests' }, 'native-player': { type: 'string', default: process.env.NODETOOL_NATIVE_GAME_PLAYER }, 'native-runtime': { type: 'string', default: process.env.NODETOOL_NATIVE_GAME_RUNTIME_DIR }, 'native-worker': { type: 'string', default: process.env.NODETOOL_NATIVE_GAME_WORKER ?? 'native/game/build/game-worker' } } });
-const fixtures = (await readdir(values.fixtures)).filter(name => name === 'native-browser-export.test.ts');
-if (fixtures.length !== 1) { throw new Error('Native browser fixture discovery must be nonempty and unambiguous'); }
 const identity = spawnSync(process.execPath, ['packages/game-renderer/scripts/bundle-native-browser.mjs', '--check'], { stdio: 'inherit' });
 if (identity.error || identity.status !== 0) { throw new Error('Build the native browser profile before checking installed exports'); }
 const parity = spawnSync(process.execPath, ['native/game/tests/native-wasm-parity.mjs', values['native-worker'], 'packages/game-renderer/dist/native-game.mjs'], { stdio: 'inherit' });

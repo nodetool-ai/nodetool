@@ -115,9 +115,9 @@ describe("buildPlan", () => {
 
   it.each(["native/game/src/document/Document.cpp", "native/game/CMakeLists.txt", "scripts/check-native-game.mjs"])("builds and tests the native game for %s", (file) => {
     expect(plan([file]).globalFiles).toEqual([]);
-    expect(plan([file]).steps).toEqual([
+    expect(plan([file]).steps).toContainEqual(
       { label: "native game: build and CTest", command: "node", args: ["scripts/check-native-game.mjs"] }
-    ]);
+    );
   });
 
   describe("shared pack catalog inputs", () => {

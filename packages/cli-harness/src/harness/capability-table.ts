@@ -3167,7 +3167,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "native_cpp_game_schema",
     module: "native-cpp-game",
     impl: "packages/agents/src/capabilities/native-cpp-game.ts",
-    contract: "05123e4e13ae",
+    contract: "2e1292af79b5",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-native-cpp-game.test.ts",
@@ -3177,7 +3177,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "native_cpp_game_create",
     module: "native-cpp-game",
     impl: "packages/agents/src/capabilities/native-cpp-game.ts",
-    contract: "7631c2c107e0",
+    contract: "aec2ba526b20",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-native-cpp-game.test.ts",
@@ -3197,7 +3197,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "native_cpp_game_edit",
     module: "native-cpp-game",
     impl: "packages/agents/src/capabilities/native-cpp-game.ts",
-    contract: "a5b0e8938e4b",
+    contract: "98255ade8649",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-native-cpp-game.test.ts",
@@ -3207,7 +3207,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "native_cpp_game_simulate",
     module: "native-cpp-game",
     impl: "packages/agents/src/capabilities/native-cpp-game.ts",
-    contract: "4874efeb013e",
+    contract: "a9a1a1add7a7",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-native-cpp-game.test.ts",

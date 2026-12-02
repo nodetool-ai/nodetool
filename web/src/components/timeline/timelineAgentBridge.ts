@@ -19,6 +19,7 @@ import type { TimelineOp, TimelineOpResult } from "@nodetool-ai/timeline/ops";
 
 import type {
   AutomationMode,
+  BlendMode,
   ClipModel3DStylePatch,
   ClipShapeStyle,
   ClipTextStyle,
@@ -341,7 +342,7 @@ interface TimelineClipParamsPatch {
   volumeDb?: number;
   fadeInMs?: number;
   fadeOutMs?: number;
-  blendMode?: string;
+  blendMode?: BlendMode | null;
   borderRadius?: number;
   hidden?: boolean;
   muted?: boolean;

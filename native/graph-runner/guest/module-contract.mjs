@@ -403,7 +403,7 @@ export const MODULES = {
   "node:fs/promises": {
     provider: "host/fs-promises.mjs",
     exports: Object.fromEntries(
-      ["access", "default", "lstat", "mkdir", "mkdtemp", "open", "readFile", "readdir", "realpath", "rename", "rm", "stat", "unlink", "writeFile"]
+      ["access", "copyFile", "default", "lstat", "mkdir", "mkdtemp", "open", "readFile", "readdir", "realpath", "rename", "rm", "stat", "unlink", "writeFile"]
         .map((name) => [name, impl("host/fs-promises.mjs")])
         .concat([["statfs", unavailable("server-only", "reads free space on the server's disks")]])
     )
