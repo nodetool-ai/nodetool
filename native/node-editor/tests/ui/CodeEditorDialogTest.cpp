@@ -362,6 +362,11 @@ private slots:
         auto *wrapBtn = findItem(root, QStringLiteral("code-dialog-wrap"));
         clickInWidget(view, wrapBtn);
         QTRY_COMPARE(root->property("wordWrap").toBool(), true);
+        // Wrapped mode numbers each source line once: two lines, rows 0 and 1.
+        auto *frame = findItem(root, QStringLiteral("code-frame"));
+        QVERIFY(frame);
+        QTRY_COMPARE(frame->property("wrappedGutterLineNumbers").value<QList<int>>(), (QList<int>{0, 1}));
+        QCOMPARE(frame->property("wrappedGutterYs").value<QList<qreal>>().size(), 2);
         clickInWidget(view, wrapBtn);
         QTRY_COMPARE(root->property("wordWrap").toBool(), false);
 
