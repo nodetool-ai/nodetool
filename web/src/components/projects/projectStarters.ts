@@ -132,8 +132,7 @@ const ENGINEERING_SKILLS: ReadonlySet<string> = new Set([
   "nodetool-skill-author",
   "nodetool-rag-indexing",
   "native-game-reference",
-  "native-game-performance",
-  "manimgx"
+  "native-game-performance"
 ]);
 
 /** A shipped skill the agent loads mid-run, or one for engineers, not makers. */

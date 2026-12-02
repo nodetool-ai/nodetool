@@ -108,7 +108,6 @@ These skills ship with NodeTool. Open any of them read-only from the Skills pane
 | `game-direction` | Setting game feel, level pacing, and art direction before building. |
 | `native-game-performance` | Frame and tick targets, budgets per game type, and the `nodetool game bench`, `capture`, and `perf` loop. |
 | `native-game-reference` | Field reference for native game documents. Load after `native-game`. |
-| `manimgx` | ManimGX scenes: math and 3D animations run by the `nodetool.manimgx` nodes. |
 
 ### Workflows, apps, and code
 

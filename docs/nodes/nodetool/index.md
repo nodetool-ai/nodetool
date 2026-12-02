@@ -3,7 +3,7 @@ layout: page
 title: "nodetool Nodes"
 ---
 
-This namespace contains 383 node(s).
+This namespace contains 380 node(s).
 
 ## Sub-namespaces
 
@@ -23,7 +23,6 @@ This namespace contains 383 node(s).
 - **[generators](generators/)** - 5 node(s)
 - **[image](image/)** - 28 node(s)
 - **[input](input/)** - 34 node(s)
-- **[manimgx](manimgx/)** - 3 node(s)
 - **[model3d](model3d/)** - 18 node(s)
 - **[output](output/)** - 1 node(s)
 - **[script](script/)** - 6 node(s)

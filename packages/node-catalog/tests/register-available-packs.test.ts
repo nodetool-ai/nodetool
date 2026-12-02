@@ -6,7 +6,7 @@ import { catalogPackIdsForBuiltin, registerAvailablePacks, registerCatalogPack }
 it("maps legacy base policy to domain packs and rejects unknown ids", () => {
   expect(catalogPackIdsForBuiltin("base")).toEqual([
     "core", "text", "llm", "code", "data", "document", "image", "audio", "video",
-    "integration", "automation", "game", "blender", "manimgx"
+    "integration", "automation", "game", "blender"
   ]);
   expect(catalogPackIdsForBuiltin("fal")).toEqual(["fal"]);
   expect(() => catalogPackIdsForBuiltin("unknown")).toThrow("Unknown built-in node pack");

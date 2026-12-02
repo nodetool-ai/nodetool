@@ -101,34 +101,6 @@
       "count": 1
     }
   ],
-  "packages/manimgx-nodes/src/manimgx-binary.ts": [
-    {
-      "kind": "import",
-      "target": "node:child_process",
-      "statement": "import { execFile } from \"node:child_process\";",
-      "count": 1
-    },
-    {
-      "kind": "env",
-      "target": "process.env",
-      "statement": "process.env",
-      "count": 3
-    }
-  ],
-  "packages/manimgx-nodes/src/run-manimgx.ts": [
-    {
-      "kind": "import",
-      "target": "node:fs/promises",
-      "statement": "import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from \"node:fs/promises\";",
-      "count": 1
-    },
-    {
-      "kind": "env",
-      "target": "process.env",
-      "statement": "process.env",
-      "count": 3
-    }
-  ],
   "packages/transformers-js-nodes/src/cache-scan.ts": [
     {
       "kind": "import",

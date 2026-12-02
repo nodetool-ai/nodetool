@@ -23,7 +23,6 @@ const LOCAL_PROVIDERS = new Set([
  */
 export const SKIP_RULES = [
   { id: "host-binary:blender", reason: "spawns Blender", match: prefix("nodetool.blender.") },
-  { id: "host-binary:manimgx", reason: "spawns ManimGX (Python)", match: prefix("nodetool.manimgx.") },
   { id: "host-binary:yt-dlp", reason: "spawns yt-dlp", match: prefix("lib.video.download.") },
   {
     id: "host-binary:stable-diffusion-cpp",

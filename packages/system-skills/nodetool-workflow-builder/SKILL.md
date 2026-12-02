@@ -25,7 +25,6 @@ when the result must be callable over the API. Otherwise route the request.
 | A layered image, mask or overlay | `nodetool-sketch` |
 | A 3D model or scene | `nodetool-3d-scene` |
 | A playable 2D or 3D game | `native-game` |
-| A math or explainer animation in Python | `manimgx` |
 | Document indexing, vector search, RAG | `nodetool-rag-indexing` |
 | Navigating, reading or filling in web pages | `nodetool-browser-agent` |
 | A reusable video template for batches | `video-workflow` |

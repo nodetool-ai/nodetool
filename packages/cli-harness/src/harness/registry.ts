@@ -485,23 +485,6 @@ export const HARNESSES: HarnessEntry[] = [
     }
   },
   {
-    id: "manimgx",
-    title: "ManimGX scene inspection and render (nodetool.manimgx.* nodes)",
-    command:
-      "npm run test:real --workspace=packages/manimgx-nodes",
-    kind: "execution",
-    capabilities: ["no-db"],
-    docs: "packages/manimgx-nodes/README.md",
-    selfcheck: {
-      // Renders and inspects real scenes through the nodes, with an image
-      // input. It needs manimgx installed (Python 3.13+, GPU or lavapipe),
-      // so the default gate skips it without --expensive.
-      command:
-        "npm run test:real --workspace=packages/manimgx-nodes",
-      cost: "expensive"
-    }
-  },
-  {
     id: "dsl-native-flow",
     title:
       "Native flow (call a node as a function, host backend + guest surface)",
@@ -2751,12 +2734,6 @@ export const SURFACES: SurfaceEntry[] = [
     paths: ["packages/deploy/"]
   },
   {
-    id: "manimgx",
-    title: "ManimGX scenes (runner, nodes, authoring skill)",
-    harnesses: ["manimgx"],
-    paths: ["packages/manimgx-nodes/"]
-  },
-  {
     id: "entities",
     title: "Entity library (ingredients, prompt injection, ui_entity_* tools)",
     harnesses: ["capability-suites"],
@@ -3102,7 +3079,6 @@ export const SURFACES: SurfaceEntry[] = [
       "packages/integration-nodes/",
       "packages/kie-nodes/",
       "packages/llm-nodes/",
-      "packages/manimgx-nodes/",
       "packages/minimax-nodes/",
       "packages/replicate-nodes/",
       "packages/reve-nodes/",

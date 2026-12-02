@@ -9,7 +9,7 @@ import { MissingPackError } from "./errors.js";
 import type { CatalogNode, CatalogPack } from "./types.js";
 
 // Standalone library callers retain the legacy base policy. Hosts constrain imports through their inventory.
-const BASE_DOMAINS = ["core", "text", "llm", "code", "data", "document", "image", "audio", "video", "integration", "automation", "game", "blender", "manimgx"];
+const BASE_DOMAINS = ["core", "text", "llm", "code", "data", "document", "image", "audio", "video", "integration", "automation", "game", "blender"];
 const registrarSchema = z.custom<(registry: NodeRegistry) => void>(isCallable);
 
 export class NotNodePackError extends Error {

@@ -1272,7 +1272,6 @@ export type RuntimePackageId =
   | "nodejs"
   | "yt-dlp"
   | "rust"
-  | "manimgx"
   | "sd-cpp"
   | "acestep"
   | "blender"

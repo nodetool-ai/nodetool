@@ -20,7 +20,7 @@ ColumnLayout {
     readonly property int gutterWidth: 32
     readonly property int textGap: 8
     readonly property string indentUnit: "  "
-    readonly property string commentPrefix: nodeType.startsWith("nodetool.manimgx.") || nodeType.indexOf("python") >= 0 ? "# " : "// "
+    readonly property string commentPrefix: nodeType.indexOf("python") >= 0 ? "# " : "// "
     readonly property real lineHeight: Math.max(1, editor.positionToRectangle(0).height)
     signal editCanceled()
     signal editStarted()

@@ -5,7 +5,6 @@ export const RUNTIME_LABELS: Record<string, string> = {
   python: "Python",
   nodejs: "Node.js",
   "yt-dlp": "yt-dlp",
-  manimgx: "ManimGX",
 };
 
 /** Maps required_runtimes values to RuntimePackageId values used by the Electron API. */
@@ -13,7 +12,6 @@ export const RUNTIME_TO_PACKAGE_ID: Record<string, string> = {
   python: "python",
   nodejs: "nodejs",
   "yt-dlp": "yt-dlp",
-  manimgx: "manimgx",
 };
 
 // Concurrent loads share one request. A forced refresh queues behind an

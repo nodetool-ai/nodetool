@@ -63,15 +63,13 @@ describe("host-aware missing runtime details", () => {
     expect(missingRuntimePackageDetails("Python worker", "python", {}, { NODETOOL_HOST: "docker" }).restart).toBe("Restart the container.");
   });
 
-  it("names runtime add for conda and uv packages on the CLI, and bring-your-own elsewhere", () => {
+  it("names runtime add for conda packages on the CLI, and bring-your-own elsewhere", () => {
     const details = missingRuntimePackageDetails("yt-dlp", "yt-dlp", {}, { NODETOOL_HOST: "cli" });
     expect(details.managed).toBe("nodetool runtime add yt-dlp");
     expect(missingRuntimePackageDetails("cargo", "rust", {}, { NODETOOL_HOST: "source" }).managed)
       .toBe("npm run dev:nodetool -- runtime add rust");
-    expect(missingRuntimePackageDetails("manimgx", "manimgx", {}, { NODETOOL_HOST: "npx" }).managed).toBeNull();
+    expect(missingRuntimePackageDetails("yt-dlp", "yt-dlp", {}, { NODETOOL_HOST: "npx" }).managed).toBeNull();
     expect(details.bringYourOwn).toBe("Or put yt-dlp on PATH (brew install yt-dlp, apt install yt-dlp).");
-    expect(missingRuntimePackageDetails("manimgx", "manimgx", {}, { NODETOOL_HOST: "cli" }).bringYourOwn)
-      .toBe("Or put manimgx on PATH (uv tool install manimgx).");
     expect(runtimePackageForBinary("yt-dlp")).toBe("yt-dlp");
     // libav runs in process: no runtime package installs ffmpeg any more.
     expect(runtimePackageForBinary("ffprobe")).toBeNull();

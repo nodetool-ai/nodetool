@@ -1,10 +1,10 @@
 {
  "counts": {
-  "parity": 318,
-  "mismatch": 11,
+  "parity": 313,
+  "mismatch": 9,
   "native-unsupported": 22,
   "reference-unavailable": 88,
-  "skipped": 32
+  "skipped": 29
  },
  "nodes": {
   "anthropic.text.WebSearch": {
@@ -1646,21 +1646,6 @@
    "status": "reference-unavailable",
    "package": "@nodetool-ai/core-nodes",
    "reason": "needs model: Graph validation failed with 1 issue(s):\n  - Property \"value\" requires a video_model to be selected — assign {type: \"video_model\", provider, id, name} (the field is `id`, not `model_id`). `find_model` answers this shape on its top-level `ref` — assign that verbatim. on node \"n\" (nodetoo..."
-  },
-  "nodetool.manimgx.GenerateScene": {
-   "status": "skipped",
-   "package": "@nodetool-ai/manimgx-nodes",
-   "reason": "skip rule host-binary:manimgx: spawns ManimGX (Python)"
-  },
-  "nodetool.manimgx.InspectScene": {
-   "status": "skipped",
-   "package": "@nodetool-ai/manimgx-nodes",
-   "reason": "skip rule host-binary:manimgx: spawns ManimGX (Python)"
-  },
-  "nodetool.manimgx.RenderScene": {
-   "status": "skipped",
-   "package": "@nodetool-ai/manimgx-nodes",
-   "reason": "skip rule host-binary:manimgx: spawns ManimGX (Python)"
   },
   "nodetool.model3d.Boolean3D": {
    "status": "mismatch",

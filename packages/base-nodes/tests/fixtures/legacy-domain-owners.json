@@ -473,11 +473,6 @@
     "nodetool.blender.PrepareForEngine",
     "nodetool.blender.ExportModel"
   ],
-  "manimgx": [
-    "nodetool.manimgx.RenderScene",
-    "nodetool.manimgx.InspectScene",
-    "nodetool.manimgx.GenerateScene"
-  ],
   "game": [
     "nodetool.game.LoadGameTemplate",
     "nodetool.game.SlotPrompt",
