@@ -62,6 +62,16 @@ if (typeof root === "string" && root.length > 0) {
         });
         return folder.id;
       },
+      async seedJob({ workflowId, status = "completed", name = "Contract job" }) {
+        const job = repo.put("jobs", {
+          workflow_id: workflowId,
+          job_type: "workflow",
+          project_id: "default",
+          status,
+          name
+        });
+        return job.id;
+      },
       cancel() {
         aborted = true;
       },
@@ -81,8 +91,8 @@ if (typeof root === "string" && root.length > 0) {
 
   const extraCases = [
     {
-      id: 18,
-      name: "18. db.entities round trip: create, get, list filters, update, delete",
+      id: 26,
+      name: "26. db.entities round trip: create, get, list filters, update, delete",
       async run(factory) {
         const fixture = await factory();
         try {
@@ -146,8 +156,8 @@ if (typeof root === "string" && root.length > 0) {
       }
     },
     {
-      id: 19,
-      name: "19. io.fetch rejects unsafe URLs with not_granted and aborted signals with cancelled",
+      id: 27,
+      name: "27. io.fetch rejects unsafe URLs with not_granted and aborted signals with cancelled",
       async run(factory) {
         const fixture = await factory();
         try {

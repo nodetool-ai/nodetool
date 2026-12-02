@@ -5,8 +5,11 @@
  * gets rendered, what audio is mixed, what the fallback does — is what's under
  * test; the media module is faked the same way as `timeline-nodes.test.ts`.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fsSync from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createLocalWorkspace } from "@nodetool-ai/runtime";
 import {
   concatCall,
   mediaCalls,
@@ -82,13 +85,25 @@ function audioClip(overrides: Record<string, unknown> = {}) {
 }
 
 let posted: Array<Record<string, unknown>> = [];
+const scratchDirs: string[] = [];
 
 function contextFor(seq: unknown) {
   const getTimelineSequence = vi.fn().mockResolvedValue(seq);
+  let scratch: ReturnType<typeof createLocalWorkspace> | null = null;
   return {
     host: {
       db: { timelineSequences: { get: getTimelineSequence } },
-      secrets: { setting: async (key: string) => process.env[key] ?? null }
+      secrets: { setting: async (key: string) => process.env[key] ?? null },
+      io: {
+        files: () => {
+          if (!scratch) {
+            const dir = fsSync.mkdtempSync(path.join(os.tmpdir(), "nodetool-test-scratch-"));
+            scratchDirs.push(dir);
+            scratch = createLocalWorkspace(dir);
+          }
+          return scratch;
+        }
+      }
     },
     getTimelineSequence,
     localPath: vi.fn(async () => null),
@@ -133,6 +148,12 @@ beforeEach(() => {
     skippedClips: [],
     fontsUnavailable: []
   });
+});
+
+afterEach(() => {
+  for (const dir of scratchDirs.splice(0)) {
+    fsSync.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe("RenderTimeline — composited path", () => {

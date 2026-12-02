@@ -1,5 +1,15 @@
 import { z } from "zod";
 import { assetResponse, listInput as assetListInput } from "./assets.js";
+import { jobResponse } from "./jobs.js";
+import {
+  createInput as createMessageInput,
+  messageResponse
+} from "./messages.js";
+import {
+  createProjectInput,
+  patchProjectInput,
+  projectResponse
+} from "./projects.js";
 import {
   createScriptInput,
   scriptDocument,
@@ -16,10 +26,19 @@ import {
   storyboardResponse
 } from "./storyboards.js";
 import {
+  createInput as createThreadInput,
+  threadResponse
+} from "./threads.js";
+import {
   createTimelineInput,
   timelineDocument,
   timelineSequenceResponse
 } from "./timeline.js";
+import {
+  graph as workflowGraph,
+  workflowBody,
+  workflowResponse
+} from "./workflows.js";
 
 // ── Assets ──────────────────────────────────────────────────────────────────
 
@@ -40,6 +59,12 @@ export const assetPut = z.object({
   path: z.string().nullable().optional()
 });
 export type AssetPut = z.input<typeof assetPut>;
+
+export const assetUpdateMeta = z.object({
+  contentType: z.string().min(1).optional(),
+  name: z.string().min(1).optional()
+});
+export type AssetUpdateMeta = z.input<typeof assetUpdateMeta>;
 
 export const assetQuery = assetListInput
   .pick({
@@ -311,3 +336,138 @@ export const entityQuery = z.object({
   limit: z.number().int().min(1).max(1000).optional()
 });
 export type EntityQuery = z.input<typeof entityQuery>;
+
+// ── Workflows ───────────────────────────────────────────────────────────────
+
+export const workflowRow = workflowResponse;
+export type WorkflowRow = z.infer<typeof workflowRow>;
+
+export const workflowCreate = workflowBody
+  .omit({ project_id: true })
+  .extend({
+    id: z.string().min(1).optional()
+  });
+export type WorkflowCreate = z.input<typeof workflowCreate>;
+
+export const workflowPatch = z
+  .object({
+    name: z.string().min(1).optional(),
+    tool_name: z.string().nullable().optional(),
+    package_name: z.string().nullable().optional(),
+    path: z.string().nullable().optional(),
+    tags: z.array(z.string()).nullable().optional(),
+    description: z.string().nullable().optional(),
+    thumbnail: z.string().nullable().optional(),
+    thumbnail_url: z.string().nullable().optional(),
+    access: z.string().optional(),
+    graph: workflowGraph.nullable().optional(),
+    settings: z.record(z.string(), z.unknown()).nullable().optional(),
+    run_mode: z.string().nullable().optional(),
+    workspace_id: z.string().nullable().optional(),
+    html_app: z.string().nullable().optional(),
+    app_doc: z.record(z.string(), z.unknown()).nullable().optional(),
+    baseUpdatedAt: z.string().optional()
+  })
+  .refine(
+    (value) =>
+      value.name !== undefined ||
+      value.tool_name !== undefined ||
+      value.package_name !== undefined ||
+      value.path !== undefined ||
+      value.tags !== undefined ||
+      value.description !== undefined ||
+      value.thumbnail !== undefined ||
+      value.thumbnail_url !== undefined ||
+      value.access !== undefined ||
+      value.graph !== undefined ||
+      value.settings !== undefined ||
+      value.run_mode !== undefined ||
+      value.workspace_id !== undefined ||
+      value.html_app !== undefined ||
+      value.app_doc !== undefined,
+    { message: "At least one field must be provided" }
+  );
+export type WorkflowPatch = z.input<typeof workflowPatch>;
+
+export const workflowQuery = z.object({
+  limit: z.number().int().min(1).max(1000).optional(),
+  run_mode: z.string().min(1).optional(),
+  tag: z.string().min(1).optional()
+});
+export type WorkflowQuery = z.input<typeof workflowQuery>;
+
+// ── Jobs ────────────────────────────────────────────────────────────────────
+
+export const jobRow = jobResponse;
+export type JobRow = z.infer<typeof jobRow>;
+
+export const jobQuery = z.object({
+  limit: z.number().int().min(1).max(500).optional(),
+  workflow_id: z.string().min(1).optional(),
+  status: z.string().min(1).optional(),
+  include_outputs: z.boolean().optional()
+});
+export type JobQuery = z.input<typeof jobQuery>;
+
+// ── Threads ─────────────────────────────────────────────────────────────────
+
+export const threadRow = threadResponse;
+export type ThreadRow = z.infer<typeof threadRow>;
+
+export const threadCreate = createThreadInput
+  .omit({ project_id: true })
+  .extend({
+    id: z.string().min(1).optional()
+  });
+export type ThreadCreate = z.input<typeof threadCreate>;
+
+export const threadPatch = z
+  .object({
+    title: z.string().min(1).optional()
+  })
+  .refine((value) => value.title !== undefined, {
+    message: "At least one field must be provided"
+  });
+export type ThreadPatch = z.input<typeof threadPatch>;
+
+export const threadQuery = z.object({
+  limit: z.number().int().min(1).max(500).optional(),
+  reverse: z.boolean().optional(),
+  workflow_id: z.string().min(1).optional()
+});
+export type ThreadQuery = z.input<typeof threadQuery>;
+
+// ── Messages ────────────────────────────────────────────────────────────────
+
+export const messageRow = messageResponse;
+export type MessageRow = z.infer<typeof messageRow>;
+
+export const messageCreate = createMessageInput.extend({
+  id: z.string().min(1).optional(),
+  thread_id: z.string().min(1)
+});
+export type MessageCreate = z.input<typeof messageCreate>;
+
+export const messageQuery = z.object({
+  thread_id: z.string().min(1),
+  limit: z.number().int().min(1).max(1000).optional(),
+  reverse: z.boolean().optional()
+});
+export type MessageQuery = z.input<typeof messageQuery>;
+
+// ── Projects ────────────────────────────────────────────────────────────────
+
+export const projectRow = projectResponse.omit({ folder: true });
+export type ProjectRow = z.infer<typeof projectRow>;
+
+export const projectCreate = createProjectInput.omit({ location: true });
+export type ProjectCreate = z.input<typeof projectCreate>;
+
+export const projectPatch = patchProjectInput;
+export type ProjectPatch = z.input<typeof projectPatch>;
+
+export const projectQuery = z.object({
+  limit: z.number().int().min(1).max(1000).optional(),
+  archived: z.boolean().optional()
+});
+export type ProjectQuery = z.input<typeof projectQuery>;

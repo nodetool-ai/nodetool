@@ -7,14 +7,6 @@
       "count": 1
     }
   ],
-  "packages/blender-nodes/src/bake.ts": [
-    {
-      "kind": "import",
-      "target": "node:fs/promises",
-      "statement": "import { mkdtemp, readFile, rm } from \"node:fs/promises\";",
-      "count": 1
-    }
-  ],
   "packages/blender-nodes/src/blender-binary.ts": [
     {
       "kind": "import",
@@ -40,7 +32,7 @@
       "kind": "env",
       "target": "process.env",
       "statement": "process.env",
-      "count": 3
+      "count": 1
     }
   ],
   "packages/blender-nodes/src/runner.ts": [
@@ -128,12 +120,6 @@
   "packages/video-nodes/src/nodes/lib-video-download.ts": [
     {
       "kind": "import",
-      "target": "node:fs",
-      "statement": "import { promises as fs } from \"node:fs\";",
-      "count": 1
-    },
-    {
-      "kind": "import",
       "target": "node:child_process",
       "statement": "import { spawn } from \"node:child_process\";",
       "count": 1
@@ -149,31 +135,9 @@
   ],
   "packages/video-nodes/src/nodes/model3d/render3d-headless.ts": [
     {
-      "kind": "import",
-      "target": "node:fs/promises",
-      "statement": "import { readFile } from \"node:fs/promises\";",
-      "count": 1
-    },
-    {
       "kind": "env",
       "target": "process.env",
       "statement": "process.env",
-      "count": 1
-    }
-  ],
-  "packages/video-nodes/src/nodes/timeline.ts": [
-    {
-      "kind": "import",
-      "target": "node:fs",
-      "statement": "import { promises as fs } from \"node:fs\";",
-      "count": 1
-    }
-  ],
-  "packages/video-nodes/src/nodes/timeline/assetFiles.ts": [
-    {
-      "kind": "import",
-      "target": "node:fs/promises",
-      "statement": "import fs from \"node:fs/promises\";",
       "count": 1
     }
   ],
@@ -188,12 +152,6 @@
       "kind": "import",
       "target": "node:fs/promises",
       "statement": "import { open, rename, stat, type FileHandle } from \"node:fs/promises\";",
-      "count": 1
-    },
-    {
-      "kind": "env",
-      "target": "process.env",
-      "statement": "process.env",
       "count": 1
     }
   ],
@@ -218,20 +176,6 @@
       "kind": "import",
       "target": "node:fs/promises",
       "statement": "import { open, readFile } from \"node:fs/promises\";",
-      "count": 1
-    }
-  ],
-  "packages/video-nodes/src/nodes/timeline/renderPage.ts": [
-    {
-      "kind": "import",
-      "target": "node:fs",
-      "statement": "import { existsSync } from \"node:fs\";",
-      "count": 1
-    },
-    {
-      "kind": "import",
-      "target": "node:fs/promises",
-      "statement": "import { readFile } from \"node:fs/promises\";",
       "count": 1
     }
   ],

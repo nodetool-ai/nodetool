@@ -7,7 +7,24 @@ import type { Entity, EntityKind, EntitySource } from "@nodetool-ai/protocol";
 import type {
   AssetQuery,
   AssetRow,
-  SettingRow
+  JobQuery,
+  JobRow,
+  MessageCreate,
+  MessageQuery,
+  MessageRow,
+  ProjectCreate,
+  ProjectPatch,
+  ProjectQuery,
+  ProjectRow,
+  SettingRow,
+  ThreadCreate,
+  ThreadPatch,
+  ThreadQuery,
+  ThreadRow,
+  WorkflowCreate,
+  WorkflowPatch,
+  WorkflowQuery,
+  WorkflowRow
 } from "@nodetool-ai/protocol/api-schemas/host.js";
 
 export interface MessageCreateRequestLike {
@@ -373,6 +390,109 @@ export interface ProcessingContextModelInterfaces {
   }) => Promise<Entity | null>;
   /** Untag an owned entity asset by id. Returns false when missing, foreign, or untagged. */
   deleteEntity?: (args: { userId: string; id: string }) => Promise<boolean>;
+  /** Load one owned workflow row. */
+  getWorkflow?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<WorkflowRow | null>;
+  /** List owned workflow rows with optional filters and cursor paging. */
+  listWorkflows?: (args: {
+    userId: string;
+    projectId?: string | null;
+    query?: WorkflowQuery;
+    cursor?: string | null;
+  }) => Promise<{ rows: WorkflowRow[]; next: string | null }>;
+  /** Create a workflow owned by the caller. */
+  createWorkflow?: (args: {
+    userId: string;
+    projectId?: string | null;
+    input: WorkflowCreate;
+  }) => Promise<WorkflowRow>;
+  /** Update an owned workflow with optional CAS check. */
+  updateWorkflow?: (args: {
+    userId: string;
+    id: string;
+    patch: WorkflowPatch;
+  }) => Promise<WorkflowRow | null>;
+  /** Delete an owned workflow. Returns false when missing or foreign. */
+  deleteWorkflow?: (args: { userId: string; id: string }) => Promise<boolean>;
+  /** Load one owned job row (read-only Host view). */
+  getHostJob?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<JobRow | null>;
+  /** List owned job rows with optional filters and cursor paging. */
+  listJobs?: (args: {
+    userId: string;
+    projectId?: string | null;
+    query?: JobQuery;
+    cursor?: string | null;
+  }) => Promise<{ rows: JobRow[]; next: string | null }>;
+  /** Load one owned thread row. */
+  getThread?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<ThreadRow | null>;
+  /** List owned thread rows with optional filters and cursor paging. */
+  listThreads?: (args: {
+    userId: string;
+    projectId?: string | null;
+    query?: ThreadQuery;
+    cursor?: string | null;
+  }) => Promise<{ rows: ThreadRow[]; next: string | null }>;
+  /** Create a thread owned by the caller. */
+  createThread?: (args: {
+    userId: string;
+    projectId?: string | null;
+    input: ThreadCreate;
+  }) => Promise<ThreadRow>;
+  /** Update an owned thread. */
+  updateThread?: (args: {
+    userId: string;
+    id: string;
+    patch: ThreadPatch;
+  }) => Promise<ThreadRow | null>;
+  /** Delete an owned thread and its messages. Returns false when missing or foreign. */
+  deleteThread?: (args: { userId: string; id: string }) => Promise<boolean>;
+  /** Load one owned message row. */
+  getMessage?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<MessageRow | null>;
+  /** List owned message rows in a thread with cursor paging. */
+  listMessages?: (args: {
+    userId: string;
+    query: MessageQuery;
+    cursor?: string | null;
+  }) => Promise<{ rows: MessageRow[]; next: string | null }>;
+  /** Append a message to an owned thread (Host view). */
+  createHostMessage?: (args: {
+    userId: string;
+    input: MessageCreate;
+  }) => Promise<MessageRow>;
+  /** Load one owned project row. */
+  getProject?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<ProjectRow | null>;
+  /** List owned project rows with optional filters. */
+  listProjects?: (args: {
+    userId: string;
+    query?: ProjectQuery;
+  }) => Promise<ProjectRow[]>;
+  /** Create a project owned by the caller. */
+  createProject?: (args: {
+    userId: string;
+    input: ProjectCreate;
+  }) => Promise<ProjectRow>;
+  /** Update an owned project. */
+  updateProject?: (args: {
+    userId: string;
+    id: string;
+    patch: ProjectPatch;
+  }) => Promise<ProjectRow | null>;
+  /** Delete an owned project. Returns false when missing, foreign, or Personal. */
+  deleteProject?: (args: { userId: string; id: string }) => Promise<boolean>;
 }
 
 /** The arguments {@link ProcessingContextModelInterfaces.upsertEntity} takes. */

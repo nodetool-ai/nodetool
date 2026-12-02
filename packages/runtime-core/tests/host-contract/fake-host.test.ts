@@ -11,12 +11,29 @@ const FAKE_FETCH_URL = "https://host-contract.example/ping";
 async function createFakeFixture(): Promise<HostContractFixture> {
   const controller = new AbortController();
   const settings: Record<string, string> = {};
+  const seededJobId = "00000000000000000000000000000099";
   const host = createFakeHost({
     userId: "user-1",
     projectId: "default",
     signal: controller.signal,
     settings,
     deniedRoots: ["project"],
+    initialJobs: [
+      {
+        id: seededJobId,
+        user_id: "user-1",
+        project_id: "default",
+        job_type: "workflow",
+        status: "completed",
+        name: "Contract job",
+        workflow_id: "wf-contract-jobs",
+        started_at: "2026-01-01T00:00:00.000Z",
+        finished_at: "2026-01-01T00:00:05.000Z",
+        error: null,
+        cost: 0.01,
+        outputs: { result: "ok" }
+      }
+    ],
     fetchHandler: async (url) => {
       if (url === FAKE_FETCH_URL) {
         return new Response("pong-ok", { status: 200 });
@@ -39,6 +56,9 @@ async function createFakeFixture(): Promise<HostContractFixture> {
         contentType: "folder"
       });
       return folder.id;
+    },
+    async seedJob() {
+      return seededJobId;
     },
     cancel() {
       controller.abort();
@@ -109,6 +129,57 @@ describe("Host contract suite — fake", () => {
       expect(caught.code).toBe("not_granted");
       expect(caught.backend).toBe("fake");
       expect(caught.message).toContain("fake");
+    }
+  });
+
+  it("io.exec executes an allowed program and rejects unallowed programs on fake", async () => {
+    const host = createFakeHost({
+      userId: "user-1",
+      allowedPrograms: ["render-tool"],
+      execHandler: async (program, args, opts) => {
+        const inputBytes = opts.files?.["input.txt"] ?? new Uint8Array(0);
+        const text = new TextDecoder().decode(inputBytes);
+        return {
+          exitCode: 0,
+          stdout: `${program}:${args.join(",")}:${text}`,
+          stderr: "",
+          outputs: {
+            "out/result.txt": new TextEncoder().encode(text.toUpperCase())
+          }
+        };
+      }
+    });
+
+    const res = await host.io.exec("render-tool", ["--fast"], {
+      files: { "input.txt": new TextEncoder().encode("hello") },
+      outputPaths: ["out/result.txt"]
+    });
+    expect(res.exitCode).toBe(0);
+    expect(res.stdout).toBe("render-tool:--fast:hello");
+    expect(res.stderr).toBe("");
+    expect(new TextDecoder().decode(res.outputs["out/result.txt"])).toBe("HELLO");
+
+    let deniedErr: unknown = null;
+    try {
+      await host.io.exec("other-tool", []);
+    } catch (err) {
+      deniedErr = err;
+    }
+    expect(isHostError(deniedErr)).toBe(true);
+    if (isHostError(deniedErr)) {
+      expect(deniedErr.code).toBe("not_granted");
+      expect(deniedErr.backend).toBe("fake");
+    }
+
+    let badPathErr: unknown = null;
+    try {
+      await host.io.exec("../escape", []);
+    } catch (err) {
+      badPathErr = err;
+    }
+    expect(isHostError(badPathErr)).toBe(true);
+    if (isHostError(badPathErr)) {
+      expect(badPathErr.code).toBe("invalid");
     }
   });
 });

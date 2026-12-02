@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   Asset,
   initTestDb,
+  Job,
   ModelObserver,
   Setting
 } from "@nodetool-ai/models";
@@ -82,6 +83,29 @@ async function createServerContextFixture(): Promise<HostContractFixture> {
         timeline_id: asset.timeline_id ?? null,
         project_id: asset.project_id ?? "default"
       };
+    },
+    updateAssetBytes: async ({
+      userId,
+      assetId,
+      content,
+      contentType,
+      name
+    }) => {
+      const asset = await Asset.find(userId, assetId);
+      if (!asset) return null;
+      if (contentType !== undefined) asset.content_type = contentType;
+      if (name !== undefined) asset.name = name;
+      asset.size = content.byteLength;
+      await asset.save();
+      const key = `${userId}/${getAssetFileName(asset.id, asset.content_type)}`;
+      await assetStorage.store(key, content, asset.content_type);
+      return {
+        id: asset.id,
+        content_type: asset.content_type,
+        name: asset.name,
+        metadata: asset.metadata ?? null,
+        workspace_path: asset.workspace_path ?? null
+      };
     }
   };
 
@@ -117,6 +141,17 @@ async function createServerContextFixture(): Promise<HostContractFixture> {
         project_id: "default"
       });
       return folder.id;
+    },
+    async seedJob({ workflowId, status, name }) {
+      const job = await Job.create<Job>({
+        user_id: USER_ID,
+        workflow_id: workflowId,
+        project_id: "default",
+        job_type: "workflow",
+        status: status ?? "completed",
+        name: name ?? "Seeded job"
+      });
+      return job.id;
     },
     cancel() {
       controller.abort();
@@ -219,6 +254,50 @@ describe("Host contract suite — server-context", () => {
       expect(await authedRes.text()).toBe("pong-ok:Bearer sk-test-host-token");
     } finally {
       await fixture.cleanup?.();
+    }
+  });
+
+  it("io.exec enforces explicit allowlist and stages files/outputs via runHostBinary", async () => {
+    const context = new ProcessingContext({
+      jobId: "exec-job",
+      userId: USER_ID,
+      projectId: "default",
+      workspace: null,
+      inheritHostDefaults: false,
+      hostExecAllowlist: { "node-runner": process.execPath }
+    });
+    try {
+      let deniedErr: unknown = null;
+      try {
+        await context.host.io.exec("disallowed-bin", []);
+      } catch (err) {
+        deniedErr = err;
+      }
+      expect(isHostError(deniedErr)).toBe(true);
+      if (isHostError(deniedErr)) {
+        expect(deniedErr.code).toBe("not_granted");
+        expect(deniedErr.backend).toBe("server-context");
+      }
+
+      const script = [
+        "const fs = require('node:fs');",
+        "const txt = fs.readFileSync('in.txt', 'utf8');",
+        "fs.mkdirSync('out', { recursive: true });",
+        "fs.writeFileSync('out/upper.txt', txt.toUpperCase());",
+        "process.stdout.write('ok:' + txt);"
+      ].join(" ");
+      const res = await context.host.io.exec("node-runner", ["-e", script], {
+        files: { "in.txt": new TextEncoder().encode("nodetool") },
+        outputPaths: ["out/upper.txt"],
+        timeoutMs: 10_000
+      });
+      expect(res.exitCode).toBe(0);
+      expect(res.stdout).toBe("ok:nodetool");
+      expect(new TextDecoder().decode(res.outputs["out/upper.txt"])).toBe(
+        "NODETOOL"
+      );
+    } finally {
+      await context.cleanupHostScratch();
     }
   });
 });

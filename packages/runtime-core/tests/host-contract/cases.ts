@@ -4,6 +4,7 @@ import {
   emptyHostStoryboardDocument,
   emptyHostTimelineDocument,
   isHostError,
+  type CollectionChange,
   type Host,
   type HostBackend,
   type HostError,
@@ -18,6 +19,12 @@ export interface HostContractFixture {
   seedSetting(key: string, value: string): Promise<void>;
   /** Create a folder asset in the backend's store and return its id. */
   createFolder(name: string): Promise<string>;
+  /** Optionally seed a job row for `db.jobs` verification and return its id. */
+  seedJob?(args: {
+    workflowId: string;
+    status?: string;
+    name?: string;
+  }): Promise<string>;
   /** Abort the run's signal so subsequent Host calls fail with `cancelled`. */
   cancel(): void;
   /** Invoke an unserved namespace or root on this backend (must fail with `not_granted`). */
@@ -733,6 +740,410 @@ export const HOST_CONTRACT_CASES: readonly HostContractCase[] = [
           );
         }
       );
+    }
+  },
+  {
+    id: 18,
+    name: "18. storage.assets.update replaces bytes and storage.assets.url returns a viewer URL",
+    async run(factory) {
+      await withFixture(factory, async ({ host }) => {
+        const v1 = new Uint8Array([1, 2, 3, 4]);
+        const created = await host.storage.assets.put(v1, {
+          name: "draft.txt",
+          contentType: "text/plain"
+        });
+
+        const url = await host.storage.assets.url(created.id);
+        assert(
+          typeof url === "string" && url.length > 0,
+          "storage.assets.url returns non-empty URL for existing asset"
+        );
+        const missingUrl = await host.storage.assets.url(
+          "ffffffffffffffffffffffffffffffff"
+        );
+        assertEqual(missingUrl, null, "storage.assets.url returns null when missing");
+
+        const v2 = new Uint8Array([10, 20, 30, 40, 50]);
+        const updated = await host.storage.assets.update(created.id, v2, {
+          name: "final.txt",
+          contentType: "text/plain"
+        });
+        assert(updated !== null, "storage.assets.update returns updated row");
+        assertEqual(updated!.id, created.id, "updated asset keeps id");
+        assertEqual(updated!.name, "final.txt", "updated asset name");
+        assertEqual(updated!.size, v2.byteLength, "updated asset size");
+        assertPlainJson(updated, "updated asset row");
+
+        const readBack = await host.storage.assets.read(created.id);
+        assert(readBack !== null, "read after update returns bytes");
+        assertEqual(readBack!.byteLength, v2.byteLength, "readBack byteLength");
+        for (let i = 0; i < v2.byteLength; i++) {
+          assertEqual(readBack![i], v2[i], `readBack[${i}]`);
+        }
+
+        const missingUpdate = await host.storage.assets.update(
+          "ffffffffffffffffffffffffffffffff",
+          v2
+        );
+        assertEqual(
+          missingUpdate,
+          null,
+          "storage.assets.update returns null for missing id"
+        );
+      });
+    }
+  },
+  {
+    id: 19,
+    name: "19. storage.temp and storage.cache round trip, delete, and respect ttlMs",
+    async run(factory) {
+      await withFixture(factory, async ({ host, expectedBackend }) => {
+        if (expectedBackend === "server-client") {
+          await expectHostError(
+            () => host.storage.temp.put("tmp/a.bin", new Uint8Array([1])),
+            "not_granted",
+            expectedBackend,
+            "storage.temp on server-client"
+          );
+          await expectHostError(
+            () => host.storage.cache.get("k1"),
+            "not_granted",
+            expectedBackend,
+            "storage.cache on server-client"
+          );
+          return;
+        }
+
+        const payload = new Uint8Array([11, 22, 33, 44]);
+        const uri = await host.storage.temp.put(
+          "scratch/blob.bin",
+          payload,
+          "application/octet-stream"
+        );
+        assert(uri.length > 0, "storage.temp.put returns non-empty URI");
+
+        const byUri = await host.storage.temp.read(uri);
+        assert(byUri !== null, "storage.temp.read by URI returns bytes");
+        assertEqual(byUri!.byteLength, payload.byteLength, "temp read length");
+        for (let i = 0; i < payload.byteLength; i++) {
+          assertEqual(byUri![i], payload[i], `temp byte[${i}]`);
+        }
+
+        const byKey = await host.storage.temp.read("scratch/blob.bin");
+        assert(byKey !== null, "storage.temp.read by key returns bytes");
+
+        assertEqual(
+          await host.storage.temp.delete(uri),
+          true,
+          "storage.temp.delete returns true first time"
+        );
+        assertEqual(
+          await host.storage.temp.delete(uri),
+          false,
+          "storage.temp.delete returns false second time"
+        );
+        assertEqual(
+          await host.storage.temp.read(uri),
+          null,
+          "storage.temp.read returns null after delete"
+        );
+
+        await host.storage.cache.set("answer", { value: 42, ok: true });
+        const cached = await host.storage.cache.get<{ value: number; ok: boolean }>(
+          "answer"
+        );
+        assertDeepJsonEqual(
+          cached,
+          { value: 42, ok: true },
+          "storage.cache round trip"
+        );
+        assertEqual(
+          await host.storage.cache.delete("answer"),
+          true,
+          "storage.cache.delete returns true"
+        );
+        assertEqual(
+          await host.storage.cache.delete("answer"),
+          false,
+          "storage.cache.delete returns false when absent"
+        );
+        assertEqual(
+          await host.storage.cache.get("answer"),
+          null,
+          "storage.cache.get returns null after delete"
+        );
+
+        await host.storage.cache.set("ephemeral", "bye", 25);
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        assertEqual(
+          await host.storage.cache.get("ephemeral"),
+          null,
+          "storage.cache expires after ttlMs"
+        );
+      });
+    }
+  },
+  {
+    id: 20,
+    name: "20. db.workflows round trip with CAS conflict and delete",
+    async run(factory) {
+      await withFixture(factory, async ({ host, expectedBackend }) => {
+        const created = await host.db.workflows.create({
+          name: "Daily report",
+          description: "Generates daily summary",
+          tags: ["report"],
+          graph: { nodes: [], edges: [] }
+        });
+        assert(created.id.length > 0, "created workflow has id");
+        assertEqual(created.name, "Daily report", "created workflow name");
+        assertPlainJson(created, "workflow row");
+
+        const fetched = await host.db.workflows.get(created.id);
+        assert(fetched !== null, "db.workflows.get returns created workflow");
+        assertEqual(fetched!.id, created.id, "fetched workflow id");
+
+        const listed = await host.db.workflows.list({ tag: "report" });
+        assert(
+          listed.rows.some((row) => row.id === created.id),
+          "db.workflows.list contains created workflow"
+        );
+
+        const updated = await host.db.workflows.update(created.id, {
+          name: "Daily report v2",
+          description: "Updated summary",
+          baseUpdatedAt: created.updated_at ?? undefined
+        });
+        assertEqual(updated.name, "Daily report v2", "updated workflow name");
+        assert(
+          updated.updated_at !== created.updated_at,
+          "workflow updated_at advances on update"
+        );
+
+        if (created.updated_at) {
+          await expectHostError(
+            () =>
+              host.db.workflows.update(created.id, {
+                name: "Stale workflow write",
+                baseUpdatedAt: created.updated_at ?? undefined
+              }),
+            "conflict",
+            expectedBackend,
+            "stale workflow baseUpdatedAt"
+          );
+        }
+
+        await host.db.workflows.delete(created.id);
+        assertEqual(
+          await host.db.workflows.get(created.id),
+          null,
+          "db.workflows.get after delete returns null"
+        );
+      });
+    }
+  },
+  {
+    id: 21,
+    name: "21. db.projects round trip: create, get, list, update, delete",
+    async run(factory) {
+      await withFixture(factory, async ({ host }) => {
+        const created = await host.db.projects.create({
+          name: "Launch campaign",
+          kind: "spot"
+        });
+        assert(created.id.length > 0, "created project has id");
+        assertEqual(created.name, "Launch campaign", "created project name");
+        assertEqual(created.kind, "spot", "created project kind");
+        assertPlainJson(created, "project row");
+
+        const fetched = await host.db.projects.get(created.id);
+        assert(fetched !== null, "db.projects.get returns created project");
+        assertEqual(fetched!.id, created.id, "fetched project id");
+
+        const listed = await host.db.projects.list();
+        assert(
+          listed.rows.some((row) => row.id === created.id),
+          "db.projects.list contains created project"
+        );
+
+        const updated = await host.db.projects.update(created.id, {
+          name: "Launch campaign v2",
+          kind: "trailer"
+        });
+        assertEqual(updated.name, "Launch campaign v2", "updated project name");
+        assertEqual(updated.kind, "trailer", "updated project kind");
+
+        await host.db.projects.delete(created.id);
+        assertEqual(
+          await host.db.projects.get(created.id),
+          null,
+          "db.projects.get after delete returns null"
+        );
+      });
+    }
+  },
+  {
+    id: 22,
+    name: "22. db.threads and db.messages round trip: create, get, list, update, delete",
+    async run(factory) {
+      await withFixture(factory, async ({ host }) => {
+        const thread = await host.db.threads.create({
+          title: "Design chat",
+          kind: "chat"
+        });
+        assert(thread.id.length > 0, "created thread has id");
+        assertEqual(thread.title, "Design chat", "created thread title");
+        assertPlainJson(thread, "thread row");
+
+        const fetchedThread = await host.db.threads.get(thread.id);
+        assert(fetchedThread !== null, "db.threads.get returns thread");
+
+        const listedThreads = await host.db.threads.list();
+        assert(
+          listedThreads.rows.some((row) => row.id === thread.id),
+          "db.threads.list contains created thread"
+        );
+
+        const updatedThread = await host.db.threads.update(thread.id, {
+          title: "Design chat v2"
+        });
+        assertEqual(
+          updatedThread.title,
+          "Design chat v2",
+          "updated thread title"
+        );
+
+        const msg = await host.db.messages.create({
+          thread_id: thread.id,
+          role: "user",
+          content: "Hello host interface"
+        });
+        assert(msg.id.length > 0, "created message has id");
+        assertEqual(msg.thread_id, thread.id, "message thread_id");
+        assertEqual(msg.role, "user", "message role");
+        assertEqual(msg.content, "Hello host interface", "message content");
+        assertPlainJson(msg, "message row");
+
+        const fetchedMsg = await host.db.messages.get(msg.id);
+        assert(fetchedMsg !== null, "db.messages.get returns message");
+        assertEqual(fetchedMsg!.id, msg.id, "fetched message id");
+
+        const listedMsgs = await host.db.messages.list({ thread_id: thread.id });
+        assert(
+          listedMsgs.rows.some((row) => row.id === msg.id),
+          "db.messages.list contains created message"
+        );
+
+        await host.db.threads.delete(thread.id);
+        assertEqual(
+          await host.db.threads.get(thread.id),
+          null,
+          "db.threads.get after delete returns null"
+        );
+      });
+    }
+  },
+  {
+    id: 23,
+    name: "23. db.jobs read-only get and list",
+    async run(factory) {
+      await withFixture(factory, async ({ host, seedJob }) => {
+        const missing = await host.db.jobs.get(
+          "ffffffffffffffffffffffffffffffff"
+        );
+        assertEqual(missing, null, "db.jobs.get returns null for missing id");
+
+        if (!seedJob) {
+          const page = await host.db.jobs.list();
+          assert(Array.isArray(page.rows), "db.jobs.list returns rows array");
+          return;
+        }
+
+        const jobId = await seedJob({
+          workflowId: "wf-contract-jobs",
+          status: "completed",
+          name: "Contract job"
+        });
+        const fetched = await host.db.jobs.get(jobId);
+        assert(fetched !== null, "db.jobs.get returns seeded job");
+        assertEqual(fetched!.id, jobId, "fetched job id");
+        assertEqual(fetched!.workflow_id, "wf-contract-jobs", "job workflow_id");
+        assertEqual(fetched!.status, "completed", "job status");
+        assertPlainJson(fetched, "job row");
+
+        const listed = await host.db.jobs.list({
+          workflow_id: "wf-contract-jobs",
+          status: "completed"
+        });
+        assert(
+          listed.rows.some((row) => row.id === jobId),
+          "db.jobs.list contains seeded job"
+        );
+      });
+    }
+  },
+  {
+    id: 24,
+    name: "24. db.storyboards.watch receives created, updated, deleted live and stops cleanly on abort",
+    async run(factory) {
+      await withFixture(factory, async ({ host, expectedBackend }) => {
+        if (expectedBackend === "server-client") {
+          return;
+        }
+        const watchAbort = new AbortController();
+        const received: CollectionChange<StoryboardRow>[] = [];
+        const loopDone = (async () => {
+          for await (const change of host.db.storyboards.watch(undefined, {
+            signal: watchAbort.signal
+          })) {
+            received.push(change);
+          }
+        })();
+
+        const created = await host.db.storyboards.create({
+          name: "Watched board",
+          document: sampleDocument({ brief: "v1" })
+        });
+        const updated = await host.db.storyboards.update(created.id, {
+          name: "Watched board v2",
+          baseUpdatedAt: created.updatedAt
+        });
+        await host.db.storyboards.delete(created.id);
+
+        watchAbort.abort();
+        await loopDone;
+
+        assertEqual(received.length, 3, "watch received 3 events");
+        assertEqual(received[0]?.kind, "created", "event 0 kind");
+        assertEqual(received[0]?.id, created.id, "event 0 id");
+        assertEqual(received[0]?.row?.name, "Watched board", "event 0 row name");
+        assertEqual(received[1]?.kind, "updated", "event 1 kind");
+        assertEqual(received[1]?.id, updated.id, "event 1 id");
+        assertEqual(
+          received[1]?.row?.name,
+          "Watched board v2",
+          "event 1 row name"
+        );
+        assertEqual(received[2]?.kind, "deleted", "event 2 kind");
+        assertEqual(received[2]?.id, created.id, "event 2 id");
+      });
+    }
+  },
+  {
+    id: 25,
+    name: "25. io.exec throws not_granted for unallowed programs",
+    async run(factory) {
+      await withFixture(factory, async ({ host, expectedBackend }) => {
+        const err = await expectHostError(
+          () => host.io.exec("unallowed-program", ["--version"]),
+          "not_granted",
+          expectedBackend,
+          "io.exec unallowed program"
+        );
+        assert(
+          err.message.includes(expectedBackend),
+          `not_granted message names backend "${expectedBackend}", got "${err.message}"`
+        );
+      });
     }
   }
 ];

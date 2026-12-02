@@ -9,8 +9,11 @@
  * would depend on whether the host happens to have a GPU. The composited path
  * is covered by `timeline-composite.test.ts`.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createContextHost } from "@nodetool-ai/runtime";
+import fsSync from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { createContextHost, createLocalWorkspace } from "@nodetool-ai/runtime";
 import {
   concatCall,
   fakeProbe,
@@ -108,17 +111,27 @@ function baseSequence() {
   };
 }
 
+const scratchDirs: string[] = [];
+
 function stubContext(seq: ReturnType<typeof baseSequence> | null) {
   const getTimelineSequence = vi.fn(async () => seq);
   const createTimelineSequence = vi.fn(async (s: { id: string }) => s);
   const updateTimelineSequence = vi.fn(async (_id: string, s: { id: string }) => s);
+  let scratch: ReturnType<typeof createLocalWorkspace> | null = null;
   const host = createContextHost({
     backend: "fake",
     getSignal: () => undefined,
     getUserId: () => "test-user",
     getProjectId: () => "default",
     getProjectWorkspace: () => null,
-    getScratchWorkspace: () => null,
+    getScratchWorkspace: () => {
+      if (!scratch) {
+        const dir = fsSync.mkdtempSync(path.join(os.tmpdir(), "nodetool-test-scratch-"));
+        scratchDirs.push(dir);
+        scratch = createLocalWorkspace(dir);
+      }
+      return scratch;
+    },
     getSetting: async (key) => process.env[key] ?? null,
     getTimelineSequence: async () =>
       getTimelineSequence() as Promise<{ id: string } | null>,
@@ -147,6 +160,12 @@ beforeEach(() => {
   fakeProbe.durationSec = 10.5;
   // The fallback logs what the rough cut drops; not the subject of these tests.
   vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  for (const dir of scratchDirs.splice(0)) {
+    fsSync.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe("RenderTimelineNode", () => {

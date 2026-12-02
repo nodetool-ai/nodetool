@@ -14,8 +14,10 @@ import {
   HostError,
   assetPut,
   assetQuery,
+  assetUpdateMeta,
   assertHostNotCancelled,
   combineHostSignals,
+  createHostChangeEmitter,
   emptyHostImageDocumentData,
   emptyHostScriptDocument,
   emptyHostStoryboardDocument,
@@ -27,19 +29,31 @@ import {
   imageDocumentPatch,
   imageDocumentQuery,
   isHostError,
+  jobQuery,
+  messageCreate,
+  messageQuery,
   normalizeHostAssetRow,
   normalizeHostEntityRow,
   normalizeHostImageDocumentRow,
+  normalizeHostJobRow,
+  normalizeHostMessageRow,
+  normalizeHostProjectRow,
   normalizeHostScriptRow,
   normalizeHostSettingRow,
   normalizeHostStoryboardRow,
+  normalizeHostThreadRow,
   normalizeHostTimelineSequenceRow,
+  normalizeHostWorkflowRow,
   notGrantedError,
   paginateHostRows,
   parseHostFetchAuth,
   parseHostFetchUrl,
   parseHostId,
+  parseHostProgramName,
   parseHostSchema,
+  projectCreate,
+  projectPatch,
+  projectQuery,
   runHostOp,
   scriptCreate,
   scriptPatch,
@@ -48,26 +62,48 @@ import {
   storyboardCreate,
   storyboardPatch,
   storyboardQuery,
+  threadCreate,
+  threadPatch,
+  threadQuery,
   timelineClipsDurationMs,
   timelineSequenceCreate,
   timelineSequencePatch,
   timelineSequenceQuery,
+  toPlainJson,
+  validateHostExecOptions,
+  workflowCreate,
+  workflowPatch,
+  workflowQuery,
   type AssetPut,
   type AssetQuery,
   type AssetRow,
+  type AssetUpdateMeta,
+  type CollectionChange,
   type EntityCreate,
   type EntityPatch,
   type EntityQuery,
   type EntityRow,
   type Host,
   type HostBackend,
+  type HostExecOptions,
+  type HostExecResult,
   type HostFetchInit,
   type HostFileRoot,
+  type HostWatchOptions,
   type ImageDocumentCreate,
   type ImageDocumentPatch,
   type ImageDocumentQuery,
   type ImageDocumentRow,
+  type JobQuery,
+  type JobRow,
+  type MessageCreate,
+  type MessageQuery,
+  type MessageRow,
   type Page,
+  type ProjectCreate,
+  type ProjectPatch,
+  type ProjectQuery,
+  type ProjectRow,
   type ScriptCreate,
   type ScriptPatch,
   type ScriptQuery,
@@ -78,10 +114,18 @@ import {
   type StoryboardPatch,
   type StoryboardQuery,
   type StoryboardRow,
+  type ThreadCreate,
+  type ThreadPatch,
+  type ThreadQuery,
+  type ThreadRow,
   type TimelineSequenceCreate,
   type TimelineSequencePatch,
   type TimelineSequenceQuery,
-  type TimelineSequenceRow
+  type TimelineSequenceRow,
+  type WorkflowCreate,
+  type WorkflowPatch,
+  type WorkflowQuery,
+  type WorkflowRow
 } from "./host.js";
 
 /** Raw storyboard record shape returned by legacy model interfaces. */
@@ -170,6 +214,11 @@ export interface ContextHostAdapter {
   readonly getProjectWorkspace: () => Workspace | null;
   readonly getScratchWorkspace: () => Workspace | null;
   readonly fetch?: (url: string, init: HostFetchInit) => Promise<Response>;
+  readonly exec?: (
+    program: string,
+    args: readonly string[],
+    options: HostExecOptions
+  ) => Promise<HostExecResult>;
   readonly getSecret?: (key: string) => Promise<string | null>;
   readonly getSetting?: (key: string) => Promise<string | null>;
   readonly listSettings?: (keys?: string[]) => Promise<SettingRow[]>;
@@ -182,7 +231,27 @@ export interface ContextHostAdapter {
     bytes: Uint8Array,
     meta: AssetPut
   ) => Promise<RawAssetRecord>;
+  readonly updateAssetBytes?: (
+    id: string,
+    bytes: Uint8Array,
+    meta?: AssetUpdateMeta
+  ) => Promise<RawAssetRecord | null>;
+  readonly getAssetUrl?: (id: string) => Promise<string | null>;
   readonly resolveAssetBytes?: (id: string) => Promise<Uint8Array | null>;
+  readonly putTempBytes?: (
+    key: string,
+    bytes: Uint8Array,
+    contentType?: string
+  ) => Promise<string>;
+  readonly readTempBytes?: (keyOrUri: string) => Promise<Uint8Array | null>;
+  readonly deleteTempBytes?: (keyOrUri: string) => Promise<boolean>;
+  readonly cacheGet?: <T>(key: string) => Promise<T | null>;
+  readonly cacheSet?: <T>(
+    key: string,
+    value: T,
+    ttlMs?: number
+  ) => Promise<void>;
+  readonly cacheDelete?: (key: string) => Promise<boolean>;
   readonly getStoryboard?: (id: string) => Promise<RawStoryboardRecord | null>;
   readonly listStoryboards?: (args: {
     limit?: number;
@@ -300,6 +369,47 @@ export interface ContextHostAdapter {
     }
   ) => Promise<Entity | null>;
   readonly deleteEntity?: (id: string) => Promise<boolean>;
+  readonly getWorkflow?: (id: string) => Promise<WorkflowRow | null>;
+  readonly listWorkflows?: (
+    query: WorkflowQuery,
+    cursor: string | null
+  ) => Promise<Page<WorkflowRow>>;
+  readonly createWorkflow?: (input: WorkflowCreate) => Promise<WorkflowRow>;
+  readonly updateWorkflow?: (
+    id: string,
+    patch: WorkflowPatch
+  ) => Promise<WorkflowRow | null>;
+  readonly deleteWorkflow?: (id: string) => Promise<boolean>;
+  readonly getJob?: (id: string) => Promise<JobRow | null>;
+  readonly listJobs?: (
+    query: JobQuery,
+    cursor: string | null
+  ) => Promise<Page<JobRow>>;
+  readonly getThread?: (id: string) => Promise<ThreadRow | null>;
+  readonly listThreads?: (
+    query: ThreadQuery,
+    cursor: string | null
+  ) => Promise<Page<ThreadRow>>;
+  readonly createThread?: (input: ThreadCreate) => Promise<ThreadRow>;
+  readonly updateThread?: (
+    id: string,
+    patch: ThreadPatch
+  ) => Promise<ThreadRow | null>;
+  readonly deleteThread?: (id: string) => Promise<boolean>;
+  readonly getMessage?: (id: string) => Promise<MessageRow | null>;
+  readonly listMessages?: (
+    query: MessageQuery,
+    cursor: string | null
+  ) => Promise<Page<MessageRow>>;
+  readonly createMessage?: (input: MessageCreate) => Promise<MessageRow>;
+  readonly getProject?: (id: string) => Promise<ProjectRow | null>;
+  readonly listProjects?: (query: ProjectQuery) => Promise<ProjectRow[]>;
+  readonly createProject?: (input: ProjectCreate) => Promise<ProjectRow>;
+  readonly updateProject?: (
+    id: string,
+    patch: ProjectPatch
+  ) => Promise<ProjectRow | null>;
+  readonly deleteProject?: (id: string) => Promise<boolean>;
 }
 
 function coerceStoryboardRow(
@@ -472,6 +582,19 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
   const { backend } = adapter;
   const signal = (): AbortSignal | undefined => adapter.getSignal();
 
+  const assetsEmitter = createHostChangeEmitter<AssetRow>();
+  const workflowsEmitter = createHostChangeEmitter<WorkflowRow>();
+  const jobsEmitter = createHostChangeEmitter<JobRow>();
+  const threadsEmitter = createHostChangeEmitter<ThreadRow>();
+  const messagesEmitter = createHostChangeEmitter<MessageRow>();
+  const storyboardsEmitter = createHostChangeEmitter<StoryboardRow>();
+  const scriptsEmitter = createHostChangeEmitter<ScriptRow>();
+  const timelinesEmitter = createHostChangeEmitter<TimelineSequenceRow>();
+  const imageDocsEmitter = createHostChangeEmitter<ImageDocumentRow>();
+  const entitiesEmitter = createHostChangeEmitter<EntityRow>();
+  const projectsEmitter = createHostChangeEmitter<ProjectRow>();
+  const settingsEmitter = createHostChangeEmitter<SettingRow>();
+
   return {
     backend,
     io: {
@@ -524,6 +647,55 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
           }
           throw err;
         }
+      },
+      async exec(
+        program: string,
+        args: readonly string[],
+        options?: HostExecOptions
+      ): Promise<HostExecResult> {
+        const runSignal = signal();
+        const callSignal = options?.signal;
+        assertHostNotCancelled(runSignal, backend);
+        assertHostNotCancelled(callSignal, backend);
+        const validProgram = parseHostProgramName(program, backend);
+        validateHostExecOptions(options, backend);
+        if (!adapter.exec) {
+          throw notGrantedError(`io.exec("${validProgram}")`, backend);
+        }
+        const combinedSignal = combineHostSignals(runSignal, callSignal);
+        const nextOptions: HostExecOptions = {
+          ...options,
+          signal: combinedSignal
+        };
+        try {
+          const result = await adapter.exec(validProgram, [...args], nextOptions);
+          assertHostNotCancelled(runSignal, backend);
+          assertHostNotCancelled(callSignal, backend);
+          const outputs: Record<string, Uint8Array> = {};
+          for (const [relPath, bytes] of Object.entries(result.outputs)) {
+            outputs[relPath] = new Uint8Array(bytes);
+          }
+          return {
+            exitCode: result.exitCode,
+            stdout: result.stdout,
+            stderr: result.stderr,
+            outputs
+          };
+        } catch (err) {
+          if (isHostError(err)) throw err;
+          if (
+            runSignal?.aborted ||
+            callSignal?.aborted ||
+            (err instanceof Error && err.name === "AbortError")
+          ) {
+            throw new HostError(
+              "cancelled",
+              `Host exec cancelled (${backend})`,
+              backend
+            );
+          }
+          throw err;
+        }
       }
     },
     db: {
@@ -566,6 +738,447 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
               next: page.next
             };
           });
+        },
+        watch(
+          query?: AssetQuery,
+          options?: HostWatchOptions
+        ): AsyncIterable<CollectionChange<AssetRow>> {
+          const parsed =
+            query !== undefined
+              ? parseHostSchema(assetQuery, query, backend)
+              : {};
+          const watchSignal = combineHostSignals(signal(), options?.signal);
+          return assetsEmitter.watch((change) => {
+            if (!change.row) return true;
+            if (
+              parsed.parent_id !== undefined &&
+              change.row.parent_id !== parsed.parent_id
+            ) {
+              return false;
+            }
+            if (
+              parsed.content_type !== undefined &&
+              !change.row.content_type.startsWith(parsed.content_type)
+            ) {
+              return false;
+            }
+            if (
+              parsed.workflow_id !== undefined &&
+              change.row.workflow_id !== parsed.workflow_id
+            ) {
+              return false;
+            }
+            if (
+              parsed.job_id !== undefined &&
+              change.row.job_id !== parsed.job_id
+            ) {
+              return false;
+            }
+            return true;
+          }, watchSignal);
+        }
+      },
+      workflows: {
+        async get(id: string): Promise<WorkflowRow | null> {
+          return runHostOp(signal(), backend, async () => {
+            const validId = parseHostId(id, backend);
+            if (!adapter.getWorkflow) {
+              throw notGrantedError("db.workflows", backend);
+            }
+            const raw = await adapter.getWorkflow(validId);
+            if (!raw) return null;
+            return normalizeHostWorkflowRow(raw, backend);
+          });
+        },
+        async list(
+          query?: WorkflowQuery,
+          cursor?: string | null
+        ): Promise<Page<WorkflowRow>> {
+          return runHostOp(signal(), backend, async () => {
+            const parsed =
+              query !== undefined
+                ? parseHostSchema(workflowQuery, query, backend)
+                : {};
+            if (!adapter.listWorkflows) {
+              throw notGrantedError("db.workflows", backend);
+            }
+            const page = await adapter.listWorkflows(parsed, cursor ?? null);
+            return {
+              rows: page.rows.map((row) =>
+                normalizeHostWorkflowRow(row, backend)
+              ),
+              next: page.next
+            };
+          });
+        },
+        async create(input: WorkflowCreate): Promise<WorkflowRow> {
+          return runHostOp(signal(), backend, async () => {
+            const parsed = parseHostSchema(workflowCreate, input, backend);
+            if (!adapter.createWorkflow) {
+              throw notGrantedError("db.workflows", backend);
+            }
+            const created = await adapter.createWorkflow(parsed);
+            const row = normalizeHostWorkflowRow(created, backend);
+            workflowsEmitter.emit({
+              kind: "created",
+              id: row.id,
+              row,
+              updatedAt: row.updated_at ?? undefined
+            });
+            return row;
+          });
+        },
+        async update(id: string, patch: WorkflowPatch): Promise<WorkflowRow> {
+          return runHostOp(signal(), backend, async () => {
+            const validId = parseHostId(id, backend);
+            const parsed = parseHostSchema(workflowPatch, patch, backend);
+            if (!adapter.updateWorkflow || !adapter.getWorkflow) {
+              throw notGrantedError("db.workflows", backend);
+            }
+            const existing = await adapter.getWorkflow(validId);
+            if (!existing) {
+              throw new HostError(
+                "not_found",
+                `Workflow not found: ${validId}`,
+                backend
+              );
+            }
+            if (
+              parsed.baseUpdatedAt !== undefined &&
+              existing.updated_at !== parsed.baseUpdatedAt
+            ) {
+              throw new HostError(
+                "conflict",
+                `Workflow ${validId} was modified concurrently`,
+                backend
+              );
+            }
+            const updated = await adapter.updateWorkflow(validId, parsed);
+            if (!updated) {
+              const stillThere = await adapter.getWorkflow(validId);
+              if (stillThere) {
+                throw new HostError(
+                  "conflict",
+                  `Workflow ${validId} was modified concurrently`,
+                  backend
+                );
+              }
+              throw new HostError(
+                "not_found",
+                `Workflow not found: ${validId}`,
+                backend
+              );
+            }
+            const row = normalizeHostWorkflowRow(updated, backend);
+            workflowsEmitter.emit({
+              kind: "updated",
+              id: row.id,
+              row,
+              updatedAt: row.updated_at ?? undefined
+            });
+            return row;
+          });
+        },
+        async delete(id: string): Promise<void> {
+          return runHostOp(signal(), backend, async () => {
+            const validId = parseHostId(id, backend);
+            if (!adapter.deleteWorkflow) {
+              throw notGrantedError("db.workflows", backend);
+            }
+            const deleted = await adapter.deleteWorkflow(validId);
+            if (!deleted) {
+              throw new HostError(
+                "not_found",
+                `Workflow not found: ${validId}`,
+                backend
+              );
+            }
+            workflowsEmitter.emit({ kind: "deleted", id: validId });
+          });
+        },
+        watch(
+          query?: WorkflowQuery,
+          options?: HostWatchOptions
+        ): AsyncIterable<CollectionChange<WorkflowRow>> {
+          const parsed =
+            query !== undefined
+              ? parseHostSchema(workflowQuery, query, backend)
+              : {};
+          const watchSignal = combineHostSignals(signal(), options?.signal);
+          return workflowsEmitter.watch((change) => {
+            if (!change.row) return true;
+            if (
+              parsed.run_mode !== undefined &&
+              change.row.run_mode !== parsed.run_mode
+            ) {
+              return false;
+            }
+            if (
+              parsed.tag !== undefined &&
+              !(change.row.tags ?? []).includes(parsed.tag)
+            ) {
+              return false;
+            }
+            return true;
+          }, watchSignal);
+        }
+      },
+      jobs: {
+        async get(id: string): Promise<JobRow | null> {
+          return runHostOp(signal(), backend, async () => {
+            const validId = parseHostId(id, backend);
+            if (!adapter.getJob) {
+              throw notGrantedError("db.jobs", backend);
+            }
+            const raw = await adapter.getJob(validId);
+            if (!raw) return null;
+            return normalizeHostJobRow(raw, backend);
+          });
+        },
+        async list(
+          query?: JobQuery,
+          cursor?: string | null
+        ): Promise<Page<JobRow>> {
+          return runHostOp(signal(), backend, async () => {
+            const parsed =
+              query !== undefined
+                ? parseHostSchema(jobQuery, query, backend)
+                : {};
+            if (!adapter.listJobs) {
+              throw notGrantedError("db.jobs", backend);
+            }
+            try {
+              const page = await adapter.listJobs(parsed, cursor ?? null);
+              return {
+                rows: page.rows.map((row) => normalizeHostJobRow(row, backend)),
+                next: page.next
+              };
+            } catch (err) {
+              if (err instanceof RangeError) {
+                throw new HostError("invalid", err.message, backend);
+              }
+              throw err;
+            }
+          });
+        },
+        watch(
+          query?: JobQuery,
+          options?: HostWatchOptions
+        ): AsyncIterable<CollectionChange<JobRow>> {
+          const parsed =
+            query !== undefined
+              ? parseHostSchema(jobQuery, query, backend)
+              : {};
+          const watchSignal = combineHostSignals(signal(), options?.signal);
+          return jobsEmitter.watch((change) => {
+            if (!change.row) return true;
+            if (
+              parsed.workflow_id !== undefined &&
+              change.row.workflow_id !== parsed.workflow_id
+            ) {
+              return false;
+            }
+            if (
+              parsed.status !== undefined &&
+              change.row.status !== parsed.status
+            ) {
+              return false;
+            }
+            return true;
+          }, watchSignal);
+        }
+      },
+      threads: {
+        async get(id: string): Promise<ThreadRow | null> {
+          return runHostOp(signal(), backend, async () => {
+            const validId = parseHostId(id, backend);
+            if (!adapter.getThread) {
+              throw notGrantedError("db.threads", backend);
+            }
+            const raw = await adapter.getThread(validId);
+            if (!raw) return null;
+            return normalizeHostThreadRow(raw, backend);
+          });
+        },
+        async list(
+          query?: ThreadQuery,
+          cursor?: string | null
+        ): Promise<Page<ThreadRow>> {
+          return runHostOp(signal(), backend, async () => {
+            const parsed =
+              query !== undefined
+                ? parseHostSchema(threadQuery, query, backend)
+                : {};
+            if (!adapter.listThreads) {
+              throw notGrantedError("db.threads", backend);
+            }
+            const page = await adapter.listThreads(parsed, cursor ?? null);
+            return {
+              rows: page.rows.map((row) =>
+                normalizeHostThreadRow(row, backend)
+              ),
+              next: page.next
+            };
+          });
+        },
+        async create(input: ThreadCreate): Promise<ThreadRow> {
+          return runHostOp(signal(), backend, async () => {
+            const parsed = parseHostSchema(threadCreate, input, backend);
+            if (!adapter.createThread) {
+              throw notGrantedError("db.threads", backend);
+            }
+            const created = await adapter.createThread(parsed);
+            const row = normalizeHostThreadRow(created, backend);
+            threadsEmitter.emit({
+              kind: "created",
+              id: row.id,
+              row,
+              updatedAt: row.updated_at
+            });
+            return row;
+          });
+        },
+        async update(id: string, patch: ThreadPatch): Promise<ThreadRow> {
+          return runHostOp(signal(), backend, async () => {
+            const validId = parseHostId(id, backend);
+            const parsed = parseHostSchema(threadPatch, patch, backend);
+            if (!adapter.updateThread) {
+              throw notGrantedError("db.threads", backend);
+            }
+            const updated = await adapter.updateThread(validId, parsed);
+            if (!updated) {
+              throw new HostError(
+                "not_found",
+                `Thread not found: ${validId}`,
+                backend
+              );
+            }
+            const row = normalizeHostThreadRow(updated, backend);
+            threadsEmitter.emit({
+              kind: "updated",
+              id: row.id,
+              row,
+              updatedAt: row.updated_at
+            });
+            return row;
+          });
+        },
+        async delete(id: string): Promise<void> {
+          return runHostOp(signal(), backend, async () => {
+            const validId = parseHostId(id, backend);
+            if (!adapter.deleteThread) {
+              throw notGrantedError("db.threads", backend);
+            }
+            const deleted = await adapter.deleteThread(validId);
+            if (!deleted) {
+              throw new HostError(
+                "not_found",
+                `Thread not found: ${validId}`,
+                backend
+              );
+            }
+            threadsEmitter.emit({ kind: "deleted", id: validId });
+          });
+        },
+        watch(
+          query?: ThreadQuery,
+          options?: HostWatchOptions
+        ): AsyncIterable<CollectionChange<ThreadRow>> {
+          const parsed =
+            query !== undefined
+              ? parseHostSchema(threadQuery, query, backend)
+              : {};
+          const watchSignal = combineHostSignals(signal(), options?.signal);
+          return threadsEmitter.watch((change) => {
+            if (!change.row) return true;
+            if (
+              parsed.workflow_id !== undefined &&
+              change.row.workflow_id !== parsed.workflow_id
+            ) {
+              return false;
+            }
+            return true;
+          }, watchSignal);
+        }
+      },
+      messages: {
+        async get(id: string): Promise<MessageRow | null> {
+          return runHostOp(signal(), backend, async () => {
+            const validId = parseHostId(id, backend);
+            if (!adapter.getMessage) {
+              throw notGrantedError("db.messages", backend);
+            }
+            const raw = await adapter.getMessage(validId);
+            if (!raw) return null;
+            return normalizeHostMessageRow(raw, backend);
+          });
+        },
+        async list(
+          query?: MessageQuery,
+          cursor?: string | null
+        ): Promise<Page<MessageRow>> {
+          return runHostOp(signal(), backend, async () => {
+            if (!query) {
+              throw new HostError(
+                "invalid",
+                "thread_id is required to list messages",
+                backend
+              );
+            }
+            const parsed = parseHostSchema(messageQuery, query, backend);
+            if (!adapter.listMessages) {
+              throw notGrantedError("db.messages", backend);
+            }
+            const page = await adapter.listMessages(parsed, cursor ?? null);
+            return {
+              rows: page.rows.map((row) =>
+                normalizeHostMessageRow(row, backend)
+              ),
+              next: page.next
+            };
+          });
+        },
+        async create(input: MessageCreate): Promise<MessageRow> {
+          return runHostOp(signal(), backend, async () => {
+            const parsed = parseHostSchema(messageCreate, input, backend);
+            if (!adapter.createMessage) {
+              throw notGrantedError("db.messages", backend);
+            }
+            try {
+              const created = await adapter.createMessage(parsed);
+              const row = normalizeHostMessageRow(created, backend);
+              messagesEmitter.emit({
+                kind: "created",
+                id: row.id,
+                row,
+                updatedAt: row.updated_at
+              });
+              return row;
+            } catch (err) {
+              if (
+                err instanceof Error &&
+                !isHostError(err) &&
+                err.message.includes("not found")
+              ) {
+                throw new HostError("not_found", err.message, backend);
+              }
+              throw err;
+            }
+          });
+        },
+        watch(
+          query?: MessageQuery,
+          options?: HostWatchOptions
+        ): AsyncIterable<CollectionChange<MessageRow>> {
+          const parsed =
+            query !== undefined
+              ? parseHostSchema(messageQuery, query, backend)
+              : undefined;
+          const watchSignal = combineHostSignals(signal(), options?.signal);
+          return messagesEmitter.watch((change) => {
+            if (!change.row || !parsed) return true;
+            return change.row.thread_id === parsed.thread_id;
+          }, watchSignal);
         }
       },
       storyboards: {
@@ -659,7 +1272,14 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
               createArgs.id = parsed.id;
             }
             const raw = await adapter.createStoryboard(createArgs);
-            return coerceStoryboardRow(raw, adapter.getProjectId(), backend);
+            const row = coerceStoryboardRow(raw, adapter.getProjectId(), backend);
+            storyboardsEmitter.emit({
+              kind: "created",
+              id: row.id,
+              row,
+              updatedAt: row.updatedAt
+            });
+            return row;
           });
         },
         async update(
@@ -722,11 +1342,18 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
                 backend
               );
             }
-            return coerceStoryboardRow(
+            const row = coerceStoryboardRow(
               updated,
               adapter.getProjectId(),
               backend
             );
+            storyboardsEmitter.emit({
+              kind: "updated",
+              id: row.id,
+              row,
+              updatedAt: row.updatedAt
+            });
+            return row;
           });
         },
         async delete(id: string): Promise<void> {
@@ -743,7 +1370,25 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
                 backend
               );
             }
+            storyboardsEmitter.emit({ kind: "deleted", id: validId });
           });
+        },
+        watch(
+          query?: StoryboardQuery,
+          options?: HostWatchOptions
+        ): AsyncIterable<CollectionChange<StoryboardRow>> {
+          const parsed =
+            query !== undefined
+              ? parseHostSchema(storyboardQuery, query, backend)
+              : {};
+          const watchSignal = combineHostSignals(signal(), options?.signal);
+          return storyboardsEmitter.watch((change) => {
+            if (!change.row || !parsed.recastOf) return true;
+            return (
+              change.row.document.templateId === parsed.recastOf.templateId &&
+              change.row.document.recastKey === parsed.recastOf.recastKey
+            );
+          }, watchSignal);
         }
       },
       scripts: {
@@ -811,7 +1456,14 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
               createArgs.id = parsed.id;
             }
             const raw = await adapter.createScript(createArgs);
-            return coerceScriptRow(raw, adapter.getProjectId(), backend);
+            const row = coerceScriptRow(raw, adapter.getProjectId(), backend);
+            scriptsEmitter.emit({
+              kind: "created",
+              id: row.id,
+              row,
+              updatedAt: row.updatedAt
+            });
+            return row;
           });
         },
         async update(id: string, patch: ScriptPatch): Promise<ScriptRow> {
@@ -875,7 +1527,14 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
                 backend
               );
             }
-            return coerceScriptRow(updated, adapter.getProjectId(), backend);
+            const row = coerceScriptRow(updated, adapter.getProjectId(), backend);
+            scriptsEmitter.emit({
+              kind: "updated",
+              id: row.id,
+              row,
+              updatedAt: row.updatedAt
+            });
+            return row;
           });
         },
         async delete(id: string): Promise<void> {
@@ -892,7 +1551,22 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
                 backend
               );
             }
+            scriptsEmitter.emit({ kind: "deleted", id: validId });
           });
+        },
+        watch(
+          query?: ScriptQuery,
+          options?: HostWatchOptions
+        ): AsyncIterable<CollectionChange<ScriptRow>> {
+          const parsed =
+            query !== undefined
+              ? parseHostSchema(scriptQuery, query, backend)
+              : {};
+          const watchSignal = combineHostSignals(signal(), options?.signal);
+          return scriptsEmitter.watch((change) => {
+            if (!change.row || parsed.timelineId === undefined) return true;
+            return change.row.timelineId === parsed.timelineId;
+          }, watchSignal);
         }
       },
       timelineSequences: {
@@ -966,11 +1640,18 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
               createRecord.templateId = parsed.templateId;
             }
             const raw = await adapter.createTimelineSequence(createRecord);
-            return coerceTimelineSequenceRow(
+            const row = coerceTimelineSequenceRow(
               raw,
               adapter.getProjectId(),
               backend
             );
+            timelinesEmitter.emit({
+              kind: "created",
+              id: row.id,
+              row,
+              updatedAt: row.updatedAt
+            });
+            return row;
           });
         },
         async update(
@@ -1053,11 +1734,18 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
                 backend
               );
             }
-            return coerceTimelineSequenceRow(
+            const row = coerceTimelineSequenceRow(
               updated,
               adapter.getProjectId(),
               backend
             );
+            timelinesEmitter.emit({
+              kind: "updated",
+              id: row.id,
+              row,
+              updatedAt: row.updatedAt
+            });
+            return row;
           });
         },
         async delete(id: string): Promise<void> {
@@ -1074,7 +1762,18 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
                 backend
               );
             }
+            timelinesEmitter.emit({ kind: "deleted", id: validId });
           });
+        },
+        watch(
+          query?: TimelineSequenceQuery,
+          options?: HostWatchOptions
+        ): AsyncIterable<CollectionChange<TimelineSequenceRow>> {
+          if (query !== undefined) {
+            parseHostSchema(timelineSequenceQuery, query, backend);
+          }
+          const watchSignal = combineHostSignals(signal(), options?.signal);
+          return timelinesEmitter.watch(undefined, watchSignal);
         }
       },
       imageDocuments: {
@@ -1144,7 +1843,18 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
               createArgs.id = parsed.id;
             }
             const raw = await adapter.createImageDocument(createArgs);
-            return coerceImageDocumentRow(raw, adapter.getProjectId(), backend);
+            const row = coerceImageDocumentRow(
+              raw,
+              adapter.getProjectId(),
+              backend
+            );
+            imageDocsEmitter.emit({
+              kind: "created",
+              id: row.id,
+              row,
+              updatedAt: row.updatedAt
+            });
+            return row;
           });
         },
         async update(
@@ -1218,11 +1928,18 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
                 backend
               );
             }
-            return coerceImageDocumentRow(
+            const row = coerceImageDocumentRow(
               updated,
               adapter.getProjectId(),
               backend
             );
+            imageDocsEmitter.emit({
+              kind: "updated",
+              id: row.id,
+              row,
+              updatedAt: row.updatedAt
+            });
+            return row;
           });
         },
         async delete(id: string): Promise<void> {
@@ -1239,7 +1956,18 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
                 backend
               );
             }
+            imageDocsEmitter.emit({ kind: "deleted", id: validId });
           });
+        },
+        watch(
+          query?: ImageDocumentQuery,
+          options?: HostWatchOptions
+        ): AsyncIterable<CollectionChange<ImageDocumentRow>> {
+          if (query !== undefined) {
+            parseHostSchema(imageDocumentQuery, query, backend);
+          }
+          const watchSignal = combineHostSignals(signal(), options?.signal);
+          return imageDocsEmitter.watch(undefined, watchSignal);
         }
       },
       entities: {
@@ -1321,7 +2049,14 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
             if (parsed.source !== undefined) createArgs.source = parsed.source;
             try {
               const raw = await adapter.createEntity(createArgs);
-              return coerceEntityRow(raw, adapter.getProjectId(), backend);
+              const row = coerceEntityRow(raw, adapter.getProjectId(), backend);
+              entitiesEmitter.emit({
+                kind: "created",
+                id: row.id,
+                row,
+                updatedAt: row.updated_at
+              });
+              return row;
             } catch (err) {
               if (err instanceof Error) {
                 throw mapEntityError(err, backend);
@@ -1372,7 +2107,18 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
                   backend
                 );
               }
-              return coerceEntityRow(updated, adapter.getProjectId(), backend);
+              const row = coerceEntityRow(
+                updated,
+                adapter.getProjectId(),
+                backend
+              );
+              entitiesEmitter.emit({
+                kind: "updated",
+                id: row.id,
+                row,
+                updatedAt: row.updated_at
+              });
+              return row;
             } catch (err) {
               if (err instanceof Error) {
                 throw mapEntityError(err, backend);
@@ -1395,7 +2141,147 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
                 backend
               );
             }
+            entitiesEmitter.emit({ kind: "deleted", id: validId });
           });
+        },
+        watch(
+          query?: EntityQuery,
+          options?: HostWatchOptions
+        ): AsyncIterable<CollectionChange<EntityRow>> {
+          const parsed =
+            query !== undefined
+              ? parseHostSchema(entityQuery, query, backend)
+              : {};
+          const wantedName = parsed.nameContains
+            ? parsed.nameContains.trim().toLowerCase()
+            : "";
+          const watchSignal = combineHostSignals(signal(), options?.signal);
+          return entitiesEmitter.watch((change) => {
+            if (!change.row) return true;
+            if (parsed.kind && change.row.kind !== parsed.kind) return false;
+            if (
+              wantedName &&
+              !change.row.name.trim().toLowerCase().includes(wantedName)
+            ) {
+              return false;
+            }
+            if (parsed.tags && parsed.tags.length > 0) {
+              const own = change.row.tags ?? [];
+              if (!parsed.tags.every((tag) => own.includes(tag))) return false;
+            }
+            return true;
+          }, watchSignal);
+        }
+      },
+      projects: {
+        async get(id: string): Promise<ProjectRow | null> {
+          return runHostOp(signal(), backend, async () => {
+            const validId = parseHostId(id, backend);
+            if (!adapter.getProject) {
+              throw notGrantedError("db.projects", backend);
+            }
+            const raw = await adapter.getProject(validId);
+            if (!raw) return null;
+            return normalizeHostProjectRow(raw, backend);
+          });
+        },
+        async list(
+          query?: ProjectQuery,
+          cursor?: string | null
+        ): Promise<Page<ProjectRow>> {
+          return runHostOp(signal(), backend, async () => {
+            const parsed =
+              query !== undefined
+                ? parseHostSchema(projectQuery, query, backend)
+                : {};
+            if (!adapter.listProjects) {
+              throw notGrantedError("db.projects", backend);
+            }
+            const all = (await adapter.listProjects(parsed)).map((row) =>
+              normalizeHostProjectRow(row, backend)
+            );
+            return paginateHostRows(
+              all,
+              (row) => row.id,
+              parsed.limit ?? 50,
+              cursor,
+              backend
+            );
+          });
+        },
+        async create(input: ProjectCreate): Promise<ProjectRow> {
+          return runHostOp(signal(), backend, async () => {
+            const parsed = parseHostSchema(projectCreate, input, backend);
+            if (!adapter.createProject) {
+              throw notGrantedError("db.projects", backend);
+            }
+            const created = await adapter.createProject(parsed);
+            const row = normalizeHostProjectRow(created, backend);
+            projectsEmitter.emit({
+              kind: "created",
+              id: row.id,
+              row,
+              updatedAt: row.updatedAt
+            });
+            return row;
+          });
+        },
+        async update(id: string, patch: ProjectPatch): Promise<ProjectRow> {
+          return runHostOp(signal(), backend, async () => {
+            const validId = parseHostId(id, backend);
+            const parsed = parseHostSchema(projectPatch, patch, backend);
+            if (!adapter.updateProject) {
+              throw notGrantedError("db.projects", backend);
+            }
+            const updated = await adapter.updateProject(validId, parsed);
+            if (!updated) {
+              throw new HostError(
+                "not_found",
+                `Project not found: ${validId}`,
+                backend
+              );
+            }
+            const row = normalizeHostProjectRow(updated, backend);
+            projectsEmitter.emit({
+              kind: "updated",
+              id: row.id,
+              row,
+              updatedAt: row.updatedAt
+            });
+            return row;
+          });
+        },
+        async delete(id: string): Promise<void> {
+          return runHostOp(signal(), backend, async () => {
+            const validId = parseHostId(id, backend);
+            if (!adapter.deleteProject) {
+              throw notGrantedError("db.projects", backend);
+            }
+            const deleted = await adapter.deleteProject(validId);
+            if (!deleted) {
+              throw new HostError(
+                "not_found",
+                `Project not found: ${validId}`,
+                backend
+              );
+            }
+            projectsEmitter.emit({ kind: "deleted", id: validId });
+          });
+        },
+        watch(
+          query?: ProjectQuery,
+          options?: HostWatchOptions
+        ): AsyncIterable<CollectionChange<ProjectRow>> {
+          const parsed =
+            query !== undefined
+              ? parseHostSchema(projectQuery, query, backend)
+              : {};
+          const watchSignal = combineHostSignals(signal(), options?.signal);
+          return projectsEmitter.watch((change) => {
+            if (!change.row || parsed.archived === undefined) return true;
+            const isArchived = change.row.archivedAt !== null;
+            return isArchived === parsed.archived;
+          }, watchSignal);
         }
       },
       settings: {
@@ -1441,6 +2327,21 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
               backend
             );
           });
+        },
+        watch(
+          query?: SettingQuery,
+          options?: HostWatchOptions
+        ): AsyncIterable<CollectionChange<SettingRow>> {
+          const parsed =
+            query !== undefined
+              ? parseHostSchema(settingQuery, query, backend)
+              : {};
+          const wanted = parsed.keys ? new Set(parsed.keys) : null;
+          const watchSignal = combineHostSignals(signal(), options?.signal);
+          return settingsEmitter.watch((change) => {
+            if (!change.row || !wanted) return true;
+            return wanted.has(change.row.key);
+          }, watchSignal);
         }
       }
     },
@@ -1460,12 +2361,19 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
               throw notGrantedError("storage.assets", backend);
             }
             const created = await adapter.createAsset(bytes, parsed);
-            return coerceAssetRow(
+            const row = coerceAssetRow(
               created,
               adapter.getUserId(),
               adapter.getProjectId(),
               backend
             );
+            assetsEmitter.emit({
+              kind: "created",
+              id: row.id,
+              row,
+              updatedAt: row.updated_at
+            });
+            return row;
           });
         },
         async read(id: string): Promise<Uint8Array | null> {
@@ -1476,6 +2384,147 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
             }
             const bytes = await adapter.resolveAssetBytes(validId);
             return bytes ? new Uint8Array(bytes) : null;
+          });
+        },
+        async update(
+          id: string,
+          bytes: Uint8Array,
+          meta?: AssetUpdateMeta
+        ): Promise<AssetRow | null> {
+          return runHostOp(signal(), backend, async () => {
+            const validId = parseHostId(id, backend);
+            if (!(bytes instanceof Uint8Array)) {
+              throw new HostError(
+                "invalid",
+                "Asset bytes must be a Uint8Array",
+                backend
+              );
+            }
+            const parsedMeta =
+              meta !== undefined
+                ? parseHostSchema(assetUpdateMeta, meta, backend)
+                : undefined;
+            if (!adapter.updateAssetBytes) {
+              throw notGrantedError("storage.assets.update", backend);
+            }
+            const updated = await adapter.updateAssetBytes(
+              validId,
+              bytes,
+              parsedMeta
+            );
+            if (!updated) return null;
+            const row = coerceAssetRow(
+              updated,
+              adapter.getUserId(),
+              adapter.getProjectId(),
+              backend
+            );
+            assetsEmitter.emit({
+              kind: "updated",
+              id: row.id,
+              row,
+              updatedAt: row.updated_at
+            });
+            return row;
+          });
+        },
+        async url(id: string): Promise<string | null> {
+          return runHostOp(signal(), backend, async () => {
+            const validId = parseHostId(id, backend);
+            if (!adapter.getAssetUrl) {
+              throw notGrantedError("storage.assets.url", backend);
+            }
+            return adapter.getAssetUrl(validId);
+          });
+        }
+      },
+      temp: {
+        async put(
+          key: string,
+          bytes: Uint8Array,
+          contentType?: string
+        ): Promise<string> {
+          return runHostOp(signal(), backend, async () => {
+            const validKey = parseHostId(key, backend);
+            if (!(bytes instanceof Uint8Array)) {
+              throw new HostError(
+                "invalid",
+                "Temp bytes must be a Uint8Array",
+                backend
+              );
+            }
+            if (!adapter.putTempBytes) {
+              throw notGrantedError("storage.temp", backend);
+            }
+            return adapter.putTempBytes(validKey, bytes, contentType);
+          });
+        },
+        async read(keyOrUri: string): Promise<Uint8Array | null> {
+          return runHostOp(signal(), backend, async () => {
+            const validKey = parseHostId(keyOrUri, backend);
+            if (!adapter.readTempBytes) {
+              throw notGrantedError("storage.temp", backend);
+            }
+            const bytes = await adapter.readTempBytes(validKey);
+            return bytes ? new Uint8Array(bytes) : null;
+          });
+        },
+        async delete(keyOrUri: string): Promise<boolean> {
+          return runHostOp(signal(), backend, async () => {
+            const validKey = parseHostId(keyOrUri, backend);
+            if (!adapter.deleteTempBytes) {
+              throw notGrantedError("storage.temp", backend);
+            }
+            return adapter.deleteTempBytes(validKey);
+          });
+        }
+      },
+      cache: {
+        async get<T>(key: string): Promise<T | null> {
+          return runHostOp(signal(), backend, async () => {
+            const validKey = parseHostId(key, backend);
+            if (!adapter.cacheGet) {
+              throw notGrantedError("storage.cache", backend);
+            }
+            const value = await adapter.cacheGet<T>(validKey);
+            return value === null || value === undefined
+              ? null
+              : toPlainJson(value);
+          });
+        },
+        async set<T>(key: string, value: T, ttlMs?: number): Promise<void> {
+          return runHostOp(signal(), backend, async () => {
+            const validKey = parseHostId(key, backend);
+            if (
+              ttlMs !== undefined &&
+              (!Number.isFinite(ttlMs) || ttlMs <= 0)
+            ) {
+              throw new HostError(
+                "invalid",
+                "Cache ttlMs must be a positive finite number",
+                backend
+              );
+            }
+            if (value === undefined) {
+              throw new HostError(
+                "invalid",
+                "Cache value must be JSON-serializable",
+                backend
+              );
+            }
+            if (!adapter.cacheSet) {
+              throw notGrantedError("storage.cache", backend);
+            }
+            await adapter.cacheSet(validKey, toPlainJson(value), ttlMs);
+          });
+        },
+        async delete(key: string): Promise<boolean> {
+          return runHostOp(signal(), backend, async () => {
+            const validKey = parseHostId(key, backend);
+            if (!adapter.cacheDelete) {
+              throw notGrantedError("storage.cache", backend);
+            }
+            return adapter.cacheDelete(validKey);
           });
         }
       }

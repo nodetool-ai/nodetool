@@ -31,9 +31,14 @@ import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { AudioRef, DocumentRef, TimelineRef, VideoRef } from "@nodetool-ai/protocol";
 import type {
   ProcessingContext,
-  TimelineSequenceCreate
+  TimelineSequenceCreate,
+  Workspace
 } from "@nodetool-ai/runtime";
-import { isHostError, loadMediaRefBytes } from "@nodetool-ai/runtime";
+import {
+  createLocalWorkspace,
+  isHostError,
+  loadMediaRefBytes
+} from "@nodetool-ai/runtime";
 import {
   computeModel3DBakeHash,
   createTimeOrderedUuid,
@@ -81,8 +86,6 @@ import {
 } from "@nodetool-ai/timeline";
 import { tagAsNode, tagAsServer } from "@nodetool-ai/nodes-utils";
 import { createHash } from "node:crypto";
-import { promises as fs } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { AssetFiles } from "./timeline/assetFiles.js";
 import { atempoChain, videoRef } from "./video-helpers.js";
@@ -801,12 +804,17 @@ class MidiFiles {
   private readonly bpm: number;
   private readonly gridOffsetMs: number;
 
+  private workspace: Workspace | null;
+
   constructor(
-    private readonly workDir: string,
+    private readonly workDirOrWorkspace: string | Workspace,
     seq: TimelineSequence,
     private readonly resolveAssetPath: (id: string) => Promise<string | null>,
-    private readonly signal?: AbortSignal
+    private readonly signal?: AbortSignal,
+    private readonly subDir?: string
   ) {
+    this.workspace =
+      typeof workDirOrWorkspace === "string" ? null : workDirOrWorkspace;
     this.tracks = trackById(seq.tracks);
     const tempo = resolveTempo(seq);
     this.bpm = tempo.bpm;
@@ -877,9 +885,13 @@ class MidiFiles {
     const safeId = /^[A-Za-z0-9_-]{1,128}$/.test(clip.id)
       ? clip.id
       : createHash("sha256").update(clip.id).digest("hex").slice(0, 24);
-    const file = path.join(this.workDir, `midi_${safeId}.wav`);
-    await fs.writeFile(file, encodeWavPcm16(mono, MIDI_SAMPLE_RATE));
-    return file;
+    const workspace =
+      this.workspace ??
+      (this.workspace = createLocalWorkspace(this.workDirOrWorkspace as string));
+    const name = `midi_${safeId}.wav`;
+    const key = this.subDir ? `${this.subDir}/${name}` : name;
+    await workspace.write(key, encodeWavPcm16(mono, MIDI_SAMPLE_RATE));
+    return workspace.materialize(key);
   }
 }
 
@@ -1265,6 +1277,18 @@ export async function mixCompositedTimelineAudio(opts: {
   });
 }
 
+async function readOptionalSetting(
+  context: ProcessingContext,
+  key: string
+): Promise<string | null> {
+  try {
+    return await context.host.secrets.setting(key);
+  } catch (err) {
+    if (isHostError(err) && err.code === "not_granted") return null;
+    throw err;
+  }
+}
+
 /**
  * Whether `RenderTimeline` tries headless Chromium first. On unless
  * `NODETOOL_TIMELINE_RENDERER=node` asks for the Node compositor.
@@ -1272,15 +1296,38 @@ export async function mixCompositedTimelineAudio(opts: {
 async function browserRendererEnabled(
   context: ProcessingContext
 ): Promise<boolean> {
-  try {
-    const renderer = await context.host.secrets.setting(
-      "NODETOOL_TIMELINE_RENDERER"
-    );
-    return renderer?.trim().toLowerCase() !== "node";
-  } catch (err) {
-    if (isHostError(err) && err.code === "not_granted") return true;
-    throw err;
+  const renderer = await readOptionalSetting(
+    context,
+    "NODETOOL_TIMELINE_RENDERER"
+  );
+  return renderer?.trim().toLowerCase() !== "node";
+}
+
+async function createScratchRunDir(
+  scratch: Workspace,
+  prefix: string
+): Promise<{
+  runDir: string;
+  workDir: string;
+  cleanup: () => Promise<void>;
+}> {
+  const runDir = `${prefix}${createTimeOrderedUuid()}`;
+  await scratch.mkdir(runDir);
+  const root = await scratch.scratchDir();
+  const workDir = path.join(root, runDir);
+  if (!scratch.localDir) {
+    await createLocalWorkspace(root).mkdir(runDir);
   }
+  return {
+    runDir,
+    workDir,
+    cleanup: async () => {
+      await scratch.deleteAll(runDir).catch(() => undefined);
+      if (!scratch.localDir) {
+        await createLocalWorkspace(root).deleteAll(runDir).catch(() => undefined);
+      }
+    }
+  };
 }
 
 /** Shortest gap between two `node_progress` posts — four a second. */
@@ -1350,13 +1397,29 @@ function emptyAudioRef(): AudioRef {
  */
 async function storeRenderArtifact(args: {
   context: ProcessingContext;
+  scratch: Workspace;
+  runDir: string;
+  workDir: string;
   filePath: string;
   name: string;
   contentType: string;
 }): Promise<{ asset_id: string | null; uri: string; data: string | null }> {
-  const bytes = await fs.readFile(args.filePath);
+  const relPath = path
+    .relative(args.workDir, args.filePath)
+    .split(path.sep)
+    .join("/");
+  const key = `${args.runDir}/${relPath}`;
+  await args.scratch.absorb(args.filePath, key);
+  const bytes = await args.scratch.read(key);
+  if (!bytes) {
+    throw new Error(`Rendered output file not found: ${args.filePath}`);
+  }
+  const toBase64 = (): string =>
+    Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString(
+      "base64"
+    );
   if (typeof args.context.createAsset !== "function") {
-    return { asset_id: null, uri: "", data: bytes.toString("base64") };
+    return { asset_id: null, uri: "", data: toBase64() };
   }
   const created = (await args.context.createAsset({
     name: args.name,
@@ -1368,7 +1431,7 @@ async function storeRenderArtifact(args: {
       ? created.id
       : null;
   if (!assetId) {
-    return { asset_id: null, uri: "", data: bytes.toString("base64") };
+    return { asset_id: null, uri: "", data: toBase64() };
   }
   return { asset_id: assetId, uri: `asset://${assetId}`, data: null };
 }
@@ -1534,17 +1597,20 @@ export class RenderTimelineNode extends BaseNode {
     }
     await this.assertEncoderAvailable(output);
 
-    const workDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "nodetool-timeline-")
+    const scratch = ctx.host.io.files("scratch");
+    const { runDir, workDir, cleanup } = await createScratchRunDir(
+      scratch,
+      "nodetool-timeline-"
     );
     try {
-      const assets = new AssetFiles(workDir, ctx);
+      const assets = new AssetFiles(scratch, ctx, runDir);
       const effectiveTracks = tracksWithPatternAutomation(seq.tracks, seq.clips, seq);
       const midi = new MidiFiles(
-        workDir,
+        scratch,
         { ...seq, tracks: effectiveTracks },
         (id) => assets.path(id),
-        ctx.signal
+        ctx.signal,
+        runDir
       );
 
       if (output.format === "wav") {
@@ -1570,6 +1636,9 @@ export class RenderTimelineNode extends BaseNode {
         const duration = (await probeDurationSec(wavPath)) ?? durationMs / 1000;
         const stored = await storeRenderArtifact({
           context: ctx,
+          scratch,
+          runDir,
+          workDir,
           filePath: wavPath,
           name: `${seq.name || "timeline"}.${output.extension}`,
           contentType: output.mimeType
@@ -1627,7 +1696,8 @@ export class RenderTimelineNode extends BaseNode {
               return file;
             },
             outPath: browserPath,
-            workDir
+            workDir,
+            chromePath: await readOptionalSetting(ctx, "CHROME_PATH")
           })
         : false;
       if (renderedInBrowser) {
@@ -1736,6 +1806,9 @@ export class RenderTimelineNode extends BaseNode {
         }
         const stored = await storeRenderArtifact({
           context: ctx,
+          scratch,
+          runDir,
+          workDir,
           filePath: basePath,
           name: `${seq.name || "timeline"}-frames.zip`,
           contentType: output.mimeType
@@ -1778,6 +1851,9 @@ export class RenderTimelineNode extends BaseNode {
       const duration = (await probeDurationSec(outPath)) ?? 0;
       const stored = await storeRenderArtifact({
         context: ctx,
+        scratch,
+        runDir,
+        workDir,
         filePath: outPath,
         name: `${seq.name || "timeline"}.${output.extension}`,
         contentType: output.mimeType
@@ -1803,7 +1879,7 @@ export class RenderTimelineNode extends BaseNode {
         audio: emptyAudioRef()
       };
     } finally {
-      await fs.rm(workDir, { recursive: true, force: true });
+      await cleanup();
     }
   }
 
@@ -2164,9 +2240,8 @@ export class AddClipsToTimelineNode extends BaseNode {
         .filter((c) => c.trackId === trackId)
         .reduce((end, c) => Math.max(end, c.startMs + c.durationMs), 0);
 
-    const workDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "nodetool-timeline-add-")
-    );
+    const runDir = `nodetool-timeline-add-${createTimeOrderedUuid()}`;
+    let scratch: Workspace | undefined;
     try {
       const cursor: Record<string, number> = {};
       for (const [i, item] of items.entries()) {
@@ -2208,8 +2283,10 @@ export class AddClipsToTimelineNode extends BaseNode {
             );
             continue;
           }
-          const probePath = path.join(workDir, `probe_${i}`);
-          await fs.writeFile(probePath, bytes);
+          scratch ??= context.host.io.files("scratch");
+          const probeKey = `${runDir}/probe_${i}`;
+          await scratch.write(probeKey, bytes);
+          const probePath = await scratch.materialize(probeKey);
           const seconds = (await probeDurationSec(probePath)) ?? 0;
           if (seconds <= 0) {
             console.warn(
@@ -2237,7 +2314,7 @@ export class AddClipsToTimelineNode extends BaseNode {
         cursor[track.id] = startMs + durationMs;
       }
     } finally {
-      await fs.rm(workDir, { recursive: true, force: true });
+      await scratch?.deleteAll(runDir).catch(() => undefined);
     }
 
     seq.durationMs = seq.clips.reduce(

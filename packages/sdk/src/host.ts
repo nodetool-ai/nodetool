@@ -10,16 +10,20 @@ import {
   assetResponse,
   type AssetResponse
 } from "@nodetool-ai/protocol/api-schemas/assets.js";
+import type { ProjectResponse } from "@nodetool-ai/protocol/api-schemas/projects.js";
 import type { ScriptDocumentSchema } from "@nodetool-ai/protocol/api-schemas/scripts.js";
 import type { SettingWithValue } from "@nodetool-ai/protocol/api-schemas/settings.js";
 import type { ImageDocumentData } from "@nodetool-ai/protocol/api-schemas/sketch.js";
 import type { StoryboardDocumentSchema } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
+import type { ThreadKind } from "@nodetool-ai/protocol/api-schemas/threads.js";
 import type { TimelineDocument } from "@nodetool-ai/protocol/api-schemas/timeline.js";
+import type { Graph as WorkflowGraph } from "@nodetool-ai/protocol/api-schemas/workflows.js";
 import {
   HostError,
   isHostError,
   assetPut,
   assetQuery,
+  assetUpdateMeta,
   assertHostNotCancelled,
   entityCreate,
   entityPatch,
@@ -27,17 +31,28 @@ import {
   imageDocumentCreate,
   imageDocumentPatch,
   imageDocumentQuery,
+  jobQuery,
+  messageCreate,
+  messageQuery,
   normalizeHostAssetRow,
   normalizeHostEntityRow,
   normalizeHostImageDocumentRow,
+  normalizeHostJobRow,
+  normalizeHostMessageRow,
+  normalizeHostProjectRow,
   normalizeHostScriptRow,
   normalizeHostSettingRow,
   normalizeHostStoryboardRow,
+  normalizeHostThreadRow,
   normalizeHostTimelineSequenceRow,
+  normalizeHostWorkflowRow,
   notGrantedError,
   paginateHostRows,
   parseHostId,
   parseHostSchema,
+  projectCreate,
+  projectPatch,
+  projectQuery,
   runHostOp,
   scriptCreate,
   scriptPatch,
@@ -46,13 +61,22 @@ import {
   storyboardCreate,
   storyboardPatch,
   storyboardQuery,
+  threadCreate,
+  threadPatch,
+  threadQuery,
   timelineClipsDurationMs,
   timelineSequenceCreate,
   timelineSequencePatch,
   timelineSequenceQuery,
+  unservedWatch,
+  workflowCreate,
+  workflowPatch,
+  workflowQuery,
   type AssetPut,
   type AssetQuery,
   type AssetRow,
+  type AssetUpdateMeta,
+  type CollectionChange,
   type EntityCreate,
   type EntityPatch,
   type EntityQuery,
@@ -64,7 +88,16 @@ import {
   type ImageDocumentPatch,
   type ImageDocumentQuery,
   type ImageDocumentRow,
+  type JobQuery,
+  type JobRow,
+  type MessageCreate,
+  type MessageQuery,
+  type MessageRow,
   type Page,
+  type ProjectCreate,
+  type ProjectPatch,
+  type ProjectQuery,
+  type ProjectRow,
   type ScriptCreate,
   type ScriptPatch,
   type ScriptQuery,
@@ -75,10 +108,18 @@ import {
   type StoryboardPatch,
   type StoryboardQuery,
   type StoryboardRow,
+  type ThreadCreate,
+  type ThreadPatch,
+  type ThreadQuery,
+  type ThreadRow,
   type TimelineSequenceCreate,
   type TimelineSequencePatch,
   type TimelineSequenceQuery,
-  type TimelineSequenceRow
+  type TimelineSequenceRow,
+  type WorkflowCreate,
+  type WorkflowPatch,
+  type WorkflowQuery,
+  type WorkflowRow
 } from "@nodetool-ai/runtime-core";
 import type { NodetoolClient } from "./client.js";
 
@@ -175,6 +216,39 @@ function toAssetRowFromApi(res: AssetResponse): AssetRow {
   void proxy_url;
   void proxy_status;
   return normalizeHostAssetRow(rest, BACKEND);
+}
+
+function toProjectRowFromApi(res: ProjectResponse): ProjectRow {
+  const { folder, ...rest } = res;
+  void folder;
+  return normalizeHostProjectRow(rest, BACKEND);
+}
+
+type ApiWorkflowResponse = Awaited<
+  ReturnType<NodetoolClient["trpc"]["workflows"]["get"]["query"]>
+>;
+
+function toWorkflowRowFromApi(res: ApiWorkflowResponse): WorkflowRow {
+  return normalizeHostWorkflowRow(
+    {
+      ...res,
+      input_schema: res.input_schema ?? null,
+      output_schema: res.output_schema ?? null,
+      required_providers: res.required_providers ?? null,
+      required_models: res.required_models ?? null
+    },
+    BACKEND
+  );
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.byteLength; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
 }
 
 function entityRowFromAsset(
@@ -346,6 +420,98 @@ interface AssetMultipartJsonMeta {
   project_id?: string;
 }
 
+interface AssetUpdateBytesCallInput {
+  id: string;
+  name?: string;
+  content_type?: string;
+  data: string;
+  data_encoding: "base64";
+}
+
+interface WorkflowListCallInput {
+  limit?: number;
+  run_mode?: string;
+  tag?: string;
+  project_id?: string;
+  cursor?: string;
+}
+
+interface WorkflowCreateCallInput {
+  name: string;
+  project_id?: string;
+  tool_name?: string | null;
+  package_name?: string | null;
+  path?: string | null;
+  tags?: string[] | null;
+  description?: string | null;
+  thumbnail?: string | null;
+  thumbnail_url?: string | null;
+  access?: string;
+  graph: WorkflowGraph;
+  settings?: WorkflowCreate["settings"];
+  run_mode?: string | null;
+  workspace_id?: string | null;
+  html_app?: string | null;
+  app_doc?: WorkflowCreate["app_doc"];
+}
+
+interface WorkflowUpdateCallInput extends WorkflowCreateCallInput {
+  id: string;
+  expected_updated_at?: string;
+}
+
+interface JobListCallInput {
+  limit?: number;
+  workflow_id?: string;
+  project_id?: string;
+  include_outputs?: boolean;
+  start_key?: string;
+}
+
+interface ThreadListCallInput {
+  limit?: number;
+  cursor?: string;
+  reverse?: boolean;
+  workflow_id?: string;
+  project_id?: string;
+}
+
+interface ThreadCreateCallInput {
+  title?: string;
+  workflow_id?: string | null;
+  project_id?: string;
+  kind?: ThreadKind;
+}
+
+interface MessageListCallInput {
+  thread_id: string;
+  limit?: number;
+  cursor?: string;
+  reverse?: boolean;
+}
+
+interface MessageCreateCallInput {
+  thread_id: string;
+  workflow_id?: string | null;
+  role: string;
+  name?: string | null;
+  content: MessageCreate["content"];
+  tool_call_id?: string | null;
+  tool_calls?: MessageCreate["tool_calls"];
+}
+
+interface ProjectCreateCallInput {
+  id?: string;
+  name: string;
+  kind?: string;
+}
+
+interface ProjectUpdateCallInput {
+  id: string;
+  name?: string;
+  kind?: string;
+}
+
 function settingValueToString(
   item: Pick<Partial<SettingWithValue>, "value">
 ): string | null {
@@ -396,6 +562,10 @@ export function createServerHost(
       async fetch(): Promise<never> {
         assertHostNotCancelled(signal, BACKEND);
         throw notGrantedError("io.fetch", BACKEND);
+      },
+      async exec(): Promise<never> {
+        assertHostNotCancelled(signal, BACKEND);
+        throw notGrantedError("io.exec", BACKEND);
       }
     },
     db: {
@@ -448,6 +618,418 @@ export function createServerHost(
               next: res.next
             };
           });
+        },
+        watch(): AsyncIterable<CollectionChange<AssetRow>> {
+          assertHostNotCancelled(signal, BACKEND);
+          return unservedWatch("db.assets.watch", BACKEND);
+        }
+      },
+      workflows: {
+        async get(id: string): Promise<WorkflowRow | null> {
+          return callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            try {
+              const res = await client.trpc.workflows.get.query({
+                id: validId
+              });
+              return toWorkflowRowFromApi(res);
+            } catch (err) {
+              if (err instanceof Error && isTrpcNotFound(err)) {
+                return null;
+              }
+              throw err;
+            }
+          });
+        },
+        async list(
+          query?: WorkflowQuery,
+          cursor?: string | null
+        ): Promise<Page<WorkflowRow>> {
+          return callServer(signal, async () => {
+            const parsed =
+              query !== undefined
+                ? parseHostSchema(workflowQuery, query, BACKEND)
+                : {};
+            const input: WorkflowListCallInput = {
+              limit: parsed.limit ?? 50
+            };
+            if (parsed.run_mode !== undefined) input.run_mode = parsed.run_mode;
+            if (parsed.tag !== undefined) input.tag = parsed.tag;
+            if (projectId !== undefined) input.project_id = projectId;
+            if (cursor) input.cursor = cursor;
+            const res = await client.trpc.workflows.list.query(input);
+            return {
+              rows: res.workflows.map(toWorkflowRowFromApi),
+              next: res.next
+            };
+          });
+        },
+        async create(input: WorkflowCreate): Promise<WorkflowRow> {
+          return callServer(signal, async () => {
+            const parsed = parseHostSchema(workflowCreate, input, BACKEND);
+            const basePayload: WorkflowCreateCallInput = {
+              name: parsed.name,
+              graph: parsed.graph ?? { nodes: [], edges: [] }
+            };
+            if (projectId !== undefined) basePayload.project_id = projectId;
+            if (parsed.tool_name !== undefined) {
+              basePayload.tool_name = parsed.tool_name;
+            }
+            if (parsed.package_name !== undefined) {
+              basePayload.package_name = parsed.package_name;
+            }
+            if (parsed.path !== undefined) basePayload.path = parsed.path;
+            if (parsed.tags !== undefined) basePayload.tags = parsed.tags;
+            if (parsed.description !== undefined) {
+              basePayload.description = parsed.description;
+            }
+            if (parsed.thumbnail !== undefined) {
+              basePayload.thumbnail = parsed.thumbnail;
+            }
+            if (parsed.thumbnail_url !== undefined) {
+              basePayload.thumbnail_url = parsed.thumbnail_url;
+            }
+            if (parsed.access !== undefined) basePayload.access = parsed.access;
+            if (parsed.settings !== undefined) {
+              basePayload.settings = parsed.settings;
+            }
+            if (parsed.run_mode !== undefined) {
+              basePayload.run_mode = parsed.run_mode;
+            }
+            if (parsed.workspace_id !== undefined) {
+              basePayload.workspace_id = parsed.workspace_id;
+            }
+            if (parsed.html_app !== undefined) {
+              basePayload.html_app = parsed.html_app;
+            }
+            if (parsed.app_doc !== undefined) {
+              basePayload.app_doc = parsed.app_doc;
+            }
+            if (parsed.id !== undefined) {
+              try {
+                const existing = await client.trpc.workflows.get.query({
+                  id: parsed.id
+                });
+                return toWorkflowRowFromApi(existing);
+              } catch (err) {
+                if (!(err instanceof Error && isTrpcNotFound(err))) {
+                  throw err;
+                }
+              }
+              const created = await client.trpc.workflows.update.mutate({
+                id: parsed.id,
+                ...basePayload
+              });
+              return toWorkflowRowFromApi(created);
+            }
+            const created = await client.trpc.workflows.create.mutate(
+              basePayload
+            );
+            return toWorkflowRowFromApi(created);
+          });
+        },
+        async update(id: string, patch: WorkflowPatch): Promise<WorkflowRow> {
+          return callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            const parsed = parseHostSchema(workflowPatch, patch, BACKEND);
+            const existing = await client.trpc.workflows.get.query({
+              id: validId
+            });
+            const payload: WorkflowUpdateCallInput = {
+              id: validId,
+              name: parsed.name ?? existing.name,
+              graph: parsed.graph ?? existing.graph ?? { nodes: [], edges: [] },
+              tool_name:
+                parsed.tool_name !== undefined
+                  ? parsed.tool_name
+                  : existing.tool_name,
+              package_name:
+                parsed.package_name !== undefined
+                  ? parsed.package_name
+                  : existing.package_name,
+              path: parsed.path !== undefined ? parsed.path : existing.path,
+              tags:
+                parsed.tags !== undefined ? parsed.tags : (existing.tags ?? []),
+              description:
+                parsed.description !== undefined
+                  ? parsed.description
+                  : (existing.description ?? ""),
+              thumbnail:
+                parsed.thumbnail !== undefined
+                  ? parsed.thumbnail
+                  : existing.thumbnail,
+              thumbnail_url:
+                parsed.thumbnail_url !== undefined
+                  ? parsed.thumbnail_url
+                  : existing.thumbnail_url,
+              access: parsed.access ?? existing.access,
+              settings:
+                parsed.settings !== undefined
+                  ? parsed.settings
+                  : existing.settings,
+              run_mode:
+                parsed.run_mode !== undefined
+                  ? parsed.run_mode
+                  : existing.run_mode,
+              workspace_id:
+                parsed.workspace_id !== undefined
+                  ? parsed.workspace_id
+                  : existing.workspace_id,
+              html_app:
+                parsed.html_app !== undefined
+                  ? parsed.html_app
+                  : existing.html_app,
+              app_doc:
+                parsed.app_doc !== undefined ? parsed.app_doc : existing.app_doc
+            };
+            if (parsed.baseUpdatedAt !== undefined) {
+              payload.expected_updated_at = parsed.baseUpdatedAt;
+            } else if (existing.updated_at) {
+              payload.expected_updated_at = existing.updated_at;
+            }
+            const updated = await client.trpc.workflows.update.mutate(payload);
+            return toWorkflowRowFromApi(updated);
+          });
+        },
+        async delete(id: string): Promise<void> {
+          await callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            await client.trpc.workflows.delete.mutate({ id: validId });
+          });
+        },
+        watch(): AsyncIterable<CollectionChange<WorkflowRow>> {
+          assertHostNotCancelled(signal, BACKEND);
+          return unservedWatch("db.workflows.watch", BACKEND);
+        }
+      },
+      jobs: {
+        async get(id: string): Promise<JobRow | null> {
+          return callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            try {
+              const res = await client.trpc.jobs.get.query({ id: validId });
+              return normalizeHostJobRow(res, BACKEND);
+            } catch (err) {
+              if (err instanceof Error && isTrpcNotFound(err)) {
+                return null;
+              }
+              throw err;
+            }
+          });
+        },
+        async list(
+          query?: JobQuery,
+          cursor?: string | null
+        ): Promise<Page<JobRow>> {
+          return callServer(signal, async () => {
+            const parsed =
+              query !== undefined
+                ? parseHostSchema(jobQuery, query, BACKEND)
+                : {};
+            if (parsed.status !== undefined) {
+              const matched: JobRow[] = [];
+              let pageCursor: string | undefined;
+              for (;;) {
+                const listArgs: JobListCallInput = {
+                  limit: 500,
+                  include_outputs: parsed.include_outputs ?? false
+                };
+                if (parsed.workflow_id !== undefined) {
+                  listArgs.workflow_id = parsed.workflow_id;
+                }
+                if (projectId !== undefined) listArgs.project_id = projectId;
+                if (pageCursor !== undefined) listArgs.start_key = pageCursor;
+                const res = await client.trpc.jobs.list.query(listArgs);
+                for (const job of res.jobs) {
+                  if (job.status === parsed.status) {
+                    matched.push(normalizeHostJobRow(job, BACKEND));
+                  }
+                }
+                if (!res.next_start_key) break;
+                pageCursor = res.next_start_key;
+              }
+              return paginateHostRows(
+                matched,
+                (row) => row.id,
+                parsed.limit ?? 50,
+                cursor,
+                BACKEND
+              );
+            }
+            const listArgs: JobListCallInput = {
+              limit: parsed.limit ?? 50,
+              include_outputs: parsed.include_outputs ?? false
+            };
+            if (parsed.workflow_id !== undefined) {
+              listArgs.workflow_id = parsed.workflow_id;
+            }
+            if (projectId !== undefined) listArgs.project_id = projectId;
+            if (cursor) listArgs.start_key = cursor;
+            const res = await client.trpc.jobs.list.query(listArgs);
+            return {
+              rows: res.jobs.map((job) => normalizeHostJobRow(job, BACKEND)),
+              next: res.next_start_key
+            };
+          });
+        },
+        watch(): AsyncIterable<CollectionChange<JobRow>> {
+          assertHostNotCancelled(signal, BACKEND);
+          return unservedWatch("db.jobs.watch", BACKEND);
+        }
+      },
+      threads: {
+        async get(id: string): Promise<ThreadRow | null> {
+          return callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            try {
+              const res = await client.trpc.threads.get.query({ id: validId });
+              return normalizeHostThreadRow(res, BACKEND);
+            } catch (err) {
+              if (err instanceof Error && isTrpcNotFound(err)) {
+                return null;
+              }
+              throw err;
+            }
+          });
+        },
+        async list(
+          query?: ThreadQuery,
+          cursor?: string | null
+        ): Promise<Page<ThreadRow>> {
+          return callServer(signal, async () => {
+            const parsed =
+              query !== undefined
+                ? parseHostSchema(threadQuery, query, BACKEND)
+                : {};
+            const input: ThreadListCallInput = {
+              limit: parsed.limit ?? 50
+            };
+            if (parsed.reverse !== undefined) input.reverse = parsed.reverse;
+            if (parsed.workflow_id !== undefined) {
+              input.workflow_id = parsed.workflow_id;
+            }
+            if (projectId !== undefined) input.project_id = projectId;
+            if (cursor) input.cursor = cursor;
+            const res = await client.trpc.threads.list.query(input);
+            return {
+              rows: res.threads.map((row) =>
+                normalizeHostThreadRow(row, BACKEND)
+              ),
+              next: res.next
+            };
+          });
+        },
+        async create(input: ThreadCreate): Promise<ThreadRow> {
+          return callServer(signal, async () => {
+            const parsed = parseHostSchema(threadCreate, input, BACKEND);
+            const payload: ThreadCreateCallInput = {};
+            if (parsed.title !== undefined) payload.title = parsed.title;
+            if (parsed.workflow_id !== undefined) {
+              payload.workflow_id = parsed.workflow_id;
+            }
+            if (parsed.kind !== undefined) payload.kind = parsed.kind;
+            if (projectId !== undefined) payload.project_id = projectId;
+            const created = await client.trpc.threads.create.mutate(payload);
+            return normalizeHostThreadRow(created, BACKEND);
+          });
+        },
+        async update(id: string, patch: ThreadPatch): Promise<ThreadRow> {
+          return callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            const parsed = parseHostSchema(threadPatch, patch, BACKEND);
+            if (parsed.title === undefined) {
+              throw new HostError(
+                "invalid",
+                "At least one field must be provided",
+                BACKEND
+              );
+            }
+            const updated = await client.trpc.threads.update.mutate({
+              id: validId,
+              title: parsed.title
+            });
+            return normalizeHostThreadRow(updated, BACKEND);
+          });
+        },
+        async delete(id: string): Promise<void> {
+          await callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            await client.trpc.threads.delete.mutate({ id: validId });
+          });
+        },
+        watch(): AsyncIterable<CollectionChange<ThreadRow>> {
+          assertHostNotCancelled(signal, BACKEND);
+          return unservedWatch("db.threads.watch", BACKEND);
+        }
+      },
+      messages: {
+        async get(id: string): Promise<MessageRow | null> {
+          return callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            try {
+              const res = await client.trpc.messages.get.query({ id: validId });
+              return normalizeHostMessageRow(res, BACKEND);
+            } catch (err) {
+              if (err instanceof Error && isTrpcNotFound(err)) {
+                return null;
+              }
+              throw err;
+            }
+          });
+        },
+        async list(
+          query?: MessageQuery,
+          cursor?: string | null
+        ): Promise<Page<MessageRow>> {
+          return callServer(signal, async () => {
+            if (!query) {
+              throw new HostError(
+                "invalid",
+                "thread_id is required to list messages",
+                BACKEND
+              );
+            }
+            const parsed = parseHostSchema(messageQuery, query, BACKEND);
+            const input: MessageListCallInput = {
+              thread_id: parsed.thread_id,
+              limit: parsed.limit ?? 100
+            };
+            if (parsed.reverse !== undefined) input.reverse = parsed.reverse;
+            if (cursor) input.cursor = cursor;
+            const res = await client.trpc.messages.list.query(input);
+            return {
+              rows: res.messages.map((row) =>
+                normalizeHostMessageRow(row, BACKEND)
+              ),
+              next: res.next
+            };
+          });
+        },
+        async create(input: MessageCreate): Promise<MessageRow> {
+          return callServer(signal, async () => {
+            const parsed = parseHostSchema(messageCreate, input, BACKEND);
+            const payload: MessageCreateCallInput = {
+              thread_id: parsed.thread_id,
+              role: parsed.role,
+              content: parsed.content
+            };
+            if (parsed.workflow_id !== undefined) {
+              payload.workflow_id = parsed.workflow_id;
+            }
+            if (parsed.name !== undefined) payload.name = parsed.name;
+            if (parsed.tool_call_id !== undefined) {
+              payload.tool_call_id = parsed.tool_call_id;
+            }
+            if (parsed.tool_calls !== undefined) {
+              payload.tool_calls = parsed.tool_calls;
+            }
+            const created = await client.trpc.messages.create.mutate(payload);
+            return normalizeHostMessageRow(created, BACKEND);
+          });
+        },
+        watch(): AsyncIterable<CollectionChange<MessageRow>> {
+          assertHostNotCancelled(signal, BACKEND);
+          return unservedWatch("db.messages.watch", BACKEND);
         }
       },
       storyboards: {
@@ -547,6 +1129,10 @@ export function createServerHost(
             const validId = parseHostId(id, BACKEND);
             await client.trpc.storyboards.delete.mutate({ id: validId });
           });
+        },
+        watch(): AsyncIterable<CollectionChange<StoryboardRow>> {
+          assertHostNotCancelled(signal, BACKEND);
+          return unservedWatch("db.storyboards.watch", BACKEND);
         }
       },
       scripts: {
@@ -637,6 +1223,10 @@ export function createServerHost(
             const validId = parseHostId(id, BACKEND);
             await client.trpc.scripts.delete.mutate({ id: validId });
           });
+        },
+        watch(): AsyncIterable<CollectionChange<ScriptRow>> {
+          assertHostNotCancelled(signal, BACKEND);
+          return unservedWatch("db.scripts.watch", BACKEND);
         }
       },
       timelineSequences: {
@@ -751,6 +1341,10 @@ export function createServerHost(
             const validId = parseHostId(id, BACKEND);
             await client.trpc.timeline.delete.mutate({ id: validId });
           });
+        },
+        watch(): AsyncIterable<CollectionChange<TimelineSequenceRow>> {
+          assertHostNotCancelled(signal, BACKEND);
+          return unservedWatch("db.timelineSequences.watch", BACKEND);
         }
       },
       imageDocuments: {
@@ -850,6 +1444,10 @@ export function createServerHost(
             const validId = parseHostId(id, BACKEND);
             await client.trpc.sketch.delete.mutate({ id: validId });
           });
+        },
+        watch(): AsyncIterable<CollectionChange<ImageDocumentRow>> {
+          assertHostNotCancelled(signal, BACKEND);
+          return unservedWatch("db.imageDocuments.watch", BACKEND);
         }
       },
       entities: {
@@ -1119,6 +1717,83 @@ export function createServerHost(
               metadata: nextMetadata
             });
           });
+        },
+        watch(): AsyncIterable<CollectionChange<EntityRow>> {
+          assertHostNotCancelled(signal, BACKEND);
+          return unservedWatch("db.entities.watch", BACKEND);
+        }
+      },
+      projects: {
+        async get(id: string): Promise<ProjectRow | null> {
+          return callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            try {
+              const detail = await client.trpc.projects.get.query({
+                id: validId
+              });
+              return toProjectRowFromApi(detail.project);
+            } catch (err) {
+              if (err instanceof Error && isTrpcNotFound(err)) {
+                return null;
+              }
+              throw err;
+            }
+          });
+        },
+        async list(
+          query?: ProjectQuery,
+          cursor?: string | null
+        ): Promise<Page<ProjectRow>> {
+          return callServer(signal, async () => {
+            const parsed =
+              query !== undefined
+                ? parseHostSchema(projectQuery, query, BACKEND)
+                : {};
+            const items = parsed.archived
+              ? await client.trpc.projects.archived.query({})
+              : await client.trpc.projects.list.query({});
+            const rows = items.map(toProjectRowFromApi);
+            return paginateHostRows(
+              rows,
+              (row) => row.id,
+              parsed.limit ?? 50,
+              cursor,
+              BACKEND
+            );
+          });
+        },
+        async create(input: ProjectCreate): Promise<ProjectRow> {
+          return callServer(signal, async () => {
+            const parsed = parseHostSchema(projectCreate, input, BACKEND);
+            const payload: ProjectCreateCallInput = {
+              name: parsed.name
+            };
+            if (parsed.id !== undefined) payload.id = parsed.id;
+            if (parsed.kind !== undefined) payload.kind = parsed.kind;
+            const created = await client.trpc.projects.create.mutate(payload);
+            return toProjectRowFromApi(created);
+          });
+        },
+        async update(id: string, patch: ProjectPatch): Promise<ProjectRow> {
+          return callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            const parsed = parseHostSchema(projectPatch, patch, BACKEND);
+            const payload: ProjectUpdateCallInput = { id: validId };
+            if (parsed.name !== undefined) payload.name = parsed.name;
+            if (parsed.kind !== undefined) payload.kind = parsed.kind;
+            const updated = await client.trpc.projects.update.mutate(payload);
+            return toProjectRowFromApi(updated);
+          });
+        },
+        async delete(id: string): Promise<void> {
+          await callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            await client.trpc.projects.delete.mutate({ id: validId });
+          });
+        },
+        watch(): AsyncIterable<CollectionChange<ProjectRow>> {
+          assertHostNotCancelled(signal, BACKEND);
+          return unservedWatch("db.projects.watch", BACKEND);
         }
       },
       settings: {
@@ -1150,6 +1825,10 @@ export function createServerHost(
               BACKEND
             );
           });
+        },
+        watch(): AsyncIterable<CollectionChange<SettingRow>> {
+          assertHostNotCancelled(signal, BACKEND);
+          return unservedWatch("db.settings.watch", BACKEND);
         }
       }
     },
@@ -1288,6 +1967,87 @@ export function createServerHost(
             }
             return new Uint8Array(await response.arrayBuffer());
           });
+        },
+        async update(
+          id: string,
+          bytes: Uint8Array,
+          meta?: AssetUpdateMeta
+        ): Promise<AssetRow | null> {
+          return callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            if (!(bytes instanceof Uint8Array)) {
+              throw new HostError(
+                "invalid",
+                "Asset bytes must be a Uint8Array",
+                BACKEND
+              );
+            }
+            const parsedMeta =
+              meta !== undefined
+                ? parseHostSchema(assetUpdateMeta, meta, BACKEND)
+                : undefined;
+            const payload: AssetUpdateBytesCallInput = {
+              id: validId,
+              data: bytesToBase64(bytes),
+              data_encoding: "base64"
+            };
+            if (parsedMeta?.name !== undefined) payload.name = parsedMeta.name;
+            if (parsedMeta?.contentType !== undefined) {
+              payload.content_type = parsedMeta.contentType;
+            }
+            try {
+              const updated = await client.trpc.assets.update.mutate(payload);
+              return toAssetRowFromApi(updated);
+            } catch (err) {
+              if (err instanceof Error && isTrpcNotFound(err)) {
+                return null;
+              }
+              throw err;
+            }
+          });
+        },
+        async url(id: string): Promise<string | null> {
+          return callServer(signal, async () => {
+            const validId = parseHostId(id, BACKEND);
+            try {
+              const asset = await client.trpc.assets.get.query({ id: validId });
+              if (!asset.get_url) return null;
+              return resolveServerUrl(client.baseUrl, asset.get_url);
+            } catch (err) {
+              if (err instanceof Error && isTrpcNotFound(err)) {
+                return null;
+              }
+              throw err;
+            }
+          });
+        }
+      },
+      temp: {
+        async put(): Promise<never> {
+          assertHostNotCancelled(signal, BACKEND);
+          throw notGrantedError("storage.temp", BACKEND);
+        },
+        async read(): Promise<never> {
+          assertHostNotCancelled(signal, BACKEND);
+          throw notGrantedError("storage.temp", BACKEND);
+        },
+        async delete(): Promise<never> {
+          assertHostNotCancelled(signal, BACKEND);
+          throw notGrantedError("storage.temp", BACKEND);
+        }
+      },
+      cache: {
+        async get(): Promise<never> {
+          assertHostNotCancelled(signal, BACKEND);
+          throw notGrantedError("storage.cache", BACKEND);
+        },
+        async set(): Promise<never> {
+          assertHostNotCancelled(signal, BACKEND);
+          throw notGrantedError("storage.cache", BACKEND);
+        },
+        async delete(): Promise<never> {
+          assertHostNotCancelled(signal, BACKEND);
+          throw notGrantedError("storage.cache", BACKEND);
         }
       }
     },

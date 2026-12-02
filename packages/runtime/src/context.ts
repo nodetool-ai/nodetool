@@ -90,6 +90,8 @@ import {
   notGrantedError,
   parseHostFetchAuth,
   type Host,
+  type HostExecOptions,
+  type HostExecResult,
   type HostFetchInit,
   type RawAssetRecord,
   type RawImageDocumentRecord,
@@ -902,6 +904,8 @@ export class ProcessingContext implements RuntimeNodeContext {
   private _host: Host | null = null;
   private _hostScratchDir: string | null = null;
   private _hostScratchWorkspace: Workspace | null = null;
+  private _hostTempStorage: Map<string, Uint8Array> | null = null;
+  private _hostExecAllowlist = new Map<string, string>();
   private readonly _inheritHostDefaults: boolean;
   private readonly _assetBytesResolver?: (reference: string) => Promise<Uint8Array | null>;
   /** Provider cache keyed by provider id. */
@@ -1009,6 +1013,7 @@ export class ProcessingContext implements RuntimeNodeContext {
     appRunContext?: AppRunContext;
     runTraceContext?: RunTraceScope;
     appRunCostAccount?: AppRunCostAccount;
+    hostExecAllowlist?: Readonly<Record<string, string>> | readonly string[];
   }) {
     this._inheritHostDefaults = opts.inheritHostDefaults ?? true;
     this._assetBytesResolver = opts.assetBytesResolver;
@@ -1054,6 +1059,9 @@ export class ProcessingContext implements RuntimeNodeContext {
     this._modelInterfaces = opts.modelInterfaces ?? null;
     this._retainMessageQueue = opts.retainMessageQueue ?? true;
     this.triggerEvent = opts.triggerEvent ?? null;
+    if (opts.hostExecAllowlist) {
+      this.setHostExecAllowlist(opts.hostExecAllowlist);
+    }
   }
 
   /**
@@ -1224,6 +1232,8 @@ export class ProcessingContext implements RuntimeNodeContext {
         getProjectWorkspace: () => this.workspace,
         getScratchWorkspace: () => this.ensureHostScratchWorkspace(),
         fetch: async (url, init) => this.hostFetch(url, init),
+        exec: async (program, args, options) =>
+          this.hostExec(program, args, options),
         getSecret: async (key) => this.getSecret(key),
         getSetting: async (key) => this.getSetting(key),
         listSettings: async (keys) => {
@@ -1319,6 +1329,92 @@ export class ProcessingContext implements RuntimeNodeContext {
             requireOwnedAsset: true
           });
           return resolved.bytes;
+        },
+        updateAssetBytes: async (id, bytes, meta) => {
+          if (!this.hasModelInterface("updateAssetBytes")) {
+            throw notGrantedError("storage.assets.update", "server-context");
+          }
+          const updated = await this.updateAssetBytes({
+            assetId: id,
+            content: bytes,
+            contentType: meta?.contentType,
+            name: meta?.name
+          });
+          if (!updated) return null;
+          const getAssetFn = this.modelInterfaces()?.getAsset;
+          if (getAssetFn) {
+            const full = await getAssetFn({ userId: this.userId, id });
+            if (full) return full;
+          }
+          return {
+            id: updated.id,
+            name: updated.name,
+            content_type: updated.content_type,
+            size: bytes.byteLength,
+            metadata: updated.metadata,
+            workspace_path: updated.workspace_path ?? undefined
+          };
+        },
+        getAssetUrl: async (id) => this.hostAssetUrl(id),
+        putTempBytes: async (key, bytes, contentType) => {
+          const normalized = key.startsWith("memory://")
+            ? key.slice("memory://".length)
+            : key;
+          if (this.storage) {
+            return this.storage.store(normalized, bytes, contentType);
+          }
+          if (!this._hostTempStorage) {
+            this._hostTempStorage = new Map();
+          }
+          this._hostTempStorage.set(normalized, new Uint8Array(bytes));
+          return `memory://${normalized}`;
+        },
+        readTempBytes: async (keyOrUri) => {
+          if (this.storage) {
+            const uri = keyOrUri.includes("://")
+              ? keyOrUri
+              : this.storage.uriForKey(keyOrUri);
+            return this.storage.retrieve(uri);
+          }
+          const normalized = keyOrUri.startsWith("memory://")
+            ? keyOrUri.slice("memory://".length)
+            : keyOrUri;
+          const bytes = this._hostTempStorage?.get(normalized);
+          return bytes ? new Uint8Array(bytes) : null;
+        },
+        deleteTempBytes: async (keyOrUri) => {
+          if (this.storage) {
+            const uri = keyOrUri.includes("://")
+              ? keyOrUri
+              : this.storage.uriForKey(keyOrUri);
+            return this.storage.delete(uri);
+          }
+          const normalized = keyOrUri.startsWith("memory://")
+            ? keyOrUri.slice("memory://".length)
+            : keyOrUri;
+          return this._hostTempStorage?.delete(normalized) ?? false;
+        },
+        cacheGet: async <T>(key: string): Promise<T | null> => {
+          const scopedKey = `host:${this.userId}:${key}`;
+          const value = await this.cache.get<T>(scopedKey);
+          return value === undefined ? null : value;
+        },
+        cacheSet: async <T>(
+          key: string,
+          value: T,
+          ttlMs?: number
+        ): Promise<void> => {
+          const scopedKey = `host:${this.userId}:${key}`;
+          const ttlSeconds = ttlMs !== undefined ? ttlMs / 1000 : undefined;
+          await this.cache.set(scopedKey, value, ttlSeconds);
+        },
+        cacheDelete: async (key: string): Promise<boolean> => {
+          const scopedKey = `host:${this.userId}:${key}`;
+          const existed = await this.cache.has(scopedKey);
+          if (existed) {
+            await this.cache.delete(scopedKey);
+          }
+          return existed;
         },
         getStoryboard: async (id) => {
           if (!this.hasModelInterface("getStoryboard")) {
@@ -1619,10 +1715,300 @@ export class ProcessingContext implements RuntimeNodeContext {
             throw notGrantedError("db.entities", "server-context");
           }
           return fn({ userId: this.userId, id });
+        },
+        getWorkflow: async (id) => {
+          const fn = this.modelInterfaces()?.getWorkflow;
+          if (!fn) {
+            throw notGrantedError("db.workflows", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        listWorkflows: async (query, cursor) => {
+          const fn = this.modelInterfaces()?.listWorkflows;
+          if (!fn) {
+            throw notGrantedError("db.workflows", "server-context");
+          }
+          return fn({
+            userId: this.userId,
+            projectId: this.projectId,
+            query,
+            cursor
+          });
+        },
+        createWorkflow: async (input) => {
+          const fn = this.modelInterfaces()?.createWorkflow;
+          if (!fn) {
+            throw notGrantedError("db.workflows", "server-context");
+          }
+          return fn({
+            userId: this.userId,
+            projectId: this.projectId ?? "default",
+            input
+          });
+        },
+        updateWorkflow: async (id, patch) => {
+          const fn = this.modelInterfaces()?.updateWorkflow;
+          if (!fn) {
+            throw notGrantedError("db.workflows", "server-context");
+          }
+          return fn({ userId: this.userId, id, patch });
+        },
+        deleteWorkflow: async (id) => {
+          const fn = this.modelInterfaces()?.deleteWorkflow;
+          if (!fn) {
+            throw notGrantedError("db.workflows", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        getJob: async (id) => {
+          const fn = this.modelInterfaces()?.getHostJob;
+          if (!fn) {
+            throw notGrantedError("db.jobs", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        listJobs: async (query, cursor) => {
+          const fn = this.modelInterfaces()?.listJobs;
+          if (!fn) {
+            throw notGrantedError("db.jobs", "server-context");
+          }
+          return fn({
+            userId: this.userId,
+            projectId: this.projectId,
+            query,
+            cursor
+          });
+        },
+        getThread: async (id) => {
+          const fn = this.modelInterfaces()?.getThread;
+          if (!fn) {
+            throw notGrantedError("db.threads", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        listThreads: async (query, cursor) => {
+          const fn = this.modelInterfaces()?.listThreads;
+          if (!fn) {
+            throw notGrantedError("db.threads", "server-context");
+          }
+          return fn({
+            userId: this.userId,
+            projectId: this.projectId,
+            query,
+            cursor
+          });
+        },
+        createThread: async (input) => {
+          const fn = this.modelInterfaces()?.createThread;
+          if (!fn) {
+            throw notGrantedError("db.threads", "server-context");
+          }
+          return fn({
+            userId: this.userId,
+            projectId: this.projectId ?? "default",
+            input
+          });
+        },
+        updateThread: async (id, patch) => {
+          const fn = this.modelInterfaces()?.updateThread;
+          if (!fn) {
+            throw notGrantedError("db.threads", "server-context");
+          }
+          return fn({ userId: this.userId, id, patch });
+        },
+        deleteThread: async (id) => {
+          const fn = this.modelInterfaces()?.deleteThread;
+          if (!fn) {
+            throw notGrantedError("db.threads", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        getMessage: async (id) => {
+          const fn = this.modelInterfaces()?.getMessage;
+          if (!fn) {
+            throw notGrantedError("db.messages", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        listMessages: async (query, cursor) => {
+          const fn = this.modelInterfaces()?.listMessages;
+          if (!fn) {
+            throw notGrantedError("db.messages", "server-context");
+          }
+          return fn({ userId: this.userId, query, cursor });
+        },
+        createMessage: async (input) => {
+          const fn = this.modelInterfaces()?.createHostMessage;
+          if (!fn) {
+            throw notGrantedError("db.messages", "server-context");
+          }
+          return fn({ userId: this.userId, input });
+        },
+        getProject: async (id) => {
+          const fn = this.modelInterfaces()?.getProject;
+          if (!fn) {
+            throw notGrantedError("db.projects", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        listProjects: async (query) => {
+          const fn = this.modelInterfaces()?.listProjects;
+          if (!fn) {
+            throw notGrantedError("db.projects", "server-context");
+          }
+          return fn({ userId: this.userId, query });
+        },
+        createProject: async (input) => {
+          const fn = this.modelInterfaces()?.createProject;
+          if (!fn) {
+            throw notGrantedError("db.projects", "server-context");
+          }
+          return fn({ userId: this.userId, input });
+        },
+        updateProject: async (id, patch) => {
+          const fn = this.modelInterfaces()?.updateProject;
+          if (!fn) {
+            throw notGrantedError("db.projects", "server-context");
+          }
+          return fn({ userId: this.userId, id, patch });
+        },
+        deleteProject: async (id) => {
+          const fn = this.modelInterfaces()?.deleteProject;
+          if (!fn) {
+            throw notGrantedError("db.projects", "server-context");
+          }
+          return fn({ userId: this.userId, id });
         }
       });
     }
     return this._host;
+  }
+
+  /**
+   * Configure the explicit allowlist of logical programs `host.io.exec` may
+   * invoke on this context. An array maps each program name to itself on PATH;
+   * a record maps logical names to explicit executables.
+   */
+  setHostExecAllowlist(
+    programs: Readonly<Record<string, string>> | readonly string[]
+  ): void {
+    this._hostExecAllowlist.clear();
+    if (Array.isArray(programs)) {
+      for (const name of programs) {
+        this._hostExecAllowlist.set(name, name);
+      }
+      return;
+    }
+    for (const [name, executable] of Object.entries(programs)) {
+      this._hostExecAllowlist.set(name, executable);
+    }
+  }
+
+  private async hostAssetUrl(id: string): Promise<string | null> {
+    let row: { id: string; content_type: string } | null;
+    const getAssetFn = this.modelInterfaces()?.getAsset;
+    if (getAssetFn) {
+      row = await getAssetFn({ userId: this.userId, id });
+    } else if (this.hasModelInterface("getAssetInfo")) {
+      row = await this.getAssetInfo(id);
+    } else {
+      throw notGrantedError("storage.assets.url", "server-context");
+    }
+    if (!row) return null;
+
+    const candidates = assetFileNameCandidates(row.id, row.content_type);
+    const adapters = this.assetAdapters();
+    for (const adapter of adapters) {
+      for (const candidate of candidates) {
+        for (const key of this.assetKeysFor(candidate)) {
+          const storageUri = adapter.uriForKey(key);
+          const exists = await adapter.exists(storageUri).catch(() => false);
+          if (!exists) continue;
+          if (adapter.createDownloadUrl) {
+            const signed = await adapter
+              .createDownloadUrl(storageUri)
+              .catch(() => null);
+            if (signed) return signed;
+          }
+          const local = await adapter.localPath(storageUri).catch(() => null);
+          if (local && nodeUrl) {
+            return nodeUrl.pathToFileURL(local).toString();
+          }
+          if (this._tempUrlResolver) {
+            const resolved = await this._tempUrlResolver(storageUri);
+            if (resolved) return resolved;
+          }
+          return storageUri;
+        }
+      }
+    }
+    return `asset://${row.id}`;
+  }
+
+  private async hostExec(
+    program: string,
+    args: readonly string[],
+    options: HostExecOptions
+  ): Promise<HostExecResult> {
+    const backend = "server-context" as const;
+    const executable = this._hostExecAllowlist.get(program);
+    if (!executable || !nodeFsP || !nodeOs || !nodePath) {
+      throw notGrantedError(`io.exec("${program}")`, backend);
+    }
+    const { runHostBinary } = await import("./host-binaries.js");
+    const stageDir = await nodeFsP.mkdtemp(
+      nodePath.join(nodeOs.tmpdir(), "nodetool-host-exec-")
+    );
+    const stageRoot = nodePath.resolve(stageDir);
+    const resolveStagedPath = (relPath: string): string => {
+      const target = nodePath.resolve(stageRoot, relPath);
+      if (
+        target !== stageRoot &&
+        !target.startsWith(`${stageRoot}${nodePath.sep}`)
+      ) {
+        throw new HostError(
+          "invalid",
+          `Staged path escapes exec directory: "${relPath}"`,
+          backend
+        );
+      }
+      return target;
+    };
+
+    try {
+      if (options.files) {
+        for (const [relPath, bytes] of Object.entries(options.files)) {
+          const target = resolveStagedPath(relPath);
+          await nodeFsP.mkdir(nodePath.dirname(target), { recursive: true });
+          await nodeFsP.writeFile(target, bytes);
+        }
+      }
+      const res = await runHostBinary(executable, [...args], {
+        cwd: stageRoot,
+        timeoutMs: options.timeoutMs ?? 60_000,
+        signal: options.signal
+      });
+      const outputs: Record<string, Uint8Array> = {};
+      if (options.outputPaths) {
+        for (const relPath of options.outputPaths) {
+          const target = resolveStagedPath(relPath);
+          try {
+            const buf = await nodeFsP.readFile(target);
+            outputs[relPath] = new Uint8Array(buf);
+          } catch {
+            // Absent output file is omitted from `outputs`.
+          }
+        }
+      }
+      return {
+        exitCode: res.exitCode,
+        stdout: res.stdout,
+        stderr: res.stderr,
+        outputs
+      };
+    } finally {
+      await nodeFsP.rm(stageDir, { recursive: true, force: true });
+    }
   }
 
   private async hostFetch(
@@ -1716,11 +2102,13 @@ export class ProcessingContext implements RuntimeNodeContext {
     return this._hostScratchWorkspace;
   }
 
-  /** Remove the per-run `host.io.files("scratch")` directory if one was created. */
+  /** Remove the per-run `host.io.files("scratch")` directory and temp bytes if allocated. */
   async cleanupHostScratch(): Promise<void> {
     const dir = this._hostScratchDir;
     this._hostScratchDir = null;
     this._hostScratchWorkspace = null;
+    this._hostTempStorage?.clear();
+    this._hostTempStorage = null;
     if (dir && nodeFsP) {
       await nodeFsP.rm(dir, { recursive: true, force: true });
     }

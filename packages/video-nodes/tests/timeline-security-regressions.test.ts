@@ -1,7 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createLocalWorkspace } from "@nodetool-ai/runtime";
 import { MIDI_PPQ } from "@nodetool-ai/timeline";
 import {
   mediaCalls,
@@ -26,12 +27,25 @@ vi.mock("../src/nodes/timeline/compositeRender.js", async (importOriginal) => {
 
 const { RenderTimelineNode } = await import("../src/nodes/timeline.js");
 
+const scratchDirs: string[] = [];
+
 function contextFor(seq: unknown) {
   const getTimelineSequence = vi.fn().mockResolvedValue(seq);
+  let scratch: ReturnType<typeof createLocalWorkspace> | null = null;
   return {
     host: {
       db: { timelineSequences: { get: getTimelineSequence } },
-      secrets: { setting: async (key: string) => process.env[key] ?? null }
+      secrets: { setting: async (key: string) => process.env[key] ?? null },
+      io: {
+        files: () => {
+          if (!scratch) {
+            const dir = fsSync.mkdtempSync(path.join(os.tmpdir(), "nodetool-test-scratch-"));
+            scratchDirs.push(dir);
+            scratch = createLocalWorkspace(dir);
+          }
+          return scratch;
+        }
+      }
     },
     getTimelineSequence,
     localPath: vi.fn(async () => null),
@@ -55,6 +69,12 @@ async function render(seq: unknown) {
 
 beforeEach(() => {
   resetFakeMedia();
+});
+
+afterEach(() => {
+  for (const dir of scratchDirs.splice(0)) {
+    fsSync.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe("Timeline render security regressions", () => {

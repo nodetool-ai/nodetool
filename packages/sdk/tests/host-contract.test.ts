@@ -3,7 +3,13 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { Asset, initTestDb, ModelObserver, Setting } from "@nodetool-ai/models";
+import {
+  Asset,
+  initTestDb,
+  Job,
+  ModelObserver,
+  Setting
+} from "@nodetool-ai/models";
 import { isHostError } from "@nodetool-ai/runtime-core";
 import { initMasterKey } from "@nodetool-ai/security";
 import { createTestUiServer } from "../../websocket/src/test-ui-server.js";
@@ -27,14 +33,17 @@ const SAMPLE_PNG = new Uint8Array(
 
 let tempDir = "";
 let baseUrl = "";
+let prevProjectsDir: string | undefined;
 let serverHandle: Awaited<ReturnType<typeof createTestUiServer>> | null = null;
 
 beforeAll(async () => {
   tempDir = mkdtempSync(join(tmpdir(), "nodetool-sdk-host-contract-"));
+  prevProjectsDir = process.env.PROJECTS_DIR;
   process.env.SECRETS_MASTER_KEY =
     process.env.SECRETS_MASTER_KEY ?? E2E_TEST_MASTER_KEY_B64;
   process.env.NODETOOL_DATA_DIR = tempDir;
   process.env.NODETOOL_ASSETS_DIR = join(tempDir, "assets");
+  process.env.PROJECTS_DIR = join(tempDir, "projects");
   process.env.NODETOOL_STORAGE_BACKEND = "file";
 
   initTestDb();
@@ -56,6 +65,11 @@ afterAll(async () => {
     serverHandle = null;
   }
   ModelObserver.clear();
+  if (prevProjectsDir === undefined) {
+    delete process.env.PROJECTS_DIR;
+  } else {
+    process.env.PROJECTS_DIR = prevProjectsDir;
+  }
   if (tempDir) {
     rmSync(tempDir, { recursive: true, force: true });
   }
@@ -82,6 +96,17 @@ async function createServerClientFixture(): Promise<HostContractFixture> {
         project_id: "default"
       });
       return folder.id;
+    },
+    async seedJob({ workflowId, status, name }) {
+      const job = await Job.create<Job>({
+        user_id: DEFAULT_USER_ID,
+        workflow_id: workflowId,
+        project_id: "default",
+        job_type: "workflow",
+        status: status ?? "completed",
+        name: name ?? "Seeded job"
+      });
+      return job.id;
     },
     cancel() {
       controller.abort();

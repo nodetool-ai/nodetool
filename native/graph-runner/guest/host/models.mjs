@@ -21,8 +21,12 @@ import { documentModelInterfaces } from './models-documents.mjs';
 import * as fs from './fs.mjs';
 
 export const MODEL_METHODS = Object.freeze([
-  'getSetting', 'listSettings', 'getJob', 'createAsset', 'updateAssetBytes', 'listFolderAssets',
-  'getAssetInfo', 'getAsset', 'listAssets', 'createMessage', 'getMessages',
+  'getSetting', 'listSettings', 'getJob', 'getHostJob', 'listJobs',
+  'createAsset', 'updateAssetBytes', 'listFolderAssets', 'getAssetInfo', 'getAsset', 'listAssets',
+  'createMessage', 'getMessages', 'getMessage', 'listMessages', 'createHostMessage',
+  'getThread', 'listThreads', 'createThread', 'updateThread', 'deleteThread',
+  'getWorkflow', 'listWorkflows', 'createWorkflow', 'updateWorkflow', 'deleteWorkflow',
+  'getProject', 'listProjects', 'createProject', 'updateProject', 'deleteProject',
   'getImageDocument', 'listImageDocuments', 'createImageDocument', 'updateImageDocument', 'deleteImageDocument',
   'getTimelineSequence', 'listTimelineSequences', 'createTimelineSequence', 'updateTimelineSequence', 'deleteTimelineSequence',
   'getScript', 'listScripts', 'createScript', 'updateScript', 'deleteScript',

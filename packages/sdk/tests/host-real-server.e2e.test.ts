@@ -91,6 +91,7 @@ async function startRealServer(dataRoot: string): Promise<RealServerHandle> {
     APPDATA: xdgDataHome,
     DB_PATH: dbPath,
     ASSET_FOLDER: assetDir,
+    PROJECTS_DIR: join(dataRoot, "projects"),
     NODETOOL_STORAGE_BACKEND: "file",
     NODETOOL_PYTHON_ON_DEMAND: "true",
     SECRETS_MASTER_KEY: E2E_MASTER_KEY_B64
@@ -224,12 +225,38 @@ describe("Host interface E2E — real Fastify server, real SQLite DB, real asset
       await client.trpc.sketch.delete.mutate({ id: sketch.id });
     }
     for (;;) {
+      const page = await client.trpc.workflows.list.query({ limit: 100 });
+      if (page.workflows.length === 0) break;
+      for (const workflow of page.workflows) {
+        await client.trpc.workflows.delete.mutate({ id: workflow.id });
+      }
+      if (!page.next) break;
+    }
+    for (;;) {
+      const page = await client.trpc.threads.list.query({ limit: 100 });
+      if (page.threads.length === 0) break;
+      for (const thread of page.threads) {
+        await client.trpc.threads.delete.mutate({ id: thread.id });
+      }
+      if (!page.next) break;
+    }
+    for (;;) {
       const page = await client.trpc.assets.list.query({ page_size: 100 });
       if (page.assets.length === 0) break;
       for (const asset of page.assets) {
         await client.trpc.assets.delete.mutate({ id: asset.id });
       }
       if (!page.next) break;
+    }
+    const projects = await client.trpc.projects.list.query({});
+    for (const project of projects) {
+      if (project.isPersonal) continue;
+      await client.trpc.projects.delete.mutate({ id: project.id });
+    }
+    const archivedProjects = await client.trpc.projects.archived.query({});
+    for (const project of archivedProjects) {
+      if (project.isPersonal) continue;
+      await client.trpc.projects.delete.mutate({ id: project.id });
     }
   }
 
@@ -279,7 +306,7 @@ describe("Host interface E2E — real Fastify server, real SQLite DB, real asset
     };
   }
 
-  describe("17-case contract suite against real server + real SQLite + real files", () => {
+  describe("25-case contract suite against real server + real SQLite + real files", () => {
     for (const tc of HOST_CONTRACT_CASES) {
       it(tc.name, async () => {
         await tc.run(createRealServerFixture);

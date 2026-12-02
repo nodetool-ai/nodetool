@@ -104,7 +104,8 @@ void runGraphRunnerServiceChecks(const std::string& bundlePath,
   require(afterDelete.ok() && afterDelete.json == "null",
           "expected null after storyboards.delete, got " + afterDelete.json);
 
-  // 2. Scripts, timelineSequences, imageDocuments, and settings through callService.
+  // 2. Scripts, timelineSequences, imageDocuments, workflows, projects,
+  //    threads, messages, jobs, assets, entities, and settings through callService.
   const auto scriptRes =
       runner.call("host.db.scripts.create", R"({"name":"Intro script"})");
   require(scriptRes.ok(), "scripts.create failed: " + scriptRes.errorMessage);
@@ -131,10 +132,133 @@ void runGraphRunnerServiceChecks(const std::string& bundlePath,
   require(runner.call("host.db.imageDocuments.delete", Json{{"id", imgDocId}}.dump()).ok(),
           "imageDocuments.delete failed");
 
+  // Workflows: create -> get -> list(tag) -> update -> CAS conflict -> delete.
+  const auto wfRes = runner.call(
+      "host.db.workflows.create",
+      R"({"name":"Service WF","tags":["svc"],"graph":{"nodes":[],"edges":[]}})");
+  require(wfRes.ok(), "workflows.create failed: " + wfRes.errorMessage);
+  const Json wfCreated = Json::parse(wfRes.json);
+  const std::string wfId = wfCreated.at("id").get<std::string>();
+  const std::string wfUpdatedAt = wfCreated.at("updated_at").get<std::string>();
+  const auto wfGet = runner.call("host.db.workflows.get", Json{{"id", wfId}}.dump());
+  require(wfGet.ok() && Json::parse(wfGet.json).at("name") == "Service WF",
+          "workflows.get failed");
+  const auto wfList = runner.call("host.db.workflows.list", R"({"tag":"svc"})");
+  require(wfList.ok() && !Json::parse(wfList.json).at("rows").empty(),
+          "workflows.list(tag) empty");
+  const auto wfUpd = runner.call(
+      "host.db.workflows.update",
+      Json{{"id", wfId}, {"name", "Service WF v2"}, {"baseUpdatedAt", wfUpdatedAt}}.dump());
+  require(wfUpd.ok() && Json::parse(wfUpd.json).at("name") == "Service WF v2",
+          "workflows.update failed: " + wfUpd.errorMessage);
+  const auto wfConflict = runner.call(
+      "host.db.workflows.update",
+      Json{{"id", wfId}, {"name", "Stale WF"}, {"baseUpdatedAt", wfUpdatedAt}}.dump());
+  require(!wfConflict.ok() && wfConflict.errorCode == "conflict",
+          "expected conflict on stale workflow baseUpdatedAt, got " + wfConflict.errorCode);
+  require(runner.call("host.db.workflows.delete", Json{{"id", wfId}}.dump()).ok(),
+          "workflows.delete failed");
+  const auto wfAfterDel = runner.call("host.db.workflows.get", Json{{"id", wfId}}.dump());
+  require(wfAfterDel.ok() && wfAfterDel.json == "null",
+          "expected null after workflows.delete");
+
+  // Projects: create -> get -> list -> update -> delete.
+  const auto projRes = runner.call(
+      "host.db.projects.create", R"({"name":"Service Project","kind":"spot"})");
+  require(projRes.ok(), "projects.create failed: " + projRes.errorMessage);
+  const std::string projId = Json::parse(projRes.json).at("id").get<std::string>();
+  const auto projGet = runner.call("host.db.projects.get", Json{{"id", projId}}.dump());
+  require(projGet.ok() && Json::parse(projGet.json).at("name") == "Service Project",
+          "projects.get failed");
+  const auto projList = runner.call("host.db.projects.list", "{}");
+  require(projList.ok() && !Json::parse(projList.json).at("rows").empty(),
+          "projects.list empty");
+  const auto projUpd = runner.call(
+      "host.db.projects.update",
+      Json{{"id", projId}, {"name", "Service Project v2"}, {"kind", "trailer"}}.dump());
+  require(projUpd.ok() && Json::parse(projUpd.json).at("kind") == "trailer",
+          "projects.update failed: " + projUpd.errorMessage);
+  require(runner.call("host.db.projects.delete", Json{{"id", projId}}.dump()).ok(),
+          "projects.delete failed");
+  const auto projAfterDel = runner.call("host.db.projects.get", Json{{"id", projId}}.dump());
+  require(projAfterDel.ok() && projAfterDel.json == "null",
+          "expected null after projects.delete");
+
+  // Threads & Messages: create -> get -> list -> update -> delete (messages append-only).
+  const auto threadRes = runner.call(
+      "host.db.threads.create", R"({"title":"Service Thread","kind":"chat"})");
+  require(threadRes.ok(), "threads.create failed: " + threadRes.errorMessage);
+  const std::string threadId = Json::parse(threadRes.json).at("id").get<std::string>();
+  const auto threadUpd = runner.call(
+      "host.db.threads.update",
+      Json{{"id", threadId}, {"title", "Service Thread v2"}}.dump());
+  require(threadUpd.ok() && Json::parse(threadUpd.json).at("title") == "Service Thread v2",
+          "threads.update failed: " + threadUpd.errorMessage);
+  const auto threadList = runner.call("host.db.threads.list", "{}");
+  require(threadList.ok() && !Json::parse(threadList.json).at("rows").empty(),
+          "threads.list empty");
+
+  const auto msgRes = runner.call(
+      "host.db.messages.create",
+      Json{{"thread_id", threadId}, {"role", "user"}, {"content", "hello service"}}.dump());
+  require(msgRes.ok(), "messages.create failed: " + msgRes.errorMessage);
+  const std::string msgId = Json::parse(msgRes.json).at("id").get<std::string>();
+  const auto msgGet = runner.call("host.db.messages.get", Json{{"id", msgId}}.dump());
+  require(msgGet.ok() && Json::parse(msgGet.json).at("content") == "hello service",
+          "messages.get failed");
+  const auto msgList = runner.call(
+      "host.db.messages.list", Json{{"thread_id", threadId}}.dump());
+  require(msgList.ok() && !Json::parse(msgList.json).at("rows").empty(),
+          "messages.list empty");
+  const auto msgUpdDenied = runner.call(
+      "host.db.messages.update", Json{{"id", msgId}, {"content", "nope"}}.dump());
+  require(!msgUpdDenied.ok() && msgUpdDenied.errorCode == "not_found",
+          "expected not_found for append-only messages.update, got " +
+              msgUpdDenied.errorCode);
+  const auto msgDelDenied =
+      runner.call("host.db.messages.delete", Json{{"id", msgId}}.dump());
+  require(!msgDelDenied.ok() && msgDelDenied.errorCode == "not_found",
+          "expected not_found for append-only messages.delete, got " +
+              msgDelDenied.errorCode);
+  require(runner.call("host.db.threads.delete", Json{{"id", threadId}}.dump()).ok(),
+          "threads.delete failed");
+  const auto threadAfterDel =
+      runner.call("host.db.threads.get", Json{{"id", threadId}}.dump());
+  require(threadAfterDel.ok() && threadAfterDel.json == "null",
+          "expected null after threads.delete");
+
+  // Jobs (read-only), assets (read-only), entities, settings.
+  const auto jobsList = runner.call("host.db.jobs.list", "{}");
+  require(jobsList.ok() && Json::parse(jobsList.json).at("rows").is_array(),
+          "jobs.list failed: " + jobsList.errorMessage);
+  const auto missingJob =
+      runner.call("host.db.jobs.get", R"({"id":"ffffffffffffffffffffffffffffffff"})");
+  require(missingJob.ok() && missingJob.json == "null",
+          "jobs.get missing id did not return null");
+  const auto jobsCreateDenied = runner.call("host.db.jobs.create", "{}");
+  require(!jobsCreateDenied.ok() && jobsCreateDenied.errorCode == "not_found",
+          "expected not_found for read-only jobs.create, got " +
+              jobsCreateDenied.errorCode);
+
+  const auto assetsList = runner.call("host.db.assets.list", "{}");
+  require(assetsList.ok() && Json::parse(assetsList.json).at("rows").is_array(),
+          "assets.list failed: " + assetsList.errorMessage);
+  const auto entitiesList = runner.call("host.db.entities.list", "{}");
+  require(entitiesList.ok() && Json::parse(entitiesList.json).at("rows").is_array(),
+          "entities.list failed: " + entitiesList.errorMessage);
+
+  const auto settingsList = runner.call("host.db.settings.list", "{}");
+  require(settingsList.ok() && Json::parse(settingsList.json).at("rows").is_array(),
+          "settings.list failed: " + settingsList.errorMessage);
   const auto missingSetting =
       runner.call("host.db.settings.get", R"({"id":"MISSING_KEY"})");
   require(missingSetting.ok() && missingSetting.json == "null",
           "settings.get missing key did not return null");
+
+  const auto watchDenied = runner.call("host.db.storyboards.watch", "{}");
+  require(!watchDenied.ok() && watchDenied.errorCode == "not_found",
+          "expected not_found for unary call to watch, got " +
+              watchDenied.errorCode);
 
   // 3. Structured error codes: invalid, not_found, not_granted.
   const auto invalidRes =
@@ -205,7 +329,7 @@ int main(int argc, char** argv) {
         engine->evaluateScript("String(globalThis.__hostContractResult)",
                                "result.js")));
     std::cout << result.dump(2) << '\n';
-    if (!result.at("ok").get<bool>()) {
+    if (!result.at("ok").get<bool>() || result.at("total").get<int>() < 27) {
       throw std::runtime_error("Native host contract suite failed");
     }
 

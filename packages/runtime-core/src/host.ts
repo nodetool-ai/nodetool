@@ -4,6 +4,7 @@ import {
   assetPut,
   assetQuery,
   assetRow,
+  assetUpdateMeta,
   entityCreate,
   entityKindSchema,
   entityPatch,
@@ -14,6 +15,15 @@ import {
   imageDocumentPatch,
   imageDocumentQuery,
   imageDocumentRow,
+  jobQuery,
+  jobRow,
+  messageCreate,
+  messageQuery,
+  messageRow,
+  projectCreate,
+  projectPatch,
+  projectQuery,
+  projectRow,
   scriptCreate,
   scriptPatch,
   scriptQuery,
@@ -24,13 +34,22 @@ import {
   storyboardPatch,
   storyboardQuery,
   storyboardRow,
+  threadCreate,
+  threadPatch,
+  threadQuery,
+  threadRow,
   timelineSequenceCreate,
   timelineSequencePatch,
   timelineSequenceQuery,
   timelineSequenceRow,
+  workflowCreate,
+  workflowPatch,
+  workflowQuery,
+  workflowRow,
   type AssetPut,
   type AssetQuery,
   type AssetRow,
+  type AssetUpdateMeta,
   type EntityCreate,
   type EntityPatch,
   type EntityQuery,
@@ -39,6 +58,15 @@ import {
   type ImageDocumentPatch,
   type ImageDocumentQuery,
   type ImageDocumentRow,
+  type JobQuery,
+  type JobRow,
+  type MessageCreate,
+  type MessageQuery,
+  type MessageRow,
+  type ProjectCreate,
+  type ProjectPatch,
+  type ProjectQuery,
+  type ProjectRow,
   type ScriptCreate,
   type ScriptPatch,
   type ScriptQuery,
@@ -49,10 +77,18 @@ import {
   type StoryboardPatch,
   type StoryboardQuery,
   type StoryboardRow,
+  type ThreadCreate,
+  type ThreadPatch,
+  type ThreadQuery,
+  type ThreadRow,
   type TimelineSequenceCreate,
   type TimelineSequencePatch,
   type TimelineSequenceQuery,
-  type TimelineSequenceRow
+  type TimelineSequenceRow,
+  type WorkflowCreate,
+  type WorkflowPatch,
+  type WorkflowQuery,
+  type WorkflowRow
 } from "@nodetool-ai/protocol/api-schemas/host.js";
 import type { ScriptDocumentSchema } from "@nodetool-ai/protocol/api-schemas/scripts.js";
 import type { ImageDocumentData } from "@nodetool-ai/protocol/api-schemas/sketch.js";
@@ -64,6 +100,7 @@ export {
   assetPut,
   assetQuery,
   assetRow,
+  assetUpdateMeta,
   entityCreate,
   entityKindSchema,
   entityPatch,
@@ -74,6 +111,15 @@ export {
   imageDocumentPatch,
   imageDocumentQuery,
   imageDocumentRow,
+  jobQuery,
+  jobRow,
+  messageCreate,
+  messageQuery,
+  messageRow,
+  projectCreate,
+  projectPatch,
+  projectQuery,
+  projectRow,
   scriptCreate,
   scriptPatch,
   scriptQuery,
@@ -84,15 +130,24 @@ export {
   storyboardPatch,
   storyboardQuery,
   storyboardRow,
+  threadCreate,
+  threadPatch,
+  threadQuery,
+  threadRow,
   timelineSequenceCreate,
   timelineSequencePatch,
   timelineSequenceQuery,
-  timelineSequenceRow
+  timelineSequenceRow,
+  workflowCreate,
+  workflowPatch,
+  workflowQuery,
+  workflowRow
 };
 export type {
   AssetPut,
   AssetQuery,
   AssetRow,
+  AssetUpdateMeta,
   EntityCreate,
   EntityPatch,
   EntityQuery,
@@ -101,6 +156,15 @@ export type {
   ImageDocumentPatch,
   ImageDocumentQuery,
   ImageDocumentRow,
+  JobQuery,
+  JobRow,
+  MessageCreate,
+  MessageQuery,
+  MessageRow,
+  ProjectCreate,
+  ProjectPatch,
+  ProjectQuery,
+  ProjectRow,
   ScriptCreate,
   ScriptPatch,
   ScriptQuery,
@@ -111,10 +175,18 @@ export type {
   StoryboardPatch,
   StoryboardQuery,
   StoryboardRow,
+  ThreadCreate,
+  ThreadPatch,
+  ThreadQuery,
+  ThreadRow,
   TimelineSequenceCreate,
   TimelineSequencePatch,
   TimelineSequenceQuery,
-  TimelineSequenceRow
+  TimelineSequenceRow,
+  WorkflowCreate,
+  WorkflowPatch,
+  WorkflowQuery,
+  WorkflowRow
 };
 
 export type HostErrorCode =
@@ -161,17 +233,35 @@ export interface Page<Row> {
   next: string | null;
 }
 
-export interface Collection<Row, Create, Patch, Query> {
-  get(id: string): Promise<Row | null>;
-  list(query?: Query, cursor?: string | null): Promise<Page<Row>>;
-  create(input: Create): Promise<Row>;
-  update(id: string, patch: Patch): Promise<Row>;
-  delete(id: string): Promise<void>;
+export interface CollectionChange<Row> {
+  kind: "created" | "updated" | "deleted";
+  id: string;
+  row?: Row;
+  updatedAt?: string;
+}
+
+export interface HostWatchOptions {
+  signal?: AbortSignal;
 }
 
 export interface ReadOnlyCollection<Row, Query> {
   get(id: string): Promise<Row | null>;
   list(query?: Query, cursor?: string | null): Promise<Page<Row>>;
+  watch(
+    query?: Query,
+    options?: HostWatchOptions
+  ): AsyncIterable<CollectionChange<Row>>;
+}
+
+export interface AppendOnlyCollection<Row, Create, Query>
+  extends ReadOnlyCollection<Row, Query> {
+  create(input: Create): Promise<Row>;
+}
+
+export interface Collection<Row, Create, Patch, Query>
+  extends AppendOnlyCollection<Row, Create, Query> {
+  update(id: string, patch: Patch): Promise<Row>;
+  delete(id: string): Promise<void>;
 }
 
 export interface Host {
@@ -199,6 +289,21 @@ export interface HostFetchInit {
   auth?: HostFetchAuth;
 }
 
+export interface HostExecOptions {
+  stdin?: Uint8Array | string;
+  files?: Record<string, Uint8Array>;
+  outputPaths?: readonly string[];
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+export interface HostExecResult {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  outputs: Record<string, Uint8Array>;
+}
+
 export interface HostIo {
   /**
    * A root of files. "project" is the run's project folder, "scratch" a
@@ -213,10 +318,37 @@ export interface HostIo {
     input: string | URL,
     init?: HostFetchInit
   ) => Promise<Response>;
+  /**
+   * Run a host-registered program by logical name (never a host path) with
+   * staged input files and collected output bytes.
+   */
+  readonly exec: (
+    program: string,
+    args: readonly string[],
+    options?: HostExecOptions
+  ) => Promise<HostExecResult>;
 }
 
 export interface HostDb {
   readonly assets: ReadOnlyCollection<AssetRow, AssetQuery>;
+  readonly workflows: Collection<
+    WorkflowRow,
+    WorkflowCreate,
+    WorkflowPatch,
+    WorkflowQuery
+  >;
+  readonly jobs: ReadOnlyCollection<JobRow, JobQuery>;
+  readonly threads: Collection<
+    ThreadRow,
+    ThreadCreate,
+    ThreadPatch,
+    ThreadQuery
+  >;
+  readonly messages: AppendOnlyCollection<
+    MessageRow,
+    MessageCreate,
+    MessageQuery
+  >;
   readonly storyboards: Collection<
     StoryboardRow,
     StoryboardCreate,
@@ -247,6 +379,12 @@ export interface HostDb {
     EntityPatch,
     EntityQuery
   >;
+  readonly projects: Collection<
+    ProjectRow,
+    ProjectCreate,
+    ProjectPatch,
+    ProjectQuery
+  >;
   readonly settings: ReadOnlyCollection<SettingRow, SettingQuery>;
 }
 
@@ -254,6 +392,22 @@ export interface HostStorage {
   readonly assets: {
     put(bytes: Uint8Array, meta: AssetPut): Promise<AssetRow>;
     read(id: string): Promise<Uint8Array | null>;
+    update(
+      id: string,
+      bytes: Uint8Array,
+      meta?: AssetUpdateMeta
+    ): Promise<AssetRow | null>;
+    url(id: string): Promise<string | null>;
+  };
+  readonly temp: {
+    put(key: string, bytes: Uint8Array, contentType?: string): Promise<string>;
+    read(keyOrUri: string): Promise<Uint8Array | null>;
+    delete(keyOrUri: string): Promise<boolean>;
+  };
+  readonly cache: {
+    get<T>(key: string): Promise<T | null>;
+    set<T>(key: string, value: T, ttlMs?: number): Promise<void>;
+    delete(key: string): Promise<boolean>;
   };
 }
 
@@ -733,4 +887,304 @@ export function notGrantedError(
     `${what} is not granted on backend "${backend}"`,
     backend
   );
+}
+
+/** Validate and normalize a workflow row as plain JSON. */
+export function normalizeHostWorkflowRow(
+  raw: WorkflowRow,
+  backend: HostBackend
+): WorkflowRow {
+  const plain = toPlainJson(raw);
+  const parsed = workflowRow.safeParse(plain);
+  if (!parsed.success) {
+    throw new HostError(
+      "invalid",
+      `Workflow row failed schema validation: ${parsed.error.message}`,
+      backend
+    );
+  }
+  return parsed.data;
+}
+
+/** Validate and normalize a job row as plain JSON. */
+export function normalizeHostJobRow(
+  raw: JobRow,
+  backend: HostBackend
+): JobRow {
+  const plain = toPlainJson(raw);
+  const parsed = jobRow.safeParse(plain);
+  if (!parsed.success) {
+    throw new HostError(
+      "invalid",
+      `Job row failed schema validation: ${parsed.error.message}`,
+      backend
+    );
+  }
+  return parsed.data;
+}
+
+/** Validate and normalize a thread row as plain JSON. */
+export function normalizeHostThreadRow(
+  raw: ThreadRow,
+  backend: HostBackend
+): ThreadRow {
+  const plain = toPlainJson(raw);
+  const parsed = threadRow.safeParse(plain);
+  if (!parsed.success) {
+    throw new HostError(
+      "invalid",
+      `Thread row failed schema validation: ${parsed.error.message}`,
+      backend
+    );
+  }
+  return parsed.data;
+}
+
+/** Validate and normalize a message row as plain JSON. */
+export function normalizeHostMessageRow(
+  raw: MessageRow,
+  backend: HostBackend
+): MessageRow {
+  const plain = toPlainJson(raw);
+  const parsed = messageRow.safeParse(plain);
+  if (!parsed.success) {
+    throw new HostError(
+      "invalid",
+      `Message row failed schema validation: ${parsed.error.message}`,
+      backend
+    );
+  }
+  return parsed.data;
+}
+
+/** Validate and normalize a project row as plain JSON. */
+export function normalizeHostProjectRow(
+  raw: ProjectRow,
+  backend: HostBackend
+): ProjectRow {
+  const plain = toPlainJson(raw);
+  const parsed = projectRow.safeParse(plain);
+  if (!parsed.success) {
+    throw new HostError(
+      "invalid",
+      `Project row failed schema validation: ${parsed.error.message}`,
+      backend
+    );
+  }
+  return parsed.data;
+}
+
+/** Validate a logical program name for `io.exec` (never a host path). */
+export function parseHostProgramName(
+  program: string,
+  backend: HostBackend
+): string {
+  const trimmed = program.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.includes("/") ||
+    trimmed.includes("\\") ||
+    trimmed.includes("..")
+  ) {
+    throw new HostError(
+      "invalid",
+      `Program name must be a bare logical identifier, got "${program}"`,
+      backend
+    );
+  }
+  return trimmed;
+}
+
+/** Validate a relative file path for `io.exec` input/output staging. */
+export function parseHostRelativePath(
+  relPath: string,
+  backend: HostBackend
+): string {
+  if (
+    !relPath ||
+    relPath.trim().length === 0 ||
+    relPath.startsWith("/") ||
+    relPath.startsWith("\\") ||
+    /^[A-Za-z]:/.test(relPath)
+  ) {
+    throw new HostError(
+      "invalid",
+      `Relative path must not be empty or absolute: "${relPath}"`,
+      backend
+    );
+  }
+  const segments = relPath.split(/[\\/]/);
+  if (segments.some((seg) => seg === ".." || seg === "")) {
+    throw new HostError(
+      "invalid",
+      `Relative path must not traverse directories or contain empty segments: "${relPath}"`,
+      backend
+    );
+  }
+  return relPath;
+}
+
+/** Validate `io.exec` options before invoking a host executor. */
+export function validateHostExecOptions(
+  options: HostExecOptions | undefined,
+  backend: HostBackend
+): void {
+  if (!options) return;
+  if (options.timeoutMs !== undefined) {
+    if (!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0) {
+      throw new HostError(
+        "invalid",
+        "io.exec timeoutMs must be a positive finite number",
+        backend
+      );
+    }
+  }
+  if (options.files) {
+    for (const [relPath, bytes] of Object.entries(options.files)) {
+      parseHostRelativePath(relPath, backend);
+      if (!(bytes instanceof Uint8Array)) {
+        throw new HostError(
+          "invalid",
+          `io.exec file "${relPath}" must be a Uint8Array`,
+          backend
+        );
+      }
+    }
+  }
+  if (options.outputPaths) {
+    for (const relPath of options.outputPaths) {
+      parseHostRelativePath(relPath, backend);
+    }
+  }
+}
+
+export interface HostChangeEmitter<Row> {
+  emit(change: CollectionChange<Row>): void;
+  watch(
+    predicate?: (change: CollectionChange<Row>) => boolean,
+    signal?: AbortSignal
+  ): AsyncIterable<CollectionChange<Row>>;
+}
+
+interface ChangeSubscriber<Row> {
+  predicate?: (change: CollectionChange<Row>) => boolean;
+  push(change: CollectionChange<Row>): void;
+}
+
+/**
+ * In-process async-iterable emitter for `HostDb` collection `watch()` streams.
+ * Delivers plain-JSON copies of changes in emission order and ends cleanly when
+ * the signal aborts or the consumer breaks out of iteration.
+ */
+export function createHostChangeEmitter<Row>(): HostChangeEmitter<Row> {
+  const subscribers = new Set<ChangeSubscriber<Row>>();
+
+  return {
+    emit(change: CollectionChange<Row>): void {
+      if (subscribers.size === 0) return;
+      const snapshot = [...subscribers];
+      for (const sub of snapshot) {
+        if (sub.predicate && !sub.predicate(change)) continue;
+        sub.push(toPlainJson(change));
+      }
+    },
+    watch(
+      predicate?: (change: CollectionChange<Row>) => boolean,
+      signal?: AbortSignal
+    ): AsyncIterable<CollectionChange<Row>> {
+      return {
+        [Symbol.asyncIterator](): AsyncIterator<CollectionChange<Row>> {
+          const queue: CollectionChange<Row>[] = [];
+          let waiter:
+            | ((result: IteratorResult<CollectionChange<Row>>) => void)
+            | null = null;
+          let closed = Boolean(signal?.aborted);
+
+          const onAbort = (): void => {
+            closed = true;
+            subscribers.delete(subscriber);
+            if (waiter) {
+              const resolve = waiter;
+              waiter = null;
+              resolve({ value: undefined, done: true });
+            }
+          };
+
+          const subscriber: ChangeSubscriber<Row> = {
+            predicate,
+            push(change: CollectionChange<Row>): void {
+              if (closed) return;
+              if (waiter) {
+                const resolve = waiter;
+                waiter = null;
+                resolve({ value: change, done: false });
+              } else {
+                queue.push(change);
+              }
+            }
+          };
+
+          if (!closed) {
+            subscribers.add(subscriber);
+            if (signal && typeof signal.addEventListener === "function") {
+              signal.addEventListener("abort", onAbort, { once: true });
+            }
+          }
+
+          const cleanup = (): void => {
+            closed = true;
+            subscribers.delete(subscriber);
+            if (signal && typeof signal.removeEventListener === "function") {
+              signal.removeEventListener("abort", onAbort);
+            }
+            if (waiter) {
+              const resolve = waiter;
+              waiter = null;
+              resolve({ value: undefined, done: true });
+            }
+          };
+
+          return {
+            next(): Promise<IteratorResult<CollectionChange<Row>>> {
+              if (queue.length > 0) {
+                const nextValue = queue.shift();
+                if (nextValue !== undefined) {
+                  return Promise.resolve({ value: nextValue, done: false });
+                }
+              }
+              if (closed) {
+                return Promise.resolve({ value: undefined, done: true });
+              }
+              return new Promise<IteratorResult<CollectionChange<Row>>>(
+                (resolve) => {
+                  waiter = resolve;
+                }
+              );
+            },
+            return(): Promise<IteratorResult<CollectionChange<Row>>> {
+              queue.length = 0;
+              cleanup();
+              return Promise.resolve({ value: undefined, done: true });
+            }
+          };
+        }
+      };
+    }
+  };
+}
+
+/** Return an AsyncIterable that rejects with `HostError("not_granted")` on iteration. */
+export function unservedWatch<Row>(
+  what: string,
+  backend: HostBackend
+): AsyncIterable<CollectionChange<Row>> {
+  return {
+    [Symbol.asyncIterator](): AsyncIterator<CollectionChange<Row>> {
+      return {
+        next(): Promise<IteratorResult<CollectionChange<Row>>> {
+          return Promise.reject(notGrantedError(what, backend));
+        }
+      };
+    }
+  };
 }

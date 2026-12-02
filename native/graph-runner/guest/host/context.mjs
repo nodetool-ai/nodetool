@@ -248,6 +248,9 @@ export class GuestContext extends ContextServices {
             throw err;
           }
         },
+        exec: async () => {
+          throw notGrantedError("io.exec", "native");
+        },
         getSecret: async (key) => this.getSecret(key),
         getSetting: async (key) => this.getSetting(key),
         listSettings: async (keys) => {
@@ -309,6 +312,85 @@ export class GuestContext extends ContextServices {
         resolveAssetBytes: async (id) => {
           const { bytes } = await this.resolveAssetBytes(id);
           return bytes;
+        },
+        updateAssetBytes: async (id, bytes, meta) => {
+          if (!this.hasModelInterface("updateAssetBytes")) {
+            throw notGrantedError("storage.assets.update", "native");
+          }
+          const updated = await this.updateAssetBytes({
+            assetId: id,
+            content: bytes,
+            ...(meta?.contentType !== undefined ? { contentType: meta.contentType } : {}),
+            ...(meta?.name !== undefined ? { name: meta.name } : {})
+          });
+          if (!updated) return null;
+          if (this.hasModelInterface("getAsset")) {
+            const full = await this._callModel("getAsset", { id });
+            if (full) return full;
+          }
+          return {
+            id: updated.id,
+            name: updated.name,
+            content_type: updated.content_type,
+            size: bytes.byteLength,
+            metadata: updated.metadata
+          };
+        },
+        getAssetUrl: async (id) => {
+          let row = null;
+          if (this.hasModelInterface("getAsset")) {
+            row = await this._callModel("getAsset", { id });
+          } else if (this.hasModelInterface("getAssetInfo")) {
+            row = await this.getAssetInfo(id);
+          } else {
+            throw notGrantedError("storage.assets.url", "native");
+          }
+          if (!row) return null;
+          const local = await this.localPath(row.id).catch(() => null);
+          if (local) {
+            const normalized = local.replace(/\\/g, "/");
+            return normalized.startsWith("/") ? `file://${normalized}` : `file:///${normalized}`;
+          }
+          return `asset://${row.id}`;
+        },
+        putTempBytes: async (key, bytes, contentType) => {
+          if (!this.storage) {
+            throw notGrantedError("storage.temp", "native");
+          }
+          const normalized = key.startsWith("memory://") ? key.slice("memory://".length) : key;
+          return this.storage.store(normalized, bytes, contentType);
+        },
+        readTempBytes: async (keyOrUri) => {
+          if (!this.storage) {
+            throw notGrantedError("storage.temp", "native");
+          }
+          const uri = keyOrUri.includes("://") ? keyOrUri : this.storage.uriForKey(keyOrUri);
+          return this.storage.retrieve(uri);
+        },
+        deleteTempBytes: async (keyOrUri) => {
+          if (!this.storage) {
+            throw notGrantedError("storage.temp", "native");
+          }
+          const uri = keyOrUri.includes("://") ? keyOrUri : this.storage.uriForKey(keyOrUri);
+          return this.storage.delete(uri);
+        },
+        cacheGet: async (key) => {
+          const scopedKey = `host:${this.userId}:${key}`;
+          const value = await this.cache.get(scopedKey);
+          return value === undefined ? null : value;
+        },
+        cacheSet: async (key, value, ttlMs) => {
+          const scopedKey = `host:${this.userId}:${key}`;
+          const ttlSeconds = ttlMs !== undefined ? ttlMs / 1000 : undefined;
+          await this.cache.set(scopedKey, value, ttlSeconds);
+        },
+        cacheDelete: async (key) => {
+          const scopedKey = `host:${this.userId}:${key}`;
+          const existed = await this.cache.has(scopedKey);
+          if (existed) {
+            await this.cache.delete(scopedKey);
+          }
+          return existed;
         },
         getStoryboard: async (id) => {
           if (!this.hasModelInterface("getStoryboard")) {
@@ -515,6 +597,144 @@ export class GuestContext extends ContextServices {
             throw notGrantedError("db.entities", "native");
           }
           return this._callModel("deleteEntity", { id });
+        },
+        getWorkflow: async (id) => {
+          if (!this.hasModelInterface("getWorkflow")) {
+            throw notGrantedError("db.workflows", "native");
+          }
+          return this._callModel("getWorkflow", { id });
+        },
+        listWorkflows: async (query, cursor) => {
+          if (!this.hasModelInterface("listWorkflows")) {
+            throw notGrantedError("db.workflows", "native");
+          }
+          return this._callModel("listWorkflows", {
+            projectId: this.projectId,
+            query,
+            cursor
+          });
+        },
+        createWorkflow: async (input) => {
+          if (!this.hasModelInterface("createWorkflow")) {
+            throw notGrantedError("db.workflows", "native");
+          }
+          return this._callModel("createWorkflow", {
+            projectId: this.projectId ?? "default",
+            input
+          });
+        },
+        updateWorkflow: async (id, patch) => {
+          if (!this.hasModelInterface("updateWorkflow")) {
+            throw notGrantedError("db.workflows", "native");
+          }
+          return this._callModel("updateWorkflow", { id, patch });
+        },
+        deleteWorkflow: async (id) => {
+          if (!this.hasModelInterface("deleteWorkflow")) {
+            throw notGrantedError("db.workflows", "native");
+          }
+          return this._callModel("deleteWorkflow", { id });
+        },
+        getJob: async (id) => {
+          if (!this.hasModelInterface("getHostJob")) {
+            throw notGrantedError("db.jobs", "native");
+          }
+          return this._callModel("getHostJob", { id });
+        },
+        listJobs: async (query, cursor) => {
+          if (!this.hasModelInterface("listJobs")) {
+            throw notGrantedError("db.jobs", "native");
+          }
+          return this._callModel("listJobs", {
+            projectId: this.projectId,
+            query,
+            cursor
+          });
+        },
+        getThread: async (id) => {
+          if (!this.hasModelInterface("getThread")) {
+            throw notGrantedError("db.threads", "native");
+          }
+          return this._callModel("getThread", { id });
+        },
+        listThreads: async (query, cursor) => {
+          if (!this.hasModelInterface("listThreads")) {
+            throw notGrantedError("db.threads", "native");
+          }
+          return this._callModel("listThreads", {
+            projectId: this.projectId,
+            query,
+            cursor
+          });
+        },
+        createThread: async (input) => {
+          if (!this.hasModelInterface("createThread")) {
+            throw notGrantedError("db.threads", "native");
+          }
+          return this._callModel("createThread", {
+            projectId: this.projectId ?? "default",
+            input
+          });
+        },
+        updateThread: async (id, patch) => {
+          if (!this.hasModelInterface("updateThread")) {
+            throw notGrantedError("db.threads", "native");
+          }
+          return this._callModel("updateThread", { id, patch });
+        },
+        deleteThread: async (id) => {
+          if (!this.hasModelInterface("deleteThread")) {
+            throw notGrantedError("db.threads", "native");
+          }
+          return this._callModel("deleteThread", { id });
+        },
+        getMessage: async (id) => {
+          if (!this.hasModelInterface("getMessage")) {
+            throw notGrantedError("db.messages", "native");
+          }
+          return this._callModel("getMessage", { id });
+        },
+        listMessages: async (query, cursor) => {
+          if (!this.hasModelInterface("listMessages")) {
+            throw notGrantedError("db.messages", "native");
+          }
+          return this._callModel("listMessages", { query, cursor });
+        },
+        createMessage: async (input) => {
+          if (!this.hasModelInterface("createHostMessage")) {
+            throw notGrantedError("db.messages", "native");
+          }
+          return this._callModel("createHostMessage", { input });
+        },
+        getProject: async (id) => {
+          if (!this.hasModelInterface("getProject")) {
+            throw notGrantedError("db.projects", "native");
+          }
+          return this._callModel("getProject", { id });
+        },
+        listProjects: async (query) => {
+          if (!this.hasModelInterface("listProjects")) {
+            throw notGrantedError("db.projects", "native");
+          }
+          return this._callModel("listProjects", { query });
+        },
+        createProject: async (input) => {
+          if (!this.hasModelInterface("createProject")) {
+            throw notGrantedError("db.projects", "native");
+          }
+          return this._callModel("createProject", { input });
+        },
+        updateProject: async (id, patch) => {
+          if (!this.hasModelInterface("updateProject")) {
+            throw notGrantedError("db.projects", "native");
+          }
+          return this._callModel("updateProject", { id, patch });
+        },
+        deleteProject: async (id) => {
+          if (!this.hasModelInterface("deleteProject")) {
+            throw notGrantedError("db.projects", "native");
+          }
+          return this._callModel("deleteProject", { id });
         }
       });
     }
@@ -930,11 +1150,16 @@ function serviceError(code, message) {
 
 const HOST_DB_COLLECTIONS = new Set([
   "assets",
+  "workflows",
+  "jobs",
+  "threads",
+  "messages",
   "storyboards",
   "scripts",
   "timelineSequences",
   "imageDocuments",
   "entities",
+  "projects",
   "settings"
 ]);
 

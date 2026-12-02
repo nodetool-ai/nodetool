@@ -1,0 +1,39 @@
+# `native/host` — `NodeTool.Host` Qt/QML Module
+
+In-process Qt/QML bridge for the NodeTool Host interface
+([host-interface.md](../../docs/plans/native-apps/host-interface.md), Step S5).
+Exposes `NodeTool.Host` to QML apps backed directly by
+`gr::GraphRunner::call("host.db.*", ...)` against the local SQLite database
+with no HTTP server process.
+
+## Types
+
+| Type | QML name | Role |
+|---|---|---|
+| `HostClient` | `HostClient` | UI-thread wrapper over an owned or borrowed `gr::GraphRunner`, marshalling `callAsync` results from the runner worker thread to Qt and watching local SQLite changes via `QFileSystemWatcher` + `PRAGMA data_version` |
+| `HostCallResult` | `HostCallResult` | QML-bindable async result (`done`, `ok`, `value`, `rawJson`, `error`, `errorCode`, `cancel()`) |
+| `HostDbModel` | `HostDbModel` | `QAbstractListModel` over any `host.db.<collection>` (`assets`, `storyboards`, `scripts`, `timelineSequences`, `imageDocuments`, `entities`, `settings`) with cursor pagination (`fetchMore`), incremental diffing, and live refresh |
+| `HostQmlSingleton` | `Host` (singleton) | Per-engine `NodeTool.Host` entry point (`client`, `ready`, `call(service, params)`, `createModel(collection, query)`) |
+| `HostDbSingleton` | `Db` (singleton) | Per-engine `Db` namespace (`model(collection, query)`, `createModel`, `get`, `list`, `create`, `update`, `remove`) |
+
+## Build and test
+
+Configure reusing the cached FetchContent sources from `graph-runner` and the
+local Qt 6 / ICU installations:
+
+```bash
+cmake -S native/host -B native/host/build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+  -DCMAKE_PREFIX_PATH="/opt/homebrew/opt/qt;/opt/homebrew/opt/icu4c" \
+  -DFETCHCONTENT_SOURCE_DIR_GR_WASMTIME=/path/to/_deps/gr_wasmtime-src \
+  -DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=/path/to/_deps/nlohmann_json-src \
+  -DFETCHCONTENT_SOURCE_DIR_QUICKJS=/path/to/_deps/quickjs-src \
+  -DFETCHCONTENT_SOURCE_DIR_SQLITE_AMALGAMATION=/path/to/_deps/sqlite_amalgamation-src \
+  -DFETCHCONTENT_SOURCE_DIR_SQLITE_VEC=/path/to/_deps/sqlite_vec-src \
+  -DFETCHCONTENT_SOURCE_DIR_STB=/path/to/_deps/stb-src \
+  -DFETCHCONTENT_SOURCE_DIR_WGPU_NATIVE=/path/to/_deps/wgpu_native-src
+
+cmake --build native/host/build --parallel
+ctest --test-dir native/host/build --output-on-failure
+```
