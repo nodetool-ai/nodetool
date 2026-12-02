@@ -1,0 +1,28 @@
+{
+  "source": "packages/protocol/src/native-game.ts",
+  "policy": "validation-only; Schema.cpp enforces strict ingress validation",
+  "count": 3,
+  "refinements": [
+    {
+      "path": "NativeGameDocument|0.camera|0",
+      "schemaName": "NativeGameFixedCamera",
+      "defType": "object",
+      "kind": "refine",
+      "index": 1
+    },
+    {
+      "path": "NativeGameDocument|0.camera|1",
+      "schemaName": "NativeGameFirstPersonCamera",
+      "defType": "object",
+      "kind": "refine",
+      "index": 1
+    },
+    {
+      "path": "NativeGameScriptCommand|14.data",
+      "schemaName": "NativeSaveData",
+      "defType": "record",
+      "kind": "superRefine",
+      "index": 1
+    }
+  ]
+}

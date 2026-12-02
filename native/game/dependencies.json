@@ -1,0 +1,48 @@
+{
+  "jolt": {
+    "version": "5.3.0",
+    "url": "https://github.com/jrouwe/JoltPhysics/archive/refs/tags/v5.3.0.tar.gz",
+    "sha256": "e7f9621e480646c434150e1fbe3a9410f4ec4b04ffe54791e0678326b741b918",
+    "license": "MIT",
+    "notice": "LICENSE"
+  },
+  "nlohmann-json": {
+    "version": "3.12.0",
+    "url": "https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz",
+    "sha256": "42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa",
+    "license": "MIT",
+    "notice": "LICENSE.MIT"
+  },
+  "entt": {
+    "version": "3.14.0",
+    "url": "https://github.com/skypjack/entt/archive/refs/tags/v3.14.0.tar.gz",
+    "sha256": "e31f6e95a30e2977a50449ef9a607a9ff40febe6f9da2a8144a183f8606f7719",
+    "license": "MIT",
+    "notice": "LICENSE"
+  },
+  "luau": {
+    "version": "0.748",
+    "url": "https://github.com/luau-lang/luau/archive/refs/tags/0.748.tar.gz",
+    "sha256": "810b13d1480a7a2efa66fe356d7e551d2ba3548823a69a4df5a6597f2beb35e5",
+    "license": "MIT",
+    "notices": [
+      "LICENSE.txt",
+      "lua_LICENSE.txt"
+    ]
+  },
+  "miniaudio": {
+    "source": "../audio-io/third_party/miniaudio.h",
+    "sha256": "9019743287e443c55e5737a7297f38e5e358561701d6db2d905afb114390c410",
+    "license": "MIT-0",
+    "notice": "licenses/miniaudio-LICENSE"
+  },
+  "qt": {
+    "version": "6.12",
+    "license": "LGPL-3.0-or-later or commercial",
+    "source": "https://download.qt.io/archive/qt/6.12/",
+    "notices": [
+      "licenses/Qt-LGPL-3.0.txt",
+      "licenses/Qt-GPL-3.0.txt"
+    ]
+  }
+}

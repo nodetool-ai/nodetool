@@ -1547,6 +1547,34 @@ play on a host with no display, and rebuilds it when the file changes.
 A legacy export node reports a migration
 diagnostic; external-engine scene behavior requires manual reconstruction.
 
+### Native C++ browser export selfcheck
+
+`node scripts/check-native-game-browser.mjs` checks the installed native browser
+profile after the pinned WebAssembly build and package builds. It requires
+nonempty fixture discovery and exact generated player/worker identity. It runs
+the same authored fixtures against the native worker and WebAssembly, with exact
+discrete state and numeric tolerances of absolute `1e-5` and relative `1e-6`.
+`--native-worker` selects the executable, defaulting to the configured worker or
+`native/game/build/game-worker`. It then runs real module workers, IndexedDB saves
+and recorded loaded responses, then packs
+and unpacks the runtime packages and serves exported 2D and 3D games as static
+files. Missing or altered runtime files fail. The request set must remain inside
+the exported inventory. Restart transitions must keep advancing rendered frames.
+
+The check also runs CLI and agent authoring tests with the browser profile
+enabled. Their sequence rejects faulty source, accepts a correction, reopens the
+saved game, verifies assertions and replay, then exports through the shipped tool.
+An installation without the browser capability fails explicitly.
+
+Pass `--native-player /path/to/game-player` to compare both dimensions against the
+installed Qt player. CI supplies that argument and the software graphics setup.
+Screenshots and measurement reports use the configured temporary directory.
+Software results establish correctness and cannot satisfy a hardware frame budget.
+Build the browser profile with
+`node native/game/browser/build.mjs --sdk /path/to/emsdk --build-dir /path/to/browser-build --output-dir packages/game-renderer/dist`,
+then run `npm run build:packages` before the selfcheck. Export flags are documented
+under [`nodetool game`](cli.md#nodetool-game).
+
 ### Native game performance (`game bench`, `game capture`, `game perf`)
 
 Three commands give an agent a pass or fail number for a game's cost. Each

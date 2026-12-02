@@ -2821,7 +2821,10 @@ export class ChatTurnHandler {
     });
     turnCandidates.push({
       key: "ui_guidance",
-      text: buildUiGuidanceSection(uiContext)
+      text: buildUiGuidanceSection(
+        uiContext,
+        allSchemas.map((schema) => schema.name)
+      )
     });
     // The focused document's tool signatures and packages.
     turnCandidates.push({

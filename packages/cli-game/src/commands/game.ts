@@ -12,6 +12,7 @@ import { benchmarkNativeGame } from "./game-benchmark.js";
 import { printCommandError } from "@nodetool-ai/pack-manager/command-errors";
 import { checkoutPackageAssetsDir } from "@nodetool-ai/cli-common/package-assets";
 import { registerGameSmokeCommand } from "./game-smoke.js";
+import { registerNativeCppGameCommands } from "./game-native-cpp.js";
 import { registerGamePreviewCommand } from "./game-preview.js";
 import { isSweep, runSimulateSweep, type SweepOptions } from "./game-sweep.js";
 import { applyDocumentOverrides, type DocumentOverrideOptions } from "./game-overrides.js";
@@ -365,6 +366,7 @@ function validateCliDocument(value: unknown) {
 export function registerGameCommands(program: Command): void {
   const game = program.command("game").description("Validate and playtest native games");
   registerGameSmokeCommand(game);
+  registerNativeCppGameCommands(game);
   registerGamePreviewCommand(game, { load: async (path) => {
     const validated = validateCliDocument(await readGameDocument(path));
     return validated.valid && validated.document
