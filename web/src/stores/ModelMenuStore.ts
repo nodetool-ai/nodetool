@@ -163,6 +163,9 @@ export const requiredSecretForProvider = (
   if (p === PROVIDER_IDS.JINA || p === "jina-ai" || p === "jinaai") {
     return "JINA_API_KEY";
   }
+  if (p === PROVIDER_IDS.ASSETFEED) {
+    return "ASSETFEED_API_KEY";
+  }
   if (isAkiProviderIdentifier(p)) {
     return "AKI_API_KEY";
   }

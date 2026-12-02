@@ -103,6 +103,7 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 | [Cohere](#cohere) | | | | | | ✅ | |
 | [Voyage AI](#voyage-ai) | | | | | | ✅ | |
 | [Jina AI](#jina-ai) | | | | | | ✅ | |
+| [AssetFeed](#assetfeed) | | | | | | ✅ | |
 | [Meshy AI](#meshy-ai) | | | | | | | ✅ |
 | [Rodin AI](#rodin-ai) | | | | | | | ✅ |
 
@@ -352,6 +353,10 @@ Voyage AI provides text embeddings only. Cloud only, keyed by `VOYAGE_API_KEY`.
 ### Jina AI
 
 Jina AI provides text embeddings only. Cloud only, keyed by `JINA_API_KEY`.
+
+### AssetFeed
+
+AssetFeed provides text embeddings (`assetfeed/assetfeed-embed-v1`, 1024 dimensions by default, 512 and 256 on request). Requests are sent in batches of at most 64 texts. Cloud only, keyed by `ASSETFEED_API_KEY` from [assetfeed.com/api-keys](https://assetfeed.com/api-keys). Model details: [assetfeed.com/models/embeddings](https://assetfeed.com/models/embeddings).
 
 ### Meshy AI
 

@@ -1312,6 +1312,7 @@ export const PROVIDER_IDS = {
   // Embeddings / reranking
   VOYAGE: "voyage",
   JINA: "jina",
+  ASSETFEED: "assetfeed",
   // Local / self-hosted
   OLLAMA: "ollama",
   LMSTUDIO: "lmstudio",

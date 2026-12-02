@@ -36,6 +36,7 @@ import githubIcon from "../../icons/providers/github.svg";
 import googleColorIcon from "../../icons/providers/google-color.svg";
 import cohereColorIcon from "../../icons/providers/cohere-color.svg";
 import jinaIcon from "../../icons/providers/jina.svg";
+import assetfeedIcon from "../../icons/providers/assetfeed.svg";
 import voyageColorIcon from "../../icons/providers/voyage-color.svg";
 import evolinkIcon from "../../icons/evolink.svg";
 import gmiIcon from "../../icons/gmi.svg";
@@ -451,6 +452,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://jina.ai/",
     icon: jinaIcon,
     mono: true
+  },
+  {
+    key: "ASSETFEED_API_KEY",
+    providerId: PROVIDER_IDS.ASSETFEED,
+    name: "AssetFeed",
+    description: "Text embeddings.",
+    section: "language",
+    docsUrl: "https://assetfeed.com/models/embeddings",
+    icon: assetfeedIcon
   },
   {
     key: "VOYAGE_API_KEY",

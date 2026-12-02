@@ -207,6 +207,9 @@ export const formatGenericProviderName = (provider?: string): string => {
   ) {
     return "Jina AI";
   }
+  if (providerLower === "assetfeed") {
+    return "AssetFeed";
+  }
   const withSpaces = insertSpacesBeforeCapitals(
     provider.replace(/_/g, " ").replace(/-/g, " ")
   );
@@ -394,6 +397,9 @@ export const getProviderUrl = (provider?: string): string | null => {
     providerLower === "jinaai"
   ) {
     return "https://jina.ai";
+  }
+  if (providerLower === "assetfeed") {
+    return "https://assetfeed.com";
   }
   if (
     providerLower === "zai" ||
