@@ -1,4 +1,3 @@
-import "./polyfills/index.mjs";
 import { GroqProvider } from "../../../packages/runtime/dist/providers/groq-provider.js";
 import { runCase } from "./run-case.mjs";
 

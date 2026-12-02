@@ -35,6 +35,11 @@ endif()
 
 add_executable(qjs-provider-host
   fetch_client.cpp
+  web_text_encoding.cpp
+  web_url.cpp
+  web_abort.cpp
+  web_streams.cpp
+  web_fetch.cpp
   main.cpp)
 
 target_link_libraries(qjs-provider-host PRIVATE

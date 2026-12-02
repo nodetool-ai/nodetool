@@ -1,5 +1,5 @@
 import { builtinModules } from "node:module";
-import { mkdirSync, writeFileSync, statSync } from "node:fs";
+import { mkdirSync, writeFileSync, statSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
@@ -79,31 +79,28 @@ export async function buildAllBundles() {
     protocolAndConfig: {},
     sharedBase: {},
     allVendorsCombined: {},
-    polyfills: {}
+    cppWebApis: {}
   };
 
-  // 1. Measure each individual polyfill minified size.
-  const polyfillFiles = [
-    "text-encoding.mjs",
-    "url.mjs",
-    "abort.mjs",
-    "streams.mjs",
-    "formdata.mjs",
-    "fetch.mjs",
-    "console.mjs",
-    "index.mjs"
+  // 1. Measure each C++ native Web API module (LOC and source bytes).
+  const cppModules = [
+    ["web_text_encoding", ["web_text_encoding.h", "web_text_encoding.cpp"]],
+    ["web_url", ["web_url.h", "web_url.cpp"]],
+    ["web_abort", ["web_abort.h", "web_abort.cpp"]],
+    ["web_streams", ["web_streams.h", "web_streams.cpp"]],
+    ["web_fetch", ["web_fetch.h", "web_fetch.cpp"]],
+    ["fetch_client", ["fetch_client.h", "fetch_client.cpp"]],
+    ["qjs_util", ["qjs_util.h"]]
   ];
-  for (const file of polyfillFiles) {
-    const res = await build({
-      ...commonOptions,
-      entryPoints: [join(here, "guest/polyfills", file)],
-      write: false
-    });
-    const sourceBytes = statSync(join(here, "guest/polyfills", file)).size;
-    sizes.polyfills[file] = {
-      sourceBytes,
-      bundledBytes: res.outputFiles[0].contents.length
-    };
+  for (const [label, files] of cppModules) {
+    let bytes = 0;
+    let lines = 0;
+    for (const f of files) {
+      const p = join(here, "host", f);
+      bytes += statSync(p).size;
+      lines += readFileSync(p, "utf8").split("\n").length;
+    }
+    sizes.cppWebApis[label] = { files, bytes, lines };
   }
 
   // 2. Measure @nodetool-ai/protocol + @nodetool-ai/config (already in graph-runner).
@@ -114,7 +111,6 @@ export async function buildAllBundles() {
       ...commonOptions,
       stdin: {
         contents: `
-          import "./guest/polyfills/index.mjs";
           import * as p from "@nodetool-ai/protocol";
           import * as c from "@nodetool-ai/config";
           globalThis.__exp.report(JSON.stringify({ protocolExports: Object.keys(p).length, configExports: Object.keys(c).length }));
@@ -132,7 +128,7 @@ export async function buildAllBundles() {
     };
   }
 
-  // 3. Measure shared base (polyfills + BaseProvider + protocol + config + genai-prices).
+  // 3. Measure shared base (BaseProvider + protocol + config + genai-prices).
   {
     const blocked = new Set();
     const outfile = join(distDir, "shared-base.mjs");
@@ -140,7 +136,6 @@ export async function buildAllBundles() {
       ...commonOptions,
       stdin: {
         contents: `
-          import "./guest/polyfills/index.mjs";
           import { BaseProvider } from "../../packages/runtime/dist/providers/base-provider.js";
           globalThis.__exp.report(JSON.stringify({ baseProvider: typeof BaseProvider }));
         `,
@@ -159,7 +154,7 @@ export async function buildAllBundles() {
     };
   }
 
-  // 4. Build each vendor bundle.
+  // 4. Build each vendor bundle (ZERO JS polyfills).
   for (const vendor of vendors) {
     const blocked = new Set();
     const outfile = join(distDir, `${vendor}.mjs`);
@@ -190,7 +185,7 @@ export async function buildAllBundles() {
     };
   }
 
-  // 5. Measure all four vendors combined in one bundle.
+  // 5. Measure all four vendors combined in one bundle (ZERO JS polyfills).
   {
     const blocked = new Set();
     const outfile = join(distDir, "all-vendors.mjs");
@@ -198,7 +193,6 @@ export async function buildAllBundles() {
       ...commonOptions,
       stdin: {
         contents: `
-          import "./guest/polyfills/index.mjs";
           import { OpenAIProvider } from "../../packages/runtime/dist/providers/openai-provider.js";
           import { GroqProvider } from "../../packages/runtime/dist/providers/groq-provider.js";
           import { AnthropicProvider } from "../../packages/runtime/dist/providers/anthropic-provider.js";
@@ -246,7 +240,7 @@ export async function buildAllBundles() {
   }
 
   writeFileSync(join(distDir, "bundle-sizes.json"), JSON.stringify(sizes, null, 2));
-  console.log("Built bundles cleanly:");
+  console.log("Built bundles cleanly (zero JS polyfills):");
   for (const v of vendors) {
     const s = sizes.vendors[v];
     console.log(

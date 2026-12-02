@@ -1,6 +1,6 @@
 # QuickJS-ng Provider Bridge Experiment
 
-Tests whether NodeTool's unmodified TypeScript provider classes (`OpenAIProvider`, `GroqProvider`, `AnthropicProvider`, `GeminiProvider`) run inside a native QuickJS-ng v0.18.0 guest when the host provides only a streaming `fetch` bridge.
+Tests whether NodeTool's unmodified TypeScript provider classes (`OpenAIProvider`, `GroqProvider`, `AnthropicProvider`, `GeminiProvider`) run inside a native QuickJS-ng v0.18.0 guest when the host provides all Web APIs in C++ (`fetch`, `Headers`, `Request`, `Response`, `ReadableStream`, `AbortController`, `AbortSignal`, `TextEncoder`, `TextDecoder`, `URL`, `URLSearchParams`, `FormData`, `console`, timers) with zero guest JS polyfills.
 
 See [REPORT.md](REPORT.md) for the findings, measurements, and recommendation for `docs/plans/native-apps/full-plan.md` section 6.
 
@@ -23,7 +23,7 @@ Pass one or more vendor names (`openai`, `groq`, `anthropic`, `gemini`) to run a
 node run-tests.mjs openai gemini
 ```
 
-To inspect what globals bare QuickJS-ng v0.18.0 exposes before any polyfills load:
+To inspect what globals bare QuickJS-ng v0.18.0 exposes before any C++ Web APIs are installed:
 
 ```bash
 ./host/build/qjs-provider-host --bare-probe

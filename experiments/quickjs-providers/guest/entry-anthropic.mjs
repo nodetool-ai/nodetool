@@ -1,4 +1,3 @@
-import "./polyfills/index.mjs";
 import { AnthropicProvider } from "../../../packages/runtime/dist/providers/anthropic-provider.js";
 import { runCase } from "./run-case.mjs";
 

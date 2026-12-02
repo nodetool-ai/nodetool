@@ -1,4 +1,3 @@
-import "./polyfills/index.mjs";
 import { OpenAIProvider } from "../../../packages/runtime/dist/providers/openai-provider.js";
 import { runCase } from "./run-case.mjs";
 

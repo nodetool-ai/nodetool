@@ -1,4 +1,3 @@
-import "./polyfills/index.mjs";
 import { GeminiProvider } from "../../../packages/runtime/dist/providers/gemini-provider.js";
 import { runCase } from "./run-case.mjs";
 

@@ -194,6 +194,7 @@ async function runRawBundle(bundleName) {
 }
 
 const enableLiveApi = process.argv.includes("--live");
+const skipLayerBench = process.argv.includes("--skip-layer-bench");
 const cliVendors = process.argv.slice(2).filter((a) => VENDORS[a]);
 const vendorList = cliVendors.length > 0 ? cliVendors : Object.keys(VENDORS);
 
@@ -210,7 +211,7 @@ try {
   }
 
   // Measure shared baseline layers (median of 3 runs each).
-  for (const [label, file] of [
+  if (!skipLayerBench) for (const [label, file] of [
     ["protocolAndConfig", "protocol-config-base.mjs"],
     ["sharedBase", "shared-base.mjs"],
     ["allVendorsCombined", "all-vendors.mjs"]

@@ -1,17 +1,23 @@
 #include "fetch_client.h"
+#include "qjs_util.h"
+#include "web_abort.h"
+#include "web_fetch.h"
+#include "web_streams.h"
+#include "web_text_encoding.h"
+#include "web_url.h"
 
 #include <nlohmann/json.hpp>
 #include <quickjs.h>
 
-#include <algorithm>
-#include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -20,8 +26,6 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <string_view>
-#include <unordered_map>
 #include <vector>
 
 #if defined(__APPLE__)
@@ -41,7 +45,7 @@ double elapsedMs(Clock::time_point start) {
 }
 
 // Tracks QuickJS heap allocations to report exact peak guest memory.
-// Thread affinity: QuickJS main thread only (QuickJS runtime is single-threaded).
+// Thread affinity: QuickJS main thread only.
 struct MemoryTracker {
   size_t currentBytes = 0;
   size_t peakBytes = 0;
@@ -101,74 +105,6 @@ struct MemoryTracker {
   }
 };
 
-// RAII owner for a JSValue.
-class ScopedValue {
-public:
-  ScopedValue() = default;
-  ScopedValue(JSContext* ctx, JSValue val) noexcept : ctx_(ctx), val_(val) {}
-  ~ScopedValue() { reset(); }
-
-  ScopedValue(const ScopedValue&) = delete;
-  ScopedValue& operator=(const ScopedValue&) = delete;
-
-  ScopedValue(ScopedValue&& other) noexcept : ctx_(other.ctx_), val_(other.val_) {
-    other.ctx_ = nullptr;
-    other.val_ = JS_UNDEFINED;
-  }
-  ScopedValue& operator=(ScopedValue&& other) noexcept {
-    if (this != &other) {
-      reset();
-      ctx_ = other.ctx_;
-      val_ = other.val_;
-      other.ctx_ = nullptr;
-      other.val_ = JS_UNDEFINED;
-    }
-    return *this;
-  }
-
-  void reset() noexcept {
-    if (ctx_) {
-      JS_FreeValue(ctx_, val_);
-      ctx_ = nullptr;
-      val_ = JS_UNDEFINED;
-    }
-  }
-
-  JSValue get() const noexcept { return val_; }
-  JSValue release() noexcept {
-    JSValue out = val_;
-    ctx_ = nullptr;
-    val_ = JS_UNDEFINED;
-    return out;
-  }
-
-private:
-  JSContext* ctx_ = nullptr;
-  JSValue val_ = JS_UNDEFINED;
-};
-
-struct JSRuntimeDeleter {
-  void operator()(JSRuntime* rt) const noexcept {
-    if (rt) JS_FreeRuntime(rt);
-  }
-};
-using ScopedRuntime = std::unique_ptr<JSRuntime, JSRuntimeDeleter>;
-
-struct JSContextDeleter {
-  void operator()(JSContext* ctx) const noexcept {
-    if (ctx) JS_FreeContext(ctx);
-  }
-};
-using ScopedContext = std::unique_ptr<JSContext, JSContextDeleter>;
-
-std::string jsToString(JSContext* ctx, JSValueConst val) {
-  const char* raw = JS_ToCString(ctx, val);
-  if (!raw) return {};
-  std::string out(raw);
-  JS_FreeCString(ctx, raw);
-  return out;
-}
-
 std::string formatException(JSContext* ctx) {
   ScopedValue ex(ctx, JS_GetException(ctx));
   std::string msg = jsToString(ctx, ex.get());
@@ -176,70 +112,30 @@ std::string formatException(JSContext* ctx) {
     ScopedValue stack(ctx, JS_GetPropertyStr(ctx, ex.get(), "stack"));
     if (!JS_IsUndefined(stack.get()) && !JS_IsNull(stack.get())) {
       std::string st = jsToString(ctx, stack.get());
-      if (!st.empty()) {
-        msg += "\n" + st;
-      }
+      if (!st.empty()) msg += "\n" + st;
     }
   }
   return msg;
 }
-
-struct PromiseCap {
-  ScopedValue promise;
-  ScopedValue resolve;
-  ScopedValue reject;
-
-  static PromiseCap create(JSContext* ctx) {
-    JSValue funcs[2] = {JS_UNDEFINED, JS_UNDEFINED};
-    JSValue p = JS_NewPromiseCapability(ctx, funcs);
-    PromiseCap cap;
-    cap.promise = ScopedValue(ctx, p);
-    cap.resolve = ScopedValue(ctx, funcs[0]);
-    cap.reject = ScopedValue(ctx, funcs[1]);
-    return cap;
-  }
-};
-
-JSValue makeNamedError(JSContext* ctx, const std::string& name, const std::string& message) {
-  ScopedValue err(ctx, JS_NewError(ctx));
-  JS_SetPropertyStr(ctx, err.get(), "name", JS_NewString(ctx, name.c_str()));
-  JS_SetPropertyStr(ctx, err.get(), "message", JS_NewString(ctx, message.c_str()));
-  return err.release();
-}
-
-void callResolver(JSContext* ctx, ScopedValue& fn, JSValue arg) {
-  ScopedValue ownedArg(ctx, arg);
-  JSValue argv[1] = {ownedArg.get()};
-  ScopedValue res(ctx, JS_Call(ctx, fn.get(), JS_UNDEFINED, 1, argv));
-}
-
-struct GuestStream {
-  uint64_t id = 0;
-  std::optional<PromiseCap> openCap;
-  std::optional<PromiseCap> nextCap;
-  std::deque<std::vector<uint8_t>> chunks;
-  bool headersDelivered = false;
-  bool ended = false;
-  bool aborted = false;
-  std::string endError;
-};
 
 struct TimerEntry {
   uint64_t id = 0;
   Clock::time_point due;
   std::chrono::milliseconds interval{0};
   bool repeating = false;
-  ScopedValue callback;
-  std::vector<ScopedValue> args;
+  ScopedValue jsCallback;
+  std::vector<ScopedValue> jsArgs;
+  std::function<void()> nativeCallback;
 };
 
-// Owns the QuickJS context state and event loop on the main thread.
+// Owns the QuickJS-ng context, C++ Web API bindings, and event loop on the
+// main thread.
 //
 // Thread affinity:
 // - All JSContext / JSValue operations run exclusively on the main thread.
 // - FetchClient pushes FetchEvent items into eventQueue_ guarded by eventMutex_
-//   and signals eventCv_.
-class HostApp {
+//   and wakes the main loop via eventCv_.
+class HostApp final : public HostServices {
 public:
   HostApp(HostFetchConfig fetchCfg, std::string argsJson)
       : startTime_(Clock::now()), argsJson_(std::move(argsJson)) {
@@ -262,18 +158,35 @@ public:
     fetchClient_ = std::make_unique<FetchClient>(
         std::move(fetchCfg),
         [this](FetchEvent ev) { pushFetchEvent(std::move(ev)); });
+    fetchBridge_ = std::make_unique<FetchBridge>(*fetchClient_);
   }
 
-  ~HostApp() {
+  ~HostApp() override {
     if (fetchClient_) fetchClient_->shutdown();
-    // Release every JSValue before freeing JSContext/JSRuntime.
-    streams_.clear();
+    if (fetchBridge_ && rt_) fetchBridge_->clearAll(rt_.get());
     timers_.clear();
     ctx_.reset();
     rt_.reset();
   }
 
-  // Inspect built-in globals of a completely untouched QuickJS-ng context.
+  uint64_t scheduleTimer(std::chrono::milliseconds delay, std::function<void()> fn) override {
+    const uint64_t id = nextTimerId_++;
+    TimerEntry entry;
+    entry.id = id;
+    entry.due = Clock::now() + delay;
+    entry.nativeCallback = std::move(fn);
+    timers_.emplace(id, std::move(entry));
+    return id;
+  }
+
+  void cancelTimer(uint64_t timerId) override {
+    timers_.erase(timerId);
+  }
+
+  void logLine(const std::string& line) override {
+    std::cerr << line << "\n";
+  }
+
   Json probeBareGlobals() {
     const char* probeSrc = R"JS(
       (() => {
@@ -305,21 +218,18 @@ public:
     return Json::parse(jsToString(ctx_.get(), val.get()));
   }
 
-  void installHostBindings() {
+  void installNativeWebApis() {
     JSContext* ctx = ctx_.get();
+
+    // All web APIs implemented natively in C++ — zero guest JS polyfills.
+    installTextEncoding(ctx);
+    installUrl(ctx);
+    installAbort(ctx);
+    installStreams(ctx);
+    installFormDataAndConsole(ctx);
+    fetchBridge_->install(ctx);
+
     ScopedValue global(ctx, JS_GetGlobalObject(ctx));
-
-    // 1. Only network capability: __hostFetch = { open, next, cancel }
-    ScopedValue hostFetch(ctx, JS_NewObject(ctx));
-    JS_SetPropertyStr(ctx, hostFetch.get(), "open",
-                      JS_NewCFunction(ctx, &HostApp::jsFetchOpen, "open", 1));
-    JS_SetPropertyStr(ctx, hostFetch.get(), "next",
-                      JS_NewCFunction(ctx, &HostApp::jsFetchNext, "next", 1));
-    JS_SetPropertyStr(ctx, hostFetch.get(), "cancel",
-                      JS_NewCFunction(ctx, &HostApp::jsFetchCancel, "cancel", 1));
-    JS_SetPropertyStr(ctx, global.get(), "__hostFetch", hostFetch.release());
-
-    // 2. Timers needed for SDK retries/timeouts/cancellation scheduling.
     JS_SetPropertyStr(ctx, global.get(), "setTimeout",
                       JS_NewCFunction(ctx, &HostApp::jsSetTimeout, "setTimeout", 2));
     JS_SetPropertyStr(ctx, global.get(), "clearTimeout",
@@ -329,7 +239,7 @@ public:
     JS_SetPropertyStr(ctx, global.get(), "clearInterval",
                       JS_NewCFunction(ctx, &HostApp::jsClearTimer, "clearInterval", 1));
 
-    // 3. Experiment harness helper (__exp): args, clock, memory stats, report.
+    // Minimal experiment harness helper (__exp): args, clock, memory stats, report.
     ScopedValue expObj(ctx, JS_NewObject(ctx));
     JS_SetPropertyStr(ctx, expObj.get(), "argsJson",
                       JS_NewStringLen(ctx, argsJson_.data(), argsJson_.size()));
@@ -339,8 +249,6 @@ public:
                       JS_NewCFunction(ctx, &HostApp::jsMemoryStats, "memoryStats", 0));
     JS_SetPropertyStr(ctx, expObj.get(), "report",
                       JS_NewCFunction(ctx, &HostApp::jsReport, "report", 1));
-    JS_SetPropertyStr(ctx, expObj.get(), "log",
-                      JS_NewCFunction(ctx, &HostApp::jsLog, "log", 1));
     JS_SetPropertyStr(ctx, global.get(), "__exp", expObj.release());
   }
 
@@ -374,20 +282,15 @@ public:
       return 1;
     }
 
-    // Track whether the module's evaluation promise has settled.
-    bool moduleSettled = false;
-    bool moduleRejected = false;
-    std::string moduleError;
-
-    auto attachSettlement = [&]() {
+    // Track top-level module evaluation promise settlement.
+    {
       ScopedValue global(ctx, JS_GetGlobalObject(ctx));
       JS_SetPropertyStr(
           ctx, global.get(), "__expOnModuleResolve",
           JS_NewCFunction(
               ctx,
               [](JSContext* c, JSValueConst, int, JSValueConst*) -> JSValue {
-                auto* self = static_cast<HostApp*>(JS_GetContextOpaque(c));
-                self->moduleDone_ = true;
+                self(c)->moduleDone_ = true;
                 return JS_UNDEFINED;
               },
               "__expOnModuleResolve", 0));
@@ -396,9 +299,9 @@ public:
           JS_NewCFunction(
               ctx,
               [](JSContext* c, JSValueConst, int argc, JSValueConst* argv) -> JSValue {
-                auto* self = static_cast<HostApp*>(JS_GetContextOpaque(c));
-                self->moduleDone_ = true;
-                self->moduleFailed_ = true;
+                auto* app = self(c);
+                app->moduleDone_ = true;
+                app->moduleFailed_ = true;
                 if (argc > 0) {
                   std::string msg = jsToString(c, argv[0]);
                   if (JS_IsError(argv[0])) {
@@ -407,9 +310,9 @@ public:
                       msg += "\n" + jsToString(c, st.get());
                     }
                   }
-                  self->moduleError_ = std::move(msg);
+                  app->moduleError_ = std::move(msg);
                 } else {
-                  self->moduleError_ = "Module rejected";
+                  app->moduleError_ = "Module rejected";
                 }
                 return JS_UNDEFINED;
               },
@@ -429,16 +332,11 @@ public:
       } else {
         moduleDone_ = true;
       }
-    };
+    }
 
-    attachSettlement();
-
-    // Drain initial microtasks for synchronous module load timing.
     drainJobs();
     loadDurationMs_ = elapsedMs(evalStart);
 
-    // Event loop: run until module settles and no fetch streams remain (or
-    // module reports completion via __exp.report).
     while (!moduleDone_) {
       drainJobs();
       drainFetchEvents();
@@ -447,15 +345,13 @@ public:
 
       if (moduleDone_) break;
 
-      // Compute wait deadline from next timer.
       std::optional<Clock::time_point> nextDue;
       for (const auto& [_, t] : timers_) {
         if (!nextDue || t.due < *nextDue) nextDue = t.due;
       }
 
-      const bool hasStreams = !streams_.empty();
-      if (!hasStreams && !nextDue) {
-        // Nothing left to wake the module's pending top-level await.
+      const bool hasTransfers = fetchBridge_->hasActiveTransfers();
+      if (!hasTransfers && !nextDue) {
         std::cerr << "Deadlock: module evaluation promise did not settle and no async work remains.\n";
         return 1;
       }
@@ -470,28 +366,18 @@ public:
       }
     }
 
-    // Drain any final microtasks/events from cancellation cleanup.
     drainFetchEvents();
     drainJobs();
 
-    moduleSettled = moduleDone_;
-    moduleRejected = moduleFailed_;
-    moduleError = moduleError_;
-
-    if (!moduleSettled || moduleRejected) {
-      std::cerr << "Guest failed: " << moduleError << "\n";
+    if (!moduleDone_ || moduleFailed_) {
+      std::cerr << "Guest failed: " << moduleError_ << "\n";
       return 1;
     }
 
     JSMemoryUsage qjsStats{};
     JS_ComputeMemoryUsage(rt_.get(), &qjsStats);
 
-    Json out;
-    if (!reportedJson_.empty()) {
-      out = Json::parse(reportedJson_);
-    } else {
-      out = Json::object();
-    }
+    Json out = reportedJson_.empty() ? Json::object() : Json::parse(reportedJson_);
     out["_hostMetrics"] = {
         {"bundleLoadMs", loadDurationMs_},
         {"totalRunMs", elapsedMs(startTime_)},
@@ -506,6 +392,10 @@ public:
   }
 
 private:
+  static HostApp* self(JSContext* ctx) {
+    return static_cast<HostApp*>(JS_GetContextOpaque(ctx));
+  }
+
   void pushFetchEvent(FetchEvent ev) {
     {
       std::lock_guard<std::mutex> lock(eventMutex_);
@@ -525,6 +415,18 @@ private:
     }
   }
 
+  void drainFetchEvents() {
+    std::deque<FetchEvent> batch;
+    {
+      std::lock_guard<std::mutex> lock(eventMutex_);
+      batch.swap(eventQueue_);
+    }
+    for (auto& ev : batch) {
+      fetchBridge_->handleFetchEvent(ctx_.get(), std::move(ev));
+      drainJobs();
+    }
+  }
+
   void fireDueTimers() {
     const auto now = Clock::now();
     std::vector<uint64_t> dueIds;
@@ -537,274 +439,30 @@ private:
       TimerEntry entry = std::move(it->second);
       timers_.erase(it);
 
-      std::vector<JSValue> argv;
-      argv.reserve(entry.args.size());
-      for (const auto& a : entry.args) argv.push_back(a.get());
+      if (entry.nativeCallback) {
+        entry.nativeCallback();
+      } else {
+        std::vector<JSValue> argv;
+        argv.reserve(entry.jsArgs.size());
+        for (const auto& a : entry.jsArgs) argv.push_back(a.get());
 
-      ScopedValue res(
-          ctx_.get(),
-          JS_Call(ctx_.get(), entry.callback.get(), JS_UNDEFINED,
-                  static_cast<int>(argv.size()), argv.empty() ? nullptr : argv.data()));
-      if (JS_IsException(res.get())) {
-        std::cerr << "Timer callback error: " << formatException(ctx_.get()) << "\n";
-      }
-
-      if (entry.repeating) {
-        entry.due = Clock::now() + entry.interval;
-        timers_.emplace(id, std::move(entry));
-      }
-      drainJobs();
-    }
-  }
-
-  void drainFetchEvents() {
-    std::deque<FetchEvent> batch;
-    {
-      std::lock_guard<std::mutex> lock(eventMutex_);
-      batch.swap(eventQueue_);
-    }
-    JSContext* ctx = ctx_.get();
-    for (auto& ev : batch) {
-      auto it = streams_.find(ev.streamId);
-      if (it == streams_.end()) continue;
-      GuestStream& st = it->second;
-
-      if (ev.kind == FetchEventKind::Headers) {
-        if (st.aborted || st.headersDelivered) continue;
-        st.headersDelivered = true;
-        if (st.openCap) {
-          ScopedValue obj(ctx, JS_NewObject(ctx));
-          JS_SetPropertyStr(ctx, obj.get(), "status", JS_NewInt32(ctx, ev.status));
-          JS_SetPropertyStr(ctx, obj.get(), "statusText",
-                            JS_NewStringLen(ctx, ev.statusText.data(), ev.statusText.size()));
-          JS_SetPropertyStr(ctx, obj.get(), "streamId",
-                            JS_NewFloat64(ctx, static_cast<double>(ev.streamId)));
-
-          ScopedValue hdrArr(ctx, JS_NewArray(ctx));
-          for (uint32_t i = 0; i < ev.headers.size(); ++i) {
-            ScopedValue pair(ctx, JS_NewArray(ctx));
-            JS_SetPropertyUint32(
-                ctx, pair.get(), 0,
-                JS_NewStringLen(ctx, ev.headers[i].first.data(), ev.headers[i].first.size()));
-            JS_SetPropertyUint32(
-                ctx, pair.get(), 1,
-                JS_NewStringLen(ctx, ev.headers[i].second.data(), ev.headers[i].second.size()));
-            JS_SetPropertyUint32(ctx, hdrArr.get(), i, pair.release());
-          }
-          JS_SetPropertyStr(ctx, obj.get(), "headers", hdrArr.release());
-
-          auto cap = std::move(*st.openCap);
-          st.openCap.reset();
-          callResolver(ctx, cap.resolve, obj.release());
+        ScopedValue res(
+            ctx_.get(),
+            JS_Call(ctx_.get(), entry.jsCallback.get(), JS_UNDEFINED,
+                    static_cast<int>(argv.size()), argv.empty() ? nullptr : argv.data()));
+        if (JS_IsException(res.get())) {
+          std::cerr << "Timer callback error: " << formatException(ctx_.get()) << "\n";
         }
-      } else if (ev.kind == FetchEventKind::Chunk) {
-        if (st.aborted) continue;
-        if (st.nextCap) {
-          ScopedValue resObj(ctx, JS_NewObject(ctx));
-          JS_SetPropertyStr(ctx, resObj.get(), "done", JS_NewBool(ctx, false));
-          JS_SetPropertyStr(
-              ctx, resObj.get(), "value",
-              JS_NewUint8ArrayCopy(ctx, ev.chunk.data(), ev.chunk.size()));
-          auto cap = std::move(*st.nextCap);
-          st.nextCap.reset();
-          callResolver(ctx, cap.resolve, resObj.release());
-        } else {
-          st.chunks.push_back(std::move(ev.chunk));
-        }
-      } else if (ev.kind == FetchEventKind::End) {
-        st.ended = true;
-        if (ev.aborted) st.aborted = true;
-        if (!ev.ok && st.endError.empty()) st.endError = ev.errorMessage;
-
-        if (!st.headersDelivered && st.openCap) {
-          auto cap = std::move(*st.openCap);
-          st.openCap.reset();
-          JSValue err = st.aborted
-                            ? makeNamedError(ctx, "AbortError", "The operation was aborted.")
-                            : makeNamedError(ctx, "TypeError",
-                                             st.endError.empty() ? "Network error" : st.endError);
-          callResolver(ctx, cap.reject, err);
-          streams_.erase(it);
-          continue;
-        }
-
-        if (st.nextCap && st.chunks.empty()) {
-          auto cap = std::move(*st.nextCap);
-          st.nextCap.reset();
-          if (st.aborted) {
-            callResolver(ctx, cap.reject,
-                         makeNamedError(ctx, "AbortError", "The operation was aborted."));
-          } else if (!st.endError.empty()) {
-            callResolver(ctx, cap.reject, makeNamedError(ctx, "TypeError", st.endError));
-          } else {
-            ScopedValue resObj(ctx, JS_NewObject(ctx));
-            JS_SetPropertyStr(ctx, resObj.get(), "done", JS_NewBool(ctx, true));
-            JS_SetPropertyStr(ctx, resObj.get(), "value", JS_UNDEFINED);
-            callResolver(ctx, cap.resolve, resObj.release());
-          }
-          streams_.erase(it);
-        } else if (st.aborted && st.chunks.empty()) {
-          streams_.erase(it);
+        if (entry.repeating) {
+          entry.due = Clock::now() + entry.interval;
+          timers_.emplace(id, std::move(entry));
         }
       }
       drainJobs();
     }
   }
 
-  static HostApp* self(JSContext* ctx) {
-    return static_cast<HostApp*>(JS_GetContextOpaque(ctx));
-  }
-
-  static JSValue jsFetchOpen(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
-    if (argc < 1 || !JS_IsObject(argv[0])) {
-      return JS_ThrowTypeError(ctx, "__hostFetch.open expects a request object");
-    }
-    auto* app = self(ctx);
-    FetchRequest req;
-
-    ScopedValue urlVal(ctx, JS_GetPropertyStr(ctx, argv[0], "url"));
-    req.url = jsToString(ctx, urlVal.get());
-
-    ScopedValue methodVal(ctx, JS_GetPropertyStr(ctx, argv[0], "method"));
-    if (!JS_IsUndefined(methodVal.get()) && !JS_IsNull(methodVal.get())) {
-      req.method = jsToString(ctx, methodVal.get());
-    }
-
-    ScopedValue headersVal(ctx, JS_GetPropertyStr(ctx, argv[0], "headers"));
-    if (JS_IsArray(headersVal.get())) {
-      ScopedValue lenVal(ctx, JS_GetPropertyStr(ctx, headersVal.get(), "length"));
-      uint32_t len = 0;
-      JS_ToUint32(ctx, &len, lenVal.get());
-      for (uint32_t i = 0; i < len; ++i) {
-        ScopedValue pair(ctx, JS_GetPropertyUint32(ctx, headersVal.get(), i));
-        ScopedValue k(ctx, JS_GetPropertyUint32(ctx, pair.get(), 0));
-        ScopedValue v(ctx, JS_GetPropertyUint32(ctx, pair.get(), 1));
-        req.headers.emplace_back(jsToString(ctx, k.get()), jsToString(ctx, v.get()));
-      }
-    }
-
-    ScopedValue bodyVal(ctx, JS_GetPropertyStr(ctx, argv[0], "body"));
-    if (!JS_IsUndefined(bodyVal.get()) && !JS_IsNull(bodyVal.get())) {
-      if (JS_IsString(bodyVal.get())) {
-        size_t len = 0;
-        const char* raw = JS_ToCStringLen(ctx, &len, bodyVal.get());
-        if (raw) {
-          req.body.assign(reinterpret_cast<const uint8_t*>(raw),
-                          reinterpret_cast<const uint8_t*>(raw) + len);
-          JS_FreeCString(ctx, raw);
-        }
-      } else {
-        size_t sz = 0;
-        uint8_t* bytes = JS_GetUint8Array(ctx, &sz, bodyVal.get());
-        if (bytes) {
-          req.body.assign(bytes, bytes + sz);
-        } else {
-          size_t abSize = 0;
-          uint8_t* ab = JS_GetArrayBuffer(ctx, &abSize, bodyVal.get());
-          if (ab) {
-            req.body.assign(ab, ab + abSize);
-          } else {
-            return JS_ThrowTypeError(ctx, "__hostFetch.open body must be string, Uint8Array, or ArrayBuffer");
-          }
-        }
-      }
-    }
-
-    const uint64_t id = app->fetchClient_->open(std::move(req));
-    PromiseCap cap = PromiseCap::create(ctx);
-    JSValue retPromise = JS_DupValue(ctx, cap.promise.get());
-
-    GuestStream st;
-    st.id = id;
-    st.openCap = std::move(cap);
-    app->streams_.emplace(id, std::move(st));
-    return retPromise;
-  }
-
-  static JSValue jsFetchNext(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
-    if (argc < 1) return JS_ThrowTypeError(ctx, "__hostFetch.next expects streamId");
-    double rawId = 0;
-    if (JS_ToFloat64(ctx, &rawId, argv[0]) < 0) return JS_EXCEPTION;
-    const uint64_t id = static_cast<uint64_t>(rawId);
-
-    auto* app = self(ctx);
-    PromiseCap cap = PromiseCap::create(ctx);
-    JSValue retPromise = JS_DupValue(ctx, cap.promise.get());
-
-    auto it = app->streams_.find(id);
-    if (it == app->streams_.end()) {
-      ScopedValue resObj(ctx, JS_NewObject(ctx));
-      JS_SetPropertyStr(ctx, resObj.get(), "done", JS_NewBool(ctx, true));
-      JS_SetPropertyStr(ctx, resObj.get(), "value", JS_UNDEFINED);
-      callResolver(ctx, cap.resolve, resObj.release());
-      return retPromise;
-    }
-
-    GuestStream& st = it->second;
-    if (!st.chunks.empty()) {
-      auto chunk = std::move(st.chunks.front());
-      st.chunks.pop_front();
-      ScopedValue resObj(ctx, JS_NewObject(ctx));
-      JS_SetPropertyStr(ctx, resObj.get(), "done", JS_NewBool(ctx, false));
-      JS_SetPropertyStr(ctx, resObj.get(), "value",
-                        JS_NewUint8ArrayCopy(ctx, chunk.data(), chunk.size()));
-      callResolver(ctx, cap.resolve, resObj.release());
-      return retPromise;
-    }
-
-    if (st.ended) {
-      if (st.aborted) {
-        callResolver(ctx, cap.reject,
-                     makeNamedError(ctx, "AbortError", "The operation was aborted."));
-      } else if (!st.endError.empty()) {
-        callResolver(ctx, cap.reject, makeNamedError(ctx, "TypeError", st.endError));
-      } else {
-        ScopedValue resObj(ctx, JS_NewObject(ctx));
-        JS_SetPropertyStr(ctx, resObj.get(), "done", JS_NewBool(ctx, true));
-        JS_SetPropertyStr(ctx, resObj.get(), "value", JS_UNDEFINED);
-        callResolver(ctx, cap.resolve, resObj.release());
-      }
-      app->streams_.erase(it);
-      return retPromise;
-    }
-
-    st.nextCap = std::move(cap);
-    return retPromise;
-  }
-
-  static JSValue jsFetchCancel(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
-    if (argc < 1) return JS_UNDEFINED;
-    double rawId = 0;
-    if (JS_ToFloat64(ctx, &rawId, argv[0]) < 0) return JS_EXCEPTION;
-    const uint64_t id = static_cast<uint64_t>(rawId);
-
-    auto* app = self(ctx);
-    app->fetchClient_->cancel(id);
-
-    auto it = app->streams_.find(id);
-    if (it != app->streams_.end()) {
-      GuestStream& st = it->second;
-      st.aborted = true;
-      st.ended = true;
-      st.chunks.clear();
-      if (st.openCap) {
-        auto cap = std::move(*st.openCap);
-        st.openCap.reset();
-        callResolver(ctx, cap.reject,
-                     makeNamedError(ctx, "AbortError", "The operation was aborted."));
-      }
-      if (st.nextCap) {
-        auto cap = std::move(*st.nextCap);
-        st.nextCap.reset();
-        callResolver(ctx, cap.reject,
-                     makeNamedError(ctx, "AbortError", "The operation was aborted."));
-      }
-      app->streams_.erase(it);
-    }
-    return JS_UNDEFINED;
-  }
-
-  static JSValue scheduleTimer(JSContext* ctx, int argc, JSValueConst* argv, bool repeating) {
+  static JSValue scheduleJsTimer(JSContext* ctx, int argc, JSValueConst* argv, bool repeating) {
     if (argc < 1 || !JS_IsFunction(ctx, argv[0])) {
       return JS_ThrowTypeError(ctx, "Timer callback must be a function");
     }
@@ -822,22 +480,20 @@ private:
     entry.due = Clock::now() + ms;
     entry.interval = ms;
     entry.repeating = repeating;
-    entry.callback = ScopedValue(ctx, JS_DupValue(ctx, argv[0]));
+    entry.jsCallback = ScopedValue(ctx, JS_DupValue(ctx, argv[0]));
     for (int i = 2; i < argc; ++i) {
-      entry.args.emplace_back(ctx, JS_DupValue(ctx, argv[i]));
+      entry.jsArgs.emplace_back(ctx, JS_DupValue(ctx, argv[i]));
     }
     app->timers_.emplace(id, std::move(entry));
     return JS_NewFloat64(ctx, static_cast<double>(id));
   }
 
   static JSValue jsSetTimeout(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
-    return scheduleTimer(ctx, argc, argv, false);
+    return scheduleJsTimer(ctx, argc, argv, false);
   }
-
   static JSValue jsSetInterval(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
-    return scheduleTimer(ctx, argc, argv, true);
+    return scheduleJsTimer(ctx, argc, argv, true);
   }
-
   static JSValue jsClearTimer(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if (argc < 1 || JS_IsUndefined(argv[0]) || JS_IsNull(argv[0])) return JS_UNDEFINED;
     double rawId = 0;
@@ -845,11 +501,9 @@ private:
     self(ctx)->timers_.erase(static_cast<uint64_t>(rawId));
     return JS_UNDEFINED;
   }
-
   static JSValue jsNowMs(JSContext* ctx, JSValueConst, int, JSValueConst*) {
     return JS_NewFloat64(ctx, elapsedMs(self(ctx)->startTime_));
   }
-
   static JSValue jsMemoryStats(JSContext* ctx, JSValueConst, int, JSValueConst*) {
     auto* app = self(ctx);
     JSMemoryUsage s{};
@@ -865,20 +519,8 @@ private:
                       JS_NewFloat64(ctx, static_cast<double>(s.memory_used_size)));
     return obj.release();
   }
-
   static JSValue jsReport(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
-    if (argc >= 1) {
-      self(ctx)->reportedJson_ = jsToString(ctx, argv[0]);
-    }
-    return JS_UNDEFINED;
-  }
-
-  static JSValue jsLog(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
-    for (int i = 0; i < argc; ++i) {
-      if (i > 0) std::cerr << " ";
-      std::cerr << jsToString(ctx, argv[i]);
-    }
-    std::cerr << "\n";
+    if (argc >= 1) self(ctx)->reportedJson_ = jsToString(ctx, argv[0]);
     return JS_UNDEFINED;
   }
 
@@ -888,12 +530,12 @@ private:
   ScopedRuntime rt_;
   ScopedContext ctx_;
   std::unique_ptr<FetchClient> fetchClient_;
+  std::unique_ptr<FetchBridge> fetchBridge_;
 
   std::mutex eventMutex_;
   std::condition_variable eventCv_;
   std::deque<FetchEvent> eventQueue_;
 
-  std::unordered_map<uint64_t, GuestStream> streams_;
   std::map<uint64_t, TimerEntry> timers_;
   uint64_t nextTimerId_ = 1;
 
@@ -930,6 +572,11 @@ HostFetchConfig loadConfig(const std::string& path) {
 }
 
 }  // namespace
+
+HostServices& hostServices(JSContext* ctx) {
+  return *static_cast<HostApp*>(JS_GetContextOpaque(ctx));
+}
+
 }  // namespace exp_qjs
 
 int main(int argc, char** argv) {
@@ -965,7 +612,7 @@ int main(int argc, char** argv) {
       std::cerr << "Missing --bundle <file.mjs>\n";
       return 2;
     }
-    app.installHostBindings();
+    app.installNativeWebApis();
     return app.runBundle(bundlePath);
   } catch (const std::exception& ex) {
     std::cerr << "Fatal host error: " << ex.what() << "\n";
