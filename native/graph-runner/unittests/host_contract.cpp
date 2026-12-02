@@ -6,6 +6,8 @@
 #include "kernel/guest.h"
 #include "nodetool/graph_runner.h"
 #include <chrono>
+#include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -289,21 +291,26 @@ void runGraphRunnerServiceChecks(const std::string& bundlePath,
 }  // namespace
 
 int main(int argc, char** argv) {
-  namespace fs = std::filesystem;
-  const auto temp =
-      fs::temp_directory_path() /
-      ("gr-host-contract-" +
-       std::to_string(
-           std::chrono::steady_clock::now().time_since_epoch().count()));
-  struct RemoveDirectory {
-    fs::path path;
-    ~RemoveDirectory() {
-      std::error_code ec;
-      fs::remove_all(path, ec);
-    }
-  } cleanup{temp};
-
   try {
+    namespace fs = std::filesystem;
+    const auto temp =
+        fs::temp_directory_path() /
+        ("gr-host-contract-" +
+         std::to_string(
+             std::chrono::steady_clock::now().time_since_epoch().count()));
+    struct RemoveDirectory {
+      fs::path path;
+      explicit RemoveDirectory(fs::path p) : path(std::move(p)) {}
+      ~RemoveDirectory() {
+        std::error_code ec;
+        fs::remove_all(path, ec);
+      }
+      RemoveDirectory(const RemoveDirectory&) = delete;
+      RemoveDirectory& operator=(const RemoveDirectory&) = delete;
+      RemoveDirectory(RemoveDirectory&&) = delete;
+      RemoveDirectory& operator=(RemoveDirectory&&) = delete;
+    } cleanup{temp};
+
     if (argc < 2 || argc > 3) {
       throw std::runtime_error("Expected fixture bundle [service bundle]");
     }
@@ -339,7 +346,10 @@ int main(int argc, char** argv) {
               << serviceBundle << ")\n";
     return 0;
   } catch (const std::exception& e) {
-    std::cerr << e.what() << '\n';
+    std::fprintf(stderr, "%s\n", e.what());
+    return 1;
+  } catch (...) {
+    std::fprintf(stderr, "Unknown exception\n");
     return 1;
   }
 }

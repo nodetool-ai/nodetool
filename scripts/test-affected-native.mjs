@@ -121,6 +121,23 @@ export const PROJECTS = {
     ],
     bundleInputs: GUEST_INPUTS
   },
+  // NodeTool.Host embeds graph-runner as a subproject and loads the core guest
+  // bundle compiled into host-tests via NODETOOL_HOST_GUEST_BUNDLE.
+  host: {
+    envVar: "NODETOOL_HOST_BUILD_DIR",
+    configureArgs: ["-DCMAKE_BUILD_TYPE=Release"],
+    dependsOn: ["graph-runner", "jobs", "kernels"],
+    prepare: [
+      {
+        cacheVar: "NODETOOL_HOST_GUEST_BUNDLE",
+        label: "host guest bundle",
+        script: "native/graph-runner/guest/build.mjs",
+        args: ["--profile", "core"],
+        linkedTarget: "nodetool_host"
+      }
+    ],
+    bundleInputs: GUEST_INPUTS
+  },
   // The editor's local-run tests load the graph runner's guest bundle from the
   // path in NODETOOL_GUEST_BUNDLE (native/node-editor/cmake/GraphRunner.cmake).
   // On Windows the editor's launcher and check script build in `build-windows`
@@ -987,7 +1004,7 @@ function execute(plan, opts) {
   const cache = readCache(plan.buildDir);
   for (const step of config.prepare) {
     if (!plan.prepare.includes(step.label)) continue;
-    const status = run(process.execPath, [join(repoRoot, step.script), resolve(cache[step.cacheVar])]);
+    const status = run(process.execPath, [join(repoRoot, step.script), resolve(cache[step.cacheVar]), ...(step.args ?? [])]);
     if (status !== 0) return status;
   }
   const cfg = plan.model.config ? ["--config", plan.model.config] : [];

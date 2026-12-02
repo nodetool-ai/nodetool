@@ -53,8 +53,9 @@ using SqliteDbPtr = std::unique_ptr<sqlite3, SqliteCloser>;
 bool execSql(const QString& dbPath, const QString& sql) {
   sqlite3* raw = nullptr;
   const QByteArray utf8 = dbPath.toUtf8();
-  if (sqlite3_open_v2(utf8.constData(), &raw, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE,
-                      nullptr) != SQLITE_OK) {
+  const int openFlags = static_cast<int>(static_cast<unsigned>(SQLITE_OPEN_READWRITE) |
+                                         static_cast<unsigned>(SQLITE_OPEN_CREATE));
+  if (sqlite3_open_v2(utf8.constData(), &raw, openFlags, nullptr) != SQLITE_OK) {
     SqliteDbPtr db(raw);
     return false;
   }
@@ -845,8 +846,11 @@ Item {
 
     auto fetched = pureHost.db().storyboards().get(created->id);
     QVERIFY(fetched.ok());
-    QVERIFY(fetched->has_value());
-    QCOMPARE((*fetched)->name, std::string("Act I"));
+    const auto& fetchedRow = *fetched;
+    if (!fetchedRow.has_value()) {
+      QFAIL("expected fetched storyboard");
+    }
+    QCOMPARE(fetchedRow->name, std::string("Act I"));
 
     auto updated = pureHost.db().storyboards().update(
         created->id, {.name = "Act I Revised", .baseUpdatedAt = created->updatedAt});
@@ -857,11 +861,17 @@ Item {
     auto conflict = pureHost.db().storyboards().update(
         created->id, {.name = "Stale", .baseUpdatedAt = created->updatedAt});
     QVERIFY(!conflict.ok());
+    if (!conflict.error.has_value()) {
+      QFAIL("expected conflict error");
+    }
     QCOMPARE(conflict.error->code, nh::ErrorCode::Conflict);
 
     // Missing id returns typed ErrorCode::NotFound.
     auto missing = pureHost.db().storyboards().update("missing-id-0000", {.name = "Nope"});
     QVERIFY(!missing.ok());
+    if (!missing.error.has_value()) {
+      QFAIL("expected not-found error");
+    }
     QCOMPARE(missing.error->code, nh::ErrorCode::NotFound);
 
     // Multi-collection typed calls: scripts, timelines, workflows, threads + messages, projects.
@@ -943,6 +953,9 @@ Item {
       QCOMPARE(badAuth.backend(), std::string("server-client"));
       auto denied = badAuth.db().storyboards().list();
       QVERIFY(!denied.ok());
+      if (!denied.error.has_value()) {
+        QFAIL("expected not-granted error");
+      }
       QCOMPARE(denied.error->code, nh::ErrorCode::NotGranted);
 
       nh::Host direct = nh::Host::fromServer(baseUrl.toStdString(), authToken.toStdString());
@@ -973,8 +986,11 @@ Item {
 
     auto sbFetched = remoteHost.db().storyboards().get(sbCreated->id);
     QVERIFY2(sbFetched.ok(), sbFetched.error ? sbFetched.error->message.c_str() : "get failed");
-    QVERIFY(sbFetched->has_value());
-    QCOMPARE((*sbFetched)->name, std::string("Remote Act I"));
+    const auto& sbFetchedRow = *sbFetched;
+    if (!sbFetchedRow.has_value()) {
+      QFAIL("expected fetched remote storyboard");
+    }
+    QCOMPARE(sbFetchedRow->name, std::string("Remote Act I"));
 
     auto sbListed = remoteHost.db().storyboards().list();
     QVERIFY2(sbListed.ok(), sbListed.error ? sbListed.error->message.c_str() : "list failed");
@@ -989,10 +1005,16 @@ Item {
     auto sbConflict = remoteHost.db().storyboards().update(
         sbCreated->id, {.name = "Stale Write", .baseUpdatedAt = sbCreated->updatedAt});
     QVERIFY(!sbConflict.ok());
+    if (!sbConflict.error.has_value()) {
+      QFAIL("expected remote conflict error");
+    }
     QCOMPARE(sbConflict.error->code, nh::ErrorCode::Conflict);
 
     auto sbMissing = remoteHost.db().storyboards().update("missing-id-0000", {.name = "Nope"});
     QVERIFY(!sbMissing.ok());
+    if (!sbMissing.error.has_value()) {
+      QFAIL("expected remote not-found error");
+    }
     QCOMPARE(sbMissing.error->code, nh::ErrorCode::NotFound);
 
     auto sbRemoved = remoteHost.db().storyboards().remove(sbCreated->id);
@@ -1041,8 +1063,11 @@ Item {
     QCOMPARE(project->name, std::string("Remote Feature Film"));
     auto projFetched = remoteHost.db().projects().get(project->id);
     QVERIFY2(projFetched.ok(), projFetched.error ? projFetched.error->message.c_str() : "");
-    QVERIFY(projFetched->has_value());
-    QCOMPARE((*projFetched)->name, std::string("Remote Feature Film"));
+    const auto& projFetchedRow = *projFetched;
+    if (!projFetchedRow.has_value()) {
+      QFAIL("expected fetched remote project");
+    }
+    QCOMPARE(projFetchedRow->name, std::string("Remote Feature Film"));
     auto projUpdated =
         remoteHost.db().projects().update(project->id, {.name = "Remote Feature Film II"});
     QVERIFY2(projUpdated.ok(), projUpdated.error ? projUpdated.error->message.c_str() : "");

@@ -19,6 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <string_view>
+#include <vector>
 
 struct sqlite3;
 
@@ -119,13 +120,20 @@ signals:
   void databaseChanged();
 
 private:
+  struct CompletedCall {
+    uint64_t token = 0;
+    gr::ServiceCallResult result;
+  };
+
   // Shared between HostClient (UI thread) and async worker callbacks.
   // Shared ownership is required because GraphRunner::callAsync callbacks run
   // on the runner worker thread and may still be executing when HostClient is
   // destroyed on the UI thread.
   struct DispatchState {
     std::mutex mutex;
-    HostClient* client = nullptr;  // Guarded by mutex; cleared in ~HostClient().
+    HostClient* client = nullptr;          // Guarded by mutex; cleared in ~HostClient().
+    std::vector<CompletedCall> completed;  // Guarded by mutex; drained on UI thread.
+    bool drainQueued = false;              // Guarded by mutex; coalesces queued drains.
   };
 
   struct PendingCall {
@@ -140,6 +148,7 @@ private:
   };
   using SqliteDbPtr = std::unique_ptr<sqlite3, SqliteCloser>;
 
+  Q_INVOKABLE void drainCompletedCalls();
   void handleCallFinished(uint64_t requestToken, gr::ServiceCallResult result);
   void cancelAllCalls();
   void closeRemote();

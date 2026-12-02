@@ -1873,6 +1873,14 @@ export const HARNESSES: HarnessEntry[] = [
     docs: "docs/harnesses.md § Native graph runner"
   },
   {
+    id: "native-host",
+    title: "Native Host Qt/QML and C++20 module (NodeTool.Host)",
+    command: "ctest --test-dir native/host/build --output-on-failure",
+    kind: "execution",
+    capabilities: ["no-db", "interact"],
+    docs: "native/host/README.md"
+  },
+  {
     id: "native-guest-contract",
     title: "Native graph runner guest bundle against its module contract",
     command: "node native/graph-runner/guest/build.mjs native/graph-runner/build/contract-check/guest.js",
@@ -3484,6 +3492,16 @@ export const SURFACES: SurfaceEntry[] = [
       "The native check requires Qt development libraries and CMake. Dedicated native CI supplies them. " +
       "The root gate lists it as manual work. Installed-artifact, accessibility " +
       "and IME checks remain platform-specific."
+  },
+  {
+    id: "native-host",
+    title: "Native Host Qt/QML and C++20 module (NodeTool.Host)",
+    harnesses: ["native-host"],
+    paths: ["native/host/"],
+    gap:
+      "Run the native host check with CMake, Ninja, a C++20 compiler and Qt 6.12 development libraries " +
+      "(Core, Qml, Quick, Network, WebSockets, Test). The dedicated native-graph-runner workflow builds " +
+      "and tests it under Release, ASan+UBSan and TSan, while the root gate lists this check as manual work."
   },
   {
     id: "native-ui-primitives",

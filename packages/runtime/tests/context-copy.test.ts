@@ -73,6 +73,7 @@ const COPIED = new Set([
   "_variables",
   "environment",
   "_providers",
+  "_hostExecAllowlist",
   "_messageListeners"
 ]);
 
@@ -88,6 +89,10 @@ const FRESH = new Set([
   "_providerPromises",
   "_providerCost",
   "_normalizedOutputAssets",
+  "_host",
+  "_hostScratchDir",
+  "_hostScratchWorkspace",
+  "_hostTempStorage",
   // Q1: preserve current resolver reset behavior. Reproduce copied sub-graph
   // execution before deciding whether these host dependencies should carry over.
   "_resolveExecutor",
@@ -215,6 +220,7 @@ describe("ProcessingContext.copy", () => {
       onMessage: vi.fn()
     });
     parent.registerProvider("fake", new ImageProvider());
+    parent.setHostExecAllowlist({ ffmpeg: "/usr/bin/ffmpeg" });
     parent.setProviderResolver(() => new ImageProvider());
     parent.setSendControlEvent(async (_nodeId, properties) => properties);
     parent.setInjectedTools([

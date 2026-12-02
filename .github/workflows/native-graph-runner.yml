@@ -23,6 +23,7 @@ on:
   pull_request:
     paths:
       - "native/graph-runner/**"
+      - "native/host/**"
       - "native/jobs/**"
       - "native/kernels/**"
       - "native/node-editor/**"
@@ -31,6 +32,11 @@ on:
       - "packages/models/**"
       - "packages/models-core/**"
       - "packages/database-sqlite/**"
+      - "packages/sdk/**"
+      - "packages/runtime-core/**"
+      - "packages/protocol/**"
+      - "packages/document-services/**"
+      - "packages/websocket/src/trpc/**"
       - "native/realtime/**"
       - ".github/workflows/native-graph-runner.yml"
       - "docker/ci-native/**"
@@ -40,6 +46,7 @@ on:
     branches: [main]
     paths:
       - "native/graph-runner/**"
+      - "native/host/**"
       - "native/jobs/**"
       - "native/kernels/**"
       - "native/node-editor/**"
@@ -48,6 +55,11 @@ on:
       - "packages/models/**"
       - "packages/models-core/**"
       - "packages/database-sqlite/**"
+      - "packages/sdk/**"
+      - "packages/runtime-core/**"
+      - "packages/protocol/**"
+      - "packages/document-services/**"
+      - "packages/websocket/src/trpc/**"
       - "native/realtime/**"
       - ".github/workflows/native-graph-runner.yml"
 
@@ -90,8 +102,9 @@ jobs:
           REF: ${{ github.ref_name }}
           # The push paths filter above, as one path per word.
           WATCHED_PATHS: >-
-            native/graph-runner native/jobs native/kernels native/node-editor
+            native/graph-runner native/host native/jobs native/kernels native/node-editor
             packages/audio-nodes packages/kernels packages/models packages/models-core packages/database-sqlite
+            packages/sdk packages/runtime-core packages/protocol packages/document-services packages/websocket/src/trpc
             native/realtime .github/workflows/native-graph-runner.yml
         run: |
           set -euo pipefail
@@ -384,13 +397,47 @@ jobs:
           node scripts/native-lint.mjs --build native/graph-runner/build --no-clazy --base HEAD^1 \
             --paths native/graph-runner/ native/jobs/ native/kernels/ native/realtime/
 
-      - name: Install Qt for the node editor
+      - name: Install Qt 6.12
         id: editor_qt
-        if: ${{ !cancelled() && matrix.name == 'Release' && steps.native_build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.native_build.outcome == 'success' }}
+        env:
+          MATRIX_NAME: ${{ matrix.name }}
         run: | # zizmor: ignore[github-env]
+          modules=(qtwebsockets)
+          if [[ "$MATRIX_NAME" == "Release" ]]; then
+            modules=(qtmultimedia qtwebsockets qtshadertools)
+          fi
           pipx run aqtinstall install-qt linux desktop 6.12.0 linux_gcc_64 \
-            -m qtmultimedia qtwebsockets qtshadertools -O "$RUNNER_TEMP/qt"
+            -m "${modules[@]}" -O "$RUNNER_TEMP/qt"
+          echo "QT_PREFIX=$RUNNER_TEMP/qt/6.12.0/gcc_64" >> "$GITHUB_ENV"
           echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/qt/6.12.0/gcc_64" >> "$GITHUB_ENV"
+
+      - name: Build and test native/host (NodeTool.Host)
+        if: ${{ !cancelled() && steps.editor_qt.outcome == 'success' }}
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+          SAN_FLAGS: ${{ matrix.flags }}
+        run: |
+          cmake -S native/host -B native/host/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_C_FLAGS="$SAN_FLAGS" -DCMAKE_CXX_FLAGS="$SAN_FLAGS" \
+            -DCMAKE_EXE_LINKER_FLAGS="$SAN_FLAGS" -DCMAKE_SHARED_LINKER_FLAGS="$SAN_FLAGS" \
+            -DCMAKE_PREFIX_PATH="$QT_PREFIX"
+          cmake --build native/host/build --parallel 2 --target host-tests
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+            ctest --test-dir native/host/build --output-on-failure --timeout 300
+
+      # clang-tidy and clazy on native/host's changed translation units.
+      - name: Lint changed native/host C++ (clang-tidy, clazy)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && matrix.name == 'Release' && steps.editor_qt.outcome == 'success' }}
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+        run: |
+          node scripts/native-lint.mjs --build native/host/build --require-clazy --base HEAD^1 \
+            --paths native/host/
 
       - name: Build and test the audio examples in the editor
         if: ${{ !cancelled() && matrix.name == 'Release' && steps.editor_qt.outcome == 'success' }}

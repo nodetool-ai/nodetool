@@ -153,14 +153,16 @@ std::pair<std::string, std::string> extractServiceError(js::Engine& engine, cons
         const std::string c = engine.toString(codeVal);
         if (!c.empty()) code = c;
       }
-    } catch (const std::exception&) {
+    } catch (const std::exception& e) {
+      logLine("WARN", kLog, std::string("failed to read service error code: ") + e.what());
     }
     try {
       const js::Value msgVal = engine.get(value, "message");
       if (!engine.isUndefined(msgVal) && !engine.isNull(msgVal)) {
         message = engine.toString(msgVal);
       }
-    } catch (const std::exception&) {
+    } catch (const std::exception& e) {
+      logLine("WARN", kLog, std::string("failed to read service error message: ") + e.what());
     }
   }
   if (message.empty()) {
@@ -171,6 +173,19 @@ std::pair<std::string, std::string> extractServiceError(js::Engine& engine, cons
     }
   }
   return {std::move(code), std::move(message)};
+}
+
+void deliverServiceCall(ServiceCall& call, ServiceCallResult result) {
+  call.finished = true;
+  if (!call.handler) return;
+  try {
+    call.handler(std::move(result));
+  } catch (const std::exception& e) {
+    // A caller callback failure must not terminate the worker.
+    logLine("WARN", kLog, std::string("service call handler threw: ") + e.what());
+  } catch (...) {
+    logLine("WARN", kLog, "service call handler threw an unknown exception");
+  }
 }
 
 // One loaded engine with its guest. Members are destroyed in reverse order,
@@ -535,13 +550,7 @@ void GraphRunner::Impl::work() {
     }
     if (serviceCall) {
       auto deliverCall = [&serviceCall](ServiceCallResult result) {
-        serviceCall->finished = true;
-        if (!serviceCall->handler) return;
-        try {
-          serviceCall->handler(std::move(result));
-        } catch (...) {
-          // A caller callback failure must not terminate the worker.
-        }
+        deliverServiceCall(*serviceCall, std::move(result));
       };
       if (stoppedBeforeStart) {
         deliverCall({ServiceCallResult::Status::Stopped, {}, "runner_stopped", "The graph runner was stopped"});
@@ -797,13 +806,7 @@ void GraphRunner::Impl::runJob(Job& job) {
 
 void GraphRunner::Impl::runServiceCall(ServiceCall& call) {
   auto deliver = [&call](ServiceCallResult result) {
-    call.finished = true;
-    if (!call.handler) return;
-    try {
-      call.handler(std::move(result));
-    } catch (...) {
-      // A caller callback failure must not terminate the worker.
-    }
+    deliverServiceCall(call, std::move(result));
   };
 
   interrupted = false;
@@ -841,8 +844,9 @@ void GraphRunner::Impl::runServiceCall(ServiceCall& call) {
         try {
           const js::Value hook = engine.get(engine.global(), "__hostAbort");
           if (engine.isObject(hook)) engine.call(engine.get(hook, "cancel"), hook, {});
-        } catch (const std::exception&) {
+        } catch (const std::exception& e) {
           // A listener that throws must not block cancellation.
+          logLine("WARN", kLog, std::string("service cancel listener threw: ") + e.what());
         }
       }
       loop.limitTimers(cancel.deadline.value_or(Clock::now()));

@@ -1141,6 +1141,7 @@ export class ProcessingContext implements RuntimeNodeContext {
     next._sendControlEvent = this._sendControlEvent;
     next._injectedTools = this._injectedTools;
     next._providers = new Map(this._providers);
+    next._hostExecAllowlist = new Map(this._hostExecAllowlist);
     next._costs = this._costs.clone();
     return next;
   }

@@ -420,11 +420,11 @@ public:
       }
       return CancelToken{0};
     }
-    const std::string backend = m_client->backend().toStdString();
+    std::string backend = m_client->backend().toStdString();
     const uint64_t token = m_client->callAsync(
         QString::fromUtf8(service.data(), static_cast<qsizetype>(service.size())),
         QString::fromUtf8(requestJson.data(), static_cast<qsizetype>(requestJson.size())),
-        [cb = std::move(callback), backend](gr::ServiceCallResult res) {
+        [cb = std::move(callback), backend = std::move(backend)](gr::ServiceCallResult res) {
           if (cb) {
             cb(fromServiceResult(res, backend));
           }
@@ -476,36 +476,90 @@ Result<bool> decodeBoolResponse(const RawCallResponse& raw, std::string_view bac
 
 // ── RowCodec specializations ────────────────────────────────────────────────
 
-#define DEFINE_ROW_CODEC(RowType, ParseFn)                                                    \
-  template <>                                                                                 \
-  Result<RowType> RowCodec<RowType>::decode(std::string_view raw, std::string_view backend) { \
-    return decodeRowImpl<RowType>(raw, backend, ParseFn);                                     \
-  }                                                                                           \
-  template <>                                                                                 \
-  Result<std::optional<RowType>> RowCodec<RowType>::decodeOptional(                           \
-      std::string_view raw, std::string_view backend) {                                       \
-    return decodeOptionalImpl<RowType>(raw, backend, ParseFn);                                \
-  }                                                                                           \
-  template <>                                                                                 \
-  Result<Page<RowType>> RowCodec<RowType>::decodePage(std::string_view raw,                   \
-                                                      std::string_view backend) {             \
-    return decodePageImpl<RowType>(raw, backend, ParseFn);                                    \
-  }
+namespace {
 
-DEFINE_ROW_CODEC(AssetRow, parseAsset)
-DEFINE_ROW_CODEC(StoryboardRow, parseStoryboard)
-DEFINE_ROW_CODEC(ScriptRow, parseScript)
-DEFINE_ROW_CODEC(TimelineSequenceRow, parseTimelineSequence)
-DEFINE_ROW_CODEC(ImageDocumentRow, parseImageDocument)
-DEFINE_ROW_CODEC(EntityRow, parseEntity)
-DEFINE_ROW_CODEC(WorkflowRow, parseWorkflow)
-DEFINE_ROW_CODEC(JobRow, parseJob)
-DEFINE_ROW_CODEC(ThreadRow, parseThread)
-DEFINE_ROW_CODEC(MessageRow, parseMessage)
-DEFINE_ROW_CODEC(ProjectRow, parseProject)
-DEFINE_ROW_CODEC(SettingRow, parseSetting)
+template <typename Row>
+Row parseRow(const json& j);
 
-#undef DEFINE_ROW_CODEC
+template <>
+AssetRow parseRow<AssetRow>(const json& j) {
+  return parseAsset(j);
+}
+template <>
+StoryboardRow parseRow<StoryboardRow>(const json& j) {
+  return parseStoryboard(j);
+}
+template <>
+ScriptRow parseRow<ScriptRow>(const json& j) {
+  return parseScript(j);
+}
+template <>
+TimelineSequenceRow parseRow<TimelineSequenceRow>(const json& j) {
+  return parseTimelineSequence(j);
+}
+template <>
+ImageDocumentRow parseRow<ImageDocumentRow>(const json& j) {
+  return parseImageDocument(j);
+}
+template <>
+EntityRow parseRow<EntityRow>(const json& j) {
+  return parseEntity(j);
+}
+template <>
+WorkflowRow parseRow<WorkflowRow>(const json& j) {
+  return parseWorkflow(j);
+}
+template <>
+JobRow parseRow<JobRow>(const json& j) {
+  return parseJob(j);
+}
+template <>
+ThreadRow parseRow<ThreadRow>(const json& j) {
+  return parseThread(j);
+}
+template <>
+MessageRow parseRow<MessageRow>(const json& j) {
+  return parseMessage(j);
+}
+template <>
+ProjectRow parseRow<ProjectRow>(const json& j) {
+  return parseProject(j);
+}
+template <>
+SettingRow parseRow<SettingRow>(const json& j) {
+  return parseSetting(j);
+}
+
+}  // namespace
+
+template <typename Row>
+Result<Row> RowCodec<Row>::decode(std::string_view raw, std::string_view backend) {
+  return decodeRowImpl<Row>(raw, backend, parseRow<Row>);
+}
+
+template <typename Row>
+Result<std::optional<Row>> RowCodec<Row>::decodeOptional(std::string_view raw,
+                                                         std::string_view backend) {
+  return decodeOptionalImpl<Row>(raw, backend, parseRow<Row>);
+}
+
+template <typename Row>
+Result<Page<Row>> RowCodec<Row>::decodePage(std::string_view raw, std::string_view backend) {
+  return decodePageImpl<Row>(raw, backend, parseRow<Row>);
+}
+
+template struct RowCodec<AssetRow>;
+template struct RowCodec<StoryboardRow>;
+template struct RowCodec<ScriptRow>;
+template struct RowCodec<TimelineSequenceRow>;
+template struct RowCodec<ImageDocumentRow>;
+template struct RowCodec<EntityRow>;
+template struct RowCodec<WorkflowRow>;
+template struct RowCodec<JobRow>;
+template struct RowCodec<ThreadRow>;
+template struct RowCodec<MessageRow>;
+template struct RowCodec<ProjectRow>;
+template struct RowCodec<SettingRow>;
 
 // ── QueryCodec specializations ──────────────────────────────────────────────
 

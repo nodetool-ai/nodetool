@@ -701,6 +701,17 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "Installing an MCP server registers code the host will execute " +
       "and credentials it will hold."
   },
+  "messages.create": {
+    withheld:
+      "Chat history is the record of what a run was asked to do and " +
+      "what it did. A run that could append messages could fabricate " +
+      "conversation history, so the threads module is read-only by design " +
+      "— see capabilities/threads.ts."
+  },
+  "messages.get": {
+    elsewhere:
+      "get_thread returns a thread with its messages."
+  },
   "messages.list": {
     elsewhere:
       "get_thread returns a thread with its messages."

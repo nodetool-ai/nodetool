@@ -39,12 +39,37 @@ struct Result {
   [[nodiscard]] bool ok() const noexcept { return value.has_value(); }
   [[nodiscard]] explicit operator bool() const noexcept { return value.has_value(); }
 
-  [[nodiscard]] T& operator*() & { return *value; }
-  [[nodiscard]] const T& operator*() const& { return *value; }
-  [[nodiscard]] T&& operator*() && { return std::move(*value); }
+  [[nodiscard]] T& operator*() & {
+    if (!value.has_value()) {
+      throw std::bad_optional_access();
+    }
+    return *value;
+  }
+  [[nodiscard]] const T& operator*() const& {
+    if (!value.has_value()) {
+      throw std::bad_optional_access();
+    }
+    return *value;
+  }
+  [[nodiscard]] T&& operator*() && {
+    if (!value.has_value()) {
+      throw std::bad_optional_access();
+    }
+    return std::move(*value);
+  }
 
-  [[nodiscard]] T* operator->() { return &(*value); }
-  [[nodiscard]] const T* operator->() const { return &(*value); }
+  [[nodiscard]] T* operator->() {
+    if (!value.has_value()) {
+      throw std::bad_optional_access();
+    }
+    return &(*value);
+  }
+  [[nodiscard]] const T* operator->() const {
+    if (!value.has_value()) {
+      throw std::bad_optional_access();
+    }
+    return &(*value);
+  }
 
   static Result success(T v) {
     Result r;
@@ -475,10 +500,10 @@ public:
 
   CancelToken get(std::string_view id, Callback<std::optional<Row>> cb) const {
     const std::string req = detail::encodeIdRequest(id, m_projectId);
-    const std::string backend = m_transport->backendName();
+    std::string backend = m_transport->backendName();
     return m_transport->callAsync(
         service("get"), req,
-        [cb = std::move(cb), backend](const RawCallResponse& raw) {
+        [cb = std::move(cb), backend = std::move(backend)](const RawCallResponse& raw) {
           if (!cb) return;
           if (!raw.ok) {
             cb(Result<std::optional<Row>>::failure(raw.error));
@@ -502,10 +527,10 @@ public:
   CancelToken list(const Query& query, std::optional<std::string_view> cursor,
                    Callback<Page<Row>> cb) const {
     const std::string req = QueryCodec<Query>::encode(query, cursor, m_projectId);
-    const std::string backend = m_transport->backendName();
+    std::string backend = m_transport->backendName();
     return m_transport->callAsync(
         service("list"), req,
-        [cb = std::move(cb), backend](const RawCallResponse& raw) {
+        [cb = std::move(cb), backend = std::move(backend)](const RawCallResponse& raw) {
           if (!cb) return;
           if (!raw.ok) {
             cb(Result<Page<Row>>::failure(raw.error));
@@ -547,10 +572,10 @@ public:
 
   CancelToken create(const Create& input, Callback<Row> cb) const {
     const std::string req = RequestCodec<Create>::encode(input, this->m_projectId);
-    const std::string backend = this->m_transport->backendName();
+    std::string backend = this->m_transport->backendName();
     return this->m_transport->callAsync(
         this->service("create"), req,
-        [cb = std::move(cb), backend](const RawCallResponse& raw) {
+        [cb = std::move(cb), backend = std::move(backend)](const RawCallResponse& raw) {
           if (!cb) return;
           if (!raw.ok) {
             cb(Result<Row>::failure(raw.error));
@@ -578,10 +603,10 @@ public:
 
   CancelToken update(std::string_view id, const Patch& patch, Callback<Row> cb) const {
     const std::string req = PatchCodec<Patch>::encode(id, patch, this->m_projectId);
-    const std::string backend = this->m_transport->backendName();
+    std::string backend = this->m_transport->backendName();
     return this->m_transport->callAsync(
         this->service("update"), req,
-        [cb = std::move(cb), backend](const RawCallResponse& raw) {
+        [cb = std::move(cb), backend = std::move(backend)](const RawCallResponse& raw) {
           if (!cb) return;
           if (!raw.ok) {
             cb(Result<Row>::failure(raw.error));
@@ -600,10 +625,10 @@ public:
 
   CancelToken remove(std::string_view id, Callback<bool> cb) const {
     const std::string req = detail::encodeIdRequest(id, this->m_projectId);
-    const std::string backend = this->m_transport->backendName();
+    std::string backend = this->m_transport->backendName();
     return this->m_transport->callAsync(
         this->service("delete"), req,
-        [cb = std::move(cb), backend](const RawCallResponse& raw) {
+        [cb = std::move(cb), backend = std::move(backend)](const RawCallResponse& raw) {
           if (!cb) return;
           cb(detail::decodeBoolResponse(raw, backend));
         });

@@ -65,6 +65,8 @@ HostClient::~HostClient() {
   {
     std::lock_guard lock(m_dispatchState->mutex);
     m_dispatchState->client = nullptr;
+    m_dispatchState->completed.clear();
+    m_dispatchState->drainQueued = false;
   }
   closeRemote();
   cancelAllCalls();
@@ -329,16 +331,11 @@ uint64_t HostClient::callAsync(const QString& service, const QString& requestJso
         if (state->client == nullptr) {
           return;
         }
-        QPointer<HostClient> weakClient(state->client);
-        QMetaObject::invokeMethod(
-            state->client,
-            [weakClient, token, res = std::move(res)]() mutable {
-              if (!weakClient) {
-                return;
-              }
-              weakClient->handleCallFinished(token, std::move(res));
-            },
-            Qt::QueuedConnection);
+        state->completed.push_back(CompletedCall{token, std::move(res)});
+        if (!state->drainQueued) {
+          state->drainQueued = true;
+          QMetaObject::invokeMethod(state->client, "drainCompletedCalls", Qt::QueuedConnection);
+        }
       });
 
   if (auto it = m_pending.find(token); it != m_pending.end()) {
@@ -368,6 +365,22 @@ bool HostClient::cancelCall(uint64_t requestToken) {
 void HostClient::notifyCollectionChanged(const QString& collection) {
   if (!collection.isEmpty()) {
     emit collectionChanged(collection);
+  }
+}
+
+void HostClient::drainCompletedCalls() {
+  std::vector<CompletedCall> batch;
+  {
+    std::lock_guard lock(m_dispatchState->mutex);
+    batch.swap(m_dispatchState->completed);
+    m_dispatchState->drainQueued = false;
+  }
+  QPointer<HostClient> self(this);
+  for (auto& item : batch) {
+    if (!self) {
+      return;
+    }
+    handleCallFinished(item.token, std::move(item.result));
   }
 }
 

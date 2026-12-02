@@ -510,6 +510,17 @@ describe("harness gate", () => {
       .toBe("node native/chat/scripts/check.mjs");
   });
 
+  it("reports native host verification as manual work requiring Qt 6.12", () => {
+    const plan = planGate(["native/host/src/HostClient.cpp"]);
+    expect(plan.surfaces.map((surface) => surface.id)).toEqual(["native-host"]);
+    expect(plan.manual.map((entry) => entry.harnessId)).toEqual(["native-host"]);
+    expect(plan.unmappedFiles).toEqual([]);
+    expect(plan.checks).toEqual([]);
+    expect(HARNESSES.find((entry) => entry.id === "native-host")?.command)
+      .toBe("ctest --test-dir native/host/build --output-on-failure");
+    expect(SURFACES.find((entry) => entry.id === "native-host")?.gap).toContain("Qt 6.12");
+  });
+
   it("maps a kernel change to workflow-execution selfchecks", () => {
     const plan = planGate(["packages/kernel/src/runner.ts"]);
     expect(plan.surfaces.map((s) => s.id)).toEqual(["workflow-execution"]);

@@ -232,8 +232,9 @@ SqliteSchemaCheckResult checkSqliteSchemaVersion(const std::string& databasePath
   }
 
   sqlite3* rawDb = nullptr;
-  const int openRc = sqlite3_open_v2(
-      databasePath.c_str(), &rawDb, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nullptr);
+  constexpr int kOpenFlags = static_cast<int>(static_cast<unsigned>(SQLITE_OPEN_READONLY) |
+                                              static_cast<unsigned>(SQLITE_OPEN_NOMUTEX));
+  const int openRc = sqlite3_open_v2(databasePath.c_str(), &rawDb, kOpenFlags, nullptr);
   SqliteDbPtr db(rawDb);
   if (openRc != SQLITE_OK) {
     return makeError(SqliteSchemaStatus::Error, "sqlite_open_error", guard, {},

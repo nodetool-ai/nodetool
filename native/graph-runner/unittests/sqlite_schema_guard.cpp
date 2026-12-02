@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -66,8 +67,9 @@ using SqliteDbPtr = std::unique_ptr<sqlite3, SqliteCloser>;
 
 bool execSql(const fs::path& dbPath, const std::string& sql) {
   sqlite3* raw = nullptr;
-  if (sqlite3_open_v2(dbPath.c_str(), &raw, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) !=
-      SQLITE_OK) {
+  constexpr int kOpenFlags = static_cast<int>(static_cast<unsigned>(SQLITE_OPEN_READWRITE) |
+                                              static_cast<unsigned>(SQLITE_OPEN_CREATE));
+  if (sqlite3_open_v2(dbPath.c_str(), &raw, kOpenFlags, nullptr) != SQLITE_OK) {
     SqliteDbPtr db(raw);
     return false;
   }
@@ -395,21 +397,29 @@ void enforcesGuardInSqliteHostCapability(TestContext& ctx) {
 }  // namespace
 
 int main() {
-  TestContext ctx;
-  const std::vector<std::pair<const char*, std::function<void(TestContext&)>>> tests = {
-      {"allowsFreshNonexistentAndEmptyDatabases", allowsFreshNonexistentAndEmptyDatabases},
-      {"matchesLatestAppliedMigrationVersion", matchesLatestAppliedMigrationVersion},
-      {"refusesOlderNewerAndEmptyMigrationVersions", refusesOlderNewerAndEmptyMigrationVersions},
-      {"refusesUntrackedExistingTablesAndSupportsCustomTrackingTable",
-       refusesUntrackedExistingTablesAndSupportsCustomTrackingTable},
-      {"handlesCorruptFilesAndInvalidConfigs", handlesCorruptFilesAndInvalidConfigs},
-      {"enforcesGuardInSqliteHostCapability", enforcesGuardInSqliteHostCapability},
-  };
-  for (const auto& [name, fn] : tests) {
-    const int before = ctx.failures;
-    fn(ctx);
-    std::fprintf(stderr, "%s %s\n", ctx.failures == before ? "PASS" : "FAIL", name);
+  try {
+    TestContext ctx;
+    const std::vector<std::pair<const char*, std::function<void(TestContext&)>>> tests = {
+        {"allowsFreshNonexistentAndEmptyDatabases", allowsFreshNonexistentAndEmptyDatabases},
+        {"matchesLatestAppliedMigrationVersion", matchesLatestAppliedMigrationVersion},
+        {"refusesOlderNewerAndEmptyMigrationVersions", refusesOlderNewerAndEmptyMigrationVersions},
+        {"refusesUntrackedExistingTablesAndSupportsCustomTrackingTable",
+         refusesUntrackedExistingTablesAndSupportsCustomTrackingTable},
+        {"handlesCorruptFilesAndInvalidConfigs", handlesCorruptFilesAndInvalidConfigs},
+        {"enforcesGuardInSqliteHostCapability", enforcesGuardInSqliteHostCapability},
+    };
+    for (const auto& [name, fn] : tests) {
+      const int before = ctx.failures;
+      fn(ctx);
+      std::fprintf(stderr, "%s %s\n", ctx.failures == before ? "PASS" : "FAIL", name);
+    }
+    std::fprintf(stderr, "%d checks, %d failed\n", ctx.checks, ctx.failures);
+    return ctx.failures == 0 ? 0 : 1;
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "Unhandled exception: %s\n", e.what());
+    return 1;
+  } catch (...) {
+    std::fprintf(stderr, "Unhandled unknown exception\n");
+    return 1;
   }
-  std::fprintf(stderr, "%d checks, %d failed\n", ctx.checks, ctx.failures);
-  return ctx.failures == 0 ? 0 : 1;
 }

@@ -569,8 +569,9 @@ void fetchFilteredJobsPage(QNetworkAccessManager& nam, const QUrl& baseUrl,
   }
   QPointer<QNetworkAccessManager> weakNam(&nam);
   sendTrpc(nam, baseUrl, authToken, op, QStringLiteral("jobs.list"), args, false, timeoutMs,
-           [weakNam, baseUrl, authToken, op, wantedStatus, baseArgs, limit, cursor, timeoutMs,
-            accumulated, pagesFetched](TrpcCallOutcome out) {
+           [weakNam, baseUrl = baseUrl, authToken = authToken, op, wantedStatus = wantedStatus,
+            baseArgs = baseArgs, limit, cursor = cursor, timeoutMs,
+            accumulated = std::move(accumulated), pagesFetched](TrpcCallOutcome out) {
              if (!weakNam) {
                op->finish(makeError(ErrorCode::Cancelled, "Remote host transport closed"));
                return;
@@ -710,7 +711,13 @@ RemoteHostTransport::RemoteHostTransport(std::string baseUrl, std::string authTo
       m_authToken(QString::fromStdString(authToken)) {}
 
 RemoteHostTransport::~RemoteHostTransport() {
-  cancelAll();
+  try {
+    cancelAll();
+  } catch (const std::exception& err) {
+    qWarning("RemoteHostTransport::~RemoteHostTransport: %s", err.what());
+  } catch (...) {
+    qWarning("RemoteHostTransport::~RemoteHostTransport: unknown exception");
+  }
   m_nam.reset();
 }
 
@@ -984,7 +991,8 @@ void RemoteHostTransport::dispatchOperation(QNetworkAccessManager& nam,
       sendTrpc(nam, m_baseUrl, m_authToken, op, QStringLiteral("storyboards.list"), input, false,
                timeoutMs,
                [weakNam = QPointer<QNetworkAccessManager>(&nam), baseUrl = m_baseUrl,
-                authToken = m_authToken, op, limit, cursor, timeoutMs](TrpcCallOutcome out) {
+                authToken = m_authToken, op, limit, cursor = cursor,
+                timeoutMs](TrpcCallOutcome out) {
                  if (!weakNam) {
                    op->finish(makeError(ErrorCode::Cancelled, "Remote host transport closed"));
                    return;
@@ -1046,7 +1054,8 @@ void RemoteHostTransport::dispatchOperation(QNetworkAccessManager& nam,
       sendTrpc(nam, m_baseUrl, m_authToken, op, QStringLiteral("scripts.list"), input, false,
                timeoutMs,
                [weakNam = QPointer<QNetworkAccessManager>(&nam), baseUrl = m_baseUrl,
-                authToken = m_authToken, op, limit, cursor, timeoutMs](TrpcCallOutcome out) {
+                authToken = m_authToken, op, limit, cursor = cursor,
+                timeoutMs](TrpcCallOutcome out) {
                  if (!weakNam) {
                    op->finish(makeError(ErrorCode::Cancelled, "Remote host transport closed"));
                    return;
@@ -1108,7 +1117,8 @@ void RemoteHostTransport::dispatchOperation(QNetworkAccessManager& nam,
       sendTrpc(nam, m_baseUrl, m_authToken, op, QStringLiteral("timeline.list"), input, false,
                timeoutMs,
                [weakNam = QPointer<QNetworkAccessManager>(&nam), baseUrl = m_baseUrl,
-                authToken = m_authToken, op, limit, cursor, timeoutMs](TrpcCallOutcome out) {
+                authToken = m_authToken, op, limit, cursor = cursor,
+                timeoutMs](TrpcCallOutcome out) {
                  if (!weakNam) {
                    op->finish(makeError(ErrorCode::Cancelled, "Remote host transport closed"));
                    return;
@@ -1178,7 +1188,8 @@ void RemoteHostTransport::dispatchOperation(QNetworkAccessManager& nam,
       sendTrpc(nam, m_baseUrl, m_authToken, op, QStringLiteral("sketch.list"), input, false,
                timeoutMs,
                [weakNam = QPointer<QNetworkAccessManager>(&nam), baseUrl = m_baseUrl,
-                authToken = m_authToken, op, limit, cursor, timeoutMs](TrpcCallOutcome out) {
+                authToken = m_authToken, op, limit, cursor = cursor,
+                timeoutMs](TrpcCallOutcome out) {
                  if (!weakNam) {
                    op->finish(makeError(ErrorCode::Cancelled, "Remote host transport closed"));
                    return;
@@ -1237,7 +1248,8 @@ void RemoteHostTransport::dispatchOperation(QNetworkAccessManager& nam,
       auto id = requireId();
       if (!id) return;
       sendTrpc(nam, m_baseUrl, m_authToken, op, QStringLiteral("assets.get"), json{{"id", *id}},
-               false, timeoutMs, [op, defaultProjectId](TrpcCallOutcome out) {
+               false, timeoutMs,
+               [op, defaultProjectId = defaultProjectId](TrpcCallOutcome out) {
                  if (!out.ok) {
                    if (out.error.code == ErrorCode::NotFound) {
                      op->finish(makeOkJson(nullptr));
@@ -1274,8 +1286,9 @@ void RemoteHostTransport::dispatchOperation(QNetworkAccessManager& nam,
       if (!projectId.empty()) listInput["project_id"] = projectId;
       sendTrpc(nam, m_baseUrl, m_authToken, op, QStringLiteral("assets.list"), listInput, false,
                timeoutMs,
-               [op, defaultProjectId, kindFilter, wantedName, wantedTags, limit,
-                cursor](TrpcCallOutcome out) {
+               [op, defaultProjectId = defaultProjectId, kindFilter = kindFilter,
+                wantedName = wantedName, wantedTags = std::move(wantedTags), limit,
+                cursor = cursor](TrpcCallOutcome out) {
                  if (!out.ok) {
                    op->finish(RawCallResponse{false, {}, std::move(out.error)});
                    return;
@@ -1327,7 +1340,7 @@ void RemoteHostTransport::dispatchOperation(QNetworkAccessManager& nam,
       sendTrpc(nam, m_baseUrl, m_authToken, op, QStringLiteral("assets.get"),
                json{{"id", imageAssetId}}, false, timeoutMs,
                [weakNam = QPointer<QNetworkAccessManager>(&nam), baseUrl = m_baseUrl,
-                authToken = m_authToken, op, in, defaultProjectId,
+                authToken = m_authToken, op, in = in, defaultProjectId = defaultProjectId,
                 timeoutMs](TrpcCallOutcome assetOut) {
                  if (!weakNam) {
                    op->finish(makeError(ErrorCode::Cancelled, "Remote host transport closed"));
@@ -1365,7 +1378,8 @@ void RemoteHostTransport::dispatchOperation(QNetworkAccessManager& nam,
                  metadata[kEntityMetadataKey] = std::move(marker);
                  sendTrpc(*weakNam, baseUrl, authToken, op, QStringLiteral("assets.update"),
                           json{{"id", optString(assetOut.data, "id")}, {"metadata", metadata}},
-                          true, timeoutMs, [op, defaultProjectId](TrpcCallOutcome updOut) {
+                          true, timeoutMs,
+                          [op, defaultProjectId = defaultProjectId](TrpcCallOutcome updOut) {
                             if (!updOut.ok) {
                               op->finish(RawCallResponse{false, {}, std::move(updOut.error)});
                               return;
@@ -1388,7 +1402,7 @@ void RemoteHostTransport::dispatchOperation(QNetworkAccessManager& nam,
       sendTrpc(nam, m_baseUrl, m_authToken, op, QStringLiteral("assets.get"), json{{"id", *id}},
                false, timeoutMs,
                [weakNam = QPointer<QNetworkAccessManager>(&nam), baseUrl = m_baseUrl,
-                authToken = m_authToken, op, p, defaultProjectId, id = *id,
+                authToken = m_authToken, op, p = p, defaultProjectId = defaultProjectId, id = *id,
                 timeoutMs](TrpcCallOutcome assetOut) {
                  if (!weakNam) {
                    op->finish(makeError(ErrorCode::Cancelled, "Remote host transport closed"));
@@ -1429,7 +1443,8 @@ void RemoteHostTransport::dispatchOperation(QNetworkAccessManager& nam,
                  metadata[kEntityMetadataKey] = std::move(marker);
                  sendTrpc(*weakNam, baseUrl, authToken, op, QStringLiteral("assets.update"),
                           json{{"id", optString(assetOut.data, "id")}, {"metadata", metadata}},
-                          true, timeoutMs, [op, defaultProjectId](TrpcCallOutcome updOut) {
+                          true, timeoutMs,
+                          [op, defaultProjectId = defaultProjectId](TrpcCallOutcome updOut) {
                             if (!updOut.ok) {
                               op->finish(RawCallResponse{false, {}, std::move(updOut.error)});
                               return;
@@ -1451,7 +1466,7 @@ void RemoteHostTransport::dispatchOperation(QNetworkAccessManager& nam,
       sendTrpc(nam, m_baseUrl, m_authToken, op, QStringLiteral("assets.get"), json{{"id", *id}},
                false, timeoutMs,
                [weakNam = QPointer<QNetworkAccessManager>(&nam), baseUrl = m_baseUrl,
-                authToken = m_authToken, op, defaultProjectId, id = *id,
+                authToken = m_authToken, op, defaultProjectId = defaultProjectId, id = *id,
                 timeoutMs](TrpcCallOutcome assetOut) {
                  if (!weakNam) {
                    op->finish(makeError(ErrorCode::Cancelled, "Remote host transport closed"));
@@ -1551,7 +1566,7 @@ void RemoteHostTransport::dispatchOperation(QNetworkAccessManager& nam,
       sendTrpc(nam, m_baseUrl, m_authToken, op, QStringLiteral("workflows.get"), json{{"id", *id}},
                false, timeoutMs,
                [weakNam = QPointer<QNetworkAccessManager>(&nam), baseUrl = m_baseUrl,
-                authToken = m_authToken, op, id = *id, p,
+                authToken = m_authToken, op, id = *id, p = p,
                 timeoutMs](TrpcCallOutcome existingOut) {
                  if (!weakNam) {
                    op->finish(makeError(ErrorCode::Cancelled, "Remote host transport closed"));
@@ -1789,7 +1804,7 @@ void RemoteHostTransport::dispatchOperation(QNetworkAccessManager& nam,
       const QString proc =
           archivedOnly ? QStringLiteral("projects.archived") : QStringLiteral("projects.list");
       sendTrpc(nam, m_baseUrl, m_authToken, op, proc, json::object(), false, timeoutMs,
-               [op, limit, cursor](TrpcCallOutcome out) {
+               [op, limit, cursor = cursor](TrpcCallOutcome out) {
                  if (!out.ok) {
                    op->finish(RawCallResponse{false, {}, std::move(out.error)});
                    return;
@@ -1865,7 +1880,8 @@ void RemoteHostTransport::dispatchOperation(QNetworkAccessManager& nam,
         }
       }
       sendTrpc(nam, m_baseUrl, m_authToken, op, QStringLiteral("settings.list"), std::nullopt,
-               false, timeoutMs, [op, wantedKeys, cursor](TrpcCallOutcome out) {
+               false, timeoutMs,
+               [op, wantedKeys = std::move(wantedKeys), cursor = cursor](TrpcCallOutcome out) {
                  if (!out.ok) {
                    op->finish(RawCallResponse{false, {}, std::move(out.error)});
                    return;
@@ -1892,7 +1908,7 @@ void RemoteHostTransport::dispatchOperation(QNetworkAccessManager& nam,
 
 RemoteResourceObserver::RemoteResourceObserver(QObject* parent)
     : QObject(parent), m_socket(QString{}, QWebSocketProtocol::VersionLatest, this) {
-  m_socket.setMaxAllowedIncomingMessageSize(8 * 1024 * 1024);
+  m_socket.setMaxAllowedIncomingMessageSize(quint64{8} * 1024 * 1024);
   m_reconnectTimer.setSingleShot(true);
 
   connect(&m_socket, &QWebSocket::connected, this, &RemoteResourceObserver::onSocketConnected);
