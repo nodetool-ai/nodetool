@@ -81,13 +81,41 @@ Nearly all of the standalone ~280–315 ms load time and ~107 MiB peak heap come
 
 ### C++ host verification
 
-- Built and ran `qjs-provider-host` under AddressSanitizer + UndefinedBehaviorSanitizer (with `-UNDEBUG` QuickJS GC leak assertions enabled) across all four vendors and under ThreadSanitizer across `openai` and `groq`, with zero findings.
+- Built and ran `qjs-provider-host` under AddressSanitizer + UndefinedBehaviorSanitizer (with `-UNDEBUG` QuickJS GC leak assertions enabled) across all four vendors and S1–S5, and under ThreadSanitizer across `openai`, `groq`, and S1–S5, with zero findings.
 
-## 4. Recommendation
+## 4. Subprocess providers (Option B C++ host primitives)
 
-**O1 for all vendors.** All four unmodified provider classes (`OpenAIProvider`, `GroqProvider`, `AnthropicProvider`, and `GeminiProvider`) pass C1–C7 with exact streaming, tool-call, cancellation, retry/error, and host-injected auth parity against plain Node using native C++ Web API bindings and zero guest JS polyfills. The vendor SDKs are light in QuickJS-ng (~200 KiB and ~2.2 MiB peak heap each), and all four providers combined add +953.0 KiB source, +47.5 ms load time, and +5.35 MiB peak heap over `@nodetool-ai/protocol` + `@nodetool-ai/config`. Implementing `fetch`, `ReadableStream`, `AbortController`, and `FormData` natively in C++ avoids maintaining a second C++ LLM client (O2) while preserving full vendor feature parity.
+To cover subprocess-based providers (`SdCpp`, `AceStep`, `Wan2GP`, `ClaudeAgent`, `Antigravity`, `Copilot`) without polyfilling full Node builtins (`node:child_process`, `node:net`, `node:readline`, `node:http`, `node:crypto`, `Buffer`) and with zero guest JS helpers, the native host also implements three narrow C++ modules:
 
-## 5. What was not tested
+| Module | C++ size | Primitives exposed | Replaces |
+|---|---:|---|---|
+| [web_process.cpp](host/web_process.cpp) | 987 LOC (33.4 KiB) | `__hostProcess.spawn(cmd, args, opts)` (allowlist-gated, returns C++ `ReadableStream` for `stdout`/`stderr`, `write`, `end`, `kill`, `exit`), `__hostProcess.readLines(stream)`, `__hostProcess.freeLoopbackPort()` | `node:child_process`, `EventEmitter`, `node:readline`, `node:net` |
+| [web_crypto.cpp](host/web_crypto.cpp) | 124 LOC (3.9 KiB) | `crypto.getRandomValues`, `crypto.randomUUID`, `crypto.timingSafeEqual` | `node:crypto`, `Buffer` comparisons |
+| [web_loopback_http.cpp](host/web_loopback_http.cpp) | 590 LOC (18.6 KiB) | `__hostHttp.serveLoopbackJson(handler)` (ephemeral `127.0.0.1:0` only) | `node:http` (ACP MCP tool bridge) |
+
+### Subprocess test matrix (S1 to S5)
+
+Command:
+
+```bash
+cd experiments/quickjs-providers && node bundle.mjs && node run-subprocess-tests.mjs
+```
+
+| Case | Result | What it verifies |
+|---|---|---|
+| S1. Allowlist enforcement | pass | `__hostProcess.spawn("/bin/sh", ...)` throws `Executable not allowed by host grant` when `allowedExecutables` is empty |
+| S2. Stdio NDJSON + C++ `readLines` | pass | Spawns [fake-cli.mjs](fake-cli.mjs), writes NDJSON to stdin, streams split-chunk + CRLF + trailing NDJSON stdout lines and stderr through C++ `readLines`, exits `0` |
+| S3. Local HTTP daemon lifecycle | pass | Allocates port via `freeLoopbackPort()`, starts local HTTP daemon, polls `/health` and `POST /generate` over C++ `fetch`, terminates via `kill("SIGTERM")` |
+| S4. Loopback JSON bridge + Web Crypto | pass | Generates 32-byte token with `crypto.getRandomValues()`, checks bearer header with `crypto.timingSafeEqual()`, serves 401/200 `/tools` and `/mcp` JSON-RPC via `serveLoopbackJson()` |
+| S5. Held subprocess cancellation | pass | Reads initial NDJSON line from held-open process, kills via `SIGTERM`, terminates `readLines` loop and resolves `exit` cleanly |
+
+Wiring these primitives into `sdcpp-server.ts`, `acestep-server.ts`, `wan2gp-server.ts`, `claude-cli.ts`, and `acp-session.ts` requires a small host-detection branch in each file (falling back to Node builtins on Node) and replacing `ACP_BRIDGE_SOURCE`'s `node -e` child proxy for standalone native builds without Node installed.
+
+## 5. Recommendation
+
+**O1 for all vendors.** All four unmodified provider classes (`OpenAIProvider`, `GroqProvider`, `AnthropicProvider`, and `GeminiProvider`) pass C1–C7 with exact streaming, tool-call, cancellation, retry/error, and host-injected auth parity against plain Node using native C++ Web API bindings and zero guest JS polyfills. The vendor SDKs are light in QuickJS-ng (~200 KiB and ~2.2 MiB peak heap each), and all four providers combined add +953.0 KiB source, +47.5 ms load time, and +5.35 MiB peak heap over `@nodetool-ai/protocol` + `@nodetool-ai/config`. Implementing `fetch`, `ReadableStream`, `AbortController`, and `FormData` natively in C++ avoids maintaining a second C++ LLM client (O2) while preserving full vendor feature parity, and the Option B C++ primitives (`web_process`, `web_crypto`, `web_loopback_http`) cover the subprocess provider patterns cleanly with allowlist isolation.
+
+## 6. What was not tested
 
 - **Live vendor APIs**: Per user direction, all cases ran against the local fake provider server only. Real TLS/HTTP2 endpoints, live rate limits, and real vendor SSE quirks were not exercised.
 - **OpenAI Responses API path**: Tested OpenAI Chat Completions (`gpt-4o-mini`). GPT-5/GPT-6 models route through `generateMessageResponses`/`generateMessagesResponses`, which was not exercised.

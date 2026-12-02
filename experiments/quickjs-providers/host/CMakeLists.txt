@@ -40,6 +40,9 @@ add_executable(qjs-provider-host
   web_abort.cpp
   web_streams.cpp
   web_fetch.cpp
+  web_crypto.cpp
+  web_process.cpp
+  web_loopback_http.cpp
   main.cpp)
 
 target_link_libraries(qjs-provider-host PRIVATE

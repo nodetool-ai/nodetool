@@ -1,7 +1,10 @@
 #include "fetch_client.h"
 #include "qjs_util.h"
 #include "web_abort.h"
+#include "web_crypto.h"
 #include "web_fetch.h"
+#include "web_loopback_http.h"
+#include "web_process.h"
 #include "web_streams.h"
 #include "web_text_encoding.h"
 #include "web_url.h"
@@ -128,16 +131,21 @@ struct TimerEntry {
   std::function<void()> nativeCallback;
 };
 
-// Owns the QuickJS-ng context, C++ Web API bindings, and event loop on the
-// main thread.
+struct HostConfig {
+  HostFetchConfig fetch;
+  HostProcessConfig process;
+};
+
+// Owns the QuickJS-ng context, C++ Web API bindings, allowlisted subprocess
+// host, loopback JSON server host, and event loop on the main thread.
 //
 // Thread affinity:
 // - All JSContext / JSValue operations run exclusively on the main thread.
-// - FetchClient pushes FetchEvent items into eventQueue_ guarded by eventMutex_
-//   and wakes the main loop via eventCv_.
+// - FetchClient, ProcessHost, and LoopbackHttpHost push events into queues
+//   guarded by eventMutex_ and wake the main loop via eventCv_.
 class HostApp final : public HostServices {
 public:
-  HostApp(HostFetchConfig fetchCfg, std::string argsJson)
+  HostApp(HostConfig cfg, std::string argsJson)
       : startTime_(Clock::now()), argsJson_(std::move(argsJson)) {
     JSMallocFunctions mf{};
     mf.js_calloc = &MemoryTracker::jsCalloc;
@@ -156,13 +164,24 @@ public:
     JS_SetContextOpaque(ctx_.get(), this);
 
     fetchClient_ = std::make_unique<FetchClient>(
-        std::move(fetchCfg),
+        std::move(cfg.fetch),
         [this](FetchEvent ev) { pushFetchEvent(std::move(ev)); });
     fetchBridge_ = std::make_unique<FetchBridge>(*fetchClient_);
+
+    processHost_ = std::make_unique<ProcessHost>(
+        std::move(cfg.process),
+        [this](ProcessEvent ev) { pushProcessEvent(std::move(ev)); });
+
+    loopbackHttpHost_ = std::make_unique<LoopbackHttpHost>(
+        [this](LoopbackHttpRequest req) { pushHttpRequest(std::move(req)); });
   }
 
   ~HostApp() override {
+    if (loopbackHttpHost_) loopbackHttpHost_->shutdown();
+    if (processHost_) processHost_->shutdown();
     if (fetchClient_) fetchClient_->shutdown();
+    if (loopbackHttpHost_ && rt_) loopbackHttpHost_->clearAll(rt_.get());
+    if (processHost_ && rt_) processHost_->clearAll(rt_.get());
     if (fetchBridge_ && rt_) fetchBridge_->clearAll(rt_.get());
     timers_.clear();
     ctx_.reset();
@@ -221,13 +240,16 @@ public:
   void installNativeWebApis() {
     JSContext* ctx = ctx_.get();
 
-    // All web APIs implemented natively in C++ — zero guest JS polyfills.
+    // All Web APIs and Option B subprocess/crypto/loopback helpers in native C++.
     installTextEncoding(ctx);
     installUrl(ctx);
     installAbort(ctx);
     installStreams(ctx);
     installFormDataAndConsole(ctx);
+    installCrypto(ctx);
     fetchBridge_->install(ctx);
+    processHost_->install(ctx);
+    loopbackHttpHost_->install(ctx);
 
     ScopedValue global(ctx, JS_GetGlobalObject(ctx));
     JS_SetPropertyStr(ctx, global.get(), "setTimeout",
@@ -239,7 +261,6 @@ public:
     JS_SetPropertyStr(ctx, global.get(), "clearInterval",
                       JS_NewCFunction(ctx, &HostApp::jsClearTimer, "clearInterval", 1));
 
-    // Minimal experiment harness helper (__exp): args, clock, memory stats, report.
     ScopedValue expObj(ctx, JS_NewObject(ctx));
     JS_SetPropertyStr(ctx, expObj.get(), "argsJson",
                       JS_NewStringLen(ctx, argsJson_.data(), argsJson_.size()));
@@ -282,7 +303,6 @@ public:
       return 1;
     }
 
-    // Track top-level module evaluation promise settlement.
     {
       ScopedValue global(ctx, JS_GetGlobalObject(ctx));
       JS_SetPropertyStr(
@@ -339,7 +359,7 @@ public:
 
     while (!moduleDone_) {
       drainJobs();
-      drainFetchEvents();
+      drainAsyncEvents();
       fireDueTimers();
       drainJobs();
 
@@ -350,23 +370,29 @@ public:
         if (!nextDue || t.due < *nextDue) nextDue = t.due;
       }
 
-      const bool hasTransfers = fetchBridge_->hasActiveTransfers();
-      if (!hasTransfers && !nextDue) {
+      const bool hasAsyncWork =
+          fetchBridge_->hasActiveTransfers() ||
+          processHost_->hasActiveProcesses() ||
+          loopbackHttpHost_->hasActiveServers();
+
+      if (!hasAsyncWork && !nextDue) {
         std::cerr << "Deadlock: module evaluation promise did not settle and no async work remains.\n";
         return 1;
       }
 
       std::unique_lock<std::mutex> lock(eventMutex_);
-      if (!eventQueue_.empty()) continue;
+      auto hasQueued = [this] {
+        return !fetchQueue_.empty() || !processQueue_.empty() || !httpQueue_.empty();
+      };
+      if (hasQueued()) continue;
       if (nextDue) {
-        eventCv_.wait_until(lock, *nextDue, [this] { return !eventQueue_.empty(); });
+        eventCv_.wait_until(lock, *nextDue, hasQueued);
       } else {
-        eventCv_.wait_for(lock, std::chrono::milliseconds(50),
-                          [this] { return !eventQueue_.empty(); });
+        eventCv_.wait_for(lock, std::chrono::milliseconds(50), hasQueued);
       }
     }
 
-    drainFetchEvents();
+    drainAsyncEvents();
     drainJobs();
 
     if (!moduleDone_ || moduleFailed_) {
@@ -399,7 +425,23 @@ private:
   void pushFetchEvent(FetchEvent ev) {
     {
       std::lock_guard<std::mutex> lock(eventMutex_);
-      eventQueue_.push_back(std::move(ev));
+      fetchQueue_.push_back(std::move(ev));
+    }
+    eventCv_.notify_one();
+  }
+
+  void pushProcessEvent(ProcessEvent ev) {
+    {
+      std::lock_guard<std::mutex> lock(eventMutex_);
+      processQueue_.push_back(std::move(ev));
+    }
+    eventCv_.notify_one();
+  }
+
+  void pushHttpRequest(LoopbackHttpRequest req) {
+    {
+      std::lock_guard<std::mutex> lock(eventMutex_);
+      httpQueue_.push_back(std::move(req));
     }
     eventCv_.notify_one();
   }
@@ -415,14 +457,26 @@ private:
     }
   }
 
-  void drainFetchEvents() {
-    std::deque<FetchEvent> batch;
+  void drainAsyncEvents() {
+    std::deque<FetchEvent> fBatch;
+    std::deque<ProcessEvent> pBatch;
+    std::deque<LoopbackHttpRequest> hBatch;
     {
       std::lock_guard<std::mutex> lock(eventMutex_);
-      batch.swap(eventQueue_);
+      fBatch.swap(fetchQueue_);
+      pBatch.swap(processQueue_);
+      hBatch.swap(httpQueue_);
     }
-    for (auto& ev : batch) {
+    for (auto& ev : fBatch) {
       fetchBridge_->handleFetchEvent(ctx_.get(), std::move(ev));
+      drainJobs();
+    }
+    for (auto& ev : pBatch) {
+      processHost_->handleEvent(ctx_.get(), std::move(ev));
+      drainJobs();
+    }
+    for (auto& req : hBatch) {
+      loopbackHttpHost_->handleRequest(ctx_.get(), std::move(req));
       drainJobs();
     }
   }
@@ -531,10 +585,14 @@ private:
   ScopedContext ctx_;
   std::unique_ptr<FetchClient> fetchClient_;
   std::unique_ptr<FetchBridge> fetchBridge_;
+  std::unique_ptr<ProcessHost> processHost_;
+  std::unique_ptr<LoopbackHttpHost> loopbackHttpHost_;
 
   std::mutex eventMutex_;
   std::condition_variable eventCv_;
-  std::deque<FetchEvent> eventQueue_;
+  std::deque<FetchEvent> fetchQueue_;
+  std::deque<ProcessEvent> processQueue_;
+  std::deque<LoopbackHttpRequest> httpQueue_;
 
   std::map<uint64_t, TimerEntry> timers_;
   uint64_t nextTimerId_ = 1;
@@ -546,15 +604,15 @@ private:
   double loadDurationMs_ = 0.0;
 };
 
-HostFetchConfig loadConfig(const std::string& path) {
-  HostFetchConfig cfg;
+HostConfig loadConfig(const std::string& path) {
+  HostConfig cfg;
   if (path.empty()) return cfg;
   std::ifstream in(path);
   if (!in) throw std::runtime_error("Cannot open config file: " + path);
   Json j = Json::parse(in);
   if (j.contains("originMap") && j["originMap"].is_object()) {
     for (auto& [k, v] : j["originMap"].items()) {
-      cfg.originMap.emplace(k, v.get<std::string>());
+      cfg.fetch.originMap.emplace(k, v.get<std::string>());
     }
   }
   if (j.contains("originHeaders") && j["originHeaders"].is_object()) {
@@ -565,7 +623,12 @@ HostFetchConfig loadConfig(const std::string& path) {
           list.emplace_back(hk, hv.get<std::string>());
         }
       }
-      cfg.originHeaders.emplace(origin, std::move(list));
+      cfg.fetch.originHeaders.emplace(origin, std::move(list));
+    }
+  }
+  if (j.contains("allowedExecutables") && j["allowedExecutables"].is_array()) {
+    for (const auto& item : j["allowedExecutables"]) {
+      if (item.is_string()) cfg.process.allowedExecutables.insert(item.get<std::string>());
     }
   }
   return cfg;

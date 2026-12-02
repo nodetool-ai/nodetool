@@ -82,7 +82,7 @@ export async function buildAllBundles() {
     cppWebApis: {}
   };
 
-  // 1. Measure each C++ native Web API module (LOC and source bytes).
+  // 1. Measure each C++ native Web API and Option B host module (LOC and source bytes).
   const cppModules = [
     ["web_text_encoding", ["web_text_encoding.h", "web_text_encoding.cpp"]],
     ["web_url", ["web_url.h", "web_url.cpp"]],
@@ -90,6 +90,9 @@ export async function buildAllBundles() {
     ["web_streams", ["web_streams.h", "web_streams.cpp"]],
     ["web_fetch", ["web_fetch.h", "web_fetch.cpp"]],
     ["fetch_client", ["fetch_client.h", "fetch_client.cpp"]],
+    ["web_crypto", ["web_crypto.h", "web_crypto.cpp"]],
+    ["web_process", ["web_process.h", "web_process.cpp"]],
+    ["web_loopback_http", ["web_loopback_http.h", "web_loopback_http.cpp"]],
     ["qjs_util", ["qjs_util.h"]]
   ];
   for (const [label, files] of cppModules) {
@@ -234,6 +237,17 @@ export async function buildAllBundles() {
         resolveDir: here,
         loader: "js"
       },
+      outfile,
+      plugins: [createBlockedHostPlugin()]
+    });
+  }
+
+  // 7. Build Option B subprocess/crypto/loopback test bundle (zero JS polyfills).
+  {
+    const outfile = join(distDir, "subprocess.mjs");
+    await build({
+      ...commonOptions,
+      entryPoints: [join(here, "guest/entry-subprocess.mjs")],
       outfile,
       plugins: [createBlockedHostPlugin()]
     });

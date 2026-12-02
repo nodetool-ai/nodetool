@@ -15,6 +15,7 @@ cmake --build build -j8
 cd ..
 node bundle.mjs
 node run-tests.mjs
+node run-subprocess-tests.mjs
 ```
 
 Pass one or more vendor names (`openai`, `groq`, `anthropic`, `gemini`) to run a subset:
