@@ -23,7 +23,7 @@ Rectangle {
     readonly property string currentText: surface.currentText
     readonly property string languageLabel: {
         if (nodeType === "nodetool.code.Code") return "JavaScript"
-        if (nodeType.startsWith("nodetool.manimgx.") || nodeType.includes("python")) return "Python"
+        if (nodeType.includes("python")) return "Python"
         return "Code"
     }
     readonly property string saveShortcutLabel: Qt.platform.os === "osx" ? "⌘Enter" : "Ctrl+Enter"

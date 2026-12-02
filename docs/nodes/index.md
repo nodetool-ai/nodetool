@@ -5,7 +5,7 @@ title: "Node Reference"
 
 A node is one step in a NodeTool workflow. It takes inputs, does one job such as calling a model, resizing an image or branching on a condition, and passes the result to the next node. This reference is generated from the node registry. Each node page shows the node type, its properties with their types, descriptions and defaults, and its outputs.
 
-The reference covers 566 nodes in 87 namespaces, grouped below by what you work with.
+The reference covers 563 nodes in 86 namespaces, grouped below by what you work with.
 
 ## Text and LLMs
 
@@ -66,7 +66,6 @@ Generate, edit and assemble video, timelines and scripts.
 | [lib.video.download](lib/video/download/) | Download a video from YouTube. | 1 |
 | [lib.wan2gp](lib/wan2gp/) | Generate video, images, audio and 3D models with a Wan2GP server you run. | 4 |
 | [nodetool.creative](nodetool/creative/) | Storyboard helpers such as director, screenplay shots, shot batches and entity application. | 5 |
-| [nodetool.manimgx](nodetool/manimgx/) | Write, inspect and render ManimGX math and 3D animation scenes in Python. | 3 |
 | [nodetool.script](nodetool/script/) | Load voiceover scripts and convert them to subtitles, timelines and voiced audio. | 6 |
 | [nodetool.timeline](nodetool/timeline/) | Add clips to a timeline, render it and read its transcript. | 5 |
 | [nodetool.video](nodetool/video/) | Load, trim, concatenate, filter and subtitle video, plus text to video, image to video and lip sync. | 37 |

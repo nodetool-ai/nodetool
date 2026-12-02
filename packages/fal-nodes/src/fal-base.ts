@@ -133,25 +133,34 @@ export async function assetToFalUrl(
       return uploadToFal(context, bytes, inferContentType(ref.type as string));
     }
 
+    if (
+      /^\/api\/storage\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(uri) &&
+      context?.resolveAssetBytes
+    ) {
+      const { bytes: resolved } = await context.resolveAssetBytes(uri);
+      if (resolved) {
+        return uploadToFal(
+          context,
+          resolved,
+          inferContentType(ref.type as string)
+        );
+      }
+      return null;
+    }
+
     try {
       // The uri is workflow data. Remote URLs go through the media-ref egress
-      // policy (a refusal throws into the catch below). Only a plain storage
-      // key path is resolved against the local server; any other relative or
+      // policy (a refusal throws into the catch below). Any other relative or
       // non-http uri is not fetched at all.
-      let res: Response;
       if (uri.startsWith("https://") || uri.startsWith("http://")) {
-        res = await fetchExternalMedia(uri);
-      } else if (/^\/api\/storage\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(uri)) {
-        res = await fetch(`http://localhost:${process.env.PORT ?? 7777}${uri}`);
-      } else {
-        return null;
-      }
-      if (res.ok) {
-        const bytes = new Uint8Array(await res.arrayBuffer());
-        const contentType =
-          res.headers.get("content-type") ??
-          inferContentType(ref.type as string);
-        return uploadToFal(context, bytes, contentType);
+        const res = await fetchExternalMedia(uri);
+        if (res.ok) {
+          const bytes = new Uint8Array(await res.arrayBuffer());
+          const contentType =
+            res.headers.get("content-type") ??
+            inferContentType(ref.type as string);
+          return uploadToFal(context, bytes, contentType);
+        }
       }
     } catch {
       // URI not fetchable — fall through

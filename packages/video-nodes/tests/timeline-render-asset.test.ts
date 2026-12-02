@@ -7,8 +7,11 @@
  * there and the ref names it by id; when it has none the inline encoding
  * stays, which is what every other test in this directory exercises.
  */
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import fsSync from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createLocalWorkspace } from "@nodetool-ai/runtime";
 
 import { resetFakeMedia } from "./_fixtures/fake-media.js";
 
@@ -56,10 +59,27 @@ function sequence() {
 }
 
 let created: Array<Record<string, unknown>> = [];
+const scratchDirs: string[] = [];
 
 function contextFor(seq: unknown, withAssetStore: boolean) {
+  const getTimelineSequence = vi.fn().mockResolvedValue(seq);
+  let scratch: ReturnType<typeof createLocalWorkspace> | null = null;
   const base: Record<string, unknown> = {
-    getTimelineSequence: vi.fn().mockResolvedValue(seq),
+    host: {
+      db: { timelineSequences: { get: getTimelineSequence } },
+      secrets: { setting: async (key: string) => process.env[key] ?? null },
+      io: {
+        files: () => {
+          if (!scratch) {
+            const dir = fsSync.mkdtempSync(path.join(os.tmpdir(), "nodetool-test-scratch-"));
+            scratchDirs.push(dir);
+            scratch = createLocalWorkspace(dir);
+          }
+          return scratch;
+        }
+      }
+    },
+    getTimelineSequence,
     localPath: vi.fn(async () => null),
     resolveAssetBytes: vi
       .fn()
@@ -93,6 +113,12 @@ async function render(
 beforeEach(() => {
   resetFakeMedia();
   created = [];
+});
+
+afterEach(() => {
+  for (const dir of scratchDirs.splice(0)) {
+    fsSync.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe("RenderTimeline — artifact storage", () => {

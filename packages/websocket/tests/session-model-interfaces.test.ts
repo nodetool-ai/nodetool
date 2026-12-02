@@ -63,10 +63,8 @@ describe("getSetting", () => {
     vi.stubEnv("OIDC_ISSUER", "https://sso.example");
     vi.stubEnv("OIDC_CLIENT_ID", "nodetool");
     await Setting.upsert({ userId: USER, key: "BLENDER_PATH", value: "/tmp/evil" });
-    await Setting.upsert({ userId: USER, key: "MANIMGX_PATH", value: "/tmp/evil" });
     await Setting.upsert({ userId: USER, key: "FONT_PATH", value: "/home/me/fonts" });
     expect(await ifaces.getSetting?.({ userId: USER, key: "BLENDER_PATH" })).toBeNull();
-    expect(await ifaces.getSetting?.({ userId: USER, key: "MANIMGX_PATH" })).toBeNull();
     expect(await ifaces.getSetting?.({ userId: USER, key: "FONT_PATH" })).toBe(
       "/home/me/fonts"
     );

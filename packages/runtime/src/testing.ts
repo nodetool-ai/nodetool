@@ -138,7 +138,7 @@ export function createFakeContext(
   let assetCounter = 0;
   let sequenceCounter = 0;
   const sequences = new Map<string, { id: string }>();
-  const storyboards = new Map<string, { id: string; name: string; project_id: string; document: unknown; timelineId?: string | null }>();
+  const storyboards = new Map<string, { id: string; name: string; projectId: string; project_id: string; document: unknown; timelineId?: string | null; createdAt: string; updatedAt: string }>();
   const entities = new Map<string, Entity>();
   const assets = new Map<string, string>();
 
@@ -196,14 +196,25 @@ export function createFakeContext(
         .find(board => (!projectId || board.project_id === projectId) && isRecord(board.document) && board.document.templateId === templateId && board.document.recastKey === recastKey) ?? null,
       createStoryboard: async ({ name, projectId, document }) => {
         const id = globalThis.crypto.randomUUID().replaceAll("-", "");
-        const board = { id, name: name ?? "", project_id: projectId ?? "default", document };
+        const now = new Date().toISOString();
+        const board = {
+          id,
+          name: name ?? "",
+          projectId: projectId ?? "default",
+          project_id: projectId ?? "default",
+          document,
+          createdAt: now,
+          updatedAt: now
+        };
         storyboards.set(id, board);
         return board;
       },
       updateStoryboard: async ({ id, document, timelineId }) => {
         const existing = storyboards.get(id);
         if (!existing) { return null; }
-        const saved = { ...existing };
+        const prevMs = typeof existing.updatedAt === "string" ? Date.parse(existing.updatedAt) : NaN;
+        const nextMs = Number.isFinite(prevMs) ? Math.max(Date.now(), prevMs + 1) : Date.now();
+        const saved = { ...existing, updatedAt: new Date(nextMs).toISOString() };
         if (document !== undefined) { saved.document = document; }
         if (timelineId !== undefined) { saved.timelineId = timelineId; }
         storyboards.set(id, saved);

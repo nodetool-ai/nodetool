@@ -4,8 +4,9 @@
  * duration; the ProcessingContext is stubbed with in-memory script/timeline
  * stores and a fake streaming-TTS provider.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { parseWavBytes, readWavHeader } from "@nodetool-ai/audio-nodes";
+import { createFakeContext } from "@nodetool-ai/runtime";
 import type { ScriptDocumentSchema } from "@nodetool-ai/protocol/api-schemas/scripts.js";
 
 vi.mock("@nodetool-ai/runtime/media", async (importOriginal) => {
@@ -65,35 +66,69 @@ function baseScript(): {
   };
 }
 
+const cleanups: Array<() => Promise<void>> = [];
+
 function stubContext(script: ReturnType<typeof baseScript> | null) {
   const timelines: Record<string, any> = {};
   let revision = 0;
-  return {
-    _timelines: timelines,
-    getScript: vi.fn(async () => structuredClone(script)),
-    updateScript: vi.fn(
-      async (
-        _id: string,
-        patch: {
-          document?: ScriptDocumentSchema;
-          timelineId?: string;
-          baseUpdatedAt?: string;
-        }
-      ) => {
-        if (
-          script &&
-          patch.baseUpdatedAt &&
-          patch.baseUpdatedAt !== script.updatedAt
-        )
-          return null;
-        if (script && patch.document)
-          script.document = structuredClone(patch.document);
-        if (script && patch.timelineId !== undefined)
-          script.timelineId = patch.timelineId;
-        if (script) script.updatedAt = `revision-${++revision}`;
-        return structuredClone(script);
+  const fake = createFakeContext();
+  cleanups.push(async () => {
+    await fake.context.cleanupHostScratch();
+    fake.cleanup();
+  });
+  const getScript = vi.fn(async () => structuredClone(script));
+  const updateScript = vi.fn(
+    async (
+      _id: string,
+      patch: {
+        document?: ScriptDocumentSchema;
+        timelineId?: string;
+        baseUpdatedAt?: string;
       }
-    ),
+    ) => {
+      if (
+        script &&
+        patch.baseUpdatedAt &&
+        patch.baseUpdatedAt !== script.updatedAt
+      )
+        return null;
+      if (script && patch.document)
+        script.document = structuredClone(patch.document);
+      if (script && patch.timelineId !== undefined)
+        script.timelineId = patch.timelineId;
+      if (script) script.updatedAt = `revision-${++revision}`;
+      return structuredClone(script);
+    }
+  );
+  const getTimelineSequence = vi.fn(async (id: string) => timelines[id] ?? null);
+  const createTimelineSequence = vi.fn(async (seq: { id: string }) => {
+    timelines[seq.id] = seq;
+    return seq;
+  });
+  const updateTimelineSequence = vi.fn(async (id: string, seq: unknown) => {
+    timelines[id] = seq;
+    return { id };
+  });
+  fake.context.setModelInterfaces({
+    getScript: async () => getScript() as Promise<{ id: string } | null>,
+    updateScript: async ({ id, document, timelineId, baseUpdatedAt }) =>
+      updateScript(id, {
+        document: document as ScriptDocumentSchema | undefined,
+        timelineId: timelineId ?? undefined,
+        baseUpdatedAt
+      }) as Promise<{ id: string } | null>,
+    getTimelineSequence: async ({ id }) =>
+      getTimelineSequence(id) as Promise<{ id: string } | null>,
+    createTimelineSequence: async ({ sequence }) =>
+      createTimelineSequence(sequence as { id: string }) as Promise<{ id: string }>,
+    updateTimelineSequence: async ({ id, sequence }) =>
+      updateTimelineSequence(id, sequence) as Promise<{ id: string } | null>
+  });
+  return {
+    host: fake.context.host,
+    _timelines: timelines,
+    getScript,
+    updateScript,
     createAsset: vi.fn(async (_args: { content: Uint8Array }) => ({
       id: `asset-${Math.random()}`
     })),
@@ -104,20 +139,20 @@ function stubContext(script: ReturnType<typeof baseScript> | null) {
       yield { samples: new Int16Array([1, 2, 3, 4]), sampleRate: 24000 };
     }),
     textToSpeechEncoded: vi.fn(async () => null),
-    getTimelineSequence: vi.fn(async (id: string) => timelines[id] ?? null),
-    createTimelineSequence: vi.fn(async (seq: { id: string }) => {
-      timelines[seq.id] = seq;
-      return seq;
-    }),
-    updateTimelineSequence: vi.fn(async (id: string, seq: unknown) => {
-      timelines[id] = seq;
-      return { id };
-    })
+    getTimelineSequence,
+    createTimelineSequence,
+    updateTimelineSequence
   };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+afterEach(async () => {
+  for (const fn of cleanups.splice(0)) {
+    await fn();
+  }
 });
 
 describe("LoadScriptNode", () => {

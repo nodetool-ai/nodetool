@@ -420,6 +420,14 @@ describe("build directories and helpers", () => {
     expect(resolveBuildDir("graph-runner", { "graph-runner": "/b/gr" }, { NODETOOL_GRAPH_RUNNER_BUILD_DIR: "/b/env" }, "/repo").dir).toBe(resolve("/b/gr"));
     expect(resolveBuildDir("timeline", {}, {}, "/repo")).toEqual({ dir: join("/repo", "native/timeline/build"), source: "default" });
     expect(configureCommand("graph-runner", "linux")).toBe("cmake -S native/graph-runner -B native/graph-runner/build -DCMAKE_BUILD_TYPE=Release");
+    expect(resolveBuildDir("host", {}, { NODETOOL_HOST_BUILD_DIR: "/b/host" }, "/repo")).toEqual({
+      dir: resolve("/b/host"),
+      source: "NODETOOL_HOST_BUILD_DIR"
+    });
+    expect(configureCommand("host", "linux")).toBe("cmake -S native/host -B native/host/build -DCMAKE_BUILD_TYPE=Release");
+    expect(projectHasOwnChanges("host", ["native/graph-runner/src/runner.cpp"])).toBe(true);
+    expect(projectHasOwnChanges("host", ["native/jobs/src/job_core.cpp"])).toBe(true);
+    expect(projectHasOwnChanges("host", ["native/kernels/src/kernel.cpp"])).toBe(true);
   });
 
   it("leaves a directory that is part of another project out of discovery", () => {

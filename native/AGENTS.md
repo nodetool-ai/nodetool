@@ -14,7 +14,8 @@ device layer that the realtime engine and the timeline player share. [Timeline p
 cover the preview module that the timeline app and the node editor share.
 
 [Instrument library rules](instruments/AGENTS.md) cover the imported JUCE synths
-and their shared dependency and console tests.
+and their shared dependency and console tests. [Native host rules](host/AGENTS.md)
+cover the `NodeTool.Host` Qt/QML module backed by `GraphRunner::call`.
 
 The memory and thread ownership rules below are non-negotiable. Code that
 breaks any of them has a bug, even when it compiles and its tests pass. If a

@@ -10,6 +10,8 @@ vi.mock("@nodetool-ai/models", async (orig) => {
     ...actual,
     Message: {
       ...actual.Message,
+      find: vi.fn(),
+      create: vi.fn(),
       paginate: vi.fn(),
       rewind: vi.fn(),
       versions: vi.fn(),
@@ -17,7 +19,8 @@ vi.mock("@nodetool-ai/models", async (orig) => {
     },
     Thread: {
       ...actual.Thread,
-      find: vi.fn()
+      find: vi.fn(),
+      create: vi.fn()
     }
   };
 });
@@ -179,6 +182,78 @@ describe("messages router", () => {
       await expect(
         caller.messages.list({ thread_id: "t1" })
       ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    });
+  });
+
+  describe("get", () => {
+    it("returns an owned message", async () => {
+      const m1 = makeMessage({ id: "m1", content: "hello" });
+      vi.mocked(Message.find).mockResolvedValue(m1 as never);
+      const caller = createCaller(makeCtx());
+
+      const result = await caller.messages.get({ id: "m1" });
+      expect(Message.find).toHaveBeenCalledWith("m1");
+      expect(result.id).toBe("m1");
+      expect(result.content).toBe("hello");
+    });
+
+    it("returns NOT_FOUND when missing or owned by another user", async () => {
+      vi.mocked(Message.find).mockResolvedValue(null);
+      const caller = createCaller(makeCtx());
+      await expect(caller.messages.get({ id: "missing" })).rejects.toMatchObject({
+        code: "NOT_FOUND"
+      });
+
+      vi.mocked(Message.find).mockResolvedValue(
+        makeMessage({ id: "m2", user_id: "other-user" }) as never
+      );
+      await expect(caller.messages.get({ id: "m2" })).rejects.toMatchObject({
+        code: "NOT_FOUND"
+      });
+    });
+  });
+
+  describe("create", () => {
+    it("creates a message inside an owned thread", async () => {
+      vi.mocked(Thread.find).mockResolvedValue({ id: "thread-1" } as never);
+      const created = makeMessage({
+        id: "m-new",
+        thread_id: "thread-1",
+        role: "user",
+        content: "hello host"
+      });
+      vi.mocked(Message.create).mockResolvedValue(created as never);
+      const caller = createCaller(makeCtx());
+
+      const result = await caller.messages.create({
+        thread_id: "thread-1",
+        role: "user",
+        content: "hello host"
+      });
+      expect(Thread.find).toHaveBeenCalledWith("user-1", "thread-1");
+      expect(Message.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          user_id: "user-1",
+          thread_id: "thread-1",
+          role: "user",
+          content: "hello host"
+        })
+      );
+      expect(result.id).toBe("m-new");
+    });
+
+    it("refuses creating a message in an unowned or missing thread", async () => {
+      vi.mocked(Thread.find).mockResolvedValue(null);
+      const caller = createCaller(makeCtx());
+
+      await expect(
+        caller.messages.create({
+          thread_id: "thread-x",
+          role: "user",
+          content: "nope"
+        })
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+      expect(Message.create).not.toHaveBeenCalled();
     });
   });
 

@@ -43,6 +43,7 @@ export { sniffAudioMime, sniffAudioMimeOrNull } from "guest-real:@nodetool-ai/ru
 export { extractJson, messageText } from "guest-real:@nodetool-ai/runtime/providers/structured-output.js";
 export { MINIMAX_H3_IMAGE_MODELS, minimaxImageData } from "guest-real:@nodetool-ai/runtime/providers/minimax-image.js";
 export { RecoverableNodeError, isRecoverableNodeError } from "guest-real:@nodetool-ai/runtime/recoverable-node-error.js";
+export { HostError, isHostError } from "guest-real:@nodetool-ai/runtime-core/host";
 export { VariableChannel } from "guest-real:@nodetool-ai/runtime/variable-channel.js";
 export { getCostReconciler, registerCostReconciler } from "guest-real:@nodetool-ai/runtime/cost-reconciler.js";
 export { registerWebhookWait } from "guest-real:@nodetool-ai/runtime/providers/kie-webhook-registry.js";

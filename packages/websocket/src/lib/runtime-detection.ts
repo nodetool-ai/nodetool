@@ -1,5 +1,5 @@
 /**
- * Detects which external runtimes (yt-dlp, manimgx, …) are present on
+ * Detects which external runtimes (yt-dlp, python, …) are present on
  * the machine running the server.
  *
  * The desktop app answers this over Electron IPC, because it also installs the
@@ -16,7 +16,7 @@ import path from "node:path";
 
 /**
  * Runtime ids whose executable is named differently from the id. Ids not
- * listed here are probed under their own name (`yt-dlp`, `manimgx`, …).
+ * listed here are probed under their own name (`yt-dlp`, `python`, …).
  */
 const RUNTIME_COMMANDS: Record<string, string> = {
   nodejs: "node"
@@ -26,8 +26,7 @@ const RUNTIME_COMMANDS: Record<string, string> = {
 export const KNOWN_RUNTIMES = [
   "python",
   "nodejs",
-  "yt-dlp",
-  "manimgx"
+  "yt-dlp"
 ] as const;
 
 /** Ids that are safe to probe: a bare command name, nothing path-like. */

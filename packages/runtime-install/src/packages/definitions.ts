@@ -16,7 +16,6 @@ import { ProvidedRuntimePackage } from "./ProvidedRuntimePackage.js";
 import { AceStepRuntimePackage } from "./AceStepRuntimePackage.js";
 import { SdCppRuntimePackage } from "./SdCppRuntimePackage.js";
 import type { RuntimePackage } from "./types.js";
-import { UvToolRuntimePackage } from "./UvToolRuntimePackage.js";
 import { Wan2GPRuntimePackage } from "./Wan2GPRuntimePackage.js";
 
 /** The shared npm specs, copied so the package class owns mutable arrays. */
@@ -117,22 +116,6 @@ export const RUNTIME_PACKAGES = {
     windowsBinSubdir: "Library\\bin",
     approxSizeMB: 700,
     homepage: "https://www.rust-lang.org",
-  }),
-
-  // ManimGX needs Python 3.13, newer than the conda environment's Python, so
-  // uv installs it as a tool on a Python of its own.
-  manimgx: new UvToolRuntimePackage({
-    id: "manimgx",
-    name: "ManimGX",
-    description:
-      "Math and 3D animation engine with Manim's Python API. Required for the ManimGX scene nodes.",
-    category: "tool",
-    versionRange: "*",
-    toolSpec: "manimgx",
-    python: "3.13",
-    verifyBinary: "manimgx",
-    approxSizeMB: 150,
-    homepage: "https://github.com/academa-labs/manimgx",
   }),
 
   "sd-cpp": new SdCppRuntimePackage(),

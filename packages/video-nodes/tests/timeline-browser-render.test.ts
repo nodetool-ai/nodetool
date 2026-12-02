@@ -188,6 +188,7 @@ function browserRender(
     resolveAssetPath,
     outPath: path.join(directory, `browser-${format}-${durationMs}.${output.extension}`),
     workDir: directory,
+    chromePath: process.env["CHROME_PATH"],
     ...extra
   });
 }
@@ -206,7 +207,8 @@ const noBrowserReason = await (async (): Promise<string | null> => {
       bitrate: 0,
       resolveAssetPath: async () => null,
       outPath: path.join(scratch, "probe.zip"),
-      workDir: scratch
+      workDir: scratch,
+      chromePath: process.env["CHROME_PATH"]
     });
     return null;
   } catch (error) {
@@ -258,7 +260,8 @@ describe.runIf(!noBrowserReason)("renderTimelineInBrowser", () => {
       bitrate: 0,
       resolveAssetPath,
       outPath,
-      workDir: directory
+      workDir: directory,
+      chromePath: process.env["CHROME_PATH"]
     });
     const format = await videoStreamFormat(outPath);
     expect(format?.codec).toBe("vp9");
@@ -310,7 +313,8 @@ describe.runIf(!noBrowserReason)("renderTimelineInBrowser", () => {
       bitrate: 0,
       resolveAssetPath,
       outPath: browserOut,
-      workDir: directory
+      workDir: directory,
+      chromePath: process.env["CHROME_PATH"]
     });
     await renderTimelineComposited({
       sequence: fixture(durationMs),

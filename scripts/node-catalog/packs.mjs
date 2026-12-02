@@ -20,7 +20,6 @@ const registrars = {
   document: "registerDocumentNodes",
   game: "registerGameNodes",
   blender: "registerBlenderNodes",
-  manimgx: "registerManimgxNodes",
   automation: "registerAutomationNodes",
   integration: "registerIntegrationNodes"
 };

@@ -16,7 +16,10 @@ import {
   type HeadlessLayer
 } from "@nodetool-ai/gpu/node";
 import type { ImageRef, SketchRef } from "@nodetool-ai/protocol";
-import type { ProcessingContext } from "@nodetool-ai/runtime";
+import type {
+  ImageDocumentCreate,
+  ProcessingContext
+} from "@nodetool-ai/runtime";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
 import {
   base64ToBytes,
@@ -152,7 +155,7 @@ async function loadSketchDocument(
     if (!context) {
       throw new Error("RenderSketch requires a processing context");
     }
-    const doc = (await context.getImageDocument(sketchRef.id)) as {
+    const doc = (await context.host.db.imageDocuments.get(sketchRef.id)) as {
       document?: { sketch?: SketchDocRaw };
     } | null;
     const sketch = doc?.document?.sketch;
@@ -418,12 +421,15 @@ export class CreateSketchNode extends BaseNode {
       metadata: { createdAt: now, updatedAt: now }
     };
 
-    const created = (await context.createImageDocument({
-      name: String(this.name ?? "Untitled sketch"),
+    const created = await context.host.db.imageDocuments.create({
+      name: String(this.name ?? "Untitled sketch") || "Untitled sketch",
       width,
       height,
-      document: { sketch, layerBindings: [] }
-    })) as { id: string };
+      document: {
+        sketch,
+        layerBindings: []
+      } as ImageDocumentCreate["document"]
+    });
 
     return { output: { type: "sketch", id: created.id } };
   }

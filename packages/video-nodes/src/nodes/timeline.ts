@@ -29,8 +29,16 @@
 import { assertTimelineColorSpaceSupported } from "@nodetool-ai/timeline";
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { AudioRef, DocumentRef, TimelineRef, VideoRef } from "@nodetool-ai/protocol";
-import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { loadMediaRefBytes } from "@nodetool-ai/runtime";
+import type {
+  ProcessingContext,
+  TimelineSequenceCreate,
+  Workspace
+} from "@nodetool-ai/runtime";
+import {
+  createLocalWorkspace,
+  isHostError,
+  loadMediaRefBytes
+} from "@nodetool-ai/runtime";
 import {
   computeModel3DBakeHash,
   createTimeOrderedUuid,
@@ -78,8 +86,6 @@ import {
 } from "@nodetool-ai/timeline";
 import { tagAsNode, tagAsServer } from "@nodetool-ai/nodes-utils";
 import { createHash } from "node:crypto";
-import { promises as fs } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { AssetFiles } from "./timeline/assetFiles.js";
 import { atempoChain, videoRef } from "./video-helpers.js";
@@ -143,13 +149,36 @@ async function loadTimelineSequence(
   if (!context) {
     throw new Error("Timeline nodes require a processing context");
   }
-  const seq = (await context.getTimelineSequence(
+  const seq = (await context.host.db.timelineSequences.get(
     timelineRef.id
   )) as TimelineSequence | null;
   if (!seq) {
     throw new Error(`Timeline sequence not found: ${timelineRef.id}`);
   }
   return seq;
+}
+
+function toTimelineDocument(
+  seq: TimelineSequence
+): NonNullable<TimelineSequenceCreate["document"]> {
+  const {
+    id: _id,
+    projectId: _projectId,
+    name: _name,
+    fps: _fps,
+    width: _width,
+    height: _height,
+    durationMs: _durationMs,
+    createdAt: _createdAt,
+    updatedAt: _updatedAt,
+    ...rest
+  } = seq;
+  return {
+    ...rest,
+    tracks: seq.tracks,
+    clips: seq.clips,
+    markers: seq.markers ?? []
+  } as NonNullable<TimelineSequenceCreate["document"]>;
 }
 
 function trackById(
@@ -775,12 +804,17 @@ class MidiFiles {
   private readonly bpm: number;
   private readonly gridOffsetMs: number;
 
+  private workspace: Workspace | null;
+
   constructor(
-    private readonly workDir: string,
+    private readonly workDirOrWorkspace: string | Workspace,
     seq: TimelineSequence,
     private readonly resolveAssetPath: (id: string) => Promise<string | null>,
-    private readonly signal?: AbortSignal
+    private readonly signal?: AbortSignal,
+    private readonly subDir?: string
   ) {
+    this.workspace =
+      typeof workDirOrWorkspace === "string" ? null : workDirOrWorkspace;
     this.tracks = trackById(seq.tracks);
     const tempo = resolveTempo(seq);
     this.bpm = tempo.bpm;
@@ -851,9 +885,13 @@ class MidiFiles {
     const safeId = /^[A-Za-z0-9_-]{1,128}$/.test(clip.id)
       ? clip.id
       : createHash("sha256").update(clip.id).digest("hex").slice(0, 24);
-    const file = path.join(this.workDir, `midi_${safeId}.wav`);
-    await fs.writeFile(file, encodeWavPcm16(mono, MIDI_SAMPLE_RATE));
-    return file;
+    const workspace =
+      this.workspace ??
+      (this.workspace = createLocalWorkspace(this.workDirOrWorkspace as string));
+    const name = `midi_${safeId}.wav`;
+    const key = this.subDir ? `${this.subDir}/${name}` : name;
+    await workspace.write(key, encodeWavPcm16(mono, MIDI_SAMPLE_RATE));
+    return workspace.materialize(key);
   }
 }
 
@@ -1239,12 +1277,57 @@ export async function mixCompositedTimelineAudio(opts: {
   });
 }
 
+async function readOptionalSetting(
+  context: ProcessingContext,
+  key: string
+): Promise<string | null> {
+  try {
+    return await context.host.secrets.setting(key);
+  } catch (err) {
+    if (isHostError(err) && err.code === "not_granted") return null;
+    throw err;
+  }
+}
+
 /**
  * Whether `RenderTimeline` tries headless Chromium first. On unless
  * `NODETOOL_TIMELINE_RENDERER=node` asks for the Node compositor.
  */
-function browserRendererEnabled(): boolean {
-  return process.env["NODETOOL_TIMELINE_RENDERER"]?.trim().toLowerCase() !== "node";
+async function browserRendererEnabled(
+  context: ProcessingContext
+): Promise<boolean> {
+  const renderer = await readOptionalSetting(
+    context,
+    "NODETOOL_TIMELINE_RENDERER"
+  );
+  return renderer?.trim().toLowerCase() !== "node";
+}
+
+async function createScratchRunDir(
+  scratch: Workspace,
+  prefix: string
+): Promise<{
+  runDir: string;
+  workDir: string;
+  cleanup: () => Promise<void>;
+}> {
+  const runDir = `${prefix}${createTimeOrderedUuid()}`;
+  await scratch.mkdir(runDir);
+  const root = await scratch.scratchDir();
+  const workDir = path.join(root, runDir);
+  if (!scratch.localDir) {
+    await createLocalWorkspace(root).mkdir(runDir);
+  }
+  return {
+    runDir,
+    workDir,
+    cleanup: async () => {
+      await scratch.deleteAll(runDir).catch(() => undefined);
+      if (!scratch.localDir) {
+        await createLocalWorkspace(root).deleteAll(runDir).catch(() => undefined);
+      }
+    }
+  };
 }
 
 /** Shortest gap between two `node_progress` posts — four a second. */
@@ -1314,13 +1397,29 @@ function emptyAudioRef(): AudioRef {
  */
 async function storeRenderArtifact(args: {
   context: ProcessingContext;
+  scratch: Workspace;
+  runDir: string;
+  workDir: string;
   filePath: string;
   name: string;
   contentType: string;
 }): Promise<{ asset_id: string | null; uri: string; data: string | null }> {
-  const bytes = await fs.readFile(args.filePath);
+  const relPath = path
+    .relative(args.workDir, args.filePath)
+    .split(path.sep)
+    .join("/");
+  const key = `${args.runDir}/${relPath}`;
+  await args.scratch.absorb(args.filePath, key);
+  const bytes = await args.scratch.read(key);
+  if (!bytes) {
+    throw new Error(`Rendered output file not found: ${args.filePath}`);
+  }
+  const toBase64 = (): string =>
+    Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString(
+      "base64"
+    );
   if (typeof args.context.createAsset !== "function") {
-    return { asset_id: null, uri: "", data: bytes.toString("base64") };
+    return { asset_id: null, uri: "", data: toBase64() };
   }
   const created = (await args.context.createAsset({
     name: args.name,
@@ -1332,7 +1431,7 @@ async function storeRenderArtifact(args: {
       ? created.id
       : null;
   if (!assetId) {
-    return { asset_id: null, uri: "", data: bytes.toString("base64") };
+    return { asset_id: null, uri: "", data: toBase64() };
   }
   return { asset_id: assetId, uri: `asset://${assetId}`, data: null };
 }
@@ -1498,17 +1597,20 @@ export class RenderTimelineNode extends BaseNode {
     }
     await this.assertEncoderAvailable(output);
 
-    const workDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "nodetool-timeline-")
+    const scratch = ctx.host.io.files("scratch");
+    const { runDir, workDir, cleanup } = await createScratchRunDir(
+      scratch,
+      "nodetool-timeline-"
     );
     try {
-      const assets = new AssetFiles(workDir, ctx);
+      const assets = new AssetFiles(scratch, ctx, runDir);
       const effectiveTracks = tracksWithPatternAutomation(seq.tracks, seq.clips, seq);
       const midi = new MidiFiles(
-        workDir,
+        scratch,
         { ...seq, tracks: effectiveTracks },
         (id) => assets.path(id),
-        ctx.signal
+        ctx.signal,
+        runDir
       );
 
       if (output.format === "wav") {
@@ -1534,6 +1636,9 @@ export class RenderTimelineNode extends BaseNode {
         const duration = (await probeDurationSec(wavPath)) ?? durationMs / 1000;
         const stored = await storeRenderArtifact({
           context: ctx,
+          scratch,
+          runDir,
+          workDir,
           filePath: wavPath,
           name: `${seq.name || "timeline"}.${output.extension}`,
           contentType: output.mimeType
@@ -1574,7 +1679,7 @@ export class RenderTimelineNode extends BaseNode {
         const file = await assets.path(assetId);
         return file && !proxy.test(file) ? file : null;
       };
-      const renderedInBrowser = browserRendererEnabled()
+      const renderedInBrowser = (await browserRendererEnabled(ctx))
         ? await this.renderInBrowser(ctx, {
             sequence: seq,
             width,
@@ -1591,7 +1696,8 @@ export class RenderTimelineNode extends BaseNode {
               return file;
             },
             outPath: browserPath,
-            workDir
+            workDir,
+            chromePath: await readOptionalSetting(ctx, "CHROME_PATH")
           })
         : false;
       if (renderedInBrowser) {
@@ -1700,6 +1806,9 @@ export class RenderTimelineNode extends BaseNode {
         }
         const stored = await storeRenderArtifact({
           context: ctx,
+          scratch,
+          runDir,
+          workDir,
           filePath: basePath,
           name: `${seq.name || "timeline"}-frames.zip`,
           contentType: output.mimeType
@@ -1742,6 +1851,9 @@ export class RenderTimelineNode extends BaseNode {
       const duration = (await probeDurationSec(outPath)) ?? 0;
       const stored = await storeRenderArtifact({
         context: ctx,
+        scratch,
+        runDir,
+        workDir,
         filePath: outPath,
         name: `${seq.name || "timeline"}.${output.extension}`,
         contentType: output.mimeType
@@ -1767,7 +1879,7 @@ export class RenderTimelineNode extends BaseNode {
         audio: emptyAudioRef()
       };
     } finally {
-      await fs.rm(workDir, { recursive: true, force: true });
+      await cleanup();
     }
   }
 
@@ -2128,9 +2240,8 @@ export class AddClipsToTimelineNode extends BaseNode {
         .filter((c) => c.trackId === trackId)
         .reduce((end, c) => Math.max(end, c.startMs + c.durationMs), 0);
 
-    const workDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "nodetool-timeline-add-")
-    );
+    const runDir = `nodetool-timeline-add-${createTimeOrderedUuid()}`;
+    let scratch: Workspace | undefined;
     try {
       const cursor: Record<string, number> = {};
       for (const [i, item] of items.entries()) {
@@ -2172,8 +2283,10 @@ export class AddClipsToTimelineNode extends BaseNode {
             );
             continue;
           }
-          const probePath = path.join(workDir, `probe_${i}`);
-          await fs.writeFile(probePath, bytes);
+          scratch ??= context.host.io.files("scratch");
+          const probeKey = `${runDir}/probe_${i}`;
+          await scratch.write(probeKey, bytes);
+          const probePath = await scratch.materialize(probeKey);
           const seconds = (await probeDurationSec(probePath)) ?? 0;
           if (seconds <= 0) {
             console.warn(
@@ -2201,7 +2314,7 @@ export class AddClipsToTimelineNode extends BaseNode {
         cursor[track.id] = startMs + durationMs;
       }
     } finally {
-      await fs.rm(workDir, { recursive: true, force: true });
+      await scratch?.deleteAll(runDir).catch(() => undefined);
     }
 
     seq.durationMs = seq.clips.reduce(
@@ -2209,9 +2322,36 @@ export class AddClipsToTimelineNode extends BaseNode {
       0
     );
 
-    const saved = (timelineRef.id
-      ? await context.updateTimelineSequence(seq.id, seq)
-      : await context.createTimelineSequence(seq)) as { id: string } | null;
+    let saved: { id: string } | null;
+    try {
+      saved = timelineRef.id
+        ? await context.host.db.timelineSequences.update(seq.id, {
+            name: seq.name,
+            fps: seq.fps,
+            width: seq.width,
+            height: seq.height,
+            durationMs: Math.round(seq.durationMs),
+            document: toTimelineDocument(seq)
+          })
+        : await context.host.db.timelineSequences.create({
+            id: seq.id,
+            name: seq.name,
+            fps: seq.fps,
+            width: seq.width,
+            height: seq.height,
+            document: toTimelineDocument(seq)
+          });
+    } catch (err) {
+      if (
+        isHostError(err) &&
+        (err.code === "conflict" || err.code === "not_found")
+      ) {
+        throw new Error("AddClipsToTimeline: failed to save timeline sequence", {
+          cause: err
+        });
+      }
+      throw err;
+    }
     if (!saved) {
       throw new Error("AddClipsToTimeline: failed to save timeline sequence");
     }
@@ -2283,15 +2423,19 @@ export class FillTimelineTextNode extends BaseNode {
     // `fillTimelineText` is a text edit, so it leaves identity alone — an
     // editor may run it on the sequence it has open. This node derives a row
     // instead, so it mints the id and the lineage here.
-    const now = new Date().toISOString();
-    const saved = (await context.createTimelineSequence({
+    const derived: TimelineSequence = {
       ...result.sequence,
+      templateId: source.id
+    };
+    const saved = await context.host.db.timelineSequences.create({
       id: createTimeOrderedUuid(),
-      templateId: source.id,
       name: this.name?.trim() || source.name,
-      createdAt: now,
-      updatedAt: now
-    })) as { id: string } | null;
+      fps: derived.fps,
+      width: derived.width,
+      height: derived.height,
+      templateId: source.id,
+      document: toTimelineDocument(derived)
+    });
     if (!saved) {
       throw new Error("FillTimelineText: failed to create the timeline");
     }
@@ -2370,10 +2514,18 @@ export class RetargetTimelineNode extends BaseNode {
       this.fit === "contain" ? "contain" : "cover"
     );
 
-    const saved = (await context.createTimelineSequence({
-      ...sequence,
-      name: this.name?.trim() || `${source.name} ${ratio}`
-    })) as { id: string } | null;
+    const createInput: TimelineSequenceCreate = {
+      id: sequence.id,
+      name: this.name?.trim() || `${source.name} ${ratio}`,
+      fps: sequence.fps,
+      width: sequence.width,
+      height: sequence.height,
+      document: toTimelineDocument(sequence)
+    };
+    if (sequence.templateId) {
+      createInput.templateId = sequence.templateId;
+    }
+    const saved = await context.host.db.timelineSequences.create(createInput);
     if (!saved) {
       throw new Error("RetargetTimeline: failed to create the timeline");
     }

@@ -47,11 +47,11 @@ import {
   createSketchVersionInput,
   deleteSketchVersionInput,
   getSketchVersionInput,
+  imageDocumentData,
   imageDocumentListItem,
   imageDocumentResponse,
   layerVersion,
   listSketchVersionsInput,
-  patchImageDocumentInput,
   restoreSketchVersionInput,
   sketchVersionListItem,
   sketchVersionResponse
@@ -90,12 +90,31 @@ const listInput = z.object({
 
 const idInput = z.object({ id: z.string() });
 
-const updateInput = patchImageDocumentInput.and(
-  z.object({
+const createInput = createImageDocumentInput.extend({
+  document: imageDocumentData.optional()
+});
+
+const updateInput = z
+  .object({
     id: z.string(),
+    name: z.string().min(1).optional(),
+    width: z.number().int().min(1).optional(),
+    height: z.number().int().min(1).optional(),
+    backgroundColor: z.string().optional(),
+    document: imageDocumentData.optional(),
+    thumbnailAssetId: z.string().nullable().optional(),
     baseUpdatedAt: z.string().optional()
   })
-);
+  .refine(
+    (value) =>
+      value.name !== undefined ||
+      value.width !== undefined ||
+      value.height !== undefined ||
+      value.backgroundColor !== undefined ||
+      value.document !== undefined ||
+      value.thumbnailAssetId !== undefined,
+    { message: "at least one field is required" }
+  );
 
 const versionsListInput = z.object({
   id: z.string(),
@@ -394,7 +413,7 @@ export const sketchRouter = router({
     }),
 
   create: protectedProcedure
-    .input(createImageDocumentInput)
+    .input(createInput)
     .output(imageDocumentResponse)
     .mutation(async ({ ctx, input }) => {
       const now = new Date().toISOString();
@@ -438,7 +457,7 @@ export const sketchRouter = router({
         historyIndex: -1,
         metadata: { createdAt: now, updatedAt: now }
       };
-      const docData: ImageDocumentData = {
+      const defaultDocData: ImageDocumentData = {
         sketch: defaultSketch,
         layerBindings: []
       };
@@ -463,7 +482,7 @@ export const sketchRouter = router({
         width: input.width,
         height: input.height,
         background_color: input.backgroundColor,
-        document: JSON.stringify(docData),
+        document: JSON.stringify(input.document ?? defaultDocData),
         created_at: now,
         updated_at: now
       };

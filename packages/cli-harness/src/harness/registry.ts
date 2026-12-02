@@ -485,23 +485,6 @@ export const HARNESSES: HarnessEntry[] = [
     }
   },
   {
-    id: "manimgx",
-    title: "ManimGX scene inspection and render (nodetool.manimgx.* nodes)",
-    command:
-      "npm run test:real --workspace=packages/manimgx-nodes",
-    kind: "execution",
-    capabilities: ["no-db"],
-    docs: "packages/manimgx-nodes/README.md",
-    selfcheck: {
-      // Renders and inspects real scenes through the nodes, with an image
-      // input. It needs manimgx installed (Python 3.13+, GPU or lavapipe),
-      // so the default gate skips it without --expensive.
-      command:
-        "npm run test:real --workspace=packages/manimgx-nodes",
-      cost: "expensive"
-    }
-  },
-  {
     id: "dsl-native-flow",
     title:
       "Native flow (call a node as a function, host backend + guest surface)",
@@ -1571,7 +1554,7 @@ export const HARNESSES: HarnessEntry[] = [
     capabilities: ["no-db", "gated:pr"],
     docs: "docs/cli-pack-system-plan.md § A1. The node catalog",
     selfcheck: {
-      command: "npm run check:node-catalog && node scripts/run-vitest.mjs run --config vitest.config.ts scripts/__tests__/node-catalog.test.mjs scripts/__tests__/bump-version.test.mjs tools/oxlint/pack-boundaries/tests/no-direct-pack-imports.test.ts",
+      command: "npm run check:node-catalog && node scripts/run-vitest.mjs run --config vitest.config.ts scripts/__tests__/node-catalog.test.mjs scripts/__tests__/bump-version.test.mjs tools/oxlint/pack-boundaries/tests/no-direct-pack-imports.test.ts tools/oxlint/host-boundary/tests/no-ambient-host.test.ts",
       cost: "cheap"
     }
   },
@@ -1952,6 +1935,14 @@ export const HARNESSES: HarnessEntry[] = [
     kind: "execution",
     capabilities: [],
     docs: "docs/harnesses.md § Native graph runner"
+  },
+  {
+    id: "native-host",
+    title: "Native Host Qt/QML and C++20 module (NodeTool.Host)",
+    command: "ctest --test-dir native/host/build --output-on-failure",
+    kind: "execution",
+    capabilities: ["no-db", "interact"],
+    docs: "native/host/README.md"
   },
   {
     id: "native-guest-contract",
@@ -2815,12 +2806,6 @@ export const SURFACES: SurfaceEntry[] = [
     paths: ["packages/deploy/"]
   },
   {
-    id: "manimgx",
-    title: "ManimGX scenes (runner, nodes, authoring skill)",
-    harnesses: ["manimgx"],
-    paths: ["packages/manimgx-nodes/"]
-  },
-  {
     id: "entities",
     title: "Entity library (ingredients, prompt injection, ui_entity_* tools)",
     harnesses: ["capability-suites"],
@@ -3144,6 +3129,7 @@ export const SURFACES: SurfaceEntry[] = [
       "packages/node-sdk/src/",
       "scripts/node-catalog/",
       "tools/oxlint/pack-boundaries/",
+      "tools/oxlint/host-boundary/",
       "scripts/generate-node-catalog.mjs",
       "scripts/__tests__/node-catalog.test.mjs",
       "scripts/bump-version.mjs",
@@ -3165,7 +3151,6 @@ export const SURFACES: SurfaceEntry[] = [
       "packages/integration-nodes/",
       "packages/kie-nodes/",
       "packages/llm-nodes/",
-      "packages/manimgx-nodes/",
       "packages/minimax-nodes/",
       "packages/replicate-nodes/",
       "packages/reve-nodes/",
@@ -3663,6 +3648,16 @@ export const SURFACES: SurfaceEntry[] = [
       "The native check requires Qt development libraries and CMake. Dedicated native CI supplies them. " +
       "The root gate lists it as manual work. Installed-artifact, accessibility " +
       "and IME checks remain platform-specific."
+  },
+  {
+    id: "native-host",
+    title: "Native Host Qt/QML and C++20 module (NodeTool.Host)",
+    harnesses: ["native-host"],
+    paths: ["native/host/"],
+    gap:
+      "Run the native host check with CMake, Ninja, a C++20 compiler and Qt 6.12 development libraries " +
+      "(Core, Qml, Quick, Network, WebSockets, Test). The dedicated native-graph-runner workflow builds " +
+      "and tests it under Release, ASan+UBSan and TSan, while the root gate lists this check as manual work."
   },
   {
     id: "native-ui-primitives",

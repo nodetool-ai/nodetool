@@ -100,6 +100,7 @@ export const listInput = z.object({
   timeline_id: z.string().optional(),
   /** Only starred assets, from every folder. */
   favorite: z.boolean().optional(),
+  cursor: z.string().optional(),
   page_size: z.number().int().min(1).max(10000).default(10000)
 });
 export type ListInput = z.infer<typeof listInput>;

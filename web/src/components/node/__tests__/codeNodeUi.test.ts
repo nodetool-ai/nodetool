@@ -207,11 +207,6 @@ describe("codeNodeUi", () => {
     it("falls back to text for unknown node types", () => {
       expect(getCodeNodeLanguage("nodetool.text.Concat")).toBe("text");
     });
-
-    it("maps the ManimGX scene nodes to Python", () => {
-      expect(getCodeNodeLanguage("nodetool.manimgx.RenderScene")).toBe("python");
-      expect(getCodeNodeLanguage("nodetool.manimgx.InspectScene")).toBe("python");
-    });
   });
 
   describe("codeLanguageLabel", () => {

@@ -41,6 +41,11 @@ function stubContext(captured: {
   args?: { name: string; contentType: string; content: Uint8Array };
 }): ProcessingContext {
   return {
+    host: {
+      secrets: {
+        setting: async () => null
+      }
+    },
     getSetting: async () => null,
     createAsset: async (args: {
       name: string;

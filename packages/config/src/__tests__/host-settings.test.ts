@@ -24,7 +24,6 @@ describe("isServerEnvOnlySetting", () => {
     for (const key of [
       "CLAUDE_CLI_PATH",
       "BLENDER_PATH",
-      "MANIMGX_PATH",
       "SD_CPP_SERVER_PATH"
     ]) {
       expect(isServerEnvOnlySetting(key, OIDC)).toBe(true);

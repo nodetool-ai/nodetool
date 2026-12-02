@@ -48,8 +48,7 @@ function refreshModelLists(): void {
 const SERVER_RUNTIME_LABELS: Record<string, string> = {
   python: "Python",
   nodejs: "Node.js",
-  "yt-dlp": "yt-dlp",
-  manimgx: "ManimGX"
+  "yt-dlp": "yt-dlp"
 };
 
 interface RuntimePackageStatus {

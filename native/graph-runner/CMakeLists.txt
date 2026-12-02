@@ -147,6 +147,7 @@ add_library(gr_kernel STATIC
   src/kernel/output_node.cpp
   src/host/capabilities.cpp
   src/host/sqlite.cpp
+  src/host/sqlite_schema_guard.cpp
   src/host/paths.cpp
   src/host/files.cpp
   src/host/file_jobs.cpp
@@ -333,6 +334,15 @@ if(PROJECT_IS_TOP_LEVEL)
   # test also runs the better-sqlite3 wrapper tests, bundled at build time.
   add_executable(gr_sqlite_tests unittests/sqlite.cpp)
   target_link_libraries(gr_sqlite_tests PRIVATE gr_kernel gr_js)
+  # Shared SQLite schema version guard (Decision D4).
+  add_executable(gr_sqlite_schema_guard_tests unittests/sqlite_schema_guard.cpp)
+  target_link_libraries(gr_sqlite_schema_guard_tests PRIVATE gr_kernel gr_js gr_sqlite)
+  add_test(NAME gr_sqlite_schema_guard_tests COMMAND gr_sqlite_schema_guard_tests)
+  # GraphRunner::call / callAsync / cancelCall outside a workflow job (Step S5).
+  add_executable(gr_runner_call_tests unittests/runner_call.cpp)
+  target_link_libraries(gr_runner_call_tests PRIVATE nodetool_graph_runner gr_sqlite
+                        nlohmann_json::nlohmann_json Threads::Threads)
+  add_test(NAME gr_runner_call_tests COMMAND gr_runner_call_tests)
   find_program(GR_ESBUILD esbuild
     HINTS "${CMAKE_CURRENT_SOURCE_DIR}/../../node_modules/.bin" NO_DEFAULT_PATH)
   if(GR_ESBUILD)
@@ -440,6 +450,15 @@ if(PROJECT_IS_TOP_LEVEL)
   target_link_libraries(gr_node_context_tests PRIVATE nodetool_graph_runner gr_kernel gr_js)
   add_dependencies(gr_node_context_tests gr_node_context_test_bundle)
   add_test(NAME gr_node_context_tests COMMAND gr_node_context_tests "${GR_NODE_CONTEXT_TEST}")
+  set(GR_HOST_CONTRACT_TEST "${CMAKE_CURRENT_BINARY_DIR}/host-contract-test.mjs")
+  add_custom_target(gr_host_contract_test_bundle ALL
+    COMMAND "${GR_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/unittests/build-context.mjs" "${GR_HOST_CONTRACT_TEST}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/unittests/host-contract.test.mjs"
+    VERBATIM)
+  add_executable(gr_host_contract_tests unittests/host_contract.cpp)
+  target_link_libraries(gr_host_contract_tests PRIVATE nodetool_graph_runner gr_kernel gr_js nlohmann_json::nlohmann_json)
+  add_dependencies(gr_host_contract_tests gr_host_contract_test_bundle)
+  add_test(NAME gr_host_contract_tests COMMAND gr_host_contract_tests "${GR_HOST_CONTRACT_TEST}")
   set(GR_CONTEXT_MESSAGE_TEST "${CMAKE_CURRENT_BINARY_DIR}/context-message-test.mjs")
   add_custom_target(gr_context_message_test_bundle ALL
     COMMAND "${GR_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/unittests/build-context-messages.mjs" "${GR_CONTEXT_MESSAGE_TEST}"

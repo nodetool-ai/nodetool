@@ -27,7 +27,7 @@ Rectangle {
     readonly property int codePaddingY: 6
     readonly property int textGap: 8
     readonly property string indentUnit: "  "
-    readonly property string commentPrefix: nodeType.startsWith("nodetool.manimgx.") || nodeType.includes("python") ? "# " : "// "
+    readonly property string commentPrefix: nodeType.includes("python") ? "# " : "// "
     readonly property real lineHeight: Math.max(1, editor.positionToRectangle(0).height)
     readonly property string currentText: editor.text
     readonly property int lineCount: editor.totalLineCount

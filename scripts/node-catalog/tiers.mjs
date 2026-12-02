@@ -13,7 +13,7 @@ export const NODE_PACKS = [
   "whisper-cpp", "elevenlabs", "minimax", "transformers-js", "fal", "kie",
   "topaz", "reve", "atlascloud", "higgsfield", "together", "replicate",
   "huggingface", "image", "audio", "video", "document", "game", "blender",
-  "manimgx", "automation", "integration"
+  "automation", "integration"
 ].map((id) => ({
   id,
   npmName: `@nodetool-ai/${id === "whisper-cpp" ? id : `${id}-nodes`}`,

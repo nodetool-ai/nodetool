@@ -64,6 +64,7 @@ function harness(options: { provider?: FakeProvider } = {}): Harness {
   const fake = createFakeContext(
     options.provider ? { providers: { openai: options.provider } } : {}
   );
+  Object.assign(fake.context, { projectId: "proj-1" });
   cleanups.push(fake.cleanup);
   fake.context.setModelInterfaces({
     getScript: async ({ id }) =>

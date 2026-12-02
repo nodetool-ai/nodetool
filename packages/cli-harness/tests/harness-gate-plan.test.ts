@@ -250,7 +250,9 @@ describe("node catalog drift gate", () => {
     "packages/node-catalog/data/nodes.ndjson",
     "scripts/node-catalog/packs.mjs",
     "tools/oxlint/pack-boundaries/index.mjs",
-    "tools/oxlint/pack-boundaries/tests/no-direct-pack-imports.test.ts"
+    "tools/oxlint/pack-boundaries/tests/no-direct-pack-imports.test.ts",
+    "tools/oxlint/host-boundary/index.mjs",
+    "tools/oxlint/host-boundary/tests/no-ambient-host.test.ts"
   ])("selects the catalog selfcheck for %s", (file) => {
     const plan = planGate([file]);
     expect(plan.checks.some((check) => check.harnessId === "node-catalog")).toBe(true);

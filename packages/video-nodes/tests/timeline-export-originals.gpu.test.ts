@@ -42,6 +42,7 @@ it.each(["node", "browser"])("%s final export uses originals or reports missing 
         if (originalAvailable) await storage.store(`${userId}/${id}.mp4`, white);
         const ctx = new ProcessingContext({ jobId: "a44", userId, assetStorage: storage });
         Object.assign(ctx, { createAsset: undefined });
+        ctx.setModelInterfaces({ getTimelineSequence: async () => seq });
         vi.spyOn(ctx, "postMessage").mockImplementation((msg) => { logs.push(msg); });
         vi.spyOn(ctx, "getTimelineSequence").mockResolvedValue(seq);
         // Keep this test offline. An absent original cannot be rescued by metadata HTTP.

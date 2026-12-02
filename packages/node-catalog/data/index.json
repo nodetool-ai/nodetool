@@ -2556,9 +2556,6 @@
     "nodetool.input.VideoInput": "core",
     "nodetool.input.VideoListInput": "core",
     "nodetool.input.VideoModelInput": "core",
-    "nodetool.manimgx.GenerateScene": "manimgx",
-    "nodetool.manimgx.InspectScene": "manimgx",
-    "nodetool.manimgx.RenderScene": "manimgx",
     "nodetool.model3d.Boolean3D": "video",
     "nodetool.model3d.CenterMesh": "video",
     "nodetool.model3d.Decimate": "video",
@@ -4039,25 +4036,6 @@
         "OPENAI_API_KEY",
         "XAI_API_KEY"
       ]
-    },
-    {
-      "id": "manimgx",
-      "installBytes": 0,
-      "kind": "node-pack",
-      "nodeCount": 3,
-      "npm": {
-        "integrity": "",
-        "name": "@nodetool-ai/manimgx-nodes",
-        "version": "0.8.20"
-      },
-      "provides": [],
-      "registrar": "registerManimgxNodes",
-      "requires": [
-        "llm"
-      ],
-      "runtimeLibraries": [],
-      "scriptAllowlist": [],
-      "secrets": []
     },
     {
       "id": "minimax",

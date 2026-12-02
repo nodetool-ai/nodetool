@@ -620,6 +620,18 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Generated-video URI; the generateContent calls beside it are fixed-host."
   ),
   guardedSafeFetch(
+    "packages/llm-nodes/src/nodes/mistral.ts",
+    "Mistral API nodes",
+    "fixed-host",
+    "api.mistral.ai requests routed through host.io.fetch / safeFetch."
+  ),
+  guardedSafeFetch(
+    "packages/llm-nodes/src/nodes/xai.ts",
+    "xAI API nodes",
+    "fixed-host",
+    "api.x.ai requests routed through host.io.fetch / safeFetch."
+  ),
+  guardedSafeFetch(
     "packages/agents/src/capabilities/assets.ts",
     "save_asset / view_image",
     "model",

@@ -15,7 +15,6 @@ import { registerIntegrationNodes } from "@nodetool-ai/integration-nodes";
 import { registerAutomationNodes } from "@nodetool-ai/automation-nodes";
 import { registerGameNodes } from "@nodetool-ai/game-nodes";
 import { registerBlenderNodes } from "@nodetool-ai/blender-nodes";
-import { registerManimgxNodes } from "@nodetool-ai/manimgx-nodes";
 import { ALL_BASE_NODES, registerBaseNodes } from "../src/index.js";
 import { LEGACY_DOMAIN_METADATA } from "./fixtures/legacy-domain-registration.js";
 
@@ -32,8 +31,7 @@ const DOMAIN_REGISTRARS = {
   integration: registerIntegrationNodes,
   automation: registerAutomationNodes,
   game: registerGameNodes,
-  blender: registerBlenderNodes,
-  manimgx: registerManimgxNodes
+  blender: registerBlenderNodes
 };
 
 const LEGACY_DOMAIN_OWNERS: Record<string, string[]> = JSON.parse(

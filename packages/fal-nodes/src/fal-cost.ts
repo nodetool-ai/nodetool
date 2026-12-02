@@ -11,9 +11,7 @@
  * These are estimates — surfaced as "~$" in the UI — not invoiced charges.
  */
 
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 
 export interface FalPricingEntry {
   endpoint_id: string;
@@ -40,9 +38,8 @@ interface PricingFile {
 
 function loadPricing(): Record<string, FalPricingEntry> {
   try {
-    const dir = dirname(fileURLToPath(import.meta.url));
-    const path = join(dir, "generated", "fal-node-type-pricing.json");
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as PricingFile;
+    const req = createRequire(import.meta.url);
+    const parsed = req("./generated/fal-node-type-pricing.json") as PricingFile;
     return parsed.byNodeType ?? {};
   } catch {
     // Pricing data is optional — without it, estimates are simply skipped.

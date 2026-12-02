@@ -33,15 +33,11 @@ const PACKAGES = path.join(REPO_ROOT, "packages");
 /** Reviewed reads by a computed name, keyed by file. */
 const REVIEWED_COMPUTED_READS: Record<string, string> = {
   "packages/blender-nodes/src/runner.ts":
-    "Copies the fixed ALLOWED_ENV_KEYS list into the Blender child environment.",
-  "packages/manimgx-nodes/src/run-manimgx.ts":
-    "Reads the two profile variables through named constants."
+    "Copies the fixed ALLOWED_ENV_KEYS list into the Blender child environment."
 };
 
 /** Reviewed uses of `process.env` as a whole, keyed by file. */
 const REVIEWED_WHOLE_ENV: Record<string, string> = {
-  "packages/manimgx-nodes/src/run-manimgx.ts":
-    "childEnv copies an allowlist of names and prefixes to the ManimGX child.",
   "packages/agents/src/tools/serp-providers/index.ts":
     "hostCliSearchAvailable reads only the profile variables.",
   "packages/agents/src/tools/external-mcp-tools.ts":

@@ -90,8 +90,10 @@ describe("RenderSketchNode", () => {
       ],
       maskLayerId: null
     };
+    const getImageDocument = vi.fn(async () => ({ document: { sketch } }));
     const context = {
-      getImageDocument: vi.fn(async () => ({ document: { sketch } }))
+      getImageDocument,
+      host: { db: { imageDocuments: { get: getImageDocument } } }
     };
 
     const node = new RenderSketchNode();
@@ -139,8 +141,10 @@ describe("RenderSketchNode", () => {
       ],
       maskLayerId: "mask-1"
     };
+    const getImageDocument = vi.fn(async () => ({ document: { sketch } }));
     const context = {
-      getImageDocument: vi.fn(async () => ({ document: { sketch } }))
+      getImageDocument,
+      host: { db: { imageDocuments: { get: getImageDocument } } }
     };
 
     const node = new RenderSketchNode();
@@ -213,8 +217,10 @@ describe("SketchLayersNode", () => {
         { id: "empty", name: "Empty", type: "raster", visible: true, data: null }
       ]
     };
+    const getImageDocument = vi.fn(async () => ({ document: { sketch } }));
     const context = {
-      getImageDocument: vi.fn(async () => ({ document: { sketch } }))
+      getImageDocument,
+      host: { db: { imageDocuments: { get: getImageDocument } } }
     };
 
     const node = new SketchLayersNode();
@@ -244,7 +250,10 @@ describe("CreateSketchNode", () => {
       .toBuffer();
 
     const createImageDocument = vi.fn(async () => ({ id: "new-doc" }));
-    const context = { createImageDocument };
+    const context = {
+      createImageDocument,
+      host: { db: { imageDocuments: { create: createImageDocument } } }
+    };
 
     const node = new CreateSketchNode();
     node.assign({

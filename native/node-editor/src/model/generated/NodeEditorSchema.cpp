@@ -194,7 +194,6 @@ QString toJsonString(MissingRuntimeDetailsRuntimePackage value) {
     case MissingRuntimeDetailsRuntimePackage::Nodejs: return QStringLiteral("nodejs");
     case MissingRuntimeDetailsRuntimePackage::YtDlp: return QStringLiteral("yt-dlp");
     case MissingRuntimeDetailsRuntimePackage::Rust: return QStringLiteral("rust");
-    case MissingRuntimeDetailsRuntimePackage::Manimgx: return QStringLiteral("manimgx");
     case MissingRuntimeDetailsRuntimePackage::SdCpp: return QStringLiteral("sd-cpp");
     case MissingRuntimeDetailsRuntimePackage::Acestep: return QStringLiteral("acestep");
     case MissingRuntimeDetailsRuntimePackage::Wan2gp: return QStringLiteral("wan2gp");
@@ -225,7 +224,6 @@ std::optional<MissingRuntimeDetailsRuntimePackage> fromJsonString_MissingRuntime
     if (value == QStringLiteral("nodejs")) return MissingRuntimeDetailsRuntimePackage::Nodejs;
     if (value == QStringLiteral("yt-dlp")) return MissingRuntimeDetailsRuntimePackage::YtDlp;
     if (value == QStringLiteral("rust")) return MissingRuntimeDetailsRuntimePackage::Rust;
-    if (value == QStringLiteral("manimgx")) return MissingRuntimeDetailsRuntimePackage::Manimgx;
     if (value == QStringLiteral("sd-cpp")) return MissingRuntimeDetailsRuntimePackage::SdCpp;
     if (value == QStringLiteral("acestep")) return MissingRuntimeDetailsRuntimePackage::Acestep;
     if (value == QStringLiteral("wan2gp")) return MissingRuntimeDetailsRuntimePackage::Wan2gp;

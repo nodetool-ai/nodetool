@@ -74,7 +74,7 @@ interface Host {
 |---|---|---|
 | `io.files(root)` | The existing `Workspace` interface (`read`, `readText`, `write`, `writeNew`, `exists`, `stat`, `list`, `move`, `copy`, `delete`) over a named root: `project`, `scratch`, or a read-only root the host names. Adds `open(path)` for ranged reads and `watch(path)` | `context.workspace`, `workspaceDir`, direct `node:fs` |
 | `io.fetch(request, options)` | WHATWG `fetch` with a streaming body and abort. The host applies the `safeFetch` policy to every URL and redirect. `options.auth: "provider:<id>"` makes the host add that provider's credentials for its registered origins, so keys never reach node code | global `fetch`, `safeFetch`, `fetchExternalMedia`, the `http:request` grant |
-| `io.exec(program, args, files)` | Runs a host program the host registered by name, such as `blender`, with input files staged from a root and outputs copied back. Returns exit code, logs and output paths | `node:child_process` in Blender, ManimGX and yt-dlp nodes |
+| `io.exec(program, args, files)` | Runs a host program the host registered by name, such as `blender`, with input files staged from a root and outputs copied back. Returns exit code, logs and output paths | `node:child_process` in Blender and yt-dlp nodes |
 | `io.media`, `io.gpu` | Codec probing, frame reading, encoding and GPU image work, as the runner's `media` and `gpu` capabilities provide today | `node-av`, `sharp` and the native adapters |
 
 ### 3.2 `db`: NodeTool objects
