@@ -19,10 +19,12 @@
   },
   "scripts": {
     "build": "node ../../scripts/build-typescript-workspace.mjs",
+    "test": "node ../../scripts/run-vitest.mjs run",
     "lint": "node ../../scripts/run-tsc.mjs --noEmit"
   },
   "dependencies": {
     "@nodetool-ai/protocol": "*",
+    "@nodetool-ai/runtime-core": "*",
     "@nodetool-ai/websocket": "*",
     "@trpc/client": "^11.17.0",
     "msgpackr": "^1.10.2"

@@ -14,9 +14,12 @@ import { fromJson } from "../values.mjs";
 import { createGuestModels } from "./models.mjs";
 import { ContextServices, hostSignal, contextCall } from "./context-services.mjs";
 import { InMemoryStorageAdapter, hostAssetStorage } from "./storage.mjs";
-import { hostWorkspace } from "./workspace.mjs";
+import { LocalWorkspace, hostWorkspace } from "./workspace.mjs";
+import * as fs from "./fs.mjs";
 import { VariableChannel } from "guest-real:@nodetool-ai/runtime/variable-channel.js";
 import { CostLedger } from "guest-real:@nodetool-ai/runtime-core/cost-ledger";
+import { createContextHost } from "guest-real:@nodetool-ai/runtime-core/context-host";
+import { notGrantedError } from "guest-real:@nodetool-ai/runtime-core/host";
 import { extForImageMime, sniffImageMime } from "guest-real:@nodetool-ai/runtime/providers/image-mime.js";
 import { isPackageAssetUri, parsePackageAssetUri } from "@nodetool-ai/protocol";
 import { fakeProviderResolver, fakeProvidersGranted } from "./fake-providers.mjs";
@@ -148,7 +151,153 @@ export class GuestContext extends ContextServices {
     this._channelWriters = new Map();
     this._resolvedSecrets = new Set();
     this._normalizedOutputAssets = new WeakMap();
+    this._host = null;
+    this._hostScratchDir = null;
+    this._hostScratchWorkspace = null;
     this.initializeNativePermissions();
+  }
+
+  get host() {
+    if (!this._host) {
+      this._host = createContextHost({
+        backend: "native",
+        getSignal: () => this.signal,
+        getUserId: () => this.userId,
+        getProjectId: () => this.projectId ?? "default",
+        getProjectWorkspace: () => this.workspace,
+        getScratchWorkspace: () => {
+          if (this._hostScratchWorkspace) return this._hostScratchWorkspace;
+          if (!this.workspace?.localDir) return null;
+          const dir = `${this.workspace.localDir}/.scratch-${randomHex(8)}`;
+          fs.mkdirSync(dir, { recursive: true });
+          this._hostScratchDir = dir;
+          this._hostScratchWorkspace = new LocalWorkspace(dir);
+          return this._hostScratchWorkspace;
+        },
+        getSecret: async (key) => this.getSecret(key),
+        getSetting: async (key) => this.getSetting(key),
+        listSettings: async (keys) => {
+          if (this.hasModelInterface("listSettings")) {
+            return this._callModel("listSettings", { keys });
+          }
+          if (keys && keys.length > 0 && this.hasModelInterface("getSetting")) {
+            const rows = [];
+            for (const key of keys) {
+              const value = await this.getSetting(key);
+              if (value !== null) {
+                rows.push({ key, value, description: "", updated_at: null });
+              }
+            }
+            return rows;
+          }
+          throw notGrantedError("db.settings", "native");
+        },
+        getAsset: async (id) => {
+          if (this.hasModelInterface("getAsset")) {
+            return this._callModel("getAsset", { id });
+          }
+          if (this.hasModelInterface("getAssetInfo")) {
+            const info = await this.getAssetInfo(id);
+            if (!info) return null;
+            return {
+              id: info.id,
+              name: info.name,
+              content_type: info.content_type,
+              metadata: info.metadata
+            };
+          }
+          throw notGrantedError("db.assets", "native");
+        },
+        listAssets: async (query, cursor) => {
+          if (this.hasModelInterface("listAssets")) {
+            return this._callModel("listAssets", {
+              projectId: this.projectId,
+              query,
+              cursor
+            });
+          }
+          throw notGrantedError("db.assets", "native");
+        },
+        createAsset: async (bytes, meta) => {
+          if (!this.hasModelInterface("createAsset")) {
+            throw notGrantedError("storage.assets", "native");
+          }
+          return this.createAsset({
+            name: meta.name,
+            contentType: meta.contentType,
+            content: bytes,
+            parentId: meta.parentId ?? null,
+            nodeId: meta.nodeId ?? null,
+            metadata: meta.metadata ?? null,
+            path: meta.path ?? null
+          });
+        },
+        resolveAssetBytes: async (id) => {
+          const { bytes } = await this.resolveAssetBytes(id);
+          return bytes;
+        },
+        getStoryboard: async (id) => {
+          if (!this.hasModelInterface("getStoryboard")) {
+            throw notGrantedError("db.storyboards", "native");
+          }
+          return this.getStoryboard(id);
+        },
+        listStoryboards: async ({ limit }) => {
+          if (!this.hasModelInterface("listStoryboards")) {
+            throw notGrantedError("db.storyboards", "native");
+          }
+          return this.listStoryboards({
+            ...(this.projectId ? { projectId: this.projectId } : {}),
+            ...(limit !== undefined ? { limit } : {})
+          });
+        },
+        findRecastStoryboard: async ({ templateId, recastKey }) => {
+          if (!this.hasModelInterface("findRecastStoryboard")) {
+            throw notGrantedError("db.storyboards", "native");
+          }
+          return this.findRecastStoryboard({
+            ...(this.projectId ? { projectId: this.projectId } : {}),
+            templateId,
+            recastKey
+          });
+        },
+        createStoryboard: async ({ id, name, document }) => {
+          if (!this.hasModelInterface("createStoryboard")) {
+            throw notGrantedError("db.storyboards", "native");
+          }
+          return this.createStoryboard({
+            ...(id !== undefined ? { id } : {}),
+            name,
+            projectId: this.projectId ?? "default",
+            document
+          });
+        },
+        updateStoryboard: async (id, args) => {
+          if (!this.hasModelInterface("updateStoryboard")) {
+            throw notGrantedError("db.storyboards", "native");
+          }
+          return this.updateStoryboard(id, args);
+        },
+        deleteStoryboard: async (id) => {
+          if (!this.hasModelInterface("deleteStoryboard")) {
+            throw notGrantedError("db.storyboards", "native");
+          }
+          return this._callModel("deleteStoryboard", { id });
+        }
+      });
+    }
+    return this._host;
+  }
+
+  cleanupHostScratch() {
+    const dir = this._hostScratchDir;
+    this._hostScratchDir = null;
+    this._hostScratchWorkspace = null;
+    if (dir) {
+      try {
+        fs.rmSync(dir, { recursive: true, force: true });
+      } catch {}
+    }
   }
 
   // ------------------------------------------------------------- secrets

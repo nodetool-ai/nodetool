@@ -112,6 +112,7 @@ export function documentModelInterfaces(repository) {
     const row = repository.get(kind, args.id);
     if (!row) return null;
     const fields = {};
+    if (args.name !== undefined) fields.name = args.name;
     if (args.document !== undefined) {
       fields.document = JSON.stringify(args.document);
       validate(kind, JSON.parse(fields.document));
@@ -137,10 +138,17 @@ export function documentModelInterfaces(repository) {
     },
     async updateScript(args) { return update('scripts', args); },
     async getStoryboard({ id }) { return response('storyboards', repository.get('storyboards', id)); },
-    async createStoryboard({ name, projectId, document }) {
-      return create('storyboards', { name: name ?? 'Untitled storyboard', project_id: projectId ?? 'default' }, document);
+    async createStoryboard({ id, name, projectId, document }) {
+      const fields = { name: name ?? 'Untitled storyboard', project_id: projectId ?? 'default' };
+      if (id !== undefined) {
+        const existing = repository.get('storyboards', id);
+        if (existing) return response('storyboards', existing);
+        fields.id = id;
+      }
+      return create('storyboards', fields, document);
     },
     async updateStoryboard(args) { return update('storyboards', args); },
+    async deleteStoryboard({ id }) { return repository.delete('storyboards', id); },
     async listStoryboards({ projectId, limit }) {
       return repository.query('storyboards', { equals: projectId ? { project_id: projectId } : {}, orderBy: 'updated_at',
         descending: true, limit: limit ?? 50 }).map((row) => response('storyboards', row));

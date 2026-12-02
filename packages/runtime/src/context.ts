@@ -83,7 +83,13 @@ import type {
 } from "@nodetool-ai/runtime-core";
 import {
   assertLocalPathIsOwn,
-  localPathIsInNestedFolder
+  createContextHost,
+  createLocalWorkspace,
+  localPathIsInNestedFolder,
+  notGrantedError,
+  type Host,
+  type RawAssetRecord,
+  type RawStoryboardRecord
 } from "@nodetool-ai/runtime-core";
 import {
   WorkspaceReservedPathError,
@@ -112,8 +118,10 @@ export interface ActiveModelSelection {
 
 const nodeCrypto =
   getNodeBuiltinSync<typeof import("node:crypto")>("node:crypto");
+const nodeFs = getNodeBuiltinSync<typeof import("node:fs")>("node:fs");
 const nodeFsP =
   getNodeBuiltinSync<typeof import("node:fs/promises")>("node:fs/promises");
+const nodeOs = getNodeBuiltinSync<typeof import("node:os")>("node:os");
 const nodePath = getNodeBuiltinSync<typeof import("node:path")>("node:path");
 const nodeUrl = getNodeBuiltinSync<typeof import("node:url")>("node:url");
 
@@ -885,6 +893,9 @@ export class ProcessingContext implements RuntimeNodeContext {
     | null = null;
   /** Optional model-layer adapters used to mirror Python ProcessingContext APIs. */
   private _modelInterfaces: ProcessingContextModelInterfaces | null = null;
+  private _host: Host | null = null;
+  private _hostScratchDir: string | null = null;
+  private _hostScratchWorkspace: Workspace | null = null;
   private readonly _inheritHostDefaults: boolean;
   private readonly _assetBytesResolver?: (reference: string) => Promise<Uint8Array | null>;
   /** Provider cache keyed by provider id. */
@@ -1190,6 +1201,225 @@ export class ProcessingContext implements RuntimeNodeContext {
     }
     const value = this.environment[key];
     return value !== undefined && value.length > 0 ? value : null;
+  }
+
+  /**
+   * The unified {@link Host} interface over this context's own members and
+   * model interfaces. Built lazily once per context; model interfaces are read
+   * dynamically so late `setModelInterfaces` calls take effect immediately.
+   */
+  get host(): Host {
+    if (!this._host) {
+      this._host = createContextHost({
+        backend: "server-context",
+        getSignal: () => this.signal,
+        getUserId: () => this.userId,
+        getProjectId: () => this.projectId ?? "default",
+        getProjectWorkspace: () => this.workspace,
+        getScratchWorkspace: () => this.ensureHostScratchWorkspace(),
+        getSecret: async (key) => this.getSecret(key),
+        getSetting: async (key) => this.getSetting(key),
+        listSettings: async (keys) => {
+          const fn = this.modelInterfaces()?.listSettings;
+          if (fn) {
+            return fn({ userId: this.userId, keys });
+          }
+          if (keys && keys.length > 0) {
+            const out: Array<{
+              key: string;
+              value: string | null;
+              description: string;
+              updated_at: string | null;
+            }> = [];
+            for (const key of keys) {
+              const value = await this.getSetting(key);
+              if (value !== null) {
+                out.push({
+                  key,
+                  value,
+                  description: "",
+                  updated_at: null
+                });
+              }
+            }
+            return out;
+          }
+          throw notGrantedError("db.settings", "server-context");
+        },
+        getAsset: async (id) => {
+          const fn = this.modelInterfaces()?.getAsset;
+          if (fn) {
+            return fn({ userId: this.userId, id });
+          }
+          const infoFn = this.modelInterfaces()?.getAssetInfo;
+          if (!infoFn) {
+            throw notGrantedError("db.assets", "server-context");
+          }
+          const info = await infoFn({ userId: this.userId, assetId: id });
+          if (!info) return null;
+          return {
+            id: info.id,
+            name: info.name,
+            content_type: info.content_type,
+            metadata: info.metadata,
+            workspace_path: info.workspace_path ?? undefined
+          };
+        },
+        listAssets: async (query, cursor) => {
+          const fn = this.modelInterfaces()?.listAssets;
+          if (fn) {
+            return fn({
+              userId: this.userId,
+              projectId: this.projectId,
+              query,
+              cursor
+            });
+          }
+          if (query.parent_id && this.modelInterfaces()?.listFolderAssets) {
+            const entries = await this.listFolderAssets(query.parent_id);
+            const rows: RawAssetRecord[] = (entries ?? []).map((entry) => ({
+              id: entry.id,
+              name: entry.name,
+              content_type: entry.content_type,
+              parent_id: query.parent_id ?? null
+            }));
+            return { rows, next: null };
+          }
+          throw notGrantedError("db.assets", "server-context");
+        },
+        createAsset: async (bytes, meta) => {
+          if (!this.hasModelInterface("createAsset")) {
+            throw notGrantedError("storage.assets", "server-context");
+          }
+          const created = await this.createAsset({
+            name: meta.name,
+            contentType: meta.contentType,
+            content: bytes,
+            parentId: meta.parentId ?? null,
+            nodeId: meta.nodeId ?? null,
+            metadata: meta.metadata ?? null,
+            path: meta.path ?? null
+          });
+          if (!isRecord(created) || !isString(created["id"])) {
+            throw new Error("createAsset did not return an asset record with an id");
+          }
+          // SAFETY: `createAsset` returns an Asset model / response object
+          // whose fields match `RawAssetRecord`, validated next by Zod.
+          return created as unknown as RawAssetRecord;
+        },
+        resolveAssetBytes: async (id) => {
+          const resolved = await this.resolveAssetBytes(id, {
+            requireOwnedAsset: true
+          });
+          return resolved.bytes;
+        },
+        getStoryboard: async (id) => {
+          if (!this.hasModelInterface("getStoryboard")) {
+            throw notGrantedError("db.storyboards", "server-context");
+          }
+          const raw = await this.getStoryboard(id);
+          // SAFETY: `getStoryboard` returns a storyboard response object
+          // validated next by `storyboardRow`.
+          return raw as RawStoryboardRecord | null;
+        },
+        listStoryboards: async ({ limit }) => {
+          if (!this.hasModelInterface("listStoryboards")) {
+            throw notGrantedError("db.storyboards", "server-context");
+          }
+          const args: { projectId?: string; limit?: number } = {};
+          if (this.projectId) args.projectId = this.projectId;
+          if (limit !== undefined) args.limit = limit;
+          const rows = await this.listStoryboards(args);
+          // SAFETY: `listStoryboards` returns storyboard response objects
+          // validated next by `storyboardRow`.
+          return rows as RawStoryboardRecord[];
+        },
+        findRecastStoryboard: async ({ templateId, recastKey }) => {
+          if (!this.hasModelInterface("findRecastStoryboard")) {
+            if (!this.hasModelInterface("listStoryboards")) {
+              throw notGrantedError("db.storyboards", "server-context");
+            }
+            const args: { projectId?: string; limit?: number } = {
+              limit: 1000
+            };
+            if (this.projectId) args.projectId = this.projectId;
+            const rows = (await this.listStoryboards(
+              args
+            )) as RawStoryboardRecord[];
+            return (
+              rows.find(
+                (row) =>
+                  row.document?.templateId === templateId &&
+                  row.document?.recastKey === recastKey
+              ) ?? null
+            );
+          }
+          const args: {
+            projectId?: string;
+            templateId: string;
+            recastKey: string;
+          } = { templateId, recastKey };
+          if (this.projectId) args.projectId = this.projectId;
+          const found = await this.findRecastStoryboard(args);
+          // SAFETY: `findRecastStoryboard` returns a storyboard response object
+          // validated next by `storyboardRow`.
+          return found as RawStoryboardRecord | null;
+        },
+        createStoryboard: async ({ id, name, document }) => {
+          if (!this.hasModelInterface("createStoryboard")) {
+            throw notGrantedError("db.storyboards", "server-context");
+          }
+          const args: ModelInterfaceArgs<"createStoryboard"> = {
+            name,
+            projectId: this.projectId ?? "default",
+            document
+          };
+          if (id !== undefined) args.id = id;
+          const created = await this.createStoryboard(args);
+          // SAFETY: `createStoryboard` returns a storyboard response object
+          // validated next by `storyboardRow`.
+          return created as RawStoryboardRecord;
+        },
+        updateStoryboard: async (id, args) => {
+          if (!this.hasModelInterface("updateStoryboard")) {
+            throw notGrantedError("db.storyboards", "server-context");
+          }
+          const updated = await this.updateStoryboard(id, args);
+          // SAFETY: `updateStoryboard` returns a storyboard response object
+          // validated next by `storyboardRow`.
+          return updated as RawStoryboardRecord | null;
+        },
+        deleteStoryboard: async (id) => {
+          const fn = this.modelInterfaces()?.deleteStoryboard;
+          if (!fn) {
+            throw notGrantedError("db.storyboards", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        }
+      });
+    }
+    return this._host;
+  }
+
+  private ensureHostScratchWorkspace(): Workspace | null {
+    if (this._hostScratchWorkspace) return this._hostScratchWorkspace;
+    if (!nodeFs || !nodeOs || !nodePath) return null;
+    const dir = nodeFs.mkdtempSync(
+      nodePath.join(nodeOs.tmpdir(), "nodetool-host-scratch-")
+    );
+    this._hostScratchDir = dir;
+    this._hostScratchWorkspace = createLocalWorkspace(dir);
+    return this._hostScratchWorkspace;
+  }
+
+  /** Remove the per-run `host.io.files("scratch")` directory if one was created. */
+  async cleanupHostScratch(): Promise<void> {
+    const dir = this._hostScratchDir;
+    this._hostScratchDir = null;
+    this._hostScratchWorkspace = null;
+    if (dir && nodeFsP) {
+      await nodeFsP.rm(dir, { recursive: true, force: true });
+    }
   }
 
   // -----------------------------------------------------------------------

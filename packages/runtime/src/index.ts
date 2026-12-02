@@ -69,6 +69,34 @@ export {
   createWorkspace,
   createLocalWorkspace
 } from "./storage-workspace.js";
+export {
+  HostError,
+  isHostError,
+  createContextHost,
+  createFakeHost,
+  notGrantedError,
+  type AssetPut,
+  type AssetQuery,
+  type AssetRow,
+  type Collection,
+  type FakeHostOptions,
+  type Host,
+  type HostBackend,
+  type HostDb,
+  type HostErrorCode,
+  type HostFileRoot,
+  type HostIo,
+  type HostSecrets,
+  type HostStorage,
+  type Page,
+  type ReadOnlyCollection,
+  type SettingQuery,
+  type SettingRow,
+  type StoryboardCreate,
+  type StoryboardPatch,
+  type StoryboardQuery,
+  type StoryboardRow
+} from "@nodetool-ai/runtime-core";
 export { PrefixedStorageAdapter } from "./prefixed-storage-adapter.js";
 export {
   ensureRunFile,

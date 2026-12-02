@@ -4,6 +4,11 @@
  * functions, and the context binds `userId` from the run.
  */
 import type { Entity, EntityKind, EntitySource } from "@nodetool-ai/protocol";
+import type {
+  AssetQuery,
+  AssetRow,
+  SettingRow
+} from "@nodetool-ai/protocol/api-schemas/host.js";
 
 export interface MessageCreateRequestLike {
   thread_id: string;
@@ -76,6 +81,23 @@ export interface ProcessingContextModelInterfaces {
     userId: string;
     key: string;
   }) => Promise<string | null>;
+  /** List non-secret settings owned by the current user. */
+  listSettings?: (args: {
+    userId: string;
+    keys?: string[];
+  }) => Promise<SettingRow[]>;
+  /** Load one owned asset row (no bytes, no signed URLs). */
+  getAsset?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<AssetRow | null>;
+  /** List owned asset rows with optional filters and cursor paging. */
+  listAssets?: (args: {
+    userId: string;
+    projectId?: string | null;
+    query?: AssetQuery;
+    cursor?: string | null;
+  }) => Promise<{ rows: AssetRow[]; next: string | null }>;
   getJob?: (args: {
     userId: string;
     jobId: string;
@@ -247,18 +269,25 @@ export interface ProcessingContextModelInterfaces {
   /** Create a persisted storyboard from a name + document. */
   createStoryboard?: (args: {
     userId: string;
+    id?: string;
     name?: string;
     projectId?: string;
     document: unknown;
   }) => Promise<PersistedRecordLike>;
-  /** Replace a persisted storyboard's document (and optional timeline link); null when missing or not owned. */
+  /** Replace a persisted storyboard's document (and optional name/timeline link); null when missing or not owned. */
   updateStoryboard?: (args: {
     userId: string;
     id: string;
+    name?: string;
     document?: unknown;
     timelineId?: string | null;
     baseUpdatedAt?: string;
   }) => Promise<PersistedRecordLike | null>;
+  /** Delete a persisted storyboard owned by the caller. Returns false when missing or foreign. */
+  deleteStoryboard?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<boolean>;
   /** The caller's entity library, optionally narrowed by project, kind, tags or name. */
   listEntities?: (args: {
     userId: string;

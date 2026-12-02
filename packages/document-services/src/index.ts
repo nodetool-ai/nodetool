@@ -12,6 +12,7 @@ import {
   Asset,
   ImageDocument,
   Script,
+  Setting,
   Storyboard,
   TimelineSequence,
   entityFromAsset,
@@ -24,6 +25,10 @@ import {
   type Entity,
   type EntityMarker
 } from "@nodetool-ai/protocol";
+import type {
+  AssetRow as HostAssetRow,
+  SettingRow as HostSettingRow
+} from "@nodetool-ai/protocol/api-schemas/host.js";
 import type {
   EntityUpsertArgs,
   ProcessingContextModelInterfaces
@@ -130,6 +135,7 @@ export function storyboardModelInterfaces(): Pick<
   | "findRecastStoryboard"
   | "createStoryboard"
   | "updateStoryboard"
+  | "deleteStoryboard"
 > {
   return {
     getStoryboard: async ({ userId, id }) => {
@@ -160,8 +166,18 @@ export function storyboardModelInterfaces(): Pick<
       });
       return board ? board.toResponse() : null;
     },
-    createStoryboard: async ({ userId, name, projectId, document }) => {
+    createStoryboard: async ({ userId, id, name, projectId, document }) => {
+      if (id) {
+        const existing = await Storyboard.findById(id);
+        if (existing) {
+          if (existing.user_id !== userId) {
+            throw new Error(`Storyboard not found: ${id}`);
+          }
+          return existing.toResponse();
+        }
+      }
       const board = new Storyboard({
+        id,
         user_id: userId,
         name: name ?? "Untitled storyboard",
         project_id: projectId ?? "default",
@@ -173,6 +189,7 @@ export function storyboardModelInterfaces(): Pick<
     updateStoryboard: async ({
       userId,
       id,
+      name,
       document,
       timelineId,
       baseUpdatedAt
@@ -181,6 +198,7 @@ export function storyboardModelInterfaces(): Pick<
       if (!existing || existing.user_id !== userId) return null;
       const fields: Parameters<typeof Storyboard.updateFieldsIfUnchanged>[2] =
         {};
+      if (name !== undefined) fields.name = name;
       if (document !== undefined) fields.document = JSON.stringify(document);
       if (timelineId !== undefined) fields.timeline_id = timelineId;
       const updated = await Storyboard.updateFieldsIfUnchanged(
@@ -189,6 +207,9 @@ export function storyboardModelInterfaces(): Pick<
         fields
       );
       return updated ? updated.toResponse() : null;
+    },
+    deleteStoryboard: async ({ userId, id }) => {
+      return Storyboard.deleteOwned(userId, id);
     }
   };
 }
@@ -358,6 +379,74 @@ export function scriptModelInterfaces(): Pick<
   };
 }
 
+function toHostAssetRow(asset: Asset): HostAssetRow {
+  const row: HostAssetRow = {
+    id: asset.id,
+    user_id: asset.user_id,
+    workflow_id: asset.workflow_id ?? null,
+    parent_id: asset.parent_id ?? null,
+    name: asset.name,
+    content_type: asset.content_type,
+    size: asset.size ?? null,
+    metadata: isRecord(asset.metadata) ? asset.metadata : null,
+    sketch_document_id: asset.sketch_document_id ?? null,
+    created_at: asset.created_at,
+    duration: asset.duration ?? null,
+    node_id: asset.node_id ?? null,
+    job_id: asset.job_id ?? null,
+    project_id: asset.project_id ?? "default"
+  };
+  if (asset.updated_at) row.updated_at = asset.updated_at;
+  if (asset.timeline_id !== undefined) row.timeline_id = asset.timeline_id;
+  if (asset.favorite !== undefined) row.favorite = Boolean(asset.favorite);
+  if (asset.workspace_path) row.workspace_path = asset.workspace_path;
+  return row;
+}
+
+export function hostDbModelInterfaces(): Pick<
+  ProcessingContextModelInterfaces,
+  "getAsset" | "listAssets" | "listSettings"
+> {
+  return {
+    getAsset: async ({ userId, id }) => {
+      const asset = await Asset.find(userId, id);
+      return asset ? toHostAssetRow(asset) : null;
+    },
+    listAssets: async ({ userId, projectId, query, cursor }) => {
+      const paginateOptions: Parameters<typeof Asset.paginate>[1] = {
+        parentId: query?.parent_id,
+        contentType: query?.content_type,
+        workflowId: query?.workflow_id,
+        jobId: query?.job_id,
+        limit: query?.page_size ?? 10000,
+        startKey: cursor ?? undefined
+      };
+      if (projectId && projectId !== "default") {
+        paginateOptions.projectId = projectId;
+      }
+      const [items, nextCursor] = await Asset.paginate(userId, paginateOptions);
+      return {
+        rows: items.map(toHostAssetRow),
+        next: nextCursor || null
+      };
+    },
+    listSettings: async ({ userId, keys }) => {
+      const rows = await Setting.listForUser(userId);
+      const wanted = keys ? new Set(keys) : null;
+      return rows
+        .filter((setting) => !wanted || wanted.has(setting.key))
+        .map(
+          (setting): HostSettingRow => ({
+            key: setting.key,
+            value: setting.value,
+            description: setting.description ?? "",
+            updated_at: setting.updated_at ?? null
+          })
+        );
+    }
+  };
+}
+
 export function documentModelInterfaces(): ProcessingContextModelInterfaces {
   return {
     getImageDocument: async ({ userId, id }) => {
@@ -386,6 +475,7 @@ export function documentModelInterfaces(): ProcessingContextModelInterfaces {
     },
     ...scriptModelInterfaces(),
     ...storyboardModelInterfaces(),
-    ...entityModelInterfaces()
+    ...entityModelInterfaces(),
+    ...hostDbModelInterfaces()
   };
 }

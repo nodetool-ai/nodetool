@@ -157,6 +157,7 @@ export const MODULES = {
       initializeTokenCounter: unavailable("native-addon", "loads the tiktoken tokenizer through importOptionalModule"),
       isApprovingDecision: realRuntime("permission-gate.js"),
       isChunk: guest("@nodetool-ai/protocol"),
+      isHostError: guest("@nodetool-ai/runtime-core/host"),
       isPreapproved: realRuntime("permission-gate.js"),
       isProviderConfigured: providerRegistry,
       isProviderGenerationsUnsupported: pure("a pure helper of the runtime's provider generations"),
@@ -290,6 +291,7 @@ export const MODULES = {
     provider: "host/storage.mjs",
     exports: {
       FileStorageAdapter: unavailable("server-only", "stores in a server directory instead of the assets capability"),
+      InMemoryStorageAdapter: impl("host/storage.mjs"),
       assetKeyCandidates: pure("a pure helper of the storage package"),
       assetObjectKey: pure("a pure helper of the storage package"),
       getMaxLocalUploadBytes: unavailable("server-only", "reads the server's upload limit")
@@ -567,7 +569,8 @@ export const MODULES = {
   "@huggingface/transformers": { whole: unavailable("native-addon", "runs models on ONNX Runtime"), subpaths: true },
   "node-llama-cpp": { whole: unavailable("native-addon", "the llama.cpp addon"), subpaths: true },
   canvas: { whole: unavailable("native-addon", "the Cairo addon, not the @napi-rs/canvas the guest provides"), subpaths: true },
-  fsevents: { whole: unavailable("native-addon", "the macOS file events addon"), subpaths: true }
+  fsevents: { whole: unavailable("native-addon", "the macOS file events addon"), subpaths: true },
+  keytar: { whole: unavailable("native-addon", "the OS keychain addon"), subpaths: true }
 };
 
 /**

@@ -17,6 +17,9 @@ export type {
   CreateNodetoolClientOptions
 } from "./client.js";
 
+export { createServerHost } from "./host.js";
+export type { CreateServerHostOptions } from "./host.js";
+
 export { ChatSocket } from "./chat.js";
 export type {
   ChatEvent,

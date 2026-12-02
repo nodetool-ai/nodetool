@@ -8,6 +8,7 @@ import {
   solidRgba,
   writeRgbaVideo
 } from "@nodetool-ai/runtime/media/testing";
+import { createFakeContext } from "@nodetool-ai/runtime";
 import { describe, it, expect } from "vitest";
 import type { Screenplay } from "@nodetool-ai/protocol";
 import {
@@ -299,12 +300,19 @@ describe("ShotChain continuity", () => {
         aspect_ratio: "16:9",
         resolution: "720p"
       });
-      await (node as unknown as { process: (c: unknown) => Promise<unknown> }).process({
-        runProviderPrediction: async (req: { params: { images?: Uint8Array[] } }) => {
-          seeds.push(req.params.images ?? []);
-          return clip;
-        }
-      });
+      const fake = createFakeContext();
+      try {
+        await (node as unknown as { process: (c: unknown) => Promise<unknown> }).process({
+          host: fake.context.host,
+          runProviderPrediction: async (req: { params: { images?: Uint8Array[] } }) => {
+            seeds.push(req.params.images ?? []);
+            return clip;
+          }
+        });
+      } finally {
+        await fake.context.cleanupHostScratch();
+        fake.cleanup();
+      }
       expect(seeds).toHaveLength(2);
       expect(seeds[0]).toHaveLength(0);
       expect(seeds[1]).toHaveLength(1);

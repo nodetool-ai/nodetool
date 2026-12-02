@@ -8,6 +8,7 @@
   "exclude": ["dist"],
   "references": [
     { "path": "../protocol" },
+    { "path": "../runtime-core" },
     { "path": "../websocket" }
   ]
 }

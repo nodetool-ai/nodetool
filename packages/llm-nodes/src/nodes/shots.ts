@@ -15,9 +15,6 @@ import { loadMediaModule, loadMediaRefBytes } from "@nodetool-ai/runtime";
 import type { Screenplay, Shot } from "@nodetool-ai/protocol";
 import { isScreenplay } from "@nodetool-ai/protocol";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
-import { promises as fs } from "node:fs";
-import os from "node:os";
-import path from "node:path";
 
 import { composeShotPrompt } from "./director.js";
 import {
@@ -403,12 +400,12 @@ export class ShotChainNode extends BaseNode {
     const bytes = await loadMediaRefBytes(clip, context);
     if (!bytes || bytes.length === 0) return null;
 
-    const workDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "nodetool-shotchain-")
-    );
-    const inputPath = path.join(workDir, "clip.mp4");
+    const scratch = context?.host?.io.files("scratch");
+    if (!scratch) return null;
+    const scratchName = `shotchain-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.mp4`;
     try {
-      await fs.writeFile(inputPath, bytes);
+      await scratch.write(scratchName, bytes);
+      const inputPath = await scratch.materialize(scratchName);
       const { lastFramePng, probeMedia } = await loadMediaModule();
       const probe = await probeMedia(inputPath);
       if (!probe.video) return null;
@@ -427,7 +424,7 @@ export class ShotChainNode extends BaseNode {
       // next shot falls back to a text-only animation instead of failing.
       return null;
     } finally {
-      await fs.rm(workDir, { recursive: true, force: true });
+      await scratch.delete(scratchName).catch(() => undefined);
     }
   }
 }
