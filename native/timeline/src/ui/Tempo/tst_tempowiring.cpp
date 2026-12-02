@@ -213,12 +213,12 @@ private slots:
         ruler.setWidth(400); ruler.setHeight(24);
         ruler.setTimeline(&model);
         QSignalSpy changed(&ruler, &RulerCanvas::changed);
-        auto document = model.timeline();
-        document.raw.insert("title", "renamed");
-        model.setTimeline(document);
+        auto document = model.documentObject();  // json-boundary: settleDocument takes a JSON document
+        document.insert("title", "renamed");
+        QVERIFY(model.settleDocument(document));
         QCOMPARE(changed.count(), 0);
-        document.raw.insert("dropFrame", !document.raw.value("dropFrame").toBool());
-        model.setTimeline(document);
+        document.insert("dropFrame", !model.timeline().document().dropFrameOr());
+        QVERIFY(model.settleDocument(document));
         QVERIFY(changed.count() > 0);
     }
 
@@ -228,11 +228,9 @@ private slots:
         auto* canvas = qobject_cast<RulerCanvas*>(item("rulerCanvas"));
         QVERIFY(canvas);
         QVERIFY(canvas->width() > 0 && canvas->height() > 0);
-        QImage image(canvas->size().toSize(), QImage::Format_ARGB32_Premultiplied);
-        QPainter painter(&image);
         const auto before = canvas->paintCount();
         QTest::ignoreMessage(QtWarningMsg, "Bars ruler provider failed: bpm must be a positive number; got 0.");
-        canvas->paint(&painter);
+        canvas->prepare();
         QCOMPARE(canvas->paintCount(), before + 1);
         QCOMPARE(canvas->labelCount(), 0);
     }
@@ -302,7 +300,8 @@ private slots:
         QTRY_VERIFY(!frame.isEmpty());
         auto* viewport = item("timelineToolViewport");
         QVERIFY(viewport);
-        QVERIFY(viewport->width() >= select->width());
+        QVERIFY2(viewport->width() >= select->width(),
+                 qPrintable(QString("viewport %1 select %2").arg(viewport->width()).arg(select->width())));
         const auto right = select->mapToItem(viewport, {select->width(), 0}).x();
         const auto contentX = viewport->property("contentX").toDouble();
         QVERIFY(viewport->setProperty("contentX", qMax(0.0, contentX + right - viewport->width())));

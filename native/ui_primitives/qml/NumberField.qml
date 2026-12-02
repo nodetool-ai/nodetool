@@ -34,18 +34,18 @@ Basic.TextField {
     readonly property bool dragging: dragArea.dragExceeded
     readonly property real speedFactor: dragArea.speedFactor
     readonly property bool pointerHovered: root.hovered || dragArea.containsMouse || decArea.containsMouse || incArea.containsMouse
-    readonly property var parsedDraft: NumberMath.parseNumericText(text)
+    readonly property real parsedDraftValue: NumberMath.parseNumericText(text).value
     readonly property bool draftValid: {
-        if (!parsedDraft.valid) return false
-        if (integer && !Number.isInteger(parsedDraft.value)) return false
+        if (Number.isNaN(parsedDraftValue)) return false
+        if (integer && !Number.isInteger(parsedDraftValue)) return false
         const b = NumberMath.normalizedBounds(from, to)
-        if (b.hasMin && parsedDraft.value < b.min) return false
-        if (b.hasMax && parsedDraft.value > b.max) return false
+        if (b.hasMin && parsedDraftValue < b.min) return false
+        if (b.hasMax && parsedDraftValue > b.max) return false
         return true
     }
     readonly property bool hasRange: NumberMath.hasFiniteRange(from, to)
     readonly property bool hasDisplayNumber: editing ? draftValid : (displayValue.trim() !== "" && Number.isFinite(value))
-    readonly property real effectiveNumericValue: editing ? (draftValid ? parsedDraft.value : value) : value
+    readonly property real effectiveNumericValue: editing ? (draftValid ? parsedDraftValue : value) : value
     readonly property real progressRatio: hasRange && hasDisplayNumber ? NumberMath.progressRatio(effectiveNumericValue, from, to) : 0
     readonly property bool sliderVisible: showSlider && hasRange && boxed && hasDisplayNumber
     readonly property bool steppersAvailable: showSteppers && enabled && !readOnly && boxed && !activeFocus && !dragging && variant !== Ui.NumberField.NodeEditing
@@ -103,7 +103,7 @@ Basic.TextField {
     }
 
     function initialNumericValue() {
-        if (draftValid) return parsedDraft.value
+        if (draftValid) return parsedDraftValue
         if (displayValue.trim() !== "" && Number.isFinite(value)) return value
         return NumberMath.clamp(Number.isFinite(value) ? value : 0, from, to)
     }
@@ -158,7 +158,7 @@ Basic.TextField {
 
     function finishEdit() {
         if (!editing || !valid || !draftValid) return
-        const next = parsedDraft.value
+        const next = parsedDraftValue
         commitValue(next)
     }
 
@@ -166,7 +166,7 @@ Basic.TextField {
         if (readOnly || !enabled) return
         begin()
         const factor = (modifiers & Qt.ShiftModifier) ? 10 : (modifiers & Qt.AltModifier) ? 0.1 : 1
-        const base = draftValid ? parsedDraft.value : initialNumericValue()
+        const base = draftValid ? parsedDraftValue : initialNumericValue()
         const next = NumberMath.stepValue(base, direction, stepSize, factor, from, to, integer)
         text = formatValue(next)
         valuePreviewed(next)
@@ -176,7 +176,7 @@ Basic.TextField {
         if (readOnly || !enabled) return
         begin()
         const factor = (modifiers & Qt.ShiftModifier) ? 100 : (modifiers & Qt.AltModifier) ? 1 : 10
-        const base = draftValid ? parsedDraft.value : initialNumericValue()
+        const base = draftValid ? parsedDraftValue : initialNumericValue()
         const next = NumberMath.stepValue(base, direction, stepSize, factor, from, to, integer)
         text = formatValue(next)
         valuePreviewed(next)
@@ -517,13 +517,13 @@ Basic.TextField {
     }
 
     onTextEdited: {
-        if (text.indexOf(",") !== -1) {
+        if (text.includes(",")) {
             const pos = cursorPosition
             text = text.replace(/,/g, ".")
             cursorPosition = Math.min(pos, text.length)
         }
         begin()
-        if (previewWhileTyping && isValidDraft()) valuePreviewed(parsedDraft.value)
+        if (previewWhileTyping && isValidDraft()) valuePreviewed(parsedDraftValue)
     }
     onDisplayValueChanged: if (!editing) text = displayValue
     onActiveFocusChanged: {

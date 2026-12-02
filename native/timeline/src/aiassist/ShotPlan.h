@@ -1,4 +1,5 @@
 #pragma once
+#include "model/DocumentEdit.h"
 #include <QJsonObject>
 #include <QJsonArray>
 #include <optional>
@@ -15,4 +16,9 @@ bool shotClipEditable(const QJsonObject& timeline, const QString& clipId);
 QJsonObject linkShot(QJsonObject timeline, const QJsonObject& input);
 QJsonObject insertDerivedClip(QJsonObject timeline, const QJsonObject& input);
 QJsonObject deriveShot(QJsonObject board, const QJsonObject& sourceClip, const QJsonArray& references, const QString& action, const QString& newShotId);
+}
+namespace nt::aiassist::typed {
+// The edits "shot.link" and "shot.insertDerived" on the typed document.
+app::EditResult linkShot(const schema::Root& root, const QJsonObject& input);
+app::EditResult insertDerivedClip(const schema::Root& root, const QJsonObject& input);
 }

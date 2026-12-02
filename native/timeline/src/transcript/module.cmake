@@ -7,6 +7,9 @@ function(nt_transcript_tests)
     set_target_properties(tst_transcript PROPERTIES MACOSX_BUNDLE FALSE)
     add_test(NAME tst_transcript COMMAND tst_transcript)
     set_tests_properties(tst_transcript PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_qt_test(tst_captionedits SOURCES src/transcript/tst_captionedits.cpp
+        DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/transcript/fixtures" LIBS timeline_core Qt6::Test)
+    set_tests_properties(tst_captionedits PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endfunction()
 nt_tests(nt_transcript_tests)
 nt_qml_sources(src/transcript/TranscriptSession.h src/transcript/TranscriptSession.cpp

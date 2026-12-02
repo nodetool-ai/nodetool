@@ -8,6 +8,10 @@
 #include <optional>
 #include <vector>
 
+namespace nt::schema {
+struct ClipTextStyle;
+}
+
 namespace nt::scene {
 
 // The `textStyle` fields the box depends on.
@@ -25,6 +29,8 @@ struct TextStyle {
 };
 
 TextStyle parseTextStyle(const QJsonObject& textStyle);
+// The same fields read from the typed node, with no JSON encode.
+TextStyle parseTextStyle(const schema::ClipTextStyle& textStyle);
 
 // Advance width of `text` in `style`'s font, without letter spacing. Null:
 // the scene model's fallback, `text.length * fontSizePx * 0.6` (a host with

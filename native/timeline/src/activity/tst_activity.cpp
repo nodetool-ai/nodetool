@@ -1,3 +1,4 @@
+#include "model/DocumentEdit.h"
 #include "ActivityController.h"
 #include "local/LocalActivity.h"
 #include <QQmlEngine>
@@ -83,7 +84,7 @@ private slots:
                 connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
             }
         });
-        TimelineModel model; nt::Timeline document; document.raw = {{"projectId", "project-a"}}; model.setTimeline(document);
+        TimelineModel model; nt::Timeline document; document.root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(QJsonObject{{"projectId", "project-a"}})); model.setTimeline(document);
         const nt::server::SaveTarget target{QUrl("http://127.0.0.1:" + QString::number(server.serverPort())), "account-token", "timeline", "", {}};
         for (int launch = 0; launch < 2; ++launch) {
             ActivityController controller;
@@ -99,7 +100,7 @@ private slots:
         QCOMPARE(model.undoStack()->count(), 0);
     }
     void pollsOnlyWhileActive() {
-        TimelineModel model; nt::Timeline document; document.raw = {{"projectId", "project-a"}}; model.setTimeline(document);
+        TimelineModel model; nt::Timeline document; document.root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(QJsonObject{{"projectId", "project-a"}})); model.setTimeline(document);
         ActivityController controller;
         int calls = 0;
         controller.setCall([&](bool, const QString&, const QJsonObject&) { ++calls; return nt::server::QueryResult{QJsonObject{{"jobs", QJsonArray{}}, {"generations", QJsonArray{}}, {"assets", QJsonArray{}}, {"next", QJsonValue::Null}}, {}}; });
@@ -127,7 +128,7 @@ private slots:
         QCOMPARE(ActivityController::jobRow({{"cost", -1}}).value("cost").toString(), "Not reported");
     }
     void paginationSurvivesPollingAndLargeProxyList() {
-        TimelineModel model; nt::Timeline document; document.raw = {{"projectId", "project-a"}}; model.setTimeline(document);
+        TimelineModel model; nt::Timeline document; document.root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(QJsonObject{{"projectId", "project-a"}})); model.setTimeline(document);
         ActivityController controller;
         controller.setActive(true);
         controller.setTarget(nt::server::SaveTarget{QUrl("http://127.0.0.1:1"), "", "timeline", "", {}});
@@ -164,7 +165,7 @@ private slots:
         QFETCH(bool, generations);
         TimelineModel model;
         nt::Timeline document;
-        document.raw = {{"projectId", "project-a"}};
+        document.root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(QJsonObject{{"projectId", "project-a"}}));
         model.setTimeline(document);
         ActivityController controller;
         controller.setActive(true);
@@ -211,7 +212,7 @@ private slots:
     }
     void scopeHistoryOfflineAndCancellation() {
         TimelineModel model;
-        nt::Timeline timeline; timeline.raw = {{"projectId", "project-a"}};
+        nt::Timeline timeline; timeline.root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(QJsonObject{{"projectId", "project-a"}}));
         model.setTimeline(timeline);
         ActivityController controller;
         controller.setActive(true);

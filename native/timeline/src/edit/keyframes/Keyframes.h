@@ -1,16 +1,29 @@
 #pragma once
 
+#include "model/DocumentEdit.h"
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QStringList>
 #include <optional>
+#include <memory>
 
 // Pure raw-JSON ports of Inspector/keyframeRows.ts and timeline/keyframes.ts.
 // Times are clip-relative milliseconds. Curves retain the web's ordering,
 // normalized-time tolerance and later-keyframe easing rule.
 namespace nt::keyframes {
+// Immutable prepared row. GUI-thread callers rebuild it only when the clip changes.
+class RowPlayback {
+public:
+    RowPlayback(const QJsonObject& clip, const QString& row);
+    ~RowPlayback();
+    QJsonObject live(double relativeMs) const;
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
+};
 QJsonValue helper(const QString& name, const QJsonArray& args);
-QJsonObject edit(QJsonObject document, const QJsonObject& payload);
+// The keyframe edits (`keyframes.<action>`) on a typed root (KeyframeRules.cpp).
+nt::app::EditResult editTyped(const nt::schema::Root& root, const QJsonObject& payload);
 const QJsonArray& rowSpecs();
 QJsonArray times(const QJsonObject& clip, const QStringList& properties = {});
 QStringList properties(const QString& row);

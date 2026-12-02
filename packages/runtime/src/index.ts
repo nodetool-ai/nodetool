@@ -4,6 +4,13 @@
 
 export { sniffImageMime, extForImageMime } from "./providers/image-mime.js";
 export { sniffAudioMime } from "./providers/audio-mime.js";
+export {
+  ELEVENLABS_DEFAULT_VOICE,
+  ELEVENLABS_VOICE_ID_MAP,
+  ELEVENLABS_VOICE_NAMES,
+  isElevenLabsVoiceName,
+  resolveElevenLabsVoiceId
+} from "./providers/elevenlabs-voices.js";
 
 export {
   ProcessingContext,

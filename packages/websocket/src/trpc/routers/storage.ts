@@ -8,12 +8,13 @@ import { createAssetUrlBuilder } from "@nodetool-ai/storage";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 import { throwApiError } from "../error-formatter.js";
-import { assetKeyOwner } from "@nodetool-ai/storage";
 import {
-  callerOwnsStorageKey,
-  canReadStorageKey
-} from "../../lib/storage-access.js";
-import { resolveExistingAssetKey } from "@nodetool-ai/asset-services/asset-paths";
+  localFileEntry,
+  localPathOfAsset,
+  localPathOfReference,
+  resolveReadableKey,
+  validateStorageKey
+} from "../../lib/local-paths.js";
 import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import {
   eraseFileInput,
@@ -24,6 +25,8 @@ import {
   uneraseFileOutput,
   signUrlInput,
   signUrlOutput,
+  localPathsInput,
+  localPathsOutput,
   storageAllowanceOutput,
   storageFilesOutput,
   type StorageHolder
@@ -42,22 +45,9 @@ import {
   type EraseHost
 } from "@nodetool-ai/project-services/project-erase";
 import { effectiveAccess, loadAccessDocument } from "../../lib/document-access.js";
+import { externalAssetsAvailable } from "../../lib/external-assets.js";
 import { projectFileLists, ProjectFileListsNotFound } from "../../lib/project-file-lists.js";
 import { ApiErrorCode } from "@nodetool-ai/protocol/api-schemas/api-error-code.js";
-
-// ── Key validation (mirrors storage-api.ts) ──────────────────────────────────
-
-function validateStorageKey(key: string): string | null {
-  if (!key) return "Key is required";
-  if (key.startsWith("/")) return "Key must not be absolute path";
-  const parts = key
-    .replace(/\\/g, "/")
-    .split("/")
-    .filter((p) => p && p !== ".");
-  if (parts.some((p) => p === ".."))
-    return "Key must not contain path traversal";
-  return null; // valid
-}
 
 // ── URL builder (lazy, cached per backend kind) ───────────────────────────────
 
@@ -143,60 +133,51 @@ export const storageRouter = router({
       if (validationError) {
         throwApiError(ApiErrorCode.INVALID_INPUT, validationError);
       }
-      if (!(await canReadStorageKey(ctx.userId, input.key))) {
+      const key = await resolveReadableKey(ctx.userId, input.key);
+      if (key === null) {
         throwApiError(ApiErrorCode.NOT_FOUND, "Object not found");
-      }
-      // Prefer the owner-prefixed object; fall back to the flat legacy key
-      // when a deployment hasn't run `nodetool storage migrate-keys` yet.
-      // Also handle the reverse: a flat asset reference (e.g. from an old
-      // `asset://<id>.png` markdown image) is translated to the current
-      // owner-prefixed key when that object exists. A prefixed key that
-      // passed the read check is the caller's own or, for a collaborator,
-      // that of an owner whose shared document shows the asset.
-      const adapter = getAssetAdapter();
-      const owner = assetKeyOwner(input.key);
-      let key = input.key;
-      if (owner !== null) {
-        const resolved = await resolveExistingAssetKey(
-          adapter,
-          owner,
-          input.key.slice(owner.length + 1)
-        );
-        // Falling back drops the owner prefix, and the prefix was the only
-        // thing that vouched for ownership — `<me>/<someone-else's-id>.png`
-        // would otherwise resolve to (and sign) their flat object. Re-check
-        // against the `assets` row, exactly as the REST route does.
-        if (resolved) {
-          const stillOwned =
-            assetKeyOwner(resolved) === owner ||
-            (await callerOwnsStorageKey(owner, resolved));
-          if (!stillOwned) {
-            throwApiError(ApiErrorCode.NOT_FOUND, "Object not found");
-          }
-          key = resolved;
-        }
-      } else {
-        // Flat key (legacy or from `asset://<id>.ext`): prefer the
-        // owner-prefixed object when it exists, otherwise keep the flat key.
-        // This lets `asset://<asset-id>.png` references resolve to
-        // `<user>/<asset-id>.png` on deployments that have migrated.
-        const resolved = await resolveExistingAssetKey(
-          adapter,
-          ctx.userId,
-          input.key
-        );
-        if (resolved) {
-          const stillOwned =
-            assetKeyOwner(resolved) === ctx.userId ||
-            (await callerOwnsStorageKey(ctx.userId, resolved));
-          if (!stillOwned) {
-            throwApiError(ApiErrorCode.NOT_FOUND, "Object not found");
-          }
-          key = resolved;
-        }
       }
       const url = await getUrlBuilder()(key);
       return { url };
+    }),
+
+  /**
+   * The local files behind storage references, for a native client on the
+   * same machine that reads them in place instead of downloading them. Off
+   * wherever external assets are off: production, and any backend that is
+   * not the local file store. A reference the caller cannot read, or that
+   * no file holds, answers a null path.
+   */
+  localPaths: protectedProcedure
+    .input(localPathsInput)
+    .output(localPathsOutput)
+    .query(async ({ ctx, input }) => {
+      if (!externalAssetsAvailable()) {
+        throwApiError(
+          ApiErrorCode.FORBIDDEN,
+          "Local file paths are available only on a local server with file storage"
+        );
+      }
+      const userId = ctx.userId;
+      const [uris, assetIds] = await Promise.all([
+        Promise.all(
+          input.uris.map(async (uri) => ({
+            uri,
+            ...(await localFileEntry(
+              await localPathOfReference(userId, uri).catch(() => null)
+            ))
+          }))
+        ),
+        Promise.all(
+          input.asset_ids.map(async (assetId) => ({
+            asset_id: assetId,
+            ...(await localFileEntry(
+              await localPathOfAsset(userId, assetId).catch(() => null)
+            ))
+          }))
+        )
+      ]);
+      return { uris, asset_ids: assetIds };
     }),
 
   /** The caller's storage use against the allowance (WP2.3). */

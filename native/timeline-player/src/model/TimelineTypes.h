@@ -4,15 +4,21 @@
 // `timelineTrack`, `timelineClip`, `clipTransform` in
 // packages/protocol/src/api-schemas/timeline.ts). Field names match the schema.
 //
-// Each Timeline, Track and Clip keeps its raw JSON object (`raw`). The server
-// replaces whole document arrays on save, so a native save must start from
-// `raw` and write back only the fields this model owns (DESIGN.md D4).
+// Each Timeline, Track and Clip projects a node of the typed document tree
+// (`root`, `node`; native/timeline/docs/typed-document.md). Read the node for
+// any field that this projection does not hold.
+
+#include "model/generated/TimelineSchema.h"
 
 #include <QJsonObject>
 #include <QString>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -25,6 +31,23 @@ namespace scene {
 struct ClipScene;      // src/scene/ClipScene.h: what SceneEval reads beyond the fields below
 struct SequenceScene;
 }  // namespace scene
+
+// The typed document nodes that a runtime row projects
+// (native/timeline/docs/typed-document.md, D11). A row shares its node with
+// the root, so a copy is a reference count increment. A default row holds one
+// shared empty node, so it allocates nothing.
+inline const schema::Box<schema::TimelineTrack>& emptyTrackNode() {
+    static const schema::Box<schema::TimelineTrack> node;
+    return node;
+}
+inline const schema::Box<schema::TimelineClip>& emptyClipNode() {
+    static const schema::Box<schema::TimelineClip> node;
+    return node;
+}
+inline const schema::Document& emptyDocument() {
+    static const schema::Document document;
+    return document;
+}
 
 struct Vec2 {
     double x = 0.0;
@@ -60,6 +83,66 @@ struct ClipTransitionIn {
 enum class TrackType { Video, Audio, Overlay, Subtitle, Midi, Chord };
 enum class MediaType { Image, Video, Audio, Overlay, Text, Shape, Model3d, Group, Adjustment, Midi };
 
+// One UI writer publishes a bounded return ramp. Render readers copy atomics
+// once per block with a sequence check, retaining their preceding copy on contention.
+struct MixerReturn {
+    static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
+    struct Snapshot {
+        std::uint64_t generation=0;
+        bool untilPlan=false;
+        double startMs=std::numeric_limits<double>::quiet_NaN();
+        std::array<double,21> values{};
+        bool active(double time) const noexcept { return untilPlan || (std::isfinite(startMs) && time>=startMs && time<=startMs+200.); }
+        double at(double time) const noexcept {
+            if (untilPlan) { return values[0]; }
+            const double position=std::clamp((time-startMs)/10.,0.,20.);
+            const auto i=static_cast<std::size_t>(position);
+            return i==20 ? values[20] : values[i]+(values[i+1]-values[i])*(position-static_cast<double>(i));
+        }
+    };
+    void publish(const Snapshot& next) noexcept {
+        sequence.fetch_add(1,std::memory_order_acq_rel);
+        untilPlan.store(next.untilPlan,std::memory_order_release);
+        startMs.store(next.startMs,std::memory_order_release);
+        for (std::size_t i=0;i<values.size();++i) { values[i].store(next.values[i],std::memory_order_release); }
+        sequence.fetch_add(1,std::memory_order_release);
+    }
+    void read(Snapshot& next) const noexcept {
+        const auto before=sequence.load(std::memory_order_acquire);
+        if (before&1) { return; }
+        Snapshot copy;
+        copy.untilPlan=untilPlan.load(std::memory_order_acquire);
+        copy.startMs=startMs.load(std::memory_order_acquire);
+        for (std::size_t i=0;i<values.size();++i) { copy.values[i]=values[i].load(std::memory_order_acquire); }
+        // Keep every payload load before the closing sequence check on weakly ordered CPUs.
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (before==sequence.load(std::memory_order_relaxed)) { copy.generation=before; next=copy; }
+    }
+    std::uint64_t generation() const noexcept { return sequence.load(std::memory_order_acquire); }
+private:
+    std::atomic<std::uint64_t> sequence{0};
+    std::atomic<bool> untilPlan{false};
+    std::atomic<double> startMs{std::numeric_limits<double>::quiet_NaN()};
+    std::array<std::atomic<double>,21> values{};
+};
+// UI writes atomics, audio reads them. Shared by immutable mix plans so an old
+// plan can finish after the model releases its reference. NaN releases a target.
+struct MixerOverride {
+    static_assert(std::atomic<double>::is_always_lock_free);
+    std::atomic<double> volumeDb{std::numeric_limits<double>::quiet_NaN()};
+    std::atomic<double> pan{std::numeric_limits<double>::quiet_NaN()};
+    MixerReturn volumeReturn, panReturn;
+};
+class InstrumentParameterLink;  // InstrumentParameterLink.h
+// Immutable parameter address/base, shared atomic handoff owned by the model and plans.
+struct DeviceParameter {
+    std::string deviceId;
+    std::string name;
+    double base = 0;
+    std::shared_ptr<MixerOverride> state;
+    std::shared_ptr<std::atomic<std::uint64_t>> revision;
+    std::uint64_t generation=0;
+};
 struct Track {
     std::string id;
     std::string name;
@@ -73,7 +156,13 @@ struct Track {
     bool solo = false;
     double volumeDb = 0.0;
     double pan = 0.0;
-    QJsonObject raw;
+    // The typed track that this row projects.
+    schema::Box<schema::TimelineTrack> node = emptyTrackNode();
+    // Runtime only. Model and mix plans share the atomic handoff lifetime.
+    std::shared_ptr<MixerOverride> mixerOverride;
+    std::vector<DeviceParameter> deviceParameters;
+    // Runtime only. The model and the plan's instrument share the editor link.
+    std::shared_ptr<InstrumentParameterLink> instrumentLink;
 };
 
 struct TimeRemapKeyframe {
@@ -102,6 +191,9 @@ struct Clip {
     // "plus3dB", "minus3dB"; anything else reads as linear).
     double fadeInMs = 0.0;
     double fadeOutMs = 0.0;
+    // A stored zero disables the automatic fade on that edge.
+    bool hasFadeInMs = false;
+    bool hasFadeOutMs = false;
     std::string fadeInShape;
     std::string fadeOutShape;
     // Source rate: `speedBaked` media plays at 1, else `speedMultiplier`.
@@ -130,10 +222,12 @@ struct Clip {
     // Resolved for this session only; never serialized into the document.
     std::string generatedMattePath;
     // Groups, animations, repeaters, mattes and the other scene fields,
-    // parsed once from `raw` (src/scene/ClipScene.h). Null: none of them.
-    // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
+    // parsed once from `node` (src/scene/ClipScene.h). Null: none of them.
+    // Shared, because each copy of the row (a snapshot, an audio plan, a
+    // worker) reads the same immutable parse, and the last copy frees it.
     std::shared_ptr<const scene::ClipScene> scene;
-    QJsonObject raw;
+    // The typed clip that this row projects.
+    schema::Box<schema::TimelineClip> node = emptyClipNode();
 
     double endMs() const { return startMs + durationMs; }
 };
@@ -146,13 +240,21 @@ struct Timeline {
     int width = 1920;
     int height = 1080;
     double durationMs = 0.0;
+    // Shared by the UI model and audio plans for atomic live master preview.
+    std::shared_ptr<MixerOverride> masterMixerOverride;
+    std::vector<DeviceParameter> masterDeviceParameters;
     double masterVolumeDb = 0.0;  // `master.volumeDb`
     std::vector<Track> tracks;
     std::vector<Clip> clips;
-    // The scene camera (camera2d), parsed from `raw` (src/scene/ClipScene.h).
-    // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
+    // The scene camera (camera2d), parsed from `root` (src/scene/ClipScene.h).
+    // Shared, because each copy of the snapshot (the model, a render worker)
+    // reads the same immutable parse, and the last copy frees it.
     std::shared_ptr<const scene::SequenceScene> scene;
-    QJsonObject raw;  // the whole sequence object, tracks and clips included
+    // The typed root that this snapshot projects. It is shared with the model
+    // and the history and is immutable, so any thread can read it (D8).
+    // Null for a timeline that no document produced.
+    schema::Root root;
+    const schema::Document& document() const { return root ? *root : emptyDocument(); }
     // Names this snapshot's content: TimelineModel gives every new snapshot a
     // new value from nextTimelineRevision(), so a cache keyed by it (the flex
     // layout's) is never stale. 0: a document no model owns, never cached.
@@ -161,9 +263,9 @@ struct Timeline {
     // in the same order. Null: not built; findClip then scans.
     std::shared_ptr<const std::unordered_map<std::string, std::size_t>> clipIndex;
 
-    // Viewer-only qualifier matte selection. Never serialized into raw.
+    // Viewer-only qualifier matte selection. Never serialized.
     std::string matteClipId, matteEffectId;
-    // Local file path when loaded from disk. Never serialized into raw.
+    // Local file path when loaded from disk. Never serialized.
     QString sourcePath;
 
     // Builds `clipIndex` from `clips`. Call it after the ids or their order change.

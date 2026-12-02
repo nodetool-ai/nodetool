@@ -5,9 +5,55 @@ import NodeTool.Timeline
 
 InspectorSelect {
     id: root
-    readonly property var bundledFamilies: ["Inter", "Space Grotesk", "Bebas Neue", "Playfair Display", "Lora", "JetBrains Mono"]
-    readonly property var installedFamilies: Qt.fontFamilies()
+    readonly property list<string> bundledFamilies: ["Inter", "Space Grotesk", "Bebas Neue", "Playfair Display", "Lora", "JetBrains Mono"]
+    property list<string> installedFamilies: []
+    property bool installedLoaded: false
     grow: true
+    onVisibleChanged: {
+        if (visible && !installedLoaded) {
+            installedLoaded = true;
+            installedFamilies = Qt.fontFamilies();
+        }
+    }
+    Component.onCompleted: {
+        if (visible && !installedLoaded) {
+            installedLoaded = true;
+            installedFamilies = Qt.fontFamilies();
+        }
+    }
+    readonly property var baseCatalog: {
+        const listed = [
+            {
+                value: "",
+                label: "Default (Inter)"
+            }
+        ];
+        const known = {};
+        for (let i = 0; i < bundledFamilies.length; ++i) {
+            const name = bundledFamilies[i];
+            listed.push({
+                value: name,
+                label: name + " · portable"
+            });
+            known[name] = true;
+        }
+        if (installedLoaded) {
+            for (let i = 0; i < installedFamilies.length; ++i) {
+                const name = installedFamilies[i];
+                if (!known[name]) {
+                    listed.push({
+                        value: name,
+                        label: name
+                    });
+                    known[name] = true;
+                }
+            }
+        }
+        return {
+            options: listed,
+            known: known
+        };
+    }
     // Observe options so selection updates when the computed model arrives after value.
     currentIndex: options.findIndex(option => option.value === value)
     // A model reset can overwrite currentIndex after its options binding has run.
@@ -15,30 +61,14 @@ InspectorSelect {
         root.currentIndex = Qt.binding(() => root.options.findIndex(option => option.value === root.value));
     })
     options: {
-        const listed = bundledFamilies.map(name => ({
-                    value: name,
-                    label: name + " · portable"
-                }));
-        const known = new Set(bundledFamilies);
-        for (const name of installedFamilies) {
-            if (!known.has(name)) {
-                listed.push({
-                    value: name,
-                    label: name
-                });
-                known.add(name);
-            }
+        if (!value || baseCatalog.known[value]) {
+            return baseCatalog.options;
         }
-        if (value && !known.has(value))
-            listed.push({
+        return baseCatalog.options.concat([
+            {
                 value,
                 label: value + " · not installed"
-            });
-        return [
-            {
-                value: "",
-                label: "Default (Inter)"
             }
-        ].concat(listed);
+        ]);
     }
 }

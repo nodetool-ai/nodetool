@@ -80,10 +80,7 @@ bool vectorContains(const std::optional<schema::Nullable<std::vector<QString>>> 
   return std::find(list->value->cbegin(), list->value->cend(), name) != list->value->cend();
 }
 bool exposedLabeledContains(const schema::GraphNodeUiProperties &ui, const QString &name) {
-  for (const auto &entry : ui.extras.value(QLatin1String("exposed_inputs_labeled")).toArray()) {
-    if (entry.toString() == name) { return true; }
-  }
-  return false;
+  return vectorContains(ui.exposed_inputs_labeled, name);
 }
 bool dynamicInputsContains(const schema::GraphNode &node, const QString &name) {
   const auto &dyn = node.dynamic_inputs();
@@ -1034,8 +1031,8 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
   if (ui.exposed_inputs_hidden.has_value() && ui.exposed_inputs_hidden->value.has_value()) {
     for (const auto &name : *ui.exposed_inputs_hidden->value) { handleOnly.remove(name); }
   }
-  for (const auto &name : ui.extras.value(QLatin1String("exposed_inputs_labeled")).toArray()) {
-    handleOnly.remove(name.toString());
+  if (ui.exposed_inputs_labeled.has_value() && ui.exposed_inputs_labeled->value.has_value()) {
+    for (const auto &name : *ui.exposed_inputs_labeled->value) { handleOnly.remove(name); }
   }
   if (meta.properties.has_value()) {
     for (const auto &port : *meta.properties) {

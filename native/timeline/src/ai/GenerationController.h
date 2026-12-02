@@ -35,7 +35,7 @@ class GenerationController : public nt::assets::TimelineMediaConsumer {
     Q_PROPERTY(QString workflowInputsError READ workflowInputsError NOTIFY workflowInputsChanged)
     Q_PROPERTY(QString workflowCostLabel READ workflowCostLabel NOTIFY workflowInputsChanged)
     Q_PROPERTY(QString workflowCostDetail READ workflowCostDetail NOTIFY workflowInputsChanged)
-    Q_PROPERTY(QVariantList candidates READ candidates NOTIFY changed)
+    Q_PROPERTY(QVariantList candidates READ candidates NOTIFY candidatesChanged)
     Q_PROPERTY(TimelineModel* previewTimeline READ previewTimeline CONSTANT)
     Q_PROPERTY(PlaybackClock* previewClock READ previewClock CONSTANT)
     Q_PROPERTY(QString previewAudioMode READ previewAudioMode WRITE setPreviewAudioMode)
@@ -88,6 +88,7 @@ public:
 signals:
     void clipInserted(QString clipId);
     void changed();
+    void candidatesChanged();
     void timelineChanged();
     void workflowInputsChanged();
 private:
@@ -130,6 +131,7 @@ private:
     int m_reconnectAttempts = 0;
     QJsonObject m_job;
     QJsonArray m_candidates;
+    quint64 m_lastTakesRevision = 0;
     struct CandidatesCache {
         QJsonArray candidates;
         const TimelineModel* timeline = nullptr;

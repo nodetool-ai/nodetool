@@ -28,7 +28,7 @@ interface CategoryFilter {
   task?: Task;
 }
 
-const CATEGORY_FILTERS: Record<string, CategoryFilter> = {
+const CATEGORY_FILTERS = {
   all: {},
   image: { modality: "image" },
   "image-text-to-image": { modality: "image", task: "text_to_image" },
@@ -43,18 +43,27 @@ const CATEGORY_FILTERS: Record<string, CategoryFilter> = {
   tts: { modality: "tts" },
   "video-text-to-video": { modality: "video", task: "text_to_video" },
   "video-image-to-video": { modality: "video", task: "image_to_video" }
-};
+} satisfies Record<string, CategoryFilter>;
 
 const VALID_CATEGORIES = Object.keys(CATEGORY_FILTERS);
 const VALID_SYSTEMS = ["darwin", "linux", "windows"] as const;
 type SupportedSystem = (typeof VALID_SYSTEMS)[number];
+type CategoryName = keyof typeof CATEGORY_FILTERS;
+
+function isCategory(value: string): value is CategoryName {
+  return Object.hasOwn(CATEGORY_FILTERS, value);
+}
+
+function isSupportedSystem(value: string): value is SupportedSystem {
+  return VALID_SYSTEMS.some((system) => system === value);
+}
 
 function filterByCategory(
   rows: RecommendedRow[],
   category: string
 ): RecommendedRow[] {
-  const filter = CATEGORY_FILTERS[category];
-  if (!filter) return rows;
+  if (!isCategory(category)) return rows;
+  const filter: CategoryFilter = CATEGORY_FILTERS[category];
   return rows.filter((m) => {
     if (filter.modality && m.modality !== filter.modality) return false;
     if (filter.task && m.task !== filter.task) return false;
@@ -140,17 +149,14 @@ export function registerRecommendedCommand(models: Command): void {
         checkServers?: boolean;
         json?: boolean;
       }) => {
-        if (!(opts.category in CATEGORY_FILTERS)) {
+        if (!isCategory(opts.category)) {
           console.error(
             `Invalid --category '${opts.category}'. Valid values: ${VALID_CATEGORIES.join(", ")}`
           );
           process.exit(1);
         }
 
-        if (
-          opts.system !== undefined &&
-          !VALID_SYSTEMS.includes(opts.system as SupportedSystem)
-        ) {
+        if (opts.system !== undefined && !isSupportedSystem(opts.system)) {
           console.error(
             `Invalid --system '${opts.system}'. Valid values: ${VALID_SYSTEMS.join(", ")}`
           );
@@ -172,8 +178,8 @@ export function registerRecommendedCommand(models: Command): void {
           }
 
           rows = filterByCategory(rows, opts.category);
-          if (opts.system) {
-            rows = filterBySystem(rows, opts.system as SupportedSystem);
+          if (opts.system && isSupportedSystem(opts.system)) {
+            rows = filterBySystem(rows, opts.system);
           }
           if (limit) rows = rows.slice(0, limit);
 

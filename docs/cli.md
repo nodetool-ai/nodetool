@@ -1797,7 +1797,7 @@ nodetool projects migrate --yes --location /data/NodeTool
 
 Query job status and results. Reads the local database by default.
 
-**Subcommands:** `list`, `get`
+**Subcommands:** `list`, `get`. The default CLI also has `cancel <id>`, which asks the server to cancel a job. Its `list` and `get` always call the server and take no options.
 
 **Options:**
 
@@ -1914,7 +1914,7 @@ nodetool runs tail <run_id> --cursor 42 --json
 
 Manage uploaded files and workflow assets. Reads the local database by default.
 
-**Subcommands:** `list`, `get`
+**Subcommands:** `list`, `get`. The default CLI also has `upload <file>`, `download <id> <file>` (`--force` replaces an existing file) and `delete <id>`. All of them call the server, and its `list` does not exist.
 
 **Options:**
 
@@ -3480,7 +3480,7 @@ install policy.
 | Command | Behavior |
 |---|---|
 | `runtime list [--json]` | Show every runtime package, whether it is installed, and the conda environment path. |
-| `runtime add <ids...> [--reinstall]` | Install npm runtime libraries, `sd-cpp`, `wan2gp`, the conda and uv packages (`python`, `yt-dlp`, `rust`, `manimgx`), and the downloaded applications (`blender`, `chrome`). Dependencies install first. `--reinstall` installs an installed conda, uv or application package again. |
+| `runtime add <ids...> [--reinstall]` | Install npm runtime libraries, `sd-cpp`, `acestep`, `wan2gp`, the conda and uv packages (`python`, `yt-dlp`, `rust`, `manimgx`), and the downloaded applications (`blender`, `chrome`). Dependencies install first. `--reinstall` installs an installed conda, uv or application package again. |
 | `runtime remove <ids...>` | Uninstall the packages. |
 | `runtime path` | Print the npm root runtime libraries install into. |
 | `runtime python-packs list [--json]` | Show the Python node packs in the Python runtime. |

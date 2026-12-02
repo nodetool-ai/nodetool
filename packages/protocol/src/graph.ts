@@ -69,6 +69,7 @@ export interface OutputCorrelation {
   source: string;
   group?: string;
   collapse?: CollapseSpec;
+  [key: string]: unknown;
 }
 
 /**

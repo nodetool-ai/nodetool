@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/provider-anthropic",
-  "version": "0.8.19",
+  "version": "0.8.20",
   "description": "Optional Anthropic text provider and execution feature",
   "type": "module",
   "engines": {

@@ -64,15 +64,16 @@ const Fields kClipPixels = {
     QStringLiteral("caption"), QStringLiteral("compositionId"), QStringLiteral("compositionParams"),
 };
 const Fields kClipAudio = {
-    QStringLiteral("audioEffects"), QStringLiteral("notes"), QStringLiteral("harmony"),
+    QStringLiteral("audioEffects"), QStringLiteral("notes"), QStringLiteral("controllers"), QStringLiteral("harmony"),
+    QStringLiteral("pattern"), QStringLiteral("patternPhaseTicks"), QStringLiteral("patternRowCycles"),
 };
 
 const Fields kTrackSupported = {
     QStringLiteral("id"),      QStringLiteral("name"), QStringLiteral("index"), QStringLiteral("visible"),
     QStringLiteral("locked"),  QStringLiteral("muted"), QStringLiteral("solo"), QStringLiteral("heightPx"),
-    QStringLiteral("volumeDb"), QStringLiteral("pan"),
+    QStringLiteral("volumeDb"), QStringLiteral("pan"), QStringLiteral("automationMode"),
 };
-const Fields kTrackInert = {QStringLiteral("folderId")};
+const Fields kTrackInert = {QStringLiteral("folderId"), QStringLiteral("stepTemplate")};
 const Fields kTrackAudio = {
     QStringLiteral("instrument"), QStringLiteral("chords"), QStringLiteral("automation"),
 };
@@ -131,7 +132,7 @@ void auditClip(const QJsonObject& c, Collector& out) {
         }
         if (key == u"mediaType") {
             const QString t = v.toString();
-            if (t == u"image" || t == u"video" || t == u"audio" || t == u"group") continue;
+            if (t == u"image" || t == u"video" || t == u"audio" || t == u"group" || t == u"model3d") continue;
             out.add(QStringLiteral("mediaType=") + t, t == u"midi" ? "audio" : "pixels");
         } else if (key == u"blendMode") {
             if (v.toString() != u"normal") out.add(QStringLiteral("blendMode=") + v.toString(), "pixels");

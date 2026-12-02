@@ -51,6 +51,52 @@ export const signUrlOutput = z.object({
 export type SignUrlInput = z.infer<typeof signUrlInput>;
 export type SignUrlOutput = z.infer<typeof signUrlOutput>;
 
+// ── storage.localPaths ───────────────────────────────────────────────────────
+// The local files behind storage URLs, for a native client on the same
+// machine that reads or memory-maps a file instead of downloading it over
+// HTTP. Local servers with file storage only.
+
+/** Most references one call resolves. */
+export const LOCAL_PATHS_MAX_REFS = 200;
+
+export const localPathsInput = z
+  .object({
+    /**
+     * Storage references as the server hands them out: an asset's `get_url`,
+     * `thumb_url` or `proxy_url`, a run output's `uri`
+     * (`/api/storage/<key>`, relative or absolute), or `asset://<id>.<ext>`.
+     */
+    uris: z.array(z.string().min(1)).max(LOCAL_PATHS_MAX_REFS).default([]),
+    /** Asset ids of the caller's own assets. */
+    asset_ids: z
+      .array(z.string().min(1))
+      .max(LOCAL_PATHS_MAX_REFS)
+      .default([])
+  })
+  .refine(
+    (input) => input.uris.length + input.asset_ids.length <= LOCAL_PATHS_MAX_REFS,
+    { message: `At most ${LOCAL_PATHS_MAX_REFS} references per call` }
+  );
+
+/** One resolved reference. `path` is null when the caller cannot read it or no file holds it. */
+export const localPathEntry = z.object({
+  path: z.string().nullable(),
+  /** Bytes, or null when `path` is null. */
+  size: z.number().nullable(),
+  /** Modification time in epoch milliseconds, or null when `path` is null. */
+  modified_at: z.number().nullable()
+});
+
+export const localPathsOutput = z.object({
+  /** One entry per input uri, in input order. */
+  uris: z.array(localPathEntry.extend({ uri: z.string() })),
+  /** One entry per input asset id, in input order. */
+  asset_ids: z.array(localPathEntry.extend({ asset_id: z.string() }))
+});
+
+export type LocalPathsInput = z.input<typeof localPathsInput>;
+export type LocalPathsOutput = z.infer<typeof localPathsOutput>;
+
 // ── storage.delete ───────────────────────────────────────────────────────────
 
 export const storageDeleteInput = z.object({

@@ -32,9 +32,8 @@ void ScopesController::setCapture(FrameCapture* capture) {
             if (m_observed) disconnect(m_observed, nullptr, this, nullptr);
             m_observed = m_capture ? m_capture->timeline() : nullptr;
             if (m_observed) {
-                connect(m_observed, &TimelineModel::timelineChanged, this, &ScopesController::documentChanged);
+                connect(m_observed, &TimelineModel::changed, this, &ScopesController::documentChanged);
                 connect(m_observed, &TimelineModel::previewChanged, this, &ScopesController::documentChanged);
-                connect(m_observed, &TimelineModel::clipsChanged, this, &ScopesController::documentChanged);
             }
             documentChanged();
         };

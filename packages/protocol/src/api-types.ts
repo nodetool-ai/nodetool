@@ -13,6 +13,7 @@ import type {
   OutputCorrelation
 } from "./graph.js";
 import type { NodeEffect } from "./platform.js";
+import type { GraphNodeUiProperties } from "./api-schemas/workflows.js";
 import type { ExampleNeeds } from "./example-needs.js";
 
 // ---------------------------------------------------------------------------
@@ -1063,6 +1064,7 @@ export interface DynamicSlotMetadata {
   required?: boolean;
   min?: number;
   max?: number;
+  [key: string]: unknown;
 }
 
 export interface Node {
@@ -1070,7 +1072,7 @@ export interface Node {
   parent_id?: string | null;
   type: string;
   data?: unknown;
-  ui_properties?: unknown;
+  ui_properties?: GraphNodeUiProperties | null;
   dynamic_properties?: Record<string, unknown>;
   dynamic_inputs?: Record<string, DynamicSlotMetadata>;
   dynamic_outputs?: Record<string, PropertyTypeMetadata>;
@@ -1273,6 +1275,7 @@ export const PROVIDER_IDS = {
   RUNCRATE: "runcrate",
   STANDARD_COMPUTE: "standardcompute",
   UBERLLM: "uberllm",
+  MORSE: "morse",
   TOGETHER: "together",
   ALIBABA: "alibaba",
   // ByteDance BytePlus ModelArk: Seed chat, Seedream images, Seedance video.
@@ -1311,12 +1314,15 @@ export const PROVIDER_IDS = {
   // Embeddings / reranking
   VOYAGE: "voyage",
   JINA: "jina",
+  ASSETFEED: "assetfeed",
   // Local / self-hosted
   OLLAMA: "ollama",
   LMSTUDIO: "lmstudio",
   LLAMA_CPP: "llama_cpp",
   NODE_LLAMA_CPP: "node_llama_cpp",
   STABLE_DIFFUSION_CPP: "stable_diffusion_cpp",
+  // acestep.cpp `ace-server`, local or remote, for music mode.
+  ACESTEP: "acestep",
   // A Wan2GP server the user runs, reached over MCP.
   WANGP: "wangp",
   WHISPER_CPP: "whisper_cpp",
@@ -1629,6 +1635,7 @@ export interface HuggingFaceModel {
 }
 
 export interface UnifiedModel {
+  inpaint_modes?: ("replace" | "layer" | "extract")[] | null;
   id: string;
   name: string;
   provider?: Provider | null;

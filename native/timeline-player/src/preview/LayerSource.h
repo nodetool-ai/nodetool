@@ -68,6 +68,7 @@ class RetireQueue;
 // What a source gets for one composited frame, on the render thread.
 struct FrameContext {
     QRhi* rhi = nullptr;
+    QRhiCommandBuffer* cb = nullptr;             // outside any render pass: GPU sources may record an offscreen pass
     QRhiResourceUpdateBatch* updates = nullptr;  // submitted before the first draw
     long long frameNumber = 0;                   // the renderer's frame counter
     RetireQueue* retire = nullptr;               // for resources a frame still uses

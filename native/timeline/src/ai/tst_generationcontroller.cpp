@@ -23,7 +23,7 @@ QString schemaError(const TimelineModel& timeline) {
     validator.setWorkingDirectory(root);
     validator.start("node", {QDir(root).filePath("node_modules/tsx/dist/cli.mjs"), QDir(root).filePath("native/timeline/src/ai/schema-check.ts")});
     if (!validator.waitForStarted()) return validator.errorString();
-    validator.write(QJsonDocument(nt::server::documentForSave(timeline.timeline().raw)).toJson(QJsonDocument::Compact));
+    validator.write(QJsonDocument(nt::server::documentForSave(timeline.root())).toJson(QJsonDocument::Compact));
     validator.closeWriteChannel();
     if (!validator.waitForFinished(30000)) return validator.errorString();
     if (validator.exitStatus() != QProcess::NormalExit || validator.exitCode() != 0)
@@ -182,7 +182,7 @@ private slots:
         QVERIFY(!reviewClip.value("muted").toBool());
         QVERIFY(!reviewClip.contains("parentId"));
         QVERIFY(!reviewClip.contains("opacity"));
-        const auto reviewDocument = controller.previewTimeline()->timeline().raw;
+        const auto reviewDocument = controller.previewTimeline()->documentObject();  // json-boundary: whole-document comparison
         QCOMPARE(reviewDocument.value("tracks").toArray().size(), 1);
         const auto reviewTrack = reviewDocument.value("tracks").toArray().first().toObject();
         QVERIFY(!reviewTrack.value("muted").toBool());
@@ -470,7 +470,7 @@ private slots:
             {"mediaType", "image"}, {"sourceType", "generated"}, {"startMs", 0}, {"durationMs", 4000},
             {"status", "draft"}, {"locked", false}, {"versions", QJsonArray{}}}}};
         imageController.restoreClip("image");
-        QCOMPARE(imageTimeline.timeline().raw.value("tracks").toArray().first().toObject().value("type").toString(), QStringLiteral("video"));
+        QCOMPARE(imageTimeline.root()->tracks.front().get().typeOr(), QStringLiteral("video"));
         const auto imageSchemaError = schemaError(imageTimeline);
         QVERIFY2(imageSchemaError.isEmpty(), qPrintable(imageSchemaError));
 
@@ -594,7 +594,7 @@ private slots:
         QCOMPARE(server.countRequests("GET", "/trpc/workflows.get"), 1);
         QTRY_VERIFY(server.countRequests("POST", "/api/sdk/v1/preflight") >= 2);
         QTRY_VERIFY(!controller.m_workflowInputWorker);
-        auto locked = timeline.timeline().raw;
+        auto locked = timeline.documentObject();  // json-boundary: whole-document comparison
         auto tracks = locked.value("tracks").toArray();
         auto track = tracks.first().toObject(); track.insert("locked", true); tracks.replace(0, track); locked.insert("tracks", tracks);
         const auto lockedTimeline = nt::parseTimelineJson(QJsonDocument(locked).toJson(QJsonDocument::Compact));
@@ -801,7 +801,7 @@ private slots:
         QCOMPARE(target.value("bindingKind").toString(), QString("image-to-video"));
         QCOMPARE(target.value("sourceClipId").toString(), QString("image"));
         QVERIFY(target.value("trackId") != QString("image-track"));
-        QCOMPARE(timeline.timeline().raw.value("tracks").toArray().size(), 2);
+        QCOMPARE(static_cast<int>(timeline.root()->tracks.size()), 2);
         QCOMPARE(messages.first().value("data").toObject().value("source_asset_id").toString(), QString("source"));
         QCOMPARE(timeline.undoStack()->count(), 1);
         timeline.undoStack()->undo(); QCOMPARE(timeline.clipCount(), 1);

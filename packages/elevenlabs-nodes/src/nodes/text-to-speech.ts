@@ -1,6 +1,6 @@
 import { BaseNode, isRecord, prop } from "@nodetool-ai/node-sdk";
 import type { NodeClass } from "@nodetool-ai/node-sdk";
-import { callElevenLabs, VOICE_ID_MAP } from "../elevenlabs-base.js";
+import { callElevenLabs, DEFAULT_VOICE_ID } from "../elevenlabs-base.js";
 
 /** Voice settings the API accepts; each field is sent only when it differs
  * from the API default. */
@@ -47,7 +47,7 @@ export class TextToSpeechNode extends BaseNode {
 
   @prop({
     type: "str",
-    default: VOICE_ID_MAP.Aria,
+    default: DEFAULT_VOICE_ID,
     title: "Voice ID",
     description:
       "ElevenLabs voice ID to use for generation. Connect a Standard Voice node or provide a custom voice ID."
@@ -196,7 +196,7 @@ export class TextToSpeechNode extends BaseNode {
   async process(
     context?: Parameters<BaseNode["process"]>[0]
   ): Promise<TextToSpeechNodeOutputs> {
-    const voiceId = String(this.voice_id ?? VOICE_ID_MAP.Aria);
+    const voiceId = String(this.voice_id ?? DEFAULT_VOICE_ID);
     if (!voiceId) throw new Error("voice_id is required");
 
     const text = String(this.text ?? "");

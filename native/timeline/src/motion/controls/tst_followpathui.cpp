@@ -1,3 +1,4 @@
+#include "TestDocument.h"
 #include "../../../tests/TestAssetCacheRoot.h"
 #include "edit/ClipGestureController.h"
 #include "model/TimelineJson.h"
@@ -24,7 +25,7 @@ class FollowPathUiSetup : public QObject {
         m_testCache.install(*engine);
         auto parsed = nt::parseTimelineJson(
             R"({"name":"Inspector","width":640,"height":360,"fps":30,"durationMs":2000,"tracks":[{"id":"v","name":"Video","type":"video"}],"clips":[{"id":"c","trackId":"v","mediaType":"video","name":"Picture","startMs":0,"durationMs":2000,"animations":[{"id":"a","role":"in","preset":"followPath","durationMs":800,"params":{"unknown":42}}]},{"id":"s","trackId":"v","mediaType":"shape","name":"Box","startMs":0,"durationMs":2000,"shapeStyle":{"kind":"rect"}}]})");
-        m_original = parsed.timeline->raw;
+        m_original = nt::testjson::json(*parsed.timeline);
         m_model.setTimeline(std::move(*parsed.timeline));
         m_clock.setDurationMs(2000);
         m_gestures.setTimeline(&m_model);

@@ -4,21 +4,21 @@
 #include <QJsonDocument>
 
 #include <QFontMetricsF>
-#include <QPainter>
+
 
 #include <algorithm>
 #include <cmath>
 
-RulerCanvas::RulerCanvas(QQuickItem* parent) : QQuickPaintedItem(parent) {
-    setAntialiasing(true);
-    setOpaquePainting(true);
+RulerCanvas::RulerCanvas(QQuickItem* parent) : SceneLayerItem(parent) {
+
     connect(this, &QQuickItem::widthChanged, this, &RulerCanvas::changedValue);
     connect(this, &QQuickItem::heightChanged, this, &RulerCanvas::changedValue);
+    connect(this, &RulerCanvas::laneGridChanged, this, &RulerCanvas::changedValue);
 }
 
 void RulerCanvas::changedValue() {
     emit changed();
-    update();
+    requestPaint();
 }
 
 void RulerCanvas::setMsPerPx(double v) {
@@ -42,7 +42,6 @@ void RulerCanvas::setFps(double v) {
 void RulerCanvas::setBackground(const QColor& c) {
     if (c == m_background) return;
     m_background = c;
-    setFillColor(c);
     changedValue();
 }
 
@@ -70,6 +69,43 @@ void RulerCanvas::setMarkerColor(const QColor& c) {
     changedValue();
 }
 
+void RulerCanvas::setSelectedMarkerIds(const QStringList& ids) {
+    if (ids == m_selectedMarkerIds) return;
+    m_selectedMarkerIds = ids;
+    m_selectedMarkerSet = QSet<QString>(ids.cbegin(), ids.cend());
+    changedValue();
+}
+
+void RulerCanvas::setSelectedBorderColor(const QColor& c) {
+    if (c == m_selectedBorderColor) return;
+    m_selectedBorderColor = c;
+    changedValue();
+}
+
+void RulerCanvas::setSelectedBorderWidth(double v) {
+    if (v == m_selectedBorderWidth) return;
+    m_selectedBorderWidth = v;
+    changedValue();
+}
+
+void RulerCanvas::setFlagWidth(double v) {
+    if (v == m_flagWidth) return;
+    m_flagWidth = v;
+    changedValue();
+}
+
+void RulerCanvas::setFlagHeight(double v) {
+    if (v == m_flagHeight) return;
+    m_flagHeight = v;
+    changedValue();
+}
+
+void RulerCanvas::setFlagY(double v) {
+    if (v == m_flagY) return;
+    m_flagY = v;
+    changedValue();
+}
+
 void RulerCanvas::setRangeInMs(double v) {
     if (v == m_rangeInMs) return;
     m_rangeInMs = v;
@@ -82,76 +118,82 @@ void RulerCanvas::setRangeOutMs(double v) {
     changedValue();
 }
 
-void RulerCanvas::setMarkers(const QVariantList& markers) {
-    if (markers == m_markers) return;
-    m_markers = markers;
-    changedValue();
-}
-
-void RulerCanvas::paint(QPainter* painter) {
+void RulerCanvas::prepare() {
     ++m_paintCount;
-    const double w = width();
-    const double h = height();
-    painter->fillRect(QRectF(0, 0, w, h), m_background);
-    if (w <= 0 || h <= 0 || m_msPerPx <= 0) {
-        m_labelCount = 0;
+    const double w=width(), h=height();
+    rect(QRectF(0,0,w,h),m_background);
+    if (w<=0 || h<=0 || !std::isfinite(m_msPerPx) || m_msPerPx<=0) { m_labelCount=0; emit painted(); return; }
+    if (m_laneGrid) {
+        // A bar line per labeled bar; bars 1, 9, 17 and on are strong.
+        m_labelCount=0;
+        for (const auto& tick:typedTicks()) {
+            if (!tick.major) { continue; }
+            bool numbered=false;
+            const int bar=tick.label.toInt(&numbered);
+            const double x=tick.timeMs/m_msPerPx-m_scrollLeftPx;
+            line({x,0},{x,h},numbered && (bar-1)%8==0?m_strongTick:m_tick);
+        }
         emit painted();
         return;
     }
-    // In/out range: a band at 18 % from the in point (or 0) to the out point
-    // (or the right edge), with a 2 px line at each point that is set.
-    if (m_rangeInMs >= 0 || m_rangeOutMs >= 0) {
-        const double inPx = m_rangeInMs < 0 ? 0 : m_rangeInMs / m_msPerPx - m_scrollLeftPx;
-        const double outPx = m_rangeOutMs < 0 ? w : m_rangeOutMs / m_msPerPx - m_scrollLeftPx;
-        QColor band = m_marker;
-        band.setAlphaF(0.18 * m_marker.alphaF());
-        const double left = std::max(0.0, inPx);
-        painter->fillRect(QRectF(left, 0, std::min(w, outPx) - left, h), band);
-        QPen edge(m_marker);
-        edge.setWidthF(2.0);
-        painter->setPen(edge);
-        for (const double px : {m_rangeInMs < 0 ? -1.0 : inPx, m_rangeOutMs < 0 ? -1.0 : outPx}) {
-            if (px < 0 || px > w) continue;
-            painter->drawLine(QPointF(px, 0), QPointF(px, h));
+    if (m_rangeInMs>=0 || m_rangeOutMs>=0) {
+        const double a=m_rangeInMs<0?0:m_rangeInMs/m_msPerPx-m_scrollLeftPx;
+        const double b=m_rangeOutMs<0?w:m_rangeOutMs/m_msPerPx-m_scrollLeftPx;
+        QColor band=m_marker; band.setAlphaF(.18*m_marker.alphaF());
+        const double left=std::max(0.0,a);
+        rect(QRectF(left,0,std::min(w,b)-left,h),band);
+        for (const double x:{m_rangeInMs<0?-1:a,m_rangeOutMs<0?-1:b}) {
+            if (x>=0 && x<=w) { line({x,0},{x,h},m_marker,2); }
         }
     }
-    painter->setFont(m_font);
     const QFontMetricsF metrics(m_font);
-    QPen tickPen(m_tick);
-    tickPen.setWidthF(1.0);
-    int labels = 0;
-    // The canvas strokes a 1 px line centred on the x, so it covers half a
-    // pixel on each side; the same line here.
-    for (const auto& value : ticks()) {
-        const auto tick = value.toMap();
-        const bool isMajor = tick.value("major").toBool();
-        const double px = tick.value("timeMs").toDouble() / m_msPerPx - m_scrollLeftPx;
-        painter->setPen(tickPen);
-        // As in Premiere: short minor ticks and taller major ticks at the bottom.
-        painter->drawLine(QPointF(px, h), QPointF(px, isMajor ? h * 0.7 : h * 0.84));
-        const auto label = tick.value("label").toString();
-        if (label.isEmpty()) { continue; }
-        painter->setPen(m_text);
-        const double textX = m_rulerMode == u"timecode"
-            ? std::max(0.0, std::min(px + 3.0, w - metrics.horizontalAdvance(label) - 3.0)) : px + 3.0;
-        // The timecode sits in the middle row, under the marker row.
-        painter->drawText(QPointF(textX, h * 0.36 + metrics.ascent()), label);
-        ++labels;
+    m_labelCount=0;
+    for (const auto& tick:typedTicks()) {
+        const double x=tick.timeMs/m_msPerPx-m_scrollLeftPx;
+        line({x,h},{x,h*(tick.major?.7:.84)},m_tick);
+        if (tick.label.isEmpty()) { continue; }
+        const double textX=m_rulerMode==u"timecode"?std::max(0.0,std::min(x+3,w-metrics.horizontalAdvance(tick.label)-3)):x+3;
+        label(tick.label,{textX,h*.36},m_font,m_text); ++m_labelCount;
     }
-    // Markers: the glyph is a QML item in the top row. A range marker draws its
-    // span as a bar in that row, as Premiere's extended marker does.
-    const double markerRowPx = h * 0.34;
-    for (const QVariant& v : m_markers) {
-        const QVariantMap m = v.toMap();
-        const double px = m.value(QStringLiteral("timeMs")).toDouble() / m_msPerPx - m_scrollLeftPx;
-        const double durationPx = m.value(QStringLiteral("durationMs")).toDouble() / m_msPerPx;
-        if (durationPx <= 0 || px > w || px + durationPx < 0) continue;
-        const QString color = m.value(QStringLiteral("color")).toString();
-        QColor span = color.isEmpty() ? m_marker : QColor(color);
-        span.setAlphaF(0.45 * span.alphaF());
-        painter->fillRect(QRectF(px, 1.0, durationPx, markerRowPx - 1.0), span);
+    const double padMs = m_flagWidth * 0.5 * m_msPerPx;
+    m_markerModel.setWindow(m_scrollLeftPx*m_msPerPx-padMs,(m_scrollLeftPx+w)*m_msPerPx+padMs);
+    const auto& markers = m_markerModel.rows();
+    for (const auto& marker:markers) {
+        if (marker.durationMs<=0) { continue; }
+        const double x=marker.timeMs/m_msPerPx-m_scrollLeftPx;
+        QColor span=marker.color.isEmpty()?m_marker:QColor(marker.color); span.setAlphaF(.45*span.alphaF());
+        const double left=std::max(0.0,x),right=std::min(w,x+marker.durationMs/m_msPerPx);
+        rect(QRectF(left,1,right-left,h*.34-1),span);
     }
-    m_labelCount = labels;
+    if (m_flagWidth > 0 && m_flagHeight > 0) {
+        const double fw = m_flagWidth;
+        const double halfW = fw * 0.5;
+        const double fy = m_flagY;
+        const double shoulderY = fy + m_flagHeight * 0.65;
+        const double tipY = fy + m_flagHeight;
+        for (const auto& marker : markers) {
+            const double cx = marker.timeMs / m_msPerPx - m_scrollLeftPx;
+            if (cx + halfW < 0.0 || cx - halfW > w) { continue; }
+            const double left = cx - halfW;
+            const double right = cx + halfW;
+            const QPointF p0(left, fy);
+            const QPointF p1(right, fy);
+            const QPointF p2(right, shoulderY);
+            const QPointF p3(cx, tipY);
+            const QPointF p4(left, shoulderY);
+            const QColor fill = marker.color.isEmpty() ? m_marker : QColor(marker.color);
+            triangle(p0, p1, p2, fill);
+            triangle(p0, p2, p3, fill);
+            triangle(p0, p3, p4, fill);
+            if (m_selectedBorderWidth > 0 && m_selectedMarkerSet.contains(marker.id)) {
+                line(p0, p1, m_selectedBorderColor, m_selectedBorderWidth);
+                line(p1, p2, m_selectedBorderColor, m_selectedBorderWidth);
+                line(p2, p3, m_selectedBorderColor, m_selectedBorderWidth);
+                line(p3, p4, m_selectedBorderColor, m_selectedBorderWidth);
+                line(p4, p0, m_selectedBorderColor, m_selectedBorderWidth);
+            }
+        }
+    }
     emit painted();
 }
 
@@ -159,22 +201,30 @@ void RulerCanvas::setTimeline(TimelineModel* timeline) {
     if (timeline == m_timeline) { return; }
     if (m_timeline) { disconnect(m_timeline, nullptr, this, nullptr); }
     m_timeline = timeline;
+    m_markerModel.setTimeline(timeline);
     if (m_timeline) {
         m_tempoKey = tempoKey();
-        m_dropFrameKey = m_timeline->timeline().raw.value("dropFrame").toBool();
-        connect(m_timeline, &TimelineModel::timelineChanged, this, &RulerCanvas::timelineEdited);
+        m_dropFrameKey = m_timeline->timeline().document().dropFrameOr();
+        connect(m_timeline, &TimelineModel::changed, this, [self=QPointer<RulerCanvas>(this)](const ChangeSet& changes) {
+            if (self && (changes.fullReplacement || changes.documentFields.contains("tempo"))) { self->timelineEdited(); }
+        });
+        connect(m_timeline, &TimelineModel::dropFrameChanged, this, &RulerCanvas::timelineEdited);
+        connect(m_timeline, &TimelineModel::markersChanged, this, &RulerCanvas::changedValue);
         connect(m_timeline, &QObject::destroyed, this, &RulerCanvas::changedValue);
     }
     changedValue();
 }
 
 QJsonValue RulerCanvas::tempoKey() const {
-    return m_timeline ? QJsonValue(m_timeline->timeline().raw.value("tempo")) : QJsonValue();
+    if (!m_timeline) { return QJsonValue(); }
+    const auto& document = m_timeline->timeline().document();
+    // json-boundary: the key is the encoded tempo, compared as a whole
+    return document.tempo() ? QJsonValue(document.tempo()->get().toJson()) : QJsonValue(document.extras.value(u"tempo"));
 }
 
 void RulerCanvas::timelineEdited() {
     const QJsonValue tempo = tempoKey();
-    const bool dropFrame = m_timeline && m_timeline->timeline().raw.value("dropFrame").toBool();
+    const bool dropFrame = m_timeline && m_timeline->timeline().document().dropFrameOr();
     if (tempo == m_tempoKey && dropFrame == m_dropFrameKey) { return; }
     m_tempoKey = tempo;
     m_dropFrameKey = dropFrame;
@@ -193,18 +243,26 @@ void RulerCanvas::setGridDivision(const QString& division) {
     changedValue();
 }
 
-QVariantList RulerCanvas::ticks() const {
-    QVariantList result;
-    if (width() <= 0 || m_msPerPx <= 0) { return result; }
+std::vector<nt::wiring::RulerTick> RulerCanvas::typedTicks() const {
+    std::vector<nt::wiring::RulerTick> result;
+    if (width() <= 0 || !std::isfinite(m_msPerPx) || m_msPerPx <= 0 || !std::isfinite(m_scrollLeftPx)) { return result; }
     nt::wiring::RulerRequest request;
     request.msPerPx = m_msPerPx;
     request.fromMs = m_scrollLeftPx * m_msPerPx;
     request.toMs = request.fromMs + width() * m_msPerPx;
     request.fps = m_fps;
     request.gridDivision = m_gridDivision;
-    if (m_timeline) { request.document = m_timeline->timeline().raw; }
+    if (m_timeline) { request.root = m_timeline->root(); }
     for (const auto& tick : nt::wiring::rulerTicks(m_rulerMode, request)) {
         if (!std::isfinite(tick.timeMs) || tick.timeMs < request.fromMs || tick.timeMs > request.toMs) { continue; }
+        result.push_back(tick);
+    }
+    return result;
+}
+
+QVariantList RulerCanvas::ticks() const {
+    QVariantList result;
+    for (const auto& tick : typedTicks()) {
         result.append(QVariantMap{{"timeMs", tick.timeMs}, {"major", tick.major}, {"label", tick.label}});
     }
     return result;

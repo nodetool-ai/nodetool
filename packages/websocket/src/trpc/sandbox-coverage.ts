@@ -1355,6 +1355,12 @@ export const SANDBOX_API_COVERAGE: Readonly<
   "storage.unerase": {
     gap: "Taking a file off the erased list is available in the app; the agent has no capability for it."
   },
+  "storage.localPaths": {
+    withheld:
+      "An absolute host path is for a native client on the same machine " +
+      "that reads the file in place. A run reads stored bytes through " +
+      "read_asset and its workspace, never by host path."
+  },
   "storage.signUrl": {
     withheld:
       "A signed URL grants whoever holds it direct object access, " +
@@ -1561,6 +1567,14 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "can build their own timeline with assemble_script_timeline and edit_timeline."
   },
   "timeline.list": { capability: "list_timelines" },
+  "timeline.stepPatternFolders.delete": {
+    elsewhere:
+      "edit_timeline runs delete_step_pattern_folder on the server step pattern library."
+  },
+  "timeline.stepPatternFolders.rename": {
+    elsewhere:
+      "edit_timeline runs rename_step_pattern_folder on the server step pattern library."
+  },
   "timeline.update": { capability: "edit_timeline" },
   "timeline.versions.create": { capability: "create_timeline_version" },
   "timeline.versions.delete": { capability: "delete_timeline_version" },

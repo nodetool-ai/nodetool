@@ -3,7 +3,7 @@
 // "@nodetool-ai/sandbox-nodetool/flow" — see ../guest-core.ts.
 
 import { callNode } from "../guest-core.js";
-import type { VideoRef } from "../../types.js";
+import type { AudioRef, VideoRef } from "../../types.js";
 
 // Render Timeline — nodetool.timeline.RenderTimeline
 export type RenderTimelineInputs = {
@@ -11,8 +11,8 @@ export type RenderTimelineInputs = {
   timeline?: unknown;
   /** Mix audio-track clips into the rendered video. */
   include_audio?: boolean;
-  /** Output container. mp4 is H.264. webm is VP9, mov is ProRes, and png_sequence is a zip of PNGs with a manifest.json — those three carry alpha. */
-  format?: "mp4" | "webm" | "mov" | "png_sequence";
+  /** Output container. mp4 is H.264, webm is VP9, mov is ProRes, png_sequence is a zip of PNGs with a manifest.json (those three carry alpha), and wav writes uncompressed PCM audio. */
+  format?: "mp4" | "webm" | "mov" | "png_sequence" | "wav";
   /** Composite over a transparent ground and keep the alpha channel. Needs a format that carries alpha: webm, mov, png_sequence. */
   alpha?: boolean;
   /** Override the container's default video encoder (mp4 only — webm pins VP9 and mov pins ProRes, the codecs that carry their alpha). Empty uses the default. */
@@ -25,11 +25,16 @@ export type RenderTimelineInputs = {
   bitrate?: number;
   /** Render at this fraction of the sequence size. 0.5 is a quarter of the pixels and roughly a quarter of the time — a draft to look at before spending on the full render. 1 is full size. */
   preview_scale?: number;
+  /** Output audio sample rate in Hz. wav accepts 44100, 48000, 88200, 96000, or 192000; mp4 and mov accept 44100, 48000, 88200, or 96000; webm accepts 48000 only; ignored for png_sequence. */
+  audio_sample_rate?: number;
+  /** PCM bit depth for WAV exports: 16, 24, or 32 (32-bit IEEE 754 float). Ignored for video and PNG sequence formats. */
+  audio_bit_depth?: number;
 };
 
 export interface RenderTimelineOutputs {
   output: VideoRef;
   frames: any;
+  audio: AudioRef;
 }
 
 /**

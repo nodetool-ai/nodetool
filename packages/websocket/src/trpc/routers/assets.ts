@@ -34,7 +34,8 @@ import {
 import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import {
   directoryFolderResponse,
-  toAssetResponse
+  toAssetResponse,
+  type AssetResponseOptions
 } from "../../lib/asset-response.js";
 import { probeAssetDurationSeconds } from "@nodetool-ai/asset-services/asset-duration";
 import {
@@ -583,12 +584,22 @@ function rethrowDirectoryError(error: unknown): never {
   rethrowFolderError(error);
 }
 
+/**
+ * The response options for a read: `local_path` only when the client asked
+ * for it and this server keeps asset files on local disk, the same rule as
+ * `storage.localPaths`.
+ */
+function readResponseOptions(ctx: { localPaths?: boolean }): AssetResponseOptions {
+  return { localPath: ctx.localPaths === true && externalAssetsAvailable() };
+}
+
 /** The assets and subfolders of one directory, as `list` answers. */
 async function listDirectoryResponses(
   userId: string,
   index: ProjectDirectoryIndex,
   path: string,
-  limit: number
+  limit: number,
+  options: AssetResponseOptions
 ): Promise<AssetResponse[]> {
   const contents = await listProjectDirectory(index, path);
   const assets = [...contents.assets]
@@ -598,7 +609,7 @@ async function listDirectoryResponses(
     ...contents.directories.map((dir) =>
       directoryFolderResponse(userId, index.projectId, dir)
     ),
-    ...(await Promise.all(assets.map((a) => toAssetResponse(a))))
+    ...(await Promise.all(assets.map((a) => toAssetResponse(a, options))))
   ];
 }
 
@@ -989,7 +1000,8 @@ export const assetsRouter = router({
             ctx.userId,
             index,
             path,
-            input.page_size
+            input.page_size,
+            readResponseOptions(ctx)
           ),
           next: null
         };
@@ -1026,7 +1038,9 @@ export const assetsRouter = router({
         paginateOptions
       );
       return {
-        assets: await Promise.all(assets.map((a) => toAssetResponse(a))),
+        assets: await Promise.all(
+          assets.map((a) => toAssetResponse(a, readResponseOptions(ctx)))
+        ),
         next: cursor || null
       };
     }),
@@ -1084,7 +1098,7 @@ export const assetsRouter = router({
       ) {
         throwApiError(ApiErrorCode.NOT_FOUND, "Asset not found");
       }
-      return toAssetResponse(asset);
+      return toAssetResponse(asset, readResponseOptions(ctx));
     }),
 
   /**
@@ -1639,7 +1653,9 @@ export const assetsRouter = router({
             ...tree.directories.map((dir) =>
               directoryFolderResponse(ctx.userId, projectId, dir)
             ),
-            ...(await Promise.all(tree.assets.map((a) => toAssetResponse(a))))
+            ...(await Promise.all(
+              tree.assets.map((a) => toAssetResponse(a, readResponseOptions(ctx)))
+            ))
           ]
         };
       }
@@ -1649,7 +1665,9 @@ export const assetsRouter = router({
         input.project_id
       );
       return {
-        assets: await Promise.all(assets.map((a) => toAssetResponse(a)))
+        assets: await Promise.all(
+          assets.map((a) => toAssetResponse(a, readResponseOptions(ctx)))
+        )
       };
     }),
 

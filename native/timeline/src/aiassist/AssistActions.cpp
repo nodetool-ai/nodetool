@@ -1,4 +1,4 @@
-#include "aiassist/AssistDocument.h"
+#include "aiassist/StoryEdits.h"
 #include "app/MenuRegistry.h"
 #include "edit/ClipGestureController.h"
 #include "model/TimelineModel.h"
@@ -8,8 +8,7 @@ namespace {
 bool hasFillers(const QVariantMap& context) {
     auto* gestures = qobject_cast<ClipGestureController*>(context.value("gestures").value<QObject*>());
     if (!gestures || !gestures->timeline()) { return false; }
-    const auto& raw = gestures->timeline()->timeline().raw;
-    return nt::aiassist::removeFillers(raw, {}) != raw;
+    return static_cast<bool>(nt::aiassist::typed::removeFillers(gestures->timeline()->root(), {}).root);
 }
 const bool registered = [] {
     const QString noFillers = QStringLiteral("No filler words in the captions.");

@@ -24,6 +24,7 @@ export type FakeClientSessionOptions = Partial<
     | "userId"
     | "appSession"
     | "mode"
+    | "localPaths"
     | "resolveExecutor"
     | "resolveProvider"
     | "resolveNodeType"
@@ -62,6 +63,7 @@ export class FakeClientSession implements ClientSession {
 
   readonly appSession: AppSessionScope | null;
   readonly mode: WebSocketMode;
+  readonly localPaths: boolean;
   readonly resolveExecutor: ResolveExecutor;
   readonly resolveProvider?: ResolveProvider;
   readonly resolveNodeType?: ResolveNodeType;
@@ -75,6 +77,7 @@ export class FakeClientSession implements ClientSession {
     this.userId = options.userId ?? "1";
     this.appSession = options.appSession ?? null;
     this.mode = options.mode ?? "binary";
+    this.localPaths = options.localPaths ?? false;
     this.resolveExecutor =
       options.resolveExecutor ??
       ((node) => {

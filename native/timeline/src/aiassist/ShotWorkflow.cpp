@@ -50,9 +50,9 @@ struct AcceptanceGuard {
     ~AcceptanceGuard() { QObject::disconnect(changed); QObject::disconnect(destroyed); }
 };
 const bool registered = [] {
-    nt::app::registerEdit("shot.link", nt::aiassist::linkShot);
-    nt::app::registerEdit("shot.insertDerived", nt::aiassist::insertDerivedClip);
-    nt::app::registerEdit("shot.accept", nt::aiassist::syncStoryboardShot);
+    nt::app::registerEdit("shot.link", nt::aiassist::typed::linkShot);
+    nt::app::registerEdit("shot.insertDerived", nt::aiassist::typed::insertDerivedClip);
+    nt::app::registerEdit("shot.accept", nt::aiassist::typed::syncStoryboardShot);
     return true;
 }();
 }
@@ -284,23 +284,28 @@ void ShotWorkflow::persist(const QJsonObject& board, const QJsonObject& localEdi
     std::shared_ptr<AcceptanceGuard> acceptance;
     if (localEdit.value("edit").toString() == "shot.accept") {
         const auto payload = localEdit.value("payload").toObject();
-        expectedAcceptance = acceptanceSnapshot(m_timeline->timeline().raw, payload);
+        expectedAcceptance = acceptanceSnapshot(m_timeline->documentObject() /* json-boundary: acceptanceSnapshot takes JSON */, payload);
         acceptance = std::make_shared<AcceptanceGuard>();
         const std::weak_ptr<AcceptanceGuard> weak = acceptance;
         const QPointer<TimelineModel> model = m_timeline;
-        acceptance->changed = connect(model, &TimelineModel::timelineChanged, this, [weak, model, payload, expectedAcceptance] {
-            if (const auto state = weak.lock(); state && (!model || acceptanceSnapshot(model->timeline().raw, payload) != expectedAcceptance)) {
+        acceptance->changed = connect(model, &TimelineModel::changed, this, [weak, model, payload, expectedAcceptance] {
+            if (const auto state = weak.lock(); state && (!model || acceptanceSnapshot(model->documentObject() /* json-boundary: acceptanceSnapshot takes JSON */, payload) != expectedAcceptance)) {
                 state->current.store(false);
             }
         });
         acceptance->destroyed = connect(model, &QObject::destroyed, this, [weak] {
             if (const auto state = weak.lock()) { state->current.store(false); }
         });
-        const auto after = nt::aiassist::syncStoryboardShot(m_timeline->timeline().raw, localEdit.value("payload").toObject());
+        const auto& root = m_timeline->root();
+        const auto after = nt::aiassist::typed::syncStoryboardShot(root, localEdit.value("payload").toObject()).root;
         const auto assetId = localEdit.value("payload").toObject().value("assetId");
-        QHash<QString, QJsonObject> before;
-        for (const auto& value : m_timeline->clipsJson()) { before.insert(value.toObject().value("id").toString(), value.toObject()); }
-        for (const auto& value : after.value("clips").toArray()) { const auto raw = value.toObject(); if (raw.value("currentAssetId") == assetId && raw != before.value(raw.value("id").toString())) { mediaClips.append(raw); } }
+        // A clip the edit changed has a new box. Its JSON goes to the media resolver.
+        QHash<QString, const nt::schema::TimelineClip*> before;
+        for (const auto& clip : root->clips) { before.insert(clip->idOr(), &clip.get()); }
+        for (const auto& clip : after ? after->clips : root->clips) {
+            if (before.value(clip->idOr()) == &clip.get() || clip->currentAssetIdOr() != assetId.toString()) { continue; }
+            mediaClips.append(clip->toJson());  // json-boundary: the media resolver takes clip JSON
+        }
     }
     const auto target = *m_target; const auto call = m_call; const auto candidate = m_candidate; const auto shotId = m_shotId; const auto kind = m_kind; const auto generation = m_generation; const auto epoch = m_epoch; const auto model = m_timeline; const QPointer<ShotWorkflow> guard(this);
     m_state = "saving"; emit changed();
@@ -344,7 +349,7 @@ void ShotWorkflow::persist(const QJsonObject& board, const QJsonObject& localEdi
             if (!guard || epoch != guard->m_epoch || !model || guard->m_timeline != model || generation != model->documentGeneration()) { return; }
             if (!response.ok()) { guard->fail(response.describe()); return; }
             guard->m_board = response.data.toObject();
-            if (acceptance && (!acceptance->current.load() || acceptanceSnapshot(model->timeline().raw, localEdit.value("payload").toObject()) != expectedAcceptance)) {
+            if (acceptance && (!acceptance->current.load() || acceptanceSnapshot(model->documentObject() /* json-boundary: acceptanceSnapshot takes JSON */, localEdit.value("payload").toObject()) != expectedAcceptance)) {
                 guard->fail("The linked shot clips changed while saving. Your timeline edits were kept. Reload the storyboard before selecting a take again.");
                 return;
             }
@@ -408,16 +413,17 @@ void ShotWorkflow::cancel() {
 void ShotWorkflow::derive(const QJsonObject& board, const QString& clipId, int frameCount, const QString& action) {
     if (busy() || !m_timeline) { return; }
     if (!m_call || !m_target) { m_target = nt::server::serverSaveTarget(); } if (!m_target) { fail("Open a server timeline to derive a shot."); return; }
-    QStringList ids; for (const auto& value : m_timeline->clipsJson()) { ids.append(value.toObject().value("id").toString()); }
+    QStringList ids; for (const auto& box : m_timeline->timeline().document().clips) { ids.append(box.get().idOr()); }
     const auto resolved = nt::aiassist::resolveId(clipId, ids); if (!resolved) { fail("The source clip is missing or ambiguous."); return; }
     const auto snapshot = m_timeline->snapshot();
     const auto found = std::find_if(snapshot->clips.begin(), snapshot->clips.end(), [&resolved](const auto& clip) { return clip.id == resolved->toStdString(); });
     const auto* typed = found == snapshot->clips.end() ? nullptr : &*found;
-    if (!typed || typed->mediaType != nt::MediaType::Video || typed->mediaPath.empty() || typed->raw.value("currentAssetId").toString().isEmpty() || typed->raw.value("storyboardBoardId") != board.value("id")) {
+    if (!typed || typed->mediaType != nt::MediaType::Video || typed->mediaPath.empty() || typed->node.get().currentAssetIdOr().isEmpty() || QJsonValue(typed->node.get().storyboardBoardIdOr()) != board.value("id")) {
         fail("Choose a storyboard video clip whose footage is loaded."); return;
     }
-    const auto source = typed->raw;
-    if (!nt::aiassist::shotClipEditable(m_timeline->timeline().raw, *resolved)) { fail("Unlock the source clip and its linked tracks before deriving a shot."); return; }
+    const QJsonObject source = m_timeline->clipObject(*typed);  // json-boundary: deriveShot and shot.insertDerived take the JSON clip
+    const QString sourceId = typed->node.get().idOr();
+    if (!nt::aiassist::shotClipEditable(m_timeline->documentObject() /* json-boundary: shotClipEditable takes a JSON document */, *resolved)) { fail("Unlock the source clip and its linked tracks before deriving a shot."); return; }
     const auto sourcePath = QString::fromStdString(typed->mediaPath);
     const int count = std::clamp(frameCount, 1, 8); QJsonArray times;
     for (int i = 0; i < count; ++i) {
@@ -429,7 +435,7 @@ void ShotWorkflow::derive(const QJsonObject& board, const QString& clipId, int f
     if (nt::aiassist::deriveShot(board, source, {}, action, newShotId) == board) { fail("The source shot is not on this storyboard."); return; }
     ++m_epoch; m_generation = m_timeline->documentGeneration(); m_state = "deriving"; m_error.clear();
     const auto epoch = m_epoch; const auto generation = m_generation; const auto model = m_timeline; const auto target = *m_target; const QPointer<ShotWorkflow> guard(this);
-    auto* worker = QThread::create([guard, epoch, generation, model, target, board, source, sourcePath, times, action, newShotId] {
+    auto* worker = QThread::create([guard, epoch, generation, model, target, board, source, sourceId, sourcePath, times, action, newShotId] {
         nt::server::QueryResult response; QJsonObject updated; QString error; QJsonArray references;
         nt::server::ServerClient server(target.server, target.token); server.setExpectedInstance(target.expectedInstance);
         QTemporaryDir folder;
@@ -456,12 +462,12 @@ void ShotWorkflow::derive(const QJsonObject& board, const QString& clipId, int f
             if (!response.ok()) { error = response.describe(); }
         }
         if (!guard) { return; }
-        QMetaObject::invokeMethod(guard, [guard, epoch, generation, model, source, newShotId, response, error] {
+        QMetaObject::invokeMethod(guard, [guard, epoch, generation, model, source, sourceId, newShotId, response, error] {
             if (!guard || guard->m_epoch != epoch || !model || guard->m_timeline != model || model->documentGeneration() != generation) { return; }
             if (!error.isEmpty()) { guard->fail(error); return; }
             guard->m_board = response.data.toObject();
             QJsonObject current;
-            for (const auto& value : model->clipsJson()) { if (value.toObject().value("id") == source.value("id")) { current = value.toObject(); break; } }
+            if (const auto* found = model->timeline().findClip(sourceId.toStdString())) { current = model->clipObject(*found); }  // json-boundary: compared with the JSON source clip
             if (current != source) { guard->m_state = "completed"; guard->m_error = "The source clip changed. The derived shot is saved on the storyboard."; }
             else {
                 QJsonObject shot;
