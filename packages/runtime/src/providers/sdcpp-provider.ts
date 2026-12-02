@@ -66,11 +66,12 @@ export class StableDiffusionCppProvider extends BaseProvider {
 
   constructor(secrets: { SD_CPP_SERVER_PATH?: string; MODEL_FOLDERS?: string } = {}) {
     super(SD_CPP_PROVIDER_ID);
+    const env = typeof process !== "undefined" ? process.env : {};
     this.serverPath =
       secrets.SD_CPP_SERVER_PATH?.trim() ||
-      process.env.SD_CPP_SERVER_PATH?.trim() ||
+      env.SD_CPP_SERVER_PATH?.trim() ||
       undefined;
-    this.modelFolders = secrets.MODEL_FOLDERS || process.env.MODEL_FOLDERS || undefined;
+    this.modelFolders = secrets.MODEL_FOLDERS || env.MODEL_FOLDERS || undefined;
   }
 
   protected override declaredCapabilities(): readonly ProviderCapability[] {

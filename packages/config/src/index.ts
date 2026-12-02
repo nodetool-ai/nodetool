@@ -173,6 +173,7 @@ export {
 
 export {
   resolvePackageAssetPath,
+  registerPackageAssetJson,
   loadPackageAssetJson,
   loadPackageAssetBytes,
   getPackageAssetResolutions,

@@ -678,7 +678,13 @@ export class Wan2GPClient {
           chunks.push(value);
         }
       }
-      return new Uint8Array(Buffer.concat(chunks, size));
+      const merged = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      return merged;
     });
   }
 
@@ -823,7 +829,8 @@ export function wan2gpAudioFilename(data: Uint8Array): string {
   if (startsWith(data, "RIFF") && startsWith(data, "WAVE", 8)) return "audio.wav";
   if (startsWith(data, "fLaC")) return "audio.flac";
   if (startsWith(data, "OggS")) {
-    const head = Buffer.from(data.subarray(0, 64)).toString("latin1");
+    const slice = data.subarray(0, 64);
+    const head = String.fromCharCode(...slice);
     return head.includes("OpusHead") ? "audio.opus" : "audio.ogg";
   }
   if (startsWith(data, "ftyp", 4)) return "audio.m4a";

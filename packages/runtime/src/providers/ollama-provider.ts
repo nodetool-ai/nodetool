@@ -181,19 +181,20 @@ export class OllamaProvider extends BaseProvider {
     options: OllamaProviderOptions = {}
   ) {
     super("ollama");
-    const apiUrl = secrets.OLLAMA_API_URL || process.env.OLLAMA_API_URL;
+    const env = typeof process !== "undefined" ? process.env : {};
+    const apiUrl = secrets.OLLAMA_API_URL || env.OLLAMA_API_URL;
     if (!apiUrl || !apiUrl.trim()) {
       throw new Error("OLLAMA_API_URL is required");
     }
     this.apiUrl = trimTrailingSlashes(apiUrl);
     const keepAlive = (
-      secrets.OLLAMA_KEEP_ALIVE || process.env.OLLAMA_KEEP_ALIVE
+      secrets.OLLAMA_KEEP_ALIVE || env.OLLAMA_KEEP_ALIVE
     )?.trim();
     this.keepAlive = keepAlive && keepAlive.length > 0 ? keepAlive : "10m";
     this.contextLength = positiveInt(
-      secrets.OLLAMA_CONTEXT_LENGTH || process.env.OLLAMA_CONTEXT_LENGTH
+      secrets.OLLAMA_CONTEXT_LENGTH || env.OLLAMA_CONTEXT_LENGTH
     );
-    this.think = thinkSetting(secrets.OLLAMA_THINK || process.env.OLLAMA_THINK);
+    this.think = thinkSetting(secrets.OLLAMA_THINK || env.OLLAMA_THINK);
     this._fetch = options.fetchFn ?? globalThis.fetch.bind(globalThis);
   }
 

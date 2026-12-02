@@ -314,16 +314,32 @@ export async function buildAllBundles() {
   }
 
   // 8. Build standalone bundles for ALL 74 providers (zero JS polyfills).
+  const embeddedManifests = {
+    higgsfield: {
+      pkg: "@nodetool-ai/higgsfield-nodes",
+      path: "higgsfield-manifest.json",
+      file: "../../packages/higgsfield-nodes/src/higgsfield-manifest.json"
+    }
+  };
   sizes.allProviders = {};
   const bundleErrors = [];
   for (const p of ALL_PROVIDERS) {
     const blocked = new Set();
     const outfile = join(providersDistDir, `${p.id}.mjs`);
+    const manifestCfg = embeddedManifests[p.id];
+    const manifestSetup = manifestCfg
+      ? `
+            import { registerPackageAssetJson } from "@nodetool-ai/config";
+            import embeddedManifest from ${JSON.stringify(manifestCfg.file)};
+            registerPackageAssetJson({ pkg: ${JSON.stringify(manifestCfg.pkg)}, path: ${JSON.stringify(manifestCfg.path)} }, embeddedManifest);
+        `
+      : "";
     try {
       await build({
         ...commonOptions,
         stdin: {
           contents: `
+            ${manifestSetup}
             import { ${p.exportName} } from ${JSON.stringify(p.importPath)};
             import { runProviderCase } from "./guest/run-provider-case.mjs";
             const args = JSON.parse(globalThis.__exp.argsJson);

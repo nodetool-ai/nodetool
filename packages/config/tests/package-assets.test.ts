@@ -15,6 +15,7 @@ import { pathToFileURL } from "node:url";
 import {
   loadPackageAssetJson,
   loadPackageAssetBytes,
+  registerPackageAssetJson,
   resolvePackageAssetPath,
   getPackageAssetResolutions
 } from "../src/package-assets.js";
@@ -137,6 +138,18 @@ describe("loadPackageAssetJson", () => {
       registry
     );
     expect(data).toEqual([{ endpointId: "a/b" }]);
+  });
+
+  it("returns registered embedded JSON assets without touching the filesystem", () => {
+    const ref = { pkg: "@nodetool-ai/fake", path: "embedded-manifest.json" };
+    const registry = [ref];
+    const payload = [{ modelId: "fake/model-1" }];
+    registerPackageAssetJson(ref, payload, registry);
+    expect(loadPackageAssetJson(ref, "file:///nonexistent/bundle.mjs", registry)).toEqual(payload);
+    expect(
+      getPackageAssetResolutions().find((r) => r.path === "embedded-manifest.json")?.via
+    ).toBe("embedded");
+    expect(() => registerPackageAssetJson(ref, payload, [])).toThrow("not registered");
   });
 });
 

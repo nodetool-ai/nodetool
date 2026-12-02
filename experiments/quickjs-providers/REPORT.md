@@ -6,7 +6,7 @@ Decides option O1 in [docs/plans/native-apps/full-plan.md](../../docs/plans/nati
 
 - **Engine**: Native C++ host ([host/](host/)) embedding QuickJS-ng v0.18.0 (commit `d7215b0ad3fc2c562e8317fd9bca058fd4863804`, the same pin as `native/graph-runner/CMakeLists.txt`) and `libcurl` (`curl_multi` on one dedicated network thread).
 - **Host surface**: Only `fetch` reaches the network, backed directly in C++ by `FetchClient` (`open`, streaming chunks, `cancel`). All required Web globals (`TextEncoder`, `TextDecoder`, `URL`, `URLSearchParams`, `AbortController`, `AbortSignal`, `ReadableStream`, `WritableStream`, `TransformStream`, `pipeTo`, `pipeThrough`, `Headers`, `Request`, `Response`, `Blob`, `File`, `FormData` with multipart/form-data serialization, `crypto`, `console`, timers) are native C++ QuickJS classes with `gc_mark` and RAII finalizers. Dynamic module loading from disk is disabled. Every Node builtin and native addon (`node:*`, `node-av`, `mediabunny`, `@mediabunny/server`, `sharp`, `undici`, `ws`, `@napi-rs/canvas`, `node-llama-cpp`, `@fugood/whisper.node`, `onnxruntime-node`, `@huggingface/transformers`, `@nodetool-ai/browser`) is replaced at bundle time with a throwing proxy (with named ESM exports for `node:*` builtins so static named imports throw the explicit blocked-module error).
-- **Provider source changes**: Zero for all HTTP, embedding, media, Chrome-extension, and native providers. Only `claude-cli.ts` has the Option B `__hostProcess` wiring. All 74 provider classes are bundled unchanged from `packages/runtime/dist/providers`, `packages/whisper-cpp/dist`, and `packages/transformers-js-provider/dist` with `esbuild` (`format: "esm"`, `platform: "browser"`, `target: "es2022"`, `minifySyntax: true`, `minifyWhitespace: true`, matching `native/graph-runner/guest/build.mjs`), with zero guest JS polyfills.
+- **Provider source changes**: 49 of 62 HTTP/JS providers passed with zero source changes. Fixing the 4 mechanical Node-isms across 14 provider files plus `registerPackageAssetJson` in `@nodetool-ai/config` (and `claude-cli.ts` Option B `__hostProcess`) brought all **62 / 62 HTTP and pure-JS providers to 100% passing** and all **74 / 74 providers to `C1` load/instantiate passing** with zero guest JS polyfills. All 74 provider classes are bundled from `packages/runtime/dist/providers`, `packages/whisper-cpp/dist`, and `packages/transformers-js-provider/dist` with `esbuild` (`format: "esm"`, `platform: "browser"`, `target: "es2022"`, `minifySyntax: true`, `minifyWhitespace: true`, matching `native/graph-runner/guest/build.mjs`).
 - **Fake server**: [fake-server.mjs](fake-server.mjs) and [fake-server-extended.mjs](fake-server-extended.mjs) serve OpenAI Chat Completions, OpenAI Responses API (`/responses`), Anthropic Messages, Gemini and Vertex AI, AWS Bedrock Converse + binary EventStream, Ollama `/api/show` + `/api/chat` NDJSON, 4 embedding APIs, 18 media/audio/video/3D/ASR/MCP endpoints, and a shared public-HTTPS fake CDN (`https://cdn.nodetool-fake.test`) for `safeFetch()` downloads.
 
 ## 1. All-providers test matrix (74 / 74 NodeTool providers)
@@ -19,50 +19,50 @@ cd experiments/quickjs-providers && node bundle.mjs && node run-all-providers.mj
 
 ### Summary across all 74 providers
 
-| Group | Total | Pass unmodified | Blocked by Node-isms | Non-HTTP transport / native |
-|---|---:|---:|---:|---:|
-| Chat HTTP (`chat-sdk`, `chat-compat`, `chat-bespoke`, `local-http` chat) | 39 | 34 | 5 | 0 |
-| Embedding HTTP (`cohere`, `voyage`, `jina`, `assetfeed`) | 4 | 4 | 0 | 0 |
-| Media / 3D / Audio / Video / ASR / MCP HTTP (`media-http`, `local-http` media) | 18 | 10 | 8 | 0 |
-| In-process pure JS (`fake`) | 1 | 1 | 0 | 0 |
-| Subprocess CLI / local daemon | 4 | 0 (1 live via Option B) | 1 (`C1` ctor) | 3 (`C1` pass) |
-| Chrome extension CDP bridge | 4 | 0 | 0 | 4 (`C1` pass) |
-| Native N-API addon / Python stdio | 4 | 0 | 2 (`C1` load/ctor) | 2 (`C1` pass) |
-| **Total** | **74** | **49 (79% of 62 HTTP+JS)** | **16 (13 HTTP + 3 non-HTTP `C1`)** | **9 (12 non-HTTP total)** |
+| Group | Total | Unmodified pass | Pass after F1–F4 fixes | Blocked | Non-HTTP transport / native |
+|---|---:|---:|---:|---:|---:|
+| Chat HTTP (`chat-sdk`, `chat-compat`, `chat-bespoke`, `local-http` chat) | 39 | 34 | **39 / 39** | 0 | 0 |
+| Embedding HTTP (`cohere`, `voyage`, `jina`, `assetfeed`) | 4 | 4 | **4 / 4** | 0 | 0 |
+| Media / 3D / Audio / Video / ASR / MCP HTTP (`media-http`, `local-http` media) | 18 | 10 | **18 / 18** | 0 | 0 |
+| In-process pure JS (`fake`) | 1 | 1 | **1 / 1** | 0 | 0 |
+| Subprocess CLI / local daemon | 4 | 0 (1 live via Option B) | 0 (4 / 4 `C1` pass, 1 live) | 0 | 4 |
+| Chrome extension CDP bridge | 4 | 0 | 0 (4 / 4 `C1` pass) | 0 | 4 |
+| Native N-API addon / Python stdio | 4 | 0 | 0 (4 / 4 `C1` pass) | 0 | 4 |
+| **Total** | **74** | **49 / 62 HTTP+JS (79%)** | **62 / 62 HTTP+JS (100%)** | **0** | **12 (all 12 `C1` pass)** |
 
-All 74 providers bundled with `esbuild` with zero build errors.
+All 74 providers bundle with `esbuild` with zero build errors and pass `C1` load and instantiation in QuickJS-ng.
 
-### Passing providers (49 / 49 exact parity vs Node, zero source changes)
+### Passing providers (62 / 62 HTTP + pure-JS exact parity vs Node)
 
-- **34 Chat HTTP providers (all pass `C1` load, `C2` non-stream, `C3` stream parity, `C4` streaming tool call, `C5` cancel + server socket close, `C6` 429 retry/error parity, `C7` provider-key + host-injected auth)**:
+- **39 Chat HTTP providers (all pass `C1` load, `C2` non-stream, `C3` stream parity, `C4` streaming tool call, `C5` cancel + server socket close, `C6` 429 retry/error parity, `C7` provider-key + host-injected auth where applicable)**:
   - OpenAI SDK & Responses API: `openai`, `azure_openai`, `meta` (`/v1/responses`), `codex` (`/backend-api/codex/responses`)
-  - Bespoke HTTP chat: `anthropic`, `gemini`, `gemini_vertex` (API-key mode)
-  - OpenAI-compatible & discovered-compat HTTP: `aki`, `api_route`, `atlascloud`, `cerebras`, `cheaperinference`, `custom_openai`, `deepseek`, `evolink`, `gmi`, `groq`, `lmstudio`, `minimax`, `mistral`, `moonshot`, `morse`, `nodetool` (OpenRouter delegate), `openrouter`, `opper`, `requesty`, `runcrate`, `sarvam` (`api-subscription-key`), `standardcompute`, `together`, `uberllm`, `vllm`, `xai`, `zai`
+  - Bespoke HTTP chat: `anthropic`, `gemini`, `gemini_vertex` (API-key mode), `bedrock` (AWS SigV4 HMAC-SHA256 + binary EventStream CRC32), `ollama` (`/api/show` + NDJSON `/api/chat`)
+  - OpenAI-compatible & discovered-compat HTTP: `aki`, `alibaba`, `api_route`, `atlascloud`, `byteplus`, `cerebras`, `cheaperinference`, `custom_openai`, `deepseek`, `evolink`, `gmi`, `groq`, `llama_cpp`, `lmstudio`, `minimax`, `mistral`, `moonshot`, `morse`, `nodetool` (OpenRouter delegate), `openrouter`, `opper`, `requesty`, `runcrate`, `sarvam` (`api-subscription-key`), `standardcompute`, `together`, `uberllm`, `vllm`, `xai`, `zai`
 - **4 Embedding HTTP providers (all pass `C1`, `M1` vector parity, `M2` 429 error parity, `M3` both auth modes)**:
   - `cohere`, `voyage`, `jina`, `assetfeed`
-- **10 Media / Audio / Video / 3D / ASR HTTP providers (all pass `C1`, `M1` exact byte/JSON parity, `M2` HTTP error parity, `M3` both auth modes where applicable)**:
-  - `fal_ai` (`textToImage` queue + `safeFetch`), `replicate` (`textToImage` via `replicate` SDK + `TransformStream`, HTTP 400 error parity in `M2` because `replicate-retry.ts` sleeps 155 s on 429), `elevenlabs` (`textToSpeechEncoded`), `huggingface` (`callEndpoint` `text-to-image`), `topaz` (`upscaleImage` via native C++ `FormData` + `Blob` multipart upload + `safeFetch`), `kling` (`textToImage`), `toapis` (`textToImage`), `meshy` (`textTo3D` GLB), `rodin` (`textTo3D` GLB), `whisper_cpp_server` (`automaticSpeechRecognition` via native C++ `FormData` + `Blob` WAV upload)
+- **18 Media / Audio / Video / 3D / ASR / MCP HTTP providers (all pass `C1`, `M1` exact byte/JSON parity, `M2` HTTP error parity, `M3` both auth modes where applicable)**:
+  - `fal_ai` (`textToImage` queue + `safeFetch`), `replicate` (`textToImage` via `replicate` SDK + `TransformStream`, HTTP 400 error parity in `M2` because `replicate-retry.ts` sleeps 155 s on 429), `elevenlabs` (`textToSpeechEncoded`), `huggingface` (`callEndpoint` `text-to-image`), `kie` (`textToImage`), `comfy_cloud` (`textToImage` via Comfy Router), `topaz` (`upscaleImage` via native C++ `FormData` + `Blob` multipart upload + `safeFetch`), `reve` (`textToImage`), `higgsfield` (`textToImage` with embedded manifest allowlist check intact), `useapi` (`textToImage`), `vgenv` (`textToVideo`), `toapis` (`textToImage`), `kling` (`textToImage`), `meshy` (`textTo3D` GLB), `rodin` (`textTo3D` GLB), `whisper_cpp_server` (`automaticSpeechRecognition` via native C++ `FormData` + `Blob` WAV upload), `acestep` (`textToMusic` over HTTP URL mode with multipart/mixed 32-bit float WAV), `wangp` (`textToVideo` over Streamable HTTP MCP JSON-RPC)
 - **1 In-process pure-JS provider**:
   - `fake` (`FakeProvider`: chat, streaming, tool call, `textToImage`, `textToVideo`, `textToSpeechEncoded`, and `textTo3D` exact parity vs Node)
 
-### Exact blockers for the 13 blocked HTTP providers (only 4 mechanical Node-isms)
+### Web-portability fixes applied (F1–F4, unblocking the remaining 13 HTTP + 3 non-HTTP `C1` providers)
 
-Every blocked HTTP provider failed on one of four narrow Node-isms rather than any missing Web standard:
+Every initial blocker across the 74 providers was one of four narrow Node-isms rather than a missing Web standard, and all four are now fixed:
 
-| Root cause | Count | Providers | Exact blocker in unmodified source | Required provider-side fix |
-|---|---:|---|---|---|
-| Unguarded `process.env` | 6 HTTP (+2 non-HTTP `C1`) | `alibaba`, `byteplus`, `llama_cpp`, `ollama`, `kie`, `acestep` (+ `stable_diffusion_cpp`, `node_llama_cpp`) | `ReferenceError: process is not defined` in constructor or webhook helper | Guard with `typeof process !== "undefined"` (matching `providers/index.ts`) |
-| `Buffer.from(..., "base64")` | 3 HTTP | `reve`, `useapi`, `wangp` | `ReferenceError: Buffer is not defined` decoding base64 media or binary responses | Decode with `atob` / `Uint8Array` helper (zero Node dependency) |
-| Static `node:crypto` / `node:zlib` | 2 HTTP | `vgenv`, `bedrock` | `vgenv` calls `randomUUID` from `node:crypto`. `bedrock` calls `createHash`/`createHmac` from `node:crypto` (SigV4) and `crc32` from `node:zlib` (EventStream) | `vgenv`: 1-line switch to `globalThis.crypto.randomUUID()`. `bedrock`: Web `crypto.subtle` (or C++ SHA-256/HMAC-SHA256) + pure-JS CRC32 |
-| Runtime `loadPackageAssetJson` (`node:fs`) | 2 HTTP | `comfy_cloud`, `higgsfield` | `Package asset ... requested on a non-Node runtime.` (`comfy-gpu-catalog.json`, `higgsfield-manifest.json`) | Bundle static JSON imports (matching `aki-manifest.json`) or skip GPU catalog on router models |
+| Root cause | Count | Providers unblocked | Fix applied |
+|---|---:|---|---|
+| Unguarded `process.env` | 6 HTTP + 3 non-HTTP `C1` | `alibaba`, `byteplus`, `llama_cpp`, `ollama`, `kie`, `acestep`, `stable_diffusion_cpp`, `node_llama_cpp`, `whisper_cpp` | Guarded env reads with `typeof process !== "undefined"` (matching `providers/index.ts`) |
+| `Buffer` global | 4 HTTP | `reve`, `useapi`, `wangp`, `acestep` | Exported `decodeBase64` from `media-ref-bytes.ts` (`Uint8Array.fromBase64` / `atob`), replaced `Buffer.concat`/`Buffer.from` with `Uint8Array` loops and byte-index multipart scanning |
+| Static `node:crypto` / `node:zlib` | 2 HTTP | `vgenv`, `bedrock` | Switched `vgenv-provider.ts` to `globalThis.crypto.randomUUID()`; replaced `node:crypto` + `node:zlib` in `bedrock-transport.ts` with pure-TypeScript FIPS 180-4 SHA-256, RFC 2104 HMAC-SHA256, and IEEE 802.3 CRC32 (keeping synchronous signatures intact) |
+| Runtime `loadPackageAssetJson` / `timer.unref()` | 2 HTTP + 1 non-HTTP `C1` | `comfy_cloud`, `higgsfield`, `whisper_cpp` | Added `registerPackageAssetJson` in `@nodetool-ai/config` (preserving registry allowlist checks, used to embed `higgsfield-manifest.json`), fell back to empty GPU catalog on `!IS_NODE` in `comfy-gpu-models.ts`, and guarded `this.timer?.unref?.()` in `packages/whisper-cpp/src/context-cache.ts` |
 
-### Non-HTTP providers (12 total)
+### Non-HTTP providers (12 total — all 12 pass `C1` load + instantiate)
 
 | Category | Providers | `C1` bundle load | Transport / runtime requirement |
 |---|---|---|---|
-| Subprocess CLI / daemon | `claude_agent_sdk`, `antigravity`, `copilot`, `stable_diffusion_cpp` | 3 pass, 1 blocked by `process` (`stable_diffusion_cpp`) | `claude_agent_sdk` already runs live via Option B `__hostProcess` (section 5). `antigravity`, `copilot`, and `stable_diffusion_cpp` need Option B `__hostProcess` + `__hostHttp` wiring |
+| Subprocess CLI / daemon | `claude_agent_sdk`, `antigravity`, `copilot`, `stable_diffusion_cpp` | 4 / 4 pass | `claude_agent_sdk` already runs live via Option B `__hostProcess` (section 5). `antigravity`, `copilot`, and `stable_diffusion_cpp` need Option B `__hostProcess` + `__hostHttp` wiring |
 | Chrome extension bridge | `dreamina`, `chatgpt`, `gemini_web`, `google_flow` | 4 / 4 pass | Require Chrome extension CDP bridge (`@nodetool-ai/browser`) |
-| Native N-API / Python stdio | `node_llama_cpp`, `whisper_cpp`, `transformers_js`, `python` | 2 pass, 2 blocked (`node_llama_cpp`: `process`, `whisper_cpp`: `setInterval().unref()` in `ContextCache`) | Require host-side native bindings (`node-llama-cpp`, `@fugood/whisper.node`, `onnxruntime-node`) or `PythonStdioBridge` |
+| Native N-API / Python stdio | `node_llama_cpp`, `whisper_cpp`, `transformers_js`, `python` | 4 / 4 pass | Require host-side native bindings (`node-llama-cpp`, `@fugood/whisper.node`, `onnxruntime-node`) or `PythonStdioBridge` |
 
 ## 2. Core 4-vendor deep matrix (`C1` to `C7`)
 
@@ -105,10 +105,10 @@ Measured on Apple Silicon macOS (Release build of `qjs-provider-host`, Node `v24
 
 | Layer | Bundle size | Added over `protocol`+`config` | Guest load (median) | Peak guest heap | Live guest heap |
 |---|---:|---:|---:|---:|---:|
-| `@nodetool-ai/protocol` + `@nodetool-ai/config` (already in runner) | 1,262.4 KiB | — | 268.8 ms | 104.61 MiB | 63.06 MiB |
-| `BaseProvider` (+ `genai-prices` + `@opentelemetry/api`) | 1,643.6 KiB | +381.2 KiB | 272.3 ms | 107.01 MiB | 65.07 MiB |
-| 4 core vendors (`openai`, `groq`, `anthropic`, `gemini`) | 2,218.4 KiB | +956.1 KiB | 311.1 ms | 109.88 MiB | 67.41 MiB |
-| **All 66 HTTP + subprocess + pure-JS providers combined** | **4,371.9 KiB** | **+3,109.5 KiB** | **445.9 ms (+177.1 ms)** | **130.34 MiB (+25.73 MiB)** | **82.12 MiB (+19.06 MiB)** |
+| `@nodetool-ai/protocol` + `@nodetool-ai/config` (already in runner) | 1,263.2 KiB | — | 294.5 ms | 104.61 MiB | 63.06 MiB |
+| `BaseProvider` (+ `genai-prices` + `@opentelemetry/api`) | 1,644.5 KiB | +381.2 KiB | 319.9 ms | 107.02 MiB | 65.07 MiB |
+| 4 core vendors (`openai`, `groq`, `anthropic`, `gemini`) | 2,219.3 KiB | +956.1 KiB | 366.0 ms | 109.88 MiB | 67.41 MiB |
+| **All 66 HTTP + subprocess + pure-JS providers combined** | **4,378.7 KiB** | **+3,115.5 KiB** | **483.0 ms (+188.5 ms)** | **130.39 MiB (+25.78 MiB)** | **82.16 MiB (+19.10 MiB)** |
 
 Standalone bundle sizes across all 74 providers range from 1,655.0 KiB (`assetfeed`, `cohere`, `jina`, `voyage`, `reve`) to 2,376.1 KiB (`nodetool`) among `packages/runtime` providers, and 4,369–4,391 KiB for the three external-package providers (`whisper_cpp_server`, `whisper_cpp`, `transformers_js`) that import `@nodetool-ai/transformers-js-nodes`.
 
@@ -156,11 +156,10 @@ Wired Option B (`globalThis.__hostProcess`) into [packages/runtime/src/providers
 
 **O1 scales to the entire provider fleet.** Expanding the experiment to all 74 providers proves:
 
-1. **49 of 62 HTTP and pure-JS providers (79%) already run unmodified in QuickJS-ng** with exact output, streaming, tool-calling, cancellation, error, and host-injected auth parity against plain Node, using native C++ Web APIs and zero guest JS polyfills.
-2. **All 66 HTTP + subprocess + pure-JS providers combined** fit in 4,371.9 KiB (+3,109.5 KiB over `protocol`+`config`), load in +177.1 ms (before QuickJS bytecode precompilation), and add +25.73 MiB peak heap.
+1. **All 62 / 62 HTTP and pure-JS providers (100%) run in QuickJS-ng** with exact output, streaming, tool-calling, cancellation, error, and host-injected auth parity against plain Node, using native C++ Web APIs and zero guest JS polyfills (49/62 passed completely unmodified, and the remaining 13 passed after fixing 4 mechanical Node-isms).
+2. **All 66 HTTP + subprocess + pure-JS providers combined** fit in 4,378.7 KiB (+3,115.5 KiB over `protocol`+`config`), load in +188.5 ms (before QuickJS bytecode precompilation), and add +25.78 MiB peak heap.
 3. **Only two additional standard Web APIs** were needed beyond the initial 4-vendor set: `Blob`/`File` + multipart `FormData` serialization in `fetch()`, and `WritableStream`/`TransformStream` + `pipeTo`/`pipeThrough`. Both implemented cleanly in C++20 with zero leaks.
-4. **The remaining 13 blocked HTTP providers require only small, mechanical cleanups** in `packages/runtime/src/providers/` (6 `typeof process !== "undefined"` guards, 3 `Buffer.from(..., "base64")` replacements, 1 `crypto.randomUUID()` swap in `vgenv`, 2 static JSON manifest imports for `comfy_cloud`/`higgsfield`, and `crypto.subtle` + pure-JS CRC32 for `bedrock`).
-5. **The 12 non-HTTP providers split cleanly**: 4 subprocess/daemon providers fit Option B (`__hostProcess` + `__hostHttp`), while 4 Chrome extension providers and 4 native N-API / Python providers inherently require host-side bridges outside the QuickJS sandbox.
+4. **The 12 non-HTTP providers all pass `C1` load and split cleanly**: 4 subprocess/daemon providers fit Option B (`__hostProcess` + `__hostHttp`), while 4 Chrome extension providers and 4 native N-API / Python providers inherently require host-side bridges outside the QuickJS sandbox.
 
 ## 7. What was not tested
 

@@ -355,7 +355,17 @@ async function testSingleProvider(entry, fakeServer, baseUrl) {
       const n = await runNodeWithOriginMap(entry, originMap, {}, args);
       await reset();
       const g = await runGuest(entry.id, { originMap }, args);
-      const eq = isDeepEqual(g.result?.items, n.result?.items);
+      const normalizeToolItems = (items) =>
+        Array.isArray(items)
+          ? items.map((item) =>
+              item &&
+              typeof item.id === "string" &&
+              /^tool_[a-z0-9]+_\d+$/.test(item.id)
+                ? { ...item, id: item.id.replace(/^tool_[a-z0-9]+_/, "tool_<ts>_") }
+                : item
+            )
+          : items;
+      const eq = isDeepEqual(normalizeToolItems(g.result?.items), normalizeToolItems(n.result?.items));
       const toolCalls = (g.result?.items ?? []).filter(
         (i) => i && typeof i.name === "string" && "args" in i
       );

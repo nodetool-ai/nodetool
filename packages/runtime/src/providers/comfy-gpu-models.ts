@@ -1,6 +1,6 @@
 /** Model/task catalog for workflows executed on Comfy Cloud's GPUs. */
 import { Comfy } from "@comfyorg/sdk";
-import { createLogger, loadPackageAssetJson } from "@nodetool-ai/config";
+import { IS_NODE, createLogger, loadPackageAssetJson } from "@nodetool-ai/config";
 import type { ComfyApiPrompt, ComfyObjectInfo } from "@nodetool-ai/protocol";
 import { COMFY_TEMPLATES } from "./comfy-template-graphs.js";
 import { COMFY_RESTRICTED_MODELS_ENV } from "./comfy-workflow-models.js";
@@ -37,7 +37,17 @@ interface Catalog {
 }
 let catalog: Catalog | undefined;
 export function comfyGpuCatalog(): Catalog {
-  catalog ??= loadPackageAssetJson<Catalog>({ pkg: "@nodetool-ai/runtime", path: "providers/comfy-gpu-catalog.json" }, import.meta.url);
+  if (!catalog) {
+    try {
+      catalog = loadPackageAssetJson<Catalog>({ pkg: "@nodetool-ai/runtime", path: "providers/comfy-gpu-catalog.json" }, import.meta.url);
+    } catch (error) {
+      if (!IS_NODE) {
+        catalog = { revision: "", templates: [], excluded: [] };
+      } else {
+        throw error;
+      }
+    }
+  }
   return catalog;
 }
 export function comfyGpuTemplate(id: string): ComfyGpuTemplate | undefined {
@@ -46,9 +56,11 @@ export function comfyGpuTemplate(id: string): ComfyGpuTemplate | undefined {
 export function listedComfyGpuTemplates(): readonly ComfyGpuTemplate[] {
   const pinned = new Set(COMFY_TEMPLATES.filter((template) => template.task !== "text_to_audio").map((template) => template.source));
   const previous = new Set(["video_wan2_2_5B_ti2v", "video_wan2_2_14B_i2v", "video_ltx2_3_i2v", "video_minimax_h3_i2v"]);
+  const allowRestricted =
+    typeof process !== "undefined" && process.env[COMFY_RESTRICTED_MODELS_ENV] === "1";
   return comfyGpuCatalog().templates.filter((template) =>
     !pinned.has(template.source) && !previous.has(template.source) &&
-    (!template.restricted || process.env[COMFY_RESTRICTED_MODELS_ENV] === "1"));
+    (!template.restricted || allowRestricted));
 }
 /**
  * True when the provider's callers can supply the template's media.
