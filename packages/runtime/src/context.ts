@@ -42,7 +42,7 @@ import {
 import { VariableChannel } from "./variable-channel.js";
 import { loadMediaRefBytes } from "./media-ref-bytes.js";
 import { privateMediaFetchAllowed } from "./external-media-fetch.js";
-import { safeFetch } from "./providers/safe-url.js";
+import { isSafePublicHttpsUrl, safeFetch } from "./providers/safe-url.js";
 import {
   requestVideoToAudio,
   VIDEO_TO_AUDIO_TASK,
@@ -82,8 +82,22 @@ import type {
   ThreadMessagesResultLike
 } from "@nodetool-ai/runtime-core";
 import {
+  HostError,
   assertLocalPathIsOwn,
-  localPathIsInNestedFolder
+  createContextHost,
+  createLocalWorkspace,
+  localPathIsInNestedFolder,
+  notGrantedError,
+  parseHostFetchAuth,
+  type Host,
+  type HostExecOptions,
+  type HostExecResult,
+  type HostFetchInit,
+  type RawAssetRecord,
+  type RawImageDocumentRecord,
+  type RawScriptRecord,
+  type RawStoryboardRecord,
+  type RawTimelineSequenceRecord
 } from "@nodetool-ai/runtime-core";
 import {
   WorkspaceReservedPathError,
@@ -112,8 +126,10 @@ export interface ActiveModelSelection {
 
 const nodeCrypto =
   getNodeBuiltinSync<typeof import("node:crypto")>("node:crypto");
+const nodeFs = getNodeBuiltinSync<typeof import("node:fs")>("node:fs");
 const nodeFsP =
   getNodeBuiltinSync<typeof import("node:fs/promises")>("node:fs/promises");
+const nodeOs = getNodeBuiltinSync<typeof import("node:os")>("node:os");
 const nodePath = getNodeBuiltinSync<typeof import("node:path")>("node:path");
 const nodeUrl = getNodeBuiltinSync<typeof import("node:url")>("node:url");
 
@@ -885,6 +901,11 @@ export class ProcessingContext implements RuntimeNodeContext {
     | null = null;
   /** Optional model-layer adapters used to mirror Python ProcessingContext APIs. */
   private _modelInterfaces: ProcessingContextModelInterfaces | null = null;
+  private _host: Host | null = null;
+  private _hostScratchDir: string | null = null;
+  private _hostScratchWorkspace: Workspace | null = null;
+  private _hostTempStorage: Map<string, Uint8Array> | null = null;
+  private _hostExecAllowlist = new Map<string, string>();
   private readonly _inheritHostDefaults: boolean;
   private readonly _assetBytesResolver?: (reference: string) => Promise<Uint8Array | null>;
   /** Provider cache keyed by provider id. */
@@ -992,6 +1013,7 @@ export class ProcessingContext implements RuntimeNodeContext {
     appRunContext?: AppRunContext;
     runTraceContext?: RunTraceScope;
     appRunCostAccount?: AppRunCostAccount;
+    hostExecAllowlist?: Readonly<Record<string, string>> | readonly string[];
   }) {
     this._inheritHostDefaults = opts.inheritHostDefaults ?? true;
     this._assetBytesResolver = opts.assetBytesResolver;
@@ -1037,6 +1059,9 @@ export class ProcessingContext implements RuntimeNodeContext {
     this._modelInterfaces = opts.modelInterfaces ?? null;
     this._retainMessageQueue = opts.retainMessageQueue ?? true;
     this.triggerEvent = opts.triggerEvent ?? null;
+    if (opts.hostExecAllowlist) {
+      this.setHostExecAllowlist(opts.hostExecAllowlist);
+    }
   }
 
   /**
@@ -1116,6 +1141,7 @@ export class ProcessingContext implements RuntimeNodeContext {
     next._sendControlEvent = this._sendControlEvent;
     next._injectedTools = this._injectedTools;
     next._providers = new Map(this._providers);
+    next._hostExecAllowlist = new Map(this._hostExecAllowlist);
     next._costs = this._costs.clone();
     return next;
   }
@@ -1190,6 +1216,901 @@ export class ProcessingContext implements RuntimeNodeContext {
     }
     const value = this.environment[key];
     return value !== undefined && value.length > 0 ? value : null;
+  }
+
+  /**
+   * The unified {@link Host} interface over this context's own members and
+   * model interfaces. Built lazily once per context; model interfaces are read
+   * dynamically so late `setModelInterfaces` calls take effect immediately.
+   */
+  get host(): Host {
+    if (!this._host) {
+      this._host = createContextHost({
+        backend: "server-context",
+        getSignal: () => this.signal,
+        getUserId: () => this.userId,
+        getProjectId: () => this.projectId ?? "default",
+        getProjectWorkspace: () => this.workspace,
+        getScratchWorkspace: () => this.ensureHostScratchWorkspace(),
+        fetch: async (url, init) => this.hostFetch(url, init),
+        exec: async (program, args, options) =>
+          this.hostExec(program, args, options),
+        getSecret: async (key) => this.getSecret(key),
+        getSetting: async (key) => this.getSetting(key),
+        listSettings: async (keys) => {
+          const fn = this.modelInterfaces()?.listSettings;
+          if (fn) {
+            return fn({ userId: this.userId, keys });
+          }
+          if (keys && keys.length > 0) {
+            const out: Array<{
+              key: string;
+              value: string | null;
+              description: string;
+              updated_at: string | null;
+            }> = [];
+            for (const key of keys) {
+              const value = await this.getSetting(key);
+              if (value !== null) {
+                out.push({
+                  key,
+                  value,
+                  description: "",
+                  updated_at: null
+                });
+              }
+            }
+            return out;
+          }
+          throw notGrantedError("db.settings", "server-context");
+        },
+        getAsset: async (id) => {
+          const fn = this.modelInterfaces()?.getAsset;
+          if (fn) {
+            return fn({ userId: this.userId, id });
+          }
+          const infoFn = this.modelInterfaces()?.getAssetInfo;
+          if (!infoFn) {
+            throw notGrantedError("db.assets", "server-context");
+          }
+          const info = await infoFn({ userId: this.userId, assetId: id });
+          if (!info) return null;
+          return {
+            id: info.id,
+            name: info.name,
+            content_type: info.content_type,
+            metadata: info.metadata,
+            workspace_path: info.workspace_path ?? undefined
+          };
+        },
+        listAssets: async (query, cursor) => {
+          const fn = this.modelInterfaces()?.listAssets;
+          if (fn) {
+            return fn({
+              userId: this.userId,
+              projectId: this.projectId,
+              query,
+              cursor
+            });
+          }
+          if (query.parent_id && this.modelInterfaces()?.listFolderAssets) {
+            const entries = await this.listFolderAssets(query.parent_id);
+            const rows: RawAssetRecord[] = (entries ?? []).map((entry) => ({
+              id: entry.id,
+              name: entry.name,
+              content_type: entry.content_type,
+              parent_id: query.parent_id ?? null
+            }));
+            return { rows, next: null };
+          }
+          throw notGrantedError("db.assets", "server-context");
+        },
+        createAsset: async (bytes, meta) => {
+          if (!this.hasModelInterface("createAsset")) {
+            throw notGrantedError("storage.assets", "server-context");
+          }
+          const created = await this.createAsset({
+            name: meta.name,
+            contentType: meta.contentType,
+            content: bytes,
+            parentId: meta.parentId ?? null,
+            nodeId: meta.nodeId ?? null,
+            metadata: meta.metadata ?? null,
+            path: meta.path ?? null
+          });
+          if (!isRecord(created) || !isString(created["id"])) {
+            throw new Error("createAsset did not return an asset record with an id");
+          }
+          // SAFETY: `createAsset` returns an Asset model / response object
+          // whose fields match `RawAssetRecord`, validated next by Zod.
+          return created as unknown as RawAssetRecord;
+        },
+        resolveAssetBytes: async (id) => {
+          const resolved = await this.resolveAssetBytes(id, {
+            requireOwnedAsset: true
+          });
+          return resolved.bytes;
+        },
+        updateAssetBytes: async (id, bytes, meta) => {
+          if (!this.hasModelInterface("updateAssetBytes")) {
+            throw notGrantedError("storage.assets.update", "server-context");
+          }
+          const updated = await this.updateAssetBytes({
+            assetId: id,
+            content: bytes,
+            contentType: meta?.contentType,
+            name: meta?.name
+          });
+          if (!updated) return null;
+          const getAssetFn = this.modelInterfaces()?.getAsset;
+          if (getAssetFn) {
+            const full = await getAssetFn({ userId: this.userId, id });
+            if (full) return full;
+          }
+          return {
+            id: updated.id,
+            name: updated.name,
+            content_type: updated.content_type,
+            size: bytes.byteLength,
+            metadata: updated.metadata,
+            workspace_path: updated.workspace_path ?? undefined
+          };
+        },
+        getAssetUrl: async (id) => this.hostAssetUrl(id),
+        putTempBytes: async (key, bytes, contentType) => {
+          const normalized = key.startsWith("memory://")
+            ? key.slice("memory://".length)
+            : key;
+          if (this.storage) {
+            return this.storage.store(normalized, bytes, contentType);
+          }
+          if (!this._hostTempStorage) {
+            this._hostTempStorage = new Map();
+          }
+          this._hostTempStorage.set(normalized, new Uint8Array(bytes));
+          return `memory://${normalized}`;
+        },
+        readTempBytes: async (keyOrUri) => {
+          if (this.storage) {
+            const uri = keyOrUri.includes("://")
+              ? keyOrUri
+              : this.storage.uriForKey(keyOrUri);
+            return this.storage.retrieve(uri);
+          }
+          const normalized = keyOrUri.startsWith("memory://")
+            ? keyOrUri.slice("memory://".length)
+            : keyOrUri;
+          const bytes = this._hostTempStorage?.get(normalized);
+          return bytes ? new Uint8Array(bytes) : null;
+        },
+        deleteTempBytes: async (keyOrUri) => {
+          if (this.storage) {
+            const uri = keyOrUri.includes("://")
+              ? keyOrUri
+              : this.storage.uriForKey(keyOrUri);
+            return this.storage.delete(uri);
+          }
+          const normalized = keyOrUri.startsWith("memory://")
+            ? keyOrUri.slice("memory://".length)
+            : keyOrUri;
+          return this._hostTempStorage?.delete(normalized) ?? false;
+        },
+        cacheGet: async <T>(key: string): Promise<T | null> => {
+          const scopedKey = `host:${this.userId}:${key}`;
+          const value = await this.cache.get<T>(scopedKey);
+          return value === undefined ? null : value;
+        },
+        cacheSet: async <T>(
+          key: string,
+          value: T,
+          ttlMs?: number
+        ): Promise<void> => {
+          const scopedKey = `host:${this.userId}:${key}`;
+          const ttlSeconds = ttlMs !== undefined ? ttlMs / 1000 : undefined;
+          await this.cache.set(scopedKey, value, ttlSeconds);
+        },
+        cacheDelete: async (key: string): Promise<boolean> => {
+          const scopedKey = `host:${this.userId}:${key}`;
+          const existed = await this.cache.has(scopedKey);
+          if (existed) {
+            await this.cache.delete(scopedKey);
+          }
+          return existed;
+        },
+        getStoryboard: async (id) => {
+          if (!this.hasModelInterface("getStoryboard")) {
+            throw notGrantedError("db.storyboards", "server-context");
+          }
+          const raw = await this.getStoryboard(id);
+          // SAFETY: `getStoryboard` returns a storyboard response object
+          // validated next by `storyboardRow`.
+          return raw as RawStoryboardRecord | null;
+        },
+        listStoryboards: async ({ limit }) => {
+          if (!this.hasModelInterface("listStoryboards")) {
+            throw notGrantedError("db.storyboards", "server-context");
+          }
+          const args: { projectId?: string; limit?: number } = {};
+          if (this.projectId) args.projectId = this.projectId;
+          if (limit !== undefined) args.limit = limit;
+          const rows = await this.listStoryboards(args);
+          // SAFETY: `listStoryboards` returns storyboard response objects
+          // validated next by `storyboardRow`.
+          return rows as RawStoryboardRecord[];
+        },
+        findRecastStoryboard: async ({ templateId, recastKey }) => {
+          if (!this.hasModelInterface("findRecastStoryboard")) {
+            if (!this.hasModelInterface("listStoryboards")) {
+              throw notGrantedError("db.storyboards", "server-context");
+            }
+            const args: { projectId?: string; limit?: number } = {
+              limit: 1000
+            };
+            if (this.projectId) args.projectId = this.projectId;
+            const rows = (await this.listStoryboards(
+              args
+            )) as RawStoryboardRecord[];
+            return (
+              rows.find(
+                (row) =>
+                  row.document?.templateId === templateId &&
+                  row.document?.recastKey === recastKey
+              ) ?? null
+            );
+          }
+          const args: {
+            projectId?: string;
+            templateId: string;
+            recastKey: string;
+          } = { templateId, recastKey };
+          if (this.projectId) args.projectId = this.projectId;
+          const found = await this.findRecastStoryboard(args);
+          // SAFETY: `findRecastStoryboard` returns a storyboard response object
+          // validated next by `storyboardRow`.
+          return found as RawStoryboardRecord | null;
+        },
+        createStoryboard: async ({ id, name, document }) => {
+          if (!this.hasModelInterface("createStoryboard")) {
+            throw notGrantedError("db.storyboards", "server-context");
+          }
+          const args: ModelInterfaceArgs<"createStoryboard"> = {
+            name,
+            projectId: this.projectId ?? "default",
+            document
+          };
+          if (id !== undefined) args.id = id;
+          const created = await this.createStoryboard(args);
+          // SAFETY: `createStoryboard` returns a storyboard response object
+          // validated next by `storyboardRow`.
+          return created as RawStoryboardRecord;
+        },
+        updateStoryboard: async (id, args) => {
+          if (!this.hasModelInterface("updateStoryboard")) {
+            throw notGrantedError("db.storyboards", "server-context");
+          }
+          const updated = await this.updateStoryboard(id, args);
+          // SAFETY: `updateStoryboard` returns a storyboard response object
+          // validated next by `storyboardRow`.
+          return updated as RawStoryboardRecord | null;
+        },
+        deleteStoryboard: async (id) => {
+          const fn = this.modelInterfaces()?.deleteStoryboard;
+          if (!fn) {
+            throw notGrantedError("db.storyboards", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        getScript: async (id) => {
+          if (!this.hasModelInterface("getScript")) {
+            throw notGrantedError("db.scripts", "server-context");
+          }
+          const raw = await this.getScript(id);
+          // SAFETY: `getScript` returns a script response object validated next by `scriptRow`.
+          return raw as RawScriptRecord | null;
+        },
+        listScripts: async ({ timelineId, limit }) => {
+          const fn = this.modelInterfaces()?.listScripts;
+          if (!fn) {
+            throw notGrantedError("db.scripts", "server-context");
+          }
+          const args: {
+            userId: string;
+            projectId?: string;
+            timelineId?: string;
+            limit?: number;
+          } = { userId: this.userId };
+          if (this.projectId) args.projectId = this.projectId;
+          if (timelineId !== undefined) args.timelineId = timelineId;
+          if (limit !== undefined) args.limit = limit;
+          const rows = await fn(args);
+          // SAFETY: `listScripts` returns script response objects validated next by `scriptRow`.
+          return rows as RawScriptRecord[];
+        },
+        createScript: async ({ id, name, document }) => {
+          if (!this.hasModelInterface("createScript")) {
+            throw notGrantedError("db.scripts", "server-context");
+          }
+          const args: ModelInterfaceArgs<"createScript"> = {
+            name,
+            projectId: this.projectId ?? "default",
+            document
+          };
+          if (id !== undefined) args.id = id;
+          const created = await this.createScript(args);
+          // SAFETY: `createScript` returns a script response object validated next by `scriptRow`.
+          return created as RawScriptRecord;
+        },
+        updateScript: async (id, args) => {
+          if (!this.hasModelInterface("updateScript")) {
+            throw notGrantedError("db.scripts", "server-context");
+          }
+          const updated = await this.updateScript(id, args);
+          // SAFETY: `updateScript` returns a script response object validated next by `scriptRow`.
+          return updated as RawScriptRecord | null;
+        },
+        deleteScript: async (id) => {
+          const fn = this.modelInterfaces()?.deleteScript;
+          if (!fn) {
+            throw notGrantedError("db.scripts", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        getTimelineSequence: async (id) => {
+          if (!this.hasModelInterface("getTimelineSequence")) {
+            throw notGrantedError("db.timelineSequences", "server-context");
+          }
+          const raw = await this.getTimelineSequence(id);
+          // SAFETY: `getTimelineSequence` returns a sequence response validated next by `timelineSequenceRow`.
+          return raw as RawTimelineSequenceRecord | null;
+        },
+        listTimelineSequences: async ({ limit }) => {
+          const fn = this.modelInterfaces()?.listTimelineSequences;
+          if (!fn) {
+            throw notGrantedError("db.timelineSequences", "server-context");
+          }
+          const args: { userId: string; projectId?: string; limit?: number } = {
+            userId: this.userId
+          };
+          if (this.projectId) args.projectId = this.projectId;
+          if (limit !== undefined) args.limit = limit;
+          const rows = await fn(args);
+          // SAFETY: `listTimelineSequences` returns sequence objects validated next by `timelineSequenceRow`.
+          return rows as RawTimelineSequenceRecord[];
+        },
+        createTimelineSequence: async (sequence) => {
+          if (!this.hasModelInterface("createTimelineSequence")) {
+            throw notGrantedError("db.timelineSequences", "server-context");
+          }
+          const created = await this.createTimelineSequence(sequence);
+          // SAFETY: `createTimelineSequence` returns a sequence object validated next by `timelineSequenceRow`.
+          return created as RawTimelineSequenceRecord;
+        },
+        updateTimelineSequence: async (id, sequence, baseUpdatedAt) => {
+          const fn = this.modelInterfaces()?.updateTimelineSequence;
+          if (!fn) {
+            throw notGrantedError("db.timelineSequences", "server-context");
+          }
+          const args: {
+            userId: string;
+            id: string;
+            sequence: unknown;
+            baseUpdatedAt?: string;
+          } = { userId: this.userId, id, sequence };
+          if (baseUpdatedAt !== undefined) {
+            args.baseUpdatedAt = baseUpdatedAt;
+          }
+          const updated = await fn(args);
+          // SAFETY: `updateTimelineSequence` returns a sequence object validated next by `timelineSequenceRow`.
+          return updated as RawTimelineSequenceRecord | null;
+        },
+        deleteTimelineSequence: async (id) => {
+          const fn = this.modelInterfaces()?.deleteTimelineSequence;
+          if (!fn) {
+            throw notGrantedError("db.timelineSequences", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        getImageDocument: async (id) => {
+          if (!this.hasModelInterface("getImageDocument")) {
+            throw notGrantedError("db.imageDocuments", "server-context");
+          }
+          const raw = await this.getImageDocument(id);
+          // SAFETY: `getImageDocument` returns an image document response validated next by `imageDocumentRow`.
+          return raw as RawImageDocumentRecord | null;
+        },
+        listImageDocuments: async ({ limit }) => {
+          const fn = this.modelInterfaces()?.listImageDocuments;
+          if (!fn) {
+            throw notGrantedError("db.imageDocuments", "server-context");
+          }
+          const args: { userId: string; projectId?: string; limit?: number } = {
+            userId: this.userId
+          };
+          if (this.projectId) args.projectId = this.projectId;
+          if (limit !== undefined) args.limit = limit;
+          const rows = await fn(args);
+          // SAFETY: `listImageDocuments` returns image document responses validated next by `imageDocumentRow`.
+          return rows as RawImageDocumentRecord[];
+        },
+        createImageDocument: async ({
+          id,
+          name,
+          width,
+          height,
+          backgroundColor,
+          document
+        }) => {
+          if (!this.hasModelInterface("createImageDocument")) {
+            throw notGrantedError("db.imageDocuments", "server-context");
+          }
+          const args: ModelInterfaceArgs<"createImageDocument"> = {
+            name,
+            projectId: this.projectId ?? "default",
+            width,
+            height,
+            backgroundColor,
+            document
+          };
+          if (id !== undefined) args.id = id;
+          const created = await this.createImageDocument(args);
+          // SAFETY: `createImageDocument` returns an image document response validated next by `imageDocumentRow`.
+          return created as RawImageDocumentRecord;
+        },
+        updateImageDocument: async (id, args) => {
+          const fn = this.modelInterfaces()?.updateImageDocument;
+          if (!fn) {
+            throw notGrantedError("db.imageDocuments", "server-context");
+          }
+          const updated = await fn({ userId: this.userId, id, ...args });
+          // SAFETY: `updateImageDocument` returns an image document response validated next by `imageDocumentRow`.
+          return updated as RawImageDocumentRecord | null;
+        },
+        deleteImageDocument: async (id) => {
+          const fn = this.modelInterfaces()?.deleteImageDocument;
+          if (!fn) {
+            throw notGrantedError("db.imageDocuments", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        getEntity: async (id) => {
+          if (!this.hasModelInterface("getEntity")) {
+            throw notGrantedError("db.entities", "server-context");
+          }
+          return this.getEntity(id);
+        },
+        listEntities: async (args) => {
+          if (!this.hasModelInterface("listEntities")) {
+            throw notGrantedError("db.entities", "server-context");
+          }
+          const listArgs: ModelInterfaceArgs<"listEntities"> = { ...args };
+          if (this.projectId) listArgs.projectId = this.projectId;
+          return this.listEntities(listArgs);
+        },
+        createEntity: async (args) => {
+          if (!this.hasModelInterface("upsertEntity")) {
+            throw notGrantedError("db.entities", "server-context");
+          }
+          const upsertArgs: ModelInterfaceArgs<"upsertEntity"> = {
+            ...args,
+            projectId: this.projectId ?? "default"
+          };
+          const result = await this.upsertEntity(upsertArgs);
+          return result.entity;
+        },
+        updateEntity: async (id, args) => {
+          const fn = this.modelInterfaces()?.updateEntity;
+          if (!fn) {
+            throw notGrantedError("db.entities", "server-context");
+          }
+          const updateArgs: Parameters<typeof fn>[0] = {
+            userId: this.userId,
+            id,
+            ...args
+          };
+          if (this.projectId) updateArgs.projectId = this.projectId;
+          return fn(updateArgs);
+        },
+        deleteEntity: async (id) => {
+          const fn = this.modelInterfaces()?.deleteEntity;
+          if (!fn) {
+            throw notGrantedError("db.entities", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        getWorkflow: async (id) => {
+          const fn = this.modelInterfaces()?.getWorkflow;
+          if (!fn) {
+            throw notGrantedError("db.workflows", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        listWorkflows: async (query, cursor) => {
+          const fn = this.modelInterfaces()?.listWorkflows;
+          if (!fn) {
+            throw notGrantedError("db.workflows", "server-context");
+          }
+          return fn({
+            userId: this.userId,
+            projectId: this.projectId,
+            query,
+            cursor
+          });
+        },
+        createWorkflow: async (input) => {
+          const fn = this.modelInterfaces()?.createWorkflow;
+          if (!fn) {
+            throw notGrantedError("db.workflows", "server-context");
+          }
+          return fn({
+            userId: this.userId,
+            projectId: this.projectId ?? "default",
+            input
+          });
+        },
+        updateWorkflow: async (id, patch) => {
+          const fn = this.modelInterfaces()?.updateWorkflow;
+          if (!fn) {
+            throw notGrantedError("db.workflows", "server-context");
+          }
+          return fn({ userId: this.userId, id, patch });
+        },
+        deleteWorkflow: async (id) => {
+          const fn = this.modelInterfaces()?.deleteWorkflow;
+          if (!fn) {
+            throw notGrantedError("db.workflows", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        getJob: async (id) => {
+          const fn = this.modelInterfaces()?.getHostJob;
+          if (!fn) {
+            throw notGrantedError("db.jobs", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        listJobs: async (query, cursor) => {
+          const fn = this.modelInterfaces()?.listJobs;
+          if (!fn) {
+            throw notGrantedError("db.jobs", "server-context");
+          }
+          return fn({
+            userId: this.userId,
+            projectId: this.projectId,
+            query,
+            cursor
+          });
+        },
+        getThread: async (id) => {
+          const fn = this.modelInterfaces()?.getThread;
+          if (!fn) {
+            throw notGrantedError("db.threads", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        listThreads: async (query, cursor) => {
+          const fn = this.modelInterfaces()?.listThreads;
+          if (!fn) {
+            throw notGrantedError("db.threads", "server-context");
+          }
+          return fn({
+            userId: this.userId,
+            projectId: this.projectId,
+            query,
+            cursor
+          });
+        },
+        createThread: async (input) => {
+          const fn = this.modelInterfaces()?.createThread;
+          if (!fn) {
+            throw notGrantedError("db.threads", "server-context");
+          }
+          return fn({
+            userId: this.userId,
+            projectId: this.projectId ?? "default",
+            input
+          });
+        },
+        updateThread: async (id, patch) => {
+          const fn = this.modelInterfaces()?.updateThread;
+          if (!fn) {
+            throw notGrantedError("db.threads", "server-context");
+          }
+          return fn({ userId: this.userId, id, patch });
+        },
+        deleteThread: async (id) => {
+          const fn = this.modelInterfaces()?.deleteThread;
+          if (!fn) {
+            throw notGrantedError("db.threads", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        getMessage: async (id) => {
+          const fn = this.modelInterfaces()?.getMessage;
+          if (!fn) {
+            throw notGrantedError("db.messages", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        listMessages: async (query, cursor) => {
+          const fn = this.modelInterfaces()?.listMessages;
+          if (!fn) {
+            throw notGrantedError("db.messages", "server-context");
+          }
+          return fn({ userId: this.userId, query, cursor });
+        },
+        createMessage: async (input) => {
+          const fn = this.modelInterfaces()?.createHostMessage;
+          if (!fn) {
+            throw notGrantedError("db.messages", "server-context");
+          }
+          return fn({ userId: this.userId, input });
+        },
+        getProject: async (id) => {
+          const fn = this.modelInterfaces()?.getProject;
+          if (!fn) {
+            throw notGrantedError("db.projects", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        },
+        listProjects: async (query) => {
+          const fn = this.modelInterfaces()?.listProjects;
+          if (!fn) {
+            throw notGrantedError("db.projects", "server-context");
+          }
+          return fn({ userId: this.userId, query });
+        },
+        createProject: async (input) => {
+          const fn = this.modelInterfaces()?.createProject;
+          if (!fn) {
+            throw notGrantedError("db.projects", "server-context");
+          }
+          return fn({ userId: this.userId, input });
+        },
+        updateProject: async (id, patch) => {
+          const fn = this.modelInterfaces()?.updateProject;
+          if (!fn) {
+            throw notGrantedError("db.projects", "server-context");
+          }
+          return fn({ userId: this.userId, id, patch });
+        },
+        deleteProject: async (id) => {
+          const fn = this.modelInterfaces()?.deleteProject;
+          if (!fn) {
+            throw notGrantedError("db.projects", "server-context");
+          }
+          return fn({ userId: this.userId, id });
+        }
+      });
+    }
+    return this._host;
+  }
+
+  /**
+   * Configure the explicit allowlist of logical programs `host.io.exec` may
+   * invoke on this context. An array maps each program name to itself on PATH;
+   * a record maps logical names to explicit executables.
+   */
+  setHostExecAllowlist(
+    programs: Readonly<Record<string, string>> | readonly string[]
+  ): void {
+    this._hostExecAllowlist.clear();
+    if (Array.isArray(programs)) {
+      for (const name of programs) {
+        this._hostExecAllowlist.set(name, name);
+      }
+      return;
+    }
+    for (const [name, executable] of Object.entries(programs)) {
+      this._hostExecAllowlist.set(name, executable);
+    }
+  }
+
+  private async hostAssetUrl(id: string): Promise<string | null> {
+    let row: { id: string; content_type: string } | null;
+    const getAssetFn = this.modelInterfaces()?.getAsset;
+    if (getAssetFn) {
+      row = await getAssetFn({ userId: this.userId, id });
+    } else if (this.hasModelInterface("getAssetInfo")) {
+      row = await this.getAssetInfo(id);
+    } else {
+      throw notGrantedError("storage.assets.url", "server-context");
+    }
+    if (!row) return null;
+
+    const candidates = assetFileNameCandidates(row.id, row.content_type);
+    const adapters = this.assetAdapters();
+    for (const adapter of adapters) {
+      for (const candidate of candidates) {
+        for (const key of this.assetKeysFor(candidate)) {
+          const storageUri = adapter.uriForKey(key);
+          const exists = await adapter.exists(storageUri).catch(() => false);
+          if (!exists) continue;
+          if (adapter.createDownloadUrl) {
+            const signed = await adapter
+              .createDownloadUrl(storageUri)
+              .catch(() => null);
+            if (signed) return signed;
+          }
+          const local = await adapter.localPath(storageUri).catch(() => null);
+          if (local && nodeUrl) {
+            return nodeUrl.pathToFileURL(local).toString();
+          }
+          if (this._tempUrlResolver) {
+            const resolved = await this._tempUrlResolver(storageUri);
+            if (resolved) return resolved;
+          }
+          return storageUri;
+        }
+      }
+    }
+    return `asset://${row.id}`;
+  }
+
+  private async hostExec(
+    program: string,
+    args: readonly string[],
+    options: HostExecOptions
+  ): Promise<HostExecResult> {
+    const backend = "server-context" as const;
+    const executable = this._hostExecAllowlist.get(program);
+    if (!executable || !nodeFsP || !nodeOs || !nodePath) {
+      throw notGrantedError(`io.exec("${program}")`, backend);
+    }
+    const { runHostBinary } = await import("./host-binaries.js");
+    const stageDir = await nodeFsP.mkdtemp(
+      nodePath.join(nodeOs.tmpdir(), "nodetool-host-exec-")
+    );
+    const stageRoot = nodePath.resolve(stageDir);
+    const stagePrefix = `${stageRoot}${nodePath.sep}`;
+    const resolveStagedPath = (relPath: string): string => {
+      const target = nodePath.resolve(stageRoot, relPath);
+      if (target !== stageRoot && !target.startsWith(stagePrefix)) {
+        throw new HostError(
+          "invalid",
+          `Staged path escapes exec directory: "${relPath}"`,
+          backend
+        );
+      }
+      return target;
+    };
+
+    try {
+      if (options.files) {
+        for (const [relPath, bytes] of Object.entries(options.files)) {
+          const target = resolveStagedPath(relPath);
+          await nodeFsP.mkdir(nodePath.dirname(target), { recursive: true });
+          await nodeFsP.writeFile(target, bytes);
+        }
+      }
+      const res = await runHostBinary(executable, [...args], {
+        cwd: stageRoot,
+        timeoutMs: options.timeoutMs ?? 60_000,
+        signal: options.signal
+      });
+      const outputs: Record<string, Uint8Array> = {};
+      if (options.outputPaths) {
+        for (const relPath of options.outputPaths) {
+          const target = resolveStagedPath(relPath);
+          try {
+            const buf = await nodeFsP.readFile(target);
+            outputs[relPath] = new Uint8Array(buf);
+          } catch {
+            // Absent output file is omitted from `outputs`.
+          }
+        }
+      }
+      return {
+        exitCode: res.exitCode,
+        stdout: res.stdout,
+        stderr: res.stderr,
+        outputs
+      };
+    } finally {
+      await nodeFsP.rm(stageDir, { recursive: true, force: true });
+    }
+  }
+
+  private async hostFetch(
+    url: string,
+    init: HostFetchInit
+  ): Promise<Response> {
+    const backend = "server-context" as const;
+    if (!isSafePublicHttpsUrl(url)) {
+      throw new HostError(
+        "not_granted",
+        `Refusing to fetch unsafe URL (must be https to a public host) on backend "${backend}": ${url}`,
+        backend
+      );
+    }
+
+    const headers = new Headers(init.headers);
+    const providerId = parseHostFetchAuth(init.auth, backend);
+    if (providerId !== undefined) {
+      const {
+        getProviderSecretKey,
+        getRegisteredProvider,
+        resolveCredentialValue
+      } = await import("./providers/index.js");
+      if (!getRegisteredProvider(providerId)) {
+        throw new HostError(
+          "invalid",
+          `Unknown provider for io.fetch auth: "${providerId}"`,
+          backend
+        );
+      }
+      const secretKey = getProviderSecretKey(providerId);
+      if (secretKey) {
+        const credential = await resolveCredentialValue(secretKey, (k) =>
+          this.getSecret(k)
+        );
+        if (!credential) {
+          throw new HostError(
+            "not_granted",
+            `Provider "${providerId}" has no configured credential (${secretKey}) on backend "${backend}"`,
+            backend
+          );
+        }
+        if (providerId === "anthropic") {
+          headers.set("x-api-key", credential);
+        } else if (providerId === "gemini" || providerId === "google") {
+          headers.set("x-goog-api-key", credential);
+        } else if (providerId === "fal") {
+          headers.set("authorization", `Key ${credential}`);
+        } else if (providerId === "elevenlabs") {
+          headers.set("xi-api-key", credential);
+        } else {
+          headers.set("authorization", `Bearer ${credential}`);
+        }
+      }
+    }
+
+    const requestInit: RequestInit = {
+      headers
+    };
+    if (init.method !== undefined) requestInit.method = init.method;
+    if (init.body !== undefined) requestInit.body = init.body;
+    if (init.signal !== undefined) requestInit.signal = init.signal;
+
+    try {
+      if (init.redirect === "manual") {
+        return await fetch(url, { ...requestInit, redirect: "manual" });
+      }
+      if (init.redirect === "error") {
+        return await safeFetch(url, requestInit, 0);
+      }
+      return await safeFetch(url, requestInit);
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        err.message.startsWith("Refusing to fetch unsafe URL")
+      ) {
+        throw new HostError("not_granted", err.message, backend);
+      }
+      throw err;
+    }
+  }
+
+  private ensureHostScratchWorkspace(): Workspace | null {
+    if (this._hostScratchWorkspace) return this._hostScratchWorkspace;
+    if (!nodeFs || !nodeOs || !nodePath) return null;
+    const dir = nodeFs.mkdtempSync(
+      nodePath.join(nodeOs.tmpdir(), "nodetool-host-scratch-")
+    );
+    this._hostScratchDir = dir;
+    this._hostScratchWorkspace = createLocalWorkspace(dir);
+    return this._hostScratchWorkspace;
+  }
+
+  /** Remove the per-run `host.io.files("scratch")` directory and temp bytes if allocated. */
+  async cleanupHostScratch(): Promise<void> {
+    const dir = this._hostScratchDir;
+    this._hostScratchDir = null;
+    this._hostScratchWorkspace = null;
+    this._hostTempStorage?.clear();
+    this._hostTempStorage = null;
+    if (dir && nodeFsP) {
+      await nodeFsP.rm(dir, { recursive: true, force: true });
+    }
   }
 
   // -----------------------------------------------------------------------

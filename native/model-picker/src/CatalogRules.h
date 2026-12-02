@@ -75,6 +75,7 @@ inline QString imageTaskCapability(const QString& task) {
 // task's capability. Without tasks, any image capability qualifies.
 inline bool catalogProviderMatches(const QString& mode, const QJsonArray& capabilities, const QStringList& tasks) {
     // Model3DModelSelect.tsx lists text-to-3D and image-to-3D models together.
+    if (mode == "music" && !tasks.isEmpty()) return capabilities.contains(tasks.first().section(QLatin1Char(':'), 0, 0));
     if (mode == "model_3d_model") {
         return capabilities.contains(QStringLiteral("text_to_3d")) || capabilities.contains(QStringLiteral("image_to_3d"));
     }
@@ -117,9 +118,15 @@ inline bool modelMatchesTask(const QJsonArray& supported, const QString& task) {
 }
 // Image pickers accept a model for any of their tasks. Video pickers need every
 // task, and a multi-task video picker needs declared tasks, as in useModelsByProvider.ts.
-inline bool catalogModelMatchesTasks(const QJsonArray& supported, const QStringList& tasks, const QString& mode = {}) {
+inline bool catalogModelMatchesTasks(const QJsonObject& model, const QStringList& tasks, const QString& mode = {}) {
+    const auto supported = model.value("supported_tasks").toArray();
     if (tasks.isEmpty()) {
         return true;
+    }
+    if (mode == "music") {
+        const auto parts = tasks.first().split(QLatin1Char(':'));
+        const auto modes = model.value("inpaint_modes").toArray(QJsonArray{"replace"});
+        return supported.contains(parts.first()) && (parts.size() == 1 || modes.contains(parts.last()));
     }
     if (mode == "video_model") {
         if (tasks.size() > 1 && supported.isEmpty()) {

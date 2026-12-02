@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/sandbox-flow",
-  "version": "0.8.19",
+  "version": "0.8.20",
   "description": "Call NodeTool nodes as typed async functions inside the sandbox, one importable module per node namespace",
   "license": "MIT",
   "nodetool": {
@@ -286,11 +286,6 @@
         "name": "nodetool.input",
         "kind": "js",
         "file": "sandbox/generated/nodetool.input.js"
-      },
-      {
-        "name": "nodetool.manimgx",
-        "kind": "js",
-        "file": "sandbox/generated/nodetool.manimgx.js"
       },
       {
         "name": "nodetool.model3d",

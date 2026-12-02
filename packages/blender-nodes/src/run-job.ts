@@ -7,7 +7,7 @@
  * never touches a runner.
  */
 
-import { HostBinaryMissingError, withSpan } from "@nodetool-ai/runtime";
+import { HostBinaryMissingError, isHostError, withSpan } from "@nodetool-ai/runtime";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 import { isCloudProfileActive, missingRuntimePackageOf } from "@nodetool-ai/protocol";
 
@@ -32,6 +32,12 @@ import {
 /** File name the model bytes are staged under. The extension selects import. */
 export const BLENDER_MODEL_INPUT_FILE = "model.glb";
 
+export interface ResolveBlenderRunnerOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  workerUrl?: string | null;
+}
+
 /**
  * Select the local tier when Blender resolves. Otherwise, an explicitly
  * configured worker is used only after its status advertises Blender.
@@ -41,7 +47,7 @@ export const BLENDER_MODEL_INPUT_FILE = "model.glb";
  */
 export async function resolveBlenderRunner(
   blenderPath?: string | null,
-  options: { signal?: AbortSignal; timeoutMs?: number } = {}
+  options: ResolveBlenderRunnerOptions = {}
 ): Promise<BlenderRunner> {
   if (testRunner) return testRunner;
   try {
@@ -52,7 +58,11 @@ export async function resolveBlenderRunner(
     // No Blender found, as opposed to a broken or too old one.
     if (!(err instanceof HostBinaryMissingError) && missingRuntimePackageOf(err) !== "blender") throw err;
   }
-  const workerUrl = process.env["NODETOOL_WORKER_URL"]?.trim();
+  const workerUrl = (
+    "workerUrl" in options
+      ? options.workerUrl
+      : process.env["NODETOOL_WORKER_URL"]
+  )?.trim();
   if (!workerUrl) {
     return new LocalBlenderRunner({ binaryPath: blenderPath ?? undefined });
   }
@@ -92,6 +102,21 @@ function engineOf(op: BlenderOp): BlenderEngine | undefined {
     default:
       return undefined;
   }
+}
+
+async function readOptionalSetting(
+  context: ProcessingContext,
+  key: string
+): Promise<string | null> {
+  if (context.host?.secrets) {
+    try {
+      return await context.host.secrets.setting(key);
+    } catch (err) {
+      if (isHostError(err) && err.code === "not_granted") return null;
+      throw err;
+    }
+  }
+  return (await context.getSetting?.(key)) ?? null;
 }
 
 export async function runBlenderJob(
@@ -142,15 +167,19 @@ export async function runBlenderJob(
   const blenderPath =
     context &&
     !isCloudProfileActive(
-      process.env["NODETOOL_NODE_PROFILE"],
-      process.env["NODETOOL_ENV"]
+      context.environment?.["NODETOOL_NODE_PROFILE"],
+      context.environment?.["NODETOOL_ENV"]
     )
-      ? await context.getSetting("BLENDER_PATH")
+      ? await readOptionalSetting(context, "BLENDER_PATH")
       : null;
-  const runner = await resolveBlenderRunner(blenderPath, {
+  const runnerOptions: ResolveBlenderRunnerOptions = {
     signal: options.signal,
     timeoutMs: options.timeoutMs
-  });
+  };
+  if (context) {
+    runnerOptions.workerUrl = context.environment?.["NODETOOL_WORKER_URL"];
+  }
+  const runner = await resolveBlenderRunner(blenderPath, runnerOptions);
   const binary = testRunner
     ? null
     : await resolveBlenderBinary({ configuredPath: blenderPath }).catch(

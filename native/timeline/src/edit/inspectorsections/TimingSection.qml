@@ -10,6 +10,8 @@ InspectorSection {
     property var controller: null
     property bool groupMode: false
     readonly property var clip: controller ? controller.clip : ({})
+    // A move notifies timingChanged, not changed, so the start comes from the controller.
+    readonly property real startMs: controller ? controller.startMs : 0
     readonly property bool locked: !controller || controller.locked
     readonly property real fps: timelineModel ? timelineModel.fps : 30
     readonly property bool remapped: !!clip.timeRemap && (clip.timeRemap.keyframes || []).length > 0
@@ -35,7 +37,7 @@ InspectorSection {
     }
     function startPayload(raw) {
         const ms = Helpers.parseTimecode(raw, fps)
-        return !locked && ms !== null ? {clipId:clip.id, selectedIds:[clip.id], linked:!gestures || gestures.linkedSelection !== false, deltaMs:Math.max(0, ms) - clip.startMs, mode:gestures && gestures.dropMode ? gestures.dropMode : "overwrite"} : null
+        return !locked && ms !== null ? {clipId:clip.id, selectedIds:[clip.id], linked:!gestures || gestures.linkedSelection !== false, deltaMs:Math.max(0, ms) - root.startMs, mode:gestures && gestures.dropMode ? gestures.dropMode : "overwrite"} : null
     }
     function durationPayload(raw) {
         const ms = Helpers.parseSeconds(raw)
@@ -54,7 +56,7 @@ InspectorSection {
         label: "Start"
         InspectorPillInput {
             objectName: "timingStart"
-            value: Helpers.formatTimecode(root.clip.startMs || 0, root.fps)
+            value: Helpers.formatTimecode(root.startMs, root.fps)
             minWidth: InspectorTokens.rowControlMinWidth
             ariaLabel: "Start timecode"
             disabled: root.locked

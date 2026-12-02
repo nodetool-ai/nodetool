@@ -10,6 +10,17 @@
 using namespace nt::transcript;
 
 namespace {
+// The edits take a typed root. These overloads run them on a JSON document, as the old edits did.
+QJsonObject runEdit(nt::app::EditResult (*edit)(const nt::schema::Root&, const QJsonObject&), const QJsonObject& document,
+                    const QJsonObject& payload) {
+    return nt::app::Edit(edit)(document, payload);
+}
+QJsonObject setCueText(const QJsonObject& d, const QJsonObject& p) { return runEdit(nt::transcript::setCueText, d, p); }
+QJsonObject setCueTimes(const QJsonObject& d, const QJsonObject& p) { return runEdit(nt::transcript::setCueTimes, d, p); }
+QJsonObject splitCue(const QJsonObject& d, const QJsonObject& p) { return runEdit(nt::transcript::splitCue, d, p); }
+QJsonObject mergeCue(const QJsonObject& d, const QJsonObject& p) { return runEdit(nt::transcript::mergeCue, d, p); }
+QJsonObject deleteCue(const QJsonObject& d, const QJsonObject& p) { return runEdit(nt::transcript::deleteCue, d, p); }
+QJsonObject addCue(const QJsonObject& d, const QJsonObject& p) { return runEdit(nt::transcript::addCue, d, p); }
 QJsonObject word(const QString& text, double start, double end, const QJsonObject& extra = {}) {
     QJsonObject w{{"word", text}, {"startMs", start}, {"endMs", end}};
     for (auto it = extra.begin(); it != extra.end(); ++it) { w.insert(it.key(), it.value()); }

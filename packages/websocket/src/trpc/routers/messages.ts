@@ -16,6 +16,9 @@ import { resolveContentUrls } from "../../resolve-media-urls.js";
 import {
   listInput,
   listOutput,
+  getInput,
+  createInput,
+  messageResponse,
   rewindInput,
   rewindOutput,
   versionsInput,
@@ -78,6 +81,51 @@ export const messagesRouter = router({
         messages: await Promise.all(msgs.map((m) => toMessageResponse(m))),
         next: cursor || null
       };
+    }),
+
+  get: protectedProcedure
+    .input(getInput)
+    .output(messageResponse)
+    .query(async ({ ctx, input }) => {
+      const msg = await Message.find(input.id);
+      if (!msg || msg.user_id !== ctx.userId) {
+        throwApiError(ApiErrorCode.NOT_FOUND, "Message not found");
+      }
+      return toMessageResponse(msg);
+    }),
+
+  create: protectedProcedure
+    .input(createInput)
+    .output(messageResponse)
+    .mutation(async ({ ctx, input }) => {
+      let threadId = input.thread_id;
+      if (threadId) {
+        const thread = await Thread.find(ctx.userId, threadId);
+        if (!thread) {
+          throwApiError(ApiErrorCode.NOT_FOUND, "Thread not found");
+        }
+        threadId = thread.id;
+      } else {
+        const thread = await Thread.create({
+          user_id: ctx.userId,
+          project_id: "default",
+          workflow_id: input.workflow_id ?? null,
+          title: "New Thread",
+          kind: "chat"
+        });
+        threadId = thread.id;
+      }
+      const msg = await Message.create<MessageModel>({
+        user_id: ctx.userId,
+        thread_id: threadId,
+        role: input.role,
+        name: input.name ?? null,
+        content: input.content ?? null,
+        tool_calls: input.tool_calls ?? null,
+        tool_call_id: input.tool_call_id ?? null,
+        workflow_id: input.workflow_id ?? null
+      });
+      return toMessageResponse(msg);
     }),
 
   rewind: protectedProcedure

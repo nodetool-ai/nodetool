@@ -292,6 +292,19 @@ bool Catalog::hasAvailable(const QString& id, const QString& provider) const {
     }
     return false;
 }
+bool Catalog::listsModel(const QString& id, const QString& provider) const {
+    for (const auto& entry : m_models) {
+        const auto model = entry.toMap();
+        if (model.value("id") == id && model.value("provider") == provider) return true;
+    }
+    return false;
+}
+QString Catalog::firstModelId() const {
+    return m_models.isEmpty() ? QString() : m_models.first().toMap().value("id").toString();
+}
+QString Catalog::firstModelProvider() const {
+    return m_models.isEmpty() ? QString() : m_models.first().toMap().value("provider").toString();
+}
 bool Catalog::hasAnyAvailable() const {
     for (const auto& entry : m_models) {
         const auto model = entry.toMap();
@@ -417,7 +430,7 @@ void Catalog::reload() {
                 if (failure.isEmpty()) {
                     QJsonArray matching;
                     for (const auto& model : result.toArray()) {
-                        if (detail::catalogModelMatchesTasks(model.toObject().value("supported_tasks").toArray(), guard->m_tasks, guard->m_mode)) matching.append(model);
+                        if (detail::catalogModelMatchesTasks(model.toObject(), guard->m_tasks, guard->m_mode)) matching.append(model);
                     }
                     accumulated->append(detail::catalogModels(matching, name, guard->m_mode));
                 } else {

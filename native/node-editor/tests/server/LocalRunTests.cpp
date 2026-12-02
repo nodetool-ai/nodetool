@@ -260,7 +260,8 @@ private slots:
     QTRY_COMPARE_WITH_TIMEOUT(statusOf(session, id), QString("completed"), 30000);
     QCOMPARE(runtime.selectedRunId(), id);
     QCOMPARE(runtime.nodeState("out").outputs.value_or(QJsonObject{})["items"].toArray(), (QJsonArray{0, 1, 2}));
-    QCOMPARE(runtime.nodeState("out").text, QString("[0,1,2]"));
+    // Structured values stay in outputs; the card text preview never shows raw JSON.
+    QVERIFY(runtime.nodeState("out").text.isEmpty());
     QCOMPARE(runtime.nodeState("repeat").status, QString("completed"));
     QVERIFY(runtime.nodeState("disabled").isEmpty());
     QVERIFY2(errors.isEmpty(), qPrintable(errors.isEmpty() ? QString() : errors.first().first().toString()));

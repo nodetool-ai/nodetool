@@ -194,8 +194,8 @@ QString toJsonString(MissingRuntimeDetailsRuntimePackage value) {
     case MissingRuntimeDetailsRuntimePackage::Nodejs: return QStringLiteral("nodejs");
     case MissingRuntimeDetailsRuntimePackage::YtDlp: return QStringLiteral("yt-dlp");
     case MissingRuntimeDetailsRuntimePackage::Rust: return QStringLiteral("rust");
-    case MissingRuntimeDetailsRuntimePackage::Manimgx: return QStringLiteral("manimgx");
     case MissingRuntimeDetailsRuntimePackage::SdCpp: return QStringLiteral("sd-cpp");
+    case MissingRuntimeDetailsRuntimePackage::Acestep: return QStringLiteral("acestep");
     case MissingRuntimeDetailsRuntimePackage::Wan2gp: return QStringLiteral("wan2gp");
     case MissingRuntimeDetailsRuntimePackage::Blender: return QStringLiteral("blender");
     case MissingRuntimeDetailsRuntimePackage::Chrome: return QStringLiteral("chrome");
@@ -224,8 +224,8 @@ std::optional<MissingRuntimeDetailsRuntimePackage> fromJsonString_MissingRuntime
     if (value == QStringLiteral("nodejs")) return MissingRuntimeDetailsRuntimePackage::Nodejs;
     if (value == QStringLiteral("yt-dlp")) return MissingRuntimeDetailsRuntimePackage::YtDlp;
     if (value == QStringLiteral("rust")) return MissingRuntimeDetailsRuntimePackage::Rust;
-    if (value == QStringLiteral("manimgx")) return MissingRuntimeDetailsRuntimePackage::Manimgx;
     if (value == QStringLiteral("sd-cpp")) return MissingRuntimeDetailsRuntimePackage::SdCpp;
+    if (value == QStringLiteral("acestep")) return MissingRuntimeDetailsRuntimePackage::Acestep;
     if (value == QStringLiteral("wan2gp")) return MissingRuntimeDetailsRuntimePackage::Wan2gp;
     if (value == QStringLiteral("blender")) return MissingRuntimeDetailsRuntimePackage::Blender;
     if (value == QStringLiteral("chrome")) return MissingRuntimeDetailsRuntimePackage::Chrome;
@@ -729,10 +729,10 @@ GraphNodeUiProperties GraphNodeUiProperties::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("exposed_inputs_labeled")) {
             if (val.isNull()) {
-                out.exposed_inputs_labeled = Nullable<bool>{std::nullopt};
+                out.exposed_inputs_labeled = Nullable<std::vector<QString>>{std::nullopt};
             } else {
-                if (val.isBool()) {
-                    out.exposed_inputs_labeled = Nullable<bool>{val.toBool()};
+                if (val.isArray()) {
+                    out.exposed_inputs_labeled = Nullable<std::vector<QString>>{[&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString()); } return v; }()};
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -826,7 +826,7 @@ QJsonObject GraphNodeUiProperties::toJson() const {
     }
     if (exposed_inputs_labeled.has_value()) {
         if (exposed_inputs_labeled->value.has_value()) {
-            obj.insert(QStringLiteral("exposed_inputs_labeled"), QJsonValue(*exposed_inputs_labeled->value));
+            obj.insert(QStringLiteral("exposed_inputs_labeled"), [&]() { QJsonArray a; for (const auto& el : (*exposed_inputs_labeled->value)) { a.append(QJsonValue(el)); } return QJsonValue(a); }());
         } else {
             obj.insert(QStringLiteral("exposed_inputs_labeled"), QJsonValue(QJsonValue::Null));
         }

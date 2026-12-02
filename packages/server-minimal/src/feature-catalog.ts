@@ -2808,23 +2808,6 @@ export const OPTIONAL_FEATURE_CATALOG: readonly FeatureDescriptor[] = [
     ]
   },
   {
-    "id": "manimgx",
-    "packageName": "@nodetool-ai/manimgx-nodes",
-    "packId": "manimgx",
-    "apiVersion": 1,
-    "requires": [
-      "llm"
-    ],
-    "capabilities": [
-      "nodes:manimgx"
-    ],
-    "nodeTypes": [
-      "nodetool.manimgx.GenerateScene",
-      "nodetool.manimgx.InspectScene",
-      "nodetool.manimgx.RenderScene"
-    ]
-  },
-  {
     "id": "minimax",
     "packageName": "@nodetool-ai/minimax-nodes",
     "packId": "minimax",

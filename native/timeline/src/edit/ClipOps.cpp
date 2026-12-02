@@ -1,8 +1,23 @@
 #include "edit/ClipOps.h"
+#include "edit/TypedEdits.h"
+#include "edit/EditActions.h"
+#include "edit/MusicClipEdits.h"
+#include "edit/MusicMoveClip.h"
+#include "edit/MusicSectionEdits.h"
+#include "edit/groups/GroupOps.h"
+#include "edit/speed/SpeedOperations.h"
 #include "scene/Animation.h"
+#include "midi/RegionParams.h"
+#include "midi/PatternExpand.h"
+#include "edit/targeting/RangeSplit.h"
 #include "scene/ParamCurves.h"
+#include "music/MusicPlan.h"
+#include "music/MusicDocument.h"
+#include "model/DocumentFields.h"
 
 #include <QJsonArray>
+#include <QHash>
+#include <QMap>
 #include <QUuid>
 
 #include <algorithm>
@@ -473,14 +488,16 @@ IdSet movedWithDependants(const ClipList& clips, const IdSet& movedIds) {
 }
 
 // dropResolve.ts clearWindow
-std::vector<QJsonObject> clearWindow(const QJsonObject& c, double startMs, double endMs) {
-    const double cStart = clipStartMs(c);
-    const double cEnd = clipEndMs(c);
-    if (cEnd <= startMs || cStart >= endMs) return {c};
+std::vector<QJsonObject> clearWindow(const QJsonObject& source, double startMs, double endMs, double bpm, double gridOffsetMs) {
+    const double cStart = clipStartMs(source);
+    const double cEnd = clipEndMs(source);
+    if (cEnd <= startMs || cStart >= endMs) return {source};
+    const auto c = source.value("mediaType").toString() == u"midi" && !source.contains("pattern")
+        ? nt::midi::bakeRegionQuantize(source, bpm, gridOffsetMs) : source;
     if (cStart >= startMs && cEnd <= endMs) return {};
     if (cStart < startMs && cEnd > endMs) {
-        const auto [head, rest] = splitClip(c, startMs);
-        const auto tail = splitClip(rest, endMs).second;
+        const auto [head, rest] = splitClip(c, startMs, bpm, QStringLiteral("shorten"), gridOffsetMs);
+        const auto tail = splitClip(rest, endMs, bpm, QStringLiteral("shorten"), gridOffsetMs).second;
         return {head, tail};
     }
     if (cStart < startMs) return {trimClip(c, QStringLiteral("end"), startMs - cEnd)};
@@ -564,8 +581,10 @@ QJsonObject trimClip(const QJsonObject& clip, const QString& edge, double deltaM
     const bool start = edge == u"start";
 
     const bool hold = isHoldRemap(clip);
-    const double sourceDeltaMs = hold ? 0 : deltaMs * rate;
-    if (hold) { maxDurationMs.reset(); }
+    const double loop = clip.value("loopLengthMs").toDouble();
+    const bool loopTail = !start && loop > 0 && loop < clipDurationMs(clip);
+    const double sourceDeltaMs = hold || loopTail ? 0 : deltaMs * rate;
+    if (hold || loopTail) { maxDurationMs.reset(); }
     const double nextStartMs = start ? clipStartMs(clip) - deltaMs : clipStartMs(clip);
     const double nextDurationMs = clipDurationMs(clip) + deltaMs;
     const double rawInPointMs = start ? inPointMs - sourceDeltaMs : inPointMs;
@@ -591,6 +610,10 @@ QJsonObject trimClip(const QJsonObject& clip, const QString& edge, double deltaM
         next.insert(QStringLiteral("inPointMs"), nextInPointMs);
         next.insert(QStringLiteral("outPointMs"), nextOutPointMs);
     }
+    if (loopTail && nextDurationMs <= loop) {
+        next.remove(QStringLiteral("loopLengthMs"));
+        next.insert("outPointMs", inPointMs + nextDurationMs * rate);
+    }
     if (present(clip, "caption") && start) {
         next.insert(QStringLiteral("caption"),
                     retimeCaption(clip.value(u"caption").toObject(), clipStartMs(clip) - nextStartMs));
@@ -610,7 +633,128 @@ QJsonObject trimClip(const QJsonObject& clip, const QString& edge, double deltaM
     return next;
 }
 
-std::pair<QJsonObject, QJsonObject> splitClip(const QJsonObject& clip, double atMs) {
+namespace {
+std::optional<double> midiCurveValue(const QJsonArray& points, double tick, bool step = false) {
+    std::optional<QJsonObject> previous;
+    for (const auto& value : points) {
+        const auto point = value.toObject();
+        const double at = point.value("tick").toDouble();
+        if (at <= tick) {
+            previous = point;
+            continue;
+        }
+        if (!previous) { return std::nullopt; }
+        const double v = previous->value("value").toDouble();
+        if (step) { return v; }
+        const double from = previous->value("tick").toDouble();
+        return v + (point.value("value").toDouble() - v) * (tick - from) / (at - from);
+    }
+    return previous ? std::optional<double>(previous->value("value").toDouble()) : std::nullopt;
+}
+QJsonObject midiExpressionBefore(const QJsonObject& expression, double length) {
+    QJsonObject result;
+    for (const auto* key : {"pitch", "volume", "pan", "brightness"}) {
+        const auto points = expression.value(QLatin1String(key)).toArray();
+        QJsonArray kept;
+        for (const auto& point : points) {
+            if (point.toObject().value("tick").toDouble() <= length) { kept.append(point); }
+        }
+        if (!kept.isEmpty() && kept.size() < points.size() &&
+            kept.last().toObject().value("tick").toDouble() < length) {
+            if (const auto value = midiCurveValue(points, length)) {
+                kept.append(QJsonObject{{"tick", length}, {"value", *value}});
+            }
+        }
+        if (!kept.isEmpty()) { result.insert(QLatin1String(key), kept); }
+    }
+    return result;
+}
+QJsonObject midiExpressionAfter(const QJsonObject& expression, double offset) {
+    QJsonObject result;
+    for (const auto* key : {"pitch", "volume", "pan", "brightness"}) {
+        const auto points = expression.value(QLatin1String(key)).toArray();
+        if (points.isEmpty()) { continue; }
+        QJsonArray kept;
+        for (const auto& value : points) {
+            auto point = value.toObject();
+            const double tick = point.value("tick").toDouble();
+            if (tick >= offset) {
+                point.insert("tick", tick - offset);
+                kept.append(point);
+            }
+        }
+        if (kept.isEmpty() || kept.first().toObject().value("tick").toDouble() > 0) {
+            if (const auto value = midiCurveValue(points, offset)) {
+                kept.prepend(QJsonObject{{"tick", 0}, {"value", *value}});
+            }
+        }
+        result.insert(QLatin1String(key), kept);
+    }
+    return result;
+}
+std::pair<QJsonArray, QJsonArray> midiSplitControllers(const QJsonArray& lanes, double from, double cut, double end) {
+    QJsonArray left;
+    QJsonArray right;
+    for (const auto& value : lanes) {
+        const auto lane = value.toObject();
+        const auto points = lane.value("points").toArray();
+        const bool step = lane.value("interpolation").toString() == u"step";
+        QJsonArray visible;
+        bool beforeWindow = false;
+        bool afterWindow = false;
+        for (const auto& p : points) {
+            const double tick = p.toObject().value("tick").toDouble();
+            beforeWindow = beforeWindow || tick < from;
+            afterWindow = afterWindow || tick >= end;
+            if (tick >= from && tick < end) { visible.append(p); }
+        }
+        const auto pointAt = [&](double tick, double at) {
+            return QJsonObject{{"id", newId()}, {"tick", tick}, {"value", std::floor(at + 0.5)}};
+        };
+        if (beforeWindow && (visible.isEmpty() || visible.first().toObject().value("tick").toDouble() > from)) {
+            if (const auto v = midiCurveValue(points, from, step)) { visible.prepend(pointAt(from, *v)); }
+        }
+        if (!step && afterWindow && !visible.isEmpty() && visible.last().toObject().value("tick").toDouble() < end - 1) {
+            if (const auto v = midiCurveValue(points, end - 1)) { visible.append(pointAt(end - 1, *v)); }
+        }
+        QJsonArray before;
+        QJsonArray after;
+        for (const auto& p : visible) {
+            auto point = p.toObject();
+            const double tick = point.value("tick").toDouble();
+            if (tick < cut) { before.append(point); }
+            else {
+                point.insert("id", newId());
+                point.insert("tick", tick - cut);
+                after.append(point);
+            }
+        }
+        if (!step && !before.isEmpty() && !after.isEmpty() && before.last().toObject().value("tick").toDouble() < cut - 1) {
+            if (const auto v = midiCurveValue(points, cut - 1)) { before.append(pointAt(cut - 1, *v)); }
+        }
+        if (!before.isEmpty()) {
+            auto copy = lane;
+            copy.insert("points", before);
+            left.append(copy);
+            if (after.isEmpty() || after.first().toObject().value("tick").toDouble() > 0) {
+                if (const auto v = midiCurveValue(points, cut, step)) { after.prepend(pointAt(0, *v)); }
+            }
+        }
+        if (!after.isEmpty()) {
+            auto copy = lane;
+            copy.insert("id", newId());
+            copy.insert("points", after);
+            right.append(copy);
+        }
+    }
+    return {left, right};
+}
+} // namespace
+
+std::pair<QJsonObject, QJsonObject> splitClip(const QJsonObject& source, double atMs, double bpm,
+                                               const QString& crossing, double gridOffsetMs) {
+    const auto clip = source.value("mediaType").toString() == u"midi" && !source.contains("pattern")
+        ? nt::midi::bakeRegionQuantize(source, bpm, gridOffsetMs) : source;
     if (isGroupClip(clip)) {
         throw OpError("splitClip cannot split a group — split the clips inside it instead");
     }
@@ -680,6 +824,75 @@ std::pair<QJsonObject, QJsonObject> splitClip(const QJsonObject& clip, double at
     }
     if (animations) right.insert(QStringLiteral("animations"), animations->second);
     if (!paramCurves.isEmpty()) right.insert(QStringLiteral("paramCurves"), sliceCurves(paramCurves, cutT, 1, paramTolerance));
+    if (clip.value("mediaType").toString() == u"midi" && clip.value("pattern").isObject()) {
+        const double phase = clip.value("patternPhaseTicks").toDouble() + std::floor(inPointMs * bpm * 960 / 60000 + 0.5);
+        for (auto* half : {&left, &right}) {
+            half->remove(QStringLiteral("notes"));
+            half->remove(QStringLiteral("controllers"));
+            half->insert("inPointMs", 0);
+            if (clip.contains("outPointMs")) { half->insert("outPointMs", clipDurationMs(*half)); }
+            else { half->remove(QStringLiteral("outPointMs")); }
+        }
+        if (phase > 0) { left.insert("patternPhaseTicks", phase); }
+        else { left.remove(QStringLiteral("patternPhaseTicks")); }
+        right.insert("patternPhaseTicks", phase + std::floor(leftDurationMs * bpm * 960 / 60000 + 0.5));
+    } else if (clip.value("mediaType").toString() == u"midi") {
+        const double ticksPerMs = 960.0 * bpm / 60000.0;
+        const double windowStart = std::floor(inPointMs * ticksPerMs + 0.5);
+        const double windowEnd = std::floor((inPointMs + clipDurationMs(clip)) * ticksPerMs + 0.5);
+        const double cut = std::floor((inPointMs + leftDurationMs) * ticksPerMs + 0.5);
+        QJsonArray before;
+        QJsonArray after;
+        for (const auto& value : clip.value("notes").toArray()) {
+            auto note = value.toObject();
+            const double tick = note.value("startTick").toDouble();
+            if (tick < windowStart || tick >= windowEnd) {
+                continue;
+            }
+            if (tick >= cut) {
+                note.insert("id", newId());
+                note.insert("startTick", tick - cut);
+                after.append(note);
+            } else {
+                const double length = std::min(note.value("durationTick").toDouble(), cut - tick);
+                const double end = tick + note.value("durationTick").toDouble();
+                if (end > cut && crossing == u"split") {
+                    auto tail = note;
+                    tail.insert("id", newId());
+                    tail.insert("startTick", 0);
+                    tail.insert("durationTick", end - cut);
+                    if (note.contains("expression")) {
+                        const auto expression = midiExpressionAfter(note.value("expression").toObject(), cut - tick);
+                        if (expression.isEmpty()) { tail.remove(QStringLiteral("expression")); }
+                        else { tail.insert("expression", expression); }
+                    }
+                    after.prepend(tail);
+                }
+                if (length < note.value("durationTick").toDouble() && note.contains("expression")) {
+                    const auto expression = midiExpressionBefore(note.value("expression").toObject(), length);
+                    if (expression.isEmpty()) { note.remove(QStringLiteral("expression")); }
+                    else { note.insert("expression", expression); }
+                }
+                note.insert("durationTick", length);
+                before.append(note);
+            }
+        }
+        if (clip.contains("notes")) {
+            left.insert("notes", before);
+            right.insert("notes", after);
+        }
+        if (clip.contains("controllers")) {
+            const auto [leftLanes, rightLanes] = midiSplitControllers(clip.value("controllers").toArray(), windowStart, cut, windowEnd);
+            left.insert("controllers", leftLanes);
+            right.insert("controllers", rightLanes);
+        }
+        right.insert("inPointMs", 0);
+        if (clip.contains("outPointMs")) {
+            right.insert("outPointMs", rightDurationMs);
+        } else {
+            right.remove(QStringLiteral("outPointMs"));
+        }
+    }
     return {left, right};
 }
 
@@ -921,7 +1134,7 @@ ClipList resolveOverwrite(const ClipList& clips, const IdSet& movedIds, const Ri
         for (const auto& [key, unit] : units) {
             std::vector<std::vector<QJsonObject>> pieces;
             try {
-                for (const auto& c : unit) pieces.push_back(clearWindow(c, mStart, mEnd));
+                for (const auto& c : unit) pieces.push_back(clearWindow(c, mStart, mEnd, options.bpm, options.gridOffsetMs));
             } catch (const OpError&) {
                 continue;
             }
@@ -1003,7 +1216,7 @@ ClipList resolveInsert(const ClipList& clips, const IdSet& movedIds, const Rippl
         if (std::any_of(unit.begin(), unit.end(), locked)) continue;
         std::vector<std::pair<QJsonObject, QJsonObject>> split;
         try {
-            for (const auto& c : unit) split.push_back(splitClip(c, insertMs));
+            for (const auto& c : unit) split.push_back(splitClip(c, insertMs, options.bpm, QStringLiteral("shorten"), options.gridOffsetMs));
         } catch (const OpError&) {
             continue;
         }
@@ -1324,5 +1537,111 @@ std::vector<double> buildSnapPoints(const SnapPointSource& source) {
     }
     return {set.begin(), set.end()};
 }
+
+namespace {
+double sectionBpm(const QJsonObject& raw) { return raw.value("tempo").toObject().value("bpm").toDouble(120); }
+double sectionBeatMs(const QJsonObject& raw) {
+    const auto signature = raw.value("tempo").toObject().value("timeSignature").toObject();
+    return 60000.0 / sectionBpm(raw) * 4 / signature.value("beatUnit").toDouble(4);
+}
+double sectionBarMs(const QJsonObject& raw, double bar) {
+    if (!std::isfinite(bar) || bar < 1 || std::floor(bar) != bar) { throw OpError("Bar must be a whole number from 1"); }
+    const auto tempo = raw.value("tempo").toObject();
+    return tempo.value("offsetMs").toDouble() + (bar - 1) * sectionBeatMs(raw) *
+        tempo.value("timeSignature").toObject().value("beatsPerBar").toDouble(4);
+}
+double sectionTime(const QJsonObject& raw, const QJsonObject& p, const QString& barKey, const QString& msKey) {
+    if (p.contains(barKey) && p.contains(msKey)) { throw OpError("Send bar or millisecond positions, not both"); }
+    double value;
+    if (p.contains(barKey)) {
+        value = sectionBarMs(raw, p.value(barKey).toDouble(-1));
+        if (barKey == u"atBar") {
+            const double beat = p.value("beat").toDouble(1);
+            if (!std::isfinite(beat) || beat < 1) { throw OpError("beat must be 1 or more"); }
+            value += (beat - 1) * sectionBeatMs(raw);
+        }
+    } else {
+        if (barKey == u"atBar" && p.contains("beat")) { throw OpError("beat needs atBar"); }
+        if (!p.value(msKey).isDouble()) { throw OpError("Send a bar or millisecond position"); }
+        value = p.value(msKey).toDouble();
+    }
+    if (!std::isfinite(value) || value < 0) { throw OpError("Time must be finite and non-negative"); }
+    return value;
+}
+} // namespace
+
+schema::Root applyMusicMoveClip(const schema::Root& root, const QJsonObject& p) {
+    if (!root) { return {}; }
+    const auto& doc = *root;
+    const auto target = resolveResourceId(doc.clips, p.value("clipId").toString(p.value("clip").toString(p.value("target").toString())), "clip");
+    const schema::TimelineClip* clip = nullptr;
+    for (const auto& row : doc.clips) {
+        if (row->idOr() == target) { clip = &row.get(); break; }
+    }
+    if (!clip) { throw OpError(("No clip: " + target).toStdString()); }
+    if (sectionLocked(doc, *clip)) { throw OpError(("Clip is locked: " + clip->nameOr()).toStdString()); }
+    // moveUnitIds: the target, its descendants and, when linked, every clip of its link group.
+    QHash<QString, std::size_t> byId;
+    QHash<QString, std::vector<QString>> byLink;
+    QHash<QString, std::vector<QString>> childrenByParent;
+    for (std::size_t i = 0; i < doc.clips.size(); ++i) {
+        const auto& c = doc.clips[i].get();
+        const auto id = c.idOr();
+        byId.insert(id, i);
+        if (const auto link = c.linkIdOr(); !link.isEmpty()) { byLink[link].push_back(id); }
+        if (const auto parent = c.parentIdOr(); !parent.isEmpty()) { childrenByParent[parent].push_back(id); }
+    }
+    const bool followLinks = p.value("linked").toBool(true);
+    IdSet moving;
+    std::vector<QString> pending{target};
+    while (!pending.empty()) {
+        const QString id = pending.back();
+        pending.pop_back();
+        if (!byId.contains(id) || moving.count(id)) { continue; }
+        moving.insert(id);
+        for (const QString& child : childrenByParent.value(id)) { pending.push_back(child); }
+        const QString link = doc.clips[byId.value(id)]->linkIdOr();
+        if (followLinks && !link.isEmpty()) {
+            for (const QString& linked : byLink.value(link)) { pending.push_back(linked); }
+        }
+    }
+    double earliest = clip->startMsOr();
+    for (const auto& row : doc.clips) {
+        if (!moving.count(row->idOr())) { continue; }
+        if (sectionLocked(doc, row.get())) { throw OpError(("Clip is locked: " + row->nameOr()).toStdString()); }
+        earliest = std::min(earliest, row->startMsOr());
+    }
+    // sectionTime reads only the tempo of the document.
+    const QJsonObject tempo{{QStringLiteral("tempo"), nt::doc::tempoJson(doc)}};
+    const double delta = p.contains("atBar") || p.contains("startMs") ?
+        std::max(-earliest, sectionTime(tempo, p, "atBar", "startMs") - clip->startMsOr()) : 0;
+    QString destination;
+    if (p.contains("trackId")) {
+        destination = resolveResourceId(doc.tracks, p.value("trackId").toString(), "track");
+        for (const auto& track : doc.tracks) {
+            if (track->idOr() == destination &&
+                (track->lockedOr() || !clipFitsTrack(clip->mediaTypeOr(), track->typeOr()))) {
+                throw OpError("The destination track is locked or cannot hold this clip type");
+            }
+        }
+    }
+    using Field = schema::TimelineClip::Field;
+    auto clips = doc.clips;
+    bool changed = false;
+    for (std::size_t i = 0; i < doc.clips.size(); ++i) {
+        const auto& member = doc.clips[i].get();
+        if (!moving.count(member.idOr())) { continue; }
+        const double start = member.startMsOr() + delta;
+        const bool retrack = member.idOr() == target && !destination.isEmpty() && member.trackIdOr() != destination;
+        if (start == member.startMsOr() && member.has(Field::StartMs) && !retrack) { continue; }
+        auto next = member.withStartMs(start);
+        if (retrack) { next = next.withTrackId(destination); }
+        clips = clips.set(i, schema::Box<schema::TimelineClip>(std::move(next)));
+        changed = true;
+    }
+    if (!changed) { return {}; }
+    return std::make_shared<const schema::Document>(doc.withClips(std::move(clips)));
+}
+
 
 }  // namespace nt::edit

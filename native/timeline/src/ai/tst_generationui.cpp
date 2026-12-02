@@ -169,7 +169,7 @@ private slots:
         QTRY_COMPARE(clock.durationMs(), timeline.contentEndMs());
         timeline.undoStack()->redo();
         QTRY_COMPARE(clock.durationMs(), 14000.0);
-        QSignalSpy changes(&timeline, &TimelineModel::timelineChanged);
+        QSignalSpy changes(&timeline, &TimelineModel::changed);
         clock.play(); clock.tick(); clock.pause();
         QCOMPARE(changes.count(), 0);
     }

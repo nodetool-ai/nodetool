@@ -44,22 +44,26 @@ double rmsDb(const std::vector<float>& stereo, double fromMs, double toMs) {
     return 10 * std::log10(sum / static_cast<double>(b - a) + 1e-20);
 }
 Goal loudness(double target) { return {[target](const nt::Clip&) { return target; }, false}; }
-QJsonObject clipOf(const QJsonObject& doc, const QString& id) {
-    for (const auto& v : doc.value("clips").toArray()) {
-        if (v.toObject().value("id").toString() == id) return v.toObject();
-    }
-    return {};
+const nt::schema::TimelineClip& clipOf(const TimelineModel& model, const QString& id) {
+    static const nt::schema::TimelineClip none;
+    const auto* clip = model.findClip(id);
+    return clip ? clip->node.get() : none;
 }
-QJsonObject trackOf(const QJsonObject& doc, const QString& id) {
-    for (const auto& v : doc.value("tracks").toArray()) {
-        if (v.toObject().value("id").toString() == id) return v.toObject();
-    }
-    return {};
+const nt::schema::TimelineTrack& trackOf(const TimelineModel& model, const QString& id) {
+    static const nt::schema::TimelineTrack none;
+    const auto* track = model.timeline().findTrack(id.toStdString());
+    return track ? track->node.get() : none;
 }
-QJsonArray lanePoints(const QJsonObject& track) {
-    for (const auto& v : track.value("automation").toArray()) {
-        const auto lane = v.toObject();
-        if (lane.value("target").toObject().value("param").toString() == u"volumeDb") return lane.value("points").toArray();
+// The points of the volumeDb lane of a track as (timeMs, value).
+QList<QPair<double, double>> lanePoints(const TimelineModel& model, const QString& trackId) {
+    const auto& lanes = trackOf(model, trackId).automation;
+    if (!lanes) return {};
+    for (const auto& lane : *lanes) {
+        const auto* mixer = std::get_if<nt::schema::AutomationTargetMixer>(&lane.target);
+        if (!mixer || mixer->paramOr() != u"volumeDb") continue;
+        QList<QPair<double, double>> points;
+        for (const auto& point : lane.points) points.append({point.timeMsOr(), point.valueOr()});
+        return points;
     }
     return {};
 }
@@ -129,16 +133,16 @@ private slots:
         QVERIFY(nt::app::findEdit("setClipsAudioRole"));
         QVERIFY(model->applyEdit("setClipsAudioRole", {{"selectedIds", QJsonArray{"dlg", "mus"}}, {"role", "sfx"}}));
         QCOMPARE(model->undoStack()->count(), 1);
-        QCOMPARE(clipOf(model->timeline().raw, "dlg").value("audioRole").toString(), QString("sfx"));
-        QCOMPARE(clipOf(model->timeline().raw, "mus").value("audioRole").toString(), QString("sfx"));
+        QCOMPARE(clipOf(*model, "dlg").audioRoleOr(), QString("sfx"));
+        QCOMPARE(clipOf(*model, "mus").audioRoleOr(), QString("sfx"));
         // The same role again is no edit. An unknown role is refused.
         QVERIFY(!model->applyEdit("setClipsAudioRole", {{"selectedIds", QJsonArray{"dlg"}}, {"role", "sfx"}}));
         QVERIFY(!model->applyEdit("setClipsAudioRole", {{"selectedIds", QJsonArray{"dlg"}}, {"role", "Foley"}}));
         QCOMPARE(model->undoStack()->count(), 1);
         model->undoStack()->undo();
-        QCOMPARE(clipOf(model->timeline().raw, "dlg").value("audioRole").toString(), QString("dialogue"));
+        QCOMPARE(clipOf(*model, "dlg").audioRoleOr(), QString("dialogue"));
         QVERIFY(model->applyEdit("setClipsAudioRole", {{"selectedIds", QJsonArray{"dlg"}}, {"role", ""}}));
-        QVERIFY(!clipOf(model->timeline().raw, "dlg").contains("audioRole"));
+        QVERIFY(!clipOf(*model, "dlg").audioRole().has_value());
     }
 
     void setRoleSkipsLockedAndSilentClips() {
@@ -154,17 +158,17 @@ private slots:
         raw.insert("clips", clips);
         auto model = load(QJsonDocument(raw).toJson());
         QVERIFY(!model->applyEdit("setClipsAudioRole", {{"selectedIds", QJsonArray{"dlg", "picture"}}, {"role", "sfx"}}));
-        QCOMPARE(clipOf(model->timeline().raw, "dlg").value("audioRole").toString(), QString("dialogue"));
+        QCOMPARE(clipOf(*model, "dlg").audioRoleOr(), QString("dialogue"));
     }
 
     void volumesAreOneUndoEntryAndClamped() {
         auto model = load(duckingDocument());
         QVERIFY(model->applyEdit("setClipsVolumeDb", {{"volumes", QJsonObject{{"dlg", -4.5}, {"mus", 99}}}}));
         QCOMPARE(model->undoStack()->count(), 1);
-        QCOMPARE(clipOf(model->timeline().raw, "dlg").value("volumeDb").toDouble(), -4.5);
-        QCOMPARE(clipOf(model->timeline().raw, "mus").value("volumeDb").toDouble(), 24.0);
+        QCOMPARE(clipOf(*model, "dlg").volumeDbOr(), -4.5);
+        QCOMPARE(clipOf(*model, "mus").volumeDbOr(), 24.0);
         model->undoStack()->undo();
-        QVERIFY(!clipOf(model->timeline().raw, "dlg").contains("volumeDb"));
+        QVERIFY(!clipOf(*model, "dlg").volumeDb.has_value());
     }
 
     void duckingEditWritesAndReplacesALane() {
@@ -174,28 +178,28 @@ private slots:
                        QJsonObject{{"timeMs", 4000}, {"value", -15}}, QJsonObject{{"timeMs", 4800}, {"value", 0}}}}});
         QVERIFY(model->applyEdit("applyDucking", first));
         QCOMPARE(model->undoStack()->count(), 1);
-        auto points = lanePoints(trackOf(model->timeline().raw, "music"));
+        auto points = lanePoints(*model, "music");
         QCOMPARE(points.size(), 4);
-        QCOMPARE(points[1].toObject().value("value").toDouble(), -15.0);
+        QCOMPARE(points[1].second, -15.0);
         // Running it again with other settings replaces the points of the range, it does not stack.
         const QJsonObject second = duckPayload({{"music", 0, 10000,
             QJsonArray{QJsonObject{{"timeMs", 1500}, {"value", 0}}, QJsonObject{{"timeMs", 2000}, {"value", -6}},
                        QJsonObject{{"timeMs", 4000}, {"value", -6}}, QJsonObject{{"timeMs", 4500}, {"value", 0}}}}});
         QVERIFY(model->applyEdit("applyDucking", second));
-        points = lanePoints(trackOf(model->timeline().raw, "music"));
+        points = lanePoints(*model, "music");
         QCOMPARE(points.size(), 4);
-        QCOMPARE(points[1].toObject().value("value").toDouble(), -6.0);
+        QCOMPARE(points[1].second, -6.0);
         // Identical input is no edit, and one undo restores the previous ducking.
         QVERIFY(!model->applyEdit("applyDucking", second));
         model->undoStack()->undo();
-        QCOMPARE(lanePoints(trackOf(model->timeline().raw, "music"))[1].toObject().value("value").toDouble(), -15.0);
+        QCOMPARE(lanePoints(*model, "music")[1].second, -15.0);
         model->undoStack()->undo();
-        QVERIFY(!trackOf(model->timeline().raw, "music").contains("automation"));
+        QVERIFY(!trackOf(*model, "music").automation.has_value());
         QCOMPARE(model->undoStack()->count(), 2);
         // An empty plan clears the range and removes the lane it empties.
         QVERIFY(model->applyEdit("applyDucking", first));
         QVERIFY(model->applyEdit("applyDucking", duckPayload({{"music", 0, 10000, QJsonArray{}}})));
-        QVERIFY(!trackOf(model->timeline().raw, "music").contains("automation"));
+        QVERIFY(!trackOf(*model, "music").automation.has_value());
     }
 
     void duckingEditReplacesOnlyItsHalfOpenRange() {
@@ -205,15 +209,15 @@ private slots:
             {"music", 0, 10000, QJsonArray{QJsonObject{{"timeMs", 0}, {"value", -15}}, QJsonObject{{"timeMs", 9999}, {"value", -15}}}},
             {"music", 10000, 20000, QJsonArray{QJsonObject{{"timeMs", 10000}, {"value", -9}}, QJsonObject{{"timeMs", 19999}, {"value", -9}}}}})));
         // Each dip also gets a flat point just outside its range, unless a neighbour's point is already there.
-        QCOMPARE(lanePoints(trackOf(model->timeline().raw, "music")).size(), 5);
+        QCOMPARE(lanePoints(*model, "music").size(), 5);
         // Running the first range again leaves the second one alone.
         QVERIFY(model->applyEdit("applyDucking", duckPayload({
             {"music", 0, 10000, QJsonArray{QJsonObject{{"timeMs", 0}, {"value", -3}}, QJsonObject{{"timeMs", 9999}, {"value", -3}}}}})));
-        const auto points = lanePoints(trackOf(model->timeline().raw, "music"));
+        const auto points = lanePoints(*model, "music");
         QCOMPARE(points.size(), 5);
-        QCOMPARE(points[0].toObject().value("value").toDouble(), -3.0);
-        QCOMPARE(points[2].toObject().value("timeMs").toDouble(), 10000.0);
-        QCOMPARE(points[2].toObject().value("value").toDouble(), -9.0);
+        QCOMPARE(points[0].second, -3.0);
+        QCOMPARE(points[2].first, 10000.0);
+        QCOMPARE(points[2].second, -9.0);
     }
 
     void duckingEditRefusesWhatTheWebSchemaWouldReject() {
@@ -319,7 +323,7 @@ private slots:
         QCOMPARE(model->undoStack()->count(), 1);
         // Measure the result with the meter alone: clip volume applied by hand to the source signal.
         const auto check = [&](const QString& id, const std::vector<float>& mono, double target) {
-            const double volume = clipOf(model->timeline().raw, id).value("volumeDb").toDouble();
+            const double volume = clipOf(*model, id).volumeDbOr();
             std::vector<float> stereo;
             const float gain = static_cast<float>(std::pow(10.0, volume / 20.0));
             for (float s : mono) { stereo.push_back(s * gain); stereo.push_back(s * gain); }
@@ -329,11 +333,11 @@ private slots:
         check("shout", speech(12, 0.9f, [](double t) { return std::fmod(t, 2.0) < 1.5; }), -23);
         check("bed", bed, -25);
         // The clip without a role is left alone.
-        QVERIFY(!clipOf(model->timeline().raw, "plain").contains("volumeDb"));
+        QVERIFY(!clipOf(*model, "plain").volumeDb.has_value());
         QVERIFY(roles->message().contains("Matched 3 clips"));
         model->undoStack()->undo();
-        QVERIFY(!clipOf(model->timeline().raw, "quiet").contains("volumeDb"));
-        QVERIFY(!clipOf(model->timeline().raw, "bed").contains("volumeDb"));
+        QVERIFY(!clipOf(*model, "quiet").volumeDb.has_value());
+        QVERIFY(!clipOf(*model, "bed").volumeDb.has_value());
     }
 
     void matchAgainRepeatsTheSameVolume() {
@@ -343,11 +347,11 @@ private slots:
         QSignalSpy finished(roles, &AudioRoles::finished);
         roles->matchLoudness({"c"});
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
-        const double first = clipOf(model->timeline().raw, "c").value("volumeDb").toDouble();
+        const double first = clipOf(*model, "c").volumeDbOr();
         roles->matchLoudness({"c"});
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 30000);
         // Measuring ignores the volume already set, so a second run lands on the same value and is no new edit.
-        QCOMPARE(clipOf(model->timeline().raw, "c").value("volumeDb").toDouble(), first);
+        QCOMPARE(clipOf(*model, "c").volumeDbOr(), first);
         QCOMPARE(model->undoStack()->count(), 1);
         QVERIFY(!finished.at(1).at(1).toBool());
     }
@@ -361,12 +365,12 @@ private slots:
         roles->normalize({"c"}, "loudness", -16);
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
         std::vector<float> stereo;
-        float gain = static_cast<float>(std::pow(10.0, clipOf(model->timeline().raw, "c").value("volumeDb").toDouble() / 20.0));
+        float gain = static_cast<float>(std::pow(10.0, clipOf(*model, "c").volumeDbOr() / 20.0));
         for (float s : sig) { stereo.push_back(s * gain); stereo.push_back(s * gain); }
         QVERIFY(std::abs(lufsOf(stereo) + 16) <= 0.2);
         roles->normalize({"c"}, "peak", -3);
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 30000);
-        gain = static_cast<float>(std::pow(10.0, clipOf(model->timeline().raw, "c").value("volumeDb").toDouble() / 20.0));
+        gain = static_cast<float>(std::pow(10.0, clipOf(*model, "c").volumeDbOr() / 20.0));
         float peak = 0;
         for (float s : sig) peak = std::max(peak, std::abs(s * gain));
         QVERIFY(std::abs(20 * std::log10(peak) + 3) <= 0.1);
@@ -381,13 +385,13 @@ private slots:
         auto model = load(document({audioTrack("a", 0)}, {audioClip("c", "a", longTone, 0, 90000, "music")}, 90000));
         auto* roles = AudioRoles::forTimeline(model.get());
         QSignalSpy finished(roles, &AudioRoles::finished);
-        const auto before = model->timeline().raw;
+        const auto before = model->documentObject();  // json-boundary: whole-document snapshot compare
         roles->matchLoudness({});
         QVERIFY(roles->busy());
         roles->cancel();
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
         QVERIFY(!finished.first().at(1).toBool());
-        QCOMPARE(model->timeline().raw, before);
+        QCOMPARE(model->documentObject(), before);  // json-boundary: whole-document snapshot compare
         QCOMPARE(model->undoStack()->count(), 0);
         QVERIFY(roles->message().contains("Cancelled"));
         QVERIFY(!roles->busy());
@@ -402,7 +406,7 @@ private slots:
         QVERIFY(model->applyEdit("setClipsAudioRole", {{"selectedIds", QJsonArray{"c"}}, {"role", "music"}}));
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
         QVERIFY(!finished.first().at(1).toBool());
-        QVERIFY(!clipOf(model->timeline().raw, "c").contains("volumeDb"));
+        QVERIFY(!clipOf(*model, "c").volumeDb.has_value());
         QVERIFY(roles->messageIsError());
         QVERIFY(roles->message().contains("changed"));
         QCOMPARE(model->undoStack()->count(), 1);
@@ -505,8 +509,9 @@ private slots:
         QCOMPARE(model->undoStack()->count(), 1);
         QVERIFY(roles->message().contains("Ducked 1 clip under 2 passages"));
         // Render the music alone through the same mixer the --render-audio command uses.
-        auto soloRaw = model->timeline().raw;
-        auto tracks = soloRaw.value("tracks").toArray();
+        auto soloRaw = model->documentObject();  // json-boundary: the document goes to the JSON-only render parser
+        QJsonArray tracks;
+        for (const auto& track : model->timeline().tracks) tracks.append(model->trackObject(track));  // json-boundary: rows for the JSON-only render parser
         auto voice = tracks[0].toObject();
         voice.insert("muted", true);
         tracks[0] = voice;
@@ -523,7 +528,7 @@ private slots:
         roles->setDuckReduceDb(6);
         roles->duck({});
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 30000);
-        QCOMPARE(lanePoints(trackOf(model->timeline().raw, "music")).size(), 10);
+        QCOMPARE(lanePoints(*model, "music").size(), 10);
         QCOMPARE(model->undoStack()->count(), 2);
         roles->setDuckReduceDb(15);
         // A clip that is not Music or Ambience is not ducked.
@@ -589,27 +594,28 @@ private slots:
         roles->duck({});
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
         QVERIFY2(finished.first().at(1).toBool(), qPrintable(roles->message()));
-        const auto lane = lanePoints(trackOf(model->timeline().raw, "music"));
+        const auto lane = lanePoints(*model, "music");
         // Each clip keeps a dip that starts at its start and holds to its end, whatever its neighbour does.
         QVERIFY2(lane.size() >= 4, qPrintable(QString::number(lane.size())));
         for (const auto& value : lane) {
             // The dip holds to the end of the second clip, and a flat point after it hands the track back.
-            const bool after = value.toObject().value("timeMs").toDouble() >= 20000;
-            QCOMPARE(value.toObject().value("value").toDouble(), after ? 0.0 : -15.0);
+            const bool after = value.first >= 20000;
+            QCOMPARE(value.second, after ? 0.0 : -15.0);
         }
-        const double first = lane.first().toObject().value("timeMs").toDouble();
+        const double first = lane.first().first;
         QCOMPARE(first, 0.0);
         // The same, one clip at a time, in any order: nothing accumulates.
-        const auto before = model->timeline().raw;
+        const auto beforeTracks = model->timeline().document().tracks;
         for (const char* id : {"m2", "m1", "m2"}) {
             roles->duck({id});
             QTRY_VERIFY_WITH_TIMEOUT(!roles->busy(), 30000);
         }
-        QCOMPARE(lanePoints(trackOf(model->timeline().raw, "music")), lane);
-        QCOMPARE(model->timeline().raw.value("tracks"), before.value("tracks"));
+        QCOMPARE(lanePoints(*model, "music"), lane);
+        QVERIFY(model->timeline().document().tracks == beforeTracks);
         // Rendered, both clips sit 15 dB under their unducked level, right across the cut.
-        auto soloRaw = model->timeline().raw;
-        auto tracks = soloRaw.value("tracks").toArray();
+        auto soloRaw = model->documentObject();  // json-boundary: the document goes to the JSON-only render parser
+        QJsonArray tracks;
+        for (const auto& track : model->timeline().tracks) tracks.append(model->trackObject(track));  // json-boundary: rows for the JSON-only render parser
         auto muted = tracks[0].toObject();
         muted.insert("muted", true);
         tracks[0] = muted;
@@ -629,8 +635,8 @@ private slots:
         QSignalSpy finished(roles, &AudioRoles::finished);
         roles->duck({});
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
-        const auto ducked = model->timeline().raw;
-        QVERIFY(!lanePoints(trackOf(ducked, "music")).isEmpty());
+        const auto ducked = model->documentObject();  // json-boundary: whole-document snapshot compare
+        QVERIFY(!lanePoints(*model, "music").isEmpty());
         // The dialogue file goes missing: running Duck again must not clear what is there.
         QFile::remove(m_dir.filePath("voice.wav"));
         const auto plans = planDucking(parse(QJsonDocument(ducked).toJson()), {"mus"}, {}, {}, {});
@@ -640,7 +646,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 30000);
         QVERIFY(!finished.at(1).at(1).toBool());
         QVERIFY(roles->messageIsError());
-        QCOMPARE(model->timeline().raw, ducked);
+        QCOMPARE(model->documentObject(), ducked);  // json-boundary: whole-document snapshot compare
         writeWav(m_dir.filePath("voice.wav"), speech(10, 0.4f, [](double t) { return (t >= 2 && t < 4) || (t >= 6 && t < 7.5); }), 2);
     }
 
@@ -653,7 +659,7 @@ private slots:
         roles->normalize({"c"}, "peak", -3);
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
         QVERIFY2(finished.first().at(1).toBool(), qPrintable(roles->message()));
-        QVERIFY(std::abs(clipOf(model->timeline().raw, "c").value("volumeDb").toDouble() - (-3 - 20 * std::log10(0.25))) < 0.05);
+        QVERIFY(std::abs(clipOf(*model, "c").volumeDbOr() - (-3 - 20 * std::log10(0.25))) < 0.05);
         // Loudness cannot be measured on it, and the message says so.
         roles->normalize({"c"}, "loudness", -16);
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 30000);
@@ -691,7 +697,7 @@ private slots:
         QVERIFY2(finished.first().at(1).toBool(), qPrintable(roles->message()));
         roles->setTarget("dialogue", -23);
         // What plays: the clip with its volume and its effect, through the mixer.
-        const auto rendered = nt::audio::renderOffline(parse(QJsonDocument(model->timeline().raw).toJson()), kRate, 0, 5000);
+        const auto rendered = nt::audio::renderOffline(parse(QJsonDocument(model->documentObject()).toJson()), kRate, 0, 5000);  // json-boundary: the document goes to the JSON-only render parser
         const double loudness = lufsOf(rendered);
         QVERIFY2(std::abs(loudness + 14) <= 0.3, qPrintable(QString::number(loudness) + " LUFS, wanted -14"));
     }
@@ -722,7 +728,7 @@ private slots:
         roles->duck({"m1"});
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
         QVERIFY2(finished.first().at(1).toBool(), qPrintable(roles->message()));
-        const auto rendered = renderMusic(model->timeline().raw, 15000);
+        const auto rendered = renderMusic(model->documentObject(), 15000);  // json-boundary: the document goes to the JSON-only render parser
         const double open = rmsDb(rendered, 1000, 4000);
         QVERIFY2(std::abs(rmsDb(rendered, 6000, 9000) - open + 15) < 0.4, qPrintable(QString::number(rmsDb(rendered, 6000, 9000) - open)));
         QVERIFY2(std::abs(rmsDb(rendered, 11000, 14000) - open) < 0.2, "the clip after a ducked clip stays at full level");
@@ -730,7 +736,7 @@ private slots:
         // Ducking the clip next to it with nothing to duck under leaves the first dip alone, and does not hand it on.
         roles->duck({"m2"});
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 30000);
-        const auto again = renderMusic(model->timeline().raw, 15000);
+        const auto again = renderMusic(model->documentObject(), 15000);  // json-boundary: the document goes to the JSON-only render parser
         QVERIFY(std::abs(rmsDb(again, 6000, 9000) - open + 15) < 0.4);
         QVERIFY2(std::abs(rmsDb(again, 11000, 14000) - open) < 0.2, "an empty plan next to a dip keeps the level");
     }
@@ -748,10 +754,10 @@ private slots:
         roles->duck({});
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
         QVERIFY2(finished.first().at(1).toBool(), qPrintable(roles->message()));
-        const auto lane = lanePoints(trackOf(model->timeline().raw, "music"));
+        const auto lane = lanePoints(*model, "music");
         QVERIFY(!lane.isEmpty());
-        QCOMPARE(lane.last().toObject().value("value").toDouble(), 0.0);
-        const auto rendered = renderMusic(model->timeline().raw, 15000);
+        QCOMPARE(lane.last().second, 0.0);
+        const auto rendered = renderMusic(model->documentObject(), 15000);  // json-boundary: the document goes to the JSON-only render parser
         // Long after the dialogue the music is at full level, whichever clip plays.
         QVERIFY(std::abs(rmsDb(rendered, 11000, 14000) - rmsDb(rendered, 500, 2500)) < 0.3);
     }
@@ -799,10 +805,10 @@ private slots:
                 QTRY_VERIFY_WITH_TIMEOUT(!roles->busy(), 30000);
             }
         }
-        const auto lane = lanePoints(trackOf(model->timeline().raw, "music"));
+        const auto lane = lanePoints(*model, "music");
         // Dialogue never stops, so the track never comes up before the end of the longer clip.
         for (const auto& value : lane) {
-            if (value.toObject().value("timeMs").toDouble() < 10000) QCOMPARE(value.toObject().value("value").toDouble(), -15.0);
+            if (value.first < 10000) QCOMPARE(value.second, -15.0);
         }
     }
 
@@ -824,7 +830,7 @@ private slots:
         roles->normalize({"c"}, "loudness", -30);
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 60000);
         QVERIFY2(finished.first().at(1).toBool(), qPrintable(roles->message()));
-        const auto rendered = nt::audio::renderOffline(parse(QJsonDocument(model->timeline().raw).toJson()), kRate, 0, 4000);
+        const auto rendered = nt::audio::renderOffline(parse(QJsonDocument(model->documentObject()).toJson()), kRate, 0, 4000);  // json-boundary: the document goes to the JSON-only render parser
         QVERIFY2(std::abs(lufsOf(rendered) + 30) <= 0.5, qPrintable(QString::number(lufsOf(rendered)) + " LUFS, wanted -30"));
     }
 
@@ -841,7 +847,7 @@ private slots:
         roles->normalize({"c"}, "loudness", -45);
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 60000);
         QVERIFY2(finished.first().at(1).toBool(), qPrintable(roles->message()));
-        const auto rendered = nt::audio::renderOffline(parse(QJsonDocument(model->timeline().raw).toJson()), kRate, 0, 16000);
+        const auto rendered = nt::audio::renderOffline(parse(QJsonDocument(model->documentObject()).toJson()), kRate, 0, 16000);  // json-boundary: the document goes to the JSON-only render parser
         QVERIFY2(std::abs(lufsOf(rendered) + 45) <= 0.3, qPrintable(QString::number(lufsOf(rendered)) + " LUFS, wanted -45"));
     }
 

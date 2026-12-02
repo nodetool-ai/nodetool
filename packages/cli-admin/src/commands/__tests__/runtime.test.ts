@@ -110,12 +110,12 @@ describe("nodetool runtime", () => {
       packages: Array<{ id: string; installed: boolean; version: string }>;
     };
 
-    // The conda and uv tool packages, the npm packages, sd-cpp, the one
-    // binary package, and Wan2GP, which its own installer sets up.
+    // The conda packages, the npm packages, sd-cpp, the one
+    // binary packages, and Wan2GP, which its own installer sets up.
     expect(listed.packages.map((row) => row.id).sort()).toEqual(
-      [...managedRuntimeIds(), ...Object.keys(RUNTIME_NPM_PACKAGES), "sd-cpp", "wan2gp"].sort()
+      [...managedRuntimeIds(), ...Object.keys(RUNTIME_NPM_PACKAGES), "sd-cpp", "acestep", "wan2gp"].sort()
     );
-    expect(managedRuntimeIds()).toEqual(expect.arrayContaining(["python", "yt-dlp", "manimgx"]));
+    expect(managedRuntimeIds()).toEqual(expect.arrayContaining(["python", "yt-dlp", "rust"]));
     const byId = new Map(listed.packages.map((row) => [row.id, row]));
     expect(byId.get("tokenizer")).toMatchObject({ installed: true, version: "1.0.21" });
     expect(byId.get("pdf-js")).toMatchObject({ installed: false });

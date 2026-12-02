@@ -33,6 +33,8 @@ export interface NodetoolClient {
   readonly baseUrl: string;
   /** Auth token used for new sockets and tRPC calls. */
   readonly authToken: string | null;
+  /** Fetch implementation configured for this client. */
+  readonly fetch: typeof fetch;
   /**
    * Typed tRPC client covering the full {@link AppRouter} surface
    * (threads, messages, models, workflows, jobs, assets, settings, …).
@@ -103,6 +105,7 @@ export function createNodetoolClient(
   return {
     baseUrl,
     authToken,
+    fetch: fetchImpl,
     trpc,
     chat() {
       return new ChatSocket({

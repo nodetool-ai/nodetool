@@ -28021,19 +28021,21 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
             'mp4',
             'webm',
             'mov',
-            'png_sequence'
+            'png_sequence',
+            'wav'
           ]
         },
         required: false,
         title: 'Format',
-        description: 'Output container. mp4 is H.264. webm is VP9, mov is ProRes, and png_sequence is a zip of PNGs with a manifest.json — those three carry alpha.',
+        description: 'Output container. mp4 is H.264, webm is VP9, mov is ProRes, png_sequence is a zip of PNGs with a manifest.json (those three carry alpha), and wav writes uncompressed PCM audio.',
         min: undefined,
         max: undefined,
         values: [
           'mp4',
           'webm',
           'mov',
-          'png_sequence'
+          'png_sequence',
+          'wav'
         ],
         json_schema_extra: undefined,
         default: 'mp4'
@@ -28127,6 +28129,36 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: 1
+      },
+      {
+        name: 'audio_sample_rate',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Audio sample rate',
+        description: 'Output audio sample rate in Hz. wav accepts 44100, 48000, 88200, 96000, or 192000; mp4 and mov accept 44100, 48000, 88200, or 96000; webm accepts 48000 only; ignored for png_sequence.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 48000
+      },
+      {
+        name: 'audio_bit_depth',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Audio bit depth',
+        description: 'PCM bit depth for WAV exports: 16, 24, or 32 (32-bit IEEE 754 float). Ignored for video and PNG sequence formats.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 16
       }
     ],
     outputs: [
@@ -28141,6 +28173,13 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         name: 'frames',
         type: {
           type: 'document',
+          type_args: []
+        }
+      },
+      {
+        name: 'audio',
+        type: {
+          type: 'audio',
           type_args: []
         }
       }
@@ -38495,630 +38534,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     always_emit_output_updates: undefined,
     audio_sink: undefined,
     supports_dynamic_inputs: false,
-    allowed_dynamic_slot_types: undefined,
-    supports_dynamic_outputs: undefined,
-    auto_save_asset: undefined,
-    retry_safe: undefined,
-    append_static_inputs: undefined,
-    cache_ttl: undefined,
-    effect: 'external',
-    primary_output: undefined,
-    model_packs: undefined,
-    platforms: [
-      'node'
-    ],
-    deprecated: undefined,
-    hidden: undefined,
-    replaced_by: undefined
-  },
-  {
-    title: 'Render ManimGX Scene',
-    description: "Render a ManimGX scene, written in Python with Manim Community Edition's API, to an MP4 video. 2D and 3D math animation: equations (LaTeX or Typst), plots, geometry, surfaces and moving cameras, on a Rust GPU engine.\n" +
-      '    manim, manimgx, animation, math, 3d, explainer, equation, latex, plot, video, python\n' +
-      '\n' +
-      '    Use cases:\n' +
-      '    - Animate an equation, proof or algorithm for an explainer video\n' +
-      '    - Turn data wired into the node into an animated chart\n' +
-      '    - Render 3D surfaces and camera moves for a title sequence',
-    namespace: 'nodetool.manimgx',
-    node_type: 'nodetool.manimgx.RenderScene',
-    layout: 'default',
-    body: 'default',
-    properties: [
-      {
-        name: 'code',
-        type: {
-          type: 'str',
-          type_args: []
-        },
-        required: false,
-        title: 'Code',
-        description: "ManimGX scene in Python with Manim Community Edition's API: `import manimgx as m` and a class deriving m.Scene (or m.ThreeDScene) whose construct() animates with self.play(...) and self.wait(...). Values wired into the node's dynamic inputs are `from nodetool_inputs import inputs`, a dict; image, audio and video inputs arrive as file paths.",
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 'import manimgx as m\n' +
-          'from nodetool_inputs import inputs\n' +
-          '\n' +
-          '\n' +
-          'class Title(m.Scene):\n' +
-          '    def construct(self) -> None:\n' +
-          '        title = m.Text(str(inputs.get("title", "Hello, ManimGX")))\n' +
-          '        circle = m.Circle(radius=1.5, color=m.BLUE, fill_opacity=0.3)\n' +
-          '        m.VGroup(circle, title).arrange(m.DOWN, buff=0.5)\n' +
-          '        self.play(m.Create(circle), m.Write(title))\n' +
-          '        self.wait(1)\n'
-      },
-      {
-        name: 'scene_name',
-        type: {
-          type: 'str',
-          type_args: []
-        },
-        required: false,
-        title: 'Scene Name',
-        description: "The Scene class to run. Empty runs the file's only scene.",
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: ''
-      },
-      {
-        name: 'timeout',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Timeout',
-        description: 'Maximum run time in seconds',
-        min: 1,
-        max: 3600,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 300
-      },
-      {
-        name: 'width',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Width',
-        description: 'Video width in pixels (rounded up to even)',
-        min: 16,
-        max: 7680,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 1920
-      },
-      {
-        name: 'height',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Height',
-        description: 'Video height in pixels (rounded up to even)',
-        min: 16,
-        max: 4320,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 1080
-      },
-      {
-        name: 'fps',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'FPS',
-        description: 'Frames per second; motion keeps its timing at any rate',
-        min: 1,
-        max: 120,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 30
-      },
-      {
-        name: 'preset',
-        type: {
-          type: 'enum',
-          type_args: [],
-          values: [
-            'ultrafast',
-            'superfast',
-            'veryfast',
-            'faster',
-            'fast',
-            'medium',
-            'slow',
-            'slower',
-            'veryslow'
-          ]
-        },
-        required: false,
-        title: 'Preset',
-        description: 'x264 encoding speed: faster presets encode sooner but write larger files',
-        min: undefined,
-        max: undefined,
-        values: [
-          'ultrafast',
-          'superfast',
-          'veryfast',
-          'faster',
-          'fast',
-          'medium',
-          'slow',
-          'slower',
-          'veryslow'
-        ],
-        json_schema_extra: undefined,
-        default: 'medium'
-      },
-      {
-        name: 'crf',
-        type: {
-          type: 'float',
-          type_args: []
-        },
-        required: false,
-        title: 'Quality (CRF)',
-        description: 'x264 constant rate factor: lower is higher quality and larger files',
-        min: 0,
-        max: 51,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 23
-      }
-    ],
-    outputs: [
-      {
-        name: 'video',
-        type: {
-          type: 'video',
-          type_args: []
-        }
-      },
-      {
-        name: 'storyboard',
-        type: {
-          type: 'list',
-          type_args: [
-            {
-              type: 'image',
-              type_args: []
-            }
-          ]
-        }
-      },
-      {
-        name: 'report',
-        type: {
-          type: 'str',
-          type_args: []
-        }
-      },
-      {
-        name: 'subtitles',
-        type: {
-          type: 'str',
-          type_args: []
-        }
-      },
-      {
-        name: 'duration',
-        type: {
-          type: 'float',
-          type_args: []
-        }
-      }
-    ],
-    recommended_models: [],
-    inline_fields: [
-      'code'
-    ],
-    input_fields: [],
-    required_settings: [],
-    required_runtimes: [
-      'manimgx'
-    ],
-    is_streaming_input: false,
-    is_streaming_output: false,
-    input_mode: undefined,
-    output_correlation: undefined,
-    is_controlled: false,
-    is_join_node: undefined,
-    is_trigger: undefined,
-    always_emit_output_updates: undefined,
-    audio_sink: undefined,
-    supports_dynamic_inputs: true,
-    allowed_dynamic_slot_types: undefined,
-    supports_dynamic_outputs: undefined,
-    auto_save_asset: undefined,
-    retry_safe: undefined,
-    append_static_inputs: undefined,
-    cache_ttl: undefined,
-    effect: 'external',
-    primary_output: undefined,
-    model_packs: undefined,
-    platforms: [
-      'node'
-    ],
-    deprecated: undefined,
-    hidden: undefined,
-    replaced_by: undefined
-  },
-  {
-    title: 'Inspect ManimGX Scene',
-    description: 'Check a ManimGX scene without rendering video: a storyboard of key frames, the timeline of plays, and 2D layout problems such as clipped content or overlapping text.\n' +
-      '    manim, manimgx, inspect, storyboard, layout, check, preview, animation, python\n' +
-      '\n' +
-      '    Use cases:\n' +
-      "    - Preview a scene's key frames before a full render\n" +
-      '    - Feed layout problems and tracebacks back to an LLM that writes the scene\n' +
-      '    - Grab stills at chosen times',
-    namespace: 'nodetool.manimgx',
-    node_type: 'nodetool.manimgx.InspectScene',
-    layout: 'default',
-    body: 'default',
-    properties: [
-      {
-        name: 'code',
-        type: {
-          type: 'str',
-          type_args: []
-        },
-        required: false,
-        title: 'Code',
-        description: "ManimGX scene in Python with Manim Community Edition's API: `import manimgx as m` and a class deriving m.Scene (or m.ThreeDScene) whose construct() animates with self.play(...) and self.wait(...). Values wired into the node's dynamic inputs are `from nodetool_inputs import inputs`, a dict; image, audio and video inputs arrive as file paths.",
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 'import manimgx as m\n' +
-          'from nodetool_inputs import inputs\n' +
-          '\n' +
-          '\n' +
-          'class Title(m.Scene):\n' +
-          '    def construct(self) -> None:\n' +
-          '        title = m.Text(str(inputs.get("title", "Hello, ManimGX")))\n' +
-          '        circle = m.Circle(radius=1.5, color=m.BLUE, fill_opacity=0.3)\n' +
-          '        m.VGroup(circle, title).arrange(m.DOWN, buff=0.5)\n' +
-          '        self.play(m.Create(circle), m.Write(title))\n' +
-          '        self.wait(1)\n'
-      },
-      {
-        name: 'scene_name',
-        type: {
-          type: 'str',
-          type_args: []
-        },
-        required: false,
-        title: 'Scene Name',
-        description: "The Scene class to run. Empty runs the file's only scene.",
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: ''
-      },
-      {
-        name: 'timeout',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Timeout',
-        description: 'Maximum run time in seconds',
-        min: 1,
-        max: 3600,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 300
-      },
-      {
-        name: 'times',
-        type: {
-          type: 'str',
-          type_args: []
-        },
-        required: false,
-        title: 'Times',
-        description: "Seconds from the start, or 'end', separated by commas (e.g. 0.5,2,end). Empty samples each play's end.",
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: ''
-      }
-    ],
-    outputs: [
-      {
-        name: 'ok',
-        type: {
-          type: 'bool',
-          type_args: []
-        }
-      },
-      {
-        name: 'problems',
-        type: {
-          type: 'bool',
-          type_args: []
-        }
-      },
-      {
-        name: 'report',
-        type: {
-          type: 'str',
-          type_args: []
-        }
-      },
-      {
-        name: 'storyboard',
-        type: {
-          type: 'list',
-          type_args: [
-            {
-              type: 'image',
-              type_args: []
-            }
-          ]
-        }
-      },
-      {
-        name: 'duration',
-        type: {
-          type: 'float',
-          type_args: []
-        }
-      }
-    ],
-    recommended_models: [],
-    inline_fields: [
-      'code'
-    ],
-    input_fields: [],
-    required_settings: [],
-    required_runtimes: [
-      'manimgx'
-    ],
-    is_streaming_input: false,
-    is_streaming_output: false,
-    input_mode: undefined,
-    output_correlation: undefined,
-    is_controlled: false,
-    is_join_node: undefined,
-    is_trigger: undefined,
-    always_emit_output_updates: undefined,
-    audio_sink: undefined,
-    supports_dynamic_inputs: true,
-    allowed_dynamic_slot_types: undefined,
-    supports_dynamic_outputs: undefined,
-    auto_save_asset: undefined,
-    retry_safe: undefined,
-    append_static_inputs: undefined,
-    cache_ttl: undefined,
-    effect: 'external',
-    primary_output: undefined,
-    model_packs: undefined,
-    platforms: [
-      'node'
-    ],
-    deprecated: undefined,
-    hidden: undefined,
-    replaced_by: undefined
-  },
-  {
-    title: 'Generate ManimGX Scene',
-    description: 'Describe a math or 3D animation and get a video: a language model writes a ManimGX scene, ManimGX inspects it, and the model fixes errors and layout problems from the report and storyboard before the final render.\n' +
-      '    manim, manimgx, animation, math, explainer, generate, llm, agent, 3d, video, python\n' +
-      '\n' +
-      '    Use cases:\n' +
-      '    - Explain a formula, theorem or algorithm as a short animation\n' +
-      '    - Make a 3D visualization from a sentence\n' +
-      '    - Draft a scene to refine in a RenderScene node',
-    namespace: 'nodetool.manimgx',
-    node_type: 'nodetool.manimgx.GenerateScene',
-    layout: 'default',
-    body: 'default',
-    properties: [
-      {
-        name: 'model',
-        type: {
-          type: 'language_model',
-          type_args: []
-        },
-        required: false,
-        title: 'Model',
-        description: 'Model that writes the scene. A vision model also reads the storyboard.',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'language_model',
-          provider: 'empty',
-          id: '',
-          name: '',
-          path: null,
-          supported_tasks: []
-        }
-      },
-      {
-        name: 'prompt',
-        type: {
-          type: 'str',
-          type_args: []
-        },
-        required: false,
-        title: 'Prompt',
-        description: 'What to animate. Wired dynamic inputs reach the scene as `inputs`.',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: ''
-      },
-      {
-        name: 'max_attempts',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Max Attempts',
-        description: 'Write-and-inspect rounds before rendering',
-        min: 1,
-        max: 8,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 3
-      },
-      {
-        name: 'send_storyboard',
-        type: {
-          type: 'bool',
-          type_args: []
-        },
-        required: false,
-        title: 'Send Storyboard',
-        description: 'Show the model the storyboard pictures with layout problems (needs a vision model)',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: true
-      },
-      {
-        name: 'width',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Width',
-        description: 'Video width in pixels',
-        min: 16,
-        max: 7680,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 1920
-      },
-      {
-        name: 'height',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Height',
-        description: 'Video height in pixels',
-        min: 16,
-        max: 4320,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 1080
-      },
-      {
-        name: 'fps',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'FPS',
-        description: 'Frames per second',
-        min: 1,
-        max: 120,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 30
-      },
-      {
-        name: 'timeout',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Timeout',
-        description: 'Maximum seconds for each ManimGX run',
-        min: 1,
-        max: 3600,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 300
-      }
-    ],
-    outputs: [
-      {
-        name: 'video',
-        type: {
-          type: 'video',
-          type_args: []
-        }
-      },
-      {
-        name: 'code',
-        type: {
-          type: 'str',
-          type_args: []
-        }
-      },
-      {
-        name: 'storyboard',
-        type: {
-          type: 'list',
-          type_args: [
-            {
-              type: 'image',
-              type_args: []
-            }
-          ]
-        }
-      },
-      {
-        name: 'report',
-        type: {
-          type: 'str',
-          type_args: []
-        }
-      },
-      {
-        name: 'attempts',
-        type: {
-          type: 'int',
-          type_args: []
-        }
-      }
-    ],
-    recommended_models: [],
-    inline_fields: undefined,
-    input_fields: [
-      'prompt'
-    ],
-    required_settings: [],
-    required_runtimes: [
-      'manimgx'
-    ],
-    is_streaming_input: false,
-    is_streaming_output: false,
-    input_mode: undefined,
-    output_correlation: undefined,
-    is_controlled: false,
-    is_join_node: undefined,
-    is_trigger: undefined,
-    always_emit_output_updates: undefined,
-    audio_sink: undefined,
-    supports_dynamic_inputs: true,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
     auto_save_asset: undefined,

@@ -397,7 +397,6 @@ describe("set_setting on a host path", () => {
     const { settingDefinition } = await import("@nodetool-ai/config");
     for (const key of [
       "BLENDER_PATH",
-      "MANIMGX_PATH",
       "SD_CPP_SERVER_PATH",
       "CLAUDE_CLI_PATH"
     ]) {

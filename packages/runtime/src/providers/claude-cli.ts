@@ -473,8 +473,45 @@ export async function resolveClaudeCliPath(
   );
 }
 
+interface NativeHostProcessHandle {
+  stdout: ReadableStream<Uint8Array>;
+  stderr: ReadableStream<Uint8Array>;
+  write(data: string | Uint8Array): boolean;
+  end(): void;
+  kill(signal?: string): boolean;
+  exit: Promise<{ code: number | null; signal: string | null }>;
+}
+
+interface NativeHostProcessGlobal {
+  spawn(
+    command: string,
+    args: string[],
+    options?: { cwd?: string; env?: Record<string, string> }
+  ): NativeHostProcessHandle;
+  readLines(stream: ReadableStream<Uint8Array>): AsyncIterable<string>;
+  isAllowedExecutable?(path: string): boolean;
+}
+
+function getNativeHostProcess(): NativeHostProcessGlobal | null {
+  const hp = (globalThis as Record<string, unknown>)["__hostProcess"];
+  if (!isObjectLike(hp)) return null;
+  if (typeof hp["spawn"] !== "function" || typeof hp["readLines"] !== "function") {
+    return null;
+  }
+  return hp as unknown as NativeHostProcessGlobal;
+}
+
 /** The lookup environment of this process. */
 export async function systemLookupEnv(): Promise<ClaudeCliLookupEnv> {
+  const hostProc = getNativeHostProcess();
+  if (hostProc && typeof hostProc.isAllowedExecutable === "function") {
+    return {
+      platform: "darwin",
+      homedir: "",
+      env: {},
+      isExecutable: async (file) => Boolean(hostProc.isAllowedExecutable?.(file))
+    };
+  }
   const [fs, os] = await Promise.all([
     importNodeBuiltin<typeof import("node:fs/promises")>("node:fs/promises"),
     importNodeBuiltin<typeof import("node:os")>("node:os")
@@ -622,49 +659,69 @@ export async function* runClaudeCli(params: {
   // An inherited NODE_OPTIONS (Electron sets some) breaks an npm-installed CLI.
   delete env["NODE_OPTIONS"];
 
-  const readline = await importNodeBuiltin<typeof import("node:readline")>("node:readline");
-  if (!readline) throw new ClaudeCliNotFoundError("The Claude Agent provider requires Node.js.");
-  if (signal.aborted) return;
+  const hostProc = !params.spawn ? getNativeHostProcess() : null;
+  let readline: typeof import("node:readline") | null = null;
+  if (!hostProc) {
+    readline = await importNodeBuiltin<typeof import("node:readline")>("node:readline");
+    if (!readline) throw new ClaudeCliNotFoundError("The Claude Agent provider requires Node.js.");
+    if (signal.aborted) return;
+  }
 
   log.debug("Spawning Claude CLI", { cliPath: params.cliPath });
-  const child = await (params.spawn ?? defaultSpawn)(params.cliPath, args, {
-    cwd: options.cwd,
-    env
-  });
 
   let sawResult = false;
   let stdinOpen = true;
-  let lines: ReturnType<typeof readline.createInterface> | undefined;
-  const endInput = () => {
-    if (!stdinOpen) return;
-    stdinOpen = false;
-    child.stdin.end();
-  };
-  const onAbort = () => {
-    endInput();
-    child.kill("SIGTERM");
-  };
-  try {
-    let stderrTail = "";
+  let lines: ReturnType<typeof import("node:readline").createInterface> | undefined;
+  let stderrTail = "";
+  const queue = new LineQueue<ClaudeCliMessage>();
+
+  let writeRaw: (text: string) => void;
+  let endRaw: () => void;
+  let killRaw: (sig: NodeJS.Signals) => void;
+  let attachIO: (callbacks: {
+    onLine: (line: string) => void;
+    onClose: (code: number | null, exitSignal: string | null) => void;
+  }) => void;
+
+  if (hostProc) {
+    const proc = hostProc.spawn(params.cliPath, args, { cwd: options.cwd, env });
+    writeRaw = (text) => {
+      proc.write(text);
+    };
+    endRaw = () => {
+      proc.end();
+    };
+    killRaw = (sig) => {
+      proc.kill(sig);
+    };
+    attachIO = ({ onLine, onClose }) => {
+      const stdoutLoop = (async () => {
+        for await (const line of hostProc.readLines(proc.stdout)) {
+          onLine(line);
+        }
+      })().catch(() => undefined);
+      const stderrLoop = (async () => {
+        for await (const line of hostProc.readLines(proc.stderr)) {
+          stderrTail = `${stderrTail}${line}\n`.slice(-STDERR_TAIL_CHARS);
+        }
+      })().catch(() => undefined);
+      void Promise.all([stdoutLoop, stderrLoop, proc.exit]).then(([, , res]) => {
+        onClose(res.code, res.signal);
+      });
+    };
+  } else {
+    const child = await (params.spawn ?? defaultSpawn)(params.cliPath, args, {
+      cwd: options.cwd,
+      env
+    });
     child.stderr.setEncoding?.("utf8");
     child.stderr.on("data", (data: string | Buffer) => {
       stderrTail = (stderrTail + String(data)).slice(-STDERR_TAIL_CHARS);
     });
-    const withStderr = (message: string) => {
-      const tail = stderrTail.trim();
-      return tail ? `${message}. stderr: ${tail}` : message;
-    };
-
-    const queue = new LineQueue<ClaudeCliMessage>();
-    const write = (frame: unknown) => {
-      if (!stdinOpen) return;
-      child.stdin.write(`${JSON.stringify(frame)}\n`);
-    };
     child.stdin.on("error", () => {
       // The process may exit before reading stdin. Its exit status reports why.
       stdinOpen = false;
     });
-
     child.once("error", (err) => {
       queue.fail(
         err.code === "ENOENT"
@@ -672,6 +729,41 @@ export async function* runClaudeCli(params: {
           : new ClaudeCliError(`Failed to start the Claude Code CLI: ${err.message}`)
       );
     });
+    writeRaw = (text) => {
+      child.stdin.write(text);
+    };
+    endRaw = () => {
+      child.stdin.end();
+    };
+    killRaw = (sig) => {
+      child.kill(sig);
+    };
+    attachIO = ({ onLine, onClose }) => {
+      lines = readline!.createInterface({ input: child.stdout, crlfDelay: Infinity });
+      lines.on("line", onLine);
+      child.once("close", onClose);
+    };
+  }
+
+  const endInput = () => {
+    if (!stdinOpen) return;
+    stdinOpen = false;
+    endRaw();
+  };
+  const onAbort = () => {
+    endInput();
+    killRaw("SIGTERM");
+  };
+  try {
+    const withStderr = (message: string) => {
+      const tail = stderrTail.trim();
+      return tail ? `${message}. stderr: ${tail}` : message;
+    };
+
+    const write = (frame: unknown) => {
+      if (!stdinOpen) return;
+      writeRaw(`${JSON.stringify(frame)}\n`);
+    };
 
     if (signal.aborted) return;
 
@@ -729,29 +821,29 @@ export async function* runClaudeCli(params: {
         sawResult = true;
         // One prompt per session: the first result ends it.
         endInput();
-        setTimeout(() => child.kill("SIGTERM"), RESULT_EXIT_GRACE_MS).unref?.();
+        setTimeout(() => killRaw("SIGTERM"), RESULT_EXIT_GRACE_MS).unref?.();
       }
       queue.push(typed as ClaudeCliMessage);
     };
 
-    lines = readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
-    lines.on("line", onLine);
-
-    child.once("close", (code, exitSignal) => {
-      if (signal.aborted || sawResult) {
-        queue.end();
-      } else if (code !== 0) {
-        queue.fail(
-          new ClaudeCliError(
-            withStderr(
-              exitSignal
-                ? `Claude Code CLI was terminated by ${exitSignal}`
-                : `Claude Code CLI exited with code ${code}`
+    attachIO({
+      onLine,
+      onClose: (code, exitSignal) => {
+        if (signal.aborted || sawResult) {
+          queue.end();
+        } else if (code !== 0) {
+          queue.fail(
+            new ClaudeCliError(
+              withStderr(
+                exitSignal
+                  ? `Claude Code CLI was terminated by ${exitSignal}`
+                  : `Claude Code CLI exited with code ${code}`
+              )
             )
-          )
-        );
-      } else {
-        queue.fail(new ClaudeCliError(withStderr("Claude Code CLI exited without a result")));
+          );
+        } else {
+          queue.fail(new ClaudeCliError(withStderr("Claude Code CLI exited without a result")));
+        }
       }
     });
 
@@ -766,6 +858,6 @@ export async function* runClaudeCli(params: {
     lines?.close();
     endInput();
     // A consumer that stopped early leaves the process running its loop.
-    if (!sawResult || signal.aborted) child.kill("SIGTERM");
+    if (!sawResult || signal.aborted) killRaw("SIGTERM");
   }
 }

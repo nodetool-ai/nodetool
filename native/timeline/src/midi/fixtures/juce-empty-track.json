@@ -1,0 +1,42 @@
+{
+    "clips": [
+    ],
+    "createdAt": "2026-11-29T08:29:32.446Z",
+    "durationMs": 0,
+    "fps": 30,
+    "height": 1080,
+    "id": "17de3caa2ee34732904dea1bb4458f0c",
+    "markers": [
+    ],
+    "name": "Untitled video",
+    "projectId": "personal:1",
+    "schemaVersion": 1,
+    "tempo": {
+        "bpm": 120,
+        "offsetMs": 0,
+        "timeSignature": {
+            "beatUnit": 4,
+            "beatsPerBar": 4
+        }
+    },
+    "tracks": [
+        {
+            "id": "df7371ba11434ff4b523f1bb90c076cb",
+            "index": 0,
+            "instrument": {
+                "device": "prophetx",
+                "gainDb": 0,
+                "state": "",
+                "type": "juce"
+            },
+            "locked": false,
+            "name": "midi 1",
+            "type": "midi",
+            "visible": true
+        }
+    ],
+    "transcript": [
+    ],
+    "updatedAt": "2026-11-29T08:29:32.447Z",
+    "width": 1920
+}

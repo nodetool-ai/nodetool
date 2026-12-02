@@ -169,7 +169,7 @@ void FrameExporter::saveToLibrary(const QString& name, const QString& format, co
     if (!m_error.isEmpty()) { emit changed(); return; }
     m_state = "saving";
     const auto image = m_image;
-    const auto project = timeline() ? timeline()->timeline().raw.value("projectId").toString() : QString{};
+    const auto project = timeline() ? timeline()->timeline().document().projectIdOr() : QString{};
     struct Saved { QString error; QJsonObject asset; };
     // native-rules #1: std::shared_ptr result shared with a worker, no justification comment
     auto result = std::make_shared<Saved>();
@@ -204,15 +204,12 @@ QString FrameExporter::localPath(const QUrl& folder) const { return folder.toLoc
 QUrl FrameExporter::folderUrl(const QString& folder) const { return QUrl::fromLocalFile(folder); }
 QVariantMap FrameExporter::startFramePlacement() const {
     if (m_savedAsset.isEmpty() || !timeline()) { return {}; }
-    const auto raw = timeline()->timeline().raw;
-    auto tracks = raw.value("tracks").toArray().toVariantList();
-    std::stable_sort(tracks.begin(), tracks.end(), [](const QVariant& a, const QVariant& b) {
-        return a.toMap().value("index").toDouble() < b.toMap().value("index").toDouble();
-    });
+    std::vector<const nt::schema::TimelineTrack*> tracks;
+    for (const auto& track : timeline()->timeline().document().tracks) { tracks.push_back(&track.get()); }
+    std::stable_sort(tracks.begin(), tracks.end(), [](const auto* a, const auto* b) { return a->indexOr() < b->indexOr(); });
     QString trackId;
-    for (const auto& value : tracks) {
-        const auto track = value.toMap();
-        if (track.value("type") == "video" && !track.value("locked").toBool()) { trackId = track.value("id").toString(); break; }
+    for (const auto* track : tracks) {
+        if (track->typeOr() == "video" && !track->lockedOr()) { trackId = track->idOr(); break; }
     }
     return {{"asset", m_savedAsset}, {"inMs", 0}, {"outMs", 0}, {"videoTrackId", trackId}, {"audioTrackId", QString{}},
         {"newVideoTrack", trackId.isEmpty()}, {"newAudioTrack", false}, {"startMs", timeline()->contentEndMs()},

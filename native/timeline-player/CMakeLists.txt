@@ -86,6 +86,9 @@ add_library(nodetool_timeline_scene STATIC
     src/model/StaticTimelineSource.cpp
     src/model/TimelineDocumentLoader.h
     src/model/TimelineTypes.h
+    src/model/generated/TimelineSchema.h
+    src/model/generated/TimelineSchema.cpp
+    src/model/DocumentFields.h
     src/model/TimelineJson.h
     src/model/TimelineJson.cpp
     src/scene/Animation.h
@@ -116,14 +119,32 @@ add_library(nodetool_timeline_scene STATIC
     src/preview/transitions/TransitionResolver.cpp
     src/platform/CpuUsage.h
     src/platform/CpuUsage.cpp
+    src/render3d/Model3dTypes.h
+    src/render3d/MeshoptDecode.h
+    src/render3d/MeshoptDecode.cpp
+    src/render3d/GltfLoader.h
+    src/render3d/GltfLoader.cpp
+    src/render3d/PoseEvaluator.h
+    src/render3d/PoseEvaluator.cpp
+    src/render3d/CameraMath.h
+    src/render3d/CameraMath.cpp
     src/transcript/CaptionCues.h
     src/transcript/CaptionCues.cpp)
 set_target_properties(nodetool_timeline_scene PROPERTIES AUTOMOC ON)
 target_include_directories(nodetool_timeline_scene PUBLIC src)
 # The scene carried AudioClockFeed before the extraction, so its consumers keep
 # the audio-io headers and symbols through it.
-target_link_libraries(nodetool_timeline_scene PUBLIC Qt6::Core nodetool_audio_io PRIVATE yogacore)
+# The typed document (native/timeline/docs/typed-document.md, D11) is
+# generated from the Zod schema and uses immer.
+include(${CMAKE_CURRENT_LIST_DIR}/../cmake/Immer.cmake)
+target_link_libraries(nodetool_timeline_scene PUBLIC Qt6::Core nodetool_audio_io immer PRIVATE yogacore)
 target_compile_options(nodetool_timeline_scene PRIVATE ${NT_PLAYER_WARNINGS})
+# The generated schema in TimelineSchema.h gives TimelineSchema.cpp, and every file that edits
+# the typed document, more sections than a default MSVC object holds. PUBLIC passes the flag on
+# to every target that includes the schema.
+if(MSVC)
+    target_compile_options(nodetool_timeline_scene PUBLIC /bigobj)
+endif()
 if(NT_PORTABLE)
     target_compile_definitions(nodetool_timeline_scene PUBLIC NT_PORTABLE_PLATFORM)
 endif()
@@ -136,7 +157,7 @@ if(NOT MSVC)
     set_source_files_properties(
         src/scene/Animation.cpp src/scene/ClipScene.cpp src/scene/FlexLayout.cpp src/scene/SvgPath.cpp
         src/scene/TextAnimation.cpp src/scene/TextBlock.cpp src/preview/SceneEval.cpp
-        src/preview/transitions/TransitionResolver.cpp
+        src/preview/transitions/TransitionResolver.cpp src/render3d/CameraMath.cpp
         PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 endif()
 
@@ -250,6 +271,16 @@ add_library(nodetool_timeline_decode STATIC
     src/render2d/RasterSource.cpp
     src/render2d/Render2dRegistrations.h
     src/render2d/Render2dRegistrations.cpp
+    src/render3d/Model3dLayerStyle.h
+    src/render3d/Model3dLayerStyle.cpp
+    src/render3d/Model3dCache.h
+    src/render3d/Model3dCache.cpp
+    src/render3d/Model3dRenderer.h
+    src/render3d/Model3dRenderer.cpp
+    src/render3d/Model3dSource.h
+    src/render3d/Model3dSource.cpp
+    src/render3d/Render3dRegistrations.h
+    src/render3d/Render3dRegistrations.cpp
     ${NT_PLAYER_DECODE_PLATFORM_SOURCES})
 target_link_libraries(nodetool_timeline_decode
     PUBLIC nodetool_timeline_scene Qt6::Gui Qt6::GuiPrivate PkgConfig::FFMPEG ${NT_PLAYER_DECODE_PLATFORM_LIBS}
@@ -264,6 +295,11 @@ qt_add_shaders(nodetool_timeline_decode nodetool_timeline_effects_shaders
     PREFIX "/effects" BASE shaders/effects GLSL "330,440"
     FILES shaders/effects/blend.vert shaders/effects/blend.frag
         shaders/effects/clip.vert shaders/effects/clip.frag shaders/effects/denoise.frag)
+qt_add_shaders(nodetool_timeline_decode nodetool_timeline_render3d_shaders
+    PREFIX "/render3d" BASE shaders/render3d GLSL "330,440"
+    FILES shaders/render3d/model3d.vert shaders/render3d/model3d_beauty.frag
+        shaders/render3d/model3d_clay.frag shaders/render3d/model3d_depth.frag
+        shaders/render3d/model3d_normal.frag)
 
 # The startup registrars of the standard hooks (src/preview/StandardHooks.h).
 # Object libraries, so their objects link into each executable that names
@@ -272,6 +308,8 @@ add_library(nodetool_timeline_effects_registrar OBJECT src/preview/effects/Effec
 target_link_libraries(nodetool_timeline_effects_registrar PUBLIC nodetool_timeline_decode)
 add_library(nodetool_timeline_render2d_registrar OBJECT src/render2d/Render2dStartup.cpp)
 target_link_libraries(nodetool_timeline_render2d_registrar PUBLIC nodetool_timeline_decode)
+add_library(nodetool_timeline_render3d_registrar OBJECT src/render3d/Render3dStartup.cpp)
+target_link_libraries(nodetool_timeline_render3d_registrar PUBLIC nodetool_timeline_decode)
 
 # The mixer uses the same Web Audio filter kernels as the audio nodes.
 if(NOT TARGET nodetool_kernels)
@@ -293,18 +331,37 @@ add_library(nodetool_timeline_audio STATIC
     src/audio/AudioEngine.cpp
     src/audio/AudioSource.h
     src/audio/AudioSource.cpp
+    src/audio/DenormalGuard.h
     src/audio/FadeCurves.h
     src/audio/FadeCurves.cpp
     src/audio/LoopbackCapture.h
     src/audio/LoopbackCapture.cpp
+    src/audio/MasterLimiter.h
+    src/audio/MasterLimiter.cpp
     src/audio/Mixer.h
     src/audio/Mixer.cpp
+    src/audio/ParameterSmoother.h
     src/audio/ShuttleStretch.h
     src/audio/ShuttleStretch.cpp
+    src/audio/SincResampler.h
     src/audio/effects/Effects.h
     src/audio/effects/Effects.cpp
     src/audio/effects/Oversampler.h
     src/audio/effects/Oversampler.cpp
+    src/audio/effects/fable/FableDsp.h
+    src/audio/effects/fable/FableDsp.cpp
+    src/audio/effects/fable/FableParametricEq.h
+    src/audio/effects/fable/FableParametricEq.cpp
+    src/audio/effects/fable/FableDynamics.h
+    src/audio/effects/fable/FableDynamics.cpp
+    src/audio/effects/fable/FableDynamicsEffects.h
+    src/audio/effects/fable/FableDynamicsEffects.cpp
+    src/audio/effects/fable/FableDriveOs.h
+    src/audio/effects/fable/FablePlateReverb.h
+    src/audio/effects/fable/FableColorTime.h
+    src/audio/effects/fable/FableColorTime.cpp
+    src/audio/effects/fable/FableColorTimeEffects.h
+    src/audio/effects/fable/FableColorTimeEffects.cpp
     src/audio/hooks/MixerHooks.h
     src/audio/hooks/MixerHooks.cpp
     src/audio/hooks/SpeedMixRegistration.cpp
@@ -404,7 +461,7 @@ if(BUILD_TESTING)
     qt_add_executable(tst_standardhooks tests/tst_standardhooks.cpp)
     target_compile_definitions(tst_standardhooks PRIVATE NT_STARTUP_REGISTRARS)
     target_link_libraries(tst_standardhooks PRIVATE nodetool_timeline_hooks
-        nodetool_timeline_effects_registrar nodetool_timeline_render2d_registrar nodetool_timeline_playback_registrar Qt6::Test)
+        nodetool_timeline_effects_registrar nodetool_timeline_render2d_registrar nodetool_timeline_render3d_registrar nodetool_timeline_playback_registrar Qt6::Test)
     qt_add_executable(tst_standardhooks_explicit tests/tst_standardhooks.cpp)
     target_link_libraries(tst_standardhooks_explicit PRIVATE nodetool_timeline_hooks Qt6::Test)
     qt_add_executable(tst_standardhooks_effects_first tests/tst_standardhooks.cpp)
@@ -445,12 +502,14 @@ if(BUILD_TESTING)
         ENVIRONMENT_MODIFICATION "QT_QUICK_BACKEND=unset:")
 
     qt_add_executable(tst_audioeffects tests/tst_audioeffects.cpp)
+    qt_add_executable(tst_fabledynamics tests/tst_fabledynamics.cpp)
+    qt_add_executable(tst_fablecolortime tests/tst_fablecolortime.cpp)
     qt_add_executable(tst_ducking tests/tst_ducking.cpp)
     qt_add_executable(tst_liveloudness tests/tst_liveloudness.cpp)
     qt_add_executable(tst_loudness tests/tst_loudness.cpp)
     qt_add_executable(tst_loudnessengine tests/tst_loudnessengine.cpp)
     qt_add_executable(tst_shuttlestretch tests/tst_shuttlestretch.cpp)
-    foreach(test_name tst_audioeffects tst_ducking tst_liveloudness tst_loudness tst_loudnessengine tst_shuttlestretch)
+    foreach(test_name tst_audioeffects tst_fabledynamics tst_fablecolortime tst_ducking tst_liveloudness tst_loudness tst_loudnessengine tst_shuttlestretch)
         set_target_properties(${test_name} PROPERTIES MACOSX_BUNDLE FALSE AUTOMOC ON)
         target_compile_options(${test_name} PRIVATE ${NT_PLAYER_WARNINGS})
         target_link_libraries(${test_name} PRIVATE nodetool_timeline_audio nodetool_audio_io_test_support Qt6::Test)

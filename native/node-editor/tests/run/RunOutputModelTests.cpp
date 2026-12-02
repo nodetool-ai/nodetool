@@ -1,3 +1,4 @@
+#include "../../src/run/OutputValues.h"
 #include "../../src/run/RunOutputModel.h"
 #include "../../src/run/ValidationIssues.h"
 #include <QTest>
@@ -455,8 +456,8 @@ private slots:
   // model_3d: valid ref, asset with model/* MIME, and empty ref JSON fallback.
   const auto model3d = send(QJsonObject{{"type", "model_3d"}, {"uri", "https://example.com/meshes/robot.glb"}});
   QCOMPARE(model3d["renderer"].toString(), QString("model_3d"));
-  QCOMPARE(model3d["model3d"].toMap()["filename"].toString(), QString("robot.glb"));
-  QCOMPARE(model3d["model3d"].toMap()["format"].toString(), QString("glb"));
+  QCOMPARE(model3d["model3d"].value<OutputModel3D>().filename, QString("robot.glb"));
+  QCOMPARE(model3d["model3d"].value<OutputModel3D>().format, QString("glb"));
   const auto modelAsset = send(QJsonObject{{"type", "asset"}, {"mime_type", "model/gltf-binary"}, {"asset_id", "abc123def456"}});
   QCOMPARE(modelAsset["renderer"].toString(), QString("model_3d"));
   const auto emptyModel = send(QJsonObject{{"type", "model_3d"}});
@@ -465,26 +466,26 @@ private slots:
   // document: inline text, UTF-8 byte array, Uint8Array object, PDF bytes, HTTP link, empty fallback.
   const auto docText = send(QJsonObject{{"type", "document"}, {"name", "notes.md"}, {"text", "# Hello\nBody"}});
   QCOMPARE(docText["renderer"].toString(), QString("document"));
-  QCOMPARE(docText["document"].toMap()["title"].toString(), QString("notes.md"));
-  QCOMPARE(docText["document"].toMap()["hasInlineText"].toBool(), true);
-  QCOMPARE(docText["document"].toMap()["inlineText"].toString(), QString("# Hello\nBody"));
+  QCOMPARE(docText["document"].value<OutputDocument>().title, QString("notes.md"));
+  QCOMPARE(docText["document"].value<OutputDocument>().hasInlineText, true);
+  QCOMPARE(docText["document"].value<OutputDocument>().inlineText, QString("# Hello\nBody"));
 
   const auto docBytes = send(QJsonObject{{"type", "document"}, {"data", QJsonArray{72, 105, 33}}});
   QCOMPARE(docBytes["renderer"].toString(), QString("document"));
-  QCOMPARE(docBytes["document"].toMap()["inlineText"].toString(), QString("Hi!"));
+  QCOMPARE(docBytes["document"].value<OutputDocument>().inlineText, QString("Hi!"));
 
   const auto docTypedArray = send(QJsonObject{{"type", "document"}, {"data", QJsonObject{{"0", 79}, {"1", 75}}}});
   QCOMPARE(docTypedArray["renderer"].toString(), QString("document"));
-  QCOMPARE(docTypedArray["document"].toMap()["inlineText"].toString(), QString("OK"));
+  QCOMPARE(docTypedArray["document"].value<OutputDocument>().inlineText, QString("OK"));
 
   const auto docPdf = send(QJsonObject{{"type", "document"}, {"name", "spec.pdf"}, {"data", QJsonArray{37, 80, 68, 70, 45, 49, 46, 52}}});
   QCOMPARE(docPdf["renderer"].toString(), QString("document"));
-  QCOMPARE(docPdf["document"].toMap()["isPdf"].toBool(), true);
-  QCOMPARE(docPdf["document"].toMap()["hasInlineText"].toBool(), false);
+  QCOMPARE(docPdf["document"].value<OutputDocument>().isPdf, true);
+  QCOMPARE(docPdf["document"].value<OutputDocument>().hasInlineText, false);
 
   const auto docHttp = send(QJsonObject{{"type", "document"}, {"uri", "https://host/report.pdf"}});
   QCOMPARE(docHttp["renderer"].toString(), QString("document"));
-  QCOMPARE(docHttp["document"].toMap()["isPdf"].toBool(), true);
+  QCOMPARE(docHttp["document"].value<OutputDocument>().isPdf, true);
   QCOMPARE(docHttp["text"].toString(), QString("[Open document](https://host/report.pdf)"));
 
   const auto emptyDoc = send(QJsonObject{{"type", "document"}});
@@ -511,12 +512,12 @@ private slots:
   };
   const auto sketch = send(QJsonObject{{"type", "sketch"}, {"name", "Hero"}, {"document", sketchDoc}});
   QCOMPARE(sketch["renderer"].toString(), QString("sketch"));
-  const auto sketchMap = sketch["sketch"].toMap();
-  QCOMPARE(sketchMap["width"].toInt(), 16);
-  QCOMPARE(sketchMap["height"].toInt(), 16);
-  QCOMPARE(sketchMap["layerCount"].toInt(), 3);
-  QCOMPARE(sketchMap["visibleLayerCount"].toInt(), 1);
-  const QString previewUri = sketchMap["previewUri"].toString();
+  const auto sketchValue = sketch["sketch"].value<OutputSketch>();
+  QCOMPARE(sketchValue.width, 16);
+  QCOMPARE(sketchValue.height, 16);
+  QCOMPARE(sketchValue.layerCount, 3);
+  QCOMPARE(sketchValue.visibleLayerCount, 1);
+  const QString previewUri = sketchValue.previewUri;
   QVERIFY(previewUri.startsWith("data:image/png;base64,"));
   QImage composited;
   QVERIFY(composited.loadFromData(QByteArray::fromBase64(previewUri.section(',', 1).toLatin1())));
@@ -526,7 +527,7 @@ private slots:
   QCOMPARE(untypedSketch["renderer"].toString(), QString("sketch"));
   const auto refSketch = send(QJsonObject{{"type", "sketch"}, {"sketch_id", "sk1234567890"}});
   QCOMPARE(refSketch["renderer"].toString(), QString("sketch"));
-  QVERIFY(refSketch["sketch"].toMap()["summary"].toString().contains("sk1234567890"));
+  QVERIFY(refSketch["sketch"].value<OutputSketch>().summary.contains("sk1234567890"));
 
   // timeline: inline sequence with tracks/clips/markers, untyped inline, and ref-only.
   const QJsonObject seqDoc{
@@ -544,25 +545,28 @@ private slots:
   };
   const auto timeline = send(QJsonObject{{"type", "timeline"}, {"sequence", seqDoc}});
   QCOMPARE(timeline["renderer"].toString(), QString("timeline"));
-  const auto tlMap = timeline["timeline"].toMap();
-  QCOMPARE(tlMap["name"].toString(), QString("Launch Cut"));
-  QCOMPARE(tlMap["tracks"].toList().size(), 2);
-  QCOMPARE(tlMap["tracks"].toList()[0].toMap()["clips"].toList().size(), 2);
-  QVERIFY(tlMap["meta"].toString().contains("1920"));
-  QVERIFY(tlMap["stats"].toString().contains("2 tracks"));
-  QVERIFY(tlMap["stats"].toString().contains("3 clips"));
+  const auto tlValue = timeline["timeline"].value<OutputTimeline>();
+  QCOMPARE(tlValue.name, QString("Launch Cut"));
+  QCOMPARE(tlValue.tracks.size(), 2);
+  QCOMPARE(tlValue.tracks[0].clips.size(), 2);
+  QVERIFY(tlValue.meta.contains("1920"));
+  QVERIFY(tlValue.stats.contains("2 tracks"));
+  QVERIFY(tlValue.stats.contains("3 clips"));
   const auto untypedTimeline = send(seqDoc);
   QCOMPARE(untypedTimeline["renderer"].toString(), QString("timeline"));
   const auto refTimeline = send(QJsonObject{{"type", "timeline"}, {"timeline_id", "tl9876543210"}});
   QCOMPARE(refTimeline["renderer"].toString(), QString("timeline"));
-  QVERIFY(refTimeline["timeline"].toMap()["summary"].toString().contains("tl9876543210"));
+  QVERIFY(refTimeline["timeline"].value<OutputTimeline>().summary.contains("tl9876543210"));
 
-  // plotly_config: carries plotlyConfig and indented JSON text.
+  // plotly_config: carries the parsed chart and indented JSON text.
   const auto plotly = send(QJsonObject{{"type", "plotly_config"},
     {"config", QJsonObject{{"data", QJsonArray{QJsonObject{{"type", "bar"}, {"x", QJsonArray{"A", "B"}}, {"y", QJsonArray{10, 20}}}}},
                            {"layout", QJsonObject{{"title", "Revenue"}}}}}});
   QCOMPARE(plotly["renderer"].toString(), QString("plotly"));
-  QVERIFY(!plotly["plotlyConfig"].toMap().isEmpty());
+  const auto chart = plotly["chart"].value<OutputChart>();
+  QCOMPARE(chart.title, QString("Revenue"));
+  QCOMPARE(chart.traces.size(), size_t(1));
+  QCOMPARE(chart.traces[0].ys, (std::vector<double>{10, 20}));
   QVERIFY(plotly["text"].toString().contains("Revenue"));
 
   // segmentation_result: object fields with "type" stripped and nested image mask.

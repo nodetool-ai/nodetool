@@ -38,8 +38,28 @@ ColumnLayout {
         // and switches later can leave the sink detached, and the picture black.
         videoOutput: videoView.videoSink
         property bool posterShown: false
-        onSourceChanged: { posterShown = false; videoView.clearFrame() }
+        property bool loadFailed: false
+        onSourceChanged: {
+            posterShown = false
+            loadFailed = false
+            videoView.clearFrame()
+        }
+        onErrorOccurred: {
+            if (player.source.toString().length > 0 && playbackState !== QM.MediaPlayer.PlayingState) {
+                loadFailed = true
+            }
+        }
+        onPlaybackStateChanged: {
+            if (playbackState === QM.MediaPlayer.PlayingState) {
+                loadFailed = false
+            }
+        }
         onMediaStatusChanged: {
+            if (mediaStatus === QM.MediaPlayer.LoadedMedia
+                    || mediaStatus === QM.MediaPlayer.BufferedMedia
+                    || mediaStatus === QM.MediaPlayer.EndOfMedia) {
+                loadFailed = false
+            }
             if (mediaStatus === QM.MediaPlayer.EndOfMedia) {
                 position = 0
             } else if (mediaStatus === QM.MediaPlayer.LoadedMedia && player.video && !posterShown) {
@@ -98,6 +118,7 @@ ColumnLayout {
         Ui.Slider {
             objectName: "mediaPlayerSeek"
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             from: 0
             to: Math.max(1, media.duration)
             value: media.position
@@ -121,7 +142,10 @@ ColumnLayout {
     }
     Ui.Text {
         objectName: "mediaPlayerError"
-        visible: media.error !== QM.MediaPlayer.NoError
+        visible: media.loadFailed
+            && media.error !== QM.MediaPlayer.NoError
+            && media.playbackState !== QM.MediaPlayer.PlayingState
+            && media.duration <= 0
         text: media.errorString || qsTr("This media cannot be played here.")
         tone: Ui.Text.Error
         Layout.fillWidth: true

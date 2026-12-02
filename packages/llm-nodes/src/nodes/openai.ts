@@ -12,8 +12,13 @@ import type {
 } from "@nodetool-ai/node-sdk";
 import type { ImageRef, AudioRef } from "@nodetool-ai/node-sdk";
 import type { Chunk } from "@nodetool-ai/protocol";
-import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { fetchExternalMedia, readCredentialEnv } from "@nodetool-ai/runtime";
+import {
+  fetchExternalMedia,
+  readCredentialEnv,
+  safeFetch,
+  type HostFetchInit,
+  type ProcessingContext
+} from "@nodetool-ai/runtime";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
 import { createLogger } from "@nodetool-ai/config";
 import { encodeWav } from "./gemini.js";
@@ -36,6 +41,17 @@ function authHeaders(apiKey: string) {
     Authorization: `Bearer ${apiKey}`,
     "Content-Type": "application/json"
   };
+}
+
+function openaiFetch(
+  url: string,
+  init: HostFetchInit,
+  context?: ProcessingContext
+): Promise<Response> {
+  if (context?.host) {
+    return context.host.io.fetch(url, init);
+  }
+  return safeFetch(url, init);
 }
 
 // ---------------------------------------------------------------------------
@@ -67,7 +83,7 @@ export class EmbeddingNode extends BaseNode {
   @prop({ type: "int", default: 4096, title: "Chunk Size" })
   declare chunk_size: number;
 
-  async process(): Promise<Record<string, unknown>> {
+  async process(context?: ProcessingContext): Promise<Record<string, unknown>> {
     const apiKey = getApiKey(this._secrets);
     const text = this.input;
     const model = modelIdOf(this.model);
@@ -79,11 +95,15 @@ export class EmbeddingNode extends BaseNode {
     }
     if (chunks.length === 0) chunks.push("");
 
-    const res = await fetch(`${OPENAI_API_BASE}/embeddings`, {
-      method: "POST",
-      headers: authHeaders(apiKey),
-      body: JSON.stringify({ input: chunks, model })
-    });
+    const res = await openaiFetch(
+      `${OPENAI_API_BASE}/embeddings`,
+      {
+        method: "POST",
+        headers: authHeaders(apiKey),
+        body: JSON.stringify({ input: chunks, model })
+      },
+      context
+    );
     if (!res.ok) {
       const err = await res.text();
       throw new Error(`OpenAI Embedding API error ${res.status}: ${err}`);
@@ -141,21 +161,25 @@ export class WebSearchNode extends BaseNode {
   })
   declare query: string;
 
-  async process(): Promise<WebSearchNodeOutputs> {
+  async process(context?: ProcessingContext): Promise<WebSearchNodeOutputs> {
     const apiKey = getApiKey(this._secrets);
     const query = this.query;
     if (!query) throw new Error("Search query cannot be empty");
 
-    const res = await fetch(`${OPENAI_API_BASE}/responses`, {
-      method: "POST",
-      headers: authHeaders(apiKey),
-      body: JSON.stringify({
-        model: OPENAI_WEB_SEARCH_MODEL,
-        tools: [{ type: "web_search" }],
-        tool_choice: "required",
-        input: query
-      })
-    });
+    const res = await openaiFetch(
+      `${OPENAI_API_BASE}/responses`,
+      {
+        method: "POST",
+        headers: authHeaders(apiKey),
+        body: JSON.stringify({
+          model: OPENAI_WEB_SEARCH_MODEL,
+          tools: [{ type: "web_search" }],
+          tool_choice: "required",
+          input: query
+        })
+      },
+      context
+    );
     if (!res.ok) {
       const err = await res.text();
       throw new Error(`OpenAI WebSearch API error ${res.status}: ${err}`);
@@ -218,17 +242,21 @@ export class ModerationNode extends BaseNode {
   })
   declare model: string;
 
-  async process(): Promise<Record<string, unknown>> {
+  async process(context?: ProcessingContext): Promise<Record<string, unknown>> {
     const apiKey = getApiKey(this._secrets);
     const text = this.input;
     const model = this.model;
     if (!text) throw new Error("Input text cannot be empty");
 
-    const res = await fetch(`${OPENAI_API_BASE}/moderations`, {
-      method: "POST",
-      headers: authHeaders(apiKey),
-      body: JSON.stringify({ input: text, model })
-    });
+    const res = await openaiFetch(
+      `${OPENAI_API_BASE}/moderations`,
+      {
+        method: "POST",
+        headers: authHeaders(apiKey),
+        body: JSON.stringify({ input: text, model })
+      },
+      context
+    );
     if (!res.ok) {
       const err = await res.text();
       throw new Error(`OpenAI Moderation API error ${res.status}: ${err}`);
@@ -314,7 +342,7 @@ export class CreateImageNode extends BaseNode {
   })
   declare quality: string;
 
-  async process(): Promise<CreateImageNodeOutputs> {
+  async process(context?: ProcessingContext): Promise<CreateImageNodeOutputs> {
     const apiKey = getApiKey(this._secrets);
     const prompt = this.prompt;
     if (!prompt) throw new Error("Prompt cannot be empty");
@@ -324,18 +352,22 @@ export class CreateImageNode extends BaseNode {
     const quality = this.quality;
     const background = this.background;
 
-    const res = await fetch(`${OPENAI_API_BASE}/images/generations`, {
-      method: "POST",
-      headers: authHeaders(apiKey),
-      body: JSON.stringify({
-        prompt,
-        model,
-        n: 1,
-        size,
-        quality,
-        background
-      })
-    });
+    const res = await openaiFetch(
+      `${OPENAI_API_BASE}/images/generations`,
+      {
+        method: "POST",
+        headers: authHeaders(apiKey),
+        body: JSON.stringify({
+          prompt,
+          model,
+          n: 1,
+          size,
+          quality,
+          background
+        })
+      },
+      context
+    );
     if (!res.ok) {
       const err = await res.text();
       throw new Error(`OpenAI CreateImage API error ${res.status}: ${err}`);
@@ -441,7 +473,7 @@ export class EditImageNode extends BaseNode {
   })
   declare quality: string;
 
-  async process(): Promise<EditImageNodeOutputs> {
+  async process(context?: ProcessingContext): Promise<EditImageNodeOutputs> {
     const apiKey = getApiKey(this._secrets);
     const prompt = this.prompt;
     if (!prompt) throw new Error("Edit prompt cannot be empty");
@@ -474,11 +506,15 @@ export class EditImageNode extends BaseNode {
       formData.append("mask", maskBlob, "mask.png");
     }
 
-    const res = await fetch(`${OPENAI_API_BASE}/images/edits`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}` },
-      body: formData
-    });
+    const res = await openaiFetch(
+      `${OPENAI_API_BASE}/images/edits`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}` },
+        body: formData
+      },
+      context
+    );
     if (!res.ok) {
       const err = await res.text();
       throw new Error(`OpenAI EditImage API error ${res.status}: ${err}`);
@@ -543,7 +579,9 @@ export class ImageVariationNode extends BaseNode {
   })
   declare size: string;
 
-  async process(): Promise<ImageVariationNodeOutputs> {
+  async process(
+    context?: ProcessingContext
+  ): Promise<ImageVariationNodeOutputs> {
     const apiKey = getApiKey(this._secrets);
     const image = this.image;
     if (!image || (!image.data && !image.uri)) {
@@ -562,11 +600,15 @@ export class ImageVariationNode extends BaseNode {
     const imageBlob = await refToBlob(image);
     formData.append("image", imageBlob, "image.png");
 
-    const res = await fetch(`${OPENAI_API_BASE}/images/variations`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}` },
-      body: formData
-    });
+    const res = await openaiFetch(
+      `${OPENAI_API_BASE}/images/variations`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}` },
+        body: formData
+      },
+      context
+    );
     if (!res.ok) {
       const err = await res.text();
       throw new Error(`OpenAI ImageVariation API error ${res.status}: ${err}`);
@@ -690,7 +732,7 @@ export class TextToSpeechNode extends BaseNode {
   })
   declare instructions: string;
 
-  async process(): Promise<TextToSpeechNodeOutputs> {
+  async process(context?: ProcessingContext): Promise<TextToSpeechNodeOutputs> {
     const apiKey = getApiKey(this._secrets);
     const text = this.input;
     if (!text) throw new Error("Input text cannot be empty");
@@ -717,11 +759,15 @@ export class TextToSpeechNode extends BaseNode {
       body.speed = speed;
     }
 
-    const res = await fetch(`${OPENAI_API_BASE}/audio/speech`, {
-      method: "POST",
-      headers: authHeaders(apiKey),
-      body: JSON.stringify(body)
-    });
+    const res = await openaiFetch(
+      `${OPENAI_API_BASE}/audio/speech`,
+      {
+        method: "POST",
+        headers: authHeaders(apiKey),
+        body: JSON.stringify(body)
+      },
+      context
+    );
     if (!res.ok) {
       const err = await res.text();
       throw new Error(`OpenAI TTS API error ${res.status}: ${err}`);
@@ -776,7 +822,7 @@ export class TranslateNode extends BaseNode {
   })
   declare temperature: number;
 
-  async process(): Promise<TranslateNodeOutputs> {
+  async process(context?: ProcessingContext): Promise<TranslateNodeOutputs> {
     const apiKey = getApiKey(this._secrets);
     const audio = this.audio;
     if (!audio || (!audio.data && !audio.uri)) {
@@ -790,11 +836,15 @@ export class TranslateNode extends BaseNode {
     formData.append("model", "whisper-1");
     formData.append("temperature", String(temperature));
 
-    const res = await fetch(`${OPENAI_API_BASE}/audio/translations`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}` },
-      body: formData
-    });
+    const res = await openaiFetch(
+      `${OPENAI_API_BASE}/audio/translations`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}` },
+        body: formData
+      },
+      context
+    );
     if (!res.ok) {
       const err = await res.text();
       throw new Error(`OpenAI Translate API error ${res.status}: ${err}`);
@@ -951,7 +1001,7 @@ export class TranscribeNode extends BaseNode {
   })
   declare temperature: number;
 
-  async process(): Promise<TranscribeNodeOutputs> {
+  async process(context?: ProcessingContext): Promise<TranscribeNodeOutputs> {
     const apiKey = getApiKey(this._secrets);
     const audio = this.audio;
     if (!audio || (!audio.data && !audio.uri)) {
@@ -993,11 +1043,15 @@ export class TranscribeNode extends BaseNode {
       formData.append("prompt", promptText);
     }
 
-    const res = await fetch(`${OPENAI_API_BASE}/audio/transcriptions`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}` },
-      body: formData
-    });
+    const res = await openaiFetch(
+      `${OPENAI_API_BASE}/audio/transcriptions`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}` },
+        body: formData
+      },
+      context
+    );
     if (!res.ok) {
       const err = await res.text();
       throw new Error(`OpenAI Transcribe API error ${res.status}: ${err}`);

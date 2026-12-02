@@ -45,6 +45,7 @@ import { GeminiVertexProvider } from "./gemini-vertex-provider.js";
 import { LlamaProvider } from "./llama-provider.js";
 import { NodeLlamaCppProvider } from "./node-llama-cpp-provider.js";
 import { StableDiffusionCppProvider } from "./sdcpp-provider.js";
+import { AceStepProvider } from "./acestep-provider.js";
 import { Wan2GPProvider } from "./wan2gp-provider.js";
 import { OpenAIProvider } from "./openai-provider.js";
 import { CodexProvider } from "./codex-provider.js";
@@ -63,6 +64,7 @@ import { APIRouteProvider } from "./api-route-provider.js";
 import { RuncrateProvider } from "./runcrate-provider.js";
 import { StandardComputeProvider } from "./standardcompute-provider.js";
 import { UberLLMProvider } from "./uberllm-provider.js";
+import { MorseProvider } from "./morse-provider.js";
 import { TogetherProvider } from "./together-provider.js";
 import {
   BYTEPLUS_DEFAULT_BASE_URL,
@@ -97,6 +99,7 @@ import { RodinProvider } from "./rodin-provider.js";
 import { CohereProvider } from "./cohere-provider.js";
 import { VoyageProvider } from "./voyage-provider.js";
 import { JinaProvider } from "./jina-provider.js";
+import { AssetFeedProvider } from "./assetfeed-provider.js";
 import { FakeProvider } from "./fake-provider.js";
 import { HiggsfieldProvider } from "./higgsfield-provider.js";
 import { UseapiProvider } from "./useapi-provider.js";
@@ -282,6 +285,18 @@ export { GeminiProvider };
 export { LlamaProvider };
 export { NodeLlamaCppProvider };
 export { StableDiffusionCppProvider };
+export {
+  AceStepProvider,
+  ACESTEP_BACKEND,
+  ACESTEP_PROVIDER_ID,
+  defaultAceStepInstall,
+  startAceStepProbeServer,
+  type AceStepInstall,
+  type AceStepInstallLocator,
+  type AceStepProviderOptions,
+  type AceStepResolution
+} from "./acestep-provider.js";
+export { AceServerSupervisor, type AceServerLaunch } from "./acestep-server.js";
 export { Wan2GPProvider, resetWan2GPListings, wan2gpBaseSettings, wan2gpResolution } from "./wan2gp-provider.js";
 export { findInstalledWan2GP, stopWan2GPServer, warmWan2GPServer, withWan2GPClient } from "./wan2gp-server.js";
 export {
@@ -320,6 +335,7 @@ export type {
   Wan2GPRecord
 } from "./wan2gp-client.js";
 export { SD_CPP_MODELS, type SdCppModelSpec } from "./sdcpp-models.js";
+export { ACESTEP_REPO_ID, aceStepDitFor } from "./acestep-models.js";
 export { OpenAIProvider };
 export { snapToGptImage2Size } from "./gpt-image-size.js";
 export { CodexProvider };
@@ -338,6 +354,7 @@ export { APIRouteProvider };
 export { RuncrateProvider };
 export { StandardComputeProvider };
 export { UberLLMProvider };
+export { MorseProvider };
 export { TogetherProvider };
 export { AlibabaProvider };
 export { BytePlusProvider };
@@ -404,6 +421,7 @@ export { RodinProvider };
 export { CohereProvider };
 export { VoyageProvider };
 export { JinaProvider };
+export { AssetFeedProvider };
 export {
   FakeProvider,
   createFakeToolCall,
@@ -557,6 +575,7 @@ export type {
   RerankResult,
   EstimateDepthParams,
   RemoveBackgroundParams,
+  MusicConditioning,
   MusicModel,
   AudioToAudioModel,
   AudioToAudioParams,
@@ -809,6 +828,9 @@ registerBuiltinProvider(PROVIDER_IDS.STANDARD_COMPUTE, StandardComputeProvider, 
 registerBuiltinProvider(PROVIDER_IDS.UBERLLM, UberLLMProvider, {
   UBERLLM_API_KEY: ""
 });
+registerBuiltinProvider(PROVIDER_IDS.MORSE, MorseProvider, {
+  MORSE_API_KEY: ""
+});
 registerBuiltinProvider(PROVIDER_IDS.TOGETHER, TogetherProvider, {
   TOGETHER_API_KEY: ""
 });
@@ -842,6 +864,9 @@ registerBuiltinProvider(PROVIDER_IDS.VOYAGE, VoyageProvider, {
   VOYAGE_API_KEY: ""
 });
 registerBuiltinProvider(PROVIDER_IDS.JINA, JinaProvider, { JINA_API_KEY: "" });
+registerBuiltinProvider(PROVIDER_IDS.ASSETFEED, AssetFeedProvider, {
+  ASSETFEED_API_KEY: ""
+});
 registerBuiltinProvider(PROVIDER_IDS.DEEPSEEK, DeepSeekProvider, {
   DEEPSEEK_API_KEY: ""
 });
@@ -963,6 +988,20 @@ if (!_cloudProfile) {
     {},
     { SD_CPP_SERVER_PATH: "", MODEL_FOLDERS: "" },
     { access: "local_service", displayName: "stable-diffusion.cpp" }
+  );
+  // ACE-Step music mode: starts acestep.cpp's ace-server on demand, or uses
+  // the remote one ACESTEP_SERVER_URL names. No secret.
+  registerBuiltinProvider(
+    PROVIDER_IDS.ACESTEP,
+    AceStepProvider,
+    {},
+    {
+      ACESTEP_SERVER_PATH: "",
+      ACESTEP_MODELS_DIR: "",
+      ACESTEP_SERVER_URL: "",
+      ACESTEP_KEEP_LOADED: ""
+    },
+    { access: "local_service", displayName: "ACE-Step" }
   );
   // Wan2GP: a server the user runs, reached over MCP. WAN2GP_MCP_URL
   // and WAN2GP_MCP_TOKEN re-resolve on every getProvider() call, so a changed

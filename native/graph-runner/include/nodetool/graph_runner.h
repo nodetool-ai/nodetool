@@ -6,6 +6,7 @@
 #include "nodetool/context_options.h"
 #include "nodetool/host_lanes.h"
 #include "nodetool/provider_jobs.h"
+#include "nodetool/sqlite_schema_guard.h"
 #include "nodetool/supervisor_options.h"
 
 #include <cstdint>
@@ -102,6 +103,11 @@ struct HostOptions {
   // and a path that leaves it, through `..` or a symbolic link, is refused.
   // Also writable through node:fs. Empty grants in-memory databases only.
   std::string sqliteDirectory;
+  // Optional schema version guard for shared SQLite databases (Decision D4).
+  // When `expectedVersion` is non-empty, opening a matching file-backed
+  // database refuses any existing database whose applied schema version differs
+  // or lacks migration tracking, while allowing a fresh empty or matching DB.
+  SqliteSchemaGuard sqliteSchemaGuard;
   // Directories node code may read but not write: absolute paths and
   // file:// media refs below them load. Paths outside the workspace and
   // these directories are refused, symlinks included.
@@ -191,6 +197,37 @@ struct HostOptions {
   std::shared_ptr<nodetool::jobs::AdmissionLedger> admissionLedger;
 };
 
+// Structured outcome of GraphRunner::call() / GraphRunner::callAsync().
+//
+// Thread affinity: none. A plain value moved across threads.
+struct ServiceCallResult {
+  enum class Status {
+    // The guest service handler resolved with a JSON value.
+    Ok,
+    // The runner is stopping or was destroyed before the call finished.
+    Stopped,
+    // The call was cancelled (or timed out) before finishing.
+    Cancelled,
+    // The runner failed to load, has no service dispatcher, or the handler
+    // threw/rejected/stalled.
+    Error,
+  };
+
+  Status status = Status::Error;
+  // JSON payload returned by the guest service when ok().
+  std::string json;
+  // Machine-readable error code when !ok() (for example "runner_stopped",
+  // "runner_unavailable", "call_cancelled", "call_timeout",
+  // "service_not_supported", "service_error", "reentrant_call", or the JS
+  // Error's `.code` property such as "not_granted" or "SQLITE_SCHEMA").
+  std::string errorCode;
+  // Human-readable error message when !ok().
+  std::string errorMessage;
+
+  bool ok() const noexcept { return status == Status::Ok; }
+  explicit operator bool() const noexcept { return ok(); }
+};
+
 class GraphRunner {
 public:
   // One ProcessingMessage as a JSON object. Called on the worker thread.
@@ -202,6 +239,8 @@ public:
   // `last` is true on the job's final message, after which the handler is
   // not called again.
   using MessageHandler = std::function<void(const std::string& message, bool last)>;
+  // Called once on the worker thread when a callAsync() request finishes.
+  using ServiceCallHandler = std::function<void(ServiceCallResult result)>;
 
   // Starts the worker, which loads the bundle (guest.js source or guest.bin
   // bytecode) in the background.
@@ -247,6 +286,24 @@ public:
   // drops it: the caller's graph holds the value for the next run.
   bool updateNodeProperties(const std::string& jobId, const std::string& nodeId,
                             const std::string& propertiesJson);
+
+  // Invokes a registered guest service handler (`__nodetool.callService`)
+  // outside a workflow job on the runner's worker thread, with the runner's
+  // I/O and network host lanes bound. `service` names the service (for example
+  // "db.assets.list") and `requestJson` is the JSON payload (empty becomes
+  // "null"). `onResult` is called once on the worker thread. Returns a
+  // non-zero call id that cancelCall() accepts.
+  uint64_t callAsync(std::string service, std::string requestJson,
+                     ServiceCallHandler onResult);
+  // Synchronous form of callAsync(): blocks the calling thread until the
+  // service call completes, or until `timeoutMs` elapses when timeoutMs >= 0
+  // (in which case it cancels the call and returns Cancelled with code
+  // "call_timeout"). Must not be called on the runner's own worker thread.
+  ServiceCallResult call(std::string service, std::string requestJson = {},
+                         int timeoutMs = -1);
+  // Cancels a queued or running service call started by callAsync(). Returns
+  // false for an unknown or already finished call.
+  bool cancelCall(uint64_t callId);
 
   // How many times a context was loaded. A run that leaves the context in an
   // unknown state replaces it, which increments this.

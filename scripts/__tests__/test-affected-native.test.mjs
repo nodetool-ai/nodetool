@@ -231,6 +231,20 @@ describe("selectTests", () => {
     expect(selection.reason).toBe(`${file}: file under the project that maps to no test input`);
   });
 
+  it("selects nothing for a directory that no ctest reads, not even a test without a command", () => {
+    const file = "native/ui_primitives/tools/migration.toml";
+    const config = { prepare: [], bundleInputs: [], sharedDirs: ["native/ui_primitives"] };
+    const unbuilt = ["instrument_prophetx"];
+    expect(names(selectTests(setup({ unbuilt, config }).model, [file]))).toEqual(unbuilt);
+    const { model } = setup({ unbuilt, config: { ...config, untested: ["native/ui_primitives/tools"] } });
+    const selection = selectTests(model, [file]);
+    expect(selection.all).toBe(false);
+    expect(selection.selected).toEqual([]);
+    expect(names(selectTests(model, ["native/ui_primitives/qml/Button.qml"]))).toEqual(unbuilt);
+    expect(projectHasOwnChanges("timeline", [file])).toBe(false);
+    expect(projectHasOwnChanges("timeline", ["native/ui_primitives/qml/Button.qml"])).toBe(true);
+  });
+
   it("selects nothing for documentation", () => {
     const selection = select(["native/graph-runner/README.md", "native/graph-runner/guest/host/README.md", "docs/cli.md"]);
     expect(selection.selected).toEqual([]);
@@ -406,6 +420,14 @@ describe("build directories and helpers", () => {
     expect(resolveBuildDir("graph-runner", { "graph-runner": "/b/gr" }, { NODETOOL_GRAPH_RUNNER_BUILD_DIR: "/b/env" }, "/repo").dir).toBe(resolve("/b/gr"));
     expect(resolveBuildDir("timeline", {}, {}, "/repo")).toEqual({ dir: join("/repo", "native/timeline/build"), source: "default" });
     expect(configureCommand("graph-runner", "linux")).toBe("cmake -S native/graph-runner -B native/graph-runner/build -DCMAKE_BUILD_TYPE=Release");
+    expect(resolveBuildDir("host", {}, { NODETOOL_HOST_BUILD_DIR: "/b/host" }, "/repo")).toEqual({
+      dir: resolve("/b/host"),
+      source: "NODETOOL_HOST_BUILD_DIR"
+    });
+    expect(configureCommand("host", "linux")).toBe("cmake -S native/host -B native/host/build -DCMAKE_BUILD_TYPE=Release");
+    expect(projectHasOwnChanges("host", ["native/graph-runner/src/runner.cpp"])).toBe(true);
+    expect(projectHasOwnChanges("host", ["native/jobs/src/job_core.cpp"])).toBe(true);
+    expect(projectHasOwnChanges("host", ["native/kernels/src/kernel.cpp"])).toBe(true);
   });
 
   it("leaves a directory that is part of another project out of discovery", () => {
@@ -414,8 +436,12 @@ describe("build directories and helpers", () => {
     write(join(root, "native", "timeline", "CMakeLists.txt"), "include(CTest)\n");
     write(join(root, "native", "timeline-player", "CMakeLists.txt"), "add_test(NAME t COMMAND t)\n");
     write(join(root, "native", "media", "CMakeLists.txt"), "add_test(NAME m COMMAND m)\n");
+    write(join(root, "native", "juce-bridge", "CMakeLists.txt"), "add_test(NAME j COMMAND j)\n");
     expect(discoverProjects(root)).toEqual(["media", "timeline"]);
     expect(projectHasOwnChanges("timeline", ["native/timeline-player/src/scene/Animation.cpp"])).toBe(true);
+    expect(projectHasOwnChanges("timeline", ["native/juce-bridge/JuceInstrument.cpp"])).toBe(true);
+    expect(projectHasOwnChanges("timeline", ["native/instruments/Factories.h"])).toBe(true);
+    expect(projectHasOwnChanges("timeline", ["native/cmake/Juce.cmake"])).toBe(true);
   });
 
   it("defaults the editor to build-windows on Windows, as its launcher does", () => {
@@ -436,6 +462,7 @@ describe("build directories and helpers", () => {
     expect(parseNinjaDeps(text, "/repo/build")).toEqual([
       { object: "CMakeFiles/gr_js.dir/src/js/engine.cpp.o", files: ["/repo/src/js/engine.cpp", "/usr/include/stdio.h"].map(path => resolve(path)) }
     ]);
+    expect(parseNinjaDeps(Buffer.from(text), "/repo/build")).toEqual(parseNinjaDeps(text, "/repo/build"));
     expect(targetOfObject("_deps/quickjs-build/CMakeFiles/qjs.dir/quickjs.c.o")).toBe("qjs");
   });
 

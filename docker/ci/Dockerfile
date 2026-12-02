@@ -26,7 +26,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl gnupg git openssh-client sudo \
       jq zstd xz-utils unzip zip file rsync procps psmisc lsof \
-      build-essential python3 python3-venv pipx \
+      build-essential cmake ffmpeg python3 python3-venv pipx \
       gdb xvfb xauth fontconfig fonts-dejavu-core vulkan-tools \
       libsecret-1-0 libsecret-1-dev \
       mesa-vulkan-drivers libgl1 libegl1 libsm6 libxi6 libxrender1 libxfixes3 \

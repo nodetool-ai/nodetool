@@ -1,7 +1,7 @@
 /**
  * Spawn a PATH binary with argv (no shell) inside the workspace.
  *
- * Used by the yt-dlp capability and the Blender and ManimGX runners. A
+ * Used by the yt-dlp capability and the Blender runner. A
  * missing binary is a named error, not an ENOENT stack.
  *
  * What the caller gets is bounded on every axis a media tool can exhaust,

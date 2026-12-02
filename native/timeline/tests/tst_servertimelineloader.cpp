@@ -128,6 +128,50 @@ private slots:
         QVERIFY(!QFile::exists(path));
     }
 
+    void loadsModel3dAssetAndPopulatesMediaPath() {
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        ServerLoaderWorkers workers;
+        TestHttpServer server;
+        const nt::server::AssetCacheRoot cacheRoot(cache.path());
+        const QByteArray glbBytes("glTF\x02\x00\x00\x00\x0c\x00\x00\x00", 12);
+        const QString id = QStringLiteral("scene3d");
+        const QString assetId = QStringLiteral("0123456789abcdef0123456789abcdef");
+        server.setFile(kTimelinePath, ServedFile(document(id, QJsonArray{QJsonObject{
+            {"id", "m1"}, {"trackId", "v"}, {"mediaType", "model3d"}, {"status", "generated"},
+            {"currentAssetId", assetId}, {"startMs", 0}, {"durationMs", 4000},
+            {"model3dStyle", QJsonObject{
+                {"camera", QJsonObject{{"mode", "orbit"}, {"azimuthDeg", 45}, {"elevationDeg", 25}, {"fovDeg", 35}, {"zoom", 1}}},
+                {"animation", QJsonObject{{"loop", true}, {"speed", 1}}},
+                {"lighting", "studio"}, {"lightIntensity", 1}, {"background", QJsonObject{{"transparent", true}}},
+            }},
+        }})));
+        server.setFile("/trpc/assets.get", ServedFile(QJsonDocument(QJsonObject{
+            {"result", QJsonObject{{"data", QJsonObject{
+                {"id", assetId}, {"content_type", "model/gltf-binary"},
+                {"size", glbBytes.size()}, {"updated_at", "2026-12-01T00:00:00Z"},
+                {"get_url", "/files/model"},
+            }}}}
+        }).toJson(QJsonDocument::Compact)));
+        server.setFile("/files/model", ServedFile(glbBytes));
+
+        ServerTimelineLoader loader(workers, server.base(), QStringLiteral("local-token"), cacheRoot);
+        QSignalSpy loaded(&loader, &ServerTimelineLoader::loaded);
+        QSignalSpy failed(&loader, &ServerTimelineLoader::failed);
+        loader.load(id, QUuid::createUuid());
+        QTRY_COMPARE(loaded.count() + failed.count(), 1);
+        QCOMPARE(failed.count(), 0);
+        const auto snapshot = loaded.takeFirst().at(2).value<Snapshot>();
+        QVERIFY(snapshot);
+        QCOMPARE(snapshot->clips.size(), 1u);
+        const QString mediaPath = QString::fromStdString(snapshot->clips.front().mediaPath);
+        QVERIFY2(!mediaPath.isEmpty(), "model3d clip mediaPath was not populated");
+        QVERIFY2(mediaPath.endsWith(QStringLiteral(".glb")), qPrintable(mediaPath));
+        QFile file(mediaPath);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), glbBytes);
+    }
+
     void reportsFailure() {
         QTemporaryDir cache;
         QVERIFY(cache.isValid());

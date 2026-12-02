@@ -65,7 +65,11 @@ private slots:
         QCOMPARE(parsed.timeline.has_value(), supported);
         QCOMPARE(parsed.unsupportedColorSpaceVersion, !supported);
         if (supported) {
-            QCOMPARE(parsed.timeline->raw, raw);
+            // Parsing normalizes clip sourceType and status, so compare the version field only.
+            const auto& document = parsed.timeline->document();
+            QCOMPARE(document.workingColorSpaceVersion().has_value(), !version.isUndefined());
+            if (document.workingColorSpaceVersion()) { QCOMPARE(*document.workingColorSpaceVersion(), static_cast<int64_t>(version.toInteger())); }
+            QVERIFY(!document.extras.contains(u"workingColorSpaceVersion"));
             QVERIFY(!nt::server::auditTimelineFields(raw).value("fields").toObject()
                          .contains("sequence.workingColorSpaceVersion"));
         } else {
@@ -83,9 +87,10 @@ private slots:
         QUndoStack undo;
         auto draft = raw;
         nt::server::SaveTarget target{http.base(), QString(), "seq", dir.path(), QString()};
-        nt::server::AutosaveController save(nt::server::AssetCacheRoot(target.backupDir), target, &undo, [&draft] { return draft; }, "u0");
+        nt::server::AutosaveController save(nt::server::AssetCacheRoot(target.backupDir), target, &undo, [&draft] { return nt::server::rootFromJson(draft); }, "u0");
         save.setExternalSync(false);
         save.setAutosave(true);
+        save.setDebounceMs(0);
         draft.insert("markers", QJsonArray{QJsonObject{{"id", "edit"}, {"timeMs", 0}}});
         // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
         undo.push(new QUndoCommand("edit"));
@@ -98,8 +103,9 @@ private slots:
         const auto reparsed = nt::parseTimeline(roundTrip);
         QCOMPARE(reparsed.timeline.has_value(), supported);
         if (supported) {
-            QCOMPARE(reparsed.timeline->raw.value("workingColorSpaceVersion"), version);
-            QCOMPARE(reparsed.timeline->raw.contains("workingColorSpaceVersion"), !version.isUndefined());
+            const auto& parsedVersion = reparsed.timeline->document().workingColorSpaceVersion();
+            QCOMPARE(parsedVersion.has_value(), !version.isUndefined());
+            if (parsedVersion) { QCOMPARE(*parsedVersion, static_cast<int64_t>(version.toInteger())); }
         }
 
         const auto path = dir.filePath("input.json");

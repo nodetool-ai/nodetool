@@ -4,9 +4,8 @@ import NodeTool.UiPrimitives as Ui
 
 ColumnLayout {
     id: root
-    required property var modelData
-    readonly property var sketch: modelData.sketch || ({})
-    readonly property bool hasPreview: (sketch.previewUri || "").length > 0
+    required property outputSketch sketch
+    readonly property bool hasPreview: sketch.previewUri.length > 0
     spacing: Ui.Metrics.xs
 
     RowLayout {

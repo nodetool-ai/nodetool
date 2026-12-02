@@ -103,7 +103,9 @@ void ProjectFolderState::setTimeline(TimelineModel* timeline) {
     if (m_timeline) { disconnect(m_timeline, nullptr, this, nullptr); }
     m_timeline = timeline;
     if (timeline) {
-        connect(timeline, &TimelineModel::timelineChanged, this, &ProjectFolderState::documentChanged);
+        connect(timeline, &TimelineModel::sourcePathChanged, this, &ProjectFolderState::documentChanged);
+        connect(timeline, &TimelineModel::timelineIdChanged, this, &ProjectFolderState::documentChanged);
+        connect(timeline, &TimelineModel::projectIdChanged, this, &ProjectFolderState::documentChanged);
     }
     emit timelineChanged();
     applyLock();
@@ -124,11 +126,11 @@ void ProjectFolderState::setAutosave(QObject* object) {
 }
 
 QString ProjectFolderState::documentProject() const {
-    return m_timeline ? m_timeline->timeline().raw.value("projectId").toString() : QString{};
+    return m_timeline ? m_timeline->timeline().document().projectIdOr() : QString{};
 }
 
 QString ProjectFolderState::documentTimeline() const {
-    return m_timeline ? m_timeline->timeline().raw.value("id").toString() : QString{};
+    return m_timeline ? m_timeline->timeline().document().idOr() : QString{};
 }
 
 QString ProjectFolderState::documentSourcePath() const {

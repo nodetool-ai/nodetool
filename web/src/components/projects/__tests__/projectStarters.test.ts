@@ -285,8 +285,7 @@ describe("rankStarters", () => {
       "api-agents",
       "api-memory",
       "nodetool-custom-node-developer",
-      "nodetool-js-scripting",
-      "manimgx"
+      "nodetool-js-scripting"
     ];
     const all = [...names.map(shipped), houseStyle, launch];
     expect(rankStarters(all, []).map((starter) => starter.name)).toEqual([

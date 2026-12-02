@@ -50,7 +50,7 @@ export async function timelineProcessFixture(context) {
         caption: { words: [{ word: '{{name}}', startMs: 0, endMs: 500 }, { word: '{{missing}}', startMs: 500, endMs: 1000 }] } }),
       makeClip({ trackId: track.id, mediaType: 'text', name: 'Title', durationMs: 1000,
         textStyle: { text: '{{name}} costs {{price}} {{missing}}', fontSizePx: 48, color: '#ffffff', fontFamily: 'Inter' } })
-    ], transcript: [{ id: 'line', text: 'Spoken line', startMs: 0, endMs: 1000 }], markers: [{ id: 'marker', timeMs: 500, label: 'Keep' }] }));
+    ], transcript: [{ id: 'line', text: 'Spoken line', beatStartMs: 0, clipIds: [] }], markers: [{ id: 'marker', timeMs: 500, label: 'Keep' }] }));
   documentIds(source, 'template');
   const before = JSON.stringify(source);
   const fillOutput = await Object.assign(new FillTimelineTextNode(), { timeline: { type: 'timeline', id: source.id },

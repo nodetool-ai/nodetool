@@ -103,6 +103,7 @@ import basetenIcon from "../../icons/providers/baseten.svg";
 import friendliIcon from "../../icons/providers/friendli.svg";
 import exaColorIcon from "../../icons/providers/exa-color.svg";
 import jinaIcon from "../../icons/providers/jina.svg";
+import assetfeedIcon from "../../icons/providers/assetfeed.svg";
 import upstageColorIcon from "../../icons/providers/upstage-color.svg";
 import cohereColorIcon from "../../icons/providers/cohere-color.svg";
 import commandaColorIcon from "../../icons/providers/commanda-color.svg";
@@ -286,6 +287,7 @@ const providerIconMap: Record<string, string> = {
   // Search / Tools
   exa: exaColorIcon,
   jina: jinaIcon,
+  assetfeed: assetfeedIcon,
   upstage: upstageColorIcon,
   cohere: cohereColorIcon,
   commanda: commandaColorIcon,

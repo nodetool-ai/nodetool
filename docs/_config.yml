@@ -305,6 +305,19 @@ exclude:
   - plans/generation-recovery.md
   - plans/library-search.md
   - plans/native-game-3d-upgrade.md
+  - plans/native-game-cpp-port.md
+  - plans/native-game-cpp-inventory.md
+  - plans/native-game-cpp-verification.md
+  - plans/native-game-cpp-astra-review.md
+  - plans/native-game-cpp-final-checks.json
+  - plans/native-game-cpp-browser-bench.json
+  - plans/native-game-cpp-2d-bench.json
+  - plans/native-game-bsdf-verification.md
+  - plans/native-game-bsdf-verification.json
+  - plans/native-game-postfx-verification.md
+  - plans/native-game-postfx-verification.json
+  - plans/native-game-blacksite-visual-parity.md
+  - plans/native-game-blacksite-qa.json
   - plans/open-source-higgsfield.md
   - plans/open-source-higgsfield-implementation.md
   - plans/provider-webhooks.md
@@ -313,11 +326,18 @@ exclude:
   - plans/finetune-v4/
   - plans/timeline-player/
   - plans/node-editor-quick-canvas/
+  - plans/music-mode/
+  # Music editor UI spec and agent model routing. They cite native/ and web/
+  # source and excluded engineering docs, which no built page can resolve.
+  - design/MUSIC_EDITOR_UI.md
+  - agent-model-routing.md
   # Native runner and editor plans. They cite native/ and web/ source, which
   # no built page can resolve, and only each other link to them.
   - plans/audio-signal-nodes.md
   - plans/graph-runner-*
   - plans/native-node-editor.md
+  - plans/native-performance/
+  - plans/native-apps/
   - native-node-editor-visual-comparison.md
   - superpowers/
   # Marketing-site audits. They cite repository source under marketing/ and

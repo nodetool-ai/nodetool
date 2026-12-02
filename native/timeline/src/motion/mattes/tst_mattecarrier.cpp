@@ -1,3 +1,4 @@
+#include "TestDocument.h"
 #include "export/OffscreenFrames.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
@@ -85,7 +86,7 @@ private slots:
         QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
         auto* updates = rhi->nextResourceUpdateBatch();
         nt::RetireQueue retire;
-        const auto uploaded = source.frameAt({rhi, updates, 1, withRetireQueue ? &retire : nullptr}, 0.0);
+        const auto uploaded = source.frameAt({rhi, cb, updates, 1, withRetireQueue ? &retire : nullptr}, 0.0);
         QVERIFY(uploaded.planes[0]);
         std::weak_ptr<nt::DecodedFrame> lifetime = decoded;
         if (withRetireQueue) {
@@ -119,7 +120,7 @@ private slots:
     void previewAndPngExport() {
         auto a = fixture(true), b = fixture(false);
         QVERIFY(!a.clips.empty()); QVERIFY(!b.clips.empty());
-        const auto original = QJsonDocument(a.raw).toJson(QJsonDocument::Compact);
+        const auto original = QJsonDocument(nt::testjson::json(a)).toJson(QJsonDocument::Compact);
         TimelineModel assetModel, pathModel;
         assetModel.setTimeline(std::move(a)); pathModel.setTimeline(std::move(b));
         PlaybackClock clock;

@@ -42,7 +42,6 @@ const RUNTIME_GROUP: Record<string, RuntimeGroup> = {
   nodejs: "language",
   rust: "language",
   "yt-dlp": "media",
-  manimgx: "media",
   blender: "media",
   chrome: "media",
   "transformers-js": "ai",

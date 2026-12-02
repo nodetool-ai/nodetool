@@ -1,14 +1,12 @@
 /**
  * The runtime packages the CLI installs through `@nodetool-ai/runtime-install`,
  * the installer the desktop app uses: the conda packages (Python, yt-dlp,
- * Rust), the uv tools (ManimGX), the downloaded applications (Blender,
- * Chrome) and the Python node packs.
+ * Rust), the downloaded applications (Blender, Chrome) and the Python node packs.
  */
 import {
   AppBinaryRuntimePackage,
   CondaRuntimePackage,
   RUNTIME_PACKAGES,
-  UvToolRuntimePackage,
   isKnownRuntimePackageId,
   runtimeRegistryFor,
   type RuntimeInstallHost,
@@ -33,12 +31,11 @@ export function cliRuntimeRegistry(): RuntimeRegistry {
   return runtimeRegistryFor(cliRuntimeHost());
 }
 
-/** Ids of the conda, uv tool and downloaded application packages that run on this platform. */
+/** Ids of the conda and downloaded application packages that run on this platform. */
 export function managedRuntimeIds(platform: NodeJS.Platform = process.platform): RuntimePackageId[] {
   return Object.entries(RUNTIME_PACKAGES)
     .filter(([, pkg]) =>
       pkg instanceof CondaRuntimePackage ||
-      pkg instanceof UvToolRuntimePackage ||
       pkg instanceof AppBinaryRuntimePackage
     )
     .filter(([, pkg]) => !pkg.platforms || pkg.platforms.includes(platform))

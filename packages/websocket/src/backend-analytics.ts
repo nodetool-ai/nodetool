@@ -87,12 +87,6 @@ function backendClient(): AnalyticsClient | null {
   return client;
 }
 
-/** For tests: forget the cached client so the next call re-reads the env. */
-export function resetBackendAnalytics(): void {
-  client?.shutdown();
-  client = undefined;
-}
-
 export function trackExecutionStarted(feature: Feature): void {
   try {
     backendClient()?.track({

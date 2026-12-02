@@ -33,6 +33,7 @@ import { makeClip } from "@nodetool-ai/timeline";
 import {
   contextSecretAvailability,
   createCapabilityRun,
+  createServerStepPatternLibrary,
   gateFromContext
 } from "@nodetool-ai/agents";
 import {
@@ -46,6 +47,8 @@ import { computeDependencyHash } from "@nodetool-ai/timeline/dependencyHash.js";
 import {
   createClipInput,
   createTimelineInput,
+  deleteStepPatternFolderInput,
+  deleteStepPatternFolderOutput,
   exampleTimelineSummary,
   installExampleTimelineInput,
   createTimelineVersionInput,
@@ -53,8 +56,11 @@ import {
   getTimelineVersionInput,
   listTimelineVersionsInput,
   patchTimelineInput,
+  renameStepPatternFolderInput,
+  renameStepPatternFolderOutput,
   restoreTimelineVersionInput,
   timelineClipResponse,
+  timelineDocument,
   timelineSequenceListItem,
   timelineSequenceResponse,
   timelineVersionListItem,
@@ -85,6 +91,8 @@ import {
   publishSave,
   ensureVersionSets
 } from "../../lib/document-refs.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
+import { serverModelInterfaces } from "../../session/model-interfaces.js";
 
 const log = createLogger("nodetool.websocket.trpc.timeline");
 
@@ -241,6 +249,21 @@ function mapTimelineCodeWriteResult(result: Record<string, unknown>) {
 }
 
 const idInput = z.object({ id: z.string() });
+
+const createInput = createTimelineInput.extend({
+  document: timelineDocument.optional()
+});
+
+function clipsDurationMs(
+  clips: readonly { startMs?: number; durationMs?: number }[]
+): number {
+  let maxEnd = 0;
+  for (const clip of clips) {
+    const end = (Number(clip.startMs) || 0) + (Number(clip.durationMs) || 0);
+    if (end > maxEnd) maxEnd = end;
+  }
+  return maxEnd;
+}
 
 /**
  * `patchTimelineInput.document` is a stripping schema: a clip field this build
@@ -479,6 +502,39 @@ async function mutateTimelineDocument<T>(
 
 // ── router ──────────────────────────────────────────────────────────────────
 
+function stepPatternFolderContext(userId: string): ProcessingContext {
+  const context = new ProcessingContext({
+    jobId: `step-pattern-folder-${Date.now()}`,
+    userId,
+    secretResolver: getSecret,
+    assetStorage: getAssetAdapter()
+  });
+  context.setModelInterfaces(serverModelInterfaces());
+  return context;
+}
+
+function rethrowStepPatternFolderError(error: unknown): never {
+  const message = error instanceof Error ? error.message : String(error);
+  if (
+    /^No step pattern folder found|^Parent step pattern folder .* was not found/i.test(
+      message
+    )
+  ) {
+    throwApiError(ApiErrorCode.NOT_FOUND, message);
+  }
+  if (/already exists\.?$/i.test(message)) {
+    throwApiError(ApiErrorCode.ALREADY_EXISTS, message);
+  }
+  if (
+    /^(Step pattern folder|Pattern folder|Invalid step pattern folder|Short folder id|Folder "|Cannot modify root folder)/i.test(
+      message
+    )
+  ) {
+    throwApiError(ApiErrorCode.INVALID_INPUT, message);
+  }
+  throw error;
+}
+
 export const timelineRouter = router({
   examples: protectedProcedure
     .output(z.array(exampleTimelineSummary))
@@ -508,7 +564,7 @@ export const timelineRouter = router({
     }),
 
   create: protectedProcedure
-    .input(createTimelineInput)
+    .input(createInput)
     .output(timelineSequenceResponse)
     .mutation(async ({ ctx, input }) => {
       // A client-minted id makes create idempotent: a retry (or a second
@@ -544,13 +600,25 @@ export const timelineRouter = router({
       if (input.templateId !== undefined) {
         const template = await loadOwned(ctx.userId, input.templateId);
         const templateDocument = template.toDocument();
-        fields.document = JSON.stringify({
+        const baseDoc = input.document ?? {
           workingColorSpaceVersion: templateDocument.workingColorSpaceVersion,
           tracks: [],
           clips: [],
-          markers: [],
+          markers: []
+        };
+        fields.document = JSON.stringify({
+          ...baseDoc,
+          workingColorSpaceVersion:
+            baseDoc.workingColorSpaceVersion ??
+            templateDocument.workingColorSpaceVersion,
           templateId: template.id
         });
+        if (input.document !== undefined) {
+          fields.duration_ms = clipsDurationMs(input.document.clips);
+        }
+      } else if (input.document !== undefined) {
+        fields.document = JSON.stringify(input.document);
+        fields.duration_ms = clipsDurationMs(input.document.clips);
       }
       const seq = new TimelineSequence(fields);
       await seq.save();
@@ -604,6 +672,7 @@ export const timelineRouter = router({
           scriptEnabled: input.document.scriptEnabled ?? current.scriptEnabled,
           tempo: input.document.tempo ?? current.tempo,
           master: input.document.master ?? current.master,
+          music: input.document.music ?? current.music,
           camera2d: input.document.camera2d === undefined ? current.camera2d : input.document.camera2d,
           setup: input.document.setup ?? current.setup,
           mediaTracks: input.document.mediaTracks ?? current.mediaTracks,
@@ -1022,6 +1091,43 @@ export const timelineRouter = router({
         }
 
         return newClip;
+      })
+  }),
+
+  stepPatternFolders: router({
+    rename: protectedProcedure
+      .input(renameStepPatternFolderInput)
+      .output(renameStepPatternFolderOutput)
+      .mutation(async ({ ctx, input }) => {
+        const library = createServerStepPatternLibrary({
+          context: stepPatternFolderContext(ctx.userId!)
+        });
+        try {
+          return await library.renameFolder({
+            folder: input.folder,
+            newName: input.newName,
+            kind: input.kind
+          });
+        } catch (error) {
+          rethrowStepPatternFolderError(error);
+        }
+      }),
+
+    delete: protectedProcedure
+      .input(deleteStepPatternFolderInput)
+      .output(deleteStepPatternFolderOutput)
+      .mutation(async ({ ctx, input }) => {
+        const library = createServerStepPatternLibrary({
+          context: stepPatternFolderContext(ctx.userId!)
+        });
+        try {
+          return await library.deleteFolder({
+            folder: input.folder,
+            kind: input.kind
+          });
+        } catch (error) {
+          rethrowStepPatternFolderError(error);
+        }
       })
   })
 });

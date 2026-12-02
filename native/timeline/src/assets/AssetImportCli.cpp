@@ -24,8 +24,10 @@ int main(int argc, char** argv) {
     auto unknownDuration = result.asset;
     unknownDuration.remove("duration");
     const auto resolved = nt::assets::withProbedVideoDuration(client, unknownDuration);
-    const auto dropped = nt::assets::dropAsset({{"tracks", QJsonArray{}}, {"clips", QJsonArray{}}},
-        {{"asset", resolved}, {"startMs", 1000}, {"mode", "insert"}});
+    const auto empty = std::make_shared<const nt::schema::Document>(
+        nt::schema::Document::fromJson({{"tracks", QJsonArray{}}, {"clips", QJsonArray{}}}));
+    const auto drop = nt::assets::dropAssetEdit(empty, {{"asset", resolved}, {"startMs", 1000}, {"mode", "insert"}});
+    const auto dropped = (drop.root ? drop.root : empty)->toJson();
     const QJsonObject report{{"ok", result.ok()}, {"asset", result.asset}, {"error", result.error},
         {"proxyError", result.proxyError}, {"proxyAvailable", result.proxyAvailable},
         {"probedAsset", resolved}, {"probedDrop", dropped}};

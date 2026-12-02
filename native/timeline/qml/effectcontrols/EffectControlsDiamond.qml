@@ -19,7 +19,8 @@ Item {
     width: Ui.Metrics.iconMd
     height: Ui.Metrics.iconMd
     Accessible.role: Accessible.Button
-    Accessible.name: rowLabel + " keyframe at " + TimelineFormat.playheadTimecode(panel.clipStartMs + ms, panel.fps)
+    // The time is from the clip start, as the lane shows it, so a clip move leaves the name as it is.
+    Accessible.name: rowLabel + " keyframe, " + TimelineFormat.playheadTimecode(ms, panel.fps) + " into the clip"
     Rectangle {
         anchors.centerIn: parent
         width: Ui.Metrics.md

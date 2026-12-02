@@ -26,36 +26,12 @@ bool hasVideoSelection(const QVariantMap& context) {
     return gestures && !analysable(*gestures).isEmpty();
 }
 
-std::vector<nt::shots::CutRequest> requestsOf(const QJsonObject& payload) {
-    std::vector<nt::shots::CutRequest> requests;
-    for (const auto& value : payload.value("clips").toArray()) {
-        const auto clip = value.toObject();
-        nt::shots::CutRequest request{clip.value("id").toString(), clip.value("startMs").toDouble(),
-                                      clip.value("durationMs").toDouble(), clip.value("inPointMs").toDouble(), {}};
-        for (const auto& at : clip.value("atMs").toArray()) { request.atMs.push_back(at.toDouble()); }
-        requests.push_back(std::move(request));
-    }
-    return requests;
-}
-
 const bool registered = [] {
     // Splits each clip at its detected cuts, with the linked audio, as one edit.
     // A clip that is locked, retimed or changed since the analysis stays as it is.
-    nt::app::registerEdit("sceneEdit.cut", [](QJsonObject raw, const QJsonObject& payload) {
-        const auto plan = nt::shots::planCuts(nt::shots::editDocOf(raw), requestsOf(payload));
-        if (plan.points == 0) { return raw; }
-        QJsonArray clips;
-        for (const auto& clip : plan.clips) { clips.append(clip); }
-        raw.insert("clips", clips);
-        return raw;
-    });
+    nt::app::registerEdit("sceneEdit.cut", nt::shots::typed::cut);
     // Adds a marker at each cut time that has none.
-    nt::app::registerEdit("sceneEdit.markers", [](QJsonObject raw, const QJsonObject& payload) {
-        std::vector<double> times;
-        for (const auto& at : payload.value("timesMs").toArray()) { times.push_back(at.toDouble()); }
-        raw.insert("markers", nt::shots::addCutMarkers(raw.value("markers").toArray(), times, raw.value("fps").toDouble(30)));
-        return raw;
-    });
+    nt::app::registerEdit("sceneEdit.markers", nt::shots::typed::markers);
 
     nt::wiring::registerKeyAction({"sceneEditDetection", "Scene edit detection", {},
         [](ClipGestureController& g, const QVariantMap&) {

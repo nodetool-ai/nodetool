@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/antigravity-cli",
-  "version": "0.8.19",
+  "version": "0.8.20",
   "description": "Managed Antigravity CLI installation for NodeTool",
   "license": "MIT",
   "repository": {

@@ -282,8 +282,8 @@ enum class MissingRuntimeDetailsRuntimePackage {
     Nodejs,
     YtDlp,
     Rust,
-    Manimgx,
     SdCpp,
+    Acestep,
     Wan2gp,
     Blender,
     Chrome,
@@ -505,7 +505,7 @@ struct GraphNodeUiProperties {
     std::optional<Nullable<bool>> bypassed{};
     std::optional<Nullable<std::vector<QString>>> exposed_inputs{};
     std::optional<Nullable<std::vector<QString>>> exposed_inputs_hidden{};
-    std::optional<Nullable<bool>> exposed_inputs_labeled{};
+    std::optional<Nullable<std::vector<QString>>> exposed_inputs_labeled{};
     std::optional<Nullable<double>> media_fit_ratio{};
     QJsonObject extras;
 
@@ -521,7 +521,6 @@ struct GraphNodeUiProperties {
     QString titleOr(const QString& fallback_ = {}) const { return title.has_value() && title->value.has_value() ? QString(*title->value) : extras.value(QLatin1StringView("title")).toString(fallback_); }
     bool collapsedOr(bool fallback_ = false) const { return collapsed.has_value() && collapsed->value.has_value() ? bool(*collapsed->value) : extras.value(QLatin1StringView("collapsed")).toBool(fallback_); }
     bool bypassedOr(bool fallback_ = false) const { return bypassed.has_value() && bypassed->value.has_value() ? bool(*bypassed->value) : extras.value(QLatin1StringView("bypassed")).toBool(fallback_); }
-    bool exposed_inputs_labeledOr(bool fallback_ = false) const { return exposed_inputs_labeled.has_value() && exposed_inputs_labeled->value.has_value() ? bool(*exposed_inputs_labeled->value) : extras.value(QLatin1StringView("exposed_inputs_labeled")).toBool(fallback_); }
     double media_fit_ratioOr(double fallback_ = 0) const { return media_fit_ratio.has_value() && media_fit_ratio->value.has_value() ? double(*media_fit_ratio->value) : extras.value(QLatin1StringView("media_fit_ratio")).toDouble(fallback_); }
 };
 

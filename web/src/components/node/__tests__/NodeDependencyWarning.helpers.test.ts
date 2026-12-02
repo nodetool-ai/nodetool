@@ -14,8 +14,8 @@ const runtimeStatusesQuery = asMock(trpcClient.packs.runtimeStatuses
 
 describe("RUNTIME_LABELS", () => {
   it("maps every runtime to a human-readable label", () => {
-    expect(RUNTIME_LABELS["manimgx"]).toBe("ManimGX");
     expect(RUNTIME_LABELS["python"]).toBe("Python");
+    expect(RUNTIME_LABELS["nodejs"]).toBe("Node.js");
     expect(RUNTIME_LABELS["yt-dlp"]).toBe("yt-dlp");
   });
 });

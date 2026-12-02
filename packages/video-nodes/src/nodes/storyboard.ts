@@ -28,11 +28,14 @@ import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import { isObjectLike, isString } from "@nodetool-ai/node-sdk";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 import {
+  isHostError,
   imageModelSupportsTask,
   loadMediaRefBytes,
   probeVideoDurationSeconds,
   rasterizeSvgInput,
-  resolveEntities
+  resolveEntities,
+  type StoryboardCreate,
+  type StoryboardPatch
 } from "@nodetool-ai/runtime";
 import { parseScreenplay, shotRenderMode } from "@nodetool-ai/protocol";
 import type {
@@ -146,11 +149,16 @@ async function listBoards(
   context: ProcessingContext,
   projectId: string
 ): Promise<StoryboardRowLike[] | null> {
-  if (!context.hasModelInterface("listStoryboards")) return null;
-  const rows = await context.listStoryboards({ projectId });
-  return rows
-    .map(asBoardRow)
-    .filter((row): row is StoryboardRowLike => row !== null);
+  try {
+    const page = await context.host.db.storyboards.list({ limit: 1000 });
+    return page.rows
+      .filter((row) => !projectId || row.projectId === projectId)
+      .map(asBoardRow)
+      .filter((row): row is StoryboardRowLike => row !== null);
+  } catch (err) {
+    if (isHostError(err) && err.code === "not_granted") return null;
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -195,7 +203,7 @@ async function readBoard(
     );
   }
   const ctx = requireContext(context, node);
-  const row = (await ctx.getStoryboard(boardRef.id)) as StoryboardRowLike | null;
+  const row = asBoardRow(await ctx.host.db.storyboards.get(boardRef.id));
   if (!row) {
     throw new Error(`${node}: storyboard not found: ${boardRef.id}`);
   }
@@ -394,15 +402,25 @@ function renderHost(context: ProcessingContext): StoryboardRenderHost {
       return { output: result.output, assets: result.assets };
     },
     getStoryboard: async (id) => {
-      const row = (await context.getStoryboard(id)) as StoryboardRowLike | null;
+      const row = asBoardRow(await context.host.db.storyboards.get(id));
       return row ? { document: row.document, updatedAt: row.updatedAt } : null;
     },
     updateStoryboard: async ({ id, document, baseUpdatedAt }) => {
-      const saved = (await context.updateStoryboard(id, {
-        document,
-        baseUpdatedAt
-      })) as StoryboardRowLike | null;
-      return saved ? { document, updatedAt: saved.updatedAt } : null;
+      try {
+        const saved = await context.host.db.storyboards.update(id, {
+          document: document as unknown as StoryboardPatch["document"],
+          baseUpdatedAt
+        });
+        return { document, updatedAt: saved.updatedAt };
+      } catch (err) {
+        if (
+          isHostError(err) &&
+          (err.code === "conflict" || err.code === "not_found")
+        ) {
+          return null;
+        }
+        throw err;
+      }
     },
     // Video models take raster frames, so an SVG still is rendered to PNG.
     loadMedia: async (ref: KeyframeVersion | ImageRef) => {
@@ -848,7 +866,10 @@ export class CreateStoryboardNode extends BaseNode {
       recastKey: key
     };
     const saved = asBoardRow(
-      await ctx.createStoryboard({ name, projectId, document })
+      await ctx.host.db.storyboards.create({
+        name,
+        document: document as unknown as StoryboardCreate["document"]
+      })
     );
     if (!saved) {
       throw new Error(`CreateStoryboard: could not save storyboard ${name}.`);
@@ -985,15 +1006,16 @@ export class RecastStoryboardNode extends BaseNode {
       : probe;
 
     const name = this.copyName(row, result.substitutions.map((s) => s.to));
-    const saved = existing
-      ? ((await ctx.updateStoryboard(existing.id, {
-          document: result.document
-        })) as StoryboardRowLike | null)
-      : ((await ctx.createStoryboard({
-          name,
-          projectId: row.projectId,
-          document: result.document
-        })) as StoryboardRowLike | null);
+    const saved = asBoardRow(
+      existing
+        ? await ctx.host.db.storyboards.update(existing.id, {
+            document: result.document as unknown as StoryboardPatch["document"]
+          })
+        : await ctx.host.db.storyboards.create({
+            name,
+            document: result.document as unknown as StoryboardCreate["document"]
+          })
+    );
     if (!saved) {
       throw new Error(
         `RecastStoryboard: could not save the copy of ${row.name || row.id}.`
@@ -1020,29 +1042,20 @@ export class RecastStoryboardNode extends BaseNode {
     row: StoryboardRowLike,
     recastKey: string
   ): Promise<StoryboardRowLike | null> {
-    if (context.hasModelInterface("findRecastStoryboard")) {
-      return asBoardRow(
-        await context.findRecastStoryboard({
-          projectId: row.projectId,
-          templateId: row.id,
-          recastKey
-        })
-      );
+    try {
+      const page = await context.host.db.storyboards.list({
+        recastOf: { templateId: row.id, recastKey }
+      });
+      const match = page.rows.find((board) => board.id !== row.id);
+      return match ? asBoardRow(match) : null;
+    } catch (err) {
+      if (isHostError(err) && err.code === "not_granted") {
+        throw new Error(
+          "RecastStoryboard: this host cannot look up the copy a previous run made, so reuse_existing would create a second board (and a second bill) every run. Turn reuse_existing off to make a fresh copy each time."
+        );
+      }
+      throw err;
     }
-    const boards = await listBoards(context, row.projectId);
-    if (boards === null) {
-      throw new Error(
-        "RecastStoryboard: this host cannot look up the copy a previous run made, so reuse_existing would create a second board (and a second bill) every run. Turn reuse_existing off to make a fresh copy each time."
-      );
-    }
-    return (
-      boards.find(
-        (board) =>
-          board.id !== row.id &&
-          board.document.templateId === row.id &&
-          board.document.recastKey === recastKey
-      ) ?? null
-    );
   }
 
   private copyName(row: StoryboardRowLike, cast: readonly Entity[]): string {
@@ -1522,7 +1535,7 @@ export class AssembleTimelineNode extends BaseNode {
       );
     }
     if (row.timelineId !== saved.id) {
-      await ctx.updateStoryboard(row.id, { timelineId: saved.id });
+      await ctx.host.db.storyboards.update(row.id, { timelineId: saved.id });
     }
 
     return {
@@ -1588,9 +1601,7 @@ export class AssembleTimelineNode extends BaseNode {
   ): Promise<TimelineSequence | null> {
     const templateId = row.document.templateId;
     if (!templateId) return null;
-    const template = (await context.getStoryboard(
-      templateId
-    )) as StoryboardRowLike | null;
+    const template = asBoardRow(await context.host.db.storyboards.get(templateId));
     if (!template?.timelineId) return null;
     const source = (await context.getTimelineSequence(
       template.timelineId

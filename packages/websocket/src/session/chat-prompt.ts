@@ -245,9 +245,14 @@ export function focusedUiToolNames(
 ): string[] {
   const type = uiContext?.focused?.type;
   if (!type) {
-    // An editor with no focus type: the 3D editor's chat sends only its
-    // source, and its tools would otherwise never reach the turn block.
-    const prefix = uiContext?.source === "model3d_assistant" ? "ui_3d_" : null;
+    // An editor with no focus type: the 3D or native game editor's chat may send only its
+    // source before a document is focused, so keep its ui_* tools in the turn block.
+    const prefix =
+      uiContext?.source === "model3d_assistant"
+        ? "ui_3d_"
+        : uiContext?.source === "game_assistant"
+          ? "ui_game_"
+          : null;
     return prefix === null ? [] : [...toolNames].filter((name) => name.startsWith(prefix));
   }
 
@@ -343,14 +348,15 @@ export function buildChatAgentSystemPrompt(
   mode: PermissionMode,
   extraSystemPrompt?: string | null,
   uiContext?: UiContext | null,
-  workflowId?: string | null
+  workflowId?: string | null,
+  clientToolNames?: Iterable<string>
 ): string {
   const extra =
     isString(extraSystemPrompt) && extraSystemPrompt.trim()
       ? `\n\n${extraSystemPrompt.trim()}\n`
       : "";
   const ui = buildUiContextSection(uiContext, workflowId);
-  const guidance = buildUiGuidanceSection(uiContext);
+  const guidance = buildUiGuidanceSection(uiContext, clientToolNames);
   return (
     CHAT_AGENT_SYSTEM_PROMPT +
     PERMISSION_MODE_PROMPTS[mode] +
@@ -531,17 +537,29 @@ export const DOCUMENT_EMBED_GUIDANCE =
  * {@link buildUiContextSection} and is resent only when those types change,
  * not on every selection change. Empty when no document is open.
  */
-export function buildUiGuidanceSection(uiContext?: UiContext | null): string {
+export function buildUiGuidanceSection(
+  uiContext?: UiContext | null,
+  clientToolNames?: Iterable<string>
+): string {
   if (!uiContext) return "";
   const focused = uiContext.focused;
   const open = uiContext.open ?? [];
   const source = uiContext.source;
-  if (!focused && open.length === 0 && source !== "timeline_assistant") {
+  let hasNativeGameHostTools = false;
+  if (clientToolNames) {
+    for (const toolName of clientToolNames) {
+      if (toolName.startsWith("ui_game_")) {
+        hasNativeGameHostTools = true;
+        break;
+      }
+    }
+  }
+  if (!focused && open.length === 0 && source !== "timeline_assistant" && !hasNativeGameHostTools) {
     return "";
   }
   const lines: string[] = ["## Working with the open documents", ""];
 
-  if (focused?.type !== "game") {
+  if (focused?.type !== "game" || hasNativeGameHostTools) {
     lines.push(
       "Every `ui_*` tool requires the id of the document it should act on. Pass one of the ids that \"What the user is looking at\" names. These tools act on documents the user has open, so prefer the focused document unless the user points at another one."
     );
@@ -575,7 +593,11 @@ export function buildUiGuidanceSection(uiContext?: UiContext | null): string {
 
   const hasGame =
     focused?.type === "game" || open.some((ref) => ref.type === "game");
-  if (hasGame) {
+  if (hasNativeGameHostTools) {
+    lines.push(
+      "This is the native game editor. Inspect, edit, playtest, profile, and capture the open game directly through its `ui_game_*` tools, passing its `game_id`. Start with `ui_game_get_state` or `ui_game_get_document` (`view: \"outline\"`), inspect entities with `ui_game_inspect_entity`, edit live with `ui_game_edit_entity`, `ui_game_edit_component`, `ui_game_hierarchy`, `ui_game_scene`, `ui_game_particles`, `ui_game_animation_graph`, `ui_game_script`, `ui_game_settings`, and `ui_game_transact` (preserving undo history), soak-test Luau scripts with `ui_game_script_diagnostic`, playtest and check diagnostics with `ui_game_play`, `ui_game_console`, and `ui_game_profiler`, control panels/layout/commands with `ui_game_layout`, `ui_game_list_commands`, and `ui_game_run_command`, and capture what is rendered with `ui_game_capture_viewport` (then inspect the returned `image_id` with `view_image`) before reporting a visual change as done."
+    );
+  } else if (hasGame) {
     lines.push(
       'For a native game, call `get_native_game` with `view: "outline"` first. Edit the draft with `edit_native_game` and capture the result with `capture_native_game_frame` before reporting a visual change as done. Leave publishing to the user unless they ask for it.'
     );

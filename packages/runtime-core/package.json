@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/runtime-core",
-  "version": "0.8.19",
+  "version": "0.8.20",
   "description": "Lean execution contracts, workspace interface, egress policy and remote text adapter",
   "type": "module",
   "engines": {
@@ -41,6 +41,16 @@
       "nodetool-dev": "./src/cost-ledger.ts",
       "types": "./dist/cost-ledger.d.ts",
       "import": "./dist/cost-ledger.js"
+    },
+    "./host": {
+      "nodetool-dev": "./src/host.ts",
+      "types": "./dist/host.d.ts",
+      "import": "./dist/host.js"
+    },
+    "./context-host": {
+      "nodetool-dev": "./src/context-host.ts",
+      "types": "./dist/context-host.d.ts",
+      "import": "./dist/context-host.js"
     }
   },
   "license": "MIT",

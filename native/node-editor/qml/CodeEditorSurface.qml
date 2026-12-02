@@ -27,7 +27,7 @@ Rectangle {
     readonly property int codePaddingY: 6
     readonly property int textGap: 8
     readonly property string indentUnit: "  "
-    readonly property string commentPrefix: nodeType.startsWith("nodetool.manimgx.") || nodeType.indexOf("python") >= 0 ? "# " : "// "
+    readonly property string commentPrefix: nodeType.includes("python") ? "# " : "// "
     readonly property real lineHeight: Math.max(1, editor.positionToRectangle(0).height)
     readonly property string currentText: editor.text
     readonly property int lineCount: editor.totalLineCount
@@ -36,7 +36,9 @@ Rectangle {
     readonly property int gutterWidth: root.dialogMode
         ? Math.max(Math.round(Ui.Metrics.touch), (Math.max(3, String(root.lineCount).length) + 1) * Math.round(Ui.Metrics.md) + root.textGap)
         : 32
-    property var wrappedGutterLines: []
+    // Visible wrapped gutter rows: zero-based line numbers and their y offsets, index-aligned.
+    property list<int> wrappedGutterLineNumbers: []
+    property list<real> wrappedGutterYs: []
 
     signal editCanceled()
     signal editStarted()
@@ -65,9 +67,16 @@ Rectangle {
         scroll.contentY = savedY
         scroll.contentX = savedX
     }
+    // Position of the first newline at or after `from`, or -1.
+    function nextNewline(str, from) {
+        const pattern = /\n/g
+        pattern.lastIndex = from
+        const match = pattern.exec(str)
+        return match ? match.index : -1
+    }
     function rebuildWrappedGutter() {
         if (!root.wordWrap) {
-            if (wrappedGutterLines.length > 0) wrappedGutterLines = []
+            if (wrappedGutterLineNumbers.length > 0) { wrappedGutterYs = []; wrappedGutterLineNumbers = [] }
             return
         }
         const src = editor.text
@@ -76,20 +85,23 @@ Rectangle {
         const approxPos = editor.positionAt(0, topY)
         let pos = editor.lineStart(approxPos)
         let lineNum = editor.countNewlines(src, pos)
-        const entries = []
+        const lineNumbers = []
+        const ys = []
         const maxEntries = Math.ceil(Math.max(1, scroll.height) / root.lineHeight) + 6
-        while (pos <= src.length && entries.length < maxEntries) {
+        while (pos <= src.length && lineNumbers.length < maxEntries) {
             const rect = editor.positionToRectangle(pos)
             if (rect.y > bottomY) break
             if (rect.y + root.lineHeight >= topY) {
-                entries.push({ line: lineNum, y: rect.y })
+                lineNumbers.push(lineNum)
+                ys.push(rect.y)
             }
-            const nextBreak = src.indexOf("\n", pos)
+            const nextBreak = nextNewline(src, pos)
             if (nextBreak < 0) break
             pos = nextBreak + 1
             ++lineNum
         }
-        wrappedGutterLines = entries
+        wrappedGutterYs = ys
+        wrappedGutterLineNumbers = lineNumbers
     }
 
     onWordWrapChanged: Qt.callLater(rebuildWrappedGutter)
@@ -176,18 +188,19 @@ Rectangle {
                 }
             }
             Repeater {
-                model: root.wordWrap ? root.wrappedGutterLines : []
+                model: root.wordWrap ? root.wrappedGutterLineNumbers.length : 0
                 Text {
-                    required property var modelData
-                    text: String(modelData.line + 1)
+                    required property int index
+                    readonly property int line: root.wrappedGutterLineNumbers[index] ?? 0
+                    text: String(line + 1)
                     x: 0
-                    y: modelData.y
+                    y: root.wrappedGutterYs[index] ?? 0
                     width: root.gutterWidth - root.textGap / 2
                     height: root.lineHeight
                     horizontalAlignment: Text.AlignRight
                     verticalAlignment: Text.AlignVCenter
                     font: editor.font
-                    color: modelData.line === editor.cursorLine && editor.activeFocus ? Ui.Theme.textPrimary : Ui.Theme.textSecondary
+                    color: line === editor.cursorLine && editor.activeFocus ? Ui.Theme.textPrimary : Ui.Theme.textSecondary
                 }
             }
         }
@@ -228,10 +241,10 @@ Rectangle {
 
             function countNewlines(str, limit) {
                 let count = 0
-                let i = str.indexOf("\n")
+                let i = root.nextNewline(str, 0)
                 while (i >= 0 && i < limit) {
                     ++count
-                    i = str.indexOf("\n", i + 1)
+                    i = root.nextNewline(str, i + 1)
                 }
                 return count
             }
@@ -244,7 +257,7 @@ Rectangle {
             // Replaces the whole lines under the selection through one edit.
             function editLines(transform) {
                 const start = lineStart(Math.min(selectionStart, selectionEnd))
-                const endBreak = text.indexOf("\n", Math.max(selectionStart, selectionEnd - (selectionEnd > selectionStart ? 1 : 0)))
+                const endBreak = root.nextNewline(text, Math.max(selectionStart, selectionEnd - (selectionEnd > selectionStart ? 1 : 0)))
                 const end = endBreak < 0 ? text.length : endBreak
                 const lines = text.substring(start, end).split("\n")
                 const changed = transform(lines).join("\n")
@@ -260,8 +273,8 @@ Rectangle {
                 const prefix = root.commentPrefix
                 const bare = prefix.trim()
                 editLines(lines => {
-                    const filled = lines.filter(line => line.trim() !== "")
-                    const commented = filled.length > 0 && filled.every(line => line.replace(/^\s+/, "").startsWith(bare))
+                    const commented = lines.some(line => line.trim() !== "")
+                        && lines.every(line => line.trim() === "" || line.replace(/^\s+/, "").startsWith(bare))
                     return lines.map(line => {
                         if (line.trim() === "") return line
                         const indent = line.length - line.replace(/^\s+/, "").length
@@ -317,7 +330,7 @@ Rectangle {
                     toggleComment(); event.accepted = true
                 } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !command && !(event.modifiers & Qt.ShiftModifier)) {
                     newLine(); event.accepted = true
-                } else if (!command && event.text.length === 1 && ")]}\"'`".indexOf(event.text) >= 0
+                } else if (!command && event.text.length === 1 && ")]}\"'`".includes(event.text)
                            && selectionStart === selectionEnd && text.charAt(cursorPosition) === event.text) {
                     cursorPosition += 1; event.accepted = true
                 } else if (!command && event.text.length === 1 && pairs[event.text] !== undefined) {

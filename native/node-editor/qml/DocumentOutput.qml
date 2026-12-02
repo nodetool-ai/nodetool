@@ -7,9 +7,8 @@ import NodeTool.NodeEditor.Media 1.0
 
 ColumnLayout {
     id: root
-    required property var modelData
-    property var resolver: null
-    readonly property var doc: modelData.document || ({})
+    required property outputDocument doc
+    property QtObject resolver: null
     property string requestKey: "document-" + String(root)
     property bool ready: false
     property bool loading: false
@@ -18,10 +17,10 @@ ColumnLayout {
     property url resolvedUrl: ""
     property bool sourceMode: false
     property string statusText: ""
-    readonly property bool hasInlineText: doc.hasInlineText === true
-    readonly property bool isPdf: doc.isPdf === true
-    readonly property bool isBinary: doc.isBinary === true
-    readonly property string bodyText: hasInlineText ? (doc.inlineText || "") : fetchedText
+    readonly property bool hasInlineText: doc.hasInlineText
+    readonly property bool isPdf: doc.isPdf
+    readonly property bool isBinary: doc.isBinary
+    readonly property string bodyText: hasInlineText ? doc.inlineText : fetchedText
     readonly property bool hasReadableText: !isPdf && !isBinary && (hasInlineText || fetchedText.length > 0)
     spacing: Ui.Metrics.xs
 
@@ -40,13 +39,12 @@ ColumnLayout {
     function load() {
         reset()
         if (hasInlineText || !resolver) { return }
-        const locator = doc.locator || ({})
-        if (!locator.uri && !locator.asset_id && !locator.data) { return }
+        if (!doc.locator.resolvable) { return }
         loading = true
-        resolver.resolve(requestKey, locator)
+        resolver.resolve(requestKey, doc.locator)
     }
 
-    onModelDataChanged: if (ready) load()
+    onDocChanged: if (ready) load()
     Component.onCompleted: { ready = true; load() }
     Component.onDestruction: reset()
 

@@ -1052,7 +1052,8 @@ export class KieProvider extends BaseProvider {
         id,
         name: KIE_MUSIC_EDIT_NAMES[id] ?? id,
         provider: "kie",
-        supportedTasks: [task]
+        supportedTasks: [task],
+        ...(task === "music_inpaint" && { inpaintModes: ["layer" as const] })
       })
     );
     return [...generators, ...editors];

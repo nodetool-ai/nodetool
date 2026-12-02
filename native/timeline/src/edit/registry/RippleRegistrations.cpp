@@ -1,5 +1,6 @@
 #include "app/EditRegistry.h"
-#include "edit/clipboard/RawDocument.h"
+#include "edit/TimingEdits.h"
+#include "edit/TypedEdits.h"
 #include "edit/groups/GroupOps.h"
 #include "edit/registry/TargetingEditAdapter.h"
 #include "edit/targeting/TrackTargeting.h"
@@ -13,21 +14,19 @@ QJsonArray jsonIds(const nt::edit::IdSet& ids) {
     }
     return result;
 }
-bool targetsGroup(const QString& action, const QJsonObject& raw, const QJsonObject& payload) {
-    // Gap edits target a track. Trims use the primary clip, deletes use the selection.
-    if (action == u"closeGapAt") {
+bool targetsGroup(const QString& action, const nt::schema::Root& root, const QJsonObject& payload) {
+    // Gap edits target a track. Deletes use the selection.
+    if (action == u"closeGapAt" || !root) {
         return false;
     }
-    const auto selected = action == u"rippleDeleteSelected" ? nt::edit::structure::selectedIds(payload)
-                                                          : QStringList{payload.value("clipId").toString()};
+    const auto selected = nt::edit::selectionIds(payload);
     const nt::edit::IdSet targets(selected.begin(), selected.end());
-    const auto clips = raw.value("clips").toArray();
-    return std::any_of(clips.begin(), clips.end(), [&](const auto& value) {
-        const auto clip = value.toObject();
-        return targets.contains(nt::edit::clipId(clip)) && nt::edit::isGroupClip(clip);
+    return std::any_of(root->clips.begin(), root->clips.end(), [&](const auto& box) {
+        return targets.contains(box->id) && nt::edit::isGroupClip(box.get());
     });
 }
-QJsonObject applyRippleEdit(const QString& action, QJsonObject raw, QJsonObject payload) {
+// The targeting state of the app, for a payload that does not carry it.
+QJsonObject withTargeting(QJsonObject payload) {
     const auto& state = nt::targeting::TrackTargeting::current().state();
     if (!payload.contains("untargetedTrackIds")) {
         payload.insert("untargetedTrackIds", jsonIds(state.untargetedTrackIds));
@@ -35,19 +34,26 @@ QJsonObject applyRippleEdit(const QString& action, QJsonObject raw, QJsonObject 
     if (!payload.contains("syncLockOffTrackIds")) {
         payload.insert("syncLockOffTrackIds", jsonIds(state.syncLockOffTrackIds));
     }
-    if (targetsGroup(action, raw, payload)) {
-        return nt::edit::groups::applyGroupEdit(action, std::move(raw), payload);
+    return payload;
+}
+nt::app::EditResult applyRippleEdit(const QString& action, const nt::schema::Root& root, QJsonObject payload) {
+    payload = withTargeting(std::move(payload));
+    if (targetsGroup(action, root, payload)) {
+        return nt::edit::groups::rippleDeleteSelected(root, payload);
     }
-    return nt::edit::registry::applyTargetingEdit(action, std::move(raw), payload);
+    return nt::edit::registry::applyTargetingEditTyped(action, root, payload);
 }
 const bool registered = [] {
-    for (const auto& name : QStringList{"rippleTrimClipStart", "rippleTrimClipEnd", "rippleDeleteSelected"}) {
-        nt::app::overrideEdit(name, [name](QJsonObject raw, const QJsonObject& payload) {
-            return applyRippleEdit(name, std::move(raw), payload);
+    nt::app::overrideEdit("rippleDeleteSelected", [](const nt::schema::Root& root, const QJsonObject& payload) {
+        return applyRippleEdit("rippleDeleteSelected", root, payload);
+    });
+    for (const auto& name : QStringList{"rippleTrimClipStart", "rippleTrimClipEnd"}) {
+        nt::app::overrideEdit(name, [name](const nt::schema::Root& root, const QJsonObject& payload) {
+            return nt::edit::timing::overrideEdit(name, root, withTargeting(payload));
         });
     }
-    nt::app::registerEdit("closeGapAt", [](QJsonObject raw, const QJsonObject& payload) {
-        return applyRippleEdit("closeGapAt", std::move(raw), payload);
+    nt::app::registerEdit("closeGapAt", [](const nt::schema::Root& root, const QJsonObject& payload) {
+        return applyRippleEdit("closeGapAt", root, payload);
     });
     return true;
 }();

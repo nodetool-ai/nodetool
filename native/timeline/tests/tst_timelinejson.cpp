@@ -1,12 +1,45 @@
 #include "model/TimelineJson.h"
 
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QTest>
 
 class TestTimelineJson : public QObject {
     Q_OBJECT
 
 private slots:
+    void normalizesLegacyInstruments() {
+        const auto r = nt::parseTimelineJson(R"({"tracks":[
+          {"id":"d","type":"midi","instrument":{"type":"drum","kit":"uzu"}},
+          {"id":"w","type":"midi","instrument":{"type":"wavetable","oscA":{"table":2},"filterType":"LP 24"}},
+          {"id":"b","type":"midi","instrument":{"type":"bass","waveform":"square"}},
+          {"id":"s","type":"midi","instrument":{"type":"sampler"}},
+          {"id":"v","type":"midi","instrument":{"type":"vst","plugin":{"uid":"test"},"state":"saved"}},
+          {"id":"f","type":"midi","instrument":{"type":"future","custom":42}}
+        ]})");
+        QVERIFY2(r.timeline.has_value(), qPrintable(r.error));
+        const auto tracks = r.timeline->document().toJson().value("tracks").toArray();  // json-boundary: the test checks the instrument JSON shape that decode keeps
+        const auto drum = tracks[0].toObject().value("instrument").toObject();
+        QCOMPARE(drum.value("kit").toString(), QString("uzu"));
+        QCOMPARE(drum.value("baseNote").toInt(), 36);
+        QVERIFY(drum.value("pads").isArray());
+        const auto wt = tracks[1].toObject().value("instrument").toObject();
+        QCOMPARE(wt.value("oscA").toObject().value("table").toString(), QString("pulse"));
+        QCOMPARE(wt.value("oscA").toObject().value("position").toDouble(), 0.0);
+        QCOMPARE(wt.value("filterType").toString(), QString("lp24"));
+        QCOMPARE(tracks[2].toObject().value("instrument").toObject().value("position").toDouble(), 1.0);
+        QVERIFY(tracks[3].toObject().value("instrument").toObject().value("oneShot").isBool());
+        const auto vst = tracks[4].toObject().value("instrument").toObject();
+        QCOMPARE(vst.value("plugin").toObject().value("uid").toString(), QString("test"));
+        QCOMPARE(vst.value("state").toString(), QString("saved"));
+        QCOMPARE(tracks[5].toObject().value("instrument").toObject().value("custom").toInt(), 42);
+        const auto again = nt::parseTimeline(r.timeline->document().toJson());  // json-boundary: whole-document JSON equals the expected JSON
+        QVERIFY(again.timeline.has_value());
+        QCOMPARE(again.timeline->document().toJson(), r.timeline->document().toJson());  // json-boundary: whole-document JSON equals the expected JSON
+        for (qsizetype i = 0; i < tracks.size(); ++i) {
+            QCOMPARE(r.timeline->tracks[static_cast<std::size_t>(i)].node.get().toJson(), tracks[i].toObject());  // json-boundary: clip JSON equals the expected JSON
+        }
+    }
     void parsesThreeTracksFixture() {
         const auto r = nt::loadTimelineFile(QStringLiteral(NT_FIXTURES_DIR "/three-tracks.json"));
         QVERIFY2(r.timeline.has_value(), qPrintable(r.error));
@@ -33,9 +66,9 @@ private slots:
         const auto r = nt::loadTimelineFile(QStringLiteral(NT_FIXTURES_DIR "/three-tracks.json"));
         QVERIFY(r.timeline.has_value());
         // Fields the model does not own survive in `raw`.
-        QCOMPARE(r.timeline->raw.value(u"projectId").toString(), QStringLiteral("native-prototype"));
-        QCOMPARE(r.timeline->tracks[0].raw.value(u"id").toString(), QStringLiteral("track-v1"));
-        QCOMPARE(r.timeline->clips[0].raw.value(u"status").toString(), QStringLiteral("generated"));
+        QCOMPARE(r.timeline->document().projectIdOr(), QStringLiteral("native-prototype"));
+        QCOMPARE(r.timeline->tracks[0].node.get().idOr(), QStringLiteral("track-v1"));
+        QCOMPARE(r.timeline->clips[0].node.get().statusOr(), QStringLiteral("generated"));
     }
 
     void resolvesMediaPathAgainstFixtureDir() {

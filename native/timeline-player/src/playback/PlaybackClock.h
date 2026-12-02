@@ -1,8 +1,11 @@
 #pragma once
 
+#include "audio/AudioCpuMeter.h"
 #include "playback/AudioClockFeed.h"
 
 #include <QObject>
+#include <QString>
+#include <QTimer>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <cstdint>
@@ -41,6 +44,13 @@ class PlaybackClock : public QObject {
     Q_PROPERTY(bool scrubAudio READ scrubAudio WRITE setScrubAudio NOTIFY scrubAudioChanged)
     Q_PROPERTY(bool keepShuttlePitch READ keepShuttlePitch WRITE setKeepShuttlePitch NOTIFY keepShuttlePitchChanged)
     Q_PROPERTY(bool audioMaster READ audioMaster NOTIFY audioMasterChanged)
+    Q_PROPERTY(double audioCpuLoad READ audioCpuLoad NOTIFY audioCpuChanged)
+    Q_PROPERTY(double audioCpuPeak READ audioCpuPeak NOTIFY audioCpuChanged)
+    Q_PROPERTY(qint64 audioDropouts READ audioDropouts NOTIFY audioCpuChanged)
+    Q_PROPERTY(bool stopOnAudioOverload READ stopOnAudioOverload WRITE setStopOnAudioOverload NOTIFY stopOnAudioOverloadChanged)
+    Q_PROPERTY(QString audioOverloadNotice READ audioOverloadNotice NOTIFY audioOverloadNoticeChanged)
+    Q_PROPERTY(double audioCpuWarnThreshold READ audioCpuWarnThreshold CONSTANT)
+    Q_PROPERTY(double audioCpuErrorThreshold READ audioCpuErrorThreshold CONSTANT)
 
 public:
     explicit PlaybackClock(QObject* parent = nullptr);
@@ -64,6 +74,19 @@ public:
     bool playingInToOut() const { return m_playingInToOut; }
     // True while the audio device is the master clock.
     bool audioMaster() const;
+    // Audio callback CPU load (smoothed 0..1+; peak since last read; total underruns/xruns).
+    double audioCpuLoad() const { return m_audioCpuLoad; }
+    double audioCpuPeak() const { return m_audioCpuPeak; }
+    qint64 audioDropouts() const { return m_audioDropouts; }
+    bool stopOnAudioOverload() const { return m_stopOnAudioOverload; }
+    void setStopOnAudioOverload(bool enabled);
+    QString audioOverloadNotice() const { return m_audioOverloadNotice; }
+    Q_INVOKABLE void clearAudioOverloadNotice();
+    static constexpr double audioCpuWarnThreshold() { return nt::audio::AudioCpuThresholds::kWarnLoad; }
+    static constexpr double audioCpuErrorThreshold() { return nt::audio::AudioCpuThresholds::kErrorLoad; }
+    // Reads the attached AudioClockFeed's atomic CPU meter and evaluates overload stop.
+    // Driven on the GUI thread at ~10 Hz while a feed is attached; callable directly in tests.
+    void pollAudioCpu();
 
     // The time now. Safe to call from the render thread while the GUI thread
     // is blocked in synchronize().
@@ -99,6 +122,7 @@ public slots:
     void tick();
 
 signals:
+    void aboutToSeek(double fromMs);
     void scrubAudioChanged();
     void keepShuttlePitchChanged();
     void timeChanged();
@@ -112,6 +136,10 @@ signals:
     void playingInToOutChanged();
     // A drag of the playhead is about to seek. While paused it also plays a burst of audio.
     void scrubRequested();
+    void audioCpuChanged();
+    void stopOnAudioOverloadChanged();
+    void audioOverloadNoticeChanged();
+    void audioOverloadStopped(const QString& reason, qint64 dropouts);
 
 private:
     enum class Source { Monotonic, Audio };
@@ -129,11 +157,28 @@ private:
     // with a seek command when the device is usable. Caller holds m_mutex.
     void anchorLocked(double ms, std::int64_t nowNs);
     void sendCommandLocked(bool seek, double seekMs, std::int64_t nowNs);
+    // Whether the device crosses the loop itself (MUSIC-MODE.md MD19): the
+    // loop is on, the rate is 1 and the device is the clock. The commands
+    // then carry the loop range. Caller holds m_mutex.
+    bool engineLoopsLocked() const;
+    // Sends the loop range to the device when it changed while playing.
+    void refreshEngineLoopLocked();
     bool spanActive() const { return m_spanToMs >= 0.0; }
     void clearSpanLocked();
+    void onPlaybackStarted();
 
     // Set only for the duration of scrub(). UI thread only, so not guarded.
     bool m_scrubNext = false;
+    // Audio CPU metering and sustained-overload guard. UI thread only.
+    QTimer m_cpuTimer;
+    nt::audio::AudioCpuOverloadDetector m_overload;
+    std::uint64_t m_lastCpuCallbacks = 0;
+    std::uint64_t m_lastCpuGeneration = 0;
+    double m_audioCpuLoad = 0.0;
+    double m_audioCpuPeak = 0.0;
+    qint64 m_audioDropouts = 0;
+    bool m_stopOnAudioOverload = true;
+    QString m_audioOverloadNotice;
     // Guards every member below. Only the UI thread writes them, so the UI
     // thread reads them without the lock. Other threads take it.
     mutable std::mutex m_mutex;

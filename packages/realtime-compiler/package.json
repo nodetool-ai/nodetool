@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/realtime-compiler",
-  "version": "0.8.19",
+  "version": "0.8.20",
   "description": "Pure descriptor-driven compilation of workflow graphs to realtime plan IR",
   "type": "module",
   "engines": {

@@ -1,7 +1,9 @@
 #include "../../tests/TestAssetCacheRoot.h"
 #include "aiassist/ProductionReview.h"
 #include "aiassist/ShotPlacement.h"
+#include "model/DocumentFields.h"
 #include "model/TimelineJson.h"
+#include <QJsonDocument>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -16,7 +18,7 @@ class ProductionReviewTest : public QObject {
         return {{"id", "board"}, {"updatedAt", "v1"}, {"document", QJsonObject{{"shots", QJsonArray{shot}}, {"screenplay", linked ? QJsonObject{{"script_id", "script"}} : QJsonObject{}}, {"aspectRatio", "16:9"}}}};
     }
     static nt::Timeline timeline() {
-        nt::Timeline result; result.raw = {{"id", "sequence"}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}, {"durationMs", 0}}; return result;
+        return *nt::parseTimelineJson(QJsonDocument(QJsonObject{{"id", "sequence"}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}, {"durationMs", 0}}).toJson()).timeline;
     }
 private slots:
     void placementCreatesOneLinkedPairAndPreservesTracks() {
@@ -113,7 +115,7 @@ private slots:
             return nt::server::QueryResult{{}, {"Unexpected read", "BAD_REQUEST", {}, 400}};
         });
         review.setMediaResolver([path = file.fileName()](nt::server::ServerClient&, const QString&, const QJsonObject&, const QJsonObject& raw, nt::assets::MediaProtection&, quint64) {
-            nt::Clip result; result.raw = raw; result.mediaType = raw.value("mediaType") == "audio" ? nt::MediaType::Audio : nt::MediaType::Video;
+            nt::Clip result; result.node = nt::doc::clipNode(raw); result.mediaType = raw.value("mediaType") == "audio" ? nt::MediaType::Audio : nt::MediaType::Video;
             if (result.mediaType == nt::MediaType::Audio) { result.audioPath = path.toStdString(); } else { result.mediaPath = path.toStdString(); } return result;
         });
         QVERIFY(review.placeShot(board(), "123456789abc", 5000)); QTRY_VERIFY(!review.busy());

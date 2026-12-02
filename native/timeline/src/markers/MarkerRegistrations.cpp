@@ -20,11 +20,6 @@ using namespace nt::markers;
 
 constexpr double RANGE_MARKER_MS = 1000;
 
-QStringList idsOf(const QJsonValue& value) {
-    QStringList ids;
-    for (const auto& id : value.toArray()) { ids.append(id.toString()); }
-    return ids;
-}
 double playhead(const ClipGestureController& g) { return g.clock()->currentTimeMs(); }
 double frameMs(const ClipGestureController& g) { return 1000.0 / std::max(1.0, g.timeline()->fps()); }
 MarkerSession* sessionOf(ClipGestureController& g) {
@@ -96,18 +91,9 @@ bool currentColor(const QVariantMap& context, const QString& css) {
 }
 
 const bool registered = [] {
-    nt::app::registerEdit("markers.add", [](QJsonObject raw, const QJsonObject& payload) {
-        raw.insert("markers", add(raw.value("markers").toArray(), payload));
-        return raw;
-    });
-    nt::app::registerEdit("markers.update", [](QJsonObject raw, const QJsonObject& payload) {
-        raw.insert("markers", update(raw.value("markers").toArray(), idsOf(payload.value("ids")), payload.value("patch").toObject()));
-        return raw;
-    });
-    nt::app::registerEdit("markers.remove", [](QJsonObject raw, const QJsonObject& payload) {
-        raw.insert("markers", remove(raw.value("markers").toArray(), idsOf(payload.value("ids"))));
-        return raw;
-    });
+    nt::app::registerEdit("markers.add", &addTyped);
+    nt::app::registerEdit("markers.update", &updateTyped);
+    nt::app::registerEdit("markers.remove", &removeTyped);
 
     using C = ClipGestureController&;
     using V = const QVariantMap&;

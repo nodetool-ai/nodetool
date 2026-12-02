@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/sdk",
-  "version": "0.8.19",
+  "version": "0.8.20",
   "type": "module",
   "engines": {
     "node": ">=22.0.0"
@@ -19,10 +19,12 @@
   },
   "scripts": {
     "build": "node ../../scripts/build-typescript-workspace.mjs",
+    "test": "node ../../scripts/run-vitest.mjs run",
     "lint": "node ../../scripts/run-tsc.mjs --noEmit"
   },
   "dependencies": {
     "@nodetool-ai/protocol": "*",
+    "@nodetool-ai/runtime-core": "*",
     "@nodetool-ai/websocket": "*",
     "@trpc/client": "^11.17.0",
     "msgpackr": "^1.10.2"

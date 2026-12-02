@@ -1,5 +1,6 @@
 #pragma once
 
+#include "model/DocumentEdit.h"
 #include "model/TimelineTypes.h"
 #include <functional>
 
@@ -14,5 +15,8 @@ bool applyDocument(QUndoStack* undo, const QJsonObject& raw, const nt::Timeline&
 using MediaRegistrar = std::function<void(QObject*, const nt::Clip&)>;
 void setMediaRegistrar(MediaRegistrar registrar);
 void registerMedia(QObject* timeline, const nt::Clip& media);
-QJsonObject applyAcceptedUnit(QJsonObject raw, const QJsonObject& conflict);
+// acceptExternalUnit on the typed document (timelineExternalMerge.ts:149-273). The
+// conflict holds raw JSON units from the server: each decodes with the generated
+// `fromJson` of its struct, and the merge works on typed rows. A null root: no change.
+nt::app::EditResult acceptExternalUnit(const nt::schema::Root& root, const QJsonObject& conflict);
 } // namespace nt::server::sync

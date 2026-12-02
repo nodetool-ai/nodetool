@@ -6,3 +6,6 @@ export * from "./storage-workspace.js";
 export * from "./model-interfaces.js";
 export * from "./node-context.js";
 export * from "./cost-ledger.js";
+export * from "./host.js";
+export * from "./context-host.js";
+export * from "./fake-host.js";

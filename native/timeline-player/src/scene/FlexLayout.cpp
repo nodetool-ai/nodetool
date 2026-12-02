@@ -26,9 +26,48 @@ const std::string& parentOf(const Clip& clip) {
     return clip.scene ? clip.scene->parentId : none;
 }
 
+// The authored style objects, as the JSON the style parsers read. The typed
+// node encodes back to the object it decoded from (a field that failed to
+// decode comes back from `extras`), and a missing or non-object value is
+// returned as it was.
+// json-boundary: the style parsers take JSON objects.
+QJsonValue layoutJson(const Clip& clip) {
+    const auto& node = clip.node.get();
+    return node.layout() ? QJsonValue(node.layout()->get().toJson()) : node.extras.value(u"layout");
+}
+QJsonValue textStyleJson(const Clip& clip) {
+    const auto& node = clip.node.get();
+    return node.textStyle() ? QJsonValue(node.textStyle()->get().toJson()) : node.extras.value(u"textStyle");
+}
+QJsonValue shapeStyleJson(const Clip& clip) {
+    const auto& node = clip.node.get();
+    return node.shapeStyle() ? QJsonValue(node.shapeStyle()->get().toJson()) : node.extras.value(u"shapeStyle");
+}
+QJsonValue flexItemJson(const Clip& clip) {
+    const auto& node = clip.node.get();
+    return node.flexItem() ? QJsonValue(node.flexItem()->get().toJson()) : node.extras.value(u"flexItem");
+}
+
+// `textStyleJson(clip).isObject()` and `shapeStyleJson(clip).isObject()`
+// without the encode: a decoded member was an object.
+bool textStyleIsObject(const Clip& clip) {
+    const auto& node = clip.node.get();
+    return node.textStyle().has_value() || node.extras.value(u"textStyle").isObject();
+}
+bool shapeStyleIsObject(const Clip& clip) {
+    const auto& node = clip.node.get();
+    return node.shapeStyle().has_value() || node.extras.value(u"shapeStyle").isObject();
+}
+TextStyle parsedTextStyle(const Clip& clip) {
+    const auto& node = clip.node.get();
+    return node.textStyle() ? parseTextStyle(node.textStyle()->get()) : parseTextStyle(node.extras.value(u"textStyle").toObject());
+}
+
 bool isFlexContainer(const Clip& clip) {
-    return clip.mediaType == MediaType::Group &&
-           clip.raw.value(u"layout").toObject().value(u"display").toString() == u"flex";
+    if (clip.mediaType != MediaType::Group) return false;
+    const auto& node = clip.node.get();
+    if (node.layout()) return node.layout()->get().displayOr() == u"flex";
+    return node.extras.value(u"layout").toObject().value(u"display").toString() == u"flex";
 }
 
 std::optional<double> number(const QJsonObject& o, const char* key) {
@@ -96,7 +135,7 @@ struct Env {
     TextStyle textStyleOf(const Clip& clip) const {
         const auto it = textStyles->find(clip.id);
         if (it != textStyles->end()) return it->second;
-        return parseTextStyle(clip.raw.value(u"textStyle").toObject());
+        return parsedTextStyle(clip);
     }
 };
 
@@ -136,15 +175,13 @@ LayoutBox measuredClipBox(const LeafView& view, const Env& env, std::unordered_s
         }
         return projectedBox(LayoutBox{x0 + W / 2, y0 + H / 2, x1 - x0, y1 - y0}, transform, W, H);
     }
-    const QJsonValue textValue = clip.raw.value(u"textStyle");
-    if (clip.mediaType == MediaType::Text && textValue.isObject()) {
+    if (clip.mediaType == MediaType::Text && textStyleIsObject(clip)) {
         const TextStyle style = view.textStyle ? *view.textStyle : env.textStyleOf(clip);
         const TextBox b = textBlockBox(*env.measure, style, W, H);
         return projectedBox(LayoutBox{b.x, b.y, b.width, b.height}, transform, W, H);
     }
-    const QJsonValue shapeValue = clip.raw.value(u"shapeStyle");
-    if (clip.mediaType == MediaType::Shape && shapeValue.isObject()) {
-        const LayoutBox b = shapeAuthoredBox(view.shapeStyle.value_or(shapeValue.toObject()), W, H, LayoutBox{0, 0, 1, 1});
+    if (clip.mediaType == MediaType::Shape && shapeStyleIsObject(clip)) {
+        const LayoutBox b = shapeAuthoredBox(view.shapeStyle ? *view.shapeStyle : shapeStyleJson(clip).toObject(), W, H, LayoutBox{0, 0, 1, 1});
         return projectedBox(b, transform, W, H);
     }
     const Vec2 size = containBaseScale(clip.width ? *clip.width : W, clip.height ? *clip.height : H, W, H);
@@ -426,9 +463,7 @@ YGSize measureLeaf(YGNodeConstRef node, float width, YGMeasureMode widthMode, fl
     const double offered = width;
     double w = env.W;
     double h = env.H;
-    const QJsonValue textValue = clip.raw.value(u"textStyle");
-    const QJsonValue shapeValue = clip.raw.value(u"shapeStyle");
-    if (clip.mediaType == MediaType::Text && textValue.isObject()) {
+    if (clip.mediaType == MediaType::Text && textStyleIsObject(clip)) {
         TextStyle style = env.textStyleOf(clip);
         // A text leaf wraps to the width Yoga offers, not its own maxWidthFrac.
         style.maxWidthFrac = env.W > 0 && widthMode != YGMeasureModeUndefined && std::isfinite(offered)
@@ -437,8 +472,8 @@ YGSize measureLeaf(YGNodeConstRef node, float width, YGMeasureMode widthMode, fl
         const TextBox b = textBlockBox(*env.measure, style, env.W, env.H);
         w = b.width;
         h = b.height;
-    } else if (clip.mediaType == MediaType::Shape && shapeValue.isObject()) {
-        const LayoutBox b = shapeAuthoredBox(shapeValue.toObject(), env.W, env.H, LayoutBox{0, 0, 0, 0});
+    } else if (clip.mediaType == MediaType::Shape && shapeStyleIsObject(clip)) {
+        const LayoutBox b = shapeAuthoredBox(shapeStyleJson(clip).toObject(), env.W, env.H, LayoutBox{0, 0, 0, 0});
         w = b.width;
         h = b.height;
     } else if (clip.mediaType == MediaType::Group) {
@@ -457,7 +492,7 @@ YGNodeRef buildTree(const Clip& clip, const Env& env, bool isRoot, std::unordere
     const bool container = isFlexContainer(clip);
     built[clip.id] = Built{node, &clip, container};
     if (container) {
-        applyContainerStyle(node, clip.raw.value(u"layout").toObject(), isRoot, env.W, env.H);
+        applyContainerStyle(node, layoutJson(clip).toObject(), isRoot, env.W, env.H);
         if (visited.count(clip.id)) {
             cycles.insert(clip.id);
             return node;
@@ -468,7 +503,7 @@ YGNodeRef buildTree(const Clip& clip, const Env& env, bool isRoot, std::unordere
             size_t index = 0;
             for (const Clip* child : it->second) {
                 YGNodeRef childNode = buildTree(*child, env, false, visited, built, contexts, cycles, arena);
-                applyFlexItemStyle(childNode, child->raw.value(u"flexItem"));
+                applyFlexItemStyle(childNode, flexItemJson(*child));
                 YGNodeInsertChild(node, childNode, index++);
             }
         }
@@ -535,7 +570,7 @@ FlexResult resolveClipLayouts(const std::vector<const Clip*>& clips, double W, d
         YGNodeRef rootNode = buildTree(root, env, true, visited, built, contexts, cycles, arena);
         allCycles.insert(cycles.begin(), cycles.end());
 
-        const QJsonObject layout = root.raw.value(u"layout").toObject();
+        const QJsonObject layout = layoutJson(root).toObject();
         const auto rootWidth = rootDimensionPx(layout.value(u"width"), W);
         const auto rootHeight = rootDimensionPx(layout.value(u"height"), H);
         YGNodeCalculateLayout(rootNode, rootWidth ? static_cast<float>(*rootWidth) : YGUndefined,
@@ -560,24 +595,22 @@ FlexResult resolveClipLayouts(const std::vector<const Clip*>& clips, double W, d
             const auto target = boxes.find(id);
             if (target == boxes.end()) continue;
             const LayoutBox& t = target->second;
-            const QJsonObject item = clip.raw.value(u"flexItem").toObject();
+            const QJsonObject item = flexItemJson(clip).toObject();
             const bool absoluteNoInset = item.value(u"position").toString() == u"absolute" && !item.contains(u"inset");
 
             LeafView sized{&clip, {}, {}, {}};
             bool resized = false;
             if (!entry.container) {
-                const QJsonValue shapeValue = clip.raw.value(u"shapeStyle");
-                const QJsonValue textValue = clip.raw.value(u"textStyle");
-                if (clip.mediaType == MediaType::Shape && shapeValue.isObject() &&
-                    shapeValue.toObject().value(u"kind").toString() != u"path" && W > 0 && H > 0) {
-                    QJsonObject shape = shapeValue.toObject();
+                const bool shapeObject = clip.mediaType == MediaType::Shape && shapeStyleIsObject(clip);
+                QJsonObject shape = shapeObject ? shapeStyleJson(clip).toObject() : QJsonObject{};
+                if (shapeObject && shape.value(u"kind").toString() != u"path" && W > 0 && H > 0) {
                     shape.insert(QStringLiteral("x"), 0);
                     shape.insert(QStringLiteral("y"), 0);
                     shape.insert(QStringLiteral("width"), t.width / W);
                     shape.insert(QStringLiteral("height"), t.height / H);
                     sized.shapeStyle = shape;
                     resized = true;
-                } else if (clip.mediaType == MediaType::Text && textValue.isObject() && W > 0) {
+                } else if (clip.mediaType == MediaType::Text && textStyleIsObject(clip) && W > 0) {
                     TextStyle style = env.textStyleOf(clip);
                     style.maxWidthFrac = std::min(1.0, std::max(0.05, t.width / W));
                     sized.textStyle = style;

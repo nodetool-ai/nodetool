@@ -10,6 +10,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core Network WebSockets Test)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/CodeInference.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/GraphRunner.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/Schema.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/OutputValues.cmake)
 add_executable(node_editor_server_tests WorkflowSessionTests.cpp
  ../../src/server/WorkflowSession.cpp ../../src/server/WorkflowSession.h ../../src/document/WorkflowMerge.cpp ../../src/server/AccountJobs.cpp ../../src/server/AccountJobs.h
  ../../src/server/MsgPack.cpp ../../src/run/PartialRunPlanner.cpp ../../src/run/GenerationHistory.cpp)
@@ -37,7 +38,7 @@ target_include_directories(node_editor_local_run_tests PRIVATE ../../src)
 target_compile_definitions(node_editor_local_run_tests PRIVATE GUEST_BUNDLE="${NODETOOL_GUEST_BUNDLE}"
  EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../examples")
 target_include_directories(node_editor_local_run_tests PRIVATE ../../../account/qt/include)
-target_link_libraries(node_editor_local_run_tests PRIVATE node_editor_schema nodetool_graph_runner Qt6::Core Qt6::Network Qt6::WebSockets Qt6::Test Qt6::Multimedia Qt6::Gui Qt6::Svg)
+target_link_libraries(node_editor_local_run_tests PRIVATE node_editor_schema node_editor_output_values nodetool_graph_runner Qt6::Core Qt6::Network Qt6::WebSockets Qt6::Test Qt6::Multimedia Qt6::Gui Qt6::Svg)
 nodetool_stage_graph_runner_runtime(node_editor_local_run_tests)
 add_test(NAME node_editor_local_run COMMAND node_editor_local_run_tests)
 set_tests_properties(node_editor_local_run PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

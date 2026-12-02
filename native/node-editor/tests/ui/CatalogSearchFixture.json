@@ -1739,24 +1739,6 @@
    "description": "Export a 3D model (GLB/glTF) to FBX, OBJ, or USD with Blender, persisted as a stored asset.\n    3d, mesh, model, export, fbx, obj, usd, file, blender\n\n    Use cases:\n    - Hand a generated mesh to a game engine as FBX\n    - Export an OBJ for tools without glTF support\n    - Export USD for pipelines built on it"
   },
   {
-   "node_type": "nodetool.manimgx.RenderScene",
-   "title": "Render ManimGX Scene",
-   "namespace": "nodetool.manimgx",
-   "description": "Render a ManimGX scene, written in Python with Manim Community Edition's API, to an MP4 video. 2D and 3D math animation: equations (LaTeX or Typst), plots, geometry, surfaces and moving cameras, on a Rust GPU engine.\n    manim, manimgx, animation, math, 3d, explainer, equation, latex, plot, video, python\n\n    Use cases:\n    - Animate an equation, proof or algorithm for an explainer video\n    - Turn data wired into the node into an animated chart\n    - Render 3D surfaces and camera moves for a title sequence"
-  },
-  {
-   "node_type": "nodetool.manimgx.InspectScene",
-   "title": "Inspect ManimGX Scene",
-   "namespace": "nodetool.manimgx",
-   "description": "Check a ManimGX scene without rendering video: a storyboard of key frames, the timeline of plays, and 2D layout problems such as clipped content or overlapping text.\n    manim, manimgx, inspect, storyboard, layout, check, preview, animation, python\n\n    Use cases:\n    - Preview a scene's key frames before a full render\n    - Feed layout problems and tracebacks back to an LLM that writes the scene\n    - Grab stills at chosen times"
-  },
-  {
-   "node_type": "nodetool.manimgx.GenerateScene",
-   "title": "Generate ManimGX Scene",
-   "namespace": "nodetool.manimgx",
-   "description": "Describe a math or 3D animation and get a video: a language model writes a ManimGX scene, ManimGX inspects it, and the model fixes errors and layout problems from the report and storyboard before the final render.\n    manim, manimgx, animation, math, explainer, generate, llm, agent, 3d, video, python\n\n    Use cases:\n    - Explain a formula, theorem or algorithm as a short animation\n    - Make a 3D visualization from a sentence\n    - Draft a scene to refine in a RenderScene node"
-  },
-  {
    "node_type": "lib.video.download.YtDlpDownload",
    "title": "YouTube Downloader",
    "namespace": "lib.video.download",
@@ -5475,7 +5457,7 @@
   {
    "name": "browse",
    "query": "",
-   "total": 918,
+   "total": 908,
    "top": [
     "kie.dynamic_schema.KieAI",
     "nodetool.agents.Agent",
@@ -5526,7 +5508,7 @@
     "nodetool.text.Concat",
     "nodetool.control.If"
    ],
-   "total": 918,
+   "total": 908,
    "top": [
     "nodetool.text.Concat",
     "kie.dynamic_schema.KieAI",
@@ -5573,7 +5555,7 @@
   {
    "name": "title word",
    "query": "image",
-   "total": 331,
+   "total": 328,
    "top": [
     "nodetool.image.ImageToImage",
     "nodetool.image.Relight",
@@ -5623,7 +5605,7 @@
    "recent": [
     "nodetool.image.Crop"
    ],
-   "total": 331,
+   "total": 328,
    "top": [
     "nodetool.image.ImageToImage",
     "nodetool.image.Relight",
@@ -5670,7 +5652,7 @@
   {
    "name": "multi word",
    "query": "text to image",
-   "total": 904,
+   "total": 894,
    "top": [
     "nodetool.image.TextToImage",
     "fal.text_to_image.QwenImageMaxTextToImage",
@@ -5696,11 +5678,11 @@
     "fal.text_to_video.MinimaxHailuo02StandardTextToVideo",
     "fal.text_to_video.InfinityStarTextToVideo",
     "replicate.image.3d.Text_To_Motion_Vqvae_V1",
-    "nodetool.video.TextToVideo",
     "fal.text_to_speech.Qwen3TtsTextToSpeech17B",
-    "nodetool.image.Vectorize",
+    "nodetool.video.TextToVideo",
     "fal.text_to_video.Seedance20MiniTextToVideo",
     "fal.text_to_video.KlingVideoV3ProTextToVideo",
+    "nodetool.image.Vectorize",
     "nodetool.audio.TextToSpeech",
     "fal.text_to_video.BytedanceSeedanceV1ProTextToVideo",
     "fal.text_to_video.SeeDanceV1ProFastTextToVideo",
@@ -5740,7 +5722,7 @@
   {
    "name": "dotted type",
    "query": "nodetool.text",
-   "total": 256,
+   "total": 254,
    "top": [
     "nodetool.text.SaveText",
     "nodetool.text.Collect",
@@ -5766,10 +5748,10 @@
     "nodetool.text.text_extract",
     "nodetool.text.text_truncate",
     "nodetool.text.text_remove_punctuation",
+    "fal.text_to_video.InfinitalkSingleText",
     "nodetool.text.Embedding",
     "nodetool.text.text_ends_with",
     "nodetool.text.text_starts_with",
-    "fal.text_to_video.InfinitalkSingleText",
     "nodetool.text.text_count_tokens",
     "nodetool.text.text_upper_lower",
     "nodetool.text.text_is_empty",
@@ -5826,15 +5808,15 @@
     "mistral.text.ChatComplete",
     "fal.text_to_video.Ltx219BDistilledTextToVideoLora",
     "fal.text_to_image.ImagineartImagineart15ProPreviewTextToImage",
-    "vector.QueryText",
     "nodetool.text.Template",
+    "vector.QueryText",
     "lib.image.draw.RenderText"
    ]
   },
   {
    "name": "single character",
    "query": "a",
-   "total": 917,
+   "total": 907,
    "top": [
     "nodetool.agents.Agent",
     "nodetool.constant.Audio",
@@ -5881,7 +5863,7 @@
   {
    "name": "two characters",
    "query": "if",
-   "total": 133,
+   "total": 132,
    "top": [
     "nodetool.control.If",
     "nodetool.agents.Classifier",
@@ -6084,7 +6066,7 @@
   {
    "name": "case and duplicate terms",
    "query": "Image image",
-   "total": 331,
+   "total": 328,
    "top": [
     "nodetool.image.ImageToImage",
     "nodetool.image.Relight",
@@ -6193,7 +6175,7 @@
   {
    "name": "tag word",
    "query": "llm",
-   "total": 24,
+   "total": 22,
    "top": [
     "nodetool.generators.ListGenerator",
     "nodetool.agents.Agent",
@@ -6212,12 +6194,10 @@
     "mistral.text.ChatComplete",
     "nodetool.agents.Decision",
     "xai.text.ChatComplete",
-    "nodetool.manimgx.GenerateScene",
     "nodetool.control.Chunk",
     "nodetool.script.LoadScript",
     "nodetool.text.Rerank",
     "nodetool.script.VoiceScript",
-    "nodetool.manimgx.InspectScene",
     "nodetool.timeline.Transcript"
    ]
   },
@@ -6271,7 +6251,7 @@
   {
    "name": "speech",
    "query": "speech to text",
-   "total": 844,
+   "total": 835,
    "top": [
     "fal.text_to_speech.Qwen3TtsTextToSpeech17B",
     "nodetool.audio.TextToSpeech",
@@ -6318,7 +6298,7 @@
   {
    "name": "agent",
    "query": "agent",
-   "total": 24,
+   "total": 23,
    "top": [
     "nodetool.agents.Agent",
     "openai.agents.RealtimeAgent",
@@ -6339,7 +6319,6 @@
     "nodetool.generators.ChartGenerator",
     "openai.agents.RealtimeTranscription",
     "replicate.text.generate.Kimi_K2_5",
-    "nodetool.manimgx.GenerateScene",
     "nodetool.script.WriteScript",
     "nodetool.control.Last",
     "replicate.image.generate.Riverflow_V2_5_Pro",

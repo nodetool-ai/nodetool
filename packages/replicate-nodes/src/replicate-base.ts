@@ -158,21 +158,32 @@ export async function assetToUrl(
         return upload(bytes, inferMime(ref), filenameForMime(inferMime(ref)));
       }
     }
-    // Local/relative paths: resolve via local server and upload
+    // Local/relative paths: resolve via context storage or asset resolver and upload
     if (upload && uri.startsWith("/")) {
       const bytes = await context?.storage?.retrieve(uri);
       if (bytes) {
         return upload(bytes, inferMime(ref), filenameForMime(inferMime(ref)));
       }
-      const port = process.env.PORT ?? "7777";
-      const localUrl = `http://127.0.0.1:${port}${uri}`;
-      try {
-        return await fetchAndUpload(upload, localUrl);
-      } catch {
-        // A relative path is useless to Replicate — omit it rather than
-        // handing the model a URL it cannot fetch.
-        return null;
+      if (
+        /^\/api\/storage\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(uri) &&
+        context?.resolveAssetBytes
+      ) {
+        try {
+          const { bytes: resolved } = await context.resolveAssetBytes(uri);
+          if (resolved) {
+            return await upload(
+              resolved,
+              inferMime(ref),
+              filenameForMime(inferMime(ref))
+            );
+          }
+        } catch {
+          return null;
+        }
       }
+      // A relative path is useless to Replicate — omit it rather than
+      // handing the model a URL it cannot fetch.
+      return null;
     }
     return uri;
   }

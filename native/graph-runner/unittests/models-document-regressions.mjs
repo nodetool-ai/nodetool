@@ -1,4 +1,4 @@
-import { createGuestModels } from '../guest/host/models.mjs';
+import { createGuestModels, MODEL_METHODS } from '../guest/host/models.mjs';
 
 /** Native-only DB invariants, including scoped prefix behavior beyond the TS DAL. */
 export async function documentRegressions(models, options) {
@@ -9,7 +9,7 @@ export async function documentRegressions(models, options) {
   const call = (name, args) => api[name]({ ...args, userId: 'alice' });
   const pc = (name, args) => peer.interfaces[name]({ ...args, userId: 'alice' });
   try {
-    check(Object.keys(api).length === 24, 'all 24 ports implemented for granted SQLite and asset storage');
+    check(Object.keys(api).length === MODEL_METHODS.length, `all ${MODEL_METHODS.length} ports implemented for granted SQLite and asset storage`);
     const doc = { cast: [], sections: [] };
     const script = await call('createScript', { document: doc });
     const board = await call('createStoryboard', { document: { shots: [] } });

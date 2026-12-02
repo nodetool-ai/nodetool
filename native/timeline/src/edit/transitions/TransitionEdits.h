@@ -1,9 +1,10 @@
 #pragma once
+#include "model/DocumentEdit.h"
 #include <QJsonObject>
 
 namespace nt::edit::transitions {
-// Raw-document edits. Type changes include the cut resize in the same result.
-QJsonObject setClipTransition(QJsonObject document, const QJsonObject& payload);
-QJsonObject setTransitionDuration(QJsonObject document, const QJsonObject& payload);
-QJsonObject removeTransition(QJsonObject document, const QJsonObject& payload);
+// The edits that the registry runs. A type change includes the cut resize in the same result.
+nt::app::EditResult setClipTransitionTyped(const nt::schema::Root& root, const QJsonObject& payload);
+nt::app::EditResult setTransitionDurationTyped(const nt::schema::Root& root, const QJsonObject& payload);
+nt::app::EditResult removeTransitionTyped(const nt::schema::Root& root, const QJsonObject& payload);
 }

@@ -14,7 +14,8 @@ const context = new GuestContext({
   modelOptions: {
     databasePath: `${root}/timeline.sqlite`,
     assetRoot: `${root}/assets`
-  }
+  },
+  environment: { NODETOOL_TIMELINE_RENDERER: "node" }
 });
 try {
   const picture = await context.createAsset({

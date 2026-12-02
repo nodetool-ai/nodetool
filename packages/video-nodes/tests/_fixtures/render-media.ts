@@ -6,8 +6,11 @@
  * context that serves assets from disk and returns the rendered file.
  */
 
-import { promises as fs } from "node:fs";
+import fsSync, { promises as fs } from "node:fs";
+import os from "node:os";
 import path from "node:path";
+
+import { createLocalWorkspace, type Workspace } from "@nodetool-ai/runtime";
 
 import {
   muxAudioWithVideoCopy,
@@ -78,8 +81,21 @@ export async function writeClip(opts: {
 
 /** A context that serves each asset id from a file on disk. */
 export function diskContext(sequence: unknown, files: Record<string, string>) {
+  const getTimelineSequence = async () => sequence;
+  let scratch: Workspace | null = null;
+  const getScratch = (): Workspace => {
+    scratch ??= createLocalWorkspace(
+      fsSync.mkdtempSync(path.join(os.tmpdir(), "nodetool-test-scratch-"))
+    );
+    return scratch;
+  };
   return {
-    getTimelineSequence: async () => sequence,
+    host: {
+      db: { timelineSequences: { get: getTimelineSequence } },
+      secrets: { setting: async (key: string) => process.env[key] ?? null },
+      io: { files: () => getScratch() }
+    },
+    getTimelineSequence,
     localPath: async (assetId: string): Promise<string | null> => files[assetId] ?? null,
     resolveAssetBytes: async () => ({ bytes: null, attempts: [] })
   };

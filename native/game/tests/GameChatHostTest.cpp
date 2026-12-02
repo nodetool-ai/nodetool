@@ -1,0 +1,595 @@
+#include "editor/EditorBootstrap.h"
+#include "editor/EditorController.h"
+#include "editor/GameChatHost.h"
+
+#include <QByteArray>
+#include <QDir>
+#include <QGuiApplication>
+#include <QImage>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#if QT_CONFIG(vulkan)
+#include <QVulkanInstance>
+#endif
+#include <QtTest/QtTest>
+
+using namespace nodetool::game;
+
+namespace {
+
+Json makeSample3D(const std::string &docId = "0123456789abcdef0123456789abcdef") {
+  return Json{
+      {"engine", "native-cpp-1"},
+      {"schemaVersion", 4},
+      {"dimension", "3d"},
+      {"id", docId},
+      {"title", "Audit Arena 3D"},
+      {"initialSceneId", "main"},
+      {"assets",
+       Json::array({{{"id", "hero_model"},
+                     {"kind", "model"},
+                     {"path", "hero.glb"},
+                     {"digest", std::string(64, 'b')},
+                     {"size", 64}}})},
+      {"scripts",
+       Json::array({{{"id", "mover"},
+                     {"language", "luau"},
+                     {"source", "return { onUpdate = function(ctx) end }"}}})},
+      {"scenes",
+       Json::array({{{"id", "main"},
+                     {"name", "Main Arena"},
+                     {"entities",
+                      Json::array({{{"id", "hero"},
+                                    {"name", "Hero"},
+                                    {"transform",
+                                     {{"position", Json::array({0.0, 1.0, 0.0})},
+                                      {"rotation", Json::array({0.0, 0.0, 0.0, 1.0})},
+                                      {"scale", Json::array({1.0, 1.0, 1.0})}}},
+                                    {"visual",
+                                     {{"kind", "primitive"},
+                                      {"shape", "box"},
+                                      {"color", Json::array({0.2, 0.7, 0.9, 1.0})},
+                                      {"size", Json::array({1.0, 1.0, 1.0})}}}},
+                                   {{"id", "rigged"},
+                                    {"name", "Rigged Hero"},
+                                    {"visual",
+                                     {{"kind", "model"}, {"assetId", "hero_model"}}}},
+                                   {{"id", "floor"},
+                                    {"name", "Floor"},
+                                    {"transform",
+                                     {{"position", Json::array({0.0, -0.5, 0.0})},
+                                      {"rotation", Json::array({0.0, 0.0, 0.0, 1.0})},
+                                      {"scale", Json::array({1.0, 1.0, 1.0})}}},
+                                    {"visual",
+                                     {{"kind", "primitive"},
+                                      {"shape", "box"},
+                                      {"color", Json::array({0.35, 0.35, 0.4, 1.0})},
+                                      {"size", Json::array({10.0, 1.0, 10.0})}}}}})}}})},
+  };
+}
+
+Json makeSample2D() {
+  return Json{
+      {"engine", "native-cpp-1"},
+      {"schemaVersion", 5},
+      {"dimension", "2d"},
+      {"id", "fedcba9876543210fedcba9876543210"},
+      {"title", "Audit Platformer 2D"},
+      {"initialSceneId", "level1"},
+      {"gravity", {{"x", 0.0}, {"y", -18.0}}},
+      {"scenes",
+       Json::array({{{"id", "level1"},
+                     {"name", "Level 1"},
+                     {"entities",
+                      Json::array({{{"id", "player"},
+                                    {"name", "Player"},
+                                    {"transform",
+                                     {{"x", 0.0},
+                                      {"y", 1.0},
+                                      {"rotation", 0.0},
+                                      {"scaleX", 1.0},
+                                      {"scaleY", 1.0}}}}})}}})},
+  };
+}
+
+} // namespace
+
+class GameChatHostTest final : public QObject {
+  Q_OBJECT
+
+private slots:
+  void manifestAndScopeValidation() {
+    const QVariantList toolList = GameChatHost::tools();
+    QCOMPARE(toolList.size(), 26);
+
+    for (const QVariant &entry : toolList) {
+      const QVariantMap tool = entry.toMap();
+      const QString name = tool.value(QStringLiteral("name")).toString();
+      QVERIFY2(name.startsWith(QStringLiteral("ui_game_")), qPrintable(name));
+      QVERIFY(GameChatHost::handles(name));
+      const QVariantMap params = tool.value(QStringLiteral("parameters")).toMap();
+      QCOMPARE(params.value(QStringLiteral("additionalProperties")).toBool(), false);
+      const QStringList required = params.value(QStringLiteral("required")).toStringList();
+      QVERIFY2(required.contains(QStringLiteral("game_id")), qPrintable(name));
+    }
+
+    EditorController controller;
+    controller.openDocument(makeSample3D());
+    GameChatHost host(controller);
+
+    const QString fullId = host.gameId();
+    QCOMPARE(fullId, QStringLiteral("0123456789abcdef0123456789abcdef"));
+    const QString shortId = fullId.left(12);
+
+    // Exact match and 12-char prefix both succeed.
+    QVERIFY(host.execute(QStringLiteral("ui_game_get_state"), {{QStringLiteral("game_id"), fullId}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QVERIFY(
+        host.execute(QStringLiteral("ui_game_get_state"), {{QStringLiteral("game_id"), shortId}})
+            .value(QStringLiteral("ok"))
+            .toBool());
+
+    // Wrong length or wrong id rejected.
+    QVERIFY(!host.execute(QStringLiteral("ui_game_get_state"),
+                          {{QStringLiteral("game_id"), fullId.left(11)}})
+                 .value(QStringLiteral("ok"))
+                 .toBool());
+    QVERIFY(!host.execute(QStringLiteral("ui_game_get_state"),
+                          {{QStringLiteral("game_id"), QStringLiteral("deadbeef0000")}})
+                 .value(QStringLiteral("ok"))
+                 .toBool());
+    QVERIFY(!host.execute(QStringLiteral("ui_game_get_state"), {})
+                 .value(QStringLiteral("ok"))
+                 .toBool());
+
+    // Host context uses valid ChatSource "game_assistant".
+    const QVariantMap ctx = host.hostContext();
+    const QVariantMap uiCtx = ctx.value(QStringLiteral("ui_context")).toMap();
+    QCOMPARE(uiCtx.value(QStringLiteral("source")).toString(), QStringLiteral("game_assistant"));
+    QCOMPARE(uiCtx.value(QStringLiteral("focused")).toMap().value(QStringLiteral("id")).toString(),
+             fullId);
+    QVERIFY(ctx.value(QStringLiteral("system_prompt"))
+                .toString()
+                .contains(QStringLiteral("ui_game_")));
+  }
+
+  void documentSceneHierarchyComponentAndScriptTools() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    EditorController controller;
+    controller.openDocument(makeSample3D());
+    GameChatHost host(controller);
+    const QString gid = host.gameId();
+
+    auto call = [&](const QString &tool, QVariantMap args = {}, const QString &callId = {}) {
+      args.insert(QStringLiteral("game_id"), gid);
+      return host.execute(tool, args, callId);
+    };
+
+    // Document views + settings + collision matrix.
+    QCOMPARE(call(QStringLiteral("ui_game_get_document"),
+                  {{QStringLiteral("view"), QStringLiteral("outline")}})
+                 .value(QStringLiteral("ok"))
+                 .toBool(),
+             true);
+    QCOMPARE(call(QStringLiteral("ui_game_get_document"),
+                  {{QStringLiteral("view"), QStringLiteral("scene")}})
+                 .value(QStringLiteral("ok"))
+                 .toBool(),
+             true);
+    QCOMPARE(call(QStringLiteral("ui_game_get_document"),
+                  {{QStringLiteral("view"), QStringLiteral("full")}})
+                 .value(QStringLiteral("ok"))
+                 .toBool(),
+             true);
+
+    QVERIFY(call(QStringLiteral("ui_game_settings"),
+                 {{QStringLiteral("action"), QStringLiteral("set_document")},
+                  {QStringLiteral("title"), QStringLiteral("Renamed Arena")},
+                  {QStringLiteral("seed"), 42},
+                  {QStringLiteral("tick_rate"), 60.0},
+                  {QStringLiteral("width"), 1600},
+                  {QStringLiteral("height"), 900}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QCOMPARE(controller.documentTitle(), QStringLiteral("Renamed Arena"));
+    QCOMPARE(controller.documentSeed(), 42);
+    QCOMPARE(controller.documentWidth(), 1600);
+
+    QVERIFY(call(QStringLiteral("ui_game_settings"),
+                 {{QStringLiteral("action"), QStringLiteral("set_collision_bit")},
+                  {QStringLiteral("layer_a"), 0},
+                  {QStringLiteral("layer_b"), 1},
+                  {QStringLiteral("enabled"), false}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QCOMPARE(controller.collisionMaskBit(0, 1), false);
+
+    // Scene settings + environment preset + add/select/remove scene.
+    QVERIFY(call(QStringLiteral("ui_game_scene"),
+                 {{QStringLiteral("action"), QStringLiteral("update_settings")},
+                  {QStringLiteral("settings"),
+                   QVariantMap{{QStringLiteral("name"), QStringLiteral("Arena Prime")},
+                               {QStringLiteral("gravityY"), -12.0},
+                               {QStringLiteral("fogEnabled"), true}}}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QCOMPARE(controller.activeSceneName(), QStringLiteral("Arena Prime"));
+    QCOMPARE(controller.activeSceneFogEnabled(), true);
+
+    QVERIFY(call(QStringLiteral("ui_game_scene"),
+                 {{QStringLiteral("action"), QStringLiteral("apply_environment_preset")},
+                  {QStringLiteral("preset"), QStringLiteral("sunset")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+
+    // Hierarchy: preset spawn, reparent, copy/paste, duplicate, delete.
+    const QVariantMap added = call(QStringLiteral("ui_game_hierarchy"),
+                                   {{QStringLiteral("action"), QStringLiteral("add_preset")},
+                                    {QStringLiteral("preset"), QStringLiteral("sphere")}});
+    QVERIFY(added.value(QStringLiteral("ok")).toBool());
+    const QString sphereId = added.value(QStringLiteral("entityId")).toString();
+    QVERIFY(!sphereId.isEmpty());
+
+    QVERIFY(call(QStringLiteral("ui_game_hierarchy"),
+                 {{QStringLiteral("action"), QStringLiteral("reparent")},
+                  {QStringLiteral("entity_id"), sphereId},
+                  {QStringLiteral("new_parent_id"), QStringLiteral("hero")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+
+    QVERIFY(call(QStringLiteral("ui_game_select"),
+                 {{QStringLiteral("mode"), QStringLiteral("replace")},
+                  {QStringLiteral("entity_id"), sphereId}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QVERIFY(call(QStringLiteral("ui_game_hierarchy"),
+                 {{QStringLiteral("action"), QStringLiteral("copy")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QVERIFY(call(QStringLiteral("ui_game_hierarchy"),
+                 {{QStringLiteral("action"), QStringLiteral("paste")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QVERIFY(call(QStringLiteral("ui_game_hierarchy"),
+                 {{QStringLiteral("action"), QStringLiteral("delete")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+
+    // Inspect + edit entity + Euler rotation + drag conflict guard.
+    const QVariantMap inspected = call(QStringLiteral("ui_game_inspect_entity"),
+                                       {{QStringLiteral("entity_id"), QStringLiteral("hero")}});
+    QVERIFY(inspected.value(QStringLiteral("ok")).toBool());
+    QVERIFY(!inspected.value(QStringLiteral("inspectorRows")).toList().isEmpty());
+
+    QVERIFY(controller.beginDrag(QStringLiteral("translate")));
+    const QVariantMap blocked =
+        call(QStringLiteral("ui_game_edit_entity"),
+             {{QStringLiteral("action"), QStringLiteral("set_field")},
+              {QStringLiteral("entity_id"), QStringLiteral("hero")},
+              {QStringLiteral("path"), QStringLiteral("name")},
+              {QStringLiteral("value"), QStringLiteral("Blocked")}});
+    QCOMPARE(blocked.value(QStringLiteral("ok")).toBool(), false);
+    QVERIFY(call(QStringLiteral("ui_game_viewport"),
+                 {{QStringLiteral("action"), QStringLiteral("cancel_drag")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+
+    QVERIFY(call(QStringLiteral("ui_game_edit_entity"),
+                 {{QStringLiteral("action"), QStringLiteral("set_field")},
+                  {QStringLiteral("entity_id"), QStringLiteral("hero")},
+                  {QStringLiteral("path"), QStringLiteral("name")},
+                  {QStringLiteral("value"), QStringLiteral("Hero Updated")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QVERIFY(call(QStringLiteral("ui_game_edit_entity"),
+                 {{QStringLiteral("action"), QStringLiteral("set_rotation_euler")},
+                  {QStringLiteral("entity_id"), QStringLiteral("hero")},
+                  {QStringLiteral("pitch"), 0.0},
+                  {QStringLiteral("yaw"), 45.0},
+                  {QStringLiteral("roll"), 0.0}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+
+    // Components + particles + animation graph.
+    QVERIFY(call(QStringLiteral("ui_game_particles"),
+                 {{QStringLiteral("action"), QStringLiteral("add_emitter")},
+                  {QStringLiteral("entity_id"), QStringLiteral("hero")},
+                  {QStringLiteral("preset"), QStringLiteral("fire")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    const QVariantMap pState = call(QStringLiteral("ui_game_particles"),
+                                    {{QStringLiteral("action"), QStringLiteral("get")},
+                                     {QStringLiteral("entity_id"), QStringLiteral("hero")}});
+    QCOMPARE(pState.value(QStringLiteral("hasParticlesComponent")).toBool(), true);
+    const QVariantList emitters = pState.value(QStringLiteral("emitters")).toList();
+    QVERIFY(!emitters.isEmpty());
+    const QString emitterId = emitters.first().toMap().value(QStringLiteral("emitterId")).toString();
+    QVERIFY(call(QStringLiteral("ui_game_particles"),
+                 {{QStringLiteral("action"), QStringLiteral("set_field")},
+                  {QStringLiteral("entity_id"), QStringLiteral("hero")},
+                  {QStringLiteral("emitter_id"), emitterId},
+                  {QStringLiteral("field"), QStringLiteral("rate")},
+                  {QStringLiteral("value"), 55.0}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+
+    QVERIFY(call(QStringLiteral("ui_game_animation_graph"),
+                 {{QStringLiteral("action"), QStringLiteral("ensure")},
+                  {QStringLiteral("entity_id"), QStringLiteral("rigged")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QVERIFY(call(QStringLiteral("ui_game_animation_graph"),
+                 {{QStringLiteral("action"), QStringLiteral("add_state")},
+                  {QStringLiteral("entity_id"), QStringLiteral("rigged")},
+                  {QStringLiteral("state_name"), QStringLiteral("run")},
+                  {QStringLiteral("gltf_clip_name"), QStringLiteral("clip:1")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QVERIFY(call(QStringLiteral("ui_game_animation_graph"),
+                 {{QStringLiteral("action"), QStringLiteral("update_state")},
+                  {QStringLiteral("entity_id"), QStringLiteral("rigged")},
+                  {QStringLiteral("state_name"), QStringLiteral("run")},
+                  {QStringLiteral("new_state_name"), QStringLiteral("sprint")},
+                  {QStringLiteral("gltf_clip_name"), QStringLiteral("clip:2")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QVERIFY(call(QStringLiteral("ui_game_animation_graph"),
+                 {{QStringLiteral("action"), QStringLiteral("set_settings")},
+                  {QStringLiteral("entity_id"), QStringLiteral("rigged")},
+                  {QStringLiteral("initial_clip"), QStringLiteral("sprint")},
+                  {QStringLiteral("playback_rate"), 1.25},
+                  {QStringLiteral("loop"), true}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QVERIFY(call(QStringLiteral("ui_game_animation_graph"),
+                 {{QStringLiteral("action"), QStringLiteral("remove_state")},
+                  {QStringLiteral("entity_id"), QStringLiteral("rigged")},
+                  {QStringLiteral("state_name"), QStringLiteral("sprint")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+
+    // Scripts + behaviors + isolated diagnostic soak runner.
+    QVERIFY(call(QStringLiteral("ui_game_script"),
+                 {{QStringLiteral("action"), QStringLiteral("create")},
+                  {QStringLiteral("script_id"), QStringLiteral("spinner")},
+                  {QStringLiteral("source"),
+                   QStringLiteral("return { onUpdate = function(ctx) end }")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QVERIFY(call(QStringLiteral("ui_game_script"),
+                 {{QStringLiteral("action"), QStringLiteral("attach")},
+                  {QStringLiteral("entity_id"), QStringLiteral("hero")},
+                  {QStringLiteral("script_id"), QStringLiteral("spinner")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QCOMPARE(call(QStringLiteral("ui_game_script"),
+                  {{QStringLiteral("action"), QStringLiteral("get")},
+                   {QStringLiteral("script_id"), QStringLiteral("spinner")}})
+                 .value(QStringLiteral("language"))
+                 .toString(),
+             QStringLiteral("luau"));
+
+    QSignalSpy diagSpy(&host, &GameChatHost::toolCompleted);
+    const QVariantMap diagStarted = call(
+        QStringLiteral("ui_game_script_diagnostic"),
+        {{QStringLiteral("action"), QStringLiteral("run")},
+         {QStringLiteral("seconds"), 1},
+         {QStringLiteral("wait"), true}},
+        QStringLiteral("diag-call-1"));
+    QVERIFY(diagStarted.value(QStringLiteral("ok")).toBool());
+    if (diagStarted.value(QStringLiteral("deferred")).toBool()) {
+      QTRY_VERIFY_WITH_TIMEOUT(diagSpy.count() == 1, 10000);
+      QCOMPARE(diagSpy.at(0).at(0).toString(), QStringLiteral("diag-call-1"));
+      QVERIFY(diagSpy.at(0).at(1).toMap().value(QStringLiteral("ok")).toBool());
+    }
+
+    // Play + deterministic multi-tick step + console + profiler + history + save/open.
+    const QVariantMap stepped = call(
+        QStringLiteral("ui_game_play"),
+        {{QStringLiteral("action"), QStringLiteral("step")},
+         {QStringLiteral("ticks"), 3},
+         {QStringLiteral("held_actions"), QVariantList{QStringLiteral("forward")}}});
+    QVERIFY(stepped.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(stepped.value(QStringLiteral("steppedTicks")).toInt(), 3);
+    QVERIFY(call(QStringLiteral("ui_game_play"),
+                 {{QStringLiteral("action"), QStringLiteral("save_state")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QVERIFY(call(QStringLiteral("ui_game_play"),
+                 {{QStringLiteral("action"), QStringLiteral("load_state")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QVERIFY(call(QStringLiteral("ui_game_play"),
+                 {{QStringLiteral("action"), QStringLiteral("stop")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+
+    QVERIFY(call(QStringLiteral("ui_game_console"),
+                 {{QStringLiteral("action"), QStringLiteral("append")},
+                  {QStringLiteral("level"), QStringLiteral("warning")},
+                  {QStringLiteral("message"), QStringLiteral("Audit test warning")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QVERIFY(call(QStringLiteral("ui_game_console"),
+                 {{QStringLiteral("action"), QStringLiteral("read")}})
+                .value(QStringLiteral("warningCount"))
+                .toInt() >= 1);
+
+    QVERIFY(call(QStringLiteral("ui_game_profiler"),
+                 {{QStringLiteral("action"), QStringLiteral("start_recording")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QVERIFY(call(QStringLiteral("ui_game_profiler"),
+                 {{QStringLiteral("action"), QStringLiteral("stop_recording")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QVERIFY(call(QStringLiteral("ui_game_profiler"),
+                 {{QStringLiteral("action"), QStringLiteral("export_json")}})
+                .value(QStringLiteral("jsonBytes"))
+                .toInt() > 0);
+
+    // Dry-run transact + undo/redo.
+    const QVariantMap dryRun = call(
+        QStringLiteral("ui_game_transact"),
+        {{QStringLiteral("operations"),
+          QVariantList{QVariantMap{{QStringLiteral("kind"), QStringLiteral("setTitle")},
+                                   {QStringLiteral("title"), QStringLiteral("Dry Run")}}}},
+         {QStringLiteral("dry_run"), true}});
+    QVERIFY(dryRun.value(QStringLiteral("ok")).toBool());
+    QVERIFY(call(QStringLiteral("ui_game_history"),
+                 {{QStringLiteral("action"), QStringLiteral("undo")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QVERIFY(call(QStringLiteral("ui_game_history"),
+                 {{QStringLiteral("action"), QStringLiteral("redo")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+
+    // Save to disk and re-open.
+    const QString savePath = tmp.filePath(QStringLiteral("saved-game.json"));
+    QVERIFY(call(QStringLiteral("ui_game_document_io"),
+                 {{QStringLiteral("action"), QStringLiteral("save")},
+                  {QStringLiteral("path"), savePath}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QVERIFY(QFileInfo::exists(savePath));
+    QVERIFY(call(QStringLiteral("ui_game_document_io"),
+                 {{QStringLiteral("action"), QStringLiteral("open")},
+                  {QStringLiteral("path"), savePath}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+
+    // Commands & shortcuts.
+    const QVariantMap cmds = call(QStringLiteral("ui_game_list_commands"));
+    QVERIFY(cmds.value(QStringLiteral("ok")).toBool());
+    QVERIFY(cmds.value(QStringLiteral("commands")).toList().size() >= 25);
+    QVERIFY(call(QStringLiteral("ui_game_run_command"),
+                 {{QStringLiteral("command_id"), QStringLiteral("tool.rotate")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QCOMPARE(controller.transformTool(), QStringLiteral("rotate"));
+    QVERIFY(call(QStringLiteral("ui_game_shortcuts"),
+                 {{QStringLiteral("action"), QStringLiteral("find_conflict")},
+                  {QStringLiteral("command_id"), QStringLiteral("tool.rotate")},
+                  {QStringLiteral("sequence"), QStringLiteral("W")}})
+                .value(QStringLiteral("conflictCommandId"))
+                .toString() == QStringLiteral("tool.move"));
+  }
+
+  void offscreenShellLayoutAndViewportCapture() {
+    EditorController controller;
+    controller.openDocument(makeSample2D());
+
+    QQmlEngine engine;
+    OffscreenRenderHost renderHost;
+#if QT_CONFIG(vulkan)
+    QVERIFY(renderHost.initialize(QSize(960, 600), vulkan_));
+#else
+    QVERIFY(renderHost.initialize(QSize(960, 600)));
+#endif
+    auto content = loadGameEditorContent(engine, *renderHost.window(), controller);
+    QVERIFY(content != nullptr);
+    QVERIFY(controller.shellRoot() != nullptr);
+    QVERIFY(controller.dockStore() != nullptr);
+    QVERIFY(controller.viewport() != nullptr);
+
+    controller.setOffscreenGrabber([&renderHost] {
+      renderHost.renderFrame();
+      return renderHost.grabImage();
+    });
+    for (int i = 0; i < 3; ++i) {
+      renderHost.renderFrame();
+    }
+
+    GameChatHost host(controller);
+    const QString gid = host.gameId();
+    auto call = [&](const QString &tool, QVariantMap args = {}, const QString &callId = {}) {
+      args.insert(QStringLiteral("game_id"), gid);
+      return host.execute(tool, args, callId);
+    };
+
+    // Dock layout & theme control through EditorShellBridge.
+    const QVariantMap layout = call(QStringLiteral("ui_game_layout"),
+                                    {{QStringLiteral("action"), QStringLiteral("get")}});
+    QVERIFY(layout.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(layout.value(QStringLiteral("attached")).toBool(), true);
+    QVERIFY(layout.value(QStringLiteral("visiblePanels"))
+                .toStringList()
+                .contains(QStringLiteral("viewport")));
+
+    QVERIFY(call(QStringLiteral("ui_game_layout"),
+                 {{QStringLiteral("action"), QStringLiteral("reveal_panel")},
+                  {QStringLiteral("panel_id"), QStringLiteral("console")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    const QVariantMap darkTheme = call(QStringLiteral("ui_game_layout"),
+                                       {{QStringLiteral("action"), QStringLiteral("set_theme")},
+                                        {QStringLiteral("theme"), QStringLiteral("light")}});
+    QVERIFY(darkTheme.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(darkTheme.value(QStringLiteral("theme")).toString(), QStringLiteral("light"));
+
+    // Viewport capture (cropped viewport + hide_overlays restore).
+    const int maskBefore = controller.overlaysMask();
+    const QVariantMap shot = call(QStringLiteral("ui_game_capture_viewport"),
+                                  {{QStringLiteral("target"), QStringLiteral("viewport")},
+                                   {QStringLiteral("width"), 480},
+                                   {QStringLiteral("hide_overlays"), true}});
+    QVERIFY(shot.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(controller.overlaysMask(), maskBefore);
+    const QVariantMap imgContent = shot.value(QStringLiteral("image_content")).toMap();
+    const QString uri = imgContent.value(QStringLiteral("uri")).toString();
+    QVERIFY(uri.startsWith(QStringLiteral("data:image/jpeg;base64,")));
+    const QByteArray rawBytes =
+        QByteArray::fromBase64(uri.mid(QStringLiteral("data:image/jpeg;base64,").size()).toLatin1());
+    QImage decoded;
+    QVERIFY(decoded.loadFromData(rawBytes, "JPEG"));
+    QVERIFY(decoded.width() > 0 && decoded.width() <= 480);
+    QVERIFY(decoded.height() > 0);
+
+    // Full window capture also works.
+    const QVariantMap winShot = call(QStringLiteral("ui_game_capture_viewport"),
+                                     {{QStringLiteral("target"), QStringLiteral("window")},
+                                      {QStringLiteral("width"), 640}});
+    QVERIFY(winShot.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(winShot.value(QStringLiteral("width")).toInt(), 640);
+  }
+
+#if QT_CONFIG(vulkan)
+public:
+  QVulkanInstance *vulkan_ = nullptr;
+#endif
+};
+
+int main(int argc, char **argv) {
+  QGuiApplication app(argc, argv);
+  const bool useVulkan = qgetenv("QSG_RHI_BACKEND") == "vulkan";
+#if QT_CONFIG(vulkan)
+  QVulkanInstance vulkan;
+  if (useVulkan) {
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Vulkan);
+    vulkan.setApiVersion(QVersionNumber(1, 1));
+    if (!vulkan.create()) {
+      return 1;
+    }
+  }
+#else
+  if (useVulkan) {
+    qCritical("Vulkan was requested, but this Qt build has no Vulkan support");
+    return 1;
+  }
+#endif
+  GameChatHostTest test;
+#if QT_CONFIG(vulkan)
+  if (useVulkan) {
+    test.vulkan_ = &vulkan;
+  }
+#endif
+  return QTest::qExec(&test, argc, argv);
+}
+#include "GameChatHostTest.moc"

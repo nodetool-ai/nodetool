@@ -128,6 +128,7 @@ const unifiedModelSchema = z.object({
   has_model_index: z.boolean().nullish(),
   downloads: z.number().nullish(),
   likes: z.number().nullish(),
+  inpaint_modes: z.array(z.enum(["replace", "layer", "extract"])).nullish(),
   supported_tasks: z.array(z.string()).nullish(),
   trending_score: z.number().nullish(),
   image: z.string().nullish(),
@@ -871,6 +872,7 @@ function toUnifiedModel(
     sampleRate?: number;
     requiresReferenceText?: boolean;
     adapter?: ModelAdapterInfo;
+    inpaintModes?: NonNullable<UnifiedModel["inpaint_modes"]>;
     supportedTasks?: string[];
     durations?: number[];
     resolutions?: string[];
@@ -898,6 +900,7 @@ function toUnifiedModel(
     sample_rate: model.sampleRate ?? null,
     requires_reference_text: model.requiresReferenceText ?? null,
     adapter: model.adapter ? toUnifiedAdapter(model.adapter) : null,
+    inpaint_modes: model.inpaintModes,
     supported_tasks:
       (type === "image_model"
         ? imageModelTasks(model)

@@ -1,10 +1,17 @@
-import { BaseNode, prop } from "@nodetool-ai/node-sdk";
-import { promises as fs } from "node:fs";
+import { BaseNode, prop, isString } from "@nodetool-ai/node-sdk";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import os from "node:os";
 import { spawn } from "node:child_process";
-import { isString } from "@nodetool-ai/node-sdk";
-import { DEFAULT_YT_DLP_FORMAT, selectedYtDlpFormats, splitYtDlpFormat } from "@nodetool-ai/runtime";
+import {
+  createLocalWorkspace,
+  DEFAULT_YT_DLP_FORMAT,
+  isHostError,
+  selectedYtDlpFormats,
+  splitYtDlpFormat,
+  type ProcessingContext,
+  type Workspace
+} from "@nodetool-ai/runtime";
 import { muxStreamCopy, transformMedia } from "@nodetool-ai/runtime/media";
 
 type ExecResult = {
@@ -115,21 +122,49 @@ function safeMetadata(info: Record<string, unknown>) {
 }
 
 function base64Ref(
-  bytes: Buffer,
+  bytes: Uint8Array,
   kind: "video" | "audio" | "image"
 ) {
   return {
     type: kind,
-    data: bytes.toString("base64")
+    data: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString(
+      "base64"
+    )
   };
 }
 
+function resolveDownloadScratch(context?: ProcessingContext): Workspace {
+  if (context?.host?.io) {
+    try {
+      return context.host.io.files("scratch");
+    } catch (err) {
+      if (!(isHostError(err) && err.code === "not_granted")) throw err;
+    }
+  }
+  return createLocalWorkspace(os.tmpdir());
+}
+
+async function readRequiredScratchBytes(
+  scratch: Workspace,
+  key: string
+): Promise<Uint8Array> {
+  const bytes = await scratch.read(key);
+  if (!bytes) {
+    throw new Error(`yt-dlp output file not found: ${key}`);
+  }
+  return bytes;
+}
+
 async function findFileByExt(
-  dir: string,
+  scratch: Workspace,
+  dirKey: string,
   exts: string[],
   preferredId = ""
 ): Promise<string | null> {
-  const names = await fs.readdir(dir);
+  const entries = await scratch.list(dirKey);
+  const names = entries
+    .filter((entry) => !entry.isDirectory)
+    .map((entry) => entry.name);
   const extSet = new Set(exts.map((e) => e.toLowerCase()));
 
   if (preferredId) {
@@ -138,13 +173,13 @@ async function findFileByExt(
       const stem = path.basename(name, path.extname(name));
       return stem === preferredId && extSet.has(ext);
     });
-    if (exact) return path.join(dir, exact);
+    if (exact) return `${dirKey}/${exact}`;
   }
 
   const any = names.find((name) =>
     extSet.has(path.extname(name).slice(1).toLowerCase())
   );
-  return any ? path.join(dir, any) : null;
+  return any ? `${dirKey}/${any}` : null;
 }
 
 /**
@@ -270,7 +305,7 @@ export class YtDlpDownloadLibNode extends BaseNode {
   })
   declare timeout: number;
 
-  async process(): Promise<Record<string, unknown>> {
+  async process(context?: ProcessingContext): Promise<Record<string, unknown>> {
     const url = String(this.url ?? "").trim();
     if (!url) {
       throw new Error("URL cannot be empty");
@@ -301,7 +336,16 @@ export class YtDlpDownloadLibNode extends BaseNode {
     // One deadline for the whole node run: the metadata probe and the
     // download share the budget instead of each getting the full timeout.
     const deadline = Date.now() + timeoutMs;
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "ytdlp-"));
+    const scratch = resolveDownloadScratch(context);
+    const runDir = `ytdlp-${randomUUID()}`;
+    await scratch.mkdir(runDir);
+    const scratchRoot = await scratch.scratchDir();
+    const localScratch = scratch.localDir ? null : createLocalWorkspace(scratchRoot);
+    if (localScratch) {
+      await localScratch.mkdir(runDir);
+    }
+    const ioScratch = localScratch ?? scratch;
+    const tempDir = path.join(scratchRoot, runDir);
 
     try {
       const metadataArgs = [
@@ -422,7 +466,10 @@ export class YtDlpDownloadLibNode extends BaseNode {
               }`
             );
           }
-          output.audio = base64Ref(await fs.readFile(mp3), "audio");
+          output.audio = base64Ref(
+            await readRequiredScratchBytes(ioScratch, `${runDir}/nodetool-audio.mp3`),
+            "audio"
+          );
         } else {
           const selected = components.length === 2 ? selectedYtDlpFormats(parsedInfo) : components;
           const files: string[] = [];
@@ -447,32 +494,47 @@ export class YtDlpDownloadLibNode extends BaseNode {
               );
             }
           }
-          output.video = base64Ref(await fs.readFile(videoFile), "video");
+          output.video = base64Ref(
+            await readRequiredScratchBytes(
+              ioScratch,
+              `${runDir}/${path.basename(videoFile)}`
+            ),
+            "video"
+          );
         }
 
         const mediaId = isString(parsedInfo.id) ? parsedInfo.id : "";
         if (subtitles) {
           const subFile = await findFileByExt(
-            tempDir,
+            ioScratch,
+            runDir,
             ["srt", "vtt", "ass", "ssa"],
             mediaId
           );
-          if (subFile) output.subtitles = await fs.readFile(subFile, "utf8");
+          if (subFile) output.subtitles = (await ioScratch.readText(subFile)) ?? "";
         }
         if (thumbnail) {
           const thumbFile = await findFileByExt(
-            tempDir,
+            ioScratch,
+            runDir,
             ["jpg", "jpeg", "png", "webp"],
             mediaId
           );
-          if (thumbFile)
-            output.thumbnail = base64Ref(await fs.readFile(thumbFile), "image");
+          if (thumbFile) {
+            output.thumbnail = base64Ref(
+              await readRequiredScratchBytes(ioScratch, thumbFile),
+              "image"
+            );
+          }
         }
       }
 
       return output;
     } finally {
-      await fs.rm(tempDir, { recursive: true, force: true });
+      await scratch.deleteAll(runDir).catch(() => undefined);
+      if (localScratch) {
+        await localScratch.deleteAll(runDir).catch(() => undefined);
+      }
     }
   }
 }

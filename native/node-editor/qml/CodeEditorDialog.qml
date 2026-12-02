@@ -11,19 +11,19 @@ Rectangle {
     id: root
     objectName: "code-editor-dialog"
     property string value: ""
-    property var originalValue: undefined
+    property string originalValue
     property bool writable: true
     property string nodeType: ""
     property string title: qsTr("Code")
     property bool wordWrap: false
     property bool copied: false
 
-    readonly property string initialCode: typeof originalValue === "string" ? originalValue : value
+    readonly property string initialCode: originalValue
     readonly property bool modified: surface.currentText !== initialCode
     readonly property string currentText: surface.currentText
     readonly property string languageLabel: {
         if (nodeType === "nodetool.code.Code") return "JavaScript"
-        if (nodeType.startsWith("nodetool.manimgx.") || nodeType.indexOf("python") >= 0) return "Python"
+        if (nodeType.includes("python")) return "Python"
         return "Code"
     }
     readonly property string saveShortcutLabel: Qt.platform.os === "osx" ? "⌘Enter" : "Ctrl+Enter"

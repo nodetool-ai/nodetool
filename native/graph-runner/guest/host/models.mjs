@@ -21,12 +21,17 @@ import { documentModelInterfaces } from './models-documents.mjs';
 import * as fs from './fs.mjs';
 
 export const MODEL_METHODS = Object.freeze([
-  'getSetting', 'getJob', 'createAsset', 'updateAssetBytes', 'listFolderAssets',
-  'getAssetInfo', 'createMessage', 'getMessages', 'getImageDocument',
-  'createImageDocument', 'getTimelineSequence', 'createTimelineSequence',
-  'updateTimelineSequence', 'getScript', 'createScript', 'updateScript',
-  'getStoryboard', 'listStoryboards', 'findRecastStoryboard', 'createStoryboard',
-  'updateStoryboard', 'listEntities', 'getEntity', 'upsertEntity'
+  'getSetting', 'listSettings', 'getJob', 'getHostJob', 'listJobs',
+  'createAsset', 'updateAssetBytes', 'listFolderAssets', 'getAssetInfo', 'getAsset', 'listAssets',
+  'createMessage', 'getMessages', 'getMessage', 'listMessages', 'createHostMessage',
+  'getThread', 'listThreads', 'createThread', 'updateThread', 'deleteThread',
+  'getWorkflow', 'listWorkflows', 'createWorkflow', 'updateWorkflow', 'deleteWorkflow',
+  'getProject', 'listProjects', 'createProject', 'updateProject', 'deleteProject',
+  'getImageDocument', 'listImageDocuments', 'createImageDocument', 'updateImageDocument', 'deleteImageDocument',
+  'getTimelineSequence', 'listTimelineSequences', 'createTimelineSequence', 'updateTimelineSequence', 'deleteTimelineSequence',
+  'getScript', 'listScripts', 'createScript', 'updateScript', 'deleteScript',
+  'getStoryboard', 'listStoryboards', 'findRecastStoryboard', 'createStoryboard', 'updateStoryboard', 'deleteStoryboard',
+  'listEntities', 'getEntity', 'upsertEntity', 'updateEntity', 'deleteEntity'
 ]);
 
 /** The production tables the repository reads and writes, by repository kind. */
@@ -34,6 +39,26 @@ export const MODEL_TABLES = Object.freeze({ assets, jobs, workflows, settings: a
 const tables = MODEL_TABLES;
 const id = () => randomUUID().replaceAll('-', '');
 const info = (asset) => asset && ({ id: asset.id, name: asset.name, content_type: asset.content_type, metadata: asset.metadata ?? null });
+const assetRowShape = (asset) => asset && ({
+  id: asset.id,
+  user_id: asset.user_id,
+  workflow_id: asset.workflow_id ?? null,
+  parent_id: asset.parent_id ?? null,
+  name: asset.name,
+  content_type: asset.content_type,
+  size: asset.size ?? null,
+  metadata: asset.metadata ?? null,
+  sketch_document_id: asset.sketch_document_id ?? null,
+  created_at: asset.created_at ?? '',
+  ...(asset.updated_at ? { updated_at: asset.updated_at } : {}),
+  duration: asset.duration ?? null,
+  node_id: asset.node_id ?? null,
+  job_id: asset.job_id ?? null,
+  ...(asset.timeline_id !== undefined ? { timeline_id: asset.timeline_id } : {}),
+  project_id: asset.project_id ?? 'default',
+  ...(asset.favorite !== undefined ? { favorite: Boolean(asset.favorite) } : {}),
+  ...(asset.workspace_path ? { workspace_path: asset.workspace_path } : {})
+});
 function limitValue(value, fallback = 1000) {
   const n = value ?? fallback;
   if (!Number.isInteger(n) || n < 1 || n > 10000) throw new RangeError('limit must be an integer between 1 and 10000');
@@ -238,7 +263,46 @@ export function createGuestModels({ userId, databasePath, assetStorage = null, a
         const setting = repository.list('settings').find((row) => row.key === key);
         return setting?.value || null;
       },
+      async listSettings({ keys } = {}) {
+        const wanted = keys ? new Set(keys) : null;
+        return repository.list('settings')
+          .filter((row) => !wanted || wanted.has(row.key))
+          .map((row) => ({
+            key: row.key,
+            value: row.value ?? null,
+            description: row.description ?? '',
+            updated_at: row.updated_at ?? null
+          }));
+      },
       async getAssetInfo({ assetId: key }) { return info(readAsset(key)); },
+      async getAsset({ id: key }) { return assetRowShape(readAsset(key)); },
+      async listAssets({ projectId, query = {}, cursor } = {}) {
+        const rows = repository.list('assets')
+          .filter((asset) => {
+            if (projectId && projectId !== 'default' && asset.project_id !== projectId) return false;
+            if (query.parent_id !== undefined && asset.parent_id !== query.parent_id) return false;
+            if (query.content_type !== undefined && !String(asset.content_type ?? '').startsWith(query.content_type)) return false;
+            if (query.workflow_id !== undefined && asset.workflow_id !== query.workflow_id) return false;
+            if (query.job_id !== undefined && asset.job_id !== query.job_id) return false;
+            return true;
+          })
+          .sort((a, b) => {
+            const byTime = String(b.created_at ?? '').localeCompare(String(a.created_at ?? ''));
+            return byTime !== 0 ? byTime : String(b.id).localeCompare(String(a.id));
+          });
+        let start = 0;
+        if (cursor) {
+          const idx = rows.findIndex((row) => row.id === cursor);
+          start = idx >= 0 ? idx + 1 : rows.length;
+        }
+        const limit = query.page_size ?? 10000;
+        const page = rows.slice(start, start + limit);
+        const hasMore = start + page.length < rows.length;
+        return {
+          rows: page.map(assetRowShape),
+          next: hasMore && page.length > 0 ? page[page.length - 1].id : null
+        };
+      },
       async listFolderAssets({ folderId }) {
         const folder = readAsset(folderId);
         if (!folder || folder.content_type !== 'folder') return null;

@@ -66,7 +66,8 @@
  * C++ file under the project is compiled by no target, when the build has no
  * depfiles, or when another file under the project maps to no test input.
  * A target without depfiles (never built) selects its tests for any changed
- * header.
+ * header. A file under one of the project's `untested` directories selects
+ * nothing.
  *
  * Flags: `--base <ref>`, `--all`, `--dry-run` (print the plan), `--json`
  * (print the plan as JSON), `--build <name>=<dir>`, `--project <name>`,
@@ -121,6 +122,23 @@ export const PROJECTS = {
     ],
     bundleInputs: GUEST_INPUTS
   },
+  // NodeTool.Host embeds graph-runner as a subproject and loads the core guest
+  // bundle compiled into host-tests via NODETOOL_HOST_GUEST_BUNDLE.
+  host: {
+    envVar: "NODETOOL_HOST_BUILD_DIR",
+    configureArgs: ["-DCMAKE_BUILD_TYPE=Release"],
+    dependsOn: ["graph-runner", "jobs", "kernels"],
+    prepare: [
+      {
+        cacheVar: "NODETOOL_HOST_GUEST_BUNDLE",
+        label: "host guest bundle",
+        script: "native/graph-runner/guest/build.mjs",
+        args: ["--profile", "core"],
+        linkedTarget: "nodetool_host"
+      }
+    ],
+    bundleInputs: GUEST_INPUTS
+  },
   // The editor's local-run tests load the graph runner's guest bundle from the
   // path in NODETOOL_GUEST_BUNDLE (native/node-editor/cmake/GraphRunner.cmake).
   // On Windows the editor's launcher and check script build in `build-windows`
@@ -149,13 +167,18 @@ export const PROJECTS = {
     dependsOn: ["kernels"],
     sharedDirs: [
       "native/timeline-player",
+      "native/juce-bridge",
+      "native/instruments",
+      "native/cmake",
       "native/audio-io",
       "native/ui_primitives",
       "native/chat",
       "native/model-picker",
       "native/storyboard",
       "native/files"
-    ]
+    ],
+    // The design checks: no ctest reads them. The native-ui-design selfcheck runs them.
+    untested: ["native/ui_primitives/tools"]
   },
   // The realtime tests and spikes build native/audio-io through
   // add_subdirectory (native/realtime/CMakeLists.txt).
@@ -164,6 +187,9 @@ export const PROJECTS = {
   },
   // Built and tested only inside the timeline build.
   "timeline-player": {
+    partOf: "timeline"
+  },
+  "juce-bridge": {
     partOf: "timeline"
   }
 };
@@ -178,6 +204,7 @@ export function projectConfig(name) {
     bundleInputs: config.bundleInputs ?? [],
     dependsOn: config.dependsOn ?? [],
     sharedDirs: config.sharedDirs ?? [],
+    untested: config.untested ?? [],
     partOf: config.partOf ?? null
   };
 }
@@ -287,18 +314,38 @@ export function parseMakeDepfile(text, cwd) {
   return { object: joined.slice(0, colon).trim(), files: tokens.map((t) => resolve(cwd, t)) };
 }
 
-/** Parse `ninja -t deps` output: an object line, then indented dependencies. */
-export function parseNinjaDeps(text, buildDir) {
+/** The lines of a string, or of a buffer that can exceed the longest string. */
+function* linesOf(output) {
+  if (typeof output === "string") {
+    yield* output.split("\n");
+    return;
+  }
+  for (let start = 0; start < output.length; ) {
+    const end = output.indexOf(10, start);
+    const stop = end < 0 ? output.length : end;
+    yield output.toString("utf8", start, stop);
+    start = stop + 1;
+  }
+}
+
+/**
+ * Parse `ninja -t deps` output, a string or a buffer: an object line, then
+ * indented dependencies. Objects share headers, so each path is kept once.
+ */
+export function parseNinjaDeps(output, buildDir) {
   const entries = [];
+  const paths = new Map();
   let current = null;
-  for (const line of text.split("\n")) {
+  for (const line of linesOf(output)) {
     if (!line.trim()) continue;
     if (/^\S/.test(line)) {
       const object = line.replace(/:\s+#deps.*$/, "").replace(/:$/, "");
       current = { object, files: [] };
       entries.push(current);
     } else if (current) {
-      current.files.push(resolve(buildDir, line.trim()));
+      const path = line.trim();
+      if (!paths.has(path)) paths.set(path, resolve(buildDir, path));
+      current.files.push(paths.get(path));
     }
   }
   return entries;
@@ -341,7 +388,7 @@ export function readDepfiles(buildDir, cache) {
   const generator = cache?.CMAKE_GENERATOR ?? "";
   if (/Ninja/.test(generator)) {
     const ninja = cache.CMAKE_MAKE_PROGRAM || "ninja";
-    const result = spawnSync(ninja, ["-C", buildDir, "-t", "deps"], { encoding: "utf8", maxBuffer: 1 << 30 });
+    const result = spawnSync(ninja, ["-C", buildDir, "-t", "deps"], { maxBuffer: Infinity });
     if (result.status !== 0) return [];
     return parseNinjaDeps(result.stdout, buildDir);
   }
@@ -652,6 +699,7 @@ export function buildModel({
     name,
     projectDir,
     ownDirs: [projectDir, ...(config.sharedDirs ?? [])],
+    untested: config.untested ?? [],
     buildDir,
     config: api.config,
     tests,
@@ -672,7 +720,8 @@ const isCpp = (f) => CPP_SOURCE.test(f) || CPP_HEADER.test(f);
  * `{ all, reason, selected: [{ test, trigger, why }], notes, leftOut }`.
  */
 export function selectTests(model, changed, { all = false } = {}) {
-  const files = changed.filter((f) => !DOC_ONLY.test(f));
+  const untested = model.untested ?? [];
+  const files = changed.filter((f) => !DOC_ONLY.test(f) && !untested.some((dir) => under(f, dir)));
   const ownDirs = model.ownDirs ?? [model.projectDir];
   const inProject = (f) => ownDirs.some((dir) => under(f, dir));
   const everything = (trigger, why) => ({
@@ -770,9 +819,9 @@ export function ctestRegex(names) {
 
 /** A changed file under the project, a project it depends on, or a shared directory. */
 export function projectHasOwnChanges(name, files) {
-  const { dependsOn, sharedDirs } = projectConfig(name);
+  const { dependsOn, sharedDirs, untested } = projectConfig(name);
   const dirs = [...[name, ...dependsOn].map((dir) => `native/${dir}`), ...sharedDirs];
-  return files.some((f) => dirs.some((dir) => under(f, dir)) && !DOC_ONLY.test(f));
+  return files.some((f) => dirs.some((dir) => under(f, dir)) && !untested.some((dir) => under(f, dir)) && !DOC_ONLY.test(f));
 }
 
 /** Exit status for a plan: an unconfigured project with changes fails a run. */
@@ -981,7 +1030,7 @@ function execute(plan, opts) {
   const cache = readCache(plan.buildDir);
   for (const step of config.prepare) {
     if (!plan.prepare.includes(step.label)) continue;
-    const status = run(process.execPath, [join(repoRoot, step.script), resolve(cache[step.cacheVar])]);
+    const status = run(process.execPath, [join(repoRoot, step.script), resolve(cache[step.cacheVar]), ...(step.args ?? [])]);
     if (status !== 0) return status;
   }
   const cfg = plan.model.config ? ["--config", plan.model.config] : [];

@@ -33,4 +33,35 @@ describe("native graph runner workflow", () => {
   it("keeps the event in the concurrency group so push and nightly runs never replace each other", () => {
     expect(workflow.concurrency.group).toContain("${{ github.event_name }}");
   });
+
+  it("builds, tests, and lints native/host across matrix legs with Qt 6.12", () => {
+    for (const path of [
+      "native/host/**",
+      "packages/sdk/**",
+      "packages/runtime-core/**",
+      "packages/protocol/**",
+      "packages/document-services/**",
+      "packages/websocket/src/trpc/**"
+    ]) {
+      expect(workflow.on.pull_request.paths).toContain(path);
+      expect(workflow.on.push.paths).toContain(path);
+    }
+    const qtStep = build.steps.find((step) => step.id === "editor_qt");
+    expect(qtStep).toBeDefined();
+    expect(qtStep.if).not.toContain("matrix.name == 'Release'");
+    expect(qtStep.run).toContain("qtwebsockets");
+    expect(qtStep.run).toContain("QT_PREFIX=");
+
+    const hostStep = build.steps.find((step) => step.name === "Build and test native/host (NodeTool.Host)");
+    expect(hostStep).toBeDefined();
+    expect(hostStep.if).not.toContain("matrix.name == 'Release'");
+    expect(hostStep.run).toContain("cmake -S native/host -B native/host/build");
+    expect(hostStep.run).toContain("--target host-tests");
+    expect(hostStep.run).toContain("ctest --test-dir native/host/build --output-on-failure --timeout 300");
+
+    const hostLint = build.steps.find((step) => step.name === "Lint changed native/host C++ (clang-tidy, clazy)");
+    expect(hostLint).toBeDefined();
+    expect(hostLint.run).toContain("node scripts/native-lint.mjs --build native/host/build --require-clazy --base HEAD^1");
+    expect(hostLint.run).toContain("--paths native/host/");
+  });
 });

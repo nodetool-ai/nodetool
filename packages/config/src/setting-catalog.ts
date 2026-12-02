@@ -103,11 +103,6 @@ s(
   "Path to the Blender executable used by the nodetool.blender nodes. If not specified, the nodes look for blender on PATH and in the well-known install locations."
 );
 s(
-  "MANIMGX_PATH",
-  "Folders",
-  "Path to the manimgx executable used by the nodetool.manimgx nodes. If not specified, the nodes look for manimgx on PATH and in ~/.local/bin."
-);
-s(
   "MODEL_FOLDERS",
   "Folders",
   "Extra folders the llama.cpp local and stable-diffusion.cpp providers search for models, subfolders included, such as a ComfyUI models folder. Separate several folders with ; (semicolon). llama.cpp lists every GGUF language model. stable-diffusion.cpp lists single-file .safetensors checkpoints that include their VAE and text encoders, as in ComfyUI's checkpoints folder."
@@ -332,6 +327,27 @@ sec(
   "Bearer token for a Wan2GP server behind an authenticating proxy, such as the nodetool-wan2gp combined image. Leave empty for a server on your own machine."
 );
 s(
+  "ACESTEP_SERVER_PATH",
+  "AceStep",
+  "Path to an ace-server binary from acestep.cpp for music mode. Unset, the acestep provider uses the ace-server the ACE-Step package installs, then PATH."
+);
+s(
+  "ACESTEP_MODELS_DIR",
+  "AceStep",
+  "Folder of ACE-Step GGUF model files that the local ace-server loads. Unset, the provider uses the folder the ACE-Step package downloads models to."
+);
+s(
+  "ACESTEP_SERVER_URL",
+  "AceStep",
+  "Address of an ace-server you run on another machine, such as http://192.168.1.20:8080. When set, music mode uses it in place of the local ace-server."
+);
+s(
+  "ACESTEP_KEEP_LOADED",
+  "AceStep",
+  "Keep every ACE-Step model in memory between generations. Faster, and needs memory for the language model, both DiT models and the VAE at once.",
+  ["true", "false"]
+);
+s(
   "NODETOOL_TORCH_DEVICE",
   "PythonNodes",
   "Device the Python worker runs PyTorch models on: cuda, cuda:N for a specific GPU, mps, or cpu. Unset, the worker picks MPS, then CUDA, then CPU. Restart the backend after changing this setting, because the Python worker reads it at start."
@@ -535,6 +551,11 @@ sec(
   "UberLLM API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://uberllm.dev/signup"
 );
 sec(
+  "MORSE_API_KEY",
+  "Morse",
+  "Morse API key for uncensored and standard open-weight chat models through a private, OpenAI-compatible API. Get yours at https://console.trymorse.ai"
+);
+sec(
   "ANTHROPIC_API_KEY",
   "Anthropic",
   "Anthropic API key for accessing Claude models and other Anthropic services. Get yours at https://console.anthropic.com/settings/keys"
@@ -730,6 +751,11 @@ sec(
   "Voyage AI API key for text and multimodal embeddings. Get yours at https://dashboard.voyageai.com/organization/api-keys"
 );
 sec(
+  "ASSETFEED_API_KEY",
+  "AssetFeed",
+  "AssetFeed API key for text embeddings. Get yours at https://assetfeed.com/api-keys"
+);
+sec(
   "LLAMA_API_KEY",
   "LlamaCpp",
   "API key for authenticating with llama-server"
@@ -885,7 +911,6 @@ sec(
 
 markHostPath("executable", [
   "BLENDER_PATH",
-  "MANIMGX_PATH",
   "SD_CPP_SERVER_PATH",
   "CLAUDE_CLI_PATH"
 ]);

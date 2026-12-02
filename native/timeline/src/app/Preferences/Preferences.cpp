@@ -73,6 +73,7 @@ void Preferences::setHiddenTransportButtons(const QStringList& value) {
 }
 bool Preferences::scrubAudio() const { return m_settings->value("playback/scrubAudio", true).toBool(); }
 bool Preferences::shuttleKeepsPitch() const { return m_settings->value("playback/shuttleKeepsPitch", true).toBool(); }
+bool Preferences::stopOnAudioOverload() const { return m_settings->value("playback/stopOnAudioOverload", true).toBool(); }
 QString Preferences::themePreference() const {
     const QString value = m_settings->value("appearance/themePreference", "System").toString();
     return validTheme(value) ? value : QStringLiteral("System");
@@ -128,6 +129,7 @@ void Preferences::setDecoderMode(const QString& value) {
 void Preferences::setAudioDevice(const QString& value) { write("audioDevice", value); }
 void Preferences::setScrubAudio(bool value) { write("playback/scrubAudio", value); }
 void Preferences::setShuttleKeepsPitch(bool value) { write("playback/shuttleKeepsPitch", value); }
+void Preferences::setStopOnAudioOverload(bool value) { write("playback/stopOnAudioOverload", value); }
 void Preferences::setThemePreference(const QString& value) {
     if (validTheme(value)) write("appearance/themePreference", value);
 }
@@ -400,6 +402,7 @@ void ShellPreferences::bind() {
         if (auto* clock = controller->clock()) {
             clock->setScrubAudio(m_store->scrubAudio());
             clock->setKeepShuttlePitch(m_store->shuttleKeepsPitch());
+            clock->setStopOnAudioOverload(m_store->stopOnAudioOverload());
             if (!m_clocks.contains(clock)) {
                 m_clocks.append(clock);
                 // A key or menu toggles the clock; the store keeps it for the next launch.
@@ -408,6 +411,9 @@ void ShellPreferences::bind() {
                 });
                 connect(clock, &PlaybackClock::keepShuttlePitchChanged, this, [this, clock]() {
                     if (m_store) m_store->setShuttleKeepsPitch(clock->keepShuttlePitch());
+                });
+                connect(clock, &PlaybackClock::stopOnAudioOverloadChanged, this, [this, clock]() {
+                    if (m_store) m_store->setStopOnAudioOverload(clock->stopOnAudioOverload());
                 });
             }
         }

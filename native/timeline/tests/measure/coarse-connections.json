@@ -1,0 +1,17 @@
+{
+  "qml/Tracks/automation/AutomationUIState.qml": {
+    "timelineChanged": 1
+  },
+  "qml/assets/AssetPreview.qml": {
+    "timelineChanged": 1
+  },
+  "qml/files/FilesDock.qml": {
+    "timelineChanged": 1
+  },
+  "qml/mixer/ChannelStrip.qml": {
+    "timelineChanged": 1
+  },
+  "qml/vst/VstStateSync.qml": {
+    "timelineChanged": 1
+  }
+}

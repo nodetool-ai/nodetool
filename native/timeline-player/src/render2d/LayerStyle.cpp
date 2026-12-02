@@ -1,3 +1,4 @@
+#include "preview/ClipFieldJson.h"
 #include "render2d/LayerStyle.h"
 #include "render2d/Paint.h"
 #include "render2d/Rasterizer.h"
@@ -126,8 +127,24 @@ int unitCount(const QString& unit, const scene::TextStyle& style, QSize size) {
     }
     return scene::countWords(style.text);
 }
+// The clip fields that an animation compile reads. The entry keeps only these,
+// so it does not keep the rest of the clip (its other fields and `extras`).
+struct CompileInputs {
+    std::optional<schema::List<schema::ClipAnimation>> animations;
+    std::optional<schema::Box<schema::ClipTextStyle>> textStyle;
+    QJsonValue extrasAnimations;  // `extras["animations"]`: a value that failed its decode
+    QJsonValue extrasTextStyle;   // `extras["textStyle"]`
+    double durationMs = 0.0;
+
+    static CompileInputs of(const Clip& clip) {
+        const auto& node = clip.node.get();
+        return {node.animations, node.textStyle(), node.extras.value(u"animations"), node.extras.value(u"textStyle"),
+                clip.durationMs};
+    }
+    bool operator==(const CompileInputs&) const = default;
+};
 struct Compiled {
-    QJsonObject raw;
+    CompileInputs inputs;
     QSize size;
     QString unit;
     int count = 0;
@@ -136,19 +153,23 @@ struct Compiled {
 const Compiled& compiledFor(const Clip& clip, QSize size) {
     // native-rules #14: thread_local mutable cache
     thread_local std::unordered_map<std::string, Compiled> cache;
-    if (const auto it = cache.find(clip.id);
-        it != cache.end() && it->second.raw == clip.raw && it->second.size == size) {
+    CompileInputs inputs = CompileInputs::of(clip);
+    if (const auto it = cache.find(clip.id); it != cache.end() && it->second.inputs == inputs && it->second.size == size) {
         return it->second;
     }
     if (cache.size() >= 512) {
         cache.clear();
     }
     Compiled compiled;
-    compiled.raw = clip.raw;
+    compiled.inputs = std::move(inputs);
     compiled.size = size;
-    const auto animations = clip.raw.value(u"animations").toArray();
+    const auto animations = preview::animationsJson(clip.node.get());  // json-boundary: style tracks edit text and shape styles by dotted path
     compiled.unit = unitOf(animations);
-    compiled.count = unitCount(compiled.unit, scene::parseTextStyle(clip.raw.value(u"textStyle").toObject()), size);
+    const auto& textNode = clip.node.get();
+    compiled.count = unitCount(compiled.unit,
+                               textNode.textStyle() ? scene::parseTextStyle(textNode.textStyle()->get())
+                                                  : scene::parseTextStyle(textNode.extras.value(u"textStyle").toObject()),
+                               size);
     compiled.animations =
         scene::compileAnimations(scene::parseAnimations(animations), clip.durationMs,
                                  {static_cast<double>(size.width()), static_cast<double>(size.height()), compiled.count,
@@ -236,25 +257,61 @@ QJsonObject captionAt(const QJsonObject& caption, double localMs, double duratio
     }
     return {{"words", words}, {"style", caption.value(u"style")}};
 }
+struct StaticTextCacheEntry {
+    std::optional<schema::Box<schema::ClipTextStyle>> textStyle;
+    QJsonValue extrasTextStyle;
+    std::optional<double> flexTextMaxWidthFrac;
+    QJsonObject encoded;
+};
+const QJsonObject& cachedStaticTextStyle(const Clip& clip, std::optional<double> flexTextMaxWidthFrac) {
+    // native-rules #14: thread_local mutable cache
+    thread_local std::unordered_map<std::string, StaticTextCacheEntry> cache;
+    const auto& node = clip.node.get();
+    const auto ts = node.textStyle();
+    const auto extrasTs = node.extras.value(u"textStyle");
+    if (const auto it = cache.find(clip.id); it != cache.end() && it->second.textStyle == ts &&
+                                             it->second.extrasTextStyle == extrasTs &&
+                                             it->second.flexTextMaxWidthFrac == flexTextMaxWidthFrac) {
+        return it->second.encoded;
+    }
+    if (cache.size() >= 512) {
+        cache.clear();
+    }
+    auto text = preview::textStyleJson(node);  // json-boundary: style tracks edit text and shape styles by dotted path
+    if (flexTextMaxWidthFrac) {
+        text.insert("maxWidthFrac", *flexTextMaxWidthFrac);
+    }
+    StaticTextCacheEntry entry{ts, extrasTs, flexTextMaxWidthFrac, std::move(text)};
+    return cache.insert_or_assign(clip.id, std::move(entry)).first->second.encoded;
+}
 } // namespace
 void decorateLayer(ActiveLayer& layer, const Clip& clip, double timeMs) {
     if (layer.kind != "text" && layer.kind != "shape" && layer.kind != "caption") {
         return;
     }
+    const auto& steppedNode = clip.node.get();
+    const bool hasAnimations =
+        (steppedNode.animations && !steppedNode.animations->empty()) || steppedNode.extras.contains(u"animations");
+    if (layer.kind == "text" && !hasAnimations) {
+        layer.ext.insert("textStyle", cachedStaticTextStyle(clip, layer.flexTextMaxWidthFrac));
+        return;
+    }
     double local = timeMs - clip.startMs;
-    const auto stepped = clip.raw.value(u"steppedTime").toObject().value(u"fps");
-    if (stepped.isDouble() && stepped.toDouble() > 0) {
-        const double step = 1000 / stepped.toDouble();
+    const double steppedFps = steppedNode.steppedTime() ? steppedNode.steppedTime()->get().fps
+                                                      : steppedNode.extras.value(u"steppedTime").toObject().value(u"fps").toDouble();
+    if (steppedFps > 0) {
+        const double step = 1000 / steppedFps;
         local = std::floor(std::max(0.0, local) / step) * step;
     }
     if (layer.kind == "caption") {
         layer.ext.insert("caption",
-                         captionAt(clip.raw.value(u"caption").toObject(), timeMs - clip.startMs, clip.durationMs));
+                         captionAt(preview::captionJson(clip.node.get()), timeMs - clip.startMs, clip.durationMs));  // json-boundary: style tracks edit text and shape styles by dotted path
         return;
     }
     const auto& compiled = compiledFor(clip, {layer.sourceWidth, layer.sourceHeight});
-    const auto animations = clip.raw.value(u"animations").toArray();
-    auto text = clip.raw.value(u"textStyle").toObject(), shape = clip.raw.value(u"shapeStyle").toObject();
+    const auto animations = preview::animationsJson(clip.node.get());  // json-boundary: style tracks edit text and shape styles by dotted path
+    auto text = layer.kind == "text" ? preview::textStyleJson(clip.node.get()) : QJsonObject{};  // json-boundary: style tracks edit text and shape styles by dotted path
+    auto shape = layer.kind == "shape" ? preview::shapeStyleJson(clip.node.get()) : QJsonObject{};  // json-boundary: style tracks edit text and shape styles by dotted path
     for (const auto& value : animations) {
         const auto raw = value.toObject();
         const auto* animation = byId(compiled, raw);

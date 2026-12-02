@@ -97,9 +97,9 @@ Chat flags:
 -p, --provider <name>    anthropic, openai, gemini, xai, groq, mistral, deepseek,
                          moonshot, minimax, zai, cerebras, meta, alibaba, together,
                          openrouter, requesty, opper, cheaperinference, api_route,
-                         runcrate, standardcompute, uberllm, huggingface, replicate,
-                         kie, aki, ollama, lmstudio, claude_agent_sdk, codex, gmi,
-                         mlx, node_llama_cpp
+                         runcrate, standardcompute, uberllm, morse, huggingface,
+                         replicate, kie, aki, ollama, lmstudio, claude_agent_sdk,
+                         codex, gmi, mlx, node_llama_cpp
                          (any registry provider id also works, e.g. vllm, llama_cpp)
 -m, --model <id>         Model ID (e.g. claude-sonnet-5, gpt-5.4-mini)
 -w, --workspace <path>   Workspace directory for file tools
@@ -1547,6 +1547,34 @@ play on a host with no display, and rebuilds it when the file changes.
 A legacy export node reports a migration
 diagnostic; external-engine scene behavior requires manual reconstruction.
 
+### Native C++ browser export selfcheck
+
+`node scripts/check-native-game-browser.mjs` checks the installed native browser
+profile after the pinned WebAssembly build and package builds. It requires
+nonempty fixture discovery and exact generated player/worker identity. It runs
+the same authored fixtures against the native worker and WebAssembly, with exact
+discrete state and numeric tolerances of absolute `1e-5` and relative `1e-6`.
+`--native-worker` selects the executable, defaulting to the configured worker or
+`native/game/build/game-worker`. It then runs real module workers, IndexedDB saves
+and recorded loaded responses, then packs
+and unpacks the runtime packages and serves exported 2D and 3D games as static
+files. Missing or altered runtime files fail. The request set must remain inside
+the exported inventory. Restart transitions must keep advancing rendered frames.
+
+The check also runs CLI and agent authoring tests with the browser profile
+enabled. Their sequence rejects faulty source, accepts a correction, reopens the
+saved game, verifies assertions and replay, then exports through the shipped tool.
+An installation without the browser capability fails explicitly.
+
+Pass `--native-player /path/to/game-player` to compare both dimensions against the
+installed Qt player. CI supplies that argument and the software graphics setup.
+Screenshots and measurement reports use the configured temporary directory.
+Software results establish correctness and cannot satisfy a hardware frame budget.
+Build the browser profile with
+`node native/game/browser/build.mjs --sdk /path/to/emsdk --build-dir /path/to/browser-build --output-dir packages/game-renderer/dist`,
+then run `npm run build:packages` before the selfcheck. Export flags are documented
+under [`nodetool game`](cli.md#nodetool-game).
+
 ### Native game performance (`game bench`, `game capture`, `game perf`)
 
 Three commands give an agent a pass or fail number for a game's cost. Each
@@ -2264,8 +2292,9 @@ node scripts/mutation-score.mjs --survivors kernel       # survivors from the sn
 
 ### npm run probe:providers (Provider Contract Probes)
 
-Asks OpenAI, Gemini, fal, and KIE for one real response each and decodes it with
-the same production decoder a run uses. A cassette proves NodeTool still handles
+Asks OpenAI, Gemini, fal, KIE and, where one is installed, a local acestep.cpp
+`ace-server` for one real response each and decodes it with the same production
+decoder a run uses. A cassette proves NodeTool still handles
 a response a provider gave us *once*; it cannot notice that the provider changed
 the response today.
 
@@ -2291,6 +2320,40 @@ messages, never a body — no credential, prompt, request id, or signed URL
 survives. Manifest:
 `packages/runtime/src/providers/contract/probe-manifest.ts`. Details:
 [docs/provider-contract-probes.md](provider-contract-probes.md).
+
+The ACE-Step entry, `acestep.unknown-job`, sends one `GET /job` for an id the
+server does not hold and decodes the answer with `decodeAceJobStatus`. Run it
+alone with `npm run probe:providers -- --only acestep.unknown-job`. It starts
+the installed `ace-server` when `ACESTEP_PROBE_URL` is unset and skips where
+none is installed. See
+[The ace-server probe](provider-contract-probes.md#the-ace-server-probe).
+
+### Music mode (native timeline)
+
+Music mode has two harnesses that need no UI and one that needs a backend.
+The design is in [MUSIC-MODE.md](https://github.com/nodetool-ai/nodetool/blob/main/native/timeline/docs/MUSIC-MODE.md).
+
+| Need | Command |
+|---|---|
+| Render one context bounce window to a WAV | `nodetool-timeline <fixture.json> --music-bounce OUT.wav --kind mix\|dry --track ID --start-frame N --frames N` |
+| Check the ACE-Step backend assumptions on a running `ace-server` | `node native/timeline/scripts/acestep-spike.mjs --url http://127.0.0.1:8085 --pid <ace-server pid>` |
+| Check how the ace-server answers an unknown job id | `npm run probe:providers -- --only acestep.unknown-job` |
+| Time the tracks UI with 32 audio tracks and 500 audio clips | `node native/timeline/scripts/make-ui-fixture.mjs --music` then `nodetool-timeline native/timeline/fixtures/generated/ui-music-32tracks.json --ui-bench --size 1920x1080 --ui-gui-p95 8` |
+
+`--music-bounce` is the headless form of the bounce that Regenerate and Add
+instrument send as context. `--kind mix` renders every audible track and
+`--kind dry` renders the target track alone. It writes a 48 kHz stereo 32-bit
+float WAV and prints `{"frames","kind","trackId","startFrame","problems","peak"}`
+as JSON. The exit code is 0 on success, 1 when a voice had no PCM or the file
+could not be written, and 2 for bad arguments. The window is counted in 48 kHz
+frames, as every music position is.
+
+`acestep-spike.mjs` sends the requests the design depends on to a running
+`ace-server` and prints a results table, one row per MM0 exit item. It mirrors
+the wire shapes of acestep.cpp at the commit pinned in
+`packages/config/src/acestep-runtime.ts` and cites the source lines in its
+header. Start the server with both DiT models and `--max-batch 2` first. It
+needs models on disk, so CI does not run it.
 
 ### GPU worker and self-hosted rollout fixtures
 
@@ -2995,7 +3058,7 @@ IO- and CPU-bound work gets its own spans, tagged `nodetool.task.kind` =
 | `<METHOD> <route>` (server) | — | Every API request except `/health` and `/ready`. Continues an incoming `traceparent` |
 | `GET`, `POST`, … (client) | — | Every outbound `fetch`: provider APIs, S3, Supabase Storage, `safeFetch` |
 | `workspace.read` / `write` / `list` / `materialize` / `absorb` | io | `StorageWorkspace` |
-| `subprocess.run` | cpu | `runHostBinary`: yt-dlp, Blender, ManimGX |
+| `subprocess.run` | cpu | `runHostBinary`: yt-dlp, Blender |
 | `image.encode_png` / `rasterize_svg` / `extract_region` / `thumbnail` | cpu | Image codec helpers and asset thumbnails |
 | `audio.peaks`, `video.encode_proxy`, `media.trim_video_window`, `media.extract_audio`, `video.thumbnail`, `audio.thumbnail` | cpu | Waveform peaks, preview proxies, video-edit source windows, audio extraction, asset thumbnails |
 | `storage.store` / `retrieve` / `delete` / `list` | io | A run's asset storage (`ProcessingContext.storage` and `assetStorage`), tagged with the backend class |

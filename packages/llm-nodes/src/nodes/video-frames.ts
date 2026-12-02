@@ -3,9 +3,6 @@
  * video. Decision uses them to review a generated clip.
  */
 
-import { promises as fs } from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import type { ImageRef } from "@nodetool-ai/node-sdk";
 import type { MediaRefValue, ProcessingContext } from "@nodetool-ai/runtime";
 import { loadMediaModule, loadMediaRefBytes } from "@nodetool-ai/runtime";
@@ -39,10 +36,14 @@ export async function sampleVideoFrames(
   if (!bytes || bytes.length === 0) {
     throw new Error("The video has no data to review.");
   }
-  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), "nodetool-review-frames-"));
-  const filePath = path.join(workDir, "clip.mp4");
+  const scratch = context?.host?.io.files("scratch");
+  if (!scratch) {
+    throw new Error("Scratch file storage is required to review video frames.");
+  }
+  const scratchName = `review-frames-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.mp4`;
   try {
-    await fs.writeFile(filePath, bytes);
+    await scratch.write(scratchName, bytes);
+    const filePath = await scratch.materialize(scratchName);
     const { pngFrames, probeMedia } = await loadMediaModule();
     const probe = await probeMedia(filePath);
     if (!probe.video) {
@@ -59,6 +60,6 @@ export async function sampleVideoFrames(
     }
     return frames;
   } finally {
-    await fs.rm(workDir, { recursive: true, force: true });
+    await scratch.delete(scratchName).catch(() => undefined);
   }
 }

@@ -1,5 +1,5 @@
 {
-  "coreVersion": "0.8.19",
+  "coreVersion": "0.8.20",
   "installPins": [],
   "owners": {
     "anthropic.text.WebSearch": "llm",
@@ -2556,9 +2556,6 @@
     "nodetool.input.VideoInput": "core",
     "nodetool.input.VideoListInput": "core",
     "nodetool.input.VideoModelInput": "core",
-    "nodetool.manimgx.GenerateScene": "manimgx",
-    "nodetool.manimgx.InspectScene": "manimgx",
-    "nodetool.manimgx.RenderScene": "manimgx",
     "nodetool.model3d.Boolean3D": "video",
     "nodetool.model3d.CenterMesh": "video",
     "nodetool.model3d.Decimate": "video",
@@ -3482,7 +3479,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/atlascloud-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerAtlasCloudNodes",
@@ -3501,7 +3498,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/audio-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerAudioNodes",
@@ -3521,7 +3518,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/automation-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerAutomationNodes",
@@ -3540,7 +3537,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/blender-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerBlenderNodes",
@@ -3559,7 +3556,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/cli-admin",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "feature",
@@ -3576,7 +3573,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/cli-apps",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "feature",
@@ -3593,7 +3590,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/cli-chat",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "feature",
@@ -3610,7 +3607,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/cli-game",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "feature",
@@ -3630,7 +3627,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/cli-harness",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "feature",
@@ -3650,7 +3647,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/cli-mcp",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "feature",
@@ -3670,7 +3667,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/cli-models",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "feature",
@@ -3687,7 +3684,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/cli-script",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "feature",
@@ -3704,7 +3701,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/cli-server",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "feature",
@@ -3727,7 +3724,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/cli-sketch",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "feature",
@@ -3744,7 +3741,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/cli-timeline",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "feature",
@@ -3764,7 +3761,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/cli-workflow",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "feature",
@@ -3784,7 +3781,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/code-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerCodeNodes",
@@ -3803,7 +3800,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/core-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerCoreNodes",
@@ -3820,7 +3817,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/data-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerDataNodes",
@@ -3839,7 +3836,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/document-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerDocumentNodes",
@@ -3859,7 +3856,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/elevenlabs-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerElevenLabsNodes",
@@ -3878,7 +3875,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/fal-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerFalNodes",
@@ -3897,7 +3894,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/game-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [
         "@nodetool-ai/game-renderer"
@@ -3921,7 +3918,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/higgsfield-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerHiggsfieldNodes",
@@ -3941,7 +3938,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/huggingface-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerHuggingFaceNodes",
@@ -3960,7 +3957,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/image-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerImageNodes",
@@ -3979,7 +3976,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/integration-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerIntegrationNodes",
@@ -4005,7 +4002,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/kie-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerKieNodes",
@@ -4024,7 +4021,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/llm-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerLlmNodes",
@@ -4041,25 +4038,6 @@
       ]
     },
     {
-      "id": "manimgx",
-      "installBytes": 0,
-      "kind": "node-pack",
-      "nodeCount": 3,
-      "npm": {
-        "integrity": "",
-        "name": "@nodetool-ai/manimgx-nodes",
-        "version": "0.8.19"
-      },
-      "provides": [],
-      "registrar": "registerManimgxNodes",
-      "requires": [
-        "llm"
-      ],
-      "runtimeLibraries": [],
-      "scriptAllowlist": [],
-      "secrets": []
-    },
-    {
       "id": "minimax",
       "installBytes": 0,
       "kind": "node-pack",
@@ -4067,7 +4045,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/minimax-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerMinimaxNodes",
@@ -4086,7 +4064,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/replicate-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerReplicateNodes",
@@ -4105,7 +4083,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/reve-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerReveNodes",
@@ -4124,7 +4102,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/text-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerTextNodes",
@@ -4141,7 +4119,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/together-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerTogetherNodes",
@@ -4160,7 +4138,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/topaz-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerTopazNodes",
@@ -4181,7 +4159,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/transformers-js-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [
         "@nodetool-ai/transformers-js-provider"
@@ -4205,7 +4183,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/video-nodes",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerVideoNodes",
@@ -4228,7 +4206,7 @@
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/whisper-cpp",
-        "version": "0.8.19"
+        "version": "0.8.20"
       },
       "provides": [],
       "registrar": "registerWhisperCppNodes",
