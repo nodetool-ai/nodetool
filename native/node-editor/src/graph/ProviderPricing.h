@@ -1,11 +1,27 @@
 #pragma once
+#include "model/generated/NodeEditorSchema.h"
 #include <QDateTime>
-#include <QJsonObject>
+#include <QHash>
+#include <QJsonObject> // json-boundary: legacy JSON overloads and credits HTTP response
 #include <QList>
 #include <QString>
 #include <optional>
 
 namespace nodetool::node_editor {
+
+struct KieUnitPricing {
+    QString modelId;
+    double unitPrice = 0;
+    QString billingUnit;
+    QString source;
+    QString checkedAt;
+    std::optional<double> usdPrice;
+    double tierCount = 1;
+    QString pricingUrl;
+    bool valid = false;
+
+    static KieUnitPricing fromJson(const QJsonObject &obj); // json-boundary: bundled KIE pricing JSON
+};
 
 // The price chip a selected FAL or KIE node shows under its card, as
 // FalPricingFooter.tsx and KieCreditsFooter.tsx build it, and the formatting
@@ -38,31 +54,42 @@ struct PriceChipContent {
 // UI thread only. Its window owns it.
 class PricingBundle {
 public:
+    std::optional<schema::FalUnitPricing> falPricing(const QString &nodeType, const schema::NodeMetadata &metadata);
+    std::optional<KieUnitPricing> kiePricing(const QString &nodeType, const schema::NodeMetadata &metadata);
     // The metadata's own price when it has one, else the bundled price with
     // source "bundle" and the bundle's writtenAt as checked_at.
-    QJsonObject pricing(const QString &provider, const QString &nodeType, const QJsonObject &metadata);
+    QJsonObject pricing(const QString &provider, const QString &nodeType, const QJsonObject &metadata); // json-boundary: legacy JSON overload
 
 private:
     void load();
     bool loaded_ = false;
-    QJsonObject fal_, kie_;
+    QHash<QString, schema::FalUnitPricing> fal_;
+    QHash<QString, KieUnitPricing> kie_;
+    QHash<QString, QJsonObject> falRaw_, kieRaw_; // json-boundary: legacy JSON pricing() bridge
     QString falWrittenAt_, kieWrittenAt_;
 };
 
 namespace provider_pricing {
-bool isKieNode(const QString &nodeType, const QJsonObject &metadata);
-std::optional<PriceChipContent> chip(const QString &nodeType, const QJsonObject &metadata, PricingBundle &bundle,
+bool isKieNodeTyped(const QString &nodeType, const schema::NodeMetadata &metadata);
+bool isKieNode(const QString &nodeType, const QJsonObject &metadata); // json-boundary: legacy JSON overload
+std::optional<PriceChipContent> chipTyped(const QString &nodeType, const schema::NodeMetadata &metadata, PricingBundle &bundle,
+                                          const QDateTime &now = QDateTime::currentDateTimeUtc());
+std::optional<PriceChipContent> chip(const QString &nodeType, const QJsonObject &metadata, PricingBundle &bundle, // json-boundary: legacy JSON overload
                                      const QDateTime &now = QDateTime::currentDateTimeUtc());
 // formatMoney in formatFalUnitPricing.ts: two decimals, four below one cent.
 QString money(double amount, const QString &currency);
-QString falShort(const QJsonObject &pricing);
-QString falDetails(const QJsonObject &pricing, const QDateTime &now);
-QString kieShort(const QJsonObject &pricing);
-QString kieDetails(const QJsonObject &pricing, const QDateTime &now);
+QString falShortTyped(const schema::FalUnitPricing &pricing);
+QString falDetailsTyped(const schema::FalUnitPricing &pricing, const QDateTime &now);
+QString kieShortTyped(const KieUnitPricing &pricing);
+QString kieDetailsTyped(const KieUnitPricing &pricing, const QDateTime &now);
+QString falShort(const QJsonObject &pricing); // json-boundary: legacy JSON overload
+QString falDetails(const QJsonObject &pricing, const QDateTime &now); // json-boundary: legacy JSON overload
+QString kieShort(const QJsonObject &pricing); // json-boundary: legacy JSON overload
+QString kieDetails(const QJsonObject &pricing, const QDateTime &now); // json-boundary: legacy JSON overload
 // formatFalPerRunEstimate.
 QString falEstimate(double totalCost, const QString &currency);
 // formatCredits and formatKieCredits: the account balance from /api/<provider>/credits.
-QString credits(const QString &provider, const QJsonObject &response);
+QString credits(const QString &provider, const QJsonObject &response); // json-boundary: HTTP credits response payload
 // fal/kieCreditsDetailSuggestsKeysLink: an error that is not about the network.
 bool detailSuggestsKeys(const QString &provider, const QString &detail);
 } // namespace provider_pricing

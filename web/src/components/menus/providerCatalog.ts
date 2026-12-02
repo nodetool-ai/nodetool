@@ -36,6 +36,7 @@ import githubIcon from "../../icons/providers/github.svg";
 import googleColorIcon from "../../icons/providers/google-color.svg";
 import cohereColorIcon from "../../icons/providers/cohere-color.svg";
 import jinaIcon from "../../icons/providers/jina.svg";
+import assetfeedIcon from "../../icons/providers/assetfeed.svg";
 import voyageColorIcon from "../../icons/providers/voyage-color.svg";
 import evolinkIcon from "../../icons/evolink.svg";
 import gmiIcon from "../../icons/gmi.svg";
@@ -453,6 +454,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     mono: true
   },
   {
+    key: "ASSETFEED_API_KEY",
+    providerId: PROVIDER_IDS.ASSETFEED,
+    name: "AssetFeed",
+    description: "Text embeddings.",
+    section: "language",
+    docsUrl: "https://assetfeed.com/models/embeddings",
+    icon: assetfeedIcon
+  },
+  {
     key: "VOYAGE_API_KEY",
     providerId: PROVIDER_IDS.VOYAGE,
     name: "Voyage AI",
@@ -679,6 +689,14 @@ export const PROVIDER_META: ProviderMeta[] = [
     description: "Chat and image models on one key through an OpenAI-compatible gateway.",
     section: "gateways",
     docsUrl: "https://uberllm.dev/docs"
+  },
+  {
+    key: "MORSE_API_KEY",
+    providerId: PROVIDER_IDS.MORSE,
+    name: "Morse",
+    description: "Use uncensored and standard open-weight chat models through a private, OpenAI-compatible API.",
+    section: "gateways",
+    docsUrl: "https://trymorse.ai/inference/docs"
   },
   {
     key: "SERPAPI_API_KEY",

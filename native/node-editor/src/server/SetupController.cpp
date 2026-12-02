@@ -1,5 +1,5 @@
 #include "SetupController.h"
-#include <QJsonDocument>
+#include <QJsonDocument> // json-boundary: tRPC HTTP wire and CLI --json codec
 #include <QNetworkReply>
 #include <QUrlQuery>
 #include <QStandardPaths>
@@ -15,13 +15,60 @@
 #endif
 #include "nodetool/account/qt/ServerToken.h"
 namespace nodetool::node_editor {
+namespace {
+QVector<SetupPackEntry> decodeSetupPacks(const QJsonArray &array) { // json-boundary: tRPC packs reply decode
+    QVector<SetupPackEntry> result;
+    result.reserve(array.size());
+    for (const auto &value : array) {
+        const auto obj = value.toObject();
+        result.append({obj["id"].toString(), obj["enabled"].toBool(), obj.toVariantMap()});
+    }
+    return result;
+}
+QVector<SetupTemplateEntry> decodeTemplates(const QJsonArray &array) { // json-boundary: tRPC workflows.examples reply decode
+    QVector<SetupTemplateEntry> result;
+    result.reserve(array.size());
+    for (const auto &value : array) {
+        const auto obj = value.toObject();
+        result.append({obj["id"].toString(), obj["name"].toString(), obj["package_name"].toString(),
+                       obj["package_name"].isString(), obj.toVariantMap()});
+    }
+    return result;
+}
+QVector<SetupRuntimeEntry> decodeRuntimeStatuses(const QJsonArray &array) { // json-boundary: tRPC runtimeStatuses reply decode
+    QVector<SetupRuntimeEntry> result;
+    result.reserve(array.size());
+    for (const auto &value : array) {
+        const auto obj = value.toObject();
+        result.append({obj["id"].toString(), obj["status"].toString(), obj["installed"].toBool(), obj.toVariantMap()});
+    }
+    return result;
+}
+}
+QVariantList SetupController::templates() const {
+    QVariantList result;
+    result.reserve(templates_.size());
+    for (const auto &entry : templates_) { result.append(entry.fields); }
+    return result;
+}
+QVariantList SetupController::packs() const {
+    QVariantList result;
+    result.reserve(packs_.size());
+    for (const auto &entry : packs_) { result.append(entry.fields); }
+    return result;
+}
+QJsonObject SetupController::statuses() const { // json-boundary: legacy JSON facade
+    QJsonObject result; // json-boundary: legacy JSON facade
+    for (auto it = statuses_.cbegin(); it != statuses_.cend(); ++it) { result.insert(it.key(), it.value()); }
+    return result;
+}
 void SetupController::configure(const QUrl &origin, const QString &token,
                                 const QString &user) {
     stopProcess();
     listProcess_.disconnect(this);
     listProcess_.kill();
     listProcess_.waitForFinished(1000);
-    runtimes_ = {};
+    runtimes_.clear();
     checkedWorkflow_.clear();
     offered_.clear();
     lastRuntimes_.clear();
@@ -38,9 +85,9 @@ void SetupController::configure(const QUrl &origin, const QString &token,
     origin_ = origin;
     token_ = token;
     user_ = user;
-    packs_ = {};
-    templates_ = {};
-    statuses_ = {};
+    packs_.clear();
+    templates_.clear();
+    statuses_.clear();
     last_.clear();
     state_.clear();
     error_.clear();
@@ -49,7 +96,7 @@ void SetupController::configure(const QUrl &origin, const QString &token,
         refresh();
         request(
             "workflows.list", {{"limit", 1}}, false,
-            [this](const QJsonObject &data) {
+            [this](const QJsonObject &data) { // json-boundary: tRPC HTTP wire boundary
                 if (data["workflows"].isArray()) {
                     firstWorkflowEligible_ =
                         data["workflows"].toArray().isEmpty();
@@ -58,9 +105,9 @@ void SetupController::configure(const QUrl &origin, const QString &token,
             true);
     }
 }
-void SetupController::request(const QString &route, const QJsonObject &body,
+void SetupController::request(const QString &route, const QJsonObject &body, // json-boundary: tRPC HTTP wire boundary
                               bool mutation,
-                              std::function<void(QJsonObject)> done,
+                              std::function<void(QJsonObject)> done, // json-boundary: tRPC HTTP wire boundary
                               bool identityOnly) {
     if (origin_.isEmpty()) {
         state_ = "failed";
@@ -74,15 +121,15 @@ void SetupController::request(const QString &route, const QJsonObject &body,
         QUrlQuery query;
         query.addQueryItem(
             "input", QString::fromUtf8(
-                         QJsonDocument(body).toJson(QJsonDocument::Compact)));
+                         QJsonDocument(body).toJson(QJsonDocument::Compact))); // json-boundary: tRPC HTTP wire codec
         url.setQuery(query);
     }
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     nodetool::account::qt::attachServerToken(request, origin_, token_);
     request.setRawHeader("X-User-Id", user_.toUtf8());
-    auto reply = mutation ? network_.post(request, QJsonDocument(body).toJson(
-                                                       QJsonDocument::Compact))
+    auto reply = mutation ? network_.post(request, QJsonDocument(body).toJson( // json-boundary: tRPC HTTP wire codec
+                                                       QJsonDocument::Compact)) // json-boundary: tRPC HTTP wire codec
                           : network_.get(request);
     const auto epoch = identityOnly ? identityEpoch_ : epoch_;
     connect(reply, &QNetworkReply::finished, this,
@@ -92,7 +139,7 @@ void SetupController::request(const QString &route, const QJsonObject &body,
                     return;
                 }
                 const auto response =
-                    QJsonDocument::fromJson(reply->readAll()).object();
+                    QJsonDocument::fromJson(reply->readAll()).object(); // json-boundary: tRPC HTTP wire codec
                 if (reply->error() != QNetworkReply::NoError ||
                     response.contains("error")) {
                     if (identityOnly) {
@@ -118,8 +165,8 @@ void SetupController::refresh() {
     error_.clear();
     emit changed();
     loadRuntimes();
-    request("listBuiltins", {}, false, [this](const QJsonObject &data) {
-        packs_ = data["packs"].toArray();
+    request("listBuiltins", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC HTTP wire boundary
+        packs_ = decodeSetupPacks(data["packs"].toArray());
         state_ = "ready";
     });
 }
@@ -128,9 +175,8 @@ void SetupController::enable(const QString &id) {
         return;
     }
     bool allowed = false;
-    for (auto value : packs_) {
-        const auto pack = value.toObject();
-        if (pack["id"] == id && !pack["enabled"].toBool()) {
+    for (const auto &pack : packs_) {
+        if (pack.id == id && !pack.enabled) {
             allowed = true;
         }
     }
@@ -144,8 +190,8 @@ void SetupController::enable(const QString &id) {
     error_.clear();
     emit changed();
     request("setBuiltinEnabled", {{"id", id}, {"enabled", true}}, true,
-            [this](const QJsonObject &data) {
-                packs_ = data["packs"].toArray();
+            [this](const QJsonObject &data) { // json-boundary: tRPC HTTP wire boundary
+                packs_ = decodeSetupPacks(data["packs"].toArray());
                 state_ = "installed";
                 emit registryRefreshRequested();
             });
@@ -179,8 +225,8 @@ void nodetool::node_editor::SetupController::browseTemplates() {
     state_ = "loading";
     error_.clear();
     emit changed();
-    request("workflows.examples", {}, false, [this](const QJsonObject &data) {
-        templates_ = data["workflows"].toArray();
+    request("workflows.examples", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC HTTP wire boundary
+        templates_ = decodeTemplates(data["workflows"].toArray());
         state_ = "templates";
     });
 }
@@ -188,25 +234,22 @@ void nodetool::node_editor::SetupController::chooseTemplate(int index) {
     if (index < 0 || index >= templates_.size()) {
         return;
     }
-    const auto item = templates_[index].toObject();
+    const auto &item = templates_[index];
     ++epoch_;
     state_ = "loading";
     emit changed();
-    const auto id = item["id"].toString();
-    const auto seed = id.endsWith(".json", Qt::CaseInsensitive)
-                          ? id.left(id.size() - 5)
-                          : item["name"].toString();
-    QJsonObject body{{"name", item["name"]},
+    const auto seed = item.id.endsWith(".json", Qt::CaseInsensitive)
+                          ? item.id.left(item.id.size() - 5)
+                          : item.name;
+    QJsonObject body{{"name", item.name}, // json-boundary: tRPC workflows.create wire payload
                      {"access", "private"},
-                     {"graph", QJsonObject{{"nodes", QJsonArray{}},
-                                           {"edges", QJsonArray{}}}},
+                     {"graph", QJsonObject{{"nodes", QJsonArray{}}, // json-boundary: tRPC workflows.create wire payload
+                                           {"edges", QJsonArray{}}}}, // json-boundary: tRPC workflows.create wire payload
                      {"from_example_name", seed}};
-    body["from_example_package"] = item["package_name"].isString()
-                                       ? item["package_name"]
-                                       : QJsonValue("nodetool-base");
+    body["from_example_package"] = item.hasPackageName ? item.packageName : QStringLiteral("nodetool-base");
     request(
         "workflows.create", body, true,
-        [this](const QJsonObject &workflow) { emit templateChosen(workflow); });
+        [this](const QJsonObject &workflow) { emit templateChosen(workflow); }); // json-boundary: tRPC HTTP wire boundary
 }
 
 namespace nodetool::node_editor {
@@ -270,7 +313,7 @@ void SetupController::loadRuntimes(bool preserveState) {
         }
         listProcess_.disconnect(this);
         connect(&listProcess_, &QProcess::finished, this, [this, preserveState](int code, QProcess::ExitStatus status) {
-            const auto data = QJsonDocument::fromJson(listProcess_.readAllStandardOutput()).object();
+            const auto data = QJsonDocument::fromJson(listProcess_.readAllStandardOutput()).object(); // json-boundary: CLI runtime list --json stdout codec
             if (code != 0 || status != QProcess::NormalExit || !data["packages"].isArray()) {
                 error_ = tr("Could not read nodetool runtime list --json (exit %1). ").arg(code)
                     + QString::fromUtf8(listProcess_.readAllStandardError());
@@ -280,21 +323,24 @@ void SetupController::loadRuntimes(bool preserveState) {
                 emit changed();
                 return;
             }
-            runtimes_ = {};
+            runtimes_.clear();
             if (localServer()) {
-                statuses_ = {};
+                statuses_.clear();
             }
             for (const auto &value : data["packages"].toArray()) {
-                auto row = value.toObject();
+                const auto row = value.toObject();
                 const auto id = row["id"].toString();
                 if (!safeRuntimeId(id) || !row["installed"].isBool()) {
                     continue;
                 }
-                row["status"] = row["installed"].toBool() ? "installed" : "missing";
-                row["installCommand"] = "nodetool runtime add " + id;
-                runtimes_.append(row);
+                const bool installed = row["installed"].toBool();
+                const QString statusStr = installed ? QStringLiteral("installed") : QStringLiteral("missing");
+                auto fields = row.toVariantMap();
+                fields.insert(QStringLiteral("status"), statusStr);
+                fields.insert(QStringLiteral("installCommand"), QStringLiteral("nodetool runtime add ") + id);
+                runtimes_.append({id, statusStr, installed, std::move(fields)});
                 if (localServer()) {
-                    statuses_[id] = row["installed"];
+                    statuses_.insert(id, installed);
                 }
             }
             emit changed();
@@ -308,14 +354,14 @@ void SetupController::loadRuntimes(bool preserveState) {
         listProcess_.start(cli_, {"runtime", "list", "--json"});
     }
     if (cli_.isEmpty() || !localServer()) {
-        request("runtimeStatuses", {}, false, [this](const QJsonObject &data) {
-            statuses_ = {};
-            for (const auto &value : data["statuses"].toArray()) {
-                const auto row = value.toObject();
-                statuses_[row["id"].toString()] = row["installed"];
+        request("runtimeStatuses", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC HTTP wire boundary
+            statuses_.clear();
+            const auto rows = decodeRuntimeStatuses(data["statuses"].toArray());
+            for (const auto &row : rows) {
+                statuses_.insert(row.id, row.installed);
             }
             if (cli_.isEmpty()) {
-                runtimes_ = data["statuses"].toArray();
+                runtimes_ = rows;
             }
         });
     }
@@ -326,10 +372,9 @@ void SetupController::installRuntime(const QString &id) {
 void SetupController::installAll() {
     QStringList ids = offered_;
     if (ids.isEmpty()) {
-        for (const auto &value : runtimes_) {
-            const auto row = value.toObject();
-            if (!row["installed"].toBool()) {
-                ids.append(row["id"].toString());
+        for (const auto &row : runtimes_) {
+            if (!row.installed) {
+                ids.append(row.id);
             }
         }
     }
@@ -341,8 +386,8 @@ void SetupController::startInstalls(const QStringList &ids) {
     }
     for (const auto &id : ids) {
         bool known = false;
-        for (const auto &value : runtimes_) {
-            known |= value.toObject()["id"].toString() == id;
+        for (const auto &row : runtimes_) {
+            known |= row.id == id;
         }
         if (!safeRuntimeId(id) || (canInstall() && !known)) {
             state_ = "failed";
@@ -404,11 +449,10 @@ void SetupController::nextInstall() {
 #endif
     const auto id = queue_.takeFirst();
     state_ = "installing";
-    for (qsizetype i = 0; i < runtimes_.size(); ++i) {
-        auto row = runtimes_[i].toObject();
-        if (row["id"] == id) {
-            row["status"] = "installing";
-            runtimes_[i] = row;
+    for (auto &row : runtimes_) {
+        if (row.id == id) {
+            row.status = QStringLiteral("installing");
+            row.fields.insert(QStringLiteral("status"), row.status);
         }
     }
     installProcess_.disconnect(this);
@@ -429,12 +473,12 @@ void SetupController::nextInstall() {
         readProgress();
         signalInstall(true);
         processGroup_ = 0;
-        for (qsizetype i = 0; i < runtimes_.size(); ++i) {
-            auto row = runtimes_[i].toObject();
-            if (row["id"] == id) {
-                row["status"] = cancelled_ ? "cancelled" : (code == 0 && status == QProcess::NormalExit ? "installed" : "failed");
-                row["installed"] = !cancelled_ && code == 0 && status == QProcess::NormalExit;
-                runtimes_[i] = row;
+        for (auto &row : runtimes_) {
+            if (row.id == id) {
+                row.installed = !cancelled_ && code == 0 && status == QProcess::NormalExit;
+                row.status = cancelled_ ? QStringLiteral("cancelled") : (row.installed ? QStringLiteral("installed") : QStringLiteral("failed"));
+                row.fields.insert(QStringLiteral("status"), row.status);
+                row.fields.insert(QStringLiteral("installed"), row.installed);
             }
         }
         if (cancelled_) {
@@ -462,16 +506,16 @@ void SetupController::showAllRuntimes() {
 }
 QVariantList SetupController::runtimes() const {
     QVariantList rows;
-    for (const auto &value : runtimes_) {
-        auto row = value.toObject();
+    for (const auto &entry : runtimes_) {
+        auto fields = entry.fields;
         if (!localServer()) {
-            const auto id = row["id"].toString();
-            row["installed"] = statuses_[id].toBool();
-            row["status"] = statuses_.contains(id) ? (statuses_[id].toBool() ? "installed" : "missing") : "unknown";
-            row["version"] = "";
+            const bool installed = statuses_.value(entry.id, false);
+            fields.insert(QStringLiteral("installed"), installed);
+            fields.insert(QStringLiteral("status"), statuses_.contains(entry.id) ? (installed ? QStringLiteral("installed") : QStringLiteral("missing")) : QStringLiteral("unknown"));
+            fields.insert(QStringLiteral("version"), QString{});
         }
-        if (offered_.isEmpty() || offered_.contains(row["id"].toString())) {
-            rows.append(row.toVariantMap());
+        if (offered_.isEmpty() || offered_.contains(entry.id)) {
+            rows.append(fields);
         }
     }
     return rows;
@@ -479,40 +523,41 @@ QVariantList SetupController::runtimes() const {
 void SetupController::copyGuidance() {
     QGuiApplication::clipboard()->setText(guidance_);
 }
-void SetupController::missingRuntime(const QJsonObject &details) {
+void SetupController::missingRuntimeTyped(const schema::MissingRuntimeDetails &details) {
     guidance_.clear();
-    for (const auto &key : {"managed", "bringYourOwn", "restart"}) {
-        if (details[key].isString()) {
-            if (!guidance_.isEmpty()) {
-                guidance_ += '\n';
-            }
-            guidance_ += details[key].toString();
+    for (const auto &line : {details.managedOr(), details.bringYourOwnOr(), details.restartOr()}) {
+        if (!line.isEmpty()) {
+            if (!guidance_.isEmpty()) { guidance_ += '\n'; }
+            guidance_ += line;
         }
     }
-    offered_ = {details["runtimePackage"].toString()};
+    offered_ = {details.runtimePackageOr()};
     guidanceIds_ = offered_;
     state_ = "remote";
     error_.clear();
     emit changed();
     emit runtimeOfferRequested();
 }
-void SetupController::offerWorkflow(const QJsonObject &workflow, const QJsonArray &metadata) {
-    const auto id = workflow["id"].toString();
-    const auto nodes = workflow["nodes"].toArray();
-    if (id.isEmpty() || id == checkedWorkflow_ || nodes.isEmpty() || statuses_.isEmpty() || metadata.isEmpty()) {
+void SetupController::missingRuntime(const QJsonObject &details) { // json-boundary: legacy JSON overload
+    missingRuntimeTyped(schema::MissingRuntimeDetails::fromJson(details));
+}
+void SetupController::offerWorkflowTyped(const QString &id, const schema::Rows<schema::GraphNode> &nodes,
+                                         const QVector<schema::NodeMetadata> &metadata) {
+    if (id.isEmpty() || id == checkedWorkflow_ || nodes.empty() || statuses_.isEmpty() || metadata.isEmpty()) {
         return;
     }
     checkedWorkflow_ = id;
     offered_.clear();
-    for (const auto &node : nodes) {
-        for (const auto &value : metadata) {
-            const auto meta = value.toObject();
-            if (meta["node_type"] != node.toObject()["type"]) {
+    for (const auto &nodeBox : nodes) {
+        const auto &node = nodeBox.get();
+        for (const auto &meta : metadata) {
+            if (meta.node_type != node.type) {
                 continue;
             }
-            for (const auto &runtime : meta["required_runtimes"].toArray()) {
+            // json-boundary: required_runtimes is not yet a typed field on NodeMetadataSchema
+            for (const auto &runtime : meta.extras.value(QStringLiteral("required_runtimes")).toArray()) {
                 const auto runtimeId = runtime.toString();
-                if (!statuses_[runtimeId].toBool() && !offered_.contains(runtimeId)) {
+                if (!statuses_.value(runtimeId, false) && !offered_.contains(runtimeId)) {
                     offered_.append(runtimeId);
                 }
             }
@@ -521,5 +566,16 @@ void SetupController::offerWorkflow(const QJsonObject &workflow, const QJsonArra
     if (!offered_.isEmpty()) {
         emit runtimeOfferRequested();
     }
+}
+void SetupController::offerWorkflow(const QJsonObject &workflow, const QJsonArray &metadata) { // json-boundary: legacy JSON overload
+    const auto id = workflow["id"].toString();
+    schema::Rows<schema::GraphNode> nodes;
+    for (const auto &value : workflow["nodes"].toArray()) {
+        nodes = nodes.push_back(schema::Box<schema::GraphNode>{schema::GraphNode::fromJson(value.toObject())});
+    }
+    QVector<schema::NodeMetadata> parsedMeta;
+    parsedMeta.reserve(metadata.size());
+    for (const auto &value : metadata) { parsedMeta.append(schema::NodeMetadata::fromJson(value.toObject())); }
+    offerWorkflowTyped(id, nodes, parsedMeta);
 }
 }

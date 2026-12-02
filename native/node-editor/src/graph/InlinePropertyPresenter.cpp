@@ -127,7 +127,7 @@ void InlinePropertyPresenter::flushCommit() {
     canvas_.setFocus(Qt::OtherFocusReason);
     return;
   }
-  const auto command = model_.propertyCommand(node_, name, QJsonValue::fromVariant(value));
+  const auto command = model_.propertyCommand(node_, name, QJsonValue::fromVariant(value)); // json-boundary: document command payload
   cancel();
   if (command["op"] == QStringLiteral("batch") && commitCommand) { commitCommand(command); }
   else if (commitProperty) { commitProperty(id, name, value); }

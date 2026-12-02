@@ -6,8 +6,8 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
-#include <QJsonArray>
-#include <QJsonDocument>
+#include <QJsonArray>    // json-boundary: CLI metadata/replay file JSON I/O
+#include <QJsonDocument> // json-boundary: CLI metadata/replay/dump file JSON I/O
 #include <QProcess>
 #include <QQuickWidget>
 #include <QTimer>
@@ -248,7 +248,7 @@ int runEditor(QApplication &app, const QCommandLineParser &parser, GraphicsStart
     if (!f.open(QIODevice::ReadOnly)) {
       return 3;
     }
-    auto json = QJsonDocument::fromJson(f.readAll());
+    auto json = QJsonDocument::fromJson(f.readAll()); // json-boundary: CLI --metadata file decode
     if (!json.isArray()) {
       return 3;
     }
@@ -259,9 +259,9 @@ int runEditor(QApplication &app, const QCommandLineParser &parser, GraphicsStart
     if (!f.open(QIODevice::ReadOnly)) {
       return 3;
     }
-    QJsonParseError error;
-    auto json = QJsonDocument::fromJson(f.readAll(), &error);
-    if (error.error != QJsonParseError::NoError || !json.isArray()) {
+    QJsonParseError error; // json-boundary: CLI --replay file decode
+    auto json = QJsonDocument::fromJson(f.readAll(), &error); // json-boundary: CLI --replay file decode
+    if (error.error != QJsonParseError::NoError || !json.isArray()) { // json-boundary: CLI --replay file decode
       return 3;
     }
     for (auto c : json.array()) {
@@ -298,7 +298,7 @@ int runEditor(QApplication &app, const QCommandLineParser &parser, GraphicsStart
       if (parser.isSet("dump")) {
         QFile f(parser.value("dump"));
         if (!f.open(QIODevice::WriteOnly) ||
-            f.write(QJsonDocument(window.document()->snapshot()).toJson()) <
+            f.write(QJsonDocument(window.document()->snapshot()).toJson()) < // json-boundary: CLI --dump file encode
                 0) {
           status = 5;
         }

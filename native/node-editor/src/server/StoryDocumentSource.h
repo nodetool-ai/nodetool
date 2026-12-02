@@ -1,5 +1,5 @@
 #pragma once
-#include <QJsonObject>
+#include <QJsonObject> // json-boundary: QML StoryWorkspace tRPC payload
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QUrl>
@@ -23,8 +23,8 @@ public:
   QString kind() const { return kind_; }
   QString name() const;
   Q_INVOKABLE bool load(const QString &id);
-  Q_INVOKABLE bool saveStoryboard(const QJsonObject &storyboard);
-  Q_INVOKABLE bool saveScript(const QJsonObject &script);
+  Q_INVOKABLE bool saveStoryboard(const QJsonObject &storyboard); // json-boundary: QML StoryWorkspace tRPC payload
+  Q_INVOKABLE bool saveScript(const QJsonObject &script); // json-boundary: QML StoryWorkspace tRPC payload
   // The board asks for these, and this window has no project browser or timeline.
   Q_INVOKABLE bool listContextResources(const QString &, bool = false) { return false; }
   Q_INVOKABLE bool assembleStoryboard(const QVariant &) { return false; }
@@ -34,7 +34,7 @@ public:
 signals:
   void changed();
 private:
-  bool call(const QString &procedure, const QJsonObject &input, bool mutation);
+  bool call(const QString &procedure, const QJsonObject &input, bool mutation); // json-boundary: tRPC HTTP wire boundary
   QNetworkAccessManager network_;
   QString kind_;
   QUrl origin_;

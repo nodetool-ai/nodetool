@@ -1,7 +1,8 @@
 #pragma once
 #include "../properties/AssetPickerController.h"
+#include "../model/generated/NodeEditorSchema.h"
 #include <QHash>
-#include <QJsonArray>
+#include <QJsonArray> // json-boundary: legacy catalog facade
 #include <QNetworkAccessManager>
 #include <QPointer>
 #include <QPointF>
@@ -20,10 +21,11 @@ public:
   ~CanvasDropController() override;
   QVariantList transfers() const;
   void configure(const QUrl &origin, const QString &token, const QString &userId);
-  void setCatalog(const QJsonArray &metadata);
+  void setTypedCatalog(QHash<QString, node_editor::schema::NodeMetadata> metadata);
+  void setCatalog(const QJsonArray &metadata); // json-boundary: legacy JSON facade
   void setWorkflowId(const QString &serverWorkflowId);
-  std::function<bool(const QJsonObject &)> applyCommand;
-  std::function<QJsonObject(const QJsonObject &, const QPointF &, const QJsonObject &)> createNode;
+  std::function<bool(const QJsonObject &)> applyCommand; // json-boundary: document command callback
+  std::function<QJsonObject(const QJsonObject &, const QPointF &, const QJsonObject &)> createNode; // json-boundary: node creation callback
   // A click on a card's media drop zone asks for a file of that kind, as the
   // web dropzone input does. Returns a local path, or empty when cancelled.
   std::function<QString(const QString &kind)> chooseFile;
@@ -51,7 +53,7 @@ private:
     // A file dragged from the project Files panel, found by its workspace path.
     QString projectId, projectPath, directoryId;
     QPointF position;
-    QJsonValue value;
+    QJsonValue value; // json-boundary: opaque dropped property value (text/dataframe/media ref)
     bool hasValue = false;
     qint64 sent = 0, total = 0;
     quint64 serial = 0;
@@ -62,7 +64,7 @@ private:
   QNetworkAccessManager network_;
   QUrl origin_;
   QString token_, user_, workflow_;
-  QHash<QString, QJsonObject> catalog_;
+  QHash<QString, node_editor::schema::NodeMetadata> catalog_;
   QHash<QString, Transfer> transfers_;
   QStringList order_;
   QHash<QString, QPointer<QNetworkReply>> replies_;
@@ -75,7 +77,7 @@ private:
   // Resolves a Files panel document file to its row and adds its constant node.
   void lookupDocumentFile(const QString &);
   void downloadText(const QString &, const QUrl &);
-  void finish(const QString &, const QJsonValue &);
+  void finish(const QString &, const QJsonValue &); // json-boundary: opaque dropped property value
   // Appends a dropped asset to a Collection card's items.
   void finishCollection(const QString &key, const Transfer &row);
   bool accepts(const QMimeData *) const;

@@ -445,7 +445,7 @@ QPainterPath EditorCanvasScene::connectionPath(const ConnectionItem &item) const
 
 // The count pill at the middle of the wire can reach any tile it overlaps.
 bool EditorCanvasScene::connectionPaintsOffPath(const ConnectionItem &item) const {
-  return !item.connectionState().requiresPort() && model_.runtimeEdgeState(item.connectionId())["counter"].toInt() > 1;
+  return !item.connectionState().requiresPort() && model_.runtimeEdgeState(item.connectionId()).counterInt() > 1;
 }
 
 double EditorCanvasScene::commentContentHeight(const QString &markdown, double cardWidth) const {

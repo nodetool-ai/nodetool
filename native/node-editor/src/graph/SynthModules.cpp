@@ -4,8 +4,8 @@
 #include "canvas/CanvasStyle.h"
 #include <QFile>
 #include <QFontMetricsF>
-#include <QJsonArray>
-#include <QJsonDocument>
+#include <QJsonArray> // json-boundary: bundled synth modules.json resource
+#include <QJsonDocument> // json-boundary: bundled synth modules.json resource
 #include <QObject>
 #include <QPainter>
 #include <QPainterPath>
@@ -92,12 +92,12 @@ QFont monoFont() {
 }
 
 // The input jacks in metadata order, as HandleColumn's filtered properties.
-QStringList jackNames(const QJsonObject &metadata, const QJsonArray &configured) {
+QStringList jackNames(const node_editor::schema::NodeMetadata &metadata, const QStringList &configured) {
     QStringList names;
-    for (const auto &value : metadata["properties"].toArray()) {
-        const auto name = value.toObject()["name"].toString();
-        if (configured.contains(name)) {
-            names.append(name);
+    if (!metadata.properties.has_value()) { return names; }
+    for (const auto &prop : *metadata.properties) {
+        if (configured.contains(prop.name)) {
+            names.append(prop.name);
         }
     }
     return names;
@@ -108,7 +108,7 @@ void placeJacks(NodeLayout &layout, const CardBodyInput &input, const QStringLis
     for (int i = 0; i < names.size(); ++i) {
         const auto y = nm::contentTop + nm::rowHeight / 2.0 + i * nm::handleRowStep;
         for (int port = 0; port < input.inputs.size(); ++port) {
-            if (input.inputs[port].toObject()["name"].toString() == names[i]) {
+            if (input.inputs[port].name == names[i]) {
                 layout.inputY[port] = y;
             }
         }
@@ -343,18 +343,66 @@ void paintCaption(QPainter *painter, const CanvasTheme &theme, const NodeLayout 
 // SynthModuleBody's flex column grows its knob grid to the card's height, so a
 // card taller than its content centers the knobs in the extra room.
 int targetHeight(const CardBodyInput &input, int fallback) {
-    const auto authored = input.node["ui_properties"].toObject()["height"].toDouble();
+    const auto authored = (input.node.ui_properties.has_value() && input.node.ui_properties->value.has_value())
+        ? input.node.ui_properties->value->get().heightOr()
+        : 0.0;
     return authored > 0 ? int(authored) : fallback;
 }
 } // namespace
 
-QJsonObject synthModule(const QString &type) {
-    // Read once from the compiled resource and never changed afterwards.
-    static const QJsonObject modules = [] {
+const SynthModuleConfig *synthModuleConfig(const QString &type) {
+    // Decoded once from the compiled resource and never mutated afterwards.
+    static const QHash<QString, SynthModuleConfig> modules = [] {
+        QHash<QString, SynthModuleConfig> result;
         QFile file(QStringLiteral(":/editor/synth/modules.json"));
-        return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject{};
+        if (!file.open(QIODevice::ReadOnly)) { return result; }
+        const auto root = QJsonDocument::fromJson(file.readAll()).object(); // json-boundary: bundled synth modules.json resource
+        for (auto it = root.constBegin(); it != root.constEnd(); ++it) {
+            const auto obj = it.value().toObject();
+            if (obj.isEmpty()) { continue; }
+            SynthModuleConfig cfg;
+            cfg.valid = true;
+            cfg.label = obj[QLatin1String("label")].toString();
+            cfg.accent = obj[QLatin1String("accent")].toString(QStringLiteral("primary"));
+            for (const auto &in : obj[QLatin1String("inputs")].toArray()) { cfg.inputs.append(in.toString()); }
+            if (const auto wf = obj[QLatin1String("waveform")].toObject(); !wf.isEmpty()) {
+                SynthWaveformConfig w;
+                w.name = wf[QLatin1String("name")].toString();
+                w.defaultValue = wf[QLatin1String("default")].toString();
+                for (const auto &opt : wf[QLatin1String("options")].toArray()) { w.options.append(opt.toString()); }
+                cfg.waveform = std::move(w);
+            }
+            if (const auto mt = obj[QLatin1String("modeToggle")].toObject(); !mt.isEmpty()) {
+                SynthModeToggleConfig m;
+                m.name = mt[QLatin1String("name")].toString();
+                m.defaultValue = mt[QLatin1String("default")].toString();
+                for (const auto &entry : mt[QLatin1String("options")].toArray()) {
+                    const auto opt = entry.toObject();
+                    m.options.append({opt[QLatin1String("value")].toString(), opt[QLatin1String("label")].toString()});
+                }
+                cfg.modeToggle = std::move(m);
+            }
+            for (const auto &entry : obj[QLatin1String("toggles")].toArray()) {
+                const auto t = entry.toObject();
+                cfg.toggles.append({t[QLatin1String("name")].toString(), t[QLatin1String("label")].toString(),
+                                    t[QLatin1String("default")].toBool()});
+            }
+            for (const auto &entry : obj[QLatin1String("knobs")].toArray()) {
+                const auto k = entry.toObject();
+                cfg.knobs.append({k[QLatin1String("name")].toString(), k[QLatin1String("label")].toString(),
+                                  k[QLatin1String("min")].toDouble(), k[QLatin1String("max")].toDouble(),
+                                  k[QLatin1String("default")].toDouble(),
+                                  k[QLatin1String("scale")].toString() == QLatin1String("log"),
+                                  k[QLatin1String("bipolar")].toBool(), k[QLatin1String("integer")].toBool(),
+                                  k[QLatin1String("unit")].toString()});
+            }
+            cfg.adsrPreview = obj[QLatin1String("adsrPreview")].toBool();
+            result.insert(it.key(), std::move(cfg));
+        }
+        return result;
     }();
-    return modules[type].toObject();
+    const auto found = modules.constFind(type);
+    return found == modules.cend() ? nullptr : &(*found);
 }
 
 double knobNorm(const NodeRow &row, double value) {
@@ -428,28 +476,25 @@ QRectF knobFace(const NodeRow &row) {
 }
 
 void layoutSynthModule(NodeLayout &layout, const CardBodyInput &input) {
-    const auto config = synthModule(input.node["type"].toString());
+    const auto *config = synthModuleConfig(input.node.type);
+    if (!config) { return; }
     const auto width = double(layout.size.width());
     const auto left = nm::borderWidth + nm::padding + bodyPadding;
     const auto inner = width - 2 * left;
     const auto center = width / 2.0;
-    const auto accent = config["accent"].toString(QStringLiteral("primary"));
-    placeJacks(layout, input, jackNames(input.metadata, config["inputs"].toArray()), true);
+    const auto &accent = config->accent;
+    placeJacks(layout, input, jackNames(input.metadata, config->inputs), true);
 
-    auto y = moduleLabel(layout, config["label"].toString(), center, nm::bodyTop + bodyPadding) + bodyGap;
+    auto y = moduleLabel(layout, config->label, center, nm::bodyTop + bodyPadding) + bodyGap;
     // The web default height: the label strip, the extras and 84 px per row of three knobs.
     double extras = 0;
-    const auto waveform = config["waveform"].toObject();
-    if (!waveform.isEmpty()) {
-        const auto name = waveform["name"].toString();
-        const auto current = fieldValue(input.fields.value(name)).toString();
-        const auto value = current.isEmpty() ? waveform["default"].toString() : current;
-        QStringList options;
-        for (const auto &option : waveform["options"].toArray()) {
-            options.append(option.toString());
-        }
+    if (config->waveform.has_value()) {
+        const auto &waveform = *config->waveform;
+        const auto current = fieldValue(input.fields.value(waveform.name)).toString();
+        const auto value = current.isEmpty() ? waveform.defaultValue : current;
+        const auto &options = waveform.options;
         const auto total = options.size() * waveButtonWidth + std::max<qsizetype>(0, options.size() - 1) * waveGap;
-        auto row = bodyRow(NodeRowKind::Waveform, name, QObject::tr("Waveform"), QRectF(center - total / 2.0, y, total, waveButtonHeight));
+        auto row = bodyRow(NodeRowKind::Waveform, waveform.name, QObject::tr("Waveform"), QRectF(center - total / 2.0, y, total, waveButtonHeight));
         row.options = options;
         row.accent = accent;
         for (int i = 0; i < options.size(); ++i) {
@@ -463,46 +508,42 @@ void layoutSynthModule(NodeLayout &layout, const CardBodyInput &input) {
         y = row.rect.bottom() + bodyGap;
         extras += 26;
     }
-    const auto mode = config["modeToggle"].toObject();
-    if (!mode.isEmpty()) {
-        const auto name = mode["name"].toString();
-        const auto current = fieldValue(input.fields.value(name)).toString();
-        const auto value = current.isEmpty() ? mode["default"].toString() : current;
+    if (config->modeToggle.has_value()) {
+        const auto &mode = *config->modeToggle;
+        const auto current = fieldValue(input.fields.value(mode.name)).toString();
+        const auto value = current.isEmpty() ? mode.defaultValue : current;
         QStringList labels;
         QVariantList values;
         int selected = -1;
-        for (const auto &entry : mode["options"].toArray()) {
-            const auto option = entry.toObject();
-            if (option["value"].toString() == value) {
+        for (const auto &option : mode.options) {
+            if (option.value == value) {
                 selected = int(labels.size());
             }
-            labels.append(option["label"].toString());
-            values.append(option["value"].toString());
+            labels.append(option.label);
+            values.append(option.value);
         }
-        y = toggleGroup(layout, name, labels, values, selected, center, y) + bodyGap;
+        y = toggleGroup(layout, mode.name, labels, values, selected, center, y) + bodyGap;
         extras += 28;
     }
     int toggles = 0;
-    for (const auto &entry : config["toggles"].toArray()) {
-        const auto toggle = entry.toObject();
-        const auto name = toggle["name"].toString();
-        const auto stored = fieldValue(input.fields.value(name));
-        const auto on = stored.isValid() ? stored.toBool() : toggle["default"].toBool();
-        y = toggleGroup(layout, name, {toggle["label"].toString()}, {name}, on ? 0 : -1, center, y) + bodyGap;
+    for (const auto &toggle : config->toggles) {
+        const auto stored = fieldValue(input.fields.value(toggle.name));
+        const auto on = stored.isValid() ? stored.toBool() : toggle.defaultValue;
+        y = toggleGroup(layout, toggle.name, {toggle.label}, {toggle.name}, on ? 0 : -1, center, y) + bodyGap;
         // A click flips the boolean, so the one option is not a choice.
         layout.rows.last().action = QStringLiteral("toggleBool");
         ++toggles;
     }
-    const auto knobs = config["knobs"].toArray();
+    const auto &knobs = config->knobs;
     const auto numberOf = [&knobs, &input](const QString &name, double fallback) {
         for (const auto &knob : knobs) {
-            if (knob.toObject()["name"].toString() == name) {
-                return numberValue(input, name, knob.toObject()["default"].toDouble(fallback));
+            if (knob.name == name) {
+                return numberValue(input, name, knob.defaultValue);
             }
         }
         return numberValue(input, name, fallback);
     };
-    if (config["adsrPreview"].toBool()) {
+    if (config->adsrPreview) {
         auto row = bodyRow(NodeRowKind::Envelope, {}, QObject::tr("Envelope shape"),
                            QRectF(left + envelopeInset, y, inner - 2 * envelopeInset, envelopeHeight));
         row.accent = accent;
@@ -530,19 +571,18 @@ void layoutSynthModule(NodeLayout &layout, const CardBodyInput &input) {
         const auto rowWidth = count * sm::knobWidth + (count - 1) * knobColumnGap;
         auto x = center - rowWidth / 2.0;
         for (int c = 0; c < count; ++c) {
-            const auto spec = knobs[r * perRow + c].toObject();
-            const auto name = spec["name"].toString();
-            auto row = bodyRow(NodeRowKind::Knob, name, spec["label"].toString(), QRectF(x, top, sm::knobWidth, sm::knobHeight));
-            row.minimum = spec["min"].toDouble();
-            row.maximum = spec["max"].toDouble();
-            row.defaultNumber = spec["default"].toDouble();
-            row.number = numberValue(input, name, row.defaultNumber);
-            row.logScale = spec["scale"].toString() == QStringLiteral("log");
-            row.bipolar = spec["bipolar"].toBool();
-            row.step = spec["integer"].toBool() ? 1 : 0;
-            row.unit = spec["unit"].toString();
+            const auto &spec = knobs[r * perRow + c];
+            auto row = bodyRow(NodeRowKind::Knob, spec.name, spec.label, QRectF(x, top, sm::knobWidth, sm::knobHeight));
+            row.minimum = spec.min;
+            row.maximum = spec.max;
+            row.defaultNumber = spec.defaultValue;
+            row.number = numberValue(input, spec.name, row.defaultNumber);
+            row.logScale = spec.logScale;
+            row.bipolar = spec.bipolar;
+            row.step = spec.integer ? 1 : 0;
+            row.unit = spec.unit;
             row.accent = accent;
-            row.checked = input.fields.value(name).value("connected").toBool();
+            row.checked = input.fields.value(spec.name).value("connected").toBool();
             layout.rows.append(row);
             x += sm::knobWidth + knobColumnGap;
         }

@@ -1,5 +1,7 @@
+#include "../../src/run/OutputValues.h"
 #include "../../src/run/RunOutputModel.h"
 #include <QTest>
+#include <QBuffer>
 #include <QColor>
 #include <QImage>
 #include <QJsonArray>
@@ -77,15 +79,15 @@ private slots:
  }
  void pcmWireEncoding() {
   PcmBuffer buffer; buffer.reset("run");
-  QVERIFY(buffer.append("run", {{"content", "AID/fw=="}, {"content_metadata", QJsonObject{{"encoding", "pcm16le"}}}}));
+  QVERIFY(buffer.append("run", schema::WireChunk::fromJson({{"content", "AID/fw=="}, {"content_metadata", QJsonObject{{"encoding", "pcm16le"}}}})));
  }
  void pcmEmptyDone() {
   PcmBuffer buffer; buffer.reset("run");
-  QVERIFY(buffer.append("run", {{"content", ""}, {"done", true}}));
+  QVERIFY(buffer.append("run", schema::WireChunk::fromJson({{"content", ""}, {"done", true}})));
  }
  void pcmConsumedStorageDoesNotBlockLiveInput() {
   PcmBuffer buffer; buffer.reset("run", true);
-  QJsonObject block{{"content", QString::fromLatin1(QByteArray(4096, '\0').toBase64())}};
+  const auto block = schema::WireChunk::fromJson({{"content", QString::fromLatin1(QByteArray(4096, '\0').toBase64())}});
   for (int i = 0; i < 1024; ++i) {
    QVERIFY2(buffer.append("run", block), "Consumed samples must not exhaust sustained monitoring storage");
    buffer.consume(buffer.pending().size());
@@ -207,6 +209,85 @@ private slots:
    QCOMPARE(entry["tableColumns"].toList(), QVariantList{QString("value")});
    QCOMPARE(value["rows"].toArray().size(), 1100);
    QVERIFY(entry["tableNotice"].toString().contains("1000 of 1100"));
+ }
+
+ void dataframeShapesMatchWebOutputRenderer() {
+   auto ingest = [](const QJsonValue &value, const QString &outputType = {}) {
+     RunOutputModel model;
+     model.beginRun("df");
+     QJsonObject event{{"job_id", "df"}, {"type", "output_update"}, {"node_id", "node"}, {"output_name", "output"}, {"value", value}};
+     if (!outputType.isEmpty()) { event["output_type"] = outputType; }
+     model.ingest("df", event);
+     return model.entries().last().toMap();
+   };
+
+   // DataGenerator shape: untyped { rows, columns, data }.
+   const auto generator = ingest(QJsonObject{
+     {"rows", QJsonArray{QJsonObject{{"front", "What is a list?"}, {"back", "Mutable sequence"}}}},
+     {"columns", QJsonArray{QJsonObject{{"name", "front"}}, QJsonObject{{"name", "back"}}}},
+     {"data", QJsonArray{QJsonArray{"What is a list?", "Mutable sequence"}}}});
+   QCOMPARE(generator["renderer"].toString(), QString("dataframe"));
+   QCOMPARE(generator["tableColumns"].toList(), QVariantList({QString("front"), QString("back")}));
+   QCOMPARE(generator["tableRows"].toList().first().toMap()["cells"].toList(),
+            QVariantList({QString("What is a list?"), QString("Mutable sequence")}));
+
+   // data-nodes shape: untyped { rows }.
+   const auto rowsOnly = ingest(QJsonObject{
+     {"rows", QJsonArray{QJsonObject{{"region", "North"}, {"revenue", 120}}, QJsonObject{{"region", "South"}, {"revenue", QJsonValue::Null}}}}});
+   QCOMPARE(rowsOnly["renderer"].toString(), QString("dataframe"));
+   QCOMPARE(rowsOnly["tableColumns"].toList(), QVariantList({QString("region"), QString("revenue")}));
+   QCOMPARE(rowsOnly["tableRows"].toList().size(), 2);
+   QCOMPARE(rowsOnly["tableRows"].toList().at(1).toMap()["cells"].toList(),
+            QVariantList({QString("South"), QString("")}));
+
+   // Untyped { columns, data } with string column names.
+   const auto stringCols = ingest(QJsonObject{
+     {"columns", QJsonArray{"name", "score"}},
+     {"data", QJsonArray{QJsonArray{"Ada", 99}}}});
+   QCOMPARE(stringCols["renderer"].toString(), QString("dataframe"));
+   QCOMPARE(stringCols["tableColumns"].toList(), QVariantList({QString("name"), QString("score")}));
+   QCOMPARE(stringCols["tableRows"].toList().first().toMap()["cells"].toList(),
+            QVariantList({QString("Ada"), QString("99")}));
+
+   // Tagged dataframe whose `data` carries row objects.
+   const auto objectData = ingest(QJsonObject{
+     {"type", "dataframe"},
+     {"data", QJsonArray{QJsonObject{{"a", 1}, {"b", "two"}}}}});
+   QCOMPARE(objectData["renderer"].toString(), QString("dataframe"));
+   QCOMPARE(objectData["tableColumns"].toList(), QVariantList({QString("a"), QString("b")}));
+   QCOMPARE(objectData["tableRows"].toList().first().toMap()["cells"].toList(),
+            QVariantList({QString("1"), QString("two")}));
+
+   // Flat array of plain row records (including a column literally named "type").
+   const auto flatArray = ingest(QJsonArray{
+     QJsonObject{{"name", "Apple"}, {"type", "fruit"}},
+     QJsonValue::Null,
+     QJsonObject{{"name", "Carrot"}, {"type", "vegetable"}}});
+   QCOMPARE(flatArray["renderer"].toString(), QString("dataframe"));
+   QCOMPARE(flatArray["tableColumns"].toList(), QVariantList({QString("name"), QString("type")}));
+   QCOMPARE(flatArray["tableRows"].toList().size(), 3);
+
+   // Array of records with nested values stays sequence (matches hasNestedRecordValues).
+   const auto nestedArray = ingest(QJsonArray{
+     QJsonObject{{"front", "Q1"}, {"review_after_days", QJsonArray{0, 2, 5}}}});
+   QCOMPARE(nestedArray["renderer"].toString(), QString("sequence"));
+
+   // Declared output_type "dataframe" recognizes empty dataframes.
+   const auto emptyDeclared = ingest(QJsonObject{{"rows", QJsonArray{}}}, QStringLiteral("dataframe"));
+   QCOMPARE(emptyDeclared["renderer"].toString(), QString("dataframe"));
+   QCOMPARE(emptyDeclared["tableRows"].toList().size(), 0);
+
+   // Nested untyped dataframe inside an object renders its child as dataframe.
+   const auto nested = ingest(QJsonObject{{"summary", "ok"}, {"table", QJsonObject{
+     {"rows", QJsonArray{QJsonObject{{"k", "v"}}}}}}});
+   QCOMPARE(nested["renderer"].toString(), QString("object"));
+   QVariantMap tableField;
+   for (const auto &item : nested["fields"].toList()) {
+     const auto field = item.toMap();
+     if (field["name"].toString() == "table") { tableField = field["output"].toMap(); }
+   }
+   QCOMPARE(tableField["renderer"].toString(), QString("dataframe"));
+   QCOMPARE(tableField["tableColumns"].toList(), QVariantList({QString("k")}));
  }
 
  void richDispatchPreservesUnknown() {
@@ -363,6 +444,155 @@ private slots:
   entry = send(QJsonArray{QJsonObject{{"type", "chunk"}, {"content_type", "text"}, {"content", "Hello"}}, QJsonObject{{"type", "chunk"}, {"content_type", "tool_call"}, {"content", "search"}}});
   QCOMPARE(entry["renderer"].toString(), QString("sequence"));
   QCOMPARE(entry["children"].toList()[0].toMap()["text"].toString(), QString("Hello"));
+ }
+ void missingDataTypesRenderers() {
+  RunOutputModel model; model.beginRun("types");
+  auto send = [&](QJsonValue value) {
+   model.ingest("types", {{"type", "output_update"}, {"job_id", "types"}, {"node_id", "node"}, {"disposition", "replace"}, {"value", value}});
+   return model.entries().last().toMap();
+  };
+
+  // model_3d: valid ref, asset with model/* MIME, and empty ref JSON fallback.
+  const auto model3d = send(QJsonObject{{"type", "model_3d"}, {"uri", "https://example.com/meshes/robot.glb"}});
+  QCOMPARE(model3d["renderer"].toString(), QString("model_3d"));
+  QCOMPARE(model3d["model3d"].value<OutputModel3D>().filename, QString("robot.glb"));
+  QCOMPARE(model3d["model3d"].value<OutputModel3D>().format, QString("glb"));
+  const auto modelAsset = send(QJsonObject{{"type", "asset"}, {"mime_type", "model/gltf-binary"}, {"asset_id", "abc123def456"}});
+  QCOMPARE(modelAsset["renderer"].toString(), QString("model_3d"));
+  const auto emptyModel = send(QJsonObject{{"type", "model_3d"}});
+  QCOMPARE(emptyModel["renderer"].toString(), QString("json"));
+
+  // document: inline text, UTF-8 byte array, Uint8Array object, PDF bytes, HTTP link, empty fallback.
+  const auto docText = send(QJsonObject{{"type", "document"}, {"name", "notes.md"}, {"text", "# Hello\nBody"}});
+  QCOMPARE(docText["renderer"].toString(), QString("document"));
+  QCOMPARE(docText["document"].value<OutputDocument>().title, QString("notes.md"));
+  QCOMPARE(docText["document"].value<OutputDocument>().hasInlineText, true);
+  QCOMPARE(docText["document"].value<OutputDocument>().inlineText, QString("# Hello\nBody"));
+
+  const auto docBytes = send(QJsonObject{{"type", "document"}, {"data", QJsonArray{72, 105, 33}}});
+  QCOMPARE(docBytes["renderer"].toString(), QString("document"));
+  QCOMPARE(docBytes["document"].value<OutputDocument>().inlineText, QString("Hi!"));
+
+  const auto docTypedArray = send(QJsonObject{{"type", "document"}, {"data", QJsonObject{{"0", 79}, {"1", 75}}}});
+  QCOMPARE(docTypedArray["renderer"].toString(), QString("document"));
+  QCOMPARE(docTypedArray["document"].value<OutputDocument>().inlineText, QString("OK"));
+
+  const auto docPdf = send(QJsonObject{{"type", "document"}, {"name", "spec.pdf"}, {"data", QJsonArray{37, 80, 68, 70, 45, 49, 46, 52}}});
+  QCOMPARE(docPdf["renderer"].toString(), QString("document"));
+  QCOMPARE(docPdf["document"].value<OutputDocument>().isPdf, true);
+  QCOMPARE(docPdf["document"].value<OutputDocument>().hasInlineText, false);
+
+  const auto docHttp = send(QJsonObject{{"type", "document"}, {"uri", "https://host/report.pdf"}});
+  QCOMPARE(docHttp["renderer"].toString(), QString("document"));
+  QCOMPARE(docHttp["document"].value<OutputDocument>().isPdf, true);
+  QCOMPARE(docHttp["text"].toString(), QString("[Open document](https://host/report.pdf)"));
+
+  const auto emptyDoc = send(QJsonObject{{"type", "document"}});
+  QCOMPARE(emptyDoc["renderer"].toString(), QString("json"));
+
+  // sketch: inline compositing with ntlayer: + ancestor visibility, untyped inline, and ref-only.
+  auto makePngUrl = [](QColor c) {
+    QImage img(8, 8, QImage::Format_ARGB32); img.fill(c);
+    QByteArray png; QBuffer buf(&png); buf.open(QIODevice::WriteOnly); img.save(&buf, "PNG");
+    return QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64());
+  };
+  const QJsonObject visibleLayerPayload{{"image", makePngUrl(Qt::green)},
+    {"bounds", QJsonObject{{"x", 0}, {"y", 0}, {"width", 16}, {"height", 16}}}};
+  const QString visibleNtLayer = QStringLiteral("ntlayer:") + QString::fromLatin1(
+      QJsonDocument(visibleLayerPayload).toJson(QJsonDocument::Compact).toBase64());
+  const QJsonObject sketchDoc{
+    {"canvas", QJsonObject{{"width", 16}, {"height", 16}, {"backgroundColor", "#000000"}}},
+    {"layers", QJsonArray{
+      QJsonObject{{"id", "l1"}, {"type", "raster"}, {"visible", true}, {"opacity", 1.0}, {"data", visibleNtLayer}},
+      QJsonObject{{"id", "g1"}, {"type", "group"}, {"visible", false}},
+      QJsonObject{{"id", "l2"}, {"type", "raster"}, {"visible", true}, {"parentId", "g1"}, {"data", makePngUrl(Qt::red)}}
+    }},
+    {"activeLayerId", "l1"}
+  };
+  const auto sketch = send(QJsonObject{{"type", "sketch"}, {"name", "Hero"}, {"document", sketchDoc}});
+  QCOMPARE(sketch["renderer"].toString(), QString("sketch"));
+  const auto sketchValue = sketch["sketch"].value<OutputSketch>();
+  QCOMPARE(sketchValue.width, 16);
+  QCOMPARE(sketchValue.height, 16);
+  QCOMPARE(sketchValue.layerCount, 3);
+  QCOMPARE(sketchValue.visibleLayerCount, 1);
+  const QString previewUri = sketchValue.previewUri;
+  QVERIFY(previewUri.startsWith("data:image/png;base64,"));
+  QImage composited;
+  QVERIFY(composited.loadFromData(QByteArray::fromBase64(previewUri.section(',', 1).toLatin1())));
+  QCOMPARE(composited.pixelColor(4, 4), QColor(Qt::green));
+
+  const auto untypedSketch = send(sketchDoc);
+  QCOMPARE(untypedSketch["renderer"].toString(), QString("sketch"));
+  const auto refSketch = send(QJsonObject{{"type", "sketch"}, {"sketch_id", "sk1234567890"}});
+  QCOMPARE(refSketch["renderer"].toString(), QString("sketch"));
+  QVERIFY(refSketch["sketch"].value<OutputSketch>().summary.contains("sk1234567890"));
+
+  // timeline: inline sequence with tracks/clips/markers, untyped inline, and ref-only.
+  const QJsonObject seqDoc{
+    {"name", "Launch Cut"}, {"width", 1920}, {"height", 1080}, {"fps", 30}, {"durationMs", 10000},
+    {"tracks", QJsonArray{
+      QJsonObject{{"id", "v1"}, {"name", "Video 1"}, {"kind", "video"}},
+      QJsonObject{{"id", "a1"}, {"name", "Music"}, {"kind", "audio"}}
+    }},
+    {"clips", QJsonArray{
+      QJsonObject{{"id", "c1"}, {"trackId", "v1"}, {"startMs", 0}, {"durationMs", 4000}},
+      QJsonObject{{"id", "c2"}, {"trackId", "v1"}, {"startMs", 4500}, {"durationMs", 5500}},
+      QJsonObject{{"id", "c3"}, {"trackId", "a1"}, {"startMs", 0}, {"durationMs", 10000}}
+    }},
+    {"markers", QJsonArray{QJsonObject{{"timeMs", 4000}, {"label", "Beat"}}}}
+  };
+  const auto timeline = send(QJsonObject{{"type", "timeline"}, {"sequence", seqDoc}});
+  QCOMPARE(timeline["renderer"].toString(), QString("timeline"));
+  const auto tlValue = timeline["timeline"].value<OutputTimeline>();
+  QCOMPARE(tlValue.name, QString("Launch Cut"));
+  QCOMPARE(tlValue.tracks.size(), 2);
+  QCOMPARE(tlValue.tracks[0].clips.size(), 2);
+  QVERIFY(tlValue.meta.contains("1920"));
+  QVERIFY(tlValue.stats.contains("2 tracks"));
+  QVERIFY(tlValue.stats.contains("3 clips"));
+  const auto untypedTimeline = send(seqDoc);
+  QCOMPARE(untypedTimeline["renderer"].toString(), QString("timeline"));
+  const auto refTimeline = send(QJsonObject{{"type", "timeline"}, {"timeline_id", "tl9876543210"}});
+  QCOMPARE(refTimeline["renderer"].toString(), QString("timeline"));
+  QVERIFY(refTimeline["timeline"].value<OutputTimeline>().summary.contains("tl9876543210"));
+
+  // plotly_config: carries the parsed chart and indented JSON text.
+  const auto plotly = send(QJsonObject{{"type", "plotly_config"},
+    {"config", QJsonObject{{"data", QJsonArray{QJsonObject{{"type", "bar"}, {"x", QJsonArray{"A", "B"}}, {"y", QJsonArray{10, 20}}}}},
+                           {"layout", QJsonObject{{"title", "Revenue"}}}}}});
+  QCOMPARE(plotly["renderer"].toString(), QString("plotly"));
+  const auto chart = plotly["chart"].value<OutputChart>();
+  QCOMPARE(chart.title, QString("Revenue"));
+  QCOMPARE(chart.traces.size(), size_t(1));
+  QCOMPARE(chart.traces[0].ys, (std::vector<double>{10, 20}));
+  QVERIFY(plotly["text"].toString().contains("Revenue"));
+
+  // segmentation_result: object fields with "type" stripped and nested image mask.
+  const auto seg = send(QJsonObject{{"type", "segmentation_result"},
+    {"label", "cat"}, {"score", 0.95}, {"mask", QJsonObject{{"type", "image"}, {"uri", makePngUrl(Qt::blue)}}}});
+  QCOMPARE(seg["renderer"].toString(), QString("object"));
+  const auto segFields = seg["fields"].toList();
+  QCOMPARE(segFields.size(), 3);
+  for (const auto &f : segFields) { QVERIFY(f.toMap()["name"].toString() != "type"); }
+
+  // classification_result: single text and array table.
+  const auto clsSingle = send(QJsonObject{{"type", "classification_result"}, {"label", "dog"}, {"score", 0.9125}});
+  QCOMPARE(clsSingle["renderer"].toString(), QString("text"));
+  QCOMPARE(clsSingle["text"].toString(), QString("dog: 0.9125"));
+  const auto clsList = send(QJsonArray{
+    QJsonObject{{"type", "classification_result"}, {"label", "dog"}, {"score", 0.91}},
+    QJsonObject{{"type", "classification_result"}, {"label", "cat"}, {"score", 0.09}}
+  });
+  QCOMPARE(clsList["renderer"].toString(), QString("dataframe"));
+  QCOMPARE(clsList["tableColumns"].toList(), QVariantList({"label", "score"}));
+  QCOMPARE(clsList["tableRows"].toList().size(), 2);
+
+  // raw svg: rasterizes to PNG image and strips script/event handlers.
+  const auto rawSvg = send(QJsonObject{{"type", "svg"},
+    {"data", "<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'><script>alert(1)</script><rect width='32' height='32' fill='#ff0000' onclick='evil()'/></svg>"}});
+  QCOMPARE(rawSvg["items"].toList().size(), 1);
+  QCOMPARE(rawSvg["items"].toList()[0].toMap()["kind"].toString(), QString("image"));
  }
  void textChunksRenderContent() {
   RunOutputModel model; model.beginRun("chunks");

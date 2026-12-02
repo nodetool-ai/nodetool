@@ -134,5 +134,6 @@ inline constexpr double focusBadgeOffset = 20;
 
 QFont canvasFont(const CanvasTheme &theme, int pixels, QFont::Weight weight);
 struct NodeLayout;
-QRectF reportErrorRect(const QJsonObject &runtime, const NodeLayout &layout);
+namespace node_editor { struct NodeRuntimeState; }
+QRectF reportErrorRect(const node_editor::NodeRuntimeState &runtime, const NodeLayout &layout);
 } // namespace nodetool

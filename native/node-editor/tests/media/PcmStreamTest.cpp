@@ -53,6 +53,10 @@ static QJsonObject samples(int frames, bool done = false, int rate = 24000, int 
  for (int i = 0; i < frames * channels; ++i) { qToLittleEndian<qint16>(static_cast<qint16>((i % 100) * 100), data.data() + i * 2); }
  return {{"content", QString::fromLatin1(data.toBase64())}, {"done", done}, {"content_metadata", QJsonObject{{"encoding", "pcm16le"}, {"sample_rate", rate}, {"channels", channels}}}};
 }
+static schema::WireChunk wireChunk(const QJsonObject &obj) { return schema::WireChunk::fromJson(obj); }
+static schema::WireChunk sampleChunk(int frames, bool done = false, int rate = 24000, int channels = 1) {
+ return wireChunk(samples(frames, done, rate, channels));
+}
 
 class PcmStreamTest : public QObject {
  Q_OBJECT
@@ -109,9 +113,9 @@ private slots:
  void elevenLabsPcmAliasAndCompressedRejection() {
   PcmBuffer buffer; buffer.reset("provider");
   auto chunk = samples(8, true, 44100); auto metadata = chunk["content_metadata"].toObject(); metadata["encoding"] = "pcm"; metadata["format"] = "pcm_44100"; chunk["content_metadata"] = metadata;
-  QVERIFY(buffer.append("provider", chunk)); QCOMPARE(buffer.sampleRate, 44100); QCOMPARE(buffer.pending().size(), 8 * 4);
+  QVERIFY(buffer.append("provider", wireChunk(chunk))); QCOMPARE(buffer.sampleRate, 44100); QCOMPARE(buffer.pending().size(), 8 * 4);
   PcmQueue queue; PcmStream player(nullptr, &queue); player.reset("compressed");
-  QVERIFY(!player.append("compressed", {{"content", "SUQzBAAAAA=="}, {"content_metadata", QJsonObject{{"encoding", "mp3"}, {"format", "mp3_44100_128"}, {"sample_rate", 44100}, {"channels", 1}}}}));
+  QVERIFY(!player.append("compressed", wireChunk({{"content", "SUQzBAAAAA=="}, {"content_metadata", QJsonObject{{"encoding", "mp3"}, {"format", "mp3_44100_128"}, {"sample_rate", 44100}, {"channels", 1}}}})));
   QCOMPARE(player.state(), "Unsupported PCM encoding"); QVERIFY(!player.playing());
  }
  void cancellationClearsScopedPcmAndRejectsLateFrames() {
@@ -135,7 +139,7 @@ private slots:
   for (const auto capacity : {qsizetype(0), qsizetype(13)}) {
    PcmQueue queue; PcmStream player(nullptr, &queue); player.reset("replay"); auto record = attach(player);
    record->capacity = capacity; record->trackBuffered = true; record->drain = false;
-   QVERIFY(player.append("replay", samples(1024, true))); player.start();
+   QVERIFY(player.append("replay", sampleChunk(1024, true))); player.start();
    const auto accepted = record->bytes; QCOMPARE(accepted.size(), capacity);
    player.stop(); QCOMPARE(player.queuedFrames(), 1024 - capacity / 4);
    record->bytes.clear(); record->capacity = 1000000; player.start();
@@ -151,7 +155,7 @@ private slots:
  void highRateReplayFillsTenMillisecondConsumption() {
   PcmQueue queue; PcmStream player(nullptr, &queue); player.reset("fast"); auto record = attach(player, 192000);
   record->trackBuffered = true; record->capacity = 19200 * 4;
-  QVERIFY(player.append("fast", samples(192000, true, 192000))); player.start();
+  QVERIFY(player.append("fast", sampleChunk(192000, true, 192000))); player.start();
   const qsizetype tenMs = 1920 * 4;
   QVERIFY2(record->buffered >= tenMs, "One pump must supply at least a 10ms consumption interval at 192kHz");
   for (int i = 0; i < 10; ++i) {
@@ -175,15 +179,15 @@ private slots:
  }
  void explicitLiveResumeDiscardsStalePending() {
   PcmQueue queue; PcmStream player(nullptr, &queue); player.reset("live", true); auto record = attach(player);
-  QVERIFY(player.append("live", samples(1024))); player.autoplay(); QVERIFY(!record->bytes.isEmpty());
-  player.stop(); record->bytes.clear(); QVERIFY(player.append("live", samples(2400)));
+  QVERIFY(player.append("live", sampleChunk(1024))); player.autoplay(); QVERIFY(!record->bytes.isEmpty());
+  player.stop(); record->bytes.clear(); QVERIFY(player.append("live", sampleChunk(2400)));
   player.start(); QVERIFY(record->bytes.isEmpty()); QCOMPARE(player.queuedFrames(), 0);
-  QVERIFY(player.append("live", samples(1024))); QVERIFY(!record->bytes.isEmpty());
+  QVERIFY(player.append("live", sampleChunk(1024))); QVERIFY(!record->bytes.isEmpty());
  }
  void converterCarriesInterpolationAcrossBlocks() {
   PcmQueue queue; PcmStream player(nullptr, &queue); player.reset("run"); auto record = attach(player, 48000, 2, QAudioFormat::Int16); record->drain = false;
-  QVERIFY(player.append("run", samples(1024))); player.autoplay(); QVERIFY(!record->bytes.isEmpty());
-  QVERIFY(player.append("run", samples(1024, true))); for (int i = 0; i < 4; ++i) { player.pump(); }
+  QVERIFY(player.append("run", sampleChunk(1024))); player.autoplay(); QVERIFY(!record->bytes.isEmpty());
+  QVERIFY(player.append("run", sampleChunk(1024, true))); for (int i = 0; i < 4; ++i) { player.pump(); }
   QCOMPARE(record->bytes.size(), 2048 * 2 * 2 * 2);
   QCOMPARE(qFromLittleEndian<qint16>(record->bytes.constData() + 2046 * 4), qint16(2300));
   QCOMPARE(qFromLittleEndian<qint16>(record->bytes.constData() + 2047 * 4), qint16(1150));
@@ -193,9 +197,9 @@ private slots:
   PcmQueue queue; PcmStream player(nullptr, &queue); player.reset("live", true);
   auto record = attach(player, 48000, 2, QAudioFormat::Int16);
   record->trackBuffered = true; record->capacity = 48000 * 2 * 2 / 10; record->writeLimit = 101;
-  QVERIFY(player.append("live", samples(2400))); player.autoplay();
+  QVERIFY(player.append("live", sampleChunk(2400))); player.autoplay();
   for (int i = 0; i < 200; ++i) {
-   QVERIFY(player.append("live", samples(512)));
+   QVERIFY(player.append("live", sampleChunk(512)));
    player.pump(); QVERIFY(player.queuedFrames() <= 2400);
    QVERIFY(record->buffered <= record->capacity);
    // Simulate playback accepting only whole output frames from hardware.
@@ -204,16 +208,16 @@ private slots:
   QVERIFY(player.droppedFrames() > 0); QVERIFY(record->largestWrite <= record->capacity);
  }
  void invalidInputIsAtomic() {
-  PcmBuffer buffer; buffer.reset("run"); QVERIFY(buffer.append("run", samples(8)));
+  PcmBuffer buffer; buffer.reset("run"); QVERIFY(buffer.append("run", sampleChunk(8)));
   const auto before = QByteArray(buffer.pending().data(), buffer.pending().size());
   QByteArray nan(4, Qt::Uninitialized); qToLittleEndian<quint32>(0x7fc00000U, nan.data());
-  QVERIFY(!buffer.append("run", {{"content", QString::fromLatin1(nan.toBase64())}, {"content_metadata", QJsonObject{{"encoding", "f32le"}}}}));
+  QVERIFY(!buffer.append("run", wireChunk({{"content", QString::fromLatin1(nan.toBase64())}, {"content_metadata", QJsonObject{{"encoding", "f32le"}}}})));
   QCOMPARE(QByteArray(buffer.pending().data(), buffer.pending().size()), before);
-  QVERIFY(!buffer.append("run", samples(8, false, 48000)));
+  QVERIFY(!buffer.append("run", sampleChunk(8, false, 48000)));
   QCOMPARE(buffer.sampleRate, 24000); QCOMPARE(QByteArray(buffer.pending().data(), buffer.pending().size()), before);
-  QVERIFY(!buffer.append("run", {{"content", "AAAAAA=="}, {"content_metadata", QJsonObject{{"sample_rate", "invalid"}}}}));
+  QVERIFY(!buffer.append("run", wireChunk({{"content", "AAAAAA=="}, {"content_metadata", QJsonObject{{"sample_rate", "invalid"}}}})));
   QCOMPARE(QByteArray(buffer.pending().data(), buffer.pending().size()), before);
-  QVERIFY(!buffer.append("run", {{"content", QString(PcmBuffer::MaxBytes * 4 / 3 + 8, QLatin1Char('A'))}}));
+  QVERIFY(!buffer.append("run", wireChunk({{"content", QString(PcmBuffer::MaxBytes * 4 / 3 + 8, QLatin1Char('A'))}})));
   QCOMPARE(QByteArray(buffer.pending().data(), buffer.pending().size()), before);
  }
  void replacementPreservesStopAndClearsReplay() {
@@ -233,27 +237,27 @@ private slots:
  }
  void underrunReprimesWithoutReleasingSlot() {
   PcmQueue queue; PcmStream player(nullptr, &queue); player.reset("live", true); auto record = attach(player);
-  QVERIFY(player.append("live", samples(1024))); player.autoplay(); player.pump();
+  QVERIFY(player.append("live", sampleChunk(1024))); player.autoplay(); player.pump();
   QVERIFY(queue.active(&player)); QCOMPARE(player.state(), "Waiting for audio");
-  QVERIFY(player.append("live", samples(100))); QCOMPARE(player.state(), "Buffering audio"); QVERIFY(queue.active(&player));
-  QVERIFY(player.append("live", samples(1024))); QVERIFY(record->bytes.size() > 1024 * 4);
+  QVERIFY(player.append("live", sampleChunk(100))); QCOMPARE(player.state(), "Buffering audio"); QVERIFY(queue.active(&player));
+  QVERIFY(player.append("live", sampleChunk(1024))); QVERIFY(record->bytes.size() > 1024 * 4);
  }
  void liveRingRemainsBounded() {
   PcmBuffer buffer; buffer.reset("live", true);
   for (int i = 0; i < 2048; ++i) {
-   QVERIFY(buffer.append("live", samples(1024)));
+   QVERIFY(buffer.append("live", sampleChunk(1024)));
    QVERIFY(buffer.queuedFrames() <= 2400);
   }
   QVERIFY(buffer.droppedFrames() > 0);
-  buffer.consume(buffer.pending().size()); QVERIFY(buffer.append("live", samples(1024)));
+  buffer.consume(buffer.pending().size()); QVERIFY(buffer.append("live", sampleChunk(1024)));
  }
  void converterAndPartialWrites() {
   PcmQueue queue; PcmStream player(nullptr, &queue); player.reset("run");
   auto record = attach(player, 48000, 2, QAudioFormat::Int16); record->writeLimit = 7; record->drain = false;
   player.start(); QCOMPARE(record->starts, 0);
-  QVERIFY(player.append("run", samples(3, false)));
+  QVERIFY(player.append("run", sampleChunk(3, false)));
   QCOMPARE(record->starts, 0);
-  QVERIFY(player.append("run", samples(3, true)));
+  QVERIFY(player.append("run", sampleChunk(3, true)));
   for (int i = 0; i < 30; ++i) { player.pump(); }
   QCOMPARE(record->configured.sampleRate(), 48000); QCOMPARE(record->configured.channelCount(), 2);
   QCOMPARE(record->bytes.size(), 6 * 2 * 2 * 2);
@@ -264,7 +268,7 @@ private slots:
   PcmQueue queue; PcmStream first(nullptr, &queue), second(nullptr, &queue);
   first.reset("a"); second.reset("b"); auto a = attach(first), b = attach(second);
   a->drain = false; b->drain = false;
-  QVERIFY(first.append("a", samples(1024))); QVERIFY(second.append("b", samples(1024)));
+  QVERIFY(first.append("a", sampleChunk(1024))); QVERIFY(second.append("b", sampleChunk(1024)));
   first.autoplay(); second.autoplay(); QVERIFY(first.playing()); QVERIFY(second.queued()); QCOMPARE(second.queuePosition(), 1);
   QCOMPARE(a->starts, 1); QCOMPARE(b->starts, 0);
   first.restart(); QCOMPARE(b->starts, 1); QVERIFY(!first.playing());
@@ -276,7 +280,7 @@ private slots:
  void completionPromotesAndResetCancelsDelayedRestart() {
   PcmQueue queue; PcmStream first(nullptr, &queue), second(nullptr, &queue);
   first.reset("a"); second.reset("b"); auto a = attach(first), b = attach(second); a->drain = false; b->drain = false;
-  QVERIFY(first.append("a", samples(1024, true))); QVERIFY(second.append("b", samples(1024)));
+  QVERIFY(first.append("a", sampleChunk(1024, true))); QVERIFY(second.append("b", sampleChunk(1024)));
   first.autoplay(); second.autoplay(); QCOMPARE(b->starts, 0);
   for (int i = 0; i < 4; ++i) { first.pump(); } QCOMPARE(b->starts, 0);
   a->drain = true; first.pump(); QCOMPARE(b->starts, 1);
@@ -299,8 +303,8 @@ private slots:
  }
  void actualPcm16leAndTerminator() {
   PcmBuffer buffer; buffer.reset("run");
-  QVERIFY(buffer.append("run", {{"content", "AID/fw=="}, {"content_metadata", QJsonObject{{"encoding", "pcm16le"}}}}));
-  QVERIFY(buffer.append("run", {{"content", ""}, {"done", true}}));
+  QVERIFY(buffer.append("run", wireChunk({{"content", "AID/fw=="}, {"content_metadata", QJsonObject{{"encoding", "pcm16le"}}}})));
+  QVERIFY(buffer.append("run", wireChunk({{"content", ""}, {"done", true}})));
  }
  void outputStreamsHaveDistinctControllers() {
   RunOutputModel model; model.beginRun("run");
@@ -327,33 +331,33 @@ private slots:
  void boundary() {
   PcmBuffer b; b.reset("run");
   QJsonObject chunk{{"content", "AID/fw=="}};
-  QVERIFY(b.append("run", chunk));
+  QVERIFY(b.append("run", wireChunk(chunk)));
   QCOMPARE(b.sampleRate, 22000); QCOMPARE(b.channels, 1);
   auto bytes = b.pending(); float first = 0; memcpy(&first, bytes.data(), 4); QCOMPARE(first, -1.0f);
   QBuffer sink; sink.open(QIODevice::WriteOnly);
   QCOMPARE(b.drain(sink, 0), 0); QCOMPARE(b.pending().size(), 8);
   QCOMPARE(b.drain(sink, 4), 4); QCOMPARE(b.pending().size(), 4);
   QCOMPARE(sink.data().size(), 4);
-  QVERIFY(!b.append("old", chunk));
-  QVERIFY(!b.append("run", {{"content", "AA=="}}));
-  QVERIFY(!b.append("run", {{"content", "!!!"}}));
-  b.reset("next"); QVERIFY(b.pending().isEmpty()); QVERIFY(!b.append("run", chunk));
+  QVERIFY(!b.append("old", wireChunk(chunk)));
+  QVERIFY(!b.append("run", wireChunk({{"content", "AA=="}})));
+  QVERIFY(!b.append("run", wireChunk({{"content", "!!!"}})));
+  b.reset("next"); QVERIFY(b.pending().isEmpty()); QVERIFY(!b.append("run", wireChunk(chunk)));
   chunk["content_metadata"] = QJsonObject{{"sample_rate", 48000}, {"channels", 2}};
-  QVERIFY(b.append("next", chunk)); QCOMPARE(b.sampleRate, 48000); QCOMPARE(b.channels, 2);
-  QVERIFY(!b.append("next", {{"content", "AAA="}}));
-  b.reset("float"); QVERIFY(b.append("float", {{"content", "AACAPw=="}, {"content_metadata", QJsonObject{{"encoding", "f32le"}}}}));
+  QVERIFY(b.append("next", wireChunk(chunk))); QCOMPARE(b.sampleRate, 48000); QCOMPARE(b.channels, 2);
+  QVERIFY(!b.append("next", wireChunk({{"content", "AAA="}})));
+  b.reset("float"); QVERIFY(b.append("float", wireChunk({{"content", "AACAPw=="}, {"content_metadata", QJsonObject{{"encoding", "f32le"}}}})));
   memcpy(&first, b.pending().data(), 4); QCOMPARE(first, 1.0f);
-  QVERIFY(!b.append("float", {{"content", "AAAA"}, {"content_metadata", QJsonObject{{"encoding", "f32le"}}}}));
+  QVERIFY(!b.append("float", wireChunk({{"content", "AAAA"}, {"content_metadata", QJsonObject{{"encoding", "f32le"}}}})));
   b.reset("rates");
-  QVERIFY(!b.append("rates", {{"content", "AAAAAA=="}, {"content_metadata", QJsonObject{{"sample_rate", 0}}}}));
-  QVERIFY(!b.append("rates", {{"content", "AAAAAA=="}, {"content_metadata", QJsonObject{{"channels", 1.5}}}}));
+  QVERIFY(!b.append("rates", wireChunk({{"content", "AAAAAA=="}, {"content_metadata", QJsonObject{{"sample_rate", 0}}}})));
+  QVERIFY(!b.append("rates", wireChunk({{"content", "AAAAAA=="}, {"content_metadata", QJsonObject{{"channels", 1.5}}}})));
   b.reset("fill");
-  QJsonObject full{{"content", QString::fromLatin1(QByteArray(PcmBuffer::MaxBytes / 2, '\0').toBase64())}};
+  const auto full = wireChunk({{"content", QString::fromLatin1(QByteArray(PcmBuffer::MaxBytes / 2, '\0').toBase64())}});
   QVERIFY(b.append("fill", full)); QCOMPARE(b.pending().size(), PcmBuffer::MaxBytes);
-  QVERIFY(!b.append("fill", {{"content", "AAAAAA=="}})); QCOMPARE(b.pending().size(), PcmBuffer::MaxBytes);
+  QVERIFY(!b.append("fill", wireChunk({{"content", "AAAAAA=="}}))); QCOMPARE(b.pending().size(), PcmBuffer::MaxBytes);
   b.consume(PcmBuffer::MaxBytes); QVERIFY(b.pending().isEmpty()); b.rewind(); QCOMPARE(b.pending().size(), PcmBuffer::MaxBytes);
   b.reset("bound"); chunk = {{"content", QString::fromLatin1(QByteArray(PcmBuffer::MaxBytes, '\0').toBase64())}};
-  QVERIFY(!b.append("bound", chunk)); QVERIFY(b.pending().isEmpty()); QVERIFY(!b.notice.isEmpty());
+  QVERIFY(!b.append("bound", wireChunk(chunk))); QVERIFY(b.pending().isEmpty()); QVERIFY(!b.notice.isEmpty());
  }
 };
 QTEST_GUILESS_MAIN(PcmStreamTest)

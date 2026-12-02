@@ -1,6 +1,6 @@
 #pragma once
 #include <QObject>
-#include <QJsonObject>
+#include <QJsonObject> // json-boundary: dynamic wire run event ingest
 #include <QVariantList>
 #include <QSet>
 #include <QHash>
@@ -30,7 +30,7 @@ public:
   QAbstractItemModel *richEntries() { return &m_richEntries; }
 public slots:
   void beginRun(QString jobId);
-  void ingest(QString jobId, QJsonObject event);
+  void ingest(QString jobId, QJsonObject event); // json-boundary: dynamic wire run event ingest
   void selectRun(QString jobId);
   void clear();
   void reset();

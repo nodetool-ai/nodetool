@@ -1,7 +1,8 @@
 #pragma once
+#include "model/generated/NodeEditorSchema.h"
 #include <QHash>
-#include <QJsonObject>
-#include <QJsonArray>
+#include <QJsonArray> // json-boundary: legacy JSON facade and download command
+#include <QJsonObject> // json-boundary: tRPC/WS transport and dynamic node property values
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QPointer>
@@ -26,7 +27,8 @@ public:
  Q_INVOKABLE QObject* catalogFor(const QString& modelType, const QStringList& allowedProviders, const QStringList& tasks, const QString& nodeType = {});
  // Opens provider settings on the server's web app, as PackSetup does.
  Q_INVOKABLE void openProviderSettings(const QString& provider);
- void fillWorkflowDefaults(WorkflowDocument* document, const QJsonArray& metadata);
+ void fillWorkflowDefaultsTyped(WorkflowDocument* document, const QHash<QString, schema::NodeMetadata>& metadata);
+ void fillWorkflowDefaults(WorkflowDocument* document, const QJsonArray& metadata); // json-boundary: legacy JSON facade
  QVariantMap downloads() const { return m_downloads; }
 signals:
  void changed();
@@ -35,22 +37,22 @@ private:
  void cancel();
  void applyWorkflowDefaults();
  QPointer<WorkflowDocument> m_document;
- QJsonArray m_metadata;
+ QHash<QString, schema::NodeMetadata> m_metadata;
  QHash<QString, nt::modelpicker::Catalog*> m_defaultCatalogs;
  quint64 m_documentEpoch = 0;
  QMetaObject::Connection m_documentConnection, m_documentChangedConnection;
- QHash<QString, QJsonObject> m_documentBaseline;
+ QHash<QString, QJsonObject> m_documentBaseline; // json-boundary: dynamic node data map snapshot
  QHash<QString, QSet<QString>> m_touchedProperties;
  bool m_documentReplaced = true;
  QStringList m_rankedKeys, m_recommendedKeys;
  bool m_recommendationsRequested = false, m_recommendationsLoaded = false;
- void query(const QString& procedure, const QJsonObject& input, nt::modelpicker::Catalog::Completion done);
- void mutate(const QString& procedure, const QJsonValue& input, nt::modelpicker::Catalog::Completion done);
+ void query(const QString& procedure, const QJsonObject& input, nt::modelpicker::Catalog::Completion done); // json-boundary: tRPC HTTP transport
+ void mutate(const QString& procedure, const QJsonValue& input, nt::modelpicker::Catalog::Completion done); // json-boundary: tRPC HTTP transport
  void finish(QNetworkReply* reply, quint64 epoch, nt::modelpicker::Catalog::Completion done);
  QNetworkRequest request(const QUrl& url) const;
  void startDownload(const QString& rowKey, const QVariantList& targets, const QString& modelType);
  void cancelDownload(const QString& id);
- void sendDownloadCommand(const QJsonObject& command);
+ void sendDownloadCommand(const QJsonObject& command); // json-boundary: /ws/download WebSocket frame
  void receiveDownloadFrame(const QString& text);
  void updateDownload(const QString& id, const QVariantMap& update);
  void publishDownloads();

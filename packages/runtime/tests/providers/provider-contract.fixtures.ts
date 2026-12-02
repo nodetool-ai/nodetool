@@ -60,7 +60,8 @@ export const MEDIA_ONLY_EXEMPTIONS: Record<string, string> = {
   rodin: "3D asset generation provider; generateMessage(s) always throws.",
   cohere: "Embeddings/rerank provider; generateMessage(s) always throws.",
   voyage: "Embeddings provider; generateMessage(s) always throws.",
-  jina: "Embeddings/rerank provider; generateMessage(s) always throws."
+  jina: "Embeddings/rerank provider; generateMessage(s) always throws.",
+  assetfeed: "Embeddings provider; generateMessage(s) always throws."
 };
 
 /**

@@ -281,11 +281,20 @@ private slots:
     QTRY_COMPARE(preview->property("viewFraction").toDouble(), 1.0);
     QCOMPARE(decoded.size(), 0);
     QCOMPARE(sourceChanged.size(), 0);
-    for (const auto name : {"preview-speed", "preview-zoom", "preview-fit", "preview-loop", "preview-mute", "preview-volume", "preview-download"}) {
+    auto volumeSlider = preview->findChild<QQuickItem *>("preview-volume");
+    auto volumeToggle = preview->findChild<QQuickItem *>("preview-volume-toggle");
+    QVERIFY(volumeSlider);
+    QVERIFY(volumeToggle);
+    QVERIFY(!volumeSlider->isVisible());
+    click("preview-volume-toggle");
+    QTRY_VERIFY(volumeSlider->isVisible());
+    for (const auto name : {"preview-speed", "preview-zoom", "preview-fit", "preview-loop", "preview-volume-toggle", "preview-mute", "preview-volume", "preview-download"}) {
       auto control = preview->findChild<QQuickItem *>(name);
       QVERIFY(control);
       QVERIFY(control->mapToScene(QPointF(control->width(), 0)).x() <= surface.width());
     }
+    click("preview-volume-toggle");
+    QTRY_VERIFY(!volumeSlider->isVisible());
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     const auto destination = QUrl::fromLocalFile(directory.filePath("Room tone.wav"));

@@ -56,8 +56,9 @@ public:
  // Sections and their items follow the order of computeGraphDiff in web/src/utils/graphDiff.ts:
  // items in graph order, and the keys of a changed item sorted by name, because QJsonObject
  // does not keep member order.
- static QVariantMap graphDiff(const QJsonObject &oldGraph, const QJsonObject &newGraph);
- QVariantMap selectedGraph() const { return m_selected["graph"].toObject().toVariantMap(); }
+ static QVariantMap graphDiffTyped(const schema::Graph &oldGraph, const schema::Graph &newGraph);
+ static QVariantMap graphDiff(const QJsonObject &oldGraph, const QJsonObject &newGraph); // json-boundary: legacy JSON overload
+ QVariantMap selectedGraph() const { return m_selected.valid ? m_selected.graph : QVariantMap{}; }
  QVariantMap comparison() const;
  Q_INVOKABLE void compareWith(int index) { m_compareIndex = index; emit changed(); }
  // Clears the inspected version and its comparison target, as the web's Clear button does.
@@ -87,7 +88,7 @@ private:
     // Loads a panel's data again after a mutation, unless another panel was opened since.
     void reloadIfShowing(const QString &kind);
     void selectVersionId(const QString &id);
- void request(const QString &procedure, QJsonObject input, bool mutation, std::function<void(QJsonObject)> done);
+ void request(const QString &procedure, QJsonObject input, bool mutation, std::function<void(QJsonObject)> done); // json-boundary: tRPC HTTP wire boundary
  void reset();
  WorkflowSession *m_session;
  WorkflowDocument *m_document;
@@ -98,8 +99,15 @@ private:
  mutable bool m_diffValid = false;
  mutable QVariantMap m_diff;
  int m_selectedIndex = -1, m_compareIndex = -1;
+ struct SelectedVersion {
+     QString id;
+     int version = 0;
+     schema::Graph typedGraph;
+     QVariantMap graph;
+     bool valid = false;
+ };
  QVariantList m_rows;
- QJsonObject m_selected;
+ SelectedVersion m_selected;
  quint64 m_epoch = 0;
  bool m_busy = false;
  QString m_pendingLoad;

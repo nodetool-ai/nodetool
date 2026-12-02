@@ -20,6 +20,7 @@
 #include "interfaces/Viewport.h"
 #include "interfaces/FirstWorkflowGuide.h"
 #include "interfaces/ChatWindow.h"
+#include "run/OutputValues.h"
 #include "server/WorkflowBrowser.h"
 #include "library/LibraryBrowser.h"
 #include "server/ProjectFolder.h"
@@ -270,6 +271,55 @@ struct ProjectFolderForeign {
     QML_FOREIGN(nodetool::node_editor::ProjectFolder)
     QML_NAMED_ELEMENT(ProjectFolder)
     QML_UNCREATABLE("A ProjectFolder comes from its owner.")
+};
+
+// The rich run output values that the output components take.
+struct OutputLocatorForeign {
+    Q_GADGET
+    QML_FOREIGN(nodetool::node_editor::OutputLocator)
+    QML_VALUE_TYPE(outputLocator)
+};
+
+struct OutputModel3DForeign {
+    Q_GADGET
+    QML_FOREIGN(nodetool::node_editor::OutputModel3D)
+    QML_VALUE_TYPE(outputModel3D)
+};
+
+struct OutputDocumentForeign {
+    Q_GADGET
+    QML_FOREIGN(nodetool::node_editor::OutputDocument)
+    QML_VALUE_TYPE(outputDocument)
+};
+
+struct OutputSketchForeign {
+    Q_GADGET
+    QML_FOREIGN(nodetool::node_editor::OutputSketch)
+    QML_VALUE_TYPE(outputSketch)
+};
+
+struct OutputTimelineClipForeign {
+    Q_GADGET
+    QML_FOREIGN(nodetool::node_editor::OutputTimelineClip)
+    QML_VALUE_TYPE(outputTimelineClip)
+};
+
+struct OutputTimelineTrackForeign {
+    Q_GADGET
+    QML_FOREIGN(nodetool::node_editor::OutputTimelineTrack)
+    QML_VALUE_TYPE(outputTimelineTrack)
+};
+
+struct OutputTimelineForeign {
+    Q_GADGET
+    QML_FOREIGN(nodetool::node_editor::OutputTimeline)
+    QML_VALUE_TYPE(outputTimeline)
+};
+
+struct OutputChartForeign {
+    Q_GADGET
+    QML_FOREIGN(nodetool::node_editor::OutputChart)
+    QML_VALUE_TYPE(outputChart)
 };
 
 }  // namespace nodetool::node_editor::qml

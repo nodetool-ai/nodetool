@@ -1,5 +1,6 @@
 #pragma once
 #include "PartialRunPlanner.h"
+#include <QList>
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QVariantList>
@@ -16,29 +17,45 @@ public:
   explicit GenerationHistory(ExecutionGenerationStore *store, QObject *parent = nullptr);
   ~GenerationHistory() override;
   void configure(const QUrl &origin, const QString &token, const QString &userId);
-  void setWorkflow(const QJsonObject &snapshot);
+  void setWorkflow(const schema::WorkflowResponse &snapshot);
+  void setWorkflow(const QJsonObject &snapshot); // json-boundary: legacy workflow JSON bridge
   void selectNode(const QString &nodeId);
   Q_INVOKABLE void refresh();
   bool loading() const { return loading_; }
   QString error() const { return error_; }
   QVariantList rows() const;
   bool contains(const QString &nodeId, const QString &generationId) const;
-  QJsonObject outputs(const QString &nodeId, const QString &generationId) const;
+  QJsonObject outputs(const QString &nodeId, const QString &generationId) const; // json-boundary: dynamic node output map
   void liveChanged();
 signals:
   void changed();
 private:
+  struct PendingAsset {
+    QString id;
+    QString nodeId;
+    QString workflowId;
+    QString userId;
+    QString jobId;
+    QString contentType;
+    QString name;
+    QString createdAt;
+    QString getUrl;
+    bool offline = false;
+    bool hasJsonMetadata = false;
+    bool hasSize = false;
+    double size = 0;
+  };
   void cancel();
   void fail(const QString &message);
   void fetch(const QUrl &url, quint64 epoch, std::function<void(QByteArray)> done);
   void hydrateNext(quint64 epoch);
-  void finishAsset(const QJsonObject &asset, const QJsonObject &outputs, quint64 epoch);
+  void finishAsset(const PendingAsset &asset, const QJsonObject &outputs, quint64 epoch); // json-boundary: dynamic node output map
   ExecutionGenerationStore *store_;
   QNetworkAccessManager network_;
   QUrl origin_;
   QString token_, user_, workflow_, selectedNode_, error_;
   QSet<QString> nodeIds_;
-  QJsonArray pending_;
+  QList<PendingAsset> pending_;
   ExecutionGenerations hydrated_;
   quint64 epoch_ = 0;
   qsizetype bytes_ = 0;

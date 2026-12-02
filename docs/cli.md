@@ -1797,7 +1797,7 @@ nodetool projects migrate --yes --location /data/NodeTool
 
 Query job status and results. Reads the local database by default.
 
-**Subcommands:** `list`, `get`
+**Subcommands:** `list`, `get`. The default CLI also has `cancel <id>`, which asks the server to cancel a job. Its `list` and `get` always call the server and take no options.
 
 **Options:**
 
@@ -1914,7 +1914,7 @@ nodetool runs tail <run_id> --cursor 42 --json
 
 Manage uploaded files and workflow assets. Reads the local database by default.
 
-**Subcommands:** `list`, `get`
+**Subcommands:** `list`, `get`. The default CLI also has `upload <file>`, `download <id> <file>` (`--force` replaces an existing file) and `delete <id>`. All of them call the server, and its `list` does not exist.
 
 **Options:**
 

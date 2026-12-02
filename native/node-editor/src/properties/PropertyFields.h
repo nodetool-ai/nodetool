@@ -1,24 +1,72 @@
 #pragma once
 #include "PropertyVisibility.h"
 #include "document/ChildPorts.h"
-#include <QJsonArray>
-#include <QJsonObject>
-#include <QJsonDocument>
-#include <QJsonParseError>
+#include <QJsonArray> // json-boundary: dynamic property values and legacy metadata overloads
+#include <QJsonObject> // json-boundary: dynamic property values and legacy metadata overloads
+#include <QJsonDocument> // json-boundary: validates JSON property text payload
+#include <QJsonParseError> // json-boundary: validates JSON property text payload
 #include <QSet>
 #include <QRegularExpression>
 #include <QVariantList>
+#include <algorithm>
 #include <cmath>
 
 namespace nodetool::node_editor {
 // Shared by the inspector and document command boundary. No defaults are written.
-inline QJsonObject propertyType(const QJsonObject& p) {
+inline schema::PropertyTypeMetadata propertyType(const schema::Property& p) {
+    auto type = p.type;
+    if (type.type.isEmpty() && p.extras.value(QLatin1String("type")).isString()) {
+        type.omittedFields_.set();
+        type = type.withType(p.extras.value(QLatin1String("type")).toString());
+    }
+    const auto extra = p.json_schema_extra.has_value() && p.json_schema_extra->value.has_value()
+        ? p.json_schema_extra->value->toObject() : QJsonObject{}; // json-boundary: json_schema_extra extension bag
+    const auto overrideType = extra.value(QLatin1String("type")).toString();
+    if (overrideType == QLatin1String("json") || overrideType == QLatin1String("record_type")
+        || overrideType == QLatin1String("color") || overrideType == QLatin1String("image_size")
+        || overrideType.startsWith(QLatin1String("media_"))) {
+        type = type.withType(overrideType);
+    }
+    return type;
+}
+inline QString scalarPropertyType(const schema::Property& p) {
+    const auto t = propertyType(p);
+    if (t.type != QLatin1String("union")) { return t.type; }
+    QSet<QString> types;
+    if (t.type_args.has_value()) {
+        for (const auto& arg : *t.type_args) {
+            if (!arg.get()) { continue; }
+            const auto& name = arg.get()->type;
+            if (name != QLatin1String("none")) { types.insert(name == QLatin1String("text") ? QStringLiteral("str") : name); }
+        }
+    }
+    if (types.size() == 1) { return *types.cbegin(); }
+    if (types == QSet<QString>{QStringLiteral("int"), QStringLiteral("float")}) { return QStringLiteral("float"); }
+    return {};
+}
+inline QStringList modelAllowedProviders(const schema::Property& p) {
+    QStringList allowed;
+    const auto extra = p.json_schema_extra.has_value() && p.json_schema_extra->value.has_value()
+        ? p.json_schema_extra->value->toObject() : QJsonObject{}; // json-boundary: json_schema_extra extension bag
+    for (const auto& entry : extra.value(QLatin1String("allowed_providers")).toArray()) {
+        if (entry.isString()) { allowed.append(entry.toString()); }
+    }
+    const auto type = scalarPropertyType(p);
+    if (allowed.isEmpty() && (type == QLatin1String("language_model") || type == QLatin1String("embedding_model"))
+        && p.default_.has_value()) {
+        const auto provider = p.default_->toObject().value(QLatin1String("provider")).toString();
+        if (!provider.isEmpty() && provider != QLatin1String("empty")) { allowed.append(provider); }
+    }
+    return allowed;
+}
+
+inline QJsonObject propertyType(const QJsonObject& p) { // json-boundary: legacy metadata JSON overload
     auto type = p.value("type").isObject() ? p.value("type").toObject() : p;
     const auto overrideType = p.value("json_schema_extra").toObject().value("type").toString();
     if (overrideType == "json" || overrideType == "record_type" || overrideType == "color" || overrideType == "image_size" || overrideType.startsWith("media_")) { type.insert("type", overrideType); }
     return type;
 }
-inline bool propertyNullable(const QJsonObject& p) {
+inline bool propertyNullable(const QJsonObject& p) { // json-boundary: legacy metadata JSON overload
     const auto type = propertyType(p);
     if (type.value("optional").toBool()) { return true; }
     if (type.value("type") == "union") {
@@ -28,7 +76,7 @@ inline bool propertyNullable(const QJsonObject& p) {
     }
     return false;
 }
-inline QString scalarPropertyType(const QJsonObject& p) {
+inline QString scalarPropertyType(const QJsonObject& p) { // json-boundary: legacy metadata JSON overload
     const auto t = propertyType(p);
     if (t.value("type") != "union") { return t.value("type").toString(); }
     QSet<QString> types;
@@ -42,16 +90,16 @@ inline QString scalarPropertyType(const QJsonObject& p) {
     if (types == QSet<QString>{"int", "float"}) { return "float"; }
     return {};
 }
-inline QJsonArray propertyOptions(const QJsonObject& p) {
+inline QJsonArray propertyOptions(const QJsonObject& p) { // json-boundary: dynamic option values list
     const auto t = propertyType(p);
     const auto args = t.value("type_args").toArray();
-    for (const auto& candidate : {t.value("values"), args.isEmpty() ? QJsonValue{} : args.first().toObject().value("values"),
+    for (const auto& candidate : {t.value("values"), args.isEmpty() ? QJsonValue{} : args.first().toObject().value("values"), // json-boundary: dynamic option values list
                                  p.value("values"), p.value("enum"), t.value("enum")}) {
         if (!candidate.toArray().isEmpty()) { return candidate.toArray(); }
     }
     return {};
 }
-inline QString propertyMediaType(const QJsonObject& p) {
+inline QString propertyMediaType(const QJsonObject& p) { // json-boundary: legacy metadata JSON overload
     const auto name = scalarPropertyType(p);
     if (name == "image_list" || name == "audio_list" || name == "video_list") { return name.left(name.size() - 5); }
     if (name == "list") {
@@ -64,7 +112,7 @@ inline QString propertyMediaType(const QJsonObject& p) {
     }
     return name;
 }
-inline QString validateMediaReference(const QString& type, const QJsonValue& value) {
+inline QString validateMediaReference(const QString& type, const QJsonValue& value) { // json-boundary: dynamic property value validation
     const auto reference = value.toObject();
     if (!value.isObject() || reference.value("type") != type) { return "Choose a media reference of the declared type"; }
     for (const auto& field : {"uri", "asset_id", "temp_id"}) {
@@ -75,14 +123,14 @@ inline QString validateMediaReference(const QString& type, const QJsonValue& val
     if (type == "asset" && !reference.value("id").toString().isEmpty()) { return {}; }
     return "Choose a media asset or locator";
 }
-inline QString validateColorValue(const QJsonValue& value) {
+inline QString validateColorValue(const QJsonValue& value) { // json-boundary: dynamic property value validation
     const auto color = value.isString() ? value : value.toObject().value("value");
     if (!value.isString() && (!value.isObject() || value.toObject().value("type") != "color")) { return "Choose a color wrapper or hex string"; }
     if (color.isNull()) { return {}; }
     static const QRegularExpression hex(QStringLiteral("^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"));
     return color.isString() && hex.match(color.toString()).hasMatch() ? QString{} : QStringLiteral("Enter a hex color with optional alpha");
 }
-inline QString validateImageSizeValue(const QJsonValue& value) {
+inline QString validateImageSizeValue(const QJsonValue& value) { // json-boundary: dynamic property value validation
     if (!value.isObject()) { return "Choose image dimensions"; }
     const auto dimensions = value.toObject();
     for (const auto& axis : {"width", "height"}) {
@@ -97,7 +145,7 @@ inline bool isModelType(const QString& type) {
 }
 // Language and embedding fields also lock to a concrete default provider. Media
 // fields honor only a declared list because their defaults name a provider.
-inline QJsonArray modelAllowedProviders(const QJsonObject& p) {
+inline QJsonArray modelAllowedProviders(const QJsonObject& p) { // json-boundary: legacy metadata JSON overload
     auto allowed = p.value("json_schema_extra").toObject().value("allowed_providers").toArray();
     const auto type = scalarPropertyType(p);
     if (allowed.isEmpty() && (type == "language_model" || type == "embedding_model")) {
@@ -118,7 +166,7 @@ inline QStringList modelTasksForNodeType(const QString& nodeType) {
         {"nodetool.video.LipSync", {"lip_sync"}}};
     return tasks.value(nodeType);
 }
-inline QString propertyKind(const QJsonObject& p) {
+inline QString propertyKind(const QJsonObject& p) { // json-boundary: legacy metadata JSON overload
     const auto overrideType = p.value("json_schema_extra").toObject().value("type").toString();
     if (overrideType.startsWith("media_")) {
         return overrideType;
@@ -167,7 +215,7 @@ inline QString propertyKind(const QJsonObject& p) {
     return "unsupported";
 }
 // Bounds apply to both metadata recursion and user supplied collections.
-inline QString validateTypedValue(const QJsonObject& type, const QJsonValue& value, int depth, int& budget) {
+inline QString validateTypedValue(const QJsonObject& type, const QJsonValue& value, int depth, int& budget) { // json-boundary: dynamic property value validation
     if (depth > 24 || --budget < 0) { return "Value exceeds structured editing limits"; }
     const auto name = type.value("type").toString();
     const auto args = type.value("type_args").toArray();
@@ -181,7 +229,7 @@ inline QString validateTypedValue(const QJsonObject& type, const QJsonValue& val
     if (name == "list" || name == "dict") {
         if (name == "list" && !value.isArray()) { return "Value must be a list"; }
         if (name == "dict" && !value.isObject()) { return "Value must be a dictionary"; }
-        const auto element = args.isEmpty() ? QJsonObject{{"type", "any"}} : args.last().toObject();
+        const auto element = args.isEmpty() ? QJsonObject{{"type", "any"}} : args.last().toObject(); // json-boundary: dynamic property value validation
         if (name == "list") {
             for (const auto& entry : value.toArray()) {
                 const auto error = validateTypedValue(element, entry, depth + 1, budget);
@@ -228,11 +276,11 @@ inline QString validateTypedValue(const QJsonObject& type, const QJsonValue& val
         const auto text = object.value("data").toString();
         if (text.trimmed().isEmpty()) { return {}; }
         if (text.size() > 1000000) { return "JSON exceeds structured editing limits"; }
-        QJsonParseError error;
+        QJsonParseError error; // json-boundary: validates JSON property text payload
         // Wrapping permits JSON scalar roots as well as objects and arrays.
-        const auto parsed = QJsonDocument::fromJson(("[" + text + "]").toUtf8(), &error);
-        if (error.error != QJsonParseError::NoError || parsed.array().size() != 1) { return "Invalid JSON: " + error.errorString(); }
-        return validateTypedValue(QJsonObject{{"type", "any"}}, parsed.array().first(), depth + 1, budget);
+        const auto parsed = QJsonDocument::fromJson(("[" + text + "]").toUtf8(), &error); // json-boundary: validates JSON property text payload
+        if (error.error != QJsonParseError::NoError || parsed.array().size() != 1) { return "Invalid JSON: " + error.errorString(); } // json-boundary: validates JSON property text payload
+        return validateTypedValue(QJsonObject{{"type", "any"}}, parsed.array().first(), depth + 1, budget); // json-boundary: dynamic property value validation
     }
     if (name == "record_type") {
         const auto object = value.toObject();
@@ -246,7 +294,7 @@ inline QString validateTypedValue(const QJsonObject& type, const QJsonValue& val
             if (columnName.isEmpty() || names.contains(columnName) || !types.contains(column.value("data_type").toString())) { return "Record columns need unique names and declared data types"; }
             names.insert(columnName);
         }
-        return validateTypedValue(QJsonObject{{"type", "any"}}, value, depth + 1, budget);
+        return validateTypedValue(QJsonObject{{"type", "any"}}, value, depth + 1, budget); // json-boundary: dynamic property value validation
     }
     const auto kind = propertyKind(type);
     if (kind == "choice") {
@@ -262,7 +310,7 @@ inline QString validateTypedValue(const QJsonObject& type, const QJsonValue& val
     }
     return "This nested value requires a dedicated editor";
 }
-inline QString validatePropertyValue(const QJsonObject& p, const QJsonValue& value) {
+inline QString validatePropertyValue(const QJsonObject& p, const QJsonValue& value) { // json-boundary: dynamic property value validation
     if (value.isNull()) { return propertyNullable(p) ? QString{} : QStringLiteral("Value cannot be null"); }
     const auto kind = propertyKind(p);
     if (kind == "choice") {
@@ -291,10 +339,10 @@ inline QString validatePropertyValue(const QJsonObject& p, const QJsonValue& val
         return value.isDouble() && value.toDouble() > 0 && std::isfinite(value.toDouble()) && std::trunc(value.toDouble()) == value.toDouble() ? QString{} : QStringLiteral("Choose a positive duration in seconds");
     }
     if (kind == "media_strength") {
-        return value.isDouble() && QJsonArray{0.25, 0.5, 0.65, 0.75, 0.85, 1.0}.contains(value) ? QString{} : QStringLiteral("Choose a supported strength");
+        return value.isDouble() && QJsonArray{0.25, 0.5, 0.65, 0.75, 0.85, 1.0}.contains(value) ? QString{} : QStringLiteral("Choose a supported strength"); // json-boundary: dynamic property value validation
     }
     if (kind == "media_resolution_image" || kind == "media_resolution_video") {
-        const QJsonArray allowed = kind == "media_resolution_image" ? QJsonArray{"1K", "2K", "4K"} : QJsonArray{"720p", "1080p", "1440p", "4K"};
+        const QJsonArray allowed = kind == "media_resolution_image" ? QJsonArray{"1K", "2K", "4K"} : QJsonArray{"720p", "1080p", "1440p", "4K"}; // json-boundary: dynamic property value validation
         return allowed.contains(value) ? QString{} : QStringLiteral("Choose a supported resolution");
     }
     if (kind == "media_aspect_ratio_image" || kind == "media_aspect_ratio_video") {
@@ -332,7 +380,7 @@ inline QString validatePropertyValue(const QJsonObject& p, const QJsonValue& val
     if (kind == "media_list") {
         if (!value.isArray()) { return "Value must be a media list"; }
         int budget = 10000;
-        const QJsonObject type{{"type", "list"}, {"type_args", QJsonArray{QJsonObject{{"type", propertyMediaType(p)}}}}};
+        const QJsonObject type{{"type", "list"}, {"type_args", QJsonArray{QJsonObject{{"type", propertyMediaType(p)}}}}}; // json-boundary: dynamic property value validation
         return validateTypedValue(type, value, 0, budget);
     }
     if (kind == "model3d") {
@@ -362,7 +410,10 @@ inline QString validatePropertyValue(const QJsonObject& p, const QJsonValue& val
     if (p.value("max").isDouble() && number > p.value("max").toDouble()) { return "Value is above the maximum"; }
     return {};
 }
-inline QJsonObject propertyEditorType(const QJsonObject& p) {
+inline QString validatePropertyValue(const schema::Property& p, const QJsonValue& value) { // json-boundary: dynamic property value validation
+    return validatePropertyValue(p.toJson(), value);
+}
+inline QJsonObject propertyEditorType(const QJsonObject& p) { // json-boundary: QML dataType descriptor map
     const auto type = propertyType(p);
     if (type.value("type") == "union") {
         for (const auto& arg : type.value("type_args").toArray()) {
@@ -371,11 +422,11 @@ inline QJsonObject propertyEditorType(const QJsonObject& p) {
     }
     return type;
 }
-inline QVariantList propertyFields(const QJsonObject& rawNode, const QJsonObject& metadata, const QJsonArray& edges) {
+inline QVariantList propertyFields(const QJsonObject& rawNode, const QJsonObject& metadata, const QJsonArray& edges) { // json-boundary: QML inspector fields projection
     const auto node = withChildPorts(rawNode);
     QVariantList rows;
     QSet<QString> names;
-    const auto append = [&](QJsonObject p, const QString& storage) {
+    const auto append = [&](QJsonObject p, const QString& storage) { // json-boundary: QML inspector fields projection
         const auto name = p.value("name").toString();
         if (node.value("type") == "nodetool.workflows.subgraph.Subgraph" && name == "graph") { return; }
         if (name.isEmpty() || names.contains(name)) { return; }
@@ -398,7 +449,12 @@ inline QVariantList propertyFields(const QJsonObject& rawNode, const QJsonObject
             if (select && !option.isString()) { continue; }
             options.append(QVariantMap{{"label", option.toVariant().toString()}, {"value", option.toVariant()}});
         }
-        QVariantMap row{{"siblingModel", node.value("data").toObject().value("model").toVariant()}, {"nodeType", node.value("type").toString()}, {"name", name}, {"label", p.value("title").toString(name)}, {"description", p.value("description").toString()},
+        const auto nodeType = node.value("type").toString();
+        const auto nodeData = node.value("data").toObject();
+        const auto declaredStep = p.value("step").isDouble() ? p.value("step") : p.value("json_schema_extra").toObject().value("step");
+        const double step = declaredStep.isDouble() && std::isfinite(declaredStep.toDouble()) && declaredStep.toDouble() > 0
+            ? declaredStep.toDouble() : (kind == "integer" ? 1.0 : 0.1);
+        QVariantMap row{{"siblingModel", nodeData.value("model").toVariant()}, {"nodeType", nodeType}, {"name", name}, {"label", p.value("title").toString(name)}, {"description", p.value("description").toString()},
             {"dataType", propertyEditorType(p).toVariantMap()}, {"kind", kind}, {"value", value.toVariant()}, {"editable", conditionSatisfied && (!connected || appendStatic) && kind != "unsupported"}, {"conditionalUnavailable", !conditionSatisfied}, {"appendStatic", appendStatic}, {"connected", connected},
             {"required", p.value("required").toBool()}, {"nullable", propertyNullable(p)},
             {"hasValue", data.contains(name)}, {"hasDefault", p.contains("default")}, {"defaultValue", p.value("default").toVariant()},
@@ -407,10 +463,21 @@ inline QVariantList propertyFields(const QJsonObject& rawNode, const QJsonObject
             {"hasResetDefault", !p.value("default").isNull() && !p.value("default").isUndefined()},
             {"changed", data.contains(name) && !p.value("default").isNull() && !p.value("default").isUndefined() && data.value(name) != p.value("default")},
             {"options", options}, {"storage", storage}, {"error", !conditionSatisfied ? QStringLiteral("Unavailable for the selected settings") : connected && !appendStatic ? QStringLiteral("Value supplied by a connected input") : (kind == "unsupported" ? QStringLiteral("Preserved. Edit this value in the web editor.") : (value.isUndefined() || select ? QString{} : validatePropertyValue(p, value)))},
-            {"step", kind == "integer" ? 1.0 : 0.1}};
+            {"step", step}};
+        const bool isNumberInputNode = nodeType == QLatin1String("nodetool.input.IntegerInput")
+            || nodeType == QLatin1String("nodetool.input.FloatInput");
         for (const auto& bound : {QStringLiteral("min"), QStringLiteral("max")}) {
-            const auto v = p.value(bound);
+            // Match web useInputMinMax.ts: IntegerInput and FloatInput "value" reads
+            // its range bounds from the node's own min/max data properties first.
+            const auto nodeBound = isNumberInputNode && name == QLatin1String("value")
+                ? nodeData.value(bound) : QJsonValue{};
+            const auto v = nodeBound.isDouble() && std::isfinite(nodeBound.toDouble()) ? nodeBound : p.value(bound);
             row.insert(bound, v.isDouble() && std::isfinite(v.toDouble()) ? v.toVariant() : QVariant{});
+        }
+        if (kind == "number" || kind == "integer") {
+            // Match web NumberProperty.tsx: hide slider on min/max properties of input nodes.
+            const bool isMinMaxProperty = name == QLatin1String("min") || name == QLatin1String("max");
+            row.insert(QStringLiteral("showSlider"), !(isNumberInputNode && isMinMaxProperty));
         }
         if (select) { row.insert("optionsFromNode", true); }
         if (kind == "media" || kind == "media_list") { row.insert("mediaType", propertyMediaType(p)); }
@@ -425,13 +492,19 @@ inline QVariantList propertyFields(const QJsonObject& rawNode, const QJsonObject
     const auto dynamic = node.value("dynamic_inputs").toObject();
     for (auto it = dynamic.begin(); it != dynamic.end(); ++it) {
         auto p = it.value().toObject();
-        if (it.value().isString()) { p.insert("type", QJsonObject{{"type", it.value()}}); }
+        if (it.value().isString()) { p.insert("type", QJsonObject{{"type", it.value()}}); } // json-boundary: legacy string dynamic input
         p.insert("name", it.key()); append(p, "dynamic_properties");
     }
     for (const auto& storage : {QStringLiteral("data"), QStringLiteral("dynamic_properties")}) {
         const auto data = node.value(storage).toObject();
-        for (auto it = data.begin(); it != data.end(); ++it) { append(QJsonObject{{"name", it.key()}}, storage); }
+        for (auto it = data.begin(); it != data.end(); ++it) { append(QJsonObject{{"name", it.key()}}, storage); } // json-boundary: undeclared dynamic property fallback
     }
     return rows;
+}
+inline QVariantList propertyFields(const schema::GraphNode& rawNode, const schema::NodeMetadata& metadata,
+                                   const schema::Rows<schema::GraphEdge>& edges) {
+    QJsonArray rawEdges; // json-boundary: delegates to QML inspector fields projection
+    for (const auto& box : edges) { rawEdges.append(box.get().toJson()); }
+    return propertyFields(rawNode.toJson(), metadata.toJson(), rawEdges);
 }
 }

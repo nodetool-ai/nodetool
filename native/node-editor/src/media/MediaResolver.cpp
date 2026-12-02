@@ -1,4 +1,5 @@
 #include "MediaResolver.h"
+#include "run/OutputValues.h"
 #include "LocalMediaStore.h"
 #include <QBuffer>
 #include <QImage>
@@ -12,8 +13,8 @@
 #include <QSaveFile>
 #include <QTimer>
 #include <QRegularExpression>
-#include <QJsonDocument>
-#include <QJsonObject>
+#include <QJsonDocument> // json-boundary: HTTP tRPC and asset upload JSON I/O
+#include <QJsonObject>   // json-boundary: HTTP tRPC and asset upload JSON I/O
 #include <QNetworkReply>
 #include <QUrlQuery>
 #include <QUuid>
@@ -119,7 +120,8 @@ void MediaResolver::resolve(const QString &key, const QVariant &source) {
   const auto serial = ++next_;
   serials_[key] = serial;
   auto map = source.toMap();
-  if (source.metaType() == QMetaType::fromType<QJsonObject>()) { map = source.value<QJsonObject>().toVariantMap(); }
+  if (source.metaType() == QMetaType::fromType<OutputLocator>()) { map = source.value<OutputLocator>().source; }
+  if (source.metaType() == QMetaType::fromType<QJsonObject>()) { map = source.value<QJsonObject>().toVariantMap(); } // json-boundary: QVariant media ref bridge
   QString uri = map.isEmpty() && source.metaType() == QMetaType::fromType<QString>()
                     ? source.toString() : map.value("uri").toString();
   QString id = map.value("asset_id").toString().trimmed();
@@ -188,7 +190,7 @@ void MediaResolver::resolve(const QString &key, const QVariant &source) {
     if (server_.isEmpty()) { emit failed(key, "Connect to a server to resolve assets"); return; }
     auto url = server_.resolved(QUrl("/trpc/assets.get"));
     QUrlQuery query;
-    query.addQueryItem("input", QString::fromUtf8(QJsonDocument(QJsonObject{{"id", id}}).toJson(QJsonDocument::Compact)));
+    query.addQueryItem("input", QString::fromUtf8(QJsonDocument(QJsonObject{{"id", id}}).toJson(QJsonDocument::Compact))); // json-boundary: HTTP tRPC query input
     url.setQuery(query);
     if (useCached(key, serial, "asset:" + id)) { return; }
     fetch(key, serial, url, true);
@@ -263,7 +265,7 @@ void MediaResolver::fetch(const QString &key, quint64 serial, const QUrl &url, b
     const auto bytes = reply->readAll();
     if (bytes.size() > ItemLimit) { emit failed(key, "Media exceeds the 32 MiB preview limit"); return; }
     if (lookup) {
-      const auto root = QJsonDocument::fromJson(bytes).object();
+      const auto root = QJsonDocument::fromJson(bytes).object(); // json-boundary: HTTP tRPC response decode
       auto data = root.value("result").toObject().value("data").toObject();
       if (data.contains("json")) { data = data.value("json").toObject(); }
       const auto locator = data.value("get_url").toString();
@@ -303,9 +305,19 @@ QString MediaResolver::suggestedFilename(const QString &key, const QString &requ
     if (extension.isEmpty() && (mime.startsWith("video/") || mime.startsWith("image/"))) {
       extension = QMimeDatabase().mimeTypeForName(mime).preferredSuffix();
     }
+    if (extension.isEmpty()) {
+      static const QHash<QString, QString> extraExtensions{
+        {"model/gltf-binary", "glb"}, {"model/gltf+json", "gltf"}, {"model/obj", "obj"},
+        {"application/pdf", "pdf"}, {"text/markdown", "md"}, {"text/plain", "txt"},
+        {"text/html", "html"}, {"application/json", "json"}
+      };
+      extension = extraExtensions.value(mime);
+    }
     if (extension.isEmpty()) { extension = QFileInfo(entry->url.path()).suffix(); }
   }
-  if (name.isEmpty()) { name = kind == "audio" ? "audio" : kind == "video" ? "video" : "image"; }
+  if (name.isEmpty()) {
+    name = kind == "audio" ? "audio" : kind == "video" ? "video" : kind == "model_3d" ? "model" : kind == "document" ? "document" : "image";
+  }
   return extension.isEmpty() ? name : name + '.' + extension;
 }
 QByteArray MediaResolver::savedLocalImage(const QString &identity) const {
@@ -408,7 +420,7 @@ bool MediaResolver::postAsset(const QString &key, std::unique_ptr<QHttpMultiPart
   const auto type = mime.isEmpty() ? QStringLiteral("application/octet-stream") : mime;
   QHttpPart metadata;
   metadata.setHeader(QNetworkRequest::ContentDispositionHeader, "form-data; name=\"json\"");
-  metadata.setBody(QJsonDocument(QJsonObject{{"name", name}, {"content_type", type}}).toJson(QJsonDocument::Compact));
+  metadata.setBody(QJsonDocument(QJsonObject{{"name", name}, {"content_type", type}}).toJson(QJsonDocument::Compact)); // json-boundary: HTTP multipart metadata JSON
   multipart->append(metadata);
   QHttpPart data;
   data.setHeader(QNetworkRequest::ContentTypeHeader, type);
@@ -431,7 +443,7 @@ bool MediaResolver::postAsset(const QString &key, std::unique_ptr<QHttpMultiPart
     if (uploads_.value(key) == reply) { uploads_.remove(key); }
     if (!live()) { return; }
     const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    const auto id = QJsonDocument::fromJson(reply->readAll()).object().value("id").toString();
+    const auto id = QJsonDocument::fromJson(reply->readAll()).object().value("id").toString(); // json-boundary: HTTP upload response decode
     if (reply->error() != QNetworkReply::NoError || status < 200 || status >= 300 || id.isEmpty()) {
       emit assetSaveFailed(key, QString("Could not save to assets (HTTP %1)").arg(status)); return;
     }

@@ -361,6 +361,54 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(player(window, preview) && player(window, preview)->duration() > 1000, 15000);
     QVERIFY(!overlay(window, VideoNode));
   }
+  void namedOutputNodeDisplaysUntypedDataframe() {
+    const QString outputNode = QStringLiteral("66666666666666666666666666666666");
+    const QJsonArray types{
+      QJsonObject{{"node_type", "nodetool.output.Output"}, {"title", "Output"},
+        {"properties", QJsonArray{
+          QJsonObject{{"name", "name"}, {"type", QJsonObject{{"type", "str"}}}},
+          QJsonObject{{"name", "value"}, {"type", QJsonObject{{"type", "any"}}}}}},
+        {"outputs", QJsonArray{QJsonObject{{"name", "output"}, {"type", QJsonObject{{"type", "any"}}}}}}}};
+    EditorWindow window;
+    window.resize(1400, 900);
+    window.setCatalog(types);
+    QVERIFY(window.document()->load({{"name", "Named output dataframe"}, {"graph", QJsonObject{
+      {"nodes", QJsonArray{
+        QJsonObject{{"id", outputNode}, {"type", "nodetool.output.Output"},
+          {"data", QJsonObject{{"name", "Flashcards"}}},
+          {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 0}, {"y", 0}}}, {"width", 320}}}}}},
+      {"edges", QJsonArray{}}}}}));
+    window.show();
+    window.fit();
+    window.runOutput()->beginRun("df-run");
+    // DataGenerator emits untyped { rows, columns, data }, and runner.ts routes a named Output under its name.
+    window.runOutput()->ingest("df-run", {{"type", "output_update"}, {"job_id", "df-run"}, {"node_id", outputNode},
+      {"output_name", "Flashcards"}, {"value", QJsonObject{
+        {"rows", QJsonArray{
+          QJsonObject{{"front", "What is a list?"}, {"back", "Ordered mutable collection"}},
+          QJsonObject{{"front", "What is a dict?"}, {"back", "Key-value mapping"}}}},
+        {"columns", QJsonArray{QJsonObject{{"name", "front"}}, QJsonObject{{"name", "back"}}}},
+        {"data", QJsonArray{
+          QJsonArray{"What is a list?", "Ordered mutable collection"},
+          QJsonArray{"What is a dict?", "Key-value mapping"}}}}}});
+    window.fit();
+    QTRY_VERIFY(overlay(window, outputNode));
+    auto widget = overlay(window, outputNode);
+    QCOMPARE(widget->rootObject()->property("richEntry").toMap()["renderer"].toString(), QString("dataframe"));
+    auto *table = visibleItem(widget->rootObject(), "output-dataframe");
+    QVERIFY(table && table->isVisible());
+    QCOMPARE(table->property("count").toInt(), 2);
+    QTRY_VERIFY(table->width() > 0 && table->height() > 0);
+    auto &model = static_cast<WorkflowGraphModel &>(window.scene()->graphModel());
+    QtNodes::NodeId id = QtNodes::InvalidNodeId;
+    for (const auto nodeId : model.allNodeIds()) {
+      if (model.resourceId(nodeId) == outputNode) { id = nodeId; }
+    }
+    QVERIFY(id != QtNodes::InvalidNodeId);
+    QVERIFY(model.canvasPlaybackRect(id).height() >= node_metrics::playbackHeight);
+    QTest::qWait(300);
+    QVERIFY(capture(window, QStringLiteral("named-output-dataframe.png")));
+  }
   void outputToNativeCardsAndBoundaryCleanup() {
     QFile video(QStringLiteral(MEDIA_VIDEO_FIXTURE));
     QVERIFY(video.open(QIODevice::ReadOnly));
@@ -458,6 +506,106 @@ private slots:
     output(window, "local", VideoNode, "video", videoUri);
     QVERIFY(window.outputMedia().isEmpty());
     QVERIFY(!overlay(window, VideoNode));
+  }
+  void webParityCardOutputVisibility() {
+    const QString mathId = "aaaa0000000000000000000000000001";
+    const QString inputId = "aaaa0000000000000000000000000002";
+    const QString promptId = "aaaa0000000000000000000000000003";
+    const QString llmId = "aaaa0000000000000000000000000004";
+    const QString meshGenId = "aaaa0000000000000000000000000005";
+    const QString outputId = "aaaa0000000000000000000000000006";
+    const QJsonArray types{
+      QJsonObject{{"node_type", "nodetool.math.Add"}, {"title", "Add"},
+        {"outputs", QJsonArray{QJsonObject{{"name", "output"}, {"type", QJsonObject{{"type", "float"}}}}}}},
+      QJsonObject{{"node_type", "nodetool.input.IntegerInput"}, {"title", "Integer Input"},
+        {"outputs", QJsonArray{QJsonObject{{"name", "output"}, {"type", QJsonObject{{"type", "int"}}}}}}},
+      QJsonObject{{"node_type", "nodetool.text.Prompt"}, {"title", "Prompt"},
+        {"outputs", QJsonArray{QJsonObject{{"name", "output"}, {"type", QJsonObject{{"type", "str"}}}}}}},
+      QJsonObject{{"node_type", "Fixture.LLM"}, {"title", "LLM"}, {"body", "content_card"},
+        {"outputs", QJsonArray{QJsonObject{{"name", "output"}, {"type", QJsonObject{{"type", "str"}}}}}}},
+      QJsonObject{{"node_type", "Fixture.MeshGen"}, {"title", "Generate 3D"},
+        {"outputs", QJsonArray{QJsonObject{{"name", "output"}, {"type", QJsonObject{{"type", "model_3d"}}}}}}},
+      QJsonObject{{"node_type", "nodetool.output.Output"}, {"title", "Output"},
+        {"properties", QJsonArray{QJsonObject{{"name", "name"}, {"type", QJsonObject{{"type", "str"}}}},
+                                  QJsonObject{{"name", "value"}, {"type", QJsonObject{{"type", "any"}}}}}},
+        {"outputs", QJsonArray{QJsonObject{{"name", "output"}, {"type", QJsonObject{{"type", "any"}}}}}}}
+    };
+    auto nodeObj = [](const QString &id, const QString &type, int x, int y = 0) {
+      return QJsonObject{{"id", id}, {"type", type},
+        {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", x}, {"y", y}}}}}};
+    };
+    const QJsonObject fixture{{"name", "Web parity output visibility"}, {"graph", QJsonObject{
+      {"nodes", QJsonArray{
+        nodeObj(mathId, "nodetool.math.Add", 0),
+        nodeObj(inputId, "nodetool.input.IntegerInput", 320),
+        nodeObj(promptId, "nodetool.text.Prompt", 640),
+        nodeObj(llmId, "Fixture.LLM", 0, 340),
+        nodeObj(meshGenId, "Fixture.MeshGen", 320, 340),
+        nodeObj(outputId, "nodetool.output.Output", 640, 340)
+      }},
+      {"edges", QJsonArray{}}}}};
+    EditorWindow window;
+    window.resize(1400, 900); window.setCatalog(types);
+    QVERIFY(window.document()->load(fixture));
+    window.show(); window.fit();
+    auto &model = static_cast<WorkflowGraphModel &>(window.scene()->graphModel());
+    auto findNodeId = [&](const QString &resId) {
+      for (const auto id : model.allNodeIds()) {
+        if (model.resourceId(id) == resId) { return id; }
+      }
+      return QtNodes::InvalidNodeId;
+    };
+    const auto mathNode = findNodeId(mathId);
+    const auto inputNode = findNodeId(inputId);
+    const auto promptNode = findNodeId(promptId);
+    const auto llmNode = findNodeId(llmId);
+    const auto meshNode = findNodeId(meshGenId);
+    const auto outNode = findNodeId(outputId);
+    QVERIFY(mathNode != QtNodes::InvalidNodeId && llmNode != QtNodes::InvalidNodeId && meshNode != QtNodes::InvalidNodeId);
+    const auto mathSizeBefore = model.layout(mathNode).size;
+    const auto inputSizeBefore = model.layout(inputNode).size;
+    const auto promptSizeBefore = model.layout(promptNode).size;
+    QVERIFY(!model.layout(llmNode).resultRect.isEmpty());
+    QVERIFY(!model.layout(meshNode).resultRect.isEmpty());
+
+    emit window.session()->runSubmitted("parity-run");
+    auto sendResult = [&](const QString &resId, const QString &outName, const QJsonValue &val) {
+      emit window.session()->runEvent("parity-run", {{"type", "output_update"}, {"job_id", "parity-run"},
+        {"node_id", resId}, {"output_name", outName}, {"value", val}});
+      emit window.session()->runEvent("parity-run", {{"type", "node_update"}, {"job_id", "parity-run"},
+        {"node_id", resId}, {"status", "completed"}, {"result", QJsonObject{{outName, val}}}});
+    };
+    sendResult(mathId, "output", 42.0);
+    sendResult(inputId, "output", 7);
+    sendResult(promptId, "output", "A bright studio photo");
+    sendResult(llmId, "output", "Generated summary text");
+    sendResult(meshGenId, "output", QJsonObject{{"type", "model_3d"}, {"uri", "https://example.com/a.glb"}});
+    sendResult(outputId, "output", "Final result");
+    QTest::qWait(150);
+
+    // Generic, Input, and Prompt cards do not render runtime outputs or grow.
+    QVERIFY(!overlay(window, mathId));
+    QVERIFY(!overlay(window, inputId));
+    QVERIFY(!overlay(window, promptId));
+    QVERIFY(!model.hasRuntimeOutput(mathNode));
+    QVERIFY(!model.hasRuntimeOutput(inputNode));
+    QVERIFY(!model.hasRuntimeOutput(promptNode));
+    QCOMPARE(model.layout(mathNode).size, mathSizeBefore);
+    QCOMPARE(model.layout(inputNode).size, inputSizeBefore);
+    QCOMPARE(model.layout(promptNode).size, promptSizeBefore);
+
+    // ContentCard (explicit body: content_card), media-output node (model_3d), and Output sink show results.
+    QTRY_VERIFY(overlay(window, llmId));
+    QTRY_VERIFY(overlay(window, meshGenId));
+    QTRY_VERIFY(overlay(window, outputId));
+    QVERIFY(model.hasRuntimeOutput(llmNode));
+    QVERIFY(model.hasRuntimeOutput(meshNode));
+    QVERIFY(model.hasRuntimeOutput(outNode));
+
+    // Errors still show on every card (matching BaseNode NodeErrors on web).
+    emit window.session()->runEvent("parity-run", {{"type", "node_update"}, {"job_id", "parity-run"},
+      {"node_id", mathId}, {"status", "error"}, {"error", "Division by zero"}});
+    QTRY_VERIFY(model.hasRuntimeOutput(mathNode));
   }
 };
 int main(int argc, char **argv) {

@@ -1,7 +1,7 @@
 #include "ProviderPricing.h"
 #include "server/WorkflowVersions.h"
 #include <QFile>
-#include <QJsonDocument>
+#include <QJsonDocument> // json-boundary: bundled pricing JSON resource
 #include <QLocale>
 #include <QRegularExpression>
 #include <QStringList>
@@ -9,21 +9,17 @@
 
 namespace nodetool::node_editor {
 namespace {
-QJsonObject readBundle(const QString &path, QString &writtenAt) {
+QJsonObject readBundle(const QString &path, QString &writtenAt) { // json-boundary: bundled pricing JSON resource
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) { return {}; }
-    const auto root = QJsonDocument::fromJson(file.readAll()).object();
+    const auto root = QJsonDocument::fromJson(file.readAll()).object(); // json-boundary: bundled pricing JSON resource
     writtenAt = root.value("writtenAt").toString();
     return root.value("byNodeType").toObject();
 }
 
-bool isFalPricing(const QJsonObject &p) {
-    return p.value("endpoint_id").isString() && p.value("unit_price").isDouble() && p.value("billing_unit").isString() &&
-           p.value("currency").isString();
-}
-
-bool isKiePricing(const QJsonObject &p) {
-    return p.value("model_id").isString() && p.value("unit_price").isDouble() && p.value("billing_unit").isString();
+bool isValidFalPricing(const schema::FalUnitPricing &p) {
+    return p.has(schema::FalUnitPricing::Field::EndpointId) && p.has(schema::FalUnitPricing::Field::UnitPrice)
+        && p.has(schema::FalUnitPricing::Field::BillingUnit) && p.has(schema::FalUnitPricing::Field::Currency);
 }
 
 // Intl.NumberFormat with a fraction range: the fixed digits, trimmed down to the minimum.
@@ -46,22 +42,22 @@ QString withCurrency(const QString &amount, const QString &currency) {
     return code + QStringLiteral(" ") + amount;
 }
 
-QString ageLine(const QJsonObject &pricing, const QDateTime &now) {
-    const auto checked = pricing.value("checked_at").toString().trimmed();
+QString ageLine(const QString &checkedRaw, const QDateTime &now) {
+    const auto checked = checkedRaw.trimmed();
     const auto at = QDateTime::fromString(checked, Qt::ISODateWithMs);
     if (checked.isEmpty() || !at.isValid()) { return QStringLiteral("Price · date unknown"); }
     return "Price from " + WorkflowVersions::relativeTime(at, now);
 }
 
-bool falVague(const QJsonObject &p) {
+bool falVague(const schema::FalUnitPricing &p) {
     static const QRegularExpression vague(QStringLiteral("\\bunits?\\b|\\bcredits?\\b"), QRegularExpression::CaseInsensitiveOption);
-    return vague.match(p.value("billing_unit").toString().trimmed()).hasMatch();
+    return vague.match(p.billing_unit.trimmed()).hasMatch();
 }
 
-bool kieVague(const QJsonObject &p) {
-    if (p.value("tier_count").toDouble(1) > 1) { return true; }
+bool kieVague(const KieUnitPricing &p) {
+    if (p.tierCount > 1) { return true; }
     static const QRegularExpression varies(QStringLiteral("\\bvaries\\b"), QRegularExpression::CaseInsensitiveOption);
-    return varies.match(p.value("billing_unit").toString().trimmed()).hasMatch();
+    return varies.match(p.billingUnit.trimmed()).hasMatch();
 }
 
 // falUnitSuffix: "seconds" -> "s", "megapixels" -> "MP", "images" -> "image",
@@ -91,28 +87,73 @@ QString creditAmount(double amount) {
     return decimal(amount, 0, whole ? 0 : 1) + " credits";
 }
 
-QString kieUnitSuffix(const QJsonObject &p) {
-    const auto unit = p.value("billing_unit").toString().trimmed();
+QString kieUnitSuffix(const KieUnitPricing &p) {
+    const auto unit = p.billingUnit.trimmed();
     return unit.isEmpty() || unit == "run" || unit == "varies" ? QString() : unit;
 }
 } // namespace
 
-void PricingBundle::load() {
-    loaded_ = true;
-    fal_ = readBundle(QStringLiteral(":/editor/pricing/fal-nodes/src/generated/fal-node-type-pricing.json"), falWrittenAt_);
-    kie_ = readBundle(QStringLiteral(":/editor/pricing/kie-nodes/src/generated/kie-node-type-pricing.json"), kieWrittenAt_);
+KieUnitPricing KieUnitPricing::fromJson(const QJsonObject &obj) { // json-boundary: bundled KIE pricing JSON
+    KieUnitPricing out;
+    out.valid = obj.value("model_id").isString() && obj.value("unit_price").isDouble() && obj.value("billing_unit").isString();
+    out.modelId = obj.value("model_id").toString();
+    out.unitPrice = obj.value("unit_price").toDouble();
+    out.billingUnit = obj.value("billing_unit").toString();
+    out.source = obj.value("source").toString();
+    out.checkedAt = obj.value("checked_at").toString();
+    if (const auto usd = obj.value("usd_price"); usd.isDouble() && std::isfinite(usd.toDouble())) {
+        out.usdPrice = usd.toDouble();
+    }
+    out.tierCount = obj.value("tier_count").toDouble(1);
+    out.pricingUrl = obj.value("pricing_url").toString();
+    return out;
 }
 
-QJsonObject PricingBundle::pricing(const QString &provider, const QString &nodeType, const QJsonObject &metadata) {
+void PricingBundle::load() {
+    loaded_ = true;
+    const auto falRoot = readBundle(QStringLiteral(":/editor/pricing/fal-nodes/src/generated/fal-node-type-pricing.json"), falWrittenAt_);
+    for (auto it = falRoot.constBegin(); it != falRoot.constEnd(); ++it) {
+        auto obj = it.value().toObject();
+        obj.insert(QStringLiteral("source"), QStringLiteral("bundle"));
+        if (!falWrittenAt_.isEmpty()) { obj.insert(QStringLiteral("checked_at"), falWrittenAt_); }
+        falRaw_.insert(it.key(), obj);
+        fal_.insert(it.key(), schema::FalUnitPricing::fromJson(obj));
+    }
+    const auto kieRoot = readBundle(QStringLiteral(":/editor/pricing/kie-nodes/src/generated/kie-node-type-pricing.json"), kieWrittenAt_);
+    for (auto it = kieRoot.constBegin(); it != kieRoot.constEnd(); ++it) {
+        auto obj = it.value().toObject();
+        obj.insert(QStringLiteral("source"), QStringLiteral("bundle"));
+        if (!kieWrittenAt_.isEmpty()) { obj.insert(QStringLiteral("checked_at"), kieWrittenAt_); }
+        kieRaw_.insert(it.key(), obj);
+        kie_.insert(it.key(), KieUnitPricing::fromJson(obj));
+    }
+}
+
+std::optional<schema::FalUnitPricing> PricingBundle::falPricing(const QString &nodeType, const schema::NodeMetadata &metadata) {
+    if (metadata.fal_unit_pricing.has_value() && metadata.fal_unit_pricing->value.has_value()) {
+        return metadata.fal_unit_pricing->value->get();
+    }
+    if (!loaded_) { load(); }
+    const auto found = fal_.constFind(nodeType);
+    if (found != fal_.cend()) { return *found; }
+    return std::nullopt;
+}
+
+std::optional<KieUnitPricing> PricingBundle::kiePricing(const QString &nodeType, const schema::NodeMetadata &metadata) {
+    if (const auto own = metadata.extras.value(QLatin1String("kie_unit_pricing")).toObject(); !own.isEmpty()) {
+        return KieUnitPricing::fromJson(own);
+    }
+    if (!loaded_) { load(); }
+    const auto found = kie_.constFind(nodeType);
+    if (found != kie_.cend()) { return *found; }
+    return std::nullopt;
+}
+
+QJsonObject PricingBundle::pricing(const QString &provider, const QString &nodeType, const QJsonObject &metadata) { // json-boundary: legacy JSON overload
     const auto own = metadata.value(provider == "fal" ? "fal_unit_pricing" : "kie_unit_pricing").toObject();
     if (!own.isEmpty()) { return own; }
     if (!loaded_) { load(); }
-    auto bundled = (provider == "fal" ? fal_ : kie_).value(nodeType).toObject();
-    if (bundled.isEmpty()) { return {}; }
-    bundled["source"] = "bundle";
-    const auto &writtenAt = provider == "fal" ? falWrittenAt_ : kieWrittenAt_;
-    if (!writtenAt.isEmpty()) { bundled["checked_at"] = writtenAt; }
-    return bundled;
+    return (provider == "fal" ? falRaw_ : kieRaw_).value(nodeType);
 }
 
 namespace provider_pricing {
@@ -121,52 +162,56 @@ QString money(double amount, const QString &currency) {
     return withCurrency(decimal(amount, digits, 4), currency);
 }
 
-QString falShort(const QJsonObject &p) {
+QString falShortTyped(const schema::FalUnitPricing &p) {
     if (falVague(p)) { return QStringLiteral("pricing varies"); }
-    const auto amount = money(p.value("unit_price").toDouble(), p.value("currency").toString());
-    const auto unit = falUnitSuffix(p.value("billing_unit").toString());
+    const auto amount = money(p.unit_price, p.currency);
+    const auto unit = falUnitSuffix(p.billing_unit);
     return unit.isEmpty() ? amount : amount + " / " + unit;
 }
 
-QString falDetails(const QJsonObject &p, const QDateTime &now) {
+QString falDetailsTyped(const schema::FalUnitPricing &p, const QDateTime &now) {
     const bool vague = falVague(p);
-    const auto line = money(p.value("unit_price").toDouble(), p.value("currency").toString()) + " per " +
-                      p.value("billing_unit").toString();
+    const auto line = money(p.unit_price, p.currency) + " per " + p.billing_unit;
     QStringList lines{vague ? line + " (SEE DETAILS)" : line};
     if (vague) { lines.append(QStringLiteral("\nVaries by resolution and quality.\nView on fal.ai to see detailed pricing.\n")); }
-    lines.append(ageLine(p, now));
-    lines.append("Endpoint: " + p.value("endpoint_id").toString());
+    lines.append(ageLine(p.extras.value(QLatin1String("checked_at")).toString(), now));
+    lines.append("Endpoint: " + p.endpoint_id);
     return lines.join('\n');
 }
 
-QString kieShort(const QJsonObject &p) {
-    const auto base = creditAmount(p.value("unit_price").toDouble());
+QString kieShortTyped(const KieUnitPricing &p) {
+    const auto base = creditAmount(p.unitPrice);
     const auto unit = kieUnitSuffix(p);
     if (kieVague(p)) { return unit.isEmpty() ? "from " + base : "from " + base + " / " + unit; }
     return unit.isEmpty() ? base : base + " / " + unit;
 }
 
-QString kieDetails(const QJsonObject &p, const QDateTime &now) {
+QString kieDetailsTyped(const KieUnitPricing &p, const QDateTime &now) {
     const bool vague = kieVague(p);
-    const auto amount = creditAmount(p.value("unit_price").toDouble());
+    const auto amount = creditAmount(p.unitPrice);
     const auto unit = kieUnitSuffix(p);
     auto perUnit = unit.isEmpty() ? amount : amount + " per " + unit;
     if (vague) { perUnit = "From " + perUnit; }
     QStringList lines{vague ? perUnit + QStringLiteral(" (lowest tier — see kie.ai for full pricing)") : perUnit};
     if (vague) { lines.append(QStringLiteral("Varies by resolution, duration, and quality.")); }
-    if (const auto usd = p.value("usd_price"); usd.isDouble() && std::isfinite(usd.toDouble())) {
-        lines.append(QStringLiteral("\n≈ $") + QString::number(usd.toDouble(), 'f', 4) + " USD");
+    if (p.usdPrice.has_value()) {
+        lines.append(QStringLiteral("\n≈ $") + QString::number(*p.usdPrice, 'f', 4) + " USD");
     }
-    lines.append(ageLine(p, now));
-    lines.append("Model: " + p.value("model_id").toString());
+    lines.append(ageLine(p.checkedAt, now));
+    lines.append("Model: " + p.modelId);
     return lines.join('\n');
 }
+
+QString falShort(const QJsonObject &p) { return falShortTyped(schema::FalUnitPricing::fromJson(p)); } // json-boundary: legacy JSON overload
+QString falDetails(const QJsonObject &p, const QDateTime &now) { return falDetailsTyped(schema::FalUnitPricing::fromJson(p), now); } // json-boundary: legacy JSON overload
+QString kieShort(const QJsonObject &p) { return kieShortTyped(KieUnitPricing::fromJson(p)); } // json-boundary: legacy JSON overload
+QString kieDetails(const QJsonObject &p, const QDateTime &now) { return kieDetailsTyped(KieUnitPricing::fromJson(p), now); } // json-boundary: legacy JSON overload
 
 QString falEstimate(double totalCost, const QString &currency) {
     return "~" + money(totalCost, currency) + " per run (historical avg)";
 }
 
-QString credits(const QString &provider, const QJsonObject &response) {
+QString credits(const QString &provider, const QJsonObject &response) { // json-boundary: HTTP credits response payload
     const auto balance = response.value("credit_balance");
     if (provider == "kie") {
         const auto amount = balance.isDouble() ? balance.toDouble() : balance.toObject().value("amount").toDouble(NAN);
@@ -184,46 +229,55 @@ bool detailSuggestsKeys(const QString &provider, const QString &detail) {
     return !text.contains("reach " + provider) && !text.contains("try again later");
 }
 
-bool isKieNode(const QString &nodeType, const QJsonObject &metadata) {
-    const auto ns = metadata.value("namespace").toString();
+bool isKieNodeTyped(const QString &nodeType, const schema::NodeMetadata &metadata) {
+    const auto &ns = metadata.namespace_;
     return ns == "kie" || ns.startsWith("kie.") || nodeType.startsWith("kie.");
 }
 
-std::optional<PriceChipContent> chip(const QString &nodeType, const QJsonObject &metadata, PricingBundle &bundle,
-                                     const QDateTime &now) {
-    if (const auto fal = bundle.pricing("fal", nodeType, metadata); isFalPricing(fal)) {
+bool isKieNode(const QString &nodeType, const QJsonObject &metadata) { // json-boundary: legacy JSON overload
+    return isKieNodeTyped(nodeType, schema::NodeMetadata::fromJson(metadata));
+}
+
+std::optional<PriceChipContent> chipTyped(const QString &nodeType, const schema::NodeMetadata &metadata, PricingBundle &bundle,
+                                          const QDateTime &now) {
+    if (const auto fal = bundle.falPricing(nodeType, metadata); fal.has_value() && isValidFalPricing(*fal)) {
         PriceChipContent content;
         content.provider = "fal";
-        content.label = falShort(fal);
-        content.tone = falVague(fal) ? "warning" : "success";
-        content.live = fal.value("source").toString() == "live";
+        content.label = falShortTyped(*fal);
+        content.tone = falVague(*fal) ? "warning" : "success";
+        content.live = fal->extras.value(QLatin1String("source")).toString() == QLatin1String("live");
         content.heading = "FAL pricing";
-        content.details = falDetails(fal, now);
-        content.estimateEndpoint = fal.value("endpoint_id").toString();
+        content.details = falDetailsTyped(*fal, now);
+        content.estimateEndpoint = fal->endpoint_id;
         content.keysUrl = "https://fal.ai/dashboard/keys";
         content.keysLabel = "fal.ai API keys";
         content.links = {{"View on fal.ai", "https://fal.ai/models/" + content.estimateEndpoint}};
         return content;
     }
-    if (!isKieNode(nodeType, metadata)) { return std::nullopt; }
-    const auto kie = bundle.pricing("kie", nodeType, metadata);
-    const bool priced = isKiePricing(kie);
+    if (!isKieNodeTyped(nodeType, metadata)) { return std::nullopt; }
+    const auto kie = bundle.kiePricing(nodeType, metadata);
+    const bool priced = kie.has_value() && kie->valid;
     PriceChipContent content;
     content.provider = "kie";
-    content.label = priced ? kieShort(kie) : QStringLiteral("KIE credits");
-    content.tone = !priced ? "info" : kieVague(kie) ? "warning" : "success";
-    content.live = priced && kie.value("source").toString() == "live";
+    content.label = priced ? kieShortTyped(*kie) : QStringLiteral("KIE credits");
+    content.tone = !priced ? "info" : kieVague(*kie) ? "warning" : "success";
+    content.live = priced && kie->source == "live";
     content.heading = "KIE pricing";
     content.detailsArePricing = priced;
-    content.details = priced ? kieDetails(kie, now)
+    content.details = priced ? kieDetailsTyped(*kie, now)
                              : QStringLiteral("No bundled list price for this node. Check kie.ai pricing or run with your "
                                               "API key to see account credits.");
     content.keysUrl = "https://kie.ai/api-key";
     content.keysLabel = "kie.ai API keys";
-    const auto pricingUrl = priced ? kie.value("pricing_url").toString().trimmed() : QString();
+    const auto pricingUrl = priced ? kie->pricingUrl.trimmed() : QString();
     content.links = {{"View pricing on kie.ai", pricingUrl.isEmpty() ? QStringLiteral("https://kie.ai/pricing") : pricingUrl},
                      {"Top up credits", "https://kie.ai/billing"}};
     return content;
+}
+
+std::optional<PriceChipContent> chip(const QString &nodeType, const QJsonObject &metadata, PricingBundle &bundle, // json-boundary: legacy JSON overload
+                                     const QDateTime &now) {
+    return chipTyped(nodeType, schema::NodeMetadata::fromJson(metadata), bundle, now);
 }
 } // namespace provider_pricing
 } // namespace nodetool::node_editor

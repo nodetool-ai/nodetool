@@ -2,8 +2,8 @@
 #include "properties/CodeHighlighter.h"
 #include <QAbstractTextDocumentLayout>
 #include <QConicalGradient>
-#include <QJsonArray>
-#include <QJsonDocument>
+#include <QJsonArray> // json-boundary: Lexical rich-text document
+#include <QJsonDocument> // json-boundary: Lexical rich-text document and dynamic result display
 #include <QPainter>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -400,11 +400,11 @@ QRectF iconSquare(const QRectF &rect) {
 // DynamicSlotTypePicker's compact Chip: the slot type color as text, a half
 // opacity border and a 12 percent fill.
 // NodeProgress.tsx: "3 / 10", with "(eta 12s)" once a rate is known.
-QString progressLabel(const QJsonObject &runtime) {
-  const auto progress = runtime["progress"].toDouble(), total = runtime["total"].toDouble();
+QString progressLabel(const node_editor::NodeRuntimeState &runtime) {
+  const auto progress = runtime.progress.value_or(0.0), total = runtime.total.value_or(0.0);
   auto label = QStringLiteral("%1 / %2").arg(progress).arg(total);
-  const auto elapsed = double(QDateTime::currentMSecsSinceEpoch()) - runtime["progressStarted"].toDouble();
-  if (runtime.contains("progressStarted") && elapsed > 0 && progress > 0) {
+  const auto elapsed = double(QDateTime::currentMSecsSinceEpoch()) - runtime.progressStarted.value_or(0.0);
+  if (runtime.progressStarted.has_value() && elapsed > 0 && progress > 0) {
     const auto eta = std::lround((total - progress) / (progress / elapsed) / 1000);
     if (eta > 0) { label += QStringLiteral(" (eta %1s)").arg(eta); }
   }
@@ -700,7 +700,7 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
         } else {
           // Lexical stores formatting on leaf text and block kind on parents.
           struct Frame {
-            QJsonObject node;
+            QJsonObject node; // json-boundary: Lexical rich-text document node
             bool closing;
           };
           QVector<Frame> pending{{value.toObject()["root"].toObject(), false}};
@@ -750,7 +750,7 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
         const QString bodyKey = value.isString()
                                     ? QStringLiteral("md:") + value.toString()
                                     : QStringLiteral("lx:") +
-                                          QString::fromUtf8(QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact));
+                                          QString::fromUtf8(QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact)); // json-boundary: Lexical rich-text cache key
         const auto cacheKey = QStringLiteral("comment|%1|%2|%3|%4")
                                   .arg(theme.sansFamily)
                                   .arg(textWidth)
@@ -950,7 +950,11 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
   paintHandles(painter, state, paintClip);
   auto runtime = state.runtime;
   // A collapsed strip keeps its status ring and drops the result body.
-  if (layout.collapsed && !runtime.isEmpty()) { runtime = QJsonObject{{"status", runtime["status"]}}; }
+  if (layout.collapsed && !runtime.isEmpty()) {
+    node_editor::NodeRuntimeState collapsed;
+    collapsed.status = runtime.status;
+    runtime = std::move(collapsed);
+  }
   if (!runtime.isEmpty()) {
     // A constant or a content card shows its own value, not the run result.
     const auto output = state.outputRect;
@@ -959,20 +963,43 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
       auto target = QRectF(QPointF(), image.size().scaled(output.size().toSize(), Qt::KeepAspectRatio));
       target.moveCenter(output.center());
       painter->drawImage(target, image);
-    } else if (!output.isEmpty() && output.intersects(paintClip)) {
-      auto outputText = runtime["error"].toString();
-      if (outputText.isEmpty()) { outputText = runtime["text"].toString(); }
-      if (outputText.isEmpty() && runtime["result"].isObject()) {
-        outputText = QString::fromUtf8(QJsonDocument(runtime["result"].toObject()).toJson(QJsonDocument::Compact));
+    } else if (!output.isEmpty() && output.intersects(paintClip) && !state.hasCanvasMedia) {
+      auto outputText = runtime.error;
+      if (outputText.isEmpty()) { outputText = runtime.text; }
+      if (outputText.isEmpty() && runtime.result.has_value()) {
+        // Only surface plain scalar values on the card. Media refs and structured objects
+        // are rendered by state.preview or CanvasMediaPresenter overlays, never as raw JSON.
+        QStringList scalarLines;
+        bool hasStructured = false;
+        for (auto it = runtime.result->constBegin(); it != runtime.result->constEnd(); ++it) {
+          const auto &val = it.value();
+          if (val.isObject() || val.isArray()) {
+            hasStructured = true;
+          } else if (val.isString()) {
+            const auto str = val.toString();
+            if (!str.isEmpty()) { scalarLines.append(runtime.result->size() == 1 ? str : it.key() + QStringLiteral(": ") + str); }
+          } else if (val.isBool()) {
+            const auto str = val.toBool() ? QStringLiteral("true") : QStringLiteral("false");
+            scalarLines.append(runtime.result->size() == 1 ? str : it.key() + QStringLiteral(": ") + str);
+          } else if (val.isDouble()) {
+            const auto str = QString::number(val.toDouble(), 'g', 12);
+            scalarLines.append(runtime.result->size() == 1 ? str : it.key() + QStringLiteral(": ") + str);
+          }
+        }
+        if (!hasStructured && !scalarLines.isEmpty()) {
+          outputText = scalarLines.join(QChar('\n'));
+        }
       }
-      painter->save();
-      painter->setClipRect(output);
-      painter->setPen(theme.textSecondary);
-      painter->setFont(canvasFont(theme, nm::fontValue, QFont::Normal));
-      painter->drawText(output, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, outputText.left(4096));
-      painter->restore();
+      if (!outputText.isEmpty()) {
+        painter->save();
+        painter->setClipRect(output);
+        painter->setPen(theme.textSecondary);
+        painter->setFont(canvasFont(theme, nm::fontValue, QFont::Normal));
+        painter->drawText(output, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, outputText.left(4096));
+        painter->restore();
+      }
     }
-    const auto status = runtime["status"].toString();
+    const auto &status = runtime.status;
     const bool running = !disabled && state.runningShown;
     auto color = status == "error" || status == "failed" ? QColor("#ff5555") : theme.primary;
     if (running) {
@@ -985,9 +1012,9 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
     QString label;
     if (status == "error" || status == "failed") { label = status; }
     if (!state.runtimeConnected && running) { label = QObject::tr("Disconnected"); }
-    const auto total = runtime["total"].toDouble();
+    const auto total = runtime.total.value_or(0.0);
     if (layout.progressBand) {
-      const auto fraction = std::clamp(runtime["progress"].toDouble() / total, 0.0, 1.0);
+      const auto fraction = std::clamp(runtime.progress.value_or(0.0) / total, 0.0, 1.0);
       const QRectF track(nm::progressBarInset, box.height() - nm::progressBarTop,
                          box.width() - 2 * nm::progressBarInset, nm::progressBarHeight);
       painter->setPen(Qt::NoPen);
@@ -1008,7 +1035,7 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
     }
     const auto bottomInset = layout.subgraph ? nm::handleRowStep : 0;
     if (layout.subgraph && status == "running" && total > 0) {
-      const auto fraction = std::clamp(runtime["progress"].toDouble() / total, 0.0, 1.0);
+      const auto fraction = std::clamp(runtime.progress.value_or(0.0) / total, 0.0, 1.0);
       const QRectF track(inset, box.height() - bottomInset - nm::rowHeight - nm::padding, box.width() - 2 * inset,
                          nm::micro);
       painter->fillRect(track, theme.field);
@@ -1053,9 +1080,9 @@ QList<QRectF> NodePainter::animatedRegion(const CardPaintState &state) {
               QRectF(outer.right() - band, outer.top(), band, outer.height())};
   }
   // The status label and the report link use the pulsing colour.
-  const auto status = state.runtime["status"].toString();
+  const auto &status = state.runtime.status;
   const bool label = !state.runtimeConnected || status == "error" || status == "failed" ||
-                     (layout.subgraph && status == "running" && state.runtime["total"].toDouble() > 0);
+                     (layout.subgraph && status == "running" && state.runtime.total.value_or(0.0) > 0);
   if (label) {
     const auto bottom = box.height() - 2 - (layout.subgraph ? nm::handleRowStep : 0);
     region.append(QRectF(0, bottom - nm::rowHeight - 1, box.width(), nm::rowHeight + 3));

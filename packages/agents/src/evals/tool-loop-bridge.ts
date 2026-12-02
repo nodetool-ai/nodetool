@@ -2,7 +2,10 @@
 import { z } from "zod";
 import type { PermissionCategory } from "../capabilities/types.js";
 import { uiToolSchemas, type NodeMetadata } from "@nodetool-ai/protocol";
-import type { Graph } from "@nodetool-ai/protocol/api-schemas/workflows.js";
+import type {
+  Graph,
+  GraphNodeUiProperties
+} from "@nodetool-ai/protocol/api-schemas/workflows.js";
 import {
   applyWorkflowDocumentTool,
   type WorkflowDocumentToolName
@@ -85,16 +88,10 @@ interface CreateBridgeOptions {
   toolNames?: readonly string[];
 }
 
-/** A node's `ui_properties` on the wire; a title only when it has one. */
-interface WireUiProperties {
-  position: { x: number; y: number };
-  title?: string;
-}
-
 function toGraph(state: ToolLoopState): Graph {
   return {
     nodes: state.nodes.map((node) => {
-      const ui: WireUiProperties = { position: { ...node.position } };
+      const ui: GraphNodeUiProperties = { position: { ...node.position } };
       if (node.data.title !== undefined) ui.title = node.data.title;
       return {
         id: node.id,

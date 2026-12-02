@@ -212,6 +212,20 @@ private slots:
      {"content", "search"}, {"done", true}, {"content_metadata", QJsonObject{{"tool_name", "search"}, {"args", QJsonObject{{"query", "native"}}}}}}) << QString("tool_call");
    QTest::newRow("pcm-stream") << QJsonValue(QJsonArray{QJsonObject{{"type", "chunk"}, {"content_type", "audio"},
      {"content", "AAAAAA=="}, {"done", true}}}) << QString("pcm");
+   QTest::newRow("document-inline") << QJsonValue(QJsonObject{{"type", "document"}, {"name", "guide.md"},
+     {"text", "# Guide\n\nRendered inside the native output panel."}}) << QString("document");
+   QTest::newRow("sketch-inline") << QJsonValue(QJsonObject{{"type", "sketch"}, {"name", "Concept"},
+     {"document", QJsonObject{{"canvas", QJsonObject{{"width", 320}, {"height", 180}, {"backgroundColor", "#1f2937"}}},
+       {"layers", QJsonArray{QJsonObject{{"id", "l1"}, {"type", "raster"}, {"visible", true}, {"data", uri}}}}}}}) << QString("sketch");
+   QTest::newRow("timeline-inline") << QJsonValue(QJsonObject{{"type", "timeline"}, {"name", "Spot"},
+     {"sequence", QJsonObject{{"width", 1920}, {"height", 1080}, {"fps", 30}, {"durationMs", 8000},
+       {"tracks", QJsonArray{QJsonObject{{"id", "v1"}, {"name", "Video"}, {"kind", "video"}},
+                             QJsonObject{{"id", "a1"}, {"name", "Audio"}, {"kind", "audio"}}}},
+       {"clips", QJsonArray{QJsonObject{{"id", "c1"}, {"trackId", "v1"}, {"startMs", 0}, {"durationMs", 5000}},
+                            QJsonObject{{"id", "c2"}, {"trackId", "a1"}, {"startMs", 1000}, {"durationMs", 7000}}}}}}}) << QString("timeline");
+   QTest::newRow("classification-list") << QJsonValue(QJsonArray{
+     QJsonObject{{"type", "classification_result"}, {"label", "dog"}, {"score", 0.92}},
+     QJsonObject{{"type", "classification_result"}, {"label", "cat"}, {"score", 0.08}}}) << QString("dataframe");
    QTest::newRow("unknown") << QJsonValue(QJsonObject{{"type", "future_output"}, {"text", "Unknown typed data remains JSON"}}) << QString("generic");
  }
  void families() {

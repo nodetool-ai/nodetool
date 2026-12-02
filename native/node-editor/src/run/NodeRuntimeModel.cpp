@@ -1,9 +1,9 @@
 #include "NodeRuntimeModel.h"
 #include <QDateTime>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <cmath>
+#include <QJsonArray>    // json-boundary: dynamic preview bounding
+#include <QJsonDocument> // json-boundary: dynamic value text fallback
 #include <algorithm>
+#include <cmath>
 
 namespace nodetool::node_editor {
 bool isTerminalRunStatus(const QString &status) {
@@ -14,7 +14,7 @@ bool terminal(const QString &status) { return isTerminalRunStatus(status); }
 constexpr qsizetype TextLimit = 65536;
 constexpr qsizetype ValueBudget = 131072;
 constexpr qsizetype CollectionLimit = 128;
-QJsonValue bounded(const QJsonValue &value, qsizetype &budget, bool &truncated, int depth = 0) {
+QJsonValue bounded(const QJsonValue &value, qsizetype &budget, bool &truncated, int depth = 0) { // json-boundary: dynamic preview payload
   if (budget <= 0 || depth > 8) { truncated = true; return "[Preview truncated]"; }
   if (value.isString()) {
     const auto source = value.toString();
@@ -29,7 +29,7 @@ QJsonValue bounded(const QJsonValue &value, qsizetype &budget, bool &truncated, 
     return source.left(length);
   }
   if (value.isObject()) {
-    QJsonObject result;
+    QJsonObject result; // json-boundary: dynamic preview payload
     auto object = value.toObject();
     const auto mediaType = object.value("type").toString();
     const bool media = mediaType == "image" || mediaType == "video" || mediaType == "audio";
@@ -47,7 +47,7 @@ QJsonValue bounded(const QJsonValue &value, qsizetype &budget, bool &truncated, 
         for (const auto &key : {"uri", "url", "asset_id", "data", "base64"}) {
           hasLocator = hasLocator || (object.value(key).isString() && !object.value(key).toString().isEmpty());
         }
-        if (!hasLocator) { return QJsonObject{{"type", "preview_omitted"}, {"reason", "Media exceeds preview display limits"}}; }
+        if (!hasLocator) { return QJsonObject{{"type", "preview_omitted"}, {"reason", "Media exceeds preview display limits"}}; } // json-boundary: dynamic preview payload
         object["preview_notice"] = "Oversized media omitted from preview";
       }
     }
@@ -67,7 +67,7 @@ QJsonValue bounded(const QJsonValue &value, qsizetype &budget, bool &truncated, 
       if (media && (key == "uri" || key == "url" || key == "asset_id" || key == "data" || key == "base64") && item.isString()) {
         if (item.toString().size() > budget) {
           truncated = true;
-          return QJsonObject{{"type", "preview_omitted"}, {"reason", "Media exceeds preview display limits"}};
+          return QJsonObject{{"type", "preview_omitted"}, {"reason", "Media exceeds preview display limits"}}; // json-boundary: dynamic preview payload
         }
         budget -= item.toString().size();
         result[key] = item;
@@ -78,7 +78,7 @@ QJsonValue bounded(const QJsonValue &value, qsizetype &budget, bool &truncated, 
     return result;
   }
   if (value.isArray()) {
-    QJsonArray result;
+    QJsonArray result; // json-boundary: dynamic preview payload
     for (const auto &item : value.toArray()) {
       if (result.size() >= CollectionLimit || budget <= 0) { truncated = true; break; }
       budget -= 8;
@@ -89,36 +89,49 @@ QJsonValue bounded(const QJsonValue &value, qsizetype &budget, bool &truncated, 
   budget -= 16;
   return value;
 }
-QJsonValue previewValue(const QJsonValue &value, bool &truncated) {
+QJsonValue previewValue(const QJsonValue &value, bool &truncated) { // json-boundary: dynamic preview payload
   qsizetype budget = ValueBudget;
   return bounded(value, budget, truncated);
 }
-QString text(const QJsonValue &value) {
+QString text(const QJsonValue &value) { // json-boundary: dynamic preview payload
   if (value.isString()) { return value.toString(); }
-  if (value.isUndefined() || value.isNull()) { return {}; }
-  const auto bytes = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
-  return QString::fromUtf8(bytes.mid(1, bytes.size() - 2));
+  if (value.isBool()) { return value.toBool() ? QStringLiteral("true") : QStringLiteral("false"); }
+  if (value.isDouble()) { return QString::number(value.toDouble(), 'g', 12); }
+  if (value.isObject()) {
+    const auto object = value.toObject();
+    if (object.value(QStringLiteral("type")) == QStringLiteral("chunk")) {
+      const auto contentType = object.value(QStringLiteral("content_type")).toString();
+      if (contentType == QStringLiteral("audio")) { return QStringLiteral("Streaming PCM audio"); }
+      if (contentType == QStringLiteral("tool_call")) { return {}; }
+      const auto content = object.value(QStringLiteral("content"));
+      if (content.isString()) { return content.toString(); }
+    }
+    // Structured/media payloads stay in state.outputs and state.result for dedicated renderers;
+    // never stringify raw JSON into the card's plain text preview.
+    return {};
+  }
+  return {};
 }
 }
 NodeRuntimeModel::NodeRuntimeModel(QObject *parent) : QObject(parent) {}
-QJsonObject NodeRuntimeModel::runNodeState(const QString &jobId, const QString &nodeId) const {
+NodeRuntimeState NodeRuntimeModel::runNodeState(const QString &jobId, const QString &nodeId) const {
   const auto run = runs_.constFind(jobId);
-  return run == runs_.cend() ? QJsonObject{} : run->nodes.value(nodeId);
+  return run == runs_.cend() ? NodeRuntimeState{} : run->nodes.value(nodeId);
 }
-QJsonObject NodeRuntimeModel::nodeState(const QString &nodeId) const {
+NodeRuntimeState NodeRuntimeModel::nodeState(const QString &nodeId) const {
   const auto run = runs_.constFind(selected_);
   if (run == runs_.cend()) { return {}; }
   auto state = run->nodes.value(nodeId);
   if (run->truncated) {
-    state["truncated"] = true;
-    state["notice"] = "Run preview truncated to display limits";
-    state["text"] = state["text"].toString() + "\n[Run preview truncated to display limits]";
+    state.truncated = true;
+    state.notice = QStringLiteral("Run preview truncated to display limits");
+    state.text = state.text + QStringLiteral("\n[Run preview truncated to display limits]");
   }
   return state;
 }
-QJsonObject NodeRuntimeModel::edgeState(const QString &edgeId) const {
+EdgeRuntimeState NodeRuntimeModel::edgeState(const QString &edgeId) const {
   const auto run = runs_.constFind(selected_);
-  return run == runs_.cend() ? QJsonObject{} : run->edges.value(edgeId);
+  return run == runs_.cend() ? EdgeRuntimeState{} : run->edges.value(edgeId);
 }
 void NodeRuntimeModel::beginRun(QString jobId) {
   if (jobId.isEmpty() || jobId.size() > 1024) { return; }
@@ -136,11 +149,12 @@ void NodeRuntimeModel::beginRun(QString jobId) {
     Run run;
     if (const auto shown = runs_.constFind(selected_); shown != runs_.cend()) {
       for (auto it = shown->nodes.cbegin(); it != shown->nodes.cend(); ++it) {
-        QJsonObject held;
-        for (const auto *key : {"result", "outputs", "text", "done"}) {
-          if (it.value().contains(QLatin1String(key))) { held[QLatin1String(key)] = it.value()[QLatin1String(key)]; }
-        }
-        if (!held.isEmpty()) { run.nodes.insert(it.key(), held); run.held.insert(it.key()); }
+        NodeRuntimeState held;
+        held.result = it.value().result;
+        held.outputs = it.value().outputs;
+        held.text = it.value().text;
+        held.done = it.value().done;
+        if (!held.isEmpty()) { run.nodes.insert(it.key(), std::move(held)); run.held.insert(it.key()); }
       }
     }
     runs_.insert(jobId, std::move(run));
@@ -168,7 +182,7 @@ void NodeRuntimeModel::setConnected(bool connected) {
   connected_ = connected;
   emit projectionChanged();
 }
-void NodeRuntimeModel::ingest(QString jobId, const QJsonObject event) {
+void NodeRuntimeModel::ingest(QString jobId, const QJsonObject event) { // json-boundary: wire run event decode
   auto found = runs_.find(jobId);
   if (found == runs_.end() || event["job_id"].toString() != jobId) { return; }
   const auto type = event["type"].toString();
@@ -188,7 +202,10 @@ void NodeRuntimeModel::ingest(QString jobId, const QJsonObject event) {
     run.terminal = true;
     run.terminalStatus.clear();
     for (auto it = run.nodes.begin(); it != run.nodes.end(); ++it) {
-      for (const auto *key : {"status", "progress", "total", "progressStarted"}) { it.value().remove(QLatin1String(key)); }
+      it.value().status.clear();
+      it.value().progress.reset();
+      it.value().total.reset();
+      it.value().progressStarted.reset();
     }
     run.edges.clear();
     if (selected_ == jobId) { emit projectionChanged(); }
@@ -198,12 +215,13 @@ void NodeRuntimeModel::ingest(QString jobId, const QJsonObject event) {
   // job_update, which carries the real outcome.
   if (type == "job_resumed" && event["replay_count"].toDouble() > 0) { return; }
   if (type == "job_update" || type == "job_resumed") {
-    if (run.terminal || !terminal(event["status"].toString())) { return; }
+    const auto status = event["status"].toString();
+    if (run.terminal || !terminal(status)) { return; }
     run.terminal = true;
-    run.terminalStatus = event["status"].toString();
+    run.terminalStatus = status;
     for (auto it = run.nodes.begin(); it != run.nodes.end(); ++it) {
-      if (!terminal(it.value()["status"].toString())) {
-        it.value()["status"] = event["status"];
+      if (!terminal(it.value().status)) {
+        it.value().status = status;
       }
     }
     // Edge reports stay for the finished run: the canvas still marks the
@@ -217,8 +235,9 @@ void NodeRuntimeModel::ingest(QString jobId, const QJsonObject event) {
     if (id.isEmpty() || id.size() > 1024) { return; }
     const auto status = event["status"].toString();
     if (status.size() > 1024) { run.truncated = true; }
-    const QJsonObject state{{"status", status.left(1024)},
-                            {"counter", event["counter"].isDouble() ? event["counter"] : QJsonValue{}}};
+    EdgeRuntimeState state;
+    state.status = status.left(1024);
+    if (event["counter"].isDouble()) { state.counter = event["counter"].toDouble(); }
     if (run.edges.value(id) == state) { return; }
     if (!run.edges.contains(id) && run.edges.size() >= 10000) {
       run.edges.erase(run.edges.begin());
@@ -240,42 +259,47 @@ void NodeRuntimeModel::ingest(QString jobId, const QJsonObject event) {
     return;
   }
   auto state = run.nodes.value(id);
-  const bool stopped = run.terminal || terminal(state["status"].toString());
-  bool truncated = state["truncated"].toBool();
-  if (run.terminal && state["status"].toString().isEmpty() && !run.terminalStatus.isEmpty()) { state["status"] = run.terminalStatus; }
+  const bool stopped = run.terminal || terminal(state.status);
+  bool truncated = state.truncated;
+  if (run.terminal && state.status.isEmpty() && !run.terminalStatus.isEmpty()) { state.status = run.terminalStatus; }
   if (type == "node_update") {
     if (!stopped) {
       const auto status = event["status"].toString();
       if (status.size() > 1024) { truncated = true; }
-      state["status"] = status.left(1024);
+      state.status = status.left(1024);
     }
     if (event["error"].isString() && !event["error"].toString().isEmpty()) {
-      state["error"] = previewValue(event["error"], truncated);
+      state.error = previewValue(event["error"], truncated).toString();
     }
-    if (event["result"].isObject()) { state["result"] = previewValue(event["result"], truncated); }
+    if (event["result"].isObject()) {
+      state.result = previewValue(event["result"], truncated).toObject();
+    }
   } else if (type == "node_progress") {
     if (stopped) { return; }
     const auto progress = event["progress"].toDouble(-1), total = event["total"].toDouble(-1);
     if (!std::isfinite(progress) || !std::isfinite(total) || progress < 0 || total < 0) { return; }
     // NodeProgress.tsx estimates the remaining time from when progress first showed.
-    if (!state.contains("progressStarted") || progress < state["progress"].toDouble()) {
-      state["progressStarted"] = double(QDateTime::currentMSecsSinceEpoch());
+    if (!state.progressStarted.has_value() || progress < state.progress.value_or(0.0)) {
+      state.progressStarted = double(QDateTime::currentMSecsSinceEpoch());
     }
-    state["progress"] = progress;
-    state["total"] = total;
-    if (state["status"].toString().isEmpty()) { state["status"] = "running"; }
+    state.progress = progress;
+    state.total = total;
+    if (state.status.isEmpty()) { state.status = QStringLiteral("running"); }
   } else if (type == "generation_complete") {
-    state["result"] = previewValue(event["outputs"].toObject(), truncated);
+    state.result = previewValue(event["outputs"].toObject(), truncated).toObject();
   } else {
     const auto name = event["output_name"].toString();
     if (!event.contains("value") || name.size() > 1024) { return; }
     // The first output of this run replaces the held outputs instead of appending.
     if (run.held.remove(id)) {
-      for (const auto *key : {"outputs", "text", "done"}) { state.remove(QLatin1String(key)); }
+      state.outputs.reset();
+      state.text.clear();
+      state.done.reset();
     }
-    auto outputs = state["outputs"].toObject();
+    QJsonObject outputs = state.outputs.value_or(QJsonObject{}); // json-boundary: dynamic streamed output map
     auto value = event["value"];
-    if (value.isString() && event["disposition"] != "replace") {
+    const bool replaceDisposition = event["disposition"] == "replace";
+    if (value.isString() && !replaceDisposition) {
       value = outputs[name].toString() + value.toString();
     }
     value = previewValue(value, truncated);
@@ -284,23 +308,31 @@ void NodeRuntimeModel::ingest(QString jobId, const QJsonObject event) {
       truncated = true;
     }
     outputs[name] = value;
-    state["outputs"] = previewValue(outputs, truncated);
-    const auto display = text(value);
+    state.outputs = previewValue(outputs, truncated).toObject();
+    QString display = text(value);
+    if (!replaceDisposition && value.isObject()) {
+      const auto obj = value.toObject();
+      if (obj.value(QStringLiteral("type")) == QStringLiteral("chunk")
+          && obj.value(QStringLiteral("content_type")) != QStringLiteral("audio")
+          && obj.value(QStringLiteral("content_type")) != QStringLiteral("tool_call")
+          && obj.value(QStringLiteral("content")).isString()) {
+        display = state.text + display;
+      }
+    }
     if (display.size() > TextLimit) { truncated = true; }
-    state["text"] = display.left(TextLimit);
-    state["done"] = event["done"].toBool();
+    state.text = display.left(TextLimit);
+    state.done = event["done"].toBool();
   }
   if (truncated) {
-    state["truncated"] = true;
-    state["notice"] = "Preview truncated to display limits";
-    const auto error = state["error"].toString();
-    if (!error.isEmpty()) { state["error"] = error.left(TextLimit) + "\n[Preview truncated to display limits]"; }
-    auto display = state["text"].toString();
-    if (display.isEmpty()) { display = text(state["result"]).left(TextLimit); }
-    state["text"] = display.left(TextLimit) + "\n[Preview truncated to display limits]";
+    state.truncated = true;
+    state.notice = QStringLiteral("Preview truncated to display limits");
+    if (!state.error.isEmpty()) { state.error = state.error.left(TextLimit) + QStringLiteral("\n[Preview truncated to display limits]"); }
+    auto display = state.text;
+    if (display.isEmpty() && state.result.has_value()) { display = text(*state.result).left(TextLimit); }
+    state.text = display.left(TextLimit) + QStringLiteral("\n[Preview truncated to display limits]");
   }
   if (state == run.nodes.value(id)) { return; }
-  run.nodes[id] = state;
+  run.nodes[id] = std::move(state);
   if (selected_ == jobId) { emit nodeChanged(id); }
 }
 }

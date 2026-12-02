@@ -2,7 +2,8 @@
 
 #include "CanvasStyle.h"
 #include "graph/CardBodyPainter.h"
-#include <QJsonObject>
+#include "run/NodeRuntimeModel.h"
+#include <QJsonValue> // json-boundary: Lexical comment rich-text payload
 
 namespace nodetool::canvas {
 struct HandlePaintState {
@@ -37,10 +38,11 @@ struct CardPaintState {
   bool runtimeConnected = false;
   bool headerActionHovered = false;
   bool footerHovered = false;
-  QJsonValue comment;
-  QJsonObject runtime;
+  QJsonValue comment; // json-boundary: Lexical comment rich-text payload
+  node_editor::NodeRuntimeState runtime;
   QRectF outputRect;
   QImage preview;
+  bool hasCanvasMedia = false;
   CardBodyPaintState body;
   QList<HandlePaintState> handles;
   // Non-owning per-scene SVG icon cache, borrowed for this paint call.

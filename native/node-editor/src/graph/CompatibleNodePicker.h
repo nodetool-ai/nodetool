@@ -1,16 +1,19 @@
 #pragma once
 
 #include <memory>
+#include <optional>
+#include <vector>
 #include <QObject>
 #include <QPointer>
-#include <QJsonArray>
-#include <QJsonObject>
+#include <QJsonArray> // json-boundary: legacy catalog facade and command batch
+#include <QJsonObject> // json-boundary: document command payload and dynamic property overrides
 #include <QPointF>
 #include <QHash>
 #include <QVariantList>
 #include <QVector>
 #include <qtnodes/Definitions.hpp>
 #include "CatalogSearch.h"
+#include "model/generated/NodeEditorSchema.h"
 #include <functional>
 class QQmlEngine;
 namespace nodetool {
@@ -39,7 +42,8 @@ public:
                        QuickCanvas &canvas, QQmlEngine *engine,
                        QObject *parent = nullptr);
   ~CompatibleNodePicker() override;
-  void setCatalog(const QJsonArray &catalog);
+  void setTypedCatalog(std::vector<node_editor::schema::NodeMetadata> catalog);
+  void setCatalog(const QJsonArray &catalog); // json-boundary: legacy JSON facade
   QVariantList rows() const;
   QVariantList fixedRows() const;
   QString query() const { return query_; }
@@ -51,7 +55,7 @@ public:
   bool canDeleteOutput() const;
   // Create `type` beside `source`'s output and wire the output into `targetPort` as one document step.
   bool addConnected(QtNodes::NodeId source, const QString &outputName, const QString &type, const QString &targetPort);
-  std::function<bool(const QJsonObject &)> applyCommand;
+  std::function<bool(const QJsonObject &)> applyCommand; // json-boundary: document command callback
   // The recent node types, most recent first. The loose-wire list ranks them first.
   std::function<QStringList()> recentTypes;
 public slots:
@@ -85,8 +89,7 @@ private:
   QuickCanvas &canvas_;
   QPointer<QQmlEngine> engine_;
   std::unique_ptr<CanvasOverlay> widget_;
-  QJsonArray catalog_;
-  // One row with its search text folded once.
+  std::vector<node_editor::schema::NodeMetadata> catalog_;
   // One row with its search text folded once, and the node fields the ranking reads.
   struct Candidate { QVariantMap row; QString text, label; CatalogSearchNode node; };
   QVector<Candidate> candidates_;
@@ -101,7 +104,7 @@ private:
   QtNodes::NodeId node_ = QtNodes::InvalidNodeId;
   QtNodes::PortType port_ = QtNodes::PortType::None;
   QtNodes::PortIndex index_ = 0;
-  QJsonObject type_;
+  node_editor::schema::PropertyTypeMetadata type_;
   QPointF position_;
   bool active_ = false;
   int generation_ = 0;
@@ -115,30 +118,31 @@ private:
   // One fixed row: the node it creates, the port that takes the wire, and its presets.
   struct FixedAction {
     QString key, label, type, port, receivingName;
-    QJsonObject overrides;
+    QJsonObject overrides; // json-boundary: dynamic node property overrides
     bool replaceTarget = false, destructive = false;
     // Transform output / Create value with AI: a Code node with one slot typed from the handle.
     bool code = false;
   };
   QVector<FixedAction> fixed_;
-  QJsonObject metadataFor(const QString &type) const;
+  const node_editor::schema::NodeMetadata *metadataFor(const QString &type) const;
   void buildFixed();
   bool initialize(QtNodes::NodeId node, QtNodes::PortType port,
                   QtNodes::PortIndex index, const QPointF &position);
   void showWidget();
   static void addCandidate(QVector<Candidate> &into, QVariantMap row);
   QVector<Candidate> catalogCandidates() const;
-  void applyBody(const QString &port, const QJsonArray &prefix = {},
-                 const QJsonObject &sourceTypeOverride = {}, bool newDynamicInput = false);
+  void applyBody(const QString &port, const QJsonArray &prefix = {}, // json-boundary: document command batch prefix
+                 const std::optional<node_editor::schema::PropertyTypeMetadata> &sourceTypeOverride = std::nullopt,
+                 bool newDynamicInput = false);
   bool current() const;
   // `receivingName` names a new node that declares `name`. `replaceTarget` first removes
   // the edges into `resource`'s input `handle`, as the web input menu does.
-  QJsonObject connectCommand(const QJsonObject &metadata, bool forward, const QString &resource, const QString &handle,
-                             const QString &port, const QPointF &position, QString &id,
-                             const QJsonObject &overrides = {}, const QString &receivingName = {},
-                             bool replaceTarget = false, const QJsonObject &dynamic = {}) const;
+  QJsonObject connectCommand(const node_editor::schema::NodeMetadata &metadata, bool forward, const QString &resource, // json-boundary: document command batch output
+                             const QString &handle, const QString &port, const QPointF &position, QString &id,
+                             const QJsonObject &overrides = {}, const QString &receivingName = {}, // json-boundary: dynamic property overrides
+                             bool replaceTarget = false, const QJsonObject &dynamic = {}) const; // json-boundary: dynamic slot overrides
   // The Code node, its seeded slot and the wire for an AI row (useCodeGenFromHandle.ts).
-  bool chooseCode(const QJsonObject &metadata);
+  bool chooseCode(const node_editor::schema::NodeMetadata &metadata);
   bool owns(QObject *object) const;
   void positionWidget();
 };

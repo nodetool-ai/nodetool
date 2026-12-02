@@ -9405,6 +9405,10 @@
           "button": "UberLLM-API-Schlüssel abrufen",
           "tooltip": "Zur UberLLM-API-Schlüsselseite"
         },
+        "MORSE_API_KEY": {
+          "button": "Morse-API-Schlüssel abrufen",
+          "tooltip": "Zur Morse-API-Schlüsselseite"
+        },
         "HF_TOKEN": {
           "button": "Hugging-Face-Token abrufen",
           "tooltip": "Zur Hugging-Face-Token-Seite"

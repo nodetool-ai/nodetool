@@ -3,7 +3,7 @@
 #include "graph/CompositorGeometry.h"
 #include "canvas/CanvasStyle.h"
 #include <QImage>
-#include <QJsonObject>
+#include <QJsonObject> // json-boundary: document command and legacy node facade
 #include <QObject>
 #include <QPointer>
 #include <QVariantList>
@@ -33,7 +33,7 @@ public:
     explicit CompositorLayoutEditor(QObject *parent = nullptr);
     // The node and the card's loaded sources. Called again whenever either
     // changes. A drag in progress keeps its preview.
-    void setNode(const QJsonObject &node, const QHash<QString, CardMediaItem> &sources);
+    void setNode(const QJsonObject &node, const QHash<QString, CardMediaItem> &sources); // json-boundary: legacy node facade
     QString nodeId() const { return nodeId_; }
 
     int canvasWidth() const { return canvas_.width(); }
@@ -76,7 +76,7 @@ public:
 
 signals:
     void changed();
-    void commandRequested(const QJsonObject &command, const QString &title);
+    void commandRequested(const QJsonObject &command, const QString &title); // json-boundary: document command payload
     void layerActionRequested(const QString &action, int index);
 
 private:
@@ -91,7 +91,7 @@ private:
     void commitLayers(const QVector<CompositorLayer> &layers, const QString &title);
     void commitTransform(int index, const compositor::LayerTransform &transform, const QString &title);
     QString nodeId_;
-    QJsonObject node_;
+    QSizeF storedCanvasSize_;
     QStringList keys_;
     QVector<CompositorLayer> layers_;
     QHash<QString, CardMediaItem> sources_;

@@ -143,7 +143,7 @@ private slots:
     // A card that ran cleanly has no Report control.
     runtime.beginRun(QStringLiteral("next"));
     runtime.ingest(QStringLiteral("next"), {{"type", "node_update"}, {"job_id", "next"}, {"node_id", "llm"}, {"status", "completed"}});
-    QCOMPARE(f.model.runtimeState(f.id("llm"))["status"].toString(), QStringLiteral("completed"));
+    QCOMPARE(f.model.runtimeState(f.id("llm")).status, QStringLiteral("completed"));
     QTest::mouseClick(&f.canvas.viewportWidget(), Qt::LeftButton, {}, point);
     QTest::qWait(50);
     QCOMPARE(requested.size(), 1);

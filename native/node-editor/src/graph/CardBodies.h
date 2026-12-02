@@ -1,11 +1,14 @@
 #pragma once
 #include <array>
 #include <optional>
+#include "CompositorGeometry.h"
 #include "NodeLayout.h"
+#include "../model/generated/NodeEditorSchema.h"
+#include "../run/NodeRuntimeModel.h"
 #include <QHash>
 #include <QImage>
-#include <QJsonArray>
-#include <QJsonObject>
+#include <QJsonArray> // json-boundary: legacy JSON facade and dynamic collection/compositor property payloads
+#include <QJsonObject> // json-boundary: legacy JSON facade and dynamic node data payloads
 #include <QSet>
 #include <QVariantMap>
 #include <QTextLayout>
@@ -16,22 +19,36 @@
 namespace nodetool {
 class CardMediaStore;
 
+struct PortDescriptor {
+    QString name;
+    QString title;
+    node_editor::schema::PropertyTypeMetadata type;
+    bool typeAsString = false;
+    QJsonObject toJson() const; // json-boundary: legacy WorkflowGraphModel::ports() facade
+};
+
 // The body a node type draws, as the bespoke registry in
 // web/src/components/node_types/editing/bespokeRegistry.ts, ReactFlowWrapper.tsx
 // and the content card registry route it.
-CardBody cardBodyFor(const QString &type, const QJsonObject &metadata);
+bool isContentCardNodeTyped(const QString &type, const node_editor::schema::NodeMetadata *metadata = nullptr);
+bool showsCardOutput(CardBody body);
+CardBody cardBodyForTyped(const QString &type, const node_editor::schema::NodeMetadata *metadata = nullptr);
+CardBody cardBodyFor(const QString &type, const QJsonObject &metadata); // json-boundary: legacy JSON overload
 
 // A bespoke body draws its own handles. Connected hidden properties retain
 // canonical ports, while the scene suppresses their paint and hit targets.
 bool drawsOwnHandles(CardBody body);
-bool bespokeHandle(CardBody body, const QJsonObject &metadata, const QString &name);
+bool bespokeHandleTyped(CardBody body, const node_editor::schema::NodeMetadata *metadata, const QString &name);
+bool bespokeHandle(CardBody body, const QJsonObject &metadata, const QString &name); // json-boundary: legacy JSON overload
 
 // Model pickers shown on the card, as resolveModelChipNames in web/src/utils/exposedInputs.ts.
 bool isModelTypeName(const QString &type);
-QStringList modelChipNames(const QJsonObject &metadata, const QJsonObject &ui);
+QStringList modelChipNamesTyped(const node_editor::schema::NodeMetadata &metadata, const node_editor::schema::GraphNodeUiProperties &ui);
+QStringList modelChipNames(const QJsonObject &metadata, const QJsonObject &ui); // json-boundary: legacy JSON overload
 
 // The header icon type, as BaseNode, OutputNode and PreviewNode pass iconType.
-QString headerIconType(CardBody body, const QJsonObject &metadata);
+QString headerIconTypeTyped(CardBody body, const node_editor::schema::NodeMetadata &metadata);
+QString headerIconType(CardBody body, const QJsonObject &metadata); // json-boundary: legacy JSON overload
 
 // A schema-driven provider node of DynamicSchemaNodeShell.tsx: fal, kie or
 // replicate. Its card keeps the generic rows and adds the model to the title,
@@ -48,8 +65,10 @@ struct SchemaProvider {
 // The provider of a node type, or an empty label for any other node.
 SchemaProvider schemaProvider(const QString &type);
 // The title detail, as the shell's titleDetail, and the footer caption.
-QString schemaTitleDetail(const SchemaProvider &provider, const QJsonObject &ui);
-QString schemaFooter(const SchemaProvider &provider, const QJsonObject &ui);
+QString schemaTitleDetailTyped(const SchemaProvider &provider, const node_editor::schema::GraphNodeUiProperties &ui);
+QString schemaFooterTyped(const SchemaProvider &provider, const node_editor::schema::GraphNodeUiProperties &ui);
+QString schemaTitleDetail(const SchemaProvider &provider, const QJsonObject &ui); // json-boundary: legacy JSON overload
+QString schemaFooter(const SchemaProvider &provider, const QJsonObject &ui); // json-boundary: legacy JSON overload
 
 // computeHistogramFromRgba: 256 bins of R, G, B and Rec. 709 luminance.
 struct ImageHistogram {
@@ -99,18 +118,21 @@ struct CompositorLayer {
     QString blend = QStringLiteral("normal");
     bool visible = true;
     // LayerTransform2D: the center in canvas pixels, scale and rotation in radians.
-    std::optional<QJsonObject> transform;
+    std::optional<compositor::LayerTransform> transform;
 };
-QStringList compositorLayerKeys(const QJsonObject &node);
-QVector<CompositorLayer> compositorLayers(const QJsonObject &node);
-QJsonArray compositorLayersJson(const QVector<CompositorLayer> &layers);
+QStringList compositorLayerKeysTyped(const node_editor::schema::GraphNode &node);
+QVector<CompositorLayer> compositorLayersTyped(const node_editor::schema::GraphNode &node);
+QSize compositorCanvasSizeTyped(const node_editor::schema::GraphNode &node, const QHash<QString, CardMediaItem> &sources);
+QStringList compositorLayerKeys(const QJsonObject &node); // json-boundary: legacy JSON overload
+QVector<CompositorLayer> compositorLayers(const QJsonObject &node); // json-boundary: legacy JSON overload
+QJsonArray compositorLayersJson(const QVector<CompositorLayer> &layers); // json-boundary: dynamic compositor layers property payload
 const QVector<std::pair<QString, QString>> &compositorBlendModes();
 // CompositorPreview: the layers drawn bottom first (image_0 is on top), each
 // at its transform or contain-fit centered, on a canvas scaled to fit area.
 QImage compositeLayers(const QStringList &keys, const QVector<CompositorLayer> &layers, const QHash<QString, CardMediaItem> &sources,
                        const QSize &canvas, const QSizeF &area);
 // canvas_width and canvas_height, or else the first visible layer's size, or 512.
-QSize compositorCanvasSize(const QJsonObject &node, const QHash<QString, CardMediaItem> &sources);
+QSize compositorCanvasSize(const QJsonObject &node, const QHash<QString, CardMediaItem> &sources); // json-boundary: legacy JSON overload
 
 // The loader a composite node shows in place of a property, as
 // WorkflowLoader.tsx and AppLoader.tsx: a select over the server's workflows
@@ -126,7 +148,7 @@ struct ChildPicker {
 // The picker of a Workflow or App node, or an empty property for any other node.
 ChildPicker childPicker(const QString &type);
 // The stored pick as the select's value, or an empty map when nothing is picked.
-QVariantMap childPickerReference(const ChildPicker &picker, const QJsonObject &data);
+QVariantMap childPickerReference(const ChildPicker &picker, const QJsonObject &data); // json-boundary: dynamic node data map
 // A property a composite body stores without showing it, as AppNodeContent
 // hides app_json and SubgraphNodeContent hides graph.
 bool compositeHiddenProperty(const QString &type, const QString &name);
@@ -139,9 +161,9 @@ bool comfySchemaNode(const QString &type);
 QColor comfyAccent();
 
 struct CardBodyInput {
-    QJsonObject node;
-    QJsonObject metadata;
-    QJsonArray inputs;
+    node_editor::schema::GraphNode node;
+    node_editor::schema::NodeMetadata metadata;
+    QVector<PortDescriptor> inputs;
     int outputCount = 0;
     QHash<QString, QVariantMap> fields;
     bool dimensionsLinked = false;
@@ -158,7 +180,7 @@ struct CardBodyInput {
     PainterView painter;
     QImage paintMask;
     // The node's run state, which the List Generator body lists its items from.
-    QJsonObject runtime;
+    node_editor::NodeRuntimeState runtime;
     // The List Generator items the user expanded, by index.
     QSet<int> expandedItems;
     // Loaded thumbnails for the Collection body's image tiles, when the card has them.
@@ -216,7 +238,8 @@ void resizeResultArea(NodeLayout &layout, int extra);
 inline constexpr auto setVariableType = "nodetool.variable.SetVariable";
 // Every variable name defined by a Set Variable node, as collectVariableNames
 // in web/src/components/node_types/editing/variableGraph.ts.
-QStringList graphVariableNames(const QJsonArray &nodes);
+QStringList graphVariableNamesTyped(const node_editor::schema::Rows<node_editor::schema::GraphNode> &nodes);
+QStringList graphVariableNames(const QJsonArray &nodes); // json-boundary: legacy JSON overload
 // Bodies whose layout reads the graph's variable names.
 bool readsGraphVariables(CardBody body);
 
@@ -249,19 +272,19 @@ double steppedVideoTime(double seconds, int frames, double fps = videoFrameRate)
 
 // ListGeneratorBody.tsx: the item strings of a run, from the list on the
 // `output` handle, and an item's first line without markdown markers.
-QStringList listGeneratorItems(const QJsonObject &runtime);
+QStringList listGeneratorItems(const node_editor::NodeRuntimeState &runtime);
 QString listItemPreview(const QString &item);
 
 // The Collection node keeps `{ type, uri, asset_id, name }` items of one type,
 // as web/src/utils/collectionItems.ts. The first item's type locks the rest.
 inline constexpr auto collectionNodeType = "nodetool.control.Collection";
-QString collectionType(const QJsonArray &items);
+QString collectionType(const QJsonArray &items); // json-boundary: dynamic collection items property array
 struct CollectionAppend {
     bool ok = false;
-    QJsonArray items;
+    QJsonArray items; // json-boundary: dynamic collection items property array
     // On a rejected drop, the type the collection holds.
     QString expected;
 };
 // Appends the items of the collection's type and skips ones already present.
-CollectionAppend appendCollectionItems(const QJsonArray &existing, const QJsonArray &incoming);
+CollectionAppend appendCollectionItems(const QJsonArray &existing, const QJsonArray &incoming); // json-boundary: dynamic collection items property array
 } // namespace nodetool

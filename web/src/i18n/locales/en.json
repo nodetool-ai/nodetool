@@ -9405,6 +9405,10 @@
           "button": "Get UberLLM API key",
           "tooltip": "Go to UberLLM API keys page"
         },
+        "MORSE_API_KEY": {
+          "button": "Get Morse API key",
+          "tooltip": "Go to Morse API keys page"
+        },
         "HF_TOKEN": {
           "button": "Get Hugging Face token",
           "tooltip": "Go to Hugging Face tokens page"

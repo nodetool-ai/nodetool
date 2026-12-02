@@ -1,13 +1,26 @@
 #pragma once
-#include <QJsonArray>
-#include <QJsonObject>
+#include <QJsonObject> // json-boundary: tRPC HTTP wire boundary
 #include <QNetworkAccessManager>
 #include <QSet>
 #include <QTimer>
 #include <QUrl>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QVector>
 #include <functional>
 
 namespace nodetool::node_editor {
+struct BuiltinPack {
+    QString id;
+    bool required = false;
+    bool enabled = false;
+    QVariantMap fields;
+};
+struct SecretEntry {
+    QString key;
+    bool configured = false;
+    bool operator==(const SecretEntry &) const = default;
+};
 class PackSetup : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList packs READ packs NOTIFY changed)
@@ -44,13 +57,14 @@ signals:
     void registryRefreshRequested();
 private:
     void sync();
-    void request(const QString &route, const QJsonObject &body, bool mutation,
-                 std::function<void(QJsonObject)> done);
+    void request(const QString &route, const QJsonObject &body, bool mutation, // json-boundary: tRPC HTTP wire boundary
+                 std::function<void(QJsonObject)> done); // json-boundary: tRPC HTTP wire boundary
     QNetworkAccessManager network_;
     QTimer secretTimer_;
     QUrl origin_;
     QString token_, user_, error_;
-    QJsonArray packs_, secrets_;
+    QVector<BuiltinPack> packs_;
+    QVector<SecretEntry> secrets_;
     // Cached because QML asks for every catalog namespace on each refresh.
     QStringList enabledCategories_;
     QStringList nodeTypes_;

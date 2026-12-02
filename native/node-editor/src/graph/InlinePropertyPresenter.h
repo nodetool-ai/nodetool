@@ -1,7 +1,7 @@
 #pragma once
 
 #include <memory>
-#include <QJsonObject>
+#include <QJsonObject> // json-boundary: document command payload
 #include <QObject>
 #include <QPointer>
 #include <QRectF>
@@ -41,7 +41,7 @@ public:
   bool popupOpen() const { return !popupRect_.isEmpty(); }
   std::function<bool(const QString &, const QString &, const QVariant &)> commitProperty;
   // Applies a batch, such as a linked width and height, as one undo step.
-  std::function<bool(const QJsonObject &)> commitCommand;
+  std::function<bool(const QJsonObject &)> commitCommand; // json-boundary: document command payload
 public slots:
   void activate(QtNodes::NodeId id, const QString &name);
   void cancel();

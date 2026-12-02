@@ -9544,6 +9544,10 @@
           "button": "Obtener la clave API de UberLLM",
           "tooltip": "Vaya a la plataforma UberLLM para obtener su clave API"
         },
+        "MORSE_API_KEY": {
+          "button": "Obtener la clave API de Morse",
+          "tooltip": "Vaya a la plataforma Morse para obtener su clave API"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Obtener clave de ruta API",
           "tooltip": "Ir a la página de claves API de ruta API"

@@ -1,0 +1,23 @@
+{
+  "source": "packages/protocol/src/api-schemas/{workflows,nodes}.ts, packages/protocol/src/{messages,run-trace}.ts",
+  "policy": "validation-only; server remains validator",
+  "count": 2,
+  "refinements": [
+    {
+      "path": "TraceRecord.trace_id",
+      "schemaName": "(anon)",
+      "defType": "string",
+      "kind": "refine",
+      "index": 1,
+      "client": "server-only: server mints and validates nonzero OTel trace ids"
+    },
+    {
+      "path": "TraceRecord.span_id",
+      "schemaName": "(anon)",
+      "defType": "string",
+      "kind": "refine",
+      "index": 1,
+      "client": "server-only: server mints and validates nonzero OTel span ids"
+    }
+  ]
+}

@@ -70,6 +70,11 @@ public:
     Q_INVOKABLE void removeProperty(const QString &nodeId, const QString &name) { emit removeRequested(nodeId, name); }
     // Report on a failure banner in an editor opens a prefilled bug report. `source` names the surface.
     Q_INVOKABLE void reportError(const QString &source, const QString &text) { emit reportRequested(source, text); }
+    // Opens the spacious code editor dialog for a code property, carrying any unsaved draft.
+    Q_INVOKABLE void openCodeEditor(const QString &nodeId, const QString &name, const QString &draft,
+                                    const QString &nodeType, const QString &title, bool writable) {
+        emit codeEditorRequested(nodeId, name, draft, nodeType, title, writable);
+    }
     // Empty text hides the tool tip.
 
 signals:
@@ -81,6 +86,8 @@ signals:
     void commitRequested(const QString &nodeId, const QString &name, const QVariant &value);
     void removeRequested(const QString &nodeId, const QString &name);
     void reportRequested(const QString &source, const QString &text);
+    void codeEditorRequested(const QString &nodeId, const QString &name, const QString &draft,
+                             const QString &nodeType, const QString &title, bool writable);
 
 private:
     QString selection_;

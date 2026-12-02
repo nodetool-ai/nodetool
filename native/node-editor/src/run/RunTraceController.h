@@ -1,6 +1,6 @@
 #pragma once
-#include <QJsonArray>
-#include <QJsonObject>
+#include <QJsonObject> // json-boundary: tRPC request/response transport
+#include <QList>
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QTimer>
@@ -8,6 +8,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <functional>
+#include <optional>
 
 namespace nodetool::node_editor {
 // Stored run inspection over the server's runs.* tRPC queries: packages/websocket/src/trpc/routers/runs.ts.
@@ -49,6 +50,53 @@ class RunTraceController final : public QObject {
   Q_PROPERTY(bool configured READ configured NOTIFY changed)
   Q_PROPERTY(QString copied READ copied NOTIFY changed)
 public:
+  struct RunParent { QString kind; QString id; };
+  struct RunRecord {
+    QString id;
+    QString kind;
+    QString status;
+    QString startedAt;
+    QString endedAt;
+    QString error;
+    bool hasError = false;
+    QString appOperationId;
+    QList<RunParent> parents;
+    bool isEmpty() const { return id.isEmpty(); }
+  };
+  struct TraceEvent {
+    QString name;
+    double timeMs = 0;
+    QVariantList attributes;
+  };
+  struct TraceSpanNode {
+    int depth = 0;
+    QString spanId;
+    QString name;
+    QString statusCode;
+    QString error;
+    QString traceSource;
+    QString nodeId;
+    QString rawJson;
+    double startTimeMs = 0;
+    double endTimeMs = 0;
+    double durationMs = 0;
+    std::optional<double> costUsd;
+    QVariantList attributes;
+    QList<TraceEvent> events;
+  };
+  struct TraceLogEntry {
+    QString id;
+    QString level;
+    bool hasLevel = false;
+    QString name;
+    QString source;
+    QString spanId;
+    QString spanName;
+    QString message;
+    double timeMs = 0;
+    QVariantList attributes;
+  };
+
   explicit RunTraceController(QObject *parent = nullptr);
   void configure(const QUrl &origin, const QString &token = {}, const QString &userId = "1");
   // The workflow whose runs the panel lists. An empty ID lists every run.
@@ -112,9 +160,9 @@ signals:
   void changed();
 private:
   enum Kind { ListKind, SummaryKind, TraceKind, FocusKind, LogsKind, KindCount };
-  using Result = std::function<void(QJsonObject)>;
+  using Result = std::function<void(QJsonObject)>; // json-boundary: tRPC reply decode
   void cancel();
-  void request(Kind kind, const QString &procedure, const QJsonObject &input, Result done);
+  void request(Kind kind, const QString &procedure, const QJsonObject &input, Result done); // json-boundary: tRPC request/reply
   void fail(Kind kind, const QString &message);
   void loadRuns(bool append);
   void loadSummary();
@@ -122,9 +170,10 @@ private:
   void loadFocus();
   void loadLogs(bool append);
   void loadRunData();
-  void applyTrace(const QJsonObject &result);
-  void applyFocus(const QJsonObject &result);
-  void applyLogs(const QJsonObject &result, bool append);
+  void applyTrace(const QJsonObject &result); // json-boundary: tRPC runs.trace decode
+  void applyFocus(const QJsonObject &result); // json-boundary: tRPC runs.trace focus decode
+  void rebuildSpans();
+  void applyLogs(const QJsonObject &result, bool append); // json-boundary: tRPC runs.logs decode
   void rebuildLogs();
   void resolvePendingNode();
   void tick();
@@ -135,13 +184,13 @@ private:
   QString m_nextRuns, m_nextLogs, m_name, m_focusedSpan, m_logLevel, m_logSource, m_selectedLog, m_pendingNode;
   QString m_copied;
   QString m_focusJson;
-  QJsonArray m_runs;
-  QJsonObject m_run;
+  QList<RunRecord> m_runs;
+  RunRecord m_run;
   QVariantMap m_summary, m_focus;
   QVariantList m_browserSpans, m_serverSpans, m_choices, m_logRows;
   QStringList m_traceNotices, m_focusNotices, m_logNotices, m_logSources;
-  QJsonArray m_traceNodes, m_focusNodes;
-  QList<QJsonObject> m_logEntries;
+  QList<TraceSpanNode> m_traceNodes, m_focusNodes;
+  QList<TraceLogEntry> m_logEntries;
   QString m_errors[KindCount];
   bool m_loading[KindCount] = {};
   bool m_moreLogs = false;
