@@ -56,6 +56,8 @@ jobs:
           npm ci --ignore-scripts
           npm run rebuild:native
           npx playwright install --with-deps chromium
+      - name: Enable Chromium sandbox
+        uses: ./.github/actions/chromium-sandbox
       - name: Provision pinned browser SDK
         run: |
           git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
@@ -99,7 +101,7 @@ jobs:
       - name: Install graphics and Qt
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build pkg-config libvulkan-dev \
+          sudo apt-get install -y cmake ninja-build pkg-config ffmpeg libvulkan-dev \
             mesa-vulkan-drivers vulkan-tools vulkan-validationlayers libgl1-mesa-dev libxkbcommon-dev libfontconfig1-dev libegl1 \
             xvfb xauth libx11-xcb1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xfixes0 \
@@ -152,12 +154,15 @@ jobs:
         with:
           name: native-browser-profile
           path: packages/game-renderer/dist
+      - name: Install Chromium for browser comparison
+        run: npx playwright install --with-deps chromium
+      - name: Enable Chromium sandbox
+        uses: ./.github/actions/chromium-sandbox
       - name: Compare native and browser rendering
         env:
           QT_QPA_PLATFORM: xcb
           QSG_RHI_BACKEND: vulkan
         run: |
-          npx playwright install --with-deps chromium
           npm run build:native-browser --workspace=packages/game-renderer
           xvfb-run -a node scripts/check-native-game-browser.mjs --native-player "$RUNNER_TEMP/native-game-runtime/bin/game-player" --native-runtime "$RUNNER_TEMP/native-game-runtime"
       - name: Verify agent capture and export tools
