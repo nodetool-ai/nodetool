@@ -1,10 +1,12 @@
 #pragma once
-#include <QJsonArray>
+#include <QJsonArray> // json-boundary: decode wire catalog array
+#include <QList>
 #include <QObject>
 #include <QStringList>
 #include <QVariantList>
 
 #include "graph/CatalogSearch.h"
+#include "model/generated/NodeEditorSchema.h"
 
 namespace nodetool::node_editor {
 
@@ -50,7 +52,8 @@ public:
     // The listed nodes for a node metadata array, in its order: every node
     // that is not hidden, as one map with the keys `nodes` documents. The
     // editor and the parity host both fill the catalog through this.
-    static QVariantList entriesFromMetadata(const QJsonArray &metadata);
+    static QVariantList entriesFromMetadata(const QList<schema::NodeMetadata> &metadata);
+    static QVariantList entriesFromMetadata(const QJsonArray &metadata); // json-boundary: decode wire catalog array
 
     void setNodes(const QVariantList &nodes);
     void setRecent(const QStringList &recent);

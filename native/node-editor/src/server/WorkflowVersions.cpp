@@ -1,5 +1,5 @@
 #include "WorkflowVersions.h"
-#include <QJsonDocument>
+#include <QJsonDocument> // json-boundary: tRPC HTTP wire codec and version preview formatting
 #include <QDateTime>
 #include <QHash>
 #include <QSet>
@@ -170,11 +170,11 @@ void WorkflowVersions::createVersion(const QString &name) {
     }
     const auto title = name.trimmed();
     const auto submit = [this, title] {
-        QJsonObject input;
+        QJsonObject input; // json-boundary: tRPC versions.create input payload
         if (!title.isEmpty()) {
             input.insert("name", title);
         }
-        request("versions.create", input, true, [this](QJsonObject data) {
+        request("versions.create", input, true, [this](QJsonObject data) { // json-boundary: tRPC HTTP wire boundary
             if (data["id"].toString().isEmpty() || !data["version"].isDouble()) {
                 m_error = tr("Invalid server response");
                 return;
@@ -221,40 +221,29 @@ void WorkflowVersions::createVersion(const QString &name) {
 }
 namespace {
 // Items in first-seen order with the last duplicate's value, as a JavaScript Map keeps them.
+template <typename T>
 struct OrderedItems {
     QStringList order;
-    QHash<QString, QJsonObject> items;
-    void insert(const QString &key, const QJsonObject &item)
+    QHash<QString, T> items;
+    void insert(const QString &key, T item)
     {
         if (!items.contains(key)) {
             order.append(key);
         }
-        items.insert(key, item);
+        items.insert(key, std::move(item));
     }
 };
 
-QString edgeKey(const QJsonObject &edge)
+QString edgeKeyTyped(const schema::GraphEdge &edge)
 {
-    const auto handle = [&edge](const char *name) {
-        const auto value = edge[QLatin1String(name)].toString();
-        return value.isEmpty() ? QStringLiteral("default") : value;
-    };
-    const QJsonArray parts{edge["source"], handle("sourceHandle"), edge["target"], handle("targetHandle")};
-    return QString::fromUtf8(QJsonDocument(parts).toJson(QJsonDocument::Compact));
-}
-
-OrderedItems collect(const QJsonObject &graph, bool nodes)
-{
-    OrderedItems result;
-    for (const auto &value : graph[nodes ? "nodes" : "edges"].toArray()) {
-        const auto item = value.toObject();
-        result.insert(nodes ? item["id"].toString() : edgeKey(item), item);
-    }
-    return result;
+    const auto srcHandle = edge.sourceHandle.isEmpty() ? QStringLiteral("default") : edge.sourceHandle;
+    const auto tgtHandle = edge.targetHandle.isEmpty() ? QStringLiteral("default") : edge.targetHandle;
+    const QJsonArray parts{edge.source, srcHandle, edge.target, tgtHandle}; // json-boundary: canonical JSON tuple key matching computeGraphDiff
+    return QString::fromUtf8(QJsonDocument(parts).toJson(QJsonDocument::Compact)); // json-boundary: canonical JSON tuple key matching computeGraphDiff
 }
 
 // Keys of the first object, then the keys only the second has, each sorted by name.
-QStringList keyUnion(const QJsonObject &first, const QJsonObject &second)
+QStringList keyUnion(const QJsonObject &first, const QJsonObject &second) // json-boundary: dynamic property map diff
 {
     QStringList keys = first.keys();
     for (const auto &key : second.keys()) {
@@ -265,7 +254,7 @@ QStringList keyUnion(const QJsonObject &first, const QJsonObject &second)
     return keys;
 }
 
-void appendChanges(QVariantList &changes, const QJsonObject &first, const QJsonObject &second)
+void appendChanges(QVariantList &changes, const QJsonObject &first, const QJsonObject &second) // json-boundary: dynamic property map diff
 {
     for (const auto &key : keyUnion(first, second)) {
         if (first[key] != second[key]) {
@@ -274,18 +263,20 @@ void appendChanges(QVariantList &changes, const QJsonObject &first, const QJsonO
     }
 }
 
-QVariantList nodeChanges(const QJsonObject &before, const QJsonObject &after)
+QVariantList nodeChangesTyped(const schema::GraphNode &before, const schema::GraphNode &after)
 {
+    const auto beforeJson = before.toJson(); // json-boundary: QML version diff change payload
+    const auto afterJson = after.toJson(); // json-boundary: QML version diff change payload
     QVariantList changes;
-    appendChanges(changes, before["data"].toObject(), after["data"].toObject());
-    appendChanges(changes, before["dynamic_properties"].toObject(), after["dynamic_properties"].toObject());
-    appendChanges(changes, {{"parent_id", before["parent_id"]}}, {{"parent_id", after["parent_id"]}});
+    appendChanges(changes, beforeJson["data"].toObject(), afterJson["data"].toObject());
+    appendChanges(changes, beforeJson["dynamic_properties"].toObject(), afterJson["dynamic_properties"].toObject());
+    appendChanges(changes, {{"parent_id", beforeJson["parent_id"]}}, {{"parent_id", afterJson["parent_id"]}});
     for (const auto &key : {"dynamic_inputs", "dynamic_outputs"}) {
-        appendChanges(changes, {{key, before[key].toObject()}}, {{key, after[key].toObject()}});
+        appendChanges(changes, {{key, beforeJson[key].toObject()}}, {{key, afterJson[key].toObject()}});
     }
     // Selection and stacking order are saved with the node but are not edits.
-    auto layoutBefore = before["ui_properties"].toObject();
-    auto layoutAfter = after["ui_properties"].toObject();
+    auto layoutBefore = beforeJson["ui_properties"].toObject();
+    auto layoutAfter = afterJson["ui_properties"].toObject();
     for (const auto &key : {"selected", "zIndex"}) {
         layoutBefore.remove(key);
         layoutAfter.remove(key);
@@ -295,46 +286,72 @@ QVariantList nodeChanges(const QJsonObject &before, const QJsonObject &after)
 }
 }
 
-QVariantMap WorkflowVersions::graphDiff(const QJsonObject &oldGraph, const QJsonObject &newGraph)
+QVariantMap WorkflowVersions::graphDiffTyped(const schema::Graph &oldGraph, const schema::Graph &newGraph)
 {
     QVariantMap result;
     bool any = false;
-    for (const bool nodes : {true, false}) {
-        const QString kind = nodes ? QStringLiteral("Nodes") : QStringLiteral("Edges");
-        const auto before = collect(oldGraph, nodes);
-        const auto after = collect(newGraph, nodes);
-        QVariantList added;
-        QVariantList removed;
-        QVariantList modified;
+    {
+        OrderedItems<schema::GraphNode> before, after;
+        for (const auto &box : oldGraph.nodes) { before.insert(box.get().id, box.get()); }
+        for (const auto &box : newGraph.nodes) { after.insert(box.get().id, box.get()); }
+        QVariantList added, removed, modified;
         for (const auto &key : after.order) {
-            const auto next = after.items.value(key);
+            const auto &next = after.items[key];
             if (!before.items.contains(key)) {
-                added.append(next.toVariantMap());
+                added.append(next.toJson().toVariantMap());
                 continue;
             }
-            const auto old = before.items.value(key);
-            QVariantList changes;
-            if (nodes) {
-                changes = nodeChanges(old, next);
-            } else {
-                appendChanges(changes, old, next);
-            }
+            const auto &old = before.items[key];
+            const auto changes = nodeChangesTyped(old, next);
             if (!changes.isEmpty()) {
-                modified.append(QVariantMap{{"id", key}, {"type", next["type"].toString()}, {"changes", changes}});
+                modified.append(QVariantMap{{"id", key}, {"type", next.type}, {"changes", changes}});
             }
         }
         for (const auto &key : before.order) {
             if (!after.items.contains(key)) {
-                removed.append(before.items.value(key).toVariantMap());
+                removed.append(before.items[key].toJson().toVariantMap());
             }
         }
-        result.insert("added" + kind, added);
-        result.insert("removed" + kind, removed);
-        result.insert("modified" + kind, modified);
+        result.insert(QStringLiteral("addedNodes"), added);
+        result.insert(QStringLiteral("removedNodes"), removed);
+        result.insert(QStringLiteral("modifiedNodes"), modified);
         any = any || !added.isEmpty() || !removed.isEmpty() || !modified.isEmpty();
     }
-    result.insert("hasChanges", any);
+    {
+        OrderedItems<schema::GraphEdge> before, after;
+        for (const auto &box : oldGraph.edges) { before.insert(edgeKeyTyped(box.get()), box.get()); }
+        for (const auto &box : newGraph.edges) { after.insert(edgeKeyTyped(box.get()), box.get()); }
+        QVariantList added, removed, modified;
+        for (const auto &key : after.order) {
+            const auto &next = after.items[key];
+            if (!before.items.contains(key)) {
+                added.append(next.toJson().toVariantMap());
+                continue;
+            }
+            const auto &old = before.items[key];
+            QVariantList changes;
+            appendChanges(changes, old.toJson(), next.toJson());
+            if (!changes.isEmpty()) {
+                modified.append(QVariantMap{{"id", key}, {"type", next.extras.value(QLatin1String("type")).toString()}, {"changes", changes}});
+            }
+        }
+        for (const auto &key : before.order) {
+            if (!after.items.contains(key)) {
+                removed.append(before.items[key].toJson().toVariantMap());
+            }
+        }
+        result.insert(QStringLiteral("addedEdges"), added);
+        result.insert(QStringLiteral("removedEdges"), removed);
+        result.insert(QStringLiteral("modifiedEdges"), modified);
+        any = any || !added.isEmpty() || !removed.isEmpty() || !modified.isEmpty();
+    }
+    result.insert(QStringLiteral("hasChanges"), any);
     return result;
+}
+
+QVariantMap WorkflowVersions::graphDiff(const QJsonObject &oldGraph, const QJsonObject &newGraph) // json-boundary: legacy JSON overload
+{
+    return graphDiffTyped(schema::Graph::fromJson(oldGraph), schema::Graph::fromJson(newGraph));
 }
 
 QVariantMap WorkflowVersions::comparison() const
@@ -342,27 +359,29 @@ QVariantMap WorkflowVersions::comparison() const
     if (m_diffValid) {
         return m_diff;
     }
-    const auto inspected = m_selected["graph"].toObject();
-    auto before = m_document->graph();
+    const auto inspected = m_selected.valid ? m_selected.typedGraph : schema::Graph{};
+    auto before = m_document->typedGraph();
     auto after = inspected;
     int oldVersion = 0;
-    int newVersion = m_selected["version"].toInt();
+    int newVersion = m_selected.version;
     if (m_compareIndex >= 0 && m_compareIndex < m_rows.size()) {
-        const auto other = QJsonObject::fromVariantMap(m_rows[m_compareIndex].toMap());
+        const auto otherRow = m_rows[m_compareIndex].toMap();
+        const auto otherVersion = otherRow.value(QStringLiteral("version")).toInt();
+        const auto otherGraph = schema::Graph::fromJson(QJsonObject::fromVariantMap(otherRow.value(QStringLiteral("graph")).toMap())); // json-boundary: QML row graph map decode
         // The web compares the lower version number with the higher one (VersionHistoryPanel.tsx, `diff`).
-        if (other["version"].toInt() > newVersion) {
+        if (otherVersion > newVersion) {
             before = inspected;
-            after = other["graph"].toObject();
+            after = otherGraph;
             oldVersion = newVersion;
-            newVersion = other["version"].toInt();
+            newVersion = otherVersion;
         } else {
-            before = other["graph"].toObject();
-            oldVersion = other["version"].toInt();
+            before = otherGraph;
+            oldVersion = otherVersion;
         }
     }
-    m_diff = graphDiff(before, after);
-    m_diff.insert("oldGraph", before.toVariantMap());
-    m_diff.insert("newGraph", after.toVariantMap());
+    m_diff = graphDiffTyped(before, after);
+    m_diff.insert("oldGraph", before.toJson().toVariantMap());
+    m_diff.insert("newGraph", after.toJson().toVariantMap());
     // Version 0 stands for the current document.
     m_diff.insert("oldVersion", oldVersion);
     m_diff.insert("newVersion", newVersion);
@@ -390,8 +409,8 @@ void WorkflowVersions::reloadIfShowing(const QString &kind)
 }
 
 void WorkflowVersions::deleteSelected() {
- if (m_selected.isEmpty()) { return; }
- request("versions.delete", {{"version_id",m_selected["id"]}}, true, [this](QJsonObject) { reloadIfShowing("versions"); });
+ if (!m_selected.valid) { return; }
+ request("versions.delete", {{"version_id", m_selected.id}}, true, [this](QJsonObject) { reloadIfShowing("versions"); }); // json-boundary: tRPC HTTP wire boundary
 }
 WorkflowVersions::WorkflowVersions(WorkflowSession *session, WorkflowDocument *document, QObject *parent)
  : QObject(parent), m_session(session), m_document(document), m_network(this) {
@@ -416,25 +435,25 @@ WorkflowVersions::WorkflowVersions(WorkflowSession *session, WorkflowDocument *d
  connect(session, &WorkflowSession::errorOccurred, this, [this](const QString &error) { m_error = error; emit changed(); });
 }
 void WorkflowVersions::reset() { ++m_epoch; m_selectAfterLoad.clear(); m_pendingLoad.clear(); m_clockTimer.stop(); for (auto *reply : m_network.findChildren<QNetworkReply *>()) { reply->abort(); } m_busy = false; m_rows.clear(); m_selectedIndex = -1; m_compareIndex = -1; m_selected = {}; m_preview.clear(); m_error.clear(); emit changed(); }
-void WorkflowVersions::request(const QString &procedure, QJsonObject input, bool mutation, std::function<void(QJsonObject)> done) {
+void WorkflowVersions::request(const QString &procedure, QJsonObject input, bool mutation, std::function<void(QJsonObject)> done) { // json-boundary: tRPC HTTP wire boundary
  if (m_busy) { return; }
  if (!available()) { m_error = tr("Save this local workflow to a server first."); emit changed(); return; }
  input.insert("id", m_id);
  QUrl url = m_origin.resolved(QUrl("/trpc/workflows." + procedure));
- if (!mutation) { QUrlQuery query; query.addQueryItem("input", QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact))); url.setQuery(query); }
+ if (!mutation) { QUrlQuery query; query.addQueryItem("input", QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact))); url.setQuery(query); } // json-boundary: tRPC HTTP wire codec
  QNetworkRequest req(url); req.setTransferTimeout(30000);
  req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
  req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
  nodetool::account::qt::attachServerToken(req, m_origin, m_token);
  req.setRawHeader("x-user-id", m_user.toUtf8());
  m_busy = true; m_error.clear(); emit changed();
- auto *reply = mutation ? m_network.post(req, QJsonDocument(input).toJson(QJsonDocument::Compact)) : m_network.get(req);
+ auto *reply = mutation ? m_network.post(req, QJsonDocument(input).toJson(QJsonDocument::Compact)) : m_network.get(req); // json-boundary: tRPC HTTP wire codec
  const auto epoch = m_epoch;
  connect(reply, &QNetworkReply::finished, this, [this, reply, epoch, done] {
   reply->deleteLater(); if (epoch != m_epoch) { return; }
-  const auto body = QJsonDocument::fromJson(reply->readAll()).object();
+  const auto body = QJsonDocument::fromJson(reply->readAll()).object(); // json-boundary: tRPC HTTP wire codec
   if (reply->error() != QNetworkReply::NoError || body.contains("error")) {
-   m_error = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 403 ? tr("Permission denied. Versions require editor access.") : tr("Server request failed: ") + (body.contains("error") ? QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact)) : reply->errorString());
+   m_error = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 403 ? tr("Permission denied. Versions require editor access.") : tr("Server request failed: ") + (body.contains("error") ? QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact)) : reply->errorString()); // json-boundary: tRPC error payload
   } else if (!body.value("result").toObject().contains("data")) { m_error = tr("Invalid server response"); }
   else { done(body["result"].toObject()["data"].toObject()); }
   m_busy = false; emit changed();
@@ -448,13 +467,13 @@ void WorkflowVersions::load(const QString &kind) {
  m_pendingLoad.clear();
  if (kind == "metadata") { m_error = available() ? QString{} : tr("Save this local workflow to a server first."); emit changed(); return; }
  if (m_busy) { m_pendingLoad = kind; emit changed(); return; }
- request("versions.list", {}, false, [this, kind](QJsonObject data) {
+ request("versions.list", {}, false, [this, kind](QJsonObject data) { // json-boundary: tRPC HTTP wire boundary
   // The reply is for a panel that is no longer shown. Its data must not replace the current panel's.
   if (m_panel != kind) { return; }
   {
    for (const auto &entry : data["versions"].toArray()) {
     auto row = entry.toObject().toVariantMap();
-    row.insert("size_bytes", QJsonDocument(entry.toObject()["graph"].toObject()).toJson(QJsonDocument::Compact).size());
+    row.insert("size_bytes", QJsonDocument(entry.toObject()["graph"].toObject()).toJson(QJsonDocument::Compact).size()); // json-boundary: serialized version graph byte size
     const auto type = saveType(row);
     row.insert("save_type", type);
     row.insert("save_label", type == "autosave" ? tr("Auto") : type == "restore" ? tr("Restored") : type == "checkpoint" ? tr("Checkpoint") : tr("Manual"));
@@ -475,21 +494,25 @@ void WorkflowVersions::setLockReason(const QString &reason) {
 }
 void WorkflowVersions::inspect(int index) {
  if (index < 0 || index >= m_rows.size()) { return; }
- m_selectedIndex = index; m_selected = QJsonObject::fromVariantMap(m_rows[index].toMap());
- m_preview = QString::fromUtf8(QJsonDocument(m_selected["graph"].toObject()).toJson()); emit changed();
+ m_selectedIndex = index;
+ const auto row = m_rows[index].toMap();
+ const auto rawGraphObj = QJsonObject::fromVariantMap(row.value(QStringLiteral("graph")).toMap()); // json-boundary: QML version graph preview formatting
+ m_selected = {row.value(QStringLiteral("id")).toString(), row.value(QStringLiteral("version")).toInt(),
+               schema::Graph::fromJson(rawGraphObj), row.value(QStringLiteral("graph")).toMap(), true};
+ m_preview = QString::fromUtf8(QJsonDocument(rawGraphObj).toJson()); emit changed(); // json-boundary: human-readable JSON preview string
 }
 void WorkflowVersions::restore(bool confirmDirty) {
  // Another app holds the project lock, so the server must not rewrite the workflow file.
  if (!m_lockReason.isEmpty()) { m_error = m_lockReason; emit changed(); return; }
- if (m_selected.isEmpty() || m_session->saving() || m_session->conflictPending() || m_document->isReadOnly()) { m_error = tr("Resolve server sync before restoring."); emit changed(); return; }
+ if (!m_selected.valid || m_session->saving() || m_session->conflictPending() || m_document->isReadOnly()) { m_error = tr("Resolve server sync before restoring."); emit changed(); return; }
  if (m_session->dirty() && !confirmDirty) { m_error = tr("Unsaved work: confirm replacement. Undo retains the current graph."); emit changed(); return; }
- const auto before = m_document->snapshot();
+ const auto before = m_document->typedSnapshot();
  const bool autosave = m_session->autosaveEnabled(); m_session->setAutosaveEnabled(false);
  const auto epoch = m_epoch;
  m_session->setVersionRestoreBusy(true);
- request("versions.restore", {{"version", m_selected["version"]}}, true, [this, before](QJsonObject data) {
-  if (m_document->snapshot() != before) { m_error = tr("Document changed during restore. Compare server sync before continuing."); m_session->refreshRemoteWorkflow(); return; }
-  if (data["id"] != before["id"] || data["updated_at"].toString().isEmpty() || !data["graph"].isObject()) { m_error = tr("Invalid restore response. Local work is preserved."); return; }
+ request("versions.restore", {{"version", m_selected.version}}, true, [this, before](QJsonObject data) { // json-boundary: tRPC HTTP wire boundary
+  if (m_document->typedSnapshot() != before) { m_error = tr("Document changed during restore. Compare server sync before continuing."); m_session->refreshRemoteWorkflow(); return; }
+  if (data["id"].toString() != before.id || data["updated_at"].toString().isEmpty() || !data["graph"].isObject()) { m_error = tr("Invalid restore response. Local work is preserved."); return; }
   const auto result = m_document->applyCommand({{"op", "replaceGraph"}, {"graph", data["graph"]}}, tr("Restore workflow version"));
   if (!result) { m_error = result.error; m_session->refreshRemoteWorkflow(); return; }
   m_session->acknowledgeRestoredVersion(data);
@@ -511,9 +534,9 @@ void WorkflowVersions::saveMetadata(const QVariantMap &patch) {
  auto snapshot = m_document->snapshot();
  for (const auto &key : {"name", "description", "tags", "run_mode", "workspace_id", "tool_name"}) {
   if (patch.contains(key)) {
-   auto value = QJsonValue::fromVariant(patch[key]);
+   auto value = QJsonValue::fromVariant(patch[key]); // json-boundary: QML metadata patch conversion
    if (QString(key) == "tool_name") { value = patch[key].toString().remove(QRegularExpression("[^A-Za-z0-9_]")); }
-   if (QString(key) == "workspace_id" && patch[key].toString().isEmpty()) { value = QJsonValue::Null; }
+   if (QString(key) == "workspace_id" && patch[key].toString().isEmpty()) { value = QJsonValue::Null; } // json-boundary: explicit null workspace_id clear
    snapshot.insert(key, value);
   }
  }

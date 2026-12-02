@@ -4,6 +4,7 @@
 #include <QVariantList>
 
 namespace nodetool::node_editor {
+// Thread affinity: UI / main thread only.
 class DynamicPortsController final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString selectedNode READ selectedNode WRITE setSelectedNode NOTIFY changed)
@@ -17,7 +18,8 @@ class DynamicPortsController final : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY changed)
 public:
     explicit DynamicPortsController(WorkflowDocument* document, QObject* parent = nullptr);
-    void setNodeMetadata(const QJsonArray& metadata);
+    void setTypedNodeMetadata(QHash<QString, schema::NodeMetadata> metadata);
+    void setNodeMetadata(const QJsonArray& metadata); // json-boundary: legacy JSON facade
     QString selectedNode() const { return selectedNode_; }
     void setSelectedNode(const QString& id);
     QVariantList inputs() const { return rows(false); }
@@ -37,10 +39,10 @@ signals:
     void changed();
 private:
     QVariantList rows(bool output) const;
-    bool apply(QJsonObject command);
-    QJsonObject definition() const;
+    bool apply(QJsonObject command); // json-boundary: document command boundary
+    const schema::NodeMetadata* definition() const;
     QPointer<WorkflowDocument> document_;
-    QHash<QString, QJsonObject> metadata_;
+    QHash<QString, schema::NodeMetadata> metadata_;
     QString selectedNode_, error_;
 };
 }

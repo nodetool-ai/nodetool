@@ -9,6 +9,7 @@ import {
   getWorkspaceDir,
   websocketWorkspaces,
   electronWorkspaces,
+  guestWorkspaces,
 } from "./websocket-workspaces.mjs";
 import { buildStampPath } from "./build-typescript-workspace.mjs";
 
@@ -158,7 +159,11 @@ function isWorkspaceStale(workspaceName) {
   return sourceMtime > statSync(stampPath).mtimeMs;
 }
 
-const workspaces = process.argv.includes("--electron") ? electronWorkspaces : websocketWorkspaces;
+const workspaces = process.argv.includes("--electron")
+  ? electronWorkspaces
+  : process.argv.includes("--guest")
+    ? guestWorkspaces
+    : websocketWorkspaces;
 const directStaleWorkspaces = workspaces.filter(isWorkspaceStale);
 
 const dependentsByWorkspace = new Map(

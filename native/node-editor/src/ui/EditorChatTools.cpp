@@ -10,7 +10,7 @@
 #include <QCryptographicHash>
 #include <QFile>
 #include <QJSEngine>
-#include <QJsonDocument>
+#include <QJsonDocument> // json-boundary: chat tool JSON protocol and HTTP wire codec
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPointer>
@@ -32,71 +32,81 @@ struct ToolAccount {
     QString user;
     quint64 epoch = 0;
 };
-bool valueMatches(const QJsonValue &value, const QJsonObject &type, int depth = 0) {
+bool valueMatchesTyped(const QJsonValue &value, const node_editor::schema::PropertyTypeMetadata &type, int depth = 0) { // json-boundary: chat tool dynamic property value validation
     if (depth > 128) {
         return false;
     }
-    const auto kind = type["type"].toString();
-    const auto args = type["type_args"].toArray();
-    if (kind == "any") {
+    const auto &kind = type.type;
+    const auto argsSize = type.type_args.has_value() ? type.type_args->size() : std::size_t{0};
+    if (kind == QLatin1String("any")) {
         return true;
     }
-    if (kind == "null") {
+    if (kind == QLatin1String("null")) {
         return value.isNull();
     }
-    if (kind == "str") {
+    if (kind == QLatin1String("str")) {
         return value.isString();
     }
-    if (kind == "int" || kind == "float" || kind == "number") {
+    if (kind == QLatin1String("int") || kind == QLatin1String("float") || kind == QLatin1String("number")) {
         return value.isDouble() && std::isfinite(value.toDouble());
     }
-    if (kind == "bool" || kind == "boolean") {
+    if (kind == QLatin1String("bool") || kind == QLatin1String("boolean")) {
         return value.isBool();
     }
-    if (kind == "enum") {
-        return value.isString() &&
-               (type["values"].toArray().isEmpty() || type["values"].toArray().contains(value));
+    if (kind == QLatin1String("enum")) {
+        if (!value.isString()) { return false; }
+        if (!type.values.has_value() || !type.values->value.has_value() || type.values->value->empty()) { return true; }
+        for (const auto &allowed : *type.values->value) {
+            if (const auto *s = std::get_if<QString>(&allowed); s && *s == value.toString()) { return true; }
+            if (const auto *j = std::get_if<QJsonValue>(&allowed); j && *j == value) { return true; } // json-boundary: unparsed enum variant arm
+        }
+        return false;
     }
-    if (kind == "union") {
-        for (const auto &arg : args) {
-            if (valueMatches(value, arg.toObject(), depth + 1)) {
-                return true;
+    if (kind == QLatin1String("union")) {
+        if (type.type_args.has_value()) {
+            for (const auto &arg : *type.type_args) {
+                if (arg && valueMatchesTyped(value, *arg, depth + 1)) {
+                    return true;
+                }
             }
         }
         return false;
     }
-    if (kind == "list" || kind == "tuple") {
+    if (kind == QLatin1String("list") || kind == QLatin1String("tuple")) {
         if (!value.isArray()) {
             return false;
         }
         const auto values = value.toArray();
-        if (args.isEmpty()) {
+        if (argsSize == 0) {
             return true;
         }
-        if (kind == "tuple" && values.size() != args.size()) {
+        if (kind == QLatin1String("tuple") && static_cast<std::size_t>(values.size()) != argsSize) {
             return false;
         }
         for (qsizetype i = 0; i < values.size(); ++i) {
-            if (!valueMatches(values[i], args[kind == "list" ? 0 : i].toObject(), depth + 1)) {
+            const auto &argPtr = (*type.type_args)[kind == QLatin1String("list") ? std::size_t{0} : static_cast<std::size_t>(i)];
+            if (!argPtr || !valueMatchesTyped(values[i], *argPtr, depth + 1)) {
                 return false;
             }
         }
         return true;
     }
-    if (kind == "dict" && args.size() >= 2) {
+    if (kind == QLatin1String("dict") && argsSize >= 2) {
         if (!value.isObject()) {
             return false;
         }
+        const auto &valPtr = (*type.type_args)[1];
         const auto object = value.toObject();
         for (auto it = object.begin(); it != object.end(); ++it) {
-            if (!valueMatches(it.value(), args[1].toObject(), depth + 1)) {
+            if (!valPtr || !valueMatchesTyped(it.value(), *valPtr, depth + 1)) {
                 return false;
             }
         }
     }
     return !kind.isEmpty() && value.isObject();
 }
-QJsonObject readNode(const QJsonObject &node) {
+QJsonObject readNode(const node_editor::schema::GraphNode &typedNode) { // json-boundary: chat tool ui_get_graph node serialization
+    const auto node = typedNode.toJson();
     const auto ui = node["ui_properties"].toObject();
     auto data = node["chat_data"].toObject();
     for (const auto &key :
@@ -157,130 +167,149 @@ bool parsesCode(const QString &code) {
     }
     return parser.globalObject().property("parsesBody").call({code}).toBool();
 }
-QJsonObject graphResult(node_editor::WorkflowDocument &document, const QJsonArray &metadata) {
-    QJsonArray nodes;
-    QJsonArray edges;
-    QJsonArray errors;
-    QJsonArray suggestions;
+QJsonObject graphResult(node_editor::WorkflowDocument &document, // json-boundary: chat tool ui_get_graph output
+                        const QHash<QString, node_editor::schema::NodeMetadata> &metadataByType) {
+    QJsonArray nodes; // json-boundary: chat tool ui_get_graph output
+    QJsonArray edges; // json-boundary: chat tool ui_get_graph output
+    QJsonArray errors; // json-boundary: chat tool ui_get_graph output
+    QJsonArray suggestions; // json-boundary: chat tool ui_get_graph output
     QSet<QString> incoming;
     QSet<QString> outgoing;
     QSet<QString> connected;
-    for (const auto &value : document.edges()) {
-        const auto stored = value.toObject();
-        const QJsonObject edge{{"id", stored["id"]},
-                               {"source", stored["source"]},
-                               {"target", stored["target"]},
-                               {"sourceHandle", stored["sourceHandle"]},
-                               {"targetHandle", stored["targetHandle"]},
-                               {"edge_type", stored["edge_type"] == "control" ? "control" : "data"}};
+    const auto workflowId = document.workflowId();
+    for (const auto &box : document.typedEdges()) {
+        const auto &stored = box.get();
+        const QJsonObject edge{{"id", stored.idOr()}, // json-boundary: chat tool ui_get_graph output
+                               {"source", stored.source},
+                               {"target", stored.target},
+                               {"sourceHandle", stored.sourceHandle},
+                               {"targetHandle", stored.targetHandle},
+                               {"edge_type", stored.extras.value(QStringLiteral("edge_type")).toString() == QLatin1String("control") ? "control" : "data"}};
         edges.append(edge);
-        incoming.insert(edge["target"].toString());
-        outgoing.insert(edge["source"].toString());
-        connected.insert(edge["target"].toString() + "::" + edge["targetHandle"].toString());
+        incoming.insert(stored.target);
+        outgoing.insert(stored.source);
+        connected.insert(stored.target + QStringLiteral("::") + stored.targetHandle);
     }
-    for (const auto &value : document.nodes()) {
-        auto node = readNode(value.toObject());
+    for (const auto &box : document.typedNodes()) {
+        const auto &typedNode = box.get();
+        auto node = readNode(typedNode);
         auto nodeData = node["data"].toObject();
-        nodeData["workflow_id"] = document.snapshot()["id"];
+        nodeData["workflow_id"] = workflowId;
         node["data"] = nodeData;
         nodes.append(node);
-        const auto id = node["id"].toString();
-        const auto type = node["type"].toString();
-        const auto label = type + " (" + id + ")";
-        const auto code = node["data"].toObject()["properties"].toObject()["code"].toString();
-        if (type == "nodetool.code.Code" && !code.trimmed().isEmpty() && !connected.contains(id + "::code") &&
+        const auto &id = typedNode.id;
+        const auto &type = typedNode.type;
+        const auto label = type + QStringLiteral(" (") + id + QStringLiteral(")");
+        const auto code = nodeData["properties"].toObject()["code"].toString();
+        if (type == QLatin1String("nodetool.code.Code") && !code.trimmed().isEmpty() && !connected.contains(id + QStringLiteral("::code")) &&
             !parsesCode(code)) {
-            errors.append("Node " + label + ": the code does not parse as JavaScript.");
+            errors.append(QStringLiteral("Node ") + label + QStringLiteral(": the code does not parse as JavaScript."));
         }
-        for (const auto &entry : metadata) {
-            const auto meta = entry.toObject();
-            if (meta["node_type"] != type) {
-                continue;
-            }
-            for (const auto &property : meta["properties"].toArray()) {
-                const auto prop = property.toObject();
-                const auto name = prop["name"].toString();
-                const QJsonValue v = node["data"].toObject()[name];
-                if (prop["required"].toBool() && !connected.contains(id + "::" + name) &&
-                    (v.isUndefined() || v.isNull() || v == "")) {
-                    errors.append("Node " + label + ": required property \"" + name +
-                                  "\" is not connected and has no value set.");
+        const auto metaIt = metadataByType.constFind(type);
+        if (metaIt != metadataByType.cend()) {
+            const auto &meta = *metaIt;
+            if (meta.properties.has_value()) {
+                for (const auto &prop : *meta.properties) {
+                    const auto &name = prop.name;
+                    const QJsonValue v = nodeData[name]; // json-boundary: dynamic chat_data property lookup
+                    if (prop.required.value_or(false) && !connected.contains(id + QStringLiteral("::") + name) &&
+                        (v.isUndefined() || v.isNull() || v == "")) {
+                        errors.append(QStringLiteral("Node ") + label + QStringLiteral(": required property \"") + name +
+                                      QStringLiteral("\" is not connected and has no value set."));
+                    }
                 }
             }
-            if (!incoming.contains(id) && !outgoing.contains(id) && !type.startsWith("nodetool.input.") &&
-                !type.startsWith("nodetool.constant.") && !type.startsWith("nodetool.output.") &&
-                !type.contains("base_node.Group") && !type.contains("base_node.Comment")) {
-                suggestions.append("Node " + label +
-                                   " has no connections. Consider connecting it or removing it.");
+            if (!incoming.contains(id) && !outgoing.contains(id) && !type.startsWith(QLatin1String("nodetool.input.")) &&
+                !type.startsWith(QLatin1String("nodetool.constant.")) && !type.startsWith(QLatin1String("nodetool.output.")) &&
+                !type.contains(QLatin1String("base_node.Group")) && !type.contains(QLatin1String("base_node.Comment"))) {
+                suggestions.append(QStringLiteral("Node ") + label +
+                                   QStringLiteral(" has no connections. Consider connecting it or removing it."));
             }
         }
     }
-    const QJsonValue id = document.snapshot()["id"];
 
     return {{"ok", true},
-            {"workflow_id", id},
+            {"workflow_id", workflowId},
             {"source", "editor"},
             {"document_revision", documentRevision(document)},
             {"nodes", nodes},
             {"edges", edges},
             {"validation",
-             QJsonObject{{"errors", errors}, {"warnings", QJsonArray{}}, {"suggestions", suggestions}}}};
+             QJsonObject{{"errors", errors}, {"warnings", QJsonArray{}}, {"suggestions", suggestions}}}}; // json-boundary: chat tool ui_get_graph output
 }
-QJsonObject handleType(const QJsonObject &node, const QJsonObject &meta, const QString &name, bool output) {
-    const auto dynamic = node[output ? "dynamic_outputs" : "dynamic_inputs"].toObject();
-    if (dynamic.contains(name)) {
-        return node_editor::normalizedDynamicPortType(dynamic[name]);
+std::optional<node_editor::schema::PropertyTypeMetadata> handleTypeTyped(
+    const node_editor::schema::GraphNode &node, const node_editor::schema::NodeMetadata *meta,
+    const QString &name, bool output) {
+    if (output) {
+        if (node.dynamic_outputs().has_value()) {
+            const auto &dyn = *node.dynamic_outputs();
+            if (const auto it = dyn.find(name); it != dyn.end()) {
+                return it->second;
+            }
+        }
+        if (meta && meta->outputs.has_value()) {
+            for (const auto &slot : *meta->outputs) {
+                if (slot.name == name) { return slot.type; }
+            }
+        }
+        return std::nullopt;
     }
-    if (!output && node["dynamic_properties"].toObject().contains(name)) {
-        return {{"type", "any"}};
-    }
-    for (const auto &entry : meta[output ? "outputs" : "properties"].toArray()) {
-        const auto field = entry.toObject();
-        if (field["name"] == name) {
-            return node_editor::normalizedDynamicPortType(field["type"]);
+    if (node.dynamic_inputs().has_value()) {
+        const auto &dyn = *node.dynamic_inputs();
+        if (const auto it = dyn.find(name); it != dyn.end()) {
+            const auto parsed = node_editor::normalizedDynamicPortTypeTyped(it->second);
+            if (!parsed.type.isEmpty()) { return parsed; }
         }
     }
-    return {};
+    if (node.dynamic_properties().has_value() && node.dynamic_properties()->toObject().contains(name)) {
+        return node_editor::schema::PropertyTypeMetadata{}.withType(QStringLiteral("any"));
+    }
+    if (meta && meta->properties.has_value()) {
+        for (const auto &prop : *meta->properties) {
+            if (prop.name == name) { return prop.type; }
+        }
+    }
+    return std::nullopt;
 }
 // The fields of a runtime node state an agent can act on. The cards keep the rest.
-QJsonObject agentRunState(const QJsonObject &state) {
-    QJsonObject result;
-    for (const auto *key : {"status", "error"}) {
-        const auto value = state[QLatin1String(key)].toString();
-        if (!value.isEmpty()) {
-            result[QLatin1String(key)] = value;
-        }
+QJsonObject agentRunState(const node_editor::NodeRuntimeState &state) { // json-boundary: chat tool report output
+    QJsonObject result; // json-boundary: chat tool report output
+    if (!state.status.isEmpty()) {
+        result[QStringLiteral("status")] = state.status;
     }
-    const auto outputs = state["outputs"].toObject();
-    if (!outputs.isEmpty()) {
-        result["output"] = outputs.size() == 1 ? outputs.begin().value() : QJsonValue(outputs);
+    if (!state.error.isEmpty()) {
+        result[QStringLiteral("error")] = state.error;
+    }
+    if (state.outputs.has_value() && !state.outputs->isEmpty()) {
+        const auto &outputs = *state.outputs;
+        result[QStringLiteral("output")] = outputs.size() == 1 ? outputs.begin().value() : QJsonValue(outputs); // json-boundary: chat tool report output
     }
     return result;
 }
 // web/src/lib/tools/builtin/runReport.ts buildRunReport.
-QJsonObject runReport(node_editor::WorkflowDocument &document, const node_editor::NodeRuntimeModel &runtime,
+QJsonObject runReport(node_editor::WorkflowDocument &document, const node_editor::NodeRuntimeModel &runtime, // json-boundary: chat tool ui_run_workflow output
                       const QString &jobId, const QString &status, const QString &jobError) {
-    QJsonObject outputs;
-    QJsonArray nodeErrors;
-    for (const auto &value : document.nodes()) {
-        const auto node = value.toObject();
-        const auto id = node["id"].toString();
+    QJsonObject outputs; // json-boundary: chat tool ui_run_workflow output
+    QJsonArray nodeErrors; // json-boundary: chat tool ui_run_workflow output
+    for (const auto &box : document.typedNodes()) {
+        const auto &node = box.get();
+        const auto &id = node.id;
         const auto state = agentRunState(runtime.runNodeState(jobId, id));
-        const auto data = node["data"].toObject();
-        if (node["type"].toString().startsWith("nodetool.output.") && state.contains("output")) {
+        const auto data = node.data.has_value() ? node.data->toObject() : QJsonObject{}; // json-boundary: dynamic node data map
+        if (node.type.startsWith(QLatin1String("nodetool.output.")) && state.contains("output")) {
             const auto name = data["properties"].toObject()["name"].toString();
             outputs[name.isEmpty() ? id : name] = state["output"];
         }
         if (state.contains("error")) {
-            QJsonObject entry{{"node_id", id}, {"message", state["error"]}};
+            QJsonObject entry{{"node_id", id}, {"message", state["error"]}}; // json-boundary: chat tool ui_run_workflow output
             if (!data["title"].toString().isEmpty()) {
                 entry["title"] = data["title"];
             }
             nodeErrors.append(entry);
         }
     }
-    QJsonObject report{{"ok", true},
-                       {"workflow_id", document.snapshot()["id"]},
+    QJsonObject report{{"ok", true}, // json-boundary: chat tool ui_run_workflow output
+                       {"workflow_id", document.workflowId()},
                        {"job_id", jobId},
                        {"status", status},
                        {"outputs", outputs},
@@ -324,7 +353,7 @@ void EditorWindow::initializeChatTools() {
     QVariantList tools;
     QFile manifest(":/editor/chat/tool-manifest.json");
     if (manifest.open(QIODevice::ReadOnly)) {
-        for (const auto &entry : QJsonDocument::fromJson(manifest.readAll()).array()) {
+        for (const auto &entry : QJsonDocument::fromJson(manifest.readAll()).array()) { // json-boundary: bundled tool-manifest.json resource decode
             if (required.contains(entry.toObject()["name"].toString())) {
                 tools.append(entry.toObject().toVariantMap());
             }
@@ -348,11 +377,11 @@ void EditorWindow::initializeChatTools() {
         &chat_, &nt::chat::ChatSession::hostToolRequested, this,
         [this, required, account, network](const QString &call, const QString &name,
                                            const QVariantMap &args) {
-            auto input = QJsonObject::fromVariantMap(args);
+            auto input = QJsonObject::fromVariantMap(args); // json-boundary: chat tool JSON protocol
             const auto fail = [this, &call](const QString &error) {
                 chat_.completeHostTool(call, {}, error);
             };
-            const auto complete = [this, &call](const QJsonObject &result) {
+            const auto complete = [this, &call](const QJsonObject &result) { // json-boundary: chat tool JSON protocol
                 chat_.completeHostTool(call, result.toVariantMap());
             };
             if (!required.contains(name)) {
@@ -416,7 +445,7 @@ void EditorWindow::initializeChatTools() {
                 target = nullptr;
                 QList<EditorWindow *> matches;
                 for (auto *tab : owner->tabs_) {
-                    const auto id = tab->document_.snapshot()["id"].toString();
+                    const auto &id = tab->document_.workflowId();
                     if (id == workflowId) {
                         matches.clear();
                         matches.append(tab);
@@ -441,7 +470,7 @@ void EditorWindow::initializeChatTools() {
                 owner->activateTab(static_cast<int>(index));
                 complete({{"ok", true},
                           {"tab_index", index},
-                          {"workflow_id", owner->activeEditor()->document_.snapshot()["id"]}});
+                          {"workflow_id", owner->activeEditor()->document_.workflowId()}});
                 return;
             }
             if (name == "ui_copy") {
@@ -460,7 +489,7 @@ void EditorWindow::initializeChatTools() {
                 }
                 target = nullptr;
                 for (auto *tab : owner->tabs_) {
-                    if (tab->document_.snapshot()["id"] == input["id"]) {
+                    if (tab->document_.workflowId() == input["id"].toString()) {
                         target = tab;
                     }
                 }
@@ -468,7 +497,7 @@ void EditorWindow::initializeChatTools() {
             // Opens a workflow by id and completes the call with `result` once its
             // tab has loaded it.
             const auto openAndComplete = [this, owner, account](const QString &call, const QString &id,
-                                                                const QJsonObject &result) {
+                                                                const QJsonObject &result) { // json-boundary: chat tool JSON protocol
                 const auto epoch = account->epoch;
                 // Qt parent: this window. The timer deletes itself when it finishes.
                 auto *timer = new QTimer(this);
@@ -483,7 +512,7 @@ void EditorWindow::initializeChatTools() {
                                 return;
                             }
                             for (auto *tab : owner->tabs_) {
-                                const auto loaded = tab->document_.snapshot()["id"].toString();
+                                const auto loaded = tab->document_.workflowId();
                                 // An agent passes a 12-character prefix; the tab holds the full id.
                                 const bool prefix =
                                     QRegularExpression("^[0-9a-f]{12}$").match(id).hasMatch() &&
@@ -516,12 +545,12 @@ void EditorWindow::initializeChatTools() {
                 const auto id = name == "ui_open_document" ? input["id"].toString() : workflowId;
                 openAndComplete(call, id,
                                 name == "ui_open_document"
-                                    ? QJsonObject{{"ok", true},
+                                    ? QJsonObject{{"ok", true}, // json-boundary: chat tool JSON protocol
                                                   {"type", "workflow"},
                                                   {"id", id},
                                                   {"already_open", false},
                                                   {"url", "workflow://" + id}}
-                                    : QJsonObject{{"ok", true}, {"workflow_id", id}});
+                                    : QJsonObject{{"ok", true}, {"workflow_id", id}}); // json-boundary: chat tool JSON protocol
                 return;
             }
             if (name == "ui_new_workflow") {
@@ -541,10 +570,10 @@ void EditorWindow::initializeChatTools() {
                                      QNetworkRequest::ManualRedirectPolicy);
                 nodetool::account::qt::attachServerToken(request, account->origin, account->token);
                 request.setRawHeader("x-user-id", account->user.toUtf8());
-                const QJsonObject body{{"name", title.isEmpty() ? QStringLiteral("New Workflow") : title},
+                const QJsonObject body{{"name", title.isEmpty() ? QStringLiteral("New Workflow") : title}, // json-boundary: REST workflow creation wire request
                                        {"access", "private"},
-                                       {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}};
-                auto *reply = network->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+                                       {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}}; // json-boundary: REST workflow creation wire request
+                auto *reply = network->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact)); // json-boundary: REST HTTP wire codec
                 const auto epoch = account->epoch;
                 connect(reply, &QNetworkReply::finished, this,
                         [this, reply, call, account, epoch, openAndComplete] {
@@ -552,7 +581,7 @@ void EditorWindow::initializeChatTools() {
                     if (account->epoch != epoch) {
                         return;
                     }
-                    const auto created = QJsonDocument::fromJson(reply->readAll()).object();
+                    const auto created = QJsonDocument::fromJson(reply->readAll()).object(); // json-boundary: REST HTTP wire decode
                     const auto id = created["id"].toString();
                     if (reply->error() != QNetworkReply::NoError || id.isEmpty()) {
                         chat_.completeHostTool(call, {}, "Could not create the workflow: " + reply->errorString());
@@ -573,15 +602,18 @@ void EditorWindow::initializeChatTools() {
                 if (!QRegularExpression("^[0-9a-f]{12}$").match(id).hasMatch()) {
                     continue;
                 }
-                const auto resources = QString(key) == "edge_id" ? document.edges() : document.nodes();
                 QStringList matches;
                 bool exact = false;
-                for (const auto &entry : resources) {
-                    const auto full = entry.toObject()["id"].toString();
+                auto checkId = [&](const QString &full) {
                     exact = exact || full == id;
                     if (QRegularExpression("^[0-9a-f]{32}$").match(full).hasMatch() && full.startsWith(id)) {
                         matches.append(full);
                     }
+                };
+                if (QString::fromLatin1(key) == QLatin1String("edge_id")) {
+                    for (const auto &box : document.typedEdges()) { checkId(box.get().idOr()); }
+                } else {
+                    for (const auto &box : document.typedNodes()) { checkId(box.get().id); }
                 }
                 if (exact) {
                     continue;
@@ -595,30 +627,28 @@ void EditorWindow::initializeChatTools() {
                 }
             }
 
-            const auto metadata = target->metadata_;
-            const auto metaFor = [&metadata](const QString &type) {
-                for (const auto &entry : metadata) {
-                    if (entry.toObject()["node_type"] == type) {
-                        return entry.toObject();
-                    }
-                }
-                return QJsonObject{};
+            const auto &metadata = target->metadata_;
+            const auto &metadataByType = target->metadataByType_;
+            const auto metaPtr = [&metadataByType](const QString &type) -> const node_editor::schema::NodeMetadata * {
+                const auto it = metadataByType.constFind(type);
+                return it == metadataByType.cend() ? nullptr : &(*it);
             };
             if (name == "ui_open_workflow" || name == "ui_open_document") {
                 owner->activateSurface(owner->tabs_.indexOf(target));
+                const auto openId = document.workflowId();
                 if (name == "ui_open_document") {
                     complete({{"ok", true},
                               {"type", "workflow"},
-                              {"id", document.snapshot()["id"]},
+                              {"id", openId},
                               {"already_open", true},
-                              {"url", "workflow://" + document.snapshot()["id"].toString()}});
+                              {"url", "workflow://" + openId}});
                 } else {
-                    complete({{"ok", true}, {"workflow_id", document.snapshot()["id"]}});
+                    complete({{"ok", true}, {"workflow_id", openId}});
                 }
                 return;
             }
             if (name == "ui_get_graph") {
-                auto result = graphResult(document, metadata);
+                auto result = graphResult(document, metadataByType);
                 // The canvas shows one run at a time; report that run on each node.
                 const auto shown = target->runtime_.selectedRunId();
                 if (!shown.isEmpty()) {
@@ -643,8 +673,8 @@ void EditorWindow::initializeChatTools() {
                     return;
                 }
                 target->ensureProjected();
-                QJsonArray focused;
-                QJsonArray missing;
+                QJsonArray focused; // json-boundary: chat tool JSON protocol
+                QJsonArray missing; // json-boundary: chat tool JSON protocol
                 QList<QtNodes::NodeId> matches;
                 for (const auto &value : input["node_ids"].toArray()) {
                     const auto wanted = value.toString();
@@ -674,7 +704,7 @@ void EditorWindow::initializeChatTools() {
                     target->canvas_->selection().setNode(modelId, true);
                 }
                 target->fitSelection();
-                QJsonObject result{{"ok", true}, {"focused", focused}};
+                QJsonObject result{{"ok", true}, {"focused", focused}}; // json-boundary: chat tool JSON protocol
                 if (!missing.isEmpty()) {
                     result["missing"] = missing;
                 }
@@ -685,62 +715,70 @@ void EditorWindow::initializeChatTools() {
                 // web/src/lib/tools/builtin/searchNodes.ts execute.
                 const auto query = input["query"].toString().trimmed();
                 // The web tool searches the metadata store, which has no code snippets.
-                QJsonArray nodes;
+                QVector<node_editor::schema::NodeMetadata> nodes;
+                nodes.reserve(metadata.size());
                 for (const auto &entry : metadata) {
-                    if (!entry.toObject().contains("code_snippet")) {
+                    if (!entry.extras.contains(QStringLiteral("code_snippet"))) {
                         nodes.append(entry);
                     }
                 }
-                const auto sorted = computeNodeSearchResults(nodes, query, input["input_type"].toString(),
-                                                             input["output_type"].toString(),
-                                                             input["strict_match"].toBool());
+                auto preferred = computeNodeSearchResultsTyped(nodes, query, input["input_type"].toString(),
+                                                               input["output_type"].toString(),
+                                                               input["strict_match"].toBool());
+                const auto totalMatches = preferred.size();
                 const auto namespaceRank = [](const QString &type) {
-                    if (type.startsWith("nodetool.")) {
+                    if (type.startsWith(QLatin1String("nodetool."))) {
                         return 0;
                     }
-                    return type.startsWith("huggingface.") ? 2 : 1;
+                    return type.startsWith(QLatin1String("huggingface.")) ? 2 : 1;
                 };
-                QList<QJsonObject> preferred;
-                for (const auto &entry : sorted) {
-                    preferred.append(entry.toObject());
-                }
                 std::stable_sort(preferred.begin(), preferred.end(),
-                                 [&namespaceRank](const QJsonObject &a, const QJsonObject &b) {
-                                     return namespaceRank(a["node_type"].toString()) <
-                                            namespaceRank(b["node_type"].toString());
+                                 [&namespaceRank](const node_editor::schema::NodeMetadata &a,
+                                                  const node_editor::schema::NodeMetadata &b) {
+                                     return namespaceRank(a.node_type) < namespaceRank(b.node_type);
                                  });
-                const auto limit = static_cast<int>(std::floor(std::clamp(input["limit"].toDouble(25), 1.0, 100.0)));
-                QJsonArray results;
-                for (const auto &meta : preferred.mid(0, limit)) {
-                    QJsonObject result{{"node_type", meta["node_type"]},
-                                       {"title", meta["title"]},
-                                       {"namespace", meta["namespace"]}};
-                    for (const auto &direction : {"properties", "outputs"}) {
-                        if (!input[QString("include_") + direction].toBool()) {
-                            continue;
-                        }
-                        QJsonArray fields;
-                        QJsonArray handles;
-                        for (const auto &value : meta[direction].toArray()) {
-                            const auto field = value.toObject();
-                            QJsonObject handle{{"name", field["name"]}, {"type", field["type"]}};
-                            handles.append(handle);
-                            const auto extra = QString(direction) == "properties" ? "required" : "stream";
-                            if (field.contains(extra)) {
-                                handle[extra] = field[extra];
+                const auto limit = static_cast<qsizetype>(std::floor(std::clamp(input["limit"].toDouble(25), 1.0, 100.0)));
+                QJsonArray results; // json-boundary: chat tool JSON protocol
+                const auto count = std::min(preferred.size(), limit);
+                for (qsizetype idx = 0; idx < count; ++idx) {
+                    const auto &meta = preferred[idx];
+                    QJsonObject result{{"node_type", meta.node_type}, // json-boundary: chat tool JSON protocol
+                                       {"title", meta.title},
+                                       {"namespace", meta.namespace_}};
+                    if (input["include_properties"].toBool()) {
+                        QJsonArray fields; // json-boundary: chat tool JSON protocol
+                        QJsonArray handles; // json-boundary: chat tool JSON protocol
+                        if (meta.properties.has_value()) {
+                            for (const auto &prop : *meta.properties) {
+                                QJsonObject handle{{"name", prop.name}, {"type", prop.type.toJson()}}; // json-boundary: chat tool JSON protocol
+                                handles.append(handle);
+                                if (prop.required.has_value()) { handle["required"] = *prop.required; }
+                                fields.append(handle);
                             }
-                            fields.append(handle);
                         }
-                        result[direction] = fields;
-                        result[QString(direction) == "properties" ? "input_handles" : "output_handles"] =
-                            handles;
+                        result["properties"] = fields;
+                        result["input_handles"] = handles;
+                    }
+                    if (input["include_outputs"].toBool()) {
+                        QJsonArray fields; // json-boundary: chat tool JSON protocol
+                        QJsonArray handles; // json-boundary: chat tool JSON protocol
+                        if (meta.outputs.has_value()) {
+                            for (const auto &slot : *meta.outputs) {
+                                QJsonObject handle{{"name", slot.name}, {"type", slot.type.toJson()}}; // json-boundary: chat tool JSON protocol
+                                handles.append(handle);
+                                if (slot.stream.has_value()) { handle["stream"] = *slot.stream; }
+                                fields.append(handle);
+                            }
+                        }
+                        result["outputs"] = fields;
+                        result["output_handles"] = handles;
                     }
                     results.append(result);
                 }
                 complete({{"ok", true},
                           {"query", query},
                           {"count", results.size()},
-                          {"total_matches", sorted.size()},
+                          {"total_matches", totalMatches},
                           {"results", results}});
                 return;
             }
@@ -762,7 +800,7 @@ void EditorWindow::initializeChatTools() {
                 QUrlQuery query;
                 query.addQueryItem(
                     "input", QString::fromUtf8(
-                                 QJsonDocument(QJsonObject{{"kind", kind}}).toJson(QJsonDocument::Compact)));
+                                 QJsonDocument(QJsonObject{{"kind", kind}}).toJson(QJsonDocument::Compact))); // json-boundary: tRPC HTTP wire codec
                 url.setQuery(query);
                 QNetworkRequest request(url);
                 request.setTransferTimeout(30000);
@@ -779,19 +817,19 @@ void EditorWindow::initializeChatTools() {
                         if (account->epoch != epoch) {
                             return;
                         }
-                        const QJsonValue response =
-                            QJsonDocument::fromJson(reply->readAll()).object()["result"].toObject()["data"];
+                        const QJsonValue response = // json-boundary: tRPC HTTP wire decode
+                            QJsonDocument::fromJson(reply->readAll()).object()["result"].toObject()["data"]; // json-boundary: tRPC HTTP wire decode
                         if (reply->error() != QNetworkReply::NoError || !response.isArray()) {
                             chat_.completeHostTool(call, {}, "Could not enumerate models");
                             return;
                         }
-                        QJsonArray models;
+                        QJsonArray models; // json-boundary: chat tool JSON protocol
                         for (const auto &entry : response.toArray()) {
                             const auto raw = entry.toObject();
-                            QJsonObject model;
+                            QJsonObject model; // json-boundary: chat tool JSON protocol
                             for (const auto &key :
                                  {"type", "provider", "repo_id", "path", "downloaded", "description"}) {
-                                model[key] = raw.contains(key) ? raw[key] : QJsonValue(QJsonValue::Null);
+                                model[key] = raw.contains(key) ? raw[key] : QJsonValue(QJsonValue::Null); // json-boundary: chat tool JSON protocol
                             }
                             model["id"] = raw["id"].toString(raw["repo_id"].toString(raw["name"].toString()));
                             model["name"] =
@@ -802,7 +840,7 @@ void EditorWindow::initializeChatTools() {
                             }
                         }
                         chat_.completeHostTool(
-                            call, QJsonObject{{"ok", true},
+                            call, QJsonObject{{"ok", true}, // json-boundary: chat tool JSON protocol
                                               {"kind", kind},
                                               {"count", models.size()},
                                               {"models", models},
@@ -846,14 +884,15 @@ void EditorWindow::initializeChatTools() {
                     fail("Invalid input: params");
                     return;
                 }
-                const auto job = target->session_.run(document.snapshot(), input["params"].toObject());
+                const auto snap = document.typedSnapshot();
+                const auto job = target->session_.runTyped(snap, input["params"].toObject());
                 if (job.isEmpty()) {
                     fail("Workflow run was not submitted. Connect and reconcile pending runs before "
                          "retrying.");
                     return;
                 }
                 if (!input["wait"].toBool()) {
-                    complete({{"ok", true}, {"workflow_id", document.snapshot()["id"]}, {"job_id", job}});
+                    complete({{"ok", true}, {"workflow_id", snap.id}, {"job_id", job}});
                     return;
                 }
                 const auto seconds = input["timeout_seconds"].toInt(300);
@@ -872,7 +911,7 @@ void EditorWindow::initializeChatTools() {
                     waiter->deleteLater();
                 };
                 connect(&target->session_, &node_editor::WorkflowSession::runEvent, waiter,
-                        [waiter, job, finish](const QString &id, const QJsonObject &event) {
+                        [waiter, job, finish](const QString &id, const QJsonObject &event) { // json-boundary: runEvent wire signal
                     const auto status = event["status"].toString();
                     if (id != job || event["type"] != "job_update" || !node_editor::isTerminalRunStatus(status)) {
                         return;
@@ -889,16 +928,16 @@ void EditorWindow::initializeChatTools() {
             // One graph edit: validates `input` for tool `name`, applies one document
             // command, and returns the tool result or the error to report.
             struct Mutation {
-                QJsonObject result;
+                QJsonObject result; // json-boundary: chat tool JSON protocol
                 QString error;
             };
-            const auto mutate = [&](const QString &name, const QJsonObject &input) -> Mutation {
-                QJsonObject command;
-                QJsonObject result{{"ok", true}};
+            const auto mutate = [&](const QString &name, const QJsonObject &input) -> Mutation { // json-boundary: chat tool JSON protocol
+                QJsonObject command; // json-boundary: document command dispatch
+                QJsonObject result{{"ok", true}}; // json-boundary: chat tool JSON protocol
                 const auto id = input["node_id"].toString();
                 if (name == "ui_add_node") {
-                    const auto meta = metaFor(input["type"].toString());
-                    if (meta.isEmpty()) {
+                    const auto *meta = metaPtr(input["type"].toString());
+                    if (!meta) {
                         return Mutation{{}, "Node type not found: " + input["type"].toString() +
                              ". Use ui_search_nodes to find the correct type."};
                     }
@@ -913,7 +952,7 @@ void EditorWindow::initializeChatTools() {
                     }
                     if (input["position"].isString()) {
                         const auto text = input["position"].toString();
-                        position = QJsonDocument::fromJson(text.toUtf8()).object();
+                        position = QJsonDocument::fromJson(text.toUtf8()).object(); // json-boundary: chat tool stringified JSON position decode
                         if (position.isEmpty()) {
                             auto match = QRegularExpression("(-?\\d+(?:\\.\\d+)?)[^\\d-]+(-?\\d+(?:\\.\\d+)?)")
                                              .match(text);
@@ -927,21 +966,23 @@ void EditorWindow::initializeChatTools() {
                         const auto count = document.nodeCount();
                         position = {{"x", 120 + (count % 6) * 240}, {"y", 120 + (count / 6) * 160}};
                     }
-                    QJsonArray warnings;
+                    QJsonArray warnings; // json-boundary: chat tool JSON protocol
                     const auto provided = input["properties"].toObject();
-                    for (const auto &entry : meta["properties"].toArray()) {
-                        const auto property = entry.toObject();
-                        const auto key = property["name"].toString();
-                        if (provided.contains(key) && !valueMatches(provided[key], property["type"].toObject())) {
-                            return Mutation{{}, "Value for property " + key + " does not match type " +
-                                 property["type"].toObject()["type"].toString()};
-                        }
-                        const auto value = property["default"];
-                        if (property["required"].toBool() && !provided.contains(key) &&
-                            (value.isNull() || value.isUndefined() || value == "" ||
-                             (value.isObject() && value.toObject().isEmpty()))) {
-                            warnings.append("Required property '" + key +
-                                            "' is not set. Use ui_update_node_data to set it.");
+                    if (meta->properties.has_value()) {
+                        for (const auto &property : *meta->properties) {
+                            const auto &key = property.name;
+                            if (provided.contains(key) && !valueMatchesTyped(provided[key], property.type)) {
+                                return Mutation{{}, "Value for property " + key + " does not match type " +
+                                     property.type.type};
+                            }
+                            const auto hasDefault = property.default_.has_value();
+                            const bool emptyDefault = !hasDefault || property.default_->isNull() || property.default_->isUndefined()
+                                || (*property.default_ == "")
+                                || (property.default_->isObject() && property.default_->toObject().isEmpty());
+                            if (property.required.value_or(false) && !provided.contains(key) && emptyDefault) {
+                                warnings.append("Required property '" + key +
+                                                "' is not set. Use ui_update_node_data to set it.");
+                            }
                         }
                     }
                     if (!warnings.isEmpty()) {
@@ -949,51 +990,52 @@ void EditorWindow::initializeChatTools() {
                     }
                     NodeCreationOptions options;
                     options.id = input["id"].toString();
-                    auto node = createNativeNode(meta, {position["x"].toDouble(), position["y"].toDouble()}, {},
-                                                 input["properties"].toObject(), options);
+                    auto node = createNativeNodeTyped(*meta, {position["x"].toDouble(), position["y"].toDouble()}, {},
+                                                      input["properties"].toObject(), options);
                     node = node_editor::withInferredCodePorts(node);
-                    command = {{"op", "addNode"}, {"node", node}};
+                    command = {{"op", "addNode"}, {"node", node.toJson()}};
                 } else if (name == "ui_connect_nodes") {
-                    const auto source = document.node(input["source_node_id"].toString());
-                    const auto targetNode = document.node(input["target_node_id"].toString());
-                    if (source.isEmpty() || targetNode.isEmpty()) {
+                    const auto source = document.typedNode(input["source_node_id"].toString());
+                    const auto targetNode = document.typedNode(input["target_node_id"].toString());
+                    if (!source || !targetNode) {
                         return Mutation{{}, "Connection endpoint not found"};
                     }
                     const auto sourceHandle = input["source_handle"].toString();
                     const auto targetHandle = input["target_handle"].toString();
                     const auto sourceType =
-                        handleType(source, metaFor(source["type"].toString()), sourceHandle, true);
-                    const auto targetMeta = metaFor(targetNode["type"].toString());
-                    const auto targetType = handleType(targetNode, targetMeta, targetHandle, false);
-                    if (sourceType.isEmpty()) {
+                        handleTypeTyped(*source, metaPtr(source->type), sourceHandle, true);
+                    const auto *targetMeta = metaPtr(targetNode->type);
+                    const auto targetType = handleTypeTyped(*targetNode, targetMeta, targetHandle, false);
+                    if (!sourceType) {
                         return Mutation{{}, "Source handle '" + sourceHandle + "' not found"};
                     }
-                    QJsonArray commands;
-                    if (targetType.isEmpty()) {
-                        const auto type = targetNode["type"].toString();
-                        if (!targetMeta["supports_dynamic_inputs"].toBool() || targetHandle.trimmed().isEmpty() ||
-                            type == "nodetool.code.Code" || schemaOnlyInputs(type) ||
-                            targetNode["dynamic_outputs"].toObject().contains(targetHandle)) {
+                    QJsonArray commands; // json-boundary: document command batch
+                    if (!targetType) {
+                        const auto &type = targetNode->type;
+                        const bool hasDynOut = targetNode->dynamic_outputs().has_value()
+                            && targetNode->dynamic_outputs()->find(targetHandle) != targetNode->dynamic_outputs()->end();
+                        if (!targetMeta || !targetMeta->supports_dynamic_inputs.value_or(false) || targetHandle.trimmed().isEmpty() ||
+                            type == QLatin1String("nodetool.code.Code") || schemaOnlyInputs(type) || hasDynOut) {
                             return Mutation{{}, "Target handle '" + targetHandle + "' not found"};
                         }
-                        commands.append(QJsonObject{{"op", "addDynamicInput"},
-                                                    {"id", targetNode["id"]},
+                        commands.append(QJsonObject{{"op", "addDynamicInput"}, // json-boundary: document command batch
+                                                    {"id", targetNode->id},
                                                     {"name", targetHandle},
-                                                    {"type", sourceType}});
+                                                    {"type", sourceType->toJson()}});
                         result["declared_input"] = targetHandle;
                     }
-                    for (const auto &value : document.edges()) {
-                        const auto edge = value.toObject();
-                        if (edge["source"] == source["id"] && edge["target"] == targetNode["id"] &&
-                            edge["sourceHandle"] == sourceHandle && edge["targetHandle"] == targetHandle) {
-                            return Mutation{{{"ok", true}, {"edge_id", edge["id"]}, {"note", "edge already exists"}}, {}};
+                    for (const auto &box : document.typedEdges()) {
+                        const auto &edge = box.get();
+                        if (edge.source == source->id && edge.target == targetNode->id &&
+                            edge.sourceHandle == sourceHandle && edge.targetHandle == targetHandle) {
+                            return Mutation{{{"ok", true}, {"edge_id", edge.idOr()}, {"note", "edge already exists"}}, {}};
                         }
                     }
                     const auto edgeId = QUuid::createUuid().toString(QUuid::Id128);
-                    commands.append(QJsonObject{{"op", "addEdge"},
-                                                {"edge", QJsonObject{{"id", edgeId},
-                                                                     {"source", source["id"]},
-                                                                     {"target", targetNode["id"]},
+                    commands.append(QJsonObject{{"op", "addEdge"}, // json-boundary: document command batch
+                                                {"edge", QJsonObject{{"id", edgeId}, // json-boundary: document command batch
+                                                                     {"source", source->id},
+                                                                     {"target", targetNode->id},
                                                                      {"sourceHandle", sourceHandle},
                                                                      {"targetHandle", targetHandle}}}});
                     command = {{"op", "batch"}, {"commands", commands}};
@@ -1004,29 +1046,31 @@ void EditorWindow::initializeChatTools() {
                         return Mutation{{}, "Invalid input: position"};
                     }
                     command = {
-                        {"op", "moveNodes"}, {"space", "absolute"}, {"positions", QJsonObject{{id, position}}}};
+                        {"op", "moveNodes"}, {"space", "absolute"}, {"positions", QJsonObject{{id, position}}}}; // json-boundary: document command payload
                     result["position"] = position;
                 } else if (name == "ui_set_node_title") {
                     command = {
-                        {"op", "patchChatData"}, {"id", id}, {"data", QJsonObject{{"title", input["title"]}}}};
+                        {"op", "patchChatData"}, {"id", id}, {"data", QJsonObject{{"title", input["title"]}}}}; // json-boundary: document command payload
                     result["title"] = input["title"];
                 } else if (name == "ui_delete_node") {
-                    command = {{"op", "removeNodes"}, {"ids", QJsonArray{id}}};
+                    command = {{"op", "removeNodes"}, {"ids", QJsonArray{id}}}; // json-boundary: document command payload
                 } else if (name == "ui_delete_edge") {
                     command = {{"op", "removeEdge"}, {"id", input["edge_id"]}};
                     result["edge_id"] = input["edge_id"];
                 } else if (name == "ui_update_node_data") {
                     const auto properties = input["data"].toObject()["properties"].toObject();
-                    const auto meta = metaFor(document.node(id)["type"].toString());
+                    const auto existing = document.typedNode(id);
+                    const auto *meta = existing ? metaPtr(existing->type) : nullptr;
                     const QSet<QString> models{"language_model", "image_model",     "tts_model",
                                                "asr_model",      "embedding_model", "video_model"};
-                    for (const auto &entry : meta["properties"].toArray()) {
-                        const auto property = entry.toObject();
-                        const auto field = property["name"].toString();
-                        const auto type = property["type"].toObject()["type"].toString();
-                        if (models.contains(type) && properties[field].isString()) {
-                            return Mutation{{}, "Property '" + field + "' is a " + type +
-                                 " object, not a string. Pass the full object from ui_search_models."};
+                    if (meta && meta->properties.has_value()) {
+                        for (const auto &property : *meta->properties) {
+                            const auto &field = property.name;
+                            const auto &type = property.type.type;
+                            if (models.contains(type) && properties[field].isString()) {
+                                return Mutation{{}, "Property '" + field + "' is a " + type +
+                                     " object, not a string. Pass the full object from ui_search_models."};
+                            }
                         }
                     }
                     command = {{"op", "patchChatData"}, {"id", id}, {"data", input["data"]}};
@@ -1041,7 +1085,7 @@ void EditorWindow::initializeChatTools() {
                 return Mutation{result, {}};
             };
             if (name == "ui_apply_graph_patch") {
-                QJsonArray applied;
+                QJsonArray applied; // json-boundary: chat tool JSON protocol
                 // One undo step for the whole patch. A failed operation undoes the
                 // operations before it, so the patch applies whole or not at all.
                 const auto undoIndex = document.undoStack()->index();
@@ -1064,11 +1108,11 @@ void EditorWindow::initializeChatTools() {
                         applied.append(entry);
                     }
                 };
-                const auto asObject = [](const QJsonValue &value) { return value.toObject(); };
+                const auto asObject = [](const QJsonValue &value) { return value.toObject(); }; // json-boundary: chat tool JSON protocol
                 run("delete_edge_ids", "ui_delete_edge",
-                    [](const QJsonValue &value) { return QJsonObject{{"edge_id", value}}; });
+                    [](const QJsonValue &value) { return QJsonObject{{"edge_id", value}}; }); // json-boundary: chat tool JSON protocol
                 run("delete_node_ids", "ui_delete_node",
-                    [](const QJsonValue &value) { return QJsonObject{{"node_id", value}}; });
+                    [](const QJsonValue &value) { return QJsonObject{{"node_id", value}}; }); // json-boundary: chat tool JSON protocol
                 run("add_nodes", "ui_add_node", asObject);
                 run("update_nodes", "ui_update_node_data", asObject);
                 run("move_nodes", "ui_move_node", asObject);

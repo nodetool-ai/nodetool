@@ -4,8 +4,8 @@
 #include <array>
 
 #include <QFile>
-#include <QJsonDocument>
-#include <QJsonObject>
+#include <QJsonDocument> // json-boundary: HTTP and bundled example JSON I/O
+#include <QJsonObject>   // json-boundary: HTTP and bundled example JSON I/O
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
@@ -26,14 +26,6 @@ QString groupLabel(const QString &group) {
 
 QString plural(qsizetype count, const QString &noun) {
     return QStringLiteral("%1 %2%3").arg(count).arg(noun, count == 1 ? QString() : QStringLiteral("s"));
-}
-
-QStringList stringList(const QJsonValue &value) {
-    QStringList result;
-    for (const auto &item : value.toArray()) {
-        if (item.isString()) { result.append(item.toString()); }
-    }
-    return result;
 }
 }  // namespace
 
@@ -81,27 +73,35 @@ void ExampleGallery::setBundled(const QVariantList &examples) {
     emit changed();
 }
 
-void ExampleGallery::setServerExamples(const QJsonArray &workflows) {
+void ExampleGallery::setServerExamples(const QJsonArray &workflows) { // json-boundary: decode server examples list
     server_.clear();
     for (const auto &value : workflows) {
-        const auto workflow = value.toObject();
-        const auto id = workflow["id"].toString();
-        if (id.isEmpty()) { continue; }
-        Row row{.key = QStringLiteral("server:") + id,
-                .name = workflow["name"].toString(),
-                .description = workflow["description"].toString(),
-                .thumbnail = workflow["thumbnail_url"].toString(),
-                .tags = stringList(workflow["tags"]),
-                .graph = workflow["graph"].toObject()};
+        const auto workflow = schema::WorkflowResponse::fromJson(value.toObject());
+        if (workflow.id.isEmpty()) { continue; }
+        QStringList tags;
+        if (workflow.tags().has_value() && workflow.tags()->value.has_value()) {
+            for (const auto &tag : *workflow.tags()->value) { tags.append(tag); }
+        }
+        std::optional<schema::Graph> parsedGraph;
+        if (workflow.graph.has_value() && workflow.graph->value.has_value()) {
+            parsedGraph = workflow.graph->value->get();
+        }
+        Row row{.key = QStringLiteral("server:") + workflow.id,
+                .name = workflow.name,
+                .description = workflow.descriptionOr(),
+                .thumbnail = workflow.thumbnail_urlOr(),
+                .tags = std::move(tags),
+                .graph = std::move(parsedGraph)};
         // isComfyExample in web/src/components/examples/useExampleGroups.ts.
         row.group = row.tags.contains(QStringLiteral("comfy")) ? QStringLiteral("comfy") : QStringLiteral("workflows");
+        const auto nodeCount = row.graph ? static_cast<qsizetype>(row.graph->nodes.size()) : qsizetype{0};
         row.secondary = row.description.isEmpty()
-                            ? plural(workflow["graph"].toObject()["nodes"].toArray().size(), QStringLiteral("node"))
+                            ? plural(nodeCount, QStringLiteral("node"))
                             : row.description;
         // examplePackageName and exampleSeedRef in web/src/utils/exampleWorkflow.ts.
-        row.packageName = workflow["package_name"].isString() ? workflow["package_name"].toString() : QStringLiteral("nodetool-base");
-        row.seed = id.endsWith(QStringLiteral(".json"), Qt::CaseInsensitive) ? id.chopped(5) : row.name;
-        server_.append(row);
+        row.packageName = workflow.package_name().has_value() ? *workflow.package_name() : QStringLiteral("nodetool-base");
+        row.seed = workflow.id.endsWith(QStringLiteral(".json"), Qt::CaseInsensitive) ? workflow.id.chopped(5) : row.name;
+        server_.append(std::move(row));
     }
     emit listChanged();
     emit changed();
@@ -208,7 +208,7 @@ void ExampleGallery::refresh() {
         if (epoch != epoch_ || serial != listSerial_) { return; }
         loading_ = false;
         const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const auto document = QJsonDocument::fromJson(reply->readAll());
+        const auto document = QJsonDocument::fromJson(reply->readAll()); // json-boundary: HTTP response decode
         if (reply->error() != QNetworkReply::NoError || status < 200 || status >= 300 ||
             !document.object()["workflows"].isArray()) {
             error_ = tr("Could not load the examples (HTTP %1)").arg(status);
@@ -220,17 +220,24 @@ void ExampleGallery::refresh() {
     });
 }
 
-QJsonObject ExampleGallery::graph(const QString &key) const {
+std::optional<schema::Graph> ExampleGallery::typedGraph(const QString &key) const {
     for (const auto &row : server_) {
         if (row.key == key) { return row.graph; }
     }
     for (const auto &row : bundled_) {
         if (row.key != key) { continue; }
         QFile file(row.resource);
-        if (!file.open(QIODevice::ReadOnly)) { return {}; }
-        return QJsonDocument::fromJson(file.readAll()).object()["graph"].toObject();
+        if (!file.open(QIODevice::ReadOnly)) { return std::nullopt; }
+        const auto doc = QJsonDocument::fromJson(file.readAll()).object(); // json-boundary: bundled example file decode
+        if (!doc.value(QLatin1String("graph")).isObject()) { return std::nullopt; }
+        return schema::Graph::fromJson(doc.value(QLatin1String("graph")).toObject());
     }
-    return {};
+    return std::nullopt;
+}
+
+QJsonObject ExampleGallery::graph(const QString &key) const { // json-boundary: drag-drop graph snapshot export
+    const auto g = typedGraph(key);
+    return g ? g->toJson() : QJsonObject{}; // json-boundary: drag-drop graph snapshot export
 }
 
 void ExampleGallery::open(const QString &key) {
@@ -257,12 +264,12 @@ void ExampleGallery::copy(const Row &row) {
     // fills the empty graph from the example.
     auto tags = row.tags;
     if (!tags.contains(QStringLiteral("example"))) { tags.append(QStringLiteral("example")); }
-    const QJsonObject body{{"name", row.name},
+    const QJsonObject body{{"name", row.name}, // json-boundary: HTTP POST request body
                            {"description", row.description},
                            {"package_name", row.packageName},
-                           {"tags", QJsonArray::fromStringList(tags)},
+                           {"tags", QJsonArray::fromStringList(tags)}, // json-boundary: HTTP POST request body
                            {"access", "private"},
-                           {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}};
+                           {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}}; // json-boundary: HTTP POST request body
     auto url = origin_.resolved(QUrl(QStringLiteral("/api/workflows")));
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("from_example_package"), row.packageName);
@@ -274,7 +281,7 @@ void ExampleGallery::copy(const Row &row) {
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     nodetool::account::qt::attachServerToken(request, origin_, token_);
     request.setRawHeader("x-user-id", user_.toUtf8());
-    auto *reply = network_.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    auto *reply = network_.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact)); // json-boundary: HTTP POST request body
     const auto epoch = epoch_;
     connect(reply, &QNetworkReply::finished, this, [this, reply, epoch, name = row.name] {
         reply->deleteLater();
@@ -282,7 +289,7 @@ void ExampleGallery::copy(const Row &row) {
         openingKey_.clear();
         emit changed();
         const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const auto id = QJsonDocument::fromJson(reply->readAll()).object()["id"].toString();
+        const auto id = QJsonDocument::fromJson(reply->readAll()).object()["id"].toString(); // json-boundary: HTTP response decode
         if (reply->error() != QNetworkReply::NoError || status < 200 || status >= 300 || id.isEmpty()) {
             emit copyFailed(tr("Could not add a copy of “%1” (HTTP %2)").arg(name).arg(status));
             return;

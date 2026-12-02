@@ -1,7 +1,8 @@
 #pragma once
+#include "model/generated/NodeEditorSchema.h"
 #include <QHash>
-#include <QJsonArray>
-#include <QJsonObject>
+#include <QJsonArray>  // json-boundary: wire generations.list decode bridge
+#include <QJsonObject> // json-boundary: wire prediction decode and opaque params
 #include <QObject>
 #include <QSet>
 #include <QStringList>
@@ -9,6 +10,20 @@
 #include <QVariantMap>
 
 namespace nodetool::node_editor {
+
+struct GenerationHistoryRecord {
+  QString id;
+  QString status;
+  QString capability;
+  QString provider;
+  QString model;
+  QString prompt;
+  QString workflowId;
+  QString error;
+  QStringList assetIds;
+  qint64 startedAt = 0;
+  qint64 endedAt = 0;
+};
 
 // The Generations panel's list (GenerationsPanel.qml): every image, video and
 // audio generation the account ran, from any workflow, with the running ones
@@ -48,11 +63,13 @@ public:
 
   // A `prediction` message. Only media capabilities are listed, and a
   // settled message for an unknown id is ignored, as on the web.
-  void ingestPrediction(const QJsonObject &message, qint64 now);
+  void ingestPrediction(const schema::Prediction &message, qint64 now);
+  void ingestPrediction(const QJsonObject &message, qint64 now); // json-boundary: wire prediction decode
   // The generations.list records, newest first. A record settles the
   // matching live generation, and a finished one the panel has not seen is
   // added to the history.
-  void replaceHistory(const QJsonArray &records, qint64 now);
+  void replaceHistory(const QList<GenerationHistoryRecord> &records, qint64 now);
+  void replaceHistory(const QJsonArray &records, qint64 now); // json-boundary: wire generations.list decode
   void setLoading(bool loading, const QString &error = {});
   // Workflow names by id, for the tiles' source line.
   void setWorkflowNames(const QHash<QString, QString> &names);
@@ -69,14 +86,14 @@ signals:
   void refreshRequested();
   void openSourceRequested(const QString &workflowId);
   // A workflow document ({name, graph}) to open in a new tab.
-  void openAsWorkflowRequested(const QJsonObject &workflow);
+  void openAsWorkflowRequested(const QJsonObject &workflow); // json-boundary: legacy open-as-workflow signal
   void errorOccurred(const QString &message);
 
 private:
   struct Entry {
     QString id, status, kind, prompt, model, provider, capability, workflowId, error;
     QStringList assetIds, presetIds;
-    QJsonObject params;
+    QJsonObject params; // json-boundary: opaque provider parameter payload
     qint64 startedAt = 0, endedAt = 0;
     // Set by a live prediction: the request the web records for Open as workflow.
     bool recorded = false;

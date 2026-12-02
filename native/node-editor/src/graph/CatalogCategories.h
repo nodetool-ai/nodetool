@@ -1,6 +1,5 @@
 #pragma once
-#include <QJsonArray>
-#include <QJsonObject>
+#include "model/generated/NodeEditorSchema.h"
 #include <QStringList>
 #include <QVariantList>
 
@@ -9,7 +8,7 @@ namespace nodetool {
 // Source: web/src/config/quickAccessCategories.tsx, NODE_SUBCATEGORIES.
 QVariantList catalogCategories();
 // The ids of the categories a node belongs to, without "all". A node can match several.
-QStringList catalogCategoryIds(const QJsonObject &metadata);
+QStringList catalogCategoryIds(const node_editor::schema::NodeMetadata &metadata);
 // The provider filter id of a namespace: the root of an API-backed namespace
 // ("fal", "openai"), or "local" for a node that runs on this machine.
 // Source: web/src/utils/nodeProvider.ts getNodeProviderId.
@@ -28,7 +27,8 @@ QString catalogSecretDisplayName(const QString &secretKey);
 // The top-level type names of a node's properties or outputs, in order and
 // without repeats. A type given as a string or as {"type": ...} both count.
 // Source: web/src/components/node_menu/typeFilterUtils.ts filterTypesByInputExact.
-QStringList catalogTypeNames(const QJsonArray &fields);
+QStringList catalogTypeNames(const node_editor::schema::List<node_editor::schema::Property> &fields);
+QStringList catalogTypeNames(const node_editor::schema::List<node_editor::schema::OutputSlot> &fields);
 // The quick-action tile sections of the node menu home, each {title, tiles:[{label, type}]}.
 // Source: web/src/components/node_menu/QuickActionTiles.constants.tsx.
 QVariantList catalogQuickActionSections();

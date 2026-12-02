@@ -1,8 +1,9 @@
 #pragma once
+#include "model/generated/NodeEditorSchema.h"
 #include <QColor>
 #include <QFont>
 #include <QHash>
-#include <QJsonObject>
+#include <QJsonObject> // json-boundary: legacy JSON overload
 #include <QObject>
 #include <QPainterPath>
 #include <QPointer>
@@ -49,9 +50,13 @@ public:
   ~LineageLayer() override;
   // Atomic validation. Missing measurements hide that link until a later
   // update.
-  [[nodiscard]] QString update(const QJsonObject &graph,
+  [[nodiscard]] QString update(const schema::Graph &graph,
                                const QHash<QString, QRectF> &absoluteGeometry);
-  [[nodiscard]] QString update(const QJsonObject &graph, const WorkflowGraphModel &model,
+  [[nodiscard]] QString update(const schema::Graph &graph, const WorkflowGraphModel &model,
+                               const CanvasSurface &canvas);
+  [[nodiscard]] QString update(const QJsonObject &graph, // json-boundary: legacy JSON overload
+                               const QHash<QString, QRectF> &absoluteGeometry);
+  [[nodiscard]] QString update(const QJsonObject &graph, const WorkflowGraphModel &model, // json-boundary: legacy JSON overload
                                const CanvasSurface &canvas);
   void clear();
   void setTheme(const LineageTheme &theme);

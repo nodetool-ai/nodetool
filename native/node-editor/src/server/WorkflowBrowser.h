@@ -1,14 +1,25 @@
 #pragma once
 #include <QDateTime>
-#include <QJsonArray>
+#include <QJsonObject> // json-boundary: REST/tRPC HTTP wire boundary and documentfile push
+#include <QJsonValue> // json-boundary: REST/tRPC HTTP wire boundary
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QSet>
 #include <QUrl>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QVector>
 #include <functional>
 #include <optional>
 
 namespace nodetool::node_editor {
+struct WorkflowListRow {
+  QString id;
+  QString name;
+  QStringList tags;
+  QDateTime updated;
+  QVariantMap fields;
+};
 // REST workflow contracts: websocket/src/http-api.ts. Project choices use
 // trpc/routers/projects.ts. Credentials never leave this session's memory.
 // WorkflowBrowser.qml takes it as a required property, named
@@ -48,7 +59,7 @@ public:
   explicit WorkflowBrowser(QObject *parent = nullptr);
   void configure(const QUrl &origin, const QString &token = {}, const QString &userId = "1");
   QVariantList rows() const;
-  QVariantList projects() const { return m_projects.toVariantList(); }
+  QVariantList projects() const { return m_projects; }
   QString projectId() const { return m_project; }
   QString search() const { return m_search; }
   bool loading() const { return m_loading; }
@@ -96,7 +107,7 @@ public:
   Q_INVOKABLE void refresh();
   // A `documentfile` push: the file of a workflow became invalid, went
   // missing or is fine again. Reloads a list that has loaded or is loading.
-  void documentFileChanged(const QJsonObject &resource);
+  void documentFileChanged(const QJsonObject &resource); // json-boundary: WebSocket documentfile push payload
   Q_INVOKABLE void loadNext();
   Q_INVOKABLE void loadProjects();
   Q_INVOKABLE void createWorkflow(const QString &name);
@@ -123,13 +134,13 @@ signals:
   void deleteSelectedRequested(const QStringList &ids);
   void reloadRequested();
 private:
-  using Result = std::function<void(QJsonValue)>;
+  using Result = std::function<void(QJsonValue)>; // json-boundary: REST/tRPC HTTP wire boundary
   void cancel();
   void fail(const QString &message);
   void page(bool append);
   // A quiet request leaves the error alone when it fails.
   void request(const QByteArray &method, const QString &path,
-               const QJsonObject &body, Result done, bool quiet = false);
+               const QJsonObject &body, Result done, bool quiet = false); // json-boundary: REST/tRPC HTTP wire boundary
   bool mutationReady(const QString &name = QStringLiteral("valid"));
   void deleteNext(QStringList ids, int failures);
   bool editOpenWorkflow(const QString &id, const QVariantMap &patch);
@@ -140,7 +151,8 @@ private:
   QString m_sortBy = QStringLiteral("date"), m_current;
   QStringList m_favorites, m_selected, m_selectedTags;
   QDateTime m_now;
-  QJsonArray m_rows, m_projects;
+  QVector<WorkflowListRow> m_rows;
+  QVariantList m_projects;
   // workflow id -> {label, failing} from jobs.triggersRunning.
   QVariantMap m_triggers;
   QSet<QString> m_pageCursors;

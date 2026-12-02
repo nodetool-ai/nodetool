@@ -13,6 +13,7 @@ import type {
   OutputCorrelation
 } from "./graph.js";
 import type { NodeEffect } from "./platform.js";
+import type { GraphNodeUiProperties } from "./api-schemas/workflows.js";
 import type { ExampleNeeds } from "./example-needs.js";
 
 // ---------------------------------------------------------------------------
@@ -1063,6 +1064,7 @@ export interface DynamicSlotMetadata {
   required?: boolean;
   min?: number;
   max?: number;
+  [key: string]: unknown;
 }
 
 export interface Node {
@@ -1070,7 +1072,7 @@ export interface Node {
   parent_id?: string | null;
   type: string;
   data?: unknown;
-  ui_properties?: unknown;
+  ui_properties?: GraphNodeUiProperties | null;
   dynamic_properties?: Record<string, unknown>;
   dynamic_inputs?: Record<string, DynamicSlotMetadata>;
   dynamic_outputs?: Record<string, PropertyTypeMetadata>;

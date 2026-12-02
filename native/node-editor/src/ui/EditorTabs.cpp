@@ -1,6 +1,6 @@
 #include "EditorWindow.h"
 #include "StoryWorkspace.h"
-#include <QJsonDocument>
+#include <QJsonDocument> // json-boundary: QSettings tab serialization and HTTP wire codec
 #include "document/ChildPorts.h"
 #include "EntryMenu.h"
 #include <QNetworkAccessManager>
@@ -54,7 +54,7 @@ QString EditorWindow::projectKey() const {
         root = root->childParent_;
     }
     const auto id = root->session_.serverBound()
-        ? root->document_.snapshot()["project_id"].toString()
+        ? root->document_.projectId()
         : QString();
     if (id.isEmpty()) {
         return root->assignedProject_;
@@ -69,7 +69,7 @@ void EditorWindow::syncOpenProject() {
     const auto key = projectKey();
     session_.setOpenProject(key);
     projectFolder_.setProject(key);
-    projectFolder_.setDocument(session_.serverBound() ? document_.snapshot()["id"].toString() : QString());
+    projectFolder_.setDocument(session_.serverBound() ? document_.workflowId() : QString());
 }
 QString EditorWindow::activeProject() const {
     const auto owner = tabOwner_ ? tabOwner_ : this;
@@ -92,9 +92,9 @@ QString EditorWindow::projectName() const {
     if (project.isEmpty()) {
         return tr("Personal");
     }
-    for (const auto &value : owner->projects_) {
-        if (value.toObject()["id"].toString() == project) {
-            return value.toObject()["name"].toString();
+    for (const auto &entry : owner->projects_) {
+        if (entry.id == project) {
+            return entry.name;
         }
     }
     // An unlisted project takes its active document's name, as on the web.
@@ -148,14 +148,14 @@ void EditorWindow::newTab() {
     tab->assignedProject_ = project;
     tab->syncOpenProject();
     connect(&tab->browser_, &node_editor::WorkflowBrowser::changed, this, [this, tab] {
-        harvestProjects(QJsonArray::fromVariantList(tab->browser_.projects()));
+        harvestProjects(tab->browser_.projects());
     });
     connect(&tab->session_, &node_editor::WorkflowSession::credentialsChanged, this,
             [this](const QUrl &origin, const QString &, const QString &user) {
         const auto account = origin.toString() + '\n' + user;
         if (account != projectsAccount_) {
             projectsAccount_ = account;
-            projects_ = {};
+            projects_.clear();
         }
     });
   tab->setWindowFlags(Qt::Widget);
@@ -176,7 +176,7 @@ void EditorWindow::newTab() {
             tab->session_.loadCatalog();
         }
     });
-  tab->setCatalog(metadata_);
+  tab->setTypedCatalog(metadata_);
   tab->setDarkTheme(tabsDark_);
   if (!tabsOrigin_.isEmpty()) tab->session_.connectToServer(tabsOrigin_, tabsToken_, tabsUser_);
   connect(&tab->session_, &node_editor::WorkflowSession::saved, tab, [this, tab] {
@@ -327,13 +327,13 @@ void EditorWindow::reloadChildChain() {
         if (level->childParentEpoch_ != parent->documentEpoch_) {
             return;
         }
-        const auto node = parent->document_.node(level->childNode_);
-        if (node.isEmpty()) {
+        const auto node = parent->document_.typedNode(level->childNode_);
+        if (!node) {
             // The history step removed the subgraph node, so its surface closes.
             closeSurface(tabOwner_->tabs_.indexOf(this));
             return;
         }
-        const auto stored = node_editor::childGraph(node);
+        const auto stored = node_editor::childGraph(*node);
         parentReloaded = stored != level->syncedChildGraph_;
         if (!parentReloaded) {
             continue;
@@ -341,10 +341,11 @@ void EditorWindow::reloadChildChain() {
         if (level == this) {
             closeChildSurfaces();
         }
-        auto snapshot = level->document_.snapshot();
-        snapshot["graph"] = stored;
+        auto snapshot = level->document_.typedSnapshot();
+        snapshot.graph = node_editor::schema::Nullable<node_editor::schema::Box<node_editor::schema::Graph>>{
+            node_editor::schema::Box<node_editor::schema::Graph>{stored}};
         level->childSyncing_ = true;
-        (void)level->document_.load(snapshot);
+        (void)level->document_.loadTyped(snapshot);
         level->childSyncing_ = false;
         level->syncedChildGraph_ = stored;
     }
@@ -378,20 +379,21 @@ void EditorWindow::activateSurface(int index) {
     }
     auto target = tabs_[index];
     if (target->childParent_ && target->childParentEpoch_ == target->childParent_->documentEpoch_) {
-        const auto stored =
-            node_editor::childGraph(target->childParent_->document_.node(target->childNode_));
+        const auto parentNode = target->childParent_->document_.typedNode(target->childNode_);
+        const auto stored = parentNode ? node_editor::childGraph(*parentNode) : node_editor::schema::Graph{};
         if (stored != target->syncedChildGraph_) {
             target->closeChildSurfaces();
-            auto snapshot = target->document_.snapshot();
-            snapshot["graph"] = stored;
+            auto snapshot = target->document_.typedSnapshot();
+            snapshot.graph = node_editor::schema::Nullable<node_editor::schema::Box<node_editor::schema::Graph>>{
+                node_editor::schema::Box<node_editor::schema::Graph>{stored}};
             target->childSyncing_ = true;
-            (void)target->document_.load(snapshot);
+            (void)target->document_.loadTyped(snapshot);
             target->childSyncing_ = false;
             target->syncedChildGraph_ = stored;
         }
     }
     if (target->inlineChild_ && target->childParent_ &&
-        target->childParent_->document_.node(target->childNode_).isEmpty()) {
+        !target->childParent_->document_.typedNode(target->childNode_)) {
         closeSurface(index);
         return;
     }
@@ -574,7 +576,7 @@ void EditorWindow::persistTabs() const {
         tabOwner_->persistTabs();
         return;
     }
-    QJsonArray entries;
+    QJsonArray entries; // json-boundary: QSettings tab persistence codec
     auto active = activeEditor_;
     while (active && active->childParent_) {
         active = active->childParent_;
@@ -589,15 +591,15 @@ void EditorWindow::persistTabs() const {
         }
         // A cloud tab reopens from its server under the same account, never
         // as a workflow of the local server. Its drafts stay on that server.
-        QJsonObject entry;
+        QJsonObject entry; // json-boundary: QSettings tab persistence codec
         if (!tab->cloudId_.isEmpty()) {
-            entry = QJsonObject{{"cloud", tab->cloudId_},
+            entry = QJsonObject{{"cloud", tab->cloudId_}, // json-boundary: QSettings tab persistence codec
                                 {"cloudServer", tab->cloudOrigin_},
                                 {"role", tab->cloudRole_},
                                 {"origin", tab->session_.serverUrl().toString()},
                                 {"project", tab->projectKey()}};
         } else {
-            entry = QJsonObject{{"file", tab->file_},
+            entry = QJsonObject{{"file", tab->file_}, // json-boundary: QSettings tab persistence codec
                                 {"workflow", tab->session_.serverBound()
                                                  ? tab->session_.workflow()["id"].toString()
                                                  : tab->requestedWorkflow_},
@@ -611,7 +613,7 @@ void EditorWindow::persistTabs() const {
     }
     QSettings settings;
     settings.setValue("workflowTabs/documents",
-                      QJsonDocument(entries).toJson(QJsonDocument::Compact));
+                      QJsonDocument(entries).toJson(QJsonDocument::Compact)); // json-boundary: QSettings tab persistence codec
     settings.setValue("workflowTabs/active", activeEntry);
 }
 void EditorWindow::setBundledServer(const QUrl &url) {
@@ -626,13 +628,13 @@ namespace {
 // "bundled" key says. A record saved before the key existed names only an
 // origin, and a loopback port says nothing about who started the server
 // there, so it stays on the URL it names (review F54).
-bool usedBundledServer(const QJsonObject &entry) {
+bool usedBundledServer(const QJsonObject &entry) { // json-boundary: QSettings tab persistence decode
     return entry["bundled"].toBool(false);
 }
 }  // namespace
 EditorWindow::SavedTabServers EditorWindow::savedTabServers() {
     const auto entries =
-        QJsonDocument::fromJson(QSettings().value("workflowTabs/documents").toByteArray()).array();
+        QJsonDocument::fromJson(QSettings().value("workflowTabs/documents").toByteArray()).array(); // json-boundary: QSettings tab persistence decode
     SavedTabServers servers;
     for (const auto &value : entries) {
         const auto entry = value.toObject();
@@ -654,7 +656,7 @@ void EditorWindow::restoreTabs() {
     }
     QSettings settings;
     const auto entries =
-        QJsonDocument::fromJson(settings.value("workflowTabs/documents").toByteArray()).array();
+        QJsonDocument::fromJson(settings.value("workflowTabs/documents").toByteArray()).array(); // json-boundary: QSettings tab persistence decode
     if (entries.isEmpty()) {
         return;
     }
@@ -903,20 +905,20 @@ void EditorWindow::installTabShortcuts() {
         }
     });
 }
-void EditorWindow::harvestProjects(const QJsonArray &projects) {
-    QJsonArray named;
+void EditorWindow::harvestProjects(const QVariantList &projects) {
+    QVector<ProjectSummary> named;
     for (const auto &value : projects) {
-        const auto row = value.toObject();
+        const auto row = value.toMap();
         const auto id = row["id"].toString();
         if (id.isEmpty() || id == "default" || id.startsWith("personal:") || row["isPersonal"].toBool()) {
             continue;
         }
-        named.append(QJsonObject{{"id", id}, {"name", row["name"].toString()}});
+        named.append(ProjectSummary{id, row["name"].toString()});
     }
     if (named.isEmpty() || named == projects_) {
         return;
     }
-    projects_ = named;
+    projects_ = std::move(named);
     notifyTabs();
     populateProjectMenu();
 }
@@ -974,10 +976,9 @@ void EditorWindow::showNewTabMenu(const QPointF &global) {
 QVariantList EditorWindow::projectEntries() const {
     QStringList keys{QString()};
     QHash<QString, QString> names;
-    for (const auto &value : projects_) {
-        const auto row = value.toObject();
-        keys.append(row["id"].toString());
-        names.insert(row["id"].toString(), row["name"].toString());
+    for (const auto &row : projects_) {
+        keys.append(row.id);
+        names.insert(row.id, row.name);
     }
     for (auto tab : tabs_) {
         const auto key = tab->projectKey();
@@ -1072,8 +1073,8 @@ void EditorWindow::openChild() {
     QUrlQuery query;
     query.addQueryItem(
         "input",
-        QString::fromUtf8(QJsonDocument(QJsonObject{{"id", data["app_id"]}})
-                              .toJson(QJsonDocument::Compact)));
+        QString::fromUtf8(QJsonDocument(QJsonObject{{"id", data["app_id"]}}) // json-boundary: tRPC applications.get wire codec
+                              .toJson(QJsonDocument::Compact))); // json-boundary: tRPC applications.get wire codec
     url.setQuery(query);
     QNetworkRequest request(url);
     request.setTransferTimeout(30000);
@@ -1089,7 +1090,7 @@ void EditorWindow::openChild() {
           const auto error = reply->error();
           network->deleteLater();
           if (epoch != documentEpoch_ || credentials != credentialsEpoch_ ||
-              document_.node(nodeId).isEmpty()) {
+              !document_.typedNode(nodeId)) {
             return;
           }
           if (error != QNetworkReply::NoError) {
@@ -1098,19 +1099,19 @@ void EditorWindow::openChild() {
             schedulePanelChanged();
             return;
           }
-          const auto application = QJsonDocument::fromJson(bytes)
+          const auto application = QJsonDocument::fromJson(bytes) // json-boundary: tRPC applications.get wire decode
                                        .object()["result"]
                                        .toObject()["data"]
                                        .toObject();
           auto document = application["document"].toObject();
           if (application["document"].isString()) {
-            document = QJsonDocument::fromJson(
+            document = QJsonDocument::fromJson( // json-boundary: opaque app document string decode
                            application["document"].toString().toUtf8())
                            .object();
           }
           const auto old =
               document_.node(nodeId)["data"].toObject()["app_json"].toObject();
-          QJsonObject operation;
+          QJsonObject operation; // json-boundary: opaque app operation payload
           for (const auto &v : document["operations"].toArray()) {
             const auto op = v.toObject();
             if (!op["workflowId"].toString().isEmpty() &&
@@ -1127,7 +1128,7 @@ void EditorWindow::openChild() {
           snapshot["name"] = application["name"];
           snapshot["operation_id"] = operation["id"];
           snapshot["workflow_id"] = operation["workflowId"];
-          QJsonObject constants;
+          QJsonObject constants; // json-boundary: opaque app_json constants payload
           // Input names are resolved once the workflow has loaded in the child.
           snapshot["input_bindings"] = operation["inputs"];
           snapshot["variables"] = document["variables"];
@@ -1135,7 +1136,7 @@ void EditorWindow::openChild() {
           const auto result =
               document_.applyCommand({{"op", "setChildSnapshot"},
                                       {"id", nodeId},
-                                      {"graph", QJsonObject{}},
+                                      {"graph", QJsonObject{}}, // json-boundary: document command payload
                                       {"snapshot", snapshot}},
                                      tr("Load app workflow"));
           if (!result) {
@@ -1164,17 +1165,18 @@ void EditorWindow::openChild() {
     }
   child->childNode_ = selected_;
   child->childParentEpoch_ = documentEpoch_;
-  child->syncedChildGraph_ = graph;
+  const auto typedGraph = node_editor::schema::Graph::fromJson(graph);
+  child->syncedChildGraph_ = typedGraph;
   child->childSyncing_ = true;
   auto workflow = snapshot;
   workflow["name"] = node["ui_properties"].toObject()["title"].toString(
       snapshot["name"].toString(key == "graph" ? tr("Subgraph")
                                                : tr("Linked workflow")));
   workflow["graph"] =
-      graph.isEmpty() ? QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}} : graph;
+      graph.isEmpty() ? QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}} : graph; // json-boundary: child workflow document payload
   // A subgraph of ComfyUI nodes runs as one Comfy job, so its surface edits
   // it as a Comfy workflow (buildSubgraphWorkflow in SubgraphTabsStore.ts).
-  if (key == "graph" && node_editor::isComfyGraph(graph)) {
+  if (key == "graph" && node_editor::isComfyGraph(typedGraph)) {
     workflow["run_mode"] = QStringLiteral("comfy");
   }
   (void)child->document_.load(workflow);
@@ -1214,18 +1216,17 @@ void EditorWindow::syncChild() {
     if (childSyncing_ || !childParent_ || childParentEpoch_ != childParent_->documentEpoch_) {
         return;
     }
-    const auto node = childParent_->document_.node(childNode_);
-    if (node.isEmpty()) {
+    if (!childParent_->document_.typedNode(childNode_)) {
         message_ = tr("The parent node was removed. Child edits are retained in this tab.");
         schedulePanelChanged();
         return;
     }
-    const auto graph = document_.graph();
+    const auto graph = document_.typedGraph();
     if (graph == syncedChildGraph_) {
         return;
     }
     const auto result = childParent_->document_.applyCommand(
-        {{"op", "setChildGraph"}, {"id", childNode_}, {"graph", graph}},
+        {{"op", "setChildGraph"}, {"id", childNode_}, {"graph", graph.toJson()}},
         tr("Edit child graph and synchronize ports"));
     if (!result) {
         message_ = result.error;
@@ -1313,7 +1314,7 @@ void EditorWindow::refreshChildReferences() {
               document_.node(node["id"].toString())["data"] != node["data"]) {
             return;
           }
-          const auto workflow = QJsonDocument::fromJson(bytes).object();
+          const auto workflow = QJsonDocument::fromJson(bytes).object(); // json-boundary: REST workflow HTTP wire decode
           if (error != QNetworkReply::NoError || workflow["id"] != id ||
               !workflow["graph"].isObject()) {
             message_ = tr("Linked workflow %1 could not be loaded. The stored "

@@ -202,7 +202,7 @@ private slots:
   void commentEditsInPlaceAndRefitsTheCard() {
     EditorWindow window; setup(window); auto *presenter = window.findChild<InlineTitlePresenter *>(); QVERIFY(presenter);
     const auto baseline = window.document()->snapshot();
-    const auto height = [&] { return window.document()->node("comment")["ui_properties"].toObject()["height"]; };
+    const auto height = [&] { return window.document()->node("comment").value("ui_properties").toObject().value("height"); };
     openComment(window); QTRY_VERIFY(overlay(window)); auto widget = overlay(window);
     QVERIFY(presenter->comment()); QVERIFY(!presenter->singleLine());
     auto *field = widget->rootObject()->findChild<QQuickItem *>("inline-title-text"); QVERIFY(field);

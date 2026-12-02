@@ -1,59 +1,131 @@
 #pragma once
-#include <QJsonObject>
-#include <QJsonArray>
+#include "model/generated/NodeEditorSchema.h"
+#include <QJsonArray>  // json-boundary: legacy dynamic port type decoding
+#include <QJsonObject> // json-boundary: legacy dynamic port type decoding
 #include <QSet>
 
 namespace nodetool::node_editor {
+
 // Decode accepted legacy input declarations without changing their stored JSON.
 // Output validation still requires the canonical object shape on import.
-inline QJsonObject normalizedDynamicPortType(QJsonValue value) {
-    for (int depth=0;depth<=128;++depth) {
-        if (value.isString()) { return value.toString().isEmpty() ? QJsonObject{} : QJsonObject{{"type",value}}; }
+inline schema::PropertyTypeMetadata normalizedDynamicPortTypeFromJson(QJsonValue value) { // json-boundary: legacy dynamic port type decode
+    for (int depth = 0; depth <= 128; ++depth) {
+        if (value.isString()) {
+            const auto name = value.toString();
+            if (name.isEmpty()) { return {}; }
+            return schema::PropertyTypeMetadata{}.withType(name);
+        }
         if (!value.isObject()) { return {}; }
-        const auto object=value.toObject();
-        const auto type=object.value("type");
-        if (type.isString()) { return type.toString().isEmpty() ? QJsonObject{} : object; }
+        const auto object = value.toObject();
+        const auto type = object.value(QStringLiteral("type"));
+        if (type.isString()) {
+            return type.toString().isEmpty() ? schema::PropertyTypeMetadata{} : schema::PropertyTypeMetadata::fromJson(object);
+        }
         if (!type.isObject()) { return {}; }
-        value=type;
+        value = type;
     }
     return {};
 }
+
+inline schema::PropertyTypeMetadata normalizedDynamicPortTypeTyped(const schema::GraphNodeDynamicInputsValue &slot) {
+    if (const auto *name = std::get_if<QString>(&slot)) {
+        return name->isEmpty() ? schema::PropertyTypeMetadata{} : schema::PropertyTypeMetadata{}.withType(*name);
+    }
+    if (const auto *meta = std::get_if<schema::DynamicSlotMetadata>(&slot)) {
+        if (!meta->type.type.isEmpty()) { return meta->type; }
+        if (meta->extras.contains(QLatin1String("type")) || meta->type.extras.contains(QLatin1String("type"))) {
+            return normalizedDynamicPortTypeFromJson(meta->toJson());
+        }
+        return {};
+    }
+    if (const auto *raw = std::get_if<QJsonValue>(&slot)) { // json-boundary: unparsed legacy dynamic slot variant arm
+        return normalizedDynamicPortTypeFromJson(*raw);
+    }
+    return {};
+}
+
+inline QJsonObject normalizedDynamicPortType(QJsonValue value) { // json-boundary: legacy dynamic port type decode
+    for (int depth = 0; depth <= 128; ++depth) {
+        if (value.isString()) { return value.toString().isEmpty() ? QJsonObject{} : QJsonObject{{"type", value}}; } // json-boundary: legacy string port
+        if (!value.isObject()) { return {}; }
+        const auto object = value.toObject();
+        const auto type = object.value("type");
+        if (type.isString()) { return type.toString().isEmpty() ? QJsonObject{} : object; } // json-boundary: legacy port object
+        if (!type.isObject()) { return {}; }
+        value = type;
+    }
+    return {};
+}
+
 // Mirrors web TypeHandler.isConnectable, including its permissive union overlap.
-inline bool connectionTypesCompatible(const QJsonObject& source, const QJsonObject& target, int depth = 0) {
+inline bool connectionTypesCompatible(const schema::PropertyTypeMetadata &source,
+                                      const schema::PropertyTypeMetadata &target,
+                                      int depth = 0) {
     if (depth > 128) { return false; }
-    const auto a = source.value("type").toString(), b = target.value("type").toString();
+    const auto &a = source.type;
+    const auto &b = target.type;
     if (a.isEmpty() || b.isEmpty()) { return false; }
-    if (a == "any" || b == "any") { return true; }
-    if ((a == "cv" && b == "chunk") || (a == "chunk" && b == "cv")) { return true; }
-    const auto aa = source.value("type_args").toArray(), ba = target.value("type_args").toArray();
-    if (a != "list" && b == "list" && ba.size() == 1 && connectionTypesCompatible(source, ba[0].toObject(), depth + 1)) { return true; }
-    if (a == "union") {
-        for (const auto& arg : aa) { if (connectionTypesCompatible(arg.toObject(), target, depth + 1)) { return true; } }
+    if (a == QLatin1String("any") || b == QLatin1String("any")) { return true; }
+    if ((a == QLatin1String("cv") && b == QLatin1String("chunk"))
+        || (a == QLatin1String("chunk") && b == QLatin1String("cv"))) { return true; }
+    const auto aaSize = source.type_args ? source.type_args->size() : std::size_t{0};
+    const auto baSize = target.type_args ? target.type_args->size() : std::size_t{0};
+    if (a != QLatin1String("list") && b == QLatin1String("list") && baSize == 1
+        && target.type_args->at(0)
+        && connectionTypesCompatible(source, *target.type_args->at(0), depth + 1)) {
+        return true;
+    }
+    if (a == QLatin1String("union")) {
+        if (source.type_args) {
+            for (const auto &arg : *source.type_args) {
+                if (arg && connectionTypesCompatible(*arg, target, depth + 1)) { return true; }
+            }
+        }
         return false;
     }
-    if (b == "union") {
-        for (const auto& arg : ba) { if (connectionTypesCompatible(source, arg.toObject(), depth + 1)) { return true; } }
+    if (b == QLatin1String("union")) {
+        if (target.type_args) {
+            for (const auto &arg : *target.type_args) {
+                if (arg && connectionTypesCompatible(source, *arg, depth + 1)) { return true; }
+            }
+        }
         return false;
     }
-    if (b == "object") {
-        const QSet<QString> nonObjects{"str", "number", "boolean", "null", "enum", "list", "dict", "union", "tuple"};
+    if (b == QLatin1String("object")) {
+        static const QSet<QString> nonObjects{
+            QStringLiteral("str"), QStringLiteral("number"), QStringLiteral("boolean"),
+            QStringLiteral("null"), QStringLiteral("enum"), QStringLiteral("list"),
+            QStringLiteral("dict"), QStringLiteral("union"), QStringLiteral("tuple")};
         return !nonObjects.contains(a);
     }
-    if (b == "enum") {
-        return a == "str" || (a == "enum" && !source.value("type_name").toString().isEmpty()
-            && source.value("type_name") == target.value("type_name"));
+    if (b == QLatin1String("enum")) {
+        const auto srcName = source.type_nameOr();
+        const auto tgtName = target.type_nameOr();
+        return a == QLatin1String("str")
+            || (a == QLatin1String("enum") && !srcName.isEmpty() && srcName == tgtName);
     }
-    if (a == "enum") { return b == "str"; }
-    if (a == "list") {
-        return b == "list" && (aa.size() != 1 || ba.size() != 1 || connectionTypesCompatible(aa[0].toObject(), ba[0].toObject(), depth + 1));
+    if (a == QLatin1String("enum")) { return b == QLatin1String("str"); }
+    if (a == QLatin1String("list")) {
+        return b == QLatin1String("list")
+            && (aaSize != 1 || baSize != 1
+                || (source.type_args->at(0) && target.type_args->at(0)
+                    && connectionTypesCompatible(*source.type_args->at(0), *target.type_args->at(0), depth + 1)));
     }
-    if (a == "dict") {
-        if (b != "dict") { return false; }
-        if (aa.size() < 2 || ba.size() < 2) { return true; }
-        return aa.size() == 2 && ba.size() == 2
-            && connectionTypesCompatible(aa[0].toObject(), ba[0].toObject(), depth + 1)
-            && connectionTypesCompatible(aa[1].toObject(), ba[1].toObject(), depth + 1);
+    if (a == QLatin1String("dict")) {
+        if (b != QLatin1String("dict")) { return false; }
+        if (aaSize < 2 || baSize < 2) { return true; }
+        return aaSize == 2 && baSize == 2
+            && source.type_args->at(0) && target.type_args->at(0)
+            && source.type_args->at(1) && target.type_args->at(1)
+            && connectionTypesCompatible(*source.type_args->at(0), *target.type_args->at(0), depth + 1)
+            && connectionTypesCompatible(*source.type_args->at(1), *target.type_args->at(1), depth + 1);
     }
     return a == b;
 }
+
+inline bool connectionTypesCompatible(const QJsonObject &source, const QJsonObject &target, int depth = 0) { // json-boundary: legacy JSON type check bridge
+    return connectionTypesCompatible(schema::PropertyTypeMetadata::fromJson(source),
+                                     schema::PropertyTypeMetadata::fromJson(target), depth);
+}
+
 }

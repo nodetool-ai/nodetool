@@ -2,7 +2,6 @@
 #include "EditorWindow.h"
 #include "ui/CanvasSurface.h"
 #include <QGuiApplication>
-#include <QJsonDocument>
 #include <QtQml/QQmlExtensionPlugin>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -64,27 +63,36 @@ void EditorWindow::ensureChatConnected() {
 }
 
 void EditorWindow::syncChatContext() {
-    const auto workflow = document_.snapshot();
-    chat_.setWorkflow(workflow["id"].toString());
-    const auto ref = QJsonObject{{"type", "workflow"}, {"id", workflow["id"]}, {"title", workflow["name"]}};
-    QJsonArray open;
+    const auto &workflowId = document_.workflowId();
+    const auto &workflowName = document_.workflowName();
+    chat_.setWorkflow(workflowId);
+    const QVariantMap ref{{QStringLiteral("type"), QStringLiteral("workflow")},
+                          {QStringLiteral("id"), workflowId},
+                          {QStringLiteral("title"), workflowName}};
+    QVariantList open;
     const auto owner = tabOwner_ ? tabOwner_ : this;
     for (const auto tab : owner->tabs_) {
-        const auto item = tab->document_.snapshot();
-        open.append(QJsonObject{{"type", "workflow"}, {"id", item["id"]}, {"title", item["name"]}});
+        open.append(QVariantMap{{QStringLiteral("type"), QStringLiteral("workflow")},
+                                {QStringLiteral("id"), tab->document_.workflowId()},
+                                {QStringLiteral("title"), tab->document_.workflowName()}});
     }
     const auto ids = selectedIds();
-    const QJsonValue selection = ids.isEmpty() ? QJsonValue(QJsonValue::Null)
-        : QJsonValue(QJsonObject{{"node_ids", QJsonArray::fromStringList(ids)}});
-    QJsonObject ui{{"source", "workflow_canvas"}, {"focused", ref}, {"open", open}, {"selection", selection}};
+    const QVariant selection = ids.isEmpty()
+        ? QVariant::fromValue(nullptr)
+        : QVariant(QVariantMap{{QStringLiteral("node_ids"), QVariant(ids)}});
+    QVariantMap ui{{QStringLiteral("source"), QStringLiteral("workflow_canvas")},
+                   {QStringLiteral("focused"), ref},
+                   {QStringLiteral("open"), open},
+                   {QStringLiteral("selection"), selection}};
     // Panel changes arrive in a later pass than askRunAgent. The run it attached
     // stays in the context while that run is still selected.
     const auto run = chat_.property("hostContext").toMap()["ui_context"].toMap()["run"].toMap();
     if (!run.isEmpty() && (run["run_id"].toString() == runOutput_.selectedRunId()
         || run["run_id"].toString() == runTrace_.selectedRunId())) {
-        ui["run"] = QJsonObject::fromVariantMap(run);
+        ui.insert(QStringLiteral("run"), run);
     }
-    chat_.setProperty("hostContext", QJsonObject{{"workflow_id", workflow["id"]}, {"ui_context", ui}}.toVariantMap());
+    chat_.setProperty("hostContext", QVariantMap{{QStringLiteral("workflow_id"), workflowId},
+                                                 {QStringLiteral("ui_context"), ui}});
 }
 
 void EditorWindow::toggleChat() {

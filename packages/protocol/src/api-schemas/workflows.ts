@@ -83,15 +83,75 @@ export const dynamicOutputTypeMetadata: z.ZodType = z.lazy(() =>
     .passthrough()
 );
 
+export const graphNodePosition = z
+  .object({
+    x: z.number(),
+    y: z.number()
+  })
+  .passthrough();
+export type GraphNodePosition = z.infer<typeof graphNodePosition>;
+
+export const graphNodeUiProperties = z
+  .object({
+    position: graphNodePosition.optional(),
+    width: z.number().nullable().optional(),
+    height: z.number().nullable().optional(),
+    zIndex: z.number().nullable().optional(),
+    selectable: z.boolean().nullable().optional(),
+    title: z.string().nullable().optional(),
+    collapsed: z.boolean().nullable().optional(),
+    bypassed: z.boolean().nullable().optional(),
+    exposed_inputs: z.array(z.string()).nullable().optional(),
+    exposed_inputs_hidden: z.array(z.string()).nullable().optional(),
+    exposed_inputs_labeled: z.array(z.string()).nullable().optional(),
+    media_fit_ratio: z.number().nullable().optional()
+  })
+  .passthrough();
+export type GraphNodeUiProperties = z.infer<typeof graphNodeUiProperties>;
+
+export const outputKindSchema = z.enum([
+  "single",
+  "iteration",
+  "chunk",
+  "forward",
+  "aggregate"
+]);
+
+export const outputCorrelationSchema = z
+  .object({
+    kind: outputKindSchema,
+    source: z.string(),
+    group: z.string().optional(),
+    collapse: z.literal("innermost").optional()
+  })
+  .passthrough();
+
+export const dynamicSlotMetadataSchema = z
+  .object({
+    type: dynamicOutputTypeMetadata,
+    description: z.string().optional(),
+    default: z.unknown().optional(),
+    required: z.boolean().optional(),
+    min: z.number().optional(),
+    max: z.number().optional()
+  })
+  .passthrough();
+
 export const graphNode = z
   .object({
     id: z.string(),
     type: z.string(),
     parent_id: z.string().nullable().optional(),
     data: z.unknown().optional(),
-    ui_properties: z.unknown().optional(),
+    ui_properties: graphNodeUiProperties.nullable().optional(),
     dynamic_properties: z.record(z.string(), z.unknown()).optional(),
-    dynamic_outputs: z.record(z.string(), dynamicOutputTypeMetadata).optional()
+    dynamic_inputs: z
+      .record(z.string(), z.union([z.string(), dynamicSlotMetadataSchema]))
+      .optional(),
+    dynamic_outputs: z.record(z.string(), dynamicOutputTypeMetadata).optional(),
+    dynamic_output_correlation: z
+      .record(z.string(), outputCorrelationSchema)
+      .optional()
   })
   .passthrough();
 

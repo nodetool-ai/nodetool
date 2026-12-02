@@ -128,12 +128,21 @@ tap then commits after the platform double-click interval; a drag commits on
 release.
 
 `Ui.TextField` and `Ui.TextArea` take a string `value`. `Ui.NumberField` takes
-a numeric `value`, `displayValue`, `unit`, `from`, `to`, and `stepSize`. Fields
+a numeric `value`, `displayValue`, `unit`, `from`, `to`, `stepSize`, `integer`,
+`minDecimals`, `showSlider`, `showSteppers`, and `scrubbable`. Fields
 also accept `accessibleName`, `readOnly`, `enabled`, `valid`, `errorText`, and
 `density`. TextField accepts `suffix`. All emit `editStarted()`,
 `valuePreviewed(value)`, `valueCommitted(value)`, and `editCanceled()`.
 `NumberField.previewWhileTyping` defaults to true. Set it to false to defer
-typed drafts until commit while retaining arrow-key previews.
+typed drafts until commit while retaining arrow-key, stepper, and scrub previews.
+When `scrubbable` is true on an unfocused field, clicking focuses and selects
+the text while dragging horizontally past the drag threshold scrubs the value
+with a single `editStarted()` / `valueCommitted()` transaction; Shift and
+vertical distance outside the field reduce scrub speed and show a speed badge.
+Finite `from` and `to` bounds show a fill bar when `showSlider` is true, and
+`showSteppers` (defaulting to `integer`) shows hover-revealed decrement and
+increment controls with press-and-hold repeat. Mouse wheel steps only while the
+field has focus.
 Enter in `TextField` and `NumberField` commits a valid draft, then emits
 `accepted()` for the host's default action.
 `Ui.TextField.variant` and `Ui.NumberField.variant` are `Field`, `Node`, or

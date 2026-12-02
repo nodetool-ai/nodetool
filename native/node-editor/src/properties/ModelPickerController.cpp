@@ -9,8 +9,8 @@
 #include <QTimer>
 #include <limits>
 #include <QDesktopServices>
-#include <QJsonArray>
-#include <QJsonDocument>
+#include <QJsonArray> // json-boundary: tRPC/WS download transport
+#include <QJsonDocument> // json-boundary: tRPC/WS download transport
 #include <QNetworkCookieJar>
 #include <QNetworkReply>
 #include <QUrlQuery>
@@ -54,7 +54,7 @@ void ModelPickerController::configure(const QUrl& origin, const QString& token, 
   catalog->setIdentity(identity());
   catalog->reload();
  }
- if (m_document) { fillWorkflowDefaults(m_document, m_metadata); }
+ if (m_document) { fillWorkflowDefaultsTyped(m_document, m_metadata); }
  emit changed();
 }
 QObject* ModelPickerController::catalogFor(const QString& modelType, const QStringList& allowedProviders, const QStringList& tasks, const QString& nodeType) {
@@ -71,7 +71,7 @@ QObject* ModelPickerController::catalogFor(const QString& modelType, const QStri
  if (modelType.startsWith("hf.") || modelType.startsWith("tjs.")) { catalog->setRepositoryType(modelType); }
  catalog->setMode(mode);
  catalog->setIdentity(identity());
- catalog->setMutation([this](const QString& procedure, QJsonValue input, nt::modelpicker::Catalog::Completion done) {
+ catalog->setMutation([this](const QString& procedure, QJsonValue input, nt::modelpicker::Catalog::Completion done) { // json-boundary: model picker catalog transport
      mutate(procedure, input, std::move(done));
  });
  catalog->setDownloadHandler({
@@ -82,13 +82,23 @@ QObject* ModelPickerController::catalogFor(const QString& modelType, const QStri
          cancelDownload(id);
      }});
  catalog->setDownloadState(m_downloads, m_requestedRows);
- catalog->setQuery([this](const QString& procedure, QJsonObject input, nt::modelpicker::Catalog::Completion done) {
+ catalog->setQuery([this](const QString& procedure, QJsonObject input, nt::modelpicker::Catalog::Completion done) { // json-boundary: model picker catalog transport
   query(procedure, input, std::move(done));
  });
  m_catalogs.insert(key, catalog);
  return catalog;
 }
-void ModelPickerController::fillWorkflowDefaults(WorkflowDocument* document, const QJsonArray& metadata) {
+void ModelPickerController::fillWorkflowDefaults(WorkflowDocument* document, const QJsonArray& metadata) { // json-boundary: legacy JSON facade
+    QHash<QString, schema::NodeMetadata> decoded;
+    for (const auto& entry : metadata) {
+        const auto obj = entry.toObject();
+        auto meta = schema::NodeMetadata::fromJson(obj);
+        const auto key = meta.node_type.isEmpty() ? obj.value(QLatin1String("type")).toString() : meta.node_type;
+        if (!key.isEmpty()) { decoded.insert(key, std::move(meta)); }
+    }
+    fillWorkflowDefaultsTyped(document, decoded);
+}
+void ModelPickerController::fillWorkflowDefaultsTyped(WorkflowDocument* document, const QHash<QString, schema::NodeMetadata>& metadata) {
     const bool reset = m_document != document || m_documentReplaced;
     disconnect(m_documentConnection);
     disconnect(m_documentChangedConnection);
@@ -103,19 +113,18 @@ void ModelPickerController::fillWorkflowDefaults(WorkflowDocument* document, con
     }
     QSet<QString> modelNodeTypes;
     static const QSet<QString> types{"language_model", "image_model", "embedding_model", "tts_model", "asr_model", "video_model"};
-    for (const auto& entry : metadata) {
-        const auto descriptor = entry.toObject();
-        for (const auto& property : descriptor.value("properties").toArray()) {
-            if (types.contains(scalarPropertyType(property.toObject()))) {
-                modelNodeTypes.insert(descriptor.value("node_type").toString(descriptor.value("type").toString()));
+    for (auto it = m_metadata.cbegin(); it != m_metadata.cend(); ++it) {
+        if (!it->properties.has_value()) { continue; }
+        for (const auto& property : *it->properties) {
+            if (types.contains(scalarPropertyType(property))) {
+                modelNodeTypes.insert(it.key());
             }
         }
     }
-    for (const auto& value : document->nodes()) {
-        const auto node = value.toObject();
-        const auto id = node.value("id").toString();
-        if (modelNodeTypes.contains(node.value("type").toString()) && !m_documentBaseline.contains(id)) {
-            m_documentBaseline.insert(id, node.value("data").toObject());
+    for (const auto& box : document->typedNodes()) {
+        const auto& node = box.get();
+        if (modelNodeTypes.contains(node.type) && !m_documentBaseline.contains(node.id)) {
+            m_documentBaseline.insert(node.id, node.data.has_value() ? node.data->toObject() : QJsonObject{}); // json-boundary: dynamic node data map
         }
     }
     m_documentConnection = connect(document, &WorkflowDocument::replaced, this, [this] {
@@ -126,8 +135,8 @@ void ModelPickerController::fillWorkflowDefaults(WorkflowDocument* document, con
         if (!m_document || m_documentReplaced) { return; }
         for (auto baseline = m_documentBaseline.begin(); baseline != m_documentBaseline.end(); ++baseline) {
             const auto id = baseline.key();
-            const auto node = m_document->node(id);
-            const auto current = node.value("data").toObject();
+            const auto* node = m_document->typedNode(id);
+            const auto current = (node && node->data.has_value()) ? node->data->toObject() : QJsonObject{}; // json-boundary: dynamic node data map
             const auto previous = baseline.value();
             for (auto it = current.begin(); it != current.end(); ++it) {
                 if (it.value() != previous.value(it.key())) { m_touchedProperties[id].insert(it.key()); }
@@ -141,7 +150,7 @@ void ModelPickerController::fillWorkflowDefaults(WorkflowDocument* document, con
     if (m_origin.isEmpty()) { return; }
     if (!m_recommendationsRequested) {
         m_recommendationsRequested = true;
-        query("models.recommended", {{"check_servers", false}}, [this](QJsonValue value, QString) {
+        query("models.recommended", {{"check_servers", false}}, [this](QJsonValue value, QString) { // json-boundary: tRPC HTTP response
             for (const auto& entry : value.toArray()) {
                 const auto model = entry.toObject();
                 m_recommendedKeys.append(model.value("provider").toString() + ":" + model.value("id").toString());
@@ -150,9 +159,10 @@ void ModelPickerController::fillWorkflowDefaults(WorkflowDocument* document, con
             applyWorkflowDefaults();
         });
     }
-    for (const auto& entry : metadata) {
-        for (const auto& value : entry.toObject().value("properties").toArray()) {
-            const auto type = scalarPropertyType(value.toObject());
+    for (auto it = m_metadata.cbegin(); it != m_metadata.cend(); ++it) {
+        if (!it->properties.has_value()) { continue; }
+        for (const auto& property : *it->properties) {
+            const auto type = scalarPropertyType(property);
             if (!types.contains(type) || m_defaultCatalogs.contains(type)) { continue; }
             auto* catalog = qobject_cast<nt::modelpicker::Catalog*>(catalogFor(type, {}, {}));
             m_defaultCatalogs.insert(type, catalog);
@@ -168,7 +178,7 @@ void ModelPickerController::fillWorkflowDefaults(WorkflowDocument* document, con
 }
 void ModelPickerController::applyWorkflowDefaults() {
     if (!m_document || m_documentReplaced || m_origin.isEmpty() || m_document->isReadOnly()) { return; }
-    QJsonObject defaults;
+    QJsonObject defaults; // json-boundary: NodeCreationOptions default model map
     const auto account = QString::fromLatin1(QCryptographicHash::hash(identity().toUtf8(), QCryptographicHash::Sha256).toHex());
     QSettings settings(QSettings::IniFormat, QSettings::UserScope, "NodeTool", "ModelPicker");
     for (auto it = m_defaultCatalogs.cbegin(); it != m_defaultCatalogs.cend(); ++it) {
@@ -218,7 +228,7 @@ void ModelPickerController::applyWorkflowDefaults() {
                 selected.insert("supported_tasks", settings.value(tasksKey).toStringList());
             }
             if (selected.value("name").toString().isEmpty()) { selected.insert("name", selected.value("id")); }
-            defaults.insert(it.key(), QJsonObject::fromVariantMap(selected));
+            defaults.insert(it.key(), QJsonObject::fromVariantMap(selected)); // json-boundary: NodeCreationOptions default model map
             if (pinned.isEmpty()) {
                 catalog->setDefault(selected.value("id").toString(), selected.value("provider").toString());
                 if (selected.contains("supported_tasks")) {
@@ -234,43 +244,39 @@ void ModelPickerController::applyWorkflowDefaults() {
         const auto pinned = settings.value("modelPicker/" + account + "/" + key + "/default").toString();
         const auto separator = pinned.indexOf(QChar(0x1f));
         if (separator > 0 && separator < pinned.size() - 1) {
-            defaults.insert(key, QJsonObject{{"provider", pinned.left(separator)}, {"id", pinned.mid(separator + 1)}, {"name", pinned.mid(separator + 1)}});
+            defaults.insert(key, QJsonObject{{"provider", pinned.left(separator)}, {"id", pinned.mid(separator + 1)}, {"name", pinned.mid(separator + 1)}}); // json-boundary: NodeCreationOptions default model map
         }
     }
-    QHash<QString, QJsonObject> changes;
-    QHash<QString, QJsonObject> metadata;
-    for (const auto& value : m_metadata) {
-        const auto entry = value.toObject();
-        metadata.insert(entry.value("node_type").toString(entry.value("type").toString()), entry);
-    }
-    for (const auto& value : m_document->nodes()) {
-        const auto node = value.toObject();
-        const auto descriptor = metadata.value(node.value("type").toString());
-        if (descriptor.isEmpty()) { continue; }
-        const auto current = node.value("data").toObject();
+    QHash<QString, QJsonObject> changes; // json-boundary: dynamic node property patch map
+    for (const auto& box : m_document->typedNodes()) {
+        const auto& node = box.get();
+        const auto metaIt = m_metadata.constFind(node.type);
+        if (metaIt == m_metadata.cend()) { continue; }
+        const auto& descriptor = *metaIt;
+        const auto current = node.data.has_value() ? node.data->toObject() : QJsonObject{}; // json-boundary: dynamic node property map
         auto overrides = current;
-        for (const auto& property : descriptor.value("properties").toArray()) {
-            const auto declaration = property.toObject();
-            const auto name = declaration.value("name").toString();
-            if (m_defaultCatalogs.contains(scalarPropertyType(declaration)) && !overrides.contains(name)) {
-                overrides.insert(name, QJsonValue::Null);
+        if (descriptor.properties.has_value()) {
+            for (const auto& prop : *descriptor.properties) {
+                if (m_defaultCatalogs.contains(scalarPropertyType(prop)) && !overrides.contains(prop.name)) {
+                    overrides.insert(prop.name, QJsonValue::Null); // json-boundary: dynamic node property map
+                }
             }
         }
         nodetool::NodeCreationOptions options;
         options.defaultModels = defaults;
-        const auto filled = nodetool::createNativeNode(descriptor, {}, {}, overrides, options).value("data").toObject();
-        QJsonObject patch;
-        for (const auto& property : descriptor.value("properties").toArray()) {
-            const auto declaration = property.toObject();
-            const auto name = declaration.value("name").toString();
-            if (m_touchedProperties.value(node.value("id").toString()).contains(name)
-                || !m_defaultCatalogs.contains(scalarPropertyType(declaration)) || filled.value(name) == current.value(name)) { continue; }
-            const auto allowed = modelAllowedProviders(declaration);
-            if (!allowed.isEmpty() && !allowed.contains(filled.value(name).toObject().value("provider"))) { continue; }
-            if (!validatePropertyValue(declaration, filled.value(name)).isEmpty()) { continue; }
-            patch.insert(name, filled.value(name));
+        const auto filled = nodetool::createNativeNode(descriptor.toJson(), {}, {}, overrides, options).value("data").toObject(); // json-boundary: NodeCreation bridge until Slice 8
+        QJsonObject patch; // json-boundary: dynamic node property patch map
+        if (descriptor.properties.has_value()) {
+            for (const auto& prop : *descriptor.properties) {
+                if (m_touchedProperties.value(node.id).contains(prop.name)
+                    || !m_defaultCatalogs.contains(scalarPropertyType(prop)) || filled.value(prop.name) == current.value(prop.name)) { continue; }
+                const auto allowed = modelAllowedProviders(prop);
+                if (!allowed.isEmpty() && !allowed.contains(filled.value(prop.name).toObject().value("provider").toString())) { continue; }
+                if (!validatePropertyValue(prop, filled.value(prop.name)).isEmpty()) { continue; }
+                patch.insert(prop.name, filled.value(prop.name));
+            }
         }
-        if (!patch.isEmpty()) { changes.insert(node.value("id").toString(), patch); }
+        if (!patch.isEmpty()) { changes.insert(node.id, patch); }
     }
     m_document->applyPropertyDefaults(changes);
 }
@@ -291,11 +297,11 @@ QNetworkRequest ModelPickerController::request(const QUrl& url) const {
     request.setRawHeader("x-user-id", m_user.toUtf8());
     return request;
 }
-void ModelPickerController::query(const QString& procedure, const QJsonObject& input, nt::modelpicker::Catalog::Completion done) {
+void ModelPickerController::query(const QString& procedure, const QJsonObject& input, nt::modelpicker::Catalog::Completion done) { // json-boundary: tRPC HTTP transport
  auto url = m_origin.resolved(QUrl("/trpc/" + procedure));
- QUrlQuery parameters; parameters.addQueryItem("input", QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact))); url.setQuery(parameters);
+ QUrlQuery parameters; parameters.addQueryItem("input", QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact))); url.setQuery(parameters); // json-boundary: tRPC HTTP query input
  ++m_pending;
- finish(m_network.get(request(url)), m_epoch, [this, procedure, done = std::move(done)](QJsonValue value, QString error) mutable {
+ finish(m_network.get(request(url)), m_epoch, [this, procedure, done = std::move(done)](QJsonValue value, QString error) mutable { // json-boundary: tRPC HTTP response
      if (procedure == "models.rankedKeys" && error.isEmpty()) {
          m_rankedKeys.clear();
          for (const auto& entry : value.toArray()) { if (entry.isString()) { m_rankedKeys.append(entry.toString()); } }
@@ -303,10 +309,10 @@ void ModelPickerController::query(const QString& procedure, const QJsonObject& i
      done(value, error);
  });
 }
-void ModelPickerController::mutate(const QString& procedure, const QJsonValue& input, nt::modelpicker::Catalog::Completion done) {
-    const auto body = input.isArray() ? QJsonDocument(input.toArray()) : QJsonDocument(input.toObject());
+void ModelPickerController::mutate(const QString& procedure, const QJsonValue& input, nt::modelpicker::Catalog::Completion done) { // json-boundary: tRPC HTTP transport
+    const auto body = input.isArray() ? QJsonDocument(input.toArray()) : QJsonDocument(input.toObject()); // json-boundary: tRPC HTTP body
     ++m_pending;
-    finish(m_network.post(request(m_origin.resolved(QUrl("/trpc/" + procedure))), body.toJson(QJsonDocument::Compact)), m_epoch, std::move(done));
+    finish(m_network.post(request(m_origin.resolved(QUrl("/trpc/" + procedure))), body.toJson(QJsonDocument::Compact)), m_epoch, std::move(done)); // json-boundary: tRPC HTTP body
 }
 void ModelPickerController::finish(QNetworkReply* reply, quint64 epoch, nt::modelpicker::Catalog::Completion done) {
  connect(reply, &QNetworkReply::readyRead, this, [reply] { if (reply->bytesAvailable() > 16 * 1024 * 1024) { reply->abort(); } });
@@ -315,7 +321,7 @@ void ModelPickerController::finish(QNetworkReply* reply, quint64 epoch, nt::mode
   if (epoch != m_epoch) { return; }
   --m_pending;
   const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-  const auto result = QJsonDocument::fromJson(reply->readAll()).object().value("result").toObject();
+  const auto result = QJsonDocument::fromJson(reply->readAll()).object().value("result").toObject(); // json-boundary: tRPC HTTP response
   if (reply->error() != QNetworkReply::NoError || status != 200 || !result.contains("data")) {
    done({}, tr("Could not load models (HTTP %1). Retry or check provider configuration.").arg(status));
   } else {
@@ -345,7 +351,7 @@ void ModelPickerController::startDownload(const QString& rowKey, const QVariantL
         m_downloads.insert(id, QVariantMap{{"status", "pending"}, {"downloaded_bytes", 0}, {"total_bytes", 0}, {"model_type", type}});
         if (type == "llama_model") {
             const auto epoch = m_epoch;
-            mutate(QStringLiteral("models.pullOllamaModel"), QJsonObject{{"model", id}}, [this, id, epoch](QJsonValue value, QString error) {
+            mutate(QStringLiteral("models.pullOllamaModel"), QJsonObject{{"model", id}}, [this, id, epoch](QJsonValue value, QString error) { // json-boundary: tRPC HTTP transport
                 if (epoch != m_epoch) {
                     return;
                 }
@@ -356,17 +362,17 @@ void ModelPickerController::startDownload(const QString& rowKey, const QVariantL
             continue;
         }
         const auto path = target.value("path").toString();
-        QJsonObject command{{"command", "start_download"}, {"repo_id", target.value("repo_id").toString()},
+        QJsonObject command{{"command", "start_download"}, {"repo_id", target.value("repo_id").toString()}, // json-boundary: /ws/download WebSocket frame
                             {"model_type", type}, {"scope", "local"}};
         // A single file downloads as an allow list of that file.
         if (!path.isEmpty()) {
             command.insert("path", path);
-            command.insert("allow_patterns", QJsonArray{path});
-            command.insert("ignore_patterns", QJsonArray{});
+            command.insert("allow_patterns", QJsonArray{path}); // json-boundary: /ws/download WebSocket frame
+            command.insert("ignore_patterns", QJsonArray{}); // json-boundary: /ws/download WebSocket frame
         } else {
-            command.insert("path", QJsonValue::Null);
-            command.insert("allow_patterns", QJsonValue::fromVariant(target.value("allow_patterns")));
-            command.insert("ignore_patterns", QJsonValue::fromVariant(target.value("ignore_patterns")));
+            command.insert("path", QJsonValue::Null); // json-boundary: /ws/download WebSocket frame
+            command.insert("allow_patterns", QJsonValue::fromVariant(target.value("allow_patterns"))); // json-boundary: /ws/download WebSocket frame
+            command.insert("ignore_patterns", QJsonValue::fromVariant(target.value("ignore_patterns"))); // json-boundary: /ws/download WebSocket frame
         }
         sendDownloadCommand(command);
     }
@@ -379,8 +385,8 @@ void ModelPickerController::cancelDownload(const QString& id) {
     sendDownloadCommand({{"command", "cancel_download"}, {"id", id}});
     updateDownload(id, {{"status", "cancelled"}});
 }
-void ModelPickerController::sendDownloadCommand(const QJsonObject& command) {
-    const auto bytes = QJsonDocument(command).toJson(QJsonDocument::Compact);
+void ModelPickerController::sendDownloadCommand(const QJsonObject& command) { // json-boundary: /ws/download WebSocket frame
+    const auto bytes = QJsonDocument(command).toJson(QJsonDocument::Compact); // json-boundary: /ws/download WebSocket frame
     if (m_downloadSocket && m_downloadSocket->state() == QAbstractSocket::ConnectedState) {
         m_downloadSocket->sendTextMessage(QString::fromUtf8(bytes));
         return;
@@ -427,7 +433,7 @@ void ModelPickerController::sendDownloadCommand(const QJsonObject& command) {
 }
 // The JSON progress frames of /ws/download, keyed like the web store.
 void ModelPickerController::receiveDownloadFrame(const QString& text) {
-    const auto frame = QJsonDocument::fromJson(text.toUtf8()).object();
+    const auto frame = QJsonDocument::fromJson(text.toUtf8()).object(); // json-boundary: /ws/download WebSocket frame
     const auto repo = frame.value("repo_id").toString();
     const auto status = frame.value("status").toString();
     const auto message = frame.value("error").toString().isEmpty() ? frame.value("message").toString() : frame.value("error").toString();

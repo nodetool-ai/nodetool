@@ -2,7 +2,7 @@
 #include "canvas/CanvasScene.h"
 #include "canvas/LineageItem.h"
 #include <memory>
-#include <QJsonArray>
+#include <QJsonArray> // json-boundary: legacy JSON overload
 #include <algorithm>
 #include <cmath>
 
@@ -67,54 +67,48 @@ std::unique_ptr<canvas::LineageItem> LineageLayer::createLink(const QString &id)
   return item;
 }
 
-QString LineageLayer::update(const QJsonObject &graph,
+QString LineageLayer::update(const schema::Graph &graph,
                              const QHash<QString, QRectF> &geometry) {
   if (!scene_) {
     return QStringLiteral("Lineage scene no longer exists");
   }
-  if (!graph.value("nodes").isArray() ||
-      (graph.contains("links") && !graph.value("links").isArray())) {
+  if (!graph.has(schema::Graph::Field::Nodes) || graph.extras.contains(QLatin1String("nodes"))
+      || graph.extras.contains(QLatin1String("links"))) {
     return QStringLiteral("Lineage requires graph nodes and links arrays");
   }
   QSet<QString> nodes;
-  for (const auto &value : graph.value("nodes").toArray()) {
-    nodes.insert(value.toObject().value("id").toString());
+  for (const auto &box : graph.nodes) {
+    nodes.insert(box.get().id);
   }
   QSet<QString> ids;
-  for (const auto &value : graph.value("links").toArray()) {
-    const auto link = value.toObject();
-    const auto id = link.value("id").toString();
-    if (!value.isObject() || id.isEmpty() || ids.contains(id) ||
-        !nodes.contains(link.value("source").toString()) ||
-        !nodes.contains(link.value("target").toString())) {
-      return QStringLiteral("Invalid lineage link ID or endpoint");
-    }
-    for (const auto &field :
-         {QStringLiteral("label"), QStringLiteral("kind")}) {
-      const auto fieldValue = link.value(field);
-      if (!fieldValue.isUndefined() && !fieldValue.isNull() &&
-          !fieldValue.isString()) {
+  if (graph.links.has_value()) {
+    for (const auto &link : *graph.links) {
+      if (!link.has(schema::GraphLink::Field::Id) || link.id.isEmpty() || ids.contains(link.id)
+          || !nodes.contains(link.source) || !nodes.contains(link.target)) {
+        return QStringLiteral("Invalid lineage link ID or endpoint");
+      }
+      if (link.extras.contains(QLatin1String("label")) || link.extras.contains(QLatin1String("kind"))) {
         return QStringLiteral("Invalid lineage label or kind");
       }
+      ids.insert(link.id);
     }
-    ids.insert(id);
   }
   QSet<QString> visible;
-  for (const auto &value : graph.value("links").toArray()) {
-    const auto link = value.toObject();
-    const auto id = link.value("id").toString();
-    const auto source = geometry.constFind(link.value("source").toString()),
-               target = geometry.constFind(link.value("target").toString());
-    if (source == geometry.cend() || target == geometry.cend() ||
-        !validRect(*source) || !validRect(*target)) {
-      continue;
+  if (graph.links.has_value()) {
+    for (const auto &link : *graph.links) {
+      const auto source = geometry.constFind(link.source),
+                 target = geometry.constFind(link.target);
+      if (source == geometry.cend() || target == geometry.cend() ||
+          !validRect(*source) || !validRect(*target)) {
+        continue;
+      }
+      visible.insert(link.id);
+      auto &item = items_[link.id];
+      if (!item) { item = createLink(link.id); }
+      item->updateGeometry(lineageCurve(*source, *target),
+                           link.labelOr(), theme_,
+                           selected_.contains(link.id));
     }
-    visible.insert(id);
-    auto &item = items_[id];
-    if (!item) { item = createLink(id); }
-    item->updateGeometry(lineageCurve(*source, *target),
-                         link.value("label").toString(), theme_,
-                         selected_.contains(id));
   }
   for (auto it = items_.begin(); it != items_.end();) {
     if (!visible.contains(it->first)) {
@@ -126,6 +120,21 @@ QString LineageLayer::update(const QJsonObject &graph,
   known_ = ids;
   selected_.intersect(known_);
   return {};
+}
+
+QString LineageLayer::update(const QJsonObject &graph, // json-boundary: legacy JSON overload
+                             const QHash<QString, QRectF> &geometry) {
+  if (!scene_) {
+    return QStringLiteral("Lineage scene no longer exists");
+  }
+  if (!graph.value("nodes").isArray() ||
+      (graph.contains("links") && !graph.value("links").isArray())) {
+    return QStringLiteral("Lineage requires graph nodes and links arrays");
+  }
+  for (const auto &value : graph.value("links").toArray()) {
+    if (!value.isObject()) { return QStringLiteral("Invalid lineage link ID or endpoint"); }
+  }
+  return update(schema::Graph::fromJson(graph), geometry);
 }
 void LineageLayer::clear() {
   items_.clear();

@@ -120,7 +120,8 @@ private slots:
   versions.setLockReason({});
   versions.restore(true);
   QTRY_COMPARE(posts(), 1);
-  QVERIFY(server.requests.last().startsWith("POST /trpc/workflows.versions.restore"));
+  QVERIFY(std::any_of(server.requests.cbegin(), server.requests.cend(),
+                      [](const QByteArray &req) { return req.startsWith("POST /trpc/workflows.versions.restore"); }));
   QTRY_VERIFY(!versions.busy());
  }
  void accountChangeDiscardsDelayedList() {

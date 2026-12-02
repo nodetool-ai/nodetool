@@ -41,7 +41,7 @@ QStringList commandNames(const FakeRunServer &server) {
 QString canvasStatus(EditorWindow &window) {
     const auto &model = dynamic_cast<const WorkflowGraphModel &>(window.scene()->graphModel());
     for (const auto id : model.allNodeIds()) {
-        return model.runtimeState(id)["status"].toString();
+        return model.runtimeState(id).status;
     }
     return {};
 }

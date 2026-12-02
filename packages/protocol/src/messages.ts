@@ -657,6 +657,33 @@ export const chunkSchema = z.object({
 });
 export type Chunk = z.infer<typeof chunkSchema>;
 
+/** Wire-encoded `Chunk` payload (JSON/MsgPack transport; audio arrives as base64 string). */
+export const wireChunkContentMetadataSchema = z
+  .object({
+    sample_rate: z.number().optional(),
+    channels: z.number().optional(),
+    encoding: z.string().optional()
+  })
+  .passthrough();
+
+export const wireChunkSchema = z
+  .object({
+    type: z.literal("chunk"),
+    node_id: z.string().nullable().optional(),
+    thread_id: z.string().nullable().optional(),
+    workflow_id: z.string().nullable().optional(),
+    job_id: z.string().nullable().optional(),
+    content_type: contentTypeSchema.optional(),
+    content: z.string(),
+    content_metadata: wireChunkContentMetadataSchema.optional(),
+    done: z.boolean().optional(),
+    thinking: z.boolean().optional(),
+    parent_tool_call_id: z.string().nullable().optional(),
+    subtask_depth: z.number().nullable().optional()
+  })
+  .passthrough();
+export type WireChunk = z.infer<typeof wireChunkSchema>;
+
 /**
  * Opaque, provider-agnostic continuation token for resuming an upstream
  * conversation session across turns. Persisted on the ASSISTANT message that

@@ -1,5 +1,6 @@
 #pragma once
-#include <QJsonObject>
+#include "document/ChildSources.h"
+#include <QJsonObject> // json-boundary: opaque ComfyUI prompt/schema payload
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QObject>
@@ -7,6 +8,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
+#include <optional>
 
 namespace nodetool::node_editor {
 // The Load ComfyUI workflow dialog's state, as ComfyWorkflowLoader.tsx: the
@@ -28,9 +30,10 @@ public:
     QString summary() const { return summary_; }
     QVariantList parameters() const;
     QString error() const { return error_; }
-    bool ready() const { return !schema_.isEmpty(); }
+    bool ready() const { return resolved_.has_value(); }
     bool busy() const { return reply_ != nullptr; }
-    QJsonObject schema() const { return schema_; }
+    QJsonObject schema() const { return schema_; } // json-boundary: opaque ComfyUI schema payload
+    const std::optional<ComfyResolvedSchema> &resolvedSchema() const { return resolved_; }
     // Pasted text is sent once typing pauses for 300 ms. A newer edit cancels
     // the request still in flight, and empty text clears the result.
     Q_INVOKABLE void setText(const QString &text);
@@ -40,15 +43,16 @@ public:
 signals:
     void changed();
     void textLoaded(const QString &text);
-    void applied(const QJsonObject &schema, const QStringList &exposedHandles);
+    void applied(const QJsonObject &schema, const QStringList &exposedHandles); // json-boundary: opaque ComfyUI schema payload
 private:
-    void resolve(const QJsonObject &source);
+    void resolve(const QJsonObject &source); // json-boundary: HTTP Comfy resolve request
     void fail(const QString &message);
     QNetworkAccessManager network_;
     QPointer<QNetworkReply> reply_;
     QTimer debounce_;
     QUrl origin_;
     QString token_, text_, summary_, error_;
-    QJsonObject schema_;
+    std::optional<ComfyResolvedSchema> resolved_;
+    QJsonObject schema_; // json-boundary: opaque ComfyUI schema payload
 };
 } // namespace nodetool::node_editor

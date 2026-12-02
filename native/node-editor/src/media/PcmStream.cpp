@@ -110,22 +110,27 @@ void PcmBuffer::trimPendingFrames(qsizetype frames) {
 void PcmBuffer::discardPending() {
  if (m_live) { m_droppedFrames += queuedFrames(); m_bytes.clear(); m_cursor = 0; }
 }
-bool PcmBuffer::append(const QString &scope, const QJsonObject &chunk) {
+bool PcmBuffer::append(const QString &scope, const schema::WireChunk &chunk) {
  if (scope.isEmpty() || scope != m_scope || m_ended) { return false; }
  auto reject = [this](QString message) { notice = std::move(message); return false; };
- const auto contentValue = chunk["content"];
- if (!contentValue.isString()) { return reject("Malformed PCM content"); }
- const auto content = contentValue.toString();
- if (content.isEmpty() && chunk["done"].toBool()) { m_ended = true; return true; }
- if (chunk.contains("content_metadata") && !chunk["content_metadata"].isObject()) { return reject("Malformed PCM metadata"); }
- const auto meta = chunk["content_metadata"].toObject();
- if ((meta.contains("sample_rate") && !meta["sample_rate"].isDouble()) ||
-     (meta.contains("channels") && !meta["channels"].isDouble()) ||
-     (meta.contains("encoding") && !meta["encoding"].isString())) { return reject("Malformed PCM format"); }
- const auto rate = meta["sample_rate"].toDouble(sampleRate), count = meta["channels"].toDouble(channels);
+ if (!chunk.has(schema::WireChunk::Field::Content)) { return reject("Malformed PCM content"); }
+ const auto &content = chunk.content;
+ if (content.isEmpty() && chunk.done.value_or(false)) { m_ended = true; return true; }
+ if (chunk.extras.contains(QLatin1String("content_metadata"))) { return reject("Malformed PCM metadata"); }
+ double rate = sampleRate;
+ double count = channels;
+ QString encoding;
+ if (chunk.content_metadata.has_value()) {
+  const auto &meta = chunk.content_metadata->get();
+  if (meta.extras.contains(QLatin1String("sample_rate")) ||
+      meta.extras.contains(QLatin1String("channels")) ||
+      meta.extras.contains(QLatin1String("encoding"))) { return reject("Malformed PCM format"); }
+  rate = meta.sample_rate.value_or(sampleRate);
+  count = meta.channels.value_or(channels);
+  encoding = meta.encoding.value_or(QString{});
+ }
  if (!std::isfinite(rate) || !std::isfinite(count) || rate < 8000 || rate > 192000 || std::floor(rate) != rate || count < 1 || count > 8 || std::floor(count) != count) { return reject("Invalid PCM sample rate or channels"); }
  if (m_configured && (rate != sampleRate || count != channels)) { return reject("PCM format changed. Restart the stream with a replacement output"); }
- const auto encoding = meta["encoding"].toString();
  if (!encoding.isEmpty() && encoding != "pcm" && encoding != "pcm16" && encoding != "pcm16le" && encoding != "f32le") { return reject("Unsupported PCM encoding"); }
  // Check encoded length before decoding or allocating a converted block.
  if (content.size() > (MaxBytes * 4 / 3 + 4)) { return reject("PCM chunk exceeds the playback limit"); }
@@ -154,7 +159,7 @@ bool PcmBuffer::append(const QString &scope, const QJsonObject &chunk) {
   m_bytes.remove(0, oldDrop); output.remove(0, excess - oldDrop);
   m_droppedFrames += excess / frameBytes;
  }
- m_bytes.append(output); m_ended = chunk["done"].toBool(); notice.clear(); return true;
+ m_bytes.append(output); m_ended = chunk.done.value_or(false); notice.clear(); return true;
 }
 QByteArrayView PcmBuffer::pending() const { return QByteArrayView(m_bytes).sliced(m_cursor); }
 void PcmBuffer::consume(qsizetype size) {
@@ -289,7 +294,7 @@ void PcmStream::replace(QString scope, bool live) {
  reset(std::move(scope), live);
  m_explicitStop = suppressed;
 }
-bool PcmStream::append(const QString &scope, const QJsonObject &chunk) {
+bool PcmStream::append(const QString &scope, const schema::WireChunk &chunk) {
  const auto accepted = m_buffer.append(scope, chunk);
  if (!accepted && !m_buffer.notice.isEmpty()) { fail(m_buffer.notice); }
  if (accepted) { trimLiveLead(); }

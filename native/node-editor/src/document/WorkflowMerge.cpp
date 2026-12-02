@@ -2,6 +2,7 @@
 #include <QHash>
 #include <QSet>
 #include <algorithm>
+#include <immer/flex_vector_transient.hpp>
 #include <optional>
 #include <utility>
 
@@ -19,36 +20,35 @@ const QStringList dataUiKeys{"title", "color", "collapsed", "bypassed", "selecta
                              "selected_generation", "selected_generations", "setup_step_id", "exposed_inputs",
                              "exposed_inputs_labeled", "exposed_inputs_hidden"};
 
-struct Entry {
-    QJsonObject item;
-    qsizetype index = 0;
-};
-using UnitMap = QHash<QString, Entry>;
-
-QString edgeKey(const QJsonObject& edge) {
-    const auto id = edge.value("id").toString();
+QString edgeKey(const schema::GraphEdge& edge) {
+    const auto id = edge.idOr();
     if (!id.isEmpty()) { return id; }
     // Persisted edges carry IDs. A legacy edge without one is keyed by its connection.
-    return edge.value("source").toString() + '\n' + edge.value("sourceHandle").toString() + '\n'
-        + edge.value("target").toString() + '\n' + edge.value("targetHandle").toString();
+    return edge.source + QLatin1Char('\n') + edge.sourceHandle + QLatin1Char('\n')
+        + edge.target + QLatin1Char('\n') + edge.targetHandle;
 }
-QString nodeKey(const QJsonObject& node) { return node.value("id").toString(); }
+QString nodeKey(const schema::GraphNode& node) { return node.id; }
 
-UnitMap byId(const QJsonArray& units, QString (*key)(const QJsonObject&)) {
-    UnitMap map;
-    for (qsizetype i = 0; i < units.size(); ++i) {
-        const auto unit = units.at(i).toObject();
-        map.insert(key(unit), {unit, i});
+QString edgeLabel(const schema::GraphEdge& edge) {
+    return edge.source + QStringLiteral(" → ") + edge.target;
+}
+QString nodeLabel(const schema::GraphNode& node) {
+    if (node.ui_properties.has_value() && node.ui_properties->value.has_value()) {
+        const auto title = node.ui_properties->value->get().titleOr();
+        if (!title.isEmpty()) { return title; }
     }
-    return map;
+    return node.id;
 }
 
+template <typename T>
 struct Slot {
-    QJsonValue value;
+    T value;
     bool contested = false;
 };
+
 // resolveSlot: a slot the draft never touched resolves to the remote value.
-Slot resolve(const QJsonValue& base, const QJsonValue& local, const QJsonValue& remote) {
+template <typename T>
+Slot<T> resolveSlot(const T& base, const T& local, const T& remote) {
     if (local == remote) { return {local, false}; }
     if (local == base) { return {remote, false}; }
     if (remote == base) { return {local, false}; }
@@ -56,11 +56,13 @@ Slot resolve(const QJsonValue& base, const QJsonValue& local, const QJsonValue& 
 }
 
 struct NodeParts {
-    QJsonValue position = QJsonValue(QJsonValue::Undefined);
-    QJsonObject data;
-    QJsonObject rest;
+    QJsonValue position = QJsonValue(QJsonValue::Undefined); // json-boundary: dynamic slot comparison
+    QJsonObject data;                                        // json-boundary: dynamic slot comparison
+    QJsonObject rest;                                        // json-boundary: dynamic slot comparison
 };
-NodeParts split(const QJsonObject& node) {
+
+NodeParts splitNode(const schema::GraphNode& typed) {
+    const auto node = typed.toJson();
     NodeParts parts;
     parts.rest = node;
     for (const auto& key : dataNodeKeys) {
@@ -69,55 +71,55 @@ NodeParts split(const QJsonObject& node) {
             parts.rest.remove(key);
         }
     }
-    if (node.value("ui_properties").isObject()) {
-        auto ui = node.value("ui_properties").toObject();
-        if (ui.contains("position")) {
-            parts.position = ui.value("position");
-            ui.remove("position");
+    if (node.value(QLatin1String("ui_properties")).isObject()) {
+        auto ui = node.value(QLatin1String("ui_properties")).toObject();
+        if (ui.contains(QLatin1String("position"))) {
+            parts.position = ui.value(QLatin1String("position"));
+            ui.remove(QLatin1String("position"));
         }
-        QJsonObject display;
+        QJsonObject display; // json-boundary: ui_properties display group
         for (const auto& key : dataUiKeys) {
             if (ui.contains(key)) {
                 display.insert(key, ui.value(key));
                 ui.remove(key);
             }
         }
-        if (!display.isEmpty()) { parts.data.insert("ui_properties", display); }
-        parts.rest.insert("ui_properties", ui);
+        if (!display.isEmpty()) { parts.data.insert(QStringLiteral("ui_properties"), display); }
+        parts.rest.insert(QStringLiteral("ui_properties"), ui);
     }
     return parts;
 }
-QJsonObject join(const QJsonValue& position, const QJsonObject& data, const QJsonObject& rest) {
+
+schema::GraphNode joinNode(const QJsonValue& position, const QJsonObject& data, const QJsonObject& rest) { // json-boundary: reconstruct merged node with extras
     auto node = rest;
     for (auto it = data.begin(); it != data.end(); ++it) {
-        if (it.key() != "ui_properties") { node.insert(it.key(), it.value()); }
+        if (it.key() != QLatin1String("ui_properties")) { node.insert(it.key(), it.value()); }
     }
-    const auto display = data.value("ui_properties").toObject();
-    if (node.value("ui_properties").isObject() || !display.isEmpty() || !position.isUndefined()) {
-        auto ui = node.value("ui_properties").toObject();
+    const auto display = data.value(QLatin1String("ui_properties")).toObject();
+    if (node.value(QLatin1String("ui_properties")).isObject() || !display.isEmpty() || !position.isUndefined()) {
+        auto ui = node.value(QLatin1String("ui_properties")).toObject();
         for (auto it = display.begin(); it != display.end(); ++it) { ui.insert(it.key(), it.value()); }
-        if (!position.isUndefined()) { ui.insert("position", position); }
-        node.insert("ui_properties", ui);
+        if (!position.isUndefined()) { ui.insert(QStringLiteral("position"), position); }
+        node.insert(QStringLiteral("ui_properties"), ui);
     }
-    return node;
+    return schema::GraphNode::fromJson(node);
 }
 
-// Field-level merge of one unit (mergeByFieldSpecs). Nodes merge position, the
-// data group and the remaining fields separately. Edges merge as one value.
-Slot mergeUnit(const QString& kind, const QJsonObject& base, const QJsonObject& local, const QJsonObject& remote) {
-    if (kind != "node") { return resolve(base, local, remote); }
-    const auto b = split(base), l = split(local), r = split(remote);
-    const auto rest = resolve(b.rest, l.rest, r.rest);
-    const auto position = resolve(b.position, l.position, r.position);
-    const auto data = resolve(b.data, l.data, r.data);
-    return {join(position.value, data.value.toObject(), rest.value.toObject()),
+Slot<schema::GraphNode> mergeNodeUnit(const schema::GraphNode& base,
+                                      const schema::GraphNode& local,
+                                      const schema::GraphNode& remote) {
+    const auto b = splitNode(base), l = splitNode(local), r = splitNode(remote);
+    const auto rest = resolveSlot(b.rest, l.rest, r.rest);
+    const auto position = resolveSlot(b.position, l.position, r.position);
+    const auto data = resolveSlot(b.data, l.data, r.data);
+    return {joinNode(position.value, data.value, rest.value),
             rest.contested || position.contested || data.contested};
 }
 
-QString unitLabel(const QString& kind, const QJsonObject& unit) {
-    if (kind == "edge") { return unit.value("source").toString() + QStringLiteral(" → ") + unit.value("target").toString(); }
-    const auto title = unit.value("ui_properties").toObject().value("title").toString();
-    return title.isEmpty() ? unit.value("id").toString() : title;
+Slot<schema::GraphEdge> mergeEdgeUnit(const schema::GraphEdge& base,
+                                      const schema::GraphEdge& local,
+                                      const schema::GraphEdge& remote) {
+    return resolveSlot(base, local, remote);
 }
 
 // The units each op touched (workflowMergeAdapter.unitsTouchedByOp).
@@ -129,37 +131,46 @@ struct Touches {
         return !attributed || units.value(kind).contains(id);
     }
 };
-Touches touchesFor(const QJsonArray& ops) {
-    Touches touches;
-    const auto add = [&](const QString& kind, const QString& id) {
-        touches.units[kind].insert(id);
-        touches.attributed = true;
-    };
-    const auto text = [](const QJsonObject& input, const char* key) {
+
+QList<MergeOpTouch> decodeOps(const QJsonArray& ops) { // json-boundary: decode wire merge op log
+    QList<MergeOpTouch> out;
+    out.reserve(ops.size());
+    const auto text = [](const QJsonObject& input, const char* key) { // json-boundary: decode wire merge op input
         const auto value = input.value(QLatin1String(key));
         return value.isString() ? value.toString() : QString{};
     };
     for (const auto& value : ops) {
         const auto op = value.toObject();
-        const auto tool = op.value("tool").toString();
-        const auto input = op.value("input").toObject();
-        QString id;
+        const auto tool = op.value(QLatin1String("tool")).toString();
+        const auto input = op.value(QLatin1String("input")).toObject();
+        QString nodeId;
         for (const auto* key : {"id", "node_id", "source_node_id"}) {
-            if (id.isEmpty()) { id = text(input, key); }
+            if (nodeId.isEmpty()) { nodeId = text(input, key); }
         }
-        if (tool == "ui_add_node" || tool == "ui_delete_node" || tool == "ui_update_node_data"
-            || tool == "ui_set_node_title" || tool == "ui_move_node") {
-            if (!id.isEmpty()) { add("node", id); }
-        } else if (tool == "ui_connect_nodes") {
-            auto edge = text(input, "edge_id");
-            if (edge.isEmpty()) { edge = text(input, "id"); }
+        auto edgeId = text(input, "edge_id");
+        if (edgeId.isEmpty()) { edgeId = text(input, "id"); }
+        out.append({tool, nodeId, edgeId});
+    }
+    return out;
+}
+
+Touches touchesFor(const QList<MergeOpTouch>& ops) {
+    Touches touches;
+    const auto add = [&](const QString& kind, const QString& id) {
+        touches.units[kind].insert(id);
+        touches.attributed = true;
+    };
+    for (const auto& op : ops) {
+        if (op.tool == QLatin1String("ui_add_node") || op.tool == QLatin1String("ui_delete_node")
+            || op.tool == QLatin1String("ui_update_node_data") || op.tool == QLatin1String("ui_set_node_title")
+            || op.tool == QLatin1String("ui_move_node")) {
+            if (!op.nodeId.isEmpty()) { add(QStringLiteral("node"), op.nodeId); }
+        } else if (op.tool == QLatin1String("ui_connect_nodes")) {
             // A new edge has no stable ID yet. The web attributes it to a synthetic one.
-            add("edge", edge.isEmpty() ? QStringLiteral("__new_edge__") : edge);
-        } else if (tool == "ui_delete_edge") {
-            auto edge = text(input, "edge_id");
-            if (edge.isEmpty()) { edge = text(input, "id"); }
-            if (edge.isEmpty()) { edge = id; }
-            if (!edge.isEmpty()) { add("edge", edge); }
+            add(QStringLiteral("edge"), op.edgeId.isEmpty() ? QStringLiteral("__new_edge__") : op.edgeId);
+        } else if (op.tool == QLatin1String("ui_delete_edge")) {
+            const auto edge = op.edgeId.isEmpty() ? op.nodeId : op.edgeId;
+            if (!edge.isEmpty()) { add(QStringLiteral("edge"), edge); }
         }
     }
     return touches;
@@ -167,107 +178,128 @@ Touches touchesFor(const QJsonArray& ops) {
 
 // mergeCollection: order follows the local draft, with remote-only units
 // inserted at their remote index.
-QJsonArray mergeCollection(const QString& kind, QString (*key)(const QJsonObject&), const QJsonArray& baseUnits,
-                           const QJsonArray& localUnits, const QJsonArray& remoteUnits, const Touches& touches,
-                           QList<GraphMergeConflict>& conflicts) {
-    const auto base = byId(baseUnits, key);
-    const auto remote = byId(remoteUnits, key);
-    const auto conflict = [&](const QString& id, const QJsonObject& labelSource, const QJsonValue& external,
-                              const QString& reason, const QJsonValue& local) {
-        conflicts.append({kind, id, unitLabel(kind, labelSource), reason, external, local});
+template <typename Unit, typename KeyFn, typename LabelFn, typename MergeFn>
+schema::Rows<Unit> mergeRows(const QString& kind, KeyFn keyOf, LabelFn labelOf, MergeFn mergeUnitFn,
+                             const schema::Rows<Unit>& baseUnits, const schema::Rows<Unit>& localUnits,
+                             const schema::Rows<Unit>& remoteUnits, const Touches& touches,
+                             QList<GraphMergeConflict>& conflicts) {
+    struct Entry {
+        schema::Box<Unit> box;
+        qsizetype index = 0;
     };
-    QJsonArray result;
+    QHash<QString, Entry> base, remote;
+    for (std::size_t i = 0; i < baseUnits.size(); ++i) {
+        base.insert(keyOf(baseUnits[i].get()), {baseUnits[i], static_cast<qsizetype>(i)});
+    }
+    for (std::size_t i = 0; i < remoteUnits.size(); ++i) {
+        remote.insert(keyOf(remoteUnits[i].get()), {remoteUnits[i], static_cast<qsizetype>(i)});
+    }
+    const auto addConflict = [&](const QString& id, const Unit& labelSource, const QJsonValue& external, // json-boundary: conflict diff payload
+                                 const QString& reason, const QJsonValue& local) { // json-boundary: conflict diff payload
+        conflicts.append({kind, id, labelOf(labelSource), reason, external, local});
+    };
+    QList<schema::Box<Unit>> result;
     QSet<QString> placed;
-    for (const auto& value : localUnits) {
-        const auto local = value.toObject();
-        const auto id = key(local);
+    for (const auto& localBox : localUnits) {
+        const auto& local = localBox.get();
+        const auto id = keyOf(local);
         const auto b = base.constFind(id);
         const auto r = remote.constFind(id);
-        const bool localChanged = b == base.cend() || b->item != local;
+        const bool localChanged = b == base.cend() || !(b->box.get() == local);
         if (r == remote.cend()) {
             if (b == base.cend()) {
-                result.append(local); // Created locally. The server has never seen it.
+                result.append(localBox); // Created locally. The server has never seen it.
                 placed.insert(id);
                 continue;
             }
             if (!localChanged) { continue; } // Remote delete of an untouched unit.
-            if (touches(kind, id)) { conflict(id, local, QJsonValue::Null, "deleted", local); }
-            result.append(local);
+            if (touches(kind, id)) { addConflict(id, local, QJsonValue::Null, QStringLiteral("deleted"), local.toJson()); } // json-boundary: conflict diff payload
+            result.append(localBox);
             placed.insert(id);
             continue;
         }
         if (b == base.cend()) {
             // Created on both sides. The local copy wins.
-            if (local != r->item && touches(kind, id)) { conflict(id, local, r->item, "edited", local); }
-            result.append(local);
+            if (!(local == r->box.get()) && touches(kind, id)) {
+                addConflict(id, local, r->box.get().toJson(), QStringLiteral("edited"), local.toJson());
+            }
+            result.append(localBox);
             placed.insert(id);
             continue;
         }
-        const bool remoteChanged = b->item != r->item;
+        const bool remoteChanged = !(b->box.get() == r->box.get());
         if (!localChanged || !remoteChanged) {
-            result.append(localChanged ? local : r->item);
+            result.append(localChanged ? localBox : r->box);
             placed.insert(id);
             continue;
         }
         // Both sides changed it. Uncontested fields merge. A unit no op touched keeps
         // the local value silently.
-        const auto merged = mergeUnit(kind, b->item, local, r->item);
-        result.append(merged.value);
+        auto merged = mergeUnitFn(b->box.get(), local, r->box.get());
+        result.append(schema::Box<Unit>{std::move(merged.value)});
         placed.insert(id);
-        if (merged.contested && touches(kind, id)) { conflict(id, local, r->item, "edited", local); }
+        if (merged.contested && touches(kind, id)) {
+            addConflict(id, local, r->box.get().toJson(), QStringLiteral("edited"), local.toJson());
+        }
     }
-    for (const auto& value : remoteUnits) {
-        const auto unit = value.toObject();
-        const auto id = key(unit);
+    for (const auto& remoteBox : remoteUnits) {
+        const auto& unit = remoteBox.get();
+        const auto id = keyOf(unit);
         if (placed.contains(id)) { continue; }
         const auto b = base.constFind(id);
         if (b != base.cend()) {
             // Deleted locally. The deletion wins over a remote edit.
-            if (b->item != unit && touches(kind, id)) {
-                conflict(id, unit, unit, "deleted", QJsonValue(QJsonValue::Undefined));
+            if (!(b->box.get() == unit) && touches(kind, id)) {
+                addConflict(id, unit, unit.toJson(), QStringLiteral("deleted"), QJsonValue(QJsonValue::Undefined)); // json-boundary: conflict diff payload
             }
             continue;
         }
-        result.insert(std::min(remote.value(id).index, result.size()), unit);
+        result.insert(std::min(remote.value(id).index, result.size()), remoteBox);
         placed.insert(id);
     }
-    return result;
+    schema::Rows<Unit> rows;
+    auto t = rows.transient();
+    for (const auto& box : result) { t.push_back(box); }
+    return t.persistent();
 }
 
-QStringList linkIds(const QJsonArray& links) {
-    QStringList ids;
-    for (const auto& value : links) { ids.append(value.toObject().value("id").toString()); }
+QSet<QString> linkIds(const std::optional<schema::List<schema::GraphLink>>& links) {
+    QSet<QString> ids;
+    if (!links.has_value()) { return ids; }
+    for (const auto& link : *links) { ids.insert(link.id); }
     return ids;
 }
 // mergeGraphLinks: local links survive unless the remote deleted one the base
 // had. Remote additions follow.
-QJsonArray mergeLinks(const QJsonArray& base, const QJsonArray& local, const QJsonArray& remote) {
-    const auto baseIdList = linkIds(base), remoteIdList = linkIds(remote), localIdList = linkIds(local);
-    const QSet<QString> baseIds(baseIdList.begin(), baseIdList.end());
-    const QSet<QString> remoteIds(remoteIdList.begin(), remoteIdList.end());
-    const QSet<QString> localIds(localIdList.begin(), localIdList.end());
-    QJsonArray merged;
-    for (const auto& value : local) {
-        const auto id = value.toObject().value("id").toString();
-        if (!baseIds.contains(id) || remoteIds.contains(id)) { merged.append(value); }
+schema::List<schema::GraphLink> mergeLinks(const std::optional<schema::List<schema::GraphLink>>& base,
+                                           const std::optional<schema::List<schema::GraphLink>>& local,
+                                           const std::optional<schema::List<schema::GraphLink>>& remote) {
+    const auto baseIds = linkIds(base), remoteIds = linkIds(remote), localIds = linkIds(local);
+    schema::List<schema::GraphLink> merged;
+    auto t = merged.transient();
+    if (local.has_value()) {
+        for (const auto& link : *local) {
+            if (!baseIds.contains(link.id) || remoteIds.contains(link.id)) { t.push_back(link); }
+        }
     }
-    for (const auto& value : remote) {
-        const auto id = value.toObject().value("id").toString();
-        if (!baseIds.contains(id) && !localIds.contains(id)) { merged.append(value); }
+    if (remote.has_value()) {
+        for (const auto& link : *remote) {
+            if (!baseIds.contains(link.id) && !localIds.contains(link.id)) { t.push_back(link); }
+        }
     }
-    return merged;
+    return t.persistent();
 }
 
 // Root members outside the merge units merge per key. The local draft wins a contest.
-QJsonObject mergeRootMembers(QJsonObject merged, const QJsonObject& base, const QJsonObject& local,
-                             const QJsonObject& remote, const QSet<QString>& skipped) {
+QJsonObject mergeRootMembers(QJsonObject merged, const QJsonObject& base, const QJsonObject& local, // json-boundary: arbitrary root extras merge
+                             const QJsonObject& remote, const QSet<QString>& skipped) { // json-boundary: arbitrary root extras merge
     QSet<QString> keys;
     for (const auto* side : {&base, &local, &remote}) {
         for (auto it = side->begin(); it != side->end(); ++it) { keys.insert(it.key()); }
     }
     for (const auto& key : keys) {
         if (skipped.contains(key)) { continue; }
-        const auto slot = resolve(base.value(key), local.value(key), remote.value(key));
+        const auto slot = resolveSlot(base.value(key), local.value(key), remote.value(key));
         if (slot.value.isUndefined()) {
             merged.remove(key);
         } else {
@@ -276,63 +308,102 @@ QJsonObject mergeRootMembers(QJsonObject merged, const QJsonObject& base, const 
     }
     return merged;
 }
-
-GraphMergeResult replaced(const QJsonObject& local, const QJsonObject& remote) {
-    return {local, {{"document", "document", "document", "replaced", remote, local}}};
-}
 } // namespace
 
-GraphMergeResult mergeWorkflowGraphs(const QJsonObject& base, const QJsonObject& local, const QJsonObject& remote,
-                                     const QJsonArray& ops) {
+TypedGraphMergeResult mergeWorkflowGraphsTyped(const schema::Graph& base, const schema::Graph& local,
+                                               const schema::Graph& remote, const QList<MergeOpTouch>& ops) {
     // A write with no ops (another client's autosave, a restore) replaces the document.
-    if (ops.isEmpty()) { return replaced(local, remote); }
+    if (ops.isEmpty()) {
+        return {local, {{QStringLiteral("document"), QStringLiteral("document"), QStringLiteral("document"),
+                         QStringLiteral("replaced"), remote.toJson(), local.toJson()}}};
+    }
     const auto touches = touchesFor(ops);
     QList<GraphMergeConflict> conflicts;
-    auto edges = mergeCollection("edge", edgeKey, base.value("edges").toArray(), local.value("edges").toArray(),
-                                 remote.value("edges").toArray(), touches, conflicts);
-    const auto nodes = mergeCollection("node", nodeKey, base.value("nodes").toArray(), local.value("nodes").toArray(),
-                                       remote.value("nodes").toArray(), touches, conflicts);
+    const auto edges = mergeRows(QStringLiteral("edge"), edgeKey, edgeLabel, mergeEdgeUnit,
+                                 base.edges, local.edges, remote.edges, touches, conflicts);
+    const auto nodes = mergeRows(QStringLiteral("node"), nodeKey, nodeLabel, mergeNodeUnit,
+                                 base.nodes, local.nodes, remote.nodes, touches, conflicts);
     // An edge whose endpoint no longer exists is dropped and listed.
     QSet<QString> nodeIds;
-    for (const auto& value : nodes) { nodeIds.insert(nodeKey(value.toObject())); }
-    QJsonArray connected;
-    for (const auto& value : edges) {
-        const auto edge = value.toObject();
-        if (nodeIds.contains(edge.value("source").toString()) && nodeIds.contains(edge.value("target").toString())) {
-            connected.append(edge);
-        } else {
-            conflicts.append({"edge", edgeKey(edge), unitLabel("edge", edge), "dangling", QJsonValue::Null,
-                              QJsonValue(QJsonValue::Undefined)});
+    for (const auto& box : nodes) { nodeIds.insert(box.get().id); }
+    schema::Rows<schema::GraphEdge> connected;
+    {
+        auto t = connected.transient();
+        for (const auto& box : edges) {
+            const auto& edge = box.get();
+            if (nodeIds.contains(edge.source) && nodeIds.contains(edge.target)) {
+                t.push_back(box);
+            } else {
+                conflicts.append({QStringLiteral("edge"), edgeKey(edge), edgeLabel(edge), QStringLiteral("dangling"),
+                                  QJsonValue::Null, QJsonValue(QJsonValue::Undefined)}); // json-boundary: conflict diff payload
+            }
         }
+        connected = t.persistent();
     }
-    auto merged = mergeRootMembers(local, base, local, remote, {"nodes", "edges", "links"});
-    merged.insert("nodes", nodes);
-    merged.insert("edges", connected);
-    const auto links = mergeLinks(base.value("links").toArray(), local.value("links").toArray(),
-                                  remote.value("links").toArray());
-    if (!links.isEmpty() || local.contains("links")) {
-        merged.insert("links", links);
+    schema::Graph merged;
+    merged.extras = mergeRootMembers(local.extras, base.extras, local.extras, remote.extras,
+                                     {QStringLiteral("nodes"), QStringLiteral("edges"), QStringLiteral("links")});
+    merged.nodes = std::move(nodes);
+    merged.edges = std::move(connected);
+    const auto links = mergeLinks(base.links, local.links, remote.links);
+    if (!links.empty() || local.links.has_value()) {
+        merged.links = std::move(links);
     } else {
-        merged.remove("links");
+        merged.links.reset();
     }
-    return {merged, conflicts};
+    return {std::move(merged), std::move(conflicts)};
 }
 
-GraphMergeResult mergeWorkflowSnapshots(const QJsonObject& base, const QJsonObject& local, const QJsonObject& remote,
-                                        const QJsonArray& ops) {
-    if (ops.isEmpty()) { return replaced(local, remote); }
-    auto result = mergeWorkflowGraphs(base.value("graph").toObject(), local.value("graph").toObject(),
-                                      remote.value("graph").toObject(), ops);
-    auto merged = mergeRootMembers(local, base, local, remote, {"graph", "updated_at", "etag"});
-    merged.insert("graph", result.graph);
+TypedSnapshotMergeResult mergeWorkflowSnapshotsTyped(const schema::WorkflowResponse& base,
+                                                     const schema::WorkflowResponse& local,
+                                                     const schema::WorkflowResponse& remote,
+                                                     const QList<MergeOpTouch>& ops) {
+    if (ops.isEmpty()) {
+        return {local, {{QStringLiteral("document"), QStringLiteral("document"), QStringLiteral("document"),
+                         QStringLiteral("replaced"), remote.toJson(), local.toJson()}}};
+    }
+    const auto graphOf = [](const schema::WorkflowResponse& w) -> schema::Graph {
+        return (w.graph.has_value() && w.graph->value.has_value()) ? w.graph->value->get() : schema::Graph{};
+    };
+    auto graphResult = mergeWorkflowGraphsTyped(graphOf(base), graphOf(local), graphOf(remote), ops);
+    const auto baseJson = base.toJson(), localJson = local.toJson(), remoteJson = remote.toJson();
+    auto mergedJson = mergeRootMembers(localJson, baseJson, localJson, remoteJson,
+                                       {QStringLiteral("graph"), QStringLiteral("updated_at"), QStringLiteral("etag")});
     for (const auto* key : {"updated_at", "etag"}) {
-        if (remote.contains(QLatin1String(key))) {
-            merged.insert(QLatin1String(key), remote.value(QLatin1String(key)));
+        if (remoteJson.contains(QLatin1String(key))) {
+            mergedJson.insert(QLatin1String(key), remoteJson.value(QLatin1String(key)));
         } else {
-            merged.remove(QLatin1String(key));
+            mergedJson.remove(QLatin1String(key));
         }
     }
-    result.graph = merged;
-    return result;
+    auto merged = schema::WorkflowResponse::fromJson(mergedJson);
+    merged.graph = schema::Nullable<schema::Box<schema::Graph>>{schema::Box<schema::Graph>{std::move(graphResult.graph)}};
+    return {std::move(merged), std::move(graphResult.conflicts)};
+}
+
+GraphMergeResult mergeWorkflowGraphs(const QJsonObject& base, const QJsonObject& local, // json-boundary: legacy JSON merge bridge
+                                     const QJsonObject& remote, const QJsonArray& ops) { // json-boundary: legacy JSON merge bridge
+    if (ops.isEmpty()) {
+        return {local, {{QStringLiteral("document"), QStringLiteral("document"), QStringLiteral("document"),
+                         QStringLiteral("replaced"), remote, local}}};
+    }
+    auto result = mergeWorkflowGraphsTyped(schema::Graph::fromJson(base),
+                                           schema::Graph::fromJson(local),
+                                           schema::Graph::fromJson(remote),
+                                           decodeOps(ops));
+    return {result.graph.toJson(), std::move(result.conflicts)};
+}
+
+GraphMergeResult mergeWorkflowSnapshots(const QJsonObject& base, const QJsonObject& local, // json-boundary: legacy JSON merge bridge
+                                        const QJsonObject& remote, const QJsonArray& ops) { // json-boundary: legacy JSON merge bridge
+    if (ops.isEmpty()) {
+        return {local, {{QStringLiteral("document"), QStringLiteral("document"), QStringLiteral("document"),
+                         QStringLiteral("replaced"), remote, local}}};
+    }
+    auto result = mergeWorkflowSnapshotsTyped(schema::WorkflowResponse::fromJson(base),
+                                              schema::WorkflowResponse::fromJson(local),
+                                              schema::WorkflowResponse::fromJson(remote),
+                                              decodeOps(ops));
+    return {result.snapshot.toJson(), std::move(result.conflicts)};
 }
 } // namespace nodetool::node_editor
