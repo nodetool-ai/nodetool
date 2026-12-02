@@ -153,7 +153,14 @@ struct Tex {
   uint32_t width = 0;
   uint32_t height = 0;
   WGPUTextureFormat format = WGPUTextureFormat_RGBA8Unorm;
+  WGPUTextureUsage usage = 0;
   bool straight = false;
+};
+
+struct PooledBuf {
+  // native-rules #6: raw WGPUBuffer destroyed and released by hand
+  WGPUBuffer buffer = nullptr;
+  uint64_t size = 0;
 };
 
 class WgpuDevice;
@@ -233,6 +240,10 @@ public:
   }
 
   void attachBatchGate(std::shared_ptr<BatchGate> gate) override {
+    {
+      std::lock_guard lock(mutex_);
+      flushBatch(false);
+    }
     discardUncaptured();
     std::lock_guard lock(gateMutex_);
     batchGate_ = std::move(gate);
@@ -255,6 +266,7 @@ public:
   // native-rules #5: passes raw WGPU instance, device and queue across a module boundary
   void compute(const std::function<void(void*, void*, void*)>& fn) override {
     std::lock_guard lock(mutex_);
+    flushBatch();
     wgpuDevicePushErrorScope(device_, WGPUErrorFilter_Validation);
     try { fn(instance_, device_, queue_); }
     catch (...) { popErrorScope(); throw; }
@@ -266,6 +278,7 @@ public:
                   const std::string& run) override {
     const std::lock_guard gated(gatedMutex_);
     std::unique_lock lock(mutex_);
+    if (pending_.encoder) flushBatch();
     std::vector<uint8_t> pixels(straight, straight + size_t(width) * height * 4);
     premultiply(pixels.data(), size_t(width) * height);
     Tex tex = createTexture(width, height, WGPUTextureFormat_RGBA8Unorm, kInputUsage, "shader-input");
@@ -374,7 +387,7 @@ public:
     }
 #endif
     if (!state) {
-      tex = createTexture(width, height, wgpuFormat, kOutputUsage, "shareable-output");
+      tex = createTexture(width, height, wgpuFormat, kOutputUsage, "shareable-output", false);
       state = std::make_shared<ShareState>(shared_from_this(), id, tex.texture, descriptor);
     }
     textures_[id] = {tex, run, state};
@@ -411,7 +424,8 @@ public:
     // Keeps the texture alive for the whole pass.
     const std::shared_ptr<ShareState> share = stored.share;
     const Tex output = stored.tex;
-    const std::string lastKind = encodeAndSubmit(catalog, key, params, inputIds, output, output.width, output.height, lock);
+    const std::string lastKind =
+        encodeAndSubmit(catalog, key, params, inputIds, output, output.width, output.height, lock, true);
     share->written_ = true;
 #if NODETOOL_GPU_SHARE_VULKAN
     // The layout wgpu-hal leaves a texture in after its last use: a storage
@@ -459,6 +473,7 @@ public:
     std::lock_guard lock(mutex_);
     if (state.published_.load()) return std::chrono::nanoseconds(0);
     if (!state.written_) throw std::runtime_error("a shared GPU texture was published before any pass wrote it");
+    if (pending_.encoder) flushBatch();
     const auto start = std::chrono::steady_clock::now();
     // Returns once every submission on the queue has completed. When a live
     // BatchGate is attached, runInto() already waited on onSubmittedWorkDone
@@ -530,14 +545,10 @@ public:
     width = tex.width;
     height = tex.height;
     const uint32_t rowStride = (tex.width * 4 + 255) / 256 * 256;
-    WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
-    bd.size = uint64_t(rowStride) * tex.height;
-    bd.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
-    // native-rules #6: raw WGPUBuffer released by hand
-    WGPUBuffer buffer = wgpuDeviceCreateBuffer(device_, &bd);
-    WGPUCommandEncoderDescriptor ced = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
-    // native-rules #6: raw WGPUCommandEncoder released by hand
-    WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device_, &ced);
+    const uint64_t readSize = uint64_t(rowStride) * tex.height;
+    // native-rules #6: raw WGPUBuffer pooled or released by hand
+    PooledBuf staging = acquireStaging(readSize);
+    WGPUBuffer buffer = staging.buffer;
     WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
     src.texture = tex.texture;
     WGPUTexelCopyBufferInfo dst = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
@@ -545,13 +556,16 @@ public:
     dst.layout.bytesPerRow = rowStride;
     dst.layout.rowsPerImage = tex.height;
     WGPUExtent3D extent = {tex.width, tex.height, 1};
-    wgpuCommandEncoderCopyTextureToBuffer(encoder, &src, &dst, &extent);
     WGPUCommandBufferDescriptor cbd = WGPU_COMMAND_BUFFER_DESCRIPTOR_INIT;
-    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, &cbd);
-    wgpuCommandEncoderRelease(encoder);
 
     const auto gate = currentGate();
     if (gate) {
+      WGPUCommandEncoderDescriptor ced = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
+      // native-rules #6: raw WGPUCommandEncoder released by hand
+      WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device_, &ced);
+      wgpuCommandEncoderCopyTextureToBuffer(encoder, &src, &dst, &extent);
+      WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, &cbd);
+      wgpuCommandEncoderRelease(encoder);
       // RT-9.2 rules 1, 2, 5: submit copy through gate and wait for map
       // callback driven by the live session's prepare/poll thread (never poll here).
       lock.unlock();
@@ -600,31 +614,76 @@ public:
           this,
           wait.get(),
       };
-      wgpuBufferMapAsync(buffer, WGPUMapMode_Read, 0, size_t(bd.size), cb);
+      wgpuBufferMapAsync(buffer, WGPUMapMode_Read, 0, size_t(readSize), cb);
       {
         std::unique_lock waitLock(wait->m);
         waitGated(gate, waitLock, wait->cv, [&wait] { return wait->done; });
       }
       if (wait->status != WGPUMapAsyncStatus_Success) {
+        wgpuBufferDestroy(buffer);
         wgpuBufferRelease(buffer);
         throw std::runtime_error("texture readback failed: " + wait->message);
       }
       const auto* mapped =
-          static_cast<const uint8_t*>(wgpuBufferGetConstMappedRange(buffer, 0, size_t(bd.size)));
+          static_cast<const uint8_t*>(wgpuBufferGetConstMappedRange(buffer, 0, size_t(readSize)));
       std::vector<uint8_t> out(size_t(tex.width) * tex.height * 4);
       for (uint32_t row = 0; row < tex.height; ++row) {
         std::memcpy(out.data() + size_t(row) * tex.width * 4, mapped + size_t(row) * rowStride,
                     size_t(tex.width) * 4);
       }
       wgpuBufferUnmap(buffer);
-      wgpuBufferDestroy(buffer);
-      wgpuBufferRelease(buffer);
+      {
+        std::lock_guard poolLock(mutex_);
+        recycleStaging(staging);
+      }
       unpremultiply(out.data(), size_t(tex.width) * tex.height);
       return out;
     }
 
+    const bool mergedBatch = (pending_.encoder != nullptr);
+    WGPUCommandBuffer commands = nullptr;
+    if (mergedBatch) {
+      // Merge the readback copy directly onto the open ungated shader batch so
+      // the whole pipeline + readback submits in one command buffer.
+      wgpuCommandEncoderCopyTextureToBuffer(pending_.encoder, &src, &dst, &extent);
+      commands = wgpuCommandEncoderFinish(pending_.encoder, &cbd);
+      const std::string encodeErr = takeUncaptured();
+      if (!encodeErr.empty()) {
+        wgpuCommandBufferRelease(commands);
+        pending_.release();
+        pendingPasses_ = 0;
+        wgpuBufferDestroy(buffer);
+        wgpuBufferRelease(buffer);
+        throw std::runtime_error("WebGPU validation: " + encodeErr);
+      }
+    } else {
+      WGPUCommandEncoderDescriptor ced = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
+      WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device_, &ced);
+      wgpuCommandEncoderCopyTextureToBuffer(encoder, &src, &dst, &extent);
+      commands = wgpuCommandEncoderFinish(encoder, &cbd);
+      wgpuCommandEncoderRelease(encoder);
+    }
+
     wgpuQueueSubmit(queue_, 1, &commands);
     wgpuCommandBufferRelease(commands);
+    if (mergedBatch) {
+      const std::string submitErr = takeUncaptured();
+      const std::string lost = lostMessage();
+      if (submitErr.empty() && lost.empty()) {
+        for (auto& t : pending_.scratch) recycleTexture(t);
+        pending_.scratch.clear();
+        for (auto& b : pending_.buffers) recycleUniform(b);
+        pending_.buffers.clear();
+      }
+      pending_.release();
+      pendingPasses_ = 0;
+      if (!lost.empty() || !submitErr.empty()) {
+        wgpuBufferDestroy(buffer);
+        wgpuBufferRelease(buffer);
+        if (!lost.empty()) throw std::runtime_error("the GPU device was lost: " + lost);
+        throw std::runtime_error("WebGPU validation: " + submitErr);
+      }
+    }
 
     struct MapState {
       bool done = false;
@@ -640,25 +699,25 @@ public:
       s->message = text(message);
     };
     cb.userdata1 = &state;
-    wgpuBufferMapAsync(buffer, WGPUMapMode_Read, 0, size_t(bd.size), cb);
+    wgpuBufferMapAsync(buffer, WGPUMapMode_Read, 0, size_t(readSize), cb);
     while (!state.done) {
       wgpuDevicePoll(device_, true, nullptr);
       wgpuInstanceProcessEvents(instance_);
     }
     if (state.status != WGPUMapAsyncStatus_Success) {
+      wgpuBufferDestroy(buffer);
       wgpuBufferRelease(buffer);
       throw std::runtime_error("texture readback failed: " + state.message);
     }
     const auto* mapped =
-        static_cast<const uint8_t*>(wgpuBufferGetConstMappedRange(buffer, 0, size_t(bd.size)));
+        static_cast<const uint8_t*>(wgpuBufferGetConstMappedRange(buffer, 0, size_t(readSize)));
     std::vector<uint8_t> out(size_t(tex.width) * tex.height * 4);
     for (uint32_t row = 0; row < tex.height; ++row) {
       std::memcpy(out.data() + size_t(row) * tex.width * 4, mapped + size_t(row) * rowStride,
                   size_t(tex.width) * 4);
     }
     wgpuBufferUnmap(buffer);
-    wgpuBufferDestroy(buffer);
-    wgpuBufferRelease(buffer);
+    recycleStaging(staging);
     unpremultiply(out.data(), size_t(tex.width) * tex.height);
     return out;
   }
@@ -672,12 +731,14 @@ public:
     std::lock_guard lock(mutex_);
     auto it = textures_.find(id);
     if (it == textures_.end()) return;
+    if (pending_.encoder) flushBatch(false);
     drop(it->second);
     textures_.erase(it);
   }
 
   size_t releaseRun(const std::string& run) override {
     std::lock_guard lock(mutex_);
+    if (pending_.encoder) flushBatch(false);
     size_t freed = 0;
     for (auto it = textures_.begin(); it != textures_.end();) {
       if (it->second.run == run) {
@@ -856,12 +917,12 @@ private:
     std::vector<uint8_t> data;
   };
 
-  // Objects one run() creates, released after submission.
+  // Objects one run() (or batched ungated sequence) creates, released after submission.
   struct Encoding {
     // native-rules #6: raw WGPU handles released by hand in release()
     WGPUCommandEncoder encoder = nullptr;
-    // native-rules #6: raw WGPUBuffer handles released by hand in release()
-    std::vector<WGPUBuffer> buffers;
+    // native-rules #6: raw WGPUBuffer handles pooled or released by hand in release()
+    std::vector<PooledBuf> buffers;
     // native-rules #6: raw WGPUBindGroup handles released by hand in release()
     std::vector<WGPUBindGroup> bindGroups;
     std::vector<Tex> scratch;
@@ -870,9 +931,11 @@ private:
     bool deferQueueWrites = false;
     std::vector<PendingUniformWrite> uniformWrites;
     void release() {
-      for (auto b : buffers) {
-        wgpuBufferDestroy(b);
-        wgpuBufferRelease(b);
+      for (auto& b : buffers) {
+        if (b.buffer) {
+          wgpuBufferDestroy(b.buffer);
+          wgpuBufferRelease(b.buffer);
+        }
       }
       for (auto g : bindGroups) wgpuBindGroupRelease(g);
       for (auto& t : scratch) {
@@ -888,21 +951,54 @@ private:
     }
   };
 
+  // Submits and clears any open ungated command batch. Caller must hold mutex_.
+  void flushBatch(bool throwOnError = true) {
+    if (!pending_.encoder) return;
+    WGPUCommandBufferDescriptor cbd = WGPU_COMMAND_BUFFER_DESCRIPTOR_INIT;
+    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(pending_.encoder, &cbd);
+    const std::string encodeErr = takeUncaptured();
+    if (!encodeErr.empty()) {
+      wgpuCommandBufferRelease(commands);
+      pending_.release();
+      pendingPasses_ = 0;
+      if (throwOnError) throw std::runtime_error("WebGPU validation: " + encodeErr);
+      return;
+    }
+    wgpuQueueSubmit(queue_, 1, &commands);
+    wgpuCommandBufferRelease(commands);
+    const std::string submitErr = takeUncaptured();
+    const std::string lost = lostMessage();
+    if (submitErr.empty() && lost.empty()) {
+      for (auto& t : pending_.scratch) recycleTexture(t);
+      pending_.scratch.clear();
+      for (auto& b : pending_.buffers) recycleUniform(b);
+      pending_.buffers.clear();
+    }
+    pending_.release();
+    pendingPasses_ = 0;
+    if (throwOnError) {
+      if (!lost.empty()) throw std::runtime_error("the GPU device was lost: " + lost);
+      if (!submitErr.empty()) throw std::runtime_error("WebGPU validation: " + submitErr);
+    }
+  }
+
   // Frees a table entry's texture, unless a share state owns it: that one
   // destroys the texture when its last holder lets go.
   void drop(Stored& stored) {
     if (stored.share) {
       stored.tex.texture = nullptr;
     } else {
-      destroy(stored.tex);
+      recycleTexture(stored.tex);
     }
   }
 
-  // The body of run(): encodes `key` into `output` and submits it. Returns
+  // The body of run(): encodes `key` into `output` and submits it (or appends
+  // to the open ungated command batch when !gate && !forceImmediate). Returns
   // the kind of the pass that wrote `output` last ("compute" or "fragment").
   std::string encodeAndSubmit(const Catalog& catalog, const std::string& key, const Json& params,
                               const std::map<std::string, uint64_t>& inputIds, const Tex& output, double width,
-                              double height, std::unique_lock<std::recursive_mutex>& lock) {
+                              double height, std::unique_lock<std::recursive_mutex>& lock,
+                              bool forceImmediate = false) {
     const Module& module = catalog.module(key);
     std::map<std::string, Tex> inputs;
     for (const auto& [name, id] : inputIds) {
@@ -927,6 +1023,70 @@ private:
     }
 
     const auto gate = currentGate();
+    if (!gate && !forceImmediate) {
+      // Batched ungated path (O4): record consecutive shader passes into one
+      // WGPUCommandEncoder and flush once on readback, sync point, or cap.
+      if (!pending_.encoder) {
+        discardUncaptured();
+        WGPUCommandEncoderDescriptor ced = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
+        pending_.encoder = wgpuDeviceCreateCommandEncoder(device_, &ced);
+        pending_.deferQueueWrites = false;
+        pendingPasses_ = 0;
+      }
+      const size_t bufsBefore = pending_.buffers.size();
+      const size_t bgsBefore = pending_.bindGroups.size();
+      const size_t scratchBefore = pending_.scratch.size();
+      std::string error;
+      try {
+        if (module.kind == "recipe") {
+          encodeRecipe(pending_, catalog, module, inputs, output, params);
+        } else {
+          Dispatch dispatch;
+          if (module.kind == "compute") {
+            dispatch = {true, uint32_t(std::ceil(width / module.workgroupSize[0])),
+                        uint32_t(std::ceil(height / module.workgroupSize[1])), 1};
+          }
+          encodeModule(pending_, catalog, module, inputs, output, params, dispatch);
+        }
+      } catch (const std::exception& e) {
+        error = e.what();
+      }
+      const std::string uncaptured = takeUncaptured();
+      const std::string lost = lostMessage();
+      if (!uncaptured.empty() || !lost.empty()) {
+        // WebGPU recorded a validation/device error on the open encoder; drop it.
+        pending_.release();
+        pendingPasses_ = 0;
+        if (error.empty()) error = !lost.empty() ? ("the GPU device was lost: " + lost) : uncaptured;
+        throw std::runtime_error(key + ": " + error);
+      }
+      if (!error.empty()) {
+        // C++ validation threw before corrupting the encoder. If no passes were
+        // recorded before this call, tear down the empty encoder cleanly;
+        // otherwise keep prior valid passes intact.
+        if (pendingPasses_ == 0) {
+          pending_.release();
+        } else if (pending_.bindGroups.size() == bgsBefore) {
+          for (size_t i = bufsBefore; i < pending_.buffers.size(); ++i) {
+            if (pending_.buffers[i].buffer) {
+              wgpuBufferDestroy(pending_.buffers[i].buffer);
+              wgpuBufferRelease(pending_.buffers[i].buffer);
+            }
+          }
+          pending_.buffers.resize(bufsBefore);
+          for (size_t i = scratchBefore; i < pending_.scratch.size(); ++i) {
+            destroy(pending_.scratch[i]);
+          }
+          pending_.scratch.resize(scratchBefore);
+        }
+        throw std::runtime_error(key + ": " + error);
+      }
+      ++pendingPasses_;
+      if (pendingPasses_ >= kMaxBatchPasses) flushBatch();
+      return lastKind;
+    }
+
+    if (pending_.encoder) flushBatch();
     // An error reported before this run's encoding is not this run's.
     if (gate) discardUncaptured();
     Encoding enc;
@@ -985,6 +1145,12 @@ private:
       error = e.what();
     }
     const std::string scopeError = gate ? std::string{} : popErrorScope();
+    if (error.empty() && scopeError.empty()) {
+      for (auto& t : enc.scratch) recycleTexture(t);
+      enc.scratch.clear();
+      for (auto& b : enc.buffers) recycleUniform(b);
+      enc.buffers.clear();
+    }
     enc.release();
     if (error.empty()) error = scopeError;
     if (!error.empty()) throw std::runtime_error(key + ": " + error);
@@ -1156,20 +1322,148 @@ private:
     return state.message;
   }
 
+  static uint64_t textureByteEstimate(uint32_t width, uint32_t height, WGPUTextureFormat format) {
+    uint64_t bpp = 4;
+    if (format == WGPUTextureFormat_RGBA16Float) bpp = 8;
+    else if (format == WGPUTextureFormat_RGBA32Float) bpp = 16;
+    else if (format == WGPUTextureFormat_R8Unorm) bpp = 1;
+    else if (format == WGPUTextureFormat_R16Float) bpp = 2;
+    else if (format == WGPUTextureFormat_RG32Float) bpp = 8;
+    return uint64_t(width) * uint64_t(height) * bpp;
+  }
+
   Tex createTexture(uint32_t width, uint32_t height, WGPUTextureFormat format, WGPUTextureUsage usage,
-                    const std::string& label) {
+                    const std::string& label, bool allowPool = true) {
+    const uint32_t w = std::max(1u, width);
+    const uint32_t h = std::max(1u, height);
+    if (allowPool) {
+      for (auto it = texturePool_.begin(); it != texturePool_.end(); ++it) {
+        if (it->width == w && it->height == h && it->format == format && it->usage == usage) {
+          Tex reused = *it;
+          reused.straight = false;
+          poolTextureBytes_ -= textureByteEstimate(w, h, format);
+          texturePool_.erase(it);
+          return reused;
+        }
+      }
+    }
     WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
     td.label = view(label);
-    td.size = {std::max(1u, width), std::max(1u, height), 1};
+    td.size = {w, h, 1};
     td.format = format;
     td.usage = usage;
     Tex tex;
     tex.texture = wgpuDeviceCreateTexture(device_, &td);
     if (!tex.texture) throw std::runtime_error("cannot create a texture");
-    tex.width = td.size.width;
-    tex.height = td.size.height;
+    tex.width = w;
+    tex.height = h;
     tex.format = format;
+    tex.usage = usage;
     return tex;
+  }
+
+  void recycleTexture(Tex& tex) {
+    if (!tex.texture) return;
+    if (tex.texture == white_.texture || tex.usage == 0) {
+      destroy(tex);
+      return;
+    }
+    const uint64_t bytes = textureByteEstimate(tex.width, tex.height, tex.format);
+    if (bytes == 0 || bytes > kMaxTexturePoolBytes) {
+      destroy(tex);
+      return;
+    }
+    while (!texturePool_.empty() &&
+           (texturePool_.size() >= kMaxTexturePoolCount || poolTextureBytes_ + bytes > kMaxTexturePoolBytes)) {
+      Tex evicted = texturePool_.front();
+      texturePool_.erase(texturePool_.begin());
+      poolTextureBytes_ -= textureByteEstimate(evicted.width, evicted.height, evicted.format);
+      destroy(evicted);
+    }
+    texturePool_.push_back(tex);
+    poolTextureBytes_ += bytes;
+    tex.texture = nullptr;
+  }
+
+  PooledBuf acquireStaging(uint64_t needed) {
+    auto best = stagingPool_.end();
+    for (auto it = stagingPool_.begin(); it != stagingPool_.end(); ++it) {
+      if (it->size >= needed && it->size <= needed * 2) {
+        if (best == stagingPool_.end() || it->size < best->size) best = it;
+      }
+    }
+    if (best != stagingPool_.end()) {
+      PooledBuf reused = *best;
+      poolStagingBytes_ -= reused.size;
+      stagingPool_.erase(best);
+      return reused;
+    }
+    WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+    bd.size = needed;
+    bd.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
+    WGPUBuffer buffer = wgpuDeviceCreateBuffer(device_, &bd);
+    if (!buffer) throw std::runtime_error("cannot create GPU readback buffer");
+    return {buffer, needed};
+  }
+
+  void recycleStaging(PooledBuf& buf) {
+    if (!buf.buffer) return;
+    if (buf.size == 0 || buf.size > kMaxStagingPoolBytes) {
+      wgpuBufferDestroy(buf.buffer);
+      wgpuBufferRelease(buf.buffer);
+      buf.buffer = nullptr;
+      return;
+    }
+    while (!stagingPool_.empty() &&
+           (stagingPool_.size() >= kMaxStagingPoolCount || poolStagingBytes_ + buf.size > kMaxStagingPoolBytes)) {
+      PooledBuf evicted = stagingPool_.front();
+      stagingPool_.erase(stagingPool_.begin());
+      poolStagingBytes_ -= evicted.size;
+      wgpuBufferDestroy(evicted.buffer);
+      wgpuBufferRelease(evicted.buffer);
+    }
+    stagingPool_.push_back(buf);
+    poolStagingBytes_ += buf.size;
+    buf.buffer = nullptr;
+  }
+
+  PooledBuf acquireUniform(uint64_t needed) {
+    const uint64_t sz = std::max<uint64_t>(16, needed);
+    for (auto it = uniformPool_.begin(); it != uniformPool_.end(); ++it) {
+      if (it->size == sz) {
+        PooledBuf reused = *it;
+        poolUniformBytes_ -= reused.size;
+        uniformPool_.erase(it);
+        return reused;
+      }
+    }
+    WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+    bd.size = sz;
+    bd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+    WGPUBuffer buffer = wgpuDeviceCreateBuffer(device_, &bd);
+    if (!buffer) throw std::runtime_error("cannot create GPU uniform buffer");
+    return {buffer, sz};
+  }
+
+  void recycleUniform(PooledBuf& buf) {
+    if (!buf.buffer) return;
+    if (buf.size == 0 || buf.size > kMaxUniformPoolBytes) {
+      wgpuBufferDestroy(buf.buffer);
+      wgpuBufferRelease(buf.buffer);
+      buf.buffer = nullptr;
+      return;
+    }
+    while (!uniformPool_.empty() &&
+           (uniformPool_.size() >= kMaxUniformPoolCount || poolUniformBytes_ + buf.size > kMaxUniformPoolBytes)) {
+      PooledBuf evicted = uniformPool_.front();
+      uniformPool_.erase(uniformPool_.begin());
+      poolUniformBytes_ -= evicted.size;
+      wgpuBufferDestroy(evicted.buffer);
+      wgpuBufferRelease(evicted.buffer);
+    }
+    uniformPool_.push_back(buf);
+    poolUniformBytes_ += buf.size;
+    buf.buffer = nullptr;
   }
 
   void writeTexture(const Tex& tex, const uint8_t* pixels) {
@@ -1337,15 +1631,13 @@ private:
     }
 
     const Pipeline& p = pipeline(catalog, module, output.format);
-    // native-rules #6: raw WGPUBuffer released by hand through Encoding
+    // native-rules #6: raw WGPUBuffer pooled or released by hand through Encoding
     WGPUBuffer uniform = nullptr;
     if (module.hasUniform) {
       std::vector<uint8_t> data = packUniform(module, params);
-      WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
-      bd.size = std::max<uint64_t>(16, data.size());
-      bd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
-      uniform = wgpuDeviceCreateBuffer(device_, &bd);
-      enc.buffers.push_back(uniform);
+      PooledBuf ubuf = acquireUniform(data.size());
+      uniform = ubuf.buffer;
+      enc.buffers.push_back(ubuf);
       if (enc.deferQueueWrites) {
         enc.uniformWrites.push_back({uniform, std::move(data)});
       } else {
@@ -1524,7 +1816,23 @@ private:
   std::string description_;
   std::string uncaptured_;
   std::string lost_;
+  static constexpr size_t kMaxTexturePoolCount = 24;
+  static constexpr uint64_t kMaxTexturePoolBytes = 64u << 20;
+  static constexpr size_t kMaxStagingPoolCount = 4;
+  static constexpr uint64_t kMaxStagingPoolBytes = 32u << 20;
+  static constexpr size_t kMaxUniformPoolCount = 32;
+  static constexpr uint64_t kMaxUniformPoolBytes = 64u << 10;
+  static constexpr size_t kMaxBatchPasses = 32;
+
   std::map<uint64_t, Stored> textures_;
+  std::vector<Tex> texturePool_;
+  uint64_t poolTextureBytes_ = 0;
+  std::vector<PooledBuf> stagingPool_;
+  uint64_t poolStagingBytes_ = 0;
+  std::vector<PooledBuf> uniformPool_;
+  uint64_t poolUniformBytes_ = 0;
+  Encoding pending_;
+  size_t pendingPasses_ = 0;
   std::map<std::string, Pipeline> pipelines_;
   std::map<std::string, WGPUSampler> samplers_;
   // Set once in open(), then read-only.
