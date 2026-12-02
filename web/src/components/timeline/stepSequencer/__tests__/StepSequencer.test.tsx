@@ -7,17 +7,11 @@
  */
 
 import React from "react";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import { DEFAULT_MIDI_INSTRUMENT, makeTrack, normalizePattern } from "@nodetool-ai/timeline";
-import type { StepPattern, StepRow, TimelineClip } from "@nodetool-ai/timeline";
-
-import mockTheme from "../../../../__mocks__/themeMock";
-import { TimelineProvider, createTimelineInstance, type TimelineInstance } from "../../../../stores/timeline/TimelineInstance";
 import { timelineTemporalOf } from "../../../../stores/timeline/TimelineStore";
-import { PianoRollPanel } from "../../pianoRoll/PianoRollPanel";
+import { x, y, patternOf, stepsOf, undoDepth, setup } from "../../../../test-utils/stepSequencerHarness";
 
 jest.mock("../../preview/audition", () => ({
   playAuditionNote: jest.fn(() => Promise.resolve()),
@@ -27,50 +21,6 @@ jest.mock("../../preview/audition", () => ({
 jest.mock("../../../../hooks/timeline/useTimelineAgentBridge", () => ({
   createBrowserStepPatternLibrary: () => ({ list: async () => [], save: async () => ({ id: "u1" }) })
 }));
-
-const CLIP_ID = "clip-pattern";
-const x = (step: number): number => step * 40 + Math.floor(step / 4) * 6 + 20;
-/** Client y for a value fraction inside a 60 px row. */
-const y = (fraction: number): number => 3 + (1 - fraction) * 54;
-
-function seed(instance: TimelineInstance, rows: Array<Partial<StepRow> & Pick<StepRow, "id" | "assignment">>, extra: Partial<StepPattern> = {}): void {
-  const track = makeTrack({ type: "midi", name: "Drums", instrument: DEFAULT_MIDI_INSTRUMENT });
-  const clip: TimelineClip = {
-    id: CLIP_ID,
-    trackId: track.id,
-    name: "Beat",
-    startMs: 0,
-    durationMs: 2000,
-    inPointMs: 0,
-    mediaType: "midi",
-    sourceType: "imported",
-    status: "generated",
-    locked: false,
-    versions: [],
-    pattern: normalizePattern({ lengthSteps: 16, rows: rows as StepRow[], ...extra })
-  };
-  act(() => {
-    instance.doc.setState({ tracks: [track], clips: [clip] });
-    instance.ui.getState().openPianoRoll(CLIP_ID);
-  });
-}
-
-function setup(rows = [{ id: "kick", assignment: { type: "note" as const, pitch: 36 } }], extra: Partial<StepPattern> = {}): TimelineInstance {
-  const instance = createTimelineInstance();
-  render(
-    <ThemeProvider theme={mockTheme}>
-      <TimelineProvider instance={instance}>
-        <PianoRollPanel />
-      </TimelineProvider>
-    </ThemeProvider>
-  );
-  seed(instance, rows, extra);
-  return instance;
-}
-
-const patternOf = (i: TimelineInstance): StepPattern => i.doc.getState().clips.find((c) => c.id === CLIP_ID)!.pattern!;
-const stepsOf = (i: TimelineInstance, rowId = "kick") => patternOf(i).rows.find((r) => r.id === rowId)!.steps;
-const undoDepth = (i: TimelineInstance): number => timelineTemporalOf(i.doc).pastStates.length;
 
 beforeAll(() => {
   HTMLElement.prototype.setPointerCapture = jest.fn();
