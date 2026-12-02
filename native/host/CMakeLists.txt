@@ -24,15 +24,17 @@ qt_add_qml_module(nodetool_host
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/NodeTool/Host
     SOURCES
+        include/nodetool/host.h
+        src/HostApi.cpp
         src/HostCallResult.h src/HostCallResult.cpp
         src/HostClient.h src/HostClient.cpp
         src/HostDbModel.h src/HostDbModel.cpp
         src/HostQmlSingleton.h src/HostQmlSingleton.cpp)
 
-target_include_directories(nodetool_host PUBLIC src)
+target_include_directories(nodetool_host PUBLIC include src)
 target_link_libraries(nodetool_host
     PUBLIC nodetool_graph_runner Qt6::Core Qt6::Qml Qt6::Quick
-    PRIVATE gr_sqlite)
+    PRIVATE gr_sqlite nlohmann_json::nlohmann_json)
 
 if(MSVC)
     target_compile_options(nodetool_host PRIVATE /W4)

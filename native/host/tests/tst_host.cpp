@@ -675,6 +675,108 @@ Item {
     QCoreApplication::processEvents();
     QVERIFY(true);
   }
+
+  void typedCppHostApiSyncAndAsync() {
+    namespace nh = nodetool::host;
+
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const QString bundle = resolveBundlePath();
+    const QString dbPath = tempDir.filePath(QStringLiteral("nodetool.sqlite3"));
+
+    HostClient client;
+    QVERIFY(client.openLocal(bundle, makeLocalOptions(tempDir.path(), dbPath)));
+    QVERIFY2(client.runner()->waitUntilLoaded(30000), client.runner()->loadError().c_str());
+
+    // 1. Pure C++ sync Host::fromRunner (no QVariantMap, no stringly-typed services).
+    nh::Host pureHost = nh::Host::fromRunner(*client.runner());
+    QCOMPARE(pureHost.backend(), std::string("native"));
+
+    auto created = pureHost.db().storyboards().create({.name = "Act I"});
+    QVERIFY2(created.ok(), created.error ? created.error->message.c_str() : "create failed");
+    QCOMPARE(created->name, std::string("Act I"));
+
+    auto fetched = pureHost.db().storyboards().get(created->id);
+    QVERIFY(fetched.ok());
+    QVERIFY(fetched->has_value());
+    QCOMPARE((*fetched)->name, std::string("Act I"));
+
+    auto updated = pureHost.db().storyboards().update(
+        created->id, {.name = "Act I Revised", .baseUpdatedAt = created->updatedAt});
+    QVERIFY2(updated.ok(), updated.error ? updated.error->message.c_str() : "update failed");
+    QCOMPARE(updated->name, std::string("Act I Revised"));
+
+    // Stale CAS returns typed ErrorCode::Conflict.
+    auto conflict = pureHost.db().storyboards().update(
+        created->id, {.name = "Stale", .baseUpdatedAt = created->updatedAt});
+    QVERIFY(!conflict.ok());
+    QCOMPARE(conflict.error->code, nh::ErrorCode::Conflict);
+
+    // Missing id returns typed ErrorCode::NotFound.
+    auto missing = pureHost.db().storyboards().update("missing-id-0000", {.name = "Nope"});
+    QVERIFY(!missing.ok());
+    QCOMPARE(missing.error->code, nh::ErrorCode::NotFound);
+
+    // Multi-collection typed calls: scripts, timelines, workflows, threads + messages, projects.
+    auto script = pureHost.db().scripts().create({.name = "Pilot Script"});
+    QVERIFY2(script.ok(), script.error ? script.error->message.c_str() : "");
+    QCOMPARE(script->name, std::string("Pilot Script"));
+
+    auto timeline = pureHost.db().timelineSequences().create({.name = "Rough Cut", .fps = 24});
+    QVERIFY2(timeline.ok(), timeline.error ? timeline.error->message.c_str() : "");
+    QCOMPARE(timeline->fps, 24);
+
+    auto workflow = pureHost.db().workflows().create({.name = "Render Pipeline"});
+    QVERIFY2(workflow.ok(), workflow.error ? workflow.error->message.c_str() : "");
+    QCOMPARE(workflow->name, std::string("Render Pipeline"));
+
+    auto project = pureHost.db().projects().create({.name = "Feature Film"});
+    QVERIFY2(project.ok(), project.error ? project.error->message.c_str() : "");
+    QCOMPARE(project->name, std::string("Feature Film"));
+
+    auto thread = pureHost.db().threads().create({.title = "Director Notes"});
+    QVERIFY2(thread.ok(), thread.error ? thread.error->message.c_str() : "");
+    auto msg = pureHost.db().messages().create(
+        {.threadId = thread->id, .role = "user", .contentJson = R"("Hello from C++20")"});
+    QVERIFY2(msg.ok(), msg.error ? msg.error->message.c_str() : "");
+    QCOMPARE(msg->role, std::string("user"));
+
+    auto removed = pureHost.db().storyboards().remove(created->id);
+    QVERIFY(removed.ok());
+    QVERIFY(*removed);
+
+    // 2. Qt UI-thread async Host via HostClient::host(): callbacks land on UI thread
+    //    and mutations notify HostDbModel automatically.
+    HostDbModel boardsModel;
+    boardsModel.setCollection(QStringLiteral("storyboards"));
+    boardsModel.setClient(&client);
+    QTRY_VERIFY_WITH_TIMEOUT(!boardsModel.loading(), 10000);
+    QCOMPARE(boardsModel.count(), 0);
+
+    nh::Host qtHost = client.host();
+    bool callbackRan = false;
+    QThread* callbackThread = nullptr;
+    std::string asyncCreatedId;
+
+    qtHost.db().storyboards().create(
+        {.name = "Async Board"},
+        [&](nh::Result<nh::StoryboardRow> res) {
+          callbackRan = true;
+          callbackThread = QThread::currentThread();
+          if (res) {
+            asyncCreatedId = res->id;
+          }
+        });
+
+    QTRY_VERIFY_WITH_TIMEOUT(callbackRan, 10000);
+    QCOMPARE(callbackThread, QThread::currentThread());
+    QVERIFY(!asyncCreatedId.empty());
+
+    // HostDbModel receives collectionChanged and inserts the new row without reset.
+    QTRY_COMPARE_WITH_TIMEOUT(boardsModel.count(), 1, 10000);
+    QCOMPARE(boardsModel.data(boardsModel.index(0, 0), HostDbModel::NameRole).toString(),
+             QStringLiteral("Async Board"));
+  }
 };
 
 QTEST_MAIN(HostModuleTest)

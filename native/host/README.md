@@ -10,9 +10,10 @@ with no HTTP server process.
 
 | Type | QML name | Role |
 |---|---|---|
-| `HostClient` | `HostClient` | UI-thread wrapper over an owned or borrowed `gr::GraphRunner`, marshalling `callAsync` results from the runner worker thread to Qt and watching local SQLite changes via `QFileSystemWatcher` + `PRAGMA data_version` |
+| `nodetool::host::Host` | — (C++20) | Strongly-typed C++20 interface (`include/nodetool/host.h`, no Qt or JSON headers) with typed structs, `Result<T>`, `Page<T>`, sync and async `Collection<Row, Create, Patch, Query>` handles for all 12 `db.*` collections, and pluggable `Transport` (`Host::fromRunner(runner)` or `client.host()`) |
+| `HostClient` | `HostClient` | UI-thread wrapper over an owned or borrowed `gr::GraphRunner`, marshalling `callAsync` results from the runner worker thread to Qt, exposing `client.host()`, and watching local SQLite changes via `QFileSystemWatcher` + `PRAGMA data_version` |
 | `HostCallResult` | `HostCallResult` | QML-bindable async result (`done`, `ok`, `value`, `rawJson`, `error`, `errorCode`, `cancel()`) |
-| `HostDbModel` | `HostDbModel` | `QAbstractListModel` over any `host.db.<collection>` (`assets`, `storyboards`, `scripts`, `timelineSequences`, `imageDocuments`, `entities`, `settings`) with cursor pagination (`fetchMore`), incremental diffing, and live refresh |
+| `HostDbModel` | `HostDbModel` | `QAbstractListModel` over any `host.db.<collection>` with cursor pagination (`fetchMore`), incremental diffing, and live refresh |
 | `HostQmlSingleton` | `Host` (singleton) | Per-engine `NodeTool.Host` entry point (`client`, `ready`, `call(service, params)`, `createModel(collection, query)`) |
 | `HostDbSingleton` | `Db` (singleton) | Per-engine `Db` namespace (`model(collection, query)`, `createModel`, `get`, `list`, `create`, `update`, `remove`) |
 

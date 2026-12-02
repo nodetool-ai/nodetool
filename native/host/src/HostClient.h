@@ -2,6 +2,7 @@
 
 #include "HostCallResult.h"
 #include "nodetool/graph_runner.h"
+#include "nodetool/host.h"
 #include "nodetool/sqlite_schema_guard.h"
 
 #include <QFileSystemWatcher>
@@ -71,6 +72,10 @@ public:
   // HostCallResult owned by this HostClient.
   Q_INVOKABLE HostCallResult* call(const QString& service, const QVariantMap& params = {});
   Q_INVOKABLE HostCallResult* callJson(const QString& service, const QString& requestJson);
+
+  // Strongly-typed C++20 Host facade whose async callbacks marshal onto
+  // HostClient's Qt UI thread and emit collectionChanged() on mutations.
+  nodetool::host::Host host(std::optional<std::string> projectId = std::nullopt);
 
   // C++ async call returning a request token accepted by cancelCall().
   // `onUiThread` is always invoked on HostClient's owning thread.
