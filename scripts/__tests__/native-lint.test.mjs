@@ -3,12 +3,16 @@
  * which translation units cover the changed files, and which findings fail
  * the run.
  */
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
   classify,
   headerFilter,
   isLintable,
+  lint,
   parseDiagnostics,
   parseDiff,
   parseNinjaDeps,
@@ -126,5 +130,51 @@ describe("isLintable", () => {
     expect(isLintable("native/timeline/build-sanitize/moc_a.cpp")).toBe(false);
     expect(isLintable("native/timeline/qml/A.qml")).toBe(false);
     expect(isLintable("packages/x/a.cpp")).toBe(false);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("lint", () => {
+  it("analyzes a source with the selected unit's command only", async () => {
+    const root = mkdtempSync(join(tmpdir(), "nt-native-lint-test-"));
+    const path = process.env.PATH;
+    try {
+      // As clang-tidy does, runs once per database entry of the file. Only the
+      // "built" target has its moc file.
+      const tool = join(root, "clang-tidy");
+      writeFileSync(
+        tool,
+        `#!${process.execPath}
+const { readFileSync } = require("node:fs");
+const args = process.argv.slice(2);
+const database = JSON.parse(readFileSync(args[args.indexOf("-p") + 1] + "/compile_commands.json", "utf8"));
+for (const entry of database.filter((e) => e.file === args.at(-1))) {
+  console.log(entry.command === "built"
+    ? entry.file + ":1:1: warning: leak [bugprone-x]"
+    : entry.file + ":2:1: error: 'x.moc' file not found [clang-diagnostic-error]");
+}
+`
+      );
+      chmodSync(tool, 0o755);
+      process.env.PATH = `${root}${delimiter}${path}`;
+      const file = join(root, "x.cpp");
+      writeFileSync(
+        join(root, "compile_commands.json"),
+        JSON.stringify(["unbuilt", "built"].map((command) => ({ directory: root, file, command })))
+      );
+      const result = await lint({
+        root,
+        buildDir: root,
+        changed: new Map([["x.cpp", [[1, 9]]]]),
+        clazy: null,
+        jobs: 1,
+        prepareUnits: false,
+        log: () => {}
+      });
+      expect(result.errors).toEqual([]);
+      expect(result.blocking.map((d) => d.check)).toEqual(["bugprone-x"]);
+    } finally {
+      process.env.PATH = path;
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
