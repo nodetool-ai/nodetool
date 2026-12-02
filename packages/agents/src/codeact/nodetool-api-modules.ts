@@ -7,10 +7,9 @@
  * scripts that never reference `nodetool` or `tools` mount zero virtual
  * modules, inject zero imports, and skip toolbelt assembly completely.
  *
- * Dynamic property access (`nodetool[k]`, `nodetool.workflows[k]`, `tools[k]`)
- * and reflection (`Object.keys(nodetool)`, `Reflect.*`, `for..in`, spread,
- * bare references) are rejected statically before QuickJS starts, and guarded
- * again by runtime Proxy traps on every mounted namespace object.
+ * Dynamic property access (`nodetool[k]`), reflection (`Object.keys(nodetool)`)
+ * and bare references mount every member, because analysis cannot name the one
+ * they reach.
  */
 import {
   analyzeNodetoolSurfaceFromCode,
@@ -196,12 +195,6 @@ const __nearest = (prop, names) => {
   return best;
 };
 
-const __noReflect = (path) => () => {
-  throw new Error(
-    "Reflection on " + path + " is not allowed. Call methods statically or use nodetool.capabilities()."
-  );
-};
-
 export const __guard = (path, obj, knownNames) => {
   const wrapped = Object.create(null);
   const rawKeys = Object.keys(obj);
@@ -240,10 +233,7 @@ export const __guard = (path, obj, knownNames) => {
             : ' nodetool.searchTools("' + prop + '") finds the tool ' +
               "behind a name if it is one.")
       );
-    },
-    ownKeys: __noReflect(path),
-    has: __noReflect(path),
-    getOwnPropertyDescriptor: __noReflect(path)
+    }
   });
 };
 `;
@@ -256,11 +246,6 @@ export { __dslAnnotateNodeLines };
 `;
 
 const TOOLS_MODULE_SOURCE = `
-const __noReflect = () => {
-  throw new Error(
-    'Reflection on tools is not allowed. Import capabilities statically from "@nodetool-ai/sandbox-nodetool/<module>".'
-  );
-};
 export const tools = new Proxy({}, {
   get(target, prop) {
     if (typeof prop !== "string" || prop === "then") return undefined;
@@ -279,10 +264,7 @@ export const tools = new Proxy({}, {
             "import it from."
       );
     };
-  },
-  ownKeys: __noReflect,
-  has: __noReflect,
-  getOwnPropertyDescriptor: __noReflect
+  }
 });
 `;
 
@@ -356,9 +338,11 @@ export function prepareNodetoolModules(code: string): PreparedNodetoolModules {
 
   if (analysis.usesNodetool) {
     facades.set(RUNTIME_SPECIFIER, RUNTIME_MODULE_SOURCE);
-    const knownMembers = analysis.nodetoolMembers.filter(
-      (member) => NODETOOL_API_MEMBER_SOURCES[member] !== undefined
-    );
+    const knownMembers = analysis.usesWholeNodetool
+      ? NODETOOL_API_MEMBER_NAMES
+      : analysis.nodetoolMembers.filter(
+          (member) => NODETOOL_API_MEMBER_SOURCES[member] !== undefined
+        );
     if (knownMembers.includes("workflows")) {
       facades.set(GRAPH_DSL_SPECIFIER, GRAPH_DSL_MODULE_SOURCE);
     }
@@ -387,6 +371,7 @@ export function prepareNodetoolModules(code: string): PreparedNodetoolModules {
   const needsToolbelt =
     analysis.usesToolNames ||
     analysis.usesTools ||
+    analysis.usesWholeNodetool ||
     analysis.nodetoolMembers.some((member) => !BELTLESS_MEMBERS.has(member));
 
   return {

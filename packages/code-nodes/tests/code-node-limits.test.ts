@@ -14,6 +14,7 @@ vi.mock("@nodetool-ai/agents/js-sandbox", () => ({
     needsToolbelt: false,
     analysis: {
       usesNodetool: false,
+      usesWholeNodetool: false,
       nodetoolMembers: [],
       usesTools: false,
       toolsMembers: [],

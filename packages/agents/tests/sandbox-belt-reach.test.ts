@@ -309,15 +309,12 @@ describe("the retired tools.<name> global", () => {
     expect(result.result).toBe("list_workflows");
   }, 60_000);
 
-  it("is not a thenable and rejects reflection on tools", async () => {
+  it("is not a thenable, so awaiting it cannot call the thrower", async () => {
     const result = await run(
-      `return { then: typeof tools.then };`,
+      `return { keys: Object.keys(tools), then: typeof tools.then };`,
       ["list_workflows", "run_workflow"]
     );
-    expect(result.result).toEqual({ then: "undefined" });
-    await expect(
-      run(`return { keys: Object.keys(tools) };`, ["list_workflows"])
-    ).rejects.toThrow(/Reflection or bare references to tools/i);
+    expect(result.result).toEqual({ keys: [], then: "undefined" });
   }, 60_000);
 });
 
@@ -423,19 +420,17 @@ describe("the nodetool object model's own errors", () => {
     expect(result.result).not.toContain("not a function");
   }, 60_000);
 
-  it("leaves what is really there and awaiting a namespace alone, while rejecting reflection", async () => {
+  it("leaves what is really there, awaiting, and logging a namespace alone", async () => {
     const result = await run(
       `const ns = await nodetool.scripts;
-       return typeof ns.list + "," + typeof ns.voice;`,
+       return typeof ns.list + "," + typeof ns.voice + "," +
+         Object.keys(nodetool.models).sort().join("/") + "," +
+         JSON.stringify(nodetool.scripts);`,
       ["list_scripts"]
     );
     expect(result.error).toBeUndefined();
-    expect(result.result).toBe("function,function");
-    await expect(
-      run(`return Object.keys(nodetool.models);`, ["list_models"])
-    ).rejects.toThrow(/Reflection on nodetool\.models/i);
-    await expect(
-      run(`return JSON.stringify(nodetool.scripts);`, ["list_scripts"])
-    ).rejects.toThrow(/Reflection on nodetool\.scripts/i);
+    expect(result.result).toBe(
+      "function,function,find/forProvider/generate/list/pick/providers,{}"
+    );
   }, 60_000);
 });

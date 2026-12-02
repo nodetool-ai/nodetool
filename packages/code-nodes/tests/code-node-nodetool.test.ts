@@ -143,11 +143,12 @@ describe("CodeNode — nodetool object model", () => {
       } catch (e) {
         error = e.message;
       }
-      return { caps, error };
+      return { caps, hasTools: typeof tools === "object", error };
       `,
       fakeContext
     );
     expect(r["caps"]).toEqual({});
+    expect(r["hasTools"]).toBe(true);
     expect(String(r["error"])).toContain("list_workflows");
   });
 
@@ -166,48 +167,52 @@ describe("CodeNode — nodetool object model", () => {
     expect(String(r["error"])).toContain("list_assets");
   });
 
-  it("rejects dynamic access on nodetool and tools statically", async () => {
-    await expect(
-      runNode('const ns = "workflows"; return await nodetool[ns].list();', fakeContext)
-    ).rejects.toThrow(/Dynamic access on nodetool/i);
-
-    await expect(
-      runNode('const m = "list"; return await nodetool.workflows[m]();', fakeContext)
-    ).rejects.toThrow(/Dynamic access on nodetool\.workflows/i);
-
-    await expect(
-      runNode('const k = "list_workflows"; return await tools[k]();', fakeContext)
-    ).rejects.toThrow(/Dynamic access on tools/i);
+  it("supports dynamic access on nodetool and its namespaces", async () => {
+    const listTool = new FakeListWorkflowsTool();
+    setCodeNodeTools([listTool]);
+    await runNode(
+      'const ns = "workflows"; const m = "list"; return await nodetool[ns][m]();',
+      fakeContext
+    );
+    await runNode(
+      'const m = "list"; return await nodetool.workflows[m]();',
+      fakeContext
+    );
+    expect(listTool.calls).toHaveLength(2);
   });
 
-  it("rejects reflection on nodetool, namespaces, and tools statically and at runtime", async () => {
-    await expect(
-      runNode("return { keys: Object.keys(nodetool) };", fakeContext)
-    ).rejects.toThrow(/Reflection or bare references to nodetool/i);
+  it("supports reflection and bare references, with every member mounted", async () => {
+    const r = await runNode(
+      `const { models } = nodetool;
+       return {
+         all: Object.keys(nodetool).includes("workflows"),
+         has: "list" in nodetool.workflows,
+         copy: typeof { ...nodetool.workflows }.list,
+         models: Object.keys(models).length > 0,
+         tools: typeof tools,
+         toolKeys: Object.keys(tools)
+       };`,
+      fakeContext
+    );
+    expect(r).toEqual({
+      all: true,
+      has: true,
+      copy: "function",
+      models: true,
+      tools: "object",
+      toolKeys: []
+    });
+  });
 
-    await expect(
-      runNode("return { keys: Object.keys(nodetool.workflows) };", fakeContext)
-    ).rejects.toThrow(/Reflection on nodetool\.workflows/i);
-
-    await expect(
-      runNode("return { copy: { ...nodetool.workflows } };", fakeContext)
-    ).rejects.toThrow(/Reflection on nodetool\.workflows/i);
-
-    await expect(
-      runNode('return { has: "list" in nodetool.workflows };', fakeContext)
-    ).rejects.toThrow(/Reflection on nodetool\.workflows/i);
-
-    await expect(
-      runNode("return { t: typeof tools };", fakeContext)
-    ).rejects.toThrow(/Reflection or bare references to tools/i);
-
-    // Even when aliased to a local variable, runtime Proxy traps block reflection.
-    await expect(
-      runNode(
-        "const wf = nodetool.workflows; return { keys: Object.keys(wf) };",
-        fakeContext
-      )
-    ).rejects.toThrow(/Reflection on nodetool\.workflows is not allowed/i);
+  it("names the replacement import for a dynamic tools access", async () => {
+    setCodeNodeTools([new FakeListWorkflowsTool()]);
+    const r = await runNode(
+      `const k = "list_workflows";
+       try { await tools[k](); } catch (e) { return { message: String(e.message) }; }
+       return { message: "no throw" };`,
+      fakeContext
+    );
+    expect(r["message"]).toContain("is gone. Import it instead");
   });
 
   it("allows locally shadowed nodetool and tools variables without restriction", async () => {
