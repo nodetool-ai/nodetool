@@ -1,8 +1,8 @@
 #pragma once
 
+#include "RasterItem.h"
 #include <QColor>
 #include <QMatrix4x4>
-#include <QQuickPaintedItem>
 #include <QString>
 #include <QUrl>
 #include <QVector3D>
@@ -12,7 +12,7 @@ namespace nodetool::node_editor {
 
 // Interactive software-rasterized 3D viewer for GLB, glTF and OBJ outputs.
 // UI thread only. Owned by the QML scene.
-class Model3DView : public QQuickPaintedItem {
+class Model3DView : public RasterItem {
   Q_OBJECT
   Q_PROPERTY(QUrl source READ source WRITE setSource NOTIFY sourceChanged)
   Q_PROPERTY(QString status READ status NOTIFY modelChanged)
@@ -67,13 +67,14 @@ public:
   Q_INVOKABLE void orbit(qreal deltaX, qreal deltaY);
   Q_INVOKABLE void zoomBy(qreal delta);
 
-  void paint(QPainter *painter) override;
-
 signals:
   void sourceChanged();
   void modelChanged();
   void cameraChanged();
   void styleChanged();
+
+protected:
+  QImage rasterize(qreal devicePixelRatio) override;
 
 private:
   struct Triangle {

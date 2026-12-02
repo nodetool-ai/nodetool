@@ -1,13 +1,12 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
 
 ColumnLayout {
     id: root
-    required property var modelData
-    readonly property var timeline: modelData.timeline || ({})
-    readonly property var tracks: timeline.tracks || []
-    readonly property real durationMs: Math.max(1, timeline.durationMs || 0)
+    required property outputTimeline timeline
+    readonly property real durationMs: Math.max(1, timeline.durationMs)
     spacing: Ui.Metrics.xs
 
     function trackColor(kind) {
@@ -53,10 +52,10 @@ ColumnLayout {
             spacing: Ui.Metrics.xs
 
             Repeater {
-                model: root.tracks
+                model: root.timeline.tracks
                 RowLayout {
                     id: trackRow
-                    required property var modelData
+                    required property outputTimelineTrack modelData
                     Layout.fillWidth: true
                     spacing: Ui.Metrics.sm
                     Ui.Text {
@@ -76,11 +75,12 @@ ColumnLayout {
                         border.color: Ui.Theme.borderSubtle
                         clip: true
                         Repeater {
-                            model: trackRow.modelData.clips || []
+                            model: trackRow.modelData.clips
                             Rectangle {
-                                required property var modelData
-                                x: Math.max(0, (modelData.startMs || 0) / root.durationMs * lane.width)
-                                width: Math.max(Ui.Metrics.xs, (modelData.durationMs || 0) / root.durationMs * lane.width)
+                                id: clip
+                                required property outputTimelineClip modelData
+                                x: Math.max(0, clip.modelData.startMs / root.durationMs * lane.width)
+                                width: Math.max(Ui.Metrics.xs, clip.modelData.durationMs / root.durationMs * lane.width)
                                 y: Ui.Metrics.border
                                 height: Math.max(0, lane.height - Ui.Metrics.border * 2)
                                 radius: Ui.Metrics.radiusControl / 2
@@ -96,7 +96,7 @@ ColumnLayout {
             Ui.Text {
                 objectName: "output-timeline-summary"
                 Layout.fillWidth: true
-                visible: root.tracks.length === 0
+                visible: root.timeline.tracks.length === 0
                 horizontalAlignment: Text.AlignHCenter
                 text: root.timeline.summary || "Timeline reference"
                 role: Ui.Typography.SansCaption
