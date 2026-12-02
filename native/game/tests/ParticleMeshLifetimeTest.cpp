@@ -184,6 +184,7 @@ int main(int argc, char **argv) {
 #if QT_CONFIG(vulkan)
     {
       QVulkanInstance instance;
+      instance.setApiVersion(QVersionNumber(1, 1));
       instance.setExtensions(
           QRhiVulkanInitParams::preferredInstanceExtensions());
       require(instance.create(), "Lifetime Vulkan instance");

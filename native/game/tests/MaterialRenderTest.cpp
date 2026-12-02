@@ -313,6 +313,7 @@ int main(int argc, char **argv) {
     QVulkanInstance vulkan;
     if (qgetenv("QSG_RHI_BACKEND") == "vulkan") {
       QQuickWindow::setGraphicsApi(QSGRendererInterface::Vulkan);
+      vulkan.setApiVersion(QVersionNumber(1, 1));
       check(vulkan.create(), "Material test Vulkan instance unavailable");
       vulkanInstance = &vulkan;
     }

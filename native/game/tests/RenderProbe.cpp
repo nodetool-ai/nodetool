@@ -255,6 +255,7 @@ int main(int argc, char **argv) {
     QVulkanInstance vulkan;
     if (useVulkan) {
       QQuickWindow::setGraphicsApi(QSGRendererInterface::Vulkan);
+      vulkan.setApiVersion(QVersionNumber(1, 1));
       if (!vulkan.create()) {
         throw Error("render", "Probe Vulkan instance creation failed");
       }

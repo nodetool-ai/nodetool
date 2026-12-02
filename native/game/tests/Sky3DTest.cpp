@@ -204,6 +204,7 @@ SkyTestRhi createSkyTestRhi(const std::string &backendOverride,
   const auto tryVulkan = [&]() -> bool {
 #if QT_CONFIG(vulkan)
     auto instance = std::make_unique<QVulkanInstance>();
+    instance->setApiVersion(QVersionNumber(1, 1));
     instance->setExtensions(
         QRhiVulkanInitParams::preferredInstanceExtensions());
     if (debugLayer) {

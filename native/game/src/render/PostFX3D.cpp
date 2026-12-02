@@ -108,6 +108,7 @@ struct Target {
     if (!target->create()) { throw Error("render", "Native postFX render target unavailable"); }
   }
 };
+enum class SamplerMode { AllLinear, FirstNearest, SmaaWeights };
 struct Pass {
   Target output;
   std::unique_ptr<QRhiBuffer> uniform;
@@ -115,6 +116,7 @@ struct Pass {
   std::unique_ptr<QRhiGraphicsPipeline> pipeline;
   std::vector<QRhiTexture *> inputs;
   std::vector<quint64> inputIds;
+  SamplerMode samplerMode = SamplerMode::AllLinear;
   QString vertex, fragment;
   void create(QRhi *rhi, QSize size, QRhiTexture::Format format, const QString &vert, const QString &frag) {
     output.create(rhi, size, format); vertex = vert; fragment = frag;
@@ -123,16 +125,23 @@ struct Pass {
   }
   QRhiTexture *run(QRhi *rhi, QRhiCommandBuffer *cb, QRhiBuffer *vertices,
                    std::span<QRhiTexture *const> textures, QRhiSampler *linear,
-                   QRhiSampler *nearest, const Uniforms &data, bool smaaWeights = false) {
-    bool changed = inputs.size() != textures.size();
+                   QRhiSampler *nearest, const Uniforms &data,
+                   SamplerMode mode = SamplerMode::AllLinear) {
+    bool changed = inputs.size() != textures.size() || samplerMode != mode;
     if (!changed) { for (std::size_t i = 0; i < textures.size(); ++i) { changed = changed || inputIds[i] != textures[i]->globalResourceId(); } }
     if (changed) {
       inputs.assign(textures.begin(), textures.end());
       inputIds.clear(); for (auto *texture : textures) { inputIds.push_back(texture->globalResourceId()); }
+      samplerMode = mode;
       if (!bindings) { bindings.reset(rhi->newShaderResourceBindings()); }
       std::vector<QRhiShaderResourceBinding> values;
       values.push_back(QRhiShaderResourceBinding::uniformBuffer(0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage, uniform.get()));
-      for (std::size_t i = 0; i < textures.size(); ++i) { values.push_back(QRhiShaderResourceBinding::sampledTexture(int(i + 1), QRhiShaderResourceBinding::FragmentStage, textures[i], smaaWeights && i == 2 ? nearest : linear)); }
+      for (std::size_t i = 0; i < textures.size(); ++i) {
+        const bool useNearest =
+            (mode == SamplerMode::FirstNearest && i == 0) ||
+            (mode == SamplerMode::SmaaWeights && i == 2);
+        values.push_back(QRhiShaderResourceBinding::sampledTexture(int(i + 1), QRhiShaderResourceBinding::FragmentStage, textures[i], useNearest ? nearest : linear));
+      }
       bindings->setBindings(values.cbegin(), values.cend());
       if (!bindings->create()) { throw Error("render", "Native postFX bindings unavailable"); }
     }
@@ -237,12 +246,14 @@ QRhiTexture *PostFX3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiTexture
   Uniforms data; const auto correction = rhi->clipSpaceCorrMatrix(); std::memcpy(data.clip.data(), correction.constData(), 64);
   data.metrics[2] = rhi->isYUpInFramebuffer() ? 1.f : 0.f;
   data.p1[1] = static_cast<float>(post.exposure);
-  const auto run = [&](Pass &pass, int operation, std::span<QRhiTexture *const> inputs, bool special = false) {
+  const auto run = [&](Pass &pass, int operation, std::span<QRhiTexture *const> inputs,
+                       SamplerMode mode = SamplerMode::AllLinear) {
     const auto targetSize = pass.output.texture->pixelSize(); data.metrics[0] = 1.f / targetSize.width(); data.metrics[1] = 1.f / targetSize.height(); data.p0[0] = float(operation);
-    ++n.completedPasses; return pass.run(rhi, cb, n.vertices.get(), inputs, n.linear.get(), n.nearest.get(), data, special);
+    ++n.completedPasses; return pass.run(rhi, cb, n.vertices.get(), inputs, n.linear.get(), n.nearest.get(), data, mode);
   };
-  const auto regular = [&](Pass &pass, int operation, std::initializer_list<QRhiTexture *> inputs) {
-    std::array<QRhiTexture *, 2> bound{}; std::fill(bound.begin(), bound.end(), *inputs.begin()); std::copy(inputs.begin(), inputs.end(), bound.begin()); return run(pass, operation, bound);
+  const auto regular = [&](Pass &pass, int operation, std::initializer_list<QRhiTexture *> inputs,
+                           SamplerMode mode = SamplerMode::AllLinear) {
+    std::array<QRhiTexture *, 2> bound{}; std::fill(bound.begin(), bound.end(), *inputs.begin()); std::copy(inputs.begin(), inputs.end(), bound.begin()); return run(pass, operation, bound, mode);
   };
   auto *color = hdrInput;
   if (post.bloom.has_value()) {
@@ -280,16 +291,19 @@ QRhiTexture *PostFX3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiTexture
     const auto bloomSize = lower->pixelSize();
     data.p0[2] = 1.0f / static_cast<float>(bloomSize.width());
     data.p0[3] = 1.0f / static_cast<float>(bloomSize.height());
-    color = regular(n.add, 3, {hdrInput, lower});
+    // Use nearest sampling on the 1:1 full-resolution HDR input so IEEE-754
+    // bilinear filtering (0.0 * NaN == NaN on llvmpipe) cannot bleed into
+    // adjacent pixels before sanitizeHdr runs.
+    color = regular(n.add, 3, {hdrInput, lower}, SamplerMode::FirstNearest);
   }
-  color = regular(n.tone, 4, {color});
+  color = regular(n.tone, 4, {color}, SamplerMode::FirstNearest);
   if (post.vignette.has_value()) {
     const auto &v = *post.vignette;
     data.p2 = {static_cast<float>(v.intensity), static_cast<float>(v.radius), static_cast<float>(v.softness), 0.f};
-    color = regular(n.vignette, 5, {color});
+    color = regular(n.vignette, 5, {color}, SamplerMode::FirstNearest);
   }
   std::array<QRhiTexture *, 1> edgeInputs{color}; auto *edges = run(n.edges, 0, edgeInputs);
-  std::array<QRhiTexture *, 3> weightInputs{edges, n.lookups[0].get(), n.lookups[1].get()}; auto *weights = run(n.weights, 0, weightInputs, true);
+  std::array<QRhiTexture *, 3> weightInputs{edges, n.lookups[0].get(), n.lookups[1].get()}; auto *weights = run(n.weights, 0, weightInputs, SamplerMode::SmaaWeights);
   std::array<QRhiTexture *, 2> blendInputs{weights, color}; auto *output = run(n.blend, 0, blendInputs);
   n.report = PostFXReport3D{
       .toneMapping = post.toneMapping,

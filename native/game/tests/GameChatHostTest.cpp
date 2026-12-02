@@ -4,11 +4,16 @@
 
 #include <QByteArray>
 #include <QDir>
+#include <QGuiApplication>
 #include <QImage>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#if QT_CONFIG(vulkan)
+#include <QVulkanInstance>
+#endif
 #include <QtTest/QtTest>
 
 using namespace nodetool::game;
@@ -483,7 +488,11 @@ private slots:
 
     QQmlEngine engine;
     OffscreenRenderHost renderHost;
+#if QT_CONFIG(vulkan)
+    QVERIFY(renderHost.initialize(QSize(960, 600), vulkan_));
+#else
     QVERIFY(renderHost.initialize(QSize(960, 600)));
+#endif
     auto content = loadGameEditorContent(engine, *renderHost.window(), controller);
     QVERIFY(content != nullptr);
     QVERIFY(controller.shellRoot() != nullptr);
@@ -550,7 +559,37 @@ private slots:
     QVERIFY(winShot.value(QStringLiteral("ok")).toBool());
     QCOMPARE(winShot.value(QStringLiteral("width")).toInt(), 640);
   }
+
+#if QT_CONFIG(vulkan)
+public:
+  QVulkanInstance *vulkan_ = nullptr;
+#endif
 };
 
-QTEST_MAIN(GameChatHostTest)
+int main(int argc, char **argv) {
+  QGuiApplication app(argc, argv);
+  const bool useVulkan = qgetenv("QSG_RHI_BACKEND") == "vulkan";
+#if QT_CONFIG(vulkan)
+  QVulkanInstance vulkan;
+  if (useVulkan) {
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Vulkan);
+    vulkan.setApiVersion(QVersionNumber(1, 1));
+    if (!vulkan.create()) {
+      return 1;
+    }
+  }
+#else
+  if (useVulkan) {
+    qCritical("Vulkan was requested, but this Qt build has no Vulkan support");
+    return 1;
+  }
+#endif
+  GameChatHostTest test;
+#if QT_CONFIG(vulkan)
+  if (useVulkan) {
+    test.vulkan_ = &vulkan;
+  }
+#endif
+  return QTest::qExec(&test, argc, argv);
+}
 #include "GameChatHostTest.moc"

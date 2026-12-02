@@ -367,6 +367,10 @@ void Sky3D::prepareTyped(QRhi *rhi, QRhiCommandBuffer *commands,
   if (!s.atlas.texture) {
     std::array<FilterVertex, LodCount * 36> vertices{};
     std::size_t vertex = 0;
+    // Flip filter-quad clip Y when NDC points up while framebuffer rows start
+    // at the top (Metal, D3D) so PMREM faces match OpenGL/Vulkan texture rows.
+    const double yFlip =
+        rhi->isYUpInNDC() != rhi->isYUpInFramebuffer() ? -1.0 : 1.0;
     for (int lod = 0; lod < LodCount; ++lod) {
       const int size = 1 << std::max(MaxMip - lod, 4);
       const double texel = 1. / (size - 2);
@@ -389,8 +393,8 @@ void Sky3D::prepareTyped(QRhi *rhi, QRhiCommandBuffer *commands,
              {x, y + 1}}};
         for (std::size_t i = 0; i < 6; ++i) {
           vertices[vertex++] = {static_cast<float>(points[i][0]),
-                                static_cast<float>(points[i][1]), uv[i][0],
-                                uv[i][1], static_cast<float>(face)};
+                                static_cast<float>(points[i][1] * yFlip),
+                                uv[i][0], uv[i][1], static_cast<float>(face)};
         }
       }
     }

@@ -54,6 +54,7 @@ template <typename Fn> int runOnGpuBackends(QRhi::Flags flags, Fn &&run) {
   const auto tryVulkan = [&]() {
 #if QT_CONFIG(vulkan)
     auto vkInstance = std::make_unique<QVulkanInstance>();
+    vkInstance->setApiVersion(QVersionNumber(1, 1));
     vkInstance->setExtensions(QRhiVulkanInitParams::preferredInstanceExtensions());
     if (enableDebugLayer) {
       vkInstance->setLayers({QByteArrayLiteral("VK_LAYER_KHRONOS_validation")});
