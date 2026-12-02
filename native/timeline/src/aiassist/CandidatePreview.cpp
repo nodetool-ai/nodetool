@@ -1,4 +1,5 @@
 #include "aiassist/CandidatePreview.h"
+#include "model/DocumentFields.h"
 #include "server/ServerSource.h"
 #include "assets/librarypreview/PreviewDuration.h"
 #include "model/TimelineJson.h"
@@ -13,7 +14,7 @@ namespace {
 // The media of a review clip that plays a file on this machine in place.
 nt::Clip localMedia(const QString& path, const QJsonObject& raw) {
     nt::Clip media;
-    media.raw = raw;
+    media.node = nt::doc::clipNode(raw);
     const auto type = raw.value("mediaType").toString();
     media.mediaType = type == "image" ? nt::MediaType::Image
         : type == "audio" ? nt::MediaType::Audio : nt::MediaType::Video;

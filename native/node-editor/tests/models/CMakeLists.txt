@@ -28,7 +28,7 @@ if(TARGET node_editor_qml)
   ../../src/media/AudioWaveform.cpp ../../src/media/AudioWaveform.h
   ../../src/media/VideoFrameView.cpp ../../src/media/VideoFrameView.h
   ../../src/media/Model3DView.cpp ../../src/media/Model3DView.h
-  ../../src/media/ChartView.cpp ../../src/media/ChartView.h
+  ../../src/media/ChartView.cpp ../../src/media/ChartView.h ../../src/media/RasterItem.h
   ../../src/media/PcmStream.cpp ../../src/media/PcmStream.h ../../src/media/AudioVisualAnalysis.h
   ../../src/media/LiveAudioVisualizer.cpp ../../src/media/LiveAudioVisualizer.h
   ../../src/media/MediaGalleryModel.cpp ../../src/media/MediaGalleryModel.h)

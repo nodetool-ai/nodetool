@@ -6,9 +6,8 @@ import NodeTool.NodeEditor.Media 1.0
 
 ColumnLayout {
     id: root
-    required property var modelData
-    property var resolver: null
-    readonly property var info: modelData.model3d || ({})
+    required property outputModel3D info
+    property QtObject resolver: null
     property string requestKey: "model3d-" + String(root)
     property bool ready: false
     property bool loading: false
@@ -31,14 +30,12 @@ ColumnLayout {
 
     function load() {
         reset()
-        if (!info || !resolver) { return }
-        const locator = info.locator || ({})
-        if (!locator.uri && !locator.asset_id && !locator.data) { return }
+        if (!resolver || !info.locator.resolvable) { return }
         loading = true
-        resolver.resolve(requestKey, locator)
+        resolver.resolve(requestKey, info.locator)
     }
 
-    onModelDataChanged: if (ready) load()
+    onInfoChanged: if (ready) load()
     Component.onCompleted: { ready = true; load() }
     Component.onDestruction: reset()
 
@@ -198,12 +195,17 @@ ColumnLayout {
         role: Ui.Typography.SansCaption
         tone: Ui.Text.Secondary
         wrapMode: Text.Wrap
-        text: [
-            viewport.format || (root.info.format ? String(root.info.format).toUpperCase() : ""),
-            viewport.status === "ready" ? (viewport.triangleCount + " triangles · " + viewport.vertexCount + " vertices") : "",
-            viewport.status === "ready" ? "Drag to orbit, scroll to zoom" : "",
-            root.saveStatus
-        ].filter(Boolean).join(" · ")
+        text: {
+            const parts = []
+            const format = viewport.format || root.info.format.toUpperCase()
+            if (format) { parts.push(format) }
+            if (viewport.status === "ready") {
+                parts.push(viewport.triangleCount + " triangles · " + viewport.vertexCount + " vertices")
+                parts.push("Drag to orbit, scroll to zoom")
+            }
+            if (root.saveStatus) { parts.push(root.saveStatus) }
+            return parts.join(" · ")
+        }
     }
 
     FileDialog {

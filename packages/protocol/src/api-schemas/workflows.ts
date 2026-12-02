@@ -103,7 +103,7 @@ export const graphNodeUiProperties = z
     bypassed: z.boolean().nullable().optional(),
     exposed_inputs: z.array(z.string()).nullable().optional(),
     exposed_inputs_hidden: z.array(z.string()).nullable().optional(),
-    exposed_inputs_labeled: z.boolean().nullable().optional(),
+    exposed_inputs_labeled: z.array(z.string()).nullable().optional(),
     media_fit_ratio: z.number().nullable().optional()
   })
   .passthrough();

@@ -47,6 +47,8 @@ export const MEDIA_ONLY_EXEMPTIONS: Record<string, string> = {
   wangp: "Wan2GP video and image generation over MCP; generateMessage(s) always throws.",
   stable_diffusion_cpp:
     "Local image generation through a spawned sd-server; generateMessage(s) always throws.",
+  acestep:
+    "Music mode generation through a spawned or remote ace-server; generateMessage(s) always throws.",
   higgsfield:
     "Image/video generation provider; generateMessage(s) always throws.",
   useapi:
@@ -58,7 +60,8 @@ export const MEDIA_ONLY_EXEMPTIONS: Record<string, string> = {
   rodin: "3D asset generation provider; generateMessage(s) always throws.",
   cohere: "Embeddings/rerank provider; generateMessage(s) always throws.",
   voyage: "Embeddings provider; generateMessage(s) always throws.",
-  jina: "Embeddings/rerank provider; generateMessage(s) always throws."
+  jina: "Embeddings/rerank provider; generateMessage(s) always throws.",
+  assetfeed: "Embeddings provider; generateMessage(s) always throws."
 };
 
 /**

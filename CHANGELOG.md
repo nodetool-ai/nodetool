@@ -9,6 +9,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.20] - 2026-12-01
+
+NodeTool 0.8.20 adds local TypeScript workflow projects, music editing, figure posing in 3D blockouts, and a headless `npx` MCP install.
+
+### Added
+
+- Local TypeScript workflow projects: `nodetool workflows init` scaffolds one, `nodetool dsl push` saves it to the library, and tested DSL recipes ship with it.
+- Music cover, extend, inpaint and stem separation through the music providers.
+- Humanoid bone posing and keyframed figure animations in 3D blockouts, and library 3D models in a 3D clip's set.
+- Video recreate modes, starting with Dreamina.
+- `nodetool timeline preview`, `nodetool game preview` and a generations gallery server.
+- CLI commands to publish triggers and apps.
+- Agents can list games, read project contents and spend, and set storyboard stills from SVG markup or a sketch.
+- The home screen offers to connect local coding agents and sets each one up as a chat provider.
+- Live shader descriptors and generated shader catalog nodes.
+- MiniMax M3.1 Flash in the chat model picker.
+- Blender and Chrome in the Package Manager.
+
+### Changed
+
+- `npx` MCP install works headless, without the desktop app.
+- Guided-flow games are full adventures instead of a single room, and the game assistant can finish a game after the guided flow.
+- Game play controls moved into the document bar.
+- The CLI uses the Claude Code session's login when it runs inside Claude Code.
+- Document access rules apply the same way across document kinds and cloud sync.
+- Host settings and server credentials stay operator-scoped on shared servers.
+- Retired ElevenLabs default voices are replaced with their official replacements.
+
+### Fixed
+
+- The document editor tracks undo, keeps lossy blocks as source, refreshes on outside writes, and keeps timeline and script embeds in rendered output.
+- Timeline: local edits made while the next server timeline loads are saved, the project lock's read-only state survives an in-place switch, and a 3D camera gesture commits to the clip it began on.
+- The timeline player seeks once when the target moves before a seek starts.
+- Version restore is refused while the project lock is held.
+- Localhost trust rejects malformed CIDR prefixes and Host values.
+- The app-binary download fails when its archive stream errors.
+- fal audio-to-audio and KIE jobs stop when the run is cancelled.
+
 ## [0.8.19] - 2026-11-28
 
 NodeTool 0.8.19 adds 3D blockouts to the timeline, new web search backends for agents, and `.env` loading in the CLI.

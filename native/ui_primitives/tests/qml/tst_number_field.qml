@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import QtQuick.Controls
 import NodeTool.UiPrimitives as Ui
 import "../../qml/NumberFieldMath.js" as NumberMath
 
@@ -349,10 +350,19 @@ TestCase {
     }
 
     function test_right_click_idle_does_not_commit() {
+        // Keep the default context menu in this window. After a separate popup
+        // window closes, the offscreen platform gives no item focus again, and
+        // the later tests cannot focus a field.
+        const menu = boundedFloat.ContextMenu.menu
+        menu.popupType = Popup.Item
         mouseClick(boundedFloat, 40, boundedFloat.height / 2, Qt.RightButton)
+        tryVerify(() => menu.opened)
         verify(!boundedFloat.activeFocus)
         compare(floatStart.count, 0)
         compare(floatCommit.count, 0)
+        compare(floatCancel.count, 0)
+        keyClick(Qt.Key_Escape)
+        tryVerify(() => !menu.visible)
         compare(floatCancel.count, 0)
     }
 

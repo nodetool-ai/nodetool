@@ -5,9 +5,9 @@ import NodeTool.NodeEditor.Media 1.0
 
 ColumnLayout {
     id: root
-    required property var modelData
+    required property outputChart spec
+    required property string rawText
     property bool showData: false
-    readonly property var chartConfig: modelData.plotlyConfig || ({})
     spacing: Ui.Metrics.xs
 
     RowLayout {
@@ -56,19 +56,17 @@ ColumnLayout {
             objectName: "output-chart"
             anchors.fill: parent
             anchors.margins: Ui.Metrics.border
-            config: root.chartConfig
+            chart: root.spec
             backgroundColor: Ui.Theme.surfaceCanvas
             gridColor: Ui.Theme.borderSubtle
             axisColor: Ui.Theme.borderControl
             textColor: Ui.Theme.textSecondary
-            paletteColors: [
-                Ui.Theme.accentPrimary,
-                Ui.Theme.statusSuccess,
-                Ui.Theme.statusWarning,
-                Ui.Theme.statusError,
-                Ui.Theme.accentSecondary,
-                Ui.Theme.statusInfo
-            ]
+            seriesColor1: Ui.Theme.accentPrimary
+            seriesColor2: Ui.Theme.statusSuccess
+            seriesColor3: Ui.Theme.statusWarning
+            seriesColor4: Ui.Theme.statusError
+            seriesColor5: Ui.Theme.accentSecondary
+            seriesColor6: Ui.Theme.statusInfo
         }
     }
 
@@ -79,7 +77,7 @@ ColumnLayout {
         variant: Ui.TextArea.Plain
         role: Ui.Typography.MonoCode
         readOnly: true
-        value: root.modelData.text || ""
+        value: root.rawText
         wrapMode: TextEdit.WrapAnywhere
     }
 
@@ -102,19 +100,17 @@ ColumnLayout {
                 ChartView {
                     anchors.fill: parent
                     anchors.margins: Ui.Metrics.border
-                    config: full.opened ? root.chartConfig : ({})
+                    chart: root.spec
                     backgroundColor: Ui.Theme.surfaceCanvas
                     gridColor: Ui.Theme.borderSubtle
                     axisColor: Ui.Theme.borderControl
                     textColor: Ui.Theme.textSecondary
-                    paletteColors: [
-                        Ui.Theme.accentPrimary,
-                        Ui.Theme.statusSuccess,
-                        Ui.Theme.statusWarning,
-                        Ui.Theme.statusError,
-                        Ui.Theme.accentSecondary,
-                        Ui.Theme.statusInfo
-                    ]
+                    seriesColor1: Ui.Theme.accentPrimary
+                    seriesColor2: Ui.Theme.statusSuccess
+                    seriesColor3: Ui.Theme.statusWarning
+                    seriesColor4: Ui.Theme.statusError
+                    seriesColor5: Ui.Theme.accentSecondary
+                    seriesColor6: Ui.Theme.statusInfo
                 }
             }
             Ui.EditorButton {

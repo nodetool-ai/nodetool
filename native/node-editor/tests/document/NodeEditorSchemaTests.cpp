@@ -122,6 +122,7 @@ private slots:
                 {"width", 320.0},
                 {"title", "Transform"},
                 {"bypassed", false},
+                {"exposed_inputs_labeled", QJsonArray{"prompt", "seed"}},
                 {"custom_ui_flag", true}
             }},
             {"dynamic_inputs", QJsonObject{
@@ -161,6 +162,11 @@ private slots:
         QCOMPARE(ui.position->get().y, -40.0);
         QCOMPARE(ui.titleOr(), QStringLiteral("Transform"));
         QCOMPARE(ui.extras.value(QStringLiteral("custom_ui_flag")).toBool(), true);
+        // The web editor writes a list of input names, never a boolean.
+        QVERIFY(ui.exposed_inputs_labeled.has_value());
+        QVERIFY(ui.exposed_inputs_labeled->value.has_value());
+        QCOMPARE(*ui.exposed_inputs_labeled->value, (std::vector<QString>{QStringLiteral("prompt"), QStringLiteral("seed")}));
+        QVERIFY(!ui.extras.contains(QStringLiteral("exposed_inputs_labeled")));
 
         // Cold part holds dynamic maps and supports copy-on-write edits.
         QVERIFY(node.dynamic_inputs().has_value());

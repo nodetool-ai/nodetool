@@ -588,8 +588,8 @@ dialogs, `ExportVideoDialog`, and the gizmo and tracking overlays.
   that is absent, pending, or failed falls back to the original, and the client
   checks again when the asset changes. A VP9 proxy decodes in software unless
   the platform has VP9 hardware decode.
-- **D34.** Autosave is debounced 750 ms after the last command, as the sketch
-  and storyboard editors do. On `ALREADY_EXISTS` the client refetches, shows a
+- **D34.** Autosave waits for 5 s without edits and saves at least every 30 s
+  during continued edits. Manual save and closing flush pending edits. On `ALREADY_EXISTS` the client refetches, shows a
   conflict banner, and does not overwrite.
 
 ## Harness

@@ -1,3 +1,4 @@
+#include "preview/ClipFieldJson.h"
 #include "preview/compose/TestHandlers.h"
 #include "preview/layers/SceneHooks.h"
 #include "model/TimelineModel.h"
@@ -212,7 +213,7 @@ private slots:
         }
     }
     void matteExposesSourceLayer() {
-        auto raw = document().raw;
+        auto raw = document().document().toJson();  // json-boundary: test builds a JSON fixture
         auto clips = raw.value("clips").toArray();
         auto a = clips[0].toObject();
         a.insert("hidden", true);
@@ -288,7 +289,7 @@ private slots:
     }
     void matteStageUsesMatteAlpha() {
         auto timeline = document();
-        auto raw = timeline.raw;
+        auto raw = timeline.document().toJson();  // json-boundary: test builds a JSON fixture
         auto clips = raw.value("clips").toArray();
         auto a = clips[0].toObject(), b = clips[1].toObject();
         a.insert("hidden",true);
@@ -377,7 +378,7 @@ private slots:
         QVERIFY(!shifted.isNull());
         near(shifted.pixelColor(32,16),QColor(Qt::black));
         cleanup(); sources();
-        auto raw = document().raw;
+        auto raw = document().document().toJson();  // json-boundary: test builds a JSON fixture
         auto clips = raw.value("clips").toArray();
         auto a = clips[0].toObject(), b = clips[1].toObject();
         a.insert("mediaType","video"); a.insert("mediaPath",path);
@@ -487,7 +488,7 @@ private slots:
             m_hooks.push_back(nt::registerLayerDecorator([](nt::ActiveLayer& layer, const nt::Clip&, double) {
                 if (layer.clipId == "b") { layer.sourceRect = {0.25f,0.25f,0.5f,0.5f}; }
             }));
-            auto raw = timeline.raw;
+            auto raw = timeline.document().toJson();  // json-boundary: test builds a JSON fixture
             auto clips = raw.value("clips").toArray();
             auto clip = clips[1].toObject();
             clip.insert("width",128);

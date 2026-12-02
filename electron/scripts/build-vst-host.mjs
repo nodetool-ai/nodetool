@@ -8,6 +8,7 @@
 //   node scripts/build-vst-host.mjs --test    # also build and run vst_host_test
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -36,8 +37,15 @@ if (process.platform === "darwin") {
 }
 run("cmake", configure);
 
+// A bare --parallel lets make start every JUCE unity source at once, and the
+// Linux runner then runs out of memory (exit 137). Allow about 2.5 GB a job.
+const JOB_MEMORY = 2.5 * 1024 ** 3;
+const jobs =
+  process.env.CMAKE_BUILD_PARALLEL_LEVEL ??
+  String(Math.max(1, Math.min(os.availableParallelism(), Math.floor(os.totalmem() / JOB_MEMORY))));
+
 const targets = test ? ["NodeToolVstHost", "vst_host_test"] : ["NodeToolVstHost"];
-run("cmake", ["--build", BUILD_DIR, "--config", "Release", "--parallel", "--target", ...targets]);
+run("cmake", ["--build", BUILD_DIR, "--config", "Release", "--parallel", jobs, "--target", ...targets]);
 if (test) {
   run("ctest", ["--test-dir", BUILD_DIR, "-C", "Release", "--output-on-failure"]);
 }

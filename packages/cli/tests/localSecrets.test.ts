@@ -90,7 +90,8 @@ describe("local secret store", () => {
       clearAllSecretCache();
       expect(await getSecret("FAL_API_KEY", "1")).toBe("fal-secret");
     } finally { await closeDb(); }
-  });
+    // The first import of @nodetool-ai/models takes about 4 s on a CI runner.
+  }, 30_000);
 
   it("keeps a value the shared store already has and does not copy a deleted secret back", async () => {
     await seed(fixture.legacyPath, { FAL_API_KEY: "old-fal", OPENAI_API_KEY: "old-openai" });

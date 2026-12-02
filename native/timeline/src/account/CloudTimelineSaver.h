@@ -22,10 +22,13 @@
 // an edit, a change of the project settings, a clip move, an undo and a
 // redo (QUndoStack::indexChanged), besides a settled command. While the
 // kept draft is applied nothing is sent, and the applied result goes once.
+// Serialization runs on a worker. Edits arriving meanwhile retain only the
+// newest pending snapshot. Save and close drain it before writing the draft.
 //
 // The model is read-only while the document is: a viewer's window, or one
 // whose access was removed, takes no edit (TimelineModel::readOnly).
 
+#include "server/AutosaveController.h"
 #include "server/ServerTimeline.h"
 
 #include <QObject>
@@ -35,10 +38,14 @@
 #include <QThread>
 #include <QUrl>
 
+#include "model/SnapshotJsonCache.h"
+#include <QTimer>
+#include <future>
 #include <functional>
 #include <memory>
 
 class TimelineModel;
+namespace nt { struct Timeline; }
 
 namespace nodetool::account {
 class AccountSession;
@@ -65,12 +72,18 @@ struct CloudTimelineOptions {
     // Authorizes each request for the media of a draft through the account.
     server::RequestAuthorizer authorizer;
     // Tests only. Unset: the local server's draft store and QtHttpTransport.
+    // Test barrier, called only on the serialization worker.
+    std::function<void()> beforeSerialize;
+    // Idle time after the last edit before the saver captures a snapshot.
+    int saveIdleMs = 5000;
+    int saveMaxDeferMs = 30000;
     std::function<std::unique_ptr<nodetool::account::DraftStore>()> draftStore;
     std::function<std::unique_ptr<nodetool::account::HttpTransport>()> transport;
 };
 
 // Thread affinity: UI thread only. The media of a draft is resolved on one
-// worker thread, which only writes the result it shares with this object.
+// worker thread. Serialization owns an immutable snapshot and codec on a
+// separate worker. Its future hands the result back to the UI thread.
 // Ownership: owns its CloudDocument. Borrows the model, which main declares
 // first and destroys after this object.
 class CloudTimelineSaver final : public QObject {
@@ -84,7 +97,8 @@ class CloudTimelineSaver final : public QObject {
 public:
     CloudTimelineSaver(TimelineModel& model, std::shared_ptr<nodetool::account::AccountSession> session,
                        CloudTimelineOptions options, QObject* parent = nullptr);
-    // Waits for a running media resolve, then closes the document, which
+    // Drains serialization and waits for a running media resolve, then closes
+    // the document, which
     // writes its last edit to the local store.
     ~CloudTimelineSaver() override;
 
@@ -97,18 +111,20 @@ public:
     void guardClose(QWindow* window);
     // The answers to closeBlocked: write again and close, close without the
     // last edits, or keep the window open.
+    Q_INVOKABLE nt::server::SaveDocumentResult saveDocument();
     Q_INVOKABLE void retryClose();
     Q_INVOKABLE void discardAndClose();
     Q_INVOKABLE void cancelClose();
     QString error() const { return m_error; }
 
-    // The raw sequence with its document part (documentForSave) replaced by
-    // `draft`. The sequence row fields stay, except the settings the draft
-    // names.
-    static QJsonObject withDraft(const QJsonObject& rawSequence, const QJsonObject& draft);
-    // What is sent for a raw sequence: documentForSave and its fps, width
-    // and height.
-    static QJsonObject cloudDraft(const QJsonObject& rawSequence);
+    // The sequence of `root` with its document part (documentForSave)
+    // replaced by `draft`. The sequence row fields stay, except the settings
+    // the draft names.
+    static QJsonObject withDraft(const nt::schema::Root& root, const QJsonObject& draft);
+    // What is sent for a root: documentForSave and its fps, width and height.
+    static QJsonObject cloudDraft(const nt::schema::Root& root);
+    // The top-level keys of cloudDraft, for SnapshotJsonCache.
+    static bool isCloudDraftKey(QStringView key);
 
 signals:
     void errorChanged();
@@ -119,6 +135,9 @@ protected:
 
 private:
     void sendEdit();
+    void captureEdit();
+    void finishSerialization(bool wait);
+    void flushSerialization();
     void applyDraft(const QString& draft);
     void fail(const QString& error);
     void updateReadOnly();
@@ -136,6 +155,22 @@ private:
     bool m_applying = false;
     // The last draft given to the document, so one change is sent once.
     QString m_lastSent;
+    struct Serialized {
+        QString text;
+        QByteArray hash;
+        SnapshotJsonCache cache;
+    };
+    // Typed roots (D8), shared with the model and its undo history: each is
+    // an immutable snapshot that several owners keep. The future exclusively
+    // owns its codec cache until get() hands it back to the UI thread.
+    nt::schema::Root m_lastSnapshot;
+    nt::schema::Root m_pendingSnapshot;
+    SnapshotJsonCache m_saveCache;
+    std::future<Serialized> m_serialization;
+    QTimer m_saveDeadline;
+    QTimer m_saveDebounce;
+    QTimer m_serializationPoll;
+    QByteArray m_lastHash;
     QPointer<QWindow> m_window;
     bool m_closeBlocked = false;
     // Set by discardAndClose: the next close goes through.

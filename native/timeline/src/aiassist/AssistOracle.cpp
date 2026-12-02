@@ -1,5 +1,6 @@
 #include "aiassist/AgentBridge.h"
 #include "aiassist/AssistDocument.h"
+#include "app/EditRegistry.h"
 #include "transcript/TranscriptDocument.h"
 #include <QCoreApplication>
 #include <QFile>
@@ -60,12 +61,15 @@ int main(int argc, char **argv) {
   } else if (operation == "captionEdit") {
     const auto name = payload.value("name").toString();
     const auto edit = payload.value("payload").toObject();
-    result = name == "split"    ? nt::transcript::splitCue(document, edit)
-             : name == "merge"  ? nt::transcript::mergeCue(document, edit)
-             : name == "delete" ? nt::transcript::deleteCue(document, edit)
-             : name == "add"    ? nt::transcript::addCue(document, edit)
-             : name == "times"  ? nt::transcript::setCueTimes(document, edit)
-                                : nt::transcript::setCueText(document, edit);
+    // The caption edits take a typed root. Edit runs them on the JSON document.
+    const nt::app::Edit run =
+        name == "split"    ? nt::app::Edit(nt::transcript::splitCue)
+        : name == "merge"  ? nt::app::Edit(nt::transcript::mergeCue)
+        : name == "delete" ? nt::app::Edit(nt::transcript::deleteCue)
+        : name == "add"    ? nt::app::Edit(nt::transcript::addCue)
+        : name == "times"  ? nt::app::Edit(nt::transcript::setCueTimes)
+                           : nt::app::Edit(nt::transcript::setCueText);
+    result = run(document, edit);
   } else if (operation == "directorRequest") {
     result = nt::aiassist::assistantDirectorRequest(
         document, payload.value("replan").toBool(), "nodetool",

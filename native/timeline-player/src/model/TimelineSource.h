@@ -34,6 +34,8 @@ public:
     // Counts document replacements. It goes up when a different document
     // replaces the current one, not on an edit.
     virtual quint64 documentGeneration() const = 0;
+    // True while the current snapshot is a transient drag preview that has not settled.
+    virtual bool hasTransient() const { return false; }
 
 signals:
     // The snapshot or the generation can have changed.

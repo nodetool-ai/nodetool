@@ -31,6 +31,8 @@ else()
 endif()
 
 add_library(nodetool_audio_io STATIC
+    src/audio/AudioCpuMeter.h
+    src/audio/AudioCpuMeter.cpp
     src/audio/OutputLatency.h
     src/audio/OutputLatency.cpp
     src/audio/PcmRing.h

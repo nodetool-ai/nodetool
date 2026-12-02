@@ -229,10 +229,10 @@ function ModelPage({ model }: { model: ModelEntry }) {
               <div className="mx-auto max-w-2xl overflow-hidden rounded-2xl border border-slate-800/70 bg-slate-900/50 ring-1 ring-white/5">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src="/preview.webp"
+                  src="/screen_canvas.webp"
                   alt={`${model.name} in the NodeTool canvas`}
                   width={1200}
-                  height={630}
+                  height={792}
                   fetchPriority="high"
                   className="h-auto w-full object-cover"
                 />

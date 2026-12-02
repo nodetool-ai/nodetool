@@ -190,11 +190,7 @@ QRgb shadeColor(const QVector3D &baseColor, const QVector3D &normal, const QVect
 
 } // namespace
 
-Model3DView::Model3DView(QQuickItem *parent) : QQuickPaintedItem(parent) {
-  setAntialiasing(true);
-  connect(this, &QQuickItem::widthChanged, this, [this] { update(); });
-  connect(this, &QQuickItem::heightChanged, this, [this] { update(); });
-}
+Model3DView::Model3DView(QQuickItem *parent) : RasterItem(parent) {}
 
 void Model3DView::setSource(const QUrl &url) {
   if (source_ == url) { return; }
@@ -235,7 +231,7 @@ void Model3DView::clear() {
   status_ = QStringLiteral("empty");
   groundY_ = -0.5F;
   emit modelChanged();
-  update();
+  requestRaster();
 }
 
 void Model3DView::setYaw(qreal degrees) {
@@ -243,7 +239,7 @@ void Model3DView::setYaw(qreal degrees) {
   if (qFuzzyCompare(yaw_, wrapped)) { return; }
   yaw_ = wrapped;
   emit cameraChanged();
-  update();
+  requestRaster();
 }
 
 void Model3DView::setPitch(qreal degrees) {
@@ -251,7 +247,7 @@ void Model3DView::setPitch(qreal degrees) {
   if (qFuzzyCompare(pitch_, clamped)) { return; }
   pitch_ = clamped;
   emit cameraChanged();
-  update();
+  requestRaster();
 }
 
 void Model3DView::setDistance(qreal value) {
@@ -259,42 +255,42 @@ void Model3DView::setDistance(qreal value) {
   if (qFuzzyCompare(distance_, clamped)) { return; }
   distance_ = clamped;
   emit cameraChanged();
-  update();
+  requestRaster();
 }
 
 void Model3DView::setWireframe(bool enabled) {
   if (wireframe_ == enabled) { return; }
   wireframe_ = enabled;
   emit cameraChanged();
-  update();
+  requestRaster();
 }
 
 void Model3DView::setBackgroundColor(const QColor &color) {
   if (backgroundColor_ == color) { return; }
   backgroundColor_ = color;
   emit styleChanged();
-  update();
+  requestRaster();
 }
 
 void Model3DView::setGridColor(const QColor &color) {
   if (gridColor_ == color) { return; }
   gridColor_ = color;
   emit styleChanged();
-  update();
+  requestRaster();
 }
 
 void Model3DView::setMeshColor(const QColor &color) {
   if (meshColor_ == color) { return; }
   meshColor_ = color;
   emit styleChanged();
-  update();
+  requestRaster();
 }
 
 void Model3DView::setWireColor(const QColor &color) {
   if (wireColor_ == color) { return; }
   wireColor_ = color;
   emit styleChanged();
-  update();
+  requestRaster();
 }
 
 void Model3DView::resetCamera() {
@@ -302,14 +298,14 @@ void Model3DView::resetCamera() {
   pitch_ = 22.0;
   distance_ = 2.8;
   emit cameraChanged();
-  update();
+  requestRaster();
 }
 
 void Model3DView::orbit(qreal deltaX, qreal deltaY) {
   yaw_ = std::fmod(yaw_ - deltaX * 0.65, 360.0);
   pitch_ = std::clamp(pitch_ + deltaY * 0.55, -85.0, 85.0);
   emit cameraChanged();
-  update();
+  requestRaster();
 }
 
 void Model3DView::zoomBy(qreal delta) {
@@ -324,7 +320,7 @@ void Model3DView::fail(const QString &message) {
   status_ = QStringLiteral("error");
   errorMessage_ = message;
   emit modelChanged();
-  update();
+  requestRaster();
 }
 
 void Model3DView::parseBytes(const QByteArray &bytes, const QString &formatHint) {
@@ -349,7 +345,7 @@ void Model3DView::parseBytes(const QByteArray &bytes, const QString &formatHint)
       normalizeGeometry();
       status_ = QStringLiteral("ready");
       emit modelChanged();
-      update();
+      requestRaster();
       return;
     }
   }
@@ -359,7 +355,7 @@ void Model3DView::parseBytes(const QByteArray &bytes, const QString &formatHint)
     normalizeGeometry();
     status_ = QStringLiteral("ready");
     emit modelChanged();
-    update();
+    requestRaster();
     return;
   }
   if (formatHint == QLatin1String("obj") || trimmed.contains("\nv ") || trimmed.startsWith("v ") || trimmed.startsWith("#")) {
@@ -367,7 +363,7 @@ void Model3DView::parseBytes(const QByteArray &bytes, const QString &formatHint)
       normalizeGeometry();
       status_ = QStringLiteral("ready");
       emit modelChanged();
-      update();
+      requestRaster();
       return;
     }
   }
@@ -728,10 +724,11 @@ void Model3DView::normalizeGeometry() {
   groundY_ = (minV.y() - center.y()) * invScale;
 }
 
-void Model3DView::paint(QPainter *painter) {
+// The software rasterizer draws at logical size, so a drag costs the same on every display.
+QImage Model3DView::rasterize(qreal /*devicePixelRatio*/) {
   const int w = std::clamp(int(std::lround(width())), 1, MaxRenderDimension);
   const int h = std::clamp(int(std::lround(height())), 1, MaxRenderDimension);
-  if (w <= 1 || h <= 1) { return; }
+  if (w <= 1 || h <= 1) { return {}; }
 
   QImage frame(w, h, QImage::Format_ARGB32_Premultiplied);
   frame.fill(backgroundColor_);
@@ -837,8 +834,7 @@ void Model3DView::paint(QPainter *painter) {
     }
   }
 
-  painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
-  painter->drawImage(boundingRect(), frame);
+  return frame;
 }
 
 } // namespace nodetool::node_editor

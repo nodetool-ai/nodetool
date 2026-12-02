@@ -1,5 +1,6 @@
 #include "motion/beat/Beat.h"
 #include "motion/tracking/TrackBinding.h"
+#include "preview/ClipFieldJson.h"
 #include "preview/SceneEval.h"
 #include "preview/layers/SceneHooks.h"
 #include "preview/transitions/TransitionResolver.h"
@@ -180,7 +181,7 @@ scene::CompileContext compileContext(const Clip& clip, double w, double h, std::
         if (unit == "word") ctx.staggerCount = scene::countWords(s.text);
         else if (unit == "character") ctx.staggerCount = scene::countCharacters(s.text);
         else {
-            auto style = scene::parseTextStyle(clip.raw.value(u"textStyle").toObject());
+            auto style = scene::parseTextStyle(preview::textStyleJson(clip.node.get()));  // json-boundary: scene::parseTextStyle takes a QJsonObject
             if (flexWidth) {
                 style.maxWidthFrac = *flexWidth;
             }
@@ -238,8 +239,70 @@ struct AnimatedProps {
     std::optional<scene::WipeMask> mask;
     bool cameraBlur = false;
     double borderRadius = 0.0;
+    scene::AnimationSample sample;
 };
 
+// One animation link as the old JSON read saw it. A link that failed to decode stays in the list as a
+// QJsonValue (or the whole list stays in `extras`), and is read from that JSON as before.
+struct LinkFields {
+    QString target, kind, source, sourceClipId;
+    double amplitude = 0, frequencyHz = 0, seed = 0, timeOffsetMs = 0, scale = 1, offset = 0;
+    bool loop = false;
+    std::vector<std::pair<double, double>> frames;
+};
+LinkFields linkFromJson(const QJsonObject& link) {
+    LinkFields f;
+    f.target = link.value(u"target").toString();
+    f.kind = link.value(u"kind").toString();
+    f.source = link.value(u"source").toString();
+    f.sourceClipId = link.value(u"sourceClipId").toString();
+    f.amplitude = link.value(u"amplitude").toDouble();
+    f.frequencyHz = link.value(u"frequencyHz").toDouble();
+    f.seed = link.value(u"seed").toDouble();
+    f.timeOffsetMs = link.value(u"timeOffsetMs").toDouble();
+    f.scale = link.value(u"scale").toDouble(1);
+    f.offset = link.value(u"offset").toDouble();
+    f.loop = link.value(u"loop").toBool();
+    for (const auto& frame : link.value(u"amplitudeKeyframes").toArray()) {
+        const auto o = frame.toObject();
+        f.frames.emplace_back(o.value(u"timeMs").toDouble(), o.value(u"value").toDouble());
+    }
+    return f;
+}
+std::vector<LinkFields> animationLinkFields(const schema::TimelineClip& node) {
+    std::vector<LinkFields> out;
+    if (!node.animationLinks()) {
+        for (const auto& value : node.extras.value(u"animationLinks").toArray()) { out.push_back(linkFromJson(value.toObject())); }
+        return out;
+    }
+    for (const auto& item : *node.animationLinks()) {
+        if (const auto* wiggle = std::get_if<schema::TimelineClipAnimationLinksItemOption1>(&item)) {
+            LinkFields f;
+            f.target = schema::toJsonString(wiggle->target);
+            f.kind = wiggle->kind;
+            f.amplitude = wiggle->amplitude;
+            f.frequencyHz = wiggle->frequencyHz;
+            f.seed = wiggle->seed.value_or(0.0);
+            if (wiggle->amplitudeKeyframes) {
+                for (const auto& frame : *wiggle->amplitudeKeyframes) { f.frames.emplace_back(frame.timeMs, frame.value); }
+            }
+            out.push_back(std::move(f));
+        } else if (const auto* follow = std::get_if<schema::TimelineClipAnimationLinksItemOption0>(&item)) {
+            LinkFields f;
+            f.target = schema::toJsonString(follow->target);
+            f.source = schema::toJsonString(follow->source);
+            f.sourceClipId = follow->sourceClipId;
+            f.timeOffsetMs = follow->timeOffsetMs.value_or(0.0);
+            f.loop = follow->loop.value_or(false);
+            f.scale = follow->scale.value_or(1.0);
+            f.offset = follow->offset.value_or(0.0);
+            out.push_back(std::move(f));
+        } else {
+            out.push_back(linkFromJson(std::get<QJsonValue>(item).toObject()));  // json-boundary: a link that failed to decode
+        }
+    }
+    return out;
+}
 AnimatedProps resolveAnimated(const Clip& clip, const std::optional<ClipTransform>& layerTransform, double opacity,
                               const scene::Camera2D* camera, double timeMs, double w, double h,
                               const std::unordered_map<std::string, const Clip*>& sources, double opacityCoverage,
@@ -248,14 +311,15 @@ AnimatedProps resolveAnimated(const Clip& clip, const std::optional<ClipTransfor
     AnimatedProps props;
     props.transform = layerTransform;
     props.opacity = opacity;
-    props.borderRadius = clip.raw.value(u"borderRadius").toDouble();
+    props.borderRadius = clip.node.get().borderRadiusOr();
     const auto& anims = sceneOf(clip).animations;
     if (!anims->empty()) {
         const auto compiledPtr = compiledFor(anims, clip, w, h, flexWidth);
         const auto& compiled = *compiledPtr;
-        props.borderRadius = scene::animatedBorderRadius(props.borderRadius, clip.raw.value(u"animations").toArray(), compiled, t - clip.startMs);
+        props.borderRadius = scene::animatedBorderRadius(props.borderRadius, preview::animationsJson(clip.node.get()), compiled, t - clip.startMs);  // json-boundary: scene::animatedBorderRadius takes a QJsonArray
         if (!compiled.empty()) {
             const auto s = scene::sampleAnimations(compiled, t - clip.startMs, clipSourceMsAt(clip, steppedTime(clip, t)));
+            props.sample = s;
             if (!s.isIdentity()) {
                 const ClipTransform base = layerTransform.value_or(identityTransform());
                 ClipTransform x;
@@ -295,19 +359,16 @@ AnimatedProps resolveAnimated(const Clip& clip, const std::optional<ClipTransfor
         transform.rotation += offset->rotation;
         props.transform = transform;
     }
-    const auto links = clip.raw.value(u"animationLinks").toArray();
-    for (const auto& value : links) {
-        const auto link = value.toObject();
-        const QString target = link.value(u"target").toString();
+    for (const auto& link : animationLinkFields(clip.node.get())) {
+        const QString& target = link.target;
         std::optional<double> result;
-        if (link.value(u"kind").toString() == u"wiggle") {
-            double amplitude = link.value(u"amplitude").toDouble();
-            const auto frames = link.value(u"amplitudeKeyframes").toArray();
+        if (link.kind == u"wiggle") {
+            double amplitude = link.amplitude;
+            const auto& frames = link.frames;
             const double local = t - clip.startMs;
             std::optional<std::pair<double, double>> before, after;
             for (const auto& frame : frames) {
-                const auto f = frame.toObject();
-                const double t = f.value(u"timeMs").toDouble(), v = f.value(u"value").toDouble();
+                const double t = frame.first, v = frame.second;
                 if (t <= local && (!before || t > before->first)) {
                     before = {t, v};
                 }
@@ -323,9 +384,9 @@ AnimatedProps resolveAnimated(const Clip& clip, const std::optional<ClipTransfor
             } else if (after) {
                 amplitude = after->second;
             }
-            const double position = t * std::max(0.0, link.value(u"frequencyHz").toDouble()) / 1000;
+            const double position = t * std::max(0.0, link.frequencyHz) / 1000;
             const double index = std::floor(position), t = position - index, smooth = t * t * (3 - 2 * t),
-                         seed = link.value(u"seed").toDouble();
+                         seed = link.seed;
             const auto hash = [seed](double i) {
                 const double n = std::sin(seed * 127.1 + i * 311.7) * 43758.5453123;
                 return (n - std::floor(n)) * 2 - 1;
@@ -333,13 +394,13 @@ AnimatedProps resolveAnimated(const Clip& clip, const std::optional<ClipTransfor
             result = (target == u"scale" || target == u"opacity" ? 1.0 : 0.0) +
                      amplitude * (hash(index) * (1 - smooth) + hash(index + 1) * smooth);
         } else {
-            const auto it = sources.find(link.value(u"sourceClipId").toString().toStdString());
+            const auto it = sources.find(link.sourceClipId.toStdString());
             if (it == sources.end() || it->second->durationMs <= 0) {
                 continue;
             }
             const Clip& source = *it->second;
-            double at = t + link.value(u"timeOffsetMs").toDouble();
-            if (link.value(u"loop").toBool()) {
+            double at = t + link.timeOffsetMs;
+            if (link.loop) {
                 at = source.startMs + std::fmod(std::fmod(at - source.startMs, source.durationMs) + source.durationMs,
                                                 source.durationMs);
             }
@@ -348,7 +409,7 @@ AnimatedProps resolveAnimated(const Clip& clip, const std::optional<ClipTransfor
             const auto sample =
                 scene::sampleAnimations(*compiled, stepped - source.startMs, clipSourceMsAt(source, stepped));
             const auto base = source.transform.value_or(identityTransform());
-            const QString channel = link.value(u"source").toString();
+            const QString channel = link.source;
             if (channel == u"positionX") {
                 result = sample.positionX.value_or(base.position.x) + sample.offsetX;
             } else if (channel == u"positionY") {
@@ -361,7 +422,7 @@ AnimatedProps resolveAnimated(const Clip& clip, const std::optional<ClipTransfor
                 result = source.opacity * sample.opacity;
             }
             if (result) {
-                result = *result * link.value(u"scale").toDouble(1) + link.value(u"offset").toDouble();
+                result = *result * link.scale + link.offset;
             }
         }
         if (!result) {
@@ -405,19 +466,19 @@ std::unordered_map<std::string, scene::TextStyle> flexTextStylesAt(const std::ve
         for (int hops = 0; !cursor.empty() && hops < 64; hops++) {
             const auto it = byId.find(cursor);
             if (it == byId.end()) return false;
-            if (it->second->raw.value(u"layout").toObject().value(u"display").toString() == u"flex") return true;
+            if (preview::layoutIsFlex(it->second->node.get())) return true;
             cursor = sceneOf(*it->second).parentId;
         }
         return false;
     };
     for (const Clip* c : clips) {
-        const QJsonValue style = c->raw.value(u"textStyle");
-        const QJsonArray animations = c->raw.value(u"animations").toArray();
-        if (!style.isObject() || animations.isEmpty() || !inFlexTree(*c)) continue;
+        const auto& cnode = c->node.get();
+        const QJsonArray animations = preview::animationsJson(cnode);  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
+        if (!preview::fieldIsObject(cnode.textStyle(), cnode.extras, u"textStyle") || animations.isEmpty() || !inFlexTree(*c)) continue;
         const auto& s = sceneOf(*c);
         const auto compiled = compiledFor(s.animations, *c, w, h);
         const double localMs = steppedTime(*c, t) - c->startMs;
-        out.emplace(c->id, scene::animatedTextStyle(scene::parseTextStyle(style.toObject()), animations, *compiled, localMs));
+        out.emplace(c->id, scene::animatedTextStyle(scene::parseTextStyle(preview::textStyleJson(cnode)), animations, *compiled, localMs));  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
     }
     return out;
 }
@@ -499,6 +560,10 @@ std::vector<const Clip*> expandTemporal(const std::vector<Clip>& clips, std::deq
     out.reserve(clips.size());
     for (const Clip& clip : clips) {
         const auto& s = sceneOf(clip);
+        if (!s.repeater && !s.temporalEcho) {
+            out.push_back(&clip);
+            continue;
+        }
         std::vector<const Clip*> instances{&clip};
         if (s.repeater) {
             const auto& r = *s.repeater;
@@ -518,15 +583,23 @@ std::vector<const Clip*> expandTemporal(const std::vector<Clip>& clips, std::deq
                 copy.startMs = clip.startMs + index * r.timeStepMs;
                 auto cs = std::make_shared<scene::ClipScene>(s);
                 cs->repeater.reset();
-                copy.raw.remove("layout");
+                preview::editClipNode(copy, [](schema::TimelineClip& n) {
+                    if (n.layout()) { n.editCold([](auto& cold) { cold.layout.reset(); }); }
+                    n.extras.remove("layout");
+                });
                 const double hue = index * r.hueDegrees, brightness = index * r.brightness;
                 if (hue != 0 || brightness != 0) {
                     cs->anyEnabledEffect = true;
-                    auto effects = copy.raw.value(u"effects").toArray();
+                    auto effects = preview::effectsJson(copy.node.get());  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
                     const double wrapped = std::fmod(std::fmod(hue + 180, 360) + 360, 360) - 180;
                     effects.append(QJsonObject{{"id", "repeater-color"}, {"type", "color"}, {"enabled", true},
                         {"hue", wrapped}, {"brightness", std::clamp(brightness, -1.0, 1.0)}});
-                    copy.raw.insert("effects", effects);
+                    preview::editClipNode(copy, [&effects](schema::TimelineClip& n) {
+                        schema::List<schema::ClipEffect> list;
+                        for (const auto& e : effects) { list = list.push_back(schema::fromJson_ClipEffect(e)); }
+                        n.effects = list;
+                        n.extras.remove("effects");
+                    });
                 }
                 copy.scene = cs;
                 store.push_back(std::move(copy));
@@ -542,7 +615,10 @@ std::vector<const Clip*> expandTemporal(const std::vector<Clip>& clips, std::deq
                 Clip copy = *instance;
                 copy.id = instance->id + ":echo:" + std::to_string(index);
                 copy.name = instance->name + " echo " + std::to_string(index);
-                copy.raw.remove("layout");
+                preview::editClipNode(copy, [](schema::TimelineClip& n) {
+                    if (n.layout()) { n.editCold([](auto& cold) { cold.layout.reset(); }); }
+                    n.extras.remove("layout");
+                });
                 copy.startMs = instance->startMs + index * echo.intervalMs;
                 copy.opacity = instance->opacity * std::pow(echo.opacityDecay, index);
                 auto cs = std::make_shared<scene::ClipScene>(is);
@@ -588,6 +664,7 @@ std::unordered_map<std::string, ResolvedGroup> resolveGroups(
         if (!groupById.count(c->id)) order.push_back(c->id);
         groupById[c->id] = c;
     }
+    if (order.empty()) return {};
     std::unordered_set<std::string> adjusted;
     for (const Clip* c : clips) {
         if (c->mediaType != MediaType::Adjustment || sceneOf(*c).parentId.empty()) continue;
@@ -669,7 +746,7 @@ std::unordered_map<std::string, ResolvedGroup> resolveGroups(
 
 std::optional<std::string> effectiveAssetId(const Clip& clip) {
     if (clip.status == "generated" || clip.status == "stale" || clip.status == "locked" || clip.status == "generating") {
-        if (clip.raw.contains(u"currentAssetId")) return sceneOf(clip).currentAssetId;
+        if (preview::fieldPresent(clip.node.get().currentAssetId(), clip.node.get().extras, u"currentAssetId")) return sceneOf(clip).currentAssetId;
     }
     return std::nullopt;
 }
@@ -694,13 +771,13 @@ bool drawOrderLess(const Clip* a, const Clip* b, const LayerTime& layerTime) {
     return a->startMs < b->startMs;
 }
 
-QJsonArray matrixJson(const Mat4& m) {
+QJsonArray matrixJson(const Mat4& m) {  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
     QJsonArray a;
     for (float v : m) a.append(static_cast<double>(v));
     return a;
 }
 
-QJsonObject transitionJson(const LayerTransition& t) {
+QJsonObject transitionJson(const LayerTransition& t) {  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
     QJsonObject o{{QStringLiteral("type"), QString::fromStdString(t.type)},
                   {QStringLiteral("role"), QString::fromStdString(t.role)},
                   {QStringLiteral("progress"), t.progress},
@@ -885,6 +962,13 @@ std::array<float, 16> layerMatrix(const ClipTransform& transform, int sourceWidt
 }
 
 motion::Shutter resolveFrameShutter(const Timeline& timeline, double frameTimeMs, double frameMs) {
+    const bool anyMotionBlur = std::any_of(timeline.clips.begin(), timeline.clips.end(), [](const Clip& clip) {
+        const auto& node = clip.node.get();
+        return node.motionBlur().has_value() || node.extras.contains(u"motionBlur");
+    });
+    if (!anyMotionBlur) {
+        return motion::Shutter{1, 0};
+    }
     std::deque<Clip> store;
     const auto expanded = expandTemporal(timeline.clips, store);
     return motion::frameShutter(timeline, expanded, frameTimeMs, frameMs);
@@ -897,7 +981,10 @@ SceneFrame evaluateScene(const Timeline& timeline, double timeMs) {
 SceneFrame evaluateSceneTap(const Timeline& timeline, double timeMs, double frameTimeMs,
                             int sampleIndex, int sampleCount) {
     const auto layerTime = [&](const Clip& clip) {
-        return motion::layerShutterTime(clip.raw, frameTimeMs, sampleIndex, sampleCount,
+        if (sampleCount <= 1) { return frameTimeMs; }
+        const auto& node = clip.node.get();
+        if (!node.motionBlur().has_value() && !node.extras.contains(u"motionBlur")) { return frameTimeMs; }
+        return motion::layerShutterTime(preview::motionBlurHolder(node), frameTimeMs, sampleIndex, sampleCount,  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
                                         (timeline.fps > 0 ? 1000.0 / timeline.fps : 1000.0 / 30.0));
     };
     const auto hooks = sceneHooks();
@@ -918,6 +1005,7 @@ SceneFrame evaluateSceneTap(const Timeline& timeline, double timeMs, double fram
         }
     }
     std::unordered_map<std::string, const Track*> trackById;
+    trackById.reserve(timeline.tracks.size());
     for (const auto& track : timeline.tracks) { trackById.emplace(track.id, &track); }
     const auto decorationContext = [&](const Clip& clip, double evaluationTimeMs, double sampleTimeMs) {
         const auto track = trackById.find(clip.trackId);
@@ -937,9 +1025,11 @@ SceneFrame evaluateSceneTap(const Timeline& timeline, double timeMs, double fram
         for (const auto& provider : hooks.clipAnimations) {
             if (auto animation = provider(*track->second, *clip)) {
                 Clip patched = *clip;
-                auto animations = patched.raw.value(u"animations").toArray();
-                animations.append(*animation);
-                patched.raw.insert(QStringLiteral("animations"), animations);
+                preview::editClipNode(patched, [&animation](schema::TimelineClip& n) {
+                    schema::List<schema::ClipAnimation> list = n.animations.value_or(schema::List<schema::ClipAnimation>{});
+                    n.animations = list.push_back(schema::ClipAnimation::fromJson(*animation));  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
+                    n.extras.remove("animations");
+                });
                 auto clipScene = std::make_shared<scene::ClipScene>(sceneOf(patched));
                 auto definitions = std::make_shared<std::vector<scene::AnimationDef>>(*clipScene->animations);
                 const auto added = scene::parseAnimations(QJsonArray{*animation});
@@ -951,10 +1041,17 @@ SceneFrame evaluateSceneTap(const Timeline& timeline, double timeMs, double fram
             }
         }
     }
+    std::optional<QJsonObject> cachedTempoJson;
     const auto resolveBeat = [&](const Clip* clip) -> const Clip* {
         const auto& definitions = sceneOf(*clip).animations;
-        const auto resolved = motion::resolvedBeatDefinitions(definitions, clip->raw.value(u"animations").toArray(),
-                                                             clip->startMs, timeline.raw.value(u"tempo").toObject());
+        if (!definitions || std::none_of(definitions->begin(), definitions->end(), [](const auto& def) { return def.hasBeat; })) {
+            return clip;
+        }
+        if (!cachedTempoJson) {
+            cachedTempoJson = preview::tempoJson(timeline.document());  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
+        }
+        const auto resolved = motion::resolvedBeatDefinitions(definitions, preview::animationsJson(clip->node.get()),  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
+                                                             clip->startMs, *cachedTempoJson);
         if (resolved == definitions) {
             return clip;
         }
@@ -969,9 +1066,17 @@ SceneFrame evaluateSceneTap(const Timeline& timeline, double timeMs, double fram
         clip = resolveBeat(clip);
     }
     std::unordered_map<std::string, const Clip*> sources;
+    sources.reserve(timeline.clips.size());
     for (const auto& clip : timeline.clips) {
         sources[clip.id] = resolveBeat(&clip);
     }
+    std::optional<QJsonArray> cachedMediaTracksJson;
+    const auto mediaTracksJson = [&]() -> const QJsonArray& {
+        if (!cachedMediaTracksJson) {
+            cachedMediaTracksJson = preview::mediaTracksJson(timeline.document());  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
+        }
+        return *cachedMediaTracksJson;
+    };
     const auto transitions = resolveDocumentTransitions(clips, timeMs);
     // Flex layout (layout.ts) over every clip, active or not. A laid-out
     // group places its children from its resolved transform; a nested flex
@@ -979,25 +1084,31 @@ SceneFrame evaluateSceneTap(const Timeline& timeline, double timeMs, double fram
     // hold its translation (`groupPatchedFor`).
     std::shared_ptr<const scene::FlexResult> flex;
     if (scene::hasFlexLayout(clips)) flex = flexLayoutFor(timeline, clips, timeMs, W, H, hooks.measureText);
-    std::vector<const Clip*> groupClips = clips;
-    if (flex && !flex->transforms.empty()) {
-        for (const Clip*& c : groupClips) {
-            if (c->mediaType != MediaType::Group) continue;
-            const auto it = flex->transforms.find(c->id);
-            if (it == flex->transforms.end()) continue;
-            Clip patched = *c;
-            patched.transform = it->second;
-            if (patched.raw.value(u"layout").toObject().value(u"display").toString() == u"flex") {
-                patched.transform->position = Vec2{0, 0};
+    const bool anyGroups = std::any_of(clips.begin(), clips.end(), [](const Clip* c) { return c->mediaType == MediaType::Group; });
+    std::unordered_map<std::string, ResolvedGroup> groups;
+    if (anyGroups) {
+        std::vector<const Clip*> groupClips = clips;
+        if (flex && !flex->transforms.empty()) {
+            for (const Clip*& c : groupClips) {
+                if (c->mediaType != MediaType::Group) continue;
+                const auto it = flex->transforms.find(c->id);
+                if (it == flex->transforms.end()) continue;
+                Clip patched = *c;
+                patched.transform = it->second;
+                if (preview::layoutIsFlex(patched.node.get())) {
+                    patched.transform->position = Vec2{0, 0};
+                }
+                store.push_back(std::move(patched));
+                c = &store.back();
             }
-            store.push_back(std::move(patched));
-            c = &store.back();
         }
+        groups = resolveGroups(groupClips, timeMs, W, H, transitions, camera, sources, mediaTracksJson());
     }
-    const auto groups = resolveGroups(groupClips, timeMs, W, H, transitions, camera, sources, timeline.raw.value(u"mediaTracks").toArray());
 
     std::unordered_map<std::string, const Clip*> clipById;
+    clipById.reserve(clips.size());
     std::unordered_map<std::string, std::vector<const Clip*>> clipsByTrack;
+    clipsByTrack.reserve(timeline.tracks.size());
     for (const Clip* c : clips) {
         clipById[c->id] = c;
         clipsByTrack[c->trackId].push_back(c);
@@ -1044,7 +1155,7 @@ SceneFrame evaluateSceneTap(const Timeline& timeline, double timeMs, double fram
                 if (parent && (timeMs < parent->windowStart || timeMs >= parent->windowEnd)) { continue; }
                 const double base = clip->opacity * (parent ? parent->opacity : 1) *
                     clipFadeGain(*clip, timeMs - clip->startMs);
-                const auto animated = resolveAnimated(*clip, {}, base, nullptr, timeMs, W, H, sources, (parent ? parent->opacity : 1) * clipFadeGain(*clip, timeMs - clip->startMs), {}, timeline.raw.value(u"mediaTracks").toArray());
+                const auto animated = resolveAnimated(*clip, {}, base, nullptr, timeMs, W, H, sources, (parent ? parent->opacity : 1) * clipFadeGain(*clip, timeMs - clip->startMs), {}, mediaTracksJson());
                 SceneAdjustment adjustment;
                 adjustment.clipId = clip->id;
                 adjustment.trackIndex = track->index;
@@ -1273,11 +1384,12 @@ SceneFrame evaluateSceneTap(const Timeline& timeline, double timeMs, double fram
         return !adjustment.precomposeGroupId.empty() && !surfaceById.contains(adjustment.precomposeGroupId);
     });
     const auto finish = [&](Pending& p) {
-        const AnimatedProps a = resolveAnimated(*p.clip, p.transform, p.layer.opacity, p.camera ? camera : nullptr, layerTime(*p.clip), W, H, sources, p.opacityCoverage, p.layer.flexTextMaxWidthFrac, timeline.raw.value(u"mediaTracks").toArray());
+        const AnimatedProps a = resolveAnimated(*p.clip, p.transform, p.layer.opacity, p.camera ? camera : nullptr, layerTime(*p.clip), W, H, sources, p.opacityCoverage, p.layer.flexTextMaxWidthFrac, mediaTracksJson());
         p.layer.transform = a.transform;
         p.layer.opacity = a.opacity;
         p.layer.borderRadius = a.borderRadius;
         p.layer.mask = a.mask;
+        p.layer.animationSample = a.sample;
         p.layer.z = trackZ(p.layer.trackIndex);
         double draw = a.opacity;
         std::string surface = p.layer.precomposeGroupId;
@@ -1304,9 +1416,9 @@ SceneFrame evaluateSceneTap(const Timeline& timeline, double timeMs, double fram
                     finish(source->second);
                     resolved->second = std::make_shared<const ActiveLayer>(std::move(source->second.layer));
                 }
-                const auto raw = p.clip->raw.value(QStringLiteral("matte")).toObject();
-                p.layer.matte = LayerMatte{raw.value(QStringLiteral("mode")).toString().toStdString(),
-                    raw.value(QStringLiteral("invert")).toBool(), resolved->second, {}, {}};
+                const auto& matteNode = p.clip->node.get();
+                const auto matte = preview::matteFields(matteNode);
+                p.layer.matte = LayerMatte{matte.mode.toStdString(), matte.invert, resolved->second, {}, {}};
             }
         }
         finish(p);
@@ -1351,7 +1463,7 @@ FramePlan buildFramePlan(const Timeline& timeline, double timeMs) {
     return plan;
 }
 
-QJsonObject framePlanJson(const FramePlan& plan) {
+QJsonObject framePlanJson(const FramePlan& plan) {  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
     QJsonArray layers;
     for (const PlanLayer& pl : plan.layers) {
         const ActiveLayer& l = pl.layer;
@@ -1363,7 +1475,7 @@ QJsonObject framePlanJson(const FramePlan& plan) {
                       {QStringLiteral("blendMode"), QString::fromStdString(l.blendMode)},
                       {QStringLiteral("sourceTimeMs"), l.sourceTimeMs},
                       {QStringLiteral("drawOpacity"), l.drawOpacity},
-                      {QStringLiteral("matrix"), matrixJson(pl.matrix)}};
+                      {QStringLiteral("matrix"), matrixJson(pl.matrix)}};  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
         if (!l.ext.isEmpty()) { o.insert(QStringLiteral("ext"), l.ext); }
         if (l.sourceRect != std::array<float, 4>{0, 0, 1, 1}) {
             o.insert(QStringLiteral("sourceRect"), QJsonArray{l.sourceRect[0], l.sourceRect[1], l.sourceRect[2], l.sourceRect[3]});
@@ -1376,7 +1488,7 @@ QJsonObject framePlanJson(const FramePlan& plan) {
             o.insert(QStringLiteral("flexShapeBox"), QJsonArray{box[0], box[1], box[2], box[3]});
         }
         if (l.flexTextMaxWidthFrac) o.insert(QStringLiteral("flexTextMaxWidthFrac"), *l.flexTextMaxWidthFrac);
-        if (l.transition) o.insert(QStringLiteral("transition"), transitionJson(*l.transition));
+        if (l.transition) o.insert(QStringLiteral("transition"), transitionJson(*l.transition));  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
         if (l.mask) {
             o.insert(QStringLiteral("mask"), QJsonObject{{QStringLiteral("direction"), QString::fromStdString(l.mask->direction)},
                                                          {QStringLiteral("progress"), l.mask->progress},
@@ -1407,7 +1519,7 @@ QJsonObject framePlanJson(const FramePlan& plan) {
         if (!g.ext.isEmpty()) { o.insert(QStringLiteral("ext"), g.ext); }
         if (g.stackOrder) o.insert(QStringLiteral("stackOrder"), *g.stackOrder);
         if (!g.precomposeGroupId.empty()) o.insert(QStringLiteral("precomposeGroupId"), QString::fromStdString(g.precomposeGroupId));
-        if (g.transition) o.insert(QStringLiteral("transition"), transitionJson(*g.transition));
+        if (g.transition) o.insert(QStringLiteral("transition"), transitionJson(*g.transition));  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
         QJsonArray children;
         for (const std::string& c : g.children) children.append(QString::fromStdString(c));
         o.insert(QStringLiteral("children"), children);

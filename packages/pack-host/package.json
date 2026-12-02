@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/pack-host",
-  "version": "0.8.19",
+  "version": "0.8.20",
   "description": "HTTP-independent NodeTool installed-pack registration host",
   "type": "module",
   "engines": {

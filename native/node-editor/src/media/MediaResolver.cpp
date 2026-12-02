@@ -1,4 +1,5 @@
 #include "MediaResolver.h"
+#include "run/OutputValues.h"
 #include "LocalMediaStore.h"
 #include <QBuffer>
 #include <QImage>
@@ -119,6 +120,7 @@ void MediaResolver::resolve(const QString &key, const QVariant &source) {
   const auto serial = ++next_;
   serials_[key] = serial;
   auto map = source.toMap();
+  if (source.metaType() == QMetaType::fromType<OutputLocator>()) { map = source.value<OutputLocator>().source; }
   if (source.metaType() == QMetaType::fromType<QJsonObject>()) { map = source.value<QJsonObject>().toVariantMap(); } // json-boundary: QVariant media ref bridge
   QString uri = map.isEmpty() && source.metaType() == QMetaType::fromType<QString>()
                     ? source.toString() : map.value("uri").toString();

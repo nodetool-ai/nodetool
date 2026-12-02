@@ -195,6 +195,13 @@ Ui.Dialog {
                 onChange: next => sheet.preferences.shuttleKeepsPitch = next
             }
             InspectorToggleRow {
+                objectName: "stopOnAudioOverload"
+                label: "Stop playback on audio CPU overload"
+                width: parent.width
+                checked: sheet.preferences.stopOnAudioOverload
+                onChange: next => sheet.preferences.stopOnAudioOverload = next
+            }
+            InspectorToggleRow {
                 objectName: "libraryHoverScrub"
                 label: "Scrub clips in the Library"
                 width: parent.width

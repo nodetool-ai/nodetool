@@ -31,7 +31,7 @@ for (const { locale, lang, script } of CASES) {
 
     test(`${path} shares a card and keywords in its language`, async ({ request }) => {
       const html = await (await request.get(path)).text();
-      expect(html).toContain(`<meta property="og:image" content="https://nodetool.ai/preview-${locale}.png"/>`);
+      expect(html).toContain(`<meta property="og:image" content="https://nodetool.ai/preview-v2-${locale}.png"/>`);
       const keywords = html.match(/<meta name="keywords" content="([^"]+)"/)?.[1] ?? "";
       expect(keywords).toMatch(script);
     });
@@ -42,5 +42,5 @@ test("English pages keep lang=en and the English share card", async ({ page, req
   await page.goto("/studio");
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   const html = await (await request.get("/studio")).text();
-  expect(html).not.toMatch(/preview-(zh|ja|ko)\.png/);
+  expect(html).not.toMatch(/preview-v2-(zh|ja|ko)\.png/);
 });

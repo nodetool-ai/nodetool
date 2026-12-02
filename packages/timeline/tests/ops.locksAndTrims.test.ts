@@ -335,6 +335,15 @@ describe("MIDI ops respect locks and the note cap (M3)", () => {
     });
   }
 
+  it("keeps a full modal instrument with its native preset reference", async () => {
+    const instrument = { type: "modal", preset: "modal-marimba", malletMix: 0.4 } as const;
+    const outcome = await run(state([], [midiTrack()]), {
+      op: "set_track_instrument", track: "track_m", instrument
+    });
+    expect(outcome.error).toBeUndefined();
+    expect(outcome.state.tracks[0].instrument).toEqual(instrument);
+  });
+
   it("set_track_instrument refuses a locked track", async () => {
     const outcome = await run(state([], [midiTrack(true)]), {
       op: "set_track_instrument",

@@ -110,31 +110,31 @@ Loader {
     Layout.fillWidth: true
     active: modelData.renderer === "model_3d"
     visible: active
-    sourceComponent: Component { Model3DOutput { modelData: richOutput.modelData; resolver: richOutput.resolver } }
+    sourceComponent: Component { Model3DOutput { info: richOutput.modelData.model3d; resolver: richOutput.resolver } }
 }
 Loader {
     Layout.fillWidth: true
     active: modelData.renderer === "document"
     visible: active
-    sourceComponent: Component { DocumentOutput { modelData: richOutput.modelData; resolver: richOutput.resolver } }
+    sourceComponent: Component { DocumentOutput { doc: richOutput.modelData.document; resolver: richOutput.resolver } }
 }
 Loader {
     Layout.fillWidth: true
     active: modelData.renderer === "sketch"
     visible: active
-    sourceComponent: Component { SketchOutput { modelData: richOutput.modelData } }
+    sourceComponent: Component { SketchOutput { sketch: richOutput.modelData.sketch } }
 }
 Loader {
     Layout.fillWidth: true
     active: modelData.renderer === "timeline"
     visible: active
-    sourceComponent: Component { TimelineOutput { modelData: richOutput.modelData } }
+    sourceComponent: Component { TimelineOutput { timeline: richOutput.modelData.timeline } }
 }
 Loader {
     Layout.fillWidth: true
     active: modelData.renderer === "plotly"
     visible: active
-    sourceComponent: Component { ChartOutput { modelData: richOutput.modelData } }
+    sourceComponent: Component { ChartOutput { spec: richOutput.modelData.chart; rawText: richOutput.modelData.text || "" } }
 }
 Loader {
     Layout.fillWidth: true

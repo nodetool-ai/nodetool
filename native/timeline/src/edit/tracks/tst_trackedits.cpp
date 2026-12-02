@@ -1,12 +1,63 @@
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
 #include "app/EditRegistry.h"
+#include "edit/tracks/TrackEdits.h"
+#include "measure/StressDocument.h"
 #include <QJsonDocument>
 #include <QtTest>
 
 class TestTrackEdits : public QObject {
     Q_OBJECT
 private slots:
+    // typed-document.md step 3.3: each typed track patch gives the document of
+    // its JSON edit on the stress document, and copies only the changed track.
+    void typedTrackPatchMatchesTheJsonEdit_data() {
+        QTest::addColumn<QString>("field");
+        QTest::addColumn<QJsonValue>("value");
+        const auto add = [](const char* tag, const char* field, const QJsonValue& value) {
+            QTest::newRow(tag) << QString::fromLatin1(field) << value;
+        };
+        add("name", "name", QStringLiteral("Renamed"));
+        add("name equal", "name", QStringLiteral("Video 1"));
+        add("name wrong type", "name", 7);
+        add("name missing", "name", QJsonValue(QJsonValue::Undefined));
+        add("visible", "visible", false);
+        add("visible null", "visible", QJsonValue(QJsonValue::Null));
+        add("locked", "locked", true);
+        add("muted", "muted", true);
+        add("muted wrong type", "muted", QStringLiteral("yes"));
+        add("solo", "solo", true);
+        add("height", "heightPx", 144);
+        add("height fraction", "heightPx", 96.5);
+        add("height missing", "heightPx", QJsonValue(QJsonValue::Undefined));
+    }
+    void typedTrackPatchMatchesTheJsonEdit() {
+        QFETCH(QString, field);
+        QFETCH(QJsonValue, value);
+        StressStats stats;
+        const auto root = std::make_shared<const nt::schema::Document>(
+            nt::app::parseAndNormalizeDocument(buildStressDocument(stats)));
+        const QJsonObject raw = root->toJson();
+        const QString trackId = root->tracks[0].get().id;
+        QJsonObject payload{{"trackId", trackId}};
+        if (!value.isUndefined()) { payload.insert(field, value); }
+        // Apply twice: the second call sees the value that the first one wrote.
+        const QJsonObject expected = nt::tracks::patchTrackJson(raw, payload, field);
+        const auto result = nt::tracks::patchTrack(root, payload, field);
+        const auto after = result.root ? result.root : root;
+        QCOMPARE(after->toJson(), expected);
+        QCOMPARE(bool(result.root), expected != raw);
+        const auto again = nt::tracks::patchTrack(after, payload, field);
+        QCOMPARE((again.root ? again.root : after)->toJson(), nt::tracks::patchTrackJson(expected, payload, field));
+        QVERIFY(!again.root);
+        if (!result.root) { return; }
+        // Path copy: only the patched track box is new.
+        QVERIFY(after->clips.identity() == root->clips.identity());
+        QCOMPARE(&after->tracks[1].get(), &root->tracks[1].get());
+        QVERIFY(&after->tracks[0].get() != &root->tracks[0].get());
+        QVERIFY(nt::app::findEdit(QStringLiteral("setTrackName")).isTyped());
+    }
+
     void duplicateTrackKeepsItsOwnReframeTracks() {
         const QJsonObject tracked{{"id", "mt"}, {"clipId", "c"}, {"status", "ready"},
                                   {"sourceAssetId", "asset"},

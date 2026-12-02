@@ -5,8 +5,10 @@
 // its miniaudio context and device and releases both in `close()` or in the
 // destructor.
 //
-// Thread affinity: `open`, `start`, `stop`, `close`, the accessors and
-// `outputLatency` run on one control thread. The render callback runs on the
+// Thread affinity: `open`, `start`, `stop` and `close` run on one control
+// thread. Accessors and `outputLatency` may run on a non-realtime worker while
+// the device is open; the owner joins that worker before `close`. The render
+// callback runs on the
 // device's realtime thread and must not lock, allocate or block. The
 // notification callback runs on a miniaudio or backend thread, and may call
 // `outputLatency` to read the facts of the device a reroute selected. Both
@@ -44,6 +46,9 @@ public:
         void (*render)(void* user, float* interleaved, std::uint32_t frames) = nullptr;
         void (*notify)(void* user, Notification notification) = nullptr;
         void* user = nullptr;
+        // Optional lock-free, allocation-free callback for device-reported
+        // IO overloads (CoreAudio kAudioDeviceProcessorOverload).
+        void (*overload)(void* user) = nullptr;
     };
     // Picks an output device by name, or none for the default device. Called
     // once, on the control thread, inside `open`.
@@ -66,6 +71,8 @@ public:
     void close();
 
     double sampleRate() const { return m_sampleRate; }
+    int periodFrames() const;
+    double internalSampleRate() const;
     int channels() const { return m_channels; }
     const std::string& backendName() const { return m_backendName; }
     const std::string& deviceName() const { return m_deviceName; }

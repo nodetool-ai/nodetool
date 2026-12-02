@@ -4,6 +4,7 @@ import QtQuick.Controls.Basic as Basic
 
 Basic.Button {
     id: root
+    focusPolicy: Qt.TabFocus
     enum Density { Compact, Standard, Comfortable }
     enum Variant { Default, Primary, Flat, Destructive, Outlined }
     // Outlined is the web editor button: accent ink on an accent outline, 28 tall, caption label.
@@ -50,48 +51,71 @@ Basic.Button {
     onVisualFocusChanged: if (visualFocus) tooltipSuppressed = false
     implicitHeight: outlined ? Metrics.compact : Math.max(density === EditorButton.Compact ? Metrics.compact :
         density === EditorButton.Comfortable ? Metrics.comfortable : Metrics.standard,
-        (label.visible ? label.implicitHeight : Math.max(buttonIcon.visible ? buttonIcon.height : 0, provider.visible ? provider.height : 0, spinner.visible ? spinner.height : 0)) + Metrics.md)
-    implicitWidth: Math.max(implicitHeight, content.naturalWidth + leftPadding + rightPadding + (outlinedFrame ? 2 * Metrics.border : 0))
+        contentItem.implicitHeight + Metrics.md)
+    implicitWidth: Math.max(implicitHeight, contentItem.implicitWidth + leftPadding + rightPadding + (outlinedFrame ? 2 * Metrics.border : 0))
     leftPadding: outlined ? Metrics.md : display === Basic.AbstractButton.IconOnly ? Metrics.sm : Metrics.lg
     rightPadding: leftPadding
     font.family: Typography.family(textRole)
     font.pixelSize: Typography.pixelSize(textRole)
     font.weight: Typography.weight(textRole)
-    contentItem: Item {
-        implicitWidth: content.naturalWidth
-        implicitHeight: content.implicitHeight
-        Row {
-        id: content
-        readonly property real iconWidth: (buttonIcon.visible ? buttonIcon.width : 0) + (provider.visible ? provider.width : 0) + (spinner.visible ? spinner.width : 0)
-        readonly property real trailingWidth: trailingIcon.visible ? trailingIcon.width : 0
-        readonly property int visibleCount: (iconWidth > 0 ? 1 : 0) + (label.visible ? 1 : 0) + (trailingWidth > 0 ? 1 : 0)
-        readonly property real naturalWidth: iconWidth + trailingWidth + (label.visible ? label.implicitWidth : 0) + Math.max(0, visibleCount - 1) * spacing
-        width: Math.min(naturalWidth, parent.width)
-        x: root.contentAlignment === Qt.AlignLeft ? 0 : root.contentAlignment === Qt.AlignRight ? parent.width - width : (parent.width - width) / 2
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: root.outlined ? Metrics.xs : Metrics.sm
-        layoutDirection: root.mirrored ? Qt.RightToLeft : Qt.LeftToRight
-        Ui.Icon { id: buttonIcon; anchors.verticalCenter: parent.verticalCenter; visible: !root.loading && root.providerEntry === "" && root.iconName !== "" && root.display !== Basic.AbstractButton.TextOnly; name: root.iconName; size: root.outlined ? Metrics.iconXs : root.iconSize; tone: root.iconTone; domainColor: root.outlined ? root.outlinedInk : root.iconColor }
-        // The provider icon and the spinner load only when shown. Most buttons
-        // never show them, and building them made every button slower to create.
-        Loader {
-            id: provider
-            anchors.verticalCenter: parent.verticalCenter
-            visible: !root.loading && root.providerEntry !== "" && root.display !== Basic.AbstractButton.TextOnly
-            active: visible
-            sourceComponent: Ui.ProviderIcon { entry: root.providerEntry; tone: root.iconTone }
+    contentItem: Loader {
+        sourceComponent: (root.display === Basic.AbstractButton.IconOnly || (root.display !== Basic.AbstractButton.TextOnly && root.text === "" && root.trailingIconName === "")) && !root.loading && root.providerEntry === "" ? iconContent : normalContent
+        Component {
+            id: iconContent
+            Item {
+                implicitWidth: root.iconName !== "" ? glyph.width : 0
+                implicitHeight: root.iconName !== "" ? glyph.height : 0
+                Ui.Icon {
+                    id: glyph
+                    visible: root.iconName !== ""
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: root.contentAlignment === Qt.AlignLeft ? 0 : root.contentAlignment === Qt.AlignRight ? parent.width - width : (parent.width - width) / 2
+                    name: root.iconName
+                    size: root.outlined ? Metrics.iconXs : root.iconSize
+                    tone: root.iconTone
+                    domainColor: root.outlined ? root.outlinedInk : root.iconColor
+                }
+            }
         }
-        Loader {
-            id: spinner
-            anchors.verticalCenter: parent.verticalCenter
-            visible: root.loading
-            active: visible
-            sourceComponent: Ui.BusyIndicator { running: true; width: Metrics.iconSm; height: width; tone: root.filled ? Ui.Text.OnAccent : Ui.Text.Primary }
+        Component {
+            id: normalContent
+            Item {
+                implicitWidth: content.naturalWidth
+                implicitHeight: label.visible ? label.implicitHeight : Math.max(buttonIcon.visible ? buttonIcon.height : 0, provider.visible ? provider.height : 0, spinner.visible ? spinner.height : 0)
+                Row {
+                    id: content
+                    readonly property real iconWidth: (buttonIcon.visible ? buttonIcon.width : 0) + (provider.visible ? provider.width : 0) + (spinner.visible ? spinner.width : 0)
+                    readonly property real trailingWidth: trailingIcon.visible ? trailingIcon.width : 0
+                    readonly property int visibleCount: (iconWidth > 0 ? 1 : 0) + (label.visible ? 1 : 0) + (trailingWidth > 0 ? 1 : 0)
+                    readonly property real naturalWidth: iconWidth + trailingWidth + (label.visible ? label.implicitWidth : 0) + Math.max(0, visibleCount - 1) * spacing
+                    width: Math.min(naturalWidth, parent.width)
+                    x: root.contentAlignment === Qt.AlignLeft ? 0 : root.contentAlignment === Qt.AlignRight ? parent.width - width : (parent.width - width) / 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: root.outlined ? Metrics.xs : Metrics.sm
+                    layoutDirection: root.mirrored ? Qt.RightToLeft : Qt.LeftToRight
+                    Ui.Icon { id: buttonIcon; anchors.verticalCenter: parent.verticalCenter; visible: !root.loading && root.providerEntry === "" && root.iconName !== "" && root.display !== Basic.AbstractButton.TextOnly; name: root.iconName; size: root.outlined ? Metrics.iconXs : root.iconSize; tone: root.iconTone; domainColor: root.outlined ? root.outlinedInk : root.iconColor }
+                    // The provider icon and the spinner load only when shown. Most buttons
+                    // never show them, and building them made every button slower to create.
+                    Loader {
+                        id: provider
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: !root.loading && root.providerEntry !== "" && root.display !== Basic.AbstractButton.TextOnly
+                        active: visible
+                        sourceComponent: Ui.ProviderIcon { entry: root.providerEntry; tone: root.iconTone }
+                    }
+                    Loader {
+                        id: spinner
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: root.loading
+                        active: visible
+                        sourceComponent: Ui.BusyIndicator { running: true; width: Metrics.iconSm; height: width; tone: root.filled ? Ui.Text.OnAccent : Ui.Text.Primary }
+                    }
+                    // A proportional line height leaves its slack under the glyphs, which pushes a one-line label above center.
+                    Ui.Text { id: label; objectName: "nativeButtonLabel"; lineHeight: 1; width: Math.max(0, Math.min(implicitWidth, content.width - content.iconWidth - content.trailingWidth - Math.max(0, content.visibleCount - 1) * content.spacing)); anchors.verticalCenter: parent.verticalCenter; text: root.text; visible: text !== "" && root.display !== Basic.AbstractButton.IconOnly; role: root.outlined ? Typography.SansCaption : root.textRole; font.weight: root.outlined ? Font.Medium : Typography.weight(root.textRole); tone: root.textTone; domainColor: root.outlined ? root.outlinedInk : undefined; elide: Text.ElideRight }
+                    Ui.Icon { id: trailingIcon; objectName: "nativeButtonTrailingIcon"; anchors.verticalCenter: parent.verticalCenter; visible: root.trailingIconName !== "" && root.display !== Basic.AbstractButton.IconOnly; name: root.trailingIconName; tone: root.iconTone }
+                }
+            }
         }
-        // A proportional line height leaves its slack under the glyphs, which pushes a one-line label above center.
-        Ui.Text { id: label; objectName: "nativeButtonLabel"; lineHeight: 1; width: Math.max(0, Math.min(implicitWidth, content.width - content.iconWidth - content.trailingWidth - Math.max(0, content.visibleCount - 1) * content.spacing)); anchors.verticalCenter: parent.verticalCenter; text: root.text; visible: text !== "" && root.display !== Basic.AbstractButton.IconOnly; role: root.outlined ? Typography.SansCaption : root.textRole; font.weight: root.outlined ? Font.Medium : Typography.weight(root.textRole); tone: root.textTone; domainColor: root.outlined ? root.outlinedInk : undefined; elide: Text.ElideRight }
-        Ui.Icon { id: trailingIcon; objectName: "nativeButtonTrailingIcon"; anchors.verticalCenter: parent.verticalCenter; visible: root.trailingIconName !== "" && root.display !== Basic.AbstractButton.IconOnly; name: root.trailingIconName; tone: root.iconTone }
-    }
     }
     opacity: !enabled && circular ? 0.7 : 1
     background: Rectangle {
@@ -113,7 +137,7 @@ Basic.Button {
     }
     MouseArea { anchors.fill: parent; z: 1; visible: root.loading; enabled: root.loading }
     Ui.PressCancel { id: pressCancel }
-    Item {
+    Loader {
         id: disabledTarget
         parent: tooltip.parent
         x: tooltip.triggerBounds.x
@@ -121,14 +145,19 @@ Basic.Button {
         width: tooltip.triggerBounds.width
         height: tooltip.triggerBounds.height
         visible: root.visible && !root.enabled && root.disabledReason !== ""
-        HoverHandler { id: disabledHover; onHoveredChanged: if (hovered) root.tooltipSuppressed = false }
+        active: visible
+        sourceComponent: HoverHandler {
+            objectName: "nativeDisabledButtonHover"
+            parent: disabledTarget
+            onHoveredChanged: if (hovered) root.tooltipSuppressed = false
+        }
     }
     Ui.Tooltip {
         id: tooltip
         objectName: "nativeButtonTooltip"
         trigger: root
         followsTrigger: disabledTarget.visible
-        visible: root.visible && !root.tooltipSuppressed && !root.down && !root.menuExpanded && !root.loading && (root.hovered || root.visualFocus || disabledHover.hovered) && (root.description !== "" || root.disabledReason !== "" || root.shortcutText !== "" || root.display === Basic.AbstractButton.IconOnly)
+        visible: root.visible && !root.tooltipSuppressed && !root.down && !root.menuExpanded && !root.loading && (root.hovered || root.visualFocus || (disabledTarget.item && disabledTarget.item.hovered)) && (root.description !== "" || root.disabledReason !== "" || root.shortcutText !== "" || root.display === Basic.AbstractButton.IconOnly)
         text: !root.enabled && root.disabledReason !== "" ? root.disabledReason : root.accessibleName + (root.shortcutText !== "" ? " (" + root.shortcutText + ")" : "") + (root.description !== "" && root.description.trim() !== root.accessibleName.trim() ? "\n" + root.description : "")
     }
 }

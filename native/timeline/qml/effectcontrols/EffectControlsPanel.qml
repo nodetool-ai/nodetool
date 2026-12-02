@@ -56,6 +56,7 @@ Rectangle {
         id: inspector
         objectName: "effectControlsController"
         timeline: root.editor ? root.editor.timeline : null
+        active: root.visible
         // A hidden panel takes no playhead ticks.
         clock: root.editor && root.visible ? root.editor.clock : null
         clipId: root.selectionIds.length === 1 ? root.selectionIds[0] : ""
@@ -68,9 +69,9 @@ Rectangle {
         controller: inspector
     }
     readonly property var clipData: { const revision = inspector.revision; return inspector.clip }
-    readonly property bool hasClip: !!clipData.id
-    readonly property real clipStartMs: clipData.startMs || 0
-    readonly property real durationMs: Math.max(1, clipData.durationMs || 0)
+    readonly property bool hasClip: inspector.selectedClipId !== ""
+    readonly property real clipStartMs: inspector.startMs
+    readonly property real durationMs: Math.max(1, inspector.durationMs)
     readonly property real fps: inspector.timeline ? inspector.timeline.fps : 30
     readonly property bool locked: inspector.locked
 
@@ -79,7 +80,8 @@ Rectangle {
     readonly property string groupIdentity: {
         const visual = effectEdits.orderedEffects().map(effect => effect.id)
         const sound = (clipData.audioEffects || []).map(effect => effect.id)
-        return JSON.stringify([clipData.id || "", clipData.mediaType || "", visual, sound])
+        const cameraMode = clipData.model3dStyle && clipData.model3dStyle.camera ? (clipData.model3dStyle.camera.mode || "") : ""
+        return JSON.stringify([clipData.id || "", clipData.mediaType || "", cameraMode, visual, sound])
     }
     readonly property var ownSections: InspectorSectionRegistry.sections.filter(section => section.panel === "effectControls")
     property var groups: []
@@ -174,7 +176,7 @@ Rectangle {
         const result = []
         for (const key of Object.keys(selectedKeys)) {
             const item = selectedKeys[key]
-            if (inspector.rowDocument(item.row).times.indexOf(item.ms) >= 0) result.push({row: item.row, atMs: item.ms})
+            if (inspector.row(item.row).document.times.indexOf(item.ms) >= 0) result.push({row: item.row, atMs: item.ms})
         }
         return result
     }
@@ -372,7 +374,7 @@ Rectangle {
                         if (!item.visible) continue
                         const center = item.mapToItem(marquee, 0, item.laneCenterY).y
                         if (center < top || center > bottom) continue
-                        for (const ms of item.doc.times) {
+                        for (const ms of item.rowObject.document.times) {
                             if (ms >= lowMs && ms <= highMs) next[Model.keyOf(id, ms)] = {row: id, ms: ms}
                         }
                     }

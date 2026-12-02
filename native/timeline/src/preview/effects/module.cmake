@@ -43,10 +43,14 @@ function(nt_effects_tests)
         ${NT_EFFECTS_REGISTRAR}
         ${NT_RENDER2D_REGISTRAR}
         src/model/TimelineModel.h src/model/TimelineModel.cpp
+        src/audio/automation/AutomationRecorder.h
+        src/audio/automation/AutomationRecorder.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp
         src/model/TrackListModel.h src/model/TrackListModel.cpp
         ${precision_player_sources})
     set_target_properties(tst_sceneprecision PROPERTIES MACOSX_BUNDLE FALSE)
-    target_link_libraries(tst_sceneprecision PRIVATE timeline_core timeline_decode
+    target_link_libraries(tst_sceneprecision PRIVATE timeline_audio timeline_core timeline_decode
         Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::Test ${NT_APP_PLATFORM_LIBS})
     qt_add_shaders(tst_sceneprecision "precision_compositor_shaders" PREFIX "/shaders" BASE ${player}/shaders
         FILES ${player}/shaders/composite.vert ${player}/shaders/composite.frag ${player}/shaders/monitorview.frag)
@@ -59,10 +63,14 @@ function(nt_effects_tests)
         ${NT_EFFECTS_REGISTRAR}
         ${NT_RENDER2D_REGISTRAR}
         src/model/TimelineModel.h src/model/TimelineModel.cpp
+        src/audio/automation/AutomationRecorder.h
+        src/audio/automation/AutomationRecorder.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp
         src/model/TrackListModel.h src/model/TrackListModel.cpp
         ${precision_player_sources})
     set_target_properties(tst_precisioncost PROPERTIES MACOSX_BUNDLE FALSE)
-    target_link_libraries(tst_precisioncost PRIVATE timeline_core timeline_decode
+    target_link_libraries(tst_precisioncost PRIVATE timeline_audio timeline_core timeline_decode
         Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::Test ${NT_APP_PLATFORM_LIBS})
     qt_add_shaders(tst_precisioncost "cost_compositor_shaders" PREFIX "/shaders" BASE ${player}/shaders
         FILES ${player}/shaders/composite.vert ${player}/shaders/composite.frag ${player}/shaders/monitorview.frag)
@@ -74,9 +82,11 @@ function(nt_effects_tests)
     qt_add_executable(tst_effectsblend src/preview/effects/tst_effectsblend.cpp
         ${NT_EFFECTS_REGISTRAR}
         src/model/TimelineModel.h src/model/TimelineModel.cpp
+        src/audio/automation/AutomationRecorder.h
+        src/audio/automation/AutomationRecorder.cpp
         src/model/TrackListModel.h src/model/TrackListModel.cpp)
     set_target_properties(tst_effectsblend PROPERTIES MACOSX_BUNDLE FALSE)
-    target_link_libraries(tst_effectsblend PRIVATE nodetool_timeline_player timeline_core timeline_decode
+    target_link_libraries(tst_effectsblend PRIVATE timeline_audio nodetool_timeline_player timeline_core timeline_decode
         Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::Test ${NT_APP_PLATFORM_LIBS})
     add_test(NAME tst_effectsblend_registry COMMAND tst_effectsblend registeredModes)
     set_tests_properties(tst_effectsblend_registry PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

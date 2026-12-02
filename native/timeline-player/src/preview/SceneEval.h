@@ -103,6 +103,11 @@ struct ActiveLayer {
     // wraps at this `maxWidthFrac`.
     std::optional<std::array<double, 4>> flexShapeBox;
     std::optional<double> flexTextMaxWidthFrac;
+    // Sampled clip animation channels at this frame (including the 11 camera channels).
+    scene::AnimationSample animationSample;
+    // Shared immutable 3D decoration payload (`render3d::Model3dLayerStyle`),
+    // copied across ActiveLayer snapshots and FramePlan values without cloning.
+    std::shared_ptr<const void> model3d;
 };
 
 // A group that composites its children before they blend (`PrecompositeLayer`).

@@ -1,3 +1,5 @@
+#include "model/DocumentJsonView.h"
+#include "../../../tests/JsonTestEdit.h"
 #include "model/TimelineModel.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineJson.h"
@@ -12,7 +14,7 @@ nt::Timeline document() {
 }
 QJsonObject droppedClip() {
     return {{"id", "new"}, {"trackId", "v"}, {"mediaType", "video"}, {"startMs", 0}, {"durationMs", 1000},
-            {"currentAssetId", "asset"}, {"status", "generated"}};
+            {"currentAssetId", "asset"}, {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}}};
 }
 }
 class TestModelHooks : public QObject {
@@ -23,26 +25,26 @@ private slots:
         model.setTimeline(document());
         const auto token = model.commitEdit("Drop", {}, QJsonArray{droppedClip()});
         QVERIFY(token);
-        auto settled = model.timeline().raw;
+        auto settled = model.documentObject();  // json-boundary: whole-document comparison
         auto clip = droppedClip();
         clip.insert("name", "settled");
         settled.insert("clips", QJsonArray{clip});
         QVERIFY(model.settleCommand(token, settled));
         model.undoStack()->undo();
         model.undoStack()->redo();
-        QCOMPARE(model.timeline().raw, settled);
+        QCOMPARE(model.documentObject(), settled);  // json-boundary: whole-document comparison
         QCOMPARE(model.undoStack()->count(), 1);
     }
     void throwingEditLeavesDocument() {
         TimelineModel model;
         model.setTimeline(document());
-        QVERIFY(nt::app::registerEdit("hooks.throws", [](QJsonObject, const QJsonObject&) -> QJsonObject {
+        QVERIFY(nt::app::registerEdit("hooks.throws", [](const nt::schema::Root&, const QJsonObject&) -> nt::app::EditResult {
             throw std::runtime_error("cannot apply");
         }));
-        const auto before = model.timeline().raw;
+        const auto before = model.documentObject();  // json-boundary: whole-document comparison
         QCOMPARE(model.applyEdit("hooks.throws", {}), quint64{0});
         QCOMPARE(model.undoStack()->count(), 0);
-        QCOMPARE(model.timeline().raw, before);
+        QCOMPARE(model.documentObject(), before);  // json-boundary: whole-document comparison
     }
     void projectSurvivesUndoRedo() {
         TimelineModel model;
@@ -51,28 +53,28 @@ private slots:
         QVERIFY(model.setProjectId("personal"));
         QVERIFY(!model.setProjectId("personal"));
         model.undoStack()->undo();
-        QCOMPARE(model.timeline().raw.value("projectId").toString(), QStringLiteral("personal"));
+        QCOMPARE(model.timeline().document().projectIdOr(), QStringLiteral("personal"));
         QCOMPARE(model.clipCount(), 0);
         model.undoStack()->redo();
-        QCOMPARE(model.timeline().raw.value("projectId").toString(), QStringLiteral("personal"));
+        QCOMPARE(model.timeline().document().projectIdOr(), QStringLiteral("personal"));
         QCOMPARE(model.clipCount(), 1);
     }
     void undoneSettlementDoesNotChangeCurrentDocument() {
         TimelineModel model;
         model.setTimeline(document());
-        QVERIFY(nt::app::registerEdit("hooks.drop", [](QJsonObject raw, const QJsonObject&) {
+        QVERIFY(nt::app::registerEdit("hooks.drop", nt::test::jsonTestEdit([](QJsonObject raw, const QJsonObject&) {
             raw.insert("clips", QJsonArray{droppedClip()}); return raw;
-        }));
+        })));
         const auto token = model.applyEdit("hooks.drop", {});
         QVERIFY(token);
-        auto settled = model.timeline().raw;
+        auto settled = model.documentObject();  // json-boundary: whole-document comparison
         settled.insert("name", "settled document");
         model.undoStack()->undo();
-        const auto undone = model.timeline().raw;
+        const auto undone = model.documentObject();  // json-boundary: whole-document comparison
         QVERIFY(model.settleCommand(token, settled));
-        QCOMPARE(model.timeline().raw, undone);
+        QCOMPARE(model.documentObject(), undone);  // json-boundary: whole-document comparison
         model.undoStack()->redo();
-        QCOMPARE(model.timeline().raw, settled);
+        QCOMPARE(model.documentObject(), settled);  // json-boundary: whole-document comparison
     }
     void mergedAndStaleTokens() {
         TimelineModel model;
@@ -82,21 +84,21 @@ private slots:
         const auto continuation = model.commitEdit("Move", model.clipsJson(), QJsonArray{moved}, 42, true);
         QCOMPARE(model.undoStack()->count(), 1);
         QVERIFY(continuation != first);
-        const auto current = model.timeline().raw;
+        const auto current = model.documentObject();  // json-boundary: whole-document comparison
         auto rejected = current; rejected.insert("name", "must not apply");
         QVERIFY(!model.settleCommand(first, rejected));
-        QCOMPARE(model.timeline().raw, current);
+        QCOMPARE(model.documentObject(), current);  // json-boundary: whole-document comparison
         QVERIFY(!model.settleCommand(0, rejected));
-        QCOMPARE(model.timeline().raw, current);
+        QCOMPARE(model.documentObject(), current);  // json-boundary: whole-document comparison
         QVERIFY(!model.settleCommand(9999999, rejected));
-        QCOMPARE(model.timeline().raw, current);
+        QCOMPARE(model.documentObject(), current);  // json-boundary: whole-document comparison
         auto invalid = current; invalid.insert("fps", -1);
         QVERIFY(!model.settleCommand(continuation, invalid));
-        QCOMPARE(model.timeline().raw, current);
+        QCOMPARE(model.documentObject(), current);  // json-boundary: whole-document comparison
         auto settled = current; settled.insert("name", "merged settled");
         QVERIFY(model.settleCommand(continuation, settled));
         model.undoStack()->undo(); model.undoStack()->redo();
-        QCOMPARE(model.timeline().raw, settled);
+        QCOMPARE(model.documentObject(), settled);  // json-boundary: whole-document comparison
         model.setTimeline(document());
         QVERIFY(!model.settleCommand(continuation, settled));
         const auto discarded = model.commitEdit("Drop", {}, QJsonArray{droppedClip()});
@@ -107,23 +109,23 @@ private slots:
     void laterCommandMakesSettlementStale() {
         TimelineModel model; model.setTimeline(document());
         const auto first = model.commitEdit("Drop", {}, QJsonArray{droppedClip()});
-        auto settled = model.timeline().raw; settled.insert("name", "settled");
+        auto settled = model.documentObject(); settled.insert("name", "settled");  // json-boundary: whole-document comparison
         auto moved = droppedClip(); moved.insert("startMs", 100);
         QVERIFY(model.commitEdit("Move", model.clipsJson(), QJsonArray{moved}));
-        const auto current = model.timeline().raw;
+        const auto current = model.documentObject();  // json-boundary: whole-document comparison
         QVERIFY(!model.settleCommand(first, settled));
-        QCOMPARE(model.timeline().raw, current);
+        QCOMPARE(model.documentObject(), current);  // json-boundary: whole-document comparison
         model.undoStack()->undo();
-        const auto undone = model.timeline().raw;
+        const auto undone = model.documentObject();  // json-boundary: whole-document comparison
         QVERIFY(!model.settleCommand(first, settled));
-        QCOMPARE(model.timeline().raw, undone);
+        QCOMPARE(model.documentObject(), undone);  // json-boundary: whole-document comparison
     }
     void tokenPreservesCppAndQmlTruthiness() {
         TimelineModel model;
         model.setTimeline(document());
-        QVERIFY(nt::app::registerEdit("hooks.rename", [](QJsonObject raw, const QJsonObject& payload) {
+        QVERIFY(nt::app::registerEdit("hooks.rename", nt::test::jsonTestEdit([](QJsonObject raw, const QJsonObject& payload) {
             raw.insert("name", payload.value("name")); return raw;
-        }));
+        })));
         bool cppResult = model.applyEdit("hooks.rename", {{"name", "cpp"}});
         QVERIFY(cppResult);
         QJSEngine engine;
@@ -141,8 +143,9 @@ private slots:
         auto timeline = document();
         auto clip = droppedClip();
         clip.insert("generatedMatte", QJsonObject{{"assetId", "cccccccccccccccccccccccccccccccc"}, {"unknown", 42}});
-        timeline.raw.insert("clips", QJsonArray{clip});
-        auto parsed = nt::parseTimelineJson(QJsonDocument(timeline.raw).toJson());
+        auto timelineJson = DocumentJsonView().document(timeline.root);  // json-boundary: parseTimelineJson takes JSON bytes
+        timelineJson.insert("clips", QJsonArray{clip});
+        auto parsed = nt::parseTimelineJson(QJsonDocument(timelineJson).toJson());
         QVERIFY(parsed.timeline);
         parsed.timeline->clips.front().generatedMattePath = "/cache/matte.mp4";
         TimelineModel model;

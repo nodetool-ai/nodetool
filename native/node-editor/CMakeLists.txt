@@ -8,6 +8,7 @@ include(cmake/sanitizers/Tests.cmake)
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Widgets QuickWidgets Qml Quick QuickControls2 Svg Network WebSockets Multimedia Test)
 qt_standard_project_setup(REQUIRES 6.12)
 include(cmake/Schema.cmake)
+include(cmake/OutputValues.cmake)
 # Configures only the QML components, their interfaces, the chat module and the
 # parity harness host (native/parity/host), without QtNodes, the graph runner
 # or the editor window. A components-only build needs Qt and nothing else.
@@ -69,9 +70,10 @@ add_library(node_editor_interfaces STATIC
  src/library/LibraryBrowser.cpp src/library/LibraryBrowser.h)
 target_include_directories(node_editor_interfaces PUBLIC src)
 # nodetool_media for the asset list model that LibraryBrowser fills.
-target_link_libraries(node_editor_interfaces PUBLIC node_editor_schema nodetool_media nodetool_account_qt Qt6::Core Qt6::Gui Qt6::Network)
+target_link_libraries(node_editor_interfaces PUBLIC node_editor_schema node_editor_output_values nodetool_media nodetool_account_qt Qt6::Core Qt6::Gui Qt6::Network)
 # QML_FOREIGN in the module and qmllint read these types from the metatypes.
 qt_extract_metatypes(node_editor_interfaces)
+qt_extract_metatypes(node_editor_output_values)
 # The editor's QML as the NodeTool.NodeEditor module, compiled by qmlcachegen.
 # Files load as qrc:/qt/qml/NodeTool/NodeEditor/<File>.qml: the alias drops the
 # qml/ source directory from the resource path.
@@ -113,7 +115,7 @@ if(BUILD_TESTING)
      src/media/AudioWaveform.cpp src/media/AudioWaveform.h
      src/media/VideoFrameView.cpp src/media/VideoFrameView.h
      src/media/Model3DView.cpp src/media/Model3DView.h
-     src/media/ChartView.cpp src/media/ChartView.h
+     src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
      src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
      src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
      src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)
@@ -127,7 +129,7 @@ if(BUILD_TESTING)
      src/media/AudioWaveform.cpp src/media/AudioWaveform.h
      src/media/VideoFrameView.cpp src/media/VideoFrameView.h
      src/media/Model3DView.cpp src/media/Model3DView.h
-     src/media/ChartView.cpp src/media/ChartView.h
+     src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
      src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
      src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
      src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)
@@ -141,7 +143,7 @@ if(BUILD_TESTING)
      src/media/AudioWaveform.cpp src/media/AudioWaveform.h
      src/media/VideoFrameView.cpp src/media/VideoFrameView.h
      src/media/Model3DView.cpp src/media/Model3DView.h
-     src/media/ChartView.cpp src/media/ChartView.h
+     src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
      src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
      src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
      src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)
@@ -171,9 +173,10 @@ if(BUILD_TESTING)
     add_test(NAME node_editor_schema COMMAND node_editor_schema_tests)
     # AccountControl.qml and its slot in StatusBar.qml against a real
     # AccountController and the account library's fake token server.
-    qt_add_executable(node_editor_account_control_component_tests tests/ui/AccountControlComponentTest.cpp)
-    target_link_libraries(node_editor_account_control_component_tests PRIVATE node_editor_interfaces node_editor_qml node_editor_qmlplugin Qt6::Quick Qt6::Test)
-    target_include_directories(node_editor_account_control_component_tests PRIVATE ../account/tests)
+    # It also drives the File menu's account entries (src/ui/AccountMenu.cpp).
+    qt_add_executable(node_editor_account_control_component_tests tests/ui/AccountControlComponentTest.cpp src/ui/AccountMenu.cpp)
+    target_link_libraries(node_editor_account_control_component_tests PRIVATE node_editor_interfaces node_editor_qml node_editor_qmlplugin Qt6::Quick Qt6::Widgets Qt6::Test)
+    target_include_directories(node_editor_account_control_component_tests PRIVATE ../account/tests src/ui)
     nodetool_use_ui_primitives(node_editor_account_control_component_tests)
     add_test(NAME node_editor_account_control_component COMMAND node_editor_account_control_component_tests)
     set_tests_properties(node_editor_account_control_component PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
@@ -250,9 +253,9 @@ add_library(node_editor_core STATIC
  src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h
  src/media/VideoFrameView.cpp src/media/VideoFrameView.h
  src/media/Model3DView.cpp src/media/Model3DView.h
- src/media/ChartView.cpp src/media/ChartView.h
+ src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
  src/ui/EditorChat.cpp src/ui/EditorChatTools.cpp src/ui/EditorChatSearch.cpp src/ui/EditorChatSearch.h
- src/ui/EditorWindow.cpp src/ui/EditorTabs.cpp src/ui/ChildSourceLoader.cpp src/ui/EditorComfy.cpp src/ui/CompositorLayoutDialog.cpp src/ui/CodeEditorDialog.cpp src/ui/EditorAppMenu.cpp src/ui/EditorWindow.h src/ui/CommandScore.h src/ui/EditorMenus.cpp src/ui/EditorViewport.cpp src/ui/EditorPanels.cpp src/ui/EditorPriceChip.cpp
+ src/ui/EditorWindow.cpp src/ui/EditorTabs.cpp src/ui/ChildSourceLoader.cpp src/ui/EditorComfy.cpp src/ui/CompositorLayoutDialog.cpp src/ui/CodeEditorDialog.cpp src/ui/EditorAppMenu.cpp src/ui/AccountMenu.cpp src/ui/AccountMenu.h src/ui/EditorWindow.h src/ui/CommandScore.h src/ui/EditorMenus.cpp src/ui/EditorViewport.cpp src/ui/EditorPanels.cpp src/ui/EditorPriceChip.cpp
  src/ui/CanvasCapture.cpp src/ui/CanvasCapture.h
  src/ui/CanvasOverlay.h src/ui/CanvasSurface.h
  src/ui/QuickCanvas.cpp src/ui/QuickCanvas.h)
@@ -331,7 +334,7 @@ if(BUILD_TESTING)
         src/media/AudioWaveform.cpp src/media/AudioWaveform.h
         src/media/VideoFrameView.cpp src/media/VideoFrameView.h
      src/media/Model3DView.cpp src/media/Model3DView.h
-     src/media/ChartView.cpp src/media/ChartView.h
+     src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
         src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
         src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
         src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)
@@ -602,7 +605,7 @@ set_tests_properties(node_editor_chat_window_component PROPERTIES ENVIRONMENT "Q
   src/media/AudioWaveform.cpp src/media/AudioWaveform.h
   src/media/VideoFrameView.cpp src/media/VideoFrameView.h
  src/media/Model3DView.cpp src/media/Model3DView.h
- src/media/ChartView.cpp src/media/ChartView.h
+ src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
   src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
   src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
   src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)

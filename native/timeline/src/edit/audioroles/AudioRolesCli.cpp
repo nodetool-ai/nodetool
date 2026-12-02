@@ -13,6 +13,7 @@
 #include "RoleAnalysis.h"
 #include "app/CliModes.h"
 #include "app/EditRegistry.h"
+#include "model/DocumentJsonView.h"
 #include "model/TimelineJson.h"
 
 #include <QCommandLineParser>
@@ -57,11 +58,12 @@ int audioRolesCli(int argc, char** argv) {
     std::vector<std::string> ids;
     for (const auto& id : parser.value(clips).split(',', Qt::SkipEmptyParts)) ids.push_back(id.toStdString());
     const auto wants = [&](const nt::Clip& clip, const std::function<bool(const QString&)>& role) {
-        if (!soundingType(clip.raw.value("mediaType").toString()) || !role(effectiveRole(clip.raw))) return false;
+        if (!soundingType(clip.node.get().mediaTypeOr()) || !role(effectiveClipRole(clip.node.get()))) return false;
         return ids.empty() || std::find(ids.begin(), ids.end(), clip.id) != ids.end();
     };
     const auto never = [] { return false; };
-    QJsonObject doc = timeline.raw;
+    DocumentJsonView jsonView;
+    QJsonObject doc = jsonView.document(timeline.root);
     QJsonObject report{{"action", what}};
     std::vector<std::string> list;
     if (what == u"match" || what == u"normalize") {
@@ -70,7 +72,7 @@ int audioRolesCli(int argc, char** argv) {
         }
         const bool peak = parser.value(mode) == u"peak";
         const double wanted = parser.value(target).toDouble();
-        const Goal goal{[&](const nt::Clip& clip) { return what == u"normalize" ? wanted : defaultTargetLufs(effectiveRole(clip.raw)); }, peak};
+        const Goal goal{[&](const nt::Clip& clip) { return what == u"normalize" ? wanted : defaultTargetLufs(effectiveClipRole(clip.node.get())); }, peak};
         const auto plan = volumesFor(measureClips(timeline, list, goal, never, {}));
         report.insert("clips", plan.rows);
         report.insert("silent", plan.silent);

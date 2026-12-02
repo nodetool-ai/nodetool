@@ -300,19 +300,24 @@ export async function lint({ root, buildDir, changed, clazy, jobs, prepareUnits 
       throw new Error("Building the selected objects failed");
     }
   }
+  // Several targets can compile one source, and the tools analyze a file once
+  // per database entry. Only the selected unit has its generated headers, so
+  // the tools read a database with that entry alone.
+  const database = mkdtempSync(join(tmpdir(), "nt-native-lint-db-"));
+  writeFileSync(join(database, "compile_commands.json"), JSON.stringify(units));
   const filter = headerFilter(files, root);
   const config = join(root, "native/.clang-tidy");
   const tasks = [];
   for (const unit of units) {
     const file = resolve(unit.directory, unit.file);
     tasks.push(() =>
-      run("clang-tidy", ["-p", buildDir, `--config-file=${config}`, `--header-filter=${filter}`, "--quiet", file])
+      run("clang-tidy", ["-p", database, `--config-file=${config}`, `--header-filter=${filter}`, "--quiet", file])
     );
     if (clazy) {
       tasks.push(() =>
         run(clazy.program, [
           "-p",
-          buildDir,
+          database,
           `--checks=${CLAZY_CHECKS.join(",")}`,
           `--header-filter=${filter}`,
           `--extra-arg=-resource-dir=${clazy.resourceDir}`,
@@ -322,7 +327,12 @@ export async function lint({ root, buildDir, changed, clazy, jobs, prepareUnits 
     }
   }
   log(`Analyzing ${units.length} translation unit(s) with clang-tidy${clazy ? " and clazy" : ""}, ${jobs} at a time.`);
-  const results = await pool(tasks, jobs);
+  let results;
+  try {
+    results = await pool(tasks, jobs);
+  } finally {
+    rmSync(database, { recursive: true, force: true });
+  }
   const diagnostics = [];
   const failures = [];
   for (const result of results) {

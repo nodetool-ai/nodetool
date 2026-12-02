@@ -45,5 +45,18 @@ TestCase {
         compare(tip.text, "Add keyframe (K)\nInsert at the playhead")
         action.shortcutText = "Shift+K"
         compare(tip.text, "Add keyframe (Shift+K)\nInsert at the playhead")
+        compare(tip.contentItem.text, tip.text)
+    }
+
+    // A hidden tooltip lays out no new text. It shows the current text when it opens.
+    function test_hiddenTooltipShowsTheCurrentText() {
+        const tip = findChild(action, "nativeButtonTooltip")
+        verify(!tip.visible)
+        const shown = tip.contentItem.text
+        action.description = "Changed while hidden"
+        compare(tip.contentItem.text, shown)
+        mouseMove(action, action.width / 2, action.height / 2)
+        tryVerify(() => tip.visible, 1500)
+        compare(tip.contentItem.text, "Add keyframe\nChanged while hidden")
     }
 }

@@ -228,6 +228,7 @@ describe("cloud provider + pack allowlists", () => {
       "runcrate",
       "standardcompute",
       "uberllm",
+      "morse",
       "fal_ai",
       "kie",
       "replicate",

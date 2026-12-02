@@ -9,15 +9,54 @@ const recommendedOutput = z.array(unifiedModel.extend({
   supported_systems: z.array(z.enum(["darwin", "linux", "windows"])).optional()
 }));
 
+/** Input of `models.huggingfaceSearch`. */
+export interface HuggingfaceSearchInput {
+  query?: string;
+  type?: string;
+}
+
+/** Input of `models.recommended`. */
+export interface RecommendedInput {
+  check_servers?: boolean;
+}
+
+type ModelRecord = z.infer<typeof unifiedModel>;
+type RecommendedRecord = z.infer<typeof recommendedOutput>[number];
+
+export interface ApiClient {
+  models: {
+    all: { query: () => Promise<ModelRecord[]> };
+    ollama: { query: () => Promise<ModelRecord[]> };
+    huggingfaceSearch: {
+      query: (input: HuggingfaceSearchInput) => Promise<ModelRecord[]>;
+    };
+    huggingfaceList: { query: () => Promise<ModelRecord[]> };
+    recommended: {
+      query: (input: RecommendedInput) => Promise<RecommendedRecord[]>;
+    };
+  };
+}
+
 /** Validate remote model records without importing the server application. */
-export function createApiClient(apiUrl: string) {
+export function createApiClient(apiUrl: string): ApiClient {
   const client = createRpcClient(apiUrl);
-  const query = (path: string) => ({ query: async (input?: unknown) => modelsOutput.parse(await client.query(path, input)) });
-  return { models: {
-    all: query("models.all"),
-    ollama: query("models.ollama"),
-    huggingfaceSearch: query("models.huggingfaceSearch"),
-    huggingfaceList: query("models.huggingfaceList"),
-    recommended: { query: async (input?: unknown) => recommendedOutput.parse(await client.query("models.recommended", input)) }
-  } };
+  const list =
+    (path: string) =>
+    async (): Promise<ModelRecord[]> =>
+      modelsOutput.parse(await client.query(path));
+  return {
+    models: {
+      all: { query: list("models.all") },
+      ollama: { query: list("models.ollama") },
+      huggingfaceSearch: {
+        query: async (input) =>
+          modelsOutput.parse(await client.query("models.huggingfaceSearch", input))
+      },
+      huggingfaceList: { query: list("models.huggingfaceList") },
+      recommended: {
+        query: async (input) =>
+          recommendedOutput.parse(await client.query("models.recommended", input))
+      }
+    }
+  };
 }

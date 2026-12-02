@@ -33,11 +33,17 @@ ToolTip {
         }
     }
     onHostedChanged: syncHost(visible)
-    onTextChanged: if (hostShowing) syncHost(true)
+    // A hidden tooltip keeps its last shown text, so a text change lays out nothing and an exit fade
+    // keeps its words. Many hidden tooltips change text together when their buttons change state.
+    property string shownText: ""
+    onTextChanged: {
+        if (visible) { shownText = text }
+        if (hostShowing) syncHost(true)
+    }
     // Hide on aboutToHide, not closed: the exit transition delays closed, so a stale hide would arrive after
     // the next tooltip's request and cancel it.
     onAboutToHide: syncHost(false)
-    onAboutToShow: { tracker.prepare(); syncHost(true) }
+    onAboutToShow: { shownText = text; tracker.prepare(); syncHost(true) }
     Ui.TooltipTracker {
         id: tracker
         trigger: root.trigger
@@ -46,6 +52,6 @@ ToolTip {
         followsTrigger: root.followsTrigger
         onDismissed: root.close()
     }
-    contentItem: Ui.Text { text: root.text; role: Typography.SansCaption; wrapMode: Text.Wrap; clip: true }
+    contentItem: Ui.Text { text: root.shownText; role: Typography.SansCaption; wrapMode: Text.Wrap; clip: true }
     background: Rectangle { color: Theme.surfaceOverlay; radius: Metrics.radiusOverlay; border.width: Metrics.border; border.color: Theme.borderControl }
 }

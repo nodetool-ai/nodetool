@@ -2,230 +2,35 @@
 
 #include <QFontMetricsF>
 #include <QPainter>
+#include <QHash>
 #include <QPainterPath>
 #include <QtMath>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 
 namespace nodetool::node_editor {
-namespace {
 
-bool toFiniteDouble(const QVariant &v, double &out) {
-  if (!v.isValid() || v.isNull()) { return false; }
-  bool ok = false;
-  const double d = v.toDouble(&ok);
-  if (!ok || !std::isfinite(d)) { return false; }
-  out = d;
-  return true;
+ChartView::ChartView(QQuickItem *parent) : RasterItem(parent) {
+  connect(this, &ChartView::styleChanged, this, &ChartView::requestRaster);
 }
 
-QString extractLayoutTitle(const QVariant &raw) {
-  if (raw.metaType() == QMetaType::fromType<QString>()) { return raw.toString().trimmed(); }
-  return raw.toMap().value(QStringLiteral("text")).toString().trimmed();
-}
-
-QColor parseColorHint(const QVariant &raw) {
-  if (raw.metaType() == QMetaType::fromType<QString>()) {
-    const QColor c(raw.toString());
-    if (c.isValid()) { return c; }
-  }
-  return {};
-}
-
-QString formatTick(double value) {
-  if (std::abs(value) < 1e-9) { return QStringLiteral("0"); }
-  if (std::abs(value) >= 1000000.0) { return QString::number(value / 1000000.0, 'g', 3) + QStringLiteral("M"); }
-  if (std::abs(value) >= 10000.0) { return QString::number(value / 1000.0, 'g', 3) + QStringLiteral("k"); }
-  return QString::number(value, 'g', 4);
-}
-
-} // namespace
-
-ChartView::ChartView(QQuickItem *parent) : QQuickPaintedItem(parent) {
-  setAntialiasing(true);
-  connect(this, &QQuickItem::widthChanged, this, [this] { update(); });
-  connect(this, &QQuickItem::heightChanged, this, [this] { update(); });
-}
-
-void ChartView::setConfig(const QVariantMap &config) {
-  if (config_ == config) { return; }
-  config_ = config;
-  rebuild();
-  emit configChanged();
-  update();
-}
-
-void ChartView::setBackgroundColor(const QColor &color) {
-  if (backgroundColor_ == color) { return; }
-  backgroundColor_ = color;
-  emit styleChanged();
-  update();
-}
-
-void ChartView::setGridColor(const QColor &color) {
-  if (gridColor_ == color) { return; }
-  gridColor_ = color;
-  emit styleChanged();
-  update();
-}
-
-void ChartView::setAxisColor(const QColor &color) {
-  if (axisColor_ == color) { return; }
-  axisColor_ = color;
-  emit styleChanged();
-  update();
-}
-
-void ChartView::setTextColor(const QColor &color) {
-  if (textColor_ == color) { return; }
-  textColor_ = color;
-  emit styleChanged();
-  update();
-}
-
-void ChartView::setPaletteColors(const QVariantList &colors) {
-  if (paletteColors_ == colors) { return; }
-  paletteColors_ = colors;
-  emit styleChanged();
-  update();
+void ChartView::setChart(const OutputChart &chart) {
+  if (chart_ == chart) { return; }
+  chart_ = chart;
+  emit chartChanged();
+  requestRaster();
 }
 
 QColor ChartView::seriesColor(size_t index, const QColor &explicitColor) const {
   if (explicitColor.isValid()) { return explicitColor; }
-  if (!paletteColors_.isEmpty()) {
-    const QColor c = paletteColors_[qsizetype(index % size_t(paletteColors_.size()))].value<QColor>();
-    if (c.isValid()) { return c; }
-  }
-  static const QList<QColor> defaults{
-      QColor(116, 158, 255), QColor(86, 204, 157), QColor(245, 166, 35),
-      QColor(235, 107, 134), QColor(168, 130, 255), QColor(79, 195, 247)};
-  return defaults[qsizetype(index % size_t(defaults.size()))];
-}
-
-void ChartView::rebuild() {
-  traces_.clear();
-  title_.clear();
-  xAxisTitle_.clear();
-  yAxisTitle_.clear();
-  stackedBars_ = false;
-  showLegend_ = true;
-
-  const auto layout = config_.value(QStringLiteral("layout")).toMap();
-  title_ = extractLayoutTitle(layout.value(QStringLiteral("title")));
-  xAxisTitle_ = extractLayoutTitle(layout.value(QStringLiteral("xaxis")).toMap().value(QStringLiteral("title")));
-  yAxisTitle_ = extractLayoutTitle(layout.value(QStringLiteral("yaxis")).toMap().value(QStringLiteral("title")));
-  stackedBars_ = layout.value(QStringLiteral("barmode")).toString().toLower() == QLatin1String("stack");
-  if (layout.contains(QStringLiteral("showlegend"))) {
-    showLegend_ = layout.value(QStringLiteral("showlegend")).toBool();
-  }
-
-  const auto data = config_.value(QStringLiteral("data")).toList();
-  for (qsizetype i = 0; i < std::min<qsizetype>(data.size(), 16); ++i) {
-    const auto raw = data[i].toMap();
-    const auto rawType = raw.value(QStringLiteral("type")).toString().toLower();
-    const auto type = rawType.isEmpty() ? QStringLiteral("scatter") : rawType;
-    Trace trace;
-    trace.name = raw.value(QStringLiteral("name")).toString();
-    trace.mode = raw.value(QStringLiteral("mode")).toString().toLower();
-    trace.fillToZero = raw.value(QStringLiteral("fill")).toString().startsWith(QLatin1String("to"));
-    trace.horizontal = raw.value(QStringLiteral("orientation")).toString().toLower() == QLatin1String("h");
-    trace.color = parseColorHint(raw.value(QStringLiteral("marker")).toMap().value(QStringLiteral("color")));
-    if (!trace.color.isValid()) {
-      trace.color = parseColorHint(raw.value(QStringLiteral("line")).toMap().value(QStringLiteral("color")));
-    }
-
-    if (type == QLatin1String("pie")) {
-      trace.kind = TraceKind::Pie;
-      const auto values = raw.value(QStringLiteral("values")).toList();
-      const auto labels = raw.value(QStringLiteral("labels")).toList();
-      for (qsizetype j = 0; j < std::min<qsizetype>(values.size(), 64); ++j) {
-        double val = 0.0;
-        if (!toFiniteDouble(values[j], val) || val < 0.0) { continue; }
-        trace.ys.push_back(val);
-        trace.categories.append(j < labels.size() ? labels[j].toString() : QString::number(j + 1));
-      }
-      if (!trace.ys.empty()) { traces_.push_back(std::move(trace)); }
-      continue;
-    }
-
-    if (type == QLatin1String("histogram")) {
-      trace.kind = TraceKind::Bar;
-      std::vector<double> samples;
-      const auto xs = raw.value(QStringLiteral("x")).toList();
-      const auto source = xs.isEmpty() ? raw.value(QStringLiteral("y")).toList() : xs;
-      for (qsizetype j = 0; j < std::min<qsizetype>(source.size(), 4096); ++j) {
-        double v = 0.0;
-        if (toFiniteDouble(source[j], v)) { samples.push_back(v); }
-      }
-      if (!samples.empty()) {
-        const auto [minIt, maxIt] = std::minmax_element(samples.begin(), samples.end());
-        const double minV = *minIt;
-        const double maxV = *maxIt;
-        const int bins = std::clamp(int(std::ceil(std::sqrt(double(samples.size())))), 4, 20);
-        std::vector<int> counts(size_t(bins), 0);
-        const double span = maxV - minV;
-        for (const double v : samples) {
-          const int b = span > 1e-12 ? std::clamp(int(std::floor((v - minV) / span * bins)), 0, bins - 1) : 0;
-          ++counts[size_t(b)];
-        }
-        trace.categoricalX = true;
-        for (int b = 0; b < bins; ++b) {
-          const double edge = minV + (span * b) / bins;
-          trace.categories.append(formatTick(edge));
-          trace.xs.push_back(double(b));
-          trace.ys.push_back(double(counts[size_t(b)]));
-        }
-        traces_.push_back(std::move(trace));
-      }
-      continue;
-    }
-
-    if (type == QLatin1String("bar")) {
-      trace.kind = TraceKind::Bar;
-    } else if (type == QLatin1String("scatter") || type == QLatin1String("scattergl") || type == QLatin1String("line")) {
-      trace.kind = TraceKind::Line;
-      if (trace.mode.isEmpty()) { trace.mode = QStringLiteral("lines+markers"); }
-    } else {
-      continue;
-    }
-
-    const auto xList = raw.value(QStringLiteral("x")).toList();
-    const auto yList = raw.value(QStringLiteral("y")).toList();
-    const auto &catSource = trace.horizontal ? yList : xList;
-    const auto &valSource = trace.horizontal ? xList : yList;
-    if (valSource.isEmpty()) { continue; }
-
-    bool allNumericCat = !catSource.isEmpty();
-    for (qsizetype j = 0; j < std::min<qsizetype>(catSource.size(), 1000) && allNumericCat; ++j) {
-      double dummy = 0.0;
-      if (!toFiniteDouble(catSource[j], dummy)) { allNumericCat = false; }
-    }
-    trace.categoricalX = (!allNumericCat && !catSource.isEmpty()) || trace.kind == TraceKind::Bar;
-
-    const qsizetype count = std::min<qsizetype>(valSource.size(), 1000);
-    for (qsizetype j = 0; j < count; ++j) {
-      double yv = 0.0;
-      if (!toFiniteDouble(valSource[j], yv)) { continue; }
-      double xv = double(j);
-      if (j < catSource.size()) {
-        if (trace.categoricalX) {
-          trace.categories.append(catSource[j].toString());
-        } else {
-          toFiniteDouble(catSource[j], xv);
-        }
-      } else if (trace.categoricalX) {
-        trace.categories.append(QString::number(j + 1));
-      }
-      trace.xs.push_back(xv);
-      trace.ys.push_back(yv);
-    }
-    if (!trace.ys.empty()) { traces_.push_back(std::move(trace)); }
-  }
+  const std::array colors{seriesColor1_, seriesColor2_, seriesColor3_, seriesColor4_, seriesColor5_, seriesColor6_};
+  return colors.at(index % colors.size());
 }
 
 void ChartView::paintPie(QPainter *painter, const QRectF &plotRect) const {
-  const auto &trace = traces_.front();
+  const auto &trace = chart_.traces.front();
   double total = 0.0;
   for (const double v : trace.ys) { total += v; }
   if (total <= 0.0) { return; }
@@ -245,7 +50,7 @@ void ChartView::paintPie(QPainter *painter, const QRectF &plotRect) const {
     startAngle += span;
   }
 
-  if (legendRight && showLegend_) {
+  if (legendRight && chart_.showLegend) {
     QFont font = painter->font();
     font.setPixelSize(11);
     painter->setFont(font);
@@ -269,7 +74,7 @@ void ChartView::paintCartesian(QPainter *painter, const QRectF &plotRect) const 
 
   bool anyCategorical = false;
   QStringList allCategories;
-  for (const auto &t : traces_) {
+  for (const auto &t : chart_.traces) {
     if (t.categoricalX) {
       anyCategorical = true;
       for (const auto &c : t.categories) {
@@ -284,11 +89,11 @@ void ChartView::paintCartesian(QPainter *painter, const QRectF &plotRect) const 
   double maxY = std::numeric_limits<double>::lowest();
   bool hasBar = false;
 
-  if (stackedBars_) {
+  if (chart_.stackedBars) {
     QHash<int, double> posSums;
     QHash<int, double> negSums;
-    for (const auto &t : traces_) {
-      if (t.kind == TraceKind::Bar) {
+    for (const auto &t : chart_.traces) {
+      if (t.kind == OutputChartTrace::Kind::Bar) {
         hasBar = true;
         for (size_t j = 0; j < t.ys.size(); ++j) {
           const int key = int(j);
@@ -301,8 +106,8 @@ void ChartView::paintCartesian(QPainter *painter, const QRectF &plotRect) const 
     for (const double s : negSums) { minY = std::min(minY, s); }
   }
 
-  for (const auto &t : traces_) {
-    if (t.kind == TraceKind::Bar) { hasBar = true; }
+  for (const auto &t : chart_.traces) {
+    if (t.kind == OutputChartTrace::Kind::Bar) { hasBar = true; }
     for (const double x : t.xs) {
       minX = std::min(minX, x);
       maxX = std::max(maxX, x);
@@ -356,7 +161,7 @@ void ChartView::paintCartesian(QPainter *painter, const QRectF &plotRect) const 
     painter->drawLine(QPointF(plotRect.left(), py), QPointF(plotRect.right(), py));
     painter->setPen(textColor_);
     painter->drawText(QRectF(2.0, py - 8.0, plotRect.left() - 6.0, 16.0),
-                      Qt::AlignRight | Qt::AlignVCenter, formatTick(val));
+                      Qt::AlignRight | Qt::AlignVCenter, formatChartTick(val));
   }
   painter->setPen(QPen(axisColor_, 1.0));
   painter->drawLine(plotRect.topLeft(), plotRect.bottomLeft());
@@ -378,14 +183,14 @@ void ChartView::paintCartesian(QPainter *painter, const QRectF &plotRect) const 
       const double val = minX + (maxX - minX) * double(i) / double(xTicks);
       const qreal px = mapX(val);
       painter->drawText(QRectF(px - 28.0, plotRect.bottom() + 3.0, 56.0, 14.0),
-                        Qt::AlignHCenter | Qt::AlignTop, formatTick(val));
+                        Qt::AlignHCenter | Qt::AlignTop, formatChartTick(val));
     }
   }
 
   // Draw bar traces first, then line/scatter traces.
   int barTraceCount = 0;
-  for (const auto &t : traces_) {
-    if (t.kind == TraceKind::Bar) { ++barTraceCount; }
+  for (const auto &t : chart_.traces) {
+    if (t.kind == OutputChartTrace::Kind::Bar) { ++barTraceCount; }
   }
   int barOrdinal = 0;
   QHash<int, double> stackPos;
@@ -394,24 +199,24 @@ void ChartView::paintCartesian(QPainter *painter, const QRectF &plotRect) const 
   painter->save();
   painter->setClipRect(plotRect.adjusted(-2.0, -2.0, 2.0, 2.0));
 
-  for (size_t idx = 0; idx < traces_.size(); ++idx) {
-    const auto &t = traces_[idx];
+  for (size_t idx = 0; idx < chart_.traces.size(); ++idx) {
+    const auto &t = chart_.traces[idx];
     const QColor color = seriesColor(idx, t.color);
 
-    if (t.kind == TraceKind::Bar) {
+    if (t.kind == OutputChartTrace::Kind::Bar) {
       const qreal groupWidth = anyCategorical && !allCategories.isEmpty()
                                    ? (plotRect.width() / qreal(allCategories.size())) * 0.72
                                    : std::max<qreal>(6.0, plotRect.width() / qreal(std::max<size_t>(t.ys.size(), 1)) * 0.68);
-      const qreal barWidth = stackedBars_ ? groupWidth : groupWidth / qreal(std::max(1, barTraceCount));
+      const qreal barWidth = chart_.stackedBars ? groupWidth : groupWidth / qreal(std::max(1, barTraceCount));
       for (size_t j = 0; j < t.ys.size(); ++j) {
         const double xKey = anyCategorical && j < size_t(t.categories.size())
                                 ? double(allCategories.indexOf(t.categories[qsizetype(j)]))
                                 : t.xs[j];
         const qreal center = mapX(xKey);
-        const qreal left = stackedBars_ ? center - barWidth / 2.0
+        const qreal left = chart_.stackedBars ? center - barWidth / 2.0
                                         : center - groupWidth / 2.0 + barWidth * qreal(barOrdinal);
         double baseVal = 0.0;
-        if (stackedBars_) {
+        if (chart_.stackedBars) {
           auto &acc = t.ys[j] >= 0.0 ? stackPos : stackNeg;
           baseVal = acc.value(int(j), 0.0);
           acc[int(j)] = baseVal + t.ys[j];
@@ -462,14 +267,14 @@ void ChartView::paintCartesian(QPainter *painter, const QRectF &plotRect) const 
   painter->restore();
 
   // Optional legend strip at top right when multiple named series exist.
-  if (showLegend_ && traces_.size() > 1) {
+  if (chart_.showLegend && chart_.traces.size() > 1) {
     qreal lx = plotRect.right();
-    for (size_t idx = traces_.size(); idx-- > 0;) {
-      const QString label = traces_[idx].name.isEmpty() ? QStringLiteral("Series %1").arg(idx + 1) : traces_[idx].name;
+    for (size_t idx = chart_.traces.size(); idx-- > 0;) {
+      const QString label = chart_.traces[idx].name.isEmpty() ? QStringLiteral("Series %1").arg(idx + 1) : chart_.traces[idx].name;
       const qreal labelW = std::min<qreal>(90.0, QFontMetricsF(tickFont).horizontalAdvance(label) + 18.0);
       if (lx - labelW < plotRect.left()) { break; }
       lx -= labelW;
-      painter->fillRect(QRectF(lx, plotRect.top() - 14.0, 8.0, 8.0), seriesColor(idx, traces_[idx].color));
+      painter->fillRect(QRectF(lx, plotRect.top() - 14.0, 8.0, 8.0), seriesColor(idx, chart_.traces[idx].color));
       painter->setPen(textColor_);
       painter->drawText(QRectF(lx + 11.0, plotRect.top() - 16.0, labelW - 14.0, 13.0),
                         Qt::AlignLeft | Qt::AlignVCenter,
@@ -478,15 +283,18 @@ void ChartView::paintCartesian(QPainter *painter, const QRectF &plotRect) const 
   }
 }
 
-void ChartView::paint(QPainter *painter) {
+QImage ChartView::rasterize(qreal devicePixelRatio) {
   const QRectF bounds = boundingRect();
-  if (bounds.width() <= 1.0 || bounds.height() <= 1.0) { return; }
+  QImage image((bounds.size() * devicePixelRatio).toSize(), QImage::Format_ARGB32_Premultiplied);
+  image.setDevicePixelRatio(devicePixelRatio);
+  image.fill(backgroundColor_);
+  if (chart_.traces.empty()) { return image; }
+  QPainter canvas(&image);
+  QPainter *painter = &canvas;
   painter->setRenderHint(QPainter::Antialiasing, true);
-  painter->fillRect(bounds, backgroundColor_);
-  if (traces_.empty()) { return; }
 
   qreal topPad = 12.0;
-  if (!title_.isEmpty()) {
+  if (!chart_.title.isEmpty()) {
     QFont titleFont = painter->font();
     titleFont.setPixelSize(12);
     titleFont.setWeight(QFont::DemiBold);
@@ -494,32 +302,33 @@ void ChartView::paint(QPainter *painter) {
     painter->setPen(textColor_);
     painter->drawText(QRectF(8.0, 4.0, bounds.width() - 16.0, 18.0),
                       Qt::AlignHCenter | Qt::AlignVCenter,
-                      QFontMetricsF(titleFont).elidedText(title_, Qt::ElideRight, bounds.width() - 16.0));
+                      QFontMetricsF(titleFont).elidedText(chart_.title, Qt::ElideRight, bounds.width() - 16.0));
     topPad = 26.0;
   }
-  if (showLegend_ && traces_.size() > 1 && traces_.front().kind != TraceKind::Pie) {
+  if (chart_.showLegend && chart_.traces.size() > 1 && chart_.traces.front().kind != OutputChartTrace::Kind::Pie) {
     topPad += 14.0;
   }
 
-  if (traces_.front().kind == TraceKind::Pie) {
+  if (chart_.traces.front().kind == OutputChartTrace::Kind::Pie) {
     paintPie(painter, bounds.adjusted(8.0, topPad, -8.0, -8.0));
-    return;
+    return image;
   }
 
-  const qreal bottomPad = xAxisTitle_.isEmpty() ? 22.0 : 36.0;
+  const qreal bottomPad = chart_.xAxisTitle.isEmpty() ? 22.0 : 36.0;
   const qreal leftPad = 46.0;
   const QRectF plotRect(leftPad, topPad, std::max<qreal>(1.0, bounds.width() - leftPad - 12.0),
                         std::max<qreal>(1.0, bounds.height() - topPad - bottomPad));
   paintCartesian(painter, plotRect);
 
-  if (!xAxisTitle_.isEmpty()) {
+  if (!chart_.xAxisTitle.isEmpty()) {
     QFont labelFont = painter->font();
     labelFont.setPixelSize(10);
     painter->setFont(labelFont);
     painter->setPen(textColor_);
     painter->drawText(QRectF(plotRect.left(), bounds.bottom() - 15.0, plotRect.width(), 14.0),
-                      Qt::AlignHCenter | Qt::AlignVCenter, xAxisTitle_);
+                      Qt::AlignHCenter | Qt::AlignVCenter, chart_.xAxisTitle);
   }
+  return image;
 }
 
 } // namespace nodetool::node_editor

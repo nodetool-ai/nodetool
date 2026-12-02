@@ -1,0 +1,1131 @@
+{
+    "duration bad": {
+        "unchanged": true
+    },
+    "duration clamp": {
+        "changed": {
+            "pwipe": {
+                "durationMs": 10000,
+                "id": "pwipe",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "pwipe",
+                "outPointMs": 11000,
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "twipe",
+                "versions": [
+                ]
+            },
+            "wipe": {
+                "durationMs": 5000,
+                "id": "wipe",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "wipe",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "twipe",
+                "transitionIn": {
+                    "custom": 7,
+                    "direction": "up",
+                    "durationMs": 5000,
+                    "softness": 0.3,
+                    "type": "wipe"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "duration none": {
+        "unchanged": true
+    },
+    "duration open": {
+        "changed": {
+            "open": {
+                "durationMs": 5000,
+                "id": "open",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "open",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "topen",
+                "transitionIn": {
+                    "durationMs": 450,
+                    "strength": 0.5,
+                    "type": "morph"
+                },
+                "versions": [
+                ]
+            },
+            "popen": {
+                "durationMs": 5450,
+                "id": "popen",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "popen",
+                "outPointMs": 6450,
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "topen",
+                "versions": [
+                ]
+            }
+        }
+    },
+    "duration raw": {
+        "changed": {
+            "praw": {
+                "durationMs": 5300,
+                "id": "praw",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "praw",
+                "outPointMs": 6300,
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "traw",
+                "versions": [
+                ]
+            },
+            "raw": {
+                "durationMs": 5000,
+                "id": "raw",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "raw",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "traw",
+                "transitionIn": {
+                    "durationMs": 300,
+                    "type": "crossfade"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "duration set": {
+        "changed": {
+            "dip": {
+                "durationMs": 5000,
+                "id": "dip",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "dip",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tdip",
+                "transitionIn": {
+                    "color": "#ff0000",
+                    "durationMs": 1200,
+                    "type": "dipToColor"
+                },
+                "versions": [
+                ]
+            },
+            "pdip": {
+                "durationMs": 6200,
+                "id": "pdip",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "pdip",
+                "outPointMs": 7200,
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "tdip",
+                "versions": [
+                ]
+            }
+        }
+    },
+    "duration zero kind": {
+        "changed": {
+            "pzero": {
+                "durationMs": 5300,
+                "id": "pzero",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "pzero",
+                "outPointMs": 6300,
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "tzero",
+                "versions": [
+                ]
+            },
+            "zero": {
+                "durationMs": 5000,
+                "id": "zero",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "zero",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tzero",
+                "transitionIn": {
+                    "durationMs": 300,
+                    "type": "crossfade"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "mode auto": {
+        "changed": {
+            "dip": {
+                "durationMs": 5000,
+                "id": "dip",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "dip",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tdip",
+                "versions": [
+                ]
+            }
+        }
+    },
+    "mode crossfade from dip": {
+        "changed": {
+            "dip": {
+                "durationMs": 5000,
+                "id": "dip",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "dip",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tdip",
+                "transitionIn": {
+                    "durationMs": 600,
+                    "type": "crossfade"
+                },
+                "versions": [
+                ]
+            },
+            "pdip": {
+                "durationMs": 5600,
+                "id": "pdip",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "pdip",
+                "outPointMs": 6600,
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "tdip",
+                "versions": [
+                ]
+            }
+        }
+    },
+    "mode dip from wipe": {
+        "changed": {
+            "pwipe": {
+                "durationMs": 5500,
+                "id": "pwipe",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "pwipe",
+                "outPointMs": 6500,
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "twipe",
+                "versions": [
+                ]
+            },
+            "wipe": {
+                "durationMs": 5000,
+                "id": "wipe",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "wipe",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "twipe",
+                "transitionIn": {
+                    "color": "#000000",
+                    "durationMs": 500,
+                    "type": "dipToColor"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "mode none": {
+        "changed": {
+            "leak": {
+                "durationMs": 5000,
+                "id": "leak",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "leak",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tleak",
+                "transitionIn": {
+                    "durationMs": 0,
+                    "type": "crossfade"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "mode on bad": {
+        "changed": {
+            "badtype": {
+                "durationMs": 5000,
+                "id": "badtype",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "badtype",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tbadtype",
+                "transitionIn": {
+                    "direction": "left",
+                    "durationMs": 500,
+                    "softness": 0.1,
+                    "type": "wipe"
+                },
+                "versions": [
+                ]
+            },
+            "pbadtype": {
+                "durationMs": 5500,
+                "id": "pbadtype",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "pbadtype",
+                "outPointMs": 6500,
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "tbadtype",
+                "versions": [
+                ]
+            }
+        }
+    },
+    "mode on none": {
+        "unchanged": true
+    },
+    "mode on raw": {
+        "changed": {
+            "praw": {
+                "durationMs": 5500,
+                "id": "praw",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "praw",
+                "outPointMs": 6500,
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "traw",
+                "versions": [
+                ]
+            },
+            "raw": {
+                "durationMs": 5000,
+                "id": "raw",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "raw",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "traw",
+                "transitionIn": {
+                    "durationMs": 500,
+                    "type": "crossfade"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "mode on zero": {
+        "changed": {
+            "pzero": {
+                "durationMs": 5500,
+                "id": "pzero",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "pzero",
+                "outPointMs": 6500,
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "tzero",
+                "versions": [
+                ]
+            },
+            "zero": {
+                "durationMs": 5000,
+                "id": "zero",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "zero",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tzero",
+                "transitionIn": {
+                    "color": "#000000",
+                    "durationMs": 500,
+                    "type": "dipToColor"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "mode push from wipe": {
+        "changed": {
+            "pwipe": {
+                "durationMs": 5500,
+                "id": "pwipe",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "pwipe",
+                "outPointMs": 6500,
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "twipe",
+                "versions": [
+                ]
+            },
+            "wipe": {
+                "durationMs": 5000,
+                "id": "wipe",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "wipe",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "twipe",
+                "transitionIn": {
+                    "direction": "up",
+                    "durationMs": 500,
+                    "type": "push"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "mode slide from grad": {
+        "changed": {
+            "grad": {
+                "durationMs": 5000,
+                "id": "grad",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "grad",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tgrad",
+                "transitionIn": {
+                    "direction": "left",
+                    "durationMs": 500,
+                    "type": "slide"
+                },
+                "versions": [
+                ]
+            },
+            "pgrad": {
+                "durationMs": 5500,
+                "id": "pgrad",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "pgrad",
+                "outPointMs": 6500,
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "tgrad",
+                "versions": [
+                ]
+            }
+        }
+    },
+    "mode unknown": {
+        "unchanged": true
+    },
+    "mode wipe from dip": {
+        "changed": {
+            "dip": {
+                "durationMs": 5000,
+                "id": "dip",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "dip",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tdip",
+                "transitionIn": {
+                    "direction": "left",
+                    "durationMs": 600,
+                    "softness": 0.1,
+                    "type": "wipe"
+                },
+                "versions": [
+                ]
+            },
+            "pdip": {
+                "durationMs": 5600,
+                "id": "pdip",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "pdip",
+                "outPointMs": 6600,
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "tdip",
+                "versions": [
+                ]
+            }
+        }
+    },
+    "mode zoom from cross": {
+        "changed": {
+            "cross": {
+                "durationMs": 5000,
+                "id": "cross",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "cross",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tcross",
+                "transitionIn": {
+                    "durationMs": 400,
+                    "easing": "easeIn",
+                    "type": "zoom"
+                },
+                "versions": [
+                ]
+            },
+            "pcross": {
+                "durationMs": 5400,
+                "id": "pcross",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "pcross",
+                "outPointMs": 6400,
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "tcross",
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch bad type fixed": {
+        "changed": {
+            "badtype": {
+                "durationMs": 5000,
+                "id": "badtype",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "badtype",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tbadtype",
+                "transitionIn": {
+                    "direction": "down",
+                    "durationMs": 300,
+                    "type": "wipe"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch bad type values": {
+        "changed": {
+            "badtype": {
+                "durationMs": 5000,
+                "id": "badtype",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "badtype",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tbadtype",
+                "transitionIn": {
+                    "direction": 3,
+                    "durationMs": "long",
+                    "softness": 0.2,
+                    "type": "wipe"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch color": {
+        "changed": {
+            "dip": {
+                "durationMs": 5000,
+                "id": "dip",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "dip",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tdip",
+                "transitionIn": {
+                    "color": "#00ff00",
+                    "durationMs": 600,
+                    "type": "dipToColor"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch color wrong type": {
+        "changed": {
+            "dip": {
+                "durationMs": 5000,
+                "id": "dip",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "dip",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tdip",
+                "transitionIn": {
+                    "color": 4,
+                    "durationMs": 600,
+                    "type": "dipToColor"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch duration": {
+        "changed": {
+            "dip": {
+                "durationMs": 5000,
+                "id": "dip",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "dip",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tdip",
+                "transitionIn": {
+                    "color": "#ff0000",
+                    "durationMs": 900,
+                    "type": "dipToColor"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch easing": {
+        "changed": {
+            "cross": {
+                "durationMs": 5000,
+                "id": "cross",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "cross",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tcross",
+                "transitionIn": {
+                    "durationMs": 400,
+                    "easing": "easeOut",
+                    "type": "crossfade"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch easing blank": {
+        "changed": {
+            "cross": {
+                "durationMs": 5000,
+                "id": "cross",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "cross",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tcross",
+                "transitionIn": {
+                    "durationMs": 400,
+                    "type": "crossfade"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch easing clear": {
+        "changed": {
+            "cross": {
+                "durationMs": 5000,
+                "id": "cross",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "cross",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tcross",
+                "transitionIn": {
+                    "durationMs": 400,
+                    "type": "crossfade"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch leak color": {
+        "changed": {
+            "leak": {
+                "durationMs": 5000,
+                "id": "leak",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "leak",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tleak",
+                "transitionIn": {
+                    "color": "#0000ff",
+                    "durationMs": 700,
+                    "scale": 1.5,
+                    "type": "lightLeak"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch locked": {
+        "unchanged": true
+    },
+    "patch map": {
+        "changed": {
+            "grad": {
+                "durationMs": 5000,
+                "id": "grad",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "grad",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tgrad",
+                "transitionIn": {
+                    "direction": "left",
+                    "durationMs": 500,
+                    "map": "radial",
+                    "scale": 2,
+                    "seed": 9,
+                    "type": "gradientWipe"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch map bad": {
+        "changed": {
+            "grad": {
+                "durationMs": 5000,
+                "id": "grad",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "grad",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tgrad",
+                "transitionIn": {
+                    "direction": "left",
+                    "durationMs": 500,
+                    "map": "spiral",
+                    "scale": 2,
+                    "seed": 3,
+                    "type": "gradientWipe"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch none": {
+        "unchanged": true
+    },
+    "patch open": {
+        "changed": {
+            "open": {
+                "durationMs": 5000,
+                "id": "open",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "open",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "topen",
+                "transitionIn": {
+                    "durationMs": 350,
+                    "strength": 1,
+                    "type": "morph"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch open to known": {
+        "changed": {
+            "open": {
+                "durationMs": 5000,
+                "id": "open",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "open",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "topen",
+                "transitionIn": {
+                    "durationMs": 300,
+                    "strength": 0.5,
+                    "type": "zoom"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch raw": {
+        "unchanged": true
+    },
+    "patch same": {
+        "unchanged": true
+    },
+    "patch softness": {
+        "changed": {
+            "wipe": {
+                "durationMs": 5000,
+                "id": "wipe",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "wipe",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "twipe",
+                "transitionIn": {
+                    "custom": 7,
+                    "direction": "up",
+                    "durationMs": 500,
+                    "softness": 0.8,
+                    "type": "wipe"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch softness null": {
+        "changed": {
+            "wipe": {
+                "durationMs": 5000,
+                "id": "wipe",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "wipe",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "twipe",
+                "transitionIn": {
+                    "custom": 7,
+                    "direction": "up",
+                    "durationMs": 500,
+                    "softness": null,
+                    "type": "wipe"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch type change": {
+        "changed": {
+            "wipe": {
+                "durationMs": 5000,
+                "id": "wipe",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "wipe",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "twipe",
+                "transitionIn": {
+                    "custom": 7,
+                    "direction": "up",
+                    "durationMs": 500,
+                    "softness": 0.3,
+                    "type": "push"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch type not text": {
+        "changed": {
+            "cross": {
+                "durationMs": 5000,
+                "id": "cross",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "cross",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tcross",
+                "transitionIn": {
+                    "durationMs": 400,
+                    "easing": "easeIn",
+                    "type": 3
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch type to dip": {
+        "changed": {
+            "cross": {
+                "durationMs": 5000,
+                "id": "cross",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "cross",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tcross",
+                "transitionIn": {
+                    "durationMs": 400,
+                    "easing": "easeIn",
+                    "type": "dipToColor"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch type to open": {
+        "changed": {
+            "dip": {
+                "durationMs": 5000,
+                "id": "dip",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "dip",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tdip",
+                "transitionIn": {
+                    "color": "#123456",
+                    "durationMs": 600,
+                    "type": "morph"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "patch unknown key": {
+        "changed": {
+            "wipe": {
+                "durationMs": 5000,
+                "id": "wipe",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "wipe",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "twipe",
+                "transitionIn": {
+                    "custom": null,
+                    "direction": "up",
+                    "durationMs": 500,
+                    "glow": true,
+                    "softness": 0.3,
+                    "type": "wipe"
+                },
+                "versions": [
+                ]
+            }
+        }
+    },
+    "remove": {
+        "changed": {
+            "grad": {
+                "durationMs": 5000,
+                "id": "grad",
+                "inPointMs": 1000,
+                "locked": false,
+                "mediaType": "video",
+                "name": "grad",
+                "outPointMs": 6000,
+                "sourceType": "imported",
+                "startMs": 5000,
+                "status": "generated",
+                "trackId": "tgrad",
+                "versions": [
+                ]
+            }
+        }
+    },
+    "remove none": {
+        "unchanged": true
+    }
+}

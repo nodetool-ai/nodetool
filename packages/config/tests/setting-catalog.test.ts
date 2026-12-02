@@ -10,6 +10,7 @@ const PROVIDER_CREDENTIALS: Array<[envVar: string, readBy: string]> = [
   ["COHERE_API_KEY", "packages/runtime/src/providers/cohere-provider.ts"],
   ["JINA_API_KEY", "packages/runtime/src/providers/jina-provider.ts"],
   ["VOYAGE_API_KEY", "packages/runtime/src/providers/voyage-provider.ts"],
+  ["ASSETFEED_API_KEY", "packages/runtime/src/providers/assetfeed-provider.ts"],
   ["EVOLINK_API_KEY", "packages/runtime/src/providers/evolink-provider.ts"],
   ["VAST_API_KEY", "packages/compute/src/manager.ts"],
   ["VERDA_CLIENT_ID", "packages/compute/src/manager.ts"],

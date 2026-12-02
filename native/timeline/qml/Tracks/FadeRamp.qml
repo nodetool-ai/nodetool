@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 // One fade ramp of ClipBody (clipFadeGeometry.ts `rampPath`): the curve from
 // silence to full volume across the fade, with the area above it shaded.
 // A fade-out reads the same curve backwards.
@@ -22,6 +23,7 @@ Shape {
         }
     }
     readonly property string rampPath: {
+        if (!visible || width <= 0 || height <= 0) return ""
         const samples = shape === "linear" ? 1 : 24       // CURVE_SAMPLES
         let d = ""
         for (let i = 0; i <= samples; ++i) {

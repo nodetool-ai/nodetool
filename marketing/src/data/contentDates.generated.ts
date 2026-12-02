@@ -35,16 +35,16 @@ export const contentDates: {
       "hash": "2bbb613b0f51816d"
     },
     "/indian-languages": {
-      "date": "2026-11-28",
-      "hash": "a6a7ad3e0e20ab09"
+      "date": "2026-12-01",
+      "hash": "be686cd6f5c7d508"
     },
     "/developers": {
       "date": "2026-11-09",
       "hash": "f6cbe1983f0825ce"
     },
     "/studio": {
-      "date": "2026-11-30",
-      "hash": "b31d05521682e99a"
+      "date": "2026-12-01",
+      "hash": "ebde266c53471ef3"
     },
     "/storyboards": {
       "date": "2026-11-21",

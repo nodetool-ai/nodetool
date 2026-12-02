@@ -1,4 +1,5 @@
 #include "RunOutputModel.h"
+#include "OutputValues.h"
 #include <QJsonArray>    // json-boundary: dynamic node output payload inspection
 #include <QJsonDocument> // json-boundary: dynamic node output payload formatting
 #include <QCryptographicHash>
@@ -288,10 +289,8 @@ void populateModel3DEntry(QVariantMap &entry, const QJsonObject &object) { // js
     else if (path.endsWith(QLatin1String(".gltf"))) { format = QStringLiteral("gltf"); }
     else if (path.endsWith(QLatin1String(".obj"))) { format = QStringLiteral("obj"); }
   }
-  entry["model3d"] = QVariantMap{
-      {"locator", locator.toVariantMap()},
-      {"filename", filename},
-      {"format", format}};
+  entry["model3d"] = QVariant::fromValue(OutputModel3D{
+      .filename = filename, .format = format, .locator = {locator.toVariantMap()}});
   entry["text"] = filename;
 }
 bool isDocumentAsset(const QJsonObject &object) { // json-boundary: dynamic document type detection
@@ -383,15 +382,15 @@ bool populateDocumentEntry(QVariantMap &entry, const QJsonObject &object) { // j
   else if (!assetId.isEmpty()) { subtitle = QStringLiteral("Asset %1").arg(assetId.left(12)); }
   else if (!mime.isEmpty()) { subtitle = mime; }
   else { subtitle = QStringLiteral("Use Open or Save to inspect this document."); }
-  entry["document"] = QVariantMap{
-      {"title", title},
-      {"hasInlineText", hasInlineText},
-      {"inlineText", inlineText.left(MaxText)},
-      {"isPdf", isPdf},
-      {"isBinary", isBinary},
-      {"externalUrl", externalUrl},
-      {"subtitle", subtitle},
-      {"locator", locator.toVariantMap()}};
+  entry["document"] = QVariant::fromValue(OutputDocument{
+      .title = title,
+      .hasInlineText = hasInlineText,
+      .inlineText = inlineText.left(MaxText),
+      .isPdf = isPdf,
+      .isBinary = isBinary,
+      .externalUrl = externalUrl,
+      .subtitle = subtitle,
+      .locator = {locator.toVariantMap()}});
   if (!externalUrl.isEmpty()) {
     // Preserve markdown link text for external document references.
     entry["text"] = QStringLiteral("[Open document](%1)").arg(externalUrl);
@@ -557,16 +556,15 @@ void populateSketchEntry(QVariantMap &entry, const QJsonObject &object) { // jso
     else if (!uri.isEmpty()) { summary = uri; }
     else { summary = QStringLiteral("Sketch reference"); }
   }
-  entry["sketch"] = QVariantMap{
-      {"id", id},
-      {"name", name},
-      {"width", width},
-      {"height", height},
-      {"layerCount", layerCount},
-      {"visibleLayerCount", visibleLayerCount},
-      {"previewUri", previewUri},
-      {"meta", meta},
-      {"summary", summary}};
+  entry["sketch"] = QVariant::fromValue(OutputSketch{
+      .name = name,
+      .width = width,
+      .height = height,
+      .layerCount = layerCount,
+      .visibleLayerCount = visibleLayerCount,
+      .previewUri = previewUri,
+      .meta = meta,
+      .summary = summary});
   entry["text"] = !meta.isEmpty() ? QStringLiteral("%1 (%2×%3, %4)").arg(name).arg(width).arg(height).arg(meta) : summary;
 }
 std::optional<QJsonObject> unwrapTimelineSequence(const QJsonValue &value, int depth = 0) { // json-boundary: dynamic timeline unwrap
@@ -600,7 +598,7 @@ void populateTimelineEntry(QVariantMap &entry, const QJsonObject &object) { // j
   int height = 0;
   double fps = 0.0;
   double durationMs = 0.0;
-  QVariantList tracksOut;
+  QList<OutputTimelineTrack> tracksOut;
   QString meta;
   QString stats;
   QString summary;
@@ -612,7 +610,7 @@ void populateTimelineEntry(QVariantMap &entry, const QJsonObject &object) { // j
     durationMs = seq->value(QStringLiteral("durationMs")).toDouble(seq->value(QStringLiteral("duration_ms")).toDouble());
     const auto rawTracks = seq->value(QStringLiteral("tracks")).toArray();
     const auto rawClips = seq->value(QStringLiteral("clips")).toArray();
-    QHash<QString, QVariantList> clipsByTrack;
+    QHash<QString, QList<OutputTimelineClip>> clipsByTrack;
     int totalClips = 0;
     for (const auto &clipVal : rawClips) {
       const auto clip = clipVal.toObject();
@@ -622,10 +620,7 @@ void populateTimelineEntry(QVariantMap &entry, const QJsonObject &object) { // j
       durationMs = std::max(durationMs, startMs + clipDur);
       auto &bucket = clipsByTrack[trackId];
       if (bucket.size() < 128) {
-        bucket.append(QVariantMap{
-            {"startMs", startMs},
-            {"durationMs", clipDur},
-            {"label", clip.value(QStringLiteral("name")).toString(clip.value(QStringLiteral("label")).toString())}});
+        bucket.append(OutputTimelineClip{.startMs = startMs, .durationMs = clipDur});
       }
       ++totalClips;
     }
@@ -635,7 +630,7 @@ void populateTimelineEntry(QVariantMap &entry, const QJsonObject &object) { // j
       const QString trackId = track.value(QStringLiteral("id")).toString(QString::number(i));
       const QString kind = track.value(QStringLiteral("kind")).toString(track.value(QStringLiteral("type")).toString(QStringLiteral("video"))).toLower();
       const QString trackName = track.value(QStringLiteral("name")).toString(kind);
-      QVariantList clips = clipsByTrack.value(trackId);
+      QList<OutputTimelineClip> clips = clipsByTrack.value(trackId);
       if (clips.isEmpty() && track.value(QStringLiteral("clips")).isArray()) {
         const auto nestedClips = track.value(QStringLiteral("clips")).toArray();
         const qsizetype clipLimit = std::min<qsizetype>(nestedClips.size(), 128);
@@ -644,12 +639,11 @@ void populateTimelineEntry(QVariantMap &entry, const QJsonObject &object) { // j
           const double startMs = std::max(0.0, clip.value(QStringLiteral("startMs")).toDouble(clip.value(QStringLiteral("start_ms")).toDouble()));
           const double clipDur = std::max(0.0, clip.value(QStringLiteral("durationMs")).toDouble(clip.value(QStringLiteral("duration_ms")).toDouble()));
           durationMs = std::max(durationMs, startMs + clipDur);
-          clips.append(QVariantMap{{"startMs", startMs}, {"durationMs", clipDur},
-                                   {"label", clip.value(QStringLiteral("name")).toString()}});
+          clips.append(OutputTimelineClip{.startMs = startMs, .durationMs = clipDur});
           ++totalClips;
         }
       }
-      tracksOut.append(QVariantMap{{"id", trackId}, {"name", trackName}, {"kind", kind}, {"clips", clips}});
+      tracksOut.append(OutputTimelineTrack{.name = trackName, .kind = kind, .clips = clips});
     }
     QStringList metaParts;
     if (width > 0 && height > 0) { metaParts << QStringLiteral("%1×%2").arg(width).arg(height); }
@@ -671,17 +665,13 @@ void populateTimelineEntry(QVariantMap &entry, const QJsonObject &object) { // j
     else { summary = QStringLiteral("Timeline reference"); }
   }
   if (name.isEmpty()) { name = QStringLiteral("Timeline"); }
-  entry["timeline"] = QVariantMap{
-      {"id", id},
-      {"name", name},
-      {"width", width},
-      {"height", height},
-      {"fps", fps},
-      {"durationMs", durationMs},
-      {"tracks", tracksOut},
-      {"meta", meta},
-      {"stats", stats},
-      {"summary", summary}};
+  entry["timeline"] = QVariant::fromValue(OutputTimeline{
+      .name = name,
+      .durationMs = durationMs,
+      .tracks = tracksOut,
+      .meta = meta,
+      .stats = stats,
+      .summary = summary});
   entry["text"] = !meta.isEmpty() ? QStringLiteral("%1 · %2").arg(name, meta) : (!summary.isEmpty() ? summary : name);
 }
 bool isClassificationArray(const QJsonValue &value) { // json-boundary: dynamic classification_result array detection
@@ -959,7 +949,7 @@ void appendCollection(QVariantMap &entry, const QVariantMap &existing) {
 qsizetype entrySize(const QVariant &value) {
   const auto entry = value.toMap();
   return entry["text"].toString().size()
-      + entry.value("sketch").toMap().value("previewUri").toString().size()
+      + entry.value("sketch").value<OutputSketch>().previewUri.size()
       + QJsonDocument::fromVariant(entry["media"]).toJson(QJsonDocument::Compact).size(); // json-boundary: dynamic media byte accounting
 }
 bool terminal(const QString &status) {
@@ -1226,9 +1216,10 @@ void RunOutputModel::ingest(QString jobId, QJsonObject event) { // json-boundary
       renderer = "plotly";
       const auto configVal = object.value(QStringLiteral("config"));
       if (configVal.isObject()) {
-        entry["plotlyConfig"] = configVal.toObject().toVariantMap();
+        entry["chart"] = QVariant::fromValue(OutputChart::fromConfig(configVal.toObject().toVariantMap()));
         entry["text"] = QString::fromUtf8(QJsonDocument(configVal.toObject()).toJson(QJsonDocument::Indented)).left(MaxText); // json-boundary: plotly_config display
       } else {
+        entry["chart"] = QVariant::fromValue(OutputChart{});
         entry["text"] = QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Indented)).left(MaxText); // json-boundary: plotly_config display
       }
     }

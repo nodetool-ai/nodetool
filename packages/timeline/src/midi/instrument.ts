@@ -77,6 +77,8 @@ export function instrumentTailMs(instrument: MidiInstrument): number {
     case "sampler":
     case "subtractive":
       return instrument.releaseMs;
+    case "modal":
+      return 0;
     case "vst":
       // The plug-in's release is unknown from outside; give pads and reverbs room.
       return VST_TAIL_MS;
@@ -91,5 +93,7 @@ export function instrumentTailMs(instrument: MidiInstrument): number {
           Math.max(longest, pad.attackMs + pad.holdMs + pad.decayMs),
         0
       );
+    default:
+      return 0;
   }
 }

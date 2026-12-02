@@ -5,18 +5,31 @@
 #include "edit/targeting/TrackTargeting.h"
 #include "edit/clipboard/ClipboardOps.h"
 #include "model/TimelineJson.h"
+#include <QFile>
 #include <QJsonDocument>
 #include <QQuickView>
+#include <QTemporaryDir>
 #include <QtTest>
 #include <memory>
 
 // Production editor setup and pointer helpers shared with the step 1 fixture.
 class WiringFixture : public QObject {
 protected:
+    QTemporaryDir m_preferencesDir;
+    bool m_ownsPreferences = false;
     TestAssetCacheRoot m_testCache;
     TimelineModel model;
     PlaybackClock clock;
     std::unique_ptr<QQuickView> view;
+    WiringFixture() {
+        if (qEnvironmentVariableIsEmpty("NODETOOL_TIMELINE_PREFERENCES")) {
+            qputenv("NODETOOL_TIMELINE_PREFERENCES", QFile::encodeName(m_preferencesDir.filePath("preferences.ini")));
+            m_ownsPreferences = true;
+        }
+    }
+    ~WiringFixture() override {
+        if (m_ownsPreferences) { qunsetenv("NODETOOL_TIMELINE_PREFERENCES"); }
+    }
     static QQuickItem* named(QQuickItem* root, const QString& name) {
         if (root->objectName() == name) { return root; }
         for (auto* child : root->childItems()) {
@@ -60,6 +73,7 @@ protected:
         QCoreApplication::processEvents();
     }
     void open(double bottomSize = 700) {
+        if (m_ownsPreferences) { QFile::remove(m_preferencesDir.filePath("preferences.ini")); }
         nt::edit::clipboard::clearClipClipboard();
         auto& targets = nt::targeting::TrackTargeting::current();
         const auto state = targets.state();
