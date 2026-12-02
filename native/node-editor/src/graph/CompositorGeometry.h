@@ -1,5 +1,5 @@
 #pragma once
-#include <QJsonObject>
+#include <QJsonObject> // json-boundary: compositor layer transform codec
 #include <QPointF>
 #include <QSizeF>
 #include <QString>
@@ -40,13 +40,13 @@ inline LayerTransform defaultTransform(const QSizeF &natural, const QSizeF &canv
     return {canvas.width() / 2, canvas.height() / 2, fit, fit, 0};
 }
 
-inline std::optional<LayerTransform> transformFromJson(const QJsonObject &json) {
+inline std::optional<LayerTransform> transformFromJson(const QJsonObject &json) { // json-boundary: compositor layer transform codec
     if (!json["x"].isDouble() || !json["y"].isDouble()) { return std::nullopt; }
     return LayerTransform{json["x"].toDouble(), json["y"].toDouble(), json["scaleX"].toDouble(1), json["scaleY"].toDouble(1),
                           json["rotation"].toDouble()};
 }
 
-inline QJsonObject transformJson(const LayerTransform &t) {
+inline QJsonObject transformJson(const LayerTransform &t) { // json-boundary: compositor layer transform codec
     return {{"x", t.x}, {"y", t.y}, {"scaleX", t.scaleX}, {"scaleY", t.scaleY}, {"rotation", t.rotation}};
 }
 

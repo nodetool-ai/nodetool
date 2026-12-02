@@ -1,6 +1,9 @@
 #pragma once
 #include "NodeLayout.h"
-#include <QJsonObject>
+#include <QList>
+#include <QString>
+#include <QStringList>
+#include <optional>
 class QPainter;
 
 // UI thread only, like every card body: layouts and paints run on the scene's thread.
@@ -9,11 +12,58 @@ struct CanvasTheme;
 struct CardBodyInput;
 struct CardBodyPaintState;
 
+struct SynthWaveformConfig {
+    QString name;
+    QString defaultValue;
+    QStringList options;
+};
+
+struct SynthModeOption {
+    QString value;
+    QString label;
+};
+
+struct SynthModeToggleConfig {
+    QString name;
+    QString defaultValue;
+    QList<SynthModeOption> options;
+};
+
+struct SynthToggleConfig {
+    QString name;
+    QString label;
+    bool defaultValue = false;
+};
+
+struct SynthKnobConfig {
+    QString name;
+    QString label;
+    double min = 0;
+    double max = 1;
+    double defaultValue = 0;
+    bool logScale = false;
+    bool bipolar = false;
+    bool integer = false;
+    QString unit;
+};
+
+struct SynthModuleConfig {
+    QString label;
+    QString accent = QStringLiteral("primary");
+    QStringList inputs;
+    std::optional<SynthWaveformConfig> waveform;
+    std::optional<SynthModeToggleConfig> modeToggle;
+    QList<SynthToggleConfig> toggles;
+    QList<SynthKnobConfig> knobs;
+    bool adsrPreview = false;
+    bool valid = false;
+};
+
 // The faceplate config of a synth module or audio effect node, as
 // SYNTH_MODULE_CONFIGS and AUDIO_EFFECT_CONFIGS in
 // web/src/components/node_types/synth/. resources/synth/modules.json holds a
-// copy that scripts/generate-synth-modules.mjs writes. Empty for other types.
-QJsonObject synthModule(const QString &type);
+// copy that scripts/generate-synth-modules.mjs writes. Invalid for other types.
+const SynthModuleConfig *synthModuleConfig(const QString &type);
 
 // The type of the speaker module, AUDIO_OUT_NODE_TYPE in bespokeNodeTypes.ts.
 inline constexpr auto audioOutType = "nodetool.audio.realtime.AudioOutput";

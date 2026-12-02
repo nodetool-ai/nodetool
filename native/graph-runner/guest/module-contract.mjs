@@ -568,7 +568,8 @@ export const MODULES = {
   "@huggingface/transformers": { whole: unavailable("native-addon", "runs models on ONNX Runtime"), subpaths: true },
   "node-llama-cpp": { whole: unavailable("native-addon", "the llama.cpp addon"), subpaths: true },
   canvas: { whole: unavailable("native-addon", "the Cairo addon, not the @napi-rs/canvas the guest provides"), subpaths: true },
-  fsevents: { whole: unavailable("native-addon", "the macOS file events addon"), subpaths: true }
+  fsevents: { whole: unavailable("native-addon", "the macOS file events addon"), subpaths: true },
+  keytar: { whole: unavailable("native-addon", "the OS keychain addon"), subpaths: true }
 };
 
 /**

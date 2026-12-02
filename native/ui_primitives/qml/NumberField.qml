@@ -34,10 +34,9 @@ Basic.TextField {
     readonly property bool dragging: dragArea.dragExceeded
     readonly property real speedFactor: dragArea.speedFactor
     readonly property bool pointerHovered: root.hovered || dragArea.containsMouse || decArea.containsMouse || incArea.containsMouse
-    readonly property bool parsedDraftValid: NumberMath.parseNumericText(text).valid
     readonly property real parsedDraftValue: NumberMath.parseNumericText(text).value
     readonly property bool draftValid: {
-        if (!parsedDraftValid) return false
+        if (Number.isNaN(parsedDraftValue)) return false
         if (integer && !Number.isInteger(parsedDraftValue)) return false
         const b = NumberMath.normalizedBounds(from, to)
         if (b.hasMin && parsedDraftValue < b.min) return false
@@ -92,8 +91,6 @@ Basic.TextField {
     selectionColor: Theme.accentPrimary; selectedTextColor: Theme.textOnAccent
     cursorVisible: activeFocus && !dragging
     text: displayValue
-    // Prevent Qt 6.12 Basic.TextField's unstyled context menu popup from stealing focus on right-click.
-    Basic.ContextMenu.menu: null
 
     function formatValue(v) {
         return NumberMath.formatDisplay(v, integer, minDecimals)
@@ -520,7 +517,7 @@ Basic.TextField {
     }
 
     onTextEdited: {
-        if (NumberMath.hasComma(text)) {
+        if (text.includes(",")) {
             const pos = cursorPosition
             text = text.replace(/,/g, ".")
             cursorPosition = Math.min(pos, text.length)

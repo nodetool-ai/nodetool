@@ -1,6 +1,8 @@
 #pragma once
+#include "model/generated/NodeEditorSchema.h"
 #include <QHash>
-#include <QJsonObject>
+#include <QJsonObject> // json-boundary: legacy moveNodes command bridge
+#include <QPointF>
 #include <QRectF>
 #include <QStringList>
 
@@ -12,14 +14,19 @@ enum class SelectionAction {
 struct SelectionLayoutResult {
     bool ok = false;
     QString error;
-    QJsonObject command;
+    QHash<QString, QPointF> positions;
+    QJsonObject command; // json-boundary: legacy moveNodes command bridge
     QStringList roots;
 };
 // Ports useSelectionActions.ts formulas. Geometry is the host's measured card
 // rectangle in absolute canvas coordinates, including expanded groups/previews.
 // Selected descendants move with their selected ancestors, never a second time.
-// The returned absolute moveNodes command is a single document undo operation.
-[[nodiscard]] SelectionLayoutResult selectionLayoutCommand(const QJsonObject& graph,
+[[nodiscard]] SelectionLayoutResult selectionLayout(const schema::Graph& graph,
+    const QStringList& selection, const QHash<QString, QRectF>& absoluteGeometry,
+    SelectionAction action);
+
+// Legacy JSON wrapper returning an absolute moveNodes command.
+[[nodiscard]] SelectionLayoutResult selectionLayoutCommand(const QJsonObject& graph, // json-boundary: legacy JSON graph input
     const QStringList& selection, const QHash<QString, QRectF>& absoluteGeometry,
     SelectionAction action);
 }

@@ -1,6 +1,6 @@
 #include "MsgPack.h"
-#include <QJsonArray>
-#include <QJsonObject>
+#include <QJsonArray> // json-boundary: MsgPack binary wire codec
+#include <QJsonObject> // json-boundary: MsgPack binary wire codec
 #include <QStringDecoder>
 #include <bit>
 #include <cmath>
@@ -11,7 +11,7 @@ void number(QByteArray &b, quint64 n, int size) {
     b.append(char(n >> (8 * i)));
   }
 }
-void pack(QByteArray &b, const QJsonValue &v) {
+void pack(QByteArray &b, const QJsonValue &v) { // json-boundary: MsgPack binary wire codec
   if (v.isNull() || v.isUndefined()) {
     b.append(char(0xc0));
   } else if (v.isBool()) {
@@ -57,7 +57,7 @@ public:
     }
     return v;
   }
-  QJsonValue read(int depth = 0) {
+  QJsonValue read(int depth = 0) { // json-boundary: MsgPack binary wire codec
     if (depth > 64 || p >= b.size()) {
       ok = false;
       return {};
@@ -83,7 +83,7 @@ public:
     } else {
       switch (c) {
       case 0xc0:
-        return QJsonValue(QJsonValue::Null);
+        return QJsonValue(QJsonValue::Null); // json-boundary: MsgPack binary wire codec
       case 0xc2:
         return false;
       case 0xc3:
@@ -166,13 +166,13 @@ public:
       return s;
     }
     if (kind == Array) {
-      QJsonArray a;
+      QJsonArray a; // json-boundary: MsgPack binary wire codec
       for (quint64 i = 0; i < count && ok; ++i) {
         a.append(read(depth + 1));
       }
       return a;
     }
-    QJsonObject o;
+    QJsonObject o; // json-boundary: MsgPack binary wire codec
     for (quint64 i = 0; i < count && ok; ++i) {
       auto k = read(depth + 1);
       if (!k.isString()) {
@@ -189,12 +189,12 @@ public:
   }
 };
 } // namespace
-QByteArray encodeMsgPack(const QJsonValue &v) {
+QByteArray encodeMsgPack(const QJsonValue &v) { // json-boundary: MsgPack binary wire codec
   QByteArray b;
   pack(b, v);
   return b;
 }
-std::optional<QJsonValue> decodeMsgPack(const QByteArray &b) {
+std::optional<QJsonValue> decodeMsgPack(const QByteArray &b) { // json-boundary: MsgPack binary wire codec
   if (b.size() > 32 * 1024 * 1024) {
     return {};
   }

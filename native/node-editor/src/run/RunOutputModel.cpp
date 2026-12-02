@@ -1,6 +1,6 @@
 #include "RunOutputModel.h"
-#include <QJsonArray>
-#include <QJsonDocument>
+#include <QJsonArray>    // json-boundary: dynamic node output payload inspection
+#include <QJsonDocument> // json-boundary: dynamic node output payload formatting
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QBuffer>
@@ -22,17 +22,17 @@ constexpr qsizetype MaxPcmStreams = 64;
 static_assert(MaxEntries > MaxPcmStreams + 1);
 constexpr qsizetype MaxText = 65536;
 constexpr qsizetype MaxRunText = 4 * 1024 * 1024;
-QString display(const QJsonValue &value) {
+QString display(const QJsonValue &value) { // json-boundary: dynamic output value formatting
   if (value.isString()) {
     return value.toString();
   }
   const auto object = value.toObject();
   if (object["type"] == "chunk" && object["content_type"] == "audio") { return "Streaming PCM audio"; }
-  const auto wrapped = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
+  const auto wrapped = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact); // json-boundary: dynamic output value formatting
   return QString::fromUtf8(wrapped.mid(1, wrapped.size() - 2));
 }
 // TaskView.tsx: the title, its description, then each step as a checklist line.
-QString taskMarkdown(const QJsonObject &task, const QString &heading) {
+QString taskMarkdown(const QJsonObject &task, const QString &heading) { // json-boundary: dynamic task output formatting
   QStringList lines{heading + ' ' + task["title"].toString()};
   if (!task["description"].toString().isEmpty()) { lines << QString{} << task["description"].toString(); }
   const auto steps = task["steps"].toArray();
@@ -45,14 +45,14 @@ QString taskMarkdown(const QJsonObject &task, const QString &heading) {
   }
   return lines.join('\n');
 }
-QString datetimeText(const QJsonValue &value) {
+QString datetimeText(const QJsonValue &value) { // json-boundary: dynamic datetime output formatting
   const auto object = value.toObject();
   const QDateTime when(QDate(object["year"].toInt(), object["month"].toInt(), object["day"].toInt()),
                        QTime(object["hour"].toInt(), object["minute"].toInt(), object["second"].toInt()));
   return when.isValid() ? when.toString("yyyy-MM-dd HH:mm") : value.toString();
 }
 // ThreadMessageList.tsx: the role, then the message's text parts.
-QString messageMarkdown(const QJsonObject &message) {
+QString messageMarkdown(const QJsonObject &message) { // json-boundary: dynamic message output formatting
   QStringList parts;
   const auto content = message["content"];
   if (content.isString()) { parts << content.toString(); }
@@ -66,7 +66,7 @@ QString messageMarkdown(const QJsonObject &message) {
   }
   return QStringLiteral("**%1**\n\n%2").arg(message["role"].toString("message"), parts.join("\n\n"));
 }
-QVariantMap renderTree(const QJsonValue &value, int &budget, int depth = 0) {
+QVariantMap renderTree(const QJsonValue &value, int &budget, int depth = 0) { // json-boundary: dynamic output tree inspection
   if (--budget < 0 || depth >= 8) { return {{"renderer", "text"}, {"text", "[Preview truncated]"}}; }
   const auto object = value.toObject();
   if (object["type"] == "chunk" && object["content_type"] == "audio") {
@@ -112,7 +112,7 @@ bool safeSvgAttribute(const QString &name, const QString &value) {
   }
   return true;
 }
-QString svgMarkup(const QJsonObject &element, int depth) {
+QString svgMarkup(const QJsonObject &element, int depth) { // json-boundary: dynamic svg_element output inspection
   if (depth > 32) { return {}; }
   const auto name = element["name"].toString(QStringLiteral("svg"));
   if (!svgElements().contains(name)) { return QStringLiteral("<g/>"); }
@@ -132,8 +132,8 @@ QString svgMarkup(const QJsonObject &element, int depth) {
 }
 // The PNG of an svg_element output (one element or a list), or null when the
 // value is not one or does not parse.
-QJsonValue svgPreview(const QJsonValue &value) {
-  QJsonArray elements = value.isArray() ? value.toArray() : QJsonArray{value};
+QJsonValue svgPreview(const QJsonValue &value) { // json-boundary: dynamic svg_element output preview
+  QJsonArray elements = value.isArray() ? value.toArray() : QJsonArray{value}; // json-boundary: dynamic svg_element output preview
   if (elements.isEmpty()) { return {}; }
   for (const auto &element : elements) {
     if (element.toObject()["type"] != "svg_element") { return {}; }
@@ -162,7 +162,7 @@ QJsonValue svgPreview(const QJsonValue &value) {
   QBuffer buffer(&png);
   buffer.open(QIODevice::WriteOnly);
   image.save(&buffer, "PNG");
-  return QJsonObject{{"type", "image"}, {"content_type", "image/png"}, {"data", QString::fromLatin1(png.toBase64())}};
+  return QJsonObject{{"type", "image"}, {"content_type", "image/png"}, {"data", QString::fromLatin1(png.toBase64())}}; // json-boundary: dynamic image ref preview
 }
 // The html output as Markdown. QTextDocument runs no script and loads nothing,
 // and images are reduced to their alt text so the Markdown view loads nothing either.
@@ -172,13 +172,13 @@ QString htmlMarkdown(const QString &html) {
   static const QRegularExpression image(QStringLiteral(R"(!\[([^\]]*)\]\([^)]*\))"));
   return document.toMarkdown().replace(image, QStringLiteral("\\1")).trimmed();
 }
-QString mediaKind(const QJsonObject &object) {
+QString mediaKind(const QJsonObject &object) { // json-boundary: dynamic media output inspection
   auto kind = object["type"].toString();
   if (kind != "image" && kind != "video" && kind != "audio") { kind = object["mime_type"].toString(object["content_type"].toString()).section('/', 0, 0); }
   return kind == "image" || kind == "video" || kind == "audio" ? kind : QString{};
 }
 QString childPath(const QString &path, QString key) { return path + '/' + key.replace('~', "~0").replace('/', "~1"); }
-void collectMedia(const QJsonValue &value, QVariantList &media, int &visited,
+void collectMedia(const QJsonValue &value, QVariantList &media, int &visited, // json-boundary: dynamic media output scan
                   qsizetype &mediaBytes, bool &truncated, int depth = 0, const QString &path = "$") {
   if (depth > 8 || visited >= 4096 || media.size() >= 256) { truncated = true; return; }
   ++visited;
@@ -189,7 +189,7 @@ void collectMedia(const QJsonValue &value, QVariantList &media, int &visited,
     const auto object = value.toObject();
     const auto kind = mediaKind(object);
     if (!kind.isEmpty()) {
-      QJsonObject locator;
+      QJsonObject locator; // json-boundary: dynamic media locator extract
       for (const auto &key : {"type", "mime_type", "content_type", "uri", "asset_id", "data"}) { if (object.contains(key)) { locator[key] = object[key]; } }
       const bool validUri = locator.value("uri").isString() && !locator.value("uri").toString().isEmpty();
       const bool validId = locator.value("asset_id").isString() && !locator.value("asset_id").toString().isEmpty();
@@ -200,7 +200,7 @@ void collectMedia(const QJsonValue &value, QVariantList &media, int &visited,
           if (!byte.isDouble() || byte.toDouble() < 0 || byte.toDouble() > 255 || std::floor(byte.toDouble()) != byte.toDouble()) { validData = false; break; }
         }
       }
-      const auto encoded = QJsonDocument(locator).toJson(QJsonDocument::Compact);
+      const auto encoded = QJsonDocument(locator).toJson(QJsonDocument::Compact); // json-boundary: dynamic media byte accounting
       if (validUri || validId || validData) {
         if (mediaBytes + encoded.size() > 2 * 1024 * 1024) { truncated = true; return; }
         mediaBytes += encoded.size();
@@ -215,7 +215,7 @@ void collectMedia(const QJsonValue &value, QVariantList &media, int &visited,
     }
   }
 }
-void collectionParts(const QJsonValue &value, const QString &path,
+void collectionParts(const QJsonValue &value, const QString &path, // json-boundary: dynamic output collection scan
     const QHash<QString, QVariantMap> &media, const QSet<QString> &parents,
     QVariantList &items, bool &truncated, int depth = 0) {
   if (depth > 8 || items.size() >= 256) { truncated = true; return; }
@@ -243,13 +243,13 @@ void collectionParts(const QJsonValue &value, const QString &path,
   if (text.size() > 4096) { text = text.left(4096) + " [Preview truncated]"; truncated = true; }
   items.append(QVariantMap{{"kind", "text"}, {"text", text}, {"itemKey", path}});
 }
-QVariantList collectionItems(const QJsonValue &value, QVariantList &media, bool &truncated) {
+QVariantList collectionItems(const QJsonValue &value, QVariantList &media, bool &truncated) { // json-boundary: dynamic output collection scan
   QHash<QString, QVariantMap> paths;
   QHash<QByteArray, int> occurrences;
   QSet<QString> parents;
   for (auto &entry : media) {
     auto item = entry.toMap();
-    const auto hash = QCryptographicHash::hash(QJsonDocument::fromVariant(item["locator"]).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex();
+    const auto hash = QCryptographicHash::hash(QJsonDocument::fromVariant(item["locator"]).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex(); // json-boundary: canonical locator hash
     item["itemKey"] = "media:" + QString::fromLatin1(hash) + ':' + QString::number(occurrences[hash]++);
     entry = item;
     auto path = item["path"].toString();
@@ -276,7 +276,7 @@ void appendCollection(QVariantMap &entry, const QVariantMap &existing) {
     auto item = value.toMap();
     if (retained.size() >= 256) { entry["truncated"] = true; break; }
     const bool isMedia = item.value("kind") != "text";
-    const auto encoded = isMedia ? QJsonDocument::fromVariant(item["locator"]).toJson(QJsonDocument::Compact) : item["text"].toString().toUtf8();
+    const auto encoded = isMedia ? QJsonDocument::fromVariant(item["locator"]).toJson(QJsonDocument::Compact) : item["text"].toString().toUtf8(); // json-boundary: canonical locator hash
     if (isMedia && mediaBytes + encoded.size() > 2 * 1024 * 1024) { entry["truncated"] = true; break; }
     const auto hash = QCryptographicHash::hash(encoded, QCryptographicHash::Sha256).toHex();
     item["itemKey"] = (isMedia ? "media:" : "text:") + QString::fromLatin1(hash) + ':' + QString::number(occurrences[hash]++);
@@ -292,7 +292,7 @@ void appendCollection(QVariantMap &entry, const QVariantMap &existing) {
 }
 qsizetype entrySize(const QVariant &value) {
   const auto entry = value.toMap();
-  return entry["text"].toString().size() + QJsonDocument::fromVariant(entry["media"]).toJson(QJsonDocument::Compact).size();
+  return entry["text"].toString().size() + QJsonDocument::fromVariant(entry["media"]).toJson(QJsonDocument::Compact).size(); // json-boundary: dynamic media byte accounting
 }
 bool terminal(const QString &status) {
   return status == "completed" || status == "finished" || status == "failed" || status == "cancelled";
@@ -307,7 +307,7 @@ void RunOutputModel::setPcmSinkFactory(PcmStream::SinkFactory factory) {
 }
 namespace {
 QString streamKey(const QString &nodeId, const QString &outputName) {
-  return QString::fromUtf8(QJsonDocument(QJsonArray{nodeId, outputName}).toJson(QJsonDocument::Compact));
+  return nodeId + QChar(0) + outputName;
 }
 }
 QObject *RunOutputModel::pcmFor(QString nodeId, QString outputName) const {
@@ -346,11 +346,13 @@ void RunOutputModel::publish() {
   QVariantList groups, richGroups;
   for (const auto &value : entries()) {
     const auto entry = value.toMap();
-    const auto richKey = QJsonDocument::fromVariant(QVariantList{entry["kind"], entry["nodeId"], entry["outputName"], entry["rowKey"]}).toJson(QJsonDocument::Compact);
-    richGroups.append(QVariantMap{{"key", QString::fromUtf8(richKey)}, {"entry", entry}});
+    const auto richKey = entry["kind"].toString() + QChar(0) + entry["nodeId"].toString() + QChar(0)
+        + entry["outputName"].toString() + QChar(0) + entry["rowKey"].toString();
+    richGroups.append(QVariantMap{{"key", richKey}, {"entry", entry}});
     if (entry.value("items").toList().isEmpty()) { continue; }
-    const auto key = QJsonDocument::fromVariant(QVariantList{entry["kind"], entry["nodeId"], entry["outputName"]}).toJson(QJsonDocument::Compact);
-    groups.append(QVariantMap{{"key", m_selected + ':' + QString::fromUtf8(key)}, {"items", entry["items"]},
+    const auto key = entry["kind"].toString() + QChar(0) + entry["nodeId"].toString() + QChar(0)
+        + entry["outputName"].toString();
+    groups.append(QVariantMap{{"key", m_selected + QChar(0) + key}, {"items", entry["items"]},
       {"title", (entry["nodeName"].toString().isEmpty() ? entry["nodeId"].toString() : entry["nodeName"].toString()) + " · " + entry["outputName"].toString()}, {"notice", entry["previewNotice"].toString()}});
   }
   m_collections.setGroups(m_selected, groups);
@@ -427,7 +429,7 @@ void RunOutputModel::clear() {
   }
   publish();
 }
-void RunOutputModel::ingest(QString jobId, QJsonObject event) {
+void RunOutputModel::ingest(QString jobId, QJsonObject event) { // json-boundary: dynamic wire run event ingest
   auto found = std::find_if(m_runs.begin(), m_runs.end(), [&jobId](const Run &run) { return run.id == jobId; });
   if (found == m_runs.end() || event["job_id"].toString() != jobId) {
     return;
@@ -512,8 +514,8 @@ void RunOutputModel::ingest(QString jobId, QJsonObject event) {
   int visited = 0;
   qsizetype mediaBytes = 0;
   bool previewTruncated = false;
-  QJsonValue preview = type == "output_update" ? event["value"] : event["result"];
-  const auto svg = type == "output_update" ? svgPreview(preview) : QJsonValue{};
+  QJsonValue preview = type == "output_update" ? event["value"] : event["result"]; // json-boundary: dynamic node output value
+  const auto svg = type == "output_update" ? svgPreview(preview) : QJsonValue{}; // json-boundary: dynamic svg_element preview
   if (!svg.isUndefined() && !svg.isNull()) { preview = svg; }
   if (type == "output_update" || type == "node_update" || type == "job_update") { collectMedia(preview, media, visited, mediaBytes, previewTruncated); }
   if (!media.isEmpty()) {
@@ -536,7 +538,7 @@ void RunOutputModel::ingest(QString jobId, QJsonObject event) {
       const auto meta = object["content_metadata"].toObject();
       entry["toolName"] = meta["tool_name"].toString(object["content"].toString().section('(', 0, 0));
       entry["toolId"] = meta["tool_call_id"].toString();
-      entry["toolArgs"] = display(meta.contains("args") ? meta["args"] : QJsonValue(QJsonObject{})).left(MaxText);
+      entry["toolArgs"] = display(meta.contains("args") ? meta["args"] : QJsonValue(QJsonObject{})).left(MaxText); // json-boundary: dynamic tool args display
       const auto args = meta["args"];
       QStringList keys;
       if (args.isObject()) { keys = args.toObject().keys(); }
@@ -546,7 +548,7 @@ void RunOutputModel::ingest(QString jobId, QJsonObject event) {
       entry["toolSummary"] = args.isObject() || args.isArray()
         ? "(" + keys.mid(0, 3).join(", ") + (keys.size() > 3 ? ", +" + QString::number(keys.size() - 3) : QString{}) + ")" : QString{};
       if (args.isObject() || args.isArray()) {
-        entry["toolArgs"] = QString::fromUtf8(args.isObject() ? QJsonDocument(args.toObject()).toJson(QJsonDocument::Indented) : QJsonDocument(args.toArray()).toJson(QJsonDocument::Indented)).left(MaxText);
+        entry["toolArgs"] = QString::fromUtf8(args.isObject() ? QJsonDocument(args.toObject()).toJson(QJsonDocument::Indented) : QJsonDocument(args.toArray()).toJson(QJsonDocument::Indented)).left(MaxText); // json-boundary: dynamic tool args formatting
       }
     }
     else if (tag == "dataframe") { renderer = "dataframe"; }
@@ -566,10 +568,10 @@ void RunOutputModel::ingest(QString jobId, QJsonObject event) {
     else if (tag == "json") {
       renderer = "json";
       const auto data = object["data"];
-      const auto parsed = data.isString() ? QJsonDocument::fromJson(data.toString().toUtf8()) : QJsonDocument{};
-      const auto body = data.isObject() ? QJsonDocument(data.toObject()) : data.isArray() ? QJsonDocument(data.toArray()) : parsed;
+      const auto parsed = data.isString() ? QJsonDocument::fromJson(data.toString().toUtf8()) : QJsonDocument{}; // json-boundary: json output pretty-print
+      const auto body = data.isObject() ? QJsonDocument(data.toObject()) : data.isArray() ? QJsonDocument(data.toArray()) : parsed; // json-boundary: json output pretty-print
       entry["text"] = body.isNull() ? (data.isString() ? data.toString() : display(data))
-                                    : QString::fromUtf8(body.toJson(QJsonDocument::Indented)).left(MaxText);
+                                    : QString::fromUtf8(body.toJson(QJsonDocument::Indented)).left(MaxText); // json-boundary: json output pretty-print
     }
     else if (tag == "task") {
       renderer = "text";
@@ -602,8 +604,8 @@ void RunOutputModel::ingest(QString jobId, QJsonObject event) {
       const auto values = object["value"].toArray();
       QStringList shape;
       for (const auto &dimension : object["shape"].toArray()) { shape << QString::number(dimension.toInteger()); }
-      const auto shown = values.size() > 100 ? QJsonArray::fromVariantList(values.toVariantList().mid(0, 100)) : values;
-      const auto body = object["value"].isArray() ? QString::fromUtf8(QJsonDocument(shown).toJson(values.size() > 100 ? QJsonDocument::Compact : QJsonDocument::Indented)) + (values.size() > 100 ? QStringLiteral("...") : QString{})
+      const auto shown = values.size() > 100 ? QJsonArray::fromVariantList(values.toVariantList().mid(0, 100)) : values; // json-boundary: np_array output display
+      const auto body = object["value"].isArray() ? QString::fromUtf8(QJsonDocument(shown).toJson(values.size() > 100 ? QJsonDocument::Compact : QJsonDocument::Indented)) + (values.size() > 100 ? QStringLiteral("...") : QString{}) // json-boundary: np_array output display
                                                   : QStringLiteral("No data");
       entry["text"] = (QStringLiteral("Array (%1)\nShape: %2\n\n").arg(object["dtype"].toString(), shape.join(", ")) + body).left(MaxText);
     }
@@ -630,7 +632,7 @@ void RunOutputModel::ingest(QString jobId, QJsonObject event) {
     }
     if (value.isArray() && !value.toArray().isEmpty()) {
       const auto chunks = value.toArray();
-      const bool textChunks = std::all_of(chunks.begin(), chunks.end(), [](const QJsonValue &part) {
+      const bool textChunks = std::all_of(chunks.begin(), chunks.end(), [](const QJsonValue &part) { // json-boundary: dynamic chunk list inspection
         const auto chunk = part.toObject();
         const auto contentType = chunk["content_type"];
         return chunk["type"] == "chunk" && chunk["content"].isString()
@@ -668,11 +670,15 @@ void RunOutputModel::ingest(QString jobId, QJsonObject event) {
       entry["children"] = renderTree(value, budget)["children"];
       renderer = "sequence";
     }
-    QJsonArray audioChunks;
-    if (tag == "chunk" && object["content_type"] == "audio") { audioChunks.append(object); }
+    QList<schema::WireChunk> audioChunks;
+    if (tag == "chunk" && object["content_type"] == "audio") {
+      audioChunks.append(schema::WireChunk::fromJson(object)); // json-boundary: decode wire audio chunk
+    }
     if (value.isArray()) {
       for (const auto &part : value.toArray()) {
-        if (part.toObject()["type"] == "chunk" && part.toObject()["content_type"] == "audio") { audioChunks.append(part); }
+        if (part.toObject()["type"] == "chunk" && part.toObject()["content_type"] == "audio") {
+          audioChunks.append(schema::WireChunk::fromJson(part.toObject())); // json-boundary: decode wire audio chunk
+        }
       }
     }
     if (!audioChunks.isEmpty()) {
@@ -681,7 +687,9 @@ void RunOutputModel::ingest(QString jobId, QJsonObject event) {
         if (auto *stream = streamFor(nodeId, entry["outputName"].toString())) {
           const auto key = streamKey(nodeId, entry["outputName"].toString());
           const auto scope = QString::number(m_audioGeneration) + ':' + m_selected + ':' + key;
-          for (const auto &part : audioChunks) { stream->append(scope, part.toObject()); }
+          for (const auto &chunk : audioChunks) {
+            stream->append(scope, chunk);
+          }
           if (event["done"].toBool()) { stream->finish(); }
           stream->autoplay();
           entry["pcmController"] = QVariant::fromValue(static_cast<QObject *>(stream));
@@ -723,10 +731,10 @@ void RunOutputModel::ingest(QString jobId, QJsonObject event) {
       const auto count = matrix.isEmpty() ? records.size() : matrix.size();
       for (qsizetype row = 0; row < std::min<qsizetype>(count, 1000); ++row) {
         QVariantList cells;
-        const auto matrixRow = matrix.isEmpty() ? QJsonArray{} : matrix[row].toArray();
-        const auto record = matrix.isEmpty() ? records[row].toObject() : QJsonObject{};
+        const auto matrixRow = matrix.isEmpty() ? QJsonArray{} : matrix[row].toArray(); // json-boundary: dynamic dataframe row inspection
+        const auto record = matrix.isEmpty() ? records[row].toObject() : QJsonObject{}; // json-boundary: dynamic dataframe row inspection
         for (qsizetype col = 0; col < columns.size(); ++col) {
-          const auto cell = matrix.isEmpty() ? record[columns[col].toString()] : (col < matrixRow.size() ? matrixRow.at(col) : QJsonValue(QJsonValue::Null));
+          const auto cell = matrix.isEmpty() ? record[columns[col].toString()] : (col < matrixRow.size() ? matrixRow.at(col) : QJsonValue(QJsonValue::Null)); // json-boundary: dynamic dataframe cell inspection
           cells.append(display(cell).left(4096));
         }
         rows.append(QVariantMap{{"cells", cells}});

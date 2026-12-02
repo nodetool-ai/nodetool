@@ -28,7 +28,7 @@ import { createReadOnlyNodeStore } from "./stores/readOnlyNodeStore";
 import { graphNodeToReactFlowNode } from "./stores/graphNodeToReactFlowNode";
 import { graphEdgeToReactFlowEdge } from "./stores/graphEdgeToReactFlowEdge";
 import { autoLayout } from "./core/graph";
-import type { Workflow, NodeMetadata, Property, PropertyTypeMetadata, OutputSlot } from "./stores/ApiTypes";
+import type { Workflow, Node as GraphNode, NodeMetadata, Property, PropertyTypeMetadata, OutputSlot } from "./stores/ApiTypes";
 
 // Real node components — imported so they are registered
 import BaseNode from "./components/node/BaseNode";
@@ -172,7 +172,7 @@ function parseWorkflow(raw: unknown): Workflow {
         id: str(n.id, `node_${i}`),
         type: str(n.type, "default"),
         data: n.properties ?? n.data ?? {},
-        ui_properties: n.ui_properties ?? {},
+        ui_properties: (n.ui_properties ?? {}) as GraphNode["ui_properties"],
         dynamic_properties: {},
         dynamic_outputs: {}
       })),

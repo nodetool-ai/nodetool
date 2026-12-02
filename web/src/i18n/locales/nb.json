@@ -9401,6 +9401,10 @@
           "button": "Få UberLLM API-nøkkel",
           "tooltip": "Gå til UberLLM-plattformen for å få API-nøkkelen din"
         },
+        "MORSE_API_KEY": {
+          "button": "Få Morse API-nøkkel",
+          "tooltip": "Gå til Morse-plattformen for å få API-nøkkelen din"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Få API-rutenøkkel",
           "tooltip": "Gå til API Route API-nøkler-siden"

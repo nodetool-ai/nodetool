@@ -1,7 +1,7 @@
 #include "CanvasStyle.h"
 #include "graph/NodeLayout.h"
+#include "run/NodeRuntimeModel.h"
 #include <QEasingCurve>
-#include <QJsonObject>
 #include <QPainter>
 #include <algorithm>
 #include <cmath>
@@ -11,10 +11,9 @@ namespace nm = node_metrics;
 
 // NodeErrors.tsx: a failed card offers Report at its bottom left, across from
 // the status label.
-QRectF reportErrorRect(const QJsonObject &runtime, const NodeLayout &layout) {
+QRectF reportErrorRect(const node_editor::NodeRuntimeState &runtime, const NodeLayout &layout) {
   if (layout.collapsed) { return {}; }
-  const auto status = runtime["status"].toString();
-  if (status != QStringLiteral("error") && status != QStringLiteral("failed")) { return {}; }
+  if (runtime.status != QStringLiteral("error") && runtime.status != QStringLiteral("failed")) { return {}; }
   const auto inset = double(nm::borderWidth + nm::padding);
   const auto bottom = 2.0 + (layout.subgraph ? nm::handleRowStep : 0);
   return {inset, layout.size.height() - bottom - nm::rowHeight, 56, double(nm::rowHeight)};

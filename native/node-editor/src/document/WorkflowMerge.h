@@ -1,6 +1,7 @@
 #pragma once
-#include <QJsonArray>
-#include <QJsonObject>
+#include "model/generated/NodeEditorSchema.h"
+#include <QJsonArray>  // json-boundary: legacy JSON merge bridge
+#include <QJsonObject> // json-boundary: legacy JSON merge bridge
 #include <QList>
 #include <QString>
 
@@ -13,14 +14,41 @@ struct GraphMergeConflict {
     QString id;
     QString label;
     QString reason;
-    QJsonValue external;
-    QJsonValue local;
+    QJsonValue external; // json-boundary: conflict diff payload
+    QJsonValue local;    // json-boundary: conflict diff payload
+};
+
+struct MergeOpTouch {
+    QString tool;
+    QString nodeId;
+    QString edgeId;
+};
+
+struct TypedGraphMergeResult {
+    schema::Graph graph;
+    QList<GraphMergeConflict> conflicts;
+};
+
+struct TypedSnapshotMergeResult {
+    schema::WorkflowResponse snapshot;
+    QList<GraphMergeConflict> conflicts;
 };
 
 struct GraphMergeResult {
-    QJsonObject graph;
+    QJsonObject graph; // json-boundary: legacy JSON merge output
     QList<GraphMergeConflict> conflicts;
 };
+
+// Typed three-way merge over immutable schema::Graph / schema::WorkflowResponse.
+[[nodiscard]] TypedGraphMergeResult mergeWorkflowGraphsTyped(const schema::Graph& base,
+                                                             const schema::Graph& local,
+                                                             const schema::Graph& remote,
+                                                             const QList<MergeOpTouch>& ops);
+
+[[nodiscard]] TypedSnapshotMergeResult mergeWorkflowSnapshotsTyped(const schema::WorkflowResponse& base,
+                                                                   const schema::WorkflowResponse& local,
+                                                                   const schema::WorkflowResponse& remote,
+                                                                   const QList<MergeOpTouch>& ops);
 
 // Three-way merge of persisted graphs, matching mergeWorkflowDocuments in
 // web/src/stores/workflowMerge.ts. Nodes and edges merge by ID. A node's
@@ -29,12 +57,12 @@ struct GraphMergeResult {
 // conflict only when an op touched that unit. Empty ops mean a whole-document
 // replacement: the local graph is kept with one "replaced" conflict.
 // Unknown members survive from whichever side won their slot.
-[[nodiscard]] GraphMergeResult mergeWorkflowGraphs(const QJsonObject& base, const QJsonObject& local,
-                                                   const QJsonObject& remote, const QJsonArray& ops);
+[[nodiscard]] GraphMergeResult mergeWorkflowGraphs(const QJsonObject& base, const QJsonObject& local, // json-boundary: legacy JSON merge bridge
+                                                   const QJsonObject& remote, const QJsonArray& ops); // json-boundary: legacy JSON merge bridge
 
 // Merges workflow snapshots. The graph merges as above. Other root members
 // merge per key, with the local draft winning a contest. The result carries the
 // remote revision (updated_at and etag).
-[[nodiscard]] GraphMergeResult mergeWorkflowSnapshots(const QJsonObject& base, const QJsonObject& local,
-                                                      const QJsonObject& remote, const QJsonArray& ops);
+[[nodiscard]] GraphMergeResult mergeWorkflowSnapshots(const QJsonObject& base, const QJsonObject& local, // json-boundary: legacy JSON merge bridge
+                                                      const QJsonObject& remote, const QJsonArray& ops); // json-boundary: legacy JSON merge bridge
 } // namespace nodetool::node_editor

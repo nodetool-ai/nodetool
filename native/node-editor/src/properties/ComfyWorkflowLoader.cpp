@@ -2,8 +2,7 @@
 #include "document/ChildSources.h"
 #include <QFile>
 #include <QFileInfo>
-#include <QJsonArray>
-#include <QJsonDocument>
+#include <QJsonDocument> // json-boundary: HTTP Comfy resolve endpoint
 #include <QNetworkRequest>
 #include "nodetool/account/qt/ServerToken.h"
 
@@ -25,10 +24,10 @@ void ComfyWorkflowLoader::configure(const QUrl &origin, const QString &token) {
 
 QVariantList ComfyWorkflowLoader::parameters() const {
     QVariantList rows;
-    for (const auto &value : schema_["available_params"].toArray()) {
-        const auto param = value.toObject();
-        rows.append(QVariantMap{{"handle", param["handle"].toString()},
-                                {"label", QStringLiteral("%1 (%2)").arg(param["label"].toString(), param["type"].toString())}});
+    if (!resolved_.has_value()) { return rows; }
+    for (const auto &param : resolved_->availableParams) {
+        rows.append(QVariantMap{{"handle", param.handle},
+                                {"label", QStringLiteral("%1 (%2)").arg(param.label, param.type)}});
     }
     return rows;
 }
@@ -38,6 +37,7 @@ void ComfyWorkflowLoader::setText(const QString &text) {
     if (reply_) { reply_->abort(); }
     if (text.trimmed().isEmpty()) {
         debounce_.stop();
+        resolved_.reset();
         schema_ = {};
         summary_.clear();
         error_.clear();
@@ -68,17 +68,18 @@ void ComfyWorkflowLoader::loadFile(const QUrl &file) {
 }
 
 void ComfyWorkflowLoader::apply(const QStringList &exposedHandles) {
-    if (!schema_.isEmpty()) { emit applied(schema_, exposedHandles); }
+    if (resolved_.has_value()) { emit applied(schema_, exposedHandles); }
 }
 
 void ComfyWorkflowLoader::fail(const QString &message) {
+    resolved_.reset();
     schema_ = {};
     summary_.clear();
     error_ = message;
     emit changed();
 }
 
-void ComfyWorkflowLoader::resolve(const QJsonObject &source) {
+void ComfyWorkflowLoader::resolve(const QJsonObject &source) { // json-boundary: HTTP Comfy resolve endpoint
     if (reply_) { reply_->abort(); }
     if (origin_.isEmpty()) {
         fail(tr("Connect to a server to load a ComfyUI workflow."));
@@ -89,7 +90,7 @@ void ComfyWorkflowLoader::resolve(const QJsonObject &source) {
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     nodetool::account::qt::attachServerToken(request, origin_, token_);
-    auto *reply = network_.post(request, QJsonDocument(source).toJson(QJsonDocument::Compact));
+    auto *reply = network_.post(request, QJsonDocument(source).toJson(QJsonDocument::Compact)); // json-boundary: HTTP Comfy resolve endpoint
     reply_ = reply;
     emit changed();
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
@@ -102,7 +103,7 @@ void ComfyWorkflowLoader::resolve(const QJsonObject &source) {
         }
         const auto bytes = reply->readAll();
         const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const auto body = QJsonDocument::fromJson(bytes).object();
+        const auto body = QJsonDocument::fromJson(bytes).object(); // json-boundary: HTTP Comfy resolve endpoint
         if (status != 200 || !body["prompt"].isObject()) {
             // resolveComfyWorkflow reads the server's detail, then the text.
             auto message = body["detail"].toString();
@@ -111,7 +112,8 @@ void ComfyWorkflowLoader::resolve(const QJsonObject &source) {
             return;
         }
         schema_ = body;
-        summary_ = comfySchemaSummary(body);
+        resolved_ = ComfyResolvedSchema::fromJson(body);
+        summary_ = comfySchemaSummary(*resolved_);
         error_.clear();
         emit changed();
     });

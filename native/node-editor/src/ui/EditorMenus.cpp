@@ -11,7 +11,7 @@
 #include <QLocale>
 #include <QKeySequence>
 #include <QClipboard>
-#include <QJsonDocument>
+#include <QJsonDocument> // json-boundary: clipboard JSON codec
 #include <QDialog>
 #include <QVBoxLayout>
 #include <QQuickWidget>
@@ -574,7 +574,7 @@ public:
     MenuBuilder pane() {
         MenuBuilder menu;
         const bool editable = !w.readOnly();
-        const bool clipboard = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).isObject();
+        const bool clipboard = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).isObject(); // json-boundary: clipboard JSON check
         const auto locked = [&](bool extra = true) { return RowOptions{.reason = w.readOnlyReason(), .enabled = editable && extra}; };
         menu.item("paste", tr("Paste"), "southEast", [this] {
             w.pasteMenuPosition_ = global_;
@@ -606,15 +606,15 @@ public:
         menu.separator();
         menu.item("add-comment", tr("Add comment"), "addComment", [this] {
             const auto id = QUuid::createUuid().toString(QUuid::Id128);
-            const QJsonObject position{{"x", scene_.x()}, {"y", scene_.y()}};
-            w.apply({{"op", "addNode"}, {"node", QJsonObject{{"id", id}, {"type", "nodetool.workflows.base_node.Comment"}, {"data", QJsonObject{{"comment", "Comment"}}},
-                {"ui_properties", QJsonObject{{"position", position}, {"width", 300}, {"height", 160}}}}}});
+            const QJsonObject position{{"x", scene_.x()}, {"y", scene_.y()}}; // json-boundary: document addNode command payload
+            w.apply({{"op", "addNode"}, {"node", QJsonObject{{"id", id}, {"type", "nodetool.workflows.base_node.Comment"}, {"data", QJsonObject{{"comment", "Comment"}}}, // json-boundary: document addNode command payload
+                {"ui_properties", QJsonObject{{"position", position}, {"width", 300}, {"height", 160}}}}}}); // json-boundary: document addNode command payload
         }, {.tooltip = tr("Hold C key and drag"), .reason = w.readOnlyReason(), .enabled = editable});
         menu.item("add-group", tr("Add group"), "groupWork", [this] {
             const auto id = QUuid::createUuid().toString(QUuid::Id128);
-            const QJsonObject position{{"x", scene_.x()}, {"y", scene_.y()}};
-            w.apply({{"op", "addNode"}, {"node", QJsonObject{{"id", id}, {"type", "nodetool.workflows.base_node.Group"}, {"data", QJsonObject{{"headline", "Group"}}},
-                {"ui_properties", QJsonObject{{"title", "Group"}, {"position", position}, {"width", 300}, {"height", 200}}}}}});
+            const QJsonObject position{{"x", scene_.x()}, {"y", scene_.y()}}; // json-boundary: document addNode command payload
+            w.apply({{"op", "addNode"}, {"node", QJsonObject{{"id", id}, {"type", "nodetool.workflows.base_node.Group"}, {"data", QJsonObject{{"headline", "Group"}}}, // json-boundary: document addNode command payload
+                {"ui_properties", QJsonObject{{"title", "Group"}, {"position", position}, {"width", 300}, {"height", 200}}}}}}); // json-boundary: document addNode command payload
         }, {.tooltip = tr("Add a group node"), .reason = w.readOnlyReason(), .enabled = editable});
         const auto typed = [&](const QString &id, const QString &label, const QString &icon, const QString &type, const QString &tip) {
             const bool known = w.knownNodeType(type);
@@ -674,7 +674,7 @@ public:
         menu.item("copy", tr("Copy"), "copy", [this] { w.action("Copy"); }, {.shortcut = hint("Ctrl+C")});
         menu.item("cut", tr("Cut"), "contentCut", [this] { w.action("Cut"); }, {.shortcut = hint("Ctrl+X"), .reason = locked, .enabled = editable});
         menu.item("copy-json", tr("Copy node as JSON"), "dataArray", [this] {
-            QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(w.document_.node(nodeId_)).toJson(QJsonDocument::Indented)));
+            QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(w.document_.node(nodeId_)).toJson(QJsonDocument::Indented))); // json-boundary: clipboard JSON export
         }, {.tooltip = tr("Copy node data as JSON")});
         menu.item("duplicate", tr("Duplicate"), "queue", [this] { w.action("Duplicate"); }, {.shortcut = hint("Ctrl+D"), .reason = locked, .enabled = editable});
         menu.item("duplicate-vertical", tr("Duplicate vertically"), "south", [this] { w.action("Duplicate vertical"); },
@@ -770,27 +770,30 @@ public:
     // EdgeContextMenu.tsx
     MenuBuilder edge() {
         MenuBuilder menu;
-        // Const, so reading an absent key does not insert it and break the staleness comparison.
-        const auto original = [this] {
-            for (const auto &value : w.document_.edges()) {
-                const auto candidate = value.toObject();
-                if (candidate["id"].toString() == edgeId_) {
-                    return candidate;
+        const auto original = [this]() -> std::optional<node_editor::schema::GraphEdge> {
+            for (const auto &box : w.document_.typedEdges()) {
+                if (box.get().idOr() == edgeId_) {
+                    return box.get();
                 }
             }
-            return QJsonObject{};
+            return std::nullopt;
         }();
-        if (original.isEmpty()) {
+        if (!original) {
             return menu;
         }
-        const auto data = original["data"].toObject();
-        const bool control = original["sourceHandle"] == "__control__" || original["targetHandle"] == "__control__" || original["type"] == "control"
-            || original["edge_type"] == "control" || data["edge_type"] == "control";
+        const auto edgeType = original->extras.value(QStringLiteral("edge_type")).toString();
+        const auto rawType = original->extras.value(QStringLiteral("type")).toString();
+        const auto dataEdgeType = original->extras.value(QStringLiteral("data")).toObject().value(QStringLiteral("edge_type")).toString();
+        const bool control = original->sourceHandle == QLatin1String("__control__")
+            || original->targetHandle == QLatin1String("__control__")
+            || rawType == QLatin1String("control")
+            || edgeType == QLatin1String("control")
+            || dataEdgeType == QLatin1String("control");
         const bool editable = !w.readOnly();
         const auto locked = w.readOnlyReason();
-        const auto present = [this, original] {
-            for (const auto &value : w.document_.edges()) {
-                if (value.toObject() == original) {
+        const auto present = [this, original = *original] {
+            for (const auto &box : w.document_.typedEdges()) {
+                if (box.get() == original) {
                     return true;
                 }
             }
@@ -800,7 +803,7 @@ public:
             const bool known = w.knownNodeType("nodetool.control.Reroute");
             menu.item("insert-reroute", tr("Insert reroute"), "route", [this, present] {
                 if (present()) {
-                    w.apply({{"op", "insertReroute"}, {"id", edgeId_}, {"position", QJsonObject{{"x", scene_.x()}, {"y", scene_.y()}}}});
+                    w.apply({{"op", "insertReroute"}, {"id", edgeId_}, {"position", QJsonObject{{"x", scene_.x()}, {"y", scene_.y()}}}}); // json-boundary: document insertReroute command payload
                 }
             }, {.tooltip = tr("Insert a reroute node at this position"), .reason = !editable ? locked : tr("The reroute node is not in the catalog"), .enabled = editable && known});
             menu.separator();
@@ -873,14 +876,14 @@ bool EditorWindow::menuActionEnabled(const QString &name) const {
  if (name == "Link selected") { return !readOnly() && count == 2; }
  if (name == "Select focused node") { return !model_.focusedNode().isEmpty() && !document_.node(model_.focusedNode()).isEmpty(); }
  if (name == "Focus back") { return model_.focusHistorySize() > 1; }
- if (name.startsWith("Focus ") && name != "Focus node") { return !document_.nodes().isEmpty(); }
+ if (name.startsWith("Focus ") && name != "Focus node") { return document_.nodeCount() > 0; }
  if (!quickAddNodeType(name).isEmpty()) { return !readOnly() && knownNodeType(quickAddNodeType(name)); }
  if ((name == "Run" || name == "Stop") && inlineChild_ && childParent_) { return workflowHost()->menuActionEnabled(name); }
  if (name == "Stop") { return runActive() && (session_.connected() || session_.runsInProcess(run_)); }
  if (name == "Undo") { return !readOnly() && document_.undoStack()->canUndo(); }
  if (name == "Redo") { return !readOnly() && document_.undoStack()->canRedo(); }
  if (name == "Copy") { return count > 0; }
- if (name == "Paste") { return !readOnly() && QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).isObject(); }
+ if (name == "Paste") { return !readOnly() && QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).isObject(); } // json-boundary: clipboard JSON check
  if (name == "Run") { return !readOnly() && (session_.connected() || session_.localRunnerReady()); }
  if (name == "Run selected") { return !readOnly() && count > 0 && (!runActive() || singleRunnableCardSelected()) && (session_.connected() || session_.localRunnerReady()); }
  if (name.startsWith("Align") || name.startsWith("Distribute") || name == "Stack selection" || name == "Arrange grid" || name == "Layout selection" || name == "Arrange selection") { return !readOnly() && count >= 2; }
@@ -1090,10 +1093,11 @@ QQuickWidget *EditorWindow::showEntryMenu(const EntryMenuRequest &menuRequest) {
 }
 
 // The nodes whose title, type, ID, or property names and values contain the term.
-static QVariantList searchNodes(const QJsonArray &nodes, const QHash<QString, QString> &titles, const QString &term) {
+static QVariantList searchNodes(const node_editor::schema::Rows<node_editor::schema::GraphNode> &nodes,
+                                const QHash<QString, QString> &titles, const QString &term) {
     const auto needle = term.trimmed().toLower();
     QVariantList results;
-    const auto flatten = [](const QJsonValue &value) {
+    const auto flatten = [](const QJsonValue &value) { // json-boundary: dynamic node property value text search
         if (value.isString()) {
             return value.toString();
         }
@@ -1101,10 +1105,10 @@ static QVariantList searchNodes(const QJsonArray &nodes, const QHash<QString, QS
             return value.isBool() ? QString(value.toBool() ? "true" : "false") : QString::number(value.toDouble(), 'g', 15);
         }
         if (value.isObject()) {
-            return QString::fromUtf8(QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact));
+            return QString::fromUtf8(QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact)); // json-boundary: dynamic property object formatting
         }
         if (value.isArray()) {
-            return QString::fromUtf8(QJsonDocument(value.toArray()).toJson(QJsonDocument::Compact));
+            return QString::fromUtf8(QJsonDocument(value.toArray()).toJson(QJsonDocument::Compact)); // json-boundary: dynamic property array formatting
         }
         return QString();
     };
@@ -1115,12 +1119,14 @@ static QVariantList searchNodes(const QJsonArray &nodes, const QHash<QString, QS
         const auto end = std::min<qsizetype>(compact.size(), at + needle.size() + 48);
         return QStringLiteral("%1%2%3").arg(start > 0 ? QString::fromUtf8("…") : QString(), compact.mid(start, end - start), end < compact.size() ? QString::fromUtf8("…") : QString());
     };
-    for (const auto &entry : nodes) {
-        const auto node = entry.toObject();
-        const auto id = node["id"].toString();
-        const auto type = node["type"].toString();
+    for (const auto &box : nodes) {
+        const auto &node = box.get();
+        const auto &id = node.id;
+        const auto &type = node.type;
         // A note is the web node title, so it names the node when present.
-        const auto note = node["ui_properties"].toObject()["title"].toString().trimmed();
+        const auto note = (node.ui_properties.has_value() && node.ui_properties->value.has_value())
+                              ? node.ui_properties->value->get().titleOr().trimmed()
+                              : QString{};
         const auto header = titles.value(id, type.section('.', -1));
         const auto title = note.isEmpty() ? header : note;
         QVariantMap result{{"id", id}, {"title", title}, {"type", type}, {"field", QString()}, {"snippet", QString()}};
@@ -1128,7 +1134,7 @@ static QVariantList searchNodes(const QJsonArray &nodes, const QHash<QString, QS
             results.append(result);
             continue;
         }
-        const auto search = [&](const QJsonObject &values, const QString &prefix) {
+        const auto search = [&](const QJsonObject &values, const QString &prefix) { // json-boundary: dynamic node property map search
             for (auto it = values.begin(); it != values.end(); ++it) {
                 const auto text = flatten(it.value());
                 if (text.isEmpty()) {
@@ -1143,7 +1149,9 @@ static QVariantList searchNodes(const QJsonArray &nodes, const QHash<QString, QS
             }
             return false;
         };
-        if (search(node["data"].toObject(), QString()) || search(node["dynamic_properties"].toObject(), "dynamic.")) {
+        const auto dataObj = node.data.has_value() ? node.data->toObject() : QJsonObject{}; // json-boundary: dynamic node property map
+        const auto dynObj = node.dynamic_properties().has_value() ? node.dynamic_properties()->toObject() : QJsonObject{}; // json-boundary: dynamic node property map
+        if (search(dataObj, QString()) || search(dynObj, "dynamic.")) {
             results.append(result);
         }
     }
@@ -1193,7 +1201,7 @@ void EditorWindow::showFindPanel() {
         for (const auto id : model_.allNodeIds()) {
             titles.insert(model_.resourceId(id), model_.layout(id).title);
         }
-        return searchNodes(document_.nodes(), titles, term);
+        return searchNodes(document_.typedGraph().nodes, titles, term);
     };
     controller->reveal = [this](const QString &id) { revealFound(id); };
     controller->dismiss = [this, panel] {
@@ -1259,7 +1267,7 @@ void EditorWindow::syncNodeInfo() {
     const auto type = document_.node(nodeInfoId_)["type"].toString();
     nodeInfo_.setNode(nodeInfoId_, metadata["title"].toString(model_.layout(*found).title),
                       metadata["namespace"].toString(type.section('.', 0, -2)), metadata["description"].toString(),
-                      model_.runtimeState(*found)["error"].toString());
+                      model_.runtimeState(*found).error);
     positionNodeInfo();
 }
 
@@ -1509,7 +1517,7 @@ void EditorWindow::toggleCommandMenu() {
               [editor] {
                   if (!editor) { return; }
                   QApplication::clipboard()->setText(QString::fromUtf8(
-                      QJsonDocument(editor->document_.snapshot()).toJson(QJsonDocument::Indented)));
+                      QJsonDocument(editor->document_.snapshot()).toJson(QJsonDocument::Indented))); // json-boundary: clipboard JSON export
                   editor->notify(QStringLiteral("info"), tr("Copied workflow JSON to clipboard."));
               });
     addAction(QStringLiteral("Auto layout"), wf, QStringLiteral("autoFixHigh"),
@@ -1691,10 +1699,9 @@ void EditorWindow::toggleCommandMenu() {
                       {QStringLiteral("switch to project"), QStringLiteral("project")}, {}, true, false,
                       [hostOwner] { if (hostOwner) { hostOwner->selectProject({}); } });
         }
-        for (const auto &value : owner->projects_) {
-            const auto row = value.toObject();
-            const auto id = row.value(QStringLiteral("id")).toString();
-            const auto name = row.value(QStringLiteral("name")).toString();
+        for (const auto &row : owner->projects_) {
+            const auto &id = row.id;
+            const auto &name = row.name;
             if (id.isEmpty() || id == currentProject || name.isEmpty()) {
                 continue;
             }

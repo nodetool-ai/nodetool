@@ -1,8 +1,8 @@
 #include "DocumentPickerController.h"
 #include <QDesktopServices>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
+#include <QJsonArray> // json-boundary: tRPC HTTP transport
+#include <QJsonDocument> // json-boundary: tRPC HTTP transport
+#include <QJsonObject> // json-boundary: tRPC HTTP transport
 #include <QNetworkCookieJar>
 #include <QUrlQuery>
 #include "nodetool/account/qt/ServerToken.h"
@@ -69,7 +69,7 @@ void DocumentPickerController::request(const QString& key, const QString& kind) 
         epochs_.remove(key);
         replies_.remove(key);
         const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const auto data = QJsonDocument::fromJson(reply->readAll()).object().value("result").toObject().value("data");
+        const auto data = QJsonDocument::fromJson(reply->readAll()).object().value("result").toObject().value("data"); // json-boundary: tRPC HTTP response
         if (reply->error() != QNetworkReply::NoError || status != 200 || !data.isArray()) {
             emit failed(key, tr("Could not load document (HTTP %1). Retry after checking the server.").arg(status));
             return;

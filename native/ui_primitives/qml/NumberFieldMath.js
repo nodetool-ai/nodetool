@@ -13,10 +13,6 @@ var UNBOUNDED_DRAG_SCALE = 0.25
 
 var NUMERIC_PATTERN = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/
 
-function hasComma(raw) {
-    return typeof raw === "string" && raw.indexOf(",") !== -1
-}
-
 function normalizeZero(value) {
     return Object.is(value, -0) ? 0 : value
 }

@@ -1,8 +1,8 @@
 #include "LibraryBrowser.h"
-#include <QJsonArray>
+#include <QJsonArray>    // json-boundary: HTTP tRPC and AssetListModel boundary
 #include <algorithm>
-#include <QJsonDocument>
-#include <QJsonObject>
+#include <QJsonDocument> // json-boundary: HTTP tRPC and QMimeData JSON I/O
+#include <QJsonObject>   // json-boundary: HTTP tRPC and QMimeData JSON I/O
 #include <QDrag>
 #include <QMimeData>
 #include <QNetworkReply>
@@ -12,8 +12,8 @@
 namespace nodetool::node_editor {
 namespace {
 constexpr qint64 ResponseLimit = 16 * 1024 * 1024;
-QJsonObject trpcData(const QByteArray &bytes) {
-  auto data = QJsonDocument::fromJson(bytes).object()["result"].toObject()["data"].toObject();
+QJsonObject trpcData(const QByteArray &bytes) { // json-boundary: HTTP tRPC envelope decode
+  auto data = QJsonDocument::fromJson(bytes).object()["result"].toObject()["data"].toObject(); // json-boundary: HTTP tRPC envelope decode
   return data.contains("json") ? data["json"].toObject() : data;
 }
 }
@@ -80,13 +80,13 @@ void LibraryBrowser::list() {
   auto url = origin_.resolved(QUrl("/trpc/assets.list"));
   QUrlQuery query;
   const bool global = filtered();
-  QJsonObject input{{"page_size", global ? 1000 : 500}};
+  QJsonObject input{{"page_size", global ? 1000 : 500}}; // json-boundary: HTTP tRPC query input
   if (global) {
     url = origin_.resolved(QUrl("/trpc/assets.search"));
     input.insert("query", search_.trimmed());
   } else if (!folder_.isEmpty()) { input.insert("parent_id", folder_); }
   if (!project_.isEmpty()) { input.insert("project_id", project_); }
-  query.addQueryItem("input", QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact)));
+  query.addQueryItem("input", QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact))); // json-boundary: HTTP tRPC query input
   url.setQuery(query);
   auto *reply = network_.get(request(url));
   list_ = reply;
@@ -127,7 +127,7 @@ void LibraryBrowser::list() {
       if (leftFolder != rightFolder) { return leftFolder; }
       return left["created_at"].toString() > right["created_at"].toString();
     });
-    model_.apply(QJsonArray::fromVariantList(rows));
+    model_.apply(QJsonArray::fromVariantList(rows)); // json-boundary: native/media AssetListModel boundary
     emit changed();
   });
 }
@@ -140,7 +140,7 @@ void LibraryBrowser::relink(const QString &id, const QUrl &file) {
   if (!configured() || id.isEmpty() || !file.isLocalFile()) { return; }
   QNetworkRequest post = request(origin_.resolved(QUrl("/trpc/assets.relinkExternal")));
   post.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-  auto *reply = network_.post(post, QJsonDocument(QJsonObject{{"id", id}, {"path", file.toLocalFile()}}).toJson(QJsonDocument::Compact));
+  auto *reply = network_.post(post, QJsonDocument(QJsonObject{{"id", id}, {"path", file.toLocalFile()}}).toJson(QJsonDocument::Compact)); // json-boundary: HTTP tRPC POST body
   relinkError_.clear();
   emit changed();
   const auto epoch = epoch_;
@@ -152,7 +152,7 @@ void LibraryBrowser::relink(const QString &id, const QUrl &file) {
     const auto body = reply->readAll();
     if (reply->error() != QNetworkReply::NoError || status != 200) {
       // The server's reason, such as a file outside the allowed roots or of another media kind.
-      auto failure = QJsonDocument::fromJson(body).object()["error"].toObject();
+      auto failure = QJsonDocument::fromJson(body).object()["error"].toObject(); // json-boundary: HTTP error response decode
       if (failure["json"].isObject()) { failure = failure["json"].toObject(); }
       const auto reason = failure["message"].toString();
       relinkError_ = tr("Relink failed: %1").arg(reason.isEmpty() ? tr("HTTP %1").arg(status) : reason);
@@ -178,10 +178,10 @@ void LibraryBrowser::createFolder(const QString &name) {
   if (!configured() || name.trimmed().isEmpty()) { return; }
   QNetworkRequest post = request(origin_.resolved(QUrl("/api/assets")));
   post.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-  QJsonObject fields{{"name", name.trimmed()}, {"content_type", "folder"}, {"parent_id", folder_.isEmpty() ? user_ : folder_}};
+  QJsonObject fields{{"name", name.trimmed()}, {"content_type", "folder"}, {"parent_id", folder_.isEmpty() ? user_ : folder_}}; // json-boundary: HTTP POST body
   // Inside a project the server makes a directory of its folder, not a folder row.
   if (!project_.isEmpty()) { fields.insert("project_id", project_); }
-  auto *reply = network_.post(post, QJsonDocument(fields).toJson(QJsonDocument::Compact));
+  auto *reply = network_.post(post, QJsonDocument(fields).toJson(QJsonDocument::Compact)); // json-boundary: HTTP POST body
   const auto epoch = epoch_;
   connect(reply, &QNetworkReply::finished, this, [this, reply, epoch] {
     reply->deleteLater();
@@ -200,7 +200,7 @@ void LibraryBrowser::moveAsset(const QString &id, const QString &parentId) {
   QNetworkRequest post = request(origin_.resolved(QUrl("/trpc/assets.update")));
   post.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
   // An empty parent moves the asset to the home folder, the server's default.
-  auto *reply = network_.post(post, QJsonDocument(QJsonObject{{"id", id}, {"parent_id", parentId.isEmpty() ? user_ : parentId}}).toJson(QJsonDocument::Compact));
+  auto *reply = network_.post(post, QJsonDocument(QJsonObject{{"id", id}, {"parent_id", parentId.isEmpty() ? user_ : parentId}}).toJson(QJsonDocument::Compact)); // json-boundary: HTTP tRPC POST body
   const auto epoch = epoch_;
   connect(reply, &QNetworkReply::finished, this, [this, reply, epoch] {
     reply->deleteLater();
@@ -234,7 +234,7 @@ void LibraryBrowser::dragAsset(const QVariantMap &asset) {
   if (id.isEmpty() || asset.value("content_type") == "folder" || dragging_) { return; }
   dragging_ = true;
   emit dragStarted(id);
-  const auto payload = QJsonDocument(QJsonObject{{"type", "asset"}, {"payload", QJsonObject::fromVariantMap(asset)}}).toJson(QJsonDocument::Compact);
+  const auto payload = QJsonDocument(QJsonObject{{"type", "asset"}, {"payload", QJsonObject::fromVariantMap(asset)}}).toJson(QJsonDocument::Compact); // json-boundary: QMimeData drag payload encode
   // QDrag::exec runs a nested event loop, so it starts after the QML handler returns.
   QTimer::singleShot(0, this, [this, payload, id] {
     auto mime = std::make_unique<QMimeData>();

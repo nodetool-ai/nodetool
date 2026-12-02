@@ -8,7 +8,7 @@ namespace nodetool::node_editor {
 using namespace compositor;
 
 namespace {
-QJsonObject propertyCommand(const QString &id, const QString &name, const QJsonValue &value) {
+QJsonObject propertyCommand(const QString &id, const QString &name, const QJsonValue &value) { // json-boundary: document command payload
     return {{"op", "setProperty"}, {"id", id}, {"name", name}, {"value", value}};
 }
 double round2(double value) { return std::round(value * 100) / 100; }
@@ -16,12 +16,14 @@ double round2(double value) { return std::round(value * 100) / 100; }
 
 CompositorLayoutEditor::CompositorLayoutEditor(QObject *parent) : QObject(parent) {}
 
-void CompositorLayoutEditor::setNode(const QJsonObject &node, const QHash<QString, CardMediaItem> &sources) {
+void CompositorLayoutEditor::setNode(const QJsonObject &node, const QHash<QString, CardMediaItem> &sources) { // json-boundary: legacy node facade
     // Layer keys (image_N) keep their numbers when another layer is deleted, so the
     // selection follows its key rather than its position.
     const auto selectedKey = keys_.value(selected_);
-    node_ = node;
     nodeId_ = node["id"].toString();
+    const auto data = node["data"].toObject();
+    storedCanvasSize_ = QSizeF(data.value(QStringLiteral("canvas_width")).toDouble(),
+                               data.value(QStringLiteral("canvas_height")).toDouble());
     keys_ = compositorLayerKeys(node);
     if (selected_ >= 0) { selected_ = int(keys_.indexOf(selectedKey)); }
     layers_ = compositorLayers(node);
@@ -34,7 +36,7 @@ void CompositorLayoutEditor::setNode(const QJsonObject &node, const QHash<QStrin
 
 QVector<CompositorLayer> CompositorLayoutEditor::displayLayers() const {
     auto layers = layers_;
-    if (drag_ && drag_->current && drag_->layer < layers.size()) { layers[drag_->layer].transform = transformJson(*drag_->current); }
+    if (drag_ && drag_->current && drag_->layer < layers.size()) { layers[drag_->layer].transform = *drag_->current; }
     if (opacityDraft_ && opacityDraft_->first < layers.size()) { layers[opacityDraft_->first].opacity = opacityDraft_->second; }
     return layers;
 }
@@ -50,7 +52,7 @@ LayerTransform CompositorLayoutEditor::layerTransform(int index) const {
     const auto layers = displayLayers();
     const auto fallback = defaultTransform(layerSize(index), canvas_);
     if (index < 0 || index >= layers.size() || !layers[index].transform) { return fallback; }
-    return transformFromJson(*layers[index].transform).value_or(fallback);
+    return *layers[index].transform;
 }
 
 QVariantMap CompositorLayoutEditor::transformFields() const {
@@ -149,11 +151,10 @@ void CompositorLayoutEditor::setCanvasSize(int width, int height) {
     width = std::clamp(width, 1, 16384);
     height = std::clamp(height, 1, 16384);
     // Compare with the stored size. canvas_ also follows the first image when none is stored.
-    const auto data = node_["data"].toObject();
-    if (data.value(QStringLiteral("canvas_width")).toDouble() == width && data.value(QStringLiteral("canvas_height")).toDouble() == height) {
+    if (storedCanvasSize_.width() == width && storedCanvasSize_.height() == height) {
         return;
     }
-    emit commandRequested({{"op", "batch"}, {"commands", QJsonArray{propertyCommand(nodeId_, QStringLiteral("canvas_width"), width),
+    emit commandRequested({{"op", "batch"}, {"commands", QJsonArray{propertyCommand(nodeId_, QStringLiteral("canvas_width"), width), // json-boundary: document command payload
                                                                     propertyCommand(nodeId_, QStringLiteral("canvas_height"), height)}}},
                           tr("Resize canvas"));
 }
@@ -224,7 +225,7 @@ void CompositorLayoutEditor::commitLayers(const QVector<CompositorLayer> &layers
 void CompositorLayoutEditor::commitTransform(int index, const LayerTransform &transform, const QString &title) {
     auto layers = layers_;
     if (index < 0 || index >= layers.size()) { return; }
-    layers[index].transform = transformJson(transform);
+    layers[index].transform = transform;
     commitLayers(layers, title);
 }
 

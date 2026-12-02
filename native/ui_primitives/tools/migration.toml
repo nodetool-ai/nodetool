@@ -3181,6 +3181,26 @@ qml_callers = ["native/node-editor/qml/ModelPropertyEditor.qml"]
 replacement = "unreviewed"
 
 [[file]]
+path = "native/node-editor/qml/CodeEditorDialog.qml"
+category = "pending"
+controls = ["Rectangle", "Timer", "ColumnLayout", "RowLayout", "Ui.Icon", "Ui.Text", "Ui.Chip", "Ui.EditorButton", "Ui.Separator", "CodeEditorSurface", "Item", "Ui.ShortcutHint"]
+signals = ["saveRequested", "cancelRequested"]
+test_host = "native/node-editor/tests/ui/CodeEditorDialogTest.cpp"
+test_scope = "build/import"
+qml_callers = []
+replacement = "unreviewed"
+
+[[file]]
+path = "native/node-editor/qml/CodeEditorSurface.qml"
+category = "pending"
+controls = ["Rectangle", "EditorRoles", "Flickable", "Item", "Repeater", "Text", "Ui.TextArea", "Loader"]
+signals = ["editCanceled", "editStarted", "valueCommitted", "saveRequested", "cancelRequested"]
+test_host = "native/node-editor/tests/ui/CodeEditorDialogTest.cpp"
+test_scope = "build/import"
+qml_callers = ["native/node-editor/qml/CodeEditorDialog.qml", "native/node-editor/qml/CodePropertyEditor.qml"]
+replacement = "unreviewed"
+
+[[file]]
 path = "native/node-editor/qml/CodePropertyEditor.qml"
 category = "pending"
 controls = ["ColumnLayout", "RowLayout", "Ui.EditorButton", "Rectangle", "Flickable", "Item", "Repeater", "Ui.Text", "Ui.TextArea", "Loader"]

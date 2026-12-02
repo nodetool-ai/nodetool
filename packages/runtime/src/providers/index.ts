@@ -64,6 +64,7 @@ import { APIRouteProvider } from "./api-route-provider.js";
 import { RuncrateProvider } from "./runcrate-provider.js";
 import { StandardComputeProvider } from "./standardcompute-provider.js";
 import { UberLLMProvider } from "./uberllm-provider.js";
+import { MorseProvider } from "./morse-provider.js";
 import { TogetherProvider } from "./together-provider.js";
 import {
   BYTEPLUS_DEFAULT_BASE_URL,
@@ -98,6 +99,7 @@ import { RodinProvider } from "./rodin-provider.js";
 import { CohereProvider } from "./cohere-provider.js";
 import { VoyageProvider } from "./voyage-provider.js";
 import { JinaProvider } from "./jina-provider.js";
+import { AssetFeedProvider } from "./assetfeed-provider.js";
 import { FakeProvider } from "./fake-provider.js";
 import { HiggsfieldProvider } from "./higgsfield-provider.js";
 import { UseapiProvider } from "./useapi-provider.js";
@@ -352,6 +354,7 @@ export { APIRouteProvider };
 export { RuncrateProvider };
 export { StandardComputeProvider };
 export { UberLLMProvider };
+export { MorseProvider };
 export { TogetherProvider };
 export { AlibabaProvider };
 export { BytePlusProvider };
@@ -418,6 +421,7 @@ export { RodinProvider };
 export { CohereProvider };
 export { VoyageProvider };
 export { JinaProvider };
+export { AssetFeedProvider };
 export {
   FakeProvider,
   createFakeToolCall,
@@ -824,6 +828,9 @@ registerBuiltinProvider(PROVIDER_IDS.STANDARD_COMPUTE, StandardComputeProvider, 
 registerBuiltinProvider(PROVIDER_IDS.UBERLLM, UberLLMProvider, {
   UBERLLM_API_KEY: ""
 });
+registerBuiltinProvider(PROVIDER_IDS.MORSE, MorseProvider, {
+  MORSE_API_KEY: ""
+});
 registerBuiltinProvider(PROVIDER_IDS.TOGETHER, TogetherProvider, {
   TOGETHER_API_KEY: ""
 });
@@ -857,6 +864,9 @@ registerBuiltinProvider(PROVIDER_IDS.VOYAGE, VoyageProvider, {
   VOYAGE_API_KEY: ""
 });
 registerBuiltinProvider(PROVIDER_IDS.JINA, JinaProvider, { JINA_API_KEY: "" });
+registerBuiltinProvider(PROVIDER_IDS.ASSETFEED, AssetFeedProvider, {
+  ASSETFEED_API_KEY: ""
+});
 registerBuiltinProvider(PROVIDER_IDS.DEEPSEEK, DeepSeekProvider, {
   DEEPSEEK_API_KEY: ""
 });

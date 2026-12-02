@@ -1,12 +1,13 @@
 #pragma once
 
 #include "graph/DragWiggle.h"
+#include "model/generated/NodeEditorSchema.h"
 #include <qtnodes/Definitions.hpp>
 #include <QElapsedTimer>
 #include <QHash>
 #include <QImage>
-#include <QJsonArray>
-#include <QJsonObject>
+#include <QJsonArray> // json-boundary: document command payload
+#include <QJsonObject> // json-boundary: document command payload
 #include <QList>
 #include <QObject>
 #include <QSize>
@@ -109,16 +110,16 @@ public:
   virtual bool knownNodeType(const QString &type) const = 0;
   virtual bool addNodeAt(const QString &type, const QPointF &position, bool clearOverlap = false) = 0;
   virtual bool pasteExample(const QString &key, const QPointF &position) = 0;
-  virtual bool apply(const QJsonObject &command) = 0;
+  virtual bool apply(const QJsonObject &command) = 0; // json-boundary: document command boundary
   virtual void refresh() = 0;
-  virtual void previewCardEdit(const QJsonArray &commands) = 0;
+  virtual void previewCardEdit(const QJsonArray &commands) = 0; // json-boundary: document command boundary
   virtual QStringList selectedIds() const = 0;
   virtual bool canvasKeysBlocked() const = 0;
   virtual bool runActive() const = 0;
   virtual void openFocusedHandlePicker() = 0;
   virtual QString shortcutCommand(int key, Qt::KeyboardModifiers modifiers) const = 0;
   virtual void action(const QString &name) = 0;
-  virtual QJsonArray dragGroupCommands(const QJsonObject &positions, QtNodes::NodeId group, bool detach) = 0;
+  virtual QJsonArray dragGroupCommands(const QJsonObject &positions, QtNodes::NodeId group, bool detach) = 0; // json-boundary: document command boundary
   virtual void scheduleViewportRelease(quint64 epoch) = 0;
 };
 
@@ -143,7 +144,7 @@ public:
                     QPointF scenePosition, CanvasViewportHost &host);
   void finishViewportRelease(quint64 epoch, CanvasViewportHost &host);
   void invalidateViewportGesture();
-  bool bufferViewportCommand(const QJsonObject &command);
+  bool bufferViewportCommand(const QJsonObject &command); // json-boundary: document command boundary
 
   void contextMenu(const CanvasPointerEvent &event);
   bool keyPress(int key);
@@ -157,7 +158,7 @@ public:
   void selectionChanged();
   bool draftFeedback() const { return draftFeedback_; }
   QRectF groupLabelRect(QtNodes::NodeId id, double zoom) const;
-  QString reconnectingEdgeId() const { return reconnectEdge_.value("id").toString(); }
+  QString reconnectingEdgeId() const { return reconnectEdge_.has_value() ? reconnectEdge_->idOr() : QString{}; }
   void resetDraftConnection();
   // The slider under a drag on a card body, painted before it is committed.
   QtNodes::NodeId sliderDraftNode() const { return sliderNode_; }
@@ -229,7 +230,7 @@ signals:
   void canvasContextMenuRequested(const QString &nodeId, const QPoint &screenPosition);
   void paneDoubleClicked(const QPointF &scenePosition);
   void dataEdgeContextMenuRequested(const QString &edgeId, const QPointF &scenePosition, const QPoint &screenPosition);
-  void reconnectRequested(const QString &id, const QJsonObject &connection);
+  void reconnectRequested(const QString &id, const QJsonObject &connection); // json-boundary: reconnect command payload
   void reconnectDiscarded(const QString &id);
   void titleEditRequested(QtNodes::NodeId id);
   void inlineEditRequested(QtNodes::NodeId id, const QString &name);
@@ -259,7 +260,7 @@ private:
   quint64 viewportEpoch_ = 0;
   bool viewportGesture_ = false;
   QHash<QString, QPointF> viewportPositions_;
-  QJsonArray viewportCommands_;
+  QJsonArray viewportCommands_; // json-boundary: buffered document commands
   bool panning_ = false;
   QPoint panPosition_;
   QString middleEdge_;
@@ -313,7 +314,7 @@ private:
   // Resets the synth knob under a double-click. Returns false when there is none.
   bool resetKnob(const QPointF &scenePosition);
   void finishSlider(bool commit);
-  QJsonObject reconnectEdge_;
+  std::optional<node_editor::schema::GraphEdge> reconnectEdge_;
   QtNodes::PortType reconnectSide_ = QtNodes::PortType::None;
   std::optional<QtNodes::ConnectionId> reconnectWire_;
   HandleHover handleHover_;
@@ -330,7 +331,7 @@ private:
   QtNodes::NodeId gestureNode_ = QtNodes::InvalidNodeId;
   QPointF gestureOrigin_;
   QRectF gestureBounds_;
-  QJsonObject gestureUi_;
+  node_editor::schema::GraphNodeUiProperties gestureUi_;
   QHash<QtNodes::NodeId, QPointF> gesturePositions_;
   QVector<QtNodes::NodeId> gestureSelected_;
   Qt::Edges resizeEdges_;

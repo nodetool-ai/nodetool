@@ -796,7 +796,7 @@ private slots:
     const auto theme = test::darkCanvasTheme();
     for (const auto *status : {"failed", "error"}) {
       CardPaintState state{.theme = theme, .layout = layout, .bounds = f.item("source")->boundingRect(),
-                           .runningShown = true, .runtimeConnected = true, .runtime = {{"status", status}}};
+                           .runningShown = true, .runtimeConnected = true, .runtime = {.status = QString::fromLatin1(status)}};
       const auto paint = [&](double phase) {
         state.animationPhase = phase;
         QImage image(layout.size, QImage::Format_ARGB32_Premultiplied);

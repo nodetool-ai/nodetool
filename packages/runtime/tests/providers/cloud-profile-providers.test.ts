@@ -17,6 +17,7 @@ const CLOUD = [
   "runcrate",
   "standardcompute",
   "uberllm",
+  "morse",
   "fal_ai",
   "kie",
   "replicate",

@@ -1,5 +1,5 @@
 #include "StoryDocumentSource.h"
-#include <QJsonDocument>
+#include <QJsonDocument> // json-boundary: tRPC HTTP wire codec
 #include <QNetworkReply>
 #include <QUrlQuery>
 
@@ -12,20 +12,20 @@ QString StoryDocumentSource::name() const {
 bool StoryDocumentSource::load(const QString &id) {
   return !id.isEmpty() && call(kind_ + ".get", {{"id", id}}, false);
 }
-bool StoryDocumentSource::saveStoryboard(const QJsonObject &storyboard) {
+bool StoryDocumentSource::saveStoryboard(const QJsonObject &storyboard) { // json-boundary: QML StoryWorkspace tRPC payload
   if (kind_ != "storyboards" || storyboard.value("updatedAt").toString().isEmpty()) { return false; }
-  QJsonObject input{{"id", storyboard.value("id")}, {"document", storyboard.value("document")}, {"baseUpdatedAt", storyboard.value("updatedAt")}};
+  QJsonObject input{{"id", storyboard.value("id")}, {"document", storyboard.value("document")}, {"baseUpdatedAt", storyboard.value("updatedAt")}}; // json-boundary: tRPC HTTP wire payload
   if (!storyboard.value("name").toString().trimmed().isEmpty()) { input.insert("name", storyboard.value("name")); }
   return call("storyboards.update", input, true);
 }
-bool StoryDocumentSource::saveScript(const QJsonObject &script) {
+bool StoryDocumentSource::saveScript(const QJsonObject &script) { // json-boundary: QML StoryWorkspace tRPC payload
   if (kind_ != "scripts" || script.value("updatedAt").toString().isEmpty()) { return false; }
   return call("scripts.update", {{"id", script.value("id")}, {"document", script.value("document")}, {"baseUpdatedAt", script.value("updatedAt")}}, true);
 }
-bool StoryDocumentSource::call(const QString &procedure, const QJsonObject &input, bool mutation) {
+bool StoryDocumentSource::call(const QString &procedure, const QJsonObject &input, bool mutation) { // json-boundary: tRPC HTTP wire boundary
   if (busy_ || !origin_.isValid()) { return false; }
   auto url = origin_.resolved(QUrl("/trpc/" + procedure));
-  const auto bytes = QJsonDocument(input).toJson(QJsonDocument::Compact);
+  const auto bytes = QJsonDocument(input).toJson(QJsonDocument::Compact); // json-boundary: tRPC HTTP wire codec
   if (!mutation) {
     QUrlQuery query;
     query.addQueryItem("input", QString::fromUtf8(bytes));
@@ -44,7 +44,7 @@ bool StoryDocumentSource::call(const QString &procedure, const QJsonObject &inpu
   connect(reply, &QNetworkReply::readyRead, this, [reply] { if (reply->bytesAvailable() > 32 * 1024 * 1024) { reply->abort(); } });
   connect(reply, &QNetworkReply::finished, this, [this, reply] {
     reply->deleteLater();
-    const auto envelope = QJsonDocument::fromJson(reply->readAll()).object();
+    const auto envelope = QJsonDocument::fromJson(reply->readAll()).object(); // json-boundary: tRPC HTTP wire codec
     auto data = envelope["result"].toObject()["data"].toObject();
     if (data["json"].isObject()) { data = data["json"].toObject(); }
     busy_ = false;

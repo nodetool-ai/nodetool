@@ -1,8 +1,8 @@
 #include "ProjectFolder.h"
 #include <QDesktopServices>
 #include <QFileInfo>
-#include <QJsonArray>
-#include <QJsonDocument>
+#include <QJsonArray> // json-boundary: tRPC HTTP wire boundary
+#include <QJsonDocument> // json-boundary: tRPC HTTP wire codec
 #include <QNetworkCookieJar>
 #include <QNetworkReply>
 #include <QUrlQuery>
@@ -11,6 +11,17 @@
 namespace nodetool::node_editor {
 namespace {
 constexpr qint64 ResponseLimit = 16 * 1024 * 1024;
+ProjectInfo decodeProject(const QJsonObject &row) { // json-boundary: tRPC project response decode
+  ProjectInfo info{row["id"].toString(), row["name"].toString(), row.value("folder").isObject(), {}};
+  if (info.hasFolder) {
+    const auto f = row.value("folder").toObject();
+    info.folder = {f.value("path").toString(), f.value("workspace_id").toString(), f.value("is_accessible").toBool()};
+  }
+  return info;
+}
+DocumentFileInfo decodeFile(const QJsonObject &file) { // json-boundary: tRPC document file response decode
+  return {file.value("state").toString(), file.value("path").toString(), file.value("error").toString()};
+}
 }
 ProjectFolder::ProjectFolder(QObject *parent) : QObject(parent), m_network(this) {
   connect(&m_lock, &nodetool::account::qt::ProjectLockState::changed, this, &ProjectFolder::changed);
@@ -27,7 +38,7 @@ void ProjectFolder::configure(const QUrl &origin, const QString &token, const QS
   m_origin = origin;
   m_token = token;
   m_user = userId;
-  m_project = {};
+  m_project.reset();
   m_file = {};
   m_locateError.clear();
   m_restoreError.clear();
@@ -40,7 +51,7 @@ void ProjectFolder::setProject(const QString &projectKey) {
   if (projectKey == m_key) { return; }
   m_key = projectKey;
   ++m_epoch;
-  m_project = {};
+  m_project.reset();
   m_file = {};
   m_locateError.clear();
   m_restoreError.clear();
@@ -58,9 +69,9 @@ void ProjectFolder::setDocument(const QString &workflowId) {
   loadDocuments();
 }
 QString ProjectFolder::folderState() const {
-  if (m_project.isEmpty()) { return {}; }
-  if (!m_project.value("folder").isObject()) { return QStringLiteral("none"); }
-  return folder().value("is_accessible").toBool() ? QStringLiteral("ok") : QStringLiteral("missing");
+  if (!m_project) { return {}; }
+  if (!m_project->hasFolder) { return QStringLiteral("none"); }
+  return m_project->folder.accessible ? QStringLiteral("ok") : QStringLiteral("missing");
 }
 bool ProjectFolder::revealable() const {
   // Only a server on this machine names a folder here.
@@ -76,9 +87,9 @@ QString ProjectFolder::revealLabel() {
   return tr("Show in file manager");
 #endif
 }
-void ProjectFolder::request(const QByteArray &method, const QString &procedure, const QJsonObject &input, Done done) {
+void ProjectFolder::request(const QByteArray &method, const QString &procedure, const QJsonObject &input, Done done) { // json-boundary: tRPC HTTP wire boundary
   auto url = m_origin.resolved(QUrl("/trpc/" + procedure));
-  const auto body = QJsonDocument(input).toJson(QJsonDocument::Compact);
+  const auto body = QJsonDocument(input).toJson(QJsonDocument::Compact); // json-boundary: tRPC HTTP wire codec
   if (method == "GET") {
     QUrlQuery query;
     query.addQueryItem("input", QString::fromUtf8(body));
@@ -97,7 +108,7 @@ void ProjectFolder::request(const QByteArray &method, const QString &procedure, 
     reply->deleteLater();
     if (epoch != m_epoch) { return; }
     const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    const auto envelope = QJsonDocument::fromJson(reply->readAll()).object();
+    const auto envelope = QJsonDocument::fromJson(reply->readAll()).object(); // json-boundary: tRPC HTTP wire codec
     if (reply->error() != QNetworkReply::NoError || status < 200 || status >= 300) {
       auto failure = envelope["error"].toObject();
       if (failure["json"].isObject()) { failure = failure["json"].toObject(); }
@@ -105,7 +116,7 @@ void ProjectFolder::request(const QByteArray &method, const QString &procedure, 
       done({}, message.isEmpty() ? tr("HTTP %1").arg(status) : message);
       return;
     }
-    QJsonValue data = envelope["result"].toObject()["data"];
+    QJsonValue data = envelope["result"].toObject()["data"]; // json-boundary: tRPC HTTP wire envelope
     if (data.isObject() && data.toObject().contains("json")) { data = data.toObject()["json"]; }
     done(data, {});
   });
@@ -113,42 +124,42 @@ void ProjectFolder::request(const QByteArray &method, const QString &procedure, 
 void ProjectFolder::refresh() {
   if (m_origin.isEmpty()) { return; }
   const auto epoch = m_epoch;
-  request("GET", "projects.list", {}, [this, epoch](QJsonValue data, QString error) {
+  request("GET", "projects.list", {}, [this, epoch](QJsonValue data, QString error) { // json-boundary: tRPC HTTP wire boundary
     if (!error.isEmpty() || !data.isArray() || epoch != m_epoch) { return; }
     // Personal is the row the server marks, as useProjectFolder reads it on the web.
     const auto personal = "personal:" + m_user;
-    QJsonObject found;
+    std::optional<ProjectInfo> found;
     for (const auto &value : data.toArray()) {
       const auto row = value.toObject();
       const auto id = row["id"].toString();
       if (m_key.isEmpty() ? (row["isPersonal"].toBool() || id == personal) : id == m_key) {
-        found = row;
+        found = decodeProject(row);
         break;
       }
     }
-    m_project = found;
+    m_project = std::move(found);
     updateLock();
     emit changed();
     loadDocuments();
   });
 }
 void ProjectFolder::loadDocuments() {
-  const auto project = m_project.value("id").toString();
+  const auto project = projectId();
   if (m_origin.isEmpty() || project.isEmpty() || m_document.isEmpty()) { return; }
   const auto document = m_document;
   const auto epoch = m_epoch;
-  request("GET", "projects.documents", {{"id", project}}, [this, epoch, document](QJsonValue data, QString error) {
+  request("GET", "projects.documents", {{"id", project}}, [this, epoch, document](QJsonValue data, QString error) { // json-boundary: tRPC HTTP wire boundary
     if (!error.isEmpty() || !data.isArray() || epoch != m_epoch || document != m_document) { return; }
-    QJsonObject file;
+    DocumentFileInfo file;
     for (const auto &value : data.toArray()) {
       const auto entry = value.toObject();
       if (entry["type"] == "workflow" && entry["ref"].toString() == document) {
-        file = entry["file"].toObject();
+        file = decodeFile(entry["file"].toObject());
         break;
       }
     }
     if (file == m_file) { return; }
-    m_file = file;
+    m_file = std::move(file);
     emit changed();
   });
 }
@@ -156,18 +167,18 @@ void ProjectFolder::reveal() {
   if (revealable()) { QDesktopServices::openUrl(QUrl::fromLocalFile(folderPath())); }
 }
 void ProjectFolder::locate(const QUrl &folder) {
-  const auto project = m_project.value("id").toString();
+  const auto project = projectId();
   if (m_busy || project.isEmpty() || !folder.isLocalFile()) { return; }
   m_busy = true;
   m_locateError.clear();
   emit changed();
   request("POST", "projects.relocate", {{"project_id", project}, {"path", folder.toLocalFile()}},
-          [this](QJsonValue data, QString error) {
+          [this](QJsonValue data, QString error) { // json-boundary: tRPC HTTP wire boundary
     m_busy = false;
     if (!error.isEmpty() || !data.isObject()) {
       m_locateError = tr("Could not locate the folder: %1").arg(error.isEmpty() ? tr("Invalid response") : error);
     } else {
-      m_project = data.toObject();
+      m_project = decodeProject(data.toObject());
       loadDocuments();
     }
     emit changed();
@@ -180,19 +191,19 @@ void ProjectFolder::restoreFile() {
   emit changed();
   const auto document = m_document;
   request("POST", "projects.restoreDocumentFile", {{"type", "workflow"}, {"ref", document}},
-          [this, document](QJsonValue data, QString error) {
+          [this, document](QJsonValue data, QString error) { // json-boundary: tRPC HTTP wire boundary
     m_busy = false;
     if (document == m_document) {
       if (!error.isEmpty() || !data.isObject()) {
         m_restoreError = tr("The file was not restored: %1").arg(error.isEmpty() ? tr("Invalid response") : error);
       } else {
-        m_file = data.toObject()["file"].toObject();
+        m_file = decodeFile(data.toObject()["file"].toObject());
       }
     }
     emit changed();
   });
 }
-void ProjectFolder::documentFileChanged(const QJsonObject &resource) {
+void ProjectFolder::documentFileChanged(const QJsonObject &resource) { // json-boundary: WebSocket documentfile push payload
   if (m_document.isEmpty() || resource.value("id").toString() != m_document) { return; }
   m_restoreError.clear();
   loadDocuments();

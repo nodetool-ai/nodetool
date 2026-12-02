@@ -1,21 +1,24 @@
 #pragma once
-#include <QJsonArray>
+#include "model/generated/NodeEditorSchema.h"
 #include <QHash>
-#include <QJsonObject>
+#include <QJsonArray> // json-boundary: legacy JSON facade
+#include <QJsonObject> // json-boundary: legacy JSON facade
 #include <QObject>
-#include <QUndoStack>
+#include <QPointF>
 #include <QStringList>
+#include <QUndoStack>
+#include <optional>
 #include <vector>
 
 namespace nodetool::node_editor {
 struct EditResult {
     bool ok = false;
     QString error;
-    QJsonObject idMap;
+    QJsonObject idMap; // json-boundary: command result ID map
     explicit operator bool() const { return ok; }
 };
 
-// Canonical protocol JSON, never QtNodes scene JSON. Unknown members are retained.
+// Canonical protocol document, never QtNodes scene JSON. Unknown members are retained.
 // Commands: batch(commands), addNode(node), addEdge(edge), removeNodes(ids),
 // addLink(link), linkNodes(ids: exactly two[,id,label,kind]), removeLink(id),
 // insertReroute(id,position:{x,y}) returns idMap.reroute/idMap.upstreamEdge,
@@ -30,25 +33,46 @@ struct EditResult {
 // space:"absolute" is supplied. Imported nested groups remain supported.
 // addDynamicInput(id,name[,type,value]), addDynamicOutput(id,name,type),
 // renameDynamicInput/Output(id,name,newName), removeDynamicInput/Output(id,name).
+// Thread affinity: UI / main thread only.
 class WorkflowDocument final : public QObject {
     Q_OBJECT
 public:
     explicit WorkflowDocument(QObject* parent = nullptr);
+
+    // Typed domain API.
+    void setTypedNodeMetadata(QHash<QString, schema::NodeMetadata> metadata);
+    [[nodiscard]] const QHash<QString, schema::NodeMetadata>& typedMetadata() const { return metadata_; }
+    [[nodiscard]] EditResult loadTyped(const schema::WorkflowResponse& workflow);
+    void reconcileTypedMetadata(const schema::WorkflowResponse& workflow);
+    [[nodiscard]] const schema::WorkflowResponse& typedSnapshot() const;
+    [[nodiscard]] const QString& workflowId() const { return workflow_.id; }
+    [[nodiscard]] const QString& workflowName() const { return workflow_.name; }
+    [[nodiscard]] QString projectId() const { return workflow_.project_id().value_or(QString{}); }
+    [[nodiscard]] const schema::Graph& typedGraph() const;
+    [[nodiscard]] const std::vector<schema::Box<schema::GraphNode>>& typedNodes() const { return nodeValues_; }
+    [[nodiscard]] const std::vector<schema::Box<schema::GraphEdge>>& typedEdges() const { return edgeValues_; }
+    [[nodiscard]] const schema::GraphNode* typedNode(const QString& id) const;
+    [[nodiscard]] schema::Graph copyTyped(const QStringList& ids) const;
+    [[nodiscard]] EditResult moveNodesTyped(const QHash<QString, QPointF>& positions, bool absolute = false, const QString& label = {});
+    [[nodiscard]] EditResult addNodeTyped(schema::GraphNode node, const QString& label = {});
+    [[nodiscard]] EditResult addEdgeTyped(schema::GraphEdge edge, const QString& label = {});
+
     // Canonical NodeMetadata entries (node_type, properties, outputs). Session state,
     // outside undo. Missing metadata refuses new connections, preserving imports.
-    void setNodeMetadata(const QJsonArray& metadata);
-    void applyPropertyDefaults(const QHash<QString, QJsonObject>& defaults);
-    [[nodiscard]] EditResult load(const QJsonObject& workflow);
-    void reconcileMetadata(const QJsonObject& workflow);
+    void setNodeMetadata(const QJsonArray& metadata); // json-boundary: legacy JSON facade
+    void applyPropertyDefaults(const QHash<QString, QJsonObject>& defaults); // json-boundary: opaque property default values
+    [[nodiscard]] EditResult load(const QJsonObject& workflow); // json-boundary: JSON workflow boundary
+    void reconcileMetadata(const QJsonObject& workflow); // json-boundary: JSON workflow boundary
     [[nodiscard]] EditResult loadJson(const QByteArray& json);
-    [[nodiscard]] QJsonObject snapshot() const;
+    [[nodiscard]] QJsonObject snapshot() const; // json-boundary: JSON workflow boundary
     [[nodiscard]] qsizetype nodeCount() const { return static_cast<qsizetype>(nodeValues_.size()); }
-    [[nodiscard]] QJsonObject graph() const;
-    [[nodiscard]] QJsonArray nodes() const;
-    [[nodiscard]] QJsonArray edges() const;
-    [[nodiscard]] QJsonObject node(const QString& id) const;
-    [[nodiscard]] QJsonObject copy(const QStringList& ids) const;
-    [[nodiscard]] EditResult applyCommand(const QJsonObject& command, const QString& label = {});
+    [[nodiscard]] bool hasLegacyNodes() const { return legacyNodeCount_ > 0; }
+    [[nodiscard]] QJsonObject graph() const; // json-boundary: legacy JSON facade
+    [[nodiscard]] QJsonArray nodes() const; // json-boundary: legacy JSON facade
+    [[nodiscard]] QJsonArray edges() const; // json-boundary: legacy JSON facade
+    [[nodiscard]] QJsonObject node(const QString& id) const; // json-boundary: legacy JSON facade
+    [[nodiscard]] QJsonObject copy(const QStringList& ids) const; // json-boundary: clipboard fragment boundary
+    [[nodiscard]] EditResult applyCommand(const QJsonObject& command, const QString& label = {}); // json-boundary: JSON command boundary
     [[nodiscard]] EditResult duplicate(const QStringList& ids);
     [[nodiscard]] bool isReadOnly() const { return !readOnlyReason_.isEmpty(); }
     [[nodiscard]] QString readOnlyReason() const { return readOnlyReason_; }
@@ -64,20 +88,23 @@ private:
     friend class DocumentEdit;
     friend class NodeDeltaEdit;
     friend class EdgeDeltaEdit;
-    void appendEdge(const QJsonObject& value);
+    void appendEdge(const schema::Box<schema::GraphEdge>& value);
     void popEdge();
     void rebuildGraph();
-    void writeNode(const QString& id, const QJsonObject& value);
-    void restore(const QJsonObject& value);
-    mutable QJsonObject workflow_;
-    std::vector<QJsonObject> nodeValues_;
-    std::vector<QJsonObject> edgeValues_;
+    void flushGraph() const;
+    void writeNode(const QString& id, const std::optional<schema::Box<schema::GraphNode>>& value);
+    void restoreGraph(const schema::Graph& value);
+    mutable schema::WorkflowResponse workflow_;
+    std::vector<schema::Box<schema::GraphNode>> nodeValues_;
+    std::vector<schema::Box<schema::GraphEdge>> edgeValues_;
     QHash<QString, qsizetype> edgeIndices_;
     QHash<QString, QStringList> outgoing_;
     QHash<QString, qsizetype> nodeIndices_;
-    // JSON is materialized only at a snapshot boundary, never for undo storage.
+    qsizetype legacyNodeCount_ = 0;
+    // Graph projection into workflow_.graph is materialized lazily on snapshot reads.
     mutable bool graphDirty_ = false;
-    QHash<QString, QJsonObject> metadata_;
+    QHash<QString, schema::NodeMetadata> metadata_;
+    std::optional<QJsonObject> readOnlySnapshot_; // json-boundary: preserves malformed read-only import verbatim
     QString readOnlyReason_;
     QUndoStack undo_;
 };

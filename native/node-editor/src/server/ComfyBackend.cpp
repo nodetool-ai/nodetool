@@ -1,6 +1,6 @@
 #include "ComfyBackend.h"
 #include <QDateTime>
-#include <QJsonDocument>
+#include <QJsonDocument> // json-boundary: REST/tRPC HTTP JSON codec
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRandomGenerator>
@@ -23,14 +23,14 @@ QString plural(qsizetype count, const QString &one, const QString &many) {
     return QStringLiteral("%1 %2").arg(count).arg(count == 1 ? one : many);
 }
 
-QString errorMessage(const QJsonObject &body, const QString &fallback) {
+QString errorMessage(const QJsonObject &body, const QString &fallback) { // json-boundary: HTTP/tRPC error payload decode
     const auto message = body["error"].toObject()["message"].toString();
     if (!message.isEmpty()) { return message; }
     const auto detail = body["detail"];
     return detail.isString() && !detail.toString().isEmpty() ? detail.toString() : fallback;
 }
 
-QStringList stringList(const QJsonValue &value) {
+QStringList stringList(const QJsonValue &value) { // json-boundary: HTTP/tRPC JSON array decode
     QStringList list;
     for (const auto &entry : value.toArray()) { list.append(entry.toString()); }
     return list;
@@ -49,31 +49,87 @@ bool billing(const QString &status) {
 }
 }  // namespace
 
+ComfyServerStatus ComfyServerStatus::fromJson(const QJsonObject &status) { // json-boundary: Comfy server-status HTTP wire decode
+    ComfyServerStatus parsed;
+    parsed.version = status["version"].toString();
+    parsed.device = status["device"].toString();
+    const auto models = status["models"].toObject();
+    if (models["checkpoints"].isArray()) {
+        parsed.hasCheckpoints = true;
+        parsed.checkpoints = stringList(models["checkpoints"]);
+    }
+    if (models["diffusion_models"].isArray()) {
+        parsed.hasDiffusionModels = true;
+        parsed.diffusionModels = stringList(models["diffusion_models"]);
+    }
+    if (models["loras"].isArray()) {
+        parsed.hasLoras = true;
+        parsed.loras = stringList(models["loras"]);
+    }
+    parsed.raw = status;
+    return parsed;
+}
+
+ComfyPreset ComfyPreset::fromJson(const QJsonObject &preset) { // json-boundary: worker.comfyPresets tRPC wire decode
+    ComfyPreset parsed;
+    parsed.id = preset["id"].toString();
+    parsed.label = preset["label"].toString();
+    parsed.profileName = preset["profileName"].toString();
+    const auto hourly = preset["hourlyUsd"].toObject();
+    parsed.minHourlyUsd = hourly["min"].toDouble();
+    parsed.maxHourlyUsd = hourly["max"].toDouble();
+    parsed.maxLifetimeMinutes = preset["maxLifetimeMinutes"].toInt();
+    parsed.gpus = stringList(preset["gpus"]);
+    return parsed;
+}
+
+ComfyWorkerInstance ComfyWorkerInstance::fromJson(const QJsonObject &worker) { // json-boundary: worker.instances.list tRPC wire decode
+    ComfyWorkerInstance parsed;
+    parsed.id = worker["id"].toString();
+    parsed.profileName = worker["profile_name"].toString();
+    parsed.status = worker["status"].toString();
+    parsed.wsUrl = worker["ws_url"].toString();
+    parsed.token = worker["token"].toString();
+    const auto cost = worker["estimated_cost_usd"];
+    if (cost.isDouble()) { parsed.estimatedCostUsd = cost.toDouble(); }
+    return parsed;
+}
+
+QJsonObject ComfySavedTarget::toSettingsJson() const { // json-boundary: settings.update tRPC wire encode
+    QJsonObject settings{{QStringLiteral("COMFY_TARGET"), target}}; // json-boundary: settings.update tRPC wire encode
+    if (!serverUrl.isEmpty()) { settings.insert(QStringLiteral("COMFY_SERVER_URL"), serverUrl); }
+    return settings;
+}
+
 QString comfyEndpointFromWsUrl(const QString &wsUrl) {
     static const QRegularExpression scheme(QStringLiteral("^ws(s?):"));
     auto endpoint = wsUrl;
     return endpoint.replace(scheme, QStringLiteral("http\\1:"));
 }
 
-QString comfyPresetPrice(const QJsonObject &preset) {
-    const auto hourly = preset["hourlyUsd"].toObject();
-    const auto min = hourly["min"].toDouble(), max = hourly["max"].toDouble();
-    if (max <= 0) { return {}; }
-    return (qFuzzyCompare(min, max) || min <= 0 ? dollars(max) : dollars(min) + QStringLiteral("–") + dollars(max)) + QStringLiteral("/hr");
+QString comfyPresetPriceTyped(const ComfyPreset &preset) {
+    if (preset.maxHourlyUsd <= 0) { return {}; }
+    return (qFuzzyCompare(preset.minHourlyUsd, preset.maxHourlyUsd) || preset.minHourlyUsd <= 0
+                ? dollars(preset.maxHourlyUsd)
+                : dollars(preset.minHourlyUsd) + QStringLiteral("–") + dollars(preset.maxHourlyUsd)) +
+           QStringLiteral("/hr");
 }
 
-QString comfyRentConfirmText(const QJsonObject &preset) {
+QString comfyPresetPrice(const QJsonObject &preset) { // json-boundary: legacy JSON overload
+    return comfyPresetPriceTyped(ComfyPreset::fromJson(preset));
+}
+
+QString comfyRentConfirmTextTyped(const ComfyPreset &preset) {
     QStringList gpus;
-    for (const auto &gpu : preset["gpus"].toArray()) { gpus.append(gpuName(gpu.toString())); }
-    const auto label = preset["label"].toString();
-    QString text = QObject::tr("Rent a ComfyUI worker with %1 on RunPod?").arg(label);
+    for (const auto &gpu : preset.gpus) { gpus.append(gpuName(gpu)); }
+    QString text = QObject::tr("Rent a ComfyUI worker with %1 on RunPod?").arg(preset.label);
     if (!gpus.isEmpty()) { text += QStringLiteral("\n\n") + QObject::tr("GPU: %1").arg(gpus.join(QObject::tr(" or "))); }
-    const auto price = comfyPresetPrice(preset);
+    const auto price = comfyPresetPriceTyped(preset);
     if (!price.isEmpty()) {
         text += QStringLiteral("\n") + QObject::tr("Price: %1, billed to your RunPod account from now until you release the worker.").arg(price);
     }
-    const auto lifetime = preset["maxLifetimeMinutes"].toInt();
-    if (lifetime > 0) {
+    if (preset.maxLifetimeMinutes > 0) {
+        const auto lifetime = preset.maxLifetimeMinutes;
         const auto span = lifetime % 60 != 0 ? QObject::tr("%1 minutes").arg(lifetime)
                           : lifetime == 60   ? QObject::tr("1 hour")
                                              : QObject::tr("%1 hours").arg(lifetime / 60);
@@ -81,6 +137,10 @@ QString comfyRentConfirmText(const QJsonObject &preset) {
     }
     text += QStringLiteral("\n\n") + QObject::tr("Starting takes a few minutes. The Comfy target switches to the worker when ComfyUI is ready.");
     return text;
+}
+
+QString comfyRentConfirmText(const QJsonObject &preset) { // json-boundary: legacy JSON overload
+    return comfyRentConfirmTextTyped(ComfyPreset::fromJson(preset));
 }
 
 QString comfyRentLabel(const QString &presetLabel, qint64 elapsedMs) {
@@ -105,10 +165,9 @@ QString comfyTargetLabel(const QString &target, const QString &serverUrl, const 
     return QStringLiteral("Comfy Cloud");
 }
 
-QString describeComfyServer(const QJsonObject &status) {
-    const auto version = status["version"].toString();
-    const auto name = version.isEmpty() ? QStringLiteral("ComfyUI") : QStringLiteral("ComfyUI ") + version;
-    auto device = status["device"].toString();
+QString describeComfyServerTyped(const ComfyServerStatus &status) {
+    const auto name = status.version.isEmpty() ? QStringLiteral("ComfyUI") : QStringLiteral("ComfyUI ") + status.version;
+    auto device = status.device;
     if (device.isEmpty()) { return name; }
     // "cuda:0 NVIDIA GeForce RTX 4070 : cudaMallocAsync" reads as the GPU name.
     static const QRegularExpression prefix(QStringLiteral("^[a-z]+:\\d+\\s+"), QRegularExpression::CaseInsensitiveOption);
@@ -118,13 +177,20 @@ QString describeComfyServer(const QJsonObject &status) {
     return name + QStringLiteral(" on ") + device.trimmed();
 }
 
-QString describeComfyModels(const QJsonObject &status) {
-    const auto models = status["models"].toObject();
+QString describeComfyServer(const QJsonObject &status) { // json-boundary: legacy JSON overload
+    return describeComfyServerTyped(ComfyServerStatus::fromJson(status));
+}
+
+QString describeComfyModelsTyped(const ComfyServerStatus &status) {
     QStringList parts;
-    if (models["checkpoints"].isArray()) { parts.append(plural(models["checkpoints"].toArray().size(), QStringLiteral("checkpoint"), QStringLiteral("checkpoints"))); }
-    if (models["diffusion_models"].isArray()) { parts.append(plural(models["diffusion_models"].toArray().size(), QStringLiteral("diffusion model"), QStringLiteral("diffusion models"))); }
-    if (models["loras"].isArray()) { parts.append(plural(models["loras"].toArray().size(), QStringLiteral("LoRA"), QStringLiteral("LoRAs"))); }
+    if (status.hasCheckpoints) { parts.append(plural(status.checkpoints.size(), QStringLiteral("checkpoint"), QStringLiteral("checkpoints"))); }
+    if (status.hasDiffusionModels) { parts.append(plural(status.diffusionModels.size(), QStringLiteral("diffusion model"), QStringLiteral("diffusion models"))); }
+    if (status.hasLoras) { parts.append(plural(status.loras.size(), QStringLiteral("LoRA"), QStringLiteral("LoRAs"))); }
     return parts.join(QStringLiteral(", "));
+}
+
+QString describeComfyModels(const QJsonObject &status) { // json-boundary: legacy JSON overload
+    return describeComfyModelsTyped(ComfyServerStatus::fromJson(status));
 }
 
 QString pickStarterCheckpoint(const QStringList &checkpoints) {
@@ -139,8 +205,8 @@ QString pickStarterCheckpoint(const QStringList &checkpoints) {
     return checkpoints.value(0);
 }
 
-QJsonObject comfyStarterPrompt(const QString &checkpoint, int seed) {
-    const auto link = [](const char *node, int output) { return QJsonArray{QString::fromLatin1(node), output}; };
+QJsonObject comfyStarterPrompt(const QString &checkpoint, int seed) { // json-boundary: external ComfyUI API prompt payload
+    const auto link = [](const char *node, int output) { return QJsonArray{QString::fromLatin1(node), output}; }; // json-boundary: ComfyUI link tuple
     int steps = 4;
     double cfg = 1;
     QString scheduler = QStringLiteral("simple");
@@ -157,61 +223,99 @@ QJsonObject comfyStarterPrompt(const QString &checkpoint, int seed) {
         }
     }
     return {
-        {"4", QJsonObject{{"class_type", "CheckpointLoaderSimple"},
-                          {"inputs", QJsonObject{{"ckpt_name", checkpoint.isEmpty() ? QStringLiteral("flux1-schnell-fp8.safetensors") : checkpoint}}}}},
-        {"6", QJsonObject{{"class_type", "CLIPTextEncode"},
-                          {"inputs", QJsonObject{{"text", "A cinematic still of a lighthouse on a cliff at dusk, volumetric fog, 35mm film"}, {"clip", link("4", 1)}}},
-                          {"_meta", QJsonObject{{"title", "Prompt"}}}}},
-        {"7", QJsonObject{{"class_type", "CLIPTextEncode"},
-                          {"inputs", QJsonObject{{"text", ""}, {"clip", link("4", 1)}}},
-                          {"_meta", QJsonObject{{"title", "Negative prompt"}}}}},
-        {"5", QJsonObject{{"class_type", "EmptyLatentImage"},
-                          {"inputs", QJsonObject{{"width", 1024}, {"height", 576}, {"batch_size", 1}}}}},
-        {"3", QJsonObject{{"class_type", "KSampler"},
-                          {"inputs", QJsonObject{{"seed", seed}, {"steps", steps}, {"cfg", cfg}, {"sampler_name", "euler"},
+        {"4", QJsonObject{{"class_type", "CheckpointLoaderSimple"}, // json-boundary: external ComfyUI API prompt payload
+                          {"inputs", QJsonObject{{"ckpt_name", checkpoint.isEmpty() ? QStringLiteral("flux1-schnell-fp8.safetensors") : checkpoint}}}}}, // json-boundary: external ComfyUI API prompt payload
+        {"6", QJsonObject{{"class_type", "CLIPTextEncode"}, // json-boundary: external ComfyUI API prompt payload
+                          {"inputs", QJsonObject{{"text", "A cinematic still of a lighthouse on a cliff at dusk, volumetric fog, 35mm film"}, {"clip", link("4", 1)}}}, // json-boundary: external ComfyUI API prompt payload
+                          {"_meta", QJsonObject{{"title", "Prompt"}}}}}, // json-boundary: external ComfyUI API prompt payload
+        {"7", QJsonObject{{"class_type", "CLIPTextEncode"}, // json-boundary: external ComfyUI API prompt payload
+                          {"inputs", QJsonObject{{"text", ""}, {"clip", link("4", 1)}}}, // json-boundary: external ComfyUI API prompt payload
+                          {"_meta", QJsonObject{{"title", "Negative prompt"}}}}}, // json-boundary: external ComfyUI API prompt payload
+        {"5", QJsonObject{{"class_type", "EmptyLatentImage"}, // json-boundary: external ComfyUI API prompt payload
+                          {"inputs", QJsonObject{{"width", 1024}, {"height", 576}, {"batch_size", 1}}}}}, // json-boundary: external ComfyUI API prompt payload
+        {"3", QJsonObject{{"class_type", "KSampler"}, // json-boundary: external ComfyUI API prompt payload
+                          {"inputs", QJsonObject{{"seed", seed}, {"steps", steps}, {"cfg", cfg}, {"sampler_name", "euler"}, // json-boundary: external ComfyUI API prompt payload
                                                  {"scheduler", scheduler}, {"denoise", 1}, {"model", link("4", 0)},
                                                  {"positive", link("6", 0)}, {"negative", link("7", 0)}, {"latent_image", link("5", 0)}}}}},
-        {"8", QJsonObject{{"class_type", "VAEDecode"}, {"inputs", QJsonObject{{"samples", link("3", 0)}, {"vae", link("4", 2)}}}}},
-        {"9", QJsonObject{{"class_type", "SaveImage"}, {"inputs", QJsonObject{{"filename_prefix", "nodetool"}, {"images", link("8", 0)}}}}}};
+        {"8", QJsonObject{{"class_type", "VAEDecode"}, {"inputs", QJsonObject{{"samples", link("3", 0)}, {"vae", link("4", 2)}}}}}, // json-boundary: external ComfyUI API prompt payload
+        {"9", QJsonObject{{"class_type", "SaveImage"}, {"inputs", QJsonObject{{"filename_prefix", "nodetool"}, {"images", link("8", 0)}}}}}}; // json-boundary: external ComfyUI API prompt payload
 }
 
-QJsonArray nextComfyRecords(const QJsonArray &previous, const QJsonArray &incoming) {
+QVector<schema::NodeMetadata> nextComfyRecordsTyped(const QVector<schema::NodeMetadata> &previous,
+                                                    const QVector<schema::NodeMetadata> &incoming) {
     QSet<QString> types;
-    for (const auto &value : incoming) { types.insert(value.toObject()["node_type"].toString()); }
+    for (const auto &entry : incoming) { types.insert(entry.node_type); }
     auto next = incoming;
-    for (const auto &value : previous) {
-        auto record = value.toObject();
-        if (types.contains(record["node_type"].toString())) { continue; }
-        record["hidden"] = true;
-        next.append(record);
+    for (auto record : previous) {
+        if (types.contains(record.node_type)) { continue; }
+        record.hidden = true;
+        next.append(std::move(record));
     }
     return next;
 }
 
-QJsonArray mergeComfyCatalog(const QJsonArray &base, const QJsonArray &records) {
+QJsonArray nextComfyRecords(const QJsonArray &previous, const QJsonArray &incoming) { // json-boundary: legacy JSON overload
+    QVector<schema::NodeMetadata> prevTyped, nextTyped;
+    prevTyped.reserve(previous.size());
+    nextTyped.reserve(incoming.size());
+    for (const auto &value : previous) { prevTyped.append(schema::NodeMetadata::fromJson(value.toObject())); }
+    for (const auto &value : incoming) { nextTyped.append(schema::NodeMetadata::fromJson(value.toObject())); }
+    QJsonArray out; // json-boundary: legacy JSON overload
+    for (const auto &entry : nextComfyRecordsTyped(prevTyped, nextTyped)) { out.append(entry.toJson()); }
+    return out;
+}
+
+QVector<schema::NodeMetadata> mergeComfyCatalogTyped(const QVector<schema::NodeMetadata> &base,
+                                                     const QVector<schema::NodeMetadata> &records) {
     if (records.isEmpty()) { return base; }
     QSet<QString> types;
-    for (const auto &value : records) { types.insert(value.toObject()["node_type"].toString()); }
-    QJsonArray merged;
-    for (const auto &value : base) {
-        if (!types.contains(value.toObject()["node_type"].toString())) { merged.append(value); }
+    for (const auto &entry : records) { types.insert(entry.node_type); }
+    QVector<schema::NodeMetadata> merged;
+    merged.reserve(base.size() + records.size());
+    for (const auto &entry : base) {
+        if (!types.contains(entry.node_type)) { merged.append(entry); }
     }
-    for (const auto &value : records) { merged.append(value); }
+    for (const auto &entry : records) { merged.append(entry); }
     return merged;
 }
 
-QJsonArray comfyMenuMetadata(const QJsonArray &metadata, bool comfy) {
-    QJsonArray result;
-    for (const auto &value : metadata) {
-        auto entry = value.toObject();
-        const auto type = entry["node_type"].toString(entry["type"].toString());
-        if (type.startsWith(comfyPrefix) != comfy) { entry["hidden"] = true; }
-        result.append(entry);
+QJsonArray mergeComfyCatalog(const QJsonArray &base, const QJsonArray &records) { // json-boundary: legacy JSON overload
+    if (records.isEmpty()) { return base; }
+    QVector<schema::NodeMetadata> baseTyped, recTyped;
+    baseTyped.reserve(base.size());
+    recTyped.reserve(records.size());
+    for (const auto &value : base) { baseTyped.append(schema::NodeMetadata::fromJson(value.toObject())); }
+    for (const auto &value : records) { recTyped.append(schema::NodeMetadata::fromJson(value.toObject())); }
+    QJsonArray merged; // json-boundary: legacy JSON overload
+    for (const auto &entry : mergeComfyCatalogTyped(baseTyped, recTyped)) { merged.append(entry.toJson()); }
+    return merged;
+}
+
+QVector<schema::NodeMetadata> comfyMenuMetadataTyped(const QVector<schema::NodeMetadata> &metadata, bool comfy) {
+    QVector<schema::NodeMetadata> result;
+    result.reserve(metadata.size());
+    for (auto entry : metadata) {
+        const auto type = !entry.node_type.isEmpty() ? entry.node_type : entry.extras.value(QStringLiteral("type")).toString();
+        if (type.startsWith(comfyPrefix) != comfy) { entry.hidden = true; }
+        result.append(std::move(entry));
     }
     return result;
 }
 
-bool comfyWorkflow(const QJsonObject &workflow) {
+QJsonArray comfyMenuMetadata(const QJsonArray &metadata, bool comfy) { // json-boundary: legacy JSON overload
+    QVector<schema::NodeMetadata> typed;
+    typed.reserve(metadata.size());
+    for (const auto &value : metadata) { typed.append(schema::NodeMetadata::fromJson(value.toObject())); }
+    QJsonArray result; // json-boundary: legacy JSON overload
+    for (const auto &entry : comfyMenuMetadataTyped(typed, comfy)) { result.append(entry.toJson()); }
+    return result;
+}
+
+bool comfyWorkflowTyped(const schema::WorkflowResponse &workflow) {
+    return workflow.run_modeOr() == QLatin1String("comfy");
+}
+
+bool comfyWorkflow(const QJsonObject &workflow) { // json-boundary: legacy JSON overload
     return workflow["run_mode"].toString() == QLatin1String("comfy");
 }
 
@@ -237,7 +341,7 @@ void ComfyBackend::configure(const QUrl &origin, const QString &token, const QSt
     target_.clear();
     serverUrl_.clear();
     workerUrl_.clear();
-    workers_ = {};
+    workers_.clear();
     status_ = {};
     statusUrl_.clear();
     statusState_ = QStringLiteral("idle");
@@ -245,7 +349,7 @@ void ComfyBackend::configure(const QUrl &origin, const QString &token, const QSt
     modelsText_.clear();
     creating_ = false;
     settingsRead_ = false;
-    presets_ = {};
+    presets_.clear();
     runpodKey_ = keyStatusRead_ = false;
     endRent();
     targetBeforeRent_ = {};
@@ -255,29 +359,26 @@ void ComfyBackend::configure(const QUrl &origin, const QString &token, const QSt
 
 QVariantList ComfyBackend::workers() const {
     QVariantList rows;
-    for (const auto &value : workers_) {
-        const auto worker = value.toObject();
-        const auto status = worker["status"].toString();
-        if (status != QLatin1String("running") && status != QLatin1String("attached")) { continue; }
-        const auto wsUrl = worker["ws_url"].toString();
-        rows.append(QVariantMap{{"id", worker["id"].toString()}, {"name", worker["profile_name"].toString()},
-                                {"host", hostOf(wsUrl)}, {"wsUrl", wsUrl}, {"token", worker["token"].toString()}});
+    for (const auto &worker : workers_) {
+        if (worker.status != QLatin1String("running") && worker.status != QLatin1String("attached")) { continue; }
+        rows.append(QVariantMap{{"id", worker.id}, {"name", worker.profileName},
+                                {"host", hostOf(worker.wsUrl)}, {"wsUrl", worker.wsUrl}, {"token", worker.token}});
     }
     return rows;
 }
 
-void ComfyBackend::send(const QUrl &url, const QByteArray &method, const QJsonObject &body, bool trpcReply, Done done) {
+void ComfyBackend::send(const QUrl &url, const QByteArray &method, const QJsonObject &body, bool trpcReply, Done done) { // json-boundary: HTTP wire codec
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     nodetool::account::qt::attachServerToken(request, origin_, token_);
     if (!user_.isEmpty()) { request.setRawHeader("X-User-Id", user_.toUtf8()); }
-    const auto payload = method == "GET" ? QByteArray{} : QJsonDocument(body).toJson(QJsonDocument::Compact);
+    const auto payload = method == "GET" ? QByteArray{} : QJsonDocument(body).toJson(QJsonDocument::Compact); // json-boundary: HTTP wire codec
     auto *reply = network_.sendCustomRequest(request, method, payload);
     const auto epoch = epoch_;
     connect(reply, &QNetworkReply::finished, this, [this, reply, epoch, trpcReply, done = std::move(done)] {
         reply->deleteLater();
         if (epoch != epoch_) { return; }
-        const auto json = QJsonDocument::fromJson(reply->readAll());
+        const auto json = QJsonDocument::fromJson(reply->readAll()); // json-boundary: HTTP wire codec
         const auto object = json.object();
         const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (reply->error() != QNetworkReply::NoError || object.contains("error") || (!trpcReply && object.contains("detail"))) {
@@ -286,17 +387,17 @@ void ComfyBackend::send(const QUrl &url, const QByteArray &method, const QJsonOb
             return;
         }
         if (!trpcReply) {
-            done(json.isArray() ? QJsonValue(json.array()) : QJsonValue(object), {});
+            done(json.isArray() ? QJsonValue(json.array()) : QJsonValue(object), {}); // json-boundary: REST HTTP wire decode
             return;
         }
         // A QJsonValue copy: operator[] on the temporary object returns a reference into it.
-        QJsonValue data = object.value("result").toObject().value("data");
+        QJsonValue data = object.value("result").toObject().value("data"); // json-boundary: tRPC HTTP wire decode
         if (data.isObject() && data.toObject().contains("json")) { data = data.toObject()["json"]; }
         done(data, {});
     });
 }
 
-void ComfyBackend::rest(const QByteArray &method, const QString &path, const QJsonObject &body, Done done) {
+void ComfyBackend::rest(const QByteArray &method, const QString &path, const QJsonObject &body, Done done) { // json-boundary: REST HTTP wire boundary
     if (origin_.isEmpty()) {
         done({}, tr("Connect to a server first."));
         return;
@@ -306,7 +407,7 @@ void ComfyBackend::rest(const QByteArray &method, const QString &path, const QJs
     send(url, method, body, false, std::move(done));
 }
 
-void ComfyBackend::trpc(const QString &route, const QJsonObject &body, bool mutation, Done done) {
+void ComfyBackend::trpc(const QString &route, const QJsonObject &body, bool mutation, Done done) { // json-boundary: tRPC HTTP wire boundary
     if (origin_.isEmpty()) {
         done({}, tr("Connect to a server first."));
         return;
@@ -315,14 +416,14 @@ void ComfyBackend::trpc(const QString &route, const QJsonObject &body, bool muta
     url.setPath(QStringLiteral("/trpc/") + route);
     if (!mutation) {
         QUrlQuery query;
-        query.addQueryItem("input", QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact)));
+        query.addQueryItem("input", QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact))); // json-boundary: tRPC HTTP wire codec
         url.setQuery(query);
     }
     send(url, mutation ? "POST" : "GET", body, true, std::move(done));
 }
 
 void ComfyBackend::readSettings(std::function<void()> then) {
-    trpc(QStringLiteral("settings.list"), {}, false, [this, then = std::move(then)](const QJsonValue &data, const QString &error) {
+    trpc(QStringLiteral("settings.list"), {}, false, [this, then = std::move(then)](const QJsonValue &data, const QString &error) { // json-boundary: tRPC HTTP wire decode
         if (!error.isEmpty()) {
             emit errorOccurred(tr("Comfy settings could not load: %1").arg(error));
             return;
@@ -354,11 +455,14 @@ void ComfyBackend::refresh() {
     readSettings();
     loadWorkers();
     // A server without a worker manager offers no presets.
-    trpc(QStringLiteral("worker.comfyPresets"), {}, false, [this](const QJsonValue &data, const QString &error) {
-        presets_ = error.isEmpty() ? data.toArray() : QJsonArray{};
+    trpc(QStringLiteral("worker.comfyPresets"), {}, false, [this](const QJsonValue &data, const QString &error) { // json-boundary: tRPC HTTP wire decode
+        presets_.clear();
+        if (error.isEmpty()) {
+            for (const auto &entry : data.toArray()) { presets_.append(ComfyPreset::fromJson(entry.toObject())); }
+        }
         emit changed();
     });
-    trpc(QStringLiteral("worker.apiKeyStatus"), {}, false, [this](const QJsonValue &data, const QString &error) {
+    trpc(QStringLiteral("worker.apiKeyStatus"), {}, false, [this](const QJsonValue &data, const QString &error) { // json-boundary: tRPC HTTP wire decode
         keyStatusRead_ = error.isEmpty();
         runpodKey_ = data.toObject()["runpod"].toBool();
         emit changed();
@@ -366,48 +470,50 @@ void ComfyBackend::refresh() {
 }
 
 void ComfyBackend::loadWorkers() {
-    trpc(QStringLiteral("worker.instances.list"), {}, false, [this](const QJsonValue &data, const QString &error) {
+    trpc(QStringLiteral("worker.instances.list"), {}, false, [this](const QJsonValue &data, const QString &error) { // json-boundary: tRPC HTTP wire decode
         // A server without a worker manager lists none.
-        workers_ = error.isEmpty() ? data.toArray() : QJsonArray{};
+        workers_.clear();
+        if (error.isEmpty()) {
+            for (const auto &entry : data.toArray()) { workers_.append(ComfyWorkerInstance::fromJson(entry.toObject())); }
+        }
         emit changed();
     });
 }
 
-QJsonObject ComfyBackend::preset(const QString &id) const {
-    for (const auto &value : presets_) {
-        if (value.toObject()["id"].toString() == id) { return value.toObject(); }
+std::optional<ComfyPreset> ComfyBackend::preset(const QString &id) const {
+    for (const auto &entry : presets_) {
+        if (entry.id == id) { return entry; }
     }
-    return {};
+    return std::nullopt;
 }
 
 QVariantList ComfyBackend::rentPresets() const {
     QVariantList rows;
-    for (const auto &value : presets_) {
-        const auto preset = value.toObject();
-        rows.append(QVariantMap{{"id", preset["id"].toString()}, {"label", preset["label"].toString()},
-                                {"price", comfyPresetPrice(preset)}, {"confirm", comfyRentConfirmText(preset)}});
+    for (const auto &entry : presets_) {
+        rows.append(QVariantMap{{"id", entry.id}, {"label", entry.label},
+                                {"price", comfyPresetPriceTyped(entry)}, {"confirm", comfyRentConfirmTextTyped(entry)}});
     }
     return rows;
 }
 
 QString ComfyBackend::rentLabel() const {
     if (!renting()) { return {}; }
-    return comfyRentLabel(preset(rentPreset_)["label"].toString(rentPreset_), QDateTime::currentMSecsSinceEpoch() - rentStarted_);
+    const auto found = preset(rentPreset_);
+    const auto label = found && !found->label.isEmpty() ? found->label : rentPreset_;
+    return comfyRentLabel(label, QDateTime::currentMSecsSinceEpoch() - rentStarted_);
 }
 
 QVariantList ComfyBackend::rentedWorkers() const {
     QSet<QString> profiles;
-    for (const auto &value : presets_) { profiles.insert(value.toObject()["profileName"].toString()); }
+    for (const auto &entry : presets_) { profiles.insert(entry.profileName); }
     QVariantList rows;
     for (auto i = workers_.size() - 1; i >= 0; --i) {
-        const auto worker = workers_[i].toObject();
-        const auto status = worker["status"].toString();
+        const auto &worker = workers_[i];
         // The rent in progress has its own Cancel row.
-        if (!profiles.contains(worker["profile_name"].toString()) || !billing(status) || worker["id"].toString() == rentInstance_) { continue; }
-        const auto cost = worker["estimated_cost_usd"];
-        const auto endpoint = comfyEndpointFromWsUrl(worker["ws_url"].toString());
-        rows.append(QVariantMap{{"id", worker["id"].toString()}, {"name", worker["profile_name"].toString()}, {"status", status},
-                                {"cost", cost.isDouble() ? dollars(cost.toDouble()) : QString{}},
+        if (!profiles.contains(worker.profileName) || !billing(worker.status) || worker.id == rentInstance_) { continue; }
+        const auto endpoint = comfyEndpointFromWsUrl(worker.wsUrl);
+        rows.append(QVariantMap{{"id", worker.id}, {"name", worker.profileName}, {"status", worker.status},
+                                {"cost", worker.estimatedCostUsd ? dollars(*worker.estimatedCostUsd) : QString{}},
                                 {"current", QVariant(kind() == QLatin1String("server") && !endpoint.isEmpty() && serverUrl_ == endpoint)}});
     }
     return rows;
@@ -419,7 +525,8 @@ void ComfyBackend::setRentTiming(int pollMs, qint64 timeoutMs) {
 }
 
 void ComfyBackend::rentWorker(const QString &presetId) {
-    if (renting() || preset(presetId).isEmpty()) { return; }
+    const auto found = preset(presetId);
+    if (renting() || !found) { return; }
     rentPreset_ = presetId;
     rentInstance_.clear();
     rentCancelled_ = false;
@@ -427,12 +534,11 @@ void ComfyBackend::rentWorker(const QString &presetId) {
     // The target to return to when this worker is released. A rent that
     // follows another rented worker keeps the first one's.
     if (rentedWorkers().isEmpty() || targetBeforeRent_.isEmpty()) {
-        targetBeforeRent_ = {{"COMFY_TARGET", kind()}};
-        if (!serverUrl_.isEmpty()) { targetBeforeRent_.insert("COMFY_SERVER_URL", serverUrl_); }
+        targetBeforeRent_ = {kind(), serverUrl_};
     }
     emit changed();
-    const auto label = preset(presetId)["label"].toString();
-    trpc(QStringLiteral("worker.startComfyPreset"), {{"presetId", presetId}}, true, [this, label](const QJsonValue &data, const QString &error) {
+    const auto label = found->label;
+    trpc(QStringLiteral("worker.startComfyPreset"), {{"presetId", presetId}}, true, [this, label](const QJsonValue &data, const QString &error) { // json-boundary: tRPC HTTP wire decode
         if (!error.isEmpty()) {
             endRent();
             emit errorOccurred(tr("The %1 worker could not start: %2").arg(label, error));
@@ -452,7 +558,8 @@ void ComfyBackend::rentWorker(const QString &presetId) {
 
 void ComfyBackend::pollRent() {
     if (!renting() || rentInstance_.isEmpty()) { return; }
-    const auto label = preset(rentPreset_)["label"].toString(rentPreset_);
+    const auto found = preset(rentPreset_);
+    const auto label = found && !found->label.isEmpty() ? found->label : rentPreset_;
     if (QDateTime::currentMSecsSinceEpoch() - rentStarted_ > rentTimeoutMs_) {
         endRent();
         emit errorOccurred(tr("The %1 worker did not start ComfyUI in time. It still bills until you release it from the Comfy target menu.").arg(label));
@@ -461,18 +568,17 @@ void ComfyBackend::pollRent() {
     // The label counts the minutes, and the instance list shows a failed boot.
     emit changed();
     loadWorkers();
-    for (const auto &value : workers_) {
-        const auto worker = value.toObject();
-        if (worker["id"].toString() == rentInstance_ && !billing(worker["status"].toString())) {
+    for (const auto &worker : workers_) {
+        if (worker.id == rentInstance_ && !billing(worker.status)) {
             endRent();
-            emit errorOccurred(tr("The %1 worker stopped while it was starting (%2).").arg(label, worker["status"].toString()));
+            emit errorOccurred(tr("The %1 worker stopped while it was starting (%2).").arg(label, worker.status));
             return;
         }
     }
     if (rentProbing_) { return; }
     rentProbing_ = true;
     const auto id = rentInstance_;
-    trpc(QStringLiteral("worker.health"), {{"id", id}}, false, [this, id, label](const QJsonValue &data, const QString &) {
+    trpc(QStringLiteral("worker.health"), {{"id", id}}, false, [this, id, label](const QJsonValue &data, const QString &) { // json-boundary: tRPC HTTP wire decode
         rentProbing_ = false;
         if (!renting() || rentInstance_ != id) { return; }
         const auto health = data.toObject();
@@ -506,15 +612,14 @@ void ComfyBackend::cancelRent() {
 
 void ComfyBackend::releaseWorker(const QString &id) {
     QString name, endpoint;
-    for (const auto &value : workers_) {
-        const auto worker = value.toObject();
-        if (worker["id"].toString() == id) {
-            name = worker["profile_name"].toString();
-            endpoint = comfyEndpointFromWsUrl(worker["ws_url"].toString());
+    for (const auto &worker : workers_) {
+        if (worker.id == id) {
+            name = worker.profileName;
+            endpoint = comfyEndpointFromWsUrl(worker.wsUrl);
         }
     }
     if (rentInstance_ == id) { endRent(); }
-    trpc(QStringLiteral("worker.terminate"), {{"id", id}}, true, [this, name, endpoint](const QJsonValue &, const QString &error) {
+    trpc(QStringLiteral("worker.terminate"), {{"id", id}}, true, [this, name, endpoint](const QJsonValue &, const QString &error) { // json-boundary: tRPC HTTP wire decode
         loadWorkers();
         const auto shown = name.isEmpty() ? tr("ComfyUI") : name;
         if (!error.isEmpty()) {
@@ -524,8 +629,8 @@ void ComfyBackend::releaseWorker(const QString &id) {
         // A target on the released worker would fail every run, so it goes back.
         if (!endpoint.isEmpty() && kind() == QLatin1String("server") && serverUrl_ == endpoint) {
             const auto previous = targetBeforeRent_;
-            const bool backToSame = previous["COMFY_SERVER_URL"].toString() == endpoint;
-            apply(previous.isEmpty() || backToSame ? QJsonObject{{"COMFY_TARGET", "cloud"}} : previous);
+            const bool backToSame = previous.serverUrl == endpoint;
+            apply(previous.isEmpty() || backToSame ? QJsonObject{{"COMFY_TARGET", "cloud"}} : previous.toSettingsJson()); // json-boundary: settings.update tRPC wire encode
         }
         targetBeforeRent_ = {};
         emit noticeOccurred(tr("%1 was released. Its billing has ended.").arg(shown));
@@ -546,24 +651,24 @@ void ComfyBackend::checkStatus() {
     statusState_ = QStringLiteral("checking");
     statusText_ = tr("Checking ComfyUI at %1…").arg(serverUrl_);
     emit changed();
-    rest("GET", QStringLiteral("/api/comfy/server-status"), {}, [this, epoch](const QJsonValue &data, const QString &error) {
+    rest("GET", QStringLiteral("/api/comfy/server-status"), {}, [this, epoch](const QJsonValue &data, const QString &error) { // json-boundary: REST HTTP wire decode
         if (epoch != statusEpoch_) { return; }
         if (!error.isEmpty()) {
             statusState_ = QStringLiteral("error");
             statusText_ = error;
         } else {
-            status_ = data.toObject();
+            status_ = ComfyServerStatus::fromJson(data.toObject());
             statusState_ = QStringLiteral("connected");
-            statusText_ = tr("Connected to %1").arg(describeComfyServer(status_));
-            modelsText_ = describeComfyModels(status_);
+            statusText_ = tr("Connected to %1").arg(describeComfyServerTyped(status_));
+            modelsText_ = describeComfyModelsTyped(status_);
         }
         emit changed();
     });
 }
 
-void ComfyBackend::apply(const QJsonObject &settings, const QJsonObject &secrets) {
+void ComfyBackend::apply(const QJsonObject &settings, const QJsonObject &secrets) { // json-boundary: settings.update tRPC wire boundary
     trpc(QStringLiteral("settings.update"), {{"settings", settings}, {"secrets", secrets}}, true,
-         [this](const QJsonValue &, const QString &error) {
+         [this](const QJsonValue &, const QString &error) { // json-boundary: tRPC HTTP wire decode
              if (!error.isEmpty()) {
                  emit errorOccurred(tr("The Comfy target could not change: %1").arg(error));
                  return;
@@ -586,7 +691,7 @@ void ComfyBackend::selectWorker(const QString &id) {
         if (row.toMap()["id"].toString() == id) { worker = row.toMap(); }
     }
     if (worker.isEmpty()) { return; }
-    trpc(QStringLiteral("worker.health"), {{"id", id}}, false, [this, worker](const QJsonValue &data, const QString &) {
+    trpc(QStringLiteral("worker.health"), {{"id", id}}, false, [this, worker](const QJsonValue &data, const QString &) { // json-boundary: tRPC HTTP wire decode
         const auto health = data.toObject();
         const auto endpoint = health["comfyEndpoint"].toString();
         if (!endpoint.isEmpty()) {
@@ -603,8 +708,24 @@ void ComfyBackend::selectWorker(const QString &id) {
     });
 }
 
-void ComfyBackend::loadCatalog(std::function<void(QJsonArray, QString)> done) {
-    rest("GET", QStringLiteral("/api/comfy/nodes"), {}, [done = std::move(done)](const QJsonValue &data, const QString &error) {
+void ComfyBackend::loadCatalogTyped(std::function<void(QVector<schema::NodeMetadata>, QString)> done) {
+    rest("GET", QStringLiteral("/api/comfy/nodes"), {}, [done = std::move(done)](const QJsonValue &data, const QString &error) { // json-boundary: REST HTTP wire decode
+        if (error.isEmpty() && !data.isArray()) {
+            done({}, QStringLiteral("Invalid Comfy node catalog"));
+            return;
+        }
+        QVector<schema::NodeMetadata> records;
+        if (error.isEmpty()) {
+            const auto arr = data.toArray();
+            records.reserve(arr.size());
+            for (const auto &value : arr) { records.append(schema::NodeMetadata::fromJson(value.toObject())); }
+        }
+        done(std::move(records), error);
+    });
+}
+
+void ComfyBackend::loadCatalog(std::function<void(QJsonArray, QString)> done) { // json-boundary: legacy JSON callback
+    rest("GET", QStringLiteral("/api/comfy/nodes"), {}, [done = std::move(done)](const QJsonValue &data, const QString &error) { // json-boundary: REST HTTP wire decode
         if (error.isEmpty() && !data.isArray()) {
             done({}, QStringLiteral("Invalid Comfy node catalog"));
             return;
@@ -613,14 +734,14 @@ void ComfyBackend::loadCatalog(std::function<void(QJsonArray, QString)> done) {
     });
 }
 
-void ComfyBackend::starterGraph(std::function<void(QJsonObject, QString)> done) {
+void ComfyBackend::starterGraph(std::function<void(QJsonObject, QString)> done) { // json-boundary: REST import-graph wire payload
     // starterCheckpointForTarget: only the user's own server has a checkpoint list.
     const auto checkpoint = kind() == QLatin1String("server") && statusState_ == QLatin1String("connected")
-                                ? pickStarterCheckpoint(stringList(status_["models"].toObject()["checkpoints"]))
+                                ? pickStarterCheckpoint(status_.checkpoints)
                                 : QString{};
     // A fresh seed per graph, so a first run is never a cached result.
     const auto prompt = comfyStarterPrompt(checkpoint, static_cast<int>(QRandomGenerator::global()->bounded(1u << 31)));
-    rest("POST", QStringLiteral("/api/comfy/import-graph"), {{"workflow", prompt}}, [done = std::move(done)](const QJsonValue &graph, const QString &error) {
+    rest("POST", QStringLiteral("/api/comfy/import-graph"), {{"workflow", prompt}}, [done = std::move(done)](const QJsonValue &graph, const QString &error) { // json-boundary: REST HTTP wire decode
         if (!error.isEmpty() || !graph.toObject()["nodes"].isArray()) {
             done({}, error.isEmpty() ? QStringLiteral("Invalid graph") : error);
             return;
@@ -636,14 +757,14 @@ void ComfyBackend::createWorkflow(const QString &projectId) {
         creating_ = false;
         emit errorOccurred(tr("Could not create Comfy workflow: %1").arg(error));
     };
-    starterGraph([this, projectId, fail](const QJsonObject &graph, const QString &error) {
+    starterGraph([this, projectId, fail](const QJsonObject &graph, const QString &error) { // json-boundary: REST workflow creation payload
         if (!error.isEmpty()) {
             fail(error);
             return;
         }
-        QJsonObject body{{"name", "New Comfy Workflow"}, {"access", "private"}, {"run_mode", "comfy"}, {"graph", graph}};
+        QJsonObject body{{"name", "New Comfy Workflow"}, {"access", "private"}, {"run_mode", "comfy"}, {"graph", graph}}; // json-boundary: REST workflow creation payload
         if (!projectId.isEmpty()) { body.insert("project_id", projectId); }
-        rest("POST", QStringLiteral("/api/workflows"), body, [this, fail](const QJsonValue &workflow, const QString &error) {
+        rest("POST", QStringLiteral("/api/workflows"), body, [this, fail](const QJsonValue &workflow, const QString &error) { // json-boundary: REST HTTP wire decode
             const auto id = workflow.toObject()["id"].toString();
             if (!error.isEmpty() || id.isEmpty()) {
                 fail(error.isEmpty() ? QStringLiteral("Server returned an invalid workflow") : error);

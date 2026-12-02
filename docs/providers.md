@@ -52,6 +52,7 @@ One key reaches models from many companies.
 | [Runcrate](#runcrate) | ✅ | | | | | | |
 | [Standard Compute](#standard-compute) | ✅ | | | | | | |
 | [UberLLM](#uberllm) | ✅ | ✅ | | | | | |
+| [Morse](#morse) | ✅ | | | | | | |
 | [Evolink](#evolink) | ✅ | ✅ | ✅ | | | | |
 | [AKI](#aki) | ✅ | ✅ | | | | | |
 
@@ -102,6 +103,7 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 | [Cohere](#cohere) | | | | | | ✅ | |
 | [Voyage AI](#voyage-ai) | | | | | | ✅ | |
 | [Jina AI](#jina-ai) | | | | | | ✅ | |
+| [AssetFeed](#assetfeed) | | | | | | ✅ | |
 | [Meshy AI](#meshy-ai) | | | | | | | ✅ |
 | [Rodin AI](#rodin-ai) | | | | | | | ✅ |
 
@@ -232,6 +234,10 @@ Standard Compute serves open and frontier chat models. Its default model, `Stand
 
 UberLLM serves chat models (Claude, GPT, Gemini, DeepSeek, Qwen, GLM, Kimi and others) and image models on one key. Cloud only, keyed by `UBERLLM_API_KEY`. Prices are per request from prepaid credit, listed per model at [uberllm.dev/models](https://uberllm.dev/models). Get a key at [UberLLM](https://uberllm.dev/signup). See the [UberLLM docs](https://uberllm.dev/docs).
 
+### Morse
+
+Morse is a private, OpenAI-compatible API whose catalog includes uncensored open-weight models (GLM 5.3, DeepSeek V4.1 Flash, Gemma 4 26B, Kimi K3.1 Pro uncensored variants) next to standard ones, with zero data retention on every model. Text only. Cloud only, keyed by `MORSE_API_KEY`. Get a key at [Morse](https://console.trymorse.ai). See the [Morse docs](https://trymorse.ai/inference/docs).
+
 ### Evolink
 
 Evolink is a gateway for GPT, Claude, Gemini, and DeepSeek chat, plus image (GPT Image 2, Nano Banana 2, Seedream) and video (Seedance, Wan, Veo, Sora, Grok) generation. Cloud only, keyed by `EVOLINK_API_KEY`.
@@ -347,6 +353,10 @@ Voyage AI provides text embeddings only. Cloud only, keyed by `VOYAGE_API_KEY`.
 ### Jina AI
 
 Jina AI provides text embeddings only. Cloud only, keyed by `JINA_API_KEY`.
+
+### AssetFeed
+
+AssetFeed provides text embeddings (`assetfeed/assetfeed-embed-v1`, 1024 dimensions by default, 512 and 256 on request). Requests are sent in batches of at most 64 texts. Cloud only, keyed by `ASSETFEED_API_KEY` from [assetfeed.com/api-keys](https://assetfeed.com/api-keys). Model details: [assetfeed.com/models/embeddings](https://assetfeed.com/models/embeddings).
 
 ### Meshy AI
 

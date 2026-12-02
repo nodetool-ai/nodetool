@@ -3,7 +3,7 @@
 #include "graph/CardBodies.h"
 #include "properties/ComfyWorkflowLoader.h"
 #include <QDialog>
-#include <QJsonDocument>
+#include <QJsonDocument> // json-boundary: REST/tRPC HTTP wire codec
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QVBoxLayout>
@@ -20,7 +20,7 @@ namespace {
 // empty object when the request failed. The manager is parented to window and
 // deletes itself with the reply, and the reply's handler runs on the UI thread
 // with window as its context, so it never outlives the window.
-void getJson(EditorWindow *window, const QUrl &origin, const QUrl &url, const QString &token, const QString &user, std::function<void(QJsonObject)> done) {
+void getJson(EditorWindow *window, const QUrl &origin, const QUrl &url, const QString &token, const QString &user, std::function<void(QJsonObject)> done) { // json-boundary: REST/tRPC HTTP wire codec
     auto *network = new QNetworkAccessManager(window);
     QNetworkRequest request(url);
     request.setTransferTimeout(30000);
@@ -33,14 +33,14 @@ void getJson(EditorWindow *window, const QUrl &origin, const QUrl &url, const QS
         const auto bytes = reply->readAll();
         const auto ok = reply->error() == QNetworkReply::NoError;
         network->deleteLater();
-        done(ok ? QJsonDocument::fromJson(bytes).object() : QJsonObject{});
+        done(ok ? QJsonDocument::fromJson(bytes).object() : QJsonObject{}); // json-boundary: REST/tRPC HTTP wire codec
     });
 }
 
-QUrl trpcUrl(const QUrl &origin, const QString &procedure, const QJsonObject &input) {
+QUrl trpcUrl(const QUrl &origin, const QString &procedure, const QJsonObject &input) { // json-boundary: tRPC HTTP wire codec
     auto url = origin.resolved(QUrl(QStringLiteral("/trpc/") + procedure));
     QUrlQuery query;
-    query.addQueryItem(QStringLiteral("input"), QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact)));
+    query.addQueryItem(QStringLiteral("input"), QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact))); // json-boundary: tRPC HTTP wire codec
     url.setQuery(query);
     return url;
 }
@@ -55,8 +55,8 @@ void EditorWindow::loadChildSource(const QString &nodeId, const QString &kind, c
         activeEditor_->loadChildSource(nodeId, kind, sourceId);
         return;
     }
-    const auto node = document_.node(nodeId);
-    const auto picker = childPicker(node["type"].toString());
+    const auto node = document_.typedNode(nodeId);
+    const auto picker = childPicker(node ? node->type : QString{});
     if (picker.property.isEmpty() || picker.kind != kind || sourceId.isEmpty() || readOnly()) { return; }
     const auto origin = tabOwner_->tabsOrigin_;
     const auto token = tabOwner_->tabsToken_;
@@ -67,45 +67,47 @@ void EditorWindow::loadChildSource(const QString &nodeId, const QString &kind, c
     }
     const auto epoch = documentEpoch_;
     const auto credentials = credentialsEpoch_;
-    const auto before = node["data"];
+    const auto before = node->data;
     // The node may change while the source loads. A stale answer is dropped.
     const auto current = [this, nodeId, epoch, credentials, before] {
-        return epoch == documentEpoch_ && credentials == credentialsEpoch_ && document_.node(nodeId)["data"] == before;
+        const auto latest = document_.typedNode(nodeId);
+        return epoch == documentEpoch_ && credentials == credentialsEpoch_ && latest && latest->data == before;
     };
-    const auto store = [this, nodeId, picker, sourceId](const QJsonObject &graph, const QJsonObject &snapshot, const QString &title) {
-        const QJsonObject command{{"op", "batch"}, {"commands", QJsonArray{
-            QJsonObject{{"op", "setProperty"}, {"id", nodeId}, {"name", picker.property}, {"value", sourceId}},
-            QJsonObject{{"op", "setChildSnapshot"}, {"id", nodeId}, {"graph", graph}, {"snapshot", snapshot}}}}};
+    const auto store = [this, nodeId, picker, sourceId](const QJsonObject &graph, const QJsonObject &snapshot, const QString &title) { // json-boundary: document command batch
+        const QJsonObject command{{"op", "batch"}, {"commands", QJsonArray{ // json-boundary: document command batch
+            QJsonObject{{"op", "setProperty"}, {"id", nodeId}, {"name", picker.property}, {"value", sourceId}}, // json-boundary: document command batch
+            QJsonObject{{"op", "setChildSnapshot"}, {"id", nodeId}, {"graph", graph}, {"snapshot", snapshot}}}}}; // json-boundary: document command batch
         const auto result = document_.applyCommand(command, title);
         if (!result) { notify(QStringLiteral("error"), result.error); }
     };
     if (kind == QStringLiteral("workflow")) {
-        const auto host = document_.snapshot()["id"].toString();
-        getJson(this, origin, workflowUrl(origin, sourceId), token, user, [this, current, store, host, sourceId](const QJsonObject &workflow) {
+        const auto host = document_.workflowId();
+        getJson(this, origin, workflowUrl(origin, sourceId), token, user, [this, current, store, host, sourceId](const QJsonObject &workflow) { // json-boundary: REST workflow HTTP response
             if (!current()) { return; }
             if (workflow["id"].toString() != sourceId || !workflow["graph"].isObject()) {
                 notify(QStringLiteral("error"), tr("Failed to load workflow"));
                 return;
             }
+            const auto typedWorkflow = node_editor::schema::WorkflowResponse::fromJson(workflow);
             // A workflow open in a tab answers with its live graph.
-            const auto live = [this](const QString &id) {
+            const auto live = [this](const QString &id) -> node_editor::schema::Graph {
                 for (auto *tab : tabOwner_->tabs_) {
-                    if (tab->document_.snapshot()["id"].toString() == id) { return tab->document_.snapshot()["graph"].toObject(); }
+                    if (tab->document_.workflowId() == id) { return tab->document_.typedGraph(); }
                 }
-                return QJsonObject{};
+                return {};
             };
-            if (!host.isEmpty() && node_editor::createsWorkflowCycle(host, workflow, live)) {
-                notify(QStringLiteral("error"), tr("\"%1\" runs this workflow, so it cannot run inside it.").arg(workflow["name"].toString()));
+            if (!host.isEmpty() && node_editor::createsWorkflowCycle(host, typedWorkflow, live)) {
+                notify(QStringLiteral("error"), tr("\"%1\" runs this workflow, so it cannot run inside it.").arg(typedWorkflow.name));
                 return;
             }
             const auto graph = workflow["graph"].toObject();
-            store(graph, QJsonObject{{"id", sourceId}, {"name", workflow["name"]}, {"graph", graph}}, tr("Select workflow"));
+            store(graph, QJsonObject{{"id", sourceId}, {"name", typedWorkflow.name}, {"graph", graph}}, tr("Select workflow")); // json-boundary: child workflow snapshot payload
         });
         return;
     }
-    const auto storedOperation = node["data"].toObject()["app_json"].toObject()["operation_id"].toString();
+    const auto storedOperation = before ? before->toObject()["app_json"].toObject()["operation_id"].toString() : QString{};
     getJson(this, origin, trpcUrl(origin, QStringLiteral("applications.get"), {{"id", sourceId}}), token, user,
-            [this, current, store, origin, token, user, storedOperation](const QJsonObject &body) {
+            [this, current, store, origin, token, user, storedOperation](const QJsonObject &body) { // json-boundary: tRPC applications.get HTTP response
         if (!current()) { return; }
         const auto application = body["result"].toObject()["data"].toObject();
         if (application.isEmpty()) {
@@ -124,7 +126,7 @@ void EditorWindow::loadChildSource(const QString &nodeId, const QString &kind, c
         }
         const auto workflowId = operation["workflowId"].toString();
         getJson(this, origin, workflowUrl(origin, workflowId), token, user,
-                [this, current, store, application, document, operation, workflowId](const QJsonObject &workflow) {
+                [this, current, store, application, document, operation, workflowId](const QJsonObject &workflow) { // json-boundary: REST workflow HTTP response
             if (!current()) { return; }
             if (workflow["id"].toString() != workflowId || !workflow["graph"].isObject()) {
                 notify(QStringLiteral("error"), tr("The workflow behind this app could not be loaded."));
@@ -141,7 +143,8 @@ void EditorWindow::showComfyWorkflowDialog(const QString &nodeId) {
         activeEditor_->showComfyWorkflowDialog(nodeId);
         return;
     }
-    if (readOnly() || !comfySchemaNode(document_.node(nodeId)["type"].toString()) || !engine_) { return; }
+    const auto comfyNode = document_.typedNode(nodeId);
+    if (readOnly() || !comfyNode || !comfySchemaNode(comfyNode->type) || !engine_) { return; }
     // A modal dialog over the editor, parented to this window and deleted on close.
     auto *dialog = new QDialog(this);
     dialog->setObjectName(QStringLiteral("comfy-workflow-dialog-host"));
@@ -167,11 +170,13 @@ void EditorWindow::showComfyWorkflowDialog(const QString &nodeId) {
     connect(root, SIGNAL(completed()), dialog, SLOT(accept()));
     connect(this, &EditorWindow::documentEpochChanged, dialog, &QDialog::reject);
     connect(this, &EditorWindow::credentialsEpochChanged, dialog, &QDialog::reject);
-    connect(loader, &node_editor::ComfyWorkflowLoader::applied, this, [this, nodeId](const QJsonObject &schema, const QStringList &exposed) {
-        const auto node = document_.node(nodeId);
-        if (node.isEmpty() || readOnly()) { return; }
-        const auto edges = document_.snapshot()["graph"].toObject()["edges"].toArray();
-        const auto result = document_.applyCommand(node_editor::comfySchemaCommand(node, edges, schema, exposed), tr("Load ComfyUI workflow"));
+    connect(loader, &node_editor::ComfyWorkflowLoader::applied, this, [this, nodeId](const QJsonObject &schema, const QStringList &exposed) { // json-boundary: opaque ComfyUI schema payload
+        const auto node = document_.typedNode(nodeId);
+        if (!node || readOnly()) { return; }
+        const auto result = document_.applyCommand(
+            node_editor::comfySchemaCommand(*node, document_.typedGraph().edges,
+                                            node_editor::ComfyResolvedSchema::fromJson(schema), exposed),
+            tr("Load ComfyUI workflow"));
         if (!result) { notify(QStringLiteral("error"), result.error); }
     });
     dialog->show();

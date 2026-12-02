@@ -68,6 +68,7 @@ async function main() {
   const cmake = cache.CMAKE_COMMAND || "cmake";
   if (rebuildGuest || !existsSync(guest)) {
     console.log("Building the graph runner guest bundle");
+    run(process.execPath, ["scripts/build-stale-websocket-workspaces.mjs", "--guest"]);
     run(process.execPath, ["native/graph-runner/guest/build.mjs"]);
   }
   // The install script is written only after successful CMake generation, for every generator.

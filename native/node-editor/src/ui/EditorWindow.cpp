@@ -57,7 +57,7 @@
 #include <QCompleter>
 #include <QComboBox>
 #include <QLineEdit>
-#include <QJsonDocument>
+#include <QJsonDocument> // json-boundary: file/clipboard/cloud draft/snippet JSON codec
 #include <QKeyEvent>
 #include "EntryMenu.h"
 #include <QMenu>
@@ -89,36 +89,56 @@ namespace nodetool {
 namespace {
 // The web node menu lists code snippets as virtual node types. Choosing one
 // creates a Code node with the snippet's code (web/src/config/snippetMetadata.ts).
-QHash<QString, QJsonObject> loadCodeSnippets() {
+QHash<QString, CodeSnippetSpec> loadCodeSnippets() {
   QFile file(":/editor/code/snippets.json");
   if (!file.open(QIODevice::ReadOnly)) { return {}; }
-  QHash<QString, QJsonObject> snippets;
-  for (const auto &value : QJsonDocument::fromJson(file.readAll())["snippets"].toArray()) {
+  QHash<QString, CodeSnippetSpec> snippets;
+  for (const auto &value : QJsonDocument::fromJson(file.readAll())["snippets"].toArray()) { // json-boundary: bundled snippets.json resource decode
     const auto snippet = value.toObject();
-    snippets.insert(snippet["node_type"].toString(), snippet);
+    CodeSnippetSpec entry;
+    entry.nodeType = snippet["node_type"].toString();
+    entry.title = snippet["title"].toString();
+    entry.code = snippet["code"].toString();
+    entry.data = snippet["data"].toObject();
+    entry.metadata = node_editor::schema::NodeMetadata::fromJson(snippet["metadata"].toObject());
+    snippets.insert(entry.nodeType, std::move(entry));
   }
   return snippets;
 }
 // Snippets appear only when the catalog has the Code node they create.
-QJsonArray withCodeSnippets(const QJsonArray &metadata, const QHash<QString, QJsonObject> &snippets) {
+QVector<node_editor::schema::NodeMetadata> withCodeSnippets(
+    const QVector<node_editor::schema::NodeMetadata> &metadata,
+    const QHash<QString, CodeSnippetSpec> &snippets) {
   QSet<QString> types;
-  QJsonObject codeNode;
-  for (const auto &entry : metadata) {
-    const auto node = entry.toObject();
-    types.insert(node["node_type"].toString());
-    if (node["node_type"] == "nodetool.code.Code") { codeNode = node; }
+  std::optional<node_editor::schema::NodeMetadata> codeNode;
+  for (const auto &node : metadata) {
+    types.insert(node.node_type);
+    if (node.node_type == QLatin1String("nodetool.code.Code")) { codeNode = node; }
   }
-  if (codeNode.isEmpty()) { return metadata; }
+  if (!codeNode) { return metadata; }
+  const auto codeNodeJson = codeNode->toJson();
   auto result = metadata;
   for (auto it = snippets.cbegin(); it != snippets.cend(); ++it) {
     if (types.contains(it.key())) { continue; }
-    // Every create path reads this entry, so each one makes a Code node (createNativeNode).
-    auto entry = it.value()["metadata"].toObject();
-    entry["code_snippet"] = QJsonObject{{"code", it.value()["code"]}, {"title", it.value()["title"]},
-                                        {"data", it.value()["data"]}, {"code_node", codeNode}};
-    result.append(entry);
+    // Every create path reads this entry, so each one makes a Code node (createNativeNodeTyped).
+    auto entry = it.value().metadata;
+    entry.extras.insert(QStringLiteral("code_snippet"),
+                        QJsonObject{{"code", it.value().code}, {"title", it.value().title}, // json-boundary: virtual snippet metadata extra
+                                    {"data", it.value().data}, {"code_node", codeNodeJson}});
+    result.append(std::move(entry));
   }
   return result;
+}
+
+QHash<QString, node_editor::schema::NodeMetadata> indexCatalogMetadata(
+    const QVector<node_editor::schema::NodeMetadata> &metadata) {
+  QHash<QString, node_editor::schema::NodeMetadata> byType;
+  byType.reserve(metadata.size());
+  for (const auto &entry : metadata) {
+    const auto type = !entry.node_type.isEmpty() ? entry.node_type : entry.extras.value(QStringLiteral("type")).toString();
+    if (!type.isEmpty()) { byType.insert(type, entry); }
+  }
+  return byType;
 }
 constexpr int narrowWindowWidth = 1000;
 constexpr int compactToolbarWidth = 480;
@@ -196,7 +216,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     connect(&generations_, &node_editor::GenerationActivity::refreshRequested, this, [this] { activeEditor_->refreshGenerations(); });
     connect(&generations_, &node_editor::GenerationActivity::openSourceRequested, this, &EditorWindow::openWorkflow);
     connect(&generations_, &node_editor::GenerationActivity::openAsWorkflowRequested, this,
-            [this](const QJsonObject &workflow) { activeEditor_->openWorkflowDocument(workflow); });
+            [this](const QJsonObject &workflow) { activeEditor_->openWorkflowDocument(workflow); }); // json-boundary: generation workflow payload
     connect(&generations_, &node_editor::GenerationActivity::errorOccurred, this, [this](const QString &message) { notify("error", message); });
     // Every tab's status bar counts the running generations.
     connect(&generations_, &node_editor::GenerationActivity::rowsChanged, this, [this] {
@@ -216,8 +236,8 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     model_.resetOnNextProjection();
     documentReplaced_ = true;
     ++documentEpoch_;
-    runTrace_.setWorkflow(document_.snapshot().value("id").toString(), document_.snapshot().value("name").toString());
-    QTimer::singleShot(0, this, [this] { modelPicker_.fillWorkflowDefaults(&document_, metadata_); });
+    runTrace_.setWorkflow(document_.workflowId(), document_.workflowName());
+    QTimer::singleShot(0, this, [this] { modelPicker_.fillWorkflowDefaultsTyped(&document_, metadataByType_); });
     if (!childSyncing_) {
         closeChildSurfaces();
     }
@@ -230,7 +250,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   installComfy();
   connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &setup_, &node_editor::SetupController::configure);
   // Every prediction a run on this socket reports reaches the shared Generations list.
-  connect(&session_, &node_editor::WorkflowSession::predictionReceived, this, [this](const QJsonObject &message) {
+  connect(&session_, &node_editor::WorkflowSession::predictionReceived, this, [this](const QJsonObject &message) { // json-boundary: prediction wire signal
     generationActivity()->ingestPrediction(message, QDateTime::currentMSecsSinceEpoch());
   });
     connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this,
@@ -250,7 +270,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     connect(&setup_, &node_editor::SetupController::registryRefreshRequested, this, [this] {
         packSetup()->refresh();
     });
-  connect(&setup_, &node_editor::SetupController::templateChosen, this, [this](const QJsonObject &workflow) {
+  connect(&setup_, &node_editor::SetupController::templateChosen, this, [this](const QJsonObject &workflow) { // json-boundary: setup template signal payload
     if (readOnly()) { return; }
     session_.openWorkflow(workflow["id"].toString());
     if (setupDialog_) { setupDialog_->close(); }
@@ -261,7 +281,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     });
     connect(&setup_, &node_editor::SetupController::changed, this, [this] {
         refresh();
-        setup_.offerWorkflow(document_.snapshot(), metadata_);
+        setup_.offerWorkflowTyped(document_.workflowId(), document_.typedGraph().nodes, metadata_);
     });
   // Catalog state goes down to the interface, and its requests come back here.
   connect(this, &EditorWindow::catalogChanged, this, [this] { nodeCatalog_.setNodes(catalog()); });
@@ -297,6 +317,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(nodeInspector_.fields(), &node_editor::PropertyHost::commitRequested, this, &EditorWindow::commitFinishedEdit);
   connect(nodeInspector_.fields(), &node_editor::PropertyHost::removeRequested, this, &EditorWindow::removeProperty);
   connect(nodeInspector_.fields(), &node_editor::PropertyHost::reportRequested, this, [this](const QString &source, const QString &text) { reportBug({.source = source, .errorText = text}); });
+  connect(nodeInspector_.fields(), &node_editor::PropertyHost::codeEditorRequested, this, &EditorWindow::showCodeEditorDialog);
   connect(nodeInspector_.history(), &node_editor::GenerationReplay::pinRequested, this, &EditorWindow::pinGeneration);
   connect(nodeInspector_.history(), &node_editor::GenerationReplay::toggleReplayRequested, this, &EditorWindow::toggleReplayGeneration);
   connect(nodeInspector_.history(), &node_editor::GenerationReplay::clearReplayRequested, this, &EditorWindow::clearReplayGenerations);
@@ -567,7 +588,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   inlinePresenter_->commitProperty = [this](const QString &id, const QString &name, const QVariant &value) {
     return commitProperty(id, name, value);
   };
-  inlinePresenter_->commitCommand = [this](const QJsonObject &command) { return apply(command); };
+  inlinePresenter_->commitCommand = [this](const QJsonObject &command) { return apply(command); }; // json-boundary: document command dispatch
   connect(this, &EditorWindow::zoomChanged, inlinePresenter_, &InlinePropertyPresenter::reposition);
   // Constant String's Open editor stands in for the web's text editor modal.
   connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::inlineExpandRequested, this, [this](QtNodes::NodeId id, const QString &name) {
@@ -585,7 +606,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
       if (model_.resourceId(id) != resource) { continue; }
       context.nodeType = model_.nodeSnapshot(id)["type"].toString();
       context.nodeTitle = model_.nodeData(id, QtNodes::NodeRole::Caption).toString();
-      context.errorText = model_.runtimeState(id)["error"].toString();
+      context.errorText = model_.runtimeState(id).error;
     }
     reportBug(context);
   });
@@ -607,7 +628,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     }
     // handleScaleToFit in CommentNode.tsx: a changed comment grows or shrinks
     // its card to the text, and text and size share one undo step.
-    QJsonArray commands{QJsonObject{{"op", "setComment"}, {"id", id}, {"value", text}}};
+    QJsonArray commands{QJsonObject{{"op", "setComment"}, {"id", id}, {"value", text}}}; // json-boundary: document command batch
     for (const auto graphId : model_.allNodeIds()) {
       if (model_.resourceId(graphId) != id) { continue; }
       auto ui = model_.uiProperties(graphId);
@@ -615,7 +636,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
       const auto height = std::max<double>(commentMinimumHeight, std::ceil(canvas_->scene().commentContentHeight(text, size.width())));
       if (height != size.height()) {
         ui["height"] = height;
-        commands.append(QJsonObject{{"op", "setNodeField"}, {"id", id}, {"field", "ui_properties"}, {"value", ui}});
+        commands.append(QJsonObject{{"op", "setNodeField"}, {"id", id}, {"field", "ui_properties"}, {"value", ui}}); // json-boundary: document command batch
       }
       break;
     }
@@ -632,12 +653,12 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(this, &EditorWindow::zoomChanged, canvasMedia_, &CanvasMediaPresenter::schedule);
   connect(&session_, &node_editor::WorkflowSession::credentialsChanged, canvasMedia_, &CanvasMediaPresenter::clear);
   compatiblePicker_ = new CompatibleNodePicker(model_, canvas_->scene(), *canvas_, engine_, this);
-  compatiblePicker_->applyCommand = [this](const QJsonObject &command) { return apply(command); };
+  compatiblePicker_->applyCommand = [this](const QJsonObject &command) { return apply(command); }; // json-boundary: document command dispatch
   compatiblePicker_->recentTypes = [this] { return catalogRecent(); };
   connect(compatiblePicker_, &CompatibleNodePicker::nodeCreated, this, [this](const QString &id) {
     const auto documentEpoch = documentEpoch_, credentialsEpoch = credentialsEpoch_;
     QTimer::singleShot(0, this, [this, id, documentEpoch, credentialsEpoch] {
-      if (documentEpoch == documentEpoch_ && credentialsEpoch == credentialsEpoch_ && !document_.node(id).isEmpty()) selectNode(id);
+      if (documentEpoch == documentEpoch_ && credentialsEpoch == credentialsEpoch_ && document_.typedNode(id)) selectNode(id);
     });
   });
   // The AI rows: the chat opens with a draft that names the new Code node.
@@ -648,10 +669,10 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(canvasDrops_, &CanvasDropController::copyRequested, this, [this](const QString &node, const QString &property) {
     if (cardMediaLoader_) { cardMediaLoader_->copy(node, property); }
   });
-  canvasDrops_->createNode = [this](const QJsonObject &metadata, const QPointF &position, const QJsonObject &properties) {
+  canvasDrops_->createNode = [this](const QJsonObject &metadata, const QPointF &position, const QJsonObject &properties) { // json-boundary: drop controller node factory bridge
     return createNativeNode(metadata, position, document_.nodes(), properties);
   };
-  canvasDrops_->applyCommand = [this](const QJsonObject &command) { return apply(command); };
+  canvasDrops_->applyCommand = [this](const QJsonObject &command) { return apply(command); }; // json-boundary: document command dispatch
   connect(&session_, &node_editor::WorkflowSession::credentialsChanged, canvasDrops_, &CanvasDropController::configure);
   connect(this, &EditorWindow::documentEpochChanged, canvasDrops_, &CanvasDropController::cancelAll);
   connect(&session_, &node_editor::WorkflowSession::stateChanged, this, [this] {
@@ -673,13 +694,13 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(canvasDrops_, &CanvasDropController::nodeCreated, this, [this](const QString &id) {
     const auto documentEpoch = documentEpoch_, credentialsEpoch = credentialsEpoch_;
     QTimer::singleShot(0, this, [this, id, documentEpoch, credentialsEpoch] {
-      if (documentEpoch == documentEpoch_ && credentialsEpoch == credentialsEpoch_ && !document_.node(id).isEmpty()) selectNode(id);
+      if (documentEpoch == documentEpoch_ && credentialsEpoch == credentialsEpoch_ && document_.typedNode(id)) selectNode(id);
     });
   });
   model_.commit = [this](const auto &c) {
     if (canvas_->scene().interaction().bufferViewportCommand(c)) { return true; }
     if (!apply(c)) { return false; }
-    previewCardEdit(c["op"] == "batch" ? c["commands"].toArray() : QJsonArray{c});
+    previewCardEdit(c["op"] == "batch" ? c["commands"].toArray() : QJsonArray{c}); // json-boundary: document command batch
     return true;
   };
   connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::sliderDraftChanged, this, [this](QtNodes::NodeId id, const QString &name, double value) {
@@ -688,22 +709,22 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     sendLiveDraft(model_.resourceId(id), name, value);
     scheduleInstantRerun(model_.resourceId(id), {{"name", name}, {"value", value}}, true, true);
   });
-  connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::reconnectRequested, this, [this](const QString &id, const QJsonObject &connection) {
+  connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::reconnectRequested, this, [this](const QString &id, const QJsonObject &connection) { // json-boundary: document reconnect command
     apply({{"op", "reconnectEdge"}, {"id", id}, {"connection", connection}});
   });
   connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::reconnectDiscarded, this, [this](const QString &id) {
     apply({{"op", "removeEdge"}, {"id", id}});
   });
-  model_.validateConnection = [this](const QJsonObject &edge) {
+  model_.validateConnection = [this](const QJsonObject &edge) { // json-boundary: document connection validation bridge
     if (readOnly()) {
       return false;
     }
     node_editor::WorkflowDocument candidate;
-    auto loaded = candidate.load(document_.snapshot());
+    auto loaded = candidate.loadTyped(document_.typedSnapshot());
     if (!loaded) {
       return false;
     }
-    candidate.setNodeMetadata(metadata_);
+    candidate.setTypedNodeMetadata(metadataByType_);
     const auto reconnect = canvas_->scene().reconnectingEdgeId();
     if (!reconnect.isEmpty()) {
       return candidate.applyCommand({{"op", "reconnectEdge"}, {"id", reconnect}, {"connection", edge}}).ok;
@@ -1026,7 +1047,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     connect(document_.undoStack(), &QUndoStack::canRedoChanged, this, &EditorWindow::schedulePanelChanged);
     session_.setSnapshotProvider([this] { return document_.snapshot(); });
     // A merged server change is one undoable edit, so Undo returns to the local draft.
-    session_.setGraphApplier([this](const QJsonObject &graph) {
+    session_.setGraphApplier([this](const QJsonObject &graph) { // json-boundary: document replaceGraph command
         return document_.applyCommand({{"op", "replaceGraph"}, {"graph", graph}}, tr("Merge server changes")).ok;
     });
     connect(&document_, &node_editor::WorkflowDocument::changed, this, [this] {
@@ -1034,9 +1055,9 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
         // A cloud workflow's draft is its graph and its name, so a rename
         // reaches the server with the next save (WorkflowCloudSaver).
         if (cloud_ && !cloudLoading_) {
-            const QJsonObject draft{{"graph", document_.graph()},
-                                    {"name", document_.snapshot().value("name").toString()}};
-            cloud_->edit(QString::fromUtf8(QJsonDocument(draft).toJson(QJsonDocument::Compact)));
+            const QJsonObject draft{{"graph", document_.graph()}, // json-boundary: cloud draft JSON wire encode
+                                    {"name", document_.workflowName()}};
+            cloud_->edit(QString::fromUtf8(QJsonDocument(draft).toJson(QJsonDocument::Compact))); // json-boundary: cloud draft JSON wire encode
         }
         // GenerationHistory copies the document on the next inspector sync.
         historyWorkflowStale_ = true;
@@ -1058,11 +1079,11 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&session_, &node_editor::WorkflowSession::catalogChanged, this,
           [this] {
             auto c = session_.catalog();
-            metadata_ = c["nodes"].toArray();
-            if (metadata_.isEmpty()) {
-              metadata_ = c["data"].toArray();
+            auto raw = c["nodes"].toArray();
+            if (raw.isEmpty()) {
+              raw = c["data"].toArray();
             }
-            setCatalog(metadata_);
+            setCatalog(raw);
           });
   connect(&session_, &node_editor::WorkflowSession::workflowChanged, this,
           [this] {
@@ -1127,7 +1148,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
             trackLiveRun(id);
           });
   connect(&session_, &node_editor::WorkflowSession::runEvent, this,
-          [this](const QString &id, const QJsonObject &event) {
+          [this](const QString &id, const QJsonObject &event) { // json-boundary: runEvent wire signal
             ensureProjected();
             const auto detail = event["error_detail"].toObject();
             if (detail["missing_runtime"].isObject()) {
@@ -1189,9 +1210,11 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
             conflictPresented_ = session_.conflictPending();
             schedulePanelChanged();
           });
-  auto result = document_.load(
-      QJsonObject{{"graph", QJsonObject{{"nodes", QJsonArray{}},
-                                        {"edges", QJsonArray{}}}}});
+  node_editor::schema::WorkflowResponse emptyWorkflow;
+  emptyWorkflow.omittedFields_.set();
+  emptyWorkflow.graph = node_editor::schema::Nullable<node_editor::schema::Box<node_editor::schema::Graph>>{
+      node_editor::schema::Box<node_editor::schema::Graph>{}};
+  auto result = document_.loadTyped(emptyWorkflow);
   if (!result) {
     message_ = result.error;
   }
@@ -1233,6 +1256,7 @@ EditorWindow::~EditorWindow() {
     }
     return;
   }
+  if (codeEditorDialog_) { codeEditorDialog_->reject(); }
   // native-rules #2: naked delete of a member that also has a Qt parent, order managed by hand
   delete canvasDropDialog_.data();
   // native-rules #2: naked delete of a member that also has a Qt parent, order managed by hand
@@ -1523,7 +1547,7 @@ void EditorWindow::saveLocalCopyAs() {
   QWidget *owner = serverSyncDialog_ ? static_cast<QWidget *>(serverSyncDialog_.data()) : this;
   const auto path = QFileDialog::getSaveFileName(owner, tr("Save As"), defaultSavePath(), tr("Workflow (*.json)"));
   if (path.isEmpty()) { return; }
-  const auto bytes = QJsonDocument(snapshot).toJson();
+  const auto bytes = QJsonDocument(snapshot).toJson(); // json-boundary: local file save codec
   QSaveFile file(path);
   if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
     QMessageBox::warning(owner, tr("Save As"), file.errorString());
@@ -1535,37 +1559,39 @@ void EditorWindow::saveLocalCopyAs() {
   schedulePanelChanged();
 }
 void EditorWindow::syncSourcePreviews() {
-  QHash<QString, QJsonObject> byId;
-  for (const auto &value : document_.nodes()) { const auto node = value.toObject(); byId.insert(node["id"].toString(), node); }
-  QJsonArray values;
+  QHash<QString, node_editor::schema::GraphNode> byId;
+  for (const auto &box : document_.typedNodes()) { byId.insert(box.get().id, box.get()); }
+  QVector<SourcePreviewEntry> values;
   QHash<QString, node_editor::PreviewSourceAssets::Wire> wires;
-  for (const auto &value : document_.edges()) {
-    const auto edge = value.toObject();
-    const auto target = byId.value(edge["target"].toString());
-    const auto source = byId.value(edge["source"].toString());
-    const auto sourceType = source["type"].toString();
-    if (target["type"] != "nodetool.workflows.base_node.Preview" || edge["targetHandle"] != "value") { continue; }
-    const auto data = source["data"].toObject();
-    if ((sourceType.startsWith("nodetool.input.") || sourceType.startsWith("nodetool.constant."))
+  for (const auto &edgeBox : document_.typedEdges()) {
+    const auto &edge = edgeBox.get();
+    const auto targetIt = byId.constFind(edge.target);
+    const auto sourceIt = byId.constFind(edge.source);
+    if (targetIt == byId.cend() || sourceIt == byId.cend()) { continue; }
+    const auto &target = *targetIt;
+    const auto &source = *sourceIt;
+    const auto &sourceType = source.type;
+    if (target.type != QLatin1String("nodetool.workflows.base_node.Preview") || edge.targetHandle != QLatin1String("value")) { continue; }
+    const auto data = source.data.has_value() ? source.data->toObject() : QJsonObject{}; // json-boundary: dynamic constant/input node value
+    if ((sourceType.startsWith(QLatin1String("nodetool.input.")) || sourceType.startsWith(QLatin1String("nodetool.constant.")))
         && data.contains("value") && !data["value"].isNull()) {
-      values.append(QJsonObject{{"node", target["id"]}, {"value", data["value"]}});
+      values.append(SourcePreviewEntry{target.id, data["value"]});
     } else {
-      wires.insert(target["id"].toString(), {source["id"].toString(), edge["sourceHandle"].toString()});
+      wires.insert(target.id, {source.id, edge.sourceHandle});
     }
   }
   previewAssets_.request(session_.serverBound() ? session_.workflow()["id"].toString() : QString{}, wires);
   const auto saved = previewAssets_.values();
-  for (auto it = saved.cbegin(); it != saved.cend(); ++it) { values.append(QJsonObject{{"node", it.key()}, {"value", it.value()}}); }
+  for (auto it = saved.cbegin(); it != saved.cend(); ++it) { values.append(SourcePreviewEntry{it.key(), it.value()}); }
   if (values == sourcePreviewValues_) { return; }
   sourcePreviewValues_ = values;
   const QString job = "graph-values";
   sourcePreviews_.reset();
   if (values.isEmpty()) { return; }
   sourcePreviews_.beginRun(job);
-  for (const auto &value : values) {
-    const auto item = value.toObject();
-    sourcePreviews_.ingest(job, {{"type", "output_update"}, {"job_id", job}, {"node_id", item["node"]},
-                                 {"output_name", "output"}, {"value", item["value"]}, {"done", true}});
+  for (const auto &item : values) {
+    sourcePreviews_.ingest(job, {{"type", "output_update"}, {"job_id", job}, {"node_id", item.node},
+                                 {"output_name", "output"}, {"value", item.value}, {"done", true}});
   }
 }
 namespace {
@@ -1697,7 +1723,7 @@ void EditorWindow::syncRuntimePreviews() {
   }
   for (const auto &id : runtimePreviewSources_.keys()) {
     const auto state = runtime_.nodeState(id);
-    const bool held = !reported.contains(id) && (state.contains("result") || state.contains("outputs") || state.contains("text"));
+    const bool held = !reported.contains(id) && (state.result.has_value() || state.outputs.has_value() || !state.text.isEmpty());
     if (!imageNodes.contains(id) && !held) {
       mediaResolver_.cancel("node-image:" + id);
       model_.setRuntimePreview(id, {});
@@ -1756,12 +1782,12 @@ void EditorWindow::openWorkflow(const QString &id) {
   auto owner = tabOwner_ ? tabOwner_ : this;
   for (int i = 0; i < owner->tabs_.size(); ++i) {
     auto tab = owner->tabs_[i];
-    if (tab->requestedWorkflow_ == id || (tab->session_.serverBound() && tab->document_.snapshot()["id"].toString() == id)) {
+    if (tab->requestedWorkflow_ == id || (tab->session_.serverBound() && tab->document_.workflowId() == id)) {
       owner->activateSurface(i); return;
     }
   }
   auto tab = owner->activeEditor_;
-  if (!tab->file_.isEmpty() || !tab->document_.nodes().isEmpty() || !tab->document_.undoStack()->isClean() || tab->session_.serverBound() || !tab->requestedWorkflow_.isEmpty()) {
+  if (!tab->file_.isEmpty() || tab->document_.nodeCount() > 0 || !tab->document_.undoStack()->isClean() || tab->session_.serverBound() || !tab->requestedWorkflow_.isEmpty()) {
     owner->newTab(); tab = owner->activeEditor_;
   }
   tab->requestedWorkflow_ = id;
@@ -1780,7 +1806,7 @@ void EditorWindow::deleteWorkflow(const QString &id, const QString &name) {
 std::optional<QString> EditorWindow::editOpenWorkflow(const QString &id, const QVariantMap &patch) {
   auto *owner = tabOwner_ ? tabOwner_ : this;
   for (auto *tab : owner->tabs_) {
-    if (tab->childParent_ || !tab->session_.serverBound() || tab->document_.snapshot()["id"].toString() != id) { continue; }
+    if (tab->childParent_ || !tab->session_.serverBound() || tab->document_.workflowId() != id) { continue; }
     if (tab->readOnly() || tab->session_.saving() || tab->session_.conflictPending()) {
       return tr("Save or resolve the open copy of this workflow first.");
     }
@@ -1803,7 +1829,7 @@ void EditorWindow::deleteWorkflows(const QStringList &ids) {
 }
 QPair<bool, bool> EditorWindow::queueActivity(const QVariantList &queue) const {
   QPair<bool, bool> activity{false, false};
-  const auto workflow = document_.snapshot()["id"].toString();
+  const auto &workflow = document_.workflowId();
   for (const auto &item : queue) {
     const auto job = item.toMap();
     if (job["terminal"].toBool()) { continue; }
@@ -1952,21 +1978,24 @@ bool EditorWindow::chatVisible() const {
 }
 QString EditorWindow::graphSummary() const {
   if (!tabOwner_) { return activeEditor_->graphSummary(); }
-  return tr("%1 nodes  ·  %2 edges").arg(document_.nodes().size()).arg(document_.edges().size());
+  return tr("%1 nodes  ·  %2 edges").arg(document_.nodeCount()).arg(document_.typedEdges().size());
 }
 QVariantMap EditorWindow::selectionInfo() const {
   if (!tabOwner_) { return activeEditor_->selectionInfo(); }
-  const auto node = document_.node(selected_);
-  if (node.isEmpty()) { return {}; }
-  QJsonObject metadata;
+  const auto node = document_.typedNode(selected_);
+  if (!node) { return {}; }
+  node_editor::schema::NodeMetadata metadata;
   QtNodes::NodeId graphId = QtNodes::InvalidNodeId;
   for (auto id : model_.allNodeIds()) {
-    if (model_.resourceId(id) == selected_) { graphId = id; metadata = model_.metadata(id); }
+    if (model_.resourceId(id) == selected_) {
+      graphId = id;
+      if (const auto *m = model_.typedMetadata(id)) { metadata = *m; }
+    }
   }
   if (graphId == QtNodes::InvalidNodeId) { return {}; }
   const auto ports = [&](QtNodes::PortType type) {
     QVariantList rows;
-    const auto list = model_.ports(graphId, type);
+    const auto &list = model_.typedPorts(graphId, type);
     for (int i = 0; i < list.size(); ++i) {
       const auto id = model_.portData<QString>(graphId, type, QtNodes::PortIndex(i), QtNodes::PortRole::DataType);
       rows.append(QVariantMap{{"name", model_.portData<QString>(graphId, type, QtNodes::PortIndex(i), QtNodes::PortRole::Caption)},
@@ -1975,11 +2004,14 @@ QVariantMap EditorWindow::selectionInfo() const {
     return rows;
   };
   const auto &layout = model_.layout(graphId);
-  const auto type = node["type"].toString();
+  const auto &type = node->type;
   const char *kind = model_.isGroup(graphId) ? "group" : model_.isComment(graphId) ? "comment" : model_.isReroute(graphId) ? "reroute" : "node";
-  return {{"kind", kind}, {"childGraph", node_editor::isChildNode(node)}, {"title", model_.isComment(graphId) ? QString("Comment") : model_.isGroup(graphId) ? node["data"].toObject()["headline"].toString("Group") : layout.title}, {"icon", layout.icon},
-          {"namespace", metadata["namespace"].toString(type.section('.', 0, -2))},
-          {"description", metadata["description"].toString()},
+  const auto headline = node->data.has_value() ? node->data->toObject()["headline"].toString(QStringLiteral("Group")) : QStringLiteral("Group");
+  return {{"kind", kind}, {"childGraph", node_editor::isChildNode(*node)},
+          {"title", model_.isComment(graphId) ? QStringLiteral("Comment") : model_.isGroup(graphId) ? headline : layout.title},
+          {"icon", layout.icon},
+          {"namespace", metadata.namespace_.isEmpty() ? type.section('.', 0, -2) : metadata.namespace_},
+          {"description", metadata.description},
           {"inputs", ports(QtNodes::PortType::In)}, {"outputs", ports(QtNodes::PortType::Out)}};
 }
 int EditorWindow::zoomPercent() const {
@@ -1991,7 +2023,7 @@ void EditorWindow::showToolTip(const QString &text) {
 void EditorWindow::syncInspector() {
   if (historyWorkflowStale_) {
     historyWorkflowStale_ = false;
-    generationHistory()->setWorkflow(document_.snapshot());
+    generationHistory()->setWorkflow(document_.typedSnapshot());
   }
   generationHistory()->selectNode(selected_);
   dynamicPorts_.setSelectedNode(selected_);
@@ -2015,31 +2047,32 @@ void EditorWindow::syncInspector() {
 // useDragHandlers.ts and useAddToGroup.ts: a card dropped on a group joins it
 // and the group grows to hold it, and Alt or a shake takes cards out of theirs.
 // Positions are the absolute ones the drag ends with.
-QJsonArray EditorWindow::dragGroupCommands(const QJsonObject &positions, QtNodes::NodeId groupId, bool detach) {
-  QJsonArray commands;
+QJsonArray EditorWindow::dragGroupCommands(const QJsonObject &positions, QtNodes::NodeId groupId, bool detach) { // json-boundary: CanvasViewportHost command batch
+  QJsonArray commands; // json-boundary: document command batch
   if (readOnly()) { return commands; }
   QStringList dragged;
   for (const auto &id : selectedIds()) {
-    const auto parent = document_.node(id)["parent_id"].toString();
+    const auto node = document_.typedNode(id);
+    const auto parent = node ? node->parent_idOr() : QString{};
     if (positions.contains(id) && !(positions.contains(parent) && !parent.isEmpty())) { dragged.append(id); }
   }
-  const auto isGroupType = [](const QJsonObject &node) { return node["type"].toString().endsWith(".Group"); };
+  const auto isGroupType = [](const node_editor::schema::GraphNode &node) { return node.type.endsWith(QLatin1String(".Group")); };
   QStringList detached;
   if (detach) {
     for (const auto &id : dragged) {
-      const auto node = document_.node(id);
-      if (!node["parent_id"].toString().isEmpty() && !isGroupType(node)) { detached.append(id); }
+      const auto node = document_.typedNode(id);
+      if (node && !node->parent_idOr().isEmpty() && !isGroupType(*node)) { detached.append(id); }
     }
-    if (!detached.isEmpty()) { commands.append(QJsonObject{{"op", "detachNodes"}, {"ids", QJsonArray::fromStringList(detached)}}); }
+    if (!detached.isEmpty()) { commands.append(QJsonObject{{"op", "detachNodes"}, {"ids", QJsonArray::fromStringList(detached)}}); } // json-boundary: document command batch
   }
   for (const auto &command : expandParentCommands(positions, dragged, detached)) { commands.append(command); }
   if (groupId == QtNodes::InvalidNodeId || !model_.nodeExists(groupId)) { return commands; }
   const auto group = model_.resourceId(groupId);
   QStringList joining;
   for (const auto &id : dragged) {
-    const auto node = document_.node(id);
-    if (id == group || isGroupType(node)) { continue; }
-    if (!node["parent_id"].toString().isEmpty() && !detached.contains(id)) { continue; }
+    const auto node = document_.typedNode(id);
+    if (!node || id == group || isGroupType(*node)) { continue; }
+    if (!node->parent_idOr().isEmpty() && !detached.contains(id)) { continue; }
     joining.append(id);
   }
   if (joining.isEmpty()) { return commands; }
@@ -2052,14 +2085,15 @@ QJsonArray EditorWindow::dragGroupCommands(const QJsonObject &positions, QtNodes
   for (const auto id : model_.allNodeIds()) {
     const auto resource = model_.resourceId(id);
     const bool joins = joining.contains(resource);
-    if (!joins && model_.nodeSnapshot(id)["parent_id"].toString() != group) { continue; }
+    const auto *typed = model_.typedNode(id);
+    if (!joins && (!typed || typed->parent_idOr() != group)) { continue; }
     const auto moved = positions.value(resource).toObject();
     const auto at = moved.isEmpty() ? model_.nodeData(id, QtNodes::NodeRole::Position).toPointF() : QPointF(moved["x"].toDouble(), moved["y"].toDouble());
     const auto relative = at - origin;
     right = std::max(right, relative.x() + model_.layout(id).size.width());
     bottom = std::max(bottom, relative.y() + model_.layout(id).size.height());
   }
-  for (const auto &id : joining) { commands.append(QJsonObject{{"op", "setNodeField"}, {"id", id}, {"field", "parent_id"}, {"value", group}}); }
+  for (const auto &id : joining) { commands.append(QJsonObject{{"op", "setNodeField"}, {"id", id}, {"field", "parent_id"}, {"value", group}}); } // json-boundary: document command batch
   // addToGroup pads the grown frame by 25 px on the right and 50 px below.
   const auto size = model_.layout(groupId).size;
   const auto width = std::max<double>(size.width(), right + 25);
@@ -2068,7 +2102,7 @@ QJsonArray EditorWindow::dragGroupCommands(const QJsonObject &positions, QtNodes
     auto ui = model_.uiProperties(groupId);
     ui["width"] = width;
     ui["height"] = height;
-    commands.append(QJsonObject{{"op", "setNodeField"}, {"id", group}, {"field", "ui_properties"}, {"value", ui}});
+    commands.append(QJsonObject{{"op", "setNodeField"}, {"id", group}, {"field", "ui_properties"}, {"value", ui}}); // json-boundary: document command batch
   }
   return commands;
 }
@@ -2077,8 +2111,8 @@ QJsonArray EditorWindow::dragGroupCommands(const QJsonObject &positions, QtNodes
 // a card dragged past its group's frame stays in the group, and the frame
 // grows to hold it. Past the left or top edge the frame moves out too, and
 // the other cards keep their place on the canvas.
-QJsonArray EditorWindow::expandParentCommands(const QJsonObject &positions, const QStringList &dragged, const QStringList &detached) {
-  QJsonArray commands;
+QJsonArray EditorWindow::expandParentCommands(const QJsonObject &positions, const QStringList &dragged, const QStringList &detached) { // json-boundary: document command batch
+  QJsonArray commands; // json-boundary: document command batch
   QHash<QString, QtNodes::NodeId> nodeIds;
   for (const auto id : model_.allNodeIds()) { nodeIds.insert(model_.resourceId(id), id); }
   const auto absoluteOf = [&](const QString &id) {
@@ -2089,7 +2123,8 @@ QJsonArray EditorWindow::expandParentCommands(const QJsonObject &positions, cons
   QHash<QString, QRectF> grown;
   QStringList order;
   for (const auto &id : dragged) {
-    const auto parent = document_.node(id)["parent_id"].toString();
+    const auto node = document_.typedNode(id);
+    const auto parent = node ? node->parent_idOr() : QString{};
     if (parent.isEmpty() || detached.contains(id) || !nodeIds.contains(parent) || !model_.isGroup(nodeIds.value(parent))) { continue; }
     if (!grown.contains(parent)) {
       grown.insert(parent, QRectF(absoluteOf(parent), model_.layout(nodeIds.value(parent)).size));
@@ -2108,16 +2143,17 @@ QJsonArray EditorWindow::expandParentCommands(const QJsonObject &positions, cons
     auto ui = model_.uiProperties(groupId);
     ui["width"] = bounds.width();
     ui["height"] = bounds.height();
-    commands.append(QJsonObject{{"op", "setNodeField"}, {"id", parent}, {"field", "ui_properties"}, {"value", ui}});
+    commands.append(QJsonObject{{"op", "setNodeField"}, {"id", parent}, {"field", "ui_properties"}, {"value", ui}}); // json-boundary: document command batch
     if (bounds.topLeft() == frame.topLeft()) { continue; }
-    QJsonObject moved{{parent, QJsonObject{{"x", bounds.left()}, {"y", bounds.top()}}}};
+    QJsonObject moved{{parent, QJsonObject{{"x", bounds.left()}, {"y", bounds.top()}}}}; // json-boundary: document moveNodes command payload
     for (const auto id : model_.allNodeIds()) {
-      if (model_.nodeSnapshot(id)["parent_id"].toString() != parent) { continue; }
+      const auto *typed = model_.typedNode(id);
+      if (!typed || typed->parent_idOr() != parent) { continue; }
       const auto resource = model_.resourceId(id);
       const auto at = absoluteOf(resource);
-      moved[resource] = QJsonObject{{"x", at.x()}, {"y", at.y()}};
+      moved[resource] = QJsonObject{{"x", at.x()}, {"y", at.y()}}; // json-boundary: document moveNodes command payload
     }
-    commands.append(QJsonObject{{"op", "moveNodes"}, {"positions", moved}, {"space", "absolute"}});
+    commands.append(QJsonObject{{"op", "moveNodes"}, {"positions", moved}, {"space", "absolute"}}); // json-boundary: document command batch
   }
   return commands;
 }
@@ -2288,7 +2324,7 @@ void EditorWindow::showDynamicPortDialog(const QString &id, bool output, const Q
     dialog->setObjectName("dynamic-port-dialog");
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     auto *controller = new node_editor::DynamicPortsController(&document_, dialog);
-    controller->setNodeMetadata(metadata_);
+    controller->setTypedNodeMetadata(metadataByType_);
     controller->setSelectedNode(id);
     if (controller->readOnly() || (output ? !controller->supportsOutputs() : !controller->supportsInputs())) {
         dialog->deleteLater();
@@ -2355,7 +2391,7 @@ void EditorWindow::showDynamicTypeMenu(const QString &id, const QString &name, c
     if (readOnly() || !selectNode(id)) { return; }
     // The controller lives as long as the menu, which keeps this pointer in its request.
     const std::shared_ptr<node_editor::DynamicPortsController> controller(new node_editor::DynamicPortsController(&document_, nullptr));
-    controller->setNodeMetadata(metadata_);
+    controller->setTypedNodeMetadata(metadataByType_);
     controller->setSelectedNode(id);
     QString current;
     bool retypable = false;
@@ -2465,13 +2501,12 @@ void EditorWindow::showMoreMenu() {
 // descendants, without comments and groups themselves. The bool is true when the card is disabled.
 QList<bool> EditorWindow::selectedRunnableStates() const {
   auto pending = selectedIds();
-  QHash<QString, QJsonObject> nodes;
+  QHash<QString, node_editor::schema::GraphNode> nodes;
   QHash<QString, QStringList> children;
-  for (const auto &value : document_.nodes()) {
-    const auto node = value.toObject();
-    const auto id = node["id"].toString();
-    nodes.insert(id, node);
-    children[node["parent_id"].toString()].append(id);
+  for (const auto &box : document_.typedNodes()) {
+    const auto &node = box.get();
+    nodes.insert(node.id, node);
+    children[node.parent_idOr()].append(node.id);
   }
   QSet<QString> visited;
   QList<bool> states;
@@ -2479,12 +2514,15 @@ QList<bool> EditorWindow::selectedRunnableStates() const {
     const auto id = pending[i];
     if (visited.contains(id)) { continue; }
     visited.insert(id);
-    const auto node = nodes.value(id);
-    const auto type = node["type"].toString();
-    if (type == "nodetool.workflows.base_node.Group" || type == "nodetool.workflows.Group") {
+    const auto it = nodes.constFind(id);
+    if (it == nodes.cend()) { continue; }
+    const auto &node = *it;
+    if (node.type == QLatin1String("nodetool.workflows.base_node.Group") || node.type == QLatin1String("nodetool.workflows.Group")) {
       pending += children.value(id);
-    } else if (!node.isEmpty() && type != "nodetool.workflows.base_node.Comment" && type != "nodetool.workflows.Comment") {
-      states.append(node["ui_properties"].toObject()["bypassed"].toBool());
+    } else if (node.type != QLatin1String("nodetool.workflows.base_node.Comment") && node.type != QLatin1String("nodetool.workflows.Comment")) {
+      const bool bypassed = node.ui_properties.has_value() && node.ui_properties->value.has_value()
+                            && node.ui_properties->value->get().bypassedOr(false);
+      states.append(bypassed);
     }
   }
   return states;
@@ -2520,15 +2558,12 @@ QString EditorWindow::readOnlyReason() const {
   if (document_.isReadOnly()) {
     return document_.readOnlyReason();
   }
-  for (const auto &value : document_.nodes()) {
-    const auto type = value.toObject()["type"].toString();
-    if (type == "group" || type == "comment") {
-      return tr("Read-only: this legacy node format requires conversion in the web editor.");
-    }
+  if (document_.hasLegacyNodes()) {
+    return tr("Read-only: this legacy node format requires conversion in the web editor.");
   }
   return {};
 }
-bool EditorWindow::apply(const QJsonObject &c) {
+bool EditorWindow::apply(const QJsonObject &c) { // json-boundary: document command dispatch
   if (readOnly()) {
     message_ = readOnlyReason();
     schedulePanelChanged();
@@ -2545,33 +2580,51 @@ bool EditorWindow::apply(const QJsonObject &c) {
     }
   return r.ok;
 }
-void EditorWindow::setCatalog(const QJsonArray &source) {
+void EditorWindow::setTypedCatalog(const QVector<node_editor::schema::NodeMetadata> &source) {
   if (codeSnippets_.isEmpty()) { codeSnippets_ = loadCodeSnippets(); }
   // A Comfy workflow's tab adds its target's ComfyUI node classes to the catalog.
   baseCatalog_ = source;
-  const auto metadata = withCodeSnippets(node_editor::mergeComfyCatalog(source, comfyRecords_), codeSnippets_);
-  if (!tabOwner_) { metadata_ = metadata; for (auto tab : tabs_) tab->setCatalog(metadata); emit catalogChanged(); return; }
+  const auto metadata = withCodeSnippets(node_editor::mergeComfyCatalogTyped(source, comfyRecords_), codeSnippets_);
+  const auto indexed = indexCatalogMetadata(metadata);
+  if (!tabOwner_) {
+    metadata_ = metadata;
+    metadataByType_ = indexed;
+    for (auto tab : tabs_) { tab->setTypedCatalog(metadata); }
+    emit catalogChanged();
+    return;
+  }
   metadata_ = metadata;
+  metadataByType_ = indexed;
   // Panels can bind to the tab or to the window that owns the tabs.
   emit catalogChanged();
   emit tabOwner_->catalogChanged();
-  compatiblePicker_->setCatalog(node_editor::comfyMenuMetadata(metadata, comfyWorkflow_));
-  canvasDrops_->setCatalog(metadata);
-  session_.setNodeMetadata(metadata);
-  document_.setNodeMetadata(metadata_);
-  modelPicker_.fillWorkflowDefaults(&document_, metadata_);
-  dynamicPorts_.setNodeMetadata(metadata_);
+  const auto menuMeta = node_editor::comfyMenuMetadataTyped(metadata, comfyWorkflow_);
+  compatiblePicker_->setTypedCatalog(std::vector<node_editor::schema::NodeMetadata>(menuMeta.cbegin(), menuMeta.cend()));
+  canvasDrops_->setTypedCatalog(metadataByType_);
+  session_.setTypedNodeMetadata(metadata_);
+  document_.setTypedNodeMetadata(metadataByType_);
+  modelPicker_.fillWorkflowDefaultsTyped(&document_, metadataByType_);
+  dynamicPorts_.setTypedNodeMetadata(metadataByType_);
   refresh();
   // New descriptors must reach the fields before a commit queued for the old ones runs.
   flushPanelChanged();
   // New descriptors change card sizes, so fit mode fits again.
   scheduleViewportSettle(true);
 }
+void EditorWindow::setCatalog(const QJsonArray &source) { // json-boundary: legacy JSON overload
+  QVector<node_editor::schema::NodeMetadata> typed;
+  typed.reserve(source.size());
+  for (const auto &entry : source) {
+    typed.append(node_editor::schema::NodeMetadata::fromJson(entry.toObject()));
+  }
+  setTypedCatalog(typed);
+}
 void EditorWindow::invalidateGesture() {
   if (canvas_) { canvas_->scene().interaction().invalidateViewportGesture(); }
 }
 void EditorWindow::refresh() {
-    setup_.offerWorkflow(document_.snapshot(), metadata_);
+  const auto &snap = document_.typedSnapshot();
+  setup_.offerWorkflowTyped(snap.id, document_.typedGraph().nodes, metadata_);
   refreshPending_ = false;
   if (setupGuide_) setupGuide_->setVisible(guideVisible());
   if (canvasDrops_) canvasDrops_->setWorkflowId(session_.serverBound() ? session_.workflow()["id"].toString() : QString{});
@@ -2579,30 +2632,31 @@ void EditorWindow::refresh() {
   auto selected = selectedIds();
   const QSignalBlocker selectionBlocker(&canvas_->scene().sceneObject());
   auto presentationMetadata = metadata_;
-  for (qsizetype i = 0; i < presentationMetadata.size(); ++i) {
-    auto entry = presentationMetadata[i].toObject(); QStringList missing;
-    for (auto value : entry["required_runtimes"].toArray()) {
+  const auto &statuses = setup_.typedStatuses();
+  for (auto &entry : presentationMetadata) {
+    QStringList missing;
+    // json-boundary: required_runtimes is not yet a typed field on NodeMetadataSchema
+    for (const auto &value : entry.extras.value(QStringLiteral("required_runtimes")).toArray()) {
       const auto runtime = value.toString();
-      if (setup_.statuses().contains(runtime) && !setup_.statuses()[runtime].toBool()) missing.append(runtime);
+      if (statuses.contains(runtime) && !statuses.value(runtime)) { missing.append(runtime); }
     }
-    entry["native_dependency_warning"] = missing.isEmpty() ? QString{} : tr("Requires %1").arg(missing.join(", "));
-    presentationMetadata[i] = entry;
+    entry.extras.insert(QStringLiteral("native_dependency_warning"),
+                        missing.isEmpty() ? QString{} : tr("Requires %1").arg(missing.join(", ")));
   }
   QSet<QString> liveAudioNodes;
-  for (const auto &value : document_.nodes()) {
-    const auto node = value.toObject();
-    if (node["type"] == "nodetool.audio.realtime.AudioOutput") { liveAudioNodes.insert(node["id"].toString()); }
+  for (const auto &box : document_.typedNodes()) {
+    const auto &node = box.get();
+    if (node.type == QLatin1String("nodetool.audio.realtime.AudioOutput")) { liveAudioNodes.insert(node.id); }
   }
   runOutput_.setLiveNodes(liveAudioNodes);
-  model_.project(document_.snapshot(), presentationMetadata, readOnly());
+  model_.projectTyped(snap, presentationMetadata, readOnly());
   for (auto id : model_.allNodeIds()) {
     if (selected.contains(model_.resourceId(id))) {
       canvas_->selection().setNode(id, true);
     }
   }
-  if (document_.node(selected_).isEmpty()) { selected_.clear(); }
-  setWindowTitle(
-      document_.snapshot()["name"].toString(tr("NodeTool Workflow")) + "[*]");
+  if (!document_.typedNode(selected_)) { selected_.clear(); }
+  setWindowTitle((snap.name.isEmpty() ? tr("NodeTool Workflow") : snap.name) + "[*]");
   setWindowModified(!document_.undoStack()->isClean());
   syncRuntimePreviews();
   syncLineage();
@@ -2615,12 +2669,12 @@ void EditorWindow::scheduleLineage() {
   QTimer::singleShot(0, this, [this] { lineagePending_ = false; syncLineage(); });
 }
 void EditorWindow::syncLineage() {
-  const auto error = lineage_->update(document_.graph(), model_, *canvas_);
+  const auto error = lineage_->update(document_.typedGraph(), model_, *canvas_);
   if (!error.isEmpty() && !document_.isReadOnly()) { message_ = error; }
 }
 QVariantList EditorWindow::catalog() const {
   if (!tabOwner_) { return activeEditor_->catalog(); }
-  return node_editor::NodeCatalog::entriesFromMetadata(node_editor::comfyMenuMetadata(metadata_, comfyWorkflow_));
+  return node_editor::NodeCatalog::entriesFromMetadata(node_editor::comfyMenuMetadataTyped(metadata_, comfyWorkflow_));
 }
 bool EditorWindow::miniMapVisible() const {
     if (!tabOwner_) { return activeEditor_->miniMapVisible(); }
@@ -2650,11 +2704,11 @@ QString EditorWindow::connectionDetail() const {
 }
 int EditorWindow::nodeCount() const {
     if (!tabOwner_) { return activeEditor_->nodeCount(); }
-    return document_.nodes().size();
+    return static_cast<int>(document_.nodeCount());
 }
 int EditorWindow::edgeCount() const {
     if (!tabOwner_) { return activeEditor_->edgeCount(); }
-    return document_.edges().size();
+    return static_cast<int>(document_.typedEdges().size());
 }
 int EditorWindow::queuedCount() const {
     if (!tabOwner_) { return activeEditor_->queuedCount(); }
@@ -2705,64 +2759,73 @@ bool EditorWindow::toggleReplayGeneration(const QString &id) {
     ids.append(id);
   }
   auto ui = document_.node(selected_)["ui_properties"].toObject();
-  if (ids.isEmpty()) { ui.remove("selected_generations"); } else { ui["selected_generations"] = QJsonArray::fromStringList(ids); }
+  if (ids.isEmpty()) { ui.remove("selected_generations"); } else { ui["selected_generations"] = QJsonArray::fromStringList(ids); } // json-boundary: document setNodeField command payload
   return apply({{"op", "setNodeField"}, {"id", selected_}, {"field", "ui_properties"}, {"value", ui}});
 }
 QVariantList EditorWindow::properties() const {
   if (!tabOwner_) { return activeEditor_->properties(); }
-  const auto node = document_.node(selected_);
-  if (node["type"].toString().endsWith(".Group") || node["type"].toString().endsWith(".Comment")) return {};
-  QJsonObject metadata;
-  for (const auto &v : metadata_) {
-    if (v.toObject()["node_type"] == node["type"]) { metadata = v.toObject(); break; }
+  const auto node = document_.typedNode(selected_);
+  if (!node || node->type.endsWith(QLatin1String(".Group")) || node->type.endsWith(QLatin1String(".Comment"))) return {};
+  const auto metaIt = metadataByType_.constFind(node->type);
+  auto rows = node_editor::propertyFields(
+      *node, metaIt != metadataByType_.cend() ? *metaIt : node_editor::schema::NodeMetadata{}, document_.typedGraph().edges);
+  const auto snap = document_.typedSnapshot();
+  const auto project = snap.project_id().has_value() ? *snap.project_id() : browser_.projectId();
+  for (auto& value : rows) {
+      auto row = value.toMap();
+      row.insert("projectId", project.isEmpty() ? QStringLiteral("default") : project);
+      value = row;
   }
-  auto rows = node_editor::propertyFields(node, metadata, document_.edges());
-    const auto project = document_.snapshot().value("project_id").toString(browser_.projectId());
-    for (auto& value : rows) {
-        auto row = value.toMap();
-        row.insert("projectId", project.isEmpty() ? QStringLiteral("default") : project);
-        value = row;
-    }
   if (readOnly()) {
     for (auto &v : rows) { auto row = v.toMap(); row["editable"] = false; v = row; }
   }
   return rows;
 }
 bool EditorWindow::knownNodeType(const QString &type) const {
-  return std::any_of(metadata_.begin(), metadata_.end(), [&type](const auto &entry) {
-    const auto node = entry.toObject();
-    return node["node_type"].toString(node["type"].toString()) == type;
-  });
+  return metadataByType_.contains(type);
 }
 bool EditorWindow::addNodeAt(const QString &type, const QPointF &position, bool clearOverlap) {
-  if (!knownNodeType(type) || !std::isfinite(position.x()) || !std::isfinite(position.y())) { return false; }
-  for (const auto &entry : metadata_) {
-    auto metadata = entry.toObject();
-    if (metadata["node_type"].toString(metadata["type"].toString()) != type) continue;
-    NodeCreationOptions options; options.paletteStarters = true;
-    auto node = createNativeNode(metadata, position, document_.nodes(), {}, options);
-    // A snippet entry lays out as the Code node it creates.
-    if (metadata.contains("code_snippet")) { metadata = metadata["code_snippet"].toObject()["code_node"].toObject(); }
-    if (clearOverlap) {
-      // The card's real size is known before it is added, so one pass replaces
-      // the web's estimate and its post-measure correction.
-      WorkflowGraphModel preview;
-      preview.project(QJsonObject{{"nodes", QJsonArray{node}}, {"edges", QJsonArray{}}}, QJsonArray{metadata});
-      const auto size = preview.allNodeIds().empty() ? QSizeF(280, 140) : QSizeF(preview.layout(*preview.allNodeIds().begin()).size);
-      QVector<QRectF> obstacles;
-      for (const auto id : model_.allNodeIds()) {
-        if (!model_.nodeSnapshot(id)["parent_id"].toString().isEmpty()) { continue; }
-        obstacles.append(QRectF(model_.nodeData(id, QtNodes::NodeRole::Position).toPointF(), QSizeF(model_.layout(id).size)));
-      }
-      auto ui = node["ui_properties"].toObject();
-      ui["position"] = QJsonObject{{"x", position.x()}, {"y", compatibleNodeY(QRectF(position, size), obstacles)}};
-      node["ui_properties"] = ui;
-    }
-    const bool added = apply({{"op", "addNode"}, {"node", node}});
-    if (added) { rememberRecentNode(type); }
-    return added;
+  const auto found = metadataByType_.constFind(type);
+  if (found == metadataByType_.cend() || !std::isfinite(position.x()) || !std::isfinite(position.y())) { return false; }
+  auto metadata = *found;
+  NodeCreationOptions options; options.paletteStarters = true;
+  auto node = createNativeNodeTyped(metadata, position, document_.typedGraph().nodes, {}, options);
+  // A snippet entry lays out as the Code node it creates.
+  if (metadata.extras.contains(QStringLiteral("code_snippet"))) {
+    metadata = node_editor::schema::NodeMetadata::fromJson(
+        metadata.extras.value(QStringLiteral("code_snippet")).toObject().value(QStringLiteral("code_node")).toObject());
   }
-  return false;
+  if (clearOverlap) {
+    // The card's real size is known before it is added, so one pass replaces
+    // the web's estimate and its post-measure correction.
+    WorkflowGraphModel preview;
+    node_editor::schema::WorkflowResponse previewSnap;
+    previewSnap.omittedFields_.set();
+    node_editor::schema::Graph previewGraph;
+    previewGraph.nodes = previewGraph.nodes.push_back(node_editor::schema::Box<node_editor::schema::GraphNode>{node});
+    previewSnap.graph = node_editor::schema::Nullable<node_editor::schema::Box<node_editor::schema::Graph>>{
+        node_editor::schema::Box<node_editor::schema::Graph>{std::move(previewGraph)}};
+    preview.projectTyped(previewSnap, QVector<node_editor::schema::NodeMetadata>{metadata});
+    const auto size = preview.allNodeIds().empty() ? QSizeF(280, 140) : QSizeF(preview.layout(*preview.allNodeIds().begin()).size);
+    QVector<QRectF> obstacles;
+    for (const auto id : model_.allNodeIds()) {
+      const auto *existing = model_.typedNode(id);
+      if (existing && !existing->parent_idOr().isEmpty()) { continue; }
+      obstacles.append(QRectF(model_.nodeData(id, QtNodes::NodeRole::Position).toPointF(), QSizeF(model_.layout(id).size)));
+    }
+    auto ui = node.ui_properties.has_value() && node.ui_properties->value.has_value()
+                  ? node.ui_properties->value->get()
+                  : node_editor::schema::GraphNodeUiProperties{};
+    node_editor::schema::GraphNodePosition pos;
+    pos.x = position.x();
+    pos.y = compatibleNodeY(QRectF(position, size), obstacles);
+    ui.position = node_editor::schema::Box<node_editor::schema::GraphNodePosition>{pos};
+    node.ui_properties = node_editor::schema::Nullable<node_editor::schema::Box<node_editor::schema::GraphNodeUiProperties>>{
+        node_editor::schema::Box<node_editor::schema::GraphNodeUiProperties>{std::move(ui)}};
+  }
+  const bool added = apply({{"op", "addNode"}, {"node", node.toJson()}});
+  if (added) { rememberRecentNode(type); }
+  return added;
 }
 bool EditorWindow::addConnectedNode(const QString &sourceId, const QString &outputName, const QString &type, const QString &targetPort) {
   if (!compatiblePicker_) { return false; }
@@ -3044,24 +3107,39 @@ void EditorWindow::autoLayout(bool selectedOnly) {
   for (const auto id : model_.allNodeIds()) {
     if (canvas_->hasNode(id)) { sizes.insert(model_.resourceId(id), canvas_->nodeBounds(id).size().expandedTo(QSizeF(model_.layout(id).size))); }
     QStringList outputs;
-    for (const auto &port : model_.ports(id, QtNodes::PortType::Out)) { outputs.append(port.toObject()["name"].toString()); }
+    for (const auto &port : model_.typedPorts(id, QtNodes::PortType::Out)) { outputs.append(port.name); }
     options.outputOrder.insert(model_.resourceId(id), outputs);
   }
-  const auto result = node_editor::layout::autoLayoutCommand(document_.graph(), sizes, options);
+  const auto result = node_editor::layout::autoLayout(document_.typedGraph(), sizes, options);
   if (!result.ok) { message_ = result.error; schedulePanelChanged(); return; }
   // The web resizes a group to fit the children it laid out, in the same undo step.
-  QJsonObject command = result.command;
-  if (!result.groupSizes.isEmpty()) {
-    QJsonArray commands{result.command};
+  bool applied = false;
+  if (result.groupSizes.isEmpty()) {
+    if (!result.positions.isEmpty()) {
+      const auto r = document_.moveNodesTyped(result.positions, false);
+      if (!r) { message_ = r.error; schedulePanelChanged(); }
+      applied = r.ok;
+    } else {
+      applied = true;
+    }
+  } else {
+    QJsonObject positions; // json-boundary: document layout command batch
+    for (auto it = result.positions.cbegin(); it != result.positions.cend(); ++it) {
+      positions.insert(it.key(), QJsonObject{{"x", it.value().x()}, {"y", it.value().y()}}); // json-boundary: document layout command batch
+    }
+    QJsonArray commands{QJsonObject{{"op", "moveNodes"}, {"positions", positions}}}; // json-boundary: document layout command batch
     for (auto it = result.groupSizes.cbegin(); it != result.groupSizes.cend(); ++it) {
-      auto ui = document_.node(it.key())["ui_properties"].toObject();
+      const auto *typed = document_.typedNode(it.key());
+      auto ui = (typed && typed->ui_properties.has_value() && typed->ui_properties->value.has_value())
+          ? typed->ui_properties->value->get().toJson()
+          : QJsonObject{}; // json-boundary: document setNodeField command payload
       ui["width"] = it.value().width();
       ui["height"] = it.value().height();
-      commands.append(QJsonObject{{"op", "setNodeField"}, {"id", it.key()}, {"field", "ui_properties"}, {"value", ui}});
+      commands.append(QJsonObject{{"op", "setNodeField"}, {"id", it.key()}, {"field", "ui_properties"}, {"value", ui}}); // json-boundary: document command batch
     }
-    command = {{"op", "batch"}, {"commands", commands}};
+    applied = apply({{"op", "batch"}, {"commands", commands}});
   }
-  if (apply(command)) {
+  if (applied) {
     message_ = selectedOnly ? tr("Selection arranged") : tr("Workflow arranged");
     QTimer::singleShot(0, this, &EditorWindow::fit);
     schedulePanelChanged();
@@ -3090,7 +3168,7 @@ bool EditorWindow::commitFinishedEdit(const QString &nodeId, const QString &name
     loadChildSource(nodeId, picker.kind, reference.value("id").toString());
     return true;
   }
-  const bool changed = apply({{"op", "setProperty"}, {"id", nodeId}, {"name", name}, {"value", QJsonValue::fromVariant(value)}});
+  const bool changed = apply({{"op", "setProperty"}, {"id", nodeId}, {"name", name}, {"value", QJsonValue::fromVariant(value)}}); // json-boundary: dynamic property setProperty command
   if (changed) {
     const bool numeric = value.metaType().id() == QMetaType::Double
         || value.metaType().id() == QMetaType::Float || value.metaType().id() == QMetaType::Int;
@@ -3098,7 +3176,7 @@ bool EditorWindow::commitFinishedEdit(const QString &nodeId, const QString &name
   }
   return changed;
 }
-void EditorWindow::scheduleInstantRerun(const QString &node, const QJsonObject &draft, bool cardBody, bool immediate) {
+void EditorWindow::scheduleInstantRerun(const QString &node, const QJsonObject &draft, bool cardBody, bool immediate) { // json-boundary: dynamic property draft payload
     const InstantEdit edit{node, draft, !instantUpdate_};
     if (edit.localOnly && !cardBody) { return; }
     // Like Run selected, a rerun needs the server or the in-process runner.
@@ -3119,10 +3197,10 @@ void EditorWindow::scheduleInstantRerun(const QString &node, const QJsonObject &
     }
     const auto generation = ++instantUpdateGeneration_;
     const auto credentials = credentialsEpoch_;
-    const auto workflowId = document_.snapshot()["id"].toString();
+    const auto workflowId = document_.workflowId();
     auto execute = [this, edit, generation, credentials, workflowId, canRun] {
         if (generation != instantUpdateGeneration_ || credentials != credentialsEpoch_
-            || workflowId != document_.snapshot()["id"].toString() || !canRun() || runActive()) {
+            || workflowId != document_.workflowId() || !canRun() || runActive()) {
             return;
         }
         instantRerun(edit);
@@ -3134,27 +3212,28 @@ void EditorWindow::scheduleInstantRerun(const QString &node, const QJsonObject &
     }
 }
 void EditorWindow::instantRerun(const InstantEdit &edit) {
-    auto snapshot = document_.snapshot();
-    if (document_.node(edit.node).isEmpty()) { return; }
-    auto graph = snapshot["graph"].toObject();
+    if (!document_.typedNode(edit.node)) { return; }
+    auto snapshot = document_.typedSnapshot();
+    auto graph = document_.typedGraph();
     if (!edit.draft.isEmpty()) {
-        auto nodes = graph["nodes"].toArray();
-        for (auto value : nodes) {
-            auto node = value.toObject();
-            if (node["id"].toString() != edit.node) { continue; }
-            auto data = node["data"].toObject();
-            data[edit.draft["name"].toString()] = edit.draft["value"];
-            node["data"] = data;
-            value = node;
-            break;
+        node_editor::schema::Rows<node_editor::schema::GraphNode> nextNodes;
+        for (const auto &box : graph.nodes) {
+            auto node = box.get();
+            if (node.id == edit.node) {
+                auto data = node.data.has_value() ? node.data->toObject() : QJsonObject{}; // json-boundary: dynamic property draft patch
+                data[edit.draft["name"].toString()] = edit.draft["value"];
+                node.data = data;
+            }
+            nextNodes = nextNodes.push_back(node_editor::schema::Box<node_editor::schema::GraphNode>{std::move(node)});
         }
-        graph["nodes"] = nodes;
-        snapshot["graph"] = graph;
+        graph.nodes = std::move(nextNodes);
+        snapshot.graph = node_editor::schema::Nullable<node_editor::schema::Box<node_editor::schema::Graph>>{
+            node_editor::schema::Box<node_editor::schema::Graph>{graph}};
     }
     QHash<QString, QStringList> downstream;
-    for (const auto &value : graph["edges"].toArray()) {
-        const auto edge = value.toObject();
-        downstream[edge["source"].toString()].append(edge["target"].toString());
+    for (const auto &edgeBox : graph.edges) {
+        const auto &edge = edgeBox.get();
+        downstream[edge.source].append(edge.target);
     }
     QStringList targets{edit.node};
     QSet<QString> visited{edit.node};
@@ -3169,16 +3248,16 @@ void EditorWindow::instantRerun(const InstantEdit &edit) {
     if (edit.localOnly) {
         // Only the prefix the runner supports previews, so a server node further
         // down leaves the nodes before it live (web browserRunnablePrefix).
-        QHash<QString, QJsonObject> nodes;
-        for (const auto &value : graph["nodes"].toArray()) { nodes.insert(value.toObject()["id"].toString(), value.toObject()); }
+        QHash<QString, node_editor::schema::GraphNode> nodes;
+        for (const auto &box : graph.nodes) { nodes.insert(box.get().id, box.get()); }
         QHash<QString, QStringList> upstream;
-        for (const auto &value : graph["edges"].toArray()) {
-            const auto edge = value.toObject();
-            if (visited.contains(edge["source"].toString())) { upstream[edge["target"].toString()].append(edge["source"].toString()); }
+        for (const auto &edgeBox : graph.edges) {
+            const auto &edge = edgeBox.get();
+            if (visited.contains(edge.source)) { upstream[edge.target].append(edge.source); }
         }
         QSet<QString> supported, runnable;
         for (const auto &target : std::as_const(targets)) {
-            if (session_.runsLocally(nodes.value(target))) { supported.insert(target); }
+            if (nodes.contains(target) && session_.runsLocallyTyped(nodes.value(target))) { supported.insert(target); }
         }
         for (bool grown = true; grown;) {
             grown = false;
@@ -3197,7 +3276,7 @@ void EditorWindow::instantRerun(const InstantEdit &edit) {
     QString id;
     {
       const QScopedValueRollback marking(submittingPreview_, true);
-      id = session_.runPreview(snapshot, targets, metadata_, edit.localOnly);
+      id = session_.runPreviewTyped(snapshot, targets, metadataByType_, edit.localOnly);
     }
     if (!id.isEmpty() && edit.localOnly) { setScrubbing(true); }
 }
@@ -3206,21 +3285,21 @@ void EditorWindow::trackLiveRun(const QString &id) {
     liveProperties_.clear();
     liveRunPlays_ = false;
     if (id.isEmpty()) { return; }
-    for (const auto &value : document_.nodes()) {
-        const auto node = value.toObject();
-        liveProperties_.insert(node["id"].toString(), node["data"].toObject());
-        if (node["type"] == "nodetool.audio.realtime.AudioOutput") { liveRunPlays_ = true; }
+    for (const auto &box : document_.typedNodes()) {
+        const auto &node = box.get();
+        liveProperties_.insert(node.id, node.data.has_value() ? node.data->toObject() : QJsonObject{}); // json-boundary: dynamic node property map
+        if (node.type == QLatin1String("nodetool.audio.realtime.AudioOutput")) { liveRunPlays_ = true; }
     }
 }
 void EditorWindow::sendLiveEdits() {
     if (liveRun_.isEmpty()) { return; }
     for (auto known = liveProperties_.begin(); known != liveProperties_.end(); ++known) {
-        const auto node = document_.node(known.key());
+        const auto node = document_.typedNode(known.key());
         // A removed node keeps its values in the run.
-        if (node.isEmpty()) { continue; }
-        const auto data = node["data"].toObject();
+        if (!node) { continue; }
+        const auto data = node->data.has_value() ? node->data->toObject() : QJsonObject{}; // json-boundary: dynamic node property map
         if (data == *known) { continue; }
-        QJsonObject changed;
+        QJsonObject changed; // json-boundary: dynamic node property diff
         for (auto it = data.begin(); it != data.end(); ++it) {
             if (known->value(it.key()) != it.value()) { changed.insert(it.key(), it.value()); }
         }
@@ -3228,7 +3307,7 @@ void EditorWindow::sendLiveEdits() {
         if (!changed.isEmpty()) { session_.updateNodeProperties(liveRun_, known.key(), changed); }
     }
 }
-void EditorWindow::sendLiveDraft(const QString &node, const QString &name, const QJsonValue &value) {
+void EditorWindow::sendLiveDraft(const QString &node, const QString &name, const QJsonValue &value) { // json-boundary: dynamic property value
     const auto known = liveProperties_.find(node);
     if (liveRun_.isEmpty() || known == liveProperties_.end()) { return; }
     // The run now has the draft. The next document change sends the saved
@@ -3236,7 +3315,7 @@ void EditorWindow::sendLiveDraft(const QString &node, const QString &name, const
     known->insert(name, value);
     session_.updateNodeProperties(liveRun_, node, {{name, value}});
 }
-void EditorWindow::previewCardEdit(const QJsonArray &commands) {
+void EditorWindow::previewCardEdit(const QJsonArray &commands) { // json-boundary: document command batch
     // Card body controls edit one node's properties. Such an edit previews
     // like a live slider body's (web hooks/nodes/useLiveSliderWriter.ts).
     QString node;
@@ -3431,13 +3510,13 @@ void EditorWindow::openFileInTab(const QString &path) {
     for (int i = 0; i < owner->tabs_.size(); ++i) {
         if (QFileInfo(owner->tabs_[i]->file_).absoluteFilePath() == QFileInfo(path).absoluteFilePath()) { owner->activateSurface(i); return; }
     }
-    if (!file_.isEmpty() || !document_.nodes().isEmpty() || hasUnsavedChanges() || session_.serverBound()) owner->newTab();
+    if (!file_.isEmpty() || document_.nodeCount() > 0 || hasUnsavedChanges() || session_.serverBound()) owner->newTab();
     owner->activeEditor_->openFile(path);
 }
 void EditorWindow::openExample(const QString &resource) {
     if (!tabOwner_) { activeEditor_->openExample(resource); return; }
     auto owner = tabOwner_;
-    if (!file_.isEmpty() || !document_.nodes().isEmpty() || hasUnsavedChanges() || session_.serverBound()) owner->newTab();
+    if (!file_.isEmpty() || document_.nodeCount() > 0 || hasUnsavedChanges() || session_.serverBound()) owner->newTab();
     auto *editor = owner->activeEditor_;
     // The resource path is read-only, so the tab keeps no file and Save asks for one.
     if (editor->openFile(resource)) {
@@ -3486,7 +3565,7 @@ QVariantList EditorWindow::bundledExamples() {
     for (const auto &entry : QDir(QStringLiteral(":/editor/examples")).entryInfoList({QStringLiteral("*.json")}, QDir::Files)) {
         QFile file(entry.filePath());
         if (!file.open(QIODevice::ReadOnly)) { continue; }
-        const auto workflow = QJsonDocument::fromJson(file.readAll()).object();
+        const auto workflow = QJsonDocument::fromJson(file.readAll()).object(); // json-boundary: bundled example JSON resource decode
         QStringList tags;
         for (const auto &tag : workflow["tags"].toArray()) { tags.append(tag.toString()); }
         examples.append(QVariantMap{{"resource", entry.filePath()},
@@ -3574,7 +3653,7 @@ bool EditorWindow::saveFile(const QString &path) {
   QSaveFile f(path);
   auto snapshot = document_.snapshot();
   if (projectWorkflowFile()) { snapshot.remove("name"); }
-  auto bytes = QJsonDocument(snapshot).toJson();
+  auto bytes = QJsonDocument(snapshot).toJson(); // json-boundary: local file save codec
   if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size() ||
       !f.commit()) {
     message_ = f.errorString();
@@ -3590,32 +3669,32 @@ bool EditorWindow::saveFile(const QString &path) {
 void EditorWindow::authoredAction(const QString &id, const QString &command, quint64 epoch, quint64 credentials) {
   if (!tabOwner_) { activeEditor_->authoredAction(id, command, epoch, credentials); return; }
     ensureProjected();
-  if (epoch != documentEpoch_ || credentials != credentialsEpoch_ || readOnly() || document_.node(id).isEmpty()) return;
-  const auto node = document_.node(id);
+  if (epoch != documentEpoch_ || credentials != credentialsEpoch_ || readOnly()) return;
+  const auto node = document_.typedNode(id);
+  if (!node) return;
   if (command.startsWith("color:")) {
     const auto color = command.mid(6);
-    apply({{"op", node["type"].toString().endsWith(".Group") ? "setGroupColor" : "setCommentColor"}, {"id", id}, {"value", color.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(color)}});
+    apply({{"op", node->type.endsWith(QLatin1String(".Group")) ? "setGroupColor" : "setCommentColor"}, {"id", id}, {"value", color.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(color)}}); // json-boundary: document command payload
     return;
   }
-  if (node["type"].toString() != "nodetool.workflows.base_node.Group" && node["type"].toString() != "nodetool.workflows.Group") return;
+  if (node->type != QLatin1String("nodetool.workflows.base_node.Group") && node->type != QLatin1String("nodetool.workflows.Group")) return;
   // GroupNode.tsx runs and disables the group's direct children. A nested
   // group's own cards stay as they are, and run only as upstream inputs.
   QStringList children;
   bool bypassed = false;
-  for (const auto value : document_.nodes()) {
-    const auto child = value.toObject();
-    if (child["parent_id"].toString() != id) continue;
-    if (child["ui_properties"].toObject()["bypassed"].toBool()) bypassed = true;
-    const auto type = child["type"].toString();
-    if (!type.endsWith(".Group") && !type.endsWith(".Comment")) children.append(child["id"].toString());
+  for (const auto &box : document_.typedNodes()) {
+    const auto &child = box.get();
+    if (child.parent_idOr() != id) continue;
+    if (child.ui_properties.has_value() && child.ui_properties->value.has_value() && child.ui_properties->value->get().bypassedOr(false)) bypassed = true;
+    if (!child.type.endsWith(QLatin1String(".Group")) && !child.type.endsWith(QLatin1String(".Comment"))) children.append(child.id);
   }
   if (children.isEmpty()) return;
   if (command == "run") {
     if (runActive() || !(session_.connected() || session_.localRunnerReady())) return;
-    const auto run = session_.runSelected(document_.snapshot(), children, metadata_);
+    const auto run = session_.runSelectedTyped(document_.typedSnapshot(), children, metadataByType_);
     if (!run.isEmpty()) { run_ = run; schedulePanelChanged(); }
   } else if (command == "bypass") {
-    apply({{"op", "setDisabled"}, {"ids", QJsonArray::fromStringList(children)}, {"disabled", !bypassed}});
+    apply({{"op", "setDisabled"}, {"ids", QJsonArray::fromStringList(children)}, {"disabled", !bypassed}}); // json-boundary: document command payload
   }
 }
 
@@ -3634,11 +3713,11 @@ void EditorWindow::action(const QString &name) {
     }
     if (cards.isEmpty()) { return; }
     const bool next = !document_.node(cards.first())["ui_properties"].toObject()["collapsed"].toBool();
-    QJsonArray commands;
+    QJsonArray commands; // json-boundary: document command batch
     for (const auto &id : cards) {
       auto ui = document_.node(id)["ui_properties"].toObject();
       if (next) { ui["collapsed"] = true; } else { ui.remove("collapsed"); }
-      commands.append(QJsonObject{{"op", "setNodeField"}, {"id", id}, {"field", "ui_properties"}, {"value", ui}});
+      commands.append(QJsonObject{{"op", "setNodeField"}, {"id", id}, {"field", "ui_properties"}, {"value", ui}}); // json-boundary: document command batch
     }
     apply({{"op", "batch"}, {"commands", commands}});
     return;
@@ -3663,14 +3742,11 @@ void EditorWindow::action(const QString &name) {
     }
     if (name == "Group into subgraph") {
         if (!menuActionEnabled(name)) { return; }
-        for (const auto &value : metadata_) {
-            const auto metadata = value.toObject();
-            if (metadata["node_type"] != "nodetool.workflows.subgraph.Subgraph") { continue; }
-            const auto node = createNativeNode(metadata, {}, document_.nodes(), {});
-            const auto graph = node_editor::groupIntoSubgraph(document_.graph(), selectedIds(), node);
-            if (apply({{"op", "replaceGraph"}, {"graph", graph}})) { selectNode(node["id"].toString()); }
-            return;
-        }
+        const auto found = metadataByType_.constFind(QStringLiteral("nodetool.workflows.subgraph.Subgraph"));
+        if (found == metadataByType_.cend()) { return; }
+        const auto node = createNativeNodeTyped(*found, {}, document_.typedGraph().nodes, {});
+        const auto graph = node_editor::groupIntoSubgraph(document_.typedGraph(), selectedIds(), node);
+        if (apply({{"op", "replaceGraph"}, {"graph", graph.toJson()}})) { selectNode(node.id); }
         return;
     }
   if (name == "Open child") { openChild(); return; }
@@ -3705,7 +3781,7 @@ void EditorWindow::action(const QString &name) {
       }
     }
     apply({{"op", "paste"}, {"fragment", document_.copy(selectedIds())},
-           {"offset", QJsonObject{{"x", 0}, {"y", bounds.height() + 20}}}});
+           {"offset", QJsonObject{{"x", 0}, {"y", bounds.height() + 20}}}}); // json-boundary: document paste command payload
     return;
   }
   if (name == "Align" || name == "Align with spacing") {
@@ -3714,7 +3790,7 @@ void EditorWindow::action(const QString &name) {
     for (const auto id : model_.allNodeIds()) {
       geometry.insert(model_.resourceId(id), QRectF(model_.nodeData(id, QtNodes::NodeRole::Position).toPointF(), model_.layout(id).size));
     }
-    const auto roots = node_editor::layout::selectionLayoutCommand(document_.graph(), selectedIds(), geometry, node_editor::layout::SelectionAction::AlignLeft).roots;
+    const auto roots = node_editor::layout::selectionLayout(document_.typedGraph(), selectedIds(), geometry, node_editor::layout::SelectionAction::AlignLeft).roots;
     if (roots.size() < 2) { return; }
     double minX = geometry[roots.first()].x(), maxX = minX;
     double minY = geometry[roots.first()].y(), maxY = minY;
@@ -3725,15 +3801,18 @@ void EditorWindow::action(const QString &name) {
     const bool vertical = maxX - minX < maxY - minY;
     auto sorted = roots;
     std::stable_sort(sorted.begin(), sorted.end(), [&](const auto &a, const auto &b) { return vertical ? geometry[a].y() < geometry[b].y() : geometry[a].x() < geometry[b].x(); });
-    QJsonObject positions;
+    QHash<QString, QPointF> positions;
     double next = vertical ? minY : minX;
     for (const auto &id : sorted) {
       const auto rect = geometry[id];
       const auto point = vertical ? QPointF(minX, name == "Align with spacing" ? next : rect.y()) : QPointF(name == "Align with spacing" ? next : rect.x(), minY);
-      positions[id] = QJsonObject{{"x", point.x()}, {"y", point.y()}};
+      positions.insert(id, point);
       next += vertical ? rect.height() + 20 : rect.width() + 40;
     }
-    apply({{"op", "moveNodes"}, {"positions", positions}, {"space", "absolute"}});
+    if (!document_.moveNodesTyped(positions, true)) {
+      message_ = tr("Failed to arrange nodes");
+      schedulePanelChanged();
+    }
     return;
   }
   if (selectionActions.contains(name)) {
@@ -3742,9 +3821,13 @@ void EditorWindow::action(const QString &name) {
     for (const auto id : model_.allNodeIds()) {
       geometry.insert(model_.resourceId(id), QRectF(model_.nodeData(id, QtNodes::NodeRole::Position).toPointF(), model_.layout(id).size));
     }
-    const auto result = node_editor::layout::selectionLayoutCommand(document_.graph(), selectedIds(), geometry, selectionActions.value(name));
+    const auto result = node_editor::layout::selectionLayout(document_.typedGraph(), selectedIds(), geometry, selectionActions.value(name));
     if (!result.ok) { message_ = result.error; schedulePanelChanged(); return; }
-    if (!result.command["positions"].toObject().isEmpty() && apply(result.command)) { fitActive_ = false; }
+    if (!result.positions.isEmpty()) {
+      const auto r = document_.moveNodesTyped(result.positions, true);
+      if (r) { fitActive_ = false; }
+      else { message_ = r.error; schedulePanelChanged(); }
+    }
     return;
   }
   if (name == "Find node") { showFindPanel(); return; }
@@ -3752,14 +3835,14 @@ void EditorWindow::action(const QString &name) {
   if (name == "Group selection" || name == "Ungroup" || name == "Remove from group") {
     const auto ids = selectedIds();
     if (ids.isEmpty()) { message_ = tr("Select nodes first."); schedulePanelChanged(); return; }
-    QJsonObject command{{"op", name == "Group selection" ? "groupNodes" : name == "Ungroup" ? "ungroupNodes" : "detachNodes"}, {"ids", QJsonArray::fromStringList(ids)}};
+    QJsonObject command{{"op", name == "Group selection" ? "groupNodes" : name == "Ungroup" ? "ungroupNodes" : "detachNodes"}, {"ids", QJsonArray::fromStringList(ids)}}; // json-boundary: document command payload
     if (name == "Group selection") {
-      QJsonObject sizes;
+      QJsonObject sizes; // json-boundary: document groupNodes command payload
       for (const auto id : model_.allNodeIds()) {
         const auto resource = model_.resourceId(id);
         if (!ids.contains(resource)) { continue; }
         const auto size = model_.layout(id).size;
-        sizes.insert(resource, QJsonObject{{"width", size.width()}, {"height", size.height()}});
+        sizes.insert(resource, QJsonObject{{"width", size.width()}, {"height", size.height()}}); // json-boundary: document groupNodes command payload
       }
       command.insert("sizes", sizes);
     }
@@ -3769,7 +3852,7 @@ void EditorWindow::action(const QString &name) {
   if (name == "Add comment") {
     const auto position = canvas_->mapToScene(unobstructedViewport().center().toPoint());
     const auto id = QUuid::createUuid().toString(QUuid::Id128);
-    if (apply({{"op", "addNode"}, {"node", QJsonObject{{"id", id}, {"type", "nodetool.workflows.base_node.Comment"}, {"data", QJsonObject{{"comment", "Comment"}}}, {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", position.x()}, {"y", position.y()}}}, {"width", 300}, {"height", 160}}}}}})) { selectNode(id); }
+    if (apply({{"op", "addNode"}, {"node", QJsonObject{{"id", id}, {"type", "nodetool.workflows.base_node.Comment"}, {"data", QJsonObject{{"comment", "Comment"}}}, {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", position.x()}, {"y", position.y()}}}, {"width", 300}, {"height", 160}}}}}})) { selectNode(id); } // json-boundary: document addNode command payload
     return;
   }
   if (name == "Edit note" || name == "Rename group") {
@@ -3802,7 +3885,7 @@ void EditorWindow::action(const QString &name) {
     } else {
       const auto type = node["type"].toString();
       if (type != "nodetool.workflows.base_node.Comment" && type != "nodetool.workflows.Comment") { message_ = tr("Select a comment node."); schedulePanelChanged(); return; }
-      const QJsonValue value = node["data"].toObject()["comment"];
+      const QJsonValue value = node["data"].toObject()["comment"]; // json-boundary: dynamic rich-text comment object check
       if (value.isObject()) { message_ = tr("Rich-text comments can be viewed here. Edit their formatting in the web editor."); schedulePanelChanged(); return; }
       // CommentNode.tsx edits the text in place on the card.
       for (const auto graphId : model_.allNodeIds()) {
@@ -3817,7 +3900,7 @@ void EditorWindow::action(const QString &name) {
     if (ids.isEmpty()) { message_ = tr("Select nodes first."); schedulePanelChanged(); return; }
     if (name == "Run selected") {
       if (runActive() && !singleRunnableCardSelected()) { message_ = tr("Stop the active workflow before running the selection."); schedulePanelChanged(); return; }
-      const auto id = session_.runSelected(document_.snapshot(), ids, metadata_);
+      const auto id = session_.runSelectedTyped(document_.typedSnapshot(), ids, metadataByType_);
       if (!id.isEmpty()) {
         run_ = id;
         const auto plan = session_.lastPartialPlan();
@@ -3825,7 +3908,7 @@ void EditorWindow::action(const QString &name) {
         if (!plan.stale.isEmpty()) { message_ += tr(" · Reusing generations from edited nodes: %1").arg(plan.stale.join(", ")); }
         schedulePanelChanged();
       }
-    } else if (apply({{"op", "setDisabled"}, {"ids", QJsonArray::fromStringList(ids)}, {"disabled", name == "Disable selected"}})) {
+    } else if (apply({{"op", "setDisabled"}, {"ids", QJsonArray::fromStringList(ids)}, {"disabled", name == "Disable selected"}})) { // json-boundary: document command payload
       message_ = name == "Disable selected" ? tr("Selected nodes disabled") : tr("Selected nodes enabled");
       schedulePanelChanged();
     }
@@ -4101,38 +4184,38 @@ void EditorWindow::action(const QString &name) {
       session_.stop(latest);
     }
   } else if (name == "Delete") {
-    QJsonArray commands;
+    QJsonArray commands; // json-boundary: document command batch
     for (const auto &id : lineage_->selectedLinkIds()) {
-      commands.append(QJsonObject{{"op", "removeLink"}, {"id", id}});
+      commands.append(QJsonObject{{"op", "removeLink"}, {"id", id}}); // json-boundary: document command batch
     }
     for (const auto &connection : canvas_->selection().edges()) {
       const auto wanted = model_.edge(connection);
-      for (const auto &value : document_.edges()) {
-        const auto edge = value.toObject();
-        if (edge["source"] == wanted["source"] &&
-            edge["target"] == wanted["target"] &&
-            edge["sourceHandle"] == wanted["sourceHandle"] &&
-            edge["targetHandle"] == wanted["targetHandle"]) {
-          commands.append(QJsonObject{{"op", "removeEdge"}, {"id", edge["id"]}});
+      for (const auto &box : document_.typedEdges()) {
+        const auto &edge = box.get();
+        if (edge.source == wanted["source"].toString() &&
+            edge.target == wanted["target"].toString() &&
+            edge.sourceHandle == wanted["sourceHandle"].toString() &&
+            edge.targetHandle == wanted["targetHandle"].toString()) {
+          commands.append(QJsonObject{{"op", "removeEdge"}, {"id", edge.idOr()}}); // json-boundary: document command batch
         }
       }
     }
     auto ids = selectedIds();
     if (!ids.isEmpty()) {
-      commands.append(QJsonObject{{"op", "removeNodes"},
-                                  {"ids", QJsonArray::fromStringList(ids)}});
+      commands.append(QJsonObject{{"op", "removeNodes"}, // json-boundary: document command batch
+                                  {"ids", QJsonArray::fromStringList(ids)}}); // json-boundary: document command batch
     }
     if (!commands.isEmpty()) {
       apply({{"op", "batch"}, {"commands", commands}});
     }
   } else if (name == "Link selected") {
-    apply({{"op", "linkNodes"}, {"ids", QJsonArray::fromStringList(selectedIds())}});
+    apply({{"op", "linkNodes"}, {"ids", QJsonArray::fromStringList(selectedIds())}}); // json-boundary: document command payload
   } else if (name == "Copy") {
     QApplication::clipboard()->setText(QString::fromUtf8(
-        QJsonDocument(document_.copy(selectedIds())).toJson()));
+        QJsonDocument(document_.copy(selectedIds())).toJson())); // json-boundary: clipboard JSON export
   } else if (name == "Paste") {
     auto fragment =
-        QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8());
+        QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()); // json-boundary: clipboard JSON import
     if (fragment.isObject()) {
       // As on the web: the first top-level node lands at the pointer, or at the
       // canvas centre when the pointer is elsewhere. Repeats at one spot step.
@@ -4156,7 +4239,7 @@ void EditorWindow::action(const QString &name) {
       }
       apply({{"op", "paste"},
              {"fragment", fragment.object()},
-             {"offset", QJsonObject{{"x", at.x() - anchor.x()}, {"y", at.y() - anchor.y()}}}});
+             {"offset", QJsonObject{{"x", at.x() - anchor.x()}, {"y", at.y() - anchor.y()}}}}); // json-boundary: document paste command payload
     }
   } else if (name == "Duplicate") {
     auto r = document_.duplicate(selectedIds());
@@ -4179,10 +4262,10 @@ bool EditorWindow::pasteExample(const QString &key, const QPointF &at) {
     anchor = QPointF(position["x"].toDouble(), position["y"].toDouble());
     break;
   }
-  QJsonObject fragment{{"nodes", nodes}, {"edges", graph["edges"].toArray()}};
+  QJsonObject fragment{{"nodes", nodes}, {"edges", graph["edges"].toArray()}}; // json-boundary: document paste command payload
   if (graph.contains("links")) { fragment["links"] = graph["links"]; }
   return apply({{"op", "paste"}, {"fragment", fragment},
-                {"offset", QJsonObject{{"x", at.x() - anchor.x()}, {"y", at.y() - anchor.y()}}}});
+                {"offset", QJsonObject{{"x", at.x() - anchor.x()}, {"y", at.y() - anchor.y()}}}}); // json-boundary: document paste command payload
 }
 void EditorWindow::openFocusedHandlePicker() {
   if (readOnly() || !compatiblePicker_) { return; }
@@ -4416,17 +4499,9 @@ void nodetool::EditorWindow::setupAction(const QString &name) {
         }
         guideStarted_ = true;
         schedulePanelChanged();
-        QJsonObject inputMeta, outputMeta;
-        for (auto value : metadata_) {
-            const auto entry = value.toObject();
-            if (entry["node_type"] == "nodetool.input.StringInput") {
-                inputMeta = entry;
-            }
-            if (entry["node_type"] == "nodetool.output.Output") {
-                outputMeta = entry;
-            }
-        }
-        if (inputMeta.isEmpty() || outputMeta.isEmpty()) {
+        const auto inputMeta = metadataByType_.constFind(QStringLiteral("nodetool.input.StringInput"));
+        const auto outputMeta = metadataByType_.constFind(QStringLiteral("nodetool.output.Output"));
+        if (inputMeta == metadataByType_.cend() || outputMeta == metadataByType_.cend()) {
             catalogPanel_->show();
             message_ = tr("Choose String Input from the node catalog. Connect "
                           "to a server if it is unavailable.");
@@ -4434,20 +4509,20 @@ void nodetool::EditorWindow::setupAction(const QString &name) {
             return;
         }
         const auto input =
-            createNativeNode(inputMeta, {-240, 0}, document_.nodes());
+            createNativeNodeTyped(*inputMeta, {-240, 0}, document_.typedGraph().nodes);
         const auto output =
-            createNativeNode(outputMeta, {240, 0}, document_.nodes());
+            createNativeNodeTyped(*outputMeta, {240, 0}, document_.typedGraph().nodes);
         apply({{"op", "batch"},
                {"commands",
-                QJsonArray{QJsonObject{{"op", "addNode"}, {"node", input}},
-                           QJsonObject{{"op", "addNode"}, {"node", output}},
-                           QJsonObject{
+                QJsonArray{QJsonObject{{"op", "addNode"}, {"node", input.toJson()}}, // json-boundary: document command batch
+                           QJsonObject{{"op", "addNode"}, {"node", output.toJson()}}, // json-boundary: document command batch
+                           QJsonObject{ // json-boundary: document command batch
                                {"op", "addEdge"},
                                {"edge",
-                                QJsonObject{{"id", QUuid::createUuid().toString(
+                                QJsonObject{{"id", QUuid::createUuid().toString( // json-boundary: document command batch
                                                        QUuid::Id128)},
-                                            {"source", input["id"]},
-                                            {"target", output["id"]},
+                                            {"source", input.id},
+                                            {"target", output.id},
                                             {"sourceHandle", "output"},
                                             {"targetHandle", "value"}}}}}}});
         fit();
@@ -4511,23 +4586,23 @@ void nodetool::EditorWindow::requestRefresh() {
 
 QVariantList nodetool::EditorWindow::guideReadiness() const {
     QSet<QString> inputs, outputs;
-    for (const auto &value : document_.nodes()) {
-        const auto node = value.toObject();
-        if (node["type"] == "nodetool.input.StringInput") {
-            inputs.insert(node["id"].toString());
+    for (const auto &box : document_.typedNodes()) {
+        const auto &node = box.get();
+        if (node.type == QLatin1String("nodetool.input.StringInput")) {
+            inputs.insert(node.id);
         }
-        if (node["type"] == "nodetool.output.Output") {
-            outputs.insert(node["id"].toString());
+        if (node.type == QLatin1String("nodetool.output.Output")) {
+            outputs.insert(node.id);
         }
     }
     bool connected = false;
-    for (const auto &value : document_.edges()) {
-        const auto edge = value.toObject();
-        connected |= inputs.contains(edge["source"].toString()) &&
-                     outputs.contains(edge["target"].toString());
+    for (const auto &box : document_.typedEdges()) {
+        const auto &edge = box.get();
+        connected |= inputs.contains(edge.source) &&
+                     outputs.contains(edge.target);
     }
     bool completed = false;
-    const auto workflowId = document_.snapshot()["id"].toString();
+    const auto &workflowId = document_.workflowId();
     for (const auto &value : session_.queue()) {
         const auto row = value.toMap();
         completed |= row["workflow_id"].toString() == workflowId &&

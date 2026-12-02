@@ -1,7 +1,7 @@
 #pragma once
 #include "NodeLayout.h"
 #include <QHash>
-#include <QJsonValue>
+#include <QJsonValue> // json-boundary: dynamic media ref / run result payload
 #include <QVariant>
 class QPainter;
 
@@ -69,7 +69,7 @@ bool cardMediaFills(const QString &nodeType);
 
 // The width and height a media ref carries, on the ref or in its asset
 // metadata. A run result object is searched one level deep. Invalid when none.
-QSize cardMediaDimensions(const QJsonValue &value);
+QSize cardMediaDimensions(const QJsonValue &value); // json-boundary: dynamic media ref / run result payload
 // width / height clamped to the card range, or 0 for an invalid size.
 double cardMediaRatio(const QSize &natural);
 // The ratio a card was sized for, rounded so a thumbnail and its metadata agree.

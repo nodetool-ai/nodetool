@@ -8,17 +8,6 @@
 
 namespace nodetool::canvas {
 using namespace QtNodes;
-namespace {
-// A collect handle (list[T] with a concrete T) is a ring: PropertyField.tsx isCollectType.
-bool collectPort(const QJsonValue &port) {
-  // value() copies. operator[] on the temporary object would return a dangling reference.
-  const auto type = port.toObject().value("type");
-  if (!type.isObject()) { return false; }
-  const auto declared = type.toObject();
-  const auto args = declared.value("type_args").toArray();
-  return declared.value("type") == "list" && args.size() == 1 && args[0].toObject().value("type") != "any";
-}
-} // namespace
 
 CardPaintState cardPaintState(const EditorSceneApi &scene, const WorkflowGraphModel &model, const CardItemState &item) {
   const auto id = item.id;
@@ -49,15 +38,16 @@ CardPaintState cardPaintState(const EditorSceneApi &scene, const WorkflowGraphMo
       .runtimeConnected = model.runtimeConnected(),
       .headerActionHovered = item.headerActionHovered,
       .footerHovered = item.footerHovered,
-      .comment = kind == CardKind::Comment ? model.comment(id) : QJsonValue{},
+      .comment = kind == CardKind::Comment ? model.comment(id) : QJsonValue{}, // json-boundary: comment markdown or Lexical JSON
       .runtime = model.runtimeState(id),
       .outputRect = hasResult ? model.canvasResultRect(id) : QRectF{},
       .preview = hasResult ? model.runtimePreview(id) : QImage{},
+      .hasCanvasMedia = hasResult && !model.canvasPlaybackRect(id).isEmpty(),
       .body = {},
       .handles = {},
   };
   state.body.hasResult = hasResult && !layout.sourceTab;
-  state.body.running = state.runtime.value("status") == QStringLiteral("running");
+  state.body.running = state.runtime.status == QStringLiteral("running");
   state.body.hovered = item.hovered;
   if (scene.sliderDraftNode() == id) {
     state.body.draftProperty = scene.sliderDraftProperty();
@@ -71,20 +61,17 @@ CardPaintState cardPaintState(const EditorSceneApi &scene, const WorkflowGraphMo
     const auto &hover = scene.hoveredHandle();
     const auto &focus = model.focusedHandle();
     for (const auto side : {PortType::In, PortType::Out}) {
-      const auto ports = model.ports(id, side);
       const auto &rows = side == PortType::In ? layout.inputY : layout.outputY;
       for (PortIndex index = 0; index < PortIndex(rows.size()); ++index) {
         if (!model.portVisible(id, side, index)) { continue; }
-        const auto port = index < PortIndex(ports.size()) ? ports[int(index)] : QJsonValue{};
         const auto type = kind == CardKind::Reroute ? model.rerouteHandleType(id)
                                                     : model.portData<QString>(id, side, index, PortRole::DataType);
         state.handles.append(HandlePaintState{
             .position = scene.nodeGeometry().portPosition(id, side, index),
             .color = typeColor(type),
-            .collect = side == PortType::In && collectPort(port),
+            .collect = side == PortType::In && model.portIsCollect(id, side, index),
             .hovered = hover.node == id && hover.type == side && hover.index == index,
-            .focused = state.focused && focus.side == side && index < PortIndex(ports.size()) &&
-                       port.toObject()["name"].toString() == focus.name,
+            .focused = state.focused && focus.side == side && model.portName(id, side, index) == focus.name,
             .connectable = scene.handleConnectable(id, side, index),
         });
       }
@@ -114,9 +101,7 @@ void fillWirePaintState(WirePaintState &state, const EditorSceneApi &scene, cons
     const auto index = getPortIndex(side, id);
     state.draftFromOutput = side == PortType::Out;
     state.sourceColor = typeColor(model.portData<QString>(node, side, index, PortRole::DataType));
-    const auto ports = model.ports(node, side);
-    const auto declared = index < PortIndex(ports.size()) ? ports[int(index)].toObject()["type"] : QJsonValue{};
-    state.control = (declared.isObject() ? declared.toObject()["type"].toString() : declared.toString()) == "control";
+    state.control = model.portIsControl(node, side, index);
   } else if (!state.control) {
     const auto runtime = model.runtimeEdgeState(id);
     state.sourceColor = model.wirePortColor(id, PortType::Out);
@@ -125,8 +110,8 @@ void fillWirePaintState(WirePaintState &state, const EditorSceneApi &scene, cons
     state.bypassed = model.bypassed(id.outNodeId) || model.bypassed(id.inNodeId);
     state.streaming = model.metadata(id.outNodeId)["is_streaming_output"].toBool();
     state.flowing = model.runtimeWireFlowing(id) && model.runtimeConnected();
-    state.messageSent = runtime["status"] == "message_sent";
-    state.counter = runtime["counter"].toInt();
+    state.messageSent = runtime.status == QLatin1String("message_sent");
+    state.counter = runtime.counterInt();
     state.connecting = scene.draftEnd().node != InvalidNodeId;
     state.animationActive = scene.animationActive();
     state.animationPhase = scene.animationPhase();
