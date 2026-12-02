@@ -1,0 +1,5 @@
+/build/
+# Render output, demos and reference recordings stay out of git; originals live with the source projects.
+*/renders/
+*/demo/
+*/reference/

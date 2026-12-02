@@ -9,10 +9,9 @@ class AssistTest : public QObject {
 private slots:
     void oneUndoPerCorrection() {
         TimelineModel model;
-        nt::Timeline timeline;
-        timeline.raw = {{"id", "sequence"}, {"clips", QJsonArray{QJsonObject{{"id", "clip"}, {"caption", QJsonObject{{"words", QJsonArray{QJsonObject{{"word", "helo"}, {"startMs", 0}, {"endMs", 100}}}}}}}}}};
+        QJsonObject timelineJson = {{"id", "sequence"}, {"clips", QJsonArray{QJsonObject{{"id", "clip"}, {"caption", QJsonObject{{"words", QJsonArray{QJsonObject{{"word", "helo"}, {"startMs", 0}, {"endMs", 100}}}}}}}}}};
         {
-            auto raw = timeline.raw;
+            auto raw = timelineJson;
             if (!raw.value("clips").toArray().isEmpty()) {
                 raw.insert("tracks", QJsonArray{QJsonObject{{"id", "audio"}, {"type", "audio"}, {"index", 0}}});
                 auto clips = raw.value("clips").toArray();
@@ -32,7 +31,7 @@ private slots:
         QVERIFY(model.applyEdit("assist.correctTranscript", {{"clipId", "clip"}, {"wordIndex", 0}, {"text", "hello"}}));
         QCOMPARE(model.undoStack()->count(), 1);
         model.undoStack()->undo();
-        QCOMPARE(nt::aiassist::transcript(model.timeline().raw).first().toObject().value("word").toString(), QString("helo"));
+        QCOMPARE(nt::aiassist::transcript(model.documentObject() /* json-boundary: transcript() takes JSON */).first().toObject().value("word").toString(), QString("helo"));
     }
     void beatEditsPreserveLockedUnits() {
         const QJsonObject beat{{"id", "beat"}, {"trackId", "audio"}, {"mediaType", "audio"}, {"bindingKind", "text-to-audio"}, {"prompt", "old"}, {"startMs", 0}, {"durationMs", 3000}, {"linkId", "pair"}};

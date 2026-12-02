@@ -10,7 +10,7 @@ InspectorSection {
     property string newRole: "in"
     property string newPreset: "fade"
     readonly property var roleOptions: [{value:"in",label:"In"},{value:"out",label:"Out"},{value:"emphasis",label:"Emphasis"},{value:"loop",label:"Loop"}]
-    readonly property var animations: controller.clip.animations || []
+    readonly property var animations: (root.open && root.visible) ? (controller.clip.animations || []) : []
     property var editorIds: []
     property string editorIdsKey: ""
     onGroupedChanged: {

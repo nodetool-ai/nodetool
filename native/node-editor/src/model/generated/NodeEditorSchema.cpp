@@ -196,6 +196,7 @@ QString toJsonString(MissingRuntimeDetailsRuntimePackage value) {
     case MissingRuntimeDetailsRuntimePackage::Rust: return QStringLiteral("rust");
     case MissingRuntimeDetailsRuntimePackage::Manimgx: return QStringLiteral("manimgx");
     case MissingRuntimeDetailsRuntimePackage::SdCpp: return QStringLiteral("sd-cpp");
+    case MissingRuntimeDetailsRuntimePackage::Acestep: return QStringLiteral("acestep");
     case MissingRuntimeDetailsRuntimePackage::Wan2gp: return QStringLiteral("wan2gp");
     case MissingRuntimeDetailsRuntimePackage::Blender: return QStringLiteral("blender");
     case MissingRuntimeDetailsRuntimePackage::Chrome: return QStringLiteral("chrome");
@@ -226,6 +227,7 @@ std::optional<MissingRuntimeDetailsRuntimePackage> fromJsonString_MissingRuntime
     if (value == QStringLiteral("rust")) return MissingRuntimeDetailsRuntimePackage::Rust;
     if (value == QStringLiteral("manimgx")) return MissingRuntimeDetailsRuntimePackage::Manimgx;
     if (value == QStringLiteral("sd-cpp")) return MissingRuntimeDetailsRuntimePackage::SdCpp;
+    if (value == QStringLiteral("acestep")) return MissingRuntimeDetailsRuntimePackage::Acestep;
     if (value == QStringLiteral("wan2gp")) return MissingRuntimeDetailsRuntimePackage::Wan2gp;
     if (value == QStringLiteral("blender")) return MissingRuntimeDetailsRuntimePackage::Blender;
     if (value == QStringLiteral("chrome")) return MissingRuntimeDetailsRuntimePackage::Chrome;

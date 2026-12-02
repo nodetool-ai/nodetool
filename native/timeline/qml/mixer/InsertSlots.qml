@@ -1,17 +1,22 @@
+pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Shapes
 import NodeTool.UiPrimitives as Ui
 import QtQuick.Controls as Controls
 import NodeTool.Timeline
+import "../instruments"
+import "../instruments/DeviceCatalog.js" as Catalog
 Item {
     id: root
     property string channelId: ""
     property string channel: ""
+    // JSON data from the document, controller, or shared JavaScript API.
     property var effects: []
     property real maxListHeight: 96
     signal add(var effect)
     signal toggle(string effectId, bool enabled)
     signal open(string effectId, var anchor)
-    implicitHeight: list.height + (effects.length ? Ui.Metrics.micro : 0) + Ui.Metrics.compact
+    implicitHeight: list.height + (effects.length ? Ui.Metrics.micro : 0) + TimelineMetrics.mixerAddSlotHeight
     Flickable {
         id: list; width: parent.width; height: Math.min(contentHeight,root.maxListHeight)
         contentHeight: rows.height; clip: true
@@ -19,27 +24,48 @@ Item {
             id: rows; width: parent.width; spacing: Ui.Metrics.micro
             Repeater {
                 model: root.effects
-                delegate: Ui.Surface {
+                delegate: Rectangle {
+                    id: insertEntry
+                    // JSON record supplied by the delegate model.
                     required property var modelData
-                    width: rows.width; height: Ui.Metrics.compact
+                    width: rows.width; height: TimelineMetrics.mixerSlotHeight
+                    radius: TimelineMetrics.mixerSlotRadius
+                    color: TimelineVisuals.mixerEffectSlotFill
                     Ui.ToolbarIconButton {
-                        objectName: "bypass-" + modelData.id
-                        width: Ui.Metrics.compact
+                        objectName: "bypass-" + insertEntry.modelData.id
+                        width: TimelineMetrics.mixerSlotHeight; height: parent.height
                         iconName: "power"
-                        accessibleName: (modelData.enabled ? "Bypass " : "Enable ") + effectName.text
+                        iconColor: insertEntry.modelData.enabled ? Ui.Theme.accentPrimary : Ui.Theme.textDisabled
+                        accessibleName: (insertEntry.modelData.enabled ? "Bypass " : "Enable ") + effectLabel.text
                         checkable: true
-                        checked: !!modelData.enabled
-                        onClicked: root.toggle(modelData.id, !modelData.enabled)
+                        checked: !!insertEntry.modelData.enabled
+                        onClicked: root.toggle(insertEntry.modelData.id, !insertEntry.modelData.enabled)
                     }
                     Ui.EditorButton {
-                        id: effectName; objectName: "open-effect-" + modelData.id
-                        x: Ui.Metrics.compact; width: parent.width - x
+                        id: effectName; objectName: "open-effect-" + insertEntry.modelData.id
+                        x: TimelineMetrics.mixerSlotHeight; width: parent.width - x; height: parent.height
                         density: Ui.EditorButton.Compact
                         variant: Ui.EditorButton.Flat
                         contentAlignment: Qt.AlignLeft
-                        text: ({gain:"Gain",eq3:"3-Band EQ",filter:"Filter",compressor:"Compressor"})[modelData.type] || modelData.type
-                        textTone: modelData.enabled ? Ui.Text.Primary : Ui.Text.Disabled
-                        onClicked: root.open(modelData.id, effectName)
+                        // The label is drawn below, so a long name truncates inside the strip.
+                        text: effectLabel.text
+                        display: Controls.AbstractButton.IconOnly
+                        Controls.ToolTip.text: effectLabel.text
+                        Controls.ToolTip.visible: hovered
+                        Controls.ToolTip.delay: Ui.Metrics.tooltipDelay
+                        Ui.Text {
+                            id: effectLabel
+                            anchors.fill: parent; anchors.rightMargin: Ui.Metrics.xs
+                            verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                            role: Ui.Typography.SansCaption
+                            tone: insertEntry.modelData.enabled ? Ui.Text.Primary : Ui.Text.Disabled
+                            text: insertEntry.modelData.type === "vst"
+                            ? ((insertEntry.modelData.plugin && insertEntry.modelData.plugin.name) || "VST3 Plugin")
+                            : insertEntry.modelData.type === "fable" ? (TrackEffectsReference.data.strings.labels[insertEntry.modelData.kind] || insertEntry.modelData.kind)
+                            : (({gain:"Gain",eq3:"3-Band EQ",filter:"Filter",compressor:"Compressor"})[insertEntry.modelData.type] || insertEntry.modelData.type)
+                        }
+                        accessibleName: effectLabel.text
+                        onClicked: root.open(insertEntry.modelData.id, effectName)
                     }
                 }
             }
@@ -49,22 +75,32 @@ Item {
     Ui.EditorButton {
         id: addButton; objectName: "add-effect-" + root.channelId
         y: list.height + (root.effects.length ? Ui.Metrics.micro : 0)
-        width: parent.width; density: Ui.EditorButton.Compact; iconName: "add"
+        width: parent.width; height: TimelineMetrics.mixerAddSlotHeight
+        density: Ui.EditorButton.Compact; variant: Ui.EditorButton.Flat; iconName: "add"
         accessibleName: "Add effect to " + root.channel
         menuButton: true
         menuExpanded: addMenu.visible
         onClicked: addMenu.openAt(addButton)
-        Ui.ContextMenu {
-            id: addMenu
-            returnFocusTo: addButton
-            Repeater {
-                model: [{type:"gain",label:"Gain"},{type:"eq3",label:"3-Band EQ"},{type:"filter",label:"Filter"},{type:"compressor",label:"Compressor"}]
-                delegate: Ui.MenuItem {
-                    required property var modelData
-                    objectName: "add-" + modelData.type + "-" + root.channelId
-                    text: modelData.label; onTriggered: root.add(modelData.type)
-                }
+        // The empty slot: a dashed outline.
+        Shape {
+            anchors.fill: parent
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                strokeColor: Ui.Theme.borderControl; strokeWidth: Ui.Metrics.border; fillColor: "transparent"
+                strokeStyle: ShapePath.DashLine; dashPattern: [TimelineMetrics.mixerDashLength, TimelineMetrics.mixerDashLength]
+                PathRectangle { x: 0.5; y: 0.5; width: addButton.width - 1; height: addButton.height - 1; radius: TimelineMetrics.mixerSlotRadius }
             }
+        }
+        DeviceMenu {
+            id: addMenu
+            rowPrefix: "add-"
+            rowSuffix: "-" + root.channelId
+            searchLabel: qsTr("Search effects")
+            entries: Catalog.effectEntries(["gain", "eq3", "filter", "compressor"],
+                                           ({ gain: "Gain", eq3: "3-Band EQ", filter: "Filter", compressor: "Compressor" }), [], VstHost.effects)
+            onChosen: entry => root.add(entry.kind === "vst"
+                ? VstHost.makeVstEffect(entry.plugin ? { uid: entry.plugin.uid, name: entry.plugin.name, vendor: entry.plugin.vendor, path: entry.plugin.path } : ({}))
+                : entry.type)
         }
     }
 }

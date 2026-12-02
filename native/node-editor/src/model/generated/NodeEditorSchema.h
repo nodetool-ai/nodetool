@@ -284,6 +284,7 @@ enum class MissingRuntimeDetailsRuntimePackage {
     Rust,
     Manimgx,
     SdCpp,
+    Acestep,
     Wan2gp,
     Blender,
     Chrome,

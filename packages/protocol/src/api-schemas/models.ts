@@ -55,6 +55,7 @@ export const unifiedModel = z.object({
   has_model_index: z.boolean().nullish(),
   downloads: z.number().nullish(),
   likes: z.number().nullish(),
+  inpaint_modes: z.array(z.enum(["replace", "layer", "extract"])).nullish(),
   supported_tasks: z.array(z.string()).nullish(),
   trending_score: z.number().nullish(),
   image: z.string().nullish(),

@@ -1,9 +1,14 @@
 #include "remix/clip/RemixEdit.h"
 
+#include "app/EditRegistry.h"
+#include "edit/TypedEdits.h"
+
 #include <QCryptographicHash>
 #include <QStringList>
 
 #include <cmath>
+#include <limits>
+#include <optional>
 
 namespace nt::remix {
 namespace {
@@ -130,51 +135,138 @@ QString revertRefusal(const QJsonObject& raw, const QString& clipId) {
 }
 
 QJsonObject applyRemix(QJsonObject raw, const QJsonObject& payload) {
+    const auto result = typed::applyRemix(std::make_shared<const schema::Document>(app::parseAndNormalizeDocument(raw)), payload);
+    return result.root ? result.root->toJson() : raw;
+}
+QJsonObject revertRemix(QJsonObject raw, const QJsonObject& payload) {
+    const auto result = typed::revertRemix(std::make_shared<const schema::Document>(app::parseAndNormalizeDocument(raw)), payload);
+    return result.root ? result.root->toJson() : raw;
+}
+}  // namespace nt::remix
+
+namespace nt::remix::typed {
+namespace {
+using schema::ClipVersion;
+using schema::TimelineClip;
+constexpr double kSlackMs = 0.5;
+
+bool hasSpeedChange(const TimelineClip& clip) {
+    if (!clip.speedBakedOr() && (clip.speedMultiplier().has_value() || clip.extras.contains(u"speedMultiplier")) &&
+        std::abs(clip.speedMultiplierOr(1.0) - 1.0) > 1e-9) { return true; }
+    return nt::edit::hasTimeRemap(clip);
+}
+bool roomRefused(const edit::DocIndex& index, const TimelineClip& clip, double durationMs) {
+    if (durationMs <= clip.durationMsOr() + kSlackMs) { return false; }
+    const double start = clip.startMsOr();
+    double next = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < index.clipCount(); ++i) {
+        const auto& other = index.clipAt(i);
+        if (other.idOr() == clip.idOr() || other.trackIdOr() != clip.trackIdOr()) { continue; }
+        if (other.startMsOr() >= start) { next = std::min(next, other.startMsOr()); }
+    }
+    return start + durationMs > next + kSlackMs;
+}
+bool lockRefused(const edit::DocIndex& index, const TimelineClip& clip) {
+    const auto* track = index.track(clip.trackIdOr());
+    return clip.lockedOr() || (track && track->lockedOr());
+}
+const ClipVersion* versionNamed(const TimelineClip& clip, const QString& id) {
+    for (const auto& version : clip.versions()) {
+        if (version.idOr() == id) { return &version; }
+    }
+    return nullptr;
+}
+QJsonObject remixOf(const ClipVersion& take) { return take.paramOverridesSnapshot.toObject().value("remix").toObject(); }
+QJsonObject activeMeta(const TimelineClip& clip) {
+    const auto active = clip.activeTakeIdOr();
+    if (active.isEmpty()) { return {}; }
+    const auto* take = versionNamed(clip, active);
+    if (!take || take->assetIdOr() != clip.currentAssetIdOr()) { return {}; }
+    return remixOf(*take);
+}
+std::optional<SourceWindow> windowOf(const TimelineClip& clip) {
+    const auto meta = activeMeta(clip);
+    if (!meta.isEmpty()) {
+        const auto asset = meta.value("sourceAssetId").toString();
+        const double duration = meta.value("originalDurationMs").toDouble();
+        if (asset.isEmpty() || !(duration > 0)) { return std::nullopt; }
+        return SourceWindow{asset, meta.value("sourceTakeId").toString(), meta.value("originalInPointMs").toDouble(0), duration};
+    }
+    const auto asset = clip.currentAssetIdOr();
+    const double duration = clip.durationMsOr();
+    if (asset.isEmpty() || !(duration > 0)) { return std::nullopt; }
+    QString take;
+    const auto* active = versionNamed(clip, clip.activeTakeIdOr());
+    if (active && active->assetIdOr() == asset) {
+        take = active->idOr();
+    } else {
+        for (const auto& version : clip.versions()) {
+            if (version.assetIdOr() == asset) { take = version.idOr(); break; }
+        }
+    }
+    return SourceWindow{asset, take, clip.inPointMsOr(0), duration};
+}
+QString baselineId(const QString& clipId, const QString& assetId) {
+    return QString::fromLatin1(QCryptographicHash::hash((clipId + QStringLiteral(":baseline:") + assetId).toUtf8(), QCryptographicHash::Sha256).toHex().left(32));
+}
+// Where the source plays when a take switch puts it back: the web only applies a take's window
+// when its span is the clip's length, so the span follows the remix.
+schema::ClipVersionSourceMapping remixedMapping(schema::ClipVersionSourceMapping mapping, double startMs, double duration) {
+    const double rate = mapping.speedBaked.value_or(false) ? 1.0 : mapping.speedMultiplier.value_or(1.0);
+    mapping.inPointMs = startMs;
+    mapping.outPointMs = startMs + duration * (rate > 0 ? rate : 1.0);
+    return mapping;
+}
+}  // namespace
+
+app::EditResult applyRemix(const schema::Root& root, const QJsonObject& payload) {
     const auto clipId = payload.value("clipId").toString();
     const auto assetId = payload.value("assetId").toString();
     const auto takeId = payload.value("takeId").toString();
     const double duration = payload.value("durationMs").toDouble();
-    if (assetId.isEmpty() || takeId.isEmpty() || !std::isfinite(duration) || !(duration > 0)) { return raw; }
-    auto clips = raw.value("clips").toArray();
-    const int index = findClip(clips, clipId);
-    if (index < 0) { return raw; }
-    auto clip = clips.at(index).toObject();
-    auto versions = clip.value("versions").toArray();
-    if (!versionNamed(versions, takeId).isEmpty()) { return raw; }
-    if (!refusal(raw, clipId, duration).isEmpty()) { return raw; }
-    const auto window = sourceWindow(clip);
-    if (!window) { return raw; }
+    if (assetId.isEmpty() || takeId.isEmpty() || !std::isfinite(duration) || !(duration > 0)) { return {}; }
+    edit::DocIndex index(root);
+    const auto at = index.clipIndex(clipId);
+    if (!at) { return {}; }
+    const auto& source = index.clipAt(*at);
+    if (source.mediaTypeOr() != u"audio" || lockRefused(index, source) || source.currentAssetIdOr().isEmpty() || hasSpeedChange(source) ||
+        roomRefused(index, source, duration)) { return {}; }
+    if (versionNamed(source, takeId)) { return {}; }
+    const auto window = windowOf(source);
+    if (!window) { return {}; }
 
-    const auto previous = activeRemix(clip);
+    const auto previous = activeMeta(source);
     const auto createdAt = payload.value("createdAt").toString();
+    const bool hasCreatedAt = payload.value("createdAt").isString();
+    const QString dependencyHash = source.dependencyHash().value_or(QString());
     QString sourceTake = window->takeId;
-    // Where the source plays when a take switch puts it back: the web only applies a take's window
-    // when its span is the clip's length, so the span follows the remix.
-    const auto remixedMapping = [&](QJsonObject mapping) {
-        const double rate = mapping.value("speedBaked").toBool() ? 1.0 : mapping.value("speedMultiplier").toDouble(1.0);
-        mapping.insert("inPointMs", window->startMs);
-        mapping.insert("outPointMs", window->startMs + duration * (rate > 0 ? rate : 1.0));
-        return mapping;
-    };
+    auto versions = source.versions();
     if (sourceTake.isEmpty()) {
         sourceTake = baselineId(clipId, window->assetId);
-        QJsonObject mapping;
-        for (const auto* field : {"inPointMs", "outPointMs", "speedMultiplier", "speedBaked"}) {
-            if (clip.contains(field)) { mapping.insert(field, clip.value(field)); }
-        }
-        QJsonObject baseline{{"id", sourceTake}, {"assetId", window->assetId}, {"status", "success"}, {"createdAt", createdAt},
-                             {"workflowUpdatedAt", createdAt}, {"jobId", ""}, {"dependencyHash", clip.value("dependencyHash").toString()},
-                             {"paramOverridesSnapshot", clip.value("paramOverrides").toObject()}, {"source", sourceKind(clip)},
-                             {"sourceMapping", remixedMapping(mapping)}};
+        schema::ClipVersionSourceMapping mapping;
+        mapping.inPointMs = source.inPointMs;
+        mapping.outPointMs = source.outPointMs;
+        mapping.speedMultiplier = source.speedMultiplier();
+        mapping.speedBaked = source.speedBaked();
+        const bool imported = source.sourceTypeOr() != u"generated";
+        ClipVersion baseline;
+        baseline = baseline.withId(sourceTake).withAssetId(window->assetId).withStatus(schema::ClipVersionStatus::Success)
+                       .withJobId(QString()).withDependencyHash(dependencyHash)
+                       .withParamOverridesSnapshot(source.paramOverrides().value_or(QJsonObject{}));
+        if (hasCreatedAt) { baseline = baseline.withCreatedAt(createdAt).withWorkflowUpdatedAt(createdAt); }
+        else { baseline.setOmitted(ClipVersion::Field::CreatedAt, true); baseline.setOmitted(ClipVersion::Field::WorkflowUpdatedAt, true); }
+        baseline.source = imported ? schema::ClipVersionSource::Imported : schema::ClipVersionSource::Generated;
+        baseline.sourceMapping = schema::Box<schema::ClipVersionSourceMapping>(remixedMapping(std::move(mapping), window->startMs, duration));
         const double sourceDuration = payload.value("sourceDurationMs").toDouble();
-        if (std::isfinite(sourceDuration) && sourceDuration > 0) { baseline.insert("durationMs", sourceDuration); }
-        versions.append(baseline);
+        if (std::isfinite(sourceDuration) && sourceDuration > 0) { baseline.durationMs = sourceDuration; }
+        versions = versions.push_back(std::move(baseline));
     } else {
-        for (int i = 0; i < versions.size(); ++i) {
-            auto version = versions.at(i).toObject();
-            if (version.value("id").toString() != sourceTake) { continue; }
-            version.insert("sourceMapping", remixedMapping(version.value("sourceMapping").toObject()));
-            versions.replace(i, version);
+        for (std::size_t i = 0; i < versions.size(); ++i) {
+            if (versions[i].idOr() != sourceTake) { continue; }
+            auto version = versions[i];
+            version.sourceMapping = schema::Box<schema::ClipVersionSourceMapping>(
+                remixedMapping(version.sourceMapping ? version.sourceMapping->get() : schema::ClipVersionSourceMapping{}, window->startMs, duration));
+            versions = versions.set(i, std::move(version));
             break;
         }
     }
@@ -184,59 +276,68 @@ QJsonObject applyRemix(QJsonObject raw, const QJsonObject& payload) {
     meta.insert("sourceAssetId", window->assetId);
     meta.insert("sourceTakeId", sourceTake);
     meta.insert("originalDurationMs", window->durationMs);
-    const auto original = previous.isEmpty() ? clip : previous;
     const bool fromRemix = !previous.isEmpty();
-    for (const auto* field : {"InPointMs", "OutPointMs"}) {
-        const QString key = QStringLiteral("original") + field;
-        const QString clipKey = QString::fromLatin1(field).replace(0, 1, QString::fromLatin1(field).at(0).toLower());
-        if (fromRemix ? original.contains(key) : original.contains(clipKey)) {
-            meta.insert(key, fromRemix ? original.value(key) : original.value(clipKey));
+    if (fromRemix) {
+        for (const auto* key : {"originalInPointMs", "originalOutPointMs"}) {
+            if (previous.contains(key)) { meta.insert(key, previous.value(key)); }
         }
+    } else {
+        if (source.inPointMs.has_value()) { meta.insert("originalInPointMs", *source.inPointMs); }
+        if (source.outPointMs.has_value()) { meta.insert("originalOutPointMs", *source.outPointMs); }
     }
     // The web copies a take's snapshot onto the clip when the take is chosen, so it keeps the clip's own overrides.
-    auto snapshot = clip.value("paramOverrides").toObject();
+    auto snapshot = source.paramOverrides().value_or(QJsonObject{}).toObject();
     snapshot.insert("remix", meta);
-    QJsonObject take{{"id", takeId}, {"assetId", assetId}, {"status", "success"}, {"createdAt", createdAt}, {"workflowUpdatedAt", createdAt},
-                     {"jobId", ""}, {"dependencyHash", clip.value("dependencyHash").toString()},
-                     {"paramOverridesSnapshot", snapshot}, {"durationMs", duration}, {"source", "imported"},
-                     {"label", takeLabel(duration)}, {"parentTakeId", sourceTake},
-                     {"sourceMapping", QJsonObject{{"inPointMs", 0}, {"outPointMs", duration}}}};
-    versions.append(take);
+    ClipVersion take;
+    take = take.withId(takeId).withAssetId(assetId).withStatus(schema::ClipVersionStatus::Success)
+               .withJobId(QString()).withDependencyHash(dependencyHash).withParamOverridesSnapshot(snapshot);
+    if (hasCreatedAt) { take = take.withCreatedAt(createdAt).withWorkflowUpdatedAt(createdAt); }
+    else { take.setOmitted(ClipVersion::Field::CreatedAt, true); take.setOmitted(ClipVersion::Field::WorkflowUpdatedAt, true); }
+    take.durationMs = duration;
+    take.source = schema::ClipVersionSource::Imported;
+    take.label = takeLabel(duration);
+    take.parentTakeId = sourceTake;
+    schema::ClipVersionSourceMapping whole;
+    whole.inPointMs = 0;
+    whole.outPointMs = duration;
+    take.sourceMapping = schema::Box<schema::ClipVersionSourceMapping>(std::move(whole));
+    versions = versions.push_back(std::move(take));
 
-    clip.insert("versions", versions);
-    clip.insert("currentAssetId", assetId);
-    clip.insert("activeTakeId", takeId);
-    clip.insert("durationMs", duration);
-    clip.insert("inPointMs", 0);
-    clip.insert("outPointMs", duration);
-    clips.replace(index, clip);
-    raw.insert("clips", clips);
-    return raw;
+    TimelineClip clip = source.withVersions(std::move(versions)).withDurationMs(duration);
+    clip.editCold([&](auto& cold) {
+        cold.currentAssetId = assetId;
+        cold.activeTakeId = takeId;
+    });
+    clip.inPointMs = 0;
+    clip.outPointMs = duration;
+    for (const auto* key : {"currentAssetId", "activeTakeId", "inPointMs", "outPointMs"}) { schema::dropExtrasKey(clip.extras, QString::fromLatin1(key)); }
+    edit::ClipChanges changes(index);
+    changes.set(*at, std::move(clip));
+    return {changes.commit(), {}};
 }
 
-QJsonObject revertRemix(QJsonObject raw, const QJsonObject& payload) {
-    const auto clipId = payload.value("clipId").toString();
-    if (!revertRefusal(raw, clipId).isEmpty()) { return raw; }
-    auto clips = raw.value("clips").toArray();
-    const int index = findClip(clips, clipId);
-    auto clip = clips.at(index).toObject();
-    const auto meta = activeRemix(clip);
-    clip.insert("currentAssetId", meta.value("sourceAssetId"));
-    clip.insert("durationMs", meta.value("originalDurationMs"));
-    if (clip.value("paramOverrides").toObject().contains("remix")) {
-        auto overrides = clip.value("paramOverrides").toObject();
-        overrides.remove("remix");
-        clip.insert("paramOverrides", overrides);
-    }
-    if (!meta.value("sourceTakeId").toString().isEmpty()) { clip.insert("activeTakeId", meta.value("sourceTakeId")); }
-    else { clip.remove("activeTakeId"); }
-    for (const auto* field : {"InPointMs", "OutPointMs"}) {
-        const QString key = QStringLiteral("original") + field;
-        const QString clipKey = QString::fromLatin1(field).replace(0, 1, QString::fromLatin1(field).at(0).toLower());
-        if (meta.contains(key)) { clip.insert(clipKey, meta.value(key)); } else { clip.remove(clipKey); }
-    }
-    clips.replace(index, clip);
-    raw.insert("clips", clips);
-    return raw;
+app::EditResult revertRemix(const schema::Root& root, const QJsonObject& payload) {
+    edit::DocIndex index(root);
+    const auto at = index.clipIndex(payload.value("clipId").toString());
+    if (!at) { return {}; }
+    const auto& source = index.clipAt(*at);
+    const auto meta = activeMeta(source);
+    if (meta.isEmpty() || lockRefused(index, source) || roomRefused(index, source, meta.value("originalDurationMs").toDouble())) { return {}; }
+    TimelineClip clip = source.withDurationMs(meta.value("originalDurationMs").toDouble());
+    const auto sourceTake = meta.value("sourceTakeId").toString();
+    clip.editCold([&](auto& cold) {
+        cold.currentAssetId = meta.value("sourceAssetId").toString();
+        if (sourceTake.isEmpty()) { cold.activeTakeId.reset(); } else { cold.activeTakeId = sourceTake; }
+        if (cold.paramOverrides && cold.paramOverrides->isObject()) {
+            auto overrides = cold.paramOverrides->toObject();
+            if (overrides.contains("remix")) { overrides.remove("remix"); cold.paramOverrides = overrides; }
+        }
+    });
+    for (const auto* key : {"currentAssetId", "activeTakeId", "inPointMs", "outPointMs"}) { schema::dropExtrasKey(clip.extras, QString::fromLatin1(key)); }
+    if (meta.contains("originalInPointMs")) { clip.inPointMs = meta.value("originalInPointMs").toDouble(); } else { clip.inPointMs.reset(); }
+    if (meta.contains("originalOutPointMs")) { clip.outPointMs = meta.value("originalOutPointMs").toDouble(); } else { clip.outPointMs.reset(); }
+    edit::ClipChanges changes(index);
+    changes.set(*at, std::move(clip));
+    return {changes.commit(), {}};
 }
-}  // namespace nt::remix
+}  // namespace nt::remix::typed

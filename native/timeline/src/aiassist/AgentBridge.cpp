@@ -1,4 +1,6 @@
 #include "aiassist/AgentBridge.h"
+#include "aiassist/JsonBoundary.h"
+#include "aiassist/StoryEdits.h"
 #include "aiassist/AssistDocument.h"
 #include "app/EditRegistry.h"
 #include "edit/ClipOps.h"
@@ -222,149 +224,9 @@ QStringList joinedStrings(const QJsonArray &values) {
 } // namespace
 QJsonObject assistantPlanningEdit(const QString &name, QJsonObject raw,
                                   const QJsonObject &payload) {
-  auto setup = raw.value("setup").toObject();
-  if (!setup.contains("stage")) {
-    setup.insert("stage", "idea");
-  }
-  if (!setup.contains("brief")) {
-    setup.insert("brief", "");
-  }
-  if (name == "ui_timeline_set_setup") {
-    for (const auto *field : {"stage", "brief", "format"}) {
-      if (payload.contains(field)) {
-        if (!payload.value(field).isString()) {
-          return raw;
-        }
-        setup.insert(field, payload.value(field));
-      }
-    }
-    if (payload.contains("voiceover")) {
-      if (!payload.value("voiceover").isBool()) {
-        return raw;
-      }
-      setup.insert("voiceover", payload.value("voiceover"));
-    }
-    if (!QStringList{"idea", "format", "review", "look", "done"}.contains(
-            setup.value("stage").toString())) {
-      return raw;
-    }
-  } else if (name == "ui_timeline_plan_beats") {
-    const auto input = payload.value("beats").toArray();
-    if (input.isEmpty()) {
-      return raw;
-    }
-    QJsonArray beats;
-    for (const auto &value : input) {
-      if (!value.isObject()) {
-        return raw;
-      }
-      const auto authored = value.toObject();
-      for (const auto *field : {"transition", "voiceover"}) {
-        if (authored.contains(field) && !authored.value(field).isString()) {
-          return raw;
-        }
-      }
-      if (authored.contains("music") && !authored.value("music").isBool()) {
-        return raw;
-      }
-      const auto duration = authored.value("durationMs");
-      if (authored.value("prompt").toString().trimmed().isEmpty() ||
-          !duration.isDouble() || !std::isfinite(duration.toDouble()) ||
-          duration.toDouble() <= 0) {
-        return raw;
-      }
-      QJsonObject beat{
-          {"id", nt::edit::newId()},
-          {"prompt", authored.value("prompt").toString().trimmed()},
-          {"duration_ms", std::max(1.0, std::round(duration.toDouble()))}};
-      if (authored.contains("production")) {
-        const auto validated =
-            assistantValidateProduction(authored.value("production"));
-        if (validated.contains("error")) {
-          return raw;
-        }
-        beat.insert("production", validated.value("value"));
-      }
-      for (const auto *field :
-           {"transition", "voiceover", "music", "source_clip_id"}) {
-        if (authored.contains(field)) {
-          beat.insert(field, authored.value(field));
-        }
-      }
-      if (beat.contains("source_clip_id")) {
-        QStringList ids;
-        for (const auto &value : raw.value("clips").toArray()) {
-          ids.append(value.toObject().value("id").toString());
-        }
-        const auto resolved =
-            resolveId(beat.value("source_clip_id").toString(), ids);
-        if (!resolved) {
-          return raw;
-        }
-        beat.insert("source_clip_id", *resolved);
-      }
-      beats.append(beat);
-    }
-    setup.insert("beats", beats);
-    setup.insert("stage", "review");
-  } else if (name == "ui_timeline_update_beat" ||
-             name == "ui_timeline_remove_beat") {
-    auto beats = setup.value("beats").toArray();
-    const auto target = payload.value("beat").toString();
-    int index = -1;
-    bool number = false;
-    const int position = target.toInt(&number);
-    if (number && position > 0 && position <= beats.size()) {
-      index = position - 1;
-    } else {
-      QStringList ids;
-      for (const auto &value : beats) {
-        ids.append(value.toObject().value("id").toString());
-      }
-      const auto resolved = resolveId(target, ids);
-      if (resolved) {
-        for (qsizetype i = 0; i < beats.size(); ++i) {
-          if (beats.at(i).toObject().value("id").toString() == *resolved) {
-            index = static_cast<int>(i);
-            break;
-          }
-        }
-      }
-    }
-    if (index < 0) {
-      return raw;
-    }
-    if (name == "ui_timeline_remove_beat") {
-      beats.removeAt(index);
-    } else {
-      auto beat = beats.at(index).toObject();
-      for (const auto *field : {"prompt", "voiceover", "music"}) {
-        if (payload.contains(field)) {
-          beat.insert(field, payload.value(field));
-        }
-      }
-      if (payload.contains("durationMs")) {
-        const double duration = payload.value("durationMs").toDouble();
-        if (!std::isfinite(duration) || duration <= 0) {
-          return raw;
-        }
-        beat.insert("duration_ms", std::max(1.0, std::round(duration)));
-      }
-      if (payload.contains("transition")) {
-        if (payload.value("transition").isNull()) {
-          beat.remove("transition");
-        } else {
-          beat.insert("transition", payload.value("transition"));
-        }
-      }
-      beats[index] = beat;
-    }
-    setup.insert("beats", beats);
-  } else {
-    return raw;
-  }
-  raw.insert("setup", setup);
-  return raw;
+  const auto root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(raw));
+  const auto result = typed::assistantPlanning(name, root, payload);
+  return result.root ? result.root->toJson() : raw;  // json-boundary: the agent JSON document entry
 }
 QJsonObject assistantDirectorRequest(const QJsonObject &raw, bool replan,
                                      const QString &provider,
@@ -454,7 +316,7 @@ QJsonObject assistantDirectorRequest(const QJsonObject &raw, bool replan,
     }
   }
   auto schema =
-      QJsonDocument::fromJson(
+      QJsonDocument::fromJson(  // json-boundary: the response schema literal
           R"nativejson({"type":"object","additionalProperties":false,"required":["title","scenes","shots"],"properties":{"title":{"type":"string"},"logline":{"type":"string"},"style_bible":{"type":"string"},"aspect_ratio":{"type":"string"},"narration":{"type":"string"},"music_prompt":{"type":"string"},"scenes":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"required":["id","slugline"],"properties":{"id":{"type":"string"},"slugline":{"type":"string"},"lighting":{"type":"string"}}}},"shots":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"object","additionalProperties":false,"required":["scene_id","action"],"properties":{"scene_id":{"type":"string"},"slug":{"type":"string"},"action":{"type":"string"},"motion":{"type":"string"},"dialogue":{"type":"string"},"narration":{"type":"string"},"duration_seconds":{"type":"number"},"look_preset_ids":{"type":"array","items":{"type":"string"},"maxItems":3},"camera":{"type":"object","additionalProperties":false,"properties":{"framing":{"type":"string"},"lens":{"type":"string"},"angle":{"type":"string"},"movement":{"type":"string"},"preset_ids":{"type":"array","items":{"type":"string"},"maxItems":3},"equipment":{"type":"string"}}}}}}}})nativejson")
           .object();
   auto properties = schema.value("properties").toObject();
@@ -495,7 +357,7 @@ QJsonArray assistantDirectorBeats(const QJsonObject &raw,
   if (data.isString()) {
     QString text = data.toString().trimmed();
     text.remove(QRegularExpression("^```(?:json)?\\s*|\\s*```$"));
-    data = QJsonDocument::fromJson(text.toUtf8()).object();
+    data = QJsonDocument::fromJson(text.toUtf8()).object();  // json-boundary: the model reply
   }
   const auto screenplay = data.toObject();
   auto shots = screenplay.value("shots").toArray();
@@ -594,7 +456,7 @@ QString assistantFingerprint(const QJsonObject &value) {
         }
         first = false;
         auto encoded =
-            QJsonDocument(QJsonArray{key}).toJson(QJsonDocument::Compact);
+            QJsonDocument(QJsonArray{key}).toJson(QJsonDocument::Compact);  // json-boundary: text for the agent
         output += encoded.mid(1, encoded.size() - 2);
         output += ':';
         output += canonical(object.value(key));
@@ -616,7 +478,7 @@ QString assistantFingerprint(const QJsonObject &value) {
       return output;
     }
     const auto encoded =
-        QJsonDocument(QJsonArray{item}).toJson(QJsonDocument::Compact);
+        QJsonDocument(QJsonArray{item}).toJson(QJsonDocument::Compact);  // json-boundary: text for the agent
     return encoded.mid(1, encoded.size() - 2);
   };
   const auto text = QString::fromUtf8(canonical(value));
@@ -1568,235 +1430,32 @@ QJsonObject assistantPrepareBeatCut(QJsonObject raw,
           {"costKnown", false},
           {"estimatedCredits", QJsonValue::Null}};
 }
-QJsonObject assistantDraft(QJsonObject raw, const QJsonObject &payload) {
-  const auto kind = payload.value("kind").toString();
-  const auto media = kind == "text-to-audio"   ? QStringLiteral("audio")
-                     : kind == "text-to-image" ? QStringLiteral("image")
-                     : kind == "text-to-video" ? QStringLiteral("video")
-                                               : QString{};
-  const auto trackType =
-      media == "audio" ? QStringLiteral("audio") : QStringLiteral("video");
-  if (media.isEmpty() || !payload.value("prompt").isString() ||
-      payload.value("id").toString().isEmpty()) {
-    return raw;
-  }
-  for (const auto *field :
-       {"provider", "model", "voice", "aspectRatio", "resolution"}) {
-    if (payload.contains(field) && !payload.value(field).isString()) {
-      return raw;
-    }
-  }
-  for (const auto *field : {"startMs", "durationMs", "width", "height"}) {
-    if (payload.contains(field) &&
-        (!payload.value(field).isDouble() ||
-         !std::isfinite(payload.value(field).toDouble()) ||
-         (QString(field) == "startMs"
-              ? payload.value(field).toDouble() < 0
-              : payload.value(field).toDouble() <= 0))) {
-      return raw;
-    }
-  }
-  const double duration =
-      payload.value("durationMs").toDouble(media == "audio" ? 3000 : 5000);
-  if (!std::isfinite(duration) || duration <= 0) {
-    return raw;
-  }
-  auto tracks = raw.value("tracks").toArray();
-  QString trackId = payload.value("trackId").toString();
-  bool foundType = false, found = false;
-  for (const auto &value : tracks) {
-    const auto track = value.toObject();
-    if (!trackId.isEmpty() && track.value("id").toString() != trackId) {
-      continue;
-    }
-    if (track.value("type").toString() != trackType &&
-        !(media == "image" && track.value("type") == "overlay")) {
-      continue;
-    }
-    foundType = true;
-    if (!track.value("locked").toBool()) {
-      trackId = track.value("id").toString();
-      found = true;
-      break;
-    }
-  }
-  if (!found) {
-    if (!trackId.isEmpty() || foundType) {
-      return raw;
-    }
-    trackId = nt::edit::newId();
-    tracks.append(
-        QJsonObject{{"id", trackId},
-                    {"type", trackType},
-                    {"name", trackType == "audio" ? "Audio" : "Video"},
-                    {"index", tracks.size()},
-                    {"visible", true},
-                    {"locked", false}});
-  }
-  auto clips = raw.value("clips").toArray();
-  double start = 0;
-  for (const auto &value : clips) {
-    const auto clip = value.toObject();
-    if (clip.value("id") == payload.value("id")) {
-      return raw;
-    }
-    if (clip.value("trackId") == trackId) {
-      start = std::max(start, clip.value("startMs").toDouble() +
-                                  clip.value("durationMs").toDouble());
-    }
-  }
-  start = payload.value("startMs").toDouble(start);
-  if (!std::isfinite(start) || start < 0) {
-    return raw;
-  }
-  QJsonObject clip{{"id", payload.value("id")},
-                   {"trackId", trackId},
-                   {"name", payload.value("prompt").toString().left(40)},
-                   {"mediaType", media},
-                   {"sourceType", "generated"},
-                   {"bindingKind", kind},
-                   {"prompt", payload.value("prompt")},
-                   {"startMs", start},
-                   {"durationMs", duration},
-                   {"status", "draft"},
-                   {"locked", false},
-                   {"versions", QJsonArray{}}};
-  for (const auto *field : {"provider", "model", "voice", "width", "height",
-                            "aspectRatio", "resolution"}) {
-    if (payload.contains(field)) {
-      clip.insert(field, payload.value(field));
-    }
-  }
-  clips.append(clip);
-  raw.insert("clips", clips);
-  raw.insert("tracks", tracks);
-  raw.insert("durationMs",
-             std::max(raw.value("durationMs").toDouble(), start + duration));
-  return raw;
-}
 QJsonObject assistantEdit(const QString &name, QJsonObject raw,
                           const QJsonObject &payload) {
-  nt::edit::EditDoc doc;
-  for (const auto &value : raw.value("clips").toArray()) {
-    doc.clips.push_back(value.toObject());
-  }
-  for (const auto &value : raw.value("tracks").toArray()) {
-    const auto track = value.toObject();
-    doc.tracks.push_back({track.value("id").toString(),
-                          track.value("type").toString(),
-                          track.value("locked").toBool()});
-  }
-  for (const auto &value : raw.value("mediaTracks").toArray()) {
-    doc.clipsWithMediaTracks.insert(
-        value.toObject().value("clipId").toString());
-  }
-  const auto id = payload.value("clipId").toString();
-  const auto source =
-      std::find_if(doc.clips.begin(), doc.clips.end(), [&id](const auto &clip) {
-        return clip.value("id").toString() == id;
-      });
-  if (source == doc.clips.end()) {
-    return raw;
-  }
-  auto clips = doc.clips;
-  if (name == "ui_timeline_set_clip_binding") {
-    if (source->value("sourceType") != "generated" ||
-        nt::edit::lockedUserTargetIds(doc).contains(id)) {
-      return raw;
-    }
-    for (const auto *field : {"prompt", "negativePrompt", "provider", "model",
-                              "voice", "aspectRatio", "resolution"}) {
-      if (payload.contains(field) && !payload.value(field).isString()) {
-        return raw;
-      }
-    }
-    for (const auto *field :
-         {"width", "height", "strength", "numInferenceSteps"}) {
-      if (payload.contains(field) &&
-          (!payload.value(field).isDouble() ||
-           !std::isfinite(payload.value(field).toDouble()))) {
-        return raw;
-      }
-    }
-    auto changed = *source;
-    for (const auto *field : {"prompt", "negativePrompt", "provider", "model",
-                              "voice", "width", "height", "aspectRatio",
-                              "resolution", "strength", "numInferenceSteps"}) {
-      if (payload.contains(field)) {
-        changed.insert(field, payload.value(field));
-      }
-    }
-    *std::find_if(clips.begin(), clips.end(), [&id](const auto &clip) {
-      return clip.value("id").toString() == id;
-    }) = changed;
-  } else if (name == "ui_timeline_move_clip") {
-    const auto start = payload.value("startMs");
-    const double target = start.isDouble()
-                              ? start.toDouble()
-                              : source->value("startMs").toDouble();
-    if (!std::isfinite(target)) {
-      return raw;
-    }
-    clips = nt::edit::moveClip(
-        doc, id, std::max(0.0, target) - source->value("startMs").toDouble(),
-        payload.value("trackId").toString(source->value("trackId").toString()),
-        true);
-    // Drop the moved clips as a drag does in the default Overwrite mode, so
-    // a move never stacks two clips on one track.
-    nt::edit::IdSet moved;
-    for (size_t i = 0; i < clips.size() && i < doc.clips.size(); ++i) {
-      if (clips[i] != doc.clips[i]) {
-        moved.insert(clips[i].value("id").toString());
-      }
-    }
-    if (!moved.empty()) {
-      auto movedDoc = doc;
-      movedDoc.clips = clips;
-      clips = nt::edit::resolveDropAction(movedDoc, moved, "overwrite");
-    }
-  } else if (name == "ui_timeline_delete_clip") {
-    clips = nt::edit::deleteSelected(doc, {id});
-  } else if (name == "ui_timeline_split_clip") {
-    if (!payload.value("atMs").isDouble() ||
-        !std::isfinite(payload.value("atMs").toDouble())) {
-      return raw;
-    }
-    clips =
-        nt::edit::splitClipAtTime(doc, id, payload.value("atMs").toDouble());
-  }
-  QJsonArray array;
-  for (const auto &clip : clips) {
-    array.append(clip);
-  }
-  raw.insert("clips", array);
-  return raw;
+  app::EditResult (*edit)(const schema::Root &, const QJsonObject &) = nullptr;
+  if (name == "ui_timeline_set_clip_binding") { edit = typed::setClipBinding; }
+  else if (name == "ui_timeline_move_clip") { edit = typed::moveClip; }
+  else if (name == "ui_timeline_delete_clip") { edit = typed::deleteClip; }
+  else if (name == "ui_timeline_split_clip") { edit = typed::splitClip; }
+  return edit ? typed::viaTyped(raw, edit, payload) : raw;
 }
 namespace {
 const bool registered = [] {
   for (const auto &name :
        {"ui_timeline_set_setup", "ui_timeline_plan_beats",
         "ui_timeline_update_beat", "ui_timeline_remove_beat"}) {
-    nt::app::registerEdit(QString("assistant.") + name,
-                          [name](QJsonObject raw, const QJsonObject &payload) {
-                            return assistantPlanningEdit(name, std::move(raw),
-                                                         payload);
-                          });
+    nt::app::registerEdit(
+        QString("assistant.") + name,
+        [name = QString(name)](const nt::schema::Root &root, const QJsonObject &payload) {
+          return typed::assistantPlanning(name, root, payload);
+        });
   }
-  nt::app::registerEdit(
-      "assistant.commitBeatGeneration",
-      [](QJsonObject raw, const QJsonObject &payload) {
-        const auto document = payload.value("document").toObject();
-        return document.value("id") == raw.value("id") ? document : raw;
-      });
-  nt::app::registerEdit("assistant.generateClip", assistantDraft);
-  for (const auto &name :
-       {"ui_timeline_move_clip", "ui_timeline_delete_clip",
-        "ui_timeline_split_clip", "ui_timeline_set_clip_binding"}) {
-    nt::app::registerEdit(QString("assistant.") + name,
-                          [name](QJsonObject raw, const QJsonObject &payload) {
-                            return assistantEdit(name, std::move(raw), payload);
-                          });
-  }
+  nt::app::registerEdit("assistant.commitBeatGeneration", typed::commitBeatGeneration);
+  nt::app::registerEdit("assistant.generateClip", typed::generateClip);
+  nt::app::registerEdit("assistant.ui_timeline_set_clip_binding", typed::setClipBinding);
+  nt::app::registerEdit("assistant.ui_timeline_move_clip", typed::moveClip);
+  nt::app::registerEdit("assistant.ui_timeline_delete_clip", typed::deleteClip);
+  nt::app::registerEdit("assistant.ui_timeline_split_clip", typed::splitClip);
   return true;
 }();
 } // namespace

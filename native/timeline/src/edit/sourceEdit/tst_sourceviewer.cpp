@@ -121,7 +121,7 @@ private slots:
     }
     void rangeDragPreviewAndCancel() {
         state->markIn(1000); state->markOut(3000);
-        QSignalSpy changes(&model, &TimelineModel::clipsChanged);
+        QSignalSpy changes(&model, &TimelineModel::changed);
         state->beginRangeDrag("in"); state->updateRangeDrag(500);
         QVERIFY(state->rangeDragging()); QCOMPARE(state->inMs(), 1500.0);
         state->cancelRangeDrag(); QCOMPARE(state->inMs(), 1000.0);
@@ -494,7 +494,7 @@ private slots:
     }
     void marking() {
         const auto before = doc();
-        QSignalSpy modelChanges(&model, &TimelineModel::clipsChanged);
+        QSignalSpy modelChanges(&model, &TimelineModel::changed);
         QSignalSpy trackChanges(model.tracks(), &QAbstractItemModel::modelReset);
         auto* lane = item("trackLane-v"); QVERIFY(lane);
         auto* laneModel = lane->property("clipModel").value<QObject*>(); QVERIFY(laneModel);

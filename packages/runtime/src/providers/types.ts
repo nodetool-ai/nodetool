@@ -117,6 +117,8 @@ export interface TextToSpeechParams {
 }
 
 export interface MusicModel {
+  /** Inpaint modes. When omitted, only replace is supported. */
+  inpaintModes?: MusicInpaintMode[];
   id: string;
   name: string;
   provider: ProviderId;
@@ -674,12 +676,38 @@ export interface VectorizeImageParams {
 }
 
 /**
+ * Musical facts and provider hooks that every music call can take. A
+ * provider that cannot use a field ignores it.
+ */
+export interface MusicConditioning {
+  /** Tempo in beats per minute. */
+  bpm?: number;
+  /** Key and mode, e.g. "A minor". Unset lets the model choose. */
+  key?: string;
+  /** Beats per bar. */
+  timeSignature?: number;
+  /**
+   * Settings that only one provider reads, e.g. `lm_model`, `steps` and
+   * `audio_codes` for `acestep`. Other providers ignore them.
+   */
+  providerOptions?: Record<string, unknown> | null;
+  /**
+   * A provider with its own job queue calls this before its first await when
+   * the job must wait behind an earlier job, and then calls `onRunning` when
+   * the job starts. A provider that never calls it runs the job at once.
+   */
+  onQueued?: () => void;
+  /** Called when a queued job leaves the provider's queue and starts. */
+  onRunning?: () => void;
+}
+
+/**
  * Generate music / instrumental audio from a text prompt. Mirrors the
  * `TextTo<Media>Params` pattern. Music providers return a fully-encoded audio
  * file (mp3/wav/flac), so {@link BaseProvider.textToMusic} resolves to an
  * {@link EncodedAudioResult} rather than raw PCM samples.
  */
-export interface TextToMusicParams {
+export interface TextToMusicParams extends MusicConditioning {
   signal?: AbortSignal;
   model: MusicModel;
   /** Free-text description of the desired music (style, mood, instruments). */
@@ -719,7 +747,7 @@ export const MUSIC_TASKS = [
 export type MusicTask = (typeof MUSIC_TASKS)[number];
 
 /** Fields every music task that starts from an existing song shares. */
-export interface MusicSourceParams {
+export interface MusicSourceParams extends MusicConditioning {
   signal?: AbortSignal;
   model: MusicModel;
   /** Target style, mood and instruments for the new audio. */
@@ -1135,6 +1163,15 @@ export interface StreamingAudioChunk {
  * rather than raw PCM samples.
  */
 export interface EncodedAudioResult {
+  /** The seed the provider used, when it reports one. */
+  seed?: number;
+  /** Backend name and version, e.g. "acestep.cpp@07abf07". */
+  backend?: string;
+  /**
+   * Provider facts a later call can send back in `providerOptions`, e.g.
+   * `audio_codes` from `acestep` for an exact replay.
+   */
+  providerData?: Record<string, unknown>;
   data: Uint8Array;
   mimeType: string;
 }

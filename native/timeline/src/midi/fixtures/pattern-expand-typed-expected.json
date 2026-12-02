@@ -1,0 +1,3451 @@
+{
+    "budget_segments_error": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "error": "Pattern expansion exceeds 16384 loop segments.",
+        "notes": [
+        ]
+    },
+    "budget_wander_error": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "error": "Wander replay exceeds the work budget. Supply wanderPos.",
+        "notes": [
+        ]
+    },
+    "chords_degree": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:d1:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:d2:0:0:0:0",
+                "pitch": 83,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:d2:0:0:1:0",
+                "pitch": 95,
+                "startTick": 240,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:d1:0:0:2:0",
+                "pitch": 69,
+                "startTick": 480,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:d2:0:0:2:0",
+                "pitch": 90,
+                "startTick": 480,
+                "velocity": 100
+            }
+        ]
+    },
+    "derive_automation_overlay": [
+        {
+            "enabled": true,
+            "id": "stored1",
+            "points": [
+                {
+                    "timeMs": 0,
+                    "value": 200
+                },
+                {
+                    "timeMs": 499.999,
+                    "value": 274.99985
+                },
+                {
+                    "easing": "hold",
+                    "timeMs": 500,
+                    "value": 500
+                },
+                {
+                    "easing": "hold",
+                    "timeMs": 1000,
+                    "value": 2000
+                },
+                {
+                    "easing": "hold",
+                    "timeMs": 1500,
+                    "value": 425
+                },
+                {
+                    "timeMs": 1999.999,
+                    "value": 499.99985
+                },
+                {
+                    "easing": "hold",
+                    "timeMs": 2000,
+                    "value": 1000
+                },
+                {
+                    "timeMs": 2500,
+                    "value": 4000
+                },
+                {
+                    "easing": "hold",
+                    "timeMs": 3000,
+                    "value": 650
+                },
+                {
+                    "timeMs": 4000,
+                    "value": 800
+                }
+            ],
+            "target": {
+                "deviceId": "fx1",
+                "kind": "device",
+                "param": "cutoff"
+            }
+        }
+    ],
+    "empty_pattern": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+        ]
+    },
+    "kit_drum_and_bend": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:k:0:0:0:0",
+                "pitch": 38,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "expression": {
+                    "pitch": [
+                        {
+                            "tick": 0,
+                            "value": 17
+                        }
+                    ]
+                },
+                "id": "p:k:0:0:1:0",
+                "pitch": 38,
+                "startTick": 240,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 120,
+                "expression": {
+                    "pitch": [
+                        {
+                            "tick": 0,
+                            "value": -12
+                        }
+                    ]
+                },
+                "id": "p:k:0:0:2:0",
+                "pitch": 38,
+                "startTick": 480,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 120,
+                "expression": {
+                    "pitch": [
+                        {
+                            "tick": 0,
+                            "value": -12
+                        }
+                    ]
+                },
+                "id": "p:k:0:0:2:1",
+                "pitch": 38,
+                "startTick": 600,
+                "velocity": 100
+            }
+        ]
+    },
+    "kit_sampler": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:s:0:0:0:0",
+                "pitch": 64,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "expression": {
+                    "pitch": [
+                        {
+                            "tick": 0,
+                            "value": 3
+                        }
+                    ]
+                },
+                "id": "p:s:0:0:1:0",
+                "pitch": 64,
+                "startTick": 240,
+                "velocity": 100
+            }
+        ]
+    },
+    "malformed_unnormalized": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 2,
+                "durationTick": 121,
+                "id": "p:m:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 2,
+                "durationTick": 240,
+                "id": "p:m:0:0:1:0",
+                "pitch": 60,
+                "startTick": 240,
+                "velocity": 100
+            },
+            {
+                "channel": 2,
+                "durationTick": 121,
+                "id": "p:m:0:1:0:0",
+                "pitch": 60,
+                "startTick": 455,
+                "velocity": 100
+            },
+            {
+                "channel": 2,
+                "durationTick": 240,
+                "id": "p:m:0:1:1:0",
+                "pitch": 60,
+                "startTick": 720,
+                "velocity": 100
+            },
+            {
+                "channel": 2,
+                "durationTick": 25,
+                "id": "p:m:0:2:0:0",
+                "pitch": 60,
+                "startTick": 935,
+                "velocity": 100
+            }
+        ]
+    },
+    "midi_to_pattern_bad_rate": {
+        "error": "Invalid stepRate."
+    },
+    "midi_to_pattern_drum": {
+        "droppedNotes": 0,
+        "mergedCollisions": 1,
+        "pattern": {
+            "automationMode": "latch",
+            "legato": false,
+            "lengthSteps": 4,
+            "midiChannel": 1,
+            "mono": false,
+            "name": "DrumBeat",
+            "noTranspose": false,
+            "pitchSource": "off",
+            "playback": "forward",
+            "rows": [
+                {
+                    "assignment": {
+                        "pad": 2,
+                        "type": "kit"
+                    },
+                    "automationMode": "latch",
+                    "id": "row_1",
+                    "lengthSteps": 4,
+                    "loopEnd": 4,
+                    "loopStart": 0,
+                    "midiChannel": 1,
+                    "mute": false,
+                    "playback": "forward",
+                    "solo": false,
+                    "stepRate": "1/16",
+                    "steps": [
+                        {
+                        },
+                        {
+                        },
+                        {
+                            "gate": 50,
+                            "on": true,
+                            "velocity": 80
+                        },
+                        {
+                        }
+                    ],
+                    "subrows": [
+                        "velocity",
+                        "gate"
+                    ]
+                },
+                {
+                    "assignment": {
+                        "pad": 0,
+                        "type": "kit"
+                    },
+                    "automationMode": "latch",
+                    "id": "row_2",
+                    "lengthSteps": 4,
+                    "loopEnd": 4,
+                    "loopStart": 0,
+                    "midiChannel": 1,
+                    "mute": false,
+                    "playback": "forward",
+                    "solo": false,
+                    "stepRate": "1/16",
+                    "steps": [
+                        {
+                            "gate": 83,
+                            "midiChannel": 2,
+                            "offset": 4,
+                            "on": true,
+                            "velocity": 120
+                        },
+                        {
+                        },
+                        {
+                        },
+                        {
+                        }
+                    ],
+                    "subrows": [
+                        "velocity",
+                        "gate"
+                    ]
+                },
+                {
+                    "assignment": {
+                        "target": {
+                            "cc": 74,
+                            "kind": "cc"
+                        },
+                        "type": "automation"
+                    },
+                    "automationMode": "slide",
+                    "id": "row_3",
+                    "lengthSteps": 4,
+                    "loopEnd": 4,
+                    "loopStart": 0,
+                    "midiChannel": 3,
+                    "mute": false,
+                    "playback": "forward",
+                    "solo": false,
+                    "stepRate": "1/16",
+                    "steps": [
+                        {
+                            "on": true,
+                            "value": 20
+                        },
+                        {
+                        },
+                        {
+                            "on": true,
+                            "value": 100
+                        },
+                        {
+                        }
+                    ],
+                    "subrows": [
+                        "value"
+                    ]
+                },
+                {
+                    "assignment": {
+                        "target": {
+                            "kind": "pitchBend"
+                        },
+                        "type": "automation"
+                    },
+                    "automationMode": "latch",
+                    "id": "row_4",
+                    "lengthSteps": 4,
+                    "loopEnd": 4,
+                    "loopStart": 0,
+                    "midiChannel": 1,
+                    "mute": false,
+                    "playback": "forward",
+                    "solo": false,
+                    "stepRate": "1/16",
+                    "steps": [
+                        {
+                        },
+                        {
+                            "on": true,
+                            "value": 2048
+                        },
+                        {
+                        },
+                        {
+                        }
+                    ],
+                    "subrows": [
+                        "value"
+                    ]
+                }
+            ],
+            "scale": "chromatic",
+            "scaleQuantize": false,
+            "seed": 42,
+            "stepRate": "1/16",
+            "swing": 0,
+            "swingDivision": "1/16",
+            "version": 1
+        }
+    },
+    "mono_prob_conditions_solo": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 2,
+                "durationTick": 240,
+                "id": "p:a:0:0:2:0",
+                "pitch": 60,
+                "startTick": 480,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:a:0:3:3:0",
+                "pitch": 60,
+                "startTick": 3600,
+                "velocity": 100
+            }
+        ]
+    },
+    "musical_length": 2880,
+    "pattern_step_spans": {
+        "clipLengthTicks": 1920,
+        "rows": {
+            "cc": [
+                {
+                    "endTick": 240,
+                    "startTick": 0,
+                    "stepIndex": 0
+                },
+                {
+                    "endTick": 480,
+                    "startTick": 240,
+                    "stepIndex": 1
+                },
+                {
+                    "endTick": 720,
+                    "startTick": 480,
+                    "stepIndex": 2
+                },
+                {
+                    "endTick": 960,
+                    "startTick": 720,
+                    "stepIndex": 3
+                },
+                {
+                    "endTick": 1200,
+                    "startTick": 960,
+                    "stepIndex": 0
+                },
+                {
+                    "endTick": 1440,
+                    "startTick": 1200,
+                    "stepIndex": 1
+                },
+                {
+                    "endTick": 1680,
+                    "startTick": 1440,
+                    "stepIndex": 2
+                },
+                {
+                    "endTick": 1920,
+                    "startTick": 1680,
+                    "stepIndex": 3
+                }
+            ],
+            "cp": [
+                {
+                    "endTick": 240,
+                    "startTick": 0,
+                    "stepIndex": 0
+                },
+                {
+                    "endTick": 480,
+                    "startTick": 240,
+                    "stepIndex": 1
+                },
+                {
+                    "endTick": 720,
+                    "startTick": 480,
+                    "stepIndex": 2
+                },
+                {
+                    "endTick": 960,
+                    "startTick": 720,
+                    "stepIndex": 3
+                },
+                {
+                    "endTick": 1200,
+                    "startTick": 960,
+                    "stepIndex": 0
+                },
+                {
+                    "endTick": 1440,
+                    "startTick": 1200,
+                    "stepIndex": 1
+                },
+                {
+                    "endTick": 1680,
+                    "startTick": 1440,
+                    "stepIndex": 2
+                },
+                {
+                    "endTick": 1920,
+                    "startTick": 1680,
+                    "stepIndex": 3
+                }
+            ],
+            "k": [
+                {
+                    "endTick": 240,
+                    "startTick": 0,
+                    "stepIndex": 0
+                },
+                {
+                    "endTick": 480,
+                    "startTick": 240,
+                    "stepIndex": 1
+                },
+                {
+                    "endTick": 720,
+                    "startTick": 480,
+                    "stepIndex": 2
+                },
+                {
+                    "endTick": 960,
+                    "startTick": 720,
+                    "stepIndex": 3
+                },
+                {
+                    "endTick": 1200,
+                    "startTick": 960,
+                    "stepIndex": 0
+                },
+                {
+                    "endTick": 1440,
+                    "startTick": 1200,
+                    "stepIndex": 1
+                },
+                {
+                    "endTick": 1680,
+                    "startTick": 1440,
+                    "stepIndex": 2
+                },
+                {
+                    "endTick": 1920,
+                    "startTick": 1680,
+                    "stepIndex": 3
+                }
+            ],
+            "pb": [
+                {
+                    "endTick": 240,
+                    "startTick": 0,
+                    "stepIndex": 0
+                },
+                {
+                    "endTick": 480,
+                    "startTick": 240,
+                    "stepIndex": 1
+                },
+                {
+                    "endTick": 720,
+                    "startTick": 480,
+                    "stepIndex": 2
+                },
+                {
+                    "endTick": 960,
+                    "startTick": 720,
+                    "stepIndex": 3
+                },
+                {
+                    "endTick": 1200,
+                    "startTick": 960,
+                    "stepIndex": 0
+                },
+                {
+                    "endTick": 1440,
+                    "startTick": 1200,
+                    "stepIndex": 1
+                },
+                {
+                    "endTick": 1680,
+                    "startTick": 1440,
+                    "stepIndex": 2
+                },
+                {
+                    "endTick": 1920,
+                    "startTick": 1680,
+                    "stepIndex": 3
+                }
+            ]
+        },
+        "ticksPerMs": 1.92
+    },
+    "playback_backward": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:0:2:3:0",
+                "pitch": 64,
+                "startTick": 96,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:0:2:1:0",
+                "pitch": 64,
+                "startTick": 420,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 144,
+                "id": "p:r1:0:3:3:0",
+                "pitch": 64,
+                "startTick": 1056,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:1:4:3:0",
+                "pitch": 64,
+                "startTick": 1536,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:1:4:1:0",
+                "pitch": 64,
+                "startTick": 1860,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:2:6:3:0",
+                "pitch": 64,
+                "startTick": 2736,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:2:6:1:0",
+                "pitch": 64,
+                "startTick": 3060,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:3:8:4:0",
+                "pitch": 64,
+                "startTick": 3600,
+                "velocity": 100
+            }
+        ]
+    },
+    "playback_forward": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:0:2:3:0",
+                "pitch": 64,
+                "startTick": 96,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:0:3:1:0",
+                "pitch": 64,
+                "startTick": 660,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 144,
+                "id": "p:r1:0:3:3:0",
+                "pitch": 64,
+                "startTick": 1056,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:1:4:1:0",
+                "pitch": 64,
+                "startTick": 1200,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:1:4:3:0",
+                "pitch": 64,
+                "startTick": 1536,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:1:5:1:0",
+                "pitch": 64,
+                "startTick": 2100,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:2:6:1:0",
+                "pitch": 64,
+                "startTick": 2400,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:2:6:3:0",
+                "pitch": 64,
+                "startTick": 2736,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:2:7:1:0",
+                "pitch": 64,
+                "startTick": 3300,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:3:8:1:0",
+                "pitch": 64,
+                "startTick": 3600,
+                "velocity": 100
+            }
+        ]
+    },
+    "playback_pendulum": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:0:2:3:0",
+                "pitch": 64,
+                "startTick": 96,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 384,
+                "id": "p:r1:0:2:3:0",
+                "pitch": 64,
+                "startTick": 816,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:1:3:1:0",
+                "pitch": 64,
+                "startTick": 1200,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:1:3:3:0",
+                "pitch": 64,
+                "startTick": 1536,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 144,
+                "id": "p:r1:1:3:3:0",
+                "pitch": 64,
+                "startTick": 2256,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:2:4:1:0",
+                "pitch": 64,
+                "startTick": 2400,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:2:4:3:0",
+                "pitch": 64,
+                "startTick": 2736,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 144,
+                "id": "p:r1:2:4:3:0",
+                "pitch": 64,
+                "startTick": 3456,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:3:5:1:0",
+                "pitch": 64,
+                "startTick": 3600,
+                "velocity": 100
+            }
+        ]
+    },
+    "playback_pingPong": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:0:2:3:0",
+                "pitch": 64,
+                "startTick": 96,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 144,
+                "id": "p:r1:0:2:3:0",
+                "pitch": 64,
+                "startTick": 1056,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:1:3:1:0",
+                "pitch": 64,
+                "startTick": 1200,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:1:3:3:0",
+                "pitch": 64,
+                "startTick": 1536,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:2:4:1:0",
+                "pitch": 64,
+                "startTick": 2400,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:2:4:3:0",
+                "pitch": 64,
+                "startTick": 2736,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:3:5:1:0",
+                "pitch": 64,
+                "startTick": 3600,
+                "velocity": 100
+            }
+        ]
+    },
+    "playback_random": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:0:2:3:0",
+                "pitch": 64,
+                "startTick": 96,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:0:2:3:0",
+                "pitch": 64,
+                "startTick": 576,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:0:3:1:0",
+                "pitch": 64,
+                "startTick": 900,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:1:4:3:0",
+                "pitch": 64,
+                "startTick": 1296,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:1:4:1:0",
+                "pitch": 64,
+                "startTick": 1620,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:1:4:1:0",
+                "pitch": 64,
+                "startTick": 1860,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 144,
+                "id": "p:r1:1:5:3:0",
+                "pitch": 64,
+                "startTick": 2256,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:2:6:1:0",
+                "pitch": 64,
+                "startTick": 2400,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:2:6:1:0",
+                "pitch": 64,
+                "startTick": 2820,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 384,
+                "id": "p:r1:2:7:3:0",
+                "pitch": 64,
+                "startTick": 3216,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:3:8:4:0",
+                "pitch": 64,
+                "startTick": 3600,
+                "velocity": 100
+            }
+        ]
+    },
+    "playback_shuffle": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:0:2:3:0",
+                "pitch": 64,
+                "startTick": 96,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 144,
+                "id": "p:r1:0:3:3:0",
+                "pitch": 64,
+                "startTick": 1056,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:1:4:3:0",
+                "pitch": 64,
+                "startTick": 1296,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:1:4:1:0",
+                "pitch": 64,
+                "startTick": 1860,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 60,
+                "id": "p:r1:1:5:1:0",
+                "pitch": 64,
+                "startTick": 2340,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:2:6:3:0",
+                "pitch": 64,
+                "startTick": 2736,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:2:6:1:0",
+                "pitch": 64,
+                "startTick": 3060,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 60,
+                "id": "p:r1:2:7:1:0",
+                "pitch": 64,
+                "startTick": 3540,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 144,
+                "id": "p:r1:3:8:3:0",
+                "pitch": 64,
+                "startTick": 3696,
+                "velocity": 100
+            }
+        ]
+    },
+    "playback_wander": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:0:2:3:0",
+                "pitch": 64,
+                "startTick": 96,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:0:2:1:0",
+                "pitch": 64,
+                "startTick": 420,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 384,
+                "id": "p:r1:0:3:3:0",
+                "pitch": 64,
+                "startTick": 816,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:1:4:3:0",
+                "pitch": 64,
+                "startTick": 1536,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:1:4:1:0",
+                "pitch": 64,
+                "startTick": 1860,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 144,
+                "id": "p:r1:1:5:3:0",
+                "pitch": 64,
+                "startTick": 2256,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r1:2:6:3:0",
+                "pitch": 64,
+                "startTick": 2736,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:2:6:1:0",
+                "pitch": 64,
+                "startTick": 3060,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 144,
+                "id": "p:r1:2:7:3:0",
+                "pitch": 64,
+                "startTick": 3456,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r1:3:8:4:0",
+                "pitch": 64,
+                "startTick": 3600,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 60,
+                "id": "p:r1:3:8:1:0",
+                "pitch": 64,
+                "startTick": 3780,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_1": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 3840,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 3840,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 3840,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 1920,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 11520,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_1/16": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 240,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 120,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 720,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_1/2": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 1920,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 1920,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 1920,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 960,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 5760,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_1/32": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 120,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 120,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 120,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 60,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 360,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_1/4": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 960,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 960,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 960,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 2880,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_1/64": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 60,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 60,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 60,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 30,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 180,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_1/8": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 480,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 1440,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_16D": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 360,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 360,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 360,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 180,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 1080,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_16T": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 160,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 160,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 160,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 80,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 480,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_1D": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 5760,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 5760,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 5760,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 2880,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 17280,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_1T": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 2560,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 2560,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 2560,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 1280,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 7680,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_2": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 7680,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 7680,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 7680,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 3840,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 23040,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_2D": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 2880,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 2880,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 2880,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 1440,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 8640,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_2T": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 1280,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 1280,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 1280,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 640,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 3840,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_32D": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 180,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 180,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 180,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 90,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 540,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_32T": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 80,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 80,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 80,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 40,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 240,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_4": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 15360,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 15360,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 15360,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 7680,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 46080,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_4D": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 1440,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 1440,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 1440,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 720,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 4320,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_4T": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 640,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 640,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 640,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 320,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 1920,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_64D": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 90,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 90,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 90,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 45,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 270,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_8D": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 720,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 720,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 720,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 360,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 2160,
+                "velocity": 100
+            }
+        ]
+    },
+    "rate_8T": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 320,
+                "id": "p:r:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 320,
+                "id": "p:r:0:0:1:0",
+                "pitch": 60,
+                "startTick": 320,
+                "velocity": 80
+            },
+            {
+                "channel": 0,
+                "durationTick": 160,
+                "id": "p:r:0:0:3:0",
+                "pitch": 60,
+                "startTick": 960,
+                "velocity": 100
+            }
+        ]
+    },
+    "region_bake_playback": {
+        "controllers": [
+            {
+                "cc": 10,
+                "channel": 0,
+                "id": "p:cc",
+                "interpolation": "step",
+                "kind": "cc",
+                "points": [
+                    {
+                        "id": "pa:cc:0:0:0",
+                        "tick": 0,
+                        "value": 64
+                    },
+                    {
+                        "id": "pa:cc:0:0:1",
+                        "tick": 240,
+                        "value": 100
+                    },
+                    {
+                        "id": "pa:cc:0:1:0",
+                        "tick": 960,
+                        "value": 64
+                    },
+                    {
+                        "id": "pa:cc:0:1:1",
+                        "tick": 1200,
+                        "value": 100
+                    }
+                ]
+            },
+            {
+                "channel": 0,
+                "id": "p:pb",
+                "interpolation": "step",
+                "kind": "pitchBend",
+                "points": [
+                    {
+                        "id": "pa:pb:0:0:0",
+                        "tick": 0,
+                        "value": 4096
+                    },
+                    {
+                        "id": "pa:pb:0:1:0",
+                        "tick": 960,
+                        "value": 4096
+                    }
+                ]
+            },
+            {
+                "channel": 0,
+                "id": "p:cp",
+                "interpolation": "step",
+                "kind": "channelPressure",
+                "points": [
+                    {
+                        "id": "pa:cp:0:0:0",
+                        "tick": 0,
+                        "value": 80
+                    },
+                    {
+                        "id": "pa:cp:0:1:0",
+                        "tick": 960,
+                        "value": 80
+                    }
+                ]
+            }
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "expression": {
+                    "pitch": [
+                        {
+                            "tick": 0,
+                            "value": 4
+                        }
+                    ]
+                },
+                "id": "p:k:0:0:0:0",
+                "pitch": 41,
+                "startTick": 0,
+                "velocity": 85
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "expression": {
+                    "pitch": [
+                        {
+                            "tick": 0,
+                            "value": 4
+                        }
+                    ]
+                },
+                "id": "p:k:0:0:1:0",
+                "pitch": 41,
+                "startTick": 0,
+                "velocity": 85
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:k:0:0:2:0",
+                "pitch": 41,
+                "startTick": 480,
+                "velocity": 105
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "expression": {
+                    "pitch": [
+                        {
+                            "tick": 0,
+                            "value": 4
+                        }
+                    ]
+                },
+                "id": "p:k:0:1:0:0",
+                "pitch": 41,
+                "startTick": 960,
+                "velocity": 85
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "expression": {
+                    "pitch": [
+                        {
+                            "tick": 0,
+                            "value": 4
+                        }
+                    ]
+                },
+                "id": "p:k:0:1:1:0",
+                "pitch": 41,
+                "startTick": 960,
+                "velocity": 85
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:k:0:1:2:0",
+                "pitch": 41,
+                "startTick": 1440,
+                "velocity": 105
+            }
+        ]
+    },
+    "row_schedule": [
+        {
+            "lengthTicks": 240,
+            "startTick": 0,
+            "stepIndex": 0
+        },
+        {
+            "lengthTicks": 480,
+            "startTick": 240,
+            "stepIndex": 2
+        },
+        {
+            "lengthTicks": 240,
+            "startTick": 720,
+            "stepIndex": 3
+        }
+    ],
+    "rowsort_norm_bogus": {
+        "automationMode": "latch",
+        "legato": false,
+        "lengthSteps": 4,
+        "midiChannel": 1,
+        "mono": false,
+        "name": "Pattern",
+        "noTranspose": false,
+        "pitchSource": "off",
+        "playback": "forward",
+        "rows": [
+            {
+                "assignment": {
+                    "pitch": 67,
+                    "type": "note"
+                },
+                "automationMode": "latch",
+                "id": "r1",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            },
+            {
+                "assignment": {
+                    "target": {
+                        "cc": 74,
+                        "kind": "cc"
+                    },
+                    "type": "automation"
+                },
+                "automationMode": "latch",
+                "id": "r2",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "value"
+                ]
+            },
+            {
+                "assignment": {
+                    "pad": 0,
+                    "type": "kit"
+                },
+                "automationMode": "latch",
+                "id": "r3",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            }
+        ],
+        "scale": "chromatic",
+        "scaleQuantize": false,
+        "seed": 1,
+        "stepRate": "1/16",
+        "swing": 0,
+        "swingDivision": "1/16",
+        "version": 1
+    },
+    "rowsort_norm_none": {
+        "automationMode": "latch",
+        "legato": false,
+        "lengthSteps": 4,
+        "midiChannel": 1,
+        "mono": false,
+        "name": "Pattern",
+        "noTranspose": false,
+        "pitchSource": "off",
+        "playback": "forward",
+        "rows": [
+            {
+                "assignment": {
+                    "pitch": 67,
+                    "type": "note"
+                },
+                "automationMode": "latch",
+                "id": "r1",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            },
+            {
+                "assignment": {
+                    "target": {
+                        "cc": 74,
+                        "kind": "cc"
+                    },
+                    "type": "automation"
+                },
+                "automationMode": "latch",
+                "id": "r2",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "value"
+                ]
+            },
+            {
+                "assignment": {
+                    "pad": 0,
+                    "type": "kit"
+                },
+                "automationMode": "latch",
+                "id": "r3",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            }
+        ],
+        "scale": "chromatic",
+        "scaleQuantize": false,
+        "seed": 1,
+        "stepRate": "1/16",
+        "swing": 0,
+        "swingDivision": "1/16",
+        "version": 1
+    },
+    "rowsort_norm_typeAndKitPadAsc": {
+        "automationMode": "latch",
+        "legato": false,
+        "lengthSteps": 4,
+        "midiChannel": 1,
+        "mono": false,
+        "name": "Pattern",
+        "noTranspose": false,
+        "pitchSource": "off",
+        "playback": "forward",
+        "rowSort": "typeAndKitPadAsc",
+        "rows": [
+            {
+                "assignment": {
+                    "pitch": 67,
+                    "type": "note"
+                },
+                "automationMode": "latch",
+                "id": "r1",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            },
+            {
+                "assignment": {
+                    "target": {
+                        "cc": 74,
+                        "kind": "cc"
+                    },
+                    "type": "automation"
+                },
+                "automationMode": "latch",
+                "id": "r2",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "value"
+                ]
+            },
+            {
+                "assignment": {
+                    "pad": 0,
+                    "type": "kit"
+                },
+                "automationMode": "latch",
+                "id": "r3",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            }
+        ],
+        "scale": "chromatic",
+        "scaleQuantize": false,
+        "seed": 1,
+        "stepRate": "1/16",
+        "swing": 0,
+        "swingDivision": "1/16",
+        "version": 1
+    },
+    "rowsort_norm_typeAndKitPadDesc": {
+        "automationMode": "latch",
+        "legato": false,
+        "lengthSteps": 4,
+        "midiChannel": 1,
+        "mono": false,
+        "name": "Pattern",
+        "noTranspose": false,
+        "pitchSource": "off",
+        "playback": "forward",
+        "rowSort": "typeAndKitPadDesc",
+        "rows": [
+            {
+                "assignment": {
+                    "pitch": 67,
+                    "type": "note"
+                },
+                "automationMode": "latch",
+                "id": "r1",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            },
+            {
+                "assignment": {
+                    "target": {
+                        "cc": 74,
+                        "kind": "cc"
+                    },
+                    "type": "automation"
+                },
+                "automationMode": "latch",
+                "id": "r2",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "value"
+                ]
+            },
+            {
+                "assignment": {
+                    "pad": 0,
+                    "type": "kit"
+                },
+                "automationMode": "latch",
+                "id": "r3",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            }
+        ],
+        "scale": "chromatic",
+        "scaleQuantize": false,
+        "seed": 1,
+        "stepRate": "1/16",
+        "swing": 0,
+        "swingDivision": "1/16",
+        "version": 1
+    },
+    "rowsort_norm_typeAndNameAsc": {
+        "automationMode": "latch",
+        "legato": false,
+        "lengthSteps": 4,
+        "midiChannel": 1,
+        "mono": false,
+        "name": "Pattern",
+        "noTranspose": false,
+        "pitchSource": "off",
+        "playback": "forward",
+        "rowSort": "typeAndNameAsc",
+        "rows": [
+            {
+                "assignment": {
+                    "pitch": 67,
+                    "type": "note"
+                },
+                "automationMode": "latch",
+                "id": "r1",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            },
+            {
+                "assignment": {
+                    "target": {
+                        "cc": 74,
+                        "kind": "cc"
+                    },
+                    "type": "automation"
+                },
+                "automationMode": "latch",
+                "id": "r2",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "value"
+                ]
+            },
+            {
+                "assignment": {
+                    "pad": 0,
+                    "type": "kit"
+                },
+                "automationMode": "latch",
+                "id": "r3",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            }
+        ],
+        "scale": "chromatic",
+        "scaleQuantize": false,
+        "seed": 1,
+        "stepRate": "1/16",
+        "swing": 0,
+        "swingDivision": "1/16",
+        "version": 1
+    },
+    "rowsort_norm_typeAndNameDesc": {
+        "automationMode": "latch",
+        "legato": false,
+        "lengthSteps": 4,
+        "midiChannel": 1,
+        "mono": false,
+        "name": "Pattern",
+        "noTranspose": false,
+        "pitchSource": "off",
+        "playback": "forward",
+        "rowSort": "typeAndNameDesc",
+        "rows": [
+            {
+                "assignment": {
+                    "pitch": 67,
+                    "type": "note"
+                },
+                "automationMode": "latch",
+                "id": "r1",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            },
+            {
+                "assignment": {
+                    "target": {
+                        "cc": 74,
+                        "kind": "cc"
+                    },
+                    "type": "automation"
+                },
+                "automationMode": "latch",
+                "id": "r2",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "value"
+                ]
+            },
+            {
+                "assignment": {
+                    "pad": 0,
+                    "type": "kit"
+                },
+                "automationMode": "latch",
+                "id": "r3",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            }
+        ],
+        "scale": "chromatic",
+        "scaleQuantize": false,
+        "seed": 1,
+        "stepRate": "1/16",
+        "swing": 0,
+        "swingDivision": "1/16",
+        "version": 1
+    },
+    "rowsort_norm_typeAndNoteAsc": {
+        "automationMode": "latch",
+        "legato": false,
+        "lengthSteps": 4,
+        "midiChannel": 1,
+        "mono": false,
+        "name": "Pattern",
+        "noTranspose": false,
+        "pitchSource": "off",
+        "playback": "forward",
+        "rowSort": "typeAndNoteAsc",
+        "rows": [
+            {
+                "assignment": {
+                    "pitch": 67,
+                    "type": "note"
+                },
+                "automationMode": "latch",
+                "id": "r1",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            },
+            {
+                "assignment": {
+                    "target": {
+                        "cc": 74,
+                        "kind": "cc"
+                    },
+                    "type": "automation"
+                },
+                "automationMode": "latch",
+                "id": "r2",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "value"
+                ]
+            },
+            {
+                "assignment": {
+                    "pad": 0,
+                    "type": "kit"
+                },
+                "automationMode": "latch",
+                "id": "r3",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            }
+        ],
+        "scale": "chromatic",
+        "scaleQuantize": false,
+        "seed": 1,
+        "stepRate": "1/16",
+        "swing": 0,
+        "swingDivision": "1/16",
+        "version": 1
+    },
+    "rowsort_norm_typeAndNoteDesc": {
+        "automationMode": "latch",
+        "legato": false,
+        "lengthSteps": 4,
+        "midiChannel": 1,
+        "mono": false,
+        "name": "Pattern",
+        "noTranspose": false,
+        "pitchSource": "off",
+        "playback": "forward",
+        "rowSort": "typeAndNoteDesc",
+        "rows": [
+            {
+                "assignment": {
+                    "pitch": 67,
+                    "type": "note"
+                },
+                "automationMode": "latch",
+                "id": "r1",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            },
+            {
+                "assignment": {
+                    "target": {
+                        "cc": 74,
+                        "kind": "cc"
+                    },
+                    "type": "automation"
+                },
+                "automationMode": "latch",
+                "id": "r2",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "value"
+                ]
+            },
+            {
+                "assignment": {
+                    "pad": 0,
+                    "type": "kit"
+                },
+                "automationMode": "latch",
+                "id": "r3",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            }
+        ],
+        "scale": "chromatic",
+        "scaleQuantize": false,
+        "seed": 1,
+        "stepRate": "1/16",
+        "swing": 0,
+        "swingDivision": "1/16",
+        "version": 1
+    },
+    "rowsort_norm_typeAsc": {
+        "automationMode": "latch",
+        "legato": false,
+        "lengthSteps": 4,
+        "midiChannel": 1,
+        "mono": false,
+        "name": "Pattern",
+        "noTranspose": false,
+        "pitchSource": "off",
+        "playback": "forward",
+        "rowSort": "typeAsc",
+        "rows": [
+            {
+                "assignment": {
+                    "pitch": 67,
+                    "type": "note"
+                },
+                "automationMode": "latch",
+                "id": "r1",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            },
+            {
+                "assignment": {
+                    "target": {
+                        "cc": 74,
+                        "kind": "cc"
+                    },
+                    "type": "automation"
+                },
+                "automationMode": "latch",
+                "id": "r2",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "value"
+                ]
+            },
+            {
+                "assignment": {
+                    "pad": 0,
+                    "type": "kit"
+                },
+                "automationMode": "latch",
+                "id": "r3",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            }
+        ],
+        "scale": "chromatic",
+        "scaleQuantize": false,
+        "seed": 1,
+        "stepRate": "1/16",
+        "swing": 0,
+        "swingDivision": "1/16",
+        "version": 1
+    },
+    "rowsort_norm_typeDesc": {
+        "automationMode": "latch",
+        "legato": false,
+        "lengthSteps": 4,
+        "midiChannel": 1,
+        "mono": false,
+        "name": "Pattern",
+        "noTranspose": false,
+        "pitchSource": "off",
+        "playback": "forward",
+        "rowSort": "typeDesc",
+        "rows": [
+            {
+                "assignment": {
+                    "pitch": 67,
+                    "type": "note"
+                },
+                "automationMode": "latch",
+                "id": "r1",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            },
+            {
+                "assignment": {
+                    "target": {
+                        "cc": 74,
+                        "kind": "cc"
+                    },
+                    "type": "automation"
+                },
+                "automationMode": "latch",
+                "id": "r2",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "value"
+                ]
+            },
+            {
+                "assignment": {
+                    "pad": 0,
+                    "type": "kit"
+                },
+                "automationMode": "latch",
+                "id": "r3",
+                "lengthSteps": 4,
+                "loopEnd": 4,
+                "loopStart": 0,
+                "midiChannel": 1,
+                "mute": false,
+                "playback": "forward",
+                "solo": false,
+                "stepRate": "1/16",
+                "steps": [
+                    {
+                    },
+                    {
+                    },
+                    {
+                    },
+                    {
+                    }
+                ],
+                "subrows": [
+                    "velocity",
+                    "gate"
+                ]
+            }
+        ],
+        "scale": "chromatic",
+        "scaleQuantize": false,
+        "seed": 1,
+        "stepRate": "1/16",
+        "swing": 0,
+        "swingDivision": "1/16",
+        "version": 1
+    },
+    "swing_1_16": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:s:0:0:0:0",
+                "pitch": 42,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:s:0:0:1:0",
+                "pitch": 42,
+                "startTick": 312,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:s:0:0:2:0",
+                "pitch": 42,
+                "startTick": 480,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:s:0:0:3:0",
+                "pitch": 42,
+                "startTick": 792,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:s:0:0:4:0",
+                "pitch": 42,
+                "startTick": 960,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:s:0:0:5:0",
+                "pitch": 42,
+                "startTick": 1272,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:s:0:0:6:0",
+                "pitch": 42,
+                "startTick": 1440,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 168,
+                "id": "p:s:0:0:7:0",
+                "pitch": 42,
+                "startTick": 1752,
+                "velocity": 100
+            }
+        ]
+    },
+    "swing_1_8": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:s:0:0:0:0",
+                "pitch": 36,
+                "startTick": 0,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:s:0:0:1:0",
+                "pitch": 36,
+                "startTick": 600,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 480,
+                "id": "p:s:0:0:2:0",
+                "pitch": 36,
+                "startTick": 960,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 360,
+                "id": "p:s:0:0:3:0",
+                "pitch": 36,
+                "startTick": 1560,
+                "velocity": 100
+            }
+        ]
+    },
+    "ties_and_legato": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 660,
+                "id": "p:t:0:0:0:0",
+                "pitch": 60,
+                "startTick": 0,
+                "velocity": 110
+            },
+            {
+                "channel": 0,
+                "durationTick": 105,
+                "id": "p:t:0:0:4:0",
+                "pitch": 60,
+                "startTick": 960,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 74,
+                "id": "p:t:0:0:4:1",
+                "pitch": 60,
+                "startTick": 1064,
+                "velocity": 89
+            },
+            {
+                "channel": 0,
+                "durationTick": 64,
+                "id": "p:t:0:0:4:2",
+                "pitch": 60,
+                "startTick": 1137,
+                "velocity": 70
+            },
+            {
+                "channel": 0,
+                "durationTick": 660,
+                "id": "p:t:0:1:0:0",
+                "pitch": 60,
+                "startTick": 1920,
+                "velocity": 110
+            },
+            {
+                "channel": 0,
+                "durationTick": 210,
+                "id": "p:t:0:1:4:0",
+                "pitch": 60,
+                "startTick": 2880,
+                "velocity": 100
+            },
+            {
+                "channel": 0,
+                "durationTick": 145,
+                "id": "p:t:0:1:4:1",
+                "pitch": 60,
+                "startTick": 3089,
+                "velocity": 89
+            },
+            {
+                "channel": 0,
+                "durationTick": 128,
+                "id": "p:t:0:1:4:2",
+                "pitch": 60,
+                "startTick": 3233,
+                "velocity": 70
+            }
+        ]
+    },
+    "transpose_key_scale": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:m:0:0:0:0",
+                "pitch": 62,
+                "startTick": 0,
+                "velocity": 40
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:m:0:0:1:0",
+                "pitch": 77,
+                "startTick": 240,
+                "velocity": 127
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:m:0:0:2:0",
+                "pitch": 60,
+                "startTick": 480,
+                "velocity": 1
+            },
+            {
+                "channel": 0,
+                "durationTick": 240,
+                "id": "p:m:0:0:3:0",
+                "pitch": 70,
+                "startTick": 720,
+                "velocity": 100
+            }
+        ]
+    },
+    "zero_length": {
+        "controllers": [
+        ],
+        "deviceAutomation": [
+        ],
+        "notes": [
+        ]
+    }
+}

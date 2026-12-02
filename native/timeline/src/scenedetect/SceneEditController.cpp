@@ -84,7 +84,7 @@ QString SceneEditController::plural(int count, const QString& one, const QString
 bool SceneEditController::begin(const QStringList& clipIds) {
     reset();
     if (!m_timeline) { return false; }
-    const auto doc = nt::shots::editDocOf(m_timeline->timeline().raw);
+    const auto doc = nt::shots::editDocOf(m_timeline->documentObject() /* json-boundary: editDocOf takes a JSON document */);
     const double period = 1000.0 / std::max(1.0, m_timeline->fps());
     std::vector<Job> jobs;
     QStringList seen;
@@ -281,7 +281,7 @@ void SceneEditController::recompute() {
     }
     const auto asked = requests();
     nt::shots::CutPlan plan;
-    if (m_timeline) { plan = nt::shots::planCuts(nt::shots::editDocOf(m_timeline->timeline().raw), asked); }
+    if (m_timeline) { plan = nt::shots::planCuts(nt::shots::editDocOf(m_timeline->documentObject() /* json-boundary: editDocOf takes a JSON document */), asked); }
     m_cuttable = plan.points;
 
     QStringList notes;
@@ -325,7 +325,7 @@ void SceneEditController::recompute() {
 bool SceneEditController::applyCuts() {
     if (m_state != QLatin1String("ready") || !m_timeline) { return false; }
     const auto asked = requests();
-    const auto doc = nt::shots::editDocOf(m_timeline->timeline().raw);
+    const auto doc = nt::shots::editDocOf(m_timeline->documentObject() /* json-boundary: editDocOf takes a JSON document */);
     const auto plan = nt::shots::planCuts(doc, asked);
     if (plan.points == 0) { return false; }
     QJsonArray clips;

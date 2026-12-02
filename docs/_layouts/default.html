@@ -26,8 +26,15 @@
   {%- endcomment -%}
   {% if page.noindex %}<meta name="robots" content="noindex, follow">{% endif %}
 
-  <link rel="icon" type="image/png" href="{{ '/assets/logo.png' | relative_url }}">
-  <link rel="apple-touch-icon" href="{{ '/assets/logo.png' | relative_url }}">
+  {%- comment -%}
+    Square tiles from scripts/generate-brand-icons.mjs. Google picks the search
+    result icon from these and wants a multiple of 48px.
+  {%- endcomment -%}
+  <link rel="icon" href="{{ '/favicon.ico' | relative_url }}" sizes="16x16 32x32 48x48">
+  <link rel="icon" type="image/png" sizes="48x48" href="{{ '/assets/favicon-48x48.png' | relative_url }}">
+  <link rel="icon" type="image/png" sizes="96x96" href="{{ '/assets/favicon-96x96.png' | relative_url }}">
+  <link rel="icon" type="image/png" sizes="192x192" href="{{ '/assets/favicon-192x192.png' | relative_url }}">
+  <link rel="apple-touch-icon" sizes="180x180" href="{{ '/assets/apple-touch-icon.png' | relative_url }}">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

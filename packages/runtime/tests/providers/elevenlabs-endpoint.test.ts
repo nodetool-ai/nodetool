@@ -54,6 +54,20 @@ describe("ElevenLabsProvider endpoint calls", () => {
     );
   });
 
+  it("sends a retired Default voice id to its replacement voice", async () => {
+    const fetchFn = vi.fn(async () => new Response(mp3, { status: 200 }));
+    await providerWith(fetchFn).callEndpoint({
+      model: "eleven_v3",
+      route: "text-to-speech",
+      // George, retired on December 31, 2026.
+      input: { voice_id: "JBFqnCBsd6RMkjVDRZzb", text: "Hi" }
+    });
+
+    expect(sent(fetchFn).url).toBe(
+      "https://api.elevenlabs.io/v1/text-to-speech/6WwXjDDEMyNmFG95zycZ"
+    );
+  });
+
   it("puts output_format in the query and defaults model_id to the model", async () => {
     const fetchFn = vi.fn(async () => new Response(mp3, { status: 200 }));
     const result = await providerWith(fetchFn).callEndpoint({

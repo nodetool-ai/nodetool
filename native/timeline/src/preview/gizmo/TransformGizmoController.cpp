@@ -1,6 +1,8 @@
+#include "preview/ClipFieldJson.h"
 #include "TransformGizmoController.h"
 #include "edit/ClipGestureController.h"
 #include "preview/FfmpegSource.h"
+#include "preview/SceneEval.h"
 #include "scene/ClipScene.h"
 #include "ui/MediaVersion.h"
 
@@ -78,7 +80,9 @@ void TransformGizmoController::setTimeline(TimelineModel* value) {
     m_probing.clear();
     if (value) {
         connect(value, &TimelineModel::beforeCommand, this, &TransformGizmoController::cancel);
-        connect(value, &TimelineModel::clipsChanged, this, [this]() {
+        connect(value, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (!changes.fullReplacement && changes.clips.isEmpty() && changes.tracks.isEmpty() &&
+                !changes.documentFields.contains("width") && !changes.documentFields.contains("height")) { return; }
             // Another edit owns the document now. Never restore a stale gesture over it.
             if (m_drag && !m_writing && !dragIntact()) { m_drag.reset(); clearPointerFeedback(); }
             if (!m_writing) {
@@ -224,6 +228,25 @@ void TransformGizmoController::onClockTimeChanged() {
     }
     refresh();
 }
+namespace {
+// The timeline with only `clip`: the settings, tracks, scene and document stay.
+// Revision 0 keeps the solo evaluation out of the caches keyed by revision.
+nt::Timeline soloTimeline(const nt::Timeline& timeline, const nt::Clip& clip) {
+    nt::Timeline solo;
+    solo.id = timeline.id;
+    solo.fps = timeline.fps;
+    solo.dropFrame = timeline.dropFrame;
+    solo.width = timeline.width;
+    solo.height = timeline.height;
+    solo.durationMs = timeline.durationMs;
+    solo.tracks = timeline.tracks;
+    solo.clips = {clip};
+    solo.scene = timeline.scene;
+    solo.root = timeline.root;
+    return solo;
+}
+}  // namespace
+
 void TransformGizmoController::refresh() {
     m_clockStaticValid = false;
     const bool wasAvailable = m_available;
@@ -238,7 +261,38 @@ void TransformGizmoController::refresh() {
         const auto clip = std::find_if(timeline.clips.begin(), timeline.clips.end(), [&](const auto& c) { return c.id == id; });
         if (clip != timeline.clips.end() && (clip->mediaType == nt::MediaType::Video || clip->mediaType == nt::MediaType::Image)) {
             const double clockMs = m_clock->time();
-            const auto layers = nt::activeLayersAt(timeline, clockMs);
+            // What else the clip's layer depends on. The same facts decide whether its
+            // geometry is time-invariant on each side of [startMs, endMs), so scrubbing
+            // skips the scene evaluation.
+            const auto* cs = clip->scene.get();
+            const auto& node = clip->node.get();
+            const bool hasCamera = timeline.scene && timeline.scene->camera2d;
+            const bool linked = (cs && (!cs->parentId.empty() || cs->matteSource)) ||
+                nt::preview::fieldPresent(node.transitionIn(), node.extras, u"transitionIn") ||
+                node.extras.contains(u"transitionOut") ||
+                nt::preview::fieldPresent(node.reframe(), node.extras, u"reframe") ||
+                node.extras.contains(u"links") ||
+                nt::preview::fieldPresent(node.trackBinding(), node.extras, u"trackBinding") ||
+                node.extras.contains(u"audioLinks") || node.extras.contains(u"beat") || node.extras.contains(u"flex");
+            const bool clipStatic = !hasCamera && !linked &&
+                (!cs || ((!cs->animations || cs->animations->empty()) && !cs->paramCurves && !cs->repeater &&
+                         !cs->temporalEcho && !cs->steppedFps));
+            const bool trackHasTransitions = std::any_of(timeline.clips.begin(), timeline.clips.end(), [&](const auto& c) {
+                return c.trackId == clip->trackId &&
+                       (nt::preview::fieldPresent(c.node.get().transitionIn(), c.node.get().extras, u"transitionIn") ||
+                        c.node.get().extras.contains(u"transitionOut"));
+            });
+            // The whole scene drops video layers over its cap. Alone, a video clip is never
+            // dropped, so the solo path needs at most that many video clips at the clock.
+            const bool underVideoCap = clip->mediaType != nt::MediaType::Video ||
+                std::count_if(timeline.clips.begin(), timeline.clips.end(), [&](const auto& c) {
+                    return c.mediaType == nt::MediaType::Video && c.startMs <= clockMs && clockMs < c.endMs();
+                }) <= nt::kMaxVideoLayers;
+            // A clip with no camera, parent, matte, link or cut gets the same layer when it is
+            // evaluated alone. The whole scene costs several ms in a long document.
+            const auto layers = !hasCamera && !linked && !trackHasTransitions && underVideoCap
+                ? nt::activeLayersAt(soloTimeline(timeline, *clip), clockMs)
+                : nt::activeLayersAt(timeline, clockMs);
             const auto layer = std::find_if(layers.begin(), layers.end(), [&](const auto& l) {
                 return l.clipId == id && (l.kind == "video" || l.kind == "image");
             });
@@ -252,32 +306,15 @@ void TransformGizmoController::refresh() {
                 }
                 if (!dimensions.isEmpty()) {
                     m_clipId = m_selection.first();
-                    m_stored = nt::gizmo::transformOf(clip->raw);
+                    m_stored = nt::gizmo::transformOf(nt::preview::transformHolder(clip->node.get()));  // json-boundary: transformOf and the gizmo space take JSON
                     m_display = layer->transform.value_or(nt::ClipTransform{});
                     m_space = {dimensions, {double(timeline.width), double(timeline.height)}, frame,
-                               layer->parentMatrix, clip->raw.value("crop").toObject()};
+                               layer->parentMatrix, nt::preview::cropJson(clip->node.get())};  // json-boundary: transformOf and the gizmo space take JSON
                     m_box = nt::gizmo::geometry(m_display, m_space);
                     m_available = true;
                 }
             }
-            // Check whether this clip's gizmo geometry is time-invariant on
-            // each side of [startMs, endMs), so scrubbing skips activeLayersAt().
-            const auto* cs = clip->scene.get();
-            const bool hasCamera = timeline.scene && timeline.scene->camera2d;
-            const bool clipStatic =
-                !hasCamera &&
-                (!cs || (cs->parentId.empty() && (!cs->animations || cs->animations->empty()) &&
-                         !cs->paramCurves && !cs->repeater && !cs->temporalEcho && !cs->steppedFps &&
-                         !cs->matteSource)) &&
-                !clip->raw.contains(u"transitionIn") && !clip->raw.contains(u"transitionOut") &&
-                !clip->raw.contains(u"reframe") && !clip->raw.contains(u"links") &&
-                !clip->raw.contains(u"trackBinding") && !clip->raw.contains(u"audioLinks") &&
-                !clip->raw.contains(u"beat") && !clip->raw.contains(u"flex");
             if (clipStatic) {
-                const bool trackHasTransitions = std::any_of(timeline.clips.begin(), timeline.clips.end(), [&](const auto& c) {
-                    return c.trackId == clip->trackId &&
-                           (c.raw.contains(u"transitionIn") || c.raw.contains(u"transitionOut"));
-                });
                 if (!trackHasTransitions) {
                     m_clockStaticStartMs = clip->startMs;
                     m_clockStaticEndMs = clip->endMs();
@@ -302,7 +339,7 @@ void TransformGizmoController::refresh() {
 bool TransformGizmoController::begin(const QString& target, QPointF pointer) {
     if (!m_available || !m_timeline || (!scaleHandles.contains(target) && target != "body" && target != "pivot" && target != "rotate")) { return false; }
     end();
-    m_before = m_timeline->clipsJson();
+    m_before = m_timeline->clipsJson();  // json-boundary: transformOf and the gizmo space take JSON
     m_generation = m_timeline->documentGeneration();
     m_clipIndex = -1;
     m_startClip = {};

@@ -173,6 +173,36 @@ class TestColorPanel : public QObject {
         return picture.convertToFormat(QImage::Format_RGB888).save(path) ? path : QString();
     }
 private slots:
+    // F4: a grid shorter than its spacing gave each tile a negative size, so the vectorscope arc got a negative radius.
+    void scopeGridSmallerThanItsSpacingKeepsTilesValid() {
+        QTest::failOnWarning(QRegularExpression(QStringLiteral(".*Incorrect argument.*")));
+        QQmlEngine engine;
+        m_testCache.install(engine);
+        ScopesController scopes;
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import NodeTool.Timeline
+Item {
+    width: 2; height: 2
+    required property var scopes
+    ScopeGrid { anchors.fill: parent; controller: parent.scopes; shown: ["waveform", "parade", "vectorscope", "histogram"] }
+})", QUrl(QStringLiteral("qrc:/qt/qml/NodeTool/Timeline/qml/color/ScopeGridFixture.qml")));
+        std::unique_ptr<QObject> root(component.createWithInitialProperties({{"scopes", QVariant::fromValue(&scopes)}}));
+        QVERIFY2(root, qPrintable(component.errorString()));
+        QQuickWindow window;
+        window.resize(2, 2);
+        qobject_cast<QQuickItem*>(root.get())->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QQuickItem* tile = nullptr;
+        const auto grid = qobject_cast<QQuickItem*>(root.get())->childItems();
+        for (auto* child : grid.isEmpty() ? QList<QQuickItem*>{} : grid.first()->childItems()) {
+            if (child->objectName() == QStringLiteral("scopeTile_vectorscope")) { tile = child; }
+        }
+        QVERIFY(tile);
+        QVERIFY(tile->width() >= 0 && tile->height() >= 0);
+        QVERIFY(!window.grabWindow().isNull());
+    }
     void initTestCase() {
         QVERIFY(directory.isValid());
         qputenv("NODETOOL_TIMELINE_PREFERENCES", QFile::encodeName(directory.filePath("ui.ini")));
@@ -526,8 +556,8 @@ private slots:
         const auto documentBefore = model.documentJson();
         const auto generation = model.documentGeneration();
         const int undoBefore = model.undoStack()->count();
-        QSignalSpy timelineChanged(&model, &TimelineModel::timelineChanged);
-        QSignalSpy clipsChanged(&model, &TimelineModel::clipsChanged);
+        QSignalSpy timelineChanged(&model, &TimelineModel::changed);
+        QSignalSpy clipsChanged(&model, &TimelineModel::changed);
         QSignalSpy previewChanged(&model, &TimelineModel::previewChanged);
         QSignalSpy markersChanged(&model, &TimelineModel::markersChanged);
         // The longest gap between ticks of a 2 ms timer is how long the GUI thread was held.

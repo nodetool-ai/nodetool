@@ -1,4 +1,5 @@
 #include "markers/MarkerOps.h"
+#include "measure/StressDocument.h"
 #include <QtTest>
 
 using namespace nt::markers;
@@ -33,6 +34,56 @@ QStringList rows(const QString& csv) {
 class TestMarkerOps : public QObject {
     Q_OBJECT
 private slots:
+    // typed-document.md step 3.3: each typed marker edit gives the document
+    // of its JSON edit on the stress document.
+    void typedMarkerEditsMatchTheJsonEdits_data() {
+        QTest::addColumn<QString>("edit");
+        QTest::addColumn<QJsonObject>("payload");
+        QTest::addColumn<bool>("withoutMarkers");
+        const auto add = [](const char* tag, const char* edit, const QJsonObject& payload, bool without = false) {
+            QTest::newRow(tag) << QString::fromLatin1(edit) << payload << without;
+        };
+        add("add", "markers.add", {{"id", "new"}, {"timeMs", 1234.6}, {"label", "New"}, {"color", "#34A853"}, {"durationMs", 500}});
+        add("add without markers", "markers.add", {{"timeMs", 10}, {"label", "First"}, {"id", "first"}}, true);
+        add("update label", "markers.update", {{"ids", QJsonArray{"mk-0"}}, {"patch", QJsonObject{{"label", "Renamed"}}}});
+        add("update note and colour", "markers.update", {{"ids", QJsonArray{"mk-0", "mk-1"}},
+            {"patch", QJsonObject{{"note", "n"}, {"color", ""}, {"author", "a"}}}});
+        add("update time", "markers.update", {{"ids", QJsonArray{"mk-2"}}, {"patch", QJsonObject{{"timeMs", 99.4}, {"durationMs", 0}}}});
+        add("update equal", "markers.update", {{"ids", QJsonArray{"mk-0"}}, {"patch", QJsonObject{}}});
+        add("update missing id", "markers.update", {{"ids", QJsonArray{"nope"}}, {"patch", QJsonObject{{"label", "x"}}}});
+        add("update moves two", "markers.update", {{"ids", QJsonArray{"mk-0", "mk-1"}}, {"patch", QJsonObject{{"timeMs", 1}}}});
+        add("update without markers", "markers.update", {{"ids", QJsonArray{"mk-0"}}, {"patch", QJsonObject{{"label", "x"}}}}, true);
+        add("remove", "markers.remove", {{"ids", QJsonArray{"mk-3", "mk-499", "nope"}}});
+        add("remove nothing", "markers.remove", {{"ids", QJsonArray{"nope"}}});
+        add("remove without markers", "markers.remove", {{"ids", QJsonArray{"nope"}}}, true);
+    }
+    void typedMarkerEditsMatchTheJsonEdits() {
+        QFETCH(QString, edit);
+        QFETCH(QJsonObject, payload);
+        QFETCH(bool, withoutMarkers);
+        StressStats stats;
+        QJsonObject raw = buildStressDocument(stats);
+        if (withoutMarkers) { raw.remove("markers"); }
+        const auto root = std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(raw));
+        const QJsonObject before = root->toJson();
+        QJsonObject expected = before;
+        QStringList ids;
+        for (const auto& id : payload.value("ids").toArray()) { ids << id.toString(); }
+        const auto markers = before.value("markers").toArray();
+        if (edit == u"markers.add") { expected.insert("markers", nt::markers::add(markers, payload)); }
+        else if (edit == u"markers.update") { expected.insert("markers", update(markers, ids, payload.value("patch").toObject())); }
+        else { expected.insert("markers", remove(markers, ids)); }
+        const auto result = edit == u"markers.add" ? addTyped(root, payload)
+                          : edit == u"markers.update" ? updateTyped(root, payload) : removeTyped(root, payload);
+        const auto after = result.root ? result.root : root;
+        QCOMPARE(after->toJson(), expected);
+        QCOMPARE(bool(result.root), expected != before);
+        if (result.root) {
+            QVERIFY(after->clips.identity() == root->clips.identity());
+            QVERIFY(after->tracks.identity() == root->tracks.identity());
+        }
+    }
+
     void addRoundsTimeAndOmitsEmptyFields() {
         const auto after = add({}, {{"timeMs", 1234.6}, {"label", "Cut"}, {"note", ""}, {"durationMs", 0}, {"author", ""}, {"color", ""}});
         QCOMPARE(after.size(), 1);

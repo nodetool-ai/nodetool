@@ -1,5 +1,6 @@
 #include "transcript/TranscriptDocument.h"
 
+#include "edit/TypedEdits.h"
 #include "edit/clipboard/RawDocument.h"
 
 #include <QHash>
@@ -41,129 +42,11 @@ QString cueText(const QJsonArray& words, const std::vector<int>& cue) {
     }
     return parts.join(' ');
 }
-double documentFrameMs(const QJsonObject& document) {
-    const double fps = document.value("fps").toDouble(30);
-    return fps > 0 ? 1000 / fps : 1000.0 / 30;
-}
-
-// One clip's words as the caption edits see them: the cues, and the words the clip window hides.
-struct ClipCaption {
-    QJsonObject clip;
-    qsizetype clipAt = -1;
-    double duration = 0;
-    QJsonArray before;
-    std::vector<QJsonArray> cues;
-    std::vector<int> firstRaw;
-    QJsonArray after;
-
-    static ClipCaption of(const QJsonObject& clip, qsizetype at) {
-        ClipCaption result;
-        result.clip = clip;
-        result.clipAt = at;
-        result.duration = clip.value("durationMs").toDouble();
-        const auto words = captionWords(clip);
-        const auto groups = captionCues(words, result.duration);
-        std::vector<bool> shown(static_cast<size_t>(words.size()));
-        for (const auto& group : groups) {
-            QJsonArray cue;
-            for (const int index : group) {
-                cue.append(words.at(index));
-                shown[static_cast<size_t>(index)] = true;
-            }
-            result.cues.push_back(cue);
-            result.firstRaw.push_back(group.front());
-        }
-        const int first = groups.empty() ? static_cast<int>(words.size()) : groups.front().front();
-        for (qsizetype i = 0; i < words.size(); ++i) {
-            if (!shown[static_cast<size_t>(i)]) { (i < first ? result.before : result.after).append(words.at(i)); }
-        }
-        return result;
-    }
-    int rowOf(int firstWord, int wordCount) const {
-        for (int row = 0; row < static_cast<int>(cues.size()); ++row) {
-            if (firstRaw[static_cast<size_t>(row)] == firstWord && cues[static_cast<size_t>(row)].size() == wordCount) { return row; }
-        }
-        return -1;
-    }
-    // Writes the smallest set of `cue` marks that makes captionCues read these cues back.
-    void writeMarks() {
-        bool started = false;
-        qsizetype previousSize = 0;
-        double previousEnd = 0;
-        for (auto& cue : cues) {
-            for (qsizetype i = 0; i < cue.size(); ++i) {
-                auto word = cue.at(i).toObject();
-                const double gap = word.value("startMs").toDouble() - previousEnd;
-                word.remove("cue");
-                if (started) {
-                    const bool natural = (i == 0 ? previousSize : i) >= CUE_MAX_WORDS || gap >= CUE_GAP_MS;
-                    if (i == 0 && !natural) { word.insert("cue", "start"); }
-                    if (i > 0 && natural) { word.insert("cue", "continue"); }
-                }
-                started = true;
-                previousEnd = word.value("endMs").toDouble();
-                cue[i] = word;
-            }
-            previousSize = cue.size();
-        }
-    }
-    QJsonObject commit(QJsonObject document) {
-        writeMarks();
-        auto words = before;
-        for (const auto& cue : cues) {
-            for (const auto& word : cue) { words.append(word); }
-        }
-        for (const auto& word : after) { words.append(word); }
-        auto caption = clip.value("caption").toObject();
-        if (caption.value("words").toArray() == words && clip.contains("caption")) { return document; }
-        caption.insert("words", words);
-        clip.insert("caption", caption);
-        auto clips = document.value("clips").toArray();
-        clips[clipAt] = clip;
-        document.insert("clips", clips);
-        return document;
-    }
-};
-
 QSet<QString> lockedClips(const QJsonObject& document) {
     const auto locked = nt::edit::lockedUserTargetIds(nt::edit::structure::editDocument(document));
     QSet<QString> ids;
     for (const auto& id : locked) { ids.insert(id); }
     return ids;
-}
-// Runs an edit on the cue a payload names, or returns the document when the cue is gone or locked.
-QJsonObject editCue(const QJsonObject& document, const QJsonObject& payload, const std::function<bool(ClipCaption&, int)>& edit) {
-    const auto id = payload.value("clipId").toString();
-    const auto clips = document.value("clips").toArray();
-    for (qsizetype at = 0; at < clips.size(); ++at) {
-        const auto clip = clips.at(at).toObject();
-        if (clip.value("id").toString() != id) { continue; }
-        if (lockedClips(document).contains(id)) { return document; }
-        auto caption = ClipCaption::of(clip, at);
-        const int row = caption.rowOf(payload.value("firstWord").toInt(-1), payload.value("wordCount").toInt(-1));
-        if (row < 0 || !edit(caption, row)) { return document; }
-        return caption.commit(document);
-    }
-    return document;
-}
-// New words for a text, sharing the span by length.
-QJsonArray timedWords(const QStringList& parts, double startMs, double endMs) {
-    double total = 0;
-    for (const auto& part : parts) { total += part.size() + 1; }
-    QJsonArray words;
-    double used = 0;
-    for (qsizetype i = 0; i < parts.size(); ++i) {
-        const double from = startMs + (endMs - startMs) * used / total;
-        used += parts.at(i).size() + 1;
-        const double to = i + 1 == parts.size() ? endMs : startMs + (endMs - startMs) * used / total;
-        words.append(QJsonObject{{"word", parts.at(i)}, {"startMs", from}, {"endMs", to}});
-    }
-    return words;
-}
-QJsonArray joined(const QJsonArray& a, const QJsonArray& b) {
-    auto out = a;
-    for (const auto& value : b) { out.append(value); }
-    return out;
 }
 }  // namespace
 
@@ -334,32 +217,191 @@ std::vector<Cue> sequenceCues(const QJsonObject& document) {
     return out;
 }
 
-QJsonObject setCueText(QJsonObject document, const QJsonObject& payload) {
-    const auto parts = tokens(payload.value("text").toString());
-    if (parts.isEmpty()) { return document; }
-    return editCue(document, payload, [&parts](ClipCaption& caption, int row) {
-        auto& cue = caption.cues[static_cast<size_t>(row)];
-        // A correction keeps every word's timing. Only a change in the word count retimes.
-        if (cue.size() == parts.size()) {
-            for (qsizetype i = 0; i < cue.size(); ++i) {
-                auto word = cue.at(i).toObject();
-                word.insert("word", parts.at(i));
-                cue[i] = word;
+// ── The typed caption edits ──
+//
+// The edits work on `schema::ClipCaption` words. A
+// cue is a run of words. An edit rewrites the words of one clip and returns a
+// root that shares every other clip with the old root.
+namespace {
+using schema::CaptionWord;
+using Words = std::vector<CaptionWord>;
+
+// readableTiming on a typed clip. The disabled and reverse flags are not schema fields.
+bool readableTimingTyped(const schema::TimelineClip& clip) {
+    return clip.extras.value(u"enabled").toBool(true) && !clip.extras.value(u"reverse").toBool()
+           && !clip.timeRemap().has_value() && !clip.extras.contains(u"timeRemap");
+}
+
+Words wordsOf(const schema::TimelineClip& clip) {
+    if (!clip.caption()) { return {}; }
+    const auto& list = clip.caption()->get().words;
+    return Words(list.begin(), list.end());
+}
+
+// captionCues (CaptionCues.cpp) on typed words: the raw index of each word of each cue.
+std::vector<std::vector<int>> cueGroups(const Words& words, double durationMs) {
+    std::vector<std::vector<int>> cues;
+    std::vector<int> current;
+    double previousEnd = 0;
+    for (std::size_t i = 0; i < words.size(); ++i) {
+        const double start = words[i].startMsOr();
+        const double end = words[i].endMsOr();
+        if (end <= 0 || start >= durationMs) { continue; }
+        if (!current.empty()) {
+            const auto mark = words[i].cueOr();
+            const bool natural = static_cast<int>(current.size()) >= CUE_MAX_WORDS || start - previousEnd >= CUE_GAP_MS;
+            if (mark == u"start" || (mark != u"continue" && natural)) {
+                cues.push_back(std::move(current));
+                current.clear();
             }
+        }
+        current.push_back(static_cast<int>(i));
+        previousEnd = end;
+    }
+    if (!current.empty()) { cues.push_back(std::move(current)); }
+    return cues;
+}
+
+// A new word with the three keys and nothing else.
+CaptionWord newWord(const QString& text, double startMs, double endMs) {
+    CaptionWord word;
+    word.word = text;
+    word.startMs = startMs;
+    word.endMs = endMs;
+    return word;
+}
+
+Words timedWordsTyped(const QStringList& parts, double startMs, double endMs) {
+    double total = 0;
+    for (const auto& part : parts) { total += part.size() + 1; }
+    Words words;
+    double used = 0;
+    for (qsizetype i = 0; i < parts.size(); ++i) {
+        const double from = startMs + (endMs - startMs) * used / total;
+        used += parts.at(i).size() + 1;
+        const double to = i + 1 == parts.size() ? endMs : startMs + (endMs - startMs) * used / total;
+        words.push_back(newWord(parts.at(i), from, to));
+    }
+    return words;
+}
+
+// One clip's words as the typed caption edits see them (the typed twin of ClipCaption above).
+struct CueEdit {
+    std::size_t clipAt = 0;
+    double duration = 0;
+    double clipStart = 0;
+    Words before;
+    std::vector<Words> cues;
+    std::vector<int> firstRaw;
+    Words after;
+
+    static CueEdit of(const schema::TimelineClip& clip, std::size_t at) {
+        CueEdit result;
+        result.clipAt = at;
+        result.duration = clip.durationMsOr();
+        result.clipStart = clip.startMsOr();
+        const Words words = wordsOf(clip);
+        const auto groups = cueGroups(words, result.duration);
+        std::vector<bool> shown(words.size());
+        for (const auto& group : groups) {
+            Words cue;
+            for (const int index : group) {
+                cue.push_back(words[static_cast<std::size_t>(index)]);
+                shown[static_cast<std::size_t>(index)] = true;
+            }
+            result.cues.push_back(std::move(cue));
+            result.firstRaw.push_back(group.front());
+        }
+        const int first = groups.empty() ? static_cast<int>(words.size()) : groups.front().front();
+        for (std::size_t i = 0; i < words.size(); ++i) {
+            if (!shown[i]) { (static_cast<int>(i) < first ? result.before : result.after).push_back(words[i]); }
+        }
+        return result;
+    }
+    int rowOf(int firstWord, int wordCount) const {
+        for (int row = 0; row < static_cast<int>(cues.size()); ++row) {
+            if (firstRaw[static_cast<std::size_t>(row)] == firstWord
+                && static_cast<int>(cues[static_cast<std::size_t>(row)].size()) == wordCount) { return row; }
+        }
+        return -1;
+    }
+    void writeMarks() {
+        bool started = false;
+        std::size_t previousSize = 0;
+        double previousEnd = 0;
+        for (auto& cue : cues) {
+            for (std::size_t i = 0; i < cue.size(); ++i) {
+                auto& word = cue[i];
+                const double gap = word.startMsOr() - previousEnd;
+                word.cue.reset();
+                schema::dropExtrasKey(word.extras, QStringLiteral("cue"));
+                if (started) {
+                    const bool natural = static_cast<int>(i == 0 ? previousSize : i) >= CUE_MAX_WORDS || gap >= CUE_GAP_MS;
+                    if (i == 0 && !natural) { word.cue = schema::CaptionWordCue::Start; }
+                    if (i > 0 && natural) { word.cue = schema::CaptionWordCue::Continue; }
+                }
+                started = true;
+                previousEnd = word.endMsOr();
+            }
+            previousSize = cue.size();
+        }
+    }
+    // The root with the clip's words written back, or a null root when they did not change.
+    app::EditResult commit(const edit::DocIndex& index) {
+        writeMarks();
+        Words words = before;
+        for (const auto& cue : cues) { words.insert(words.end(), cue.begin(), cue.end()); }
+        words.insert(words.end(), after.begin(), after.end());
+        const auto& clip = index.clipAt(clipAt);
+        schema::ClipCaption caption = clip.caption() ? clip.caption()->get() : schema::ClipCaption{};
+        if (clip.caption() && Words(caption.words.begin(), caption.words.end()) == words) { return {}; }
+        caption = caption.withWords(schema::List<CaptionWord>(words.begin(), words.end()));
+        edit::ClipChanges changes(index);
+        auto next = clip;
+        edit::setClipCaption(next, std::move(caption));
+        changes.set(clipAt, std::move(next));
+        return {changes.commit(), {}};
+    }
+};
+
+// Runs an edit on the cue a payload names, or returns no change when the cue is gone or locked.
+app::EditResult editCueTyped(const schema::Root& root, const QJsonObject& payload,
+                             const std::function<bool(CueEdit&, int)>& edit) {
+    const edit::DocIndex index(root);
+    const auto id = payload.value("clipId").toString();
+    const auto at = index.clipIndex(id);
+    if (!at) { return {}; }
+    if (!index.editable(id, true, true)) { return {}; }
+    auto caption = CueEdit::of(index.clipAt(*at), *at);
+    const int row = caption.rowOf(payload.value("firstWord").toInt(-1), payload.value("wordCount").toInt(-1));
+    if (row < 0 || !edit(caption, row)) { return {}; }
+    return caption.commit(index);
+}
+}  // namespace
+
+app::EditResult setCueText(const schema::Root& root, const QJsonObject& payload) {
+    const auto parts = tokens(payload.value("text").toString());
+    if (parts.isEmpty()) { return {}; }
+    return editCueTyped(root, payload, [&parts](CueEdit& caption, int row) {
+        auto& cue = caption.cues[static_cast<std::size_t>(row)];
+        // A correction keeps every word's timing. Only a change in the word count retimes.
+        if (cue.size() == static_cast<std::size_t>(parts.size())) {
+            for (std::size_t i = 0; i < cue.size(); ++i) { cue[i] = cue[i].withWord(parts.at(static_cast<qsizetype>(i))); }
             return true;
         }
-        cue = timedWords(parts, cue.first().toObject().value("startMs").toDouble(), cue.last().toObject().value("endMs").toDouble());
+        cue = timedWordsTyped(parts, cue.front().startMsOr(), cue.back().endMsOr());
         return true;
     });
 }
 
-QJsonObject setCueTimes(QJsonObject document, const QJsonObject& payload) {
-    const double frameMs = documentFrameMs(document);
-    return editCue(document, payload, [&payload, frameMs](ClipCaption& caption, int row) {
-        const double clipStart = caption.clip.value("startMs").toDouble();
-        const auto index = static_cast<size_t>(row);
-        const double lower = row > 0 ? caption.cues[index - 1].last().toObject().value("endMs").toDouble() : 0.0;
-        const double upper = index + 1 < caption.cues.size() ? caption.cues[index + 1].first().toObject().value("startMs").toDouble() : caption.duration;
+app::EditResult setCueTimes(const schema::Root& root, const QJsonObject& payload) {
+    const double fps = root ? root->fpsOr(30) : 30;
+    const double frameMs = fps > 0 ? 1000 / fps : 1000.0 / 30;
+    return editCueTyped(root, payload, [&payload, frameMs](CueEdit& caption, int row) {
+        const double clipStart = caption.clipStart;
+        const auto index = static_cast<std::size_t>(row);
+        const double lower = row > 0 ? caption.cues[index - 1].back().endMsOr() : 0.0;
+        const double upper = index + 1 < caption.cues.size() ? caption.cues[index + 1].front().startMsOr() : caption.duration;
         const double wantedStart = payload.value("startMs").toDouble() - clipStart;
         const double wantedEnd = payload.value("endMs").toDouble() - clipStart;
         if (!std::isfinite(wantedStart) || !std::isfinite(wantedEnd) || wantedEnd <= wantedStart) { return false; }
@@ -367,88 +409,94 @@ QJsonObject setCueTimes(QJsonObject document, const QJsonObject& payload) {
         const double end = std::min(upper, wantedEnd);
         if (end - start < frameMs) { return false; }
         auto& cue = caption.cues[index];
-        const double oldStart = cue.first().toObject().value("startMs").toDouble();
-        const double oldEnd = cue.last().toObject().value("endMs").toDouble();
+        const double oldStart = cue.front().startMsOr();
+        const double oldEnd = cue.back().endMsOr();
         const double scale = oldEnd > oldStart ? (end - start) / (oldEnd - oldStart) : 0.0;
-        for (qsizetype i = 0; i < cue.size(); ++i) {
-            auto word = cue.at(i).toObject();
-            word.insert("startMs", start + (word.value("startMs").toDouble() - oldStart) * scale);
-            word.insert("endMs", i + 1 == cue.size() ? end : start + (word.value("endMs").toDouble() - oldStart) * scale);
-            cue[i] = word;
+        for (std::size_t i = 0; i < cue.size(); ++i) {
+            const double wordStart = cue[i].startMsOr();
+            const double wordEnd = cue[i].endMsOr();
+            cue[i] = cue[i].withStartMs(start + (wordStart - oldStart) * scale)
+                         .withEndMs(i + 1 == cue.size() ? end : start + (wordEnd - oldStart) * scale);
         }
         return true;
     });
 }
 
-QJsonObject splitCue(QJsonObject document, const QJsonObject& payload) {
+app::EditResult splitCue(const schema::Root& root, const QJsonObject& payload) {
     const int atWord = payload.value("atWord").toInt(-1);
-    return editCue(document, payload, [atWord](ClipCaption& caption, int row) {
-        const auto index = static_cast<size_t>(row);
+    return editCueTyped(root, payload, [atWord](CueEdit& caption, int row) {
+        const auto index = static_cast<std::size_t>(row);
         const int offset = atWord - caption.firstRaw[index];
         const auto cue = caption.cues[index];
-        if (offset <= 0 || offset >= cue.size()) { return false; }
-        QJsonArray head;
-        QJsonArray tail;
-        for (qsizetype i = 0; i < cue.size(); ++i) { (i < offset ? head : tail).append(cue.at(i)); }
-        caption.cues[index] = head;
-        caption.cues.insert(caption.cues.begin() + row + 1, tail);
+        if (offset <= 0 || offset >= static_cast<int>(cue.size())) { return false; }
+        caption.cues[index] = Words(cue.begin(), cue.begin() + offset);
+        caption.cues.insert(caption.cues.begin() + row + 1, Words(cue.begin() + offset, cue.end()));
         return true;
     });
 }
 
-QJsonObject mergeCue(QJsonObject document, const QJsonObject& payload) {
-    return editCue(document, payload, [](ClipCaption& caption, int row) {
-        const auto index = static_cast<size_t>(row);
+app::EditResult mergeCue(const schema::Root& root, const QJsonObject& payload) {
+    return editCueTyped(root, payload, [](CueEdit& caption, int row) {
+        const auto index = static_cast<std::size_t>(row);
         if (index + 1 >= caption.cues.size()) { return false; }
-        caption.cues[index] = joined(caption.cues[index], caption.cues[index + 1]);
+        auto& head = caption.cues[index];
+        head.insert(head.end(), caption.cues[index + 1].begin(), caption.cues[index + 1].end());
         caption.cues.erase(caption.cues.begin() + row + 1);
         return true;
     });
 }
 
-QJsonObject deleteCue(QJsonObject document, const QJsonObject& payload) {
-    return editCue(document, payload, [](ClipCaption& caption, int row) {
+app::EditResult deleteCue(const schema::Root& root, const QJsonObject& payload) {
+    return editCueTyped(root, payload, [](CueEdit& caption, int row) {
         caption.cues.erase(caption.cues.begin() + row);
         return true;
     });
 }
 
-QJsonObject addCue(QJsonObject document, const QJsonObject& payload) {
+app::EditResult addCue(const schema::Root& root, const QJsonObject& payload) {
     const auto parts = tokens(payload.value("text").toString());
     const double atMs = payload.value("atMs").toDouble(-1);
-    if (parts.isEmpty() || !std::isfinite(atMs) || atMs < 0) { return document; }
-    const auto clips = document.value("clips").toArray();
-    const auto ranks = trackRanks(document);
-    const auto locked = lockedClips(document);
+    if (parts.isEmpty() || !std::isfinite(atMs) || atMs < 0) { return {}; }
+    const edit::DocIndex index(root);
+    // Audio tracks read first, each kind in track order (like trackRanks).
+    struct Entry { QString id; bool audio; double order; };
+    std::vector<Entry> entries;
+    for (const auto& track : root->tracks) {
+        entries.push_back({track->idOr(), track->typeOr() == u"audio", static_cast<double>(track->indexOr())});
+    }
+    std::stable_sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
+        return a.audio != b.audio ? a.audio : a.order < b.order;
+    });
+    QHash<QString, int> ranks;
+    for (int i = 0; i < static_cast<int>(entries.size()); ++i) { ranks.insert(entries[static_cast<std::size_t>(i)].id, i); }
     // A clip with a caption first, then the first track in reading order.
-    qsizetype target = -1;
+    std::optional<std::size_t> target;
     std::pair<bool, int> best{true, 0};
-    for (qsizetype at = 0; at < clips.size(); ++at) {
-        const auto clip = clips.at(at).toObject();
-        const auto type = clip.value("mediaType").toString();
-        const double start = clip.value("startMs").toDouble();
-        if ((type != "audio" && type != "video") || atMs < start || atMs >= start + clip.value("durationMs").toDouble()
-            || !readableTiming(clip) || locked.contains(clip.value("id").toString())) { continue; }
-        const std::pair<bool, int> key{!clip.contains("caption"), ranks.value(clip.value("trackId").toString(), static_cast<int>(ranks.size()))};
-        if (target < 0 || key < best) {
+    for (std::size_t at = 0; at < index.clipCount(); ++at) {
+        const auto& clip = index.clipAt(at);
+        const auto type = clip.mediaTypeOr();
+        const double start = clip.startMsOr();
+        if ((type != u"audio" && type != u"video") || atMs < start || atMs >= start + clip.durationMsOr()
+            || !readableTimingTyped(clip) || !index.editable(clip.id, true, true)) { continue; }
+        const std::pair<bool, int> key{!clip.caption().has_value(), ranks.value(clip.trackIdOr(), static_cast<int>(ranks.size()))};
+        if (!target || key < best) {
             target = at;
             best = key;
         }
     }
-    if (target < 0) { return document; }
-    const auto clip = clips.at(target).toObject();
-    auto caption = ClipCaption::of(clip, target);
-    const double local = atMs - clip.value("startMs").toDouble();
+    if (!target) { return {}; }
+    const auto& clip = index.clipAt(*target);
+    auto caption = CueEdit::of(clip, *target);
+    const double local = atMs - clip.startMsOr();
     double limit = caption.duration;
     int row = 0;
-    std::optional<std::pair<int, qsizetype>> partAt;
+    std::optional<std::pair<int, std::size_t>> partAt;
     for (int c = 0; c < static_cast<int>(caption.cues.size()); ++c) {
-        const auto& cue = caption.cues[static_cast<size_t>(c)];
-        for (qsizetype i = 0; i < cue.size(); ++i) {
-            const auto word = cue.at(i).toObject();
-            const double start = word.value("startMs").toDouble();
-            const double end = word.value("endMs").toDouble();
-            if (local >= start && local < end) { return document; }
+        const auto& cue = caption.cues[static_cast<std::size_t>(c)];
+        for (std::size_t i = 0; i < cue.size(); ++i) {
+            const double start = cue[i].startMsOr();
+            const double end = cue[i].endMsOr();
+            if (local >= start && local < end) { return {}; }
             if (end <= local) {
                 row = c + 1;
                 if (i + 1 < cue.size()) { partAt = {c, i + 1}; } else { partAt.reset(); }
@@ -458,19 +506,17 @@ QJsonObject addCue(QJsonObject document, const QJsonObject& payload) {
         }
     }
     const double end = std::min(limit, local + payload.value("durationMs").toDouble(DEFAULT_ADDED_CUE_MS));
-    if (end - local < documentFrameMs(document)) { return document; }
+    const double fps = root->fpsOr(30);
+    if (end - local < (fps > 0 ? 1000 / fps : 1000.0 / 30)) { return {}; }
     if (partAt) {
         const auto [cueRow, offset] = *partAt;
-        const auto cue = caption.cues[static_cast<size_t>(cueRow)];
-        QJsonArray head;
-        QJsonArray tail;
-        for (qsizetype i = 0; i < cue.size(); ++i) { (i < offset ? head : tail).append(cue.at(i)); }
-        caption.cues[static_cast<size_t>(cueRow)] = head;
-        caption.cues.insert(caption.cues.begin() + cueRow + 1, tail);
+        const auto cue = caption.cues[static_cast<std::size_t>(cueRow)];
+        caption.cues[static_cast<std::size_t>(cueRow)] = Words(cue.begin(), cue.begin() + static_cast<std::ptrdiff_t>(offset));
+        caption.cues.insert(caption.cues.begin() + cueRow + 1, Words(cue.begin() + static_cast<std::ptrdiff_t>(offset), cue.end()));
         row = cueRow + 1;
     }
-    caption.cues.insert(caption.cues.begin() + row, timedWords(parts, local, end));
-    return caption.commit(document);
+    caption.cues.insert(caption.cues.begin() + row, timedWordsTyped(parts, local, end));
+    return caption.commit(index);
 }
 
 }  // namespace nt::transcript

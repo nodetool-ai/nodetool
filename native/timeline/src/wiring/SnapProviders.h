@@ -1,5 +1,7 @@
 #pragma once
 
+#include "model/generated/TimelineSchema.h"
+
 #include <QJsonObject>
 #include <QStringList>
 #include <functional>
@@ -8,6 +10,7 @@
 namespace nt::wiring {
 struct SnapRequest {
     QJsonObject document;
+    nt::schema::Root root;
     double fromMs = 0;
     double toMs = 0;
     double msPerPx = 10;

@@ -1,3 +1,4 @@
+#include "app/EditRegistry.h"
 #include "edit/ClipGestureController.h"
 #include "edit/clipboard/RawDocument.h"
 #include "edit/targeting/TargetingEdits.h"
@@ -22,7 +23,7 @@ bool editClips(ClipGestureController& gestures, const QVariantMap& context, cons
     const auto ids = targets(gestures, context);
     if (ids.isEmpty()) { return false; }
     const IdSet requested(ids.begin(), ids.end());
-    auto raw = gestures.timeline()->timeline().raw;
+    auto raw = gestures.timeline()->documentObject();  // json-boundary: the JSON edit functions (structure/transitions/clipboard) take and return a JSON document
     const auto doc = structure::editDocument(raw);
     const auto editable = editableUserTargets(doc, requested, false, false);
     const auto before = raw.value("clips").toArray();
@@ -38,12 +39,23 @@ bool editClips(ClipGestureController& gestures, const QVariantMap& context, cons
                 }
             }
         }
+        QStringList editableIds;
         for (const auto& id : ids) {
-            if (!editable.contains(id)) { continue; }
-            raw = action == "removeTransition" ? transitions::removeTransition(std::move(raw), {{"clipId", id}})
-                : transitions::setTransitionDuration(std::move(raw), {{"clipId", id}, {"durationMs", 500}, {"sourceCaps", caps}});
+            if (editable.contains(id)) { editableIds.append(id); }
         }
-        clips = raw.value("clips").toArray();
+        const bool remove = action == "removeTransition";
+        // One undo step for every selected cut.
+        gestures.timeline()->applyEdit(label, {}, nt::app::Edit(
+            [editableIds, caps, remove](const nt::schema::Root& root, const QJsonObject&) -> nt::app::EditResult {
+                auto next = root;
+                for (const auto& id : editableIds) {
+                    const auto result = remove ? transitions::removeTransitionTyped(next, {{"clipId", id}})
+                        : transitions::setTransitionDurationTyped(next, {{"clipId", id}, {"durationMs", 500}, {"sourceCaps", caps}});
+                    if (result.root) { next = result.root; }
+                }
+                return {next == root ? nt::schema::Root{} : next, {}};
+            }));
+        return true;
     } else if (action == "linkClips") {
         QString onlyLink;
         bool sameLink = true;

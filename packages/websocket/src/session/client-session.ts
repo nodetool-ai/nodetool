@@ -36,6 +36,11 @@ export interface ClientSession {
   /** Set when a deployed app's visitor opened this connection. */
   readonly appSession: AppSessionScope | null;
   readonly mode: WebSocketMode;
+  /**
+   * `set_local_paths` turned on local file paths: RPC asset reads and run
+   * output media refs carry `local_path`.
+   */
+  readonly localPaths: boolean;
 
   /**
    * Serialized, validated, seq-stamped send. The host keeps the lock.

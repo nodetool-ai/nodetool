@@ -80,7 +80,7 @@ async function pngFrames(zip: string, dir: string): Promise<string[]> {
   }
   expect(paths).toHaveLength(frames); return paths;
 }
-const deliveries = TIMELINE_OUTPUT_FORMATS.flatMap((format) =>
+const deliveries = TIMELINE_OUTPUT_FORMATS.filter((format) => format !== "wav").flatMap((format) =>
   (format === "mp4" ? [false] : [false, true]).map((alpha) => ({ format, alpha })));
 it.each(deliveries)("measures real $format alpha=$alpha delivery in RGBA8 and FP16", async ({ format, alpha }) => {
   const device = await getNodeGPUDevice();

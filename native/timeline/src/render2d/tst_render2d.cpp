@@ -3,6 +3,8 @@
 #include "preview/layers/SceneHooks.h"
 #include "render2d/Rasterizer.h"
 #include "render2d/Paint.h"
+#include "render2d/LayerStyle.h"
+#include "HeapProbe.h"
 #include <QFile>
 #include <QDir>
 #include <QScopeGuard>
@@ -65,6 +67,38 @@ nt::ActiveLayer layerFor(const QJsonObject& fixture) {
 class TestRender2d : public QObject {
     Q_OBJECT
   private slots:
+    // Astra F5: the animation compile cache keeps only the fields a compile
+    // reads, so a dropped clip's unrelated `extras` bytes are released.
+    void styleCacheKeepsNoClipExtras() {
+        QVERIFY(nt::test::heapProbeAvailable());
+        constexpr int kClips = 32;
+        constexpr qsizetype kPayload = 1024 * 1024;
+        QJsonArray clips;
+        for (int i = 0; i < kClips; ++i) {
+            clips.append(QJsonObject{{"id", QStringLiteral("style-cache-%1").arg(i)}, {"trackId", "t"}, {"mediaType", "text"},
+                                     {"sourceType", "upload"}, {"status", "ready"}, {"versions", QJsonArray{}},
+                                     {"startMs", 0}, {"durationMs", 1000},
+                                     {"textStyle", QJsonObject{{"text", "hi"}, {"fontSizePx", 32}}},
+                                     {"unrelated", QString(kPayload, QLatin1Char(char('a' + i % 26)))}});
+        }
+        const QJsonObject json{{"tracks", QJsonArray{QJsonObject{{"id", "t"}, {"type", "video"}, {"index", 0}}}},
+                               {"clips", clips}, {"markers", QJsonArray{}}};
+        const std::size_t baseline = nt::test::heapBytesInUse();
+        {
+            auto parsed = nt::parseTimeline(json);
+            QVERIFY(parsed.timeline);
+            QCOMPARE(int(parsed.timeline->clips.size()), kClips);
+            for (const auto& clip : parsed.timeline->clips) {
+                nt::ActiveLayer layer;
+                layer.kind = "text";
+                layer.sourceWidth = 256;
+                layer.sourceHeight = 128;
+                nt::render2d::decorateLayer(layer, clip, 500);
+            }
+        }
+        const qint64 kept = qint64(nt::test::heapBytesInUse()) - qint64(baseline);
+        QVERIFY2(kept < kClips * kPayload / 4, qPrintable(QStringLiteral("kept %1 bytes").arg(kept)));
+    }
     void fallbackEmojiKeepsColor() {
         nt::ActiveLayer layer;
         layer.kind = "text";
@@ -340,6 +374,85 @@ class TestRender2d : public QObject {
         layer.ext.insert("textStyle", QJsonObject{{"text", "changed"}, {"fontSizePx", 30}, {"color", "#ffffff"}});
         QVERIFY(cache.imageFor(layer).cacheKey() != first);
         QCOMPARE(cache.rasterCount(), 2);
+    }
+    void benchmarkTextRasterization() {
+        auto bench = [](const char* label, int iters, auto&& fn) {
+            fn(); // warmup
+            QElapsedTimer timer;
+            timer.start();
+            for (int i = 0; i < iters; ++i) { fn(); }
+            const double ms = double(timer.nsecsElapsed()) / (1e6 * iters);
+            qInfo().noquote() << QStringLiteral("BENCH %1: %2 ms/frame (%3 iters)").arg(label).arg(ms, 0, 'f', 3).arg(iters);
+        };
+
+        // 1. Plain 1080p text (2 lines)
+        nt::ActiveLayer plain;
+        plain.kind = "text";
+        plain.sourceWidth = 1920;
+        plain.sourceHeight = 1080;
+        plain.ext.insert("textStyle", QJsonObject{
+            {"text", "Timeline Text Performance Benchmark Line One\nSecond Line Of Title"},
+            {"fontFamily", "Inter"}, {"fontSizePx", 72}, {"fontWeight", 700}, {"color", "#ffffff"}});
+        bench("plain-1080p", 10, [&] { auto img = nt::render2d::rasterize(plain); QVERIFY(!img.isNull()); });
+
+        // 2. Shadowed 1080p text
+        nt::ActiveLayer shadowed = plain;
+        auto shadowStyle = plain.ext.value("textStyle").toObject();
+        shadowStyle.insert("shadow", QJsonObject{{"color", "rgba(0,0,0,0.6)"}, {"blurPx", 12}, {"offsetX", 0}, {"offsetY", 4}});
+        shadowed.ext.insert("textStyle", shadowStyle);
+        bench("shadow-1080p", 3, [&] { auto img = nt::render2d::rasterize(shadowed); QVERIFY(!img.isNull()); });
+
+        // 3. Staggered character text (no blur)
+        nt::ActiveLayer staggerChar = plain;
+        staggerChar.ext.insert("textStyle", QJsonObject{
+            {"text", "Staggered Title Reveal"}, {"fontFamily", "Inter"}, {"fontSizePx", 84}, {"fontWeight", 700}, {"color", "#ffffff"}});
+        staggerChar.ext.insert("unit", "character");
+        QJsonArray unitsNoBlur;
+        QJsonArray unitsWithBlur;
+        for (int i = 0; i < 22; ++i) {
+            unitsNoBlur.append(QJsonObject{{"opacity", 0.8}, {"offsetY", 12.0}, {"scaleX", 1.0}, {"scaleY", 1.0}, {"glyph", QJsonObject{}}});
+            unitsWithBlur.append(QJsonObject{{"opacity", 0.8}, {"offsetY", 12.0}, {"scaleX", 1.0}, {"scaleY", 1.0}, {"glyph", QJsonObject{{"blurPx", 8.0}}}});
+        }
+        staggerChar.ext.insert("units", unitsNoBlur);
+        bench("stagger-char-1080p", 5, [&] { auto img = nt::render2d::rasterize(staggerChar); QVERIFY(!img.isNull()); });
+
+        // 4. Staggered character text WITH blur (1 iter if slow)
+        nt::ActiveLayer staggerBlur = staggerChar;
+        staggerBlur.ext.insert("units", unitsWithBlur);
+        bench("stagger-char-blur-1080p", 1, [&] { auto img = nt::render2d::rasterize(staggerBlur); QVERIFY(!img.isNull()); });
+
+        // 5. Caption / subtitle 1080p
+        nt::ActiveLayer caption;
+        caption.kind = "caption";
+        caption.sourceWidth = 1920;
+        caption.sourceHeight = 1080;
+        QJsonArray words;
+        for (const char* w : {"This", "is", "a", "subtitle", "track", "caption", "test", "across", "multiple", "spoken", "words"}) {
+            words.append(QJsonObject{{"text", QString::fromLatin1(w)}, {"active", QString::fromLatin1(w) == "caption"}});
+        }
+        caption.ext.insert("caption", QJsonObject{{"words", words}, {"style", QJsonObject{{"fontFamily", "Inter"}, {"fontSizeFrac", 0.05}}}});
+        bench("caption-1080p", 5, [&] { auto img = nt::render2d::rasterize(caption); QVERIFY(!img.isNull()); });
+
+        // 6. Per-frame decorateLayer + RasterCache hit on static text
+        const QJsonObject docJson{
+            {"width", 1920}, {"height", 1080}, {"fps", 30}, {"durationMs", 10000},
+            {"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"type", "overlay"}, {"index", 0}, {"visible", true}}}},
+            {"clips", QJsonArray{QJsonObject{
+                {"id", "t1"}, {"trackId", "v"}, {"mediaType", "text"}, {"startMs", 0}, {"durationMs", 10000},
+                {"textStyle", plain.ext.value("textStyle")}}}}};
+        const auto parsed = nt::parseTimeline(docJson);
+        QVERIFY(parsed.timeline);
+        nt::render2d::RasterCache cache;
+        bench("static-frame-hit-1080p", 500, [&] {
+            nt::ActiveLayer layer;
+            layer.clipId = "t1";
+            layer.kind = "text";
+            layer.sourceWidth = 1920;
+            layer.sourceHeight = 1080;
+            nt::render2d::decorateLayer(layer, parsed.timeline->clips[0], 500.0);
+            const auto& img = cache.imageFor(layer);
+            QVERIFY(!img.isNull());
+        });
     }
 };
 // QTEST_MAIN sets Qt::AA_Use96Dpi, which hides the 72 DPI font conversion

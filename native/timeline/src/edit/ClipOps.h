@@ -13,6 +13,7 @@
 // onto each half. Trims re-slice source-anchored curves and leave clip-based
 // curves to stretch with the clip.
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
@@ -58,13 +59,16 @@ QJsonObject trimClip(const QJsonObject& clip, const QString& edge, double deltaM
                      std::optional<double> maxDurationMs = std::nullopt);
 
 // ── splitClip.ts ──
-std::pair<QJsonObject, QJsonObject> splitClip(const QJsonObject& clip, double atMs);
+std::pair<QJsonObject, QJsonObject> splitClip(const QJsonObject& clip, double atMs, double bpm = 120,
+                                             const QString& crossing = QStringLiteral("shorten"), double gridOffsetMs = 0);
 
 // ── rippleEdit.ts ──
 struct RippleOptions {
     IdSet lockedTrackIds;
     IdSet lockedClipIds;
     bool followLinks = true;
+    double bpm = 120;
+    double gridOffsetMs = 0;
 };
 std::optional<ClipList> planShift(const ClipList& clips, double fromMs, double deltaMs, const IdSet& excludeIds = {},
                                   const RippleOptions& options = {});

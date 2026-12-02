@@ -5,6 +5,8 @@
 #include "AudioRoleJson.h"
 #include "AudioRoles.h"
 #include "AudioRolesTestSupport.h"
+#include "audio/loudness/AppReadout.h"
+#include "audio/loudness/LiveLoudness.h"
 #include "DockLayoutStore.h"
 #include "edit/ClipGestureController.h"
 #include "model/TimelineJson.h"
@@ -74,11 +76,10 @@ struct Editor {
     }
 };
 
-QJsonObject clipOf(const QJsonObject& doc, const QString& id) {
-    for (const auto& v : doc.value("clips").toArray()) {
-        if (v.toObject().value("id").toString() == id) return v.toObject();
-    }
-    return {};
+const nt::schema::TimelineClip& clipOf(const TimelineModel& model, const QString& id) {
+    static const nt::schema::TimelineClip none;
+    const auto* clip = model.findClip(id);
+    return clip ? clip->node.get() : none;
 }
 
 }  // namespace
@@ -142,18 +143,18 @@ private slots:
         QTRY_VERIFY(music->property("enabled").toBool());
         QVERIFY(!music->property("active").toBool());
         e.click(music);
-        QCOMPARE(clipOf(e.model.timeline().raw, "mus").value("audioRole").toString(), QString("music"));
+        QCOMPARE(clipOf(e.model, "mus").audioRoleOr(), QString("music"));
         QCOMPARE(e.model.undoStack()->count(), 1);
         QTRY_VERIFY(e.item("audioRole-music")->property("active").toBool());
         e.click(e.item("audioRole-ambience"));
-        QCOMPARE(clipOf(e.model.timeline().raw, "mus").value("audioRole").toString(), QString("ambience"));
+        QCOMPARE(clipOf(e.model, "mus").audioRoleOr(), QString("ambience"));
         QTRY_VERIFY(e.item("audioRole-ambience")->property("active").toBool());
         QVERIFY(!e.item("audioRole-music")->property("active").toBool());
         e.click(e.item("audioRole-ambience"));
-        QVERIFY(!clipOf(e.model.timeline().raw, "mus").contains("audioRole"));
+        QVERIFY(!clipOf(e.model, "mus").audioRole().has_value());
         QCOMPARE(e.model.undoStack()->count(), 3);
         e.model.undoStack()->undo();
-        QCOMPARE(clipOf(e.model.timeline().raw, "mus").value("audioRole").toString(), QString("ambience"));
+        QCOMPARE(clipOf(e.model, "mus").audioRoleOr(), QString("ambience"));
     }
 
     void roleButtonsWaitForAClip() {
@@ -179,9 +180,9 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
         QVERIFY(finished.first().at(1).toBool());
         QCOMPARE(e.model.undoStack()->count(), 1);
-        QVERIFY(clipOf(e.model.timeline().raw, "dlg").contains("volumeDb"));
+        QVERIFY(clipOf(e.model, "dlg").volumeDb.has_value());
         // Only the selected clip changes. "mus" has no role and was not selected.
-        QVERIFY(!clipOf(e.model.timeline().raw, "mus").contains("volumeDb"));
+        QVERIFY(!clipOf(e.model, "mus").volumeDb.has_value());
         QTRY_VERIFY(e.item("audioMessage") && e.item("audioMessage")->isVisible());
         QVERIFY(e.item("audioMessage")->property("message").toString().contains("Matched 1 clip"));
         QVERIFY(!e.item("audioProgress")->isVisible());
@@ -219,8 +220,9 @@ private slots:
         QVERIFY(finished.first().at(1).toBool());
         QCOMPARE(e.model.undoStack()->count(), 2);
         QTRY_VERIFY(e.item("audioMessage")->property("message").toString().contains("Ducked 1 clip"));
-        const auto track = e.model.timeline().raw.value("tracks").toArray()[1].toObject();
-        QCOMPARE(track.value("automation").toArray()[0].toObject().value("points").toArray().size(), 10);
+        const auto& lanes = e.model.timeline().tracks[1].node.get().automation;
+        QVERIFY(lanes.has_value());
+        QCOMPARE(static_cast<int>((*lanes)[0].points.size()), 10);
     }
 
     void aTargetIsEditedWithTheKeyboard() {
@@ -274,7 +276,7 @@ AudioGainDialog { clipIds: ["dlg"] })", QUrl());
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
         QVERIFY(finished.first().at(1).toBool());
         QTRY_VERIFY(!dialog->property("visible").toBool());
-        QVERIFY(clipOf(e.model.timeline().raw, "dlg").contains("volumeDb"));
+        QVERIFY(clipOf(e.model, "dlg").volumeDb.has_value());
         QCOMPARE(e.model.undoStack()->count(), 1);
         // A value out of range is refused before anything is measured.
         QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
@@ -313,11 +315,66 @@ LoudnessMeterView { width: 320 })", QUrl());
         QCOMPARE(findItem(view, "meterVerdict")->property("message").toString(), QString("5.0 LU too loud"));
         read(-23.0, 1.5);
         QCOMPARE(findItem(view, "meterVerdict")->property("message").toString(), QString("Over -1 dBTP"));
+        // F3: clip indicator fed by the true-peak meter.
+        auto* clipIndicator = findItem(view, "meterClipIndicator");
+        QVERIFY2(clipIndicator != nullptr, "LoudnessMeterView must expose meterClipIndicator");
+        QVERIFY(clipIndicator->property("clipped").toBool());
+        meter->setProperty("reading", QVariantMap{{"available", true}, {"active", true}, {"momentary", -23.0},
+            {"shortTerm", -23.0}, {"integrated", -23.0}, {"truePeakDb", -1.2}, {"clipped", false}});
+        QVERIFY(!clipIndicator->property("clipped").toBool());
         meter->setProperty("standardId", "online");
         read(-16.3, -2);
         QCOMPARE(findItem(view, "meterVerdict")->property("message").toString(), QString("On target"));
         meter->setProperty("standardId", "none");
         QVERIFY(!findItem(view, "meterVerdict")->isVisible());
+    }
+
+    // D20: Clicking the latched CLIP indicator must clear only the clip latch, preserving integrated LUFS.
+    void d20_clickingClipIndicatorPreservesLoudnessMeasurements() {
+        auto& readout = nt::audio::appLoudnessReadout();
+        readout.requestReset();
+        nt::audio::LiveLoudness live(readout);
+        live.prepare(48000.0);
+        // Feed 0.6 s of hot (+6 dBFS) 1 kHz sine so integrated LUFS is finite and clip indicator latches.
+        constexpr int kFrames = 28800;
+        std::vector<float> hot(std::size_t{kFrames} * 2);
+        for (int i = 0; i < kFrames; ++i) {
+            const float s = static_cast<float>(2.0 * std::sin(2.0 * M_PI * 1000.0 * i / 48000.0));
+            hot[std::size_t{2} * i] = s;
+            hot[std::size_t{2} * i + 1] = s;
+        }
+        live.process(hot.data(), kFrames);
+        const auto before = readout.read();
+        QVERIFY(std::isfinite(before.integrated));
+        QVERIFY(before.clipped);
+
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import NodeTool.Timeline
+LoudnessMeterView { width: 320 })", QUrl());
+        std::unique_ptr<QObject> meter(component.create());
+        QVERIFY2(meter, qPrintable(component.errorString()));
+        auto* view = qobject_cast<QQuickItem*>(meter.get());
+        QVERIFY(QMetaObject::invokeMethod(view, "poll"));
+        auto* clipBtn = findItem(view, "meterClipIndicator");
+        QVERIFY(clipBtn != nullptr);
+        QVERIFY(clipBtn->property("clipped").toBool());
+        const QString integratedBefore = findItem(view, "meterValue-integrated")->property("text").toString();
+        QVERIFY(integratedBefore != "--");
+
+        // Trigger clip indicator click.
+        QMetaObject::invokeMethod(clipBtn, "clicked");
+        QVERIFY2(!clipBtn->property("clipped").toBool(), "clicking CLIP must clear the clip indicator");
+        const QString integratedAfter = findItem(view, "meterValue-integrated")->property("text").toString();
+        QCOMPARE(integratedAfter, integratedBefore);
+        // Feeding a quiet block afterwards must keep clipped==false and integrated intact.
+        std::vector<float> quiet(std::size_t{4800} * 2, 0.05f);
+        live.process(quiet.data(), 4800);
+        QVERIFY(QMetaObject::invokeMethod(view, "poll"));
+        QVERIFY2(!clipBtn->property("clipped").toBool(), "quiet block after clip reset must not re-latch CLIP");
+        QVERIFY(std::isfinite(readout.read().integrated));
+        readout.requestReset();
     }
 
     void screenshotOfThePanel() {

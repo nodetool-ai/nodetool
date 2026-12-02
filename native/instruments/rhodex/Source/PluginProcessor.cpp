@@ -1,0 +1,383 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+#include <algorithm>
+#include <cmath>
+
+RhodexAudioProcessor::RhodexAudioProcessor()
+    : AudioProcessor(BusesProperties()
+                         .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts(*this, nullptr, "RHODEX_STATE", createParameterLayout()) {
+    pModel          = apvts.getRawParameterValue("model");
+    pVoicing        = apvts.getRawParameterValue("voicing");
+    pBark           = apvts.getRawParameterValue("bark");
+    pBell           = apvts.getRawParameterValue("bell");
+    pHammerHardness = apvts.getRawParameterValue("hammerHardness");
+    pDecay          = apvts.getRawParameterValue("decay");
+    pRelease        = apvts.getRawParameterValue("release");
+    pMechNoise      = apvts.getRawParameterValue("mechNoise");
+    pAge            = apvts.getRawParameterValue("age");
+    pStereoWidth    = apvts.getRawParameterValue("stereoWidth");
+    pVelocityCurve  = apvts.getRawParameterValue("velocityCurve");
+
+    pBass           = apvts.getRawParameterValue("bass");
+    pMid            = apvts.getRawParameterValue("mid");
+    pTreble         = apvts.getRawParameterValue("treble");
+    pTubeDrive      = apvts.getRawParameterValue("tubeDrive");
+    pCabType        = apvts.getRawParameterValue("cabType");
+
+    pTremoloOn      = apvts.getRawParameterValue("tremoloOn");
+    pTremoloRate    = apvts.getRawParameterValue("tremoloRate");
+    pTremoloDepth   = apvts.getRawParameterValue("tremoloDepth");
+    pTremoloStereo  = apvts.getRawParameterValue("tremoloStereo");
+
+    pPhaserOn       = apvts.getRawParameterValue("phaserOn");
+    pPhaserRate     = apvts.getRawParameterValue("phaserRate");
+    pPhaserDepth    = apvts.getRawParameterValue("phaserDepth");
+    pPhaserFeedback = apvts.getRawParameterValue("phaserFeedback");
+    pPhaserMix      = apvts.getRawParameterValue("phaserMix");
+
+    pChorusOn       = apvts.getRawParameterValue("chorusOn");
+    pChorusRate     = apvts.getRawParameterValue("chorusRate");
+    pChorusDepth    = apvts.getRawParameterValue("chorusDepth");
+    pChorusMix      = apvts.getRawParameterValue("chorusMix");
+
+    pReverbOn       = apvts.getRawParameterValue("reverbOn");
+    pReverbMix      = apvts.getRawParameterValue("reverbMix");
+    pReverbSize     = apvts.getRawParameterValue("reverbSize");
+    pReverbDamping  = apvts.getRawParameterValue("reverbDamping");
+
+    pVolume         = apvts.getRawParameterValue("volume");
+
+    for (int i = 0; i < kScopeSize; ++i) {
+        scopeL[static_cast<size_t>(i)].store(0.0f, std::memory_order_relaxed);
+        scopeR[static_cast<size_t>(i)].store(0.0f, std::memory_order_relaxed);
+    }
+
+    loadFactoryPreset(0);
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout RhodexAudioProcessor::createParameterLayout() {
+    std::vector<std::unique_ptr<juce::RangedAudioParameter>> params;
+
+    auto pct = [](const juce::String& id, const juce::String& name, float def) {
+        return std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID{ id, 1 }, name,
+            juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), def,
+            juce::AudioParameterFloatAttributes().withStringFromValueFunction(
+                [](float v, int) { return juce::String(static_cast<int>(std::round(v * 100.0f))) + "%"; }
+            ));
+    };
+
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ "model", 1 }, "Rhodes Model",
+        juce::StringArray{ "Mk I '73 Stage", "Suitcase '75", "Mk II '80", "Dyno-My-Piano", "Studio Fat" }, 1));
+
+    params.push_back(pct("voicing",        "Voicing",         0.46f));
+    params.push_back(pct("bark",           "Bark / Pickup",   0.58f));
+    params.push_back(pct("bell",           "Tine Bell",       0.52f));
+    params.push_back(pct("hammerHardness", "Hammer Tip",      0.48f));
+    params.push_back(pct("decay",          "Sustain Decay",   0.62f));
+    params.push_back(pct("release",        "Damper Release",  0.42f));
+    params.push_back(pct("mechNoise",      "Mech / Keybed",   0.36f));
+    params.push_back(pct("age",            "Vintage Age",     0.35f));
+    params.push_back(pct("stereoWidth",    "Harp Stereo",     0.28f));
+    params.push_back(pct("velocityCurve",  "Vel Response",    0.50f));
+
+    params.push_back(pct("bass",           "Preamp Bass",     0.62f));
+    params.push_back(pct("mid",            "Preamp Mid/Dyno", 0.52f));
+    params.push_back(pct("treble",         "Preamp Treble",   0.54f));
+    params.push_back(pct("tubeDrive",      "Tube Drive",      0.30f));
+
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ "cabType", 1 }, "Cabinet",
+        juce::StringArray{ "Suitcase 4x12", "Twin 2x12", "Warm Studio", "Direct DI" }, 0));
+
+    params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ "tremoloOn", 1 }, "Vibrato On", true));
+    params.push_back(pct("tremoloRate",    "Vibrato Rate",    0.38f));
+    params.push_back(pct("tremoloDepth",   "Vibrato Depth",   0.48f));
+    params.push_back(pct("tremoloStereo",  "Vibrato Stereo",  0.90f));
+
+    params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ "phaserOn", 1 }, "Phaser On", false));
+    params.push_back(pct("phaserRate",     "Phaser Rate",     0.25f));
+    params.push_back(pct("phaserDepth",    "Phaser Depth",    0.65f));
+    params.push_back(pct("phaserFeedback", "Phaser Feedback", 0.52f));
+    params.push_back(pct("phaserMix",      "Phaser Mix",      0.50f));
+
+    params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ "chorusOn", 1 }, "Chorus On", false));
+    params.push_back(pct("chorusRate",     "Chorus Rate",     0.28f));
+    params.push_back(pct("chorusDepth",    "Chorus Depth",    0.48f));
+    params.push_back(pct("chorusMix",      "Chorus Mix",      0.38f));
+
+    params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ "reverbOn", 1 }, "Reverb On", true));
+    params.push_back(pct("reverbMix",      "Reverb Mix",      0.22f));
+    params.push_back(pct("reverbSize",     "Reverb Size",     0.46f));
+    params.push_back(pct("reverbDamping",  "Reverb Damp",     0.45f));
+
+    params.push_back(pct("volume",         "Master Volume",   0.78f));
+
+    return { params.begin(), params.end() };
+}
+
+rhodex::RhodesParams RhodexAudioProcessor::readParamsFromAPVTS() const noexcept {
+    rhodex::RhodesParams p;
+    p.model          = static_cast<rhodex::RhodesModel>(static_cast<int>(std::round(pModel->load())));
+    p.voicing        = pVoicing->load();
+    p.bark           = pBark->load();
+    p.bell           = pBell->load();
+    p.hammerHardness = pHammerHardness->load();
+    p.decay          = pDecay->load();
+    p.release        = pRelease->load();
+    p.mechNoise      = pMechNoise->load();
+    p.age            = pAge->load();
+    p.stereoWidth    = pStereoWidth->load();
+    p.velocityCurve  = pVelocityCurve->load();
+
+    p.bass           = pBass->load();
+    p.mid            = pMid->load();
+    p.treble         = pTreble->load();
+    p.tubeDrive      = pTubeDrive->load();
+    p.cabType        = static_cast<rhodex::CabType>(static_cast<int>(std::round(pCabType->load())));
+
+    p.tremoloOn      = pTremoloOn->load() >= 0.5f;
+    p.tremoloRate    = pTremoloRate->load();
+    p.tremoloDepth   = pTremoloDepth->load();
+    p.tremoloStereo  = pTremoloStereo->load();
+
+    p.phaserOn       = pPhaserOn->load() >= 0.5f;
+    p.phaserRate     = pPhaserRate->load();
+    p.phaserDepth    = pPhaserDepth->load();
+    p.phaserFeedback = pPhaserFeedback->load();
+    p.phaserMix      = pPhaserMix->load();
+
+    p.chorusOn       = pChorusOn->load() >= 0.5f;
+    p.chorusRate     = pChorusRate->load();
+    p.chorusDepth    = pChorusDepth->load();
+    p.chorusMix      = pChorusMix->load();
+
+    p.reverbOn       = pReverbOn->load() >= 0.5f;
+    p.reverbMix      = pReverbMix->load();
+    p.reverbSize     = pReverbSize->load();
+    p.reverbDamping  = pReverbDamping->load();
+
+    p.volume         = pVolume->load();
+    return p;
+}
+
+void RhodexAudioProcessor::prepareToPlay(double sampleRate, int /*samplesPerBlock*/) {
+    engine.prepare(sampleRate);
+}
+
+void RhodexAudioProcessor::releaseResources() {
+    engine.reset();
+}
+
+bool RhodexAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
+    const auto& out = layouts.getMainOutputChannelSet();
+    return (out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono());
+}
+
+void RhodexAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
+    juce::ScopedNoDenormals noDenormals;
+
+    const int numSamples = buffer.getNumSamples();
+    const int numChannels = buffer.getNumChannels();
+    buffer.clear();
+
+    // Merge on-screen / computer keyboard events with incoming MIDI
+#if !NT_JUCE_IN_PROCESS
+    keyboardState.processNextMidiBuffer(midiMessages, 0, numSamples, true);
+#endif
+
+    const auto params = readParamsFromAPVTS();
+    engine.beginBlock(params);
+
+    auto* outL = buffer.getWritePointer(0);
+    auto* outR = (numChannels > 1) ? buffer.getWritePointer(1) : nullptr;
+
+    auto midiIt = midiMessages.cbegin();
+    const auto midiEnd = midiMessages.cend();
+
+    float blockPeakL = 0.0f;
+    float blockPeakR = 0.0f;
+    int wPos = scopeWritePos.load(std::memory_order_relaxed);
+
+    for (int i = 0; i < numSamples; ++i) {
+        while (midiIt != midiEnd && (*midiIt).samplePosition <= i) {
+            const auto msg = (*midiIt).getMessage();
+            if (msg.isNoteOn()) {
+                engine.noteOn(msg.getNoteNumber(), msg.getFloatVelocity(), params);
+            } else if (msg.isNoteOff()) {
+                engine.noteOff(msg.getNoteNumber(), params);
+            } else if (msg.isSustainPedalOn()) {
+                engine.setSustainPedal(true, params);
+            } else if (msg.isSustainPedalOff()) {
+                engine.setSustainPedal(false, params);
+            } else if (msg.isPitchWheel()) {
+                float norm = (static_cast<float>(msg.getPitchWheelValue()) - 8192.0f) / 8192.0f;
+                engine.setPitchBend(norm * 2.0f);
+            } else if (msg.isAllNotesOff() || msg.isAllSoundOff()) {
+                engine.allNotesOff(params);
+            }
+            ++midiIt;
+        }
+
+        float sL = 0.0f;
+        float sR = 0.0f;
+        engine.processSample(params, sL, sR);
+
+        if (outR != nullptr) {
+            outL[i] = sL;
+            outR[i] = sR;
+        } else {
+            outL[i] = 0.5f * (sL + sR);
+        }
+
+        blockPeakL = std::max(blockPeakL, std::abs(sL));
+        blockPeakR = std::max(blockPeakR, std::abs(sR));
+
+        // Decimate slightly into scope ring buffer (every 2nd sample -> ~11ms window at 48kHz)
+        if ((i & 1) == 0) {
+            scopeL[static_cast<size_t>(wPos)].store(sL, std::memory_order_relaxed);
+            scopeR[static_cast<size_t>(wPos)].store(sR, std::memory_order_relaxed);
+            wPos = (wPos + 1) & (kScopeSize - 1);
+        }
+    }
+
+    scopeWritePos.store(wPos, std::memory_order_relaxed);
+
+    // Smooth peak release for UI meter
+    float prevL = meterPeakL.load(std::memory_order_relaxed);
+    float prevR = meterPeakR.load(std::memory_order_relaxed);
+    meterPeakL.store(std::max(blockPeakL, prevL * 0.88f), std::memory_order_relaxed);
+    meterPeakR.store(std::max(blockPeakR, prevR * 0.88f), std::memory_order_relaxed);
+
+    lampL.store(engine.getLampL(), std::memory_order_relaxed);
+    lampR.store(engine.getLampR(), std::memory_order_relaxed);
+    activeVoices.store(engine.getActiveVoiceCount(), std::memory_order_relaxed);
+    sustainDown.store(engine.isSustainDown(), std::memory_order_relaxed);
+    tremoloEnabledAtomic.store(params.tremoloOn, std::memory_order_relaxed);
+}
+
+void RhodexAudioProcessor::copyScopeBuffer(std::array<float, kScopeSize>& destL,
+                                           std::array<float, kScopeSize>& destR) const noexcept {
+    int start = scopeWritePos.load(std::memory_order_relaxed);
+    for (int i = 0; i < kScopeSize; ++i) {
+        int idx = (start + i) & (kScopeSize - 1);
+        destL[static_cast<size_t>(i)] = scopeL[static_cast<size_t>(idx)].load(std::memory_order_relaxed);
+        destR[static_cast<size_t>(i)] = scopeR[static_cast<size_t>(idx)].load(std::memory_order_relaxed);
+    }
+}
+
+int RhodexAudioProcessor::getNumPrograms() {
+    return static_cast<int>(rhodex::getFactoryPresets().size());
+}
+
+int RhodexAudioProcessor::getCurrentProgram() {
+    return currentPresetIndex;
+}
+
+void RhodexAudioProcessor::setCurrentProgram(int index) {
+    loadFactoryPreset(index);
+}
+
+const juce::String RhodexAudioProcessor::getProgramName(int index) {
+    const auto& presets = rhodex::getFactoryPresets();
+    int idx = juce::jlimit(0, static_cast<int>(presets.size()) - 1, index);
+    return presets[static_cast<size_t>(idx)].name;
+}
+
+void RhodexAudioProcessor::changeProgramName(int, const juce::String&) {}
+
+void RhodexAudioProcessor::loadFactoryPreset(int index) {
+    const auto& presets = rhodex::getFactoryPresets();
+    currentPresetIndex = juce::jlimit(0, static_cast<int>(presets.size()) - 1, index);
+    const auto& p = presets[static_cast<size_t>(currentPresetIndex)].params;
+
+    auto setFloat = [this](const juce::String& id, float value) {
+        if (auto* param = apvts.getParameter(id)) {
+            param->setValueNotifyingHost(param->convertTo0to1(value));
+        }
+    };
+    auto setChoice = [this](const juce::String& id, int choiceIdx) {
+        if (auto* param = apvts.getParameter(id)) {
+            param->setValueNotifyingHost(param->convertTo0to1(static_cast<float>(choiceIdx)));
+        }
+    };
+    auto setBool = [this](const juce::String& id, bool b) {
+        if (auto* param = apvts.getParameter(id)) {
+            param->setValueNotifyingHost(b ? 1.0f : 0.0f);
+        }
+    };
+
+    setChoice("model",          static_cast<int>(p.model));
+    setFloat("voicing",         p.voicing);
+    setFloat("bark",            p.bark);
+    setFloat("bell",            p.bell);
+    setFloat("hammerHardness",  p.hammerHardness);
+    setFloat("decay",           p.decay);
+    setFloat("release",         p.release);
+    setFloat("mechNoise",       p.mechNoise);
+    setFloat("age",             p.age);
+    setFloat("stereoWidth",     p.stereoWidth);
+    setFloat("velocityCurve",   p.velocityCurve);
+
+    setFloat("bass",            p.bass);
+    setFloat("mid",             p.mid);
+    setFloat("treble",          p.treble);
+    setFloat("tubeDrive",       p.tubeDrive);
+    setChoice("cabType",        static_cast<int>(p.cabType));
+
+    setBool("tremoloOn",        p.tremoloOn);
+    setFloat("tremoloRate",     p.tremoloRate);
+    setFloat("tremoloDepth",    p.tremoloDepth);
+    setFloat("tremoloStereo",   p.tremoloStereo);
+
+    setBool("phaserOn",         p.phaserOn);
+    setFloat("phaserRate",      p.phaserRate);
+    setFloat("phaserDepth",     p.phaserDepth);
+    setFloat("phaserFeedback",  p.phaserFeedback);
+    setFloat("phaserMix",       p.phaserMix);
+
+    setBool("chorusOn",         p.chorusOn);
+    setFloat("chorusRate",      p.chorusRate);
+    setFloat("chorusDepth",     p.chorusDepth);
+    setFloat("chorusMix",       p.chorusMix);
+
+    setBool("reverbOn",         p.reverbOn);
+    setFloat("reverbMix",       p.reverbMix);
+    setFloat("reverbSize",      p.reverbSize);
+    setFloat("reverbDamping",   p.reverbDamping);
+
+    setFloat("volume",          p.volume);
+}
+
+void RhodexAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
+    auto state = apvts.copyState();
+    std::unique_ptr<juce::XmlElement> xml(state.createXml());
+    if (xml) {
+        xml->setAttribute("presetIndex", currentPresetIndex);
+        copyXmlToBinary(*xml, destData);
+    }
+}
+
+void RhodexAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
+    std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data, sizeInBytes));
+    if (xml && xml->hasTagName(apvts.state.getType())) {
+        currentPresetIndex = xml->getIntAttribute("presetIndex", 0);
+        apvts.replaceState(juce::ValueTree::fromXml(*xml));
+    }
+}
+
+juce::AudioProcessorEditor* RhodexAudioProcessor::createEditor() {
+    return new RhodexAudioProcessorEditor(*this);
+}
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
+    return new RhodexAudioProcessor();
+}
+
+// Control thread only. The processor owns this parameter state.
+juce::AudioProcessorValueTreeState& nt_parameters_rhodex(juce::AudioProcessor& processor) {
+    return static_cast<RhodexAudioProcessor&>(processor).getAPVTS();
+}

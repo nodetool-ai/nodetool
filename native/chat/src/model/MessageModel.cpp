@@ -139,7 +139,7 @@ QString countLabel(const QString &name, int count) {
   return (kind == "run" ? "Ran " : "") + formatToolName(name) + (count == 1 ? QString() : QString(" %1 times").arg(count));
 }
 bool groupable(const QString &name) {
-  static const QSet<QString> separate{"execute_code", "run_subtask", "run_search", "ask_user", "request_secret", "create_plan"};
+  static const QSet<QString> separate{"execute_code", "run_subtask", "run_search", "ask_user", "request_secret", "create_plan", "todo_write"};
   return !name.isEmpty() && !separate.contains(name);
 }
 QString mergeableName(const QJsonObject &message) {
@@ -254,6 +254,22 @@ QJsonObject presentPart(QJsonObject part) {
   part["args"] = args;
   part["argumentsText"] = displayJson(args);
   part["resultText"] = displayJson(result);
+  // todo_write sends the whole checklist each call. The plan card shows it,
+  // so the row does not fold open to the raw JSON.
+  if (name == "todo_write" && args.toObject()["todos"].isArray()) {
+    QJsonArray todos;
+    int done = 0;
+    for (const auto &value : args.toObject()["todos"].toArray()) {
+      const auto item = value.toObject();
+      const auto status = item["status"].toString();
+      if (status == "completed") { ++done; }
+      todos.append(QJsonObject{{"content", item["content"].toString()}, {"status", status}});
+    }
+    part["todos"] = todos;
+    part["todoDone"] = done;
+    part["argumentsText"] = QString();
+    part["resultText"] = QString();
+  }
   if (const auto items = normalizeSearchResults(result); !items.isEmpty()) {
     part["searchResults"] = items;
   }
@@ -549,7 +565,7 @@ QJsonArray projectedParts(const QJsonObject &m, const QHash<QString, QJsonObject
       {"text", metadata.join(" · ")}, {"count", count}});
   }
   const QSet<QString> separate{"execute_code", "run_subtask",    "run_search",
-                               "ask_user",     "request_secret", "create_plan"};
+                               "ask_user",     "request_secret", "create_plan", "todo_write"};
   for (qsizetype first = 0; first < displayed.size();) {
     auto group = displayed[first].toObject();
     const auto name = group.value("name").toString();

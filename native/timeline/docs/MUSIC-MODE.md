@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Design. No code exists yet. |
+| Status | A native timeline feature served by the NodeTool server, with no web editor UI. Implemented. Exit checks that need the reference Apple Silicon Mac or a real `ace-server` with models are listed per milestone and have not been run by the automated tests. Open review findings are in [music-mode-backlog.md](music-mode-backlog.md). |
 | Target | `native/timeline/` (C++20, Qt 6.12), the NodeTool server, acestep.cpp `ace-server` |
 | Read at | `nodetool-ai/nodetool` `4ca80f25`, `ServeurpersoCom/acestep.cpp` `07abf07` |
 
@@ -52,7 +52,7 @@ Three decisions are open. This design assumes an answer for each.
 | Decision | Assumed answer | What changes if the answer differs |
 |---|---|---|
 | Which editor gets music mode first | Native | Nothing in the server half. The web editor needs its own selection, panel, loop and bounce in place of the native half |
-| acestep.cpp as the only backend | Yes, behind the interface in section 12.1 (MQ1) | A second adapter adds about one week to MM6 |
+| Backend selection | Use the music provider interface in section 12.1 | ACE-Step supplies its own setup controls |
 | Per-launch token for the backend (BE-6) | Loopback only on a random port, and a `--api-key` flag proposed upstream (MQ2) | A local fork of `ace-server` adds a patch to carry in the MM6 build |
 
 ## 3. Findings that shape the design
@@ -95,7 +95,7 @@ MF14. **acestep.cpp publishes no tagged release and no macOS binary.** NodeTool 
  MusicBounce      renderOffline -> WAV ---- asset upload --->  asset store
  MusicJobs        ---- generate_media { mode: "music", music: {...} } --->
                                       music-generation.ts
-                                      acestep provider (music_task) ---- POST /lm, /synth -->  FIFO worker
+                                      acestep provider ---- POST /lm, /synth -->  FIFO worker
                                                                     <--- GET /job?id=N&result=1 (wav32)
                                       align, gain, cut, splice
                                       take assets -> asset store
@@ -134,7 +134,7 @@ The native module follows the extension points in [`src/app/README.md`](../src/a
 
 **MD4.** A track carries `musicRole`, one of the twelve ACE-Step track names (UI-3). The role names the stem for Add instrument and is the default label of a new track.
 
-**MD5.** A take carries `musicGeneration`, the generation record of TK-3. Fields that `ClipVersion` already has are reused: `provider`, `model` (the DiT), `prompt` (the caption), `requestId`, `batchId`, `variationIndex`, `parentTakeId`, `durationMs`, `label` and `createdAt`.
+**MD5.** A take carries `musicGeneration`, the generation record of TK-3. Fields that `ClipVersion` already has are reused: `provider`, `model`, `prompt` (the caption), `requestId`, `batchId`, `variationIndex`, `parentTakeId`, `durationMs`, `label` and `createdAt`.
 
 **MD6.** The tempo lock is derived, not stored (MT-7). The tempo edit is refused while the sequence holds an audio clip, with a message that names the reason. With no audio clip the edit works as it does today.
 
@@ -167,16 +167,16 @@ interface ClipVersion {
 interface MusicGenerationRecord {
   task: "text2music" | "repaint" | "lego";
   backend: string;            // "acestep.cpp@07abf07"
-  lmModel?: string;
-  steps: number;
-  instruction?: string;       // only for a backend that takes an instruction string
+  provider: string;
+  model: string;
+  providerOptions?: Record<string, unknown>;
+  providerData?: Record<string, unknown>;
   trackRole?: MusicRole;
   bpm: number;
   key?: TimelineTempo["key"];
   beatsPerBar: number;
   beatUnit: number;
   seed: number;
-  audioCodes?: string;        // language model output, lets a replay skip the language model (MF13)
   candidateIndex: number;
   segmentIndex: number;
   targetStartFrame: number;   // timeline position at 48 kHz
@@ -294,10 +294,11 @@ While the job runs, the clip shows a hatched band over the window. The band is j
 | `task` | `"text2music" \| "repaint" \| "lego"` | All |
 | `bpm`, `key`, `beats_per_bar`, `beat_unit` | Numbers, and `{ tonic, mode }` | All |
 | `candidates` | 1 to 4 | All |
-| `seed`, `steps` | Optional numbers | All |
+| `seed` | Optional number | All |
+| `provider_options` | Optional object | Same-seed replay |
 | `request_frames` | Window length | All |
 | `beat_phase_frames` | Position of the first beat inside the window | Generate |
-| `segments` | `{ start_frame, end_frame }[]` inside the window | Generate |
+| `segments` | `{ start_frame, end_frame, index? }[]` inside the window. `index` is the segment's position in the Generate that first produced it, for a replay of one segment. Without it the position in this request applies | Generate |
 | `align` | Boolean | Generate |
 | `context_asset_id` | Asset id of the bounce | Regenerate, Add instrument |
 | `region` | `{ start_frame, end_frame }` inside the window | Regenerate, Add instrument |
@@ -313,15 +314,17 @@ interface MusicGenerationResponse {
     asset_id: string;
     candidate: number;
     segment: number;
-    record: MusicGenerationRecord;     // the server fills seed, audio codes, alignment, gain, backend
+    record: MusicGenerationRecord;     // the server records the seed, provider data, alignment, gain and backend
   }>;
-  timing: { queue_ms: number; lm_ms: number; synth_ms: number };
+  timing: { queue_ms: number; run_ms: number };
 }
 ```
 
-`music_takes` and `timing` are also stored in the generation row's parameters, the way `media_edit_references` is today, so `lookup_generations` returns them after a reconnect.
+The server measures `queue_ms` from the first provider call to the first running notification. It records zero when the provider sends no notification. The remaining provider time is `run_ms`. The server stores `music_takes` and `timing` in the generation row so `lookup_generations` can return them after a reconnect.
 
-The handler validates the object with a Zod schema in `packages/protocol/src/ws-commands.ts`: the region and the segments lie inside the window, the window is between 10 and 600 seconds, and the splice span equals the region length. It does not recompute the plan.
+The handler validates the object with a Zod schema in `packages/protocol/src/ws-commands.ts`: the region and the segments lie inside the window, the window is between 10 and 600 seconds, the splice span equals the region length, and no segment index places its clip before frame 0. It does not recompute the plan.
+
+Every take of a Generate is an alternative for one clip. A take's `segmentIndex` is the segment's `index`, or its position in the request, and its target is the clip range: `targetStartFrame = window_start_frame + start_frame - segmentIndex * (end_frame - start_frame)`, with the segment's length.
 
 ## 11. Result processing on the server
 
@@ -333,6 +336,8 @@ The handler validates the object with a Zod schema in `packages/protocol/src/ws-
 
 **Gain.** A Generate candidate gets one gain that puts its sample peak at -3 dBFS, applied to the whole window before cutting, so the segments of one candidate keep their relative level. Repaint and lego results keep the backend's level, because they must match their context (MF4).
 
+**Short output.** `ace-server` sizes its output in whole latent steps of 1920 frames, from the duration in whole seconds or from the source. When a segment's end, plus a positive alignment offset, or a region's end lies past a candidate's decoded audio, the request fails with an error that names the segment or region. It is not padded with silence. A request that fails or is cancelled deletes the take assets it had already stored.
+
 **Cut (AL-3).** Segments and regions are cut at whole frames. The 5 ms edge fades are the clip's own `fadeInMs` and `fadeOutMs`, so they stay editable and the asset stays untouched.
 
 **Splice (GN-2).** `splice.ts` copies the parent's PCM, replaces `[start_frame, end_frame)` with the generated region, and crossfades over the first and last 960 frames of the window with gains whose squares sum to 1. Samples outside the window are copied without arithmetic. A parent that is not 48 kHz stereo is decoded and resampled once, and the record says so.
@@ -343,39 +348,11 @@ The handler validates the object with a Zod schema in `packages/protocol/src/ws-
 
 ### 12.1 Interface (BE-2, BE-4)
 
-A new provider capability `music_task` sits beside `text_to_music` in `packages/runtime/src/providers/base-provider.ts`.
+Generate calls `textToMusic`. Regenerate and Add instrument call `musicInpaint` with modes `replace` and `layer`. Add instrument passes the track role. The server calls the provider once per candidate, in sequence. For a requested seed, it adds the candidate index. Without a seed, it leaves the seed unset.
 
-```ts
-interface MusicTaskParams {
-  task: "text2music" | "repaint" | "lego" | "extract" | "cover" | "complete";
-  model: string;              // DiT
-  lmModel?: string;
-  caption: string;
-  lyrics?: string;            // default "[Instrumental]"
-  instruction?: string;       // for a backend that takes an instruction string
-  trackRole?: MusicRole;
-  sourceAudio?: Uint8Array;   // WAV, 48 kHz stereo
-  regionStartSec?: number;
-  regionEndSec?: number;
-  bpm: number;
-  key?: string;               // "A minor"
-  timeSignature: number;      // beats per bar
-  durationSec: number;
-  seed?: number;
-  audioCodes?: string;        // replay without the language model
-  candidates: number;
-  steps?: number;
-  signal?: AbortSignal;
-}
+The panel lists models from `models.musicByProvider`. Generate requires `text_to_music`. Regenerate and Add instrument require `music_inpaint` with the `replace` and `layer` modes respectively. A model that omits its modes supports only `replace`. Timeline preferences store one choice per operation. If that model is unavailable, the panel uses the first match and keeps the saved choice. An empty list disables generation. The assistant uses the operation’s saved choice, then the Generate choice, unless its caller supplies a provider or model. The setup controls appear only for ACE-Step.
 
-interface MusicTaskResult {
-  candidates: Array<{ audio: Uint8Array; seed: number; audioCodes?: string }>;
-  backend: string;
-  timing: { queueMs: number; lmMs: number; synthMs: number };
-}
-```
-
-The interface carries both the track role and an instruction string. `ace-server` builds its instruction from `task_type` and `track`. The upstream Python API takes the string. Each adapter uses the one it needs.
+The record uses the provider’s seed when available, otherwise the requested seed. The backend field uses the provider’s backend identifier when available, otherwise the provider ID. A same-seed replay merges the record's `providerOptions` and `providerData` into `music.provider_options`. The data takes precedence. An unknown seed is stored as -1.
 
 ### 12.2 acestep provider
 
@@ -389,12 +366,12 @@ The interface carries both the track role and an instruction string. `ace-server
 | `bpm` | `bpm` | Integer |
 | `key` | `keyscale` | |
 | `timeSignature` | `timesignature` | Numerator as a string |
-| `durationSec` | `duration` | Text-to-music. Source tasks take the source length |
+| `durationSec` | `duration` | Text-to-music and lego, rounded up to whole seconds: the language model prompt holds whole seconds (`src/prompt.h:253`) and `/synth` sizes the output from the codes it writes. Source tasks take the source length |
 | `seed` | `seed` | |
-| `audioCodes` | `audio_codes` | When set, `/lm` is skipped |
-| `candidates` | `lm_batch_size` for text-to-music and lego, `synth_batch_size` for repaint | MQ3 |
-| `steps` | `inference_steps` | 0 keeps the model default |
-| `model`, `lmModel` | `synth_model`, `lm_model` | |
+| `providerOptions.audio_codes` | `audio_codes` | When set, `/lm` is skipped |
+| Candidate count per call | 1 | The server calls once per candidate |
+| `providerOptions.steps` | `inference_steps` | 0 keeps the model default |
+| `model`, `providerOptions.lm_model` | `synth_model`, `lm_model` | |
 | Always | `output_format: "wav32"` | MF4 |
 
 Text-to-music and lego run `POST /lm` and then `POST /synth` with the returned request (MF13). Repaint runs `/synth` only. With tempo, key, signature, duration and `[Instrumental]` all supplied, the language model skips its metadata pass (`ARCHITECTURE.md:292-299`). A project without a key leaves `keyscale` empty, and the language model then picks a key for each request, so takes can differ in key.
@@ -403,19 +380,21 @@ Model routing follows BE-3: the turbo DiT for Generate and Regenerate, the base 
 
 ### 12.3 Supervision (BE-5, JB-3)
 
-`acestep-server.ts` follows `packages/runtime/src/providers/sdcpp-server.ts`: one child process, a free port on `127.0.0.1`, a readiness wait on `GET /health`, the last 30 log lines kept for error messages, and an exit after 10 idle minutes. Two things differ. The process is not restarted to change models, because models are a request field. And the provider does not serialise calls, because `ace-server` runs one job at a time from its own FIFO queue (`ARCHITECTURE.md:991-996`). The provider reports a job as `queued` while an earlier job of its own is not finished, since the documented `GET /job` statuses have no queued state (`ARCHITECTURE.md:931`).
+`acestep-server.ts` follows `packages/runtime/src/providers/sdcpp-server.ts`: one child process, a free port on `127.0.0.1`, a readiness wait on `GET /health`, the last 30 log lines kept for error messages, and an exit after 10 idle minutes. Two things differ. The process is not restarted to change models, because models are a request field. It is restarted, at the next request, when the `.gguf` files in the models folder change, because `ace-server` scans the folder once at startup (`ace-server.cpp:1706-1711`). A model downloaded while it runs would otherwise be unknown to it. And the provider does not restart or lock the process around a call, because `ace-server` runs one job at a time from its own FIFO queue (`ARCHITECTURE.md:991-996`). The provider still sends its own requests one at a time: Generate and Add instrument are two backend jobs each, `/lm` then `/synth`, and a second request sent at once would have its `/lm` run between the first request's two jobs. The provider reports a job as `queued` while an earlier job of its own is not finished, since the documented `GET /job` statuses have no queued state (`ARCHITECTURE.md:931`).
 
 The child runs at lowered priority through `os.setPriority`, so the editor's decode worker keeps its share of the CPU during a generation (PF-3).
 
-Cancel maps to `POST /job?id=N&cancel=1`. The worker checks the flag between steps.
+Cancel maps to `POST /job?id=N&cancel=1`. The worker checks the flag between steps. A submission is not aborted in flight: the server queues the job before it answers, so the provider reads the id and then cancels the job. A stopped process gets SIGTERM, which lets it finish its current job, and SIGKILL after five seconds. The process exit hook sends SIGKILL at once. A process is handed to callers only after it answers `GET /health`.
+
+The setup status (`acestep_setup_status`) follows the provider's resolution for the requesting user: that user's `ACESTEP_SERVER_URL`, `ACESTEP_SERVER_PATH` and `ACESTEP_MODELS_DIR` settings, then the managed install, PATH and the Hugging Face cache. A remote server's error body is logged, not shown to the user.
 
 If the process exits during a job, or `GET /job` no longer knows the id, the provider starts the process again and resubmits that job once. A second failure ends the request with the log tail as the error.
 
 ### 12.4 Install and models
 
-`AceStepRuntimePackage` follows `SdCppRuntimePackage`. It differs in the source of the binary: a NodeTool workflow builds `ace-server` at the pinned commit with Metal for macOS arm64, signs and notarises it, and attaches the archive to a NodeTool release (MF14). `packages/config/src/acestep-runtime.ts` pins the commit, the archive name and its SHA-256, and the installer checks the digest before unpacking.
+`AceStepRuntimePackage` follows `SdCppRuntimePackage`. It differs in the source of the binary: a NodeTool workflow builds `ace-server` at the pinned commit with Metal for macOS arm64, signs and notarises it, and attaches the archive to a NodeTool release (MF14). `packages/config/src/acestep-runtime.ts` pins the commit, the archive name and its SHA-256, and the installer checks the digest before unpacking. The digest is unset until the workflow has built the first archive, and the installer refuses to install while it is unset. After the first build, the digest the workflow prints goes into `ACESTEP_SHA256`.
 
-Models come from `Serveurperso/ACE-Step-1.5-GGUF` through the existing Hugging Face downloader, with progress in the music panel. The first-run set is the text encoder, the language model, the turbo DiT and the VAE, about 7.7 GB at Q8 with the 4B language model (`ARCHITECTURE.md:61-82`). The base DiT downloads on the first Add instrument. MM0 picks the language model size (MQ6).
+Models come from `Serveurperso/ACE-Step-1.5-GGUF` through the existing Hugging Face downloader, with progress in the music panel. The first-run set is the text encoder, the language model, the turbo DiT and the VAE, about 7.7 GB at Q8 with the 4B language model (`ARCHITECTURE.md:61-82`). The panel offers the base DiT download when the selected model or Add instrument requires it. MM0 picks the language model size (MQ6).
 
 A provider setting takes the URL of a remote `ace-server` in place of the local one (BE-7), the way the Wan2GP provider takes a server URL. The new fetch sites get a row in the [URL egress inventory](../../../docs/url-egress-inventory.md).
 
@@ -439,11 +418,11 @@ Each job has a record file, written before the request is sent, at `<timelineId>
 
 The module polls `lookup_generations` for all active request ids in one call every 3 seconds, the interval the existing controller uses for its one job. At most eight jobs are active per timeline.
 
-**Resubmit (JB-2).** Two layers cover the two failures. A backend crash is handled inside the provider (section 12.3) and the client sees nothing. A server restart leaves the row `interrupted` (MF11). The acestep provider stays outside the durable queue lifecycle, because an `ace-server` job does not outlive its process, so its rows are among those the sweep closes. `MusicJobs` then sends the stored request again under a new request id and raises the resubmit count to 1. A second interruption fails the job. The rule applies only to the `acestep` provider, where a repeated request costs time and no money. The paid-provider rule that never resubmits stays as it is.
+**Resubmit (JB-2).** Two layers cover the two failures. A backend crash is handled inside the provider (section 12.3) and the client sees nothing. A server restart leaves the row `interrupted` (MF11). The acestep provider stays outside the durable queue lifecycle, because an `ace-server` job does not outlive its process, so its rows are among those the sweep closes. `MusicJobs` then sends the stored request again under a new request id and raises the resubmit count to 1. A second interruption fails the job. Only providers in `LOCAL_PROVIDERS` qualify for resubmission.
 
 **Cancel (JB-4).** Cancel sends `cancel_generation` with the request id. The server aborts the provider call, which cancels the backend job. The placeholder is removed in one undo step.
 
-**Expected duration (JB-4).** `ace-server` reports no progress. The response's `timing` gives the run time, and the app keeps a moving average of run seconds per generated second for each task and model in its settings. A job row shows elapsed time against that estimate, and elapsed time alone until one job of that kind has finished.
+**Expected duration (JB-4).** `ace-server` reports no progress. The response gives the provider run time in `timing.run_ms`, and the app keeps a moving average of run seconds per generated second across all candidates for each task, provider and model in its settings. A job row shows elapsed time against that estimate, and elapsed time alone until one job of that kind has finished.
 
 **Errors (JB-5).** A failed job shows the backend's `{"error": ...}` text or the log tail, and a Retry action that sends the stored request under a new id.
 
@@ -463,9 +442,11 @@ A music project starts the system backend with `Options::sampleRate = 48000` in 
 4. For the first 3 ms after the wrap, the callback also mixes the outgoing session past the loop end into a fixed scratch buffer and crossfades it out. Audio that crosses the loop end then wraps without a click.
 5. The worker makes the wrap session current and prepares the next one.
 
-`PlaybackClock` stops issuing its own seek at the range end while the engine loops. If the wrap session is not primed in time, the callback counts a `loopMisses` stat and the clock falls back to today's seek. An edit during a loop rebuilds the wrap session as it rebuilds the current one. Shuttle rates and reverse play keep today's seek.
+A plan with effects or automation keeps its DSP state in the plan, and a third `mixBlock` call at another time would advance that state, so such a plan wraps with a cut and no fade. Track and master effects then run on across the wrap, and clip effects reset as they do on a seek.
 
-`mixBlock`, `PcmRing` and the offline render do not change, so the oracle tests that hold the mixer to the web's rules stay valid. The loop length is a whole number of frames by MD8.
+`PlaybackClock` stops issuing its own seek at the range end while the engine loops. If the wrap session is not primed in time, or the playhead is already past the loop end when the range arrives, the callback counts a `loopMisses` stat once for that pass and the clock falls back to today's seek. An edit during a loop rebuilds the wrap session as it rebuilds the current one. Shuttle rates and reverse play keep today's seek.
+
+`mixBlock`, `PcmRing` and the offline render do not change, so the oracle tests that hold the mixer to the web's rules stay valid. On the grid the loop length is a whole number of frames by MD8. A range placed with Alt, or a device at another rate, gives a loop with a fractional number of frames. The callback wraps at the first frame at or past the loop end, also when the end falls inside the last frame of a block, so each pass lasts the loop length rounded up to a whole frame.
 
 Ownership and threads, as [`/native/AGENTS.md`](../../AGENTS.md) rule 16 asks: the wrap session is a `std::unique_ptr<Session>` in the worker's session list, like every session. The callback reads it through a second hazard slot beside `inUse`, and the worker frees a session only when neither slot names it. The scratch buffer is a fixed array inside `AudioEngine::Impl`, sized at `start()`, and only the callback touches it. No new lock, allocation or decode enters the callback.
 
@@ -498,7 +479,7 @@ Switching a take is an edit, and edits already reach the engine without a transp
 6. The job list: state, elapsed against expected, Cancel, Retry, error text.
 7. The take list of the clip under the range: label, seed, offset in milliseconds, a drifting badge, and Delete. Clicking a take makes it active.
 
-On first use the panel shows the install state of the backend and the models in place of the Generate button.
+When the selected provider is ACE-Step and needs setup, the panel shows its install controls in place of the Generate button.
 
 **Tracks.** A track header shows its role as a chip. A placeholder clip shows its job state. A clip with more than one take shows the existing take badge.
 
@@ -582,7 +563,7 @@ MM0, MM1 and MM4 can start on the first day. The server and native halves of MM3
 
 ### MM3: Generate end to end (2 weeks)
 
-- **Scope.** This milestone adds the `music_task` capability, the acestep provider with a supervised `ace-server` installed by hand, the `music` request object, alignment, gain and cut, `MusicJobs`, the placeholder, and the take list.
+- **Scope.** This milestone adds the music provider interface, the acestep provider with a supervised `ace-server` installed by hand, the `music` request object, alignment, gain and cut, `MusicJobs`, the placeholder, and the take list.
 - **Files.** `packages/runtime/src/providers/{types,base-provider,index,acestep-provider,acestep-server,acestep-models}.ts`, `packages/protocol/src/ws-commands.ts`, `packages/websocket/src/session/{commands,inference,music-generation}.ts`, `packages/timeline/src/music/{align,gain,cut}.ts`, `/docs/url-egress-inventory.md`, `src/music/{MusicJobs,MusicEdits}.*`, `qml/music/{MusicJobList,MusicTakeList}.qml`.
 - **Exit.**
   1. On the reference Mac, bars 5 to 12 at 120 BPM with a prompt and two candidates give a clip that starts on `barStartFrame(5)`, is 768000 frames long, and has two takes with records.
@@ -703,7 +684,7 @@ MR11. **Float WAV in other clients.** The web editor decodes take assets with th
 
 ## 19. Open questions
 
-MQ1. Is acestep.cpp the only backend for the first release? This design assumes yes.
+MQ1. Any provider whose model declares the required music task can serve the panel.
 
 MQ2. Is loopback without a token acceptable for the first release (BE-6)? This design assumes yes, with a `--api-key` flag proposed upstream.
 
@@ -816,7 +797,7 @@ The IDs come from the product brief for music mode. P0 is needed for the three o
 |---|---|---|
 | TK-1 | A clip references an immutable audio asset by offset and length. Trim and split never rewrite audio | P0 |
 | TK-2 | A clip can hold several takes with one active. Switching takes is instant and undoable | P0 |
-| TK-3 | Every generated take stores a generation record: task type, model, step count, prompt, instruction, BPM, key, time signature, seed, context audio and its timeline range, target range, alignment measurements, backend version | P0 |
+| TK-3 | Every generated take stores a generation record: task type, provider, model, provider options and data, prompt, BPM, key, time signature, seed, context audio and its timeline range, target range, alignment measurements, backend version | P0 |
 | TK-4 | A take can be regenerated from its record, with the same or a new seed | P1 |
 | TK-5 | Undo never deletes audio. Unused takes stay until the user runs an explicit clean-up | P1 |
 | TK-6 | Prompts are kept in a per-project history | P1 |
@@ -860,7 +841,7 @@ The IDs come from the product brief for music mode. P0 is needed for the three o
 | ID | Requirement | Priority |
 |---|---|---|
 | BE-1 | ACE-Step 1.5 runs locally on Apple Silicon and is reachable through NodeTool's model or provider layer | P0 |
-| BE-2 | The backend interface carries task type, source audio, repaint window in seconds, instruction, caption, BPM, key, time signature, duration, seed, candidate count, step count and model name | P0 |
+| BE-2 | The provider receives the model, prompt, source audio and window for edits, musical conditioning, seed and provider options. Each call returns one candidate | P0 |
 | BE-3 | A turbo model (Generate, Regenerate) and a base model (Add instrument) are both available, swapped on demand if they do not fit in memory together | P0 |
 | BE-4 | The backend is swappable between the upstream Python API server and acestep.cpp's `ace-server` without changes above the interface | P1 |
 | BE-5 | The app installs, starts, health-checks and restarts the backend and reports model download. The user never opens a terminal | P1 |

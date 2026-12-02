@@ -12,12 +12,12 @@ ColumnLayout {
     required property TimelineModel timeline
     required property ClipGestureController gestures
     required property var controller
+    property bool active: true
     readonly property string clipId: gestures && gestures.selection.length === 1 ? gestures.selection[0] : ""
-    readonly property var selectedClip: inspector.clip
-    readonly property string workflowId: selectedClip.workflowId || ""
+    readonly property string workflowId: inspector.workflowId
     property var pickerRow: null
     property string pickerClipId: ""
-    visible: clipId !== "" && !!selectedClip.workflowId && !!selectedClip.selectedOutputNodeId
+    visible: clipId !== "" && !!inspector.workflowId && !!inspector.selectedOutputNodeId
     spacing: Ui.Metrics.md
 
     function loadInputs() {
@@ -58,12 +58,12 @@ ColumnLayout {
     onVisibleChanged: loadInputs()
     onClipIdChanged: loadInputs()
     onWorkflowIdChanged: loadInputs()
-    ClipInspectorController { id: inspector; timeline: root.timeline; clipId: root.clipId }
+    ClipInspectorController { id: inspector; timeline: root.timeline; clipId: root.clipId; active: root.active }
     AssetBrowser { id: assetBrowser; timeline: root.timeline }
 
     RowLayout {
         Layout.fillWidth: true
-        Ui.Text { role: Ui.Typography.SansLabel; text: "Workflow: " + (root.selectedClip.name || "Clip"); tone: Ui.Text.Secondary; Layout.fillWidth: true; elide: Text.ElideRight }
+        Ui.Text { role: Ui.Typography.SansLabel; text: "Workflow: " + (inspector.clipName || "Clip"); tone: Ui.Text.Secondary; Layout.fillWidth: true; elide: Text.ElideRight }
         Ui.EditorButton {
             objectName: "generateWorkflowClip"
             text: root.controller.busy ? "Cancel" : "Run workflow"

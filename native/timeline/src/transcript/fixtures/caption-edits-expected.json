@@ -1,0 +1,1668 @@
+{
+    "add | add absent time": {
+        "unchanged": true
+    },
+    "add | add after clip": {
+        "unchanged": true
+    },
+    "add | add before words": {
+        "unchanged": true
+    },
+    "add | add disabled": {
+        "unchanged": true
+    },
+    "add | add empty text": {
+        "unchanged": true
+    },
+    "add | add image": {
+        "unchanged": true
+    },
+    "add | add in gap": {
+        "clips": {
+            "0": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 0,
+                            "startMs": -50,
+                            "word": "hid"
+                        },
+                        {
+                            "endMs": 200,
+                            "startMs": 0,
+                            "word": "one"
+                        },
+                        {
+                            "confidence": 0.5,
+                            "endMs": 400,
+                            "startMs": 200,
+                            "word": "two"
+                        },
+                        {
+                            "endMs": 600,
+                            "startMs": 400,
+                            "word": "three"
+                        },
+                        {
+                            "endMs": 800,
+                            "kind": "word",
+                            "startMs": 600,
+                            "word": "four"
+                        },
+                        {
+                            "cue": "start",
+                            "endMs": 1320,
+                            "startMs": 1000,
+                            "word": "new"
+                        },
+                        {
+                            "endMs": 1800,
+                            "startMs": 1320,
+                            "word": "words"
+                        },
+                        {
+                            "cue": "start",
+                            "endMs": 2000,
+                            "startMs": 1800,
+                            "word": "five"
+                        },
+                        {
+                            "endMs": 2200,
+                            "startMs": 2000,
+                            "word": "six"
+                        },
+                        {
+                            "endMs": 7200,
+                            "startMs": 7000,
+                            "word": "late"
+                        }
+                    ]
+                },
+                "durationMs": 6000,
+                "id": "c",
+                "mediaType": "audio",
+                "name": "c",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "a",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "add | add in gap duration": {
+        "clips": {
+            "0": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 0,
+                            "startMs": -50,
+                            "word": "hid"
+                        },
+                        {
+                            "endMs": 200,
+                            "startMs": 0,
+                            "word": "one"
+                        },
+                        {
+                            "confidence": 0.5,
+                            "endMs": 400,
+                            "startMs": 200,
+                            "word": "two"
+                        },
+                        {
+                            "endMs": 600,
+                            "startMs": 400,
+                            "word": "three"
+                        },
+                        {
+                            "endMs": 800,
+                            "kind": "word",
+                            "startMs": 600,
+                            "word": "four"
+                        },
+                        {
+                            "cue": "start",
+                            "endMs": 1100,
+                            "startMs": 1000,
+                            "word": "new"
+                        },
+                        {
+                            "endMs": 2000,
+                            "startMs": 1800,
+                            "word": "five"
+                        },
+                        {
+                            "endMs": 2200,
+                            "startMs": 2000,
+                            "word": "six"
+                        },
+                        {
+                            "endMs": 7200,
+                            "startMs": 7000,
+                            "word": "late"
+                        }
+                    ]
+                },
+                "durationMs": 6000,
+                "id": "c",
+                "mediaType": "audio",
+                "name": "c",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "a",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "add | add in gap too short": {
+        "clips": {
+            "0": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 0,
+                            "startMs": -50,
+                            "word": "hid"
+                        },
+                        {
+                            "endMs": 200,
+                            "startMs": 0,
+                            "word": "one"
+                        },
+                        {
+                            "confidence": 0.5,
+                            "endMs": 400,
+                            "startMs": 200,
+                            "word": "two"
+                        },
+                        {
+                            "endMs": 600,
+                            "startMs": 400,
+                            "word": "three"
+                        },
+                        {
+                            "endMs": 800,
+                            "kind": "word",
+                            "startMs": 600,
+                            "word": "four"
+                        },
+                        {
+                            "endMs": 1800,
+                            "startMs": 1750,
+                            "word": "new"
+                        },
+                        {
+                            "cue": "start",
+                            "endMs": 2000,
+                            "startMs": 1800,
+                            "word": "five"
+                        },
+                        {
+                            "endMs": 2200,
+                            "startMs": 2000,
+                            "word": "six"
+                        },
+                        {
+                            "endMs": 7200,
+                            "startMs": 7000,
+                            "word": "late"
+                        }
+                    ]
+                },
+                "durationMs": 6000,
+                "id": "c",
+                "mediaType": "audio",
+                "name": "c",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "a",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "add | add inside word": {
+        "unchanged": true
+    },
+    "add | add locked clip": {
+        "unchanged": true
+    },
+    "add | add locked link": {
+        "unchanged": true
+    },
+    "add | add locked track": {
+        "unchanged": true
+    },
+    "add | add marked clip": {
+        "unchanged": true
+    },
+    "add | add negative": {
+        "unchanged": true
+    },
+    "add | add on plain video": {
+        "clips": {
+            "2": {
+                "caption": {
+                    "words": [
+                        {
+                            "endMs": 1481.8181818181818,
+                            "startMs": 100,
+                            "word": "caption"
+                        },
+                        {
+                            "endMs": 2000,
+                            "startMs": 1481.8181818181818,
+                            "word": "me"
+                        }
+                    ]
+                },
+                "durationMs": 2000,
+                "id": "e",
+                "mediaType": "video",
+                "name": "e",
+                "sourceType": "imported",
+                "startMs": 8000,
+                "status": "generated",
+                "trackId": "v",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "add | add on two audio tracks": {
+        "unchanged": true
+    },
+    "add | add remapped": {
+        "unchanged": true
+    },
+    "add | add reversed": {
+        "unchanged": true
+    },
+    "add | add splits cue": {
+        "unchanged": true
+    },
+    "add | add video with caption wins": {
+        "unchanged": true
+    },
+    "delete | delete first": {
+        "clips": {
+            "0": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 0,
+                            "startMs": -50,
+                            "word": "hid"
+                        },
+                        {
+                            "endMs": 2000,
+                            "startMs": 1800,
+                            "word": "five"
+                        },
+                        {
+                            "endMs": 2200,
+                            "startMs": 2000,
+                            "word": "six"
+                        },
+                        {
+                            "endMs": 7200,
+                            "startMs": 7000,
+                            "word": "late"
+                        }
+                    ]
+                },
+                "durationMs": 6000,
+                "id": "c",
+                "mediaType": "audio",
+                "name": "c",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "a",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "delete | delete locked": {
+        "unchanged": true
+    },
+    "delete | delete long": {
+        "clips": {
+            "1": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 100,
+                            "startMs": 0,
+                            "word": "w0"
+                        },
+                        {
+                            "endMs": 200,
+                            "startMs": 100,
+                            "word": "w1"
+                        },
+                        {
+                            "endMs": 300,
+                            "startMs": 200,
+                            "word": "w2"
+                        },
+                        {
+                            "endMs": 400,
+                            "startMs": 300,
+                            "word": "w3"
+                        },
+                        {
+                            "endMs": 500,
+                            "startMs": 400,
+                            "word": "w4"
+                        },
+                        {
+                            "endMs": 600,
+                            "startMs": 500,
+                            "word": "w5"
+                        },
+                        {
+                            "endMs": 700,
+                            "startMs": 600,
+                            "word": "w6"
+                        },
+                        {
+                            "endMs": 800,
+                            "startMs": 700,
+                            "word": "w7"
+                        },
+                        {
+                            "endMs": 900,
+                            "startMs": 800,
+                            "word": "w8"
+                        },
+                        {
+                            "endMs": 1000,
+                            "startMs": 900,
+                            "word": "w9"
+                        }
+                    ]
+                },
+                "durationMs": 5000,
+                "id": "d",
+                "mediaType": "audio",
+                "name": "d",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "b",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "delete | delete missing": {
+        "unchanged": true
+    },
+    "delete | delete second": {
+        "clips": {
+            "0": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 0,
+                            "startMs": -50,
+                            "word": "hid"
+                        },
+                        {
+                            "endMs": 200,
+                            "startMs": 0,
+                            "word": "one"
+                        },
+                        {
+                            "confidence": 0.5,
+                            "endMs": 400,
+                            "startMs": 200,
+                            "word": "two"
+                        },
+                        {
+                            "endMs": 600,
+                            "startMs": 400,
+                            "word": "three"
+                        },
+                        {
+                            "endMs": 800,
+                            "kind": "word",
+                            "startMs": 600,
+                            "word": "four"
+                        },
+                        {
+                            "endMs": 7200,
+                            "startMs": 7000,
+                            "word": "late"
+                        }
+                    ]
+                },
+                "durationMs": 6000,
+                "id": "c",
+                "mediaType": "audio",
+                "name": "c",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "a",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "merge | merge": {
+        "clips": {
+            "0": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 0,
+                            "startMs": -50,
+                            "word": "hid"
+                        },
+                        {
+                            "endMs": 200,
+                            "startMs": 0,
+                            "word": "one"
+                        },
+                        {
+                            "confidence": 0.5,
+                            "endMs": 400,
+                            "startMs": 200,
+                            "word": "two"
+                        },
+                        {
+                            "endMs": 600,
+                            "startMs": 400,
+                            "word": "three"
+                        },
+                        {
+                            "endMs": 800,
+                            "kind": "word",
+                            "startMs": 600,
+                            "word": "four"
+                        },
+                        {
+                            "cue": "continue",
+                            "endMs": 2000,
+                            "startMs": 1800,
+                            "word": "five"
+                        },
+                        {
+                            "endMs": 2200,
+                            "startMs": 2000,
+                            "word": "six"
+                        },
+                        {
+                            "endMs": 7200,
+                            "startMs": 7000,
+                            "word": "late"
+                        }
+                    ]
+                },
+                "durationMs": 6000,
+                "id": "c",
+                "mediaType": "audio",
+                "name": "c",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "a",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "merge | merge last": {
+        "unchanged": true
+    },
+    "merge | merge locked": {
+        "unchanged": true
+    },
+    "merge | merge long": {
+        "clips": {
+            "1": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 100,
+                            "startMs": 0,
+                            "word": "w0"
+                        },
+                        {
+                            "endMs": 200,
+                            "startMs": 100,
+                            "word": "w1"
+                        },
+                        {
+                            "endMs": 300,
+                            "startMs": 200,
+                            "word": "w2"
+                        },
+                        {
+                            "endMs": 400,
+                            "startMs": 300,
+                            "word": "w3"
+                        },
+                        {
+                            "endMs": 500,
+                            "startMs": 400,
+                            "word": "w4"
+                        },
+                        {
+                            "endMs": 600,
+                            "startMs": 500,
+                            "word": "w5"
+                        },
+                        {
+                            "endMs": 700,
+                            "startMs": 600,
+                            "word": "w6"
+                        },
+                        {
+                            "endMs": 800,
+                            "startMs": 700,
+                            "word": "w7"
+                        },
+                        {
+                            "endMs": 900,
+                            "startMs": 800,
+                            "word": "w8"
+                        },
+                        {
+                            "endMs": 1000,
+                            "startMs": 900,
+                            "word": "w9"
+                        },
+                        {
+                            "cue": "continue",
+                            "endMs": 1100,
+                            "startMs": 1000,
+                            "word": "w10"
+                        },
+                        {
+                            "cue": "continue",
+                            "endMs": 1200,
+                            "startMs": 1100,
+                            "word": "w11"
+                        },
+                        {
+                            "cue": "continue",
+                            "endMs": 1300,
+                            "startMs": 1200,
+                            "word": "w12"
+                        },
+                        {
+                            "cue": "continue",
+                            "endMs": 1400,
+                            "startMs": 1300,
+                            "word": "w13"
+                        }
+                    ]
+                },
+                "durationMs": 5000,
+                "id": "d",
+                "mediaType": "audio",
+                "name": "d",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "b",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "merge | merge missing cue": {
+        "unchanged": true
+    },
+    "setText | text absent": {
+        "unchanged": true
+    },
+    "setText | text empty": {
+        "unchanged": true
+    },
+    "setText | text fewer": {
+        "clips": {
+            "0": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 0,
+                            "startMs": -50,
+                            "word": "hid"
+                        },
+                        {
+                            "endMs": 400,
+                            "startMs": 0,
+                            "word": "a"
+                        },
+                        {
+                            "endMs": 800,
+                            "startMs": 400,
+                            "word": "b"
+                        },
+                        {
+                            "endMs": 2000,
+                            "startMs": 1800,
+                            "word": "five"
+                        },
+                        {
+                            "endMs": 2200,
+                            "startMs": 2000,
+                            "word": "six"
+                        },
+                        {
+                            "endMs": 7200,
+                            "startMs": 7000,
+                            "word": "late"
+                        }
+                    ]
+                },
+                "durationMs": 6000,
+                "id": "c",
+                "mediaType": "audio",
+                "name": "c",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "a",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "setText | text locked clip": {
+        "unchanged": true
+    },
+    "setText | text locked link": {
+        "unchanged": true
+    },
+    "setText | text locked track": {
+        "unchanged": true
+    },
+    "setText | text long cue": {
+        "clips": {
+            "1": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 333.3333333333333,
+                            "startMs": 0,
+                            "word": "p"
+                        },
+                        {
+                            "endMs": 666.6666666666666,
+                            "startMs": 333.3333333333333,
+                            "word": "q"
+                        },
+                        {
+                            "endMs": 1000,
+                            "startMs": 666.6666666666666,
+                            "word": "r"
+                        },
+                        {
+                            "cue": "start",
+                            "endMs": 1100,
+                            "startMs": 1000,
+                            "word": "w10"
+                        },
+                        {
+                            "endMs": 1200,
+                            "startMs": 1100,
+                            "word": "w11"
+                        },
+                        {
+                            "endMs": 1300,
+                            "startMs": 1200,
+                            "word": "w12"
+                        },
+                        {
+                            "endMs": 1400,
+                            "startMs": 1300,
+                            "word": "w13"
+                        }
+                    ]
+                },
+                "durationMs": 5000,
+                "id": "d",
+                "mediaType": "audio",
+                "name": "d",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "b",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "setText | text marked cue": {
+        "clips": {
+            "12": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 200,
+                            "startMs": 0,
+                            "word": "p"
+                        },
+                        {
+                            "cue": "start",
+                            "endMs": 300,
+                            "startMs": 200,
+                            "word": "c"
+                        },
+                        {
+                            "endMs": 400,
+                            "startMs": 300,
+                            "word": "d"
+                        }
+                    ]
+                },
+                "durationMs": 4000,
+                "id": "p",
+                "mediaType": "audio",
+                "name": "p",
+                "sourceType": "imported",
+                "startMs": 100000,
+                "status": "generated",
+                "trackId": "b",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "setText | text missing clip": {
+        "unchanged": true
+    },
+    "setText | text more": {
+        "clips": {
+            "0": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 0,
+                            "startMs": -50,
+                            "word": "hid"
+                        },
+                        {
+                            "endMs": 66.66666666666667,
+                            "startMs": 0,
+                            "word": "a"
+                        },
+                        {
+                            "endMs": 133.33333333333334,
+                            "startMs": 66.66666666666667,
+                            "word": "b"
+                        },
+                        {
+                            "endMs": 200,
+                            "startMs": 133.33333333333334,
+                            "word": "c"
+                        },
+                        {
+                            "endMs": 266.6666666666667,
+                            "startMs": 200,
+                            "word": "d"
+                        },
+                        {
+                            "endMs": 333.3333333333333,
+                            "startMs": 266.6666666666667,
+                            "word": "e"
+                        },
+                        {
+                            "endMs": 400,
+                            "startMs": 333.3333333333333,
+                            "word": "f"
+                        },
+                        {
+                            "endMs": 466.6666666666667,
+                            "startMs": 400,
+                            "word": "g"
+                        },
+                        {
+                            "endMs": 533.3333333333334,
+                            "startMs": 466.6666666666667,
+                            "word": "h"
+                        },
+                        {
+                            "endMs": 600,
+                            "startMs": 533.3333333333334,
+                            "word": "i"
+                        },
+                        {
+                            "endMs": 666.6666666666666,
+                            "startMs": 600,
+                            "word": "j"
+                        },
+                        {
+                            "cue": "continue",
+                            "endMs": 733.3333333333334,
+                            "startMs": 666.6666666666666,
+                            "word": "k"
+                        },
+                        {
+                            "cue": "continue",
+                            "endMs": 800,
+                            "startMs": 733.3333333333334,
+                            "word": "l"
+                        },
+                        {
+                            "endMs": 2000,
+                            "startMs": 1800,
+                            "word": "five"
+                        },
+                        {
+                            "endMs": 2200,
+                            "startMs": 2000,
+                            "word": "six"
+                        },
+                        {
+                            "endMs": 7200,
+                            "startMs": 7000,
+                            "word": "late"
+                        }
+                    ]
+                },
+                "durationMs": 6000,
+                "id": "c",
+                "mediaType": "audio",
+                "name": "c",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "a",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "setText | text same": {
+        "unchanged": true
+    },
+    "setText | text same count": {
+        "clips": {
+            "0": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 0,
+                            "startMs": -50,
+                            "word": "hid"
+                        },
+                        {
+                            "endMs": 200,
+                            "startMs": 0,
+                            "word": "uno"
+                        },
+                        {
+                            "confidence": 0.5,
+                            "endMs": 400,
+                            "startMs": 200,
+                            "word": "dos"
+                        },
+                        {
+                            "endMs": 600,
+                            "startMs": 400,
+                            "word": "tres"
+                        },
+                        {
+                            "endMs": 800,
+                            "kind": "word",
+                            "startMs": 600,
+                            "word": "cuatro"
+                        },
+                        {
+                            "endMs": 2000,
+                            "startMs": 1800,
+                            "word": "five"
+                        },
+                        {
+                            "endMs": 2200,
+                            "startMs": 2000,
+                            "word": "six"
+                        },
+                        {
+                            "endMs": 7200,
+                            "startMs": 7000,
+                            "word": "late"
+                        }
+                    ]
+                },
+                "durationMs": 6000,
+                "id": "c",
+                "mediaType": "audio",
+                "name": "c",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "a",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "setText | text second cue": {
+        "clips": {
+            "0": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 0,
+                            "startMs": -50,
+                            "word": "hid"
+                        },
+                        {
+                            "endMs": 200,
+                            "startMs": 0,
+                            "word": "one"
+                        },
+                        {
+                            "confidence": 0.5,
+                            "endMs": 400,
+                            "startMs": 200,
+                            "word": "two"
+                        },
+                        {
+                            "endMs": 600,
+                            "startMs": 400,
+                            "word": "three"
+                        },
+                        {
+                            "endMs": 800,
+                            "kind": "word",
+                            "startMs": 600,
+                            "word": "four"
+                        },
+                        {
+                            "endMs": 2200,
+                            "startMs": 1800,
+                            "word": "x"
+                        },
+                        {
+                            "endMs": 7200,
+                            "startMs": 7000,
+                            "word": "late"
+                        }
+                    ]
+                },
+                "durationMs": 6000,
+                "id": "c",
+                "mediaType": "audio",
+                "name": "c",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "a",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "setText | text wrong cue": {
+        "unchanged": true
+    },
+    "setTimes | times absent": {
+        "unchanged": true
+    },
+    "setTimes | times clamp high": {
+        "clips": {
+            "0": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 0,
+                            "startMs": -50,
+                            "word": "hid"
+                        },
+                        {
+                            "endMs": 525,
+                            "startMs": 100,
+                            "word": "one"
+                        },
+                        {
+                            "confidence": 0.5,
+                            "endMs": 950,
+                            "startMs": 525,
+                            "word": "two"
+                        },
+                        {
+                            "endMs": 1375,
+                            "startMs": 950,
+                            "word": "three"
+                        },
+                        {
+                            "endMs": 1800,
+                            "kind": "word",
+                            "startMs": 1375,
+                            "word": "four"
+                        },
+                        {
+                            "cue": "start",
+                            "endMs": 2000,
+                            "startMs": 1800,
+                            "word": "five"
+                        },
+                        {
+                            "endMs": 2200,
+                            "startMs": 2000,
+                            "word": "six"
+                        },
+                        {
+                            "endMs": 7200,
+                            "startMs": 7000,
+                            "word": "late"
+                        }
+                    ]
+                },
+                "durationMs": 6000,
+                "id": "c",
+                "mediaType": "audio",
+                "name": "c",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "a",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "setTimes | times clamp low": {
+        "clips": {
+            "0": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 0,
+                            "startMs": -50,
+                            "word": "hid"
+                        },
+                        {
+                            "endMs": 200,
+                            "startMs": 0,
+                            "word": "one"
+                        },
+                        {
+                            "confidence": 0.5,
+                            "endMs": 400,
+                            "startMs": 200,
+                            "word": "two"
+                        },
+                        {
+                            "endMs": 600,
+                            "startMs": 400,
+                            "word": "three"
+                        },
+                        {
+                            "endMs": 800,
+                            "kind": "word",
+                            "startMs": 600,
+                            "word": "four"
+                        },
+                        {
+                            "cue": "start",
+                            "endMs": 1550,
+                            "startMs": 800,
+                            "word": "five"
+                        },
+                        {
+                            "endMs": 2300,
+                            "startMs": 1550,
+                            "word": "six"
+                        },
+                        {
+                            "endMs": 7200,
+                            "startMs": 7000,
+                            "word": "late"
+                        }
+                    ]
+                },
+                "durationMs": 6000,
+                "id": "c",
+                "mediaType": "audio",
+                "name": "c",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "a",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "setTimes | times end first": {
+        "unchanged": true
+    },
+    "setTimes | times locked": {
+        "unchanged": true
+    },
+    "setTimes | times long cue": {
+        "clips": {
+            "1": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 260,
+                            "startMs": 200,
+                            "word": "w0"
+                        },
+                        {
+                            "endMs": 320,
+                            "startMs": 260,
+                            "word": "w1"
+                        },
+                        {
+                            "endMs": 380,
+                            "startMs": 320,
+                            "word": "w2"
+                        },
+                        {
+                            "endMs": 440,
+                            "startMs": 380,
+                            "word": "w3"
+                        },
+                        {
+                            "endMs": 500,
+                            "startMs": 440,
+                            "word": "w4"
+                        },
+                        {
+                            "endMs": 560,
+                            "startMs": 500,
+                            "word": "w5"
+                        },
+                        {
+                            "endMs": 620,
+                            "startMs": 560,
+                            "word": "w6"
+                        },
+                        {
+                            "endMs": 680,
+                            "startMs": 620,
+                            "word": "w7"
+                        },
+                        {
+                            "endMs": 740,
+                            "startMs": 680,
+                            "word": "w8"
+                        },
+                        {
+                            "endMs": 800,
+                            "startMs": 740,
+                            "word": "w9"
+                        },
+                        {
+                            "endMs": 1100,
+                            "startMs": 1000,
+                            "word": "w10"
+                        },
+                        {
+                            "endMs": 1200,
+                            "startMs": 1100,
+                            "word": "w11"
+                        },
+                        {
+                            "endMs": 1300,
+                            "startMs": 1200,
+                            "word": "w12"
+                        },
+                        {
+                            "endMs": 1400,
+                            "startMs": 1300,
+                            "word": "w13"
+                        }
+                    ]
+                },
+                "durationMs": 5000,
+                "id": "d",
+                "mediaType": "audio",
+                "name": "d",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "b",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "setTimes | times move": {
+        "clips": {
+            "0": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 0,
+                            "startMs": -50,
+                            "word": "hid"
+                        },
+                        {
+                            "endMs": 200,
+                            "startMs": 0,
+                            "word": "one"
+                        },
+                        {
+                            "confidence": 0.5,
+                            "endMs": 400,
+                            "startMs": 200,
+                            "word": "two"
+                        },
+                        {
+                            "endMs": 600,
+                            "startMs": 400,
+                            "word": "three"
+                        },
+                        {
+                            "endMs": 800,
+                            "kind": "word",
+                            "startMs": 600,
+                            "word": "four"
+                        },
+                        {
+                            "endMs": 2200,
+                            "startMs": 1900,
+                            "word": "five"
+                        },
+                        {
+                            "endMs": 2500,
+                            "startMs": 2200,
+                            "word": "six"
+                        },
+                        {
+                            "endMs": 7200,
+                            "startMs": 7000,
+                            "word": "late"
+                        }
+                    ]
+                },
+                "durationMs": 6000,
+                "id": "c",
+                "mediaType": "audio",
+                "name": "c",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "a",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "setTimes | times same": {
+        "unchanged": true
+    },
+    "setTimes | times too short": {
+        "unchanged": true
+    },
+    "split | split absent": {
+        "unchanged": true
+    },
+    "split | split at first": {
+        "unchanged": true
+    },
+    "split | split at one": {
+        "clips": {
+            "0": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 0,
+                            "startMs": -50,
+                            "word": "hid"
+                        },
+                        {
+                            "endMs": 200,
+                            "startMs": 0,
+                            "word": "one"
+                        },
+                        {
+                            "confidence": 0.5,
+                            "cue": "start",
+                            "endMs": 400,
+                            "startMs": 200,
+                            "word": "two"
+                        },
+                        {
+                            "endMs": 600,
+                            "startMs": 400,
+                            "word": "three"
+                        },
+                        {
+                            "endMs": 800,
+                            "kind": "word",
+                            "startMs": 600,
+                            "word": "four"
+                        },
+                        {
+                            "endMs": 2000,
+                            "startMs": 1800,
+                            "word": "five"
+                        },
+                        {
+                            "endMs": 2200,
+                            "startMs": 2000,
+                            "word": "six"
+                        },
+                        {
+                            "endMs": 7200,
+                            "startMs": 7000,
+                            "word": "late"
+                        }
+                    ]
+                },
+                "durationMs": 6000,
+                "id": "c",
+                "mediaType": "audio",
+                "name": "c",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "a",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "split | split locked": {
+        "unchanged": true
+    },
+    "split | split long": {
+        "clips": {
+            "1": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 100,
+                            "startMs": 0,
+                            "word": "w0"
+                        },
+                        {
+                            "endMs": 200,
+                            "startMs": 100,
+                            "word": "w1"
+                        },
+                        {
+                            "endMs": 300,
+                            "startMs": 200,
+                            "word": "w2"
+                        },
+                        {
+                            "endMs": 400,
+                            "startMs": 300,
+                            "word": "w3"
+                        },
+                        {
+                            "endMs": 500,
+                            "startMs": 400,
+                            "word": "w4"
+                        },
+                        {
+                            "cue": "start",
+                            "endMs": 600,
+                            "startMs": 500,
+                            "word": "w5"
+                        },
+                        {
+                            "endMs": 700,
+                            "startMs": 600,
+                            "word": "w6"
+                        },
+                        {
+                            "endMs": 800,
+                            "startMs": 700,
+                            "word": "w7"
+                        },
+                        {
+                            "endMs": 900,
+                            "startMs": 800,
+                            "word": "w8"
+                        },
+                        {
+                            "endMs": 1000,
+                            "startMs": 900,
+                            "word": "w9"
+                        },
+                        {
+                            "cue": "start",
+                            "endMs": 1100,
+                            "startMs": 1000,
+                            "word": "w10"
+                        },
+                        {
+                            "endMs": 1200,
+                            "startMs": 1100,
+                            "word": "w11"
+                        },
+                        {
+                            "endMs": 1300,
+                            "startMs": 1200,
+                            "word": "w12"
+                        },
+                        {
+                            "endMs": 1400,
+                            "startMs": 1300,
+                            "word": "w13"
+                        }
+                    ]
+                },
+                "durationMs": 5000,
+                "id": "d",
+                "mediaType": "audio",
+                "name": "d",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "b",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "split | split marked": {
+        "clips": {
+            "12": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 100,
+                            "startMs": 0,
+                            "word": "a"
+                        },
+                        {
+                            "cue": "start",
+                            "endMs": 200,
+                            "startMs": 100,
+                            "word": "b"
+                        },
+                        {
+                            "cue": "start",
+                            "endMs": 300,
+                            "startMs": 200,
+                            "word": "c"
+                        },
+                        {
+                            "endMs": 400,
+                            "startMs": 300,
+                            "word": "d"
+                        }
+                    ]
+                },
+                "durationMs": 4000,
+                "id": "p",
+                "mediaType": "audio",
+                "name": "p",
+                "sourceType": "imported",
+                "startMs": 100000,
+                "status": "generated",
+                "trackId": "b",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "split | split mid": {
+        "clips": {
+            "0": {
+                "caption": {
+                    "style": {
+                        "color": "#fff"
+                    },
+                    "words": [
+                        {
+                            "endMs": 0,
+                            "startMs": -50,
+                            "word": "hid"
+                        },
+                        {
+                            "endMs": 200,
+                            "startMs": 0,
+                            "word": "one"
+                        },
+                        {
+                            "confidence": 0.5,
+                            "endMs": 400,
+                            "startMs": 200,
+                            "word": "two"
+                        },
+                        {
+                            "cue": "start",
+                            "endMs": 600,
+                            "startMs": 400,
+                            "word": "three"
+                        },
+                        {
+                            "endMs": 800,
+                            "kind": "word",
+                            "startMs": 600,
+                            "word": "four"
+                        },
+                        {
+                            "endMs": 2000,
+                            "startMs": 1800,
+                            "word": "five"
+                        },
+                        {
+                            "endMs": 2200,
+                            "startMs": 2000,
+                            "word": "six"
+                        },
+                        {
+                            "endMs": 7200,
+                            "startMs": 7000,
+                            "word": "late"
+                        }
+                    ]
+                },
+                "durationMs": 6000,
+                "id": "c",
+                "mediaType": "audio",
+                "name": "c",
+                "sourceType": "imported",
+                "startMs": 1000,
+                "status": "generated",
+                "trackId": "a",
+                "versions": [
+                ]
+            }
+        },
+        "count": 13
+    },
+    "split | split past end": {
+        "unchanged": true
+    }
+}

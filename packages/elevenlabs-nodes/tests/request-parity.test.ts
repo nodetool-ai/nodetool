@@ -130,7 +130,7 @@ describe("ElevenLabs request parity", () => {
 
     const { url, init } = call();
     expect(url).toBe(
-      "https://api.elevenlabs.io/v1/text-to-speech/9BWtsMINqrJLrRacOk9x"
+      "https://api.elevenlabs.io/v1/text-to-speech/WQP7cQUF5aAS6Axh5yaa"
     );
     expect(String(init.body)).toBe(
       JSON.stringify({

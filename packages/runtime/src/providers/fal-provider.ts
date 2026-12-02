@@ -1400,10 +1400,11 @@ export class FalProvider extends BaseProvider {
     const result = await client.subscribe(modelId, {
       input,
       logs: true,
+      abortSignal: params.signal,
       onQueueUpdate: this.makeQueueUpdateHandler()
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    const bytes = await downloadBytes(extractAudioUrl(data));
+    const bytes = await downloadBytes(extractAudioUrl(data), params.signal);
     return { data: bytes, mimeType: sniffAudioMime(bytes) };
   }
 

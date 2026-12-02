@@ -96,7 +96,7 @@ private slots:
         QJsonArray clips;
         if (clipDuration > 0) {
             clips.append(QJsonObject{{"id", "c"}, {"trackId", "v"}, {"mediaType", "shape"},
-                {"startMs", 1000}, {"durationMs", clipDuration}, {"unknown", 42}});
+                {"startMs", 1000}, {"durationMs", clipDuration}, {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}}, {"unknown", 42}});
         }
         const QJsonObject raw{{"width", 64}, {"height", 64}, {"fps", 30}, {"durationMs", authored},
             {"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"type", "video"}}}}, {"clips", clips}};

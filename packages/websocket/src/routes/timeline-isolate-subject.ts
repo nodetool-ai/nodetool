@@ -54,8 +54,6 @@ export const isolateSubjectRequest = z.object({
   background: z.boolean().optional()
 });
 
-export type IsolateSubjectRequest = z.infer<typeof isolateSubjectRequest>;
-
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data ?? null), {
     status,
