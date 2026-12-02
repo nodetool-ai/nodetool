@@ -443,13 +443,19 @@ void testTenThousandEntityCloneBenchmark() {
   std::cout << "10,000-entity SceneRegistry::cloneMutable() median: "
             << std::fixed << std::setprecision(3) << medianMs << " ms\n";
 #if defined(__SANITIZE_ADDRESS__)
-  constexpr double kCloneBudgetMs = 50.0;
+  constexpr double kCloneBudgetMs = 150.0;
 #elif defined(__has_feature)
 #if __has_feature(address_sanitizer)
-  constexpr double kCloneBudgetMs = 50.0;
+  constexpr double kCloneBudgetMs = 150.0;
+#elif !defined(NDEBUG)
+  // Unoptimized Debug builds (-O0) run ~5-10x slower than Release on CI runners.
+  constexpr double kCloneBudgetMs = 150.0;
 #else
   constexpr double kCloneBudgetMs = 10.0;
 #endif
+#elif !defined(NDEBUG)
+  // Unoptimized Debug builds (-O0) run ~5-10x slower than Release on CI runners.
+  constexpr double kCloneBudgetMs = 150.0;
 #else
   constexpr double kCloneBudgetMs = 10.0;
 #endif

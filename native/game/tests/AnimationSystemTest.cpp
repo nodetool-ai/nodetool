@@ -966,8 +966,9 @@ void testBenchmark1000Characters24Joints() {
     }
   }
 
-#if defined(GAME_TEST_SANITIZER_ACTIVE)
-  // ThreadSanitizer / AddressSanitizer instrument every memory access.
+#if defined(GAME_TEST_SANITIZER_ACTIVE) || !defined(NDEBUG)
+  // Sanitizer instrumentation and unoptimized Debug (-O0) builds run
+  // significantly slower than Release on shared CI runners.
   constexpr double kMaxMedianMs = 25.0;
 #else
   constexpr double kMaxMedianMs = 2.0;

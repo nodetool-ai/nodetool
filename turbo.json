@@ -47,9 +47,18 @@
     // Native binaries are staged by a separate compiler profile. A TypeScript
     // cache hit must preserve the caller's staged binary, not restore another one.
     "@nodetool-ai/game-runtime#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "src/**",
+        "scripts/**",
+        "tsconfig*.json",
+        "package.json",
+        "src/**/*.json"
+      ],
       "outputs": ["dist/**", "!dist/native-game-worker", "!dist/native-game-worker.exe", "tsconfig.tsbuildinfo"]
     },
     "@nodetool-ai/game-renderer#build": {
+      "dependsOn": ["^build"],
       "inputs": [
         "src/**", "scripts/**", "tsconfig*.json", "package.json", "src/**/*.json",
         // The generated browser identity belongs to this exact staged pair.

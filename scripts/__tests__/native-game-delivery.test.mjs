@@ -48,6 +48,7 @@ it('keeps separately staged native artifacts across real Turbo cache hits and ke
     for (const [name, directory] of Object.entries(directories)) {
       const packageName = `@nodetool-ai/game-${name}`;
       const task = configuration.tasks[`${packageName}#build`];
+      expect(task?.dependsOn, `${packageName}#build must wait for workspace dependency builds`).toContain('^build');
       if (task) { tasks[`${packageName}#build`] = task; }
       await mkdir(join(directory, 'dist'), { recursive: true });
       await mkdir(join(directory, 'scripts')); await mkdir(join(directory, 'src'));
