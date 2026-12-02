@@ -41,7 +41,8 @@ void HostClient::SqliteCloser::operator()(sqlite3* db) const noexcept {
 
 HostClient::HostClient(QObject* parent)
     : QObject(parent),
-      m_dispatchState(std::make_shared<DispatchState>()) {
+      m_dispatchState(std::make_shared<DispatchState>()),
+      m_resourceObserver(this) {
   m_dispatchState->client = this;
 
   m_pollTimer.setInterval(m_pollIntervalMs);
@@ -50,6 +51,13 @@ HostClient::HostClient(QObject* parent)
           [this](const QString&) { checkExternalDatabaseChanges(); });
   connect(&m_fsWatcher, &QFileSystemWatcher::directoryChanged, this,
           [this](const QString&) { checkExternalDatabaseChanges(); });
+
+  connect(&m_resourceObserver, &nodetool::host::RemoteResourceObserver::connectedChanged, this,
+          &HostClient::remoteStreamConnectedChanged);
+  connect(&m_resourceObserver, &nodetool::host::RemoteResourceObserver::collectionChanged, this,
+          &HostClient::notifyCollectionChanged);
+  connect(&m_resourceObserver, &nodetool::host::RemoteResourceObserver::resyncRequested, this,
+          &HostClient::databaseChanged);
 }
 
 HostClient::~HostClient() {
@@ -58,6 +66,7 @@ HostClient::~HostClient() {
     std::lock_guard lock(m_dispatchState->mutex);
     m_dispatchState->client = nullptr;
   }
+  closeRemote();
   cancelAllCalls();
   closeWatchDb();
   m_runner = nullptr;
@@ -65,25 +74,29 @@ HostClient::~HostClient() {
 }
 
 void HostClient::setRunner(gr::GraphRunner* runner) {
-  if (m_runner == runner && !m_ownedRunner) {
+  if (m_runner == runner && !m_ownedRunner && !m_remoteTransport) {
     return;
   }
   const bool wasReady = ready();
+  const QString prevBackend = backend();
+  closeRemote();
   cancelAllCalls();
   m_runner = runner;
   m_ownedRunner.reset();
-  if (wasReady != ready()) {
+  if (wasReady != ready() || prevBackend != backend()) {
     emit readyChanged();
   }
 }
 
 void HostClient::setOwnedRunner(std::unique_ptr<gr::GraphRunner> runner) {
   const bool wasReady = ready();
+  const QString prevBackend = backend();
+  closeRemote();
   cancelAllCalls();
   m_runner = nullptr;
   m_ownedRunner = std::move(runner);
   m_runner = m_ownedRunner.get();
-  if (wasReady != ready()) {
+  if (wasReady != ready() || prevBackend != backend()) {
     emit readyChanged();
   }
 }
@@ -115,14 +128,49 @@ bool HostClient::openLocal(const QString& bundlePath, gr::HostOptions options, Q
 
   auto created = std::make_unique<gr::GraphRunner>(bundlePath.toStdString(), std::move(options));
   setOwnedRunner(std::move(created));
-  if (!configuredDb.isEmpty()) {
-    setDatabasePath(configuredDb);
+  setDatabasePath(configuredDb);
+  return true;
+}
+
+bool HostClient::openRemote(const QString& baseUrl, const QString& authToken) {
+  const QUrl parsed = nodetool::host::normalizeServerBaseUrl(baseUrl);
+  if (!parsed.isValid()) {
+    return false;
+  }
+
+  const bool wasReady = ready();
+  const QString prevBackend = backend();
+
+  closeRemote();
+  cancelAllCalls();
+  m_runner = nullptr;
+  m_ownedRunner.reset();
+  setDatabasePath({});
+  setSchemaError({}, {});
+
+  m_remoteBaseUrl = parsed.toString();
+  m_remoteTransport = std::make_shared<nodetool::host::RemoteHostTransport>(
+      m_remoteBaseUrl.toStdString(), authToken.toStdString());
+  m_resourceObserver.start(parsed, authToken);
+
+  if (wasReady != ready() || prevBackend != backend()) {
+    emit readyChanged();
   }
   return true;
 }
 
 bool HostClient::ready() const {
-  return m_runner != nullptr && m_runner->ready();
+  return (m_runner != nullptr && m_runner->ready()) || m_remoteTransport != nullptr;
+}
+
+QString HostClient::backend() const {
+  if (m_remoteTransport != nullptr) {
+    return QStringLiteral("server-client");
+  }
+  if (m_runner != nullptr) {
+    return QStringLiteral("native");
+  }
+  return QStringLiteral("none");
 }
 
 void HostClient::setDatabasePath(const QString& path) {
@@ -171,13 +219,99 @@ HostCallResult* HostClient::callJson(const QString& service, const QString& requ
   return result;
 }
 
+nodetool::host::RawCallResponse HostClient::callSync(std::string_view service,
+                                                     std::string_view requestJson,
+                                                     std::chrono::milliseconds timeout) {
+  if (m_remoteTransport) {
+    nodetool::host::RawCallResponse raw =
+        m_remoteTransport->callSync(service, requestJson, timeout);
+    if (raw.ok) {
+      const QString mutated = mutatingCollectionForService(
+          QString::fromUtf8(service.data(), static_cast<qsizetype>(service.size())));
+      if (!mutated.isEmpty()) {
+        notifyCollectionChanged(mutated);
+      }
+    }
+    return raw;
+  }
+  if (m_runner != nullptr) {
+    const gr::ServiceCallResult res = m_runner->call(
+        std::string(service), std::string(requestJson), static_cast<int>(timeout.count()));
+    if (res.status == gr::ServiceCallResult::Status::Ok) {
+      const QString mutated = mutatingCollectionForService(
+          QString::fromUtf8(service.data(), static_cast<qsizetype>(service.size())));
+      if (!mutated.isEmpty()) {
+        notifyCollectionChanged(mutated);
+      }
+      return nodetool::host::RawCallResponse{.ok = true, .valueJson = res.json, .error = {}};
+    }
+    nodetool::host::ErrorCode code = nodetool::host::ErrorCode::Unknown;
+    if (res.status == gr::ServiceCallResult::Status::Cancelled || res.errorCode == "cancelled" ||
+        res.errorCode == "call_cancelled") {
+      code = nodetool::host::ErrorCode::Cancelled;
+    } else if (res.errorCode == "not_found") {
+      code = nodetool::host::ErrorCode::NotFound;
+    } else if (res.errorCode == "conflict") {
+      code = nodetool::host::ErrorCode::Conflict;
+    } else if (res.errorCode == "not_granted") {
+      code = nodetool::host::ErrorCode::NotGranted;
+    } else if (res.errorCode == "invalid") {
+      code = nodetool::host::ErrorCode::Invalid;
+    } else if (res.status == gr::ServiceCallResult::Status::Stopped ||
+               res.errorCode == "runner_stopped" || res.errorCode == "runner_unavailable" ||
+               res.errorCode == "call_timeout" || res.errorCode == "service_timeout" ||
+               res.errorCode == "reentrant_call" || res.errorCode == "service_not_supported" ||
+               res.errorCode == "no_runner" || res.errorCode == "transport") {
+      code = nodetool::host::ErrorCode::Transport;
+    }
+    return nodetool::host::RawCallResponse{
+        .ok = false,
+        .valueJson = {},
+        .error = nodetool::host::Error{
+            .code = code,
+            .message = res.errorMessage.empty() ? res.errorCode : res.errorMessage,
+            .backend = "native",
+        },
+    };
+  }
+  return nodetool::host::RawCallResponse{
+      .ok = false,
+      .valueJson = {},
+      .error = nodetool::host::Error{
+          .code = nodetool::host::ErrorCode::Transport,
+          .message = "HostClient has no active local runner or remote server",
+          .backend = "none",
+      },
+  };
+}
+
 uint64_t HostClient::callAsync(const QString& service, const QString& requestJson,
                                std::function<void(gr::ServiceCallResult)> onUiThread) {
+  if (m_remoteTransport) {
+    const uint64_t token = m_nextToken++;
+    m_pending.insert(token, PendingCall{service, 0, 0, std::move(onUiThread)});
+
+    QPointer<HostClient> weakClient(this);
+    const nodetool::host::CancelToken remoteToken = m_remoteTransport->callAsync(
+        service.toStdString(), requestJson.toStdString(),
+        [weakClient, token](nodetool::host::RawCallResponse raw) {
+          if (!weakClient) {
+            return;
+          }
+          weakClient->handleCallFinished(token, nodetool::host::toServiceCallResult(raw));
+        });
+
+    if (auto it = m_pending.find(token); it != m_pending.end()) {
+      it->remoteCallId = remoteToken.id;
+    }
+    return token;
+  }
+
   if (m_runner == nullptr) {
     gr::ServiceCallResult denied;
     denied.status = gr::ServiceCallResult::Status::Error;
     denied.errorCode = "not_granted";
-    denied.errorMessage = "No GraphRunner is attached to HostClient";
+    denied.errorMessage = "No GraphRunner or remote server is attached to HostClient";
     if (onUiThread) {
       onUiThread(std::move(denied));
     }
@@ -185,7 +319,7 @@ uint64_t HostClient::callAsync(const QString& service, const QString& requestJso
   }
 
   const uint64_t token = m_nextToken++;
-  m_pending.insert(token, PendingCall{service, 0, std::move(onUiThread)});
+  m_pending.insert(token, PendingCall{service, 0, 0, std::move(onUiThread)});
 
   auto state = m_dispatchState;
   const uint64_t runnerCallId = m_runner->callAsync(
@@ -214,18 +348,21 @@ uint64_t HostClient::callAsync(const QString& service, const QString& requestJso
 }
 
 bool HostClient::cancelCall(uint64_t requestToken) {
-  if (requestToken == 0 || m_runner == nullptr) {
+  if (requestToken == 0) {
     return false;
   }
   const auto it = m_pending.find(requestToken);
   if (it == m_pending.end()) {
     return false;
   }
-  const uint64_t runnerCallId = it->runnerCallId;
-  if (runnerCallId == 0) {
-    return false;
+  if (it->remoteCallId != 0 && m_remoteTransport) {
+    const uint64_t remoteId = it->remoteCallId;
+    return m_remoteTransport->cancel(nodetool::host::CancelToken{remoteId});
   }
-  return m_runner->cancelCall(runnerCallId);
+  if (it->runnerCallId != 0 && m_runner != nullptr) {
+    return m_runner->cancelCall(it->runnerCallId);
+  }
+  return false;
 }
 
 void HostClient::notifyCollectionChanged(const QString& collection) {
@@ -254,6 +391,9 @@ void HostClient::handleCallFinished(uint64_t requestToken, gr::ServiceCallResult
 }
 
 void HostClient::cancelAllCalls() {
+  if (m_remoteTransport) {
+    m_remoteTransport->cancelAll();
+  }
   if (m_runner != nullptr) {
     for (auto it = m_pending.cbegin(); it != m_pending.cend(); ++it) {
       if (it->runnerCallId != 0) {
@@ -262,6 +402,15 @@ void HostClient::cancelAllCalls() {
     }
   }
   m_pending.clear();
+}
+
+void HostClient::closeRemote() {
+  m_resourceObserver.stop();
+  if (m_remoteTransport) {
+    m_remoteTransport->cancelAll();
+    m_remoteTransport.reset();
+  }
+  m_remoteBaseUrl.clear();
 }
 
 void HostClient::configureDatabaseWatcher() {

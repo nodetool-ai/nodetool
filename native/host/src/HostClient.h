@@ -1,6 +1,7 @@
 #pragma once
 
 #include "HostCallResult.h"
+#include "RemoteHostTransport.h"
 #include "nodetool/graph_runner.h"
 #include "nodetool/host.h"
 #include "nodetool/sqlite_schema_guard.h"
@@ -12,15 +13,18 @@
 #include <QTimer>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <string_view>
 
 struct sqlite3;
 
-// Qt bridge to gr::GraphRunner::callAsync("host.db.*", ...) and local SQLite
-// change observation.
+// Qt bridge to either an in-process gr::GraphRunner (local SQLite) or a remote
+// NodeTool HTTP/tRPC + WebSocket server (`openRemote`), exposing one unified
+// interface to QML (`NodeTool.Host` / `HostDbModel`) and C++20 (`host()`).
 //
 // Thread affinity: UI thread only. Worker callbacks from GraphRunner::callAsync
 // cross back to the UI thread through DispatchState (mutex-guarded pointer) and
@@ -30,6 +34,8 @@ class HostClient : public QObject {
   QML_ELEMENT
 
   Q_PROPERTY(bool ready READ ready NOTIFY readyChanged)
+  Q_PROPERTY(QString backend READ backend NOTIFY readyChanged)
+  Q_PROPERTY(bool remoteStreamConnected READ remoteStreamConnected NOTIFY remoteStreamConnectedChanged)
   Q_PROPERTY(QString databasePath READ databasePath WRITE setDatabasePath NOTIFY databasePathChanged)
   Q_PROPERTY(int pollIntervalMs READ pollIntervalMs WRITE setPollIntervalMs NOTIFY pollIntervalMsChanged)
   Q_PROPERTY(QString lastSchemaError READ lastSchemaError NOTIFY lastSchemaErrorChanged)
@@ -55,10 +61,16 @@ public:
 
   // Validates options.sqliteSchemaGuard (when enabled and a databasePath is
   // configured), opens an owned GraphRunner on `bundlePath`, and configures
-  // local SQLite change watching.
+  // local SQLite change watching. Closes any active remote connection.
   bool openLocal(const QString& bundlePath, gr::HostOptions options, QString* errorOut = nullptr);
 
+  // Connects to a remote or cloud NodeTool server over HTTP/tRPC and opens a
+  // `/ws` resource_change observer. Closes any active local runner or watcher.
+  Q_INVOKABLE bool openRemote(const QString& baseUrl, const QString& authToken = {});
+
   bool ready() const;
+  QString backend() const;
+  bool remoteStreamConnected() const noexcept { return m_resourceObserver.connected(); }
   QString databasePath() const { return m_databasePath; }
   void setDatabasePath(const QString& path);
 
@@ -77,6 +89,11 @@ public:
   // HostClient's Qt UI thread and emit collectionChanged() on mutations.
   nodetool::host::Host host(std::optional<std::string> projectId = std::nullopt);
 
+  // Synchronous bridge routing through whichever backend (`native` or
+  // `server-client`) is currently active on this HostClient.
+  nodetool::host::RawCallResponse callSync(std::string_view service, std::string_view requestJson,
+                                           std::chrono::milliseconds timeout);
+
   // C++ async call returning a request token accepted by cancelCall().
   // `onUiThread` is always invoked on HostClient's owning thread.
   uint64_t callAsync(const QString& service, const QString& requestJson,
@@ -93,6 +110,7 @@ public:
 
 signals:
   void readyChanged();
+  void remoteStreamConnectedChanged();
   void databasePathChanged();
   void pollIntervalMsChanged();
   void lastSchemaErrorChanged();
@@ -113,6 +131,7 @@ private:
   struct PendingCall {
     QString service;
     uint64_t runnerCallId = 0;
+    uint64_t remoteCallId = 0;
     std::function<void(gr::ServiceCallResult)> callback;
   };
 
@@ -123,6 +142,7 @@ private:
 
   void handleCallFinished(uint64_t requestToken, gr::ServiceCallResult result);
   void cancelAllCalls();
+  void closeRemote();
   void configureDatabaseWatcher();
   void closeWatchDb();
   void refreshWatchedPaths();
@@ -133,6 +153,12 @@ private:
   std::shared_ptr<DispatchState> m_dispatchState;
   std::unique_ptr<gr::GraphRunner> m_ownedRunner;
   gr::GraphRunner* m_runner = nullptr;
+
+  // Shared ownership is required because RemoteHostTransport inherits
+  // std::enable_shared_from_this so async HTTP continuations hold weak_ptr.
+  std::shared_ptr<nodetool::host::RemoteHostTransport> m_remoteTransport;
+  QString m_remoteBaseUrl;
+  nodetool::host::RemoteResourceObserver m_resourceObserver;
 
   uint64_t m_nextToken = 1;
   QHash<uint64_t, PendingCall> m_pending;

@@ -117,7 +117,11 @@ void HostDbModel::setClient(HostClient* client) {
       }
     });
     connect(m_client, &HostClient::readyChanged, this, [this]() {
-      if (m_autoRefresh && m_client && m_client->ready() && !m_collection.isEmpty()) {
+      if (m_autoRefresh && m_client && m_client->backend() != QLatin1String("none") &&
+          !m_collection.isEmpty()) {
+        cancelActiveRequest();
+        m_refreshQueued = false;
+        setNextCursor({});
         refresh();
       }
     });

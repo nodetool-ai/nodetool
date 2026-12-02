@@ -46,6 +46,10 @@ bool HostQmlSingleton::ready() const {
   return m_client != nullptr && m_client->ready();
 }
 
+QString HostQmlSingleton::backend() const {
+  return m_client != nullptr ? m_client->backend() : QStringLiteral("none");
+}
+
 HostCallResult* HostQmlSingleton::call(const QString& service, const QVariantMap& params) {
   if (!m_client) {
     return makeDeniedResult(this, QStringLiteral("No HostClient configured on NodeTool.Host"));

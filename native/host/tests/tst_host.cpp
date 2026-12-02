@@ -8,16 +8,26 @@
 #include <QAbstractItemModel>
 #include <QCoreApplication>
 #include <QDir>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QSignalSpy>
+#include <QTcpServer>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QTimer>
+#include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QtTest>
@@ -101,6 +111,143 @@ bool waitForResult(HostCallResult* result, int timeoutMs = 15000) {
 constexpr const char* kOneByOnePngDataUri =
     "data:image/png;base64,"
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+QString resolveServerEntry() {
+  const QByteArray envPath = qgetenv("NODETOOL_HOST_SERVER_ENTRY");
+  if (!envPath.isEmpty()) {
+    return QString::fromUtf8(envPath);
+  }
+  return QStringLiteral(NODETOOL_HOST_SERVER_ENTRY);
+}
+
+QString resolveNodeExecutable() {
+  const QByteArray envPath = qgetenv("NODETOOL_HOST_NODE_EXECUTABLE");
+  if (!envPath.isEmpty()) {
+    return QString::fromUtf8(envPath);
+  }
+  return QStringLiteral(NODETOOL_HOST_NODE_EXECUTABLE);
+}
+
+quint16 allocateEphemeralPort() {
+  QTcpServer probe;
+  if (!probe.listen(QHostAddress::LocalHost, 0)) {
+    return 0;
+  }
+  const quint16 port = probe.serverPort();
+  probe.close();
+  return port;
+}
+
+// RAII wrapper for a real NodeTool Fastify server process used by remote Host
+// integration tests. Always terminates the child process on scope exit.
+//
+// Thread affinity: UI thread only.
+class ServerProcessGuard {
+public:
+  ServerProcessGuard() = default;
+  ~ServerProcessGuard() { stop(); }
+  ServerProcessGuard(const ServerProcessGuard&) = delete;
+  ServerProcessGuard& operator=(const ServerProcessGuard&) = delete;
+
+  bool start(const QString& rootDir, const QString& authToken, QString* errorOut = nullptr) {
+    const QString entry = resolveServerEntry();
+    if (!QFileInfo::exists(entry)) {
+      if (errorOut != nullptr) {
+        *errorOut = QStringLiteral("Missing server entry: ") + entry;
+      }
+      return false;
+    }
+    const quint16 port = allocateEphemeralPort();
+    if (port == 0) {
+      if (errorOut != nullptr) {
+        *errorOut = QStringLiteral("Failed to allocate an ephemeral localhost port");
+      }
+      return false;
+    }
+
+    const QString dbPath = rootDir + QStringLiteral("/server.sqlite3");
+    const QString assetsDir = rootDir + QStringLiteral("/assets");
+    const QString projectsDir = rootDir + QStringLiteral("/projects");
+    QDir().mkpath(assetsDir);
+    QDir().mkpath(projectsDir);
+
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("HOST"), QStringLiteral("127.0.0.1"));
+    env.insert(QStringLiteral("PORT"), QString::number(port));
+    env.insert(QStringLiteral("DB_PATH"), dbPath);
+    env.insert(QStringLiteral("ASSET_FOLDER"), assetsDir);
+    env.insert(QStringLiteral("PROJECTS_DIR"), projectsDir);
+    env.insert(QStringLiteral("SERVER_AUTH_TOKEN"), authToken);
+    env.insert(QStringLiteral("NODETOOL_STORAGE_BACKEND"), QStringLiteral("file"));
+    env.insert(QStringLiteral("NODETOOL_PYTHON_ON_DEMAND"), QStringLiteral("true"));
+    env.insert(QStringLiteral("NODETOOL_TRUST_LOCALHOST"), QStringLiteral("false"));
+    env.remove(QStringLiteral("SUPABASE_URL"));
+    env.remove(QStringLiteral("SUPABASE_ANON_KEY"));
+    env.remove(QStringLiteral("SUPABASE_JWT_SECRET"));
+
+    m_process.setProcessEnvironment(env);
+    m_process.setProcessChannelMode(QProcess::MergedChannels);
+    m_process.start(resolveNodeExecutable(), QStringList{entry});
+    if (!m_process.waitForStarted(10000)) {
+      if (errorOut != nullptr) {
+        *errorOut = QStringLiteral("Failed to start server process: ") + m_process.errorString();
+      }
+      return false;
+    }
+
+    m_baseUrl = QStringLiteral("http://127.0.0.1:%1").arg(port);
+    QNetworkAccessManager nam;
+    QElapsedTimer deadline;
+    deadline.start();
+
+    while (deadline.elapsed() < 30000) {
+      if (m_process.state() != QProcess::Running) {
+        if (errorOut != nullptr) {
+          *errorOut = QStringLiteral("Server exited early: ") +
+                      QString::fromUtf8(m_process.readAll());
+        }
+        return false;
+      }
+
+      QNetworkRequest req(QUrl(m_baseUrl + QStringLiteral("/health")));
+      req.setTransferTimeout(1500);
+      QNetworkReply* reply = nam.get(req);
+      QEventLoop loop;
+      QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+      loop.exec();
+      const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+      reply->deleteLater();
+      if (status == 200) {
+        return true;
+      }
+      QTest::qWait(100);
+    }
+
+    if (errorOut != nullptr) {
+      *errorOut = QStringLiteral("Timed out waiting for server /health. Output:\n") +
+                  QString::fromUtf8(m_process.readAll());
+    }
+    stop();
+    return false;
+  }
+
+  void stop() {
+    if (m_process.state() == QProcess::NotRunning) {
+      return;
+    }
+    m_process.terminate();
+    if (!m_process.waitForFinished(3000)) {
+      m_process.kill();
+      m_process.waitForFinished(2000);
+    }
+  }
+
+  QString baseUrl() const { return m_baseUrl; }
+
+private:
+  QProcess m_process;
+  QString m_baseUrl;
+};
 
 }  // namespace
 
@@ -776,6 +923,277 @@ Item {
     QTRY_COMPARE_WITH_TIMEOUT(boardsModel.count(), 1, 10000);
     QCOMPARE(boardsModel.data(boardsModel.index(0, 0), HostDbModel::NameRole).toString(),
              QStringLiteral("Async Board"));
+  }
+
+  void remoteHttpHostApiAndQmlModel() {
+    namespace nh = nodetool::host;
+
+    QTemporaryDir serverDir;
+    QVERIFY(serverDir.isValid());
+    const QString authToken = QStringLiteral("test-host-remote-token-0123456789abcdef");
+
+    ServerProcessGuard server;
+    QString serverError;
+    QVERIFY2(server.start(serverDir.path(), authToken, &serverError), qPrintable(serverError));
+    const QString baseUrl = server.baseUrl();
+
+    // 1. Standalone Host::fromServer validates auth enforcement and backend name.
+    {
+      nh::Host badAuth = nh::Host::fromServer(baseUrl.toStdString(), "wrong-token");
+      QCOMPARE(badAuth.backend(), std::string("server-client"));
+      auto denied = badAuth.db().storyboards().list();
+      QVERIFY(!denied.ok());
+      QCOMPARE(denied.error->code, nh::ErrorCode::NotGranted);
+
+      nh::Host direct = nh::Host::fromServer(baseUrl.toStdString(), authToken.toStdString());
+      auto initialList = direct.db().storyboards().list();
+      QVERIFY2(initialList.ok(),
+               initialList.error ? initialList.error->message.c_str() : "list failed");
+      QCOMPARE(initialList->rows.size(), size_t{0});
+    }
+
+    // 2. HostClient::openRemote connects over HTTP/tRPC + /ws resource_change.
+    HostClient client;
+    QCOMPARE(client.backend(), QStringLiteral("none"));
+    QVERIFY(!client.ready());
+
+    QVERIFY(client.openRemote(baseUrl, authToken));
+    QVERIFY(client.ready());
+    QCOMPARE(client.backend(), QStringLiteral("server-client"));
+    QTRY_VERIFY_WITH_TIMEOUT(client.remoteStreamConnected(), 10000);
+
+    // 3. Same typed C++20 Host CRUD against the real Fastify server.
+    nh::Host remoteHost = client.host();
+    QCOMPARE(remoteHost.backend(), std::string("server-client"));
+
+    // Storyboards: create, get, list, update + CAS, stale CAS -> Conflict, missing -> NotFound, delete.
+    auto sbCreated = remoteHost.db().storyboards().create({.name = "Remote Act I"});
+    QVERIFY2(sbCreated.ok(), sbCreated.error ? sbCreated.error->message.c_str() : "create failed");
+    QCOMPARE(sbCreated->name, std::string("Remote Act I"));
+
+    auto sbFetched = remoteHost.db().storyboards().get(sbCreated->id);
+    QVERIFY2(sbFetched.ok(), sbFetched.error ? sbFetched.error->message.c_str() : "get failed");
+    QVERIFY(sbFetched->has_value());
+    QCOMPARE((*sbFetched)->name, std::string("Remote Act I"));
+
+    auto sbListed = remoteHost.db().storyboards().list();
+    QVERIFY2(sbListed.ok(), sbListed.error ? sbListed.error->message.c_str() : "list failed");
+    QCOMPARE(sbListed->rows.size(), size_t{1});
+    QCOMPARE(sbListed->rows[0].id, sbCreated->id);
+
+    auto sbUpdated = remoteHost.db().storyboards().update(
+        sbCreated->id, {.name = "Remote Act I Revised", .baseUpdatedAt = sbCreated->updatedAt});
+    QVERIFY2(sbUpdated.ok(), sbUpdated.error ? sbUpdated.error->message.c_str() : "update failed");
+    QCOMPARE(sbUpdated->name, std::string("Remote Act I Revised"));
+
+    auto sbConflict = remoteHost.db().storyboards().update(
+        sbCreated->id, {.name = "Stale Write", .baseUpdatedAt = sbCreated->updatedAt});
+    QVERIFY(!sbConflict.ok());
+    QCOMPARE(sbConflict.error->code, nh::ErrorCode::Conflict);
+
+    auto sbMissing = remoteHost.db().storyboards().update("missing-id-0000", {.name = "Nope"});
+    QVERIFY(!sbMissing.ok());
+    QCOMPARE(sbMissing.error->code, nh::ErrorCode::NotFound);
+
+    auto sbRemoved = remoteHost.db().storyboards().remove(sbCreated->id);
+    QVERIFY2(sbRemoved.ok(), sbRemoved.error ? sbRemoved.error->message.c_str() : "remove failed");
+    QVERIFY(*sbRemoved);
+
+    auto sbAfterDelete = remoteHost.db().storyboards().get(sbCreated->id);
+    QVERIFY(sbAfterDelete.ok());
+    QVERIFY(!sbAfterDelete->has_value());
+
+    // Scripts CRUD.
+    auto script = remoteHost.db().scripts().create({.name = "Remote Pilot Script"});
+    QVERIFY2(script.ok(), script.error ? script.error->message.c_str() : "script create failed");
+    QCOMPARE(script->name, std::string("Remote Pilot Script"));
+    auto scriptList = remoteHost.db().scripts().list();
+    QVERIFY2(scriptList.ok(), scriptList.error ? scriptList.error->message.c_str() : "");
+    QVERIFY(!scriptList->rows.empty());
+    QVERIFY(remoteHost.db().scripts().remove(script->id).ok());
+
+    // TimelineSequences CRUD.
+    auto timeline =
+        remoteHost.db().timelineSequences().create({.name = "Remote Rough Cut", .fps = 24});
+    QVERIFY2(timeline.ok(),
+             timeline.error ? timeline.error->message.c_str() : "timeline create failed");
+    QCOMPARE(timeline->fps, 24);
+    auto timelineList = remoteHost.db().timelineSequences().list();
+    QVERIFY2(timelineList.ok(), timelineList.error ? timelineList.error->message.c_str() : "");
+    QVERIFY(!timelineList->rows.empty());
+    QVERIFY(remoteHost.db().timelineSequences().remove(timeline->id).ok());
+
+    // Workflows CRUD (including update merging full body).
+    auto workflow = remoteHost.db().workflows().create({.name = "Remote Render Pipeline"});
+    QVERIFY2(workflow.ok(),
+             workflow.error ? workflow.error->message.c_str() : "workflow create failed");
+    QCOMPARE(workflow->name, std::string("Remote Render Pipeline"));
+    auto wfUpdated = remoteHost.db().workflows().update(
+        workflow->id, {.name = "Remote Render Pipeline v2", .baseUpdatedAt = workflow->updatedAt});
+    QVERIFY2(wfUpdated.ok(), wfUpdated.error ? wfUpdated.error->message.c_str() : "");
+    QCOMPARE(wfUpdated->name, std::string("Remote Render Pipeline v2"));
+    QVERIFY(remoteHost.db().workflows().remove(workflow->id).ok());
+
+    // Projects CRUD.
+    auto project = remoteHost.db().projects().create({.name = "Remote Feature Film"});
+    QVERIFY2(project.ok(),
+             project.error ? project.error->message.c_str() : "project create failed");
+    QCOMPARE(project->name, std::string("Remote Feature Film"));
+    auto projFetched = remoteHost.db().projects().get(project->id);
+    QVERIFY2(projFetched.ok(), projFetched.error ? projFetched.error->message.c_str() : "");
+    QVERIFY(projFetched->has_value());
+    QCOMPARE((*projFetched)->name, std::string("Remote Feature Film"));
+    auto projUpdated =
+        remoteHost.db().projects().update(project->id, {.name = "Remote Feature Film II"});
+    QVERIFY2(projUpdated.ok(), projUpdated.error ? projUpdated.error->message.c_str() : "");
+    QCOMPARE(projUpdated->name, std::string("Remote Feature Film II"));
+    QVERIFY(remoteHost.db().projects().remove(project->id).ok());
+
+    // Threads + Messages.
+    auto thread = remoteHost.db().threads().create({.title = "Remote Director Notes"});
+    QVERIFY2(thread.ok(), thread.error ? thread.error->message.c_str() : "thread create failed");
+    auto msg = remoteHost.db().messages().create(
+        {.threadId = thread->id, .role = "user", .contentJson = R"("Hello over HTTP tRPC")"});
+    QVERIFY2(msg.ok(), msg.error ? msg.error->message.c_str() : "message create failed");
+    QCOMPARE(msg->role, std::string("user"));
+    auto msgList = remoteHost.db().messages().list({.threadId = thread->id});
+    QVERIFY2(msgList.ok(), msgList.error ? msgList.error->message.c_str() : "");
+    QCOMPARE(msgList->rows.size(), size_t{1});
+    QVERIFY(remoteHost.db().threads().remove(thread->id).ok());
+
+    // Settings (non-secret read-only list).
+    auto settingsList = remoteHost.db().settings().list();
+    QVERIFY2(settingsList.ok(),
+             settingsList.error ? settingsList.error->message.c_str() : "settings list failed");
+
+    // 4. QML ListView bound to HostDbModel { collection: "storyboards" } (identical QML to local mode).
+    auto seeded = remoteHost.db().storyboards().create({.name = "Seeded Remote Board"});
+    QVERIFY2(seeded.ok(), seeded.error ? seeded.error->message.c_str() : "");
+
+    QQmlEngine engine;
+    auto* hostSingleton = engine.singletonInstance<HostQmlSingleton*>(
+        QStringLiteral("NodeTool.Host"), QStringLiteral("Host"));
+    QVERIFY(hostSingleton != nullptr);
+    hostSingleton->setClient(&client);
+    QCOMPARE(hostSingleton->backend(), QStringLiteral("server-client"));
+
+    QQmlComponent component(&engine);
+    component.setData(R"(
+import QtQuick
+import NodeTool.Host
+
+Item {
+    width: 320
+    height: 240
+
+    HostDbModel {
+        id: boardsModel
+        objectName: "boardsModel"
+        collection: "storyboards"
+    }
+
+    ListView {
+        id: listView
+        objectName: "boardsView"
+        anchors.fill: parent
+        model: boardsModel
+        delegate: Item {
+            required property string rowId
+            required property string name
+            height: 24
+            width: 300
+            Text {
+                text: parent.name
+            }
+        }
+    }
+}
+)",
+                      QUrl(QStringLiteral("qrc:/tst_host_remote_storyboards.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+
+    std::unique_ptr<QObject> root(component.create());
+    QVERIFY2(root != nullptr, qPrintable(component.errorString()));
+
+    auto* boardsModel = root->findChild<HostDbModel*>(QStringLiteral("boardsModel"));
+    QVERIFY(boardsModel != nullptr);
+    auto* listView = root->findChild<QObject*>(QStringLiteral("boardsView"));
+    QVERIFY(listView != nullptr);
+
+    QSignalSpy resetSpy(boardsModel, &QAbstractItemModel::modelAboutToBeReset);
+
+    // Initial remote row loads over HTTP.
+    QTRY_COMPARE_WITH_TIMEOUT(boardsModel->count(), 1, 10000);
+    QTRY_COMPARE_WITH_TIMEOUT(listView->property("count").toInt(), 1, 5000);
+    QCOMPARE(boardsModel->data(boardsModel->index(0), HostDbModel::NameRole).toString(),
+             QStringLiteral("Seeded Remote Board"));
+    QCOMPARE(resetSpy.count(), 0);
+
+    // Create a second storyboard asynchronously through client.host() -> live UI-thread update.
+    bool asyncDone = false;
+    QThread* asyncThread = nullptr;
+    remoteHost.db().storyboards().create(
+        {.name = "Async Remote Board"}, [&](nh::Result<nh::StoryboardRow> res) {
+          asyncDone = res.ok();
+          asyncThread = QThread::currentThread();
+        });
+    QTRY_VERIFY_WITH_TIMEOUT(asyncDone, 10000);
+    QCOMPARE(asyncThread, QThread::currentThread());
+    QTRY_COMPARE_WITH_TIMEOUT(boardsModel->count(), 2, 10000);
+    QCOMPARE(resetSpy.count(), 0);
+
+    // Independent HTTP mutation outside HostClient -> WebSocket resource_change pushes live update!
+    {
+      QNetworkAccessManager externalNam;
+      QNetworkRequest req(QUrl(baseUrl + QStringLiteral("/trpc/storyboards.create")));
+      req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+      req.setRawHeader("Authorization", "Bearer " + authToken.toUtf8());
+      QNetworkReply* reply =
+          externalNam.post(req, QByteArray(R"({"name":"External Client Board"})"));
+      QEventLoop loop;
+      QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+      loop.exec();
+      QCOMPARE(reply->error(), QNetworkReply::NoError);
+      reply->deleteLater();
+    }
+
+    QTRY_COMPARE_WITH_TIMEOUT(boardsModel->count(), 3, 10000);
+    QTRY_COMPARE_WITH_TIMEOUT(listView->property("count").toInt(), 3, 5000);
+    QCOMPARE(resetSpy.count(), 0);
+
+    // 5. Switch HostClient dynamically: openLocal -> openRemote -> openLocal cleanly.
+    QTemporaryDir localDir;
+    QVERIFY(localDir.isValid());
+    const QString bundle = resolveBundlePath();
+    const QString localDb = localDir.filePath(QStringLiteral("local.sqlite3"));
+
+    QString localErr;
+    QVERIFY2(client.openLocal(bundle, makeLocalOptions(localDir.path(), localDb), &localErr),
+             qPrintable(localErr));
+    QVERIFY2(client.runner()->waitUntilLoaded(30000), client.runner()->loadError().c_str());
+    QCOMPARE(client.backend(), QStringLiteral("native"));
+    QCOMPARE(remoteHost.backend(), std::string("native"));
+    QVERIFY(!client.remoteStreamConnected());
+
+    auto localBoard = remoteHost.db().storyboards().create({.name = "Local Only Board"});
+    QVERIFY2(localBoard.ok(), localBoard.error ? localBoard.error->message.c_str() : "");
+    QTRY_COMPARE_WITH_TIMEOUT(boardsModel->count(), 1, 10000);
+    QCOMPARE(boardsModel->data(boardsModel->index(0), HostDbModel::NameRole).toString(),
+             QStringLiteral("Local Only Board"));
+
+    // Switch back to remote server -> model refreshes to the 3 remote rows.
+    QVERIFY(client.openRemote(baseUrl, authToken));
+    QCOMPARE(client.backend(), QStringLiteral("server-client"));
+    QCOMPARE(remoteHost.backend(), std::string("server-client"));
+    QCOMPARE(client.runner(), nullptr);
+    QTRY_COMPARE_WITH_TIMEOUT(boardsModel->count(), 3, 10000);
+
+    // Switch back to local one more time before teardown.
+    QVERIFY2(client.openLocal(bundle, makeLocalOptions(localDir.path(), localDb), &localErr),
+             qPrintable(localErr));
+    QVERIFY2(client.runner()->waitUntilLoaded(30000), client.runner()->loadError().c_str());
+    QCOMPARE(client.backend(), QStringLiteral("native"));
+    QTRY_COMPARE_WITH_TIMEOUT(boardsModel->count(), 1, 10000);
   }
 };
 

@@ -683,6 +683,13 @@ public:
                          std::optional<std::string> projectId = std::nullopt,
                          std::chrono::milliseconds syncTimeout = kDefaultSyncTimeout);
 
+  // Remote/cloud NodeTool server factory backed by HTTP tRPC (/trpc/<proc>).
+  // Header stays pure C++20 with no Qt types.
+  static Host fromServer(std::string baseUrl,
+                         std::string authToken = {},
+                         std::optional<std::string> projectId = std::nullopt,
+                         std::chrono::milliseconds syncTimeout = kDefaultSyncTimeout);
+
   [[nodiscard]] Host withProject(std::string projectId) const;
   [[nodiscard]] Host withTimeout(std::chrono::milliseconds syncTimeout) const;
 

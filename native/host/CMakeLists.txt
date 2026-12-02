@@ -7,7 +7,7 @@ set(CMAKE_AUTOMOC ON)
 
 include(CTest)
 
-find_package(Qt6 6.12 REQUIRED COMPONENTS Core Qml Quick)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Qml Quick Network WebSockets)
 if(BUILD_TESTING)
     find_package(Qt6 6.12 REQUIRED COMPONENTS Test)
 endif()
@@ -29,11 +29,12 @@ qt_add_qml_module(nodetool_host
         src/HostCallResult.h src/HostCallResult.cpp
         src/HostClient.h src/HostClient.cpp
         src/HostDbModel.h src/HostDbModel.cpp
-        src/HostQmlSingleton.h src/HostQmlSingleton.cpp)
+        src/HostQmlSingleton.h src/HostQmlSingleton.cpp
+        src/RemoteHostTransport.h src/RemoteHostTransport.cpp)
 
 target_include_directories(nodetool_host PUBLIC include src)
 target_link_libraries(nodetool_host
-    PUBLIC nodetool_graph_runner Qt6::Core Qt6::Qml Qt6::Quick
+    PUBLIC nodetool_graph_runner Qt6::Core Qt6::Qml Qt6::Quick Qt6::Network Qt6::WebSockets
     PRIVATE gr_sqlite nlohmann_json::nlohmann_json)
 
 if(MSVC)
@@ -63,15 +64,20 @@ if(BUILD_TESTING)
         add_custom_target(host_guest_bundle DEPENDS "${NODETOOL_HOST_GUEST_BUNDLE}")
     endif()
 
+    set(NODETOOL_HOST_SERVER_ENTRY "${CMAKE_CURRENT_LIST_DIR}/../../packages/websocket/dist/server.js"
+        CACHE FILEPATH "NodeTool Fastify server entry point for remote Host tests")
+
     qt_add_executable(host-tests tests/tst_host.cpp)
     if(TARGET host_guest_bundle)
         add_dependencies(host-tests host_guest_bundle)
     endif()
     target_compile_definitions(host-tests PRIVATE
-        NODETOOL_HOST_GUEST_BUNDLE="${NODETOOL_HOST_GUEST_BUNDLE}")
+        NODETOOL_HOST_GUEST_BUNDLE="${NODETOOL_HOST_GUEST_BUNDLE}"
+        NODETOOL_HOST_SERVER_ENTRY="${NODETOOL_HOST_SERVER_ENTRY}"
+        NODETOOL_HOST_NODE_EXECUTABLE="${HOST_NODE_EXECUTABLE}")
     target_link_libraries(host-tests PRIVATE
         nodetool_host nodetool_hostplugin nodetool_graph_runner gr_sqlite
-        Qt6::Test Qt6::Quick Qt6::Qml)
+        Qt6::Test Qt6::Quick Qt6::Qml Qt6::Network Qt6::WebSockets)
     nodetool_stage_graph_runner_runtime(host-tests)
 
     add_test(NAME host-tests COMMAND host-tests)

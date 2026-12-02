@@ -1,6 +1,7 @@
 #include "nodetool/host.h"
 
 #include "HostClient.h"
+#include "RemoteHostTransport.h"
 #include "nodetool/graph_runner.h"
 
 #include <QPointer>
@@ -26,7 +27,8 @@ ErrorCode mapErrorCode(std::string_view code,
   if (code == "invalid") return ErrorCode::Invalid;
   if (status == gr::ServiceCallResult::Status::Stopped || code == "runner_stopped" ||
       code == "runner_unavailable" || code == "call_timeout" || code == "service_timeout" ||
-      code == "reentrant_call" || code == "service_not_supported" || code == "no_runner") {
+      code == "reentrant_call" || code == "service_not_supported" || code == "no_runner" ||
+      code == "transport") {
     return ErrorCode::Transport;
   }
   return ErrorCode::Unknown;
@@ -276,13 +278,25 @@ MessageRow parseMessage(const json& j) {
 }
 
 ProjectRow parseProject(const json& j) {
+  std::string createdAt = optString(j, "created_at");
+  if (createdAt.empty()) {
+    createdAt = optString(j, "createdAt");
+  }
+  std::string updatedAt = optString(j, "updated_at");
+  if (updatedAt.empty()) {
+    updatedAt = optString(j, "updatedAt");
+  }
+  bool archived = optBool(j, "archived", false);
+  if (!archived) {
+    archived = !optString(j, "archivedAt").empty();
+  }
   return ProjectRow{
       .id = optString(j, "id"),
       .name = optString(j, "name"),
       .description = optString(j, "description"),
-      .archived = optBool(j, "archived", false),
-      .createdAt = optString(j, "created_at"),
-      .updatedAt = optString(j, "updated_at"),
+      .archived = archived,
+      .createdAt = std::move(createdAt),
+      .updatedAt = std::move(updatedAt),
       .rawJson = j.dump(),
   };
 }
@@ -378,34 +392,20 @@ class QtHostClientTransport final : public Transport {
 public:
   explicit QtHostClientTransport(HostClient* client) : m_client(client) {}
 
-  std::string backendName() const override { return "native"; }
+  std::string backendName() const override {
+    return m_client ? m_client->backend().toStdString() : std::string("none");
+  }
 
   RawCallResponse callSync(std::string_view service, std::string_view requestJson,
                            std::chrono::milliseconds timeout) override {
-    if (!m_client || !m_client->runner()) {
+    if (!m_client) {
       return RawCallResponse{
           .ok = false,
           .valueJson = {},
-          .error = Error{ErrorCode::Transport, "HostClient has no active GraphRunner", "native"},
+          .error = Error{ErrorCode::Transport, "HostClient was destroyed", "none"},
       };
     }
-    const gr::ServiceCallResult res = m_client->runner()->call(
-        std::string(service), std::string(requestJson), static_cast<int>(timeout.count()));
-    if (res.status == gr::ServiceCallResult::Status::Ok) {
-      constexpr std::string_view kPrefix = "host.db.";
-      if (service.starts_with(kPrefix)) {
-        const auto rest = service.substr(kPrefix.size());
-        const auto dot = rest.find('.');
-        if (dot != std::string_view::npos) {
-          const auto op = rest.substr(dot + 1);
-          if (op == "create" || op == "update" || op == "delete") {
-            m_client->notifyCollectionChanged(
-                QString::fromUtf8(rest.data(), static_cast<qsizetype>(dot)));
-          }
-        }
-      }
-    }
-    return fromServiceResult(res, "native");
+    return m_client->callSync(service, requestJson, timeout);
   }
 
   CancelToken callAsync(std::string_view service, std::string_view requestJson,
@@ -415,17 +415,18 @@ public:
         callback(RawCallResponse{
             .ok = false,
             .valueJson = {},
-            .error = Error{ErrorCode::Transport, "HostClient was destroyed", "native"},
+            .error = Error{ErrorCode::Transport, "HostClient was destroyed", "none"},
         });
       }
       return CancelToken{0};
     }
+    const std::string backend = m_client->backend().toStdString();
     const uint64_t token = m_client->callAsync(
         QString::fromUtf8(service.data(), static_cast<qsizetype>(service.size())),
         QString::fromUtf8(requestJson.data(), static_cast<qsizetype>(requestJson.size())),
-        [cb = std::move(callback)](gr::ServiceCallResult res) {
+        [cb = std::move(callback), backend](gr::ServiceCallResult res) {
           if (cb) {
-            cb(fromServiceResult(res, "native"));
+            cb(fromServiceResult(res, backend));
           }
         });
     return CancelToken{token};
@@ -879,6 +880,13 @@ Host::Host(std::shared_ptr<Transport> transport, std::optional<std::string> proj
 Host Host::fromRunner(gr::GraphRunner& runner, std::optional<std::string> projectId,
                       std::chrono::milliseconds syncTimeout) {
   return Host(std::make_shared<GraphRunnerTransport>(runner), std::move(projectId), syncTimeout);
+}
+
+Host Host::fromServer(std::string baseUrl, std::string authToken,
+                      std::optional<std::string> projectId,
+                      std::chrono::milliseconds syncTimeout) {
+  return Host(std::make_shared<RemoteHostTransport>(std::move(baseUrl), std::move(authToken)),
+              std::move(projectId), syncTimeout);
 }
 
 Host Host::withProject(std::string projectId) const {

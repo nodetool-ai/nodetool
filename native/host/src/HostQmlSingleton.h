@@ -25,6 +25,7 @@ class HostQmlSingleton : public QObject {
 
   Q_PROPERTY(HostClient* client READ client WRITE setClient NOTIFY clientChanged)
   Q_PROPERTY(bool ready READ ready NOTIFY readyChanged)
+  Q_PROPERTY(QString backend READ backend NOTIFY readyChanged)
 
 public:
   explicit HostQmlSingleton(QObject* parent = nullptr);
@@ -37,6 +38,7 @@ public:
   HostClient* client() const noexcept { return m_client.data(); }
   void setClient(HostClient* client);
   bool ready() const;
+  QString backend() const;
 
   Q_INVOKABLE HostCallResult* call(const QString& service, const QVariantMap& params = {});
   Q_INVOKABLE HostDbModel* createModel(const QString& collection, const QVariantMap& query = {});
