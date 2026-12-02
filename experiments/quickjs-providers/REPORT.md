@@ -81,7 +81,7 @@ Nearly all of the standalone ~280–315 ms load time and ~107 MiB peak heap come
 
 ### C++ host verification
 
-- Built and ran `qjs-provider-host` under AddressSanitizer + UndefinedBehaviorSanitizer (with `-UNDEBUG` QuickJS GC leak assertions enabled) across all four vendors and S1–S5, and under ThreadSanitizer across `openai`, `groq`, and S1–S5, with zero findings.
+- Built and ran `qjs-provider-host` under AddressSanitizer + UndefinedBehaviorSanitizer (with `-UNDEBUG` QuickJS GC leak assertions enabled) across all four HTTP vendors, S1–S5, and all three live `ClaudeAgentProvider` (`sonnet`) calls, and under ThreadSanitizer across `openai`, `groq`, and S1–S5, with zero findings.
 
 ## 4. Subprocess providers (Option B C++ host primitives)
 
@@ -89,7 +89,7 @@ To cover subprocess-based providers (`SdCpp`, `AceStep`, `Wan2GP`, `ClaudeAgent`
 
 | Module | C++ size | Primitives exposed | Replaces |
 |---|---:|---|---|
-| [web_process.cpp](host/web_process.cpp) | 987 LOC (33.4 KiB) | `__hostProcess.spawn(cmd, args, opts)` (allowlist-gated, returns C++ `ReadableStream` for `stdout`/`stderr`, `write`, `end`, `kill`, `exit`), `__hostProcess.readLines(stream)`, `__hostProcess.freeLoopbackPort()` | `node:child_process`, `EventEmitter`, `node:readline`, `node:net` |
+| [web_process.cpp](host/web_process.cpp) | 977 LOC (34.0 KiB) | `__hostProcess.spawn(cmd, args, opts)` (allowlist-gated, inherits host `environ` minus `NODE_OPTIONS`/`CLAUDECODE` with guest overlay so guest JS never sees host `process.env`, returns C++ `ReadableStream` for `stdout`/`stderr`, `write`, `end`, `kill`, `exit`), `__hostProcess.readLines(stream)`, `__hostProcess.freeLoopbackPort()`, `__hostProcess.isAllowedExecutable(path)` | `node:child_process`, `EventEmitter`, `node:readline`, `node:net`, `node:fs` executable checks |
 | [web_crypto.cpp](host/web_crypto.cpp) | 124 LOC (3.9 KiB) | `crypto.getRandomValues`, `crypto.randomUUID`, `crypto.timingSafeEqual` | `node:crypto`, `Buffer` comparisons |
 | [web_loopback_http.cpp](host/web_loopback_http.cpp) | 590 LOC (18.6 KiB) | `__hostHttp.serveLoopbackJson(handler)` (ephemeral `127.0.0.1:0` only) | `node:http` (ACP MCP tool bridge) |
 
@@ -109,7 +109,23 @@ cd experiments/quickjs-providers && node bundle.mjs && node run-subprocess-tests
 | S4. Loopback JSON bridge + Web Crypto | pass | Generates 32-byte token with `crypto.getRandomValues()`, checks bearer header with `crypto.timingSafeEqual()`, serves 401/200 `/tools` and `/mcp` JSON-RPC via `serveLoopbackJson()` |
 | S5. Held subprocess cancellation | pass | Reads initial NDJSON line from held-open process, kills via `SIGTERM`, terminates `readLines` loop and resolves `exit` cleanly |
 
-Wiring these primitives into `sdcpp-server.ts`, `acestep-server.ts`, `wan2gp-server.ts`, `claude-cli.ts`, and `acp-session.ts` requires a small host-detection branch in each file (falling back to Node builtins on Node) and replacing `ACP_BRIDGE_SOURCE`'s `node -e` child proxy for standalone native builds without Node installed.
+### Live `ClaudeAgentProvider` test with real Claude Sonnet
+
+Wired Option B (`globalThis.__hostProcess`) into [packages/runtime/src/providers/claude-cli.ts](../../packages/runtime/src/providers/claude-cli.ts) (`systemLookupEnv` and `runClaudeCli`, keeping the Node `child_process`/`readline` fallback when `__hostProcess` is absent or a custom `spawn` is injected). All 87 tests in `claude-cli.test.ts` and `claude-agent-provider.test.ts` pass. Bundled real `ClaudeAgentProvider` ([guest/entry-claude-agent.mjs](guest/entry-claude-agent.mjs), 1,680.3 KiB, zero guest JS polyfills, `node:fs`/`node:fs/promises`/`node:os`/`node:path` blocked) and ran three real calls against the local `claude` CLI (`model: "sonnet"`) via [run-claude-agent-live.mjs](run-claude-agent-live.mjs):
+
+```bash
+cd experiments/quickjs-providers && node run-claude-agent-live.mjs
+```
+
+| Case | Result | Output / tool execution | Usage (in / cached / out) | TTFC | Elapsed | Peak guest heap |
+|---|---|---|---|---:|---:|---:|
+| 1. `generateMessage` (`sonnet`) | pass | `"SONNET_OK_42"` | 4,929 / 4,927 / 11 | — | 1,804 ms | 106.53 MiB |
+| 2. `generateMessages` streaming (`sonnet`) | pass | 7 chunks, `done: true`, `"Hello from QuickJS, a tiny JavaScript engine saying hi!"` | 4,930 / 4,928 / 28 | 928 ms | 1,854 ms | 106.52 MiB |
+| 3. `generateLoop` with custom tool (`sonnet`) | pass | `get_weather({ city: "Berlin" })` executed inside QuickJS over MCP control frames, `"It's 19°C and sunny in Berlin right now."` | 10,926 / 10,922 / 83 | 1,079 ms | 2,449 ms | 106.54 MiB |
+
+`ClaudeAgentProvider` handles tool calling through `control_request`/`control_response` MCP frames directly over `claude`'s stdio, so all three cases ran with zero `node:http`, `node:fs`, `node:os`, or `node:path` access in the guest.
+
+Wiring Option B into the remaining subprocess files (`sdcpp-server.ts`, `acestep-server.ts`, `wan2gp-server.ts`, and `acp-session.ts`) follows the same host-detection pattern, plus replacing `ACP_BRIDGE_SOURCE`'s `node -e` child proxy for standalone native builds without Node installed.
 
 ## 5. Recommendation
 
@@ -117,10 +133,10 @@ Wiring these primitives into `sdcpp-server.ts`, `acestep-server.ts`, `wan2gp-ser
 
 ## 6. What was not tested
 
-- **Live vendor APIs**: Per user direction, all cases ran against the local fake provider server only. Real TLS/HTTP2 endpoints, live rate limits, and real vendor SSE quirks were not exercised.
+- **Live HTTP vendor APIs**: Per user direction, HTTP cases C1–C7 ran against the local fake provider server only (real TLS/HTTP2 endpoints, live rate limits, and live HTTP vendor SSE quirks were not exercised). Live end-to-end calls were tested through `ClaudeAgentProvider` with `model: "sonnet"`.
 - **OpenAI Responses API path**: Tested OpenAI Chat Completions (`gpt-4o-mini`). GPT-5/GPT-6 models route through `generateMessageResponses`/`generateMessagesResponses`, which was not exercised.
 - **Non-chat modalities and multipart uploads**: Image, video, audio, TTS, ASR, embeddings, `toFile`, `Blob`/`File` multipart `FormData` serialization, `sharp` image transforms, and `node:zlib`/gzip request compression were not tested.
-- **Cloud/OAuth credential flows**: Only API key and host-injected auth headers were tested. Anthropic OAuth/file credential chains (`node:fs`/`node:path`), Gemini Vertex AI JWT signing (`crypto`), and AWS Bedrock/Azure auth were not tested.
+- **Cloud/OAuth credential flows**: Only API key and host-injected auth headers were tested for HTTP providers. Anthropic OAuth/file credential chains (`node:fs`/`node:path`), Gemini Vertex AI JWT signing (`crypto`), and AWS Bedrock/Azure auth were not tested.
 - **High-concurrency and large-stream backpressure**: Tested single sequential streams with small SSE chunks. Concurrent multi-stream backpressure, multi-megabyte responses, and `native/graph-runner` admission ledger limits were not tested.
 - **Precompiled QuickJS bytecode (`guest.bin`)**: Measured source parse and evaluation load time. `JS_WriteObject`/`JS_ReadObject` bytecode load time in `native/graph-runner` was not measured.
-- **Other providers in `packages/runtime/src/providers`**: Only `OpenAIProvider`, `GroqProvider`, `AnthropicProvider`, and `GeminiProvider` were tested (not Ollama, Replicate, Fal, ElevenLabs, or HuggingFace).
+- **Other providers in `packages/runtime/src/providers`**: Only `OpenAIProvider`, `GroqProvider`, `AnthropicProvider`, `GeminiProvider`, and `ClaudeAgentProvider` were tested (not Ollama, Replicate, Fal, ElevenLabs, HuggingFace, Antigravity, Copilot, or local media daemons wired end to end).

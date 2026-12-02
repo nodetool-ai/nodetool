@@ -16,7 +16,11 @@
 #include <string>
 #include <string_view>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
+#if defined(__APPLE__)
+#include <Availability.h>
+#endif
 #include <thread>
 #include <unistd.h>
 #include <unordered_map>
@@ -550,6 +554,14 @@ struct ProcessHost::Impl {
     return config.allowedExecutables.contains(basenameOf(cmd));
   }
 
+  bool isAllowedAndExecutableOnDisk(const std::string& path) const {
+    if (!isAllowedExecutable(path)) return false;
+    struct stat st{};
+    if (::stat(path.c_str(), &st) != 0) return false;
+    if (!S_ISREG(st.st_mode)) return false;
+    return ::access(path.c_str(), X_OK) == 0;
+  }
+
   JSValue spawnFromJs(JSContext* ctx, int argc, JSValueConst* argv) {
     if (argc < 1) return JS_ThrowTypeError(ctx, "spawn requires a command string");
     std::string cmd = jsToString(ctx, argv[0]);
@@ -569,12 +581,29 @@ struct ProcessHost::Impl {
       }
     }
 
-    std::vector<std::string> envStrings;
-    bool hasCustomEnv = false;
+    // Start from the host environment (minus nested-session/Node leak vars)
+    // and overlay guest-provided env keys so allowlisted CLIs keep HOME/PATH
+    // without ever exposing host process.env to guest JavaScript.
+    std::unordered_map<std::string, std::string> envMap;
+    if (environ) {
+      for (char** p = environ; *p; ++p) {
+        std::string_view entry(*p);
+        size_t eq = entry.find('=');
+        if (eq == std::string_view::npos) continue;
+        std::string key(entry.substr(0, eq));
+        if (key == "NODE_OPTIONS" || key == "CLAUDECODE") continue;
+        envMap.emplace(std::move(key), std::string(entry.substr(eq + 1)));
+      }
+    }
+
+    std::string cwd;
     if (argc >= 3 && JS_IsObject(argv[2])) {
+      ScopedValue cwdVal(ctx, JS_GetPropertyStr(ctx, argv[2], "cwd"));
+      if (JS_IsString(cwdVal.get())) {
+        cwd = jsToString(ctx, cwdVal.get());
+      }
       ScopedValue envVal(ctx, JS_GetPropertyStr(ctx, argv[2], "env"));
       if (JS_IsObject(envVal.get())) {
-        hasCustomEnv = true;
         JSPropertyEnum* props = nullptr;
         uint32_t count = 0;
         if (JS_GetOwnPropertyNames(ctx, &props, &count, envVal.get(),
@@ -582,14 +611,23 @@ struct ProcessHost::Impl {
           for (uint32_t i = 0; i < count; ++i) {
             ScopedValue k(ctx, JS_AtomToString(ctx, props[i].atom));
             ScopedValue v(ctx, JS_GetProperty(ctx, envVal.get(), props[i].atom));
-            if (!JS_IsUndefined(v.get())) {
-              envStrings.push_back(jsToString(ctx, k.get()) + "=" + jsToString(ctx, v.get()));
+            std::string key = jsToString(ctx, k.get());
+            if (JS_IsNull(v.get()) || JS_IsUndefined(v.get())) {
+              envMap.erase(key);
+            } else {
+              envMap[key] = jsToString(ctx, v.get());
             }
             JS_FreeAtom(ctx, props[i].atom);
           }
           js_free(ctx, props);
         }
       }
+    }
+
+    std::vector<std::string> envStrings;
+    envStrings.reserve(envMap.size());
+    for (const auto& [k, v] : envMap) {
+      envStrings.push_back(k + "=" + v);
     }
 
     int inPipe[2] = {-1, -1};
@@ -612,6 +650,22 @@ struct ProcessHost::Impl {
 
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
+#if defined(__APPLE__) && defined(__MAC_26_0) && __MAC_OS_X_VERSION_MIN_REQUIRED >= __MAC_26_0
+    if (!cwd.empty()) {
+      posix_spawn_file_actions_addchdir(&actions, cwd.c_str());
+    }
+#elif defined(__APPLE__)
+    if (!cwd.empty()) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+      posix_spawn_file_actions_addchdir_np(&actions, cwd.c_str());
+#pragma clang diagnostic pop
+    }
+#elif defined(__linux__)
+    if (!cwd.empty()) {
+      posix_spawn_file_actions_addchdir_np(&actions, cwd.c_str());
+    }
+#endif
     posix_spawn_file_actions_adddup2(&actions, childIn.get(), STDIN_FILENO);
     posix_spawn_file_actions_adddup2(&actions, childOut.get(), STDOUT_FILENO);
     posix_spawn_file_actions_adddup2(&actions, childErr.get(), STDERR_FILENO);
@@ -628,16 +682,12 @@ struct ProcessHost::Impl {
     cArgs.push_back(nullptr);
 
     std::vector<char*> cEnv;
-    char** envp = environ;
-    if (hasCustomEnv) {
-      cEnv.reserve(envStrings.size() + 1);
-      for (auto& s : envStrings) cEnv.push_back(s.data());
-      cEnv.push_back(nullptr);
-      envp = cEnv.data();
-    }
+    cEnv.reserve(envStrings.size() + 1);
+    for (auto& s : envStrings) cEnv.push_back(s.data());
+    cEnv.push_back(nullptr);
 
     pid_t pid = -1;
-    int spRc = ::posix_spawnp(&pid, cmd.c_str(), &actions, nullptr, cArgs.data(), envp);
+    int spRc = ::posix_spawnp(&pid, cmd.c_str(), &actions, nullptr, cArgs.data(), cEnv.data());
     posix_spawn_file_actions_destroy(&actions);
 
     if (spRc != 0) {
@@ -758,6 +808,13 @@ struct ProcessHost::Impl {
     auto* box = static_cast<HostBox*>(JS_GetOpaque(data[0], g_procHostBoxClassId));
     if (!box || !box->impl) return JS_ThrowInternalError(ctx, "ProcessHost unavailable");
     return box->impl->spawnFromJs(ctx, argc, argv);
+  }
+
+  static JSValue jsIsAllowedExecutable(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv,
+                                       int, JSValueConst* data) {
+    auto* box = static_cast<HostBox*>(JS_GetOpaque(data[0], g_procHostBoxClassId));
+    if (!box || !box->impl || argc < 1) return JS_FALSE;
+    return JS_NewBool(ctx, box->impl->isAllowedAndExecutableOnDisk(jsToString(ctx, argv[0])));
   }
 
   static JSValue procGetPid(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
@@ -890,6 +947,8 @@ void ProcessHost::install(JSContext* ctx) {
   ScopedValue hp(ctx, JS_NewObject(ctx));
   JS_SetPropertyStr(ctx, hp.get(), "spawn",
                     JS_NewCFunctionData(ctx, &Impl::jsSpawn, 3, 0, 1, &boxVal));
+  JS_SetPropertyStr(ctx, hp.get(), "isAllowedExecutable",
+                    JS_NewCFunctionData(ctx, &Impl::jsIsAllowedExecutable, 1, 0, 1, &boxVal));
   JS_SetPropertyStr(ctx, hp.get(), "readLines",
                     JS_NewCFunction(ctx, jsReadLines, "readLines", 1));
   JS_SetPropertyStr(ctx, hp.get(), "freeLoopbackPort",

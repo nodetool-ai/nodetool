@@ -16,6 +16,7 @@ cd ..
 node bundle.mjs
 node run-tests.mjs
 node run-subprocess-tests.mjs
+node run-claude-agent-live.mjs   # requires local `claude` CLI login
 ```
 
 Pass one or more vendor names (`openai`, `groq`, `anthropic`, `gemini`) to run a subset:
