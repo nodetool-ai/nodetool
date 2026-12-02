@@ -277,7 +277,7 @@ private slots:
 
     // Track thread affinity of callbacks and collectionChanged emissions.
     QSignalSpy collectionSpy(&client, &HostClient::collectionChanged);
-    QThread* callbackThread = nullptr;
+    auto callbackThread = std::make_shared<QThread*>(nullptr);
     QString createdId;
     QString createdUpdatedAt;
 
@@ -286,10 +286,10 @@ private slots:
         client.call(QStringLiteral("host.db.storyboards.create"),
                     QVariantMap{{QStringLiteral("name"), QStringLiteral("Act I")}});
     connect(createRes, &HostCallResult::finished, this,
-            [&callbackThread]() { callbackThread = QThread::currentThread(); });
+            [callbackThread]() { *callbackThread = QThread::currentThread(); });
     QVERIFY(waitForResult(createRes));
     QVERIFY2(createRes->ok(), qPrintable(createRes->error()));
-    QCOMPARE(callbackThread, QCoreApplication::instance()->thread());
+    QCOMPARE(*callbackThread, QCoreApplication::instance()->thread());
 
     const QVariantMap created = createRes->value().toMap();
     createdId = created.value(QStringLiteral("id")).toString();

@@ -49,7 +49,7 @@ import {
   type BlenderJob,
   type BlenderRunResult
 } from "@nodetool-ai/blender-nodes";
-import type { ProcessingContext } from "@nodetool-ai/runtime";
+import { createLocalWorkspace, type ProcessingContext } from "@nodetool-ai/runtime";
 
 import { createCapabilityRun, UNGATED } from "../src/capabilities/invoke.js";
 import { withGenerationSeam } from "./_helpers/generation-seam.js";
@@ -98,7 +98,7 @@ function harness(): BakeHarness {
   const context = withGenerationSeam({
     userId: USER,
     getSetting: async () => null,
-    workspace: { scratchDir: async () => scratch },
+    workspace: createLocalWorkspace(scratch),
     hasModelInterface: () => true,
     resolveAssetBytes: async (uri: string) => ({
       bytes: store.get(uri.replace("asset://", "").replace(/\.[a-z0-9]+$/i, ""))

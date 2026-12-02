@@ -427,7 +427,10 @@ jobs:
             -DCMAKE_EXE_LINKER_FLAGS="$SAN_FLAGS" -DCMAKE_SHARED_LINKER_FLAGS="$SAN_FLAGS" \
             -DCMAKE_PREFIX_PATH="$QT_PREFIX"
           cmake --build native/host/build --parallel 2 --target host-tests
-          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+          host_tsan_supp="$RUNNER_TEMP/host-tsan.supp"
+          cat native/graph-runner/tools/tsan.supp native/host/tests/tsan.supp > "$host_tsan_supp"
+          TSAN_OPTIONS="halt_on_error=1:second_deadlock_stack=1:suppressions=$host_tsan_supp" \
+            QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
             ctest --test-dir native/host/build --output-on-failure --timeout 300
 
       # clang-tidy and clazy on native/host's changed translation units.

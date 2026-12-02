@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { createJsScriptAppRunner } from "@nodetool-ai/agents";
 import { parseApplicationBundle, type ApplicationDocument } from "@nodetool-ai/app-runtime";
 import { Application, Asset, ModelObserver, Storyboard, TimelineSequence, Workflow, initTestDb, entityFromAsset, publishApplication, releasedApplicationRelease } from "@nodetool-ai/models";
-import { ProcessingContext } from "@nodetool-ai/runtime";
+import { ProcessingContext, createLocalWorkspace } from "@nodetool-ai/runtime";
 import { pngFrames } from "@nodetool-ai/runtime/media";
 import { inspectMedia } from "@nodetool-ai/runtime/media/testing";
 import type { TimelineClip } from "@nodetool-ai/timeline";
@@ -189,7 +189,13 @@ it("installs, plans, deterministically finishes, renders and reopens the exact e
   node.timeline = {type: "timeline", id: timeline!.id, data: null};
   node.preview_scale = 1;
   node.include_audio = false;
+  const scratchWorkspace = createLocalWorkspace(temporary);
   const rendered = await node.process({
+    host: {
+      db: { timelineSequences: { get: async () => layered } },
+      secrets: { setting: async (key: string) => process.env[key] ?? null },
+      io: { files: () => scratchWorkspace }
+    },
     getTimelineSequence: async () => layered,
     localPath: async (id: string) => id === PRODUCT ? fixture("product.jpg") : id === LOGO ? fixture("logo.svg") : null,
     resolveAssetBytes: async (id: string) => ({bytes: new Uint8Array(await readFile(id === PRODUCT ? fixture("product.jpg") : fixture("logo.svg")))}),
@@ -335,7 +341,13 @@ it.runIf(process.env.RECIPE_LIVE_FINISH === "1")("finishes and renders a Price D
   node.timeline = {type: "timeline", id: timeline.id, data: null};
   node.preview_scale = 1;
   node.include_audio = false;
+  const scratchWorkspace = createLocalWorkspace(temporary);
   const rendered = await node.process({
+    host: {
+      db: { timelineSequences: { get: async () => layered } },
+      secrets: { setting: async (key: string) => process.env[key] ?? null },
+      io: { files: () => scratchWorkspace }
+    },
     getTimelineSequence: async () => layered,
     localPath: async (uri: string) => fixture(uri.replace(/^asset:\/\//, "") === PRODUCT ? "product.jpg" : "logo.svg"),
     resolveAssetBytes: async (uri: string) => ({bytes: await bytes(uri)}),

@@ -845,7 +845,7 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
             }
             if (
               parsed.baseUpdatedAt !== undefined &&
-              existing.updated_at !== parsed.baseUpdatedAt
+              (existing.updated_at ?? "") !== parsed.baseUpdatedAt
             ) {
               throw new HostError(
                 "conflict",
@@ -1302,7 +1302,7 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
             }
             if (
               parsed.baseUpdatedAt !== undefined &&
-              existing.updatedAt !== parsed.baseUpdatedAt
+              (existing.updatedAt ?? "") !== parsed.baseUpdatedAt
             ) {
               throw new HostError(
                 "conflict",
@@ -1483,7 +1483,7 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
             }
             if (
               parsed.baseUpdatedAt !== undefined &&
-              existing.updatedAt !== parsed.baseUpdatedAt
+              (existing.updatedAt ?? "") !== parsed.baseUpdatedAt
             ) {
               throw new HostError(
                 "conflict",
@@ -1877,7 +1877,7 @@ export function createContextHost(adapter: ContextHostAdapter): Host {
             }
             if (
               parsed.baseUpdatedAt !== undefined &&
-              existing.updatedAt !== parsed.baseUpdatedAt
+              (existing.updatedAt ?? "") !== parsed.baseUpdatedAt
             ) {
               throw new HostError(
                 "conflict",

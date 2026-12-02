@@ -27,9 +27,11 @@ const sequence = {
   clips: [],
   transcript: [{ text: "Successful native timeline fixture" }]
 };
+const getTimelineSequence = async (id) =>
+  id === "0123456789abcdef0123456789abcdef" ? sequence : null;
 const result = await node.process({
-  getTimelineSequence: async (id) =>
-    id === "0123456789abcdef0123456789abcdef" ? sequence : null
+  host: { db: { timelineSequences: { get: getTimelineSequence } } },
+  getTimelineSequence
 });
 if (result.text !== "Successful native timeline fixture") {
   throw new Error(JSON.stringify(result));
