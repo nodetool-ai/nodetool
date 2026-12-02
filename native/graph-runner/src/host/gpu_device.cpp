@@ -240,12 +240,10 @@ public:
   }
 
   void attachBatchGate(std::shared_ptr<BatchGate> gate) override {
-    {
-      std::lock_guard lock(mutex_);
-      flushBatch(false);
-    }
+    std::lock_guard lock(mutex_);
+    flushBatch(false);
     discardUncaptured();
-    std::lock_guard lock(gateMutex_);
+    std::lock_guard gateLock(gateMutex_);
     batchGate_ = std::move(gate);
   }
 
@@ -278,6 +276,7 @@ public:
                   const std::string& run) override {
     const std::lock_guard gated(gatedMutex_);
     std::unique_lock lock(mutex_);
+    throwDeferredBatchError();
     if (pending_.encoder) flushBatch();
     std::vector<uint8_t> pixels(straight, straight + size_t(width) * height * 4);
     premultiply(pixels.data(), size_t(width) * height);
@@ -315,12 +314,14 @@ public:
                const std::string& run) override {
     const std::lock_guard gated(gatedMutex_);
     std::unique_lock lock(mutex_);
+    throwDeferredBatchError();
     if (!(width > 0 && width <= 65535 && height > 0 && height <= 65535)) {
       throw std::runtime_error("invalid GPU output dimensions");
     }
     const uint32_t w = uint32_t(std::max(1.0, std::floor(width)));
     const uint32_t h = uint32_t(std::max(1.0, std::floor(height)));
-    Tex output = createTexture(w, h, WGPUTextureFormat_RGBA8Unorm, kOutputUsage, key + "-output");
+    Tex output = createTexture(w, h, WGPUTextureFormat_RGBA8Unorm, kOutputUsage, key + "-output",
+                               catalog.module(key).kind == "fragment");
     try {
       encodeAndSubmit(catalog, key, params, inputIds, output, width, height, lock);
     } catch (...) {
@@ -398,6 +399,7 @@ public:
                const std::map<std::string, uint64_t>& inputIds, uint64_t target) override {
     const std::lock_guard gated(gatedMutex_);
     std::unique_lock lock(mutex_);
+    throwDeferredBatchError();
     Stored& stored = find(target);
     if (!stored.share) {
       throw std::runtime_error("GPU texture " + std::to_string(target) + " was not created with createShareable");
@@ -471,6 +473,7 @@ public:
   // SharedTexture::publish().
   std::chrono::nanoseconds publishShared(ShareState& state) {
     std::lock_guard lock(mutex_);
+    throwDeferredBatchError();
     if (state.published_.load()) return std::chrono::nanoseconds(0);
     if (!state.written_) throw std::runtime_error("a shared GPU texture was published before any pass wrote it");
     if (pending_.encoder) flushBatch();
@@ -528,6 +531,7 @@ public:
   std::vector<uint8_t> read(uint64_t id, uint32_t& width, uint32_t& height) override {
     const std::lock_guard gated(gatedMutex_);
     std::unique_lock lock(mutex_);
+    throwDeferredBatchError();
     const Stored& stored = find(id);
     if (stored.share) {
       if (stored.share->published()) {
@@ -664,6 +668,11 @@ public:
       wgpuCommandEncoderRelease(encoder);
     }
 
+    if (mergedBatch) {
+      for (const auto& write : pending_.uniformWrites) {
+        wgpuQueueWriteBuffer(queue_, write.buffer, 0, write.data.data(), write.data.size());
+      }
+    }
     wgpuQueueSubmit(queue_, 1, &commands);
     wgpuCommandBufferRelease(commands);
     if (mergedBatch) {
@@ -951,8 +960,18 @@ private:
     }
   };
 
+  void throwDeferredBatchError() {
+    if (!deferredBatchError_.empty()) {
+      auto error = std::exchange(deferredBatchError_, {});
+      throw std::runtime_error(error);
+    }
+  }
+
   // Submits and clears any open ungated command batch. Caller must hold mutex_.
   void flushBatch(bool throwOnError = true) {
+    if (throwOnError) {
+      throwDeferredBatchError();
+    }
     if (!pending_.encoder) return;
     WGPUCommandBufferDescriptor cbd = WGPU_COMMAND_BUFFER_DESCRIPTOR_INIT;
     WGPUCommandBuffer commands = wgpuCommandEncoderFinish(pending_.encoder, &cbd);
@@ -961,8 +980,17 @@ private:
       wgpuCommandBufferRelease(commands);
       pending_.release();
       pendingPasses_ = 0;
-      if (throwOnError) throw std::runtime_error("WebGPU validation: " + encodeErr);
+      const std::string error = "WebGPU validation: " + encodeErr;
+      if (throwOnError) {
+        throw std::runtime_error(error);
+      }
+      if (deferredBatchError_.empty()) {
+        deferredBatchError_ = error;
+      }
       return;
+    }
+    for (const auto& write : pending_.uniformWrites) {
+      wgpuQueueWriteBuffer(queue_, write.buffer, 0, write.data.data(), write.data.size());
     }
     wgpuQueueSubmit(queue_, 1, &commands);
     wgpuCommandBufferRelease(commands);
@@ -976,9 +1004,16 @@ private:
     }
     pending_.release();
     pendingPasses_ = 0;
-    if (throwOnError) {
-      if (!lost.empty()) throw std::runtime_error("the GPU device was lost: " + lost);
-      if (!submitErr.empty()) throw std::runtime_error("WebGPU validation: " + submitErr);
+    const std::string error = !lost.empty()        ? "the GPU device was lost: " + lost
+                              : !submitErr.empty() ? "WebGPU validation: " + submitErr
+                                                   : std::string{};
+    if (!error.empty()) {
+      if (throwOnError) {
+        throw std::runtime_error(error);
+      }
+      if (deferredBatchError_.empty()) {
+        deferredBatchError_ = error;
+      }
     }
   }
 
@@ -1000,6 +1035,10 @@ private:
                               double height, std::unique_lock<std::recursive_mutex>& lock,
                               bool forceImmediate = false) {
     const Module& module = catalog.module(key);
+    if (module.kind == "compute" &&
+        (module.workgroupSize[0] == 0 || module.workgroupSize[1] == 0 || module.workgroupSize[2] == 0)) {
+      throw std::runtime_error(module.key + ": invalid compute workgroup size");
+    }
     std::map<std::string, Tex> inputs;
     for (const auto& [name, id] : inputIds) {
       const Stored& stored = find(id);
@@ -1024,18 +1063,31 @@ private:
 
     const auto gate = currentGate();
     if (!gate && !forceImmediate) {
+      // A recipe or alpha conversion can encode several passes before a later
+      // validation fails. Keep earlier successful work outside that transaction.
+      bool multiplePasses = module.kind == "recipe";
+      for (const auto& [name, contract] : module.inputs) {
+        const auto bound = inputs.find(name);
+        if (bound != inputs.end() && bound->second.straight != contract.straight) {
+          multiplePasses = true;
+        }
+      }
+      if (multiplePasses && pending_.encoder) {
+        flushBatch();
+      }
       // Batched ungated path (O4): record consecutive shader passes into one
       // WGPUCommandEncoder and flush once on readback, sync point, or cap.
       if (!pending_.encoder) {
         discardUncaptured();
         WGPUCommandEncoderDescriptor ced = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
         pending_.encoder = wgpuDeviceCreateCommandEncoder(device_, &ced);
-        pending_.deferQueueWrites = false;
+        pending_.deferQueueWrites = true;
         pendingPasses_ = 0;
       }
       const size_t bufsBefore = pending_.buffers.size();
       const size_t bgsBefore = pending_.bindGroups.size();
       const size_t scratchBefore = pending_.scratch.size();
+      const size_t writesBefore = pending_.uniformWrites.size();
       std::string error;
       try {
         if (module.kind == "recipe") {
@@ -1074,6 +1126,7 @@ private:
             }
           }
           pending_.buffers.resize(bufsBefore);
+          pending_.uniformWrites.resize(writesBefore);
           for (size_t i = scratchBefore; i < pending_.scratch.size(); ++i) {
             destroy(pending_.scratch[i]);
           }
@@ -1615,13 +1668,44 @@ private:
         throw std::runtime_error(module.key + ": missing required input \"" + name + "\"");
       }
     }
+    if (module.kind != "fragment" && !dispatch.compute) {
+      throw std::runtime_error(module.key + ": compute module without a dispatch size");
+    }
+    if (dispatch.compute) {
+      WGPULimits limits = WGPU_LIMITS_INIT;
+      if (wgpuDeviceGetLimits(device_, &limits) != WGPUStatus_Success ||
+          dispatch.x > limits.maxComputeWorkgroupsPerDimension ||
+          dispatch.y > limits.maxComputeWorkgroupsPerDimension ||
+          dispatch.z > limits.maxComputeWorkgroupsPerDimension) {
+        throw std::runtime_error(module.key + ": compute dispatch exceeds device limits");
+      }
+    }
+    for (const auto& binding : module.bindings) {
+      if (binding.kind == Binding::Kind::Uniform && !module.hasUniform) {
+        throw std::runtime_error(module.key + ": layout declares a uniform but the module has no params");
+      }
+      if (binding.kind == Binding::Kind::Texture && !inputs.count(binding.name) &&
+          !module.inputs.count(binding.name)) {
+        throw std::runtime_error(module.key + ": layout binds undeclared texture " + binding.name);
+      }
+      if (binding.kind == Binding::Kind::Sampler && !module.samplers.contains(binding.name)) {
+        throw std::runtime_error(module.key + ": no sampler descriptor for " + binding.name);
+      }
+      if (binding.kind == Binding::Kind::ExternalTexture) {
+        throw std::runtime_error(module.key + ": texture_external bindings are browser-only");
+      }
+    }
+    // Packing can throw for a missing vector. Do it before recording alpha passes.
+    if (module.hasUniform) {
+      (void)packUniform(module, params);
+    }
     for (const auto& [name, contract] : module.inputs) {
       auto bound = inputs.find(name);
       if (bound == inputs.end() || bound->second.straight == contract.straight) continue;
       const Module& convert =
           catalog.module(contract.straight ? catalog.toStraight : catalog.toPremultiplied);
       Tex scratch = createTexture(bound->second.width, bound->second.height, WGPUTextureFormat_RGBA8Unorm,
-                                  kAlphaScratchUsage, "alpha-convert-" + module.key + "-" + name);
+                                  kAlphaScratchUsage, "alpha-convert-" + module.key + "-" + name, false);
       scratch.straight = contract.straight;
       enc.scratch.push_back(scratch);
       Dispatch d{true, (bound->second.width + convert.workgroupSize[0] - 1) / convert.workgroupSize[0],
@@ -1741,7 +1825,7 @@ private:
       const uint32_t h = spec.contains("height") ? spec["height"].get<uint32_t>() : source->second.height;
       Tex tex = createTexture(w, h, textureFormat(spec.at("format").get<std::string>()),
                               WGPUTextureUsage(spec.at("usage").get<uint64_t>()),
-                              spec.value("label", recipe.key + "-" + name));
+                              spec.value("label", recipe.key + "-" + name), false);
       enc.scratch.push_back(tex);
       intermediates[name] = tex;
     }
@@ -1782,6 +1866,9 @@ private:
         const Json d = pass.value("dispatch", Json::object());
         const bool explicitCompute = d.value("kind", "") == "compute";
         auto size = [&](const char* axis, uint32_t extent, uint32_t wg) {
+          if (wg == 0) {
+            throw std::runtime_error(opKey + ": invalid compute workgroup size");
+          }
           return explicitCompute && d.contains(axis) ? d[axis].get<uint32_t>() : (extent + wg - 1) / wg;
         };
         dispatch = {true, size("x", target.width, op.workgroupSize[0]), size("y", target.height, op.workgroupSize[1]),
@@ -1816,6 +1903,8 @@ private:
   std::string description_;
   std::string uncaptured_;
   std::string lost_;
+  // Guarded by mutex_, retained until the next throwing GPU call consumes it.
+  std::string deferredBatchError_;
   static constexpr size_t kMaxTexturePoolCount = 24;
   static constexpr uint64_t kMaxTexturePoolBytes = 64u << 20;
   static constexpr size_t kMaxStagingPoolCount = 4;

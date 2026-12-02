@@ -2,106 +2,148 @@
 // Replaces native/graph-runner/guest/env/structured-clone.mjs with zero JS parsing.
 #pragma once
 
+#include "host/sandbox_text_encoding.h"
 #include <quickjs.h>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace gr::host::structured_clone_native {
 
+// Thread affinity: owning QuickJS context thread only.
 struct CloneState {
-  JSContext* ctx = nullptr;
-  std::unordered_map<void*, JSValue> seen;
-
+  JSContext* ctx;
+  std::unordered_map<void*, QuickJsValueOwner> seen;
+  size_t depth = 0;
   explicit CloneState(JSContext* c) : ctx(c) {}
-  ~CloneState() {
-    for (auto& [_, val] : seen) JS_FreeValue(ctx, val);
-  }
-  CloneState(const CloneState&) = delete;
-  CloneState& operator=(const CloneState&) = delete;
-
   void record(JSValueConst src, JSValueConst dst) {
-    seen.emplace(JS_VALUE_GET_PTR(src), JS_DupValue(ctx, dst));
+    QuickJsValueOwner owned(ctx, JS_DupValue(ctx, dst));
+    seen.emplace(JS_VALUE_GET_PTR(src), std::move(owned));
   }
 };
 
 inline JSValue throwDataCloneError(JSContext* ctx, const std::string& msg) {
-  JSValue global = JS_GetGlobalObject(ctx);
-  JSValue domEx = JS_GetPropertyStr(ctx, global, "DOMException");
-  JS_FreeValue(ctx, global);
-  if (JS_IsFunction(ctx, domEx)) {
-    JSValue args[2] = {
-        JS_NewStringLen(ctx, msg.data(), msg.size()),
-        JS_NewString(ctx, "DataCloneError"),
-    };
-    JSValue err = JS_CallConstructor(ctx, domEx, 2, args);
-    JS_FreeValue(ctx, args[0]);
-    JS_FreeValue(ctx, args[1]);
-    JS_FreeValue(ctx, domEx);
-    if (!JS_IsException(err)) return JS_Throw(ctx, err);
+  QuickJsValueOwner global(ctx, JS_GetGlobalObject(ctx));
+  QuickJsValueOwner ctor(ctx, JS_GetPropertyStr(ctx, global.get(), "DOMException"));
+  if (JS_IsException(ctor.get())) {
     return JS_EXCEPTION;
   }
-  JS_FreeValue(ctx, domEx);
-  JSValue err = JS_NewError(ctx);
-  JS_DefinePropertyValueStr(ctx, err, "name", JS_NewString(ctx, "DataCloneError"),
-                            JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE);
-  JS_DefinePropertyValueStr(ctx, err, "message", JS_NewStringLen(ctx, msg.data(), msg.size()),
-                            JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE);
-  return JS_Throw(ctx, err);
+  QuickJsValueOwner message(ctx, JS_NewStringLen(ctx, msg.data(), msg.size()));
+  if (JS_IsException(message.get())) {
+    return JS_EXCEPTION;
+  }
+  QuickJsValueOwner name(ctx, JS_NewString(ctx, "DataCloneError"));
+  if (JS_IsException(name.get())) {
+    return JS_EXCEPTION;
+  }
+  if (JS_IsFunction(ctx, ctor.get())) {
+    JSValue args[2] = {message.get(), name.get()};
+    QuickJsValueOwner error(ctx, JS_CallConstructor(ctx, ctor.get(), 2, args));
+    if (JS_IsException(error.get())) {
+      return JS_EXCEPTION;
+    }
+    return JS_Throw(ctx, error.release());
+  }
+  QuickJsValueOwner error(ctx, JS_NewError(ctx));
+  if (JS_IsException(error.get())) {
+    return JS_EXCEPTION;
+  }
+  if (JS_DefinePropertyValueStr(ctx, error.get(), "name", name.release(),
+                                kQuickJsWritableConfigurable) < 0) {
+    return JS_EXCEPTION;
+  }
+  if (JS_DefinePropertyValueStr(ctx, error.get(), "message", message.release(),
+                                kQuickJsWritableConfigurable) < 0) {
+    return JS_EXCEPTION;
+  }
+  return JS_Throw(ctx, error.release());
 }
 
 inline std::string objectTag(JSContext* ctx, JSValueConst val) {
-  JSValue global = JS_GetGlobalObject(ctx);
-  JSValue objCtor = JS_GetPropertyStr(ctx, global, "Object");
-  JSValue objProto = JS_GetPropertyStr(ctx, objCtor, "prototype");
-  JSValue toStr = JS_GetPropertyStr(ctx, objProto, "toString");
-  JSValue res = JS_Call(ctx, toStr, val, 0, nullptr);
-  JS_FreeValue(ctx, toStr);
-  JS_FreeValue(ctx, objProto);
-  JS_FreeValue(ctx, objCtor);
-  JS_FreeValue(ctx, global);
-  if (JS_IsException(res)) {
-    JS_FreeValue(ctx, JS_GetException(ctx));
+  QuickJsValueOwner result(ctx, JS_ToObjectString(ctx, val));
+  if (JS_IsException(result.get())) {
     return {};
   }
-  size_t len = 0;
-  const char* s = JS_ToCStringLen(ctx, &len, res);
-  std::string tag;
-  if (s && len > 9 && std::strncmp(s, "[object ", 8) == 0 && s[len - 1] == ']') {
-    tag.assign(s + 8, len - 9);
+  const auto freeString = [ctx](const char* value) { JS_FreeCString(ctx, value); };
+  size_t length = 0;
+  std::unique_ptr<const char, decltype(freeString)> text(JS_ToCStringLen(ctx, &length, result.get()),
+                                                         freeString);
+  if (!text) {
+    return {};
   }
-  if (s) JS_FreeCString(ctx, s);
-  JS_FreeValue(ctx, res);
-  return tag;
+  if (length > 9 && std::strncmp(text.get(), "[object ", 8) == 0 && text.get()[length - 1] == ']') {
+    return std::string(text.get() + 8, length - 9);
+  }
+  return {};
 }
 
-inline bool isInstanceOfGlobal(JSContext* ctx, JSValueConst val, const char* ctorName) {
-  JSValue global = JS_GetGlobalObject(ctx);
-  JSValue ctor = JS_GetPropertyStr(ctx, global, ctorName);
-  JS_FreeValue(ctx, global);
-  if (!JS_IsFunction(ctx, ctor)) {
-    JS_FreeValue(ctx, ctor);
-    return false;
+inline int isInstanceOfGlobal(JSContext* ctx, JSValueConst val, const char* ctorName) {
+  QuickJsValueOwner global(ctx, JS_GetGlobalObject(ctx));
+  QuickJsValueOwner ctor(ctx, JS_GetPropertyStr(ctx, global.get(), ctorName));
+  if (JS_IsException(ctor.get())) {
+    return -1;
   }
-  const int r = JS_IsInstanceOf(ctx, val, ctor);
-  JS_FreeValue(ctx, ctor);
-  if (r < 0) {
-    JS_FreeValue(ctx, JS_GetException(ctx));
-    return false;
+  if (!JS_IsFunction(ctx, ctor.get())) {
+    return 0;
   }
-  return r > 0;
+  return JS_IsInstanceOf(ctx, val, ctor.get());
 }
 
-inline bool isTypedArrayTag(std::string_view tag) {
-  return tag == "Int8Array" || tag == "Uint8Array" || tag == "Uint8ClampedArray" ||
-         tag == "Int16Array" || tag == "Uint16Array" || tag == "Int32Array" ||
-         tag == "Uint32Array" || tag == "Float16Array" || tag == "Float32Array" ||
-         tag == "Float64Array" || tag == "BigInt64Array" || tag == "BigUint64Array";
+inline JSValue globalConstructor(JSContext* ctx, const char* name) {
+  QuickJsValueOwner global(ctx, JS_GetGlobalObject(ctx));
+  return JS_GetPropertyStr(ctx, global.get(), name);
 }
+
+inline JSValue construct(JSContext* ctx, const char* name, int argc, JSValueConst* argv) {
+  QuickJsValueOwner ctor(ctx, globalConstructor(ctx, name));
+  if (JS_IsException(ctor.get())) {
+    return JS_EXCEPTION;
+  }
+  return JS_CallConstructor(ctx, ctor.get(), argc, argv);
+}
+
+inline JSValue prototypeMethod(JSContext* ctx, const char* name, const char* method) {
+  QuickJsValueOwner ctor(ctx, globalConstructor(ctx, name));
+  if (JS_IsException(ctor.get())) {
+    return JS_EXCEPTION;
+  }
+  QuickJsValueOwner proto(ctx, JS_GetPropertyStr(ctx, ctor.get(), "prototype"));
+  if (JS_IsException(proto.get())) {
+    return JS_EXCEPTION;
+  }
+  return JS_GetPropertyStr(ctx, proto.get(), method);
+}
+
+// Thread affinity: owning context thread only. Owns the enumeration and its atoms.
+struct CloneProperties {
+  explicit CloneProperties(JSContext* context) : ctx(context) {}
+  CloneProperties(const CloneProperties&) = delete;
+  CloneProperties& operator=(const CloneProperties&) = delete;
+  CloneProperties(CloneProperties&&) = delete;
+  CloneProperties& operator=(CloneProperties&&) = delete;
+  JSContext* ctx;
+  JSPropertyEnum* props = nullptr;
+  uint32_t count = 0;
+  ~CloneProperties() { JS_FreePropertyEnum(ctx, props, count); }
+};
+
+// Thread affinity: owning context thread only.
+struct CloneAtom {
+  CloneAtom(JSContext* context, JSAtom key) : ctx(context), atom(key) {}
+  CloneAtom(const CloneAtom&) = delete;
+  CloneAtom& operator=(const CloneAtom&) = delete;
+  CloneAtom(CloneAtom&&) = delete;
+  CloneAtom& operator=(CloneAtom&&) = delete;
+  JSContext* ctx;
+  JSAtom atom;
+  ~CloneAtom() { JS_FreeAtom(ctx, atom); }
+};
 
 inline bool isUncloneableTag(std::string_view tag) {
   return tag == "Promise" || tag == "WeakMap" || tag == "WeakSet" || tag == "WeakRef" ||
@@ -110,469 +152,398 @@ inline bool isUncloneableTag(std::string_view tag) {
 }
 
 inline JSValue cloneValue(JSContext* ctx, JSValueConst val, CloneState& state) {
+  if (JS_IsException(val) || JS_HasException(ctx)) {
+    return JS_EXCEPTION;
+  }
   if (JS_IsSymbol(val) || JS_IsFunction(ctx, val)) {
     return throwDataCloneError(ctx, "Value could not be cloned.");
   }
   if (!JS_IsObject(val)) {
     return JS_DupValue(ctx, val);
   }
-
-  void* ptr = JS_VALUE_GET_PTR(val);
-  if (auto it = state.seen.find(ptr); it != state.seen.end()) {
-    return JS_DupValue(ctx, it->second);
+  if (auto it = state.seen.find(JS_VALUE_GET_PTR(val)); it != state.seen.end()) {
+    return JS_DupValue(ctx, it->second.get());
   }
-
-  const std::string tag = objectTag(ctx, val);
-  if (isUncloneableTag(tag) || isInstanceOfGlobal(ctx, val, "Promise") ||
-      isInstanceOfGlobal(ctx, val, "WeakMap") || isInstanceOfGlobal(ctx, val, "WeakSet") ||
-      isInstanceOfGlobal(ctx, val, "WeakRef") ||
-      isInstanceOfGlobal(ctx, val, "FinalizationRegistry") ||
-      isInstanceOfGlobal(ctx, val, "SharedArrayBuffer")) {
-    return throwDataCloneError(ctx, "#<" + (tag.empty() ? std::string("Object") : tag) +
-                                        "> could not be cloned.");
+  if (state.depth >= 256) {
+    return JS_ThrowRangeError(ctx, "structuredClone nesting depth limit exceeded");
   }
-
-  JSValue global = JS_GetGlobalObject(ctx);
-
-  // Boxed primitives: Boolean, Number, String, BigInt.
-  if (tag == "Boolean" || tag == "Number" || tag == "String" || tag == "BigInt") {
-    JSValue ctor = JS_GetPropertyStr(ctx, global, tag.c_str());
-    JSValue proto = JS_GetPropertyStr(ctx, ctor, "prototype");
-    JSValue valueOf = JS_GetPropertyStr(ctx, proto, "valueOf");
-    JSValue prim = JS_Call(ctx, valueOf, val, 0, nullptr);
-    JS_FreeValue(ctx, valueOf);
-    JS_FreeValue(ctx, proto);
-    JS_FreeValue(ctx, ctor);
-    if (JS_IsException(prim)) {
-      JS_FreeValue(ctx, global);
-      return JS_EXCEPTION;
-    }
-    JSValue objCtor = JS_GetPropertyStr(ctx, global, "Object");
-    JSValue boxed = JS_Call(ctx, objCtor, JS_UNDEFINED, 1, &prim);
-    JS_FreeValue(ctx, objCtor);
-    JS_FreeValue(ctx, prim);
-    JS_FreeValue(ctx, global);
-    if (JS_IsException(boxed)) return JS_EXCEPTION;
-    state.record(val, boxed);
-    return boxed;
-  }
-
-  if (tag == "Date") {
-    JSValue dateCtor = JS_GetPropertyStr(ctx, global, "Date");
-    JSValue dateProto = JS_GetPropertyStr(ctx, dateCtor, "prototype");
-    JSValue getTime = JS_GetPropertyStr(ctx, dateProto, "getTime");
-    JSValue ts = JS_Call(ctx, getTime, val, 0, nullptr);
-    JS_FreeValue(ctx, getTime);
-    JS_FreeValue(ctx, dateProto);
-    if (JS_IsException(ts)) {
-      JS_FreeValue(ctx, dateCtor);
-      JS_FreeValue(ctx, global);
-      return JS_EXCEPTION;
-    }
-    JSValue out = JS_CallConstructor(ctx, dateCtor, 1, &ts);
-    JS_FreeValue(ctx, ts);
-    JS_FreeValue(ctx, dateCtor);
-    JS_FreeValue(ctx, global);
-    if (JS_IsException(out)) return JS_EXCEPTION;
-    state.record(val, out);
-    return out;
-  }
-
-  if (tag == "RegExp") {
-    JSValue src = JS_GetPropertyStr(ctx, val, "source");
-    JSValue flags = JS_GetPropertyStr(ctx, val, "flags");
-    JSValue reCtor = JS_GetPropertyStr(ctx, global, "RegExp");
-    JSValue args[2] = {src, flags};
-    JSValue out = JS_CallConstructor(ctx, reCtor, 2, args);
-    JS_FreeValue(ctx, src);
-    JS_FreeValue(ctx, flags);
-    JS_FreeValue(ctx, reCtor);
-    JS_FreeValue(ctx, global);
-    if (JS_IsException(out)) return JS_EXCEPTION;
-    state.record(val, out);
-    return out;
-  }
-
-  if (tag == "ArrayBuffer") {
-    JS_FreeValue(ctx, global);
-    size_t size = 0;
-    uint8_t* data = JS_GetArrayBuffer(ctx, &size, val);
-    if (!data && size == 0) {
-      // Distinguish detached ArrayBuffer vs empty 0-byte ArrayBuffer.
-      JSValue det = JS_GetPropertyStr(ctx, val, "detached");
-      const bool isDetached = JS_ToBool(ctx, det) > 0;
-      JS_FreeValue(ctx, det);
-      if (isDetached) {
-        JS_FreeValue(ctx, JS_GetException(ctx));
-        return throwDataCloneError(ctx, "ArrayBuffer is detached.");
-      }
-      if (JS_HasException(ctx)) JS_FreeValue(ctx, JS_GetException(ctx));
-    }
-    JSValue out = JS_NewArrayBufferCopy(ctx, data, size);
-    if (JS_IsException(out)) return JS_EXCEPTION;
-    state.record(val, out);
-    return out;
-  }
-
-  // TypedArrays and DataView.
-  if (tag == "DataView" || isTypedArrayTag(tag)) {
-    JSValue buf = JS_GetPropertyStr(ctx, val, "buffer");
-    JSValue byteOffset = JS_GetPropertyStr(ctx, val, "byteOffset");
-    JSValue lenVal = JS_GetPropertyStr(ctx, val, tag == "DataView" ? "byteLength" : "length");
-    JSValue clonedBuf = cloneValue(ctx, buf, state);
-    JS_FreeValue(ctx, buf);
-    if (JS_IsException(clonedBuf)) {
-      JS_FreeValue(ctx, byteOffset);
-      JS_FreeValue(ctx, lenVal);
-      JS_FreeValue(ctx, global);
-      return JS_EXCEPTION;
-    }
-    JSValue ctor = JS_GetPropertyStr(ctx, global, tag.c_str());
-    JS_FreeValue(ctx, global);
-    JSValue args[3] = {clonedBuf, byteOffset, lenVal};
-    JSValue out = JS_CallConstructor(ctx, ctor, 3, args);
-    JS_FreeValue(ctx, ctor);
-    JS_FreeValue(ctx, clonedBuf);
-    JS_FreeValue(ctx, byteOffset);
-    JS_FreeValue(ctx, lenVal);
-    if (JS_IsException(out)) return JS_EXCEPTION;
-    state.record(val, out);
-    return out;
-  }
-
-  if (tag == "Map") {
-    JSValue mapCtor = JS_GetPropertyStr(ctx, global, "Map");
-    JSValue mapProto = JS_GetPropertyStr(ctx, mapCtor, "prototype");
-    JSValue entriesFn = JS_GetPropertyStr(ctx, mapProto, "entries");
-    JSValue setFn = JS_GetPropertyStr(ctx, mapProto, "set");
-    JSValue out = JS_CallConstructor(ctx, mapCtor, 0, nullptr);
-    JS_FreeValue(ctx, mapCtor);
-    JS_FreeValue(ctx, mapProto);
-    JS_FreeValue(ctx, global);
-    if (JS_IsException(out)) {
-      JS_FreeValue(ctx, entriesFn);
-      JS_FreeValue(ctx, setFn);
-      return JS_EXCEPTION;
-    }
-    state.record(val, out);
-
-    JSValue iter = JS_Call(ctx, entriesFn, val, 0, nullptr);
-    JS_FreeValue(ctx, entriesFn);
-    if (JS_IsException(iter)) {
-      JS_FreeValue(ctx, setFn);
-      JS_FreeValue(ctx, out);
-      return JS_EXCEPTION;
-    }
-    JSValue nextFn = JS_GetPropertyStr(ctx, iter, "next");
-    for (;;) {
-      JSValue step = JS_Call(ctx, nextFn, iter, 0, nullptr);
-      if (JS_IsException(step)) {
-        JS_FreeValue(ctx, nextFn);
-        JS_FreeValue(ctx, iter);
-        JS_FreeValue(ctx, setFn);
-        JS_FreeValue(ctx, out);
-        return JS_EXCEPTION;
-      }
-      JSValue doneVal = JS_GetPropertyStr(ctx, step, "done");
-      const bool done = JS_ToBool(ctx, doneVal) > 0;
-      JS_FreeValue(ctx, doneVal);
-      if (done) {
-        JS_FreeValue(ctx, step);
-        break;
-      }
-      JSValue pair = JS_GetPropertyStr(ctx, step, "value");
-      JS_FreeValue(ctx, step);
-      JSValue k = JS_GetPropertyUint32(ctx, pair, 0);
-      JSValue v = JS_GetPropertyUint32(ctx, pair, 1);
-      JS_FreeValue(ctx, pair);
-      JSValue ck = cloneValue(ctx, k, state);
-      JS_FreeValue(ctx, k);
-      if (JS_IsException(ck)) {
-        JS_FreeValue(ctx, v);
-        JS_FreeValue(ctx, nextFn);
-        JS_FreeValue(ctx, iter);
-        JS_FreeValue(ctx, setFn);
-        JS_FreeValue(ctx, out);
-        return JS_EXCEPTION;
-      }
-      JSValue cv = cloneValue(ctx, v, state);
-      JS_FreeValue(ctx, v);
-      if (JS_IsException(cv)) {
-        JS_FreeValue(ctx, ck);
-        JS_FreeValue(ctx, nextFn);
-        JS_FreeValue(ctx, iter);
-        JS_FreeValue(ctx, setFn);
-        JS_FreeValue(ctx, out);
-        return JS_EXCEPTION;
-      }
-      JSValue args[2] = {ck, cv};
-      JSValue setRes = JS_Call(ctx, setFn, out, 2, args);
-      JS_FreeValue(ctx, ck);
-      JS_FreeValue(ctx, cv);
-      if (JS_IsException(setRes)) {
-        JS_FreeValue(ctx, nextFn);
-        JS_FreeValue(ctx, iter);
-        JS_FreeValue(ctx, setFn);
-        JS_FreeValue(ctx, out);
-        return JS_EXCEPTION;
-      }
-      JS_FreeValue(ctx, setRes);
-    }
-    JS_FreeValue(ctx, nextFn);
-    JS_FreeValue(ctx, iter);
-    JS_FreeValue(ctx, setFn);
-    return out;
-  }
-
-  if (tag == "Set") {
-    JSValue setCtor = JS_GetPropertyStr(ctx, global, "Set");
-    JSValue setProto = JS_GetPropertyStr(ctx, setCtor, "prototype");
-    JSValue valuesFn = JS_GetPropertyStr(ctx, setProto, "values");
-    JSValue addFn = JS_GetPropertyStr(ctx, setProto, "add");
-    JSValue out = JS_CallConstructor(ctx, setCtor, 0, nullptr);
-    JS_FreeValue(ctx, setCtor);
-    JS_FreeValue(ctx, setProto);
-    JS_FreeValue(ctx, global);
-    if (JS_IsException(out)) {
-      JS_FreeValue(ctx, valuesFn);
-      JS_FreeValue(ctx, addFn);
-      return JS_EXCEPTION;
-    }
-    state.record(val, out);
-
-    JSValue iter = JS_Call(ctx, valuesFn, val, 0, nullptr);
-    JS_FreeValue(ctx, valuesFn);
-    if (JS_IsException(iter)) {
-      JS_FreeValue(ctx, addFn);
-      JS_FreeValue(ctx, out);
-      return JS_EXCEPTION;
-    }
-    JSValue nextFn = JS_GetPropertyStr(ctx, iter, "next");
-    for (;;) {
-      JSValue step = JS_Call(ctx, nextFn, iter, 0, nullptr);
-      if (JS_IsException(step)) {
-        JS_FreeValue(ctx, nextFn);
-        JS_FreeValue(ctx, iter);
-        JS_FreeValue(ctx, addFn);
-        JS_FreeValue(ctx, out);
-        return JS_EXCEPTION;
-      }
-      JSValue doneVal = JS_GetPropertyStr(ctx, step, "done");
-      const bool done = JS_ToBool(ctx, doneVal) > 0;
-      JS_FreeValue(ctx, doneVal);
-      if (done) {
-        JS_FreeValue(ctx, step);
-        break;
-      }
-      JSValue item = JS_GetPropertyStr(ctx, step, "value");
-      JS_FreeValue(ctx, step);
-      JSValue ci = cloneValue(ctx, item, state);
-      JS_FreeValue(ctx, item);
-      if (JS_IsException(ci)) {
-        JS_FreeValue(ctx, nextFn);
-        JS_FreeValue(ctx, iter);
-        JS_FreeValue(ctx, addFn);
-        JS_FreeValue(ctx, out);
-        return JS_EXCEPTION;
-      }
-      JSValue addRes = JS_Call(ctx, addFn, out, 1, &ci);
-      JS_FreeValue(ctx, ci);
-      if (JS_IsException(addRes)) {
-        JS_FreeValue(ctx, nextFn);
-        JS_FreeValue(ctx, iter);
-        JS_FreeValue(ctx, addFn);
-        JS_FreeValue(ctx, out);
-        return JS_EXCEPTION;
-      }
-      JS_FreeValue(ctx, addRes);
-    }
-    JS_FreeValue(ctx, nextFn);
-    JS_FreeValue(ctx, iter);
-    JS_FreeValue(ctx, addFn);
-    return out;
-  }
-
-  // Error objects
-  if (JS_IsError(val) || isInstanceOfGlobal(ctx, val, "Error")) {
-    JSValue nameVal = JS_GetPropertyStr(ctx, val, "name");
-    const char* nameCStr = JS_IsString(nameVal) ? JS_ToCString(ctx, nameVal) : nullptr;
-    std::string errName = "Error";
-    if (nameCStr) {
-      std::string_view sv(nameCStr);
-      if (sv == "Error" || sv == "EvalError" || sv == "RangeError" || sv == "ReferenceError" ||
-          sv == "SyntaxError" || sv == "TypeError" || sv == "URIError") {
-        errName = std::string(sv);
-      }
-      JS_FreeCString(ctx, nameCStr);
-    }
-    JS_FreeValue(ctx, nameVal);
-
-    JSValue errCtor = JS_GetPropertyStr(ctx, global, errName.c_str());
-    JSValue errProto = JS_GetPropertyStr(ctx, errCtor, "prototype");
-    JSValue out = JS_NewObjectProto(ctx, errProto);
-    JS_FreeValue(ctx, errProto);
-    JS_FreeValue(ctx, errCtor);
-    JS_FreeValue(ctx, global);
-    if (JS_IsException(out)) return JS_EXCEPTION;
-    state.record(val, out);
-
-    JSAtom msgAtom = JS_NewAtom(ctx, "message");
-    JSPropertyDescriptor desc{};
-    if (JS_GetOwnProperty(ctx, &desc, val, msgAtom) > 0) {
-      if (!(desc.flags & JS_PROP_GETSET)) {
-        const char* ms = JS_ToCString(ctx, desc.value);
-        if (ms) {
-          JS_DefinePropertyValue(ctx, out, msgAtom, JS_NewString(ctx, ms),
-                                 JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE);
-          JS_FreeCString(ctx, ms);
-        }
-      }
-      JS_FreeValue(ctx, desc.value);
-      JS_FreeValue(ctx, desc.getter);
-      JS_FreeValue(ctx, desc.setter);
-    }
-    JS_FreeAtom(ctx, msgAtom);
-
-    JSValue stackVal = JS_GetPropertyStr(ctx, val, "stack");
-    if (JS_IsString(stackVal)) {
-      JS_DefinePropertyValueStr(ctx, out, "stack", stackVal,
-                                JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE);
-    } else {
-      JS_FreeValue(ctx, stackVal);
-    }
-
-    JSAtom causeAtom = JS_NewAtom(ctx, "cause");
-    if (JS_GetOwnProperty(ctx, nullptr, val, causeAtom) > 0) {
-      JSValue causeVal = JS_GetProperty(ctx, val, causeAtom);
-      JSValue clonedCause = cloneValue(ctx, causeVal, state);
-      JS_FreeValue(ctx, causeVal);
-      if (JS_IsException(clonedCause)) {
-        JS_FreeAtom(ctx, causeAtom);
-        JS_FreeValue(ctx, out);
-        return JS_EXCEPTION;
-      }
-      JS_DefinePropertyValue(ctx, out, causeAtom, clonedCause,
-                             JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE);
-    }
-    JS_FreeAtom(ctx, causeAtom);
-    return out;
-  }
-
-  JS_FreeValue(ctx, global);
-
-  // Arrays (preserving holes + extra own enumerable properties) and plain objects.
-  const bool isArr = JS_IsArray(val);
-  JSValue out = JS_UNDEFINED;
-  if (isArr) {
-    out = JS_NewArray(ctx);
-    int64_t len = 0;
-    if (JS_GetLength(ctx, val, &len) == 0 && len > 0) {
-      JS_SetPropertyStr(ctx, out, "length", JS_NewInt64(ctx, len));
-    }
-  } else {
-    out = JS_NewObject(ctx);
-  }
-  if (JS_IsException(out)) return JS_EXCEPTION;
-  state.record(val, out);
-
-  JSPropertyEnum* props = nullptr;
-  uint32_t count = 0;
-  if (JS_GetOwnPropertyNames(ctx, &props, &count, val, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0) {
-    JS_FreeValue(ctx, out);
+  // Thread affinity: owning context thread only.
+  struct DepthGuard {
+    explicit DepthGuard(size_t& value) : depth(value) {}
+    DepthGuard(const DepthGuard&) = delete;
+    DepthGuard& operator=(const DepthGuard&) = delete;
+    DepthGuard(DepthGuard&&) = delete;
+    DepthGuard& operator=(DepthGuard&&) = delete;
+    size_t& depth;
+    ~DepthGuard() { --depth; }
+  } depthGuard{state.depth};
+  ++state.depth;
+  const auto tag = objectTag(ctx, val);
+  if (JS_HasException(ctx)) {
     return JS_EXCEPTION;
   }
-  for (uint32_t i = 0; i < count; ++i) {
-    JSValue propVal = JS_GetProperty(ctx, val, props[i].atom);
-    if (JS_IsException(propVal)) {
-      for (uint32_t j = 0; j < count; ++j) JS_FreeAtom(ctx, props[j].atom);
-      js_free(ctx, props);
-      JS_FreeValue(ctx, out);
+  bool uncloneable = isUncloneableTag(tag);
+  for (const char* name :
+       {"Promise", "WeakMap", "WeakSet", "WeakRef", "FinalizationRegistry", "SharedArrayBuffer"}) {
+    const int instance = isInstanceOfGlobal(ctx, val, name);
+    if (instance < 0) {
       return JS_EXCEPTION;
     }
-    JSValue cloned = cloneValue(ctx, propVal, state);
-    JS_FreeValue(ctx, propVal);
-    if (JS_IsException(cloned)) {
-      for (uint32_t j = 0; j < count; ++j) JS_FreeAtom(ctx, props[j].atom);
-      js_free(ctx, props);
-      JS_FreeValue(ctx, out);
+    uncloneable = uncloneable || instance > 0;
+  }
+  if (uncloneable) {
+    return throwDataCloneError(ctx, "Value could not be cloned.");
+  }
+  if (JS_IsArrayBuffer(val)) {
+    size_t size = 0;
+    const auto* data = JS_GetArrayBuffer(ctx, &size, val);
+    if (JS_HasException(ctx)) {
+      QuickJsValueOwner error(ctx, JS_GetException(ctx));
+      return throwDataCloneError(ctx, "ArrayBuffer is detached.");
+    }
+    QuickJsValueOwner out(ctx, JS_NewArrayBufferCopy(ctx, data, size));
+    if (JS_IsException(out.get())) {
       return JS_EXCEPTION;
     }
-    if (JS_DefinePropertyValue(ctx, out, props[i].atom, cloned, JS_PROP_C_W_E) < 0) {
-      for (uint32_t j = 0; j < count; ++j) JS_FreeAtom(ctx, props[j].atom);
-      js_free(ctx, props);
-      JS_FreeValue(ctx, out);
+    state.record(val, out.get());
+    return out.release();
+  }
+  const int typed = JS_GetTypedArrayType(val);
+  if (typed >= 0 || JS_IsDataView(val)) {
+    size_t offset = 0, bytes = 0, elementSize = 1;
+    QuickJsValueOwner buffer(ctx, typed >= 0 ? JS_GetTypedArrayBuffer(ctx, val, &offset, &bytes, &elementSize)
+                                             : JS_GetPropertyStr(ctx, val, "buffer"));
+    if (JS_IsException(buffer.get())) {
+      return JS_EXCEPTION;
+    }
+    QuickJsValueOwner byteOffset(ctx, typed >= 0 ? JS_NewInt64(ctx, static_cast<int64_t>(offset))
+                                                 : JS_GetPropertyStr(ctx, val, "byteOffset"));
+    if (JS_IsException(byteOffset.get())) {
+      return JS_EXCEPTION;
+    }
+    QuickJsValueOwner length(ctx, typed >= 0 ? JS_NewInt64(ctx, static_cast<int64_t>(bytes / elementSize))
+                                             : JS_GetPropertyStr(ctx, val, "byteLength"));
+    if (JS_IsException(length.get())) {
+      return JS_EXCEPTION;
+    }
+    QuickJsValueOwner cloned(ctx, cloneValue(ctx, buffer.get(), state));
+    if (JS_IsException(cloned.get())) {
+      return JS_EXCEPTION;
+    }
+    JSValue args[3] = {cloned.get(), byteOffset.get(), length.get()};
+    QuickJsValueOwner out(ctx, typed >= 0
+                                   ? JS_NewTypedArray(ctx, 3, args, static_cast<JSTypedArrayEnum>(typed))
+                                   : construct(ctx, "DataView", 3, args));
+    if (JS_IsException(out.get())) {
+      return JS_EXCEPTION;
+    }
+    state.record(val, out.get());
+    return out.release();
+  }
+  if (tag == "Boolean" || tag == "Number" || tag == "String" || tag == "BigInt") {
+    QuickJsValueOwner valueOf(ctx, prototypeMethod(ctx, tag.c_str(), "valueOf"));
+    if (JS_IsException(valueOf.get())) {
+      return JS_EXCEPTION;
+    }
+    QuickJsValueOwner primitive(ctx, JS_Call(ctx, valueOf.get(), val, 0, nullptr));
+    if (JS_IsException(primitive.get())) {
+      return JS_EXCEPTION;
+    }
+    QuickJsValueOwner ctor(ctx, globalConstructor(ctx, "Object"));
+    if (JS_IsException(ctor.get())) {
+      return JS_EXCEPTION;
+    }
+    JSValue arg = primitive.get();
+    QuickJsValueOwner out(ctx, JS_Call(ctx, ctor.get(), JS_UNDEFINED, 1, &arg));
+    if (JS_IsException(out.get())) {
+      return JS_EXCEPTION;
+    }
+    state.record(val, out.get());
+    return out.release();
+  }
+  if (tag == "Date") {
+    QuickJsValueOwner getTime(ctx, prototypeMethod(ctx, "Date", "getTime"));
+    if (JS_IsException(getTime.get())) {
+      return JS_EXCEPTION;
+    }
+    QuickJsValueOwner time(ctx, JS_Call(ctx, getTime.get(), val, 0, nullptr));
+    if (JS_IsException(time.get())) {
+      return JS_EXCEPTION;
+    }
+    JSValue arg = time.get();
+    QuickJsValueOwner out(ctx, construct(ctx, "Date", 1, &arg));
+    if (JS_IsException(out.get())) {
+      return JS_EXCEPTION;
+    }
+    state.record(val, out.get());
+    return out.release();
+  }
+  if (JS_IsRegExp(val)) {
+    QuickJsValueOwner source(ctx, JS_GetPropertyStr(ctx, val, "source"));
+    if (JS_IsException(source.get())) {
+      return JS_EXCEPTION;
+    }
+    QuickJsValueOwner flags(ctx, JS_GetPropertyStr(ctx, val, "flags"));
+    if (JS_IsException(flags.get())) {
+      return JS_EXCEPTION;
+    }
+    JSValue args[2] = {source.get(), flags.get()};
+    QuickJsValueOwner out(ctx, construct(ctx, "RegExp", 2, args));
+    if (JS_IsException(out.get())) {
+      return JS_EXCEPTION;
+    }
+    state.record(val, out.get());
+    return out.release();
+  }
+  if (JS_IsMap(val) || JS_IsSet(val)) {
+    const bool map = JS_IsMap(val);
+    const char* name = map ? "Map" : "Set";
+    QuickJsValueOwner entries(ctx, prototypeMethod(ctx, name, map ? "entries" : "values"));
+    if (JS_IsException(entries.get())) {
+      return JS_EXCEPTION;
+    }
+    QuickJsValueOwner append(ctx, prototypeMethod(ctx, name, map ? "set" : "add"));
+    if (JS_IsException(append.get())) {
+      return JS_EXCEPTION;
+    }
+    QuickJsValueOwner out(ctx, construct(ctx, name, 0, nullptr));
+    if (JS_IsException(out.get())) {
+      return JS_EXCEPTION;
+    }
+    state.record(val, out.get());
+    QuickJsValueOwner iter(ctx, JS_Call(ctx, entries.get(), val, 0, nullptr));
+    if (JS_IsException(iter.get())) {
+      return JS_EXCEPTION;
+    }
+    QuickJsValueOwner next(ctx, JS_GetPropertyStr(ctx, iter.get(), "next"));
+    if (JS_IsException(next.get())) {
+      return JS_EXCEPTION;
+    }
+    for (;;) {
+      QuickJsValueOwner step(ctx, JS_Call(ctx, next.get(), iter.get(), 0, nullptr));
+      if (JS_IsException(step.get())) {
+        return JS_EXCEPTION;
+      }
+      QuickJsValueOwner done(ctx, JS_GetPropertyStr(ctx, step.get(), "done"));
+      if (JS_IsException(done.get())) {
+        return JS_EXCEPTION;
+      }
+      if (JS_ToBool(ctx, done.get()) > 0) {
+        break;
+      }
+      QuickJsValueOwner item(ctx, JS_GetPropertyStr(ctx, step.get(), "value"));
+      if (JS_IsException(item.get())) {
+        return JS_EXCEPTION;
+      }
+      QuickJsValueOwner key(ctx,
+                            map ? JS_GetPropertyUint32(ctx, item.get(), 0) : JS_DupValue(ctx, item.get()));
+      if (JS_IsException(key.get())) {
+        return JS_EXCEPTION;
+      }
+      QuickJsValueOwner value(ctx, map ? JS_GetPropertyUint32(ctx, item.get(), 1) : JS_UNDEFINED);
+      if (JS_IsException(value.get())) {
+        return JS_EXCEPTION;
+      }
+      QuickJsValueOwner clonedKey(ctx, cloneValue(ctx, key.get(), state));
+      if (JS_IsException(clonedKey.get())) {
+        return JS_EXCEPTION;
+      }
+      QuickJsValueOwner clonedValue(ctx, map ? cloneValue(ctx, value.get(), state) : JS_UNDEFINED);
+      if (JS_IsException(clonedValue.get())) {
+        return JS_EXCEPTION;
+      }
+      JSValue args[2] = {clonedKey.get(), clonedValue.get()};
+      QuickJsValueOwner result(ctx, JS_Call(ctx, append.get(), out.get(), map ? 2 : 1, args));
+      if (JS_IsException(result.get())) {
+        return JS_EXCEPTION;
+      }
+    }
+    return out.release();
+  }
+  const int errorInstance = JS_IsError(val) ? 1 : isInstanceOfGlobal(ctx, val, "Error");
+  if (errorInstance < 0) {
+    return JS_EXCEPTION;
+  }
+  if (errorInstance) {
+    QuickJsValueOwner name(ctx, JS_GetPropertyStr(ctx, val, "name"));
+    if (JS_IsException(name.get())) {
+      return JS_EXCEPTION;
+    }
+    std::string errorName = "Error";
+    if (JS_IsString(name.get())) {
+      const auto freeString = [ctx](const char* text) { JS_FreeCString(ctx, text); };
+      std::unique_ptr<const char, decltype(freeString)> text(JS_ToCString(ctx, name.get()), freeString);
+      if (!text) {
+        return JS_EXCEPTION;
+      }
+      const std::string_view n(text.get());
+      if (n == "EvalError" || n == "RangeError" || n == "ReferenceError" || n == "SyntaxError" ||
+          n == "TypeError" || n == "URIError") {
+        errorName = n;
+      }
+    }
+    QuickJsValueOwner ctor(ctx, globalConstructor(ctx, errorName.c_str()));
+    if (JS_IsException(ctor.get())) {
+      return JS_EXCEPTION;
+    }
+    QuickJsValueOwner proto(ctx, JS_GetPropertyStr(ctx, ctor.get(), "prototype"));
+    if (JS_IsException(proto.get())) {
+      return JS_EXCEPTION;
+    }
+    QuickJsValueOwner out(ctx, JS_NewObjectProto(ctx, proto.get()));
+    if (JS_IsException(out.get())) {
+      return JS_EXCEPTION;
+    }
+    state.record(val, out.get());
+    CloneAtom message{ctx, JS_NewAtom(ctx, "message")};
+    if (message.atom == JS_ATOM_NULL) {
+      return JS_EXCEPTION;
+    }
+    JSPropertyDescriptor desc{};
+    const int ownMessage = JS_GetOwnProperty(ctx, &desc, val, message.atom);
+    if (ownMessage < 0) {
+      return JS_EXCEPTION;
+    }
+    if (ownMessage) {
+      QuickJsValueOwner value(ctx, desc.value), getter(ctx, desc.getter), setter(ctx, desc.setter);
+      if (!(static_cast<unsigned>(desc.flags) & kQuickJsGetSet)) {
+        QuickJsValueOwner text(ctx, JS_ToString(ctx, value.get()));
+        if (JS_IsException(text.get())) {
+          return JS_EXCEPTION;
+        }
+        if (JS_DefinePropertyValue(ctx, out.get(), message.atom, text.release(),
+                                   kQuickJsWritableConfigurable) < 0) {
+          return JS_EXCEPTION;
+        }
+      }
+    }
+    QuickJsValueOwner stack(ctx, JS_GetPropertyStr(ctx, val, "stack"));
+    if (JS_IsException(stack.get())) {
+      return JS_EXCEPTION;
+    }
+    if (JS_IsString(stack.get()) && JS_DefinePropertyValueStr(ctx, out.get(), "stack", stack.release(),
+                                                              kQuickJsWritableConfigurable) < 0) {
+      return JS_EXCEPTION;
+    }
+    CloneAtom cause{ctx, JS_NewAtom(ctx, "cause")};
+    if (cause.atom == JS_ATOM_NULL) {
+      return JS_EXCEPTION;
+    }
+    const int ownCause = JS_GetOwnProperty(ctx, nullptr, val, cause.atom);
+    if (ownCause < 0) {
+      return JS_EXCEPTION;
+    }
+    if (ownCause) {
+      QuickJsValueOwner value(ctx, JS_GetProperty(ctx, val, cause.atom));
+      if (JS_IsException(value.get())) {
+        return JS_EXCEPTION;
+      }
+      QuickJsValueOwner cloned(ctx, cloneValue(ctx, value.get(), state));
+      if (JS_IsException(cloned.get())) {
+        return JS_EXCEPTION;
+      }
+      if (JS_DefinePropertyValue(ctx, out.get(), cause.atom, cloned.release(),
+                                 kQuickJsWritableConfigurable) < 0) {
+        return JS_EXCEPTION;
+      }
+    }
+    return out.release();
+  }
+  QuickJsValueOwner out(ctx, JS_IsArray(val) ? JS_NewArray(ctx) : JS_NewObject(ctx));
+  if (JS_IsException(out.get())) {
+    return JS_EXCEPTION;
+  }
+  if (JS_IsArray(val)) {
+    int64_t length = 0;
+    if (JS_GetLength(ctx, val, &length) < 0) {
+      return JS_EXCEPTION;
+    }
+    if (JS_SetPropertyStr(ctx, out.get(), "length", JS_NewInt64(ctx, length)) < 0) {
       return JS_EXCEPTION;
     }
   }
-  for (uint32_t j = 0; j < count; ++j) JS_FreeAtom(ctx, props[j].atom);
-  js_free(ctx, props);
-  return out;
+  state.record(val, out.get());
+  CloneProperties props{ctx};
+  if (JS_GetOwnPropertyNames(ctx, &props.props, &props.count, val, kQuickJsEnumerableStrings) <
+      0) {
+    return JS_EXCEPTION;
+  }
+  for (uint32_t i = 0; i < props.count; ++i) {
+    QuickJsValueOwner value(ctx, JS_GetProperty(ctx, val, props.props[i].atom));
+    if (JS_IsException(value.get())) {
+      return JS_EXCEPTION;
+    }
+    QuickJsValueOwner cloned(ctx, cloneValue(ctx, value.get(), state));
+    if (JS_IsException(cloned.get())) {
+      return JS_EXCEPTION;
+    }
+    if (JS_DefinePropertyValue(ctx, out.get(), props.props[i].atom, cloned.release(), kQuickJsEnumerableWritableConfigurable) < 0) {
+      return JS_EXCEPTION;
+    }
+  }
+  return out.release();
 }
 
 inline JSValue structuredCloneFn(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
-  if (argc < 1) {
-    return JS_ThrowTypeError(ctx, "The \"value\" argument must be specified");
-  }
-
-  std::vector<JSValue> transferList;
-  auto freeTransfers = [&]() {
-    for (auto& v : transferList) JS_FreeValue(ctx, v);
-    transferList.clear();
-  };
-
-  if (argc >= 2 && !JS_IsUndefined(argv[1]) && !JS_IsNull(argv[1])) {
-    JSValue transferProp = JS_GetPropertyStr(ctx, argv[1], "transfer");
-    if (JS_IsException(transferProp)) return JS_EXCEPTION;
-    if (!JS_IsUndefined(transferProp) && !JS_IsNull(transferProp)) {
-      JSValue global = JS_GetGlobalObject(ctx);
-      JSValue arrCtor = JS_GetPropertyStr(ctx, global, "Array");
-      JSValue fromFn = JS_GetPropertyStr(ctx, arrCtor, "from");
-      JSValue arr = JS_Call(ctx, fromFn, arrCtor, 1, &transferProp);
-      JS_FreeValue(ctx, fromFn);
-      JS_FreeValue(ctx, arrCtor);
-      JS_FreeValue(ctx, global);
-      JS_FreeValue(ctx, transferProp);
-      if (JS_IsException(arr)) return JS_EXCEPTION;
-
-      int64_t len = 0;
-      JS_GetLength(ctx, arr, &len);
-      std::unordered_set<void*> seenTransfers;
-      for (int64_t i = 0; i < len; ++i) {
-        JSValue item = JS_GetPropertyUint32(ctx, arr, static_cast<uint32_t>(i));
-        if (objectTag(ctx, item) != "ArrayBuffer") {
-          JS_FreeValue(ctx, item);
-          JS_FreeValue(ctx, arr);
-          freeTransfers();
-          return throwDataCloneError(ctx, "Value not transferable");
-        }
-        JSValue det = JS_GetPropertyStr(ctx, item, "detached");
-        const bool isDetached = JS_ToBool(ctx, det) > 0;
-        JS_FreeValue(ctx, det);
-        if (isDetached || !seenTransfers.insert(JS_VALUE_GET_PTR(item)).second) {
-          JS_FreeValue(ctx, item);
-          JS_FreeValue(ctx, arr);
-          freeTransfers();
-          return throwDataCloneError(ctx, "Value not transferable");
-        }
-        transferList.push_back(item);
-      }
-      JS_FreeValue(ctx, arr);
-    } else {
-      JS_FreeValue(ctx, transferProp);
+  try {
+    if (argc < 1) {
+      return JS_ThrowTypeError(ctx, "The value argument must be specified");
     }
+    std::vector<QuickJsValueOwner> transfers;
+    std::unordered_set<void*> seenTransfers;
+    if (argc >= 2 && !JS_IsUndefined(argv[1]) && !JS_IsNull(argv[1])) {
+      QuickJsValueOwner transfer(ctx, JS_GetPropertyStr(ctx, argv[1], "transfer"));
+      if (JS_IsException(transfer.get())) {
+        return JS_EXCEPTION;
+      }
+      if (!JS_IsUndefined(transfer.get()) && !JS_IsNull(transfer.get())) {
+        QuickJsValueOwner arrayCtor(ctx, globalConstructor(ctx, "Array"));
+        if (JS_IsException(arrayCtor.get())) {
+          return JS_EXCEPTION;
+        }
+        QuickJsValueOwner from(ctx, JS_GetPropertyStr(ctx, arrayCtor.get(), "from"));
+        if (JS_IsException(from.get())) {
+          return JS_EXCEPTION;
+        }
+        JSValue arg = transfer.get();
+        QuickJsValueOwner array(ctx, JS_Call(ctx, from.get(), arrayCtor.get(), 1, &arg));
+        if (JS_IsException(array.get())) {
+          return JS_EXCEPTION;
+        }
+        int64_t length = 0;
+        if (JS_GetLength(ctx, array.get(), &length) < 0) {
+          return JS_EXCEPTION;
+        }
+        for (int64_t i = 0; i < length; ++i) {
+          QuickJsValueOwner item(ctx, JS_GetPropertyUint32(ctx, array.get(), static_cast<uint32_t>(i)));
+          if (JS_IsException(item.get())) {
+            return JS_EXCEPTION;
+          }
+          if (!JS_IsArrayBuffer(item.get()) || !seenTransfers.insert(JS_VALUE_GET_PTR(item.get())).second) {
+            return throwDataCloneError(ctx, "Value not transferable");
+          }
+          size_t bytes = 0;
+          JS_GetArrayBuffer(ctx, &bytes, item.get());
+          if (JS_HasException(ctx)) {
+            QuickJsValueOwner error(ctx, JS_GetException(ctx));
+            return throwDataCloneError(ctx, "Value not transferable");
+          }
+          transfers.push_back(std::move(item));
+        }
+      }
+    }
+    CloneState state(ctx);
+    QuickJsValueOwner result(ctx, cloneValue(ctx, argv[0], state));
+    if (JS_IsException(result.get())) {
+      return JS_EXCEPTION;
+    }
+    for (const auto& buffer : transfers) {
+      JS_DetachArrayBuffer(ctx, buffer.get());
+    }
+    return result.release();
+  } catch (const std::bad_alloc&) {
+    return JS_ThrowOutOfMemory(ctx);
   }
-
-  CloneState state(ctx);
-  JSValue result = cloneValue(ctx, argv[0], state);
-  if (JS_IsException(result)) {
-    freeTransfers();
-    return JS_EXCEPTION;
-  }
-  for (auto& buf : transferList) {
-    JS_DetachArrayBuffer(ctx, buf);
-  }
-  freeTransfers();
-  return result;
 }
 
 inline JSValue domExceptionCtor(JSContext* ctx, JSValueConst newTarget, int argc,
@@ -580,34 +551,40 @@ inline JSValue domExceptionCtor(JSContext* ctx, JSValueConst newTarget, int argc
   if (JS_IsUndefined(newTarget)) {
     return JS_ThrowTypeError(ctx, "DOMException constructor requires 'new'");
   }
-  JSValue proto = JS_GetPropertyStr(ctx, newTarget, "prototype");
-  if (JS_IsException(proto)) return JS_EXCEPTION;
-  JSValue obj = JS_NewObjectProto(ctx, proto);
-  JS_FreeValue(ctx, proto);
-  if (JS_IsException(obj)) return JS_EXCEPTION;
-
-  JSValue msg = (argc >= 1 && !JS_IsUndefined(argv[0]))
-                    ? JS_ToString(ctx, argv[0])
-                    : JS_NewString(ctx, "");
-  JSValue name = (argc >= 2 && !JS_IsUndefined(argv[1]))
-                     ? JS_ToString(ctx, argv[1])
-                     : JS_NewString(ctx, "Error");
-  if (JS_IsException(msg) || JS_IsException(name)) {
-    JS_FreeValue(ctx, msg);
-    JS_FreeValue(ctx, name);
-    JS_FreeValue(ctx, obj);
+  QuickJsValueOwner proto(ctx, JS_GetPropertyStr(ctx, newTarget, "prototype"));
+  if (JS_IsException(proto.get())) {
     return JS_EXCEPTION;
   }
-  JS_DefinePropertyValueStr(ctx, obj, "message", msg, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE);
-  JS_DefinePropertyValueStr(ctx, obj, "name", name, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE);
-  return obj;
+  QuickJsValueOwner object(ctx, JS_NewObjectProto(ctx, proto.get()));
+  if (JS_IsException(object.get())) {
+    return JS_EXCEPTION;
+  }
+  QuickJsValueOwner message(ctx, argc >= 1 && !JS_IsUndefined(argv[0]) ? JS_ToString(ctx, argv[0])
+                                                                       : JS_NewString(ctx, ""));
+  if (JS_IsException(message.get())) {
+    return JS_EXCEPTION;
+  }
+  QuickJsValueOwner name(ctx, argc >= 2 && !JS_IsUndefined(argv[1]) ? JS_ToString(ctx, argv[1])
+                                                                    : JS_NewString(ctx, "Error"));
+  if (JS_IsException(name.get())) {
+    return JS_EXCEPTION;
+  }
+  if (JS_DefinePropertyValueStr(ctx, object.get(), "message", message.release(),
+                                kQuickJsWritableConfigurable) < 0) {
+    return JS_EXCEPTION;
+  }
+  if (JS_DefinePropertyValueStr(ctx, object.get(), "name", name.release(),
+                                kQuickJsWritableConfigurable) < 0) {
+    return JS_EXCEPTION;
+  }
+  return object.release();
 }
 
-inline void install(JSContext* ctx) {
+inline void install(JSContext* ctx, bool publishClone = true, bool publishDom = true) {
   JSValue global = JS_GetGlobalObject(ctx);
 
   // Install DOMException (inheriting from Error.prototype) if absent.
-  JSValue existingDom = JS_GetPropertyStr(ctx, global, "DOMException");
+  JSValue existingDom = publishDom ? JS_GetPropertyStr(ctx, global, "DOMException") : JS_NULL;
   if (JS_IsUndefined(existingDom)) {
     JSValue errCtor = JS_GetPropertyStr(ctx, global, "Error");
     JSValue errProto = JS_GetPropertyStr(ctx, errCtor, "prototype");
@@ -625,9 +602,11 @@ inline void install(JSContext* ctx) {
   }
   JS_FreeValue(ctx, existingDom);
 
-  JS_DefinePropertyValueStr(ctx, global, "structuredClone",
-                            JS_NewCFunction(ctx, structuredCloneFn, "structuredClone", 1),
-                            JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE);
+  if (publishClone) {
+    JS_DefinePropertyValueStr(ctx, global, "structuredClone",
+                              JS_NewCFunction(ctx, structuredCloneFn, "structuredClone", 1),
+                              kQuickJsWritableConfigurable);
+  }
   JS_FreeValue(ctx, global);
 }
 

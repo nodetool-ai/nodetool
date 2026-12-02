@@ -432,6 +432,10 @@ SandboxValue fromEngineImpl(js::Engine& en, const js::Value& v, size_t depth,
     AncestorGuard guard{ancestors, identity != nullptr};
     const size_t len = en.arrayLength(v);
     SandboxValue::Array arr;
+    // Every serialized element costs at least two bytes (including [] and "").
+    if (len > budget / 2) {
+      throw std::runtime_error(std::string(what) + " size limit exceeded");
+    }
     arr.items.reserve(len);
     for (size_t i = 0; i < len; ++i) {
       auto elem = en.getIndex(v, i);
@@ -613,6 +617,9 @@ SandboxValue fromInnerImpl(JSContext* ctx, JSValueConst v, size_t depth,
     if (JS_GetLength(ctx, v, &len) < 0) throw std::runtime_error(pendingException(ctx));
     const size_t count = len > 0 ? size_t(len) : 0;
     SandboxValue::Array arr;
+    if (count > budget / 2) {
+      throw std::runtime_error(std::string(what) + " size limit exceeded");
+    }
     arr.items.reserve(count);
     for (size_t i = 0; i < count; ++i) {
       ScopedValue elem(ctx, JS_GetPropertyUint32(ctx, v, uint32_t(i)));
@@ -2001,6 +2008,15 @@ struct Session {
   }
 };
 } // namespace
+
+bool builtins_native::pollBytesInterrupt(JSContext* ctx) {
+  auto* session = static_cast<Session*>(JS_GetContextOpaque(ctx));
+  if (session && Session::interrupt(ctx, session)) {
+    JS_ThrowInternalError(ctx, "interrupted");
+    return false;
+  }
+  return true;
+}
 
 void installSandboxSessions(js::Engine& engine, const js::Value& object, std::function<bool()> cancelled) {
   // native-rules #1: state shared by several host functions (start/step/stepValue/resume/resumeValue/close)

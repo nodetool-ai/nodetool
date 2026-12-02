@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <exception>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -150,6 +151,7 @@ std::vector<uint8_t> encodePng(const uint8_t* rgba, uint32_t width, uint32_t hei
     uLong adler = 0;
     size_t rawBytes = 0;
     std::string error;
+    std::exception_ptr failure;
   };
   std::vector<StripResult> parts(strips);
   std::atomic<uint64_t> totalIdat{kZlibFraming};
@@ -163,7 +165,7 @@ std::vector<uint8_t> encodePng(const uint8_t* rgba, uint32_t width, uint32_t hei
     }
   };
 
-  auto compressStrip = [&](uint32_t idx) {
+  auto compressStripBody = [&](uint32_t idx) {
     auto& st = parts[idx];
     const uint32_t y0 = uint32_t((uint64_t(height) * idx) / strips);
     const uint32_t y1 = uint32_t((uint64_t(height) * (idx + 1)) / strips);
@@ -260,6 +262,13 @@ std::vector<uint8_t> encodePng(const uint8_t* rgba, uint32_t width, uint32_t hei
       if (opaque) std::swap(curRgb, prevRgb);
     }
   };
+  auto compressStrip = [&](uint32_t idx) noexcept {
+    try {
+      compressStripBody(idx);
+    } catch (...) {
+      parts[idx].failure = std::current_exception();
+    }
+  };
 
   if (strips == 1) {
     compressStrip(0);
@@ -282,6 +291,9 @@ std::vector<uint8_t> encodePng(const uint8_t* rgba, uint32_t width, uint32_t hei
     throw std::runtime_error("PNG output exceeds its reserved size");
   }
   for (const auto& st : parts) {
+    if (st.failure) {
+      std::rethrow_exception(st.failure);
+    }
     if (!st.error.empty()) throw std::runtime_error(st.error);
   }
 

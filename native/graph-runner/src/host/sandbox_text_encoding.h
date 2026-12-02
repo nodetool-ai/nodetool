@@ -9,9 +9,38 @@
 #include <cctype>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace gr::host {
+inline constexpr int kQuickJsWritableConfigurable = static_cast<int>(
+    static_cast<unsigned>(JS_PROP_CONFIGURABLE) | static_cast<unsigned>(JS_PROP_WRITABLE)); // NOLINT(bugprone-signed-bitwise): QuickJS macros use nonnegative signed shifts.
+inline constexpr int kQuickJsEnumerableStrings = static_cast<int>(
+    static_cast<unsigned>(JS_GPN_STRING_MASK) | static_cast<unsigned>(JS_GPN_ENUM_ONLY)); // NOLINT(bugprone-signed-bitwise): QuickJS macros use nonnegative signed shifts.
+inline constexpr unsigned kQuickJsGetSet = static_cast<unsigned>(JS_PROP_GETSET); // NOLINT(bugprone-signed-bitwise): QuickJS uses a nonnegative signed shift.
+inline constexpr int kQuickJsEnumerableWritableConfigurable = JS_PROP_C_W_E; // NOLINT(bugprone-signed-bitwise): QuickJS combines nonnegative signed flag macros.
+// Thread affinity: owning QuickJS context thread only.
+class QuickJsValueOwner {
+public:
+  QuickJsValueOwner(JSContext* ctx, JSValue value) noexcept : ctx_(ctx), value_(value) {}
+  ~QuickJsValueOwner() { JS_FreeValue(ctx_, value_); }
+  QuickJsValueOwner(const QuickJsValueOwner&) = delete;
+  QuickJsValueOwner& operator=(const QuickJsValueOwner&) = delete;
+  QuickJsValueOwner(QuickJsValueOwner&& other) noexcept : ctx_(other.ctx_), value_(other.release()) {}
+  JSValue get() const noexcept { return value_; }
+  JSValue release() noexcept {
+    JSValue result = value_;
+    value_ = JS_UNDEFINED;
+    return result;
+  }
+
+private:
+  JSContext* ctx_;
+  JSValue value_;
+};
+} // namespace gr::host
 
 namespace gr::host::text_encoding {
 
@@ -165,7 +194,12 @@ inline bool decodeUtf8(DecoderState& st, const uint8_t* data, size_t len, bool s
         st.codePoint = b & 0x07;
         ++i;
       } else {
-        if (st.fatal) return false;
+        if (st.fatal) {
+          if (!stream) {
+            st.reset();
+          }
+          return false;
+        }
         st.bomSeen = true;
         appendReplacement(out);
         ++i;
@@ -179,7 +213,12 @@ inline bool decodeUtf8(DecoderState& st, const uint8_t* data, size_t len, bool s
       st.bytesSeen = 0;
       st.lowerBoundary = 0x80;
       st.upperBoundary = 0xBF;
-      if (st.fatal) return false;
+      if (st.fatal) {
+        if (!stream) {
+          st.reset();
+        }
+        return false;
+      }
       st.bomSeen = true;
       appendReplacement(out);
       // Re-process byte `b` in the ground state (maximal subpart rule).
@@ -313,61 +352,70 @@ inline bool extractBufferView(JSContext* ctx, JSValueConst input, const uint8_t*
     outLen = 0;
     return true;
   }
-  size_t size = 0;
-  if (uint8_t* ab = JS_GetArrayBuffer(ctx, &size, input)) {
-    outPtr = ab;
+  if (JS_IsArrayBuffer(input)) {
+    size_t size = 0;
+    auto* data = JS_GetArrayBuffer(ctx, &size, input);
+    if (JS_HasException(ctx)) {
+      return false;
+    }
+    outPtr = data;
     outLen = size;
     return true;
   }
-  // Clear the TypeError that JS_GetArrayBuffer raises on non-ArrayBuffers.
-  JS_FreeValue(ctx, JS_GetException(ctx));
-
-  size_t byteOffset = 0;
-  size_t byteLen = 0;
-  JSValue backing = JS_GetTypedArrayBuffer(ctx, input, &byteOffset, &byteLen, nullptr);
-  if (!JS_IsException(backing)) {
-    size_t bufSize = 0;
-    uint8_t* ptr = JS_GetArrayBuffer(ctx, &bufSize, backing);
-    if (!ptr || byteOffset + byteLen > bufSize) {
-      JS_FreeValue(ctx, backing);
+  if (JS_GetTypedArrayType(input) >= 0) {
+    size_t offset = 0, length = 0;
+    QuickJsValueOwner backing(ctx, JS_GetTypedArrayBuffer(ctx, input, &offset, &length, nullptr));
+    if (JS_IsException(backing.get())) {
+      return false;
+    }
+    size_t size = 0;
+    auto* data = JS_GetArrayBuffer(ctx, &size, backing.get());
+    if (JS_HasException(ctx)) {
+      return false;
+    }
+    if (offset > size || length > size - offset) {
       JS_ThrowTypeError(ctx, "TextDecoder.decode: invalid buffer view");
       return false;
     }
-    ownerToFree = backing;
-    outPtr = ptr + byteOffset;
-    outLen = byteLen;
+    ownerToFree = backing.release();
+    outPtr = data ? data + offset : nullptr;
+    outLen = length;
     return true;
   }
-  JS_FreeValue(ctx, JS_GetException(ctx));
-
-  // Fallback for DataView or custom ArrayBufferView objects with {buffer, byteOffset, byteLength}.
+  // DataView and the existing {buffer, byteOffset, byteLength} bridge form.
   if (JS_IsObject(input)) {
-    JSValue bufProp = JS_GetPropertyStr(ctx, input, "buffer");
-    if (!JS_IsException(bufProp) && !JS_IsUndefined(bufProp)) {
-      size_t bufSize = 0;
-      uint8_t* ptr = JS_GetArrayBuffer(ctx, &bufSize, bufProp);
-      if (ptr) {
-        JSValue offVal = JS_GetPropertyStr(ctx, input, "byteOffset");
-        JSValue lenVal = JS_GetPropertyStr(ctx, input, "byteLength");
-        int64_t off = 0;
-        int64_t len = static_cast<int64_t>(bufSize);
-        JS_ToInt64(ctx, &off, offVal);
-        JS_ToInt64(ctx, &len, lenVal);
-        JS_FreeValue(ctx, offVal);
-        JS_FreeValue(ctx, lenVal);
-        if (off >= 0 && len >= 0 && static_cast<size_t>(off + len) <= bufSize) {
-          ownerToFree = bufProp;
-          outPtr = ptr + static_cast<size_t>(off);
-          outLen = static_cast<size_t>(len);
-          return true;
-        }
-      } else {
-        JS_FreeValue(ctx, JS_GetException(ctx));
+    QuickJsValueOwner backing(ctx, JS_GetPropertyStr(ctx, input, "buffer"));
+    if (JS_IsException(backing.get())) {
+      return false;
+    }
+    if (JS_IsArrayBuffer(backing.get())) {
+      QuickJsValueOwner offset(ctx, JS_GetPropertyStr(ctx, input, "byteOffset"));
+      if (JS_IsException(offset.get())) {
+        return false;
+      }
+      QuickJsValueOwner length(ctx, JS_GetPropertyStr(ctx, input, "byteLength"));
+      if (JS_IsException(length.get())) {
+        return false;
+      }
+      int64_t off = 0, len = 0;
+      if (JS_ToInt64(ctx, &off, offset.get()) < 0 || JS_ToInt64(ctx, &len, length.get()) < 0) {
+        return false;
+      }
+      // Get the pointer after all guest getters/conversions, which may detach it.
+      size_t size = 0;
+      auto* data = JS_GetArrayBuffer(ctx, &size, backing.get());
+      if (JS_HasException(ctx)) {
+        return false;
+      }
+      if (off >= 0 && len >= 0 && static_cast<uint64_t>(off) <= size &&
+          static_cast<uint64_t>(len) <= size - static_cast<size_t>(off)) {
+        ownerToFree = backing.release();
+        outPtr = data ? data + static_cast<size_t>(off) : nullptr;
+        outLen = static_cast<size_t>(len);
+        return true;
       }
     }
-    JS_FreeValue(ctx, bufProp);
   }
-
   JS_ThrowTypeError(ctx, "TextDecoder.decode: input must be an ArrayBuffer or ArrayBufferView");
   return false;
 }
@@ -437,11 +485,17 @@ inline JSValue encoderEncodeInto(JSContext* ctx, JSValueConst, int argc, JSValue
   if (JS_IsException(backing)) return JS_EXCEPTION;
   size_t bufSize = 0;
   uint8_t* dst = JS_GetArrayBuffer(ctx, &bufSize, backing);
-  if (!dst || byteOffset + byteLen > bufSize) {
+  if (JS_HasException(ctx)) {
+    JS_FreeValue(ctx, backing);
+    return JS_EXCEPTION;
+  }
+  if (byteOffset > bufSize || byteLen > bufSize - byteOffset) {
     JS_FreeValue(ctx, backing);
     return JS_ThrowTypeError(ctx, "TextEncoder.encodeInto: invalid Uint8Array");
   }
-  dst += byteOffset;
+  if (dst) {
+    dst += byteOffset;
+  }
 
   size_t srcLen = 0;
   const char* srcStr = JS_IsUndefined(argv[0]) ? "" : JS_ToCStringLen(ctx, &srcLen, argv[0]);
@@ -637,7 +691,7 @@ inline void defineGetter(JSContext* ctx, JSValueConst proto, const char* name, J
   JS_FreeAtom(ctx, atom);
 }
 
-inline void install(JSContext* ctx) {
+inline void install(JSContext* ctx, bool publishEncoder = true, bool publishDecoder = true) {
   JSRuntime* rt = JS_GetRuntime(ctx);
   JSValue global = JS_GetGlobalObject(ctx);
 
@@ -650,8 +704,11 @@ inline void install(JSContext* ctx) {
   JSValue encCtor =
       JS_NewCFunction2(ctx, encoderCtor, "TextEncoder", 0, JS_CFUNC_constructor, 0);
   JS_SetConstructor(ctx, encCtor, encProto);
-  JS_DefinePropertyValueStr(ctx, global, "TextEncoder", encCtor,
-                            JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE);
+  if (publishEncoder) {
+    JS_DefinePropertyValueStr(ctx, global, "TextEncoder", encCtor, kQuickJsWritableConfigurable);
+  } else {
+    JS_FreeValue(ctx, encCtor);
+  }
   JS_FreeValue(ctx, encProto);
 
   // TextDecoder
@@ -685,8 +742,11 @@ inline void install(JSContext* ctx) {
   JSValue decCtor = JS_NewCFunctionMagic(ctx, decoderCtor, "TextDecoder", 1,
                                          JS_CFUNC_constructor_magic, magic);
   JS_SetConstructor(ctx, decCtor, decProto);
-  JS_DefinePropertyValueStr(ctx, global, "TextDecoder", decCtor,
-                            JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE);
+  if (publishDecoder) {
+    JS_DefinePropertyValueStr(ctx, global, "TextDecoder", decCtor, kQuickJsWritableConfigurable);
+  } else {
+    JS_FreeValue(ctx, decCtor);
+  }
 
   JS_FreeValue(ctx, decProto);
   JS_FreeValue(ctx, global);

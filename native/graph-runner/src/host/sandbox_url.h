@@ -389,10 +389,21 @@ inline std::optional<std::string> tryParseIpv4(std::string_view asciiDomain) {
     if (parts.size() > 1) parts.pop_back();
     else return std::nullopt;
   }
-  if (parts.empty() || parts.size() > 4) return std::nullopt;
-  // WHATWG: ends-in-a-number check determines whether this must parse as IPv4.
-  auto lastNum = parseIpv4Number(parts.back());
-  if (!lastNum.has_value()) return std::nullopt;
+  if (parts.empty()) {
+    return std::nullopt;
+  }
+  // Determine numeric intent before parsing into a bounded integer. Overflow
+  // and invalid octal digits still require an IPv4 error, not a domain fallback.
+  const auto last = parts.back();
+  const bool decimal = !last.empty() && std::all_of(last.begin(), last.end(), isAsciiDigit);
+  const bool hex = last.size() >= 2 && last[0] == '0' && (last[1] == 'x' || last[1] == 'X') &&
+                   std::all_of(last.begin() + 2, last.end(), isHexDigit);
+  if (!decimal && !hex) {
+    return std::nullopt;
+  }
+  if (parts.size() > 4) {
+    return std::string{};
+  }
 
   std::vector<uint32_t> nums;
   nums.reserve(parts.size());
@@ -444,28 +455,46 @@ inline std::optional<std::string> parseHost(std::string_view input, bool isOpaqu
     }
   }
 
+  bool hasAceLabel = false;
+  for (size_t i = 0; i + 4 <= decoded.size(); ++i) {
+    if ((i == 0 || decoded[i - 1] == '.') && (decoded[i] == 'x' || decoded[i] == 'X') &&
+        (decoded[i + 1] == 'n' || decoded[i + 1] == 'N') && decoded[i + 2] == '-' && decoded[i + 3] == '-') {
+      hasAceLabel = true;
+      break;
+    }
+  }
   std::string asciiDomain;
-  if (allAscii) {
+  if (allAscii && !hasAceLabel) {
     asciiDomain.reserve(decoded.size());
     for (unsigned char c : decoded) {
       asciiDomain.push_back(static_cast<char>(std::tolower(c)));
     }
   } else {
     UErrorCode err = U_ZERO_ERROR;
-    UIDNA* idna = uidna_openUTS46(UIDNA_NONTRANSITIONAL_TO_ASCII | UIDNA_CHECK_BIDI |
-                                      UIDNA_CHECK_CONTEXTJ,
-                                  &err);
+    std::unique_ptr<UIDNA, decltype(&uidna_close)> idna(
+        uidna_openUTS46(static_cast<uint32_t>(UIDNA_NONTRANSITIONAL_TO_ASCII) |
+                           static_cast<uint32_t>(UIDNA_CHECK_BIDI) | static_cast<uint32_t>(UIDNA_CHECK_CONTEXTJ), &err),
+        uidna_close);
     if (U_FAILURE(err) || !idna) return std::nullopt;
     UIDNAInfo info = UIDNA_INFO_INITIALIZER;
     char outBuf[1024];
-    int32_t outLen = uidna_nameToASCII_UTF8(idna, decoded.data(), static_cast<int32_t>(decoded.size()),
+    int32_t outLen = uidna_nameToASCII_UTF8(idna.get(), decoded.data(), static_cast<int32_t>(decoded.size()),
                                             outBuf, sizeof(outBuf), &info, &err);
-    uidna_close(idna);
-    if (U_FAILURE(err) || (info.errors & ~UIDNA_ERROR_EMPTY_LABEL) != 0 || outLen <= 0 ||
-        outLen >= static_cast<int32_t>(sizeof(outBuf))) {
+    if (err == U_BUFFER_OVERFLOW_ERROR && outLen > 0) {
+      asciiDomain.resize(static_cast<size_t>(outLen));
+      err = U_ZERO_ERROR;
+      info = UIDNA_INFO_INITIALIZER;
+      outLen = uidna_nameToASCII_UTF8(idna.get(), decoded.data(), static_cast<int32_t>(decoded.size()),
+                                      asciiDomain.data(), outLen, &info, &err);
+    } else if (outLen > 0 && outLen <= static_cast<int32_t>(sizeof(outBuf))) {
+      asciiDomain.assign(outBuf, static_cast<size_t>(outLen));
+    }
+    constexpr uint32_t ignoredErrors = static_cast<uint32_t>(UIDNA_ERROR_EMPTY_LABEL) | static_cast<uint32_t>(UIDNA_ERROR_LEADING_HYPHEN) |
+                                       static_cast<uint32_t>(UIDNA_ERROR_TRAILING_HYPHEN) | static_cast<uint32_t>(UIDNA_ERROR_HYPHEN_3_4) |
+                                       static_cast<uint32_t>(UIDNA_ERROR_LABEL_TOO_LONG) | static_cast<uint32_t>(UIDNA_ERROR_DOMAIN_NAME_TOO_LONG);
+    if (U_FAILURE(err) || (info.errors & ~ignoredErrors) != 0 || outLen <= 0) {
       return std::nullopt;
     }
-    asciiDomain.assign(outBuf, static_cast<size_t>(outLen));
   }
 
   for (unsigned char c : asciiDomain) {
@@ -653,6 +682,14 @@ inline std::optional<UrlRecord> parseUrl(std::string_view rawInput,
     }
   }
 
+  if (schemeEnd != std::string::npos && base && scheme == base->scheme && isSpecialScheme(scheme)) {
+    const auto rest = std::string_view(input).substr(schemeEnd + 1);
+    const auto slash = [](char c) { return c == '/' || c == '\\'; };
+    if (rest.size() < 2 || !slash(rest[0]) || !slash(rest[1])) {
+      input.erase(0, schemeEnd + 1);
+      schemeEnd = std::string::npos;
+    }
+  }
   UrlRecord rec;
   if (schemeEnd == std::string::npos) {
     // Relative URL — requires base.
@@ -849,21 +886,23 @@ inline std::string serializeOrigin(const UrlRecord& rec) {
 // ---------------------------------------------------------------------------
 
 inline std::string jsToString(JSContext* ctx, JSValueConst val, bool& ok) {
-  size_t len = 0;
-  const char* s = JS_ToCStringLen(ctx, &len, val);
-  if (!s) {
-    ok = false;
+  ok = false;
+  if (JS_IsException(val)) {
     return {};
   }
-  std::string out(s, len);
-  JS_FreeCString(ctx, s);
+  const auto freeString = [ctx](const char* text) { JS_FreeCString(ctx, text); };
+  size_t len = 0;
+  std::unique_ptr<const char, decltype(freeString)> text(JS_ToCStringLen(ctx, &len, val), freeString);
+  if (!text) {
+    return {};
+  }
+  std::string out(text.get(), len);
   ok = true;
   return out;
 }
 
 inline void paramsFinalizer(JSRuntime*, JSValue val) {
-  auto* w = static_cast<ParamsWrapper*>(JS_GetOpaque(val, JS_GetClassID(val)));
-  delete w;
+  std::unique_ptr<ParamsWrapper> owner(static_cast<ParamsWrapper*>(JS_GetOpaque(val, JS_GetClassID(val))));
 }
 
 inline void urlFinalizer(JSRuntime* rt, JSValue val) {
@@ -895,127 +934,157 @@ inline UrlWrapper* requireUrl(JSContext* ctx, JSValueConst thisVal, int magic) {
 
 inline JSValue paramsCtor(JSContext* ctx, JSValueConst newTarget, int argc, JSValueConst* argv,
                           int magic) {
-  if (JS_IsUndefined(newTarget)) {
-    return JS_ThrowTypeError(ctx, "URLSearchParams constructor requires 'new'");
-  }
-  const auto classId = static_cast<JSClassID>(magic);
-  auto data = std::make_shared<SearchParamsData>();
-
-  if (argc >= 1 && !JS_IsUndefined(argv[0])) {
-    if (auto* other = static_cast<ParamsWrapper*>(JS_GetOpaque(argv[0], classId))) {
-      data->list = other->data->list;
-    } else if (JS_IsString(argv[0])) {
-      bool ok = false;
-      std::string s = jsToString(ctx, argv[0], ok);
-      if (!ok) return JS_EXCEPTION;
-      parseParamsString(s, data->list);
-    } else if (JS_IsObject(argv[0])) {
-      // Check Symbol.iterator for sequence of [k, v] pairs.
-      JSValue global = JS_GetGlobalObject(ctx);
-      JSValue sym = JS_GetPropertyStr(ctx, global, "Symbol");
-      JSValue iterSym = JS_GetPropertyStr(ctx, sym, "iterator");
-      JS_FreeValue(ctx, sym);
-      JS_FreeValue(ctx, global);
-      JSAtom iterAtom = JS_ValueToAtom(ctx, iterSym);
-      JS_FreeValue(ctx, iterSym);
-      JSValue iterFn = JS_GetProperty(ctx, argv[0], iterAtom);
-      JS_FreeAtom(ctx, iterAtom);
-
-      if (JS_IsFunction(ctx, iterFn)) {
-        JSValue iter = JS_Call(ctx, iterFn, argv[0], 0, nullptr);
-        JS_FreeValue(ctx, iterFn);
-        if (JS_IsException(iter)) return JS_EXCEPTION;
-        JSValue nextFn = JS_GetPropertyStr(ctx, iter, "next");
-        if (JS_IsException(nextFn)) {
-          JS_FreeValue(ctx, iter);
-          return JS_EXCEPTION;
-        }
-        for (;;) {
-          JSValue step = JS_Call(ctx, nextFn, iter, 0, nullptr);
-          if (JS_IsException(step)) {
-            JS_FreeValue(ctx, nextFn);
-            JS_FreeValue(ctx, iter);
-            return JS_EXCEPTION;
-          }
-          JSValue doneVal = JS_GetPropertyStr(ctx, step, "done");
-          bool done = JS_ToBool(ctx, doneVal) > 0;
-          JS_FreeValue(ctx, doneVal);
-          if (done) {
-            JS_FreeValue(ctx, step);
-            break;
-          }
-          JSValue pair = JS_GetPropertyStr(ctx, step, "value");
-          JS_FreeValue(ctx, step);
-          JSValue kVal = JS_GetPropertyUint32(ctx, pair, 0);
-          JSValue vVal = JS_GetPropertyUint32(ctx, pair, 1);
-          JSValue lenVal = JS_GetPropertyStr(ctx, pair, "length");
-          int64_t pairLen = 0;
-          JS_ToInt64(ctx, &pairLen, lenVal);
-          JS_FreeValue(ctx, lenVal);
-          JS_FreeValue(ctx, pair);
-          if (pairLen != 2) {
-            JS_FreeValue(ctx, kVal);
-            JS_FreeValue(ctx, vVal);
-            JS_FreeValue(ctx, nextFn);
-            JS_FreeValue(ctx, iter);
-            return JS_ThrowTypeError(ctx, "URLSearchParams pair must have length 2");
-          }
-          bool ok1 = false, ok2 = false;
-          std::string k = jsToString(ctx, kVal, ok1);
-          std::string v = jsToString(ctx, vVal, ok2);
-          JS_FreeValue(ctx, kVal);
-          JS_FreeValue(ctx, vVal);
-          if (!ok1 || !ok2) {
-            JS_FreeValue(ctx, nextFn);
-            JS_FreeValue(ctx, iter);
-            return JS_EXCEPTION;
-          }
-          data->list.emplace_back(std::move(k), std::move(v));
-        }
-        JS_FreeValue(ctx, nextFn);
-        JS_FreeValue(ctx, iter);
-      } else {
-        JS_FreeValue(ctx, iterFn);
-        // Plain record object: own enumerable string properties.
-        JSPropertyEnum* props = nullptr;
-        uint32_t count = 0;
-        if (JS_GetOwnPropertyNames(ctx, &props, &count, argv[0],
-                                   JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0) {
-          return JS_EXCEPTION;
-        }
-        for (uint32_t i = 0; i < count; ++i) {
-          const char* kStr = JS_AtomToCString(ctx, props[i].atom);
-          JSValue vVal = JS_GetProperty(ctx, argv[0], props[i].atom);
-          bool ok = false;
-          std::string v = jsToString(ctx, vVal, ok);
-          JS_FreeValue(ctx, vVal);
-          if (!kStr || !ok) {
-            if (kStr) JS_FreeCString(ctx, kStr);
-            for (uint32_t j = 0; j < count; ++j) JS_FreeAtom(ctx, props[j].atom);
-            js_free(ctx, props);
-            return JS_EXCEPTION;
-          }
-          data->list.emplace_back(kStr, std::move(v));
-          JS_FreeCString(ctx, kStr);
-        }
-        for (uint32_t j = 0; j < count; ++j) JS_FreeAtom(ctx, props[j].atom);
-        js_free(ctx, props);
-      }
-    } else {
-      bool ok = false;
-      std::string s = jsToString(ctx, argv[0], ok);
-      if (!ok) return JS_EXCEPTION;
-      parseParamsString(s, data->list);
+  try {
+    if (JS_IsUndefined(newTarget)) {
+      return JS_ThrowTypeError(ctx, "URLSearchParams constructor requires 'new'");
     }
+    const auto classId = static_cast<JSClassID>(magic);
+    // URL and its URLSearchParams wrapper can independently retain these pairs.
+    auto data = std::make_shared<SearchParamsData>();
+    if (argc >= 1 && !JS_IsUndefined(argv[0])) {
+      if (auto* other = static_cast<ParamsWrapper*>(JS_GetOpaque(argv[0], classId))) {
+        data->list = other->data->list;
+      } else if (JS_IsObject(argv[0])) {
+        QuickJsValueOwner global(ctx, JS_GetGlobalObject(ctx));
+        QuickJsValueOwner symbol(ctx, JS_GetPropertyStr(ctx, global.get(), "Symbol"));
+        if (JS_IsException(symbol.get())) {
+          return JS_EXCEPTION;
+        }
+        QuickJsValueOwner iteratorSymbol(ctx, JS_GetPropertyStr(ctx, symbol.get(), "iterator"));
+        if (JS_IsException(iteratorSymbol.get())) {
+          return JS_EXCEPTION;
+        }
+        // Thread affinity: owning context thread only.
+        struct AtomOwner {
+          AtomOwner(JSContext* context, JSAtom key) : ctx(context), atom(key) {}
+          AtomOwner(const AtomOwner&) = delete;
+          AtomOwner& operator=(const AtomOwner&) = delete;
+          AtomOwner(AtomOwner&&) = delete;
+          AtomOwner& operator=(AtomOwner&&) = delete;
+          JSContext* ctx;
+          JSAtom atom;
+          ~AtomOwner() { JS_FreeAtom(ctx, atom); }
+        } iteratorKey{ctx, JS_ValueToAtom(ctx, iteratorSymbol.get())};
+        if (JS_HasException(ctx)) {
+          return JS_EXCEPTION;
+        }
+        QuickJsValueOwner iteratorFn(ctx, JS_GetProperty(ctx, argv[0], iteratorKey.atom));
+        if (JS_IsException(iteratorFn.get())) {
+          return JS_EXCEPTION;
+        }
+        if (JS_IsFunction(ctx, iteratorFn.get())) {
+          QuickJsValueOwner iterator(ctx, JS_Call(ctx, iteratorFn.get(), argv[0], 0, nullptr));
+          if (JS_IsException(iterator.get())) {
+            return JS_EXCEPTION;
+          }
+          QuickJsValueOwner next(ctx, JS_GetPropertyStr(ctx, iterator.get(), "next"));
+          if (JS_IsException(next.get())) {
+            return JS_EXCEPTION;
+          }
+          for (;;) {
+            QuickJsValueOwner step(ctx, JS_Call(ctx, next.get(), iterator.get(), 0, nullptr));
+            if (JS_IsException(step.get())) {
+              return JS_EXCEPTION;
+            }
+            QuickJsValueOwner done(ctx, JS_GetPropertyStr(ctx, step.get(), "done"));
+            if (JS_IsException(done.get())) {
+              return JS_EXCEPTION;
+            }
+            if (JS_ToBool(ctx, done.get()) > 0) {
+              break;
+            }
+            QuickJsValueOwner pair(ctx, JS_GetPropertyStr(ctx, step.get(), "value"));
+            if (JS_IsException(pair.get())) {
+              return JS_EXCEPTION;
+            }
+            QuickJsValueOwner key(ctx, JS_GetPropertyUint32(ctx, pair.get(), 0));
+            if (JS_IsException(key.get())) {
+              return JS_EXCEPTION;
+            }
+            QuickJsValueOwner value(ctx, JS_GetPropertyUint32(ctx, pair.get(), 1));
+            if (JS_IsException(value.get())) {
+              return JS_EXCEPTION;
+            }
+            int64_t length = 0;
+            if (JS_GetLength(ctx, pair.get(), &length) < 0) {
+              return JS_EXCEPTION;
+            }
+            if (length != 2) {
+              return JS_ThrowTypeError(ctx, "URLSearchParams pair must have length 2");
+            }
+            bool ok = false;
+            auto k = jsToString(ctx, key.get(), ok);
+            if (!ok) {
+              return JS_EXCEPTION;
+            }
+            auto v = jsToString(ctx, value.get(), ok);
+            if (!ok) {
+              return JS_EXCEPTION;
+            }
+            data->list.emplace_back(std::move(k), std::move(v));
+          }
+        } else {
+          // Thread affinity: owning context thread only. Owns the enumeration.
+          struct Properties {
+            explicit Properties(JSContext* context) : ctx(context) {}
+            Properties(const Properties&) = delete;
+            Properties& operator=(const Properties&) = delete;
+            Properties(Properties&&) = delete;
+            Properties& operator=(Properties&&) = delete;
+            JSContext* ctx;
+            JSPropertyEnum* props = nullptr;
+            uint32_t count = 0;
+            ~Properties() { JS_FreePropertyEnum(ctx, props, count); }
+          } properties{ctx};
+          if (JS_GetOwnPropertyNames(ctx, &properties.props, &properties.count, argv[0],
+                                     kQuickJsEnumerableStrings) < 0) {
+            return JS_EXCEPTION;
+          }
+          for (uint32_t i = 0; i < properties.count; ++i) {
+            QuickJsValueOwner key(ctx, JS_AtomToString(ctx, properties.props[i].atom));
+            if (JS_IsException(key.get())) {
+              return JS_EXCEPTION;
+            }
+            QuickJsValueOwner value(ctx, JS_GetProperty(ctx, argv[0], properties.props[i].atom));
+            if (JS_IsException(value.get())) {
+              return JS_EXCEPTION;
+            }
+            bool ok = false;
+            auto k = jsToString(ctx, key.get(), ok);
+            if (!ok) {
+              return JS_EXCEPTION;
+            }
+            auto v = jsToString(ctx, value.get(), ok);
+            if (!ok) {
+              return JS_EXCEPTION;
+            }
+            data->list.emplace_back(std::move(k), std::move(v));
+          }
+        }
+      } else {
+        bool ok = false;
+        auto text = jsToString(ctx, argv[0], ok);
+        if (!ok) {
+          return JS_EXCEPTION;
+        }
+        parseParamsString(text, data->list);
+      }
+    }
+    QuickJsValueOwner proto(ctx, JS_GetPropertyStr(ctx, newTarget, "prototype"));
+    if (JS_IsException(proto.get())) {
+      return JS_EXCEPTION;
+    }
+    QuickJsValueOwner object(ctx, JS_NewObjectProtoClass(ctx, proto.get(), classId));
+    if (JS_IsException(object.get())) {
+      return JS_EXCEPTION;
+    }
+    auto wrapper = std::make_unique<ParamsWrapper>();
+    wrapper->data = std::move(data);
+    JS_SetOpaque(object.get(), wrapper.release());
+    return object.release();
+  } catch (const std::bad_alloc&) {
+    return JS_ThrowOutOfMemory(ctx);
   }
-
-  JSValue proto = JS_GetPropertyStr(ctx, newTarget, "prototype");
-  if (JS_IsException(proto)) return JS_EXCEPTION;
-  JSValue obj = JS_NewObjectProtoClass(ctx, proto, classId);
-  JS_FreeValue(ctx, proto);
-  if (JS_IsException(obj)) return JS_EXCEPTION;
-  JS_SetOpaque(obj, new ParamsWrapper{std::move(data)});
-  return obj;
 }
 
 inline JSValue paramsGet(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv,
@@ -1136,11 +1205,49 @@ inline JSValue paramsDelete(JSContext* ctx, JSValueConst thisVal, int argc, JSVa
   return JS_UNDEFINED;
 }
 
+// Thread affinity: caller thread only. Borrows a key for one comparison.
+struct Utf16KeyCursor {
+  std::string_view bytes;
+  uint16_t trailing = 0;
+  bool empty() const { return bytes.empty() && trailing == 0; }
+  uint16_t next() {
+    if (trailing) {
+      const auto unit = trailing;
+      trailing = 0;
+      return unit;
+    }
+    const auto lead = static_cast<uint8_t>(bytes.front());
+    const size_t count = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+    uint32_t cp = static_cast<uint32_t>(lead) & (count == 1 ? 0x7Fu : count == 2 ? 0x1Fu : count == 3 ? 0x0Fu : 0x07u);
+    for (size_t i = 1; i < count && i < bytes.size(); ++i) {
+      cp = (cp << 6u) | (static_cast<uint32_t>(static_cast<uint8_t>(bytes[i])) & 0x3Fu);
+    }
+    bytes.remove_prefix(std::min(count, bytes.size()));
+    if (cp < 0x10000u) {
+      return static_cast<uint16_t>(cp);
+    }
+    cp -= 0x10000u;
+    trailing = static_cast<uint16_t>(0xDC00u + (cp & 0x3FFu));
+    return static_cast<uint16_t>(0xD800u + (cp >> 10u));
+  }
+};
+
+inline bool utf16KeyLess(std::string_view a, std::string_view b) {
+  Utf16KeyCursor left{a}, right{b};
+  while (!left.empty() && !right.empty()) {
+    const auto x = left.next(), y = right.next();
+    if (x != y) {
+      return x < y;
+    }
+  }
+  return left.empty() && !right.empty();
+}
+
 inline JSValue paramsSort(JSContext* ctx, JSValueConst thisVal, int, JSValueConst*, int magic) {
   auto* w = requireParams(ctx, thisVal, magic);
   if (!w) return JS_EXCEPTION;
   std::stable_sort(w->data->list.begin(), w->data->list.end(),
-                   [](const auto& a, const auto& b) { return a.first < b.first; });
+                   [](const auto& a, const auto& b) { return utf16KeyLess(a.first, b.first); });
   syncParamsToOwner(*w->data);
   return JS_UNDEFINED;
 }
@@ -1288,14 +1395,13 @@ inline bool parseUrlArgs(JSContext* ctx, int argc, JSValueConst* argv, UrlRecord
 }
 
 inline JSValue urlCtor(JSContext* ctx, JSValueConst newTarget, int argc, JSValueConst* argv,
-                       int, JSValue* funcData) {
+                       int magic) {
   if (JS_IsUndefined(newTarget)) {
     return JS_ThrowTypeError(ctx, "URL constructor requires 'new'");
   }
-  uint32_t urlClassId = 0;
-  uint32_t paramsClassId = 0;
-  JS_ToUint32(ctx, &urlClassId, funcData[0]);
-  JS_ToUint32(ctx, &paramsClassId, funcData[1]);
+  const auto urlClassId = static_cast<JSClassID>(magic);
+  // install() reserves these adjacent class IDs before any guest callbacks.
+  const auto paramsClassId = urlClassId - 1;
 
   UrlRecord rec;
   std::string errMsg;
@@ -1319,7 +1425,7 @@ inline JSValue urlCanParse(JSContext* ctx, JSValueConst, int argc, JSValueConst*
   return JS_NewBool(ctx, ok);
 }
 
-inline JSValue urlParseStatic(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv,
+inline JSValue urlParseStatic(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv,
                               int, JSValue* funcData) {
   uint32_t urlClassId = 0;
   uint32_t paramsClassId = 0;
@@ -1332,10 +1438,9 @@ inline JSValue urlParseStatic(JSContext* ctx, JSValueConst thisVal, int argc, JS
     if (JS_HasException(ctx)) return JS_EXCEPTION;
     return JS_NULL;
   }
-  JSValue proto = JS_GetPropertyStr(ctx, thisVal, "prototype");
-  if (JS_IsException(proto) || !JS_IsObject(proto)) {
-    JS_FreeValue(ctx, proto);
-    proto = JS_GetClassProto(ctx, static_cast<JSClassID>(urlClassId));
+  JSValue proto = JS_GetClassProto(ctx, static_cast<JSClassID>(urlClassId));
+  if (JS_IsException(proto)) {
+    return JS_EXCEPTION;
   }
   JSValue obj = createUrlObject(ctx, proto, static_cast<JSClassID>(urlClassId),
                                 static_cast<JSClassID>(paramsClassId), std::move(rec));
@@ -1353,9 +1458,11 @@ inline JSValue urlGetHref(JSContext* ctx, JSValueConst thisVal, int, JSValueCons
 inline JSValue urlSetHref(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv,
                           int magic) {
   auto* w = requireUrl(ctx, thisVal, magic);
-  if (!w || argc < 1) return JS_EXCEPTION;
+  if (!w) {
+    return JS_EXCEPTION;
+  }
   bool ok = false;
-  std::string s = jsToString(ctx, argv[0], ok);
+  std::string s = jsToString(ctx, argc ? argv[0] : JS_UNDEFINED, ok);
   if (!ok) return JS_EXCEPTION;
   auto parsed = parseUrl(s, nullptr);
   if (!parsed.has_value()) return JS_ThrowTypeError(ctx, "Invalid URL: %s", s.c_str());
@@ -1385,9 +1492,11 @@ inline JSValue urlGetProtocol(JSContext* ctx, JSValueConst thisVal, int, JSValue
 inline JSValue urlSetProtocol(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv,
                               int magic) {
   auto* w = requireUrl(ctx, thisVal, magic);
-  if (!w || argc < 1) return JS_EXCEPTION;
+  if (!w) {
+    return JS_EXCEPTION;
+  }
   bool ok = false;
-  std::string raw = jsToString(ctx, argv[0], ok);
+  std::string raw = jsToString(ctx, argc ? argv[0] : JS_UNDEFINED, ok);
   if (!ok) return JS_EXCEPTION;
   if (!raw.empty() && raw.back() == ':') raw.pop_back();
   if (raw.empty() || !isAsciiAlpha(static_cast<unsigned char>(raw[0]))) return JS_UNDEFINED;
@@ -1397,6 +1506,12 @@ inline JSValue urlSetProtocol(JSContext* ctx, JSValueConst thisVal, int argc, JS
     lower.push_back(static_cast<char>(std::tolower(c)));
   }
   if (isSpecialScheme(w->record->scheme) != isSpecialScheme(lower)) return JS_UNDEFINED;
+  if (lower == "file" && (!w->record->username.empty() || !w->record->password.empty() || w->record->port)) {
+    return JS_UNDEFINED;
+  }
+  if (w->record->scheme == "file" && w->record->host && w->record->host->empty()) {
+    return JS_UNDEFINED;
+  }
   w->record->scheme = lower;
   if (auto def = defaultPortFor(lower); def && w->record->port == def) {
     w->record->port = std::nullopt;
@@ -1413,9 +1528,11 @@ inline JSValue urlGetUsername(JSContext* ctx, JSValueConst thisVal, int, JSValue
 inline JSValue urlSetUsername(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv,
                               int magic) {
   auto* w = requireUrl(ctx, thisVal, magic);
-  if (!w || argc < 1) return JS_EXCEPTION;
+  if (!w) {
+    return JS_EXCEPTION;
+  }
   bool ok = false;
-  std::string s = jsToString(ctx, argv[0], ok);
+  std::string s = jsToString(ctx, argc ? argv[0] : JS_UNDEFINED, ok);
   if (!ok) return JS_EXCEPTION;
   if (w->record->host.has_value() && !w->record->host->empty() && w->record->scheme != "file") {
     w->record->username = percentEncodeUtf8(s, inUserinfoSet);
@@ -1432,9 +1549,11 @@ inline JSValue urlGetPassword(JSContext* ctx, JSValueConst thisVal, int, JSValue
 inline JSValue urlSetPassword(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv,
                               int magic) {
   auto* w = requireUrl(ctx, thisVal, magic);
-  if (!w || argc < 1) return JS_EXCEPTION;
+  if (!w) {
+    return JS_EXCEPTION;
+  }
   bool ok = false;
-  std::string s = jsToString(ctx, argv[0], ok);
+  std::string s = jsToString(ctx, argc ? argv[0] : JS_UNDEFINED, ok);
   if (!ok) return JS_EXCEPTION;
   if (w->record->host.has_value() && !w->record->host->empty() && w->record->scheme != "file") {
     w->record->password = percentEncodeUtf8(s, inUserinfoSet);
@@ -1452,12 +1571,19 @@ inline JSValue urlGetHost(JSContext* ctx, JSValueConst thisVal, int, JSValueCons
 inline JSValue urlSetHost(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv,
                           int magic) {
   auto* w = requireUrl(ctx, thisVal, magic);
-  if (!w || argc < 1 || w->record->opaquePath) return JS_UNDEFINED;
+  if (!w) {
+    return JS_EXCEPTION;
+  }
   bool ok = false;
-  std::string s = jsToString(ctx, argv[0], ok);
+  std::string s = jsToString(ctx, argc ? argv[0] : JS_UNDEFINED, ok);
   if (!ok) return JS_EXCEPTION;
+  if (w->record->opaquePath) {
+    return JS_UNDEFINED;
+  }
+  if (s.find('@') != std::string::npos) {
+    return JS_UNDEFINED;
+  }
   UrlRecord tmp = *w->record;
-  tmp.port = std::nullopt;
   if (parseAuthority(s, isSpecialScheme(tmp.scheme), tmp)) {
     w->record->host = tmp.host;
     w->record->port = tmp.port;
@@ -1475,10 +1601,15 @@ inline JSValue urlGetHostname(JSContext* ctx, JSValueConst thisVal, int, JSValue
 inline JSValue urlSetHostname(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv,
                               int magic) {
   auto* w = requireUrl(ctx, thisVal, magic);
-  if (!w || argc < 1 || w->record->opaquePath) return JS_UNDEFINED;
+  if (!w) {
+    return JS_EXCEPTION;
+  }
   bool ok = false;
-  std::string s = jsToString(ctx, argv[0], ok);
+  std::string s = jsToString(ctx, argc ? argv[0] : JS_UNDEFINED, ok);
   if (!ok) return JS_EXCEPTION;
+  if (w->record->opaquePath) {
+    return JS_UNDEFINED;
+  }
   if (auto h = parseHost(s, !isSpecialScheme(w->record->scheme))) {
     if (!h->empty() || w->record->scheme == "file") w->record->host = std::move(*h);
   }
@@ -1496,10 +1627,15 @@ inline JSValue urlGetPort(JSContext* ctx, JSValueConst thisVal, int, JSValueCons
 inline JSValue urlSetPort(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv,
                           int magic) {
   auto* w = requireUrl(ctx, thisVal, magic);
-  if (!w || argc < 1) return JS_EXCEPTION;
+  if (!w) {
+    return JS_EXCEPTION;
+  }
   bool ok = false;
-  std::string s = jsToString(ctx, argv[0], ok);
+  std::string s = jsToString(ctx, argc ? argv[0] : JS_UNDEFINED, ok);
   if (!ok) return JS_EXCEPTION;
+  if (!w->record->host || w->record->host->empty() || w->record->scheme == "file" || w->record->opaquePath) {
+    return JS_UNDEFINED;
+  }
   if (s.empty()) {
     w->record->port = std::nullopt;
     return JS_UNDEFINED;
@@ -1526,10 +1662,15 @@ inline JSValue urlGetPathname(JSContext* ctx, JSValueConst thisVal, int, JSValue
 inline JSValue urlSetPathname(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv,
                               int magic) {
   auto* w = requireUrl(ctx, thisVal, magic);
-  if (!w || argc < 1 || w->record->opaquePath) return JS_UNDEFINED;
+  if (!w) {
+    return JS_EXCEPTION;
+  }
   bool ok = false;
-  std::string s = jsToString(ctx, argv[0], ok);
+  std::string s = jsToString(ctx, argc ? argv[0] : JS_UNDEFINED, ok);
   if (!ok) return JS_EXCEPTION;
+  if (w->record->opaquePath) {
+    return JS_UNDEFINED;
+  }
   std::string_view v(s);
   if (!v.empty() && v.front() == '/') v.remove_prefix(1);
   w->record->path =
@@ -1548,9 +1689,11 @@ inline JSValue urlGetSearch(JSContext* ctx, JSValueConst thisVal, int, JSValueCo
 inline JSValue urlSetSearch(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv,
                             int magic) {
   auto* w = requireUrl(ctx, thisVal, magic);
-  if (!w || argc < 1) return JS_EXCEPTION;
+  if (!w) {
+    return JS_EXCEPTION;
+  }
   bool ok = false;
-  std::string s = jsToString(ctx, argv[0], ok);
+  std::string s = jsToString(ctx, argc ? argv[0] : JS_UNDEFINED, ok);
   if (!ok) return JS_EXCEPTION;
   if (s.empty()) {
     w->record->query = std::nullopt;
@@ -1586,9 +1729,11 @@ inline JSValue urlGetHash(JSContext* ctx, JSValueConst thisVal, int, JSValueCons
 inline JSValue urlSetHash(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv,
                           int magic) {
   auto* w = requireUrl(ctx, thisVal, magic);
-  if (!w || argc < 1) return JS_EXCEPTION;
+  if (!w) {
+    return JS_EXCEPTION;
+  }
   bool ok = false;
-  std::string s = jsToString(ctx, argv[0], ok);
+  std::string s = jsToString(ctx, argc ? argv[0] : JS_UNDEFINED, ok);
   if (!ok) return JS_EXCEPTION;
   if (s.empty()) {
     w->record->fragment = std::nullopt;
@@ -1608,13 +1753,15 @@ inline void defineProp(JSContext* ctx, JSValueConst proto, const char* name, JSV
   JS_FreeAtom(ctx, atom);
 }
 
-inline void install(JSContext* ctx) {
+inline void install(JSContext* ctx, bool publishUrl = true, bool publishParams = true) {
   JSRuntime* rt = JS_GetRuntime(ctx);
   JSValue global = JS_GetGlobalObject(ctx);
 
   // URLSearchParams class
   JSClassID paramsClassId = 0;
   JS_NewClassID(rt, &paramsClassId);
+  JSClassID urlClassId = 0;
+  JS_NewClassID(rt, &urlClassId);
   static const JSClassDef kParamsClassDef = {
       "URLSearchParams",
       paramsFinalizer,
@@ -1675,13 +1822,14 @@ inline void install(JSContext* ctx) {
   JSValue pCtor = JS_NewCFunctionMagic(ctx, paramsCtor, "URLSearchParams", 0,
                                        JS_CFUNC_constructor_magic, pMagic);
   JS_SetConstructor(ctx, pCtor, pProto);
-  JS_DefinePropertyValueStr(ctx, global, "URLSearchParams", pCtor,
-                            JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE);
+  if (publishParams) {
+    JS_DefinePropertyValueStr(ctx, global, "URLSearchParams", pCtor, kQuickJsWritableConfigurable);
+  } else {
+    JS_FreeValue(ctx, pCtor);
+  }
   JS_FreeValue(ctx, pProto);
 
   // URL class
-  JSClassID urlClassId = 0;
-  JS_NewClassID(rt, &urlClassId);
   static const JSClassDef kUrlClassDef = {
       "URL",
       urlFinalizer,
@@ -1744,15 +1892,18 @@ inline void install(JSContext* ctx) {
   JS_SetClassProto(ctx, urlClassId, JS_DupValue(ctx, uProto));
 
   JSValue classIds[2] = {JS_NewUint32(ctx, urlClassId), JS_NewUint32(ctx, paramsClassId)};
-  JSValue uCtor = JS_NewCFunctionData2(ctx, urlCtor, "URL", 1, 0, 2, classIds);
-  JS_SetConstructorBit(ctx, uCtor, true);
+  JSValue uCtor = JS_NewCFunctionMagic(ctx, urlCtor, "URL", 1, JS_CFUNC_constructor_magic, uMagic);
   JS_SetPropertyStr(ctx, uCtor, "canParse", JS_NewCFunction(ctx, urlCanParse, "canParse", 1));
   JS_SetPropertyStr(ctx, uCtor, "parse",
                     JS_NewCFunctionData2(ctx, urlParseStatic, "parse", 1, 0, 2, classIds));
   JS_FreeValue(ctx, classIds[0]);
   JS_FreeValue(ctx, classIds[1]);
   JS_SetConstructor(ctx, uCtor, uProto);
-  JS_DefinePropertyValueStr(ctx, global, "URL", uCtor, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE);
+  if (publishUrl) {
+    JS_DefinePropertyValueStr(ctx, global, "URL", uCtor, kQuickJsWritableConfigurable);
+  } else {
+    JS_FreeValue(ctx, uCtor);
+  }
   JS_FreeValue(ctx, uProto);
 
   JS_FreeValue(ctx, global);

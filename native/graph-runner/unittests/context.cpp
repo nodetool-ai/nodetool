@@ -10,14 +10,258 @@
 #include <iostream>
 #include <iterator>
 #include <nlohmann/json.hpp>
+#include <source_location>
 #include <stdexcept>
 #include <string>
 #include <thread>
 using Json = nlohmann::json;
+// Runs focused native sandbox regressions without the guest fixture bundle.
+int reviewRegressions(const std::string& selected) {
+  auto engine = gr::js::createQuickJsEngine();
+  auto sandbox = engine->object();
+  size_t interruptChecks = 0;
+  size_t interruptAfter = 0;
+  gr::host::installSandbox(*engine, sandbox,
+                           [&] { return interruptAfter && ++interruptChecks >= interruptAfter; });
+  int failures = 0;
+  const auto check = [&](const std::string& name, const std::string& code,
+                         const std::string& expectedError = "",
+                         std::source_location line = std::source_location::current()) {
+    if (!selected.empty() && name.find(selected) == std::string::npos) {
+      return;
+    }
+    interruptChecks = 0;
+    interruptAfter = name == "F1.arrayLikeInterrupt" ? 32 : 0;
+    try {
+      auto id =
+          engine->call(engine->get(sandbox, "start"), sandbox, {engine->string(Json{{"code", code}}.dump())});
+      auto output = engine->call(engine->get(sandbox, "step"), sandbox, {id});
+      auto result = Json::parse(engine->toString(output));
+      for (int event = 0; event < 50 && !result.value("done", false) && result.contains("event"); ++event) {
+        const auto token = result.at("event").at("token").get<double>();
+        engine->call(engine->get(sandbox, "resume"), sandbox,
+                     {id, engine->number(token), engine->string("null"), engine->boolean(false)});
+        output = engine->call(engine->get(sandbox, "step"), sandbox, {id});
+        result = Json::parse(engine->toString(output));
+      }
+      engine->call(engine->get(sandbox, "close"), sandbox, {id});
+      const auto& outcome = result.at("result");
+      const bool matched =
+          expectedError.empty()
+              ? outcome.value("success", false) && outcome.value("result", Json()) == true
+              : !outcome.value("success", true) && outcome.dump().find(expectedError) != std::string::npos;
+      const bool logMatched = name != "F7.consoleSymbols" ||
+          outcome.value("logs", Json()) == Json::array({"Symbol(x) {\n  \"a\": \"Symbol(x)\"\n}"});
+      if (!result.value("done", false) || !matched || !logMatched) {
+        throw std::runtime_error(result.dump());
+      }
+      std::cout << "PASS " << name << '\n';
+    } catch (const std::exception& error) {
+      ++failures;
+      std::cerr << "FAIL " << name << " at " << line.file_name() << ':' << line.line() << ": " << error.what()
+                << '\n';
+    }
+  };
+  check("F3.emptyUint8Decode", "return new TextDecoder().decode(new Uint8Array(0)) === '';");
+  check("F3.emptyArrayBufferDecode", "return new TextDecoder().decode(new ArrayBuffer(0)) === '';");
+  check("F3.emptyDataViewDecode",
+        "return new TextDecoder().decode(new DataView(new ArrayBuffer(0))) === '';");
+  check("F3.emptyEncodeInto", "const r = new TextEncoder().encodeInto('abc', new Uint8Array(0)); return "
+                              "r.read === 0 && r.written === 0;");
+  check("F1.arrayLikeInterrupt", "toHex({ length: 1024 * 1024 }); return true;", "interrupted");
+  check("F1.nonFiniteLength", R"JS(
+    for (const length of [Infinity, -Infinity, NaN]) {
+      try { toHex({ length }); return false; } catch (e) { if (e.name !== 'RangeError') throw e; }
+    }
+    return true;
+  )JS");
+  check("F1.elementConversion", R"JS(
+    try { toHex({ length: 1, 0: Symbol('x') }); }
+    catch (e) { return e.name === 'TypeError'; }
+    return false;
+  )JS");
+  check("F2.sparseResultBudget", R"JS(
+    const a = []; a.length = 50001;
+    Object.defineProperty(a, 0, { get() { throw new Error('walked oversized array'); } });
+    return a;
+  )JS",
+        "size limit exceeded");
+  check("F7.consoleSymbols", "await console.log(Symbol('x'), { a: Symbol('x') }); return true;");
+  check("F8.throwingTag", R"JS(
+    try { structuredClone({ get [Symbol.toStringTag]() { throw new Error('tag boom'); } }); }
+    catch (e) { return e.message === 'tag boom'; } return false;
+  )JS");
+  check("F8.bufferBrand", R"JS(
+    const c = structuredClone({ [Symbol.toStringTag]: 'ArrayBuffer', a: 1 });
+    return !(c instanceof ArrayBuffer) && c.a === 1;
+  )JS");
+  check("F8.typedArraySubclass", R"JS(
+    class Sub extends Uint8Array { get [Symbol.toStringTag]() { return 'Sub'; } }
+    const c = structuredClone(new Sub([1, 2]));
+    return c instanceof Uint8Array && c.length === 2 && c[1] === 2;
+  )JS");
+  check("F8.depthLimit", R"JS(
+    const root = {}; let p = root; for (let i = 0; i < 300; ++i) p = p.child = {};
+    try { structuredClone(root); } catch (e) { return e.name === 'RangeError'; } return false;
+  )JS");
+  check("F10.ipv4Endings", R"JS(
+    for (const host of ['1.2.3.4.5', '08', '0x100000000', '1.2.3.4.5.', '999999999999999999']) {
+      try { new URL('http://' + host + '/'); return false; } catch (e) { if (e.name !== 'TypeError') throw e; }
+    } return true;
+  )JS");
+  check("F10.punycode",
+        "try { new URL('https://xn--0.com/'); } catch (e) { return e.name === 'TypeError'; } return false;");
+  check("F10.nonStrictIdna", "return new URL('https://-ü.example/').hostname.startsWith('xn--') && new "
+                             "URL('https://ab--ü.example/').hostname.startsWith('xn--');");
+  check("F11.sameSchemeRelative", R"JS(
+    const base = 'http://example.com/a/b';
+    return new URL('http:foo/bar', base).href === 'http://example.com/a/foo/bar' &&
+      new URL('http:/foo', base).href === 'http://example.com/foo' &&
+      new URL('http://other/a', base).href === 'http://other/a';
+  )JS");
+  check("F12.constructorRequiresNew", "try { globalThis.URL('https://example.com'); } catch (e) { return "
+                                      "e.name === 'TypeError'; } return false;");
+  check("F12.detachedParse", "const { parse } = URL; const u = parse('https://example.com'); return u "
+                             "instanceof URL && u.href === 'https://example.com/';");
+  check("F12.setterReceivers", R"JS(
+    for (const name of ['href', 'protocol', 'host', 'hostname', 'pathname', 'username', 'password', 'port', 'search', 'hash']) {
+      try { Object.getOwnPropertyDescriptor(URL.prototype, name).set.call({}, 'a'); return false; }
+      catch (e) { if (e.name !== 'TypeError') throw e; }
+    } return true;
+  )JS");
+  check("F12.setterMissingArguments", R"JS(
+    const u = new URL('https://example.com');
+    Object.getOwnPropertyDescriptor(URL.prototype, 'pathname').set.call(u);
+    return u.pathname === '/undefined';
+  )JS");
+  check("F13.hostSetter", R"JS(
+    const u = new URL('https://example.com:8080/p'); u.host = 'other.com';
+    if (u.href !== 'https://other.com:8080/p') return false;
+    u.host = 'evil@next.com'; return u.href === 'https://other.com:8080/p';
+  )JS");
+  check("F13.fileSetters", R"JS(
+    const u = new URL('file:///tmp/a'); u.port = '8080';
+    const v = new URL('http://user:pass@example.com:8080/'); v.protocol = 'file:';
+    return u.href === 'file:///tmp/a' && v.href === 'http://user:pass@example.com:8080/';
+  )JS");
+  check("F13.emptyDelimiters", "const u = new URL('https://example.com/?a=1#b'); u.search = '?'; u.hash = "
+                               "'#'; return u.href === 'https://example.com/?#';");
+  check("F14.fatalReset", R"JS(
+    for (const bytes of [[65, 255], [65, 0xe2, 0x28]]) {
+      const d = new TextDecoder('utf-8', { fatal: true }); try { d.decode(new Uint8Array(bytes)); } catch {}
+      if (d.decode(new Uint8Array([0xef, 0xbb, 0xbf, 65])) !== 'A') return false;
+    } return true;
+  )JS");
+  check("F14.viewRange",
+        "try { new TextDecoder().decode({ buffer: new ArrayBuffer(8), byteOffset: 0x4000000000000000, "
+        "byteLength: 0x4000000000000000 }); } catch (e) { return e.name === 'TypeError'; } return false;");
+  check("F15.promiseResolveException", R"JS(
+    Promise.resolve = () => { throw new Error('resolve boom'); };
+    try { await parallelMap([1], x => x); } catch (e) { return e.message === 'resolve boom'; } return false;
+  )JS");
+  check("F16.utf16Sort", R"JS(
+    const p = new URLSearchParams([['\uff41', '1'], ['😀', '2'], ['😀', '3']]); p.sort();
+    return [...p.keys()].join(',') === '😀,😀,\uff41' && p.getAll('😀').join(',') === '2,3';
+  )JS");
+  check("F18.lazySiblings", R"JS(
+    for (const [a, b] of [['TextEncoder', 'TextDecoder'], ['URL', 'URLSearchParams'], ['structuredClone', 'DOMException']]) {
+      const custom = () => 1; globalThis[a] = custom; void globalThis[b];
+      if (globalThis[a] !== custom) return false;
+    } return true;
+  )JS");
+  check("F8.spoofedTransfer", R"JS(
+    try { structuredClone(1, { transfer: [{ [Symbol.toStringTag]: 'ArrayBuffer' }] }); }
+    catch (e) { return e.name === 'DataCloneError'; } return false;
+  )JS");
+  check("F8.spoofedViewCycle", R"JS(
+    const fake = { [Symbol.toStringTag]: 'Uint8Array' }; fake.buffer = fake;
+    const c = structuredClone(fake); return !(c instanceof Uint8Array) && c.buffer === c;
+  )JS");
+  check("F8.hasInstanceException", R"JS(
+    Object.defineProperty(Promise, Symbol.hasInstance, { value() { throw new Error('instance boom'); } });
+    try { structuredClone({}); } catch (e) { return e.message === 'instance boom'; } return false;
+  )JS");
+  check("F15.cloneGetters", R"JS(
+    for (const [object, key] of [[new Error('e'), 'name'], [new Error('e'), 'stack'], [/a/, 'source'], [/a/, 'flags']]) {
+      Object.defineProperty(object, key, { get() { throw new Error('clone boom'); } });
+      try { structuredClone(object); return false; } catch (e) { if (e.message !== 'clone boom') throw e; }
+    } return true;
+  )JS");
+  check("F15.paramsGetters", R"JS(
+    for (const key of ['a', Symbol.iterator]) {
+      const object = {}; Object.defineProperty(object, key, { enumerable: true, get() { throw new Error('params boom'); } });
+      try { new URLSearchParams(object); return false; } catch (e) { if (e.message !== 'params boom') throw e; }
+    } return true;
+  )JS");
+  check("F15.chainThenGetter", R"JS(
+    Promise.resolve = () => ({ get then() { throw new Error('chain boom'); } });
+    try { await parallelMap([1], x => x); } catch (e) { return e.message === 'chain boom'; } return false;
+  )JS");
+  check("F15.thenGetter", R"JS(
+    try { await parallelMap([1], () => ({ get then() { throw new Error('then boom'); } })); }
+    catch (e) { return e.message === 'then boom'; } return false;
+  )JS");
+  check("F14.viewGetters", R"JS(
+    for (const key of ['buffer', 'byteOffset', 'byteLength']) {
+      const view = { buffer: new ArrayBuffer(8), byteOffset: 0, byteLength: 8 };
+      Object.defineProperty(view, key, { get() { throw new Error('view boom'); } });
+      try { new TextDecoder().decode(view); return false; } catch (e) { if (e.message !== 'view boom') throw e; }
+    } return true;
+  )JS");
+  check("F18.lazyDescriptors", R"JS(
+    for (const [a, b] of [['TextDecoder', 'TextEncoder'], ['URLSearchParams', 'URL'], ['DOMException', 'structuredClone']]) {
+      const get = () => 'custom'; Object.defineProperty(globalThis, a, { get, configurable: false });
+      void globalThis[b]; if (Object.getOwnPropertyDescriptor(globalThis, a).get !== get) return false;
+    } return true;
+  )JS");
+  check("F18.canonicalSiblings", R"JS(
+    const url = new URL('https://example.com/?a=1');
+    if (!(url.searchParams instanceof URLSearchParams)) return false;
+    try { structuredClone(() => 1); } catch (e) { return e instanceof DOMException; } return false;
+  )JS");
+  check("F8.specialValues", R"JS(
+    const key = {}; const map = new Map([[key, key]]); key.map = map;
+    const input = { map, set: new Set([key]), date: new Date(1234), re: /a/gi, boxed: Object(12n) };
+    const out = structuredClone(input); const clonedKey = [...out.map.keys()][0];
+    return out.map.get(clonedKey) === clonedKey && clonedKey.map === out.map &&
+      out.set.has(clonedKey) && out.date.getTime() === 1234 && out.re.source === 'a' &&
+      out.re.flags === 'gi' && out.boxed.valueOf() === 12n;
+  )JS");
+  check("F8.viewAliases", R"JS(
+    const buffer = new ArrayBuffer(16); const view = new DataView(buffer, 1, 7);
+    view.setUint8(0, 42); const out = structuredClone({ buffer, view, typed: new Uint16Array(buffer, 2, 3) });
+    return out.buffer !== buffer && out.view instanceof DataView && out.view.buffer === out.buffer &&
+      out.typed.buffer === out.buffer && out.view.byteOffset === 1 && out.view.byteLength === 7 &&
+      out.view.getUint8(0) === 42 && out.typed.byteOffset === 2 && out.typed.length === 3;
+  )JS");
+  check("F10.longIdna", R"JS(
+    return new URL('https://' + 'ü'.repeat(65) + '.example/').hostname.startsWith('xn--') &&
+      new URL('https://-ü.' + 'a.'.repeat(600) + 'com/').hostname.length > 1024;
+  )JS");
+  check("F12.allMissingArguments", R"JS(
+    for (const name of ['protocol', 'host', 'hostname', 'username', 'password', 'port', 'search', 'hash', 'pathname']) {
+      const u = new URL('https://example.com/'); Object.getOwnPropertyDescriptor(URL.prototype, name).set.call(u);
+      if (['username', 'password', 'host', 'hostname'].includes(name) && u[name] !== 'undefined') return false;
+      if (name === 'search' && u.search !== '?undefined') return false;
+      if (name === 'hash' && u.hash !== '#undefined') return false;
+      if (name === 'pathname' && u.pathname !== '/undefined') return false;
+    }
+    try { Object.getOwnPropertyDescriptor(URL.prototype, 'href').set.call(new URL('https://example.com/')); }
+    catch (e) { return e.name === 'TypeError'; } return false;
+  )JS");
+  return failures ? 1 : 0;
+}
+
 int main(int argc, char **argv) {
   try {
+    if (argc >= 2 && std::string(argv[1]) == "--review") {
+      return reviewRegressions(argc >= 3 ? argv[2] : "");
+    }
     if (argc != 2)
       throw std::runtime_error("Expected fixture bundle");
+    if (reviewRegressions("") != 0) {
+      return 1;
+    }
     auto engine = gr::js::createQuickJsEngine();
     const auto temp =
         std::filesystem::temp_directory_path() /

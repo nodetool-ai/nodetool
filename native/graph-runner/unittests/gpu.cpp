@@ -1194,6 +1194,104 @@ void gatedWaitsFinishAfterTheSessionStops() {
   d->releaseRun("gate-stop");
 }
 
+void gateAttachmentFlushesPendingBatch() {
+  auto d = device();
+  CHECK(d != nullptr);
+  if (!d) {
+    return;
+  }
+  const auto pixels = gradient(12, 10, true);
+  const auto src = d->upload(pixels.data(), 12, 10, "review-F4");
+  const auto out =
+      d->run(*catalog, "color.invert@1", Json{{"amount", 0}}, {{"source", src}}, 12, 10, "review-F4");
+  auto gate = std::make_shared<ThreadedGate>(d, /*poll=*/true, /*closeAfterUnits=*/0);
+  d->attachBatchGate(gate);
+  uint32_t w = 0, h = 0;
+  CHECK(maxDiff(d->read(out, w, h), pixels) <= 1);
+  d->detachBatchGate();
+  d->releaseRun("review-F4");
+}
+
+void sparseComputeStartsCleared() {
+  auto d = device();
+  CHECK(d != nullptr);
+  if (!d) {
+    return;
+  }
+  gpu::Catalog custom = *catalog;
+  custom.hash ^= 0xF600u;
+  gpu::Module sparse;
+  sparse.key = "review.sparse@1";
+  sparse.kind = "compute";
+  sparse.entryPoint = "main";
+  sparse.wgsl = R"WGSL(
+    @group(0) @binding(0) var target: texture_storage_2d<rgba8unorm, write>;
+    @compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id: vec3u) {
+      if (id.x == 0u && id.y == 0u) { textureStore(target, vec2i(0, 0), vec4f(1, 0, 0, 1)); }
+    }
+  )WGSL";
+  sparse.layout = Json::parse(
+      R"([{"binding":0,"visibility":4,"storageTexture":{"access":"write-only","format":"rgba8unorm"}}])");
+  sparse.bindings.push_back({"target", 0, gpu::Binding::Kind::StorageTexture});
+  custom.modules.emplace(sparse.key, sparse);
+  const std::string runId = "review-F6";
+  std::vector<uint8_t> pixels(size_t{16} * 16 * 4, 255);
+  const auto src = d->upload(pixels.data(), 16, 16, runId);
+  const auto old = d->run(*catalog, "color.invert@1", Json{{"amount", 0}}, {{"source", src}}, 16, 16, runId);
+  d->release(old);
+  const auto out = d->run(custom, sparse.key, Json::object(), {}, 16, 16, runId);
+  uint32_t w = 0, h = 0;
+  const auto actual = d->read(out, w, h);
+  CHECK(actual[0] == 255 && actual[3] == 255);
+  CHECK(std::all_of(actual.begin() + 4, actual.end(), [](uint8_t v) { return v == 0; }));
+  d->releaseRun(runId);
+}
+
+// Before the fix, submitting after either failed run could abort wgpu-native.
+void failedBatchPassPreservesEarlierWork() {
+  auto d = device();
+  CHECK(d != nullptr);
+  if (!d) {
+    return;
+  }
+  gpu::Catalog custom = *catalog;
+  custom.hash ^= 0xF500u;
+  gpu::Module recipe;
+  recipe.key = "review.failedRecipe@1";
+  recipe.kind = "recipe";
+  recipe.intermediates = Json::object();
+  recipe.passes = Json::parse(R"([
+    {"op":{"id":"color.invert","version":1},"in":{"source":"source"},"out":"output","params":{"amount":1}},
+    {"op":{"id":"color.invert","version":1},"in":{"source":{"kind":"input","name":"missing"}},"out":"output","params":{"amount":1}}
+  ])");
+  custom.modules.emplace(recipe.key, recipe);
+  auto badBinding = custom.module("color.invert@1");
+  badBinding.key = "review.badBinding@1";
+  for (auto& b : badBinding.bindings) {
+    if (b.kind == gpu::Binding::Kind::Texture) {
+      b.name = "undeclared";
+    }
+  }
+  custom.modules.emplace(badBinding.key, badBinding);
+  const std::string runId = "review-F5";
+  const auto pixels = gradient(16, 16, true);
+  const auto src = d->upload(pixels.data(), 16, 16, runId);
+  for (const auto& key : {recipe.key, badBinding.key}) {
+    const auto good =
+        d->run(*catalog, "color.invert@1", Json{{"amount", 0}}, {{"source", src}}, 16, 16, runId);
+    bool threw = false;
+    try {
+      d->run(custom, key, Json{{"amount", 1}}, {{"source", src}}, 16, 16, runId);
+    } catch (const std::exception&) {
+      threw = true;
+    }
+    CHECK(threw);
+    uint32_t w = 0, h = 0;
+    CHECK(maxDiff(d->read(good, w, h), pixels) <= 1);
+  }
+  d->releaseRun(runId);
+}
+
 void textureAndStagingPoolReuse() {
   auto d = device();
   CHECK(d != nullptr);
@@ -1253,6 +1351,21 @@ int main(int argc, char** argv) {
   catalogText.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
   catalog = gpu::parseCatalog(catalogText);
 
+#ifdef NODETOOL_GRAPH_RUNNER_GPU
+  if (argc > 2 && std::string(argv[2]) == "--review-F6") {
+    sparseComputeStartsCleared();
+    return failures ? 1 : 0;
+  }
+  if (argc > 2 && std::string(argv[2]) == "--review-F5") {
+    failedBatchPassPreservesEarlierWork();
+    return failures ? 1 : 0;
+  }
+#endif
+  if (argc > 2 && std::string(argv[2]) == "--review-codec") {
+    codecRoundTrips();
+    std::printf("codecRoundTrips: %d checks, %d failures\n", checks, failures);
+    return failures ? 1 : 0;
+  }
   packerMatchesTypegpu();
   numbersFollowJavaScript();
   recipeParamsResolve();
@@ -1279,6 +1392,9 @@ int main(int argc, char** argv) {
   everyModuleRuns();
   texturesLiveForTheirRun();
   textureAndStagingPoolReuse();
+  gateAttachmentFlushesPendingBatch();
+  sparseComputeStartsCleared();
+  failedBatchPassPreservesEarlierWork();
   javascriptFunctions();
   alphaConversionsMatchTheFormula();
   catalogOwnerIsolation();

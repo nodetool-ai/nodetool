@@ -106,17 +106,27 @@ inline JSValue chainPromiseThen(JSContext* ctx, JSValue promise, JSValue onFulfi
 // already bounded by the guest memory limit.
 inline constexpr int64_t kMaxArrayLikeBytes = 16 * 1024 * 1024;
 
+bool pollBytesInterrupt(JSContext* ctx);
+
 inline bool extractBytesInput(JSContext* ctx, JSValueConst input, const char* where,
                               std::vector<uint8_t>& owned, const uint8_t*& outPtr,
-                              size_t& outLen) {
+                              size_t& outLen) try {
   if (JS_IsString(input)) {
     size_t len = 0;
-    const char* s = JS_ToCStringLen(ctx, &len, input);
+    const auto freeString = [ctx](const char* value) { JS_FreeCString(ctx, value); };
+    std::unique_ptr<const char, decltype(freeString)> s(JS_ToCStringLen(ctx, &len, input), freeString);
     if (!s) return false;
-    const auto* bytes = reinterpret_cast<const uint8_t*>(s);
+    const auto* bytes = reinterpret_cast<const uint8_t*>(s.get());
     owned.clear();
     owned.reserve(len);
+    size_t nextPoll = 0;
     for (size_t i = 0; i < len;) {
+      if (i >= nextPoll) {
+        if (!pollBytesInterrupt(ctx)) {
+          return false;
+        }
+        nextPoll = i + 4096;
+      }
       if (text_encoding::isWtf8Surrogate(bytes + i, len - i)) {
         owned.push_back(0xEF);
         owned.push_back(0xBF);
@@ -127,29 +137,32 @@ inline bool extractBytesInput(JSContext* ctx, JSValueConst input, const char* wh
         ++i;
       }
     }
-    JS_FreeCString(ctx, s);
     outPtr = owned.data();
     outLen = owned.size();
     return true;
   }
 
-  // Fast path: Uint8Array / TypedArray.
+  // Fast path: Uint8Array / TypedArray. Keep a copy because extracting a
+  // second argument (HMAC) can invoke a guest getter that detaches this buffer.
   if (JS_GetTypedArrayType(input) == JS_TYPED_ARRAY_UINT8) {
     size_t off = 0, len = 0;
-    JSValue buf = JS_GetTypedArrayBuffer(ctx, input, &off, &len, nullptr);
-    if (!JS_IsException(buf)) {
-      size_t bufSize = 0;
-      uint8_t* ptr = JS_GetArrayBuffer(ctx, &bufSize, buf);
-      if (ptr && off + len <= bufSize) {
+    QuickJsValueOwner buf(ctx, JS_GetTypedArrayBuffer(ctx, input, &off, &len, nullptr));
+    if (JS_IsException(buf.get())) {
+      return false;
+    }
+    size_t bufSize = 0;
+    uint8_t* ptr = JS_GetArrayBuffer(ctx, &bufSize, buf.get());
+    if (JS_HasException(ctx)) {
+      return false;
+    }
+    if (off <= bufSize && len <= bufSize - off) {
+      owned.clear();
+      if (len) {
         owned.assign(ptr + off, ptr + off + len);
-        JS_FreeValue(ctx, buf);
-        outPtr = owned.data();
-        outLen = owned.size();
-        return true;
       }
-      JS_FreeValue(ctx, buf);
-    } else {
-      JS_FreeValue(ctx, JS_GetException(ctx));
+      outPtr = owned.data();
+      outLen = owned.size();
+      return true;
     }
   }
 
@@ -158,25 +171,34 @@ inline bool extractBytesInput(JSContext* ctx, JSValueConst input, const char* wh
     JSValue lenVal = JS_GetPropertyStr(ctx, input, "length");
     if (JS_IsException(lenVal)) return false;
     if (JS_IsNumber(lenVal)) {
-      int64_t len = 0;
-      JS_ToInt64(ctx, &len, lenVal);
+      double rawLength = 0;
+      const int status = JS_ToFloat64(ctx, &rawLength, lenVal);
       JS_FreeValue(ctx, lenVal);
-      if (len < 0) len = 0;
-      // `owned` is host memory outside JS_SetMemoryLimit and `length` is a
-      // guest number, so bound it before allocating.
-      if (len > kMaxArrayLikeBytes) {
-        JS_ThrowRangeError(ctx, "%s: array-like input is larger than %lld bytes", where,
-                           static_cast<long long>(kMaxArrayLikeBytes));
+      if (status < 0) {
+        return false;
+      }
+      if (!std::isfinite(rawLength) || rawLength > static_cast<double>(kMaxArrayLikeBytes)) {
+        JS_ThrowRangeError(ctx, "%s: array-like input exceeds byte limit", where);
+        return false;
+      }
+      const int64_t len = rawLength > 0 ? static_cast<int64_t>(rawLength) : 0;
+      if (!pollBytesInterrupt(ctx)) {
         return false;
       }
       owned.resize(static_cast<size_t>(len));
       for (int64_t i = 0; i < len; ++i) {
+        if ((static_cast<uint64_t>(i) & uint64_t{4095}) == 0 && !pollBytesInterrupt(ctx)) {
+          return false;
+        }
         JSValue item = JS_GetPropertyUint32(ctx, input, static_cast<uint32_t>(i));
         if (JS_IsException(item)) return false;
         uint32_t v = 0;
-        JS_ToUint32(ctx, &v, item);
+        const int converted = JS_ToUint32(ctx, &v, item);
         JS_FreeValue(ctx, item);
-        owned[static_cast<size_t>(i)] = static_cast<uint8_t>(v & 0xFF);
+        if (converted < 0) {
+          return false;
+        }
+        owned[static_cast<size_t>(i)] = static_cast<uint8_t>(v & 0xFFu);
       }
       outPtr = owned.data();
       outLen = owned.size();
@@ -185,11 +207,13 @@ inline bool extractBytesInput(JSContext* ctx, JSValueConst input, const char* wh
     JS_FreeValue(ctx, lenVal);
 
     JSValue thenVal = JS_GetPropertyStr(ctx, input, "then");
+    if (JS_IsException(thenVal)) {
+      return false;
+    }
     const bool isThenable = JS_IsFunction(ctx, thenVal);
     JS_FreeValue(ctx, thenVal);
     if (isThenable) {
-      JS_ThrowTypeError(ctx, "%s: expected a Uint8Array or string, got a Promise — await it first",
-                        where);
+      JS_ThrowTypeError(ctx, "%s: expected a Uint8Array or string, got a Promise — await it first", where);
       return false;
     }
   }
@@ -203,6 +227,9 @@ inline bool extractBytesInput(JSContext* ctx, JSValueConst input, const char* wh
   else if (JS_IsFunction(ctx, input)) kind = "function";
   else if (JS_IsObject(input)) kind = "object";
   JS_ThrowTypeError(ctx, "%s: expected a Uint8Array or string, got a %s", where, kind);
+  return false;
+} catch (const std::bad_alloc&) {
+  JS_ThrowOutOfMemory(ctx);
   return false;
 }
 
@@ -312,6 +339,33 @@ inline JSValue fromHexFn(JSContext* ctx, JSValueConst, int argc, JSValueConst* a
 // Console formatting (circular-safe, function-label safe)
 // ---------------------------------------------------------------------------
 
+inline std::string consoleScalarString(JSContext* ctx, JSValueConst value) {
+  JSValue rendered = JS_UNDEFINED;
+  if (JS_IsSymbol(value)) {
+    QuickJsValueOwner global(ctx, JS_GetGlobalObject(ctx));
+    QuickJsValueOwner stringFn(ctx, JS_GetPropertyStr(ctx, global.get(), "String"));
+    if (!JS_IsException(stringFn.get())) {
+      rendered = JS_Call(ctx, stringFn.get(), JS_UNDEFINED, 1, &value);
+    } else {
+      rendered = JS_EXCEPTION;
+    }
+  } else {
+    rendered = JS_ToString(ctx, value);
+  }
+  QuickJsValueOwner text(ctx, rendered);
+  if (JS_IsException(text.get())) {
+    QuickJsValueOwner error(ctx, JS_GetException(ctx));
+    return "[unprintable]";
+  }
+  const auto freeString = [ctx](const char* str) { JS_FreeCString(ctx, str); };
+  std::unique_ptr<const char, decltype(freeString)> str(JS_ToCString(ctx, text.get()), freeString);
+  if (!str) {
+    QuickJsValueOwner error(ctx, JS_GetException(ctx));
+    return "[unprintable]";
+  }
+  return str.get();
+}
+
 inline void formatJsonValue(JSContext* ctx, JSValueConst val, std::unordered_set<void*>& seen,
                             int indent, std::string& out);
 
@@ -395,11 +449,7 @@ inline void formatJsonValue(JSContext* ctx, JSValueConst val, std::unordered_set
     return;
   }
   if (JS_IsBigInt(val) || JS_IsSymbol(val)) {
-    const char* s = JS_ToCString(ctx, val);
-    if (s) {
-      appendJsonString(s, out);
-      JS_FreeCString(ctx, s);
-    }
+    appendJsonString(consoleScalarString(ctx, val), out);
     return;
   }
   if (!JS_IsObject(val)) {
@@ -497,10 +547,7 @@ inline std::string formatConsoleArg(JSContext* ctx, JSValueConst val) {
   }
   if (JS_IsFunction(ctx, val)) return functionLabel(ctx, val);
   if (JS_IsSymbol(val) || JS_IsBigInt(val) || JS_IsBool(val) || JS_IsNumber(val)) {
-    const char* s = JS_ToCString(ctx, val);
-    std::string out = s ? std::string(s) : std::string{};
-    if (s) JS_FreeCString(ctx, s);
-    return out;
+    return consoleScalarString(ctx, val);
   }
   std::unordered_set<void*> seen;
   std::string out;
@@ -512,28 +559,29 @@ inline std::string formatConsoleArg(JSContext* ctx, JSValueConst val) {
 // parallelMap(items, fn, concurrency = 5)
 // ---------------------------------------------------------------------------
 
+// Thread affinity: owning QuickJS runtime thread only.
 struct ParallelMapState {
+  JSRuntime* runtime = nullptr;
   JSValue list = JS_UNDEFINED;
   JSValue fn = JS_UNDEFINED;
   JSValue results = JS_UNDEFINED;
   JSValue resolve = JS_UNDEFINED;
   JSValue reject = JS_UNDEFINED;
-  uint32_t total = 0;
-  uint32_t next = 0;
-  uint32_t remaining = 0;
+  uint32_t total = 0, next = 0, remaining = 0;
   bool settled = false;
   JSClassID classId = 0;
+  ~ParallelMapState() {
+    JS_FreeValueRT(runtime, list);
+    JS_FreeValueRT(runtime, fn);
+    JS_FreeValueRT(runtime, results);
+    JS_FreeValueRT(runtime, resolve);
+    JS_FreeValueRT(runtime, reject);
+  }
 };
 
-inline void parallelMapFinalizer(JSRuntime* rt, JSValue val) {
-  auto* st = static_cast<ParallelMapState*>(JS_GetOpaque(val, JS_GetClassID(val)));
-  if (!st) return;
-  JS_FreeValueRT(rt, st->list);
-  JS_FreeValueRT(rt, st->fn);
-  JS_FreeValueRT(rt, st->results);
-  JS_FreeValueRT(rt, st->resolve);
-  JS_FreeValueRT(rt, st->reject);
-  delete st;
+inline void parallelMapFinalizer(JSRuntime*, JSValue value) {
+  std::unique_ptr<ParallelMapState> state(
+      static_cast<ParallelMapState*>(JS_GetOpaque(value, JS_GetClassID(value))));
 }
 
 inline void parallelMapGcMark(JSRuntime* rt, JSValueConst val, JS_MarkFunc* markFunc) {
@@ -547,6 +595,7 @@ inline void parallelMapGcMark(JSRuntime* rt, JSValueConst val, JS_MarkFunc* mark
 }
 
 inline void parallelMapPumpOne(JSContext* ctx, JSValueConst holder);
+inline void parallelMapRejectPending(JSContext* ctx, ParallelMapState& state);
 
 inline JSValue parallelMapOnFulfilled(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv,
                                       int, JSValue* funcData) {
@@ -557,7 +606,10 @@ inline JSValue parallelMapOnFulfilled(JSContext* ctx, JSValueConst, int argc, JS
   if (!st || st->settled) return JS_UNDEFINED;
 
   JSValue val = argc >= 1 ? JS_DupValue(ctx, argv[0]) : JS_UNDEFINED;
-  JS_SetPropertyUint32(ctx, st->results, index, val);
+  if (JS_SetPropertyUint32(ctx, st->results, index, val) < 0) {
+    parallelMapRejectPending(ctx, *st);
+    return JS_UNDEFINED;
+  }
   --st->remaining;
   if (st->remaining == 0) {
     st->settled = true;
@@ -582,111 +634,132 @@ inline JSValue parallelMapOnRejected(JSContext* ctx, JSValueConst, int argc, JSV
   return JS_UNDEFINED;
 }
 
-inline void parallelMapPumpOne(JSContext* ctx, JSValueConst holder) {
-  auto* st = static_cast<ParallelMapState*>(JS_GetOpaque(holder, JS_GetClassID(holder)));
-  if (!st || st->settled || st->next >= st->total) return;
-
-  const uint32_t i = st->next++;
-  JSValue item = JS_GetPropertyUint32(ctx, st->list, i);
-  JSValue idxVal = JS_NewUint32(ctx, i);
-  JSValue callArgs[2] = {item, idxVal};
-  JSValue ret = JS_Call(ctx, st->fn, JS_UNDEFINED, 2, callArgs);
-  JS_FreeValue(ctx, item);
-  JS_FreeValue(ctx, idxVal);
-
-  if (JS_IsException(ret)) {
-    JSValue err = JS_GetException(ctx);
-    st->settled = true;
-    JSValue r = JS_Call(ctx, st->reject, JS_UNDEFINED, 1, &err);
-    JS_FreeValue(ctx, err);
-    JS_FreeValue(ctx, r);
-    return;
-  }
-
-  JSValue global = JS_GetGlobalObject(ctx);
-  JSValue promCtor = JS_GetPropertyStr(ctx, global, "Promise");
-  JSValue resFn = JS_GetPropertyStr(ctx, promCtor, "resolve");
-  JSValue p = JS_Call(ctx, resFn, promCtor, 1, &ret);
-  JS_FreeValue(ctx, ret);
-  JS_FreeValue(ctx, resFn);
-  JS_FreeValue(ctx, promCtor);
-  JS_FreeValue(ctx, global);
-
-  JSValue fulData[2] = {JS_DupValue(ctx, holder), JS_NewUint32(ctx, i)};
-  JSValue onFul = JS_NewCFunctionData(ctx, parallelMapOnFulfilled, 1, 0, 2, fulData);
-  JS_FreeValue(ctx, fulData[0]);
-  JS_FreeValue(ctx, fulData[1]);
-
-  JSValue rejData[1] = {JS_DupValue(ctx, holder)};
-  JSValue onRej = JS_NewCFunctionData(ctx, parallelMapOnRejected, 1, 0, 1, rejData);
-  JS_FreeValue(ctx, rejData[0]);
-
-  JSValue chained = chainPromiseThen(ctx, p, onFul, onRej);
-  JS_FreeValue(ctx, chained);
+inline void parallelMapRejectPending(JSContext* ctx, ParallelMapState& state) {
+  state.settled = true;
+  QuickJsValueOwner error(ctx, JS_GetException(ctx));
+  JSValue arg = error.get();
+  QuickJsValueOwner result(ctx, JS_Call(ctx, state.reject, JS_UNDEFINED, 1, &arg));
 }
 
-inline JSValue parallelMapFn(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv,
-                             int magic) {
-  if (argc < 2 || !JS_IsFunction(ctx, argv[1])) {
-    JS_ThrowTypeError(ctx, "parallelMap: fn must be a function");
-    return rejectPromise(ctx, JS_GetException(ctx));
+inline void parallelMapPumpOne(JSContext* ctx, JSValueConst holder) {
+  auto* state = static_cast<ParallelMapState*>(JS_GetOpaque(holder, JS_GetClassID(holder)));
+  if (!state || state->settled || state->next >= state->total) {
+    return;
   }
-  JSValue global = JS_GetGlobalObject(ctx);
-  JSValue arrCtor = JS_GetPropertyStr(ctx, global, "Array");
-  JSValue fromFn = JS_GetPropertyStr(ctx, arrCtor, "from");
-  JSValue list = JS_Call(ctx, fromFn, arrCtor, 1, &argv[0]);
-  JS_FreeValue(ctx, fromFn);
-  JS_FreeValue(ctx, arrCtor);
-  JS_FreeValue(ctx, global);
-  if (JS_IsException(list)) return rejectPromise(ctx, JS_GetException(ctx));
+  const uint32_t index = state->next++;
+  const auto fail = [&] { parallelMapRejectPending(ctx, *state); };
+  QuickJsValueOwner item(ctx, JS_GetPropertyUint32(ctx, state->list, index));
+  if (JS_IsException(item.get())) {
+    fail();
+    return;
+  }
+  JSValue args[2] = {item.get(), JS_NewUint32(ctx, index)};
+  QuickJsValueOwner ret(ctx, JS_Call(ctx, state->fn, JS_UNDEFINED, 2, args));
+  if (JS_IsException(ret.get())) {
+    fail();
+    return;
+  }
+  QuickJsValueOwner global(ctx, JS_GetGlobalObject(ctx));
+  QuickJsValueOwner promiseCtor(ctx, JS_GetPropertyStr(ctx, global.get(), "Promise"));
+  if (JS_IsException(promiseCtor.get())) {
+    fail();
+    return;
+  }
+  QuickJsValueOwner resolve(ctx, JS_GetPropertyStr(ctx, promiseCtor.get(), "resolve"));
+  if (JS_IsException(resolve.get())) {
+    fail();
+    return;
+  }
+  JSValue value = ret.get();
+  QuickJsValueOwner promise(ctx, JS_Call(ctx, resolve.get(), promiseCtor.get(), 1, &value));
+  if (JS_IsException(promise.get())) {
+    fail();
+    return;
+  }
+  JSValue fulfilledData[2] = {holder, JS_NewUint32(ctx, index)};
+  QuickJsValueOwner fulfilled(ctx, JS_NewCFunctionData(ctx, parallelMapOnFulfilled, 1, 0, 2, fulfilledData));
+  if (JS_IsException(fulfilled.get())) {
+    fail();
+    return;
+  }
+  JSValue rejectedData[1] = {holder};
+  QuickJsValueOwner rejected(ctx, JS_NewCFunctionData(ctx, parallelMapOnRejected, 1, 0, 1, rejectedData));
+  if (JS_IsException(rejected.get())) {
+    fail();
+    return;
+  }
+  QuickJsValueOwner chained(
+      ctx, chainPromiseThen(ctx, promise.release(), fulfilled.release(), rejected.release()));
+  if (JS_IsException(chained.get())) {
+    fail();
+  }
+}
 
-  double rawConc = 5.0;
-  if (argc >= 3 && !JS_IsUndefined(argv[2])) {
-    if (JS_ToFloat64(ctx, &rawConc, argv[2]) < 0) {
-      JS_FreeValue(ctx, list);
+inline JSValue parallelMapFn(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv, int magic) {
+  try {
+    if (argc < 2 || !JS_IsFunction(ctx, argv[1])) {
+      JS_ThrowTypeError(ctx, "parallelMap: fn must be a function");
       return rejectPromise(ctx, JS_GetException(ctx));
     }
+    QuickJsValueOwner global(ctx, JS_GetGlobalObject(ctx));
+    QuickJsValueOwner arrayCtor(ctx, JS_GetPropertyStr(ctx, global.get(), "Array"));
+    if (JS_IsException(arrayCtor.get())) {
+      return rejectPromise(ctx, JS_GetException(ctx));
+    }
+    QuickJsValueOwner from(ctx, JS_GetPropertyStr(ctx, arrayCtor.get(), "from"));
+    if (JS_IsException(from.get())) {
+      return rejectPromise(ctx, JS_GetException(ctx));
+    }
+    QuickJsValueOwner list(ctx, JS_Call(ctx, from.get(), arrayCtor.get(), 1, &argv[0]));
+    if (JS_IsException(list.get())) {
+      return rejectPromise(ctx, JS_GetException(ctx));
+    }
+    double concurrency = 5;
+    if (argc >= 3 && !JS_IsUndefined(argv[2]) && JS_ToFloat64(ctx, &concurrency, argv[2]) < 0) {
+      return rejectPromise(ctx, JS_GetException(ctx));
+    }
+    const uint32_t limit = std::isfinite(concurrency)
+                               ? static_cast<uint32_t>(std::clamp(std::floor(concurrency), 1.0, 32.0))
+                               : 5;
+    int64_t total = 0;
+    if (JS_GetLength(ctx, list.get(), &total) < 0) {
+      return rejectPromise(ctx, JS_GetException(ctx));
+    }
+    if (total == 0) {
+      return resolvePromise(ctx, JS_NewArray(ctx));
+    }
+    JSValue funcs[2];
+    QuickJsValueOwner outer(ctx, JS_NewPromiseCapability(ctx, funcs));
+    if (JS_IsException(outer.get())) {
+      return JS_EXCEPTION;
+    }
+    QuickJsValueOwner resolve(ctx, funcs[0]), reject(ctx, funcs[1]);
+    QuickJsValueOwner holder(ctx, JS_NewObjectClass(ctx, magic));
+    if (JS_IsException(holder.get())) {
+      return JS_EXCEPTION;
+    }
+    QuickJsValueOwner results(ctx, JS_NewArray(ctx));
+    if (JS_IsException(results.get())) {
+      return JS_EXCEPTION;
+    }
+    auto state = std::make_unique<ParallelMapState>();
+    state->runtime = JS_GetRuntime(ctx);
+    state->list = list.release();
+    state->fn = JS_DupValue(ctx, argv[1]);
+    state->results = results.release();
+    state->resolve = resolve.release();
+    state->reject = reject.release();
+    state->total = static_cast<uint32_t>(total);
+    state->remaining = state->total;
+    state->classId = static_cast<JSClassID>(magic);
+    JS_SetOpaque(holder.get(), state.release());
+    for (uint32_t worker = 0; worker < std::min(limit, static_cast<uint32_t>(total)); ++worker) {
+      parallelMapPumpOne(ctx, holder.get());
+    }
+    return outer.release();
+  } catch (const std::bad_alloc&) {
+    return JS_ThrowOutOfMemory(ctx);
   }
-  uint32_t limit = 5;
-  if (std::isfinite(rawConc)) {
-    const double floored = std::floor(rawConc);
-    limit = static_cast<uint32_t>(std::clamp(floored, 1.0, 32.0));
-  }
-
-  int64_t totalSigned = 0;
-  JS_GetLength(ctx, list, &totalSigned);
-  const uint32_t total = totalSigned > 0 ? static_cast<uint32_t>(totalSigned) : 0;
-  if (total == 0) {
-    JS_FreeValue(ctx, list);
-    return resolvePromise(ctx, JS_NewArray(ctx));
-  }
-
-  JSValue funcs[2];
-  JSValue outer = JS_NewPromiseCapability(ctx, funcs);
-  if (JS_IsException(outer)) {
-    JS_FreeValue(ctx, list);
-    return JS_EXCEPTION;
-  }
-
-  const auto classId = static_cast<JSClassID>(magic);
-  JSValue holder = JS_NewObjectClass(ctx, static_cast<int>(classId));
-  auto* st = new ParallelMapState();
-  st->list = list;
-  st->fn = JS_DupValue(ctx, argv[1]);
-  st->results = JS_NewArray(ctx);
-  st->resolve = funcs[0];
-  st->reject = funcs[1];
-  st->total = total;
-  st->remaining = total;
-  st->classId = classId;
-  JS_SetOpaque(holder, st);
-
-  const uint32_t workers = std::min(limit, total);
-  for (uint32_t w = 0; w < workers; ++w) {
-    parallelMapPumpOne(ctx, holder);
-  }
-  JS_FreeValue(ctx, holder);
-  return outer;
 }
 
 // ---------------------------------------------------------------------------
@@ -1425,33 +1498,89 @@ enum LazyStaticKind : int {
   kLazyParallelMap = 6,
 };
 
-inline JSValue lazyStaticGetter(JSContext* ctx, JSValueConst, int, JSValueConst*, int magic) {
-  JSValue global = JS_GetGlobalObject(ctx);
+inline bool removeOriginalLazy(JSContext* ctx, JSValueConst global, const char* name, JSValueConst originals,
+                               int kind) {
+  // Thread affinity: this stack guard stays on the owning context thread.
+  struct AtomOwner {
+    AtomOwner(JSContext* context, JSAtom key) : ctx(context), atom(key) {}
+    AtomOwner(const AtomOwner&) = delete;
+    AtomOwner& operator=(const AtomOwner&) = delete;
+    AtomOwner(AtomOwner&&) = delete;
+    AtomOwner& operator=(AtomOwner&&) = delete;
+    JSContext* ctx;
+    JSAtom atom;
+    ~AtomOwner() { JS_FreeAtom(ctx, atom); }
+  } key{ctx, JS_NewAtom(ctx, name)};
+  if (key.atom == JS_ATOM_NULL) {
+    return false;
+  }
+  JSPropertyDescriptor desc{};
+  const int found = JS_GetOwnProperty(ctx, &desc, global, key.atom);
+  if (found <= 0) {
+    return false;
+  }
+  QuickJsValueOwner value(ctx, desc.value), getter(ctx, desc.getter), setter(ctx, desc.setter);
+  QuickJsValueOwner original(ctx, JS_GetPropertyUint32(ctx, originals, static_cast<uint32_t>(kind)));
+  const bool same = (static_cast<unsigned>(desc.flags) & kQuickJsGetSet) && JS_IsStrictEqual(ctx, getter.get(), original.get());
+  if (same) {
+    JS_DeleteProperty(ctx, global, key.atom, 0);
+  }
+  return same;
+}
+
+inline JSValue lazyStaticGetter(JSContext* ctx, JSValueConst, int, JSValueConst*, int magic,
+                                JSValue* funcData) {
+  QuickJsValueOwner global(ctx, JS_GetGlobalObject(ctx));
   const char* returnName = nullptr;
   switch (magic) {
     case kLazyTextEncoder:
-    case kLazyTextDecoder:
-      deleteGlobalProp(ctx, global, "TextEncoder");
-      deleteGlobalProp(ctx, global, "TextDecoder");
-      text_encoding::install(ctx);
+    case kLazyTextDecoder: {
+      const bool encoder =
+          removeOriginalLazy(ctx, global.get(), "TextEncoder", funcData[0], kLazyTextEncoder);
+      if (JS_HasException(ctx)) {
+        return JS_EXCEPTION;
+      }
+      const bool decoder =
+          removeOriginalLazy(ctx, global.get(), "TextDecoder", funcData[0], kLazyTextDecoder);
+      if (JS_HasException(ctx)) {
+        return JS_EXCEPTION;
+      }
+      text_encoding::install(ctx, encoder, decoder);
       returnName = magic == kLazyTextEncoder ? "TextEncoder" : "TextDecoder";
       break;
+    }
     case kLazyUrl:
-    case kLazyUrlSearchParams:
-      deleteGlobalProp(ctx, global, "URL");
-      deleteGlobalProp(ctx, global, "URLSearchParams");
-      url_native::install(ctx);
+    case kLazyUrlSearchParams: {
+      const bool url = removeOriginalLazy(ctx, global.get(), "URL", funcData[0], kLazyUrl);
+      if (JS_HasException(ctx)) {
+        return JS_EXCEPTION;
+      }
+      const bool params =
+          removeOriginalLazy(ctx, global.get(), "URLSearchParams", funcData[0], kLazyUrlSearchParams);
+      if (JS_HasException(ctx)) {
+        return JS_EXCEPTION;
+      }
+      url_native::install(ctx, url, params);
       returnName = magic == kLazyUrl ? "URL" : "URLSearchParams";
       break;
+    }
     case kLazyStructuredClone:
-    case kLazyDomException:
-      deleteGlobalProp(ctx, global, "structuredClone");
-      deleteGlobalProp(ctx, global, "DOMException");
-      structured_clone_native::install(ctx);
+    case kLazyDomException: {
+      const bool clone =
+          removeOriginalLazy(ctx, global.get(), "structuredClone", funcData[0], kLazyStructuredClone);
+      if (JS_HasException(ctx)) {
+        return JS_EXCEPTION;
+      }
+      const bool dom = removeOriginalLazy(ctx, global.get(), "DOMException", funcData[0], kLazyDomException);
+      if (JS_HasException(ctx)) {
+        return JS_EXCEPTION;
+      }
+      structured_clone_native::install(ctx, clone, dom);
       returnName = magic == kLazyStructuredClone ? "structuredClone" : "DOMException";
       break;
+    }
     case kLazyParallelMap: {
-      deleteGlobalProp(ctx, global, "parallelMap");
+      deleteGlobalProp(ctx, global.get(), "parallelMap");
       JSRuntime* rt = JS_GetRuntime(ctx);
       JSClassID parallelClassId = 0;
       JS_NewClassID(rt, &parallelClassId);
@@ -1459,7 +1588,7 @@ inline JSValue lazyStaticGetter(JSContext* ctx, JSValueConst, int, JSValueConst*
                                                 parallelMapGcMark, nullptr, nullptr};
       JS_NewClass(rt, parallelClassId, &kParallelClass);
       JS_DefinePropertyValueStr(
-          ctx, global, "parallelMap",
+          ctx, global.get(), "parallelMap",
           JS_NewCFunctionMagic(ctx, parallelMapFn, "parallelMap", 2, JS_CFUNC_generic_magic,
                                static_cast<int>(parallelClassId)),
           JS_PROP_C_W_E);
@@ -1467,8 +1596,7 @@ inline JSValue lazyStaticGetter(JSContext* ctx, JSValueConst, int, JSValueConst*
       break;
     }
   }
-  JSValue result = returnName ? JS_GetPropertyStr(ctx, global, returnName) : JS_UNDEFINED;
-  JS_FreeValue(ctx, global);
+  JSValue result = returnName ? JS_GetPropertyStr(ctx, global.get(), returnName) : JS_UNDEFINED;
   return result;
 }
 
@@ -1624,28 +1752,19 @@ inline void install(JSContext* ctx, const BridgeHooks& hooks) {
                             JS_NewCFunction(ctx, createCanvasFn, "createCanvas", 2),
                             JS_PROP_C_W_E);
 
-  // Lazy self-replacing getters for heavy multi-method classes and Proxy namespaces
-  defineLazyGetter(ctx, global, "TextEncoder",
-                   JS_NewCFunctionMagic(ctx, lazyStaticGetter, "get TextEncoder", 0,
-                                        JS_CFUNC_generic_magic, kLazyTextEncoder));
-  defineLazyGetter(ctx, global, "TextDecoder",
-                   JS_NewCFunctionMagic(ctx, lazyStaticGetter, "get TextDecoder", 0,
-                                        JS_CFUNC_generic_magic, kLazyTextDecoder));
-  defineLazyGetter(ctx, global, "URL",
-                   JS_NewCFunctionMagic(ctx, lazyStaticGetter, "get URL", 0,
-                                        JS_CFUNC_generic_magic, kLazyUrl));
-  defineLazyGetter(ctx, global, "URLSearchParams",
-                   JS_NewCFunctionMagic(ctx, lazyStaticGetter, "get URLSearchParams", 0,
-                                        JS_CFUNC_generic_magic, kLazyUrlSearchParams));
-  defineLazyGetter(ctx, global, "structuredClone",
-                   JS_NewCFunctionMagic(ctx, lazyStaticGetter, "get structuredClone", 0,
-                                        JS_CFUNC_generic_magic, kLazyStructuredClone));
-  defineLazyGetter(ctx, global, "DOMException",
-                   JS_NewCFunctionMagic(ctx, lazyStaticGetter, "get DOMException", 0,
-                                        JS_CFUNC_generic_magic, kLazyDomException));
-  defineLazyGetter(ctx, global, "parallelMap",
-                   JS_NewCFunctionMagic(ctx, lazyStaticGetter, "get parallelMap", 0,
-                                        JS_CFUNC_generic_magic, kLazyParallelMap));
+  // The private array retains the original getter identities without exposing
+  // them to guest mutation. QuickJS traces the function-data cycle.
+  QuickJsValueOwner originals(ctx, JS_NewArray(ctx));
+  constexpr std::array<const char*, 7> lazyNames = {"TextEncoder",     "TextDecoder",     "URL",
+                                                    "URLSearchParams", "structuredClone", "DOMException",
+                                                    "parallelMap"};
+  for (size_t kind = 0; kind < lazyNames.size(); ++kind) {
+    JSValue data[1] = {originals.get()};
+    JSValue getter =
+        JS_NewCFunctionData2(ctx, lazyStaticGetter, lazyNames[kind], 0, static_cast<int>(kind), 1, data);
+    JS_SetPropertyUint32(ctx, originals.get(), static_cast<uint32_t>(kind), JS_DupValue(ctx, getter));
+    defineLazyGetter(ctx, global, lazyNames[kind], getter);
+  }
 
   {
     JSValue hData[1] = {hookBox};
