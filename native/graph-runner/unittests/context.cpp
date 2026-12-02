@@ -266,6 +266,323 @@ int main(int argc, char **argv) {
       if (outMs >= budget || inMs >= budget)
         throw std::runtime_error("5 MB bridge crossing took >= " +
                                  std::to_string(budget) + " ms");
+
+      // Direct zero-JSON / zero-base64 crossing via start(object) + stepValue + resumeValue.
+      std::vector<uint8_t> fiveMb(5u << 20);
+      for (size_t i = 0; i < fiveMb.size(); ++i) fiveMb[i] = uint8_t(i & 0xff);
+      auto directOutMs = -1LL, directInMs = -1LL;
+      for (int attempt = 0; attempt < 3; ++attempt) {
+        auto outOpts = engine->object();
+        engine->set(outOpts, "code", engine->string("const b = new Uint8Array(5*1024*1024); b[0]=42; b[b.length-1]=99; return b;"));
+        auto outLimits = engine->object();
+        engine->set(outLimits, "maxOutputSize", engine->number(10 * 1024 * 1024));
+        engine->set(outOpts, "limits", outLimits);
+        const auto t0 = std::chrono::steady_clock::now();
+        auto idOut = engine->call(engine->get(sandbox, "start"), sandbox, {outOpts});
+        auto stepOut = engine->call(engine->get(sandbox, "stepValue"), sandbox, {idOut});
+        engine->call(engine->get(sandbox, "close"), sandbox, {idOut});
+        const auto t1 = std::chrono::steady_clock::now();
+        auto resOut = engine->get(stepOut, "result");
+        auto bytesOut = engine->get(resOut, "result");
+        if (!engine->toBoolean(engine->get(resOut, "success")) || !engine->isUint8OrBuffer(bytesOut) ||
+            engine->byteLength(bytesOut) != (5u << 20))
+          throw std::runtime_error("Direct 5 MB out result is not a 5 MB Uint8Array");
+        auto spanOut = engine->viewBytes(bytesOut);
+        if (spanOut.front() != 42 || spanOut.back() != 99)
+          throw std::runtime_error("Direct 5 MB out bytes corrupted");
+
+        auto inOpts = engine->object();
+        auto inGlobals = engine->object();
+        engine->set(inGlobals, "buf", engine->bytes(fiveMb.data(), fiveMb.size()));
+        engine->set(inOpts, "code", engine->string("return buf instanceof Uint8Array && buf.length === 5*1024*1024 && buf[7] === 7 && buf[buf.length-1] === 255;"));
+        engine->set(inOpts, "globals", inGlobals);
+        const auto t2 = std::chrono::steady_clock::now();
+        auto idIn = engine->call(engine->get(sandbox, "start"), sandbox, {inOpts});
+        auto stepIn = engine->call(engine->get(sandbox, "stepValue"), sandbox, {idIn});
+        engine->call(engine->get(sandbox, "close"), sandbox, {idIn});
+        const auto t3 = std::chrono::steady_clock::now();
+        auto resIn = engine->get(stepIn, "result");
+        if (!engine->toBoolean(engine->get(resIn, "success")) ||
+            !engine->toBoolean(engine->get(resIn, "result")))
+          throw std::runtime_error("Direct 5 MB in check failed");
+        const auto o = ms(t1 - t0), i = ms(t3 - t2);
+        directOutMs = directOutMs < 0 ? o : std::min(directOutMs, static_cast<long long>(o));
+        directInMs = directInMs < 0 ? i : std::min(directInMs, static_cast<long long>(i));
+      }
+      std::cout << "direct bridge 5MB out " << directOutMs << " ms, in " << directInMs
+                << " ms (fastest of 3)\n";
+      if (directOutMs >= budget || directInMs >= budget)
+        throw std::runtime_error("Direct 5 MB bridge crossing took >= " +
+                                 std::to_string(budget) + " ms");
+
+      // Native C++ TextEncoder / TextDecoder WHATWG contract checks.
+      {
+        auto te = invoke({{"code", R"JS(
+          const enc = new TextEncoder();
+          const a = Array.from(enc.encode("a\ud800😀")).join(",");
+          const dst = new Uint8Array(5);
+          const into = enc.encodeInto("a😀b", dst);
+          const b = new TextDecoder().decode(new Uint8Array([0xe2, 0x28, 0xa1]));
+          const c = new TextDecoder().decode(new Uint8Array([0xef, 0xbb, 0xbf, 65]));
+          const d = new TextDecoder("utf-8", { ignoreBOM: true }).decode(new Uint8Array([0xef, 0xbb, 0xbf, 65]));
+          const e = new TextDecoder().decode(new Uint8Array([0, 65, 66, 0]).subarray(1, 3));
+          const dec = new TextDecoder();
+          const f = dec.decode(new Uint8Array([0xf0, 0x9f]), { stream: true }) +
+                    dec.decode(new Uint8Array([0x98, 0x80]));
+          let fatalErr = "";
+          try { new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array([255])); }
+          catch (err) { fatalErr = err.name; }
+          let badLabel = "";
+          try { new TextDecoder("no-such-encoding"); }
+          catch (err) { badLabel = err.name; }
+          const win = new TextDecoder("windows-1252").decode(new Uint8Array([0x80, 0x41]));
+          const u16 = new TextDecoder("utf-16le").decode(new Uint8Array([0xff, 0xfe, 0x48, 0x00, 0x69, 0x00]));
+          return {
+            encoding: enc.encoding,
+            a,
+            into,
+            dst: Array.from(dst),
+            b, c, d, e, f,
+            fatalErr,
+            badLabel,
+            win,
+            u16
+          };
+        )JS"}});
+        if (te.at("success") != true)
+          throw std::runtime_error("Native TextEncoder/TextDecoder failed: " + te.dump());
+        const auto& r = te.at("result");
+        if (r.at("encoding") != "utf-8" ||
+            r.at("a") != "97,239,191,189,240,159,152,128" ||
+            r.at("into").at("read") != 3 || r.at("into").at("written") != 5 ||
+            r.at("b") != "\xEF\xBF\xBD(\xEF\xBF\xBD" ||
+            r.at("c") != "A" ||
+            r.at("d") != "\xEF\xBB\xBF" "A" ||
+            r.at("e") != "AB" ||
+            r.at("f") != "\xF0\x9F\x98\x80" ||
+            r.at("fatalErr") != "TypeError" ||
+            r.at("badLabel") != "RangeError" ||
+            r.at("win") != "\xE2\x82\xAC" "A" ||
+            r.at("u16") != "Hi") {
+          throw std::runtime_error("Native TextEncoder/TextDecoder mismatch: " + r.dump());
+        }
+      }
+
+      // Native C++ URL, URLSearchParams, structuredClone, base64/hex, parallelMap, createCanvas, hardening.
+      {
+        auto nb = invoke({{"code", R"JS(
+          // URL & URLSearchParams (matching url-cases.mjs)
+          const u1 = new URL("../clip a.png", "file:///workspace/assets/index.json").href;
+          const u2 = new URL("https://münich.example/😀?x=hello world").href;
+          const u3 = new URL("https://user:pass@[::1]:443/a/../b#x").href;
+          const sp1 = new URLSearchParams("x=%FF&y=%E2%82&z=a+b").toString();
+          const sp2 = new URLSearchParams("x=%FF&y=%E2%82&z=a+b").get("x");
+          const u4 = new URL("https://example.org/?a=1&a=2");
+          u4.searchParams.set("a", "😀");
+          u4.searchParams.append("b", "a b");
+          const canParseOk = URL.canParse("../a", "https://example.org/b");
+          const parsed443 = URL.parse("https://example.org:443").href;
+          const parsedBad = URL.parse("http://[");
+          let urlErr = "";
+          try { new URL("http://["); } catch (e) { urlErr = e.name; }
+
+          // structuredClone (cycles, Date, RegExp, Map/Set, shared TypedArray buffer, transfer, DataCloneError)
+          const cyc = { n: 1 }; cyc.self = cyc;
+          const cycClone = structuredClone(cyc);
+          const u8 = new Uint8Array([1, 2, 3, 4]);
+          const viewClone = structuredClone({ a: u8, b: u8.subarray(1, 3) });
+          const ab = new ArrayBuffer(8);
+          const abClone = structuredClone(ab, { transfer: [ab] });
+          const errClone = structuredClone(new RangeError("r", { cause: "c" }));
+          const protoClone = structuredClone(JSON.parse('{"__proto__":{"x":1}}'));
+          let cloneErrName = "";
+          try { structuredClone(() => 1); } catch (e) { cloneErrName = e.name; }
+
+          // Base64 / Hex
+          const b64 = toBase64(new Uint8Array([137, 80, 78, 71]));
+          const b64Back = Array.from(fromBase64(b64)).join(",");
+          const hex = toHex(new Uint8Array([0xde, 0xad, 0xbe, 0xef]));
+          const hexBack = Array.from(fromHex(hex)).join(",");
+
+          // parallelMap
+          const mapped = await parallelMap([1, 2, 3, 4], async (v, i) => v * 10 + i, 2);
+
+          // createCanvas recorder
+          const surface = createCanvas(10, 20);
+          const ctx2d = surface.getContext("2d");
+          const grad = ctx2d.createLinearGradient(0, 0, 10, 20);
+          grad.addColorStop(0, "#000").addColorStop(1, "#fff");
+          ctx2d.fillStyle = grad;
+          ctx2d.fillRect(0, 0, 10, 20);
+          const spec = surface.toSpec();
+
+          return {
+            u1, u2, u3, sp1, sp2,
+            u4Href: u4.href,
+            canParseOk, parsed443, parsedBad, urlErr,
+            cycOk: cycClone !== cyc && cycClone.self === cycClone,
+            viewOk: viewClone.a !== u8 && viewClone.a.buffer === viewClone.b.buffer && viewClone.b.byteOffset === 1,
+            transferOk: ab.byteLength === 0 && abClone.byteLength === 8,
+            errOk: errClone instanceof RangeError && errClone.message === "r" && errClone.cause === "c",
+            protoOk: Object.hasOwn(protoClone, "__proto__") && Object.getPrototypeOf(protoClone) === Object.prototype,
+            cloneErrName,
+            b64, b64Back, hex, hexBack,
+            mapped,
+            canvasOk: spec.width === 10 && spec.height === 20 && spec.ops.length === 2 && spec.gradients.g0.stops.length === 2,
+            hardened: typeof eval === "undefined" && typeof Function === "undefined"
+          };
+        )JS"}});
+        if (nb.at("success") != true)
+          throw std::runtime_error("Native sandbox builtins test failed: " + nb.dump());
+        const auto& r = nb.at("result");
+        if (r.at("u1") != "file:///workspace/clip%20a.png" ||
+            r.at("u2") != "https://xn--mnich-kva.example/%F0%9F%98%80?x=hello%20world" ||
+            r.at("u3") != "https://user:pass@[::1]/b#x" ||
+            r.at("sp1") != "x=%EF%BF%BD&y=%EF%BF%BD&z=a+b" ||
+            r.at("sp2") != "\xEF\xBF\xBD" ||
+            r.at("u4Href") != "https://example.org/?a=%F0%9F%98%80&b=a+b" ||
+            r.at("canParseOk") != true ||
+            r.at("parsed443") != "https://example.org/" ||
+            !r.at("parsedBad").is_null() ||
+            r.at("urlErr") != "TypeError" ||
+            r.at("cycOk") != true ||
+            r.at("viewOk") != true ||
+            r.at("transferOk") != true ||
+            r.at("errOk") != true ||
+            r.at("protoOk") != true ||
+            r.at("cloneErrName") != "DataCloneError" ||
+            r.at("b64") != "iVBORw==" ||
+            r.at("b64Back") != "137,80,78,71" ||
+            r.at("hex") != "deadbeef" ||
+            r.at("hexBack") != "222,173,190,239" ||
+            r.at("mapped") != Json::array({10, 21, 32, 43}) ||
+            r.at("canvasOk") != true ||
+            r.at("hardened") != true) {
+          throw std::runtime_error("Native sandbox builtins mismatch: " + r.dump());
+        }
+      }
+
+      // Direct resumeValue + output() + state + __proto__ safety + cycle rejection.
+      {
+        auto opts = engine->object();
+        auto globals = engine->object();
+        auto stateObj = engine->object();
+        engine->set(globals, "state", stateObj);
+        engine->set(opts, "globals", globals);
+        engine->set(opts, "code", engine->string(
+            "const reply = await sleep(1);"
+            "await output('bin', reply);"
+            "state.saved = reply;"
+            "return { ok: reply instanceof Uint8Array && reply[0] === 9 && reply[3] === 12, ['__proto__']: { polluted: true } };"));
+        auto id = engine->call(engine->get(sandbox, "start"), sandbox, {opts});
+        auto ev1 = engine->call(engine->get(sandbox, "stepValue"), sandbox, {id});
+        auto event1 = engine->get(ev1, "event");
+        if (engine->toString(engine->get(event1, "operation")) != "sleep")
+          throw std::runtime_error("Expected sleep event in direct resumeValue test");
+        const uint8_t payload[4] = {9, 10, 11, 12};
+        engine->call(engine->get(sandbox, "resumeValue"), sandbox,
+                     {id, engine->get(event1, "token"), engine->bytes(payload, 4), engine->boolean(false)});
+        auto ev2 = engine->call(engine->get(sandbox, "stepValue"), sandbox, {id});
+        auto event2 = engine->get(ev2, "event");
+        if (engine->toString(engine->get(event2, "operation")) != "output")
+          throw std::runtime_error("Expected output event in direct resumeValue test");
+        engine->call(engine->get(sandbox, "resumeValue"), sandbox,
+                     {id, engine->get(event2, "token"), engine->null(), engine->boolean(false)});
+        auto done = engine->call(engine->get(sandbox, "stepValue"), sandbox, {id});
+        engine->call(engine->get(sandbox, "close"), sandbox, {id});
+        auto res = engine->get(done, "result");
+        if (!engine->toBoolean(engine->get(res, "success")))
+          throw std::runtime_error("Direct resumeValue run failed");
+        auto retVal = engine->get(res, "result");
+        if (!engine->toBoolean(engine->get(retVal, "ok")))
+          throw std::runtime_error("Direct resumeValue Uint8Array mismatch inside sandbox");
+        auto outBin = engine->get(engine->get(res, "outputs"), "bin");
+        auto stateBin = engine->get(engine->get(res, "state"), "saved");
+        if (!engine->isUint8OrBuffer(outBin) || engine->byteLength(outBin) != 4 ||
+            engine->viewBytes(outBin)[0] != 9 || !engine->isUint8OrBuffer(stateBin) ||
+            engine->byteLength(stateBin) != 4)
+          throw std::runtime_error("Direct output/state Uint8Array mismatch");
+        auto protoCheck = engine->evaluateScript("({}).polluted === undefined", "proto-check.js");
+        if (!engine->toBoolean(protoCheck))
+          throw std::runtime_error("Sandbox __proto__ key polluted outer Object.prototype");
+
+        // Circular result fails cleanly instead of recursing forever.
+        auto cycOpts = engine->object();
+        engine->set(cycOpts, "code", engine->string("const a = {}; a.self = a; return a;"));
+        auto cycId = engine->call(engine->get(sandbox, "start"), sandbox, {cycOpts});
+        auto cycDone = engine->call(engine->get(sandbox, "stepValue"), sandbox, {cycId});
+        engine->call(engine->get(sandbox, "close"), sandbox, {cycId});
+        auto cycRes = engine->get(cycDone, "result");
+        if (engine->toBoolean(engine->get(cycRes, "success")) ||
+            engine->toString(engine->get(cycRes, "error")).find("circular") == std::string::npos)
+          throw std::runtime_error("Circular result was not rejected cleanly");
+
+        // O3/O4/O5: Native crypto.digest/hmac, direct transcode (Date/media-ref/atomCache),
+        // and zero-copy ArrayBuffer transfer detaching outer adoptBytes buffer.
+        {
+          struct VecBytes final : gr::js::AdoptedBytes {
+            explicit VecBytes(std::vector<uint8_t> d) : data_(std::move(d)) {}
+            uint8_t* data() override { return data_.data(); }
+            size_t size() const override { return data_.size(); }
+            uint8_t* resize(size_t n) noexcept override {
+              try { data_.resize(n); return data_.data(); } catch (...) { return nullptr; }
+            }
+            std::vector<uint8_t> data_;
+          };
+
+          auto opts2 = engine->object();
+          auto globals2 = engine->object();
+          auto mediaRef = engine->object();
+          const uint8_t imgBytes[4] = {0x89, 0x50, 0x4E, 0x47};
+          engine->set(mediaRef, "type", engine->string("image"));
+          engine->set(mediaRef, "data", engine->bytes(imgBytes, 4));
+          engine->set(globals2, "img", mediaRef);
+          engine->set(globals2, "when", engine->evaluateScript("new Date('2025-01-02T03:04:05.000Z')", "d.js"));
+          engine->set(opts2, "globals", globals2);
+          engine->set(opts2, "code", engine->string(
+              "const d = toHex(await crypto.digest('SHA-256', 'abc'));"
+              "const h = toHex(await crypto.hmac('SHA-256', 'key', 'The quick brown fox jumps over the lazy dog'));"
+              "const transferred = await sleep(1);"
+              "const rows = [{a:1,b:'x'},{a:2,b:'y'},{a:3,b:'z'}];"
+              "return { d, h, imgData: img.data, when, len: transferred.byteLength, first: transferred[0], last: transferred[1023], rows };"));
+          auto id2 = engine->call(engine->get(sandbox, "start"), sandbox, {opts2});
+          auto step1 = engine->call(engine->get(sandbox, "stepValue"), sandbox, {id2});
+          auto ev = engine->get(step1, "event");
+          // On macOS, crypto.digest and crypto.hmac settle natively without hitting the bridge,
+          // so the very first bridge event is `sleep`.
+#if defined(__APPLE__)
+          if (engine->toString(engine->get(ev, "operation")) != "sleep")
+            throw std::runtime_error("Expected native crypto.digest/hmac to bypass async bridge");
+#endif
+          std::vector<uint8_t> bufData(1024, 0x5A);
+          bufData[0] = 0x11;
+          bufData[1023] = 0xEE;
+          auto outerBuf = engine->adoptBytes(std::make_unique<VecBytes>(std::move(bufData)));
+          engine->call(engine->get(sandbox, "resumeValue"), sandbox,
+                       {id2, engine->get(ev, "token"), outerBuf, engine->boolean(false), engine->boolean(true)});
+          if (!engine->isDetached(outerBuf))
+            throw std::runtime_error("Zero-copy resumeValue(transfer=true) did not detach outer adoptBytes buffer");
+          auto done2 = engine->call(engine->get(sandbox, "stepValue"), sandbox, {id2});
+          engine->call(engine->get(sandbox, "close"), sandbox, {id2});
+          auto res2 = engine->get(done2, "result");
+          if (!engine->toBoolean(engine->get(res2, "success")))
+            throw std::runtime_error("O3/O4/O5 sandbox test failed: " +
+                                     engine->toString(engine->get(res2, "error")));
+          auto val2 = engine->get(res2, "result");
+          if (engine->toString(engine->get(val2, "d")) !=
+                  "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" ||
+              engine->toString(engine->get(val2, "h")) !=
+                  "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8" ||
+              engine->toString(engine->get(val2, "imgData")) != "iVBORw==" ||
+              engine->toString(engine->get(val2, "when")) != "2025-01-02T03:04:05.000Z" ||
+              engine->toNumber(engine->get(val2, "len")) != 1024 ||
+              engine->toNumber(engine->get(val2, "first")) != 0x11 ||
+              engine->toNumber(engine->get(val2, "last")) != 0xEE ||
+              engine->arrayLength(engine->get(val2, "rows")) != 3) {
+            throw std::runtime_error("O3/O4/O5 sandbox result mismatch");
+          }
+        }
+      }
     }
     {
       // Sandbox JSON input is limited to 256 levels of array/object nesting:
@@ -378,7 +695,7 @@ int main(int argc, char **argv) {
                                  deepResult.dump().substr(0, 200));
     }
     for (const char *bad : {"NaN", "-1", "1e20", "1.5", "Infinity"}) {
-      for (const char *fn : {"step", "close"}) {
+      for (const char *fn : {"step", "stepValue", "close"}) {
         try {
           engine->call(engine->get(sandbox, fn), sandbox,
                        {engine->evaluateScript(bad, "bad-id.js")});

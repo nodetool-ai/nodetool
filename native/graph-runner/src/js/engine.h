@@ -152,6 +152,7 @@ public:
   virtual Value number(double d) = 0;
   virtual Value string(std::string_view s) = 0;
   virtual Value object() = 0;
+  virtual Value array(size_t length = 0) = 0;
   // Opaque native payload, finalized with its JS object. Never readable by JS.
   // native-rules #1: shared_ptr<NativePayload> shared with JS objects, no justification
   virtual Value nativeObject(std::shared_ptr<NativePayload> payload) = 0;
@@ -177,19 +178,33 @@ public:
   // Inspection.
   virtual bool isUndefined(const Value& v) = 0;
   virtual bool isNull(const Value& v) = 0;
+  virtual bool isBoolean(const Value& v) = 0;
   virtual bool isString(const Value& v) = 0;
   virtual bool isNumber(const Value& v) = 0;
   virtual bool isObject(const Value& v) = 0;
+  virtual bool isArray(const Value& v) = 0;
+  virtual bool isUint8OrBuffer(const Value& v) = 0;
   virtual bool isFunction(const Value& v) = 0;
+  // Opaque identity token for object cycle detection; null for non-objects.
+  virtual const void* objectIdentity(const Value& v) = 0;
   // JavaScript ToString / ToNumber / ToBoolean conversions.
   virtual std::string toString(const Value& v) = 0;
   virtual double toNumber(const Value& v) = 0;
   virtual bool toBoolean(const Value& v) = 0;
 
-  // Objects and calls. get/set/call throw JsError on a JavaScript exception.
+  // Objects, arrays and calls. get/set/call throw JsError on a JavaScript exception.
   virtual Value get(const Value& object, const std::string& name) = 0;
+  virtual bool hasOwn(const Value& object, const std::string& name) = 0;
   virtual void set(const Value& object, const std::string& name,
                    const Value& value) = 0;
+  // Defines an own enumerable writable configurable data property (safe for "__proto__").
+  virtual void define(const Value& object, const std::string& name,
+                      const Value& value) = 0;
+  virtual std::vector<std::string> ownKeys(const Value& object) = 0;
+  virtual size_t arrayLength(const Value& array) = 0;
+  virtual Value getIndex(const Value& array, size_t index) = 0;
+  virtual void setIndex(const Value& array, size_t index,
+                        const Value& value) = 0;
   virtual Value call(const Value& fn, const Value& thisValue,
                      const std::vector<Value>& args) = 0;
 

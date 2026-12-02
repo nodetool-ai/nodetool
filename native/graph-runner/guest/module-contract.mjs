@@ -510,8 +510,8 @@ export const MODULES = {
     provider: "host/sandbox.mjs",
     wrap: true,
     exports: {
-      NODETOOL_API_PRELUDE_FULL: guest("packages/agents/src/codeact/nodetool-api.ts"),
-      TOOLS_PRELUDE: guest("packages/agents/src/codeact/tools-prelude.ts"),
+      mergeCapabilityFacades: guest("packages/agents/src/codeact/nodetool-api-modules.ts"),
+      prepareNodetoolModules: guest("packages/agents/src/codeact/nodetool-api-modules.ts"),
       runInSandbox: impl("host/sandbox.mjs")
     }
   },

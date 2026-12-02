@@ -2,7 +2,6 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { sandboxBootstrapSource } from "./sandbox-bootstrap-source.mjs";
 const require = createRequire(import.meta.url);
 const subtitleRoot = join(dirname(require.resolve("subtitle")), "..", "src");
 const avSource = fileURLToPath(
@@ -85,17 +84,6 @@ export function providerCapabilitiesPlugin() {
           contents:
             'const process=undefined;const navigator={platform:"",userAgent:"",language:"en-US",...globalThis.navigator};\n' +
             readFileSync(args.path, "utf8"),
-          loader: "js"
-        })
-      );
-      build.onResolve({ filter: /^nodetool:sandbox-bootstrap$/ }, () => ({
-        path: "sandbox-bootstrap",
-        namespace: "native-sandbox-bootstrap"
-      }));
-      build.onLoad(
-        { filter: /.*/, namespace: "native-sandbox-bootstrap" },
-        () => ({
-          contents: `export default ${JSON.stringify(sandboxBootstrapSource)};`,
           loader: "js"
         })
       );
