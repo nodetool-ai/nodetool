@@ -1,6 +1,7 @@
 set(GAME_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/..")
 
 add_library(game_types STATIC
+  ${GAME_SOURCE_DIR}/src/core/Error.cpp
   ${GAME_SOURCE_DIR}/src/core/ScriptValue.cpp)
 target_include_directories(game_types PUBLIC ${GAME_SOURCE_DIR}/src ${GAME_SOURCE_DIR}/generated)
 target_compile_features(game_types PUBLIC cxx_std_20)
