@@ -1,4 +1,5 @@
 import http from "node:http";
+import { classifyExtendedVendor, handleExtendedRoute } from "./fake-server-extended.mjs";
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -74,14 +75,27 @@ export function createFakeProviderServer() {
       }
 
       let vendor = "unknown";
+      let extendedGroup = null;
       if (url.pathname.startsWith("/openai/")) vendor = "openai";
       else if (url.pathname.startsWith("/groq/")) vendor = "groq";
       else if (url.pathname.startsWith("/anthropic/")) vendor = "anthropic";
       else if (url.pathname.startsWith("/gemini/")) vendor = "gemini";
+      else {
+        const ext = classifyExtendedVendor(url.pathname);
+        if (ext) {
+          vendor = ext.vendor;
+          extendedGroup = ext.group;
+        }
+      }
 
-      const scenario = detectScenario(bodyText);
+      const scenario =
+        req.headers["x-fake-scenario"] === "429"
+          ? "429"
+          : req.headers["x-fake-scenario"] === "400"
+            ? "400"
+            : detectScenario(bodyText);
       const isStream =
-        vendor === "gemini"
+        vendor === "gemini" || extendedGroup === "gemini"
           ? url.pathname.includes(":streamGenerateContent")
           : Boolean(parsedBody.stream);
 
@@ -95,6 +109,17 @@ export function createFakeProviderServer() {
         isStream,
         headers: { ...req.headers }
       });
+
+      if (scenario === "400") {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            detail: "Invalid input parameter",
+            error: { message: "Invalid input parameter", type: "invalid_request_error" }
+          })
+        );
+        return;
+      }
 
       if (scenario === "429") {
         if (vendor === "anthropic") {
@@ -114,7 +139,7 @@ export function createFakeProviderServer() {
           );
           return;
         }
-        if (vendor === "gemini") {
+        if (vendor === "gemini" || extendedGroup === "gemini") {
           res.writeHead(429, {
             "content-type": "application/json",
             "retry-after": "1"
@@ -147,7 +172,24 @@ export function createFakeProviderServer() {
         return;
       }
 
-      if (vendor === "openai" || vendor === "groq") {
+      if (extendedGroup && extendedGroup !== "gemini") {
+        const handled = handleExtendedRoute({
+          req,
+          res,
+          url,
+          vendor,
+          group: extendedGroup,
+          scenario,
+          isStream,
+          parsedBody,
+          bodyText,
+          state,
+          writeChunked
+        });
+        if (handled) return;
+      }
+
+      if (vendor === "openai" || vendor === "groq" || extendedGroup === "compat") {
         const model = parsedBody.model ?? (vendor === "openai" ? "gpt-4o-mini" : "llama-3.3-70b-versatile");
         if (!isStream) {
           res.writeHead(200, { "content-type": "application/json" });
@@ -490,7 +532,7 @@ export function createFakeProviderServer() {
         return;
       }
 
-      if (vendor === "gemini") {
+      if (vendor === "gemini" || extendedGroup === "gemini") {
         if (!isStream) {
           res.writeHead(200, { "content-type": "application/json" });
           res.end(

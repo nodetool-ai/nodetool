@@ -32,7 +32,7 @@ struct NativeStreamSource {
   std::function<void(JSContext*, JSValueConst reason)> cancel;
 };
 
-// Installs native C++ ReadableStream global on `ctx`.
+// Installs native C++ ReadableStream, WritableStream, and TransformStream globals on `ctx`.
 void installStreams(JSContext* ctx);
 
 // Creates a native C++ ReadableStream backed by C++ callbacks.
@@ -44,6 +44,9 @@ JSValue createBytesReadableStream(JSContext* ctx, const uint8_t* data, size_t le
 
 // Returns true if `val` is a ReadableStream instance.
 bool isReadableStream(JSContext* ctx, JSValueConst val);
+
+// Returns true if `val` is a WritableStream instance.
+bool isWritableStream(JSContext* ctx, JSValueConst val);
 
 // Consumes all Uint8Array chunks from `streamVal` and returns a Promise<Uint8Array>.
 JSValue readAllReadableStreamBytes(JSContext* ctx, JSValueConst streamVal);
