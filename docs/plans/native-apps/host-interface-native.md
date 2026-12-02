@@ -1426,6 +1426,28 @@ link (50 ms round trip, 20 Mbit/s). It prints one JSON line per measurement.
 Each migration step records its results in this file. A target that proves
 stable becomes a budget that fails CI.
 
+### 9.1 R1 spike result, 2026-12-02
+
+Measured on an Apple M4 Pro (24 GB, macOS 27.0) in QuickJS from bytecode, 25
+runs a row unless noted, with a 5.0 MB timeline. Method, code and the changes
+the guest needs are in `native/graph-runner/spikes/host-r1/README.md`.
+
+| Target | Result (median / p95) | Verdict |
+|---|---|---|
+| T12 start | 534 / 552 ms. Lean bundle 286 / 292 ms | Miss |
+| T12 memory | 208 MB resident. Lean bundle 149 MB | Miss |
+| T9 | 975 / 1004 ms. With three changes and the lean bundle 482 / 500.1 ms, before about 9 ms of call cost | Miss |
+| T13 | 428 / 543 ms with the output parse, 83 / 87 ms without it, 9 ms as stored text | Miss with the parse |
+
+The bundle builds and runs with listed changes. One `withTransaction` commits
+or rolls back the row, and the project file equals the committed row. Zod is
+341 ms of a save. The attach rule (373 ms) and the stripped report (107 ms)
+are more. T7 and T8 were not measured.
+
+By R1, local document writes stay disabled, so M6 does not start. By R3, the
+read guest of M4 needs a decision on T12 and T13. M1 to M3 and M5 do not
+depend on a guest.
+
 ## 10. Changes to agreed decisions and to #8138
 
 These need approval.
