@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
+import { DocumentRefs, closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
 import type { RefDocumentKind } from "@nodetool-ai/protocol";
 import {
   DOCUMENT_SAVE_CONTRACT,
@@ -25,6 +25,8 @@ import {
   type ContractReply,
   type ContractSave
 } from "@nodetool-ai/document-services/contract";
+import { DOCUMENT_KINDS } from "@nodetool-ai/document-services/document-kinds";
+import { contentHash, currentContent } from "@nodetool-ai/document-services/refs";
 import {
   cancelProjectReconciles,
   flushProjectReconciles
@@ -57,10 +59,12 @@ class WriteInstance {
   /** `updated` model notifications by document id, from the guest's log. */
   readonly updated = new Map<string, number>();
 
-  constructor(bytecode: string, manifest: string, database: string, folder: string) {
+  /** `exitAfterReply`: the process prints the first reply and exits, as a crash would. */
+  constructor(bytecode: string, manifest: string, database: string, folder: string, exitAfterReply = false) {
     this.child = spawn(runner, [
       "module-serve", "--bytecode", bytecode, "--manifest", manifest,
-      "--database", database, "--folder", folder
+      "--database", database, "--folder", folder,
+      ...(exitAfterReply ? ["--exit-after-reply", "1"] : [])
     ]);
     this.lines = createInterface({ input: this.child.stdout })[Symbol.asyncIterator]();
     createInterface({ input: this.child.stderr }).on("line", (line) => {
@@ -89,6 +93,7 @@ class WriteInstance {
   }
 
   async close(): Promise<void> {
+    if (this.child.exitCode !== null) return;
     this.child.stdin.end();
     await new Promise((r) => this.child.once("close", r));
   }
@@ -181,13 +186,9 @@ describe.skipIf(!hasRunner)("document save contract on the write instance", () =
     ...routerHost,
     save: async (save) => answerOf(await instance.call("save", inputOf(save))),
     async saveAndCrash(save) {
-      // A second instance without the project folder: it commits and writes
-      // no file, which is what a crash after the commit leaves.
-      const elsewhere = await mkdtemp(join(work, "elsewhere-"));
-      const crashing = new WriteInstance(built.bytecode, built.manifest, database, elsewhere);
-      await crashing.started();
-      const answer = await crashing.call("save", inputOf(save));
-      await crashing.close();
+      // A second instance that exits at the reply, which a save sends at its
+      // commit: no project file, reference set or notification follows.
+      const answer = await crashAfterReply(save);
       if (!answer.ok) throw new Error(`the crashing save was refused: ${answer.code}`);
     },
     notifications(id) {
@@ -196,6 +197,55 @@ describe.skipIf(!hasRunner)("document save contract on the write instance", () =
       return count;
     }
   };
+
+  async function crashAfterReply(save: ContractSave): Promise<ModuleAnswer> {
+    const crashing = new WriteInstance(built.bytecode, built.manifest, database, scope.projectFolder, true);
+    await crashing.started();
+    const answer = await crashing.call("save", inputOf(save));
+    await crashing.close();
+    return answer;
+  }
+
+  /** The content hash of the current reference set of a timeline, or null. */
+  async function currentSetHash(id: string): Promise<string | null> {
+    const sets = await DocumentRefs.listSets("timeline", id);
+    return sets.find((set) => DocumentRefs.isCurrentKey(set.versionId))?.contentHash ?? null;
+  }
+
+  it("answers a save at its commit with the revision and no document", async () => {
+    const made = await routerHost.create("timeline");
+    const answer = await instance.call("save", {
+      kind: "timeline",
+      id: made.id,
+      baseUpdatedAt: made.updatedAt,
+      mutationId: "c".repeat(32),
+      document: { tracks: [], clips: [], markers: [{ id: "m1", timeMs: 0, label: "lean" }] }
+    });
+    expect(answer.ok).toBe(true);
+    expect(Object.keys(answer.value ?? {}).sort()).toEqual(
+      ["mutationId", "projectId", "replayed", "schemaVersion", "updatedAt"]
+    );
+  });
+
+  it("a crash after the reply leaves the reference set to the replay", async () => {
+    const made = await routerHost.create("timeline");
+    const save: ContractSave = {
+      kind: "timeline",
+      id: made.id,
+      baseUpdatedAt: made.updatedAt,
+      mutationId: "d".repeat(32),
+      body: { document: { tracks: [], clips: [], markers: [{ id: "m1", timeMs: 0, label: "after-crash" }] } }
+    };
+    const crashed = await crashAfterReply(save);
+    expect(crashed.ok).toBe(true);
+    const row = await DOCUMENT_KINDS.timeline.load(made.id);
+    const stored = contentHash(currentContent("timeline", row!));
+    expect(await currentSetHash(made.id)).not.toBe(stored);
+    const replayed = answerOf(await instance.call("save", inputOf(save)));
+    expect(replayed).toMatchObject({ replayed: true });
+    expect(await currentSetHash(made.id)).toBe(stored);
+    expect(await routerHost.file("timeline", made.id)).toContain("after-crash");
+  }, 60_000);
 
   // A sketch file holds rendered layers, and the write instance has no canvas
   // renderer (@nodetool-ai/agents/sketch-render): it commits the row and

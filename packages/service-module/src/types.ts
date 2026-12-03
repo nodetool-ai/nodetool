@@ -46,6 +46,12 @@ export interface CallContext<Item = never> {
   log(level: LogLevel, message: string, fields?: LogFields): void;
   /** Milliseconds, from the host clock. */
   now(): number;
+  /**
+   * Runs `work` after the call answers. The guest answers first and runs
+   * `work` before its next call starts. The Node client answers after
+   * `work`. A failure of `work` is logged and changes no answer.
+   */
+  afterReply(work: () => Promise<void>): void;
 }
 
 export interface Procedure<I, O, Item = never, Env = unknown> {

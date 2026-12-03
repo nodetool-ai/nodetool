@@ -1,6 +1,7 @@
 // gr::ModuleRuntime: manifest checks, the bytecode hash, grants, query_only,
 // cancel and shutdown of a running SQLite statement, and the serial scheduler.
 //   tst_module_runtime [case]   cases: mismatch hash grant queryonly cancel shutdown serial folders jobguest
+//                                      passthrough afterreply
 #include "nodetool/graph_runner.h"
 #include "nodetool/module_runtime.h"
 
@@ -31,13 +32,18 @@ int failures = 0;
 
 const char* kManifest = R"({"name":"probe","version":1,"hostApi":1,"concurrency":"serial","needs":{"db":"read"},
   "procedures":{"count":{"shape":"call","effect":"read"},"spin":{"shape":"call","effect":"read"},
-  "write":{"shape":"call","effect":"read"},"hang":{"shape":"call","effect":"read"}}})";
+  "write":{"shape":"call","effect":"read"},"hang":{"shape":"call","effect":"read"},
+  "raw":{"shape":"call","effect":"read"},"later":{"shape":"call","effect":"read"},
+  "laterDone":{"shape":"call","effect":"read"}}})";
 
 // A module on the raw sqlite capability, without the guest shims.
 const char* kModule = R"JS(
 const manifest = {name:"probe",version:1,hostApi:1,concurrency:"serial",needs:{db:"read"},
   procedures:{count:{shape:"call",effect:"read"},spin:{shape:"call",effect:"read"},
-  write:{shape:"call",effect:"read"},hang:{shape:"call",effect:"read"}}};
+  write:{shape:"call",effect:"read"},hang:{shape:"call",effect:"read"},
+  raw:{shape:"call",effect:"read"},later:{shape:"call",effect:"read"},
+  laterDone:{shape:"call",effect:"read"}}};
+let laterDone = false;
 const sql = globalThis.__host.sqlite;
 let db = 0;
 const open = () => db || (db = sql.open(globalThis.__host.grants.db, false, true, 5000));
@@ -53,10 +59,19 @@ const procedures = {
     return errors;
   },
   hang: () => new Promise(() => {}),
+  laterDone: () => laterDone,
 };
 globalThis.__module = {
   manifest: () => JSON.stringify(manifest),
   start(id, name, caller, payload) {
+    // A value text that a parse and dump would change.
+    if (name === "raw") return globalThis.__host.end(id, '{"ok":true,"value":{"a" : 1.0,"s":"\\u00e9"}}');
+    if (name === "later") {
+      laterDone = false;
+      globalThis.__host.end(id, JSON.stringify({ok: true, value: 1}), true);
+      globalThis.__host.timers.set(() => { laterDone = true; globalThis.__host.settled(id); }, 50);
+      return;
+    }
     Promise.resolve().then(() => procedures[name]()).then(
       (value) => globalThis.__host.end(id, JSON.stringify({ok: true, value})),
       (e) => globalThis.__host.end(id, JSON.stringify({ok: false, error: {code: "Internal", message: String(e.message)}})));
@@ -317,6 +332,46 @@ globalThis.__nodetool = {
   fs::remove_all(dir);
 }
 
+// The value text of an ok end reaches the embedder as the guest wrote it.
+void passthrough(const std::vector<uint8_t>& bytecode, const fs::path& db) {
+  auto runtime = load(bytecode, db);
+  if (!runtime) return ++failures, void();
+  const auto end = call(*runtime, "raw");
+  CHECK(end.ok);
+  std::fprintf(stderr, "passthrough: %s\n", end.json.c_str());
+  CHECK(end.json == R"({"a" : 1.0,"s":"\u00e9"})");
+}
+
+// An end with work after the reply reaches the embedder at once. pump()
+// returns after the guest settles, and no call starts before.
+void afterReply(const std::vector<uint8_t>& bytecode, const fs::path& db) {
+  auto runtime = load(bytecode, db);
+  if (!runtime) return ++failures, void();
+  std::optional<Clock::time_point> endedAt;
+  gr::ModuleCallId refused = 1;
+  const auto t0 = Clock::now();
+  const auto id = runtime->start("later", {"user", ""}, "{}", {}, [&](gr::ModuleEnd e) {
+    CHECK(e.ok);
+    endedAt = Clock::now();
+    refused = runtime->start("count", {"user", ""}, "{}", {}, [](gr::ModuleEnd) {});
+  });
+  CHECK(id != 0);
+  runtime->pump();
+  const auto pumped = Clock::now();
+  CHECK(endedAt.has_value());
+  CHECK(refused == 0);
+  if (endedAt) {
+    const auto endMs = std::chrono::duration_cast<std::chrono::milliseconds>(*endedAt - t0).count();
+    const auto pumpMs = std::chrono::duration_cast<std::chrono::milliseconds>(pumped - t0).count();
+    std::fprintf(stderr, "after reply: end at %lld ms, pump returned at %lld ms\n", static_cast<long long>(endMs),
+                 static_cast<long long>(pumpMs));
+    CHECK(endMs < 40);
+    CHECK(pumpMs >= 45);
+  }
+  const auto done = call(*runtime, "laterDone");
+  CHECK(done.ok && done.json == "true");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -334,6 +389,8 @@ int main(int argc, char** argv) {
     if (which == "all" || which == "serial") serial(bytecode, db);
     if (which == "all" || which == "folders") folders(db);
     if (which == "all" || which == "jobguest") jobGuest();
+    if (which == "all" || which == "passthrough") passthrough(bytecode, db);
+    if (which == "all" || which == "afterreply") afterReply(bytecode, db);
     fs::remove_all(db.parent_path());
   });
   std::fprintf(stderr, "%s: %d failure(s)\n", which.c_str(), failures);

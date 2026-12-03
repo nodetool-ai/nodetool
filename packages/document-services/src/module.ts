@@ -8,6 +8,7 @@
 import { z } from "zod";
 import {
   defineModule,
+  type CallContext,
   type Check,
   type ModuleErrorShape,
   type NodeClient
@@ -242,19 +243,54 @@ function codeOf(status: number): ModuleErrorShape["code"] {
   }
 }
 
+/**
+ * The answer of a save to a host with `answerAtCommit`: the revision without
+ * the document, so the answer does not hold the document's text.
+ */
+export interface DocumentSaveRevision {
+  updatedAt: string;
+  /** 0 for a kind that records no schema version. */
+  schemaVersion: number;
+  projectId: string;
+  replayed: boolean;
+  mutationId?: string;
+}
+
 async function save(
   input: DocumentSaveInput,
-  userId: string,
+  ctx: CallContext,
   host: SaveHost
-): Promise<DocumentSaveOutput> {
+): Promise<DocumentSaveOutput | DocumentSaveRevision> {
   const common = {
     id: input.id,
-    userId,
+    userId: ctx.caller.userId,
     baseUpdatedAt: input.baseUpdatedAt,
     mutationId: input.mutationId,
     editingInstance: input.editingInstance,
     host
   };
+  if (host.answerAtCommit) {
+    const { legacyClient, ...withoutLegacy } = input as DocumentSaveInput & {
+      legacyClient?: boolean;
+    };
+    const versioned = input.kind === "timeline" || input.kind === "workflow";
+    const saved = await saveDocument({
+      ...common,
+      kind: input.kind,
+      // SAFETY: as in the branches below, a workflow input carries its body in
+      // `body` and every other kind is its own body.
+      body: (input.kind === "workflow" ? input.body : withoutLegacy) as never,
+      ...(versioned && { schemaVersion: input.schemaVersion, legacyClient }),
+      afterReply: (work) => ctx.afterReply(work)
+    });
+    return {
+      updatedAt: saved.revision.updatedAt,
+      schemaVersion: saved.revision.schemaVersion,
+      projectId: saved.projectId,
+      replayed: saved.replayed,
+      ...(input.mutationId !== undefined && { mutationId: input.mutationId })
+    };
+  }
   switch (input.kind) {
     case "storyboard": {
       const saved = await saveDocument({ ...common, kind: input.kind, body: input });
@@ -344,8 +380,11 @@ export const documents = defineModule({
       input: saveInput,
       // Each branch builds the answer from the row it wrote.
       output: { trusted: true },
-      run: (input: DocumentSaveInput, ctx, host: SaveHost): Promise<DocumentSaveOutput> =>
-        save(input, ctx.caller.userId, host)
+      run: (
+        input: DocumentSaveInput,
+        ctx,
+        host: SaveHost
+      ): Promise<DocumentSaveOutput | DocumentSaveRevision> => save(input, ctx, host)
     }
   },
   errorOf(error) {

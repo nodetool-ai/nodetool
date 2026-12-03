@@ -142,6 +142,9 @@ public:
                      ItemSink onItem, EndSink onEnd);
   // Runs jobs, timers and completions until no call is open or `stop` is
   // requested. A call that can make no more progress ends with Internal.
+  // A guest may end a call with work after the reply: onEnd runs at the
+  // end, and pump() returns once the guest settles that work. start()
+  // refuses until then.
   void pump(std::stop_token stop = {});
   void cancel(ModuleCallId id) noexcept { cancel_->cancel(id); }
   // Shared with the embedder, which cancels from other threads.

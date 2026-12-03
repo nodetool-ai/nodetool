@@ -8,11 +8,14 @@
  *   bytes.
  * - `__module.cancel(callId)`: aborts the call's signal.
  * - `__host.emit(callId, item)` once per stream item, then
- *   `__host.end(callId, {ok, value} | {ok: false, error})` exactly once.
+ *   `__host.end(callId, {ok, value} | {ok: false, error}, more)` exactly once.
  *   Both pass the value as JSON text, which `gr::ModuleRuntime` reads.
+ *   `more` is true when the call left work for after the reply
+ *   (`ctx.afterReply`). The guest then runs that work and calls
+ *   `__host.settled(callId)`, and the Host starts no call before it.
  */
 
-import { cancelled, runCall, type CallOptions } from "./run-call.js";
+import { cancelled, runAfterReply, runCall, type CallOptions } from "./run-call.js";
 import {
   ServiceModuleError,
   type AnyProcedure,
@@ -26,8 +29,10 @@ export type EndResult = { ok: true; value: unknown } | { ok: false; error: Modul
 export interface HostGlobal {
   /** `item` is JSON text. */
   emit(callId: string, item: string): void;
-  /** `result` is the JSON text of an `EndResult`. */
-  end(callId: string, result: string): void;
+  /** `result` is the JSON text of an `EndResult`. `more`: work follows. */
+  end(callId: string, result: string, more?: boolean): void;
+  /** The work after the reply of a call that ended with `more` is done. */
+  settled?(callId: string): void;
   log?(level: string, message: string): void;
 }
 
@@ -113,9 +118,19 @@ export function serveModule<Env, P extends Record<string, AnyProcedure<Env>>>(
     start(callId, name, caller, payload) {
       const abort = abortPair();
       open.set(callId, abort);
+      const later: (() => Promise<void>)[] = [];
+      const log = (level: string, message: string) =>
+        host().log?.(level, `${module.name}.${name} ${callId}: ${message}`);
       const finish = (result: EndResult) => {
         open.delete(callId);
-        host().end(callId, JSON.stringify(result));
+        if (later.length === 0) {
+          host().end(callId, JSON.stringify(result));
+          return;
+        }
+        host().end(callId, JSON.stringify(result), true);
+        void runAfterReply(later, (message) => log("warn", message)).then(() =>
+          host().settled?.(callId)
+        );
       };
       const procedure: AnyProcedure<Env> | undefined = Object.hasOwn(module.procedures, name)
         ? module.procedures[name]
@@ -137,14 +152,11 @@ export function serveModule<Env, P extends Record<string, AnyProcedure<Env>>>(
               callId,
               caller: callerOf(caller),
               signal: abort.signal,
-              emit: (item) => host().emit(callId, JSON.stringify(item))
+              emit: (item) => host().emit(callId, JSON.stringify(item)),
+              afterReply: (work) => later.push(work)
             },
             env,
-            {
-              log: (level, message) =>
-                host().log?.(level, `${module.name}.${name} ${callId}: ${message}`),
-              ...options
-            }
+            { log, ...options }
           );
           if (abort.signal.aborted) throw cancelled();
           finish({ ok: true, value: value ?? null });

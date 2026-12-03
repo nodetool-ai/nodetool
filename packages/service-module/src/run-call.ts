@@ -91,6 +91,8 @@ export async function runCall<Env>(
     caller: Caller;
     signal: AbortSignal;
     emit: (item: unknown) => void;
+    /** Takes the work after the reply. Absent: runCall runs it before it returns. */
+    afterReply?: (work: () => Promise<void>) => void;
   },
   env: Env,
   options: CallOptions,
@@ -103,6 +105,7 @@ export async function runCall<Env>(
       : check(() => inputCheck.parse(input), "Invalid", `The input of ${name} is invalid`);
   if (call.signal.aborted) throw cancelled();
   const itemCheck = procedure.item;
+  const later: (() => Promise<void>)[] = [];
   const ctx: CallContext<unknown> = {
     callId: call.callId,
     caller: call.caller,
@@ -119,19 +122,38 @@ export async function runCall<Env>(
       );
     },
     log: (level, message, fields) => options.log?.(level, message, fields),
-    now: options.now ?? Date.now
+    now: options.now ?? Date.now,
+    afterReply: call.afterReply ?? ((work) => later.push(work))
   };
   const body = () => procedure.run(parsed, ctx, env);
   let result: unknown;
-  if (procedure.transaction) {
-    if (!options.transaction) {
-      throw new Error(`${name} runs in a transaction, and the caller gave no runner`);
+  try {
+    if (procedure.transaction) {
+      if (!options.transaction) {
+        throw new Error(`${name} runs in a transaction, and the caller gave no runner`);
+      }
+      result = await options.transaction(body);
+    } else {
+      result = await body();
     }
-    result = await options.transaction(body);
-  } else {
-    result = await body();
+  } finally {
+    await runAfterReply(later, (message) => options.log?.("warn", message, undefined));
   }
   const output = procedure.output;
   if ("trusted" in output) return result;
   return check(() => output.parse(result), "Internal", `The output of ${name} is invalid`);
+}
+
+/** Runs each piece of work in order. A failure is logged, and the next runs. */
+export async function runAfterReply(
+  work: readonly (() => Promise<void>)[],
+  warn: (message: string) => void
+): Promise<void> {
+  for (const run of work) {
+    try {
+      await run();
+    } catch (error) {
+      warn(`work after the reply failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
 }

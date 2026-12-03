@@ -13,7 +13,9 @@
  *    so a second delivery of a save whose process died here repairs it.
  *
  * A save with a mutation id that was committed before writes nothing. It
- * answers with the stored result and runs phase 3 again.
+ * answers with the stored result and runs phase 3 again. With
+ * `request.afterReply` the save answers before phase 3, so a process that
+ * dies after the answer leaves phase 3 to the replay.
  */
 
 import {
@@ -202,18 +204,21 @@ export async function saveDocument<K extends RefDocumentKind>(
       ? notFound(kind)
       : conflict(kind, result.currentUpdatedAt);
   }
-  await afterCommit(kind, request, id, {
-    updatedAt: result.row.updated_at,
-    written: result.row,
-    previousFile: plan.previousFile ?? null,
-    publish: plan.content !== undefined,
-    refs,
-    prune: result.snapshot !== null
+  const written = result.row;
+  await phase3(request, async () => {
+    await afterCommit(kind, request, id, {
+      updatedAt: written.updated_at,
+      written,
+      previousFile: plan.previousFile ?? null,
+      publish: plan.content !== undefined,
+      refs,
+      prune: result.snapshot !== null
+    });
+    for (const { instance, event, meta } of held) {
+      // The document's own notification was sent after the commit.
+      if (instance !== written) ModelObserver.notify(instance, event, meta);
+    }
   });
-  for (const { instance, event, meta } of held) {
-    // The document's own notification was sent after the commit.
-    if (instance !== result.row) ModelObserver.notify(instance, event, meta);
-  }
   return {
     revision: revisionOf(kind, result.row),
     projectId: result.row.project_id,
@@ -257,13 +262,15 @@ async function replay<K extends RefDocumentKind>(
   id: string,
   stored: DocumentMutationResult
 ): Promise<SaveDocumentResult<K>> {
-  await afterCommit(kind, request, id, {
-    updatedAt: stored.updatedAt,
-    written: null,
-    previousFile: stored.leftFile ?? null,
-    publish: true,
-    prune: true
-  });
+  await phase3(request, () =>
+    afterCommit(kind, request, id, {
+      updatedAt: stored.updatedAt,
+      written: null,
+      previousFile: stored.leftFile ?? null,
+      publish: true,
+      prune: true
+    })
+  );
   const row = await loadExactly(kind, id);
   if (!row) throw notFound(kind);
   return {
@@ -273,6 +280,15 @@ async function replay<K extends RefDocumentKind>(
     row,
     snapshot: null
   };
+}
+
+/** Runs phase 3 now, or hands it to `request.afterReply`. */
+async function phase3<K extends RefDocumentKind>(
+  request: SaveDocumentRequest<K>,
+  work: () => Promise<void>
+): Promise<void> {
+  if (request.afterReply) request.afterReply(work);
+  else await work();
 }
 
 interface AfterCommit<K extends RefDocumentKind> {

@@ -135,6 +135,9 @@ void save(const Fixture& f) {
     CHECK(a && !a.value().replayed && !a.value().revision.updatedAt.empty() && !a.value().projectId.empty());
     if (!a) { std::fprintf(stderr, "save: %s\n", a.error().message.c_str()); return; }
     const std::string r1 = a.value().revision.updatedAt;
+    // The save answers at its commit and writes the file after. The next
+    // call on the Write lane starts after that.
+    CHECK(std::move(docs.load(DocumentKind::Timeline, f.timelineId)).wait());
     CHECK(projectFile(f).find("edit-a") != std::string::npos);
     auto again = std::move(docs.save(request(f, "a", f.updatedAt, "edit-a"))).wait();
     CHECK(again && again.value().replayed && again.value().revision.updatedAt == r1);

@@ -248,7 +248,10 @@ int main(int argc, char** argv) {
     // One module instance for tests and benchmarks: each stdin line is
     // {"procedure", "input", "user"?}, each stdout line its end with the
     // call's time and the heap after it. Grants follow the manifest's needs:
-    // --database, and --folder for a folders need.
+    // --database, and --folder for a folders need. `ms` ends at the call's
+    // end, `settledMs` when the work after it is done, which the line waits
+    // for. --exit-after-reply 1 prints the first end and exits at once, as a
+    // crash after the reply would.
     std::string manifestText, bundle;
     if (!readFile(flags["manifest"], manifestText)) return usage("cannot read --manifest");
     if (!readFile(flags["bytecode"], bundle)) return usage("cannot read --bytecode");
@@ -276,18 +279,32 @@ int main(int argc, char** argv) {
         if (line.empty()) continue;
         const auto request = nlohmann::json::parse(line);
         std::optional<gr::ModuleEnd> end;
+        double ms = 0;
         const auto t0 = std::chrono::steady_clock::now();
+        const auto since = [&t0] {
+          return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        };
+        const auto lineOf = [](const std::optional<gr::ModuleEnd>& end, nlohmann::json out) {
+          if (!end) out["ok"] = false, out["code"] = "Internal", out["message"] = "no end";
+          else if (end->ok) out["ok"] = true, out["value"] = nlohmann::json::parse(end->json);
+          else out["ok"] = false, out["code"] = end->code, out["message"] = end->message,
+               out["error"] = end->json.empty() ? nlohmann::json() : nlohmann::json::parse(end->json);
+          return out.dump();
+        };
+        const bool exitAfterReply = flags["exit-after-reply"] == "1";
         runtime->start(request.at("procedure").get<std::string>(), {request.value("user", std::string("u1")), {}},
-                       request.at("input").dump(), {}, [&end](gr::ModuleEnd e) { end = std::move(e); });
+                       request.at("input").dump(), {}, [&](gr::ModuleEnd e) {
+                         ms = since();
+                         end = std::move(e);
+                         if (!exitAfterReply) return;
+                         std::printf("%s\n", lineOf(end, {{"ms", ms}}).c_str());
+                         std::fflush(stdout);
+                         std::_Exit(0);
+                       });
         runtime->pump();
-        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        const double settledMs = since();
         runtime->collectIfIdle();
-        nlohmann::json out = {{"ms", ms}, {"heapBytes", runtime->heapBytes()}};
-        if (!end) out["ok"] = false, out["code"] = "Internal", out["message"] = "no end";
-        else if (end->ok) out["ok"] = true, out["value"] = nlohmann::json::parse(end->json);
-        else out["ok"] = false, out["code"] = end->code, out["message"] = end->message,
-             out["error"] = end->json.empty() ? nlohmann::json() : nlohmann::json::parse(end->json);
-        std::printf("%s\n", out.dump().c_str());
+        std::printf("%s\n", lineOf(end, {{"ms", ms}, {"settledMs", settledMs}, {"heapBytes", runtime->heapBytes()}}).c_str());
         std::fflush(stdout);
       }
     });

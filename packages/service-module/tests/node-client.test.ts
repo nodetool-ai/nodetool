@@ -149,6 +149,35 @@ describe("createNodeClient", () => {
     expect(db.committed.size).toBe(0);
   });
 
+  it("answers after the work the procedure left for after the reply", async () => {
+    const runs: string[] = [];
+    const module = defineModule({
+      name: "later",
+      version: 1,
+      hostApi: 1,
+      concurrency: "serial",
+      needs: {},
+      procedures: {
+        save: {
+          shape: "call",
+          effect: "write",
+          input: { trusted: true },
+          output: { trusted: true },
+          run(_input: unknown, ctx) {
+            ctx.afterReply(async () => {
+              await Promise.resolve();
+              runs.push("work");
+            });
+            return Promise.resolve("reply");
+          }
+        }
+      }
+    });
+    const client = createNodeClient(module, undefined);
+    await expect(client.save({}, caller)).resolves.toBe("reply");
+    expect(runs).toEqual(["work"]);
+  });
+
   it("refuses a module with a transaction procedure and no runner", () => {
     const db = fakeDatabase();
     expect(() => createNodeClient(testModule(db.write), undefined)).toThrow(/transaction/);

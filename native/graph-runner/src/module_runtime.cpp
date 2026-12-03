@@ -132,6 +132,8 @@ struct ModuleRuntime::Impl {
   std::unique_ptr<js::Engine> engine;
   js::Value module;
   std::optional<Call> call;
+  // The call whose end said that work follows, until the guest settles it.
+  ModuleCallId settling = 0;
   ModuleCallId nextId = 1;
   // Shared with ModuleRuntime and the embedder's threads.
   std::shared_ptr<ModuleCancel> cancel;
@@ -149,8 +151,16 @@ struct ModuleRuntime::Impl {
     if (done.onEnd) done.onEnd(std::move(end));
   }
 
-  void onGuestEnd(ModuleCallId id, const std::string& text) {
+  void onGuestEnd(ModuleCallId id, const std::string& text, bool more) {
     if (!call || call->id != id) return;
+    if (more) settling = id;
+    // serveModule writes an ok end as JSON.stringify({ok: true, value}), so
+    // the text after the prefix is the value's JSON as it stands.
+    static constexpr std::string_view kOk = R"({"ok":true,"value":)";
+    if (text.size() > kOk.size() && text.starts_with(kOk) && text.back() == '}') {
+      finish({true, text.substr(kOk.size(), text.size() - kOk.size() - 1), {}, {}});
+      return;
+    }
     ModuleEnd end;
     try {
       const Json result = Json::parse(text);
@@ -288,8 +298,13 @@ ModuleRuntime::Loaded ModuleRuntime::load(const std::vector<std::uint8_t>& bytec
       std::fprintf(stderr, "[module %s] %s\n", level.c_str(), message.c_str());
       return en.undefined();
     }));
-    e.set(host, "end", e.function("end", 2, [self](js::Engine& en, Args a) {
-      self->onGuestEnd(static_cast<ModuleCallId>(std::stoull(en.toString(a.at(0)))), en.toString(a.at(1)));
+    e.set(host, "end", e.function("end", 3, [self](js::Engine& en, Args a) {
+      const bool more = a.size() > 2 && en.toString(a[2]) == "true";
+      self->onGuestEnd(static_cast<ModuleCallId>(std::stoull(en.toString(a.at(0)))), en.toString(a.at(1)), more);
+      return en.undefined();
+    }));
+    e.set(host, "settled", e.function("settled", 1, [self](js::Engine& en, Args a) {
+      if (self->settling == static_cast<ModuleCallId>(std::stoull(en.toString(a.at(0))))) self->settling = 0;
       return en.undefined();
     }));
     e.set(host, "emit", e.function("emit", 2, [self](js::Engine& en, Args a) {
@@ -372,7 +387,7 @@ ModuleRuntime::Loaded ModuleRuntime::load(const std::vector<std::uint8_t>& bytec
 ModuleCallId ModuleRuntime::start(std::string_view procedure, const ModuleCaller& caller, std::string payload,
                                   ItemSink onItem, EndSink onEnd) {
   Impl& s = *impl_;
-  if (s.call || cancel_->shuttingDown()) return 0;
+  if (s.call || s.settling != 0 || cancel_->shuttingDown()) return 0;
   const ModuleCallId id = s.nextId++;
   s.call = Impl::Call{id, std::move(onItem), std::move(onEnd), std::nullopt, false};
   cancel_->open_.store(id);
@@ -389,7 +404,7 @@ ModuleCallId ModuleRuntime::start(std::string_view procedure, const ModuleCaller
 
 void ModuleRuntime::pump(std::stop_token stop) {
   Impl& s = *impl_;
-  if (!s.call) return;
+  if (!s.call && s.settling == 0) return;
   js::Engine& e = *s.engine;
   Loop& loop = Loop::current();
   loop.setPump([&s, &e] {
@@ -399,7 +414,7 @@ void ModuleRuntime::pump(std::stop_token stop) {
   try {
     loop.run([&] {
       s.observeCancel();
-      return !s.call || stop.stop_requested() || cancel_->shuttingDown();
+      return (!s.call && s.settling == 0) || stop.stop_requested() || cancel_->shuttingDown();
     });
   } catch (const std::exception& err) {
     s.finish({false, {}, "Internal", err.what()});
@@ -409,11 +424,17 @@ void ModuleRuntime::pump(std::stop_token stop) {
     s.finish({false, {}, cancel_->shuttingDown() ? "Cancelled" : "Internal",
               cancel_->shuttingDown() ? "the module instance is shutting down" : "the call settled no result"});
   }
-  if (!s.call) loop.clearTimers();
+  if (s.settling != 0 && !stop.stop_requested()) {
+    // The work after the reply stopped or can make no more progress. A
+    // replay of the call repeats it.
+    std::fprintf(stderr, "[module] the work after call %llu did not settle\n", static_cast<unsigned long long>(s.settling));
+    s.settling = 0;
+  }
+  if (!s.call && s.settling == 0) loop.clearTimers();
 }
 
 void ModuleRuntime::collectIfIdle() {
-  if (!impl_->call) impl_->engine->collectGarbage();
+  if (!impl_->call && impl_->settling == 0) impl_->engine->collectGarbage();
 }
 
 std::size_t ModuleRuntime::heapBytes() const { return impl_->engine->heapBytes(); }

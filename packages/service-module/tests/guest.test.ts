@@ -5,19 +5,29 @@ import { serveModule, type EndResult } from "../src/guest.js";
 
 function record() {
   const items: unknown[] = [];
-  const ends: { callId: string; result: EndResult }[] = [];
+  const ends: { callId: string; result: EndResult; more?: boolean }[] = [];
+  const order: string[] = [];
   let ended: (() => void) | null = null;
+  let settled: (() => void) | null = null;
   // The Host's emit and end take JSON text, as ModuleRuntime does.
   globalThis.__host = {
     emit: (_callId, item) => items.push(JSON.parse(item)),
-    end: (callId, result) => {
-      ends.push({ callId, result: JSON.parse(result) as EndResult });
+    end: (callId, result, more) => {
+      ends.push({ callId, result: JSON.parse(result) as EndResult, ...(more && { more }) });
+      order.push(`end ${callId}`);
       ended?.();
+    },
+    settled: (callId) => {
+      order.push(`settled ${callId}`);
+      settled?.();
     }
   };
   const nextEnd = () => new Promise<void>((resolve) => (ended = resolve));
-  return { items, ends, nextEnd };
+  const nextSettled = () => new Promise<void>((resolve) => (settled = resolve));
+  return { items, ends, order, nextEnd, nextSettled };
 }
+
+const laterRuns: string[] = [];
 
 const module = defineModule({
   name: "test",
@@ -51,6 +61,19 @@ const module = defineModule({
       input: { trusted: true },
       output: { trusted: true },
       run: (input: unknown, ctx) => Promise.resolve({ input, userId: ctx.caller.userId })
+    },
+    later: {
+      shape: "call",
+      effect: "write",
+      input: { trusted: true },
+      output: { trusted: true },
+      run(_input: unknown, ctx) {
+        ctx.afterReply(async () => {
+          await Promise.resolve();
+          laterRuns.push("work");
+        });
+        return Promise.resolve({ revision: 1 });
+      }
     },
     stale: {
       shape: "call",
@@ -196,6 +219,32 @@ describe("serveModule", () => {
     await end;
     expect(host.ends).toHaveLength(1);
     expect(host.ends[0].result).toMatchObject({ ok: false, error: { code: "Cancelled" } });
+  });
+
+  it("ends before the work after the reply, then runs it and settles", async () => {
+    const host = record();
+    serveModule(module, undefined);
+    laterRuns.length = 0;
+    const end = host.nextEnd();
+    const settled = host.nextSettled();
+    globalThis.__module!.start("c10", "later", { userId: "u" }, "{}");
+    await end;
+    expect(host.ends).toEqual([{ callId: "c10", result: { ok: true, value: { revision: 1 } }, more: true }]);
+    expect(laterRuns).toEqual([]);
+    await settled;
+    expect(laterRuns).toEqual(["work"]);
+    expect(host.order).toEqual(["end c10", "settled c10"]);
+  });
+
+  it("ends a call without work after the reply with no settle", async () => {
+    const host = record();
+    serveModule(module, undefined);
+    const end = host.nextEnd();
+    globalThis.__module!.start("c11", "echo", { userId: "u" }, "{}");
+    await end;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(host.ends[0].more).toBeUndefined();
+    expect(host.order).toEqual(["end c11"]);
   });
 
   it("ends with Unsupported for an unknown procedure", () => {

@@ -116,9 +116,25 @@ struct ReadLane::State {
 
 void ReadLane::State::runJob(gr::ModuleRuntime& runtime, Job job) {
     if (job.completion.stopToken().stop_requested()) return;
-    std::optional<gr::ModuleEnd> end;
-    const auto id = runtime.start(job.procedure, {options.userId, {}}, std::move(job.input), {},
-                                  [&end](gr::ModuleEnd e) { end = std::move(e); });
+    // The call is answered at its end, inside pump(). A save ends at its
+    // commit, and pump() returns after the work the guest runs after it.
+    bool ended = false;
+    const auto onEnd = [&ended, &job](gr::ModuleEnd end) {
+        ended = true;
+        if (end.ok) {
+            job.completion.complete(bytesOf(end.json));
+            return;
+        }
+        // A conflict names the revision stored now (Documents::save).
+        std::string subject = job.procedure;
+        if (end.code == "Conflict") {
+            const auto error = nlohmann::json::parse(end.json, nullptr, false);
+            if (error.is_object() && error.contains("data") && error["data"].is_object())
+                subject = error["data"].value("currentUpdatedAt", subject);
+        }
+        job.completion.complete(Error{errcOf(end.code), end.message, std::move(subject)});
+    };
+    const auto id = runtime.start(job.procedure, {options.userId, {}}, std::move(job.input), {}, onEnd);
     if (id == 0) {
         job.completion.complete(Error{Errc::Busy, "the read instance refused the call", {}});
         return;
@@ -130,20 +146,7 @@ void ReadLane::State::runJob(gr::ModuleRuntime& runtime, Job job) {
         runtime.pump();
     }
     runtime.collectIfIdle();
-    if (!end) {
-        job.completion.complete(Error{Errc::Internal, "the read call did not end", {}});
-    } else if (end->ok) {
-        job.completion.complete(bytesOf(end->json));
-    } else {
-        // A conflict names the revision stored now (Documents::save).
-        std::string subject = job.procedure;
-        if (end->code == "Conflict") {
-            const auto error = nlohmann::json::parse(end->json, nullptr, false);
-            if (error.is_object() && error.contains("data") && error["data"].is_object())
-                subject = error["data"].value("currentUpdatedAt", subject);
-        }
-        job.completion.complete(Error{errcOf(end->code), end->message, std::move(subject)});
-    }
+    if (!ended) job.completion.complete(Error{Errc::Internal, "the read call did not end", {}});
 }
 
 void ReadLane::State::run() {

@@ -96,7 +96,10 @@ const writeInstance = defineModule({
       : undefined)
 });
 
+// The Host reads only the revision of a save, so a save answers at its
+// commit and runs phase 3 before the next call (H:7.4).
 const host = {
+  answerAtCommit: true,
   afterCommitFailed(step, documentId, error) {
     globalThis.__host.log("warn", `documents.save ${documentId}: ${step} failed after the commit: ${error?.message ?? error}`);
   }

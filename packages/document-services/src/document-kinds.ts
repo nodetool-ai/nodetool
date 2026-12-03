@@ -112,6 +112,11 @@ export interface SaveHost {
   workflowSaved?(workflow: Workflow): Promise<void>;
   /** A step after the commit failed. The save itself is stored. */
   afterCommitFailed?(step: string, documentId: string, cause: unknown): void;
+  /**
+   * The caller reads only the revision. `save` of the module then answers at
+   * the commit with the revision and runs phase 3 after the answer.
+   */
+  answerAtCommit?: boolean;
 }
 
 /** One save of one document. */
@@ -132,6 +137,11 @@ export interface SaveDocumentRequest<K extends RefDocumentKind = RefDocumentKind
   /** True for a request without the protocol header. */
   legacyClient?: boolean;
   host?: SaveHost;
+  /**
+   * Takes phase 3, which then runs after the save answers. Absent: the save
+   * answers after phase 3.
+   */
+  afterReply?: (work: () => Promise<void>) => void;
 }
 
 /** The write a save makes, decided before its transaction. */
