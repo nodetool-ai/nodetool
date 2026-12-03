@@ -38,7 +38,7 @@ async function fixture() {
   });
   await writePackage(join(project, "@nodetool-ai/other-nodes"), { name: "@nodetool-ai/other-nodes", version: "1.0.0", type: "module", exports: "./index.js" }, { "index.js": where });
   await writePackage(join(cliRoot, "node_modules/@nodetool-ai/other-nodes"), { name: "@nodetool-ai/other-nodes", version: "1.0.0", type: "module", exports: "./index.js" }, { "index.js": where });
-  const resolution = { cliRoot, projectRoot, packNames: ["@nodetool-ai/fixture-nodes", "@nodetool-ai/other-nodes"], sharedNames: [] };
+  const resolution = { cliRoot, cliBoundary: cliRoot, projectRoot, coreVersion: "1.0.0", packNames: ["@nodetool-ai/fixture-nodes", "@nodetool-ai/other-nodes"], sharedNames: [] };
   return { root, cliRoot, projectRoot, resolution };
 }
 

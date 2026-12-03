@@ -167,6 +167,7 @@ describe("installed pack snapshot", () => {
     writePackage(modules, "built-addon", "1.0.0");
     writePackage(modules, "plain-lib", "1.0.0");
     const cliModules = join(root, "node_modules");
+    mkdirSync(join(cliModules, "@nodetool-ai", "cli"), { recursive: true });
     const cliNative = writePackage(cliModules, "native-addon", "2.0.0");
     writePackage(cliModules, "built-addon", "1.0.0");
     writePackage(cliModules, "plain-lib", "1.0.0");

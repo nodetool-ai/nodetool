@@ -3,7 +3,7 @@ import { printCommandError } from "../command-errors.js";
 import { printTable } from "./output.js";
 import type { PackListRow } from "../packs/management.js";
 
-export interface PackAddOptions { readonly yes?: boolean; readonly restore?: boolean; readonly for?: string }
+export interface PackAddOptions { readonly yes?: boolean; readonly restore?: boolean; readonly for?: string; readonly verbose?: boolean }
 export interface PackDoctorOptions { readonly installed?: boolean; readonly json?: boolean; readonly repair?: boolean; readonly pack?: string[] }
 export interface PackCommandServices {
   list(): Promise<readonly PackListRow[]>;
@@ -11,6 +11,8 @@ export interface PackCommandServices {
   remove(ids: readonly string[]): Promise<void>;
   doctor(options: PackDoctorOptions): Promise<{ readonly healthy: boolean; readonly [key: string]: unknown }>;
   why(target: string): Promise<Record<string, unknown>>;
+  /** Delete pack projects that other core versions left in the packs home. */
+  prune(): Promise<{ readonly removed: readonly { readonly coreVersion: string; readonly path: string; readonly bytes: number }[] }>;
 }
 
 /** Register the command shape without reading the installed tree or constructing an installer. */
@@ -29,6 +31,7 @@ export function registerPackManagementCommands(packs: Command, loadServices: () 
     .option("--yes", "Confirm the install without prompting")
     .option("--restore", "Restore the desired set recorded for this install root")
     .option("--for <workflow|file>", "Install every pack needed by a saved workflow or an explicitly named local workflow file")
+    .option("--verbose", "Print where each pack's shared dependencies resolved")
     .action(async (ids: string[], options: PackAddOptions) => {
       try {
         const selections = Number(ids.length > 0) + Number(Boolean(options.restore)) + Number(Boolean(options.for));
@@ -51,6 +54,18 @@ export function registerPackManagementCommands(packs: Command, loadServices: () 
         const report = await (await loadServices()).doctor(options);
         console.log(JSON.stringify(report, null, 2));
         if (!report.healthy) { process.exitCode = 1; }
+      } catch (error) { process.exitCode = printCommandError(error, options.json); }
+    });
+  packs.command("prune").description("Delete pack projects left by other core versions of the CLI")
+    .option("--json", "Print the removed projects as JSON")
+    .action(async (options: { json?: boolean }) => {
+      try {
+        const { removed } = await (await loadServices()).prune();
+        if (options.json) { console.log(JSON.stringify(removed, null, 2)); }
+        else if (!removed.length) { console.log("No pack projects of other core versions."); }
+        else {
+          for (const entry of removed) { console.log(`Removed ${entry.coreVersion}: ${entry.path} (${Math.round(entry.bytes / 1_000_000)} MB)`); }
+        }
       } catch (error) { process.exitCode = printCommandError(error, options.json); }
     });
   packs.command("why <node_type|id>").description("Explain a node owner, pack requirements or runtime library")

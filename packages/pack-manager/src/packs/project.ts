@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { randomBytes, randomUUID } from "node:crypto";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { z } from "zod";
 import type { CatalogPack, InstallPackagePin, NodeCatalogIndex } from "@nodetool-ai/pack-core";
 import { RUNTIME_NPM_PACKAGES, isRuntimeNpmPackageId } from "@nodetool-ai/protocol/runtime-npm-packages";
@@ -97,7 +97,46 @@ export async function activateGeneration(packsRoot: string, generation: string):
   }
 }
 
-/** Delete generations other than the active one and the one it replaced. */
+/**
+ * Marker written into a generation whose install failed. The generation stays
+ * on disk for inspection until the next successful install prunes it.
+ */
+export const FAILED_GENERATION_MARKER = ".nodetool-install-failed";
+
+/** Record why a generation failed and delete older failed generations, so at most one is kept. */
+export async function keepFailedGeneration(packsRoot: string, generation: string, cause: unknown): Promise<void> {
+  for (const directory of await failedGenerations(packsRoot)) {
+    if (directory !== generation) { await rm(directory, { recursive: true, force: true }); }
+  }
+  const message = cause instanceof Error ? cause.message : String(cause);
+  await writeFile(join(generation, FAILED_GENERATION_MARKER), JSON.stringify({ failedAt: new Date().toISOString(), error: message }, null, 2) + "\n");
+}
+
+/** Failed generations kept in a packs root for inspection. */
+export async function failedGenerations(packsRoot: string): Promise<string[]> {
+  let entries;
+  try { entries = await readdir(packsRoot, { withFileTypes: true }); }
+  catch (error) {
+    if (hasCode(error, "ENOENT")) { return []; }
+    throw error;
+  }
+  const result: string[] = [];
+  for (const entry of entries) {
+    const directory = join(packsRoot, entry.name);
+    if (entry.isDirectory() && GENERATION_PATTERN.test(entry.name) && await isFailedGeneration(directory)) { result.push(directory); }
+  }
+  return result.sort();
+}
+
+async function isFailedGeneration(directory: string): Promise<boolean> {
+  try { await lstat(join(directory, FAILED_GENERATION_MARKER)); return true; }
+  catch (error) {
+    if (hasCode(error, "ENOENT")) { return false; }
+    throw error;
+  }
+}
+
+/** Delete generations other than the active one and the one it replaced. Failed generations go too. */
 export async function pruneGenerations(packsRoot: string, keep: readonly (string | null)[]): Promise<void> {
   const kept = new Set(keep.filter((value): value is string => value !== null));
   for (const entry of await readdir(packsRoot, { withFileTypes: true })) {
@@ -107,6 +146,64 @@ export async function pruneGenerations(packsRoot: string, keep: readonly (string
     }
   }
 }
+
+/** A pack project directory of another core version under the same packs home. */
+export interface OtherCoreVersionProject {
+  readonly coreVersion: string;
+  readonly path: string;
+}
+
+/**
+ * Pack projects that other core versions left in the packs home. Each upgrade
+ * starts a new `<packs home>/<core version>/` directory, and nothing deletes
+ * the old ones, because another CLI install of that version may still use it.
+ */
+export async function otherCoreVersionProjects(packsRoot: string): Promise<OtherCoreVersionProject[]> {
+  const home = dirname(packsRoot);
+  let entries;
+  try { entries = await readdir(home, { withFileTypes: true }); }
+  catch (error) {
+    if (hasCode(error, "ENOENT")) { return []; }
+    throw error;
+  }
+  const result: OtherCoreVersionProject[] = [];
+  for (const entry of entries) {
+    const path = join(home, entry.name);
+    if (!entry.isDirectory() || path === packsRoot || entry.name.startsWith(".")) { continue; }
+    const children = await readdir(path);
+    if (children.includes(POINTER_FILE) || children.some(child => GENERATION_PATTERN.test(child))) {
+      result.push({ coreVersion: entry.name, path });
+    }
+  }
+  return result.sort((a, b) => a.coreVersion.localeCompare(b.coreVersion, undefined, { numeric: true }));
+}
+
+/** Bytes on disk under `path`, counting each hard-linked file once. */
+export async function directoryBytes(path: string): Promise<number> {
+  const seen = new Set<string>();
+  let total = 0;
+  const pending = [path];
+  while (pending.length) {
+    const current = pending.pop()!;
+    let entries;
+    try { entries = await readdir(current, { withFileTypes: true }); }
+    catch (error) {
+      if (hasCode(error, "ENOENT") || hasCode(error, "ENOTDIR")) { continue; }
+      throw error;
+    }
+    for (const entry of entries) {
+      const child = join(current, entry.name);
+      if (entry.isDirectory()) { pending.push(child); continue; }
+      const info = await lstat(child);
+      const key = `${info.dev}:${info.ino}`;
+      if (seen.has(key)) { continue; }
+      seen.add(key);
+      total += info.size;
+    }
+  }
+  return total;
+}
+
 
 /** Read the requested selection recorded in a generation's package.json. */
 export async function readProjectSelection(project: string): Promise<PacksProjectSelection> {

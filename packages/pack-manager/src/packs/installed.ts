@@ -96,13 +96,16 @@ export function readInstalledPacks(
   const projectRoot = mode.kind === "global" || mode.kind === "local" ? options.projectRoot ?? currentProject(mode.packsRoot) : null;
   const nodeModulesRoot = mode.kind === "global" || mode.kind === "local"
     ? (projectRoot ? paths.join(projectRoot, "node_modules") : null) : mode.nodeModulesRoot;
+  const sharedPins = (catalog.installPins ?? []).filter((pin) => pin.shared);
   const resolution: PackResolution | null = projectRoot ? {
-    cliRoot: mode.cliRoot, projectRoot,
+    cliRoot: mode.cliRoot, cliBoundary: mode.kind === "local" ? mode.legacyInstallRoot : mode.cliRoot,
+    projectRoot, coreVersion: mode.coreVersion,
     packNames: catalog.packs.flatMap((pack) => [pack.npm.name, ...pack.provides]),
     sharedNames: [
-      ...(catalog.installPins ?? []).filter((pin) => pin.shared).map((pin) => pin.name),
+      ...sharedPins.map((pin) => pin.name),
       ...skippedInstallScripts(paths.join(projectRoot, "node_modules", ".package-lock.json"), catalog)
-    ]
+    ],
+    sharedVersions: Object.fromEntries(sharedPins.map((pin) => [pin.name, pin.version]))
   } : null;
   const empty = (): InstalledPackSnapshot => ({ mode, projectRoot, resolution, packs, wrongVersions, invalidPackages });
   if (!nodeModulesRoot) {

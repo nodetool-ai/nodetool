@@ -8,7 +8,8 @@ import { authorizePackInstallCommand } from "../commands/pack-install-authorizat
 import { loadCliPackSnapshot } from "./host.js";
 import { prepareInstallSelection, type InstallPacksRequest } from "./install-selection.js";
 import { readDesiredFor } from "./install-state.js";
-import { DEFAULT_INSTALLER_OPERATIONS, installPacks, type InstallerOperations } from "./installer.js";
+import { DEFAULT_INSTALLER_OPERATIONS, cliBoundaryFor, installPacks, type InstallerOperations } from "./installer.js";
+import { inspectResolutionEnvironment } from "./resolution-environment.js";
 import { listPackRows, explainPack, requestedInstallIds, restartNotice } from "./management.js";
 import { reportPackInstallation } from "./doctor.js";
 import { assertPackInstallProcessAllowed } from "./install-process.js";
@@ -16,7 +17,9 @@ import { inspectPackInstallLock } from "./doctor-lock.js";
 import { readInstalledPacks, type InstalledPackSnapshot } from "./installed.js";
 import { readInstallTree, type TreePackage } from "./install-tree.js";
 import { projectPins, verifyProjectTree } from "./install-verification.js";
-import { currentProject, projectPointerIssue, readProjectSelection } from "./project.js";
+import { currentProject, failedGenerations, directoryBytes, otherCoreVersionProjects, projectPointerIssue, readProjectSelection } from "./project.js";
+import { readdir, rm } from "node:fs/promises";
+import { acquireInstallLock } from "../install-lock.js";
 import { installerNpmVersion } from "../npm-runner.js";
 import { loadInstalledCommandFeature, type WorkflowPackResolver } from "../cli-feature.js";
 
@@ -51,7 +54,7 @@ export async function createPackCommandServices(context: PackCommandServiceOptio
   const mode = snapshot.mode;
   const managed = mode.kind === "global" || mode.kind === "local" ? mode : null;
   const desired = managed ? await readDesiredFor(stateFile, managed) : undefined;
-  const request = (packs: readonly string[], runtimeLibraries: readonly string[] = []): InstallPacksRequest => ({ mode, packs, runtimeLibraries, catalog, stateFile });
+  const request = (packs: readonly string[], runtimeLibraries: readonly string[] = [], verbose = false): InstallPacksRequest => ({ mode, packs, runtimeLibraries, catalog, stateFile, verbose });
   const tree = async (): Promise<readonly TreePackage[]> => snapshot.projectRoot ? readInstallTree(snapshot.projectRoot) : [];
   const runtimeIds = async (): Promise<ReadonlySet<string>> => {
     const installed = await tree();
@@ -82,7 +85,7 @@ export async function createPackCommandServices(context: PackCommandServiceOptio
         return;
       }
       assertPackInstallProcessAllowed();
-      const installRequest = request(selected.packs, selected.runtimeLibraries);
+      const installRequest = request(selected.packs, selected.runtimeLibraries, Boolean(options.verbose));
       const installed = await installWithCommandAuthorization({
         authorize: () => authorizePackInstallCommand({ request: installRequest,
           command: options.restore ? "packs-restore" : "packs-add", confirm: !options.yes }),
@@ -116,7 +119,26 @@ export async function createPackCommandServices(context: PackCommandServiceOptio
         installedPacks: snapshot.packs.map(pack => ({ id: pack.id, npm: pack.npm, version: pack.version })),
         desiredCoreVersion: desired?.coreVersion ?? null };
       issues.push(...await inspectPackInstallLock(mode));
+      const warnings: Array<{ kind: string; message: string; path: string }> = [];
+      let otherCoreVersions: Array<{ coreVersion: string; path: string; bytes: number }> = [];
+      let resolved: string[] | undefined;
       let npmVersion: string | null = null;
+      if (snapshot.resolution) {
+        const environment = inspectResolutionEnvironment(snapshot.resolution);
+        for (const entry of environment.shadowing) {
+          warnings.push({ kind: "shadowing_package", path: entry.path, message: `${entry.name} ${entry.version ?? "(no version)"} at ${entry.path} lies above the CLI install or the pack project. Packs ignore it, but other modules on this machine can load it. Remove it unless something else needs it.` });
+        }
+        for (const entry of environment.mismatchedHostCopies) {
+          warnings.push({ kind: "host_copy_version", path: entry.path, message: `The CLI's copy of ${entry.name} at ${entry.path} is version ${entry.version ?? "unknown"}, expected ${entry.expected ?? "any"}. Packs load the pack project's copy instead.` });
+        }
+      }
+      if (managed) {
+        for (const failed of await failedGenerations(managed.packsRoot)) {
+          warnings.push({ kind: "failed_install", path: failed, message: `A failed install is kept at ${failed}. The next successful install removes it.` });
+        }
+        otherCoreVersions = await Promise.all((await otherCoreVersionProjects(managed.packsRoot))
+          .map(async other => ({ ...other, bytes: await directoryBytes(other.path) })));
+      }
       if (managed) {
         try { npmVersion = await (operations?.npmVersion ?? installerNpmVersion)(managed.packsRoot); }
         catch (error) { issues.push({ kind: "npm", message: error instanceof Error ? error.message : String(error) }); }
@@ -136,7 +158,8 @@ export async function createPackCommandServices(context: PackCommandServiceOptio
         const ids = options.pack?.length ? requested.installed : options.installed ? snapshot.packs.map(pack => pack.id) : [];
         if (ids.length && snapshot.projectRoot) {
           try {
-            await (operations ?? DEFAULT_INSTALLER_OPERATIONS).loadCheck({ cliRoot: mode.cliRoot, projectRoot: snapshot.projectRoot }, ids);
+            const report = await (operations ?? DEFAULT_INSTALLER_OPERATIONS).loadCheck({ cliRoot: mode.cliRoot, cliBoundary: cliBoundaryFor(managed), projectRoot: snapshot.projectRoot }, ids);
+            if (report) { resolved = report.split("\n"); }
           }
           catch (error) { issues.push({ kind: "registration", message: error instanceof Error ? error.message : String(error) }); }
         }
@@ -152,7 +175,25 @@ export async function createPackCommandServices(context: PackCommandServiceOptio
         return { ...repaired, npmVersion };
       }
       return { ...baseline, healthy: baseline.healthy && issues.length === 0,
-        npmVersion, issues: [...baseline.issues, ...issues] };
+        npmVersion, issues: [...baseline.issues, ...issues], warnings, otherCoreVersions, resolved: resolved ?? null };
+    },
+    async prune() {
+      if (!managed) { throw new Error(mode.kind === "global" || mode.kind === "local" ? "Pack projects are unavailable" : mode.reason); }
+      const removed: Array<{ coreVersion: string; path: string; bytes: number }> = [];
+      for (const other of await otherCoreVersionProjects(managed.packsRoot)) {
+        // An install of that version holds this lock while it writes there.
+        const release = await acquireInstallLock(other.path, ".nodetool-packs.lock");
+        let bytes: number;
+        try {
+          bytes = await directoryBytes(other.path);
+          for (const entry of await readdir(other.path)) {
+            if (entry !== ".nodetool-packs.lock" && entry !== ".nodetool-packs.lock.guard") { await rm(join(other.path, entry), { recursive: true, force: true }); }
+          }
+        } finally { await release(); }
+        await rm(other.path, { recursive: true, force: true });
+        removed.push({ ...other, bytes });
+      }
+      return { removed };
     }
   };
 }
