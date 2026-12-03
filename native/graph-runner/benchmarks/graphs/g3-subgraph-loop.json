@@ -1,0 +1,119 @@
+{
+  "nodes": [
+    {
+      "id": "gen",
+      "type": "nodetool.control.RepeatCount",
+      "properties": {
+        "count": 15
+      }
+    },
+    {
+      "id": "sub",
+      "type": "nodetool.workflows.subgraph.Subgraph",
+      "properties": {
+        "graph": {
+          "nodes": [
+            {
+              "id": "in_x",
+              "type": "nodetool.input.IntegerInput",
+              "properties": {
+                "name": "x",
+                "value": 0
+              }
+            },
+            {
+              "id": "tpl",
+              "type": "nodetool.text.Template",
+              "properties": {
+                "string": "sub-{{ x }}"
+              },
+              "dynamic_properties": {
+                "x": 0
+              }
+            },
+            {
+              "id": "rr",
+              "type": "nodetool.control.Reroute",
+              "properties": {}
+            },
+            {
+              "id": "out_y",
+              "type": "nodetool.output.Output",
+              "properties": {
+                "name": "y"
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "ie1",
+              "source": "in_x",
+              "sourceHandle": "output",
+              "target": "tpl",
+              "targetHandle": "x"
+            },
+            {
+              "id": "ie2",
+              "source": "tpl",
+              "sourceHandle": "output",
+              "target": "rr",
+              "targetHandle": "input_value"
+            },
+            {
+              "id": "ie3",
+              "source": "rr",
+              "sourceHandle": "output",
+              "target": "out_y",
+              "targetHandle": "value"
+            }
+          ]
+        }
+      },
+      "dynamic_properties": {
+        "x": 0
+      },
+      "dynamic_outputs": {
+        "y": {
+          "type": "any",
+          "type_args": [],
+          "optional": false
+        }
+      }
+    },
+    {
+      "id": "col",
+      "type": "nodetool.control.Collect",
+      "properties": {}
+    },
+    {
+      "id": "out",
+      "type": "nodetool.output.Output",
+      "properties": {
+        "name": "result"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "gen",
+      "sourceHandle": "output",
+      "target": "sub",
+      "targetHandle": "x"
+    },
+    {
+      "id": "e2",
+      "source": "sub",
+      "sourceHandle": "y",
+      "target": "col",
+      "targetHandle": "input_item"
+    },
+    {
+      "id": "e_out",
+      "source": "col",
+      "sourceHandle": "output",
+      "target": "out",
+      "targetHandle": "value"
+    }
+  ]
+}

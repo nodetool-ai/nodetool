@@ -60,8 +60,8 @@ import type {
 } from "@nodetool-ai/runtime";
 import {
   runInSandbox,
-  TOOLS_PRELUDE,
-  NODETOOL_API_PRELUDE_FULL,
+  prepareNodetoolModules,
+  mergeCapabilityFacades,
   type SandboxLimits,
   type RunSandboxOptions,
   type RunSandboxResult,
@@ -176,14 +176,6 @@ const JS_RESERVED = new Set([
 // ---------------------------------------------------------------------------
 // The `nodetool` object model — toolbelt bridge
 // ---------------------------------------------------------------------------
-
-/**
- * The guest prelude every run gets: the belt bridge over `__callTool`, then
- * the `nodetool` object model on top of it. Both are plain strings, so
- * prepending them costs nothing even where no belt exists — the object model
- * degrades per namespace by design.
- */
-const NODETOOL_PRELUDE = `${TOOLS_PRELUDE}\n${NODETOOL_API_PRELUDE_FULL}`;
 
 /** Type-only view of the agents package index; erased at compile time. */
 type AgentsModule = typeof import("@nodetool-ai/agents");
@@ -725,6 +717,7 @@ export class CodeNode extends BaseNode {
     envelope: CodeEnvelope,
     context?: ProcessingContext
   ): SandboxModuleResolution | undefined {
+    if (!/\bimport\b/.test(envelope.code)) return undefined;
     const statements = importableStatements(envelope.code);
     if (statements === null) return undefined;
     const specifiers = [
@@ -785,17 +778,21 @@ export class CodeNode extends BaseNode {
    */
   private async sandboxGlobals(
     context: ProcessingContext | undefined,
-    code: string
+    code: string,
+    needsToolbelt: boolean
   ): Promise<SandboxGlobals> {
     const allInputs = {
       ...this.serialize(),
       ...Object.fromEntries(this.dynamicProps)
     };
-    return {
+    const globals: SandboxGlobals = {
       [CODE_INPUTS_GLOBAL]: deepCopyInputs(extractDynamicInputs(allInputs)),
-      state: this._state,
-      ...(await toolBridgeGlobals(context, code))
+      state: this._state
     };
+    if (needsToolbelt) {
+      Object.assign(globals, await toolBridgeGlobals(context, code));
+    }
+    return globals;
   }
 
   /** Milliseconds the guest may run, or undefined for no limit. */
@@ -824,26 +821,38 @@ export class CodeNode extends BaseNode {
   }
 
   /**
-   * Everything a run of this node's body needs regardless of contract: the
-   * prelude, the node's own policy, its globals and its module resolution.
-   * Every execution path starts from this and adds only what its own contract
-   * needs (an emit sink, an input bridge, a cancellation signal).
+   * Everything a run of this node's body needs regardless of contract: static
+   * virtual module wiring for `nodetool.*`/`tools.*`, the node's own policy,
+   * its globals and its module resolution.
    */
   private async sandboxOptions(
     code: string,
     envelope: CodeEnvelope,
     context: ProcessingContext | undefined
   ): Promise<RunSandboxOptions> {
+    const prepared = prepareNodetoolModules(envelope.code);
+    if (!prepared.ok) {
+      throw new Error(prepared.error);
+    }
+    const baseCapabilities = await this.resolveCapabilities(envelope.code, context);
+    const capabilities = mergeCapabilityFacades(
+      baseCapabilities,
+      prepared.facades
+    );
     return {
-      code: `${NODETOOL_PRELUDE}\n${code}`,
+      code: `${prepared.imports}${code}`,
       context,
       timeoutMs: this.timeoutMs(envelope),
-      globals: await this.sandboxGlobals(context, code),
+      globals: await this.sandboxGlobals(
+        context,
+        envelope.code,
+        prepared.needsToolbelt
+      ),
       limits: this.sandboxLimits(envelope),
       onProgress: this.progressSink(context),
       onLog: this.logSink(context),
       modules: this.resolveModules(envelope, context),
-      capabilities: await this.resolveCapabilities(code, context)
+      capabilities
     };
   }
 
@@ -864,6 +873,15 @@ export class CodeNode extends BaseNode {
     context: ProcessingContext | undefined
   ): Promise<SandboxCapabilityMount | undefined> {
     if (!context) return undefined;
+    // Fast path: capability modules are reached via static `import`, and
+    // bare-name misuse checks only apply to registered capability names
+    // (all snake_case with `_`, plus the 4 bare names search/browser/glob/grep).
+    if (
+      !/\bimport\b/.test(code) &&
+      !/\b[a-zA-Z]+_[a-zA-Z0-9_]+\b|\b(?:search|browser|glob|grep)\b/.test(code)
+    ) {
+      return undefined;
+    }
     const mod = await loadAgentsModule();
     if (!mod) return undefined;
     const gate = codeNodeGate(mod, context);
@@ -1087,21 +1105,16 @@ export class CodeNode extends BaseNode {
     context: ProcessingContext | undefined
   ): AsyncGenerator<CodeOutputs> {
     const code = envelope.code;
-    // The prelude sits outside the yield_ rewrite: only user code streams.
-    const wrappedBody = `${NODETOOL_PRELUDE}
+    const wrappedBody = `
       const __yielded = [];
       function yield_(value) { __yielded.push(value); }
       ${code.replace(/\byield\b/g, "yield_")}
       return __yielded;
     `;
 
-    const result = await runInSandbox({
-      // The body itself, not the rewritten one: `code` is overridden below,
-      // but the options are also what decide which platform modules this run
-      // mounts, and that answer is read off the imports the user wrote.
-      ...(await this.sandboxOptions(envelope.code, envelope, context)),
-      code: wrappedBody
-    });
+    const result = await runInSandbox(
+      await this.sandboxOptions(wrappedBody, envelope, context)
+    );
 
     if (!result.success) {
       throw sandboxRunError(result);
@@ -1190,9 +1203,23 @@ type JsonSafeObject = { [key: string]: JsonSafeValue };
  * for a streamed item is the buffered one: plain data crosses, anything that
  * cannot be serialized becomes `null`. Media inputs are refs — plain objects —
  * so they survive and stay readable through `media.*`.
+ *
+ * When running under native `graph-runner`, the C++ `fromEngine` boundary
+ * already deep-clones, strips functions/symbols, normalizes non-finite numbers,
+ * and base64-encodes media ref `data` bytes natively, so the JS JSON round-trip
+ * is skipped completely.
  */
 function jsonSafe(value: NodeValue): JsonSafeValue {
   if (value === null || value === undefined) return value;
+  // SAFETY: only the native graph-runner defines `__host`, every level is
+  // optional, and the value is compared and never called.
+  const host = (globalThis as { __host?: { sandbox?: { start?: unknown } } })
+    .__host;
+  if (host?.sandbox?.start !== undefined) {
+    // SAFETY: the native host's `fromEngine` boundary copies this value into
+    // JSON-safe form before the guest sees it.
+    return value as JsonSafeValue;
+  }
   try {
     return JSON.parse(JSON.stringify(value, bytesAsBase64));
   } catch {

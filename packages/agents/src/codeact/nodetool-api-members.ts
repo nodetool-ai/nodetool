@@ -1,0 +1,1240 @@
+/**
+ * Per-member JS module expressions for the `nodetool.*` object model.
+ *
+ * Each entry is mounted on demand as a virtual ES module (`nodetool:api/<name>`)
+ * only when static analysis sees a reference to `nodetool.<name>`. Ordinary
+ * Code nodes that never touch `nodetool` pay zero bytes.
+ *
+ * Each source is a template literal, so a guest `\s` is written `\\s` here.
+ */
+export const NODETOOL_API_MEMBER_SOURCES: Readonly<Record<string, string>> = {
+  secrets: `{
+      /** A secret's value, or an error naming the one that is not set. */
+      async get(name) {
+        if (typeof name !== "string" || name === "") {
+          throw new Error("nodetool.secrets.get: a secret name is required");
+        }
+        if (typeof getSecret !== "function") {
+          throw new Error(
+            'nodetool.secrets.get("' + name + '"): this run has no secret store'
+          );
+        }
+        const value = await getSecret(name);
+        if (value === undefined || value === null || value === "") {
+          throw new Error(
+            'nodetool.secrets.get("' + name + '"): not set. Add it under ' +
+            "Settings > Secrets, or on the node's secret scope."
+          );
+        }
+        return value;
+      },
+      /** The value, or undefined — for a credential that is genuinely optional. */
+      async tryGet(name) {
+        if (typeof getSecret !== "function") return undefined;
+        const value = await getSecret(name);
+        return value === null || value === "" ? undefined : value;
+      },
+      /**
+       * The names this node declared, or null when it declared no scope and
+       * may read the whole store. Reading this is not the check: a name
+       * outside the scope is refused by the bridge, not by this list.
+       */
+      list() {
+        return typeof __secretScope === "undefined" || __secretScope === null
+          ? null
+          : __secretScope.slice();
+      }
+    }`,
+
+  settings: `{
+      /** Every non-secret setting, or one group's worth. */
+      list: (opts) => __need("list_settings")(__merge(opts)),
+      /** One setting's value, resolved from this user then the environment. */
+      get: (key) => __need("get_setting")({ key: key }),
+      /** Change one setting. Refuses a secret and anything undeclared. */
+      set: (key, value) => __need("set_setting")({ key: key, value: value }),
+      /** Which credentials exist, never what they are. */
+      secrets: () => __need("list_secrets")({}),
+      /** Ask the user to enter one, in a dialog you never see the contents of. */
+      requestSecret: (key, opts) =>
+        __need("request_secret")(__merge(opts, { key: key }))
+    }`,
+
+  searchTools: `(async function searchTools(query, maxResults) {
+      if (typeof __searchTools !== "function") {
+        throw new Error(
+          "nodetool.searchTools: this run has no tool catalog to search."
+        );
+      }
+      const r = await __searchTools(
+        String(query === undefined || query === null ? "" : query),
+        maxResults === undefined ? undefined : maxResults
+      );
+      if (!r || r.ok !== true) {
+        throw new Error(r && r.error ? r.error : "nodetool.searchTools failed");
+      }
+      return r.result;
+    })`,
+
+  packs: `(() => {
+      let cached = null;
+      const load = async (refresh) => {
+        if (cached === null || refresh === true) {
+          cached = await __need("list_sandbox_packages")({});
+        }
+        return cached;
+      };
+      const packOf = (entry) => entry.packName;
+      return {
+        /**
+         * One entry per pack: {packName, description, allowed, kinds,
+         * specifiers}. Pass {refresh: true} to re-read the catalog.
+         */
+        async list(opts) {
+          const listing = await load(opts && opts.refresh);
+          const byPack = {};
+          const order = [];
+          for (const entry of listing.packages) {
+            const name = packOf(entry);
+            if (byPack[name] === undefined) {
+              byPack[name] = {
+                packName: name,
+                packVersion: entry.packVersion,
+                description: entry.description || "",
+                allowed: false,
+                kinds: [],
+                specifiers: []
+              };
+              order.push(name);
+            }
+            const pack = byPack[name];
+            if (!pack.description && entry.description) {
+              pack.description = entry.description;
+            }
+            if (entry.allowed) pack.allowed = true;
+            if (pack.kinds.indexOf(entry.kind) < 0) pack.kinds.push(entry.kind);
+            pack.specifiers.push(entry.specifier);
+          }
+          const packs = order.map((name) => byPack[name]);
+          if (listing.platform && listing.platform.length > 0) {
+            packs.push({
+              packName: "@nodetool-ai/sandbox-nodetool",
+              description:
+                "NodeTool's own surface — the same gated calls as nodetool.*.",
+              allowed: true,
+              kinds: ["platform"],
+              specifiers: listing.platform.map((entry) => entry.specifier)
+            });
+          }
+          return packs;
+        },
+        /**
+         * The importable module specifiers of one pack, each with its kind and
+         * whether this session allows it. Takes a pack name or any specifier
+         * inside the pack.
+         */
+        async modules(pack, opts) {
+          const listing = await load(opts && opts.refresh);
+          const name = String(pack === undefined || pack === null ? "" : pack);
+          const platform = (listing.platform || []).filter(
+            (entry) => entry.specifier === name || entry.specifier.indexOf(name) === 0
+          );
+          if (platform.length > 0) {
+            return platform.map((entry) => ({
+              specifier: entry.specifier,
+              kind: "platform",
+              allowed: true
+            }));
+          }
+          return listing.packages
+            .filter(
+              (entry) =>
+                packOf(entry) === name ||
+                entry.specifier === name ||
+                entry.specifier.indexOf(name + "/") === 0
+            )
+            .map((entry) => ({
+              specifier: entry.specifier,
+              kind: entry.kind,
+              description: entry.description,
+              allowed: entry.allowed
+            }));
+        },
+        /**
+         * The function names one module exports: {specifier, kind, exports,
+         * complete, note?}. A module whose exports cannot be read answers
+         * exports:null with the reason in note — read docs() instead of
+         * guessing.
+         */
+        exports(specifier) {
+          return __need("list_sandbox_packages")({
+            specifier: String(specifier === undefined ? "" : specifier)
+          });
+        },
+        /** Returns a pack's SKILL.md as a markdown string. Untrusted docs retain their warning wrapper. */
+        async docs(specifier) {
+          const result = await __need("get_sandbox_package_docs")({
+            specifier: String(specifier === undefined ? "" : specifier)
+          });
+          return result.documentation;
+        }
+      };
+    })()`,
+
+  capabilities: `(function capabilities() {
+      const caps = {};
+      const groups = __NT_NAMESPACE_TOOLS;
+      for (const ns of Object.keys(groups)) {
+        const present = groups[ns].filter(__has);
+        if (present.length > 0) caps[ns] = present;
+      }
+      return caps;
+    })`,
+
+  batch: `(async function batch(items, fn, opts) {
+      const list = Array.from(items);
+      const width = Math.max(
+        1,
+        Math.min(8, (opts && opts.concurrency) || 4)
+      );
+      const stopOnError = !!(opts && opts.stopOnError);
+      const results = new Array(list.length);
+      let next = 0;
+      let stopped = false;
+      const worker = async () => {
+        while (next < list.length && !stopped) {
+          const i = next++;
+          try {
+            results[i] = {
+              ok: true,
+              index: i,
+              item: list[i],
+              value: await fn(list[i], i)
+            };
+          } catch (e) {
+            results[i] = {
+              ok: false,
+              index: i,
+              item: list[i],
+              error: e && e.message ? e.message : String(e)
+            };
+            if (stopOnError) stopped = true;
+          }
+        }
+      };
+      const workers = [];
+      for (let w = 0; w < Math.min(width, list.length); w++) {
+        workers.push(worker());
+      }
+      await Promise.all(workers);
+      return results.filter((entry) => entry !== undefined);
+    })`,
+
+  nodes: `{
+      /**
+       * Search the node catalog. \`query\` takes a string or an array of
+       * strings; \`opts\` passes n_results / input_type / output_type through.
+       * Answers { total, results }; a result's node type is on "type".
+       */
+      search: (query, opts) =>
+        __need("search_nodes")(
+          __merge(opts, {
+            query: Array.isArray(query) ? query : [String(query)]
+          })
+        ),
+      /** Full metadata for ONE node type: properties, inputs, outputs. */
+      info: (type) => __need("get_node_info")({ node_type: type }),
+      list: (opts) => __need("list_nodes")(__merge(opts)),
+      /**
+       * The single-node harness: run ONE node by type with a property bag,
+       * no workflow needed. The cheap way to probe what a node does before
+       * wiring it into a graph.
+       */
+      run: (type, inputs) =>
+        __need("run_node")({ node_type: type, inputs: inputs || {} })
+    }`,
+
+  agents: `{
+      /**
+       * Run a sub-agent on a self-contained prompt and return its result.
+       * The child inherits this belt's tools but sees NONE of this
+       * conversation — put everything it needs into the prompt, and ask for
+       * JSON there when you want structure. Runs take real time and money;
+       * delegate work that benefits from a fresh focused context, not
+       * one-tool errands. Blocks until the child finishes; fan out with
+       * \`Promise.all\` or \`nodetool.batch\`.
+       */
+      run(prompt, opts) {
+        const text = String(prompt === undefined || prompt === null ? "" : prompt);
+        const description =
+          (opts && opts.description) ||
+          text.split(/\\s+/).slice(0, 6).join(" ") ||
+          "Subtask";
+        return __need("run_subtask")({ description: description, prompt: text });
+      },
+      /**
+       * Start a sub-agent WITHOUT blocking: returns
+       * \`{subtask_id, status: "running"}\` right away while the child works.
+       * Collect results later in the same action with \`wait()\` — results of
+       * subtasks you never wait for are lost to the turn.
+       */
+      start(prompt, opts) {
+        const text = String(prompt === undefined || prompt === null ? "" : prompt);
+        const description =
+          (opts && opts.description) ||
+          text.split(/\\s+/).slice(0, 6).join(" ") ||
+          "Subtask";
+        return __need("start_subtask")({ description: description, prompt: text });
+      },
+      /**
+       * Wait for background subagents started with \`start()\`. Pass
+       * \`{ids: [...], timeoutMs}\` to bound the block. Resolves with rows:
+       * \`{subtask_id, status, result | error}\`. Never end an action with
+       * unwaited subtasks whose results you still need.
+       */
+      wait(opts) {
+        return __need("wait_subtasks")(
+          opts
+            ? {
+                ids: opts.ids,
+                timeout_ms:
+                  typeof opts.timeoutMs === "number"
+                    ? Math.min(opts.timeoutMs, __WAIT_MAX_MS)
+                    : undefined
+              }
+            : {}
+        );
+      }
+    }`,
+
+  workflows: `{
+      list: (opts) => __need("list_workflows")(__merge(opts)),
+      get: (id) => __need("get_workflow")({ workflow_id: id }),
+      create: (name, graph, opts) =>
+        __need("create_workflow")(
+          __merge(__named(name, opts, "workflows.create"), {
+            graph: __graphJson(
+              graph === undefined && name && typeof name === "object"
+                ? name.graph
+                : graph
+            )
+          })
+        ).then(__dslAnnotateNodeLines),
+      /**
+       * Change a saved workflow: {graph, name, description, tags,
+       * expected_updated_at}. A graph is checked the way create() checks one.
+       */
+      update: (id, fields) =>
+        __need("update_workflow")(
+          __merge(
+            fields && fields.graph !== undefined
+              ? __merge(fields, { graph: __graphJson(fields.graph) })
+              : fields,
+            { workflow_id: id }
+          )
+        ).then(__dslAnnotateNodeLines),
+      rename: (id, name) =>
+        __need("update_workflow")({ workflow_id: id, name: name }),
+      versions: (id, opts) =>
+        __need("list_workflow_versions")(__merge(opts, { workflow_id: id })),
+      getVersion: (id, version) =>
+        __need("get_workflow_version")({ workflow_id: id, version: version }),
+      snapshot: (id, opts) =>
+        __need("create_workflow_version")(__merge(opts, { workflow_id: id })),
+      restore: (id, version) =>
+        __need("restore_workflow_version")({
+          workflow_id: id,
+          version: version
+        }),
+      deleteVersion: (id, version) =>
+        __need("delete_workflow_version")({
+          workflow_id: id,
+          version: version
+        }),
+      run: (id, params, opts) =>
+        __need("run_workflow")(
+          __merge(opts, { workflow_id: id, params: params || {} })
+        ).then(__dslAnnotateNodeLines),
+      /**
+       * Start a run and return a receipt — {job_id, id, status: "running"} —
+       * without waiting for it. Pass it to nodetool.jobs.wait() and read the
+       * settled job's outputs.
+       */
+      start: (id, params, opts) =>
+        __need("start_background_job")(
+          __merge(opts, { workflow_id: id, params: params || {} })
+        ),
+      debug: (id, params, opts) =>
+        __need("debug_workflow")(
+          __merge(opts, { workflow_id: id, params: params || {} })
+        ).then(__dslAnnotateNodeLines),
+      async validate(target) {
+        // Issues on nodes this action built carry the factory's line and a
+        // "line N: " prefix, so the throw below points at the code to fix.
+        const report = __dslAnnotateNodeLines(
+          await (typeof target === "string"
+            ? __need("validate_workflow")({ workflow_id: target })
+            : __need("validate_workflow")({ graph: __graphJson(target) }))
+        );
+        // A report with errors is a refusal, not data: throw so a caller
+        // that forgets to check report.ok cannot carry a broken graph into a
+        // paid run.
+        if (report && report.ok === false && Array.isArray(report.issues)) {
+          // report.ok is decided by the errors alone, so the throw lists the
+          // errors alone. Mixing in warnings and the "untyped dynamic slot"
+          // info notes buried one real problem under seven non-problems, and
+          // a model reading eight bullets rewrites eight things.
+          const errors = report.issues.filter(function (i) {
+            return i && i.severity === "error" && i.message;
+          });
+          const other = report.issues.length - errors.length;
+          const messages = (errors.length > 0 ? errors : report.issues)
+            .map(function (i) {
+              return i && i.message;
+            })
+            .filter(Boolean);
+          throw new Error(
+            "Graph validation failed:\\n- " +
+              messages.slice(0, 8).join("\\n- ") +
+              (errors.length > 0 && other > 0
+                ? "\\n(" +
+                  other +
+                  " warning/info issue(s) not blocking; read report.issues" +
+                  " for them.)"
+                : "")
+          );
+        }
+        return report;
+      },
+      /**
+       * Answer an escalation from an interactive run/debug. Action is one of
+       * the escalation's allowedActions; pass {outputs} with "substitute",
+       * {reason} with "fail", {apply_to: "signature"} to resolve every later
+       * failure with the same signature. Returns the NEXT escalation (answer
+       * it the same way) or the run's final report.
+       */
+      resolve: (sessionId, escalationId, action, opts) =>
+        __need("resolve_workflow_escalation")(
+          __merge(opts, {
+            session_id: sessionId,
+            escalation_id: escalationId,
+            action: action
+          })
+        ).then(__dslAnnotateNodeLines),
+      /**
+       * One example workflow, graph included — a worked graph to read before
+       * authoring one. Name is "<package>/<example>", or pass the package
+       * separately as {package}.
+       */
+      example(name, opts) {
+        const explicit = (opts && (opts.package || opts.package_name)) || "";
+        let pkg = explicit;
+        let example = String(name || "");
+        if (!explicit) {
+          const slash = example.indexOf("/");
+          if (slash > 0) {
+            pkg = example.slice(0, slash);
+            example = example.slice(slash + 1);
+          } else {
+            pkg = "nodetool-base";
+          }
+        }
+        if (!example) {
+          throw new Error(
+            "nodetool.workflows.example: name an example — " +
+            '"<package>/<example>", or (example, {package}). ' +
+            'nodetool.workflows.list({workflow_type: "example"}) lists them.'
+          );
+        }
+        return __need("get_example_workflow")({
+          package_name: pkg,
+          example_name: example
+        });
+      },
+      /**
+       * Shipped examples like the graph you are about to build, best first,
+       * each with the @nodetool-ai/sandbox-dsl program that rebuilds it:
+       * {examples: [{name, package, description, node_types, dsl}]}.
+       */
+      searchExamples: (query, opts) =>
+        __need("search_examples")(__merge(opts, { query: query })),
+      open(id) {
+        if (typeof openWorkflow !== "function") {
+          // Thrown synchronously: a caller without await still sees it.
+          throw new Error(
+            "nodetool.workflows.open: the graph editing tools (ui_*) are " +
+            "not in this toolbelt. Author a graph with the sandbox DSL " +
+            "package instead, then create() it."
+          );
+        }
+        return openWorkflow(id).catch((e) => {
+          const msg = e && e.message ? e.message : String(e);
+          // A browser bridge that is gone (window reloaded before the editor
+          // panel re-registered) used to surface as this bare sentence, which
+          // left one agent retrying the identical call for several turns.
+          if (/Frontend tool runtime state is not initialized/i.test(msg)) {
+            throw new Error(
+              "nodetool.workflows.open: " + msg +
+              " The browser bridge answers nothing right now. Ask the user to " +
+              "open (or reload) the NodeTool workspace window and retry once " +
+              "the editor has loaded; meanwhile get_workflow still reads saved " +
+              "graphs and create_workflow saves new ones."
+            );
+          }
+          throw e;
+        });
+      }
+    }`,
+
+  models: `{
+      find: (capability, opts) =>
+        __need("find_model")(__merge(opts, { capability: capability })),
+      /**
+       * Resolve ONE model for a capability — the leaderboard's best for that
+       * task, ready to pass to nodetool.media.*. To put it in a node's model
+       * property, assign the result's "ref" field verbatim (the flat fields use
+       * "model_id"; the property wants "id"). Throws when no configured
+       * provider offers the capability.
+       */
+      async pick(capability, opts) {
+        const found = await __need("find_model")(
+          __merge(opts, { capability: capability, limit: 1 })
+        );
+        const results = (found && found.results) || [];
+        if (results.length === 0) {
+          throw new Error(
+            'nodetool.models.pick: no configured model offers "' +
+              capability +
+              '"' +
+              (found && found.note ? " — " + found.note : "")
+          );
+        }
+        // A missed search must not resolve to an unrelated model — the caller
+        // asked for a named one.
+        if (found && found.query_matched === false) {
+          throw new Error(
+            "nodetool.models.pick: no model matches " +
+              JSON.stringify(opts && opts.query) +
+              " for " +
+              capability +
+              '. Call nodetool.models.find("' +
+              capability +
+              '") to see what is configured.'
+          );
+        }
+        // The same for a provider the caller named: another provider's model
+        // is not what was asked for.
+        if (found && found.provider_hint_matched === false) {
+          throw new Error("nodetool.models.pick: " + found.note);
+        }
+        return results[0];
+      },
+      list: (opts) => __need("list_models")(__merge(opts)),
+      /** One provider's own catalog. */
+      forProvider: (provider, opts) =>
+        __need("list_provider_models")(__merge(opts, { provider: provider })),
+      /** Configured providers, with the capabilities and tools each serves. */
+      providers: (opts) => __need("list_providers")(__merge(opts)),
+      /** One language-model roundtrip, with optional image references. */
+      generate: (prompt, model, opts) =>
+        __need("generate_text")(
+          __merge(opts, __merge(__model(model), { prompt: prompt }))
+        )
+    }`,
+
+  media: `{
+      generateImage: (prompt, model, opts) =>
+        __need("generate_image")(
+          __merge(opts, __merge(__model(model), { prompt: prompt }))
+        ),
+      editImage: (inputFile, prompt, model, opts) =>
+        __need("edit_image")(
+          __merge(
+            opts,
+            __merge(__model(model), { input_file: inputFile, prompt: prompt })
+          )
+        ),
+      /**
+       * Promote an image handle (or a generation result) to a durable asset.
+       * Bytes stay on the host; the guest only sees the asset:// ref.
+       */
+      toImage: (src, opts) => image.toAsset(src, opts),
+      /** Promote an audio handle to a durable asset. */
+      toAudio: (src, opts) => audio.toAsset(src, opts),
+      /** Promote a video handle to a durable asset. */
+      toVideo: (src, opts) => video.toAsset(src, opts),
+      generateVideo: (prompt, model, opts) =>
+        __need("generate_video")(
+          __merge(opts, __merge(__model(model), { prompt: prompt }))
+        ),
+      animateImage: (inputFile, model, opts) =>
+        __need("animate_image")(
+          __merge(opts, __merge(__model(model), { input_file: inputFile }))
+        ),
+      videoFromReferences: (referenceFiles, model, opts) =>
+        __need("generate_video_from_references")(
+          __merge(
+            opts,
+            __merge(__model(model), { reference_files: referenceFiles })
+          )
+        ),
+      speak: (text, model, opts) =>
+        __need("generate_speech")(
+          __merge(opts, __merge(__model(model), { text: text }))
+        ),
+      /** Music from a prompt — the counterpart of speak(). */
+      generateMusic: (prompt, model, opts) =>
+        __need("generate_music")(
+          __merge(opts, __merge(__model(model), { prompt: prompt }))
+        ),
+      transcribe: (inputFile, model, opts) =>
+        __need("transcribe_audio")(
+          __merge(opts, __merge(__model(model), { input_file: inputFile }))
+        ),
+      embed: (text, model, opts) =>
+        __need("embed_text")(
+          __merge(opts, __merge(__model(model), { text: text }))
+        ),
+      /**
+       * Judge one image against the brief with a VISION chat model (pick
+       * "generate_message" on a vision-capable model). Returns a verdict plus
+       * directional defects — feed the fixes back into generateImage.
+       */
+      critique: (image, brief, model, opts) =>
+        __need("critique_image")(
+          __merge(
+            opts,
+            __merge(__model(model), { image: image, brief: brief })
+          )
+        ),
+      /** Pick the best of 2-8 candidates by pairwise knockout. */
+      compare: (images, brief, model, opts) =>
+        __need("compare_images")(
+          __merge(
+            opts,
+            __merge(__model(model), { images: images, brief: brief })
+          )
+        ),
+      /** Explainable adherence score: the brief as binary yes/no checks. */
+      scoreAdherence: (image, brief, model, opts) =>
+        __need("score_image_adherence")(
+          __merge(
+            opts,
+            __merge(__model(model), { image: image, brief: brief })
+          )
+        ),
+      /**
+       * Read a video with a multimodal chat model (Gemini reads video
+       * natively). Returns \`{text}\` — the model's answer to \`prompt\`.
+       */
+      understandVideo: (video, prompt, model, opts) =>
+        __need("understand_video")(
+          __merge(
+            opts,
+            __merge(__model(model), { video: video, prompt: prompt })
+          )
+        ),
+      /**
+       * Edit an audio or video file with one typed operation (trim, concat,
+       * extract_audio, extract_frames, scale, crop, rotate, convert,
+       * add_audio, mix_audio, fade, normalize, overlay) into \`output_file\`.
+       */
+      edit: (operation, opts) =>
+        __need("media_edit")(__merge(opts, { operation: operation })),
+      /** Read a media file's duration, size, frame rate and streams. */
+      probe: (path, opts) => __need("media_probe")(__merge(opts, { path: path })),
+      /** Download a video with yt-dlp. */
+      downloadVideo: (url, outputFile, opts) =>
+        __need("yt_dlp")(
+          __binaryArgs(__merge(opts, { url: url, output_file: outputFile }))
+        )
+    }`,
+
+  documents: `{
+      convert: (inputFile, outputFile, opts) =>
+        __need("convert_document")(
+          __merge(opts, { input_file: inputFile, output_file: outputFile })
+        ),
+      extractText: (inputFile, opts) =>
+        __need("extract_pdf_text")(__merge(opts, { path: inputFile })),
+      extractTables: (inputFile, outputFile, opts) =>
+        __need("extract_pdf_tables")(
+          __merge(opts, { path: inputFile, output_file: outputFile })
+        ),
+      markdownToPdf: (inputFile, outputFile, opts) =>
+        __need("convert_markdown_to_pdf")(
+          __merge(opts, { input_file: inputFile, output_file: outputFile })
+        ),
+      pdfToMarkdown: (inputFile, outputFile, opts) =>
+        __need("convert_pdf_to_markdown")(
+          __merge(opts, { input_file: inputFile, output_file: outputFile })
+        )
+    }`,
+
+  web: `{
+      /**
+       * Search the web. \`web_search\` routes across the configured backends
+       * host-side; \`opts.provider\` pins one — "default", "serpapi",
+       * "dataforseo", "brave", "apify", "openai", "google" (grounded/Gemini),
+       * "antigravity" (the agy CLI's Google Search), "codex" (ChatGPT
+       * sign-in), "claude" (the Claude Code CLI).
+       */
+      search: (query, opts) =>
+        __need("web_search")(
+          __webArgs(opts, { google: "gemini" }, "query", query)
+        ),
+      /** News articles. One \`web_search\` with search_type: "news". */
+      news: (query, opts) =>
+        __need("web_search")(
+          __merge(__webArgs(opts, { google: "serpapi" }, "query", query), {
+            search_type: "news"
+          })
+        ),
+      /**
+       * Image results: title, page link, original image URL, thumbnail URL.
+       * Routes across the same backends as \`search\`/\`news\`, minus the two
+       * that answer with prose instead of results (openai, google/gemini,
+       * antigravity, codex, claude).
+       */
+      images: (query, opts) =>
+        __need("image_search")(__webArgs(opts, {}, "query", query)),
+      /** One HTTP request; returns the response body as text. */
+      fetch: (url, opts) => __need("http_request")(__merge(opts, { url: url })),
+      /** Fetch a page and get its readable text (HTML stripped). */
+      browse: (url) => __need("browser")({ url: url }),
+      /** Save a URL's bytes into the workspace. */
+      download: (url, outputFile) =>
+        __need("download_file")({ url: url, output_file: outputFile }),
+      /**
+       * Render a page and save the PNG. \`screenshot(url, outputFile, {full_page})\`
+       * or \`screenshot(url, {output_file, full_page})\`.
+       */
+      screenshot: (url, outputFile, opts) => {
+        const args =
+          outputFile && typeof outputFile === "object"
+            ? __merge(outputFile)
+            : __merge(opts, outputFile ? { output_file: outputFile } : {});
+        if (!args.output_file) args.output_file = "screenshot.png";
+        args.url = url;
+        return __need("take_screenshot")(args);
+      }
+    }`,
+
+  memory: `{
+      /** Remember something durably. Readable from every conversation. */
+      save: (content, opts) =>
+        __need("memory_save")(__merge(opts, { content: content })),
+      /**
+       * Read one memory back: by the title it was saved under (newest match),
+       * or by its id.
+       */
+      get: (key) =>
+        __need("memory_get")(
+          /^[0-9a-f]{12}([0-9a-f]{20})?$/.test(String(key))
+            ? { memory_id: key }
+            : { title: key }
+        ),
+      list: (opts) => __need("memory_list")(__merge(opts)),
+      /** Find memories by keyword. Every word must appear. */
+      search: (query, opts) =>
+        __need("memory_search")(__merge(opts, { query: query })),
+      update: (memoryId, fields) =>
+        __need("memory_update")(
+          __merge(fields, { memory_id: memoryId })
+        ),
+      remove: (memoryId) =>
+        __need("memory_delete")({ memory_id: memoryId })
+    }`,
+
+  threads: `{
+      /** Past conversations, most recently updated first. */
+      list: (opts) => __need("list_threads")(__merge(opts)),
+      /** One thread and a page of its messages. */
+      get: (threadId, opts) =>
+        __need("get_thread")(__merge(opts, { thread_id: threadId })),
+      /** The newest message in a thread, or undefined when it has none. */
+      last: (threadId) =>
+        __need("get_thread")({
+          thread_id: threadId,
+          limit: 1,
+          newest_first: true
+        }).then((t) => (t && t.messages ? t.messages[0] : undefined)),
+      /** One message in full — untruncated content and every tool call. */
+      message: (messageId) =>
+        __need("get_message")({ message_id: messageId })
+    }`,
+
+  shared: `{
+      /** Metadata for every entry this run shares — no values. */
+      list: (opts) => __need("list_shared")(__merge(opts)),
+      /** Full values for the keys you name; misses come back in \`missing\`. */
+      read: (keys) =>
+        __need("read_shared")({
+          keys: Array.isArray(keys) ? keys : [keys]
+        }),
+      /** Publish under \`shared:<key>\` for the rest of this run to find. */
+      publish: (key, value, opts) =>
+        __need("share_result")(__merge(opts, { key: key, value: value }))
+    }`,
+
+  search: `{
+      /** One query over every asset and document: names, prompts, tags and file text. */
+      query: (query, opts) =>
+        __need("search")(__merge(opts, { query: query || "" })),
+      /** The passage at a hit's locator and its neighbours. */
+      read: (id, opts) => __need("search_read")(__merge(opts, { id: id }))
+    }`,
+
+  assets: `{
+      list: (opts) => __need("list_assets")(__merge(opts)),
+      /** Image assets as lightweight handles — feed an id to view_image. */
+      images: (opts) => __need("list_images")(__merge(opts)),
+      search: (query, opts) =>
+        __need("asset_search")(__merge(opts, { query: query })),
+      get: (id) => __need("get_asset")({ asset_id: id }),
+      save: (name, opts) => __need("save_asset")(__merge(opts, { name: name })),
+      read: (name, opts) => __need("read_asset")(__merge(opts, { name: name }))
+    }`,
+
+  jobs: `{
+      list: (opts) => __need("list_jobs")(__merge(opts)),
+      /** The job row, including the run's outputs once it has settled. */
+      get: (id) => __need("get_job")({ job_id: __jobId(id, "get") }),
+      logs: (id, opts) =>
+        __need("get_job_logs")(__merge(opts, { job_id: __jobId(id, "logs") })),
+      /** Stop a running job. A job that already finished is left as it is. */
+      cancel: (id) => __need("cancel_job")({ job_id: __jobId(id, "cancel") }),
+      /**
+       * Poll a background job until it settles, then return the job record.
+       * Terminal statuses are completed / failed / cancelled / error (the
+       * jobs API's own terminal set). Throws after timeoutMs (at most
+       * __WAIT_MAX_MS, so the throw lands inside the action budget), naming
+       * the job and the last status seen.
+       */
+      async wait(id, opts) {
+        const jobId = __jobId(id, "wait");
+        const pollMs = Math.max(1000, (opts && opts.pollMs) || 3000);
+        const timeoutMs = Math.min(
+          (opts && opts.timeoutMs) || __WAIT_MAX_MS,
+          __WAIT_MAX_MS
+        );
+        const terminal = ["completed", "failed", "cancelled", "error"];
+        const deadline = Date.now() + timeoutMs;
+        let status = "unknown";
+        for (;;) {
+          const job = await __need("get_job")({ job_id: jobId });
+          status = (job && (job.status || job.state)) || "unknown";
+          if (terminal.indexOf(status) >= 0) return job;
+          if (Date.now() >= deadline) {
+            throw new Error(
+              "nodetool.jobs.wait: job " + jobId + " did not finish within " +
+              timeoutMs + "ms (last status: " + status + "). Poll it with " +
+              "nodetool.jobs.get(id) or read nodetool.jobs.logs(id)."
+            );
+          }
+          await sleep(pollMs);
+        }
+      }
+    }`,
+
+  runs: `{
+      list: (opts) => __need("list_runs")(__merge(opts)),
+      get: (id, opts) => __need("get_run")(__merge(opts, { run_id: id })),
+      trace: (id, opts) => __need("get_run_trace")(__merge(opts, { run_id: id })),
+      logs: (id, opts) => __need("get_run_logs")(__merge(opts, { run_id: id })),
+      wait: (id, opts) => __need("await_run")(__merge(opts, { run_id: id }))
+    }`,
+
+  generations: `{
+      /** The record of every media generation: status, cost, assets. */
+      list: (opts) => __need("list_generations")(__merge(opts)),
+      get: (id) =>
+        __need("get_generation")({ generation_id: __generationId(id, "get") }),
+      /**
+       * Wait for a generation started with background: true to settle and
+       * return its record — cost and asset ids included.
+       */
+      wait: (id, opts) => {
+        const args = __merge(opts, {
+          generation_id: __generationId(id, "wait")
+        });
+        if (typeof args.timeout_seconds === "number") {
+          args.timeout_seconds = Math.min(
+            args.timeout_seconds,
+            __WAIT_MAX_MS / 1000
+          );
+        }
+        return __need("await_generation")(args);
+      },
+      cancel: (id) =>
+        __need("cancel_generation")({
+          generation_id: __generationId(id, "cancel")
+        }),
+      /** Ask the provider what it billed, by request id, and update the row. */
+      reconcile: (id) =>
+        __need("reconcile_generation")({
+          generation_id: __generationId(id, "reconcile")
+        }),
+      /**
+       * The provider's own record instead of this installation's: what it ran
+       * from any machine, at the price it billed. Not every provider keeps one.
+       */
+      fromProvider: (provider, opts) =>
+        __need("list_provider_generations")(__merge(opts, { provider: provider })),
+      /** One provider-side generation by the provider's own request id. */
+      getFromProvider: (provider, requestId, opts) =>
+        __need("get_provider_generation")(
+          __merge(opts, { provider: provider, request_id: requestId })
+        )
+    }`,
+
+  collections: `{
+      list: () => __need("list_collections")({}),
+      query: (collection, query, opts) =>
+        __need("query_collection")(
+          __merge(opts, { collection: collection, query: query })
+        ),
+      /** Index one chunk under a source id (re-indexing the same id updates it). */
+      index: (text, sourceId, opts) =>
+        __vector("vector_index", "index")(
+          __merge(opts, { text: text, source_id: sourceId })
+        ),
+      /** Index many at once: [{text, source_id, metadata?}, ...]. */
+      indexBatch: (chunks, opts) =>
+        __vector("vector_batch_index", "indexBatch")(
+          __merge(opts, { chunks: chunks })
+        ),
+      /** Semantic search over the indexed chunks. */
+      search: (text, opts) =>
+        __vector("vector_text_search", "search")(__merge(opts, { text: text })),
+      /** Semantic + keyword search fused by reciprocal rank. */
+      hybridSearch: (text, opts) =>
+        __vector("vector_hybrid_search", "hybridSearch")(
+          __merge(opts, { text: text })
+        )
+    }`,
+
+  apps: `{
+      list: (opts) => __need("list_apps")(__merge(opts)),
+      get: (id) => __need("get_app")({ application_id: id }),
+      /** Create an empty app and get its id back. */
+      create: (name, opts) =>
+        __need("create_app")(__named(name, opts, "apps.create")),
+      /** Apply App Builder steps to a saved app, then save it. */
+      edit: (id, steps, opts) =>
+        __need("edit_app")(
+          __merge(opts, { application_id: id, steps: steps })
+        ),
+      /** Validate + simulate a saved app. {run: false} is the free check. */
+      debug: (id, opts) =>
+        __need("debug_app")(__merge(opts, { application_id: id }))
+    }`,
+
+  games: `{
+      /** Owned games, newest first; pass {project_id} for one project. */
+      list: (opts) => __need("list_native_games")(__merge(opts)),
+      create: (name, opts) =>
+        __need("create_native_game")(__named(name, opts, "games.create")),
+      get: (id, opts) => __need("get_native_game")(__merge(opts, { game_id: id })),
+      edit: (id, ops, opts) => __need("edit_native_game")(__merge(opts, { game_id: id, ops })),
+      setDocument: (id, document, opts) =>
+        __need("edit_native_game")(__merge(opts, { game_id: id, ops: [{ op: "set_document", document }] })),
+      previewAuthoring: (id, opts) => __need("preview_native_game_authoring")(__merge(opts, { game_id: id })),
+      applyAuthoring: (id, candidate) => __need("apply_native_game_authoring")({ game_id: id, candidate }),
+      publish: (id, opts) => __need("publish_native_game")(__merge(opts, { game_id: id })),
+      /** Assets, their uses and staged candidates; {digest, slot} returns an installable binding. */
+      browseAssets: (id, opts) =>
+        __need("browse_native_game_assets")(__merge(opts, { game_id: id })),
+      installAsset: (id, slot, binding, opts) =>
+        __need("install_native_game_asset")(__merge(opts, { game_id: id, slot, binding })),
+      playtest: (id, opts) => __need("playtest_native_game")(__merge(opts, { game_id: id })),
+      capture: (id, opts) => __need("capture_native_game_frame")(__merge(opts, { game_id: id })),
+      generateAsset: (id, slot, kind, prompt, opts) =>
+        __need("generate_game_asset")(__merge(opts, { game_id: id, slot, kind, prompt })),
+      build: (id, opts) => __need("build_native_game")(__merge(opts, { game_id: id })),
+      listExamples: (opts) => __need("list_example_games")(__merge(opts)),
+      getExample: (slug, opts) => __need("get_example_game")(__merge(opts, { slug })),
+      installExample: (slug, opts) => __need("install_example_game")(__merge(opts, { slug })),
+      autoplay: (id, opts) => __need("autoplay_native_game")(__merge(opts, { game_id: id }))
+    }`,
+
+  timelines: `{
+      list: (opts) => __need("list_timelines")(__merge(opts)),
+      examples: {
+        list: (opts) => __need("list_example_timelines")(__merge(opts)),
+        get: (slug, opts) =>
+          __need("get_example_timeline")(__merge(opts, { slug: slug })),
+        source: (slug) =>
+          __need("get_example_timeline_source")({ slug: slug })
+      },
+      create: (name, opts) =>
+        __need("create_timeline")(__named(name, opts, "timelines.create")),
+      get: (id) => __need("get_timeline")({ timeline_id: id }),
+      versions: (id, opts) =>
+        __need("list_timeline_versions")(__merge(opts, { timeline_id: id })),
+      getVersion: (id, version) =>
+        __need("get_timeline_version")({ timeline_id: id, version: version }),
+      /** Save the current state as a version. Options: {name}. */
+      snapshot: (id, opts) =>
+        __need("create_timeline_version")(__merge(opts, { timeline_id: id })),
+      /** Alias of snapshot(), named after the create_timeline_version tool. */
+      createVersion: (id, opts) =>
+        __need("create_timeline_version")(__merge(opts, { timeline_id: id })),
+      restore: (id, version) =>
+        __need("restore_timeline_version")({
+          timeline_id: id,
+          version: version
+        }),
+      deleteVersion: (id, version) =>
+        __need("delete_timeline_version")({
+          timeline_id: id,
+          version: version
+        }),
+      /** Options: {fps, width, height, tier, normalize}. normalize:true preflights authoring defaults for an inline document. */
+      validate: (target, opts) =>
+        typeof target === "string"
+          ? __need("validate_timeline")(__merge(opts, { timeline_id: target }))
+          : __need("validate_timeline")(__merge(opts, { document: target })),
+      /**
+       * Composited frames at chosen timecodes — the finished picture, with
+       * every track layered, animations sampled mid-flight and transitions
+       * part way through. Takes an id or an inline document, like validate().
+       * Options: {times_ms, count, range, sheet, width, pass}. pass draws 3D
+       * clips as "clay", "depth" or "normal".
+       */
+      preview: (target, opts) =>
+        typeof target === "string"
+          ? __need("preview_timeline_frame")(
+              __merge(opts, { timeline_id: target })
+            )
+          : __need("preview_timeline_frame")(
+              __merge(opts, { document: target })
+            ),
+      /**
+       * Per-frame pixel difference between two timelines, plus a side-by-side
+       * sheet. Each side is an id, {timeline_id, version} or a document.
+       * Options: {times_ms, range, width}.
+       */
+      compare: (a, b, opts) =>
+        __need("compare_timeline_frames")(__merge(opts, { a: a, b: b })),
+      /** Apply document edits to a saved sequence, server-side. */
+      edit: (id, ops) => __need("edit_timeline")({ timeline_id: id, ops: ops }),
+      rename: (id, name) =>
+        __need("edit_timeline")({ timeline_id: id, name: name }),
+      /**
+       * Write a whole document at once. The document replaces the stored one,
+       * so send back what get() returned, changed. Validated before anything
+       * is written and snapshotted first, so a bad document is refused and a
+       * good one is undoable. Options: {fps, width, height,
+       * expected_updated_at, snapshot_name}.
+       *
+       * Bookkeeping you leave out is filled in rather than refused: a track's
+       * index (its position in the array), visible: true and locked: false; a
+       * clip's sourceType (generated when it names a prompt, workflow or
+       * binding, else imported), status "generated", locked: false and
+       * versions: []; animation ids (anim_1, anim_2, …), clip and track
+       * effect ids (effect_1, effect_2, …) and enabled: true; missing clip
+       * tracks inferred from mediaType; and markers: [].
+       * Anything you do send is kept as sent. fps/width/height on the document
+       * itself are read as the sequence's settings when the options omit them.
+       */
+      setDocument: (id, document, opts) =>
+        __need("set_timeline_document")(
+          __merge(opts, { timeline_id: id, document: document })
+        ),
+      /**
+       * Drive a clip's motion from a piece of audio: measure the audio clip
+       * (id, name, or "selected") and write the result as keyframes onto
+       * targetClipId's own property, additive with anything hand-keyframed
+       * there. Options: {mode: "envelope"|"beats", output_range: [quiet,
+       * loud], sensitivity, attack_ms, release_ms, offset_ms, tolerance,
+       * max_points, frame_ms, max_seconds, replace}. property and
+       * output_range are required.
+       */
+      bakeAudioAnimation: (id, audioClipId, targetClipId, opts) =>
+        __need("bake_audio_animation")(
+          __merge(opts, {
+            timeline_id: id,
+            audio_clip_id: audioClipId,
+            target_clip_id: targetClipId
+          })
+        ),
+      /**
+       * Render the finished cut as a job. Returns {job_id} immediately: poll
+       * nodetool.jobs.get(job_id) (progress is on the job while it runs) or
+       * nodetool.jobs.wait(job_id), and nodetool.jobs.cancel(job_id) stops
+       * it. {wait: true} blocks and returns the rendered asset. Options:
+       * {format, alpha, video_codec, bitrate, motion_blur_samples,
+       * shutter_angle, preview_scale, include_audio, wait, timeout_ms}.
+       */
+      render: (id, opts) =>
+        __need("render_timeline")(__merge(opts, { timeline_id: id })),
+      /**
+       * Reusable templates — a group of clips with named parameters. The ones
+       * NodeTool ships and the ones this user saved, both listed by list().
+       * Insert one with edit(id, [{op: "insert_composition", composition_id,
+       * startMs, params}]).
+       */
+      compositions: {
+        /** Options: {source: "shipped" | "user", query, limit}. */
+        list: (opts) => __need("list_compositions")(__merge(opts)),
+        get: (id) => __need("get_composition")({ composition_id: id }),
+        /**
+         * Save a group on a timeline as a template. params names what varies:
+         * {"<name>": {type, default, path}}.
+         */
+        save: (timelineId, groupTarget, name, params, opts) =>
+          __need("save_composition")(
+            __merge(opts, {
+              timeline_id: timelineId,
+              group_target: groupTarget,
+              name: name,
+              params: params
+            })
+          ),
+        remove: (id) => __need("delete_composition")({ composition_id: id })
+      },
+      /**
+       * A timeline's authoring code — edit the script, not the JSON. \`set\`
+       * bakes \`code\` and merges the result into the document scene by
+       * scene: an untouched scene is replaced, a hand-edited one is kept and
+       * reported in \`conflicts\` unless \`opts.force\` overwrites it (\`true\`
+       * for every scene, or an array of scene names). \`edit\` applies
+       * exact-match string replacements to the stored code first (each
+       * \`old\` must match exactly once), then bakes and merges the same way.
+       * \`rebake\` reruns the stored code unchanged. \`detach(id, names |
+       * "all")\` stops tracking scenes — a later rebake never touches them
+       * again.
+       */
+      code: {
+        /** \`{code, baked_at, scenes: [{name, group_id, edited}]}\`. \`code\`
+         * is null when the timeline carries none. */
+        get: (id) => __need("get_timeline_code")({ timeline_id: id }),
+        set: (id, code, opts) =>
+          __need("set_timeline_code")(
+            __merge(opts, { timeline_id: id, code: code })
+          ),
+        edit: (id, edits, opts) =>
+          __need("edit_timeline_code")(
+            __merge(opts, { timeline_id: id, edits: edits })
+          ),
+        rebake: (id, opts) =>
+          __need("rebake_timeline_code")(__merge(opts, { timeline_id: id })),
+        detach: (id, scenes) =>
+          __need("detach_timeline_code")({ timeline_id: id, scenes: scenes })
+      }
+    }`,
+
+  sketches: `{
+      list: (opts) => __need("list_sketches")(__merge(opts)),
+      /** Create a blank sketch. Pass {width, height} for the canvas size. */
+      create: (name, opts) =>
+        __need("create_sketch")(__named(name, opts, "sketches.create")),
+      get: (id) => __need("get_sketch")({ image_document_id: id }),
+      versions: (id, opts) =>
+        __need("list_sketch_versions")(
+          __merge(opts, { image_document_id: id })
+        ),
+      getVersion: (id, version) =>
+        __need("get_sketch_version")({
+          image_document_id: id,
+          version: version
+        }),
+      snapshot: (id, opts) =>
+        __need("create_sketch_version")(
+          __merge(opts, { image_document_id: id })
+        ),
+      restore: (id, version) =>
+        __need("restore_sketch_version")({
+          image_document_id: id,
+          version: version
+        }),
+      deleteVersion: (id, version) =>
+        __need("delete_sketch_version")({
+          image_document_id: id,
+          version: version
+        }),
+      /** Delete the sketch and its version history. Cannot be undone. */
+      delete: (id) => __need("delete_sketch")({ image_document_id: id }),
+      /** {width, height, background_color} check an inline document against its canvas. */
+      validate: (target, opts) =>
+        __need("validate_sketch")(
+          __merge(
+            opts,
+            typeof target === "string"
+              ? { image_document_id: target }
+              : { document: target }
+          )
+        ),
+      /** Apply layer-structure edits to a saved sketch, server-side. */
+      edit: (id, ops) =>
+        __need("edit_sketch")({ image_document_id: id, ops: ops }),
+      rename: (id, name) =>
+        __need("edit_sketch")({ image_document_id: id, name: name }),
+      /** {format, width, height, background, layer_id, mask} render to a saved PNG or PSD. */
+      render: (target, opts) =>
+        __need("render_sketch")(
+          __merge(
+            opts,
+            typeof target === "string"
+              ? { image_document_id: target }
+              : { document: target }
+          )
+        )
+    }`,
+
+  scripts: `{
+      list: (opts) => __need("list_scripts")(__merge(opts)),
+      /** Create an empty script. Pass {project_id} to place it. */
+      create: (name, opts) =>
+        __need("create_script")(__named(name, opts, "scripts.create")),
+      get: (id) => __need("get_script")({ script_id: id }),
+      voice: (id, opts) =>
+        __need("voice_script_lines")(__merge(opts, { script_id: id })),
+      assembleTimeline: (id, opts) =>
+        __need("assemble_script_timeline")(__merge(opts, { script_id: id })),
+      /** Apply cast/line edits to a saved script, server-side. */
+      edit: (id, ops) => __need("edit_script")({ script_id: id, ops: ops }),
+      rename: (id, name) =>
+        __need("edit_script")({ script_id: id, name: name })
+    }`,
+
+  storyboards: `{
+      list: (opts) => __need("list_storyboards")(__merge(opts)),
+      /** Create a blank storyboard. Pass {brief, style, aspect_ratio} for board settings. */
+      create: (name, opts) =>
+        __need("create_storyboard")(__named(name, opts, "storyboards.create")),
+      get: (id) => __need("get_storyboard")({ storyboard_id: id }),
+      renderStills: (id, opts) =>
+        __need("render_storyboard_stills")(
+          __merge(opts, { storyboard_id: id })
+        ),
+      renderClips: (id, opts) =>
+        __need("render_storyboard_clips")(__merge(opts, { storyboard_id: id })),
+      reviseClip: (id, target, instruction, opts) =>
+        __need("revise_storyboard_clip")(
+          __merge(opts, {
+            storyboard_id: id,
+            target: target,
+            instruction: instruction
+          })
+        ),
+      finish: (args) => __need("finish_storyboard")(args),
+      previewDesign: (args) => __need("preview_storyboard_design")(args),
+      assembleTimeline: (id, opts) =>
+        __need("assemble_storyboard_timeline")(
+          __merge(opts, { storyboard_id: id })
+        ),
+      /** Apply shot-list edits to a saved board, server-side. {expected_revision} guards a stale read. */
+      edit: (id, ops, opts) =>
+        __need("edit_storyboard")(
+          __merge(opts, { storyboard_id: id, ops: ops })
+        ),
+      rename: (id, name) =>
+        __need("edit_storyboard")({ storyboard_id: id, name: name })
+    }`
+};
+
+export const NODETOOL_API_MEMBER_NAMES: readonly string[] = Object.keys(
+  NODETOOL_API_MEMBER_SOURCES
+).sort();

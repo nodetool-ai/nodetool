@@ -185,6 +185,26 @@ bool holdsTexture(const Json& v) {
   return false;
 }
 
+bool isOutputMessage(const Json& message) {
+  const auto it = message.find("type");
+  if (it == message.end() || !it->is_string()) return true;
+  const auto& t = it->get_ref<const std::string&>();
+  return t != "node_update" && t != "generation_complete";
+}
+
+// Strips internal GPU texture handles from intermediate messages without
+// triggering a GPU->CPU readback or PNG encode (preserves width/height).
+void stripTextureHandle(Json& v) {
+  if (isTextureRef(v)) {
+    v.erase("texture");
+    v.erase("mimeType");
+    return;
+  }
+  if (v.is_object() || v.is_array()) {
+    for (auto& child : v) stripTextureHandle(child);
+  }
+}
+
 void portable(Json& v, const std::shared_ptr<ContextGpu>& state) {
   if (isTextureRef(v)) {
     try {
@@ -339,7 +359,15 @@ void installGpu(js::Engine& e, const js::Value& object, const HostOptions& optio
 std::optional<Json> gpuBoundary(js::Engine& engine, const Json& message) {
   if (!holdsTexture(message)) return std::nullopt;
   Json out = message;
-  portable(out, contextGpu(engine));
+  const auto state = contextGpu(engine);
+  const bool shouldReadback =
+      !state || state->options.readbackIntermediate ||
+      bool(state->options.outputImages) || isOutputMessage(out);
+  if (shouldReadback) {
+    portable(out, state);
+  } else {
+    stripTextureHandle(out);
+  }
   return out;
 }
 

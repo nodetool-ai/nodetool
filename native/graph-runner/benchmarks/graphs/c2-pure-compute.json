@@ -1,0 +1,39 @@
+{
+  "nodes": [
+    {
+      "id": "compute",
+      "type": "nodetool.code.Code",
+      "properties": {
+        "code": "const MATH_ITERS = 250000;\nconst ROW_COUNT = 15000;\n\nlet state = 0x12345678 >>> 0;\nlet hash = 2166136261 >>> 0;\nlet trig = 0;\nfor (let i = 0; i < MATH_ITERS; i++) {\n  state ^= state << 13;\n  state ^= state >>> 17;\n  state ^= state << 5;\n  state >>>= 0;\n  hash = Math.imul(hash ^ (state & 0xff), 16777619) >>> 0;\n  if ((i & 7) === 0) {\n    trig += Math.sin((state & 0xffff) * 0.0001) * Math.cos((i & 0xfff) * 0.001);\n  }\n}\n\nconst rows = new Array(ROW_COUNT);\nfor (let i = 0; i < ROW_COUNT; i++) {\n  state ^= state << 13;\n  state ^= state >>> 17;\n  state ^= state << 5;\n  state >>>= 0;\n  rows[i] = {\n    id: i,\n    group: state & 31,\n    score: (state % 100000) / 100,\n    tag: \"t\" + (state & 15)\n  };\n}\n\nrows.sort((a, b) => b.score - a.score || a.id - b.id);\n\nconst sums = new Float64Array(32);\nconst counts = new Int32Array(32);\nfor (let i = 0; i < rows.length; i++) {\n  const r = rows[i];\n  sums[r.group] += r.score;\n  counts[r.group] += 1;\n}\n\nlet topGroup = 0;\nfor (let g = 1; g < 32; g++) {\n  if (sums[g] > sums[topGroup]) topGroup = g;\n}\n\nreturn {\n  summary: {\n    count: rows.length,\n    groups: 32,\n    hash,\n    topGroup,\n    topScore: rows[0].score,\n    trigRounded: Math.round(trig * 1000) / 1000\n  }\n};",
+        "timeout": 60,
+        "max_response_mb": 1,
+        "allow_local_network": false,
+        "allow_host_filesystem": false
+      },
+      "dynamic_properties": {},
+      "dynamic_outputs": {
+        "summary": {
+          "type": "any",
+          "type_args": [],
+          "optional": false
+        }
+      }
+    },
+    {
+      "id": "out",
+      "type": "nodetool.output.Output",
+      "properties": {
+        "name": "result"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_out",
+      "source": "compute",
+      "sourceHandle": "summary",
+      "target": "out",
+      "targetHandle": "value"
+    }
+  ]
+}

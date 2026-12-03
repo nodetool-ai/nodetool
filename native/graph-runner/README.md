@@ -608,6 +608,10 @@ QuickJS has no WebGPU, so the guest replaces those two functions
   as in the browser runner, and a downstream shader node samples it directly.
   When a message carries one, the gpu `boundary` reads it back and replaces it
   with `{type: "image", mimeType: "image/png", data: <base64 PNG>, width, height}`.
+  By default `node_update` and `generation_complete` messages skip the readback:
+  they carry `{type: "image", width, height}` without the handle or pixels.
+  `GpuOptions::readbackIntermediate`, `--gpu-readback-intermediate` on the CLI,
+  or `outputImages` reads back those messages too.
   A texture never changes, so it is read back once and every later message
   that carries it reuses the result until the texture is released. An
   embedder that shows outputs in its own process sets

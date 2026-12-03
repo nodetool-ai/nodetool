@@ -217,6 +217,7 @@ int main(int argc, char** argv) {
     }
     if (a == "--bench-load") { benchLoad = true; continue; }
     if (a == "--no-gpu") { host.gpu.enabled = false; continue; }
+    if (a == "--gpu-readback-intermediate") { host.gpu.readbackIntermediate = true; continue; }
     if (a == "--allow-http") {
       host.allowHttpFetch = true;
       continue;

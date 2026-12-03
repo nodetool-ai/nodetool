@@ -21,6 +21,7 @@ import type { SandboxModuleCatalog } from "@nodetool-ai/runtime";
 import type { CodeBodyStatement } from "./code-analysis.js";
 import {
   analyzeCodeBody,
+  analyzeNodetoolSurface,
   CODE_INPUTS_GLOBAL,
   dynamicModuleAccess,
   freeIdentifiers,
@@ -290,6 +291,15 @@ export function validateCodeNodeBody(
         `The code uses \`${used.join("` and `")}\`, which the sandbox does not support — ` +
         "the loader denies every dynamic resolution. Import the module with a static " +
         "`import` at the top of the code."
+    });
+  }
+
+  const surface = analyzeNodetoolSurface(parsed.statements);
+  for (const error of surface.errors) {
+    issues.push({
+      severity: "error",
+      code: "code_module",
+      message: error
     });
   }
 

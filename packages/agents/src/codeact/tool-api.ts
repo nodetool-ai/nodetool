@@ -35,7 +35,6 @@ import { compactResourceIds } from "./compact-ids.js";
 import { rankFocusedTools } from "./focused-tool-usage.js";
 import { GRAPH_MODEL_GLOBALS } from "./graph-model.js";
 import { NODETOOL_API_GLOBALS } from "./nodetool-api.js";
-import { TOOLS_PRELUDE } from "./tools-prelude.js";
 import {
   isBoolean,
   isNonEmptyString,
@@ -44,8 +43,6 @@ import {
   isRecord,
   isString
 } from "../utils/type-guards.js";
-
-export { TOOLS_PRELUDE } from "./tools-prelude.js";
 
 /** Tool-call ceiling per code action; a runaway guest loop stops here. */
 export const DEFAULT_MAX_TOOL_CALLS_PER_ACTION = 50;
@@ -427,14 +424,13 @@ export function buildCoreProviderTools(options: {
 }
 
 /**
- * Guest-side prelude prepended to every code action. Builds the belt caller
- * over `__callTool` (via {@link TOOLS_PRELUDE}) and `finish()` over
- * `__finish`. Hosts without a `__finish` bridge — the Code node — prepend
- * `TOOLS_PRELUDE` alone. Tool discovery lives on the object model as
- * `nodetool.searchTools()`, so a session reaches every capability under one
+ * Guest-side prelude prepended to every code action. Builds `finish()` over
+ * `__finish`. The `nodetool` object model and its belt caller are virtual
+ * modules (`prepareNodetoolModules`). Tool discovery lives on the object model
+ * as `nodetool.searchTools()`, so a session reaches every capability under one
  * name.
  */
-export const CODEACT_PRELUDE = `${TOOLS_PRELUDE}
+export const CODEACT_PRELUDE = `
 async function finish(result) {
   const __r = await __finish(JSON.stringify(result === undefined ? null : result));
   if (!__r || __r.ok !== true) {
