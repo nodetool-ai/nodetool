@@ -254,6 +254,22 @@ export async function ensureCurrentSet(
 }
 
 /**
+ * The files of the current set of `document` as loaded, without writing it.
+ * The viewer and editor sets of a whole document are equal.
+ */
+async function currentFilesForRead(
+  kind: RefDocumentKind,
+  document: RefDocument
+): Promise<string[]> {
+  const content = currentContent(kind, document);
+  const key = DocumentRefs.currentKey(contentHash(content));
+  if (await DocumentRefs.hasSet(kind, document.id, key)) {
+    return DocumentRefs.filesOf(kind, document.id, "viewer", key);
+  }
+  return eligibleFiles(kind, document, content);
+}
+
+/**
  * After a save's compare-and-set succeeded: admit the files the attach rule
  * allowed, write the set of the stored content, and remove the sets of
  * earlier content. `document` is the row the save returned.
@@ -448,26 +464,25 @@ export async function readableSharedFiles(
     if (!document || document.user_id === userId) continue;
     const access = await effectiveAccess(userId, kind, id);
     if (!access) continue;
-    const current = await ensureCurrentSet(kind, document);
-    if (readsVersions(access)) await ensureVersionSets(kind, document);
     const scopes = readableScopes(access);
-    for (const scope of scopes) {
-      if (scope === "viewer" || scope === "editor") {
-        for (const file of await DocumentRefs.filesOf(kind, id, scope, current)) {
-          files.add(file);
-        }
-      }
+    // A read writes nothing: a set that is not stored yet is computed here
+    // and left for the next save to store.
+    if (scopes.some((scope) => scope === "viewer" || scope === "editor")) {
+      for (const file of await currentFilesForRead(kind, document)) files.add(file);
     }
     if (readsVersions(access)) {
-      const sets = await DocumentRefs.listSets(kind, id);
-      for (const set of sets) {
-        if (DocumentRefs.isCurrentKey(set.versionId)) continue;
-        for (const scope of scopes) {
-          if (scope !== "version_viewer" && scope !== "version_editor") continue;
-          for (const file of await DocumentRefs.filesOf(kind, id, scope, set.versionId)) {
-            files.add(file);
-          }
-        }
+      const versionScoped = scopes.some(
+        (scope) => scope === "version_viewer" || scope === "version_editor"
+      );
+      if (!versionScoped) continue;
+      const written = new Set(
+        (await DocumentRefs.listSets(kind, id)).map((set) => set.versionId)
+      );
+      for (const version of await REF_KIND_SOURCES[kind].versions(id)) {
+        const versionFiles = written.has(version.id)
+          ? await DocumentRefs.filesOf(kind, id, "version_viewer", version.id)
+          : await eligibleFiles(kind, document, version.content);
+        for (const file of versionFiles) files.add(file);
       }
     }
   }

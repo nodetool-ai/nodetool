@@ -962,8 +962,10 @@ async function updateFolderAsset(
 
 /** The thumbnail is stored as `<id>_thumb.jpg` (asset-services thumbnail.ts). */
 const THUMBNAIL_CONTENT_TYPE = "image/jpeg";
-/** The preview proxy is stored as `<id>_proxy.mp4` (lib/video-proxy.ts). */
-const PROXY_CONTENT_TYPE = "video/mp4";
+/** The preview proxy is `<id>_proxy.mp4` or, for VP9, `.webm` (lib/video-proxy.ts). */
+function proxyContentType(url: string | null): string {
+  return url && /\.webm(?:[?#]|$)/.test(url) ? "video/webm" : "video/mp4";
+}
 
 /**
  * One file of a resolved asset. With `withPaths` its local file comes from
@@ -988,6 +990,11 @@ async function resolvedFile(
     path: entry.path,
     modified_at: entry.modified_at
   };
+}
+
+/** A short id that matches several of the caller's assets (`DBModel` lookups). */
+function isAmbiguousIdError(error: unknown): boolean {
+  return error instanceof Error && /matches more than one row/.test(error.message);
 }
 
 /** The original, proxy and thumbnail of one asset the caller may read. */
@@ -1028,7 +1035,11 @@ async function resolveAsset(
       ? resolvedFile(
           userId,
           response.proxy_url ?? null,
-          { content_type: PROXY_CONTENT_TYPE, size: null, updated_at: version },
+          {
+            content_type: proxyContentType(response.proxy_url ?? null),
+            size: null,
+            updated_at: version
+          },
           withPaths
         ).then((file) => ({ ...file, status: proxyStatus }))
       : null
@@ -1766,7 +1777,21 @@ export const assetsRouter = router({
       const assets = await Promise.all(
         input.asset_ids.map(async (assetId): Promise<ResolvedAsset> => {
           // A 12-character prefix of one of the caller's ids resolves too.
-          const asset = byId.get(assetId) ?? (await getAsset(ctx.userId, assetId));
+          let asset: AssetModel | null | undefined = byId.get(assetId);
+          if (!asset) {
+            try {
+              asset = await getAsset(ctx.userId, assetId);
+            } catch (error) {
+              if (!isAmbiguousIdError(error)) throw error;
+              return {
+                asset_id: assetId,
+                original: null,
+                proxy: null,
+                thumbnail: null,
+                error: { code: "INVALID_INPUT", message: "Asset id is ambiguous" }
+              };
+            }
+          }
           if (!asset) {
             return {
               asset_id: assetId,

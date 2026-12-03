@@ -295,9 +295,11 @@ export async function saveWorkflow(
       description: input.description ?? "",
       tags: input.tags ?? [],
       package_name: input.package_name ?? null,
-      access: input.access === "public" ? "public" : "private",
       graph
     };
+    if (input.access !== undefined && input.access !== null) {
+      body.access = input.access === "public" ? "public" : "private";
+    }
     if (input.thumbnail !== undefined) body.thumbnail = input.thumbnail;
     if (input.settings !== undefined) body.settings = input.settings ?? null;
     if (input.run_mode !== undefined && input.run_mode !== null) {
@@ -342,6 +344,14 @@ export async function saveWorkflow(
     notFound();
   }
   const workflow = await createRow(userId, input, graph, { id });
+  // A retry of this create then replays instead of saving again.
+  if (input.mutation_id !== undefined) {
+    await DocumentMutations.record("workflow", workflow.id, input.mutation_id, {
+      updatedAt: workflow.updated_at,
+      schemaVersion: workflow.schema_version,
+      stripped: []
+    });
+  }
   return {
     workflow,
     updatedAt: workflow.updated_at,

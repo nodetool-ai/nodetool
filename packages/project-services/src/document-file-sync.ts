@@ -1046,8 +1046,9 @@ export function documentFileSync<Row extends DocumentRow, Fields>(
             // The caller's row can be older than the stored one by the time
             // the lock is held. Its content must not replace a newer file.
             const stored = await storedRow(row);
-            // Gone, or moved to another project, whose save writes the file.
-            if (stored?.project_id !== row.project_id) return;
+            // Gone, or moved to another folder, whose save writes the file.
+            // A loose row moved to Personal stays in the same folder.
+            if (!stored || !isIn(stored, row.project_id)) return;
             await writeDocumentFile(adapter, folder.workspace, folder.projectId, stored);
             row.file_path = stored.file_path;
             row.file_hash = stored.file_hash;

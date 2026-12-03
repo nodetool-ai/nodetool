@@ -5,6 +5,7 @@
 
 import {
   Application,
+  changingAccess,
   ImageDocument,
   ImageDocumentVersion,
   JsScript,
@@ -428,8 +429,10 @@ const application: DocumentKind<"application"> = {
   async remove(userId, id) {
     const row = await Application.findById(id);
     if (!row || row.user_id !== userId) return false;
-    await row.delete();
-    return true;
+    return changingAccess([{ kind: "application", id: row.id }], async () => {
+      await row.delete();
+      return true;
+    });
   }
 };
 

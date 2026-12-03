@@ -21,6 +21,7 @@ import {
   DocumentFileMoveError,
   ModelChangeEvent,
   ModelObserver,
+  Project,
   Workflow,
   WorkflowVersion,
   initTestDb,
@@ -732,6 +733,17 @@ describe.each(["local", "storage"] as const)("workflow files (%s folder)", (kind
       expect(loose.file_path).toBeNull();
       expect(await fileNames(kind)).toEqual([]);
       expect(await fileNames(kind, "personal")).toEqual([]);
+    });
+
+    it("writes the file of a loose row that moved to Personal before the sync", async () => {
+      const loose = await makeWorkflow("Loose fox", { project_id: "default" });
+      await Project.migrateToPersonal(USER);
+      expect(await fileNames(kind, `personal:${USER}`)).toEqual([]);
+
+      // The save's sync holds the row as it committed, before the migration.
+      await loose.syncFile(null);
+
+      expect(await fileNames(kind, `personal:${USER}`)).toEqual(["Loose fox.workflow.json"]);
     });
 
     it("saves the row when the folder is away and writes the file later", async () => {

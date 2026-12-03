@@ -21,7 +21,9 @@ import {
   DocumentRefs,
   ModelChangeEvent,
   ModelObserver,
+  lockAccessEpochs,
   lockDocumentRow,
+  projectAccessKey,
   syncCommittedDocumentFile,
   withHeldEffects,
   withSavepoint,
@@ -142,14 +144,27 @@ export async function saveDocument<K extends RefDocumentKind>(
 
   const { result, held } = await withHeldEffects(async (): Promise<Committed<K>> => {
     await lockDocumentRow(request.kind, id);
+    // A revocation or a move commits before this point or waits for the
+    // commit. The check of phase 1 is repeated on the row stored now.
+    await lockAccessEpochs([
+      { kind: request.kind, id },
+      ...projectAccessKey(row.project_id)
+    ]);
     if (mutationId !== undefined) {
       const stored = await DocumentMutations.find(request.kind, id, mutationId);
       if (stored) return { outcome: "replayed", stored };
     }
+    const now = await loadExactly(kind, id);
+    if (!now || !(await kind.mayEdit(now, userId))) {
+      return { outcome: "lost", currentUpdatedAt: null };
+    }
+    if (now.project_id !== row.project_id) {
+      return { outcome: "lost", currentUpdatedAt: now.updated_at };
+    }
     const written = await plan.write(request.baseUpdatedAt ?? row.updated_at);
     if (!written) {
-      const now = await loadExactly(kind, id);
-      return { outcome: "lost", currentUpdatedAt: now?.updated_at ?? null };
+      const current = await loadExactly(kind, id);
+      return { outcome: "lost", currentUpdatedAt: current?.updated_at ?? null };
     }
     if (toAdmit.length > 0) await DocumentRefs.admit(request.kind, id, toAdmit);
     let snapshot: SnapshotRows[K] | null = null;

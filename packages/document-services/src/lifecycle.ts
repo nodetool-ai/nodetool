@@ -103,19 +103,39 @@ type Create<K extends RefDocumentKind> = (
 ) => Promise<DocumentRows[K]>;
 
 /**
- * The caller's document with the id a create names, or null when the id is
- * free. Refuses an id another user holds.
+ * Insert a new row, or answer the row that holds its id. The insert never
+ * replaces a row: the caller's own row comes back, so a retried create makes
+ * one document, and an id another user holds is refused like a missing one.
  */
-async function existingDocument<K extends RefDocumentKind>(
+async function insertOrExisting<K extends RefDocumentKind>(
   kind: K,
   id: string | undefined,
-  userId: string
-): Promise<DocumentRows[K] | null> {
-  if (!id) return null;
+  userId: string,
+  insert: () => Promise<DocumentRows[K] | null>
+): Promise<DocumentRows[K]> {
   const spec = DOCUMENT_KINDS[kind] as DocumentKind<K>;
+  if (id) {
+    const existing = await exactRow(spec, id);
+    if (existing) {
+      if (existing.user_id !== userId) throw notFound(spec);
+      return existing;
+    }
+  }
+  const created = await insert();
+  if (created) return created;
+  // Another create took the id after the lookup.
+  const existing = id ? await exactRow(spec, id) : null;
+  if (existing && existing.user_id === userId) return existing;
+  throw notFound(spec);
+}
+
+/** The row with exactly this id. A model's lookup also answers a short id. */
+async function exactRow<K extends RefDocumentKind>(
+  spec: DocumentKind<K>,
+  id: string
+): Promise<DocumentRows[K] | null> {
   const row = await spec.load(id);
-  if (row && row.user_id !== userId) throw notFound(spec);
-  return row;
+  return row?.id === id ? row : null;
 }
 
 function clipsDurationMs(
@@ -129,9 +149,13 @@ function clipsDurationMs(
   return maxEnd;
 }
 
-const createTimeline: Create<"timeline"> = async (body, userId) => {
-  const existing = await existingDocument("timeline", body.id, userId);
-  if (existing) return existing;
+const createTimeline: Create<"timeline"> = (body, userId) =>
+  insertOrExisting("timeline", body.id, userId, () => insertTimeline(body, userId));
+
+async function insertTimeline(
+  body: CreateBodies["timeline"],
+  userId: string
+): Promise<TimelineSequence | null> {
   const fields: ConstructorParameters<typeof TimelineSequence>[0] = {
     user_id: userId,
     project_id: body.projectId,
@@ -169,14 +193,16 @@ const createTimeline: Create<"timeline"> = async (body, userId) => {
   if (body.document !== undefined) {
     fields.duration_ms = clipsDurationMs(body.document.clips);
   }
-  const row = new TimelineSequence(fields);
-  await row.save();
-  return row;
-};
+  return TimelineSequence.insertNew(fields);
+}
 
-const createSketch: Create<"sketch"> = async (body, userId) => {
-  const existing = await existingDocument("sketch", body.id, userId);
-  if (existing) return existing;
+const createSketch: Create<"sketch"> = (body, userId) =>
+  insertOrExisting("sketch", body.id, userId, () => insertSketch(body, userId));
+
+async function insertSketch(
+  body: CreateBodies["sketch"],
+  userId: string
+): Promise<ImageDocument | null> {
   const now = new Date().toISOString();
   const fields: ConstructorParameters<typeof ImageDocument>[0] = {
     user_id: userId,
@@ -190,10 +216,8 @@ const createSketch: Create<"sketch"> = async (body, userId) => {
     updated_at: now
   };
   if (body.id) fields.id = body.id;
-  const row = new ImageDocument(fields);
-  await row.save();
-  return row;
-};
+  return ImageDocument.insertNew(fields);
+}
 
 function emptySketch(
   size: Pick<CreateImageDocumentInput, "width" | "height" | "backgroundColor">,
@@ -236,19 +260,16 @@ function emptySketch(
   };
 }
 
-const createStoryboard: Create<"storyboard"> = async (body, userId) => {
-  const existing = await existingDocument("storyboard", body.id, userId);
-  if (existing) return existing;
-  const row = new Storyboard({
-    id: body.id,
-    user_id: userId,
-    project_id: body.projectId,
-    name: body.name,
-    document: JSON.stringify(body.document ?? emptyStoryboardDocument())
-  });
-  await row.save();
-  return row;
-};
+const createStoryboard: Create<"storyboard"> = (body, userId) =>
+  insertOrExisting("storyboard", body.id, userId, () =>
+    Storyboard.insertNew({
+      id: body.id,
+      user_id: userId,
+      project_id: body.projectId,
+      name: body.name,
+      document: JSON.stringify(body.document ?? emptyStoryboardDocument())
+    })
+  );
 
 const createScript: Create<"script"> = async (body, userId) => {
   const personal = await Project.migrateToPersonal(userId);
@@ -262,23 +283,26 @@ const createScript: Create<"script"> = async (body, userId) => {
   ) {
     throw new DocumentSaveRefusal(ApiErrorCode.NOT_FOUND, "Project not found", 404);
   }
-  const existing = await existingDocument("script", body.id, userId);
-  if (existing) return existing;
-  const row = new Script({
-    id: body.id,
-    user_id: userId,
-    project_id: projectId,
-    name: body.name,
-    document: JSON.stringify(body.document ?? emptyScriptDocument())
-  });
-  await row.save();
-  return row;
+  return insertOrExisting("script", body.id, userId, () =>
+    Script.insertNew({
+      id: body.id,
+      user_id: userId,
+      project_id: projectId,
+      name: body.name,
+      document: JSON.stringify(body.document ?? emptyScriptDocument())
+    })
+  );
 };
 
 const createJsScript: Create<"jsscript"> = async (body, userId) => {
-  const existing = await existingDocument("jsscript", body.id, userId);
-  if (existing) return existing;
   if (body.document !== undefined) assertValidJsScript(body.document);
+  return insertOrExisting("jsscript", body.id, userId, () => insertJsScript(body, userId));
+};
+
+async function insertJsScript(
+  body: CreateBodies["jsscript"],
+  userId: string
+): Promise<JsScript | null> {
   const fields: ConstructorParameters<typeof JsScript>[0] = {
     user_id: userId,
     project_id: body.projectId,
@@ -286,10 +310,8 @@ const createJsScript: Create<"jsscript"> = async (body, userId) => {
     document: JSON.stringify(body.document ?? emptyJsScriptDocument())
   };
   if (body.id) fields.id = body.id;
-  const row = new JsScript(fields);
-  await row.save();
-  return row;
-};
+  return JsScript.insertNew(fields);
+}
 
 function invalidApplicationId(): DocumentSaveRefusal {
   return new DocumentSaveRefusal(
@@ -310,8 +332,11 @@ const createApplication: Create<"application"> = async (body, userId) => {
     // The id must never be reused, because the app's versions, ledger and
     // budget are keyed on it and a deleted app's children could otherwise be
     // inherited.
-    const existing = await existingDocument("application", id, userId);
-    if (existing) return existing;
+    const existing = await exactRow(DOCUMENT_KINDS.application, id);
+    if (existing) {
+      if (existing.user_id !== userId) throw notFound(DOCUMENT_KINDS.application);
+      return existing;
+    }
   }
   const data = {
     id,
@@ -358,6 +383,13 @@ const createWorkflow: Create<"workflow"> = async (body, userId, host) => {
   if (body.project_id !== undefined && body.project_id !== "default") {
     await Project.requireOwned(userId, body.project_id);
   }
+  if (body.id) {
+    const existing = await exactRow(DOCUMENT_KINDS.workflow, body.id);
+    if (existing) {
+      if (existing.user_id !== userId) throw notFound(DOCUMENT_KINDS.workflow);
+      return existing;
+    }
+  }
   const id = body.id ?? createTimeOrderedUuid();
   // A new workflow holds no file yet, so every file of another person in the
   // graph is checked like a file a save adds.
@@ -371,7 +403,7 @@ const createWorkflow: Create<"workflow"> = async (body, userId, host) => {
           body.graph
         );
   if (body.access === "public") await host?.allowPublic?.(userId);
-  const row = (await Workflow.create({
+  const inserted = await Workflow.insertNew({
     id,
     user_id: userId,
     name: body.name,
@@ -390,7 +422,14 @@ const createWorkflow: Create<"workflow"> = async (body, userId, host) => {
     project_id: body.project_id ?? "default",
     html_app: body.html_app ?? null,
     app_doc: body.app_doc ?? null
-  })) as Workflow;
+  });
+  if (!inserted) {
+    // Another create took the id after the lookup.
+    const existing = await exactRow(DOCUMENT_KINDS.workflow, id);
+    if (existing && existing.user_id === userId) return existing;
+    throw notFound(DOCUMENT_KINDS.workflow);
+  }
+  const row = inserted;
   if (toAdmit.length > 0) await DocumentRefs.admit("workflow", row.id, toAdmit);
   try {
     // The set is computed when it is missing, so it does not fail the create.

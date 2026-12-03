@@ -4,7 +4,7 @@
  * host's work.
  */
 
-import { Message } from "@nodetool-ai/models";
+import { Message, Thread } from "@nodetool-ai/models";
 import type { ListInput } from "@nodetool-ai/protocol/api-schemas/messages.js";
 import { inIdOrder } from "./scope.js";
 
@@ -26,13 +26,15 @@ export async function getMessages(
 }
 
 /**
- * One page of a thread's live messages, or null when the page holds a message
- * of another user: the thread is not the caller's, and reads as missing.
+ * One page of a thread's live messages, or null when the thread or a message
+ * on the page is another user's. An empty page then tells nothing either.
  */
 export async function listMessages(
   userId: string,
   input: ListInput
 ): Promise<{ messages: Message[]; next: string | null } | null> {
+  const thread = await Thread.get<Thread>(input.thread_id);
+  if (thread && thread.user_id !== userId) return null;
   const [messages, cursor] = await Message.paginate(input.thread_id, {
     limit: input.limit,
     startKey: input.cursor,
