@@ -20,11 +20,13 @@ import {
   emptyScriptDocument
 } from "@nodetool-ai/models";
 import {
-  createScriptInput,
-  patchScriptInput,
-  scriptListItem,
-  scriptResponse
+  createScriptInput
 } from "@nodetool-ai/protocol/api-schemas/scripts.js";
+import {
+  scriptResponse,
+  scriptListOutput,
+  scriptUpdateInput
+} from "@nodetool-ai/protocol/schema-checks/scripts.js";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
@@ -42,13 +44,6 @@ const listInput = z.object({
 });
 
 const idInput = z.object({ id: z.string() });
-
-const updateInput = patchScriptInput.and(
-  z.object({
-    id: z.string(),
-    baseUpdatedAt: z.string().optional()
-  })
-);
 
 const okOutput = z.object({ ok: z.literal(true) });
 
@@ -85,7 +80,7 @@ async function loadOwned(
 export const scriptsRouter = router({
   list: protectedProcedure
     .input(listInput)
-    .output(z.array(scriptListItem))
+    .output(scriptListOutput)
     .query(async ({ ctx, input }) => {
       const items = input.projectId
         ? await Script.listByProject(input.projectId, ctx.userId)
@@ -142,7 +137,7 @@ export const scriptsRouter = router({
     }),
 
   update: protectedProcedure
-    .input(updateInput)
+    .input(scriptUpdateInput)
     .output(scriptResponse)
     .mutation(async ({ ctx, input }) => {
       const script = await loadOwned(ctx.userId, input.id, "editor");

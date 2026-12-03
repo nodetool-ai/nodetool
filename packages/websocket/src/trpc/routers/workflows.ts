@@ -62,14 +62,10 @@ import {
 } from "../../lib/workflow-service.js";
 import {
   listInput,
-  listOutput,
   getInput,
   createInput,
-  updateInput,
   deleteInput,
   deleteOutput,
-  autosaveInput,
-  autosaveOutput,
   examplesInput,
   examplesOutput,
   publicListInput,
@@ -86,8 +82,6 @@ import {
   terminalOutputsOutput,
   exportScriptInput,
   exportScriptOutput,
-  workflowResponse,
-  graph as graphSchema,
   sharingGetInput,
   sharingGetOutput,
   sharingCreateLinkInput,
@@ -110,6 +104,14 @@ import {
   type WorkflowResponse,
   type VersionResponse
 } from "@nodetool-ai/protocol/api-schemas/workflows.js";
+import {
+  listOutput,
+  updateInput,
+  autosaveInput,
+  autosaveOutput,
+  workflowResponse,
+  graph as graphSchema
+} from "@nodetool-ai/protocol/schema-checks/workflows.js";
 import { isString } from "../../lib/wire-values.js";
 import { getStorageRetentionSettings } from "../../storage-retention.js";
 import {

@@ -15,10 +15,8 @@ import { protectedProcedure } from "../middleware.js";
 import { throwApiError } from "../error-formatter.js";
 import {
   listInput,
-  listOutput,
   createInput,
   getInput,
-  threadResponse,
   updateInput,
   deleteInput,
   deleteOutput,
@@ -26,6 +24,10 @@ import {
   summarizeOutput,
   type ThreadResponse
 } from "@nodetool-ai/protocol/api-schemas/threads.js";
+import {
+  listOutput,
+  threadResponse
+} from "@nodetool-ai/protocol/schema-checks/threads.js";
 import {
   isNonBlankString,
   isObjectLike,

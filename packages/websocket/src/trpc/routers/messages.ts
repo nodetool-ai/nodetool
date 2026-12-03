@@ -15,10 +15,8 @@ import { throwApiError } from "../error-formatter.js";
 import { resolveContentUrls } from "../../resolve-media-urls.js";
 import {
   listInput,
-  listOutput,
   getInput,
   createInput,
-  messageResponse,
   rewindInput,
   rewindOutput,
   versionsInput,
@@ -27,6 +25,10 @@ import {
   switchVersionOutput,
   type MessageResponse
 } from "@nodetool-ai/protocol/api-schemas/messages.js";
+import {
+  listOutput,
+  messageResponse
+} from "@nodetool-ai/protocol/schema-checks/messages.js";
 
 async function toMessageResponse(
   msg: MessageModel

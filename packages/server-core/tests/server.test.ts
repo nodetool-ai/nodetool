@@ -260,4 +260,26 @@ describe("authenticated lean host", () => {
     expect(download.rawPayload).toEqual(bytes);
     expect((await app.inject({ method: "GET", url: `/api/storage/${id}`, headers: { authorization: "Bearer bob" } })).statusCode).toBe(404);
   });
+  it("returns 400 when POST /api/workflows/:id/run receives an invalid or null graph", async () => {
+    const { app, repository } = await fixture();
+    const saved = await repository.put("workflows", "alice", { graph: { nodes: [], edges: [] } });
+    const invalid = await app.inject({
+      method: "POST",
+      url: `/api/workflows/${saved.id}/run`,
+      headers: { authorization: "Bearer alice" },
+      payload: { graph: { nodes: "bad" } }
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json()).toMatchObject({ error: "Invalid request" });
+    expect(Array.isArray(invalid.json().issues)).toBe(true);
+
+    const nullGraph = await app.inject({
+      method: "POST",
+      url: `/api/workflows/${saved.id}/run`,
+      headers: { authorization: "Bearer alice" },
+      payload: { graph: null }
+    });
+    expect(nullGraph.statusCode).toBe(400);
+    expect(nullGraph.json()).toMatchObject({ error: "Invalid request" });
+  });
 });

@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { cameraPresetIdsSchema, normalizeCameraDirection } from "../creative.js";
+import { superRefineRule } from "./schema-rule.js";
+import { rule } from "../schema-rules/registry.js";
+import { hasAnyField } from "../schema-rules/common.js";
+import { cameraFromSentence, screenplayReferences, shotGraphicsElements } from "../schema-rules/storyboards.js";
+import { cameraPresetIdsSchema } from "../creative.js";
 import type { Screenplay, Shot } from "../creative.js";
 import { SCENE_CLIP_MAX_SHOTS, SCENE_CLIP_MIN_SHOTS } from "../one-take.js";
 import {
@@ -117,20 +121,7 @@ export const storyboardShotGraphics = z
     review_rules: z.array(z.string()).optional()
   })
   .passthrough()
-  .superRefine((graphics, context) => {
-    const ids = graphics.elements?.map((element) => element.id) ?? [];
-    if (ids.some((id) => id.trim().length === 0) || new Set(ids).size !== ids.length) {
-      context.addIssue({ code: "custom", path: ["elements"], message: "Graphics element ids must be non-empty and unique within a shot." });
-    }
-    graphics.elements?.forEach((element, index) => {
-      if (element.kind === "text" && element.text === undefined) {
-        context.addIssue({ code: "custom", path: ["elements", index, "text"], message: "Text graphics need exact text." });
-      }
-      if (element.kind === "asset" && !element.asset_id && !element.entity_id && !element.protected_input_id) {
-        context.addIssue({ code: "custom", path: ["elements", index], message: "Asset graphics need asset_id or entity_id." });
-      }
-    });
-  });
+  .check(superRefineRule(shotGraphicsElements));
 
 const storyboardTransitionIntent = z
   .object({
@@ -175,10 +166,7 @@ export const storyboardShot = z
     // A one-sentence camera string (written by agents and older imports) is
     // read as the structured direction instead of failing the whole board.
     camera: z.preprocess(
-      (value) =>
-        z.string().safeParse(value).success
-          ? normalizeCameraDirection(value)
-          : value,
+      rule(cameraFromSentence),
       z.object({
         framing: z.string().optional(),
         lens: z.string().optional(),
@@ -253,28 +241,7 @@ export const storyboardScreenplay = z
     acts: z.array(storyboardAct).optional()
   })
   .passthrough()
-  .superRefine((screenplay, context) => {
-    const shotIds = new Set(screenplay.shots.map((shot) => shot.id));
-    screenplay.motion_design?.transitions?.forEach((transition, index) => {
-      if (!shotIds.has(transition.from_shot_id) || !shotIds.has(transition.to_shot_id)) {
-        context.addIssue({ code: "custom", path: ["motion_design", "transitions", index], message: "Transition references a shot that is not in this screenplay." });
-      }
-    });
-    const actIds = new Set(screenplay.acts?.map((act) => act.id) ?? []);
-    if (actIds.size !== (screenplay.acts?.length ?? 0)) {
-      context.addIssue({ code: "custom", path: ["acts"], message: "Act ids must be unique." });
-    }
-    screenplay.scenes?.forEach((scene, index) => {
-      if (scene.act_id !== undefined && !actIds.has(scene.act_id)) {
-        context.addIssue({ code: "custom", path: ["scenes", index, "act_id"], message: "Scene references an act that is not in this screenplay." });
-      }
-    });
-    screenplay.motion_design?.continuities?.forEach((continuity, index) => {
-      if (continuity.id.trim().length === 0 || continuity.shot_ids.some((id) => !shotIds.has(id))) {
-        context.addIssue({ code: "custom", path: ["motion_design", "continuities", index], message: "Continuity needs a non-empty id and only existing shot ids." });
-      }
-    });
-  });
+  .check(superRefineRule(screenplayReferences));
 export type StoryboardScreenplay = z.infer<typeof storyboardScreenplay>;
 
 // ── Normalization ───────────────────────────────────────────────────────────
@@ -675,10 +642,23 @@ export const patchStoryboardInput = z
     document: storyboardDocument.optional(),
     timelineId: z.string().nullable().optional()
   })
-  .refine((value) => Object.keys(value).length > 0, {
+  .refine(rule(hasAnyField), {
     message: "At least one field must be provided"
   });
 export type PatchStoryboardInput = z.infer<typeof patchStoryboardInput>;
+
+/** The save input of `storyboards.update`. */
+export const storyboardUpdateInput = patchStoryboardInput.and(
+  z.object({
+    id: z.string(),
+    baseUpdatedAt: z.string().optional()
+  })
+);
+export type StoryboardUpdateInput = z.infer<typeof storyboardUpdateInput>;
+
+/** The answer of `storyboards.list`. */
+export const storyboardListOutput = z.array(storyboardListItem);
+export type StoryboardListOutput = z.infer<typeof storyboardListOutput>;
 
 // ── Shipped example boards ──────────────────────────────────────────────────
 // An example storyboard ships as a file, the way an example workflow does: a
