@@ -387,11 +387,14 @@ const unknownField: Run = async (host, check, kind) => {
   const row = await host.row(kind, made.id);
   const body = contractBody(kind, "edit-a");
   const part = kind === "workflow" ? "graph" : "document";
+  // SAFETY: contractBody of every kind but application, which this case skips,
+  // carries an object under `part`.
+  const sent = body[part] as object;
   check(
     await host.save({
       kind,
       id: made.id,
-      body: { ...body, [part]: { ...(body[part] as object), notAField: true } },
+      body: { ...body, [part]: { ...sent, notAField: true } },
       baseUpdatedAt: made.updatedAt,
       mutationId: MUTATION_A
     }),

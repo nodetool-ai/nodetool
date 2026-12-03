@@ -359,6 +359,13 @@ const pointLike = z.object({
   y: z.number()
 });
 
+/** A ruler guide, in document pixels. */
+const sketchGuide = z.object({
+  id: z.string(),
+  orientation: z.enum(["horizontal", "vertical"]),
+  position: z.number()
+});
+
 const persistedHistoryEntry = z.object({
   changedLayerIds: z.array(z.string()).optional(),
   layerSnapshots: z.record(z.string(), z.string().nullable()),
@@ -371,6 +378,8 @@ const persistedHistoryEntry = z.object({
   activeLayerId: z.string(),
   maskLayerId: z.string().nullable(),
   selection: z.unknown().optional(),
+  /** The guides at the time of the entry. Undo and redo restore them. */
+  guides: z.array(sketchGuide).optional(),
   restoreMode: z.enum(["full", "structure-only"]),
   action: z.string(),
   /** Set when the checkpoint was pushed before its edit ran. */
@@ -452,15 +461,7 @@ export const sketchDocumentLike = z.object({
    */
   setup: sketchSetup.optional(),
   /** Ruler guides placed in the editor, in document pixels. */
-  guides: z
-    .array(
-      z.object({
-        id: z.string(),
-        orientation: z.enum(["horizontal", "vertical"]),
-        position: z.number()
-      })
-    )
-    .optional()
+  guides: z.array(sketchGuide).optional()
 });
 
 // ── Image document data (persisted JSON) ───────────────────────────────────
