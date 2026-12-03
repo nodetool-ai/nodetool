@@ -1,0 +1,293 @@
+#pragma once
+
+#include <QAbstractListModel>
+#include <QList>
+
+#include <algorithm>
+#include <cstddef>
+#include <functional>
+#include <type_traits>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+namespace nodetool::qt {
+
+// Immutable summary of an incremental list diff.
+struct ListDiffResult {
+    int inserted = 0;
+    int removed = 0;
+    int moved = 0;
+    int updated = 0;
+    bool reset = false;
+
+    [[nodiscard]] bool changed() const noexcept {
+        return reset || inserted > 0 || removed > 0 || moved > 0 || updated > 0;
+    }
+    [[nodiscard]] explicit operator bool() const noexcept { return changed(); }
+};
+
+// Owning-thread-only callbacks bridging applyListDiff to a QAbstractListModel's
+// protected model-change hooks.
+struct ListModelCallbacks {
+    std::function<void(int first, int last)> beginInsertRows;
+    std::function<void()> endInsertRows;
+    std::function<void(int first, int last)> beginRemoveRows;
+    std::function<void()> endRemoveRows;
+    std::function<bool(int sourceFirst, int sourceLast, int destinationChild)> beginMoveRows;
+    std::function<void()> endMoveRows;
+    std::function<void(int row, const QList<int>& roles)> emitDataChanged;
+    std::function<void()> beginResetModel;
+    std::function<void()> endResetModel;
+};
+
+namespace detail {
+
+template <class T, class KeyFn>
+using KeyType = std::remove_cvref_t<std::invoke_result_t<KeyFn&, const T&>>;
+
+template <class T, class KeyFn>
+bool hasUniqueKeys(const std::vector<T>& items, KeyFn& keyOf) {
+    using Key = KeyType<T, KeyFn>;
+    std::unordered_set<Key> seen;
+    seen.reserve(items.size());
+    for (const auto& item : items) {
+        if (!seen.insert(keyOf(item)).second) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace detail
+
+// Incrementally updates `current` to match `next` by stable key, emitting only
+// the minimal row insert, remove, move, and dataChanged notifications through `ops`.
+//
+// `diffRoles(oldItem, newItem)` returns a pair `{changed, roles}` where `changed`
+// indicates whether the item's payload differs and `roles` lists the changed Qt
+// roles (empty QList<int> means all roles).
+//
+// Falls back to beginResetModel/endResetModel only when keys are not unique.
+template <class T, class KeyFn, class DiffRolesFn>
+ListDiffResult applyListDiffWithRoles(
+    std::vector<T>& current,
+    std::vector<T> next,
+    KeyFn&& keyOf,
+    DiffRolesFn&& diffRoles,
+    const ListModelCallbacks& ops) {
+    using Key = detail::KeyType<T, KeyFn>;
+    ListDiffResult result;
+
+    if (current.empty() && next.empty()) {
+        return result;
+    }
+    if (next.empty()) {
+        const auto count = static_cast<int>(current.size());
+        ops.beginRemoveRows(0, count - 1);
+        current.clear();
+        ops.endRemoveRows();
+        result.removed = count;
+        return result;
+    }
+    if (current.empty()) {
+        const auto count = static_cast<int>(next.size());
+        ops.beginInsertRows(0, count - 1);
+        current = std::move(next);
+        ops.endInsertRows();
+        result.inserted = count;
+        return result;
+    }
+
+    if (!detail::hasUniqueKeys(current, keyOf) || !detail::hasUniqueKeys(next, keyOf)) {
+        ops.beginResetModel();
+        current = std::move(next);
+        ops.endResetModel();
+        result.reset = true;
+        return result;
+    }
+
+    std::unordered_set<Key> wanted;
+    wanted.reserve(next.size());
+    for (const auto& item : next) {
+        wanted.insert(keyOf(item));
+    }
+
+    // 1. Remove departed items in contiguous runs from back to front.
+    for (auto i = static_cast<std::ptrdiff_t>(current.size()) - 1; i >= 0;) {
+        if (wanted.contains(keyOf(current[static_cast<std::size_t>(i)]))) {
+            --i;
+            continue;
+        }
+        auto first = i;
+        while (first > 0 && !wanted.contains(keyOf(current[static_cast<std::size_t>(first - 1)]))) {
+            --first;
+        }
+        ops.beginRemoveRows(static_cast<int>(first), static_cast<int>(i));
+        current.erase(current.begin() + first, current.begin() + i + 1);
+        ops.endRemoveRows();
+        result.removed += static_cast<int>(i - first + 1);
+        i = first - 1;
+    }
+
+    // 2. Insert new items, move reordered blocks, and update changed items.
+    std::unordered_set<Key> present;
+    present.reserve(next.size());
+    for (const auto& item : current) {
+        present.insert(keyOf(item));
+    }
+
+    for (std::size_t i = 0; i < next.size(); ++i) {
+        const Key id = keyOf(next[i]);
+        if (!present.contains(id)) {
+            std::size_t last = i;
+            while (last + 1 < next.size() && !present.contains(keyOf(next[last + 1]))) {
+                ++last;
+            }
+            ops.beginInsertRows(static_cast<int>(i), static_cast<int>(last));
+            current.reserve(current.size() + (last - i + 1));
+            for (std::size_t k = i; k <= last; ++k) {
+                present.insert(keyOf(next[k]));
+            }
+            current.insert(
+                current.begin() + static_cast<std::ptrdiff_t>(i),
+                std::make_move_iterator(next.begin() + static_cast<std::ptrdiff_t>(i)),
+                std::make_move_iterator(next.begin() + static_cast<std::ptrdiff_t>(last + 1)));
+            ops.endInsertRows();
+            result.inserted += static_cast<int>(last - i + 1);
+            i = last;
+            continue;
+        }
+
+        if (keyOf(current[i]) != id) {
+            std::size_t from = i + 1;
+            while (from < current.size() && keyOf(current[from]) != id) {
+                ++from;
+            }
+            std::size_t len = 1;
+            while (from + len < current.size()
+                   && i + len < next.size()
+                   && keyOf(current[from + len]) == keyOf(next[i + len])) {
+                ++len;
+            }
+            if (ops.beginMoveRows(
+                    static_cast<int>(from),
+                    static_cast<int>(from + len - 1),
+                    static_cast<int>(i))) {
+                std::rotate(
+                    current.begin() + static_cast<std::ptrdiff_t>(i),
+                    current.begin() + static_cast<std::ptrdiff_t>(from),
+                    current.begin() + static_cast<std::ptrdiff_t>(from + len));
+                ops.endMoveRows();
+                result.moved += static_cast<int>(len);
+            }
+        }
+
+        const auto [itemChanged, roles] = diffRoles(current[i], next[i]);
+        if (itemChanged) {
+            current[i] = std::move(next[i]);
+            ops.emitDataChanged(static_cast<int>(i), roles);
+            ++result.updated;
+        }
+    }
+
+    return result;
+}
+
+// Convenience overload using an equality predicate and an optional fixed role list.
+template <class T, class KeyFn, class EqualFn = std::equal_to<>>
+ListDiffResult applyListDiff(
+    std::vector<T>& current,
+    std::vector<T> next,
+    KeyFn&& keyOf,
+    EqualFn&& equal,
+    const ListModelCallbacks& ops,
+    const QList<int>& changedRoles = {}) {
+    return applyListDiffWithRoles(
+        current,
+        std::move(next),
+        std::forward<KeyFn>(keyOf),
+        [&equal, &changedRoles](const T& oldItem, const T& newItem) -> std::pair<bool, QList<int>> {
+            if (equal(oldItem, newItem)) {
+                return {false, {}};
+            }
+            return {true, changedRoles};
+        },
+        ops);
+}
+
+// Owning-thread only (QObject affinity).
+// Thin typed QAbstractListModel base that stores rows in std::vector<T> and
+// applies incremental diffs by stable key without resetting the model.
+template <class T>
+class TypedListModel : public QAbstractListModel {
+public:
+    explicit TypedListModel(QObject* parent = nullptr)
+        : QAbstractListModel(parent) {}
+
+    [[nodiscard]] int rowCount(const QModelIndex& parent = QModelIndex()) const override {
+        return parent.isValid() ? 0 : static_cast<int>(m_items.size());
+    }
+
+    [[nodiscard]] const std::vector<T>& items() const noexcept { return m_items; }
+    [[nodiscard]] int count() const noexcept { return static_cast<int>(m_items.size()); }
+    [[nodiscard]] bool empty() const noexcept { return m_items.empty(); }
+    [[nodiscard]] const T& at(int row) const { return m_items.at(static_cast<std::size_t>(row)); }
+
+    template <class KeyFn, class EqualFn = std::equal_to<>>
+    ListDiffResult applyDiff(
+        std::vector<T> next,
+        KeyFn&& keyOf,
+        EqualFn&& equal = EqualFn{},
+        const QList<int>& changedRoles = {}) {
+        return applyListDiff(
+            m_items,
+            std::move(next),
+            std::forward<KeyFn>(keyOf),
+            std::forward<EqualFn>(equal),
+            makeCallbacks(),
+            changedRoles);
+    }
+
+    // `diffRoles(oldItem, newItem)` returns `std::pair<bool, QList<int>>`
+    // (`{changed, roles}`).
+    template <class KeyFn, class DiffRolesFn>
+    ListDiffResult applyDiffWithRoles(
+        std::vector<T> next,
+        KeyFn&& keyOf,
+        DiffRolesFn&& diffRoles) {
+        return applyListDiffWithRoles(
+            m_items,
+            std::move(next),
+            std::forward<KeyFn>(keyOf),
+            std::forward<DiffRolesFn>(diffRoles),
+            makeCallbacks());
+    }
+
+protected:
+    [[nodiscard]] std::vector<T>& mutableItems() noexcept { return m_items; }
+
+private:
+    [[nodiscard]] ListModelCallbacks makeCallbacks() {
+        return ListModelCallbacks{
+            .beginInsertRows = [this](int first, int last) { beginInsertRows(QModelIndex(), first, last); },
+            .endInsertRows = [this]() { endInsertRows(); },
+            .beginRemoveRows = [this](int first, int last) { beginRemoveRows(QModelIndex(), first, last); },
+            .endRemoveRows = [this]() { endRemoveRows(); },
+            .beginMoveRows = [this](int sourceFirst, int sourceLast, int destinationChild) {
+                return beginMoveRows(QModelIndex(), sourceFirst, sourceLast, QModelIndex(), destinationChild);
+            },
+            .endMoveRows = [this]() { endMoveRows(); },
+            .emitDataChanged = [this](int row, const QList<int>& roles) {
+                const QModelIndex idx = index(row, 0);
+                emit dataChanged(idx, idx, roles);
+            },
+            .beginResetModel = [this]() { beginResetModel(); },
+            .endResetModel = [this]() { endResetModel(); },
+        };
+    }
+
+    std::vector<T> m_items;
+};
+
+} // namespace nodetool::qt

@@ -1,0 +1,720 @@
+#include "nodetool/core/lane.h"
+#include "nodetool/qt/list_model_diff.h"
+#include "nodetool/qt/receiver.h"
+
+#include <QAbstractItemModelTester>
+#include <QCoreApplication>
+#include <QEventLoop>
+#include <QObject>
+#include <QSignalSpy>
+#include <QString>
+#include <QTest>
+#include <QThread>
+#include <QTimer>
+
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace {
+
+struct TestItem {
+    QString id;
+    QString name;
+    int value = 0;
+
+    bool operator==(const TestItem& other) const = default;
+};
+
+// Main-thread only (QObject affinity). Test concrete model over TypedListModel<TestItem>.
+class TestListModel final : public nodetool::qt::TypedListModel<TestItem> {
+    Q_OBJECT
+public:
+    enum Role {
+        IdRole = Qt::UserRole + 1,
+        NameRole,
+        ValueRole,
+    };
+
+    explicit TestListModel(QObject* parent = nullptr)
+        : nodetool::qt::TypedListModel<TestItem>(parent) {}
+
+    [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override {
+        if (!checkIndex(index, CheckIndexOption::IndexIsValid | CheckIndexOption::ParentIsInvalid)) {
+            return {};
+        }
+        const auto& item = at(index.row());
+        switch (role) {
+        case IdRole:
+            return item.id;
+        case NameRole:
+            return item.name;
+        case ValueRole:
+            return item.value;
+        default:
+            return {};
+        }
+    }
+
+    [[nodiscard]] QHash<int, QByteArray> roleNames() const override {
+        return {
+            {IdRole, "itemId"},
+            {NameRole, "name"},
+            {ValueRole, "value"},
+        };
+    }
+
+    nodetool::qt::ListDiffResult sync(std::vector<TestItem> next) {
+        return applyDiff(std::move(next), [](const TestItem& item) { return item.id; });
+    }
+
+    nodetool::qt::ListDiffResult syncWithRoles(std::vector<TestItem> next) {
+        return applyDiffWithRoles(
+            std::move(next),
+            [](const TestItem& item) { return item.id; },
+            [](const TestItem& oldItem, const TestItem& newItem) -> std::pair<bool, QList<int>> {
+                QList<int> roles;
+                if (oldItem.name != newItem.name) {
+                    roles.append(NameRole);
+                }
+                if (oldItem.value != newItem.value) {
+                    roles.append(ValueRole);
+                }
+                return {!roles.isEmpty(), roles};
+            });
+    }
+};
+
+// Owning-thread only (QObject affinity). Tracks destruction with an atomic flag
+// so callbacks can verify they never run after the target is destroyed.
+class TrackedTarget final : public QObject {
+    Q_OBJECT
+public:
+    explicit TrackedTarget(std::shared_ptr<std::atomic<bool>> destroyedFlag, QObject* parent = nullptr)
+        : QObject(parent), m_destroyed(std::move(destroyedFlag)) {}
+    ~TrackedTarget() override {
+        m_destroyed->store(true, std::memory_order_release);
+    }
+
+private:
+    // Shared with the test harness to detect post-destruction callback delivery.
+    std::shared_ptr<std::atomic<bool>> m_destroyed;
+};
+
+} // namespace
+
+class QtBridgeTest final : public QObject {
+    Q_OBJECT
+
+private slots:
+    void opThenDeliversOnTargetThread();
+    void opThenDeliversOnDedicatedQThread();
+    void nullTargetSilentlyDrops();
+    void targetDestroyedBeforeOpSettles();
+    void targetDestroyedWhileQueuedInEventLoop();
+    void receiverDestroyedWhileQueuedInEventLoop();
+    void taskDestroyedSilencesDelivery();
+    void callbackDestroyingTargetStopsRemainingQueuedCallbacks();
+    void concurrentCompletionsRaceWithTargetDestruction();
+    void concurrentCompletionsRaceWithReceiverDestruction();
+
+    void listModelDiffEmptyAndNoOp();
+    void listModelDiffInsertsAndRemoves();
+    void listModelDiffUpdatesAndRoles();
+    void listModelDiffMovesAndReorders();
+    void listModelDiffCombinedOperations();
+    void listModelDiffDuplicateKeysFallback();
+    void listModelDiffRealisticRowCount();
+};
+
+void QtBridgeTest::opThenDeliversOnTargetThread() {
+    QObject target;
+    auto receiver = nodetool::qt::Receiver::create(&target);
+    QVERIFY(receiver->isAlive());
+
+    nodetool::Lane lane(2);
+
+    QThread* callbackThread = nullptr;
+    int receivedValue = 0;
+    bool voidDelivered = false;
+    nodetool::Errc errorCode = nodetool::Errc::Internal;
+    int remaining = 3;
+    QEventLoop loop;
+
+    auto finishOne = [&]() {
+        if (--remaining == 0) {
+            loop.quit();
+        }
+    };
+
+    auto intTask = lane.submit<int>(nodetool::Priority::Default, [](std::stop_token) -> nodetool::Result<int> {
+        return 42;
+    }).then(receiver, [&](nodetool::Result<int> result) {
+        callbackThread = QThread::currentThread();
+        if (result) {
+            receivedValue = result.value();
+        }
+        finishOne();
+    });
+
+    auto voidTask = lane.submit<void>(nodetool::Priority::Default, [](std::stop_token) -> nodetool::Result<void> {
+        return {};
+    }).then(receiver, [&](nodetool::Result<void> result) {
+        voidDelivered = result.has_value();
+        finishOne();
+    });
+
+    auto errTask = lane.submit<int>(nodetool::Priority::Default, [](std::stop_token) -> nodetool::Result<int> {
+        return nodetool::Error{nodetool::Errc::Offline, "offline", {}};
+    }).then(receiver, [&](nodetool::Result<int> result) {
+        if (!result) {
+            errorCode = result.error().code;
+        }
+        finishOne();
+    });
+
+    QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+    loop.exec();
+
+    QCOMPARE(remaining, 0);
+    QCOMPARE(callbackThread, target.thread());
+    QCOMPARE(receivedValue, 42);
+    QVERIFY(voidDelivered);
+    QCOMPARE(errorCode, nodetool::Errc::Offline);
+    QVERIFY(!intTask.pending());
+    QVERIFY(!voidTask.pending());
+    QVERIFY(!errTask.pending());
+}
+
+void QtBridgeTest::opThenDeliversOnDedicatedQThread() {
+    QThread workerQtThread;
+    workerQtThread.start();
+
+    // A QObject moved to workerQtThread so invokeMethod runs on workerQtThread.
+    auto target = std::make_unique<QObject>();
+    target->moveToThread(&workerQtThread);
+
+    nodetool::Lane lane(2);
+    std::atomic<QThread*> callbackThread{nullptr};
+    std::atomic<int> receivedValue{0};
+    QEventLoop mainLoop;
+
+    std::shared_ptr<nodetool::qt::Receiver> receiver;
+    std::unique_ptr<nodetool::Task> task;
+
+    QMetaObject::invokeMethod(
+        target.get(),
+        [&]() {
+            receiver = nodetool::qt::Receiver::create(target.get());
+            task = std::make_unique<nodetool::Task>(
+                lane.submit<int>(nodetool::Priority::Interactive, [](std::stop_token) -> nodetool::Result<int> {
+                    return 99;
+                }).then(receiver, [&](nodetool::Result<int> result) {
+                    callbackThread.store(QThread::currentThread(), std::memory_order_release);
+                    if (result) {
+                        receivedValue.store(result.value(), std::memory_order_release);
+                    }
+                    // Destroy Task, Receiver, and QObject on workerQtThread before thread exit.
+                    task.reset();
+                    receiver.reset();
+                    target.reset();
+                    QMetaObject::invokeMethod(&mainLoop, &QEventLoop::quit, Qt::QueuedConnection);
+                }));
+        },
+        Qt::QueuedConnection);
+
+    QTimer::singleShot(5000, &mainLoop, &QEventLoop::quit);
+    mainLoop.exec();
+
+    workerQtThread.quit();
+    QVERIFY(workerQtThread.wait(5000));
+
+    QCOMPARE(callbackThread.load(std::memory_order_acquire), &workerQtThread);
+    QCOMPARE(receivedValue.load(std::memory_order_acquire), 99);
+}
+
+void QtBridgeTest::nullTargetSilentlyDrops() {
+    auto receiver = nodetool::qt::Receiver::create(nullptr);
+    QVERIFY(!receiver->isAlive());
+
+    nodetool::Completion<int> completion;
+    int calls = 0;
+    auto task = completion.operation().then(receiver, [&](nodetool::Result<int>) { ++calls; });
+    completion.complete(7);
+    QCoreApplication::processEvents();
+    QCOMPARE(calls, 0);
+}
+
+void QtBridgeTest::targetDestroyedBeforeOpSettles() {
+    auto target = std::make_unique<QObject>();
+    auto receiver = nodetool::qt::Receiver::create(target.get());
+    QVERIFY(receiver->isAlive());
+
+    nodetool::Completion<int> completion;
+    int calls = 0;
+    auto task = completion.operation().then(receiver, [&](nodetool::Result<int>) { ++calls; });
+
+    target.reset();
+    QVERIFY(!receiver->isAlive());
+
+    completion.complete(123);
+    QCoreApplication::processEvents();
+    QCOMPARE(calls, 0);
+}
+
+void QtBridgeTest::targetDestroyedWhileQueuedInEventLoop() {
+    auto destroyedFlag = std::make_shared<std::atomic<bool>>(false);
+    auto target = std::make_unique<TrackedTarget>(destroyedFlag);
+    auto receiver = nodetool::qt::Receiver::create(target.get());
+
+    nodetool::Completion<int> completion;
+    int calls = 0;
+    auto task = completion.operation().then(receiver, [&](nodetool::Result<int>) { ++calls; });
+
+    // Settle the op first so QMetaObject::invokeMethod queues an event on target's loop.
+    completion.complete(456);
+
+    // Destroy target BEFORE the event loop dispatches the queued event.
+    target.reset();
+    QVERIFY(destroyedFlag->load(std::memory_order_acquire));
+    QVERIFY(!receiver->isAlive());
+
+    QCoreApplication::processEvents();
+    QCOMPARE(calls, 0);
+}
+
+void QtBridgeTest::receiverDestroyedWhileQueuedInEventLoop() {
+    QObject target;
+    auto receiver = nodetool::qt::Receiver::create(&target);
+
+    nodetool::Completion<int> completion;
+    int calls = 0;
+    auto task = completion.operation().then(receiver, [&](nodetool::Result<int>) { ++calls; });
+
+    // Queue the delivery while receiver is alive.
+    completion.complete(789);
+
+    // Drop receiver before the event loop runs, while target stays alive.
+    receiver.reset();
+
+    QCoreApplication::processEvents();
+    QCOMPARE(calls, 0);
+    QVERIFY(!task.pending());
+}
+
+void QtBridgeTest::taskDestroyedSilencesDelivery() {
+    QObject target;
+    auto receiver = nodetool::qt::Receiver::create(&target);
+
+    nodetool::Completion<int> completion;
+    int calls = 0;
+    {
+        auto task = completion.operation().then(receiver, [&](nodetool::Result<int>) { ++calls; });
+        completion.complete(101);
+    }
+
+    QCoreApplication::processEvents();
+    QCOMPARE(calls, 0);
+    QVERIFY(completion.stopToken().stop_requested());
+}
+
+void QtBridgeTest::callbackDestroyingTargetStopsRemainingQueuedCallbacks() {
+    auto destroyedFlag = std::make_shared<std::atomic<bool>>(false);
+    auto target = std::make_unique<TrackedTarget>(destroyedFlag);
+    auto receiver = nodetool::qt::Receiver::create(target.get());
+
+    nodetool::Completion<int> first;
+    nodetool::Completion<int> second;
+    int firstCalls = 0;
+    int secondCalls = 0;
+
+    auto t1 = first.operation().then(receiver, [&](nodetool::Result<int>) {
+        ++firstCalls;
+        // Destroys target (and child ReceiverRelay) synchronously while drain() is running.
+        target.reset();
+    });
+    auto t2 = second.operation().then(receiver, [&](nodetool::Result<int>) {
+        ++secondCalls;
+    });
+
+    first.complete(1);
+    second.complete(2);
+    QCoreApplication::processEvents();
+
+    QCOMPARE(firstCalls, 1);
+    QCOMPARE(secondCalls, 0);
+    QVERIFY(destroyedFlag->load(std::memory_order_acquire));
+    QVERIFY(!receiver->isAlive());
+}
+
+void QtBridgeTest::concurrentCompletionsRaceWithTargetDestruction() {
+    nodetool::Lane lane(4);
+    std::atomic<int> callbackAfterDestroy{0};
+
+    constexpr int kIterations = 120;
+    constexpr int kOpsPerIteration = 16;
+
+    for (int iter = 0; iter < kIterations; ++iter) {
+        auto destroyedFlag = std::make_shared<std::atomic<bool>>(false);
+        auto target = std::make_unique<TrackedTarget>(destroyedFlag);
+        auto receiver = nodetool::qt::Receiver::create(target.get());
+
+        std::vector<nodetool::Task> tasks;
+        tasks.reserve(kOpsPerIteration);
+        for (int i = 0; i < kOpsPerIteration; ++i) {
+            tasks.push_back(
+                lane.submit<int>(
+                    nodetool::Priority::Default,
+                    [i](std::stop_token) -> nodetool::Result<int> {
+                        if (i % 3 == 0) {
+                            std::this_thread::yield();
+                        }
+                        return i;
+                    })
+                    .then(receiver, [destroyedFlag, &callbackAfterDestroy](nodetool::Result<int>) {
+                        if (destroyedFlag->load(std::memory_order_acquire)) {
+                            callbackAfterDestroy.fetch_add(1, std::memory_order_relaxed);
+                        }
+                    }));
+        }
+
+        if (iter % 2 == 0) {
+            QCoreApplication::processEvents();
+        }
+        // Destroy target while worker threads are actively completing ops.
+        target.reset();
+        QCoreApplication::processEvents();
+        tasks.clear();
+        receiver.reset();
+    }
+
+    QCOMPARE(callbackAfterDestroy.load(std::memory_order_relaxed), 0);
+}
+
+void QtBridgeTest::concurrentCompletionsRaceWithReceiverDestruction() {
+    nodetool::Lane lane(4);
+    QObject target;
+
+    constexpr int kIterations = 120;
+    constexpr int kOpsPerIteration = 16;
+    std::atomic<int> delivered{0};
+
+    for (int iter = 0; iter < kIterations; ++iter) {
+        auto receiver = nodetool::qt::Receiver::create(&target);
+        std::vector<nodetool::Task> tasks;
+        tasks.reserve(kOpsPerIteration);
+        for (int i = 0; i < kOpsPerIteration; ++i) {
+            tasks.push_back(
+                lane.submit<int>(
+                    nodetool::Priority::Default,
+                    [i](std::stop_token) -> nodetool::Result<int> {
+                        if (i % 2 == 0) {
+                            std::this_thread::yield();
+                        }
+                        return i;
+                    })
+                    .then(receiver, [&delivered](nodetool::Result<int>) {
+                        delivered.fetch_add(1, std::memory_order_relaxed);
+                    }));
+        }
+
+        // Drop our Receiver handle while worker threads may hold temporary shared_ptrs
+        // inside OpState::postReady(), exercising ~Receiver() from worker threads too.
+        receiver.reset();
+        QCoreApplication::processEvents();
+        tasks.clear();
+    }
+
+    QVERIFY(delivered.load(std::memory_order_relaxed) >= 0);
+}
+
+void QtBridgeTest::listModelDiffEmptyAndNoOp() {
+    TestListModel model;
+    QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+
+    QSignalSpy insertSpy(&model, &QAbstractItemModel::rowsInserted);
+    QSignalSpy removeSpy(&model, &QAbstractItemModel::rowsRemoved);
+    QSignalSpy moveSpy(&model, &QAbstractItemModel::rowsMoved);
+    QSignalSpy dataSpy(&model, &QAbstractItemModel::dataChanged);
+    QSignalSpy resetSpy(&model, &QAbstractItemModel::modelReset);
+
+    // Empty -> empty: no-op.
+    auto res = model.sync({});
+    QVERIFY(!res.changed());
+    QCOMPARE(insertSpy.count(), 0);
+    QCOMPARE(removeSpy.count(), 0);
+    QCOMPARE(resetSpy.count(), 0);
+
+    // Empty -> non-empty: single insert, zero resets.
+    std::vector<TestItem> initial = {
+        {"a", "Alpha", 1},
+        {"b", "Beta", 2},
+        {"c", "Gamma", 3},
+    };
+    res = model.sync(initial);
+    QVERIFY(res.changed());
+    QCOMPARE(res.inserted, 3);
+    QVERIFY(!res.reset);
+    QCOMPARE(insertSpy.count(), 1);
+    QCOMPARE(resetSpy.count(), 0);
+    QCOMPARE(model.count(), 3);
+
+    // Identical -> identical: no-op.
+    insertSpy.clear();
+    res = model.sync(initial);
+    QVERIFY(!res.changed());
+    QCOMPARE(insertSpy.count(), 0);
+    QCOMPARE(removeSpy.count(), 0);
+    QCOMPARE(moveSpy.count(), 0);
+    QCOMPARE(dataSpy.count(), 0);
+    QCOMPARE(resetSpy.count(), 0);
+
+    // Non-empty -> empty: single remove, zero resets.
+    res = model.sync({});
+    QVERIFY(res.changed());
+    QCOMPARE(res.removed, 3);
+    QVERIFY(!res.reset);
+    QCOMPARE(removeSpy.count(), 1);
+    QCOMPARE(resetSpy.count(), 0);
+    QCOMPARE(model.count(), 0);
+}
+
+void QtBridgeTest::listModelDiffInsertsAndRemoves() {
+    TestListModel model;
+    QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+
+    model.sync({{"b", "B", 2}, {"d", "D", 4}});
+
+    QSignalSpy insertSpy(&model, &QAbstractItemModel::rowsInserted);
+    QSignalSpy removeSpy(&model, &QAbstractItemModel::rowsRemoved);
+    QSignalSpy resetSpy(&model, &QAbstractItemModel::modelReset);
+
+    // Insert at front, middle, and back in one diff.
+    auto res = model.sync({
+        {"a", "A", 1},
+        {"b", "B", 2},
+        {"c", "C", 3},
+        {"d", "D", 4},
+        {"e", "E", 5},
+        {"f", "F", 6},
+    });
+    QCOMPARE(res.inserted, 4);
+    QCOMPARE(res.removed, 0);
+    QCOMPARE(res.moved, 0);
+    QCOMPARE(res.updated, 0);
+    QCOMPARE(insertSpy.count(), 3); // [a], [c], [e, f]
+    QCOMPARE(resetSpy.count(), 0);
+    QCOMPARE(model.count(), 6);
+    QCOMPARE(model.at(0).id, QString("a"));
+    QCOMPARE(model.at(2).id, QString("c"));
+    QCOMPARE(model.at(5).id, QString("f"));
+
+    // Remove contiguous and non-contiguous runs: remove [a], [c, d], [f].
+    insertSpy.clear();
+    res = model.sync({{"b", "B", 2}, {"e", "E", 5}});
+    QCOMPARE(res.removed, 4);
+    QCOMPARE(res.inserted, 0);
+    QCOMPARE(removeSpy.count(), 3); // [f], [c, d], [a]
+    QCOMPARE(resetSpy.count(), 0);
+    QCOMPARE(model.count(), 2);
+    QCOMPARE(model.at(0).id, QString("b"));
+    QCOMPARE(model.at(1).id, QString("e"));
+}
+
+void QtBridgeTest::listModelDiffUpdatesAndRoles() {
+    TestListModel model;
+    QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+
+    model.sync({
+        {"1", "One", 10},
+        {"2", "Two", 20},
+        {"3", "Three", 30},
+    });
+
+    QSignalSpy insertSpy(&model, &QAbstractItemModel::rowsInserted);
+    QSignalSpy removeSpy(&model, &QAbstractItemModel::rowsRemoved);
+    QSignalSpy moveSpy(&model, &QAbstractItemModel::rowsMoved);
+    QSignalSpy dataSpy(&model, &QAbstractItemModel::dataChanged);
+    QSignalSpy resetSpy(&model, &QAbstractItemModel::modelReset);
+
+    auto res = model.syncWithRoles({
+        {"1", "One", 10},
+        {"2", "Two-Updated", 20},
+        {"3", "Three", 31},
+    });
+    QCOMPARE(res.updated, 2);
+    QCOMPARE(res.inserted, 0);
+    QCOMPARE(res.removed, 0);
+    QCOMPARE(res.moved, 0);
+    QCOMPARE(insertSpy.count(), 0);
+    QCOMPARE(removeSpy.count(), 0);
+    QCOMPARE(moveSpy.count(), 0);
+    QCOMPARE(resetSpy.count(), 0);
+    QCOMPARE(dataSpy.count(), 2);
+
+    const auto firstRoles = dataSpy.at(0).at(2).value<QList<int>>();
+    QCOMPARE(dataSpy.at(0).at(0).toModelIndex().row(), 1);
+    QCOMPARE(firstRoles, QList<int>{TestListModel::NameRole});
+
+    const auto secondRoles = dataSpy.at(1).at(2).value<QList<int>>();
+    QCOMPARE(dataSpy.at(1).at(0).toModelIndex().row(), 2);
+    QCOMPARE(secondRoles, QList<int>{TestListModel::ValueRole});
+
+    QCOMPARE(model.data(model.index(1), TestListModel::NameRole).toString(), QString("Two-Updated"));
+    QCOMPARE(model.data(model.index(2), TestListModel::ValueRole).toInt(), 31);
+}
+
+void QtBridgeTest::listModelDiffMovesAndReorders() {
+    TestListModel model;
+    QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+
+    model.sync({
+        {"a", "A", 1},
+        {"b", "B", 2},
+        {"c", "C", 3},
+        {"d", "D", 4},
+    });
+
+    QSignalSpy moveSpy(&model, &QAbstractItemModel::rowsMoved);
+    QSignalSpy resetSpy(&model, &QAbstractItemModel::modelReset);
+
+    // Block move: [a, b, c, d] -> [c, d, a, b] should emit a single block move.
+    auto res = model.sync({
+        {"c", "C", 3},
+        {"d", "D", 4},
+        {"a", "A", 1},
+        {"b", "B", 2},
+    });
+    QCOMPARE(res.moved, 2);
+    QCOMPARE(res.inserted, 0);
+    QCOMPARE(res.removed, 0);
+    QCOMPARE(res.updated, 0);
+    QCOMPARE(moveSpy.count(), 1);
+    QCOMPARE(resetSpy.count(), 0);
+    QCOMPARE(model.at(0).id, QString("c"));
+    QCOMPARE(model.at(1).id, QString("d"));
+    QCOMPARE(model.at(2).id, QString("a"));
+    QCOMPARE(model.at(3).id, QString("b"));
+
+    // Full reversal: [c, d, a, b] -> [b, a, d, c].
+    moveSpy.clear();
+    res = model.sync({
+        {"b", "B", 2},
+        {"a", "A", 1},
+        {"d", "D", 4},
+        {"c", "C", 3},
+    });
+    QVERIFY(res.moved > 0);
+    QVERIFY(moveSpy.count() > 0);
+    QCOMPARE(resetSpy.count(), 0);
+    QCOMPARE(model.at(0).id, QString("b"));
+    QCOMPARE(model.at(1).id, QString("a"));
+    QCOMPARE(model.at(2).id, QString("d"));
+    QCOMPARE(model.at(3).id, QString("c"));
+}
+
+void QtBridgeTest::listModelDiffCombinedOperations() {
+    TestListModel model;
+    QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+
+    model.sync({
+        {"1", "One", 1},
+        {"2", "Two", 2},
+        {"3", "Three", 3},
+        {"4", "Four", 4},
+        {"5", "Five", 5},
+    });
+
+    QSignalSpy insertSpy(&model, &QAbstractItemModel::rowsInserted);
+    QSignalSpy removeSpy(&model, &QAbstractItemModel::rowsRemoved);
+    QSignalSpy moveSpy(&model, &QAbstractItemModel::rowsMoved);
+    QSignalSpy dataSpy(&model, &QAbstractItemModel::dataChanged);
+    QSignalSpy resetSpy(&model, &QAbstractItemModel::modelReset);
+
+    // Remove 2 and 5, insert 0 and 6, move 4 before 1, update 3.
+    const std::vector<TestItem> target = {
+        {"0", "Zero", 0},
+        {"4", "Four", 4},
+        {"1", "One", 1},
+        {"3", "Three-Edited", 33},
+        {"6", "Six", 6},
+    };
+    auto res = model.sync(target);
+
+    QCOMPARE(res.removed, 2);
+    QCOMPARE(res.inserted, 2);
+    QCOMPARE(res.moved, 1);
+    QCOMPARE(res.updated, 1);
+    QVERIFY(!res.reset);
+    QVERIFY(insertSpy.count() > 0);
+    QVERIFY(removeSpy.count() > 0);
+    QVERIFY(moveSpy.count() > 0);
+    QCOMPARE(dataSpy.count(), 1);
+    QCOMPARE(resetSpy.count(), 0);
+    QCOMPARE(model.items(), target);
+}
+
+void QtBridgeTest::listModelDiffDuplicateKeysFallback() {
+    TestListModel model;
+    QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+
+    model.sync({{"a", "A", 1}, {"b", "B", 2}});
+
+    QSignalSpy resetSpy(&model, &QAbstractItemModel::modelReset);
+    const std::vector<TestItem> dupes = {{"a", "A1", 1}, {"a", "A2", 2}};
+    auto res = model.sync(dupes);
+    QVERIFY(res.reset);
+    QCOMPARE(resetSpy.count(), 1);
+    QCOMPARE(model.items(), dupes);
+}
+
+void QtBridgeTest::listModelDiffRealisticRowCount() {
+    TestListModel model;
+    QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+
+    constexpr int kRows = 500;
+    std::vector<TestItem> initial;
+    initial.reserve(kRows);
+    for (int i = 0; i < kRows; ++i) {
+        initial.push_back({QString("row-%1").arg(i), QString("Name %1").arg(i), i});
+    }
+    model.sync(initial);
+
+    QSignalSpy resetSpy(&model, &QAbstractItemModel::modelReset);
+    QSignalSpy dataSpy(&model, &QAbstractItemModel::dataChanged);
+
+    // Remove every 10th row, update every 7th surviving row, move last 20 to front, append 15 new.
+    std::vector<TestItem> next;
+    next.reserve(kRows);
+    for (int i = kRows - 20; i < kRows; ++i) {
+        if (i % 10 != 0) {
+            next.push_back({QString("row-%1").arg(i), QString("Name %1").arg(i), i});
+        }
+    }
+    for (int i = 0; i < kRows - 20; ++i) {
+        if (i % 10 == 0) {
+            continue;
+        }
+        int val = (i % 7 == 0) ? (i + 1000) : i;
+        next.push_back({QString("row-%1").arg(i), QString("Name %1").arg(i), val});
+    }
+    for (int i = 0; i < 15; ++i) {
+        next.push_back({QString("new-%1").arg(i), QString("New %1").arg(i), i});
+    }
+
+    auto res = model.syncWithRoles(next);
+    QVERIFY(!res.reset);
+    QCOMPARE(resetSpy.count(), 0);
+    QCOMPARE(res.removed, 50);
+    QCOMPARE(res.inserted, 15);
+    QVERIFY(res.moved > 0);
+    QVERIFY(res.updated > 0);
+    QCOMPARE(dataSpy.count(), res.updated);
+    QCOMPARE(model.items(), next);
+}
+
+QTEST_GUILESS_MAIN(QtBridgeTest)
+#include "tst_qt_bridge.moc"
