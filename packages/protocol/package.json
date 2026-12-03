@@ -3,6 +3,7 @@
   "version": "0.8.20",
   "description": "Shared message types and protocol definitions for the NodeTool workflow runtime",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "node": ">=22.0.0"
   },

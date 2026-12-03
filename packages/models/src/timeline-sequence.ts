@@ -707,6 +707,8 @@ export class TimelineSequence extends DBModel {
    * fields and/or the document in one write. Applies only when the row's
    * `updated_at` still equals `expectedUpdatedAt`; returns null on conflict so
    * the caller can report "modified since last load" instead of clobbering.
+   * `parsedDocument` is the value `fields.document` serializes. A caller that
+   * holds it saves a parse of the text.
    */
   static async updateFieldsIfUnchanged(
     id: string,
@@ -723,11 +725,12 @@ export class TimelineSequence extends DBModel {
       schema_version: number;
     }>,
     meta?: ModelChangeMeta,
-    keep?: KeepRevision
+    keep?: KeepRevision,
+    parsedDocument?: TimelineDocument
   ): Promise<TimelineSequence | null> {
     const write: typeof fields = { ...fields };
     if (fields.document !== undefined) {
-      const doc = JSON.parse(fields.document) as TimelineDocument;
+      const doc = parsedDocument ?? (JSON.parse(fields.document) as TimelineDocument);
       validateTimelineDocument(doc);
       // A document write without a duration is a stale duration. A caller that
       // states one (a version restore, which carries the duration recorded with

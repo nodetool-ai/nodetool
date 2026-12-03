@@ -225,7 +225,17 @@ void invokesSyncAndAsyncServices(TestContext& ctx) {
   CHECK(ctx, runner.contextLoads() == 1);
 }
 
-// The garbage of a call is collected before the next call runs.
+bool waitUntil(const std::function<bool()>& done, int timeoutMs) {
+  const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+  while (!done()) {
+    if (std::chrono::steady_clock::now() > end) return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  return true;
+}
+
+// The garbage of a call is collected once the runner is idle, so it does
+// not pile up across calls.
 void collectsGarbageAfterEachCall(TestContext& ctx) {
   TempDir dir(ctx);
   const fs::path bundle = dir.writeFile("guest.mjs", kServiceGuestScript);
@@ -234,10 +244,47 @@ void collectsGarbageAfterEachCall(TestContext& ctx) {
   gr::GraphRunner runner(bundle.string(), std::move(options));
   CHECK(ctx, runner.waitUntilLoaded(10000));
   constexpr int kCalls = 8;
-  for (int i = 0; i < kCalls; ++i) CHECK(ctx, runner.call("garbage.make", "{}").ok());
+  for (int i = 0; i < kCalls; ++i) {
+    CHECK(ctx, runner.call("garbage.make", "{}").ok());
+    CHECK(ctx, waitUntil([&runner, i] { return runner.idleCollections() == i + 1; }, 5000));
+  }
   const auto live = runner.call("garbage.live", "{}");
   CHECK(ctx, live.ok());
   CHECK(ctx, Json::parse(live.json)["live"] == 0);
+}
+
+// A queued call never waits for a collection, and a call that leaves the
+// heap near its collected size starts none.
+void collectsOnlyWhenIdleAndGrown(TestContext& ctx) {
+  TempDir dir(ctx);
+  const fs::path bundle = dir.writeFile("guest.mjs", kServiceGuestScript);
+  gr::HostOptions options;
+  options.spareContext = false;
+  gr::GraphRunner runner(bundle.string(), std::move(options));
+  CHECK(ctx, runner.waitUntilLoaded(10000));
+  CHECK(ctx, runner.call("garbage.make", "{}").ok());
+  CHECK(ctx, waitUntil([&runner] { return runner.idleCollections() == 1; }, 5000));
+
+  // The first call holds the worker while the others queue behind it.
+  auto seenByLast = std::make_shared<std::atomic<int>>(-1);
+  runner.callAsync("echo.async", R"({"delayMs":200})", [](gr::ServiceCallResult) {});
+  constexpr int kQueued = 4;
+  for (int i = 0; i < kQueued; ++i) {
+    const bool last = i == kQueued - 1;
+    runner.callAsync("garbage.make", "{}", [&runner, seenByLast, last](gr::ServiceCallResult) {
+      if (last) seenByLast->store(runner.idleCollections());
+    });
+  }
+  CHECK(ctx, waitUntil([&seenByLast] { return seenByLast->load() != -1; }, 5000));
+  CHECK(ctx, seenByLast->load() == 1);
+  CHECK(ctx, waitUntil([&runner] { return runner.idleCollections() == 2; }, 5000));
+  const auto live = runner.call("garbage.live", "{}");
+  CHECK(ctx, live.ok());
+  CHECK(ctx, Json::parse(live.json)["live"] == 0);
+
+  CHECK(ctx, runner.call("echo.sync", "{}").ok());
+  std::this_thread::sleep_for(std::chrono::milliseconds(600));
+  CHECK(ctx, runner.idleCollections() == 2);
 }
 
 void runsAsyncHostOperationsOnIoLane(TestContext& ctx) {
@@ -544,6 +591,7 @@ int main() {
     const std::vector<std::pair<const char*, std::function<void(TestContext&)>>> tests = {
         {"invokesSyncAndAsyncServices", invokesSyncAndAsyncServices},
         {"collectsGarbageAfterEachCall", collectsGarbageAfterEachCall},
+        {"collectsOnlyWhenIdleAndGrown", collectsOnlyWhenIdleAndGrown},
         {"runsAsyncHostOperationsOnIoLane", runsAsyncHostOperationsOnIoLane},
         {"reportsStructuredErrorsAndKeepsContext", reportsStructuredErrorsAndKeepsContext},
         {"reportsMissingDispatcherAndMissingBundle", reportsMissingDispatcherAndMissingBundle},

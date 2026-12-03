@@ -8,12 +8,12 @@ import {
   getRawDb,
   initDb,
   inTransaction,
+  timelineDocumentDurationMs,
   withTransaction
 } from "@nodetool-ai/models";
 import * as documentServices from "@nodetool-ai/document-services";
 import { documentFileSync, withoutDocumentFileWrites } from "@nodetool-ai/project-services/document-file-sync";
 import { timelineFileAdapter } from "@nodetool-ai/project-services/timeline-file";
-import { timelineDocument } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import { setProjectFolderResolver } from "@nodetool-ai/runtime";
 import { checkSaveAttach, publishSave } from "spike:document-refs";
 import * as checks from "@nodetool-ai/protocol/schema-checks/timeline.js";
@@ -21,16 +21,11 @@ import { hasDocumentRole } from "spike:document-access";
 import { acceptedSchemaVersion, revisionToKeep, writerOf } from "spike:document-save-rules";
 import { collectStrippedPaths } from "spike:stripped-paths";
 import { makeWorkspace } from "spike:workspace";
-import { FAIL, compileSchema } from "./compile-schema.mjs";
 
-// The compiled document parse of alternative A (README.md).
-let compiled = null;
-const compiledDocument = () => (compiled ??= compileSchema(timelineDocument));
-export function compileDocument() {
-  const t = now();
-  const { stats } = compiledDocument();
-  return JSON.stringify({ ms: now() - t, ...stats });
-}
+// Alternative A of README.md: (request, updateInput) => { input, dropped }.
+// Only alternatives.mjs sets it, in lean.bin, so service.bin has no Zod schema.
+let alternativeCheck = null;
+export const useAlternativeCheck = (check) => (alternativeCheck = check);
 
 const MAX_AUTOSAVE_VERSIONS = 50;
 const AUTOSAVE_VERSION_INTERVAL_MS = 5 * 60_000;
@@ -40,7 +35,6 @@ const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v)
 // The router input: compiled checks (docs/schema-checks.md), as timeline.update.
 const updateInput = checks.timelineUpdateInput;
 
-const EMPTY = { tracks: [], clips: [], markers: [] };
 let userId;
 const fileSync = documentFileSync(timelineFileAdapter);
 
@@ -102,15 +96,8 @@ async function saveSteps(text) {
   mark("read row, authorize");
   let input, dropped = true;
   if (request.alternative) {
-    // The document through the compiled parse, the rest through Zod. A
-    // document the compiled parse refuses goes to Zod, which makes the error.
-    const { document: sent, ...rest } = request;
-    const parsed = compiledDocument().parse(sent);
-    if (parsed === FAIL) input = updateInput.parse(request);
-    else {
-      dropped = compiledDocument().state.unknown;
-      input = { ...updateInput.parse({ ...rest, document: EMPTY }), document: parsed, rawDocument: sent };
-    }
+    if (!alternativeCheck) throw new Error("alternatives are in lean.bin only");
+    ({ input, dropped } = alternativeCheck(request, updateInput));
   } else input = updateInput.parse(request);
   mark("check");
   // As the timeline kind's prepare: one parse of the stored document, which
@@ -137,6 +124,7 @@ async function saveSteps(text) {
     source: current.source
   };
   const document = JSON.stringify(merged);
+  const durationMs = timelineDocumentDurationMs(merged);
   mark("JSON.stringify");
   const schemaVersion = acceptedSchemaVersion("timeline", seq.schema_version, input.schemaVersion, false);
   const found = new Set();
@@ -160,9 +148,10 @@ async function saveSteps(text) {
       const row = await TimelineSequence.updateFieldsIfUnchanged(
         seq.id,
         input.baseUpdatedAt ?? seq.updated_at,
-        { document, schema_version: schemaVersion, last_writer_instance: writer },
+        { document, duration_ms: durationMs, schema_version: schemaVersion, last_writer_instance: writer },
         undefined,
-        revisionToKeep("timeline", seq, { writer, base: input.baseUpdatedAt })
+        revisionToKeep("timeline", seq, { writer, base: input.baseUpdatedAt }),
+        merged
       );
       if (!row) throw new Error("Conflict");
       mark("compare and set");
@@ -259,35 +248,5 @@ export function holdDocument(text) {
   held = text;
   return "";
 }
-export function step(text) {
-  const { name } = JSON.parse(text);
-  const value = name === "JSON.parse" ? held : JSON.parse(held);
-  let t;
-  switch (name) {
-    case "JSON.parse":
-      t = now();
-      JSON.parse(value);
-      return String(now() - t);
-    case "JSON.stringify":
-      t = now();
-      JSON.stringify(value);
-      return String(now() - t);
-    case "zod":
-      t = now();
-      timelineDocument.parse(value);
-      return String(now() - t);
-    case "compiled": {
-      const run = compiledDocument();
-      t = now();
-      const result = run.parse(value);
-      const ms = now() - t;
-      if (result === FAIL) throw new Error("compiled parse failed");
-      return String(ms);
-    }
-    case "compiled equals zod":
-      return String(JSON.stringify(compiledDocument().parse(value)) === JSON.stringify(timelineDocument.parse(value)));
-    default:
-      throw new Error(name);
-  }
-}
+export const heldText = () => held;
 export const updatedAt = async (id) => (await TimelineSequence.findById(id)).updated_at;

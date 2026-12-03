@@ -210,6 +210,7 @@ public:
     guest->load(std::vector<uint8_t>(bundle.begin(), bundle.end()), bundlePath);
     loadMs = ms(load);
     startMs = ms(start);
+    collectedHeap = engine->heapBytes();
   }
 
   std::string call(const std::string& op, const std::string& text) {
@@ -228,11 +229,15 @@ public:
         });
     loop.run([&] { return settled.done; });
     loop.setPump(nullptr);
-    // As GraphRunner after a service call. SPIKE_NO_CALL_GC=1 leaves it out.
+    // As GraphRunner once idle after a service call: a collection when the
+    // heap grew past 1.25 times its collected size. The plan's next call
+    // arrives after it, so the call's time leaves it out (gcMs).
+    // SPIKE_NO_CALL_GC=1 leaves it out.
     lastGcMs = 0;
-    if (!std::getenv("SPIKE_NO_CALL_GC")) {
+    if (!std::getenv("SPIKE_NO_CALL_GC") && engine->heapBytes() > collectedHeap + collectedHeap / 4) {
       const auto gc = Clock::now();
       engine->collectGarbage();
+      collectedHeap = engine->heapBytes();
       lastGcMs = ms(gc);
     }
     if (!settled.done) throw std::runtime_error(op + " did not settle");
@@ -244,6 +249,7 @@ public:
   std::unique_ptr<gr::Guest> guest;
   Memory before{};
   double engineMs = 0, readMs = 0, loadMs = 0, startMs = 0, lastGcMs = 0;
+  size_t collectedHeap = 0;
   size_t bundleBytes = 0;
 };
 
@@ -309,7 +315,7 @@ static int run(int argc, char** argv) {
         const auto start = Clock::now();
         try {
           const std::string reply = host.call(op, sent);
-          result["ms"] = ms(start);
+          result["ms"] = ms(start) - host.lastGcMs;
           result["gcMs"] = host.lastGcMs;
           if (step.value("keepReply", false)) result["reply"] = nlohmann::json::parse(reply);
           else result["replyBytes"] = reply.size();

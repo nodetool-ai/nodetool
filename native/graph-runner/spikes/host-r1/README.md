@@ -81,6 +81,42 @@ does not change the time.
 Changes in this run: the bundle entry and fixture as above, `host_r1.cpp` prints
 `after` memory and reads `SPIKE_GC_THRESHOLD`, `bench.mjs` has the `save` mode.
 
+## Smaller write guest, idle collection, 2026-12-03
+
+Changes: `"sideEffects": false` in `@nodetool-ai/protocol`. The Zod timeline
+schema and alternative A moved from `service.mjs` to `alternatives.mjs`, which only
+`lean.bin` bundles (`alternatives-entry.mjs`). The save passes the merged document
+and its duration to `updateFieldsIfUnchanged`, so the write does not parse the
+text again. The runner collects garbage only when no call is queued for 100 ms and
+the heap is above 1.25 times its size after the last collection. `host_r1.cpp`
+applies the same bound after each call and leaves the collection out of the
+call's time, because in the runner no waiting call pays it.
+
+Method: `node bench.mjs <out> save` (5 processes of 25 saves), 25 `start` runs, and
+one memory plan of 4 saves with the heap before a forced collection, then one save
+with `setLive("1")`. Memory free 48 to 54 percent. Before: binaries built before
+commit 9172413303 (no collection after a call), except the heap between saves, which is
+from commit 9172413303 (a collection after each call).
+
+| What | Before | After |
+|---|---|---|
+| Bundle, bytecode | 4.06 MB, 3.63 MB | 3.90 MB, 3.50 MB |
+| T9 ack, median / p95 (125) | 522 / 550 ms | 491 / 502 ms |
+| Whole save (guest total) | 908 / 1025 ms | 879 / 901 ms |
+| compare and set (the write no longer parses the document) | 41 / 46 ms | 11 / 12 ms |
+| T13 load, compiled output check | 182 / 188 ms. 259 ms with a collection after each call | 181 / 185 ms |
+| Start, median / p95 (25) | 429 / 435 ms | 362 / 371 ms |
+| Base heap after open (QuickJS malloc, forced GC) | 151.8 MB | 116.2 MB |
+| Malloc in use after open | 182.7 MB | 138.7 MB |
+| Peak live heap in a save | 241 MB | 196 MB |
+| Heap between saves (QuickJS malloc, no forced GC) | 157 to 212 MB, 308 MB after 25 saves. 152 MB with a collection after each call | 116 to 136 MB, 116 MB after 25 saves |
+| Footprint after 25 saves | 985 to 1079 MB | 638 to 691 MB |
+
+The sideEffects flag alone cuts `service.js` from 4,055,525 to 3,899,050 bytes
+(767 to 741 modules). The protocol schemas that `models` and the checks use stay.
+A collection cannot be interrupted once it starts, so a call that arrives during
+the idle collection still waits for it.
+
 ## Memory of the save, 2026-12-03
 
 Method: `SPIKE_HEAP=1` and a plan step with `"heap": true` print every
@@ -177,6 +213,8 @@ A, B, C and E were measured together, in one run of `lean.bin`.
 - `build.sh`, `host_r1.cpp`: the host. `gr::Guest` directly, because
   `GraphRunner::call` is not on this branch. Native hash and UTF-8 with `--native`.
 - `bundle.mjs`, `contract-changes.mjs`, `guest/`, `entry.mjs`, `service.mjs`: the bundle.
+- `alternatives-entry.mjs`, `alternatives.mjs`: `lean.bin` (`SPIKE_LEAN=1`), the
+  service plus the Zod alternatives and the `step` operation.
 - `probe-entry.mjs`: the unchanged contract's problem list (`--unmodified`).
 - `bench.mjs`: `check` and `bench`. Output in `native/graph-runner/build/host-r1`.
 - `check-compiled.mjs`: compiled parse against Zod.

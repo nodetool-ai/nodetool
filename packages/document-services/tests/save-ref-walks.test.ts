@@ -100,3 +100,29 @@ it("parses the stored timeline document once per save", async () => {
   }
   expect((await TimelineSequence.findById(row.id))!.toDocument().tracks).toEqual(document.tracks);
 });
+
+it("parses the new timeline document text at most once per save", async () => {
+  // The write takes the merged document from prepare instead of parsing
+  // the text it stores.
+  const row = await createDocument({
+    kind: "timeline",
+    userId: ALICE,
+    body: { name: "T", projectId: "default", fps: 30, width: 64, height: 64, document: { tracks: [], clips: [], markers: [] } }
+  } as Parameters<typeof createDocument>[0]);
+  const clip = { id: "c1", trackId: "t1", startMs: 100, durationMs: 50 };
+  const parse = vi.spyOn(JSON, "parse");
+  let saved: TimelineSequence;
+  try {
+    await saveDocument({
+      kind: "timeline",
+      id: row.id,
+      userId: ALICE,
+      body: { document: { tracks: [{ id: "t1", name: "V1" }], clips: [clip], markers: [] } }
+    } as Parameters<typeof saveDocument>[0]);
+    saved = (await TimelineSequence.findById(row.id))!;
+    expect(parse.mock.calls.filter(([text]) => text === saved.document).length).toBeLessThanOrEqual(1);
+  } finally {
+    parse.mockRestore();
+  }
+  expect(saved.duration_ms).toBe(150);
+});

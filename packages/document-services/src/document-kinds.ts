@@ -17,6 +17,7 @@ import {
   WorkflowCollaborator,
   WorkflowVersion,
   Project,
+  timelineDocumentDurationMs,
   workflowFileLeftBy,
   type DocumentFileLocation,
   type TimelineDocument,
@@ -275,7 +276,9 @@ const timeline: DocumentKind<"timeline"> = {
     }
     const writer = writerOf(request.userId, request.editingInstance);
     const stored = row.toDocument();
-    fields.document = JSON.stringify(mergedTimelineDocument(stored, body.document));
+    const merged = mergedTimelineDocument(stored, body.document);
+    fields.document = JSON.stringify(merged);
+    fields.duration_ms ??= timelineDocumentDurationMs(merged);
     fields.schema_version = acceptedSchemaVersion(
       "timeline",
       row.schema_version,
@@ -292,7 +295,7 @@ const timeline: DocumentKind<"timeline"> = {
       stored,
       stripped: strippedDocumentPaths(request.rawDocument, body.document),
       write: (expected) =>
-        TimelineSequence.updateFieldsIfUnchanged(row.id, expected, fields, undefined, keep),
+        TimelineSequence.updateFieldsIfUnchanged(row.id, expected, fields, undefined, keep, merged),
       async snapshot(written) {
         if (!(await snapshotDue(TimelineSequenceVersion.newestAutosaveAt(row.id)))) {
           return null;

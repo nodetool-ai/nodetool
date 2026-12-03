@@ -309,6 +309,9 @@ public:
   // unknown state replaces it, which increments this.
   int contextLoads() const;
 
+  // How many garbage collections ran after service calls.
+  int idleCollections() const;
+
 private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
