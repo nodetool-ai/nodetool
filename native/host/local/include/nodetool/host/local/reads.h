@@ -18,6 +18,10 @@ struct ReadOptions {
     std::filesystem::path database;      // the NodeTool SQLite database, opened under query_only
     std::string userId;
     std::size_t heapBytes = std::size_t(256) << 20;
+    // The write instance (documents) on the Write lane: a writable
+    // connection and the project folders it may write. Its first call loads it.
+    bool write = false;
+    std::vector<std::filesystem::path> folders;
 };
 
 // Immutable snapshot.
@@ -27,7 +31,8 @@ struct ReadStats {
 };
 
 // The Read lane (H:6.1): one thread that owns the read instance of the
-// service modules and runs one call at a time, in priority order.
+// service modules and runs one call at a time, in priority order. With
+// ReadOptions::write the same class is the Write lane of the write instance.
 // Thread-safe: m_state->mutex guards the queue and the flags. The lane
 // thread alone touches the module runtime.
 class ReadLane {

@@ -1,6 +1,5 @@
-// Required change 6: the workspace contracts of @nodetool-ai/runtime, taken
-// from the real runtime-core modules. The graph guest's provider for this
-// specifier (guest/host/runtime.mjs) brings every media provider with it.
+// The workspace contracts of @nodetool-ai/runtime, from runtime-core. The
+// job guest's provider of this specifier brings the media providers with it.
 export {
   NestedFolders,
   RESERVED_WORKSPACE_DIR,

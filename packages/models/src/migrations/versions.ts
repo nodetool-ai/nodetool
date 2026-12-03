@@ -6,6 +6,12 @@
  * instead of separate Python module files.
  */
 
+import {
+  CHANGE_LOG_POSTGRES_DDL,
+  CHANGE_LOG_SQLITE_DDL,
+  CHANGE_LOG_TABLES,
+  changeLogTriggerStatements
+} from "./change-log.js";
 import { randomUUID } from "node:crypto";
 import {
   JOB_TRACE_MARKER_DDL,
@@ -1239,7 +1245,8 @@ export const POST_BASELINE_TABLE_DDL: readonly string[] = [...RESOURCE_CHANGE_OU
     ([name, type]) => `ALTER TABLE nodetool_search_items ADD COLUMN ${name} ${type}`
   ),
   ...SHARE_ROLE_LIMITS_DDL,
-  ...DOCUMENT_MUTATIONS_DDL
+  ...DOCUMENT_MUTATIONS_DDL,
+  ...CHANGE_LOG_SQLITE_DDL
 ];
 
 export const migrations: MigrationDef[] = [
@@ -6082,6 +6089,41 @@ export const migrations: MigrationDef[] = [
     },
     async down() {
       // The column stays: a replay of a recorded move would leave its file.
+    }
+  },
+  // ── Durable change record (D14) ─────────────────────────────────────
+  // SQLite triggers log every write of a Host kind in the writer's
+  // transaction, so a running server and native apps see each commit.
+  {
+    version: "20261208_000001",
+    name: "add_change_log",
+    createsTables: ["change_log"],
+    modifiesTables: [],
+    async up(db) {
+      if (db.dbType === "postgres") {
+        for (const statement of CHANGE_LOG_POSTGRES_DDL) await db.execute(statement);
+        await db.execute("ALTER TABLE change_log ENABLE ROW LEVEL SECURITY");
+        return;
+      }
+      for (const statement of CHANGE_LOG_SQLITE_DDL) await db.execute(statement);
+      const columns = new Map<string, string[]>();
+      for (const { table } of CHANGE_LOG_TABLES) {
+        if (await db.tableExists(table)) columns.set(table, await db.getColumns(table));
+      }
+      for (const statement of changeLogTriggerStatements((t) => columns.get(t) ?? null)) {
+        await db.execute(statement);
+      }
+    },
+    async down(db) {
+      if (db.dbType !== "postgres") {
+        await db.execute("DROP TRIGGER IF EXISTS change_log_prune");
+        for (const { table } of CHANGE_LOG_TABLES) {
+          for (const op of ["insert", "update", "delete"]) {
+            await db.execute(`DROP TRIGGER IF EXISTS change_log_${table}_${op}`);
+          }
+        }
+      }
+      await db.execute("DROP TABLE IF EXISTS change_log");
     }
   }
 ];

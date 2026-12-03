@@ -9,6 +9,7 @@
 export {
   initDb,
   initReadOnlyDb,
+  initWritableDb,
   initPostgresDb,
   initTestDb,
   migrateSqliteDb,
@@ -729,6 +730,15 @@ export type {
   AppliedMigration,
   MigrationStatus
 } from "./migrations/index.js";
+export {
+  CHANGE_LOG_RETENTION,
+  CHANGE_LOG_TABLES,
+  changeLogTriggers,
+  changeLogTriggerStatements
+} from "./migrations/change-log.js";
+export type { ChangeLogTrigger } from "./migrations/change-log.js";
+export { annotateChangeLog, recordChangeLog } from "./change-log.js";
+export type { ChangeLogEntry, ChangeLogNote } from "./change-log.js";
 
 export {
   CREDIT_PLANS,

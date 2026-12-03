@@ -46,6 +46,7 @@ import {
   storyboardUpdateInput
 } from "@nodetool-ai/protocol/schema-checks/storyboards.js";
 import { timelineUpdateInput } from "@nodetool-ai/protocol/schema-checks/timeline.js";
+import { updateInput as workflowUpdateInput } from "@nodetool-ai/protocol/schema-checks/workflows.js";
 import {
   scriptResponse,
   scriptUpdateInput
@@ -182,7 +183,20 @@ const kindChecks = {
     parse(value) {
       // SAFETY: the check covers the graph the save reads. The other body
       // fields are server-built columns that `saveDocument` copies.
-      return workflowSaveInput.parse(value) as WorkflowSaveInput;
+      const parsed = workflowSaveInput.parse(value) as WorkflowSaveInput;
+      // The graph check of the router's input, so a call that skips the
+      // router refuses the same graphs. Only issues at `graph` count: the
+      // other fields of that input are the router's own.
+      try {
+        workflowUpdateInput.parse({ id: parsed.id, name: "", access: "private", graph: parsed.body.graph });
+      } catch (error) {
+        if (!isSchemaCheckError(error)) throw error;
+        const atGraph = error.issues.filter((issue) => issue.path[0] === "graph");
+        if (atGraph.length === 0) return parsed;
+        error.issues.splice(0, error.issues.length, ...atGraph);
+        throw error;
+      }
+      return parsed;
     }
   }
 } satisfies { [K in DocumentSaveKind]: Check<DocumentSaves[K]["input"]> };

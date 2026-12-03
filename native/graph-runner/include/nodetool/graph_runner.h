@@ -120,6 +120,9 @@ struct HostOptions {
   // file:// media refs below them load. Paths outside the workspace and
   // these directories are refused, symlinks included.
   std::vector<std::string> readRoots;
+  // Directories node code may read and write, with no reserved `.nodetool/`:
+  // the project folders that a service module's folders need is granted.
+  std::vector<std::string> writeRoots;
   // The asset store: `asset://<id>` and `/api/storage/<key>` refs read from
   // it, and context.createAsset writes `<id>.<ext>` into it. Empty: those
   // refs do not resolve and createAsset fails as it does without a database.

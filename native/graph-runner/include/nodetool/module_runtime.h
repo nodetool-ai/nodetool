@@ -33,6 +33,9 @@ struct SqliteGrant {
 // fails the load. Only granted APIs are installed.
 struct ModuleGrants {
   std::optional<SqliteGrant> db;
+  // The project folders a folders need may reach. Writable for a folders
+  // write need, with the database's directory for the folder lock files.
+  std::vector<std::filesystem::path> folders;
 };
 
 struct ModuleLimits {
@@ -57,6 +60,7 @@ struct ModuleManifest {
   int hostApi = 0;
   std::string concurrency;  // "serial" or "concurrent"
   std::string db;           // the db need: "", "read" or "write"
+  std::string folders;      // the folders need: "", "read" or "write"
   std::vector<ModuleProcedure> procedures;
   bool operator==(const ModuleManifest&) const = default;
   // Throws std::invalid_argument when the text is not a manifest.

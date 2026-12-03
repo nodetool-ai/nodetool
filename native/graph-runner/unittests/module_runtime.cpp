@@ -1,6 +1,6 @@
 // gr::ModuleRuntime: manifest checks, the bytecode hash, grants, query_only,
 // cancel and shutdown of a running SQLite statement, and the serial scheduler.
-//   tst_module_runtime [case]   cases: mismatch hash grant queryonly cancel shutdown serial
+//   tst_module_runtime [case]   cases: mismatch hash grant queryonly cancel shutdown serial folders
 #include "nodetool/graph_runner.h"
 #include "nodetool/module_runtime.h"
 
@@ -219,6 +219,79 @@ void serial(const std::vector<uint8_t>& bytecode, const fs::path& db) {
   CHECK(after.ok);
 }
 
+// A folders write need: refused without a grant. With one, the lock file
+// operations reach the granted folder and the database's directory, and
+// nothing outside them.
+const char* kFoldersManifest = R"({"name":"files","version":1,"hostApi":1,"concurrency":"serial","needs":{"db":"write","folders":"write"},
+  "procedures":{"run":{"shape":"call","effect":"write"}}})";
+const char* kFoldersModule = R"JS(
+const manifest = {name:"files",version:1,hostApi:1,concurrency:"serial",needs:{db:"write",folders:"write"},
+  procedures:{run:{shape:"call",effect:"write"}}};
+const f = globalThis.__host.folders;
+const attempt = (fn) => { try { return String(fn()); } catch (e) { return "error " + String(e.message).slice(0, 6); } };
+globalThis.__module = {
+  manifest: () => JSON.stringify(manifest),
+  start(id, name, caller, payload) {
+    const { inside, outside, beside } = JSON.parse(payload);
+    const out = {};
+    const h = f.openExclusive(inside + "/lock");
+    f.write(h, "owner"); f.fsync(h); f.touch(h); f.close(h);
+    out.again = attempt(() => f.openExclusive(inside + "/lock"));
+    out.outside = attempt(() => f.openExclusive(outside + "/lock"));
+    out.beside = attempt(() => { const b = f.openExclusive(beside + "/x.lock"); f.close(b); return "ok"; });
+    out.link = attempt(() => { f.link(inside + "/lock", inside + "/lock2"); return "ok"; });
+    out.linkOut = attempt(() => { f.link(inside + "/lock", outside + "/lock2"); return "ok"; });
+    out.dir = f.isDirectory(inside);
+    out.dirOut = f.isDirectory(outside);
+    out.uuid = f.randomUUID().length;
+    out.sha = f.sha256("abc");
+    out.grants = globalThis.__host.grants.folders.length;
+    out.files = typeof globalThis.__host.files;
+    globalThis.__host.end(id, JSON.stringify({ok: true, value: out}));
+  },
+  cancel() {},
+};
+)JS";
+
+void folders(const fs::path& db) {
+  const auto bytecode = gr::compileBundle(kFoldersModule, "files.js");
+  const std::string manifest = withHash(kFoldersManifest, gr::moduleBytecodeHash(bytecode));
+  const fs::path inside = db.parent_path() / "project";
+  const fs::path outside = fs::temp_directory_path() / ("module-runtime-out-" + std::to_string(::getpid()));
+  fs::create_directories(inside);
+  fs::create_directories(outside);
+  {
+    auto refused = gr::ModuleRuntime::load(bytecode, manifest, {gr::SqliteGrant{db, false}, {}});
+    const auto* error = std::get_if<gr::ModuleLoadError>(&refused);
+    CHECK(error && error->code == gr::ModuleLoadErrc::NeedNotGranted);
+  }
+  auto loaded = gr::ModuleRuntime::load(bytecode, manifest, {gr::SqliteGrant{db, false}, {inside}});
+  auto* runtime = std::get_if<std::unique_ptr<gr::ModuleRuntime>>(&loaded);
+  CHECK(runtime != nullptr);
+  if (!runtime) return;
+  std::optional<gr::ModuleEnd> end;
+  const std::string payload = std::string(R"({"inside":")") + fs::canonical(inside).string() + R"(","outside":")" +
+                              fs::canonical(outside).string() + R"(","beside":")" + fs::canonical(db.parent_path()).string() + "\"}";
+  (*runtime)->start("run", {"user", ""}, payload, {}, [&](gr::ModuleEnd e) { end = std::move(e); });
+  (*runtime)->pump();
+  CHECK(end && end->ok);
+  if (end) std::fprintf(stderr, "folders: %s\n", end->json.c_str());
+  const std::string j = end ? end->json : "";
+  CHECK(j.find(R"("again":"error EEXIST")") != std::string::npos);
+  CHECK(j.find(R"("outside":"error EACCES")") != std::string::npos);
+  CHECK(j.find(R"("beside":"ok")") != std::string::npos);
+  CHECK(j.find(R"("link":"ok")") != std::string::npos);
+  CHECK(j.find(R"("linkOut":"error EACCES")") != std::string::npos);
+  CHECK(j.find(R"("dir":true)") != std::string::npos);
+  CHECK(j.find(R"("dirOut":false)") != std::string::npos);
+  CHECK(j.find(R"("uuid":36)") != std::string::npos);
+  CHECK(j.find("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") != std::string::npos);
+  CHECK(j.find(R"("grants":1)") != std::string::npos);
+  CHECK(j.find(R"("files":"object")") != std::string::npos);
+  CHECK(!fs::exists(outside / "lock"));
+  fs::remove_all(outside);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -234,6 +307,7 @@ int main(int argc, char** argv) {
     if (which == "all" || which == "cancel") cancel(bytecode, db, false);
     if (which == "all" || which == "shutdown") cancel(bytecode, db, true);
     if (which == "all" || which == "serial") serial(bytecode, db);
+    if (which == "all" || which == "folders") folders(db);
     fs::remove_all(db.parent_path());
   });
   std::fprintf(stderr, "%s: %d failure(s)\n", which.c_str(), failures);

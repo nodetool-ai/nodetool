@@ -971,6 +971,7 @@ void installFiles(js::Engine& e, const js::Value& object, const HostOptions& opt
     if (!options.workspaceDir.empty()) dirs.emplace_back(options.workspaceDir, true);
     if (!options.sqliteDirectory.empty()) dirs.emplace_back(options.sqliteDirectory, true);
     for (const auto& d : options.readRoots) dirs.emplace_back(d, false);
+    for (const auto& d : options.writeRoots) dirs.emplace_back(d, true);
     grants->roots = canonicalRoots(dirs);
     reserveWorkspace(grants->roots, options.workspaceDir);
     if (!options.workspaceDir.empty()) {

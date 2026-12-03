@@ -1,6 +1,7 @@
 #pragma once
 
 #include "nodetool/host/host.h"
+#include "nodetool/host/local/documents.h"
 #include "nodetool/host/local/reads.h"
 
 #include <filesystem>
@@ -17,12 +18,22 @@ struct LocalOptions {
     std::vector<std::uint8_t> readBytecode;  // the read module, as module-build.mjs compiled it
     std::string readManifest;                // its manifest file, with the bytecode hash
     std::size_t readHeapBytes = std::size_t(256) << 20;
+    // The write instance of documents. Empty: local writes are off.
+    std::vector<std::uint8_t> writeBytecode;
+    std::string writeManifest;
+    std::size_t writeHeapBytes = std::size_t(512) << 20;
+    // The project folders the write instance may write.
+    std::vector<std::filesystem::path> projectFolders;
+    // The configured local server. Nonzero: probed at open, and an older
+    // server that answers keeps local writes off (ServerOwnsFolder).
+    std::uint16_t localServerPort = 0;
 };
 
-// The local backend (H:8.4): rows from the read guest on the Read lane.
-// open() starts the lane, and the guest loads on it in the background, so
-// open returns before the guest has started. Local media and documents are
-// not in this version: their calls fail with Unsupported.
+// The local backend (H:8.4): rows from the read guest on the Read lane, and
+// documents from the write guest on the Write lane. open() starts the Read
+// lane, and the read guest loads on it in the background, so open returns
+// before the guest has started. The write guest loads at its first call.
+// Local media is not in this version: its calls fail with Unsupported.
 // Thread-safe: m_scopeMutex guards the session scope of m_grants. Every
 // other member is immutable after open, and the lanes are thread-safe.
 class LocalHost final : public Host {
@@ -48,13 +59,16 @@ public:
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) override;
 
     struct Parts;
-    LocalHost(Grants grants, std::unique_ptr<ReadLane> reads, std::unique_ptr<Parts> parts);
+    LocalHost(Grants grants, std::unique_ptr<ReadLane> reads, std::shared_ptr<ReadLane> writes, Error writeRefusal);
 
 private:
     mutable std::mutex m_scopeMutex;
     Grants m_grants;  // projectId and mediaRoots change under m_scopeMutex
     const std::string m_instanceId;
     std::unique_ptr<ReadLane> m_reads;
+    // Shared with LocalDocuments' saves, which can outlive the Host. Null
+    // when local writes are off.
+    std::shared_ptr<ReadLane> m_writes;
     std::unique_ptr<Rows> m_rows;  // borrows *m_reads, so it is destroyed first
     std::unique_ptr<Parts> m_parts;
 };

@@ -1,6 +1,7 @@
-// Required change 1: a single-slot AsyncLocalStorage. Correct only while the
-// guest runs one call at a time. The slot is kept until the promise of the
-// callback settles, so it also covers the awaits inside it.
+// node:async_hooks for a serial module: one call runs at a time, so one slot
+// holds the store of withTransaction and of the file sync (H:7.1, D8). The
+// slot is kept until the promise of the callback settles, which covers the
+// awaits inside it.
 export class AsyncLocalStorage {
   #store;
   getStore() {

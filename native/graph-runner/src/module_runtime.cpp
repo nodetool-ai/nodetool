@@ -40,6 +40,7 @@ ModuleManifest fromJson(const Json& j) {
   m.hostApi = j.at("hostApi").get<int>();
   m.concurrency = j.at("concurrency").get<std::string>();
   if (j.contains("needs") && j["needs"].contains("db")) m.db = j["needs"]["db"].get<std::string>();
+  if (j.contains("needs") && j["needs"].contains("folders")) m.folders = j["needs"]["folders"].get<std::string>();
   for (const auto& [name, p] : j.at("procedures").items()) {
     m.procedures.push_back({name, p.value("shape", std::string("call")), p.value("effect", std::string("read"))});
   }
@@ -237,6 +238,9 @@ ModuleRuntime::Loaded ModuleRuntime::load(const std::vector<std::uint8_t>& bytec
   if (!expected.db.empty() && !grants.db) {
     return ModuleLoadError{ModuleLoadErrc::NeedNotGranted, "need db (" + expected.db + ") has no grant"};
   }
+  if (!expected.folders.empty() && grants.folders.empty()) {
+    return ModuleLoadError{ModuleLoadErrc::NeedNotGranted, "need folders (" + expected.folders + ") has no grant"};
+  }
   if (expected.db == "read" && grants.db && !grants.db->queryOnly) {
     return ModuleLoadError{ModuleLoadErrc::NeedNotGranted, "a db read need takes a query_only grant"};
   }
@@ -262,6 +266,13 @@ ModuleRuntime::Loaded ModuleRuntime::load(const std::vector<std::uint8_t>& bytec
     // registry lives inside the shared cancel object, so alias it.
     options.sqliteConnections = std::shared_ptr<SqliteConnections>(cancel, &cancel->connections_);
     installed.insert("sqlite");
+  }
+  if (!expected.folders.empty()) {
+    for (const auto& folder : grants.folders) {
+      (expected.folders == "write" ? options.writeRoots : options.readRoots).push_back(folder.string());
+    }
+    installed.insert("files");
+    installed.insert("folders");
   }
   {
     std::lock_guard lock(cancel->mutex_);
@@ -295,7 +306,18 @@ ModuleRuntime::Loaded ModuleRuntime::load(const std::vector<std::uint8_t>& bytec
       e.set(host, capability.name, object);
     }
     js::Value granted = e.object();
-    if (installed.contains("sqlite")) e.set(granted, "db", e.string(grants.db->database.filename().string()));
+    if (installed.contains("sqlite")) {
+      // A module that writes files names the database by its full path, which
+      // the folder lock files sit beside.
+      e.set(granted, "db", e.string(expected.folders.empty() ? grants.db->database.filename().string()
+                                                             : grants.db->database.string()));
+    }
+    if (installed.contains("folders")) {
+      js::Value list = e.array();
+      std::uint32_t i = 0;
+      for (const auto& folder : grants.folders) e.setIndex(list, i++, e.string(folder.string()));
+      e.set(granted, "folders", list);
+    }
     e.set(host, "grants", granted);
     e.set(e.global(), "__host", host);
 

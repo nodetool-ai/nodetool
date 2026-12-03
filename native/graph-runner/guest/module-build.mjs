@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { bundleAssetPlugins } from "./bundle-assets-build.mjs";
 import { ModuleGraph } from "./contract-analysis.mjs";
+import { hostModulesPlugin } from "./host-modules.mjs";
 import { imageNodePlugin } from "./host/image-node-plugin.mjs";
 import { capabilityPlugins } from "./host/plugins.mjs";
 import { MODULES } from "./module-contract.mjs";
@@ -53,6 +54,34 @@ export const SLICES = {
     "@nodetool-ai/protocol": "modules/reads/slices/protocol.mjs",
     "@nodetool-ai/config": "modules/reads/slices/config.mjs",
     "node:fs": "modules/reads/slices/no-fs.mjs",
+    postgres: "modules/reads/slices/no-postgres.mjs",
+    "drizzle-orm/postgres-js": "modules/reads/slices/no-postgres.mjs",
+    "packages/models/dist/schema-pg/index.js": "modules/reads/slices/no-postgres.mjs",
+    "packages/models/dist/migrations/index.js": "modules/reads/slices/no-migrations.mjs",
+    "packages/models/dist/migrations/versions.js": "modules/reads/slices/no-migrations.mjs",
+    "packages/models/dist/migrations/sqlite-baseline.js": "modules/reads/slices/no-migrations.mjs"
+  },
+  documents: {
+    "@nodetool-ai/models": "modules/documents/slices/models.mjs",
+    "@nodetool-ai/config": "modules/documents/slices/config.mjs",
+    "@nodetool-ai/runtime": "modules/documents/slices/runtime.mjs",
+    "@nodetool-ai/storage": "modules/documents/slices/storage.mjs",
+    "node:async_hooks": "modules/documents/slices/async-hooks.mjs",
+    "node:timers/promises": "modules/documents/slices/timers-promises.mjs",
+    "node:os": "modules/documents/slices/os.mjs",
+    "node:crypto": "modules/documents/slices/crypto.mjs",
+    "node:fs/promises": "modules/documents/slices/fs-promises.mjs",
+    "@nodetool-ai/agents/timeline-document-save": "modules/documents/slices/no-agents.mjs",
+    "@nodetool-ai/agents/workflow-graph-save": "modules/documents/slices/no-agents.mjs",
+    "@nodetool-ai/agents/sketch-render": "modules/documents/slices/no-agents.mjs",
+    "@nodetool-ai/execution/js-script-debug": "modules/documents/slices/no-agents.mjs",
+    // The folder lock and the project folder lookup are the real modules. The
+    // contract table marks asset-services server-only for its media modules.
+    "@nodetool-ai/asset-services/project-asset": "../../../packages/asset-services/dist/project-asset.js",
+    "@nodetool-ai/asset-services/project-asset-file": "../../../packages/asset-services/dist/project-asset-file.js",
+    "packages/asset-services/dist/asset-duration.js": "modules/documents/slices/no-media.mjs",
+    "packages/asset-services/dist/thumbnail.js": "modules/documents/slices/no-media.mjs",
+    "packages/asset-services/dist/storage.js": "modules/documents/slices/no-media.mjs",
     postgres: "modules/reads/slices/no-postgres.mjs",
     "drizzle-orm/postgres-js": "modules/reads/slices/no-postgres.mjs",
     "packages/models/dist/schema-pg/index.js": "modules/reads/slices/no-postgres.mjs",
@@ -158,9 +187,11 @@ const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 export async function buildServiceModule({ entry, outDir, manifest, slices = SLICES, compiler }) {
   checkManifest(manifest);
   const outfile = join(outDir, `${manifest.name}.js`);
-  const plugins = [slicePlugin(slices[manifest.name]), ...capabilityPlugins(), contractPlugin()];
+  const plugins = [slicePlugin(slices[manifest.name]), ...capabilityPlugins(), hostModulesPlugin(), contractPlugin()];
   const result = await build(await guestBuildOptions({ entry, outfile, plugins, logLevel: "silent" }));
-  const graph = new ModuleGraph(result.metafile, (spec) => contractKey(spec) !== null);
+  // A slice replaces its specifier, so the contract does not classify it.
+  const sliced = new Set(Object.keys(slices[manifest.name] ?? {}));
+  const graph = new ModuleGraph(result.metafile, (spec) => !sliced.has(spec) && contractKey(spec) !== null);
   const problems = await checkContract(graph.importedNames(), { complete: false });
   if (problems.length) {
     throw new Error(`service module ${manifest.name}: the guest module contract (guest/module-contract.mjs) does not match the bundle:\n  - ${problems.join("\n  - ")}`);

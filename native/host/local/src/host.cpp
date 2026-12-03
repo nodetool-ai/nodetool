@@ -24,28 +24,6 @@ public:
     }
 };
 
-// Thread-safe: m_work is a thread-safe lane, immutable after construction.
-class LocalDocuments final : public Documents {
-public:
-    Op<DocumentEnvelope> load(DocumentKind, std::string, Priority) override { return unsupported<DocumentEnvelope>("documents"); }
-    Op<DocumentEnvelope> create(DocumentKind, Bytes) override { return unsupported<DocumentEnvelope>("documents"); }
-    Op<SaveResult> save(SaveRequest) override { return unsupported<SaveResult>("documents"); }
-    Op<void> remove(DocumentKind, std::string) override { return unsupported<void>("documents"); }
-    Subscription watch(DocumentKind, std::string, std::shared_ptr<Receiver>, std::function<void(const Change&)>) override {
-        return {};
-    }
-
-protected:
-    std::shared_ptr<Lane> codecLane() const override { return m_work; }
-    std::function<Op<SaveResult>(SaveRequest)> saver() const override {
-        return [](SaveRequest) { return unsupported<SaveResult>("documents"); };
-    }
-
-private:
-    // Shared with codec jobs, which can outlive this facade.
-    std::shared_ptr<Lane> m_work = std::make_shared<Lane>(1);
-};
-
 std::string newInstanceId() {
     std::random_device random;
     static constexpr char hex[] = "0123456789abcdef";
@@ -58,7 +36,7 @@ std::string newInstanceId() {
 
 struct LocalHost::Parts {
     LocalMedia media;
-    LocalDocuments documents;
+    std::unique_ptr<LocalDocuments> documents;
 };
 
 Result<std::unique_ptr<LocalHost>> LocalHost::open(LocalOptions options, Grants grants) {
@@ -67,15 +45,34 @@ Result<std::unique_ptr<LocalHost>> LocalHost::open(LocalOptions options, Grants 
     if (!std::filesystem::is_regular_file(options.database, error)) {
         return Error{Errc::NotFound, "no NodeTool database at " + options.database.string(), "database"};
     }
+    // Local writes need the write module, the change_log schema, and no older
+    // server on the folder (H:7.5).
+    Error refusal{Errc::Unsupported, "local document writes are not configured", "documents"};
+    std::shared_ptr<ReadLane> writes;
+    if (!options.writeBytecode.empty()) {
+        if (!hasLocalWriteSchema(options.database)) {
+            refusal = Error{Errc::SchemaMismatch, "the database has no change_log or document_mutations", "database"};
+        } else if (options.localServerPort != 0 &&
+                   probeLocalServer(options.localServerPort, std::chrono::milliseconds(500)) == ServerProbe::OlderServer) {
+            refusal = Error{Errc::ServerOwnsFolder, "a local server without change_log owns this folder", "documents"};
+        } else {
+            ReadOptions write{std::move(options.writeBytecode), std::move(options.writeManifest), options.database,
+                              grants.ownerId, options.writeHeapBytes, true, std::move(options.projectFolders)};
+            writes = std::shared_ptr<ReadLane>(ReadLane::open(std::move(write)));
+        }
+    }
     auto reads = ReadLane::open({std::move(options.readBytecode), std::move(options.readManifest),
                                  std::move(options.database), grants.ownerId, options.readHeapBytes});
-    return std::make_unique<LocalHost>(std::move(grants), std::move(reads), std::make_unique<Parts>());
+    return std::make_unique<LocalHost>(std::move(grants), std::move(reads), std::move(writes), std::move(refusal));
 }
 
-LocalHost::LocalHost(Grants grants, std::unique_ptr<ReadLane> reads, std::unique_ptr<Parts> parts)
-    : m_grants(std::move(grants)), m_instanceId(newInstanceId()), m_reads(std::move(reads)),
+LocalHost::LocalHost(Grants grants, std::unique_ptr<ReadLane> reads, std::shared_ptr<ReadLane> writes, Error writeRefusal)
+    : m_grants(std::move(grants)), m_instanceId(newInstanceId()), m_reads(std::move(reads)), m_writes(std::move(writes)),
       m_rows(std::make_unique<Rows>(*m_reads, RowGrants{m_grants.readRows, m_grants.readDocuments})),
-      m_parts(std::move(parts)) {}
+      m_parts(std::make_unique<Parts>()) {
+    m_parts->documents = std::make_unique<LocalDocuments>(m_writes, std::move(writeRefusal), m_grants.readDocuments,
+                                                          m_grants.writeDocuments, m_instanceId);
+}
 
 LocalHost::~LocalHost() {
     m_rows.reset();
@@ -84,7 +81,7 @@ LocalHost::~LocalHost() {
 
 MediaStore& LocalHost::media() { return m_parts->media; }
 
-Documents& LocalHost::documents() { return m_parts->documents; }
+Documents& LocalHost::documents() { return *m_parts->documents; }
 
 Grants LocalHost::grants() const {
     std::lock_guard lock(m_scopeMutex);
@@ -102,7 +99,9 @@ void LocalHost::grantMediaRoot(std::filesystem::path root) {
 }
 
 ShutdownStatus LocalHost::shutdown(std::chrono::steady_clock::time_point deadline) {
-    return m_reads->shutdown(deadline);
+    const auto writes = m_writes ? m_writes->shutdown(deadline) : ShutdownStatus::Complete;
+    const auto reads = m_reads->shutdown(deadline);
+    return writes == ShutdownStatus::Complete ? reads : writes;
 }
 
 } // namespace nodetool::host::local

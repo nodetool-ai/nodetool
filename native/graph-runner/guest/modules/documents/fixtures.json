@@ -1,0 +1,14 @@
+{
+  "$user": "u1",
+  "load": {
+    "kind": "timeline",
+    "id": "$timelineId"
+  },
+  "save": {
+    "kind": "timeline",
+    "id": "$timelineId",
+    "baseUpdatedAt": "$updatedAt",
+    "mutationId": "0123456789abcdef0123456789abcdef",
+    "document": { "tracks": [], "clips": [], "markers": [] }
+  }
+}

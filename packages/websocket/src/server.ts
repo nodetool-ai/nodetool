@@ -56,6 +56,8 @@ import {
   startResourceChangeFeeds,
   stopResourceChangeFeeds
 } from "./lib/resource-change-bus.js";
+import { ChangeLogReader } from "./lib/change-log-reader.js";
+import { invalidateSharedAssets } from "./lib/shared-assets.js";
 import {
   reconcileLibraryIndex,
   setLibraryIndexMaintained,
@@ -286,6 +288,9 @@ import { detectPipMetadataRoots } from "./lib/python-metadata-roots.js";
 import { getSetting } from "./settings-registry.js";
 import { loadBundledPackSource, setDefaultPackSource, type PackSource } from "./pack-source.js";
 
+/** Publishes commits of other processes on the SQLite folder (D14). */
+let changeLogReader: ChangeLogReader | null = null;
+
 export interface StartServerOptions {
   readonly packSource?: PackSource;
 }
@@ -413,9 +418,18 @@ try {
     }
     initDb(dbPath);
     log.info(`SQLite database ready [${startupMs()}]`, { path: dbPath });
+    // Other processes on this folder, such as native apps, commit here too.
+    changeLogReader = new ChangeLogReader({
+      dbPath,
+      bus: resourceChangeBus,
+      invalidate: ({ resourceType }) => {
+        if (resourceType === "asset") invalidateSharedAssets();
+      }
+    });
   }
 
   startResourceChangeFeeds();
+  changeLogReader?.start();
   // Library search (docs/plans/library-search.md, D4): index assets and
   // documents as they are written. The reconcile below repairs what a raw
   // update or a stopped server missed, so searches never reconcile.
@@ -2342,6 +2356,8 @@ async function shutdown(signal: string): Promise<void> {
     });
   }
   stopResourceChangeFeeds();
+  changeLogReader?.stop();
+  changeLogReader = null;
   await resourceChangeBus.close();
   // Spans are batched, so without this every span the last turns produced dies
   // with the process.

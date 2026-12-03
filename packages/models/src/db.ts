@@ -24,6 +24,7 @@ import {
 import { MigrationRunner, SQLiteMigrationAdapter } from "./migrations/index.js";
 import type { DBModel, ModelChangeEvent, ModelChangeMeta } from "./base-model.js";
 import { POST_BASELINE_TABLE_DDL } from "./migrations/versions.js";
+import { changeLogTriggerStatements } from "./migrations/change-log.js";
 import {
   applySqliteBaseline,
   SQLITE_BASELINE_VERSION
@@ -212,6 +213,25 @@ export function initReadOnlyDb(dbPath: string): BetterSQLite3Database<typeof sch
 }
 
 /**
+ * Open a migrated SQLite database for writes, with no baseline and no
+ * migration: the native Host's write instance, whose schema guard checked
+ * the file at open.
+ */
+export function initWritableDb(dbPath: string): BetterSQLite3Database<typeof schema> {
+  if (_connection) {
+    throw new Error("Call closeDb() before opening another connection.");
+  }
+  _allowLegacyProjectWritesForTests = false;
+  const sqlite = new Database(dbPath, { fileMustExist: true, timeout: 30000 });
+  sqlite.pragma("journal_mode = WAL");
+  sqlite.pragma("synchronous = NORMAL");
+  _sqlite = sqlite;
+  const db = drizzleSqlite(sqlite, { schema });
+  _connection = { dialect: "sqlite", db, schema };
+  return db;
+}
+
+/**
  * Initialize an in-memory SQLite database for testing.
  * Creates all tables from the Drizzle schema.
  */
@@ -230,6 +250,7 @@ export function initTestDb(
   try {
     initializeSqliteBaseline(sqlite);
     for (const statement of POST_BASELINE_TABLE_DDL) sqlite.exec(statement);
+    installChangeLogTriggers(sqlite);
   } catch (error) {
     sqlite.close();
     throw error;
@@ -239,6 +260,15 @@ export function initTestDb(
   _connection = { dialect: "sqlite", db, schema };
 
   return db;
+}
+
+/** Creates the change log triggers for the tables `sqlite` has now. */
+function installChangeLogTriggers(sqlite: Database.Database): void {
+  const columnsOf = (table: string): string[] | null => {
+    const rows = sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    return rows.length > 0 ? rows.map((r) => r.name) : null;
+  };
+  for (const statement of changeLogTriggerStatements(columnsOf)) sqlite.exec(statement);
 }
 
 /** Install an isolated test driver without adding it to production dependencies. */

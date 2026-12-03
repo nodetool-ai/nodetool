@@ -1,7 +1,10 @@
 #include "nodetool/host/local/reads.h"
 
+#include "generated/documents_module.h"
 #include "generated/reads_module.h"
 #include "nodetool/module_runtime.h"
+
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <array>
@@ -132,21 +135,42 @@ void ReadLane::State::runJob(gr::ModuleRuntime& runtime, Job job) {
     } else if (end->ok) {
         job.completion.complete(bytesOf(end->json));
     } else {
-        job.completion.complete(Error{errcOf(end->code), end->message, job.procedure});
+        // A conflict names the revision stored now (Documents::save).
+        std::string subject = job.procedure;
+        if (end->code == "Conflict") {
+            const auto error = nlohmann::json::parse(end->json, nullptr, false);
+            if (error.is_object() && error.contains("data") && error["data"].is_object())
+                subject = error["data"].value("currentUpdatedAt", subject);
+        }
+        job.completion.complete(Error{errcOf(end->code), end->message, std::move(subject)});
     }
 }
 
 void ReadLane::State::run() {
+    if (options.write) {
+        // The write instance starts at its first call (H:7.1).
+        std::unique_lock lock(mutex);
+        changed.wait(lock, [this] {
+            return stopping || std::any_of(queues.begin(), queues.end(), [](auto& q) { return !q.empty(); });
+        });
+    }
+    bool stoppedEarly = false;
+    {
+        std::lock_guard lock(mutex);
+        stoppedEarly = stopping;
+    }
     const auto started = Clock::now();
     gr::ModuleGrants grants;
-    grants.db = gr::SqliteGrant{options.database, true};
-    auto loaded = gr::ModuleRuntime::load(options.bytecode, options.manifest, grants, {options.heapBytes});
+    grants.db = gr::SqliteGrant{options.database, !options.write};
+    grants.folders = options.folders;
+    auto loaded = stoppedEarly ? gr::ModuleRuntime::Loaded(gr::ModuleLoadError{gr::ModuleLoadErrc::LoadFailed, "the Host is shutting down"})
+                               : gr::ModuleRuntime::load(options.bytecode, options.manifest, grants, {options.heapBytes});
     std::unique_ptr<gr::ModuleRuntime> runtime;
     if (auto* error = std::get_if<gr::ModuleLoadError>(&loaded)) {
         settleStart(Error{error->code == gr::ModuleLoadErrc::NeedNotGranted ? Errc::NotGranted
                           : error->code == gr::ModuleLoadErrc::LoadFailed ? Errc::Internal
                                                                           : Errc::Unsupported,
-                          error->message, "reads"});
+                          error->message, options.write ? "documents" : "reads"});
     } else {
         runtime = std::move(std::get<std::unique_ptr<gr::ModuleRuntime>>(loaded));
         runtime->collectIfIdle();
@@ -209,8 +233,10 @@ ReadLane::~ReadLane() { (void)shutdown(Clock::now() + std::chrono::seconds(2)); 
 Op<Bytes> ReadLane::call(std::string procedure, std::string input, Priority priority) {
     Completion<Bytes> completion;
     auto op = completion.operation();
-    if (!modules::reads::hasProcedure(procedure)) {
-        completion.complete(Error{Errc::Unsupported, "the read module has no procedure " + procedure, {}});
+    const bool known = m_state->options.write ? modules::documents::hasProcedure(procedure)
+                                              : modules::reads::hasProcedure(procedure);
+    if (!known) {
+        completion.complete(Error{Errc::Unsupported, "the module has no procedure " + procedure, {}});
         return op;
     }
     {

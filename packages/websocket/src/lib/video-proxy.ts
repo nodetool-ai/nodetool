@@ -40,7 +40,7 @@ import { createHash } from "node:crypto";
 import { promises as fsp } from "node:fs";
 import nodePath from "node:path";
 import { createLogger } from "@nodetool-ai/config";
-import { Asset, ModelChangeEvent } from "@nodetool-ai/models";
+import { Asset, ModelChangeEvent, recordChangeLog } from "@nodetool-ai/models";
 import {
   assetObjectKey,
   FileStorageAdapter,
@@ -565,7 +565,15 @@ export async function runVideoProxyJob(
       height: manifest.height,
       ms: Date.now() - startedAt
     });
-    // The row is unchanged, so no model observer reports the proxy.
+    // The row is unchanged, so no model observer or trigger reports the proxy.
+    await recordChangeLog({
+      kind: "asset",
+      rowId: current.id,
+      event: "updated",
+      updatedAt: current.updated_at ?? null,
+      ownerUserId: current.user_id,
+      projectId: current.project_id ?? null
+    });
     resourceChangeBus.publish(
       serializeModelChange(current, ModelChangeEvent.UPDATED)
     );

@@ -5,7 +5,7 @@
 // load again without the db grant.
 //   node scripts/check-service-modules.mjs <nodetool-graph-runner>
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,9 +31,23 @@ try {
     const out = join(work, dir.name);
     const built = JSON.parse(run(process.execPath, [build, out, compiler]).trim().split("\n").pop());
     const database = join(out, "nodetool.sqlite3");
-    run(process.execPath, [join(root, "native/host/local/tests/make-read-fixture.mjs"), database, "u1"]);
+    const manifest = JSON.parse(readFileSync(built.manifest, "utf8"));
+    let fixtures = join(modulesDir, dir.name, "fixtures.json");
+    const extra = [];
+    if (manifest.needs?.folders === "write") {
+      // A write module: a project with its folder, and fixtures that name the
+      // fixture's rows through "$<key>" values.
+      const folder = join(out, "project");
+      const made = JSON.parse(run(process.execPath, [join(root, "native/host/local/tests/make-write-fixture.mjs"), database, folder, "u1"]));
+      const text = readFileSync(fixtures, "utf8").replace(/"\$(\w+)"/g, (whole, key) => (key in made ? JSON.stringify(made[key]) : whole));
+      fixtures = join(out, "fixtures.json");
+      writeFileSync(fixtures, text);
+      extra.push("--folder", folder);
+    } else {
+      run(process.execPath, [join(root, "native/host/local/tests/make-read-fixture.mjs"), database, "u1"]);
+    }
     const line = run(compiler, ["module-check", "--bytecode", built.bytecode, "--manifest", built.manifest,
-      "--fixtures", join(modulesDir, dir.name, "fixtures.json"), "--database", database]).trim();
+      "--fixtures", fixtures, "--database", database, ...extra]).trim();
     const result = JSON.parse(line);
     if (!(result.procedures > 0)) throw new Error(`${dir.name}: no procedure ran`);
     console.log(`check:service-modules: ${line}`);

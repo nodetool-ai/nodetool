@@ -224,3 +224,9 @@ A, B, C and E were measured together, in one run of `lean.bin`.
 Two projects open at once. A load through a second guest. `cancelCall` and
 `query_only`. A document whose clips are all single-take. A schema built lazily.
 Non-Apple and non-release builds.
+
+## After S4
+
+The guest shims (guest/, packages/, contract-changes.mjs) are removed. The
+documents module in guest/modules/documents/ replaces them, so build.sh and
+bundle.mjs no longer run. The measurements above stay as the record.

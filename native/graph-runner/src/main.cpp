@@ -57,6 +57,7 @@
 #include <iostream>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 #if defined(_WIN32)
@@ -243,6 +244,55 @@ int main(int argc, char** argv) {
     if (a.rfind("--", 0) != 0 || i + 1 >= argc) return usage(("bad argument " + a).c_str());
     flags[a.substr(2)] = argv[++i];
   }
+  if (command == "module-serve") {
+    // One module instance for tests and benchmarks: each stdin line is
+    // {"procedure", "input", "user"?}, each stdout line its end with the
+    // call's time and the heap after it. Grants follow the manifest's needs:
+    // --database, and --folder for a folders need.
+    std::string manifestText, bundle;
+    if (!readFile(flags["manifest"], manifestText)) return usage("cannot read --manifest");
+    if (!readFile(flags["bytecode"], bundle)) return usage("cannot read --bytecode");
+    const std::vector<uint8_t> bytecode(bundle.begin(), bundle.end());
+    int status = 0;
+    gr::runOnModuleStack([&] {
+      const auto manifest = gr::ModuleManifest::parse(manifestText);
+      gr::ModuleGrants grants;
+      if (!manifest.db.empty()) grants.db = gr::SqliteGrant{flags["database"], manifest.db == "read"};
+      if (!manifest.folders.empty() && flags.count("folder")) grants.folders.emplace_back(flags["folder"]);
+      const auto start = std::chrono::steady_clock::now();
+      auto loaded = gr::ModuleRuntime::load(bytecode, manifestText, grants);
+      if (auto* error = std::get_if<gr::ModuleLoadError>(&loaded)) {
+        std::fprintf(stderr, "module-serve: load: %s\n", error->message.c_str());
+        status = 1;
+        return;
+      }
+      auto runtime = std::move(std::get<std::unique_ptr<gr::ModuleRuntime>>(loaded));
+      const double startMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+      runtime->collectIfIdle();
+      std::printf("%s\n", nlohmann::json{{"startMs", startMs}, {"heapBytes", runtime->heapBytes()}}.dump().c_str());
+      std::fflush(stdout);
+      std::string line;
+      while (std::getline(std::cin, line)) {
+        if (line.empty()) continue;
+        const auto request = nlohmann::json::parse(line);
+        std::optional<gr::ModuleEnd> end;
+        const auto t0 = std::chrono::steady_clock::now();
+        runtime->start(request.at("procedure").get<std::string>(), {request.value("user", std::string("u1")), {}},
+                       request.at("input").dump(), {}, [&end](gr::ModuleEnd e) { end = std::move(e); });
+        runtime->pump();
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        runtime->collectIfIdle();
+        nlohmann::json out = {{"ms", ms}, {"heapBytes", runtime->heapBytes()}};
+        if (!end) out["ok"] = false, out["code"] = "Internal", out["message"] = "no end";
+        else if (end->ok) out["ok"] = true, out["value"] = nlohmann::json::parse(end->json);
+        else out["ok"] = false, out["code"] = end->code, out["message"] = end->message,
+             out["error"] = end->json.empty() ? nlohmann::json() : nlohmann::json::parse(end->json);
+        std::printf("%s\n", out.dump().c_str());
+        std::fflush(stdout);
+      }
+    });
+    return status;
+  }
   if (command == "module-check") {
     // The CI check of a service module (service-modules.md, "The CI check"):
     // load with grants that match the needs, call each procedure with its
@@ -259,7 +309,10 @@ int main(int argc, char** argv) {
         status = 1;
       };
       gr::ModuleGrants grants;
-      grants.db = gr::SqliteGrant{flags["database"], true};
+      // --folder: a write module, with a writable database and the folder.
+      const bool write = flags.count("folder") > 0;
+      grants.db = gr::SqliteGrant{flags["database"], !write};
+      if (write) grants.folders = {flags["folder"]};
       const auto start = std::chrono::steady_clock::now();
       auto loaded = gr::ModuleRuntime::load(bytecode, manifestText, grants);
       if (auto* error = std::get_if<gr::ModuleLoadError>(&loaded)) return fail("load: " + error->message);

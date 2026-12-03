@@ -1,0 +1,11 @@
+{
+  "name": "documents",
+  "version": 2,
+  "hostApi": 1,
+  "concurrency": "serial",
+  "needs": { "db": "write", "folders": "write" },
+  "procedures": {
+    "save": { "shape": "call", "effect": "write", "transaction": false },
+    "load": { "shape": "call", "effect": "read", "transaction": false }
+  }
+}

@@ -34,3 +34,10 @@ export { migrations } from "./versions.js";
 
 export type { Migration, AppliedMigration, MigrationStatus } from "./runner.js";
 export { MigrationRunner } from "./runner.js";
+export {
+  CHANGE_LOG_RETENTION,
+  CHANGE_LOG_TABLES,
+  changeLogTriggers,
+  changeLogTriggerStatements
+} from "./change-log.js";
+export type { ChangeLogTrigger } from "./change-log.js";
