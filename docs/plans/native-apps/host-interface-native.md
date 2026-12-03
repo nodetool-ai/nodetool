@@ -421,6 +421,15 @@ The Zod schemas in `packages/protocol/src/api-schemas` are the only source.
   `generate:host-cpp:check` joins `npm run check`.
 - **Documents.** Each app keeps its own generated document type, such as
   `nt::schema::Root` for the timeline (F26). The Host does not include it.
+- **Checks (decided 2026-12-03).** The server and both guests run compiled
+  checks, never a Zod parse. A build-time generator emits one plain
+  function for each schema, with the same output and the same issue paths
+  and codes as Zod. It knows every construct in the schemas it compiles and
+  fails the build on any other: there is no fallback to Zod at run time. A
+  contract test in CI compares verdict, output and issues with Zod on every
+  example and on mutated values. The guests then import no Zod schema. The
+  first set is the document kinds, their save inputs and the row responses
+  of section 8.3. Other server schemas follow later.
 - **Local reads.** There is no generated SQL. The read guest returns the
   same response JSON as the server, and the generated `fromJson` decodes it
   once on the work lane. Section 7.2 gives the rule for a later C++ read.
@@ -1423,7 +1432,7 @@ link (50 ms round trip, 20 Mbit/s). It prints one JSON line per measurement.
 | T10 | A blocked `wait` or `read` returns within 20 ms of a stop. `shutdown` returns within its deadline | Lane tests on the fake |
 | T11 | 12 clips of 1080p playing at once: no frame late because of a byte read | The compositor's late-frame counter with the lane queue depth |
 | T12 | Each service guest: at most 40 MB resident. Start is not a target: it happens once per launch, in the background (decided 2026-12-03). Assumption | `host-bench guest` |
-| T13 | Local load of a 5 MB timeline through the read guest: at most 250 ms. Assumption | `host-bench load`. On a miss, section 11 R3 applies |
+| T13 | Local load of a 5 MB timeline through the read guest, with the compiled output check: at most 250 ms. Assumption | `host-bench load`. On a miss, section 11 R3 applies |
 
 Each migration step records its results in this file. A target that proves
 stable becomes a budget that fails CI.
