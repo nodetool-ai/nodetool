@@ -1364,8 +1364,8 @@ inline JSValue createUrlObject(JSContext* ctx, JSValueConst proto, JSClassID url
   auto sharedRec = std::make_shared<UrlRecord>(std::move(rec));
   auto sharedParams = std::make_shared<SearchParamsData>();
   sharedParams->owner = sharedRec;
-  if (sharedRec->query.has_value()) {
-    parseParamsString(*sharedRec->query, sharedParams->list);
+  if (const auto& query = sharedRec->query; query.has_value()) {
+    parseParamsString(*query, sharedParams->list);
   }
 
   JSValue paramsObj = JS_NewObjectClass(ctx, static_cast<int>(paramsClassId));
@@ -1480,14 +1480,15 @@ inline JSValue urlSetHref(JSContext* ctx, JSValueConst thisVal, int argc, JSValu
   if (!w) {
     return JS_EXCEPTION;
   }
+  UrlRecord& rec = *w->record;
   bool ok = false;
   std::string s = jsToString(ctx, argc ? argv[0] : JS_UNDEFINED, ok);
   if (!ok) return JS_EXCEPTION;
   auto parsed = parseUrl(s, nullptr);
   if (!parsed.has_value()) return JS_ThrowTypeError(ctx, "Invalid URL: %s", s.c_str());
   *w->record = std::move(*parsed);
-  if (w->record->query.has_value()) {
-    parseParamsString(*w->record->query, w->params->list);
+  if (rec.query.has_value()) {
+    parseParamsString(*rec.query, w->params->list);
   } else {
     w->params->list.clear();
   }
@@ -1514,6 +1515,7 @@ inline JSValue urlSetProtocol(JSContext* ctx, JSValueConst thisVal, int argc, JS
   if (!w) {
     return JS_EXCEPTION;
   }
+  UrlRecord& rec = *w->record;
   bool ok = false;
   std::string raw = jsToString(ctx, argc ? argv[0] : JS_UNDEFINED, ok);
   if (!ok) return JS_EXCEPTION;
@@ -1524,16 +1526,16 @@ inline JSValue urlSetProtocol(JSContext* ctx, JSValueConst thisVal, int argc, JS
     if (!isAsciiAlnum(c) && c != '+' && c != '-' && c != '.') return JS_UNDEFINED;
     lower.push_back(static_cast<char>(std::tolower(c)));
   }
-  if (isSpecialScheme(w->record->scheme) != isSpecialScheme(lower)) return JS_UNDEFINED;
-  if (lower == "file" && (!w->record->username.empty() || !w->record->password.empty() || w->record->port)) {
+  if (isSpecialScheme(rec.scheme) != isSpecialScheme(lower)) return JS_UNDEFINED;
+  if (lower == "file" && (!rec.username.empty() || !rec.password.empty() || rec.port)) {
     return JS_UNDEFINED;
   }
-  if (w->record->scheme == "file" && w->record->host && w->record->host->empty()) {
+  if (rec.scheme == "file" && rec.host && rec.host->empty()) {
     return JS_UNDEFINED;
   }
-  w->record->scheme = lower;
-  if (auto def = defaultPortFor(lower); def && w->record->port == def) {
-    w->record->port = std::nullopt;
+  rec.scheme = lower;
+  if (auto def = defaultPortFor(lower); def && rec.port == def) {
+    rec.port = std::nullopt;
   }
   return JS_UNDEFINED;
 }
@@ -1550,11 +1552,12 @@ inline JSValue urlSetUsername(JSContext* ctx, JSValueConst thisVal, int argc, JS
   if (!w) {
     return JS_EXCEPTION;
   }
+  UrlRecord& rec = *w->record;
   bool ok = false;
   std::string s = jsToString(ctx, argc ? argv[0] : JS_UNDEFINED, ok);
   if (!ok) return JS_EXCEPTION;
-  if (w->record->host.has_value() && !w->record->host->empty() && w->record->scheme != "file") {
-    w->record->username = percentEncodeUtf8(s, inUserinfoSet);
+  if (rec.host.has_value() && !rec.host->empty() && rec.scheme != "file") {
+    rec.username = percentEncodeUtf8(s, inUserinfoSet);
   }
   return JS_UNDEFINED;
 }
@@ -1571,11 +1574,12 @@ inline JSValue urlSetPassword(JSContext* ctx, JSValueConst thisVal, int argc, JS
   if (!w) {
     return JS_EXCEPTION;
   }
+  UrlRecord& rec = *w->record;
   bool ok = false;
   std::string s = jsToString(ctx, argc ? argv[0] : JS_UNDEFINED, ok);
   if (!ok) return JS_EXCEPTION;
-  if (w->record->host.has_value() && !w->record->host->empty() && w->record->scheme != "file") {
-    w->record->password = percentEncodeUtf8(s, inUserinfoSet);
+  if (rec.host.has_value() && !rec.host->empty() && rec.scheme != "file") {
+    rec.password = percentEncodeUtf8(s, inUserinfoSet);
   }
   return JS_UNDEFINED;
 }
@@ -1613,7 +1617,8 @@ inline JSValue urlSetHost(JSContext* ctx, JSValueConst thisVal, int argc, JSValu
 inline JSValue urlGetHostname(JSContext* ctx, JSValueConst thisVal, int, JSValueConst*, int magic) {
   auto* w = requireUrl(ctx, thisVal, magic);
   if (!w) return JS_EXCEPTION;
-  const std::string& h = w->record->host.has_value() ? *w->record->host : std::string{};
+  UrlRecord& rec = *w->record;
+  const std::string& h = rec.host.has_value() ? *rec.host : std::string{};
   return JS_NewStringLen(ctx, h.data(), h.size());
 }
 
@@ -1638,8 +1643,9 @@ inline JSValue urlSetHostname(JSContext* ctx, JSValueConst thisVal, int argc, JS
 inline JSValue urlGetPort(JSContext* ctx, JSValueConst thisVal, int, JSValueConst*, int magic) {
   auto* w = requireUrl(ctx, thisVal, magic);
   if (!w) return JS_EXCEPTION;
-  if (!w->record->port.has_value()) return JS_NewString(ctx, "");
-  std::string s = std::to_string(*w->record->port);
+  UrlRecord& rec = *w->record;
+  if (!rec.port.has_value()) return JS_NewString(ctx, "");
+  std::string s = std::to_string(*rec.port);
   return JS_NewStringLen(ctx, s.data(), s.size());
 }
 
@@ -1649,14 +1655,15 @@ inline JSValue urlSetPort(JSContext* ctx, JSValueConst thisVal, int argc, JSValu
   if (!w) {
     return JS_EXCEPTION;
   }
+  UrlRecord& rec = *w->record;
   bool ok = false;
   std::string s = jsToString(ctx, argc ? argv[0] : JS_UNDEFINED, ok);
   if (!ok) return JS_EXCEPTION;
-  if (!w->record->host || w->record->host->empty() || w->record->scheme == "file" || w->record->opaquePath) {
+  if (!rec.host || rec.host->empty() || rec.scheme == "file" || rec.opaquePath) {
     return JS_UNDEFINED;
   }
   if (s.empty()) {
-    w->record->port = std::nullopt;
+    rec.port = std::nullopt;
     return JS_UNDEFINED;
   }
   uint32_t port = 0;
@@ -1665,8 +1672,8 @@ inline JSValue urlSetPort(JSContext* ctx, JSValueConst thisVal, int argc, JSValu
     port = port * 10 + static_cast<uint32_t>(c - '0');
     if (port > 65535) return JS_UNDEFINED;
   }
-  auto def = defaultPortFor(w->record->scheme);
-  w->record->port = (def && *def == static_cast<uint16_t>(port))
+  auto def = defaultPortFor(rec.scheme);
+  rec.port = (def && *def == static_cast<uint16_t>(port))
                         ? std::nullopt
                         : std::optional<uint16_t>(static_cast<uint16_t>(port));
   return JS_UNDEFINED;
@@ -1700,8 +1707,9 @@ inline JSValue urlSetPathname(JSContext* ctx, JSValueConst thisVal, int argc, JS
 inline JSValue urlGetSearch(JSContext* ctx, JSValueConst thisVal, int, JSValueConst*, int magic) {
   auto* w = requireUrl(ctx, thisVal, magic);
   if (!w) return JS_EXCEPTION;
-  if (!w->record->query.has_value() || w->record->query->empty()) return JS_NewString(ctx, "");
-  std::string s = "?" + *w->record->query;
+  UrlRecord& rec = *w->record;
+  if (!rec.query.has_value() || rec.query->empty()) return JS_NewString(ctx, "");
+  std::string s = "?" + *rec.query;
   return JS_NewStringLen(ctx, s.data(), s.size());
 }
 
@@ -1711,20 +1719,21 @@ inline JSValue urlSetSearch(JSContext* ctx, JSValueConst thisVal, int argc, JSVa
   if (!w) {
     return JS_EXCEPTION;
   }
+  UrlRecord& rec = *w->record;
   bool ok = false;
   std::string s = jsToString(ctx, argc ? argv[0] : JS_UNDEFINED, ok);
   if (!ok) return JS_EXCEPTION;
   if (s.empty()) {
-    w->record->query = std::nullopt;
+    rec.query = std::nullopt;
     w->params->list.clear();
     return JS_UNDEFINED;
   }
   std::string_view v(s);
   if (v.front() == '?') v.remove_prefix(1);
-  const bool special = isSpecialScheme(w->record->scheme);
-  w->record->query =
+  const bool special = isSpecialScheme(rec.scheme);
+  rec.query =
       percentEncodeUtf8(v, [special](uint8_t b) { return inQuerySet(b, special); });
-  parseParamsString(*w->record->query, w->params->list);
+  parseParamsString(*rec.query, w->params->list);
   return JS_UNDEFINED;
 }
 
@@ -1738,10 +1747,11 @@ inline JSValue urlGetSearchParams(JSContext* ctx, JSValueConst thisVal, int, JSV
 inline JSValue urlGetHash(JSContext* ctx, JSValueConst thisVal, int, JSValueConst*, int magic) {
   auto* w = requireUrl(ctx, thisVal, magic);
   if (!w) return JS_EXCEPTION;
-  if (!w->record->fragment.has_value() || w->record->fragment->empty()) {
+  UrlRecord& rec = *w->record;
+  if (!rec.fragment.has_value() || rec.fragment->empty()) {
     return JS_NewString(ctx, "");
   }
-  std::string s = "#" + *w->record->fragment;
+  std::string s = "#" + *rec.fragment;
   return JS_NewStringLen(ctx, s.data(), s.size());
 }
 
