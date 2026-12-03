@@ -1,0 +1,275 @@
+// A loopback HTTP/1.1 server that answers like an OpenAI-compatible or an
+// Anthropic-style endpoint. The prompt text picks the scenario:
+//   SCENARIO:tool  one tool call (get_weather, {"city":"Paris"})
+//   SCENARIO:slow  text chunks every 10 ms for 30 s, for cancel tests
+//   anything else  "Hello" + " world"
+// With `redirectTo` set, every request gets a 307 to that origin.
+//
+// Thread-safe: the accept thread and one thread per connection share the
+// request log under `m_mutex`. The destructor closes the listener and joins.
+#pragma once
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstring>
+#include <mutex>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace fake_vendor {
+
+enum class Dialect { OpenAI, Anthropic };
+
+struct Request {
+    std::string method, path, body;
+    std::vector<std::pair<std::string, std::string>> headers; // names lowercase
+    std::string header(const std::string& name) const {
+        for (const auto& [k, v] : headers) if (k == name) return v;
+        return {};
+    }
+};
+
+class Server {
+public:
+    explicit Server(Dialect dialect, std::string redirectTo = {})
+        : m_dialect(dialect), m_redirectTo(std::move(redirectTo)) {
+        m_listen = ::socket(AF_INET, SOCK_STREAM, 0);
+        int one = 1;
+        ::setsockopt(m_listen, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if (m_listen < 0 || ::bind(m_listen, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0 ||
+            ::listen(m_listen, 16) != 0) {
+            throw std::runtime_error("fake vendor: cannot listen on loopback");
+        }
+        socklen_t len = sizeof addr;
+        ::getsockname(m_listen, reinterpret_cast<sockaddr*>(&addr), &len);
+        m_port = ntohs(addr.sin_port);
+        m_accept = std::thread([this] { acceptLoop(); });
+    }
+    Server(const Server&) = delete;
+    Server& operator=(const Server&) = delete;
+    ~Server() {
+        m_stop = true;
+        m_accept.join();
+        ::close(m_listen);
+        std::vector<std::thread> threads;
+        {
+            std::lock_guard lock(m_mutex);
+            threads.swap(m_threads);
+        }
+        for (auto& t : threads) t.join();
+    }
+    std::string origin() const { return "http://127.0.0.1:" + std::to_string(m_port); }
+    std::vector<Request> requests() const {
+        std::lock_guard lock(m_mutex);
+        return m_requests;
+    }
+    // Time the server saw the client close a streaming connection.
+    std::optional<std::chrono::steady_clock::time_point> closedAt() const {
+        std::lock_guard lock(m_mutex);
+        return m_closedAt;
+    }
+    int streamedChunks() const { return m_streamed.load(); }
+
+private:
+    void acceptLoop() {
+        while (!m_stop) {
+            pollfd p{m_listen, POLLIN, 0};
+            if (::poll(&p, 1, 50) <= 0) continue;
+            const int fd = ::accept(m_listen, nullptr, nullptr);
+            if (fd < 0) return;
+            std::lock_guard lock(m_mutex);
+            m_threads.emplace_back([this, fd] { serve(fd); ::close(fd); });
+        }
+    }
+
+    static bool sendAll(int fd, const std::string& s) {
+        std::size_t off = 0;
+        while (off < s.size()) {
+            const auto n = ::send(fd, s.data() + off, s.size() - off, MSG_NOSIGNAL_FLAG);
+            if (n <= 0) return false;
+            off += std::size_t(n);
+        }
+        return true;
+    }
+#ifdef MSG_NOSIGNAL
+    static constexpr int MSG_NOSIGNAL_FLAG = MSG_NOSIGNAL;
+#else
+    static constexpr int MSG_NOSIGNAL_FLAG = 0;
+#endif
+
+    // Whether the peer closed: readable with zero bytes.
+    static bool peerClosed(int fd, int waitMs) {
+        pollfd p{fd, POLLIN, 0};
+        if (::poll(&p, 1, waitMs) <= 0) return false;
+        char c;
+        return ::recv(fd, &c, 1, MSG_PEEK) <= 0;
+    }
+
+    void serve(int fd) {
+#ifdef SO_NOSIGPIPE
+        int one = 1;
+        ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
+        std::string buf;
+        char chunk[8192];
+        while (!m_stop) {
+            auto headerEnd = buf.find("\r\n\r\n");
+            while (headerEnd == std::string::npos) {
+                const auto n = ::recv(fd, chunk, sizeof chunk, 0);
+                if (n <= 0) return;
+                buf.append(chunk, std::size_t(n));
+                headerEnd = buf.find("\r\n\r\n");
+            }
+            Request req;
+            std::string head = buf.substr(0, headerEnd);
+            buf.erase(0, headerEnd + 4);
+            auto lineEnd = head.find("\r\n");
+            const std::string first = head.substr(0, lineEnd);
+            req.method = first.substr(0, first.find(' '));
+            req.path = first.substr(first.find(' ') + 1, first.rfind(' ') - first.find(' ') - 1);
+            std::size_t contentLength = 0;
+            while (lineEnd != std::string::npos) {
+                const auto next = head.find("\r\n", lineEnd + 2);
+                const std::string line = head.substr(lineEnd + 2, next == std::string::npos ? std::string::npos : next - lineEnd - 2);
+                lineEnd = next;
+                const auto colon = line.find(':');
+                if (colon == std::string::npos) continue;
+                std::string name = line.substr(0, colon);
+                for (auto& ch : name) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+                std::string value = line.substr(colon + 1);
+                while (!value.empty() && value.front() == ' ') value.erase(0, 1);
+                if (name == "content-length") contentLength = std::stoul(value);
+                req.headers.emplace_back(std::move(name), std::move(value));
+            }
+            while (buf.size() < contentLength) {
+                const auto n = ::recv(fd, chunk, sizeof chunk, 0);
+                if (n <= 0) return;
+                buf.append(chunk, std::size_t(n));
+            }
+            req.body = buf.substr(0, contentLength);
+            buf.erase(0, contentLength);
+            {
+                std::lock_guard lock(m_mutex);
+                m_requests.push_back(req);
+            }
+            if (!respond(fd, req)) return;
+        }
+    }
+
+    static std::string json(int status, const std::string& body) {
+        return "HTTP/1.1 " + std::to_string(status) + (status == 200 ? " OK" : " Error") +
+               "\r\ncontent-type: application/json\r\ncontent-length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+    }
+    static std::string sseChunk(const std::string& event, const std::string& data) {
+        std::string payload = (event.empty() ? "" : "event: " + event + "\n") + "data: " + data + "\n\n";
+        char size[32];
+        std::snprintf(size, sizeof size, "%zx\r\n", payload.size());
+        return size + payload + "\r\n";
+    }
+
+    bool respond(int fd, const Request& req) {
+        if (!m_redirectTo.empty()) {
+            return sendAll(fd, "HTTP/1.1 307 Temporary Redirect\r\nlocation: " + m_redirectTo + req.path +
+                                   "\r\ncontent-length: 0\r\n\r\n");
+        }
+        if (req.method == "GET" && req.path.starts_with("/v1/models")) {
+            if (m_dialect == Dialect::OpenAI) {
+                return sendAll(fd, json(200, R"({"object":"list","data":[{"id":"gpt-5-fake-a","object":"model"},{"id":"gpt-5-fake-b","object":"model"}]})"));
+            }
+            return sendAll(fd, json(200, R"({"data":[{"id":"claude-fake-1","type":"model","display_name":"Claude Fake","created_at":"2026-01-01T00:00:00Z"}],"has_more":false,"first_id":"claude-fake-1","last_id":"claude-fake-1"})"));
+        }
+        if (req.method != "POST") return sendAll(fd, json(404, R"({"error":{"message":"not found"}})"));
+        const bool tool = req.body.find("SCENARIO:tool") != std::string::npos;
+        const bool slow = req.body.find("SCENARIO:slow") != std::string::npos;
+        if (!sendAll(fd, "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n")) return false;
+        std::vector<std::pair<std::string, std::string>> events = m_dialect == Dialect::OpenAI ? openaiEvents(tool) : anthropicEvents(tool);
+        if (slow) {
+            const auto [head, tail] = m_dialect == Dialect::OpenAI ? openaiSlow() : anthropicSlow();
+            for (const auto& e : head) if (!sendAll(fd, sseChunk(e.first, e.second))) return false;
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+            while (std::chrono::steady_clock::now() < deadline && !m_stop) {
+                if (!sendAll(fd, sseChunk(tail.first, tail.second))) break;
+                ++m_streamed;
+                if (peerClosed(fd, 10)) break;
+            }
+            std::lock_guard lock(m_mutex);
+            m_closedAt = std::chrono::steady_clock::now();
+            return false;
+        }
+        for (const auto& e : events) if (!sendAll(fd, sseChunk(e.first, e.second))) return false;
+        return sendAll(fd, "0\r\n\r\n");
+    }
+
+    using Events = std::vector<std::pair<std::string, std::string>>;
+    static Events openaiEvents(bool tool) {
+        const std::string pre = R"({"id":"c1","object":"chat.completion.chunk","created":1,"model":"gpt-4o-mini","choices":[{"index":0,"delta":)";
+        if (tool) {
+            return {{"", pre + R"({"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"get_weather","arguments":""}}]},"finish_reason":null}]})"},
+                    {"", pre + R"({"tool_calls":[{"index":0,"function":{"arguments":"{\"city\":"}}]},"finish_reason":null}]})"},
+                    {"", pre + R"({"tool_calls":[{"index":0,"function":{"arguments":"\"Paris\"}"}}]},"finish_reason":null}]})"},
+                    {"", pre + R"({},"finish_reason":"tool_calls"}]})"},
+                    {"", "[DONE]"}};
+        }
+        return {{"", pre + R"({"role":"assistant","content":"Hello"},"finish_reason":null}]})"},
+                {"", pre + R"({"content":" world"},"finish_reason":null}]})"},
+                {"", pre + R"({},"finish_reason":"stop"}]})"},
+                {"", "[DONE]"}};
+    }
+    static std::pair<Events, std::pair<std::string, std::string>> openaiSlow() {
+        const std::string pre = R"({"id":"c1","object":"chat.completion.chunk","created":1,"model":"gpt-4o-mini","choices":[{"index":0,"delta":)";
+        return {{{"", pre + R"({"role":"assistant","content":"tick"},"finish_reason":null}]})"}},
+                {"", pre + R"({"content":" tick"},"finish_reason":null}]})"}};
+    }
+    static Events anthropicHead() {
+        return {{"message_start", R"({"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-fake-1","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":5,"output_tokens":0}}})"}};
+    }
+    static Events anthropicEvents(bool tool) {
+        Events e = anthropicHead();
+        if (tool) {
+            e.push_back({"content_block_start", R"({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"get_weather","input":{}}})"});
+            e.push_back({"content_block_delta", R"({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"city\":"}})"});
+            e.push_back({"content_block_delta", R"({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\"Paris\"}"}})"});
+            e.push_back({"content_block_stop", R"({"type":"content_block_stop","index":0})"});
+            e.push_back({"message_delta", R"({"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":7}})"});
+        } else {
+            e.push_back({"content_block_start", R"({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}})"});
+            e.push_back({"content_block_delta", R"({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}})"});
+            e.push_back({"content_block_delta", R"({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" world"}})"});
+            e.push_back({"content_block_stop", R"({"type":"content_block_stop","index":0})"});
+            e.push_back({"message_delta", R"({"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":2}})"});
+        }
+        e.push_back({"message_stop", R"({"type":"message_stop"})"});
+        return e;
+    }
+    static std::pair<Events, std::pair<std::string, std::string>> anthropicSlow() {
+        Events e = anthropicHead();
+        e.push_back({"content_block_start", R"({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}})"});
+        return {e, {"content_block_delta", R"({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" tick"}})"}};
+    }
+
+    Dialect m_dialect;
+    std::string m_redirectTo;
+    int m_listen = -1;
+    int m_port = 0;
+    std::atomic<bool> m_stop{false};
+    std::atomic<int> m_streamed{0};
+    std::thread m_accept;
+    mutable std::mutex m_mutex;
+    std::vector<std::thread> m_threads;          // guarded by m_mutex
+    std::vector<Request> m_requests;             // guarded by m_mutex
+    std::optional<std::chrono::steady_clock::time_point> m_closedAt; // guarded by m_mutex
+};
+
+} // namespace fake_vendor

@@ -1,0 +1,358 @@
+// Provider guest tests against loopback fake vendors. No live vendor calls.
+// tst_host_providers <case>: stream, tool, cancel, heap, redirect, refused,
+// models, grants, then, bench.
+#include "fake_vendor_server.h"
+#include "nodetool/host/providers.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <deque>
+#include <future>
+#include <iostream>
+#include <map>
+#include <stdexcept>
+
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#endif
+
+using namespace nodetool::host;
+using namespace std::chrono_literals;
+using Clock = std::chrono::steady_clock;
+
+namespace {
+
+constexpr const char* kKey = "sk-test-SECRET-4f1e9a";
+
+void require(bool ok, const std::string& message) {
+    if (!ok) throw std::runtime_error(message);
+}
+
+double ms(Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); }
+
+// Thread-safe: an immutable map.
+class MapSecrets final : public SecretSource {
+public:
+    explicit MapSecrets(std::map<std::string, std::string> keys) : m_keys(std::move(keys)) {}
+    std::optional<std::string> read(std::string_view name) override {
+        auto it = m_keys.find(std::string(name));
+        if (it == m_keys.end()) return std::nullopt;
+        return it->second;
+    }
+private:
+    const std::map<std::string, std::string> m_keys;
+};
+
+bool loopbackHttp(const std::string& url) {
+    return url.starts_with("http://127.0.0.1:");
+}
+bool anyAddress(const sockaddr*) { return true; }
+
+struct Setup {
+    std::map<std::string, std::string> baseUrls;
+    bool loopbackPublic = false;
+    bool trackHeap = false;
+    bool grantChat = true;
+};
+
+std::unique_ptr<ProviderHost> openHost(const Setup& s) {
+    ProviderOptions options;
+    options.guestBundle = NODETOOL_PROVIDER_GUEST_BUNDLE;
+    options.baseUrls = s.baseUrls;
+    options.secrets = std::make_shared<MapSecrets>(std::map<std::string, std::string>{
+        {"OPENAI_API_KEY", kKey}, {"ANTHROPIC_API_KEY", kKey}});
+    options.trackGuestHeap = s.trackHeap;
+    if (s.loopbackPublic) options.publicPolicy = {"http,https", loopbackHttp, anyAddress};
+    ProviderGrants grants;
+    grants.providerIds = {"openai", "anthropic"};
+    grants.providerChat = s.grantChat;
+    auto host = providers::open(std::move(options), std::move(grants));
+    require(host.has_value(), "open failed");
+    return std::move(host).value();
+}
+
+ChatRequest request(const std::string& provider, const std::string& prompt) {
+    ChatRequest r;
+    r.providerId = provider;
+    r.model = provider == "openai" ? "gpt-4o-mini" : "claude-fake-1";
+    r.messages = {{ChatMessage::Role::User, prompt, {}, {}}};
+    r.maxTokens = 64;
+    if (prompt.find("tool") != std::string::npos) {
+        r.tools = {{"get_weather", "Get the weather for a city",
+                    R"({"type":"object","properties":{"city":{"type":"string"}},"required":["city"]})"}};
+    }
+    return r;
+}
+
+struct Collected {
+    std::string text;
+    std::vector<ToolCallChunk> calls;
+    std::optional<Error> error;
+};
+
+Collected collect(ChatStream& stream) {
+    Collected out;
+    for (;;) {
+        auto next = stream.next();
+        if (!next) { out.error = next.error(); return out; }
+        if (next.value().empty()) return out;
+        for (const auto& c : next.value()) {
+            if (c.kind == ChatChunk::Kind::ToolCall) out.calls.push_back(c.toolCall);
+            else if (c.kind == ChatChunk::Kind::Text) out.text += c.text;
+        }
+    }
+}
+
+const char* dialectName(fake_vendor::Dialect d) { return d == fake_vendor::Dialect::OpenAI ? "openai" : "anthropic"; }
+
+void checkKeyHeader(const fake_vendor::Request& r, fake_vendor::Dialect d) {
+    const std::string got = d == fake_vendor::Dialect::OpenAI ? r.header("authorization") : r.header("x-api-key");
+    const std::string want = d == fake_vendor::Dialect::OpenAI ? std::string("Bearer ") + kKey : kKey;
+    require(got == want, std::string("vendor saw auth '") + got + "'");
+}
+
+void testStream() {
+    for (auto d : {fake_vendor::Dialect::OpenAI, fake_vendor::Dialect::Anthropic}) {
+        fake_vendor::Server server(d);
+        auto host = openHost({{{dialectName(d), server.origin()}}});
+        auto stream = host->chat(request(dialectName(d), "say hi"));
+        auto got = collect(stream);
+        require(!got.error, std::string(dialectName(d)) + " stream failed: " + (got.error ? got.error->message : ""));
+        require(got.text == "Hello world", std::string(dialectName(d)) + " text was '" + got.text + "'");
+        require(stream.end().has_value(), "end missing");
+        const auto reqs = server.requests();
+        require(!reqs.empty(), "vendor saw no request");
+        checkKeyHeader(reqs.back(), d);
+        std::cout << dialectName(d) << " stream ok\n";
+    }
+}
+
+void testTool() {
+    for (auto d : {fake_vendor::Dialect::OpenAI, fake_vendor::Dialect::Anthropic}) {
+        fake_vendor::Server server(d);
+        auto host = openHost({{{dialectName(d), server.origin()}}});
+        auto stream = host->chat(request(dialectName(d), "SCENARIO:tool weather"));
+        auto got = collect(stream);
+        require(!got.error, std::string(dialectName(d)) + " tool failed: " + (got.error ? got.error->message : ""));
+        require(got.calls.size() == 1, std::string(dialectName(d)) + " tool calls: " + std::to_string(got.calls.size()));
+        require(got.calls[0].name == "get_weather", "tool name " + got.calls[0].name);
+        require(got.calls[0].argsJson.find("Paris") != std::string::npos, "tool args " + got.calls[0].argsJson);
+        require(server.requests().back().body.find("get_weather") != std::string::npos, "tool not sent");
+        std::cout << dialectName(d) << " tool ok\n";
+    }
+}
+
+void testCancel() {
+    for (auto d : {fake_vendor::Dialect::OpenAI, fake_vendor::Dialect::Anthropic}) {
+        fake_vendor::Server server(d);
+        auto host = openHost({{{dialectName(d), server.origin()}}});
+        auto stream = host->chat(request(dialectName(d), "SCENARIO:slow"));
+        auto first = stream.next();
+        require(first.has_value() && !first.value().empty(), "no first chunk");
+        Clock::time_point cancelAt;
+        auto canceller = std::async(std::launch::async, [&] {
+            std::this_thread::sleep_for(30ms);
+            cancelAt = Clock::now();
+            stream.cancel();
+        });
+        Result<std::span<const ChatChunk>> last = std::span<const ChatChunk>();
+        for (;;) {
+            last = stream.next();
+            if (!last || last.value().empty()) break;
+        }
+        const auto returnedAt = Clock::now();
+        canceller.get();
+        require(!last && last.error().code == Errc::Cancelled, "next did not end with Cancelled");
+        const double nextMs = ms(returnedAt - cancelAt);
+        require(nextMs <= 20, "next ended " + std::to_string(nextMs) + " ms after cancel");
+        auto again = stream.next();
+        require(!again && again.error().code == Errc::Cancelled, "a chunk arrived after Cancelled");
+        std::optional<Clock::time_point> closed;
+        for (int i = 0; i < 100 && !(closed = server.closedAt()); ++i) std::this_thread::sleep_for(2ms);
+        require(closed.has_value(), "vendor never saw the socket close");
+        const double closeMs = ms(closed.value_or(cancelAt) - cancelAt);
+        require(closeMs <= 100, "socket closed " + std::to_string(closeMs) + " ms after cancel");
+        std::cout << dialectName(d) << " cancel ok: next " << nextMs << " ms, socket " << closeMs << " ms\n";
+    }
+}
+
+void testHeap() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    auto host = openHost({.baseUrls = {{"openai", server.origin()}}, .trackHeap = true});
+    auto stream = host->chat(request("openai", "say hi"));
+    auto got = collect(stream);
+    require(!got.error, "chat failed");
+    checkKeyHeader(server.requests().back(), fake_vendor::Dialect::OpenAI);
+    auto placeholder = host->guestHeapContains("host-injected");
+    require(placeholder.has_value() && placeholder.value(), "the heap scan did not find the placeholder");
+    auto key = host->guestHeapContains(kKey);
+    require(key.has_value(), "heap scan failed");
+    require(!key.value(), "the key is in the guest heap");
+    std::cout << "heap ok: key absent, placeholder present\n";
+}
+
+// A base URL that redirects to another origin: the hop arrives without the key.
+void testRedirect() {
+    fake_vendor::Server foreign(fake_vendor::Dialect::OpenAI);
+    fake_vendor::Server base(fake_vendor::Dialect::OpenAI, foreign.origin());
+    auto host = openHost({.baseUrls = {{"openai", base.origin()}}, .loopbackPublic = true});
+    auto stream = host->chat(request("openai", "say hi"));
+    auto got = collect(stream);
+    require(!got.error, "redirected chat failed: " + (got.error ? got.error->message : ""));
+    require(!base.requests().empty(), "base saw no request");
+    checkKeyHeader(base.requests().back(), fake_vendor::Dialect::OpenAI);
+    const auto hops = foreign.requests();
+    require(!hops.empty(), "the redirect target saw no request");
+    for (const auto& r : hops) {
+        for (const auto& [name, value] : r.headers) {
+            require(value.find(kKey) == std::string::npos, "the key reached the foreign origin in " + name);
+            require(value.find("host-injected") == std::string::npos, "the placeholder reached the foreign origin in " + name);
+        }
+    }
+    std::cout << "redirect ok: foreign origin got " << hops.size() << " request(s) without the key\n";
+}
+
+// Under the default safeFetch policy a redirect to loopback is refused.
+void testRefused() {
+    fake_vendor::Server foreign(fake_vendor::Dialect::OpenAI);
+    fake_vendor::Server base(fake_vendor::Dialect::OpenAI, foreign.origin());
+    auto host = openHost({.baseUrls = {{"openai", base.origin()}}});
+    auto stream = host->chat(request("openai", "say hi"));
+    auto got = collect(stream);
+    require(got.error.has_value(), "the redirect to loopback was followed");
+    require(foreign.requests().empty(), "the loopback target saw a request");
+    require(host->stats().netRefused >= 1, "Provider net did not count a refusal");
+    std::cout << "refused ok: " << got.error.value_or(Error{}).message.substr(0, 80) << "\n";
+}
+
+void testModels() {
+    fake_vendor::Server openai(fake_vendor::Dialect::OpenAI);
+    fake_vendor::Server anthropic(fake_vendor::Dialect::Anthropic);
+    auto host = openHost({{{"openai", openai.origin()}, {"anthropic", anthropic.origin()}}});
+    auto providers = host->listProviders().wait();
+    require(providers.has_value() && providers.value().size() == 2, "listProviders");
+    for (const auto& p : providers.value()) require(p.configured, p.id + " not configured");
+    auto models = host->listModels(Capability::Chat).wait();
+    require(models.has_value(), "listModels failed: " + (models ? "" : models.error().message));
+    auto has = [&](const std::string& provider, const std::string& id) {
+        return std::ranges::any_of(models.value(), [&](const ModelInfo& m) { return m.providerId == provider && m.id == id; });
+    };
+    require(has("openai", "gpt-5-fake-a"), "openai model missing");
+    require(has("anthropic", "claude-fake-1"), "anthropic model missing");
+    checkKeyHeader(openai.requests().back(), fake_vendor::Dialect::OpenAI);
+    checkKeyHeader(anthropic.requests().back(), fake_vendor::Dialect::Anthropic);
+    std::cout << "models ok: " << models.value().size() << " models\n";
+}
+
+void testGrants() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    auto host = openHost({.baseUrls = {{"openai", server.origin()}}, .grantChat = false});
+    auto stream = host->chat(request("openai", "say hi"));
+    auto got = collect(stream);
+    require(got.error && got.error->code == Errc::NotGranted, "chat ran without a grant");
+    auto other = openHost({{{"openai", server.origin()}}});
+    auto gemini = other->chat(request("gemini", "say hi"));
+    auto g = collect(gemini);
+    require(g.error && g.error->code == Errc::NotGranted, "chat ran for an ungranted provider");
+    std::this_thread::sleep_for(50ms);
+    require(server.requests().empty(), "a refused chat made a request");
+    std::cout << "grants ok\n";
+}
+
+// Thread-safe post queue, drained on the test thread.
+class Queue final : public Receiver {
+public:
+    void post(std::function<void()> fn) override { std::lock_guard l(m); q.push_back(std::move(fn)); }
+    void drain() { std::deque<std::function<void()>> d; { std::lock_guard l(m); d.swap(q); } for (auto& f : d) f(); }
+private:
+    std::mutex m;
+    std::deque<std::function<void()>> q;
+};
+
+void testThen() {
+    fake_vendor::Server server(fake_vendor::Dialect::Anthropic);
+    auto host = openHost({{{"anthropic", server.origin()}}});
+    auto queue = std::make_shared<Queue>();
+    std::string text;
+    int ends = 0;
+    bool ok = false;
+    auto task = host->chat(request("anthropic", "say hi")).then(queue,
+        [&](std::span<const ChatChunk> chunks) { for (const auto& c : chunks) text += c.text; },
+        [&](Result<ChatEnd> end) { ++ends; ok = end.has_value(); });
+    const auto deadline = Clock::now() + 10s;
+    while (ends == 0 && Clock::now() < deadline) { queue->drain(); std::this_thread::sleep_for(1ms); }
+    require(ends == 1 && ok && text == "Hello world", "then delivery: '" + text + "'");
+    std::cout << "then ok\n";
+}
+
+std::uint64_t residentBytes() {
+#if defined(__APPLE__)
+    mach_task_basic_info info{};
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS) {
+        return info.resident_size;
+    }
+#endif
+    return 0;
+}
+
+void bench() {
+    {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    const auto before = residentBytes();
+    auto host = openHost({{{"openai", server.origin()}}});
+    while (host->stats().startMs == 0) std::this_thread::sleep_for(1ms);
+    auto warm = host->chat(request("openai", "say hi"));
+    (void)collect(warm);
+    const auto afterStart = residentBytes();
+    const auto heapStart = host->stats().heapBytes;
+    std::vector<ChatStream> streams;
+    for (int i = 0; i < 8; ++i) streams.push_back(host->chat(request("openai", "SCENARIO:slow")));
+    for (auto& s : streams) (void)s.next();
+    std::this_thread::sleep_for(500ms);
+    const auto during = residentBytes();
+    const auto heapDuring = host->stats().heapBytes;
+    for (auto& s : streams) s.cancel();
+    std::cout << "T16 after start: RSS delta " << (afterStart - before) / 1048576.0 << " MiB, guest heap "
+              << heapStart / 1048576.0 << " MiB\n";
+    std::cout << "T16 8 streams: RSS delta " << (during - before) / 1048576.0 << " MiB, guest heap "
+              << heapDuring / 1048576.0 << " MiB\n";
+    }
+    std::vector<double> starts;
+    for (int i = 0; i < 11; ++i) {
+        auto host = openHost({});
+        auto p = host->listProviders().wait(); // waits only for the key read
+        (void)p;
+        double start = 0;
+        for (int t = 0; t < 2000 && (start = host->stats().startMs) == 0; ++t) std::this_thread::sleep_for(1ms);
+        starts.push_back(start);
+    }
+    std::ranges::sort(starts);
+    std::cout << "T14 guest start from source, 11 runs: p50 " << starts[5] << " ms, p95 " << starts[10] << " ms\n";
+
+}
+
+} // namespace
+
+int main(int argc, char** argv) try {
+    const std::string which = argc > 1 ? argv[1] : "all";
+    const std::map<std::string, void (*)()> cases{
+        {"stream", testStream}, {"tool", testTool}, {"cancel", testCancel}, {"heap", testHeap},
+        {"redirect", testRedirect}, {"refused", testRefused}, {"models", testModels},
+        {"grants", testGrants}, {"then", testThen}, {"bench", bench}};
+    try {
+        if (which == "all") {
+            for (const auto& [name, fn] : cases) if (name != "bench") fn();
+        } else {
+            auto it = cases.find(which);
+            require(it != cases.end(), "unknown case " + which);
+            it->second();
+        }
+    } catch (const std::exception& e) {
+        std::cerr << "FAIL " << which << ": " << e.what() << "\n";
+        return 1;
+    }
+    return 0;
+} catch (...) {
+    return 2;
+}

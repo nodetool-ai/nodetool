@@ -1,0 +1,157 @@
+// Providers: chat with the TypeScript provider classes in a QuickJS guest,
+// with no server (design sections 7.9 and 8.8, D19 to D22). This first slice
+// has listProviders, listModels and chat. embed and generate fail with
+// Unsupported.
+#pragma once
+
+#include "nodetool/host/result.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <optional>
+#include <span>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <vector>
+
+struct sockaddr;
+
+namespace nodetool::host {
+
+enum class Capability : std::uint8_t { Chat, Embeddings, Image, Audio, Video, Model3D };
+
+// Immutable value.
+struct ProviderGrants {
+    std::vector<std::string> providerIds; // empty: none
+    bool providerChat = false;            // includes tool calls
+    bool providerEmbeddings = false;
+    bool providerImage = false, providerAudio = false;
+    bool providerVideo = false, provider3D = false;
+};
+
+// Immutable values, safe to hand to another thread.
+struct ModelInfo {
+    std::string providerId, id, name;
+    std::vector<Capability> capabilities;
+};
+struct ProviderInfo {
+    std::string id, name;
+    std::vector<Capability> capabilities;
+    bool configured = false;
+    std::string unavailableReason;
+};
+struct ToolCallChunk { std::string id, name, argsJson; };
+struct ChatMessage {
+    enum class Role : std::uint8_t { System, User, Assistant, Tool } role = Role::User;
+    std::string text;
+    std::vector<ToolCallChunk> toolCalls; // assistant turns that called tools
+    std::string toolCallId;               // tool results
+};
+struct ToolSpec { std::string name, description, inputSchemaJson; };
+struct ChatChunk {
+    enum class Kind : std::uint8_t { Text, Thinking, ToolCall } kind = Kind::Text;
+    std::string text;
+    ToolCallChunk toolCall;
+};
+struct ChatEnd {
+    std::uint64_t inputTokens = 0, outputTokens = 0;
+    std::optional<double> costUsd;
+};
+struct ChatRequest {
+    std::string providerId, model;
+    std::vector<ChatMessage> messages;
+    std::vector<ToolSpec> tools;
+    std::optional<std::uint32_t> maxTokens;
+    Priority priority = Priority::Interactive;
+};
+
+namespace detail { struct ChatState; }
+
+// A running chat turn. One owning thread. The destructor cancels it.
+class [[nodiscard]] ChatStream {
+public:
+    explicit ChatStream(std::shared_ptr<detail::ChatState> state);
+    ChatStream(const ChatStream&) = delete;
+    ChatStream& operator=(const ChatStream&) = delete;
+    ChatStream(ChatStream&&) noexcept;
+    ChatStream& operator=(ChatStream&&) noexcept;
+    ~ChatStream();
+    // Worker threads only. Waits for the next chunks. An empty span: the end,
+    // whose result is in `end()`. Chunks stay valid until the next call.
+    Result<std::span<const ChatChunk>> next(std::stop_token stop = {});
+    // After next returned an empty span: the end of the turn.
+    Result<ChatEnd> end() const;
+    // Receiver's thread. `chunks` runs once per batch, `end` runs once.
+    Task then(std::shared_ptr<Receiver> on,
+              std::function<void(std::span<const ChatChunk>)> chunks,
+              std::function<void(Result<ChatEnd>)> end) &&;
+    // Any thread. The turn ends with Cancelled.
+    void cancel();
+private:
+    // Shared with the guest thread that produces the chunks.
+    std::shared_ptr<detail::ChatState> m_state;
+    std::vector<ChatChunk> m_batch;
+};
+
+struct EmbeddingRequest { std::string providerId, model; std::vector<std::string> inputs; };
+struct Embeddings { std::vector<std::vector<float>> vectors; };
+
+// Thread-safe.
+class Providers {
+public:
+    virtual ~Providers() = default;
+    virtual Op<std::vector<ProviderInfo>> listProviders() = 0;
+    virtual Op<std::vector<ModelInfo>> listModels(Capability capability) = 0;
+    virtual ChatStream chat(ChatRequest request) = 0;
+    virtual Op<Embeddings> embed(EmbeddingRequest request) = 0;
+};
+
+// Holds a key by name. Thread-safe. Called on the Work lane only.
+class SecretSource {
+public:
+    virtual ~SecretSource() = default;
+    virtual std::optional<std::string> read(std::string_view name) = 0;
+};
+
+// Where a URL outside every provider's origins may go. The default is the
+// safeFetch policy. Tests replace it to reach a loopback server.
+struct ProviderPublicPolicy {
+    const char* protocols = "https";
+    bool (*urlAllowed)(const std::string& url) = nullptr;
+    bool (*addressAllowed)(const sockaddr* address) = nullptr;
+};
+
+// Probes for tests and benches. Immutable value.
+struct ProviderGuestStats {
+    double startMs = 0;              // bundle evaluation, from source
+    std::uint64_t heapBytes = 0;     // QuickJS malloc_size
+    std::uint64_t netRequests = 0, netRefused = 0, socketsClosed = 0;
+};
+
+// Value. `secrets` null: no keys (a keychain source is not built yet).
+struct ProviderOptions {
+    std::filesystem::path guestBundle;
+    std::map<std::string, std::string> baseUrls; // provider id -> user-set origin
+    std::shared_ptr<SecretSource> secrets;       // shared with the embedder
+    ProviderPublicPolicy publicPolicy;
+    bool trackGuestHeap = false;                 // tests: keep a list of live guest blocks
+};
+
+// The standalone Providers. Its guest starts in the background; a first call
+// waits for it.
+class ProviderHost : public Providers {
+public:
+    // Thread-safe probes.
+    virtual ProviderGuestStats stats() = 0;
+    // Tests: whether any live guest heap block holds `needle`. Needs trackGuestHeap.
+    virtual Result<bool> guestHeapContains(std::string needle) = 0;
+};
+
+namespace providers {
+Result<std::unique_ptr<ProviderHost>> open(ProviderOptions options, ProviderGrants grants);
+}
+
+} // namespace nodetool::host
