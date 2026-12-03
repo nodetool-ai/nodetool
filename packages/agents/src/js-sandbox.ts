@@ -3187,16 +3187,17 @@ async function executeInSandbox(
 }
 
 // ---------------------------------------------------------------------------
-// Guest preludes for tool-bridged hosts
+// Static-analysis virtual module builder for `nodetool.*` and `tools.*`
 // ---------------------------------------------------------------------------
 
 /**
  * Re-exported here because `./js-sandbox` is the one browser-safe subpath
  * export of this package: `nodetool.code.Code` (packages/code-nodes) is
- * bundled for the in-browser runner and must reach these prelude strings
- * without importing the package index, which drags the whole toolbelt —
- * native canvas, IMAP, execution — into a web build. Both modules are pure
- * strings over leaf imports.
+ * bundled for the in-browser runner and must reach these helpers without
+ * importing the package index, which drags server-only tools into a web build.
  */
-export { TOOLS_PRELUDE } from "./codeact/tools-prelude.js";
-export { NODETOOL_API_PRELUDE_FULL } from "./codeact/nodetool-api.js";
+export {
+  prepareNodetoolModules,
+  mergeCapabilityFacades,
+  type PreparedNodetoolModules
+} from "./codeact/nodetool-api-modules.js";

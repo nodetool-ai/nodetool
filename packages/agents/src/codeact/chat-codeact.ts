@@ -94,12 +94,15 @@ import {
 import { actionLineOffset, annotateFailure } from "./action-diagnostics.js";
 import { dslSourceLineGlobals } from "../graph-dsl-source-lines.js";
 import {
-  NODETOOL_API_PRELUDE_FULL,
   buildNodetoolApiPromptSection,
   hasNodetoolApiTools,
   nodetoolApiCoveredToolNames,
   renderNodetoolNamespaceLine
 } from "./nodetool-api.js";
+import {
+  mergeCapabilityFacades,
+  prepareNodetoolModules
+} from "./nodetool-api-modules.js";
 import {
   isFiniteNumber,
   isNonEmptyString,
@@ -611,10 +614,6 @@ export function createChatCodeActSession(
 
   const preludeParts = [CODEACT_PRELUDE];
   if (withGraphModel) preludeParts.push(GRAPH_MODEL_PRELUDE);
-  // Always: `nodetool` carries tool discovery and package discovery, which a
-  // belt with no platform tools still needs. Every method whose tool is missing
-  // throws and names it, so an empty belt degrades to that.
-  preludeParts.push(NODETOOL_API_PRELUDE_FULL);
   const prelude = preludeParts.join("\n");
 
   const executeAction = async (
@@ -662,6 +661,19 @@ export function createChatCodeActSession(
         toolCalls: 0
       } satisfies ActionObservation);
     }
+    const preparedApi = prepareNodetoolModules(code);
+    if (!preparedApi.ok) {
+      return JSON.stringify({
+        ok: false,
+        error: preparedApi.error,
+        toolCalls: 0
+      } satisfies ActionObservation);
+    }
+    const effectivePrelude = `${preparedApi.imports}${prelude}`;
+    const mergedCapabilities = mergeCapabilityFacades(
+      platform.mount,
+      preparedApi.facades
+    );
     const mount = mountActionModules(
       code,
       sandboxPackages,
@@ -722,13 +734,13 @@ export function createChatCodeActSession(
       : undefined;
 
     const sandboxOptions: RunSandboxOptions = {
-      code: `${prelude}\n${code}`,
+      code: `${effectivePrelude}\n${code}`,
       timeoutMs: options.actionTimeoutMs ?? DEFAULT_CODEACT_ACTION_TIMEOUT_MS,
       signal: options.signal,
       clock: options.clock,
       limits: { maxFetchCalls: 0 },
       modules: mount.modules,
-      capabilities: platform.mount,
+      capabilities: mergedCapabilities,
       globals: {
         __callTool: callTool,
         __toolNames: toolNames,
@@ -736,7 +748,7 @@ export function createChatCodeActSession(
         __finish: finishBridge,
         __searchTools: searchToolsBridge,
         __graphQueues: graphQueues,
-        ...dslSourceLineGlobals(actionLineOffset(prelude, code), code)
+        ...dslSourceLineGlobals(actionLineOffset(effectivePrelude, code), code)
       }
     };
     if (resolveMediaRef !== undefined) {
@@ -758,7 +770,7 @@ export function createChatCodeActSession(
     } else {
       Object.assign(
         observation,
-        annotateFailure(outcome.error, outcome.stack, prelude, code)
+        annotateFailure(outcome.error, outcome.stack, effectivePrelude, code)
       );
       const ran = completedCallsNote(action.completed);
       if (ran !== null) observation.error = `${observation.error ?? ""}\n${ran}`;

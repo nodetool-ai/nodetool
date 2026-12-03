@@ -1092,3 +1092,189 @@ export function plannedCodeStepProblems(
   }
   return problems;
 }
+
+/** Result of statically analyzing `nodetool.*` and `tools.*` surface access. */
+export interface NodetoolSurfaceAnalysis {
+  /** Whether the code references `nodetool` at all. */
+  usesNodetool: boolean;
+  /** Whether a reference does not name its member statically. */
+  usesWholeNodetool: boolean;
+  /** Distinct top-level member names accessed statically on `nodetool`. */
+  nodetoolMembers: string[];
+  /** Whether the code references `tools` at all. */
+  usesTools: boolean;
+  /** Distinct member names accessed statically on `tools`. */
+  toolsMembers: string[];
+  /** Whether the code references the `__toolNames` diagnostic global. */
+  usesToolNames: boolean;
+  /** Policy errors for private api imports. */
+  errors: string[];
+}
+
+function isFreeIdentifierRead(
+  node: acorn.AnyNode,
+  parent: acorn.AnyNode | undefined
+): boolean {
+  if (!parent) return true;
+  switch (parent.type) {
+    case "MemberExpression":
+      if (parent.property === node && !parent.computed) return false;
+      return true;
+    case "Property":
+      if (parent.key === node && !parent.computed && !parent.shorthand) {
+        return false;
+      }
+      return true;
+    case "MethodDefinition":
+    case "PropertyDefinition":
+      if (parent.key === node && !parent.computed) return false;
+      return true;
+    case "LabeledStatement":
+    case "BreakStatement":
+    case "ContinueStatement":
+      if (parent.label === node) return false;
+      return true;
+    case "MetaProperty":
+    case "ImportSpecifier":
+    case "ImportDefaultSpecifier":
+    case "ImportNamespaceSpecifier":
+    case "ExportSpecifier":
+      return false;
+    case "VariableDeclarator":
+    case "FunctionDeclaration":
+    case "FunctionExpression":
+    case "ClassDeclaration":
+    case "ClassExpression":
+      if (parent.id === node) return false;
+      return true;
+    default:
+      return true;
+  }
+}
+
+/**
+ * Inspect `nodetool.*` and `tools.*` references statically so hosts can mount
+ * only the referenced virtual modules. A use that does not name its member
+ * statically (`nodetool[key]`, reflection, a bare reference) needs all of them.
+ */
+export function analyzeNodetoolSurface(
+  statements: readonly CodeBodyStatement[]
+): NodetoolSurfaceAnalysis {
+  const bound = collectBoundNamesFrom(statements);
+  const nodetoolMembers = new Set<string>();
+  const toolsMembers = new Set<string>();
+  const errors = new Set<string>();
+  let usesToolNames = false;
+  let usesWholeNodetool = false;
+  let usesTools = false;
+  let probesNodetool = false;
+
+  for (const specifier of staticImportSpecifiers(statements)) {
+    if (specifier.startsWith("nodetool:api/")) {
+      errors.add(
+        `Importing "${specifier}" directly is not allowed. Access nodetool.<namespace> statically instead.`
+      );
+    }
+  }
+
+  const seenPositions = new Set<number>();
+  walk(statements, (node, ancestors) => {
+    if (node.type !== "Identifier") return;
+    if (
+      node.name !== "nodetool" &&
+      node.name !== "tools" &&
+      node.name !== "__toolNames"
+    ) {
+      return;
+    }
+    if (bound.has(node.name)) return;
+    const parent = ancestors[ancestors.length - 2];
+    if (!isFreeIdentifierRead(node, parent)) return;
+    if (seenPositions.has(node.start)) return;
+    seenPositions.add(node.start);
+
+    if (node.name === "__toolNames") {
+      usesToolNames = true;
+      return;
+    }
+
+    // `typeof nodetool` only asks whether the object is mounted, so mount it.
+    if (
+      node.name === "nodetool" &&
+      parent?.type === "UnaryExpression" &&
+      parent.operator === "typeof"
+    ) {
+      probesNodetool = true;
+      return;
+    }
+
+    if (node.name === "nodetool") {
+      if (
+        parent?.type === "MemberExpression" &&
+        parent.object === node &&
+        !parent.computed &&
+        parent.property.type === "Identifier"
+      ) {
+        nodetoolMembers.add(parent.property.name);
+      } else {
+        usesWholeNodetool = true;
+      }
+      return;
+    }
+
+    usesTools = true;
+    if (
+      parent?.type === "MemberExpression" &&
+      parent.object === node &&
+      !parent.computed &&
+      parent.property.type === "Identifier"
+    ) {
+      toolsMembers.add(parent.property.name);
+    }
+  });
+
+  return {
+    usesNodetool: probesNodetool || usesWholeNodetool || nodetoolMembers.size > 0,
+    usesWholeNodetool,
+    nodetoolMembers: [...nodetoolMembers].sort(),
+    usesTools,
+    toolsMembers: [...toolsMembers].sort(),
+    usesToolNames,
+    errors: [...errors]
+  };
+}
+
+const EMPTY_SURFACE_ANALYSIS: NodetoolSurfaceAnalysis = {
+  usesNodetool: false,
+  usesWholeNodetool: false,
+  nodetoolMembers: [],
+  usesTools: false,
+  toolsMembers: [],
+  usesToolNames: false,
+  errors: []
+};
+
+/**
+ * Convenience wrapper around {@link analyzeNodetoolSurface} with a fast regex
+ * pre-check so ordinary Code nodes that never mention `nodetool` or `tools`
+ * avoid parsing completely.
+ */
+export function analyzeNodetoolSurfaceFromCode(
+  code: string
+): NodetoolSurfaceAnalysis {
+  if (
+    !/\b(?:nodetool|tools|__toolNames)\b/.test(code) &&
+    !code.includes("nodetool:api/")
+  ) {
+    return EMPTY_SURFACE_ANALYSIS;
+  }
+  const parsed = parseCodeBody(code);
+  if ("error" in parsed) {
+    // Legacy `yield` bodies are rewritten before execution; try analyzing the
+    // rewritten body so `nodetool.*` inside yield streams is still discovered.
+    const rewritten = parseCodeBody(code.replace(/\byield\b/g, "yield_"));
+    if ("error" in rewritten) return EMPTY_SURFACE_ANALYSIS;
+    return analyzeNodetoolSurface(rewritten.statements);
+  }
+  return analyzeNodetoolSurface(parsed.statements);
+}

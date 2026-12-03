@@ -1,0 +1,91 @@
+{
+  "nodes": [
+    {
+      "id": "osc",
+      "type": "nodetool.audio.synth.Oscillator",
+      "properties": {
+        "waveform": "square",
+        "frequency": 110,
+        "amplitude": 0.6
+      }
+    },
+    {
+      "id": "sgain",
+      "type": "nodetool.audio.realtime.StreamingGain",
+      "properties": {}
+    },
+    {
+      "id": "slp",
+      "type": "nodetool.audio.realtime.StreamingLowPass",
+      "properties": {}
+    },
+    {
+      "id": "shp",
+      "type": "nodetool.audio.realtime.StreamingHighPass",
+      "properties": {}
+    },
+    {
+      "id": "render",
+      "type": "nodetool.audio.realtime.ChunksToAudio",
+      "properties": {
+        "duration": 4
+      }
+    },
+    {
+      "id": "info",
+      "type": "nodetool.audio.GetAudioInfo",
+      "properties": {}
+    },
+    {
+      "id": "out",
+      "type": "nodetool.output.Output",
+      "properties": {
+        "name": "result"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "osc",
+      "sourceHandle": "chunk",
+      "target": "sgain",
+      "targetHandle": "chunk"
+    },
+    {
+      "id": "e2",
+      "source": "sgain",
+      "sourceHandle": "chunk",
+      "target": "slp",
+      "targetHandle": "chunk"
+    },
+    {
+      "id": "e3",
+      "source": "slp",
+      "sourceHandle": "chunk",
+      "target": "shp",
+      "targetHandle": "chunk"
+    },
+    {
+      "id": "e4",
+      "source": "shp",
+      "sourceHandle": "chunk",
+      "target": "render",
+      "targetHandle": "chunk"
+    },
+    {
+      "id": "e5",
+      "source": "render",
+      "sourceHandle": "audio",
+      "target": "info",
+      "targetHandle": "audio"
+    },
+    {
+      "id": "e_out",
+      "source": "info",
+      "sourceHandle": "sample_rate",
+      "target": "out",
+      "targetHandle": "value"
+    }
+  ]
+}

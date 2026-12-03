@@ -700,6 +700,9 @@ nodetool workflows migrate-code-inputs --dry-run
 
 # Then do it
 nodetool workflows migrate-code-inputs
+
+# The same command without the workflows prefix
+nodetool migrate-code-inputs
 ```
 
 Each rewritten node prints one line naming the inputs it moved, followed by a

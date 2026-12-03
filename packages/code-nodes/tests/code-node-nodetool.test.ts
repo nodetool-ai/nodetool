@@ -143,11 +143,12 @@ describe("CodeNode — nodetool object model", () => {
       } catch (e) {
         error = e.message;
       }
-      return { caps, error };
+      return { caps, hasTools: typeof tools === "object", error };
       `,
       fakeContext
     );
     expect(r["caps"]).toEqual({});
+    expect(r["hasTools"]).toBe(true);
     expect(String(r["error"])).toContain("list_workflows");
   });
 
@@ -160,11 +161,68 @@ describe("CodeNode — nodetool object model", () => {
       } catch (e) {
         error = e.message;
       }
-      return { caps, hasTools: typeof tools === "object", error };
+      return { caps, error };
     `);
     expect(r["caps"]).toEqual({});
-    expect(r["hasTools"]).toBe(true);
     expect(String(r["error"])).toContain("list_assets");
+  });
+
+  it("supports dynamic access on nodetool and its namespaces", async () => {
+    const listTool = new FakeListWorkflowsTool();
+    setCodeNodeTools([listTool]);
+    await runNode(
+      'const ns = "workflows"; const m = "list"; return await nodetool[ns][m]();',
+      fakeContext
+    );
+    await runNode(
+      'const m = "list"; return await nodetool.workflows[m]();',
+      fakeContext
+    );
+    expect(listTool.calls).toHaveLength(2);
+  });
+
+  it("supports reflection and bare references, with every member mounted", async () => {
+    const r = await runNode(
+      `const { models } = nodetool;
+       return {
+         all: Object.keys(nodetool).includes("workflows"),
+         has: "list" in nodetool.workflows,
+         copy: typeof { ...nodetool.workflows }.list,
+         models: Object.keys(models).length > 0,
+         tools: typeof tools,
+         toolKeys: Object.keys(tools)
+       };`,
+      fakeContext
+    );
+    expect(r).toEqual({
+      all: true,
+      has: true,
+      copy: "function",
+      models: true,
+      tools: "object",
+      toolKeys: []
+    });
+  });
+
+  it("names the replacement import for a dynamic tools access", async () => {
+    setCodeNodeTools([new FakeListWorkflowsTool()]);
+    const r = await runNode(
+      `const k = "list_workflows";
+       try { await tools[k](); } catch (e) { return { message: String(e.message) }; }
+       return { message: "no throw" };`,
+      fakeContext
+    );
+    expect(r["message"]).toContain("is gone. Import it instead");
+  });
+
+  it("allows locally shadowed nodetool and tools variables without restriction", async () => {
+    const r = await runNode(`
+      const nodetool = { custom: 42 };
+      const k = "custom";
+      const tools = { x: 7 };
+      return { a: nodetool[k], b: Object.keys(nodetool), c: tools["x"] };
+    `);
+    expect(r).toEqual({ a: 42, b: ["custom"], c: 7 });
   });
 
   it("plain code that never touches nodetool runs unchanged", async () => {

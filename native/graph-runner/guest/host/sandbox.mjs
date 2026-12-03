@@ -1,8 +1,7 @@
 import { installOptionalLibraries } from "./optional-libraries.mjs";
 import * as nativeAgents from "./agents.mjs";
 import { buildSandbox } from "../../../../packages/agents/src/js-sandbox.ts";
-import sandboxBootstrapSource from "nodetool:sandbox-bootstrap";
-import { encodeSandboxValue, decodeSandboxValue } from "./sandbox-values.mjs";
+import { decodeSandboxValue } from "./sandbox-values.mjs";
 import { createSandboxHostDispatcher } from "../../../../packages/agents/src/host-modules/dispatcher.ts";
 import {
   parseWasmBinary,
@@ -14,8 +13,10 @@ import { Tool, gateLegacyTools, gateFromContext } from "./agents.mjs";
 import { parse } from "acorn";
 // Each session owns a separate native QuickJS heap. Host bridges suspend it
 // on promises so the workflow guest can await actual storage, tools and streams.
-export { TOOLS_PRELUDE } from "../../../../packages/agents/src/codeact/tools-prelude.ts";
-export { NODETOOL_API_PRELUDE_FULL } from "../../../../packages/agents/src/codeact/nodetool-api.ts";
+export {
+  prepareNodetoolModules,
+  mergeCapabilityFacades
+} from "../../../../packages/agents/src/codeact/nodetool-api-modules.ts";
 class GrantedCodeTool extends Tool {
   constructor(inner) {
     super();
@@ -156,68 +157,65 @@ export async function runInSandbox(options) {
   }
   let code = options.code;
   const imports = [];
-  try {
-    const ast = parse(code, {
-      ecmaVersion: "latest",
-      sourceType: "module",
-      allowReturnOutsideFunction: true,
-      allowAwaitOutsideFunction: true
-    });
-    for (const declaration of ast.body.filter(
-      (node) => node.type === "ImportDeclaration"
-    )) {
-      imports.push(code.slice(declaration.start, declaration.end));
-      code =
-        code.slice(0, declaration.start) +
-        code.slice(declaration.start, declaration.end).replace(/[^\n]/g, " ") +
-        code.slice(declaration.end);
+  if (/\bimport\b/.test(code)) {
+    try {
+      const ast = parse(code, {
+        ecmaVersion: "latest",
+        sourceType: "module",
+        allowReturnOutsideFunction: true,
+        allowAwaitOutsideFunction: true
+      });
+      for (const declaration of ast.body.filter(
+        (node) => node.type === "ImportDeclaration"
+      )) {
+        imports.push(code.slice(declaration.start, declaration.end));
+        code =
+          code.slice(0, declaration.start) +
+          code.slice(declaration.start, declaration.end).replace(/[^\n]/g, " ") +
+          code.slice(declaration.end);
+      }
+    } catch {
+      /* The isolated engine reports syntax errors. */
     }
-  } catch {
-    /* The isolated engine reports syntax errors. */
   }
   const host = globalThis.__host?.sandbox;
   if (!host?.start)
     throw new Error("Native isolated Code sandbox is not installed");
   const id = host.start(
-    JSON.stringify({
+    {
       code,
       imports,
-      bootstrap: sandboxBootstrapSource,
       modules: admittedModules,
-      globals: encodeSandboxValue(options.globals ?? {}),
+      globals: options.globals ?? {},
       timeoutMs: options.timeoutMs,
       limits: options.limits
-    }),
+    },
     options.onStreamOpen,
-    (operation, payload) => {
+    (operation, args) => {
       signal?.throwIfAborted();
-      const args = JSON.parse(payload);
-      if (operation === "randomUUID")
-        return JSON.stringify(globalThis.crypto.randomUUID());
+      if (operation === "randomUUID") return globalThis.crypto.randomUUID();
       if (operation === "randomBytes") {
-        const size = Number(args[0]);
+        const size = Number(args?.[0]);
         if (!Number.isFinite(size) || size < 0)
           throw new Error("Random byte length must be non-negative");
-        return JSON.stringify(
-          encodeSandboxValue(
-            globalThis.crypto.getRandomValues(
-              new Uint8Array(Math.min(65536, Math.floor(size)))
-            )
-          )
+        return globalThis.crypto.getRandomValues(
+          new Uint8Array(Math.min(65536, Math.floor(size)))
         );
       }
       throw new Error("Synchronous bridge is not granted");
     }
   );
-  const canonical = buildSandbox(
-    context,
-    signal,
-    options.limits,
-    options.onProgress,
-    options.onLog,
-    options.onEmit,
-    { onTakeInput: options.onTakeInput, onStreamOpen: options.onStreamOpen }
-  );
+  let canonical;
+  const getCanonical = () =>
+    (canonical ??= buildSandbox(
+      context,
+      signal,
+      options.limits,
+      options.onProgress,
+      options.onLog,
+      options.onEmit,
+      { onTakeInput: options.onTakeInput, onStreamOpen: options.onStreamOpen }
+    ));
   let progressCalls = 0,
     lastProgress = 0;
   async function dispatch(operation, args) {
@@ -241,7 +239,7 @@ export async function runInSandbox(options) {
         ].includes(namespace)
       )
         throw new Error("Sandbox helper namespace is not granted");
-      const group = canonical.sandbox[namespace];
+      const group = getCanonical().sandbox[namespace];
       if (!Object.hasOwn(group, member) || typeof group[member] !== "function")
         throw new Error(
           `Sandbox helper '${namespace}.${member}' does not exist`
@@ -249,8 +247,8 @@ export async function runInSandbox(options) {
       return group[member](...values);
     }
     if (operation === "assetToSandbox" || operation === "sandboxToAsset")
-      return canonical.sandbox[operation](...args);
-    if (operation === "fetch") return canonical.sandbox.fetch(...args);
+      return getCanonical().sandbox[operation](...args);
+    if (operation === "fetch") return getCanonical().sandbox.fetch(...args);
     if (operation === "wasmModule") {
       const entry = wasmModules.get(args[0]);
       const exp = entry?.allowed.get(args[1]);
@@ -320,7 +318,7 @@ export async function runInSandbox(options) {
       return options.onTakeInput(args[0]);
     }
     if (operation === "log") {
-      canonical.sandbox.console[args[0]](args[1]);
+      getCanonical().sandbox.console[args[0]](args[1]);
       return null;
     }
     if (operation === "progress") {
@@ -344,25 +342,60 @@ export async function runInSandbox(options) {
       return context.getSecret(args[0]);
     }
     if (operation === "sleep") {
-      await canonical.sandbox.sleep(args[0]);
+      await getCanonical().sandbox.sleep(args[0]);
       return null;
     }
     if (operation.startsWith("workspace.")) {
       const method = operation.slice("workspace.".length);
-      const group = canonical.sandbox.workspace;
-      const translated =
-        { readText: "read", delete: "remove" }[method] ?? method;
       let value;
-      if (method === "exists") value = (await group.stat(...args)).exists;
-      else {
-        if (
-          !Object.hasOwn(group, translated) ||
-          typeof group[translated] !== "function"
-        )
-          throw new Error("Workspace operation is not granted");
-        value = await group[translated](...args);
+      if (
+        method === "readBytes" &&
+        options.limits?.filesystemAccess !== "host" &&
+        context?.workspace?.read
+      ) {
+        const bytes = await context.workspace.read(...args);
+        if (bytes === null)
+          throw new Error(`ENOENT: no such file: ${args[0]}`);
+        value = bytes;
+      } else if (
+        method === "writeBytes" &&
+        options.limits?.filesystemAccess !== "host" &&
+        context?.workspace?.write &&
+        args[1] instanceof Uint8Array
+      ) {
+        await context.workspace.write(args[0], args[1]);
+        value = null;
+      } else if (
+        (method === "read" || method === "readText") &&
+        options.limits?.filesystemAccess !== "host" &&
+        context?.workspace?.readText
+      ) {
+        const text = await context.workspace.readText(args[0]);
+        if (text === null)
+          throw new Error(`ENOENT: no such file: ${args[0]}`);
+        value = text;
+      } else if (
+        method === "write" &&
+        options.limits?.filesystemAccess !== "host" &&
+        context?.workspace?.write
+      ) {
+        await context.workspace.write(args[0], String(args[1] ?? ""));
+        value = null;
+      } else {
+        const group = getCanonical().sandbox.workspace;
+        const translated =
+          { readText: "read", delete: "remove" }[method] ?? method;
+        if (method === "exists") value = (await group.stat(...args)).exists;
+        else {
+          if (
+            !Object.hasOwn(group, translated) ||
+            typeof group[translated] !== "function"
+          )
+            throw new Error("Workspace operation is not granted");
+          value = await group[translated](...args);
+          value = decodeSandboxValue(value ?? null);
+        }
       }
-      value = decodeSandboxValue(value ?? null);
       const size =
         typeof value === "string"
           ? new TextEncoder().encode(value).length
@@ -389,57 +422,78 @@ export async function runInSandbox(options) {
     throw new Error(`Sandbox bridge '${operation}' is not granted`);
   }
   const tasks = new Map();
+  let removeAbort;
+  const aborted = signal
+    ? new Promise((_, reject) => {
+        if (signal.aborted) {
+          reject(signal.reason);
+          return;
+        }
+        const listener = () => reject(signal.reason);
+        signal.addEventListener("abort", listener, { once: true });
+        removeAbort = () => signal.removeEventListener("abort", listener);
+      })
+    : null;
+  if (aborted) aborted.catch(() => {});
+
+  let sessionDeadlineTimer;
+  let sessionDeadlinePromise = null;
+  const getSessionDeadline = () => {
+    if (!sessionDeadlinePromise) {
+      const ms = Math.min(600000, Math.max(1, options.timeoutMs ?? 30000));
+      sessionDeadlinePromise = new Promise((_, reject) => {
+        sessionDeadlineTimer = setTimeout(
+          () => reject(new Error("Sandbox bridge deadline exceeded")),
+          ms
+        );
+      });
+      sessionDeadlinePromise.catch(() => {});
+    }
+    return sessionDeadlinePromise;
+  };
+
   async function service(event) {
-    const { token, operation } = event;
-    const args = decodeSandboxValue(event.args);
-    let remove;
-    let timer;
-    const deadline = new Promise((_, reject) => {
-      const ms =
-        operation === "take"
-          ? 30 * 60 * 1000
-          : Math.min(600000, Math.max(1, options.timeoutMs ?? 30000));
-      timer = setTimeout(
-        () => reject(new Error("Sandbox bridge deadline exceeded")),
-        ms
-      );
-    });
-    const aborted = new Promise((_, reject) => {
-      const listener = () => reject(signal.reason);
-      signal?.addEventListener("abort", listener, { once: true });
-      remove = () => signal?.removeEventListener("abort", listener);
-    });
+    const { token, operation, args } = event;
+    let takeTimer;
     try {
-      const result = await Promise.race([
-        dispatch(operation, args),
-        aborted,
-        deadline
-      ]);
-      host.resume(
-        id,
-        token,
-        JSON.stringify(encodeSandboxValue(result ?? null)),
-        false
-      );
+      const work = dispatch(operation, args);
+      let result;
+      if (operation === "take") {
+        const takeDeadline = new Promise((_, reject) => {
+          takeTimer = setTimeout(
+            () => reject(new Error("Sandbox bridge deadline exceeded")),
+            30 * 60 * 1000
+          );
+        });
+        result = await (aborted
+          ? Promise.race([work, aborted, takeDeadline])
+          : Promise.race([work, takeDeadline]));
+      } else {
+        const deadline = getSessionDeadline();
+        result = await (aborted
+          ? Promise.race([work, aborted, deadline])
+          : Promise.race([work, deadline]));
+      }
+      const transfer = operation === "workspace" && args[0] === "readBytes";
+      host.resumeValue(id, token, result ?? null, false, transfer);
     } catch (error) {
       signal?.throwIfAborted();
-      host.resume(id, token, JSON.stringify(String(error)), true);
+      host.resumeValue(id, token, String(error), true);
     } finally {
-      remove();
-      clearTimeout(timer);
+      if (takeTimer !== undefined) clearTimeout(takeTimer);
     }
   }
   try {
     for (;;) {
       signal?.throwIfAborted();
-      const step = JSON.parse(host.step(id));
+      const step = host.stepValue(id);
       if (step.done) {
         if (options.globals?.state && step.result.state) {
           for (const key of Object.keys(options.globals.state))
             delete options.globals.state[key];
           Object.assign(options.globals.state, step.result.state);
         }
-        return decodeSandboxValue(step.result);
+        return step.result;
       }
       if (step.waiting) {
         if (tasks.size === 0) throw new Error("Sandbox promise did not settle");
@@ -464,6 +518,8 @@ export async function runInSandbox(options) {
       }
     }
   } finally {
+    removeAbort?.();
+    if (sessionDeadlineTimer !== undefined) clearTimeout(sessionDeadlineTimer);
     host.close(id);
   }
 }

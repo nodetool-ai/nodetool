@@ -51,6 +51,12 @@ struct GpuOptions {
   // on the runner thread, once per texture. Unset, or returning "", the
   // output leaves the runner as base64 PNG data.
   std::function<std::string(OutputImage)> outputImages;
+  // When false (default) and `outputImages` is unset, only terminal output
+  // messages (output_update, job_update/summary) trigger GPU->CPU readback and
+  // PNG encoding; intermediate node_update / generation_complete messages strip
+  // the host texture handle without stalling the GPU pipeline. Set true (or
+  // provide `outputImages`) to read back every intermediate GPU node's pixels.
+  bool readbackIntermediate = false;
 };
 
 // Admission limits of native host jobs (docs/plans/graph-runner-async-host.md,

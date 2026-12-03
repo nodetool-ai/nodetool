@@ -1,0 +1,103 @@
+{
+  "nodes": [
+    {
+      "id": "gen_glb",
+      "type": "nodetool.code.Code",
+      "properties": {
+        "code": "const segs = 32;\nconst rings = 32;\nconst vertCount = (segs + 1) * (rings + 1);\nconst triCount = segs * rings * 2;\nconst positions = new Float32Array(vertCount * 3);\nconst indices = new Uint32Array(triCount * 3);\n\nlet vp = 0;\nlet minX = Infinity, minY = Infinity, minZ = Infinity;\nlet maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;\nfor (let r = 0; r <= rings; r++) {\n  const phi = (r / rings) * Math.PI;\n  const sp = Math.sin(phi), cp = Math.cos(phi);\n  for (let s = 0; s <= segs; s++) {\n    const theta = (s / segs) * Math.PI * 2;\n    const x = sp * Math.cos(theta) * 2.5 + 3.0;\n    const y = cp * 2.5 - 1.5;\n    const z = sp * Math.sin(theta) * 2.5 + 0.5;\n    positions[vp++] = x;\n    positions[vp++] = y;\n    positions[vp++] = z;\n    if (x < minX) minX = x; if (x > maxX) maxX = x;\n    if (y < minY) minY = y; if (y > maxY) maxY = y;\n    if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;\n  }\n}\n\nlet ip = 0;\nfor (let r = 0; r < rings; r++) {\n  for (let s = 0; s < segs; s++) {\n    const a = r * (segs + 1) + s;\n    const b = a + segs + 1;\n    indices[ip++] = a; indices[ip++] = b; indices[ip++] = a + 1;\n    indices[ip++] = b; indices[ip++] = b + 1; indices[ip++] = a + 1;\n  }\n}\n\nconst posBytes = new Uint8Array(positions.buffer);\nconst idxBytes = new Uint8Array(indices.buffer);\nconst binLen = posBytes.byteLength + idxBytes.byteLength;\nconst binPadded = (binLen + 3) & ~3;\n\nconst gltf = {\n  asset: { version: \"2.0\" },\n  scene: 0,\n  scenes: [{ nodes: [0] }],\n  nodes: [{ mesh: 0 }],\n  meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],\n  buffers: [{ byteLength: binLen }],\n  bufferViews: [\n    { buffer: 0, byteOffset: 0, byteLength: posBytes.byteLength, target: 34962 },\n    { buffer: 0, byteOffset: posBytes.byteLength, byteLength: idxBytes.byteLength, target: 34963 }\n  ],\n  accessors: [\n    { bufferView: 0, componentType: 5126, count: vertCount, type: \"VEC3\", min: [minX, minY, minZ], max: [maxX, maxY, maxZ] },\n    { bufferView: 1, componentType: 5125, count: triCount * 3, type: \"SCALAR\" }\n  ]\n};\n\nconst jsonRaw = new TextEncoder().encode(JSON.stringify(gltf));\nconst jsonPadded = (jsonRaw.byteLength + 3) & ~3;\nconst totalLen = 12 + 8 + jsonPadded + 8 + binPadded;\nconst glb = new Uint8Array(totalLen);\nconst dv = new DataView(glb.buffer);\ndv.setUint32(0, 0x46546c67, true); // 'glTF'\ndv.setUint32(4, 2, true);\ndv.setUint32(8, totalLen, true);\ndv.setUint32(12, jsonPadded, true);\ndv.setUint32(16, 0x4e4f534a, true); // 'JSON'\nglb.set(jsonRaw, 20);\nfor (let i = jsonRaw.byteLength; i < jsonPadded; i++) glb[20 + i] = 0x20;\nconst binOff = 20 + jsonPadded;\ndv.setUint32(binOff, binPadded, true);\ndv.setUint32(binOff + 4, 0x004e4942, true); // 'BIN\\0'\nglb.set(posBytes, binOff + 8);\nglb.set(idxBytes, binOff + 8 + posBytes.byteLength);\n\nreturn {\n  model: {\n    type: \"model_3d\",\n    format: \"glb\",\n    uri: \"\",\n    asset_id: null,\n    metadata: null,\n    data: toBase64(glb)\n  }\n};",
+        "timeout": 60,
+        "max_response_mb": 10,
+        "allow_local_network": false,
+        "allow_host_filesystem": false
+      },
+      "dynamic_properties": {},
+      "dynamic_outputs": {
+        "model": {
+          "type": "model_3d",
+          "type_args": [],
+          "optional": false
+        }
+      }
+    },
+    {
+      "id": "center",
+      "type": "nodetool.model3d.CenterMesh",
+      "properties": {
+        "use_centroid": true
+      }
+    },
+    {
+      "id": "norm",
+      "type": "nodetool.model3d.NormalizeModel3D",
+      "properties": {}
+    },
+    {
+      "id": "xform",
+      "type": "nodetool.model3d.Transform3D",
+      "properties": {
+        "translate_x": 1.5
+      }
+    },
+    {
+      "id": "normals",
+      "type": "nodetool.model3d.RecalculateNormals",
+      "properties": {}
+    },
+    {
+      "id": "meta",
+      "type": "nodetool.model3d.GetModel3DMetadata",
+      "properties": {}
+    },
+    {
+      "id": "out",
+      "type": "nodetool.output.Output",
+      "properties": {
+        "name": "result"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "gen_glb",
+      "sourceHandle": "model",
+      "target": "center",
+      "targetHandle": "model"
+    },
+    {
+      "id": "e2",
+      "source": "center",
+      "sourceHandle": "output",
+      "target": "norm",
+      "targetHandle": "model"
+    },
+    {
+      "id": "e3",
+      "source": "norm",
+      "sourceHandle": "output",
+      "target": "xform",
+      "targetHandle": "model"
+    },
+    {
+      "id": "e4",
+      "source": "xform",
+      "sourceHandle": "output",
+      "target": "normals",
+      "targetHandle": "model"
+    },
+    {
+      "id": "e5",
+      "source": "normals",
+      "sourceHandle": "output",
+      "target": "meta",
+      "targetHandle": "model"
+    },
+    {
+      "id": "e_out",
+      "source": "meta",
+      "sourceHandle": "output",
+      "target": "out",
+      "targetHandle": "value"
+    }
+  ]
+}

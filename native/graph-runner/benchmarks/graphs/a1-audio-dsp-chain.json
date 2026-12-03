@@ -1,0 +1,129 @@
+{
+  "nodes": [
+    {
+      "id": "osc",
+      "type": "nodetool.audio.synth.Oscillator",
+      "properties": {
+        "waveform": "saw",
+        "frequency": 220,
+        "amplitude": 0.7
+      }
+    },
+    {
+      "id": "render",
+      "type": "nodetool.audio.realtime.ChunksToAudio",
+      "properties": {
+        "duration": 4
+      }
+    },
+    {
+      "id": "lp",
+      "type": "lib.audio.LowPassFilter",
+      "properties": {}
+    },
+    {
+      "id": "dist",
+      "type": "lib.audio.Distortion",
+      "properties": {}
+    },
+    {
+      "id": "comp",
+      "type": "lib.audio.Compress",
+      "properties": {}
+    },
+    {
+      "id": "rev",
+      "type": "lib.audio.Reverb",
+      "properties": {}
+    },
+    {
+      "id": "fade",
+      "type": "nodetool.audio.FadeIn",
+      "properties": {
+        "duration": 0.25
+      }
+    },
+    {
+      "id": "norm",
+      "type": "nodetool.audio.Normalize",
+      "properties": {}
+    },
+    {
+      "id": "info",
+      "type": "nodetool.audio.GetAudioInfo",
+      "properties": {}
+    },
+    {
+      "id": "out",
+      "type": "nodetool.output.Output",
+      "properties": {
+        "name": "result"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "osc",
+      "sourceHandle": "chunk",
+      "target": "render",
+      "targetHandle": "chunk"
+    },
+    {
+      "id": "e2",
+      "source": "render",
+      "sourceHandle": "audio",
+      "target": "lp",
+      "targetHandle": "audio"
+    },
+    {
+      "id": "e3",
+      "source": "lp",
+      "sourceHandle": "output",
+      "target": "dist",
+      "targetHandle": "audio"
+    },
+    {
+      "id": "e4",
+      "source": "dist",
+      "sourceHandle": "output",
+      "target": "comp",
+      "targetHandle": "audio"
+    },
+    {
+      "id": "e5",
+      "source": "comp",
+      "sourceHandle": "output",
+      "target": "rev",
+      "targetHandle": "audio"
+    },
+    {
+      "id": "e6",
+      "source": "rev",
+      "sourceHandle": "output",
+      "target": "fade",
+      "targetHandle": "audio"
+    },
+    {
+      "id": "e7",
+      "source": "fade",
+      "sourceHandle": "output",
+      "target": "norm",
+      "targetHandle": "audio"
+    },
+    {
+      "id": "e8",
+      "source": "norm",
+      "sourceHandle": "output",
+      "target": "info",
+      "targetHandle": "audio"
+    },
+    {
+      "id": "e_out",
+      "source": "info",
+      "sourceHandle": "sample_rate",
+      "target": "out",
+      "targetHandle": "value"
+    }
+  ]
+}
