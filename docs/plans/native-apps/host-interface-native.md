@@ -169,6 +169,14 @@ cases ran against a fake server on loopback.
 | D23 | On the server backend, `Providers` calls the server. The guest does not run there | F68, section 7.9 |
 | D24 | The chat agent loop (`processChat` and the agents tools) runs in the provider guest, and the guest runs the tools. The app shows tool rows and approvals. One tool router stays in TypeScript | Agent loop spike, `native/graph-runner/guest/spikes/agent-loop/FINDINGS.md` |
 | D25 | Token counts are an estimate: UTF-8 bytes divided by 4 plus fixed costs for non-text parts. A count that the vendor reports replaces the estimate for the messages it covers. Thresholds keep a 10% margin. No BPE tokenizer runs in the guest | Agent loop spike: `js-tiktoken` is 12 to 17 times slower in QuickJS |
+| D26 | Each Host part is its own CMake library with its own `tst_*` tests and a fake: `nodetool_host_secrets`, `nodetool_host_settings`, `nodetool_host_runs` and the others of section 8.6. A library depends on `nodetool_host_core` and on no sibling backend. An app links only the parts it uses. Small parts compose and test alone faster than one Host library | Decision of 2026-12-03. The cache, providers and server libraries already work this way (section 8.6) |
+| D27 | `Rows` moves from `LocalHost` onto the core `Host` as `Host::rows()`, with server and fake implementations. Row writes go through modules (`service-modules.md` section 7.1), never C++ SQL | `local/host.h:48`. `host.h:24-31` has no `rows()` |
+| D28 | `Host::secrets()`: `list` (names and `configured`, never values), `set`, `remove` and `check`. Values go in and never come out to the app. Local: `KeychainSecretStore` reads and writes the keychain item of section 7.9, and reads the `Secret` rows (Q8). Server: `settings.secrets.*`. `check` runs the vendor check on the provider guest | The local chat reads keys only from environment variables (`native/chat/src/HostProviderChatBackend.cpp:96`) |
+| D29 | `Host::settings()`: typed get and set of `Setting` rows and the tool rules, through the `settings` module. "Always allow" is one tool rule and lasts across restarts | The local chat keeps approvals in memory and treats `allow_always` as `allow` (`HostProviderChatBackend.cpp:349`) |
+| D30 | Asset writes (M14): import a file, save a generated result, update metadata. A child process that must read media, such as an export or a plugin host, gets a read-only path to a pinned, complete cache entry. The parent holds the lease until the child exits | Rule 4 of `host-interface.md` still holds in-process. A child cannot take a `ByteReader` |
+| D31 | `Host::runs()`: start a workflow run in a `nodetool-graph-runner` process, stream its events, cancel it, list and read runs and jobs. Server backend: `jobs.*`, `runs.*` and `/ws` | The node editor runs workflows only over the server `/ws` |
+| D32 | `Host::generations()`: list, get, await and cancel media generations. A local generation writes its record in the same `Prediction` row shape as the server | `timeline/src/ActivityController.cpp:99-142` calls `generations.*` over tRPC |
+| D33 | `Host::files()`: list, read and write in granted project folders and media roots, through `Workspace` semantics, plus fonts, bundled examples, storage retention, vector collections and the catalog of models, nodes and packs. Each is a library of D26 | The routers of `service-modules.md` section 12 with kind `H` |
 
 ## 4. Media
 
@@ -1080,9 +1088,8 @@ tests and the lane tests use it.
 A native app never reads a secret, and QML never sees one. Provider calls are
 in the Host (section 7.9). `io.fetch` and `io.exec` stay inside runs. The 12
 providers of F64 and providers that sign with their key are not offered.
-Workflow runs keep their current entry points. Row writes, media import,
-saving a generated result as an asset, project files and local proxy
-encoding come after M8.
+Local proxy encoding is not planned. Row writes, secrets, settings, asset
+writes, runs, generations and files are planned in D27 to D33 and M11 to M16.
 
 ### 7.9 Providers
 
@@ -1553,6 +1560,11 @@ and captures values only.
 | `nodetool_host_providers` | The provider guest, Provider net, `SecretSource`, the egress table, standalone `providers::open` | Core, cache, libcurl. `nodetool_graph_runner` and `nodetool_account` privately |
 | `nodetool_host_qt` | `qt::on`, `qt::then`, string conversions | Core, Qt Core |
 | `nodetool_host_qml` | The `NodeTool.Host` module | `nodetool_host_qt`, Qt Qml, Quick |
+| `nodetool_host_secrets` | `Secrets`, `KeychainSecretStore`, `Secret` row reader (D28) | Core, `nodetool_account` privately |
+| `nodetool_host_settings` | `Settings` and tool rules over the `settings` module (D29) | Core, `nodetool_module_runtime` privately |
+| `nodetool_host_runs` | `Runs`, the graph-runner process launcher, the event stream (D31) | Core |
+| `nodetool_host_generations` | `Generations` (D32) | Core, providers |
+| `nodetool_host_files` | `Files`, fonts, examples, catalog (D33) | Core |
 
 An app that only talks to a server links no graph runner (F11).
 
@@ -1798,12 +1810,38 @@ Each step is one PR or a short series. Each leaves the timeline working.
 | M8 | Delete the `AssetCache` forwarding header and the old loader loop (keeping `ServerClient` for the post-M8 callers below). Turn stable targets into CI budgets | `openServerTimeline` has no fetch loop and CI enforces the stable budgets |
 | M9 | Needs M2 only, and runs in parallel with M3 to M8. The fixes of F58 land on `main`. The Web APIs of F59 move into `native/graph-runner` with ASan and TSan tests. `nodetool_host_providers`: the provider guest and its bundle, Provider and Provider net lanes, `SecretSource` and `KeychainSecretSource`, the egress table, `Providers` on the local and fake backends and standalone, the provider grants and `HostChat`. The standalone chat test app, `nodetool-chat-test` in `native/chat`, chats through the Host with no server and no data folder, behind its `ChatBackend` seam | The chat app streams a reply and runs a tool call against the fake server with no NodeTool server process, offscreen. T14 to T17 are recorded and T17 passes. The C1 check of R11 passes in CI for every offered provider. A redirect from an allowlisted origin to a loopback address is refused. A redirect to another public origin arrives without the key. A memory dump of the guest heap after a call holds no key. With no `providerImage` grant, `generate` of an image returns `NotGranted` and makes no request. An image from `fal_ai` on the fake server plays from its `MediaLease`. The live check of R12 is recorded for four vendors |
 | M10 | Server `Providers`: chat and generation through the server (D23). `ai/` and `aiassist/` move from `ServerClient` to it | The provider cases of M9 that need no local guest pass on the server backend. `ai/` and `aiassist/` include no `ServerClient.h` |
+| M11 | Needs M4. `Host::rows()` on core, with local, server and fake implementations (D27) | The row cases of M4 pass through `Host::rows()` on all three backends |
+| M12 | Needs M9, and the write guest of M6 for setting writes. Secrets need no guest and can land first. Before M13 to M16, because the local chat needs it now. `nodetool_host_secrets` and `nodetool_host_settings` (D28, D29), the `settings` module (S7), Q8. The chat's key card and "Always allow" use them | The chat saves a key in its UI and streams a reply after a restart with no environment variable. "Always allow" survives a restart. A guest heap dump holds no key |
+| M13 | Needs M12 and M6. The `chat` module (S8) on the write guest. The chat stores threads and messages locally | A thread survives a restart. Rewind and versions pass the router cases |
+| M14 | Needs M6. Asset writes and out-of-process readers (D30), the `library` module (S9) | An import and a generated result appear as assets on local and server. A child reads a pinned entry, and eviction waits until it exits |
+| M15 | Needs M11. `nodetool_host_runs` and `nodetool_host_generations` (D31, D32) | The node editor runs a workflow with no server process and cancels it within T10 |
+| M16 | Needs M11. `nodetool_host_files` (D33), the `appState` module (S11) | The files panel and the model picker run with no server process |
 
 What stays on `ServerClient` after M8: generation and assistant calls
 (`ai/`, `aiassist/`) until M10, music jobs, remix, the Premiere transfer, provider
 settings, the model catalog, activity, and uploads. These start runs or call
 server features. Row writes stay there too: asset import, entity edits and
 project edits (sections 7.4 and 7.8).
+
+### 12.1 What each native app needs
+
+Read from the code on 2026-12-03. "Today" names the server calls the app
+makes. Libraries with no data access are left out: code-editor, dock,
+entities, jobs, media-player, storyboard, audio-io, juce-bridge, kernels,
+instruments, vst-host, ui_primitives, parity, realtime and gpu-preview.
+
+| App | Today | Host APIs | Modules | Blockers | Milestones |
+|---|---|---|---|---|---|
+| chat | `/ws` tRPC: `threads.*`, `messages.*`, `settings.providerCatalog`, `settings.secrets.upsert`, `assets.get/search`. Local mode: `HostProviderChatBackend` | Providers, Secrets, Settings, Rows, Media | `chat`, `settings`, `providers` | Keys only from environment variables (`HostProviderChatBackend.cpp:96`). "Always allow" is not kept (`:349`). Threads live in a `QHash` (`:154`). `main.cpp:91` needs `--server` | M12, M13, M11 |
+| timeline | `assets.*` (import, proxy, relink), `jobs.*`, `generations.*`, `scripts.*`, `storyboards.assembleNative`, `settings.*`, `settings.secrets.*`, `models.llmByProvider`, Premiere export. Autosave already uses `Documents` | Media, Documents, Rows, Secrets, Settings, Generations, Runs, Files | `documents`, `library`, `providers` | Activity, assist, provider settings and the asset browser call tRPC directly | M7, M10, M12, M14, M15 |
+| timeline-player | Compat `ServerClient` and `AssetCache` (`ServerTimelineLoader.cpp:44`) | Media, Documents | `documents` | The legacy loader loop | M7, M8 |
+| node-editor | `/ws` runs, `/api/nodes/metadata`, `/api/workflows*`, `/api/assets`, `jobs.*`, `runs.*`, `models.*`, `packs.*`, `settings.*`, `settings.secrets.*`, ComfyUI routes | Runs, Files (catalog), Rows, Documents, Secrets, Settings, Media | `documents`, `library`, `settings` | Runs need the server `/ws`. Node metadata comes from the server. Graph runner is not wired in | M11, M12, M15, M16 |
+| model-picker | `models.*` (all catalog lists, `rankedKeys`, `huggingfaceCacheStatus`), `settings.providerCatalog` | Providers, Files (catalog), Secrets | `providers` | The whole catalog comes from the server | M12, M16 |
+| files | `/api/workspaces/`, `/api/assets` | Files, Rows, Media | `library` | Listing goes through the server | M11, M16 |
+| game | None found. `Scene3D.cpp:1210` uses an `AssetCache` | Media, Documents | `documents` (`nativeGames`) | The asset path is unclear without a closer read | M7, S10 |
+| account | Cloud `workflows.*`, `timeline.*`, `assets.collect`, `/api/sync/capabilities` | Server backend only | None | Cloud by design | None |
+| account-helper | None | None | None | None | None |
+| script, storyboard | Documents through the timeline's Host. `ScriptAuthoring.cpp:105` builds a URL only | Documents, Rows | `documents` | None found | M5, M6 |
 
 ## 13. Questions
 
@@ -1819,3 +1857,5 @@ project edits (sections 7.4 and 7.8).
 | Q8 | Should the local backend also read the provider keys that the user saved in NodeTool's settings, the encrypted `Secret` rows (F68)? Recommended yes, in a step after M9: C++ decrypts the row with the master key that `KeychainStore` reads from the keytar item. Without it, the user enters each key a second time for native apps Answered on 2026-12-03: yes, as recommended. |
 | Q9 | Should first-party apps get `claude_agent_sdk` through a spawn grant with an executable allowlist (F64), while mini-apps never get spawn? Recommended yes, after M9, as its own milestone. It is the only non-HTTP provider that ran live Answered on 2026-12-03: yes, as recommended. |
 | Q10 | Does a mini-app's media generation need a spend limit per session, shown and confirmed by the host app, in addition to the grants? Recommended yes: a grant says what an app may do, not how much it may spend Answered on 2026-12-03: yes, as recommended. |
+| Q11 | Setting writes need the write guest of M6, which waits on the R1 spike. Should M12 write the two chat settings (tool rules, permission mode) through the read guest's connection opened for writes, before M6? Recommended no: one write path (D7). Secrets land first, since they need no guest |
+| Q12 | Do you accept D30: a child process gets a read-only path to a pinned complete entry, and the parent holds the lease until the child exits? Recommended yes. The other way streams bytes to the child over a pipe and doubles the copy |

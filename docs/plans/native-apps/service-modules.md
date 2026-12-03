@@ -86,6 +86,8 @@ Capability`). This page says **need** for what a manifest declares and
 | D11 | On the server a procedure call is a direct function call with typed values. No JSON step and no second runtime | A 5 MB `JSON.stringify` plus `JSON.parse` costs about 19 ms in Node for no gain (`README.md:26`) |
 | D12 | First-party modules only. The manifest carries `hostApi`, `version` and a bundle hash from the first version, so signing can be added later without a format change | Section 8 |
 | D13 | The job guest is not a service module. It keeps its node protocol. It shares the build library and the loader's API installers | Its entry is the kernel protocol, not procedures (`guest/entry.mjs`) |
+| D14 | A router is a module only when its procedures are database rules that both sides need. A router that owns bytes, keys, processes, files or a local install is a Host API (`H:D27` to `H:D33`). A router about accounts, money, other users or the cloud stays on the server. Section 12 sorts every router | Section 12 |
+| D15 | A rule that a module needs moves out of `packages/websocket` into the module's package before the module is built, as `documents` did in S1. Examples: `tool-permission-rules.ts`, `lib/app-instances-service.ts`, `deriveThreadTitle` in `routers/threads.ts:51` | The guest cannot bundle `packages/websocket` (`H:R2`) |
 
 ## 4. Interfaces
 
@@ -304,6 +306,20 @@ The Host derives `ProviderEgress` from the `fetch` needs
 then narrow the module's needs by provider id and kind (`providers.h:27-33`).
 A grant can remove a need's use. It cannot add one.
 
+### 7.1 The other modules
+
+Section 12 finds these. Each one is a module of D14 and has a step of
+section 9.
+
+| Module | Procedures, from the routers | Effect | Needs | Step | Consumer |
+|---|---|---|---|---|---|
+| `settings` | `settings.list`, `settings.update`, `settings.toolPermissions.list` and `set` | `list` read, the rest write | `db: write` | S7 | `H:D29`, local chat "Always allow" |
+| `chat` | `threads.create/list/get/update/delete/summarize`, `messages.list/get/create/rewind/versions/switchVersion`, `memories.list/search/delete` | read and write | `db: write` | S8 | Local chat history |
+| `library` | Asset metadata writes (`assets.update`, `assets.delete` rows, `assets.copyToProject` rows), `projects.create/update/archive/restore/delete/assignDocument`, `collections` rows, `skills.list/get/create/update/delete`, `documents.index`, `search.query` and `read` | read and write | `db: write`. `folders: write` for project rows that move files | S9 | Files, entities, model picker, timeline asset browser |
+| `documents`, more kinds | `jsScripts`, `nativeGames.create/get/save`, `games` draft save and revisions, `applications.list/get/create/update/delete/versions`, `deletedDocuments.list/restore/endRestorePeriod` | read and write | As `documents` | S10 | Code editor, game, mini apps |
+| `appState` | `appInstances.*`, `appRuns.*`, `cloudLocal.drafts.*`, `cloudLocal.openState.*` | read and write | `db: write` | S11 | Mini apps, every app that edits a cloud document offline |
+| `providers`, more procedures | `settings.providerCatalog`, `settings.providerCredits`, `customProviders.list/save/delete/test`, `segmentation.segment`, `codeGen.generate` | `test`, `segment`, `generate` call a vendor | As `providers` | S12 | Model picker, account, sketch |
+
 ## 8. Third-party modules, later
 
 Not in scope. The table lists what each topic would need and what this plan
@@ -334,6 +350,13 @@ change no behavior and can start earlier.
 | S4 | With `H:M6`: the write instance of `documents`. The single-slot store and the folder grants in the loader | `host/models-documents.mjs` (652 lines), `spikes/host-r1/` with its nine shims and its copied package, the copy of the idle collection rule (`host_r1.cpp:232-234`) | The save and lost-ack suite of `H:M6` runs once per runtime from one case list. A second `start` on a serial instance is refused. `H:T7`, `H:T9`, `H:T12`, `H:T13` are recorded again |
 | S5 | After `H:M9`: the concurrent scheduler. The Web APIs of `src/web/` move behind `ModuleRuntime` (`CMakeLists.txt:22-23`). `providers` module with `chat` and `turn` as stream procedures. Bytecode load | `native/host/providers/guest/build.mjs`, `entry.mjs`, `runtime-slice.mjs`, the `GuestThread` runtime setup and timers (`providers.cpp:343-420`, `679-692`), the hand-written JSON marshal, `guest/spikes/agent-loop/` | The twelve cases of `tst_host_providers` pass on the new loader (`CMakeLists.txt:64`). `H:T14` to `H:T17` are recorded again. Eight streams and one failing stream under TSan (`H:R15`) |
 | S6 | One slice of `@nodetool-ai/runtime`: either real subpath exports in the package, or one table in `module-build.mjs` | Four of the five slices of section 1. `guest/host/runtime.mjs` stays for node code | A build test fails when a module bundle contains a file outside its slice |
+
+| S7 | With `H:M12`: `settings` module. `tool-permission-rules.ts` moves out of `packages/websocket` (D15). The `settings` and `settings.toolPermissions` routers call it | The rule copy in `packages/websocket` | Router tests unchanged. An "Always allow" written by the local chat is read by the web Settings page from the same row |
+| S8 | With `H:M13`: `chat` module. `deriveThreadTitle` moves out of `routers/threads.ts` | Per-router thread and message rules | One case list runs on Node and QuickJS. A thread created in QuickJS lists on the server after restart |
+| S9 | With `H:M14`: `library` module for row writes of assets, projects, collections and skills, plus `documents.index` and `search.query`/`read` | Row writes in the routers of these kinds | As S8. A project rename moves no file through the module: file moves stay on the Host (`H:D33`) |
+| S10 | After S4: the document kinds `jsScripts`, `nativeGames`, `games` drafts, `applications` and `deletedDocuments` join `documents` | Per-router `saveDocument` calls of these kinds | The save and lost-ack suite of `H:M6` runs for each new kind |
+| S11 | With `H:M16`: `appState` module. `lib/app-instances-service.ts` and the `cloudLocal` rules move (D15) | Their copies in `packages/websocket` | As S8 |
+| S12 | After S5: the extra `providers` procedures of section 7.1 | `settings.providerCatalog` and `customProviders` code in routers | The CI check below covers them |
 
 ### The CI check
 
@@ -382,3 +405,38 @@ existing guest.
 | Q5 | Is a third-party module later a kind of pack, installed by `pack-manager`, or a separate thing? This decides where signing lives. No recommendation yet Answered on 2026-12-03: probably a kind of pack, to settle later. |
 | Q6 | Should S1 start before `H:M6` is unblocked? Recommended yes. S1 and S2 are useful without a write guest, and S1 removes item 12 of the spike's required changes Answered on 2026-12-03: yes, as recommended. |
 | Q7 | Name: "service module" in code and docs, and "plugin" only for the later third-party form? Recommended yes. "Plugin" already means an esbuild plugin in the guest build (`guest/host/plugins.mjs`) Answered on 2026-12-03: yes, as recommended. |
+| Q8 | Should `collections` become a module with a `vectors` need later, or stay a Host API? Recommended: Host API (D14). The index files and the embeddings are bytes and provider calls |
+
+## 12. Router inventory
+
+Every router of `packages/websocket/src/trpc/routers/`, sorted by D14. Kind:
+`M` module, `H` Host API (`H:` decision), `S` server only. A router with two
+kinds lists the split.
+
+| Router | Kind | Reason | Plan |
+|---|---|---|---|
+| `threads`, `messages` | M | `Thread` and `Message` rows. `summarize` takes the title from the first message, no provider (`threads.ts:51`) | S8 |
+| `memories` | M | `Memory` rows, keyword search | S8 |
+| `settings` (root `list`, `update`) | M | `Setting` rows | S7, `H:D29` |
+| `settings.toolPermissions` | M | One JSON array in a `Setting` row (`tool-permission-rules.ts:5`) | S7 |
+| `settings.history` | H | Storage retention: status, cleanup and compact of stored bytes (`settings.ts:288`), not chat history | `H:D33` |
+| `settings.secrets`, `onepassword` | H | Keys stay in the Host (`H:D21`). `validate` calls the vendor with the key | `H:D28` |
+| `settings.providerCatalog`, `providerCredits`, `customProviders`, `segmentation`, `codeGen` | M (`providers`) | Provider classes and a vendor call | S12 |
+| `assets` | M and H | `update`, row parts of `delete`, `copyToProject`: M. `createUpload`, `finalizeUpload`, `ensureProxy`, `collect`, `relinkExternal`, `createExternal`: H. `resolve`, `list`, `get`, `search`: `H:M4` reads | S9, `H:D30` |
+| `projects` | M and H | Row writes: M. `openFolder`, `relocate`, `fileThumbnail`, `restoreDocumentFile`: H (project folders) | S9, `H:D33` |
+| `projectFolderMigration` | H | Moves files | `H:D33` |
+| `collections` | H | Vector indexes through `@nodetool-ai/vectorstore` and embeddings, not plain rows | `H:D33` |
+| `skills` | M | `Skill` rows. System skills are read-only files in the bundle | S9 |
+| `documents`, `search` | M | One index query, one search-services query. `search.rebuild` and `setup`: H | S9 |
+| `scripts`, `storyboards`, `timeline`, `sketch`, `workflows` | M (`documents`) | Already planned. `examples`, `installExample`, `recipes`, `exportScript`, `stylePresets` read bundled files: H | S1, S4, `H:D33` |
+| `jsScripts`, `nativeGames`, `games` (drafts, revisions), `applications` (records, versions), `deletedDocuments` | M (`documents`) | Document rules. `games.generateAsset`, `installAsset`: H. `applications.deploy`, `budget`, `usage`, `invocations`: S | S10 |
+| `textDocuments` | H | Versions and content are files in the project folder through `asset-services/text-documents`. Google Docs import and export: S | `H:D33` |
+| `appInstances`, `appRuns`, `cloudLocal` | M | Plain rows. `cloudLocal` is the local store of a native app and refuses on PostgreSQL (`cloud-local.ts:1-12`) | S11 |
+| `files`, `workspace`, `fonts`, `resources`, `storage` | H | Local file system, project folders, font files, signed URLs and paths | `H:D33` |
+| `jobs`, `runs`, `triggers.fire` | H | Start, follow and cancel processes | `H:D31` |
+| `generations` | H | `cancel` aborts a provider call (`cancelGenerationForUser`) | `H:D32` |
+| `models`, `nodes`, `packs` | H | HF cache, Ollama pulls, node registry, pack install | `H:D33` |
+| `externalMcp` | H | Config rows plus a probe that connects to an MCP server. Its tools join the chat belt | `H:D33`, after `H:M13` |
+| `openverse` | H and S | `import` writes an asset: H. `search` uses server client credentials: S | `H:D30` |
+| `mcpConfig`, `antigravity`, `extension` | H | Local installs. No native app needs them | Not planned |
+| `admin`, `users`, `credits`, `costs`, `documentSharing`, `people`, `agentAccess`, `integrations`, `errorTraces`, `bugReports`, `worker`, `triggers` (schedules), `sync`, `receive`, `transfers`, `cloudTransfer` | S | Accounts, money, other users, cloud transfer, scheduler | Server backend only |
