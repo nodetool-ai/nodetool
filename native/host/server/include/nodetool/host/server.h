@@ -22,6 +22,8 @@ struct Response {
     int status = 0;
     std::map<std::string, std::string> headers;
     std::string body;
+    // False for a body that ends only at connection close: a cut connection looks the same.
+    bool framed = true;
 };
 // Transport invokes sink with bounded buffers. It resumes only after acknowledgement.
 using Sink = std::function<void(Bytes, std::function<void(Result<void>)>)>;
@@ -45,6 +47,8 @@ struct ServerOptions {
     std::vector<std::filesystem::path> sharedFolders;
     std::uint64_t cacheBudget = 20ULL * 1024 * 1024 * 1024;
     unsigned connections = 6;
+    // 0 uses Lane::workThreads().
+    unsigned workThreads = 0;
     // Injection permits socket-free protocol tests. Host owns the supplied transport.
     std::unique_ptr<Transport> transport;
 };

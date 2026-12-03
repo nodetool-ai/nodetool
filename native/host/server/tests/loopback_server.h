@@ -56,7 +56,12 @@ public:
                         const bool media = QUrl(QString::fromStdString(request.url)).path().startsWith("/media/") ||
                             QUrl(QString::fromStdString(request.url)).path().startsWith("/api/assets/packages/");
                         QByteArray headers = "HTTP/1.1 " + QByteArray::number(response.status) + " Response\r\nConnection: close\r\n";
-                        if (!response.headers.contains("content-length")) response.headers["content-length"] = std::to_string(response.body.size());
+                        const auto framing = response.headers.contains("x-test-framing") ? response.headers.at("x-test-framing") : std::string{};
+                        response.headers.erase("x-test-framing");
+                        if (framing == "chunked") {
+                            response.headers["transfer-encoding"] = "chunked";
+                            response.body = QByteArray::number(qsizetype(response.body.size()), 16).toStdString() + "\r\n" + response.body + "\r\n0\r\n\r\n";
+                        } else if (framing.empty() && !response.headers.contains("content-length")) response.headers["content-length"] = std::to_string(response.body.size());
                         for (const auto& [key, value] : response.headers) headers += QByteArray::fromStdString(key + ": " + value + "\r\n");
                         peer->write(headers + "\r\n");
                         if (request.head) { peer->disconnectFromHost(); return; }

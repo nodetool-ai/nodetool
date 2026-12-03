@@ -6,6 +6,8 @@
 #include <future>
 #include <random>
 #include <stdexcept>
+#include <thread>
+#include <atomic>
 #ifndef _WIN32
 #include <sys/wait.h>
 #include <unistd.h>
@@ -170,6 +172,37 @@ void crossCache() {
     copy = Error{}; other.evict(); CHECK(first.bytes() == 0);
 }
 }
+// A lease query on the model thread must not wait for the sync and rename of a publication.
+void publishLock() {
+    Directory directory;
+    cache::Cache store({directory.path, "server", "user", 0});
+    const std::vector<std::byte> chunk(8U << 20U, std::byte{1});
+    constexpr unsigned chunks = 32;
+    auto admission = store.acquire({"large", MediaVariant::Original, "v1", "video/mp4", std::uint64_t{chunks} * chunk.size()});
+    CHECK(admission && admission.value().writer);
+    for (unsigned i = 0; i != chunks; ++i) CHECK(admission.value().writer->append(chunk));
+    auto lease = admission.value().lease.clone();
+    std::atomic<bool> done = false;
+    std::atomic<std::int64_t> worst = 0;
+    std::thread model([&] {
+        while (!done) {
+            const auto start = std::chrono::steady_clock::now();
+            (void)lease.complete(); (void)lease.size();
+            const auto took = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
+            if (took > worst) worst = took;
+        }
+    });
+    const auto start = std::chrono::steady_clock::now();
+    const auto published = admission.value().writer->publish();
+    const auto took = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
+    done = true;
+    model.join();
+    std::cout << "publish " << took << " us, longest lease query " << worst.load() << " us " << (published ? std::string() : published.error().message) << "\n";
+    CHECK(published); CHECK(lease.complete());
+    // A blocked query waits for most of the publication. A free one waits for neither.
+    CHECK(took > 5000);
+    CHECK(worst * 2 < took);
+}
 int main(int argc, char** argv) {
     try {
         CHECK(argc == 2);
@@ -180,6 +213,7 @@ int main(int argc, char** argv) {
         else if (test == "recovery") recovery();
         else if (test == "cross-cache") crossCache();
         else if (test == "lru") lru();
+        else if (test == "publish-lock") publishLock();
         else throw std::runtime_error("unknown case");
         std::cout << "PASS host_cache_" << test << '\n'; return 0;
     }

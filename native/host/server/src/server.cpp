@@ -30,6 +30,11 @@ std::string header(const Response& response, const std::string& name) {
     const auto found = response.headers.find(name);
     return found == response.headers.end() ? std::string{} : found->second;
 }
+// A handler that a rejected post and a throwing job can both reach runs once.
+template<class Arg> void fire(const std::shared_ptr<std::function<void(Arg)>>& handler, Arg value) {
+    if (auto call = std::exchange(*handler, {})) call(std::move(value));
+}
+bool permanent(const Error& error) { return error.code == Errc::NotFound || error.code == Errc::NotGranted; }
 bool inside(const fs::path& path, const fs::path& root) {
     auto a = path.begin(), b = root.begin();
     while (a != path.end() && b != root.end() && *a == *b) { ++a; ++b; }
@@ -51,7 +56,7 @@ Result<QJsonValue> trpc(Result<Response> response) {
         const auto error = object.value("error").toObject();
         const auto code = error.value("data").toObject().value("code").toString();
         return Error{code == "NOT_FOUND" ? Errc::NotFound : code == "FORBIDDEN" ? Errc::NotGranted :
-            code == "UNAUTHORIZED" ? Errc::Unauthorized : Errc::Internal, error.value("message").toString().toStdString(), {}};
+            code == "UNAUTHORIZED" ? Errc::Unauthorized : code == "WRONG_SERVER" ? Errc::WrongServer : Errc::Internal, error.value("message").toString().toStdString(), {}};
     }
     if (response.value().status != 200) return statusError(response.value().status);
     const auto result = object.value("result").toObject();
@@ -106,7 +111,7 @@ struct State : std::enable_shared_from_this<State> {
           cache(cache::Options{std::move(options.cacheRoot), serverKey(base),
               !options.accountKey.empty() ? "account-" + cache::digest(options.accountKey).substr(0, 24) :
               !token.empty() ? "token-" + cache::digest(token).substr(0, 12) : "1", options.cacheBudget}),
-          work(std::make_shared<Lane>(Lane::workThreads())), net(options.transport ? std::move(options.transport) : makeTransport(options.connections)) {}
+          work(std::make_shared<Lane>(options.workThreads ? options.workThreads : Lane::workThreads())), net(options.transport ? std::move(options.transport) : makeTransport(options.connections)) {}
     const QUrl base;
     std::mutex mutex;
     Grants grants;
@@ -128,6 +133,8 @@ struct State : std::enable_shared_from_this<State> {
     bool authRunning = false;
     std::function<bool()> signedOut;
     bool proofStarted = false, proofDone = false;
+    // A disconnect or WrongServer advances the epoch. A proof of an older epoch proves nothing.
+    std::uint64_t proofEpoch = 0;
     fs::path provedFolder;
     std::vector<std::function<void()>> proofWaiters;
     // Value handed through the mutex-guarded path batch queue.
@@ -146,36 +153,42 @@ struct State : std::enable_shared_from_this<State> {
             cancellations.push_back(completion.weakState());
         }
     }
-    bool post(Priority priority, std::function<void()> function) {
-        auto self = shared_from_this();
-        auto queued = work->post(priority, [self, function = std::move(function)](std::stop_token) { // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
+    // failed runs once, on the caller's thread when the lane rejects the job (Busy or
+    // Cancelled), or on Work when the job throws. A job error stays with its own operation.
+    bool post(Priority priority, std::function<void()> function, std::function<void(Error)> failed = {}) {
+        // The queued job and a rejected admission share the failure handler.
+        auto handler = std::make_shared<std::function<void(Error)>>(std::move(failed));
+        auto queued = work->post(priority, [function = std::move(function), handler](std::stop_token) { // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
             try { function(); }
-            catch (const std::exception& exception) { self->failPending({Errc::Internal, exception.what(), {}}); }
+            catch (const std::exception& exception) { fire(handler, Error{Errc::Internal, exception.what(), {}}); }
         });
+        if (!queued) fire(handler, queued.error());
         return bool(queued);
     }
-    void failPending(Error error) {
-        std::vector<std::weak_ptr<detail::TaskState>> pending;
-        { std::lock_guard lock(mutex); pending.swap(cancellations); }
-        for (auto& weak : pending) if (auto endpoint = weak.lock()) endpoint->fail(error);
-        cache.stop();
+    // Resolutions with local paths came from the old proof, so they go too.
+    void reprove() {
+        std::lock_guard lock(mutex);
+        ++proofEpoch;
+        proofDone = false; proofStarted = false;
+        provedFolder.clear();
+        resolved.clear();
     }
     std::optional<Error> denied(const MediaRef& ref) {
         Grants snapshot;
         { std::lock_guard lock(mutex); snapshot = grants; }
         if ((ref.kind == MediaRef::Kind::Asset && !snapshot.readAssetMedia) ||
             (ref.kind == MediaRef::Kind::Package && !snapshot.readPackageMedia))
-            return Error{Errc::NotGranted, "media grant denied", ref.id};
+            return Error{Errc::NotGranted, "media grant denied", ref.kind == MediaRef::Kind::Asset ? "readAssetMedia" : "readPackageMedia"};
         if (ref.kind == MediaRef::Kind::File) {
             // Empty grants never consult the filesystem.
-            if (snapshot.mediaRoots.empty()) return Error{Errc::NotGranted, "media root denied", ref.id};
+            if (snapshot.mediaRoots.empty()) return Error{Errc::NotGranted, "media root denied", "mediaRoots"};
             std::error_code error;
             const auto path = fs::canonical(ref.id, error);
             if (!error) for (const auto& root : snapshot.mediaRoots) {
                 const auto canonical = fs::canonical(root, error);
                 if (!error && inside(path, canonical)) return {};
             }
-            return Error{Errc::NotGranted, "media root denied", ref.id};
+            return Error{Errc::NotGranted, "media root denied", "mediaRoots"};
         }
         return {};
     }
@@ -220,6 +233,10 @@ struct State : std::enable_shared_from_this<State> {
                 if (!authorization) pending.reply(authorization.error());
                 else self->dispatch(std::move(pending), authorization.value());
             }
+        }, [self](Error error) {
+            std::vector<PendingRequest> waiting;
+            { std::lock_guard lock(self->mutex); waiting.swap(self->authorizing); self->authRunning = false; }
+            for (auto& pending : waiting) pending.reply(error);
         });
     }
     void dispatch(PendingRequest pending, const Authorization& auth) {
@@ -231,26 +248,34 @@ struct State : std::enable_shared_from_this<State> {
         if (auth.signedOut) net->watchSession(auth.signedOut, [weak = weak_from_this()] {
             if (auto state = weak.lock()) (void)state->post(Priority::Interactive, [state] { state->cache.signOut(); });
         });
-        const auto priority = pending.request.priority;
+        // A Net reply never waits behind the Background gate, so a token refresh
+        // that holds one of two Work threads delays no transfer.
+        const auto priority = std::min(pending.request.priority, Priority::Default);
         net->send(std::move(pending.request), std::move(pending.sink),
             [self, reply = std::move(pending.reply), priority](Result<Response> response) mutable {
-                // No file work or metadata parse takes place on Net.
-                (void)self->post(priority, [self, reply = std::move(reply), response = std::move(response)]() mutable {
-                    if (self->expired()) reply(Error{Errc::SignedOut, "account signed out", {}});
-                    else reply(std::move(response));
-                });
+                if (!response && (response.error().code == Errc::Offline || response.error().code == Errc::Timeout)) self->reprove();
+                // The Work job and a rejected post share the reply. No file work or metadata parse takes place on Net.
+                auto deliver = std::make_shared<Reply>(std::move(reply));
+                (void)self->post(priority, [self, deliver, response = std::move(response)]() mutable {
+                    if (self->expired()) fire(deliver, Result<Response>(Error{Errc::SignedOut, "account signed out", {}}));
+                    else fire(deliver, std::move(response));
+                }, [deliver](Error error) { fire(deliver, Result<Response>(std::move(error))); });
             }, stop.get_token());
     }
     void query(const QString& procedure, QJsonObject input, Priority priority, std::function<void(Result<QJsonValue>)> done) {
-        request(Request{queryUrl(base, procedure, input), {}, priority}, {}, [done = std::move(done)](Result<Response> response) { // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
-            done(trpc(std::move(response)));
+        request(Request{queryUrl(base, procedure, input), {}, priority}, {}, [weak = weak_from_this(), done = std::move(done)](Result<Response> response) { // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
+            auto value = trpc(std::move(response));
+            if (!value && value.error().code == Errc::WrongServer) if (auto self = weak.lock()) self->reprove();
+            done(std::move(value));
         });
     }
     void prove(std::function<void()> continuation) {
         bool start = false;
         bool ready;
+        std::uint64_t epoch;
         {
             std::lock_guard lock(mutex);
+            epoch = proofEpoch;
             ready = proofDone;
             if (!ready) {
                 proofWaiters.push_back(continuation);
@@ -261,7 +286,7 @@ struct State : std::enable_shared_from_this<State> {
         if (ready) { continuation(); return; }
         if (!start) return;
         auto self = shared_from_this();
-        if (!loopback(base) || folders.empty()) { finishProof({}); return; }
+        if (!loopback(base) || folders.empty()) { finishProof(epoch, {}); return; }
         // Fresh nonce for every proof, including a new Host for the same folder.
         QByteArray nonce;
         for (int i = 0; i != 4; ++i) nonce += QByteArray::number(QRandomGenerator::system()->generate64(), 16).rightJustified(16, '0');
@@ -284,9 +309,9 @@ struct State : std::enable_shared_from_this<State> {
                 !object.value("schema_version").isString()) continue;
             candidates.push_back({canonical, secret});
         }
-        if (candidates.empty()) { finishProof({}); return; }
+        if (candidates.empty()) { finishProof(epoch, {}); return; }
         request(Request{base.resolved(QUrl("/ready")).toEncoded().toStdString(), {{"x-nodetool-folder-nonce", nonce.toStdString()}}, Priority::Interactive}, {},
-            [self, nonce, candidates = std::move(candidates)](Result<Response> response) {
+            [self, epoch, nonce, candidates = std::move(candidates)](Result<Response> response) {
                 fs::path proved;
                 if (response && response.value().status == 200) {
                     const auto path = QUrl::fromPercentEncoding(QByteArray::fromStdString(header(response.value(), "x-nodetool-folder-path")));
@@ -300,12 +325,17 @@ struct State : std::enable_shared_from_this<State> {
                         if (!difference) proved = candidate.folder;
                     }
                 }
-                self->finishProof(std::move(proved));
+                self->finishProof(epoch, std::move(proved));
             });
     }
-    void finishProof(fs::path proved) {
+    // A stale proof releases its waiters without a folder. The next ensure proves again.
+    void finishProof(std::uint64_t epoch, fs::path proved) {
         std::vector<std::function<void()>> waiting;
-        { std::lock_guard lock(mutex); proofDone = true; provedFolder = std::move(proved); waiting.swap(proofWaiters); }
+        {
+            std::lock_guard lock(mutex);
+            if (epoch == proofEpoch) { proofDone = true; provedFolder = std::move(proved); }
+            waiting.swap(proofWaiters);
+        }
         for (auto& next : waiting) next();
     }
     void ensure(MediaRef ref, Priority priority, std::function<void(Result<Resolved>)> done) {
@@ -334,7 +364,8 @@ struct State : std::enable_shared_from_this<State> {
         {
             std::lock_guard lock(mutex);
             if (stop.stop_requested()) return;
-            resolved.insert_or_assign(refKey(ref), value);
+            // A transient error resolves again on the next request.
+            if (value || permanent(value.error())) resolved.insert_or_assign(refKey(ref), value);
             waiting = std::move(resolving[refKey(ref)]); resolving.erase(refKey(ref));
         }
         for (auto& done : waiting) done(value);
@@ -342,9 +373,12 @@ struct State : std::enable_shared_from_this<State> {
     void lookup(MediaRef ref, Priority priority) {
         auto self = shared_from_this();
         if (ref.kind == MediaRef::Kind::File) {
+            std::error_code error;
+            const auto canonical = fs::canonical(ref.id, error);
+            if (error) { save(ref, Error{Errc::NotFound, "file not found", ref.id}); return; }
             Resolved value;
-            value.original.key = {ref.id, MediaVariant::Original, "local", {}, {}};
-            value.original.localPath = ref.id;
+            value.original.key = {canonical.string(), MediaVariant::Original, "local", {}, {}};
+            value.original.localPath = canonical;
             save(ref, value); return;
         }
         if (ref.kind == MediaRef::Kind::Package) {
@@ -408,7 +442,12 @@ struct State : std::enable_shared_from_this<State> {
         if (!proven) { save(ref, std::move(value)); return; }
         if (schedule) {
             auto self = shared_from_this();
-            (void)post(priority, [self] { self->flushPaths(); });
+            // A rejected batch falls back to the HTTP cache for its resolutions.
+            (void)post(priority, [self] { self->flushPaths(); }, [self](Error) {
+                std::vector<PathRequest> pending;
+                { std::lock_guard lock(self->mutex); pending.swap(self->pathRequests); self->pathsScheduled = false; }
+                for (auto& item : pending) self->save(item.ref, std::move(item.value));
+            });
         }
     }
     void flushPaths() {
@@ -450,7 +489,7 @@ struct State : std::enable_shared_from_this<State> {
                                 std::error_code error;
                                 const auto canonical = fs::canonical(path.toStdString(), error);
                                 const auto named = fs::path(path.toStdString()).lexically_normal();
-                                if (error || !named.is_absolute() || fs::is_symlink(fs::symlink_status(named))) continue;
+                                if (error || !named.is_absolute() || fs::is_symlink(fs::symlink_status(named, error)) || error) continue;
                                 fs::path proved;
                                 { std::lock_guard lock(self->mutex); proved = self->provedFolder; }
                                 if (proved.empty() || (inside(named, proved) && !inside(canonical, proved))) continue;
@@ -488,15 +527,15 @@ struct State : std::enable_shared_from_this<State> {
         Sink sink = [self, writer, progress, priority](Bytes bytes, std::function<void(Result<void>)> ack) {
             // Both the queued write and failed admission can acknowledge the buffer.
             auto acknowledge = std::make_shared<std::function<void(Result<void>)>>(std::move(ack));
-            if (!self->post(priority, [self, writer, progress, bytes = std::move(bytes), acknowledge]() mutable {
-                if (self->expired()) { auto error = Error{Errc::SignedOut, "account signed out", progress->key}; writer->fail(error); (*acknowledge)(error); return; }
+            (void)self->post(std::min(priority, Priority::Default), [self, writer, progress, bytes = std::move(bytes), acknowledge]() mutable {
+                if (self->expired()) { auto error = Error{Errc::SignedOut, "account signed out", progress->key}; writer->fail(error); fire(acknowledge, Result<void>(error)); return; }
                 auto result = writer->append(bytes.view());
                 if (result) {
                     progress->received += bytes.size();
                     self->progress(progress->key, progress->received, progress->size.value_or(progress->received));
                 }
-                (*acknowledge)(std::move(result));
-            })) (*acknowledge)(detail::cancelled());
+                fire(acknowledge, std::move(result));
+            }, [acknowledge](Error error) { fire(acknowledge, Result<void>(std::move(error))); });
         };
         auto url = representation.url;
         request(Request{std::move(url), {}, priority}, std::move(sink),
@@ -527,6 +566,10 @@ struct State : std::enable_shared_from_this<State> {
                 if ((!lengthText.empty() && (!valid || length != progress->received)) ||
                     (representation.key.size && *representation.key.size != progress->received)) {
                     writer->fail(Error{Errc::Corrupt, "download byte count mismatch", representation.key.asset}); return;
+                }
+                // A close-delimited body looks complete even when the connection was cut.
+                if (lengthText.empty() && !representation.key.size && !response.value().framed) {
+                    writer->fail(Error{Errc::Corrupt, "download length unknown", representation.key.asset}); return;
                 }
                 if (auto result = writer->publish(); !result) { writer->fail(result.error()); return; }
 
@@ -581,8 +624,10 @@ public:
         Completion<void> completion; auto op = completion.operation(); m_state->track(completion);
         std::vector<MediaRef> copied(refs.begin(), refs.end());
         auto state = m_state;
-        if (!state->post(priority, [state, refs = std::move(copied), priority, completion] {
-            for (const auto& ref : refs) if (auto error = state->denied(ref)) { completion.complete(*error); return; }
+        (void)state->post(priority, [state, copied = std::move(copied), priority, completion] {
+            // A denied reference fails only its own acquire, never the batch.
+            std::vector<MediaRef> refs;
+            for (const auto& ref : copied) if (!state->denied(ref)) refs.push_back(ref);
             if (refs.empty()) { completion.complete({}); return; }
             { std::lock_guard lock(state->mutex); for (const auto& ref : refs) state->resolved.erase(refKey(ref)); }
             // Thread-safe batch count, guarded by its mutex across Work callbacks.
@@ -592,13 +637,14 @@ public:
                 std::lock_guard lock(batch->mutex);
                 if (--batch->remaining == 0) completion.complete({});
             });
-        })) completion.cancel();
+        }, [completion](Error error) { completion.complete(std::move(error)); });
         return op;
     }
     Op<MediaLease> acquire(MediaRef ref, MediaRequest request) override {
         Completion<MediaLease> completion; auto op = completion.operation(); m_state->track(completion);
         auto state = m_state;
-        if (!state->post(request.priority, [state, ref = std::move(ref), request, completion] { state->acquire(ref, request, completion); })) completion.cancel();
+        (void)state->post(request.priority, [state, ref = std::move(ref), request, completion] { state->acquire(ref, request, completion); },
+            [completion](Error error) { completion.complete(std::move(error)); });
         return op;
     }
     void prefetch(MediaRef ref, MediaRequest request) override {

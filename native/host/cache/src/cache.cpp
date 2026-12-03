@@ -71,7 +71,16 @@ std::string part(std::string_view value) {
     return "~" + digest(value);
 }
 bool payload(const fs::directory_entry& entry) {
-    return !entry.is_symlink() && entry.is_regular_file() && entry.path().extension() == ".media";
+    std::error_code error;
+    if (entry.is_symlink(error) || error) return false;
+    return entry.is_regular_file(error) && !error && entry.path().extension() == ".media";
+}
+// Another process can remove any file or folder during a walk. A failed step ends
+// the walk or skips that file, never the caller's operation.
+template<class Visit> void walk(const fs::path& root, Visit visit) {
+    std::error_code error;
+    for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, error), end;
+         !error && it != end; it.increment(error)) visit(*it);
 }
 void touch(const fs::path& path) {
 #ifndef _WIN32
@@ -100,7 +109,9 @@ std::int64_t accessed(const fs::path& path) {
 #endif
     }
 #endif
-    return fs::last_write_time(path).time_since_epoch().count();
+    std::error_code error;
+    const auto time = fs::last_write_time(path, error);
+    return error ? 0 : time.time_since_epoch().count();
 }
 Result<void> syncFile(const fs::path& path) {
 #ifdef _WIN32
@@ -350,7 +361,9 @@ Result<Admission> Cache::acquire(Key key) {
         }
     }
     auto entry = std::make_shared<Entry>(std::move(key), identity, state->stop.get_token(), path);
-    fs::create_directories(path.parent_path());
+    std::error_code created;
+    fs::create_directories(path.parent_path(), created);
+    if (created) return diskError("cannot create cache folder: " + created.message());
     auto pin = std::make_unique<FileLock>(path.string() + ".pin", false);
     if (!*pin) return Error{Errc::Busy, "cache entry locked", identity, true};
     if (auto opened = detail::openFile(path); opened && (!entry->metadata.size || opened.value().source->size() == *entry->metadata.size)) {
@@ -367,49 +380,69 @@ Result<Admission> Cache::acquire(Key key) {
     state->entries[identity] = entry;
     auto publish = [state, entry]() -> Result<void> {
         const auto& path = entry->finalPath;
-        std::vector<Completion<void>> pending;
+        std::uint64_t present = 0;
         {
-            std::lock_guard stateLock(state->mutex);
             std::lock_guard entryLock(entry->mutex);
             if (entry->error) return *entry->error;
-            if (state->stop.stop_requested()) return detail::cancelled();
+            if (entry->stop.stop_requested()) return detail::cancelled();
             if (entry->file) return {};
             if (entry->metadata.size && entry->present != *entry->metadata.size)
                 return Error{Errc::Corrupt, "download size does not match resolution", entry->key};
             entry->output.close();
             if (!entry->output) return diskError("cannot flush cache entry");
-            if (fs::file_size(entry->temporary) != entry->present) return Error{Errc::Corrupt, "cache write size mismatch", entry->key};
-            if (auto synced = syncFile(entry->temporary); !synced) return synced;
+            present = entry->present;
+        }
+        // Only this writer uses the part file. Its sync and rename hold no lock that a lease query takes.
+        std::error_code error;
+        const auto written = fs::file_size(entry->temporary, error);
+        if (error) return diskError("cannot measure cache entry: " + error.message());
+        if (written != present) return Error{Errc::Corrupt, "cache write size mismatch", entry->key};
+        if (auto synced = syncFile(entry->temporary); !synced) return synced;
+        std::shared_ptr<const detail::LeaseSource> file;
+        std::unique_ptr<FileLock> pin;
+        {
+            // Serializes publication against eviction in this process. The folder lock does so across processes.
+            std::lock_guard stateLock(state->mutex);
+            if (state->stop.stop_requested()) return detail::cancelled();
             FileLock folder(path.parent_path() / ".lock", true);
             if (!folder) return Error{Errc::Busy, "cache publication locked", entry->key, true};
-            auto pin = std::make_unique<FileLock>(path.string() + ".pin", false);
+            pin = std::make_unique<FileLock>(path.string() + ".pin", false);
             if (!*pin) return Error{Errc::Busy, "cache entry being evicted", entry->key, true};
             auto existing = detail::openFile(path);
-            if (existing && existing.value().source->size() == entry->present) {
-                fs::remove(entry->temporary);
-                entry->file = std::move(existing).value().source;
+            if (existing && existing.value().source->size() == present) {
+                fs::remove(entry->temporary, error);
+                file = std::move(existing).value().source;
             } else {
                 pin.reset();
-                FileLock replacement(path.string() + ".pin", true);
-                if (!replacement) return Error{Errc::Corrupt, "cannot replace a pinned invalid entry", entry->key};
-                std::error_code error;
-                fs::rename(entry->temporary, path, error);
-                if (error) return diskError(error.message());
-                auto opened = detail::openFile(path);
-                if (!opened) return opened.error();
-                entry->file = std::move(opened).value().source;
+                {
+                    FileLock replacement(path.string() + ".pin", true);
+                    if (!replacement) return Error{Errc::Corrupt, "cannot replace a pinned invalid entry", entry->key};
+                    fs::rename(entry->temporary, path, error);
+                    if (error) return diskError(error.message());
+                    auto opened = detail::openFile(path);
+                    if (!opened) return opened.error();
+                    file = std::move(opened).value().source;
+                }
+                pin = std::make_unique<FileLock>(path.string() + ".pin", false);
+                if (!*pin) return Error{Errc::Internal, "cannot pin published file", entry->key};
             }
-            if (!pin) pin = std::make_unique<FileLock>(path.string() + ".pin", false);
-            if (!*pin) return Error{Errc::Internal, "cannot pin published file", entry->key};
+            touch(path);
+            for (fs::directory_iterator it(path.parent_path(), error), end; !error && it != end; it.increment(error)) {
+                if (!payload(*it) || it->path() == path) continue;
+                FileLock oldPin(it->path().string() + ".pin", true);
+                std::error_code removed;
+                if (oldPin) fs::remove(it->path(), removed);
+            }
+        }
+        std::vector<Completion<void>> pending;
+        {
+            std::lock_guard entryLock(entry->mutex);
+            // A stop during the sync keeps its error. The published file stays a valid cache entry.
+            if (entry->error) return *entry->error;
+            entry->file = std::move(file);
             entry->temporary.clear();
             entry->pin = std::move(pin);
-            touch(path);
             pending.swap(entry->waiters);
-            for (const auto& old : fs::directory_iterator(path.parent_path())) {
-                if (!payload(old) || old.path() == path) continue;
-                FileLock oldPin(old.path().string() + ".pin", true);
-                if (oldPin) fs::remove(old.path());
-            }
         }
         entry->changed.notify_all();
         for (auto& waiter : pending) waiter.complete({});
@@ -432,8 +465,11 @@ Result<MediaLease> Cache::inPlace(Key key, detail::OpenedFile opened) {
 std::uint64_t Cache::bytes() const {
     std::lock_guard lock(m_state->mutex);
     std::uint64_t total = 0;
-    if (!fs::exists(m_state->account)) return 0;
-    for (const auto& entry : fs::recursive_directory_iterator(m_state->account)) if (payload(entry)) total += entry.file_size();
+    walk(m_state->account, [&](const fs::directory_entry& entry) {
+        std::error_code error;
+        const auto size = payload(entry) ? entry.file_size(error) : 0;
+        if (!error) total += size;
+    });
     return total;
 }
 void Cache::evict() { m_state->evict(); }
@@ -442,16 +478,20 @@ void Cache::State::evict() {
     if (!options.budget) return;
     std::vector<std::pair<fs::path, std::uint64_t>> files;
     std::uint64_t total = 0;
-    for (const auto& entry : fs::recursive_directory_iterator(options.root)) {
-        if (payload(entry)) { files.emplace_back(entry.path(), entry.file_size()); total += entry.file_size(); }
-    }
+    walk(options.root, [&](const fs::directory_entry& entry) {
+        std::error_code error;
+        if (!payload(entry)) return;
+        const auto size = entry.file_size(error);
+        if (!error) { files.emplace_back(entry.path(), size); total += size; }
+    });
     std::ranges::sort(files, {}, [](const auto& file) { return accessed(file.first); });
     for (const auto& [path, size] : files) {
         if (total <= options.budget) break;
         FileLock folder(path.parent_path() / ".lock", true);
         if (!folder) continue;
         FileLock pin(path.string() + ".pin", true);
-        if (pin && fs::remove(path)) total -= size;
+        std::error_code error;
+        if (pin && fs::remove(path, error)) total -= size;
     }
 }
 void Cache::stop() {
@@ -474,13 +514,11 @@ void Cache::signOut() {
     stop();
     std::lock_guard lock(m_state->mutex);
     // Open descriptors remain owned by existing readers. Admission is permanently closed.
-    if (fs::exists(m_state->account)) {
-        for (const auto& entry : fs::recursive_directory_iterator(m_state->account)) {
-            if (payload(entry) || entry.path().extension() == ".part") {
-                std::error_code error;
-                fs::remove(entry.path(), error);
-            }
+    walk(m_state->account, [](const fs::directory_entry& entry) {
+        if (payload(entry) || entry.path().extension() == ".part") {
+            std::error_code error;
+            fs::remove(entry.path(), error);
         }
-    }
+    });
 }
 } // namespace nodetool::host::cache

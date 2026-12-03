@@ -55,6 +55,9 @@ struct Fixture : std::enable_shared_from_this<Fixture> {
     std::string secret = std::string(64, 'a');
     std::unique_ptr<LoopbackServer> network;
     std::string base = "http://127.0.0.1:7777";
+    // The in-process transport holds tRPC requests while holdQuery is set, and fails every request while down.
+    std::atomic<bool> holdQuery = false, queryEntered = false, down = false;
+    int assetLookups = 0;
     Fixture() {
         fs::create_directories(root / "data"); fs::create_directories(root / "project");
         root = fs::canonical(root);
@@ -94,7 +97,10 @@ struct Fixture : std::enable_shared_from_this<Fixture> {
             }
         } else if (url.path() == "/trpc/assets.get") {
             auto id = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object().value("id").toString();
-            if (id == "missing") response = {404, {}, "{\"error\":{\"message\":\"missing\",\"data\":{\"code\":\"NOT_FOUND\"}}}"};
+            ++assetLookups;
+            if (mode == "offline-once" && assetLookups == 1) response = {503, {}, {}};
+            else if (mode == "wrong-server") response = {409, {}, "{\"error\":{\"message\":\"other server\",\"data\":{\"code\":\"WRONG_SERVER\"}}}"};
+            else if (id == "missing") response = {404, {}, "{\"error\":{\"message\":\"missing\",\"data\":{\"code\":\"NOT_FOUND\"}}}"};
             else response.body = envelope(QJsonObject{{"id", id}, {"updated_at", "v1"}, {"size", 5}, {"get_url", "/media/" + id}, {"content_type", "video/mp4"},
                 {"proxy_status", "ready"}, {"proxy_url", "/media/proxy?v=p1"}, {"thumb_url", "/media/thumb"}});
         } else if (url.path() == "/trpc/storage.localPaths") {
@@ -108,6 +114,10 @@ struct Fixture : std::enable_shared_from_this<Fixture> {
             response.body = mode == "truncated" ? "med" : mode == "wrong-size" ? "toolong" : "media";
             response.headers["content-length"] = mode == "wrong-size" ? std::to_string(response.body.size()) : "5";
             if (mode == "failed") response.status = 404;
+            if ((mode == "unframed" || mode == "chunked") && url.path() == "/media/thumb") {
+                response.headers.erase("content-length");
+                response.headers["x-test-framing"] = mode;
+            }
             if (mode == "retry" && std::count_if(requests.begin(), requests.end(), [](const auto& seen) {
                     return QUrl(QString::fromStdString(seen.url)).path().startsWith("/media/");
                 }) == 1) response.status = 503;
@@ -135,6 +145,11 @@ public:
         auto fixture = m_fixture;
         const auto priority = request.priority;
         (void)m_lane.post(priority, [fixture, request = std::move(request), sink = std::move(sink), reply = std::move(reply), stop](std::stop_token laneStop) {
+            if (fixture->down) { reply(Error{Errc::Offline, "connection refused", {}, true}); return; }
+            if (request.url.find("/trpc/") != std::string::npos && fixture->holdQuery) {
+                fixture->queryEntered = true;
+                while (fixture->holdQuery && !stop.stop_requested() && !laneStop.stop_requested()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
             auto response = fixture->serve(request);
             if (sink && response.status == 200) {
                 fixture->entered = true;
@@ -156,12 +171,12 @@ private:
     std::shared_ptr<Fixture> m_fixture;
     Lane m_lane{2};
 };
-std::unique_ptr<Host> host(Fixture& fixture, Grants grants = Grants{"", "", true, true, {}}, bool proof = false, server::Authorizer auth = {}) {
+std::unique_ptr<Host> host(Fixture& fixture, Grants grants = Grants{"", "", true, true, {}}, bool proof = false, server::Authorizer auth = {}, unsigned workThreads = 0) {
     server::ServerOptions options;
     options.baseUrl = fixture.base; options.cacheRoot = fixture.root / "cache";
     options.sharedFolders = {proof ? fixture.root / "data" : fixture.root / "missing"};
     if (!fixture.network) options.transport = std::make_unique<InProcess>(fixture);
-    options.authorizer = std::move(auth); options.accountKey = "stable-account";
+    options.authorizer = std::move(auth); options.accountKey = "stable-account"; options.workThreads = workThreads;
     auto opened = server::open(std::move(options), std::move(grants)); CHECK(opened);
     return std::move(opened).value();
 }
@@ -197,7 +212,8 @@ void run(const std::string& test, bool loopback = false) {
         const auto before = fixture.requests.size();
         for (auto ref : {asset(), MediaRef{MediaRef::Kind::Package, "package://base/file"}, MediaRef{MediaRef::Kind::File, fixture.path}}) {
             auto acquired = std::move(denied->media().acquire(ref, original())).wait(); CHECK(!acquired && acquired.error().code == Errc::NotGranted);
-            auto resolved = std::move(denied->media().resolve(std::span(&ref, 1))).wait(); CHECK(!resolved && resolved.error().code == Errc::NotGranted);
+            // A denied reference fails its own acquire, not the resolve batch (section 7.7).
+            auto resolved = std::move(denied->media().resolve(std::span(&ref, 1))).wait(); CHECK(resolved);
             denied->media().prefetch(ref, original());
         }
         CHECK(denied->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1)) == ShutdownStatus::Complete);
@@ -215,13 +231,97 @@ void run(const std::string& test, bool loopback = false) {
         CHECK(read(lease) == "media"); CHECK(fixture.cached() == 0);
         CHECK(server::compatibilityPath(*opened, lease) == fixture.path);
         CHECK(authorizations == 0); CHECK(fixture.count("/") == 0);
+    } else if (test == "file-alias") {
+        fs::create_directory_symlink(fixture.root / "project", fixture.root / "alias");
+        auto opened = host(fixture, {"", "", false, false, {fixture.root / "project"}});
+        auto lease = acquire(*opened, MediaRef{MediaRef::Kind::File, (fixture.root / "alias" / "file.media").string()}); complete(lease);
+        CHECK(read(lease) == "media"); CHECK(fixture.cached() == 0);
+    } else if (test == "grant-batch") {
+        auto opened = host(fixture, {"", "", true, false, {}});
+        const std::vector<MediaRef> refs{asset("allowed"), MediaRef{MediaRef::Kind::File, fixture.path}, MediaRef{MediaRef::Kind::Package, "package://base/file"}};
+        CHECK(std::move(opened->media().resolve(refs)).wait());
+        auto file = std::move(opened->media().acquire(refs[1], original())).wait();
+        CHECK(!file && file.error().code == Errc::NotGranted && file.error().subject == "mediaRoots");
+        auto package = std::move(opened->media().acquire(refs[2], original())).wait();
+        CHECK(!package && package.error().code == Errc::NotGranted && package.error().subject == "readPackageMedia");
+        auto lease = acquire(*opened, refs[0]); complete(lease);
+        CHECK(fixture.count("/trpc/assets.get") == 1);
+    } else if (test == "transient") {
+        fixture.mode = "offline-once";
+        auto opened = host(fixture);
+        auto first = std::move(opened->media().acquire(asset(), original())).wait(); CHECK(!first && first.error().code == Errc::Offline);
+        auto lease = acquire(*opened); complete(lease); CHECK(read(lease) == "media");
+        for (int i = 0; i != 2; ++i) { auto missing = std::move(opened->media().acquire(asset("missing"), original())).wait(); CHECK(!missing && missing.error().code == Errc::NotFound); }
+        CHECK(fixture.count("/trpc/assets.get") == 3);
+    } else if (test == "reprove") {
+        for (const std::string trigger : {"down", "wrong-server"}) {
+            fixture.mode.clear();
+            auto opened = host(fixture, {"", "", true, true, {}}, true);
+            const auto proofs = fixture.count("/ready"); const auto bytes = fixture.cached();
+            auto local = acquire(*opened, asset(trigger + "-local")); complete(local);
+            CHECK(fixture.count("/ready") == proofs + 1); CHECK(fixture.cached() == bytes);
+            if (trigger == "down") fixture.down = true; else fixture.mode = trigger;
+            auto failed = std::move(opened->media().acquire(asset(trigger + "-failed"), original())).wait(); CHECK(!failed);
+            fixture.down = false; fixture.mode = "different";
+            auto moved = acquire(*opened, asset(trigger + "-moved")); complete(moved); CHECK(read(moved) == "media");
+            CHECK(fixture.count("/ready") == proofs + 2); CHECK(fixture.cached() == bytes + 5);
+            CHECK(opened->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1)) == ShutdownStatus::Complete);
+        }
+    } else if (test == "shed") {
+        // Gate guards the blocked Work thread count. Only lane threads stop at it.
+        struct Gate { std::mutex mutex; std::condition_variable changed; bool closed = false; unsigned blocked = 0; };
+        auto gate = std::make_shared<Gate>();
+        auto opened = host(fixture, {"", "", true, true, {}}, false, [gate](std::stop_token) -> Result<server::Authorization> {
+            return server::Authorization{"token", [gate] {
+                std::unique_lock lock(gate->mutex);
+                if (!gate->closed || detail::threadRole() != ThreadRole::HostLane) return false;
+                ++gate->blocked; gate->changed.notify_all();
+                gate->changed.wait(lock, [&] { return !gate->closed; });
+                --gate->blocked;
+                return false;
+            }};
+        });
+        auto open = [&] { { std::lock_guard lock(gate->mutex); gate->closed = false; } gate->changed.notify_all(); };
+        auto warm = acquire(*opened, asset("warm")); complete(warm);
+        fixture.holdQuery = true;
+        auto pending = opened->media().acquire(asset("held"), original());
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (!fixture.queryEntered && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        CHECK(fixture.queryEntered);
+        { std::lock_guard lock(gate->mutex); gate->closed = true; }
+        std::vector<Op<MediaLease>> flood;
+        const auto threads = Lane::workThreads();
+        for (unsigned i = 0; i != threads; ++i) {
+            flood.push_back(opened->media().acquire(asset("warm"), original()));
+            std::unique_lock lock(gate->mutex);
+            CHECK(gate->changed.wait_for(lock, std::chrono::seconds(3), [&] { return gate->blocked == i + 1; }));
+        }
+        for (int i = 0; i != 1024; ++i) flood.push_back(opened->media().acquire(asset("warm"), original()));
+        auto shed = std::move(opened->media().acquire(asset("warm"), original())).wait();
+        fixture.holdQuery = false;
+        auto held = std::async(std::launch::async, [pending = std::move(pending)]() mutable { return std::move(pending).wait(); });
+        const bool answered = held.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+        open();
+        if (!answered) (void)opened->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1));
+        CHECK(!shed && shed.error().code == Errc::Busy);
+        CHECK(answered);
+        auto lost = held.get(); CHECK(!lost && lost.error().code == Errc::Busy);
+        for (auto& op : flood) (void)std::move(op).wait();
+        auto retried = acquire(*opened, asset("held")); complete(retried); CHECK(read(retried) == "media");
     } else if (test == "disk-errors") {
         auto opened = host(fixture);
+        auto warm = acquire(*opened, asset("warm")); complete(warm);
         fs::path account;
         for (const auto& entry : fs::recursive_directory_iterator(fixture.root / "cache")) if (entry.path().filename() == ".parts") account = entry.path().parent_path();
         CHECK(!account.empty()); std::ofstream(account / "asset") << "blocking-directory";
         auto result = std::move(opened->media().acquire(asset(), original())).wait();
         CHECK(!result && result.error().code == Errc::Internal);
+        // A folder that another process made unreadable stops no eviction walk.
+        fs::create_directories(fixture.root / "cache" / "locked" / "inner");
+        fs::permissions(fixture.root / "cache" / "locked", fs::perms::none);
+        auto other = acquire(*opened, asset("other")); auto published = std::move(other.whenComplete()).wait();
+        fs::permissions(fixture.root / "cache" / "locked", fs::perms::owner_all);
+        CHECK(published); CHECK(read(other) == "media"); CHECK(read(warm) == "media");
     } else if (test == "errors" || test == "batch") {
         auto opened = host(fixture, {"", "", true, true, {}}, test == "batch"); std::vector<MediaRef> refs;
         for (int i = 0; i != 205; ++i) refs.push_back(asset(std::to_string(i)));
@@ -304,6 +404,26 @@ void run(const std::string& test, bool loopback = false) {
         CHECK(!blocked.get());
         CHECK(std::chrono::steady_clock::now() - start < std::chrono::milliseconds(20));
         CHECK(opened->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1)) == ShutdownStatus::Complete);
+    } else if (test == "refresh-background") {
+        std::atomic<bool> trigger = false; std::promise<void> refreshing;
+        auto opened = host(fixture, {"", "", true, true, {}}, false, [&](std::stop_token stop) -> Result<server::Authorization> {
+            if (trigger.exchange(false)) {
+                refreshing.set_value(); std::mutex mutex; std::condition_variable_any wake; std::unique_lock lock(mutex);
+                (void)wake.wait_for(lock, stop, std::chrono::seconds(2), [] { return false; });
+            }
+            return server::Authorization{"token", {}};
+        }, 2);
+        fixture.hold = true; auto lease = acquire(*opened, asset(), {MediaUse::Export, Priority::Background}); waitEntered(fixture);
+        trigger = true; auto other = opened->media().acquire(asset("other"), original()); refreshing.get_future().wait();
+        const auto start = std::chrono::steady_clock::now(); fixture.hold = false; complete(lease);
+        CHECK(std::chrono::steady_clock::now() - start < std::chrono::milliseconds(300));
+        CHECK(std::move(other).wait());
+    } else if (test == "unframed" || test == "chunked") {
+        fixture.mode = test;
+        auto opened = host(fixture); auto lease = acquire(*opened, asset(), {MediaUse::Thumbnail, Priority::Interactive});
+        auto done = std::move(lease.whenComplete()).wait();
+        if (test == "chunked") { CHECK(done); CHECK(read(lease) == "media"); CHECK(fixture.cached() == 5); }
+        else { CHECK(!done); CHECK(fixture.cached() == 0); }
     } else if (test == "refresh") {
         std::atomic<int> calls = 0;
         std::promise<void> refreshing; std::atomic<bool> trigger = false;

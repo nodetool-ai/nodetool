@@ -10,6 +10,7 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QtTest>
+#include <array>
 #include <atomic>
 #include <future>
 #include <mutex>
@@ -64,6 +65,48 @@ private:
     std::shared_ptr<Wire> m_wire;
     std::vector<h::server::Reply> m_pending;
 };
+// Thread-safe record of the first transport shutdown. Outlives the transport.
+struct ShutdownProbe {
+    std::atomic<bool> stopped = false;
+    std::atomic<bool> stoppedOnMain = false;
+};
+// Thread-safe transport. Serves every asset at once and records its shutdown thread.
+class ServingTransport final : public h::server::Transport {
+public:
+    // The test reads the probe after the Host has destroyed this transport.
+    std::shared_ptr<ShutdownProbe> probe = std::make_shared<ShutdownProbe>();
+    std::chrono::milliseconds stall{0};
+    void send(h::server::Request request, h::server::Sink sink, h::server::Reply reply, std::stop_token) override {
+        if (request.url.find("assets.get") != std::string::npos) {
+            reply(h::server::Response{200, {}, envelope({{"get_url", "/body"}, {"content_type", "image/png"}, {"size", 7}, {"updated_at", "v1"}})});
+            return;
+        }
+        sink(h::Bytes(std::vector<std::byte>(7, std::byte{'p'})), [reply](h::Result<void> written) {
+            if (written) { reply(h::server::Response{200, {{"content-length", "7"}}, {}}); }
+            else { reply(written.error()); }
+        });
+    }
+    h::ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) override {
+        if (!probe->stopped.exchange(true)) {
+            probe->stoppedOnMain = QThread::currentThread() == QCoreApplication::instance()->thread();
+            std::this_thread::sleep_until(std::min(deadline, std::chrono::steady_clock::now() + stall));
+        }
+        return h::ShutdownStatus::Complete;
+    }
+    void watchSession(std::function<bool()>, std::function<void()>) override {}
+};
+// Opens a server Host on the given transport. The transport lives as long as the Host.
+std::shared_ptr<h::Host> serverHost(const QTemporaryDir& cache, std::unique_ptr<h::server::Transport> transport) {
+    h::server::ServerOptions options;
+    options.baseUrl = "http://127.0.0.1:7777";
+    options.cacheRoot = cache.path().toStdString();
+    options.sharedFolders = {cache.filePath("no-shared-folder").toStdString()};
+    options.accountKey = "account";
+    options.transport = std::move(transport);
+    auto opened = h::server::open(std::move(options), {.readAssetMedia = true, .readPackageMedia = true});
+    if (!opened) { qFatal("server host did not open"); }
+    return nt::server::shareHost(std::move(opened).value());
+}
 // Immutable lifetime probe. A closed model must never ask it for a reader.
 class LeaseSourceProbe final : public h::detail::LeaseSource {
 public:
@@ -95,6 +138,7 @@ public:
     };
     std::vector<Pending> pending;
     int resolves = 0;
+    int busy = 0;
     h::Op<void> resolve(std::span<const h::MediaRef>, h::Priority) override {
         ++resolves;
         h::Completion<void> completion;
@@ -105,6 +149,11 @@ public:
     h::Op<h::MediaLease> acquire(h::MediaRef ref, h::MediaRequest request) override {
         Pending item{std::move(ref), request, {}};
         auto op = item.completion.operation();
+        if (busy > 0) {
+            --busy;
+            item.completion.complete(h::Error{h::Errc::Busy, "lane queue is full", {}, true});
+            return op;
+        }
         pending.push_back(std::move(item));
         return op;
     }
@@ -124,7 +173,7 @@ public:
     h::ShutdownStatus shutdown(std::chrono::steady_clock::time_point) override { return h::ShutdownStatus::Complete; }
 };
 
-nt::Timeline timeline(const std::shared_ptr<Host>& host, std::function<bool()> signedOut = {}) {
+nt::Timeline timeline(const std::shared_ptr<h::Host>& host, std::function<bool()> signedOut = {}) {
     auto parsed = nt::parseTimeline(document());
     if (!parsed.timeline.has_value()) { qFatal("invalid timeline fixture"); }
     auto result = std::move(*parsed.timeline);
@@ -351,6 +400,47 @@ private slots:
         }
         QVERIFY(late.expired());
         QVERIFY(!model.snapshot());
+    }
+    void busyRetries() {
+        // Test driver and media plan independently retain the scripted store.
+        auto host = std::make_shared<Host>();
+        host->store.busy = 2;
+        StaticTimelineSource model;
+        model.setTimeline(timeline(host));
+        QTRY_COMPARE(host->store.pending.size(), 2u);
+        for (const auto& clip : model.snapshot()->clips) { QVERIFY(!clip.mediaPath.starts_with("error://")); }
+        model.clear();
+    }
+    void closedBindingKeepsSharedHost() {
+        QTemporaryDir cache;
+        const auto host = serverHost(cache, std::make_unique<ServingTransport>());
+        const auto document = timeline(host);
+        StaticTimelineSource first;
+        first.setTimeline(document);
+        QTRY_VERIFY(first.snapshot()->clips.front().media.picture && first.snapshot()->clips.back().media.picture);
+        const auto lease = first.snapshot()->clips.front().media.picture;
+        StaticTimelineSource second;
+        second.setTimeline(document);
+        first.clear();
+        QTRY_VERIFY(second.snapshot()->clips.front().media.picture && second.snapshot()->clips.back().media.picture);
+        const auto read = std::async(std::launch::async, [lease] {
+            std::array<std::byte, 7> bytes{};
+            return lease->openReader()->read(0, bytes, {});
+        }).get();
+        QVERIFY(read && read.value() == 7);
+        second.clear();
+    }
+    void lastReleaseLeavesUiThread() {
+        QTemporaryDir cache;
+        auto transport = std::make_unique<ServingTransport>();
+        transport->stall = std::chrono::milliseconds(200);
+        const auto probe = transport->probe;
+        auto host = serverHost(cache, std::move(transport));
+        const auto start = std::chrono::steady_clock::now();
+        host.reset();
+        QVERIFY(std::chrono::steady_clock::now() - start < std::chrono::milliseconds(10));
+        QTRY_VERIFY(probe->stopped.load());
+        QVERIFY(!probe->stoppedOnMain.load());
     }
     void signOutCancels_data() {
         QTest::addColumn<bool>("accountSwitch");

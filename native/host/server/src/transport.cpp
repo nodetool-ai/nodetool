@@ -49,6 +49,11 @@ void finish(const std::shared_ptr<Active>& transfer) {
     auto& reply = *transfer->reply;
     transfer->response.status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     for (const auto& [key, value] : reply.rawHeaderPairs()) transfer->response.headers[key.toLower().toStdString()] = value.toStdString();
+    // HTTP/1.1 frames a body by length or chunks. Without either it ends at close.
+    const auto& headers = transfer->response.headers;
+    const auto encoding = headers.find("transfer-encoding");
+    transfer->response.framed = reply.attribute(QNetworkRequest::Http2WasUsedAttribute).toBool() || headers.contains("content-length") ||
+        (encoding != headers.end() && QByteArray::fromStdString(encoding->second).toLower().contains("chunked"));
     if (transfer->error) transfer->job.reply(*transfer->error);
     else if (reply.error() != QNetworkReply::NoError && transfer->response.status < 400)
         transfer->job.reply(Error{reply.error() == QNetworkReply::TimeoutError ? Errc::Timeout : Errc::Offline,

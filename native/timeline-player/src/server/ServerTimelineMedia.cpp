@@ -2,6 +2,7 @@
 #include "model/DocumentFields.h"
 #include "server/ServerTimeline.h"
 
+#include <QCoreApplication>
 #include <QMetaObject>
 #include <QPointer>
 #include <QTimer>
@@ -180,7 +181,6 @@ public:
             if (!self) { return; }
             if (self->m_signedOut && self->m_signedOut()) {
                 self->m_tasks.clear();
-                h::server::requestStop(*self->m_host);
                 self->failAll({h::Errc::SignedOut, "account signed out", {}});
                 if (self) { self->stop(); }
                 return;
@@ -193,12 +193,26 @@ public:
     ~Binding() override { stop(); }
     void setPlayhead(double timeMs) override { m_playhead = timeMs; }
 private:
+    // Cancels this binding's operations only. Other bindings and snapshots share the Host.
     void stop() {
+        m_stopped = true;
         m_sessionTimer.stop();
         m_receiver->close();
         m_tasks.clear();
         m_clips.clear();
-        h::server::requestStop(*m_host);
+    }
+    h::Priority priorityOf(const Clip& clip) const {
+        return distance(clip) == 0 ? h::Priority::Interactive :
+            distance(clip) <= 2000 ? h::Priority::Default : h::Priority::Background;
+    }
+    // A shed request (Busy) asks again later at the priority of the current playhead.
+    void retry(std::size_t index, h::MediaRef ref, h::MediaUse use, bool asPicture) {
+        --m_remaining[index];
+        const QPointer<Binding> self(this);
+        QTimer::singleShot(kRetryMs, this, [self, index, ref = std::move(ref), use, asPicture] {
+            if (!self || self->m_stopped || index >= self->m_clips.size()) { return; }
+            self->request(index, ref, use, self->priorityOf(self->m_clips[index]), asPicture);
+        });
     }
     double distance(const Clip& clip) const {
         return std::max({clip.startMs - m_playhead, m_playhead - clip.endMs(), 0.0});
@@ -222,8 +236,7 @@ private:
         });
         for (std::size_t i = 0; i < m_clips.size(); ++i) {
             const auto& clip = m_clips[i];
-            const auto priority = distance(clip) == 0 ? h::Priority::Interactive :
-                distance(clip) <= 2000 ? h::Priority::Default : h::Priority::Background;
+            const auto priority = priorityOf(clip);
             const auto text = primaryReference(clip);
             if (!text.isEmpty()) {
                 if (clip.mediaType == MediaType::Image || clip.mediaType == MediaType::Video || clip.mediaType == MediaType::Model3d) {
@@ -243,6 +256,7 @@ private:
         m_tasks.push_back(m_host->media().acquire(ref, {use, priority}).then(m_receiver,
             [self, index, use, ref, priority, asPicture](h::Result<h::MediaLease> result) {
                 if (!self) { return; }
+                if (!result && result.error().code == h::Errc::Busy) { self->retry(index, ref, use, asPicture); return; }
                 if (!result) { self->error(index, use, asPicture, result.error()); return; }
                 // The completion task and snapshot independently retain the acquired source.
                 auto lease = std::make_shared<const h::MediaLease>(std::move(result).value());
@@ -250,6 +264,7 @@ private:
                 self->m_tasks.push_back(lease->whenComplete().then(self->m_receiver,
                     [self, index, use, lease, ref, priority, asPicture](h::Result<void> complete) {
                         if (!self) { return; }
+                        if (!complete && complete.error().code == h::Errc::Busy) { self->retry(index, ref, use, asPicture); return; }
                         if (!complete) {
                             if (use == h::MediaUse::Picture && lease->variant() == h::MediaVariant::Proxy) {
                                 --self->m_remaining[index];
@@ -310,6 +325,8 @@ private:
     // The binding and its originating load result independently retain progress.
     std::shared_ptr<Report> m_report;
     std::vector<unsigned> m_remaining;
+    bool m_stopped = false;
+    static constexpr int kRetryMs = 100;
 };
 // Immutable plan. All mutation belongs to the binding on the model thread.
 class Plan final : public TimelineMedia {
@@ -331,6 +348,22 @@ private:
     const std::shared_ptr<Report> m_report;
 };
 } // namespace
+
+std::shared_ptr<h::Host> shareHost(std::unique_ptr<h::Host> host) {
+    return {host.release(), [](h::Host* raw) {
+        std::unique_ptr<h::Host> owned(raw);
+        if (!QCoreApplication::instance()) { return; }
+        // Section 6.4: shutdown joins the lanes, so it runs on its own thread, never on
+        // the UI, render or audio thread that drops the last reference.
+        auto* thread = QThread::create([owned = std::move(owned)]() mutable { // NOLINT(cppcoreguidelines-owning-memory): deleted by deleteLater on finished
+            (void)owned->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+            owned.reset();
+        });
+        QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+        thread->moveToThread(QCoreApplication::instance()->thread());
+        thread->start();
+    }};
+}
 
 std::shared_ptr<const TimelineMedia> timelineMedia(std::shared_ptr<h::Host> host, std::vector<Clip> clips,
                                                   QJsonObject report, std::function<bool()> signedOut) {

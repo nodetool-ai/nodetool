@@ -361,7 +361,7 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
     // The result and model binding can finish independently.
     std::shared_ptr<nodetool::host::Host> session;
     if (host) {
-        session = std::shared_ptr<nodetool::host::Host>(std::move(host).value());
+        session = shareHost(std::move(host).value());
     } else {
         for (auto entry = assetsReport.begin(); entry != assetsReport.end(); ++entry) {
             auto error = entry->toObject();
