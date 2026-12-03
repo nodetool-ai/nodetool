@@ -121,7 +121,10 @@ int main(int argc, char **argv) {
     options.context.environmentJson =
         R"({"NODETOOL_TIMELINE_RENDERER":"node"})";
     options.gpu.enabled = true;
+#if !defined(__APPLE__)
+    // Metal offers no CPU adapter. Elsewhere, lavapipe needs no hardware GPU.
     options.gpu.softwareOnly = true;
+#endif
     {
       gr::GraphRunner runner(argv[1], options);
       loaded(runner);
