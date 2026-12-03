@@ -6,7 +6,8 @@ import "../env.mjs";
 import { initReadOnlyDb } from "@nodetool-ai/models";
 import * as reads from "@nodetool-ai/document-services/reads/index";
 import manifest from "./manifest.json";
-import { serveModule } from "../serve-module.mjs";
+import { defineModule } from "@nodetool-ai/service-module";
+import { serveModule } from "@nodetool-ai/service-module/guest";
 
 let opened = false;
 function openDatabase() {
@@ -48,14 +49,15 @@ const KINDS = {
 // The document kinds of documents.load, by the row kind that holds them.
 const DOCUMENT_KINDS = { workflow: "workflows", script: "scripts", storyboard: "storyboards", image_document: "imageDocuments", timeline: "timelines" };
 
-const procedures = {};
-const read = (run) => ({ shape: "call", effect: "read", run: async (input, ctx) => { openDatabase(); return plain(await run(input ?? {}, ctx.caller.userId)); } });
+const handlers = {};
+// The Host builds each input with the generated codec of client.generated.ts.
+const read = (run) => ({ shape: "call", effect: "read", input: { trusted: true }, output: { trusted: true }, run: async (input, ctx) => { openDatabase(); return plain(await run(input ?? {}, ctx.caller.userId)); } });
 for (const [kind, [get, getMany, list]] of Object.entries(KINDS)) {
-  procedures[`${kind}.get`] = read((input, user) => get(user, requireId(input)));
-  procedures[`${kind}.getMany`] = read((input, user) => getMany(user, requireIds(input)));
-  procedures[`${kind}.list`] = read((input, user) => list(user, input.query ?? {}));
+  handlers[`${kind}.get`] = read((input, user) => get(user, requireId(input)));
+  handlers[`${kind}.getMany`] = read((input, user) => getMany(user, requireIds(input)));
+  handlers[`${kind}.list`] = read((input, user) => list(user, input.query ?? {}));
 }
-procedures["documents.load"] = read(async (input, user) => {
+handlers["documents.load"] = read(async (input, user) => {
   const kind = DOCUMENT_KINDS[input.kind];
   if (!kind) throw Object.assign(new Error(`unknown document kind ${input.kind}`), { code: "Invalid" });
   const row = await KINDS[kind][0](user, requireId(input));
@@ -63,8 +65,24 @@ procedures["documents.load"] = read(async (input, user) => {
   return row;
 });
 
+// In the order of the manifest file, which the Host compares.
+const procedures = {};
 for (const name of Object.keys(manifest.procedures)) {
-  if (!procedures[name]) throw new Error(`manifest procedure ${name} has no implementation`);
+  if (!handlers[name]) throw new Error(`manifest procedure ${name} has no implementation`);
+  procedures[name] = handlers[name];
 }
 
-serveModule({ manifest, procedures }, null);
+const CODES = new Set(["NotGranted", "Invalid", "NotFound"]);
+
+serveModule(
+  defineModule({
+    name: manifest.name,
+    version: manifest.version,
+    hostApi: manifest.hostApi,
+    concurrency: manifest.concurrency,
+    needs: manifest.needs,
+    procedures,
+    errorOf: (error) => (CODES.has(error?.code) ? { code: error.code, message: error.message } : undefined)
+  }),
+  null
+);

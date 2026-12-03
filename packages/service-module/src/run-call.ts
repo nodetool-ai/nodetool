@@ -96,9 +96,11 @@ export async function runCall<Env>(
   options: CallOptions,
   inputChecked = false
 ): Promise<unknown> {
-  const parsed = inputChecked
-    ? input
-    : check(() => procedure.input.parse(input), "Invalid", `The input of ${name} is invalid`);
+  const inputCheck = procedure.input;
+  const parsed =
+    inputChecked || "trusted" in inputCheck
+      ? input
+      : check(() => inputCheck.parse(input), "Invalid", `The input of ${name} is invalid`);
   if (call.signal.aborted) throw cancelled();
   const itemCheck = procedure.item;
   const ctx: CallContext<unknown> = {

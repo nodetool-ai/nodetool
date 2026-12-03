@@ -7,10 +7,11 @@ function record() {
   const items: unknown[] = [];
   const ends: { callId: string; result: EndResult }[] = [];
   let ended: (() => void) | null = null;
+  // The Host's emit and end take JSON text, as ModuleRuntime does.
   globalThis.__host = {
-    emit: (_callId, item) => items.push(item),
+    emit: (_callId, item) => items.push(JSON.parse(item)),
     end: (callId, result) => {
-      ends.push({ callId, result });
+      ends.push({ callId, result: JSON.parse(result) as EndResult });
       ended?.();
     }
   };
@@ -43,6 +44,13 @@ const module = defineModule({
       output: { trusted: true },
       run: (_input: object, ctx) =>
         new Promise((resolve) => ctx.signal.addEventListener("abort", () => resolve(1)))
+    },
+    echo: {
+      shape: "call",
+      effect: "read",
+      input: { trusted: true },
+      output: { trusted: true },
+      run: (input: unknown, ctx) => Promise.resolve({ input, userId: ctx.caller.userId })
     },
     stale: {
       shape: "call",
@@ -139,6 +147,44 @@ describe("serveModule", () => {
       ok: false,
       error: { code: "Invalid", data: { unknownFields: ["notAField"] } }
     });
+  });
+
+  it("takes the caller as JSON text, as the Host sends it", async () => {
+    const host = record();
+    serveModule(module, undefined);
+    const end = host.nextEnd();
+    globalThis.__module!.start("c7", "echo", '{"userId":"u7","projectId":null}', '{"a":1}');
+    await end;
+    expect(host.ends[0].result).toEqual({ ok: true, value: { input: { a: 1 }, userId: "u7" } });
+  });
+
+  it("runs a trusted-input procedure without a check and says so in the manifest", async () => {
+    const host = record();
+    serveModule(module, undefined);
+    const manifest = JSON.parse(globalThis.__module!.manifest());
+    expect(manifest.procedures.echo).toMatchObject({ trustedInput: true });
+    expect(manifest.procedures.count.trustedInput).toBeUndefined();
+    const end = host.nextEnd();
+    globalThis.__module!.start("c8", "echo", { userId: "u" }, '"anything"');
+    await end;
+    expect(host.ends[0].result).toMatchObject({ ok: true, value: { input: "anything" } });
+  });
+
+  it("cancels without a global AbortController", async () => {
+    const saved = globalThis.AbortController;
+    // @ts-expect-error The module env of the Host installs no AbortController.
+    delete globalThis.AbortController;
+    try {
+      const host = record();
+      serveModule(module, undefined);
+      const end = host.nextEnd();
+      globalThis.__module!.start("c9", "wait", { userId: "u" }, "{}");
+      globalThis.__module!.cancel("c9");
+      await end;
+      expect(host.ends[0].result).toMatchObject({ ok: false, error: { code: "Cancelled" } });
+    } finally {
+      globalThis.AbortController = saved;
+    }
   });
 
   it("ends with Cancelled after a cancel", async () => {

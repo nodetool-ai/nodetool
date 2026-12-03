@@ -53,7 +53,11 @@ export interface Procedure<I, O, Item = never, Env = unknown> {
   effect: "read" | "write";
   /** Run the whole procedure in one database transaction. */
   transaction?: boolean;
-  input: Check<I>;
+  /**
+   * `trusted` when every caller builds the input with a generated codec, for
+   * example a read the Host calls. The manifest records it as `trustedInput`.
+   */
+  input: Check<I> | { trusted: true };
   /** `trusted` when the module built the output from checked parts. */
   output: Check<O> | { trusted: true };
   item?: Check<Item>;
@@ -148,7 +152,12 @@ export interface ModuleManifest {
   needs: Needs;
   procedures: Record<
     string,
-    { shape: "call" | "stream"; effect: "read" | "write"; transaction: boolean }
+    {
+      shape: "call" | "stream";
+      effect: "read" | "write";
+      transaction: boolean;
+      trustedInput?: true;
+    }
   >;
 }
 
@@ -165,7 +174,8 @@ export function defineModule<Env, P extends Record<string, AnyProcedure<Env>>>(
     procedures[name] = {
       shape: procedure.shape,
       effect: procedure.effect,
-      transaction: procedure.transaction === true
+      transaction: procedure.transaction === true,
+      ...("trusted" in procedure.input && { trustedInput: true as const })
     };
   }
   return {
