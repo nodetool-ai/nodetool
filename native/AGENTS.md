@@ -17,8 +17,6 @@ cover the preview module that the timeline app and the node editor share.
 
 [Media store rules](media-store/AGENTS.md) cover media leases, byte readers, cache, partial range scheduling, and local, fake, and remote stores (`nodetool_media_store`).
 
-[Host core rules](host/core/AGENTS.md) cover local media leases and readers.
-
 [Instrument library rules](instruments/AGENTS.md) cover the imported JUCE synths
 and their shared dependency and console tests.
 

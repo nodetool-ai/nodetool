@@ -40,13 +40,13 @@ try {
       // A write module: a project with its folder, and fixtures that name the
       // fixture's rows through "$<key>" values.
       const folder = join(out, "project");
-      const made = JSON.parse(run(process.execPath, [join(root, "native/host/local/tests/make-write-fixture.mjs"), database, folder, "u1"]));
+      const made = JSON.parse(run(process.execPath, [join(root, "native/documents/tests/make-write-fixture.mjs"), database, folder, "u1"]));
       const text = readFileSync(fixtures, "utf8").replace(/"\$(\w+)"/g, (whole, key) => (key in made ? JSON.stringify(made[key]) : whole));
       fixtures = join(out, "fixtures.json");
       writeFileSync(fixtures, text);
       extra.push("--folder", folder);
     } else {
-      run(process.execPath, [join(root, "native/host/local/tests/make-read-fixture.mjs"), database, "u1"]);
+      run(process.execPath, [join(root, "native/rows/tests/make-read-fixture.mjs"), database, "u1"]);
     }
     const line = run(compiler, ["module-check", "--bytecode", built.bytecode, "--manifest", built.manifest,
       "--fixtures", fixtures, "--database", database, ...extra]).trim();

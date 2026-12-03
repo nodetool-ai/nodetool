@@ -5,7 +5,7 @@
 #include "server/FieldAudit.h"
 #include "server/ServerClient.h"
 #include "server/ServerTimelineMedia.h"
-#include <nodetool/host/server.h>
+#include <nodetool/media/remote.h>
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -89,7 +89,7 @@ QString assetIdForReference(const QString& reference) {
 QString originalVersion(const QJsonObject& asset) {
     const auto revision = asset.value("updated_at").toString().toStdString() + ":" +
         std::to_string(asset.value("size").toDouble(-1)) + ":" + asset.value("content_type").toString().toStdString();
-    return QString::fromStdString(nodetool::host::cache::digest(revision));
+    return QString::fromStdString(nodetool::media::cache::digest(revision));
 }
 
 std::optional<RemoteFile> originalFile(const ServerClient& client, const QJsonObject& asset, QString* why) {
@@ -144,9 +144,10 @@ std::optional<RemoteFile> proxyFile(const ServerClient& client, const QJsonObjec
 namespace {
 // Caller worker only. Net completes an Op and never runs a nested event loop here.
 QueryResult readDocument(const ServerOpenOptions& options) {
-    namespace h = nodetool::host;
-    auto net = options.transport ? options.transport() : h::server::makeTransport();
-    h::Completion<h::server::Response> completion;
+    namespace h = nodetool;
+    namespace remote = nodetool::media::remote;
+    auto net = options.transport ? options.transport() : remote::makeNetTransport();
+    h::Completion<remote::Response> completion;
     auto operation = completion.operation();
     std::stop_source stop;
     std::stop_callback stopped(options.stop, [&stop] { stop.request_stop(); });
@@ -164,14 +165,14 @@ QueryResult readDocument(const ServerOpenOptions& options) {
     auto url = options.server.resolved(QUrl("/trpc/timeline.get"));
     const auto json = QJsonDocument(QJsonObject{{"id", options.timelineId}}).toJson(QJsonDocument::Compact);
     url.setQuery("input=" + QString::fromLatin1(QUrl::toPercentEncoding(QString::fromUtf8(json))), QUrl::StrictMode);
-    h::server::Request request{url.toEncoded().toStdString(), {{"x-nodetool-client", kClientHeader}}, h::Priority::Interactive};
+    remote::Request request{url.toEncoded().toStdString(), {{"x-nodetool-client", kClientHeader}}, h::Priority::Interactive};
     auto authorization = options.authorizer ? options.authorizer(stop.get_token()) : RequestAuthorization{options.token, {}};
     if (authorization.signedOut && authorization.signedOut()) { stop.request_stop(); }
     if (!authorization.token.isEmpty()) { request.headers["authorization"] = "Bearer " + authorization.token.toStdString(); }
     if (authorization.signedOut) {
         net->watchSession(authorization.signedOut, [completion] { completion.cancel(); });
     }
-    net->send(std::move(request), {}, [completion](h::Result<h::server::Response> response) mutable {
+    net->send(std::move(request), {}, [completion](h::Result<remote::Response> response) mutable {
         completion.complete(std::move(response));
     }, stop.get_token());
     auto response = std::move(operation).wait(stop.get_token());
@@ -342,32 +343,32 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
     for (auto& clip : tl.clips) {
         if (needsPicture(clip.mediaType)) { clip.mediaPath = "pending://" + clip.id; }
     }
-    nodetool::host::server::ServerOptions hostOptions;
-    hostOptions.baseUrl = options.server.toEncoded().toStdString();
-    hostOptions.token = options.token.toStdString();
-    hostOptions.accountKey = options.accountKey.toStdString();
-    if (hostOptions.accountKey.empty()) { hostOptions.accountKey = sessionAuth.accountKey.toStdString(); }
-    hostOptions.cacheRoot = options.cacheRoot.path().toStdString();
+    nodetool::media::remote::Options mediaOptions;
+    mediaOptions.baseUrl = options.server.toEncoded().toStdString();
+    mediaOptions.token = options.token.toStdString();
+    mediaOptions.accountKey = options.accountKey.toStdString();
+    if (mediaOptions.accountKey.empty()) { mediaOptions.accountKey = sessionAuth.accountKey.toStdString(); }
+    mediaOptions.cacheRoot = options.cacheRoot.path().toStdString();
     if (options.authorizer) {
-        hostOptions.authorizer = [authorize = options.authorizer](std::stop_token stop)
-            -> nodetool::host::Result<nodetool::host::server::Authorization> {
-            if (stop.stop_requested()) { return nodetool::host::detail::cancelled(); }
+        mediaOptions.authorizer = [authorize = options.authorizer](std::stop_token stop)
+            -> nodetool::Result<nodetool::media::remote::Authorization> {
+            if (stop.stop_requested()) { return nodetool::detail::cancelled(); }
             auto auth = authorize(stop);
-            return nodetool::host::server::Authorization{auth.token.toStdString(), std::move(auth.signedOut)};
+            return nodetool::media::remote::Authorization{auth.token.toStdString(), std::move(auth.signedOut)};
         };
     }
-    if (options.transport) { hostOptions.transport = options.transport(); }
-    auto host = nodetool::host::server::open(std::move(hostOptions), {.readAssetMedia = true, .readPackageMedia = true});
+    if (options.transport) { mediaOptions.transport = options.transport(); }
+    auto store = nodetool::media::remote::open(std::move(mediaOptions), {.readAssetMedia = true, .readPackageMedia = true});
     // The result and model binding can finish independently.
-    std::shared_ptr<nodetool::host::Host> session;
-    if (host) {
-        session = shareHost(std::move(host).value());
+    std::shared_ptr<nodetool::MediaStore> session;
+    if (store) {
+        session = shareMediaStore(std::move(store).value());
     } else {
         for (auto entry = assetsReport.begin(); entry != assetsReport.end(); ++entry) {
             auto error = entry->toObject();
             error.insert("state", "error");
-            error.insert("code", mediaErrorCode(host.error().code));
-            error.insert("error", QString::fromStdString(host.error().message));
+            error.insert("code", mediaErrorCode(store.error().code));
+            error.insert("error", QString::fromStdString(store.error().message));
             *entry = error;
         }
     }

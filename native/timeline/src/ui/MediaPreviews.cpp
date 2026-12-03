@@ -445,7 +445,7 @@ struct InputIo {
 // A local path, or a Host lease read through its ByteReader.
 struct StreamInput {
     QString path;
-    const nodetool::host::MediaLease* lease = nullptr;
+    const nodetool::MediaLease* lease = nullptr;
     std::stop_token stop;
 };
 
@@ -757,7 +757,7 @@ std::shared_ptr<const AudioPeaks> computeAudioPeaks(const QString& path, int cou
                                                     int openTimeoutMs) {
     return computeAudioPeaksFrom({path}, count, cancel, openTimeoutMs);
 }
-std::shared_ptr<const AudioPeaks> computeAudioPeaks(const nodetool::host::MediaLease& lease, int count,
+std::shared_ptr<const AudioPeaks> computeAudioPeaks(const nodetool::MediaLease& lease, int count,
                                                     const std::atomic<bool>* cancel, int openTimeoutMs,
                                                     std::stop_token stop) {
     return computeAudioPeaksFrom({{}, &lease, std::move(stop)}, count, cancel, openTimeoutMs);
@@ -766,11 +766,11 @@ std::vector<Thumbnail> extractThumbnails(const QString& path, int count, int wid
                                          int openTimeoutMs) {
     return extractThumbnailsFrom({path}, count, width, cancel, openTimeoutMs);
 }
-std::vector<Thumbnail> extractThumbnails(const nodetool::host::MediaLease& lease, int count, int width,
+std::vector<Thumbnail> extractThumbnails(const nodetool::MediaLease& lease, int count, int width,
                                          const std::atomic<bool>* cancel, int openTimeoutMs, std::stop_token stop) {
     return extractThumbnailsFrom({{}, &lease, std::move(stop)}, count, width, cancel, openTimeoutMs);
 }
-std::vector<Thumbnail> loadImageThumbnail(const nodetool::host::MediaLease& lease, int width,
+std::vector<Thumbnail> loadImageThumbnail(const nodetool::MediaLease& lease, int width,
                                           const std::atomic<bool>* cancel, std::stop_token stop) {
     constexpr std::uint64_t kMaxImageBytes = 256ULL * 1024 * 1024;
     const auto size = lease.size();
@@ -789,7 +789,7 @@ std::vector<Thumbnail> loadImageThumbnail(const nodetool::host::MediaLease& leas
     QImageReader image(&buffer);
     return scaledImage(image, width, cancel);
 }
-QString leaseMediaKey(const nodetool::host::MediaLease& lease) {
+QString leaseMediaKey(const nodetool::MediaLease& lease) {
     return QStringLiteral("lease:") + QString::fromUtf8(lease.cacheKey().data(), static_cast<qsizetype>(lease.cacheKey().size()));
 }
 
@@ -982,7 +982,7 @@ void MediaPreviewCache::unsubscribe(const QObject* subscriber) {
 }
 
 void MediaPreviewCache::start(const QString& key, const QString& path, const QString& kind, const QString& version,
-                              const QObject* subscriber, std::optional<nodetool::host::MediaLease> lease) {
+                              const QObject* subscriber, std::optional<nodetool::MediaLease> lease) {
     auto job = std::make_shared<Job>();
     job->key = key;
     job->path = path;
@@ -1106,7 +1106,7 @@ std::shared_ptr<const ThumbnailSet> MediaPreviewCache::thumbnails(const QString&
     return nullptr;
 }
 
-std::shared_ptr<const AudioPeaks> MediaPreviewCache::peaks(const nodetool::host::MediaLease& lease,
+std::shared_ptr<const AudioPeaks> MediaPreviewCache::peaks(const nodetool::MediaLease& lease,
                                                            const QObject* subscriber) {
     const QString name = leaseMediaKey(lease);
     const QString key = QStringLiteral("peaks|") + name;
@@ -1119,7 +1119,7 @@ std::shared_ptr<const AudioPeaks> MediaPreviewCache::peaks(const nodetool::host:
     return nullptr;
 }
 
-std::shared_ptr<const ThumbnailSet> MediaPreviewCache::thumbnails(const nodetool::host::MediaLease& lease,
+std::shared_ptr<const ThumbnailSet> MediaPreviewCache::thumbnails(const nodetool::MediaLease& lease,
                                                                   const QString& kind, const QObject* subscriber) {
     const QString name = leaseMediaKey(lease);
     const QString key = kind + u'|' + name;

@@ -17,7 +17,8 @@
 #include <mutex>
 
 namespace {
-namespace h = nodetool::host;
+namespace h = nodetool;
+namespace remote = nodetool::media::remote;
 
 QJsonObject document() {
     return {{"id", "seq"}, {"fps", 30}, {"width", 64}, {"height", 64}, {"durationMs", 100000},
@@ -38,15 +39,15 @@ struct Wire {
     int downloads = 0;
 };
 // Thread-safe transport. Every body download stays pending until shutdown.
-class HeldTransport final : public h::server::Transport {
+class HeldTransport final : public remote::Transport {
 public:
     explicit HeldTransport(std::shared_ptr<Wire> wire) : m_wire(std::move(wire)) {}
-    void send(h::server::Request request, h::server::Sink, h::server::Reply reply, std::stop_token) override {
+    void send(remote::Request request, remote::Sink, remote::Reply reply, std::stop_token) override {
         if (request.url.find("timeline.get") != std::string::npos) {
-            reply(h::server::Response{200, {}, envelope(document())});
+            reply(remote::Response{200, {}, envelope(document())});
         } else if (request.url.find("assets.get") != std::string::npos) {
             { const std::lock_guard lock(m_wire->mutex); ++m_wire->metadata; }
-            reply(h::server::Response{200, {}, envelope({{"get_url", "/held"}, {"content_type", "image/png"},
+            reply(remote::Response{200, {}, envelope({{"get_url", "/held"}, {"content_type", "image/png"},
                 {"size", 10}, {"updated_at", "v1"}})});
         } else {
             const std::lock_guard lock(m_wire->mutex);
@@ -55,7 +56,7 @@ public:
         }
     }
     h::ShutdownStatus shutdown(std::chrono::steady_clock::time_point) override {
-        std::vector<h::server::Reply> pending;
+        std::vector<remote::Reply> pending;
         { const std::lock_guard lock(m_wire->mutex); pending.swap(m_pending); }
         for (auto& reply : pending) { reply(h::detail::cancelled()); }
         return h::ShutdownStatus::Complete;
@@ -64,7 +65,7 @@ public:
 private:
     // The test driver and transports independently retain counters.
     std::shared_ptr<Wire> m_wire;
-    std::vector<h::server::Reply> m_pending;
+    std::vector<remote::Reply> m_pending;
 };
 // Thread-safe record of the first transport shutdown. Outlives the transport.
 struct ShutdownProbe {
@@ -73,18 +74,22 @@ struct ShutdownProbe {
     std::atomic<bool> finished = false;
 };
 // Thread-safe transport. Serves every asset at once and records its shutdown thread.
-class ServingTransport final : public h::server::Transport {
+class ServingTransport final : public remote::Transport {
 public:
-    // The test reads the probe after the Host has destroyed this transport.
+    // The test reads the probe after the MediaStore has destroyed this transport.
     std::shared_ptr<ShutdownProbe> probe = std::make_shared<ShutdownProbe>();
     std::chrono::milliseconds stall{0};
-    void send(h::server::Request request, h::server::Sink sink, h::server::Reply reply, std::stop_token) override {
+    void send(remote::Request request, remote::Sink sink, remote::Reply reply, std::stop_token) override {
         if (request.url.find("assets.get") != std::string::npos) {
-            reply(h::server::Response{200, {}, envelope({{"get_url", "/body"}, {"content_type", "image/png"}, {"size", 7}, {"updated_at", "v1"}})});
+            reply(remote::Response{200, {}, envelope({{"get_url", "/body"}, {"content_type", "image/png"}, {"size", 7}, {"updated_at", "v1"}})});
+            return;
+        }
+        if (request.accept && !request.accept(200, {{"content-length", "7"}})) {
+            reply(h::detail::cancelled());
             return;
         }
         sink(h::Bytes(std::vector<std::byte>(7, std::byte{'p'})), [reply](h::Result<void> written) {
-            if (written) { reply(h::server::Response{200, {{"content-length", "7"}}, {}}); }
+            if (written) { reply(remote::Response{200, {{"content-length", "7"}}, {}}); }
             else { reply(written.error()); }
         });
     }
@@ -99,17 +104,17 @@ public:
     }
     void watchSession(std::function<bool()>, std::function<void()>) override {}
 };
-// Opens a server Host on the given transport. The transport lives as long as the Host.
-std::shared_ptr<h::Host> serverHost(const QTemporaryDir& cache, std::unique_ptr<h::server::Transport> transport) {
-    h::server::ServerOptions options;
+// Opens a remote MediaStore on the given transport. The transport lives as long as the store.
+std::shared_ptr<h::MediaStore> serverHost(const QTemporaryDir& cache, std::unique_ptr<remote::Transport> transport) {
+    remote::Options options;
     options.baseUrl = "http://127.0.0.1:7777";
     options.cacheRoot = cache.path().toStdString();
     options.sharedFolders = {cache.filePath("no-shared-folder").toStdString()};
     options.accountKey = "account";
     options.transport = std::move(transport);
-    auto opened = h::server::open(std::move(options), {.readAssetMedia = true, .readPackageMedia = true});
-    if (!opened) { qFatal("server host did not open"); }
-    return nt::server::shareHost(std::move(opened).value());
+    auto opened = remote::open(std::move(options), {.readAssetMedia = true, .readPackageMedia = true});
+    if (!opened) { qFatal("server media store did not open"); }
+    return nt::server::shareMediaStore(std::move(opened).value());
 }
 // Immutable lifetime probe. A closed model must never ask it for a reader.
 class LeaseSourceProbe final : public h::detail::LeaseSource {
@@ -164,54 +169,19 @@ public:
     void prefetch(h::MediaRef, h::MediaRequest) override {}
     h::Subscription watchProgress(std::shared_ptr<h::Receiver>, std::function<void(const h::MediaProgress&)>) override { return {}; }
 };
-// Thread-safe. These media tests save no document, so every call is Unsupported.
-class NoDocuments final : public h::Documents {
-public:
-    template<class T> static h::Op<T> unsupported() {
-        h::Completion<T> done;
-        done.complete(h::Error{h::Errc::Unsupported, "no documents in this test", {}});
-        return done.operation();
-    }
-    h::Op<h::DocumentEnvelope> load(h::DocumentKind, std::string, h::Priority) override { return unsupported<h::DocumentEnvelope>(); }
-    h::Op<h::DocumentEnvelope> create(h::DocumentKind, h::Bytes) override { return unsupported<h::DocumentEnvelope>(); }
-    h::Op<h::SaveResult> save(h::SaveRequest) override { return unsupported<h::SaveResult>(); }
-    h::Op<void> remove(h::DocumentKind, std::string) override { return unsupported<void>(); }
-    h::Subscription watch(h::DocumentKind, std::string, std::shared_ptr<h::Receiver>, std::function<void(const h::Change&)>) override { return {}; }
-protected:
-    std::shared_ptr<h::Lane> codecLane() const override { return m_lane; }
-    std::function<h::Op<h::SaveResult>(h::SaveRequest)> saver() const override { return [](h::SaveRequest) { return unsupported<h::SaveResult>(); }; }
-private:
-    // Codec jobs would retain the lane past this stub.
-    std::shared_ptr<h::Lane> m_lane = std::make_shared<h::Lane>(1);
-};
-// Model-thread test Host. Its store records admission without starting downloads.
-class Host final : public h::Host {
-public:
-    Store store;
-    NoDocuments documentStore;
-    h::MediaStore& media() override { return store; }
-    h::Documents& documents() override { return documentStore; }
-    h::Grants grants() const override { return {}; }
-    void setProject(std::string) override {}
-    void grantMediaRoot(std::filesystem::path) override {}
-    std::string_view backend() const noexcept override { return "test"; }
-    std::string_view instanceId() const noexcept override { return "test"; }
-    h::ShutdownStatus shutdown(std::chrono::steady_clock::time_point) override { return h::ShutdownStatus::Complete; }
-};
-
-nt::Timeline timeline(const std::shared_ptr<h::Host>& host, std::function<bool()> signedOut = {}) {
+nt::Timeline timeline(const std::shared_ptr<h::MediaStore>& media, std::function<bool()> signedOut = {}) {
     auto parsed = nt::parseTimeline(document());
     if (!parsed.timeline.has_value()) { qFatal("invalid timeline fixture"); }
     auto result = std::move(*parsed.timeline);
     for (auto& clip : result.clips) { clip.mediaPath = "pending://" + clip.id; }
     QJsonArray report;
     for (const auto& clip : result.clips) { report.append(QJsonObject{{"clipId", QString::fromStdString(clip.id)}, {"state", "pending"}}); }
-    result.pendingMedia = nt::server::timelineMedia(host, result.clips, {{"assets", report}}, std::move(signedOut));
+    result.pendingMedia = nt::server::timelineMedia(media, result.clips, {{"assets", report}}, std::move(signedOut));
     return result;
 }
 } // namespace
 
-nt::Timeline videoTimeline(const std::shared_ptr<h::Host>& host) {
+nt::Timeline videoTimeline(const std::shared_ptr<h::MediaStore>& media) {
     const QJsonObject source{{"id", "seq"}, {"fps", 30}, {"width", 64}, {"height", 64}, {"durationMs", 1000},
         {"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"type", "video"}}}},
         {"clips", QJsonArray{QJsonObject{{"id", "movie"}, {"trackId", "v"}, {"mediaType", "video"}, {"status", "generated"},
@@ -220,7 +190,7 @@ nt::Timeline videoTimeline(const std::shared_ptr<h::Host>& host) {
     if (!parsed.timeline.has_value()) { qFatal("invalid video timeline fixture"); }
     auto result = std::move(*parsed.timeline);
     result.clips.front().mediaPath = "pending://movie";
-    result.pendingMedia = nt::server::timelineMedia(host, result.clips,
+    result.pendingMedia = nt::server::timelineMedia(media, result.clips,
         {{"assets", QJsonArray{QJsonObject{{"clipId", "movie"}, {"state", "pending"}}}}}, {});
     return result;
 }
@@ -306,7 +276,7 @@ private slots:
         QCOMPARE(file.write("picture"), 7);
         file.close();
         // Test driver and media plan independently retain the scripted store.
-        auto host = std::make_shared<Host>();
+        auto host = std::make_shared<Store>();
         StaticTimelineSource model;
         std::atomic<bool> wrongThread = false;
         connect(&model, &TimelineSource::sourceChanged, &model, [&] {
@@ -314,8 +284,8 @@ private slots:
         }, Qt::DirectConnection);
         model.setTimeline(timeline(host));
         QVERIFY(!model.snapshot()->clips.back().media.picture);
-        QTRY_COMPARE(host->store.pending.size(), 2u);
-        auto completion = host->store.pending.front().completion;
+        QTRY_COMPARE(host->pending.size(), 2u);
+        auto completion = host->pending.front().completion;
         std::jthread worker([completion, path = file.fileName().toStdString()] {
             completion.complete(h::MediaLease::openLocal(path));
         });
@@ -323,7 +293,7 @@ private slots:
         QTRY_VERIFY(model.snapshot()->clips.back().media.picture);
         QVERIFY(!wrongThread.load());
         QVERIFY(!model.snapshot()->clips.back().mediaPath.starts_with("pending://"));
-        QCOMPARE(host->store.resolves, 1);
+        QCOMPARE(host->resolves, 1);
         model.clear();
     }
     void playheadAcquiresFirst_data() {
@@ -336,31 +306,31 @@ private slots:
         QFETCH(double, playhead);
         QFETCH(char, asset);
         // Test driver and media plan independently retain the scripted store.
-        auto host = std::make_shared<Host>();
+        auto host = std::make_shared<Store>();
         StaticTimelineSource model;
         model.setMediaPlayhead(playhead);
         model.setTimeline(timeline(host));
-        QTRY_COMPARE(host->store.pending.size(), 2u);
-        QCOMPARE(host->store.pending.front().ref.id, std::string(32, asset));
-        QCOMPARE(host->store.pending.front().request.priority, h::Priority::Interactive);
-        QCOMPARE(host->store.pending.back().request.priority, h::Priority::Background);
+        QTRY_COMPARE(host->pending.size(), 2u);
+        QCOMPARE(host->pending.front().ref.id, std::string(32, asset));
+        QCOMPARE(host->pending.front().request.priority, h::Priority::Interactive);
+        QCOMPARE(host->pending.back().request.priority, h::Priority::Background);
     }
     void failedProxyReacquiresOriginal() {
         // Test driver and media plan independently retain the scripted store.
-        auto host = std::make_shared<Host>();
+        auto host = std::make_shared<Store>();
         StaticTimelineSource model;
         model.setTimeline(timeline(host));
-        QTRY_COMPARE(host->store.pending.size(), 2u);
+        QTRY_COMPARE(host->pending.size(), 2u);
         // The acquired lease and completion independently retain this source.
-        host->store.pending.front().completion.complete(h::MediaLease(std::make_shared<LeaseSourceProbe>(true)));
-        QTRY_COMPARE(host->store.pending.size(), 3u);
-        QCOMPARE(host->store.pending.back().ref.id, std::string(32, 'a'));
-        QCOMPARE(host->store.pending.back().request.use, h::MediaUse::Export);
+        host->pending.front().completion.complete(h::MediaLease(std::make_shared<LeaseSourceProbe>(true)));
+        QTRY_COMPARE(host->pending.size(), 3u);
+        QCOMPARE(host->pending.back().ref.id, std::string(32, 'a'));
+        QCOMPARE(host->pending.back().request.use, h::MediaUse::Export);
     }
     void compatibilitySharesHostPayload() {
         QTemporaryDir directory;
-        h::cache::Cache cache({directory.path().toStdString(), "server", "user", 100});
-        const h::cache::Key key{"asset", h::MediaVariant::Original, "revision", "image/png", 7};
+        h::media::cache::Cache cache({directory.path().toStdString(), "server", "user", 100});
+        const h::media::cache::Key key{"asset", h::MediaVariant::Original, "revision", "image/png", 7};
         auto admission = cache.acquire(key);
         QVERIFY(admission);
         const QByteArray bytes("picture");
@@ -389,7 +359,7 @@ private slots:
             return nt::server::RequestAuthorization{token, [&signedOut] { return signedOut; }, "account"};
         });
         const auto key = client.userKey();
-        QCOMPARE(key.toStdString(), "account-" + h::cache::digest("account").substr(0, 24));
+        QCOMPARE(key.toStdString(), "account-" + h::media::cache::digest("account").substr(0, 24));
         token = "refreshed";
         QCOMPARE(client.userKey(), key);
         signedOut = true;
@@ -398,13 +368,13 @@ private slots:
     }
     void errorReportsCode() {
         // Test driver and media plan independently retain the scripted store.
-        auto host = std::make_shared<Host>();
+        auto host = std::make_shared<Store>();
         auto document = timeline(host);
         const auto report = document.pendingMedia;
         StaticTimelineSource model;
         model.setTimeline(std::move(document));
-        QTRY_COMPARE(host->store.pending.size(), 2u);
-        host->store.pending.front().completion.complete(h::Error{h::Errc::NotFound, "missing", {}});
+        QTRY_COMPARE(host->pending.size(), 2u);
+        host->pending.front().completion.complete(h::Error{h::Errc::NotFound, "missing", {}});
         QTRY_VERIFY(model.snapshot()->clips.back().mediaPath.starts_with("error://"));
         const auto entry = report->report().value("assets").toArray().last().toObject();
         QCOMPARE(entry.value("state").toString(), QString("error"));
@@ -417,11 +387,11 @@ private slots:
         file.write("picture");
         file.close();
         // Test driver and media plan independently retain the scripted store.
-        auto host = std::make_shared<Host>();
+        auto host = std::make_shared<Store>();
         StaticTimelineSource model;
         model.setTimeline(timeline(host));
-        QTRY_COMPARE(host->store.pending.size(), 2u);
-        host->store.pending.front().completion.complete(h::MediaLease::openLocal(file.fileName().toStdString()));
+        QTRY_COMPARE(host->pending.size(), 2u);
+        host->pending.front().completion.complete(h::MediaLease::openLocal(file.fileName().toStdString()));
         QTRY_VERIFY(model.snapshot()->clips.back().media.picture);
         const std::weak_ptr<const h::MediaLease> lease = model.snapshot()->clips.back().media.picture;
         std::weak_ptr<LeaseSourceProbe> queued;
@@ -429,12 +399,12 @@ private slots:
             // Producer and operation need independent ownership until delivery.
             auto source = std::make_shared<LeaseSourceProbe>();
             queued = source;
-            host->store.pending.back().completion.complete(h::MediaLease(source));
+            host->pending.back().completion.complete(h::MediaLease(source));
         }
         QSignalSpy changed(&model, &TimelineSource::sourceChanged);
         model.clear();
         const auto count = changed.count();
-        for (auto& pending : host->store.pending) {
+        for (auto& pending : host->pending) {
             QVERIFY(pending.completion.stopToken().stop_requested());
             pending.completion.complete(h::Error{h::Errc::Offline, "late", {}});
         }
@@ -446,28 +416,28 @@ private slots:
     }
     void closeReleasesLateLease() {
         // Test driver and media plan independently retain the scripted store.
-        auto host = std::make_shared<Host>();
+        auto host = std::make_shared<Store>();
         StaticTimelineSource model;
         model.setTimeline(timeline(host));
-        QTRY_COMPARE(host->store.pending.size(), 2u);
+        QTRY_COMPARE(host->pending.size(), 2u);
         model.clear();
         std::weak_ptr<LeaseSourceProbe> late;
         {
             // Producer and operation need independent ownership until completion.
             auto source = std::make_shared<LeaseSourceProbe>();
             late = source;
-            host->store.pending.back().completion.complete(h::MediaLease(source));
+            host->pending.back().completion.complete(h::MediaLease(source));
         }
         QVERIFY(late.expired());
         QVERIFY(!model.snapshot());
     }
     void busyRetries() {
         // Test driver and media plan independently retain the scripted store.
-        auto host = std::make_shared<Host>();
-        host->store.busy = 2;
+        auto host = std::make_shared<Store>();
+        host->busy = 2;
         StaticTimelineSource model;
         model.setTimeline(timeline(host));
-        QTRY_COMPARE(host->store.pending.size(), 2u);
+        QTRY_COMPARE(host->pending.size(), 2u);
         for (const auto& clip : model.snapshot()->clips) { QVERIFY(!clip.mediaPath.starts_with("error://")); }
         model.clear();
     }
@@ -516,15 +486,15 @@ private slots:
         file.write("picture");
         file.close();
         // Test driver and media plan independently retain the scripted store.
-        auto host = std::make_shared<Host>();
+        auto host = std::make_shared<Store>();
         StaticTimelineSource model;
         model.setTimeline(videoTimeline(host));
-        QTRY_COMPARE(host->store.pending.size(), 2u);
-        QCOMPARE(host->store.pending.front().request.use, h::MediaUse::Picture);
-        QCOMPARE(host->store.pending.back().request.use, h::MediaUse::Audio);
-        host->store.pending.front().completion.complete(h::MediaLease::openLocal(file.fileName().toStdString()));
+        QTRY_COMPARE(host->pending.size(), 2u);
+        QCOMPARE(host->pending.front().request.use, h::MediaUse::Picture);
+        QCOMPARE(host->pending.back().request.use, h::MediaUse::Audio);
+        host->pending.front().completion.complete(h::MediaLease::openLocal(file.fileName().toStdString()));
         QTRY_VERIFY(model.snapshot()->clips.front().media.picture);
-        host->store.pending.back().completion.complete(h::Error{h::Errc::NotFound, "no audio", {}});
+        host->pending.back().completion.complete(h::Error{h::Errc::NotFound, "no audio", {}});
         QCoreApplication::processEvents();
         QTRY_VERIFY(model.snapshot()->clips.front().audioPath.empty());
         QTest::qWait(30);
@@ -557,20 +527,20 @@ private slots:
         file.write("picture");
         file.close();
         // Test driver and media plan independently retain the scripted store.
-        auto host = std::make_shared<Host>();
+        auto host = std::make_shared<Store>();
         bool signedOut = false;
         std::string accountId = "first";
         auto document = timeline(host, [&signedOut, &accountId] { return signedOut || accountId != "first"; });
         const auto report = document.pendingMedia;
         StaticTimelineSource model;
         model.setTimeline(std::move(document));
-        QTRY_COMPARE(host->store.pending.size(), 2u);
-        host->store.pending.front().completion.complete(h::MediaLease::openLocal(file.fileName().toStdString()));
+        QTRY_COMPARE(host->pending.size(), 2u);
+        host->pending.front().completion.complete(h::MediaLease::openLocal(file.fileName().toStdString()));
         QTRY_VERIFY(model.snapshot()->clips.back().media.picture);
         const std::weak_ptr<const h::MediaLease> lease = model.snapshot()->clips.back().media.picture;
         if (accountSwitch) { accountId = "second"; }
         else { signedOut = true; }
-        QTRY_VERIFY(host->store.pending.back().completion.stopToken().stop_requested());
+        QTRY_VERIFY(host->pending.back().completion.stopToken().stop_requested());
         QTRY_VERIFY(lease.expired());
         QVERIFY(!model.snapshot()->clips.back().media.picture);
         QCOMPARE(report->report().value("assets").toArray().first().toObject().value("code").toString(), QString("SignedOut"));

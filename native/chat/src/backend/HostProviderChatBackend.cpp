@@ -9,7 +9,7 @@
 #include <mutex>
 #include <utility>
 namespace nt::chat {
-namespace host = nodetool::host;
+namespace host = nodetool;
 namespace {
 QString newId() { return QUuid::createUuid().toString(QUuid::Id128); }
 QString now() {
@@ -91,57 +91,7 @@ std::vector<nodetool::ChatMessage> requestMessages(const QJsonArray &history) {
   }
   return out;
 }
-class HostSecretSourceAdapter final : public nodetool::SecretSource {
-public:
-  explicit HostSecretSourceAdapter(std::shared_ptr<host::SecretSource> inner)
-      : m_inner(std::move(inner)) {}
-  std::optional<std::string> read(std::string_view name) override {
-    return m_inner ? m_inner->read(name) : std::nullopt;
-  }
-private:
-  std::shared_ptr<host::SecretSource> m_inner;
-};
 } // namespace
-
-// Posts Host deliveries to the backend's thread. Thread-safe: m_mutex guards
-// m_target. Queued calls to a destroyed target are dropped by Qt.
-class HostProviderChatBackend::GuiReceiver final : public host::Receiver {
-public:
-  explicit GuiReceiver(QObject *target) : m_target(target) {}
-  void post(std::function<void()> fn) override {
-    std::lock_guard lock(m_mutex);
-    if (m_target) {
-      QMetaObject::invokeMethod(m_target, std::move(fn), Qt::QueuedConnection);
-    }
-  }
-  void detach() {
-    std::lock_guard lock(m_mutex);
-    m_target = nullptr;
-  }
-
-private:
-  std::mutex m_mutex;
-  QObject *m_target; // guarded by m_mutex, cleared before the target dies
-};
-
-class HostProviderChatBackend::CoreGuiReceiver final : public nodetool::Receiver {
-public:
-  explicit CoreGuiReceiver(QObject *target) : m_target(target) {}
-  void post(std::function<void()> fn) override {
-    std::lock_guard lock(m_mutex);
-    if (m_target) {
-      QMetaObject::invokeMethod(m_target, std::move(fn), Qt::QueuedConnection);
-    }
-  }
-  void detach() {
-    std::lock_guard lock(m_mutex);
-    m_target = nullptr;
-  }
-
-private:
-  std::mutex m_mutex;
-  QObject *m_target; // guarded by m_mutex, cleared before the target dies
-};
 
 std::vector<std::string> HostProviderChatBackend::grantedProviders() {
   return {"openai", "anthropic", "gemini", "groq"};
@@ -151,12 +101,11 @@ HostProviderChatBackend::HostProviderChatBackend(
     nodetool::ProviderOptions options, std::unique_ptr<host::Secrets> secrets,
     std::unique_ptr<host::Settings> settings, QObject *parent)
     : QObject(parent), m_secrets(std::move(secrets)), m_settings(std::move(settings)),
-      // Shared: the Host holds the receiver weakly while an operation runs.
-      m_receiver(std::make_shared<GuiReceiver>(this)),
-      m_coreReceiver(std::make_shared<CoreGuiReceiver>(this)) {
+      // Shared: async operations hold the receiver weakly while running.
+      m_receiver(nodetool::qt::Receiver::create(this)) {
   if (m_secrets) {
     if (auto src = m_secrets->source()) {
-      options.secrets = std::make_shared<HostSecretSourceAdapter>(std::move(src));
+      options.secrets = std::move(src);
     }
   }
   nodetool::ProviderGrants grants;
@@ -247,11 +196,9 @@ void HostProviderChatBackend::listSecrets(Reply reply) {
 }
 
 HostProviderChatBackend::~HostProviderChatBackend() {
-  m_receiver->detach();
-  m_coreReceiver->detach();
+  m_receiver.reset();
   m_turns.clear();
   m_calls.clear();
-  m_providerCalls.clear();
   m_host.reset();
 }
 
@@ -282,7 +229,6 @@ void HostProviderChatBackend::close() {
   m_turns.clear();
   m_approvals.clear();
   m_calls.clear();
-  m_providerCalls.clear();
   m_modelWaiters.clear();
   m_modelsRunning = false;
   m_models.reset();
@@ -294,11 +240,6 @@ void HostProviderChatBackend::close() {
 void HostProviderChatBackend::keep(host::Task task) {
   std::erase_if(m_calls, [](const host::Task &t) { return !t.pending(); });
   m_calls.push_back(std::move(task));
-}
-
-void HostProviderChatBackend::keepProvider(nodetool::Task task) {
-  std::erase_if(m_providerCalls, [](const nodetool::Task &t) { return !t.pending(); });
-  m_providerCalls.push_back(std::move(task));
 }
 
 void HostProviderChatBackend::later(Reply reply, QJsonValue result, QString error) {
@@ -365,8 +306,8 @@ void HostProviderChatBackend::call(const QString &procedure,
 // models.providers lists configured providers. settings.providerCatalog
 // lists every granted provider with its configured flag.
 void HostProviderChatBackend::answerProviders(bool catalog, Reply reply) {
-  keepProvider(m_host->listProviders().then(
-      m_coreReceiver,
+  keep(m_host->listProviders().then(
+      m_receiver,
       [self = QPointer(this), generation = m_generation, catalog,
        reply = std::move(reply)](nodetool::Result<std::vector<nodetool::ProviderInfo>> result) {
         if (!self || generation != self->m_generation) {
@@ -425,8 +366,8 @@ void HostProviderChatBackend::answerModels(const QString &provider, Reply reply)
     return;
   }
   m_modelsRunning = true;
-  keepProvider(m_host->listModels(nodetool::Capability::Chat).then(
-      m_coreReceiver,
+  keep(m_host->listModels(nodetool::Capability::Chat).then(
+      m_receiver,
       [self = QPointer(this), generation = m_generation,
        answer](nodetool::Result<std::vector<nodetool::ModelInfo>> result) {
         if (!self || generation != self->m_generation) {
@@ -538,7 +479,7 @@ void HostProviderChatBackend::runTurn(const QJsonObject &message) {
   turn.serial = ++m_nextTurn;
   turn.task = m_host->runTurn(std::move(request))
                   .then(
-                      m_coreReceiver,
+                      m_receiver,
                       [self = QPointer(this), generation = m_generation,
                        threadId](std::span<const nodetool::ChatChunk> chunks) {
                         if (self && generation == self->m_generation) {

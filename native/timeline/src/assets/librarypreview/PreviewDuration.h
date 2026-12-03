@@ -26,7 +26,7 @@ struct PreviewMediaFacts {
 };
 namespace detail {
 // Reads a local path, or a Host lease when `lease` is set.
-inline PreviewMediaFacts probePreviewInput(const std::string& path, const nodetool::host::MediaLease* lease,
+inline PreviewMediaFacts probePreviewInput(const std::string& path, const nodetool::MediaLease* lease,
                                            std::stop_token stop, const std::function<bool()>& interrupted) {
     struct ProbeDeadline {
         const std::function<bool()>& interrupted;
@@ -91,11 +91,11 @@ inline PreviewMediaFacts probePreviewMedia(const std::string& path, const std::f
     return detail::probePreviewInput(path, nullptr, {}, interrupted);
 }
 // The same through a Host lease. `stop` wakes a read that waits for bytes.
-inline PreviewMediaFacts probePreviewMedia(const nodetool::host::MediaLease& lease, std::stop_token stop = {},
+inline PreviewMediaFacts probePreviewMedia(const nodetool::MediaLease& lease, std::stop_token stop = {},
                                            const std::function<bool()>& interrupted = {}) {
     return detail::probePreviewInput({}, &lease, std::move(stop), interrupted);
 }
-inline double previewDurationMs(const nodetool::host::MediaLease& lease, std::stop_token stop = {},
+inline double previewDurationMs(const nodetool::MediaLease& lease, std::stop_token stop = {},
                                 const std::function<bool()>& interrupted = {}) {
     return probePreviewMedia(lease, std::move(stop), interrupted).durationMs;
 }

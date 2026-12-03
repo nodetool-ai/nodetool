@@ -80,7 +80,7 @@ private slots:
         QImage png(16, 16, QImage::Format_RGBA8888);
         png.fill(Qt::red);
         QVERIFY(png.save(path));
-        auto lease = nodetool::host::MediaLease::openLocal(path.toStdU16String());
+        auto lease = nodetool::MediaLease::openLocal(path.toStdU16String());
         QVERIFY(lease);
         // The test and the decode thread both observe the pins.
         auto pins = std::make_shared<int>(0);

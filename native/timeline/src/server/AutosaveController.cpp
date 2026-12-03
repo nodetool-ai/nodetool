@@ -5,9 +5,10 @@
 #include "server/AssetCache.h"
 #include "server/sync/DocumentApplier.h"
 
-#include <nodetool/host/detail/tsan.h>
-#include <nodetool/host/server.h>
+#include <nodetool/core/detail/tsan.h>
+#include <nodetool/documents/server.h>
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QEventLoop>
@@ -81,7 +82,8 @@ bool sameDocument(const nt::schema::Root& a, const nt::schema::Root& b) {
     return a == b || (a && b && *a == *b);
 }
 
-namespace host = nodetool::host;
+namespace host = nodetool;
+namespace docs = nodetool::documents;
 
 // No answer, a server error or throttling: worth another try. A conflict or
 // a rejected document is not.
@@ -112,25 +114,37 @@ private:
     QObject* m_anchor;  // owned: deleted through deleteLater in the destructor
 };
 
-std::shared_ptr<host::Host> openServerHost(const SaveTarget& target, const AssetCacheRoot& cache, const ServerClient& client) {
-    host::server::ServerOptions options;
+std::shared_ptr<docs::Documents> shareDocuments(std::unique_ptr<docs::Documents> documents) {
+    return {documents.release(), [](docs::Documents* raw) {
+        std::unique_ptr<docs::Documents> owned(raw);
+        if (!QCoreApplication::instance()) { return; }
+        auto* thread = QThread::create([owned = std::move(owned)]() mutable { // NOLINT(cppcoreguidelines-owning-memory): deleted by deleteLater on finished
+            (void)owned->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+            owned.reset();
+        });
+        QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+        thread->moveToThread(QCoreApplication::instance()->thread());
+        QObject::connect(QCoreApplication::instance(), &QObject::destroyed, thread, [thread] { thread->wait(); },
+                         Qt::DirectConnection);
+        thread->start();
+    }};
+}
+
+std::shared_ptr<docs::Documents> openServerDocuments(const SaveTarget& target, const ServerClient& client) {
+    docs::server::ServerOptions options;
     options.baseUrl = target.server.toString().toStdString();
     options.token = target.token.toStdString();
     options.accountKey = client.userKey().toStdString();
-    const QString root = cache.path().isEmpty() ? QDir(QDir::tempPath()).filePath(QStringLiteral("nodetool-timeline-host"))
-                                                : QDir(cache.path()).filePath(QStringLiteral("host"));
-    options.cacheRoot = root.toStdString();
     options.expectedInstance = target.expectedInstance.toStdString();
     options.workThreads = 2;
-    host::Grants grants;
-    grants.readDocuments = grants.writeDocuments = {host::DocumentKind::Timeline};
-    auto opened = host::server::open(std::move(options), std::move(grants));
+    docs::DocumentGrants grants;
+    grants.readDocuments = grants.writeDocuments = {docs::DocumentKind::Timeline};
+    auto opened = docs::server::open(std::move(options), std::move(grants));
     if (!opened) {
-        qCWarning(syncLog, "save: no Host for %s: %s", qPrintable(target.server.toString()), opened.error().message.c_str());
+        qCWarning(syncLog, "save: no Documents for %s: %s", qPrintable(target.server.toString()), opened.error().message.c_str());
         return {};
     }
-    // The last release shuts the Host down off the UI thread (section 6.4).
-    return shareHost(std::move(opened).value());
+    return shareDocuments(std::move(opened).value());
 }
 
 }  // namespace
@@ -171,7 +185,7 @@ AutosaveController::AutosaveController(AssetCacheRoot cache, SaveTarget target, 
       m_client(std::make_unique<ServerClient>(m_target.server, m_target.token)),
       m_receiver(std::make_shared<QtReceiver>()) {
     m_client->setExpectedInstance(m_target.expectedInstance);
-    m_host = m_target.host ? m_target.host : openServerHost(m_target, m_cache, *m_client);
+    m_documents = m_target.documents ? m_target.documents : openServerDocuments(m_target, *m_client);
     m_ackRoot = m_document();  // the loaded content is what the server holds
     m_committedRoot = m_ackRoot;
     m_mergeBase = sync::mergeDocumentOf(rawOf(m_ackRoot));
@@ -961,18 +975,18 @@ void AutosaveController::removeCopy(const QString& suffix) const {
 
 SaveResult AutosaveController::saveNow() { return save(); }
 
-host::Result<host::SaveResult> AutosaveController::send(const PendingSave& pending, int deadlineMs) {
-    if (!m_host) return host::Error{host::Errc::Offline, "no Host for the server", {}};
+host::Result<docs::SaveResult> AutosaveController::send(const PendingSave& pending, int deadlineMs) {
+    if (!m_documents) return host::Error{host::Errc::Offline, "no Documents handle for the server", {}};
     auto body = std::make_shared<const QByteArray>(pending.body);
     const auto view = std::as_bytes(std::span(body->constData(), static_cast<std::size_t>(body->size())));
-    host::SaveRequest request{host::DocumentKind::Timeline, m_target.timelineId.toStdString(), pending.mutationId.toStdString(),
-                              host::Revision{pending.base.toStdString(), 0}, host::Bytes::adopt(body, view), {}};
+    docs::SaveRequest request{docs::DocumentKind::Timeline, m_target.timelineId.toStdString(), pending.mutationId.toStdString(),
+                              docs::Revision{pending.base.toStdString(), 0}, host::Bytes::adopt(body, view), {}};
     // The callback and this frame share the reply. The Task silences the callback
     // before this frame ends, so the loop pointer is only read while it lives.
-    auto reply = std::make_shared<std::optional<host::Result<host::SaveResult>>>();
+    auto reply = std::make_shared<std::optional<host::Result<docs::SaveResult>>>();
     QEventLoop loop;
     QPointer<QEventLoop> waiting(&loop);
-    auto task = m_host->documents().save(std::move(request)).then(m_receiver, [reply, waiting](host::Result<host::SaveResult> r) {
+    auto task = m_documents->save(std::move(request)).then(m_receiver, [reply, waiting](host::Result<docs::SaveResult> r) {
         reply->emplace(std::move(r));
         if (waiting) waiting->quit();
     });

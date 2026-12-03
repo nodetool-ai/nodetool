@@ -423,14 +423,14 @@ describe("build directories and helpers", () => {
     expect(resolveBuildDir("graph-runner", { "graph-runner": "/b/gr" }, { NODETOOL_GRAPH_RUNNER_BUILD_DIR: "/b/env" }, "/repo").dir).toBe(resolve("/b/gr"));
     expect(resolveBuildDir("timeline", {}, {}, "/repo")).toEqual({ dir: join("/repo", "native/timeline/build"), source: "default" });
     expect(configureCommand("graph-runner", "linux")).toBe("cmake -S native/graph-runner -B native/graph-runner/build -DCMAKE_BUILD_TYPE=Release");
-    expect(resolveBuildDir("host", {}, { NODETOOL_HOST_BUILD_DIR: "/b/host" }, "/repo")).toEqual({
-      dir: resolve("/b/host"),
-      source: "NODETOOL_HOST_BUILD_DIR"
+    expect(resolveBuildDir("media-store", {}, { NODETOOL_MEDIA_STORE_BUILD_DIR: "/b/media" }, "/repo")).toEqual({
+      dir: resolve("/b/media"),
+      source: "NODETOOL_MEDIA_STORE_BUILD_DIR"
     });
-    expect(configureCommand("host", "linux")).toBe("cmake -S native/host -B native/host/build -DCMAKE_BUILD_TYPE=Release");
-    expect(projectHasOwnChanges("host", ["native/graph-runner/src/runner.cpp"])).toBe(true);
-    expect(projectHasOwnChanges("host", ["native/jobs/src/job_core.cpp"])).toBe(true);
-    expect(projectHasOwnChanges("host", ["native/kernels/src/kernel.cpp"])).toBe(true);
+    expect(configureCommand("media-store", "linux")).toBe("cmake -S native/media-store -B native/media-store/build");
+    expect(projectHasOwnChanges("documents", ["native/graph-runner/src/runner.cpp"])).toBe(true);
+    expect(projectHasOwnChanges("documents", ["native/jobs/src/job_core.cpp"])).toBe(true);
+    expect(projectHasOwnChanges("documents", ["native/kernels/src/kernel.cpp"])).toBe(true);
   });
 
   it("leaves a directory that is part of another project out of discovery", () => {
@@ -474,57 +474,48 @@ describe("build directories and helpers", () => {
   });
 });
 
-describe("Host components (nested projects under native/host/)", () => {
-  const HOST_PARTS = ["host/cache", "host/core", "host/fake", "host/local", "host/providers", "host/secrets", "host/server", "host/settings"];
+describe("Flat native domain modules", () => {
+  const DOMAIN_MODULES = ["core", "documents", "media-store", "net", "providers", "qt-bridge", "rows", "secrets", "settings"];
   const affected = (files) => affectedComponents(files).map((c) => c.name);
 
-  it("discovers each Host part as a project of its own, beside the top native/host project", () => {
-    const root = mkdtempSync(join(tmpdir(), "native-discover-host-"));
+  it("discovers each flat domain module as a project of its own", () => {
+    const root = mkdtempSync(join(tmpdir(), "native-discover-modules-"));
     temporary.push(root);
-    write(join(root, "native", "host", "CMakeLists.txt"), "include(CTest)\n");
-    for (const part of HOST_PARTS) write(join(root, "native", part, "CMakeLists.txt"), "add_test(NAME t COMMAND t)\n");
-    write(join(root, "native", "host", "src", "CMakeLists.txt"), "add_test(NAME s COMMAND s)\n");
-    expect(discoverProjects(root)).toEqual(["host", ...HOST_PARTS]);
+    for (const mod of DOMAIN_MODULES) write(join(root, "native", mod, "CMakeLists.txt"), "add_test(NAME t COMMAND t)\n");
+    expect(discoverProjects(root)).toEqual(DOMAIN_MODULES);
   });
 
-  it("gives each part its own build directory and environment variable", () => {
-    expect(resolveBuildDir("host/cache", {}, {}, "/repo")).toEqual({ dir: join("/repo", "native/host/cache/build"), source: "default" });
-    expect(resolveBuildDir("host/cache", {}, { NODETOOL_HOST_CACHE_BUILD_DIR: "/b/cache" }, "/repo").dir).toBe(resolve("/b/cache"));
-    expect(configureCommand("host/server", "linux")).toBe("cmake -S native/host/server -B native/host/server/build");
+  it("gives each module its own build directory and environment variable", () => {
+    expect(resolveBuildDir("media-store", {}, {}, "/repo")).toEqual({ dir: join("/repo", "native/media-store/build"), source: "default" });
+    expect(resolveBuildDir("media-store", {}, { NODETOOL_MEDIA_STORE_BUILD_DIR: "/b/media" }, "/repo").dir).toBe(resolve("/b/media"));
+    expect(configureCommand("documents", "linux")).toBe("cmake -S native/documents -B native/documents/build");
   });
 
-  it("keeps a part's files out of the top native/host project", () => {
-    expect(projectHasOwnChanges("host", ["native/host/cache/src/cache.cpp"])).toBe(false);
-    expect(projectHasOwnChanges("host", ["native/host/src/HostApi.cpp"])).toBe(true);
-    expect(projectHasOwnChanges("host/cache", ["native/host/cache/src/cache.cpp"])).toBe(true);
-  });
-
-  it("selects every part that builds host/core when core changes", () => {
-    expect(affected(["native/host/core/src/lane.cpp"])).toEqual(
-      expect.arrayContaining([...HOST_PARTS, "chat", "timeline"])
+  it("selects every domain module, chat, and timeline when core changes", () => {
+    expect(affected(["native/core/src/lane.cpp"])).toEqual(
+      expect.arrayContaining([...DOMAIN_MODULES, "chat", "timeline"])
     );
-    expect(affected(["native/host/core/src/lane.cpp"])).not.toContain("host");
   });
 
-  it("selects providers and the chat app when providers changes", () => {
-    const names = affected(["native/host/providers/src/provider.cpp"]);
-    expect(names).toEqual(expect.arrayContaining(["host/providers", "chat"]));
-    for (const other of ["host/core", "host/cache", "host/server", "host/local", "host/fake", "host"]) expect(names).not.toContain(other);
+  it("selects providers, chat, and timeline when providers changes", () => {
+    const names = affected(["native/providers/src/provider.cpp"]);
+    expect(names).toEqual(expect.arrayContaining(["providers", "chat", "timeline"]));
+    for (const other of ["core", "media-store", "documents", "rows", "secrets", "settings"]) expect(names).not.toContain(other);
   });
 
-  it("selects cache and what builds it when cache changes", () => {
-    const names = affected(["native/host/cache/src/cache.cpp"]);
-    expect(names).toEqual(expect.arrayContaining(["host/cache", "host/server", "timeline"]));
-    for (const other of ["host/core", "host/providers", "host/local", "host/fake", "chat"]) expect(names).not.toContain(other);
+  it("selects media-store and timeline when media-store changes", () => {
+    const names = affected(["native/media-store/src/cache.cpp"]);
+    expect(names).toEqual(expect.arrayContaining(["media-store", "timeline"]));
+    for (const other of ["core", "providers", "documents", "rows", "chat"]) expect(names).not.toContain(other);
   });
 
-  it("follows dependencies transitively: a graph-runner change selects local, providers and chat", () => {
+  it("follows dependencies transitively: a jobs change selects graph-runner, documents, rows, providers and chat", () => {
     expect(affected(["native/jobs/src/job_core.cpp"])).toEqual(
-      expect.arrayContaining(["graph-runner", "host", "host/local", "host/providers", "chat"])
+      expect.arrayContaining(["graph-runner", "documents", "rows", "providers", "chat"])
     );
   });
 
   it("selects nothing for documentation", () => {
-    expect(affected(["native/host/core/README.md", "docs/plans/native-apps/host-interface-native.md"])).toEqual([]);
+    expect(affected(["native/core/README.md", "docs/plans/native-apps/host-interface-native.md"])).toEqual([]);
   });
 });

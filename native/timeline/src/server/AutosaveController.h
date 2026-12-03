@@ -77,7 +77,7 @@
 #include "server/sync/TimelineMerge.h"
 #include "model/generated/TimelineSchema.h"
 
-#include <nodetool/host/host.h>
+#include <nodetool/documents/documents.h>
 
 #include <QElapsedTimer>
 #include <QDeadlineTimer>
@@ -109,9 +109,9 @@ struct SaveTarget {
     // When set, a save goes only to the server that answers with this
     // instance token (ServerClient::setExpectedInstance).
     QString expectedInstance = {};
-    // The Host that saves. Empty: the controller opens a server Host for `server`.
-    // Shared because the app's other document users hold the same Host.
-    std::shared_ptr<nodetool::host::Host> host = {};
+    // The Documents handle that saves. Empty: the controller opens a server handle for `server`.
+    // Shared because the app's other document users can hold the same handle.
+    std::shared_ptr<nodetool::documents::Documents> documents = {};
 };
 
 struct SaveResult {
@@ -267,7 +267,7 @@ private:
         QJsonObject raw;  // its full sequence
         QByteArray body;  // its saveContent as JSON
     };
-    nodetool::host::Result<nodetool::host::SaveResult> send(const PendingSave& save, int deadlineMs);
+    nodetool::Result<nodetool::documents::SaveResult> send(const PendingSave& save, int deadlineMs);
     struct Encoded {
         QJsonObject document;  // the full sequence of the captured root
         QJsonObject content;  // saveContent of the captured root
@@ -292,9 +292,9 @@ private:
     DocumentFn m_document;
     QString m_base;
     std::unique_ptr<ServerClient> m_client;  // reads and copy folder keys only, never a save
-    std::shared_ptr<nodetool::host::Host> m_host;
+    std::shared_ptr<nodetool::documents::Documents> m_documents;
     // Ops hold it weakly. Thread-safe post onto this controller's thread.
-    std::shared_ptr<nodetool::host::Receiver> m_receiver;
+    std::shared_ptr<nodetool::Receiver> m_receiver;
     std::optional<PendingSave> m_pending;
     QTimer m_timer;
     QTimer m_deadline;

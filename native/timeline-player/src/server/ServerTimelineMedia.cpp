@@ -1,6 +1,7 @@
 #include "server/ServerTimelineMedia.h"
 #include "model/DocumentFields.h"
 #include "server/ServerTimeline.h"
+#include <nodetool/media/cache.h>
 
 #include <QCoreApplication>
 #include <QMetaObject>
@@ -13,7 +14,7 @@
 #include <set>
 
 namespace nt::server {
-namespace h = nodetool::host;
+namespace h = nodetool;
 QString mediaErrorCode(h::Errc code) {
     switch (code) {
 #define NT_ERROR(name) case h::Errc::name: return QStringLiteral(#name)
@@ -96,7 +97,7 @@ struct Report {
         const auto add = [&row](const char* name, const auto& lease, const std::string& path) {
             if (lease) {
                 row.insert(QLatin1String(name), QJsonObject{
-                    {"variant", QString::fromStdString(h::cache::variantName(lease->variant()))},
+                    {"variant", QString::fromStdString(h::media::cache::variantName(lease->variant()))},
                     {"path", QString::fromStdString(path)}});
             }
         };
@@ -147,9 +148,9 @@ class Binding final : public QObject, public TimelineMediaBinding {
 public:
     Binding(const Binding&) = delete;
     Binding& operator=(const Binding&) = delete;
-    Binding(QObject& model, std::shared_ptr<h::Host> host, std::vector<Clip> clips, std::function<void(const Clip&)> update,
+    Binding(QObject& model, std::shared_ptr<h::MediaStore> media, std::vector<Clip> clips, std::function<void(const Clip&)> update,
             std::function<bool()> signedOut, std::shared_ptr<Report> report, double playhead)
-        : m_host(std::move(host)), m_clips(std::move(clips)), m_update(std::move(update)),
+        : m_media(std::move(media)), m_clips(std::move(clips)), m_update(std::move(update)),
           m_signedOut(std::move(signedOut)), m_receiver(std::make_shared<ModelReceiver>()), m_playhead(playhead), m_report(std::move(report)) {
         m_remaining.resize(m_clips.size());
         std::vector<h::MediaRef> refs;
@@ -165,10 +166,10 @@ public:
             add(matteReference(clip));
         }
         const QPointer<Binding> self(this);
-        m_progress = m_host->media().watchProgress(m_receiver, [report = m_report](const h::MediaProgress& progress) {
+        m_progress = m_media->watchProgress(m_receiver, [report = m_report](const h::MediaProgress& progress) {
             report->progress(progress);
         });
-        m_tasks.push_back(m_host->media().resolve(refs, h::Priority::Interactive).then(m_receiver,
+        m_tasks.push_back(m_media->resolve(refs, h::Priority::Interactive).then(m_receiver,
             [self](h::Result<void> result) {
                 if (!self) { return; }
                 if (!result) { self->failAll(result.error()); return; }
@@ -180,7 +181,7 @@ public:
         connect(&m_sessionTimer, &QTimer::timeout, this, [self] {
             if (!self) { return; }
             if (self->m_signedOut && self->m_signedOut()) {
-                h::server::signOut(*self->m_host);
+                self->m_media->signOut();
                 self->m_tasks.clear();
                 self->failAll({h::Errc::SignedOut, "account signed out", {}});
                 if (self) { self->stop(); }
@@ -254,7 +255,7 @@ private:
     void request(std::size_t index, h::MediaRef ref, h::MediaUse use, h::Priority priority, bool asPicture = false) {
         ++m_remaining[index];
         const QPointer<Binding> self(this);
-        m_tasks.push_back(m_host->media().acquire(ref, {use, priority}).then(m_receiver,
+        m_tasks.push_back(m_media->acquire(ref, {use, priority}).then(m_receiver,
             [self, index, use, ref, priority, asPicture](h::Result<h::MediaLease> result) {
                 if (!self) { return; }
                 if (!result && result.error().code == h::Errc::Busy) { self->retry(index, ref, use, asPicture); return; }
@@ -295,7 +296,7 @@ private:
     }
     void ready(std::size_t index, h::MediaUse use, std::shared_ptr<const h::MediaLease> lease) {
         auto& clip = m_clips[index];
-        const auto path = h::server::compatibilityPath(*m_host, *lease);
+        const auto path = m_media->compatibilityPath(*lease);
         const std::string key = path.empty() ? std::string(lease->cacheKey()) : path.string();
         if (use == h::MediaUse::Picture) {
             if (lease->variant() == h::MediaVariant::Original || lease->variant() == h::MediaVariant::Package) {
@@ -318,8 +319,8 @@ private:
         if (--m_remaining[index] == 0) { m_report->state(clip, "ready"); }
         m_update(clip);
     }
-    // Host operations and this binding retain the session independently.
-    std::shared_ptr<h::Host> m_host;
+    // MediaStore operations and this binding retain the session independently.
+    std::shared_ptr<h::MediaStore> m_media;
     std::vector<Clip> m_clips;
     std::function<void(const Clip&)> m_update;
     std::function<bool()> m_signedOut;
@@ -338,17 +339,17 @@ private:
 // Immutable plan. All mutation belongs to the binding on the model thread.
 class Plan final : public TimelineMedia {
 public:
-    Plan(std::shared_ptr<h::Host> host, std::vector<Clip> clips, QJsonObject report, std::function<bool()> signedOut)
-        : m_host(std::move(host)), m_clips(std::move(clips)), m_signedOut(std::move(signedOut)), m_report(std::make_shared<Report>()) { m_report->value = std::move(report); }
+    Plan(std::shared_ptr<h::MediaStore> media, std::vector<Clip> clips, QJsonObject report, std::function<bool()> signedOut)
+        : m_media(std::move(media)), m_clips(std::move(clips)), m_signedOut(std::move(signedOut)), m_report(std::make_shared<Report>()) { m_report->value = std::move(report); }
     QJsonObject report() const override { return m_report->snapshot(); }
     std::unique_ptr<TimelineMediaBinding> bind(QObject& model, std::function<void(const Clip&)> update,
                                               double playhead) const override {
         Q_ASSERT(model.thread() == QThread::currentThread());
-        return std::make_unique<Binding>(model, m_host, m_clips, std::move(update), m_signedOut, m_report, playhead);
+        return std::make_unique<Binding>(model, m_media, m_clips, std::move(update), m_signedOut, m_report, playhead);
     }
 private:
     // Plan copies and model bindings have independent session lifetimes.
-    std::shared_ptr<h::Host> m_host;
+    std::shared_ptr<h::MediaStore> m_media;
     const std::vector<Clip> m_clips;
     const std::function<bool()> m_signedOut;
     // Load results and model bindings independently observe this synchronized report.
@@ -356,11 +357,11 @@ private:
 };
 } // namespace
 
-std::shared_ptr<h::Host> shareHost(std::unique_ptr<h::Host> host) {
-    return {host.release(), [](h::Host* raw) {
-        std::unique_ptr<h::Host> owned(raw);
+std::shared_ptr<h::MediaStore> shareMediaStore(std::unique_ptr<h::MediaStore> store) {
+    return {store.release(), [](h::MediaStore* raw) {
+        std::unique_ptr<h::MediaStore> owned(raw);
         if (!QCoreApplication::instance()) { return; }
-        // Section 6.4: shutdown joins the lanes, so it runs on its own thread, never on
+        // Shutdown joins the lanes, so it runs on its own thread, never on
         // the UI, render or audio thread that drops the last reference.
         auto* thread = QThread::create([owned = std::move(owned)]() mutable { // NOLINT(cppcoreguidelines-owning-memory): deleted by deleteLater on finished
             (void)owned->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
@@ -377,8 +378,8 @@ std::shared_ptr<h::Host> shareHost(std::unique_ptr<h::Host> host) {
     }};
 }
 
-std::shared_ptr<const TimelineMedia> timelineMedia(std::shared_ptr<h::Host> host, std::vector<Clip> clips,
+std::shared_ptr<const TimelineMedia> timelineMedia(std::shared_ptr<h::MediaStore> media, std::vector<Clip> clips,
                                                   QJsonObject report, std::function<bool()> signedOut) {
-    return std::make_shared<const Plan>(std::move(host), std::move(clips), std::move(report), std::move(signedOut));
+    return std::make_shared<const Plan>(std::move(media), std::move(clips), std::move(report), std::move(signedOut));
 }
 } // namespace nt::server

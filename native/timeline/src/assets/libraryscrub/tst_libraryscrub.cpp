@@ -3,7 +3,7 @@
 #include "LibraryScrub.h"
 #include "server/ServerTimelineMedia.h"
 #include "server/TimelineHostContext.h"
-#include <nodetool/host/fake.h>
+#include <nodetool/media/fake.h>
 #include "SourceViewerState.h"
 #include "assets/AssetBrowser.h"
 #include "app/Preferences/PreferencesSettings.h"
@@ -95,9 +95,9 @@ class TestLibraryScrub : public QObject {
     QQuickItem* tile = nullptr;
     LibraryScrub* scrub = nullptr;
     SourceViewerState* source = nullptr;
-    // The scripted link and the Host's media store read the same entries.
-    std::shared_ptr<nodetool::host::fake::Link> link = std::make_shared<nodetool::host::fake::Link>();
-    std::shared_ptr<nodetool::host::Host> host;
+    // The scripted link and the fake MediaStore read the same entries.
+    std::shared_ptr<nodetool::media::fake::Link> link = std::make_shared<nodetool::media::fake::Link>();
+    std::shared_ptr<nodetool::MediaStore> mediaStore;
 
     void mount() {
         QQmlComponent component(&engine);
@@ -142,7 +142,7 @@ class TestLibraryScrub : public QObject {
 private slots:
     void initTestCase() {
         m_testCache.install(engine);
-        namespace h = nodetool::host;
+        namespace h = nodetool;
         QFile file(kClip);
         QVERIFY(file.open(QIODevice::ReadOnly));
         const QByteArray bytes = file.readAll();
@@ -150,10 +150,10 @@ private slots:
         std::memcpy(owned.data(), bytes.constData(), owned.size());
         link->put({{h::MediaRef::Kind::Asset, "clip"}, "r1", owned.size(), h::MediaVariant::Proxy, "video/mp4",
                    h::Bytes(std::move(owned)), std::nullopt});
-        h::Grants grants;
+        h::MediaGrants grants;
         grants.readAssetMedia = true;
-        host = nt::server::shareHost(h::fake::make({link, std::make_shared<h::Lane>(2), "test", {}}, grants));
-        nt::server::installMediaHost(engine, [this] { return host; });
+        mediaStore = nt::server::shareMediaStore(h::media::fake::make({link, std::make_shared<h::Lane>(2)}, grants));
+        nt::server::installMediaHost(engine, [this] { return mediaStore; });
         QVERIFY(preferences.isValid() && thumbnailCache.isValid());
         qputenv("NODETOOL_TIMELINE_PREFERENCES", preferences.filePath("preferences.ini").toUtf8());
         nt::ui::MediaPreviewCache::instance().setThumbnailCacheDirectoryForTesting(thumbnailCache.path());

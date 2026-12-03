@@ -196,10 +196,10 @@ void LibraryScrub::startFetch() {
     if (!host) { return; }
     ++m_fetches;
     const QPointer<LibraryScrub> self(this);
-    auto* worker = QThread::create([self, host = std::move(host), id, stop = m_stop.get_token()] {
-        namespace h = nodetool::host;
-        auto acquired = host->media().acquire({h::MediaRef::Kind::Asset, id.toStdString()},
-                                              {h::MediaUse::Picture, h::Priority::Interactive}).wait(stop);
+    auto* worker = QThread::create([self, media = std::move(host), id, stop = m_stop.get_token()] {
+        namespace h = nodetool;
+        auto acquired = media->acquire({h::MediaRef::Kind::Asset, id.toStdString()},
+                                       {h::MediaUse::Picture, h::Priority::Interactive}).wait(stop);
         // A queued functor must be copyable, so the move-only lease rides in a shared holder.
         auto lease = std::make_shared<std::optional<h::MediaLease>>();
         if (acquired) { lease->emplace(std::move(acquired).value()); }
@@ -212,7 +212,7 @@ void LibraryScrub::startFetch() {
     worker->start();
 }
 
-void LibraryScrub::received(const QString& id, std::optional<nodetool::host::MediaLease> lease) {
+void LibraryScrub::received(const QString& id, std::optional<nodetool::MediaLease> lease) {
     m_worker.clear();
     if (!lease) {
         m_failedAtMs.insert(id, QDateTime::currentMSecsSinceEpoch());

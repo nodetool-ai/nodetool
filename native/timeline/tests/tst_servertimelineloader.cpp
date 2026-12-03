@@ -1,6 +1,6 @@
 #include "server/AssetCache.h"
 #include "model/StaticTimelineSource.h"
-#include <nodetool/host/media.h>
+#include <nodetool/media/media.h>
 #include "server/ServerTimelineLoader.h"
 #include "TestHttpServer.h"
 
@@ -92,7 +92,7 @@ private slots:
             {"currentAssetId", "package://base/picture.png"}, {"startMs", 0}, {"durationMs", 1000},
         }})));
         server.setFile("/api/assets/packages/base/picture.png", ServedFile(bytes));
-        std::shared_ptr<const nodetool::host::MediaLease> leases;
+        std::shared_ptr<const nodetool::MediaLease> leases;
         QString path;
         {
             ServerTimelineLoader loader(workers, server.base(), QStringLiteral("local-token"), cacheRoot);

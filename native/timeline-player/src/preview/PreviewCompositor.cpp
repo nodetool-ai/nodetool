@@ -559,7 +559,7 @@ QQuickRhiItemRenderer* PreviewCompositor::createRenderer() {
 }
 
 void PreviewCompositorRenderer::initialize(QRhiCommandBuffer*) {
-    const auto role = nt::scopedThreadRole(nodetool::host::ThreadRole::Render);
+    const auto role = nt::scopedThreadRole(nodetool::ThreadRole::Render);
     if (m_rhi != rhi()) {
         // New QRhi (first run, or a device change): drop every resource.
         m_sources.clear();
@@ -612,7 +612,7 @@ void PreviewCompositorRenderer::initialize(QRhiCommandBuffer*) {
 }
 
 void PreviewCompositorRenderer::synchronize(QQuickRhiItem* rhiItem) {
-    const auto role = nt::scopedThreadRole(nodetool::host::ThreadRole::Render);
+    const auto role = nt::scopedThreadRole(nodetool::ThreadRole::Render);
     auto* item = static_cast<PreviewCompositor*>(rhiItem);
 #ifdef NT_SCENE_PRECISION_TEST
     m_workingObserver = item->workingObserver;
@@ -1747,7 +1747,7 @@ PreviewCompositorRenderer::TapResult PreviewCompositorRenderer::renderSceneTap(Q
 }
 
 void PreviewCompositorRenderer::render(QRhiCommandBuffer* cb) {
-    const auto role = nt::scopedThreadRole(nodetool::host::ThreadRole::Render);
+    const auto role = nt::scopedThreadRole(nodetool::ThreadRole::Render);
     const qint64 startNs = m_clock.nsecsElapsed();
     ++m_frame;
 

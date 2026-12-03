@@ -34,9 +34,18 @@ describe("native graph runner workflow", () => {
     expect(workflow.concurrency.group).toContain("${{ github.event_name }}");
   });
 
-  it("builds, tests, and lints native/host across matrix legs with Qt 6.12", () => {
+  it("builds, tests, and lints flat native domain modules across matrix legs with Qt 6.12", () => {
     for (const path of [
-      "native/host/**",
+      "native/core/**",
+      "native/net/**",
+      "native/qt-bridge/**",
+      "native/media-store/**",
+      "native/documents/**",
+      "native/rows/**",
+      "native/providers/**",
+      "native/secrets/**",
+      "native/settings/**",
+      "native/legacy-server-client/**",
       "packages/sdk/**",
       "packages/runtime-core/**",
       "packages/protocol/**",
@@ -50,14 +59,14 @@ describe("native graph runner workflow", () => {
     expect(qtStep).toBeDefined();
     expect(qtStep.run).toContain("qtwebsockets");
     expect(qtStep.run).toContain("QT_PREFIX=");
-    // The build job no longer builds native/host: the host job does.
+    // The build job does not build the removed native/host umbrella.
     expect(build.steps.some((step) => (step.run ?? "").includes("cmake -S native/host"))).toBe(false);
   });
 
-  it("builds and tests each affected Host component as its own project, in every sanitizer leg", () => {
+  it("builds and tests each affected flat native domain module as its own project, in every sanitizer leg", () => {
     const select = workflow.jobs["host-select"].steps.find((step) => step.id === "select");
     expect(select.run).toContain("node scripts/test-affected-native.mjs --components --json --base HEAD^1");
-    expect(select.run).toContain('startswith("host/")');
+    expect(select.run).toContain('IN("core", "net", "qt-bridge", "media-store", "documents", "rows", "providers", "secrets", "settings")');
 
     const host = workflow.jobs.host;
     expect(host.needs).toEqual(["changes", "ci-image", "host-select"]);

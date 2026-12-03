@@ -37,7 +37,7 @@ private slots:
         QVERIFY(writeRevision("one"));
         std::string oldKey;
         {
-            auto old = nodetool::host::MediaLease::openLocal(file);
+            auto old = nodetool::MediaLease::openLocal(file);
             QVERIFY(old);
             oldKey = old.value().cacheKey();
         }
@@ -48,7 +48,7 @@ private slots:
         // Preserve the inode, length and mtime across two acquisitions.
         QTest::qSleep(20);
         QVERIFY(writeRevision("two"));
-        auto next = nodetool::host::MediaLease::openLocal(path.toStdU16String());
+        auto next = nodetool::MediaLease::openLocal(path.toStdU16String());
         QVERIFY(next);
         QVERIFY(!cache.lookup(std::string(next.value().cacheKey()), 0.5));
     }

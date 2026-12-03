@@ -67,35 +67,38 @@ if(NOT TARGET nodetool_providers)
     add_subdirectory(../providers ${CMAKE_CURRENT_BINARY_DIR}/providers EXCLUDE_FROM_ALL)
     set(BUILD_TESTING ${chat_build_testing})
 endif()
-# Keys (Host::secrets) and tool rules (Host::settings), without their tests.
-foreach(part IN ITEMS secrets settings)
-    if(NOT TARGET nodetool_host_${part})
+# Keys (nodetool_secrets), tool rules (nodetool_settings), and Qt receiver bridge, without their tests.
+foreach(part IN ITEMS secrets settings qt-bridge)
+    string(REPLACE "-" "_" part_target "${part}")
+    if(NOT TARGET nodetool_${part_target})
         set(chat_build_testing ${BUILD_TESTING})
         set(BUILD_TESTING OFF)
-        add_subdirectory(../host/${part} ${CMAKE_CURRENT_BINARY_DIR}/host-${part} EXCLUDE_FROM_ALL)
+        add_subdirectory(../${part} ${CMAKE_CURRENT_BINARY_DIR}/${part} EXCLUDE_FROM_ALL)
         set(BUILD_TESTING ${chat_build_testing})
     endif()
 endforeach()
-# The local Host (the database and the service modules), without its tests.
-if(NOT TARGET nodetool_host_local)
+# Local documents (SQLite database and write service module), without its tests.
+if(NOT TARGET nodetool_documents_local)
     set(chat_build_testing ${BUILD_TESTING})
     set(BUILD_TESTING OFF)
-    add_subdirectory(../host/local ${CMAKE_CURRENT_BINARY_DIR}/host-local EXCLUDE_FROM_ALL)
+    set(NODETOOL_DOCUMENTS_BUILD_LOCAL ON)
+    set(NODETOOL_DOCUMENTS_BUILD_SERVER OFF)
+    add_subdirectory(../documents ${CMAKE_CURRENT_BINARY_DIR}/documents EXCLUDE_FROM_ALL)
     set(BUILD_TESTING ${chat_build_testing})
 endif()
 set(CHAT_PROVIDER_GUEST_BUNDLE "${CMAKE_CURRENT_BINARY_DIR}/providers/provider-guest.js")
-set(CHAT_SERVICE_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/host-local/modules")
+set(CHAT_SERVICE_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/documents/modules")
 add_library(nodetool_chat_host_backend STATIC
     src/backend/HostProviderChatBackend.h src/backend/HostProviderChatBackend.cpp
     src/backend/ClaudeAgentChatBackend.h src/backend/ClaudeAgentChatBackend.cpp
     src/test_app/TestAppHost.h src/test_app/TestAppHost.cpp)
 target_include_directories(nodetool_chat_host_backend PUBLIC src)
-target_link_libraries(nodetool_chat_host_backend PUBLIC nodetool_chat nodetool_providers nodetool_host_secrets
-    nodetool_host_settings nodetool_host_local)
+target_link_libraries(nodetool_chat_host_backend PUBLIC nodetool_chat nodetool_providers nodetool_secrets
+    nodetool_settings nodetool_documents_local nodetool_qt_bridge)
 target_compile_definitions(nodetool_chat_host_backend PUBLIC
     NODETOOL_PROVIDER_GUEST_BUNDLE="${CHAT_PROVIDER_GUEST_BUNDLE}"
     NODETOOL_SERVICE_MODULE_DIR="${CHAT_SERVICE_MODULE_DIR}")
-add_dependencies(nodetool_chat_host_backend provider_guest_bundle read_module_bundle write_module_bundle)
+add_dependencies(nodetool_chat_host_backend provider_guest_bundle documents_write_module_bundle)
 if(NOT MSVC)
     target_compile_options(nodetool_chat_host_backend PRIVATE -Wall -Wextra)
 endif()

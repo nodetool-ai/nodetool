@@ -7,7 +7,7 @@ function(nt_library_scrub_tests)
     qt_add_executable(tst_libraryscrub src/assets/libraryscrub/tst_libraryscrub.cpp src/assets/AssetPanels.cpp)
     set_target_properties(tst_libraryscrub PROPERTIES MACOSX_BUNDLE FALSE)
     target_link_libraries(tst_libraryscrub PRIVATE timeline_core timeline_decode timeline_audio timeline_server
-        Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Test PkgConfig::FFMPEG nodetool_host_fake ${NT_APP_PLATFORM_LIBS})
+        Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Test PkgConfig::FFMPEG nodetool_media_store ${NT_APP_PLATFORM_LIBS})
     nt_add_timeline_qml(tst_libraryscrub OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tst_libraryscrub_qml/NodeTool/Timeline)
     target_compile_definitions(tst_libraryscrub PRIVATE NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
     add_test(NAME tst_libraryscrub COMMAND tst_libraryscrub)

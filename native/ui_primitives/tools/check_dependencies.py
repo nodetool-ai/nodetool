@@ -134,13 +134,13 @@ def module_policy(module):
         return {
             # Legacy AssetCache, ServerClient and ServerIdentity live in
             # nodetool_legacy_server_client. The player server library forwards to it.
-            'subdirs': {'../ui_primitives', '../kernels', '../audio-io', '../host/core', '../host/server', '../legacy-server-client'},
+            'subdirs': {'../ui_primitives', '../kernels', '../audio-io', '../core', '../net', '../qt-bridge', '../media-store', '../documents', '../rows', '../providers', '../secrets', '../settings', '../legacy-server-client'},
             'include_paths': {('nodetool_timeline_player_server', '../account/qt/include')},
             # The pinned immer of the typed document (timeline docs, D11 and D12).
             'cmake_includes': {'${CMAKE_CURRENT_LIST_DIR}/../cmake/Immer.cmake'},
             'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.TimelinePlayer'},
             'targets': {
-                'nodetool_timeline_scene', 'nodetool_timeline_media_io', 'nodetool_host_core', 'nodetool_host_server', 'nodetool_legacy_server_client', 'yogacore', 'immer',
+                'nodetool_timeline_scene', 'nodetool_timeline_media_io', 'nodetool_core', 'nodetool_net', 'nodetool_qt_bridge', 'nodetool_media_store', 'nodetool_documents', 'nodetool_documents_server', 'nodetool_documents_fake', 'nodetool_rows', 'nodetool_providers', 'nodetool_secrets', 'nodetool_settings', 'nodetool_legacy_server_client', 'yogacore', 'immer',
                 'nodetool_timeline_decode', 'nodetool_timeline_audio', 'nodetool_timeline_hooks',
                 'nodetool_timeline_player', 'nodetool_timeline_playerplugin', 'nodetool_timeline_player_server',
                 'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_kernels',

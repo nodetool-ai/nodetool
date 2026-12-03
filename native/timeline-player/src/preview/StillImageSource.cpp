@@ -20,7 +20,7 @@ namespace {
 // Image decode thread only. QImageReader can probe and seek the same open file.
 class ImageDevice final : public QIODevice {
 public:
-    ImageDevice(const nodetool::host::MediaLease& lease, std::stop_token stop)
+    ImageDevice(const nodetool::MediaLease& lease, std::stop_token stop)
         : m_reader(lease.openReader()), m_stop(stop) {
         if (m_reader) open(ReadOnly);
     }
@@ -42,7 +42,7 @@ private:
         return static_cast<qint64>(n.value());
     }
     qint64 writeData(const char*, qint64) override { return -1; }
-    std::unique_ptr<nodetool::host::ByteReader> m_reader;
+    std::unique_ptr<nodetool::ByteReader> m_reader;
     std::stop_token m_stop;
     std::uint64_t m_offset = 0;
 };

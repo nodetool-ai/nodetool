@@ -9,7 +9,7 @@
 // reduced RGBA frame of at most 256 pixels wide, and two signatures. The
 // result holds 4 bytes per requested frame.
 
-#include <nodetool/host/media.h>
+#include <nodetool/media/media.h>
 
 #include <cstddef>
 #include <functional>
@@ -28,7 +28,7 @@ struct ScanRequest {
     // When set, the scan reads this Host lease and ignores `path`. The caller
     // holds the lease until scanShots returns. `stop` wakes a read that waits
     // for bytes.
-    const nodetool::host::MediaLease* lease = nullptr;
+    const nodetool::MediaLease* lease = nullptr;
     std::stop_token stop;
 };
 

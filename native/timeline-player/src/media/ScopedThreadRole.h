@@ -1,12 +1,12 @@
 #pragma once
 
-#include <nodetool/host/detail/thread_role.h>
+#include <nodetool/core/detail/thread_role.h>
 #include <QScopeGuard>
 
 namespace nt {
-inline auto scopedThreadRole(nodetool::host::ThreadRole role) {
-    const auto previous = nodetool::host::detail::threadRole();
-    nodetool::host::setThreadRole(role);
-    return qScopeGuard([previous] { nodetool::host::setThreadRole(previous); });
+inline auto scopedThreadRole(nodetool::ThreadRole role) {
+    const auto previous = nodetool::detail::threadRole();
+    nodetool::setThreadRole(role);
+    return qScopeGuard([previous] { nodetool::setThreadRole(previous); });
 }
 } // namespace nt

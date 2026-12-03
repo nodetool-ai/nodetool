@@ -1,10 +1,10 @@
 // AutosaveController saves through Host Documents on the fake backend: the
 // lost-reply recovery walkthrough of the native Host design, section 7.4.
 
-#include "server/AutosaveController.h"
+#include <nodetool/core/detail/thread_role.h>
+#include <nodetool/documents/fake.h>
 
-#include <nodetool/host/detail/thread_role.h>
-#include <nodetool/host/fake.h>
+#include "server/AutosaveController.h"
 
 #include <QElapsedTimer>
 #include <QJsonArray>
@@ -17,7 +17,8 @@
 #include <memory>
 
 using namespace nt::server;
-namespace host = nodetool::host;
+namespace host = nodetool;
+namespace docs = nodetool::documents;
 
 namespace {
 
@@ -69,25 +70,25 @@ class TestAutosaveHost : public QObject {
     Q_OBJECT
 
     QTemporaryDir m_dir;
-    std::shared_ptr<host::fake::DocumentServer> m_rows;
-    std::shared_ptr<host::Host> m_host;
+    std::shared_ptr<docs::fake::DocumentServer> m_rows;
+    std::shared_ptr<docs::Documents> m_documents;
     std::unique_ptr<QUndoStack> m_undo;
     int m_value = 0;
     std::unique_ptr<AutosaveController> m_save;
 
-    int writes() const { return static_cast<int>(m_rows->writes(host::DocumentKind::Timeline, "seq")); }
+    int writes() const { return static_cast<int>(m_rows->writes(docs::DocumentKind::Timeline, "seq")); }
     void edit() { m_undo->push(std::make_unique<Bump>(&m_value).release()); }  // owned by the undo stack
 
 private slots:
     void init() {
-        m_rows = std::make_shared<host::fake::DocumentServer>();
-        m_rows->put(host::DocumentKind::Timeline, "seq", "{}", "p");
-        host::Grants grants;
-        grants.readDocuments = grants.writeDocuments = {host::DocumentKind::Timeline};
-        m_host = host::fake::make({{}, std::make_shared<host::Lane>(2), "test", m_rows}, grants);
+        m_rows = std::make_shared<docs::fake::DocumentServer>();
+        m_rows->put(docs::DocumentKind::Timeline, "seq", "{}", "p");
+        docs::DocumentGrants grants;
+        grants.readDocuments = grants.writeDocuments = {docs::DocumentKind::Timeline};
+        m_documents = docs::fake::make({std::make_shared<host::Lane>(2), "test", m_rows}, grants);
         m_undo = std::make_unique<QUndoStack>();
         m_value = 0;
-        SaveTarget target{QUrl(QStringLiteral("http://127.0.0.1:1")), {}, QStringLiteral("seq"), m_dir.path(), {}, m_host};
+        SaveTarget target{QUrl(QStringLiteral("http://127.0.0.1:1")), {}, QStringLiteral("seq"), m_dir.path(), {}, m_documents};
         m_save = std::make_unique<AutosaveController>(AssetCacheRoot(m_dir.path()), target, m_undo.get(),
                                                       [this] { return rootFromJson(rawDoc(m_value)); }, QStringLiteral("r0"));
         m_save->setQuitFallbackDirs({m_dir.filePath(QStringLiteral("fallback"))});
@@ -99,8 +100,8 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(AutosaveController::liveFetchWorkers(), 0, 5000);
         m_save.reset();
         m_undo.reset();
-        (void)m_host->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1));
-        m_host.reset();
+        (void)m_documents->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1));
+        m_documents.reset();
     }
 
     // Walkthrough steps 1 to 5, no other writer: B survives and A is written once.
@@ -116,7 +117,7 @@ private slots:
         const auto saved = m_save->saveNow();
         QVERIFY2(saved.ok, qPrintable(saved.error));
         QCOMPARE(writes(), 2);
-        QCOMPARE(storedStart(m_rows->body(host::DocumentKind::Timeline, "seq")), 2);
+        QCOMPARE(storedStart(m_rows->body(docs::DocumentKind::Timeline, "seq")), 2);
         QCOMPARE(m_save->baseUpdatedAt(), QStringLiteral("r2"));
         QVERIFY(m_save->pendingMutationId().isEmpty());
         QVERIFY(!m_save->dirty());
@@ -128,13 +129,13 @@ private slots:
         edit();
         m_rows->loseNextReply(host::Errc::Offline);
         QVERIFY(!m_save->saveNow().ok);
-        m_rows->writeConcurrently(host::DocumentKind::Timeline, "seq", "{\"other\":true}");
+        m_rows->writeConcurrently(docs::DocumentKind::Timeline, "seq", "{\"other\":true}");
         edit();
         const auto saved = m_save->saveNow();
         QVERIFY(!saved.ok);
         QVERIFY(saved.conflict);
         QVERIFY(m_save->conflict());
-        QCOMPARE(m_rows->body(host::DocumentKind::Timeline, "seq"), std::string("{\"other\":true}"));
+        QCOMPARE(m_rows->body(docs::DocumentKind::Timeline, "seq"), std::string("{\"other\":true}"));
         QCOMPARE(writes(), 1);
         QVERIFY(m_save->pendingMutationId().isEmpty());
     }
@@ -145,20 +146,20 @@ private slots:
         edit();
         m_rows->loseNextReply(host::Errc::Timeout);
         QVERIFY(!m_save->saveNow().ok);
-        QCOMPARE(storedStart(m_rows->body(host::DocumentKind::Timeline, "seq")), 1);
+        QCOMPARE(storedStart(m_rows->body(docs::DocumentKind::Timeline, "seq")), 1);
         m_undo->undo();
         QVERIFY(!m_save->dirty());
         QVERIFY(m_save->flushBeforeQuit(2000));
-        QCOMPARE(storedStart(m_rows->body(host::DocumentKind::Timeline, "seq")), 0);
+        QCOMPARE(storedStart(m_rows->body(docs::DocumentKind::Timeline, "seq")), 0);
         QVERIFY(m_save->pendingMutationId().isEmpty());
     }
 
     void concurrentWriterConflicts() {
-        m_rows->writeConcurrently(host::DocumentKind::Timeline, "seq", "{\"other\":true}");
+        m_rows->writeConcurrently(docs::DocumentKind::Timeline, "seq", "{\"other\":true}");
         edit();
         const auto saved = m_save->saveNow();
         QVERIFY(saved.conflict);
-        QCOMPARE(m_rows->body(host::DocumentKind::Timeline, "seq"), std::string("{\"other\":true}"));
+        QCOMPARE(m_rows->body(docs::DocumentKind::Timeline, "seq"), std::string("{\"other\":true}"));
         QCOMPARE(writes(), 0);
     }
 
@@ -213,10 +214,10 @@ private slots:
             QElapsedTimer clock;
             clock.start();
             const auto id = QUuid::createUuid().toString(QUuid::Id128).toStdString();
-            auto op = m_host->documents().save({host::DocumentKind::Timeline, "seq", id, {base.toStdString(), 0},
-                                                host::Bytes::adopt(shared, view), {}});
+            auto op = m_documents->save({docs::DocumentKind::Timeline, "seq", id, {base.toStdString(), 0},
+                                         host::Bytes::adopt(shared, view), {}});
             bool done = false;
-            auto task = std::move(op).then(receiver, [&done, &base, &wrongThread](host::Result<host::SaveResult> r) {
+            auto task = std::move(op).then(receiver, [&done, &base, &wrongThread](host::Result<docs::SaveResult> r) {
                 if (!r && r.error().code == host::Errc::WrongThread) ++wrongThread;
                 if (r) base = QString::fromStdString(r.value().revision.updatedAt);
                 done = true;

@@ -1,8 +1,9 @@
 #pragma once
 #include "backend/ChatBackend.h"
 #include "nodetool/providers/providers.h"
-#include "nodetool/host/secrets.h"
-#include "nodetool/host/settings.h"
+#include "nodetool/qt/receiver.h"
+#include "nodetool/secrets/secrets.h"
+#include "nodetool/settings/settings.h"
 #include <QHash>
 #include <QJsonArray>
 #include <QObject>
@@ -12,7 +13,7 @@
 #include <vector>
 namespace nt::chat {
 // A backend that runs agent turns through the Host provider guest
-// (nodetool::host::ProviderHost::runTurn) with no server. It answers the
+// (nodetool::ProviderHost::runTurn) with no server. It answers the
 // model picker from listProviders and listModels, and keeps threads and
 // history in memory. The guest runs execute_code (CodeAct) and web_fetch.
 // Each web_fetch call waits for the person: the backend emits a
@@ -31,8 +32,8 @@ public:
   // The provider host reads its keys from `secrets`. Null `secrets` keeps
   // options.secrets. Null `settings`: "Always allow" lasts for this object only.
   HostProviderChatBackend(nodetool::ProviderOptions options,
-                          std::unique_ptr<nodetool::host::Secrets> secrets,
-                          std::unique_ptr<nodetool::host::Settings> settings,
+                          std::unique_ptr<nodetool::Secrets> secrets,
+                          std::unique_ptr<nodetool::Settings> settings,
                           QObject *parent = nullptr);
   ~HostProviderChatBackend() override;
   // Empty when the provider guest opened.
@@ -50,8 +51,6 @@ public:
   bool send(const QJsonObject &command) override;
 
 private:
-  class GuiReceiver;
-  class CoreGuiReceiver;
   struct Thread {
     QJsonObject row;
     QJsonArray history;
@@ -86,22 +85,19 @@ private:
   void deliver(const QString &threadId, QJsonObject event);
   // Adds a message to the history without an event.
   void store(const QString &threadId, QJsonObject message);
-  void keep(nodetool::host::Task task);
-  void keepProvider(nodetool::Task task);
+  void keep(nodetool::Task task);
 
   // Declared before m_host, so the provider host ends first.
-  std::unique_ptr<nodetool::host::Secrets> m_secrets;
-  std::unique_ptr<nodetool::host::Settings> m_settings;
+  std::unique_ptr<nodetool::Secrets> m_secrets;
+  std::unique_ptr<nodetool::Settings> m_settings;
   std::unique_ptr<nodetool::ProviderHost> m_host;
-  std::shared_ptr<GuiReceiver> m_receiver;
-  std::shared_ptr<CoreGuiReceiver> m_coreReceiver;
+  std::shared_ptr<nodetool::qt::Receiver> m_receiver;
   QString m_openError;
   QHash<QString, Thread> m_threads;
   std::map<QString, Turn> m_turns;
   // approval_id -> the open approval of a running turn
   QHash<QString, Approval> m_approvals;
-  std::vector<nodetool::host::Task> m_calls;
-  std::vector<nodetool::Task> m_providerCalls;
+  std::vector<nodetool::Task> m_calls;
   // One listModels per picker load, shared by the per-provider calls.
   std::optional<QJsonArray> m_models;
   QString m_modelsError;

@@ -218,12 +218,15 @@ set(NT_PLAYER_FONTS_DIR "" CACHE PATH "Fallback fonts directory compiled into re
 # Decode and GPU: the media sources and their pools, hardware interop, the
 # layer and compose hook registries, the effects and render2d. The standard
 # hooks register through src/preview/StandardHooks.h.
-if(NOT TARGET nodetool_host_core)
-    add_subdirectory(../host/core ${CMAKE_CURRENT_BINARY_DIR}/host-core)
+if(NOT TARGET nodetool_media_store)
+    set(_nt_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    add_subdirectory(../media-store ${CMAKE_CURRENT_BINARY_DIR}/media-store EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_nt_saved_build_testing}")
 endif()
 add_library(nodetool_timeline_media_io STATIC src/media/LeaseIo.cpp)
 target_include_directories(nodetool_timeline_media_io PUBLIC src)
-target_link_libraries(nodetool_timeline_media_io PUBLIC nodetool_host_core PkgConfig::FFMPEG PRIVATE Qt6::Core)
+target_link_libraries(nodetool_timeline_media_io PUBLIC nodetool_media_store PkgConfig::FFMPEG PRIVATE Qt6::Core)
 
 add_executable(lease-bench tools/lease-bench.cpp)
 set_target_properties(lease-bench PROPERTIES MACOSX_BUNDLE FALSE)
@@ -442,8 +445,16 @@ target_compile_options(nodetool_timeline_player PRIVATE ${NT_PLAYER_WARNINGS})
 # The generated type registration includes each header by its file name.
 target_include_directories(nodetool_timeline_player PRIVATE src/model src/playback src/player src/preview)
 
-if(NOT TARGET nodetool_host_server)
-    add_subdirectory(../host/server ${CMAKE_CURRENT_BINARY_DIR}/host-server)
+if(NOT TARGET nodetool_documents_server)
+    set(_nt_saved_docs_local "${NODETOOL_DOCUMENTS_BUILD_LOCAL}")
+    set(NODETOOL_DOCUMENTS_BUILD_LOCAL OFF)
+    set(_nt_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    add_subdirectory(../documents ${CMAKE_CURRENT_BINARY_DIR}/documents EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_nt_saved_build_testing}")
+    if(DEFINED _nt_saved_docs_local AND NOT "${_nt_saved_docs_local}" STREQUAL "")
+        set(NODETOOL_DOCUMENTS_BUILD_LOCAL "${_nt_saved_docs_local}")
+    endif()
 endif()
 if(NOT TARGET nodetool_legacy_server_client)
     add_subdirectory(../legacy-server-client ${CMAKE_CURRENT_BINARY_DIR}/legacy-server-client)
@@ -462,7 +473,7 @@ add_library(nodetool_timeline_player_server STATIC
     src/server/ServerTimelineLoader.h
     src/server/ServerTimelineLoader.cpp)
 set_target_properties(nodetool_timeline_player_server PROPERTIES AUTOMOC ON)
-target_link_libraries(nodetool_timeline_player_server PUBLIC nodetool_timeline_scene Qt6::Network nodetool_host_server nodetool_legacy_server_client)
+target_link_libraries(nodetool_timeline_player_server PUBLIC nodetool_timeline_scene Qt6::Network nodetool_media_store nodetool_documents_server nodetool_legacy_server_client)
 target_compile_options(nodetool_timeline_player_server PRIVATE ${NT_PLAYER_WARNINGS})
 
 if(BUILD_TESTING)

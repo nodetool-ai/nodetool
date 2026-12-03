@@ -753,7 +753,7 @@ struct AudioEngine::Impl {
     }
 
     static void dataCallback(void* user, float* output, std::uint32_t frames) {
-        const auto role = nt::scopedThreadRole(nodetool::host::ThreadRole::Realtime);
+        const auto role = nt::scopedThreadRole(nodetool::ThreadRole::Realtime);
         static_cast<Impl*>(user)->render(output, frames, steadyNowNs());
     }
 

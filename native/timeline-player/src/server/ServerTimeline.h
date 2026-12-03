@@ -15,7 +15,7 @@
 #include "model/TimelineTypes.h"
 #include "server/AssetCache.h"
 #include "server/ServerClient.h"
-#include <nodetool/host/server.h>
+#include <nodetool/media/remote.h>
 
 #include <QJsonObject>
 #include <QString>
@@ -41,7 +41,7 @@ struct ServerOpenOptions {
     QString accountKey = {};
     std::stop_token stop = {};
     // Supplies a fresh transport for document reads and for the media session.
-    std::function<std::unique_ptr<nodetool::host::server::Transport>()> transport = {};
+    std::function<std::unique_ptr<nodetool::media::remote::Transport>()> transport = {};
 };
 
 struct ServerOpenResult {

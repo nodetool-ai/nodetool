@@ -9,7 +9,7 @@ extern "C" {
 
 namespace nt {
 
-std::optional<nodetool::host::Error> acquireLocalInput(MediaInput& input, std::stop_token stop) {
+std::optional<nodetool::Error> acquireLocalInput(MediaInput& input, std::stop_token stop) {
     auto* path = std::get_if<std::string>(&input);
     if (!path) return {};
     std::string name = *path;
@@ -31,9 +31,9 @@ std::optional<nodetool::host::Error> acquireLocalInput(MediaInput& input, std::s
         if (protocol ? std::string_view(protocol) != "file" : schemeUrl) return {};
     }
 #ifdef _WIN32
-    auto lease = nodetool::host::MediaLease::openLocal(std::u8string(name.begin(), name.end()), stop);
+    auto lease = nodetool::MediaLease::openLocal(std::u8string(name.begin(), name.end()), stop);
 #else
-    auto lease = nodetool::host::MediaLease::openLocal(name, stop);
+    auto lease = nodetool::MediaLease::openLocal(name, stop);
 #endif
     if (!lease) return lease.error();
     const auto dot = name.rfind('.');
@@ -49,7 +49,7 @@ void LeaseIo::AvioCloser::operator()(AVIOContext* context) const {
     avio_context_free(&context);
 }
 
-LeaseIo::LeaseIo(std::unique_ptr<nodetool::host::ByteReader> reader, std::stop_token stop)
+LeaseIo::LeaseIo(std::unique_ptr<nodetool::ByteReader> reader, std::stop_token stop)
     : m_reader(std::move(reader)), m_stop(stop) {
     constexpr int size = 64 * 1024;
     if (!m_reader) return;
@@ -84,7 +84,7 @@ int LeaseIo::read(void* opaque, uint8_t* data, int size) try {
     if (io.m_interrupt && io.m_interrupt(io.m_interruptContext)) return AVERROR_EXIT;
     const auto n = io.m_reader->read(io.m_offset, std::as_writable_bytes(std::span(data, size)),
                                      io.m_stop);
-    if (!n) return n.error().code == nodetool::host::Errc::Cancelled ? AVERROR_EXIT : AVERROR(EIO);
+    if (!n) return n.error().code == nodetool::Errc::Cancelled ? AVERROR_EXIT : AVERROR(EIO);
     io.m_offset += static_cast<int64_t>(n.value());
     return n.value() ? static_cast<int>(n.value()) : AVERROR_EOF;
 } catch (const std::bad_alloc&) {

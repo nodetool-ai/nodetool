@@ -53,7 +53,7 @@
 
 #include "ui/TimelineViewState.h"
 
-#include <nodetool/host/media.h>
+#include <nodetool/media/media.h>
 #include <optional>
 #include <stop_token>
 
@@ -107,16 +107,16 @@ std::vector<Thumbnail> loadImageThumbnail(const QString& path, int width = 2 * T
 // The same decodes through a Host media lease. The lease fixes the revision, so
 // no file version is checked. `stop` wakes a read that waits for bytes.
 // native-rules #1: std::shared_ptr result with no comment on why unique ownership is impossible
-std::shared_ptr<const AudioPeaks> computeAudioPeaks(const nodetool::host::MediaLease& lease, int count,
+std::shared_ptr<const AudioPeaks> computeAudioPeaks(const nodetool::MediaLease& lease, int count,
                                                     const std::atomic<bool>* cancel, int openTimeoutMs,
                                                     std::stop_token stop = {});
-std::vector<Thumbnail> extractThumbnails(const nodetool::host::MediaLease& lease, int count, int width,
+std::vector<Thumbnail> extractThumbnails(const nodetool::MediaLease& lease, int count, int width,
                                          const std::atomic<bool>* cancel, int openTimeoutMs,
                                          std::stop_token stop = {});
-std::vector<Thumbnail> loadImageThumbnail(const nodetool::host::MediaLease& lease, int width,
+std::vector<Thumbnail> loadImageThumbnail(const nodetool::MediaLease& lease, int width,
                                           const std::atomic<bool>* cancel, std::stop_token stop = {});
 // The key that results decoded from `lease` are cached and announced under.
-QString leaseMediaKey(const nodetool::host::MediaLease& lease);
+QString leaseMediaKey(const nodetool::MediaLease& lease);
 // The thumbnails with their atlas.
 // native-rules #1: std::shared_ptr result with no comment on why unique ownership is impossible
 std::shared_ptr<const ThumbnailSet> makeThumbnailSet(std::vector<Thumbnail> thumbs);
@@ -159,8 +159,8 @@ public:
     // The same through a Host media lease. The job reads a clone of the lease,
     // and the ready signals carry leaseMediaKey(lease).
     // native-rules #1: std::shared_ptr result with no comment on why unique ownership is impossible
-    std::shared_ptr<const AudioPeaks> peaks(const nodetool::host::MediaLease& lease, const QObject* subscriber);
-    std::shared_ptr<const ThumbnailSet> thumbnails(const nodetool::host::MediaLease& lease, const QString& kind,
+    std::shared_ptr<const AudioPeaks> peaks(const nodetool::MediaLease& lease, const QObject* subscriber);
+    std::shared_ptr<const ThumbnailSet> thumbnails(const nodetool::MediaLease& lease, const QString& kind,
                                                    const QObject* subscriber);
     // `subscriber` no longer waits for anything (it also stops when destroyed).
     void unsubscribe(const QObject* subscriber);
@@ -199,7 +199,7 @@ private:
         QString diskKey;
         QString diskDirectory;
         // Set for a lease job. The job reads this clone and holds the pin while it runs.
-        std::optional<nodetool::host::MediaLease> lease;
+        std::optional<nodetool::MediaLease> lease;
         std::stop_source stop;
         bool diskHit = false;
         int openTimeoutMs = OPEN_TIMEOUT_MS;
@@ -207,7 +207,7 @@ private:
         QSet<const QObject*> subscribers;
     };
     void start(const QString& key, const QString& path, const QString& kind, const QString& version,
-               const QObject* subscriber, std::optional<nodetool::host::MediaLease> lease = std::nullopt);
+               const QObject* subscriber, std::optional<nodetool::MediaLease> lease = std::nullopt);
     void subscribe(const std::shared_ptr<Job>& job, const QObject* subscriber);
     void finish(const std::shared_ptr<Job>& job, std::shared_ptr<const AudioPeaks> peaks,
                 std::shared_ptr<const ThumbnailSet> thumbs);

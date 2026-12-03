@@ -37,7 +37,7 @@ inline void installMediaHost(QQmlEngine& engine, MediaHostSource source) {
 inline MediaHostSource mediaHost(QQmlEngine* engine) {
     auto* context = engine ? dynamic_cast<detail::MediaHostContext*>(
         engine->rootContext()->contextProperty(detail::kMediaHostProperty).value<QObject*>()) : nullptr;
-    if (!context) { return [] { return std::shared_ptr<nodetool::host::Host>{}; }; }
+    if (!context) { return [] { return std::shared_ptr<nodetool::MediaStore>{}; }; }
     return context->source();
 }
 

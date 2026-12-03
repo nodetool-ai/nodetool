@@ -64,7 +64,7 @@ class HostBackendTests : public QObject {
   std::unique_ptr<fake_vendor::Server> openai;
   // The test app's local Host, when a test opens one. Declared before the
   // backend so it outlives the backend's settings calls.
-  std::unique_ptr<nodetool::host::local::LocalHost> localHost;
+  std::unique_ptr<nodetool::documents::local::LocalDocuments> localDocuments;
   // Declared before the session so it outlives it.
   std::unique_ptr<HostProviderChatBackend> backend;
   std::unique_ptr<ChatSession> session;
@@ -80,23 +80,23 @@ class HostBackendTests : public QObject {
   }
   // The key store and the rule rows outlive a backend, as the keychain and
   // the database outlive one run of the app.
-  std::shared_ptr<nodetool::host::SecretItems> keys;
-  std::shared_ptr<nodetool::host::settings::MemoryStore> rules;
+  std::shared_ptr<nodetool::SecretItems> keys;
+  std::shared_ptr<nodetool::settings::MemoryStore> rules;
   // Opens a backend and a session on the same keys and rules: a restart.
   // With `dataDir`, the rules are in the database of the test app's local
-  // Host there, opened as the test app opens it.
+  // documents handle there, opened as the test app opens it.
   void start(const QString &dataDir = {}) {
     session.reset();
     backend.reset();
-    localHost.reset();
-    std::unique_ptr<nodetool::host::Settings> settings;
+    localDocuments.reset();
+    std::unique_ptr<nodetool::Settings> settings;
     if (dataDir.isEmpty()) {
-      settings = nodetool::host::settings::memory(rules);
+      settings = nodetool::settings::memory(rules);
     } else {
       auto opened = openTestAppHost(dataDir.toStdString(), NODETOOL_SERVICE_MODULE_DIR);
       QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
-      localHost = std::move(opened).value();
-      settings = nodetool::host::settings::module(localHost->writeCaller());
+      localDocuments = std::move(opened).value();
+      settings = nodetool::settings::module(localDocuments->writeCaller());
     }
     QSettings(QSettings::IniFormat, QSettings::UserScope, "NodeTool",
               "ModelPicker").clear();
@@ -105,7 +105,7 @@ class HostBackendTests : public QObject {
     options.baseUrls = {{"anthropic", server->origin()}, {"openai", openai->origin()}};
     options.publicPolicy = {"http,https", loopbackHttp, anyAddress};
     backend = std::make_unique<HostProviderChatBackend>(
-        std::move(options), nodetool::host::secrets::local(keys, {"OPENAI_API_KEY", "ANTHROPIC_API_KEY"}),
+        std::move(options), nodetool::secrets::local(keys, {"OPENAI_API_KEY", "ANTHROPIC_API_KEY"}),
         std::move(settings));
     QCOMPARE(backend->openError(), QString());
     session = std::make_unique<ChatSession>();
@@ -120,10 +120,10 @@ private slots:
     isolateTestAppSettings(settingsDir.path());
   }
   void init() {
-    keys = nodetool::host::secrets::memoryItems();
+    keys = nodetool::secrets::memoryItems();
     QVERIFY(keys->write("ANTHROPIC_API_KEY", "sk-test-chat"));
     QVERIFY(keys->write("OPENAI_API_KEY", "sk-test-chat"));
-    rules = nodetool::host::settings::memoryStore();
+    rules = nodetool::settings::memoryStore();
     server = std::make_unique<fake_vendor::Server>(fake_vendor::Dialect::Anthropic);
     openai = std::make_unique<fake_vendor::Server>(fake_vendor::Dialect::OpenAI);
     start();
@@ -131,7 +131,7 @@ private slots:
   void cleanup() {
     session.reset();
     backend.reset();
-    localHost.reset();
+    localDocuments.reset();
     server.reset();
     openai.reset();
   }
@@ -253,7 +253,7 @@ private slots:
     waitIdle();
     QVERIFY2(session->turnStatus() == "idle", qPrintable(session->error()));
     QVERIFY(fetchedPage());
-    auto stored = nodetool::host::settings::memory(rules)->alwaysAllowed().wait();
+    auto stored = nodetool::settings::memory(rules)->alwaysAllowed().wait();
     QVERIFY(stored && stored.value() == std::vector<std::string>{"web_fetch"});
     const auto before = openai->requests().size();
     start();
@@ -294,7 +294,7 @@ private slots:
                         [](const auto &r) { return r.path == "/page"; }));
     session.reset();
     backend.reset();
-    localHost.reset();
+    localDocuments.reset();
   }
   // A key saved in the chat's key card reaches the provider, and still does
   // after a restart. No environment variable is read.

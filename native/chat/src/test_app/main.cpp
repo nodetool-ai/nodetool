@@ -64,10 +64,10 @@ int main(int argc, char *argv[]) try {
 
   const auto backendName = parser.value(QStringLiteral("backend"));
   // Declared before the backend so it outlives the backend's settings calls.
-  std::unique_ptr<nodetool::host::local::LocalHost> localHost;
+  std::unique_ptr<nodetool::documents::local::LocalDocuments> localDocuments;
   std::unique_ptr<nt::chat::ChatBackend> backend;
   if (backendName == QStringLiteral("host")) {
-    nodetool::host::ProviderOptions options;
+    nodetool::ProviderOptions options;
     options.guestBundle = parser.value(QStringLiteral("guest-bundle")).toStdString();
     for (const auto &entry : parser.values(QStringLiteral("base-url"))) {
       const auto split = entry.indexOf('=');
@@ -79,11 +79,11 @@ int main(int argc, char *argv[]) try {
           entry.mid(split + 1).toStdString();
     }
     // Keys live in the OS keychain (H:D28). Without one they last for this run.
-    auto items = nodetool::host::secrets::keychainItems();
+    auto items = nodetool::secrets::keychainItems();
     if (!items) {
-      items = nodetool::host::secrets::memoryItems();
+      items = nodetool::secrets::memoryItems();
     }
-    auto secrets = nodetool::host::secrets::local(
+    auto secrets = nodetool::secrets::local(
         std::move(items), {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY"});
     // Tool rules and settings live in the local database of the app's data
     // folder. The first start creates and migrates it.
@@ -94,8 +94,8 @@ int main(int argc, char *argv[]) try {
       qCritical("Cannot open the local database: %s", opened.error().message.c_str());
       return 2;
     }
-    localHost = std::move(opened).value();
-    auto settings = nodetool::host::settings::module(localHost->writeCaller());
+    localDocuments = std::move(opened).value();
+    auto settings = nodetool::settings::module(localDocuments->writeCaller());
     auto host = std::make_unique<nt::chat::HostProviderChatBackend>(
         std::move(options), std::move(secrets), std::move(settings));
     if (!host->openError().isEmpty()) {

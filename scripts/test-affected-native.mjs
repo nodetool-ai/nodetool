@@ -8,14 +8,10 @@
  * `--base <ref>`, or explicit paths. Documentation selects nothing.
  *
  * Every `native/<name>/` directory whose CMake files declare ctest tests is a
- * project. So is each nested project listed in PROJECTS, such as the Host
- * parts `host/core`, `host/cache`, `host/fake`, `host/local`,
- * `host/providers`, `host/secrets`, `host/settings` and `host/server` under
- * native/host/. A nested project's
- * files belong to it, not to its parent, unless the parent builds it. Its
+ * project. Its
  * build directory is `--build <name>=<dir>`, else
  * `NODETOOL_<NAME>_BUILD_DIR` with `-` and `/` as `_`
- * (NODETOOL_GRAPH_RUNNER_BUILD_DIR, NODETOOL_HOST_CACHE_BUILD_DIR), else
+ * (NODETOOL_GRAPH_RUNNER_BUILD_DIR, NODETOOL_MEDIA_STORE_BUILD_DIR), else
  * `native/<name>/build`. A project with changed files
  * under it but no finished configure in that directory is reported with the
  * command that configures it, and fails the run. A project with no changed
@@ -24,9 +20,9 @@
  * editor builds graph-runner). Such a project is never reconfigured. A
  * project that lists another in `dependsOn` treats that project's changed
  * files as its own, since it always builds them: graph-runner and the node
- * editor build native/jobs. `dependsOn` is transitive: every Host part builds
- * host/core, host/providers builds graph-runner, and native/chat builds
- * host/providers, so a native/jobs change reaches chat. A project's
+ * editor build native/jobs. `dependsOn` is transitive: every domain library
+ * builds core, providers builds graph-runner, and native/chat builds
+ * providers, so a native/jobs change reaches chat. A project's
  * `sharedDirs` count as part of it for
  * selection too: the timeline build compiles native/audio-io, native/ui_primitives,
  * native/chat, native/model-picker, native/storyboard and native/files and
@@ -161,9 +157,9 @@ export const PROJECTS = {
   // A file under them that maps to no test input selects every timeline test,
   // as a file under native/timeline/ does.
   timeline: {
-    // timeline-player builds host/core, host/server, and legacy-server-client (media-store),
-    // the tests link host/fake, and native/chat builds host/providers, host/secrets and host/settings.
-    dependsOn: ["kernels", "media-store", "host/server", "host/fake", "host/providers", "host/secrets", "host/settings"],
+    // timeline-player builds media-store, documents and legacy-server-client,
+    // and native/chat builds providers, secrets, settings, documents and qt-bridge.
+    dependsOn: ["kernels", "media-store", "documents", "providers", "secrets", "settings", "qt-bridge"],
     sharedDirs: [
       "native/timeline-player",
       "native/legacy-server-client",
@@ -192,26 +188,26 @@ export const PROJECTS = {
   "juce-bridge": {
     partOf: "timeline"
   },
-  // The chat app's Host backend builds host/providers, host/secrets and
-  // host/settings (native/chat/CMakeLists.txt).
-  chat: {
-    dependsOn: ["host/providers", "host/secrets", "host/settings"]
+  "legacy-server-client": {
+    partOf: "timeline",
+    dependsOn: ["media-store"]
   },
-  // Core primitives (Result, Error, Op, Task, Receiver, Lane).
+  // The chat app's local backend builds providers, secrets, settings, documents
+  // and qt-bridge (native/chat/CMakeLists.txt).
+  chat: {
+    dependsOn: ["providers", "secrets", "settings", "documents", "qt-bridge"]
+  },
+  // Flat domain modules under native/: each is an independent CMake project.
   core: {},
-  // Media store, leases, cache, partial range scheduler, local/fake/remote stores.
-  "media-store": { dependsOn: ["core"] },
-  // The Host parts (D26): nested projects, each with its own build and tests.
-  // Each CMakeLists.txt adds the parts it names here through add_subdirectory.
-  "host/core": { dependsOn: ["core"] },
-  "host/cache": { dependsOn: ["host/core"] },
-  "host/fake": { dependsOn: ["host/core"] },
-  "host/local": { dependsOn: ["host/core", "graph-runner"] },
-  "host/providers": { dependsOn: ["host/core", "graph-runner"] },
-  // Keys (D28) build native/account for the OS credential store.
-  "host/secrets": { dependsOn: ["host/core", "account"] },
-  "host/settings": { dependsOn: ["host/core"] },
-  "host/server": { dependsOn: ["host/cache", "host/fake"] }
+  net: { dependsOn: ["core"] },
+  "qt-bridge": { dependsOn: ["core"] },
+  "media-store": { dependsOn: ["core", "net"] },
+  documents: { dependsOn: ["core", "net", "graph-runner"] },
+  rows: { dependsOn: ["core", "net", "graph-runner"] },
+  providers: { dependsOn: ["core", "net", "graph-runner"] },
+  // Keys build native/account for the OS credential store.
+  secrets: { dependsOn: ["core", "account"] },
+  settings: { dependsOn: ["core"] }
 };
 
 export function projectConfig(name) {
@@ -239,7 +235,7 @@ export function repoPath(absolute, root = repoRoot) {
 
 const under = (file, dir) => file === dir || file.startsWith(`${dir}/`);
 
-/** The directories of the nested projects under a project, such as native/host/core under native/host. */
+/** The directories of any nested projects under a project. */
 export function nestedDirs(name) {
   return Object.keys(PROJECTS)
     .filter((other) => other.startsWith(`${name}/`))
@@ -263,8 +259,8 @@ export function dependencyClosure(name) {
 }
 
 /**
- * native/<name>/ directories whose CMake files declare ctest tests, and the
- * nested projects of PROJECTS (native/host/<part>) that do.
+ * native/<name>/ directories whose CMake files declare ctest tests, and any
+ * nested projects of PROJECTS that do.
  */
 export function discoverProjects(root = repoRoot) {
   const nativeDir = join(root, "native");

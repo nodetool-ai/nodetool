@@ -42,7 +42,7 @@ private slots:
         QCOMPARE(nt::assets::previewDurationMs(path.toStdString(), [] { return true; }), 0.0);
         QCOMPARE(nt::assets::previewDurationMs(directory.filePath("missing").toStdString()), 0.0);
         // The same facts through a Host lease, and a stopped read gives none.
-        const FakeLeasedFile leased(path, "tone", nodetool::host::MediaUse::Audio);
+        const FakeLeasedFile leased(path, "tone", nodetool::MediaUse::Audio);
         QVERIFY(leased.lease());
         QCOMPARE(nt::assets::previewDurationMs(*leased.lease()), 1000.0);
         QVERIFY(nt::assets::probePreviewMedia(*leased.lease()).hasAudio);

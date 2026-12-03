@@ -4,6 +4,8 @@
 #include <string>
 #include <string_view>
 
+#ifndef NODETOOL_SECRET_SOURCE_DEFINED
+#define NODETOOL_SECRET_SOURCE_DEFINED
 namespace nodetool {
 
 // Holds a key by name, such as OPENAI_API_KEY. Thread-safe. A read can block
@@ -15,3 +17,4 @@ public:
 };
 
 } // namespace nodetool
+#endif

@@ -4,7 +4,7 @@
 #include "assets/AssetMedia.h"
 #include "../../tests/TestHttpServer.h"
 #include "server/ServerTimelineMedia.h"
-#include <nodetool/host/server.h>
+#include <nodetool/media/remote.h>
 #include <QScopeGuard>
 #include "model/TimelineJson.h"
 #include <QFile>
@@ -26,26 +26,27 @@
 #include <memory>
 
 namespace {
-namespace h = nodetool::host;
+namespace h = nodetool;
+namespace remote = nodetool::media::remote;
 // Thread-safe transport. Answers assets.get with an original, or with 404, and serves its bytes.
-class OriginalTransport final : public h::server::Transport {
+class OriginalTransport final : public remote::Transport {
 public:
     explicit OriginalTransport(bool available) : m_available(available) {}
-    // The test reads the count after the Host has destroyed this transport.
+    // The test reads the count after the MediaStore has destroyed this transport.
     std::shared_ptr<std::atomic<int>> bodies = std::make_shared<std::atomic<int>>(0);
-    void send(h::server::Request request, h::server::Sink sink, h::server::Reply reply, std::stop_token) override {
+    void send(remote::Request request, remote::Sink sink, remote::Reply reply, std::stop_token) override {
         if (request.url.find("assets.get") != std::string::npos) {
-            if (!m_available) { reply(h::server::Response{404, {}, {}}); return; }
+            if (!m_available) { reply(remote::Response{404, {}, {}}); return; }
             const QJsonObject asset{{"get_url", "/original.png"}, {"content_type", "image/png"}, {"size", 7},
                 {"updated_at", "v1"}, {"proxy_status", "ready"}, {"proxy_url", "/proxy.png?v=p"}};
-            reply(h::server::Response{200, {}, QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", asset}}}})
+            reply(remote::Response{200, {}, QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", asset}}}})
                 .toJson(QJsonDocument::Compact).toStdString()});
             return;
         }
         if (request.url.find("proxy") != std::string::npos) { reply(h::Error{h::Errc::NotFound, "proxy", {}}); return; }
         ++*bodies;
         sink(h::Bytes(std::vector<std::byte>(7, std::byte{'p'})), [reply](h::Result<void> written) {
-            if (written) { reply(h::server::Response{200, {{"content-length", "7"}}, {}}); }
+            if (written) { reply(remote::Response{200, {{"content-length", "7"}}, {}}); }
             else { reply(written.error()); }
         });
     }
@@ -268,17 +269,17 @@ private slots:
         QTemporaryDir cache;
         auto transport = std::make_unique<OriginalTransport>(available);
         const auto bodies = transport->bodies;
-        h::server::ServerOptions options;
+        remote::Options options;
         options.baseUrl = "http://127.0.0.1:7777";
         options.cacheRoot = cache.path().toStdString();
         options.sharedFolders = {cache.filePath("no-shared-folder").toStdString()};
         options.accountKey = "account";
         options.transport = std::move(transport);
-        auto opened = h::server::open(std::move(options), {.readAssetMedia = true});
+        auto opened = remote::open(std::move(options), {.readAssetMedia = true});
         QVERIFY(opened);
-        const auto host = nt::server::shareHost(std::move(opened).value());
+        const auto media = nt::server::shareMediaStore(std::move(opened).value());
         FrameExporter exporter(m_testCache.root());
-        exporter.setMediaHostForTest([host] { return host; });
+        exporter.setMediaHostForTest([media] { return media; });
         // No capture helper runs here: a found original ends at the helper's start, a missing one before it.
         exporter.captureForTest()->setExecutable(QDir(dirPath()).filePath("no-capture-helper"));
         exporter.captureSource({{"id", "asset"}, {"mediaType", "image"}}, {}, 0);

@@ -107,7 +107,7 @@ private:
     void release();
     void acquire();
     void startFetch();
-    void received(const QString& id, std::optional<nodetool::host::MediaLease> lease);
+    void received(const QString& id, std::optional<nodetool::MediaLease> lease);
     bool pointerKey(QKeyEvent* event);
     static bool scrubbable(const QVariantMap& asset);
 
@@ -125,7 +125,7 @@ private:
     QPointer<QThread> m_worker;
     QVariantMap m_wanted;
     // Pinned pictures by asset id, the most recent last in m_leaseOrder.
-    std::map<QString, nodetool::host::MediaLease> m_leases;
+    std::map<QString, nodetool::MediaLease> m_leases;
     QList<QString> m_leaseOrder;
     QHash<QString, qint64> m_failedAtMs;
     int m_fetches = 0;

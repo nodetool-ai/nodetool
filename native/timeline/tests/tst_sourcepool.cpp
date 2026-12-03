@@ -179,7 +179,7 @@ private slots:
         QVERIFY2(sound, error.c_str());
         std::array<float, 256> samples{};
         QCOMPARE(sound->read(samples.data(), samples.size() / 2), 128);
-        const auto original = nodetool::host::MediaLease::openLocal(
+        const auto original = nodetool::MediaLease::openLocal(
             std::filesystem::path(QStringLiteral(NT_FIXTURES_DIR "/media/flash-beep-720p30.mov").toStdU16String()));
         QVERIFY(original);
         QCOMPARE(source->decoder().cacheKey(), std::string(original.value().cacheKey()));
@@ -198,7 +198,7 @@ private slots:
         url.setHost(QStringLiteral("localhost"));
         MediaInput local(url.toEncoded().toStdString());
         QVERIFY(!acquireLocalInput(local));
-        const auto original = nodetool::host::MediaLease::openLocal(path.toStdU16String());
+        const auto original = nodetool::MediaLease::openLocal(path.toStdU16String());
         QVERIFY(original);
         QCOMPARE(std::get<LeasedInput>(local).lease.cacheKey(), original.value().cacheKey());
 #ifndef _WIN32
@@ -214,7 +214,7 @@ private slots:
     }
 
     void leaseIoStopsAnActiveRead() {
-        using namespace nodetool::host;
+        using namespace nodetool;
         using namespace std::chrono_literals;
         struct WaitingReader final : ByteReader {
             std::promise<void> entered;
@@ -265,7 +265,7 @@ private slots:
         if (!name.startsWith(u"alpha")) source = source.convertToFormat(QImage::Format_RGB32);
         QVERIFY(source.save(path));
         QVERIFY(QFileInfo(path).size() > 32768);
-        auto lease = nodetool::host::MediaLease::openLocal(path.toStdU16String());
+        auto lease = nodetool::MediaLease::openLocal(path.toStdU16String());
         QVERIFY(lease);
         const auto expected = QImage(path).convertToFormat(QImage::Format_RGBA8888_Premultiplied);
         QVERIFY(!expected.isNull());
@@ -444,7 +444,7 @@ private slots:
         // after the seek to 3 s would land on the keyframe before it and,
         // followed by the end of the stream, count as the exact pick there.
         // The cache proves frame 1 only once frame 2, the third, is published.
-        auto lease = nodetool::host::MediaLease::openLocal(media("numbered-a-1080p30.mp4"));
+        auto lease = nodetool::MediaLease::openLocal(media("numbered-a-1080p30.mp4"));
         QVERIFY(lease);
         bool thirdPublished = false;
         while (!thirdPublished && t.elapsed() < 4000) {

@@ -4,7 +4,7 @@
 #include "assets/AssetImport.h"
 #include "edit/ClipOps.h"
 #include "server/ServerSource.h"
-#include <nodetool/host/server.h>
+#include <nodetool/media/media.h>
 #include <QDir>
 #include <QFileInfo>
 #include <QImageWriter>
@@ -23,7 +23,7 @@ QString cleanName(QString name) {
 // The picture a source capture reads. The fetch worker fills it, and the capture completion
 // holds it, so the pin lasts until the frame is captured.
 struct LeasedPicture {
-    std::optional<nodetool::host::MediaLease> lease;
+    std::optional<nodetool::MediaLease> lease;
     QString path;
 };
 QString writeImage(const QImage& image, const QString& path, const QString& format) {
@@ -126,15 +126,15 @@ void FrameExporter::captureSource(const QVariantMap& asset, const QString& previ
         const auto serial = m_serial;
         // The worker fills it on its thread, then the capture completion holds it on this one.
         auto picture = std::make_shared<LeasedPicture>();
-        worker([host = std::move(host), id = raw.value("id").toString().toStdString(), picture, stop = m_stop.get_token()] {
-            namespace h = nodetool::host;
-            auto acquired = host->media().acquire({h::MediaRef::Kind::Asset, id},
-                                                  {h::MediaUse::Export, h::Priority::Interactive}).wait(stop);
+        worker([media = std::move(host), id = raw.value("id").toString().toStdString(), picture, stop = m_stop.get_token()] {
+            namespace h = nodetool;
+            auto acquired = media->acquire({h::MediaRef::Kind::Asset, id},
+                                           {h::MediaUse::Export, h::Priority::Interactive}).wait(stop);
             if (!acquired) { return; }
             auto lease = std::move(acquired).value();
             if (!lease.complete() && !lease.whenComplete().wait(stop)) { return; }
             // The capture helper is another process and opens a file, so it reads the cache file the lease pins.
-            const auto path = h::server::compatibilityPath(*host, lease);
+            const auto path = media->compatibilityPath(lease);
             if (path.empty()) { return; }
             picture->path = QString::fromStdString(path.string());
             picture->lease.emplace(std::move(lease));

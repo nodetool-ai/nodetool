@@ -100,7 +100,7 @@ std::unique_ptr<AudioSource> AudioSource::open(MediaInput input, int sampleRate,
     d.cancelled = std::move(cancelled);
     if (d.interrupted()) return fail("cancelled");
     if (auto issue = acquireLocalInput(input, stop)) {
-        return fail(issue->code == nodetool::host::Errc::Invalid ? "audio source must be a regular file" : "cannot open the file");
+        return fail(issue->code == nodetool::Errc::Invalid ? "audio source must be a regular file" : "cannot open the file");
     }
     d.fmt = avformat_alloc_context();
     if (!d.fmt) return fail("cannot allocate the audio demuxer");
