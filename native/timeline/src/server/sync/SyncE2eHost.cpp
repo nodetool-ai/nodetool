@@ -42,7 +42,7 @@ QQuickItem* findItem(QQuickItem* root, const QString& name) {
 
 QJsonObject resultJson(const nt::server::SaveResult& result) {
     return {{"ok", result.ok}, {"conflict", result.conflict}, {"updatedAt", result.updatedAt},
-        {"stripped", QJsonArray::fromStringList(result.stripped)}, {"error", result.error},
+        {"unknownFields", QJsonArray::fromStringList(result.unknownFields)}, {"error", result.error},
         {"keptCopy", result.keptCopy}, {"recoveryError", result.recoveryError}};
 }
 

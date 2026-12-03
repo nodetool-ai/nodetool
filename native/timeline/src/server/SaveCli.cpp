@@ -163,7 +163,6 @@ int saveCli(int argc, char** argv) {
         QObject::connect(&save, &AutosaveController::saved, &loop, [&](const QString& updatedAt) {
             r.ok = true;
             r.updatedAt = updatedAt;
-            r.stripped = save.stripped();
             loop.quit();
         });
         QObject::connect(&save, &AutosaveController::conflictDetected, &loop, [&]() {
@@ -175,6 +174,7 @@ int saveCli(int argc, char** argv) {
         QTimer::singleShot(10000, &loop, &QEventLoop::quit);
         loop.exec();
         out.insert(QStringLiteral("autosaveAfterMs"), static_cast<double>(t.elapsed()));
+        r.unknownFields = save.unknownFields();
         if (!r.ok && !r.conflict) r.error = save.lastError().isEmpty() ? QStringLiteral("no autosave") : save.lastError();
     } else {
         r = save.saveNow();
@@ -183,7 +183,7 @@ int saveCli(int argc, char** argv) {
     out.insert(QStringLiteral("ok"), r.ok);
     out.insert(QStringLiteral("conflict"), r.conflict);
     out.insert(QStringLiteral("updatedAt"), r.updatedAt);
-    out.insert(QStringLiteral("stripped"), QJsonArray::fromStringList(r.stripped));
+    out.insert(QStringLiteral("unknownFields"), QJsonArray::fromStringList(r.unknownFields));
     out.insert(QStringLiteral("dirtyAfter"), save.dirty());
     if (!r.error.isEmpty()) out.insert(QStringLiteral("error"), r.error);
     if (!r.keptCopy.isEmpty()) out.insert(QStringLiteral("keptCopy"), r.keptCopy);

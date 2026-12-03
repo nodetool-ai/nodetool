@@ -30,6 +30,8 @@ struct Error {
     std::string message;
     std::string subject;
     bool retryable = false;
+    // Invalid from a save the server refused for undeclared keys: those document paths.
+    std::vector<std::string> unknownFields = {};
 };
 
 // One owning thread until moved to another thread.

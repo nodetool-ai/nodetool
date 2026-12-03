@@ -621,7 +621,7 @@ private slots:
         http.setPost([&](const QByteArray&, const QByteArray&) {
             // The server filed the timeline under another project while it was open.
             return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", QJsonObject{
-                {"updatedAt", "u1"}, {"projectId", "project-c"}, {"stripped", QJsonArray{}}}}}}}).toJson();
+                {"updatedAt", "u1"}, {"projectId", "project-c"}}}}}}).toJson();
         });
         QUndoStack undo;
         setDocumentApplier([&](QUndoStack*, const QJsonObject& next, const nt::Timeline&) { raw = next; return true; });

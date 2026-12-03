@@ -72,10 +72,19 @@ QByteArray failure(int status, const QString& code) {
         .toJson(QJsonDocument::Compact);
 }
 
-QByteArray ok(const QString& updatedAt, const QJsonArray& stripped = {}) {
-    QJsonObject data{{QStringLiteral("id"), QStringLiteral("seq")}, {QStringLiteral("updatedAt"), updatedAt}};
-    if (!stripped.isEmpty()) data.insert(QStringLiteral("stripped"), stripped);
+QByteArray ok(const QString& updatedAt) {
+    const QJsonObject data{{QStringLiteral("id"), QStringLiteral("seq")}, {QStringLiteral("updatedAt"), updatedAt}};
     return QJsonDocument(QJsonObject{{QStringLiteral("result"), QJsonObject{{QStringLiteral("data"), data}}}})
+        .toJson(QJsonDocument::Compact);
+}
+
+QByteArray unknownFieldsRefusal() {
+    return QJsonDocument(QJsonObject{{QStringLiteral("error"),
+                                      QJsonObject{{QStringLiteral("message"), QStringLiteral("The document has fields the schema does not declare. Nothing was saved.")},
+                                                  {QStringLiteral("data"), QJsonObject{{QStringLiteral("code"), QStringLiteral("BAD_REQUEST")},
+                                                                                       {QStringLiteral("httpStatus"), 400},
+                                                                                       {QStringLiteral("apiCode"), QStringLiteral("UNKNOWN_FIELDS")},
+                                                                                       {QStringLiteral("unknownFields"), QJsonArray{QStringLiteral("document.clips[0].invented"), QStringLiteral("document.tempo.swing")}}}}}}})
         .toJson(QJsonDocument::Compact);
 }
 
@@ -756,7 +765,7 @@ private slots:
 
     void casRecovery_data() {
         QTest::addColumn<QString>("mode");
-        for (const auto* mode : {"success", "stripped", "get-fails", "no-advance", "limit", "quit", "quit-clean", "quit-limited"}) {
+        for (const auto* mode : {"success", "get-fails", "no-advance", "limit", "quit", "quit-clean", "quit-limited"}) {
             QTest::newRow(mode) << QString(mode);
         }
     }
@@ -786,7 +795,7 @@ private slots:
         });
         int writes = 0;
         m_http->setPost([&](const QByteArray&, const QByteArray&) {
-            return ++writes == 1 || mode == "limit" || mode == "quit-limited" ? conflict() : ok("saved", mode == "stripped" ? QJsonArray{"unsupported"} : QJsonArray{});
+            return ++writes == 1 || mode == "limit" || mode == "quit-limited" ? conflict() : ok("saved");
         });
         m_save = std::make_unique<AutosaveController>(m_cacheRoot, SaveTarget{m_http->base(), {}, "seq", folder, {}}, m_undo.get(), [&] { return nt::server::rootFromJson(raw); }, "u0");
         m_save->setExternalSync(false);
@@ -800,12 +809,12 @@ private slots:
             QCOMPARE(m_save->flushBeforeQuit(2000), mode != "quit-limited");
         } else {
             m_save->saveNow();
-            if (mode == "success" || mode == "stripped" || mode == "limit") {
+            if (mode == "success" || mode == "limit") {
                 QTRY_VERIFY(m_save->baseUpdatedAt() != "u0");
                 m_save->setAutosave(true);
             }
         }
-        if (mode == "success" || mode == "stripped" || mode == "quit" || mode == "quit-clean") {
+        if (mode == "success" || mode == "quit" || mode == "quit-clean") {
             QTRY_VERIFY(!m_save->dirty());
             QCOMPARE(writes, mode == "quit-clean" ? 1 : 2);
             QVERIFY(!m_save->conflict());
@@ -1495,20 +1504,34 @@ private slots:
         QCOMPARE(posts(), before);
     }
 
-    void strippedFieldsAreAWarning() {
-        m_http->setPost([](const QByteArray&, const QByteArray&) {
-            return ok(QStringLiteral("u1"), QJsonArray{QStringLiteral("clips.0.invented")});
-        });
+    // The server refuses a document with keys its schema does not declare.
+    // Nothing was saved: the save is over, the edits and the recovery file stay.
+    void unknownFieldsAreADefiniteRejection() {
+        m_http->setPost([](const QByteArray&, const QByteArray&) { return unknownFieldsRefusal(); });
         make();
-        QSignalSpy spy(m_save.get(), &AutosaveController::strippedWarning);
+        m_save->setRetryBaseMs(50);
         // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
         m_undo->push(new Bump(&m_value));
         const SaveResult r = m_save->saveNow();
-        QVERIFY(r.ok);
-        QCOMPARE(r.stripped, QStringList{QStringLiteral("clips.0.invented")});
-        QCOMPARE(spy.count(), 1);
-        QCOMPARE(m_save->stripped(), r.stripped);
-        QVERIFY(QFileInfo::exists(r.keptCopy));
+        QVERIFY(!r.ok);
+        const QStringList paths{QStringLiteral("document.clips[0].invented"), QStringLiteral("document.tempo.swing")};
+        QCOMPARE(r.unknownFields, paths);
+        QCOMPARE(m_save->unknownFields(), paths);
+        QCOMPARE(m_save->property("unknownFields").toStringList(), paths);
+        QCOMPARE(m_save->pendingMutationId(), QString());
+        QVERIFY(m_save->dirty());
+        QCOMPARE(m_value, 1);
+        const QString recovery = m_dir.filePath(QStringLiteral("seq.recovery.json"));
+        QCOMPARE(r.keptCopy, recovery);
+        QFile f(recovery);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(f.readAll()).object(), rawDoc(1));
+        QTest::qWait(300);
+        QCOMPARE(posts(), 1);
+        // A later successful save clears the refusal.
+        m_http->setPost([](const QByteArray&, const QByteArray&) { return ok(QStringLiteral("u1")); });
+        QVERIFY(m_save->saveNow().ok);
+        QCOMPARE(m_save->unknownFields(), QStringList());
     }
 
     void noBaseNoSave() {
@@ -1695,20 +1718,6 @@ private slots:
         QVERIFY(last.lastError.startsWith(QStringLiteral("conflict")));
     }
 
-    void theStripCopyIsAProperty() {
-        m_http->setPost([](const QByteArray&, const QByteArray&) {
-            return ok(QStringLiteral("u1"), QJsonArray{QStringLiteral("clips.0.invented")});
-        });
-        make();
-        // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
-        m_undo->push(new Bump(&m_value));
-        const SaveResult r = m_save->saveNow();
-        QVERIFY(r.ok);
-        QVERIFY(m_save->keptCopy().endsWith(QStringLiteral("seq.stripped.json")));
-        QCOMPARE(m_save->keptCopy(), r.keptCopy);
-        QCOMPARE(m_save->recoveryError(), QString());
-    }
-
     void aFailedCopyWriteIsAProperty() {
         m_http->setPost([](const QByteArray&, const QByteArray&) { return failure(400, QStringLiteral("BAD_REQUEST")); });
         SaveTarget t{m_http->base(), QString(), QStringLiteral("seq"), m_dir.filePath("blocked/no-such-folder"), QString()};
@@ -1782,119 +1791,6 @@ private slots:
         QFile f(QDir(m_dir.path()).filePath(QStringLiteral("seq.recovery.json")));
         QVERIFY(f.open(QIODevice::ReadOnly));
         QCOMPARE(QJsonDocument::fromJson(f.readAll()).object(), rawDoc(1));
-    }
-
-    // ── Review F1 (save): a retry that strips must not delete the only copy ──
-
-    void aRetryWithAFailedStripCopyKeepsTheRecoveryFile() {
-        int calls = 0;
-        m_http->setPost([&calls](const QByteArray&, const QByteArray&) {
-            return ++calls == 1 ? failure(503, QStringLiteral("INTERNAL_SERVER_ERROR"))
-                                : ok(QStringLiteral("u1"), QJsonArray{QStringLiteral("clips.0.startMs")});
-        });
-        make();
-        const QString fallback = m_dir.filePath(QStringLiteral("strip-fallback"));
-        m_save->setQuitFallbackDirs({fallback});
-        // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
-        m_undo->push(new Bump(&m_value));
-        QVERIFY(!m_save->saveNow().ok);
-        const QString recovery = m_dir.filePath(QStringLiteral("seq.recovery.json"));
-        QVERIFY(QFileInfo::exists(recovery));
-        // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
-        m_undo->push(new Bump(&m_value));  // v2 differs from the recovery v1
-        QFile::remove(m_dir.filePath(QStringLiteral("seq.stripped.json")));
-        QVERIFY(QDir(m_dir.path()).mkpath(QStringLiteral("seq.stripped.json")));
-        const SaveResult r = m_save->saveNow();
-        QVERIFY(r.ok);
-        QFile f(m_save->keptCopy());
-        QVERIFY(f.open(QIODevice::ReadOnly));
-        QCOMPARE(QJsonDocument::fromJson(f.readAll()).object(), rawDoc(2));
-        QCOMPARE(m_save->keptCopy(), r.keptCopy);
-        ServerClient client(m_http->base(), QString());
-        QCOMPARE(m_save->keptCopy(), QDir(fallback).filePath(safePathPart(client.serverKey()) + u'/' +
-            safePathPart(client.userKey()) + QStringLiteral("/seq.stripped.json")));
-        QCOMPARE(m_save->recoveryError(), QString());
-        QVERIFY(!QFileInfo::exists(recovery));  // the replacement was written
-        const int beforeQuit = posts();
-        QCOMPARE(exitCodeAfterQuit(m_save.get(), 7, 2000), 7);
-        QCOMPARE(posts(), beforeQuit);
-        // A later strip written in the backup folder also replaces recovery.
-        QVERIFY(QDir(m_dir.path()).rmdir(QStringLiteral("seq.stripped.json")));
-        // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
-        m_undo->push(new Bump(&m_value));
-        QVERIFY(m_save->saveNow().ok);
-        QCOMPARE(m_save->keptCopy(), m_dir.filePath(QStringLiteral("seq.stripped.json")));
-    }
-
-    void aFailedStripCopyRetainsACurrentRecovery() {
-        int calls = 0;
-        m_http->setPost([&calls](const QByteArray&, const QByteArray&) {
-            return ++calls == 1 ? failure(503, QStringLiteral("INTERNAL_SERVER_ERROR"))
-                                : ok(QStringLiteral("u1"), QJsonArray{QStringLiteral("clips.0.startMs")});
-        });
-        make();
-        const QString blocked = m_dir.filePath(QStringLiteral("no-strip-fallback"));
-        QFile blocker(blocked);
-        QVERIFY(blocker.open(QIODevice::WriteOnly));
-        blocker.close();
-        m_save->setQuitFallbackDirs({blocked});
-        // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
-        m_undo->push(new Bump(&m_value));
-        QVERIFY(!m_save->saveNow().ok);
-        const QString recovery = m_save->keptCopy();
-        QFile::remove(m_dir.filePath(QStringLiteral("seq.stripped.json")));
-        QVERIFY(QDir(m_dir.path()).mkpath(QStringLiteral("seq.stripped.json")));
-        QVERIFY(m_save->saveNow().ok);  // no edit: recovery already holds this document
-        QCOMPARE(m_save->keptCopy(), recovery);
-        QFile file(recovery);
-        QVERIFY(file.open(QIODevice::ReadOnly));
-        QCOMPARE(QJsonDocument::fromJson(file.readAll()).object(), rawDoc(1));
-        const int beforeQuit = posts();
-        QCOMPARE(exitCodeAfterQuit(m_save.get(), 7, 2000), 7);
-        QCOMPARE(posts(), beforeQuit);
-        QVERIFY(QDir(m_dir.path()).rmdir(QStringLiteral("seq.stripped.json")));
-    }
-
-    void aCleanButUnpreservedStripFailsQuitWithoutResaving() {
-        int calls = 0;
-        m_http->setPost([&calls](const QByteArray&, const QByteArray&) {
-            return ++calls == 1 ? failure(503, QStringLiteral("INTERNAL_SERVER_ERROR"))
-                                : ok(QStringLiteral("u1"), QJsonArray{QStringLiteral("clips.0.startMs")});
-        });
-        const QString backup = m_dir.filePath(QStringLiteral("blocked-backup"));
-        const QString oldBackup = backup + QStringLiteral("-old");
-        SaveTarget t{m_http->base(), QString(), QStringLiteral("seq"), backup, QString()};
-        m_save = std::make_unique<AutosaveController>(m_cacheRoot, t, m_undo.get(), [this]() { return nt::server::rootFromJson(rawDoc(m_value)); }, QStringLiteral("u0"));
-        m_save->setExternalSync(false);
-        m_save->setAutosave(false);
-        m_save->setQuitFallbackDirs({m_dir.filePath(QStringLiteral("blocked-fallback"))});
-        QFile blockedFallback(m_dir.filePath(QStringLiteral("blocked-fallback")));
-        QVERIFY(blockedFallback.open(QIODevice::WriteOnly));
-        blockedFallback.close();
-        // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
-        m_undo->push(new Bump(&m_value));
-        QVERIFY(!m_save->saveNow().ok);
-        // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
-        m_undo->push(new Bump(&m_value));
-        // Keep v1 on disk while making every primary copy path unwritable.
-        QVERIFY(QDir().rename(backup, oldBackup));
-        QFile blockedBackup(backup);
-        QVERIFY(blockedBackup.open(QIODevice::WriteOnly));
-        blockedBackup.close();
-        const auto manual = m_save->saveDocument();
-        QVERIFY(!manual.ok);
-        QVERIFY(!manual.error.isEmpty());
-        QVERIFY(manual.error.contains(backup));
-        QVERIFY(!m_save->dirty());
-        const int beforeQuit = posts();
-        QVERIFY(!m_save->flushBeforeQuit(2000));
-        QCOMPARE(exitCodeAfterQuit(m_save.get(), 7, 2000), kExitUnsavedEditsLost);
-        QCOMPARE(posts(), beforeQuit);
-        QCOMPARE(m_save->keptCopy(), QString());
-        QVERIFY(!m_save->recoveryError().isEmpty());
-        QFile oldRecovery(QDir(oldBackup).filePath(QStringLiteral("seq.recovery.json")));
-        QVERIFY(oldRecovery.open(QIODevice::ReadOnly));
-        QCOMPARE(QJsonDocument::fromJson(oldRecovery.readAll()).object(), rawDoc(1));
     }
 
     // ── Review F2 (save): the quit timeout is a deadline, not inactivity ──

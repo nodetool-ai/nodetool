@@ -14,9 +14,10 @@
 // fps, size, duration, timestamps). The server compares `baseUpdatedAt` and
 // swaps atomically:
 //   - success: the response's `updatedAt` becomes the next base, and the sent
-//     content becomes the acknowledged content. A non-empty `stripped` list is
-//     a warning: the server dropped those fields. The sent document is kept
-//     as `<id>.stripped.json` in the backup folder or a fallback folder.
+//     content becomes the acknowledged content.
+//   - refusal for undeclared keys (Invalid with unknown fields): nothing was
+//     saved. The save is over and is not retried. The edits stay, the current
+//     document goes to `<id>.recovery.json`, and `unknownFields` names the paths.
 //   - conflict (`error.data.apiCode` ALREADY_EXISTS, or `code` CONFLICT):
 //     write the current local document to `<id>.local.json`, fetch and merge
 //     the newer server copy without ops, then retry on the
@@ -43,8 +44,7 @@
 // Explicit saves also refuse previews. `flushBeforeQuit` saves what is pending
 // within a bounded elapsed time, or leaves a recovery file (in a fallback
 // folder when the backup folder takes none). Fallbacks are namespaced by
-// serverKey/userKey. Acknowledged content is preserved only if the server
-// kept every field or a written copy holds it. `keptCopy` names only the
+// serverKey/userKey. `keptCopy` names only the
 // current raw document. Recovery stays until a replacement is written.
 // If every folder rejects quit recovery, compact JSON goes to stderr between
 // explicit markers. No file was kept, so the exit code still reports loss.
@@ -118,9 +118,9 @@ struct SaveResult {
     bool ok = false;
     bool conflict = false;
     QString updatedAt;
-    QStringList stripped;
+    QStringList unknownFields;  // the document paths the server's schema does not declare
     QString error;
-    QString keptCopy;  // the local document written on a conflict or a strip
+    QString keptCopy;  // the local document written on a conflict or a failure
     QString recoveryError;  // a recovery or conflict file that could not be written
 };
 
@@ -155,7 +155,8 @@ class AutosaveController : public QObject {
     Q_PROPERTY(bool dirty READ dirty NOTIFY stateChanged)
     Q_PROPERTY(bool saving READ saving NOTIFY stateChanged)
     Q_PROPERTY(bool conflict READ conflict NOTIFY stateChanged)
-    Q_PROPERTY(QStringList stripped READ stripped NOTIFY stateChanged)
+    // The paths of the last refused save that the server's schema does not declare.
+    Q_PROPERTY(QStringList unknownFields READ unknownFields NOTIFY stateChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY stateChanged)
     // A written copy of the current raw document, or empty.
     Q_PROPERTY(QString keptCopy READ keptCopy NOTIFY stateChanged)
@@ -193,7 +194,7 @@ public:
     bool dirty() const;
     bool saving() const { return m_saving; }
     bool conflict() const { return m_conflict; }
-    QStringList stripped() const { return m_stripped; }
+    QStringList unknownFields() const { return m_unknownFields; }
     QString lastError() const { return m_lastError; }
     QString keptCopy() const;
     QString recoveryError() const;
@@ -210,7 +211,7 @@ public:
     void setMaxDeferMs(int ms) { m_deadline.setInterval(ms); }
     void setAutosave(bool on);
     void setRetryBaseMs(int ms) { m_retryBaseMs = ms; }
-    // Fallback roots for quit recovery and strip copies, each with server/user
+    // Fallback roots for quit recovery, each with server/user
     // subfolders. Default: the app's local data folder, then the temp folder.
     void setQuitFallbackDirs(const QStringList& dirs);
     // Borrowed stream for the final quit recovery log.
@@ -225,8 +226,7 @@ public:
     // time. Returns true when the server holds the current document; otherwise
     // the current document is in `<id>.recovery.json` (or `<id>.local.json` on
     // a conflict), in the backup folder or else a fallback folder; `keptCopy`
-    // names it, and is empty when no folder took it. A clean but unpreserved
-    // strip writes a copy without another server save. Total write failure
+    // names it, and is empty when no folder took it. Total write failure
     // also logs the full document to the last-resort stream.
     bool flushBeforeQuit(int timeoutMs);
     // The document changed outside the undo stack's index (a merge).
@@ -238,7 +238,6 @@ signals:
     void contentHashed() const;
     void saved(const QString& updatedAt);
     void conflictDetected();
-    void strippedWarning(const QStringList& paths);
     // A save response filed the timeline under another project.
     void projectChanged(const QString& projectId);
     // Pushed by the server for the open project's folder (sync::ResourceChangeClient).
@@ -339,7 +338,6 @@ private:
     // immutable snapshot that several owners keep (typed-document.md D3).
     nt::schema::Root m_ackRoot;  // the root whose save the server acknowledged (or the load)
     nt::schema::Root m_committedRoot;  // updated only by committed-change notifications
-    bool m_ackComplete = true;  // false when the server stripped fields
     nt::schema::Root m_copyRoot;  // the document in m_keptCopy
     std::function<void()> m_beforeEncode;
     bool m_syncing = false;
@@ -347,7 +345,7 @@ private:
     bool m_saving = false;
     bool m_conflict = false;
     bool m_recoveryStopped = false;
-    QStringList m_stripped;
+    QStringList m_unknownFields;
     QString m_lastError;
     QString m_keptCopy;
     QString m_recoveryError;

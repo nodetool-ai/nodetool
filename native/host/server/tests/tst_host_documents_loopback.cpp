@@ -134,6 +134,7 @@ void run(const std::string& name) {
         auto result = save("extra", kMutation, "r0");
         CHECK(!result && result.error().code == Errc::Invalid);
         CHECK(result.error().subject == "document.clips[0].extra,document.tempo.swing");
+        CHECK((result.error().unknownFields == std::vector<std::string>{"document.clips[0].extra", "document.tempo.swing"}));
     } else if (name == "replayed") {
         auto result = save("t", kReplayed, "r0");
         CHECK(result);
@@ -142,7 +143,7 @@ void run(const std::string& name) {
         CHECK(result.value().projectId == "p2");
     } else if (name == "wire") {
         auto result = save("t", kMutation, "r0");
-        CHECK(result && !result.value().replayed && result.value().stripped.empty());
+        CHECK(result && !result.value().replayed);
         const auto sent = router.last();
         CHECK(sent.value("id").toString() == "t");
         CHECK(sent.value("mutationId").toString().toStdString() == kMutation);

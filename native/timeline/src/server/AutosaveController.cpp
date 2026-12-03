@@ -515,7 +515,6 @@ bool AutosaveController::applyFetched() {
     }
     m_base = revision;
     m_ackRoot = rootFromJson(serverRaw);
-    m_ackComplete = true;
     m_mergeBase = nextBase;
     m_committedRoot = m_document();
     QHash<QString, const nt::Clip*> resolvedClips;
@@ -626,11 +625,6 @@ void AutosaveController::clearLocalCopyIfClean() {
         return;
     }
     m_conflict = false;
-    // A successful stripped save resolves CAS too, provided its complete
-    // document has reached the strip copy. Keep the local file if that failed.
-    if (!m_ackComplete && (keptCopy().isEmpty() || !m_keptCopy.endsWith(QStringLiteral(".stripped.json")))) {
-        return;
-    }
     m_casRecoveries = 0;
     // Only this session's files. Never touch earlierCopy archives.
     for (const auto& path : m_sessionCopies) {
@@ -1094,47 +1088,25 @@ SaveResult AutosaveController::save(int deadlineMs) {
             emit projectChanged(project);
             if (m_changes) { m_changes->setOpenProject(project); }
         }
-        for (const auto& p : reply.stripped) result.stripped << QString::fromStdString(p);
         m_base = result.updatedAt;
         m_mergeBase = sync::mergeDocumentOf(raw);
         m_casRecoveries = 0;
         // The captured root, never the current one: an edit made while the
         // worker encoded or the request was out stays dirty (D22).
-        m_ackRoot = captured;  // acknowledged even when fields were dropped
-        m_ackComplete = result.stripped.isEmpty();
+        m_ackRoot = captured;
         m_retryAttempt = 0;
         m_retry.stop();
         m_lastError.clear();
-        m_stripped = result.stripped;
-        bool stripCopyWritten = false;
-        if (!result.stripped.isEmpty()) {
-            // D4: the server dropped these; the sent document keeps them.
-            QString why;
-            const auto current = m_document();
-            const QString previousCopy = keptCopy();
-            result.keptCopy = writeCopyWithFallbacks(QStringLiteral("stripped"), rawOf(current), &why);
-            stripCopyWritten = !result.keptCopy.isEmpty();
-            if (!stripCopyWritten) result.keptCopy = previousCopy;
-            result.recoveryError = why;
-            result.ok = !result.keptCopy.isEmpty();
-            m_keptCopy = result.keptCopy;
-            m_copyRoot = current;
-            m_recoveryError = why;
-            std::fprintf(stderr, "save: warning: the server dropped %d field(s): %s; sent document kept in %s\n",
-                         static_cast<int>(result.stripped.size()), qPrintable(result.stripped.join(u", ")),
-                         qPrintable(result.keptCopy.isEmpty() ? why : result.keptCopy));
-            emit strippedWarning(result.stripped);
-        }
+        m_unknownFields.clear();
         syncClean();
-        // A recovery copy stays until a copy that replaces it is written: the
-        // server copy, or the strip copy of what the server dropped.
+        // A recovery copy stays until the server holds the current document.
         // An edit made while the save was in flight is not in the server copy.
         if (dirty()) {
             scheduleSave();
-        } else if (result.stripped.isEmpty() || stripCopyWritten) {
+        } else {
             removeCopy(QStringLiteral("recovery"));
         }
-        if (result.stripped.isEmpty() && !dirty()) {
+        if (!dirty()) {
             m_keptCopy.clear();
             m_copyRoot = {};
             m_recoveryError.clear();
@@ -1174,6 +1146,10 @@ SaveResult AutosaveController::save(int deadlineMs) {
         return result;
     }
     result.error = describe(failure);
+    // Undeclared keys: the server kept nothing, and the same body would be refused again.
+    m_unknownFields.clear();
+    for (const auto& path : failure.unknownFields) m_unknownFields << QString::fromStdString(path);
+    result.unknownFields = m_unknownFields;
     result.keptCopy = writeCopy(QStringLiteral("recovery"), rawOf(current), &why);
     result.recoveryError = why;
     m_keptCopy = result.keptCopy;
@@ -1202,7 +1178,7 @@ bool AutosaveController::flushBeforeQuit(int timeoutMs) {
     m_timer.stop();
     m_deadline.stop();
     m_retry.stop();
-    if (!dirty() && m_ackComplete && !m_deleted) {
+    if (!dirty() && !m_deleted) {
         return true;
     }
     if (dirty() && !m_recoveryStopped && !m_deleted) {
@@ -1229,14 +1205,13 @@ bool AutosaveController::flushBeforeQuit(int timeoutMs) {
             }
         }
         m_retry.stop();
-        if (!dirty() && m_ackComplete && !m_deleted) {
+        if (!dirty() && !m_deleted) {
             return true;
         }
     }
     if (!dirty() && !keptCopy().isEmpty()) return false;
     const QString suffix = m_recoveryStopped || m_deleted || m_casRecoveries > 0 ? QStringLiteral("local")
-                                     : !dirty() && !m_ackComplete ? QStringLiteral("stripped")
-                                                                  : QStringLiteral("recovery");
+                                                                              : QStringLiteral("recovery");
     const auto root = m_document();
     const QJsonObject doc = rawOf(root);
     const QString path = writeCopyWithFallbacks(suffix, doc, &m_recoveryError);

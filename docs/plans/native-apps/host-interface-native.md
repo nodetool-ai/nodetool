@@ -1395,7 +1395,6 @@ struct SaveRequest {
 
 struct SaveResult {
   Revision revision;
-  std::vector<std::string> stripped;
   std::string projectId;       // the row's project now, for a re-filed document
   bool replayed = false;       // true when returned from document_mutations
 };

@@ -78,8 +78,12 @@ Error documentError(const QJsonObject& error, int status) {
     if (apiCode == "UNKNOWN_FIELDS") {
         // The paths the document has and the schema does not declare, comma-separated.
         QStringList paths;
-        for (const auto& path : data.value("unknownFields").toArray()) paths << path.toString();
-        return {Errc::Invalid, std::move(message), paths.join(u',').toStdString()};
+        std::vector<std::string> fields;
+        for (const auto& path : data.value("unknownFields").toArray()) {
+            paths << path.toString();
+            fields.push_back(path.toString().toStdString());
+        }
+        return {Errc::Invalid, std::move(message), paths.join(u',').toStdString(), false, std::move(fields)};
     }
     if (code == "BAD_REQUEST") return {Errc::Invalid, std::move(message), {}};
     if (code == "UNAUTHORIZED") return {Errc::Unauthorized, std::move(message), {}};
@@ -852,8 +856,7 @@ private:
             state->mutate(router(request.kind) + ".update", input, completion.stopToken(), [completion](Result<QJsonValue> data) {
                 if (!data) { completion.complete(data.error()); return; }
                 const auto row = data.value().toObject();
-                SaveResult result{revisionOf(row), {}, field(row, "projectId", "project_id").toStdString(), row.value("replayed").toBool()};
-                for (const auto& path : row.value("stripped").toArray()) result.stripped.push_back(path.toString().toStdString());
+                SaveResult result{revisionOf(row), field(row, "projectId", "project_id").toStdString(), row.value("replayed").toBool()};
                 if (result.revision.updatedAt.empty()) { completion.complete(Error{Errc::Corrupt, "save reply has no updatedAt", {}}); return; }
                 completion.complete(std::move(result));
             });

@@ -328,7 +328,7 @@ struct DocumentServer::State {
         row.body = text(request.body);
         ++row.revision;
         ++row.writes;
-        SaveResult result{{name(row.revision), 0}, {}, row.projectId, false};
+        SaveResult result{{name(row.revision), 0}, row.projectId, false};
         mutations.insert_or_assign(key, result);
         if (auto code = std::exchange(lose, std::nullopt)) return Error{*code, "scripted lost reply", {}, true};
         return result;
