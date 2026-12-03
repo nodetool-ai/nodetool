@@ -1,4 +1,5 @@
 import { eq, desc, and, sql, inArray, isNull, count, max, type SQL } from "drizzle-orm";
+import { projectScopeCondition } from "./project-scope.js";
 import type {
   TimelineSequence as TimelineSequenceDoc,
   TimelineTrack,
@@ -625,7 +626,7 @@ export class TimelineSequence extends DBModel {
       .where(
         and(
           eq(timelineSequences.user_id, userId),
-          eq(timelineSequences.project_id, projectId)
+          projectScopeCondition(timelineSequences.project_id, userId, projectId)
         )
       )
       .orderBy(desc(timelineSequences.updated_at))

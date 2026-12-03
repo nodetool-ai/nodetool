@@ -52,6 +52,13 @@ import {
   withDocumentRefusal
 } from "../error-formatter.js";
 import { saveDocument } from "@nodetool-ai/document-services/save";
+import {
+  getWorkflow,
+  listWorkflows,
+  terminalMediaOutputNodes,
+  workflowRole,
+  type WorkflowRole
+} from "@nodetool-ai/document-services/reads/workflows";
 import { documentSaveHost } from "../../lib/document-save-host.js";
 import {
   acceptedSchemaVersion,
@@ -153,27 +160,6 @@ async function runWorkflowService<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /**
- * The caller's effective role on a workflow:
- *   owner  — workflows.user_id
- *   editor — collaborator grant with role "editor"
- *   viewer — collaborator grant with role "viewer", or public access
- *   null   — no access (surfaced as WORKFLOW_NOT_FOUND, never FORBIDDEN,
- *            so private workflow ids are not probeable)
- */
-type WorkflowRole = "owner" | "editor" | "viewer";
-
-async function resolveWorkflowRole(
-  workflow: WorkflowModel,
-  userId: string
-): Promise<WorkflowRole | null> {
-  if (workflow.user_id === userId) return "owner";
-  const grant = await WorkflowCollaborator.findFor(workflow.id, userId);
-  if (grant) return grant.role;
-  if (workflow.access === "public") return "viewer";
-  return null;
-}
-
-/**
  * Require that the caller may read a workflow's versions: an editor, the
  * owner, or a viewer with the history option. Anyone else gets the 404 a
  * missing workflow gets.
@@ -196,7 +182,7 @@ async function requireWorkflowRole(
   if (!workflow) {
     throwApiError(ApiErrorCode.WORKFLOW_NOT_FOUND, "Workflow not found");
   }
-  const role = await resolveWorkflowRole(workflow, userId);
+  const role = await workflowRole(workflow, userId);
   const rank = { viewer: 1, editor: 2, owner: 3 } satisfies Record<
     WorkflowRole,
     number
@@ -250,34 +236,6 @@ const OUTPUT_NODE_MEDIA_TYPES: Record<string, "image" | "video" | "audio"> = {
   "nodetool.output.VideoOutput": "video",
   "nodetool.output.AudioOutput": "audio"
 };
-
-function findTerminalMediaOutputNodes(
-  workflow: WorkflowModel
-): Array<{ id: string; type: string; data?: Record<string, unknown> }> {
-  const graph = safeGraph(workflow.id, workflow.graph);
-  const nodes = (graph?.nodes ?? []) as Array<{
-    id: string;
-    type: string;
-    data?: Record<string, unknown>;
-  }>;
-  const edges = (graph?.edges ?? []) as Array<{ source?: string }>;
-  const terminalOutputNodeIds = new Set(
-    nodes
-      .filter((n) => Object.hasOwn(OUTPUT_NODE_MEDIA_TYPES, n.type))
-      .map((n) => n.id)
-  );
-  for (const edge of edges) {
-    const sourceId = edge.source;
-    if (sourceId && terminalOutputNodeIds.has(sourceId)) {
-      terminalOutputNodeIds.delete(sourceId);
-    }
-  }
-  return nodes.filter((n) => terminalOutputNodeIds.has(n.id));
-}
-
-function hasTerminalMediaOutput(workflow: WorkflowModel): boolean {
-  return findTerminalMediaOutputNodes(workflow).length > 0;
-}
 
 // ── Rate-limit tracking for autosave ───────────────────────────────────────
 const lastAutosaveTime = new Map<string, number>();
@@ -544,22 +502,10 @@ export const workflowsRouter = router({
     .input(listInput)
     .output(listOutput)
     .query(async ({ ctx, input }) => {
-      const [workflows, cursor] = await Workflow.paginate(ctx.userId, {
-        limit: input.limit,
-        runMode: input.run_mode,
-        tag: input.tag,
-        projectId: input.project_id,
-        startKey: input.cursor
-      });
-      let filtered = workflows;
-      if (input.mediaOutput) {
-        filtered = filtered.filter((w) => hasTerminalMediaOutput(w));
-      }
+      const page = await listWorkflows(ctx.userId, input);
       return {
-        workflows: filtered.map((w) => toWorkflowResponse(w)),
-        // mediaOutput filtering happens in memory after DB pagination, so cursor
-        // pagination is intentionally disabled for this mode.
-        next: input.mediaOutput ? null : cursor || null
+        workflows: page.workflows.map((w) => toWorkflowResponse(w)),
+        next: page.next
       };
     }),
 
@@ -568,12 +514,11 @@ export const workflowsRouter = router({
     .input(getInput)
     .output(workflowResponse)
     .query(async ({ ctx, input }) => {
-      const { workflow } = await requireWorkflowRole(
-        input.id,
-        ctx.userId,
-        "viewer"
-      );
-      return toWorkflowResponse(workflow);
+      const found = await getWorkflow(ctx.userId, input.id, "viewer");
+      if (!found) {
+        throwApiError(ApiErrorCode.WORKFLOW_NOT_FOUND, "Workflow not found");
+      }
+      return toWorkflowResponse(found.workflow);
     }),
 
   // ── create (POST /api/workflows) ─────────────────────────────────────────
@@ -793,7 +738,7 @@ export const workflowsRouter = router({
         throwApiError(ApiErrorCode.WORKFLOW_NOT_FOUND, "Workflow not found");
       }
 
-      const outputs = findTerminalMediaOutputNodes(workflow).map((n) => ({
+      const outputs = terminalMediaOutputNodes(workflow).map((n) => ({
         id: n.id,
         type: n.type,
         mediaType: OUTPUT_NODE_MEDIA_TYPES[n.type] as
@@ -959,7 +904,7 @@ export const workflowsRouter = router({
         const parent = (await Workflow.get(
           version.workflow_id
         )) as WorkflowModel | null;
-        const role = parent ? await resolveWorkflowRole(parent, ctx.userId) : null;
+        const role = parent ? await workflowRole(parent, ctx.userId) : null;
         const allowed =
           role === "owner" ||
           (role === "editor" && version.user_id === ctx.userId);

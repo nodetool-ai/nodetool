@@ -412,6 +412,12 @@ export {
 } from "./project.js";
 export type { PersonalMigrationReport, ProjectResponse } from "./project.js";
 export {
+  answeredProjectId,
+  isLooseProjectId,
+  personalProjectId,
+  projectScopeCondition
+} from "./project-scope.js";
+export {
   listProjectDocuments,
   listProjectEntities,
   scriptStatus,

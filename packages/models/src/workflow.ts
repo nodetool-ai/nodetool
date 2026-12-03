@@ -5,6 +5,7 @@
  */
 
 import { eq, and, desc, or, isNull, lt, inArray, count, max, type SQL } from "drizzle-orm";
+import { projectScopeCondition } from "./project-scope.js";
 import {
   DBModel,
   ModelChangeEvent,
@@ -644,10 +645,11 @@ export class Workflow extends DBModel {
 
     const conditions = [eq(workflows.user_id, userId)];
     if (projectId !== undefined) {
-      conditions.push(eq(workflows.project_id, projectId));
+      conditions.push(
+        projectScopeCondition(workflows.project_id, userId, projectId)
+      );
     }
     if (access) conditions.push(eq(workflows.access, access));
-    if (projectId) conditions.push(eq(workflows.project_id, projectId));
     if (runMode) {
       conditions.push(eq(workflows.run_mode, runMode));
     } else {

@@ -22,6 +22,7 @@ import {
 import { cronScheduleError } from "@nodetool-ai/nodes-utils";
 import { cancelLocalRuns } from "../../job-control.js";
 import { isRecord } from "../../lib/wire-values.js";
+import { getJob, listJobs } from "@nodetool-ai/document-services/reads/jobs";
 import {
   listInput,
   listOutput,
@@ -31,7 +32,6 @@ import {
   cancelOutput,
   snapshotInput,
   snapshotOutput,
-  type JobResponse,
   type SnapshotOutput,
   type BackgroundJobResponse
 } from "@nodetool-ai/protocol/api-schemas/jobs.js";
@@ -41,23 +41,6 @@ import {
   triggerRegistrationResponse,
   type TriggerRegistrationResponse
 } from "@nodetool-ai/protocol/api-schemas/triggers.js";
-
-function toJobResponse(job: JobModel, includeOutputs: boolean): JobResponse {
-  return {
-    id: job.id,
-    user_id: job.user_id,
-    project_id: job.project_id,
-    job_type: "workflow" as const,
-    status: job.status,
-    name: job.name ?? null,
-    workflow_id: job.workflow_id,
-    started_at: job.started_at ?? null,
-    finished_at: job.finished_at ?? null,
-    error: job.error ?? null,
-    cost: job.cost ?? null,
-    outputs: includeOutputs ? job.runOutputs() : null
-  };
-}
 
 /**
  * Turn a stored run graph back into the editor's saved-graph shape. Run paths
@@ -185,18 +168,8 @@ export const jobsRouter = router({
     .input(listInput)
     .output(listOutput)
     .query(async ({ ctx, input }) => {
-      const page: Parameters<typeof Job.paginate>[1] = {
-        limit: input.limit,
-        workflowId: input.workflow_id,
-        startKey: input.start_key
-      };
-      if (input.project_id !== undefined) page.projectId = input.project_id;
       try {
-        const [jobs, nextStartKey] = await Job.paginate(ctx.userId, page);
-        return {
-          jobs: jobs.map((j) => toJobResponse(j, input.include_outputs)),
-          next_start_key: nextStartKey || null
-        };
+        return await listJobs(ctx.userId, input);
       } catch (error) {
         if (error instanceof RangeError) {
           throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
@@ -209,11 +182,11 @@ export const jobsRouter = router({
     .input(getInput)
     .output(jobResponse)
     .query(async ({ ctx, input }) => {
-      const job = (await Job.get(input.id)) as JobModel | null;
-      if (!job || job.user_id !== ctx.userId) {
+      const job = await getJob(ctx.userId, input.id);
+      if (!job) {
         throwApiError(ApiErrorCode.NOT_FOUND, "Job not found");
       }
-      return toJobResponse(job, true);
+      return job;
     }),
 
   snapshot: protectedProcedure

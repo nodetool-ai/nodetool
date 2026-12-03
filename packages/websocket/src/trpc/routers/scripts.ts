@@ -13,7 +13,6 @@
  */
 
 import { z } from "zod";
-import { Script, countScriptLines } from "@nodetool-ai/models";
 import {
   createScriptInput,
   patchScriptInput,
@@ -23,15 +22,12 @@ import {
 import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
 import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
 import { saveDocument } from "@nodetool-ai/document-services/save";
+import { getScript, listScripts } from "@nodetool-ai/document-services/reads/scripts";
 import { documentSaveHost } from "../../lib/document-save-host.js";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 import { throwApiError, withDocumentRefusal } from "../error-formatter.js";
-import {
-  hasDocumentRole,
-  type DocumentRole
-} from "../../lib/document-access.js";
 
 const listInput = z.object({
   projectId: z.string().optional(),
@@ -59,59 +55,21 @@ const updateOutput = scriptResponse.extend({
 
 const okOutput = z.object({ ok: z.literal(true) });
 
-function toListItem(script: Script) {
-  return {
-    id: script.id,
-    projectId: script.project_id,
-    name: script.name,
-    lineCount: countScriptLines(script.toDocument()),
-    updatedAt: script.updated_at
-  };
-}
-
-/**
- * Load a script the caller holds at least `minimum` on: reads take "viewer",
- * saves "editor", and delete stays with the owner. See lib/document-access.ts.
- */
-async function loadOwned(
-  ctxUserId: string | null,
-  id: string,
-  minimum: DocumentRole = "owner"
-): Promise<Script> {
-  if (!ctxUserId) throwApiError(ApiErrorCode.UNAUTHORIZED, "Unauthorized");
-  const script = await Script.findById(id);
-  if (
-    !script ||
-    !(await hasDocumentRole("script", script, ctxUserId, minimum))
-  ) {
-    throwApiError(ApiErrorCode.NOT_FOUND, "Script not found");
-  }
-  return script;
-}
-
 export const scriptsRouter = router({
   list: protectedProcedure
     .input(listInput)
     .output(z.array(scriptListItem))
     .query(async ({ ctx, input }) => {
-      const items = input.projectId
-        ? await Script.listByProject(input.projectId, ctx.userId)
-        : await Script.listByUser(ctx.userId);
-      return items
-        .filter(
-          (script) =>
-            input.timelineId === undefined ||
-            script.timeline_id === input.timelineId
-        )
-        .map(toListItem);
+      return listScripts(ctx.userId, input);
     }),
 
   get: protectedProcedure
     .input(idInput)
     .output(scriptResponse)
     .query(async ({ ctx, input }) => {
-      const script = await loadOwned(ctx.userId, input.id, "viewer");
-      return scriptResponse.parse(script.toResponse());
+      const script = await getScript(ctx.userId, input.id);
+      if (!script) throwApiError(ApiErrorCode.NOT_FOUND, "Script not found");
+      return script;
     }),
 
   create: protectedProcedure

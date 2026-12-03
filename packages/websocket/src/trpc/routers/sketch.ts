@@ -60,6 +60,10 @@ import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
 import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
 import { sketchSaveContent } from "@nodetool-ai/document-services/refs";
 import { saveDocument } from "@nodetool-ai/document-services/save";
+import {
+  getImageDocument,
+  listImageDocuments
+} from "@nodetool-ai/document-services/reads/image-documents";
 import { documentSaveHost } from "../../lib/document-save-host.js";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
@@ -156,15 +160,6 @@ const okOutput = z.object({ ok: z.literal(true) });
 const updateOutput = imageDocumentResponse.extend({
   replayed: z.literal(true).optional()
 });
-
-function toListItem(doc: ImageDocument) {
-  return {
-    id: doc.id,
-    projectId: doc.project_id,
-    name: doc.name,
-    updatedAt: doc.updated_at
-  };
-}
 
 /**
  * A version row carries its document as JSON text on SQLite and as an object on
@@ -344,36 +339,16 @@ export const sketchRouter = router({
     .input(listInput)
     .output(z.array(imageDocumentListItem))
     .query(async ({ ctx, input }) => {
-      const docs = input.projectId
-        ? await ImageDocument.listByProject(input.projectId, ctx.userId)
-        : await ImageDocument.listByUser(ctx.userId);
-      return docs.map(toListItem);
+      return listImageDocuments(ctx.userId, input);
     }),
 
   get: protectedProcedure
     .input(idInput)
     .output(imageDocumentResponse)
     .query(async ({ ctx, input }) => {
-      const doc = await loadOwned(ctx.userId, input.id, "viewer");
-      const response = doc.toResponse();
-      if (
-        doc.user_id === ctx.userId ||
-        mayReadHistory(await effectiveAccess(ctx.userId ?? "", "sketch", doc.id))
-      ) {
-        return response;
-      }
-      // A layer's generations are history (AC26): `versions.list` refuses
-      // this caller, so the document does not carry them either.
-      return {
-        ...response,
-        document: {
-          ...response.document,
-          layerBindings: response.document.layerBindings.map((binding) => ({
-            ...binding,
-            versions: []
-          }))
-        }
-      };
+      const doc = await getImageDocument(ctx.userId, input.id);
+      if (!doc) throwApiError(ApiErrorCode.NOT_FOUND, "Image document not found");
+      return doc;
     }),
 
   create: protectedProcedure

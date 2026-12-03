@@ -1,4 +1,5 @@
 import { eq, desc, and, sql } from "drizzle-orm";
+import { projectScopeCondition } from "./project-scope.js";
 import { boardEntityIdsWithShots } from "@nodetool-ai/protocol";
 import type { CreativeContext, Screenplay, Shot } from "@nodetool-ai/protocol";
 import type { StoryboardSetupStage } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
@@ -339,7 +340,7 @@ export class Storyboard extends DBModel {
         and(
           eq(storyboards.user_id, args.userId),
           args.projectId
-            ? eq(storyboards.project_id, args.projectId)
+            ? projectScopeCondition(storyboards.project_id, args.userId, args.projectId)
             : undefined,
           eq(templateId, args.templateId),
           eq(recastKey, args.recastKey)
@@ -385,7 +386,9 @@ export class Storyboard extends DBModel {
       .where(
         and(
           eq(storyboards.user_id, args.userId),
-          args.projectId ? eq(storyboards.project_id, args.projectId) : undefined
+          args.projectId
+            ? projectScopeCondition(storyboards.project_id, args.userId, args.projectId)
+            : undefined
         )
       )
       .orderBy(desc(storyboards.updated_at))

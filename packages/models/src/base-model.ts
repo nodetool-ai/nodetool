@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { createHash } from "node:crypto";
 import { createLogger } from "@nodetool-ai/config";
 import {
-  and, Column, eq, getTableColumns, getTableName, like, Table
+  and, Column, eq, getTableColumns, getTableName, inArray, like, Table
 } from "drizzle-orm";
 import { isShortResourceId } from "@nodetool-ai/protocol";
 import {
@@ -258,6 +258,25 @@ export abstract class DBModel {
     }
     const match = matches[0];
     return match ? (new this(match as Record<string, unknown>) as T) : null;
+  }
+
+  /**
+   * The rows with these full keys, in one query. A missing key gives no row.
+   * Short ids are not resolved here: a prefix lookup would be one query per key.
+   */
+  static async getMany<T extends DBModel>(
+    this: ModelConstructor<T>,
+    keys: readonly string[]
+  ): Promise<T[]> {
+    if (keys.length === 0) return [];
+    const db = getPortableDb();
+    const table = this.table as DrizzleTable;
+    const pkCol = getTableColumn(table, this.primaryKey);
+    const rows = await db
+      .select()
+      .from(table)
+      .where(inArray(pkCol, [...new Set(keys)]));
+    return rows.map((row) => new this(row as Record<string, unknown>) as T);
   }
 
   /**

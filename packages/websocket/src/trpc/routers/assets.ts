@@ -147,11 +147,19 @@ import {
   searchOutput,
   copyToProjectInput,
   copyToProjectOutput,
+  resolveInput,
+  resolveOutput,
   type AssetResponse,
+  type ResolvedAsset,
+  type ResolvedAssetFile,
   type UpdateInput
 } from "@nodetool-ai/protocol/api-schemas/assets.js";
-import { isAssetSharedWithUser } from "../../lib/shared-assets.js";
-import { isFullResourceId } from "@nodetool-ai/protocol";
+import {
+  getAsset,
+  getAssets,
+  listAssets
+} from "@nodetool-ai/document-services/reads/assets";
+import { localFileEntry, localPathOfReference } from "../../lib/local-paths.js";
 
 /**
  * Remove an asset's stored bytes, its thumbnail, and its preview proxy.
@@ -490,21 +498,6 @@ function withExternalFingerprint(
     }
   }
   return merged;
-}
-
-/**
- * Another user's asset that a document shared with the caller shows. Full
- * generated ids only: a short prefix would resolve across every user's
- * library, and the document match reads full ids out of the stored row.
- */
-async function findSharedAsset(
-  userId: string,
-  id: string
-): Promise<Asset | null> {
-  if (!isFullResourceId(id)) return null;
-  const asset = (await Asset.get(id)) as Asset | null;
-  if (!asset || asset.id !== id) return null;
-  return (await isAssetSharedWithUser(userId, asset)) ? asset : null;
 }
 
 // ── Directories of a project folder ─────────────────────────────
@@ -967,6 +960,82 @@ async function updateFolderAsset(
   return asset;
 }
 
+/** The thumbnail is stored as `<id>_thumb.jpg` (asset-services thumbnail.ts). */
+const THUMBNAIL_CONTENT_TYPE = "image/jpeg";
+/** The preview proxy is stored as `<id>_proxy.mp4` (lib/video-proxy.ts). */
+const PROXY_CONTENT_TYPE = "video/mp4";
+
+/**
+ * One file of a resolved asset. With `withPaths` its local file comes from
+ * the code behind `storage.localPaths`, which applies the `/api/storage` read
+ * rules to the URL.
+ */
+async function resolvedFile(
+  userId: string,
+  url: string | null,
+  fields: { content_type: string; size: number | null; updated_at: string },
+  withPaths: boolean
+): Promise<ResolvedAssetFile> {
+  const entry =
+    withPaths && url
+      ? await localFileEntry(await localPathOfReference(userId, url).catch(() => null))
+      : { path: null, size: null, modified_at: null };
+  return {
+    url,
+    content_type: fields.content_type,
+    size: entry.size ?? fields.size,
+    updated_at: fields.updated_at,
+    path: entry.path,
+    modified_at: entry.modified_at
+  };
+}
+
+/** The original, proxy and thumbnail of one asset the caller may read. */
+async function resolveAsset(
+  userId: string,
+  assetId: string,
+  asset: AssetModel,
+  withPaths: boolean
+): Promise<ResolvedAsset> {
+  if (asset.content_type === "folder") {
+    return {
+      asset_id: assetId,
+      original: null,
+      proxy: null,
+      thumbnail: null,
+      error: { code: "INVALID_INPUT", message: "Asset is a folder" }
+    };
+  }
+  const response = await toAssetResponse(asset);
+  const version = asset.updated_at;
+  const proxyStatus = response.proxy_status;
+  const [original, thumbnail, proxy] = await Promise.all([
+    resolvedFile(
+      userId,
+      response.get_url,
+      { content_type: asset.content_type, size: asset.size ?? null, updated_at: version },
+      withPaths
+    ),
+    response.thumb_url
+      ? resolvedFile(
+          userId,
+          response.thumb_url,
+          { content_type: THUMBNAIL_CONTENT_TYPE, size: null, updated_at: version },
+          withPaths
+        )
+      : null,
+    proxyStatus
+      ? resolvedFile(
+          userId,
+          response.proxy_url ?? null,
+          { content_type: PROXY_CONTENT_TYPE, size: null, updated_at: version },
+          withPaths
+        ).then((file) => ({ ...file, status: proxyStatus }))
+      : null
+  ]);
+  return { asset_id: assetId, original, proxy, thumbnail, error: null };
+}
+
 export const assetsRouter = router({
   list: protectedProcedure
     .input(listInput)
@@ -1007,42 +1076,12 @@ export const assetsRouter = router({
         };
       }
 
-      // Default to the user's home folder when no filters at all are set.
-      const effectiveParentId =
-        input.parent_id === undefined &&
-        !input.content_type &&
-        !input.workflow_id &&
-        !input.node_id &&
-        !input.job_id &&
-        !input.timeline_id &&
-        !input.favorite &&
-        input.project_id === undefined
-          ? ctx.userId
-          : input.parent_id;
-
-      const paginateOptions: Parameters<typeof Asset.paginate>[1] = {
-        parentId: effectiveParentId,
-        contentType: input.content_type,
-        workflowId: input.workflow_id,
-        nodeId: input.node_id,
-        jobId: input.job_id,
-        timelineId: input.timeline_id,
-        favorite: input.favorite,
-        startKey: input.cursor,
-        limit: input.page_size
-      };
-      if (input.project_id !== undefined) {
-        paginateOptions.projectId = input.project_id;
-      }
-      const [assets, cursor] = await Asset.paginate(
-        ctx.userId,
-        paginateOptions
-      );
+      const page = await listAssets(ctx.userId, input);
       return {
         assets: await Promise.all(
-          assets.map((a) => toAssetResponse(a, readResponseOptions(ctx)))
+          page.assets.map((a) => toAssetResponse(a, readResponseOptions(ctx)))
         ),
-        next: cursor || null
+        next: page.next
       };
     }),
 
@@ -1087,16 +1126,10 @@ export const assetsRouter = router({
         });
       }
 
-      const asset =
-        (await Asset.find(ctx.userId, input.id)) ??
-        (await findSharedAsset(ctx.userId, input.id));
+      const options: { projectId?: string } = {};
+      if (input.project_id !== undefined) options.projectId = input.project_id;
+      const asset = await getAsset(ctx.userId, input.id, options);
       if (!asset) {
-        throwApiError(ApiErrorCode.NOT_FOUND, "Asset not found");
-      }
-      if (
-        input.project_id !== undefined &&
-        asset.project_id !== input.project_id
-      ) {
         throwApiError(ApiErrorCode.NOT_FOUND, "Asset not found");
       }
       return toAssetResponse(asset, readResponseOptions(ctx));
@@ -1713,5 +1746,39 @@ export const assetsRouter = router({
         total_count: result.total,
         is_global_search: input.workflow_id === undefined
       };
+    }),
+
+  /**
+   * The original, proxy and thumbnail of each asset, with size, content type,
+   * `updated_at` and URL, for a native client that resolves a document's media
+   * before it plays. Local paths only where `storage.localPaths` answers them:
+   * a local server with file storage. An id the caller cannot read, or a
+   * folder, is an error for that id alone.
+   */
+  resolve: protectedProcedure
+    .input(resolveInput)
+    .output(resolveOutput)
+    .query(async ({ ctx, input }) => {
+      const withPaths = externalAssetsAvailable();
+      const byId = new Map(
+        (await getAssets(ctx.userId, input.asset_ids)).map((asset) => [asset.id, asset])
+      );
+      const assets = await Promise.all(
+        input.asset_ids.map(async (assetId): Promise<ResolvedAsset> => {
+          // A 12-character prefix of one of the caller's ids resolves too.
+          const asset = byId.get(assetId) ?? (await getAsset(ctx.userId, assetId));
+          if (!asset) {
+            return {
+              asset_id: assetId,
+              original: null,
+              proxy: null,
+              thumbnail: null,
+              error: { code: "NOT_FOUND", message: "Asset not found" }
+            };
+          }
+          return resolveAsset(ctx.userId, assetId, asset, withPaths);
+        })
+      );
+      return { assets };
     })
 });

@@ -58,6 +58,7 @@ import {
   summarizeProject,
   summarizeProjectDocumentPage
 } from "@nodetool-ai/models";
+import { getProject, listProjects } from "@nodetool-ai/document-services/reads/projects";
 import {
   assignDocumentInput,
   copyProjectDocumentInput,
@@ -292,7 +293,7 @@ async function withFolderErrors(
 }
 
 async function loadOwned(userId: string, id: string): Promise<Project> {
-  const project = await Project.findOwned(userId, id);
+  const project = await getProject(userId, id);
   if (!project) throwApiError(ApiErrorCode.NOT_FOUND, "Project not found");
   return project;
 }
@@ -364,7 +365,7 @@ export const projectsRouter = router({
     .output(z.array(projectResponse))
     .query(async ({ ctx }) => {
       await prepareUser(ctx.userId);
-      const items = await Project.listByUser(ctx.userId);
+      const items = await listProjects(ctx.userId);
       return Promise.all(items.map(toResponse));
     }),
 
@@ -374,7 +375,7 @@ export const projectsRouter = router({
     .output(z.array(projectResponse))
     .query(async ({ ctx }) => {
       await prepareUser(ctx.userId);
-      const items = await Project.listByUser(ctx.userId, 100, true);
+      const items = await listProjects(ctx.userId, { archived: true });
       return Promise.all(items.map(toResponse));
     }),
 
@@ -388,7 +389,7 @@ export const projectsRouter = router({
     .output(z.array(projectDetail))
     .query(async ({ ctx }) => {
       await prepareUser(ctx.userId);
-      const projects = await Project.listByUser(ctx.userId);
+      const projects = await listProjects(ctx.userId);
       return Promise.all(
         projects.map(async (project) => {
           const summary = await summarizeProject(ctx.userId, project.id);

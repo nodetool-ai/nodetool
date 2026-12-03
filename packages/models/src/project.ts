@@ -57,8 +57,9 @@ import type { SharedDocumentType } from "./document-sharing.js";
 import { Thread } from "./thread.js";
 import { changingAccess } from "./access-epoch.js";
 
-/** The bucket documents land in when no project is active. */
-export const LOOSE_PROJECT_ID = "default";
+import { LOOSE_PROJECT_ID } from "./project-scope.js";
+
+export { LOOSE_PROJECT_ID };
 
 export const PERSONAL_PROJECT_KIND = "personal";
 export const PERSONAL_PROJECT_NAME = "Personal";

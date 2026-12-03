@@ -67,6 +67,7 @@ import {
 } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
 import { saveDocument } from "@nodetool-ai/document-services/save";
+import { getTimeline, listTimelines } from "@nodetool-ai/document-services/reads/timelines";
 import { documentSaveHost } from "../../lib/document-save-host.js";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
@@ -304,15 +305,6 @@ const updateOutput = timelineSequenceResponse.extend({
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
-function toListItem(seq: TimelineSequence) {
-  return {
-    id: seq.id,
-    projectId: seq.project_id,
-    name: seq.name,
-    updatedAt: seq.updated_at
-  };
-}
-
 /**
  * A version row carries its document as JSON text on SQLite and as an object on
  * Postgres, so parse only when it is a string.
@@ -499,18 +491,16 @@ export const timelineRouter = router({
     .input(listInput)
     .output(z.array(timelineSequenceListItem))
     .query(async ({ ctx, input }) => {
-      const seqs = input.projectId
-        ? await TimelineSequence.listByProject(input.projectId, ctx.userId)
-        : await TimelineSequence.listByUser(ctx.userId);
-      return seqs.map(toListItem);
+      return listTimelines(ctx.userId, input);
     }),
 
   get: protectedProcedure
     .input(idInput)
     .output(timelineSequenceResponse)
     .query(async ({ ctx, input }) => {
-      const seq = await loadOwned(ctx.userId, input.id, "viewer");
-      return seq.toTimelineSequence();
+      const seq = await getTimeline(ctx.userId, input.id);
+      if (!seq) throwApiError(ApiErrorCode.NOT_FOUND, "Timeline sequence not found");
+      return seq;
     }),
 
   create: protectedProcedure

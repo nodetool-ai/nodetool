@@ -5,6 +5,7 @@
  */
 
 import { eq, and, desc, lt, inArray, notInArray, like, sql } from "drizzle-orm";
+import { projectScopeCondition } from "./project-scope.js";
 import { isShortResourceId } from "@nodetool-ai/protocol";
 import { z } from "zod";
 import {
@@ -485,7 +486,7 @@ export class Job extends DBModel {
     if (status) conditions.push(eq(jobs.status, status));
     if (workflowId) conditions.push(eq(jobs.workflow_id, workflowId));
     if (projectId !== undefined)
-      conditions.push(eq(jobs.project_id, projectId));
+      conditions.push(projectScopeCondition(jobs.project_id, userId, projectId));
     if (startKey) {
       const legacy = await Job.find(userId, startKey);
       const cursor = legacy ? { updated_at: legacy.updated_at, id: legacy.id } : jobCursor(startKey);

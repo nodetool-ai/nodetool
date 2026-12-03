@@ -1,4 +1,5 @@
 import { eq, desc, and, sql } from "drizzle-orm";
+import { projectScopeCondition } from "./project-scope.js";
 import type {
   SketchDocumentLike,
   LayerWorkflowBinding
@@ -305,7 +306,7 @@ export class ImageDocument extends DBModel {
       .from(imageDocuments)
       .where(
         and(
-          eq(imageDocuments.project_id, projectId),
+          projectScopeCondition(imageDocuments.project_id, userId, projectId),
           eq(imageDocuments.user_id, userId)
         )
       )

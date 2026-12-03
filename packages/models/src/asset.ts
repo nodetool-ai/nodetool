@@ -6,6 +6,7 @@
 
 import { isDeepStrictEqual } from "node:util";
 import { eq, and, or, like, desc, isNull, isNotNull, lt, ne, not, inArray, sql, count } from "drizzle-orm";
+import { projectScopeCondition } from "./project-scope.js";
 import {
   PROJECT_DIRECTORY_ID_PREFIX,
   WORKSPACE_MOVE_TARGET_KEY,
@@ -1081,7 +1082,7 @@ export class Asset extends DBModel {
       conditions.push(eq(assets.job_id, jobId));
     }
     if (projectId) {
-      conditions.push(eq(assets.project_id, projectId));
+      conditions.push(projectScopeCondition(assets.project_id, userId, projectId));
     }
     if (favorite) {
       conditions.push(eq(assets.favorite, true));

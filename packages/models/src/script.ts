@@ -1,4 +1,5 @@
 import { eq, desc, and } from "drizzle-orm";
+import { projectScopeCondition } from "./project-scope.js";
 import {
   DBModel,
   ModelChangeEvent,
@@ -327,7 +328,10 @@ export class Script extends DBModel {
       .select()
       .from(scripts)
       .where(
-        and(eq(scripts.project_id, projectId), eq(scripts.user_id, userId))
+        and(
+          projectScopeCondition(scripts.project_id, userId, projectId),
+          eq(scripts.user_id, userId)
+        )
       )
       .orderBy(desc(scripts.updated_at))
       .limit(limit);

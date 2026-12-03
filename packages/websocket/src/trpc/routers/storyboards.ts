@@ -13,7 +13,6 @@
  */
 
 import { z } from "zod";
-import { Storyboard } from "@nodetool-ai/models";
 import {
   createStoryboardInput,
   exampleStoryboardSummary,
@@ -32,15 +31,15 @@ import { seedStylePresets } from "../../lib/style-presets.js";
 import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
 import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
 import { saveDocument } from "@nodetool-ai/document-services/save";
+import {
+  getStoryboard,
+  listStoryboards
+} from "@nodetool-ai/document-services/reads/storyboards";
 import { documentSaveHost } from "../../lib/document-save-host.js";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 import { throwApiError, withDocumentRefusal } from "../error-formatter.js";
-import {
-  hasDocumentRole,
-  type DocumentRole
-} from "../../lib/document-access.js";
 
 const listInput = z.object({
   projectId: z.string().optional(),
@@ -78,65 +77,21 @@ const stylePresetEntity = z.object({
   thumbnail: z.string()
 });
 
-/**
- * Load a storyboard the caller holds at least `minimum` on: reads take "viewer",
- * saves "editor", and delete stays with the owner. See lib/document-access.ts.
- */
-async function loadOwned(
-  ctxUserId: string | null,
-  id: string,
-  minimum: DocumentRole = "owner"
-): Promise<Storyboard> {
-  if (!ctxUserId) throwApiError(ApiErrorCode.UNAUTHORIZED, "Unauthorized");
-  const board = await Storyboard.findById(id);
-  if (
-    !board ||
-    !(await hasDocumentRole("storyboard", board, ctxUserId, minimum))
-  ) {
-    throwApiError(ApiErrorCode.NOT_FOUND, "Storyboard not found");
-  }
-  return board;
-}
-
 export const storyboardsRouter = router({
   list: protectedProcedure
     .input(listInput)
     .output(z.array(storyboardListItem))
     .query(async ({ ctx, input }) => {
-      if (input.recastOf) {
-        const found = await Storyboard.findRecast({
-          userId: ctx.userId,
-          projectId: input.projectId,
-          templateId: input.recastOf.templateId,
-          recastKey: input.recastOf.recastKey
-        });
-        if (!found) return [];
-        return [
-          {
-            id: found.id,
-            projectId: found.project_id,
-            name: found.name,
-            shotCount: found.toDocument().shots.length,
-            updatedAt: found.updated_at
-          }
-        ];
-      }
-      // Summaries, not rows: the shot count comes from the database, so a
-      // listing never reads a board's whole document to print one number.
-      return input.projectId
-        ? Storyboard.listSummaries({
-            userId: ctx.userId,
-            projectId: input.projectId
-          })
-        : Storyboard.listSummaries({ userId: ctx.userId });
+      return listStoryboards(ctx.userId, input);
     }),
 
   get: protectedProcedure
     .input(idInput)
     .output(storyboardResponse)
     .query(async ({ ctx, input }) => {
-      const board = await loadOwned(ctx.userId, input.id, "viewer");
-      return storyboardResponse.parse(board.toResponse());
+      const board = await getStoryboard(ctx.userId, input.id);
+      if (!board) throwApiError(ApiErrorCode.NOT_FOUND, "Storyboard not found");
+      return board;
     }),
 
   create: protectedProcedure
