@@ -13,6 +13,8 @@ and its provisional milestone gates. [Audio I/O rules](audio-io/AGENTS.md) cover
 device layer that the realtime engine and the timeline player share. [Timeline player rules](timeline-player/AGENTS.md)
 cover the preview module that the timeline app and the node editor share.
 
+[Core rules](core/AGENTS.md) cover the standalone async operation and lane primitives (`nodetool_core`).
+
 [Host core rules](host/core/AGENTS.md) cover local media leases and readers.
 
 [Instrument library rules](instruments/AGENTS.md) cover the imported JUCE synths

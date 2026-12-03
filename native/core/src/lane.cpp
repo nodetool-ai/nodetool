@@ -1,9 +1,18 @@
-#include "nodetool/host/lane.h"
+#include "nodetool/core/lane.h"
+#include "nodetool/core/detail/thread_role.h"
+
 #include <algorithm>
 #include <array>
 #include <deque>
 
-namespace nodetool::host {
+namespace nodetool {
+namespace {
+thread_local ThreadRole role = ThreadRole::Worker;
+} // namespace
+
+void setThreadRole(ThreadRole value) noexcept { role = value; }
+ThreadRole detail::threadRole() noexcept { return role; }
+
 // Thread-safe. mutex guards queues, active jobs, stopping and exited.
 // shutdownMutex serializes joining. Workers own state independently of the facade.
 struct Lane::State {
@@ -72,6 +81,7 @@ Lane::~Lane() {
         m_state->retained = m_state;
     }
 }
+
 unsigned Lane::workThreads(unsigned cores) noexcept { return std::clamp(cores / 2, 2U, 4U); }
 
 std::optional<Error> Lane::enqueue(Priority priority, std::unique_ptr<detail::LaneJob> job) {
@@ -151,4 +161,5 @@ unsigned Lane::liveThreads() const {
     std::lock_guard lock(m_state->mutex);
     return static_cast<unsigned>(m_state->threads.size()) - m_state->exited;
 }
-} // namespace nodetool::host
+
+} // namespace nodetool

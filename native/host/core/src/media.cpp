@@ -18,8 +18,6 @@
 
 namespace nodetool::host {
 namespace {
-thread_local ThreadRole role = ThreadRole::Worker;
-
 Error fileError(std::error_code ec) {
     auto code = Errc::Internal;
     if (ec == std::errc::no_such_file_or_directory) code = Errc::NotFound;
@@ -29,9 +27,6 @@ Error fileError(std::error_code ec) {
 
 Error cancelled() { return {Errc::Cancelled, "read cancelled", {}}; }
 } // namespace
-
-void setThreadRole(ThreadRole value) noexcept { role = value; }
-ThreadRole detail::threadRole() noexcept { return role; }
 
 // Immutable after open. All readers use explicit offsets on this handle.
 struct OpenFile final : detail::LeaseSource, std::enable_shared_from_this<OpenFile> {
@@ -61,8 +56,8 @@ struct OpenFile final : detail::LeaseSource, std::enable_shared_from_this<OpenFi
 };
 
 Result<MediaLease> MediaLease::openLocal(const std::filesystem::path& path, std::stop_token stop) {
-    assert(role == ThreadRole::Worker);
-    if (role != ThreadRole::Worker) return Error{Errc::WrongThread, "media open requires a worker thread", {}};
+    assert(detail::threadRole() == ThreadRole::Worker);
+    if (detail::threadRole() != ThreadRole::Worker) return Error{Errc::WrongThread, "media open requires a worker thread", {}};
     auto opened = detail::openFile(path, stop);
     if (!opened) return opened.error();
     return MediaLease(std::move(opened).value().source);
@@ -173,8 +168,8 @@ public:
         return offset < size() ? size() - offset : 0;
     }
     Result<std::size_t> read(std::uint64_t offset, std::span<std::byte> into, std::stop_token stop) override {
-        assert(role == ThreadRole::Worker);
-        if (role != ThreadRole::Worker) return Error{Errc::WrongThread, "media read requires a worker thread", {}};
+        assert(detail::threadRole() == ThreadRole::Worker);
+        if (detail::threadRole() != ThreadRole::Worker) return Error{Errc::WrongThread, "media read requires a worker thread", {}};
         if (stop.stop_requested()) return cancelled();
         if (offset >= size() || into.empty()) return std::size_t{0};
         into = into.first(static_cast<std::size_t>(std::min<std::uint64_t>({into.size(), size() - offset, INT32_MAX})));

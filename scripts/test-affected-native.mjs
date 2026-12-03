@@ -197,9 +197,11 @@ export const PROJECTS = {
   chat: {
     dependsOn: ["host/providers", "host/secrets", "host/settings"]
   },
+  // Core primitives (Result, Error, Op, Task, Receiver, Lane).
+  core: {},
   // The Host parts (D26): nested projects, each with its own build and tests.
   // Each CMakeLists.txt adds the parts it names here through add_subdirectory.
-  "host/core": {},
+  "host/core": { dependsOn: ["core"] },
   "host/cache": { dependsOn: ["host/core"] },
   "host/fake": { dependsOn: ["host/core"] },
   "host/local": { dependsOn: ["host/core", "graph-runner"] },
