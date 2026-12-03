@@ -19,6 +19,7 @@ import {
   ctestRegex,
   discoverProjects,
   GUEST_INPUTS,
+  affectedComponents,
   diskReaders,
   executionPlan,
   parseMakeDepfile,
@@ -357,15 +358,17 @@ describe("planProjects", () => {
     const tmp = mkdtempSync(join(tmpdir(), "native-affected-"));
     temporary.push(tmp);
     const plans = planProjects({
-      names: ["chat", "graph-runner", "node-editor"],
+      names: ["media", "chat", "graph-runner", "node-editor"],
       files: ["native/jobs/src/job_core.cpp"],
-      builds: { chat: join(tmp, "chat"), "graph-runner": join(tmp, "runner"), "node-editor": join(tmp, "editor") },
+      builds: { media: join(tmp, "media"), chat: join(tmp, "chat"), "graph-runner": join(tmp, "runner"), "node-editor": join(tmp, "editor") },
       root: tmp,
       load: () => {
         throw new Error("an unconfigured project has no model");
       }
     });
+    // chat builds host/providers, which builds graph-runner, which builds jobs.
     expect(plans.map((plan) => [plan.name, plan.status])).toEqual([
+      ["chat", "unconfigured"],
       ["graph-runner", "unconfigured"],
       ["node-editor", "unconfigured"]
     ]);
@@ -468,5 +471,60 @@ describe("build directories and helpers", () => {
 
   it("anchors and escapes ctest names", () => {
     expect(ctestRegex(["gr_a", "gr.b+"])).toBe("^(gr_a|gr\\.b\\+)$");
+  });
+});
+
+describe("Host components (nested projects under native/host/)", () => {
+  const HOST_PARTS = ["host/cache", "host/core", "host/fake", "host/local", "host/providers", "host/server"];
+  const affected = (files) => affectedComponents(files).map((c) => c.name);
+
+  it("discovers each Host part as a project of its own, beside the top native/host project", () => {
+    const root = mkdtempSync(join(tmpdir(), "native-discover-host-"));
+    temporary.push(root);
+    write(join(root, "native", "host", "CMakeLists.txt"), "include(CTest)\n");
+    for (const part of HOST_PARTS) write(join(root, "native", part, "CMakeLists.txt"), "add_test(NAME t COMMAND t)\n");
+    write(join(root, "native", "host", "src", "CMakeLists.txt"), "add_test(NAME s COMMAND s)\n");
+    expect(discoverProjects(root)).toEqual(["host", ...HOST_PARTS]);
+  });
+
+  it("gives each part its own build directory and environment variable", () => {
+    expect(resolveBuildDir("host/cache", {}, {}, "/repo")).toEqual({ dir: join("/repo", "native/host/cache/build"), source: "default" });
+    expect(resolveBuildDir("host/cache", {}, { NODETOOL_HOST_CACHE_BUILD_DIR: "/b/cache" }, "/repo").dir).toBe(resolve("/b/cache"));
+    expect(configureCommand("host/server", "linux")).toBe("cmake -S native/host/server -B native/host/server/build");
+  });
+
+  it("keeps a part's files out of the top native/host project", () => {
+    expect(projectHasOwnChanges("host", ["native/host/cache/src/cache.cpp"])).toBe(false);
+    expect(projectHasOwnChanges("host", ["native/host/src/HostApi.cpp"])).toBe(true);
+    expect(projectHasOwnChanges("host/cache", ["native/host/cache/src/cache.cpp"])).toBe(true);
+  });
+
+  it("selects every part that builds host/core when core changes", () => {
+    expect(affected(["native/host/core/src/lane.cpp"])).toEqual(
+      expect.arrayContaining([...HOST_PARTS, "chat", "timeline"])
+    );
+    expect(affected(["native/host/core/src/lane.cpp"])).not.toContain("host");
+  });
+
+  it("selects providers and the chat app when providers changes", () => {
+    const names = affected(["native/host/providers/src/provider.cpp"]);
+    expect(names).toEqual(expect.arrayContaining(["host/providers", "chat"]));
+    for (const other of ["host/core", "host/cache", "host/server", "host/local", "host/fake", "host"]) expect(names).not.toContain(other);
+  });
+
+  it("selects cache and what builds it when cache changes", () => {
+    const names = affected(["native/host/cache/src/cache.cpp"]);
+    expect(names).toEqual(expect.arrayContaining(["host/cache", "host/server", "timeline"]));
+    for (const other of ["host/core", "host/providers", "host/local", "host/fake", "chat"]) expect(names).not.toContain(other);
+  });
+
+  it("follows dependencies transitively: a graph-runner change selects local, providers and chat", () => {
+    expect(affected(["native/jobs/src/job_core.cpp"])).toEqual(
+      expect.arrayContaining(["graph-runner", "host", "host/local", "host/providers", "chat"])
+    );
+  });
+
+  it("selects nothing for documentation", () => {
+    expect(affected(["native/host/core/README.md", "docs/plans/native-apps/host-interface-native.md"])).toEqual([]);
   });
 });

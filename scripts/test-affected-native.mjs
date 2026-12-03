@@ -8,9 +8,14 @@
  * `--base <ref>`, or explicit paths. Documentation selects nothing.
  *
  * Every `native/<name>/` directory whose CMake files declare ctest tests is a
- * project. Its build directory is `--build <name>=<dir>`, else
- * `NODETOOL_<NAME>_BUILD_DIR` (NODETOOL_GRAPH_RUNNER_BUILD_DIR for
- * graph-runner), else `native/<name>/build`. A project with changed files
+ * project. So is each nested project listed in PROJECTS, such as the Host
+ * parts `host/core`, `host/cache`, `host/fake`, `host/local`,
+ * `host/providers` and `host/server` under native/host/. A nested project's
+ * files belong to it, not to its parent, unless the parent builds it. Its
+ * build directory is `--build <name>=<dir>`, else
+ * `NODETOOL_<NAME>_BUILD_DIR` with `-` and `/` as `_`
+ * (NODETOOL_GRAPH_RUNNER_BUILD_DIR, NODETOOL_HOST_CACHE_BUILD_DIR), else
+ * `native/<name>/build`. A project with changed files
  * under it but no finished configure in that directory is reported with the
  * command that configures it, and fails the run. A project with no changed
  * file of its own is checked only against a File API reply an earlier run
@@ -18,7 +23,10 @@
  * editor builds graph-runner). Such a project is never reconfigured. A
  * project that lists another in `dependsOn` treats that project's changed
  * files as its own, since it always builds them: graph-runner and the node
- * editor build native/jobs. A project's `sharedDirs` count as part of it for
+ * editor build native/jobs. `dependsOn` is transitive: every Host part builds
+ * host/core, host/providers builds graph-runner, and native/chat builds
+ * host/providers, so a native/jobs change reaches chat. A project's
+ * `sharedDirs` count as part of it for
  * selection too: the timeline build compiles native/audio-io, native/ui_primitives,
  * native/chat, native/model-picker, native/storyboard and native/files and
  * runs their tests, and the node editor build compiles native/files. A
@@ -69,8 +77,13 @@
  * header. A file under one of the project's `untested` directories selects
  * nothing.
  *
+ * `--components` reads no build: it lists the projects the changed files
+ * reach through their directories, shared directories and `dependsOn`, with
+ * `--json` as `[{ name, dir, dependsOn }]`. CI builds and tests each listed
+ * Host component as its own matrix job (native-graph-runner.yml, `host`).
+ *
  * Flags: `--base <ref>`, `--all`, `--dry-run` (print the plan), `--json`
- * (print the plan as JSON), `--build <name>=<dir>`, `--project <name>`,
+ * (print the plan as JSON), `--components`, `--build <name>=<dir>`, `--project <name>`,
  * `--jobs <n>` (build parallelism, default 2), explicit file paths, and
  * arguments after `--`, which go to ctest. `--all` skips projects without a
  * build instead of failing. A run first executes the prepare steps the
@@ -164,7 +177,9 @@ export const PROJECTS = {
   // A file under them that maps to no test input selects every timeline test,
   // as a file under native/timeline/ does.
   timeline: {
-    dependsOn: ["kernels"],
+    // timeline-player builds host/core and host/server, the tests link
+    // host/fake, and native/chat builds host/providers.
+    dependsOn: ["kernels", "host/server", "host/fake", "host/providers"],
     sharedDirs: [
       "native/timeline-player",
       "native/juce-bridge",
@@ -175,8 +190,7 @@ export const PROJECTS = {
       "native/chat",
       "native/model-picker",
       "native/storyboard",
-      "native/files",
-      "native/host/core"
+      "native/files"
     ],
     // The design checks: no ctest reads them. The native-ui-design selfcheck runs them.
     untested: ["native/ui_primitives/tools"]
@@ -192,7 +206,20 @@ export const PROJECTS = {
   },
   "juce-bridge": {
     partOf: "timeline"
-  }
+  },
+  // The chat app's Host backend builds host/providers (native/chat/CMakeLists.txt).
+  chat: {
+    dependsOn: ["host/providers"]
+  },
+  // The Host parts (D26): nested projects, each with its own build and tests.
+  // Each CMakeLists.txt adds the parts it names here through add_subdirectory.
+  "host/core": {},
+  "host/cache": { dependsOn: ["host/core"] },
+  "host/fake": { dependsOn: ["host/core"] },
+  "host/local": { dependsOn: ["host/core", "graph-runner"] },
+  "host/providers": { dependsOn: ["host/core", "graph-runner"] },
+  // The server reads native/account/qt/include.
+  "host/server": { dependsOn: ["host/cache", "host/fake"], sharedDirs: ["native/account/qt/include"] }
 };
 
 export function projectConfig(name) {
@@ -220,23 +247,55 @@ export function repoPath(absolute, root = repoRoot) {
 
 const under = (file, dir) => file === dir || file.startsWith(`${dir}/`);
 
-/** native/<name>/ directories whose CMake files declare ctest tests. */
+/** The directories of the nested projects under a project, such as native/host/core under native/host. */
+export function nestedDirs(name) {
+  return Object.keys(PROJECTS)
+    .filter((other) => other.startsWith(`${name}/`))
+    .map((other) => `native/${other}`);
+}
+
+/** Every project a project builds, through `dependsOn`, transitively. */
+export function dependencyClosure(name) {
+  const seen = new Set();
+  const visit = (current) => {
+    for (const dep of projectConfig(current).dependsOn) {
+      if (!seen.has(dep)) {
+        seen.add(dep);
+        visit(dep);
+      }
+    }
+  };
+  visit(name);
+  seen.delete(name);
+  return [...seen].sort();
+}
+
+/**
+ * native/<name>/ directories whose CMake files declare ctest tests, and the
+ * nested projects of PROJECTS (native/host/<part>) that do.
+ */
 export function discoverProjects(root = repoRoot) {
   const nativeDir = join(root, "native");
   if (!existsSync(nativeDir)) return [];
+  const nested = Object.keys(PROJECTS).filter((name) => name.includes("/"));
+  const candidates = [
+    ...readdirSync(nativeDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name),
+    ...nested
+  ];
   const projects = [];
-  for (const entry of readdirSync(nativeDir, { withFileTypes: true })) {
-    if (!entry.isDirectory() || projectConfig(entry.name).partOf) continue;
-    const dir = join(nativeDir, entry.name);
+  for (const name of candidates) {
+    if (projectConfig(name).partOf) continue;
+    const dir = join(nativeDir, name);
     if (!existsSync(join(dir, "CMakeLists.txt"))) continue;
-    if (cmakeFilesUnder(dir).some((file) => /\b(add_test|enable_testing|include\s*\(\s*CTest\s*\))/.test(readFileSync(file, "utf8")))) {
-      projects.push(entry.name);
+    const skip = new Set(nestedDirs(name).map((d) => join(root, d)));
+    if (cmakeFilesUnder(dir, skip).some((file) => /\b(add_test|enable_testing|include\s*\(\s*CTest\s*\))/.test(readFileSync(file, "utf8")))) {
+      projects.push(name);
     }
   }
   return projects.sort();
 }
 
-function cmakeFilesUnder(dir) {
+function cmakeFilesUnder(dir, skip = new Set()) {
   const found = [];
   const walk = (current) => {
     for (const entry of readdirSync(current, { withFileTypes: true })) {
@@ -244,7 +303,7 @@ function cmakeFilesUnder(dir) {
       const path = join(current, entry.name);
       if (entry.isDirectory()) {
         // Build trees hold generated CMake files.
-        if (!existsSync(join(path, "CMakeCache.txt"))) walk(path);
+        if (!existsSync(join(path, "CMakeCache.txt")) && !skip.has(path)) walk(path);
       } else if (entry.name === "CMakeLists.txt" || entry.name.endsWith(".cmake")) {
         found.push(path);
       }
@@ -700,6 +759,7 @@ export function buildModel({
     name,
     projectDir,
     ownDirs: [projectDir, ...(config.sharedDirs ?? [])],
+    nestedDirs: nestedDirs(name),
     untested: config.untested ?? [],
     buildDir,
     config: api.config,
@@ -724,7 +784,8 @@ export function selectTests(model, changed, { all = false } = {}) {
   const untested = model.untested ?? [];
   const files = changed.filter((f) => !DOC_ONLY.test(f) && !untested.some((dir) => under(f, dir)));
   const ownDirs = model.ownDirs ?? [model.projectDir];
-  const inProject = (f) => ownDirs.some((dir) => under(f, dir));
+  const nested = model.nestedDirs ?? [];
+  const inProject = (f) => ownDirs.some((dir) => under(f, dir)) && !nested.some((dir) => under(f, dir));
   const everything = (trigger, why) => ({
     all: true,
     reason: `${trigger}: ${why}`,
@@ -820,9 +881,29 @@ export function ctestRegex(names) {
 
 /** A changed file under the project, a project it depends on, or a shared directory. */
 export function projectHasOwnChanges(name, files) {
-  const { dependsOn, sharedDirs, untested } = projectConfig(name);
-  const dirs = [...[name, ...dependsOn].map((dir) => `native/${dir}`), ...sharedDirs];
-  return files.some((f) => dirs.some((dir) => under(f, dir)) && !untested.some((dir) => under(f, dir)) && !DOC_ONLY.test(f));
+  const { sharedDirs, untested } = projectConfig(name);
+  const projects = [name, ...dependencyClosure(name)];
+  const dirs = [...projects.map((dir) => `native/${dir}`), ...sharedDirs];
+  // A nested project's files belong to its parent only when the parent builds it.
+  const outside = projects.flatMap(nestedDirs).filter((dir) => !projects.some((p) => `native/${p}` === dir));
+  return files.some(
+    (f) =>
+      dirs.some((dir) => under(f, dir)) &&
+      !outside.some((dir) => under(f, dir)) &&
+      !untested.some((dir) => under(f, dir)) &&
+      !DOC_ONLY.test(f)
+  );
+}
+
+/**
+ * The projects a change affects, without reading any build: each project with
+ * a changed file under it, under a shared directory, or under a project it
+ * builds (`dependsOn`, transitively). CI builds and tests each one.
+ */
+export function affectedComponents(files, names = discoverProjects()) {
+  return names
+    .filter((name) => projectHasOwnChanges(name, files))
+    .map((name) => ({ name, dir: `native/${name}`, dependsOn: dependencyClosure(name) }));
 }
 
 /** Exit status for a plan: an unconfigured project with changes fails a run. */
@@ -839,6 +920,7 @@ function parseArgs(argv) {
     passthrough: dash >= 0 ? argv.slice(dash + 1) : [],
     dryRun: false,
     json: false,
+    components: false,
     all: false,
     base: undefined,
     jobs: 2,
@@ -855,6 +937,7 @@ function parseArgs(argv) {
     };
     if (arg === "--dry-run") opts.dryRun = true;
     else if (arg === "--json") opts.json = true;
+    else if (arg === "--components") opts.components = true;
     else if (arg === "--all") opts.all = true;
     else if (arg === "--base") opts.base = value();
     else if (arg === "--jobs") opts.jobs = Number(value());
@@ -1054,7 +1137,7 @@ async function main(argv) {
   const opts = parseArgs(argv);
   if (opts.help) {
     console.log(
-      "Usage: npm run test:affected:native -- [files...] [--base <ref>] [--all] [--dry-run] [--json]\n" +
+      "Usage: npm run test:affected:native -- [files...] [--base <ref>] [--all] [--dry-run] [--json] [--components]\n" +
         "         [--build <name>=<dir>] [--project <name>] [--jobs <n>] [-- <ctest args>]"
     );
     return 0;
@@ -1070,6 +1153,19 @@ async function main(argv) {
       : found.base
         ? `${files.length} changed file(s) vs ${found.base.slice(0, 12)} + working tree`
         : `${files.length} changed file(s) in the working tree`;
+  }
+  if (opts.components) {
+    const names = opts.projects.length ? opts.projects : discoverProjects();
+    const components = opts.all
+      ? names.map((name) => ({ name, dir: `native/${name}`, dependsOn: dependencyClosure(name) }))
+      : affectedComponents(files, names);
+    if (opts.json) console.log(JSON.stringify(components));
+    else {
+      console.log(`Affected native components (${reason}):`);
+      if (components.length === 0) console.log("  nothing: no native project builds the changed files.");
+      for (const c of components) console.log(`  ${c.dir}${c.dependsOn.length ? ` (builds ${c.dependsOn.join(", ")})` : ""}`);
+    }
+    return 0;
   }
   const plans = planProjects({
     names: opts.projects.length ? opts.projects : discoverProjects(),

@@ -54,3 +54,26 @@ cmake -S native/host -B native/host/build \
 cmake --build native/host/build --parallel
 ctest --test-dir native/host/build --output-on-failure
 ```
+
+Each Host part under this directory (`core`, `cache`, `fake`, `local`,
+`providers`, `server`) is a CMake project of its own, with its own `tst_*`
+tests and build directory. Configure, build and test one part alone:
+
+```bash
+cmake -S native/host/cache -B native/host/cache/build -DCMAKE_BUILD_TYPE=Release
+cmake --build native/host/cache/build --parallel
+ctest --test-dir native/host/cache/build --output-on-failure
+```
+
+`npm run test:affected:native` treats each part as a project, with the
+dependencies in `PROJECTS` of `scripts/test-affected-native.mjs`. A change to
+`core` selects every part, and a change to `providers` selects `providers` and
+`native/chat`. List what a change selects, without a build:
+
+```bash
+npm run test:affected:native -- --components native/host/core/src/lane.cpp
+```
+
+In CI the `host` job of `.github/workflows/native-graph-runner.yml` builds
+and tests each selected component in its own job, in the Release, ASan and
+UBSan, and TSan legs.
