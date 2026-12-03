@@ -43,6 +43,7 @@ struct Active {
     bool writing = false;
     bool finished = false;
     bool delivered = false;
+    bool accepted = false;
     std::optional<Error> error;
 };
 void finish(const std::shared_ptr<Active>& transfer) {
@@ -68,6 +69,16 @@ void drain(const std::shared_ptr<Active>& transfer, const std::shared_ptr<Networ
     auto& reply = *transfer->reply;
     if (transfer->error) { reply.readAll(); finish(transfer); return; }
     const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (transfer->job.request.accept && !transfer->accepted && status >= 200 && status < 300 && reply.bytesAvailable()) {
+        transfer->accepted = true;
+        std::map<std::string, std::string> headers;
+        for (const auto& [key, value] : reply.rawHeaderPairs()) headers[key.toLower().toStdString()] = value.toStdString();
+        if (!transfer->job.request.accept(status, headers)) {
+            transfer->error = detail::cancelled();
+            reply.abort();
+            return;
+        }
+    }
     if (transfer->job.sink && status >= 200 && status < 300 && reply.bytesAvailable()) {
         const auto data = reply.read(64LL * 1024);
         std::vector<std::byte> bytes(static_cast<std::size_t>(data.size()));

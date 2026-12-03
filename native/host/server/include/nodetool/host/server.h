@@ -1,5 +1,6 @@
 #pragma once
 #include <nodetool/host/cache.h>
+#include <nodetool/host/partial.h>
 #include <nodetool/host/host.h>
 #include <map>
 
@@ -19,6 +20,9 @@ struct Request {
     // A POST with this JSON body when post is set.
     bool post = false;
     std::string body;
+    // Runs once on Net with the status and lower-case headers before the first sink call.
+    // False ends the transfer before any body byte reaches the sink.
+    std::function<bool(int, const std::map<std::string, std::string>&)> accept;
 };
 // Immutable wire response, handed from Net to Work.
 struct Response {
@@ -67,4 +71,9 @@ void signOut(Host& host);
 // Compatibility for path readers until M7. New decoders use the lease itself.
 std::filesystem::path compatibilityPath(Host& host, const MediaLease& lease);
 std::unique_ptr<Transport> makeTransport(unsigned connections = 6);
+// Ranged media reads over transport, which must outlive the fetcher. Handlers run on Net.
+// refresh returns a fresh signed URL after a 401 or 403. Without it the entry fails Unauthorized.
+std::shared_ptr<cache::RangeFetcher> makeRangeFetcher(Transport& transport, std::string url,
+    std::map<std::string, std::string> headers = {},
+    std::function<Result<std::string>(std::stop_token)> refresh = {});
 } // namespace nodetool::host::server

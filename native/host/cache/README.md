@@ -13,9 +13,9 @@ folder. Startup removes only abandoned staging folders.
 
 Changes from `AssetCache`:
 
-- Version/size-only `.part`/`.total` resume is deferred. M2 retries whole
-  requests before body bytes arrive. Strong validators and durable partial
-  blocks belong to M3.
+- Version/size-only `.part`/`.total` resume becomes `Partial`
+  (`partial.h`): 256 KiB blocks, strong validators, a CRC-checked bitmap and
+  the 6-slot `RangeScheduler`. `Cache::acquire` does not use it yet.
 - Fetches from different processes use separate staging files instead of
   holding a variant lock for the entire transfer. Completed files are shared.
 - `protect(path)` becomes lease and reader pins. Cloning writes no files.
