@@ -1,15 +1,17 @@
 // The standalone Providers (design section 7.9): one QuickJS provider guest
-// on its own thread (the Provider lane), Provider net on a curl_multi thread,
-// and a Work lane that reads keys from the SecretSource.
+// on its own thread (the Provider lane), nodetool::net::Client on its worker
+// thread, and a Work lane that reads keys from the SecretSource.
 //
 // Ownership and threads:
 // - ProviderHostImpl is thread-safe. It owns the Work lane and the Guest.
-// - Guest owns the guest thread. The thread owns the QuickJS runtime and
-//   context, the Web APIs, the fetch bridge and Provider net, and destroys
-//   them in reverse order before it ends. Guest's destructor joins it.
+// - Guest owns the nodetool::net::Client and the guest thread. The guest
+//   thread owns the QuickJS runtime and context, the Web APIs, and the fetch
+//   bridge, shuts down the net client and destroys them in reverse order
+//   before it ends. Guest's destructor joins the guest thread before
+//   destroying the net client.
 // - Inbox is the only state shared with the guest thread: a mutex-guarded
-//   queue of commands and fetch events. Provider net's callback and the Work
-//   lane hold it by shared_ptr.
+//   queue of commands and fetch events. FetchBridge's net callbacks hold it
+//   by weak_ptr; the Work lane holds it by shared_ptr/weak_ptr.
 // - detail::ChatState is shared by the ChatStream, the guest thread and a
 //   Receiver's queued delivery. Its mutex guards every field.
 // - CodeAct of an agent turn runs in the graph runner's sandbox sessions, on
@@ -20,9 +22,10 @@
 
 #include "nodetool/core/detail/thread_role.h"
 #include "nodetool/core/lane.h"
+#include "nodetool/net/client.h"
+#include "nodetool/net/egress.h"
 #include "host/sandbox_session.h"
 #include "js/engine.h"
-#include "provider_net.h"
 #include "web/qjs_util.h"
 #include "web/web_abort.h"
 #include "web/web_crypto.h"
@@ -261,8 +264,7 @@ struct Command {
     std::function<void()> fail;
 };
 
-// Thread-safe: mutex guards commands, fetches and stopping. halt and net are
-// atomic.
+// Thread-safe: mutex guards commands, fetches and stopping. halt is atomic.
 struct Inbox {
     std::mutex mutex;
     std::condition_variable wake;
@@ -270,7 +272,6 @@ struct Inbox {
     std::deque<web::FetchEvent> fetches;
     bool stopping = false;
     std::atomic<bool> halt{false}; // set on destruction: interrupts every CodeAct action
-    web::NetCounters net;
 
     bool post(std::function<void(GuestThread&)> run, std::function<void()> fail = {}) {
         {
@@ -377,9 +378,8 @@ class GuestThread final : public web::HostServices {
     struct SessionRef { std::uint64_t turn = 0; double inner = 0; };
 
 public:
-    GuestThread(std::shared_ptr<Inbox> inbox, std::shared_ptr<const web::EgressTable> table, bool trackHeap,
-                GuestHeap& heap)
-        : m_inbox(std::move(inbox)), m_heap(heap) {
+    GuestThread(std::shared_ptr<Inbox> inbox, net::Client& netClient, bool trackHeap, GuestHeap& heap)
+        : m_inbox(std::move(inbox)), m_heap(heap), m_net(netClient) {
         m_heap.track = trackHeap;
         JSMallocFunctions mf{&GuestHeap::jsCalloc, &GuestHeap::jsMalloc, &GuestHeap::jsFree,
                              &GuestHeap::jsRealloc, &GuestHeap::usable};
@@ -391,7 +391,7 @@ public:
         if (!m_ctx) throw std::runtime_error("JS_NewContext failed");
         JS_SetContextOpaque(m_ctx.get(), static_cast<web::HostServices*>(this));
         std::weak_ptr<Inbox> weak = m_inbox;
-        m_net = std::make_unique<web::ProviderNet>(std::move(table), [weak](web::FetchEvent ev) {
+        m_bridge = std::make_unique<web::FetchBridge>(m_net, [weak](web::FetchEvent ev) {
             auto inbox = weak.lock();
             if (!inbox) return;
             {
@@ -399,8 +399,7 @@ public:
                 inbox->fetches.push_back(std::move(ev));
             }
             inbox->wake.notify_one();
-        }, std::shared_ptr<web::NetCounters>(m_inbox, &m_inbox->net));
-        m_bridge = std::make_unique<web::FetchBridge>(*m_net);
+        });
         installGlobals();
     }
 
@@ -409,7 +408,7 @@ public:
         catch (...) { std::cerr << "provider guest: teardown failed\n"; }
     }
     void teardown() {
-        m_net->shutdown();
+        (void)m_net.shutdown();
         for (auto& [id, h] : m_handlers) h.end(Json{{"ok", false}, {"cancelled", true}});
         m_handlers.clear();
         m_sessions.clear();
@@ -740,9 +739,9 @@ private:
 
     std::shared_ptr<Inbox> m_inbox;
     GuestHeap& m_heap;
+    net::Client& m_net; // non-owning; Guest owns m_net and joins the guest thread first
     std::unique_ptr<JSRuntime, RuntimeDeleter> m_rt;
     std::unique_ptr<JSContext, ContextDeleter> m_ctx;
-    std::unique_ptr<web::ProviderNet> m_net;
     std::unique_ptr<web::FetchBridge> m_bridge;
     std::map<std::uint64_t, Timer> m_timers;
     std::uint64_t m_nextTimer = 1;
@@ -753,14 +752,20 @@ private:
     std::uint64_t m_nextSession = 1;
 };
 
-// Thread-safe. Owns the guest thread and joins it on destruction.
+// Thread-safe. Owns the net client and the guest thread; joins the guest
+// thread on destruction before destroying the net client.
 class Guest {
 public:
-    Guest(std::filesystem::path bundle, std::shared_ptr<const web::EgressTable> table, bool trackHeap)
+    Guest(std::filesystem::path bundle, std::shared_ptr<const net::EgressPolicy> policy, bool trackHeap)
         : m_inbox(std::make_shared<Inbox>()) {
-        m_thread = std::thread([this, bundle = std::move(bundle), table = std::move(table), trackHeap] {
+        net::ClientOptions netOpts;
+        netOpts.maxConcurrent = 64;
+        netOpts.useSystemProxy = false;
+        netOpts.egress = std::move(policy);
+        m_net = std::make_unique<net::Client>(std::move(netOpts));
+        m_thread = std::thread([this, bundle = std::move(bundle), trackHeap] {
             setThreadRole(ThreadRole::HostLane);
-            run(bundle, table, trackHeap);
+            run(bundle, trackHeap);
         });
     }
     ~Guest() {
@@ -778,14 +783,14 @@ public:
     std::shared_ptr<Inbox> inbox() const { return m_inbox; }
     double startMs() const { return m_startMs.load(); }
     std::uint64_t heapBytes() const { return m_heap.bytes.load(std::memory_order_relaxed); }
-    web::NetStats netStats() const { return m_inbox->net.snapshot(); }
+    net::NetStats netStats() const { return m_net->stats(); }
 
 private:
-    void run(const std::filesystem::path& bundle, std::shared_ptr<const web::EgressTable> table, bool trackHeap) {
+    void run(const std::filesystem::path& bundle, bool trackHeap) {
         std::string failure;
         std::optional<GuestThread> guest;
         try {
-            guest.emplace(m_inbox, std::move(table), trackHeap, m_heap);
+            guest.emplace(m_inbox, *m_net, trackHeap, m_heap);
             std::ifstream in(bundle, std::ios::binary);
             if (!in) {
                 failure = "cannot read the provider guest bundle: " + bundle.string();
@@ -812,6 +817,7 @@ private:
     std::shared_ptr<Inbox> m_inbox;
     GuestHeap m_heap;
     std::atomic<double> m_startMs{0};
+    std::unique_ptr<net::Client> m_net;
     std::thread m_thread;
 };
 
@@ -849,7 +855,7 @@ Error guestError(const Json& end) {
     std::string message = err.value("message", std::string("provider error"));
     if (status == 401 || status == 403) return {Errc::Unauthorized, message, {}};
     if (status == 429) return {Errc::Busy, message, {}, true};
-    if (message.find("Refusing to fetch") != std::string::npos) return {Errc::NotGranted, message, {}};
+    if (message.find("Refusing ") != std::string::npos) return {Errc::NotGranted, message, {}};
     if (status == 0) return {Errc::Offline, message, {}, true};
     return {Errc::Internal, message, {}};
 }
@@ -952,24 +958,39 @@ ChatChunk chunkFrom(const Json& j, std::uint64_t turnId) {
     return c;
 }
 
-// Immutable after open, except the table's keys (mutex-guarded). Shared by
+// Immutable after open, except the policy's secrets (mutex-guarded). Shared by
 // the Work lane jobs, which can run after a call returns.
 struct Shared {
     std::shared_ptr<SecretSource> secrets;
-    std::shared_ptr<web::EgressTable> table;
+    std::shared_ptr<net::EgressPolicy> policy;
     ProviderGrants grants;
 
     bool granted(std::string_view id) const {
         return std::ranges::find(grants.providerIds, id) != grants.providerIds.end();
     }
-    // Work lane only. Reads the key into Provider net's table.
+    // Work lane only. Reads the key into the egress policy.
     bool readKey(const Offered& p) const {
         std::optional<std::string> key = secrets ? secrets->read(p.keyName) : std::nullopt;
         const bool present = key && !key->empty();
-        table->setKey(p.keyName, std::move(key));
+        policy->setSecret(p.keyName, std::move(key));
         return present;
     }
 };
+
+std::vector<std::string> splitProtocols(const char* protocols) {
+    std::vector<std::string> out;
+    if (protocols == nullptr) return out;
+    std::string_view sv(protocols);
+    std::size_t pos = 0;
+    while (pos < sv.size()) {
+        const auto comma = sv.find(',', pos);
+        const auto token = sv.substr(pos, comma == std::string_view::npos ? std::string_view::npos : comma - pos);
+        if (!token.empty()) out.emplace_back(token);
+        if (comma == std::string_view::npos) break;
+        pos = comma + 1;
+    }
+    return out;
+}
 
 // Thread-safe. The Work lane and the guest are internally synchronized; the
 // rest is immutable after construction.
@@ -977,19 +998,37 @@ class ProviderHostImpl final : public ProviderHost {
 public:
     ProviderHostImpl(ProviderOptions options, ProviderGrants grants)
         : m_options(std::move(options)), m_grants(std::move(grants)), m_work(1) {
-        std::vector<web::ProviderEgress> egress;
+        net::EgressConfig cfg;
+        cfg.publicMode = net::PublicEgressMode::PublicHttpsOnly;
         for (const auto& p : offeredProviders()) {
             // An ungranted provider gets no origin, base URL or key (D22).
             if (std::ranges::find(m_grants.providerIds, p.id) == m_grants.providerIds.end()) continue;
-            web::ProviderEgress e{p.id, p.keyName, p.origins, std::nullopt, p.authHeaders};
-            if (auto it = m_options.baseUrls.find(p.id); it != m_options.baseUrls.end()) e.baseUrl = it->second;
-            egress.push_back(std::move(e));
+            net::OriginRule rule;
+            rule.id = p.id;
+            rule.origins = p.origins;
+            if (auto it = m_options.baseUrls.find(p.id); it != m_options.baseUrls.end()) {
+                rule.baseUrl = it->second;
+            }
+            rule.secretName = p.keyName;
+            rule.authHeaders = p.authHeaders;
+            rule.keyPlaceholder = std::string(net::kKeyPlaceholder);
+            cfg.rules.push_back(std::move(rule));
         }
         const auto& pp = m_options.publicPolicy;
-        auto table = std::make_shared<web::EgressTable>(std::move(egress),
-                                                        web::PublicPolicy{pp.protocols, pp.urlAllowed, pp.addressAllowed});
-        m_shared = std::make_shared<const Shared>(Shared{m_options.secrets, table, m_grants});
-        m_guest = std::make_unique<Guest>(m_options.guestBundle, std::move(table), m_options.trackGuestHeap);
+        cfg.allowedSchemes = splitProtocols(pp.protocols);
+        if (pp.urlAllowed != nullptr) {
+            cfg.urlAllowed = [fn = pp.urlAllowed](std::string_view url) {
+                return fn(std::string(url));
+            };
+        }
+        if (pp.addressAllowed != nullptr) {
+            cfg.addressAllowed = [fn = pp.addressAllowed](const sockaddr* address) {
+                return fn(address);
+            };
+        }
+        auto policy = std::make_shared<net::EgressPolicy>(std::move(cfg));
+        m_shared = std::make_shared<const Shared>(Shared{m_options.secrets, policy, m_grants});
+        m_guest = std::make_unique<Guest>(m_options.guestBundle, std::move(policy), m_options.trackGuestHeap);
     }
 
     ProviderHostImpl(const ProviderHostImpl&) = delete;
@@ -1169,7 +1208,7 @@ public:
     }
 
     ProviderGuestStats stats() override {
-        const web::NetStats n = m_guest->netStats();
+        const net::NetStats n = m_guest->netStats();
         return {m_guest->startMs(), m_guest->heapBytes(), n.requests, n.refused, n.socketsClosed};
     }
 

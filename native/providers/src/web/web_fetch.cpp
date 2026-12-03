@@ -6,9 +6,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <deque>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -17,6 +19,8 @@
 
 namespace nodetool::web {
 namespace {
+
+using HeaderPair = std::pair<std::string, std::string>;
 
 JSClassID g_headersClassId = 0;
 JSClassID g_requestClassId = 0;
@@ -778,6 +782,7 @@ JSValue consoleDebug(JSContext*, JSValueConst, int, JSValueConst*) {
 struct ActiveTransfer {
   uint64_t streamId = 0;
   std::string url;
+  std::stop_source stop;
   std::optional<PromiseCap> openCap;
   NativeStreamController streamCtrl;
   JSValue signalObj = JS_UNDEFINED;
@@ -802,13 +807,15 @@ JSClassID g_fetchBridgeBoxClassId = 0;
 }  // namespace
 
 struct FetchBridge::Impl {
-  ProviderNet& client;
+  net::Client& client;
+  EventCallback onEvent;
+  uint64_t nextStreamId = 1;
   // Shared ownership justification (native-rules #1): AbortSignal and
   // ReadableStream cancel callbacks hold std::weak_ptr<ActiveTransfer> to
   // avoid dangling pointers if the transfer completes and is erased first.
   std::unordered_map<uint64_t, std::shared_ptr<ActiveTransfer>> transfers;
 
-  explicit Impl(ProviderNet& c) : client(c) {}
+  Impl(net::Client& c, EventCallback cb) : client(c), onEvent(std::move(cb)) {}
 
   void abortTransfer(JSContext* ctx, uint64_t id, JSValueConst reason) {
     auto it = transfers.find(id);
@@ -817,7 +824,7 @@ struct FetchBridge::Impl {
     if (tr->closed) return;
     tr->closed = true;
     tr->detachAbort(ctx);
-    client.cancel(id);
+    tr->stop.request_stop();
 
     JSValue errVal = !JS_IsUndefined(reason)
                          ? JS_DupValue(ctx, reason)
@@ -851,36 +858,47 @@ struct FetchBridge::Impl {
     }
 
     auto* hdrs = static_cast<HeadersState*>(JS_GetOpaque(reqHeadersGuard.get(), g_headersClassId));
-    FetchRequest req;
+    net::Request req;
     req.url = reqState->url;
     req.method = reqState->method;
     req.publicOnly = publicOnly;
-    if (hdrs) req.headers = hdrs->entries;
+    if (hdrs) {
+      req.headers.reserve(hdrs->entries.size());
+      for (const auto& [k, v] : hdrs->entries) {
+        req.headers.push_back({k, v});
+      }
+    }
 
     // Serialize body bytes.
+    std::vector<uint8_t> bodyBytes;
     JSValueConst bodyVal = reqBodyGuard.get();
     if (!JS_IsNull(bodyVal) && !JS_IsUndefined(bodyVal)) {
       std::string uspEncoded;
       if (JS_IsString(bodyVal)) {
         std::string s = jsToString(ctx, bodyVal);
-        req.body.assign(reinterpret_cast<const uint8_t*>(s.data()),
-                        reinterpret_cast<const uint8_t*>(s.data()) + s.size());
-      } else if (extractBytes(ctx, bodyVal, req.body)) {
-        // Extracted directly into req.body.
+        bodyBytes.assign(reinterpret_cast<const uint8_t*>(s.data()),
+                         reinterpret_cast<const uint8_t*>(s.data()) + s.size());
+      } else if (extractBytes(ctx, bodyVal, bodyBytes)) {
+        // Extracted directly into bodyBytes.
       } else if (isUrlSearchParams(ctx, bodyVal, uspEncoded)) {
         if (hdrs && !hdrs->has("content-type")) {
-          req.headers.emplace_back("content-type", "application/x-www-form-urlencoded;charset=UTF-8");
+          req.headers.push_back({"content-type", "application/x-www-form-urlencoded;charset=UTF-8"});
         }
-        req.body.assign(reinterpret_cast<const uint8_t*>(uspEncoded.data()),
-                        reinterpret_cast<const uint8_t*>(uspEncoded.data()) + uspEncoded.size());
+        bodyBytes.assign(reinterpret_cast<const uint8_t*>(uspEncoded.data()),
+                         reinterpret_cast<const uint8_t*>(uspEncoded.data()) + uspEncoded.size());
       } else {
         std::string s = jsToString(ctx, bodyVal);
-        req.body.assign(reinterpret_cast<const uint8_t*>(s.data()),
-                        reinterpret_cast<const uint8_t*>(s.data()) + s.size());
+        bodyBytes.assign(reinterpret_cast<const uint8_t*>(s.data()),
+                         reinterpret_cast<const uint8_t*>(s.data()) + s.size());
       }
     }
+    if (!bodyBytes.empty()) {
+      std::vector<std::byte> raw(bodyBytes.size());
+      std::memcpy(raw.data(), bodyBytes.data(), bodyBytes.size());
+      req.body = Bytes(std::move(raw));
+    }
 
-    uint64_t streamId = client.open(std::move(req));
+    const uint64_t streamId = nextStreamId++;
     auto tr = std::make_shared<ActiveTransfer>();
     tr->streamId = streamId;
     tr->url = reqState->url;
@@ -898,7 +916,48 @@ struct FetchBridge::Impl {
           });
     }
 
+    const auto stopToken = tr->stop.get_token();
     transfers.emplace(streamId, std::move(tr));
+
+    net::StreamHandlers handlers;
+    handlers.onHeaders = [cb = onEvent, streamId](const net::ResponseHead& head) -> bool {
+      FetchEvent ev;
+      ev.streamId = streamId;
+      ev.kind = FetchEventKind::Headers;
+      ev.status = head.status;
+      ev.statusText = head.statusText;
+      ev.headers = head.headers;
+      cb(std::move(ev));
+      return true;
+    };
+    handlers.onData = [cb = onEvent, streamId](std::span<const std::byte> data,
+                                               net::StreamControl) -> net::SinkAction {
+      if (!data.empty()) {
+        FetchEvent ev;
+        ev.streamId = streamId;
+        ev.kind = FetchEventKind::Chunk;
+        ev.chunk.assign(reinterpret_cast<const uint8_t*>(data.data()),
+                        reinterpret_cast<const uint8_t*>(data.data()) + data.size());
+        cb(std::move(ev));
+      }
+      return net::SinkAction::Continue;
+    };
+
+    auto op = client.stream(std::move(req), std::move(handlers), stopToken);
+    (void)std::move(op).forward([cb = onEvent, streamId](Result<net::ResponseHead> result) {
+      FetchEvent ev;
+      ev.streamId = streamId;
+      ev.kind = FetchEventKind::End;
+      if (result.has_value()) {
+        ev.ok = true;
+      } else {
+        ev.ok = false;
+        ev.aborted = (result.error().code == Errc::Cancelled);
+        ev.errorMessage = result.error().message;
+      }
+      cb(std::move(ev));
+    });
+
     return retPromise;
   }
 
@@ -918,14 +977,14 @@ struct FetchBridge::Impl {
         if (auto locked = weakTr.lock(); locked && !locked->closed) {
           locked->closed = true;
           locked->detachAbort(c);
-          client.cancel(locked->streamId);
+          locked->stop.request_stop();
           transfers.erase(locked->streamId);
         }
       };
 
       ScopedValue bodyStream(ctx, createNativeReadableStream(ctx, std::move(src), &tr->streamCtrl));
       auto hdrs = std::make_unique<HeadersState>();
-      for (const auto& [k, v] : ev.headers) hdrs->append(k, v);
+      for (const auto& h : ev.headers) hdrs->append(h.name, h.value);
 
       auto resp = std::make_unique<ResponseState>();
       resp->status = ev.status;
@@ -995,7 +1054,8 @@ struct FetchBridge::Impl {
   }
 };
 
-FetchBridge::FetchBridge(ProviderNet& client) : impl_(std::make_unique<Impl>(client)) {}
+FetchBridge::FetchBridge(net::Client& client, EventCallback onEvent)
+    : impl_(std::make_unique<Impl>(client, std::move(onEvent))) {}
 FetchBridge::~FetchBridge() = default;
 
 void FetchBridge::install(JSContext* ctx) {
@@ -1114,6 +1174,7 @@ bool FetchBridge::hasActiveTransfers() const {
 
 void FetchBridge::clearAll(JSRuntime* rt) {
   for (auto& [_, tr] : impl_->transfers) {
+    tr->stop.request_stop();
     tr->openCap.reset();
     if (!JS_IsUndefined(tr->signalObj)) {
       JS_FreeValueRT(rt, tr->signalObj);

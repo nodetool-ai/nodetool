@@ -1,17 +1,37 @@
 #pragma once
 
-#include "../provider_net.h"
+#include <nodetool/net/client.h>
 
 #include <quickjs.h>
+
+#include <cstdint>
+#include <functional>
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace nodetool::web {
 
-// Bridges C++ fetch() calls in QuickJS directly to ProviderNet.
+enum class FetchEventKind : std::uint8_t { Headers, Chunk, End };
+
+struct FetchEvent {
+  std::uint64_t streamId = 0;
+  FetchEventKind kind = FetchEventKind::End;
+  int status = 0;
+  std::string statusText;
+  std::vector<net::Header> headers;
+  std::vector<uint8_t> chunk;
+  bool ok = true;
+  bool aborted = false;
+  std::string errorMessage;
+};
+
+// Bridges C++ fetch() calls in QuickJS directly to nodetool::net::Client.
 // Thread affinity: QuickJS main thread only.
 class FetchBridge {
 public:
-  explicit FetchBridge(ProviderNet& client);
+  using EventCallback = std::function<void(FetchEvent)>;
+  FetchBridge(net::Client& client, EventCallback onEvent);
   ~FetchBridge();
 
   FetchBridge(const FetchBridge&) = delete;

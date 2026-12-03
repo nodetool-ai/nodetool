@@ -7,7 +7,7 @@
 // net_cancel_queued, check_key.
 #include "fake_vendor_server.h"
 #include "nodetool/providers/providers.h"
-#include "../src/provider_net.h"
+#include <nodetool/net/client.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -646,24 +646,39 @@ void testConcurrentHosts() {
     std::cout << "concurrent hosts ok\n";
 }
 
-// A cancel that reaches Provider net in the same batch as its open sends
+// A cancel that reaches nodetool_net in the same batch as its open sends
 // nothing (F4).
 void testNetCancelQueued() {
     fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
-    auto table = std::make_shared<const web::EgressTable>(std::vector<web::ProviderEgress>{},
-                                                          web::PublicPolicy{"http,https", loopbackHttp, anyAddress});
+    net::EgressConfig cfg;
+    cfg.publicMode = net::PublicEgressMode::PublicHttpsOnly;
+    cfg.allowedSchemes = {"http", "https"};
+    cfg.urlAllowed = [](std::string_view url) { return loopbackHttp(std::string(url)); };
+    cfg.addressAllowed = [](const sockaddr* addr) { return anyAddress(addr); };
+    auto policy = std::make_shared<net::EgressPolicy>(std::move(cfg));
+
     std::mutex m;
     std::condition_variable cv;
     int aborted = 0;
     constexpr int kStreams = 200;
     {
-        web::ProviderNet net(table, [&](web::FetchEvent ev) {
-            if (ev.kind != web::FetchEventKind::End) return;
-            std::lock_guard l(m);
-            if (ev.aborted) ++aborted;
-            cv.notify_all();
-        });
-        for (int i = 0; i < kStreams; ++i) net.cancel(net.open({"GET", server.origin() + "/page", {}, {}}));
+        net::ClientOptions opts;
+        opts.maxConcurrent = 64;
+        opts.egress = policy;
+        net::Client client(std::move(opts));
+        for (int i = 0; i < kStreams; ++i) {
+            std::stop_source stop;
+            net::Request req;
+            req.method = "GET";
+            req.url = server.origin() + "/page";
+            auto op = client.stream(std::move(req), {}, stop.get_token());
+            stop.request_stop();
+            (void)std::move(op).forward([&](Result<net::ResponseHead> res) {
+                std::lock_guard l(m);
+                if (!res && res.error().code == Errc::Cancelled) ++aborted;
+                cv.notify_all();
+            });
+        }
         std::unique_lock l(m);
         cv.wait_for(l, 5s, [&] { return aborted == kStreams; });
     }

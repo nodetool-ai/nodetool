@@ -17,21 +17,22 @@ if(NOT TARGET nodetool_media_store)
     add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../media-store
         ${CMAKE_CURRENT_BINARY_DIR}/nodetool_media_store EXCLUDE_FROM_ALL)
 endif()
-# QuickJS-ng, nlohmann_json and the safeFetch address table (gr::host in
-# src/host/http.h) come from the graph runner, pinned there.
+if(NOT TARGET nodetool_net)
+    add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../net
+        ${CMAKE_CURRENT_BINARY_DIR}/nodetool_net EXCLUDE_FROM_ALL)
+endif()
+# QuickJS-ng and nlohmann_json come from the graph runner, pinned there.
 if(NOT TARGET gr_kernel)
     add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../graph-runner
         ${CMAKE_CURRENT_BINARY_DIR}/graph-runner EXCLUDE_FROM_ALL)
 endif()
 set(BUILD_TESTING ${providers_saved_build_testing})
-find_package(CURL REQUIRED)
 find_package(Threads REQUIRED)
 
 # The Web APIs (src/web) come from experiments/quickjs-providers/host. They
 # move into native/graph-runner as one library in a later M9 step.
 add_library(nodetool_providers STATIC
     src/providers.cpp
-    src/provider_net.cpp
     src/web/web_abort.cpp
     src/web/web_crypto.cpp
     src/web/web_fetch.cpp
@@ -41,7 +42,7 @@ add_library(nodetool_providers STATIC
 target_include_directories(nodetool_providers PUBLIC include PRIVATE src)
 target_link_libraries(nodetool_providers
     PUBLIC nodetool_core nodetool_media_store
-    PRIVATE qjs gr_kernel gr_js nlohmann_json::nlohmann_json CURL::libcurl Threads::Threads)
+    PRIVATE nodetool_net qjs gr_kernel gr_js nlohmann_json::nlohmann_json Threads::Threads)
 if(NOT MSVC)
     target_compile_options(nodetool_providers PRIVATE -Wall -Wextra)
 endif()
@@ -66,7 +67,7 @@ if(BUILD_TESTING)
     add_dependencies(tst_providers provider_guest_bundle)
     target_compile_definitions(tst_providers PRIVATE
         NODETOOL_PROVIDER_GUEST_BUNDLE="${NODETOOL_PROVIDER_GUEST_BUNDLE}")
-    target_link_libraries(tst_providers PRIVATE nodetool_providers)
+    target_link_libraries(tst_providers PRIVATE nodetool_providers nodetool_net)
     foreach(case IN ITEMS stream tool cancel heap redirect refused models grants then agent_code agent_tool_error agent_cancel
             agent_approve agent_deny agent_approval_clock agent_approval_cancel responses web_fetch_no_key
             agent_cancel_no_call agent_cancel_sleep destroy_during_action then_destroy stats_any_thread
