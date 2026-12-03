@@ -358,7 +358,7 @@ struct State : std::enable_shared_from_this<State> {
         Request post{base.resolved(QUrl("/trpc/" + procedure)).toEncoded().toStdString(), {}, Priority::Interactive};
         post.post = true;
         post.body = QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString();
-        request(std::move(post), {}, [done = std::move(done)](Result<Response> response) { done(documentReply(std::move(response))); },
+        request(std::move(post), {}, [done = std::move(done)](Result<Response> response) { done(documentReply(std::move(response))); }, // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
                 std::move(opStop), !expectedInstance.empty());
     }
     void query(const QString& procedure, QJsonObject input, Priority priority, std::function<void(Result<QJsonValue>)> done) {

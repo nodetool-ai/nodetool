@@ -1,0 +1,232 @@
+// AutosaveController saves through Host Documents on the fake backend: the
+// lost-reply recovery walkthrough of the native Host design, section 7.4.
+
+#include "server/AutosaveController.h"
+
+#include <nodetool/host/detail/thread_role.h>
+#include <nodetool/host/fake.h>
+
+#include <QElapsedTimer>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QTemporaryDir>
+#include <QUndoStack>
+#include <QtTest>
+
+#include <algorithm>
+#include <memory>
+
+using namespace nt::server;
+namespace host = nodetool::host;
+
+namespace {
+
+class Bump : public QUndoCommand {
+public:
+    explicit Bump(int* value) : m_value(value) {}
+    void redo() override { ++*m_value; }
+    void undo() override { --*m_value; }
+
+private:
+    int* m_value;
+};
+
+QJsonObject rawDoc(int value) {
+    return QJsonObject{{QStringLiteral("id"), QStringLiteral("seq")},
+                       {QStringLiteral("projectId"), QStringLiteral("p")},
+                       {QStringLiteral("name"), QStringLiteral("n")},
+                       {QStringLiteral("fps"), 30},
+                       {QStringLiteral("width"), 1920},
+                       {QStringLiteral("height"), 1080},
+                       {QStringLiteral("updatedAt"), QStringLiteral("r0")},
+                       {QStringLiteral("tracks"), QJsonArray{}},
+                       {QStringLiteral("clips"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("a")},
+                                                                        {QStringLiteral("startMs"), value}}}}};
+}
+
+int storedStart(const std::string& body) {
+    const auto saved = QJsonDocument::fromJson(QByteArray::fromStdString(body)).object();
+    return saved.value(u"document").toObject().value(u"clips").toArray().at(0).toObject().value(u"startMs").toInt(-1);
+}
+
+// Thread-safe post onto the test thread, timing each callback on it.
+class TimedReceiver final : public host::Receiver {
+public:
+    void post(std::function<void()> fn) override {
+        QMetaObject::invokeMethod(qApp, [this, fn = std::move(fn)] {  // the test keeps this receiver alive past its loop
+            QElapsedTimer clock;
+            clock.start();
+            fn();
+            samples.push_back(clock.nsecsElapsed());
+        }, Qt::QueuedConnection);
+    }
+    std::vector<qint64> samples;
+};
+
+}  // namespace
+
+class TestAutosaveHost : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir m_dir;
+    std::shared_ptr<host::fake::DocumentServer> m_rows;
+    std::shared_ptr<host::Host> m_host;
+    std::unique_ptr<QUndoStack> m_undo;
+    int m_value = 0;
+    std::unique_ptr<AutosaveController> m_save;
+
+    int writes() const { return static_cast<int>(m_rows->writes(host::DocumentKind::Timeline, "seq")); }
+    void edit() { m_undo->push(std::make_unique<Bump>(&m_value).release()); }  // owned by the undo stack
+
+private slots:
+    void init() {
+        m_rows = std::make_shared<host::fake::DocumentServer>();
+        m_rows->put(host::DocumentKind::Timeline, "seq", "{}", "p");
+        host::Grants grants;
+        grants.readDocuments = grants.writeDocuments = {host::DocumentKind::Timeline};
+        m_host = host::fake::make({{}, std::make_shared<host::Lane>(2), "test", m_rows}, grants);
+        m_undo = std::make_unique<QUndoStack>();
+        m_value = 0;
+        SaveTarget target{QUrl(QStringLiteral("http://127.0.0.1:1")), {}, QStringLiteral("seq"), m_dir.path(), {}, m_host};
+        m_save = std::make_unique<AutosaveController>(AssetCacheRoot(m_dir.path()), target, m_undo.get(),
+                                                      [this] { return rootFromJson(rawDoc(m_value)); }, QStringLiteral("r0"));
+        m_save->setQuitFallbackDirs({m_dir.filePath(QStringLiteral("fallback"))});
+        m_save->setExternalSync(false);
+        m_save->setAutosave(false);
+        m_save->setRetryBaseMs(60000);
+    }
+    void cleanup() {
+        QTRY_COMPARE_WITH_TIMEOUT(AutosaveController::liveFetchWorkers(), 0, 5000);
+        m_save.reset();
+        m_undo.reset();
+        (void)m_host->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1));
+        m_host.reset();
+    }
+
+    // Walkthrough steps 1 to 5, no other writer: B survives and A is written once.
+    void lostReplyThenEditKeepsB() {
+        edit();
+        m_rows->loseNextReply(host::Errc::Timeout);
+        QVERIFY(!m_save->saveNow().ok);
+        const QString pending = m_save->pendingMutationId();
+        QCOMPARE(pending.size(), 32);
+        QCOMPARE(writes(), 1);
+        QCOMPARE(m_save->baseUpdatedAt(), QStringLiteral("r0"));
+        edit();
+        const auto saved = m_save->saveNow();
+        QVERIFY2(saved.ok, qPrintable(saved.error));
+        QCOMPARE(writes(), 2);
+        QCOMPARE(storedStart(m_rows->body(host::DocumentKind::Timeline, "seq")), 2);
+        QCOMPARE(m_save->baseUpdatedAt(), QStringLiteral("r2"));
+        QVERIFY(m_save->pendingMutationId().isEmpty());
+        QVERIFY(!m_save->dirty());
+        QVERIFY(!m_save->conflict());
+    }
+
+    // Another writer after A: the repeat returns R1, B on R1 conflicts and never overwrites R2.
+    void lostReplyThenConcurrentWriterConflicts() {
+        edit();
+        m_rows->loseNextReply(host::Errc::Offline);
+        QVERIFY(!m_save->saveNow().ok);
+        m_rows->writeConcurrently(host::DocumentKind::Timeline, "seq", "{\"other\":true}");
+        edit();
+        const auto saved = m_save->saveNow();
+        QVERIFY(!saved.ok);
+        QVERIFY(saved.conflict);
+        QVERIFY(m_save->conflict());
+        QCOMPARE(m_rows->body(host::DocumentKind::Timeline, "seq"), std::string("{\"other\":true}"));
+        QCOMPARE(writes(), 1);
+        QVERIFY(m_save->pendingMutationId().isEmpty());
+    }
+
+    void concurrentWriterConflicts() {
+        m_rows->writeConcurrently(host::DocumentKind::Timeline, "seq", "{\"other\":true}");
+        edit();
+        const auto saved = m_save->saveNow();
+        QVERIFY(saved.conflict);
+        QCOMPARE(m_rows->body(host::DocumentKind::Timeline, "seq"), std::string("{\"other\":true}"));
+        QCOMPARE(writes(), 0);
+    }
+
+    void outcomeUnknownKeepsThePendingSave_data() {
+        QTest::addColumn<int>("code");
+        QTest::addColumn<bool>("kept");
+        QTest::newRow("timeout") << int(host::Errc::Timeout) << true;
+        QTest::newRow("offline") << int(host::Errc::Offline) << true;
+        QTest::newRow("cancelled") << int(host::Errc::Cancelled) << true;
+        QTest::newRow("server-error") << int(host::Errc::Internal) << true;
+        QTest::newRow("invalid") << int(host::Errc::Invalid) << false;
+    }
+    void outcomeUnknownKeepsThePendingSave() {
+        QFETCH(int, code);
+        QFETCH(bool, kept);
+        edit();
+        m_rows->failNext(static_cast<host::Errc>(code));
+        QVERIFY(!m_save->saveNow().ok);
+        const QString pending = m_save->pendingMutationId();
+        QCOMPARE(!pending.isEmpty(), kept);
+        if (!kept) return;
+        m_rows->failNext(static_cast<host::Errc>(code));
+        QVERIFY(!m_save->saveNow().ok);
+        QCOMPARE(m_save->pendingMutationId(), pending);
+        QVERIFY(m_save->saveNow().ok);
+        QCOMPARE(writes(), 1);
+        QVERIFY(m_save->pendingMutationId().isEmpty());
+    }
+
+    void noSaveRunsOnTheUiThread() {
+        edit();
+        m_rows->loseNextReply(host::Errc::Timeout);
+        QVERIFY(!m_save->saveNow().ok);
+        edit();
+        QVERIFY(m_save->saveNow().ok);
+        const auto roles = m_rows->saveRoles();
+        QCOMPARE(roles.size(), std::size_t(3));
+        for (const auto role : roles) QVERIFY(role == host::ThreadRole::HostLane);
+    }
+
+    // T6: Host work on the UI thread per event: submission and the delivered callback.
+    void t6UiThreadHostWork() {
+        auto receiver = std::make_shared<TimedReceiver>();
+        const QByteArray body = QJsonDocument(rawDoc(0)).toJson(QJsonDocument::Compact).repeated(20000);
+        auto shared = std::make_shared<const QByteArray>(body);
+        const auto view = std::as_bytes(std::span(shared->constData(), static_cast<std::size_t>(shared->size())));
+        std::vector<qint64> submits;
+        int wrongThread = 0;
+        QString base = QStringLiteral("r0");
+        for (int i = 0; i < 200; ++i) {
+            QElapsedTimer clock;
+            clock.start();
+            const auto id = QUuid::createUuid().toString(QUuid::Id128).toStdString();
+            auto op = m_host->documents().save({host::DocumentKind::Timeline, "seq", id, {base.toStdString(), 0},
+                                                host::Bytes::adopt(shared, view), {}});
+            bool done = false;
+            auto task = std::move(op).then(receiver, [&done, &base, &wrongThread](host::Result<host::SaveResult> r) {
+                if (!r && r.error().code == host::Errc::WrongThread) ++wrongThread;
+                if (r) base = QString::fromStdString(r.value().revision.updatedAt);
+                done = true;
+            });
+            submits.push_back(clock.nsecsElapsed());
+            QTRY_VERIFY(done);
+        }
+        std::sort(submits.begin(), submits.end());
+        const double p99Ms = double(submits[submits.size() * 99 / 100]) / 1e6;
+        auto& callbacks = receiver->samples;
+        std::sort(callbacks.begin(), callbacks.end());
+        const double maxMs = double(submits.back()) / 1e6;
+        const double callbackMs = double(callbacks[callbacks.size() * 99 / 100]) / 1e6;
+        std::printf("T6 body_bytes=%lld submit_p99_ms=%.4f submit_max_ms=%.4f callback_p99_ms=%.4f wrong_thread=%d\n",
+                    static_cast<long long>(body.size()), p99Ms, maxMs, callbackMs, wrongThread);
+        QCOMPARE(wrongThread, 0);
+        QVERIFY2(p99Ms <= 0.2 && callbackMs <= 0.2, "T6: at most 0.2 ms of Host work per UI event");
+    }
+};
+
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+    host::setThreadRole(host::ThreadRole::Ui);
+    TestAutosaveHost test;
+    return QTest::qExec(&test, argc, argv);
+}
+
+#include "tst_autosavehost.moc"
