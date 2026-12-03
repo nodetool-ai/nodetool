@@ -43,12 +43,32 @@ export interface PackageAssetResolution {
   path: string;
   /** Absolute path the asset resolved to, or null when resolution failed. */
   resolvedPath: string | null;
-  /** "package" = via package exports (dev/npm), "importer" = next to the importing module (packaged bundle). */
-  via: "package" | "importer" | null;
+  /** "package" = via package exports (dev/npm), "importer" = next to the importing module (packaged bundle), "embedded" = registered in memory for non-Node runtimes. */
+  via: "package" | "importer" | "embedded" | null;
   error?: string;
 }
 
 const resolutions = new Map<string, PackageAssetResolution>();
+const embeddedJsonAssets = new Map<string, object>();
+
+/**
+ * Register a pre-bundled JSON package asset so non-Node runtimes (browser
+ * workers, QuickJS-ng guests) can satisfy {@link loadPackageAssetJson} without
+ * filesystem access while keeping the registry check intact.
+ */
+export function registerPackageAssetJson<T extends object>(
+  ref: PackageAssetRef,
+  value: T,
+  registry: readonly PackageAssetRef[] = PACKAGE_RUNTIME_ASSETS
+): void {
+  if (!findPackageAsset(ref.pkg, ref.path, registry)) {
+    throw new Error(
+      `Package asset ${ref.pkg}/${ref.path} is not registered. Add it to ` +
+        `PACKAGE_RUNTIME_ASSETS in @nodetool-ai/config/src/package-asset-registry.ts.`
+    );
+  }
+  embeddedJsonAssets.set(`${ref.pkg}/${ref.path}`, value);
+}
 
 /** Every asset requested so far and how it resolved. */
 export function getPackageAssetResolutions(): PackageAssetResolution[] {
@@ -143,6 +163,20 @@ export function loadPackageAssetJson<T>(
   importerUrl: string,
   registry: readonly PackageAssetRef[] = PACKAGE_RUNTIME_ASSETS
 ): T {
+  const key = `${ref.pkg}/${ref.path}`;
+  if (embeddedJsonAssets.has(key)) {
+    if (!findPackageAsset(ref.pkg, ref.path, registry)) {
+      throw new Error(
+        `Package asset ${key} is not registered. Add it to ` +
+          `PACKAGE_RUNTIME_ASSETS in @nodetool-ai/config/src/package-asset-registry.ts ` +
+          `so the Electron packaging stages and verifies it.`
+      );
+    }
+    record({ pkg: ref.pkg, path: ref.path, resolvedPath: `embedded:${key}`, via: "embedded" });
+    // SAFETY: `T` is the shape the caller names for this registered asset;
+    // `registerPackageAssetJson` stored the matching JSON value under `key`.
+    return embeddedJsonAssets.get(key) as T;
+  }
   const resolved = resolvePackageAssetPath(ref, importerUrl, registry);
   const req = nodeModule!.createRequire(importerUrl);
   // SAFETY: `T` is the shape the caller names for this registered asset;

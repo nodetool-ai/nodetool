@@ -36,6 +36,7 @@ import {
 } from "./base-provider.js";
 import { createLogger } from "@nodetool-ai/config";
 import { recordGenerationReceiptAsync } from "../generation-receipt.js";
+import { decodeBase64, encodeBase64 } from "../media-ref-bytes.js";
 import type {
   ImageModel,
   ImageToImageParams,
@@ -240,7 +241,7 @@ export class ReveProvider extends BaseProvider {
     if (!json.image) {
       throw new Error(`Reve returned no image: ${JSON.stringify(json)}`);
     }
-    return new Uint8Array(Buffer.from(json.image, "base64"));
+    return decodeBase64(json.image);
   }
 
   override async textToImage(params: TextToImageParams): Promise<Uint8Array> {
@@ -276,7 +277,7 @@ export class ReveProvider extends BaseProvider {
     if (sources.length === 1) {
       const body: Record<string, unknown> = {
         edit_instruction: params.prompt,
-        reference_image: Buffer.from(sources[0]).toString("base64")
+        reference_image: encodeBase64(sources[0])
       };
       if (aspectRatio) body.aspect_ratio = aspectRatio;
       // Stryker disable next-line StringLiteral,ObjectLiteral: diagnostic log, not asserted.
@@ -286,7 +287,7 @@ export class ReveProvider extends BaseProvider {
 
     const body: Record<string, unknown> = {
       prompt: params.prompt,
-      reference_images: sources.map((b) => Buffer.from(b).toString("base64"))
+      reference_images: sources.map((b) => encodeBase64(b))
     };
     if (aspectRatio) body.aspect_ratio = aspectRatio;
     // Stryker disable next-line StringLiteral,ObjectLiteral: diagnostic log, not asserted.

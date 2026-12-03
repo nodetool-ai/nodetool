@@ -1,6 +1,7 @@
 import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 import { z } from "zod";
 import { recordGenerationReceiptAsync } from "../generation-receipt.js";
+import { decodeBase64 } from "../media-ref-bytes.js";
 import { BaseProvider, type ProviderCapability } from "./base-provider.js";
 import { fetchWithRetry, sleep } from "./http-transport.js";
 import { sniffImageMime } from "./image-mime.js";
@@ -224,7 +225,7 @@ export class UseapiProvider extends BaseProvider {
     } else {
       const image = (job.media ?? job.response?.media)?.find((item) => item.image?.generatedImage)?.image?.generatedImage;
       if (image?.fifeUrl) return this.download(image.fifeUrl, signal);
-      if (image?.encodedImage) return Buffer.from(image.encodedImage, "base64");
+      if (image?.encodedImage) return decodeBase64(image.encodedImage);
     }
     throw new Error(`useapi ${service} image job completed without an image`);
   }
@@ -245,7 +246,7 @@ export class UseapiProvider extends BaseProvider {
     const result = await this.request(path, {
       method: "POST",
       headers: this.headers(sniffImageMime(bytes) ?? "image/png"),
-      body: Buffer.from(bytes),
+      body: new Uint8Array(bytes),
       signal
     });
     const ref = service === "dreamina" ? result.assetRef : result.mediaGenerationId?.mediaGenerationId;

@@ -26,10 +26,11 @@ export class WhisperCppProvider extends BaseProvider {
   readonly gpuBackend: string | undefined;
   constructor(secrets: WhisperSettings = {}) {
     super("whisper_cpp");
+    const env = typeof process !== "undefined" ? process.env : {};
     this.modelsDir =
-      secrets.WHISPER_CPP_MODELS_DIR || process.env.WHISPER_CPP_MODELS_DIR;
+      secrets.WHISPER_CPP_MODELS_DIR || env.WHISPER_CPP_MODELS_DIR;
     this.gpuBackend =
-      secrets.WHISPER_CPP_GPU_BACKEND || process.env.WHISPER_CPP_GPU_BACKEND;
+      secrets.WHISPER_CPP_GPU_BACKEND || env.WHISPER_CPP_GPU_BACKEND;
   }
   static override requiredSecrets(): string[] {
     return [];

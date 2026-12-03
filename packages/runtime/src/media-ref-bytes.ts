@@ -44,7 +44,7 @@ const nativeBase64 = (): NativeBase64 =>
  * polyfill that is hundreds of times slower. It rejects text that `Buffer`
  * accepts (base64url, stray characters), so that text takes the old path.
  */
-function decodeBase64(b64: string): Uint8Array {
+export function decodeBase64(b64: string): Uint8Array {
   const { fromBase64 } = nativeBase64();
   if (fromBase64) {
     try {

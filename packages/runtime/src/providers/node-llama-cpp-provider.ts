@@ -337,15 +337,16 @@ export class NodeLlamaCppProvider extends BaseProvider {
     } = {}
   ) {
     super("node_llama_cpp");
+    const env = typeof process !== "undefined" ? process.env : {};
     this.modelsDir =
       secrets.NODE_LLAMA_CPP_MODELS_DIR ||
-      process.env.NODE_LLAMA_CPP_MODELS_DIR ||
+      env.NODE_LLAMA_CPP_MODELS_DIR ||
       undefined;
     this.modelFolders =
-      secrets.MODEL_FOLDERS || process.env.MODEL_FOLDERS || undefined;
+      secrets.MODEL_FOLDERS || env.MODEL_FOLDERS || undefined;
     const backend = (
       secrets.NODE_LLAMA_CPP_GPU_BACKEND ||
-      process.env.NODE_LLAMA_CPP_GPU_BACKEND ||
+      env.NODE_LLAMA_CPP_GPU_BACKEND ||
       ""
     ).toLowerCase();
     this.gpuBackend =

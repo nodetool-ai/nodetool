@@ -33,7 +33,7 @@ export class ContextCache {
       },
       Math.min(idleMs, 60000)
     );
-    this.timer.unref();
+    this.timer?.unref?.();
   }
   private async release(key: string, entry: Entry): Promise<void> {
     this.entries.delete(key);

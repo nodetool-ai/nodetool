@@ -44,8 +44,9 @@ export class LlamaProvider extends OpenAICompatProvider {
     },
     options: LlamaProviderOptions = {}
   ) {
+    const env = typeof process !== "undefined" ? process.env : {};
     const raw =
-      options.baseURL ?? secrets.LLAMA_CPP_URL ?? process.env.LLAMA_CPP_URL;
+      options.baseURL ?? secrets.LLAMA_CPP_URL ?? env.LLAMA_CPP_URL;
     if (!raw || !String(raw).trim()) {
       throw new Error("LLAMA_CPP_URL is required");
     }
@@ -66,7 +67,7 @@ export class LlamaProvider extends OpenAICompatProvider {
     this._llamaFetch = fetchFn;
     this._llamaApiKey = llamaApiKey;
     const contextLength = Number(
-      (secrets.LLAMA_CPP_CONTEXT_LENGTH || process.env.LLAMA_CPP_CONTEXT_LENGTH || "").trim()
+      (secrets.LLAMA_CPP_CONTEXT_LENGTH || env.LLAMA_CPP_CONTEXT_LENGTH || "").trim()
     );
     this.contextLength =
       Number.isInteger(contextLength) && contextLength > 0 ? contextLength : null;
