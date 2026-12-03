@@ -1,7 +1,7 @@
-#include <nodetool/host/compat/ServerClient.h>
+#include <nodetool/legacy/compat/ServerClient.h>
 
 #include <nodetool/account/qt/ServerToken.h>
-#include <nodetool/host/compat/ServerIdentity.h>
+#include <nodetool/legacy/compat/ServerIdentity.h>
 
 #include <QCryptographicHash>
 #include <QElapsedTimer>

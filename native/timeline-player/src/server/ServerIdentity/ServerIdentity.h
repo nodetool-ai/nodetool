@@ -1,2 +1,2 @@
 #pragma once
-#include <nodetool/host/compat/ServerIdentity.h>
+#include <nodetool/legacy/compat/ServerIdentity.h>

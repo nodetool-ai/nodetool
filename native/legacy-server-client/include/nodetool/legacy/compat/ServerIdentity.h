@@ -1,6 +1,6 @@
 #pragma once
 
-#include <nodetool/host/compat/ServerClient.h>
+#include <nodetool/legacy/compat/ServerClient.h>
 #include <QString>
 #include <functional>
 #include <stop_token>

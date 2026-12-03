@@ -132,15 +132,15 @@ def module_policy(module):
         }
     if module.name == 'timeline-player':
         return {
-            # Host M2 moves AssetCache and the ServerClient transport into
-            # nodetool_host_server. The player server library forwards to it.
-            'subdirs': {'../ui_primitives', '../kernels', '../audio-io', '../host/core', '../host/server'},
+            # Legacy AssetCache, ServerClient and ServerIdentity live in
+            # nodetool_legacy_server_client. The player server library forwards to it.
+            'subdirs': {'../ui_primitives', '../kernels', '../audio-io', '../host/core', '../host/server', '../legacy-server-client'},
             'include_paths': {('nodetool_timeline_player_server', '../account/qt/include')},
             # The pinned immer of the typed document (timeline docs, D11 and D12).
             'cmake_includes': {'${CMAKE_CURRENT_LIST_DIR}/../cmake/Immer.cmake'},
             'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.TimelinePlayer'},
             'targets': {
-                'nodetool_timeline_scene', 'nodetool_timeline_media_io', 'nodetool_host_core', 'nodetool_host_server', 'yogacore', 'immer',
+                'nodetool_timeline_scene', 'nodetool_timeline_media_io', 'nodetool_host_core', 'nodetool_host_server', 'nodetool_legacy_server_client', 'yogacore', 'immer',
                 'nodetool_timeline_decode', 'nodetool_timeline_audio', 'nodetool_timeline_hooks',
                 'nodetool_timeline_player', 'nodetool_timeline_playerplugin', 'nodetool_timeline_player_server',
                 'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_kernels',

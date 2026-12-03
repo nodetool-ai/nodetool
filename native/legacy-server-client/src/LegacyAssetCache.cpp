@@ -1,4 +1,4 @@
-#include <nodetool/host/compat/AssetCache.h>
+#include <nodetool/legacy/compat/AssetCache.h>
 
 #include <nodetool/host/cache.h>
 #include <QDateTime>

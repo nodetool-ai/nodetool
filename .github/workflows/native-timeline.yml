@@ -24,6 +24,7 @@ on:
     paths:
       - "native/timeline/**"
       - "native/timeline-player/**"
+      - "native/legacy-server-client/**"
       - "native/host/core/**"
       - "native/juce-bridge/**"
       - "native/instruments/**"
@@ -47,6 +48,7 @@ on:
     paths:
       - "native/timeline/**"
       - "native/timeline-player/**"
+      - "native/legacy-server-client/**"
       - "native/host/core/**"
       - "native/juce-bridge/**"
       - "native/instruments/**"

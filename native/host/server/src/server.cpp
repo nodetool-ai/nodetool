@@ -1,5 +1,5 @@
 #include <nodetool/host/server.h>
-#include <nodetool/host/compat/ServerIdentity.h>
+#include "identity_write.h"
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -363,25 +363,10 @@ struct State : std::enable_shared_from_this<State> {
         auto self = shared_from_this();
         auto deliver = std::make_shared<Reply>(std::move(pending.reply));
         (void)post(Priority::Interactive, [self, pending = std::move(pending), deliver]() mutable {
-            QNetworkRequest request(QUrl(QString::fromStdString(pending.request.url)));
-            for (const auto& [key, value] : pending.request.headers)
-                request.setRawHeader(QByteArray::fromStdString(key), QByteArray::fromStdString(value));
-            request.setRawHeader("Content-Type", "application/json");
             StopLink link(self->stop.get_token(), pending.opStop);
-            const auto written = nt::server::identity::write(request, QByteArray::fromStdString(self->expectedInstance),
-                QByteArray::fromStdString(pending.request.body), nullptr, {}, 30000, 0, link.source.get_token());
+            auto written = internal::identityWrite(pending.request, self->expectedInstance, 30000, link.source.get_token());
             if (self->expired()) { fire(deliver, Result<Response>(Error{Errc::SignedOut, "account signed out", {}})); return; }
-            if (!written.code.isEmpty()) {
-                const auto message = written.error.toStdString();
-                fire(deliver, Result<Response>(written.code == "WRONG_SERVER" ? Error{Errc::WrongServer, message, {}} :
-                    written.code == "CANCELLED" ? detail::cancelled() :
-                    written.code == "TIMEOUT" ? Error{Errc::Timeout, message, {}, true} : Error{Errc::Offline, message, {}, true}));
-                return;
-            }
-            Response response{written.response.status, {}, written.response.body.toStdString()};
-            for (auto it = written.response.headers.begin(); it != written.response.headers.end(); ++it)
-                response.headers[it.key().toStdString()] = it.value().toStdString();
-            fire(deliver, Result<Response>(std::move(response)));
+            fire(deliver, std::move(written));
         }, [deliver](Error error) { fire(deliver, Result<Response>(std::move(error))); });
     }
     void mutate(const QString& procedure, const QJsonObject& input, std::stop_token opStop, std::function<void(Result<QJsonValue>)> done) {

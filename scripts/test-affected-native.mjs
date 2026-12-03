@@ -166,6 +166,7 @@ export const PROJECTS = {
     dependsOn: ["kernels", "host/server", "host/fake", "host/providers", "host/secrets", "host/settings"],
     sharedDirs: [
       "native/timeline-player",
+      "native/legacy-server-client",
       "native/juce-bridge",
       "native/instruments",
       "native/cmake",
@@ -206,8 +207,7 @@ export const PROJECTS = {
   // Keys (D28) build native/account for the OS credential store.
   "host/secrets": { dependsOn: ["host/core", "account"] },
   "host/settings": { dependsOn: ["host/core"] },
-  // The server reads native/account/qt/include.
-  "host/server": { dependsOn: ["host/cache", "host/fake"], sharedDirs: ["native/account/qt/include"] }
+  "host/server": { dependsOn: ["host/cache", "host/fake"] }
 };
 
 export function projectConfig(name) {

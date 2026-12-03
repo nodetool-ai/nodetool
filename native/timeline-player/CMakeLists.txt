@@ -445,6 +445,9 @@ target_include_directories(nodetool_timeline_player PRIVATE src/model src/playba
 if(NOT TARGET nodetool_host_server)
     add_subdirectory(../host/server ${CMAKE_CURRENT_BINARY_DIR}/host-server)
 endif()
+if(NOT TARGET nodetool_legacy_server_client)
+    add_subdirectory(../legacy-server-client ${CMAKE_CURRENT_BINARY_DIR}/legacy-server-client)
+endif()
 
 add_library(nodetool_timeline_player_server STATIC
     src/server/ServerTimelineMedia.cpp
@@ -459,7 +462,7 @@ add_library(nodetool_timeline_player_server STATIC
     src/server/ServerTimelineLoader.h
     src/server/ServerTimelineLoader.cpp)
 set_target_properties(nodetool_timeline_player_server PROPERTIES AUTOMOC ON)
-target_link_libraries(nodetool_timeline_player_server PUBLIC nodetool_timeline_scene Qt6::Network nodetool_host_server)
+target_link_libraries(nodetool_timeline_player_server PUBLIC nodetool_timeline_scene Qt6::Network nodetool_host_server nodetool_legacy_server_client)
 target_compile_options(nodetool_timeline_player_server PRIVATE ${NT_PLAYER_WARNINGS})
 
 if(BUILD_TESTING)

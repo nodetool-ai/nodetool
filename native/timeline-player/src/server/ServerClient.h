@@ -1,2 +1,2 @@
 #pragma once
-#include <nodetool/host/compat/ServerClient.h>
+#include <nodetool/legacy/compat/ServerClient.h>

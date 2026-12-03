@@ -14,7 +14,7 @@ the native node editor. The
 | `nodetool_timeline_audio` | `nodetool_timeline_scene` (with `nodetool_audio_io`), FFmpeg, `nodetool_kernels`, platform audio libraries | The playback engine, mixer, audio sources, shuttle stretch, effects, mix and output-device hooks, time-remapped audio, mixer automation, and loudness processing |
 | `nodetool_timeline_hooks` | `nodetool_timeline_decode`, `nodetool_timeline_audio` | Explicit [standard hook](#standard-hooks) registration for hosts with or without QML |
 | `nodetool_timeline_player`, `nodetool_timeline_playerplugin` | `nodetool_timeline_decode`, `nodetool_timeline_audio`, `nodetool_ui_primitives`, Qt Qml and Quick | The [QML module](#qml-module) `NodeTool.TimelinePlayer`: `PlaybackClock`, `PreviewCompositor`, `HwWindow`, the composite shaders (`shaders/`), `TimelinePlayerController` and `TimelinePlayer.qml` |
-| `nodetool_timeline_player_server` | Qt Network, `nodetool_timeline_scene`, `nodetool_host_server` | `ServerTimelineLoader`, tRPC, media resolution and cache leases |
+| `nodetool_timeline_player_server` | Qt Network, `nodetool_timeline_scene`, `nodetool_host_server`, `nodetool_legacy_server_client` | `ServerTimelineLoader`, tRPC, media resolution and cache leases |
 | `yogacore` | none | [Yoga 3.2.1](third_party/yoga/README.md), the flex layout engine, unchanged |
 
 `src/` keeps the folder layout of `native/timeline/src`. Both projects put
@@ -244,12 +244,12 @@ with its Host error code. `downloadsBeforeDocument` is zero. Media probes
 run in the decoders after lease delivery.
 
 `server/AssetCache.h` forwards to the compatibility API in
-`nodetool_host_server`. M7 readers retain Range resume in compatibility
+`nodetool_legacy_server_client`. M7 readers retain Range resume in compatibility
 staging files, and publish completed payloads through `nodetool_host_cache`.
 Both APIs use the same completed files and OS lease pins. Compatibility
 paths are available to existing path readers. New decoders use leases.
 `ServerClient` retains its writes and instance proof through its forwarding
-header. Its wire implementation lives in `nodetool_host_server`.
+header. Its wire implementation lives in `nodetool_legacy_server_client`.
 
 ## Build
 

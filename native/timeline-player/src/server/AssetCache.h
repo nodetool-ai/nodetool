@@ -1,2 +1,2 @@
 #pragma once
-#include <nodetool/host/compat/AssetCache.h>
+#include <nodetool/legacy/compat/AssetCache.h>
