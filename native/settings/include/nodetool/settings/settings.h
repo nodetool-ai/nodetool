@@ -1,10 +1,9 @@
-// Host::settings() (design D29): the Setting rows and the saved tool rules,
-// through the settings module (service-modules.md S7). "Always allow" is one
-// tool rule, stored in a Setting row, so it lasts across restarts and the web
-// Settings page reads the same row.
+// Setting rows and saved tool rules, through the settings module. "Always
+// allow" is one tool rule, stored in a Setting row, so it lasts across
+// restarts and the web Settings page reads the same row.
 #pragma once
 
-#include "nodetool/host/result.h"
+#include "nodetool/core/result.h"
 
 #include <cstdint>
 #include <functional>
@@ -13,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace nodetool::host {
+namespace nodetool {
 
 enum class ToolRule : std::uint8_t { Ask, AlwaysAllow };
 
@@ -31,8 +30,7 @@ public:
     virtual Op<std::vector<std::string>> setToolRule(std::string name, ToolRule rule) = 0;
 };
 
-// One call of the settings procedures on a module instance, such as the
-// write instance of the local backend (LocalHost::writeCaller).
+// One call of the settings procedures on a module instance.
 using ModuleCall = std::function<Op<Bytes>(std::string procedure, std::string input, Priority priority)>;
 
 // One tRPC call of the server backend: `input` and the result are JSON.
@@ -54,4 +52,4 @@ std::unique_ptr<Settings> memory(std::shared_ptr<MemoryStore> store);
 
 } // namespace settings
 
-} // namespace nodetool::host
+} // namespace nodetool

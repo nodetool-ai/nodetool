@@ -1,10 +1,10 @@
-// Host::secrets() (design D21, D28): provider keys by name. A value goes in
-// through set and never comes out to the app: list gives names and whether
-// each is configured, and source() gives the keys to the provider host only.
+// Provider keys by name. A value goes in through set and never comes out to
+// the app: list gives names and whether each is configured, and source() gives
+// the keys to the provider host only.
 #pragma once
 
-#include "nodetool/host/result.h"
-#include "nodetool/host/secret_source.h"
+#include "nodetool/core/result.h"
+#include "nodetool/secrets/secret_source.h"
 
 #include <cstdint>
 #include <functional>
@@ -14,7 +14,7 @@
 #include <string_view>
 #include <vector>
 
-namespace nodetool::host {
+namespace nodetool {
 
 // Immutable values, safe to hand to another thread.
 struct SecretInfo {
@@ -39,7 +39,7 @@ public:
     // Checks the stored key with the vendor.
     virtual Op<SecretCheck> check(std::string name) = 0;
     // The keys for ProviderOptions::secrets. Null for the server backend,
-    // where provider calls run on the server (D23).
+    // where provider calls run on the server.
     virtual std::shared_ptr<SecretSource> source() = 0;
 };
 
@@ -52,7 +52,7 @@ public:
     virtual bool remove(std::string_view name) = 0;  // false: nothing stored
 };
 
-// Runs the vendor check of one key. The value stays in the Host.
+// Runs the vendor check of one key. The value stays in the backend.
 using SecretChecker = std::function<Op<SecretCheck>(std::string name, std::string value)>;
 
 // One tRPC call of the server backend: `input` and the result are JSON.
@@ -60,8 +60,8 @@ using SecretCall = std::function<Op<std::string>(std::string procedure, std::str
 
 namespace secrets {
 
-// The OS keychain: service `ai.nodetool.provider`, account the key name
-// (section 7.9). Returns null when this computer has no credential store.
+// The OS keychain: service `ai.nodetool.provider`, account the key name.
+// Returns null when this computer has no credential store.
 std::shared_ptr<SecretItems> keychainItems();
 
 // Items in memory, for tests and the fake.
@@ -77,4 +77,4 @@ std::unique_ptr<Secrets> server(SecretCall call);
 
 } // namespace secrets
 
-} // namespace nodetool::host
+} // namespace nodetool

@@ -1,7 +1,6 @@
-#include "nodetool/host/settings.h"
+#include "nodetool/settings/settings.h"
 
-#include "nodetool/host/documents.h"  // detail::link
-#include "nodetool/host/lane.h"
+#include "nodetool/core/lane.h"
 
 #include <nlohmann/json.hpp>
 
@@ -9,7 +8,7 @@
 #include <mutex>
 #include <set>
 
-namespace nodetool::host {
+namespace nodetool {
 
 namespace settings {
 
@@ -32,6 +31,17 @@ template<class T> Op<T> failed(Error error) {
     auto op = completion.operation();
     completion.complete(std::move(error));
     return op;
+}
+
+template<class A, class B, class F> void link(Op<A> op, Completion<B> out, F map) {
+    using Callback = std::stop_callback<std::function<void()>>;
+    auto holder = std::make_shared<std::unique_ptr<Callback>>();
+    auto inner = std::move(op).forward([out, holder, map = std::move(map)](Result<A> value) mutable {
+        map(std::move(value), out);
+    });
+    *holder = std::make_unique<Callback>(out.stopToken(), std::function<void()>([inner] {
+        if (auto state = inner.lock()) state->cancel(false);
+    }));
 }
 
 std::string textOf(const Bytes& bytes) {
@@ -65,7 +75,7 @@ Result<std::vector<std::string>> namesOf(const Json& json) {
 template<class T, class R, class F> Op<T> mapJson(Op<R> op, F f) {
     Completion<T> out;
     auto result = out.operation();
-    detail::link(std::move(op), out, [f = std::move(f)](Result<R> reply, Completion<T> done) {
+    link(std::move(op), out, [f = std::move(f)](Result<R> reply, Completion<T> done) {
         if (!reply) { done.complete(reply.error()); return; }
         std::string text;
         if constexpr (std::is_same_v<R, Bytes>) text = textOf(reply.value());
@@ -193,4 +203,4 @@ std::unique_ptr<Settings> memory(std::shared_ptr<MemoryStore> store) { return st
 
 } // namespace settings
 
-} // namespace nodetool::host
+} // namespace nodetool

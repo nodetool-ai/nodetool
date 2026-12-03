@@ -1,7 +1,6 @@
-#include "nodetool/host/secrets.h"
+#include "nodetool/secrets/secrets.h"
 
-#include "nodetool/host/documents.h"  // detail::link
-#include "nodetool/host/lane.h"
+#include "nodetool/core/lane.h"
 
 #include <nodetool/account/keychain_store.h>
 #include <nlohmann/json.hpp>
@@ -11,7 +10,7 @@
 #include <mutex>
 #include <set>
 
-namespace nodetool::host {
+namespace nodetool {
 
 namespace {
 
@@ -24,6 +23,17 @@ template<class T> Op<T> failed(Error error) {
     auto op = completion.operation();
     completion.complete(std::move(error));
     return op;
+}
+
+template<class A, class B, class F> void link(Op<A> op, Completion<B> out, F map) {
+    using Callback = std::stop_callback<std::function<void()>>;
+    auto holder = std::make_shared<std::unique_ptr<Callback>>();
+    auto inner = std::move(op).forward([out, holder, map = std::move(map)](Result<A> value) mutable {
+        map(std::move(value), out);
+    });
+    *holder = std::make_unique<Callback>(out.stopToken(), std::function<void()>([inner] {
+        if (auto state = inner.lock()) state->cancel(false);
+    }));
 }
 
 std::string trimmed(std::string_view text) {
@@ -125,8 +135,8 @@ public:
             if (stop.stop_requested()) { out.cancel(); return; }
             auto value = m_items->read(name);
             if (!value) { out.complete(SecretCheck{SecretCheck::Status::Invalid, "No key is stored for " + name + "."}); return; }
-            detail::link(m_checker(name, std::move(*value)), out,
-                         [](Result<SecretCheck> r, Completion<SecretCheck> done) { done.complete(std::move(r)); });
+            link(m_checker(name, std::move(*value)), out,
+                 [](Result<SecretCheck> r, Completion<SecretCheck> done) { done.complete(std::move(r)); });
         });
         if (!queued) out.complete(queued.error());
         return op;
@@ -193,7 +203,7 @@ private:
     template<class T, class F> static Op<T> map(Op<std::string> call, F f) {
         Completion<T> out;
         auto op = out.operation();
-        detail::link(std::move(call), out, [f = std::move(f)](Result<std::string> reply, Completion<T> done) {
+        link(std::move(call), out, [f = std::move(f)](Result<std::string> reply, Completion<T> done) {
             auto json = parsed(std::move(reply));
             if (!json) { done.complete(json.error()); return; }
             done.complete(f(std::move(json).value()));
@@ -223,4 +233,4 @@ std::unique_ptr<Secrets> server(SecretCall call) { return std::make_unique<Serve
 
 } // namespace secrets
 
-} // namespace nodetool::host
+} // namespace nodetool

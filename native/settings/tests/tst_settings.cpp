@@ -1,6 +1,6 @@
-// Host::settings() (D29): the module backend over a fake module call, the
-// server backend over a fake tRPC call, and the memory fake.
-#include "nodetool/host/settings.h"
+// Settings: the module backend over a fake module call, the server backend
+// over a fake tRPC call, and the memory fake.
+#include "nodetool/settings/settings.h"
 
 #include <nlohmann/json.hpp>
 
@@ -12,7 +12,7 @@
 #include <thread>
 #include <vector>
 
-using namespace nodetool::host;
+using namespace nodetool;
 using Json = nlohmann::json;
 namespace {
 void require(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }

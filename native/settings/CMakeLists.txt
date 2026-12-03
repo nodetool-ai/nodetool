@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(NodeToolHostSettings LANGUAGES CXX)
+project(NodeToolSettings LANGUAGES CXX)
 if(PROJECT_IS_TOP_LEVEL)
     include(CTest)
 endif()
@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC OFF)
 
-if(NOT TARGET nodetool_host_core)
+if(NOT TARGET nodetool_core)
     add_subdirectory(../core core)
 endif()
 # The JSON library of the graph runner and the account library, same version.
@@ -20,22 +20,22 @@ if(NOT TARGET nlohmann_json::nlohmann_json)
     FetchContent_MakeAvailable(nlohmann_json)
 endif()
 
-# Host::settings() (D29): the settings module through a module call (the
-# local write instance), the server routers, and a memory fake.
-add_library(nodetool_host_settings STATIC src/settings.cpp)
-target_include_directories(nodetool_host_settings PUBLIC include)
-target_link_libraries(nodetool_host_settings
-    PUBLIC nodetool_host_core
+# Settings: the settings module through a module call (the local write
+# instance), the server routers, and a memory fake.
+add_library(nodetool_settings STATIC src/settings.cpp)
+target_include_directories(nodetool_settings PUBLIC include)
+target_link_libraries(nodetool_settings
+    PUBLIC nodetool_core
     PRIVATE nlohmann_json::nlohmann_json)
 if(NOT MSVC)
-    target_compile_options(nodetool_host_settings PRIVATE -Wall -Wextra)
+    target_compile_options(nodetool_settings PRIVATE -Wall -Wextra)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(tst_host_settings tests/tst_host_settings.cpp)
-    target_link_libraries(tst_host_settings PRIVATE nodetool_host_settings nlohmann_json::nlohmann_json)
+    add_executable(tst_settings tests/tst_settings.cpp)
+    target_link_libraries(tst_settings PRIVATE nodetool_settings nlohmann_json::nlohmann_json)
     foreach(case IN ITEMS module corrupt server memory concurrent)
-        add_test(NAME host_settings_${case} COMMAND tst_host_settings ${case})
-        set_tests_properties(host_settings_${case} PROPERTIES TIMEOUT 60)
+        add_test(NAME settings_${case} COMMAND tst_settings ${case})
+        set_tests_properties(settings_${case} PROPERTIES TIMEOUT 60)
     endforeach()
 endif()

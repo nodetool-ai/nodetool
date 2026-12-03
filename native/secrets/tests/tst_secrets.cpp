@@ -1,6 +1,6 @@
-// Host::secrets() (D28): the local backend over an item store, and the
-// server backend over a fake tRPC call. The OS keychain is not touched.
-#include "nodetool/host/secrets.h"
+// Provider secrets: the local backend over an item store, and the server
+// backend over a fake tRPC call. The OS keychain is not touched.
+#include "nodetool/secrets/secrets.h"
 
 #include <nlohmann/json.hpp>
 
@@ -13,7 +13,7 @@
 #include <thread>
 #include <vector>
 
-using namespace nodetool::host;
+using namespace nodetool;
 namespace {
 void require(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
 
