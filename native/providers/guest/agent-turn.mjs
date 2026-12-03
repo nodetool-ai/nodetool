@@ -3,9 +3,9 @@
 // turn added go back in the end message. A tool named in needsApproval emits
 // an approvalRequest and waits for __providers.approve (service modules Q4:
 // a second call that names the open turn).
-import { processChat } from "../../../../packages/chat/src/message-processor.ts";
-import { Tool } from "../../../../packages/agents/src/chat-loop.ts";
-import { createChatCodeActSession } from "../../../../packages/agents/src/codeact/chat-codeact.ts";
+import { processChat } from "../../../packages/chat/src/message-processor.ts";
+import { Tool } from "../../../packages/agents/src/chat-loop.ts";
+import { createChatCodeActSession } from "../../../packages/agents/src/codeact/chat-codeact.ts";
 
 const WEB_FETCH_MAX_CHARS = 100_000;
 

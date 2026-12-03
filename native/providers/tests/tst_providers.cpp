@@ -6,7 +6,7 @@
 // destroy_during_action, then_destroy, stats_any_thread, concurrent_hosts,
 // net_cancel_queued, check_key.
 #include "fake_vendor_server.h"
-#include "nodetool/host/providers.h"
+#include "nodetool/providers/providers.h"
 #include "../src/provider_net.h"
 
 #include <algorithm>
@@ -22,7 +22,7 @@
 #include <mach/mach.h>
 #endif
 
-using namespace nodetool::host;
+using namespace nodetool;
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 

@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace nodetool::host::web {
+namespace nodetool::web {
 namespace {
 
 JSClassID g_headersClassId = 0;
@@ -1169,4 +1169,4 @@ void installFormDataAndConsole(JSContext* ctx) {
   JS_SetPropertyStr(ctx, global.get(), "console", consoleObj.release());
 }
 
-}  // namespace nodetool::host::web
+}  // namespace nodetool::web

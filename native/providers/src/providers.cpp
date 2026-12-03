@@ -16,10 +16,10 @@
 //   a js::Engine per turn that GuestThread owns and destroys when the turn
 //   ends. The turn's cancel flag is an atomic shared with the ChatState's
 //   cancel hook, so a cancel interrupts a running action from any thread.
-#include "nodetool/host/providers.h"
+#include "nodetool/providers/providers.h"
 
-#include "nodetool/host/detail/thread_role.h"
-#include "nodetool/host/lane.h"
+#include "nodetool/core/detail/thread_role.h"
+#include "nodetool/core/lane.h"
 #include "host/sandbox_session.h"
 #include "js/engine.h"
 #include "provider_net.h"
@@ -54,7 +54,7 @@
 #include <malloc.h>
 #endif
 
-namespace nodetool::host {
+namespace nodetool {
 
 using Json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
@@ -1221,4 +1221,4 @@ Result<std::unique_ptr<ProviderHost>> open(ProviderOptions options, ProviderGran
 }
 }
 
-} // namespace nodetool::host
+} // namespace nodetool

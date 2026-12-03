@@ -2,9 +2,9 @@
 
 #include <quickjs.h>
 
-namespace nodetool::host::web {
+namespace nodetool::web {
 
 // Installs native C++ TextEncoder and TextDecoder globals on `ctx`.
 void installTextEncoding(JSContext* ctx);
 
-}  // namespace nodetool::host::web
+}  // namespace nodetool::web

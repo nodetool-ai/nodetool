@@ -5,7 +5,7 @@
 #include <quickjs.h>
 #include <memory>
 
-namespace nodetool::host::web {
+namespace nodetool::web {
 
 // Bridges C++ fetch() calls in QuickJS directly to ProviderNet.
 // Thread affinity: QuickJS main thread only.
@@ -30,4 +30,4 @@ private:
 // Installs native C++ FormData and console globals on `ctx`.
 void installFormDataAndConsole(JSContext* ctx);
 
-}  // namespace nodetool::host::web
+}  // namespace nodetool::web

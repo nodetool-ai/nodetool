@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace nodetool::host::web {
+namespace nodetool::web {
 namespace {
 
 JSClassID g_urlClassId = 0;
@@ -744,4 +744,4 @@ void installUrl(JSContext* ctx) {
   JS_SetPropertyStr(ctx, global.get(), "URL", urlCtorFn.release());
 }
 
-}  // namespace nodetool::host::web
+}  // namespace nodetool::web

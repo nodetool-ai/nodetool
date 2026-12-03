@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace nodetool::host::web {
+namespace nodetool::web {
 namespace {
 
 JSClassID g_signalClassId = 0;
@@ -441,4 +441,4 @@ void installAbort(JSContext* ctx) {
   JS_SetPropertyStr(ctx, global.get(), "AbortController", ctrlCtor.release());
 }
 
-}  // namespace nodetool::host::web
+}  // namespace nodetool::web

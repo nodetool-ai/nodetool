@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <functional>
 
-namespace nodetool::host::web {
+namespace nodetool::web {
 
 // Installs native C++ AbortController and AbortSignal globals on `ctx`.
 void installAbort(JSContext* ctx);
@@ -20,4 +20,4 @@ uint64_t addNativeAbortListener(JSContext* ctx, JSValueConst signalVal,
                                 std::function<void(JSContext*, JSValueConst reason)> cb);
 void removeNativeAbortListener(JSContext* ctx, JSValueConst signalVal, uint64_t listenerId);
 
-}  // namespace nodetool::host::web
+}  // namespace nodetool::web

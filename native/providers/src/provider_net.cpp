@@ -21,7 +21,7 @@
 #include <thread>
 #include <unordered_map>
 
-namespace nodetool::host::web {
+namespace nodetool::web {
 namespace {
 
 struct CurlMultiDeleter { void operator()(CURLM* m) const noexcept { if (m) curl_multi_cleanup(m); } };
@@ -484,4 +484,4 @@ NetStats ProviderNet::stats() const {
     return m_impl->counters->snapshot();
 }
 
-} // namespace nodetool::host::web
+} // namespace nodetool::web

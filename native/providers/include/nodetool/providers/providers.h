@@ -4,8 +4,8 @@
 // Unsupported.
 #pragma once
 
-#include "nodetool/host/result.h"
-#include "nodetool/host/secret_source.h"
+#include "nodetool/core/result.h"
+#include "nodetool/providers/secret_source.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -20,7 +20,7 @@
 
 struct sockaddr;
 
-namespace nodetool::host {
+namespace nodetool {
 
 enum class Capability : std::uint8_t { Chat, Embeddings, Image, Audio, Video, Model3D };
 
@@ -202,4 +202,4 @@ namespace providers {
 Result<std::unique_ptr<ProviderHost>> open(ProviderOptions options, ProviderGrants grants);
 }
 
-} // namespace nodetool::host
+} // namespace nodetool

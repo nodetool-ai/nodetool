@@ -57,17 +57,17 @@ std::string argsText(const QJsonValue &args) {
   }
   return QJsonDocument(args.toObject()).toJson(QJsonDocument::Compact).toStdString();
 }
-std::vector<host::ChatMessage> requestMessages(const QJsonArray &history) {
-  std::vector<host::ChatMessage> out;
+std::vector<nodetool::ChatMessage> requestMessages(const QJsonArray &history) {
+  std::vector<nodetool::ChatMessage> out;
   for (const auto value : history) {
     const auto message = value.toObject();
     const auto role = message["role"].toString();
-    host::ChatMessage converted;
+    nodetool::ChatMessage converted;
     if (role == "user") {
-      converted.role = host::ChatMessage::Role::User;
+      converted.role = nodetool::ChatMessage::Role::User;
       converted.text = toStd(promptText(message["content"]));
     } else if (role == "assistant") {
-      converted.role = host::ChatMessage::Role::Assistant;
+      converted.role = nodetool::ChatMessage::Role::Assistant;
       converted.text = toStd(promptText(message["content"]));
       for (const auto call : message["tool_calls"].toArray()) {
         const auto object = call.toObject();
@@ -76,7 +76,7 @@ std::vector<host::ChatMessage> requestMessages(const QJsonArray &history) {
                                        argsText(object["args"])});
       }
     } else if (role == "tool") {
-      converted.role = host::ChatMessage::Role::Tool;
+      converted.role = nodetool::ChatMessage::Role::Tool;
       converted.toolCallId = toStd(message["tool_call_id"].toString());
       const auto content = message["content"];
       converted.text = content.isString()
@@ -91,6 +91,16 @@ std::vector<host::ChatMessage> requestMessages(const QJsonArray &history) {
   }
   return out;
 }
+class HostSecretSourceAdapter final : public nodetool::SecretSource {
+public:
+  explicit HostSecretSourceAdapter(std::shared_ptr<host::SecretSource> inner)
+      : m_inner(std::move(inner)) {}
+  std::optional<std::string> read(std::string_view name) override {
+    return m_inner ? m_inner->read(name) : std::nullopt;
+  }
+private:
+  std::shared_ptr<host::SecretSource> m_inner;
+};
 } // namespace
 
 // Posts Host deliveries to the backend's thread. Thread-safe: m_mutex guards
@@ -114,23 +124,45 @@ private:
   QObject *m_target; // guarded by m_mutex, cleared before the target dies
 };
 
+class HostProviderChatBackend::CoreGuiReceiver final : public nodetool::Receiver {
+public:
+  explicit CoreGuiReceiver(QObject *target) : m_target(target) {}
+  void post(std::function<void()> fn) override {
+    std::lock_guard lock(m_mutex);
+    if (m_target) {
+      QMetaObject::invokeMethod(m_target, std::move(fn), Qt::QueuedConnection);
+    }
+  }
+  void detach() {
+    std::lock_guard lock(m_mutex);
+    m_target = nullptr;
+  }
+
+private:
+  std::mutex m_mutex;
+  QObject *m_target; // guarded by m_mutex, cleared before the target dies
+};
+
 std::vector<std::string> HostProviderChatBackend::grantedProviders() {
   return {"openai", "anthropic", "gemini", "groq"};
 }
 
 HostProviderChatBackend::HostProviderChatBackend(
-    host::ProviderOptions options, std::unique_ptr<host::Secrets> secrets,
+    nodetool::ProviderOptions options, std::unique_ptr<host::Secrets> secrets,
     std::unique_ptr<host::Settings> settings, QObject *parent)
     : QObject(parent), m_secrets(std::move(secrets)), m_settings(std::move(settings)),
       // Shared: the Host holds the receiver weakly while an operation runs.
-      m_receiver(std::make_shared<GuiReceiver>(this)) {
+      m_receiver(std::make_shared<GuiReceiver>(this)),
+      m_coreReceiver(std::make_shared<CoreGuiReceiver>(this)) {
   if (m_secrets) {
-    options.secrets = m_secrets->source();
+    if (auto src = m_secrets->source()) {
+      options.secrets = std::make_shared<HostSecretSourceAdapter>(std::move(src));
+    }
   }
-  host::ProviderGrants grants;
+  nodetool::ProviderGrants grants;
   grants.providerIds = grantedProviders();
   grants.providerChat = true;
-  auto opened = host::providers::open(std::move(options), std::move(grants));
+  auto opened = nodetool::providers::open(std::move(options), std::move(grants));
   if (opened) {
     m_host = std::move(opened).value();
   } else {
@@ -216,8 +248,10 @@ void HostProviderChatBackend::listSecrets(Reply reply) {
 
 HostProviderChatBackend::~HostProviderChatBackend() {
   m_receiver->detach();
+  m_coreReceiver->detach();
   m_turns.clear();
   m_calls.clear();
+  m_providerCalls.clear();
   m_host.reset();
 }
 
@@ -248,6 +282,7 @@ void HostProviderChatBackend::close() {
   m_turns.clear();
   m_approvals.clear();
   m_calls.clear();
+  m_providerCalls.clear();
   m_modelWaiters.clear();
   m_modelsRunning = false;
   m_models.reset();
@@ -259,6 +294,11 @@ void HostProviderChatBackend::close() {
 void HostProviderChatBackend::keep(host::Task task) {
   std::erase_if(m_calls, [](const host::Task &t) { return !t.pending(); });
   m_calls.push_back(std::move(task));
+}
+
+void HostProviderChatBackend::keepProvider(nodetool::Task task) {
+  std::erase_if(m_providerCalls, [](const nodetool::Task &t) { return !t.pending(); });
+  m_providerCalls.push_back(std::move(task));
 }
 
 void HostProviderChatBackend::later(Reply reply, QJsonValue result, QString error) {
@@ -325,10 +365,10 @@ void HostProviderChatBackend::call(const QString &procedure,
 // models.providers lists configured providers. settings.providerCatalog
 // lists every granted provider with its configured flag.
 void HostProviderChatBackend::answerProviders(bool catalog, Reply reply) {
-  keep(m_host->listProviders().then(
-      m_receiver,
+  keepProvider(m_host->listProviders().then(
+      m_coreReceiver,
       [self = QPointer(this), generation = m_generation, catalog,
-       reply = std::move(reply)](host::Result<std::vector<host::ProviderInfo>> result) {
+       reply = std::move(reply)](nodetool::Result<std::vector<nodetool::ProviderInfo>> result) {
         if (!self || generation != self->m_generation) {
           return;
         }
@@ -385,10 +425,10 @@ void HostProviderChatBackend::answerModels(const QString &provider, Reply reply)
     return;
   }
   m_modelsRunning = true;
-  keep(m_host->listModels(host::Capability::Chat).then(
-      m_receiver,
+  keepProvider(m_host->listModels(nodetool::Capability::Chat).then(
+      m_coreReceiver,
       [self = QPointer(this), generation = m_generation,
-       answer](host::Result<std::vector<host::ModelInfo>> result) {
+       answer](nodetool::Result<std::vector<nodetool::ModelInfo>> result) {
         if (!self || generation != self->m_generation) {
           return;
         }
@@ -482,14 +522,14 @@ void HostProviderChatBackend::runTurn(const QJsonObject &message) {
     deliver(threadId, {{"type", "error"}, {"message", m_openError}});
     return;
   }
-  host::TurnRequest request;
+  nodetool::TurnRequest request;
   request.providerId = toStd(message["provider"].toString());
   request.model = toStd(message["model"].toString());
   request.history = requestMessages(earlier);
   request.userInput = toStd(promptText(message["content"]));
-  request.tools = {host::GuestTool::CodeAct, host::GuestTool::WebFetch};
+  request.tools = {nodetool::GuestTool::CodeAct, nodetool::GuestTool::WebFetch};
   if (!m_alwaysAllow.contains(QStringLiteral("web_fetch"))) {
-    request.needsApproval = {host::GuestTool::WebFetch};
+    request.needsApproval = {nodetool::GuestTool::WebFetch};
   }
   // A new turn replaces a running one in the same thread.
   m_turns.erase(threadId);
@@ -498,15 +538,15 @@ void HostProviderChatBackend::runTurn(const QJsonObject &message) {
   turn.serial = ++m_nextTurn;
   turn.task = m_host->runTurn(std::move(request))
                   .then(
-                      m_receiver,
+                      m_coreReceiver,
                       [self = QPointer(this), generation = m_generation,
-                       threadId](std::span<const host::ChatChunk> chunks) {
+                       threadId](std::span<const nodetool::ChatChunk> chunks) {
                         if (self && generation == self->m_generation) {
                           self->onChunks(threadId, chunks);
                         }
                       },
                       [self = QPointer(this), generation = m_generation,
-                       threadId](host::Result<host::ChatEnd> end) {
+                       threadId](nodetool::Result<nodetool::ChatEnd> end) {
                         if (self && generation == self->m_generation) {
                           self->onEnd(threadId, std::move(end));
                         }
@@ -514,7 +554,7 @@ void HostProviderChatBackend::runTurn(const QJsonObject &message) {
 }
 
 void HostProviderChatBackend::onChunks(const QString &threadId,
-                                       std::span<const host::ChatChunk> chunks) {
+                                       std::span<const nodetool::ChatChunk> chunks) {
   auto found = m_turns.find(threadId);
   if (found == m_turns.end()) {
     return;
@@ -522,17 +562,17 @@ void HostProviderChatBackend::onChunks(const QString &threadId,
   const auto serial = found->second.serial;
   for (const auto &chunk : chunks) {
     switch (chunk.kind) {
-    case host::ChatChunk::Kind::Text:
+    case nodetool::ChatChunk::Kind::Text:
       found->second.text += fromStd(chunk.text);
       deliver(threadId, {{"type", "chunk"}, {"content", fromStd(chunk.text)}, {"done", false}});
       break;
-    case host::ChatChunk::Kind::Thinking:
+    case nodetool::ChatChunk::Kind::Thinking:
       deliver(threadId, {{"type", "chunk"},
                          {"content", fromStd(chunk.text)},
                          {"thinking", true},
                          {"done", false}});
       break;
-    case host::ChatChunk::Kind::ToolCall: {
+    case nodetool::ChatChunk::Kind::ToolCall: {
       const QJsonObject call{{"id", fromStd(chunk.toolCall.id)},
                              {"name", fromStd(chunk.toolCall.name)},
                              {"args", parseArgs(chunk.toolCall.argsJson)}};
@@ -544,7 +584,7 @@ void HostProviderChatBackend::onChunks(const QString &threadId,
                          {"args", call["args"]}});
       break;
     }
-    case host::ChatChunk::Kind::ToolResult: {
+    case nodetool::ChatChunk::Kind::ToolResult: {
       const auto callId = fromStd(chunk.toolResult.id);
       const auto result = parseResult(chunk.toolResult.resultJson);
       // The live row shows the result. The stored messages carry it on reload,
@@ -564,7 +604,7 @@ void HostProviderChatBackend::onChunks(const QString &threadId,
                          {"content", result}});
       break;
     }
-    case host::ChatChunk::Kind::ApprovalRequest: {
+    case nodetool::ChatChunk::Kind::ApprovalRequest: {
       const auto name = fromStd(chunk.approval.name);
       // "Always allow" given earlier in this turn: no second card.
       if (m_alwaysAllow.contains(name)) {
@@ -604,7 +644,7 @@ void HostProviderChatBackend::flushAssistant(const QString &threadId, Turn &turn
 }
 
 void HostProviderChatBackend::onEnd(const QString &threadId,
-                                    host::Result<host::ChatEnd> end) {
+                                    nodetool::Result<nodetool::ChatEnd> end) {
   const auto found = m_turns.find(threadId);
   if (found == m_turns.end()) {
     return;
@@ -627,7 +667,7 @@ void HostProviderChatBackend::onEnd(const QString &threadId,
       reply["created_at"] = now();
       m_threads[threadId].history.append(reply);
     }
-    if (end.error().code == host::Errc::Cancelled) {
+    if (end.error().code == nodetool::Errc::Cancelled) {
       deliver(threadId, {{"type", "generation_stopped"}, {"message", "Stopped"}});
     } else {
       deliver(threadId, {{"type", "error"}, {"message", fromStd(end.error().message)}});

@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace nodetool::host::web {
+namespace nodetool::web {
 
 // Class ids are process-wide: every guest runtime registers each class under
 // the same id. They come from one counter, never from one runtime's
@@ -241,4 +241,4 @@ public:
 
 HostServices& hostServices(JSContext* ctx);
 
-}  // namespace nodetool::host::web
+}  // namespace nodetool::web

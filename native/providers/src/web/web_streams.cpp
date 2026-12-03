@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace nodetool::host::web {
+namespace nodetool::web {
 namespace {
 
 JSClassID g_streamClassId = 0;
@@ -930,4 +930,4 @@ void installStreams(JSContext* ctx) {
   JS_SetPropertyStr(ctx, global.get(), "ReadableStream", sCtor.release());
 }
 
-}  // namespace nodetool::host::web
+}  // namespace nodetool::web

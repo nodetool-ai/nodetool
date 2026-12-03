@@ -12,7 +12,7 @@
 #include <sys/random.h>
 #endif
 
-namespace nodetool::host::web {
+namespace nodetool::web {
 namespace {
 
 bool fillRandomBytes(uint8_t* dst, size_t len) {
@@ -108,4 +108,4 @@ void installCrypto(JSContext* ctx) {
   JS_SetPropertyStr(ctx, global.get(), "crypto", cryptoObj.release());
 }
 
-}  // namespace nodetool::host::web
+}  // namespace nodetool::web

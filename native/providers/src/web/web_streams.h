@@ -6,7 +6,7 @@
 #include <memory>
 #include <vector>
 
-namespace nodetool::host::web {
+namespace nodetool::web {
 
 // Handle for C++ host code (e.g. fetch) to push chunks, close, or error a
 // native ReadableStream without touching JS closures.
@@ -51,4 +51,4 @@ JSValue readAllReadableStreamBytes(JSContext* ctx, JSValueConst streamVal);
 // Splits a ReadableStream into two branches [s1, s2] (used by Response.clone()).
 bool teeReadableStream(JSContext* ctx, JSValueConst streamVal, JSValue& out1, JSValue& out2);
 
-}  // namespace nodetool::host::web
+}  // namespace nodetool::web

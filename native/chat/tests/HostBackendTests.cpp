@@ -100,7 +100,7 @@ class HostBackendTests : public QObject {
     }
     QSettings(QSettings::IniFormat, QSettings::UserScope, "NodeTool",
               "ModelPicker").clear();
-    nodetool::host::ProviderOptions options;
+    nodetool::ProviderOptions options;
     options.guestBundle = NODETOOL_PROVIDER_GUEST_BUNDLE;
     options.baseUrls = {{"anthropic", server->origin()}, {"openai", openai->origin()}};
     options.publicPolicy = {"http,https", loopbackHttp, anyAddress};

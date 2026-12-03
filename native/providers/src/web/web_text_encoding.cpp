@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace nodetool::host::web {
+namespace nodetool::web {
 namespace {
 
 JSClassID g_encoderClassId = 0;
@@ -336,4 +336,4 @@ void installTextEncoding(JSContext* ctx) {
   JS_SetPropertyStr(ctx, global.get(), "TextDecoder", decCtor.release());
 }
 
-}  // namespace nodetool::host::web
+}  // namespace nodetool::web

@@ -43,7 +43,7 @@ add_test(NAME nodetool-chat-test-self-test COMMAND nodetool-chat-test --self-tes
 set_tests_properties(nodetool-chat-test-self-test PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
 qt_add_executable(tst_chat_host_backend HostBackendTests.cpp ../src/test_app/TestAppSettings.h)
-target_include_directories(tst_chat_host_backend PRIVATE ../src ../../host/providers/tests)
+target_include_directories(tst_chat_host_backend PRIVATE ../src ../../providers/tests)
 target_link_libraries(tst_chat_host_backend PRIVATE nodetool_chat_host_backend Qt6::Test)
 add_test(NAME tst_chat_host_backend COMMAND tst_chat_host_backend)
 set_tests_properties(tst_chat_host_backend PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")

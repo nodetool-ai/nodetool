@@ -17,7 +17,7 @@
 
 struct sockaddr;
 
-namespace nodetool::host::web {
+namespace nodetool::web {
 
 using HeaderPair = std::pair<std::string, std::string>;
 
@@ -125,4 +125,4 @@ private:
     std::unique_ptr<Impl> m_impl;
 };
 
-} // namespace nodetool::host::web
+} // namespace nodetool::web
