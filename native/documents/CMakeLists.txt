@@ -68,15 +68,30 @@ if(NODETOOL_DOCUMENTS_BUILD_LOCAL)
     add_custom_target(documents_write_module_bundle DEPENDS "${NODETOOL_DOCUMENTS_MODULE_DIR}/documents.bin")
 endif()
 
-# Server tRPC implementation. Qt network/JSON/socket transport is isolated inside this target
-# so T12 can replace server.cpp, transport.cpp, and identity_write.{h,cpp} with nodetool_net.
+# Server tRPC implementation backed by nodetool_net and nlohmann::json. Qt-free.
 if(NODETOOL_DOCUMENTS_BUILD_SERVER)
-    find_package(Qt6 REQUIRED COMPONENTS Core Network)
+    if(NOT TARGET nodetool_net)
+        set(_documents_saved_build_testing "${BUILD_TESTING}")
+        set(BUILD_TESTING OFF)
+        add_subdirectory(../net net EXCLUDE_FROM_ALL)
+        set(BUILD_TESTING "${_documents_saved_build_testing}")
+    endif()
+    if(NOT TARGET nlohmann_json::nlohmann_json)
+        find_package(nlohmann_json QUIET)
+        if(NOT nlohmann_json_FOUND)
+            include(FetchContent)
+            FetchContent_Declare(nlohmann_json
+                URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+                URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d
+                EXCLUDE_FROM_ALL)
+            FetchContent_MakeAvailable(nlohmann_json)
+        endif()
+    endif()
     add_library(nodetool_documents_server STATIC src/server.cpp src/transport.cpp src/identity_write.cpp)
     target_include_directories(nodetool_documents_server PUBLIC include PRIVATE src)
     target_link_libraries(nodetool_documents_server
         PUBLIC nodetool_documents
-        PRIVATE Qt6::Core Qt6::Network)
+        PRIVATE nodetool_net nlohmann_json::nlohmann_json Threads::Threads)
     if(NOT MSVC)
         target_compile_options(nodetool_documents_server PRIVATE -Wall -Wextra)
     endif()
@@ -107,7 +122,15 @@ if(BUILD_TESTING)
 
     if(NODETOOL_DOCUMENTS_BUILD_SERVER)
         add_executable(tst_documents_server_loopback tests/tst_documents_server_loopback.cpp)
-        target_link_libraries(tst_documents_server_loopback PRIVATE nodetool_documents_server Qt6::Core Qt6::Network)
+        target_include_directories(tst_documents_server_loopback PRIVATE src)
+        target_link_libraries(tst_documents_server_loopback
+            PRIVATE nodetool_documents_server nlohmann_json::nlohmann_json Threads::Threads)
+        if(WIN32)
+            target_link_libraries(tst_documents_server_loopback PRIVATE ws2_32)
+        endif()
+        if(NOT MSVC)
+            target_compile_options(tst_documents_server_loopback PRIVATE -Wall -Wextra)
+        endif()
         foreach(case IN ITEMS conflict notfound replayed unknownfields wire crud codec grants identity identity-wrong transport)
             add_test(NAME documents_server_loopback_${case} COMMAND tst_documents_server_loopback ${case})
             set_tests_properties(documents_server_loopback_${case} PROPERTIES LABELS loopback TIMEOUT 30)

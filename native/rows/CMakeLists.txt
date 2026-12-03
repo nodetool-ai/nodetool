@@ -66,15 +66,30 @@ if(NODETOOL_ROWS_BUILD_LOCAL)
     add_custom_target(rows_read_module_bundle DEPENDS "${NODETOOL_ROWS_MODULE_DIR}/reads.bin")
 endif()
 
-# Server tRPC implementation. Qt network/JSON transport is isolated inside this target
-# so T12 can replace server.cpp and transport.cpp with nodetool_net + nlohmann::json.
+# Server tRPC implementation backed by nodetool_net and nlohmann::json. Qt-free.
 if(NODETOOL_ROWS_BUILD_SERVER)
-    find_package(Qt6 REQUIRED COMPONENTS Core Network)
+    if(NOT TARGET nodetool_net)
+        set(_rows_saved_build_testing "${BUILD_TESTING}")
+        set(BUILD_TESTING OFF)
+        add_subdirectory(../net net EXCLUDE_FROM_ALL)
+        set(BUILD_TESTING "${_rows_saved_build_testing}")
+    endif()
+    if(NOT TARGET nlohmann_json::nlohmann_json)
+        find_package(nlohmann_json QUIET)
+        if(NOT nlohmann_json_FOUND)
+            include(FetchContent)
+            FetchContent_Declare(nlohmann_json
+                URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+                URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d
+                EXCLUDE_FROM_ALL)
+            FetchContent_MakeAvailable(nlohmann_json)
+        endif()
+    endif()
     add_library(nodetool_rows_server STATIC src/server.cpp src/transport.cpp)
     target_include_directories(nodetool_rows_server PUBLIC include PRIVATE src)
     target_link_libraries(nodetool_rows_server
         PUBLIC nodetool_rows
-        PRIVATE Qt6::Core Qt6::Network)
+        PRIVATE nodetool_net nlohmann_json::nlohmann_json Threads::Threads)
     if(NOT MSVC)
         target_compile_options(nodetool_rows_server PRIVATE -Wall -Wextra)
     endif()
@@ -105,7 +120,14 @@ if(BUILD_TESTING)
 
     if(NODETOOL_ROWS_BUILD_SERVER)
         add_executable(tst_rows_server_loopback tests/tst_rows_server_loopback.cpp)
-        target_link_libraries(tst_rows_server_loopback PRIVATE nodetool_rows_server Qt6::Core Qt6::Network)
+        target_link_libraries(tst_rows_server_loopback
+            PRIVATE nodetool_rows_server nlohmann_json::nlohmann_json Threads::Threads)
+        if(WIN32)
+            target_link_libraries(tst_rows_server_loopback PRIVATE ws2_32)
+        endif()
+        if(NOT MSVC)
+            target_compile_options(tst_rows_server_loopback PRIVATE -Wall -Wextra)
+        endif()
         foreach(case IN ITEMS get getmany list listpage document grants errors transport shutdown)
             add_test(NAME rows_server_loopback_${case} COMMAND tst_rows_server_loopback ${case})
             set_tests_properties(rows_server_loopback_${case} PROPERTIES LABELS loopback TIMEOUT 30)

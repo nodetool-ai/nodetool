@@ -2,47 +2,77 @@
 
 #include "identity_write.h"
 
-#include <QHostAddress>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QStringList>
-#include <QUrl>
+#include <nodetool/net/egress.h>
+
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <mutex>
 #include <random>
+#include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace nodetool::documents::server {
 namespace {
 
+using Json = nlohmann::json;
+
 // A handler that a rejected post and a throwing job can both reach runs once.
 template<class Arg> void fire(const std::shared_ptr<std::function<void(Arg)>>& handler, Arg value) {
     if (auto call = std::exchange(*handler, {})) call(std::move(value));
 }
 
+std::string jsonString(const Json& obj, std::string_view key) {
+    if (!obj.is_object()) return {};
+    const auto it = obj.find(key);
+    if (it == obj.end() || !it->is_string()) return {};
+    return it->get<std::string>();
+}
+
+int jsonInt(const Json& obj, std::string_view key, int fallback = 0) {
+    if (!obj.is_object()) return fallback;
+    const auto it = obj.find(key);
+    if (it == obj.end() || !it->is_number()) return fallback;
+    return it->get<int>();
+}
+
+bool jsonBool(const Json& obj, std::string_view key, bool fallback = false) {
+    if (!obj.is_object()) return fallback;
+    const auto it = obj.find(key);
+    if (it == obj.end() || !it->is_boolean()) return fallback;
+    return it->get<bool>();
+}
+
 // A document procedure's error. Conflict names the current revision in subject.
 // Cancelled, Timeout, Offline and a retryable Internal leave the outcome unknown.
-Error documentError(const QJsonObject& error, int status) {
-    const auto data = error.value("data").toObject();
-    const auto code = data.value("code").toString();
-    const auto apiCode = data.value("apiCode").toString();
-    const auto http = data.value("httpStatus").toInt(status);
-    auto message = error.value("message").toString().toStdString();
+Error documentError(const Json& error, int status) {
+    const Json emptyObj = Json::object();
+    const Json& data =
+        (error.is_object() && error.contains("data") && error["data"].is_object()) ? error["data"] : emptyObj;
+    const std::string code = jsonString(data, "code");
+    const std::string apiCode = jsonString(data, "apiCode");
+    const int http = jsonInt(data, "httpStatus", status);
+    std::string message = jsonString(error, "message");
     if (code == "CONFLICT" || apiCode == "ALREADY_EXISTS") {
-        return {Errc::Conflict, std::move(message), data.value("currentUpdatedAt").toString().toStdString()};
+        return {Errc::Conflict, std::move(message), jsonString(data, "currentUpdatedAt")};
     }
     if (code == "NOT_FOUND") return {Errc::NotFound, std::move(message), {}};
     if (apiCode == "UNKNOWN_FIELDS") {
-        QStringList paths;
+        std::string joined;
         std::vector<std::string> fields;
-        for (const auto& path : data.value("unknownFields").toArray()) {
-            paths << path.toString();
-            fields.push_back(path.toString().toStdString());
+        if (const auto it = data.find("unknownFields"); it != data.end() && it->is_array()) {
+            for (const auto& entry : *it) {
+                std::string path = entry.is_string() ? entry.get<std::string>() : std::string{};
+                if (!joined.empty() || !fields.empty()) joined.push_back(',');
+                joined += path;
+                fields.push_back(std::move(path));
+            }
         }
-        return {Errc::Invalid, std::move(message), paths.join(u',').toStdString(), false, std::move(fields)};
+        return {Errc::Invalid, std::move(message), std::move(joined), false, std::move(fields)};
     }
     if (code == "BAD_REQUEST") return {Errc::Invalid, std::move(message), {}};
     if (code == "UNAUTHORIZED") return {Errc::Unauthorized, std::move(message), {}};
@@ -50,69 +80,111 @@ Error documentError(const QJsonObject& error, int status) {
     if (code == "WRONG_SERVER") return {Errc::WrongServer, std::move(message), {}};
     if (http == 0) return {Errc::Offline, std::move(message), {}, true};
     if (http == 408 || http == 429 || http >= 500) {
-        return {Errc::Internal, std::move(message), code.toStdString(), true};
+        return {Errc::Internal, std::move(message), code, true};
     }
-    return {Errc::Invalid, std::move(message), code.toStdString()};
+    return {Errc::Invalid, std::move(message), code};
 }
 
-Result<QJsonValue> documentReply(Result<Response> response) {
+Result<Json> documentReply(Result<Response> response) {
     if (!response) return response.error();
-    const auto object = QJsonDocument::fromJson(QByteArray::fromStdString(response.value().body)).object();
-    if (object.contains("error")) return documentError(object.value("error").toObject(), response.value().status);
-    if (response.value().status != 200) return documentError({}, response.value().status);
-    const auto result = object.value("result").toObject();
-    if (!result.contains("data")) return Error{Errc::Corrupt, "missing tRPC result.data", {}};
-    return result.value("data");
+    const Json parsed = Json::parse(response.value().body, nullptr, false);
+    const Json object = (!parsed.is_discarded() && parsed.is_object()) ? parsed : Json::object();
+    if (object.contains("error")) {
+        const Json errObj = object["error"].is_object() ? object["error"] : Json::object();
+        return documentError(errObj, response.value().status);
+    }
+    if (response.value().status != 200) return documentError(Json::object(), response.value().status);
+    const auto resIt = object.find("result");
+    if (resIt == object.end() || !resIt->is_object() || !resIt->contains("data")) {
+        return Error{Errc::Corrupt, "missing tRPC result.data", {}};
+    }
+    return (*resIt)["data"];
 }
 
-QString routerOf(DocumentKind kind) {
-    const auto name = trpcRouterName(kind);
-    return QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size()));
+std::string routerOf(DocumentKind kind) { return std::string(trpcRouterName(kind)); }
+
+std::string field(const Json& object, std::string_view camel, std::string_view snake) {
+    if (!object.is_object()) return {};
+    if (object.contains(camel)) return jsonString(object, camel);
+    return jsonString(object, snake);
 }
 
-QString field(const QJsonObject& object, const char* camel, const char* snake) {
-    return object.contains(camel) ? object.value(camel).toString() : object.value(snake).toString();
+Revision revisionOf(const Json& row) {
+    int version = 0;
+    if (row.is_object()) {
+        version = row.contains("schemaVersion") ? jsonInt(row, "schemaVersion", 0)
+                                                : jsonInt(row, "schema_version", 0);
+    }
+    return {field(row, "updatedAt", "updated_at"), version};
 }
 
-Revision revisionOf(const QJsonObject& row) {
-    const auto version = row.contains("schemaVersion") ? row.value("schemaVersion") : row.value("schema_version");
-    return {field(row, "updatedAt", "updated_at").toStdString(), version.toInt(0)};
+Bytes jsonBytes(const Json& value) {
+    auto encoded = std::make_shared<const std::string>(value.dump());
+    const auto view = std::as_bytes(std::span(encoded->data(), encoded->size()));
+    return Bytes::adopt(std::move(encoded), view);
 }
 
-Bytes jsonBytes(const QJsonValue& value) {
-    auto json = std::make_shared<const QByteArray>(
-        value.isObject() ? QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact)
-                         : QJsonDocument(value.toArray()).toJson(QJsonDocument::Compact));
-    const auto view = std::as_bytes(std::span(json->constData(), static_cast<std::size_t>(json->size())));
-    return Bytes::adopt(json, view);
-}
+// Copyable stop-callback functor (no raw pointers).
+struct ForwardStop {
+    mutable std::stop_source target;
+    void operator()() const noexcept { target.request_stop(); }
+};
 
 // Thread-safe. One stop of either source stops the combined token.
 struct StopLink {
     StopLink(std::stop_token a, std::stop_token b)
-        : first(std::move(a), std::function<void()>([this] { source.request_stop(); })),
-          second(std::move(b), std::function<void()>([this] { source.request_stop(); })) {}
+        : first(std::move(a), ForwardStop{source}), second(std::move(b), ForwardStop{source}) {}
     std::stop_source source;
-    std::stop_callback<std::function<void()>> first;
-    std::stop_callback<std::function<void()>> second;
+    std::stop_callback<ForwardStop> first;
+    std::stop_callback<ForwardStop> second;
 };
 
-std::string queryUrl(const QUrl& base, const QString& procedure, const QJsonObject& input) {
-    auto url = base.resolved(QUrl("/trpc/" + procedure));
-    url.setQuery("input=" + QString::fromLatin1(QUrl::toPercentEncoding(
-                                QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact)))),
-                 QUrl::StrictMode);
-    return url.toEncoded().toStdString();
+std::string percentEncode(std::string_view raw) {
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(raw.size());
+    for (unsigned char c : raw) {
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+            c == '-' || c == '_' || c == '.' || c == '~') {
+            out.push_back(static_cast<char>(c));
+        } else {
+            const unsigned v = c;
+            out.push_back('%');
+            out.push_back(kHex[(v >> 4U) & 0xfU]);
+            out.push_back(kHex[v & 0xfU]);
+        }
+    }
+    return out;
 }
 
-bool loopback(const QUrl& url) {
-    QHostAddress address;
-    return (address.setAddress(url.host()) && address.isLoopback()) || url.host() == "localhost";
+std::string queryUrl(std::string_view baseUrl, std::string_view procedure, const Json& input) {
+    const std::string pathAndQuery = "/trpc/" + std::string(procedure) + "?input=" + percentEncode(input.dump());
+    return nodetool::net::resolveRedirectUrl(baseUrl, pathAndQuery);
 }
 
-bool sameOrigin(const QUrl& a, const QUrl& b) {
-    return a.scheme() == b.scheme() && a.host().toLower() == b.host().toLower() &&
-           a.port(a.scheme() == "https" ? 443 : 80) == b.port(b.scheme() == "https" ? 443 : 80);
+std::string hostOfOrigin(std::string_view origin) {
+    const auto sep = origin.find("://");
+    if (sep == std::string_view::npos) return {};
+    std::string_view authority = origin.substr(sep + 3);
+    if (!authority.empty() && authority.front() == '[') {
+        const auto close = authority.find(']');
+        if (close != std::string_view::npos) {
+            return std::string(authority.substr(1, close - 1));
+        }
+    }
+    if (const auto colon = authority.rfind(':'); colon != std::string_view::npos) {
+        return std::string(authority.substr(0, colon));
+    }
+    return std::string(authority);
+}
+
+bool isHttpOrigin(std::string_view origin) noexcept {
+    return origin.starts_with("http://") || origin.starts_with("https://");
+}
+
+bool loopbackOrigin(std::string_view origin) {
+    const std::string host = hostOfOrigin(origin);
+    return !host.empty() && nodetool::net::isLoopbackIpLiteral(host);
 }
 
 std::string newInstanceId() {
@@ -134,14 +206,15 @@ struct PendingRequest {
 
 // Thread-safe. mutex guards grants, authorizer queue, signedOut, and tracked cancellations.
 struct State : std::enable_shared_from_this<State> {
-    State(ServerOptions options, DocumentGrants initial)
-        : base(QString::fromStdString(options.baseUrl)), grants(std::move(initial)),
+    State(ServerOptions options, DocumentGrants initial, std::string normalizedOrigin)
+        : baseUrl(std::move(options.baseUrl)), baseOrigin(std::move(normalizedOrigin)), grants(std::move(initial)),
           authorizer(std::move(options.authorizer)), token(std::move(options.token)),
           work(std::make_shared<Lane>(options.workThreads ? options.workThreads : Lane::workThreads())),
           net(options.transport ? std::move(options.transport) : makeTransport(options.connections)),
           expectedInstance(std::move(options.expectedInstance)) {}
 
-    const QUrl base;
+    const std::string baseUrl;
+    const std::string baseOrigin;
     mutable std::mutex mutex;
     DocumentGrants grants;
     const Authorizer authorizer;
@@ -201,14 +274,15 @@ struct State : std::enable_shared_from_this<State> {
             reply(Error{Errc::SignedOut, "account signed out", {}});
             return;
         }
-        const auto url = base.resolved(QUrl(QString::fromStdString(request.url)));
-        if ((url.scheme() != "http" && url.scheme() != "https") || !url.userInfo().isEmpty()) {
+        const std::string resolved = nodetool::net::resolveRedirectUrl(baseUrl, request.url);
+        const std::string resolvedOrigin = nodetool::net::originOf(resolved);
+        if (resolved.empty() || !isHttpOrigin(resolvedOrigin)) {
             reply(Error{Errc::Invalid, "unusable server URL", {}});
             return;
         }
-        request.url = url.toEncoded().toStdString();
+        request.url = resolved;
         request.headers["accept-encoding"] = "identity";
-        if (!sameOrigin(url, base)) {
+        if (resolvedOrigin != baseOrigin) {
             dispatch({std::move(request), std::move(reply), opStop, identity}, {});
             return;
         }
@@ -303,10 +377,14 @@ struct State : std::enable_shared_from_this<State> {
             [deliver](Error error) { fire(deliver, Result<Response>(std::move(error))); });
     }
 
-    void mutate(const QString& procedure, const QJsonObject& input, std::stop_token opStop,
-                std::function<void(Result<QJsonValue>)> done) {
-        Request post{base.resolved(QUrl("/trpc/" + procedure)).toEncoded().toStdString(), {}, Priority::Interactive, false,
-                     true, QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString()};
+    void mutate(std::string_view procedure, const Json& input, std::stop_token opStop,
+                std::function<void(Result<Json>)> done) {
+        Request post{nodetool::net::resolveRedirectUrl(baseUrl, "/trpc/" + std::string(procedure)),
+                     {},
+                     Priority::Interactive,
+                     false,
+                     true,
+                     input.dump()};
         request(
             std::move(post),
             [done = std::move(done)](Result<Response> response) { done(documentReply(std::move(response))); },  // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
@@ -331,7 +409,7 @@ public:
             completion.complete(*error);
             return op;
         }
-        const auto url = queryUrl(m_state->base, routerOf(kind) + ".get", {{"id", QString::fromStdString(id)}});
+        const auto url = queryUrl(m_state->baseUrl, routerOf(kind) + ".get", Json{{"id", id}});
         m_state->request(
             Request{url, {}, p, false, false, {}},
             [completion, kind, id](Result<Response> response) {
@@ -340,7 +418,7 @@ public:
                     completion.complete(data.error());
                     return;
                 }
-                const auto row = data.value().toObject();
+                const Json row = data.value().is_object() ? data.value() : Json::object();
                 completion.complete(DocumentEnvelope{kind, id, revisionOf(row), jsonBytes(row)});
             },
             completion.stopToken());
@@ -360,21 +438,21 @@ public:
             Priority::Interactive,
             [state, completion, kind, input = std::move(input)] {
                 const auto view = input.view();
-                const auto body = QJsonDocument::fromJson(
-                    QByteArray(reinterpret_cast<const char*>(view.data()), static_cast<qsizetype>(view.size())));  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): byte view of UTF-8 JSON
-                if (!body.isObject()) {
+                const auto text = std::string_view(reinterpret_cast<const char*>(view.data()), view.size());
+                const Json body = Json::parse(text, nullptr, false);
+                if (body.is_discarded() || !body.is_object()) {
                     completion.complete(Error{Errc::Invalid, "document input is not a JSON object", {}});
                     return;
                 }
-                state->mutate(routerOf(kind) + ".create", body.object(), completion.stopToken(),
-                              [completion, kind](Result<QJsonValue> data) {
+                state->mutate(routerOf(kind) + ".create", body, completion.stopToken(),
+                              [completion, kind](Result<Json> data) {
                                   if (!data) {
                                       completion.complete(data.error());
                                       return;
                                   }
-                                  const auto row = data.value().toObject();
+                                  const Json row = data.value().is_object() ? data.value() : Json::object();
                                   completion.complete(DocumentEnvelope{
-                                      kind, row.value("id").toString().toStdString(), revisionOf(row), jsonBytes(row)});
+                                      kind, jsonString(row, "id"), revisionOf(row), jsonBytes(row)});
                               });
             },
             [completion](Error error) { completion.complete(std::move(error)); });
@@ -391,8 +469,8 @@ public:
             completion.complete(*error);
             return op;
         }
-        m_state->mutate(routerOf(kind) + ".delete", {{"id", QString::fromStdString(id)}}, completion.stopToken(),
-                        [completion](Result<QJsonValue> data) {
+        m_state->mutate(routerOf(kind) + ".delete", Json{{"id", id}}, completion.stopToken(),
+                        [completion](Result<Json> data) {
                             completion.complete(data ? Result<void>() : Result<void>(data.error()));
                         });
         return op;
@@ -473,29 +551,27 @@ private:
             Priority::Interactive,
             [state, completion, request = std::move(request)] {
                 const auto view = request.body.view();
-                const auto body = QJsonDocument::fromJson(
-                    QByteArray(reinterpret_cast<const char*>(view.data()), static_cast<qsizetype>(view.size())));  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): byte view of UTF-8 JSON
-                if (!body.isObject()) {
+                const auto text = std::string_view(reinterpret_cast<const char*>(view.data()), view.size());
+                const Json body = Json::parse(text, nullptr, false);
+                if (body.is_discarded() || !body.is_object()) {
                     completion.complete(Error{Errc::Invalid, "save input is not a JSON object", {}});
                     return;
                 }
-                auto input = body.object();
+                Json input = body;
                 const bool workflow = request.kind == DocumentKind::Workflow;
-                input.insert("id", QString::fromStdString(request.id));
-                input.insert(workflow ? "expected_updated_at" : "baseUpdatedAt",
-                             QString::fromStdString(request.base.updatedAt));
-                input.insert(workflow ? "mutation_id" : "mutationId", QString::fromStdString(request.mutationId));
-                input.insert(workflow ? "editing_instance" : "editingInstance",
-                             QString::fromStdString(request.editingInstance));
+                input["id"] = request.id;
+                input[workflow ? "expected_updated_at" : "baseUpdatedAt"] = request.base.updatedAt;
+                input[workflow ? "mutation_id" : "mutationId"] = request.mutationId;
+                input[workflow ? "editing_instance" : "editingInstance"] = request.editingInstance;
                 state->mutate(routerOf(request.kind) + ".update", input, completion.stopToken(),
-                              [completion](Result<QJsonValue> data) {
+                              [completion](Result<Json> data) {
                                   if (!data) {
                                       completion.complete(data.error());
                                       return;
                                   }
-                                  const auto row = data.value().toObject();
-                                  SaveResult result{revisionOf(row), field(row, "projectId", "project_id").toStdString(),
-                                                    row.value("replayed").toBool()};
+                                  const Json row = data.value().is_object() ? data.value() : Json::object();
+                                  SaveResult result{revisionOf(row), field(row, "projectId", "project_id"),
+                                                    jsonBool(row, "replayed", false)};
                                   if (result.revision.updatedAt.empty()) {
                                       completion.complete(Error{Errc::Corrupt, "save reply has no updatedAt", {}});
                                       return;
@@ -519,14 +595,13 @@ void requestStop(Documents& documents) {
 }
 
 Result<std::unique_ptr<Documents>> open(ServerOptions options, DocumentGrants grants) {
-    const QUrl base(QString::fromStdString(options.baseUrl));
-    if (!base.isValid() || base.host().isEmpty() || (base.scheme() != "http" && base.scheme() != "https") ||
-        !base.userInfo().isEmpty() || (options.authorizer && options.accountKey.empty()) ||
-        (!loopback(base) && options.token.empty() && options.accountKey.empty())) {
+    const std::string origin = nodetool::net::originOf(options.baseUrl);
+    if (!isHttpOrigin(origin) || (options.authorizer && options.accountKey.empty()) ||
+        (!loopbackOrigin(origin) && options.token.empty() && options.accountKey.empty())) {
         return Error{Errc::Invalid, "server Documents needs a valid base URL and credentials for remote hosts", {}};
     }
     try {
-        auto state = std::make_shared<State>(std::move(options), std::move(grants));
+        auto state = std::make_shared<State>(std::move(options), std::move(grants), origin);
         return std::unique_ptr<Documents>(std::make_unique<ServerDocuments>(std::move(state), newInstanceId()));
     } catch (const std::exception& error) {
         return Error{Errc::Internal, error.what(), {}};

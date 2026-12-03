@@ -1,23 +1,40 @@
 #include <nodetool/rows/server.h>
 
-#include <QHostAddress>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QUrl>
+#include <nodetool/net/egress.h>
+
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <mutex>
 #include <optional>
 #include <random>
+#include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace nodetool::rows::server {
 namespace {
 
+using Json = nlohmann::json;
+
 template<class Arg> void fire(const std::shared_ptr<std::function<void(Arg)>>& handler, Arg value) {
     if (auto call = std::exchange(*handler, {})) call(std::move(value));
+}
+
+std::string jsonString(const Json& obj, std::string_view key) {
+    if (!obj.is_object()) return {};
+    const auto it = obj.find(key);
+    if (it == obj.end() || !it->is_string()) return {};
+    return it->get<std::string>();
+}
+
+int jsonInt(const Json& obj, std::string_view key, int fallback = 0) {
+    if (!obj.is_object()) return fallback;
+    const auto it = obj.find(key);
+    if (it == obj.end() || !it->is_number()) return fallback;
+    return it->get<int>();
 }
 
 Error statusError(int status) {
@@ -25,70 +42,99 @@ Error statusError(int status) {
             "HTTP " + std::to_string(status), {}, status >= 500 || status == 429 || status == 408};
 }
 
-Result<QJsonValue> trpcReply(Result<Response> response) {
+Result<Json> trpcReply(Result<Response> response) {
     if (!response) return response.error();
-    const auto object = QJsonDocument::fromJson(QByteArray::fromStdString(response.value().body)).object();
+    const Json parsed = Json::parse(response.value().body, nullptr, false);
+    const Json object = (!parsed.is_discarded() && parsed.is_object()) ? parsed : Json::object();
     if (object.contains("error")) {
-        const auto error = object.value("error").toObject();
-        const auto data = error.value("data").toObject();
-        const auto code = data.value("code").toString();
-        const auto http = data.value("httpStatus").toInt(response.value().status);
-        auto message = error.value("message").toString().toStdString();
+        const Json emptyObj = Json::object();
+        const Json& error = object["error"].is_object() ? object["error"] : emptyObj;
+        const Json& data = (error.contains("data") && error["data"].is_object()) ? error["data"] : emptyObj;
+        const std::string code = jsonString(data, "code");
+        const int http = jsonInt(data, "httpStatus", response.value().status);
+        std::string message = jsonString(error, "message");
         if (code == "NOT_FOUND") return Error{Errc::NotFound, std::move(message), {}};
         if (code == "FORBIDDEN") return Error{Errc::NotGranted, std::move(message), {}};
         if (code == "UNAUTHORIZED") return Error{Errc::Unauthorized, std::move(message), {}};
         if (code == "BAD_REQUEST") return Error{Errc::Invalid, std::move(message), {}};
         if (code == "WRONG_SERVER") return Error{Errc::WrongServer, std::move(message), {}};
-        return Error{Errc::Internal, std::move(message), code.toStdString(), http == 408 || http == 429 || http >= 500};
+        return Error{Errc::Internal, std::move(message), code, http == 408 || http == 429 || http >= 500};
     }
     if (response.value().status != 200) return statusError(response.value().status);
-    const auto result = object.value("result").toObject();
-    if (!result.contains("data")) return Error{Errc::Corrupt, "missing tRPC result.data", {}};
-    return result.value("data");
+    const auto resIt = object.find("result");
+    if (resIt == object.end() || !resIt->is_object() || !resIt->contains("data")) {
+        return Error{Errc::Corrupt, "missing tRPC result.data", {}};
+    }
+    return (*resIt)["data"];
 }
 
-Bytes jsonBytes(const QJsonValue& value) {
-    QByteArray encoded;
-    if (value.isObject()) {
-        encoded = QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact);
-    } else if (value.isArray()) {
-        encoded = QJsonDocument(value.toArray()).toJson(QJsonDocument::Compact);
-    } else if (value.isNull() || value.isUndefined()) {
-        encoded = QByteArrayLiteral("null");
-    } else {
-        // Wrap scalar in an array and strip brackets for exact JSON serialization.
-        const auto wrapped = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
-        encoded = wrapped.mid(1, wrapped.size() - 2);
-    }
-    auto owned = std::make_shared<const QByteArray>(std::move(encoded));
-    const auto view = std::as_bytes(std::span(owned->constData(), static_cast<std::size_t>(owned->size())));
-    return Bytes::adopt(owned, view);
+Bytes jsonBytes(const Json& value) {
+    auto encoded = std::make_shared<const std::string>(value.dump());
+    const auto view = std::as_bytes(std::span(encoded->data(), encoded->size()));
+    return Bytes::adopt(std::move(encoded), view);
 }
+
+// Copyable stop-callback functor (no raw pointers).
+struct ForwardStop {
+    mutable std::stop_source target;
+    void operator()() const noexcept { target.request_stop(); }
+};
 
 // Thread-safe. One stop of either source stops the combined token.
 struct StopLink {
     StopLink(std::stop_token a, std::stop_token b)
-        : first(std::move(a), std::function<void()>([this] { source.request_stop(); })),
-          second(std::move(b), std::function<void()>([this] { source.request_stop(); })) {}
+        : first(std::move(a), ForwardStop{source}), second(std::move(b), ForwardStop{source}) {}
     std::stop_source source;
-    std::stop_callback<std::function<void()>> first;
-    std::stop_callback<std::function<void()>> second;
+    std::stop_callback<ForwardStop> first;
+    std::stop_callback<ForwardStop> second;
 };
 
-std::string queryUrl(const QUrl& base, const QString& procedure, const QByteArray& inputJson) {
-    auto url = base.resolved(QUrl("/trpc/" + procedure));
-    url.setQuery("input=" + QString::fromLatin1(QUrl::toPercentEncoding(QString::fromUtf8(inputJson))), QUrl::StrictMode);
-    return url.toEncoded().toStdString();
+std::string percentEncode(std::string_view raw) {
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(raw.size());
+    for (unsigned char c : raw) {
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+            c == '-' || c == '_' || c == '.' || c == '~') {
+            out.push_back(static_cast<char>(c));
+        } else {
+            const unsigned v = c;
+            out.push_back('%');
+            out.push_back(kHex[(v >> 4U) & 0xfU]);
+            out.push_back(kHex[v & 0xfU]);
+        }
+    }
+    return out;
 }
 
-bool loopback(const QUrl& url) {
-    QHostAddress address;
-    return (address.setAddress(url.host()) && address.isLoopback()) || url.host() == "localhost";
+std::string queryUrl(std::string_view baseUrl, std::string_view procedure, std::string_view inputJson) {
+    const std::string pathAndQuery = "/trpc/" + std::string(procedure) + "?input=" + percentEncode(inputJson);
+    return nodetool::net::resolveRedirectUrl(baseUrl, pathAndQuery);
 }
 
-bool sameOrigin(const QUrl& a, const QUrl& b) {
-    return a.scheme() == b.scheme() && a.host().toLower() == b.host().toLower() &&
-           a.port(a.scheme() == "https" ? 443 : 80) == b.port(b.scheme() == "https" ? 443 : 80);
+std::string hostOfOrigin(std::string_view origin) {
+    const auto sep = origin.find("://");
+    if (sep == std::string_view::npos) return {};
+    std::string_view authority = origin.substr(sep + 3);
+    if (!authority.empty() && authority.front() == '[') {
+        const auto close = authority.find(']');
+        if (close != std::string_view::npos) {
+            return std::string(authority.substr(1, close - 1));
+        }
+    }
+    if (const auto colon = authority.rfind(':'); colon != std::string_view::npos) {
+        return std::string(authority.substr(0, colon));
+    }
+    return std::string(authority);
+}
+
+bool isHttpOrigin(std::string_view origin) noexcept {
+    return origin.starts_with("http://") || origin.starts_with("https://");
+}
+
+bool loopbackOrigin(std::string_view origin) {
+    const std::string host = hostOfOrigin(origin);
+    return !host.empty() && nodetool::net::isLoopbackIpLiteral(host);
 }
 
 std::string newInstanceId() {
@@ -113,17 +159,19 @@ struct PendingRequest {
 
 // Thread-safe. mutex guards grants, authorizer queue, signedOut, and tracked cancellations.
 struct State : std::enable_shared_from_this<State> {
-    State(ServerOptions options, RowGrants initial)
-        : base(QString::fromStdString(options.baseUrl)), grants(std::move(initial)),
+    State(ServerOptions options, RowGrants initial, std::string normalizedOrigin)
+        : baseUrl(std::move(options.baseUrl)), baseOrigin(std::move(normalizedOrigin)), grants(std::move(initial)),
           authorizer(std::move(options.authorizer)), token(std::move(options.token)),
           work(std::make_shared<Lane>(options.workThreads ? options.workThreads : Lane::workThreads())),
           net(options.transport ? std::move(options.transport) : makeTransport(options.connections)) {}
 
-    const QUrl base;
+    const std::string baseUrl;
+    const std::string baseOrigin;
     mutable std::mutex mutex;
     RowGrants grants;
     const Authorizer authorizer;
     const std::string token;
+    // Admitted continuations and facade have independent lifetimes.
     std::shared_ptr<Lane> work;
     std::unique_ptr<Transport> net;
     std::stop_source stop;
@@ -177,14 +225,15 @@ struct State : std::enable_shared_from_this<State> {
             reply(Error{Errc::SignedOut, "account signed out", {}});
             return;
         }
-        const auto url = base.resolved(QUrl(QString::fromStdString(request.url)));
-        if ((url.scheme() != "http" && url.scheme() != "https") || !url.userInfo().isEmpty()) {
+        const std::string resolved = nodetool::net::resolveRedirectUrl(baseUrl, request.url);
+        const std::string resolvedOrigin = nodetool::net::originOf(resolved);
+        if (resolved.empty() || !isHttpOrigin(resolvedOrigin)) {
             reply(Error{Errc::Invalid, "unusable server URL", {}});
             return;
         }
-        request.url = url.toEncoded().toStdString();
+        request.url = resolved;
         request.headers["accept-encoding"] = "identity";
-        if (!sameOrigin(url, base)) {
+        if (resolvedOrigin != baseOrigin) {
             dispatch({std::move(request), std::move(reply), opStop}, {});
             return;
         }
@@ -255,9 +304,9 @@ struct State : std::enable_shared_from_this<State> {
             transferStop);
     }
 
-    void query(const QString& procedure, const QByteArray& inputJson, Priority priority, std::stop_token opStop,
-               std::function<void(Result<QJsonValue>)> done) {
-        const auto url = queryUrl(base, procedure, inputJson);
+    void query(std::string_view procedure, std::string_view inputJson, Priority priority, std::stop_token opStop,
+               std::function<void(Result<Json>)> done) {
+        const auto url = queryUrl(baseUrl, procedure, inputJson);
         request(
             Request{url, {}, priority, false, false, {}},
             [done = std::move(done)](Result<Response> response) { done(trpcReply(std::move(response))); },  // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
@@ -287,10 +336,9 @@ public:
             completion.complete(Error{Errc::Unsupported, "row kind is not supported on server", {}});
             return op;
         }
-        const auto proc = QString::fromUtf8(router.data(), static_cast<qsizetype>(router.size())) + ".get";
-        const auto input = QJsonDocument(QJsonObject{{"id", QString::fromUtf8(id.data(), static_cast<qsizetype>(id.size()))}})
-                               .toJson(QJsonDocument::Compact);
-        m_state->query(proc, input, priority, completion.stopToken(), [completion](Result<QJsonValue> data) {
+        const std::string proc = std::string(router) + ".get";
+        const std::string input = Json{{"id", std::string(id)}}.dump();
+        m_state->query(proc, input, priority, completion.stopToken(), [completion](Result<Json> data) {
             if (!data) {
                 if (data.error().code == Errc::NotFound) {
                     static constexpr char kNull[] = "null";
@@ -329,19 +377,18 @@ public:
         // Thread-safe: mutex guards slots, remaining, and failed.
         struct Batch {
             std::mutex mutex;
-            std::vector<std::optional<QJsonValue>> items;
+            std::vector<std::optional<Json>> items;
             std::size_t remaining = 0;
             bool failed = false;
         };
         auto batch = std::make_shared<Batch>();
         batch->items.resize(ids.size());
         batch->remaining = ids.size();
-        const auto proc = QString::fromUtf8(router.data(), static_cast<qsizetype>(router.size())) + ".get";
+        const std::string proc = std::string(router) + ".get";
         for (std::size_t i = 0; i < ids.size(); ++i) {
-            const auto input = QJsonDocument(QJsonObject{{"id", QString::fromStdString(ids[i])}})
-                                   .toJson(QJsonDocument::Compact);
+            const std::string input = Json{{"id", ids[i]}}.dump();
             m_state->query(proc, input, priority, completion.stopToken(),
-                           [batch, i, completion](Result<QJsonValue> data) {
+                           [batch, i, completion](Result<Json> data) {
                                std::optional<Result<Bytes>> finalResult;
                                {
                                    std::lock_guard lock(batch->mutex);
@@ -351,11 +398,11 @@ public:
                                            batch->failed = true;
                                            finalResult.emplace(data.error());
                                        }
-                                   } else if (!data.value().isNull() && !data.value().isUndefined()) {
-                                       batch->items[i] = data.value();
+                                   } else if (!data.value().is_null()) {
+                                       batch->items[i] = std::move(data).value();
                                    }
                                    if (!finalResult && --batch->remaining == 0) {
-                                       QJsonArray array;
+                                       Json array = Json::array();
                                        for (const auto& slot : batch->items) {
                                            if (slot) array.push_back(*slot);
                                        }
@@ -381,9 +428,9 @@ public:
             completion.complete(Error{Errc::Unsupported, "row kind is not supported on server", {}});
             return op;
         }
-        const auto proc = QString::fromUtf8(router.data(), static_cast<qsizetype>(router.size())) + ".list";
-        const QByteArray input = query.empty() ? QByteArrayLiteral("{}") : QByteArray::fromStdString(query);
-        m_state->query(proc, input, priority, completion.stopToken(), [completion](Result<QJsonValue> data) {
+        const std::string proc = std::string(router) + ".list";
+        const std::string input = query.empty() ? std::string("{}") : std::move(query);
+        m_state->query(proc, input, priority, completion.stopToken(), [completion](Result<Json> data) {
             if (!data) {
                 completion.complete(data.error());
                 return;
@@ -406,20 +453,18 @@ public:
             completion.complete(Error{Errc::Unsupported, "row kind is not supported on server", {}});
             return op;
         }
-        const auto proc = QString::fromUtf8(router.data(), static_cast<qsizetype>(router.size())) + ".list";
-        const QByteArray input = QByteArray::fromStdString(serializeListOptions(options));
-        m_state->query(proc, input, priority, completion.stopToken(), [completion](Result<QJsonValue> data) {
+        const std::string proc = std::string(router) + ".list";
+        const std::string input = serializeListOptions(options);
+        m_state->query(proc, input, priority, completion.stopToken(), [completion](Result<Json> data) {
             if (!data) {
                 completion.complete(data.error());
                 return;
             }
             std::string nextCursor;
-            if (data.value().isObject()) {
-                const auto obj = data.value().toObject();
-                if (obj.contains("next_cursor") && obj.value("next_cursor").isString()) {
-                    nextCursor = obj.value("next_cursor").toString().toStdString();
-                } else if (obj.contains("nextCursor") && obj.value("nextCursor").isString()) {
-                    nextCursor = obj.value("nextCursor").toString().toStdString();
+            if (data.value().is_object()) {
+                nextCursor = jsonString(data.value(), "next_cursor");
+                if (nextCursor.empty()) {
+                    nextCursor = jsonString(data.value(), "nextCursor");
                 }
             }
             const bool hasMore = !nextCursor.empty();
@@ -437,20 +482,20 @@ public:
             return op;
         }
         const auto router = documentTrpcRouterName(kind);
-        const auto proc = QString::fromUtf8(router.data(), static_cast<qsizetype>(router.size())) + ".get";
-        const auto input = QJsonDocument(QJsonObject{{"id", QString::fromUtf8(id.data(), static_cast<qsizetype>(id.size()))}})
-                               .toJson(QJsonDocument::Compact);
-        m_state->query(proc, input, priority, completion.stopToken(), [completion, id = std::string(id)](Result<QJsonValue> data) {
-            if (!data) {
-                completion.complete(data.error());
-                return;
-            }
-            if (data.value().isNull() || data.value().isUndefined()) {
-                completion.complete(Error{Errc::NotFound, "document not found", id});
-                return;
-            }
-            completion.complete(jsonBytes(data.value()));
-        });
+        const std::string proc = std::string(router) + ".get";
+        const std::string input = Json{{"id", std::string(id)}}.dump();
+        m_state->query(proc, input, priority, completion.stopToken(),
+                       [completion, id = std::string(id)](Result<Json> data) {
+                           if (!data) {
+                               completion.complete(data.error());
+                               return;
+                           }
+                           if (data.value().is_null()) {
+                               completion.complete(Error{Errc::NotFound, "document not found", id});
+                               return;
+                           }
+                           completion.complete(jsonBytes(data.value()));
+                       });
         return op;
     }
 
@@ -507,6 +552,7 @@ private:
         return {};
     }
 
+    // Facade and admitted operations retain State independently.
     std::shared_ptr<State> m_state;
     const std::string m_instance;
 };
@@ -518,14 +564,13 @@ void requestStop(Rows& rows) {
 }
 
 Result<std::unique_ptr<Rows>> open(ServerOptions options, RowGrants grants) {
-    const QUrl base(QString::fromStdString(options.baseUrl));
-    if (!base.isValid() || base.host().isEmpty() || (base.scheme() != "http" && base.scheme() != "https") ||
-        !base.userInfo().isEmpty() || (options.authorizer && options.accountKey.empty()) ||
-        (!loopback(base) && options.token.empty() && options.accountKey.empty())) {
+    const std::string origin = nodetool::net::originOf(options.baseUrl);
+    if (!isHttpOrigin(origin) || (options.authorizer && options.accountKey.empty()) ||
+        (!loopbackOrigin(origin) && options.token.empty() && options.accountKey.empty())) {
         return Error{Errc::Invalid, "server Rows needs a valid base URL and credentials for remote hosts", {}};
     }
     try {
-        auto state = std::make_shared<State>(std::move(options), std::move(grants));
+        auto state = std::make_shared<State>(std::move(options), std::move(grants), origin);
         return std::unique_ptr<Rows>(std::make_unique<ServerRows>(std::move(state), newInstanceId()));
     } catch (const std::exception& error) {
         return Error{Errc::Internal, error.what(), {}};

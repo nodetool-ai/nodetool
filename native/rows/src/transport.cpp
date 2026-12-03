@@ -1,288 +1,248 @@
 #include <nodetool/rows/server.h>
 
-#include <QHostAddress>
-#include <QNetworkAccessManager>
-#include <QNetworkProxy>
-#include <QNetworkProxyFactory>
-#include <QNetworkReply>
-#include <QNetworkRequest>
-#include <QPointer>
-#include <QThread>
-#include <QTimer>
+#include <nodetool/net/client.h>
 
 #include <algorithm>
-#include <climits>
+#include <atomic>
+#include <cctype>
+#include <chrono>
 #include <condition_variable>
-#include <deque>
+#include <cstring>
+#include <memory>
 #include <mutex>
-#include <optional>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
 #include <vector>
 
 namespace nodetool::rows::server {
 namespace {
 
-// Immutable job until the Net thread takes it.
-struct Job {
-    Request request;
-    Reply reply;
-    std::stop_token stop;
+constexpr std::uint64_t kMaxResponseBytes = std::uint64_t{64} << 20U;
+constexpr std::chrono::milliseconds kRequestTimeout{30000};
+constexpr std::chrono::milliseconds kSessionPollInterval{5};
+
+bool equalsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept {
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+Bytes bytesFromString(std::string_view text) {
+    std::vector<std::byte> out(text.size());
+    if (!text.empty()) {
+        std::memcpy(out.data(), text.data(), text.size());
+    }
+    return Bytes(std::move(out));
+}
+
+// Copyable stop-callback functor (no raw pointers).
+struct ForwardStop {
+    mutable std::stop_source target;
+    void operator()() const noexcept { target.request_stop(); }
 };
 
-// Thread-safe queue and lifecycle flags. All QObjects and Active records belong only to NetworkThread::run().
-struct NetworkState {
+// Thread-safe. One stop of either source stops the combined token.
+struct StopLink {
+    StopLink(std::stop_token a, std::stop_token b)
+        : first(std::move(a), ForwardStop{source}), second(std::move(b), ForwardStop{source}) {}
+    std::stop_source source;
+    std::stop_callback<ForwardStop> first;
+    std::stop_callback<ForwardStop> second;
+};
+
+// Thread-safe shared state backing Network.
+// - mutex guards stopping, signedOut, expired, and watcher lifecycle flags.
+// - shutdownMutex serializes shutdown().
+// - revoked is atomic for lock-free read on reply completion.
+// - client is thread-safe (nodetool::net::Client).
+struct TransportState {
+    explicit TransportState(unsigned connections) : client(makeOptions(connections)) {}
+
+    static nodetool::net::ClientOptions makeOptions(unsigned connections) {
+        nodetool::net::ClientOptions opts;
+        opts.maxConcurrent = std::max(1U, connections);
+        opts.maxQueued = 1024;
+        opts.maxBackgroundQueued = 256;
+        opts.defaultTimeout = kRequestTimeout;
+        opts.useSystemProxy = true;
+        return opts;
+    }
+
+    nodetool::net::Client client;
+    std::stop_source sessionStop;
+    std::atomic<bool> revoked{false};
+
     std::mutex mutex;
-    std::condition_variable changed;
-    std::deque<Job> queue;
-    bool stopping = false;
-    bool finished = false;
-    std::function<bool()> signedOut;
-    std::function<void()> expired;
-    std::unique_ptr<QThread> thread;
+    std::condition_variable watchCv;
     std::timed_mutex shutdownMutex;
-    std::shared_ptr<NetworkState> retained;
-};
+    bool stopping = false;           // guarded by mutex
+    std::function<bool()> signedOut; // guarded by mutex
+    std::function<void()> expired;   // guarded by mutex
+    std::jthread watcher;            // guarded by mutex / joined under shutdownMutex
 
-// Net thread only. Qt signals retain weak references to Active.
-struct Active {
-    Job job;
-    QPointer<QNetworkReply> reply;
-    Response response;
-    bool finished = false;
-    bool delivered = false;
-    std::optional<Error> error;
-};
-
-void finish(const std::shared_ptr<Active>& transfer) {
-    if (transfer->delivered || !transfer->finished) return;
-    transfer->delivered = true;
-    auto& reply = *transfer->reply;
-    transfer->response.status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    for (const auto& [key, value] : reply.rawHeaderPairs()) {
-        transfer->response.headers[key.toLower().toStdString()] = value.toStdString();
-    }
-    const auto& headers = transfer->response.headers;
-    const auto encoding = headers.find("transfer-encoding");
-    transfer->response.framed =
-        reply.attribute(QNetworkRequest::Http2WasUsedAttribute).toBool() || headers.contains("content-length") ||
-        (encoding != headers.end() && QByteArray::fromStdString(encoding->second).toLower().contains("chunked"));
-    if (transfer->error) {
-        transfer->job.reply(*transfer->error);
-    } else if (reply.error() != QNetworkReply::NoError && transfer->response.status < 400) {
-        transfer->job.reply(Error{reply.error() == QNetworkReply::TimeoutError ? Errc::Timeout : Errc::Offline,
-                                  reply.errorString().toStdString(), {}, true});
-    } else {
-        transfer->job.reply(std::move(transfer->response));
-    }
-    reply.deleteLater();
-}
-
-void drain(const std::shared_ptr<Active>& transfer) {
-    if (transfer->delivered) return;
-    auto& reply = *transfer->reply;
-    if (transfer->error) {
-        reply.readAll();
-        finish(transfer);
-        return;
-    }
-    if (reply.bytesAvailable()) {
-        if (transfer->response.body.size() + static_cast<std::size_t>(reply.bytesAvailable()) > 64ULL * 1024 * 1024) {
-            transfer->error = Error{Errc::Corrupt, "rows response exceeds limit", {}};
-            reply.abort();
-        } else {
-            transfer->response.body += reply.readAll().toStdString();
-        }
-    }
-    finish(transfer);
-}
-
-// Net thread only. A loopback server is always direct.
-class LoopbackDirect final : public QNetworkProxyFactory {
-public:
-    QList<QNetworkProxy> queryProxy(const QNetworkProxyQuery& query) override {
-        const auto host = query.url().host();
-        if (host.compare(QStringLiteral("localhost"), Qt::CaseInsensitive) == 0 || QHostAddress(host).isLoopback()) {
-            return {QNetworkProxy(QNetworkProxy::NoProxy)};
-        }
-        return QNetworkProxyFactory::proxyForQuery(query);
-    }
-};
-
-// Net event loop thread only. Owns its manager, timer and replies on its stack.
-class NetworkThread final : public QThread {
-public:
-    NetworkThread(std::shared_ptr<NetworkState> state, unsigned limit) : m_state(std::move(state)), m_limit(limit) {}
-
-    void run() override {
-        auto state = m_state.lock();
-        if (!state) return;
-        setThreadRole(ThreadRole::HostLane);
+    void triggerRevoked() {
+        std::function<void()> expiredCb;
         {
-            QNetworkAccessManager manager;
-            manager.setProxyFactory(new LoopbackDirect);  // NOLINT(cppcoreguidelines-owning-memory): owned by the manager
-            QTimer poll;
-            std::vector<std::shared_ptr<Active>> active;
-            QObject::connect(&poll, &QTimer::timeout, &manager, [state, limit = m_limit, &manager, &active] {
-                std::deque<Job> cancelled;
-                bool stopping = false;
-                std::function<bool()> signedOut;
-                std::function<void()> expired;
-                {
-                    std::lock_guard lock(state->mutex);
-                    stopping = state->stopping;
-                    signedOut = state->signedOut;
-                    expired = state->expired;
-                    if (stopping) cancelled.swap(state->queue);
-                }
-                const bool revoked = signedOut && signedOut();
-                if (revoked) {
-                    {
-                        std::lock_guard lock(state->mutex);
-                        state->signedOut = {};
-                        state->expired = {};
-                        if (!stopping) cancelled.swap(state->queue);
-                    }
-                    if (expired) expired();
-                }
-                for (auto& job : cancelled) {
-                    job.reply(revoked ? Result<Response>(Error{Errc::SignedOut, "account signed out", {}})
-                                      : Result<Response>(nodetool::detail::cancelled()));
-                }
-                for (auto& transfer : active) {
-                    if ((stopping || revoked || transfer->job.stop.stop_requested()) && !transfer->delivered) {
-                        transfer->error =
-                            revoked ? Error{Errc::SignedOut, "account signed out", {}} : nodetool::detail::cancelled();
-                        transfer->reply->abort();
-                        drain(transfer);
-                    }
-                }
-                std::erase_if(active, [](const auto& transfer) { return transfer->delivered; });
-                if (stopping && active.empty()) {
-                    QThread::currentThread()->quit();
-                    return;
-                }
-                while (active.size() < limit) {
-                    std::optional<Job> next;
-                    {
-                        std::lock_guard lock(state->mutex);
-                        if (state->queue.empty()) break;
-                        auto best = std::min_element(state->queue.begin(), state->queue.end(),
-                                                     [](const auto& a, const auto& b) {
-                                                         return a.request.priority < b.request.priority;
-                                                     });
-                        next.emplace(std::move(*best));
-                        state->queue.erase(best);
-                    }
-                    if (next->stop.stop_requested()) {
-                        next->reply(nodetool::detail::cancelled());
-                        continue;
-                    }
-                    auto transfer = std::make_shared<Active>();
-                    transfer->job = std::move(*next);
-                    QNetworkRequest request(QUrl(QString::fromStdString(transfer->job.request.url)));
-                    request.setTransferTimeout(30000);
-                    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-                    for (const auto& [key, value] : transfer->job.request.headers) {
-                        request.setRawHeader(QByteArray::fromStdString(key), QByteArray::fromStdString(value));
-                    }
-                    if (transfer->job.request.post) {
-                        request.setHeader(QNetworkRequest::ContentTypeHeader, QByteArrayLiteral("application/json"));
-                        transfer->reply = manager.post(request, QByteArray::fromStdString(transfer->job.request.body));
-                    } else {
-                        transfer->reply = transfer->job.request.head ? manager.head(request) : manager.get(request);
-                    }
-                    const auto weak = std::weak_ptr<Active>(transfer);
-                    QObject::connect(transfer->reply, &QNetworkReply::readyRead, &manager, [weak] {
-                        if (auto live = weak.lock()) drain(live);
-                    });
-                    QObject::connect(transfer->reply, &QNetworkReply::finished, &manager, [weak] {
-                        if (auto live = weak.lock()) {
-                            live->finished = true;
-                            drain(live);
-                        }
-                    });
-                    active.push_back(std::move(transfer));
-                }
+            std::lock_guard lock(mutex);
+            if (!revoked.exchange(true, std::memory_order_acq_rel)) {
+                expiredCb = std::exchange(expired, {});
+                signedOut = {};
+            }
+        }
+        sessionStop.request_stop();
+        if (expiredCb) expiredCb();
+    }
+
+    bool checkRevoked() {
+        if (revoked.load(std::memory_order_acquire)) return true;
+        std::function<bool()> check;
+        {
+            std::lock_guard lock(mutex);
+            check = signedOut;
+        }
+        if (check && check()) {
+            triggerRevoked();
+            return true;
+        }
+        return false;
+    }
+};
+
+void watchSessionLoop(const std::shared_ptr<TransportState>& state) {
+    setThreadRole(ThreadRole::HostLane);
+    for (;;) {
+        std::function<bool()> check;
+        {
+            std::unique_lock lock(state->mutex);
+            state->watchCv.wait_for(lock, kSessionPollInterval, [&] {
+                return state->stopping || state->revoked.load(std::memory_order_acquire);
             });
-            poll.start(1);
-            exec();
+            if (state->stopping || state->revoked.load(std::memory_order_acquire)) return;
+            check = state->signedOut;
         }
-        {
-            std::lock_guard lock(state->mutex);
-            state->finished = true;
+        if (check && check()) {
+            state->triggerRevoked();
+            return;
         }
-        state->changed.notify_all();
     }
+}
 
-private:
-    std::weak_ptr<NetworkState> m_state;
-    const unsigned m_limit;
-};
-
-// Thread-safe facade. shutdownMutex serializes shutdown, state mutex guards queue admission.
+// Thread-safe Transport backed by nodetool::net::Client.
 class Network final : public Transport {
 public:
-    explicit Network(unsigned connections) : m_state(std::make_shared<NetworkState>()) {
-        m_state->thread = std::make_unique<NetworkThread>(m_state, std::max(1U, connections));
-        m_state->thread->start();
-    }
+    explicit Network(unsigned connections) : m_state(std::make_shared<TransportState>(connections)) {}
     Network(const Network&) = delete;
     Network& operator=(const Network&) = delete;
     ~Network() override { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::milliseconds(500)); }
 
     void send(Request request, Reply reply, std::stop_token stop) override {
-        bool stopping = false;
-        bool reject = false;
         {
             std::lock_guard lock(m_state->mutex);
-            stopping = m_state->stopping;
-            reject = stopping || m_state->queue.size() >= 1024 ||
-                     (request.priority == Priority::Background && m_state->queue.size() >= 256);
-            if (!reject) m_state->queue.push_back({std::move(request), reply, stop});
+            if (m_state->stopping) {
+                reply(nodetool::detail::cancelled());
+                return;
+            }
         }
-        if (stopping) reply(nodetool::detail::cancelled());
-        else if (reject) reply(Error{Errc::Busy, "network queue full", {}, true});
+        if (m_state->checkRevoked()) {
+            reply(Error{Errc::SignedOut, "account signed out", {}});
+            return;
+        }
+        if (stop.stop_requested()) {
+            reply(nodetool::detail::cancelled());
+            return;
+        }
+
+        nodetool::net::Request netReq;
+        netReq.method = request.post ? "POST" : (request.head ? "HEAD" : "GET");
+        netReq.url = std::move(request.url);
+        netReq.priority = request.priority;
+        netReq.maxRedirects = 0;
+        netReq.timeout = kRequestTimeout;
+        netReq.maxResponseBytes = kMaxResponseBytes;
+
+        bool hasContentType = false;
+        netReq.headers.reserve(request.headers.size() + 1);
+        for (const auto& [name, value] : request.headers) {
+            if (equalsIgnoreCaseAscii(name, "content-type")) hasContentType = true;
+            netReq.headers.push_back({name, value});
+        }
+        if (request.post) {
+            if (!hasContentType) {
+                netReq.headers.push_back({"Content-Type", "application/json"});
+            }
+            if (!request.body.empty()) {
+                netReq.body = bytesFromString(request.body);
+            }
+        }
+
+        auto link = std::make_shared<StopLink>(std::move(stop), m_state->sessionStop.get_token());
+        auto combinedStop = link->source.get_token();
+        auto state = m_state;
+        (void)state->client.send(std::move(netReq), std::move(combinedStop))
+            .forward([state, reply = std::move(reply), link = std::move(link)](
+                         Result<nodetool::net::Response> result) mutable {
+                link.reset();
+                if (state->revoked.load(std::memory_order_acquire)) {
+                    reply(Error{Errc::SignedOut, "account signed out", {}});
+                    return;
+                }
+                if (!result) {
+                    reply(result.error());
+                    return;
+                }
+                Response out;
+                out.status = result.value().head.status;
+                out.headers = result.value().head.lowerHeaders();
+                const auto view = result.value().body.view();
+                out.body.assign(reinterpret_cast<const char*>(view.data()), view.size());
+                out.framed = result.value().head.framed;
+                reply(std::move(out));
+            });
     }
 
     void watchSession(std::function<bool()> signedOut, std::function<void()> expired) override {
         std::lock_guard lock(m_state->mutex);
+        if (m_state->stopping || m_state->revoked.load(std::memory_order_acquire)) return;
         m_state->signedOut = std::move(signedOut);
         m_state->expired = std::move(expired);
+        if (m_state->signedOut && !m_state->watcher.joinable()) {
+            auto state = m_state;
+            m_state->watcher = std::jthread([state](std::stop_token) { watchSessionLoop(state); });
+        }
     }
 
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) override {
         std::unique_lock shutdownLock(m_state->shutdownMutex, std::defer_lock);
-        if (!shutdownLock.try_lock_until(deadline)) {
-            std::lock_guard lock(m_state->mutex);
-            m_state->retained = m_state;
+        if (deadline == std::chrono::steady_clock::time_point::max()) {
+            shutdownLock.lock();
+        } else if (!shutdownLock.try_lock_until(deadline)) {
             return ShutdownStatus::TimedOut;
         }
-        bool ended = false;
+        std::jthread watcher;
         {
-            std::unique_lock lock(m_state->mutex);
-            m_state->stopping = true;
-            ended = m_state->changed.wait_until(lock, deadline, [this] { return m_state->finished; });
-        }
-        if (ended) {
-            m_state->thread->wait();
             std::lock_guard lock(m_state->mutex);
-            m_state->retained.reset();
-            return ShutdownStatus::Complete;
+            m_state->stopping = true;
+            m_state->signedOut = {};
+            m_state->expired = {};
+            watcher = std::move(m_state->watcher);
         }
-        const auto now = std::chrono::steady_clock::now();
-        const auto millis =
-            deadline == std::chrono::steady_clock::time_point::max()
-                ? ULONG_MAX
-                : static_cast<unsigned long>(
-                      std::max<std::int64_t>(0, std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count()));
-        const bool joined = m_state->thread->wait(millis);
-        std::lock_guard lock(m_state->mutex);
-        if (joined) m_state->retained.reset();
-        else m_state->retained = m_state;
-        return joined ? ShutdownStatus::Complete : ShutdownStatus::TimedOut;
+        m_state->watchCv.notify_all();
+        if (watcher.joinable()) {
+            watcher.join();
+        }
+        return m_state->client.shutdown(deadline);
     }
 
 private:
-    std::shared_ptr<NetworkState> m_state;
+    // Shared with in-flight forward callbacks and optional session watcher thread.
+    std::shared_ptr<TransportState> m_state;
 };
 
 } // namespace
