@@ -1,7 +1,9 @@
 #include "ChatClient.h"
 #include <QBuffer>
 #include <QDesktopServices>
+#include <QPointer>
 #include <QUuid>
+#include <utility>
 #include <QFile>
 #include <QFileInfo>
 #include <QHttpMultiPart>
@@ -99,8 +101,26 @@ void ChatClient::connectToServer(const QUrl &base, const QString &token) {
   attachServerToken(request, base, token);
   m_socket.open(request);
 }
+void ChatClient::useBackend(ChatBackend *backend) {
+  disconnectFromServer();
+  if (!backend) {
+    return;
+  }
+  m_backend = backend;
+  const auto epoch = m_epoch;
+  backend->open([self = QPointer(this), epoch](const QJsonObject &event) {
+    if (self && epoch == self->m_epoch) {
+      emit self->eventReceived(event);
+    }
+  });
+  m_ready = true;
+  emit statusChanged("connected");
+}
 void ChatClient::disconnectFromServer() {
   ++m_epoch;
+  if (m_backend) {
+    std::exchange(m_backend, nullptr)->close();
+  }
   m_mediaFiles.reset();
   for (auto *reply : m_network.findChildren<QNetworkReply *>()) {
     reply->abort();
@@ -159,6 +179,9 @@ bool ChatClient::send(const QJsonObject &object) {
     emit errorOccurred("Connect before sending. The prompt was not resent.");
     return false;
   }
+  if (m_backend) {
+    return m_backend->send(object);
+  }
   return m_socket.sendTextMessage(QString::fromUtf8(
              QJsonDocument(object).toJson(QJsonDocument::Compact))) >= 0;
 }
@@ -171,6 +194,10 @@ void ChatClient::cancelUpload(const QString &id) {
 }
 void ChatClient::upload(const QString &id, const QUrl &local, Callback callback,
                         std::function<void(qint64, qint64)> progress) {
+  if (m_backend) {
+    callback({}, "Uploads need a NodeTool server");
+    return;
+  }
   if (!local.isLocalFile()) {
     callback({}, "Choose a local file");
     return;
@@ -240,6 +267,10 @@ void ChatClient::openMedia(const QUrl &input, Callback callback) {
   });
 }
 void ChatClient::downloadMedia(const QUrl &input, Callback callback) {
+  if (m_backend) {
+    callback({}, "Media needs a NodeTool server");
+    return;
+  }
   const auto url = m_base.resolved(input);
   if ((url.scheme() != "https" && url.scheme() != "http") ||
       url.host() != m_base.host() || url.port() != m_base.port() || url.scheme() != m_base.scheme()) {
@@ -355,6 +386,17 @@ void ChatClient::fetchMedia(const QUrl &input, Callback callback) {
 void ChatClient::call(const QString &procedure, QJsonObject input,
                       bool mutation, Callback callback) {
   const auto epoch = m_epoch;
+  if (m_backend) {
+    m_backend->call(procedure, input,
+                    [self = QPointer(this), epoch,
+                     callback = std::move(callback)](QJsonValue result,
+                                                     QString error) {
+                      if (self && epoch == self->m_epoch) {
+                        callback(std::move(result), std::move(error));
+                      }
+                    });
+    return;
+  }
   auto url = m_base;
   url.setPath("/trpc/" + procedure);
   url.setQuery(QString{});

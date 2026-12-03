@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QTemporaryDir>
 #include <QWebSocket>
+#include "backend/ChatBackend.h"
 #include <functional>
 #include <memory>
 namespace nt::chat {
@@ -14,6 +15,10 @@ public:
   explicit ChatClient(QObject *parent = nullptr);
   void connectToServer(const QUrl &, const QString &);
   void disconnectFromServer();
+  // Serves calls and commands from an in-process backend instead of a
+  // server. The backend must outlive the client or be detached first.
+  // connectToServer and disconnectFromServer detach it.
+  void useBackend(ChatBackend *backend);
   void call(const QString &, QJsonObject, bool mutation, Callback);
   void upload(const QString &id, const QUrl &, Callback,
               std::function<void(qint64, qint64)> progress);
@@ -39,6 +44,7 @@ signals:
   void errorOccurred(QString error);
 
 private:
+  ChatBackend *m_backend = nullptr;
   std::unique_ptr<QTemporaryDir> m_mediaFiles;
   QNetworkAccessManager m_network;
   QWebSocket m_socket;

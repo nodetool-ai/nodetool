@@ -1,0 +1,26 @@
+{
+  "turns": [
+    {
+      "match": "tool",
+      "steps": [
+        {
+          "tool_call": {
+            "name": "read_file",
+            "args": { "path": "notes.txt" },
+            "result": { "content": "Scene one: a quiet street." }
+          }
+        },
+        { "text": "The file describes a quiet street." }
+      ]
+    },
+    {
+      "match": "error",
+      "steps": [
+        { "text": "Starting the reply. " },
+        { "error": "The scripted provider failed." }
+      ]
+    },
+    { "steps": [{ "text": "First scripted reply, in five tokens." }] },
+    { "steps": [{ "text": "Second scripted reply." }] }
+  ]
+}

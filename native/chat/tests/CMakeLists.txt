@@ -33,3 +33,11 @@ target_link_libraries(chat-appearance-ui-tests PRIVATE nodetool_chat nodetool_ch
 nodetool_use_ui_primitives(chat-appearance-ui-tests)
 add_test(NAME chat-appearance-ui-tests COMMAND chat-appearance-ui-tests)
 set_tests_properties(chat-appearance-ui-tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
+qt_add_executable(tst_chat_local_backend LocalBackendTests.cpp)
+target_link_libraries(tst_chat_local_backend PRIVATE nodetool_chat Qt6::Test)
+target_compile_definitions(tst_chat_local_backend PRIVATE CHAT_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures")
+add_test(NAME tst_chat_local_backend COMMAND tst_chat_local_backend)
+set_tests_properties(tst_chat_local_backend PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+add_test(NAME nodetool-chat-test-self-test COMMAND nodetool-chat-test --self-test --tick 1)
+set_tests_properties(nodetool-chat-test-self-test PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")

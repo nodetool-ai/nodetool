@@ -192,6 +192,12 @@ void ChatSession::connectToServer(const QUrl &url, const QString &token) {
   m_model = m_catalog.selectedModelId();
   emit stateChanged();
 }
+void ChatSession::connectToBackend(ChatBackend *backend) {
+  if (m_serverUrl.isValid()) {
+    disconnectFromServer();
+  }
+  m_client.useBackend(backend);
+}
 void ChatSession::useServerDefaultModel() { m_catalog.clearSelection(); }
 void ChatSession::openProviderSettings() {
   if (m_serverUrl.scheme() != "http" && m_serverUrl.scheme() != "https") {

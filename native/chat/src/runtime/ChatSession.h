@@ -156,6 +156,9 @@ public:
   Q_INVOKABLE void refresh();
   Q_INVOKABLE void loadMore();
   Q_INVOKABLE void connectToServer(const QUrl &, const QString &token = {});
+  // Runs the session against an in-process backend instead of a server.
+  // The backend must outlive the session. A server connection replaces it.
+  void connectToBackend(ChatBackend *backend);
   Q_INVOKABLE void useServerDefaultModel();
   Q_INVOKABLE void openProviderSettings();
   Q_INVOKABLE void disconnectFromServer();

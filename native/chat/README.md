@@ -68,6 +68,32 @@ provider settings page. Each conversation row has a "⋯" menu and a right-click
 menu with Rename and Delete, and F2 and Delete work on a focused row. In a narrow dock, chat opens
 the conversation first. The Chats button opens the thread list.
 
+## Test app without a server
+
+`nodetool-chat-test` runs the same chat UI against a scripted backend inside
+the process. It needs no server and opens no network connection. It is a
+plain executable, not an app bundle.
+
+```bash
+cmake --build native/chat/build --target nodetool-chat-test
+native/chat/build/nodetool-chat-test
+native/chat/build/nodetool-chat-test --script native/chat/fixtures/local-backend-script.json --tick 50
+QT_QPA_PLATFORM=offscreen native/chat/build/nodetool-chat-test --self-test
+```
+
+The default script streams a reply one token at a time. A prompt that
+contains "tool" shows a tool call, and one that contains "error" ends in a
+failed turn. Escape stops a reply. `--script` loads replies from a JSON file
+with a `turns` array. A turn has an optional `match` and a list of `text`,
+`tool_call` and `error` steps. `--tick` sets the milliseconds between
+streamed events. `--self-test` sends one prompt offscreen, prints the state
+and exits.
+
+The backend implements `ChatBackend` (`src/backend/ChatBackend.h`). It keeps
+threads and history in memory for the life of the process. Uploads and media
+previews need a server and report an error. `ChatSession::connectToBackend`
+attaches a backend. A server connection replaces it.
+
 ## State and media bounds
 
 Each loaded thread retains at most 10,000 messages. The session accepts at most

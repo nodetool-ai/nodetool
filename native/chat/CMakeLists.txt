@@ -40,7 +40,9 @@ qt_add_qml_module(nodetool_chat
         src/runtime/ChatSession.h src/runtime/ChatSession.cpp
         src/runtime/ComposerRules.h src/runtime/ComposerRules.cpp
         src/runtime/CodeHighlighter.h src/runtime/CodeHighlighter.cpp
-        src/server/ChatClient.h src/server/ChatClient.cpp)
+        src/server/ChatClient.h src/server/ChatClient.cpp
+        src/backend/ChatBackend.h
+        src/backend/ScriptedChatBackend.h src/backend/ScriptedChatBackend.cpp)
 target_include_directories(nodetool_chat PUBLIC src PRIVATE src/runtime)
 target_link_libraries(nodetool_chat PUBLIC nodetool_ui_primitives nodetool_model_picker Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::WebSockets)
 if(TARGET Qt6::Multimedia)
@@ -57,6 +59,11 @@ nodetool_use_ui_primitives(nodetool-chat)
 target_link_libraries(nodetool-chat PRIVATE nodetool_chat nodetool_chatplugin nodetool_model_pickerplugin)
 set_target_properties(nodetool-chat PROPERTIES MACOSX_BUNDLE TRUE WIN32_EXECUTABLE TRUE
     MACOSX_BUNDLE_GUI_IDENTIFIER ai.nodetool.chat)
+# A plain executable, not a bundle: the chat against an in-process backend.
+qt_add_executable(nodetool-chat-test src/test_app/main.cpp src/appearance/AppearanceSettings.h src/appearance/AppearanceSettings.cpp)
+nodetool_use_ui_primitives(nodetool-chat-test)
+target_include_directories(nodetool-chat-test PRIVATE src)
+target_link_libraries(nodetool-chat-test PRIVATE nodetool_chat nodetool_chatplugin nodetool_model_pickerplugin)
 install(TARGETS nodetool-chat BUNDLE DESTINATION . RUNTIME DESTINATION bin)
 install(FILES ../ui_primitives/resources/licenses/LICENSE-Inter.txt ../ui_primitives/resources/licenses/LICENSE-JetBrainsMono.txt
     ../ui_primitives/resources/licenses/LICENSE-MUI.txt ../ui_primitives/resources/licenses/LICENSE-Material-Icons.txt
