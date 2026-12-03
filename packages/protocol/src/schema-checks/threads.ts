@@ -20,5 +20,5 @@ function p8(v: any, iss: RawIssue[]): any { if (typeof v !== "object" || v === n
 function p9(v: any, iss: RawIssue[]): any { if (!Array.isArray(v)) { iss.push({ expected: "array", code: "invalid_type", input: v, inst: undefined }); } else { const n23 = v.length; const o24 = new Array(n23); for (let i25 = 0; i25 < n23; i25++) { let x26 = v[i25]; const f27 = iss.length; x26 = p0(x26, iss); if (iss.length > f27) prefix(iss, f27, i25); o24[i25] = x26; } v = o24; }  return v; }
 function p10(v: any, iss: RawIssue[]): any { if (v !== null) { if (typeof v !== "string") iss.push({ expected: "string", code: "invalid_type", input: v, inst: undefined }); }  return v; }
 
-export const threadResponse: SchemaCheck<z.input<typeof source.threadResponse>, z.output<typeof source.threadResponse>> = schemaCheck(p0);
-export const listOutput: SchemaCheck<z.input<typeof source.listOutput>, z.output<typeof source.listOutput>> = schemaCheck(p8);
+export const threadResponse: SchemaCheck<z.input<typeof source.threadResponse>, z.output<typeof source.threadResponse>> = /* @__PURE__ */ schemaCheck(p0);
+export const listOutput: SchemaCheck<z.input<typeof source.listOutput>, z.output<typeof source.listOutput>> = /* @__PURE__ */ schemaCheck(p8);

@@ -66,6 +66,24 @@ describe("change_log on SQLite", () => {
     db.close();
   });
 
+  it("watches every column of each kind table, so a later migration that adds a column must recreate the trigger", async () => {
+    const db = await migrated();
+    const fileSync = new Set(["file_path", "file_hash", "file_error"]);
+    let checked = 0;
+    for (const { table } of CHANGE_LOG_TABLES) {
+      const columns = (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((r) => r.name);
+      if (columns.length === 0) continue;
+      const trigger = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?")
+        .get(`change_log_${table}_update`) as { sql: string } | undefined;
+      expect(trigger, table).toBeDefined();
+      const missing = columns.filter((c) => !fileSync.has(c) && !trigger!.sql.includes(`OLD."${c}" IS NOT NEW."${c}"`));
+      expect(missing, `${table} columns missing from change_log_${table}_update`).toEqual([]);
+      checked += 1;
+    }
+    expect(checked).toBe(CHANGE_LOG_TABLES.length);
+    db.close();
+  });
+
   it("keeps the newest rows only", async () => {
     const db = await migrated();
     const add = db.prepare("INSERT INTO change_log (kind, row_id, event) VALUES ('asset', 'a', 'updated')");

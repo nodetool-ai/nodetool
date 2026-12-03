@@ -140,3 +140,22 @@ test("the reads module's slices keep the model index, migrations and drivers out
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// The Zod timeline schema costs the write instance about 50 MiB of heap at
+// load. The save checks the input with the compiled check, so the schema and
+// the unused compiled checks stay out.
+test("the documents module leaves the Zod timeline schema and unused checks out", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "module-build-"));
+  const documents = join(guestDir, "modules", "documents");
+  try {
+    const manifest = JSON.parse(readFileSync(join(documents, "manifest.json"), "utf8"));
+    await buildServiceModule({ entry: join(documents, "entry.mjs"), outDir: dir, manifest });
+    const bundle = readFileSync(join(dir, "documents.js"), "utf8");
+    assert.ok(bundle.includes("timelineUpdateInput"), "the bundle has no timeline input check");
+    assert.ok(!/\btimelineSequenceListItem\b/.test(bundle), "the bundle keeps the unused compiled timeline checks");
+    assert.ok(!/\bbundledTimeline\b/.test(bundle), "the bundle constructs the Zod timeline schema of the bundle codec");
+    assert.ok(bundle.length < 4_200_000, `the documents bundle is ${bundle.length} bytes, over 4.2 MB`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -1,6 +1,6 @@
 // gr::ModuleRuntime: manifest checks, the bytecode hash, grants, query_only,
 // cancel and shutdown of a running SQLite statement, and the serial scheduler.
-//   tst_module_runtime [case]   cases: mismatch hash grant queryonly cancel shutdown serial folders
+//   tst_module_runtime [case]   cases: mismatch hash grant queryonly cancel shutdown serial folders jobguest
 #include "nodetool/graph_runner.h"
 #include "nodetool/module_runtime.h"
 
@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
 #include <thread>
@@ -292,6 +293,30 @@ void folders(const fs::path& db) {
   fs::remove_all(outside);
 }
 
+// The folders capability belongs to modules that declare the need. A job
+// guest keeps its files capability and has no folders object.
+void jobGuest() {
+  const fs::path dir = fs::temp_directory_path() / ("gr-module-jobguest-" + std::to_string(getpid()));
+  fs::create_directories(dir);
+  std::ofstream(dir / "guest.mjs") << R"JS(
+globalThis.__nodetool = {
+  types() { return Promise.resolve("{}"); },
+  callService() { return JSON.stringify({ folders: typeof __host.folders, files: typeof __host.files }); }
+};
+)JS";
+  {
+    gr::HostOptions options;
+    options.spareContext = false;
+    gr::GraphRunner runner((dir / "guest.mjs").string(), std::move(options));
+    CHECK(runner.waitUntilLoaded(10000));
+    const auto result = runner.call("probe", "{}");
+    CHECK(result.ok());
+    std::fprintf(stderr, "job guest: %s\n", result.json.c_str());
+    CHECK(result.json == R"({"folders":"undefined","files":"object"})");
+  }
+  fs::remove_all(dir);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -308,6 +333,7 @@ int main(int argc, char** argv) {
     if (which == "all" || which == "shutdown") cancel(bytecode, db, true);
     if (which == "all" || which == "serial") serial(bytecode, db);
     if (which == "all" || which == "folders") folders(db);
+    if (which == "all" || which == "jobguest") jobGuest();
     fs::remove_all(db.parent_path());
   });
   std::fprintf(stderr, "%s: %d failure(s)\n", which.c_str(), failures);

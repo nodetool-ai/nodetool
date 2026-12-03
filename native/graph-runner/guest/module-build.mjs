@@ -71,6 +71,7 @@ export const SLICES = {
     "node:os": "modules/documents/slices/os.mjs",
     "node:crypto": "modules/documents/slices/crypto.mjs",
     "node:fs/promises": "modules/documents/slices/fs-promises.mjs",
+    "text-encoding": "modules/documents/slices/text-encoding.mjs",
     "@nodetool-ai/agents/timeline-document-save": "modules/documents/slices/no-agents.mjs",
     "@nodetool-ai/agents/workflow-graph-save": "modules/documents/slices/no-agents.mjs",
     "@nodetool-ai/agents/sketch-render": "modules/documents/slices/no-agents.mjs",

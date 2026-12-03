@@ -230,3 +230,44 @@ Non-Apple and non-release builds.
 The guest shims (guest/, packages/, contract-changes.mjs) are removed. The
 documents module in guest/modules/documents/ replaces them, so build.sh and
 bundle.mjs no longer run. The measurements above stay as the record.
+
+## The write module after S4, 2026-12-03
+
+Method: `module-serve` of the documents module (`nodetool-graph-runner`, release),
+5 processes of 25 timeline saves on the fixture above (125 samples). The time is
+the whole call: request text in the runtime to the end of the call. Step times
+come from a build with `Date.now()` marks in `save.js`, `guest.js` and
+`run-call.js` (one process of 25 saves, medians).
+
+| Step | ms |
+|---|---|
+| input decode and compiled `timelineUpdateInput` | 150 |
+| read row, authorize | 7 |
+| prepare (stored parse and stringify) | 72 |
+| attach rule | 202 |
+| transaction to COMMIT | 49 to 55 |
+| project file | 7 |
+| reference set | 247 to 255 |
+| response (`toTimelineSequence`), stringify | 31, 44 |
+| runtime outside the guest (payload in, `onGuestEnd` parse and dump) | about 68 |
+
+Request to COMMIT is about 490 ms, as in the spike's T9 ack (491 / 502 ms). The
+901 / 962 ms of the first M6 run is the whole call, which also holds phase 3
+(reference set, project file) and the 5 MB response. That is the spike's "whole
+save" (879 / 901 ms), not a regression. The JSON boundary, the workflow graph
+check (workflow saves only) and the change_log triggers add no measurable time.
+T9 against the whole call needs the acknowledgement at COMMIT: phase 3 and the
+response after the reply.
+
+| What | Before | After |
+|---|---|---|
+| Bundle, bytecode | 5.66 MB, 5.56 MB | 3.86 MB, 3.80 MB |
+| Heap after open (forced GC) | 98.0 MiB | 48.5 MiB |
+| Start | 194 to 212 ms | 90 to 97 ms |
+| Whole call, median / p95 (125) | 885 / 918 ms (60 % free) | 898 / 961 ms (45 % free, busier machine) |
+
+Changes: `sketch-file` and `project-archive` import `unzipBounded` from
+`unzip-bounded.ts`, so the bundle no longer builds the Zod timeline schema of
+the bundle codec at load (52 MiB). Compiled checks are `/* @__PURE__ */`, so
+unused ones leave the bundle. The text-encoding package is a slice: the banner
+installs the encoders.

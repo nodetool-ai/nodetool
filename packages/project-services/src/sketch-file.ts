@@ -45,7 +45,7 @@ import {
   type DocumentFileContent,
   type DocumentFileFailure
 } from "./document-file-sync.js";
-import { unzipBounded } from "./timeline-bundle.js";
+import { unzipBounded } from "./unzip-bounded.js";
 
 /** The directory sketch files are written in. */
 export const SKETCH_FILE_DIRECTORY = "Sketches";

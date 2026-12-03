@@ -32,7 +32,7 @@ const std::vector<Capability>& capabilities() {
       {"sqlite", installSqlite},
       {"sandbox", [](js::Engine& e, const js::Value& o, const HostOptions& options) { installSandbox(e, o, options.context.cancelled); }},
       {"files", installFiles},
-      {"folders", installFolders},
+      {"folders", installFolders, nullptr, nullptr, true},
       {"assets", installAssets},
       {"secrets", installSecrets},
       {"http", installHttp},

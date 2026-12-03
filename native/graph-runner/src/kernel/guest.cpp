@@ -651,6 +651,7 @@ void Guest::installHost() {
   });
 
   for (const auto& capability : host::capabilities()) {
+    if (capability.moduleOnly) continue;
     js::Value object = e.object();
     capability.install(e, object, options_);
     e.set(host, capability.name, object);

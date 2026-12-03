@@ -383,10 +383,10 @@ function p355(v: any, iss: RawIssue[]): any { if (typeof v !== "object" || v ===
 function p356(v: any, iss: RawIssue[]): any { if (!Array.isArray(v)) { iss.push({ expected: "array", code: "invalid_type", input: v, inst: undefined }); } else { const n886 = v.length; const o887 = new Array(n886); for (let i888 = 0; i888 < n886; i888++) { let x889 = v[i888]; const f890 = iss.length; x889 = p88(x889, iss); if (iss.length > f890) prefix(iss, f890, i888); o887[i888] = x889; } v = o887; }  return v; }
 function p357(v: any, iss: RawIssue[]): any { if (v !== null) { if (typeof v !== "string") iss.push({ expected: "string", code: "invalid_type", input: v, inst: undefined }); }  return v; }
 
-export const graph: SchemaCheck<z.input<typeof source.graph>, z.output<typeof source.graph>> = schemaCheck(p0);
-export const workflowResponse: SchemaCheck<z.input<typeof source.workflowResponse>, z.output<typeof source.workflowResponse>> = schemaCheck(p88);
-export const updateInput: SchemaCheck<z.input<typeof source.updateInput>, z.output<typeof source.updateInput>> = schemaCheck(p128);
-export const updateOutput: SchemaCheck<z.input<typeof source.updateOutput>, z.output<typeof source.updateOutput>> = schemaCheck(p248);
-export const autosaveInput: SchemaCheck<z.input<typeof source.autosaveInput>, z.output<typeof source.autosaveInput>> = schemaCheck(p250);
-export const autosaveOutput: SchemaCheck<z.input<typeof source.autosaveOutput>, z.output<typeof source.autosaveOutput>> = schemaCheck(p344);
-export const listOutput: SchemaCheck<z.input<typeof source.listOutput>, z.output<typeof source.listOutput>> = schemaCheck(p355);
+export const graph: SchemaCheck<z.input<typeof source.graph>, z.output<typeof source.graph>> = /* @__PURE__ */ schemaCheck(p0);
+export const workflowResponse: SchemaCheck<z.input<typeof source.workflowResponse>, z.output<typeof source.workflowResponse>> = /* @__PURE__ */ schemaCheck(p88);
+export const updateInput: SchemaCheck<z.input<typeof source.updateInput>, z.output<typeof source.updateInput>> = /* @__PURE__ */ schemaCheck(p128);
+export const updateOutput: SchemaCheck<z.input<typeof source.updateOutput>, z.output<typeof source.updateOutput>> = /* @__PURE__ */ schemaCheck(p248);
+export const autosaveInput: SchemaCheck<z.input<typeof source.autosaveInput>, z.output<typeof source.autosaveInput>> = /* @__PURE__ */ schemaCheck(p250);
+export const autosaveOutput: SchemaCheck<z.input<typeof source.autosaveOutput>, z.output<typeof source.autosaveOutput>> = /* @__PURE__ */ schemaCheck(p344);
+export const listOutput: SchemaCheck<z.input<typeof source.listOutput>, z.output<typeof source.listOutput>> = /* @__PURE__ */ schemaCheck(p355);
