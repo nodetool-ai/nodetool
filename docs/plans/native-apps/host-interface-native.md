@@ -1,7 +1,7 @@
 # Native C++ Host interface
 
 This page specifies the C++ Host that native apps use to reach documents,
-rows and media. The first consumer is the native timeline editor. It replaces
+rows, media and model providers. The first consumer is the native timeline editor. It replaces
 the C++ part of PR #8138 and amends the
 [host interface proposal](host-interface.md). Nothing here is built.
 
@@ -24,13 +24,15 @@ That shape fits node code. It does not fit a video editor, for three reasons.
 2. An editor holds a typed immutable document, not JSON strings in rows.
 3. A list read must not wait for a running workflow job.
 
-So the C++ Host has three parts with different rules.
+So the C++ Host has three data parts with different rules, and a fourth part
+for provider runs (section 7.9, decided by Matthias on 2026-12-03).
 
 | Part | Carries | Rate | Rule |
 |---|---|---|---|
 | Media | Encoded bytes of assets and files | Every packet read | A lease and a ranged reader on its open file. No JSON, no guest, no UI thread |
 | Rows | Flat records: assets, summaries, projects, jobs | Lists and lookups | Generated structs. Read-only in the first version, through the server's own TypeScript read functions |
 | Documents | Timeline, storyboard, script, image document, workflow | Open, and a save every few seconds | One typed value. Saved through one TypeScript service on every backend |
+| Providers | Chat streams with tool calls, embeddings, generated media | A token every few milliseconds during a stream | The existing TypeScript provider classes in a QuickJS guest. The Host holds the keys and the network policy |
 
 Decoded frames, audio samples and GPU textures are not part of the Host. They
 stay in `native/timeline-player`.
@@ -111,6 +113,30 @@ run.
 | F55 | The instance proof is an HMAC of the nonce alone, in `x-nodetool-instance-proof` on `/ready`. Any other value is `WRONG_SERVER` | `timeline-player/src/server/ServerIdentity/ServerIdentity.cpp:296-326` |
 | F56 | `--bench` measures `render()`, GPU time, present intervals and held frames. It measures no decode rate | `timeline/docs/DESIGN.md:600-616` |
 
+### 2.4 Provider runs in QuickJS
+
+The experiment is on branch `exp/quickjs-providers-all`, in
+`experiments/quickjs-providers/`. `REPORT` below is its `REPORT.md`. Its HTTP
+cases ran against a fake server on loopback.
+
+| # | Fact | Where |
+|---|---|---|
+| F57 | 62 of 62 HTTP and pure-JS provider classes run in QuickJS-ng v0.18.0 with output parity against Node: 39 chat, 4 embedding, 18 media, audio, video, 3D, speech recognition and MCP, and the fake. 49 ran with no source change. Chat cases cover streaming, streaming tool calls, cancel, 429 retries and two auth modes | `REPORT` sections 1 and 2 |
+| F58 | The other 13 needed four Node-only fixes: unguarded `process.env`, `Buffer`, static `node:crypto` and `node:zlib`, and `loadPackageAssetJson` with `timer.unref()`. The fixes are commit `44c69f326e` of the experiment branch. That commit is not on `main` and not in this tree. PR #8129, the 4-vendor experiment, is | `REPORT` section 1, `git merge-base --is-ancestor`, `packages/runtime/src/providers/bedrock-transport.ts:10-11`, `vgenv-provider.ts:1` |
+| F59 | The guest needs Web APIs that the graph runner does not have: `AbortController`, `ReadableStream`, `WritableStream`, `TransformStream`, `Blob`, `FormData`, a streaming `fetch` and `crypto.randomUUID`. The experiment adds them in C++, about 6,900 lines, with no guest polyfill. Runs under ASan, UBSan and `leaks` found nothing | `REPORT` sections 3 and 4, `experiments/quickjs-providers/host/` |
+| F60 | The graph runner's guest `fetch` resolves a whole body. Its native HTTP job is a GET with a 512 MiB body limit | `native/graph-runner/src/host/sandbox_builtins.h:1153-1237`, `src/host/http.h:34-70` |
+| F61 | A bundle of all 66 HTTP, subprocess and pure-JS providers is 4,378.7 KiB. It loads from source in 483 ms and peaks at 130.39 MiB of guest heap. `protocol` and `config` alone take 294.5 ms and 104.61 MiB of that. Bytecode load was not measured | `REPORT` section 4 |
+| F62 | Time to first chunk in the guest was 0.72 to 18.34 ms against loopback. A cancel ended the stream and the fake server saw its socket close | `REPORT` section 2, cases C3 and C5 |
+| F63 | The experiment's `fetch` has no URL policy. curl follows up to 5 redirects with no check per hop. Headers are injected by origin. `CURLOPT_FORBID_REUSE` gives each request a new connection | `experiments/quickjs-providers/host/fetch_client.cpp:222-290` |
+| F64 | 12 providers load but cannot run on `fetch` alone: 4 spawn a program (`claude_agent_sdk`, `antigravity`, `copilot`, `stable_diffusion_cpp`), 4 drive a browser tab through the extension (`dreamina`, `chatgpt`, `gemini_web`, `google_flow`), and 4 need a native addon or Python (`node_llama_cpp`, `whisper_cpp`, `transformers_js`, `python`). `claude_agent_sdk` ran live through a spawn primitive with an executable allowlist | `REPORT` sections 1 and 5 |
+| F65 | Not tested: live vendor endpoints, OAuth and service-account signing, concurrent streams in one runtime, multi-megabyte bodies, and bytecode load | `REPORT` section 7 |
+| F66 | `native/graph-runner` already has the `safeFetch` policy in C++: https only, the shared address table, every redirect hop checked, and a check of each connection's address | `native/graph-runner/src/host/http.h:1-50`, `docs/url-egress-inventory.md` "One address table" |
+| F67 | Fixed provider hosts are exempt from address screening. Their credential must never reach a URL that is not fixed. A configured base URL, such as the custom OpenAI-compatible provider's, is the operator's choice, and loopback is allowed on a local install | `docs/url-egress-inventory.md` "Exemptions", row "custom OpenAI-compatible provider" |
+| F68 | Provider keys are encrypted rows of the `Secret` model. `getSecret` reads environment, cache, database, environment. The master key is in the OS keychain through keytar. `KeychainStore` in `native/account` reads and writes the same items as keytar | `packages/models/src/secret-helper.ts:1-22`, `packages/security/src/master-key.ts:4-24`, `native/account/include/nodetool/account/keychain_store.h:1-10` |
+| F69 | The provider registry declares each key name with an empty value and asks `getSecret` when it creates a provider | `packages/runtime/src/providers/index.ts:654-670` |
+| F70 | The runner's provider jobs (`callEndpoint`, `uploadMedia`, `downloadMedia`) need a workflow run in progress and are stamped with it | `native/graph-runner/src/provider_jobs.cpp:21-45` |
+| F71 | Chat messages have Zod schemas in `protocol`. The stream items (`Chunk`, `ToolCall`, `ProviderStop` and others) are TypeScript types only | `packages/protocol/src/messages.ts`, `packages/runtime/src/providers/types.ts:1084-1089` |
+
 ## 3. Decisions
 
 | # | Decision | Reason |
@@ -124,7 +150,7 @@ run.
 | D7 | Every document write runs one TypeScript function in `packages/document-services`. The tRPC router and the local write guest both call it. C++ holds no write SQL | F2, F3, F4 |
 | D8 | Local calls run in two service guests that never take jobs: one for reads on a read-only connection, one for writes. C++ holds no SQL for rows or documents in the first version | F7, F30, F35 |
 | D9 | Every operation returns an `Op<T>`. A worker calls `wait(stop)`. The UI thread calls `then(receiver, callback)`. No Host call blocks the UI, render or audio threads | F9, F24 |
-| D10 | The Host owns four lanes with three priorities. Decoder threads stay in `SourcePool` | F16, F29 |
+| D10 | The Host owns four lanes with three priorities, and two provider lanes when its grants name a provider capability (D20). Decoder threads stay in `SourcePool` | F16, F29 |
 | D11 | A change names the kind, the row id, the event, the new revision, the writer and the ops | F10, F27 |
 | D12 | The server backend is built from `ServerClient`'s wire code and `AssetCache`. `RemoteHostTransport` is dropped | F8, F18, F23 |
 | D13 | The core target is C++20 with no Qt, no QuickJS and no JSON library in its headers | F11 |
@@ -133,6 +159,11 @@ run.
 | D16 | Code on a Host lane never waits on the Host. The lanes form one order: caller, then read, write or work, then net | Section 6.2 |
 | D17 | Media in place needs a proof that the app and the server run on one file system. A loopback address is no proof. After the proof, the app opens the paths of `storage.localPaths` | F33, F40, F41, section 7.3 |
 | D18 | A cache entry belongs to a server and an account. The account part is the account id, never a token that rotates | F42, F43, section 4.6 |
+| D19 | Provider runs are part of the Host, as a fourth part `Providers`. On the local and fake backends, and standalone, a provider guest runs the existing TypeScript provider classes in QuickJS. No C++ client per vendor | Decision of 2026-12-03, F57, `full-plan.md` section 6 option O1 |
+| D20 | The provider guest has its own lane and its own network thread. It never shares a runtime with the read or write guest | F61, section 7.9 |
+| D21 | The guest never holds an API key. The Host adds the key to the requests to the provider's own origins. A provider that must sign with the key is not offered in the first version | F62 (C7), F63, F67 |
+| D22 | Every guest request runs under the `safeFetch` policy of F66, except to an origin on the provider's allowlist. The 12 providers of F64 are not offered in the first version | F64, F66, F67 |
+| D23 | On the server backend, `Providers` calls the server. The guest does not run there | F68, section 7.9 |
 
 ## 4. Media
 
@@ -532,6 +563,8 @@ none in the first version.
 | Write | 1, the write runner's own worker | The write guest and its SQLite connection | SQLite, guest code |
 | Work | Half the cores, at least 2, at most 4 | Nothing. Codecs, hashing, file copies, part-file writes, bitmap sync, eviction, `Authorizer` calls | Files, and a token refresh in an `Authorizer` call |
 | Net | 1, with an event loop | The network manager, all HTTP transfers, the `/ws` connection | Nothing. All calls are asynchronous |
+| Provider | 1, the provider guest's event loop | The provider guest. It runs many streams at once as promises, not one call at a time | Guest code between two awaits |
+| Provider net | 1, a `curl_multi` loop | Provider HTTP transfers, the per-origin key injection, the egress policy | Nothing. Bodies go to Provider as chunks |
 
 Decoder threads, the retire thread, the audio decode worker and the preview
 pool stay where they are (F14, F25, F31). They are callers of the Host. The
@@ -552,6 +585,14 @@ heartbeat.
 The reads and the writes have separate guests so that a save of several
 hundred milliseconds does not delay a list or an asset resolution. The cost
 is a second QuickJS runtime (T12).
+
+The provider guest is a third runtime on its own lane (D20). A chat stream
+lasts seconds to minutes and holds its runtime between chunks, so it cannot
+share the read lane without breaking T7. Its transfers use `curl_multi`, as
+in the experiment, because the local backend and the standalone `Providers`
+link no Qt. The Provider net lane follows rule 8: it waits on nothing.
+Provider and Provider net are present only when the grants name a provider
+capability.
 
 ### 6.2 Rules
 
@@ -602,6 +643,12 @@ own thread and no lane thread.
 - Changes for the same kind and id merge while the receiver has not taken
   them. The newest revision wins, and ops are dropped with `Resync` set.
 - Read-ahead requests of one reader replace each other.
+- Provider runs: at most 8 streams and 2 media generations run at once per
+  Host. A further `Interactive` call fails with `Busy`. `Background` calls
+  queue up to 32. A stream delivers at most 64 KiB of chunks that its receiver
+  has not taken. Beyond that, the guest stops reading that response body until
+  the receiver takes chunks. Text deltas merge while they wait. Assumption:
+  the limits are not measured.
 - Range requests: 6 run at once. `Background` holds at most 2 and `Default`
   at most 4. A blocked reader has one `Interactive` request (256 KiB on cold
   start or seek, per section 4.3) for the block it needs. With no free slot,
@@ -643,6 +690,8 @@ which ends those threads.
 | `MediaLease` | One owning thread. `clone()` makes a handle for another thread. The pin count is atomic |
 | `ByteReader` | One reading thread, not the UI, render or audio thread |
 | `Bytes`, rows, `Change`, `Error` | Immutable values |
+| `Providers` | Thread-safe |
+| `ChatStream` | One owning thread |
 | `HostListModel`, `HostCall`, QML singletons | UI thread only |
 
 ## 7. Backends
@@ -1004,6 +1053,14 @@ tests and the lane tests use it.
   check, so the backend's read rules still apply. A missing grant fails with
   `NotGranted` and the grant's name in `subject`. A first-party editor builds
   its grants in C++. A mini-app's grants come from its manifest.
+- **Provider grants (fixed at `open`):** one grant per capability:
+  `providerChat`, `providerEmbeddings`, `providerImage`, `providerAudio`,
+  `providerVideo` and `provider3D`, plus `providerIds`, the providers the app
+  may call. Tool calls come with `providerChat`, because the guest only
+  returns them and the app runs the tool (section 7.9). `listModels` shows
+  only granted providers and capabilities. A call outside them fails with
+  `NotGranted` and the grant's name in `subject`, before the guest sees it.
+  Generation costs money, so media grants are separate from chat.
 - **Session scope:** `projectId` and read-only `mediaRoots` can be updated
   at runtime through `Host::setProject` and `Host::grantMediaRoot` so
   switching projects or picking a local file in an OS file dialog does not
@@ -1014,10 +1071,104 @@ tests and the lane tests use it.
 
 ### 7.8 Not in the first version
 
-Secrets, provider calls, `io.fetch` and `io.exec` stay inside runs. A native
-app starts a run and does not read a secret. Workflow runs keep their current
-entry points. Row writes, media import, project files and local proxy
+A native app never reads a secret, and QML never sees one. Provider calls are
+in the Host (section 7.9). `io.fetch` and `io.exec` stay inside runs. The 12
+providers of F64 and providers that sign with their key are not offered.
+Workflow runs keep their current entry points. Row writes, media import,
+saving a generated result as an asset, project files and local proxy
 encoding come after M8.
+
+### 7.9 Providers
+
+Matthias decided on 2026-12-03 that provider generation is part of the Host.
+A native app runs a chat, an embedding or a media generation with no NodeTool
+server.
+
+**Guest.** One provider guest per Host, on the Provider lane (D20). It is a
+`gr::GraphRunner` in call-only mode with no SQLite connection. Its bundle holds
+the HTTP and pure-JS provider classes of `packages/runtime` (F57) and an entry
+module that maps calls to `generateMessages`, `generateEmbedding` and the media
+methods. It starts from bytecode in the background when the Host opens with a
+provider grant, as the read guest does. The bundle leaves out `protocol` and
+`config` parts that providers do not import, because those two are 104.61 MiB
+of the 130.39 MiB peak (F61). Assumption: that cut is what makes T16. Opinion: one bundle for all HTTP providers. The
+66-provider bundle costs only 25.78 MiB of heap and 188.5 ms of load over the
+base (F61), and a bundle per provider would load a second copy of the base.
+
+**Web APIs.** The C++ Web APIs of the experiment (F59) move into
+`native/graph-runner` as one library that the job guest and the provider guest
+both use. There is no second copy. The four fixes of F58 land on `main` first,
+with a CI check that bundles the provider guest and loads every offered
+provider in it (R11).
+
+**Keys (D21).** A `SecretSource` gives the Host a key by name, for example
+`OPENAI_API_KEY`. The Host calls it on the Work lane:
+
+1. An embedder may inject its own `SecretSource`. Tests and the fake do this.
+2. Otherwise `KeychainSecretSource` reads the OS keychain through
+   `KeychainStore` (F68), service `ai.nodetool.provider`, account the key name.
+3. Reading the encrypted `Secret` rows of the local database is Q8.
+
+The guest's provider is created with the placeholder `host-injected` for each
+key name (F69). Provider net replaces the auth header that carries the
+placeholder with the real key, only on the provider's own origins, and drops
+it on any other origin and on a redirect to another origin. The experiment
+proved this mode for every chat and embedding provider (C7, M3). The key never
+enters QuickJS memory, QML or a log line. A missing key makes the provider
+`configured = false` in `listModels`, and a call fails with `Unauthorized`.
+The first version offers no provider that signs with its key: `bedrock` (SigV4),
+`gemini_vertex` with a service account, and `codex` (OAuth refresh).
+Assumption: the other HTTP providers send their key as a header or a query
+parameter only. M9 checks each one.
+
+**Egress (D22).** Every guest request goes through Provider net:
+
+| Destination | Rule | Key added |
+|---|---|---|
+| An origin on the provider's allowlist | Allowed. A redirect hop is checked again against the whole table | Yes |
+| A base URL the user set for that provider, such as Ollama, LM Studio or a custom OpenAI-compatible server | Allowed, loopback and LAN included, as on a local install today (F67) | Yes |
+| Any other URL: result downloads, input images, CDN files | The `safeFetch` policy of F66: https only, public address, each hop and each connection checked | Never |
+
+The allowlist is generated from the fixed hosts of the egress inventory's data
+module, one list per provider. A URL that a provider builds from a region
+setting picks one of its listed hosts. The experiment's redirect handling
+(F63) is replaced: curl does not follow redirects, Provider net follows them
+and checks each hop. Connections are reused per origin. One body is at most
+512 MiB, as in F60.
+
+**Calls.** A chat call is one model turn. The guest streams text, thinking and
+tool-call chunks. The app runs each tool itself and sends the result in the
+next turn. So no app code runs on a Host lane (rule 5 of section 6.2), and no
+callback crosses from the guest into the app. Cancel aborts the guest's
+`AbortController`, which removes the curl transfer and closes its socket (F62).
+
+**Results.** Embeddings return vectors as values. Generated media becomes an
+entry of the media cache (section 4) under
+`<root>/<server>/<account>/generated/<sha256>/original/1.<ext>`, written on
+Work and returned as a pinned `MediaLease`. A player reads it like any other
+lease. A result that a provider returns as a URL is downloaded under the
+`safeFetch` rule above into the same kind of entry. Saving the result as an
+asset is a row write, so it comes after M8 (section 7.8). The cache never
+evicts a leased entry (F18), and an unleased generated entry is evicted first.
+
+**Not offered.** The 12 providers of F64. They need a process spawn, the
+browser extension, a native addon or Python. A spawn grant for mini-apps is a
+new attack surface, and the experiment ran only one of the four spawning
+providers live. Q9 asks about `claude_agent_sdk` for first-party apps.
+
+**Server backend (D23).** `Providers` calls the server and runs no guest. The
+keys of a server account live on the server (F68). On the cloud profile the
+server withholds its own credentials by rule, and a copy on the device would
+bypass that rule. Generation records and costs also live on the server. M10
+builds this path. The chat call uses the server's OpenAI-compatible Chat API
+and the generation calls use the procedures that `ai/` and `aiassist/` call
+today. Assumption: these carry tool calls and media results in the shapes of
+section 8.8. Until M10, the server backend's `providers()` fails every call
+with `Unsupported`.
+
+**Fake.** The fake runs `FakeProvider` (F57) in C++ form: scripted chunks, tool
+calls, delays, errors and media bytes. App tests use it.
+
 
 ## 8. API
 
@@ -1032,8 +1183,10 @@ namespace nodetool::host {
 enum class Errc : std::uint8_t {
   NotFound, Conflict, NotGranted, Invalid, Cancelled, Timeout, Offline,
   Unauthorized, SignedOut, WrongServer, SchemaMismatch, Busy, Corrupt,
-  Unsupported, WrongThread, ServerOwnsFolder, Internal,
+  Unsupported, WrongThread, ServerOwnsFolder, Upstream, Internal,
 };
+// Upstream: a model provider answered with an error. `subject` holds the HTTP
+// status and the provider's error code. A 429 is retryable.
 
 struct Error {
   Errc code = Errc::Internal;
@@ -1331,6 +1484,7 @@ struct Grants {
   bool readAssetMedia = false;    // MediaRef::Kind::Asset
   bool readPackageMedia = false;  // MediaRef::Kind::Package
   std::vector<std::filesystem::path> mediaRoots;  // read-only initial roots
+  ProviderGrants providers;  // section 7.7. Empty: no provider guest starts
 };
 
 enum class ShutdownStatus : std::uint8_t { Complete, TimedOut };
@@ -1341,6 +1495,7 @@ public:
   virtual MediaStore& media() = 0;
   virtual Rows& rows() = 0;
   virtual Documents& documents() = 0;
+  virtual Providers& providers() = 0;  // section 8.8
   virtual Grants grants() const = 0;
   // Updates session scope without tearing down the Host (section 7.7).
   virtual void setProject(std::string projectId) = 0;
@@ -1361,6 +1516,7 @@ public:
 // ServerOptions holds the base URL, the Authorizer, accountKey (section 4.6),
 // the cache root and sharedFolders, the folders to search for server.instance.json (section 7.3).
 // LocalOptions holds the data folder and the services bundle.
+// LocalOptions and FakeOptions hold a ProviderOptions (section 8.8).
 ```
 
 ### 8.5 Use
@@ -1389,6 +1545,7 @@ and captures values only.
 | `nodetool_host_local` | The two service guests, the schema guard, the `data_version` poll, local media | Core, cache, `gr_sqlite`. `nodetool_graph_runner` privately |
 | `nodetool_host_server` | tRPC, storage transfers, `/ws`, the authorizer seam | Core, cache, Qt Core, Network, WebSockets |
 | `nodetool_host_fake` | The fake | Core |
+| `nodetool_host_providers` | The provider guest, Provider net, `SecretSource`, the egress table, standalone `providers::open` | Core, cache, libcurl. `nodetool_graph_runner` and `nodetool_account` privately |
 | `nodetool_host_qt` | `qt::on`, `qt::then`, string conversions | Core, Qt Core |
 | `nodetool_host_qml` | The `NodeTool.Host` module | `nodetool_host_qt`, Qt Qml, Quick |
 
@@ -1410,6 +1567,104 @@ An app that only talks to a server links no graph runner (F11).
   a path.
 - There is no `call(service, params)`. A string-named service has no typed
   grant and no generated row.
+
+### 8.8 Providers
+
+```cpp
+// providers.h
+namespace nodetool::host {
+
+enum class Capability : std::uint8_t { Chat, Embeddings, Image, Audio, Video, Model3D };
+
+struct ProviderGrants {
+  std::vector<std::string> providerIds;  // empty: none
+  bool providerChat = false;  // includes tool calls
+  bool providerEmbeddings = false;
+  bool providerImage = false, providerAudio = false;
+  bool providerVideo = false, provider3D = false;
+};
+
+// Rows below are generated from Zod schemas (D5). The stream items need new
+// schemas in protocol first (F71).
+struct ModelInfo;      // provider id, model id, name, capabilities
+struct ProviderInfo;   // id, name, capabilities, configured, unavailableReason
+struct ChatMessage;    // from the message schema of protocol
+struct ToolSpec;       // name, description, JSON Schema of the input as Bytes
+struct ChatChunk;      // Text, Thinking, ToolCall (id, name, JSON args), Usage
+struct ChatEnd;        // stop reason, usage, cost when the provider reports it
+
+struct ChatRequest {
+  std::string providerId, model;
+  std::vector<ChatMessage> messages;
+  std::vector<ToolSpec> tools;
+  std::optional<std::uint32_t> maxTokens;
+  Priority priority = Priority::Interactive;
+};
+
+struct EmbeddingRequest { std::string providerId, model; std::vector<std::string> inputs; };
+struct Embeddings { std::vector<std::vector<float>> vectors; };
+
+struct MediaGenRequest {
+  std::string providerId, model;
+  Capability capability = Capability::Image;
+  Bytes params;                    // the provider method's parameters as JSON
+  std::vector<MediaRef> inputs;    // input images or audio, read through leases
+  Priority priority = Priority::Background;
+};
+
+// A running chat turn. One owning thread. The destructor cancels it.
+class [[nodiscard]] ChatStream {
+public:
+  ChatStream(ChatStream&&) noexcept;
+  ~ChatStream();
+  // Worker threads only. Waits for the next chunks. An empty span: the end.
+  Result<std::span<const ChatChunk>> next(std::stop_token stop = {});
+  // UI thread. `chunks` runs once per batch, `end` runs once, as in rule 3.
+  Task then(std::shared_ptr<Receiver> on,
+            std::function<void(std::span<const ChatChunk>)> chunks,
+            std::function<void(Result<ChatEnd>)> end) &&;
+};
+
+struct GeneratedMedia {
+  MediaLease lease;  // a pinned cache entry, section 7.9
+  std::string model;
+  std::optional<double> costUsd;
+};
+
+class Providers {
+public:
+  virtual ~Providers() = default;
+  virtual Op<std::vector<ProviderInfo>> listProviders() = 0;
+  virtual Op<std::vector<ModelInfo>> listModels(Capability capability) = 0;
+  virtual ChatStream chat(ChatRequest request) = 0;
+  virtual Op<Embeddings> embed(EmbeddingRequest request) = 0;
+  virtual Op<GeneratedMedia> generate(MediaGenRequest request) = 0;
+};
+
+// Holds a key by name. Thread-safe. Called on the Work lane only.
+class SecretSource {
+public:
+  virtual ~SecretSource() = default;
+  virtual std::optional<std::string> read(std::string_view name) = 0;
+};
+
+// ProviderOptions holds the guest bundle, the cache root, the account key
+// (D18), user-set base URLs per provider, and an optional SecretSource.
+// Without one, the Host uses the OS keychain (section 7.9).
+//   nodetool::host::providers::open(ProviderOptions, ProviderGrants, MediaStore*)
+//     -> Result<std::unique_ptr<Providers>>   // standalone, no server, no data folder
+
+}  // namespace nodetool::host
+```
+
+- `ChatStream` follows the rules of `Op`: one callback per batch on the
+  receiver's thread, then one `end`, with a value, an error or `Cancelled`.
+  `~ChatStream()` silences it as `~Task()` does.
+- A stop or a cancel ends `next` within T17. The turn is not resumed. The app
+  sends the messages again.
+- QML gets `HostChat`, a UI-thread object with `messages`, `status`, `send`,
+  `cancel` and a signal per batch. It shows tool calls and takes their results
+  from the app. QML never sees a key, a URL of a provider or a grant it lacks.
 
 ## 9. Performance targets
 
@@ -1433,6 +1688,10 @@ link (50 ms round trip, 20 Mbit/s). It prints one JSON line per measurement.
 | T11 | 12 clips of 1080p playing at once: no frame late because of a byte read | The compositor's late-frame counter with the lane queue depth |
 | T12 | Each service guest: at most 40 MB resident. Start is not a target: it happens once per launch, in the background (decided 2026-12-03). Assumption | `host-bench guest` |
 | T13 | Local load of a 5 MB timeline through the read guest, with the compiled output check: at most 250 ms. Assumption | `host-bench load`. On a miss, section 11 R3 applies |
+| T14 | Provider guest start from bytecode, all offered providers: at most 300 ms at p95, in the background. A first call that arrives earlier waits for it. Assumption: F61 measured 483 ms from source | `host-bench provider-start` |
+| T15 | Time to first chunk added by the guest and Provider net, against the same fake server as Node: at most 5 ms at p95 for each of `openai`, `anthropic`, `gemini` and `groq`, with a warm connection. F62 measured up to 18.34 ms with a new connection each time (F63) | `host-bench provider-ttfc`, guest time minus Node time per vendor |
+| T16 | Provider guest: at most 120 MB resident after start and at most 160 MB during 8 concurrent streams. Assumption: needs the smaller base of section 7.9 | `host-bench provider-memory` |
+| T17 | A cancel or a stop ends `ChatStream::next` and runs `end` with `Cancelled` within 20 ms. The socket is closed within 100 ms. No chunk arrives after `Cancelled` | Lane tests on the fake, and `host-bench provider-cancel` against the fake server |
 
 Each migration step records its results in this file. A target that proves
 stable becomes a budget that fails CI.
@@ -1472,6 +1731,7 @@ These need approval.
 | HI-D4: the native host opens the local server's data folder | Kept, with the durable `change_log` D14 (plus the M6 older-server probe) and the proof D17, after which the app opens paths that the server names. Both need small server changes | Sections 7.3 and 7.5, F32, F33, F40, F41 |
 | Rule 4 and rule 8 of `host-interface.md`: no host path and no file handle crosses the interface | They hold for node code and QML. The C++ media store gives in-process C++ a reader on an open file, and no path | F14, F19, F36 |
 | HI-D3: lint rule | No change | |
+| `host-interface.md`: `secrets` and `providers` are not exposed to a client, and their calls run on the server | Kept for the server backend (D23). The local and fake backends and a standalone `Providers` run provider calls in a provider guest. The guest holds no key: the Host adds it per origin, as `io.fetch` with `options.auth` does (D21) | Decision of 2026-12-03, F57, F62 |
 
 From #8138:
 
@@ -1502,6 +1762,11 @@ its replacement exists.
 | R8 | `LeaseIo` is slower than FFmpeg's file protocol, or a reader cannot take custom I/O | T3 decides. On a miss the buffer grows first. A path accessor with an identity check after open is the last resort and needs a new decision |
 | R9 | `change_log` grows unboundedly or a server cache serves a stale entry before its 250 ms poll ticks | Bound `change_log` to 10,000 rows or 24 hours (with `Resync` fallback on pruned `seq`), and check `PRAGMA data_version` before serving a cached entry on the server |
 | R10 | An older server opens a migrated database without reading `change_log` or taking any lock (the triggers log its writes), so its caches and web clients miss native writes (`packages/models/src/migrations/runner.ts:330-369`) | Accepted on 2026-12-02. The probe of section 7.5 disables local writes when an older server answers. It does not block M6 |
+| R11 | The four fixes of F58 are not on `main`, and a new provider change can add another Node-only call | Land them first in M9. A CI check bundles the provider guest and loads and instantiates every offered provider in QuickJS. `harness gate` selects it for changes under `packages/runtime/src/providers` |
+| R12 | Live vendors behave differently from the fake: TLS, HTTP/2, real rate limits, long streams (F65) | M9 runs one live chat with a tool call for `openai`, `anthropic`, `gemini` and `groq` with real keys, outside CI. A failing vendor is not offered |
+| R13 | A large generated video passes through guest memory, because provider code reads the body into a `Uint8Array` | The 512 MiB body limit and T16. A later step gives `Response.blob()` a file-backed `Blob` that the Host writes to the cache without the heap |
+| R14 | A provider sends its key in a way that the injection of section 7.9 does not cover, or provider code copies the placeholder to another host | Injection is per origin, with the placeholder checked. A request to another origin never carries a key. M9 checks each offered provider and keeps a test per auth mode |
+| R15 | Several streams in one runtime starve each other, or one provider's error leaves state that breaks another (F65) | The limits of section 6.3. A test runs 8 streams and 2 generations at once on the fake server under TSan, with one failing stream |
 
 ## 12. Migration
 
@@ -1518,9 +1783,11 @@ Each step is one PR or a short series. Each leaves the timeline working.
 | M6 | Blocked on the R1 spike. Land the `change_log` migration with its SQLite triggers, the `change_log` row for a finished proxy, server `data_version` and `change_log` reader, and older-server probe first (D14). Then land the `Write` lane and write guest, and delete `models-documents.mjs`. Run the save and lost-ack contract suite on router and guest | The save and lost-ack contract suite passes byte for byte on router and write guest. T7 (with job and concurrent save), T9, T12 (both guests), and T13 are recorded. The timeline opens and saves with no server process. A live local server invalidates its cache and publishes `/ws` events for a native write. A log row for a delete reaches the owner and a collaborator and not an unrelated user. A raw SQL delete from another connection gives a `Deleted` event. A dropped trigger gives `Resync`. An older server that the probe detects keeps local writes disabled (`ServerOwnsFolder`) |
 | M7 | The remaining timeline readers move: `TimelineList`, `AssetBrowser`, `LibraryScrub`, `EntityLibrary` reads, `MediaPreviews`, `ShotScan`, `PreviewDuration`, the frame exporter | No file in the moved areas includes `server/AssetCache.h` or `server/ServerClient.h` |
 | M8 | Delete the `AssetCache` forwarding header and the old loader loop (keeping `ServerClient` for the post-M8 callers below). Turn stable targets into CI budgets | `openServerTimeline` has no fetch loop and CI enforces the stable budgets |
+| M9 | Needs M2 only, and runs in parallel with M3 to M8. The fixes of F58 land on `main`. The Web APIs of F59 move into `native/graph-runner` with ASan and TSan tests. `nodetool_host_providers`: the provider guest and its bundle, Provider and Provider net lanes, `SecretSource` and `KeychainSecretSource`, the egress table, `Providers` on the local and fake backends and standalone, the provider grants and `HostChat`. A standalone app, `native/host/examples/chat`, chats through the Host with no server and no data folder | The chat app streams a reply and runs a tool call against the fake server with no NodeTool server process, offscreen. T14 to T17 are recorded and T17 passes. The C1 check of R11 passes in CI for every offered provider. A redirect from an allowlisted origin to a loopback address is refused. A redirect to another public origin arrives without the key. A memory dump of the guest heap after a call holds no key. With no `providerImage` grant, `generate` of an image returns `NotGranted` and makes no request. An image from `fal_ai` on the fake server plays from its `MediaLease`. The live check of R12 is recorded for four vendors |
+| M10 | Server `Providers`: chat and generation through the server (D23). `ai/` and `aiassist/` move from `ServerClient` to it | The provider cases of M9 that need no local guest pass on the server backend. `ai/` and `aiassist/` include no `ServerClient.h` |
 
 What stays on `ServerClient` after M8: generation and assistant calls
-(`ai/`, `aiassist/`), music jobs, remix, the Premiere transfer, provider
+(`ai/`, `aiassist/`) until M10, music jobs, remix, the Premiere transfer, provider
 settings, the model catalog, activity, and uploads. These start runs or call
 server features. Row writes stay there too: asset import, entity edits and
 project edits (sections 7.4 and 7.8).
@@ -1535,3 +1802,7 @@ project edits (sections 7.4 and 7.8).
 | Q4 | Should server proxies carry audio (or a paired audio proxy sidecar)? Recommended yes: reading audio from an interleaved high-bitrate original pulls full original video packets across a remote link and starves picture reads (section 4.5, F21) |
 | Q5 | Is one media cache for all native apps of a user acceptable, with one 20 GiB default budget (sharing completed entries between apps of one account (D18), and isolating per-process partial entries per section 4.3)? Today the cache belongs to the timeline |
 | Q6 | Answered on 2026-12-02: #8138 stays open and merges on its own schedule |
+| Q7 | Do you accept D23: the server backend calls the server for providers, and the guest runs only on the local and fake backends and standalone? Recommended yes. The other way copies a server account's keys to the device and bypasses the cloud credential rule (F68) |
+| Q8 | Should the local backend also read the provider keys that the user saved in NodeTool's settings, the encrypted `Secret` rows (F68)? Recommended yes, in a step after M9: C++ decrypts the row with the master key that `KeychainStore` reads from the keytar item. Without it, the user enters each key a second time for native apps |
+| Q9 | Should first-party apps get `claude_agent_sdk` through a spawn grant with an executable allowlist (F64), while mini-apps never get spawn? Recommended yes, after M9, as its own milestone. It is the only non-HTTP provider that ran live |
+| Q10 | Does a mini-app's media generation need a spend limit per session, shown and confirmed by the host app, in addition to the grants? Recommended yes: a grant says what an app may do, not how much it may spend |
