@@ -22,7 +22,7 @@
     "@nodetool-ai/runtime": "*",
     "@nodetool-ai/storage": "*",
     "@nodetool-ai/websocket": "*",
-    "ws": "^8.18.0",
+    "ws": "^8.23.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
