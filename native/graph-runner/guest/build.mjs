@@ -17,17 +17,14 @@
 // packages. After bundling, the build checks the contract against the
 // bundle and writes <bundle>.node-requirements.json next to it.
 import { build } from "esbuild";
-import { providerCapabilitiesPlugin } from "./provider-capabilities-plugin.mjs";
-import { lazyTextEncodingBanner } from "./text-encoding-banner.mjs";
-import { bundleAssetPlugins, enableBundleAssets, writeBundleAssets } from "./bundle-assets-build.mjs";
+import { enableBundleAssets, writeBundleAssets } from "./bundle-assets-build.mjs";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hostModulesPlugin } from "./host-modules.mjs";
-import { imageNodePlugin } from "./host/image-node-plugin.mjs";
-import { capabilityPlugins } from "./host/plugins.mjs";
 import { contractPlugin, finishBundle } from "./module-contract-build.mjs";
+import { guestBuildOptions, jobGuestPlugins } from "./module-build.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -52,23 +49,11 @@ const outfile = args[0] ?? join(here, "..", "build", { default: "guest.js", pari
 mkdirSync(dirname(outfile), { recursive: true });
 enableBundleAssets();
 
-const options = {
-  entryPoints: [join(here, "entry.mjs")],
-  bundle: true,
-  format: "esm",
-  platform: "browser",
-  target: "es2022",
+const options = await guestBuildOptions({
+  entry: join(here, "entry.mjs"),
   outfile,
-  banner: { js: await lazyTextEncodingBanner() },
-  write: false,
-  metafile: true,
-  // Smaller source to parse and keep. Names stay: node code and stack traces read them.
-  minifySyntax: true,
-  minifyWhitespace: true,
-  legalComments: "none",
-  plugins: [providerCapabilitiesPlugin(), imageNodePlugin(), ...capabilityPlugins(), ...bundleAssetPlugins(), hostModulesPlugin(), contractPlugin({ profile: "core" })],
-  logLevel: "warning",
-};
+  plugins: [...jobGuestPlugins(), hostModulesPlugin(), contractPlugin({ profile: "core" })]
+});
 
 // Modules evaluated at load even with a type snapshot: those whose
 // evaluation registers something beyond node classes.
@@ -110,7 +95,7 @@ if (profile === "core") {
       moduleOfType,
     };
   }
-  result = await build({ ...options, logLevel: "silent", plugins: [providerCapabilitiesPlugin(), imageNodePlugin(), ...capabilityPlugins(), ...bundleAssetPlugins(), ...await parityPlugins({ modules, admit, lazy })] });
+  result = await build({ ...options, logLevel: "silent", plugins: [...jobGuestPlugins(), ...await parityPlugins({ modules, admit, lazy })] });
 }
 // The drift check, the node requirements manifest and the write
 // (module-contract-build.mjs). Only a build of every node module can tell
