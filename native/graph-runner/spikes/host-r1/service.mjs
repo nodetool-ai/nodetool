@@ -61,9 +61,36 @@ function lookupMutation(id, mutationId) {
     .get(id, mutationId);
 }
 
+// Memory bisection: setStop(name) makes the next saves end after that mark.
+class Stop extends Error {}
+let stopAt = "";
+export const setStop = (name) => ((stopAt = name), "");
+// setLive("1") records the live QuickJS heap at each mark of a save.
+let live = false;
+let liveLog = [];
+export const setLive = (on) => ((live = on === "1"), "");
+export const liveOfLast = () => JSON.stringify(liveLog);
 export async function save(text) {
+  try {
+    return await saveSteps(text);
+  } catch (error) {
+    if (error instanceof Stop) return "{}";
+    throw error;
+  }
+}
+// Parsed copies kept alive, to measure the heap one copy costs.
+const kept = [];
+export const keepParse = () => (kept.push(JSON.parse(held)), String(kept.length));
+export const dropKept = () => ((kept.length = 0), "");
+
+async function saveSteps(text) {
+  liveLog = [["start", live ? Math.round(__spike.liveHeap() / 1e5) / 10 : 0]];
   const marks = [["start", now()]];
-  const mark = (name) => marks.push([name, now()]);
+  const mark = (name) => {
+    if (live) liveLog.push([name, Math.round(__spike.liveHeap() / 1e5) / 10]);
+    marks.push([name, now()]);
+    if (name === stopAt) throw new Stop();
+  };
 
   // Phase 1, prepare.
   const request = JSON.parse(text);

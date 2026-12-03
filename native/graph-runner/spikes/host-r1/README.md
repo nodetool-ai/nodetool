@@ -81,6 +81,28 @@ does not change the time.
 Changes in this run: the bundle entry and fixture as above, `host_r1.cpp` prints
 `after` memory and reads `SPIKE_GC_THRESHOLD`, `bench.mjs` has the `save` mode.
 
+## Memory of the save, 2026-12-03
+
+Method: `SPIKE_HEAP=1` and a plan step with `"heap": true` print every
+`JSMemoryUsage` field after a forced `JS_RunGC`, and `malloc_zone_statistics`.
+`setLive("1")` records the live heap (`__spike.liveHeap`, forced GC) at each mark
+of a save. `setStop(name)` ends a save after one mark.
+
+- No leak. After load, after open and after each of 25 saves, the forced-GC heap is
+  the same: QuickJS malloc 151.8 MB, 810,600 objects, 32,163 atoms, 31,167 strings.
+  Malloc in use is 180.6 MB after open and 216.9 MB from the first save on (the
+  SQLite and host side, outside QuickJS, grows once by 36 MB).
+- The 308 MB of the second run is garbage. QuickJS runs its GC when the heap passes
+  the threshold, then sets the threshold to 1.5 times the heap at that moment
+  (`js_trigger_gc`). A GC inside a save sees the save's peak, about 250 MB.
+- Live heap inside one save (MB): start 161.8, request parse 180.8, read row 195.8,
+  check 207.1, stored parse 226.1, stringify 236.1, compare and set 251.2, then flat.
+  The peak holds 100 MB above the base: four document strings and two parsed copies
+  of the document, and the 11 MB check output.
+- One copy: the document text as a QuickJS string is 10 MB, because 55 characters
+  above U+00FF make the whole string two bytes per character. One `JSON.parse` of it
+  is 19 MB malloc (14.5 MB `memory_used`), 72,000 objects and 292,000 properties.
+
 ## Where the time of a save goes (2026-12-02) (medians, native hash)
 
 request JSON.parse 28, row and authorize 7, Zod parse 341, stored JSON.parse 29,

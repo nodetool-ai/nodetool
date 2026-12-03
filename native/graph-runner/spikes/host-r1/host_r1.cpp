@@ -55,6 +55,24 @@ static Memory memory() {
   return {info.resident_size, info.phys_footprint};
 }
 
+// The QuickJS heap after a forced GC, with every JSMemoryUsage field, and
+// the live malloc heap.
+static nlohmann::json heapBreakdown(js::Engine& e, bool gc = true) {
+  JSRuntime* rt = JS_GetRuntime(js::quickJsContext(e));
+  if (gc) JS_RunGC(rt);
+  JSMemoryUsage u{};
+  JS_ComputeMemoryUsage(rt, &u);
+  malloc_statistics_t m{};
+  malloc_zone_statistics(nullptr, &m);
+  return {{"malloc", u.malloc_size}, {"used", u.memory_used_size}, {"atoms", u.atom_count}, {"atomBytes", u.atom_size},
+          {"strings", u.str_count}, {"stringBytes", u.str_size}, {"objects", u.obj_count}, {"objectBytes", u.obj_size},
+          {"properties", u.prop_count}, {"propertyBytes", u.prop_size}, {"shapes", u.shape_count}, {"shapeBytes", u.shape_size},
+          {"arrays", u.array_count}, {"fastArrays", u.fast_array_count}, {"fastArrayElements", u.fast_array_elements},
+          {"functions", u.js_func_count}, {"functionBytes", u.js_func_size}, {"bytecodeBytes", u.js_func_code_size},
+          {"cFunctions", u.c_func_count}, {"binaryObjects", u.binary_object_count}, {"binaryObjectBytes", u.binary_object_size},
+          {"mallocInUse", m.size_in_use}};
+}
+
 static std::string errnoName() {
   switch (errno) {
     case ENOENT: return "ENOENT";
@@ -149,6 +167,14 @@ static void installSpike(js::Engine& e, bool native) {
       return e.string(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
     });
   }
+  // The QuickJS heap after a forced GC: what a save holds live at one mark.
+  add("liveHeap", [](js::Engine& e, Args) {
+    JSRuntime* rt = JS_GetRuntime(js::quickJsContext(e));
+    JS_RunGC(rt);
+    JSMemoryUsage u{};
+    JS_ComputeMemoryUsage(rt, &u);
+    return e.number(double(u.malloc_size));
+  });
   e.set(e.global(), "__spike", spike);
   if (native) {
     // Before the bundle's banner, which installs the JavaScript codecs only
@@ -239,6 +265,7 @@ static int run(int argc, char** argv) {
   out["residentBefore"] = host.before.resident;
   out["footprint"] = loaded.footprint;
   out["resident"] = loaded.resident;
+  if (std::getenv("SPIKE_HEAP")) out["heapLoad"] = heapBreakdown(*host.engine);
   const auto open = Clock::now();
   out["open"] = nlohmann::json::parse(host.call("open", fixture.dump()));
   out["openMs"] = ms(open);
@@ -249,6 +276,7 @@ static int run(int argc, char** argv) {
   malloc_zone_pressure_relief(nullptr, 0);
   out["footprintRelieved"] = memory().footprint;
   out["footprintOpen"] = memory().footprint;
+  if (std::getenv("SPIKE_HEAP")) out["heapOpen"] = heapBreakdown(*host.engine);
   if (mode == "run") {
     int calls = 0;
     // A plan step is {op, text | textFile, repeat?, keep?, after?}. "$id" in
@@ -283,6 +311,10 @@ static int run(int argc, char** argv) {
         }
         if (step.value("spans", false)) result["reply"] = nlohmann::json::parse(host.call("spansOfLast", ""));
         result["footprint"] = memory().footprint;
+        // "heap": true records the heap after a forced GC (heapBreakdown).
+        // "heapRaw": true records it before the GC, then "heap" after it.
+        if (step.value("heapRaw", false)) result["heapRaw"] = heapBreakdown(*host.engine, false);
+        if (step.value("heap", false)) result["heap"] = heapBreakdown(*host.engine);
         out["results"].push_back(std::move(result));
       }
     }
