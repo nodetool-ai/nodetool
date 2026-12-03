@@ -164,6 +164,8 @@ cases ran against a fake server on loopback.
 | D21 | The guest never holds an API key. The Host adds the key to the requests to the provider's own origins. A provider that must sign with the key is not offered in the first version | F62 (C7), F63, F67 |
 | D22 | Every guest request runs under the `safeFetch` policy of F66, except to an origin on the provider's allowlist. The 12 providers of F64 are not offered in the first version | F64, F66, F67 |
 | D23 | On the server backend, `Providers` calls the server. The guest does not run there | F68, section 7.9 |
+| D24 | The chat agent loop (`processChat` and the agents tools) runs in the provider guest, and the guest runs the tools. The app shows tool rows and approvals. One tool router stays in TypeScript | Agent loop spike, `native/graph-runner/guest/spikes/agent-loop/FINDINGS.md` |
+| D25 | Token counts are an estimate: UTF-8 bytes divided by 4 plus fixed costs for non-text parts. A count that the vendor reports replaces the estimate for the messages it covers. Thresholds keep a 10% margin. No BPE tokenizer runs in the guest | Agent loop spike: `js-tiktoken` is 12 to 17 times slower in QuickJS |
 
 ## 4. Media
 
@@ -561,7 +563,7 @@ none in the first version.
 |---|---|---|---|
 | Read | 1, the read runner's own worker | The read guest and its SQLite connection (WAL, `query_only`, 5 s busy timeout) | SQLite, guest code |
 | Write | 1, the write runner's own worker | The write guest and its SQLite connection | SQLite, guest code |
-| Work | Half the cores, at least 2, at most 4 | Nothing. Codecs, hashing, file copies, part-file writes, bitmap sync, eviction, `Authorizer` calls | Files, and a token refresh in an `Authorizer` call |
+| Work | Half the cores, at least 2, at most 4 | Nothing. Codecs, hashing, file copies, part-file writes, bitmap sync, eviction, `Authorizer` calls | Files, a token refresh in an `Authorizer` call, and the socket of an identity write with an expected server instance. Each wait takes a stop token and ends within T10 |
 | Net | 1, with an event loop | The network manager, all HTTP transfers, the `/ws` connection | Nothing. All calls are asynchronous |
 | Provider | 1, the provider guest's event loop | The provider guest. It runs many streams at once as promises, not one call at a time | Guest code between two awaits |
 | Provider net | 1, a `curl_multi` loop | Provider HTTP transfers, the per-origin key injection, the egress policy | Nothing. Bodies go to Provider as chunks |
@@ -1802,7 +1804,7 @@ project edits (sections 7.4 and 7.8).
 | Q4 | Should server proxies carry audio (or a paired audio proxy sidecar)? Recommended yes: reading audio from an interleaved high-bitrate original pulls full original video packets across a remote link and starves picture reads (section 4.5, F21) |
 | Q5 | Is one media cache for all native apps of a user acceptable, with one 20 GiB default budget (sharing completed entries between apps of one account (D18), and isolating per-process partial entries per section 4.3)? Today the cache belongs to the timeline |
 | Q6 | Answered on 2026-12-02: #8138 stays open and merges on its own schedule |
-| Q7 | Do you accept D23: the server backend calls the server for providers, and the guest runs only on the local and fake backends and standalone? Recommended yes. The other way copies a server account's keys to the device and bypasses the cloud credential rule (F68) |
-| Q8 | Should the local backend also read the provider keys that the user saved in NodeTool's settings, the encrypted `Secret` rows (F68)? Recommended yes, in a step after M9: C++ decrypts the row with the master key that `KeychainStore` reads from the keytar item. Without it, the user enters each key a second time for native apps |
-| Q9 | Should first-party apps get `claude_agent_sdk` through a spawn grant with an executable allowlist (F64), while mini-apps never get spawn? Recommended yes, after M9, as its own milestone. It is the only non-HTTP provider that ran live |
-| Q10 | Does a mini-app's media generation need a spend limit per session, shown and confirmed by the host app, in addition to the grants? Recommended yes: a grant says what an app may do, not how much it may spend |
+| Q7 | Do you accept D23: the server backend calls the server for providers, and the guest runs only on the local and fake backends and standalone? Recommended yes. The other way copies a server account's keys to the device and bypasses the cloud credential rule (F68) Answered on 2026-12-03: yes, as recommended. |
+| Q8 | Should the local backend also read the provider keys that the user saved in NodeTool's settings, the encrypted `Secret` rows (F68)? Recommended yes, in a step after M9: C++ decrypts the row with the master key that `KeychainStore` reads from the keytar item. Without it, the user enters each key a second time for native apps Answered on 2026-12-03: yes, as recommended. |
+| Q9 | Should first-party apps get `claude_agent_sdk` through a spawn grant with an executable allowlist (F64), while mini-apps never get spawn? Recommended yes, after M9, as its own milestone. It is the only non-HTTP provider that ran live Answered on 2026-12-03: yes, as recommended. |
+| Q10 | Does a mini-app's media generation need a spend limit per session, shown and confirmed by the host app, in addition to the grants? Recommended yes: a grant says what an app may do, not how much it may spend Answered on 2026-12-03: yes, as recommended. |
