@@ -3450,19 +3450,23 @@ checkouts support diagnostics but refuse installation changes.
 |---|---|
 | `packs compile [--json] [--force]` | Compile installed sandbox pack modules. See [sandbox compilation](#nodetool-packs-compile). |
 | `packs list [--json]` | Show available packs, installation state and size estimates. |
-| `packs add <ids...> [--yes]` | Install the pinned packs or runtime libraries and their requirements. |
+| `packs add <ids...> [--yes] [--verbose]` | Install the pinned packs or runtime libraries and their requirements. `--verbose` prints where each shared dependency resolved. |
 | `packs add --restore [--yes]` | Restore the desired set recorded by an earlier CLI version. |
 | `packs add --for <workflow-or-file> [--yes]` | Install missing requirements of a saved workflow or an explicitly named local file. |
 | `packs remove <ids...>` | Remove the selection while keeping packs that another installed pack requires. |
 | `packs doctor [--json] [--installed] [--pack <ids...>]` | Check the mode, versions, integrity and installation state. Registration checks use a fresh child process. |
 | `packs doctor --repair` | Rebuild the pack project from its recorded selection and lockfile. |
+| `packs prune [--json]` | Delete pack projects that other core versions left in the packs directory. |
 | `packs why <node_type-or-id>` | Explain ownership, requirements and installation state. |
 
 Packs install into an npm project the installer owns,
 `<data dir>/packs/<core version>/`, never into the CLI's own directory. Each
 change builds a new copy of that project from its lockfile, verifies the
 integrity pins and loads the packs in a fresh process, then switches to it.
-A failed change leaves the previous packs in place. Deleting
+A failed change leaves the previous packs in place and keeps the failed copy
+for inspection until the next successful change. `packs doctor` also warns
+about NodeTool packages in a `node_modules` folder above the CLI or the packs
+directory, which packs ignore. Deleting
 `<data dir>/packs` removes every pack. The next `packs add` starts again.
 
 Add commands prompt with package versions, size estimates and approved

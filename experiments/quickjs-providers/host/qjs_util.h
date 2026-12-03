@@ -144,34 +144,77 @@ inline void settlePromise(JSContext* ctx, ScopedValue& resolver, JSValue arg) {
 
 // Extracts raw bytes from Uint8Array, any TypedArray/DataView, or ArrayBuffer.
 inline bool extractBytes(JSContext* ctx, JSValueConst val, std::vector<uint8_t>& out) {
-  size_t sz = 0;
-  if (uint8_t* u8 = JS_GetUint8Array(ctx, &sz, val)) {
-    out.assign(u8, u8 + sz);
-    return true;
-  }
-  size_t byteOffset = 0;
-  size_t byteLen = 0;
-  size_t elemSize = 0;
-  ScopedValue ab(ctx, JS_GetTypedArrayBuffer(ctx, val, &byteOffset, &byteLen, &elemSize));
-  if (!JS_IsException(ab.get())) {
-    size_t abSz = 0;
-    if (uint8_t* buf = JS_GetArrayBuffer(ctx, &abSz, ab.get())) {
-      if (byteOffset + byteLen <= abSz) {
+  if (JS_GetTypedArrayType(val) >= 0) {
+    size_t byteOffset = 0;
+    size_t byteLen = 0;
+    size_t elemSize = 0;
+    ScopedValue ab(ctx, JS_GetTypedArrayBuffer(ctx, val, &byteOffset, &byteLen, &elemSize));
+    if (!JS_IsException(ab.get())) {
+      size_t abSz = 0;
+      uint8_t* buf = JS_GetArrayBuffer(ctx, &abSz, ab.get());
+      if (byteLen == 0) {
+        if (!buf && JS_HasException(ctx)) {
+          JS_FreeValue(ctx, JS_GetException(ctx));
+          return false;
+        }
+        out.clear();
+        return true;
+      }
+      if (buf && byteOffset <= abSz && byteLen <= abSz - byteOffset) {
         out.assign(buf + byteOffset, buf + byteOffset + byteLen);
         return true;
       }
     }
-  } else {
-    JS_FreeValue(ctx, JS_GetException(ctx));
+    if (JS_HasException(ctx)) JS_FreeValue(ctx, JS_GetException(ctx));
+    return false;
   }
-  size_t abSz = 0;
-  if (uint8_t* buf = JS_GetArrayBuffer(ctx, &abSz, val)) {
-    out.assign(buf, buf + abSz);
-    return true;
+  if (JS_IsDataView(val)) {
+    ScopedValue ab(ctx, JS_GetPropertyStr(ctx, val, "buffer"));
+    ScopedValue offVal(ctx, JS_GetPropertyStr(ctx, val, "byteOffset"));
+    ScopedValue lenVal(ctx, JS_GetPropertyStr(ctx, val, "byteLength"));
+    if (!JS_IsException(ab.get()) && !JS_IsException(offVal.get()) &&
+        !JS_IsException(lenVal.get())) {
+      uint64_t byteOffset = 0;
+      uint64_t byteLen = 0;
+      if (JS_ToIndex(ctx, &byteOffset, offVal.get()) == 0 &&
+          JS_ToIndex(ctx, &byteLen, lenVal.get()) == 0) {
+        size_t abSz = 0;
+        uint8_t* buf = JS_GetArrayBuffer(ctx, &abSz, ab.get());
+        if (byteLen == 0) {
+          if (!buf && JS_HasException(ctx)) {
+            JS_FreeValue(ctx, JS_GetException(ctx));
+            return false;
+          }
+          out.clear();
+          return true;
+        }
+        if (buf && byteOffset <= abSz && byteLen <= abSz - byteOffset) {
+          out.assign(buf + byteOffset, buf + byteOffset + byteLen);
+          return true;
+        }
+      }
+    }
+    if (JS_HasException(ctx)) JS_FreeValue(ctx, JS_GetException(ctx));
+    return false;
   }
-  // Clear any exception thrown by JS_GetArrayBuffer on non-ArrayBuffer values.
-  JSValue ex = JS_GetException(ctx);
-  if (!JS_IsNull(ex) && !JS_IsUndefined(ex)) JS_FreeValue(ctx, ex);
+  if (JS_IsArrayBuffer(val)) {
+    size_t abSz = 0;
+    uint8_t* buf = JS_GetArrayBuffer(ctx, &abSz, val);
+    if (abSz == 0) {
+      if (!buf && JS_HasException(ctx)) {
+        JS_FreeValue(ctx, JS_GetException(ctx));
+        return false;
+      }
+      out.clear();
+      return true;
+    }
+    if (buf) {
+      out.assign(buf, buf + abSz);
+      return true;
+    }
+    if (JS_HasException(ctx)) JS_FreeValue(ctx, JS_GetException(ctx));
+    return false;
+  }
   return false;
 }
 

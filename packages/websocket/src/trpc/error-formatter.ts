@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import type { TRPCDefaultErrorShape as DefaultErrorShape } from "@trpc/server";
 import { ZodError } from "zod";
 import { isDocumentSaveRefusal } from "@nodetool-ai/document-services/save-rules";
+import { isSchemaCheckError } from "@nodetool-ai/protocol/schema-checks/runtime.js";
 import { ApiErrorCode } from "../error-codes.js";
 
 export interface TRPCErrorCause {
@@ -42,7 +43,7 @@ export function errorFormatter({
 }): ApiErrorShape {
   const cause = error.cause as TRPCErrorCause | undefined;
   const zodError =
-    error.cause instanceof ZodError
+    error.cause instanceof ZodError || isSchemaCheckError(error.cause)
       ? error.cause.flatten().fieldErrors
       : null;
   return {

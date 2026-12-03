@@ -14,7 +14,7 @@ import { readInstallTree, type TreePackage } from "../../src/packs/install-tree.
 import { installerNpmVersion, runInstallerNpm } from "../../src/npm-runner.js";
 import { readInstalledPacks, createMissingPackErrorForMode } from "../../src/packs/installed.js";
 import { readDesiredState } from "../../src/packs/install-state.js";
-import { currentProject } from "../../src/packs/project.js";
+import { currentProject, failedGenerations } from "../../src/packs/project.js";
 
 const exec = promisify(execFile);
 type Fixture = Awaited<ReturnType<typeof setupMatrixFixture>>;
@@ -278,7 +278,10 @@ describe.runIf(process.env["NODETOOL_NPM_MATRIX"] === "1")("actual npm matrix", 
     const count = f.requests.length; vi.stubEnv("npm_config_offline", "true");
     await expect(install(f.request, f.operations)).rejects.toThrow(/cache|ENOTCACHED|offline/i);
     expect(currentProject(packsRootOf(f.request.mode))).toBeNull();
-    expect((await readdir(packsRootOf(f.request.mode))).filter(name => name.startsWith("g-"))).toEqual([]);
+    // Only the failed generation remains, kept for inspection.
+    const staged = (await readdir(packsRootOf(f.request.mode))).filter(name => name.startsWith("g-"));
+    expect(staged).toHaveLength(1);
+    expect(await failedGenerations(packsRootOf(f.request.mode))).toEqual(staged.map(name => join(packsRootOf(f.request.mode), name)));
     expect(f.requests).toHaveLength(count);
   });
 

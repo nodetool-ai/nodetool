@@ -48,15 +48,18 @@ import {
   deleteSketchVersionInput,
   getSketchVersionInput,
   imageDocumentData,
-  imageDocumentListItem,
-  imageDocumentResponse,
   layerVersion,
   listSketchVersionsInput,
   restoreSketchVersionInput,
   sketchVersionListItem,
   sketchVersionResponse
 } from "@nodetool-ai/protocol/api-schemas/sketch.js";
-import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
+import {
+  imageDocumentResponse,
+  imageDocumentListOutput,
+  imageDocumentUpdateInput,
+  imageDocumentUpdateOutput
+} from "@nodetool-ai/protocol/schema-checks/sketch.js";
 import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
 import { sketchSaveContent } from "@nodetool-ai/document-services/refs";
 import { saveDocument } from "@nodetool-ai/document-services/save";
@@ -103,32 +106,6 @@ const createInput = createImageDocumentInput.extend({
   document: imageDocumentData.optional()
 });
 
-const updateInput = z
-  .object({
-    id: z.string(),
-    name: z.string().min(1).optional(),
-    width: z.number().int().min(1).optional(),
-    height: z.number().int().min(1).optional(),
-    backgroundColor: z.string().optional(),
-    document: imageDocumentData.optional(),
-    thumbnailAssetId: z.string().nullable().optional(),
-    baseUpdatedAt: z.string().optional(),
-    /** See `editingInstanceId` in the protocol's sync.ts. */
-    editingInstance: sync.editingInstanceId.optional(),
-    /** See `documentMutationId` in the protocol's sync.ts. */
-    mutationId: sync.documentMutationId.optional()
-  })
-  .refine(
-    (value) =>
-      value.name !== undefined ||
-      value.width !== undefined ||
-      value.height !== undefined ||
-      value.backgroundColor !== undefined ||
-      value.document !== undefined ||
-      value.thumbnailAssetId !== undefined,
-    { message: "at least one field is required" }
-  );
-
 const versionsListInput = z.object({
   id: z.string(),
   layerId: z.string()
@@ -155,11 +132,6 @@ const MAX_SUCCESSFUL_VERSIONS = 10;
 const MAX_FAILED_VERSIONS = 5;
 
 const okOutput = z.object({ ok: z.literal(true) });
-
-/** The stored row, and whether the save was committed before. */
-const updateOutput = imageDocumentResponse.extend({
-  replayed: z.literal(true).optional()
-});
 
 /**
  * A version row carries its document as JSON text on SQLite and as an object on
@@ -337,7 +309,7 @@ function inputNodeDefault(node: Record<string, unknown>): JsonValue {
 export const sketchRouter = router({
   list: protectedProcedure
     .input(listInput)
-    .output(z.array(imageDocumentListItem))
+    .output(imageDocumentListOutput)
     .query(async ({ ctx, input }) => {
       return listImageDocuments(ctx.userId, input);
     }),
@@ -362,8 +334,8 @@ export const sketchRouter = router({
     }),
 
   update: protectedProcedure
-    .input(updateInput)
-    .output(updateOutput)
+    .input(imageDocumentUpdateInput)
+    .output(imageDocumentUpdateOutput)
     .mutation(async ({ ctx, input }) => {
       const saved = await withDocumentRefusal(() =>
         saveDocument({

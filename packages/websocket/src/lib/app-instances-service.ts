@@ -38,7 +38,7 @@ import {
   type AppRunSnapshot
 } from "@nodetool-ai/protocol/api-schemas/app-runs.js";
 import { jsScriptDocument } from "@nodetool-ai/protocol/api-schemas/js-scripts.js";
-import { graph } from "@nodetool-ai/protocol/api-schemas/workflows.js";
+import { graph } from "@nodetool-ai/protocol/schema-checks/workflows.js";
 import { ApiErrorCode } from "../error-codes.js";
 import { throwApiError } from "../trpc/error-formatter.js";
 import { loadOwnedApplication } from "./applications-service.js";

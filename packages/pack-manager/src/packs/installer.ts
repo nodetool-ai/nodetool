@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { copyFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { acquireInstallLock } from "../install-lock.js";
@@ -8,8 +8,9 @@ import { prepareInstallSelection, type InstallPacksRequest, type DesiredPackStat
 import { assertLiveInstallAuthorization, assertInstallAuthorizationScope, type InstallAuthorization } from "../commands/pack-install-authorization.js";
 import { projectPins, verifyProjectTree } from "./install-verification.js";
 import { writeDesiredState } from "./install-state.js";
-import { readInstallTree } from "./install-tree.js";
-import { activateGeneration, createGeneration, projectManifest, pruneGenerations } from "./project.js";
+import { readInstallTree, type TreePackage } from "./install-tree.js";
+import { activateGeneration, createGeneration, keepFailedGeneration, otherCoreVersionProjects, projectManifest, pruneGenerations } from "./project.js";
+import { z } from "zod";
 import { isRuntimePackageId, missingRuntimePackageDetails } from "@nodetool-ai/protocol/missing-runtime-package";
 
 export type { DesiredPackState, InstallPacksRequest } from "./install-selection.js";
@@ -17,13 +18,16 @@ export type { DesiredPackState, InstallPacksRequest } from "./install-selection.
 /** The pack project a load check imports from, beside the CLI that imports it. */
 export interface LoadCheckTarget {
   readonly cliRoot: string;
+  /** The outermost directory the CLI's own dependencies may resolve from. See `PackResolution.cliBoundary`. */
+  readonly cliBoundary: string;
   readonly projectRoot: string;
 }
 
 export interface InstallerOperations {
   readonly npmVersion: typeof installerNpmVersion;
   readonly npm: typeof runInstallerNpm;
-  readonly loadCheck: (target: LoadCheckTarget, packs: readonly string[], signal?: AbortSignal) => Promise<void>;
+  /** Resolves with a report of the copies each pack's host-shared dependencies resolved to. */
+  readonly loadCheck: (target: LoadCheckTarget, packs: readonly string[], signal?: AbortSignal) => Promise<string | void>;
 }
 
 export interface PackTransactionResult {
@@ -31,18 +35,54 @@ export interface PackTransactionResult {
   readonly selection: InstallSelection;
 }
 
-function childLoadCheck(target: LoadCheckTarget, packs: readonly string[], signal?: AbortSignal): Promise<void> {
+function childLoadCheck(target: LoadCheckTarget, packs: readonly string[], signal?: AbortSignal): Promise<string> {
   const entry = fileURLToPath(new URL("./installer-load-check.js", import.meta.url));
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [entry, target.cliRoot, target.projectRoot, ...packs], {
+    const child = spawn(process.execPath, [entry, target.cliRoot, target.cliBoundary, target.projectRoot, ...packs], {
       shell: false, stdio: ["ignore", "pipe", "pipe"], signal
     });
-    let output = "";
-    child.stdout.on("data", (chunk: Buffer) => { output += chunk.toString(); });
-    child.stderr.on("data", (chunk: Buffer) => { output += chunk.toString(); });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk: Buffer) => { stdout += chunk.toString(); });
+    child.stderr.on("data", (chunk: Buffer) => { stderr += chunk.toString(); });
     child.on("error", reject);
-    child.on("close", (code) => { if (code === 0) { resolve(); } else { reject(new Error(`Pack load check failed (${String(code)}): ${output.trim()}`)); } });
+    child.on("close", (code) => {
+      if (code === 0) { resolve(stdout.trim()); }
+      else { reject(new Error(`Pack load check failed (${String(code)}): ${[stderr.trim(), stdout.trim()].filter(Boolean).join("\n")}`)); }
+    });
   });
+}
+
+/** The outermost directory the CLI's own dependencies may resolve from in a managed install mode. */
+export function cliBoundaryFor(mode: { readonly kind: "global" | "local"; readonly cliRoot: string; readonly legacyInstallRoot: string }): string {
+  return mode.kind === "local" ? mode.legacyInstallRoot : mode.cliRoot;
+}
+
+const plannedLockSchema = z.object({ packages: z.record(z.string(), z.object({
+  name: z.string().optional(), version: z.string().optional(), integrity: z.string().optional(), link: z.boolean().optional()
+})) });
+
+/**
+ * The tree npm plans for a generation, read from the lockfile that
+ * `npm install --package-lock-only` writes before any tarball is fetched.
+ * Null when npm wrote no lockfile.
+ */
+export async function readPlannedTree(generation: string): Promise<readonly TreePackage[] | null> {
+  let raw: string;
+  try { raw = await readFile(join(generation, "package-lock.json"), "utf8"); }
+  catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") { return null; }
+    throw error;
+  }
+  const result: TreePackage[] = [];
+  for (const [path, entry] of Object.entries(plannedLockSchema.parse(JSON.parse(raw)).packages)) {
+    if (!path.startsWith("node_modules/")) { continue; }
+    if (entry.link) { throw new Error(`Installer refuses linked package ${path}`); }
+    if (!entry.version) { throw new Error(`Planned package has no version: ${path}`); }
+    const name = entry.name ?? path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length);
+    result.push({ path, name, version: entry.version, integrity: entry.integrity, realPath: join(generation, path) });
+  }
+  return result.sort((a, b) => a.path.localeCompare(b.path));
 }
 
 export const DEFAULT_INSTALLER_OPERATIONS: InstallerOperations = {
@@ -63,8 +103,9 @@ export async function repairPackInstallation(request: InstallPacksRequest, autho
  * Build the next pack project generation and switch to it. npm installs into
  * a fresh directory from the previous lockfile and the new package.json.
  * Verification, allowlisted scripts and a fresh-process load check run there.
- * Only then does the pointer move. Any failure deletes the new directory and
- * leaves the active generation untouched. The CLI's directory is never written.
+ * Only then does the pointer move. Any failure leaves the active generation
+ * untouched and keeps the new directory, marked failed, for inspection until
+ * the next successful install prunes it. The CLI's directory is never written.
  */
 export async function runPackTransaction(request: InstallPacksRequest, authorization: InstallAuthorization, operations: InstallerOperations, operation: PackOperation): Promise<PackTransactionResult> {
   const { mode } = request;
@@ -97,20 +138,35 @@ export async function runPackTransaction(request: InstallPacksRequest, authoriza
           if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) { throw error; }
         });
       }
+      // Pre-flight: resolve the tree without downloading it, and reject a wrong version or pin in seconds.
+      await operations.npm(generation, ["install", "--package-lock-only"], { signal: request.signal, onWarning: request.onWarning });
+      const planned = await readPlannedTree(generation);
+      if (planned) { verifyProjectTree(planned, pins, selection.coreVersion); }
       await operations.npm(generation, ["install"], { signal: request.signal, onWarning: request.onWarning });
       verifyProjectTree(await readInstallTree(generation), pins, selection.coreVersion);
       for (const pin of selection.scripts) {
         await operations.npm(generation, ["rebuild", pin.name], { rebuild: true, signal: request.signal, onWarning: request.onWarning });
       }
       const ids = selection.packs.map((pack) => pack.id);
-      if (ids.length) { await operations.loadCheck({ cliRoot: mode.cliRoot, projectRoot: generation }, ids, request.signal); }
+      if (ids.length) {
+        const report = await operations.loadCheck({ cliRoot: mode.cliRoot, cliBoundary: cliBoundaryFor(mode), projectRoot: generation }, ids, request.signal);
+        if (report && request.verbose) { process.stderr.write(`${report}\n`); }
+      }
       await activateGeneration(selection.root, generation);
     } catch (cause) {
-      await rm(generation, { recursive: true, force: true });
+      await keepFailedGeneration(selection.root, generation, cause);
+      (request.onWarning ?? ((warning: string) => process.stderr.write(`${warning}\n`)))(
+        `The failed install is kept for inspection at ${generation} until the next successful install.`);
       throw cause;
     }
     await pruneGenerations(selection.root, [generation, selection.current]);
     await writeDesiredState(request.stateFile, desired);
+    const others = await otherCoreVersionProjects(selection.root);
+    if (others.length) {
+      (request.onWarning ?? ((warning: string) => process.stderr.write(`${warning}\n`)))(
+        `Pack projects of other core versions remain: ${others.map(other => other.coreVersion).join(", ")}. ` +
+        "Remove them with \"nodetool packs prune\" once no other CLI install uses those versions.");
+    }
     return { desired, selection };
   } finally { await release(); }
 }

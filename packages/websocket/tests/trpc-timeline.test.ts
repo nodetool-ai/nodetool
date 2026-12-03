@@ -53,6 +53,10 @@ vi.mock("@nodetool-ai/models", async (orig) => {
       };
     }
     static findById = vi.fn();
+    // The create path inserts a new row and never replaces one.
+    static async insertNew(data: Record<string, unknown>): Promise<StubTimelineSequence> {
+      return new StubTimelineSequence(data);
+    }
 
     // Mirrors the real `deleteOwned`: ownership, the row, and the version
     // cascade in one call, so this double stays honest about what the route

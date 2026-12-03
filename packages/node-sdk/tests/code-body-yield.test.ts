@@ -118,3 +118,39 @@ describe("body probes past a URL literal on the same line", () => {
     expect(hasReturnStatement('const s = "return 1";')).toBe(false);
   });
 });
+
+/**
+ * `hasReturnStatement` decides whether the legacy path wraps the last line in
+ * `return (...)`. A false negative on a body that already returns wraps a line
+ * that must not be returned.
+ */
+describe("hasReturnStatement delimiters", () => {
+  it.each([
+    "return",
+    "x = 1;return",
+    "return[1, 2]",
+    "return{ a: 1 }",
+    "return'x'",
+    'return"x"',
+    "return`t`",
+    "return-1",
+    "return!x",
+    "return+x",
+    "if (a) { return }",
+    "if(a)return;",
+    "if(a)return 1\nlog()"
+  ])("is true for %j", (code) => {
+    expect(hasReturnStatement(code)).toBe(true);
+  });
+
+  it.each([
+    "a.return(1)",
+    "a?.return(1)",
+    "$return = 1",
+    "returned = 1",
+    "x_return(1)",
+    "({ return: 1 })"
+  ])("is false for %j", (code) => {
+    expect(hasReturnStatement(code)).toBe(false);
+  });
+});

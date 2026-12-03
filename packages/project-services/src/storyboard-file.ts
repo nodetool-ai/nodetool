@@ -23,7 +23,7 @@
  * snapshot, and a file edit a save replaces is not kept.
  */
 import { Storyboard, setStoryboardFileSync } from "@nodetool-ai/models";
-import { storyboardDocument } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
+import { storyboardDocument } from "@nodetool-ai/protocol/schema-checks/storyboards.js";
 import {
   documentFileSync,
   migrateDocumentFiles,

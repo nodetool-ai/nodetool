@@ -27,7 +27,7 @@ private:
   std::unique_ptr<Impl> impl_;
 };
 
-// Installs native C++ FormData and console globals on `ctx`.
+// Installs native C++ Blob, File, FormData, and console globals on `ctx`.
 void installFormDataAndConsole(JSContext* ctx);
 
 }  // namespace exp_qjs

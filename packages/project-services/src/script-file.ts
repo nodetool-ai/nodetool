@@ -24,7 +24,7 @@
  * snapshot, and a file edit a save replaces is not kept.
  */
 import { Script, setScriptFileSync } from "@nodetool-ai/models";
-import { scriptDocument } from "@nodetool-ai/protocol/api-schemas/scripts.js";
+import { scriptDocument } from "@nodetool-ai/protocol/schema-checks/scripts.js";
 import {
   documentFileSync,
   migrateDocumentFiles,

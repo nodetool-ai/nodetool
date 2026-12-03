@@ -205,6 +205,8 @@
     "generate:node-editor-cpp:check": "tsx packages/protocol/scripts/generate-node-editor-cpp.ts --check",
     "generate:timeline-cpp": "tsx packages/protocol/scripts/generate-timeline-cpp.ts",
     "generate:timeline-cpp:check": "tsx packages/protocol/scripts/generate-timeline-cpp.ts --check",
+    "generate:schema-checks": "tsx packages/protocol/scripts/generate-schema-checks.ts",
+    "generate:schema-checks:check": "tsx packages/protocol/scripts/generate-schema-checks.ts --check",
     "dev:chat": "node scripts/run-dev.mjs ./packages/cli-chat/src/chat-entry.ts",
     "dev:workflow": "node scripts/run-dev.mjs ./packages/cli/src/nodetool.ts workflows run",
     "capabilities:sync": "node scripts/sync-capability-coverage.mjs",

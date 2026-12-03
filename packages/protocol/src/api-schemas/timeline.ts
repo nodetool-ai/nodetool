@@ -1,5 +1,26 @@
 import { z } from "zod";
-import { editingInstanceId } from "./sync.js";
+import { documentMutationId, documentSchemaVersion, editingInstanceId } from "./sync.js";
+import { superRefineRule } from "./schema-rule.js";
+import { rule } from "../schema-rules/registry.js";
+import { hasAnyField } from "../schema-rules/common.js";
+import {
+  clipPatternOrNotes,
+  controllerLaneShape,
+  declaredTypeMessage,
+  deflickerSamples,
+  expressionCurveRange,
+  iterationWithinCycles,
+  noteExpressionTicks,
+  notOneOf,
+  stabilizeSamples,
+  stepRowShape,
+  uniqueControllerLanes,
+  withRawDocument,
+  zoneHasSource,
+  zoneKeyOrder,
+  zoneLoopOrder,
+  zoneVelocityOrder
+} from "../schema-rules/timeline.js";
 import { BLEND_MODE_TUPLE } from "../blend-modes.js";
 import {
   creativeContext,
@@ -542,17 +563,7 @@ const expressionCurve = (min: number, max: number) =>
   z
     .array(midiExpressionPoint)
     .max(MIDI_MAX_EXPRESSION_POINTS_PER_NOTE)
-    .superRefine((points, ctx) => {
-      points.forEach((point, i) => {
-        if (point.value < min || point.value > max) {
-          ctx.addIssue({
-            code: "custom",
-            path: [i, "value"],
-            message: `value must be within ${min}..${max}.`
-          });
-        }
-      });
-    });
+    .check(superRefineRule(expressionCurveRange, min, max));
 
 /**
  * Per-note expression. Before the first point the value is neutral, between
@@ -592,28 +603,7 @@ export const midiNote = z
     /** Per-note expression curves, with ticks measured from the note's start. */
     expression: midiNoteExpression.optional()
   })
-  .superRefine((note, ctx) => {
-    if (!note.expression) return;
-    for (const [name, points] of Object.entries(note.expression)) {
-      if (!points) continue;
-      for (let i = 0; i < points.length; i++) {
-        if (points[i].tick > note.durationTick) {
-          ctx.addIssue({
-            code: "custom",
-            path: ["expression", name, i, "tick"],
-            message: `tick must be <= the note's durationTick (${note.durationTick}).`
-          });
-        }
-        if (i > 0 && points[i].tick < points[i - 1].tick) {
-          ctx.addIssue({
-            code: "custom",
-            path: ["expression", name, i, "tick"],
-            message: "points must be sorted by non-decreasing tick."
-          });
-        }
-      }
-    }
-  });
+  .check(superRefineRule(noteExpressionTicks));
 export type MidiNote = z.infer<typeof midiNote>;
 
 /** One point of a controller lane. `tick` is a clip content tick, like a note's startTick. */
@@ -646,75 +636,14 @@ export const midiControllerLane = z
     interpolation: z.enum(["linear", "step"]).optional(),
     points: z.array(midiControllerPoint).max(MIDI_MAX_POINTS_PER_LANE)
   })
-  .superRefine((lane, ctx) => {
-    if (lane.kind === "cc" && lane.cc === undefined) {
-      ctx.addIssue({ code: "custom", path: ["cc"], message: "cc is required for a cc lane." });
-    }
-    if (lane.kind !== "cc" && lane.cc !== undefined) {
-      ctx.addIssue({ code: "custom", path: ["cc"], message: "cc is only allowed on a cc lane." });
-    }
-    if (lane.kind === "polyPressure" && lane.pitch === undefined) {
-      ctx.addIssue({ code: "custom", path: ["pitch"], message: "pitch is required for a polyPressure lane." });
-    }
-    if (lane.kind !== "polyPressure" && lane.pitch !== undefined) {
-      ctx.addIssue({ code: "custom", path: ["pitch"], message: "pitch is only allowed on a polyPressure lane." });
-    }
-    const [min, max] = lane.kind === "pitchBend" ? [-8192, 8191] : [0, 127];
-    const ids = new Set<string>();
-    lane.points.forEach((point, i) => {
-      if (point.value < min || point.value > max) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["points", i, "value"],
-          message: `value must be within ${min}..${max}.`
-        });
-      }
-      if (i > 0 && point.tick < lane.points[i - 1].tick) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["points", i, "tick"],
-          message: "points must be sorted by non-decreasing tick."
-        });
-      }
-      if (ids.has(point.id)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["points", i, "id"],
-          message: `duplicate point id "${point.id}".`
-        });
-      }
-      ids.add(point.id);
-    });
-  });
+  .check(superRefineRule(controllerLaneShape));
 export type MidiControllerLane = z.infer<typeof midiControllerLane>;
 
 /** The controller lanes of one midi clip: at most 32, one per identity. */
 export const midiControllerLanes = z
   .array(midiControllerLane)
   .max(MIDI_MAX_CONTROLLER_LANES_PER_CLIP)
-  .superRefine((lanes, ctx) => {
-    const seen = new Set<string>();
-    const ids = new Set<string>();
-    lanes.forEach((lane, i) => {
-      if (ids.has(lane.id)) {
-        ctx.addIssue({
-          code: "custom",
-          path: [i, "id"],
-          message: `duplicate lane id "${lane.id}".`
-        });
-      }
-      ids.add(lane.id);
-      const key = `${lane.kind}|${lane.cc ?? ""}|${lane.pitch ?? ""}|${lane.channel ?? 0}`;
-      if (seen.has(key)) {
-        ctx.addIssue({
-          code: "custom",
-          path: [i],
-          message: "two lanes share the same (kind, cc, pitch, channel)."
-        });
-      }
-      seen.add(key);
-    });
-  });
+  .check(superRefineRule(uniqueControllerLanes));
 
 /** An ADSR envelope, in milliseconds with a 0..1 sustain level. */
 export const midiEnvelope = z.object({
@@ -838,13 +767,13 @@ export const samplerZone = z.object({
   releaseAssetId: z.string().regex(/^$|^[a-f0-9]{32}$/, "Use a full audio asset id").optional(),
   releaseMediaPath: z.string().min(1).optional(),
   releaseGainDb: z.number().min(-60).max(12).optional()
-}).refine(zone => zone.lowNote <= zone.highNote, {
+}).refine(rule(zoneKeyOrder), {
   message: "The lowest key must not exceed the highest key"
-}).refine(zone => (zone.lowVelocity ?? 0) <= (zone.highVelocity ?? 127), {
+}).refine(rule(zoneVelocityOrder), {
   message: "The lowest velocity must not exceed the highest velocity"
-}).refine(zone => (zone.loopStart ?? 0) <= (zone.loopEnd ?? 1), {
+}).refine(rule(zoneLoopOrder), {
   message: "The loop start must not exceed the loop end"
-}).refine(zone => zone.assetId.length > 0 || Boolean(zone.mediaPath), {
+}).refine(rule(zoneHasSource), {
   message: "A sampler zone needs an assetId or a mediaPath"
 });
 
@@ -1292,7 +1221,7 @@ export const stepCondition = z.discriminatedUnion("type", [
       iteration: z.number().int().min(1).max(16),
       cycles: z.number().int().min(2).max(16)
     })
-    .refine((c) => c.iteration <= c.cycles, {
+    .refine(rule(iterationWithinCycles), {
       message: "iteration must be <= cycles."
     }),
   z.object({ type: z.literal("first") }),
@@ -1341,29 +1270,7 @@ export const stepRow = z
     subrowsExpanded: z.boolean().optional(),
     steps: z.array(stepCell).min(1).max(STEP_PATTERN_MAX_STEPS)
   })
-  .superRefine((row, ctx) => {
-    if (row.steps.length !== row.lengthSteps) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["steps"],
-        message: `steps length (${row.steps.length}) must equal lengthSteps (${row.lengthSteps}).`
-      });
-    }
-    if (row.loopStart >= row.loopEnd || row.loopEnd > row.lengthSteps) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["loopEnd"],
-        message: `loop range [${row.loopStart}, ${row.loopEnd}) is outside 0..${row.lengthSteps}.`
-      });
-    }
-    if (new Set(row.subrows).size !== row.subrows.length) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["subrows"],
-        message: "Two subrows of one row cannot share a mode."
-      });
-    }
-  });
+  .check(superRefineRule(stepRowShape));
 export type StepRow = z.infer<typeof stepRow>;
 
 export const stepPattern = z.object({
@@ -1702,9 +1609,6 @@ export const KNOWN_TRANSITION_TYPE_LIST = [
   "iris",
   "lightLeak"
 ] as const;
-const KNOWN_TRANSITION_TYPES: ReadonlySet<string> = new Set(
-  KNOWN_TRANSITION_TYPE_LIST
-);
 
 /**
  * A cut authored by a newer build (I2). The `refine` is what keeps the two
@@ -1718,10 +1622,9 @@ const forwardClipTransition = z.looseObject({
   // `abort` is what keeps the failure legible: without it a bad field on a
   // known type leaves this the only branch Zod reports, so the error reads
   // "unknown type" about a type we ship.
-  type: z.string().refine((type) => !KNOWN_TRANSITION_TYPES.has(type), {
+  type: z.string().refine(rule(notOneOf, KNOWN_TRANSITION_TYPE_LIST), {
     abort: true,
-    error: (issue) =>
-      `"${String(issue.input)}" is a transition type this build declares; it must match that type's own fields.`
+    error: rule(declaredTypeMessage, "a transition")
   }),
   durationMs: z.number(),
   easing: z.string().optional()
@@ -1977,8 +1880,7 @@ export const clipStabilizeAnalysis = z.object({
   requiredZoom: z.number().min(1).max(10), trackedFrames: z.number().int().min(0).max(18000),
   samples: z.array(z.object({timeMs: z.number().min(0), x: z.number().min(-2000).max(2000),
     y: z.number().min(-2000).max(2000), angle: z.number().min(-600).max(600), scale: z.number().min(0.000001).max(1000000)})).min(1).max(18000)
-}).refine(data => data.rangeEndMs >= data.rangeStartMs && data.trackedFrames < data.samples.length && data.samples.every((sample, index) =>
-  index === 0 ? sample.timeMs <= data.rangeStartMs + 1e-6 : sample.timeMs > data.samples[index - 1]!.timeMs),
+}).refine(rule(stabilizeSamples),
 "Motion samples must have ascending source times, cover the range start and bound the tracked frame count.");
 export const clipStabilizeEffect = z.object({
   id: z.string(), type: z.literal("stabilize"), enabled: z.boolean(),
@@ -1992,9 +1894,7 @@ export const clipDeflickerAnalysis = z.object({
   windowMs: z.number().min(0).max(2000), maxCorrection: z.number().min(0).max(3),
   frameRate: z.number().positive().max(240),
   samples: z.array(z.object({timeMs: z.number().min(0), stops: z.number().min(-3).max(3)})).min(1).max(18000)
-}).refine(data => data.rangeEndMs >= data.rangeStartMs && data.samples.every((sample, index) =>
-  Math.abs(sample.stops) <= data.maxCorrection + 1e-6 && (index === 0
-    ? sample.timeMs <= data.rangeStartMs + 1e-6 : sample.timeMs > data.samples[index - 1]!.timeMs)),
+}).refine(rule(deflickerSamples),
 "Analysis samples must have ascending source times, cover the range start and respect the correction limit.");
 export const clipDeflickerEffect = z.object({
   id: z.string(), type: z.literal("deflicker"), enabled: z.boolean(),
@@ -2102,9 +2002,6 @@ export const KNOWN_CLIP_EFFECT_TYPE_LIST = [
   "liftGammaGain",
   "grain"
 ] as const;
-const KNOWN_CLIP_EFFECT_TYPES: ReadonlySet<string> = new Set(
-  KNOWN_CLIP_EFFECT_TYPE_LIST
-);
 
 /**
  * An effect authored by a newer build (I2), same construction as
@@ -2116,10 +2013,9 @@ const KNOWN_CLIP_EFFECT_TYPES: ReadonlySet<string> = new Set(
  */
 const forwardClipEffect = z.looseObject({
   id: z.string(),
-  type: z.string().refine((type) => !KNOWN_CLIP_EFFECT_TYPES.has(type), {
+  type: z.string().refine(rule(notOneOf, KNOWN_CLIP_EFFECT_TYPE_LIST), {
     abort: true,
-    error: (issue) =>
-      `"${String(issue.input)}" is an effect type this build declares; it must match that type's own fields.`
+    error: rule(declaredTypeMessage, "an effect")
   }),
   enabled: z.boolean()
 });
@@ -2988,16 +2884,7 @@ export const timelineClip = z.object({
       })
     )
     .optional()
-}).superRefine((clip, ctx) => {
-  if (clip.pattern !== undefined && clip.notes !== undefined) {
-    const label = clip.name || clip.id;
-    ctx.addIssue({
-      code: "custom",
-      path: ["notes"],
-      message: `Clip "${label}" (${clip.id}) cannot hold both \`pattern\` and stored \`notes\`.`
-    });
-  }
-});
+}).check(superRefineRule(clipPatternOrNotes));
 export type TimelineClip = z.infer<typeof timelineClip>;
 
 // ── Guided setup (PRD § 8.5) ─────────────────────────────────────────────────
@@ -3284,10 +3171,50 @@ export const patchTimelineInput = z
     durationMs: z.number().int().nonnegative().optional(),
     document: timelineDocument.optional()
   })
-  .refine((v) => Object.keys(v).length > 0, {
+  .refine(rule(hasAnyField), {
     message: "at least one field is required"
   });
 export type PatchTimelineInput = z.infer<typeof patchTimelineInput>;
+
+/**
+ * The save input of `timeline.update`. `patchTimelineInput.document` is a
+ * stripping schema: a clip field this build does not declare is dropped by
+ * the parse and lost on the write. The handler compares the document it is
+ * about to store against what the client sent, so `rawDocument` carries the
+ * sent value through unparsed.
+ */
+export const timelineUpdateInput = z.preprocess(
+  rule(withRawDocument),
+  patchTimelineInput.and(
+    z.object({
+      id: z.string(),
+      baseUpdatedAt: z.string().optional(),
+      /** See `editingInstanceId` in sync.ts. */
+      editingInstance: editingInstanceId.optional(),
+      /** The document schema version of `document`, see sync.ts. */
+      schemaVersion: documentSchemaVersion.optional(),
+      /** See `documentMutationId` in sync.ts. */
+      mutationId: documentMutationId.optional(),
+      rawDocument: z.unknown().optional()
+    })
+  )
+);
+export type TimelineUpdateInput = z.infer<typeof timelineUpdateInput>;
+
+/**
+ * The answer of `timeline.update`: the stored sequence, plus the paths the
+ * schema dropped on the way in. The field is absent on a clean save.
+ */
+export const timelineUpdateOutput = timelineSequenceResponse.extend({
+  stripped: z.array(z.string()).optional(),
+  /** The save was committed before. Nothing was written again. */
+  replayed: z.literal(true).optional()
+});
+export type TimelineUpdateOutput = z.infer<typeof timelineUpdateOutput>;
+
+/** The answer of `timeline.list`. */
+export const timelineListOutput = z.array(timelineSequenceListItem);
+export type TimelineListOutput = z.infer<typeof timelineListOutput>;
 
 // ── append clip version (POST /api/timeline/:id/clips/:clipId/versions) ──────
 

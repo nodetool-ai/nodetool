@@ -122,9 +122,7 @@ import { protectedProcedure } from "../middleware.js";
 import { throwApiError } from "../error-formatter.js";
 import {
   listInput,
-  listOutput,
   getInput,
-  assetResponse,
   updateInput,
   createUploadInput,
   createUploadOutput,
@@ -159,6 +157,10 @@ import {
   getAssets,
   listAssets
 } from "@nodetool-ai/document-services/reads/assets";
+import {
+  listOutput,
+  assetResponse
+} from "@nodetool-ai/protocol/schema-checks/assets.js";
 import { localFileEntry, localPathOfReference } from "../../lib/local-paths.js";
 
 /**

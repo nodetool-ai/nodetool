@@ -19,16 +19,18 @@ import {
 } from "@nodetool-ai/document-services/reads/threads";
 import {
   listInput,
-  listOutput,
   createInput,
   getInput,
-  threadResponse,
   updateInput,
   deleteInput,
   deleteOutput,
   summarizeInput,
   summarizeOutput
 } from "@nodetool-ai/protocol/api-schemas/threads.js";
+import {
+  listOutput,
+  threadResponse
+} from "@nodetool-ai/protocol/schema-checks/threads.js";
 import {
   isNonBlankString,
   isObjectLike,

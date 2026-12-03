@@ -3,10 +3,12 @@ import { mkdirSync, writeFileSync, statSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { ALL_PROVIDERS } from "./providers-catalog.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const distDir = join(here, "dist");
-mkdirSync(distDir, { recursive: true });
+const providersDistDir = join(distDir, "providers");
+mkdirSync(providersDistDir, { recursive: true });
 
 const BLOCKED_MODULES = new Set([
   ...builtinModules,
@@ -17,7 +19,15 @@ const BLOCKED_MODULES = new Set([
   "node-av",
   "@napi-rs/canvas",
   "mediabunny",
-  "@mediabunny/server"
+  "@mediabunny/server",
+  "node-llama-cpp",
+  "@fugood/whisper.node",
+  "onnxruntime-node",
+  "onnxruntime-common",
+  "@huggingface/transformers",
+  "playwright",
+  "playwright-core",
+  "@nodetool-ai/browser"
 ]);
 
 export function createBlockedHostPlugin(recordedImports) {
@@ -25,13 +35,63 @@ export function createBlockedHostPlugin(recordedImports) {
     name: "blocked-host-modules",
     setup(b) {
       b.onResolve({ filter: /.*/ }, (args) => {
-        if (args.path.startsWith("node:") || BLOCKED_MODULES.has(args.path)) {
+        if (
+          args.path.startsWith("node:") ||
+          BLOCKED_MODULES.has(args.path) ||
+          args.path.endsWith(".node")
+        ) {
           recordedImports?.add(args.path);
           return { path: args.path, namespace: "blocked-host" };
         }
       });
-      b.onLoad({ filter: /.*/, namespace: "blocked-host" }, (args) => {
+      b.onLoad({ filter: /.*/, namespace: "blocked-host" }, async (args) => {
         const mod = JSON.stringify(args.path);
+        // For Node builtins, generate real ESM named exports so static named
+        // imports like `import { randomUUID } from "node:crypto"` throw our
+        // explicit blocked-module error instead of `TypeError: not a function`.
+        let namedExports = "";
+        if (args.path.startsWith("node:") || builtinModules.includes(args.path)) {
+          try {
+            const real = await import(args.path.startsWith("node:") ? args.path : `node:${args.path}`);
+            const validIdent = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+            const reserved = new Set([
+              "default", "delete", "export", "import", "class", "function",
+              "return", "var", "let", "const", "new", "void", "typeof", "in",
+              "of", "if", "else", "for", "while", "do", "switch", "case",
+              "break", "continue", "try", "catch", "finally", "throw", "with",
+              "yield", "await", "enum", "extends", "super", "this", "true",
+              "false", "null"
+            ]);
+            const names = Object.keys(real).filter((k) => validIdent.test(k) && !reserved.has(k));
+            namedExports = names.map((k) => `export const ${k} = fail;`).join("\n");
+          } catch {}
+        }
+        if (namedExports) {
+          return {
+            contents: `
+              const fail = () => {
+                throw new Error("Blocked host/Node module accessed in QuickJS sandbox: " + ${mod});
+              };
+              const proxy = new Proxy(fail, {
+                get(_target, prop) {
+                  if (prop === "__esModule") return true;
+                  if (prop === Symbol.toStringTag) return "BlockedHostModule";
+                  if (prop === "default") return proxy;
+                  return new Proxy(fail, {
+                    apply() { fail(); },
+                    construct() { fail(); },
+                    get() { fail(); }
+                  });
+                },
+                apply() { fail(); },
+                construct() { fail(); }
+              });
+              export default proxy;
+              ${namedExports}
+            `,
+            loader: "js"
+          };
+        }
         return {
           contents: `
             const fail = () => {
@@ -253,6 +313,107 @@ export async function buildAllBundles() {
     });
   }
 
+  // 8. Build standalone bundles for ALL 74 providers (zero JS polyfills).
+  const embeddedManifests = {
+    higgsfield: {
+      pkg: "@nodetool-ai/higgsfield-nodes",
+      path: "higgsfield-manifest.json",
+      file: "../../packages/higgsfield-nodes/src/higgsfield-manifest.json"
+    }
+  };
+  sizes.allProviders = {};
+  const bundleErrors = [];
+  for (const p of ALL_PROVIDERS) {
+    const blocked = new Set();
+    const outfile = join(providersDistDir, `${p.id}.mjs`);
+    const manifestCfg = embeddedManifests[p.id];
+    const manifestSetup = manifestCfg
+      ? `
+            import { registerPackageAssetJson } from "@nodetool-ai/config";
+            import embeddedManifest from ${JSON.stringify(manifestCfg.file)};
+            registerPackageAssetJson({ pkg: ${JSON.stringify(manifestCfg.pkg)}, path: ${JSON.stringify(manifestCfg.path)} }, embeddedManifest);
+        `
+      : "";
+    try {
+      await build({
+        ...commonOptions,
+        stdin: {
+          contents: `
+            ${manifestSetup}
+            import { ${p.exportName} } from ${JSON.stringify(p.importPath)};
+            import { runProviderCase } from "./guest/run-provider-case.mjs";
+            const args = JSON.parse(globalThis.__exp.argsJson);
+            const result = await runProviderCase(${p.exportName}, args, () => globalThis.__exp.nowMs());
+            globalThis.__exp.report(JSON.stringify(result));
+          `,
+          resolveDir: here,
+          loader: "js"
+        },
+        outfile,
+        plugins: [createBlockedHostPlugin(blocked)]
+      });
+      const totalBytes = statSync(outfile).size;
+      sizes.allProviders[p.id] = {
+        ok: true,
+        category: p.category,
+        exportName: p.exportName,
+        outfile,
+        totalBytes,
+        deltaOverProtocolConfigBytes: totalBytes - sizes.protocolAndConfig.bytes,
+        deltaOverSharedBaseBytes: totalBytes - sizes.sharedBase.bytes,
+        blockedModules: [...blocked].sort()
+      };
+    } catch (err) {
+      const msg = String(err?.message ?? err);
+      bundleErrors.push({ id: p.id, error: msg });
+      sizes.allProviders[p.id] = {
+        ok: false,
+        category: p.category,
+        exportName: p.exportName,
+        error: msg,
+        blockedModules: [...blocked].sort()
+      };
+    }
+  }
+
+  // 9. Measure ALL HTTP + pure-JS providers combined in one single bundle.
+  {
+    const httpAndJs = ALL_PROVIDERS.filter(
+      (p) =>
+        p.category !== "chrome-extension" &&
+        p.category !== "in-process-native" &&
+        sizes.allProviders[p.id]?.ok
+    );
+    const blocked = new Set();
+    const outfile = join(distDir, "all-http-providers.mjs");
+    const imports = httpAndJs
+      .map((p, i) => `import { ${p.exportName} as P${i} } from ${JSON.stringify(p.importPath)};`)
+      .join("\n");
+    const refs = httpAndJs.map((_, i) => `P${i}`).join(", ");
+    await build({
+      ...commonOptions,
+      stdin: {
+        contents: `
+          ${imports}
+          globalThis.__exp.report(JSON.stringify({ count: [${refs}].length }));
+        `,
+        resolveDir: here,
+        loader: "js"
+      },
+      outfile,
+      plugins: [createBlockedHostPlugin(blocked)]
+    });
+    const totalBytes = statSync(outfile).size;
+    sizes.allHttpProvidersCombined = {
+      count: httpAndJs.length,
+      outfile,
+      totalBytes,
+      deltaOverProtocolConfigBytes: totalBytes - sizes.protocolAndConfig.bytes,
+      deltaOverSharedBaseBytes: totalBytes - sizes.sharedBase.bytes,
+      blockedModules: [...blocked].sort()
+    };
+  }
+
   writeFileSync(join(distDir, "bundle-sizes.json"), JSON.stringify(sizes, null, 2));
   console.log("Built bundles cleanly (zero JS polyfills):");
   for (const v of vendors) {
@@ -262,8 +423,15 @@ export async function buildAllBundles() {
     );
   }
   console.log(
-    `  prot+cfg   ${(sizes.protocolAndConfig.bytes / 1024).toFixed(1)} KiB  sharedBase=${(sizes.sharedBase.bytes / 1024).toFixed(1)} KiB  combined=${(sizes.allVendorsCombined.totalBytes / 1024).toFixed(1)} KiB (+${(sizes.allVendorsCombined.deltaOverProtocolConfigBytes / 1024).toFixed(1)} KiB over prot+cfg)`
+    `  prot+cfg   ${(sizes.protocolAndConfig.bytes / 1024).toFixed(1)} KiB  sharedBase=${(sizes.sharedBase.bytes / 1024).toFixed(1)} KiB  4-vendor=${(sizes.allVendorsCombined.totalBytes / 1024).toFixed(1)} KiB (+${(sizes.allVendorsCombined.deltaOverProtocolConfigBytes / 1024).toFixed(1)} KiB)`
   );
+  console.log(
+    `  all-${ALL_PROVIDERS.length}    built=${ALL_PROVIDERS.length - bundleErrors.length}/${ALL_PROVIDERS.length}  all-http-combined(${sizes.allHttpProvidersCombined.count})=${(sizes.allHttpProvidersCombined.totalBytes / 1024).toFixed(1)} KiB (+${(sizes.allHttpProvidersCombined.deltaOverProtocolConfigBytes / 1024).toFixed(1)} KiB over prot+cfg)`
+  );
+  if (bundleErrors.length > 0) {
+    console.log("  Bundle errors:");
+    for (const e of bundleErrors) console.log(`    ${e.id}: ${e.error}`);
+  }
   return sizes;
 }
 

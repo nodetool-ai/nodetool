@@ -2,6 +2,7 @@ import { listAppInstanceMetadata } from "@nodetool-ai/models";
 import { TRPCError } from "@trpc/server";
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { z } from "zod";
+import { isSchemaCheckError } from "@nodetool-ai/protocol/schema-checks/runtime.js";
 import {
   appInstanceResponse,
   advanceInstanceInput,
@@ -94,7 +95,7 @@ const appRunsRoutes: FastifyPluginAsync = async (app) => {
         .code(code in status ? status[code as keyof typeof status] : 500)
         .send({ detail: error.message });
     }
-    if (error instanceof z.ZodError) {
+    if (error instanceof z.ZodError || isSchemaCheckError(error)) {
       return reply
         .code(400)
         .send({ detail: error.issues[0]?.message ?? "Invalid request" });

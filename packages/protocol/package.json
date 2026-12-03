@@ -137,6 +137,12 @@
       "import": "./dist/api-schemas/index.js",
       "default": "./dist/api-schemas/index.js"
     },
+    "./schema-checks/*.js": {
+      "nodetool-dev": "./src/schema-checks/*.ts",
+      "types": "./dist/schema-checks/*.d.ts",
+      "import": "./dist/schema-checks/*.js",
+      "default": "./dist/schema-checks/*.js"
+    },
     "./api-schemas/*.js": {
       "nodetool-dev": "./src/api-schemas/*.ts",
       "types": "./dist/api-schemas/*.d.ts",

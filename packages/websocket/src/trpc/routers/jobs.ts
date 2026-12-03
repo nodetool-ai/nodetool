@@ -25,9 +25,7 @@ import { isRecord } from "../../lib/wire-values.js";
 import { getJob, listJobs } from "@nodetool-ai/document-services/reads/jobs";
 import {
   listInput,
-  listOutput,
   getInput,
-  jobResponse,
   cancelInput,
   cancelOutput,
   snapshotInput,
@@ -35,6 +33,10 @@ import {
   type SnapshotOutput,
   type BackgroundJobResponse
 } from "@nodetool-ai/protocol/api-schemas/jobs.js";
+import {
+  listOutput,
+  jobResponse
+} from "@nodetool-ai/protocol/schema-checks/jobs.js";
 import {
   runningTriggersOutput,
   triggerIdInput,

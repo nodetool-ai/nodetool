@@ -14,12 +14,14 @@
 
 import { z } from "zod";
 import {
-  createScriptInput,
-  patchScriptInput,
-  scriptListItem,
-  scriptResponse
+  createScriptInput
 } from "@nodetool-ai/protocol/api-schemas/scripts.js";
-import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
+import {
+  scriptResponse,
+  scriptListOutput,
+  scriptUpdateInput,
+  scriptUpdateOutput
+} from "@nodetool-ai/protocol/schema-checks/scripts.js";
 import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
 import { saveDocument } from "@nodetool-ai/document-services/save";
 import { getScript, listScripts } from "@nodetool-ai/document-services/reads/scripts";
@@ -37,28 +39,12 @@ const listInput = z.object({
 
 const idInput = z.object({ id: z.string() });
 
-const updateInput = patchScriptInput.and(
-  z.object({
-    id: z.string(),
-    baseUpdatedAt: z.string().optional(),
-    /** See `editingInstanceId` in the protocol's sync.ts. */
-    editingInstance: sync.editingInstanceId.optional(),
-    /** See `documentMutationId` in the protocol's sync.ts. */
-    mutationId: sync.documentMutationId.optional()
-  })
-);
-
-/** The stored row, and whether the save was committed before. */
-const updateOutput = scriptResponse.extend({
-  replayed: z.literal(true).optional()
-});
-
 const okOutput = z.object({ ok: z.literal(true) });
 
 export const scriptsRouter = router({
   list: protectedProcedure
     .input(listInput)
-    .output(z.array(scriptListItem))
+    .output(scriptListOutput)
     .query(async ({ ctx, input }) => {
       return listScripts(ctx.userId, input);
     }),
@@ -83,8 +69,8 @@ export const scriptsRouter = router({
     }),
 
   update: protectedProcedure
-    .input(updateInput)
-    .output(updateOutput)
+    .input(scriptUpdateInput)
+    .output(scriptUpdateOutput)
     .mutation(async ({ ctx, input }) => {
       const saved = await withDocumentRefusal(() =>
         saveDocument({

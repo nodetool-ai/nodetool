@@ -19,10 +19,8 @@ import {
 } from "@nodetool-ai/document-services/reads/messages";
 import {
   listInput,
-  listOutput,
   getInput,
   createInput,
-  messageResponse,
   rewindInput,
   rewindOutput,
   versionsInput,
@@ -31,6 +29,10 @@ import {
   switchVersionOutput,
   type MessageResponse
 } from "@nodetool-ai/protocol/api-schemas/messages.js";
+import {
+  listOutput,
+  messageResponse
+} from "@nodetool-ai/protocol/schema-checks/messages.js";
 
 async function toMessageResponse(
   msg: MessageModel

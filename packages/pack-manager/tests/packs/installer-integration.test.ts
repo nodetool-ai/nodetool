@@ -6,7 +6,7 @@ import { removePacks as removeAuthorizedPacks } from "../../src/packs/removal.js
 import { authorizePackInstallCommand } from "../../src/commands/pack-install-authorization.js";
 import { readDesiredState } from "../../src/packs/install-state.js";
 import { readInstallTree } from "../../src/packs/install-tree.js";
-import { currentProject } from "../../src/packs/project.js";
+import { FAILED_GENERATION_MARKER, currentProject } from "../../src/packs/project.js";
 import { readInstalledPacks } from "../../src/packs/installed.js";
 import { setupPackRegistry as setup, disposePackRegistryFixtures } from "../_helpers/pack-registry.js";
 
@@ -51,31 +51,38 @@ it("installs into its own npm project with an exact dependency, a lockfile and n
   expect(readInstalledPacks(f.request.mode, f.request.catalog).packs.map((pack) => pack.id)).toEqual(["fixture"]);
 }, 60_000);
 
-it("a failed load check deletes the staged generation and keeps the active project byte for byte", async () => {
+it("a failed load check keeps the staged generation for inspection until the next success and keeps the active project byte for byte", async () => {
   const f = await setup();
-  await expect(installPacks(f.request, { ...f.operations, loadCheck: async () => { throw new Error("fixture load failed"); } })).rejects.toThrow("fixture load failed");
+  const warnings: string[] = [];
+  await expect(installPacks({ ...f.request, onWarning: warning => warnings.push(warning) }, { ...f.operations, loadCheck: async () => { throw new Error("fixture load failed"); } })).rejects.toThrow("fixture load failed");
   expect(currentProject(f.packsRoot)).toBeNull();
-  expect(await generations(f.packsRoot)).toEqual([]);
+  const [failed] = await generations(f.packsRoot);
+  expect(await generations(f.packsRoot)).toHaveLength(1);
+  expect(JSON.parse(await readFile(join(f.packsRoot, failed!, FAILED_GENERATION_MARKER), "utf8"))).toMatchObject({ error: "fixture load failed" });
+  expect(await readFile(join(f.packsRoot, failed!, "package-lock.json"), "utf8")).toContain("@nodetool-ai/fixture-nodes");
+  expect(warnings.join("\n")).toContain(join(f.packsRoot, failed!));
   await installPacks(f.request, f.operations);
   const active = f.project();
+  expect(await generations(f.packsRoot)).toEqual([active.slice(f.packsRoot.length + 1)]);
   const before = { tree: await readInstallTree(active), manifest: await readFile(join(active, "package.json")), lock: await readFile(join(active, "package-lock.json")) };
   const catalog = withSecondPack(f);
   await expect(installPacks({ ...f.request, catalog, packs: ["fixture2"] }, { ...f.operations, loadCheck: async () => { throw new Error("second load failed"); } })).rejects.toThrow("second load failed");
   expect(f.project()).toBe(active);
-  expect(await generations(f.packsRoot)).toHaveLength(1);
+  expect(await generations(f.packsRoot)).toHaveLength(2);
   expect(await readInstallTree(active)).toEqual(before.tree);
   expect(await readFile(join(active, "package.json"))).toEqual(before.manifest);
   expect(await readFile(join(active, "package-lock.json"))).toEqual(before.lock);
 }, 60_000);
 
-it("a wrong catalog integrity fails before the load check and switches nothing", async () => {
+it("a wrong catalog integrity fails in the pre-flight, before any tarball download, and switches nothing", async () => {
   const f = await setup();
   const load = vi.fn(async () => {});
   const catalog = { ...f.request.catalog, packs: f.request.catalog.packs.map((pack) => ({ ...pack, npm: { ...pack.npm, integrity: "sha512-wrong" } })) };
-  await expect(installPacks({ ...f.request, catalog }, { ...f.operations, loadCheck: load })).rejects.toThrow(/integrity/);
+  await expect(installPacks({ ...f.request, catalog, onWarning: () => {} }, { ...f.operations, loadCheck: load })).rejects.toThrow(/integrity/);
   expect(load).not.toHaveBeenCalled();
+  expect(f.requests.filter(path => path.startsWith("/tar/"))).toEqual([]);
   expect(currentProject(f.packsRoot)).toBeNull();
-  expect(await generations(f.packsRoot)).toEqual([]);
+  expect(await generations(f.packsRoot)).toHaveLength(1);
 }, 60_000);
 
 it("adding a second pack keeps the first through the lockfile and prunes all but the previous generation", async () => {

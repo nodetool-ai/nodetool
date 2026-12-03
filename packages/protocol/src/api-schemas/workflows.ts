@@ -406,6 +406,12 @@ export const updateInput = workflowBody.extend({
 });
 export type UpdateInput = z.infer<typeof updateInput>;
 
+/** The answer of `workflows.update`: the stored workflow, and whether the save was committed before. */
+export const updateOutput = workflowResponse.extend({
+  replayed: z.literal(true).optional()
+});
+export type UpdateOutput = z.infer<typeof updateOutput>;
+
 // ── delete (DELETE /api/workflows/:id) ───────────────────────────────────────
 
 export const deleteInput = z.object({

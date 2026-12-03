@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -7,7 +7,7 @@ import type { CatalogPack, NodeCatalogIndex } from "@nodetool-ai/pack-core";
 import { readInstalledPacks, type InstalledPackSnapshot } from "../src/packs/installed.js";
 
 it.each(["node-pack", "core"] as const)("verifies independently installed %s nodes and rejects SDK identity and catalog mismatches", async (kind) => {
-  const base = await mkdtemp(join(tmpdir(), "independent-node-pack-"));
+  const base = await realpath(await mkdtemp(join(tmpdir(), "independent-node-pack-")));
   const root = join(base, "project");
   const cliRoot = join(base, "cli");
   const sdkRoot = join(root, "node_modules/@nodetool-ai/node-sdk");
@@ -33,8 +33,12 @@ it.each(["node-pack", "core"] as const)("verifies independently installed %s nod
     await writeFile(join(root, "node_modules/.package-lock.json"), lock);
     const snapshot: InstalledPackSnapshot = readInstalledPacks(mode, catalog, { projectRoot: root });
     expect(snapshot.packs.map((entry) => entry.id)).toEqual([pack.id]);
-    await expect(verifyPackLoads(snapshot, catalog, [pack.id])).resolves.toBeUndefined();
-    await expect(verifyPackLoads(snapshot, { ...catalog, owners: { "fixture.Missing": "fixture" } }, [pack.id])).rejects.toThrow("owned node types differ");
+    await expect(verifyPackLoads(snapshot, catalog, [pack.id])).resolves.toEqual(["fixture:", `  @nodetool-ai/node-sdk resolved: ${sdkRoot}, version: ${version} (pack project)`]);
+    // A failure names the copy each shared dependency resolved to.
+    const failure = verifyPackLoads(snapshot, { ...catalog, owners: { "fixture.Missing": "fixture" } }, [pack.id]);
+    await expect(failure).rejects.toThrow("owned node types differ");
+    await expect(failure).rejects.toThrow(`Pack fixture failed to load`);
+    await expect(failure).rejects.toThrow(`@nodetool-ai/node-sdk resolved: ${sdkRoot}, version: ${version} (pack project)`);
     await expect(verifyPackLoads(snapshot, { ...catalog, installPins: [{ name: "@nodetool-ai/node-sdk", version, integrity: "sha512-wrong", shared: true }] }, [pack.id])).rejects.toThrow("SDK integrity");
     const nested = join(packRoot, "node_modules/@nodetool-ai/node-sdk");
     await mkdir(nested, { recursive: true });

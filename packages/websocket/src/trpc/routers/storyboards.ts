@@ -16,11 +16,14 @@ import { z } from "zod";
 import {
   createStoryboardInput,
   exampleStoryboardSummary,
-  installExampleStoryboardInput,
-  patchStoryboardInput,
-  storyboardListItem,
-  storyboardResponse
+  installExampleStoryboardInput
 } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
+import {
+  storyboardResponse,
+  storyboardListOutput,
+  storyboardUpdateInput,
+  storyboardUpdateOutput
+} from "@nodetool-ai/protocol/schema-checks/storyboards.js";
 import { storyboardRecastFilter } from "@nodetool-ai/protocol/api-schemas/host.js";
 import { GAME_STYLE_PRESETS, STYLE_PRESETS } from "@nodetool-ai/protocol";
 import {
@@ -28,7 +31,6 @@ import {
   listExampleStoryboards
 } from "../../lib/example-storyboards.js";
 import { seedStylePresets } from "../../lib/style-presets.js";
-import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
 import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
 import { saveDocument } from "@nodetool-ai/document-services/save";
 import {
@@ -48,22 +50,6 @@ const listInput = z.object({
 
 const idInput = z.object({ id: z.string() });
 
-const updateInput = patchStoryboardInput.and(
-  z.object({
-    id: z.string(),
-    baseUpdatedAt: z.string().optional(),
-    /** See `editingInstanceId` in the protocol's sync.ts. */
-    editingInstance: sync.editingInstanceId.optional(),
-    /** See `documentMutationId` in the protocol's sync.ts. */
-    mutationId: sync.documentMutationId.optional()
-  })
-);
-
-/** The stored row, and whether the save was committed before. */
-const updateOutput = storyboardResponse.extend({
-  replayed: z.literal(true).optional()
-});
-
 const okOutput = z.object({ ok: z.literal(true) });
 
 /** One seeded preset, as the style step needs it: an id to apply, art to show. */
@@ -80,7 +66,7 @@ const stylePresetEntity = z.object({
 export const storyboardsRouter = router({
   list: protectedProcedure
     .input(listInput)
-    .output(z.array(storyboardListItem))
+    .output(storyboardListOutput)
     .query(async ({ ctx, input }) => {
       return listStoryboards(ctx.userId, input);
     }),
@@ -105,8 +91,8 @@ export const storyboardsRouter = router({
     }),
 
   update: protectedProcedure
-    .input(updateInput)
-    .output(updateOutput)
+    .input(storyboardUpdateInput)
+    .output(storyboardUpdateOutput)
     .mutation(async ({ ctx, input }) => {
       const saved = await withDocumentRefusal(() =>
         saveDocument({

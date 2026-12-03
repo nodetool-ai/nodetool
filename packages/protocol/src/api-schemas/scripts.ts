@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { documentMutationId, editingInstanceId } from "./sync.js";
+import { rule } from "../schema-rules/registry.js";
+import { hasAnyField } from "../schema-rules/common.js";
 import { captionWord } from "../caption-word.js";
 import {
   creativeContext,
@@ -188,7 +191,30 @@ export const patchScriptInput = z
     timelineId: z.string().nullable().optional(),
     storyboardId: z.string().nullable().optional()
   })
-  .refine((value) => Object.keys(value).length > 0, {
+  .refine(rule(hasAnyField), {
     message: "At least one field must be provided"
   });
 export type PatchScriptInput = z.infer<typeof patchScriptInput>;
+
+/** The save input of `scripts.update`. */
+export const scriptUpdateInput = patchScriptInput.and(
+  z.object({
+    id: z.string(),
+    baseUpdatedAt: z.string().optional(),
+    /** See `editingInstanceId` in sync.ts. */
+    editingInstance: editingInstanceId.optional(),
+    /** See `documentMutationId` in sync.ts. */
+    mutationId: documentMutationId.optional()
+  })
+);
+export type ScriptUpdateInput = z.infer<typeof scriptUpdateInput>;
+
+/** The answer of `scripts.update`: the stored row, and whether the save was committed before. */
+export const scriptUpdateOutput = scriptResponse.extend({
+  replayed: z.literal(true).optional()
+});
+export type ScriptUpdateOutput = z.infer<typeof scriptUpdateOutput>;
+
+/** The answer of `scripts.list`. */
+export const scriptListOutput = z.array(scriptListItem);
+export type ScriptListOutput = z.infer<typeof scriptListOutput>;

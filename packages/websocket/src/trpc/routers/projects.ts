@@ -75,13 +75,16 @@ import {
   projectDocumentRef,
   projectFileDocument,
   projectFileThumbnail,
-  projectResponse,
   relocateProjectInput,
   restoreDocumentFileInput,
   type FileDocumentType,
   type ProjectDocumentRef,
   type ProjectResponse
 } from "@nodetool-ai/protocol/api-schemas/projects.js";
+import {
+  projectResponse,
+  projectListOutput
+} from "@nodetool-ai/protocol/schema-checks/projects.js";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
@@ -362,7 +365,7 @@ export const projectsRouter = router({
 
   list: protectedProcedure
     .input(listInput)
-    .output(z.array(projectResponse))
+    .output(projectListOutput)
     .query(async ({ ctx }) => {
       await prepareUser(ctx.userId);
       const items = await listProjects(ctx.userId);
@@ -372,7 +375,7 @@ export const projectsRouter = router({
   /** Archived projects stay discoverable in project management, not the selector. */
   archived: protectedProcedure
     .input(listInput)
-    .output(z.array(projectResponse))
+    .output(projectListOutput)
     .query(async ({ ctx }) => {
       await prepareUser(ctx.userId);
       const items = await listProjects(ctx.userId, { archived: true });
