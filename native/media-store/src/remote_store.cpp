@@ -1,16 +1,7 @@
 #include <nodetool/media/remote.h>
+#include <nodetool/net/egress.h>
 
-#include <QCryptographicHash>
-#include <QDir>
-#include <QFile>
-#include <QHostAddress>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QMessageAuthenticationCode>
-#include <QRandomGenerator>
-#include <QUrl>
-#include <QUrlQuery>
+#include <nlohmann/json.hpp>
 
 #ifndef _WIN32
 #include <sys/stat.h>
@@ -18,13 +9,21 @@
 #endif
 
 #include <algorithm>
+#include <array>
+#include <cctype>
+#include <charconv>
 #include <cmath>
 #include <condition_variable>
+#include <cstdlib>
+#include <fstream>
+#include <random>
 #include <set>
+#include <string_view>
 
 namespace nodetool::media::remote {
 namespace {
 namespace fs = std::filesystem;
+using Json = nlohmann::json;
 
 std::string refKey(const MediaRef& ref) { return std::to_string(static_cast<unsigned>(ref.kind)) + ":" + ref.id; }
 
@@ -40,10 +39,50 @@ template<class Arg> void fire(const std::shared_ptr<std::function<void(Arg)>>& h
 
 bool permanent(const Error& error) { return error.code == Errc::NotFound || error.code == Errc::NotGranted; }
 
-std::optional<std::uint64_t> sizeOf(const QJsonValue& value) {
-    const auto size = value.toDouble(-1);
-    if (!std::isfinite(size) || size < 0 || size > 9007199254740991.0 || std::floor(size) != size) return {};
-    return static_cast<std::uint64_t>(size);
+std::optional<std::uint64_t> parseUint64(std::string_view text) {
+    if (text.empty()) return std::nullopt;
+    std::uint64_t value = 0;
+    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (ec != std::errc{} || ptr != text.data() + text.size()) return std::nullopt;
+    return value;
+}
+
+std::optional<std::uint64_t> sizeOf(const Json& value) {
+    if (value.is_number_unsigned()) {
+        const auto v = value.get<std::uint64_t>();
+        return v <= 9007199254740991ULL ? std::optional<std::uint64_t>(v) : std::nullopt;
+    }
+    if (value.is_number_integer()) {
+        const auto v = value.get<std::int64_t>();
+        if (v < 0 || static_cast<std::uint64_t>(v) > 9007199254740991ULL) return std::nullopt;
+        return static_cast<std::uint64_t>(v);
+    }
+    if (value.is_number_float()) {
+        const auto d = value.get<double>();
+        if (!std::isfinite(d) || d < 0.0 || d > 9007199254740991.0 || std::floor(d) != d) return std::nullopt;
+        return static_cast<std::uint64_t>(d);
+    }
+    return std::nullopt;
+}
+
+std::string stringField(const Json& object, const char* key) {
+    if (!object.is_object()) return {};
+    const auto it = object.find(key);
+    if (it == object.end() || !it->is_string()) return {};
+    return it->get<std::string>();
+}
+
+bool boolField(const Json& object, const char* key) {
+    if (!object.is_object()) return false;
+    const auto it = object.find(key);
+    return it != object.end() && it->is_boolean() && it->get<bool>();
+}
+
+double doubleField(const Json& object, const char* key, double fallback) {
+    if (!object.is_object()) return fallback;
+    const auto it = object.find(key);
+    if (it == object.end() || !it->is_number()) return fallback;
+    return it->get<double>();
 }
 
 Error statusError(int status) {
@@ -51,20 +90,23 @@ Error statusError(int status) {
             "HTTP " + std::to_string(status), {}, status >= 500};
 }
 
-Result<QJsonValue> trpc(Result<Response> response) {
+Result<Json> trpc(Result<Response> response) {
     if (!response) return response.error();
-    const auto object = QJsonDocument::fromJson(QByteArray::fromStdString(response.value().body)).object();
-    if (object.contains("error")) {
-        const auto error = object.value("error").toObject();
-        const auto code = error.value("data").toObject().value("code").toString();
+    const auto parsed = Json::parse(response.value().body, nullptr, false);
+    if (parsed.is_object() && parsed.contains("error") && parsed["error"].is_object()) {
+        const auto& error = parsed["error"];
+        std::string code;
+        if (error.contains("data") && error["data"].is_object()) code = stringField(error["data"], "code");
         return Error{code == "NOT_FOUND" ? Errc::NotFound : code == "FORBIDDEN" ? Errc::NotGranted :
             code == "UNAUTHORIZED" ? Errc::Unauthorized : code == "WRONG_SERVER" ? Errc::WrongServer : Errc::Internal,
-            error.value("message").toString().toStdString(), {}};
+            stringField(error, "message"), {}};
     }
     if (response.value().status != 200) return statusError(response.value().status);
-    const auto result = object.value("result").toObject();
-    if (!result.contains("data")) return Error{Errc::Corrupt, "missing tRPC result.data", {}};
-    return result.value("data");
+    if (!parsed.is_object() || !parsed.contains("result") || !parsed["result"].is_object() ||
+        !parsed["result"].contains("data")) {
+        return Error{Errc::Corrupt, "missing tRPC result.data", {}};
+    }
+    return parsed["result"]["data"];
 }
 
 // Thread-safe. One stop of either source stops the combined token.
@@ -76,29 +118,177 @@ struct StopLink {
     std::stop_callback<std::function<void()>> first, second;
 };
 
-std::string queryUrl(const QUrl& base, const QString& procedure, const QJsonObject& input) {
-    auto url = base.resolved(QUrl("/trpc/" + procedure));
-    url.setQuery("input=" + QString::fromLatin1(QUrl::toPercentEncoding(QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact)))), QUrl::StrictMode);
-    return url.toEncoded().toStdString();
+bool isUnreservedUrlChar(unsigned char c) noexcept {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+           c == '-' || c == '_' || c == '.' || c == '~';
 }
 
-bool loopback(const QUrl& url) {
-    QHostAddress address;
-    return (address.setAddress(url.host()) && address.isLoopback()) || url.host() == "localhost";
+std::string percentEncode(std::string_view input, std::string_view exclude = {}) {
+    constexpr std::string_view hex = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(input.size());
+    for (unsigned char c : input) {
+        if (isUnreservedUrlChar(c) || exclude.find(static_cast<char>(c)) != std::string_view::npos) {
+            out.push_back(static_cast<char>(c));
+        } else {
+            out.push_back('%');
+            out.push_back(hex[(c >> 4U) & 0x0FU]);
+            out.push_back(hex[c & 0x0FU]);
+        }
+    }
+    return out;
 }
 
-std::string serverKey(const QUrl& base) {
-    const auto port = base.port(base.scheme() == "https" ? 443 : 80);
-    const auto origin = base.scheme() + "://" + base.host().toLower() + ":" + QString::number(port);
-    auto host = base.host();
-    host.replace(':', '_');
-    auto prefix = (base.scheme() + "_" + host + "_" + QString::number(port)).left(46);
-    return (prefix + "-" + QString::fromStdString(cache::digest(origin.toStdString()).substr(0, 16))).toStdString();
+int hexValue(char c) noexcept {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+    if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+    return -1;
 }
 
-bool sameOrigin(const QUrl& a, const QUrl& b) {
-    return a.scheme() == b.scheme() && a.host().toLower() == b.host().toLower() &&
-        a.port(a.scheme() == "https" ? 443 : 80) == b.port(b.scheme() == "https" ? 443 : 80);
+std::string percentDecode(std::string_view input) {
+    std::string out;
+    out.reserve(input.size());
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        if (input[i] == '%' && i + 2 < input.size()) {
+            const int hi = hexValue(input[i + 1]);
+            const int lo = hexValue(input[i + 2]);
+            if (hi >= 0 && lo >= 0) {
+                out.push_back(static_cast<char>((hi << 4) | lo));
+                i += 2;
+                continue;
+            }
+        }
+        out.push_back(input[i]);
+    }
+    return out;
+}
+
+std::string queryParam(std::string_view url, std::string_view name) {
+    const auto qPos = url.find('?');
+    if (qPos == std::string_view::npos) return {};
+    const auto hashPos = url.find('#', qPos + 1);
+    const auto query = url.substr(qPos + 1, hashPos == std::string_view::npos ? std::string_view::npos : hashPos - qPos - 1);
+    std::size_t pos = 0;
+    while (pos <= query.size()) {
+        const auto amp = query.find('&', pos);
+        const auto pair = query.substr(pos, amp == std::string_view::npos ? std::string_view::npos : amp - pos);
+        const auto eq = pair.find('=');
+        const auto key = eq == std::string_view::npos ? pair : pair.substr(0, eq);
+        if (percentDecode(key) == name) {
+            return eq == std::string_view::npos ? std::string{} : percentDecode(pair.substr(eq + 1));
+        }
+        if (amp == std::string_view::npos) break;
+        pos = amp + 1;
+    }
+    return {};
+}
+
+// Immutable parsed base URL components.
+struct BaseUrl {
+    std::string raw;
+    std::string scheme;
+    std::string host;
+    std::uint16_t port = 0;
+    std::string origin;
+    bool loopback = false;
+};
+
+std::optional<BaseUrl> parseBaseUrl(std::string_view url) {
+    const std::string origin = net::originOf(url);
+    if (origin.empty()) return std::nullopt;
+    const auto sep = origin.find("://");
+    if (sep == std::string::npos) return std::nullopt;
+    BaseUrl parsed;
+    parsed.raw = std::string(url);
+    parsed.origin = origin;
+    parsed.scheme = origin.substr(0, sep);
+    if (parsed.scheme != "http" && parsed.scheme != "https") return std::nullopt;
+
+    const std::string_view authority = std::string_view(origin).substr(sep + 3);
+    std::string_view hostPart;
+    std::string_view portPart;
+    if (!authority.empty() && authority.front() == '[') {
+        const auto close = authority.find(']');
+        if (close == std::string_view::npos) return std::nullopt;
+        hostPart = authority.substr(1, close - 1);
+        if (close + 1 < authority.size()) {
+            if (authority[close + 1] != ':') return std::nullopt;
+            portPart = authority.substr(close + 2);
+        }
+    } else if (const auto colon = authority.rfind(':'); colon != std::string_view::npos) {
+        hostPart = authority.substr(0, colon);
+        portPart = authority.substr(colon + 1);
+    } else {
+        hostPart = authority;
+    }
+    if (hostPart.empty()) return std::nullopt;
+    parsed.host = std::string(hostPart);
+    if (portPart.empty()) {
+        parsed.port = parsed.scheme == "https" ? 443 : 80;
+    } else {
+        const auto portVal = parseUint64(portPart);
+        if (!portVal || *portVal == 0 || *portVal > 65535) return std::nullopt;
+        parsed.port = static_cast<std::uint16_t>(*portVal);
+    }
+    parsed.loopback = net::isLoopbackIpLiteral(parsed.host);
+    return parsed;
+}
+
+std::string resolveUrl(std::string_view base, std::string_view relative) {
+    return net::resolveRedirectUrl(base, relative);
+}
+
+std::string queryUrl(const BaseUrl& base, std::string_view procedure, const Json& input) {
+    const std::string encoded = percentEncode(input.dump());
+    return resolveUrl(base.raw, "/trpc/" + std::string(procedure) + "?input=" + encoded);
+}
+
+std::string serverKey(const BaseUrl& base) {
+    const std::string origin = base.scheme + "://" + base.host + ":" + std::to_string(base.port);
+    std::string host = base.host;
+    std::ranges::replace(host, ':', '_');
+    std::string prefix = base.scheme + "_" + host + "_" + std::to_string(base.port);
+    if (prefix.size() > 46) prefix.resize(46);
+    return prefix + "-" + cache::digest(origin).substr(0, 16);
+}
+
+std::string generateNonceHex() {
+    constexpr std::string_view hex = "0123456789abcdef";
+    std::random_device random;
+    std::string nonce;
+    nonce.reserve(64);
+    for (int i = 0; i != 8; ++i) {
+        const std::uint32_t word = random();
+        for (int shift = 28; shift >= 0; shift -= 4) {
+            nonce.push_back(hex[(word >> static_cast<unsigned>(shift)) & 0x0FU]);
+        }
+    }
+    return nonce;
+}
+
+std::optional<std::string> readSmallFile(const fs::path& file, std::size_t maxBytes) {
+    std::ifstream input(file, std::ios::binary);
+    if (!input) return std::nullopt;
+    std::string contents;
+    contents.resize(maxBytes + 1);
+    input.read(contents.data(), static_cast<std::streamsize>(contents.size()));
+    const auto count = static_cast<std::size_t>(input.gcount());
+    if (count > maxBytes) return std::nullopt;
+    contents.resize(count);
+    return contents;
+}
+
+bool hasParentSegment(std::string_view key) noexcept {
+    std::size_t pos = 0;
+    while (pos <= key.size()) {
+        const auto slash = key.find('/', pos);
+        const auto segment = key.substr(pos, slash == std::string_view::npos ? std::string_view::npos : slash - pos);
+        if (segment == "..") return true;
+        if (slash == std::string_view::npos) break;
+        pos = slash + 1;
+    }
+    return false;
 }
 
 // Part-file writes and bitmap sync of ranged entries run on Work. A job that Work refuses
@@ -109,11 +299,6 @@ std::function<void(Priority, std::function<void()>)> filePost(const std::shared_
         auto work = weak.lock();
         if (!work || !work->post(priority, [shared](std::stop_token) { (*shared)(); })) (*shared)();
     };
-}
-
-std::string originOf(const std::string& url) {
-    const QUrl parsed(QString::fromStdString(url));
-    return (parsed.scheme() + "://" + parsed.host().toLower() + ":" + QString::number(parsed.port(parsed.scheme() == "https" ? 443 : 80))).toStdString();
 }
 
 // Immutable after resolution. localPath is exclusively from storage.localPaths or local file refs.
@@ -142,8 +327,8 @@ struct PendingRequest { Request request; Sink sink; Reply reply; std::stop_token
 
 // Thread-safe. mutex guards grants, resolution, proof, authorizer queue and admission.
 struct State : std::enable_shared_from_this<State> {
-    State(Options options, MediaGrants initial)
-        : base(QString::fromStdString(options.baseUrl)),
+    State(BaseUrl baseUrl, Options options, MediaGrants initial)
+        : base(std::move(baseUrl)),
           grants(std::move(initial)),
           authorizer(std::move(options.authorizer)),
           token(std::move(options.token)),
@@ -152,9 +337,9 @@ struct State : std::enable_shared_from_this<State> {
           cache(cache::Options{std::move(options.cacheRoot), serverKey(base),
               !options.accountKey.empty() ? "account-" + cache::digest(options.accountKey).substr(0, 24) :
               !token.empty() ? "token-" + cache::digest(token).substr(0, 12) : "1", options.cacheBudget, {}, filePost(work)}),
-          net(options.transport ? std::move(options.transport) : makeQtTransport(options.connections)) {}
+          net(options.transport ? std::move(options.transport) : makeNetTransport(options.connections)) {}
 
-    const QUrl base;
+    const BaseUrl base;
     mutable std::mutex mutex;
     MediaGrants grants;
     const Authorizer authorizer;
@@ -238,14 +423,15 @@ struct State : std::enable_shared_from_this<State> {
     void request(Request request, Sink sink, Reply reply, std::stop_token opStop = {}) {
         if (stop.stop_requested()) { reply(detail::cancelled()); return; }
         if (expired()) { reply(Error{Errc::SignedOut, "account signed out", {}}); return; }
-        const auto url = base.resolved(QUrl(QString::fromStdString(request.url)));
-        if ((url.scheme() != "http" && url.scheme() != "https") || !url.userInfo().isEmpty()) {
+        const std::string resolvedUrl = resolveUrl(base.raw, request.url);
+        const std::string urlOrigin = net::originOf(resolvedUrl);
+        if (urlOrigin.empty() || (!urlOrigin.starts_with("http://") && !urlOrigin.starts_with("https://"))) {
             reply(Error{Errc::Invalid, "unusable media URL", {}});
             return;
         }
-        request.url = url.toEncoded().toStdString();
+        request.url = resolvedUrl;
         request.headers["accept-encoding"] = "identity";
-        if (!sameOrigin(url, base)) { dispatch({std::move(request), std::move(sink), std::move(reply), std::move(opStop)}, {}); return; }
+        if (urlOrigin != base.origin) { dispatch({std::move(request), std::move(sink), std::move(reply), std::move(opStop)}, {}); return; }
         request.headers["x-nodetool-client"] = "native-host/0.1.0";
         if (!authorizer) { dispatch({std::move(request), std::move(sink), std::move(reply), std::move(opStop)}, Authorization{token, {}}); return; }
         bool start = false;
@@ -308,7 +494,7 @@ struct State : std::enable_shared_from_this<State> {
             }, transferStop);
     }
 
-    void query(const QString& procedure, const QJsonObject& input, Priority priority, std::function<void(Result<QJsonValue>)> done) {
+    void query(std::string_view procedure, const Json& input, Priority priority, std::function<void(Result<Json>)> done) {
         request(Request{.url = queryUrl(base, procedure, input), .priority = priority}, {}, [weak = weak_from_this(), done = std::move(done)](Result<Response> response) { // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
             auto value = trpc(std::move(response));
             if (!value && value.error().code == Errc::WrongServer) {
@@ -335,11 +521,10 @@ struct State : std::enable_shared_from_this<State> {
         if (ready) { continuation(); return; }
         if (!start) return;
         auto self = shared_from_this();
-        if (!loopback(base) || folders.empty()) { finishProof(epoch, {}); return; }
+        if (!base.loopback || folders.empty()) { finishProof(epoch, {}); return; }
         // Fresh nonce for every proof, including a new store for the same folder.
-        QByteArray nonce;
-        for (int i = 0; i != 4; ++i) nonce += QByteArray::number(QRandomGenerator::system()->generate64(), 16).rightJustified(16, '0');
-        struct Candidate { fs::path folder; QByteArray secret; };
+        const std::string nonce = generateNonceHex();
+        struct Candidate { fs::path folder; std::string secret; };
         std::vector<Candidate> candidates;
         for (const auto& folder : folders) {
             std::error_code error;
@@ -350,28 +535,31 @@ struct State : std::enable_shared_from_this<State> {
             struct stat info{};
             if (::lstat(file.c_str(), &info) || !S_ISREG(info.st_mode) || (static_cast<unsigned>(info.st_mode) & 0777U) != 0600 || info.st_uid != ::geteuid()) continue;
 #endif
-            QFile input(QString::fromStdString(file.string()));
-            if (!input.open(QIODevice::ReadOnly) || input.size() > 4096) continue;
-            const auto object = QJsonDocument::fromJson(input.readAll()).object();
-            const auto secret = object.value("secret").toString().toLatin1();
+            const auto contents = readSmallFile(file, 4096);
+            if (!contents) continue;
+            const auto object = Json::parse(*contents, nullptr, false);
+            const auto secret = stringField(object, "secret");
             if (secret.size() != 64 || !std::ranges::all_of(secret, [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }) ||
-                !object.value("schema_version").isString()) continue;
+                !object.is_object() || !object.contains("schema_version") || !object["schema_version"].is_string()) continue;
             candidates.push_back({canonical, secret});
         }
         if (candidates.empty()) { finishProof(epoch, {}); return; }
-        request(Request{.url = base.resolved(QUrl("/ready")).toEncoded().toStdString(), .headers = {{"x-nodetool-folder-nonce", nonce.toStdString()}}, .priority = Priority::Interactive}, {},
+        request(Request{.url = resolveUrl(base.raw, "/ready"), .headers = {{"x-nodetool-folder-nonce", nonce}}, .priority = Priority::Interactive}, {},
             [self, epoch, nonce, candidates = std::move(candidates)](Result<Response> response) {
                 fs::path proved;
                 if (response && response.value().status == 200) {
-                    const auto path = QUrl::fromPercentEncoding(QByteArray::fromStdString(header(response.value(), "x-nodetool-folder-path")));
+                    const std::string path = percentDecode(header(response.value(), "x-nodetool-folder-path"));
+                    const std::string actual = header(response.value(), "x-nodetool-folder-proof");
                     for (const auto& candidate : candidates) {
-                        if (path.toStdString() != candidate.folder.string()) continue;
-                        const auto folderKey = QMessageAuthenticationCode::hash("folder-v1", candidate.secret, QCryptographicHash::Sha256);
-                        const auto proof = "v1 " + QMessageAuthenticationCode::hash(nonce + "\n" + path.toUtf8(), folderKey, QCryptographicHash::Sha256).toHex();
-                        const auto actual = QByteArray::fromStdString(header(response.value(), "x-nodetool-folder-proof"));
-                        unsigned difference = static_cast<unsigned>(static_cast<unsigned>(proof.size()) ^ static_cast<unsigned>(actual.size()));
-                        for (qsizetype i = 0; i < proof.size() && i < actual.size(); ++i) {
-                            difference |= static_cast<unsigned>(static_cast<unsigned char>(proof[i])) ^ static_cast<unsigned>(static_cast<unsigned char>(actual[i]));
+                        if (path != candidate.folder.string()) continue;
+                        const auto folderKey = cache::hmacSha256Raw(candidate.secret, "folder-v1");
+                        const std::string_view keyView(reinterpret_cast<const char*>(folderKey.data()), folderKey.size());
+                        const std::string proof = "v1 " + cache::hmacSha256Hex(keyView, nonce + "\n" + path);
+                        unsigned difference = static_cast<unsigned>(proof.size() ^ actual.size());
+                        const std::size_t sharedLen = std::min(proof.size(), actual.size());
+                        for (std::size_t i = 0; i < sharedLen; ++i) {
+                            difference |= static_cast<unsigned>(static_cast<unsigned char>(proof[i])) ^
+                                          static_cast<unsigned>(static_cast<unsigned char>(actual[i]));
                         }
                         if (!difference) proved = candidate.folder;
                     }
@@ -443,52 +631,54 @@ struct State : std::enable_shared_from_this<State> {
             return;
         }
         if (ref.kind == MediaRef::Kind::Package) {
-            auto key = QString::fromStdString(ref.id);
-            if (key.startsWith("package://")) key = key.mid(10);
-            if (key.isEmpty() || key.startsWith('/') || key.split('/').contains("..")) {
+            std::string_view key = ref.id;
+            if (key.starts_with("package://")) key.remove_prefix(10);
+            if (key.empty() || key.front() == '/' || hasParentSegment(key)) {
                 save(ref, Error{Errc::Invalid, "invalid package key", ref.id});
                 return;
             }
-            const auto url = base.resolved(QUrl("/api/assets/packages/" + QString::fromLatin1(QUrl::toPercentEncoding(key, "/"))));
-            request(Request{.url = url.toEncoded().toStdString(), .priority = priority, .head = true}, {}, [self, ref, priority, url](Result<Response> response) {
+            const std::string url = resolveUrl(base.raw, "/api/assets/packages/" + percentEncode(key, "/"));
+            request(Request{.url = url, .priority = priority, .head = true}, {}, [self, ref, priority, url](Result<Response> response) {
                 if (!response) { self->save(ref, response.error()); return; }
                 if (response.value().status != 200) { self->save(ref, statusError(response.value().status)); return; }
                 auto revision = header(response.value(), "etag");
                 if (revision.empty()) revision = header(response.value(), "last-modified") + ":" + header(response.value(), "content-length");
                 if (revision == ":") { self->save(ref, Error{Errc::Corrupt, "package has no revision", ref.id}); return; }
                 Resolved resolved;
-                bool valid = false;
-                const auto size = QByteArray::fromStdString(header(response.value(), "content-length")).toULongLong(&valid);
-                resolved.original = {{ref.id, MediaVariant::Package, cache::digest(revision), header(response.value(), "content-type"), valid ? std::optional<std::uint64_t>(size) : std::nullopt}, url.toEncoded().toStdString(), {}, {}, {}};
+                const auto size = parseUint64(header(response.value(), "content-length"));
+                resolved.original = {{ref.id, MediaVariant::Package, cache::digest(revision), header(response.value(), "content-type"), size}, url, {}, {}, {}};
                 self->localPaths(ref, std::move(resolved), priority);
             });
             return;
         }
-        query("assets.get", {{"id", QString::fromStdString(ref.id)}}, priority, [self, ref, priority](Result<QJsonValue> response) {
+        query("assets.get", Json{{"id", ref.id}}, priority, [self, ref, priority](Result<Json> response) {
             if (!response) { auto error = response.error(); error.subject = ref.id; self->save(ref, error); return; }
-            const auto asset = response.value().toObject();
-            if (asset.value("content_type").toString() == "folder") { self->save(ref, Error{Errc::NotFound, "asset is a folder", ref.id}); return; }
-            if (asset.value("offline").toBool()) { self->save(ref, Error{Errc::Offline, "asset file is offline", ref.id}); return; }
-            const auto url = asset.value("get_url").toString();
-            if (url.isEmpty()) { self->save(ref, Error{Errc::NotFound, "asset has no URL", ref.id}); return; }
-            const auto contentType = asset.value("content_type").toString().toStdString();
+            const auto& asset = response.value();
+            if (!asset.is_object()) { self->save(ref, Error{Errc::Corrupt, "invalid asset payload", ref.id}); return; }
+            const auto contentType = stringField(asset, "content_type");
+            if (contentType == "folder") { self->save(ref, Error{Errc::NotFound, "asset is a folder", ref.id}); return; }
+            if (boolField(asset, "offline")) { self->save(ref, Error{Errc::Offline, "asset file is offline", ref.id}); return; }
+            const auto url = stringField(asset, "get_url");
+            if (url.empty()) { self->save(ref, Error{Errc::NotFound, "asset has no URL", ref.id}); return; }
             // assets.get gives the type and size of the original only.
-            auto make = [&](const QString& entryUrl, MediaVariant variant, const std::string& revision, std::optional<std::uint64_t> size) {
+            auto make = [&](std::string_view entryUrl, MediaVariant variant, const std::string& revision, std::optional<std::uint64_t> size) {
                 return Representation{{ref.id, variant, cache::digest(revision),
                     variant == MediaVariant::Original ? contentType : std::string{}, size},
-                    self->base.resolved(QUrl(entryUrl)).toEncoded().toStdString(), {}, {}, {}};
+                    resolveUrl(self->base.raw, entryUrl), {}, {}, {}};
             };
-            const auto revision = asset.value("updated_at").toString().toStdString() + ":" +
-                std::to_string(asset.value("size").toDouble(-1)) + ":" + contentType;
+            const auto revision = stringField(asset, "updated_at") + ":" +
+                std::to_string(doubleField(asset, "size", -1.0)) + ":" + contentType;
+            const auto sizeIt = asset.find("size");
+            const auto assetSize = sizeIt != asset.end() ? sizeOf(*sizeIt) : std::nullopt;
             Resolved resolved;
-            resolved.original = make(url, MediaVariant::Original, revision, sizeOf(asset.value("size")));
-            const auto proxy = asset.value("proxy_url").toString();
-            const auto version = QUrlQuery(QUrl(proxy)).queryItemValue("v");
-            if (asset.value("proxy_status").toString() == "ready" && !proxy.isEmpty() && !version.isEmpty()) {
-                resolved.proxy = make(proxy, MediaVariant::Proxy, version.toStdString(), std::nullopt);
+            resolved.original = make(url, MediaVariant::Original, revision, assetSize);
+            const auto proxy = stringField(asset, "proxy_url");
+            const auto version = queryParam(proxy, "v");
+            if (stringField(asset, "proxy_status") == "ready" && !proxy.empty() && !version.empty()) {
+                resolved.proxy = make(proxy, MediaVariant::Proxy, version, std::nullopt);
             }
-            const auto thumbnail = asset.value("thumb_url").toString();
-            if (!thumbnail.isEmpty()) resolved.thumbnail = make(thumbnail, MediaVariant::Thumbnail, revision, std::nullopt);
+            const auto thumbnail = stringField(asset, "thumb_url");
+            if (!thumbnail.empty()) resolved.thumbnail = make(thumbnail, MediaVariant::Thumbnail, revision, std::nullopt);
             self->localPaths(ref, std::move(resolved), priority);
         });
     }
@@ -529,33 +719,38 @@ struct State : std::enable_shared_from_this<State> {
         auto self = shared_from_this();
         std::size_t offset = 0;
         while (offset < records.size()) {
-            QJsonArray uris;
+            Json uris = Json::array();
             std::vector<std::shared_ptr<BatchPaths>> batch;
             while (offset < records.size()) {
                 const auto& record = records[offset];
-                const auto count = 1 + unsigned(bool(record->value.proxy)) + unsigned(bool(record->value.thumbnail));
-                if (uris.size() + static_cast<qsizetype>(count) > 200) break;
-                uris.push_back(QString::fromStdString(record->value.original.url));
-                if (record->value.proxy) uris.push_back(QString::fromStdString(record->value.proxy->url));
-                if (record->value.thumbnail) uris.push_back(QString::fromStdString(record->value.thumbnail->url));
+                const auto count = std::size_t{1} + std::size_t(bool(record->value.proxy)) + std::size_t(bool(record->value.thumbnail));
+                if (uris.size() + count > 200) break;
+                uris.push_back(record->value.original.url);
+                if (record->value.proxy) uris.push_back(record->value.proxy->url);
+                if (record->value.thumbnail) uris.push_back(record->value.thumbnail->url);
                 batch.push_back(record);
                 ++offset;
             }
-            query("storage.localPaths", {{"uris", uris}, {"asset_ids", QJsonArray{}}}, Priority::Default,
-                [self, batch = std::move(batch)](Result<QJsonValue> response) mutable {
-                    const auto paths = response ? response.value().toObject().value("uris").toArray() : QJsonArray{};
+            query("storage.localPaths", Json{{"uris", std::move(uris)}, {"asset_ids", Json::array()}}, Priority::Default,
+                [self, batch = std::move(batch)](Result<Json> response) mutable {
+                    Json paths = Json::array();
+                    if (response && response.value().is_object()) {
+                        const auto it = response.value().find("uris");
+                        if (it != response.value().end() && it->is_array()) paths = *it;
+                    }
                     for (auto& record : batch) {
                         auto apply = [&](Representation& representation) {
                             for (const auto& row : paths) {
-                                const auto object = row.toObject();
-                                if (object.value("uri").toString().toStdString() != representation.url) continue;
-                                const auto path = object.value("path").toString();
-                                const auto size = sizeOf(object.value("size"));
-                                const auto modified = object.value("modified_at");
-                                if (path.isEmpty() || !size || !modified.isDouble()) continue;
+                                if (!row.is_object()) continue;
+                                if (stringField(row, "uri") != representation.url) continue;
+                                const auto path = stringField(row, "path");
+                                const auto sizeIt = row.find("size");
+                                const auto size = sizeIt != row.end() ? sizeOf(*sizeIt) : std::nullopt;
+                                const auto modIt = row.find("modified_at");
+                                if (path.empty() || !size || modIt == row.end() || !modIt->is_number()) continue;
                                 std::error_code error;
-                                const auto canonical = fs::canonical(path.toStdString(), error);
-                                const auto named = fs::path(path.toStdString()).lexically_normal();
+                                const auto canonical = fs::canonical(path, error);
+                                const auto named = fs::path(path).lexically_normal();
                                 if (error || !named.is_absolute() || fs::is_symlink(fs::symlink_status(named, error)) || error) continue;
                                 fs::path proved;
                                 { std::lock_guard lock(self->mutex); proved = self->provedFolder; }
@@ -563,7 +758,7 @@ struct State : std::enable_shared_from_this<State> {
                                 if (representation.key.size && *representation.key.size != *size) continue;
                                 representation.key.size = size;
                                 representation.localPath = canonical;
-                                representation.modifiedAt = modified.toDouble();
+                                representation.modifiedAt = modIt->get<double>();
                             }
                         };
                         apply(record->value.original);
@@ -625,9 +820,12 @@ struct State : std::enable_shared_from_this<State> {
                 if (status >= 300 && status < 400 && redirects < 5 && progress->received == 0) {
                     const auto location = header(response.value(), "location");
                     if (!location.empty()) {
-                        representation.url = QUrl(QString::fromStdString(representation.url)).resolved(QUrl(QString::fromStdString(location))).toEncoded().toStdString();
-                        self->download(std::move(representation), writer, priority, attempt, redirects + 1);
-                        return;
+                        const auto nextUrl = resolveUrl(representation.url, location);
+                        if (!nextUrl.empty()) {
+                            representation.url = nextUrl;
+                            self->download(std::move(representation), writer, priority, attempt, redirects + 1);
+                            return;
+                        }
                     }
                 }
                 if ((status >= 500 || status == 429) && attempt < 3 && progress->received == 0) {
@@ -637,10 +835,9 @@ struct State : std::enable_shared_from_this<State> {
                 if (status != 200) { writer->fail(statusError(status)); return; }
                 const auto encoding = header(response.value(), "content-encoding");
                 if (!encoding.empty() && encoding != "identity") { writer->fail(Error{Errc::Corrupt, "encoded storage response", representation.key.asset}); return; }
-                bool valid = false;
                 const auto lengthText = header(response.value(), "content-length");
-                const auto length = QByteArray::fromStdString(lengthText).toULongLong(&valid);
-                if ((!lengthText.empty() && (!valid || length != progress->received)) ||
+                const auto length = parseUint64(lengthText);
+                if ((!lengthText.empty() && (!length || *length != progress->received)) ||
                     (representation.key.size && *representation.key.size != progress->received)) {
                     writer->fail(Error{Errc::Corrupt, "download byte count mismatch", representation.key.asset});
                     return;
@@ -658,7 +855,7 @@ struct State : std::enable_shared_from_this<State> {
     cache::RangeSource rangeSource(const MediaRef& ref, const Representation& representation) {
         const std::weak_ptr<State> weak = weak_from_this();
         const auto variant = representation.key.variant;
-        const auto origin = originOf(representation.url);
+        const auto origin = net::originOf(representation.url);
         auto send = [weak](Request request, Sink sink, Reply reply, std::stop_token stop) {
             auto self = weak.lock();
             if (!self) { reply(detail::cancelled()); return; }
@@ -721,7 +918,7 @@ struct State : std::enable_shared_from_this<State> {
             }
             // Playback reads ranges as it needs them. Export and thumbnails read whole files.
             bool ranged = request.use == MediaUse::Picture || request.use == MediaUse::Audio;
-            if (ranged) { std::lock_guard lock(self->mutex); ranged = !self->sequentialOrigins.contains(originOf(representation.url)); }
+            if (ranged) { std::lock_guard lock(self->mutex); ranged = !self->sequentialOrigins.contains(net::originOf(representation.url)); }
             if (ranged) {
                 auto lease = self->cache.acquireRanged(representation.key, self->rangeSource(ref, representation));
                 if (!lease) { done.complete(lease.error()); return; }
@@ -866,22 +1063,28 @@ private:
 } // namespace
 
 Result<std::unique_ptr<MediaStore>> open(Options options, MediaGrants grants) {
-    const QUrl base(QString::fromStdString(options.baseUrl));
-    if (!base.isValid() || base.host().isEmpty() || (base.scheme() != "http" && base.scheme() != "https") ||
-        !base.userInfo().isEmpty() || options.cacheRoot.empty() || (options.authorizer && options.accountKey.empty()) ||
-        (!loopback(base) && options.token.empty() && options.accountKey.empty())) {
+    const auto base = parseBaseUrl(options.baseUrl);
+    if (!base || options.cacheRoot.empty() || (options.authorizer && options.accountKey.empty()) ||
+        (!base->loopback && options.token.empty() && options.accountKey.empty())) {
         return Error{Errc::Invalid, "remote media store needs a base URL, cache root and stable account key", {}};
     }
     if (options.sharedFolders.empty()) {
 #ifdef _WIN32
-        const auto root = qEnvironmentVariable("APPDATA", QDir::homePath() + "/AppData/Roaming");
+        if (const char* appData = std::getenv("APPDATA"); appData && *appData) {
+            options.sharedFolders.push_back(fs::path(appData) / "nodetool");
+        } else if (const char* userProfile = std::getenv("USERPROFILE"); userProfile && *userProfile) {
+            options.sharedFolders.push_back(fs::path(userProfile) / "AppData" / "Roaming" / "nodetool");
+        }
 #else
-        const auto root = qEnvironmentVariable("XDG_DATA_HOME", QDir::homePath() + "/.local/share");
+        if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) {
+            options.sharedFolders.push_back(fs::path(xdg) / "nodetool");
+        } else if (const char* home = std::getenv("HOME"); home && *home) {
+            options.sharedFolders.push_back(fs::path(home) / ".local" / "share" / "nodetool");
+        }
 #endif
-        options.sharedFolders.push_back((root + "/nodetool").toStdString());
     }
     try {
-        auto state = std::make_shared<State>(std::move(options), std::move(grants));
+        auto state = std::make_shared<State>(*base, std::move(options), std::move(grants));
         return std::unique_ptr<MediaStore>(std::make_unique<RemoteMediaStore>(std::move(state)));
     } catch (const std::exception& error) {
         return Error{Errc::Internal, error.what(), {}};

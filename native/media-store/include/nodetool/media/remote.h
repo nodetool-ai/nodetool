@@ -84,8 +84,8 @@ std::shared_ptr<cache::RangeFetcher> makeRangeFetcher(Send send, std::string url
     std::map<std::string, std::string> headers = {},
     std::function<Result<std::string>(std::stop_token)> refresh = {});
 
-// Implemented in nodetool_media_store_remote (Qt6::Network; T12 will replace with nodetool_net).
-std::unique_ptr<Transport> makeQtTransport(unsigned connections = 6);
+// Implemented in nodetool_media_store on top of nodetool_net (libcurl).
+std::unique_ptr<Transport> makeNetTransport(unsigned connections = 6);
 Result<std::unique_ptr<MediaStore>> open(Options options, MediaGrants grants);
 
 } // namespace nodetool::media::remote

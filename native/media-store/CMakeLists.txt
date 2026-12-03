@@ -8,12 +8,34 @@ set(CMAKE_AUTOUIC OFF)
 set(CMAKE_AUTORCC OFF)
 
 if(NOT TARGET nodetool_core)
-    add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../core" "${CMAKE_CURRENT_BINARY_DIR}/nodetool_core")
+    set(_media_store_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../core" "${CMAKE_CURRENT_BINARY_DIR}/nodetool_core" EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_media_store_saved_build_testing}")
 endif()
 
-# Core media-store library: 100% Qt-free.
+if(NOT TARGET nodetool_net)
+    set(_media_store_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../net" "${CMAKE_CURRENT_BINARY_DIR}/nodetool_net" EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_media_store_saved_build_testing}")
+endif()
+
+if(NOT TARGET nlohmann_json::nlohmann_json)
+    find_package(nlohmann_json QUIET)
+    if(NOT nlohmann_json_FOUND)
+        include(FetchContent)
+        FetchContent_Declare(nlohmann_json
+            URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+            URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d
+            EXCLUDE_FROM_ALL)
+        FetchContent_MakeAvailable(nlohmann_json)
+    endif()
+endif()
+
+# Media-store library: 100% Qt-free.
 # Owns MediaStore, MediaLease, ByteReader, MediaGrants, Cache, Partial, RangeScheduler,
-# local-file store, fake store, and the transport-agnostic RangeFetcher adapter.
+# local-file store, fake store, transport-agnostic RangeFetcher, and the nodetool_net remote store.
 add_library(nodetool_media_store STATIC
     src/media.cpp
     src/cache.cpp
@@ -21,36 +43,24 @@ add_library(nodetool_media_store STATIC
     src/local.cpp
     src/fake.cpp
     src/range_fetcher.cpp
+    src/remote_net_transport.cpp
+    src/remote_store.cpp
 )
 target_include_directories(nodetool_media_store PUBLIC include)
 if(UNIX)
     target_compile_definitions(nodetool_media_store PRIVATE _FILE_OFFSET_BITS=64)
 endif()
 target_compile_features(nodetool_media_store PUBLIC cxx_std_20)
-target_link_libraries(nodetool_media_store PUBLIC nodetool_core)
+target_link_libraries(nodetool_media_store
+    PUBLIC nodetool_core
+    PRIVATE nodetool_net nlohmann_json::nlohmann_json
+)
 if(NOT MSVC)
     target_compile_options(nodetool_media_store PRIVATE -Wall -Wextra)
 endif()
 
-# Isolated Qt6 remote media store (T12 will replace Qt6::Network/Core with nodetool_net).
-option(NODETOOL_MEDIA_STORE_REMOTE "Build Qt-based remote media store" ON)
-if(NODETOOL_MEDIA_STORE_REMOTE)
-    find_package(Qt6 COMPONENTS Core Network QUIET)
-    if(Qt6_FOUND)
-        add_library(nodetool_media_store_remote STATIC
-            src/remote_qt_transport.cpp
-            src/remote_store.cpp
-        )
-        target_include_directories(nodetool_media_store_remote PUBLIC include)
-        target_link_libraries(nodetool_media_store_remote
-            PUBLIC nodetool_media_store
-            PRIVATE Qt6::Core Qt6::Network
-        )
-        if(NOT MSVC)
-            target_compile_options(nodetool_media_store_remote PRIVATE -Wall -Wextra)
-        endif()
-    endif()
-endif()
+# Compatibility alias for callers that previously linked the split remote target.
+add_library(nodetool_media_store_remote ALIAS nodetool_media_store)
 
 if(BUILD_TESTING)
     add_executable(tst_media_store tests/tst_media_store.cpp)
@@ -78,18 +88,22 @@ if(BUILD_TESTING)
         set_tests_properties(media_partial_${case} PROPERTIES TIMEOUT 60)
     endforeach()
 
-    if(TARGET nodetool_media_store_remote)
-        add_executable(tst_remote_media_store tests/tst_remote_media_store.cpp)
-        target_link_libraries(tst_remote_media_store PRIVATE nodetool_media_store_remote Qt6::Core Qt6::Network)
-        foreach(case IN ITEMS grants file file-alias file-missing grant-batch transient reprove shed disk-errors errors batch
-            forwarded different forged replay project linked proxy symlink swapped truncated wrong-size failed dedup
-            cancel shutdown request-stop-read wait shutdown-wait request-stop-wait refresh-background refresh variants
-            signout retry progress net-closed
-            loopback-transfer loopback-proxy loopback-cancel loopback-shutdown loopback-priority loopback-unframed loopback-chunked
-            loopback-range-replace loopback-range-no-validator loopback-range-ignores-range loopback-range-short-body
-            loopback-range-expired loopback-range-host loopback-range-stop loopback-range-signout)
-            add_test(NAME media_remote_${case} COMMAND tst_remote_media_store ${case})
-            set_tests_properties(media_remote_${case} PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-        endforeach()
+    add_executable(tst_remote_media_store tests/tst_remote_media_store.cpp)
+    target_link_libraries(tst_remote_media_store PRIVATE nodetool_media_store nlohmann_json::nlohmann_json)
+    if(WIN32)
+        target_link_libraries(tst_remote_media_store PRIVATE ws2_32)
     endif()
+    if(NOT MSVC)
+        target_compile_options(tst_remote_media_store PRIVATE -Wall -Wextra)
+    endif()
+    foreach(case IN ITEMS grants file file-alias file-missing grant-batch transient reprove shed disk-errors errors batch
+        forwarded different forged replay project linked proxy symlink swapped truncated wrong-size failed dedup
+        cancel shutdown request-stop-read wait shutdown-wait request-stop-wait refresh-background refresh variants
+        signout retry progress net-closed
+        loopback-transfer loopback-proxy loopback-cancel loopback-shutdown loopback-priority loopback-unframed loopback-chunked loopback-signout
+        loopback-range-replace loopback-range-no-validator loopback-range-ignores-range loopback-range-short-body
+        loopback-range-expired loopback-range-host loopback-range-stop loopback-range-signout)
+        add_test(NAME media_remote_${case} COMMAND tst_remote_media_store ${case})
+        set_tests_properties(media_remote_${case} PROPERTIES TIMEOUT 60)
+    endforeach()
 endif()

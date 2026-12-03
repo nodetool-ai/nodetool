@@ -2,6 +2,8 @@
 
 #include <nodetool/media/partial.h>
 
+#include <array>
+#include <cstdint>
 #include <functional>
 
 namespace nodetool::media::cache {
@@ -39,6 +41,9 @@ struct RangeSource {
     std::function<void()> onSequentialOrigin;
 };
 
+std::array<std::uint8_t, 32> sha256Raw(std::string_view value);
+std::array<std::uint8_t, 32> hmacSha256Raw(std::string_view key, std::string_view message);
+std::string hmacSha256Hex(std::string_view key, std::string_view message);
 std::string digest(std::string_view value);
 std::string variantName(MediaVariant variant);
 

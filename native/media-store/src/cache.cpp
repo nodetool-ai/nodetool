@@ -242,7 +242,20 @@ private:
 
 } // namespace
 
-std::string digest(std::string_view value) {
+namespace {
+std::string toHex(std::span<const std::uint8_t> bytes) {
+    constexpr std::string_view hex = "0123456789abcdef";
+    std::string result;
+    result.reserve(bytes.size() * 2);
+    for (std::uint8_t b : bytes) {
+        result += hex[(b >> 4U) & 0x0FU];
+        result += hex[b & 0x0FU];
+    }
+    return result;
+}
+} // namespace
+
+std::array<std::uint8_t, 32> sha256Raw(std::string_view value) {
     constexpr std::array<std::uint32_t, 64> constants{
         0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
         0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
@@ -274,10 +287,44 @@ std::string digest(std::string_view value) {
         const std::array values{a, b, c, d, e, f, g, h};
         for (unsigned i = 0; i < 8; ++i) hash[i] += values[i];
     }
-    constexpr std::string_view hex = "0123456789abcdef";
-    std::string result;
-    for (auto word : hash) for (unsigned i = 8; i > 0; --i) result += hex[(word >> ((i - 1U) * 4U)) & 15U];
-    return result;
+    std::array<std::uint8_t, 32> out{};
+    for (std::size_t i = 0; i < 8; ++i) {
+        out[i * 4 + 0] = static_cast<std::uint8_t>((hash[i] >> 24U) & 0xFFU);
+        out[i * 4 + 1] = static_cast<std::uint8_t>((hash[i] >> 16U) & 0xFFU);
+        out[i * 4 + 2] = static_cast<std::uint8_t>((hash[i] >> 8U) & 0xFFU);
+        out[i * 4 + 3] = static_cast<std::uint8_t>(hash[i] & 0xFFU);
+    }
+    return out;
+}
+
+std::array<std::uint8_t, 32> hmacSha256Raw(std::string_view key, std::string_view message) {
+    constexpr std::size_t kBlockSize = 64;
+    std::array<std::uint8_t, kBlockSize> blockKey{};
+    if (key.size() > kBlockSize) {
+        const auto hashed = sha256Raw(key);
+        std::ranges::copy(hashed, blockKey.begin());
+    } else {
+        for (std::size_t i = 0; i < key.size(); ++i) blockKey[i] = static_cast<std::uint8_t>(key[i]);
+    }
+    std::string inner;
+    inner.resize(kBlockSize + message.size());
+    for (std::size_t i = 0; i < kBlockSize; ++i) inner[i] = static_cast<char>(blockKey[i] ^ 0x36U);
+    if (!message.empty()) std::ranges::copy(message, inner.begin() + kBlockSize);
+    const auto innerHash = sha256Raw(inner);
+
+    std::string outer;
+    outer.resize(kBlockSize + innerHash.size());
+    for (std::size_t i = 0; i < kBlockSize; ++i) outer[i] = static_cast<char>(blockKey[i] ^ 0x5CU);
+    for (std::size_t i = 0; i < innerHash.size(); ++i) outer[kBlockSize + i] = static_cast<char>(innerHash[i]);
+    return sha256Raw(outer);
+}
+
+std::string hmacSha256Hex(std::string_view key, std::string_view message) {
+    return toHex(hmacSha256Raw(key, message));
+}
+
+std::string digest(std::string_view value) {
+    return toHex(sha256Raw(value));
 }
 
 std::string variantName(MediaVariant variant) {

@@ -1,46 +1,48 @@
 #include <nodetool/media/remote.h>
 #include <nodetool/core/detail/thread_role.h>
 
-#include <QCoreApplication>
-#include <QHostAddress>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QMessageAuthenticationCode>
-#include <QNetworkProxy>
-#include <QPointer>
-#include <QTcpServer>
-#include <QTcpSocket>
-#include <QThread>
-#include <QTimer>
-#include <QUrl>
-#include <QUrlQuery>
+#include <nlohmann/json.hpp>
+
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
+#include <csignal>
 #include <cstring>
 #include <deque>
 #include <fstream>
 #include <future>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <mutex>
 #include <random>
+#include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
-
-#ifndef _WIN32
-#include <sys/stat.h>
-#endif
 
 using namespace nodetool;
 namespace cache = nodetool::media::cache;
 namespace remote = nodetool::media::remote;
 namespace fs = std::filesystem;
+using Json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
 
 #define CHECK(x) do { if (!(x)) throw std::runtime_error(std::string("line ") + std::to_string(__LINE__) + ": " #x); } while (false)
@@ -49,8 +51,8 @@ namespace {
 
 constexpr std::uint64_t kBlock = cache::kBlockSize;
 
-std::string envelope(QJsonValue value) {
-    return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", value}}}}).toJson(QJsonDocument::Compact).toStdString();
+std::string envelope(Json value) {
+    return Json{{"result", Json{{"data", std::move(value)}}}}.dump();
 }
 
 std::string pattern(std::size_t size, unsigned seed) {
@@ -61,6 +63,102 @@ std::string pattern(std::size_t size, unsigned seed) {
 }
 
 double ms(Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); }
+
+std::string toLowerAscii(std::string_view s) {
+    std::string out(s);
+    std::ranges::transform(out, out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return out;
+}
+
+std::string trimAscii(std::string_view s) {
+    const auto first = s.find_first_not_of(" \t\r\n");
+    if (first == std::string_view::npos) return {};
+    const auto last = s.find_last_not_of(" \t\r\n");
+    return std::string(s.substr(first, last - first + 1));
+}
+
+bool isUnreservedUrlChar(unsigned char c) noexcept {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+           c == '-' || c == '_' || c == '.' || c == '~';
+}
+
+std::string percentEncode(std::string_view input) {
+    constexpr std::string_view hex = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(input.size());
+    for (unsigned char c : input) {
+        if (isUnreservedUrlChar(c)) {
+            out.push_back(static_cast<char>(c));
+        } else {
+            out.push_back('%');
+            out.push_back(hex[(c >> 4U) & 0x0FU]);
+            out.push_back(hex[c & 0x0FU]);
+        }
+    }
+    return out;
+}
+
+int hexValue(char c) noexcept {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+    if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+    return -1;
+}
+
+std::string percentDecode(std::string_view input) {
+    std::string out;
+    out.reserve(input.size());
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        if (input[i] == '%' && i + 2 < input.size()) {
+            const int hi = hexValue(input[i + 1]);
+            const int lo = hexValue(input[i + 2]);
+            if (hi >= 0 && lo >= 0) {
+                out.push_back(static_cast<char>((hi << 4) | lo));
+                i += 2;
+                continue;
+            }
+        }
+        out.push_back(input[i]);
+    }
+    return out;
+}
+
+std::string urlPath(std::string_view url) {
+    std::size_t pos = 0;
+    if (const auto scheme = url.find("://"); scheme != std::string_view::npos) {
+        const auto slash = url.find('/', scheme + 3);
+        if (slash == std::string_view::npos) return "/";
+        pos = slash;
+    }
+    const auto end = url.find_first_of("?#", pos);
+    return std::string(url.substr(pos, end == std::string_view::npos ? std::string_view::npos : end - pos));
+}
+
+std::string queryParam(std::string_view url, std::string_view name) {
+    const auto qPos = url.find('?');
+    if (qPos == std::string_view::npos) return {};
+    const auto hashPos = url.find('#', qPos + 1);
+    const auto query = url.substr(qPos + 1, hashPos == std::string_view::npos ? std::string_view::npos : hashPos - qPos - 1);
+    std::size_t pos = 0;
+    while (pos <= query.size()) {
+        const auto amp = query.find('&', pos);
+        const auto pair = query.substr(pos, amp == std::string_view::npos ? std::string_view::npos : amp - pos);
+        const auto eq = pair.find('=');
+        const auto key = eq == std::string_view::npos ? pair : pair.substr(0, eq);
+        if (percentDecode(key) == name) {
+            return eq == std::string_view::npos ? std::string{} : percentDecode(pair.substr(eq + 1));
+        }
+        if (amp == std::string_view::npos) break;
+        pos = amp + 1;
+    }
+    return {};
+}
+
+std::string hexSize(std::size_t value) {
+    std::ostringstream out;
+    out << std::hex << value;
+    return out.str();
+}
 
 Result<std::string> readAt(ByteReader& reader, std::uint64_t offset, std::size_t length) {
     std::string out(length, '\0');
@@ -89,93 +187,208 @@ private:
     std::deque<std::function<void()>> m_queue;
 };
 
-// Thread-safe flags shared by fixture, server and response timers.
+// Thread-safe flags shared by fixture, server and response loops.
 struct TestSignals { std::atomic<bool> hold = false, entered = false, signedOut = false; };
 
-// Its Net thread owns every socket. The test owns and joins this thread.
-class LoopbackServer final : public QThread {
+// RAII POSIX socket descriptor. One owning thread until moved.
+class ScopedFd {
+public:
+    explicit ScopedFd(int fd = -1) noexcept : m_fd(fd) {}
+    ~ScopedFd() { reset(); }
+    ScopedFd(const ScopedFd&) = delete;
+    ScopedFd& operator=(const ScopedFd&) = delete;
+    ScopedFd(ScopedFd&& other) noexcept : m_fd(std::exchange(other.m_fd, -1)) {}
+    ScopedFd& operator=(ScopedFd&& other) noexcept {
+        if (this != &other) {
+            reset();
+            m_fd = std::exchange(other.m_fd, -1);
+        }
+        return *this;
+    }
+    int get() const noexcept { return m_fd; }
+    void reset() noexcept {
+        if (m_fd >= 0) {
+#ifdef _WIN32
+            ::closesocket(m_fd);
+#else
+            ::close(m_fd);
+#endif
+            m_fd = -1;
+        }
+    }
+private:
+    int m_fd = -1;
+};
+
+#ifdef MSG_NOSIGNAL
+constexpr int kSendFlags = MSG_NOSIGNAL;
+#else
+constexpr int kSendFlags = 0;
+#endif
+
+void suppressSigpipe(int fd) {
+#ifdef SO_NOSIGPIPE
+    int one = 1;
+    (void)::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#else
+    (void)fd;
+#endif
+}
+
+bool sendAll(int fd, std::string_view data) {
+    std::size_t off = 0;
+    while (off < data.size()) {
+        const auto n = ::send(fd, data.data() + off, data.size() - off, kSendFlags);
+        if (n <= 0) return false;
+        off += static_cast<std::size_t>(n);
+    }
+    return true;
+}
+
+std::optional<remote::Request> readHttpRequest(int fd, unsigned port, const std::atomic<bool>& stop) {
+    std::string buffer;
+    std::array<char, 4096> chunk{};
+    while (!stop.load()) {
+        pollfd pfd{};
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        const int ready = ::poll(&pfd, 1, 10);
+        if (ready < 0) return std::nullopt;
+        if (ready == 0) continue;
+        const auto n = ::recv(fd, chunk.data(), chunk.size(), 0);
+        if (n <= 0) return std::nullopt;
+        buffer.append(chunk.data(), static_cast<std::size_t>(n));
+        const auto end = buffer.find("\r\n\r\n");
+        if (end == std::string::npos) continue;
+
+        const std::string_view head(buffer.data(), end);
+        const auto lineEnd = head.find("\r\n");
+        const std::string_view requestLine = lineEnd == std::string_view::npos ? head : head.substr(0, lineEnd);
+        const auto sp1 = requestLine.find(' ');
+        if (sp1 == std::string_view::npos) return std::nullopt;
+        const auto sp2 = requestLine.find(' ', sp1 + 1);
+        if (sp2 == std::string_view::npos) return std::nullopt;
+
+        remote::Request request;
+        const std::string_view method = requestLine.substr(0, sp1);
+        request.head = (method == "HEAD");
+        request.post = (method == "POST");
+        request.url = "http://127.0.0.1:" + std::to_string(port) + std::string(requestLine.substr(sp1 + 1, sp2 - sp1 - 1));
+
+        std::size_t pos = lineEnd == std::string_view::npos ? head.size() : lineEnd + 2;
+        while (pos < head.size()) {
+            const auto next = head.find("\r\n", pos);
+            const auto line = head.substr(pos, next == std::string_view::npos ? std::string_view::npos : next - pos);
+            if (const auto colon = line.find(':'); colon != std::string_view::npos && colon > 0) {
+                request.headers[toLowerAscii(trimAscii(line.substr(0, colon)))] = trimAscii(line.substr(colon + 1));
+            }
+            if (next == std::string_view::npos) break;
+            pos = next + 2;
+        }
+        return request;
+    }
+    return std::nullopt;
+}
+
+// Thread-safe loopback HTTP/1.1 test server.
+// Owns its listener fd, accept jthread, and per-connection worker jthreads;
+// destructor stops accept loop and joins every worker thread before returning.
+class LoopbackServer final {
 public:
     LoopbackServer(std::function<remote::Response(const remote::Request&)> handler, std::shared_ptr<TestSignals> flags)
         : m_handler(std::move(handler)), m_signals(std::move(flags)) {
-        auto ready = m_ready.get_future();
-        start();
-        m_port = ready.get();
-        if (!m_port) { wait(); throw std::runtime_error("LOOPBACK_UNAVAILABLE: listen denied by environment"); }
+        m_listen = ScopedFd(::socket(AF_INET, SOCK_STREAM, 0));
+        if (m_listen.get() < 0) throw std::runtime_error("LOOPBACK_UNAVAILABLE: socket failed");
+        int one = 1;
+        ::setsockopt(m_listen.get(), SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if (::bind(m_listen.get(), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 ||
+            ::listen(m_listen.get(), 32) != 0) {
+            throw std::runtime_error("LOOPBACK_UNAVAILABLE: listen denied by environment");
+        }
+        socklen_t len = sizeof(addr);
+        if (::getsockname(m_listen.get(), reinterpret_cast<sockaddr*>(&addr), &len) != 0) {
+            throw std::runtime_error("LOOPBACK_UNAVAILABLE: getsockname failed");
+        }
+        m_port = ntohs(addr.sin_port);
+        m_accept = std::jthread([this](std::stop_token) { acceptLoop(); });
     }
     LoopbackServer(const LoopbackServer&) = delete;
     LoopbackServer& operator=(const LoopbackServer&) = delete;
-    ~LoopbackServer() override { requestInterruption(); wait(); }
-    std::string base() const { return "http://127.0.0.1:" + std::to_string(m_port); }
-    void run() override {
-        QTcpServer server;
-        QTimer stop;
-        QObject::connect(&stop, &QTimer::timeout, &server, [] {
-            if (QThread::currentThread()->isInterruptionRequested()) QThread::currentThread()->quit();
-        });
-        stop.start(1);
-        QObject::connect(&server, &QTcpServer::newConnection, &server,
-            [handler = m_handler, flags = m_signals, &server] {
-                while (auto* socket = server.nextPendingConnection()) {
-                    QPointer<QTcpSocket> peer(socket);
-                    auto buffer = std::make_shared<QByteArray>();
-                    QObject::connect(socket, &QTcpSocket::readyRead, &server, [peer, buffer, handler, flags] {
-                        if (!peer) return;
-                        buffer->append(peer->readAll());
-                        const auto end = buffer->indexOf("\r\n\r\n");
-                        if (end < 0) return;
-                        const auto lines = buffer->left(end).split('\n');
-                        buffer->clear();
-                        const auto first = lines.front().trimmed().split(' ');
-                        if (first.size() != 3) { peer->abort(); return; }
-                        remote::Request request;
-                        request.head = first[0] == "HEAD";
-                        request.url = "http://127.0.0.1:" + std::to_string(peer->localPort()) + first[1].toStdString();
-                        for (const auto& line : lines) {
-                            const auto colon = line.indexOf(':');
-                            if (colon > 0) request.headers[line.left(colon).trimmed().toLower().toStdString()] = line.mid(colon + 1).trimmed().toStdString();
-                        }
-                        auto response = handler(request);
-                        const bool media = QUrl(QString::fromStdString(request.url)).path().startsWith("/media/") ||
-                            QUrl(QString::fromStdString(request.url)).path().startsWith("/api/assets/packages/");
-                        QByteArray headers = "HTTP/1.1 " + QByteArray::number(response.status) + " Response\r\nConnection: close\r\n";
-                        const auto framing = response.headers.contains("x-test-framing") ? response.headers.at("x-test-framing") : std::string{};
-                        response.headers.erase("x-test-framing");
-                        if (framing == "chunked") {
-                            response.headers["transfer-encoding"] = "chunked";
-                            response.body = QByteArray::number(qsizetype(response.body.size()), 16).toStdString() + "\r\n" + response.body + "\r\n0\r\n\r\n";
-                        } else if (framing.empty() && !response.headers.contains("content-length")) {
-                            response.headers["content-length"] = std::to_string(response.body.size());
-                        }
-                        for (const auto& [key, value] : response.headers) headers += QByteArray::fromStdString(key + ": " + value + "\r\n");
-                        peer->write(headers + "\r\n");
-                        if (request.head) { peer->disconnectFromHost(); return; }
-                        if (!media || !flags->hold.load()) {
-                            peer->write(QByteArray::fromStdString(response.body));
-                            peer->disconnectFromHost();
-                            return;
-                        }
-                        flags->entered.store(true);
-                        auto* timer = new QTimer(peer); // NOLINT(cppcoreguidelines-owning-memory): parented to socket
-                        QObject::connect(timer, &QTimer::timeout, peer, [peer, timer = QPointer<QTimer>(timer), flags, body = QByteArray::fromStdString(response.body)] {
-                            if (!peer || !timer) return;
-                            if (flags->signedOut.load()) { timer->stop(); peer->abort(); return; }
-                            if (flags->hold.load()) return;
-                            timer->stop(); peer->write(body); peer->disconnectFromHost();
-                        });
-                        timer->start(1);
-                    });
-                    QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
-                }
-            });
-        if (!server.listen(QHostAddress::LocalHost, 0)) { m_ready.set_value(0); return; }
-        m_ready.set_value(server.serverPort());
-        exec();
+    ~LoopbackServer() {
+        m_stop.store(true);
+        if (m_accept.joinable()) m_accept.join();
+        m_listen.reset();
+        std::vector<std::jthread> workers;
+        {
+            std::lock_guard lock(m_workersMutex);
+            workers.swap(m_workers);
+        }
+        for (auto& w : workers) {
+            if (w.joinable()) w.join();
+        }
     }
+    std::string base() const { return "http://127.0.0.1:" + std::to_string(m_port); }
+
 private:
+    void acceptLoop() {
+        while (!m_stop.load()) {
+            pollfd pfd{};
+            pfd.fd = m_listen.get();
+            pfd.events = POLLIN;
+            const int ready = ::poll(&pfd, 1, 10);
+            if (ready <= 0) continue;
+            const int peerFd = ::accept(m_listen.get(), nullptr, nullptr);
+            if (peerFd < 0) continue;
+            suppressSigpipe(peerFd);
+            std::lock_guard lock(m_workersMutex);
+            m_workers.emplace_back([this, fd = peerFd](std::stop_token) { handleClient(ScopedFd(fd)); });
+        }
+    }
+
+    void handleClient(ScopedFd peer) {
+        auto request = readHttpRequest(peer.get(), m_port, m_stop);
+        if (!request) return;
+        auto response = m_handler(*request);
+        const std::string path = urlPath(request->url);
+        const bool media = path.starts_with("/media/") || path.starts_with("/api/assets/packages/");
+        std::string headers = "HTTP/1.1 " + std::to_string(response.status) + " Response\r\nConnection: close\r\n";
+        const auto framingIt = response.headers.find("x-test-framing");
+        const std::string framing = framingIt != response.headers.end() ? framingIt->second : std::string{};
+        response.headers.erase("x-test-framing");
+        if (framing == "chunked") {
+            response.headers["transfer-encoding"] = "chunked";
+            response.body = hexSize(response.body.size()) + "\r\n" + response.body + "\r\n0\r\n\r\n";
+        } else if (framing.empty() && !response.headers.contains("content-length")) {
+            response.headers["content-length"] = std::to_string(response.body.size());
+        }
+        for (const auto& [key, value] : response.headers) headers += key + ": " + value + "\r\n";
+        headers += "\r\n";
+        if (!sendAll(peer.get(), headers)) return;
+        if (request->head) return;
+        if (!media || !m_signals->hold.load()) {
+            (void)sendAll(peer.get(), response.body);
+            return;
+        }
+        m_signals->entered.store(true);
+        while (!m_stop.load()) {
+            if (m_signals->signedOut.load()) return;
+            if (!m_signals->hold.load()) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        if (!m_stop.load()) (void)sendAll(peer.get(), response.body);
+    }
+
     const std::function<remote::Response(const remote::Request&)> m_handler;
     std::shared_ptr<TestSignals> m_signals;
-    std::promise<unsigned> m_ready;
+    ScopedFd m_listen;
     unsigned m_port = 0;
+    std::atomic<bool> m_stop{false};
+    std::mutex m_workersMutex;
+    std::vector<std::jthread> m_workers;  // guarded by m_workersMutex
+    std::jthread m_accept;
 };
 
 // Main test thread owns fixtures. Script calls serialize through mutex.
@@ -223,44 +436,51 @@ struct Fixture : std::enable_shared_from_this<Fixture> {
     remote::Response serve(const remote::Request& request) {
         std::lock_guard lock(mutex);
         requests.push_back(request);
-        const QUrl url(QString::fromStdString(request.url));
+        const std::string reqPath = urlPath(request.url);
         remote::Response response{200, {}, {}};
-        if (url.path() == "/ready") {
+        if (reqPath == "/ready") {
             const auto folder = mode == "different" ? (root / "other").string() : fs::canonical(root / "data").string();
-            const auto nonce = QByteArray::fromStdString(request.headers.at("x-nodetool-folder-nonce"));
-            const auto folderKey = QMessageAuthenticationCode::hash("folder-v1", QByteArray::fromStdString(secret), QCryptographicHash::Sha256);
-            auto proof = QMessageAuthenticationCode::hash(nonce + "\n" + QByteArray::fromStdString(folder), folderKey, QCryptographicHash::Sha256).toHex();
+            const auto nonce = request.headers.at("x-nodetool-folder-nonce");
+            const auto folderKey = cache::hmacSha256Raw(secret, "folder-v1");
+            const std::string_view keyView(reinterpret_cast<const char*>(folderKey.data()), folderKey.size());
+            auto proof = cache::hmacSha256Hex(keyView, nonce + "\n" + folder);
             if (mode == "forged") proof[0] = proof[0] == '0' ? '1' : '0';
-            if (mode == "replay") proof = QMessageAuthenticationCode::hash("old-nonce\n" + QByteArray::fromStdString(folder), folderKey, QCryptographicHash::Sha256).toHex();
+            if (mode == "replay") proof = cache::hmacSha256Hex(keyView, "old-nonce\n" + folder);
             if (mode != "forwarded") {
-                response.headers["x-nodetool-folder-path"] = QUrl::toPercentEncoding(QString::fromStdString(folder)).toStdString();
-                response.headers["x-nodetool-folder-proof"] = "v1 " + proof.toStdString();
+                response.headers["x-nodetool-folder-path"] = percentEncode(folder);
+                response.headers["x-nodetool-folder-proof"] = "v1 " + proof;
             }
-        } else if (url.path() == "/trpc/assets.get") {
-            auto id = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object().value("id").toString();
+        } else if (reqPath == "/trpc/assets.get") {
+            const auto input = Json::parse(queryParam(request.url, "input"), nullptr, false);
+            const std::string id = input.is_object() && input.contains("id") && input["id"].is_string()
+                                       ? input["id"].get<std::string>()
+                                       : std::string{};
             ++assetLookups;
             if (mode == "offline-once" && assetLookups == 1) response = {503, {}, {}};
             else if (mode == "wrong-server") response = {409, {}, "{\"error\":{\"message\":\"other server\",\"data\":{\"code\":\"WRONG_SERVER\"}}}"};
             else if (id == "missing") response = {404, {}, "{\"error\":{\"message\":\"missing\",\"data\":{\"code\":\"NOT_FOUND\"}}}"};
-            else response.body = envelope(QJsonObject{{"id", id}, {"updated_at", "v1"}, {"size", 5}, {"get_url", "/media/" + id}, {"content_type", "video/mp4"},
+            else response.body = envelope(Json{{"id", id}, {"updated_at", "v1"}, {"size", 5}, {"get_url", "/media/" + id}, {"content_type", "video/mp4"},
                 {"proxy_status", "ready"}, {"proxy_url", "/media/proxy?v=p1"}, {"thumb_url", "/media/thumb"}});
-        } else if (url.path() == "/trpc/storage.localPaths") {
-            auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object().value("uris").toArray();
+        } else if (reqPath == "/trpc/storage.localPaths") {
+            const auto parsed = Json::parse(queryParam(request.url, "input"), nullptr, false);
+            const auto input = parsed.is_object() && parsed.contains("uris") && parsed["uris"].is_array()
+                                   ? parsed["uris"]
+                                   : Json::array();
             CHECK(input.size() <= 200);
-            QJsonArray rows;
-            for (const auto& uri : input) rows.push_back(QJsonObject{{"uri", uri}, {"path", QString::fromStdString(path)}, {"size", 5}, {"modified_at", modified}});
-            response.body = envelope(QJsonObject{{"uris", rows}, {"asset_ids", QJsonArray{}}});
+            Json rows = Json::array();
+            for (const auto& uri : input) rows.push_back(Json{{"uri", uri}, {"path", path}, {"size", 5}, {"modified_at", modified}});
+            response.body = envelope(Json{{"uris", std::move(rows)}, {"asset_ids", Json::array()}});
         } else if (request.head) response.headers = {{"etag", "package-v1"}, {"content-length", "5"}};
         else {
             response.body = mode == "truncated" ? "med" : mode == "wrong-size" ? "toolong" : "media";
             response.headers["content-length"] = mode == "wrong-size" ? std::to_string(response.body.size()) : "5";
             if (mode == "failed") response.status = 404;
-            if ((mode == "unframed" || mode == "chunked") && url.path() == "/media/thumb") {
+            if ((mode == "unframed" || mode == "chunked") && reqPath == "/media/thumb") {
                 response.headers.erase("content-length");
                 response.headers["x-test-framing"] = mode;
             }
             if (mode == "retry" && std::count_if(requests.begin(), requests.end(), [](const auto& seen) {
-                    return QUrl(QString::fromStdString(seen.url)).path().startsWith("/media/");
+                    return urlPath(seen.url).starts_with("/media/");
                 }) == 1) response.status = 503;
         }
         return response;
@@ -269,7 +489,7 @@ struct Fixture : std::enable_shared_from_this<Fixture> {
     std::size_t count(const std::string& prefix) {
         std::lock_guard lock(mutex);
         return static_cast<std::size_t>(std::count_if(requests.begin(), requests.end(), [&](const auto& request) {
-            return !request.head && QUrl(QString::fromStdString(request.url)).path().toStdString().starts_with(prefix);
+            return !request.head && urlPath(request.url).starts_with(prefix);
         }));
     }
 
@@ -366,7 +586,14 @@ void waitEntered(Fixture& fixture) {
     CHECK(fixture.entered);
 }
 
+void verifyRfc4231HmacVector() {
+    // RFC 4231 Test Case 2: Key = "Jefe", Data = "what do ya want for nothing?"
+    CHECK(cache::hmacSha256Hex("Jefe", "what do ya want for nothing?") ==
+          "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+}
+
 void runProtocol(const std::string& test, bool loopback) {
+    verifyRfc4231HmacVector();
     auto owner = std::make_shared<Fixture>();
     auto& fixture = *owner;
     if (loopback) fixture.startNetwork();
@@ -622,14 +849,14 @@ void runProtocol(const std::string& test, bool loopback) {
         auto failed = std::move(pending.whenComplete()).wait(); CHECK(!failed && failed.error().code == Errc::SignedOut);
         CHECK(fixture.cached() == 0);
     } else if (test == "priority") {
-        auto transport = remote::makeQtTransport(1);
+        auto transport = remote::makeNetTransport(1);
         std::promise<void> initial, background, normal, interactive;
         fixture.hold = true;
-        transport->send({fixture.base + "/media/first", {}, Priority::Default}, {}, [&](Result<remote::Response> result) { CHECK(result); initial.set_value(); }, {});
+        transport->send(remote::Request{.url = fixture.base + "/media/first", .priority = Priority::Default}, {}, [&](Result<remote::Response> result) { CHECK(result); initial.set_value(); }, {});
         waitEntered(fixture);
-        transport->send({fixture.base + "/media/background", {}, Priority::Background}, {}, [&](Result<remote::Response> result) { CHECK(result); background.set_value(); }, {});
-        transport->send({fixture.base + "/media/default", {}, Priority::Default}, {}, [&](Result<remote::Response> result) { CHECK(result); normal.set_value(); }, {});
-        transport->send({fixture.base + "/media/interactive", {}, Priority::Interactive}, {}, [&](Result<remote::Response> result) { CHECK(result); interactive.set_value(); }, {});
+        transport->send(remote::Request{.url = fixture.base + "/media/background", .priority = Priority::Background}, {}, [&](Result<remote::Response> result) { CHECK(result); background.set_value(); }, {});
+        transport->send(remote::Request{.url = fixture.base + "/media/default", .priority = Priority::Default}, {}, [&](Result<remote::Response> result) { CHECK(result); normal.set_value(); }, {});
+        transport->send(remote::Request{.url = fixture.base + "/media/interactive", .priority = Priority::Interactive}, {}, [&](Result<remote::Response> result) { CHECK(result); interactive.set_value(); }, {});
         fixture.hold = false;
         initial.get_future().wait(); interactive.get_future().wait(); normal.get_future().wait(); background.get_future().wait();
         CHECK(fixture.requests.size() == 4);
@@ -661,10 +888,10 @@ void runProtocol(const std::string& test, bool loopback) {
         auto package = acquire(*opened, {MediaRef::Kind::Package, "package://base/folder/file name"}); complete(package); CHECK(package.variant() == MediaVariant::Package);
         CHECK(fixture.cached() == 20);
     } else if (test == "net-closed") {
-        auto transport = remote::makeQtTransport(1);
+        auto transport = remote::makeNetTransport(1);
         CHECK(transport->shutdown(Clock::now() + std::chrono::seconds(1)) == ShutdownStatus::Complete);
         std::promise<Result<remote::Response>> replied;
-        transport->send({fixture.base + "/media/closed", {}, Priority::Default}, {}, [&](Result<remote::Response> result) { replied.set_value(std::move(result)); }, {});
+        transport->send(remote::Request{.url = fixture.base + "/media/closed", .priority = Priority::Default}, {}, [&](Result<remote::Response> result) { replied.set_value(std::move(result)); }, {});
         auto result = replied.get_future().get();
         CHECK(!result && result.error().code == Errc::Cancelled && !result.error().retryable);
     } else throw std::runtime_error("unknown protocol case");
@@ -687,7 +914,7 @@ struct RangeOrigin {
 remote::Response serveRange(RangeOrigin& origin, const remote::Request& request) {
     std::lock_guard lock(origin.mutex);
     ++origin.requests;
-    const auto path = QUrl(QString::fromStdString(request.url)).path().toStdString();
+    const auto path = urlPath(request.url);
     remote::Response response;
     if (path == "/media/expired" || (origin.refuse > 0 && origin.refuse--)) { response.status = 403; return response; }
     if (!origin.etag.empty()) response.headers["etag"] = origin.etag;
@@ -714,7 +941,7 @@ struct RangeFixture {
     fs::path dir = fs::temp_directory_path() / ("media-range-loopback-" + std::to_string(std::random_device{}()));
     std::shared_ptr<RangeOrigin> origin = std::make_shared<RangeOrigin>();
     LoopbackServer http{[origin = origin](const remote::Request& request) { return serveRange(*origin, request); }, std::make_shared<TestSignals>()};
-    std::unique_ptr<remote::Transport> transport = remote::makeQtTransport(6);
+    std::unique_ptr<remote::Transport> transport = remote::makeNetTransport(6);
     std::shared_ptr<cache::RangeScheduler> scheduler = std::make_shared<cache::RangeScheduler>(6);
     RangeFixture() { fs::create_directories(dir); }
     RangeFixture(const RangeFixture&) = delete;
@@ -737,91 +964,135 @@ struct RangeFixture {
     unsigned requests() { std::lock_guard lock(origin->mutex); return origin->requests; }
 };
 
-class ThrottledServer final : public QThread {
+// Thread-safe throttled loopback HTTP/1.1 test server.
+// Shares a mutex-guarded token bucket across per-connection worker jthreads;
+// destructor stops the accept loop and joins every worker thread.
+class ThrottledServer final {
 public:
-    ThrottledServer(std::shared_ptr<RangeOrigin> origin, double bandwidth) : m_origin(std::move(origin)), m_bandwidth(bandwidth) {
-        auto ready = m_ready.get_future(); start(); m_port = ready.get();
-        if (!m_port) { wait(); throw std::runtime_error("LOOPBACK_UNAVAILABLE: listen denied by environment"); }
+    ThrottledServer(std::shared_ptr<RangeOrigin> origin, double bandwidth)
+        : m_origin(std::move(origin)), m_bandwidth(bandwidth), m_lastRefill(Clock::now()) {
+        m_listen = ScopedFd(::socket(AF_INET, SOCK_STREAM, 0));
+        if (m_listen.get() < 0) throw std::runtime_error("LOOPBACK_UNAVAILABLE: socket failed");
+        int one = 1;
+        ::setsockopt(m_listen.get(), SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if (::bind(m_listen.get(), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 ||
+            ::listen(m_listen.get(), 32) != 0) {
+            throw std::runtime_error("LOOPBACK_UNAVAILABLE: listen denied by environment");
+        }
+        socklen_t len = sizeof(addr);
+        if (::getsockname(m_listen.get(), reinterpret_cast<sockaddr*>(&addr), &len) != 0) {
+            throw std::runtime_error("LOOPBACK_UNAVAILABLE: getsockname failed");
+        }
+        m_port = ntohs(addr.sin_port);
+        m_accept = std::jthread([this](std::stop_token) { acceptLoop(); });
     }
     ThrottledServer(const ThrottledServer&) = delete;
     ThrottledServer& operator=(const ThrottledServer&) = delete;
-    ~ThrottledServer() override { requestInterruption(); wait(); }
-    std::string base() const { return "http://127.0.0.1:" + std::to_string(m_port); }
-    void run() override {
-        QTcpServer server;
-        struct Pending { QPointer<QTcpSocket> socket; QByteArray data; qsizetype sent = 0; };
-        std::deque<std::shared_ptr<Pending>> sending;
-        QTimer tick;
-        auto last = Clock::now();
-        QObject::connect(&tick, &QTimer::timeout, &server, [&] {
-            if (isInterruptionRequested()) { quit(); return; }
-            const auto now = Clock::now();
-            auto budget = static_cast<qsizetype>(m_bandwidth * std::chrono::duration<double>(now - last).count());
-            last = now;
-            { std::lock_guard lock(m_origin->mutex); if (m_origin->hold) return; }
-            while (budget > 0 && !sending.empty()) {
-                const auto share = std::max<qsizetype>(1, budget / static_cast<qsizetype>(sending.size()));
-                for (auto it = sending.begin(); it != sending.end() && budget > 0;) {
-                    auto& item = **it;
-                    if (!item.socket) { it = sending.erase(it); continue; }
-                    const auto size = std::min({share, budget, item.data.size() - item.sent});
-                    item.socket->write(item.data.constData() + item.sent, size);
-                    item.sent += size; budget -= size;
-                    if (item.sent == item.data.size()) { item.socket->disconnectFromHost(); it = sending.erase(it); }
-                    else ++it;
-                }
-            }
-        });
-        tick.start(2);
-        QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
-            while (auto* socket = server.nextPendingConnection()) {
-                QPointer<QTcpSocket> peer(socket);
-                auto buffer = std::make_shared<QByteArray>();
-                QObject::connect(socket, &QTcpSocket::readyRead, &server, [&, peer, buffer] {
-                    if (!peer) return;
-                    buffer->append(peer->readAll());
-                    const auto end = buffer->indexOf("\r\n\r\n");
-                    if (end < 0) return;
-                    const auto lines = buffer->left(end).split('\n');
-                    buffer->clear();
-                    const auto first = lines.front().trimmed().split(' ');
-                    if (first.size() != 3) { peer->abort(); return; }
-                    remote::Request request;
-                    request.url = base() + first[1].toStdString();
-                    for (const auto& line : lines) {
-                        const auto colon = line.indexOf(':');
-                        if (colon > 0) request.headers[line.left(colon).trimmed().toLower().toStdString()] = line.mid(colon + 1).trimmed().toStdString();
-                    }
-                    const QUrl url(QString::fromStdString(request.url));
-                    remote::Response response;
-                    if (url.path() == "/trpc/assets.get") {
-                        const auto id = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object().value("id").toString();
-                        std::size_t size = 0;
-                        { std::lock_guard lock(m_origin->mutex); size = m_origin->body.size(); }
-                        const QJsonObject assetObj{{"id", id}, {"updated_at", "v1"}, {"size", double(size)}, {"get_url", "/media/" + id}, {"content_type", "video/mp4"}};
-                        response.status = 200;
-                        response.body = QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", assetObj}}}}).toJson(QJsonDocument::Compact).toStdString();
-                    } else if (url.path().startsWith("/media/")) response = serveRange(*m_origin, request);
-                    else response.status = 404;
-                    QByteArray head = "HTTP/1.1 " + QByteArray::number(response.status) + " Response\r\nConnection: close\r\n";
-                    if (!response.headers.contains("content-length")) response.headers["content-length"] = std::to_string(response.body.size());
-                    for (const auto& [key, value] : response.headers) head += QByteArray::fromStdString(key + ": " + value + "\r\n");
-                    peer->write(head + "\r\n");
-                    if (m_bandwidth <= 0 || !url.path().startsWith("/media/")) { peer->write(QByteArray::fromStdString(response.body)); peer->disconnectFromHost(); return; }
-                    sending.push_back(std::make_shared<Pending>(Pending{peer, QByteArray::fromStdString(response.body)}));
-                });
-                QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
-            }
-        });
-        if (!server.listen(QHostAddress::LocalHost, 0)) { m_ready.set_value(0); return; }
-        m_ready.set_value(server.serverPort());
-        exec();
+    ~ThrottledServer() {
+        m_stop.store(true);
+        if (m_accept.joinable()) m_accept.join();
+        m_listen.reset();
+        std::vector<std::jthread> workers;
+        {
+            std::lock_guard lock(m_workersMutex);
+            workers.swap(m_workers);
+        }
+        for (auto& w : workers) {
+            if (w.joinable()) w.join();
+        }
     }
+    std::string base() const { return "http://127.0.0.1:" + std::to_string(m_port); }
+
 private:
+    void acceptLoop() {
+        while (!m_stop.load()) {
+            pollfd pfd{};
+            pfd.fd = m_listen.get();
+            pfd.events = POLLIN;
+            const int ready = ::poll(&pfd, 1, 10);
+            if (ready <= 0) continue;
+            const int peerFd = ::accept(m_listen.get(), nullptr, nullptr);
+            if (peerFd < 0) continue;
+            suppressSigpipe(peerFd);
+            std::lock_guard lock(m_workersMutex);
+            m_workers.emplace_back([this, fd = peerFd](std::stop_token) { handleClient(ScopedFd(fd)); });
+        }
+    }
+
+    std::size_t takeBudget(std::size_t maxWanted) {
+        std::lock_guard lock(m_budgetMutex);
+        const auto now = Clock::now();
+        const double elapsed = std::chrono::duration<double>(now - m_lastRefill).count();
+        m_lastRefill = now;
+        const double cap = std::max<double>(4096.0, m_bandwidth * 0.005);
+        m_tokens = std::min(cap, m_tokens + m_bandwidth * elapsed);
+        if (m_tokens < 1.0) return 0;
+        const auto take = std::min(maxWanted, static_cast<std::size_t>(m_tokens));
+        m_tokens -= static_cast<double>(take);
+        return take;
+    }
+
+    void handleClient(ScopedFd peer) {
+        auto request = readHttpRequest(peer.get(), m_port, m_stop);
+        if (!request) return;
+        const std::string path = urlPath(request->url);
+        remote::Response response;
+        if (path == "/trpc/assets.get") {
+            const auto input = Json::parse(queryParam(request->url, "input"), nullptr, false);
+            const std::string id = input.is_object() && input.contains("id") && input["id"].is_string()
+                                       ? input["id"].get<std::string>()
+                                       : std::string{};
+            std::size_t size = 0;
+            { std::lock_guard lock(m_origin->mutex); size = m_origin->body.size(); }
+            const Json assetObj{{"id", id}, {"updated_at", "v1"}, {"size", double(size)}, {"get_url", "/media/" + id}, {"content_type", "video/mp4"}};
+            response.status = 200;
+            response.body = envelope(assetObj);
+        } else if (path.starts_with("/media/")) {
+            response = serveRange(*m_origin, *request);
+        } else {
+            response.status = 404;
+        }
+        std::string head = "HTTP/1.1 " + std::to_string(response.status) + " Response\r\nConnection: close\r\n";
+        if (!response.headers.contains("content-length")) response.headers["content-length"] = std::to_string(response.body.size());
+        for (const auto& [key, value] : response.headers) head += key + ": " + value + "\r\n";
+        head += "\r\n";
+        if (!sendAll(peer.get(), head)) return;
+        if (m_bandwidth <= 0 || !path.starts_with("/media/")) {
+            (void)sendAll(peer.get(), response.body);
+            return;
+        }
+        std::size_t sent = 0;
+        while (sent < response.body.size() && !m_stop.load()) {
+            bool held = false;
+            { std::lock_guard lock(m_origin->mutex); held = m_origin->hold; }
+            if (held) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                continue;
+            }
+            const std::size_t chunk = takeBudget(response.body.size() - sent);
+            if (chunk == 0) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                continue;
+            }
+            if (!sendAll(peer.get(), std::string_view(response.body).substr(sent, chunk))) return;
+            sent += chunk;
+        }
+    }
+
     const std::shared_ptr<RangeOrigin> m_origin;
     const double m_bandwidth;
-    std::promise<unsigned> m_ready;
+    ScopedFd m_listen;
     unsigned m_port = 0;
+    std::atomic<bool> m_stop{false};
+    std::mutex m_budgetMutex;
+    double m_tokens = 0.0;                 // guarded by m_budgetMutex
+    Clock::time_point m_lastRefill;        // guarded by m_budgetMutex
+    std::mutex m_workersMutex;
+    std::vector<std::jthread> m_workers;   // guarded by m_workersMutex
+    std::jthread m_accept;
 };
 
 struct RemoteRangeStoreFixture {
@@ -975,7 +1246,9 @@ void runRangeLoopback(const std::string& test) {
 } // namespace
 
 int main(int argc, char** argv) {
-    QCoreApplication app(argc, argv);
+#ifndef _WIN32
+    std::signal(SIGPIPE, SIG_IGN);
+#endif
     setThreadRole(ThreadRole::Worker);
     try {
         CHECK(argc == 2);
