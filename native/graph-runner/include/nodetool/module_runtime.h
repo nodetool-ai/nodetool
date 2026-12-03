@@ -13,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -44,6 +45,10 @@ struct ModuleProcedure {
   std::string effect;  // "read" or "write"
   bool operator==(const ModuleProcedure&) const = default;
 };
+
+// The SHA-256 of a module's bytecode as lowercase hex: the manifest file's
+// bundle.bytecodeSha256, which load() checks.
+std::string moduleBytecodeHash(std::span<const std::uint8_t> bytecode);
 
 // The manifest file of a module, without the bundle hash.
 struct ModuleManifest {
@@ -117,7 +122,8 @@ public:
   using Loaded = std::variant<std::unique_ptr<ModuleRuntime>, ModuleLoadError>;
 
   // Loads a bundle that compileBundle wrote. `expectedManifest` is the
-  // manifest file's text. Fails with ManifestMismatch when the bundle's own
+  // manifest file's text. Fails with ManifestMismatch when the bytecode's
+  // hash is not the manifest's bundle.bytecodeSha256 or the bundle's own
   // manifest differs, NeedNotGranted when a need has no grant.
   static Loaded load(const std::vector<std::uint8_t>& bytecode, std::string_view expectedManifest,
                      ModuleGrants grants, ModuleLimits limits = {});

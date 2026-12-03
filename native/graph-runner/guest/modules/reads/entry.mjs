@@ -3,10 +3,7 @@
 // read functions of @nodetool-ai/document-services. A read never writes, and
 // the connection runs under query_only.
 import "../env.mjs";
-import Database from "better-sqlite3";
-import { drizzle } from "drizzle-orm/better-sqlite3";
-import { setTestDatabaseConnection } from "@nodetool-ai/models";
-import * as schema from "../../../../../packages/models/dist/schema/index.js";
+import { initReadOnlyDb } from "@nodetool-ai/models";
 import * as reads from "@nodetool-ai/document-services/reads/index";
 import manifest from "./manifest.json";
 import { serveModule } from "../serve-module.mjs";
@@ -16,9 +13,7 @@ function openDatabase() {
   if (opened) return;
   const file = globalThis.__host.grants?.db;
   if (!file) throw Object.assign(new Error("the db need has no grant"), { code: "NotGranted" });
-  const sqlite = new Database(file, { fileMustExist: true, timeout: 5000 });
-  const db = drizzle(sqlite, { schema });
-  setTestDatabaseConnection({ dialect: "sqlite", db, schema }, async () => sqlite.close(), async (sql) => ({ rows: sqlite.prepare(sql).all() }));
+  initReadOnlyDb(file);
   opened = true;
 }
 

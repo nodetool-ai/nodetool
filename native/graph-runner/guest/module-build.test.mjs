@@ -126,3 +126,17 @@ test("the job guest bundle is byte-equal to the one of the base build script", {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("the reads module's slices keep the model index, migrations and drivers out", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "module-build-"));
+  const reads = join(guestDir, "modules", "reads");
+  const slices = process.env.NODETOOL_READS_NO_SLICES ? {} : undefined;
+  try {
+    const manifest = JSON.parse(readFileSync(join(reads, "manifest.json"), "utf8"));
+    await buildServiceModule({ entry: join(reads, "entry.mjs"), outDir: dir, manifest, slices });
+    const bundle = readFileSync(join(dir, "reads.js"), "utf8");
+    assert.ok(bundle.length < 2_000_000, `the reads bundle is ${bundle.length} bytes, over 2 MB`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

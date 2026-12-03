@@ -8,6 +8,7 @@
 // ── Database Connection ─────────────────────────────────────────────
 export {
   initDb,
+  initReadOnlyDb,
   initPostgresDb,
   initTestDb,
   migrateSqliteDb,

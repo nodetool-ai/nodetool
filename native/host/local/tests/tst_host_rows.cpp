@@ -3,7 +3,8 @@
 //   tst_host_rows loose     loose rows answer under Personal, under query_only
 //   tst_host_rows cancel    a read that waits on a locked database ends within T10
 //   tst_host_rows shutdown  shutdown with an open read meets its deadline
-#include "nodetool/graph_runner.h"
+//   tst_host_rows host      LocalHost opens at once, reads rows, refuses ungranted kinds
+#include "nodetool/host/local/host.h"
 #include "nodetool/host/local/reads.h"
 
 #include <sqlite3.h>
@@ -69,13 +70,17 @@ Fixture makeFixture() {
                                 "\" \"" + f.database.string() + "\" u1 > /dev/null";
     CHECK(std::system(command.c_str()) == 0);
     const fs::path modules = NODETOOL_READ_MODULE_DIR;
-    const auto compileStart = Clock::now();
-    f.bytecode = gr::compileBundle(readText(modules / "reads.js"), "reads.js");
-    std::fprintf(stderr, "compile %.0f ms, %zu bytes of bytecode\n",
-                 std::chrono::duration<double, std::milli>(Clock::now() - compileStart).count(), f.bytecode.size());
+    const std::string bytecode = readText(modules / "reads.bin");
+    f.bytecode.assign(bytecode.begin(), bytecode.end());
     f.manifest = readText(modules / "reads.manifest.json");
     return f;
 }
+
+const local::RowGrants kAllRows{
+    {Kind::Asset, Kind::Workflow, Kind::Job, Kind::Thread, Kind::Message, Kind::Script, Kind::Storyboard,
+     Kind::ImageDocument, Kind::Timeline, Kind::Project},
+    {DocumentKind::Workflow, DocumentKind::Script, DocumentKind::Storyboard, DocumentKind::ImageDocument,
+     DocumentKind::Timeline}};
 
 std::unique_ptr<local::ReadLane> openLane(const Fixture& f) {
     return local::ReadLane::open({f.bytecode, f.manifest, f.database, "u1"});
@@ -84,7 +89,7 @@ std::unique_ptr<local::ReadLane> openLane(const Fixture& f) {
 void loose(const Fixture& f) {
     const auto before = fs::last_write_time(f.database);
     auto lane = openLane(f);
-    local::Rows rows(*lane);
+    local::Rows rows(*lane, kAllRows);
     // The first read is queued at once, while the module still loads.
     auto first = rows.list(Kind::Asset, R"({"project_id":"personal:u1"})", Priority::Interactive);
     auto stats = std::move(lane->started()).wait();
@@ -140,7 +145,7 @@ void lockedRead(const Fixture& f, bool shutdown) {
     auto lane = openLane(f);
     CHECK(std::move(lane->started()).wait().has_value());
     sqlite3* lock = lockDatabase(f);
-    local::Rows rows(*lane);
+    local::Rows rows(*lane, kAllRows);
     auto op = rows.list(Kind::Asset, R"({"project_id":"personal:u1"})");
     std::this_thread::sleep_for(std::chrono::milliseconds(200 * kSlow));
     const auto from = Clock::now();
@@ -174,6 +179,43 @@ void lockedRead(const Fixture& f, bool shutdown) {
     }
 }
 
+void host(const Fixture& f) {
+    Grants grants;
+    grants.ownerId = "u1";
+    grants.readRows = {Kind::Asset};
+    grants.readDocuments = {DocumentKind::Workflow};
+    auto refused = local::LocalHost::open({f.database, f.bytecode, f.manifest}, Grants{});
+    CHECK(!refused && refused.error().code == Errc::Invalid);
+    auto missing = local::LocalHost::open({f.dir / "none.sqlite3", f.bytecode, f.manifest}, grants);
+    CHECK(!missing && missing.error().code == Errc::NotFound);
+
+    const auto from = Clock::now();
+    auto opened = local::LocalHost::open({f.database, f.bytecode, f.manifest}, grants);
+    const auto openMs = std::chrono::duration<double, std::milli>(Clock::now() - from).count();
+    CHECK(opened.has_value());
+    if (!opened) return;
+    auto h = std::move(opened).value();
+    std::fprintf(stderr, "open returned in %.1f ms\n", openMs);
+    CHECK(h->backend() == "local");
+    CHECK(h->instanceId().size() == 32);
+    // Queued before the guest has loaded: the read waits for the start.
+    auto listed = std::move(h->rows().list(Kind::Asset, R"({"project_id":"personal:u1"})")).wait();
+    CHECK(listed && text(listed.value()).find("loose-default.png") != std::string::npos);
+    auto document = std::move(h->rows().loadDocument(DocumentKind::Workflow, "00000000000000000000000000000004")).wait();
+    CHECK(document && text(document.value()).find("Loose workflow") != std::string::npos);
+    auto job = std::move(h->rows().list(Kind::Job, "{}")).wait();
+    CHECK(!job && job.error().code == Errc::NotGranted && job.error().subject == "readRows");
+    auto timeline = std::move(h->rows().loadDocument(DocumentKind::Timeline, "00000000000000000000000000000004")).wait();
+    CHECK(!timeline && timeline.error().code == Errc::NotGranted && timeline.error().subject == "readDocuments");
+    auto stats = std::move(h->readStarted()).wait();
+    CHECK(stats.has_value());
+    if (stats) std::fprintf(stderr, "read guest start %.0f ms, heap %.1f MiB\n", stats.value().startMs,
+                            double(stats.value().heapBytes) / (1 << 20));
+    h->setProject("p1");
+    CHECK(h->grants().projectId == "p1");
+    CHECK(h->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -182,6 +224,7 @@ int main(int argc, char** argv) {
     if (which == "loose") loose(f);
     if (which == "cancel") lockedRead(f, false);
     if (which == "shutdown") lockedRead(f, true);
+    if (which == "host") host(f);
     fs::remove_all(f.dir);
     std::fprintf(stderr, "%s: %d failure(s)\n", which.c_str(), failures);
     return failures == 0 ? 0 : 1;

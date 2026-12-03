@@ -42,10 +42,25 @@ export const NEED_SPECIFIERS = {
 };
 
 /**
- * The slice table: per module name, the specifiers that resolve to a guest
- * file (relative to guest/) in place of the real package.
+ * The slice table: per module name, the imports that resolve to a guest file
+ * (relative to guest/) in place of the real code. A key is a bare specifier,
+ * or a repository path under packages/ that replaces the file wherever a
+ * relative import reaches it. An export that a slice lacks fails the build.
  */
-export const SLICES = {};
+export const SLICES = {
+  reads: {
+    "@nodetool-ai/models": "modules/reads/slices/models.mjs",
+    "@nodetool-ai/protocol": "modules/reads/slices/protocol.mjs",
+    "@nodetool-ai/config": "modules/reads/slices/config.mjs",
+    "node:fs": "modules/reads/slices/no-fs.mjs",
+    postgres: "modules/reads/slices/no-postgres.mjs",
+    "drizzle-orm/postgres-js": "modules/reads/slices/no-postgres.mjs",
+    "packages/models/dist/schema-pg/index.js": "modules/reads/slices/no-postgres.mjs",
+    "packages/models/dist/migrations/index.js": "modules/reads/slices/no-migrations.mjs",
+    "packages/models/dist/migrations/versions.js": "modules/reads/slices/no-migrations.mjs",
+    "packages/models/dist/migrations/sqlite-baseline.js": "modules/reads/slices/no-migrations.mjs"
+  }
+};
 
 /** The esbuild options every guest bundle shares. */
 export async function guestBuildOptions({ entry, outfile, plugins, logLevel = "warning" }) {
@@ -107,12 +122,27 @@ function checkManifest(manifest) {
   if (missing.length) fail(missing.map((m) => m.message).join("; "));
 }
 
-function slicePlugin(slice) {
-  const entries = new Map(Object.entries(slice ?? {}).map(([spec, file]) => [spec, isAbsolute(file) ? file : join(guestDir, file)]));
+const repoDir = join(guestDir, "../../..");
+
+export function slicePlugin(slice) {
+  const entries = new Map();
+  const files = new Map();
+  for (const [key, file] of Object.entries(slice ?? {})) {
+    const target = isAbsolute(file) ? file : join(guestDir, file);
+    if (key.startsWith("packages/")) files.set(join(repoDir, key), target);
+    else entries.set(key, target);
+  }
   return {
     name: "service-module-slice",
     setup(b) {
-      b.onResolve({ filter: /.*/ }, (args) => (entries.has(args.path) ? { path: entries.get(args.path) } : undefined));
+      b.onResolve({ filter: /.*/ }, (args) => {
+        if (entries.has(args.path)) return { path: entries.get(args.path) };
+        if (args.path.startsWith(".")) {
+          const target = files.get(join(args.resolveDir, args.path));
+          if (target) return { path: target };
+        }
+        return undefined;
+      });
     }
   };
 }

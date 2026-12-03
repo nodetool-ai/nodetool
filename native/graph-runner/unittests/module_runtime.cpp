@@ -1,6 +1,6 @@
-// gr::ModuleRuntime: manifest checks, grants, query_only, cancel and
-// shutdown of a running SQLite statement, and the serial scheduler.
-//   tst_module_runtime [case]   cases: mismatch grant queryonly cancel shutdown serial
+// gr::ModuleRuntime: manifest checks, the bytecode hash, grants, query_only,
+// cancel and shutdown of a running SQLite statement, and the serial scheduler.
+//   tst_module_runtime [case]   cases: mismatch hash grant queryonly cancel shutdown serial
 #include "nodetool/graph_runner.h"
 #include "nodetool/module_runtime.h"
 
@@ -64,6 +64,15 @@ globalThis.__module = {
 };
 )JS";
 
+// kManifest with the bundle hash of the bytecode, as module-build.mjs writes it.
+std::string hashedManifest;
+
+std::string withHash(std::string_view manifest, std::string_view hash) {
+  std::string out(manifest);
+  out.insert(out.rfind('}'), std::string(",\"bundle\":{\"bytecodeSha256\":\"") + std::string(hash) + "\"}");
+  return out;
+}
+
 fs::path makeDatabase() {
   const fs::path dir = fs::temp_directory_path() / ("module-runtime-" + std::to_string(::getpid()));
   fs::create_directories(dir);
@@ -89,7 +98,7 @@ int countRows(const fs::path& file) {
 }
 
 std::unique_ptr<gr::ModuleRuntime> load(const std::vector<uint8_t>& bytecode, const fs::path& db,
-                                        std::string_view manifest = kManifest) {
+                                        std::string_view manifest = hashedManifest) {
   gr::ModuleGrants grants;
   grants.db = gr::SqliteGrant{db, true};
   auto loaded = gr::ModuleRuntime::load(bytecode, manifest, grants);
@@ -110,7 +119,7 @@ gr::ModuleEnd call(gr::ModuleRuntime& runtime, const char* procedure) {
 }
 
 void mismatch(const std::vector<uint8_t>& bytecode, const fs::path& db) {
-  std::string other = kManifest;
+  std::string other = hashedManifest;
   other.replace(other.find("\"version\":1"), 11, "\"version\":2");
   gr::ModuleGrants grants;
   grants.db = gr::SqliteGrant{db, true};
@@ -122,13 +131,34 @@ void mismatch(const std::vector<uint8_t>& bytecode, const fs::path& db) {
 }
 
 void grant(const std::vector<uint8_t>& bytecode, const fs::path& db) {
-  auto loaded = gr::ModuleRuntime::load(bytecode, kManifest, {});
+  auto loaded = gr::ModuleRuntime::load(bytecode, hashedManifest, {});
   const auto* error = std::get_if<gr::ModuleLoadError>(&loaded);
   CHECK(error && error->code == gr::ModuleLoadErrc::NeedNotGranted);
   gr::ModuleGrants writable;
   writable.db = gr::SqliteGrant{db, false};
-  auto refused = gr::ModuleRuntime::load(bytecode, kManifest, writable);
+  auto refused = gr::ModuleRuntime::load(bytecode, hashedManifest, writable);
   CHECK(std::holds_alternative<gr::ModuleLoadError>(refused));
+}
+
+// The loader refuses bytecode whose hash the manifest does not name.
+void hash(const std::vector<uint8_t>& bytecode, const fs::path& db) {
+  const std::string_view abc = "abc";
+  CHECK(gr::moduleBytecodeHash({reinterpret_cast<const uint8_t*>(abc.data()), abc.size()}) ==
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  gr::ModuleGrants grants;
+  grants.db = gr::SqliteGrant{db, true};
+  for (const std::string& manifest : {std::string(kManifest), withHash(kManifest, std::string(64, '0'))}) {
+    auto loaded = gr::ModuleRuntime::load(bytecode, manifest, grants);
+    const auto* error = std::get_if<gr::ModuleLoadError>(&loaded);
+    CHECK(error && error->code == gr::ModuleLoadErrc::ManifestMismatch);
+    if (error) std::fprintf(stderr, "refused: %s\n", error->message.c_str());
+  }
+  std::vector<uint8_t> changed = bytecode;
+  changed.back() ^= 1;
+  auto loaded = gr::ModuleRuntime::load(changed, hashedManifest, grants);
+  const auto* error = std::get_if<gr::ModuleLoadError>(&loaded);
+  CHECK(error && error->code == gr::ModuleLoadErrc::ManifestMismatch);
+  CHECK(load(bytecode, db) != nullptr);
 }
 
 void queryOnly(const std::vector<uint8_t>& bytecode, const fs::path& db) {
@@ -195,8 +225,10 @@ int main(int argc, char** argv) {
   const std::string which = argc > 1 ? argv[1] : "all";
   gr::runOnModuleStack([&] {
     const auto bytecode = gr::compileBundle(kModule, "probe.js");
+    hashedManifest = withHash(kManifest, gr::moduleBytecodeHash(bytecode));
     const fs::path db = makeDatabase();
     if (which == "all" || which == "mismatch") mismatch(bytecode, db);
+    if (which == "all" || which == "hash") hash(bytecode, db);
     if (which == "all" || which == "grant") grant(bytecode, db);
     if (which == "all" || which == "queryonly") queryOnly(bytecode, db);
     if (which == "all" || which == "cancel") cancel(bytecode, db, false);

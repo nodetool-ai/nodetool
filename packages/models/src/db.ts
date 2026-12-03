@@ -193,6 +193,25 @@ export async function initPostgresDb(connectionString: string): Promise<void> {
 }
 
 /**
+ * Open an existing SQLite file for reads only. Unlike `initDb` it creates no
+ * file, sets no journal mode and applies no baseline, so the open writes
+ * nothing. The connection runs under `query_only`.
+ */
+export function initReadOnlyDb(dbPath: string): BetterSQLite3Database<typeof schema> {
+  if (_connection) {
+    throw new Error("Call closeDb() before opening another connection.");
+  }
+  _allowLegacyProjectWritesForTests = false;
+  const sqlite = new Database(dbPath, { fileMustExist: true, timeout: 5000 });
+  // A host that opened the file query_only refuses a second PRAGMA set.
+  if (!sqlite.pragma("query_only", { simple: true })) sqlite.pragma("query_only = ON");
+  _sqlite = sqlite;
+  const db = drizzleSqlite(sqlite, { schema });
+  _connection = { dialect: "sqlite", db, schema };
+  return db;
+}
+
+/**
  * Initialize an in-memory SQLite database for testing.
  * Creates all tables from the Drizzle schema.
  */

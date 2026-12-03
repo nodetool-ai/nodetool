@@ -53,11 +53,19 @@ private:
     std::shared_ptr<State> m_state;
 };
 
+// The kinds a Rows may read, from Grants::readRows and readDocuments.
+// Everything else fails with NotGranted.
+struct RowGrants {
+    std::vector<Kind> rows;
+    std::vector<DocumentKind> documents;
+};
+
 // Read-only rows (H:D5, first version). Results are the response JSON of
-// the shared read functions. Thread-safe: forwards to the lane.
+// the shared read functions. Thread-safe: the grants are immutable, and
+// calls forward to the lane.
 class Rows {
 public:
-    explicit Rows(ReadLane& lane) : m_lane(lane) {}
+    Rows(ReadLane& lane, RowGrants grants) : m_lane(lane), m_grants(std::move(grants)) {}
     Op<Bytes> get(Kind kind, std::string_view id, Priority priority = Priority::Default);
     Op<Bytes> getMany(Kind kind, std::span<const std::string> ids, Priority priority = Priority::Default);
     // `query` is the kind's list input as a JSON object.
@@ -65,6 +73,7 @@ public:
     Op<Bytes> loadDocument(DocumentKind kind, std::string_view id, Priority priority = Priority::Interactive);
 private:
     ReadLane& m_lane;
+    const RowGrants m_grants;
 };
 
 } // namespace nodetool::host::local

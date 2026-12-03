@@ -247,21 +247,40 @@ ShutdownStatus ReadLane::shutdown(Clock::time_point deadline) {
                                                                                            : ShutdownStatus::TimedOut;
 }
 
+namespace {
+
+Op<Bytes> notGranted(std::string_view grant) {
+    Completion<Bytes> completion;
+    auto op = completion.operation();
+    completion.complete(Error{Errc::NotGranted, "the Host's grants do not allow this read", std::string(grant)});
+    return op;
+}
+
+template<class K> bool granted(const std::vector<K>& kinds, K kind) {
+    return std::find(kinds.begin(), kinds.end(), kind) != kinds.end();
+}
+
+} // namespace
+
 Op<Bytes> Rows::get(Kind kind, std::string_view id, Priority priority) {
+    if (!granted(m_grants.rows, kind)) return notGranted("readRows");
     return m_lane.call(std::string(prefixOf(kind)) + ".get", "{\"id\":" + quote(id) + "}", priority);
 }
 
 Op<Bytes> Rows::getMany(Kind kind, std::span<const std::string> ids, Priority priority) {
+    if (!granted(m_grants.rows, kind)) return notGranted("readRows");
     std::string input = "{\"ids\":[";
     for (std::size_t i = 0; i < ids.size(); ++i) input += (i ? "," : "") + quote(ids[i]);
     return m_lane.call(std::string(prefixOf(kind)) + ".getMany", input + "]}", priority);
 }
 
 Op<Bytes> Rows::list(Kind kind, std::string query, Priority priority) {
+    if (!granted(m_grants.rows, kind)) return notGranted("readRows");
     return m_lane.call(std::string(prefixOf(kind)) + ".list", "{\"query\":" + (query.empty() ? "{}" : query) + "}", priority);
 }
 
 Op<Bytes> Rows::loadDocument(DocumentKind kind, std::string_view id, Priority priority) {
+    if (!granted(m_grants.documents, kind)) return notGranted("readDocuments");
     return modules::reads::documentsLoad(
         m_lane, "{\"kind\":" + quote(documentKindName(kind)) + ",\"id\":" + quote(id) + "}", priority);
 }

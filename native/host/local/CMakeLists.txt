@@ -18,7 +18,7 @@ find_package(Threads REQUIRED)
 
 # The local backend: the Read lane on the read instance of the service
 # modules. src/generated comes from npm run generate:service-modules.
-add_library(nodetool_host_local STATIC src/reads.cpp)
+add_library(nodetool_host_local STATIC src/reads.cpp src/host.cpp)
 target_include_directories(nodetool_host_local PUBLIC include PRIVATE src)
 target_link_libraries(nodetool_host_local
     PUBLIC nodetool_host_core
@@ -33,13 +33,16 @@ file(GLOB_RECURSE READ_MODULE_INPUTS CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_LIST_DIR}/../../../packages/document-services/dist/reads/*.js
     ${CMAKE_CURRENT_LIST_DIR}/../../graph-runner/guest/modules/*.mjs
     ${CMAKE_CURRENT_LIST_DIR}/../../graph-runner/guest/modules/*.json)
+# The manifest names the bytecode's hash, which the loader checks.
+add_executable(compile_module tests/compile_module.cpp)
+target_link_libraries(compile_module PRIVATE nodetool_graph_runner)
 add_custom_command(
-    OUTPUT "${NODETOOL_READ_MODULE_DIR}/reads.js" "${NODETOOL_READ_MODULE_DIR}/reads.manifest.json"
+    OUTPUT "${NODETOOL_READ_MODULE_DIR}/reads.bin" "${NODETOOL_READ_MODULE_DIR}/reads.manifest.json"
     COMMAND "${HOST_LOCAL_NODE}" "${CMAKE_CURRENT_LIST_DIR}/../../graph-runner/guest/modules/reads/build.mjs"
-            "${NODETOOL_READ_MODULE_DIR}"
-    DEPENDS ${READ_MODULE_INPUTS}
+            "${NODETOOL_READ_MODULE_DIR}" "$<TARGET_FILE:compile_module>"
+    DEPENDS ${READ_MODULE_INPUTS} compile_module
     VERBATIM)
-add_custom_target(read_module_bundle DEPENDS "${NODETOOL_READ_MODULE_DIR}/reads.js")
+add_custom_target(read_module_bundle DEPENDS "${NODETOOL_READ_MODULE_DIR}/reads.bin")
 
 if(BUILD_TESTING)
     add_executable(tst_host_rows tests/tst_host_rows.cpp)
@@ -49,7 +52,7 @@ if(BUILD_TESTING)
         NODETOOL_READ_FIXTURE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/tests/make-read-fixture.mjs"
         NODETOOL_NODE_EXECUTABLE="${HOST_LOCAL_NODE}")
     target_link_libraries(tst_host_rows PRIVATE nodetool_host_local nodetool_graph_runner gr_sqlite)
-    foreach(case IN ITEMS loose cancel shutdown)
+    foreach(case IN ITEMS loose cancel shutdown host)
         add_test(NAME host_rows_${case} COMMAND tst_host_rows ${case})
         set_tests_properties(host_rows_${case} PROPERTIES TIMEOUT 120)
     endforeach()

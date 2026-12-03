@@ -14,6 +14,7 @@ struct Grants {
     bool readPackageMedia = false;
     std::vector<std::filesystem::path> mediaRoots;
     std::vector<DocumentKind> readDocuments, writeDocuments;
+    std::vector<Kind> readRows;
 };
 
 // Thread-safe. Implementations serialize scope changes and store admission.
