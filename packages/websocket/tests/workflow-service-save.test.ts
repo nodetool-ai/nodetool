@@ -1,6 +1,6 @@
 /**
  * saveWorkflow's upsert: a create records its mutation id so a retry replays,
- * and an update that names no access keeps the stored one.
+ * and an update keeps each optional field it does not name.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -33,5 +33,23 @@ describe("saveWorkflow", () => {
     await saveWorkflow(USER, ID, { name: "Shared", graph, access: "public" });
     await saveWorkflow(USER, ID, { name: "Renamed", graph });
     expect((await Workflow.get<Workflow>(ID))?.access).toBe("public");
+  });
+
+  it.each([
+    ["tool_name", "my_tool"],
+    ["description", "What it does"],
+    ["tags", ["video", "draft"]],
+    ["package_name", "my-pack"]
+  ] as const)("keeps %s when a save does not name it", async (field, value) => {
+    await saveWorkflow(USER, ID, { name: "First", graph, [field]: value });
+    await saveWorkflow(USER, ID, { name: "Renamed", graph });
+    const stored = await Workflow.get<Workflow>(ID);
+    expect(stored?.[field]).toEqual(value);
+  });
+
+  it("clears tool_name when a save sets it to null", async () => {
+    await saveWorkflow(USER, ID, { name: "First", graph, tool_name: "my_tool" });
+    await saveWorkflow(USER, ID, { name: "Renamed", graph, tool_name: null });
+    expect((await Workflow.get<Workflow>(ID))?.tool_name).toBeNull();
   });
 });

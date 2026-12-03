@@ -291,12 +291,12 @@ export async function saveWorkflow(
   if (await Workflow.get(id)) {
     const body: WorkflowSaveBody = {
       name: input.name,
-      tool_name: input.tool_name ?? null,
-      description: input.description ?? "",
-      tags: input.tags ?? [],
-      package_name: input.package_name ?? null,
       graph
     };
+    if (input.tool_name !== undefined) body.tool_name = input.tool_name ?? null;
+    if (input.description !== undefined) body.description = input.description ?? "";
+    if (input.tags !== undefined) body.tags = input.tags ?? [];
+    if (input.package_name !== undefined) body.package_name = input.package_name ?? null;
     if (input.access !== undefined && input.access !== null) {
       body.access = input.access === "public" ? "public" : "private";
     }

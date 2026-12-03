@@ -179,7 +179,8 @@ export async function saveDocument<K extends RefDocumentKind>(
     if (mutationId !== undefined) {
       await DocumentMutations.record(request.kind, id, mutationId, {
         ...revisionOf(kind, written),
-        stripped: plan.stripped
+        stripped: plan.stripped,
+        leftFile: plan.previousFile ?? null
       });
     }
     return { outcome: "written", row: written, snapshot };
@@ -240,7 +241,7 @@ async function replay<K extends RefDocumentKind>(
   await afterCommit(kind, request, id, {
     updatedAt: stored.updatedAt,
     written: null,
-    previousFile: null,
+    previousFile: stored.leftFile ?? null,
     publish: true,
     prune: true
   });

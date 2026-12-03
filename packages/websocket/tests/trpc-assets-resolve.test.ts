@@ -137,6 +137,34 @@ describe("assets.resolve", () => {
     ]);
   });
 
+  it("answers an asset whose original is offline with OFFLINE for that id alone", async () => {
+    const linked = "1111111111111111111111111111111a";
+    const missingInProject = "1111111111111111111111111111111b";
+    await Asset.create({
+      id: linked,
+      user_id: "user-1",
+      name: "gone.png",
+      content_type: "image/png",
+      external_path: join(tmpdir(), "nodetool-missing-" + linked, "gone.png")
+    });
+    await Asset.create({
+      id: missingInProject,
+      user_id: "user-1",
+      name: "moved.png",
+      content_type: "image/png",
+      workspace_path: "media/moved.png",
+      metadata: { workspace_offline: true }
+    });
+    const { assets } = await caller().assets.resolve({
+      asset_ids: [linked, missingInProject, OWN]
+    });
+    expect(assets.map((a) => [a.asset_id, a.error?.code ?? null, a.original])).toEqual([
+      [linked, "OFFLINE", null],
+      [missingInProject, "OFFLINE", null],
+      [OWN, null, expect.anything()]
+    ]);
+  });
+
   it("names the content type of a WebM proxy", async () => {
     const video = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
     await Asset.create({ id: video, user_id: "user-1", name: "v.mp4", content_type: "video/mp4" });

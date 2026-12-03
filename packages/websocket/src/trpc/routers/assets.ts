@@ -12,7 +12,7 @@
 import { Buffer } from "node:buffer";
 import { realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, relative, sep } from "node:path";
-import { Asset, Project, moveTargetOf } from "@nodetool-ai/models";
+import { AmbiguousResourceIdError, Asset, Project, moveTargetOf } from "@nodetool-ai/models";
 import type { Asset as AssetModel } from "@nodetool-ai/models";
 import { createLogger } from "@nodetool-ai/config";
 import { searchAssets, type AssetSearchOptions } from "@nodetool-ai/search-services";
@@ -992,11 +992,6 @@ async function resolvedFile(
   };
 }
 
-/** A short id that matches several of the caller's assets (`DBModel` lookups). */
-function isAmbiguousIdError(error: unknown): boolean {
-  return error instanceof Error && /matches more than one row/.test(error.message);
-}
-
 /** The original, proxy and thumbnail of one asset the caller may read. */
 async function resolveAsset(
   userId: string,
@@ -1014,6 +1009,15 @@ async function resolveAsset(
     };
   }
   const response = await toAssetResponse(asset);
+  if (response.offline === true) {
+    return {
+      asset_id: assetId,
+      original: null,
+      proxy: null,
+      thumbnail: null,
+      error: { code: "OFFLINE", message: "The asset's original file is offline" }
+    };
+  }
   const version = asset.updated_at;
   const proxyStatus = response.proxy_status;
   const [original, thumbnail, proxy] = await Promise.all([
@@ -1782,7 +1786,7 @@ export const assetsRouter = router({
             try {
               asset = await getAsset(ctx.userId, assetId);
             } catch (error) {
-              if (!isAmbiguousIdError(error)) throw error;
+              if (!(error instanceof AmbiguousResourceIdError)) throw error;
               return {
                 asset_id: assetId,
                 original: null,

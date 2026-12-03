@@ -85,6 +85,7 @@ export {
   createTimeOrderedUuid,
   computeEtag
 } from "./base-model.js";
+export { AmbiguousResourceIdError } from "@nodetool-ai/models-core";
 export type {
   ModelObserverCallback,
   ModelChangeMeta,

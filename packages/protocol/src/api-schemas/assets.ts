@@ -477,11 +477,13 @@ export const resolvedAsset = z.object({
   thumbnail: resolvedAssetFile.nullable(),
   /**
    * Why this id has no files. `NOT_FOUND` covers an unknown id and one the
-   * caller may not read. `INVALID_INPUT` is a folder.
+   * caller may not read. `INVALID_INPUT` is a folder or an ambiguous short
+   * id. `OFFLINE` is an asset whose original file is missing: a linked file
+   * that cannot be read, or a project file the reconciler found missing.
    */
   error: z
     .object({
-      code: z.enum(["NOT_FOUND", "INVALID_INPUT"]),
+      code: z.enum(["NOT_FOUND", "INVALID_INPUT", "OFFLINE"]),
       message: z.string()
     })
     .nullable()

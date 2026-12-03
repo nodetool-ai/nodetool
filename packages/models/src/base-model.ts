@@ -11,6 +11,7 @@ import { createLogger } from "@nodetool-ai/config";
 import {
   and, Column, eq, getTableColumns, getTableName, inArray, like, Table
 } from "drizzle-orm";
+import { AmbiguousResourceIdError } from "@nodetool-ai/models-core";
 import { isShortResourceId } from "@nodetool-ai/protocol";
 import {
   allowLegacyProjectWritesForTests,
@@ -252,7 +253,8 @@ export abstract class DBModel {
       .where(like(pkCol, `${key}%`))
       .limit(2);
     if (matches.length > 1) {
-      throw new Error(
+      throw new AmbiguousResourceIdError(
+        key,
         `short id "${key}" matches more than one row; use the full id`
       );
     }
@@ -313,7 +315,8 @@ export abstract class DBModel {
       .where(and(eq(userCol, userId), like(pkCol, `${key}%`)))
       .limit(2);
     if (matches.length > 1) {
-      throw new Error(
+      throw new AmbiguousResourceIdError(
+        key,
         `short id "${key}" matches more than one row; use the full id`
       );
     }

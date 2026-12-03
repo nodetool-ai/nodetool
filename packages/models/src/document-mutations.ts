@@ -10,6 +10,7 @@
 import { and, desc, eq, inArray, lt } from "drizzle-orm";
 import { createTimeOrderedUuid } from "./base-model.js";
 import { getPortableDb } from "./db.js";
+import type { DocumentFileLocation } from "./document-file-sync.js";
 import { documentMutations } from "./schema/document-mutations.js";
 
 /** How many results a document keeps. */
@@ -24,6 +25,8 @@ export interface DocumentMutationResult {
   schemaVersion: number;
   /** The input paths the save dropped. */
   stripped: string[];
+  /** The file a save that moved the document left in its source project. */
+  leftFile?: DocumentFileLocation | null;
 }
 
 function ofDocument(kind: string, documentId: string) {
@@ -58,7 +61,11 @@ export const DocumentMutations = {
     return {
       updatedAt: row.result_updated_at,
       schemaVersion: row.schema_version,
-      stripped: JSON.parse(row.stripped_json) as string[]
+      stripped: JSON.parse(row.stripped_json) as string[],
+      leftFile:
+        row.left_file_json === null
+          ? null
+          : (JSON.parse(row.left_file_json) as DocumentFileLocation)
     };
   },
 
@@ -80,6 +87,7 @@ export const DocumentMutations = {
         result_updated_at: result.updatedAt,
         schema_version: result.schemaVersion,
         stripped_json: JSON.stringify(result.stripped),
+        left_file_json: result.leftFile ? JSON.stringify(result.leftFile) : null,
         created_at: now.toISOString()
       });
   },

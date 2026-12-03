@@ -5,6 +5,8 @@ import { pgTable, text, integer, index, uniqueIndex } from "drizzle-orm/pg-core"
  * second delivery of a committed save finds its row here and gets the stored
  * result back instead of a conflict. `schema_version` is 0 for a kind that
  * records none. `stripped_json` is the list of input paths the save dropped.
+ * `left_file_json` is the file a save that moved the document left in its
+ * source project, so a replay after a crash still removes it.
  */
 export const documentMutations = pgTable(
   "document_mutations",
@@ -16,6 +18,7 @@ export const documentMutations = pgTable(
     result_updated_at: text("result_updated_at").notNull(),
     schema_version: integer("schema_version").notNull(),
     stripped_json: text("stripped_json").notNull(),
+    left_file_json: text("left_file_json"),
     created_at: text("created_at").notNull()
   },
   (table) => [

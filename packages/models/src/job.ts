@@ -4,6 +4,7 @@
  * Port of Python's `nodetool.models.job`.
  */
 
+import { AmbiguousResourceIdError } from "@nodetool-ai/models-core";
 import { eq, and, desc, lt, inArray, notInArray, like, sql } from "drizzle-orm";
 import { projectScopeCondition } from "./project-scope.js";
 import { isShortResourceId } from "@nodetool-ai/protocol";
@@ -462,7 +463,7 @@ export class Job extends DBModel {
       ? await connection.db.select().from(connection.schema.jobs).where(prefixWhere).limit(2)
       : await connection.db.select().from(connection.schema.jobs).where(prefixWhere).limit(2);
     if (matches.length > 1) {
-      throw new Error(`short id "${jobId}" matches more than one row; use the full id`);
+      throw new AmbiguousResourceIdError(jobId, `short id "${jobId}" matches more than one row; use the full id`);
     }
     return matches[0] ? new Job(matches[0]) : null;
   }

@@ -5,6 +5,7 @@
  */
 
 import { isDeepStrictEqual } from "node:util";
+import { AmbiguousResourceIdError } from "@nodetool-ai/models-core";
 import { eq, and, or, like, desc, isNull, isNotNull, lt, ne, not, inArray, sql, count } from "drizzle-orm";
 import { projectScopeCondition } from "./project-scope.js";
 import {
@@ -492,7 +493,7 @@ export class Asset extends DBModel {
       ? await connection.db.select().from(connection.schema.assets).where(prefixWhere).limit(2)
       : await connection.db.select().from(connection.schema.assets).where(prefixWhere).limit(2);
     if (matches.length > 1) {
-      throw new Error(`short id "${assetId}" matches more than one row; use the full id`);
+      throw new AmbiguousResourceIdError(assetId, `short id "${assetId}" matches more than one row; use the full id`);
     }
     return matches[0] ? new Asset(matches[0]) : null;
   }

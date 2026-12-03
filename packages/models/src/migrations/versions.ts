@@ -320,6 +320,7 @@ const DOCUMENT_MUTATIONS_DDL: readonly string[] = [
     result_updated_at TEXT NOT NULL,
     schema_version INTEGER NOT NULL,
     stripped_json TEXT NOT NULL,
+    left_file_json TEXT,
     created_at TEXT NOT NULL
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_document_mutations_entry
@@ -684,6 +685,9 @@ const CLOUD_TRANSFERS_DDL: readonly string[] = [
  * Applied by the `add_cloud_transfer_manifest_files` migration, and by
  * `initTestDb` through {@link POST_BASELINE_TABLE_DDL}.
  */
+const DOCUMENT_MUTATION_LEFT_FILE_DDL =
+  "ALTER TABLE document_mutations ADD COLUMN left_file_json TEXT";
+
 const CLOUD_TRANSFER_MANIFEST_FILES_DDL =
   "ALTER TABLE cloud_transfers ADD COLUMN manifest_files TEXT";
 
@@ -6062,6 +6066,22 @@ export const migrations: MigrationDef[] = [
     },
     async down(db) {
       await db.execute("DROP TABLE IF EXISTS document_mutations");
+    }
+  },
+  // A replay of a save that moved a document removes the file it left.
+  {
+    version: "20261207_000002",
+    name: "add_document_mutation_left_file",
+    createsTables: [],
+    modifiesTables: ["document_mutations"],
+    async up(db) {
+      if (!(await db.tableExists("document_mutations"))) return;
+      if (!(await db.columnExists("document_mutations", "left_file_json"))) {
+        await db.execute(DOCUMENT_MUTATION_LEFT_FILE_DDL);
+      }
+    },
+    async down() {
+      // The column stays: a replay of a recorded move would leave its file.
     }
   }
 ];

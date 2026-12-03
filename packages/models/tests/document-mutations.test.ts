@@ -31,7 +31,8 @@ const DIALECTS: [string, () => Promise<void>][] = [
 const RESULT = {
   updatedAt: "2026-12-02T10:00:00.000Z",
   schemaVersion: 2,
-  stripped: ["clips[].unknown"]
+  stripped: ["clips[].unknown"],
+  leftFile: null
 };
 const NOW = new Date("2026-12-02T12:00:00.000Z");
 
