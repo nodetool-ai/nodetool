@@ -132,6 +132,8 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | KIE endpoint result downloads (`downloadMedia`) | `packages/runtime/src/providers/kie-endpoint.ts` | provider response |
 | Topaz result downloads and video part uploads | `packages/runtime/src/providers/topaz-provider.ts` | provider response |
 | Gemini node video download | `packages/llm-nodes/src/nodes/gemini.ts` | provider response |
+| Mistral API nodes | `packages/llm-nodes/src/nodes/mistral.ts` | fixed host (`api.mistral.ai` via `host.io.fetch` / `safeFetch`) |
+| xAI API nodes | `packages/llm-nodes/src/nodes/xai.ts` | fixed host (`api.x.ai` via `host.io.fetch` / `safeFetch`) |
 | default provider `downloadMedia` for endpoint results | `packages/runtime/src/providers/base-provider.ts` | provider response |
 | provider result downloads | `packages/runtime/src/providers/{fal,replicate,kie,topaz,meshy,rodin,minimax,evolink,gemini,anthropic}-provider.ts` | provider response |
 | durable FAL output recovery | `packages/websocket/src/generation-recovery.ts` | provider response |
@@ -374,6 +376,13 @@ and bundled `./assets/` paths),
 `packages/game-renderer/src/standalone-player3d.ts` (fixed relative `game.json`
 and `manifest.json`, then digest-named `./assets/` paths validated against the
 closed export manifest),
+`packages/game-renderer/src/native-cpp/player.ts` (fixed `game.json` and
+manifest-declared `assets/<path>` relative to the embedding page's static base
+URL, with redirects rejected). Its asset broker rejects absolute paths,
+traversal segments, URL delimiters and encoded paths, then verifies each
+response's declared size and SHA-256 before use. Fetch uses the browser's
+default same-origin credential policy. Installed native exports apply
+`connect-src 'self'` CSP,
 `packages/game-renderer/src/audio/player.ts` and
 `packages/game-renderer/src/browser-fonts.ts` (asset URLs resolved by the web
 app, or bundled `./assets/` paths in a standalone export),

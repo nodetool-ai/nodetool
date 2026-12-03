@@ -269,7 +269,7 @@ const getProcessEnv = (): ProcessEnv => {
   const bundledNodeDir = bundledNode ? path.dirname(bundledNode) : "";
   const npmLauncherDir = ensureBundledNpmLaunchers() ?? "";
 
-  // Tools the Package Manager installs with uv (see UvToolRuntimePackage).
+  // Tools installed with uv into userData/uv-tools/bin.
   const uvToolBin = uvToolDirs(app.getPath("userData")).bin;
 
   const pathSegmentsWin = [

@@ -6,7 +6,7 @@ import {
   readCredentialEnv,
   safeFetch
 } from "@nodetool-ai/runtime";
-import type { ProcessingContext } from "@nodetool-ai/runtime";
+import type { HostFetchInit, ProcessingContext } from "@nodetool-ai/runtime";
 import { sleep } from "@nodetool-ai/runtime/provider-transport";
 import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 import {
@@ -52,18 +52,23 @@ export interface GeminiEndpoint {
 }
 
 /** The Gemini Developer API, authenticated with an AI Studio key. */
-function apiKeyEndpoint(apiKey: string): GeminiEndpoint {
+function apiKeyEndpoint(
+  apiKey: string,
+  context?: ProcessingContext
+): GeminiEndpoint {
+  const request = (url: string, init?: HostFetchInit): Promise<Response> =>
+    context?.host ? context.host.io.fetch(url, init) : safeFetch(url, init);
   return {
     label: "Gemini API",
     postModel: (model, method, body, signal) =>
-      fetch(`${GEMINI_API_BASE}/models/${model}:${method}?key=${apiKey}`, {
+      request(`${GEMINI_API_BASE}/models/${model}:${method}?key=${apiKey}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
         signal
       }),
     getVideoOperation: (_model, operationName, signal) =>
-      fetch(`${GEMINI_API_BASE}/${operationName}?key=${apiKey}`, { signal }),
+      request(`${GEMINI_API_BASE}/${operationName}?key=${apiKey}`, { signal }),
     mediaHeaders: async (uri) =>
       new URL(uri).hostname === "generativelanguage.googleapis.com"
         ? { "x-goog-api-key": apiKey }
@@ -106,7 +111,7 @@ async function geminiEndpoint(
   context?: ProcessingContext
 ): Promise<GeminiEndpoint> {
   const providerId = (node.constructor as GeminiNodeClass).geminiProvider;
-  if (!providerId) return apiKeyEndpoint(getGeminiApiKey(secrets));
+  if (!providerId) return apiKeyEndpoint(getGeminiApiKey(secrets), context);
   if (!context) {
     throw new Error(`${providerId} nodes need a processing context`);
   }
@@ -634,7 +639,8 @@ export class TextToVideoGeminiNode extends BaseNode {
       endpoint,
       model,
       operation,
-      context?.signal
+      context?.signal,
+      context
     );
     return { output: { type: "video", data: videoData } };
   }
@@ -788,7 +794,8 @@ export class ImageToVideoGeminiNode extends BaseNode {
       endpoint,
       model,
       operation,
-      context?.signal
+      context?.signal,
+      context
     );
     return { output: { type: "video", data: videoData } };
   }
@@ -798,7 +805,8 @@ async function pollVideoOperation(
   endpoint: GeminiEndpoint,
   model: string,
   operation: Record<string, unknown>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  context?: ProcessingContext
 ): Promise<string> {
   const initialError = operation.error as Record<string, unknown> | undefined;
   if (initialError) {
@@ -807,7 +815,7 @@ async function pollVideoOperation(
     );
   }
   if (operation.done) {
-    return extractVideoFromResponse(endpoint, operation);
+    return extractVideoFromResponse(endpoint, operation, context);
   }
 
   const opName = operation.name as string | undefined;
@@ -834,7 +842,7 @@ async function pollVideoOperation(
       );
     }
     if (pollData.done) {
-      return extractVideoFromResponse(endpoint, pollData);
+      return extractVideoFromResponse(endpoint, pollData, context);
     }
   }
 
@@ -843,7 +851,8 @@ async function pollVideoOperation(
 
 async function extractVideoFromResponse(
   endpoint: GeminiEndpoint,
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  context?: ProcessingContext
 ): Promise<string> {
   const response = (data.response ?? data) as Record<string, unknown>;
   // Vertex AI returns the video inline: `response.videos[].bytesBase64Encoded`.
@@ -880,9 +889,9 @@ async function extractVideoFromResponse(
   const videoUri = video.uri as string | undefined;
   if (videoUri) {
     const headers = await endpoint.mediaHeaders(videoUri);
-    const dlRes = await safeFetch(videoUri, {
-      headers
-    });
+    const dlRes = context?.host
+      ? await context.host.io.fetch(videoUri, { headers })
+      : await safeFetch(videoUri, { headers });
     if (!dlRes.ok) {
       throw new Error(`${endpoint.label} video download failed ${dlRes.status}`);
     }

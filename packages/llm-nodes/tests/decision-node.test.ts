@@ -1,8 +1,9 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { getNodeMetadata } from "@nodetool-ai/node-sdk";
+import { createFakeContext } from "@nodetool-ai/runtime";
 import { generateMedia } from "@nodetool-ai/runtime/media/testing";
 import { AGENT_NODES, DecisionNode } from "../src/nodes/agents.js";
 import { frameSampleTimes, VIDEO_REVIEW_FRAMES } from "../src/nodes/video-frames.js";
@@ -25,9 +26,21 @@ async function testVideoRef(): Promise<{ type: "video"; data: string }> {
 
 type Sent = { messages: Array<{ role: string; content: unknown }> };
 
+const cleanups: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  for (const fn of cleanups.splice(0)) {
+    await fn();
+  }
+});
+
 /** A provider that answers the decision tool with `args` and records requests. */
 function mockContext(args: Record<string, unknown>) {
   const sent: Sent[] = [];
+  const fake = createFakeContext();
+  cleanups.push(async () => {
+    await fake.context.cleanupHostScratch();
+    fake.cleanup();
+  });
   const provider = {
     generateMessage: async (request: Sent) => {
       sent.push(request);
@@ -40,7 +53,10 @@ function mockContext(args: Record<string, unknown>) {
       return (this as any).generateMessage(...a);
     }
   };
-  return { sent, context: { getProvider: async () => provider } as any };
+  return {
+    sent,
+    context: { host: fake.context.host, getProvider: async () => provider } as any
+  };
 }
 
 function decision(props: Record<string, unknown>) {

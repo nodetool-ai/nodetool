@@ -8,10 +8,8 @@
  * so the Electron and Docker bundles carry it).
  */
 
-import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { resolvePackageAssetPath } from "@nodetool-ai/config";
+import { loadPackageAssetBytes } from "@nodetool-ai/config";
 
 /** The web app, from `src/nodes/timeline/` or `dist/nodes/timeline/`. */
 const WEB_ROOT = new URL("../../../../../web/", import.meta.url);
@@ -72,23 +70,41 @@ export async function bundleTimelineRenderPage(): Promise<string> {
   return output.text;
 }
 
+function isMissingDevSourceError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const code = (error as { code?: unknown }).code;
+  if (code === "ERR_MODULE_NOT_FOUND" || code === "MODULE_NOT_FOUND") {
+    return true;
+  }
+  const errors = (error as { errors?: unknown }).errors;
+  if (!Array.isArray(errors) || errors.length === 0) return false;
+  return errors.every(
+    (item) =>
+      item &&
+      typeof item === "object" &&
+      (item as { location?: unknown }).location === null &&
+      typeof (item as { text?: unknown }).text === "string" &&
+      /Could not resolve/i.test((item as { text: string }).text)
+  );
+}
+
 let pageScript: Promise<string> | undefined;
 
 /** The page script, built once per process. */
 export function loadTimelineRenderPage(): Promise<string> {
-  pageScript ??= (
-    existsSync(PAGE_SOURCE)
-      ? bundleTimelineRenderPage()
-      : readFile(
-          resolvePackageAssetPath(
-            { pkg: "@nodetool-ai/video-nodes", path: "timeline-render-page.js" },
-            import.meta.url
-          ),
-          "utf8"
+  pageScript ??= bundleTimelineRenderPage()
+    .catch((error: unknown) => {
+      if (!isMissingDevSourceError(error)) throw error;
+      return new TextDecoder().decode(
+        loadPackageAssetBytes(
+          { pkg: "@nodetool-ai/video-nodes", path: "timeline-render-page.js" },
+          import.meta.url
         )
-  ).catch((error: unknown) => {
-    pageScript = undefined;
-    throw error;
-  });
+      );
+    })
+    .catch((error: unknown) => {
+      pageScript = undefined;
+      throw error;
+    });
   return pageScript;
 }

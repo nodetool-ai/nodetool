@@ -1,0 +1,73 @@
+{
+  "nodes": [
+    {
+      "id": "frame",
+      "type": "nodetool.constant.Image",
+      "properties": {
+        "value": {
+          "type": "image",
+          "uri": "",
+          "asset_id": null,
+          "metadata": null,
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAoAAAAFoCAIAAABIUN0GAAAQT0lEQVR42u3VEXMkQRzG4cHDheBBY3AhGGgMLgQDjcGFYGAwuHAYGDxcODxoPFw4PGg8XAgG7iMcvTVVU89Uf4L5P/V7pyn8lZsSffW2Rl+7b9E3T3P0LTdL9PXbHn3jfkQf//zzz/9a/icHECAB4p9//vk3wAIkQALEP//8G2AHECAB4p9//vk3wAIkQALEP//8G2AHECAB4p9//vk3wAIkQALEP//8G2AHECAB4p9//vk3wAIkQALEP//8G2AHECAB4p9//vk3wAIkQPzzzz//BliABEiA+OeffwPsAAIkQPzzzz//BliABEiA+OeffwPsAAIkQPzzzz//BliABEiA+OeffwPsAAIkQPzzzz//BliABEiA+OeffwPsAAIkQPzzzz//BliABIh//vnn3wALkAAJEP/882+AHUCABIh//vnn3wALkAAJEP/882+AHUCABIh//vnn3wALkAAJEP/882+AHUCABIh//vnn3wALkAAJEP/882+AHUCABIh//vnn3wALkAAJEP/882+ABUiABIh//vk3wA4gQALEP//882+ABUiABIh//vnf4ADv7kr07UuNvsNTi77jwxx9p7sl+s6lR9/laUTf9WGKPv7555//tfw7gAAJEP/888+/ARYgARIg/vnn3wA7gAAJEP/888+/ARYgARIg/vnn3wA7gAAJEP/888+/ARYgARIg/vnn3wA7gAAJEP/888+/ARYgARIg/vnn3wA7gAAJEP/888+/ARYgAeKff/75N8ACJEACxD///BtgBxAgAeKff/75N8ACJEACxD///BtgBxAgAeKff/75N8ACJEACxD///BtgBxAgAeKff/75N8ACJEACxD///BtgBxAgAeKff/75N8ACJED8888//wZYgARIgPjnn38D7AACJED8888//wZYgARIgPjnn38D7AACJED8888//wZYgARIgPjnn38D7AACJED8888//wZYgARIgPjnn38D7AACJED8888//wZYgARIgPjnn38DLEACJED888+/AXYAARIg/vnnn38DLEACJED888//Fge4PNfoq68t+lqdo29+XKJvee7R119H9I06Rd/0WKKPf/75538t/wZYgASIf/75598AC5AACRD//PNvgB1AgASIf/75598AC5AACRD//PNvgB1AgASIf/75598AC5AACRD//PNvgB1AgASIf/75598AC5AACRD//PNvgB1AgASIf/75598AC5AA8c8///wbYAESIAHin3/+DbADCJAA8c8///wbYAESIAHin3/+DbADCJAA8c8///wbYAESIAHin3/+DbADCJAA8c8///wbYAESIAHin3/+DbADCJAA8c8///wbYAESIAHin3/+DbAACZAA8c8//wbYAQRIgPjnn3/+DbAACZAA8c8//wbYAQRIgPjnn3/+DbAACZAA8c8//wbYAQRIgPjnn3/+DbAACZAA8c8//wbYAQRIgPjnn3/+DbAACZAA8c8//wZYgARIgPjnn38D7AACJED8888//wZYgARIgPjnn/8tDvD+vUXf4W2OvuPLEn2n1qPv/D6i7/I2Rd/1pUTfrtXo459//vlfy78BFiAB4p9//vk3wAIkQALEP//8G2AHECAB4p9//vk3wAIkQALEP//8G2AHECAB4p9//vk3wAIkQALEP//8G2AHECAB4p9//vk3wAIkQALEP//8G2AHECAB4p9//vk3wAIkQPzzzz//BliABEiA+OeffwPsAAIkQPzzzz//BliABEiA+OeffwPsAAIkQPzzzz//BliABEiA+OeffwPsAAIkQPzzzz//BliABEiA+OeffwPsAAIkQPzzzz//BliABEiA+OeffwMsQAIkQPzzz78BdgABEiD++eeffwMsQAIkQPzzz78BdgABEiD++eeffwMsQAIkQPzzz78BdgABEiD++eeffwMsQAIkQPzzz78BdgABEiD++eeffwMsQAIkQPzzz78BFiABEiD++effADuAAAkQ//zzz78BFiABEiD++ed/iwM8zXP0lW9L9NXvPfrazxF94d8/Ld9K9PXvNfrGzxZ9/PPPP/9r+TfAAiRA/PPPP/8GWIAESID4559/A+wAAiRA/PPPP/8GWIAESID4559/A+wAAiRA/PPPP/8GWIAESID4559/A+wAAiRA/PPPP/8GWIAESID4559/A+wAAiRA/PPPP/8GWIAEiH/++effAAuQAAkQ//zzb4AdQIAEiH/++effAAuQAAkQ//zzb4AdQIAEiH/++effAAuQAAkQ//zzb4AdQIAEiH/++effAAuQAAkQ//zzb4AdQIAEiH/++effAAuQAAkQ//zzb4AFSIAEiH/++TfADiBAAsQ///zzb4AFSIAEiH/++TfADiBAAsQ///zzb4AFSIAEiH/++TfADiBAAsQ///zzb4AFSIAEiH/++TfADiBAAsQ///zzb4AFSIAEiH/++TfAAiRAAsQ///wbYAcQIAHin3/++TfAAiRAAsQ///xvcYB3P5bo2y89+g5/RvQdf03Rd/pRou+81Oi7/GnRd/01Rx///PPP/1r+DbAACRD//PPPvwEWIAESIP75598AO4AACRD//PPPvwEWIAESIP75598AO4AACRD//PPPvwEWIAESIP75598AO4AACRD//PPPvwEWIAESIP75598AO4AACRD//PPPvwEWIAHin3/++TfAAiRAAsQ///wbYAcQIAHin3/++TfAAiRAAsQ///wbYAcQIAHin3/++TfAAiRAAsQ///wbYAcQIAHin3/++TfAAiRAAsQ///wbYAcQIAHin3/++TfAAiRAAsQ///wbYAESIAHin3/+DbADCJAA8c8///wbYAESIAHin3/+DbADCJAA8c8///wbYAESIAHin3/+DbADCJAA8c8///wbYAESIAHin3/+DbADCJAA8c8///wbYAESIAHin3/+DbAACZAA8c8//wbYAQRIgPjnn3/+DbAACZAA8c8//1sc4PK3R1/9HNHX+hR98+8SfcvfGn39s0Xf6HP0Tb+X6OOff/75X8u/ARYgAeKff/75N8ACJEACxD///BtgBxAgAeKff/75N8ACJEACxD///BtgBxAgAeKff/75N8ACJEACxD///BtgBxAgAeKff/75N8ACJEACxD///BtgBxAgAeKff/75N8ACJED8888//wZYgARIgPjnn38D7AACJED8888//wZYgARIgPjnn38D7AACJED8888//wZYgARIgPjnn38D7AACJED8888//wZYgARIgPjnn38D7AACJED8888//wZYgARIgPjnn38DLEACJED888+/AXYAARIg/vnnn38DLEACJED888+/AXYAARIg/vnnn38DLEACJED888+/AXYAARIg/vnnn38DLEACJED888+/AXYAARIg/vnnn38DLEACJED888+/ARYgARIg/vnn3wA7gAAJEP/888+/ARYgARIg/vnnf4sDvP86ou/wZYq+40eJvtOo0Xf+2qLv8mWOvuvHEn270aOPf/75538t/wZYgASIf/75598AC5AACRD//PNvgB1AgASIf/75598AC5AACRD//PNvgB1AgASIf/75598AC5AACRD//PNvgB1AgASIf/75598AC5AACRD//PNvgB1AgASIf/75598AC5AA8c8///wbYAESIAHin3/+DbADCJAA8c8///wbYAESIAHin3/+DbADCJAA8c8///wbYAESIAHin3/+DbADCJAA8c8///wbYAESIAHin3/+DbADCJAA8c8///wbYAESIAHin3/+DbAACZAA8c8//wbYAQRIgPjnn3/+DbAACZAA8c8//wbYAQRIgPjnn3/+DbAACZAA8c8//wbYAQRIgPjnn3/+DbAACZAA8c8//wbYAQRIgPjnn3/+DbAACZAA8c8//wZYgARIgPjnn38D7AACJED8888//wZYgARIgPjnn/8tDnD6Kzcl+uptjb5236JvnuboW26W6Ou3PfrG/Yg+/vnnn/+1/BtgARIg/vnnn38DLEACJED888+/AXYAARIg/vnnn38DLEACJED888+/AXYAARIg/vnnn38DLEACJED888+/AXYAARIg/vnnn38DLEACJED888+/AXYAARIg/vnnn38DLEACxD///PNvgAVIgASIf/75N8AOIEACxD///PNvgAVIgASIf/75N8AOIEACxD///PNvgAVIgASIf/75N8AOIEACxD///PNvgAVIgASIf/75N8AOIEACxD///PNvgAVIgASIf/75N8ACJEACxD///BtgBxAgAeKff/75N8ACJEACxD///BtgBxAgAeKff/75N8ACJEACxD///BtgBxAgAeKff/75N8ACJEACxD///BtgBxAgAeKff/75N8ACJEACxD///BtgARIgAeKff/4NsAMIkADxzz///BtgARIgAeKff/63OMC7uxJ9+1Kj7/DUou/4MEff6W6JvnPp0Xd5GtF3fZiij3/++ed/Lf8OIEACxD///PNvgAVIgASIf/75N8AOIEACxD///PNvgAVIgASIf/75N8AOIEACxD///PNvgAVIgASIf/75N8AOIEACxD///PNvgAVIgASIf/75N8AOIEACxD///PNvgAVIgPjnn3/+DbAACZAA8c8//wbYAQRIgPjnn3/+DbAACZAA8c8//wbYAQRIgPjnn3/+DbAACZAA8c8//wbYAQRIgPjnn3/+DbAACZAA8c8//wbYAQRIgPjnn3/+DbAACRD//PPPvwEWIAESIP75598AO4AACRD//PPPvwEWIAESIP75598AO4AACRD//PPPvwEWIAESIP75598AO4AACRD//PPPvwEWIAESIP75598AO4AACRD//PPPvwEWIAESIP75598AC5AACRD//PNvgB1AgASIf/75598AC5AACRD//PO/xQEuzzX66muLvlbn6Jsfl+hbnnv09dcRfaNO0Tc9lujjn3/++V/LvwEWIAHin3/++TfAAiRAAsQ///wbYAcQIAHin3/++TfAAiRAAsQ///wbYAcQIAHin3/++TfAAiRAAsQ///wbYAcQIAHin3/++TfAAiRAAsQ///wbYAcQIAHin3/++TfAAiRA/PPPP/8GWIAESID4559/A+wAAiRA/PPPP/8GWIAESID4559/A+wAAiRA/PPPP/8GWIAESID4559/A+wAAiRA/PPPP/8GWIAESID4559/A+wAAiRA/PPPP/8GWIAESID4559/AyxAAiRA/PPPvwF2AAESIP75559/AyxAAiRA/PPPvwF2AAESIP75559/AyxAAiRA/PPPvwF2AAESIP75559/AyxAAiRA/PPPvwF2AAESIP75559/AyxAAiRA/PPPvwEWIAESIP75598AO4AACRD//PPPvwEWIAESIP7553+LA7x/b9F3eJuj7/iyRN+p9eg7v4/ou7xN0Xd9KdG3azX6+Oeff/7X8m+ABUiA+Oeff/4NsAAJkADxzz//BtgBBEiA+Oeff/4NsAAJkADxzz//BtgBBEiA+Oeff/4NsAAJkADxzz//BtgBBEiA+Oeff/7/8/4BaWP7vZ4RAmoAAAAASUVORK5CYII="
+        }
+      }
+    },
+    {
+      "id": "rep",
+      "type": "nodetool.control.RepeatValue",
+      "properties": {
+        "count": 30
+      }
+    },
+    {
+      "id": "encode",
+      "type": "nodetool.video.FrameToVideo",
+      "properties": {
+        "fps": 30
+      }
+    },
+    {
+      "id": "vinfo",
+      "type": "nodetool.video.GetVideoInfo",
+      "properties": {}
+    },
+    {
+      "id": "out",
+      "type": "nodetool.output.Output",
+      "properties": {
+        "name": "result"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "frame",
+      "sourceHandle": "output",
+      "target": "rep",
+      "targetHandle": "value"
+    },
+    {
+      "id": "e2",
+      "source": "rep",
+      "sourceHandle": "output",
+      "target": "encode",
+      "targetHandle": "frame"
+    },
+    {
+      "id": "e3",
+      "source": "encode",
+      "sourceHandle": "output",
+      "target": "vinfo",
+      "targetHandle": "video"
+    },
+    {
+      "id": "e_out",
+      "source": "vinfo",
+      "sourceHandle": "width",
+      "target": "out",
+      "targetHandle": "value"
+    }
+  ]
+}

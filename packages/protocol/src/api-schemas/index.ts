@@ -11,6 +11,7 @@ export * as documents from "./documents.js";
 export * as documentSharing from "./document-sharing.js";
 export * as files from "./files.js";
 export * as fonts from "./fonts.js";
+export * as host from "./host.js";
 export * as jobs from "./jobs.js";
 export * as triggers from "./triggers.js";
 export * as jsScripts from "./js-scripts.js";

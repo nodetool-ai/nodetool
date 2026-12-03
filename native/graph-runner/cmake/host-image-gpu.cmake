@@ -17,6 +17,11 @@ add_library(gr_host_image STATIC src/host/image.cpp)
 target_include_directories(gr_host_image PUBLIC src include)
 target_include_directories(gr_host_image SYSTEM PRIVATE ${stb_SOURCE_DIR})
 target_link_libraries(gr_host_image PUBLIC nlohmann_json::nlohmann_json)
+find_package(ZLIB QUIET)
+if(ZLIB_FOUND)
+  target_compile_definitions(gr_host_image PRIVATE GR_HAVE_ZLIB)
+  target_link_libraries(gr_host_image PRIVATE ZLIB::ZLIB)
+endif()
 
 # The device, the catalog and texture sharing: cmake/gpu-device.cmake.
 include(${CMAKE_CURRENT_LIST_DIR}/gpu-device.cmake)

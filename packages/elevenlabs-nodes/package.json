@@ -17,7 +17,7 @@
   "dependencies": {
     "@nodetool-ai/node-sdk": "*",
     "@nodetool-ai/runtime": "*",
-    "ws": "^8.18.0"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

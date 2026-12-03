@@ -34,6 +34,7 @@ import {
   type TimelineClip,
   type TimelineDocumentLike
 } from "@nodetool-ai/timeline";
+import type { RunSandboxOptions } from "./js-sandbox.js";
 import { resolveImportedPacks } from "./sandbox-pack-resolution.js";
 
 /** Wall-clock ceiling on a bake. Building a document is arithmetic over a
@@ -196,7 +197,13 @@ export async function bakeTimelineCode(
     }
   }
 
-  const { NODETOOL_PRELUDE } = await import("./sandbox-toolbelt.js");
+  const { prepareNodetoolModules, mergeCapabilityFacades } = await import(
+    "./codeact/nodetool-api-modules.js"
+  );
+  const prepared = prepareNodetoolModules(code);
+  if (!prepared.ok) {
+    return fail(prepared.error, []);
+  }
   const { listCapabilitySpecs } = await import("./capabilities/metadata.js");
   // Every catalog name, not just the timeline stub's: a membership miss
   // throws "not in this toolbelt" before `callTool` runs, which would hide
@@ -204,8 +211,9 @@ export async function bakeTimelineCode(
   const toolNames = listCapabilitySpecs().map((spec) => spec.name);
 
   const { runInSandbox } = await import("./js-sandbox.js");
-  const result = await runInSandbox({
-    code: `${NODETOOL_PRELUDE}\n${code}`,
+  const capabilities = mergeCapabilityFacades(undefined, prepared.facades);
+  const sandboxOptions: RunSandboxOptions = {
+    code: `${prepared.imports}${code}`,
     context,
     timeoutMs: TIMELINE_CODE_BAKE_TIMEOUT_SECONDS * 1000,
     globals: {
@@ -218,7 +226,11 @@ export async function bakeTimelineCode(
     // build is a function of the code alone.
     limits: { secretScope: [], maxFetchCalls: 0 },
     modules: packs.modules
-  });
+  };
+  if (capabilities !== undefined) {
+    sandboxOptions.capabilities = capabilities;
+  }
+  const result = await runInSandbox(sandboxOptions);
 
   const logs = result.logs ?? [];
   if (!result.success) {

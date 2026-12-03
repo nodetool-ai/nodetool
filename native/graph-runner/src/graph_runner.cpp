@@ -109,8 +109,87 @@ struct LiveUpdate {
   Json properties;
 };
 
+// One service call outside a workflow job, handed from a caller thread to the
+// worker thread.
+//
+// Ownership: uniquely owned by Impl::serviceQueue while queued, then moved to a
+// local std::unique_ptr in Impl::work() while running. Impl::activeCall holds a
+// non-owning pointer guarded by Impl::mutex, cleared before destruction.
+//
+// Thread affinity: `id`, `service`, `requestJson`, and `handler` are written on
+// the caller thread before handoff and read on the worker thread.
+// `cancelRequested` and `finished` are atomic. `generation` is guarded by
+// Impl::mutex.
+struct ServiceCall {
+  uint64_t id = 0;
+  std::string service;
+  std::string requestJson;
+  GraphRunner::ServiceCallHandler handler;
+  std::atomic<bool> cancelRequested{false};
+  std::atomic<bool> finished{false};
+  uint64_t generation = 0;
+};
+
+// Converts a guest service return value to a JSON string. Strings are returned
+// verbatim (expected to already be JSON); undefined becomes "null"; other
+// values are serialized with JSON.stringify().
+std::string stringifyServiceValue(js::Engine& engine, const js::Value& value) {
+  if (engine.isUndefined(value)) return "null";
+  if (engine.isString(value)) return engine.toString(value);
+  const js::Value jsonObj = engine.get(engine.global(), "JSON");
+  const js::Value stringifyFn = engine.get(jsonObj, "stringify");
+  const js::Value text = engine.call(stringifyFn, jsonObj, {value});
+  return engine.isUndefined(text) ? std::string("null") : engine.toString(text);
+}
+
+// Extracts `{errorCode, errorMessage}` from a thrown or rejected JS error value.
+std::pair<std::string, std::string> extractServiceError(js::Engine& engine, const js::Value& value) {
+  std::string code = "service_error";
+  std::string message;
+  if (engine.isObject(value)) {
+    try {
+      const js::Value codeVal = engine.get(value, "code");
+      if (engine.isString(codeVal)) {
+        const std::string c = engine.toString(codeVal);
+        if (!c.empty()) code = c;
+      }
+    } catch (const std::exception& e) {
+      logLine("WARN", kLog, std::string("failed to read service error code: ") + e.what());
+    }
+    try {
+      const js::Value msgVal = engine.get(value, "message");
+      if (!engine.isUndefined(msgVal) && !engine.isNull(msgVal)) {
+        message = engine.toString(msgVal);
+      }
+    } catch (const std::exception& e) {
+      logLine("WARN", kLog, std::string("failed to read service error message: ") + e.what());
+    }
+  }
+  if (message.empty()) {
+    try {
+      message = engine.toString(value);
+    } catch (const std::exception&) {
+      message = "Guest service call failed";
+    }
+  }
+  return {std::move(code), std::move(message)};
+}
+
+void deliverServiceCall(ServiceCall& call, ServiceCallResult result) {
+  call.finished = true;
+  if (!call.handler) return;
+  try {
+    call.handler(std::move(result));
+  } catch (const std::exception& e) {
+    // A caller callback failure must not terminate the worker.
+    logLine("WARN", kLog, std::string("service call handler threw: ") + e.what());
+  } catch (...) {
+    logLine("WARN", kLog, "service call handler threw an unknown exception");
+  }
+}
+
 // One loaded engine with its guest. Members are destroyed in reverse order,
-// so the catalog and the guest release their engine values first.
+// so the service invoker, catalog and guest release their engine values first.
 struct Context {
   // Pending timers hold engine values, so they go before the engine does.
   ~Context() { Loop::current().clearTimers(); }
@@ -118,6 +197,7 @@ struct Context {
   std::unique_ptr<js::Engine> engine;
   std::unique_ptr<Guest> guest;
   std::unique_ptr<GuestCatalog> catalog;
+  js::Value serviceInvoker;
 };
 
 Json jobUpdate(const Job& job, const char* status, const std::string& error) {
@@ -197,6 +277,8 @@ struct GraphRunner::Impl {
   // the published state, and a later load() adopts it at once.
   void load(bool asSpare = false);
   void runJob(Job& job);
+  void runServiceCall(ServiceCall& call);
+  bool isStopping() const;
   bool interruptRequested();
 
   const std::string bundlePath;
@@ -207,6 +289,13 @@ struct GraphRunner::Impl {
   // native-rules #1: Job shared by caller and worker, no comment explains why unique fails
   std::deque<std::shared_ptr<Job>> queue;
   std::shared_ptr<Job> active;
+  // Queued service calls outside workflow jobs. Guarded by `mutex`.
+  std::deque<std::unique_ptr<ServiceCall>> serviceQueue;
+  // Non-owning pointer to the currently executing ServiceCall owned by work().
+  // Guarded by `mutex`, cleared before the local unique_ptr is destroyed.
+  ServiceCall* activeCall = nullptr;
+  // Monotonic id source for callAsync(). Guarded by `mutex`.
+  uint64_t nextCallId = 1;
   // Live property changes for `active`, in arrival order: queued by
   // updateNodeProperties() on any thread, taken by the worker, and dropped
   // when the run ends. Guarded by `mutex`.
@@ -226,6 +315,9 @@ struct GraphRunner::Impl {
   // The worker thread's loop while the worker runs. cancel() and teardown
   // wake it when it sleeps until a timer is due.
   Loop* workerLoop = nullptr;
+  // The thread actually executing work() (may differ from worker.get_id() when
+  // runWithStack spawns a pthread with an explicit stack). Guarded by `mutex`.
+  std::thread::id workThreadId;
 
   // Cancellation of the running job, read by the loop and by the engine's
   // interrupt handler on the worker thread.
@@ -254,6 +346,11 @@ struct GraphRunner::Impl {
   std::shared_ptr<ExecutionState> executionState;
   std::thread worker;
 };
+
+bool GraphRunner::Impl::isStopping() const {
+  std::lock_guard lock(mutex);
+  return stopping;
+}
 
 bool GraphRunner::Impl::interruptRequested() {
   const bool now = cancelState.interruptDue();
@@ -407,30 +504,77 @@ void GraphRunner::Impl::work() {
   {
     std::lock_guard lock(mutex);
     workerLoop = &Loop::current();
+    workThreadId = std::this_thread::get_id();
   }
   load();
   for (;;) {
+    std::unique_ptr<ServiceCall> serviceCall;
     std::shared_ptr<Job> job;
+    bool stoppedBeforeStart = false;
     bool cancelledBeforeStart = false;
     std::string unavailable;
     {
       std::unique_lock lock(mutex);
-      const auto wantsSpare = [this] { return queue.empty() && !stopping && context && !spare && options.spareContext; };
-      if (wantsSpare() && !changed.wait_for(lock, kSpareIdleDelay, [this] { return stopping || !queue.empty(); })) {
+      const auto hasWork = [this] { return !serviceQueue.empty() || !queue.empty(); };
+      const auto wantsSpare = [this, &hasWork] {
+        return !hasWork() && !stopping && context && !spare && options.spareContext;
+      };
+      if (wantsSpare() && !changed.wait_for(lock, kSpareIdleDelay, [this, &hasWork] { return stopping || hasWork(); })) {
         lock.unlock();
         load(true);
         lock.lock();
       }
-      changed.wait(lock, [this] { return stopping || !queue.empty(); });
-      if (queue.empty()) break;
-      job = std::move(queue.front());
-      queue.pop_front();
-      cancelledBeforeStart = job->cancelRequested;
-      if (!cancelledBeforeStart && !context) unavailable = error;
-      if (!cancelledBeforeStart && context) {
-        active = job;
-        job->generation = cancelState.beginRun();
+      changed.wait(lock, [this, &hasWork] { return stopping || hasWork(); });
+      if (!serviceQueue.empty()) {
+        serviceCall = std::move(serviceQueue.front());
+        serviceQueue.pop_front();
+        stoppedBeforeStart = stopping;
+        cancelledBeforeStart = serviceCall->cancelRequested;
+        if (!stoppedBeforeStart && !cancelledBeforeStart && !context) unavailable = error;
+        if (!stoppedBeforeStart && !cancelledBeforeStart && context) {
+          activeCall = serviceCall.get();
+          serviceCall->generation = cancelState.beginRun();
+        }
+      } else if (!queue.empty()) {
+        job = std::move(queue.front());
+        queue.pop_front();
+        cancelledBeforeStart = job->cancelRequested;
+        if (!cancelledBeforeStart && !context) unavailable = error;
+        if (!cancelledBeforeStart && context) {
+          active = job;
+          job->generation = cancelState.beginRun();
+        }
+      } else {
+        break;
       }
+    }
+    if (serviceCall) {
+      auto deliverCall = [&serviceCall](ServiceCallResult result) {
+        deliverServiceCall(*serviceCall, std::move(result));
+      };
+      if (stoppedBeforeStart) {
+        deliverCall({ServiceCallResult::Status::Stopped, {}, "runner_stopped", "The graph runner was stopped"});
+        continue;
+      }
+      if (cancelledBeforeStart) {
+        deliverCall({ServiceCallResult::Status::Cancelled, {}, "call_cancelled", "The service call was cancelled"});
+        continue;
+      }
+      if (!context) {
+        deliverCall({ServiceCallResult::Status::Error, {}, "runner_unavailable",
+                     "The local graph runner is unavailable: " + unavailable});
+        continue;
+      }
+      runServiceCall(*serviceCall);
+      bool reload = false;
+      {
+        std::lock_guard lock(mutex);
+        activeCall = nullptr;
+        cancelState.endRun();
+        reload = !context && !stopping;
+      }
+      if (reload) load();
+      continue;
     }
     auto deliver = [&job](const Json& msg) {
       try {
@@ -464,6 +608,7 @@ void GraphRunner::Impl::work() {
   context.reset();
   std::lock_guard lock(mutex);
   workerLoop = nullptr;
+  workThreadId = {};
 }
 
 void GraphRunner::Impl::runJob(Job& job) {
@@ -659,6 +804,182 @@ void GraphRunner::Impl::runJob(Job& job) {
   }
 }
 
+void GraphRunner::Impl::runServiceCall(ServiceCall& call) {
+  auto deliver = [&call](ServiceCallResult result) {
+    deliverServiceCall(call, std::move(result));
+  };
+
+  interrupted = false;
+  Loop& loop = Loop::current();
+  bool unknownState = false;
+  ServiceCallResult outcome;
+  const std::string runLabel = "service:" + std::to_string(call.id);
+  {
+    Guest& guest = *context->guest;
+    js::Engine& engine = *context->engine;
+
+    js::Value fn;
+    try {
+      fn = guest.api("callService");
+    } catch (const std::exception& ex) {
+      deliver({ServiceCallResult::Status::Error, {}, "service_error", ex.what()});
+      return;
+    }
+    if (!engine.isFunction(fn)) {
+      deliver({ServiceCallResult::Status::Error, {}, "service_not_supported",
+               "The guest bundle does not define __nodetool.callService"});
+      return;
+    }
+
+    const host::RunIdentity identity = host::newRunIdentity(runLabel, account->openRun());
+    AsyncRun async(engine, loop, tracker, call.generation, lanes->cpu(), identity);
+    // Host operations inside the service handler (file I/O, async context
+    // callbacks, fetches) submit to the runner's I/O and network lanes.
+    RunBinding::Scope bound(engine, async, lanes->io(), &lanes->network());
+
+    bool cancelForwarded = false;
+    auto onCancel = [&engine, &loop, &cancelForwarded](const CancelSnapshot& cancel) {
+      if (!cancelForwarded) {
+        cancelForwarded = true;
+        try {
+          const js::Value hook = engine.get(engine.global(), "__hostAbort");
+          if (engine.isObject(hook)) engine.call(engine.get(hook, "cancel"), hook, {});
+        } catch (const std::exception& e) {
+          // A listener that throws must not block cancellation.
+          logLine("WARN", kLog, std::string("service cancel listener threw: ") + e.what());
+        }
+      }
+      loop.limitTimers(cancel.deadline.value_or(Clock::now()));
+    };
+
+    // Thread affinity: worker thread only. Shared between runServiceCall and
+    // the JS promise settlement callbacks, which may remain attached to a
+    // promise if the call is abandoned on cancel or stall.
+    struct SettledState {
+      bool done = false;
+      bool ok = false;
+      std::string json;
+      std::string errorCode;
+      std::string errorMessage;
+    };
+    auto settled = std::make_shared<SettledState>();
+    const std::string payload = call.requestJson.empty() ? std::string("null") : call.requestJson;
+
+    try {
+      if (context->serviceInvoker.empty()) {
+        context->serviceInvoker = engine.evaluateScript(
+            "(function(fn, service, payload) {"
+            "  return new Promise(function(resolve) { resolve(fn(service, payload)); });"
+            "})",
+            "service-invoker.js");
+      }
+      const js::Value promise = engine.call(
+          context->serviceInvoker, engine.undefined(),
+          {fn, engine.string(call.service), engine.string(payload)});
+      js::then(
+          engine, promise,
+          [settled](js::Engine& e, const js::Value& v) {
+            try {
+              settled->json = stringifyServiceValue(e, v);
+              settled->ok = true;
+            } catch (const std::exception& ex) {
+              settled->ok = false;
+              settled->errorCode = "service_error";
+              settled->errorMessage = ex.what();
+            }
+            settled->done = true;
+          },
+          [settled](js::Engine& e, const js::Value& v) {
+            auto [code, message] = extractServiceError(e, v);
+            settled->ok = false;
+            settled->errorCode = std::move(code);
+            settled->errorMessage = std::move(message);
+            settled->done = true;
+          });
+      EngineRunControl control(engine, async, cancelState, call.generation,
+                               [settled] { return settled->done; }, onCancel);
+      const RunExit exit = loop.run(control);
+      if (!settled->done) {
+        if (exit == RunExit::Deadline) {
+          const bool wasStopping = isStopping();
+          outcome.status = wasStopping ? ServiceCallResult::Status::Stopped
+                                       : ServiceCallResult::Status::Cancelled;
+          outcome.errorCode = wasStopping ? "runner_stopped" : "call_cancelled";
+          outcome.errorMessage = "The service call did not unwind within the cancel grace period";
+        } else {
+          outcome.status = ServiceCallResult::Status::Error;
+          outcome.errorCode = "call_stalled";
+          outcome.errorMessage = "The service call stalled without settling";
+        }
+        unknownState = true;
+      } else if (settled->ok) {
+        outcome.status = ServiceCallResult::Status::Ok;
+        outcome.json = std::move(settled->json);
+      } else if (call.cancelRequested.load()) {
+        const bool wasStopping = isStopping();
+        outcome.status = wasStopping ? ServiceCallResult::Status::Stopped
+                                     : ServiceCallResult::Status::Cancelled;
+        outcome.errorCode = wasStopping ? "runner_stopped" : "call_cancelled";
+        outcome.errorMessage = settled->errorMessage.empty()
+                                   ? "The service call was cancelled"
+                                   : std::move(settled->errorMessage);
+      } else {
+        outcome.status = ServiceCallResult::Status::Error;
+        outcome.errorCode = settled->errorCode.empty() ? "service_error" : std::move(settled->errorCode);
+        outcome.errorMessage = std::move(settled->errorMessage);
+      }
+    } catch (const std::exception& ex) {
+      if (interrupted || call.cancelRequested.load()) {
+        const bool wasStopping = isStopping();
+        outcome.status = wasStopping ? ServiceCallResult::Status::Stopped
+                                     : ServiceCallResult::Status::Cancelled;
+        outcome.errorCode = wasStopping ? "runner_stopped" : "call_cancelled";
+        outcome.errorMessage = ex.what();
+      } else {
+        outcome.status = ServiceCallResult::Status::Error;
+        outcome.errorCode = "service_error";
+        outcome.errorMessage = ex.what();
+      }
+    }
+
+    async.teardown();
+    loop.clearTimers();
+    if (loop.liveFrames() > 0) {
+      if (outcome.ok()) {
+        outcome.status = ServiceCallResult::Status::Error;
+        outcome.errorCode = "call_stalled";
+        outcome.errorMessage = "The service call left suspended work behind";
+      }
+      unknownState = true;
+      loop.abandon();
+    }
+  }
+
+  if (interrupted) {
+    unknownState = true;
+    if (outcome.ok()) {
+      const bool wasStopping = isStopping();
+      outcome.status = wasStopping ? ServiceCallResult::Status::Stopped
+                                   : ServiceCallResult::Status::Cancelled;
+      outcome.errorCode = wasStopping ? "runner_stopped" : "call_cancelled";
+      outcome.errorMessage = "JavaScript was interrupted";
+    }
+  }
+
+  context->engine->releaseRunResources();
+  host::endRun(*context->engine, runLabel);
+  if (unknownState) {
+    logLine("WARN", kLog, "discarding the JavaScript context after service call " + call.service + ": " +
+                              outcome.errorMessage);
+    {
+      std::lock_guard lock(mutex);
+      isReady = false;
+    }
+    context.reset();
+  }
+  deliver(std::move(outcome));
+}
+
 std::shared_ptr<AdmissionLedger> newAdmissionLedger(AdmissionLimits limits) {
   nodetool::jobs::ProcessLimits process;
   process.bytes = limits.bytes;
@@ -682,6 +1003,8 @@ GraphRunner::~GraphRunner() {
     impl_->stopping = true;
     for (auto& job : impl_->queue) job->cancelRequested = true;
     if (impl_->active) impl_->active->cancelRequested = true;
+    for (auto& call : impl_->serviceQueue) call->cancelRequested = true;
+    if (impl_->activeCall) impl_->activeCall->cancelRequested = true;
   }
   // Stops a load or a long JavaScript call at once.
   impl_->cancelState.interruptNow();
@@ -809,6 +1132,86 @@ bool GraphRunner::updateNodeProperties(const std::string& jobId, const std::stri
   impl_->liveUpdatesPending = true;
   if (impl_->workerLoop) impl_->workerLoop->wake();
   return true;
+}
+
+uint64_t GraphRunner::callAsync(std::string service, std::string requestJson,
+                                ServiceCallHandler onResult) {
+  auto call = std::make_unique<ServiceCall>();
+  call->service = std::move(service);
+  call->requestJson = std::move(requestJson);
+  call->handler = std::move(onResult);
+  uint64_t id = 0;
+  {
+    std::lock_guard lock(impl_->mutex);
+    id = impl_->nextCallId++;
+    call->id = id;
+    if (impl_->stopping) call->cancelRequested = true;
+    impl_->serviceQueue.push_back(std::move(call));
+  }
+  impl_->changed.notify_all();
+  return id;
+}
+
+ServiceCallResult GraphRunner::call(std::string service, std::string requestJson, int timeoutMs) {
+  {
+    std::lock_guard lock(impl_->mutex);
+    if (impl_->workThreadId == std::this_thread::get_id()) {
+      return {ServiceCallResult::Status::Error, {}, "reentrant_call",
+              "GraphRunner::call() cannot block on the runner worker thread; use callAsync()"};
+    }
+  }
+  // Thread affinity: thread-safe. `mutex` guards `done` and `result`.
+  // Shared between the waiting caller thread and the worker callback, which may
+  // run after a timed-out caller has already returned.
+  struct WaitState {
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool done = false;
+    ServiceCallResult result;
+  };
+  auto state = std::make_shared<WaitState>();
+  const uint64_t id = callAsync(
+      std::move(service), std::move(requestJson),
+      [state](ServiceCallResult result) {
+        {
+          std::lock_guard lock(state->mutex);
+          state->result = std::move(result);
+          state->done = true;
+        }
+        state->cv.notify_one();
+      });
+  std::unique_lock lock(state->mutex);
+  if (timeoutMs < 0) {
+    state->cv.wait(lock, [&state] { return state->done; });
+    return std::move(state->result);
+  }
+  if (state->cv.wait_for(lock, std::chrono::milliseconds(timeoutMs),
+                         [&state] { return state->done; })) {
+    return std::move(state->result);
+  }
+  lock.unlock();
+  cancelCall(id);
+  return {ServiceCallResult::Status::Cancelled, {}, "call_timeout",
+          "The service call timed out after " + std::to_string(timeoutMs) + " ms"};
+}
+
+bool GraphRunner::cancelCall(uint64_t callId) {
+  if (callId == 0) return false;
+  std::lock_guard lock(impl_->mutex);
+  if (impl_->activeCall && impl_->activeCall->id == callId && !impl_->activeCall->finished) {
+    if (!impl_->activeCall->cancelRequested.exchange(true)) {
+      impl_->cancelState.request(impl_->activeCall->generation, Clock::now() + kCancelGrace);
+      if (impl_->workerLoop) impl_->workerLoop->wake();
+    }
+    return true;
+  }
+  for (auto& call : impl_->serviceQueue) {
+    if (call->id == callId) {
+      call->cancelRequested = true;
+      return true;
+    }
+  }
+  return false;
 }
 
 int GraphRunner::contextLoads() const {

@@ -1,0 +1,151 @@
+{
+  "nodes": [
+    {
+      "id": "s0",
+      "type": "nodetool.code.Code",
+      "properties": {
+        "code": "const SIZE = 5 * 1024 * 1024;\nconst buf = new Uint8Array(SIZE);\nfor (let i = 0; i < SIZE; i += 64) {\n  buf[i] = (i * 31) & 0xff;\n  buf[i + 1] = ((i >> 6) * 17) & 0xff;\n}\nawait workspace.writeBytes(\"c3_buf.bin\", buf);\nlet checksum = 0;\nfor (let i = 0; i < SIZE; i += 4096) checksum = (checksum + buf[i]) >>> 0;\nreturn { meta: { path: \"c3_buf.bin\", bytes: buf.byteLength, stages: 1, checksum } };",
+        "timeout": 60,
+        "max_response_mb": 10,
+        "allow_local_network": false,
+        "allow_host_filesystem": false
+      },
+      "dynamic_properties": {},
+      "dynamic_outputs": {
+        "meta": {
+          "type": "any",
+          "type_args": [],
+          "optional": false
+        }
+      }
+    },
+    {
+      "id": "s1",
+      "type": "nodetool.code.Code",
+      "properties": {
+        "code": "const buf = await workspace.readBytes(inputs.meta.path);\nconst mask = 37;\nlet checksum = 0;\nfor (let i = 0; i < buf.byteLength; i += 4096) {\n  buf[i] = buf[i] ^ mask;\n  checksum = (checksum + buf[i]) >>> 0;\n}\nawait workspace.writeBytes(inputs.meta.path, buf);\nreturn {\n  meta: {\n    path: inputs.meta.path,\n    bytes: buf.byteLength,\n    stages: inputs.meta.stages + 1,\n    checksum\n  }\n};",
+        "timeout": 60,
+        "max_response_mb": 10,
+        "allow_local_network": false,
+        "allow_host_filesystem": false
+      },
+      "dynamic_properties": {
+        "meta": {}
+      },
+      "dynamic_outputs": {
+        "meta": {
+          "type": "any",
+          "type_args": [],
+          "optional": false
+        }
+      }
+    },
+    {
+      "id": "s2",
+      "type": "nodetool.code.Code",
+      "properties": {
+        "code": "const buf = await workspace.readBytes(inputs.meta.path);\nconst mask = 74;\nlet checksum = 0;\nfor (let i = 0; i < buf.byteLength; i += 4096) {\n  buf[i] = buf[i] ^ mask;\n  checksum = (checksum + buf[i]) >>> 0;\n}\nawait workspace.writeBytes(inputs.meta.path, buf);\nreturn {\n  meta: {\n    path: inputs.meta.path,\n    bytes: buf.byteLength,\n    stages: inputs.meta.stages + 1,\n    checksum\n  }\n};",
+        "timeout": 60,
+        "max_response_mb": 10,
+        "allow_local_network": false,
+        "allow_host_filesystem": false
+      },
+      "dynamic_properties": {
+        "meta": {}
+      },
+      "dynamic_outputs": {
+        "meta": {
+          "type": "any",
+          "type_args": [],
+          "optional": false
+        }
+      }
+    },
+    {
+      "id": "s3",
+      "type": "nodetool.code.Code",
+      "properties": {
+        "code": "const buf = await workspace.readBytes(inputs.meta.path);\nconst mask = 111;\nlet checksum = 0;\nfor (let i = 0; i < buf.byteLength; i += 4096) {\n  buf[i] = buf[i] ^ mask;\n  checksum = (checksum + buf[i]) >>> 0;\n}\nawait workspace.writeBytes(inputs.meta.path, buf);\nreturn {\n  meta: {\n    path: inputs.meta.path,\n    bytes: buf.byteLength,\n    stages: inputs.meta.stages + 1,\n    checksum\n  }\n};",
+        "timeout": 60,
+        "max_response_mb": 10,
+        "allow_local_network": false,
+        "allow_host_filesystem": false
+      },
+      "dynamic_properties": {
+        "meta": {}
+      },
+      "dynamic_outputs": {
+        "meta": {
+          "type": "any",
+          "type_args": [],
+          "optional": false
+        }
+      }
+    },
+    {
+      "id": "s4",
+      "type": "nodetool.code.Code",
+      "properties": {
+        "code": "const buf = await workspace.readBytes(inputs.meta.path);\nconst mask = 148;\nlet checksum = 0;\nfor (let i = 0; i < buf.byteLength; i += 4096) {\n  buf[i] = buf[i] ^ mask;\n  checksum = (checksum + buf[i]) >>> 0;\n}\nawait workspace.writeBytes(inputs.meta.path, buf);\nreturn {\n  meta: {\n    path: inputs.meta.path,\n    bytes: buf.byteLength,\n    stages: inputs.meta.stages + 1,\n    checksum\n  }\n};",
+        "timeout": 60,
+        "max_response_mb": 10,
+        "allow_local_network": false,
+        "allow_host_filesystem": false
+      },
+      "dynamic_properties": {
+        "meta": {}
+      },
+      "dynamic_outputs": {
+        "meta": {
+          "type": "any",
+          "type_args": [],
+          "optional": false
+        }
+      }
+    },
+    {
+      "id": "out",
+      "type": "nodetool.output.Output",
+      "properties": {
+        "name": "result"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "s0",
+      "sourceHandle": "meta",
+      "target": "s1",
+      "targetHandle": "meta"
+    },
+    {
+      "id": "e2",
+      "source": "s1",
+      "sourceHandle": "meta",
+      "target": "s2",
+      "targetHandle": "meta"
+    },
+    {
+      "id": "e3",
+      "source": "s2",
+      "sourceHandle": "meta",
+      "target": "s3",
+      "targetHandle": "meta"
+    },
+    {
+      "id": "e4",
+      "source": "s3",
+      "sourceHandle": "meta",
+      "target": "s4",
+      "targetHandle": "meta"
+    },
+    {
+      "id": "e_out",
+      "source": "s4",
+      "sourceHandle": "meta",
+      "target": "out",
+      "targetHandle": "value"
+    }
+  ]
+}

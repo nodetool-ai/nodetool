@@ -585,7 +585,7 @@ describe("mimeFromFilename / clampTimeoutSeconds", () => {
 
 
 describe("timeline render admission", () => {
-  it("does not occupy the Blender and ManimGX render class", async () => {
+  it("does not occupy the Blender render class", async () => {
     const { withTimelineRenderSlot } = await import("../src/host-binaries.js");
     vi.stubEnv("NODETOOL_TIMELINE_RENDER_CONCURRENCY", "1");
     vi.stubEnv("NODETOOL_BLENDER_CONCURRENCY", "1");

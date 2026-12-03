@@ -2,7 +2,7 @@
 
 Installs the optional software NodeTool features load: the micromamba-managed
 conda environment, Python with uv, the Python node packs, conda tools such as
-yt-dlp and Rust, uv tools such as ManimGX, and the npm runtime libraries. The
+yt-dlp and Rust, and the npm runtime libraries. The
 desktop app, the CLI (`nodetool runtime`) and any other Node.js host share it,
 so every host applies the same pins and install policy.
 

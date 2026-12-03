@@ -182,21 +182,32 @@ async function runCodeBodyImpl(
       state: {}
     };
     let source = body;
+    let resolvedCapabilities = capabilities;
     if (params.withToolbelt) {
-      const {
-        NODETOOL_PRELUDE,
-        assembleJsScriptToolbelt,
-        sandboxToolBridgeGlobals
-      } = await import("../sandbox-toolbelt.js");
-      source = `${NODETOOL_PRELUDE}\n${body}`;
-      Object.assign(
-        globals,
-        sandboxToolBridgeGlobals(
-          context,
-          await assembleJsScriptToolbelt(context),
-          { signal }
-        )
+      const { prepareNodetoolModules, mergeCapabilityFacades } = await import(
+        "../codeact/nodetool-api-modules.js"
       );
+      const prepared = prepareNodetoolModules(code);
+      if (!prepared.ok) {
+        return fail(prepared.error);
+      }
+      source = `${prepared.imports}${body}`;
+      resolvedCapabilities = mergeCapabilityFacades(
+        capabilities,
+        prepared.facades
+      );
+      if (prepared.needsToolbelt) {
+        const { assembleJsScriptToolbelt, sandboxToolBridgeGlobals } =
+          await import("../sandbox-toolbelt.js");
+        Object.assign(
+          globals,
+          sandboxToolBridgeGlobals(
+            context,
+            await assembleJsScriptToolbelt(context),
+            { signal }
+          )
+        );
+      }
     }
 
     // A body reading `stream` needs a source, or every verb throws. Only a call
@@ -219,7 +230,7 @@ async function runCodeBodyImpl(
       ...(staged ?? {})
     };
     if (modules) sandboxOptions.modules = modules;
-    if (capabilities) sandboxOptions.capabilities = capabilities;
+    if (resolvedCapabilities) sandboxOptions.capabilities = resolvedCapabilities;
     const relayed: EmittedEntry[] = [];
     const watch = params.onEmit;
     if (watch) {

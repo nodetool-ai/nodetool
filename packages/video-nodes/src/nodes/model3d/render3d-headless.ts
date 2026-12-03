@@ -15,8 +15,7 @@
  * never requires Chrome.
  */
 
-import { readFile } from "node:fs/promises";
-import { resolvePackageAssetPath, runtimeLocations } from "@nodetool-ai/config";
+import { loadPackageAssetBytes, runtimeLocations } from "@nodetool-ai/config";
 import { installedAppBinary } from "@nodetool-ai/config/app-binary-runtime";
 import { missingRuntimePackageError } from "@nodetool-ai/protocol";
 import {
@@ -77,16 +76,19 @@ let bundlePromise: Promise<string> | null = null;
 /** Load (and cache) the self-contained render page bundle. */
 async function loadRenderBundle(): Promise<string> {
   if (!bundlePromise) {
-    bundlePromise = (async () => {
-      const path = resolvePackageAssetPath(
-        { pkg: "@nodetool-ai/video-nodes", path: "render3d-page.js" },
-        import.meta.url
-      );
-      return readFile(path, "utf-8");
-    })().catch((err) => {
-      bundlePromise = null;
-      throw err;
-    });
+    bundlePromise = Promise.resolve()
+      .then(() =>
+        new TextDecoder().decode(
+          loadPackageAssetBytes(
+            { pkg: "@nodetool-ai/video-nodes", path: "render3d-page.js" },
+            import.meta.url
+          )
+        )
+      )
+      .catch((err) => {
+        bundlePromise = null;
+        throw err;
+      });
   }
   return bundlePromise;
 }

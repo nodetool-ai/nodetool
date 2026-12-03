@@ -157,6 +157,13 @@ an unparsable draft. Neither variant changes padding or height. Use
 `cancelEdit()` discards the draft. Invalid focus loss cancels and restores the
 latest authoritative value. Hosts roll back previewed document changes.
 
+`Ui.ColorField` takes a hex string `value` (`#rrggbb` or `#rrggbbaa`),
+`allowAlpha`, `readOnly`, `density`, and `accessibleName`. It pairs a clickable
+color swatch that opens a palette and RGBA slider popover with an inline hex
+`Ui.TextField`. It emits `editStarted()`, `valuePreviewed(string)`,
+`valueCommitted(string)`, and `editCanceled()`. Escape restores the baseline
+color and an external `value` change cancels any active edit.
+
 `Ui.CheckBox` and `Ui.Toggle` retain native `checked`, `enabled`, and keyboard
 semantics. They emit `checkedChangedByUser(bool)` only for user changes.
 `Ui.BusyIndicator` accepts `running` and `accessibleName`; it stops animation

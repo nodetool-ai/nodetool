@@ -14,11 +14,16 @@
  * bake formats, and Blender cannot write VP9 with an alpha channel.
  */
 
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import { openVideoFrameEncoder, type VideoEncoderSpec } from "@nodetool-ai/runtime/media";
-import type { ProcessingContext } from "@nodetool-ai/runtime";
+import {
+  createLocalWorkspace,
+  isHostError,
+  type ProcessingContext,
+  type Workspace
+} from "@nodetool-ai/runtime";
 
 import type {
   BakeCameraParams,
@@ -248,11 +253,26 @@ export function bakeEncoderSettings(
   };
 }
 
+function resolveBakeScratch(context: ProcessingContext): Workspace {
+  if (context.host?.io) {
+    try {
+      return context.host.io.files("scratch");
+    } catch (err) {
+      if (!(isHostError(err) && err.code === "not_granted")) throw err;
+    }
+  }
+  if (context.workspace) return context.workspace;
+  throw new BlenderJobError(
+    "bad_job",
+    "A 3D bake needs a processing context with a workspace to mux through."
+  );
+}
+
 /**
  * Encode a PNG sequence into one video, in process. An alpha bake differs
  * only in the settings {@link bakeVideoFormat} names, because the PNGs
- * already carry the channel. The file is written under the workspace's
- * scratch directory.
+ * already carry the channel. The file is written under the host scratch
+ * workspace.
  */
 export async function muxPngSequenceToVideo(
   context: ProcessingContext,
@@ -261,18 +281,17 @@ export async function muxPngSequenceToVideo(
   format: BakeVideoFormat,
   options: Model3DBakeOptions
 ): Promise<Uint8Array> {
-  const workspace = context.workspace;
-  if (!workspace) {
-    throw new BlenderJobError(
-      "bad_job",
-      "A 3D bake needs a processing context with a workspace to mux through."
-    );
+  const scratch = resolveBakeScratch(context);
+  const runDir = `nodetool-bake-${randomUUID()}`;
+  const outputKey = `${runDir}/bake.${format.extension}`;
+  await scratch.mkdir(runDir);
+  const scratchRoot = await scratch.scratchDir();
+  const localScratch = scratch.localDir ? null : createLocalWorkspace(scratchRoot);
+  if (localScratch) {
+    await localScratch.mkdir(runDir);
   }
-  const cwd = await mkdtemp(
-    path.join(await workspace.scratchDir(), "nodetool-bake-")
-  );
   try {
-    const output = path.join(cwd, `bake.${format.extension}`);
+    const output = path.join(scratchRoot, outputKey);
     const { spec, muxerOptions } = bakeEncoderSettings(format, fps);
     const encoder = await openVideoFrameEncoder({
       outPath: output,
@@ -292,9 +311,21 @@ export async function muxPngSequenceToVideo(
         `Could not mux the bake: ${error instanceof Error ? error.message : String(error)}`
       );
     }
-    return new Uint8Array(await readFile(output));
+    const bytes = localScratch
+      ? await localScratch.read(outputKey)
+      : await scratch.read(outputKey);
+    if (!bytes) {
+      throw new BlenderJobError(
+        "render_failed",
+        `Could not read muxed bake output: ${outputKey}`
+      );
+    }
+    return new Uint8Array(bytes);
   } finally {
-    await rm(cwd, { recursive: true, force: true });
+    await scratch.deleteAll(runDir).catch(() => undefined);
+    if (localScratch) {
+      await localScratch.deleteAll(runDir).catch(() => undefined);
+    }
   }
 }
 

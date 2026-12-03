@@ -1,0 +1,73 @@
+{
+  "nodes": [
+    {
+      "id": "prod",
+      "type": "nodetool.code.Code",
+      "properties": {
+        "code": "for (let i = 0; i < 500; i++) {\n  await emit(\"items\", { id: i, v: (i * 31) & 1023, tag: \"k\" + (i & 7) });\n}\nreturn { done: true };",
+        "timeout": 60,
+        "max_response_mb": 1,
+        "allow_local_network": false,
+        "allow_host_filesystem": false
+      },
+      "dynamic_properties": {},
+      "dynamic_outputs": {
+        "items": {
+          "type": "any",
+          "type_args": [],
+          "optional": false
+        },
+        "done": {
+          "type": "any",
+          "type_args": [],
+          "optional": false
+        }
+      }
+    },
+    {
+      "id": "cons",
+      "type": "nodetool.code.Code",
+      "properties": {
+        "code": "let count = 0;\nlet sum = 0;\nconst tags = {};\nfor await (const item of stream(\"items\")) {\n  count++;\n  sum += item.v;\n  tags[item.tag] = (tags[item.tag] || 0) + 1;\n}\nawait output(\"summary\", { count, sum, tagCount: Object.keys(tags).length });",
+        "timeout": 60,
+        "max_response_mb": 1,
+        "allow_local_network": false,
+        "allow_host_filesystem": false
+      },
+      "dynamic_properties": {},
+      "dynamic_outputs": {
+        "summary": {
+          "type": "any",
+          "type_args": [],
+          "optional": false
+        }
+      },
+      "dynamic_inputs": {
+        "items": "any"
+      }
+    },
+    {
+      "id": "out",
+      "type": "nodetool.output.Output",
+      "properties": {
+        "name": "result"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "prod",
+      "sourceHandle": "items",
+      "target": "cons",
+      "targetHandle": "items"
+    },
+    {
+      "id": "e_out",
+      "source": "cons",
+      "sourceHandle": "summary",
+      "target": "out",
+      "targetHandle": "value"
+    }
+  ]
+}

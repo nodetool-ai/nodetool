@@ -11,7 +11,6 @@ import { registerIntegrationNodes } from "@nodetool-ai/integration-nodes";
 import { registerAutomationNodes } from "@nodetool-ai/automation-nodes";
 import { registerGameNodes } from "@nodetool-ai/game-nodes";
 import { registerBlenderNodes } from "@nodetool-ai/blender-nodes";
-import { registerManimgxNodes } from "@nodetool-ai/manimgx-nodes";
 import type { NodeClass } from "@nodetool-ai/node-sdk";
 import { NodeRegistry } from "@nodetool-ai/node-sdk";
 
@@ -344,7 +343,6 @@ export {
   MODEL3D_NODES
 } from "@nodetool-ai/video-nodes/nodes/model3d";
 export { RenderImageNode, RenderPassesNode, RenderAnimationNode, PrepareForEngineNode, ExportModelNode, BLENDER_NODES } from "@nodetool-ai/blender-nodes";
-export { RenderSceneNode, InspectSceneNode, GenerateSceneNode, MANIMGX_NODES } from "@nodetool-ai/manimgx-nodes";
 export {
   YtDlpDownloadLibNode,
   LIB_YTDLP_NODES
@@ -506,7 +504,6 @@ import { DIRECTOR_NODES } from "@nodetool-ai/llm-nodes/nodes/director";
 import { SHOTS_NODES } from "@nodetool-ai/llm-nodes/nodes/shots";
 import { MODEL3D_NODES } from "@nodetool-ai/video-nodes/nodes/model3d";
 import { BLENDER_NODES } from "@nodetool-ai/blender-nodes";
-import { MANIMGX_NODES } from "@nodetool-ai/manimgx-nodes";
 import { LIB_YTDLP_NODES } from "@nodetool-ai/video-nodes/nodes/lib-video-download";
 import { VIDEO_ACCESSORY_NODES } from "@nodetool-ai/video-nodes/nodes/accessories";
 import { LIB_GRID_NODES } from "@nodetool-ai/image-nodes/nodes/lib-grid";
@@ -584,7 +581,6 @@ export const ALL_BASE_NODES: readonly NodeClass[] = [
   ...SHOTS_NODES,
   ...MODEL3D_NODES,
   ...BLENDER_NODES,
-  ...MANIMGX_NODES,
   ...LIB_YTDLP_NODES,
   ...VIDEO_ACCESSORY_NODES,
   ...LIB_GRID_NODES,
@@ -672,7 +668,6 @@ export function registerBaseNodes(registry: NodeRegistry): void {
   registerAutomationNodes(domainRegistry);
   registerGameNodes(domainRegistry);
   registerBlenderNodes(domainRegistry);
-  registerManimgxNodes(domainRegistry);
 
   // Domain lists are interleaved in the compatibility barrel. Replay their
   // resolved metadata in the existing order to preserve the desktop node list.

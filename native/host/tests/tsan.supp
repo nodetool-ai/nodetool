@@ -1,0 +1,38 @@
+# ThreadSanitizer suppressions for native/host (NodeTool.Host) Qt tests.
+# Prebuilt Qt 6 shared libraries are uninstrumented, so TSan cannot see Qt's
+# internal QMutex synchronization around QEvent / QQmlThread / QNetworkAccessManager
+# allocations and teardown. Each rule matches only frames in prebuilt Qt libs
+# (or the libstdc++ condition_variable::wait called after an ignored Qt mutex
+# lock), never project data races.
+
+# QtCore is uninstrumented. Suppress only accesses whose top frame is inside it.
+# native-rules #15: race suppression for an uninstrumented library
+race_top:libQt6Core.so
+# QtNetwork is uninstrumented. Suppress only accesses whose top frame is inside it.
+# native-rules #15: race suppression for an uninstrumented library
+race_top:libQt6Network.so
+# QtQml is uninstrumented. Suppress only accesses whose top frame is inside it.
+# native-rules #15: race suppression for an uninstrumented library
+race_top:libQt6Qml.so
+# QtWebSockets is uninstrumented. Suppress only accesses whose top frame is inside it.
+# native-rules #15: race suppression for an uninstrumented library
+race_top:libQt6WebSockets.so
+# Allocations and frees that QtCore, QtQml, QtNetwork, and QtWebSockets make
+# through the C/C++ runtime (e.g. QEvent posted to QQmlThread), which TSan
+# reports at the operator new/delete interceptor rather than inside Qt.
+# native-rules #15: race suppression for an uninstrumented library
+called_from_lib:libQt6Core.so
+# native-rules #15: race suppression for an uninstrumented library
+called_from_lib:libQt6Qml.so
+# native-rules #15: race suppression for an uninstrumented library
+called_from_lib:libQt6Network.so
+# native-rules #15: race suppression for an uninstrumented library
+called_from_lib:libQt6WebSockets.so
+# QtCore locks a std::mutex inside libQt6Core.so (ignored above) and then waits
+# on std::condition_variable::wait inside libstdc++.so.6, causing TSan to see
+# pthread_cond_wait unlock a mutex whose lock was ignored.
+# native-rules #15: race suppression for an uninstrumented library
+mutex:std::condition_variable::wait
+# OpenSSL, which QtNetwork loads, tearing down its tables at exit.
+# native-rules #15: race suppression for an uninstrumented library
+called_from_lib:libcrypto.so

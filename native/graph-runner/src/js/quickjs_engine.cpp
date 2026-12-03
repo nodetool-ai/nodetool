@@ -1,5 +1,7 @@
 // QuickJS-ng backend for the gr::js::Engine interface.
 #include "js/engine.h"
+#include "js/quickjs_flags.h"
+#include "js/quickjs_interop.h"
 #include "js/thread_owner.h"
 
 #include <quickjs.h>
@@ -148,11 +150,14 @@ public:
   JSValue throwHostError(std::string_view message, const std::string& name) {
     JSValue error = JS_NewError(ctx_);
     if (JS_IsException(error)) return error;
-    JS_DefinePropertyValueStr(ctx_, error, "message", JS_NewStringLen(ctx_, message.data(), message.size()),
-                              JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
+    JS_DefinePropertyValueStr(
+        ctx_, error, "message",
+        JS_NewStringLen(ctx_, message.data(), message.size()),
+        kQuickJsWritableConfigurable);
     if (!name.empty()) {
-      JS_DefinePropertyValueStr(ctx_, error, "name", JS_NewStringLen(ctx_, name.data(), name.size()),
-                                JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
+      JS_DefinePropertyValueStr(ctx_, error, "name",
+                                JS_NewStringLen(ctx_, name.data(), name.size()),
+                                kQuickJsWritableConfigurable);
     }
     return JS_Throw(ctx_, error);
   }
@@ -205,7 +210,7 @@ public:
     own();
     std::string src(source);
     return wrap(check(JS_Eval(ctx_, src.c_str(), src.size(), filename.c_str(),
-                              JS_EVAL_TYPE_MODULE)));
+                              kQuickJsModule)));
   }
 
   std::vector<uint8_t> compileModule(std::string_view source,
@@ -214,7 +219,7 @@ public:
     std::string src(source);
     // native-rules #6: raw JSValue freed by hand with JS_FreeValue, not an RAII handle
     JSValue m = check(JS_Eval(ctx_, src.c_str(), src.size(), filename.c_str(),
-                              JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY));
+                              kQuickJsCompileModule));
     size_t size = 0;
     // native-rules #6: raw QuickJS buffer freed by hand with js_free
     uint8_t* buf = JS_WriteObject(ctx_, &size, m, JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_STRIP_SOURCE);
@@ -249,6 +254,15 @@ public:
     return wrap(check(JS_NewStringLen(ctx_, s.data(), s.size())));
   }
   Value object() override { own(); return wrap(check(JS_NewObject(ctx_))); }
+  Value array(size_t length = 0) override {
+    own();
+    JSValue arr = check(JS_NewArray(ctx_));
+    if (length > 0 && JS_SetPropertyStr(ctx_, arr, "length", JS_NewInt64(ctx_, int64_t(length))) < 0) {
+      JS_FreeValue(ctx_, arr);
+      throwPending();
+    }
+    return wrap(arr);
+  }
 
   Value nativeObject(std::shared_ptr<NativePayload> payload) override {
     own();
@@ -307,7 +321,7 @@ public:
     JS_FreeValue(ctx_, box);
     check(f);
     JS_DefinePropertyValueStr(ctx_, f, "name", JS_NewString(ctx_, name.c_str()),
-                              JS_PROP_CONFIGURABLE);
+                              kQuickJsConfigurable);
     return wrap(f);
   }
 
@@ -345,11 +359,14 @@ public:
   }
   Value adoptBytes(std::unique_ptr<AdoptedBytes> bytes) override {
     own();
+    uint8_t* rawData = bytes->data();
+    const size_t rawSize = bytes->size();
     // On failure the buffer was never made, and `bytes` still owns the data.
-    JSValue buffer = check(JS_NewArrayBuffer(ctx_, bytes->data(), bytes->size(), 0, &adoptedRealloc, bytes.get(), false));
+    JSValue buffer = check(JS_NewArrayBuffer(ctx_, rawData, rawSize, 0, &adoptedRealloc, bytes.get(), false));
     // The buffer owns it from here on: adoptedRealloc destroys it when the
     // buffer is finalized or detached, also if the array below fails.
     (void)bytes.release();
+    if (rawData && rawSize > 0) adoptedData_.insert(rawData);
     JSValueConst argv[] = {buffer};
     JSValue array = JS_NewTypedArray(ctx_, 1, argv, JS_TYPED_ARRAY_UINT8);
     JS_FreeValue(ctx_, buffer);
@@ -419,12 +436,22 @@ public:
 
   bool isUndefined(const Value& v) override { own(); return JS_IsUndefined(raw(v)); }
   bool isNull(const Value& v) override { own(); return JS_IsNull(raw(v)); }
+  bool isBoolean(const Value& v) override { own(); return JS_IsBool(raw(v)); }
   bool isString(const Value& v) override { own(); return JS_IsString(raw(v)); }
   bool isNumber(const Value& v) override { own(); return JS_IsNumber(raw(v)); }
   bool isObject(const Value& v) override { own(); return JS_IsObject(raw(v)); }
+  bool isArray(const Value& v) override { own(); return JS_IsArray(raw(v)); }
+  bool isUint8OrBuffer(const Value& v) override {
+    own();
+    return JS_IsArrayBuffer(raw(v)) || JS_GetTypedArrayType(raw(v)) == JS_TYPED_ARRAY_UINT8;
+  }
   bool isFunction(const Value& v) override {
     own();
     return JS_IsFunction(ctx_, raw(v));
+  }
+  const void* objectIdentity(const Value& v) override {
+    own();
+    return JS_IsObject(raw(v)) ? JS_VALUE_GET_PTR(raw(v)) : nullptr;
   }
 
   std::string toString(const Value& v) override {
@@ -452,11 +479,78 @@ public:
     own();
     return wrap(check(JS_GetPropertyStr(ctx_, raw(object), name.c_str())));
   }
+  bool hasOwn(const Value& object, const std::string& name) override {
+    own();
+    if (!JS_IsObject(raw(object))) return false;
+    JSAtom atom = JS_NewAtomLen(ctx_, name.data(), name.size());
+    if (atom == JS_ATOM_NULL) throwPending();
+    int r = JS_GetOwnProperty(ctx_, nullptr, raw(object), atom);
+    JS_FreeAtom(ctx_, atom);
+    if (r < 0) throwPending();
+    return r != 0;
+  }
   void set(const Value& object, const std::string& name,
            const Value& value) override {
     own();
     if (JS_SetPropertyStr(ctx_, raw(object), name.c_str(),
                           JS_DupValue(ctx_, raw(value))) < 0) {
+      throwPending();
+    }
+  }
+  void define(const Value& object, const std::string& name,
+              const Value& value) override {
+    own();
+    if (JS_DefinePropertyValueStr(ctx_, raw(object), name.c_str(),
+                                  JS_DupValue(ctx_, raw(value)),
+                                  kQuickJsEnumerableWritableConfigurable) < 0) {
+      throwPending();
+    }
+  }
+  std::vector<std::string> ownKeys(const Value& object) override {
+    own();
+    if (!JS_IsObject(raw(object))) return {};
+    JSPropertyEnum* props = nullptr;
+    uint32_t count = 0;
+    if (JS_GetOwnPropertyNames(ctx_, &props, &count, raw(object),
+                               kQuickJsEnumerableStrings) < 0) {
+      throwPending();
+    }
+    struct Guard {
+      Guard(JSContext *context, JSPropertyEnum *properties, uint32_t length)
+          : ctx(context), props(properties), count(length) {}
+      Guard(const Guard &) = delete;
+      Guard &operator=(const Guard &) = delete;
+      JSContext* ctx;
+      JSPropertyEnum* props;
+      uint32_t count;
+      ~Guard() { JS_FreePropertyEnum(ctx, props, count); }
+    } guard{ctx_, props, count};
+    std::vector<std::string> keys;
+    keys.reserve(count);
+    for (uint32_t i = 0; i < count; ++i) {
+      // native-rules #6: raw C string freed by hand with JS_FreeCString
+      const char* s = JS_AtomToCString(ctx_, props[i].atom);
+      if (!s) throwPending();
+      keys.emplace_back(s);
+      JS_FreeCString(ctx_, s);
+    }
+    return keys;
+  }
+  size_t arrayLength(const Value& array) override {
+    own();
+    int64_t len = 0;
+    if (JS_GetLength(ctx_, raw(array), &len) < 0) throwPending();
+    return len > 0 ? size_t(len) : 0;
+  }
+  Value getIndex(const Value& array, size_t index) override {
+    own();
+    return wrap(check(JS_GetPropertyUint32(ctx_, raw(array), uint32_t(index))));
+  }
+  void setIndex(const Value& array, size_t index, const Value& value) override {
+    own();
+    if (JS_DefinePropertyValueUint32(
+            ctx_, raw(array), uint32_t(index), JS_DupValue(ctx_, raw(value)),
+            kQuickJsEnumerableWritableConfigurable) < 0) {
       throwPending();
     }
   }
@@ -521,24 +615,98 @@ public:
     interrupt_ = std::move(handler);
   }
 
+  JSContext* rawContext() {
+    own();
+    return ctx_;
+  }
+  JSValueConst rawValue(const Value& v) {
+    own();
+    return raw(v);
+  }
+  Value wrapOwned(JSValue v) {
+    return wrap(v);
+  }
+  std::unique_ptr<AdoptedBytes> takeAdoptedBytes(JSValueConst v) {
+    own();
+    JSValue buf = JS_UNDEFINED;
+    bool freeBuf = false;
+    if (JS_IsArrayBuffer(v)) {
+      buf = v;
+    } else if (JS_GetTypedArrayType(v) == JS_TYPED_ARRAY_UINT8) {
+      size_t offset = 0, byteLength = 0, bpe = 0;
+      buf = JS_GetTypedArrayBuffer(ctx_, v, &offset, &byteLength, &bpe);
+      if (JS_IsException(buf)) {
+        JS_FreeValue(ctx_, JS_GetException(ctx_));
+        return nullptr;
+      }
+      freeBuf = true;
+      size_t total = 0;
+      uint8_t* ptr = JS_GetArrayBuffer(ctx_, &total, buf);
+      if (!ptr || offset != 0 || byteLength != total || total == 0) {
+        if (JS_HasException(ctx_)) JS_FreeValue(ctx_, JS_GetException(ctx_));
+        JS_FreeValue(ctx_, buf);
+        return nullptr;
+      }
+    } else {
+      return nullptr;
+    }
+    struct BufGuard {
+      BufGuard(JSContext *context, JSValue value, bool owns)
+          : ctx(context), val(value), owned(owns) {}
+      BufGuard(const BufGuard &) = delete;
+      BufGuard &operator=(const BufGuard &) = delete;
+      JSContext* ctx;
+      JSValue val;
+      bool owned;
+      ~BufGuard() { if (owned) JS_FreeValue(ctx, val); }
+    } guard{ctx_, buf, freeBuf};
+
+    if (JS_IsImmutableArrayBuffer(buf) != 0) return nullptr;
+    size_t total = 0;
+    uint8_t* data = JS_GetArrayBuffer(ctx_, &total, buf);
+    if (!data || total == 0) {
+      if (JS_HasException(ctx_)) JS_FreeValue(ctx_, JS_GetException(ctx_));
+      return nullptr;
+    }
+    if (!adoptedData_.contains(data)) return nullptr;
+
+    std::unique_ptr<AdoptedBytes> stolen;
+    pendingTake_ = &stolen;
+    JS_DetachArrayBuffer(ctx_, buf);
+    pendingTake_ = nullptr;
+    return stolen;
+  }
+
 private:
   // The realloc callback of adopted buffers. A size of 0 means the buffer
   // was finalized or detached: the bytes go with it. Another size is a
   // transfer to that length.
-  static void* adoptedRealloc(JSRuntime*, void* opaque, void*, size_t newSize) {
+  static void* adoptedRealloc(JSRuntime* rt, void* opaque, void* ptr, size_t newSize) {
     auto* bytes = static_cast<AdoptedBytes*>(opaque);
+    auto* engine = static_cast<QuickJsEngine*>(JS_GetRuntimeOpaque(rt));
     if (newSize == 0) {
+      if (engine && ptr) engine->adoptedData_.erase(ptr);
       // Takes back the ownership adoptBytes handed to the buffer.
       std::unique_ptr<AdoptedBytes> owned(bytes);
+      if (engine && engine->pendingTake_) {
+        *engine->pendingTake_ = std::move(owned);
+      }
       return nullptr;
     }
-    return bytes->resize(newSize);
+    uint8_t* next = bytes->resize(newSize);
+    if (next && engine) {
+      if (ptr) engine->adoptedData_.erase(ptr);
+      engine->adoptedData_.insert(next);
+    }
+    return next;
   }
   // Every override checks first, before any QuickJS call, so a foreign
   // thread aborts before it can run guest code or touch the runtime.
   void own() const { owner_.check("js::Engine"); }
   [[no_unique_address]] ThreadOwner owner_;
   std::unordered_set<void*> externalBuffers_;
+  std::unordered_set<const void*> adoptedData_;
+  std::unique_ptr<AdoptedBytes>* pendingTake_ = nullptr;
   // native-rules #6: vector of raw JSValue, each freed by hand in the destructor
   std::vector<JSValue> externalBufferRoots_;
   std::function<bool()> interrupt_;
@@ -557,6 +725,26 @@ private:
 
 std::unique_ptr<Engine> createQuickJsEngine() {
   return std::make_unique<QuickJsEngine>();
+}
+
+JSContext* quickJsContext(Engine& engine) {
+  auto* qjs = dynamic_cast<QuickJsEngine*>(&engine);
+  return qjs ? qjs->rawContext() : nullptr;
+}
+
+JSValueConst quickJsRawValue(Engine& engine, const Value& value) {
+  auto* qjs = static_cast<QuickJsEngine*>(&engine);
+  return qjs->rawValue(value);
+}
+
+Value quickJsWrapValue(Engine& engine, JSValue value) {
+  auto* qjs = static_cast<QuickJsEngine*>(&engine);
+  return qjs->wrapOwned(value);
+}
+
+std::unique_ptr<AdoptedBytes> quickJsTakeAdoptedBytes(Engine& engine, JSValueConst value) {
+  auto* qjs = dynamic_cast<QuickJsEngine*>(&engine);
+  return qjs ? qjs->takeAdoptedBytes(value) : nullptr;
 }
 
 void then(Engine& engine, const Value& promise,

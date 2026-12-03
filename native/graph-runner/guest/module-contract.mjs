@@ -157,6 +157,7 @@ export const MODULES = {
       initializeTokenCounter: unavailable("native-addon", "loads the tiktoken tokenizer through importOptionalModule"),
       isApprovingDecision: realRuntime("permission-gate.js"),
       isChunk: guest("@nodetool-ai/protocol"),
+      isHostError: guest("@nodetool-ai/runtime-core/host"),
       isPreapproved: realRuntime("permission-gate.js"),
       isProviderConfigured: providerRegistry,
       isProviderGenerationsUnsupported: pure("a pure helper of the runtime's provider generations"),
@@ -290,6 +291,7 @@ export const MODULES = {
     provider: "host/storage.mjs",
     exports: {
       FileStorageAdapter: unavailable("server-only", "stores in a server directory instead of the assets capability"),
+      InMemoryStorageAdapter: impl("host/storage.mjs"),
       assetKeyCandidates: pure("a pure helper of the storage package"),
       assetObjectKey: pure("a pure helper of the storage package"),
       getMaxLocalUploadBytes: unavailable("server-only", "reads the server's upload limit")
@@ -403,7 +405,7 @@ export const MODULES = {
   "node:fs/promises": {
     provider: "host/fs-promises.mjs",
     exports: Object.fromEntries(
-      ["access", "default", "lstat", "mkdir", "mkdtemp", "open", "readFile", "readdir", "realpath", "rename", "rm", "stat", "unlink", "writeFile"]
+      ["access", "copyFile", "default", "lstat", "mkdir", "mkdtemp", "open", "readFile", "readdir", "realpath", "rename", "rm", "stat", "unlink", "writeFile"]
         .map((name) => [name, impl("host/fs-promises.mjs")])
         .concat([["statfs", unavailable("server-only", "reads free space on the server's disks")]])
     )
@@ -481,6 +483,7 @@ export const MODULES = {
   "node:net": { whole: unavailable("server-only", "opens network servers and sockets") },
   "node:readline": { whole: unavailable("host-binary", "reads the output of a host program line by line") },
   "node:perf_hooks": { whole: pure("Node's perf_hooks module, not the global performance the guest has") },
+  "node:sqlite": { whole: unavailable("native-addon", "Node's built-in sqlite module; guest sqlite uses better-sqlite3") },
   "node:stream": { whole: pure("Node streams") },
   "node:stream/promises": { whole: pure("Node streams") },
   "node:stream/web": { whole: pure("web streams") },
@@ -511,8 +514,8 @@ export const MODULES = {
     provider: "host/sandbox.mjs",
     wrap: true,
     exports: {
-      NODETOOL_API_PRELUDE_FULL: guest("packages/agents/src/codeact/nodetool-api.ts"),
-      TOOLS_PRELUDE: guest("packages/agents/src/codeact/tools-prelude.ts"),
+      mergeCapabilityFacades: guest("packages/agents/src/codeact/nodetool-api-modules.ts"),
+      prepareNodetoolModules: guest("packages/agents/src/codeact/nodetool-api-modules.ts"),
       runInSandbox: impl("host/sandbox.mjs")
     }
   },

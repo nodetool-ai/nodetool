@@ -19,7 +19,15 @@ import type {
   InputMode,
   OutputCorrelation
 } from "@nodetool-ai/protocol";
-import { loadMediaRefBytes, sniffImageMime, extForImageMime, type ProcessingContext } from "@nodetool-ai/runtime";
+import {
+  extForImageMime,
+  isHostError,
+  loadMediaRefBytes,
+  sniffImageMime,
+  type EntityQuery,
+  type EntityRow,
+  type ProcessingContext
+} from "@nodetool-ai/runtime";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
 
 import { entityDefault, imageRefDefault } from "./ref-defaults.js";
@@ -65,6 +73,24 @@ function requireContext(
     throw new Error(`${node} requires a processing context`);
   }
   return context;
+}
+
+async function listAllEntities(
+  context: ProcessingContext,
+  query: EntityQuery = {}
+): Promise<EntityRow[]> {
+  const rows: EntityRow[] = [];
+  let cursor: string | null = null;
+  for (;;) {
+    const page = await context.host.db.entities.list(
+      { ...query, limit: 1000 },
+      cursor
+    );
+    rows.push(...page.rows);
+    if (!page.next) break;
+    cursor = page.next;
+  }
+  return rows;
 }
 
 /**
@@ -201,9 +227,15 @@ export class LoadEntityNode extends BaseNode {
     const picked = (this.entity ?? {}) as Entity;
     const pickedId = trimmed(picked.id);
     if (pickedId) {
-      if (context?.hasModelInterface("getEntity")) {
-        const stored = await context.getEntity(pickedId);
-        if (stored) return stored;
+      if (context) {
+        try {
+          const stored = await context.host.db.entities.get(pickedId);
+          if (stored) return stored;
+        } catch (err) {
+          if (!(isHostError(err) && err.code === "not_granted")) {
+            throw err;
+          }
+        }
       }
       if (trimmed(picked.name) || trimmed(picked.descriptor)) return picked;
       throw new Error(`LoadEntity: entity not found: ${pickedId}`);
@@ -217,7 +249,7 @@ export class LoadEntityNode extends BaseNode {
     }
     const ctx = requireContext("LoadEntity", context);
     const kind = asKind(this.kind);
-    const candidates = await ctx.listEntities({ kind, nameContains: name });
+    const candidates = await listAllEntities(ctx, { kind, nameContains: name });
     const lower = name.toLowerCase();
     const exact = candidates.find(
       (candidate) => trimmed(candidate.name).toLowerCase() === lower
@@ -311,12 +343,13 @@ export class ListEntitiesNode extends BaseNode {
     const tags = stringList(this.tags);
     const nameContains = trimmed(this.name_contains);
     const projectId = trimmed(this.project);
-    return ctx.listEntities({
+    const rows = await listAllEntities(ctx, {
       kind: asKind(this.kind),
       tags: tags.length > 0 ? tags : undefined,
-      nameContains: nameContains || undefined,
-      projectId: projectId || undefined
+      nameContains: nameContains || undefined
     });
+    if (!projectId) return rows;
+    return rows.filter((entity) => entity.project_id === projectId);
   }
 }
 
@@ -425,7 +458,17 @@ export class CreateEntityNode extends BaseNode {
     const description = trimmed(this.description);
     const voiceId = trimmed(this.voice_id);
 
-    const result = await ctx.upsertEntity({
+    let existingIds: Set<string> | null = null;
+    try {
+      const existing = await listAllEntities(ctx);
+      existingIds = new Set(existing.map((row) => row.id));
+    } catch (err) {
+      if (!(isHostError(err) && err.code === "not_granted")) {
+        throw err;
+      }
+    }
+
+    const entity = await ctx.host.db.entities.create({
       kind,
       name,
       descriptor: isString(this.descriptor) ? this.descriptor : "",
@@ -439,7 +482,7 @@ export class CreateEntityNode extends BaseNode {
       }
     });
 
-    return { entity: result.entity, created: result.created };
+    return { entity, created: existingIds ? !existingIds.has(entity.id) : true };
   }
 }
 

@@ -42,7 +42,7 @@ describe("CLI command host policies", () => {
       ],
       { cwd: cliRoot, encoding: "utf8" }
     );
-    const domains = ["audio", "automation", "blender", "code", "core", "data", "document", "game", "image", "integration", "llm", "manimgx", "text", "video"];
+    const domains = ["audio", "automation", "blender", "code", "core", "data", "document", "game", "image", "integration", "llm", "text", "video"];
     const local = [
       ...domains,
       "elevenlabs",

@@ -4,6 +4,28 @@
  * functions, and the context binds `userId` from the run.
  */
 import type { Entity, EntityKind, EntitySource } from "@nodetool-ai/protocol";
+import type {
+  AssetQuery,
+  AssetRow,
+  JobQuery,
+  JobRow,
+  MessageCreate,
+  MessageQuery,
+  MessageRow,
+  ProjectCreate,
+  ProjectPatch,
+  ProjectQuery,
+  ProjectRow,
+  SettingRow,
+  ThreadCreate,
+  ThreadPatch,
+  ThreadQuery,
+  ThreadRow,
+  WorkflowCreate,
+  WorkflowPatch,
+  WorkflowQuery,
+  WorkflowRow
+} from "@nodetool-ai/protocol/api-schemas/host.js";
 
 export interface MessageCreateRequestLike {
   thread_id: string;
@@ -76,6 +98,23 @@ export interface ProcessingContextModelInterfaces {
     userId: string;
     key: string;
   }) => Promise<string | null>;
+  /** List non-secret settings owned by the current user. */
+  listSettings?: (args: {
+    userId: string;
+    keys?: string[];
+  }) => Promise<SettingRow[]>;
+  /** Load one owned asset row (no bytes, no signed URLs). */
+  getAsset?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<AssetRow | null>;
+  /** List owned asset rows with optional filters and cursor paging. */
+  listAssets?: (args: {
+    userId: string;
+    projectId?: string | null;
+    query?: AssetQuery;
+    cursor?: string | null;
+  }) => Promise<{ rows: AssetRow[]; next: string | null }>;
   getJob?: (args: {
     userId: string;
     jobId: string;
@@ -176,51 +215,103 @@ export interface ProcessingContextModelInterfaces {
     userId: string;
     id: string;
   }) => Promise<PersistedRecordLike | null>;
+  /** List persisted image documents owned by the caller, optionally narrowed by project. */
+  listImageDocuments?: (args: {
+    userId: string;
+    projectId?: string;
+    limit?: number;
+  }) => Promise<PersistedRecordLike[]>;
   /** Create a persisted sketch (image document); returns the created document response. */
   createImageDocument?: (args: {
     userId: string;
+    id?: string;
     name: string;
     projectId?: string;
     width: number;
     height: number;
+    backgroundColor?: string;
     document: unknown;
   }) => Promise<PersistedRecordLike>;
+  /** Update a persisted image document; null when missing, foreign, or CAS conflict. */
+  updateImageDocument?: (args: {
+    userId: string;
+    id: string;
+    name?: string;
+    width?: number;
+    height?: number;
+    backgroundColor?: string;
+    document?: unknown;
+    thumbnailAssetId?: string | null;
+    baseUpdatedAt?: string;
+  }) => Promise<PersistedRecordLike | null>;
+  /** Delete a persisted image document owned by the caller. Returns false when missing or foreign. */
+  deleteImageDocument?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<boolean>;
   /** Load a persisted timeline sequence by id; null when missing or not owned. */
   getTimelineSequence?: (args: {
     userId: string;
     id: string;
   }) => Promise<PersistedRecordLike | null>;
+  /** List persisted timeline sequences owned by the caller, optionally narrowed by project. */
+  listTimelineSequences?: (args: {
+    userId: string;
+    projectId?: string;
+    limit?: number;
+  }) => Promise<PersistedRecordLike[]>;
   /** Create a persisted timeline sequence from a full sequence document. */
   createTimelineSequence?: (args: {
     userId: string;
     sequence: unknown;
   }) => Promise<PersistedRecordLike>;
-  /** Replace a persisted timeline sequence's document; null when missing or not owned. */
+  /** Replace a persisted timeline sequence's document; null when missing, foreign, or CAS conflict. */
   updateTimelineSequence?: (args: {
     userId: string;
     id: string;
     sequence: unknown;
+    baseUpdatedAt?: string;
   }) => Promise<PersistedRecordLike | null>;
+  /** Delete a persisted timeline sequence owned by the caller. Returns false when missing or foreign. */
+  deleteTimelineSequence?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<boolean>;
   /** Load a persisted script by id; null when missing or not owned. */
   getScript?: (args: {
     userId: string;
     id: string;
   }) => Promise<PersistedRecordLike | null>;
+  /** List persisted scripts owned by the caller, optionally narrowed by project or timeline. */
+  listScripts?: (args: {
+    userId: string;
+    projectId?: string;
+    timelineId?: string;
+    limit?: number;
+  }) => Promise<PersistedRecordLike[]>;
   /** Create a persisted script from a name + document. */
   createScript?: (args: {
     userId: string;
+    id?: string;
     name?: string;
     projectId?: string;
     document: unknown;
   }) => Promise<PersistedRecordLike>;
-  /** Replace a persisted script's document (and optional timeline link); null when missing or not owned. */
+  /** Replace a persisted script's fields; null when missing, foreign, or CAS conflict. */
   updateScript?: (args: {
     userId: string;
     id: string;
+    name?: string;
     document?: unknown;
     timelineId?: string | null;
+    storyboardId?: string | null;
     baseUpdatedAt?: string;
   }) => Promise<PersistedRecordLike | null>;
+  /** Delete a persisted script owned by the caller. Returns false when missing or foreign. */
+  deleteScript?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<boolean>;
   /** Load a persisted storyboard by id; null when missing or not owned. */
   getStoryboard?: (args: {
     userId: string;
@@ -247,18 +338,25 @@ export interface ProcessingContextModelInterfaces {
   /** Create a persisted storyboard from a name + document. */
   createStoryboard?: (args: {
     userId: string;
+    id?: string;
     name?: string;
     projectId?: string;
     document: unknown;
   }) => Promise<PersistedRecordLike>;
-  /** Replace a persisted storyboard's document (and optional timeline link); null when missing or not owned. */
+  /** Replace a persisted storyboard's document (and optional name/timeline link); null when missing or not owned. */
   updateStoryboard?: (args: {
     userId: string;
     id: string;
+    name?: string;
     document?: unknown;
     timelineId?: string | null;
     baseUpdatedAt?: string;
   }) => Promise<PersistedRecordLike | null>;
+  /** Delete a persisted storyboard owned by the caller. Returns false when missing or foreign. */
+  deleteStoryboard?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<boolean>;
   /** The caller's entity library, optionally narrowed by project, kind, tags or name. */
   listEntities?: (args: {
     userId: string;
@@ -276,6 +374,125 @@ export interface ProcessingContextModelInterfaces {
    * updates the entity it made last time instead of growing the library.
    */
   upsertEntity?: (args: EntityUpsertArgs) => Promise<EntityUpsertResult>;
+  /** Update an existing owned entity by id; null when missing, foreign, or untagged. */
+  updateEntity?: (args: {
+    userId: string;
+    id: string;
+    projectId?: string;
+    kind?: EntityKind;
+    name?: string;
+    descriptor?: string;
+    imageAssetId?: string;
+    description?: string;
+    tags?: string[];
+    voiceId?: string | null;
+    source?: EntitySource;
+  }) => Promise<Entity | null>;
+  /** Untag an owned entity asset by id. Returns false when missing, foreign, or untagged. */
+  deleteEntity?: (args: { userId: string; id: string }) => Promise<boolean>;
+  /** Load one owned workflow row. */
+  getWorkflow?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<WorkflowRow | null>;
+  /** List owned workflow rows with optional filters and cursor paging. */
+  listWorkflows?: (args: {
+    userId: string;
+    projectId?: string | null;
+    query?: WorkflowQuery;
+    cursor?: string | null;
+  }) => Promise<{ rows: WorkflowRow[]; next: string | null }>;
+  /** Create a workflow owned by the caller. */
+  createWorkflow?: (args: {
+    userId: string;
+    projectId?: string | null;
+    input: WorkflowCreate;
+  }) => Promise<WorkflowRow>;
+  /** Update an owned workflow with optional CAS check. */
+  updateWorkflow?: (args: {
+    userId: string;
+    id: string;
+    patch: WorkflowPatch;
+  }) => Promise<WorkflowRow | null>;
+  /** Delete an owned workflow. Returns false when missing or foreign. */
+  deleteWorkflow?: (args: { userId: string; id: string }) => Promise<boolean>;
+  /** Load one owned job row (read-only Host view). */
+  getHostJob?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<JobRow | null>;
+  /** List owned job rows with optional filters and cursor paging. */
+  listJobs?: (args: {
+    userId: string;
+    projectId?: string | null;
+    query?: JobQuery;
+    cursor?: string | null;
+  }) => Promise<{ rows: JobRow[]; next: string | null }>;
+  /** Load one owned thread row. */
+  getThread?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<ThreadRow | null>;
+  /** List owned thread rows with optional filters and cursor paging. */
+  listThreads?: (args: {
+    userId: string;
+    projectId?: string | null;
+    query?: ThreadQuery;
+    cursor?: string | null;
+  }) => Promise<{ rows: ThreadRow[]; next: string | null }>;
+  /** Create a thread owned by the caller. */
+  createThread?: (args: {
+    userId: string;
+    projectId?: string | null;
+    input: ThreadCreate;
+  }) => Promise<ThreadRow>;
+  /** Update an owned thread. */
+  updateThread?: (args: {
+    userId: string;
+    id: string;
+    patch: ThreadPatch;
+  }) => Promise<ThreadRow | null>;
+  /** Delete an owned thread and its messages. Returns false when missing or foreign. */
+  deleteThread?: (args: { userId: string; id: string }) => Promise<boolean>;
+  /** Load one owned message row. */
+  getMessage?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<MessageRow | null>;
+  /** List owned message rows in a thread with cursor paging. */
+  listMessages?: (args: {
+    userId: string;
+    query: MessageQuery;
+    cursor?: string | null;
+  }) => Promise<{ rows: MessageRow[]; next: string | null }>;
+  /** Append a message to an owned thread (Host view). */
+  createHostMessage?: (args: {
+    userId: string;
+    input: MessageCreate;
+  }) => Promise<MessageRow>;
+  /** Load one owned project row. */
+  getProject?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<ProjectRow | null>;
+  /** List owned project rows with optional filters. */
+  listProjects?: (args: {
+    userId: string;
+    query?: ProjectQuery;
+  }) => Promise<ProjectRow[]>;
+  /** Create a project owned by the caller. */
+  createProject?: (args: {
+    userId: string;
+    input: ProjectCreate;
+  }) => Promise<ProjectRow>;
+  /** Update an owned project. */
+  updateProject?: (args: {
+    userId: string;
+    id: string;
+    patch: ProjectPatch;
+  }) => Promise<ProjectRow | null>;
+  /** Delete an owned project. Returns false when missing, foreign, or Personal. */
+  deleteProject?: (args: { userId: string; id: string }) => Promise<boolean>;
 }
 
 /** The arguments {@link ProcessingContextModelInterfaces.upsertEntity} takes. */

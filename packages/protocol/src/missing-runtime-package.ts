@@ -14,7 +14,6 @@ export type RuntimePackageId =
   | "nodejs"
   | "yt-dlp"
   | "rust"
-  | "manimgx"
   | "sd-cpp"
   | "acestep"
   | "wan2gp"
@@ -43,7 +42,6 @@ export const RUNTIME_PACKAGE_NAMES: Readonly<Record<RuntimePackageId, string>> =
   nodejs: "Node.js",
   "yt-dlp": "yt-dlp",
   rust: "Rust",
-  manimgx: "ManimGX",
   "sd-cpp": "stable-diffusion.cpp",
   acestep: "ACE-Step (ace-server)",
   wan2gp: "Wan2GP",
@@ -155,9 +153,6 @@ export function missingRuntimePackageDetails(
   } else if (runtimePackage === "chrome") {
     managed = runtimeAdd ?? managed;
     bringYourOwn = "Or install Google Chrome, or set CHROME_PATH to a Chrome or Chromium executable.";
-  } else if (runtimePackage === "manimgx") {
-    managed = runtimeAdd ?? managed;
-    bringYourOwn = "Or put manimgx on PATH (uv tool install manimgx).";
   } else if (runtimePackage === "rust") {
     managed = runtimeAdd ?? managed;
     bringYourOwn = "Or put cargo and rustc on PATH (install Rust from https://rustup.rs).";
@@ -261,7 +256,6 @@ export function runtimePackageForBinary(binary: string): RuntimePackageId | null
     case "node": return "nodejs";
     case "rustc": case "cargo": return "rust";
     case "yt-dlp": return "yt-dlp";
-    case "manimgx": return "manimgx";
     case "sd-server": return "sd-cpp";
     case "ace-server": return "acestep";
     case "blender": return "blender";

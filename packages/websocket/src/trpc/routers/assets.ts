@@ -1028,6 +1028,7 @@ export const assetsRouter = router({
         jobId: input.job_id,
         timelineId: input.timeline_id,
         favorite: input.favorite,
+        startKey: input.cursor,
         limit: input.page_size
       };
       if (input.project_id !== undefined) {

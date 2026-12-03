@@ -43,10 +43,10 @@ describe("hasExecutable", () => {
 
 describe("detectRuntimes", () => {
   it("reports yt-dlp installed when it is on PATH", async () => {
-    const statuses = await detectRuntimes(["yt-dlp", "manimgx"]);
+    const statuses = await detectRuntimes(["yt-dlp", "blender"]);
     expect(statuses).toEqual([
       { id: "yt-dlp", installed: true },
-      { id: "manimgx", installed: false }
+      { id: "blender", installed: false }
     ]);
   });
 

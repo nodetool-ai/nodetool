@@ -26,6 +26,7 @@ import type {
   ThreadMessagesResultLike
 } from "./model-interfaces.js";
 import type { Workspace } from "./workspace.js";
+import type { Host } from "./host.js";
 
 /**
  * Controls how asset-like values (ImageRef / AudioRef / VideoRef) are
@@ -360,9 +361,15 @@ export interface NodeContextSubgraph<Types extends NodeContextTypes> {
   ) => void;
 }
 
+/** Host interface exposing files, database collections, storage, and secrets. */
+export interface NodeContextHost {
+  readonly host: Host;
+}
+
 /** Every context member node code may use, grouped by concern. */
 export interface NodeContext<Types extends NodeContextTypes = NodeContextTypes>
   extends NodeContextRun<Types>,
+    NodeContextHost,
     NodeContextSecrets,
     NodeContextVariables,
     NodeContextMessages,

@@ -28,8 +28,15 @@ import {
   type ScriptWriterInput,
   type WrittenScript
 } from "@nodetool-ai/protocol";
-import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { generateStructured, resolveEntities } from "@nodetool-ai/runtime";
+import type {
+  ProcessingContext,
+  ScriptCreate,
+  ScriptPatch,
+  ScriptRow,
+  TimelineSequenceCreate,
+  Workspace
+} from "@nodetool-ai/runtime";
+import { generateStructured, isHostError, resolveEntities } from "@nodetool-ai/runtime";
 import { probeDurationSec } from "@nodetool-ai/runtime/media";
 import { concatBytes, encodePcm16Wav } from "@nodetool-ai/audio-nodes";
 import {
@@ -55,9 +62,6 @@ import type {
   VoiceBinding
 } from "@nodetool-ai/protocol/api-schemas/scripts.js";
 import { tagAsNode, tagAsServer } from "@nodetool-ai/nodes-utils";
-import { promises as fs } from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { stringValues } from "./placeholder-values.js";
 import { isString } from "@nodetool-ai/node-sdk";
@@ -72,15 +76,6 @@ type ScriptLineLike = ScriptLine;
 type ScriptSpeakerLike = Speaker;
 type ScriptDocumentLike = { cast: Speaker[]; sections: ScriptSection[] };
 
-interface ScriptResponseLike {
-  id: string;
-  projectId: string;
-  name: string;
-  document: ScriptDocumentLike;
-  timelineId?: string;
-  updatedAt: string;
-}
-
 interface ScriptRefLike {
   type?: string;
   id?: string | null;
@@ -90,7 +85,7 @@ interface ScriptRefLike {
 async function loadScript(
   ref: unknown,
   context: ProcessingContext | undefined
-): Promise<ScriptResponseLike> {
+): Promise<ScriptRow> {
   const scriptRef = (ref ?? {}) as ScriptRefLike;
   if (!scriptRef.id) {
     throw new Error(
@@ -100,13 +95,34 @@ async function loadScript(
   if (!context) {
     throw new Error("Script nodes require a processing context");
   }
-  const script = (await context.getScript(
-    scriptRef.id
-  )) as ScriptResponseLike | null;
+  const script = await context.host.db.scripts.get(scriptRef.id);
   if (!script) {
     throw new Error(`Script not found: ${scriptRef.id}`);
   }
   return script;
+}
+
+function toTimelineDocument(
+  seq: TimelineSequence
+): NonNullable<TimelineSequenceCreate["document"]> {
+  const {
+    id: _id,
+    projectId: _projectId,
+    name: _name,
+    fps: _fps,
+    width: _width,
+    height: _height,
+    durationMs: _durationMs,
+    createdAt: _createdAt,
+    updatedAt: _updatedAt,
+    ...rest
+  } = seq;
+  return {
+    ...rest,
+    tracks: seq.tracks,
+    clips: seq.clips,
+    markers: seq.markers ?? []
+  } as NonNullable<TimelineSequenceCreate["document"]>;
 }
 
 const allLines = (doc: ScriptDocumentLike): ScriptLineLike[] =>
@@ -208,55 +224,50 @@ export class VoiceScriptNode extends BaseNode {
     const doc = script.document;
     const cast = doc.cast ?? [];
 
-    const workDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "nodetool-voice-script-")
-    );
+    const scratchPrefix = `voice-script-${randomUUID()}`;
     let voiced = 0;
-    try {
-      for (const line of allLines(doc)) {
-        const text = line.text.trim();
-        if (!text) continue;
-        const voice = effectiveVoice(line, cast);
-        if (!voice) continue;
-        if (!needsVoicing(line, voice)) continue;
+    for (const line of allLines(doc)) {
+      const text = line.text.trim();
+      if (!text) continue;
+      const voice = effectiveVoice(line, cast);
+      if (!voice) continue;
+      if (!needsVoicing(line, voice)) continue;
 
-        // The line's delivery note, for models that take a direction.
-        const direction = line.direction?.trim() ?? "";
-        const synth = await synthesizeLine(
-          context,
-          text,
-          voice,
-          this.speed,
-          direction
-        );
-        if (!synth) continue;
+      // The line's delivery note, for models that take a direction.
+      const direction = line.direction?.trim() ?? "";
+      const synth = await synthesizeLine(
+        context,
+        text,
+        voice,
+        this.speed,
+        direction
+      );
+      if (!synth) continue;
 
-        const durationMs = await probeDurationMs(
-          synth.bytes,
-          workDir,
-          voiced
-        );
-        const asset = (await context.createAsset({
-          name: `${script.name || "script"}-line-${voiced + 1}`,
-          contentType: synth.contentType,
-          content: synth.bytes
-        })) as { id: string };
+      const durationMs = await probeDurationMs(
+        synth.bytes,
+        context,
+        scratchPrefix,
+        voiced
+      );
+      const asset = (await context.createAsset({
+        name: `${script.name || "script"}-line-${voiced + 1}`,
+        contentType: synth.contentType,
+        content: synth.bytes
+      })) as { id: string };
 
-        const take: ScriptTakeLike = {
-          id: `take_${randomUUID()}`,
-          assetId: asset.id,
-          durationMs,
-          words: [],
-          textSnapshot: line.text,
-          voiceSnapshot: voice,
-          directionSnapshot: direction,
-          createdAt: new Date().toISOString()
-        };
-        await attachTake(context, script.id, line.id, take);
-        voiced += 1;
-      }
-    } finally {
-      await fs.rm(workDir, { recursive: true, force: true });
+      const take: ScriptTakeLike = {
+        id: `take_${randomUUID()}`,
+        assetId: asset.id,
+        durationMs,
+        words: [],
+        textSnapshot: line.text,
+        voiceSnapshot: voice,
+        directionSnapshot: direction,
+        createdAt: new Date().toISOString()
+      };
+      await attachTake(context, script.id, line.id, take);
+      voiced += 1;
     }
 
     return {
@@ -319,7 +330,7 @@ export class ScriptToTimelineNode extends BaseNode {
     if (existingId) {
       // Re-assemble: replace this script's voiceover track/clips, keep any
       // other tracks and clips the editor added.
-      const existing = (await context.getTimelineSequence(
+      const existing = (await context.host.db.timelineSequences.get(
         existingId
       )) as TimelineSequence | null;
       if (!existing) {
@@ -346,9 +357,24 @@ export class ScriptToTimelineNode extends BaseNode {
         (end, c) => Math.max(end, c.startMs + c.durationMs),
         0
       );
-      const saved = (await context.updateTimelineSequence(existingId, seq)) as {
-        id: string;
-      } | null;
+      let saved: { id: string } | null;
+      try {
+        saved = await context.host.db.timelineSequences.update(existingId, {
+          durationMs: Math.round(seq.durationMs),
+          document: toTimelineDocument(seq)
+        });
+      } catch (error) {
+        if (
+          isHostError(error) &&
+          (error.code === "conflict" || error.code === "not_found")
+        ) {
+          throw new Error(
+            "ScriptToTimeline: failed to update the linked timeline",
+            { cause: error }
+          );
+        }
+        throw error;
+      }
       if (!saved) {
         throw new Error("ScriptToTimeline: failed to update the linked timeline");
       }
@@ -357,16 +383,21 @@ export class ScriptToTimelineNode extends BaseNode {
 
     seq = makeSequence({ name, projectId: script.projectId, tracks, clips });
     seq.durationMs = cursorMs;
-    const saved = (await context.createTimelineSequence(seq)) as {
-      id: string;
-    } | null;
+    const saved = await context.host.db.timelineSequences.create({
+      id: seq.id,
+      name: seq.name,
+      fps: seq.fps,
+      width: seq.width,
+      height: seq.height,
+      document: toTimelineDocument(seq)
+    });
     if (!saved) {
       throw new Error("ScriptToTimeline: failed to create the timeline");
     }
     // Link the script to the new sequence (best-effort — a CAS miss doesn't
     // invalidate the timeline we just wrote).
     try {
-      await context.updateScript(script.id, { timelineId: saved.id });
+      await context.host.db.scripts.update(script.id, { timelineId: saved.id });
     } catch (error) {
       console.warn("ScriptToTimeline: failed to link script to timeline", error);
     }
@@ -708,10 +739,10 @@ export class WriteScriptNode extends BaseNode {
       }))
     };
 
-    const saved = (await context.createScript({
+    const saved = await context.host.db.scripts.create({
       name: this.name?.trim() || defaultScriptName(brief),
-      document
-    })) as { id: string } | null;
+      document: document as ScriptCreate["document"]
+    });
     if (!saved) {
       throw new Error("WriteScript: failed to create the script");
     }
@@ -781,11 +812,13 @@ export class FillScriptNode extends BaseNode {
     const script = await loadScript(this.script, context);
     const result = fillScript(script.document, stringValues(this.values));
 
-    const saved = (await context.createScript({
+    const saved = await context.host.db.scripts.create({
       name: this.name?.trim() || script.name,
-      projectId: script.projectId,
-      document: { ...result.document, templateId: script.id }
-    })) as { id: string } | null;
+      document: {
+        ...result.document,
+        templateId: script.id
+      } as ScriptCreate["document"]
+    });
     if (!saved) {
       throw new Error("FillScript: failed to create the filled script");
     }
@@ -819,12 +852,20 @@ async function attachTake(
       }
       line.takes = [...line.takes, take];
       line.currentTakeId = take.id;
-      const saved = await context.updateScript(scriptId, {
-        document: current.document,
-        baseUpdatedAt: current.updatedAt
-      });
-      if (saved) {
+      try {
+        await context.host.db.scripts.update(scriptId, {
+          document: current.document as ScriptPatch["document"],
+          baseUpdatedAt: current.updatedAt
+        });
         return;
+      } catch (err) {
+        if (
+          isHostError(err) &&
+          (err.code === "conflict" || err.code === "not_found")
+        ) {
+          continue;
+        }
+        throw err;
       }
     }
     throw new Error("The script is being modified concurrently");
@@ -919,16 +960,24 @@ async function synthesizeLine(
 
 async function probeDurationMs(
   bytes: Uint8Array,
-  workDir: string,
+  context: ProcessingContext,
+  scratchPrefix: string,
   index: number
 ): Promise<number> {
-  const probePath = path.join(workDir, `line_${index}`);
+  let scratch: Workspace | undefined;
+  const scratchName = `${scratchPrefix}-line_${index}`;
   try {
-    await fs.writeFile(probePath, bytes);
+    scratch = context.host?.io.files("scratch");
+    if (!scratch) return PLACEHOLDER_LINE_MS;
+    await scratch.write(scratchName, bytes);
+    const probePath = await scratch.materialize(scratchName);
     const seconds = (await probeDurationSec(probePath)) ?? 0;
     return seconds > 0 ? Math.round(seconds * 1000) : PLACEHOLDER_LINE_MS;
-  } catch {
+  } catch (error) {
+    if (isHostError(error) && error.code === "cancelled") throw error;
     return PLACEHOLDER_LINE_MS;
+  } finally {
+    await scratch?.delete(scratchName).catch(() => undefined);
   }
 }
 

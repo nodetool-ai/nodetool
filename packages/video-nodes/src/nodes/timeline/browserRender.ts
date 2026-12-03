@@ -86,6 +86,8 @@ export interface BrowserRenderOptions {
   outPath: string;
   /** Scratch space for an intermediate file the server transcodes. */
   workDir: string;
+  /** Host Chromium executable path (e.g. from `CHROME_PATH` setting). */
+  chromePath?: string | null;
   onProgress?: (frame: number, totalFrames: number) => void;
   signal?: AbortSignal;
 }
@@ -179,9 +181,11 @@ const CHROMIUM_ARGS = [
  */
 type LaunchOptions = { channel?: string; executablePath?: string };
 
-function launchCandidates(): { label: string; options: () => Promise<LaunchOptions | null> }[] {
+function launchCandidates(
+  chromePath?: string | null
+): { label: string; options: () => Promise<LaunchOptions | null> }[] {
   const candidates: { label: string; options: () => Promise<LaunchOptions | null> }[] = [];
-  const executablePath = process.env["CHROME_PATH"]?.trim();
+  const executablePath = chromePath?.trim();
   if (executablePath) candidates.push({ label: executablePath, options: async () => ({ executablePath }) });
   candidates.push({ label: "chrome", options: async () => ({ channel: "chrome" }) });
   // Looked up only when reached, so a host with Chrome never touches the disk.
@@ -196,7 +200,9 @@ function launchCandidates(): { label: string; options: () => Promise<LaunchOptio
   return candidates;
 }
 
-async function launchBrowser(): Promise<{ browser: PlaywrightBrowser; label: string }> {
+async function launchBrowser(
+  chromePath?: string | null
+): Promise<{ browser: PlaywrightBrowser; label: string }> {
   let playwright: { chromium: PlaywrightChromium };
   try {
     playwright = await importOptionalModule<{ chromium: PlaywrightChromium }>(
@@ -210,7 +216,7 @@ async function launchBrowser(): Promise<{ browser: PlaywrightBrowser; label: str
     );
   }
   const failures: string[] = [];
-  for (const candidate of launchCandidates()) {
+  for (const candidate of launchCandidates(chromePath)) {
     const options = await candidate.options();
     if (!options) { continue; }
     try {
@@ -566,7 +572,7 @@ async function renderTimelineInBrowserAdmitted(
       server.listen(0, "127.0.0.1", resolve);
     });
     const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    launchPromise = launchBrowser();
+    launchPromise = launchBrowser(opts.chromePath);
     const launched = await Promise.race([launchPromise, aborted]);
     browser = launched.browser;
     if (signal?.aborted) onAbort();

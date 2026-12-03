@@ -94,7 +94,6 @@ Every workspace package under `packages/` with a `package.json`. "Internal" pack
 | `automation-nodes` | `@nodetool-ai/automation-nodes` | Browser control, OS, workspace filesystem, triggers | Published |
 | `integration-nodes` | `@nodetool-ai/integration-nodes` | Google Workspace, mail, secrets, messaging, ComfyUI | Published |
 | `blender-nodes` | `@nodetool-ai/blender-nodes` | Headless Blender render and mesh preparation | Published |
-| `manimgx-nodes` | `@nodetool-ai/manimgx-nodes` | ManimGX math and 3D animation rendering | Published |
 | `game-nodes` | `@nodetool-ai/game-nodes` | Native game asset generation and staging | Published |
 | `fal-nodes` | `@nodetool-ai/fal-nodes` | FAL AI model nodes | Published |
 | `kie-nodes` | `@nodetool-ai/kie-nodes` | Kie.ai model nodes | Published |

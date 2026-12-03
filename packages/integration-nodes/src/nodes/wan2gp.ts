@@ -65,8 +65,10 @@ export async function resolveWan2GPServerUrl(
   const explicit = serverUrl?.trim();
   if (explicit) return explicit;
   const configured = context
-    ? await context.getSetting("WAN2GP_MCP_URL")
-    : process.env["WAN2GP_MCP_URL"];
+    ? context.host
+      ? await context.host.secrets.setting("WAN2GP_MCP_URL")
+      : await context.getSetting("WAN2GP_MCP_URL")
+    : readCredentialEnv("WAN2GP_MCP_URL");
   return configured?.trim() ?? "";
 }
 
@@ -166,7 +168,11 @@ function outputRef(kind: OutputKind, data: Uint8Array, filename: string | undefi
 
 /** The WAN2GP_MCP_TOKEN secret, then the run's environment. Empty when unset. */
 export async function resolveWan2GPToken(context?: ProcessingContext): Promise<string> {
-  const token = context ? await context.getSecret("WAN2GP_MCP_TOKEN") : readCredentialEnv("WAN2GP_MCP_TOKEN");
+  const token = context
+    ? context.host
+      ? await context.host.secrets.get("WAN2GP_MCP_TOKEN")
+      : await context.getSecret("WAN2GP_MCP_TOKEN")
+    : readCredentialEnv("WAN2GP_MCP_TOKEN");
   return token?.trim() ?? "";
 }
 

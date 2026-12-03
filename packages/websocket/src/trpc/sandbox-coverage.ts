@@ -701,6 +701,17 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "Installing an MCP server registers code the host will execute " +
       "and credentials it will hold."
   },
+  "messages.create": {
+    withheld:
+      "Chat history is the record of what a run was asked to do and " +
+      "what it did. A run that could append messages could fabricate " +
+      "conversation history, so the threads module is read-only by design " +
+      "— see capabilities/threads.ts."
+  },
+  "messages.get": {
+    elsewhere:
+      "get_thread returns a thread with its messages."
+  },
   "messages.list": {
     elsewhere:
       "get_thread returns a thread with its messages."
@@ -1449,6 +1460,11 @@ export const SANDBOX_API_COVERAGE: Readonly<
   },
   "games.restoreDraft": {
     gap: "Restoring a revision to the draft is an editor action; the agent has no whole-revision restore capability."
+  },
+  "nativeGames.create": { capability: "native_cpp_game_create" },
+  "nativeGames.get": { capability: "native_cpp_game_get" },
+  "nativeGames.save": {
+    elsewhere: "native_cpp_game_edit validates typed document operations and saves the resulting draft with revision CAS. Sandboxed code uses that operation instead of replacing a native document directly."
   },
   "games.saveDraft": { capability: "edit_native_game" },
   "games.saveDraftDocument": {

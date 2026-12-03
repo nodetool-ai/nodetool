@@ -22,6 +22,7 @@ import {
   storyboardListItem,
   storyboardResponse
 } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
+import { storyboardRecastFilter } from "@nodetool-ai/protocol/api-schemas/host.js";
 import { GAME_STYLE_PRESETS, STYLE_PRESETS } from "@nodetool-ai/protocol";
 import {
   installExampleStoryboard,
@@ -39,7 +40,8 @@ import {
 } from "../../lib/document-access.js";
 
 const listInput = z.object({
-  projectId: z.string().optional()
+  projectId: z.string().optional(),
+  recastOf: storyboardRecastFilter.optional()
 });
 
 const idInput = z.object({ id: z.string() });
@@ -88,16 +90,34 @@ export const storyboardsRouter = router({
   list: protectedProcedure
     .input(listInput)
     .output(z.array(storyboardListItem))
-    .query(({ ctx, input }) =>
+    .query(async ({ ctx, input }) => {
+      if (input.recastOf) {
+        const found = await Storyboard.findRecast({
+          userId: ctx.userId,
+          projectId: input.projectId,
+          templateId: input.recastOf.templateId,
+          recastKey: input.recastOf.recastKey
+        });
+        if (!found) return [];
+        return [
+          {
+            id: found.id,
+            projectId: found.project_id,
+            name: found.name,
+            shotCount: found.toDocument().shots.length,
+            updatedAt: found.updated_at
+          }
+        ];
+      }
       // Summaries, not rows: the shot count comes from the database, so a
       // listing never reads a board's whole document to print one number.
-      input.projectId
+      return input.projectId
         ? Storyboard.listSummaries({
             userId: ctx.userId,
             projectId: input.projectId
           })
-        : Storyboard.listSummaries({ userId: ctx.userId })
-    ),
+        : Storyboard.listSummaries({ userId: ctx.userId });
+    }),
 
   get: protectedProcedure
     .input(idInput)

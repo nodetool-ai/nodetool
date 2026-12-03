@@ -8,6 +8,9 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fsSync from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createLocalWorkspace } from "@nodetool-ai/runtime";
 import { mediaCalls, resetFakeMedia } from "./_fixtures/fake-media.js";
 
 vi.mock("@nodetool-ai/runtime/media", async (importOriginal) =>
@@ -92,10 +95,27 @@ function audioClip(overrides: Record<string, unknown> = {}) {
 }
 
 let posted: Array<Record<string, unknown>> = [];
+const scratchDirs: string[] = [];
 
 function contextFor(seq: unknown) {
+  const getTimelineSequence = vi.fn().mockResolvedValue(seq);
+  let scratch: ReturnType<typeof createLocalWorkspace> | null = null;
   return {
-    getTimelineSequence: vi.fn().mockResolvedValue(seq),
+    host: {
+      db: { timelineSequences: { get: getTimelineSequence } },
+      secrets: { setting: async (key: string) => process.env[key] ?? null },
+      io: {
+        files: () => {
+          if (!scratch) {
+            const dir = fsSync.mkdtempSync(path.join(os.tmpdir(), "nodetool-test-scratch-"));
+            scratchDirs.push(dir);
+            scratch = createLocalWorkspace(dir);
+          }
+          return scratch;
+        }
+      }
+    },
+    getTimelineSequence,
     localPath: vi.fn(async () => null),
     resolveAssetBytes: vi
       .fn()
@@ -156,6 +176,9 @@ beforeEach(() => {
 afterEach(() => {
   if (rendererSetting === undefined) delete process.env["NODETOOL_TIMELINE_RENDERER"];
   else process.env["NODETOOL_TIMELINE_RENDERER"] = rendererSetting;
+  for (const dir of scratchDirs.splice(0)) {
+    fsSync.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe("RenderTimeline — browser path", () => {

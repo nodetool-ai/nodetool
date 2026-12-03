@@ -127,11 +127,14 @@ import {
   hasGraphModelTools
 } from "./graph-model.js";
 import {
-  NODETOOL_API_PRELUDE_FULL,
   buildNodetoolApiPromptSection,
   hasNodetoolApiTools,
   nodetoolApiCoveredToolNames
 } from "./nodetool-api.js";
+import {
+  mergeCapabilityFacades,
+  prepareNodetoolModules
+} from "./nodetool-api-modules.js";
 import {
   isFiniteNumber,
   isNonEmptyString,
@@ -684,10 +687,6 @@ export class CodeActExecutor {
     if (this.withFabric) extraSections.push(FABRIC_PROMPT_SECTION);
     const preludeParts = [CODEACT_PRELUDE];
     if (withGraphModel) preludeParts.push(GRAPH_MODEL_PRELUDE);
-    // Always: `nodetool` carries tool discovery and package discovery, which a
-    // belt with no platform tools still needs. Every method whose tool is
-    // missing throws and names it, so an empty belt degrades to that.
-    preludeParts.push(NODETOOL_API_PRELUDE_FULL);
     this.prelude = preludeParts.join("\n");
 
     // What this step's belt makes importable, and from where.
@@ -996,6 +995,19 @@ export class CodeActExecutor {
           toolCalls: 0
         } satisfies ActionObservation);
       }
+      const preparedApi = prepareNodetoolModules(code);
+      if (!preparedApi.ok) {
+        return JSON.stringify({
+          ok: false,
+          error: preparedApi.error,
+          toolCalls: 0
+        } satisfies ActionObservation);
+      }
+      const effectivePrelude = `${preparedApi.imports}${this.prelude}`;
+      const mergedCapabilities = mergeCapabilityFacades(
+        platform.mount,
+        preparedApi.facades
+      );
       const mount = mountActionModules(
         code,
         this.sandboxPackages,
@@ -1023,7 +1035,7 @@ export class CodeActExecutor {
         async (span) => {
           const startedAt = Date.now();
           const outcome = await runInSandbox({
-            code: `${this.prelude}\n${code}`,
+            code: `${effectivePrelude}\n${code}`,
             context: this.context,
             timeoutMs:
               this.actionTimeoutMs ?? DEFAULT_CODEACT_ACTION_TIMEOUT_MS,
@@ -1035,19 +1047,19 @@ export class CodeActExecutor {
             clock: this.clock,
             limits: STEP_ACTION_SANDBOX_LIMITS,
             modules: mount.modules,
-            capabilities: platform.mount,
+            capabilities: mergedCapabilities,
             globals: {
               ...bridge.globals,
               __finish: finishBridge,
               __searchTools: searchToolsBridge,
               __graphQueues: this.graphQueues,
-              ...dslSourceLineGlobals(actionLineOffset(this.prelude, code), code)
+              ...dslSourceLineGlobals(actionLineOffset(effectivePrelude, code), code)
             }
           });
 
           const failure = outcome.success
             ? null
-            : annotateFailure(outcome.error, outcome.stack, this.prelude, code);
+            : annotateFailure(outcome.error, outcome.stack, effectivePrelude, code);
 
           // A validated finish() completes the step even when the action
           // crashed after recording it — the model cannot retract a validated

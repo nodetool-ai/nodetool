@@ -8,9 +8,12 @@
  * slashes would name directories that do not exist in the work dir.
  */
 import { createHash } from "node:crypto";
-import fs from "node:fs/promises";
 import path from "node:path";
-import type { ProcessingContext } from "@nodetool-ai/runtime";
+import {
+  createLocalWorkspace,
+  type ProcessingContext,
+  type Workspace
+} from "@nodetool-ai/runtime";
 
 type AssetContext = Pick<ProcessingContext, "localPath" | "resolveAssetBytes">;
 
@@ -24,15 +27,26 @@ export function assetFileName(assetId: string): string {
 /**
  * Resolve each asset once to a local file. A file the asset store already
  * keeps on this host is used in place, so a large source is never read into
- * memory; anything else is written into `workDir`.
+ * memory; anything else is written into the scratch workspace or `workDir`.
  */
 export class AssetFiles {
   private readonly files = new Map<string, Promise<string | null>>();
+  private readonly workspace: Workspace;
+  private readonly workDir: string | null;
 
   constructor(
-    private readonly workDir: string,
-    private readonly context: AssetContext
-  ) {}
+    workDirOrWorkspace: string | Workspace,
+    private readonly context: AssetContext,
+    private readonly subDir?: string
+  ) {
+    if (typeof workDirOrWorkspace === "string") {
+      this.workDir = workDirOrWorkspace;
+      this.workspace = createLocalWorkspace(workDirOrWorkspace);
+    } else {
+      this.workDir = null;
+      this.workspace = workDirOrWorkspace;
+    }
+  }
 
   path(assetId: string): Promise<string | null> {
     let pending = this.files.get(assetId);
@@ -48,8 +62,12 @@ export class AssetFiles {
     if (local) return local;
     const { bytes } = await this.context.resolveAssetBytes(assetId);
     if (!bytes) return null;
-    const file = path.join(this.workDir, assetFileName(assetId));
-    await fs.writeFile(file, bytes);
-    return file;
+    const name = assetFileName(assetId);
+    const key = this.subDir ? `${this.subDir}/${name}` : name;
+    await this.workspace.write(key, bytes);
+    if (this.workDir !== null) {
+      return path.join(this.workDir, name);
+    }
+    return this.workspace.materialize(key);
   }
 }

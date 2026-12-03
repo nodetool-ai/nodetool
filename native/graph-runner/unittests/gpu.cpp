@@ -138,18 +138,32 @@ void recipeParamsResolve() {
 }
 
 void codecRoundTrips() {
-  for (bool opaque : {true, false}) {
-    auto px = gradient(7, 5, opaque);
-    auto png = gr::host::encodePng(px.data(), 7, 5);
-    CHECK(png.size() > 33);
-    // IHDR colour type: 2 (RGB) for an opaque image, 6 (RGBA) otherwise.
-    CHECK(png[25] == (opaque ? 2 : 6));
-    gr::host::RgbaImage back = gr::host::decodeImage(png.data(), png.size());
-    CHECK(back.width == 7 && back.height == 5);
-    CHECK(back.pixels == px);
-    uint32_t w = 0, h = 0;
-    gr::host::imageSize(png.data(), png.size(), w, h);
-    CHECK(w == 7 && h == 5);
+  for (const uint32_t dim : {7u, 512u}) {
+    const uint32_t h = dim == 7u ? 5u : 512u;
+    for (bool opaque : {true, false}) {
+      auto px = gradient(dim, h, opaque);
+      auto png = gr::host::encodePng(px.data(), dim, h);
+      CHECK(png.size() > 33);
+      // IHDR colour type: 2 (RGB) for an opaque image, 6 (RGBA) otherwise.
+      CHECK(png[25] == (opaque ? 2 : 6));
+      gr::host::RgbaImage back = gr::host::decodeImage(png.data(), png.size());
+      CHECK(back.width == dim && back.height == h);
+      CHECK(back.pixels == px);
+      uint32_t w = 0, outH = 0;
+      gr::host::imageSize(png.data(), png.size(), w, outH);
+      CHECK(w == dim && outH == h);
+    }
+  }
+  // Strict maxBytes enforcement on multi-strip parallel PNG encode.
+  {
+    auto px = gradient(512, 512, true);
+    bool overflowed = false;
+    try {
+      gr::host::encodePng(px.data(), 512, 512, 1024);
+    } catch (const std::exception&) {
+      overflowed = true;
+    }
+    CHECK(overflowed);
   }
   bool threw = false;
   try {
@@ -663,11 +677,55 @@ void catalogOwnerIsolation() {
     const auto kept = upload(*declined, "declined-job");
     auto png = gr::host::gpuBoundary(*declined, ref(kept));
     CHECK(png && (*png)["value"].value("mimeType", std::string()) == "image/png" && !(*png)["value"].contains("uri"));
-    for (auto* engine : {embedded.get(), declined.get()}) {
+
+    // O1: Default headless mode (readbackIntermediate=false, no outputImages)
+    // strips GPU handles from intermediate node_update / generation_complete
+    // messages without stalling/encoding, while output_update still encodes PNG.
+    auto headless = make();
+    const auto tex = upload(*headless, "headless-job");
+    const Json nodeMsg = {
+        {"type", "node_update"},
+        {"result", {{"output", {{"type", "image"}, {"mimeType", "image/x-gpu-texture"}, {"texture", {{"gpu", tex}}}, {"width", 1}, {"height", 1}}}}}};
+    const Json genMsg = {
+        {"type", "generation_complete"},
+        {"outputs", {{"output", {{"type", "image"}, {"mimeType", "image/x-gpu-texture"}, {"texture", {{"gpu", tex}}}, {"width", 1}, {"height", 1}}}}}};
+    auto strippedNode = gr::host::gpuBoundary(*headless, nodeMsg);
+    auto strippedGen = gr::host::gpuBoundary(*headless, genMsg);
+    CHECK(strippedNode && !(*strippedNode)["result"]["output"].contains("texture") &&
+          !(*strippedNode)["result"]["output"].contains("mimeType") &&
+          !(*strippedNode)["result"]["output"].contains("data") &&
+          (*strippedNode)["result"]["output"]["width"] == 1);
+    CHECK(strippedGen && !(*strippedGen)["outputs"]["output"].contains("texture") &&
+          !(*strippedGen)["outputs"]["output"].contains("data"));
+    auto terminalOut = gr::host::gpuBoundary(*headless, ref(tex));
+    CHECK(terminalOut && (*terminalOut)["value"].value("mimeType", std::string()) == "image/png" &&
+          !(*terminalOut)["value"].value("data", std::string()).empty());
+
+    // Opt-in readbackIntermediate=true encodes intermediate messages too.
+    auto optIn = js::createQuickJsEngine();
+    {
+      auto object = optIn->object();
+      gr::HostOptions options;
+      options.gpu = enabled();
+      options.gpu.readbackIntermediate = true;
+      gr::host::installGpu(*optIn, object, options);
+      optIn->set(optIn->global(), "gpu", object);
+      optIn->set(optIn->global(), "catalogJson", optIn->string(catalogText));
+      optIn->evaluateScript("if (!JSON.parse(gpu.init(catalogJson)).ok) throw Error('optIn init')", "optin-init");
+      const auto optTex = upload(*optIn, "optin-job");
+      Json optNodeMsg = nodeMsg;
+      optNodeMsg["result"]["output"]["texture"]["gpu"] = optTex;
+      auto encodedNode = gr::host::gpuBoundary(*optIn, optNodeMsg);
+      CHECK(encodedNode && (*encodedNode)["result"]["output"].value("mimeType", std::string()) == "image/png" &&
+            !(*encodedNode)["result"]["output"].value("data", std::string()).empty());
+    }
+    for (auto* engine : {embedded.get(), declined.get(), headless.get(), optIn.get()}) {
       engine->releaseRunResources();
     }
     gr::host::gpuEndRun(*embedded, "embedded-job");
     gr::host::gpuEndRun(*declined, "declined-job");
+    gr::host::gpuEndRun(*headless, "headless-job");
+    gr::host::gpuEndRun(*optIn, "optin-job");
   }
   b->releaseRunResources();
   gr::host::gpuEndRun(*b, "same-job");
@@ -1135,6 +1193,147 @@ void gatedWaitsFinishAfterTheSessionStops() {
   CHECK(maxDiff(d->read(inv, w, h), expected) == 0);
   d->releaseRun("gate-stop");
 }
+
+void gateAttachmentFlushesPendingBatch() {
+  auto d = device();
+  CHECK(d != nullptr);
+  if (!d) {
+    return;
+  }
+  const auto pixels = gradient(12, 10, true);
+  const auto src = d->upload(pixels.data(), 12, 10, "review-F4");
+  const auto out =
+      d->run(*catalog, "color.invert@1", Json{{"amount", 0}}, {{"source", src}}, 12, 10, "review-F4");
+  auto gate = std::make_shared<ThreadedGate>(d, /*poll=*/true, /*closeAfterUnits=*/0);
+  d->attachBatchGate(gate);
+  uint32_t w = 0, h = 0;
+  CHECK(maxDiff(d->read(out, w, h), pixels) <= 1);
+  d->detachBatchGate();
+  d->releaseRun("review-F4");
+}
+
+void sparseComputeStartsCleared() {
+  auto d = device();
+  CHECK(d != nullptr);
+  if (!d) {
+    return;
+  }
+  gpu::Catalog custom = *catalog;
+  custom.hash ^= 0xF600u;
+  gpu::Module sparse;
+  sparse.key = "review.sparse@1";
+  sparse.kind = "compute";
+  sparse.entryPoint = "main";
+  sparse.wgsl = R"WGSL(
+    @group(0) @binding(0) var dst: texture_storage_2d<rgba8unorm, write>;
+    @compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id: vec3u) {
+      if (id.x == 0u && id.y == 0u) { textureStore(dst, vec2i(0, 0), vec4f(1, 0, 0, 1)); }
+    }
+  )WGSL";
+  sparse.layout = Json::parse(
+      R"([{"binding":0,"visibility":4,"storageTexture":{"access":"write-only","format":"rgba8unorm"}}])");
+  sparse.bindings.push_back({"dst", 0, gpu::Binding::Kind::StorageTexture});
+  custom.modules.emplace(sparse.key, sparse);
+  const std::string runId = "review-F6";
+  std::vector<uint8_t> pixels(size_t{16} * 16 * 4, 255);
+  const auto src = d->upload(pixels.data(), 16, 16, runId);
+  const auto old = d->run(*catalog, "color.invert@1", Json{{"amount", 0}}, {{"source", src}}, 16, 16, runId);
+  d->release(old);
+  const auto out = d->run(custom, sparse.key, Json::object(), {}, 16, 16, runId);
+  uint32_t w = 0, h = 0;
+  const auto actual = d->read(out, w, h);
+  CHECK(actual[0] == 255 && actual[3] == 255);
+  CHECK(std::all_of(actual.begin() + 4, actual.end(), [](uint8_t v) { return v == 0; }));
+  d->releaseRun(runId);
+}
+
+// Before the fix, submitting after either failed run could abort wgpu-native.
+void failedBatchPassPreservesEarlierWork() {
+  auto d = device();
+  CHECK(d != nullptr);
+  if (!d) {
+    return;
+  }
+  gpu::Catalog custom = *catalog;
+  custom.hash ^= 0xF500u;
+  gpu::Module recipe;
+  recipe.key = "review.failedRecipe@1";
+  recipe.kind = "recipe";
+  recipe.intermediates = Json::object();
+  recipe.passes = Json::parse(R"([
+    {"op":{"id":"color.invert","version":1},"in":{"source":"source"},"out":"output","params":{"amount":1}},
+    {"op":{"id":"color.invert","version":1},"in":{"source":{"kind":"input","name":"missing"}},"out":"output","params":{"amount":1}}
+  ])");
+  custom.modules.emplace(recipe.key, recipe);
+  auto badBinding = custom.module("color.invert@1");
+  badBinding.key = "review.badBinding@1";
+  for (auto& b : badBinding.bindings) {
+    if (b.kind == gpu::Binding::Kind::Texture) {
+      b.name = "undeclared";
+    }
+  }
+  custom.modules.emplace(badBinding.key, badBinding);
+  const std::string runId = "review-F5";
+  const auto pixels = gradient(16, 16, true);
+  const auto src = d->upload(pixels.data(), 16, 16, runId);
+  for (const auto& key : {recipe.key, badBinding.key}) {
+    const auto good =
+        d->run(*catalog, "color.invert@1", Json{{"amount", 0}}, {{"source", src}}, 16, 16, runId);
+    bool threw = false;
+    try {
+      d->run(custom, key, Json{{"amount", 1}}, {{"source", src}}, 16, 16, runId);
+    } catch (const std::exception&) {
+      threw = true;
+    }
+    CHECK(threw);
+    uint32_t w = 0, h = 0;
+    CHECK(maxDiff(d->read(good, w, h), pixels) <= 1);
+  }
+  d->releaseRun(runId);
+}
+
+void textureAndStagingPoolReuse() {
+  auto d = device();
+  CHECK(d != nullptr);
+  if (!d) return;
+  const size_t baseLive = d->liveTextures();
+  // Repeated runs with identical dimensions reuse pooled textures and staging
+  // buffers without leaking stale pixels or inflating liveTextures().
+  for (int i = 0; i < 6; ++i) {
+    const uint8_t r = uint8_t(20 + i * 35);
+    const uint8_t g = uint8_t(220 - i * 30);
+    const uint8_t b = uint8_t(40 + i * 25);
+    std::vector<uint8_t> px(size_t{64} * 64 * 4);
+    for (size_t p = 0; p < px.size(); p += 4) {
+      px[p] = r; px[p + 1] = g; px[p + 2] = b; px[p + 3] = 255;
+    }
+    const std::string runId = "pool-reuse-" + std::to_string(i);
+    uint64_t up = d->upload(px.data(), 64, 64, runId);
+    uint64_t inv = d->run(*catalog, "color.invert@1", Json{{"amount", 1}}, {{"source", up}}, 64, 64, runId);
+    uint32_t w = 0, h = 0;
+    auto out = d->read(inv, w, h);
+    CHECK(w == 64 && h == 64);
+    CHECK(std::abs(int(out[0]) - (255 - r)) <= 1);
+    CHECK(std::abs(int(out[1]) - (255 - g)) <= 1);
+    CHECK(std::abs(int(out[2]) - (255 - b)) <= 1);
+    CHECK(out[3] == 255);
+    d->releaseRun(runId);
+    CHECK(d->liveTextures() == baseLive);
+  }
+  // Exercise staging buffer size-bucketing across smaller and larger textures.
+  for (uint32_t dim : {32u, 48u, 128u, 64u}) {
+    std::vector<uint8_t> px(size_t(dim) * dim * 4, 255);
+    for (size_t p = 0; p < px.size(); p += 4) {
+      px[p] = uint8_t(dim); px[p + 1] = uint8_t(255 - dim); px[p + 2] = 99;
+    }
+    uint64_t up = d->upload(px.data(), dim, dim, "pool-sizes");
+    uint32_t w = 0, h = 0;
+    auto out = d->read(up, w, h);
+    CHECK(w == dim && h == dim && out[0] == uint8_t(dim) && out[1] == uint8_t(255 - dim) && out[2] == 99);
+    d->releaseRun("pool-sizes");
+    CHECK(d->liveTextures() == baseLive);
+  }
+}
 #endif
 
 }  // namespace
@@ -1177,6 +1376,10 @@ int main(int argc, char** argv) {
   gatedWaitsFinishAfterTheSessionStops();
   everyModuleRuns();
   texturesLiveForTheirRun();
+  textureAndStagingPoolReuse();
+  gateAttachmentFlushesPendingBatch();
+  sparseComputeStartsCleared();
+  failedBatchPassPreservesEarlierWork();
   javascriptFunctions();
   alphaConversionsMatchTheFormula();
   catalogOwnerIsolation();

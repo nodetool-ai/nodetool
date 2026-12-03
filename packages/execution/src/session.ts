@@ -485,6 +485,7 @@ async function cleanupWorkspace(
 ): Promise<void> {
   try {
     await context.workspace?.cleanupScratch?.();
+    await context.cleanupHostScratch();
   } catch (err) {
     log.warn("Workspace scratch cleanup failed", {
       jobId,

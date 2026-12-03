@@ -1,0 +1,179 @@
+{
+  "nodes": [
+    {
+      "id": "s0",
+      "type": "nodetool.code.Code",
+      "properties": {
+        "code": "const COUNT = 400;\nconst regions = [\"EMEA\", \"AMER\", \"APAC\", \"LATAM\"];\nconst rows = new Array(COUNT);\nfor (let i = 0; i < COUNT; i++) {\n  rows[i] = {\n    id: i,\n    ok: (i & 1) === 0,\n    score: (i * 17) % 1000,\n    tags: [\"t\" + (i & 7), \"g\" + (i & 3)],\n    m: { a: i & 255, b: (i * 3) & 255 },\n    r: regions[i & 3]\n  };\n}\nreturn { rows };",
+        "timeout": 60,
+        "max_response_mb": 1,
+        "allow_local_network": false,
+        "allow_host_filesystem": false
+      },
+      "dynamic_properties": {},
+      "dynamic_outputs": {
+        "rows": {
+          "type": "any",
+          "type_args": [],
+          "optional": false
+        }
+      }
+    },
+    {
+      "id": "r0",
+      "type": "nodetool.code.Code",
+      "properties": {
+        "code": "const out = new Array(inputs.rows.length);\nfor (let i = 0; i < inputs.rows.length; i++) {\n  const r = inputs.rows[i];\n  out[i] = {\n    id: r.id,\n    ok: r.ok,\n    score: r.score + 1,\n    tags: r.tags,\n    m: { a: r.m.a + 1, b: r.m.b },\n    r: r.r\n  };\n}\nreturn { rows: out };",
+        "timeout": 60,
+        "max_response_mb": 1,
+        "allow_local_network": false,
+        "allow_host_filesystem": false
+      },
+      "dynamic_properties": {
+        "rows": []
+      },
+      "dynamic_outputs": {
+        "rows": {
+          "type": "any",
+          "type_args": [],
+          "optional": false
+        }
+      }
+    },
+    {
+      "id": "r1",
+      "type": "nodetool.code.Code",
+      "properties": {
+        "code": "const out = new Array(inputs.rows.length);\nfor (let i = 0; i < inputs.rows.length; i++) {\n  const r = inputs.rows[i];\n  out[i] = {\n    id: r.id,\n    ok: r.ok,\n    score: r.score + 2,\n    tags: r.tags,\n    m: { a: r.m.a + 1, b: r.m.b },\n    r: r.r\n  };\n}\nreturn { rows: out };",
+        "timeout": 60,
+        "max_response_mb": 1,
+        "allow_local_network": false,
+        "allow_host_filesystem": false
+      },
+      "dynamic_properties": {
+        "rows": []
+      },
+      "dynamic_outputs": {
+        "rows": {
+          "type": "any",
+          "type_args": [],
+          "optional": false
+        }
+      }
+    },
+    {
+      "id": "r2",
+      "type": "nodetool.code.Code",
+      "properties": {
+        "code": "const out = new Array(inputs.rows.length);\nfor (let i = 0; i < inputs.rows.length; i++) {\n  const r = inputs.rows[i];\n  out[i] = {\n    id: r.id,\n    ok: r.ok,\n    score: r.score + 3,\n    tags: r.tags,\n    m: { a: r.m.a + 1, b: r.m.b },\n    r: r.r\n  };\n}\nreturn { rows: out };",
+        "timeout": 60,
+        "max_response_mb": 1,
+        "allow_local_network": false,
+        "allow_host_filesystem": false
+      },
+      "dynamic_properties": {
+        "rows": []
+      },
+      "dynamic_outputs": {
+        "rows": {
+          "type": "any",
+          "type_args": [],
+          "optional": false
+        }
+      }
+    },
+    {
+      "id": "r3",
+      "type": "nodetool.code.Code",
+      "properties": {
+        "code": "const out = new Array(inputs.rows.length);\nfor (let i = 0; i < inputs.rows.length; i++) {\n  const r = inputs.rows[i];\n  out[i] = {\n    id: r.id,\n    ok: r.ok,\n    score: r.score + 4,\n    tags: r.tags,\n    m: { a: r.m.a + 1, b: r.m.b },\n    r: r.r\n  };\n}\nreturn { rows: out };",
+        "timeout": 60,
+        "max_response_mb": 1,
+        "allow_local_network": false,
+        "allow_host_filesystem": false
+      },
+      "dynamic_properties": {
+        "rows": []
+      },
+      "dynamic_outputs": {
+        "rows": {
+          "type": "any",
+          "type_args": [],
+          "optional": false
+        }
+      }
+    },
+    {
+      "id": "agg",
+      "type": "nodetool.code.Code",
+      "properties": {
+        "code": "let total = 0;\nlet active = 0;\nconst byRegion = {};\nfor (let i = 0; i < inputs.rows.length; i++) {\n  const r = inputs.rows[i];\n  total += r.score;\n  if (r.ok) active++;\n  byRegion[r.r] = (byRegion[r.r] || 0) + 1;\n}\nreturn {\n  summary: {\n    count: inputs.rows.length,\n    active,\n    total,\n    byRegion\n  }\n};",
+        "timeout": 60,
+        "max_response_mb": 1,
+        "allow_local_network": false,
+        "allow_host_filesystem": false
+      },
+      "dynamic_properties": {
+        "rows": []
+      },
+      "dynamic_outputs": {
+        "summary": {
+          "type": "any",
+          "type_args": [],
+          "optional": false
+        }
+      }
+    },
+    {
+      "id": "out",
+      "type": "nodetool.output.Output",
+      "properties": {
+        "name": "result"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "eh0",
+      "source": "s0",
+      "sourceHandle": "rows",
+      "target": "r0",
+      "targetHandle": "rows"
+    },
+    {
+      "id": "eh1",
+      "source": "r0",
+      "sourceHandle": "rows",
+      "target": "r1",
+      "targetHandle": "rows"
+    },
+    {
+      "id": "eh2",
+      "source": "r1",
+      "sourceHandle": "rows",
+      "target": "r2",
+      "targetHandle": "rows"
+    },
+    {
+      "id": "eh3",
+      "source": "r2",
+      "sourceHandle": "rows",
+      "target": "r3",
+      "targetHandle": "rows"
+    },
+    {
+      "id": "e_agg",
+      "source": "r3",
+      "sourceHandle": "rows",
+      "target": "agg",
+      "targetHandle": "rows"
+    },
+    {
+      "id": "e_out",
+      "source": "agg",
+      "sourceHandle": "summary",
+      "target": "out",
+      "targetHandle": "value"
+    }
+  ]
+}

@@ -219,6 +219,13 @@
       "type": "(name: keyof ProcessingContextModelInterfaces) => boolean"
     },
     {
+      "name": "host",
+      "group": "host",
+      "kind": "property",
+      "readonly": true,
+      "type": "Host"
+    },
+    {
       "name": "jobId",
       "group": "run",
       "kind": "property",

@@ -41,13 +41,12 @@ describe("host settings", () => {
     for (const env of [oidc, supabase]) {
       expect(
         refusedHostSettingKeys(
-          ["BLENDER_PATH", "MANIMGX_PATH", "FONT_PATH", "OPENAI_API_KEY"],
+          ["BLENDER_PATH", "FONT_PATH", "OPENAI_API_KEY"],
           env
         )
-      ).toEqual(["BLENDER_PATH", "MANIMGX_PATH"]);
+      ).toEqual(["BLENDER_PATH"]);
       const listed = userSettingCatalog(env).map((def) => def.envVar);
       expect(listed).not.toContain("BLENDER_PATH");
-      expect(listed).not.toContain("MANIMGX_PATH");
       expect(listed).toContain("FONT_PATH");
     }
     expect(refusedHostSettingKeys(["BLENDER_PATH"], {})).toEqual([]);

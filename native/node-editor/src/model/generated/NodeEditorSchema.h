@@ -282,7 +282,6 @@ enum class MissingRuntimeDetailsRuntimePackage {
     Nodejs,
     YtDlp,
     Rust,
-    Manimgx,
     SdCpp,
     Acestep,
     Wan2gp,
