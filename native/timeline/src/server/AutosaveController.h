@@ -2,7 +2,13 @@
 
 // Saving a server timeline (PLAN.md M5b; DESIGN.md D4, D31, D34).
 //
-// A save is `POST /trpc/timeline.update` with `{id, baseUpdatedAt, document, fps, width, height}`.
+// A save goes through Host Documents (`timeline.update` on a server) with
+// `{id, baseUpdatedAt, mutationId, editingInstance, document, fps, width, height}`.
+// The request runs on the Host's lanes. The UI thread only waits in an event loop.
+// One save stays pending until the server answers it: a lost reply (Timeout,
+// Offline, Cancelled, a server error) keeps its mutation id, base and body,
+// and the next save repeats it before it sends a newer edit with a new id
+// on the revision that the repeat returned (host interface, section 7.4).
 // `document` is the raw sequence the editor holds (every field the server
 // sent, edited clips included) without the sequence-row fields (id, name,
 // fps, size, duration, timestamps). The server compares `baseUpdatedAt` and
@@ -71,6 +77,8 @@
 #include "server/sync/TimelineMerge.h"
 #include "model/generated/TimelineSchema.h"
 
+#include <nodetool/host/host.h>
+
 #include <QElapsedTimer>
 #include <QDeadlineTimer>
 #include <QJsonObject>
@@ -85,6 +93,7 @@
 #include <cstdio>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class QUndoStack;
@@ -100,6 +109,9 @@ struct SaveTarget {
     // When set, a save goes only to the server that answers with this
     // instance token (ServerClient::setExpectedInstance).
     QString expectedInstance = {};
+    // The Host that saves. Empty: the controller opens a server Host for `server`.
+    // Shared because the app's other document users hold the same Host.
+    std::shared_ptr<nodetool::host::Host> host = {};
 };
 
 struct SaveResult {
@@ -186,6 +198,8 @@ public:
     QString keptCopy() const;
     QString recoveryError() const;
     QString baseUpdatedAt() const { return m_base; }
+    // The mutation id of the save that has no answer yet, or empty.
+    QString pendingMutationId() const { return m_pending ? m_pending->mutationId : QString(); }
     QString earlierCopy() const { return m_earlierCopies.value(0); }
     QString earlierCopyError() const { return m_earlierCopyError; }
     bool restoringEarlier() const { return m_restoringEarlier; }
@@ -245,10 +259,20 @@ private:
     void findEarlierCopies();
     QStringList copyDirs() const;
     SaveResult keepConflictCopy();
-    SaveResult save(ServerClient& client);
+    // `deadlineMs` > 0 cancels the wait after that time; the save stays pending.
+    SaveResult save(int deadlineMs = 0);
+    struct PendingSave {
+        QString mutationId;
+        QString base;
+        nt::schema::Root root;  // the captured root
+        QJsonObject raw;  // its full sequence
+        QByteArray body;  // its saveContent as JSON
+    };
+    nodetool::host::Result<nodetool::host::SaveResult> send(const PendingSave& save, int deadlineMs);
     struct Encoded {
         QJsonObject document;  // the full sequence of the captured root
         QJsonObject content;  // saveContent of the captured root
+        QByteArray body;  // content as compact JSON
     };
     // Encodes `root` on a worker while this thread runs its event loop (D8, D22).
     Encoded encodeOnWorker(const nt::schema::Root& root);
@@ -268,7 +292,11 @@ private:
     QUndoStack* m_undo;
     DocumentFn m_document;
     QString m_base;
-    std::unique_ptr<ServerClient> m_client;
+    std::unique_ptr<ServerClient> m_client;  // reads and copy folder keys only, never a save
+    std::shared_ptr<nodetool::host::Host> m_host;
+    // Ops hold it weakly. Thread-safe post onto this controller's thread.
+    std::shared_ptr<nodetool::host::Receiver> m_receiver;
+    std::optional<PendingSave> m_pending;
     QTimer m_timer;
     QTimer m_deadline;
     QTimer m_retry;

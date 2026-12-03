@@ -277,6 +277,27 @@ public:
         state->postReady();
         return Task(std::move(state));
     }
+    // For Host internals: runs `done` on the thread that completes the operation.
+    // `done` must not block. The returned state cancels the operation.
+    std::weak_ptr<detail::TaskState> forward(std::function<void(Result<T>)> done) && {
+        // Thread-safe: runs each function at once on the posting thread.
+        class Inline final : public Receiver {
+        public:
+            void post(std::function<void()> fn) override { fn(); }
+            std::thread::id callbackThread() const noexcept override { return std::this_thread::get_id(); }
+        };
+        auto state = std::move(m_state);
+        // The pending callback keeps the receiver alive, the state holds it weakly.
+        auto on = std::make_shared<Inline>();
+        {
+            std::lock_guard lock(state->mutex);
+            state->receiver = on;
+            state->done = [on, done = std::move(done)](Result<T> value) { done(std::move(value)); };
+        }
+        std::weak_ptr<detail::TaskState> weak = state;
+        state->postReady();
+        return weak;
+    }
 private:
     friend class Completion<T>;
     explicit Op(std::shared_ptr<detail::OpState<T>> state) : m_state(std::move(state)) {}

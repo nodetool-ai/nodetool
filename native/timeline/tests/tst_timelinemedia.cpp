@@ -160,11 +160,33 @@ public:
     void prefetch(h::MediaRef, h::MediaRequest) override {}
     h::Subscription watchProgress(std::shared_ptr<h::Receiver>, std::function<void(const h::MediaProgress&)>) override { return {}; }
 };
+// Thread-safe. These media tests save no document, so every call is Unsupported.
+class NoDocuments final : public h::Documents {
+public:
+    template<class T> static h::Op<T> unsupported() {
+        h::Completion<T> done;
+        done.complete(h::Error{h::Errc::Unsupported, "no documents in this test", {}});
+        return done.operation();
+    }
+    h::Op<h::DocumentEnvelope> load(h::DocumentKind, std::string, h::Priority) override { return unsupported<h::DocumentEnvelope>(); }
+    h::Op<h::DocumentEnvelope> create(h::DocumentKind, h::Bytes) override { return unsupported<h::DocumentEnvelope>(); }
+    h::Op<h::SaveResult> save(h::SaveRequest) override { return unsupported<h::SaveResult>(); }
+    h::Op<void> remove(h::DocumentKind, std::string) override { return unsupported<void>(); }
+    h::Subscription watch(h::DocumentKind, std::string, std::shared_ptr<h::Receiver>, std::function<void(const h::Change&)>) override { return {}; }
+protected:
+    std::shared_ptr<h::Lane> codecLane() const override { return m_lane; }
+    std::function<h::Op<h::SaveResult>(h::SaveRequest)> saver() const override { return [](h::SaveRequest) { return unsupported<h::SaveResult>(); }; }
+private:
+    // Codec jobs would retain the lane past this stub.
+    std::shared_ptr<h::Lane> m_lane = std::make_shared<h::Lane>(1);
+};
 // Model-thread test Host. Its store records admission without starting downloads.
 class Host final : public h::Host {
 public:
     Store store;
+    NoDocuments documentStore;
     h::MediaStore& media() override { return store; }
+    h::Documents& documents() override { return documentStore; }
     h::Grants grants() const override { return {}; }
     void setProject(std::string) override {}
     void grantMediaRoot(std::filesystem::path) override {}

@@ -16,6 +16,9 @@ struct Request {
     std::map<std::string, std::string> headers;
     Priority priority = Priority::Default;
     bool head = false;
+    // A POST with this JSON body when post is set.
+    bool post = false;
+    std::string body;
 };
 // Immutable wire response, handed from Net to Work.
 struct Response {
@@ -47,6 +50,9 @@ struct ServerOptions {
     std::vector<std::filesystem::path> sharedFolders;
     std::uint64_t cacheBudget = 20ULL * 1024 * 1024 * 1024;
     unsigned connections = 6;
+    // When set, document writes go only to the server that proves this instance
+    // secret on the same connection (compat ServerClient::setExpectedInstance).
+    std::string expectedInstance;
     // 0 uses Lane::workThreads().
     unsigned workThreads = 0;
     // Injection permits socket-free protocol tests. Host owns the supplied transport.

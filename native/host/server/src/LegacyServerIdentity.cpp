@@ -23,8 +23,8 @@ constexpr qsizetype maxResponse = qsizetype{64} * 1024 * 1024;
 
 class Connection {
 public:
-    Connection(int timeout, int deadline, bool tls)
-        : socket(tls ? std::make_unique<QSslSocket>() : std::make_unique<QTcpSocket>()),
+    Connection(int timeout, int deadline, bool tls, std::stop_token stopToken)
+        : stop(std::move(stopToken)), socket(tls ? std::make_unique<QSslSocket>() : std::make_unique<QTcpSocket>()),
           timeoutMs(timeout),
           deadlineMs(deadline) {
         socket->setProxy(QNetworkProxy::NoProxy);
@@ -47,7 +47,7 @@ public:
         }
     }
     bool budget() {
-        if (QThread::currentThread()->isInterruptionRequested()) {
+        if (stop.stop_requested() || QThread::currentThread()->isInterruptionRequested()) {
             socket->abort();
             code = "CANCELLED";
             error = "server write cancelled";
@@ -74,7 +74,7 @@ public:
             if (socket->state() == QAbstractSocket::UnconnectedState) {
                 return fail("server connection closed: " + socket->errorString());
             }
-            qint64 left = 25;  // Also wake to observe thread interruption.
+            qint64 left = stop.stop_possible() ? 5 : 25;  // Also wake to observe a stop or thread interruption.
             if (timeoutMs > 0) {
                 left = std::min(left, timeoutMs - idle.elapsed());
             }
@@ -223,6 +223,7 @@ public:
         out.body = std::move(pending);
         return true;
     }
+    std::stop_token stop;
     std::unique_ptr<QTcpSocket> socket;
     QString code, error;
 
@@ -272,6 +273,11 @@ QString beforeWrite() { return hook ? hook() : QString(); }
 
 WriteResult write(QNetworkRequest request, const QByteArray& secret, const QByteArray& body, QIODevice* file,
                   const QByteArray& tail, int timeoutMs, int deadlineMs) {
+    return write(std::move(request), secret, body, file, tail, timeoutMs, deadlineMs, {});
+}
+
+WriteResult write(QNetworkRequest request, const QByteArray& secret, const QByteArray& body, QIODevice* file,
+                  const QByteArray& tail, int timeoutMs, int deadlineMs, std::stop_token stop) {
     const auto url = request.url();
     if (url.scheme() != u"http" && url.scheme() != u"https") {
         return {{}, "NETWORK", "unsupported server scheme"};
@@ -282,7 +288,7 @@ WriteResult write(QNetworkRequest request, const QByteArray& secret, const QByte
             return {{}, "NETWORK", "invalid request header"};
         }
     }
-    Connection connection(timeoutMs, deadlineMs, url.scheme() == u"https");
+    Connection connection(timeoutMs, deadlineMs, url.scheme() == u"https", std::move(stop));
     auto failure = [&]() -> WriteResult { return {{}, connection.code, connection.error}; };
     auto* ssl = qobject_cast<QSslSocket*>(connection.socket.get());
     if (ssl) {

@@ -160,7 +160,10 @@ public:
                 request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
                 for (const auto& [key, value] : transfer->job.request.headers)
                     request.setRawHeader(QByteArray::fromStdString(key), QByteArray::fromStdString(value));
-                transfer->reply = transfer->job.request.head ? manager.head(request) : manager.get(request);
+                if (transfer->job.request.post) {
+                    request.setHeader(QNetworkRequest::ContentTypeHeader, QByteArrayLiteral("application/json"));
+                    transfer->reply = manager.post(request, QByteArray::fromStdString(transfer->job.request.body));
+                } else transfer->reply = transfer->job.request.head ? manager.head(request) : manager.get(request);
                 transfer->reply->setReadBufferSize(64LL * 1024);
                 const auto weak = std::weak_ptr<Active>(transfer);
                 QObject::connect(transfer->reply, &QNetworkReply::readyRead, &manager, [weak, state] {

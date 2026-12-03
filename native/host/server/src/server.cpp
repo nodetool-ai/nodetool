@@ -1,4 +1,5 @@
 #include <nodetool/host/server.h>
+#include <nodetool/host/compat/ServerIdentity.h>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -63,6 +64,65 @@ Result<QJsonValue> trpc(Result<Response> response) {
     if (!result.contains("data")) return Error{Errc::Corrupt, "missing tRPC result.data", {}};
     return result.value("data");
 }
+// A document procedure's error. Conflict names the current revision in subject.
+// Cancelled, Timeout, Offline and a retryable Internal leave the outcome unknown.
+Error documentError(const QJsonObject& error, int status) {
+    const auto data = error.value("data").toObject();
+    const auto code = data.value("code").toString();
+    const auto apiCode = data.value("apiCode").toString();
+    const auto http = data.value("httpStatus").toInt(status);
+    auto message = error.value("message").toString().toStdString();
+    if (code == "CONFLICT" || apiCode == "ALREADY_EXISTS")
+        return {Errc::Conflict, std::move(message), data.value("currentUpdatedAt").toString().toStdString()};
+    if (code == "NOT_FOUND") return {Errc::NotFound, std::move(message), {}};
+    if (code == "BAD_REQUEST") return {Errc::Invalid, std::move(message), {}};
+    if (code == "UNAUTHORIZED") return {Errc::Unauthorized, std::move(message), {}};
+    if (code == "FORBIDDEN") return {Errc::NotGranted, std::move(message), {}};
+    if (code == "WRONG_SERVER") return {Errc::WrongServer, std::move(message), {}};
+    if (http == 0) return {Errc::Offline, std::move(message), {}, true};
+    if (http == 408 || http == 429 || http >= 500) return {Errc::Internal, std::move(message), code.toStdString(), true};
+    return {Errc::Invalid, std::move(message), code.toStdString()};
+}
+Result<QJsonValue> documentReply(Result<Response> response) {
+    if (!response) return response.error();
+    const auto object = QJsonDocument::fromJson(QByteArray::fromStdString(response.value().body)).object();
+    if (object.contains("error")) return documentError(object.value("error").toObject(), response.value().status);
+    if (response.value().status != 200) return documentError({}, response.value().status);
+    const auto result = object.value("result").toObject();
+    if (!result.contains("data")) return Error{Errc::Corrupt, "missing tRPC result.data", {}};
+    return result.value("data");
+}
+QString router(DocumentKind kind) {
+    switch (kind) {
+    case DocumentKind::Workflow: return "workflows";
+    case DocumentKind::Script: return "scripts";
+    case DocumentKind::Storyboard: return "storyboards";
+    case DocumentKind::ImageDocument: return "sketch";
+    case DocumentKind::Timeline: return "timeline";
+    }
+    return {};
+}
+QString field(const QJsonObject& object, const char* camel, const char* snake) {
+    return object.contains(camel) ? object.value(camel).toString() : object.value(snake).toString();
+}
+Revision revisionOf(const QJsonObject& row) {
+    const auto version = row.contains("schemaVersion") ? row.value("schemaVersion") : row.value("schema_version");
+    return {field(row, "updatedAt", "updated_at").toStdString(), version.toInt(0)};
+}
+Bytes jsonBytes(const QJsonValue& value) {
+    auto json = std::make_shared<const QByteArray>(value.isObject() ? QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact)
+                                                                     : QJsonDocument(value.toArray()).toJson(QJsonDocument::Compact));
+    const auto view = std::as_bytes(std::span(json->constData(), static_cast<std::size_t>(json->size())));
+    return Bytes::adopt(json, view);
+}
+// Thread-safe. One stop of either source stops the combined token.
+struct StopLink {
+    StopLink(std::stop_token a, std::stop_token b)
+        : first(std::move(a), std::function<void()>([this] { source.request_stop(); })),
+          second(std::move(b), std::function<void()>([this] { source.request_stop(); })) {}
+    std::stop_source source;
+    std::stop_callback<std::function<void()>> first, second;
+};
 std::string queryUrl(const QUrl& base, const QString& procedure, const QJsonObject& input) {
     auto url = base.resolved(QUrl("/trpc/" + procedure));
     url.setQuery("input=" + QString::fromLatin1(QUrl::toPercentEncoding(QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact)))), QUrl::StrictMode);
@@ -102,7 +162,7 @@ struct Watch {
     std::function<void(const MediaProgress&)> callback;
 };
 // Immutable queued request. Work owns the authorizer and Net owns its resulting request.
-struct PendingRequest { Request request; Sink sink; Reply reply; };
+struct PendingRequest { Request request; Sink sink; Reply reply; std::stop_token opStop = {}; bool identity = false; };
 // Thread-safe. mutex guards grants, resolution, proof, authorizer queue and admission.
 struct State : std::enable_shared_from_this<State> {
     State(ServerOptions options, Grants initial)
@@ -111,7 +171,8 @@ struct State : std::enable_shared_from_this<State> {
           cache(cache::Options{std::move(options.cacheRoot), serverKey(base),
               !options.accountKey.empty() ? "account-" + cache::digest(options.accountKey).substr(0, 24) :
               !token.empty() ? "token-" + cache::digest(token).substr(0, 12) : "1", options.cacheBudget}),
-          work(std::make_shared<Lane>(options.workThreads ? options.workThreads : Lane::workThreads())), net(options.transport ? std::move(options.transport) : makeTransport(options.connections)) {}
+          work(std::make_shared<Lane>(options.workThreads ? options.workThreads : Lane::workThreads())), net(options.transport ? std::move(options.transport) : makeTransport(options.connections)),
+          expectedInstance(std::move(options.expectedInstance)) {}
     const QUrl base;
     std::mutex mutex;
     Grants grants;
@@ -122,6 +183,7 @@ struct State : std::enable_shared_from_this<State> {
     // Admitted continuations and Host have independent lifetimes.
     std::shared_ptr<Lane> work;
     std::unique_ptr<Transport> net;
+    const std::string expectedInstance;
     std::stop_source stop;
     std::vector<std::weak_ptr<detail::TaskState>> cancellations;
     std::size_t nextPrune = 256;
@@ -199,7 +261,7 @@ struct State : std::enable_shared_from_this<State> {
         cache.signOut();
         return true;
     }
-    void request(Request request, Sink sink, Reply reply) {
+    void request(Request request, Sink sink, Reply reply, std::stop_token opStop = {}, bool identity = false) {
         if (stop.stop_requested()) { reply(detail::cancelled()); return; }
         if (expired()) { reply(Error{Errc::SignedOut, "account signed out", {}}); return; }
         const auto url = base.resolved(QUrl(QString::fromStdString(request.url)));
@@ -208,13 +270,13 @@ struct State : std::enable_shared_from_this<State> {
         }
         request.url = url.toEncoded().toStdString();
         request.headers["accept-encoding"] = "identity";
-        if (!sameOrigin(url, base)) { dispatch({std::move(request), std::move(sink), std::move(reply)}, {}); return; }
+        if (!sameOrigin(url, base)) { dispatch({std::move(request), std::move(sink), std::move(reply), opStop, identity}, {}); return; }
         request.headers["x-nodetool-client"] = "native-host/0.1.0";
-        if (!authorizer) { dispatch({std::move(request), std::move(sink), std::move(reply)}, Authorization{token, {}}); return; }
+        if (!authorizer) { dispatch({std::move(request), std::move(sink), std::move(reply), opStop, identity}, Authorization{token, {}}); return; }
         bool start;
         {
             std::lock_guard lock(mutex);
-            authorizing.push_back({std::move(request), std::move(sink), std::move(reply)});
+            authorizing.push_back({std::move(request), std::move(sink), std::move(reply), opStop, identity});
             start = !authRunning;
             authRunning = true;
         }
@@ -245,14 +307,18 @@ struct State : std::enable_shared_from_this<State> {
         }
         if (!auth.token.empty()) pending.request.headers["authorization"] = "Bearer " + auth.token;
         auto self = shared_from_this();
+        if (pending.identity) { identityWrite(std::move(pending)); return; }
         if (auth.signedOut) net->watchSession(auth.signedOut, [weak = weak_from_this()] {
             if (auto state = weak.lock()) (void)state->post(Priority::Interactive, [state] { state->cache.signOut(); });
         });
         // A Net reply never waits behind the Background gate, so a token refresh
         // that holds one of two Work threads delays no transfer.
         const auto priority = std::min(pending.request.priority, Priority::Default);
+        // The reply keeps the combined stop registered until the transfer ends.
+        auto link = std::make_shared<StopLink>(stop.get_token(), pending.opStop);
+        auto transferStop = link->source.get_token();
         net->send(std::move(pending.request), std::move(pending.sink),
-            [self, reply = std::move(pending.reply), priority](Result<Response> response) mutable {
+            [self, reply = std::move(pending.reply), priority, link](Result<Response> response) mutable {
                 if (!response && (response.error().code == Errc::Offline || response.error().code == Errc::Timeout)) self->reprove();
                 // The Work job and a rejected post share the reply. No file work or metadata parse takes place on Net.
                 auto deliver = std::make_shared<Reply>(std::move(reply));
@@ -260,7 +326,40 @@ struct State : std::enable_shared_from_this<State> {
                     if (self->expired()) fire(deliver, Result<Response>(Error{Errc::SignedOut, "account signed out", {}}));
                     else fire(deliver, std::move(response));
                 }, [deliver](Error error) { fire(deliver, Result<Response>(std::move(error))); });
-            }, stop.get_token());
+            }, transferStop);
+    }
+    // The instance proof and the write share one connection, so this blocks one
+    // Work thread for the write. A stop ends it within T10.
+    void identityWrite(PendingRequest pending) {
+        auto self = shared_from_this();
+        auto deliver = std::make_shared<Reply>(std::move(pending.reply));
+        (void)post(Priority::Interactive, [self, pending = std::move(pending), deliver]() mutable {
+            QNetworkRequest request(QUrl(QString::fromStdString(pending.request.url)));
+            for (const auto& [key, value] : pending.request.headers)
+                request.setRawHeader(QByteArray::fromStdString(key), QByteArray::fromStdString(value));
+            request.setRawHeader("Content-Type", "application/json");
+            StopLink link(self->stop.get_token(), pending.opStop);
+            const auto written = nt::server::identity::write(request, QByteArray::fromStdString(self->expectedInstance),
+                QByteArray::fromStdString(pending.request.body), nullptr, {}, 30000, 0, link.source.get_token());
+            if (!written.code.isEmpty()) {
+                const auto message = written.error.toStdString();
+                fire(deliver, Result<Response>(written.code == "WRONG_SERVER" ? Error{Errc::WrongServer, message, {}} :
+                    written.code == "CANCELLED" ? detail::cancelled() :
+                    written.code == "TIMEOUT" ? Error{Errc::Timeout, message, {}, true} : Error{Errc::Offline, message, {}, true}));
+                return;
+            }
+            Response response{written.response.status, {}, written.response.body.toStdString()};
+            for (auto it = written.response.headers.begin(); it != written.response.headers.end(); ++it)
+                response.headers[it.key().toStdString()] = it.value().toStdString();
+            fire(deliver, Result<Response>(std::move(response)));
+        }, [deliver](Error error) { fire(deliver, Result<Response>(std::move(error))); });
+    }
+    void mutate(const QString& procedure, const QJsonObject& input, std::stop_token opStop, std::function<void(Result<QJsonValue>)> done) {
+        Request post{base.resolved(QUrl("/trpc/" + procedure)).toEncoded().toStdString(), {}, Priority::Interactive};
+        post.post = true;
+        post.body = QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString();
+        request(std::move(post), {}, [done = std::move(done)](Result<Response> response) { done(documentReply(std::move(response))); },
+                std::move(opStop), !expectedInstance.empty());
     }
     void query(const QString& procedure, QJsonObject input, Priority priority, std::function<void(Result<QJsonValue>)> done) {
         request(Request{queryUrl(base, procedure, input), {}, priority}, {}, [weak = weak_from_this(), done = std::move(done)](Result<Response> response) { // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
@@ -663,14 +762,105 @@ private:
     // Facade, admitted operations and Net retain independent state ownership.
     std::shared_ptr<State> m_state;
 };
+
+// Thread-safe. Every job retains State and copies of its inputs, never this facade.
+// watch delivers nothing until the /ws change stream lands (M4).
+class ServerDocuments final : public Documents {
+public:
+    ServerDocuments(std::shared_ptr<State> state, std::string instance) : m_state(std::move(state)), m_instance(std::move(instance)) {}
+    Op<DocumentEnvelope> load(DocumentKind kind, std::string id, Priority p) override {
+        Completion<DocumentEnvelope> completion; auto op = completion.operation(); m_state->track(completion);
+        if (auto error = denied(*m_state, kind, false)) { completion.complete(*error); return op; }
+        const auto url = queryUrl(m_state->base, router(kind) + ".get", {{"id", QString::fromStdString(id)}});
+        m_state->request(Request{url, {}, p}, {}, [completion, kind, id](Result<Response> response) {
+            auto data = documentReply(std::move(response));
+            if (!data) { completion.complete(data.error()); return; }
+            const auto row = data.value().toObject();
+            completion.complete(DocumentEnvelope{kind, id, revisionOf(row), jsonBytes(row)});
+        }, completion.stopToken());
+        return op;
+    }
+    Op<DocumentEnvelope> create(DocumentKind kind, Bytes input) override {
+        Completion<DocumentEnvelope> completion; auto op = completion.operation(); m_state->track(completion);
+        if (auto error = denied(*m_state, kind, true)) { completion.complete(*error); return op; }
+        auto state = m_state;
+        (void)state->post(Priority::Interactive, [state, completion, kind, input = std::move(input)] {
+            const auto view = input.view();
+            const auto body = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char*>(view.data()), static_cast<qsizetype>(view.size()))); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): byte view of UTF-8 JSON
+            if (!body.isObject()) { completion.complete(Error{Errc::Invalid, "document input is not a JSON object", {}}); return; }
+            state->mutate(router(kind) + ".create", body.object(), completion.stopToken(), [completion, kind](Result<QJsonValue> data) {
+                if (!data) { completion.complete(data.error()); return; }
+                const auto row = data.value().toObject();
+                completion.complete(DocumentEnvelope{kind, row.value("id").toString().toStdString(), revisionOf(row), jsonBytes(row)});
+            });
+        }, [completion](Error error) { completion.complete(std::move(error)); });
+        return op;
+    }
+    Op<SaveResult> save(SaveRequest request) override { return send(m_state, m_instance, std::move(request)); }
+    Op<void> remove(DocumentKind kind, std::string id) override {
+        Completion<void> completion; auto op = completion.operation(); m_state->track(completion);
+        if (auto error = denied(*m_state, kind, true)) { completion.complete(*error); return op; }
+        m_state->mutate(router(kind) + ".delete", {{"id", QString::fromStdString(id)}}, completion.stopToken(),
+            [completion](Result<QJsonValue> data) { completion.complete(data ? Result<void>() : Result<void>(data.error())); });
+        return op;
+    }
+    Subscription watch(DocumentKind, std::string, std::shared_ptr<Receiver>, std::function<void(const Change&)>) override { return {}; }
+protected:
+    std::shared_ptr<Lane> codecLane() const override { return m_state->work; }
+    std::function<Op<SaveResult>(SaveRequest)> saver() const override {
+        return [state = m_state, instance = m_instance](SaveRequest request) { return send(state, instance, std::move(request)); };
+    }
+private:
+    static std::optional<Error> denied(State& state, DocumentKind kind, bool write) {
+        std::lock_guard lock(state.mutex);
+        const auto& kinds = write ? state.grants.writeDocuments : state.grants.readDocuments;
+        if (std::find(kinds.begin(), kinds.end(), kind) == kinds.end())
+            return Error{Errc::NotGranted, "document grant denied", write ? "writeDocuments" : "readDocuments"};
+        return {};
+    }
+    static Op<SaveResult> send(const std::shared_ptr<State>& state, const std::string& instance, SaveRequest request) {
+        Completion<SaveResult> completion; auto op = completion.operation(); state->track(completion);
+        if (!detail::mutationIdValid(request.mutationId) || request.base.updatedAt.empty()) {
+            completion.complete(Error{Errc::Invalid, "a save needs a 32-hex mutationId and a base revision", {}});
+            return op;
+        }
+        if (auto error = denied(*state, request.kind, true)) { completion.complete(*error); return op; }
+        if (request.editingInstance.empty()) request.editingInstance = instance;
+        // The body parse and merge run on Work, off the caller's thread.
+        (void)state->post(Priority::Interactive, [state, completion, request = std::move(request)] {
+            const auto view = request.body.view();
+            const auto body = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char*>(view.data()), static_cast<qsizetype>(view.size()))); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): byte view of UTF-8 JSON
+            if (!body.isObject()) { completion.complete(Error{Errc::Invalid, "save input is not a JSON object", {}}); return; }
+            auto input = body.object();
+            const bool workflow = request.kind == DocumentKind::Workflow;
+            input.insert("id", QString::fromStdString(request.id));
+            input.insert(workflow ? "expected_updated_at" : "baseUpdatedAt", QString::fromStdString(request.base.updatedAt));
+            input.insert(workflow ? "mutation_id" : "mutationId", QString::fromStdString(request.mutationId));
+            input.insert(workflow ? "editing_instance" : "editingInstance", QString::fromStdString(request.editingInstance));
+            state->mutate(router(request.kind) + ".update", input, completion.stopToken(), [completion](Result<QJsonValue> data) {
+                if (!data) { completion.complete(data.error()); return; }
+                const auto row = data.value().toObject();
+                SaveResult result{revisionOf(row), {}, field(row, "projectId", "project_id").toStdString(), row.value("replayed").toBool()};
+                for (const auto& path : row.value("stripped").toArray()) result.stripped.push_back(path.toString().toStdString());
+                if (result.revision.updatedAt.empty()) { completion.complete(Error{Errc::Corrupt, "save reply has no updatedAt", {}}); return; }
+                completion.complete(std::move(result));
+            });
+        }, [completion](Error error) { completion.complete(std::move(error)); });
+        return op;
+    }
+    // Facade and admitted operations retain State independently.
+    std::shared_ptr<State> m_state;
+    const std::string m_instance;
+};
 // Thread-safe. Session mutex protects scope. The facade owns shutdown and its store.
 class ServerHost final : public Host {
 public:
-    explicit ServerHost(std::shared_ptr<State> state) : m_state(std::move(state)), m_store(m_state) {}
+    explicit ServerHost(std::shared_ptr<State> state) : m_state(std::move(state)), m_store(m_state), m_documents(m_state, m_instance) {}
     ServerHost(const ServerHost&) = delete;
     ServerHost& operator=(const ServerHost&) = delete;
     ~ServerHost() override { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::milliseconds(20)); }
     MediaStore& media() override { return m_store; }
+    Documents& documents() override { return m_documents; }
     Grants grants() const override { std::lock_guard lock(m_state->mutex); return m_state->grants; }
     void setProject(std::string id) override { std::lock_guard lock(m_state->mutex); m_state->grants.projectId = std::move(id); m_state->resolved.clear(); }
     void grantMediaRoot(fs::path root) override { std::lock_guard lock(m_state->mutex); m_state->grants.mediaRoots.push_back(std::move(root)); }
@@ -703,8 +893,9 @@ public:
 private:
     // Timed-out work retains State independently of the Host facade.
     std::shared_ptr<State> m_state;
-    Store m_store;
     const std::string m_instance = cache::digest(QUuid::createUuid().toString().toStdString()).substr(0, 32);
+    Store m_store;
+    ServerDocuments m_documents;
 };
 }
 fs::path compatibilityPath(Host& host, const MediaLease& lease) {

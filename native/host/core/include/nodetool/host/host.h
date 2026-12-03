@@ -1,5 +1,6 @@
 #pragma once
 
+#include "documents.h"
 #include "lane.h"
 #include "media.h"
 
@@ -12,6 +13,7 @@ struct Grants {
     bool readAssetMedia = false;
     bool readPackageMedia = false;
     std::vector<std::filesystem::path> mediaRoots;
+    std::vector<DocumentKind> readDocuments, writeDocuments;
 };
 
 // Thread-safe. Implementations serialize scope changes and store admission.
@@ -19,6 +21,7 @@ class Host {
 public:
     virtual ~Host() = default;
     virtual MediaStore& media() = 0;
+    virtual Documents& documents() = 0;
     virtual Grants grants() const = 0;
     virtual void setProject(std::string projectId) = 0;
     virtual void grantMediaRoot(std::filesystem::path root) = 0;
