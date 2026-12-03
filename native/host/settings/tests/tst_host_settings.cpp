@@ -1,0 +1,134 @@
+// Host::settings() (D29): the module backend over a fake module call, the
+// server backend over a fake tRPC call, and the memory fake.
+#include "nodetool/host/settings.h"
+
+#include <nlohmann/json.hpp>
+
+#include <atomic>
+#include <cstring>
+#include <iostream>
+#include <set>
+#include <stdexcept>
+#include <thread>
+#include <vector>
+
+using namespace nodetool::host;
+using Json = nlohmann::json;
+namespace {
+void require(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
+
+template<class T> Op<T> ready(Result<T> value) {
+    Completion<T> c;
+    auto op = c.operation();
+    c.complete(std::move(value));
+    return op;
+}
+Bytes bytesOf(const std::string& text) {
+    std::vector<std::byte> out(text.size());
+    std::memcpy(out.data(), text.data(), text.size());
+    return Bytes(std::move(out));
+}
+
+// A stand-in for the module: the rules of settings-module.ts in a set.
+void module() {
+    std::set<std::string> rules;
+    std::vector<std::string> procedures;
+    auto settings = settings::module([&](std::string procedure, std::string input, Priority) {
+        procedures.push_back(procedure);
+        const Json in = Json::parse(input);
+        if (procedure == "settings.setToolRule") {
+            if (in["rule"] == "always_allow") rules.insert(in["name"].get<std::string>());
+            else rules.erase(in["name"].get<std::string>());
+        }
+        if (procedure == "settings.update") {
+            require(in["settings"]["FONT_PATH"] == "/f", "update sends the rows");
+            return ready<Bytes>(bytesOf(R"({"message":"Settings updated successfully"})"));
+        }
+        if (procedure == "settings.list") return ready<Bytes>(bytesOf(R"({"settings":[]})"));
+        if (procedure == "settings.toolRules" || procedure == "settings.setToolRule")
+            return ready<Bytes>(bytesOf(Json{{"alwaysAllow", std::vector<std::string>(rules.begin(), rules.end())}}.dump()));
+        return ready<Bytes>(Error{Errc::NotFound, "no procedure", procedure});
+    });
+    auto after = settings->setToolRule("web_fetch", ToolRule::AlwaysAllow).wait();
+    require(after && after.value() == std::vector<std::string>{"web_fetch"}, "set answers the names");
+    auto listed = settings->alwaysAllowed().wait();
+    require(listed && listed.value() == std::vector<std::string>{"web_fetch"}, "toolRules");
+    require(settings->setToolRule("web_fetch", ToolRule::Ask).wait().value().empty(), "ask removes");
+    require(!settings->setToolRule("", ToolRule::Ask).wait(), "an empty name is refused");
+    require(settings->update({{"FONT_PATH", "/f"}}).wait().has_value(), "update");
+    require(settings->list().wait().has_value(), "list");
+    require(procedures.front() == "settings.setToolRule", "the module procedure names");
+}
+
+void corrupt() {
+    auto settings = settings::module([](std::string, std::string, Priority) { return ready<Bytes>(bytesOf("{}")); });
+    auto listed = settings->alwaysAllowed().wait();
+    require(!listed && listed.error().code == Errc::Corrupt, "a reply without alwaysAllow is Corrupt");
+    auto refused = settings::module([](std::string, std::string, Priority) {
+        return ready<Bytes>(Error{Errc::Unauthorized, "host setting", {}});
+    })->update({{"X", "1"}}).wait();
+    require(!refused && refused.error().code == Errc::Unauthorized, "a module error passes through");
+}
+
+void server() {
+    std::vector<std::pair<std::string, bool>> calls;
+    auto settings = settings::server([&](std::string procedure, std::string, bool mutation) {
+        calls.emplace_back(procedure, mutation);
+        return ready<std::string>(std::string(R"({"groups":[{"id":"web","title":"Web","tools":[
+            {"name":"web_fetch","description":"","category":"external","rule":"always_allow"},
+            {"name":"browser","description":"","category":"external","rule":"ask"}]}]})"));
+    });
+    auto listed = settings->alwaysAllowed().wait();
+    require(listed && listed.value() == std::vector<std::string>{"web_fetch"}, "server list reads the groups");
+    require(settings->setToolRule("web_fetch", ToolRule::AlwaysAllow).wait().has_value(), "server set");
+    require(calls.back() == std::pair<std::string, bool>{"settings.toolPermissions.set", true}, "set is a mutation");
+}
+
+void memory() {
+    auto store = settings::memoryStore();
+    {
+        auto first = settings::memory(store);
+        require(first->setToolRule("web_fetch", ToolRule::AlwaysAllow).wait().has_value(), "set");
+    }
+    auto second = settings::memory(store);
+    require(second->alwaysAllowed().wait().value() == std::vector<std::string>{"web_fetch"}, "a later instance reads the rule");
+}
+
+// Many threads set and read rules at once (TSan).
+void concurrent() {
+    auto store = settings::memoryStore();
+    auto a = settings::memory(store);
+    auto b = settings::memory(store);
+    std::vector<std::thread> threads;
+    std::atomic<int> failures{0};
+    for (int t = 0; t < 8; ++t) {
+        threads.emplace_back([&, t] {
+            auto& s = t % 2 ? *a : *b;
+            for (int i = 0; i < 50; ++i) {
+                if (!s.setToolRule("tool" + std::to_string(t), ToolRule::AlwaysAllow).wait()) ++failures;
+                if (!s.alwaysAllowed().wait()) ++failures;
+                if (!s.update({{"K" + std::to_string(t), std::to_string(i)}}).wait()) ++failures;
+            }
+        });
+    }
+    for (auto& thread : threads) thread.join();
+    require(failures == 0 && a->alwaysAllowed().wait().value().size() == 8, "all rules stored");
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    const std::string which = argc > 1 ? argv[1] : "";
+    try {
+        if (which == "module") module();
+        else if (which == "corrupt") corrupt();
+        else if (which == "server") server();
+        else if (which == "memory") memory();
+        else if (which == "concurrent") concurrent();
+        else { std::cerr << "unknown case " << which << "\n"; return 2; }
+    } catch (const std::exception& e) {
+        std::cerr << "FAIL " << which << ": " << e.what() << "\n";
+        return 1;
+    }
+    std::cout << "ok " << which << "\n";
+    return 0;
+}

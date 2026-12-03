@@ -41,3 +41,10 @@ export const Secret = {
   }
 };
 export * from "../../../../../../packages/models/dist/change-log.js";
+export {
+  userSettingCatalog,
+  refusedHostSettingKeys,
+  hostSettingsRefusalMessage
+} from "../../../../../../packages/models/dist/host-settings.js";
+// The guest keeps no secret cache: secrets stay in the Host (H:D21).
+export function clearSecretCache() {}

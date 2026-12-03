@@ -69,7 +69,7 @@ Result<std::unique_ptr<LocalHost>> LocalHost::open(LocalOptions options, Grants 
 LocalHost::LocalHost(Grants grants, std::unique_ptr<ReadLane> reads, std::shared_ptr<ReadLane> writes, Error writeRefusal)
     : m_grants(std::move(grants)), m_instanceId(newInstanceId()), m_reads(std::move(reads)), m_writes(std::move(writes)),
       m_rows(std::make_unique<Rows>(*m_reads, RowGrants{m_grants.readRows, m_grants.readDocuments})),
-      m_parts(std::make_unique<Parts>()) {
+      m_parts(std::make_unique<Parts>()), m_writeRefusal(writeRefusal) {
     m_parts->documents = std::make_unique<LocalDocuments>(m_writes, std::move(writeRefusal), m_grants.readDocuments,
                                                           m_grants.writeDocuments, m_instanceId);
 }
@@ -77,6 +77,18 @@ LocalHost::LocalHost(Grants grants, std::unique_ptr<ReadLane> reads, std::shared
 LocalHost::~LocalHost() {
     m_rows.reset();
     (void)shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+}
+
+std::function<Op<Bytes>(std::string, std::string, Priority)> LocalHost::writeCaller() const {
+    return [writes = m_writes, refusal = m_writeRefusal](std::string procedure, std::string input, Priority priority) {
+        if (!writes) {
+            Completion<Bytes> refused;
+            auto op = refused.operation();
+            refused.complete(refusal);
+            return op;
+        }
+        return writes->call(std::move(procedure), std::move(input), priority);
+    };
 }
 
 MediaStore& LocalHost::media() { return m_parts->media; }

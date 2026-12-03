@@ -74,7 +74,7 @@ if(BUILD_TESTING)
         NODETOOL_WRITE_FIXTURE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/tests/make-write-fixture.mjs"
         NODETOOL_NODE_EXECUTABLE="${HOST_LOCAL_NODE}")
     target_link_libraries(tst_host_documents PRIVATE nodetool_host_local nodetool_graph_runner gr_sqlite nlohmann_json::nlohmann_json)
-    foreach(case IN ITEMS save probe schema)
+    foreach(case IN ITEMS save probe schema settings)
         add_test(NAME host_documents_${case} COMMAND tst_host_documents ${case})
         set_tests_properties(host_documents_${case} PROPERTIES TIMEOUT 180)
     endforeach()

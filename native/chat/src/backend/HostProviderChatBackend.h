@@ -1,27 +1,26 @@
 #pragma once
 #include "backend/ChatBackend.h"
 #include "nodetool/host/providers.h"
+#include "nodetool/host/secrets.h"
+#include "nodetool/host/settings.h"
 #include <QHash>
 #include <QJsonArray>
 #include <QObject>
+#include <QSet>
 #include <map>
 #include <memory>
 #include <vector>
 namespace nt::chat {
-// Reads provider keys from the environment, such as OPENAI_API_KEY.
-// Thread-safe: it only reads the process environment.
-class EnvSecretSource final : public nodetool::host::SecretSource {
-public:
-  std::optional<std::string> read(std::string_view name) override;
-};
-
 // A backend that runs agent turns through the Host provider guest
 // (nodetool::host::ProviderHost::runTurn) with no server. It answers the
 // model picker from listProviders and listModels, and keeps threads and
 // history in memory. The guest runs execute_code (CodeAct) and web_fetch.
 // Each web_fetch call waits for the person: the backend emits a
 // tool_approval_request, and the session's tool_approval_response goes back
-// through ProviderHost::answerApproval.
+// through ProviderHost::answerApproval. Keys come from Host::secrets(), and
+// settings.secrets.upsert stores one there (H:D28). "Always allow" is a tool
+// rule in Host::settings(): a tool with the rule runs without asking, in
+// this turn and after a restart (H:D29).
 //
 // GUI thread only. Host results arrive on Host threads and come back to this
 // object through a receiver before any Reply or Events call.
@@ -29,7 +28,11 @@ class HostProviderChatBackend : public QObject, public ChatBackend {
   Q_OBJECT
   Q_DISABLE_COPY_MOVE(HostProviderChatBackend)
 public:
+  // The provider host reads its keys from `secrets`. Null `secrets` keeps
+  // options.secrets. Null `settings`: "Always allow" lasts for this object only.
   HostProviderChatBackend(nodetool::host::ProviderOptions options,
+                          std::unique_ptr<nodetool::host::Secrets> secrets,
+                          std::unique_ptr<nodetool::host::Settings> settings,
                           QObject *parent = nullptr);
   ~HostProviderChatBackend() override;
   // Empty when the provider guest opened.
@@ -63,6 +66,7 @@ private:
     QString threadId;
     std::uint64_t turnId = 0;
     std::string id;
+    QString name;
   };
   void flushAssistant(const QString &threadId, Turn &turn);
   Thread &thread(const QString &id);
@@ -70,6 +74,10 @@ private:
   void answerProviders(bool catalog, Reply reply);
   void answerModels(const QString &provider, Reply reply);
   void startTurn(const QJsonObject &message);
+  void runTurn(const QJsonObject &message);
+  void loadRules();
+  void saveSecret(const QJsonObject &input, Reply reply);
+  void listSecrets(Reply reply);
   void onChunks(const QString &threadId,
                 std::span<const nodetool::host::ChatChunk> chunks);
   void onEnd(const QString &threadId,
@@ -79,6 +87,9 @@ private:
   void store(const QString &threadId, QJsonObject message);
   void keep(nodetool::host::Task task);
 
+  // Declared before m_host, so the provider host ends first.
+  std::unique_ptr<nodetool::host::Secrets> m_secrets;
+  std::unique_ptr<nodetool::host::Settings> m_settings;
   std::unique_ptr<nodetool::host::ProviderHost> m_host;
   std::shared_ptr<GuiReceiver> m_receiver;
   QString m_openError;
@@ -92,6 +103,11 @@ private:
   QString m_modelsError;
   std::vector<std::pair<QString, Reply>> m_modelWaiters;
   bool m_modelsRunning = false;
+  // Tool names with the "Always allow" rule. Turns wait until they load.
+  QSet<QString> m_alwaysAllow;
+  bool m_rulesLoaded = false;
+  bool m_rulesLoading = false;
+  std::vector<QJsonObject> m_waitingTurns;
   QString m_initialThread;
   Events m_events;
   quint64 m_generation = 0;

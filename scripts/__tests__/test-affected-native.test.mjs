@@ -475,7 +475,7 @@ describe("build directories and helpers", () => {
 });
 
 describe("Host components (nested projects under native/host/)", () => {
-  const HOST_PARTS = ["host/cache", "host/core", "host/fake", "host/local", "host/providers", "host/server"];
+  const HOST_PARTS = ["host/cache", "host/core", "host/fake", "host/local", "host/providers", "host/secrets", "host/server", "host/settings"];
   const affected = (files) => affectedComponents(files).map((c) => c.name);
 
   it("discovers each Host part as a project of its own, beside the top native/host project", () => {

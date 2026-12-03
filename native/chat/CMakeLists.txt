@@ -67,12 +67,21 @@ if(NOT TARGET nodetool_host_providers)
     add_subdirectory(../host/providers ${CMAKE_CURRENT_BINARY_DIR}/host-providers EXCLUDE_FROM_ALL)
     set(BUILD_TESTING ${chat_build_testing})
 endif()
+# Keys (Host::secrets) and tool rules (Host::settings), without their tests.
+foreach(part IN ITEMS secrets settings)
+    if(NOT TARGET nodetool_host_${part})
+        set(chat_build_testing ${BUILD_TESTING})
+        set(BUILD_TESTING OFF)
+        add_subdirectory(../host/${part} ${CMAKE_CURRENT_BINARY_DIR}/host-${part} EXCLUDE_FROM_ALL)
+        set(BUILD_TESTING ${chat_build_testing})
+    endif()
+endforeach()
 set(CHAT_PROVIDER_GUEST_BUNDLE "${CMAKE_CURRENT_BINARY_DIR}/host-providers/provider-guest.js")
 add_library(nodetool_chat_host_backend STATIC
     src/backend/HostProviderChatBackend.h src/backend/HostProviderChatBackend.cpp
     src/backend/ClaudeAgentChatBackend.h src/backend/ClaudeAgentChatBackend.cpp)
 target_include_directories(nodetool_chat_host_backend PUBLIC src)
-target_link_libraries(nodetool_chat_host_backend PUBLIC nodetool_chat nodetool_host_providers)
+target_link_libraries(nodetool_chat_host_backend PUBLIC nodetool_chat nodetool_host_providers nodetool_host_secrets nodetool_host_settings)
 target_compile_definitions(nodetool_chat_host_backend PUBLIC
     NODETOOL_PROVIDER_GUEST_BUNDLE="${CHAT_PROVIDER_GUEST_BUNDLE}")
 add_dependencies(nodetool_chat_host_backend provider_guest_bundle)

@@ -5,6 +5,7 @@
 #include "nodetool/host/local/reads.h"
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -48,6 +49,11 @@ public:
     Rows& rows() noexcept { return *m_rows; }
     // Completes when the read guest has loaded, or with its load error.
     Op<ReadStats> readStarted() { return m_reads->started(); }
+    // Calls a procedure of the write instance, such as the settings
+    // procedures that Host::settings() uses (settings::module). The function
+    // holds the Write lane, never this Host. When local writes are off, it
+    // fails with their refusal.
+    std::function<Op<Bytes>(std::string procedure, std::string input, Priority priority)> writeCaller() const;
 
     MediaStore& media() override;
     Documents& documents() override;
@@ -71,6 +77,7 @@ private:
     std::shared_ptr<ReadLane> m_writes;
     std::unique_ptr<Rows> m_rows;  // borrows *m_reads, so it is destroyed first
     std::unique_ptr<Parts> m_parts;
+    Error m_writeRefusal;
 };
 
 } // namespace nodetool::host::local

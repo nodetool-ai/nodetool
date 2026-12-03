@@ -1,0 +1,218 @@
+/**
+ * The `settings` service module (service-modules.md S7): the user's setting
+ * rows and saved tool rules. The server's `settings` and
+ * `settings.toolPermissions` routers call it through `createNodeClient`, and
+ * the Host's write instance bundles it (H:D29). Secret values are not in
+ * this module: the server keeps them in its routers, the Host in its key
+ * store (H:D21).
+ */
+
+import { z } from "zod";
+import {
+  Secret,
+  Setting,
+  clearSecretCache,
+  hostSettingsRefusalMessage,
+  refusedHostSettingKeys,
+  userSettingCatalog
+} from "@nodetool-ai/models";
+import { defineModule, type Caller, type NodeClient } from "@nodetool-ai/service-module";
+import {
+  listOutput,
+  toolPermissionsSetInput,
+  type ToolPermissionRule
+} from "@nodetool-ai/protocol/api-schemas/settings.js";
+
+/** One JSON array of rule keys in this settings row. */
+export const TOOL_RULES_SETTING_KEY = "tool_permissions.always_allow";
+
+/** Rule keys are tool names, or `tool:target` for a narrowed approval. */
+const MAX_RULE_KEY_LENGTH = 256;
+
+function parseRuleKeys(value: string | undefined | null): string[] {
+  if (!value) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter(
+      (key): key is string =>
+        typeof key === "string" && key.length > 0 && key.length <= MAX_RULE_KEY_LENGTH
+    );
+  } catch {
+    // A hand-edited or truncated row reads as "no saved rules", which is the
+    // safe reading: every tool asks again.
+    return [];
+  }
+}
+
+async function loadRuleKeys(userId: string): Promise<Set<string>> {
+  const row = await Setting.find(userId, TOOL_RULES_SETTING_KEY);
+  return new Set(parseRuleKeys(row?.value));
+}
+
+/** What the caller's process adds to the module. */
+export interface SettingsHost {
+  /** The cloud profile hides host settings and the environment fallback. */
+  cloud: boolean;
+  /** The process environment, for settings with no row. */
+  env(name: string): string | undefined;
+  /**
+   * The names of the stored secrets. Default: the `Secret` rows. The Host
+   * keeps its keys outside the database and answers none (H:D21).
+   */
+  secretKeys?(userId: string): Promise<Iterable<string>>;
+  /** After a setting row changed, for caches outside the module. */
+  afterWrite?(userId: string, key: string): void;
+}
+
+/** The setting rows to write. Values become strings. */
+export const settingsUpdateInput = z.object({
+  settings: z.record(z.string(), z.unknown())
+});
+export type SettingsUpdateInput = z.infer<typeof settingsUpdateInput>;
+
+const noInput = z.object({}).optional();
+
+/** The rule keys set to "Always allow", sorted. */
+export interface ToolRules {
+  alwaysAllow: string[];
+}
+
+/** A refusal the router maps to FORBIDDEN. */
+export class SettingsRefusal extends Error {
+  readonly status = 403;
+}
+
+export const settings = defineModule({
+  name: "settings",
+  version: 1,
+  hostApi: 1,
+  concurrency: "serial",
+  needs: { db: "write" },
+  procedures: {
+    list: {
+      shape: "call",
+      effect: "read",
+      input: noInput,
+      output: listOutput,
+      async run(_input: unknown, ctx, host: SettingsHost) {
+        const userId = ctx.caller.userId;
+        const settingsMap = new Map(
+          (await Setting.listForUser(userId)).map((s) => [s.key, s.value])
+        );
+        // Presence only: the values are never read here.
+        const secretKeys = new Set(
+          host.secretKeys
+            ? await host.secretKeys(userId)
+            : (await Secret.listForUser(userId, 1000))[0].map((s) => s.key)
+        );
+        const env = (name: string) => (host.cloud ? undefined : host.env(name));
+        const catalog = userSettingCatalog();
+        const rows = [];
+        for (const def of catalog) {
+          if (def.isSecret) continue;
+          rows.push({
+            package_name: def.packageName,
+            env_var: def.envVar,
+            group: def.group,
+            description: def.description,
+            enum: def.enum ?? null,
+            value: settingsMap.get(def.envVar) ?? env(def.envVar) ?? null,
+            is_secret: false
+          });
+        }
+        // A secret shows "****" when configured, in a row or the environment.
+        for (const def of catalog) {
+          if (!def.isSecret) continue;
+          const configured = secretKeys.has(def.envVar) || Boolean(host.env(def.envVar));
+          rows.push({
+            package_name: def.packageName,
+            env_var: def.envVar,
+            group: def.group,
+            description: def.description,
+            enum: null,
+            value: configured ? "****" : null,
+            is_secret: true
+          });
+        }
+        return { settings: rows };
+      }
+    },
+    update: {
+      shape: "call",
+      effect: "write",
+      input: settingsUpdateInput,
+      output: { trusted: true },
+      async run(input: SettingsUpdateInput, ctx, host: SettingsHost) {
+        const userId = ctx.caller.userId;
+        const hidden = refusedHostSettingKeys(Object.keys(input.settings));
+        if (hidden.length > 0) {
+          throw new SettingsRefusal(hostSettingsRefusalMessage(hidden));
+        }
+        for (const [key, value] of Object.entries(input.settings)) {
+          await Setting.upsert({ userId, key, value: String(value ?? "") });
+          clearSecretCache(userId, key);
+          host.afterWrite?.(userId, key);
+        }
+        return { message: "Settings updated successfully" };
+      }
+    },
+    toolRules: {
+      shape: "call",
+      effect: "read",
+      input: noInput,
+      output: { trusted: true },
+      async run(_input: unknown, ctx): Promise<ToolRules> {
+        return { alwaysAllow: [...(await loadRuleKeys(ctx.caller.userId))].sort() };
+      }
+    },
+    /** Sets one rule. Writing "ask" for a key that has no rule writes nothing. */
+    setToolRule: {
+      shape: "call",
+      effect: "write",
+      input: toolPermissionsSetInput,
+      output: { trusted: true },
+      async run(
+        input: { name: string; rule: ToolPermissionRule },
+        ctx
+      ): Promise<ToolRules> {
+        const userId = ctx.caller.userId;
+        const keys = await loadRuleKeys(userId);
+        const had = keys.has(input.name);
+        if (input.rule === "always_allow") {
+          keys.add(input.name);
+        } else {
+          keys.delete(input.name);
+        }
+        const alwaysAllow = [...keys].sort();
+        if (had !== keys.has(input.name)) {
+          await Setting.upsert({
+            userId,
+            key: TOOL_RULES_SETTING_KEY,
+            value: JSON.stringify(alwaysAllow),
+            description: "Tools that run in chat without asking"
+          });
+        }
+        return { alwaysAllow };
+      }
+    }
+  },
+  errorOf(error) {
+    if (!(error instanceof SettingsRefusal)) return undefined;
+    return { code: "Unauthorized", message: error.message, status: 403 };
+  }
+});
+
+export type SettingsClient = NodeClient<typeof settings.procedures>;
+
+/** The always-allow rule keys of a caller, as a set. */
+export async function alwaysAllowedTools(
+  client: SettingsClient,
+  caller: Caller
+): Promise<Set<string>> {
+  return new Set((await client.toolRules(undefined, caller)).alwaysAllow);
+}

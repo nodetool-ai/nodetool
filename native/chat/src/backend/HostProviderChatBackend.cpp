@@ -93,14 +93,6 @@ std::vector<host::ChatMessage> requestMessages(const QJsonArray &history) {
 }
 } // namespace
 
-std::optional<std::string> EnvSecretSource::read(std::string_view name) {
-  const auto value = qgetenv(std::string(name).c_str());
-  if (value.isEmpty()) {
-    return std::nullopt;
-  }
-  return value.toStdString();
-}
-
 // Posts Host deliveries to the backend's thread. Thread-safe: m_mutex guards
 // m_target. Queued calls to a destroyed target are dropped by Qt.
 class HostProviderChatBackend::GuiReceiver final : public host::Receiver {
@@ -126,10 +118,15 @@ std::vector<std::string> HostProviderChatBackend::grantedProviders() {
   return {"openai", "anthropic", "gemini", "groq"};
 }
 
-HostProviderChatBackend::HostProviderChatBackend(host::ProviderOptions options,
-                                                 QObject *parent)
-    // Shared: the Host holds the receiver weakly while an operation runs.
-    : QObject(parent), m_receiver(std::make_shared<GuiReceiver>(this)) {
+HostProviderChatBackend::HostProviderChatBackend(
+    host::ProviderOptions options, std::unique_ptr<host::Secrets> secrets,
+    std::unique_ptr<host::Settings> settings, QObject *parent)
+    : QObject(parent), m_secrets(std::move(secrets)), m_settings(std::move(settings)),
+      // Shared: the Host holds the receiver weakly while an operation runs.
+      m_receiver(std::make_shared<GuiReceiver>(this)) {
+  if (m_secrets) {
+    options.secrets = m_secrets->source();
+  }
   host::ProviderGrants grants;
   grants.providerIds = grantedProviders();
   grants.providerChat = true;
@@ -141,6 +138,80 @@ HostProviderChatBackend::HostProviderChatBackend(host::ProviderOptions options,
   }
   m_initialThread = newId();
   thread(m_initialThread).row["title"] = "Local chat";
+  loadRules();
+}
+
+void HostProviderChatBackend::loadRules() {
+  if (m_rulesLoaded || m_rulesLoading) {
+    return;
+  }
+  if (!m_settings) {
+    m_rulesLoaded = true;
+    return;
+  }
+  m_rulesLoading = true;
+  keep(m_settings->alwaysAllowed().then(
+      m_receiver, [self = QPointer(this)](host::Result<std::vector<std::string>> rules) {
+        if (!self) {
+          return;
+        }
+        self->m_rulesLoading = false;
+        self->m_rulesLoaded = true;
+        // A failed read leaves every tool asking, the safe reading.
+        if (rules) {
+          for (const auto &name : rules.value()) {
+            self->m_alwaysAllow.insert(fromStd(name));
+          }
+        }
+        for (const auto &message : std::exchange(self->m_waitingTurns, {})) {
+          self->runTurn(message);
+        }
+      }));
+}
+
+void HostProviderChatBackend::saveSecret(const QJsonObject &input, Reply reply) {
+  if (!m_secrets) {
+    later(std::move(reply), {}, QStringLiteral("No key store in this backend"));
+    return;
+  }
+  const auto key = input["key"].toString();
+  keep(m_secrets->set(toStd(key), toStd(input["value"].toString()))
+           .then(m_receiver, [self = QPointer(this), generation = m_generation, key,
+                              reply = std::move(reply)](host::Result<void> done) {
+             if (!self || generation != self->m_generation) {
+               return;
+             }
+             if (!done) {
+               reply({}, fromStd(done.error().message));
+               return;
+             }
+             // The new key's provider lists its models at the next picker load.
+             self->m_models.reset();
+             reply(QJsonObject{{"key", key}, {"is_configured", true}}, {});
+           }));
+}
+
+void HostProviderChatBackend::listSecrets(Reply reply) {
+  if (!m_secrets) {
+    later(std::move(reply), {}, QStringLiteral("No key store in this backend"));
+    return;
+  }
+  keep(m_secrets->list().then(
+      m_receiver, [self = QPointer(this), generation = m_generation,
+                   reply = std::move(reply)](host::Result<std::vector<host::SecretInfo>> listed) {
+        if (!self || generation != self->m_generation) {
+          return;
+        }
+        if (!listed) {
+          reply({}, fromStd(listed.error().message));
+          return;
+        }
+        QJsonArray rows;
+        for (const auto &info : listed.value()) {
+          rows.append(QJsonObject{{"key", fromStd(info.name)}, {"is_configured", info.configured}});
+        }
+        reply(QJsonObject{{"secrets", rows}, {"next_key", QJsonValue()}}, {});
+      }));
 }
 
 HostProviderChatBackend::~HostProviderChatBackend() {
@@ -149,6 +220,7 @@ HostProviderChatBackend::~HostProviderChatBackend() {
   m_calls.clear();
   m_host.reset();
 }
+
 
 QJsonArray HostProviderChatBackend::history(const QString &threadId) const {
   const auto found = m_threads.constFind(threadId);
@@ -179,6 +251,9 @@ void HostProviderChatBackend::close() {
   m_modelWaiters.clear();
   m_modelsRunning = false;
   m_models.reset();
+  // m_calls held the rule load, if one ran: the next turn starts another.
+  m_rulesLoading = false;
+  m_waitingTurns.clear();
 }
 
 void HostProviderChatBackend::keep(host::Task task) {
@@ -224,6 +299,10 @@ void HostProviderChatBackend::call(const QString &procedure,
       rows.append(*--it);
     }
     later(std::move(reply), QJsonObject{{"messages", rows}, {"next", QString{}}}, {});
+  } else if (procedure == "settings.secrets.upsert") {
+    saveSecret(input, std::move(reply));
+  } else if (procedure == "settings.secrets.list") {
+    listSecrets(std::move(reply));
   } else if (!m_host && procedure.startsWith("models.")) {
     later(std::move(reply), {}, m_openError);
   } else if (procedure == "models.providers") {
@@ -263,6 +342,7 @@ void HostProviderChatBackend::answerProviders(bool catalog, Reply reply) {
           if (catalog) {
             rows.append(QJsonObject{{"provider", id},
                                     {"name", fromStd(provider.name)},
+                                    {"keys", QJsonArray{fromStd(provider.keyName)}},
                                     {"configured", provider.configured}});
           } else if (provider.configured) {
             rows.append(QJsonObject{{"provider", id},
@@ -347,6 +427,14 @@ bool HostProviderChatBackend::send(const QJsonObject &command) {
     }
     const auto decision = command["decision"].toString();
     const bool approved = decision == "allow" || decision == "allow_always";
+    if (decision == "allow_always") {
+      // Later calls of this tool run without asking, after a restart too.
+      m_alwaysAllow.insert(found->name);
+      if (m_settings) {
+        keep(m_settings->setToolRule(toStd(found->name), host::ToolRule::AlwaysAllow)
+                 .then(m_receiver, [](host::Result<std::vector<std::string>>) {}));
+      }
+    }
     const auto answered = m_host->answerApproval(found->turnId, found->id, approved);
     m_approvals.erase(found);
     return answered.has_value();
@@ -369,6 +457,15 @@ bool HostProviderChatBackend::send(const QJsonObject &command) {
 }
 
 void HostProviderChatBackend::startTurn(const QJsonObject &message) {
+  if (!m_rulesLoaded) {
+    m_waitingTurns.push_back(message);
+    loadRules();
+    return;
+  }
+  runTurn(message);
+}
+
+void HostProviderChatBackend::runTurn(const QJsonObject &message) {
   const auto threadId = message["thread_id"].toString();
   auto &entry = thread(threadId);
   const auto earlier = entry.history;
@@ -391,7 +488,9 @@ void HostProviderChatBackend::startTurn(const QJsonObject &message) {
   request.history = requestMessages(earlier);
   request.userInput = toStd(promptText(message["content"]));
   request.tools = {host::GuestTool::CodeAct, host::GuestTool::WebFetch};
-  request.needsApproval = {host::GuestTool::WebFetch};
+  if (!m_alwaysAllow.contains(QStringLiteral("web_fetch"))) {
+    request.needsApproval = {host::GuestTool::WebFetch};
+  }
   // A new turn replaces a running one in the same thread.
   m_turns.erase(threadId);
   m_approvals.removeIf([&](auto it) { return it.value().threadId == threadId; });
@@ -466,9 +565,14 @@ void HostProviderChatBackend::onChunks(const QString &threadId,
       break;
     }
     case host::ChatChunk::Kind::ApprovalRequest: {
-      const auto approvalId = QStringLiteral("%1:%2").arg(chunk.approval.turnId).arg(fromStd(chunk.approval.id));
-      m_approvals.insert(approvalId, {threadId, chunk.approval.turnId, chunk.approval.id});
       const auto name = fromStd(chunk.approval.name);
+      // "Always allow" given earlier in this turn: no second card.
+      if (m_alwaysAllow.contains(name)) {
+        (void)m_host->answerApproval(chunk.approval.turnId, chunk.approval.id, true);
+        break;
+      }
+      const auto approvalId = QStringLiteral("%1:%2").arg(chunk.approval.turnId).arg(fromStd(chunk.approval.id));
+      m_approvals.insert(approvalId, {threadId, chunk.approval.turnId, chunk.approval.id, name});
       deliver(threadId, {{"type", "tool_approval_request"},
                          {"approval_id", approvalId},
                          {"name", name},

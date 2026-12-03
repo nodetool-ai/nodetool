@@ -10,7 +10,8 @@
  * Every `native/<name>/` directory whose CMake files declare ctest tests is a
  * project. So is each nested project listed in PROJECTS, such as the Host
  * parts `host/core`, `host/cache`, `host/fake`, `host/local`,
- * `host/providers` and `host/server` under native/host/. A nested project's
+ * `host/providers`, `host/secrets`, `host/settings` and `host/server` under
+ * native/host/. A nested project's
  * files belong to it, not to its parent, unless the parent builds it. Its
  * build directory is `--build <name>=<dir>`, else
  * `NODETOOL_<NAME>_BUILD_DIR` with `-` and `/` as `_`
@@ -178,8 +179,8 @@ export const PROJECTS = {
   // as a file under native/timeline/ does.
   timeline: {
     // timeline-player builds host/core and host/server, the tests link
-    // host/fake, and native/chat builds host/providers.
-    dependsOn: ["kernels", "host/server", "host/fake", "host/providers"],
+    // host/fake, and native/chat builds host/providers, host/secrets and host/settings.
+    dependsOn: ["kernels", "host/server", "host/fake", "host/providers", "host/secrets", "host/settings"],
     sharedDirs: [
       "native/timeline-player",
       "native/juce-bridge",
@@ -207,9 +208,10 @@ export const PROJECTS = {
   "juce-bridge": {
     partOf: "timeline"
   },
-  // The chat app's Host backend builds host/providers (native/chat/CMakeLists.txt).
+  // The chat app's Host backend builds host/providers, host/secrets and
+  // host/settings (native/chat/CMakeLists.txt).
   chat: {
-    dependsOn: ["host/providers"]
+    dependsOn: ["host/providers", "host/secrets", "host/settings"]
   },
   // The Host parts (D26): nested projects, each with its own build and tests.
   // Each CMakeLists.txt adds the parts it names here through add_subdirectory.
@@ -218,6 +220,9 @@ export const PROJECTS = {
   "host/fake": { dependsOn: ["host/core"] },
   "host/local": { dependsOn: ["host/core", "graph-runner"] },
   "host/providers": { dependsOn: ["host/core", "graph-runner"] },
+  // Keys (D28) build native/account for the OS credential store.
+  "host/secrets": { dependsOn: ["host/core", "account"] },
+  "host/settings": { dependsOn: ["host/core"] },
   // The server reads native/account/qt/include.
   "host/server": { dependsOn: ["host/cache", "host/fake"], sharedDirs: ["native/account/qt/include"] }
 };

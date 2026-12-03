@@ -13,16 +13,6 @@
 #include <algorithm>
 using namespace nt::chat;
 namespace {
-// Thread-safe: an immutable map.
-class MapSecrets final : public nodetool::host::SecretSource {
-public:
-  std::optional<std::string> read(std::string_view name) override {
-    if (name == "ANTHROPIC_API_KEY" || name == "OPENAI_API_KEY") {
-      return std::string("sk-test-chat");
-    }
-    return std::nullopt;
-  }
-};
 QString text(QAbstractItemModel *model, int row) {
   return model->data(model->index(row, 0), MessageModel::TextRole).toString();
 }
@@ -83,28 +73,43 @@ class HostBackendTests : public QObject {
                                  session->turnStatus() != "stopping",
                              15000);
   }
-private slots:
-  void initTestCase() {
-    QVERIFY(settingsDir.isValid());
-    isolateTestAppSettings(settingsDir.path());
-  }
-  void init() {
+  // The key store and the rule rows outlive a backend, as the keychain and
+  // the database outlive one run of the app.
+  std::shared_ptr<nodetool::host::SecretItems> keys;
+  std::shared_ptr<nodetool::host::settings::MemoryStore> rules;
+  // Opens a backend and a session on the same keys and rules: a restart.
+  void start() {
+    session.reset();
+    backend.reset();
     QSettings(QSettings::IniFormat, QSettings::UserScope, "NodeTool",
               "ModelPicker").clear();
-    server = std::make_unique<fake_vendor::Server>(fake_vendor::Dialect::Anthropic);
-    openai = std::make_unique<fake_vendor::Server>(fake_vendor::Dialect::OpenAI);
     nodetool::host::ProviderOptions options;
     options.guestBundle = NODETOOL_PROVIDER_GUEST_BUNDLE;
     options.baseUrls = {{"anthropic", server->origin()}, {"openai", openai->origin()}};
     options.publicPolicy = {"http,https", loopbackHttp, anyAddress};
-    options.secrets = std::make_shared<MapSecrets>();
-    backend = std::make_unique<HostProviderChatBackend>(std::move(options));
+    backend = std::make_unique<HostProviderChatBackend>(
+        std::move(options), nodetool::host::secrets::local(keys, {"OPENAI_API_KEY", "ANTHROPIC_API_KEY"}),
+        nodetool::host::settings::memory(rules));
     QCOMPARE(backend->openError(), QString());
     session = std::make_unique<ChatSession>();
     session->connectToBackend(backend.get());
     QTRY_COMPARE(session->selectedThreadId(), backend->initialThreadId());
     QTRY_VERIFY(!session->historyLoading());
     QTRY_VERIFY_WITH_TIMEOUT(session->modelCatalog()->loaded(), 15000);
+  }
+private slots:
+  void initTestCase() {
+    QVERIFY(settingsDir.isValid());
+    isolateTestAppSettings(settingsDir.path());
+  }
+  void init() {
+    keys = nodetool::host::secrets::memoryItems();
+    QVERIFY(keys->write("ANTHROPIC_API_KEY", "sk-test-chat"));
+    QVERIFY(keys->write("OPENAI_API_KEY", "sk-test-chat"));
+    rules = nodetool::host::settings::memoryStore();
+    server = std::make_unique<fake_vendor::Server>(fake_vendor::Dialect::Anthropic);
+    openai = std::make_unique<fake_vendor::Server>(fake_vendor::Dialect::OpenAI);
+    start();
   }
   void cleanup() {
     session.reset();
@@ -218,6 +223,56 @@ private slots:
     const auto row = toolRow(session->messages(), "web_fetch");
     QCOMPARE(row["displayStatus"].toString(), QString("Failed"));
     QVERIFY2(row["resultText"].toString().contains("denied"), qPrintable(row["resultText"].toString()));
+  }
+  // "Always allow" runs the tool, is stored as a tool rule, and after a
+  // restart the same tool runs without a card.
+  void alwaysAllowSurvivesRestart() {
+    useOpenAI();
+    say("SCENARIO:agent-web");
+    const auto approval = waitForApproval();
+    QVERIFY(!approval.isEmpty());
+    session->allowActionAlways(approval["actionId"].toString());
+    waitIdle();
+    QVERIFY2(session->turnStatus() == "idle", qPrintable(session->error()));
+    QVERIFY(fetchedPage());
+    auto stored = nodetool::host::settings::memory(rules)->alwaysAllowed().wait();
+    QVERIFY(stored && stored.value() == std::vector<std::string>{"web_fetch"});
+    const auto before = openai->requests().size();
+    start();
+    useOpenAI();
+    say("SCENARIO:agent-web");
+    waitIdle();
+    QVERIFY2(session->turnStatus() == "idle", qPrintable(session->error()));
+    QVERIFY(pendingApproval(session->messages()).isEmpty());
+    const auto requests = openai->requests();
+    QVERIFY(std::any_of(requests.begin() + static_cast<std::ptrdiff_t>(before), requests.end(),
+                        [](const auto &r) { return r.path == "/page"; }));
+  }
+  // A key saved in the chat's key card reaches the provider, and still does
+  // after a restart. No environment variable is read.
+  void savedKeyStreamsAfterRestart() {
+    QVERIFY(keys->remove("OPENAI_API_KEY"));
+    QVERIFY(keys->remove("ANTHROPIC_API_KEY"));
+    start();
+    session->loadProviderKeys();
+    QTRY_VERIFY_WITH_TIMEOUT(!session->providerKeys().isEmpty(), 15000);
+    bool listed = false;
+    for (const auto &row : session->providerKeys()) {
+      if (row.toMap()["key"] == "OPENAI_API_KEY") {
+        listed = !row.toMap()["configured"].toBool();
+      }
+    }
+    QVERIFY(listed);
+    session->saveProviderKey("OPENAI_API_KEY", " sk-test-chat ");
+    QTRY_COMPARE_WITH_TIMEOUT(session->providerKeyStatus(), QString("OpenAI is connected."), 15000);
+    QCOMPARE(keys->read("OPENAI_API_KEY"), std::optional<std::string>("sk-test-chat"));
+    start();
+    useOpenAI();
+    say("hello");
+    waitIdle();
+    QVERIFY2(session->turnStatus() == "idle", qPrintable(session->error()));
+    QCOMPARE(session->messages()->rowCount(), 2);
+    QVERIFY(!text(session->messages(), 1).isEmpty());
   }
   void cancelDuringApproval() {
     useOpenAI();

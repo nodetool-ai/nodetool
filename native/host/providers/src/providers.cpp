@@ -1005,7 +1005,7 @@ public:
             for (const auto& p : offeredProviders()) {
                 if (!shared->granted(p.id)) continue;
                 const bool configured = shared->readKey(p);
-                out.push_back({p.id, p.name, {Capability::Chat}, configured, configured ? "" : "no key"});
+                out.push_back({p.id, p.name, {Capability::Chat}, configured, configured ? "" : "no key", p.keyName});
             }
             return Result<std::vector<ProviderInfo>>(std::move(out));
         });

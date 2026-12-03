@@ -1,11 +1,15 @@
 {
   "name": "documents",
-  "version": 2,
+  "version": 3,
   "hostApi": 1,
   "concurrency": "serial",
   "needs": { "db": "write", "folders": "write" },
   "procedures": {
     "save": { "shape": "call", "effect": "write", "transaction": false },
-    "load": { "shape": "call", "effect": "read", "transaction": false }
+    "load": { "shape": "call", "effect": "read", "transaction": false },
+    "settings.list": { "shape": "call", "effect": "read", "transaction": false },
+    "settings.update": { "shape": "call", "effect": "write", "transaction": false },
+    "settings.toolRules": { "shape": "call", "effect": "read", "transaction": false },
+    "settings.setToolRule": { "shape": "call", "effect": "write", "transaction": false }
   }
 }

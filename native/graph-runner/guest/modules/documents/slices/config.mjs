@@ -22,3 +22,7 @@ export const getManagedWorkspaceDir = () => {
 export const getDefaultAssetsPath = () => {
   throw new Error("the documents write instance has no asset store");
 };
+// The settings module (S7): the setting catalog and the host-setting rule.
+export { settingCatalog, settingDefinition } from "../../../../../../packages/config/dist/setting-catalog.js";
+export { isServerEnvOnlySetting } from "../../../../../../packages/config/dist/host-settings.js";
+export { isCloudProfileEnv } from "../../../../../../packages/config/dist/server-credentials.js";

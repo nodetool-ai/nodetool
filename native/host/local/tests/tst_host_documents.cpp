@@ -3,6 +3,7 @@
 //   tst_host_documents save     load, save, lost-reply replay, edit B survives, conflict, file
 //   tst_host_documents probe    an older local server keeps writes off, a current one does not
 //   tst_host_documents schema   a database without the change_log triggers keeps writes off
+//   tst_host_documents settings a tool rule written through the write instance survives a reopen (H:D29)
 #include "nodetool/host/local/host.h"
 
 #include <nlohmann/json.hpp>
@@ -261,6 +262,39 @@ void schema(const Fixture& f) {
     }
 }
 
+// The settings procedures of the write instance, called as Host::settings()
+// calls them. A second Host on the same database stands in for a restart.
+void settings(const Fixture& f) {
+    {
+        auto opened = local::LocalHost::open(f.options, grants());
+        CHECK(opened.has_value());
+        if (!opened) return;
+        auto call = opened.value()->writeCaller();
+        auto empty = call("settings.toolRules", "{}", Priority::Interactive).wait();
+        CHECK(empty && Json::parse(text(empty.value()))["alwaysAllow"].empty());
+        auto set = call("settings.setToolRule", R"({"name":"web_fetch","rule":"always_allow"})", Priority::Interactive).wait();
+        CHECK(set && Json::parse(text(set.value()))["alwaysAllow"] == Json::array({"web_fetch"}));
+        auto bad = call("settings.setToolRule", R"({"name":"","rule":"always_allow"})", Priority::Interactive).wait();
+        CHECK(!bad && bad.error().code == Errc::Invalid);
+        auto listed = call("settings.list", "{}", Priority::Interactive).wait();
+        CHECK(listed && Json::parse(text(listed.value()))["settings"].is_array());
+    }
+    auto reopened = local::LocalHost::open(f.options, grants());
+    CHECK(reopened.has_value());
+    if (!reopened) return;
+    auto again = reopened.value()->writeCaller()("settings.toolRules", "{}", Priority::Interactive).wait();
+    CHECK(again && Json::parse(text(again.value()))["alwaysAllow"] == Json::array({"web_fetch"}));
+    // The row the web Settings page reads (tool-permission-rules.ts).
+    sqlite3* raw = nullptr;
+    CHECK(sqlite3_open_v2(f.database.string().c_str(), &raw, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK);
+    const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, &sqlite3_close);
+    sqlite3_stmt* stmt = nullptr;
+    CHECK(sqlite3_prepare_v2(db.get(), "select value from nodetool_settings where user_id = 'u1' and key = 'tool_permissions.always_allow'", -1, &stmt, nullptr) == SQLITE_OK);
+    const std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> owned(stmt, &sqlite3_finalize);
+    CHECK(stmt && sqlite3_step(stmt) == SQLITE_ROW &&
+          std::string(reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0))) == R"(["web_fetch"])");  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): SQLite text
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -269,6 +303,7 @@ int main(int argc, char** argv) {
     if (which == "save") save(f);
     if (which == "probe") probe(f);
     if (which == "schema") schema(f);
+    if (which == "settings") settings(f);
     fs::remove_all(f.dir);
     std::fprintf(stderr, "%s: %d failure(s)\n", which.c_str(), failures);
     return failures == 0 ? 0 : 1;

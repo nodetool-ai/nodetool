@@ -1,4 +1,4 @@
-// The write instance of documents (H:7.1, service-modules.md S4): documents.save
+// The write instance of documents (H:7.1, service-modules.md S4, S7): documents.save
 // of @nodetool-ai/document-services on a writable connection, with the project
 // file sync on the granted folders, and documents.load on the same shared
 // read functions as the read instance. One call runs at a time (serial), which
@@ -7,6 +7,7 @@ import "./env.mjs";
 import { defineModule } from "@nodetool-ai/service-module";
 import { serveModule } from "@nodetool-ai/service-module/guest";
 import { documents } from "@nodetool-ai/document-services/module";
+import { settings } from "@nodetool-ai/document-services/settings-module";
 import * as reads from "@nodetool-ai/document-services/reads/index";
 import { LOOSE_PROJECT_ID, ModelObserver, Project, Workspace as WorkspaceRow, initWritableDb } from "@nodetool-ai/models";
 import { setProjectFolderResolver } from "@nodetool-ai/runtime";
@@ -85,11 +86,25 @@ const writeInstance = defineModule({
         if (!row) throw Object.assign(new Error(`${input.kind} ${input.id} not found`), { status: 404 });
         return JSON.parse(JSON.stringify(row));
       }
-    }
+    },
+    // The settings module (S7) on the same writable connection (H:D29).
+    ...Object.fromEntries(
+      Object.entries(settings.procedures).map(([name, procedure]) => [
+        `settings.${name}`,
+        {
+          ...procedure,
+          run(input, ctx, env) {
+            openDatabase();
+            return procedure.run(input, ctx, env);
+          }
+        }
+      ])
+    )
   },
   // apiCode: the router's API error code, so a caller of either runtime can
   // tell the same refusals apart (WORKFLOW_NOT_FOUND from NOT_FOUND).
   errorOf: (error) =>
+    settings.errorOf?.(error) ??
     (documents.errorOf?.(error) && { ...documents.errorOf(error), apiCode: error.code }) ??
     (typeof error?.status === "number"
       ? { code: error.status === 404 ? "NotFound" : error.status === 400 ? "Invalid" : "Internal", message: error.message }
@@ -100,6 +115,10 @@ const writeInstance = defineModule({
 // commit and runs phase 3 before the next call (H:7.4).
 const host = {
   answerAtCommit: true,
+  // The settings module: no cloud profile, and no environment fallback in the guest.
+  cloud: false,
+  env: () => undefined,
+  secretKeys: async () => [],
   afterCommitFailed(step, documentId, error) {
     globalThis.__host.log("warn", `documents.save ${documentId}: ${step} failed after the commit: ${error?.message ?? error}`);
   }

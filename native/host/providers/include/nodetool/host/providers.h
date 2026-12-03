@@ -5,6 +5,7 @@
 #pragma once
 
 #include "nodetool/host/result.h"
+#include "nodetool/host/secret_source.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -42,6 +43,7 @@ struct ProviderInfo {
     std::vector<Capability> capabilities;
     bool configured = false;
     std::string unavailableReason;
+    std::string keyName;  // the secret name, such as OPENAI_API_KEY
 };
 struct ToolCallChunk { std::string id, name, argsJson; };
 struct ChatMessage {
@@ -148,13 +150,6 @@ public:
     virtual Op<Embeddings> embed(EmbeddingRequest request) = 0;
 };
 
-// Holds a key by name. Thread-safe. Called on the Work lane only.
-class SecretSource {
-public:
-    virtual ~SecretSource() = default;
-    virtual std::optional<std::string> read(std::string_view name) = 0;
-};
-
 // Where a URL outside every provider's origins may go. The default is the
 // safeFetch policy. Tests replace it to reach a loopback server.
 struct ProviderPublicPolicy {
@@ -170,7 +165,8 @@ struct ProviderGuestStats {
     std::uint64_t netRequests = 0, netRefused = 0, socketsClosed = 0;
 };
 
-// Value. `secrets` null: no keys (a keychain source is not built yet).
+// Value. `secrets` null: no keys. Host::secrets() gives the source of the
+// keychain or of a fake (nodetool_host_secrets).
 struct ProviderOptions {
     std::filesystem::path guestBundle;
     std::map<std::string, std::string> baseUrls; // provider id -> user-set origin

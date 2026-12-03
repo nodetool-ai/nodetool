@@ -65,7 +65,6 @@ int main(int argc, char *argv[]) try {
   if (backendName == QStringLiteral("host")) {
     nodetool::host::ProviderOptions options;
     options.guestBundle = parser.value(QStringLiteral("guest-bundle")).toStdString();
-    options.secrets = std::make_shared<nt::chat::EnvSecretSource>();
     for (const auto &entry : parser.values(QStringLiteral("base-url"))) {
       const auto split = entry.indexOf('=');
       if (split <= 0) {
@@ -75,7 +74,18 @@ int main(int argc, char *argv[]) try {
       options.baseUrls[entry.left(split).toStdString()] =
           entry.mid(split + 1).toStdString();
     }
-    auto host = std::make_unique<nt::chat::HostProviderChatBackend>(std::move(options));
+    // Keys live in the OS keychain (H:D28). Without one they last for this run.
+    auto items = nodetool::host::secrets::keychainItems();
+    if (!items) {
+      items = nodetool::host::secrets::memoryItems();
+    }
+    auto secrets = nodetool::host::secrets::local(
+        std::move(items), {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY"});
+    // The tool rules need the local database through LocalHost; until the
+    // test app opens one, they last for this run.
+    auto settings = nodetool::host::settings::memory(nodetool::host::settings::memoryStore());
+    auto host = std::make_unique<nt::chat::HostProviderChatBackend>(
+        std::move(options), std::move(secrets), std::move(settings));
     if (!host->openError().isEmpty()) {
       qCritical("Cannot open the provider guest: %s", qPrintable(host->openError()));
       return 2;

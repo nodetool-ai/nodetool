@@ -477,7 +477,10 @@ void testModels() {
     auto host = openHost({{{"openai", openai.origin()}, {"anthropic", anthropic.origin()}}});
     auto providers = host->listProviders().wait();
     require(providers.has_value() && providers.value().size() == 2, "listProviders");
-    for (const auto& p : providers.value()) require(p.configured, p.id + " not configured");
+    for (const auto& p : providers.value()) {
+        require(p.configured, p.id + " not configured");
+        require(p.keyName.ends_with("_API_KEY"), p.id + " has no key name");
+    }
     auto models = host->listModels(Capability::Chat).wait();
     require(models.has_value(), "listModels failed: " + (models ? "" : models.error().message));
     auto has = [&](const std::string& provider, const std::string& id) {
