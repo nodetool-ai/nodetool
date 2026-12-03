@@ -667,7 +667,9 @@ which ends those threads.
   includes all three.
 - Both reuse `GraphRunner::call` from #8138. The bundle imports
   `packages/document-services` and `@nodetool-ai/models` (F30), not the
-  hand-written layer (F3). Each guest starts at its first call, from bytecode.
+  hand-written layer (F3). The read guest starts from bytecode on the read lane
+  when the Host opens, so no call waits for it. The write guest starts at its
+  first call.
 - **Media.** Files in place (section 4.1).
 - **Schema.** Each connection runs the schema guard of HI-D4 at open and
   fails with `SchemaMismatch`.
@@ -1420,7 +1422,7 @@ link (50 ms round trip, 20 Mbit/s). It prints one JSON line per measurement.
 | T9 | Local save of a 5 MB timeline: acknowledged within 500 ms at p95. Assumption: schema parse in QuickJS dominates | `host-bench save` |
 | T10 | A blocked `wait` or `read` returns within 20 ms of a stop. `shutdown` returns within its deadline | Lane tests on the fake |
 | T11 | 12 clips of 1080p playing at once: no frame late because of a byte read | The compositor's late-frame counter with the lane queue depth |
-| T12 | Each service guest: start within 200 ms from bytecode, at most 40 MB resident. Assumptions | `host-bench guest` |
+| T12 | Each service guest: at most 40 MB resident. Start is not a target: it happens once per launch, in the background (decided 2026-12-03). Assumption | `host-bench guest` |
 | T13 | Local load of a 5 MB timeline through the read guest: at most 250 ms. Assumption | `host-bench load`. On a miss, section 11 R3 applies |
 
 Each migration step records its results in this file. A target that proves
@@ -1445,7 +1447,9 @@ or rolls back the row, and the project file equals the committed row. Zod is
 are more. T7 and T8 were not measured.
 
 By R1, local document writes stay disabled, so M6 does not start. By R3, the
-read guest of M4 needs a decision on T12 and T13. M1 to M3 and M5 do not
+read guest of M4 needs a decision on T12 and T13. The start part of T12 was
+settled on 2026-12-03: the read guest starts in the background when the Host
+opens. On the merged tree of that day the lean start is 270 / 272 ms. M1 to M3 and M5 do not
 depend on a guest.
 
 ## 10. Changes to agreed decisions and to #8138
