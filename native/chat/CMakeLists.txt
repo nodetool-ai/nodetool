@@ -59,11 +59,30 @@ nodetool_use_ui_primitives(nodetool-chat)
 target_link_libraries(nodetool-chat PRIVATE nodetool_chat nodetool_chatplugin nodetool_model_pickerplugin)
 set_target_properties(nodetool-chat PROPERTIES MACOSX_BUNDLE TRUE WIN32_EXECUTABLE TRUE
     MACOSX_BUNDLE_GUI_IDENTIFIER ai.nodetool.chat)
+# The Host provider guest backend, used by the test app only. Its own tests
+# are not part of this build.
+if(NOT TARGET nodetool_host_providers)
+    set(chat_build_testing ${BUILD_TESTING})
+    set(BUILD_TESTING OFF)
+    add_subdirectory(../host/providers ${CMAKE_CURRENT_BINARY_DIR}/host-providers EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING ${chat_build_testing})
+endif()
+set(CHAT_PROVIDER_GUEST_BUNDLE "${CMAKE_CURRENT_BINARY_DIR}/host-providers/provider-guest.js")
+add_library(nodetool_chat_host_backend STATIC
+    src/backend/HostProviderChatBackend.h src/backend/HostProviderChatBackend.cpp)
+target_include_directories(nodetool_chat_host_backend PUBLIC src)
+target_link_libraries(nodetool_chat_host_backend PUBLIC nodetool_chat nodetool_host_providers)
+target_compile_definitions(nodetool_chat_host_backend PUBLIC
+    NODETOOL_PROVIDER_GUEST_BUNDLE="${CHAT_PROVIDER_GUEST_BUNDLE}")
+add_dependencies(nodetool_chat_host_backend provider_guest_bundle)
+if(NOT MSVC)
+    target_compile_options(nodetool_chat_host_backend PRIVATE -Wall -Wextra)
+endif()
 # A plain executable, not a bundle: the chat against an in-process backend.
-qt_add_executable(nodetool-chat-test src/test_app/main.cpp src/appearance/AppearanceSettings.h src/appearance/AppearanceSettings.cpp)
+qt_add_executable(nodetool-chat-test src/test_app/main.cpp src/test_app/TestAppSettings.h src/appearance/AppearanceSettings.h src/appearance/AppearanceSettings.cpp)
 nodetool_use_ui_primitives(nodetool-chat-test)
 target_include_directories(nodetool-chat-test PRIVATE src)
-target_link_libraries(nodetool-chat-test PRIVATE nodetool_chat nodetool_chatplugin nodetool_model_pickerplugin)
+target_link_libraries(nodetool-chat-test PRIVATE nodetool_chat nodetool_chat_host_backend nodetool_chatplugin nodetool_model_pickerplugin)
 install(TARGETS nodetool-chat BUNDLE DESTINATION . RUNTIME DESTINATION bin)
 install(FILES ../ui_primitives/resources/licenses/LICENSE-Inter.txt ../ui_primitives/resources/licenses/LICENSE-JetBrainsMono.txt
     ../ui_primitives/resources/licenses/LICENSE-MUI.txt ../ui_primitives/resources/licenses/LICENSE-Material-Icons.txt

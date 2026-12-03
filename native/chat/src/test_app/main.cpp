@@ -1,7 +1,12 @@
-// A chat test app with an in-process scripted backend: no server, no
-// network. --self-test runs one turn offscreen and prints the state.
+// A chat test app with an in-process backend and no server. --backend
+// scripted (the default) plays a script with no network. --backend host runs
+// turns through the Host provider guest with keys from the environment.
+// --self-test runs one turn offscreen and prints the state.
 #include "appearance/AppearanceSettings.h"
+#include "backend/HostProviderChatBackend.h"
 #include "backend/ScriptedChatBackend.h"
+#include "test_app/TestAppSettings.h"
+#include <QStandardPaths>
 #include "runtime/ChatSession.h"
 #include <QCommandLineParser>
 #include <QFile>
@@ -14,7 +19,7 @@
 #include <cstring>
 Q_IMPORT_QML_PLUGIN(NodeTool_ChatPlugin)
 
-int main(int argc, char *argv[]) {
+int main(int argc, char *argv[]) try {
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--self-test") == 0) {
       qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -23,9 +28,13 @@ int main(int argc, char *argv[]) {
   }
   QGuiApplication app(argc, argv);
   QCoreApplication::setApplicationName(QStringLiteral("nodetool-chat-test"));
+  QCoreApplication::setOrganizationName(nt::chat::testAppOrganization());
+  nt::chat::isolateTestAppSettings(
+      QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) +
+      QStringLiteral("/nodetool-chat-test"));
   QCommandLineParser parser;
   parser.setApplicationDescription(
-      QStringLiteral("Native chat against a local scripted backend"));
+      QStringLiteral("Native chat against an in-process backend"));
   parser.addHelpOption();
   parser.addOption({QStringLiteral("script"),
                     QStringLiteral("JSON file with the scripted replies"),
@@ -33,31 +42,71 @@ int main(int argc, char *argv[]) {
   parser.addOption({QStringLiteral("tick"),
                     QStringLiteral("Milliseconds between streamed tokens"),
                     QStringLiteral("ms"), QStringLiteral("30")});
+  parser.addOption({QStringLiteral("backend"),
+                    QStringLiteral("scripted or host"), QStringLiteral("name"),
+                    QStringLiteral("scripted")});
+  parser.addOption({QStringLiteral("base-url"),
+                    QStringLiteral("Provider origin for --backend host, such "
+                                   "as openai=http://127.0.0.1:8080. Repeatable."),
+                    QStringLiteral("provider=url")});
+  parser.addOption({QStringLiteral("guest-bundle"),
+                    QStringLiteral("Provider guest bundle for --backend host"),
+                    QStringLiteral("file"),
+                    QStringLiteral(NODETOOL_PROVIDER_GUEST_BUNDLE)});
   parser.addOption({QStringLiteral("self-test"),
                     QStringLiteral("Send one prompt offscreen, print the "
                                    "state and exit")});
   parser.process(app);
 
-  nt::chat::ScriptedChatBackend backend;
-  if (parser.isSet(QStringLiteral("script"))) {
-    QFile file(parser.value(QStringLiteral("script")));
-    if (!file.open(QIODevice::ReadOnly) || file.size() > qint64{4} * 1024 * 1024) {
-      qCritical("Cannot read the script file");
+  const auto backendName = parser.value(QStringLiteral("backend"));
+  std::unique_ptr<nt::chat::ChatBackend> backend;
+  if (backendName == QStringLiteral("host")) {
+    nodetool::host::ProviderOptions options;
+    options.guestBundle = parser.value(QStringLiteral("guest-bundle")).toStdString();
+    options.secrets = std::make_shared<nt::chat::EnvSecretSource>();
+    for (const auto &entry : parser.values(QStringLiteral("base-url"))) {
+      const auto split = entry.indexOf('=');
+      if (split <= 0) {
+        qCritical("--base-url needs provider=url");
+        return 2;
+      }
+      options.baseUrls[entry.left(split).toStdString()] =
+          entry.mid(split + 1).toStdString();
+    }
+    auto host = std::make_unique<nt::chat::HostProviderChatBackend>(std::move(options));
+    if (!host->openError().isEmpty()) {
+      qCritical("Cannot open the provider guest: %s", qPrintable(host->openError()));
       return 2;
     }
-    if (const auto error = backend.loadScript(file.readAll());
-        !error.isEmpty()) {
-      qCritical("Invalid script: %s", qPrintable(error));
-      return 2;
+    backend = std::move(host);
+  } else if (backendName == QStringLiteral("scripted")) {
+    auto scripted = std::make_unique<nt::chat::ScriptedChatBackend>();
+    if (parser.isSet(QStringLiteral("script"))) {
+      QFile file(parser.value(QStringLiteral("script")));
+      if (!file.open(QIODevice::ReadOnly) || file.size() > qint64{4} * 1024 * 1024) {
+        qCritical("Cannot read the script file");
+        return 2;
+      }
+      if (const auto error = scripted->loadScript(file.readAll());
+          !error.isEmpty()) {
+        qCritical("Invalid script: %s", qPrintable(error));
+        return 2;
+      }
     }
+    scripted->setTickInterval(parser.value(QStringLiteral("tick")).toInt());
+    backend = std::move(scripted);
+  } else {
+    qCritical("--backend is scripted or host");
+    return 2;
   }
-  backend.setTickInterval(parser.value(QStringLiteral("tick")).toInt());
 
   // The backend is declared first so it outlives the session.
   nt::chat::ChatSession session;
-  session.connectToBackend(&backend);
+  session.connectToBackend(backend.get());
 
-  nt::chat::AppearanceSettings appearance;
+  const auto settings = nt::chat::testAppSettings();
+  session.usePreferences(nt::chat::testAppSettings());
+  nt::chat::AppearanceSettings appearance(*settings);
   QQmlApplicationEngine engine;
   engine.rootContext()->setContextProperty(QStringLiteral("chatAppearance"),
                                            &appearance);
@@ -93,4 +142,7 @@ int main(int argc, char *argv[]) {
     QTimer::singleShot(10000, &app, [&] { app.exit(1); });
   }
   return app.exec();
+} catch (const std::exception &error) {
+  qCritical("nodetool-chat-test: %s", error.what());
+  return 2;
 }

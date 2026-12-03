@@ -100,7 +100,22 @@ picker's "No models available" state. Each `chat_message` carries the chosen
 the turns for every model. The picker stores its choice under a separate
 local identity.
 
-The backend implements `ChatBackend` (`src/backend/ChatBackend.h`). It keeps
+`--backend host` runs turns through the Host provider guest
+(`HostProviderChatBackend`) in place of the script. Keys come from the
+environment, such as `OPENAI_API_KEY`. `--base-url provider=url` sets a
+provider's origin, for example a loopback fake vendor. The picker lists the
+configured providers and their models. No tool runs in this backend, so a tool
+call shows as a row with an error result.
+
+```bash
+OPENAI_API_KEY=... native/chat/build/nodetool-chat-test --backend host
+```
+
+The test app keeps its settings apart from `nodetool-chat`. Its model choice,
+composer preferences and appearance live under
+`<config>/nodetool-chat-test/`.
+
+The backends implement `ChatBackend` (`src/backend/ChatBackend.h`). They keep
 threads and history in memory for the life of the process. Uploads and media
 previews need a server and report an error. `ChatSession::connectToBackend`
 attaches a backend. A server connection replaces it.
