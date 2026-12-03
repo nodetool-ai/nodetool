@@ -12,14 +12,14 @@
  * that names it, and an old file is removed only after the row has moved on.
  */
 import { createLogger } from "@nodetool-ai/config";
-import { Asset, moveTargetOf, setAssetFileMover } from "@nodetool-ai/models";
+import { Asset, moveTargetOf, setAssetFileMover } from "@nodetool-ai/models/documents";
 import {
   WORKSPACE_MOVE_SOURCE_KEY,
   WORKSPACE_MOVE_TARGET_KEY,
   getAssetFileName,
   isNonEmptyString
 } from "@nodetool-ai/protocol";
-import { NestedFolders, type Workspace } from "@nodetool-ai/runtime";
+import { NestedFolders, type Workspace } from "@nodetool-ai/runtime/workspace";
 import { probeAssetDurationSeconds } from "./asset-duration.js";
 import {
   acquireFolderLockFile,

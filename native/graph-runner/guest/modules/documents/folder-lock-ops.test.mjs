@@ -3,14 +3,14 @@
 // ZERO `fs-promises.mjs` slice and ZERO `Secret`/`clearSecretCache` shims.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { buildServiceModule, SLICES } from "../../module-build.mjs";
+import { buildServiceModule } from "../../module-build.mjs";
 import { createQuickJsFolderLockOps } from "./folder-lock-ops.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -95,47 +95,18 @@ test("documents guest builds and runs save + settings in QuickJS without fs-prom
 
   const work = await mkdtemp(join(tmpdir(), "documents-t15-guest-"));
   try {
-    // Strip Secret and clearSecretCache shims from a temporary copy of slices/models.mjs
-    // and remove the node:fs/promises slice completely.
-    const rawModelsSlice = readFileSync(join(here, "slices/models.mjs"), "utf8");
-    const modelsSliceNoSecret = rawModelsSlice
-      .replace(/\/\/ Secrets:[\s\S]*?export const Secret = \{[\s\S]*?\};\n/, "")
-      .replace(/\/\/ The guest keeps no secret cache:[\s\S]*?export function clearSecretCache\(\) \{\}\n?/, "");
-    assert.ok(!/\bSecret\b/.test(modelsSliceNoSecret), "temp models slice has no Secret shim");
-    assert.ok(
-      !/\bclearSecretCache\b/.test(modelsSliceNoSecret),
-      "temp models slice has no clearSecretCache shim"
-    );
-    // Rebase relative paths from slices/models.mjs to work dir
-    const rebased = modelsSliceNoSecret.replaceAll(
-      '"../../../../../../packages/',
-      `"${join(repo, "packages")}/`
-    );
-    const tempModelsSlice = join(work, "models-no-secret.mjs");
-    writeFileSync(tempModelsSlice, rebased, "utf8");
-
-    const customSlices = {
-      documents: {
-        ...SLICES.documents,
-        "@nodetool-ai/models": tempModelsSlice
-      }
-    };
-    delete customSlices.documents["node:fs/promises"];
-
     const manifest = JSON.parse(readFileSync(join(here, "manifest.json"), "utf8"));
     const built = await buildServiceModule({
       entry: join(here, "entry.mjs"),
       outDir: join(work, "out"),
       manifest,
-      slices: customSlices,
       compiler: runner
     });
 
-    assert.ok(built.bytecode && existsSync(built.bytecode), "compiled bytecode without fs-promises.mjs or Secret shim");
+    assert.ok(built.bytecode && existsSync(built.bytecode), "compiled bytecode without slices");
 
-    // Verify the bundle does not include slices/fs-promises.mjs.
     const bundleSource = readFileSync(built.bundle, "utf8");
-    assert.ok(!bundleSource.includes("slices/fs-promises.mjs"));
+    assert.ok(!bundleSource.includes("slices/"));
 
     // Run the compiled module in QuickJS via `nodetool-graph-runner module-serve`.
     const dbPath = join(work, "test.sqlite3");

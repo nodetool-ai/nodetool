@@ -29,7 +29,7 @@ import {
   WorkflowShare,
   type ShareOptions,
   type SharedDocumentType
-} from "@nodetool-ai/models/documents";
+} from "@nodetool-ai/models/reads";
 import type {
   AccessGrantItem,
   EffectiveAccessItem

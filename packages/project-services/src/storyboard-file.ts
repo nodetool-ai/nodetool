@@ -22,7 +22,7 @@
  * Storyboards keep no versions, so an import replaces the row without a
  * snapshot, and a file edit a save replaces is not kept.
  */
-import { Storyboard, setStoryboardFileSync } from "@nodetool-ai/models";
+import { Storyboard, setStoryboardFileSync } from "@nodetool-ai/models/documents";
 import { storyboardDocument } from "@nodetool-ai/protocol/schema-checks/storyboards.js";
 import {
   documentFileSync,

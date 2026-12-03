@@ -1,6 +1,6 @@
-// node:crypto with randomUUID and SHA-256 from the host.
-import * as base from "../../../host/crypto.mjs";
-export { createHmac, randomBytes } from "../../../host/crypto.mjs";
+// node:crypto with randomUUID and SHA-256 from the host folders bridge.
+import * as base from "./crypto.mjs";
+export { createHmac, randomBytes } from "./crypto.mjs";
 export const randomUUID = () => globalThis.__host.folders.randomUUID();
 export function createHash(algorithm) {
   if (algorithm !== "sha256") return base.createHash(algorithm);

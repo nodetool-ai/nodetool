@@ -35,7 +35,7 @@ import {
   ImageDocument,
   ImageDocumentVersion,
   setImageDocumentFileSync
-} from "@nodetool-ai/models";
+} from "@nodetool-ai/models/documents";
 import {
   DOCUMENT_FILE_VERSION,
   documentFileSync,

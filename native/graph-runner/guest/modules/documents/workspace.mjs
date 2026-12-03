@@ -1,7 +1,7 @@
 // A project folder as a Workspace: the guest's LocalWorkspace with the write
 // contract of Workspace.write, a temporary file and a rename.
-import { LocalWorkspace } from "../../../host/workspace.mjs";
-import * as fs from "../../../host/fs.mjs";
+import { LocalWorkspace } from "../../host/workspace.mjs";
+import * as fs from "../../host/fs.mjs";
 
 class ProjectFolder extends LocalWorkspace {
   async isNestedFolder(path) {

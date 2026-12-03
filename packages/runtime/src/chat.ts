@@ -140,3 +140,7 @@ export { mapPromptAssetsToInputs } from "./prompt-asset-refs.js";
 export { encodeRawRgbaToPng } from "./image-codec.js";
 export { loadCanvas } from "./canvas-codec.js";
 export { assertLocalPathIsOwn } from "./workspace.js";
+export {
+  parseWithTypeCoercion,
+  zodToJsonSchema
+} from "@nodetool-ai/protocol/zod-schema";

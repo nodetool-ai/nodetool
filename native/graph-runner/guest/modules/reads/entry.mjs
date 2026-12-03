@@ -3,7 +3,7 @@
 // read functions of @nodetool-ai/document-services. A read never writes, and
 // the connection runs under query_only.
 import "../env.mjs";
-import { initReadOnlyDb } from "@nodetool-ai/models";
+import { initReadOnlyDb } from "@nodetool-ai/models/reads";
 import * as reads from "@nodetool-ai/document-services/reads/index";
 import manifest from "./manifest.json";
 import { defineModule } from "@nodetool-ai/service-module";

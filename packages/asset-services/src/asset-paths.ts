@@ -5,7 +5,7 @@
  * imports graph authoring and document conversion services).
  */
 
-import { getDefaultAssetsPath } from "@nodetool-ai/config";
+import { getDefaultAssetsPath } from "@nodetool-ai/config/paths";
 import {
   assetFileNameCandidates,
   getAssetFileName,
@@ -13,9 +13,9 @@ import {
 } from "@nodetool-ai/protocol";
 import {
   assetKeyCandidates,
-  assetObjectKey,
-  type StorageAdapter
-} from "@nodetool-ai/storage";
+  assetObjectKey
+} from "@nodetool-ai/storage/storage-keys";
+import type { StorageAdapter } from "@nodetool-ai/storage";
 
 /**
  * `getAssetFileName` is the legacy key shape (no owner prefix). It stays

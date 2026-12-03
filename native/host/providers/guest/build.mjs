@@ -58,18 +58,15 @@ const blocked = {
   }
 };
 
-// The agent loop's packages, cut to what the guest runs: the runtime names
-// and config names from their own files (runtime-slice.mjs,
-// config-slice.mjs), no capability modules
-// (capability-loaders.mjs), CodeAct on the Host's sandbox (sandbox.mjs), and
-// no capability specs or price tables (trims.mjs).
+// The agent loop's packages, cut to what the guest runs: `@nodetool-ai/runtime`
+// resolves to the guest-safe `@nodetool-ai/runtime/chat` subpath, no capability
+// modules (capability-loaders.mjs), CodeAct on the Host's sandbox (sandbox.mjs),
+// and no capability specs or price tables (trims.mjs).
 const swaps = {
   name: "provider-guest-swaps",
   setup(b) {
     b.onResolve({ filter: /^@nodetool-ai\/runtime$/ }, (a) =>
-      a.importer === join(here, "runtime-slice.mjs") ? undefined : { path: join(here, "runtime-slice.mjs") });
-    b.onResolve({ filter: /^@nodetool-ai\/config$/ }, (a) =>
-      a.importer === join(here, "config-slice.mjs") ? undefined : { path: join(here, "config-slice.mjs") });
+      b.resolve("@nodetool-ai/runtime/chat", { resolveDir: a.resolveDir, kind: a.kind }));
     b.onResolve({ filter: /[\\/]module-loaders\.js$/ }, (a) =>
       /[\\/]agents[\\/]src[\\/]capabilities[\\/]/.test(a.importer) ? { path: join(here, "capability-loaders.mjs") } : undefined);
     b.onResolve({ filter: /[\\/]js-sandbox\.js$/ }, (a) =>

@@ -2,10 +2,12 @@
 // globalThis.__providers; results go back through globalThis.__host.
 // Every provider is created with the placeholder key: Provider net adds the
 // real key on the provider's own origins, so no key enters this runtime.
-import { OpenAIProvider } from "../../../../packages/runtime/src/providers/openai-provider.ts";
-import { AnthropicProvider } from "../../../../packages/runtime/src/providers/anthropic-provider.ts";
-import { GeminiProvider } from "../../../../packages/runtime/src/providers/gemini-provider.ts";
-import { GroqProvider } from "../../../../packages/runtime/src/providers/groq-provider.ts";
+import {
+  AnthropicProvider,
+  GeminiProvider,
+  GroqProvider,
+  OpenAIProvider
+} from "@nodetool-ai/runtime/providers";
 import { answerApproval, runTurn } from "./agent-turn.mjs";
 
 const KEY = "host-injected";

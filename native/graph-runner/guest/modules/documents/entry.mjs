@@ -2,17 +2,17 @@
 // of @nodetool-ai/document-services on a writable connection, with the project
 // file sync on the granted folders, and documents.load on the same shared
 // read functions as the read instance. One call runs at a time (serial), which
-// the single-slot AsyncLocalStorage of slices/async-hooks.mjs relies on.
+// the single-slot AsyncLocalStorage of host/async-hooks.mjs relies on.
 import "./env.mjs";
 import { defineModule } from "@nodetool-ai/service-module";
 import { serveModule } from "@nodetool-ai/service-module/guest";
 import { documents } from "@nodetool-ai/document-services/module";
 import { settings } from "@nodetool-ai/document-services/settings-module";
 import * as reads from "@nodetool-ai/document-services/reads/index";
-import { LOOSE_PROJECT_ID, ModelObserver, Project, Workspace as WorkspaceRow, initWritableDb } from "@nodetool-ai/models";
+import { LOOSE_PROJECT_ID, ModelObserver, Project, Workspace as WorkspaceRow, initWritableDb } from "@nodetool-ai/models/documents";
 import { MigrationRunner, SQLiteMigrationAdapter } from "../../../../../packages/models/dist/migrations/index.js";
 import Database from "better-sqlite3";
-import { setProjectFolderResolver } from "@nodetool-ai/runtime";
+import { setProjectFolderResolver } from "@nodetool-ai/runtime/workspace";
 import "@nodetool-ai/project-services/timeline-file";
 import "@nodetool-ai/project-services/workflow-file";
 import "@nodetool-ai/project-services/script-file";
@@ -20,7 +20,7 @@ import "@nodetool-ai/project-services/storyboard-file";
 import "@nodetool-ai/project-services/sketch-file";
 import "@nodetool-ai/project-services/js-script-file";
 import "@nodetool-ai/project-services/app-file";
-import { makeWorkspace } from "./slices/workspace.mjs";
+import { makeWorkspace } from "./workspace.mjs";
 import { createQuickJsFolderLockOps } from "./folder-lock-ops.mjs";
 import manifest from "./manifest.json";
 

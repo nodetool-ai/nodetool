@@ -34,7 +34,7 @@ import {
   TimelineSequence,
   TimelineSequenceVersion,
   setTimelineFileSync
-} from "@nodetool-ai/models";
+} from "@nodetool-ai/models/documents";
 import {
   documentFileSync,
   writeMissingDocumentFiles,

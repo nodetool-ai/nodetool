@@ -50,45 +50,33 @@ export const NEED_SPECIFIERS = {
  */
 export const SLICES = {
   reads: {
-    "@nodetool-ai/models": "modules/reads/slices/models.mjs",
-    "@nodetool-ai/protocol": "modules/reads/slices/protocol.mjs",
-    "@nodetool-ai/config": "modules/reads/slices/config.mjs",
-    "node:fs": "modules/reads/slices/no-fs.mjs",
-    postgres: "modules/reads/slices/no-postgres.mjs",
-    "drizzle-orm/postgres-js": "modules/reads/slices/no-postgres.mjs",
-    "packages/models/dist/schema-pg/index.js": "modules/reads/slices/no-postgres.mjs",
-    "packages/models/dist/migrations/index.js": "modules/reads/slices/no-migrations.mjs",
-    "packages/models/dist/migrations/versions.js": "modules/reads/slices/no-migrations.mjs",
-    "packages/models/dist/migrations/sqlite-baseline.js": "modules/reads/slices/no-migrations.mjs"
+    "text-encoding": "shims/text-encoding.mjs"
   },
   documents: {
-    "@nodetool-ai/models": "modules/documents/slices/models.mjs",
-    "@nodetool-ai/config": "modules/documents/slices/config.mjs",
-    "@nodetool-ai/runtime": "modules/documents/slices/runtime.mjs",
-    "@nodetool-ai/storage": "modules/documents/slices/storage.mjs",
-    "node:async_hooks": "modules/documents/slices/async-hooks.mjs",
-    "node:timers/promises": "modules/documents/slices/timers-promises.mjs",
-    "node:os": "modules/documents/slices/os.mjs",
-    "node:crypto": "modules/documents/slices/crypto.mjs",
-    "node:fs/promises": "modules/documents/slices/fs-promises.mjs",
-    "text-encoding": "modules/documents/slices/text-encoding.mjs",
-    "@nodetool-ai/agents/timeline-document-save": "modules/documents/slices/no-agents.mjs",
-    "@nodetool-ai/agents/workflow-graph-save": "modules/documents/slices/no-agents.mjs",
-    "@nodetool-ai/agents/sketch-render": "modules/documents/slices/no-agents.mjs",
-    "@nodetool-ai/execution/js-script-debug": "modules/documents/slices/no-agents.mjs",
+    // QuickJS host-bridge shims for Node builtins and lazy TextEncoding globals.
+    "node:async_hooks": "host/async-hooks.mjs",
+    "node:timers/promises": "host/timers-promises.mjs",
+    "node:os": "host/folders-os.mjs",
+    "node:crypto": "host/folders-crypto.mjs",
+    "text-encoding": "shims/text-encoding.mjs",
+    // Real packages that contractPlugin() otherwise stubs for the job guest.
+    "@nodetool-ai/config": "../../../packages/config/dist/index.js",
+    "@nodetool-ai/storage/storage-keys": "../../../packages/storage/dist/storage-keys.js",
+    // The write instance stores no asset bytes.
+    "@nodetool-ai/storage": "shims/no-storage.mjs",
     // The folder lock and the project folder lookup are the real modules. The
     // contract table marks asset-services server-only for its media modules.
     "@nodetool-ai/asset-services/project-asset": "../../../packages/asset-services/dist/project-asset.js",
     "@nodetool-ai/asset-services/project-asset-file": "../../../packages/asset-services/dist/project-asset-file.js",
-    "packages/asset-services/dist/asset-duration.js": "modules/documents/slices/no-media.mjs",
-    "packages/asset-services/dist/thumbnail.js": "modules/documents/slices/no-media.mjs",
-    "packages/asset-services/dist/storage.js": "modules/documents/slices/no-media.mjs",
-    postgres: "modules/reads/slices/no-postgres.mjs",
-    "drizzle-orm/postgres-js": "modules/reads/slices/no-postgres.mjs",
-    "packages/models/dist/schema-pg/index.js": "modules/reads/slices/no-postgres.mjs",
-    "packages/models/dist/migrations/index.js": "modules/reads/slices/no-migrations.mjs",
-    "packages/models/dist/migrations/versions.js": "modules/reads/slices/no-migrations.mjs",
-    "packages/models/dist/migrations/sqlite-baseline.js": "modules/reads/slices/no-migrations.mjs"
+    // Server-only optional features that the documents write instance never runs.
+    openai: "shims/empty.cjs",
+    "@nodetool-ai/agents/timeline-document-save": "shims/no-agents.mjs",
+    "@nodetool-ai/agents/workflow-graph-save": "shims/no-agents.mjs",
+    "@nodetool-ai/agents/sketch-render": "shims/no-agents.mjs",
+    "@nodetool-ai/execution/js-script-debug": "shims/no-agents.mjs",
+    "packages/asset-services/dist/asset-duration.js": "shims/no-media.mjs",
+    "packages/asset-services/dist/thumbnail.js": "shims/no-media.mjs",
+    "packages/asset-services/dist/storage.js": "shims/no-media.mjs"
   }
 };
 

@@ -66,12 +66,12 @@ import {
   type DocumentFileLocation,
   type DocumentFileRow,
   type DocumentFileSync
-} from "@nodetool-ai/models";
+} from "@nodetool-ai/models/documents";
 import {
   WorkspacePathError,
   getProjectFolderResolver,
   type Workspace
-} from "@nodetool-ai/runtime";
+} from "@nodetool-ai/runtime/workspace";
 import {
   isProjectAssetPathInFlux,
   withProjectFolderLock

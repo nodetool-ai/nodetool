@@ -292,8 +292,8 @@ export const MODULES = {
     exports: {
       FileStorageAdapter: unavailable("server-only", "stores in a server directory instead of the assets capability"),
       InMemoryStorageAdapter: impl("host/storage.mjs"),
-      assetKeyCandidates: pure("a pure helper of the storage package"),
-      assetObjectKey: pure("a pure helper of the storage package"),
+      assetKeyCandidates: guest("@nodetool-ai/storage/storage-keys"),
+      assetObjectKey: guest("@nodetool-ai/storage/storage-keys"),
       getMaxLocalUploadBytes: unavailable("server-only", "reads the server's upload limit")
     }
   },
@@ -301,6 +301,8 @@ export const MODULES = {
   "@nodetool-ai/storage/storage-keys": {
     provider: "host/storage.mjs",
     exports: {
+      assetKeyCandidates: guest("@nodetool-ai/storage/storage-keys"),
+      assetObjectKey: guest("@nodetool-ai/storage/storage-keys"),
       joinStorageKey: guest("@nodetool-ai/storage/storage-keys"),
       normalizeStorageKey: guest("@nodetool-ai/storage/storage-keys")
     }

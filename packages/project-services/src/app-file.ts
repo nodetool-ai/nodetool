@@ -30,7 +30,7 @@ import {
   Application,
   isApplicationId,
   setApplicationFileSync
-} from "@nodetool-ai/models";
+} from "@nodetool-ai/models/documents";
 import {
   documentFileSync,
   migrateDocumentFiles,
