@@ -1,4 +1,16 @@
 import { z } from "zod";
+import { superRefineRule } from "./api-schemas/schema-rule.js";
+import { rule } from "./schema-rules/registry.js";
+import {
+  candidateResultFits,
+  nonBlankValue,
+  positiveSourceWindow,
+  positiveWindow,
+  productionRequirementShape,
+  protectedInputSource,
+  snapshotDurations,
+  speechBindingSource
+} from "./schema-rules/production.js";
 import { captionWord } from "./caption-word.js";
 import { isObjectLike } from "./predicates.js";
 
@@ -87,32 +99,13 @@ export const productionProtectedInput = z
     kind: productionProtectedContentKind,
     asset_id: identifier.optional(),
     entity_id: identifier.optional(),
-    value: z.string().refine((value) => value.trim().length > 0, "Exact value must not be empty.").optional(),
+    value: z.string().refine(rule(nonBlankValue), "Exact value must not be empty.").optional(),
     allowed_transformations: z
       .array(productionProtectedTransformation)
       .max(7)
       .default([])
   })
-  .superRefine((input, context) => {
-    const assetKind =
-      input.kind === "product" ||
-      input.kind === "logo" ||
-      input.kind === "source_asset";
-    if (assetKind && input.asset_id === undefined) {
-      context.addIssue({
-        code: "custom",
-        path: ["asset_id"],
-        message: `${input.kind} protected inputs need asset_id.`
-      });
-    }
-    if (!assetKind && input.value === undefined) {
-      context.addIssue({
-        code: "custom",
-        path: ["value"],
-        message: `${input.kind} protected inputs need an exact value.`
-      });
-    }
-  });
+  .check(superRefineRule(protectedInputSource));
 export type ProductionProtectedInput = z.infer<typeof productionProtectedInput>;
 
 /** Creative context shared by the existing Video, Storyboard, and Script documents. */
@@ -186,25 +179,7 @@ export const productionSpeechBinding = z
       .optional()
   })
   .passthrough()
-  .superRefine((binding, context) => {
-    if (binding.script_line_id !== undefined && binding.text !== undefined) {
-      context.addIssue({
-        code: "custom",
-        path: ["text"],
-        message: "Linked speech text is owned by the Script line."
-      });
-    }
-    if (
-      binding.script_line_id === undefined &&
-      binding.text === undefined &&
-      binding.audio_asset_id === undefined
-    ) {
-      context.addIssue({
-        code: "custom",
-        message: "Speech binding needs script_line_id, text, or audio_asset_id."
-      });
-    }
-  });
+  .check(superRefineRule(speechBindingSource));
 export type ProductionSpeechBinding = z.infer<typeof productionSpeechBinding>;
 
 /** Editable production intent attached to one timeline beat or storyboard shot. */
@@ -229,32 +204,7 @@ export const productionRequirement = z
     requested_take_count: z.number().int().min(1).max(3).default(1)
   })
   .passthrough()
-  .superRefine((requirement, context) => {
-    const ids = requirement.protected_inputs?.map((input) => input.id) ?? [];
-    if (new Set(ids).size !== ids.length) {
-      context.addIssue({ code: "custom", path: ["protected_inputs"], message: "Protected input ids must be unique." });
-    }
-    if (
-      requirement.speech_mode === "none" &&
-      requirement.speech_binding !== undefined
-    ) {
-      context.addIssue({
-        code: "custom",
-        path: ["speech_binding"],
-        message: "speech_binding is only valid when speech_mode is enabled."
-      });
-    }
-    if (
-      requirement.speech_mode !== "none" &&
-      requirement.speech_binding === undefined
-    ) {
-      context.addIssue({
-        code: "custom",
-        path: ["speech_binding"],
-        message: "Speech modes other than none need speech_binding."
-      });
-    }
-  });
+  .check(superRefineRule(productionRequirementShape));
 export type ProductionRequirement = z.infer<typeof productionRequirement>;
 
 /** Resolve shot overrides without allowing inherited source truth to disappear. */
@@ -453,7 +403,7 @@ export const productionPlayableWindow = z
     startMs: z.number().nonnegative(),
     endMs: z.number().positive()
   })
-  .refine((window) => window.endMs > window.startMs, {
+  .refine(rule(positiveWindow), {
     path: ["endMs"],
     message: "The playable window must have positive duration."
   });
@@ -474,39 +424,7 @@ export const productionCandidateResult = z
       })
       .optional()
   })
-  .superRefine((result, context) => {
-    if (result.playableWindow.endMs > result.sourceDurationMs) {
-      context.addIssue({
-        code: "custom",
-        path: ["playableWindow"],
-        message: "The playable window exceeds the source duration."
-      });
-    }
-    if (result.audio) {
-      const duration =
-        result.playableWindow.endMs - result.playableWindow.startMs;
-      if (result.audio.durationMs > duration) {
-        context.addIssue({
-          code: "custom",
-          path: ["audio", "durationMs"],
-          message: "Speech must fit without truncation."
-        });
-      }
-      for (const [index, word] of result.audio.words.entries()) {
-        if (
-          word.startMs < 0 ||
-          word.endMs < word.startMs ||
-          word.endMs > result.audio.durationMs
-        ) {
-          context.addIssue({
-            code: "custom",
-            path: ["audio", "words", index],
-            message: "Word timing must lie within the authoritative audio."
-          });
-        }
-      }
-    }
-  });
+  .check(superRefineRule(candidateResultFits));
 export type ProductionCandidateResult = z.infer<
   typeof productionCandidateResult
 >;
@@ -523,7 +441,7 @@ const productionSourceContext = z
     timelineDurationMs: z.number().positive(),
     speedMultiplier: z.number().positive()
   })
-  .refine((source) => source.sourceEndMs > source.sourceStartMs, {
+  .refine(rule(positiveSourceWindow), {
     path: ["sourceEndMs"],
     message: "The edit source window must have positive duration."
   });
@@ -589,32 +507,7 @@ export const productionGenerationSnapshot = z
     sourceContext: productionSourceContext.optional()
   })
   .catchall(z.json())
-  .superRefine((snapshot, context) => {
-    if (
-      snapshot.playableWindow &&
-      snapshot.requestedDurationMs !== undefined &&
-      snapshot.playableWindow.endMs - snapshot.playableWindow.startMs !==
-        snapshot.requestedDurationMs
-    ) {
-      context.addIssue({
-        code: "custom",
-        path: ["playableWindow"],
-        message:
-          "The playable window must cover the requested duration without stretching."
-      });
-    }
-    if (
-      snapshot.speech?.durationMs !== undefined &&
-      snapshot.requestedDurationMs !== undefined &&
-      snapshot.speech.durationMs > snapshot.requestedDurationMs
-    ) {
-      context.addIssue({
-        code: "custom",
-        path: ["speech", "durationMs"],
-        message: "Speech must fit before dependent video dispatch."
-      });
-    }
-  });
+  .check(superRefineRule(snapshotDurations));
 export type ProductionGenerationSnapshot = z.infer<
   typeof productionGenerationSnapshot
 >;

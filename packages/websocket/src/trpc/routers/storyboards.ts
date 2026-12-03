@@ -17,11 +17,13 @@ import { Storyboard, emptyStoryboardDocument } from "@nodetool-ai/models";
 import {
   createStoryboardInput,
   exampleStoryboardSummary,
-  installExampleStoryboardInput,
-  patchStoryboardInput,
-  storyboardListItem,
-  storyboardResponse
+  installExampleStoryboardInput
 } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
+import {
+  storyboardResponse,
+  storyboardListOutput,
+  storyboardUpdateInput
+} from "@nodetool-ai/protocol/schema-checks/storyboards.js";
 import { storyboardRecastFilter } from "@nodetool-ai/protocol/api-schemas/host.js";
 import { GAME_STYLE_PRESETS, STYLE_PRESETS } from "@nodetool-ai/protocol";
 import {
@@ -45,13 +47,6 @@ const listInput = z.object({
 });
 
 const idInput = z.object({ id: z.string() });
-
-const updateInput = patchStoryboardInput.and(
-  z.object({
-    id: z.string(),
-    baseUpdatedAt: z.string().optional()
-  })
-);
 
 const okOutput = z.object({ ok: z.literal(true) });
 
@@ -89,7 +84,7 @@ async function loadOwned(
 export const storyboardsRouter = router({
   list: protectedProcedure
     .input(listInput)
-    .output(z.array(storyboardListItem))
+    .output(storyboardListOutput)
     .query(async ({ ctx, input }) => {
       if (input.recastOf) {
         const found = await Storyboard.findRecast({
@@ -152,7 +147,7 @@ export const storyboardsRouter = router({
     }),
 
   update: protectedProcedure
-    .input(updateInput)
+    .input(storyboardUpdateInput)
     .output(storyboardResponse)
     .mutation(async ({ ctx, input }) => {
       const board = await loadOwned(ctx.userId, input.id, "editor");

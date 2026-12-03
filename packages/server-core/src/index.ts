@@ -10,7 +10,7 @@ import { z } from "zod";
 import { TokenType, type AuthProvider } from "@nodetool-ai/auth";
 import type { Repository } from "@nodetool-ai/models-core";
 import type { WorkflowGraph } from "@nodetool-ai/protocol";
-import { graph } from "@nodetool-ai/protocol/api-schemas/workflows.js";
+import { graph } from "@nodetool-ai/protocol/schema-checks/workflows.js";
 
 export interface ExecutionRequest {
   readonly graph: WorkflowGraph;
@@ -206,7 +206,7 @@ export async function createServerCore(options: ServerCoreOptions): Promise<Fast
     return metadata;
   });
   async function start(userId: string, data: Record<string, unknown>, emit: (event: Record<string, unknown>) => void): Promise<string> {
-    const input = z.object({ workflow_id: z.string(), job_id: z.string().min(1).max(256).nullish(), params: record.nullish(), graph: graph.optional() }).parse(data);
+    const input = z.object({ workflow_id: z.string(), job_id: z.string().min(1).max(256).nullish(), params: record.nullish(), graph: z.unknown().optional() }).parse(data);
     const stored = await options.repository.get("workflows", userId, input.workflow_id);
     if (!stored) throw new WorkflowNotFoundError();
     // The shared recursive metadata schema validates runtime values but exposes unknown in its inferred type.

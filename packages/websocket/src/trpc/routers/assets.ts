@@ -122,9 +122,7 @@ import { protectedProcedure } from "../middleware.js";
 import { throwApiError } from "../error-formatter.js";
 import {
   listInput,
-  listOutput,
   getInput,
-  assetResponse,
   updateInput,
   createUploadInput,
   createUploadOutput,
@@ -150,6 +148,10 @@ import {
   type AssetResponse,
   type UpdateInput
 } from "@nodetool-ai/protocol/api-schemas/assets.js";
+import {
+  listOutput,
+  assetResponse
+} from "@nodetool-ai/protocol/schema-checks/assets.js";
 import { isAssetSharedWithUser } from "../../lib/shared-assets.js";
 import { isFullResourceId } from "@nodetool-ai/protocol";
 

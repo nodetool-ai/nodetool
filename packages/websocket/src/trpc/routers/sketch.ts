@@ -48,14 +48,17 @@ import {
   deleteSketchVersionInput,
   getSketchVersionInput,
   imageDocumentData,
-  imageDocumentListItem,
-  imageDocumentResponse,
   layerVersion,
   listSketchVersionsInput,
   restoreSketchVersionInput,
   sketchVersionListItem,
   sketchVersionResponse
 } from "@nodetool-ai/protocol/api-schemas/sketch.js";
+import {
+  imageDocumentResponse,
+  imageDocumentListOutput,
+  imageDocumentUpdateInput
+} from "@nodetool-ai/protocol/schema-checks/sketch.js";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
@@ -93,28 +96,6 @@ const idInput = z.object({ id: z.string() });
 const createInput = createImageDocumentInput.extend({
   document: imageDocumentData.optional()
 });
-
-const updateInput = z
-  .object({
-    id: z.string(),
-    name: z.string().min(1).optional(),
-    width: z.number().int().min(1).optional(),
-    height: z.number().int().min(1).optional(),
-    backgroundColor: z.string().optional(),
-    document: imageDocumentData.optional(),
-    thumbnailAssetId: z.string().nullable().optional(),
-    baseUpdatedAt: z.string().optional()
-  })
-  .refine(
-    (value) =>
-      value.name !== undefined ||
-      value.width !== undefined ||
-      value.height !== undefined ||
-      value.backgroundColor !== undefined ||
-      value.document !== undefined ||
-      value.thumbnailAssetId !== undefined,
-    { message: "at least one field is required" }
-  );
 
 const versionsListInput = z.object({
   id: z.string(),
@@ -378,7 +359,7 @@ function inputNodeDefault(node: Record<string, unknown>): JsonValue {
 export const sketchRouter = router({
   list: protectedProcedure
     .input(listInput)
-    .output(z.array(imageDocumentListItem))
+    .output(imageDocumentListOutput)
     .query(async ({ ctx, input }) => {
       const docs = input.projectId
         ? await ImageDocument.listByProject(input.projectId, ctx.userId)
@@ -497,7 +478,7 @@ export const sketchRouter = router({
     }),
 
   update: protectedProcedure
-    .input(updateInput)
+    .input(imageDocumentUpdateInput)
     .output(imageDocumentResponse)
     .mutation(async ({ ctx, input }) => {
       const doc = await loadOwned(ctx.userId, input.id, "editor");

@@ -55,14 +55,11 @@ import {
   deleteTimelineVersionInput,
   getTimelineVersionInput,
   listTimelineVersionsInput,
-  patchTimelineInput,
   renameStepPatternFolderInput,
   renameStepPatternFolderOutput,
   restoreTimelineVersionInput,
   timelineClipResponse,
   timelineDocument,
-  timelineSequenceListItem,
-  timelineSequenceResponse,
   timelineVersionListItem,
   timelineVersionResponse
 } from "@nodetool-ai/protocol/api-schemas/timeline.js";
@@ -70,7 +67,7 @@ import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 import { throwApiError, withApiRefusal } from "../error-formatter.js";
-import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
+import * as checks from "@nodetool-ai/protocol/schema-checks/timeline.js";
 import {
   acceptedSchemaVersion,
   isDocumentSaveRefusal,
@@ -265,31 +262,6 @@ function clipsDurationMs(
   return maxEnd;
 }
 
-/**
- * `patchTimelineInput.document` is a stripping schema: a clip field this build
- * does not declare is dropped by the parse and lost on the write, and nothing
- * downstream ever sees it again. The handler compares the document it is about
- * to store against what the client actually sent, so the parse must not be the
- * only place the raw value exists — `rawDocument` carries it through unparsed.
- */
-const updateInput = z.preprocess(
-  (raw) =>
-    isRecord(raw) && !("rawDocument" in raw)
-      ? { ...raw, rawDocument: raw.document }
-      : raw,
-  patchTimelineInput.and(
-    z.object({
-      id: z.string(),
-      baseUpdatedAt: z.string().optional(),
-      /** See `editingInstanceId` in the protocol's sync.ts. */
-      editingInstance: sync.editingInstanceId.optional(),
-      /** The document schema version of `document`, see sync.ts. */
-      schemaVersion: sync.documentSchemaVersion.optional(),
-      rawDocument: z.unknown().optional()
-    })
-  )
-);
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -317,14 +289,6 @@ function withoutRowSchemaVersion(raw: unknown): unknown {
 
 const okOutput = z.object({ ok: z.literal(true) });
 
-/**
- * The stored sequence, plus the paths the schema dropped on the way in. The
- * field is absent on a clean save; every existing caller reads the sequence and
- * is unaffected.
- */
-const updateOutput = timelineSequenceResponse.extend({
-  stripped: z.array(z.string()).optional()
-});
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -542,12 +506,12 @@ export const timelineRouter = router({
 
   installExample: protectedProcedure
     .input(installExampleTimelineInput)
-    .output(timelineSequenceResponse)
+    .output(checks.timelineSequenceResponse)
     .mutation(({ ctx, input }) => installExampleTimeline(ctx.userId, ctx.apiOptions, input)),
 
   list: protectedProcedure
     .input(listInput)
-    .output(z.array(timelineSequenceListItem))
+    .output(checks.timelineListOutput)
     .query(async ({ ctx, input }) => {
       const seqs = input.projectId
         ? await TimelineSequence.listByProject(input.projectId, ctx.userId)
@@ -557,7 +521,7 @@ export const timelineRouter = router({
 
   get: protectedProcedure
     .input(idInput)
-    .output(timelineSequenceResponse)
+    .output(checks.timelineSequenceResponse)
     .query(async ({ ctx, input }) => {
       const seq = await loadOwned(ctx.userId, input.id, "viewer");
       return seq.toTimelineSequence();
@@ -565,7 +529,7 @@ export const timelineRouter = router({
 
   create: protectedProcedure
     .input(createInput)
-    .output(timelineSequenceResponse)
+    .output(checks.timelineSequenceResponse)
     .mutation(async ({ ctx, input }) => {
       // A client-minted id makes create idempotent: a retry (or a second
       // surface racing to create the same sequence) returns the existing row
@@ -626,8 +590,8 @@ export const timelineRouter = router({
     }),
 
   update: protectedProcedure
-    .input(updateInput)
-    .output(updateOutput)
+    .input(checks.timelineUpdateInput)
+    .output(checks.timelineUpdateOutput)
     .mutation(async ({ ctx, input }) => {
       const seq = await loadOwned(ctx.userId, input.id, "editor");
 
@@ -833,7 +797,7 @@ export const timelineRouter = router({
 
     restore: protectedProcedure
       .input(restoreTimelineVersionInput)
-      .output(timelineSequenceResponse)
+      .output(checks.timelineSequenceResponse)
       .mutation(async ({ ctx, input }) => {
         const seq = await loadOwned(ctx.userId, input.id, "editor");
         const version = await TimelineSequenceVersion.findByVersion(

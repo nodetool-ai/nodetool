@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { rule } from "../schema-rules/registry.js";
+import { hasAnyField, someFieldSet } from "../schema-rules/common.js";
 
 import { isNumber, isRecord, isString } from "../predicates.js";
 
@@ -522,10 +524,30 @@ export const patchImageDocumentInput = z
     document: imageDocumentData.optional(),
     thumbnailAssetId: z.string().optional()
   })
-  .refine((v) => Object.keys(v).length > 0, {
+  .refine(rule(hasAnyField), {
     message: "at least one field is required"
   });
 export type PatchImageDocumentInput = z.infer<typeof patchImageDocumentInput>;
+
+/** The save input of `sketch.update`. */
+export const imageDocumentUpdateInput = z
+  .object({
+    id: z.string(),
+    name: z.string().min(1).optional(),
+    width: z.number().int().min(1).optional(),
+    height: z.number().int().min(1).optional(),
+    backgroundColor: z.string().optional(),
+    document: imageDocumentData.optional(),
+    thumbnailAssetId: z.string().nullable().optional(),
+    baseUpdatedAt: z.string().optional()
+  })
+  .refine(
+    rule(someFieldSet, ["name", "width", "height", "backgroundColor", "document", "thumbnailAssetId"]),
+    { message: "at least one field is required" }
+  );
+
+/** The answer of `sketch.list`. */
+export const imageDocumentListOutput = z.array(imageDocumentListItem);
 
 // ── create layer (POST /api/sketch/:id/layers) ─────────────────────────────
 

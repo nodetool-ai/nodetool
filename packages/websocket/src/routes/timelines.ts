@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import type { FastifyPluginAsync } from "fastify";
 import type { InterchangeSequence } from "@nodetool-ai/timeline";
-import { timelineDocument } from "@nodetool-ai/protocol/api-schemas/timeline.js";
+import { timelineDocument } from "@nodetool-ai/protocol/schema-checks/timeline.js";
 import {
   Asset,
   TimelineSequence,

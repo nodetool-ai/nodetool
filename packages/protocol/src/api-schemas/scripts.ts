@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { rule } from "../schema-rules/registry.js";
+import { hasAnyField } from "../schema-rules/common.js";
 import { captionWord } from "../caption-word.js";
 import {
   creativeContext,
@@ -188,7 +190,18 @@ export const patchScriptInput = z
     timelineId: z.string().nullable().optional(),
     storyboardId: z.string().nullable().optional()
   })
-  .refine((value) => Object.keys(value).length > 0, {
+  .refine(rule(hasAnyField), {
     message: "At least one field must be provided"
   });
 export type PatchScriptInput = z.infer<typeof patchScriptInput>;
+
+/** The save input of `scripts.update`. */
+export const scriptUpdateInput = patchScriptInput.and(
+  z.object({
+    id: z.string(),
+    baseUpdatedAt: z.string().optional()
+  })
+);
+
+/** The answer of `scripts.list`. */
+export const scriptListOutput = z.array(scriptListItem);
