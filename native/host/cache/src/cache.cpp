@@ -398,6 +398,7 @@ Result<Admission> Cache::acquire(Key key) {
         if (error) return diskError("cannot measure cache entry: " + error.message());
         if (written != present) return Error{Errc::Corrupt, "cache write size mismatch", entry->key};
         if (auto synced = syncFile(entry->temporary); !synced) return synced;
+        if (state->options.afterSync) state->options.afterSync();
         std::shared_ptr<const detail::LeaseSource> file;
         std::unique_ptr<FileLock> pin;
         {

@@ -1,5 +1,6 @@
 #pragma once
 #include <nodetool/host/media.h>
+#include <functional>
 
 namespace nodetool::host::cache {
 // Immutable after handoff. Revision must describe the representation, never its signed URL.
@@ -16,6 +17,8 @@ struct Options {
     std::string serverKey;
     std::string userKey;
     std::uint64_t budget = 20ULL * 1024 * 1024 * 1024;
+    // Test hook. Runs on the publishing thread after the part file sync and before the rename.
+    std::function<void()> afterSync;
 };
 std::string digest(std::string_view value);
 std::string variantName(MediaVariant variant);

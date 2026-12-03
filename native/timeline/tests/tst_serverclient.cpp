@@ -23,7 +23,6 @@
 #include <QPointer>
 #include <QProcess>
 #include <QProcessEnvironment>
-#include <QStandardPaths>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -496,8 +495,11 @@ private slots:
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write("RIFF");
         file.close();
-        const auto binary = QStandardPaths::findExecutable("nodetool-timeline", {QCoreApplication::applicationDirPath()});
-        QVERIFY(!binary.isEmpty());
+#ifndef NT_TIMELINE_BINARY
+        QSKIP("NT_TIMELINE_SERVER_TESTS_ONLY has no nodetool-timeline target; the full build runs this case");
+#else
+        const QString binary = QStringLiteral(NT_TIMELINE_BINARY);
+        QVERIFY2(QFileInfo(binary).isExecutable(), qPrintable(binary));
         QProcess child;
         auto environment = QProcessEnvironment::systemEnvironment();
         environment.insert("QT_QPA_PLATFORM", "offscreen");
@@ -515,6 +517,7 @@ private slots:
         QCOMPARE(seen.value("id").toString(), kReady);
         QCOMPARE(http.countRequests("GET", "/ready"), 1);
         QCOMPARE(http.countRequests("POST", "/api/assets"), 1);
+#endif
     }
 
     void parsesResultEnvelope() {

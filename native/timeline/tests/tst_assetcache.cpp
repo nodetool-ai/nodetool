@@ -16,6 +16,7 @@
 #include <QtTest>
 
 #include <atomic>
+#include <future>
 
 using nt::server::AssetCache;
 using nt::server::AssetCacheRoot;
@@ -95,14 +96,15 @@ private slots:
         auto slow = ServedFile{pattern(5 * 1024 * 1024, 1)};
         slow.chunkDelayMs = 10;
         m_http->setFile("/slow.mp4", slow);
-        FetchResult result;
+        std::promise<FetchResult> fetched;
+        auto pending = fetched.get_future();
         const auto root = m_cacheRoot;
         const auto file = remote("/slow.mp4", "v1", 5 * 1024 * 1024);
-        auto worker = std::unique_ptr<QThread>(QThread::create([&result, root, file] {
+        auto worker = std::unique_ptr<QThread>(QThread::create([&fetched, root, file] {
             AssetCache cache(root, "server", "user", [](QNetworkRequest& request) {
                 request.setTransferTimeout(500);
             });
-            result = cache.fetch("asset", "original", file);
+            fetched.set_value(cache.fetch("asset", "original", file));
         }));
         worker->start();
         QVERIFY(QTest::qWaitFor([&] { return m_http->countRequests("GET", "/slow.mp4") > 0; }, 2000));
@@ -111,6 +113,7 @@ private slots:
         QVERIFY(QTest::qWaitFor([&] { return worker->isFinished(); }, 10000));
         worker->wait();
         QVERIFY2(cancelled, "interruption must cancel an active trickling download");
+        const auto result = pending.get();
         QVERIFY(!result.ok());
         QVERIFY(!result.error.isEmpty());
     }

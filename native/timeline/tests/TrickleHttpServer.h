@@ -61,7 +61,7 @@ public:
                 }
             });
             server.listen(QHostAddress::LocalHost, 0);
-            m_port = server.serverPort();
+            m_port.store(server.serverPort(), std::memory_order_release);
             ready->release();
             loop.exec();
         }));
@@ -72,12 +72,12 @@ public:
         m_thread->quit();
         m_thread->wait();
     }
-    QUrl base() const { return QUrl(QStringLiteral("http://127.0.0.1:%1").arg(m_port)); }
+    QUrl base() const { return QUrl(QStringLiteral("http://127.0.0.1:%1").arg(m_port.load(std::memory_order_acquire))); }
     int requests() const { return m_requests.load(); }
     int chunks() const { return m_chunks.load(); }
 private:
     std::unique_ptr<QThread> m_thread;
-    quint16 m_port = 0;
+    std::atomic<quint16> m_port = 0;
     std::atomic_int m_requests = 0;
     std::atomic_int m_chunks = 0;
 };

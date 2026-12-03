@@ -175,33 +175,27 @@ void crossCache() {
 // A lease query on the model thread must not wait for the sync and rename of a publication.
 void publishLock() {
     Directory directory;
-    cache::Cache store({directory.path, "server", "user", 0});
-    const std::vector<std::byte> chunk(8U << 20U, std::byte{1});
-    constexpr unsigned chunks = 32;
-    auto admission = store.acquire({"large", MediaVariant::Original, "v1", "video/mp4", std::uint64_t{chunks} * chunk.size()});
+    std::promise<void> synced;
+    std::promise<void> release;
+    auto released = release.get_future().share();
+    cache::Options options{directory.path, "server", "user", 0};
+    options.afterSync = [&] { synced.set_value(); released.wait(); };
+    cache::Cache store(options);
+    const std::vector<std::byte> chunk(1024, std::byte{1});
+    auto admission = store.acquire({"large", MediaVariant::Original, "v1", "video/mp4", std::uint64_t{chunk.size()}});
     CHECK(admission && admission.value().writer);
-    for (unsigned i = 0; i != chunks; ++i) CHECK(admission.value().writer->append(chunk));
+    CHECK(admission.value().writer->append(chunk));
     auto lease = admission.value().lease.clone();
-    std::atomic<bool> done = false;
-    std::atomic<std::int64_t> worst = 0;
-    std::thread model([&] {
-        while (!done) {
-            const auto start = std::chrono::steady_clock::now();
-            (void)lease.complete(); (void)lease.size();
-            const auto took = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
-            if (took > worst) worst = took;
-        }
-    });
-    const auto start = std::chrono::steady_clock::now();
-    const auto published = admission.value().writer->publish();
-    const auto took = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
-    done = true;
-    model.join();
-    std::cout << "publish " << took << " us, longest lease query " << worst.load() << " us " << (published ? std::string() : published.error().message) << "\n";
-    CHECK(published); CHECK(lease.complete());
-    // A blocked query waits for most of the publication. A free one waits for neither.
-    CHECK(took > 5000);
-    CHECK(worst * 2 < took);
+    auto publishing = std::async(std::launch::async, [&] { return admission.value().writer->publish(); });
+    synced.get_future().wait();
+    // The publisher holds between sync and rename. A lease query must not wait for it.
+    auto query = std::async(std::launch::async, [&] { return lease.complete(); });
+    const bool answered = query.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+    release.set_value();
+    CHECK(answered);
+    CHECK(!query.get());
+    CHECK(publishing.get());
+    CHECK(lease.complete());
 }
 int main(int argc, char** argv) {
     try {
