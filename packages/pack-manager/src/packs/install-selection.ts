@@ -15,6 +15,8 @@ export interface InstallPacksRequest {
   readonly catalog?: NodeCatalogIndex;
   readonly signal?: AbortSignal;
   readonly onWarning?: (warning: string) => void;
+  /** Print where each pack's host-shared dependencies resolved after a successful load check. */
+  readonly verbose?: boolean;
 }
 
 export type PackOperation = "install" | "remove" | "repair";

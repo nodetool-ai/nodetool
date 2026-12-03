@@ -40,14 +40,15 @@ it("a pack another selected pack requires is kept without running npm", async ()
   const removeSecond = { ...request, packs: ["fixture2"] };
   expect(await removePacks(removeSecond, (await authorizePackInstallCommand({ request: removeSecond, command: "packs-remove" }))!, { ...f.operations, npm }))
     .toMatchObject({ removed: ["fixture2"], kept: [] });
-  expect(npm).toHaveBeenCalledTimes(1);
+  // The pre-flight resolves the lockfile, then the install fetches the tree.
+  expect(npm).toHaveBeenCalledTimes(2);
   expect(f.project()).not.toBe(project);
   await installPacks(addRequest, (await authorizePackInstallCommand({ request: addRequest, command: "packs-add" }))!, f.operations);
   const current = f.project();
   const removeFirst = { ...request, packs: ["fixture"] };
   const kept = await removePacks({ ...removeFirst, packs: ["fixture"] }, (await authorizePackInstallCommand({ request: removeFirst, command: "packs-remove" }))!, { ...f.operations, npm });
   expect(kept).toMatchObject({ removed: [], kept: ["fixture"] });
-  expect(npm).toHaveBeenCalledTimes(2);
+  expect(npm).toHaveBeenCalledTimes(4);
   expect(f.project()).not.toBe(current);
   expect(JSON.parse(await readFile(join(f.project(), "package.json"), "utf8")).nodetool.packs).toEqual(["fixture2"]);
 }, 90_000);
@@ -71,7 +72,7 @@ it("repair rebuilds a damaged project as a new generation and load-checks it", a
   expect(desired.packs).toEqual(["fixture"]);
   const project = f.project();
   expect(project).not.toBe(damaged);
-  expect(loadCheck).toHaveBeenCalledWith({ cliRoot: f.cliRoot, projectRoot: project }, ["fixture"], undefined);
+  expect(loadCheck).toHaveBeenCalledWith({ cliRoot: f.cliRoot, cliBoundary: f.cliRoot, projectRoot: project }, ["fixture"], undefined);
   expect((await readInstallTree(project)).some((entry) => entry.name === "@nodetool-ai/fixture-nodes")).toBe(true);
 }, 60_000);
 
