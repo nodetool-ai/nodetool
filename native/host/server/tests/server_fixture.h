@@ -213,6 +213,7 @@ void run(const std::string& test, bool loopback = false) {
         CHECK(std::move(opened->media().resolve(std::span(&ref, 1))).wait());
         auto lease = acquire(*opened, ref); complete(lease);
         CHECK(read(lease) == "media"); CHECK(fixture.cached() == 0);
+        CHECK(server::compatibilityPath(*opened, lease) == fixture.path);
         CHECK(authorizations == 0); CHECK(fixture.count("/") == 0);
     } else if (test == "disk-errors") {
         auto opened = host(fixture);
@@ -265,20 +266,21 @@ void run(const std::string& test, bool loopback = false) {
         waitEntered(fixture); CHECK(!first.value().complete());
         fixture.hold = false; complete(first.value()); complete(second.value());
         CHECK(fixture.count("/media/") == 1); CHECK(fixture.count("/trpc/assets.get") == 1);
-    } else if (test == "cancel" || test == "shutdown") {
+    } else if (test == "cancel" || test == "shutdown" || test == "request-stop-read") {
         fixture.hold = true; auto opened = host(fixture); auto lease = acquire(*opened); waitEntered(fixture);
         auto reader = lease.openReader(); std::promise<void> entered; std::stop_source stop;
         auto blocked = std::async(std::launch::async, [&] { std::array<std::byte, 5> bytes{}; entered.set_value(); return reader->read(0, bytes, stop.get_token()); });
         entered.get_future().wait();
         CHECK(blocked.wait_for(std::chrono::milliseconds(10)) == std::future_status::timeout);
         const auto start = std::chrono::steady_clock::now();
-        if (test == "cancel") stop.request_stop();
+        if (test == "request-stop-read") server::requestStop(*opened);
+        else if (test == "cancel") stop.request_stop();
         else CHECK(opened->shutdown(start + std::chrono::milliseconds(20)) == ShutdownStatus::Complete);
         auto result = blocked.get(); CHECK(!result); CHECK(std::chrono::steady_clock::now() - start < std::chrono::milliseconds(20));
         fixture.hold = false;
         CHECK(opened->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1)) == ShutdownStatus::Complete);
         auto pending = std::move(opened->media().acquire(asset(), original())).wait(); CHECK(!pending);
-    } else if (test == "wait" || test == "shutdown-wait") {
+    } else if (test == "wait" || test == "shutdown-wait" || test == "request-stop-wait") {
         std::promise<void> authorizing;
         auto opened = host(fixture, {"", "", true, true, {}}, false, [&](std::stop_token stop) -> Result<server::Authorization> {
             authorizing.set_value();
@@ -296,7 +298,8 @@ void run(const std::string& test, bool loopback = false) {
         entered.get_future().wait();
         CHECK(blocked.wait_for(std::chrono::milliseconds(10)) == std::future_status::timeout);
         const auto start = std::chrono::steady_clock::now();
-        if (test == "wait") stop.request_stop();
+        if (test == "request-stop-wait") server::requestStop(*opened);
+        else if (test == "wait") stop.request_stop();
         else CHECK(opened->shutdown(start + std::chrono::milliseconds(20)) == ShutdownStatus::Complete);
         CHECK(!blocked.get());
         CHECK(std::chrono::steady_clock::now() - start < std::chrono::milliseconds(20));

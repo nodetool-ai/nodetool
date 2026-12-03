@@ -4,8 +4,9 @@
 #include "model/TimelineJson.h"
 #include "server/FieldAudit.h"
 #include "server/ServerClient.h"
+#include "server/ServerTimelineMedia.h"
+#include <nodetool/host/server.h>
 
-#include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -18,13 +19,14 @@
 
 #include <map>
 #include <set>
+#include <QThread>
+#include <QPointer>
+#include <condition_variable>
+#include <thread>
 
 namespace nt::server {
 namespace {
 
-QString shortHash(const QByteArray& bytes) {
-    return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex().left(16));
-}
 
 QString extensionFor(const QUrl& url, const QString& contentType) {
     const QString suffix = QFileInfo(url.path()).suffix().toLower();
@@ -46,7 +48,6 @@ QString extensionFor(const QUrl& url, const QString& contentType) {
 struct AssetRef {
     enum Kind { Asset, Package, Invalid } kind = Invalid;
     QString id;     // asset id, or the package URI
-    QString cacheId;
 };
 
 AssetRef parseRef(const QString& raw) {
@@ -59,7 +60,6 @@ AssetRef parseRef(const QString& raw) {
         if (slash > 0 && slash < rest.size() - 1) {
             ref.kind = AssetRef::Package;
             ref.id = s;
-            ref.cacheId = QStringLiteral("pkg-") + shortHash(s.toUtf8());
         }
         return ref;
     }
@@ -67,24 +67,10 @@ AssetRef parseRef(const QString& raw) {
     if (assetId.match(s).hasMatch()) {
         ref.kind = AssetRef::Asset;
         ref.id = s;
-        ref.cacheId = s;
     }
     return ref;
 }
 
-QUrl packageUrl(const ServerClient& client, const QString& uri) {
-    const QString rest = uri.mid(10);
-    const int slash = rest.indexOf(u'/');
-    QStringList segments;
-    for (const QString& seg : rest.mid(slash + 1).split(u'/', Qt::SkipEmptyParts)) {
-        segments << QString::fromLatin1(QUrl::toPercentEncoding(seg));
-    }
-    const QString path = QStringLiteral("/api/assets/packages/%1/%2")
-                             .arg(QString::fromLatin1(QUrl::toPercentEncoding(rest.left(slash))), segments.join(u'/'));
-    QUrl url = client.base();
-    url.setPath(path, QUrl::TolerantMode);
-    return url;
-}
 
 bool showsAsset(const QString& status) {
     return status == u"generated" || status == u"stale" || status == u"locked" || status == u"generating";
@@ -101,11 +87,9 @@ QString assetIdForReference(const QString& reference) {
 }
 
 QString originalVersion(const QJsonObject& asset) {
-    const QJsonValue size = asset.value(u"size");
-    const QByteArray key = asset.value(u"updated_at").toString().toUtf8() + '\n' +
-                           (size.isDouble() ? QByteArray::number(static_cast<qint64>(size.toDouble())) : QByteArray("null")) +
-                           '\n' + asset.value(u"content_type").toString().toUtf8();
-    return shortHash(key);
+    const auto revision = asset.value("updated_at").toString().toStdString() + ":" +
+        std::to_string(asset.value("size").toDouble(-1)) + ":" + asset.value("content_type").toString().toStdString();
+    return QString::fromStdString(nodetool::host::cache::digest(revision));
 }
 
 std::optional<RemoteFile> originalFile(const ServerClient& client, const QJsonObject& asset, QString* why) {
@@ -157,15 +141,65 @@ std::optional<RemoteFile> proxyFile(const ServerClient& client, const QJsonObjec
     return f;
 }
 
+namespace {
+// Caller worker only. Net completes an Op and never runs a nested event loop here.
+QueryResult readDocument(const ServerOpenOptions& options) {
+    namespace h = nodetool::host;
+    auto net = options.transport ? options.transport() : h::server::makeTransport();
+    h::Completion<h::server::Response> completion;
+    auto operation = completion.operation();
+    std::stop_source stop;
+    std::stop_callback stopped(options.stop, [&stop] { stop.request_stop(); });
+    // Interruption remains supported for older QThread-owned loading callers.
+    const QPointer<QThread> caller(QThread::currentThread());
+    std::jthread interruption([caller, &stop](std::stop_token monitorStop) {
+        std::mutex mutex;
+        std::condition_variable_any wake;
+        std::unique_lock lock(mutex);
+        while (!monitorStop.stop_requested() && !stop.stop_requested()) {
+            if (caller && caller->isInterruptionRequested()) { stop.request_stop(); break; }
+            (void)wake.wait_for(lock, monitorStop, std::chrono::milliseconds(5), [] { return false; });
+        }
+    });
+    auto url = options.server.resolved(QUrl("/trpc/timeline.get"));
+    const auto json = QJsonDocument(QJsonObject{{"id", options.timelineId}}).toJson(QJsonDocument::Compact);
+    url.setQuery("input=" + QString::fromLatin1(QUrl::toPercentEncoding(QString::fromUtf8(json))), QUrl::StrictMode);
+    h::server::Request request{url.toEncoded().toStdString(), {{"x-nodetool-client", kClientHeader}}, h::Priority::Interactive};
+    auto authorization = options.authorizer ? options.authorizer() : RequestAuthorization{options.token, {}};
+    if (authorization.signedOut && authorization.signedOut()) { stop.request_stop(); }
+    if (!authorization.token.isEmpty()) { request.headers["authorization"] = "Bearer " + authorization.token.toStdString(); }
+    if (authorization.signedOut) {
+        net->watchSession(authorization.signedOut, [completion] { completion.cancel(); });
+    }
+    net->send(std::move(request), {}, [completion](h::Result<h::server::Response> response) mutable {
+        completion.complete(std::move(response));
+    }, stop.get_token());
+    auto response = std::move(operation).wait(stop.get_token());
+    interruption.request_stop();
+    (void)net->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1));
+    if (!response) {
+        QueryResult failed;
+        failed.error.code = response.error().code == h::Errc::Cancelled ? "CANCELLED" : "NETWORK";
+        failed.error.message = QString::fromStdString(response.error().message);
+        return failed;
+    }
+    HttpResponse wire;
+    wire.status = response.value().status;
+    wire.body = QByteArray::fromStdString(response.value().body);
+    return parseTrpcResponse(wire);
+}
+} // namespace
+
 static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
                                                const std::optional<QJsonObject>& sourceDocument,
-                                               const MediaProbe& probe) {
+                                               const MediaProbe&) {
     QElapsedTimer total;
     total.start();
     ServerOpenResult out;
+    const auto sessionAuth = options.authorizer ? options.authorizer() : RequestAuthorization{options.token, {}};
     ServerClient client(options.server, options.token);
     client.setExpectedInstance(options.expectedInstance);
-    if (options.authorizer) client.setAuthorizer(options.authorizer);
+    if (options.authorizer) { client.setAuthorizer([sessionAuth] { return sessionAuth; }); }
     QJsonObject report{
         {QStringLiteral("source"),
          QJsonObject{{QStringLiteral("server"), options.server.toString()},
@@ -189,7 +223,9 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
     if (sourceDocument) {
         raw = *sourceDocument;
     } else {
-        const QueryResult got = client.getTimeline(options.timelineId);
+        auto readOptions = options;
+        if (options.authorizer) { readOptions.authorizer = [sessionAuth] { return sessionAuth; }; }
+        const QueryResult got = readDocument(readOptions);
         timings.insert(QStringLiteral("getMs"), static_cast<double>(step.elapsed()));
         if (!got.ok()) return fail(QStringLiteral("timeline.get: %1").arg(got.describe()));
         raw = got.data.toObject();
@@ -234,15 +270,7 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
     Timeline tl = std::move(*parsed.timeline);
 
     // Which clips need which asset.
-    struct Need {
-        AssetRef ref;
-        bool picture = false;
-        bool proxyEligible = false;
-        bool audio = false;
-        std::vector<size_t> clips;
-        std::vector<size_t> mattes;
-    };
-    std::map<QString, Need> needs;  // by ref id
+    std::set<QString> needs;
     QJsonArray missing;
     int mediaClips = 0;
     for (size_t i = 0; i < tl.clips.size(); ++i) {
@@ -263,10 +291,7 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
         if (matteStatus == "ready" && !matteId.isEmpty() && matteMediaPath.isEmpty()) {
             const auto ref = parseRef(matteId);
             if (ref.kind != AssetRef::Invalid) {
-                Need& n = needs[ref.id];
-                n.ref = ref;
-                n.picture = true;
-                n.mattes.push_back(i);
+                needs.insert(ref.id);
             } else {
                 missing.append(QJsonObject{{QStringLiteral("clipId"), QString::fromStdString(clip.id)},
                     {QStringLiteral("assetId"), matteId}, {QStringLiteral("kind"), QStringLiteral("generatedMatte")},
@@ -294,268 +319,75 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
                                        {QStringLiteral("reason"), QStringLiteral("not an asset id or package URI")}});
             continue;
         }
-        Need& n = needs[ref.id];
-        n.ref = ref;
-        n.picture = n.picture || pic;
-        n.proxyEligible = n.proxyEligible || (clip.mediaType == MediaType::Video);
-        n.audio = n.audio || aud;
-        n.clips.push_back(i);
+        needs.insert(ref.id);
     }
 
-    // Metadata for every asset at once: assets.get, or HEAD for package files.
-    step.restart();
-    std::vector<const Need*> assetNeeds;
-    std::vector<const Need*> packageNeeds;
-    std::vector<std::pair<QString, QJsonObject>> calls;
-    std::vector<HttpRequest> heads;
-    for (const auto& [id, n] : needs) {
-        if (n.ref.kind == AssetRef::Asset) {
-            assetNeeds.push_back(&n);
-            calls.push_back({QStringLiteral("assets.get"), QJsonObject{{QStringLiteral("id"), id}}});
-        } else {
-            packageNeeds.push_back(&n);
-            heads.push_back({packageUrl(client, id), true});
-        }
+    std::map<std::string, QJsonObject> missingByClip;
+    for (const auto& value : missing) {
+        const auto error = value.toObject();
+        missingByClip.try_emplace(error.value("clipId").toString().toStdString(), error);
     }
-    const std::vector<QueryResult> metas = client.queryAll(calls);
-    const std::vector<HttpResponse> headResults = client.sendAll(heads);
-    timings.insert(QStringLiteral("metadataMs"), static_cast<double>(step.elapsed()));
-
-    struct Plan {
-        const Need* need = nullptr;
-        std::optional<RemoteFile> picture;  // the file the picture reads
-        QString pictureVariant;
-        std::optional<RemoteFile> original;
-        QString originalVariant = QStringLiteral("original");
-        QString proxyStatus;
-        QString pictureReason;  // why the picture reads the original
-        QString error;          // missing asset
-        QJsonObject asset;
-    };
-    std::vector<Plan> plans;
-    for (size_t i = 0; i < assetNeeds.size(); ++i) {
-        Plan p;
-        p.need = assetNeeds[i];
-        if (!metas[i].ok()) {
-            p.error = QStringLiteral("assets.get: %1").arg(metas[i].describe());
-        } else {
-            p.asset = metas[i].data.toObject();
-            QString why;
-            p.original = originalFile(client, p.asset, &why);
-            if (!p.original) p.error = why;
-            p.proxyStatus = p.asset.value(u"proxy_status").toString();
-            const QString type = p.asset.value(u"content_type").toString();
-            if (p.need->picture && p.original) {
-                QString proxyWhy;
-                const auto proxy = p.need->proxyEligible && type.startsWith(u"video/")
-                    ? proxyFile(client, p.asset, &proxyWhy) : std::nullopt;
-                if (proxy) {
-                    p.picture = proxy;
-                    p.pictureVariant = QStringLiteral("proxy");
-                } else {
-                    p.picture = p.original;
-                    p.pictureVariant = QStringLiteral("original");
-                    p.pictureReason = type.startsWith(u"video/") ? proxyWhy : QString();
-                }
-            }
-        }
-        plans.push_back(std::move(p));
-    }
-    for (size_t i = 0; i < packageNeeds.size(); ++i) {
-        Plan p;
-        p.need = packageNeeds[i];
-        const HttpResponse& h = headResults[i];
-        if (h.status != 200) {
-            p.error = h.status == 0 ? QStringLiteral("HEAD failed: %1").arg(h.networkError)
-                                    : QStringLiteral("HEAD answered HTTP %1").arg(h.status);
-        } else {
-            RemoteFile f;
-            f.url = packageUrl(client, p.need->ref.id);
-            bool okLen = false;
-            f.expectedSize = h.header("content-length").toLongLong(&okLen);
-            if (!okLen) f.expectedSize = -1;
-            f.version = shortHash(h.header("etag") + '\n' + h.header("content-length") + '\n' +
-                                  h.header("last-modified") + '\n' + h.header("content-type"));
-            f.ext = extensionFor(f.url, QString::fromLatin1(h.header("content-type")));
-            p.original = f;
-            p.originalVariant = QStringLiteral("package");
-            if (p.need->picture) {
-                p.picture = f;
-                p.pictureVariant = QStringLiteral("package");
-            }
-        }
-        plans.push_back(std::move(p));
-    }
-
-    // Downloads, one file per asset and variant.
-    step.restart();
-    // A sign-out stops the media downloads as it stops the client's own
-    // requests (review F2). The cache lives in this call, as does `client`.
-    AssetCache cache(options.cacheRoot, client.serverKey(), client.userKey(),
-                     [&client](QNetworkRequest& r) { client.decorate(r); }, [&client] { return client.cancelled(); });
-    int downloads = 0;
-    int hits = 0;
     QJsonArray assetsReport;
-    std::map<QString, QString> pathByKey;  // "<cacheId>/<variant>" -> path
-    auto fetchVariant = [&](Plan& p, const QString& variant, const RemoteFile& file) -> FetchResult {
-        const QString key = p.need->ref.cacheId + u'/' + variant;
-        if (const auto it = pathByKey.find(key); it != pathByKey.end()) {
-            FetchResult r;
-            r.path = it->second;
-            r.hit = true;
-            return r;
-        }
-        const bool isAsset = p.need->ref.kind == AssetRef::Asset;
-        const QString assetId = p.need->ref.id;
-        AssetCache::Recheck recheck = [&client, isAsset, assetId, variant]() -> std::optional<RemoteFile> {
-            if (!isAsset) return std::nullopt;
-            const QueryResult now = client.getAsset(assetId);
-            if (!now.ok()) return std::nullopt;
-            QString why;
-            return variant == u"proxy" ? proxyFile(client, now.data.toObject(), &why)
-                                       : originalFile(client, now.data.toObject(), &why);
-        };
-        FetchResult r = cache.fetch(p.need->ref.cacheId, variant, file, isAsset ? recheck : AssetCache::Recheck{},
-            [&](const QString& path) {
-                cache.protect(path);
-                out.mediaLeases.push_back(options.cacheRoot.lease(path));
-            });
-        if (r.ok()) {
-            pathByKey[key] = r.path;
-            (r.hit ? hits : downloads) += 1;
-        }
-        return r;
-    };
-
-    const QString missingDir = QDir(options.cacheRoot.path()).filePath(QStringLiteral("missing"));
-    auto missingPath = [&missingDir](const QString& ref) {
-        return QDir(missingDir).filePath(safePathPart(ref)).toStdString();
-    };
-    for (Plan& p : plans) {
-        QJsonObject entry{{QStringLiteral("assetId"), p.need->ref.id}};
-        QJsonArray clipIds;
-        for (size_t i : p.need->clips) clipIds.append(QString::fromStdString(tl.clips[i].id));
-        entry.insert(QStringLiteral("clips"), clipIds);
-        if (!p.proxyStatus.isEmpty()) entry.insert(QStringLiteral("proxyStatus"), p.proxyStatus);
-        std::string picturePath;
-        std::string originalPath;
-        std::string audioPath;
-        if (p.error.isEmpty() && p.picture) {
-            FetchResult r = fetchVariant(p, p.pictureVariant, *p.picture);
-            if (!r.ok() && p.pictureVariant == u"proxy") {
-                // A proxy that does not download falls back to the original.
-                p.pictureReason = QStringLiteral("proxy download failed: %1").arg(r.error);
-                p.pictureVariant = QStringLiteral("original");
-                r = fetchVariant(p, p.pictureVariant, *p.original);
-            }
-            if (r.ok()) {
-                picturePath = r.path.toStdString();
-                QJsonObject pic{{QStringLiteral("variant"), p.pictureVariant}, {QStringLiteral("path"), r.path},
-                                {QStringLiteral("cacheHit"), r.hit}};
-                if (r.resumed) pic.insert(QStringLiteral("resumed"), true);
-                if (r.restarts) pic.insert(QStringLiteral("restarts"), r.restarts);
-                if (!p.pictureReason.isEmpty()) pic.insert(QStringLiteral("reason"), p.pictureReason);
-                entry.insert(QStringLiteral("picture"), pic);
-            } else {
-                p.error = r.error;
-            }
-        }
-        if (p.error.isEmpty() && p.original && (p.need->picture || p.need->audio)) {
-            const FetchResult r = fetchVariant(p, p.originalVariant, *p.original);
-            if (r.ok()) {
-                originalPath = r.path.toStdString();
-                entry.insert(QStringLiteral("original"), QJsonObject{{QStringLiteral("variant"), p.originalVariant},
-                                                                  {QStringLiteral("path"), r.path},
-                                                                  {QStringLiteral("cacheHit"), r.hit}});
-                if (p.need->audio) {
-                    audioPath = originalPath;
-                    entry.insert(QStringLiteral("audio"), QJsonObject{{QStringLiteral("variant"), p.originalVariant},
-                                                                      {QStringLiteral("path"), r.path},
-                                                                      {QStringLiteral("cacheHit"), r.hit}});
-                }
-            } else {
-                p.error = r.error;
-            }
-        }
-        if (!p.error.isEmpty()) {
-            entry.insert(QStringLiteral("error"), p.error);
-            for (size_t i : p.need->clips) {
-                missing.append(QJsonObject{{QStringLiteral("clipId"), QString::fromStdString(tl.clips[i].id)},
-                                           {QStringLiteral("assetId"), p.need->ref.id},
-                                           {QStringLiteral("reason"), p.error}});
-            }
-            for (size_t i : p.need->mattes) {
-                missing.append(QJsonObject{{QStringLiteral("clipId"), QString::fromStdString(tl.clips[i].id)},
-                    {QStringLiteral("assetId"), p.need->ref.id}, {QStringLiteral("kind"), QStringLiteral("generatedMatte")},
-                    {QStringLiteral("reason"), p.error}});
-            }
-            picturePath = missingPath(p.need->ref.id);
-            originalPath.clear();
-            audioPath.clear();
-        }
-        if (p.error.isEmpty()) {
-            // Mattes affect final pixels, so their sole resolved path is always
-            // the original. A video matte may still have a separate proxy.
-            for (size_t i : p.need->mattes) tl.clips[i].generatedMattePath = originalPath;
-        }
-        for (size_t i : p.need->clips) {
-            Clip& clip = tl.clips[i];
-            if (needsPicture(clip.mediaType)) {
-                clip.mediaPath = picturePath;
-                clip.originalMediaPath = originalPath;
-            }
-            if (needsAudio(clip.mediaType)) clip.audioPath = audioPath;
+    for (const auto& clip : tl.clips) {
+        if (!needsPicture(clip.mediaType) && !needsAudio(clip.mediaType)) { continue; }
+        QJsonObject entry{{"clipId", QString::fromStdString(clip.id)},
+            {"assetId", clip.node.get().currentAssetIdOr()}, {"state", "pending"}};
+        if (const auto error = missingByClip.find(clip.id); error != missingByClip.end()) {
+            entry.insert("state", "error");
+            entry.insert("code", "Invalid");
+            entry.insert("error", error->second.value("reason"));
         }
         assetsReport.append(entry);
     }
-    // Media clips with no usable reference draw a placeholder too.
-    for (const QJsonValue& m : missing) {
-        const std::string clipId = m.toObject().value(u"clipId").toString().toStdString();
-        for (Clip& clip : tl.clips) {
-            if (clip.id == clipId && needsPicture(clip.mediaType) && clip.mediaPath.empty()) {
-                clip.mediaPath = missingPath(m.toObject().value(u"assetId").toString());
-            }
+    for (auto& clip : tl.clips) {
+        if (needsPicture(clip.mediaType)) { clip.mediaPath = "pending://" + clip.id; }
+    }
+    nodetool::host::server::ServerOptions hostOptions;
+    hostOptions.baseUrl = options.server.toEncoded().toStdString();
+    hostOptions.token = options.token.toStdString();
+    hostOptions.accountKey = options.accountKey.toStdString();
+    if (hostOptions.accountKey.empty()) { hostOptions.accountKey = sessionAuth.accountKey.toStdString(); }
+    hostOptions.cacheRoot = options.cacheRoot.path().toStdString();
+    if (options.authorizer) {
+        hostOptions.authorizer = [authorize = options.authorizer](std::stop_token stop)
+            -> nodetool::host::Result<nodetool::host::server::Authorization> {
+            if (stop.stop_requested()) { return nodetool::host::detail::cancelled(); }
+            auto auth = authorize();
+            return nodetool::host::server::Authorization{auth.token.toStdString(), std::move(auth.signedOut)};
+        };
+    }
+    if (options.transport) { hostOptions.transport = options.transport(); }
+    auto host = nodetool::host::server::open(std::move(hostOptions), {.readAssetMedia = true, .readPackageMedia = true});
+    // The result and model binding can finish independently.
+    std::shared_ptr<nodetool::host::Host> session;
+    if (host) {
+        session = std::shared_ptr<nodetool::host::Host>(std::move(host).value());
+    } else {
+        for (auto entry = assetsReport.begin(); entry != assetsReport.end(); ++entry) {
+            auto error = entry->toObject();
+            error.insert("state", "error");
+            error.insert("code", mediaErrorCode(host.error().code));
+            error.insert("error", QString::fromStdString(host.error().message));
+            *entry = error;
         }
     }
-    timings.insert(QStringLiteral("downloadMs"), static_cast<double>(step.elapsed()));
-
-    // D10a facts per picture file, once per file.
-    step.restart();
-    QJsonArray rejected;
-    if (options.probeMedia && probe) {
-        std::map<std::string, QString> rejections;
-        for (const Clip& clip : tl.clips) {
-            if (clip.mediaPath.empty() || !needsPicture(clip.mediaType) || clip.mediaType == MediaType::Model3d) continue;
-            if (QString::fromStdString(clip.mediaPath).startsWith(missingDir)) continue;
-            auto it = rejections.find(clip.mediaPath);
-            if (it == rejections.end()) it = rejections.emplace(clip.mediaPath, probe(clip.mediaPath)).first;
-            if (it->second.isEmpty()) continue;
-            rejected.append(QJsonObject{{QStringLiteral("clipId"), QString::fromStdString(clip.id)},
-                                        {QStringLiteral("assetId"), clip.node.get().currentAssetIdOr()},
-                                        {QStringLiteral("path"), QString::fromStdString(clip.mediaPath)},
-                                        {QStringLiteral("reason"), it->second}});
-        }
-    }
-    timings.insert(QStringLiteral("probeMs"), static_cast<double>(step.elapsed()));
-
-    const QJsonObject fields = report.value(u"fields").toObject().value(u"fields").toObject();
-    timings.insert(QStringLiteral("totalMs"), static_cast<double>(total.elapsed()));
-    report.insert(QStringLiteral("timings"), timings);
-    report.insert(QStringLiteral("assets"), assetsReport);
-    report.insert(QStringLiteral("missingAssets"), missing);
-    report.insert(QStringLiteral("rejectedMedia"), rejected);
-    report.insert(QStringLiteral("summary"),
-                  QJsonObject{{QStringLiteral("tracks"), static_cast<int>(tl.tracks.size())},
-                              {QStringLiteral("clips"), static_cast<int>(tl.clips.size())},
-                              {QStringLiteral("mediaClips"), mediaClips},
-                              {QStringLiteral("assets"), static_cast<int>(needs.size())},
-                              {QStringLiteral("unsupportedFields"), fields.size()},
-                              {QStringLiteral("missingAssets"), missing.size()},
-                              {QStringLiteral("rejectedMedia"), rejected.size()},
-                              {QStringLiteral("downloads"), downloads},
-                              {QStringLiteral("cacheHits"), hits}});
+    timings.insert("metadataMs", 0);
+    timings.insert("downloadMs", 0);
+    timings.insert("probeMs", 0);
+    timings.insert("totalMs", static_cast<double>(total.elapsed()));
+    report.insert("timings", timings);
+    report.insert("assets", assetsReport);
+    report.insert("missingAssets", missing);
+    report.insert("rejectedMedia", QJsonArray{});
+    report.insert("summary", QJsonObject{{"tracks", static_cast<int>(tl.tracks.size())},
+        {"clips", static_cast<int>(tl.clips.size())}, {"mediaClips", mediaClips},
+        {"downloads", 0}, {"downloadsBeforeDocument", 0}, {"cacheHits", 0},
+        {"missingAssets", missing.size()}, {"rejectedMedia", 0},
+        {"assets", static_cast<int>(needs.size())},
+        {"unsupportedFields", report.value("fields").toObject().value("fields").toObject().size()}});
+    if (session) { tl.pendingMedia = timelineMedia(std::move(session), tl.clips, report, sessionAuth.signedOut); }
     out.timeline = std::move(tl);
-    out.report = report;
+    out.report = std::move(report);
     return out;
 }
 

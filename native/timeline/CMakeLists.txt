@@ -15,7 +15,7 @@ include(cmake/Sanitizers.cmake)
 
 # GuiPrivate carries the include path of the semi-public QRhi API (<rhi/qrhi.h>).
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
-find_package(Qt6 6.12 REQUIRED COMPONENTS Svg Core Gui GuiPrivate Qml Quick QuickPrivate QuickControls2 ShaderTools Test QuickTest)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Svg Core Gui GuiPrivate Qml Quick QuickPrivate QuickControls2 ShaderTools Test QuickTest Network WebSockets)
 # QRhi through GuiPrivate is only compatible within one Qt minor version, so
 # the build accepts the tested 6.12 only.
 if(Qt6_VERSION VERSION_GREATER_EQUAL 6.13)
@@ -247,6 +247,34 @@ endforeach()
 foreach(group core decode audio app ops qml qml_files qml_resources qml_includes server bench_scene)
     get_property(NT_${group} GLOBAL PROPERTY NT_${group})
 endforeach()
+
+option(NT_TIMELINE_SERVER_TESTS_ONLY "Configure the headless Host migration tests" OFF)
+if(NT_TIMELINE_SERVER_TESTS_ONLY)
+    # Module callbacks below wire the application and its audio registrars.
+    cmake_language(DEFER GET_CALL_IDS application_calls)
+    foreach(call IN LISTS application_calls)
+        cmake_language(DEFER CANCEL_CALL ${call})
+    endforeach()
+    add_subdirectory(../script ${CMAKE_CURRENT_BINARY_DIR}/script)
+    add_library(timeline_core STATIC ${NT_core})
+    qt_extract_metatypes(timeline_core)
+    target_include_directories(timeline_core PUBLIC src)
+    target_link_libraries(timeline_core PUBLIC nodetool_timeline_scene immer Qt6::Core nodetool_script_authoring)
+    target_compile_options(timeline_core PRIVATE ${NT_WARNINGS})
+    add_library(timeline_decode STATIC ${NT_decode})
+    target_link_libraries(timeline_decode PUBLIC timeline_core nodetool_timeline_decode Qt6::Gui Qt6::GuiPrivate PkgConfig::FFMPEG)
+    add_library(timeline_server STATIC ${NT_server})
+    target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode nodetool_timeline_player_server nodetool_account_server_token nodetool_timeline_audio
+        Qt6::Network Qt6::WebSockets)
+    foreach(test IN ITEMS tst_assetcache tst_serverclient tst_autosave)
+        nt_qt_test(${test} LIBS timeline_server Qt6::Test)
+        set_tests_properties(${test} PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    endforeach()
+    nt_qt_test(tst_servertimelineloader LIBS nodetool_timeline_player_server Qt6::Test)
+    set_tests_properties(tst_servertimelineloader PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_qt_test(tst_timelinemedia LIBS nodetool_timeline_player_server Qt6::Test)
+    return()
+endif()
 
 include(src/app/QmlDiscovery.cmake)
 

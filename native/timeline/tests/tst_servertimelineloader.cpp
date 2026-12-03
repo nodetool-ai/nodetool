@@ -1,4 +1,6 @@
 #include "server/AssetCache.h"
+#include "model/StaticTimelineSource.h"
+#include <nodetool/host/media.h>
 #include "server/ServerTimelineLoader.h"
 #include "TestHttpServer.h"
 
@@ -90,7 +92,7 @@ private slots:
             {"currentAssetId", "package://base/picture.png"}, {"startMs", 0}, {"durationMs", 1000},
         }})));
         server.setFile("/api/assets/packages/base/picture.png", ServedFile(bytes));
-        std::shared_ptr<void> leases;
+        std::shared_ptr<const nodetool::host::MediaLease> leases;
         QString path;
         {
             ServerTimelineLoader loader(workers, server.base(), QStringLiteral("local-token"), cacheRoot);
@@ -108,8 +110,12 @@ private slots:
             QVERIFY(snapshot);
             QCOMPARE(snapshot->id, id.toStdString());
             QCOMPARE(snapshot->clips.size(), 1u);
-            path = QString::fromStdString(snapshot->clips.front().mediaPath);
-            leases = args.at(3).value<std::shared_ptr<void>>();
+            QVERIFY(!snapshot->clips.front().media.picture);
+            StaticTimelineSource model;
+            model.setTimeline(*snapshot);
+            QTRY_VERIFY(model.snapshot()->clips.front().media.picture);
+            path = QString::fromStdString(model.snapshot()->clips.front().mediaPath);
+            leases = model.snapshot()->clips.front().media.picture;
             QVERIFY(leases);
         }
 
@@ -161,12 +167,16 @@ private slots:
         loader.load(id, QUuid::createUuid());
         QTRY_COMPARE(loaded.count() + failed.count(), 1);
         QCOMPARE(failed.count(), 0);
-        const auto snapshot = loaded.takeFirst().at(2).value<Snapshot>();
+        const auto document = loaded.takeFirst().at(2).value<Snapshot>();
+        StaticTimelineSource model;
+        model.setTimeline(*document);
+        QTRY_VERIFY(model.snapshot()->clips.front().media.picture);
+        const auto snapshot = model.snapshot();
         QVERIFY(snapshot);
         QCOMPARE(snapshot->clips.size(), 1u);
         const QString mediaPath = QString::fromStdString(snapshot->clips.front().mediaPath);
         QVERIFY2(!mediaPath.isEmpty(), "model3d clip mediaPath was not populated");
-        QVERIFY2(mediaPath.endsWith(QStringLiteral(".glb")), qPrintable(mediaPath));
+        QVERIFY2(mediaPath.endsWith(QStringLiteral(".media")), qPrintable(mediaPath));
         QFile file(mediaPath);
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), glbBytes);

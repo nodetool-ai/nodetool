@@ -822,6 +822,11 @@ bool AutosaveController::restoreEarlierCopy(QObject* timeline) {
         if (!invoked || token == 0) {
             guard->m_earlierCopyError = QStringLiteral("The earlier copy made no change or could not be restored.");
         } else {
+            if (result->timeline->pendingMedia) {
+                guard->m_restoredMedia = result->timeline->pendingMedia->bind(*target, [target](const nt::Clip& media) {
+                    if (target) { sync::registerMedia(target.data(), media); }
+                });
+            }
             const auto missing = result->report.value("missingAssets").toArray();
             const auto rejected = result->report.value("rejectedMedia").toArray();
             guard->m_earlierCopyError = missing.isEmpty() && rejected.isEmpty() ? QString() :

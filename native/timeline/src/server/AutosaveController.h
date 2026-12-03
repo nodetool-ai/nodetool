@@ -275,6 +275,7 @@ private:
     bool m_retryRecovery = false;
     QPointer<QThread> m_fetchWorker;
     QPointer<QThread> m_restoreWorker;
+    std::unique_ptr<nt::TimelineMediaBinding> m_restoredMedia;
     bool m_restoringEarlier = false;
     QTimer m_externalRetry;
     std::unique_ptr<sync::ResourceChangeClient> m_changes;

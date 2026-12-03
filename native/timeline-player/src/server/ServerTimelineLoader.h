@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <optional>
+#include <stop_token>
 
 class QThread;
 
@@ -63,6 +64,7 @@ private:
     QPointer<QThread> m_worker;
     std::optional<Request> m_pending;
     bool m_discard = false;
+    std::stop_source m_stop;
 };
 
 }  // namespace nt::server

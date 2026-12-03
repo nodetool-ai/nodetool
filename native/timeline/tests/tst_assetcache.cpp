@@ -125,7 +125,7 @@ private slots:
         });
         const QDir folder(QFileInfo(cache.pathFor("asset", "original", file)).absolutePath());
         QVERIFY(QDir().mkpath(folder.path()));
-        QFile lock(folder.filePath(".lock"));
+        QFile lock(folder.filePath(".compat.lock"));
         QVERIFY(lock.open(QIODevice::WriteOnly));
         QVERIFY(lock.setFileTime(QDateTime::currentDateTimeUtc().addDays(-1), QFileDevice::FileModificationTime));
         lock.close();
@@ -144,7 +144,7 @@ private slots:
         QVERIFY2(first.ok(), qPrintable(first.error));
         QVERIFY(!first.hit);
         QCOMPARE(readAll(first.path), data);
-        QVERIFY(first.path.endsWith(QStringLiteral("/http_127.0.0.1_1/1/a1/original/v1.mp4")));
+        QVERIFY(first.path.endsWith(QStringLiteral("/http_127.0.0.1_1/1/a1/original/v1.media")));
         QFile cachedFile(first.path);
         QVERIFY(cachedFile.open(QIODevice::ReadWrite));
         QVERIFY(cachedFile.setFileTime(QDateTime::currentDateTimeUtc().addDays(-1), QFileDevice::FileModificationTime));

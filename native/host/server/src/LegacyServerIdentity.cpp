@@ -1,4 +1,4 @@
-#include "server/ServerIdentity/ServerIdentity.h"
+#include <nodetool/host/compat/ServerIdentity.h>
 
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -19,7 +19,7 @@ namespace {
 // native-rules #14: thread_local mutable global hook
 thread_local BeforeWriteHook hook;
 
-constexpr qsizetype maxResponse = 64 * 1024 * 1024;
+constexpr qsizetype maxResponse = qsizetype{64} * 1024 * 1024;
 
 class Connection {
 public:
@@ -28,7 +28,7 @@ public:
           timeoutMs(timeout),
           deadlineMs(deadline) {
         socket->setProxy(QNetworkProxy::NoProxy);
-        socket->setReadBufferSize(64 * 1024);
+        socket->setReadBufferSize(qint64{64} * 1024);
         elapsed.start();
         idle.start();
         QObject::connect(socket.get(), &QTcpSocket::readyRead, &loop, [this]() {
@@ -312,10 +312,10 @@ WriteResult write(QNetworkRequest request, const QByteArray& secret, const QByte
             return false;
         }
         const auto actual = proof.header("x-nodetool-instance-proof");
-        unsigned int difference = static_cast<unsigned int>(actual.size() ^ expected.size());
+        unsigned int difference = static_cast<unsigned int>(actual.size() ^ expected.size()); // NOLINT(bugprone-signed-bitwise): response sizes are nonnegative and bounded by maxResponse.
         for (qsizetype i = 0; i < expected.size(); ++i) {
             difference |=
-                static_cast<unsigned char>(expected[i]) ^ static_cast<unsigned char>(i < actual.size() ? actual[i] : 0);
+                static_cast<unsigned char>(expected[i]) ^ static_cast<unsigned char>(i < actual.size() ? actual[i] : 0); // NOLINT(bugprone-signed-bitwise): byte operands promote to nonnegative int values.
         }
         if (difference != 0 || proof.status < 200 || proof.status >= 300) {
             connection.code = "WRONG_SERVER";
@@ -342,7 +342,7 @@ WriteResult write(QNetworkRequest request, const QByteArray& secret, const QByte
         return failure();
     }
     while (file && !file->atEnd()) {
-        const auto bytes = file->read(64 * 1024);
+        const auto bytes = file->read(qint64{64} * 1024);
         if (bytes.isEmpty()) {
             return {{}, "FILE", "could not read upload file"};
         }

@@ -148,6 +148,7 @@ private:
     CloudTimelineOptions m_options;
     std::unique_ptr<nodetool::account::qt::CloudDocument> m_document;
     QPointer<QThread> m_worker;
+    std::unique_ptr<nt::TimelineMediaBinding> m_recoveredMedia;
     QString m_error;
     // True until the kept draft is known and applied.
     bool m_recovering = true;

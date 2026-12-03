@@ -532,6 +532,11 @@ void TimelineModel::setTimeline(nt::Timeline timeline) {
     installTimeline(std::move(timeline), nullptr);
 }
 
+void TimelineModel::setMediaPlayhead(double timeMs) {
+    m_mediaPlayhead = timeMs;
+    if (m_mediaBinding) { m_mediaBinding->setPlayhead(timeMs); }
+}
+
 void TimelineModel::adoptExternalTimeline(nt::Timeline timeline, const HistoryRebase& rebase) {
     installTimeline(std::move(timeline), &rebase);
 }
@@ -605,6 +610,9 @@ bool TimelineModel::rebaseHistory(const HistoryRebase& rebase) {
 }
 
 void TimelineModel::installTimeline(nt::Timeline timeline, const HistoryRebase* rebase) {
+    const QPointer<TimelineModel> lifetime(this);
+    m_mediaBinding.reset();
+    const auto pendingMedia = std::exchange(timeline.pendingMedia, {});
     m_hasDocument = !m_closing;
     clearMixerOverrides();
     timeline.matteClipId.clear();
@@ -649,7 +657,7 @@ void TimelineModel::installTimeline(nt::Timeline timeline, const HistoryRebase* 
             const QString key = (i < nextRoot->clips.size() && nextRoot->clips[i].get().id.toStdString() == c.id)
                 ? nt::app::mediaKey(nextRoot->clips[i].get())
                 : (hasNode(c) ? nt::app::mediaKey(c.node.get()) : QString());
-            m_media.insert(key, {c.mediaPath, c.originalMediaPath, c.audioPath});
+            m_media.insert(key, {c.mediaPath, c.originalMediaPath, c.audioPath, c.media});
         }
     }
 
@@ -683,6 +691,13 @@ void TimelineModel::installTimeline(nt::Timeline timeline, const HistoryRebase* 
         notifyChanges(true);
         emit markersChanged();
         emit sourceChanged();
+    }
+    if (!lifetime) { return; }
+    if (pendingMedia) {
+        const QPointer<TimelineModel> self(this);
+        m_mediaBinding = pendingMedia->bind(*this, [self](const nt::Clip& media) {
+            if (self) { self->registerMedia(media); }
+        }, m_mediaPlayhead);
     }
 }
 
@@ -1376,12 +1391,34 @@ bool TimelineModel::setProjectId(const QString& projectId) {
     return installRoot(nextRoot, false, false);
 }
 
-void TimelineModel::registerMedia(const nt::Clip& media) {
+void TimelineModel::registerMedia(const nt::Clip& incoming) {
+    nt::Clip media = incoming;
     const QString key = nt::app::mediaKey(media.node.get());
-    m_media.insert(key, {media.mediaPath, media.originalMediaPath, media.audioPath});
+    const auto previous = m_media.constFind(key);
+    const bool incomingLease = media.media.picture || media.media.audio || media.media.original || media.media.matte;
+    if (previous != m_media.constEnd() && !incomingLease && media.mediaPath.starts_with("pending://") &&
+        (previous->leases.picture || previous->leases.audio || previous->leases.original)) { return; }
+    if (previous != m_media.constEnd() && incomingLease) {
+        if (!media.media.picture) {
+            media.media.picture = previous->leases.picture;
+            media.mediaPath = previous->picture;
+        }
+        if (!media.media.audio) {
+            media.media.audio = previous->leases.audio;
+            media.audioPath = previous->audio;
+        }
+        if (!media.media.original) {
+            media.media.original = previous->leases.original;
+            media.originalMediaPath = previous->originalPicture;
+        }
+    }
+    m_media.insert(key, {media.mediaPath, media.originalMediaPath, media.audioPath, media.media});
     const QString matteId = nt::doc::generatedMatteAssetId(media.node.get());
+    const bool clearMatte = !incomingLease && media.mediaPath.starts_with("error://");
     if (!matteId.isEmpty() && !media.generatedMattePath.empty()) {
         m_mattes.insert(matteId, media.generatedMattePath);
+    } else if (!matteId.isEmpty() && clearMatte) {
+        m_mattes.remove(matteId);
     }
     // D19: update resolved media paths on m_timeline without changing m_root.
     auto next = std::make_shared<nt::Timeline>(*m_timeline);
@@ -1391,6 +1428,7 @@ void TimelineModel::registerMedia(const nt::Clip& media) {
         const auto& sc = m_root->clips[i].get();
         QSet<QString> fields;
         if (nt::app::mediaKey(sc) == key) {
+            clip.media = media.media;
             if (clip.mediaPath != media.mediaPath) { clip.mediaPath = media.mediaPath; fields.insert(QStringLiteral("mediaPath")); }
             if (clip.originalMediaPath != media.originalMediaPath) { clip.originalMediaPath = media.originalMediaPath; fields.insert(QStringLiteral("originalMediaPath")); }
             if (clip.audioPath != media.audioPath) { clip.audioPath = media.audioPath; fields.insert(QStringLiteral("audioPath")); }
@@ -1398,7 +1436,7 @@ void TimelineModel::registerMedia(const nt::Clip& media) {
         const QString clipMatteId = sc.generatedMatte()
             ? sc.generatedMatte()->get().assetId
             : sc.extras.value(u"generatedMatte").toObject().value(u"assetId").toString();
-        if (!matteId.isEmpty() && !media.generatedMattePath.empty() &&
+        if (!matteId.isEmpty() && (!media.generatedMattePath.empty() || clearMatte) &&
             clipMatteId == matteId && clip.generatedMattePath != media.generatedMattePath) {
             clip.generatedMattePath = media.generatedMattePath;
             fields.insert(QStringLiteral("generatedMattePath"));

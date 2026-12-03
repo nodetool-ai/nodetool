@@ -49,5 +49,9 @@ struct ServerOptions {
     std::unique_ptr<Transport> transport;
 };
 Result<std::unique_ptr<Host>> open(ServerOptions options, Grants grants);
+// Stops admission and wakes pending media without joining lane threads.
+void requestStop(Host& host);
+// Compatibility for path readers until M7. New decoders use the lease itself.
+std::filesystem::path compatibilityPath(Host& host, const MediaLease& lease);
 std::unique_ptr<Transport> makeTransport(unsigned connections = 6);
 } // namespace nodetool::host::server

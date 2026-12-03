@@ -206,7 +206,7 @@ void SourcePool::update(const Timeline& timeline, double timeMs, const std::set<
                 adopted->resetForClip(startSourceMs / 1000.0, e.nominal);
                 e.decoder = std::move(adopted);
             } else {
-                e.decoder = std::make_unique<FfmpegSource>(clip.mediaPath, startSourceMs / 1000.0, e.nominal,
+                e.decoder = std::make_unique<FfmpegSource>(clip.media.picture ? MediaInput(LeasedInput(clip.media.picture->clone())) : MediaInput(clip.mediaPath), startSourceMs / 1000.0, e.nominal,
                                                            modeFor(clip.mediaPath), mediaLeases, m_readProbes.video,
                                                            swThreads, m_cache, isImage, m_windowDevice);
             }

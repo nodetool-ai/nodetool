@@ -34,7 +34,7 @@ endif()
 # GuiPrivate carries the include path of the semi-public QRhi API (<rhi/qrhi.h>),
 # which is only compatible within one Qt minor version.
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
-find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui GuiPrivate Network Qml Quick ShaderTools Test)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui GuiPrivate Network WebSockets Qml Quick ShaderTools Test)
 if(Qt6_VERSION VERSION_GREATER_EQUAL 6.13)
     message(FATAL_ERROR "The timeline player is tested with Qt 6.12 (private QRhi API). Found ${Qt6_VERSION}.")
 endif()
@@ -442,22 +442,24 @@ target_compile_options(nodetool_timeline_player PRIVATE ${NT_PLAYER_WARNINGS})
 # The generated type registration includes each header by its file name.
 target_include_directories(nodetool_timeline_player PRIVATE src/model src/playback src/player src/preview)
 
+if(NOT TARGET nodetool_host_server)
+    add_subdirectory(../host/server ${CMAKE_CURRENT_BINARY_DIR}/host-server)
+endif()
+
 add_library(nodetool_timeline_player_server STATIC
+    src/server/ServerTimelineMedia.cpp
+    src/server/ServerTimelineMedia.h
     src/server/AssetCache.h
-    src/server/AssetCache.cpp
     src/server/FieldAudit.h
     src/server/FieldAudit.cpp
     src/server/ServerClient.h
-    src/server/ServerClient.cpp
     src/server/ServerIdentity/ServerIdentity.h
-    src/server/ServerIdentity/ServerIdentity.cpp
     src/server/ServerTimeline.h
     src/server/ServerTimeline.cpp
     src/server/ServerTimelineLoader.h
     src/server/ServerTimelineLoader.cpp)
 set_target_properties(nodetool_timeline_player_server PROPERTIES AUTOMOC ON)
-target_include_directories(nodetool_timeline_player_server PRIVATE ../account/qt/include)
-target_link_libraries(nodetool_timeline_player_server PUBLIC nodetool_timeline_scene Qt6::Network)
+target_link_libraries(nodetool_timeline_player_server PUBLIC nodetool_timeline_scene Qt6::Network nodetool_host_server)
 target_compile_options(nodetool_timeline_player_server PRIVATE ${NT_PLAYER_WARNINGS})
 
 if(BUILD_TESTING)

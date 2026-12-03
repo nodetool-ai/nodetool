@@ -1,7 +1,7 @@
-#include "server/ServerClient.h"
+#include <nodetool/host/compat/ServerClient.h>
 
 #include <nodetool/account/qt/ServerToken.h>
-#include "server/ServerIdentity/ServerIdentity.h"
+#include <nodetool/host/compat/ServerIdentity.h>
 
 #include <QCryptographicHash>
 #include <QElapsedTimer>
@@ -83,6 +83,17 @@ QString ServerClient::serverKey() const {
 }
 
 QString ServerClient::userKey() const {
+    if (m_authorizer) {
+        const auto authorization = m_authorizer();
+        {
+            const std::lock_guard lock(m_authMutex);
+            m_signedOut = authorization.signedOut;
+        }
+        if (!authorization.accountKey.isEmpty()) {
+            return "account-" + QString::fromLatin1(QCryptographicHash::hash(
+                authorization.accountKey.toUtf8(), QCryptographicHash::Sha256).toHex().left(24));
+        }
+    }
     if (m_token.isEmpty()) return QStringLiteral("1");
     const QByteArray h = QCryptographicHash::hash(m_token.toUtf8(), QCryptographicHash::Sha256).toHex().left(12);
     return QStringLiteral("token-") + QString::fromLatin1(h);
@@ -251,7 +262,7 @@ QueryResult ServerClient::preflightWorkflow(const QString& workflowId, const QJs
 QueryResult ServerClient::upload(const QJsonObject& json, const QString& filePath, const QString& contentType,
                                  const QString& endpoint) {
     auto multipart = std::make_unique<QHttpMultiPart>(QHttpMultiPart::FormDataType);
-    auto* file = new QFile(filePath, multipart.get());
+    auto* file = new QFile(filePath, multipart.get()); // NOLINT(cppcoreguidelines-owning-memory): parented to multipart.
     if (!file->open(QIODevice::ReadOnly)) {
         return failed("FILE", file->errorString());
     }
@@ -300,8 +311,8 @@ HttpResponse ServerClient::download(const QString& urlOrPath, QIODevice& out,
         const QByteArray chunk = reply->readAll();
         if (status() >= 200 && status() < 300) {
             if (out.write(chunk) != chunk.size()) abort(QStringLiteral("DISK"), out.errorString());
-        } else if (resp.body.size() < 64 * 1024) {
-            resp.body.append(chunk.left(64 * 1024 - resp.body.size()));
+        } else if (resp.body.size() < qsizetype{64} * 1024) {
+            resp.body.append(chunk.left(qsizetype{64} * 1024 - resp.body.size()));
         }
     });
     if (onProgress) {
@@ -326,8 +337,8 @@ HttpResponse ServerClient::download(const QString& urlOrPath, QIODevice& out,
                 resp.networkErrorCode = QStringLiteral("DISK");
                 resp.networkError = out.errorString();
             }
-        } else if (resp.body.size() < 64 * 1024) {
-            resp.body.append(rest.left(64 * 1024 - resp.body.size()));
+        } else if (resp.body.size() < qsizetype{64} * 1024) {
+            resp.body.append(rest.left(qsizetype{64} * 1024 - resp.body.size()));
         }
     }
     for (const auto& pair : reply->rawHeaderPairs()) resp.headers.insert(pair.first.toLower(), pair.second);
@@ -356,8 +367,7 @@ QueryResult ServerClient::write(const QString& procedure, QNetworkRequest reques
         QEventLoop loop;
         QNetworkReply* reply = parts ? m_nam->post(req, parts) : body ? m_nam->post(req, *body) : m_nam->get(req);
         if (parts) {
-            parts->setParent(reply);
-            multipart.release();
+            multipart.release()->setParent(reply);
         }
         QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
         bool aborted = false;

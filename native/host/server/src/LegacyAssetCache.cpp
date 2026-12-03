@@ -1,6 +1,14 @@
-#include "server/AssetCache.h"
+#include <nodetool/host/compat/AssetCache.h>
 
+#include <nodetool/host/cache.h>
 #include <QDateTime>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#else
+#include <windows.h>
+#endif
 #include <QDir>
 #include <QDirIterator>
 #include <QEventLoop>
@@ -48,6 +56,53 @@ QString canonicalCacheRoot(const QString& root) {
         suffix.prepend(u'/' + info.fileName());
         path = parent;
     }
+}
+
+// One owning thread until moved. Pins interoperate with the Host cache across processes.
+class PayloadPin {
+public:
+    PayloadPin(const QString& path, bool exclusive) {
+#ifdef _WIN32
+        m_file = CreateFileW(reinterpret_cast<LPCWSTR>(path.utf16()), GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (m_file != INVALID_HANDLE_VALUE) {
+            OVERLAPPED offset{};
+            m_locked = LockFileEx(m_file, LOCKFILE_FAIL_IMMEDIATELY | (exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0), 0, 1, 0, &offset);
+        }
+#else
+        m_file = ::open(QFile::encodeName(path).constData(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
+        const auto flags = (exclusive ? static_cast<unsigned>(LOCK_EX) : static_cast<unsigned>(LOCK_SH)) |
+            static_cast<unsigned>(LOCK_NB);
+        m_locked = m_file >= 0 && ::flock(m_file, static_cast<int>(flags)) == 0;
+#endif
+    }
+    ~PayloadPin() {
+#ifdef _WIN32
+        if (m_file != INVALID_HANDLE_VALUE) { CloseHandle(m_file); }
+#else
+        if (m_file >= 0) { ::close(m_file); }
+#endif
+    }
+    PayloadPin(const PayloadPin&) = delete;
+    PayloadPin& operator=(const PayloadPin&) = delete;
+    explicit operator bool() const { return m_locked; }
+private:
+#ifdef _WIN32
+    HANDLE m_file = INVALID_HANDLE_VALUE;
+#else
+    int m_file = -1;
+#endif
+    bool m_locked = false;
+};
+
+QString cachePart(const QString& value) {
+    const auto text = value.toStdString();
+    if (!text.empty() && text.size() <= 80 && text != "." && text != ".." && text.front() != '~' &&
+        std::ranges::all_of(text, [](unsigned char ch) {
+            return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' || ch == '.';
+        })) { return value; }
+    return QString::fromStdString("~" + nodetool::host::cache::digest(text));
 }
 
 struct Attempt {
@@ -294,10 +349,13 @@ struct AssetCacheRoot::Registry {
 
 // Thread-safe. The immutable path identifies a count guarded by the registry mutex.
 struct AssetCacheRoot::LeaseHolder {
+    LeaseHolder(const LeaseHolder&) = delete;
+    LeaseHolder& operator=(const LeaseHolder&) = delete;
     LeaseHolder(std::shared_ptr<Registry> owner, QString value)
         : registry(std::move(owner)), path(std::move(value)) {
         const std::lock_guard lock(registry->mutex);
         ++registry->leases[path];
+        if (path.endsWith(".media")) { pin = std::make_unique<PayloadPin>(path + ".pin", false); }
     }
 
     ~LeaseHolder() {
@@ -311,6 +369,7 @@ struct AssetCacheRoot::LeaseHolder {
     // The last decoder may finish after its cache root handle is gone.
     const std::shared_ptr<Registry> registry;
     const QString path;
+    std::unique_ptr<PayloadPin> pin;
 };
 
 AssetCacheRoot::AssetCacheRoot(QString path)
@@ -373,7 +432,13 @@ AssetCacheRoot::Lease AssetCacheRoot::lease(const QString& path) const {
 bool AssetCacheRoot::removeIfUnprotected(const QString& path) const {
     const auto key = leaseKey(path);
     const std::lock_guard lock(m_registry->mutex);
-    return !m_registry->leases.contains(key) && QFile::remove(path);
+    if (m_registry->leases.contains(key)) { return false; }
+    if (path.endsWith(".media")) {
+        const PayloadPin pin(path + ".pin", true);
+        if (!pin) { return false; }
+        return QFile::remove(path);
+    }
+    return QFile::remove(path);
 }
 
 void AssetCache::evict(const QString& justFetched) const {
@@ -399,7 +464,7 @@ void AssetCacheRoot::evict(qint64 budget, const QString& justFetched,
         const QFileInfo info(it.next());
         const QString name = info.fileName();
         // Payload files only: not locks, partials, raw documents or reports.
-        if (name.startsWith(u'.') || name.endsWith(u".part") || name.endsWith(u".total") || name.endsWith(u".json")) continue;
+        if (name.startsWith(u'.') || name.endsWith(u".part") || name.endsWith(u".total") || name.endsWith(u".json") || name.endsWith(u".pin")) continue;
         files.push_back({info.absoluteFilePath(), std::max(info.lastRead(), info.lastModified()), info.size()});
         total += info.size();
     }
@@ -417,7 +482,7 @@ void AssetCacheRoot::evict(qint64 budget, const QString& justFetched,
         const auto threadMutex = folderMutex(folder);
         std::unique_lock<std::mutex> threadLock(*threadMutex, std::defer_lock);
         if (!ownFolder && !threadLock.try_lock()) continue;
-        QLockFile folderLock(folder + QStringLiteral("/.lock"));
+        QLockFile folderLock(folder + QStringLiteral("/.compat.lock"));
         folderLock.setStaleLockTime(0);
         if (!ownFolder && !folderLock.tryLock(0)) continue;
         if (removeIfUnprotected(e.path)) total -= e.size;
@@ -426,13 +491,13 @@ void AssetCacheRoot::evict(qint64 budget, const QString& justFetched,
 
 QString AssetCache::variantDir(const QString& assetId, const QString& variant) const {
     return QDir(m_root.path()).filePath(QStringLiteral("%1/%2/%3/%4")
-                                     .arg(safePathPart(m_serverKey), safePathPart(m_userKey), safePathPart(assetId),
-                                          safePathPart(variant)));
+                                     .arg(cachePart(m_serverKey), cachePart(m_userKey), cachePart(assetId), cachePart(variant)));
 }
 
 QString AssetCache::pathFor(const QString& assetId, const QString& variant, const RemoteFile& file) const {
-    const QString ext = file.ext.isEmpty() ? QStringLiteral("bin") : safePathPart(file.ext);
-    return QDir(variantDir(assetId, variant)).filePath(safePathPart(file.version) + u'.' + ext);
+    const QString revision = variant == "proxy"
+        ? QString::fromStdString(nodetool::host::cache::digest(file.version.toStdString())) : file.version;
+    return QDir(variantDir(assetId, variant)).filePath(cachePart(revision) + ".media");
 }
 
 FetchResult AssetCache::fetch(const QString& assetId, const QString& variant, const RemoteFile& file,
@@ -459,7 +524,7 @@ FetchResult AssetCache::fetch(const QString& assetId, const QString& variant, co
         result.error = QStringLiteral("cannot create %1").arg(dir);
         return result;
     }
-    const QString lockPath = QDir(dir).filePath(QStringLiteral(".lock"));
+    const QString lockPath = QDir(dir).filePath(QStringLiteral(".compat.lock"));
     QLockFile processLock(lockPath);
     for (;;) {
         // Recover files left empty by a crash during lock creation. A populated
@@ -566,27 +631,44 @@ FetchResult AssetCache::fetch(const QString& assetId, const QString& variant, co
             result.error = QStringLiteral("downloaded %1 bytes, expected %2").arg(size).arg(want);
             return result;
         }
-        if (QFileInfo::exists(finalPath) && !m_root.removeIfUnprotected(finalPath)) {
-            result.error = QStringLiteral("cannot replace protected cache file %1").arg(finalPath);
-            return result;
-        }
-        if (!QFile::rename(part, finalPath)) {
-            result.error = QStringLiteral("cannot move %1 into place").arg(part);
-            return result;
-        }
-        QFile::remove(part + QStringLiteral(".total"));
-        // The older versions of this asset and variant are stale now.
-        for (const QString& name : QDir(dir).entryList(QDir::Files | QDir::Hidden)) {
-            const QString path = QDir(dir).filePath(name);
-            if (path != finalPath && name != u".lock") {
-                m_root.removeIfUnprotected(path);
+        namespace hc = nodetool::host::cache;
+        using nodetool::host::MediaVariant;
+        const auto mediaVariant = variant == "proxy" ? MediaVariant::Proxy : variant == "thumbnail" ? MediaVariant::Thumbnail :
+            variant == "package" ? MediaVariant::Package : MediaVariant::Original;
+        try {
+            hc::Cache store({m_root.path().toStdString(), m_serverKey.toStdString(), m_userKey.toStdString(),
+                m_budgetBytes <= 0 ? 0 : static_cast<std::uint64_t>(m_budgetBytes)});
+            const auto revision = variant == "proxy" ? hc::digest(cur.version.toStdString()) : cur.version.toStdString();
+            hc::Key key{assetId.toStdString(), mediaVariant, revision, {},
+                static_cast<std::uint64_t>(size)};
+            auto admission = store.acquire(key);
+            if (!admission) { result.error = QString::fromStdString(admission.error().message); return result; }
+            if (admission.value().writer) {
+                QFile input(part);
+                if (!input.open(QIODevice::ReadOnly)) { result.error = input.errorString(); return result; }
+                while (!input.atEnd()) {
+                    const auto bytes = input.read(qint64{64} * 1024);
+                    if (bytes.isEmpty() && input.error() != QFileDevice::NoError) { result.error = input.errorString(); return result; }
+                    const auto written = admission.value().writer->append(std::as_bytes(std::span(bytes.constData(), static_cast<std::size_t>(bytes.size()))));
+                    if (!written) { result.error = QString::fromStdString(written.error().message); return result; }
+                }
+                const auto published = admission.value().writer->publish();
+                if (!published) { result.error = QString::fromStdString(published.error().message); return result; }
             }
+            removePartial(part);
+            // The store resolves symlinks in the root. Return the path under the
+            // configured root, as a hit does, so leases match the same key.
+            const QString stored = QString::fromStdString(store.pathFor(key).string());
+            const QString configured = pathFor(assetId, variant, cur);
+            result.path = pathKey(configured) == pathKey(stored) ? configured : stored;
+            result.version = cur.version;
+            if (onReady) { onReady(result.path); }
+            return result;
+        } catch (const std::exception& error) {
+            result.error = QString::fromUtf8(error.what());
+            return result;
         }
-        result.path = finalPath;
-        result.version = cur.version;
-        if (onReady) onReady(result.path);
-        evict(finalPath);
-        return result;
+
     }
     result.error = QStringLiteral("gave up after %1 restarts").arg(result.restarts);
     return result;

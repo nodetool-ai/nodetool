@@ -14,7 +14,7 @@ the native node editor. The
 | `nodetool_timeline_audio` | `nodetool_timeline_scene` (with `nodetool_audio_io`), FFmpeg, `nodetool_kernels`, platform audio libraries | The playback engine, mixer, audio sources, shuttle stretch, effects, mix and output-device hooks, time-remapped audio, mixer automation, and loudness processing |
 | `nodetool_timeline_hooks` | `nodetool_timeline_decode`, `nodetool_timeline_audio` | Explicit [standard hook](#standard-hooks) registration for hosts with or without QML |
 | `nodetool_timeline_player`, `nodetool_timeline_playerplugin` | `nodetool_timeline_decode`, `nodetool_timeline_audio`, `nodetool_ui_primitives`, Qt Qml and Quick | The [QML module](#qml-module) `NodeTool.TimelinePlayer`: `PlaybackClock`, `PreviewCompositor`, `HwWindow`, the composite shaders (`shaders/`), `TimelinePlayerController` and `TimelinePlayer.qml` |
-| `nodetool_timeline_player_server` | Qt Network, `nodetool_timeline_scene` | `ServerTimelineLoader`, tRPC, media resolution and cache leases |
+| `nodetool_timeline_player_server` | Qt Network, `nodetool_timeline_scene`, `nodetool_host_server` | `ServerTimelineLoader`, tRPC, media resolution and cache leases |
 | `yogacore` | none | [Yoga 3.2.1](third_party/yoga/README.md), the flex layout engine, unchanged |
 
 `src/` keeps the folder layout of `native/timeline/src`. Both projects put
@@ -224,19 +224,32 @@ The join has one five-second deadline. If an interrupted worker misses it,
 the process stops before Qt teardown.
 
 Call `load(id, request)` with a fresh `QUuid`. Both `loaded` and `failed`
-echo the ID and token on the UI thread. `loaded` delivers an immutable
-document and its media leases. The host owns one `AssetCacheRoot` per cache
-directory. Pass copies to code that loads, leases, or evicts files in the
-directory. Every lease shares the in-memory registry and can outlive its
-loader and root handle. Acquisition and release never write files beside the
-media. Lease keys are lexical. Cache paths must use the root's configured
-or canonical spelling. Other symlink aliases, including symlinks below the
-root, have separate lease keys, and so do spellings that differ only in
-case on a case-insensitive volume. Eviction honors leases from the same registry.
-Keep the leases while playback uses the cached files. A lease returned by a
-custom loader must support release from the UI, render or decode thread.
-`cancel()` discards the pending result and requests worker interruption. A
-new load supersedes the previous one.
+echo the ID and token on the UI thread. `loaded` delivers the immutable
+document before media resolution starts. `StaticTimelineSource` and the
+timeline model bind its `pendingMedia` plan on their owning thread. The plan
+resolves references in one batch and acquires clips at the playhead with
+`Interactive` priority, nearby clips with `Default`, and the rest with
+`Background`. A clip draws a placeholder until its readable lease arrives.
+The decoder and audio worker clone the delivered lease for their readers.
+
+The binding owns its Host tasks and callback receiver. Closing the model,
+signing out, or replacing its document cancels those tasks and releases its
+leases. The receiver drains a mutex-protected queue on the model thread.
+`cancel()` discards a pending document result and requests stop on its read.
+A new load supersedes the previous one.
+
+`ServerOpenResult::report` describes the document phase. `currentReport()`
+also reports media progress and per-clip `pending`, `ready`, or `error` state
+with its Host error code. `downloadsBeforeDocument` is zero. Media probes
+run in the decoders after lease delivery.
+
+`server/AssetCache.h` forwards to the compatibility API in
+`nodetool_host_server`. M7 readers retain Range resume in compatibility
+staging files, and publish completed payloads through `nodetool_host_cache`.
+Both APIs use the same completed files and OS lease pins. Compatibility
+paths are available to existing path readers. New decoders use leases.
+`ServerClient` retains its writes and instance proof through its forwarding
+header. Its wire implementation lives in `nodetool_host_server`.
 
 ## Build
 

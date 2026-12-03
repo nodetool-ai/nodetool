@@ -314,6 +314,12 @@ void CloudTimelineSaver::applyDraft(const QString& text) {
             self->fail(tr("The edits kept on this computer could not be applied."));
             return;
         }
+        if (result.timeline->pendingMedia) {
+            const QPointer<TimelineModel> model(&self->m_model);
+            self->m_recoveredMedia = result.timeline->pendingMedia->bind(self->m_model, [model](const nt::Clip& media) {
+                if (model) { model->registerMedia(media); }
+            });
+        }
         QJsonObject settings;
         bool changed = false;
         for (const char* key : kSettings) {

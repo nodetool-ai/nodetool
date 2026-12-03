@@ -104,6 +104,7 @@ extern "C" {
 #include <QSurfaceFormat>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <limits>
 #include <memory>
@@ -973,17 +974,30 @@ int main(int argc, char** argv) {
             return 1;
         }
         cloudToken = QString::fromStdString(credential.accessToken);
+        // The UI watcher and worker authorizers independently retain cancellation.
+        const auto accountStopped = std::make_shared<std::atomic_bool>(false);
+        const QPointer<nodetool::account::qt::AccountController> accountGuard(controller);
+        QObject::connect(controller, &nodetool::account::qt::AccountController::changed, &app,
+                         [accountGuard, accountStopped, accountId = cloudSession->accountId()] {
+            const auto current = accountGuard ? accountGuard->session() : nullptr;
+            if (!current || current->accountId() != accountId) { accountStopped->store(true); }
+        });
+        QObject::connect(controller, &QObject::destroyed, &app, [accountStopped] { accountStopped->store(true); });
         // Each cloud request asks the account for its credential, so a
         // sign-out in either app reaches a load that is still running.
-        cloudAuthorizer = [session = cloudSession] {
+        cloudAuthorizer = [session = cloudSession, accountStopped] {
+            if (accountStopped->load()) {
+                return nt::server::RequestAuthorization{{}, [] { return true; }, QString::fromStdString(session->accountId())};
+            }
             const nodetool::account::Authorization authorization = session->authorizeRequest();
             nt::server::RequestAuthorization out;
             if (authorization.status == nodetool::account::CredentialStatus::Ready) {
                 out.token = QString::fromStdString(authorization.accessToken);
             }
             const bool signedOut = authorization.status == nodetool::account::CredentialStatus::SignedOut;
-            out.signedOut = [cancel = authorization.cancel, signedOut] {
-                return signedOut || (cancel && cancel->cancelled());
+            out.accountKey = QString::fromStdString(session->accountId());
+            out.signedOut = [cancel = authorization.cancel, signedOut, accountStopped] {
+                return accountStopped->load() || signedOut || (cancel && cancel->cancelled());
             };
             return out;
         };
@@ -1071,11 +1085,16 @@ int main(int argc, char** argv) {
     }
 
     TimelineModel model;
+    model.setMediaPlayhead(parser.value(seekOpt).toDouble());
     model.setTimeline(*loaded.timeline);
     TakeSwitcher::attach(model, assetCache);
     nt::music::MusicJobs::attach(model, assetCache);
     PlaybackClock clock;
     clock.setDurationMs(model.durationMs());
+    QObject::connect(&clock, &PlaybackClock::timeChanged, &model,
+        [timeline = QPointer<TimelineModel>(&model), playback = QPointer<PlaybackClock>(&clock)] {
+            if (timeline && playback) { timeline->setMediaPlayhead(playback->time()); }
+        });
     clock.seek(parser.value(seekOpt).toDouble());
     nt::audio::AppAudio audio;
     audio.setPublishLoudness(true);

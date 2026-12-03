@@ -874,7 +874,7 @@ struct AudioEngine::Impl {
         auto it = sources.find(key);
         if (it != sources.end()) return it->second.get();
         std::string error;
-        auto src = AudioSource::open(v.mediaPath, static_cast<int>(sampleRate), &error, {}, readStop);
+        auto src = AudioSource::open(v.mediaLease ? MediaInput(LeasedInput(v.mediaLease->clone())) : MediaInput(v.mediaPath), static_cast<int>(sampleRate), &error, {}, readStop);
         AudioSource* raw = src.get();
         if (raw) {
             sourcesOpened.fetch_add(1);
@@ -1777,7 +1777,7 @@ std::vector<float> renderOffline(const Timeline& timeline, int sampleRate, doubl
         const double to = std::min(v.startMs + v.durationMs, startMs + durationMs + latencyMs);
         if (v.silent || to <= from) { continue; }
         std::string error;
-        auto src = AudioSource::open(v.mediaPath, sampleRate, &error, cancelled);
+        auto src = AudioSource::open(v.mediaLease ? MediaInput(LeasedInput(v.mediaLease->clone())) : MediaInput(v.mediaPath), sampleRate, &error, cancelled);
         if (!src) {
             if (report) report->push_back(v.clipId + ": " + error);
             continue;

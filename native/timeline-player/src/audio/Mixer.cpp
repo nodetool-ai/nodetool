@@ -534,6 +534,7 @@ VoicePlan voiceFor(const Clip& clip) {
     VoicePlan v;
     v.clipId = clip.id;
     v.mediaPath = soundPath(clip);
+    v.mediaLease = clip.media.audio ? clip.media.audio : clip.media.picture;
     v.startMs = clip.startMs;
     v.durationMs = clip.durationMs;
     v.inPointMs = clip.inPointMs;

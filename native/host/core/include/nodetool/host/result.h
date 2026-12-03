@@ -200,7 +200,7 @@ template<class T> struct OpState final : TaskState, std::enable_shared_from_this
     void complete(Result<T> value) {
         {
             std::lock_guard lock(mutex);
-            if (result) return;
+            if (result || silenced) return;
             result.emplace(std::move(value));
         }
         changed.notify_all();
@@ -212,6 +212,7 @@ template<class T> struct OpState final : TaskState, std::enable_shared_from_this
             cancelRequested = true;
             silenced = true;
             done = {};
+            result.reset();
         }
         stop.request_stop();
     }

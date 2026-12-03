@@ -272,6 +272,7 @@ void TimelineSession::finishSwitch(const QUrl& server, const QString& timelineId
     writeLoaderReport(server, timelineId, opened.report);
 
     // Read-only stays with ProjectFolderState, as in switchToLocalFile().
+    m_model.setMediaPlayhead(0.0);
     m_model.setTimeline(std::move(*opened.timeline));
     m_clock.setDurationMs(m_model.contentEndMs());
     m_clock.seek(0.0);

@@ -122,6 +122,7 @@ struct State : std::enable_shared_from_this<State> {
     std::size_t nextPrune = 256;
     std::vector<std::weak_ptr<Watch>> watches;
     std::map<std::string, Result<Resolved>> resolved;
+    std::map<std::string, fs::path> compatibilityPaths;
     std::map<std::string, std::vector<std::function<void(Result<Resolved>)>>> resolving;
     std::vector<PendingRequest> authorizing;
     bool authRunning = false;
@@ -547,7 +548,12 @@ struct State : std::enable_shared_from_this<State> {
                     if (ref.kind == MediaRef::Kind::File) {
                         if (auto error = self->denied(MediaRef{MediaRef::Kind::File, opened.value().canonicalPath.string()})) { done.complete(*error); return; }
                     }
+                    const auto path = opened.value().canonicalPath;
                     auto lease = self->cache.inPlace(representation.key, std::move(opened).value());
+                    if (lease) {
+                        const std::lock_guard lock(self->mutex);
+                        self->compatibilityPaths[std::string(lease.value().cacheKey())] = path;
+                    }
                     if (lease) self->progress(std::string(lease.value().cacheKey()), lease.value().size(), lease.value().size());
                     done.complete(std::move(lease)); return;
                 }
@@ -557,6 +563,10 @@ struct State : std::enable_shared_from_this<State> {
             if (!admission) { done.complete(admission.error()); return; }
             auto writer = admission.value().writer;
             representation.cacheKey = admission.value().lease.cacheKey();
+            {
+                const std::lock_guard lock(self->mutex);
+                self->compatibilityPaths[representation.cacheKey] = self->cache.pathFor(representation.key);
+            }
             self->progress(representation.cacheKey, admission.value().lease.complete() ? admission.value().lease.size() : 0, admission.value().lease.size());
             done.complete(std::move(admission).value().lease);
             if (writer) self->download(std::move(representation), std::move(writer), request.priority);
@@ -620,16 +630,26 @@ public:
     void grantMediaRoot(fs::path root) override { std::lock_guard lock(m_state->mutex); m_state->grants.mediaRoots.push_back(std::move(root)); }
     std::string_view backend() const noexcept override { return "server"; }
     std::string_view instanceId() const noexcept override { return m_instance; }
-    ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) override {
+    fs::path compatibilityPath(const MediaLease& lease) {
+        const std::lock_guard lock(m_state->mutex);
+        if (m_state->stop.stop_requested()) { return {}; }
+        const auto found = m_state->compatibilityPaths.find(std::string(lease.cacheKey()));
+        return found == m_state->compatibilityPaths.end() ? fs::path{} : found->second;
+    }
+    void requestStop() {
         m_state->stop.request_stop();
         std::vector<std::weak_ptr<detail::TaskState>> cancel;
         {
             std::lock_guard lock(m_state->mutex);
             cancel.swap(m_state->cancellations);
+            m_state->compatibilityPaths.clear();
             m_state->resolving.clear(); m_state->proofWaiters.clear(); m_state->authorizing.clear();
         }
         for (auto& weak : cancel) if (auto completion = weak.lock()) completion->cancel(false);
         m_state->cache.stop();
+    }
+    ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) override {
+        requestStop();
         const auto net = m_state->net->shutdown(deadline);
         const auto work = m_state->work->shutdown(deadline);
         return net == ShutdownStatus::Complete && work == ShutdownStatus::Complete ? ShutdownStatus::Complete : ShutdownStatus::TimedOut;
@@ -640,6 +660,13 @@ private:
     Store m_store;
     const std::string m_instance = cache::digest(QUuid::createUuid().toString().toStdString()).substr(0, 32);
 };
+}
+fs::path compatibilityPath(Host& host, const MediaLease& lease) {
+    if (auto* server = dynamic_cast<ServerHost*>(&host)) { return server->compatibilityPath(lease); }
+    return {};
+}
+void requestStop(Host& host) {
+    if (auto* server = dynamic_cast<ServerHost*>(&host)) { server->requestStop(); }
 }
 Result<std::unique_ptr<Host>> open(ServerOptions options, Grants grants) {
     const QUrl base(QString::fromStdString(options.baseUrl));

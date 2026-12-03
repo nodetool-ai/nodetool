@@ -83,6 +83,7 @@ void ServerTimelineLoader::load(const QString& timelineId, const QUuid& request)
 }
 
 void ServerTimelineLoader::cancel() {
+    m_stop.request_stop();
     m_pending.reset();
     m_discard = true;
     if (m_worker) {
@@ -92,7 +93,9 @@ void ServerTimelineLoader::cancel() {
 
 void ServerTimelineLoader::start(const Request& request) {
     m_discard = false;
+    m_stop = std::stop_source{};
     ServerOpenOptions options{m_origin, request.id, m_cache, m_token, true, {}, {}};
+    options.stop = m_stop.get_token();
     // The worker and the queued completion share this storage. Either can
     // outlive the other when the loader is destroyed.
     auto result = std::make_shared<WorkerResult>();
