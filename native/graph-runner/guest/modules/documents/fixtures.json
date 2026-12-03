@@ -1,5 +1,6 @@
 {
   "$user": "u1",
+  "migrate": {},
   "load": {
     "kind": "timeline",
     "id": "$timelineId"

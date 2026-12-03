@@ -10,6 +10,7 @@ import {
   defineModule,
   type CallContext,
   type Check,
+  type LazyCheck,
   type ModuleErrorShape,
   type NodeClient
 } from "@nodetool-ai/service-module";
@@ -17,15 +18,6 @@ import type { Caller } from "@nodetool-ai/service-module";
 import { unknownFieldPaths } from "@nodetool-ai/protocol/api-schemas/strict-schema.js";
 import { isSchemaCheckError } from "@nodetool-ai/protocol/schema-checks/runtime.js";
 import type { Workflow, WorkflowVersion } from "@nodetool-ai/models";
-import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
-import {
-  applicationResponse,
-  patchApplicationInput
-} from "@nodetool-ai/protocol/api-schemas/applications.js";
-import {
-  jsScriptResponse,
-  patchJsScriptInput
-} from "@nodetool-ai/protocol/api-schemas/js-scripts.js";
 import type {
   StoryboardUpdateInput,
   StoryboardUpdateOutput
@@ -55,52 +47,22 @@ import {
 import { imageDocumentUpdateInput } from "@nodetool-ai/protocol/schema-checks/sketch.js";
 import { saveDocument, type SaveHost, type WorkflowSaveBody } from "./save.js";
 import { isDocumentSaveRefusal } from "./save-rules.js";
+import type {
+  JsScriptUpdateInput,
+  JsScriptUpdateOutput,
+  UpdateApplicationInput,
+  UpdateApplicationOutput
+} from "./app-document-saves.js";
 
-// An intersection would hide the unknown keys of the strict document.
-export const jsScriptUpdateInput = z
-  .object({
-    ...patchJsScriptInput.shape,
-    id: z.string(),
-    baseUpdatedAt: z.string().optional(),
-    /** See `editingInstanceId` in the protocol's sync.ts. */
-    editingInstance: sync.editingInstanceId.optional(),
-    /** See `documentMutationId` in the protocol's sync.ts. */
-    mutationId: sync.documentMutationId.optional()
-  })
-  .refine((value) => value.name !== undefined || value.document !== undefined, {
-    message: "At least one field must be provided"
-  });
-export type JsScriptUpdateInput = z.infer<typeof jsScriptUpdateInput>;
+export type {
+  JsScriptUpdateInput,
+  JsScriptUpdateOutput,
+  UpdateApplicationInput,
+  UpdateApplicationOutput
+} from "./app-document-saves.js";
 
-/** The stored row, and whether the save was committed before. */
-export const jsScriptUpdateOutput = jsScriptResponse.extend({
-  replayed: z.literal(true).optional()
-});
-export type JsScriptUpdateOutput = z.infer<typeof jsScriptUpdateOutput>;
-
-// An intersection would hide the unknown keys of the strict document.
-export const updateApplicationInput = z
-  .object({
-    ...patchApplicationInput.shape,
-    id: z.string(),
-    baseUpdatedAt: z.string().optional(),
-    /** See `editingInstanceId` in the protocol's sync.ts. */
-    editingInstance: sync.editingInstanceId.optional(),
-    /** See `documentMutationId` in the protocol's sync.ts. */
-    mutationId: sync.documentMutationId.optional()
-  })
-  .refine(
-    (value) =>
-      value.name !== undefined || value.description !== undefined || value.document !== undefined,
-    { message: "At least one field must be provided" }
-  );
-export type UpdateApplicationInput = z.infer<typeof updateApplicationInput>;
-
-/** The stored row, and whether the save was committed before. */
-export const updateApplicationOutput = applicationResponse.extend({
-  replayed: z.literal(true).optional()
-});
-export type UpdateApplicationOutput = z.infer<typeof updateApplicationOutput>;
+/** The save schemas of JS scripts and applications, built at first use. */
+const appSaves = () => import("./app-document-saves.js");
 
 /** A workflow save. The server builds the body, so it has no wire schema. */
 export interface WorkflowSaveInput {
@@ -178,8 +140,8 @@ const kindChecks = {
   },
   script: scriptUpdateInput,
   sketch: imageDocumentUpdateInput,
-  jsscript: jsScriptUpdateInput,
-  application: updateApplicationInput,
+  jsscript: { parse: async (value) => (await appSaves()).jsScriptUpdateInput.parse(value) },
+  application: { parse: async (value) => (await appSaves()).updateApplicationInput.parse(value) },
   workflow: {
     parse(value) {
       // SAFETY: the check covers the graph the save reads. The other body
@@ -200,7 +162,9 @@ const kindChecks = {
       return parsed;
     }
   }
-} satisfies { [K in DocumentSaveKind]: Check<DocumentSaves[K]["input"]> };
+} satisfies {
+  [K in DocumentSaveKind]: Check<DocumentSaves[K]["input"]> | LazyCheck<DocumentSaves[K]["input"]>;
+};
 
 const kindOf = z.looseObject({
   // SAFETY: the keys of `kindChecks` are exactly the document save kinds.
@@ -215,12 +179,12 @@ function withUnknownFields(error: Error): Error {
   return unknownFields ? Object.assign(error, { data: { unknownFields } }) : error;
 }
 
-const saveInput: Check<DocumentSaveInput> = {
-  parse(value) {
+const saveInput: LazyCheck<DocumentSaveInput> = {
+  async parse(value) {
     const { kind, ...rest } = kindOf.parse(value);
     try {
       // SAFETY: `kind` selected the check of the same kind.
-      return { kind, ...kindChecks[kind].parse(rest) } as DocumentSaveInput;
+      return { kind, ...(await kindChecks[kind].parse(rest)) } as DocumentSaveInput;
     } catch (error) {
       throw error instanceof Error ? withUnknownFields(error) : error;
     }
@@ -334,14 +298,14 @@ async function save(
     case "jsscript": {
       const saved = await saveDocument({ ...common, kind: input.kind, body: input });
       return {
-        ...jsScriptResponse.parse(saved.row.toResponse()),
+        ...(await appSaves()).jsScriptResponse.parse(saved.row.toResponse()),
         ...(saved.replayed && { updatedAt: saved.revision.updatedAt, replayed: saved.replayed })
       };
     }
     case "application": {
       const saved = await saveDocument({ ...common, kind: input.kind, body: input });
       return {
-        ...applicationResponse.parse(saved.row.toResponse()),
+        ...(await appSaves()).applicationResponse.parse(saved.row.toResponse()),
         ...(saved.replayed && { updatedAt: saved.revision.updatedAt, replayed: true as const })
       };
     }

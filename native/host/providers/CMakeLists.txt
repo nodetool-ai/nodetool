@@ -62,7 +62,7 @@ if(BUILD_TESTING)
     foreach(case IN ITEMS stream tool cancel heap redirect refused models grants then agent_code agent_tool_error agent_cancel
             agent_approve agent_deny agent_approval_clock agent_approval_cancel responses web_fetch_no_key
             agent_cancel_no_call agent_cancel_sleep destroy_during_action then_destroy stats_any_thread
-            concurrent_hosts net_cancel_queued)
+            concurrent_hosts net_cancel_queued check_key)
         add_test(NAME host_providers_${case} COMMAND tst_host_providers ${case})
         set_tests_properties(host_providers_${case} PROPERTIES
             TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

@@ -147,11 +147,36 @@ async function runListModels(id, providerIds) {
   globalThis.__host.end(id, JSON.stringify({ ok: true, models, errors }));
 }
 
+// One authenticated models list per vendor, for the key check of the Host.
+// The placeholder stands in the auth header; Provider net puts the key there.
+const KEY_CHECKS = {
+  openai: { url: "https://api.openai.com/v1/models", headers: { authorization: `Bearer ${KEY}` } },
+  anthropic: {
+    url: "https://api.anthropic.com/v1/models",
+    headers: { "x-api-key": KEY, "anthropic-version": "2023-06-01" }
+  },
+  gemini: { url: "https://generativelanguage.googleapis.com/v1beta/models", headers: { "x-goog-api-key": KEY } },
+  groq: { url: "https://api.groq.com/openai/v1/models", headers: { authorization: `Bearer ${KEY}` } }
+};
+
+async function runCheckKey(id, request) {
+  try {
+    const check = KEY_CHECKS[request.providerId];
+    if (!check) throw new Error(`provider not offered: ${request.providerId}`);
+    const response = await fetch(check.url, { headers: check.headers });
+    await response.body?.cancel();
+    globalThis.__host.end(id, JSON.stringify({ ok: true, status: response.status }));
+  } catch (err) {
+    globalThis.__host.end(id, JSON.stringify({ ok: false, error: errorText(err) }));
+  }
+}
+
 globalThis.__providers = {
   offered: () => JSON.stringify(Object.keys(FACTORIES)),
   chat: (id, json) => { void runChat(id, JSON.parse(json)); },
   turn: (id, json) => { void runAgentTurn(id, JSON.parse(json)); },
   listModels: (id, json) => { void runListModels(id, JSON.parse(json)); },
+  checkKey: (id, json) => { void runCheckKey(id, JSON.parse(json)); },
   approve: (id, json) => { answerApproval(id, JSON.parse(json)); },
   cancel: (id) => { running.get(id)?.abort(); }
 };

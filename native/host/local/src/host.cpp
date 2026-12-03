@@ -1,5 +1,7 @@
 #include "nodetool/host/local/host.h"
 
+#include <nlohmann/json.hpp>
+
 #include <random>
 
 namespace nodetool::host::local {
@@ -38,6 +40,29 @@ struct LocalHost::Parts {
     LocalMedia media;
     std::unique_ptr<LocalDocuments> documents;
 };
+
+Result<std::size_t> migrateDatabase(const LocalOptions& options) {
+    if (options.writeBytecode.empty()) {
+        return Error{Errc::Invalid, "migrateDatabase needs the write module", "writeBytecode"};
+    }
+    std::error_code error;
+    std::filesystem::create_directories(options.database.parent_path(), error);
+    if (error) return Error{Errc::Internal, "cannot make the data folder: " + error.message(), "database"};
+    // A lane of its own, which the migrations leave before any Host opens
+    // the database.
+    auto lane = ReadLane::open({options.writeBytecode, options.writeManifest, options.database, "migrate",
+                                options.writeHeapBytes, true, options.projectFolders});
+    auto answer = lane->call("migrate", "{}", Priority::Interactive).wait();
+    (void)lane->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
+    if (!answer) return answer.error();
+    const auto& bytes = answer.value();
+    try {
+        const auto parsed = nlohmann::json::parse(std::string_view(reinterpret_cast<const char*>(bytes.view().data()), bytes.size()));  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 bytes
+        return parsed.at("applied").size();
+    } catch (const nlohmann::json::exception& e) {
+        return Error{Errc::Internal, std::string("the migrate answer is not valid: ") + e.what(), "migrate"};
+    }
+}
 
 Result<std::unique_ptr<LocalHost>> LocalHost::open(LocalOptions options, Grants grants) {
     if (grants.ownerId.empty()) return Error{Errc::Invalid, "a local Host needs Grants::ownerId", "ownerId"};

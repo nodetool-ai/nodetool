@@ -52,6 +52,20 @@ function issuesOf(error: unknown): ModuleIssue[] | undefined {
   }));
 }
 
+function refusal(error: unknown, code: "Invalid" | "Internal", message: string): ServiceModuleError {
+  const issues = issuesOf(error);
+  const data = dataOf(error);
+  return new ServiceModuleError(
+    {
+      code,
+      message,
+      ...(issues !== undefined && { issues }),
+      ...(data !== undefined && { data })
+    },
+    { cause: error }
+  );
+}
+
 function check<T>(
   run: () => T,
   code: "Invalid" | "Internal",
@@ -60,17 +74,15 @@ function check<T>(
   try {
     return run();
   } catch (error) {
-    const issues = issuesOf(error);
-    const data = dataOf(error);
-    throw new ServiceModuleError(
-      {
-        code,
-        message,
-        ...(issues !== undefined && { issues }),
-        ...(data !== undefined && { data })
-      },
-      { cause: error }
-    );
+    throw refusal(error, code, message);
+  }
+}
+
+async function checkInput<T>(run: () => T | Promise<T>, message: string): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    throw refusal(error, "Invalid", message);
   }
 }
 
@@ -102,7 +114,7 @@ export async function runCall<Env>(
   const parsed =
     inputChecked || "trusted" in inputCheck
       ? input
-      : check(() => inputCheck.parse(input), "Invalid", `The input of ${name} is invalid`);
+      : await checkInput(() => inputCheck.parse(input), `The input of ${name} is invalid`);
   if (call.signal.aborted) throw cancelled();
   const itemCheck = procedure.item;
   const later: (() => Promise<void>)[] = [];

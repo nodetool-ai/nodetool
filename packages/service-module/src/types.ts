@@ -13,6 +13,14 @@ export interface Check<T> {
   parse(value: unknown): T;
 }
 
+/**
+ * An input check that builds its schema at first use, so a guest that never
+ * calls the procedure never builds it. The call waits for the parse.
+ */
+export interface LazyCheck<T> {
+  parse(value: unknown): Promise<T>;
+}
+
 export interface Needs {
   /** The NodeTool database, through `@nodetool-ai/models`. */
   db?: "read" | "write";
@@ -63,7 +71,7 @@ export interface Procedure<I, O, Item = never, Env = unknown> {
    * `trusted` when every caller builds the input with a generated codec, for
    * example a read the Host calls. The manifest records it as `trustedInput`.
    */
-  input: Check<I> | { trusted: true };
+  input: Check<I> | LazyCheck<I> | { trusted: true };
   /** `trusted` when the module built the output from checked parts. */
   output: Check<O> | { trusted: true };
   item?: Check<Item>;

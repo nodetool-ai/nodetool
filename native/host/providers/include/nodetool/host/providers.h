@@ -187,6 +187,11 @@ public:
     // call gives the model an error result. An unknown or answered id is
     // ignored. Fails only when the guest is not running.
     virtual Result<void> answerApproval(std::uint64_t turnId, std::string approvalId, bool approved) = 0;
+    // Checks the stored key of `keyName`, such as OPENAI_API_KEY, with its
+    // vendor: one models list through Provider net, with the key in the auth
+    // header only. Unauthorized: the vendor refused the key. Offline: no
+    // answer. NotFound: no granted provider uses the name or no key is stored.
+    virtual Op<void> checkKey(std::string keyName) = 0;
     // Thread-safe probes.
     virtual ProviderGuestStats stats() = 0;
     // Tests: whether any live guest heap block holds `needle`. Needs trackGuestHeap.

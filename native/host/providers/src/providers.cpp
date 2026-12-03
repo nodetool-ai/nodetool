@@ -1042,6 +1042,41 @@ public:
         return op;
     }
 
+    Op<void> checkKey(std::string keyName) override {
+        Completion<void> done;
+        auto op = done.operation();
+        std::optional<Offered> offered;
+        for (auto& p : offeredProviders()) {
+            if (p.keyName == keyName && m_shared->granted(p.id)) offered = std::move(p);
+        }
+        if (!offered) {
+            done.complete(Error{Errc::NotFound, "no granted provider uses the key " + keyName, keyName});
+            return op;
+        }
+        auto inbox = m_guest->inbox();
+        const auto id = m_nextId.fetch_add(1);
+        auto posted = m_work.post(Priority::Interactive, [shared = m_shared, done, inbox, id, p = *offered](std::stop_token) {
+            if (!shared->readKey(p)) {
+                done.complete(Error{Errc::NotFound, std::string("no key stored for ") + p.keyName, p.keyName});
+                return;
+            }
+            const auto notRunning = [done] { done.complete(Error{Errc::Internal, "the provider guest is not running", {}}); };
+            const bool ok = inbox->post([done, id, providerId = std::string(p.id)](GuestThread& g) {
+                g.call("checkKey", id, Json{{"providerId", providerId}}.dump(), Handler{{}, [done](Json end) {
+                    if (!end.value("ok", false)) { done.complete(guestError(end)); return; }
+                    const int status = end.value("status", 0);
+                    if (status >= 200 && status < 300) done.complete(Result<void>());
+                    else if (status == 401 || status == 403) done.complete(Error{Errc::Unauthorized, "the vendor refused the key", {}});
+                    else if (status == 429) done.complete(Error{Errc::Busy, "the vendor limits requests", {}, true});
+                    else done.complete(Error{Errc::Internal, "the vendor answered status " + std::to_string(status), {}});
+                }});
+            }, notRunning);
+            if (!ok) notRunning();
+        });
+        if (!posted) done.complete(posted.error());
+        return op;
+    }
+
     ChatStream chat(ChatRequest request) override {
         auto json = requestJson(request);
         return start("chat", request.providerId, request.priority, std::move(json), nullptr);

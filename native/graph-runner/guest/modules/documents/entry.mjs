@@ -10,6 +10,8 @@ import { documents } from "@nodetool-ai/document-services/module";
 import { settings } from "@nodetool-ai/document-services/settings-module";
 import * as reads from "@nodetool-ai/document-services/reads/index";
 import { LOOSE_PROJECT_ID, ModelObserver, Project, Workspace as WorkspaceRow, initWritableDb } from "@nodetool-ai/models";
+import { MigrationRunner, SQLiteMigrationAdapter } from "../../../../../packages/models/dist/migrations/index.js";
+import Database from "better-sqlite3";
 import { setProjectFolderResolver } from "@nodetool-ai/runtime";
 import "@nodetool-ai/project-services/timeline-file";
 import "@nodetool-ai/project-services/workflow-file";
@@ -65,6 +67,27 @@ const writeInstance = defineModule({
   concurrency: manifest.concurrency,
   needs: manifest.needs,
   procedures: {
+    // Creates the database when it is missing and applies the pending
+    // migrations, as migrateSqliteDb of @nodetool-ai/models does at the
+    // start of a local server.
+    migrate: {
+      shape: "call",
+      effect: "write",
+      input: passthrough,
+      output: { trusted: true },
+      async run() {
+        if (!grants.db) throw Object.assign(new Error("the db need has no grant"), { code: "NotGranted" });
+        const sqlite = new Database(grants.db);
+        try {
+          sqlite.pragma("journal_mode = WAL");
+          sqlite.pragma("busy_timeout = 30000");
+          sqlite.pragma("synchronous = NORMAL");
+          return { applied: await new MigrationRunner(new SQLiteMigrationAdapter(sqlite)).migrate() };
+        } finally {
+          sqlite.close();
+        }
+      }
+    },
     save: {
       ...documents.procedures.save,
       run(input, ctx, env) {

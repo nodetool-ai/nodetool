@@ -1,12 +1,14 @@
 // A chat test app with an in-process backend and no server. --backend
 // scripted (the default) plays a script with no network. --backend host runs
-// turns through the Host provider guest with keys from the environment.
+// turns through the Host provider guest with keys from the keychain, and keeps
+// tool rules in the local database of the app's data folder.
 // --backend claude-agent runs turns through the installed claude CLI.
 // --self-test runs one turn offscreen and prints the state.
 #include "appearance/AppearanceSettings.h"
 #include "backend/ClaudeAgentChatBackend.h"
 #include "backend/HostProviderChatBackend.h"
 #include "backend/ScriptedChatBackend.h"
+#include "test_app/TestAppHost.h"
 #include "test_app/TestAppSettings.h"
 #include <QStandardPaths>
 #include "runtime/ChatSession.h"
@@ -61,6 +63,8 @@ int main(int argc, char *argv[]) try {
   parser.process(app);
 
   const auto backendName = parser.value(QStringLiteral("backend"));
+  // Declared before the backend so it outlives the backend's settings calls.
+  std::unique_ptr<nodetool::host::local::LocalHost> localHost;
   std::unique_ptr<nt::chat::ChatBackend> backend;
   if (backendName == QStringLiteral("host")) {
     nodetool::host::ProviderOptions options;
@@ -81,9 +85,17 @@ int main(int argc, char *argv[]) try {
     }
     auto secrets = nodetool::host::secrets::local(
         std::move(items), {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY"});
-    // The tool rules need the local database through LocalHost; until the
-    // test app opens one, they last for this run.
-    auto settings = nodetool::host::settings::memory(nodetool::host::settings::memoryStore());
+    // Tool rules and settings live in the local database of the app's data
+    // folder. The first start creates and migrates it.
+    auto opened = nt::chat::openTestAppHost(
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toStdString(),
+        NODETOOL_SERVICE_MODULE_DIR);
+    if (!opened) {
+      qCritical("Cannot open the local database: %s", opened.error().message.c_str());
+      return 2;
+    }
+    localHost = std::move(opened).value();
+    auto settings = nodetool::host::settings::module(localHost->writeCaller());
     auto host = std::make_unique<nt::chat::HostProviderChatBackend>(
         std::move(options), std::move(secrets), std::move(settings));
     if (!host->openError().isEmpty()) {

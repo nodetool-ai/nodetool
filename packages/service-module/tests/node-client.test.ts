@@ -219,4 +219,37 @@ describe("createNodeClient", () => {
       .catch((e: unknown) => e);
     expect((error as ServiceModuleError).code).toBe("Internal");
   });
+  it("awaits an input check that loads its schema at first use", async () => {
+    let loads = 0;
+    const lazyInput = {
+      async parse(value: unknown) {
+        loads++;
+        return z.object({ id: z.string() }).parse(value);
+      }
+    };
+    const module = defineModule({
+      name: "lazy",
+      version: 1,
+      hostApi: 1,
+      concurrency: "concurrent",
+      needs: {},
+      procedures: {
+        get: {
+          shape: "call",
+          effect: "read",
+          input: lazyInput,
+          output: z.object({ id: z.string() }),
+          async run(input: { id: string }) {
+            return { id: input.id };
+          }
+        }
+      }
+    });
+    const client = createNodeClient(module, undefined);
+    await expect(client.get({ id: "a" }, caller)).resolves.toEqual({ id: "a" });
+    const error = await client.get({ id: 7 } as never, caller).catch((e: unknown) => e);
+    expect((error as ServiceModuleError).code).toBe("Invalid");
+    expect((error as ServiceModuleError).issues?.[0]?.path).toEqual(["id"]);
+    expect(loads).toBe(2);
+  });
 });

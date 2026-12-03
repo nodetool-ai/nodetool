@@ -30,6 +30,12 @@ struct LocalOptions {
     std::uint16_t localServerPort = 0;
 };
 
+// A first start in local mode: creates the database at options.database when
+// it is missing and applies every pending migration, through the migrate
+// procedure of the write module. Answers the number of migrations applied.
+// Needs writeBytecode. Blocks until the migrations end. Worker threads only.
+Result<std::size_t> migrateDatabase(const LocalOptions& options);
+
 // The local backend (H:8.4): rows from the read guest on the Read lane, and
 // documents from the write guest on the Write lane. open() starts the Read
 // lane, and the read guest loads on it in the background, so open returns

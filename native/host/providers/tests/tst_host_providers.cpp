@@ -4,7 +4,7 @@
 // agent_approve, agent_deny, agent_approval_clock, agent_approval_cancel,
 // responses, web_fetch_no_key, agent_cancel_no_call, agent_cancel_sleep,
 // destroy_during_action, then_destroy, stats_any_thread, concurrent_hosts,
-// net_cancel_queued.
+// net_cancel_queued, check_key.
 #include "fake_vendor_server.h"
 #include "nodetool/host/providers.h"
 #include "../src/provider_net.h"
@@ -722,6 +722,40 @@ void bench() {
 
 } // namespace
 
+// The vendor check of a stored key (H:D28): a models list with the key in the
+// auth header only. A refused key, a valid key and no answer.
+void testCheckKey() {
+    for (auto d : {fake_vendor::Dialect::OpenAI, fake_vendor::Dialect::Anthropic}) {
+        fake_vendor::Server server(d);
+        server.requireKey(kKey);
+        auto host = openHost({{{dialectName(d), server.origin()}}});
+        const std::string keyName = d == fake_vendor::Dialect::OpenAI ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY";
+        auto valid = host->checkKey(keyName).wait();
+        require(valid.has_value(), std::string(dialectName(d)) + " valid key refused: " + (valid ? "" : valid.error().message));
+        const auto reqs = server.requests();
+        require(reqs.size() == 1 && reqs.back().method == "GET" && reqs.back().path.starts_with("/v1/models"),
+                "the check is not one models list");
+        checkKeyHeader(reqs.back(), d);
+        require(reqs.back().path.find(kKey) == std::string::npos, "the key is in the path");
+        server.requireKey("sk-other");
+        auto invalid = host->checkKey(keyName).wait();
+        require(!invalid && invalid.error().code == Errc::Unauthorized,
+                std::string(dialectName(d)) + " invalid key: " + (invalid ? "accepted" : invalid.error().message));
+    }
+    std::string closed;
+    {
+        fake_vendor::Server gone(fake_vendor::Dialect::OpenAI);
+        closed = gone.origin();
+    }
+    auto host = openHost({.baseUrls = {{"openai", closed}}});
+    auto offline = host->checkKey("OPENAI_API_KEY").wait();
+    require(!offline && offline.error().code == Errc::Offline,
+            "network error: " + (offline ? std::string("accepted") : offline.error().message));
+    auto unknown = host->checkKey("NOT_A_KEY").wait();
+    require(!unknown && unknown.error().code == Errc::NotFound, "unknown key name");
+    std::cout << "check_key ok\n";
+}
+
 int main(int argc, char** argv) try {
     const std::string which = argc > 1 ? argv[1] : "all";
     const std::map<std::string, void (*)()> cases{
@@ -735,7 +769,7 @@ int main(int argc, char** argv) try {
         {"agent_cancel_no_call", testAgentCancelNoCall}, {"agent_cancel_sleep", testAgentCancelSleep},
         {"destroy_during_action", testDestroyDuringAction}, {"then_destroy", testThenDestroy},
         {"stats_any_thread", testStatsAnyThread}, {"concurrent_hosts", testConcurrentHosts},
-        {"net_cancel_queued", testNetCancelQueued}};
+        {"net_cancel_queued", testNetCancelQueued}, {"check_key", testCheckKey}};
     try {
         if (which == "all") {
             for (const auto& [name, fn] : cases) if (name != "bench") fn();

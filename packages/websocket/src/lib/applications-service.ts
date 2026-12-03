@@ -70,7 +70,7 @@ export {
   updateApplicationOutput,
   type UpdateApplicationInput,
   type UpdateApplicationOutput
-} from "@nodetool-ai/document-services/module";
+} from "@nodetool-ai/document-services/app-document-saves";
 
 export function toListItem(app: Application): ApplicationListItem {
   const document = app.toDocument();

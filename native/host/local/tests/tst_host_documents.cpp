@@ -4,6 +4,7 @@
 //   tst_host_documents probe    an older local server keeps writes off, a current one does not
 //   tst_host_documents schema   a database without the change_log triggers keeps writes off
 //   tst_host_documents settings a tool rule written through the write instance survives a reopen (H:D29)
+//   tst_host_documents create   migrateDatabase makes a new database that opens with local writes on
 #include "nodetool/host/local/host.h"
 
 #include <nlohmann/json.hpp>
@@ -295,6 +296,30 @@ void settings(const Fixture& f) {
           std::string(reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0))) == R"(["web_fetch"])");  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): SQLite text
 }
 
+// A first start: no database file. migrateDatabase creates and migrates it,
+// and a second run applies nothing.
+void create(const Fixture& f) {
+    local::LocalOptions options = f.options;
+    options.database = f.dir / "data" / "first" / "nodetool.sqlite3";
+    CHECK(!fs::exists(options.database));
+    CHECK(local::LocalHost::open(options, grants()).error().code == Errc::NotFound);
+    auto made = local::migrateDatabase(options);
+    CHECK(made.has_value());
+    if (!made) {
+        std::fprintf(stderr, "migrate: %s\n", made.error().message.c_str());
+        return;
+    }
+    CHECK(made.value() > 0);
+    auto again = local::migrateDatabase(options);
+    CHECK(again && again.value() == 0);
+    auto opened = local::LocalHost::open(options, grants());
+    CHECK(opened.has_value());
+    if (!opened) return;
+    auto set = opened.value()->writeCaller()("settings.setToolRule", R"({"name":"web_fetch","rule":"always_allow"})",
+                                             Priority::Interactive).wait();
+    CHECK(set && Json::parse(text(set.value()))["alwaysAllow"] == Json::array({"web_fetch"}));
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -304,6 +329,7 @@ int main(int argc, char** argv) {
     if (which == "probe") probe(f);
     if (which == "schema") schema(f);
     if (which == "settings") settings(f);
+    if (which == "create") create(f);
     fs::remove_all(f.dir);
     std::fprintf(stderr, "%s: %d failure(s)\n", which.c_str(), failures);
     return failures == 0 ? 0 : 1;

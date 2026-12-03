@@ -6,6 +6,7 @@
 //   SCENARIO:slow  text chunks every 10 ms for 30 s, for cancel tests
 //   anything else  "Hello" + " world"
 // GET /page answers "fake page body", for web_fetch.
+// With requireKey set, GET /v1/models answers 401 to any other key.
 // With `redirectTo` set, every request gets a 307 to that origin.
 //
 // Thread-safe: the accept thread and one thread per connection share the
@@ -85,6 +86,11 @@ public:
         return m_closedAt;
     }
     int streamedChunks() const { return m_streamed.load(); }
+    // The key the models list accepts, in the dialect's auth header.
+    void requireKey(std::string key) {
+        std::lock_guard lock(m_mutex);
+        m_requiredKey = std::move(key);
+    }
 
 private:
     void acceptLoop() {
@@ -189,6 +195,16 @@ private:
                                    "\r\ncontent-length: 0\r\n\r\n");
         }
         if (req.method == "GET" && req.path.starts_with("/v1/models")) {
+            std::string required;
+            {
+                std::lock_guard lock(m_mutex);
+                required = m_requiredKey;
+            }
+            const std::string sent = m_dialect == Dialect::OpenAI ? req.header("authorization") : req.header("x-api-key");
+            const std::string want = m_dialect == Dialect::OpenAI ? "Bearer " + required : required;
+            if (!required.empty() && sent != want) {
+                return sendAll(fd, json(401, R"({"error":{"message":"Incorrect API key provided","type":"invalid_request_error"}})"));
+            }
             if (m_dialect == Dialect::OpenAI) {
                 return sendAll(fd, json(200, R"({"object":"list","data":[{"id":"gpt-5-fake-a","object":"model"},{"id":"gpt-5-fake-b","object":"model"}]})"));
             }
@@ -358,6 +374,7 @@ private:
     mutable std::mutex m_mutex;
     std::vector<std::thread> m_threads;          // guarded by m_mutex
     std::vector<Request> m_requests;             // guarded by m_mutex
+    std::string m_requiredKey;                   // guarded by m_mutex
     std::optional<std::chrono::steady_clock::time_point> m_closedAt; // guarded by m_mutex
 };
 

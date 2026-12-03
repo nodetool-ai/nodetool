@@ -46,7 +46,7 @@ import { saveDocumentOf } from "../../lib/document-save-host.js";
 import {
   jsScriptUpdateInput,
   jsScriptUpdateOutput
-} from "@nodetool-ai/document-services/module";
+} from "@nodetool-ai/document-services/app-document-saves";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";

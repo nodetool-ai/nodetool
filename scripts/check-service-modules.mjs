@@ -2,7 +2,8 @@
 // Loads every service module bundle in QuickJS (service-modules.md, "The CI
 // check"): build and compile each module, load it with grants that match its
 // needs, compare its manifest, call each procedure with its fixture, and
-// load again without the db grant.
+// load again without the db grant. Each guest heap stays within T12 of the
+// Host design: 40 MB.
 //   node scripts/check-service-modules.mjs <nodetool-graph-runner>
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -22,6 +23,7 @@ const run = (cmd, args) => {
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} failed:\n${r.stderr}${r.stdout}`);
   return r.stdout;
 };
+const HEAP_LIMIT_BYTES = 40_000_000;
 const work = mkdtempSync(join(tmpdir(), "service-modules-"));
 let checked = 0;
 try {
@@ -50,6 +52,9 @@ try {
       "--fixtures", fixtures, "--database", database, ...extra]).trim();
     const result = JSON.parse(line);
     if (!(result.procedures > 0)) throw new Error(`${dir.name}: no procedure ran`);
+    if (!(result.heapBytes <= HEAP_LIMIT_BYTES)) {
+      throw new Error(`${dir.name}: guest heap ${result.heapBytes} bytes is over ${HEAP_LIMIT_BYTES} (T12)`);
+    }
     console.log(`check:service-modules: ${line}`);
     checked++;
   }

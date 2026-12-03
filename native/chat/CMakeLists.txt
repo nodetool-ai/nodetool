@@ -76,15 +76,26 @@ foreach(part IN ITEMS secrets settings)
         set(BUILD_TESTING ${chat_build_testing})
     endif()
 endforeach()
+# The local Host (the database and the service modules), without its tests.
+if(NOT TARGET nodetool_host_local)
+    set(chat_build_testing ${BUILD_TESTING})
+    set(BUILD_TESTING OFF)
+    add_subdirectory(../host/local ${CMAKE_CURRENT_BINARY_DIR}/host-local EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING ${chat_build_testing})
+endif()
 set(CHAT_PROVIDER_GUEST_BUNDLE "${CMAKE_CURRENT_BINARY_DIR}/host-providers/provider-guest.js")
+set(CHAT_SERVICE_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/host-local/modules")
 add_library(nodetool_chat_host_backend STATIC
     src/backend/HostProviderChatBackend.h src/backend/HostProviderChatBackend.cpp
-    src/backend/ClaudeAgentChatBackend.h src/backend/ClaudeAgentChatBackend.cpp)
+    src/backend/ClaudeAgentChatBackend.h src/backend/ClaudeAgentChatBackend.cpp
+    src/test_app/TestAppHost.h src/test_app/TestAppHost.cpp)
 target_include_directories(nodetool_chat_host_backend PUBLIC src)
-target_link_libraries(nodetool_chat_host_backend PUBLIC nodetool_chat nodetool_host_providers nodetool_host_secrets nodetool_host_settings)
+target_link_libraries(nodetool_chat_host_backend PUBLIC nodetool_chat nodetool_host_providers nodetool_host_secrets
+    nodetool_host_settings nodetool_host_local)
 target_compile_definitions(nodetool_chat_host_backend PUBLIC
-    NODETOOL_PROVIDER_GUEST_BUNDLE="${CHAT_PROVIDER_GUEST_BUNDLE}")
-add_dependencies(nodetool_chat_host_backend provider_guest_bundle)
+    NODETOOL_PROVIDER_GUEST_BUNDLE="${CHAT_PROVIDER_GUEST_BUNDLE}"
+    NODETOOL_SERVICE_MODULE_DIR="${CHAT_SERVICE_MODULE_DIR}")
+add_dependencies(nodetool_chat_host_backend provider_guest_bundle read_module_bundle write_module_bundle)
 if(NOT MSVC)
     target_compile_options(nodetool_chat_host_backend PRIVATE -Wall -Wextra)
 endif()

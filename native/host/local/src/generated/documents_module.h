@@ -11,10 +11,11 @@
 namespace nodetool::host::modules::documents {
 
 inline constexpr std::string_view kName = "documents";
-inline constexpr int kVersion = 3;
+inline constexpr int kVersion = 4;
 inline constexpr int kHostApi = 1;
 
-inline constexpr std::array<std::string_view, 6> kProcedures = {
+inline constexpr std::array<std::string_view, 7> kProcedures = {
+    "migrate",
     "save",
     "load",
     "settings.list",
@@ -30,6 +31,10 @@ constexpr bool hasProcedure(std::string_view name) {
 
 // Each takes the procedure's input as JSON and posts it to the instance's
 // lane. Instance::call(procedure, json, priority) returns Op<Bytes>.
+// call, write
+template<class Instance> Op<Bytes> migrate(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("migrate", std::move(input), priority);
+}
 // call, write
 template<class Instance> Op<Bytes> save(Instance& instance, std::string input, Priority priority = Priority::Default) {
     return instance.call("save", std::move(input), priority);
