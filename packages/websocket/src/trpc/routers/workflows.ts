@@ -648,7 +648,7 @@ export const workflowsRouter = router({
         }, { userId: ctx.userId })
       );
       if (!saved.replayed) recordAutosave(workflow.id, Date.now());
-      const version = saved.snapshot && (new WorkflowVersion(saved.snapshot) as WorkflowVersionModel);
+      const version = saved.snapshot;
       return {
         version: version && {
           id: version.id,
@@ -660,7 +660,7 @@ export const workflowsRouter = router({
         message: "Autosaved successfully",
         skipped: false,
         updated_at: saved.updatedAt ?? null,
-        etag: new Workflow(saved.row).getEtag(),
+        etag: saved.row.getEtag(),
         project_id: saved.projectId,
         ...(saved.schemaVersion > 0 && {
           schema_version: saved.schemaVersion

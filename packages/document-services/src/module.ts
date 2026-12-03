@@ -15,7 +15,7 @@ import {
 import type { Caller } from "@nodetool-ai/service-module";
 import { unknownFieldPaths } from "@nodetool-ai/protocol/api-schemas/strict-schema.js";
 import { isSchemaCheckError } from "@nodetool-ai/protocol/schema-checks/runtime.js";
-import type { Workflow } from "@nodetool-ai/models";
+import type { Workflow, WorkflowVersion } from "@nodetool-ai/models";
 import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
 import {
   applicationResponse,
@@ -123,13 +123,14 @@ const workflowSaveInput = z.object({
   legacyClient: z.boolean().optional()
 });
 
-/** Column values of a row, as `toRow` gives them. */
-type Columns = ReturnType<Workflow["toRow"]>;
-
-/** The stored workflow and the version row as column values. */
+/**
+ * The stored workflow and its version row. In Node they are the model
+ * instances. Across the guest protocol JSON carries their own properties,
+ * which are the column values.
+ */
 export interface WorkflowSaveOutput {
-  row: Columns;
-  snapshot: Columns | null;
+  row: Workflow;
+  snapshot: WorkflowVersion | null;
   updatedAt: string;
   schemaVersion: number;
   projectId: string;
@@ -303,8 +304,8 @@ async function save(
         legacyClient: input.legacyClient
       });
       return {
-        row: saved.row.toRow(),
-        snapshot: saved.snapshot?.toRow() ?? null,
+        row: saved.row,
+        snapshot: saved.snapshot,
         updatedAt: saved.revision.updatedAt,
         schemaVersion: saved.revision.schemaVersion,
         projectId: saved.projectId,

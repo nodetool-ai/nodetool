@@ -325,7 +325,7 @@ export async function saveWorkflow(
       }, { userId })
     );
     return {
-      workflow: new Workflow(saved.row),
+      workflow: saved.row,
       updatedAt: saved.updatedAt,
       schemaVersion: saved.schemaVersion,
       replayed: saved.replayed
