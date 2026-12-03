@@ -370,10 +370,10 @@ existing guest.
 
 | # | Question |
 |---|---|
-| Q1 | Do you accept D3 and D4: needs are declared, module code keeps `better-sqlite3`, `Workspace` and `fetch`, and there is no new `caps.*` object and no `secrets.read` on the Host? Recommended yes. The other way rewrites the models layer and the providers |
-| Q2 | Should `rows` and the read half of `documents` share one read runtime? Recommended yes. `H:T12` allows 40 MB per service guest, and the lean write guest alone holds 69 MB of heap (`spikes/protocol-imports/FINDINGS.md:44`) |
-| Q3 | Should the server's own chat path move onto the `providers` module, or only the Host's? Recommended: Host only in S5. The server path has session state and compaction that the guest turn does not have |
-| Q4 | A turn with approvals needs a message from the app into an open stream (`H:D24`). Add a third shape `duplex` now, or model an approval as a second call that names the open call id? Recommended: the second call. It keeps D5 at two shapes |
-| Q5 | Is a third-party module later a kind of pack, installed by `pack-manager`, or a separate thing? This decides where signing lives. No recommendation yet |
-| Q6 | Should S1 start before `H:M6` is unblocked? Recommended yes. S1 and S2 are useful without a write guest, and S1 removes item 12 of the spike's required changes |
-| Q7 | Name: "service module" in code and docs, and "plugin" only for the later third-party form? Recommended yes. "Plugin" already means an esbuild plugin in the guest build (`guest/host/plugins.mjs`) |
+| Q1 | Do you accept D3 and D4: needs are declared, module code keeps `better-sqlite3`, `Workspace` and `fetch`, and there is no new `caps.*` object and no `secrets.read` on the Host? Recommended yes. The other way rewrites the models layer and the providers Answered on 2026-12-03: yes, as recommended. |
+| Q2 | Should `rows` and the read half of `documents` share one read runtime? Recommended yes. `H:T12` allows 40 MB per service guest, and the lean write guest alone holds 69 MB of heap (`spikes/protocol-imports/FINDINGS.md:44`) Answered on 2026-12-03: yes, as recommended. |
+| Q3 | Should the server's own chat path move onto the `providers` module, or only the Host's? Recommended: Host only in S5. The server path has session state and compaction that the guest turn does not have Answered on 2026-12-03: the Host only, for now. |
+| Q4 | A turn with approvals needs a message from the app into an open stream (`H:D24`). Add a third shape `duplex` now, or model an approval as a second call that names the open call id? Recommended: the second call. It keeps D5 at two shapes Answered on 2026-12-03: a second call that names the open call. |
+| Q5 | Is a third-party module later a kind of pack, installed by `pack-manager`, or a separate thing? This decides where signing lives. No recommendation yet Answered on 2026-12-03: probably a kind of pack, to settle later. |
+| Q6 | Should S1 start before `H:M6` is unblocked? Recommended yes. S1 and S2 are useful without a write guest, and S1 removes item 12 of the spike's required changes Answered on 2026-12-03: yes, as recommended. |
+| Q7 | Name: "service module" in code and docs, and "plugin" only for the later third-party form? Recommended yes. "Plugin" already means an esbuild plugin in the guest build (`guest/host/plugins.mjs`) Answered on 2026-12-03: yes, as recommended. |
