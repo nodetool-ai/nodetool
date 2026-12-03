@@ -935,7 +935,12 @@ void adapterFallback() {
   software.softwareOnly = true;
   error.clear();
   auto cpu = gpu::Device::acquire(software, error);
+#if defined(__APPLE__)
+  // Metal offers no CPU adapter, so a software-only request finds none.
+  CHECK(cpu == nullptr);
+#else
   CHECK(cpu != nullptr);
+#endif
   if (cpu) {
     CHECK(cpu->description().find("CPU") != std::string::npos);
     auto px = gradient(3, 3, false);
