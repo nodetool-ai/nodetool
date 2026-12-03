@@ -87,10 +87,9 @@ function known(map, pattern, key) {
         const name = args.path.slice(6);
         return name === "stripped-paths" ? { path: name, namespace: "host-r1-slice" } : { path: SPIKE[name] };
       });
-      // collectStrippedPaths is in the timeline validator, which imports the
-      // compositor. The function is sliced out of the real file.
+      // The function is sliced out of the real file, without the protocol index.
       b.onLoad({ filter: /.*/, namespace: "host-r1-slice" }, () => {
-        const source = readFileSync(dist("@nodetool-ai/execution", "timeline-debug/validate.js"), "utf8");
+        const source = readFileSync(dist("@nodetool-ai/protocol", "stripped-paths.js"), "utf8");
         const slice = (name) => new RegExp(`^(?:export )?function ${name}\\([\\s\\S]*?^}`, "m").exec(source)?.[0];
         const walk = slice("collectStrippedPaths");
         const record = slice("isRecord") ?? "const isRecord = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);";
