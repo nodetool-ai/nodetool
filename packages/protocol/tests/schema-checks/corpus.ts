@@ -8,18 +8,41 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-type Def = Record<string, any>;
-type Schema = { _zod: { def: Def; innerType?: Schema; optin?: string; optout?: string; propValues?: Record<string, Set<unknown>> } };
+interface Def {
+  type?: string;
+  check?: string;
+  checks?: Array<{ _zod: { def: Def } }>;
+  minimum?: number;
+  maximum?: number;
+  length?: number;
+  pattern?: RegExp;
+  inclusive?: boolean;
+  value?: number;
+  entries?: Record<string, unknown>;
+  values?: unknown[];
+  innerType?: Schema;
+  in?: Schema;
+  out?: Schema;
+  element?: Schema;
+  items?: Schema[];
+  keyType?: Schema;
+  valueType?: Schema;
+  options?: Schema[];
+  left?: Schema;
+  right?: Schema;
+  shape?: Record<string, Schema>;
+}
+export type Schema = { _zod: { def: Def; innerType?: Schema; optin?: string; optout?: string; propValues?: Record<string, Set<unknown>> } };
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const EXAMPLES = resolve(here, "../../../base-nodes/nodetool/examples");
 
-export function readExamples(folder: string, pick: (json: any) => unknown): unknown[] {
+export function readExamples(folder: string, pick: (json: Record<string, unknown>) => unknown): unknown[] {
   const dir = join(EXAMPLES, folder);
   return readdirSync(dir)
     .filter((f) => f.endsWith(".json"))
     .sort()
-    .map((f) => pick(JSON.parse(readFileSync(join(dir, f), "utf8"))))
+    .map((f) => pick(JSON.parse(readFileSync(join(dir, f), "utf8")) as Record<string, unknown>))
     .filter((v) => v !== undefined);
 }
 
@@ -45,9 +68,9 @@ function stringSample(schema: Schema, pick: (n: number) => number): string {
   let max = Infinity;
   const patterns: RegExp[] = [];
   for (const c of checks) {
-    if (c.check === "min_length") min = Math.max(min, c.minimum);
-    if (c.check === "max_length") max = Math.min(max, c.maximum);
-    if (c.check === "length_equals") min = max = c.length;
+    if (c.check === "min_length" && c.minimum !== undefined) min = Math.max(min, c.minimum);
+    if (c.check === "max_length" && c.maximum !== undefined) max = Math.min(max, c.maximum);
+    if (c.check === "length_equals" && c.length !== undefined) min = max = c.length;
     if (c.check === "string_format" && c.pattern) patterns.push(c.pattern);
   }
   const fits = (s: string) => s.length >= min && s.length <= max && patterns.every((p) => { p.lastIndex = 0; return p.test(s); });
@@ -65,8 +88,8 @@ function numberSample(schema: Schema, pick: (n: number) => number): number {
   let hi = 1e6;
   let int = false;
   for (const c of checksOf(schema)) {
-    if (c.check === "greater_than") lo = Math.max(lo, c.inclusive ? c.value : c.value + 1e-3);
-    if (c.check === "less_than") hi = Math.min(hi, c.inclusive ? c.value : c.value - 1e-3);
+    if (c.check === "greater_than" && c.value !== undefined) lo = Math.max(lo, c.inclusive ? c.value : c.value + 1e-3);
+    if (c.check === "less_than" && c.value !== undefined) hi = Math.min(hi, c.inclusive ? c.value : c.value - 1e-3);
     if (c.check === "number_format") int = true;
   }
   const choices = [lo, hi, (lo + hi) / 2, Math.min(Math.max(1, lo), hi), Math.min(Math.max(0, lo), hi)];
@@ -90,40 +113,40 @@ export function sample(schema: Schema, seed: number, full: boolean): unknown {
       case "boolean": return pick(2) === 0;
       case "null": return null;
       case "unknown": case "any": return depth > 6 ? "x" : { k: pick(5) };
-      case "enum": { const v = Object.values(d.entries); return v[pick(v.length)]; }
-      case "literal": return d.values[pick(d.values.length)];
+      case "enum": { const v = Object.values(d.entries ?? {}); return v[pick(v.length)]; }
+      case "literal": { const values = d.values ?? []; return values[pick(values.length)]; }
       case "optional": case "nullable": case "default": case "prefault": case "readonly":
         if (!full && pick(3) !== 0) return d.type === "nullable" ? null : undefined;
-        return walk(d.innerType, depth);
-      case "lazy": return depth > 4 ? null : walk(s._zod.innerType!, depth + 1);
-      case "pipe": return walk(d.in._zod.def.type === "transform" ? d.out : d.in, depth);
+        return d.innerType ? walk(d.innerType, depth) : undefined;
+      case "lazy": return depth > 4 || !s._zod.innerType ? null : walk(s._zod.innerType, depth + 1);
+      case "pipe": return d.in && d.out ? walk(d.in._zod.def.type === "transform" ? d.out : d.in, depth) : undefined;
       case "transform": return "x";
       case "array": {
         let min = 0;
         let max = 3;
         for (const c of checksOf(s)) {
-          if (c.check === "min_length") min = c.minimum;
-          if (c.check === "max_length") max = Math.min(max, c.maximum);
-          if (c.check === "length_equals") min = max = c.length;
+          if (c.check === "min_length" && c.minimum !== undefined) min = c.minimum;
+          if (c.check === "max_length" && c.maximum !== undefined) max = Math.min(max, c.maximum);
+          if (c.check === "length_equals" && c.length !== undefined) min = max = c.length;
         }
         const n = Math.max(min, Math.min(max, depth > 8 ? 0 : 1 + pick(2)));
-        return Array.from({ length: n }, () => walk(d.element, depth + 1));
+        return d.element ? Array.from({ length: n }, () => walk(d.element!, depth + 1)) : [];
       }
-      case "tuple": return d.items.map((item: Schema) => walk(item, depth + 1));
+      case "tuple": return (d.items ?? []).map((item: Schema) => walk(item, depth + 1));
       case "record": {
-        const keyDef = d.keyType._zod.def;
-        const key = keyDef.type === "enum" ? String(Object.values(keyDef.entries)[0]) : keyDef.type === "literal" ? String(keyDef.values[0]) : `key${pick(9)}`;
-        return depth > 8 ? {} : { [key]: walk(d.valueType, depth + 1) };
+        const keyDef = d.keyType?._zod.def;
+        const key = keyDef?.type === "enum" ? String(Object.values(keyDef.entries ?? {})[0]) : keyDef?.type === "literal" ? String((keyDef.values ?? [])[0]) : `key${pick(9)}`;
+        return depth > 8 || !d.valueType ? {} : { [key]: walk(d.valueType, depth + 1) };
       }
-      case "union": return walk(d.options[pick(d.options.length)], depth);
+      case "union": { const opts = d.options ?? []; return opts.length ? walk(opts[pick(opts.length)]!, depth) : undefined; }
       case "intersection": {
-        const l = walk(d.left, depth);
-        const r = walk(d.right, depth);
+        const l = d.left ? walk(d.left, depth) : undefined;
+        const r = d.right ? walk(d.right, depth) : undefined;
         return l && r && typeof l === "object" && typeof r === "object" ? { ...l, ...r } : l;
       }
       case "object": {
         const out: Record<string, unknown> = {};
-        for (const [k, v] of Object.entries(d.shape as Record<string, Schema>)) {
+        for (const [k, v] of Object.entries(d.shape ?? {})) {
           const value = walk(v, depth + 1);
           if (value !== undefined) out[k] = value;
         }
@@ -195,19 +218,28 @@ export function* leafProbes(value: unknown, limit: number): Generator<unknown> {
 }
 
 /** The R1 spike's large timeline, at `target` bytes: example clips, captions, MIDI notes and takes. */
-export function largeTimeline(target: number): Record<string, any> {
-  const bundles = readExamples("timelines", (j) => j.document) as Record<string, any>[];
+export function largeTimeline(target: number): Record<string, unknown> {
+  interface ExampleTimeline {
+    tracks: Array<{ id: string }>;
+    clips: Array<{ id: string }>;
+    markers: Array<{ id: string }>;
+  }
+  const bundles = readExamples("timelines", (j) => j.document) as ExampleTimeline[];
   let seed = 7;
   const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
   let n = 0;
   const hex = () => (++n).toString(16).padStart(32, "0");
-  const doc: Record<string, any> = {
-    tracks: [], clips: [], markers: [], transcript: [], scriptEnabled: true,
+  const tracks: unknown[] = [];
+  const clips: unknown[] = [];
+  const markers: unknown[] = [];
+  const lists: Record<string, unknown[]> = { tracks, clips, markers };
+  const doc: Record<string, unknown> = {
+    tracks, clips, markers, transcript: [], scriptEnabled: true,
     tempo: { bpm: 120, offsetMs: 0, timeSignature: { beatsPerBar: 4, beatUnit: 4 } }
   };
   let bytes = JSON.stringify(doc).length;
-  const push = (list: string, items: unknown[]) => {
-    doc[list].push(...items);
+  const push = (list: "tracks" | "clips" | "markers", items: unknown[]) => {
+    lists[list]!.push(...items);
     bytes += JSON.stringify(items).length;
   };
   for (let copy = 0; bytes < target * 0.5; copy++) {
@@ -215,20 +247,20 @@ export function largeTimeline(target: number): Record<string, any> {
       if (bytes >= target * 0.5) break;
       let text = JSON.stringify({ tracks: example.tracks, clips: example.clips, markers: example.markers });
       for (const item of [...example.tracks, ...example.clips]) text = text.replaceAll(`"${item.id}"`, `"${item.id}_${copy}"`);
-      const part = JSON.parse(text);
+      const part = JSON.parse(text) as ExampleTimeline;
       push("tracks", part.tracks);
       push("clips", part.clips);
-      push("markers", part.markers.map((m: { id: string }) => ({ ...m, id: `${m.id}_${copy}` })));
+      push("markers", part.markers.map((m) => ({ ...m, id: `${m.id}_${copy}` })));
     }
   }
   const words = "the quick brown fox jumps over a lazy dog while two editors cut the final scene and grade it".split(" ");
   const track = (type: string, name: string) => {
     const id = hex();
-    push("tracks", [{ id, name, type, index: doc.tracks.length, visible: true, locked: false }]);
+    push("tracks", [{ id, name, type, index: tracks.length, visible: true, locked: false }]);
     return id;
   };
   const clip = (trackId: string, mediaType: string, startMs: number, extra: object) => ({
-    id: hex(), trackId, name: `${mediaType} ${doc.clips.length}`, startMs, durationMs: 4000, inPointMs: 0, outPointMs: 4000,
+    id: hex(), trackId, name: `${mediaType} ${clips.length}`, startMs, durationMs: 4000, inPointMs: 0, outPointMs: 4000,
     mediaType, sourceType: "generated", status: "generated", locked: false, versions: [], currentAssetId: hex(), ...extra
   });
   const captions = track("subtitle", "Captions");

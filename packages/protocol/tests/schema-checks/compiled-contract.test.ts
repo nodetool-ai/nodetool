@@ -9,7 +9,21 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { COMPILED_SCHEMAS, UnsupportedSchemaError, generateSchema } from "../../scripts/generate-schema-checks.js";
+import {
+  COMPILED_SCHEMAS,
+  UnsupportedSchemaError,
+  generateModule,
+  generateSchema
+} from "../../scripts/generate-schema-checks.js";
+import {
+  SchemaCheckError,
+  isSchemaCheckError,
+  refinementContext,
+  type RawIssue,
+  type SafeParseResult
+} from "../../src/schema-checks/runtime.js";
+import { rule } from "../../src/schema-rules/registry.js";
+import { hasAnyField } from "../../src/schema-rules/common.js";
 import * as assets from "../../src/schema-checks/assets.js";
 import * as jobs from "../../src/schema-checks/jobs.js";
 import * as messages from "../../src/schema-checks/messages.js";
@@ -23,7 +37,11 @@ import * as workflows from "../../src/schema-checks/workflows.js";
 import { casesFor } from "./cases.js";
 import { TARGETS, schemaOf, type Kind } from "./targets.js";
 
-const COMPILED: Record<string, Record<string, { safeParse(value: unknown): any }>> = {
+interface ParseableCheck {
+  safeParse(value: unknown): SafeParseResult<unknown>;
+}
+
+const COMPILED: Record<string, Record<string, ParseableCheck>> = {
   assets, jobs, messages, projects, scripts, sketch, storyboards, threads, timeline, workflows
 };
 const here = dirname(fileURLToPath(import.meta.url));
@@ -86,7 +104,7 @@ describe("compiled schema checks", () => {
     }
   });
 
-  it("throws the same error class surface as zod's parse", () => {
+  it("throws the same error class surface as zod's parse", async () => {
     const bad = { tracks: 1 };
     expect(() => timeline.timelineDocument.parse(bad)).toThrow();
     const zodError = (() => {
@@ -98,15 +116,72 @@ describe("compiled schema checks", () => {
     })();
     const ours = timeline.timelineDocument.safeParse(bad);
     expect(ours.success).toBe(false);
+    expect(isSchemaCheckError(ours.error)).toBe(true);
     expect(stable(ours.error!.issues)).toBe(stable(zodError!.issues));
+    expect(ours.error!.flatten()).toEqual(zodError!.flatten());
     const standard = timeline.timelineDocument["~standard"].validate(bad);
     expect("issues" in standard && standard.issues?.length).toBeTruthy();
+
+    const asyncFail = await timeline.timelineDocument.safeParseAsync(bad);
+    expect(asyncFail.success).toBe(false);
+    await expect(timeline.timelineDocument.parseAsync(bad)).rejects.toThrow(SchemaCheckError);
+    const okDoc = { tracks: [], clips: [], markers: [], transcript: [] };
+    expect(await timeline.timelineDocument.parseAsync(okDoc)).toEqual(
+      timeline.timelineDocument.parse(okDoc)
+    );
+  });
+
+  it("flattens Object.prototype keys safely and does not mutate caller refinement issues", () => {
+    const err = new SchemaCheckError([
+      { code: "custom", path: ["toString"], message: "bad toString" },
+      { code: "custom", path: ["constructor"], message: "bad constructor" },
+      { code: "custom", path: [], message: "root issue" }
+    ]);
+    const flattened = err.flatten();
+    expect(flattened.formErrors).toEqual(["root issue"]);
+    expect(flattened.fieldErrors["toString"]).toEqual(["bad toString"]);
+    expect(flattened.fieldErrors["constructor"]).toEqual(["bad constructor"]);
+
+    const issues: RawIssue[] = [];
+    const frozen = Object.freeze({ code: "custom", path: ["x"], message: "frozen" });
+    refinementContext(issues, { x: 1 }).addIssue(frozen);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ code: "custom", path: ["x"], message: "frozen", input: { x: 1 }, continue: true });
+    expect("input" in frozen).toBe(false);
+  });
+
+  it("matches the committed generated modules with zero drift", () => {
+    for (const [moduleName, { module, names }] of Object.entries(COMPILED_SCHEMAS)) {
+      const expected = generateModule(moduleName, module as Record<string, unknown>, names);
+      const actual = readFileSync(resolve(here, "../../src/schema-checks", `${moduleName}.ts`), "utf8");
+      expect(actual, moduleName).toBe(expected);
+    }
   });
 
   it("refuses an unknown construct with its path and name", () => {
     expect(() => generateSchema(z.object({ when: z.date() }))).toThrow(UnsupportedSchemaError);
     expect(() => generateSchema(z.object({ when: z.date() }))).toThrow('Unsupported construct "date" at test.schema.when');
     expect(() => generateSchema(z.string().refine((s) => s.length > 1))).toThrow("refinement not made by rule()");
+    expect(() => generateSchema(z.object({ a: z.exactOptional(z.string()) }))).toThrow(UnsupportedSchemaError);
+    expect(() => generateSchema(z.stringbool())).toThrow(UnsupportedSchemaError);
+    expect(() =>
+      generateSchema(
+        z.discriminatedUnion("type", [
+          z.object({ type: z.literal("a"), x: z.number() }),
+          z.object({ type: z.literal("a"), y: z.string() })
+        ])
+      )
+    ).toThrow("Duplicate discriminator value");
+  });
+
+  it("omits unused aborted imports on when-only checks and compiles checked catchalls", () => {
+    const minOnly = generateSchema(z.string().min(1));
+    expect(minOnly).not.toContain("aborted");
+
+    const checkedCatchall = generateSchema(
+      z.object({}).catchall(z.unknown().refine(rule(hasAnyField), { message: "non-empty" }))
+    );
+    expect(checkedCatchall).toContain("hasAnyField");
   });
 
   it("emits modules without a zod import at run time, eval or Function", () => {

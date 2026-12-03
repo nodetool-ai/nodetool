@@ -93,6 +93,7 @@ export type ProjectResponse = z.infer<typeof projectResponse>;
 
 /** The answer of `projects.list` and `projects.archived`. */
 export const projectListOutput = z.array(projectResponse);
+export type ProjectListOutput = z.infer<typeof projectListOutput>;
 
 /**
  * The loose bucket's id. It names no project row, so a client may not claim it

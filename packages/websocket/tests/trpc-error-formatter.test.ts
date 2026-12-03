@@ -8,6 +8,7 @@
 import { describe, it, expect } from "vitest";
 import { TRPCError } from "@trpc/server";
 import type { TRPCDefaultErrorShape } from "@trpc/server";
+import { SchemaCheckError } from "@nodetool-ai/protocol/schema-checks/runtime.js";
 import {
   errorFormatter,
   throwApiError
@@ -54,5 +55,19 @@ describe("errorFormatter apiCode resolution", () => {
   it("returns null apiCode for codes without a mapping", () => {
     const error = new TRPCError({ code: "TIMEOUT", message: "slow" });
     expect(format(error).data.apiCode).toBeNull();
+  });
+
+  it("populates zodError from a SchemaCheckError cause", () => {
+    const cause = new SchemaCheckError([
+      { code: "invalid_type", path: ["document", "tracks"], message: "Invalid input" },
+      { code: "custom", path: ["name"], message: "Required" }
+    ]);
+    const error = new TRPCError({ code: "BAD_REQUEST", message: cause.message, cause });
+    const formatted = format(error);
+    expect(formatted.data.apiCode).toBe(ApiErrorCode.INVALID_INPUT);
+    expect(formatted.data.zodError).toEqual({
+      document: ["Invalid input"],
+      name: ["Required"]
+    });
   });
 });

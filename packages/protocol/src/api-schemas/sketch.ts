@@ -545,9 +545,11 @@ export const imageDocumentUpdateInput = z
     rule(someFieldSet, ["name", "width", "height", "backgroundColor", "document", "thumbnailAssetId"]),
     { message: "at least one field is required" }
   );
+export type ImageDocumentUpdateInput = z.infer<typeof imageDocumentUpdateInput>;
 
 /** The answer of `sketch.list`. */
 export const imageDocumentListOutput = z.array(imageDocumentListItem);
+export type ImageDocumentListOutput = z.infer<typeof imageDocumentListOutput>;
 
 // ── create layer (POST /api/sketch/:id/layers) ─────────────────────────────
 

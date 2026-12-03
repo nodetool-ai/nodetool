@@ -347,6 +347,8 @@ exclude:
   # Capture record for the game engine guide's images: source revisions and
   # hashes. Kept in the repo for maintainers, not published.
   - game-engine/screenshots.md
+  # Internal reference for compiled Zod schema checks under packages/protocol.
+  - schema-checks.md
 
 # Custom theme settings
 # Using custom futuristic dark theme located in _layouts, _includes, and assets

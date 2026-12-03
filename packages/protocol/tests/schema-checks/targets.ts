@@ -12,7 +12,8 @@ import * as storyboards from "../../src/api-schemas/storyboards.js";
 import * as threads from "../../src/api-schemas/threads.js";
 import * as timeline from "../../src/api-schemas/timeline.js";
 import * as workflows from "../../src/api-schemas/workflows.js";
-import { largeTimeline, readExamples, sample } from "./corpus.js";
+import type { z } from "zod";
+import { largeTimeline, readExamples, sample, type Schema } from "./corpus.js";
 
 export const MODULES = { assets, jobs, messages, projects, scripts, sketch, storyboards, threads, timeline, workflows } as const;
 
@@ -25,22 +26,22 @@ export interface Target {
   examples(): unknown[];
 }
 
-const timelines = (): Record<string, any>[] => [
-  ...(readExamples("timelines", (j) => j.document) as Record<string, any>[]),
+const timelines = (): Record<string, unknown>[] => [
+  ...(readExamples("timelines", (j) => j.document) as Record<string, unknown>[]),
   largeTimeline(60_000)
 ];
-const workflowExamples = (): Record<string, any>[] =>
-  (readExamples("nodetool-base", (j) => j).filter((_, i) => i % 23 === 0) as Record<string, any>[]).map((w, i) => {
+const workflowExamples = (): Record<string, unknown>[] =>
+  (readExamples("nodetool-base", (j) => j).filter((_, i) => i % 23 === 0) as Record<string, unknown>[]).map((w, i) => {
     const filled: Record<string, unknown> = over("workflows", "workflowResponse", {}, i);
     for (const [k, v] of Object.entries(w)) if (v !== null && v !== undefined && v !== "") filled[k] = v;
     return filled;
   });
-const storyboardDocs = (): Record<string, any>[] =>
-  readExamples("storyboards", (j) => j.document) as Record<string, any>[];
+const storyboardDocs = (): Record<string, unknown>[] =>
+  readExamples("storyboards", (j) => j.document) as Record<string, unknown>[];
 
 /** A full sample of `module.name` with `fields` laid over it. */
 const over = (module: keyof typeof MODULES, name: string, fields: Record<string, unknown>, seed = 0): Record<string, unknown> => ({
-  ...(sample((MODULES[module] as Record<string, any>)[name], seed, true) as Record<string, unknown>),
+  ...(sample((MODULES[module] as Record<string, Schema>)[name]!, seed, true) as Record<string, unknown>),
   ...fields
 });
 
@@ -90,8 +91,8 @@ export const TARGETS: Target[] = [
   { module: "projects", name: "projectListOutput", kind: "row", examples: () => [] }
 ];
 
-export function schemaOf(target: Target): any {
+export function schemaOf(target: Target): z.ZodType & Schema {
   const schema = (MODULES[target.module] as Record<string, unknown>)[target.name];
   if (!schema) throw new Error(`${target.module}.${target.name} is not exported`);
-  return schema;
+  return schema as z.ZodType & Schema;
 }

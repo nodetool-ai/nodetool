@@ -36,14 +36,17 @@ export const noteExpressionTicks =
     for (const [name, points] of Object.entries(note.expression)) {
       if (!points) continue;
       for (let i = 0; i < points.length; i++) {
-        if (points[i]!.tick > note.durationTick) {
+        const point = points[i];
+        const prev = i > 0 ? points[i - 1] : undefined;
+        if (!point) continue;
+        if (point.tick > note.durationTick) {
           ctx.addIssue({
             code: "custom",
             path: ["expression", name, i, "tick"],
             message: `tick must be <= the note's durationTick (${note.durationTick}).`
           });
         }
-        if (i > 0 && points[i]!.tick < points[i - 1]!.tick) {
+        if (prev && point.tick < prev.tick) {
           ctx.addIssue({
             code: "custom",
             path: ["expression", name, i, "tick"],
@@ -79,17 +82,18 @@ export const controllerLaneShape =
     if (lane.kind !== "polyPressure" && lane.pitch !== undefined) {
       ctx.addIssue({ code: "custom", path: ["pitch"], message: "pitch is only allowed on a polyPressure lane." });
     }
-    const [min, max] = lane.kind === "pitchBend" ? [-8192, 8191] : [0, 127];
+    const [min, max]: [number, number] = lane.kind === "pitchBend" ? [-8192, 8191] : [0, 127];
     const ids = new Set<string>();
     lane.points.forEach((point, i) => {
-      if (point.value < min! || point.value > max!) {
+      const prev = i > 0 ? lane.points[i - 1] : undefined;
+      if (point.value < min || point.value > max) {
         ctx.addIssue({
           code: "custom",
           path: ["points", i, "value"],
           message: `value must be within ${min}..${max}.`
         });
       }
-      if (i > 0 && point.tick < lane.points[i - 1]!.tick) {
+      if (prev && point.tick < prev.tick) {
         ctx.addIssue({
           code: "custom",
           path: ["points", i, "tick"],
@@ -208,8 +212,10 @@ interface MotionAnalysis {
 }
 
 export const stabilizeSamples = () => (data: MotionAnalysis): boolean =>
-  data.rangeEndMs >= data.rangeStartMs && data.trackedFrames < data.samples.length && data.samples.every((sample, index) =>
-    index === 0 ? sample.timeMs <= data.rangeStartMs + 1e-6 : sample.timeMs > data.samples[index - 1]!.timeMs);
+  data.rangeEndMs >= data.rangeStartMs && data.trackedFrames < data.samples.length && data.samples.every((sample, index) => {
+    const prev = index > 0 ? data.samples[index - 1] : undefined;
+    return index === 0 ? sample.timeMs <= data.rangeStartMs + 1e-6 : prev !== undefined && sample.timeMs > prev.timeMs;
+  });
 
 interface DeflickerAnalysis {
   rangeStartMs: number;
@@ -219,9 +225,11 @@ interface DeflickerAnalysis {
 }
 
 export const deflickerSamples = () => (data: DeflickerAnalysis): boolean =>
-  data.rangeEndMs >= data.rangeStartMs && data.samples.every((sample, index) =>
-    Math.abs(sample.stops) <= data.maxCorrection + 1e-6 && (index === 0
-      ? sample.timeMs <= data.rangeStartMs + 1e-6 : sample.timeMs > data.samples[index - 1]!.timeMs));
+  data.rangeEndMs >= data.rangeStartMs && data.samples.every((sample, index) => {
+    const prev = index > 0 ? data.samples[index - 1] : undefined;
+    return Math.abs(sample.stops) <= data.maxCorrection + 1e-6 && (index === 0
+      ? sample.timeMs <= data.rangeStartMs + 1e-6 : prev !== undefined && sample.timeMs > prev.timeMs);
+  });
 
 /** A clip holds a step pattern or stored notes, never both. */
 export const clipPatternOrNotes =

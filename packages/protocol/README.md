@@ -54,3 +54,16 @@ instead of hand-copying the TS shapes.
 npm run generate:processing-messages-schema --workspace=packages/protocol       # (re)write it
 npm run check:processing-messages-schema   --workspace=packages/protocol       # verify, no write (CI)
 ```
+
+## Compiled schema checks
+
+Hot-path API and document schemas under `src/api-schemas/` are compiled to
+plain TypeScript modules under `src/schema-checks/`. Run the generator after
+changing any compiled schema and commit the output. See
+[docs/schema-checks.md](../../docs/schema-checks.md) for the supported
+constructs and `rule()` convention.
+
+```bash
+npm run generate:schema-checks        # write src/schema-checks/*.ts
+npm run generate:schema-checks:check  # verify no drift (CI)
+```

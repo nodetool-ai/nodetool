@@ -202,6 +202,8 @@ export const scriptUpdateInput = patchScriptInput.and(
     baseUpdatedAt: z.string().optional()
   })
 );
+export type ScriptUpdateInput = z.infer<typeof scriptUpdateInput>;
 
 /** The answer of `scripts.list`. */
 export const scriptListOutput = z.array(scriptListItem);
+export type ScriptListOutput = z.infer<typeof scriptListOutput>;

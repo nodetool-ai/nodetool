@@ -3197,6 +3197,7 @@ export const timelineUpdateInput = z.preprocess(
     })
   )
 );
+export type TimelineUpdateInput = z.infer<typeof timelineUpdateInput>;
 
 /**
  * The answer of `timeline.update`: the stored sequence, plus the paths the
@@ -3205,9 +3206,11 @@ export const timelineUpdateInput = z.preprocess(
 export const timelineUpdateOutput = timelineSequenceResponse.extend({
   stripped: z.array(z.string()).optional()
 });
+export type TimelineUpdateOutput = z.infer<typeof timelineUpdateOutput>;
 
 /** The answer of `timeline.list`. */
 export const timelineListOutput = z.array(timelineSequenceListItem);
+export type TimelineListOutput = z.infer<typeof timelineListOutput>;
 
 // ── append clip version (POST /api/timeline/:id/clips/:clipId/versions) ──────
 

@@ -28,10 +28,3 @@ export function* casesFor(target: Target): Generator<unknown> {
   const small = examples.filter((e) => JSON.stringify(e).length < 40_000).slice(0, 2);
   for (const base of [...small, bases[examples.length]]) yield* leafProbes(base, probeLimit);
 }
-
-/** A stable text of a safeParse result: verdict, then the output or the issues. */
-export function resultText(result: { success: boolean; data?: unknown; error?: { issues: unknown[] } }): string {
-  return result.success
-    ? `ok ${JSON.stringify(result.data)}`
-    : `fail ${JSON.stringify(result.error!.issues)}`;
-}

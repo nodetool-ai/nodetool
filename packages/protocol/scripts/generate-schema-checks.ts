@@ -108,9 +108,57 @@ for (const [file, mod] of Object.entries(RULE_MODULES)) {
   }
 }
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-type Schema = { _zod: any };
-type Def = Record<string, any>;
+interface Def {
+  type?: string;
+  check?: string;
+  checks?: Schema[];
+  error?: unknown;
+  abort?: boolean;
+  when?: unknown;
+  value?: unknown;
+  inclusive?: boolean;
+  format?: string;
+  minimum?: number;
+  maximum?: number;
+  length?: number;
+  pattern?: unknown;
+  tx?: unknown;
+  params?: unknown;
+  fn?: (...args: unknown[]) => unknown;
+  path?: PropertyKey[];
+  coerce?: boolean;
+  values?: unknown[];
+  innerType?: Schema;
+  defaultValue?: unknown;
+  element?: Schema;
+  shape?: Record<string, Schema>;
+  catchall?: Schema;
+  keyType?: Schema;
+  valueType?: Schema;
+  mode?: string;
+  items?: Schema[];
+  rest?: Schema;
+  options?: Schema[];
+  discriminator?: string;
+  unionFallback?: boolean;
+  left?: Schema;
+  right?: Schema;
+  in?: Schema;
+  out?: Schema;
+  transform?: (...args: unknown[]) => unknown;
+}
+
+interface ZodInternals {
+  def: Def;
+  traits?: ReadonlySet<string>;
+  innerType?: Schema;
+  values?: ReadonlySet<unknown>;
+  optin?: string;
+  optout?: string;
+  propValues?: Record<string, ReadonlySet<unknown>>;
+}
+
+type Schema = { _zod: ZodInternals };
 
 export class UnsupportedSchemaError extends Error {
   constructor(path: string, construct: string) {
@@ -227,8 +275,8 @@ class ModuleEmitter {
   private reachesPipe(schema: Schema): boolean {
     const d: Def = schema._zod.def;
     if (d.type === "pipe") return true;
-    if (d.type === "lazy") return this.reachesPipe(schema._zod.innerType);
-    if (PASS_THROUGH.has(d.type)) return this.reachesPipe(d.innerType);
+    if (d.type === "lazy" && schema._zod.innerType) return this.reachesPipe(schema._zod.innerType);
+    if (d.type && PASS_THROUGH.has(d.type) && d.innerType) return this.reachesPipe(d.innerType);
     return false;
   }
 
@@ -236,9 +284,9 @@ class ModuleEmitter {
   private fallback(schema: Schema, path: string): boolean {
     const d: Def = schema._zod.def;
     if (d.type === "transform") return true;
-    if (d.type === "pipe") return this.fallback(d.in, path);
-    if (d.type === "lazy") return this.fallback(schema._zod.innerType, path);
-    if (d.type === "optional" || d.type === "nullable" || d.type === "default") {
+    if (d.type === "pipe" && d.in) return this.fallback(d.in, path);
+    if (d.type === "lazy" && schema._zod.innerType) return this.fallback(schema._zod.innerType, path);
+    if ((d.type === "optional" || d.type === "nullable" || d.type === "default") && d.innerType) {
       if (!this.fallback(d.innerType, path)) return false;
       throw new UnsupportedSchemaError(path, `optional around ${d.type} around a transform`);
     }
@@ -251,7 +299,7 @@ class ModuleEmitter {
     if (list.length === 0) return "";
     if (this.reachesPipe(schema)) throw new UnsupportedSchemaError(path, "checks on a pipe");
     const ab = this.next("ab");
-    let code = `let ${ab} = ${this.rt("aborted")}(iss, ${from});`;
+    let bodyCode = "";
     list.forEach((check, index) => {
       const cd: Def = check._zod.def;
       const last = index === list.length - 1;
@@ -261,14 +309,13 @@ class ModuleEmitter {
       const track = last ? "" : `if (!${ab} && iss.length > ${c}) ${ab} = ${this.rt("aborted")}(iss, ${c});`;
       if (cd.when) {
         if (!LENGTH_WHEN.test(String(cd.when))) throw new UnsupportedSchemaError(path, `check "${cd.check}" with a when function`);
-        code += `if (!${this.rt("explicitlyAborted")}(iss, ${from}) && ${x} != null && ${x}.length !== undefined) { ${start} ${body} ${track} }`;
+        bodyCode += `if (!${this.rt("explicitlyAborted")}(iss, ${from}) && ${x} != null && ${x}.length !== undefined) { ${start} ${body} ${track} }`;
       } else {
-        code += `if (!${ab}) { ${start} ${body} ${track} }`;
+        bodyCode += `if (!${ab}) { ${start} ${body} ${track} }`;
       }
     });
-    // The flag is read only by a check without `when`, or to track the next check.
-    const uses = code.split(ab).length - 1;
-    return uses > 1 ? code : code.replace(`let ${ab} = ${this.rt("aborted")}(iss, ${from});`, "");
+    // Register `aborted` only when the generated checks actually read `ab`.
+    return bodyCode.includes(ab) ? `let ${ab} = ${this.rt("aborted")}(iss, ${from});${bodyCode}` : bodyCode;
   }
 
   private checkBody(check: Schema, x: string, path: string): string {
@@ -322,9 +369,9 @@ class ModuleEmitter {
       }
       case "custom": {
         if (cd.params !== undefined) throw new UnsupportedSchemaError(path, "refine with params");
-        if (check._zod.traits.has("$ZodType")) {
+        if (check._zod.traits?.has("$ZodType")) {
           // `.refine(fn, params)`: a custom schema run as a check.
-          if (cd.fn.length > 1) throw new UnsupportedSchemaError(path, "refine that reads the payload");
+          if (!cd.fn || cd.fn.length > 1) throw new UnsupportedSchemaError(path, "refine that reads the payload");
           const fn = this.ruleInstance(cd.fn, path, "refinement");
           const p = lit(cd.path ?? [], path);
           return `if (!${fn}(${x})) iss.push({ code: "custom", input: ${x}, inst: ${err}, path: ${p}, continue: ${cont} });`;
@@ -341,7 +388,7 @@ class ModuleEmitter {
   /** Code that parses `x` in place with `schema`, issues into `iss`. */
   private use(schema: Schema, x: string, path: string): string {
     const d: Def = schema._zod.def;
-    if (INLINE.has(d.type)) {
+    if (d.type && INLINE.has(d.type)) {
       const from = this.next("f");
       const checks = this.checks(schema, x, from, path);
       const body = this.body(schema, x, path);
@@ -371,7 +418,7 @@ class ModuleEmitter {
         return "";
       case "enum":
       case "literal": {
-        const values: unknown[] = d.type === "enum" ? [...schema._zod.values] : d.values;
+        const values: unknown[] = d.type === "enum" ? [...(schema._zod.values ?? [])] : (d.values ?? []);
         const valuesConst = this.constant(lit(values, path), "V");
         const test =
           values.length <= 4
@@ -380,7 +427,11 @@ class ModuleEmitter {
         return `if (${test}) iss.push({ code: "invalid_value", values: ${valuesConst}, input: ${v}, inst: ${err()} });`;
       }
       case "optional": {
+        if (schema._zod.traits?.has("$ZodExactOptional")) {
+          throw new UnsupportedSchemaError(path, "exactOptional");
+        }
         const inner = d.innerType;
+        if (!inner) throw new UnsupportedSchemaError(path, "optional without innerType");
         if (inner._zod.optin === "optional") {
           const input = this.next("in");
           const f = this.next("f");
@@ -390,8 +441,12 @@ class ModuleEmitter {
         return `if (${v} !== undefined) { ${this.use(inner, v, path)} }`;
       }
       case "nullable":
+        if (!d.innerType) throw new UnsupportedSchemaError(path, "nullable without innerType");
         return `if (${v} !== null) { ${this.use(d.innerType, v, path)} }`;
       case "default": {
+        if (!d.innerType) throw new UnsupportedSchemaError(path, "default without innerType");
+        // Zod 4 exposes both constant and function defaults through the same getter.
+        // Comparing two reads catches random/counter defaults; clock defaults must not be used here.
         const first = d.defaultValue;
         const second = d.defaultValue;
         if (JSON.stringify(first) !== JSON.stringify(second)) throw new UnsupportedSchemaError(path, "default from a function");
@@ -399,8 +454,10 @@ class ModuleEmitter {
         return `if (${v} === undefined) { ${v} = ${value}; } else { ${this.use(d.innerType, v, path)} if (${v} === undefined) ${v} = ${value}; }`;
       }
       case "lazy":
+        if (!schema._zod.innerType) throw new UnsupportedSchemaError(path, "lazy without innerType");
         return `${v} = ${this.fn(schema._zod.innerType, path)}(${v}, iss);`;
       case "array": {
+        if (!d.element) throw new UnsupportedSchemaError(path, "array without element");
         const n = this.next("n");
         const o = this.next("o");
         const i = this.next("i");
@@ -420,20 +477,25 @@ class ModuleEmitter {
       case "union":
         return this.unionBody(schema, v, path, err);
       case "intersection": {
+        if (!d.left || !d.right) throw new UnsupportedSchemaError(path, "intersection without left/right");
         const li = this.next("li");
         const ri = this.next("ri");
         return `{ const ${li}: RawIssue[] = []; const ${ri}: RawIssue[] = []; const l = ${this.fn(d.left, `${path}&`)}(${v}, ${li}); const r = ${this.fn(d.right, `${path}&`)}(${v}, ${ri}); ${v} = ${this.rt("intersect")}(iss, l, ${li}, r, ${ri}, ${v}); }`;
       }
       case "pipe": {
+        if (schema._zod.traits?.has("$ZodCodec")) {
+          throw new UnsupportedSchemaError(path, "codec");
+        }
+        if (!d.in || !d.out) throw new UnsupportedSchemaError(path, "pipe without in/out");
         const f = this.next("f");
         return `const ${f} = iss.length; ${this.use(d.in, v, `${path}.in`)} if (iss.length === ${f}) { ${this.use(d.out, v, `${path}.out`)} }`;
       }
       case "transform": {
-        if (d.transform.length > 1) throw new UnsupportedSchemaError(path, "transform that reads the payload");
+        if (!d.transform || d.transform.length > 1) throw new UnsupportedSchemaError(path, "transform that reads the payload");
         return `${v} = ${this.ruleInstance(d.transform, path, "transform")}(${v});`;
       }
       default:
-        throw new UnsupportedSchemaError(path, d.type);
+        throw new UnsupportedSchemaError(path, String(d.type));
     }
   }
 
@@ -442,7 +504,7 @@ class ModuleEmitter {
     const o = this.next("o");
     const x = this.next("x");
     let code = `if (typeof ${v} !== "object" || ${v} === null || Array.isArray(${v})) { ${this.typeIssue("object", v, err())} } else { const ${o}: Record<string, unknown> = {}; let ${x};`;
-    const shape: Record<string, Schema> = d.shape;
+    const shape: Record<string, Schema> = d.shape ?? {};
     for (const [key, field] of Object.entries(shape)) {
       const k = JSON.stringify(key);
       const optin = field._zod.optin === "optional";
@@ -460,13 +522,14 @@ class ModuleEmitter {
     if (d.catchall) {
       const keys = this.constant(`new Set(${lit(Object.keys(shape), path)})`, "K");
       const t = d.catchall._zod.def.type;
+      const catchallHasChecks = Boolean(d.catchall._zod.def.checks?.length || d.catchall._zod.traits?.has("$ZodCheck"));
       const k = this.next("k");
       code += `for (const ${k} in ${v}) { if (${k} === "__proto__" || ${keys}.has(${k})) continue;`;
-      if (t === "never") {
+      if (t === "never" && !catchallHasChecks) {
         const un = this.next("un");
         code = code.replace(`for (const ${k} in`, `const ${un}: string[] = []; for (const ${k} in`);
         code += `${un}.push(${k}); } if (${un}.length) iss.push({ code: "unrecognized_keys", keys: ${un}, input: ${v}, inst: ${err()} });`;
-      } else if (t === "unknown" || t === "any") {
+      } else if ((t === "unknown" || t === "any") && !catchallHasChecks) {
         code += `${o}[${k}] = ${v}[${k}]; }`;
       } else {
         const cx = this.next("x");
@@ -479,6 +542,7 @@ class ModuleEmitter {
 
   private recordBody(schema: Schema, v: string, path: string, err: () => string): string {
     const d: Def = schema._zod.def;
+    if (!d.keyType || !d.valueType) throw new UnsupportedSchemaError(path, "record without keyType/valueType");
     if (d.keyType._zod.values) throw new UnsupportedSchemaError(path, "record with an enum or literal key");
     if (d.mode === "loose") throw new UnsupportedSchemaError(path, "loose record");
     const keyFn = this.fn(d.keyType, `${path}.key`);
@@ -501,9 +565,12 @@ class ModuleEmitter {
 
   private tupleBody(schema: Schema, v: string, path: string, err: () => string): string {
     const d: Def = schema._zod.def;
-    const items: Schema[] = d.items;
+    const items: Schema[] = d.items ?? [];
     const optStart = (key: "optin" | "optout"): number => {
-      for (let i = items.length - 1; i >= 0; i--) if (items[i]!._zod[key] !== "optional") return i + 1;
+      for (let i = items.length - 1; i >= 0; i--) {
+        const item = items[i];
+        if (item && item._zod[key] !== "optional") return i + 1;
+      }
       return 0;
     };
     const optinStart = optStart("optin");
@@ -532,15 +599,18 @@ class ModuleEmitter {
 
   private unionBody(schema: Schema, v: string, path: string, err: () => string): string {
     const d: Def = schema._zod.def;
-    const options: Schema[] = d.options;
+    const options: Schema[] = d.options ?? [];
     if (d.inclusive === false && d.discriminator === undefined) throw new UnsupportedSchemaError(path, "exclusive union");
     if (d.discriminator !== undefined) {
       if (d.unionFallback) throw new UnsupportedSchemaError(path, "discriminated union with unionFallback");
       const map = new Map<unknown, Schema>();
       options.forEach((option, index) => {
-        const values: Set<unknown> | undefined = option._zod.propValues?.[d.discriminator];
+        const values = option._zod.propValues?.[d.discriminator ?? ""];
         if (!values || values.size === 0) throw new UnsupportedSchemaError(`${path}|${index}`, "discriminated union option without a discriminator value");
-        for (const value of values) map.set(value, option);
+        for (const value of values) {
+          if (map.has(value)) throw new Error(`Duplicate discriminator value ${JSON.stringify(value)} at ${path}`);
+          map.set(value, option);
+        }
       });
       let code = `if (typeof ${v} !== "object" || ${v} === null || Array.isArray(${v})) { iss.push({ code: "invalid_type", expected: "object", input: ${v}, inst: ${err()} }); } else switch ((${v} as Record<string, unknown>)[${JSON.stringify(d.discriminator)}]) {`;
       options.forEach((option, index) => {
@@ -551,7 +621,10 @@ class ModuleEmitter {
       code += `default: iss.push({ code: "invalid_union", errors: [], note: "No matching discriminator", discriminator: ${JSON.stringify(d.discriminator)}, options: ${keys}, input: ${v}, path: [${JSON.stringify(d.discriminator)}], inst: ${err()} }); }`;
       return code;
     }
-    if (options.length === 1) return `${v} = ${this.fn(options[0]!, `${path}|0`)}(${v}, iss);`;
+    if (options.length === 1) {
+      const only = options[0];
+      if (only) return `${v} = ${this.fn(only, `${path}|0`)}(${v}, iss);`;
+    }
     options.forEach((option, index) => {
       if (this.reachesPipe(option)) throw new UnsupportedSchemaError(`${path}|${index}`, "union option that is a pipe");
     });

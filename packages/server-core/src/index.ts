@@ -11,6 +11,7 @@ import { TokenType, type AuthProvider } from "@nodetool-ai/auth";
 import type { Repository } from "@nodetool-ai/models-core";
 import type { WorkflowGraph } from "@nodetool-ai/protocol";
 import { graph } from "@nodetool-ai/protocol/schema-checks/workflows.js";
+import { isSchemaCheckError } from "@nodetool-ai/protocol/schema-checks/runtime.js";
 
 export interface ExecutionRequest {
   readonly graph: WorkflowGraph;
@@ -101,7 +102,7 @@ export async function createServerCore(options: ServerCoreOptions): Promise<Fast
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof WorkflowValidationError) return reply.code(422).send({ error: error.message, code: error.code, validation_issues: error.issues });
     if (error instanceof Error && "statusCode" in error && typeof error.statusCode === "number" && error.statusCode >= 400 && error.statusCode < 500) return reply.code(error.statusCode).send({ error: error.message });
-    if (error instanceof z.ZodError) return reply.code(400).send({ error: "Invalid request", issues: error.issues });
+    if (error instanceof z.ZodError || isSchemaCheckError(error)) return reply.code(400).send({ error: "Invalid request", issues: error.issues });
     if (error instanceof Error && "code" in error && error.code === "AMBIGUOUS_RESOURCE_ID") return reply.code(409).send({ error: error.message, code: error.code });
     app.log.error(error);
     return reply.code(500).send({ error: "Request failed" });
@@ -207,10 +208,11 @@ export async function createServerCore(options: ServerCoreOptions): Promise<Fast
   });
   async function start(userId: string, data: Record<string, unknown>, emit: (event: Record<string, unknown>) => void): Promise<string> {
     const input = z.object({ workflow_id: z.string(), job_id: z.string().min(1).max(256).nullish(), params: record.nullish(), graph: z.unknown().optional() }).parse(data);
+    const inputGraph = input.graph !== undefined ? graph.parse(input.graph) : undefined;
     const stored = await options.repository.get("workflows", userId, input.workflow_id);
     if (!stored) throw new WorkflowNotFoundError();
     // The shared recursive metadata schema validates runtime values but exposes unknown in its inferred type.
-    const workflowGraph = graph.parse(input.graph ?? stored.graph) as unknown as WorkflowGraph;
+    const workflowGraph = (inputGraph ?? graph.parse(stored.graph)) as unknown as WorkflowGraph;
     const diagnostics = options.executor.validate(workflowGraph);
     if (diagnostics.length) throw new WorkflowValidationError(diagnostics);
     const requestedJobId = input.job_id ?? randomBytes(16).toString("hex");

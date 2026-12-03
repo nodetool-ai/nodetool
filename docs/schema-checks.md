@@ -1,10 +1,12 @@
 # Compiled schema checks
 
-The server and the QuickJS guests check documents and rows with compiled
-functions, not with a Zod parse. Zod stays the language the schemas are
-written in. A generator turns each listed Zod schema into plain TypeScript
-with the same result as Zod: the same output (defaults, stripped unknown
-keys, transforms) and, on failure, the same issues (path, code, message).
+The server checks documents and rows with compiled functions, not with a Zod
+parse. Because generated modules import no `zod` and use no `eval` or
+`Function`, QuickJS guests can run them as well. Zod stays the language the
+schemas are written in. A generator turns each listed Zod schema into plain
+TypeScript with the same result as Zod: the same output (defaults, stripped
+unknown keys, transforms) and, on failure, the same issues (path, code,
+message).
 
 ## Files
 

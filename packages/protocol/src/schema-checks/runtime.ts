@@ -1,7 +1,7 @@
 /**
  * The run-time part of the compiled schema checks. The generated functions in
- * `generated/` call these helpers. Nothing here imports zod: the server and
- * the QuickJS guests run the compiled checks without it.
+ * `src/schema-checks/` call these helpers. Nothing here imports zod: the server
+ * and QuickJS guests can run the compiled checks without it.
  *
  * The issue objects, their key order and the messages follow zod 4 with its
  * English locale, so a compiled parse throws the same issue list as the zod
@@ -70,13 +70,13 @@ function localeMessage(issue: RawIssue): string {
       return `Invalid input: expected ${expected}, received ${received}`;
     }
     case "invalid_value": {
-      const values = issue.values as unknown[];
+      const values = Array.isArray(issue.values) ? issue.values : [];
       if (values.length === 1) return `Invalid input: expected ${stringifyPrimitive(values[0])}`;
       return `Invalid option: expected one of ${joinValues(values, "|")}`;
     }
     case "too_big": {
       const adj = issue.inclusive ? "<=" : "<";
-      const origin = issue.origin as string | undefined;
+      const origin = typeof issue.origin === "string" ? issue.origin : undefined;
       const unit = origin === undefined ? undefined : SIZABLE[origin];
       const maximum = String(issue.maximum);
       if (unit) return `Too big: expected ${origin ?? "value"} to have ${adj}${maximum} ${unit}`;
@@ -84,7 +84,7 @@ function localeMessage(issue: RawIssue): string {
     }
     case "too_small": {
       const adj = issue.inclusive ? ">=" : ">";
-      const origin = issue.origin as string | undefined;
+      const origin = typeof issue.origin === "string" ? issue.origin : undefined;
       const unit = origin === undefined ? undefined : SIZABLE[origin];
       const minimum = String(issue.minimum);
       if (unit) return `Too small: expected ${origin} to have ${adj}${minimum} ${unit}`;
@@ -94,7 +94,7 @@ function localeMessage(issue: RawIssue): string {
       if (issue.format === "regex") return `Invalid string: must match pattern ${String(issue.pattern)}`;
       return `Invalid ${String(issue.format)}`;
     case "unrecognized_keys": {
-      const keys = issue.keys as unknown[];
+      const keys = Array.isArray(issue.keys) ? issue.keys : [];
       return `Unrecognized key${keys.length > 1 ? "s" : ""}: ${joinValues(keys, ", ")}`;
     }
     case "invalid_key":
@@ -152,7 +152,8 @@ export function explicitlyAborted(issues: readonly RawIssue[], from: number): bo
 /** Put `key` in front of the path of every issue from `from` on. */
 export function prefix(issues: RawIssue[], from: number, key: PropertyKey): void {
   for (let i = from; i < issues.length; i++) {
-    const issue = issues[i]!;
+    const issue = issues[i];
+    if (!issue) continue;
     issue.path = issue.path ? [key, ...issue.path] : [key];
   }
 }
@@ -219,19 +220,27 @@ export function intersect(
   const unrecognized = new Map<PropertyKey, { l?: boolean; r?: boolean }>();
   let unrecognizedIssue: RawIssue | undefined;
   for (const issue of leftIssues) {
-    if (issue.code === "unrecognized_keys") {
+    if (issue.code === "unrecognized_keys" && Array.isArray(issue.keys)) {
       unrecognizedIssue ??= issue;
       for (const k of issue.keys as PropertyKey[]) {
-        if (!unrecognized.has(k)) unrecognized.set(k, {});
-        unrecognized.get(k)!.l = true;
+        let entry = unrecognized.get(k);
+        if (!entry) {
+          entry = {};
+          unrecognized.set(k, entry);
+        }
+        entry.l = true;
       }
     } else issues.push(issue);
   }
   for (const issue of rightIssues) {
-    if (issue.code === "unrecognized_keys") {
+    if (issue.code === "unrecognized_keys" && Array.isArray(issue.keys)) {
       for (const k of issue.keys as PropertyKey[]) {
-        if (!unrecognized.has(k)) unrecognized.set(k, {});
-        unrecognized.get(k)!.r = true;
+        let entry = unrecognized.get(k);
+        if (!entry) {
+          entry = {};
+          unrecognized.set(k, entry);
+        }
+        entry.r = true;
       }
     } else issues.push(issue);
   }
@@ -257,12 +266,14 @@ export function refinementContext(
         issues.push({ message: issue, code: "custom", input: value, inst: undefined });
         return;
       }
-      if (issue.fatal) issue.continue = false;
-      issue.code ??= "custom";
-      issue.input ??= value;
-      issue.inst ??= undefined;
-      issue.continue ??= true;
-      issues.push({ ...issue } as RawIssue);
+      const next: RawIssue = {
+        ...issue,
+        code: typeof issue.code === "string" ? issue.code : "custom",
+        input: issue.input !== undefined ? issue.input : value,
+        inst: typeof issue.inst === "function" ? (issue.inst as RawIssue["inst"]) : undefined,
+        continue: issue.fatal ? false : (typeof issue.continue === "boolean" ? issue.continue : true)
+      };
+      issues.push(next);
     }
   };
 }
@@ -286,7 +297,15 @@ export class SchemaCheckError extends Error {
     for (const issue of this.issues) {
       if (issue.path.length > 0) {
         const key = String(issue.path[0]);
-        (fieldErrors[key] ??= []).push(issue.message);
+        if (!Object.hasOwn(fieldErrors, key)) {
+          Object.defineProperty(fieldErrors, key, {
+            value: [] as string[],
+            enumerable: true,
+            writable: true,
+            configurable: true
+          });
+        }
+        fieldErrors[key]?.push(issue.message);
       } else formErrors.push(issue.message);
     }
     return { formErrors, fieldErrors };

@@ -16,7 +16,8 @@ const RULES = new WeakMap<object, RuleRef>();
 /** Make a rule with `factory(...args)` and record how it was made. */
 export function rule<A extends unknown[], R extends object>(factory: (...args: A) => R, ...args: A): R {
   const made = factory(...args);
-  RULES.set(made, { factory: factory as RuleRef["factory"], args });
+  // Erase parameter variance to store heterogeneous factories in one WeakMap.
+  RULES.set(made, { factory: factory as unknown as RuleRef["factory"], args });
   return made;
 }
 

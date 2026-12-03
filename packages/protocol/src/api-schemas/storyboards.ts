@@ -654,9 +654,11 @@ export const storyboardUpdateInput = patchStoryboardInput.and(
     baseUpdatedAt: z.string().optional()
   })
 );
+export type StoryboardUpdateInput = z.infer<typeof storyboardUpdateInput>;
 
 /** The answer of `storyboards.list`. */
 export const storyboardListOutput = z.array(storyboardListItem);
+export type StoryboardListOutput = z.infer<typeof storyboardListOutput>;
 
 // ── Shipped example boards ──────────────────────────────────────────────────
 // An example storyboard ships as a file, the way an example workflow does: a
