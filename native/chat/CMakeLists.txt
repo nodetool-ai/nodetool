@@ -69,7 +69,8 @@ if(NOT TARGET nodetool_host_providers)
 endif()
 set(CHAT_PROVIDER_GUEST_BUNDLE "${CMAKE_CURRENT_BINARY_DIR}/host-providers/provider-guest.js")
 add_library(nodetool_chat_host_backend STATIC
-    src/backend/HostProviderChatBackend.h src/backend/HostProviderChatBackend.cpp)
+    src/backend/HostProviderChatBackend.h src/backend/HostProviderChatBackend.cpp
+    src/backend/ClaudeAgentChatBackend.h src/backend/ClaudeAgentChatBackend.cpp)
 target_include_directories(nodetool_chat_host_backend PUBLIC src)
 target_link_libraries(nodetool_chat_host_backend PUBLIC nodetool_chat nodetool_host_providers)
 target_compile_definitions(nodetool_chat_host_backend PUBLIC

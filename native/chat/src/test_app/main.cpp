@@ -1,8 +1,10 @@
 // A chat test app with an in-process backend and no server. --backend
 // scripted (the default) plays a script with no network. --backend host runs
 // turns through the Host provider guest with keys from the environment.
+// --backend claude-agent runs turns through the installed claude CLI.
 // --self-test runs one turn offscreen and prints the state.
 #include "appearance/AppearanceSettings.h"
+#include "backend/ClaudeAgentChatBackend.h"
 #include "backend/HostProviderChatBackend.h"
 #include "backend/ScriptedChatBackend.h"
 #include "test_app/TestAppSettings.h"
@@ -43,7 +45,7 @@ int main(int argc, char *argv[]) try {
                     QStringLiteral("Milliseconds between streamed tokens"),
                     QStringLiteral("ms"), QStringLiteral("30")});
   parser.addOption({QStringLiteral("backend"),
-                    QStringLiteral("scripted or host"), QStringLiteral("name"),
+                    QStringLiteral("scripted, host or claude-agent"), QStringLiteral("name"),
                     QStringLiteral("scripted")});
   parser.addOption({QStringLiteral("base-url"),
                     QStringLiteral("Provider origin for --backend host, such "
@@ -79,6 +81,8 @@ int main(int argc, char *argv[]) try {
       return 2;
     }
     backend = std::move(host);
+  } else if (backendName == QStringLiteral("claude-agent")) {
+    backend = std::make_unique<nt::chat::ClaudeAgentChatBackend>();
   } else if (backendName == QStringLiteral("scripted")) {
     auto scripted = std::make_unique<nt::chat::ScriptedChatBackend>();
     if (parser.isSet(QStringLiteral("script"))) {
@@ -96,7 +100,7 @@ int main(int argc, char *argv[]) try {
     scripted->setTickInterval(parser.value(QStringLiteral("tick")).toInt());
     backend = std::move(scripted);
   } else {
-    qCritical("--backend is scripted or host");
+    qCritical("--backend is scripted, host or claude-agent");
     return 2;
   }
 

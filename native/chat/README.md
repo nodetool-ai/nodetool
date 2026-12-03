@@ -111,6 +111,16 @@ call shows as a row with an error result.
 OPENAI_API_KEY=... native/chat/build/nodetool-chat-test --backend host
 ```
 
+`--backend claude-agent` runs each turn through the installed `claude` CLI
+(`ClaudeAgentChatBackend`), or `CLAUDE_CLI_PATH` when set. The CLI uses its
+own login and the default permission mode. It may use only Read, Grep, Glob,
+WebSearch and WebFetch, in a temporary working folder. Later turns in a
+thread resume the CLI session. The picker offers sonnet, opus and haiku.
+
+```bash
+native/chat/build/nodetool-chat-test --backend claude-agent
+```
+
 The test app keeps its settings apart from `nodetool-chat`. Its model choice,
 composer preferences and appearance live under
 `<config>/nodetool-chat-test/`.

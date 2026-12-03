@@ -47,3 +47,8 @@ target_include_directories(tst_chat_host_backend PRIVATE ../src ../../host/provi
 target_link_libraries(tst_chat_host_backend PRIVATE nodetool_chat_host_backend Qt6::Test)
 add_test(NAME tst_chat_host_backend COMMAND tst_chat_host_backend)
 set_tests_properties(tst_chat_host_backend PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
+qt_add_executable(tst_chat_claude_agent_backend ClaudeAgentBackendTests.cpp)
+target_link_libraries(tst_chat_claude_agent_backend PRIVATE nodetool_chat_host_backend Qt6::Test)
+add_test(NAME tst_chat_claude_agent_backend COMMAND tst_chat_claude_agent_backend)
+set_tests_properties(tst_chat_claude_agent_backend PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
