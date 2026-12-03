@@ -131,8 +131,9 @@ export class AceStepProvider extends BaseProvider {
 
   constructor(secrets: AceStepProviderSecrets = {}, options: AceStepProviderOptions = {}) {
     super(ACESTEP_PROVIDER_ID);
+    const env = typeof process !== "undefined" ? process.env : {};
     const setting = (name: keyof AceStepProviderSecrets): string | undefined =>
-      secrets[name]?.trim() || process.env[name]?.trim() || undefined;
+      secrets[name]?.trim() || env[name]?.trim() || undefined;
     this.serverPath = setting("ACESTEP_SERVER_PATH");
     this.modelsDir = setting("ACESTEP_MODELS_DIR");
     this.remoteUrl = setting("ACESTEP_SERVER_URL");
@@ -707,28 +708,53 @@ export function synthAudioParts(bytes: Uint8Array, contentType: string): Uint8Ar
   return audio;
 }
 
+function indexOfBytes(haystack: Uint8Array, needle: Uint8Array, start = 0): number {
+  const limit = haystack.length - needle.length;
+  for (let i = start; i <= limit; i += 1) {
+    let matched = true;
+    for (let j = 0; j < needle.length; j += 1) {
+      if (haystack[i + j] !== needle[j]) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) return i;
+  }
+  return -1;
+}
+
+function decodeLatin1(bytes: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    out += String.fromCharCode(bytes[i]!);
+  }
+  return out;
+}
+
 function multipartParts(bytes: Uint8Array, boundary: string): Array<{ headers: string; body: Uint8Array }> {
-  const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const delimiter = Buffer.from(`--${boundary}`);
+  const enc = new TextEncoder();
+  const delimiter = enc.encode(`--${boundary}`);
+  const headerSep = enc.encode("\r\n\r\n");
+  const nextDelimiter = enc.encode(`\r\n--${boundary}`);
   const parts: Array<{ headers: string; body: Uint8Array }> = [];
-  let start = buffer.indexOf(delimiter);
+  let start = indexOfBytes(bytes, delimiter, 0);
   while (start !== -1) {
     const afterDelimiter = start + delimiter.length;
-    if (buffer[afterDelimiter] === 0x2d && buffer[afterDelimiter + 1] === 0x2d) {
+    if (bytes[afterDelimiter] === 0x2d && bytes[afterDelimiter + 1] === 0x2d) {
       break;
     }
     const headerStart = afterDelimiter + 2;
-    const headerEnd = buffer.indexOf("\r\n\r\n", headerStart);
+    const headerEnd = indexOfBytes(bytes, headerSep, headerStart);
     if (headerEnd === -1) {
       break;
     }
-    const next = buffer.indexOf(Buffer.concat([Buffer.from("\r\n"), delimiter]), headerEnd + 4);
+    const next = indexOfBytes(bytes, nextDelimiter, headerEnd + 4);
     if (next === -1) {
       break;
     }
     parts.push({
-      headers: buffer.subarray(headerStart, headerEnd).toString("latin1"),
-      body: new Uint8Array(buffer.subarray(headerEnd + 4, next))
+      headers: decodeLatin1(bytes.subarray(headerStart, headerEnd)),
+      body: bytes.slice(headerEnd + 4, next)
     });
     start = next + 2;
   }

@@ -66,7 +66,9 @@ export function resolveAlibabaBaseURL(override?: string, region?: string | null)
     (region ?? "").trim().toLowerCase() === "china"
       ? DASHSCOPE_BASE_URLS.china
       : DASHSCOPE_BASE_URLS.international;
-  const raw = override || process.env["DASHSCOPE_BASE_URL"] || regionURL;
+  const envUrl =
+    typeof process !== "undefined" ? process.env["DASHSCOPE_BASE_URL"] : undefined;
+  const raw = override || envUrl || regionURL;
   return trimTrailingSlashes(raw);
 }
 

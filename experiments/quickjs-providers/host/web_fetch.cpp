@@ -5,10 +5,14 @@
 #include "web_url.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
+#include <chrono>
+#include <cmath>
 #include <deque>
 #include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -21,6 +25,8 @@ namespace {
 JSClassID g_headersClassId = 0;
 JSClassID g_requestClassId = 0;
 JSClassID g_responseClassId = 0;
+JSClassID g_blobClassId = 0;
+JSClassID g_fileClassId = 0;
 JSClassID g_formDataClassId = 0;
 
 std::string toLowerAscii(std::string_view sv) {
@@ -29,6 +35,372 @@ std::string toLowerAscii(std::string_view sv) {
     out[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(sv[i])));
   }
   return out;
+}
+
+bool jsToStringChecked(JSContext* ctx, JSValueConst val, std::string& out) {
+  size_t len = 0;
+  const char* raw = JS_ToCStringLen(ctx, &len, val);
+  if (!raw) return false;
+  out.assign(raw, len);
+  JS_FreeCString(ctx, raw);
+  return true;
+}
+
+// Per WHATWG File API: lowercase ASCII, empty if any byte is outside 0x20..0x7E.
+std::string normalizeBlobType(std::string_view raw) {
+  std::string out;
+  out.reserve(raw.size());
+  for (unsigned char ch : raw) {
+    if (ch < 0x20 || ch > 0x7E) return {};
+    out.push_back(static_cast<char>(std::tolower(ch)));
+  }
+  return out;
+}
+
+int64_t currentEpochMs() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::system_clock::now().time_since_epoch())
+      .count();
+}
+
+// --- Blob & File ---
+
+struct BlobState {
+  std::vector<uint8_t> bytes;
+  std::string type;
+};
+
+struct FileState : BlobState {
+  std::string name;
+  int64_t lastModified = 0;
+};
+
+BlobState* tryGetBlob(JSValueConst val) {
+  if (g_blobClassId != 0) {
+    if (auto* b = static_cast<BlobState*>(JS_GetOpaque(val, g_blobClassId))) return b;
+  }
+  if (g_fileClassId != 0) {
+    if (auto* f = static_cast<FileState*>(JS_GetOpaque(val, g_fileClassId))) return f;
+  }
+  return nullptr;
+}
+
+FileState* tryGetFile(JSValueConst val) {
+  if (g_fileClassId == 0) return nullptr;
+  return static_cast<FileState*>(JS_GetOpaque(val, g_fileClassId));
+}
+
+BlobState* getBlob(JSContext* ctx, JSValueConst self) {
+  if (auto* b = tryGetBlob(self)) return b;
+  JS_ThrowTypeError(ctx, "Illegal invocation: not a Blob");
+  return nullptr;
+}
+
+FileState* getFile(JSContext* ctx, JSValueConst self) {
+  if (auto* f = tryGetFile(self)) return f;
+  JS_ThrowTypeError(ctx, "Illegal invocation: not a File");
+  return nullptr;
+}
+
+void blobFinalizer(JSRuntime*, JSValue val) {
+  auto* raw = static_cast<BlobState*>(JS_GetOpaque(val, g_blobClassId));
+  std::unique_ptr<BlobState> owned(raw);
+}
+
+void fileFinalizer(JSRuntime*, JSValue val) {
+  auto* raw = static_cast<FileState*>(JS_GetOpaque(val, g_fileClassId));
+  std::unique_ptr<FileState> owned(raw);
+}
+
+JSValue createBlobObject(JSContext* ctx, std::unique_ptr<BlobState> st) {
+  if (g_blobClassId == 0) return JS_ThrowInternalError(ctx, "Blob class is not registered");
+  ScopedValue proto(ctx, JS_GetClassProto(ctx, g_blobClassId));
+  JSValue obj = JS_NewObjectProtoClass(ctx, proto.get(), g_blobClassId);
+  if (JS_IsException(obj)) return JS_EXCEPTION;
+  JS_SetOpaque(obj, st.release());
+  return obj;
+}
+
+bool appendBlobPart(JSContext* ctx, JSValueConst part, std::vector<uint8_t>& out,
+                    bool nativeEndings) {
+  if (auto* b = tryGetBlob(part)) {
+    out.insert(out.end(), b->bytes.begin(), b->bytes.end());
+    return true;
+  }
+  std::vector<uint8_t> tmp;
+  if (extractBytes(ctx, part, tmp)) {
+    out.insert(out.end(), tmp.begin(), tmp.end());
+    return true;
+  }
+  std::string s;
+  if (!jsToStringChecked(ctx, part, s)) return false;
+  if (!nativeEndings) {
+    out.insert(out.end(), reinterpret_cast<const uint8_t*>(s.data()),
+               reinterpret_cast<const uint8_t*>(s.data()) + s.size());
+  } else {
+    out.reserve(out.size() + s.size());
+    for (size_t i = 0; i < s.size(); ++i) {
+      if (s[i] == '\r') {
+        if (i + 1 < s.size() && s[i + 1] == '\n') ++i;
+#if defined(_WIN32)
+        out.push_back(static_cast<uint8_t>('\r'));
+#endif
+        out.push_back(static_cast<uint8_t>('\n'));
+      } else if (s[i] == '\n') {
+#if defined(_WIN32)
+        out.push_back(static_cast<uint8_t>('\r'));
+#endif
+        out.push_back(static_cast<uint8_t>('\n'));
+      } else {
+        out.push_back(static_cast<uint8_t>(s[i]));
+      }
+    }
+  }
+  return true;
+}
+
+bool collectBlobParts(JSContext* ctx, JSValueConst partsVal, std::vector<uint8_t>& out,
+                      bool nativeEndings) {
+  if (!JS_IsObject(partsVal)) {
+    JS_ThrowTypeError(ctx, "Blob parts must be an iterable");
+    return false;
+  }
+  JSAtom iterAtom = symbolAtom(ctx, "iterator");
+  ScopedValue iterMethod(ctx, JS_GetProperty(ctx, partsVal, iterAtom));
+  JS_FreeAtom(ctx, iterAtom);
+  if (JS_IsException(iterMethod.get())) return false;
+  if (!JS_IsFunction(ctx, iterMethod.get())) {
+    JS_ThrowTypeError(ctx, "Blob parts must be an iterable");
+    return false;
+  }
+  ScopedValue iter(ctx, JS_Call(ctx, iterMethod.get(), partsVal, 0, nullptr));
+  if (JS_IsException(iter.get())) return false;
+  if (!JS_IsObject(iter.get())) {
+    JS_ThrowTypeError(ctx, "Iterator result is not an object");
+    return false;
+  }
+  ScopedValue nextMethod(ctx, JS_GetPropertyStr(ctx, iter.get(), "next"));
+  if (JS_IsException(nextMethod.get())) return false;
+  if (!JS_IsFunction(ctx, nextMethod.get())) {
+    JS_ThrowTypeError(ctx, "Iterator next is not a function");
+    return false;
+  }
+
+  for (;;) {
+    ScopedValue step(ctx, JS_Call(ctx, nextMethod.get(), iter.get(), 0, nullptr));
+    if (JS_IsException(step.get())) return false;
+    if (!JS_IsObject(step.get())) {
+      JS_ThrowTypeError(ctx, "Iterator result is not an object");
+      return false;
+    }
+    ScopedValue doneVal(ctx, JS_GetPropertyStr(ctx, step.get(), "done"));
+    if (JS_IsException(doneVal.get())) return false;
+    const int done = JS_ToBool(ctx, doneVal.get());
+    if (done < 0) return false;
+    if (done > 0) break;
+
+    ScopedValue item(ctx, JS_GetPropertyStr(ctx, step.get(), "value"));
+    if (JS_IsException(item.get())) return false;
+    if (!appendBlobPart(ctx, item.get(), out, nativeEndings)) return false;
+  }
+  return true;
+}
+
+bool parseBlobOptions(JSContext* ctx, JSValueConst optsVal, std::string& typeOut,
+                      bool& nativeEndingsOut) {
+  if (JS_IsUndefined(optsVal) || JS_IsNull(optsVal)) return true;
+  if (!JS_IsObject(optsVal)) {
+    JS_ThrowTypeError(ctx, "Blob options must be an object");
+    return false;
+  }
+  ScopedValue typeVal(ctx, JS_GetPropertyStr(ctx, optsVal, "type"));
+  if (JS_IsException(typeVal.get())) return false;
+  if (!JS_IsUndefined(typeVal.get())) {
+    std::string raw;
+    if (!jsToStringChecked(ctx, typeVal.get(), raw)) return false;
+    typeOut = normalizeBlobType(raw);
+  }
+  ScopedValue endingsVal(ctx, JS_GetPropertyStr(ctx, optsVal, "endings"));
+  if (JS_IsException(endingsVal.get())) return false;
+  if (!JS_IsUndefined(endingsVal.get())) {
+    std::string endings;
+    if (!jsToStringChecked(ctx, endingsVal.get(), endings)) return false;
+    if (endings == "native") {
+      nativeEndingsOut = true;
+    } else if (endings == "transparent") {
+      nativeEndingsOut = false;
+    } else {
+      JS_ThrowTypeError(ctx, "Invalid Blob endings value: %s", endings.c_str());
+      return false;
+    }
+  }
+  return true;
+}
+
+JSValue blobCtor(JSContext* ctx, JSValueConst newTarget, int argc, JSValueConst* argv) {
+  auto st = std::make_unique<BlobState>();
+  bool nativeEndings = false;
+  if (argc >= 2) {
+    if (!parseBlobOptions(ctx, argv[1], st->type, nativeEndings)) return JS_EXCEPTION;
+  }
+  if (argc >= 1 && !JS_IsUndefined(argv[0])) {
+    if (!collectBlobParts(ctx, argv[0], st->bytes, nativeEndings)) return JS_EXCEPTION;
+  }
+  ScopedValue proto(ctx, JS_GetPropertyStr(ctx, newTarget, "prototype"));
+  if (JS_IsException(proto.get())) return JS_EXCEPTION;
+  if (!JS_IsObject(proto.get())) {
+    proto = ScopedValue(ctx, JS_GetClassProto(ctx, g_blobClassId));
+  }
+  JSValue obj = JS_NewObjectProtoClass(ctx, proto.get(), g_blobClassId);
+  if (JS_IsException(obj)) return JS_EXCEPTION;
+  JS_SetOpaque(obj, st.release());
+  return obj;
+}
+
+JSValue blobGetSize(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
+  auto* st = getBlob(ctx, self);
+  return st ? JS_NewInt64(ctx, static_cast<int64_t>(st->bytes.size())) : JS_EXCEPTION;
+}
+
+JSValue blobGetType(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
+  auto* st = getBlob(ctx, self);
+  return st ? JS_NewStringLen(ctx, st->type.data(), st->type.size()) : JS_EXCEPTION;
+}
+
+JSValue blobArrayBuffer(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
+  auto* st = getBlob(ctx, self);
+  if (!st) return JS_EXCEPTION;
+  JSValue ab = JS_NewArrayBufferCopy(
+      ctx, st->bytes.empty() ? nullptr : st->bytes.data(), st->bytes.size());
+  if (JS_IsException(ab)) return JS_EXCEPTION;
+  return resolvedPromise(ctx, ab);
+}
+
+JSValue blobBytes(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
+  auto* st = getBlob(ctx, self);
+  if (!st) return JS_EXCEPTION;
+  JSValue u8 = JS_NewUint8ArrayCopy(
+      ctx, st->bytes.empty() ? nullptr : st->bytes.data(), st->bytes.size());
+  if (JS_IsException(u8)) return JS_EXCEPTION;
+  return resolvedPromise(ctx, u8);
+}
+
+JSValue blobText(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
+  auto* st = getBlob(ctx, self);
+  if (!st) return JS_EXCEPTION;
+  const uint8_t* ptr = st->bytes.data();
+  size_t len = st->bytes.size();
+  // Strip UTF-8 BOM per WHATWG UTF-8 decode.
+  if (len >= 3 && ptr[0] == 0xEF && ptr[1] == 0xBB && ptr[2] == 0xBF) {
+    ptr += 3;
+    len -= 3;
+  }
+  JSValue str = len == 0 ? JS_NewStringLen(ctx, "", 0)
+                         : JS_NewStringLen(ctx, reinterpret_cast<const char*>(ptr), len);
+  if (JS_IsException(str)) return JS_EXCEPTION;
+  return resolvedPromise(ctx, str);
+}
+
+JSValue blobStream(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
+  auto* st = getBlob(ctx, self);
+  if (!st) return JS_EXCEPTION;
+  return createBytesReadableStream(
+      ctx, st->bytes.empty() ? nullptr : st->bytes.data(), st->bytes.size());
+}
+
+size_t clampSliceIndex(double d, size_t size) {
+  if (std::isnan(d)) return 0;
+  const double trunc = std::trunc(d);
+  const double sz = static_cast<double>(size);
+  if (trunc < 0.0) {
+    const double adjusted = sz + trunc;
+    return adjusted <= 0.0 ? 0 : static_cast<size_t>(adjusted);
+  }
+  return trunc >= sz ? size : static_cast<size_t>(trunc);
+}
+
+JSValue blobSlice(JSContext* ctx, JSValueConst self, int argc, JSValueConst* argv) {
+  auto* st = getBlob(ctx, self);
+  if (!st) return JS_EXCEPTION;
+  const size_t size = st->bytes.size();
+
+  size_t relativeStart = 0;
+  if (argc >= 1 && !JS_IsUndefined(argv[0])) {
+    double startVal = 0.0;
+    if (JS_ToFloat64(ctx, &startVal, argv[0]) < 0) return JS_EXCEPTION;
+    relativeStart = clampSliceIndex(startVal, size);
+  }
+
+  size_t relativeEnd = size;
+  if (argc >= 2 && !JS_IsUndefined(argv[1])) {
+    double endVal = 0.0;
+    if (JS_ToFloat64(ctx, &endVal, argv[1]) < 0) return JS_EXCEPTION;
+    relativeEnd = clampSliceIndex(endVal, size);
+  }
+
+  std::string contentType;
+  if (argc >= 3 && !JS_IsUndefined(argv[2])) {
+    std::string raw;
+    if (!jsToStringChecked(ctx, argv[2], raw)) return JS_EXCEPTION;
+    contentType = normalizeBlobType(raw);
+  }
+
+  auto sliced = std::make_unique<BlobState>();
+  sliced->type = std::move(contentType);
+  if (relativeEnd > relativeStart) {
+    sliced->bytes.assign(st->bytes.begin() + static_cast<std::ptrdiff_t>(relativeStart),
+                         st->bytes.begin() + static_cast<std::ptrdiff_t>(relativeEnd));
+  }
+  return createBlobObject(ctx, std::move(sliced));
+}
+
+JSValue fileCtor(JSContext* ctx, JSValueConst newTarget, int argc, JSValueConst* argv) {
+  if (argc < 2) {
+    return JS_ThrowTypeError(ctx, "File constructor requires at least 2 arguments");
+  }
+  auto st = std::make_unique<FileState>();
+  bool nativeEndings = false;
+  bool hasLastModified = false;
+
+  if (argc >= 3) {
+    if (!parseBlobOptions(ctx, argv[2], st->type, nativeEndings)) return JS_EXCEPTION;
+    if (JS_IsObject(argv[2])) {
+      ScopedValue lmVal(ctx, JS_GetPropertyStr(ctx, argv[2], "lastModified"));
+      if (JS_IsException(lmVal.get())) return JS_EXCEPTION;
+      if (!JS_IsUndefined(lmVal.get())) {
+        double lm = 0.0;
+        if (JS_ToFloat64(ctx, &lm, lmVal.get()) < 0) return JS_EXCEPTION;
+        st->lastModified = std::isfinite(lm) ? static_cast<int64_t>(std::trunc(lm)) : 0;
+        hasLastModified = true;
+      }
+    }
+  }
+  if (!hasLastModified) {
+    st->lastModified = currentEpochMs();
+  }
+
+  if (!jsToStringChecked(ctx, argv[1], st->name)) return JS_EXCEPTION;
+  if (!collectBlobParts(ctx, argv[0], st->bytes, nativeEndings)) return JS_EXCEPTION;
+
+  ScopedValue proto(ctx, JS_GetPropertyStr(ctx, newTarget, "prototype"));
+  if (JS_IsException(proto.get())) return JS_EXCEPTION;
+  if (!JS_IsObject(proto.get())) {
+    proto = ScopedValue(ctx, JS_GetClassProto(ctx, g_fileClassId));
+  }
+  JSValue obj = JS_NewObjectProtoClass(ctx, proto.get(), g_fileClassId);
+  if (JS_IsException(obj)) return JS_EXCEPTION;
+  JS_SetOpaque(obj, st.release());
+  return obj;
+}
+
+JSValue fileGetName(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
+  auto* st = getFile(ctx, self);
+  return st ? JS_NewStringLen(ctx, st->name.data(), st->name.size()) : JS_EXCEPTION;
+}
+
+JSValue fileGetLastModified(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
+  auto* st = getFile(ctx, self);
+  return st ? JS_NewInt64(ctx, st->lastModified) : JS_EXCEPTION;
 }
 
 // --- Headers ---
@@ -420,30 +792,44 @@ JSValue responseCtor(JSContext* ctx, JSValueConst newTarget, int argc, JSValueCo
     ScopedValue h(ctx, JS_GetPropertyStr(ctx, argv[1], "headers"));
     populateHeadersFromJs(ctx, *hdrs, h.get());
   }
-  st->headersObj = createHeadersObject(ctx, std::move(hdrs));
-
   if (argc >= 1 && !JS_IsUndefined(argv[0]) && !JS_IsNull(argv[0])) {
     if (isReadableStream(ctx, argv[0])) {
       st->bodyObj = JS_DupValue(ctx, argv[0]);
     } else if (JS_IsString(argv[0])) {
       std::string s = jsToString(ctx, argv[0]);
       st->bodyObj = createBytesReadableStream(
-          ctx, reinterpret_cast<const uint8_t*>(s.data()), s.size());
+          ctx, s.empty() ? nullptr : reinterpret_cast<const uint8_t*>(s.data()), s.size());
+    } else if (auto* blob = tryGetBlob(argv[0])) {
+      st->bodyObj = createBytesReadableStream(
+          ctx, blob->bytes.empty() ? nullptr : blob->bytes.data(), blob->bytes.size());
+      if (!blob->type.empty() && !hdrs->has("content-type")) {
+        hdrs->set("content-type", blob->type);
+      }
     } else {
       std::vector<uint8_t> bytes;
       if (extractBytes(ctx, argv[0], bytes)) {
-        st->bodyObj = createBytesReadableStream(ctx, bytes.data(), bytes.size());
+        st->bodyObj = createBytesReadableStream(
+            ctx, bytes.empty() ? nullptr : bytes.data(), bytes.size());
       } else {
-        JS_FreeValue(ctx, st->headersObj);
         return JS_ThrowTypeError(ctx, "Unsupported Response body type");
       }
     }
   }
 
+  st->headersObj = createHeadersObject(ctx, std::move(hdrs));
+
   ScopedValue proto(ctx, JS_GetPropertyStr(ctx, newTarget, "prototype"));
-  if (JS_IsException(proto.get())) return JS_EXCEPTION;
+  if (JS_IsException(proto.get())) {
+    JS_FreeValue(ctx, st->headersObj);
+    JS_FreeValue(ctx, st->bodyObj);
+    return JS_EXCEPTION;
+  }
   JSValue obj = JS_NewObjectProtoClass(ctx, proto.get(), g_responseClassId);
-  if (JS_IsException(obj)) return JS_EXCEPTION;
+  if (JS_IsException(obj)) {
+    JS_FreeValue(ctx, st->headersObj);
+    JS_FreeValue(ctx, st->bodyObj);
+    return JS_EXCEPTION;
+  }
   JS_SetOpaque(obj, st.release());
   return obj;
 }
@@ -541,6 +927,38 @@ JSValue responseJson(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
   return chainBytesPromise(ctx, responseBytes(ctx, self, 0, nullptr), bytesToJsonCb);
 }
 
+JSValue bytesToBlobCb(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv,
+                      int, JSValueConst* data) {
+  auto st = std::make_unique<BlobState>();
+  if (argc >= 1) {
+    extractBytes(ctx, argv[0], st->bytes);
+  }
+  if (data && !JS_IsUndefined(data[0])) {
+    st->type = normalizeBlobType(jsToString(ctx, data[0]));
+  }
+  return createBlobObject(ctx, std::move(st));
+}
+
+JSValue responseBlob(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
+  auto* st = getResponse(ctx, self);
+  if (!st) return JS_EXCEPTION;
+  std::string contentType;
+  if (auto* hdrs = static_cast<HeadersState*>(JS_GetOpaque(st->headersObj, g_headersClassId))) {
+    if (auto ct = hdrs->get("content-type")) {
+      contentType = normalizeBlobType(*ct);
+    }
+  }
+  ScopedValue p(ctx, responseBytes(ctx, self, 0, nullptr));
+  if (JS_IsException(p.get())) return JS_EXCEPTION;
+
+  ScopedValue ctVal(ctx, JS_NewStringLen(ctx, contentType.data(), contentType.size()));
+  JSValue dataVal = ctVal.get();
+  ScopedValue cb(ctx, JS_NewCFunctionData(ctx, bytesToBlobCb, 1, 0, 1, &dataVal));
+  ScopedValue thenFn(ctx, JS_GetPropertyStr(ctx, p.get(), "then"));
+  JSValue arg = cb.get();
+  return JS_Call(ctx, thenFn.get(), p.get(), 1, &arg);
+}
+
 JSValue responseClone(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
   auto* st = getResponse(ctx, self);
   if (!st) return JS_EXCEPTION;
@@ -574,6 +992,7 @@ JSValue responseClone(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
 struct FormDataEntry {
   std::string name;
   JSValue value = JS_UNDEFINED;
+  std::optional<std::string> filename;
 };
 
 struct FormDataState {
@@ -594,8 +1013,23 @@ void formDataGcMark(JSRuntime* rt, JSValueConst val, JS_MarkFunc* markFunc) {
   }
 }
 
+FormDataState* tryGetFormData(JSValueConst val) {
+  if (g_formDataClassId == 0) return nullptr;
+  return static_cast<FormDataState*>(JS_GetOpaque(val, g_formDataClassId));
+}
+
 FormDataState* getFormData(JSContext* ctx, JSValueConst self) {
   return static_cast<FormDataState*>(JS_GetOpaque2(ctx, self, g_formDataClassId));
+}
+
+FormDataEntry makeFormDataEntry(JSContext* ctx, std::string name, int argc, JSValueConst* argv) {
+  std::optional<std::string> filename;
+  if (argc >= 3 && !JS_IsUndefined(argv[2])) {
+    filename = jsToString(ctx, argv[2]);
+  } else if (auto* file = tryGetFile(argv[1])) {
+    filename = file->name;
+  }
+  return FormDataEntry{std::move(name), JS_DupValue(ctx, argv[1]), std::move(filename)};
 }
 
 JSValue formDataCtor(JSContext* ctx, JSValueConst newTarget, int, JSValueConst*) {
@@ -610,7 +1044,7 @@ JSValue formDataCtor(JSContext* ctx, JSValueConst newTarget, int, JSValueConst*)
 JSValue formDataAppend(JSContext* ctx, JSValueConst self, int argc, JSValueConst* argv) {
   auto* st = getFormData(ctx, self);
   if (!st || argc < 2) return JS_ThrowTypeError(ctx, "FormData.append requires 2 args");
-  st->entries.push_back(FormDataEntry{jsToString(ctx, argv[0]), JS_DupValue(ctx, argv[1])});
+  st->entries.push_back(makeFormDataEntry(ctx, jsToString(ctx, argv[0]), argc, argv));
   return JS_UNDEFINED;
 }
 
@@ -672,14 +1106,14 @@ JSValue formDataSet(JSContext* ctx, JSValueConst self, int argc, JSValueConst* a
     if (e.name == key) {
       JS_FreeValue(ctx, e.value);
       if (!replaced) {
-        next.push_back(FormDataEntry{key, JS_DupValue(ctx, argv[1])});
+        next.push_back(makeFormDataEntry(ctx, key, argc, argv));
         replaced = true;
       }
     } else {
       next.push_back(std::move(e));
     }
   }
-  if (!replaced) next.push_back(FormDataEntry{std::move(key), JS_DupValue(ctx, argv[1])});
+  if (!replaced) next.push_back(makeFormDataEntry(ctx, std::move(key), argc, argv));
   st->entries = std::move(next);
   return JS_UNDEFINED;
 }
@@ -732,6 +1166,93 @@ JSValue formDataValues(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
     JS_SetPropertyUint32(ctx, arr.get(), i, JS_DupValue(ctx, st->entries[i].value));
   }
   return arrayToIterator(ctx, arr.release());
+}
+
+void appendStrBytes(std::vector<uint8_t>& dst, std::string_view sv) {
+  dst.insert(dst.end(), reinterpret_cast<const uint8_t*>(sv.data()),
+             reinterpret_cast<const uint8_t*>(sv.data()) + sv.size());
+}
+
+std::string escapeMultipartParam(std::string_view sv) {
+  std::string out;
+  out.reserve(sv.size());
+  for (char ch : sv) {
+    if (ch == '\r') {
+      out += "%0D";
+    } else if (ch == '\n') {
+      out += "%0A";
+    } else if (ch == '"') {
+      out += "%22";
+    } else {
+      out.push_back(ch);
+    }
+  }
+  return out;
+}
+
+std::string nextMultipartBoundary() {
+  static std::atomic<uint64_t> counter{1};
+  const uint64_t seq = counter.fetch_add(1, std::memory_order_relaxed);
+  std::random_device rd;
+  const uint64_t rnd = (static_cast<uint64_t>(rd()) << 32) ^ static_cast<uint64_t>(rd());
+  constexpr char kHex[] = "0123456789abcdef";
+  std::string out = "----NodeToolQjsBoundary";
+  out.reserve(out.size() + 32);
+  for (int shift = 60; shift >= 0; shift -= 4) {
+    out.push_back(kHex[(seq >> shift) & 0xF]);
+  }
+  for (int shift = 60; shift >= 0; shift -= 4) {
+    out.push_back(kHex[(rnd >> shift) & 0xF]);
+  }
+  return out;
+}
+
+void serializeMultipartFormData(JSContext* ctx, const FormDataState& fd,
+                                std::string_view boundary, std::vector<uint8_t>& out) {
+  out.clear();
+  for (const auto& entry : fd.entries) {
+    appendStrBytes(out, "--");
+    appendStrBytes(out, boundary);
+    appendStrBytes(out, "\r\n");
+
+    if (auto* blob = tryGetBlob(entry.value)) {
+      const std::string filename = entry.filename.value_or("blob");
+      const std::string_view contentType =
+          blob->type.empty() ? std::string_view("application/octet-stream")
+                             : std::string_view(blob->type);
+      appendStrBytes(out, "Content-Disposition: form-data; name=\"");
+      appendStrBytes(out, escapeMultipartParam(entry.name));
+      appendStrBytes(out, "\"; filename=\"");
+      appendStrBytes(out, escapeMultipartParam(filename));
+      appendStrBytes(out, "\"\r\nContent-Type: ");
+      appendStrBytes(out, contentType);
+      appendStrBytes(out, "\r\n\r\n");
+      out.insert(out.end(), blob->bytes.begin(), blob->bytes.end());
+      appendStrBytes(out, "\r\n");
+    } else {
+      std::string valueStr = jsToString(ctx, entry.value);
+      appendStrBytes(out, "Content-Disposition: form-data; name=\"");
+      appendStrBytes(out, escapeMultipartParam(entry.name));
+      appendStrBytes(out, "\"\r\n\r\n");
+      appendStrBytes(out, valueStr);
+      appendStrBytes(out, "\r\n");
+    }
+  }
+  appendStrBytes(out, "--");
+  appendStrBytes(out, boundary);
+  appendStrBytes(out, "--\r\n");
+}
+
+void setHeaderValue(std::vector<HeaderPair>& headers, std::string_view name, std::string value) {
+  std::string lower = toLowerAscii(name);
+  for (auto& [k, v] : headers) {
+    if (toLowerAscii(k) == lower) {
+      k = std::move(lower);
+      v = std::move(value);
+      return;
+    }
+  }
+  headers.emplace_back(std::move(lower), std::move(value));
 }
 
 // --- console ---
@@ -864,6 +1385,15 @@ struct FetchBridge::Impl {
         std::string s = jsToString(ctx, bodyVal);
         req.body.assign(reinterpret_cast<const uint8_t*>(s.data()),
                         reinterpret_cast<const uint8_t*>(s.data()) + s.size());
+      } else if (auto* blob = tryGetBlob(bodyVal)) {
+        req.body = blob->bytes;
+        if (!blob->type.empty() && (!hdrs || !hdrs->has("content-type"))) {
+          req.headers.emplace_back("content-type", blob->type);
+        }
+      } else if (auto* formData = tryGetFormData(bodyVal)) {
+        std::string boundary = nextMultipartBoundary();
+        serializeMultipartFormData(ctx, *formData, boundary, req.body);
+        setHeaderValue(req.headers, "content-type", "multipart/form-data; boundary=" + boundary);
       } else if (extractBytes(ctx, bodyVal, req.body)) {
         // Extracted directly into req.body.
       } else if (isUrlSearchParams(ctx, bodyVal, uspEncoded)) {
@@ -1082,6 +1612,7 @@ void FetchBridge::install(JSContext* ctx) {
                     JS_NewCFunction(ctx, responseArrayBuffer, "arrayBuffer", 0));
   JS_SetPropertyStr(ctx, resProto.get(), "text", JS_NewCFunction(ctx, responseText, "text", 0));
   JS_SetPropertyStr(ctx, resProto.get(), "json", JS_NewCFunction(ctx, responseJson, "json", 0));
+  JS_SetPropertyStr(ctx, resProto.get(), "blob", JS_NewCFunction(ctx, responseBlob, "blob", 0));
   JS_SetPropertyStr(ctx, resProto.get(), "clone", JS_NewCFunction(ctx, responseClone, "clone", 0));
   JS_SetClassProto(ctx, g_responseClassId, resProto.dup());
 
@@ -1123,7 +1654,19 @@ void FetchBridge::clearAll(JSRuntime* rt) {
 
 void installFormDataAndConsole(JSContext* ctx) {
   JSRuntime* rt = JS_GetRuntime(ctx);
+  if (g_blobClassId == 0) JS_NewClassID(rt, &g_blobClassId);
+  if (g_fileClassId == 0) JS_NewClassID(rt, &g_fileClassId);
   if (g_formDataClassId == 0) JS_NewClassID(rt, &g_formDataClassId);
+
+  JSClassDef blobDef{};
+  blobDef.class_name = "Blob";
+  blobDef.finalizer = blobFinalizer;
+  JS_NewClass(rt, g_blobClassId, &blobDef);
+
+  JSClassDef fileDef{};
+  fileDef.class_name = "File";
+  fileDef.finalizer = fileFinalizer;
+  JS_NewClass(rt, g_fileClassId, &fileDef);
 
   JSClassDef fdDef{};
   fdDef.class_name = "FormData";
@@ -1133,6 +1676,44 @@ void installFormDataAndConsole(JSContext* ctx) {
 
   ScopedValue global(ctx, JS_GetGlobalObject(ctx));
   JSAtom iterAtom = symbolAtom(ctx, "iterator");
+  JSAtom toStringTagAtom = symbolAtom(ctx, "toStringTag");
+
+  // Blob
+  ScopedValue blobProto(ctx, JS_NewObject(ctx));
+  defineGetter(ctx, blobProto.get(), "size", blobGetSize);
+  defineGetter(ctx, blobProto.get(), "type", blobGetType);
+  JS_SetPropertyStr(ctx, blobProto.get(), "arrayBuffer",
+                    JS_NewCFunction(ctx, blobArrayBuffer, "arrayBuffer", 0));
+  JS_SetPropertyStr(ctx, blobProto.get(), "bytes",
+                    JS_NewCFunction(ctx, blobBytes, "bytes", 0));
+  JS_SetPropertyStr(ctx, blobProto.get(), "text",
+                    JS_NewCFunction(ctx, blobText, "text", 0));
+  JS_SetPropertyStr(ctx, blobProto.get(), "stream",
+                    JS_NewCFunction(ctx, blobStream, "stream", 0));
+  JS_SetPropertyStr(ctx, blobProto.get(), "slice",
+                    JS_NewCFunction(ctx, blobSlice, "slice", 3));
+  JS_DefinePropertyValue(ctx, blobProto.get(), toStringTagAtom, JS_NewString(ctx, "Blob"),
+                         JS_PROP_CONFIGURABLE);
+  JS_SetClassProto(ctx, g_blobClassId, blobProto.dup());
+
+  ScopedValue blobCtorFn(ctx, JS_NewCFunction2(ctx, blobCtor, "Blob", 0,
+                                               JS_CFUNC_constructor, 0));
+  JS_SetConstructor(ctx, blobCtorFn.get(), blobProto.get());
+  JS_SetPropertyStr(ctx, global.get(), "Blob", blobCtorFn.dup());
+
+  // File (inherits from Blob.prototype)
+  ScopedValue fileProto(ctx, JS_NewObjectProto(ctx, blobProto.get()));
+  defineGetter(ctx, fileProto.get(), "name", fileGetName);
+  defineGetter(ctx, fileProto.get(), "lastModified", fileGetLastModified);
+  JS_DefinePropertyValue(ctx, fileProto.get(), toStringTagAtom, JS_NewString(ctx, "File"),
+                         JS_PROP_CONFIGURABLE);
+  JS_SetClassProto(ctx, g_fileClassId, fileProto.dup());
+
+  ScopedValue fileCtorFn(ctx, JS_NewCFunction2(ctx, fileCtor, "File", 2,
+                                               JS_CFUNC_constructor, 0));
+  JS_SetPrototype(ctx, fileCtorFn.get(), blobCtorFn.get());
+  JS_SetConstructor(ctx, fileCtorFn.get(), fileProto.get());
+  JS_SetPropertyStr(ctx, global.get(), "File", fileCtorFn.release());
 
   // FormData
   ScopedValue fdProto(ctx, JS_NewObject(ctx));
@@ -1148,7 +1729,10 @@ void installFormDataAndConsole(JSContext* ctx) {
   JS_SetPropertyStr(ctx, fdProto.get(), "values", JS_NewCFunction(ctx, formDataValues, "values", 0));
   JS_SetProperty(ctx, fdProto.get(), iterAtom,
                  JS_NewCFunction(ctx, formDataEntries, "[Symbol.iterator]", 0));
+  JS_DefinePropertyValue(ctx, fdProto.get(), toStringTagAtom, JS_NewString(ctx, "FormData"),
+                         JS_PROP_CONFIGURABLE);
   JS_FreeAtom(ctx, iterAtom);
+  JS_FreeAtom(ctx, toStringTagAtom);
   JS_SetClassProto(ctx, g_formDataClassId, fdProto.dup());
 
   ScopedValue fdCtor(ctx, JS_NewCFunction2(ctx, formDataCtor, "FormData", 0,

@@ -1,7 +1,7 @@
-import { randomUUID } from "node:crypto";
 import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 import { z } from "zod";
 import { recordGenerationReceiptAsync } from "../generation-receipt.js";
+import { encodeBase64 } from "../media-ref-bytes.js";
 import { BaseProvider, type ProviderCapability } from "./base-provider.js";
 import { fetchWithRetry, sleep } from "./http-transport.js";
 import { sniffImageMime } from "./image-mime.js";
@@ -74,7 +74,7 @@ function imageItem(bytes: Uint8Array, role: string): ImageItem {
   if (bytes.length > MAX_IMAGE_BYTES) {
     throw new Error(`vgenv ${role} exceeds the 5 MiB image limit`);
   }
-  const url = `data:${mime};base64,${Buffer.from(bytes).toString("base64")}`;
+  const url = `data:${mime};base64,${encodeBase64(bytes)}`;
   return { type: "image_url", image_url: { url } };
 }
 
@@ -199,7 +199,7 @@ export class VgenvProvider extends BaseProvider {
     const created = await this.parse(
       await fetch(`${BASE_URL}/videos`, {
         method: "POST",
-        headers: { ...this.headers(true), "Idempotency-Key": randomUUID() },
+        headers: { ...this.headers(true), "Idempotency-Key": globalThis.crypto.randomUUID() },
         body: JSON.stringify(body),
         signal
       }),

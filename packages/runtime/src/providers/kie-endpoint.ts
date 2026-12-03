@@ -48,7 +48,7 @@ export const KIE_MANIFEST_PATH = "kie-manifest.json";
  * learns a task id settle somebody's paid task.
  */
 export function getWebhookBaseUrl(): string | undefined {
-  const url = process.env.KIE_WEBHOOK_URL;
+  const url = typeof process !== "undefined" ? process.env.KIE_WEBHOOK_URL : undefined;
   if (!url || !url.trim() || !kieWebhookToken()) return undefined;
   return url.replace(/\/+$/, "");
 }
@@ -62,6 +62,7 @@ export const KIE_WEBHOOK_PATH = "/api/kie/webhook";
  * key derived from `SECRETS_MASTER_KEY`. Null when neither is set.
  */
 export function kieWebhookToken(): string | null {
+  if (typeof process === "undefined") return null;
   const explicit = process.env.KIE_WEBHOOK_SECRET?.trim();
   const master = process.env.SECRETS_MASTER_KEY?.trim();
   const secret = explicit || master;

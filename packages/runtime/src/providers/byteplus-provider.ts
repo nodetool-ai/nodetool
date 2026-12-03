@@ -36,10 +36,9 @@ export const BYTEPLUS_DEFAULT_BASE_URL =
  * with `credential-check.ts` so the key probe hits the provider's region.
  */
 export function resolveBytePlusBaseURL(override?: string): string {
-  const raw =
-    override ||
-    process.env["BYTEPLUS_ARK_BASE_URL"] ||
-    BYTEPLUS_DEFAULT_BASE_URL;
+  const envUrl =
+    typeof process !== "undefined" ? process.env["BYTEPLUS_ARK_BASE_URL"] : undefined;
+  const raw = override || envUrl || BYTEPLUS_DEFAULT_BASE_URL;
   return trimTrailingSlashes(raw);
 }
 
