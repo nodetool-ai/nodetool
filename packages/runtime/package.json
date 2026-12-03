@@ -3,6 +3,7 @@
   "version": "0.8.20",
   "description": "Processing context, message queue, and output normalization",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "node": ">=22.0.0"
   },
@@ -95,6 +96,30 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./providers": {
+      "nodetool-dev": "./src/providers.ts",
+      "types": "./dist/providers.d.ts",
+      "import": "./dist/providers.js",
+      "default": "./dist/providers.js"
+    },
+    "./chat": {
+      "nodetool-dev": "./src/chat.ts",
+      "types": "./dist/chat.d.ts",
+      "import": "./dist/chat.js",
+      "default": "./dist/chat.js"
+    },
+    "./workspace": {
+      "nodetool-dev": "./src/workspace.ts",
+      "types": "./dist/workspace.d.ts",
+      "import": "./dist/workspace.js",
+      "default": "./dist/workspace.js"
+    },
+    "./media-ref": {
+      "nodetool-dev": "./src/media-ref.ts",
+      "types": "./dist/media-ref.d.ts",
+      "import": "./dist/media-ref.js",
+      "default": "./dist/media-ref.js"
     },
     "./oauth": {
       "nodetool-dev": "./src/providers/oauth/index.ts",

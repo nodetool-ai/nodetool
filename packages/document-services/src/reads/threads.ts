@@ -1,6 +1,6 @@
 /** Thread reads shared by the tRPC router and the read guest. */
 
-import { Thread } from "@nodetool-ai/models";
+import { Thread } from "@nodetool-ai/models/reads";
 import type {
   ListInput,
   ListOutput,

@@ -1,6 +1,6 @@
 /** Image document (sketch) reads shared by the tRPC router and the read guest. */
 
-import { ImageDocument } from "@nodetool-ai/models";
+import { ImageDocument } from "@nodetool-ai/models/reads";
 import type { ImageDocumentListItem } from "@nodetool-ai/protocol/api-schemas/sketch.js";
 import { effectiveAccess, hasDocumentRole, mayReadHistory } from "../access.js";
 import { inIdOrder, underPersonal } from "./scope.js";

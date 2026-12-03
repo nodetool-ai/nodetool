@@ -3,7 +3,7 @@
  * model rows with the caller's role. The router maps a row to its response.
  */
 
-import { Workflow, WorkflowCollaborator } from "@nodetool-ai/models";
+import { Workflow, WorkflowCollaborator } from "@nodetool-ai/models/reads";
 import {
   graph as graphSchema,
   type ListInput

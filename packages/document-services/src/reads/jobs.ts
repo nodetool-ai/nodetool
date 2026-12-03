@@ -1,6 +1,6 @@
 /** Job reads shared by the tRPC router and the read guest. */
 
-import { Job } from "@nodetool-ai/models";
+import { Job } from "@nodetool-ai/models/reads";
 import type {
   JobResponse,
   ListInput,

@@ -23,7 +23,7 @@ import {
   type TimelineDocument,
   type WorkflowGraph,
   type WorkflowUpdateFields
-} from "@nodetool-ai/models";
+} from "@nodetool-ai/models/documents";
 import { type RefDocumentKind } from "@nodetool-ai/protocol";
 import { ApiErrorCode } from "@nodetool-ai/protocol/api-schemas/api-error-code.js";
 import type { PatchApplicationInput } from "@nodetool-ai/protocol/api-schemas/applications.js";

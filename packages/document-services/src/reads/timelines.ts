@@ -1,6 +1,6 @@
 /** Timeline reads shared by the tRPC router and the read guest. */
 
-import { TimelineSequence } from "@nodetool-ai/models";
+import { TimelineSequence } from "@nodetool-ai/models/reads";
 import type { TimelineSequenceListItem } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import { hasDocumentRole } from "../access.js";
 import { inIdOrder, underPersonal } from "./scope.js";

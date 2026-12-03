@@ -17,7 +17,7 @@ import {
 import type { Caller } from "@nodetool-ai/service-module";
 import { unknownFieldPaths } from "@nodetool-ai/protocol/api-schemas/strict-schema.js";
 import { isSchemaCheckError } from "@nodetool-ai/protocol/schema-checks/runtime.js";
-import type { Workflow, WorkflowVersion } from "@nodetool-ai/models";
+import type { Workflow, WorkflowVersion } from "@nodetool-ai/models/documents";
 import type {
   StoryboardUpdateInput,
   StoryboardUpdateOutput

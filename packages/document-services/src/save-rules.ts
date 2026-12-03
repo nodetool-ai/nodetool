@@ -19,7 +19,7 @@
  * `SCHEMA_DOWNGRADE`, so an older client cannot replace a document with a
  * reduced copy (TC14).
  */
-import type { KeepRevision } from "@nodetool-ai/models";
+import type { KeepRevision } from "@nodetool-ai/models/documents";
 import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
 import { ApiErrorCode } from "@nodetool-ai/protocol/api-schemas/api-error-code.js";
 

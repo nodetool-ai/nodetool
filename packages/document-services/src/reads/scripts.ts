@@ -1,6 +1,6 @@
 /** Script reads shared by the tRPC router and the read guest. */
 
-import { Script, countScriptLines } from "@nodetool-ai/models";
+import { Script, countScriptLines } from "@nodetool-ai/models/reads";
 import {
   scriptResponse,
   type ScriptListItem

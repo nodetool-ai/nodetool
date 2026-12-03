@@ -9,13 +9,13 @@
 
 import { z } from "zod";
 import {
-  Secret,
   Setting,
-  clearSecretCache,
   hostSettingsRefusalMessage,
   refusedHostSettingKeys,
   userSettingCatalog
-} from "@nodetool-ai/models";
+} from "@nodetool-ai/models/documents";
+import { clearSecretCache } from "@nodetool-ai/models";
+import { Secret } from "@nodetool-ai/models/secret";
 import { defineModule, type Caller, type NodeClient } from "@nodetool-ai/service-module";
 import {
   listOutput,

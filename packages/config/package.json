@@ -2,6 +2,7 @@
   "name": "@nodetool-ai/config",
   "version": "0.8.20",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "node": ">=22.0.0"
   },
@@ -31,6 +32,18 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./paths": {
+      "nodetool-dev": "./src/paths.ts",
+      "types": "./dist/paths.d.ts",
+      "import": "./dist/paths.js",
+      "default": "./dist/paths.js"
+    },
+    "./types": {
+      "nodetool-dev": "./src/types.ts",
+      "types": "./dist/types.d.ts",
+      "import": "./dist/types.js",
+      "default": "./dist/types.js"
     },
     "./acestep-runtime": {
       "nodetool-dev": "./src/acestep-runtime.ts",

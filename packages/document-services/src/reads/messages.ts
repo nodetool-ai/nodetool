@@ -4,7 +4,7 @@
  * host's work.
  */
 
-import { Message, Thread } from "@nodetool-ai/models";
+import { Message, Thread } from "@nodetool-ai/models/reads";
 import type { ListInput } from "@nodetool-ai/protocol/api-schemas/messages.js";
 import { inIdOrder } from "./scope.js";
 

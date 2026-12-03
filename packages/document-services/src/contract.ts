@@ -3,7 +3,7 @@
  * now, and a host that calls `saveDocument` in another process can run the
  * same table. A host gives the operations, and the test gives `expect`.
  */
-import { emptyStoryboardDocument } from "@nodetool-ai/models";
+import { emptyStoryboardDocument } from "@nodetool-ai/models/documents";
 import { REF_DOCUMENT_KINDS, type RefDocumentKind } from "@nodetool-ai/protocol";
 import { emptyJsScriptDocument } from "@nodetool-ai/protocol/api-schemas/js-scripts.js";
 

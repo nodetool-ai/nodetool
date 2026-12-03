@@ -1,6 +1,6 @@
 /** Storyboard reads shared by the tRPC router and the read guest. */
 
-import { Storyboard, answeredProjectId } from "@nodetool-ai/models";
+import { Storyboard, answeredProjectId } from "@nodetool-ai/models/reads";
 import {
   storyboardResponse,
   type StoryboardListItem

@@ -48,7 +48,7 @@ import {
   type DocumentRefScopeValue,
   type TimelineDocument,
   type WorkflowGraph
-} from "@nodetool-ai/models";
+} from "@nodetool-ai/models/documents";
 import {
   isFullResourceId,
   isRefDocumentKind,

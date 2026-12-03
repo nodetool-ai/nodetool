@@ -5,7 +5,7 @@
  * rows, so that listing stays with the host.
  */
 
-import { Asset, answeredProjectId } from "@nodetool-ai/models";
+import { Asset, answeredProjectId } from "@nodetool-ai/models/reads";
 import { isFullResourceId } from "@nodetool-ai/protocol";
 import type { ListInput } from "@nodetool-ai/protocol/api-schemas/assets.js";
 import { inIdOrder, underPersonal } from "./scope.js";

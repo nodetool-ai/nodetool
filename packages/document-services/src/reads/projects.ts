@@ -5,7 +5,7 @@
  * project, so without its row Personal is not listed.
  */
 
-import { Project } from "@nodetool-ai/models";
+import { Project } from "@nodetool-ai/models/reads";
 import { inIdOrder } from "./scope.js";
 
 /** Most projects one list answers, as the router has always listed. */

@@ -7,7 +7,7 @@
  * `Project.migrateToPersonal`.
  */
 
-import { answeredProjectId, isLooseProjectId } from "@nodetool-ai/models";
+import { answeredProjectId, isLooseProjectId } from "@nodetool-ai/models/reads";
 
 /** A row with an owner and a project. */
 export interface ProjectRow {

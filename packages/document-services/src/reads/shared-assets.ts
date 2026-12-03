@@ -6,7 +6,7 @@
  * two do not import each other.
  */
 
-import { DocumentCollaborator } from "@nodetool-ai/models";
+import { DocumentCollaborator } from "@nodetool-ai/models/reads";
 import { readableSharedFiles } from "../refs.js";
 
 /**
