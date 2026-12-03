@@ -1,6 +1,6 @@
 #include <nodetool/legacy/compat/AssetCache.h>
 
-#include <nodetool/host/cache.h>
+#include <nodetool/media/cache.h>
 #include <QDateTime>
 #ifndef _WIN32
 #include <fcntl.h>
@@ -102,7 +102,7 @@ QString cachePart(const QString& value) {
             return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
                 (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' || ch == '.';
         })) { return value; }
-    return QString::fromStdString("~" + nodetool::host::cache::digest(text));
+    return QString::fromStdString("~" + nodetool::media::cache::digest(text));
 }
 
 struct Attempt {
@@ -499,7 +499,7 @@ QString AssetCache::variantDir(const QString& assetId, const QString& variant) c
 
 QString AssetCache::pathFor(const QString& assetId, const QString& variant, const RemoteFile& file) const {
     const QString revision = variant == "proxy"
-        ? QString::fromStdString(nodetool::host::cache::digest(file.version.toStdString())) : file.version;
+        ? QString::fromStdString(nodetool::media::cache::digest(file.version.toStdString())) : file.version;
     return QDir(variantDir(assetId, variant)).filePath(cachePart(revision) + ".media");
 }
 
@@ -634,8 +634,8 @@ FetchResult AssetCache::fetch(const QString& assetId, const QString& variant, co
             result.error = QStringLiteral("downloaded %1 bytes, expected %2").arg(size).arg(want);
             return result;
         }
-        namespace hc = nodetool::host::cache;
-        using nodetool::host::MediaVariant;
+        namespace hc = nodetool::media::cache;
+        using nodetool::MediaVariant;
         const auto mediaVariant = variant == "proxy" ? MediaVariant::Proxy : variant == "thumbnail" ? MediaVariant::Thumbnail :
             variant == "package" ? MediaVariant::Package : MediaVariant::Original;
         try {

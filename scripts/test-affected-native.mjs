@@ -161,9 +161,9 @@ export const PROJECTS = {
   // A file under them that maps to no test input selects every timeline test,
   // as a file under native/timeline/ does.
   timeline: {
-    // timeline-player builds host/core and host/server, the tests link
-    // host/fake, and native/chat builds host/providers, host/secrets and host/settings.
-    dependsOn: ["kernels", "host/server", "host/fake", "host/providers", "host/secrets", "host/settings"],
+    // timeline-player builds host/core, host/server, and legacy-server-client (media-store),
+    // the tests link host/fake, and native/chat builds host/providers, host/secrets and host/settings.
+    dependsOn: ["kernels", "media-store", "host/server", "host/fake", "host/providers", "host/secrets", "host/settings"],
     sharedDirs: [
       "native/timeline-player",
       "native/legacy-server-client",
@@ -199,6 +199,8 @@ export const PROJECTS = {
   },
   // Core primitives (Result, Error, Op, Task, Receiver, Lane).
   core: {},
+  // Media store, leases, cache, partial range scheduler, local/fake/remote stores.
+  "media-store": { dependsOn: ["core"] },
   // The Host parts (D26): nested projects, each with its own build and tests.
   // Each CMakeLists.txt adds the parts it names here through add_subdirectory.
   "host/core": { dependsOn: ["core"] },
