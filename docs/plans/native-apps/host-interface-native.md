@@ -11,6 +11,9 @@ The four decisions agreed on 2026-12-02 in `host-interface.md` are written
 `HI-D1` to `HI-D4`. Section 10 lists the ones this design changes. Those
 changes need Matthias's approval.
 
+[Service modules](service-modules.md) plans one manifest, loader and build for
+the guests of sections 7.1 and 7.9.
+
 Paths with `#8138:` are in the worktree `nodetool-host` on branch
 `feat/host-interface-slice-1`. All other paths are on `main`.
 
