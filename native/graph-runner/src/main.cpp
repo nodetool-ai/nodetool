@@ -37,6 +37,7 @@
 // under a live job.
 #include "nodetool/graph_runner.h"
 #include "nodetool/host_lanes.h"
+#include "nodetool/module_runtime.h"
 #ifdef NODETOOL_GRAPH_RUNNER_REALTIME
 #include "nodetool/realtime/live_bench.h"
 #include "nodetool/realtime/offline.h"
@@ -241,6 +242,52 @@ int main(int argc, char** argv) {
     }
     if (a.rfind("--", 0) != 0 || i + 1 >= argc) return usage(("bad argument " + a).c_str());
     flags[a.substr(2)] = argv[++i];
+  }
+  if (command == "module-check") {
+    // The CI check of a service module (service-modules.md, "The CI check"):
+    // load with grants that match the needs, call each procedure with its
+    // fixture, and load again with the db need removed. Prints one JSON line.
+    std::string manifestText, fixturesText, bundle;
+    if (!readFile(flags["manifest"], manifestText)) return usage("cannot read --manifest");
+    if (!readFile(flags["fixtures"], fixturesText)) return usage("cannot read --fixtures");
+    if (!readFile(flags["bytecode"], bundle)) return usage("cannot read --bytecode");
+    const std::vector<uint8_t> bytecode(bundle.begin(), bundle.end());
+    int status = 0;
+    gr::runOnModuleStack([&] {
+      const auto fail = [&](const std::string& message) {
+        std::fprintf(stderr, "module-check: %s\n", message.c_str());
+        status = 1;
+      };
+      gr::ModuleGrants grants;
+      grants.db = gr::SqliteGrant{flags["database"], true};
+      const auto start = std::chrono::steady_clock::now();
+      auto loaded = gr::ModuleRuntime::load(bytecode, manifestText, grants);
+      if (auto* error = std::get_if<gr::ModuleLoadError>(&loaded)) return fail("load: " + error->message);
+      auto runtime = std::move(std::get<std::unique_ptr<gr::ModuleRuntime>>(loaded));
+      const double startMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+      runtime->collectIfIdle();
+      const size_t heap = runtime->heapBytes();
+      const auto fixtures = nlohmann::json::parse(fixturesText);
+      size_t ran = 0;
+      for (const auto& procedure : runtime->manifest().procedures) {
+        if (!fixtures.contains(procedure.name)) { fail("no fixture for " + procedure.name); continue; }
+        std::optional<gr::ModuleEnd> end;
+        runtime->start(procedure.name, {fixtures.value("$user", std::string("u1")), {}},
+                       fixtures[procedure.name].dump(), {}, [&end](gr::ModuleEnd e) { end = std::move(e); });
+        runtime->pump();
+        if (!end || !end->ok) fail(procedure.name + ": " + (end ? end->code + " " + end->message : "no end"));
+        ++ran;
+      }
+      if (ran == 0) fail("ran no procedure");
+      runtime.reset();
+      auto without = gr::ModuleRuntime::load(bytecode, manifestText, {});
+      const auto* refused = std::get_if<gr::ModuleLoadError>(&without);
+      if (!refused || refused->code != gr::ModuleLoadErrc::NeedNotGranted) fail("a load without the db grant was not refused");
+      std::printf("{\"module\":\"%s\",\"procedures\":%zu,\"startMs\":%.0f,\"heapBytes\":%zu}\n",
+                  manifestText.empty() ? "" : nlohmann::json::parse(manifestText).value("name", std::string()).c_str(),
+                  ran, startMs, heap);
+    });
+    return status;
   }
   if (!flags.count("bundle")) return usage("--bundle is required");
 

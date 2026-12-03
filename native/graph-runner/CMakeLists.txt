@@ -190,7 +190,7 @@ target_link_libraries(gr_kernel PUBLIC nlohmann_json::nlohmann_json gr_host_gpu)
 
 # The library hosts link: one worker thread with a loaded guest. Its public
 # header (include/nodetool/graph_runner.h) exposes no engine or JSON types.
-add_library(nodetool_graph_runner STATIC src/graph_runner.cpp src/provider_jobs.cpp)
+add_library(nodetool_graph_runner STATIC src/graph_runner.cpp src/provider_jobs.cpp src/module_runtime.cpp)
 target_include_directories(nodetool_graph_runner PUBLIC include)
 target_link_libraries(nodetool_graph_runner PRIVATE gr_kernel gr_js Threads::Threads)
 
@@ -343,6 +343,13 @@ if(PROJECT_IS_TOP_LEVEL)
   target_link_libraries(gr_runner_call_tests PRIVATE nodetool_graph_runner gr_sqlite
                         nlohmann_json::nlohmann_json Threads::Threads)
   add_test(NAME gr_runner_call_tests COMMAND gr_runner_call_tests)
+  # gr::ModuleRuntime: manifest, grants, query_only, cancel and shutdown.
+  add_executable(tst_module_runtime unittests/module_runtime.cpp)
+  target_link_libraries(tst_module_runtime PRIVATE nodetool_graph_runner gr_sqlite Threads::Threads)
+  foreach(case IN ITEMS mismatch grant queryonly cancel shutdown serial)
+    add_test(NAME module_runtime_${case} COMMAND tst_module_runtime ${case})
+    set_tests_properties(module_runtime_${case} PROPERTIES TIMEOUT 60)
+  endforeach()
   find_program(GR_ESBUILD esbuild
     HINTS "${CMAKE_CURRENT_SOURCE_DIR}/../../node_modules/.bin" NO_DEFAULT_PATH)
   if(GR_ESBUILD)

@@ -6,6 +6,7 @@
 #include "nodetool/context_options.h"
 #include "nodetool/host_lanes.h"
 #include "nodetool/provider_jobs.h"
+#include "nodetool/sqlite_connections.h"
 #include "nodetool/sqlite_schema_guard.h"
 #include "nodetool/supervisor_options.h"
 
@@ -108,6 +109,13 @@ struct HostOptions {
   // database refuses any existing database whose applied schema version differs
   // or lacks migration tracking, while allowing a fresh empty or matching DB.
   SqliteSchemaGuard sqliteSchemaGuard;
+  // Every database file the guest opens runs with PRAGMA query_only on, and
+  // the guest cannot turn it off. In-memory databases stay writable. For read-only service instances.
+  bool sqliteQueryOnly = false;
+  // When set, the sqlite capability registers each open connection here, so
+  // the embedder can interrupt a running statement from another thread.
+  // Shared: the embedder keeps it to interrupt, the capability to register.
+  std::shared_ptr<SqliteConnections> sqliteConnections;
   // Directories node code may read but not write: absolute paths and
   // file:// media refs below them load. Paths outside the workspace and
   // these directories are refused, symlinks included.

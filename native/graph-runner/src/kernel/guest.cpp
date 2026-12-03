@@ -362,31 +362,35 @@ std::vector<uint8_t> Guest::compile(const std::string& source,
   return out;
 }
 
+std::span<const uint8_t> Guest::bytecodePayload(const std::vector<uint8_t>& bundle) {
+  if (bundle.size() < kHeaderSize) {
+    throw std::runtime_error("bytecode header is truncated: rebuild guest.bin with the compile command");
+  }
+  const char* field = reinterpret_cast<const char*>(bundle.data() + sizeof kMagic);
+  std::string version(field, strnlen(field, kVersionSize));
+  if (version != currentQuickJsVersion()) {
+    throw std::runtime_error("bytecode was built with QuickJS version " + version +
+                             " but this runner uses " + currentQuickJsVersion() +
+                             ": rebuild guest.bin with the compile command");
+  }
+  const uint8_t* payload = bundle.data() + kHeaderSize;
+  const size_t payloadSize = bundle.size() - kHeaderSize;
+  uint64_t stored = 0;
+  for (size_t i = 0; i < kHashSize; ++i) {
+    stored |= uint64_t(bundle[sizeof kMagic + kVersionSize + i]) << (8 * i);
+  }
+  if (stored != fnv1a(payload, payloadSize)) {
+    throw std::runtime_error("bytecode hash mismatch: guest.bin is corrupt or stale, rebuild it with the compile command");
+  }
+  return {payload, payloadSize};
+}
+
 void Guest::load(const std::vector<uint8_t>& bundle,
                  const std::string& filename,
                  const std::function<bool()>& stop) {
   js::Value result;
   if (isBytecode(bundle)) {
-    if (bundle.size() < kHeaderSize) {
-      throw std::runtime_error("bytecode header is truncated: rebuild guest.bin with the compile command");
-    }
-    const char* field = reinterpret_cast<const char*>(bundle.data() + sizeof kMagic);
-    std::string version(field, strnlen(field, kVersionSize));
-    if (version != currentQuickJsVersion()) {
-      throw std::runtime_error("bytecode was built with QuickJS version " + version +
-                               " but this runner uses " + currentQuickJsVersion() +
-                               ": rebuild guest.bin with the compile command");
-    }
-    const uint8_t* payload = bundle.data() + kHeaderSize;
-    size_t payloadSize = bundle.size() - kHeaderSize;
-    uint64_t stored = 0;
-    for (size_t i = 0; i < kHashSize; ++i) {
-      stored |= uint64_t(bundle[sizeof kMagic + kVersionSize + i]) << (8 * i);
-    }
-    if (stored != fnv1a(payload, payloadSize)) {
-      throw std::runtime_error("bytecode hash mismatch: guest.bin is corrupt or stale, rebuild it with the compile command");
-    }
-    result = engine_.evaluateBytecode(std::span<const uint8_t>(payload, payloadSize));
+    result = engine_.evaluateBytecode(bytecodePayload(bundle));
   } else {
     result = engine_.evaluateModule(
         std::string_view(reinterpret_cast<const char*>(bundle.data()),

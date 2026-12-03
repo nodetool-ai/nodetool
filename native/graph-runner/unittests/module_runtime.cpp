@@ -1,0 +1,209 @@
+// gr::ModuleRuntime: manifest checks, grants, query_only, cancel and
+// shutdown of a running SQLite statement, and the serial scheduler.
+//   tst_module_runtime [case]   cases: mismatch grant queryonly cancel shutdown serial
+#include "nodetool/graph_runner.h"
+#include "nodetool/module_runtime.h"
+
+#include <sqlite3.h>
+
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <thread>
+#include <unistd.h>
+
+namespace {
+
+namespace fs = std::filesystem;
+using Clock = std::chrono::steady_clock;
+
+int failures = 0;
+#define CHECK(cond)                                                              \
+  do {                                                                           \
+    if (!(cond)) {                                                               \
+      ++failures;                                                                \
+      std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+    }                                                                            \
+  } while (0)
+
+const char* kManifest = R"({"name":"probe","version":1,"hostApi":1,"concurrency":"serial","needs":{"db":"read"},
+  "procedures":{"count":{"shape":"call","effect":"read"},"spin":{"shape":"call","effect":"read"},
+  "write":{"shape":"call","effect":"read"},"hang":{"shape":"call","effect":"read"}}})";
+
+// A module on the raw sqlite capability, without the guest shims.
+const char* kModule = R"JS(
+const manifest = {name:"probe",version:1,hostApi:1,concurrency:"serial",needs:{db:"read"},
+  procedures:{count:{shape:"call",effect:"read"},spin:{shape:"call",effect:"read"},
+  write:{shape:"call",effect:"read"},hang:{shape:"call",effect:"read"}}};
+const sql = globalThis.__host.sqlite;
+let db = 0;
+const open = () => db || (db = sql.open(globalThis.__host.grants.db, false, true, 5000));
+const one = (text) => { const s = sql.prepare(open(), text, false); const r = sql.query(s.id, [], "", false, 1); sql.finalize(s.id); return r[0]; };
+const procedures = {
+  count: () => one("select count(*) from items"),
+  spin: () => one("with recursive c(x) as (select 1 union all select x + 1 from c where x < 2000000000) select count(*) from c"),
+  write: () => {
+    const errors = [];
+    try { sql.exec(open(), "insert into items values (99)"); } catch (e) { errors.push(String(e.message)); }
+    try { sql.exec(open(), "pragma query_only = off"); } catch (e) { errors.push(String(e.message)); }
+    try { sql.exec(open(), "insert into items values (98)"); } catch (e) { errors.push(String(e.message)); }
+    return errors;
+  },
+  hang: () => new Promise(() => {}),
+};
+globalThis.__module = {
+  manifest: () => JSON.stringify(manifest),
+  start(id, name, caller, payload) {
+    Promise.resolve().then(() => procedures[name]()).then(
+      (value) => globalThis.__host.end(id, JSON.stringify({ok: true, value})),
+      (e) => globalThis.__host.end(id, JSON.stringify({ok: false, error: {code: "Internal", message: String(e.message)}})));
+  },
+  cancel() {},
+};
+)JS";
+
+fs::path makeDatabase() {
+  const fs::path dir = fs::temp_directory_path() / ("module-runtime-" + std::to_string(::getpid()));
+  fs::create_directories(dir);
+  const fs::path file = dir / "nodetool.sqlite3";
+  fs::remove(file);
+  sqlite3* db = nullptr;
+  sqlite3_open(file.c_str(), &db);
+  sqlite3_exec(db, "create table items(x); insert into items values (1), (2), (3);", nullptr, nullptr, nullptr);
+  sqlite3_close(db);
+  return file;
+}
+
+int countRows(const fs::path& file) {
+  sqlite3* db = nullptr;
+  sqlite3_open(file.c_str(), &db);
+  sqlite3_stmt* s = nullptr;
+  sqlite3_prepare_v2(db, "select count(*) from items", -1, &s, nullptr);
+  sqlite3_step(s);
+  const int n = sqlite3_column_int(s, 0);
+  sqlite3_finalize(s);
+  sqlite3_close(db);
+  return n;
+}
+
+std::unique_ptr<gr::ModuleRuntime> load(const std::vector<uint8_t>& bytecode, const fs::path& db,
+                                        std::string_view manifest = kManifest) {
+  gr::ModuleGrants grants;
+  grants.db = gr::SqliteGrant{db, true};
+  auto loaded = gr::ModuleRuntime::load(bytecode, manifest, grants);
+  if (auto* error = std::get_if<gr::ModuleLoadError>(&loaded)) {
+    std::fprintf(stderr, "load failed: %s\n", error->message.c_str());
+    return nullptr;
+  }
+  return std::move(std::get<std::unique_ptr<gr::ModuleRuntime>>(loaded));
+}
+
+gr::ModuleEnd call(gr::ModuleRuntime& runtime, const char* procedure) {
+  std::optional<gr::ModuleEnd> end;
+  const auto id = runtime.start(procedure, {"user", ""}, "{}", {}, [&](gr::ModuleEnd e) { end = std::move(e); });
+  CHECK(id != 0);
+  runtime.pump();
+  CHECK(end.has_value());
+  return end.value_or(gr::ModuleEnd{});
+}
+
+void mismatch(const std::vector<uint8_t>& bytecode, const fs::path& db) {
+  std::string other = kManifest;
+  other.replace(other.find("\"version\":1"), 11, "\"version\":2");
+  gr::ModuleGrants grants;
+  grants.db = gr::SqliteGrant{db, true};
+  auto loaded = gr::ModuleRuntime::load(bytecode, other, grants);
+  const auto* error = std::get_if<gr::ModuleLoadError>(&loaded);
+  CHECK(error && error->code == gr::ModuleLoadErrc::ManifestMismatch);
+  auto ok = load(bytecode, db);
+  CHECK(ok != nullptr);
+}
+
+void grant(const std::vector<uint8_t>& bytecode, const fs::path& db) {
+  auto loaded = gr::ModuleRuntime::load(bytecode, kManifest, {});
+  const auto* error = std::get_if<gr::ModuleLoadError>(&loaded);
+  CHECK(error && error->code == gr::ModuleLoadErrc::NeedNotGranted);
+  gr::ModuleGrants writable;
+  writable.db = gr::SqliteGrant{db, false};
+  auto refused = gr::ModuleRuntime::load(bytecode, kManifest, writable);
+  CHECK(std::holds_alternative<gr::ModuleLoadError>(refused));
+}
+
+void queryOnly(const std::vector<uint8_t>& bytecode, const fs::path& db) {
+  auto runtime = load(bytecode, db);
+  if (!runtime) { ++failures; return; }
+  const auto count = call(*runtime, "count");
+  CHECK(count.ok && count.json == "3");
+  const auto write = call(*runtime, "write");
+  std::fprintf(stderr, "write: %s\n", write.json.c_str());
+  CHECK(write.ok);
+  CHECK(write.json.find("SQLITE_READONLY") != std::string::npos);
+  CHECK(write.json.find("SQLITE_AUTH") != std::string::npos);
+  CHECK(countRows(db) == 3);
+}
+
+// The canceller runs on another thread while the statement runs.
+void cancel(const std::vector<uint8_t>& bytecode, const fs::path& db, bool shutdown) {
+  auto runtime = load(bytecode, db);
+  if (!runtime) { ++failures; return; }
+  std::optional<gr::ModuleEnd> end;
+  const auto canceller = runtime->canceller();
+  gr::ModuleCallId id = 0;
+  Clock::time_point cancelledAt;
+  std::thread other([&, canceller] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    cancelledAt = Clock::now();
+    if (shutdown) canceller->shutdown();
+    else canceller->cancel(1);
+  });
+  id = runtime->start("spin", {"user", ""}, "{}", {}, [&](gr::ModuleEnd e) { end = std::move(e); });
+  runtime->pump();
+  const auto ended = Clock::now();
+  other.join();
+  CHECK(id == 1);
+  CHECK(end && !end->ok && end->code == "Cancelled");
+  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(ended - cancelledAt).count();
+  std::fprintf(stderr, "%s ended %lld ms after the request\n", shutdown ? "shutdown" : "cancel", static_cast<long long>(ms));
+  CHECK(ms < 500);
+  if (shutdown) {
+    CHECK(runtime->start("count", {"user", ""}, "{}", {}, {}) == 0);
+  } else {
+    const auto again = call(*runtime, "count");
+    CHECK(again.ok && again.json == "3");
+  }
+}
+
+void serial(const std::vector<uint8_t>& bytecode, const fs::path& db) {
+  auto runtime = load(bytecode, db);
+  if (!runtime) { ++failures; return; }
+  std::optional<gr::ModuleEnd> end;
+  const auto id = runtime->start("hang", {"user", ""}, "{}", {}, [&](gr::ModuleEnd e) { end = std::move(e); });
+  CHECK(id != 0);
+  CHECK(runtime->start("count", {"user", ""}, "{}", {}, {}) == 0);
+  runtime->cancel(id);
+  runtime->pump();
+  CHECK(end && end->code == "Cancelled");
+  const auto after = call(*runtime, "count");
+  CHECK(after.ok);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  const std::string which = argc > 1 ? argv[1] : "all";
+  gr::runOnModuleStack([&] {
+    const auto bytecode = gr::compileBundle(kModule, "probe.js");
+    const fs::path db = makeDatabase();
+    if (which == "all" || which == "mismatch") mismatch(bytecode, db);
+    if (which == "all" || which == "grant") grant(bytecode, db);
+    if (which == "all" || which == "queryonly") queryOnly(bytecode, db);
+    if (which == "all" || which == "cancel") cancel(bytecode, db, false);
+    if (which == "all" || which == "shutdown") cancel(bytecode, db, true);
+    if (which == "all" || which == "serial") serial(bytecode, db);
+    fs::remove_all(db.parent_path());
+  });
+  std::fprintf(stderr, "%s: %d failure(s)\n", which.c_str(), failures);
+  return failures == 0 ? 0 : 1;
+}
