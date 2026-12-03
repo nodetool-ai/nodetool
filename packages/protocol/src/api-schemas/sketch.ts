@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { strictSchema } from "./strict-schema.js";
 import { documentMutationId, editingInstanceId } from "./sync.js";
 import { rule } from "../schema-rules/registry.js";
 import { hasAnyField, someFieldSet } from "../schema-rules/common.js";
@@ -469,6 +470,8 @@ export const imageDocumentData = z.object({
   layerBindings: z.array(layerWorkflowBinding)
 });
 export type ImageDocumentData = z.infer<typeof imageDocumentData>;
+/** The document of a save. A key the schema does not declare is refused. */
+const strictImageDocumentData = strictSchema(imageDocumentData);
 
 // ── Image document response ────────────────────────────────────────────────
 
@@ -522,7 +525,7 @@ export const patchImageDocumentInput = z
     width: z.number().int().min(1).optional(),
     height: z.number().int().min(1).optional(),
     backgroundColor: z.string().optional(),
-    document: imageDocumentData.optional(),
+    document: strictImageDocumentData.optional(),
     thumbnailAssetId: z.string().optional()
   })
   .refine(rule(hasAnyField), {
@@ -538,7 +541,7 @@ export const imageDocumentUpdateInput = z
     width: z.number().int().min(1).optional(),
     height: z.number().int().min(1).optional(),
     backgroundColor: z.string().optional(),
-    document: imageDocumentData.optional(),
+    document: strictImageDocumentData.optional(),
     thumbnailAssetId: z.string().nullable().optional(),
     baseUpdatedAt: z.string().optional(),
     /** See `editingInstanceId` in sync.ts. */

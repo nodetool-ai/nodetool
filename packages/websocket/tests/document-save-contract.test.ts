@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { TRPCError } from "@trpc/server";
+import { unknownFieldsOf } from "../src/trpc/error-formatter.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ImageDocumentVersion,
@@ -81,7 +82,6 @@ interface CamelReply {
   updatedAt: string;
   schemaVersion?: number;
   projectId: string;
-  stripped?: string[];
   replayed?: true;
 }
 
@@ -98,7 +98,6 @@ async function update(save: ContractSave): Promise<ContractReply> {
       updatedAt: reply.updated_at,
       schemaVersion: reply.schema_version ?? 0,
       projectId: reply.project_id ?? "",
-      stripped: [],
       replayed: reply.replayed ?? false
     };
   }
@@ -115,13 +114,15 @@ async function update(save: ContractSave): Promise<ContractReply> {
     updatedAt: reply.updatedAt,
     schemaVersion: reply.schemaVersion ?? 0,
     projectId: reply.projectId,
-    stripped: reply.stripped ?? [],
     replayed: reply.replayed ?? false
   };
 }
 
 function refusalOf(error: unknown): ContractRefusal {
   if (!(error instanceof TRPCError)) throw error;
+  // The error formatter answers this code. A server-side caller skips it.
+  const unknownFields = unknownFieldsOf(error);
+  if (unknownFields) return { code: "UNKNOWN_FIELDS", unknownFields };
   const cause = error.cause as
     | { apiCode?: string; currentUpdatedAt?: string }
     | undefined;

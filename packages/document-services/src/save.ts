@@ -69,8 +69,6 @@ export interface DocumentRevision {
 export interface SaveDocumentResult<K extends RefDocumentKind> {
   /** The revision this save wrote. */
   revision: DocumentRevision;
-  /** Input paths the save dropped. */
-  stripped: string[];
   /** The project the document is in. */
   projectId: string;
   /** The save was committed before, and this call wrote nothing. */
@@ -186,7 +184,6 @@ export async function saveDocument<K extends RefDocumentKind>(
     if (mutationId !== undefined) {
       await DocumentMutations.record(request.kind, id, mutationId, {
         ...revisionOf(kind, written),
-        stripped: plan.stripped,
         leftFile: plan.previousFile ?? null
       });
     }
@@ -213,7 +210,6 @@ export async function saveDocument<K extends RefDocumentKind>(
   }
   return {
     revision: revisionOf(kind, result.row),
-    stripped: plan.stripped,
     projectId: result.row.project_id,
     replayed: false,
     row: result.row,
@@ -257,7 +253,6 @@ async function replay<K extends RefDocumentKind>(
   if (!row) throw notFound(kind);
   return {
     revision: { updatedAt: stored.updatedAt, schemaVersion: stored.schemaVersion },
-    stripped: stored.stripped,
     projectId: row.project_id,
     replayed: true,
     row,

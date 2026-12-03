@@ -41,7 +41,6 @@ import {
   ProcessingContext,
   headlessGate
 } from "@nodetool-ai/runtime";
-import { createLogger } from "@nodetool-ai/config";
 import { computeDependencyHash } from "@nodetool-ai/timeline/dependencyHash.js";
 import {
   createClipInput,
@@ -96,8 +95,6 @@ import {
 } from "../../lib/document-refs.js";
 import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { serverModelInterfaces } from "../../session/model-interfaces.js";
-
-const log = createLogger("nodetool.websocket.trpc.timeline");
 
 /** A decoded JSON value: what a stored document or graph carries. */
 type JsonValue =
@@ -479,7 +476,6 @@ export const timelineRouter = router({
           id: input.id,
           userId: ctx.userId,
           body: input,
-          rawDocument: input.rawDocument,
           baseUpdatedAt: input.baseUpdatedAt,
           mutationId: input.mutationId,
           editingInstance: input.editingInstance,
@@ -488,24 +484,14 @@ export const timelineRouter = router({
           host: documentSaveHost
         })
       );
-      const { stripped, replayed } = saved;
-      if (stripped.length > 0 && !replayed) {
-        log.warn("Timeline document fields dropped by the schema on save", {
-          timelineId: input.id,
-          strippedPaths: stripped
-        });
-      }
-      // Reported, never refused: the write the user asked for already
-      // happened, and refusing a document because one field is unknown would
-      // lose far more than the field does.
+      const { replayed } = saved;
       return {
         ...saved.row.toTimelineSequence(),
         ...(replayed && {
           updatedAt: saved.revision.updatedAt,
           schemaVersion: saved.revision.schemaVersion,
           replayed
-        }),
-        ...(stripped.length > 0 && { stripped })
+        })
       };
     }),
 

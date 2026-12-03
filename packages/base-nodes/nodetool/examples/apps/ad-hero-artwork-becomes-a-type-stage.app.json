@@ -4772,7 +4772,6 @@
             "type": "str"
           }
         ],
-        "packages": [],
         "secrets": [],
         "timeoutSeconds": 120,
         "tests": []

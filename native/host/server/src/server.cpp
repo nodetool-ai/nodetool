@@ -75,6 +75,12 @@ Error documentError(const QJsonObject& error, int status) {
     if (code == "CONFLICT" || apiCode == "ALREADY_EXISTS")
         return {Errc::Conflict, std::move(message), data.value("currentUpdatedAt").toString().toStdString()};
     if (code == "NOT_FOUND") return {Errc::NotFound, std::move(message), {}};
+    if (apiCode == "UNKNOWN_FIELDS") {
+        // The paths the document has and the schema does not declare, comma-separated.
+        QStringList paths;
+        for (const auto& path : data.value("unknownFields").toArray()) paths << path.toString();
+        return {Errc::Invalid, std::move(message), paths.join(u',').toStdString()};
+    }
     if (code == "BAD_REQUEST") return {Errc::Invalid, std::move(message), {}};
     if (code == "UNAUTHORIZED") return {Errc::Unauthorized, std::move(message), {}};
     if (code == "FORBIDDEN") return {Errc::NotGranted, std::move(message), {}};

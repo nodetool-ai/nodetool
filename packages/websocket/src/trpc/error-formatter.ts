@@ -3,6 +3,7 @@ import type { TRPCDefaultErrorShape as DefaultErrorShape } from "@trpc/server";
 import { ZodError } from "zod";
 import { isDocumentSaveRefusal } from "@nodetool-ai/document-services/save-rules";
 import { isSchemaCheckError } from "@nodetool-ai/protocol/schema-checks/runtime.js";
+import { unknownFieldPaths } from "@nodetool-ai/protocol/api-schemas/strict-schema.js";
 import { ApiErrorCode } from "../error-codes.js";
 
 export interface TRPCErrorCause {
@@ -17,7 +18,29 @@ export interface ApiErrorShape extends DefaultErrorShape {
     zodError: Record<string, string[]> | null;
     /** Only on a save conflict: the revision stored now. */
     currentUpdatedAt?: string;
+    /** Only on UNKNOWN_FIELDS: every path the schema does not declare. */
+    unknownFields?: string[];
   };
+}
+
+/** How many unknown paths the message of an UNKNOWN_FIELDS error names. */
+export const UNKNOWN_FIELDS_IN_MESSAGE = 5;
+
+/**
+ * The paths of an input refused only for keys its strict schema does not
+ * declare, or null for any other error.
+ */
+export function unknownFieldsOf(error: TRPCError): string[] | null {
+  if (error.code !== "BAD_REQUEST") return null;
+  const cause = error.cause;
+  if (!(cause instanceof ZodError) && !isSchemaCheckError(cause)) return null;
+  return unknownFieldPaths(cause.issues as Parameters<typeof unknownFieldPaths>[0]);
+}
+
+export function unknownFieldsMessage(paths: readonly string[]): string {
+  const named = paths.slice(0, UNKNOWN_FIELDS_IN_MESSAGE).join(", ");
+  const more = paths.length - UNKNOWN_FIELDS_IN_MESSAGE;
+  return `The document has fields the schema does not declare: ${named}${more > 0 ? ` and ${more} more` : ""}. Nothing was saved.`;
 }
 
 /**
@@ -42,6 +65,14 @@ export function errorFormatter({
   error: TRPCError;
 }): ApiErrorShape {
   const cause = error.cause as TRPCErrorCause | undefined;
+  const unknownFields = unknownFieldsOf(error);
+  if (unknownFields) {
+    return {
+      ...shape,
+      message: unknownFieldsMessage(unknownFields),
+      data: { ...shape.data, apiCode: ApiErrorCode.UNKNOWN_FIELDS, zodError: null, unknownFields }
+    };
+  }
   const zodError =
     error.cause instanceof ZodError || isSchemaCheckError(error.cause)
       ? error.cause.flatten().fieldErrors
@@ -88,6 +119,7 @@ const TRPC_CODE_BY_API_CODE = {
   [ApiErrorCode.MODEL_NOT_AVAILABLE]: "FORBIDDEN",
   [ApiErrorCode.MISSING_RUNTIME_PACKAGE]: "PRECONDITION_FAILED",
   [ApiErrorCode.SCHEMA_DOWNGRADE]: "CONFLICT",
+  [ApiErrorCode.UNKNOWN_FIELDS]: "BAD_REQUEST",
   [ApiErrorCode.CLIENT_TOO_OLD]: "PRECONDITION_FAILED",
   // The attach rule: the save names a file the writer may not read.
   [ApiErrorCode.FILE_NOT_READABLE]: "FORBIDDEN",

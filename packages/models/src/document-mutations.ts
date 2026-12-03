@@ -23,8 +23,6 @@ export interface DocumentMutationResult {
   updatedAt: string;
   /** 0 for a kind that records no schema version. */
   schemaVersion: number;
-  /** The input paths the save dropped. */
-  stripped: string[];
   /** The file a save that moved the document left in its source project. */
   leftFile?: DocumentFileLocation | null;
 }
@@ -61,7 +59,6 @@ export const DocumentMutations = {
     return {
       updatedAt: row.result_updated_at,
       schemaVersion: row.schema_version,
-      stripped: JSON.parse(row.stripped_json) as string[],
       leftFile:
         row.left_file_json === null
           ? null
@@ -86,7 +83,8 @@ export const DocumentMutations = {
         mutation_id: mutationId,
         result_updated_at: result.updatedAt,
         schema_version: result.schemaVersion,
-        stripped_json: JSON.stringify(result.stripped),
+        // Saves are strict now, so no save drops a field.
+        stripped_json: "[]",
         left_file_json: result.leftFile ? JSON.stringify(result.leftFile) : null,
         created_at: now.toISOString()
       });

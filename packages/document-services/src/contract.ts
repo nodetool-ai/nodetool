@@ -31,13 +31,14 @@ export interface ContractReply {
   /** 0 for a kind that records no schema version. */
   schemaVersion: number;
   projectId: string;
-  stripped: string[];
   replayed: boolean;
 }
 
 /** The answer to a save that was refused. */
 export interface ContractRefusal {
   code: string;
+  /** Only on UNKNOWN_FIELDS. */
+  unknownFields?: string[];
   currentUpdatedAt?: string;
 }
 
@@ -162,12 +163,11 @@ const lostReply: Run = async (host, check, kind) => {
   const file = await host.file(kind, made.id);
   const snapshots = await host.snapshots(kind, made.id);
   check(
-    { ...first, stripped: [] },
+    first,
     {
       updatedAt: row?.updatedAt,
       schemaVersion: row?.schemaVersion,
       projectId: row?.projectId,
-      stripped: [],
       replayed: false
     },
     "the first delivery answers with the stored revision and project"
@@ -382,20 +382,23 @@ const invalidMutation: Run = async (host, check, kind) => {
   check(await host.row(kind, made.id), row, "nothing was written");
 };
 
-const strippedReport: Run = async (host, check, kind) => {
+const unknownField: Run = async (host, check, kind) => {
   const made = await host.create(kind);
+  const row = await host.row(kind, made.id);
   const body = contractBody(kind, "edit-a");
-  const save: ContractSave = {
-    kind,
-    id: made.id,
-    body: { document: { ...(body["document"] as object), notAField: true } },
-    baseUpdatedAt: made.updatedAt,
-    mutationId: MUTATION_A
-  };
-  const first = replyOf(await host.save(save));
-  check(first.stripped, ["notAField"], "the dropped field is named");
-  const again = replyOf(await host.save({ ...save, body }));
-  check(again.stripped, ["notAField"], "the replay names it from the record");
+  const part = kind === "workflow" ? "graph" : "document";
+  check(
+    await host.save({
+      kind,
+      id: made.id,
+      body: { ...body, [part]: { ...(body[part] as object), notAField: true } },
+      baseUpdatedAt: made.updatedAt,
+      mutationId: MUTATION_A
+    }),
+    { code: "UNKNOWN_FIELDS", unknownFields: [`${part}.notAField`] },
+    "a key the schema does not declare is refused and named"
+  );
+  check(await host.row(kind, made.id), row, "nothing was written");
 };
 
 function forKinds(
@@ -420,5 +423,10 @@ export const DOCUMENT_SAVE_CONTRACT: readonly DocumentSaveContractCase[] = [
   ...forKinds("a replay repairs a crash after the commit", crashAfterCommit),
   ...forKinds("a removed document is not found", removed),
   ...forKinds("a mutation id that is no id is refused", invalidMutation),
-  ...forKinds("a replay reports the fields the save dropped", strippedReport, ["timeline"])
+  // The application body of the contract saves a name only, no document.
+  ...forKinds(
+    "a save with an unknown field is refused",
+    unknownField,
+    REF_DOCUMENT_KINDS.filter((kind) => kind !== "application")
+  )
 ];

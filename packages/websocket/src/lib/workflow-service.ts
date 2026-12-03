@@ -348,8 +348,7 @@ export async function saveWorkflow(
   if (input.mutation_id !== undefined) {
     await DocumentMutations.record("workflow", workflow.id, input.mutation_id, {
       updatedAt: workflow.updated_at,
-      schemaVersion: workflow.schema_version,
-      stripped: []
+      schemaVersion: workflow.schema_version
     });
   }
   return {

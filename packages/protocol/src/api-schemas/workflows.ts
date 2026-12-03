@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { strictSchema } from "./strict-schema.js";
 import { isRecord } from "../predicates.js";
 import { exampleNeeds } from "../example-needs.js";
 import { documentMutationId, documentSchemaVersion, editingInstanceId } from "./sync.js";
@@ -395,6 +396,8 @@ export type CreateInput = z.infer<typeof createInput>;
 // ── update (PUT /api/workflows/:id) ──────────────────────────────────────────
 
 export const updateInput = workflowBody.extend({
+  /** Strict: a save with a key the schema does not declare is refused. */
+  graph: strictSchema(graph).nullable().optional(),
   id: z.string().min(1),
   expected_updated_at: z.string().optional(),
   /** See {@link editingInstanceId}. */
@@ -446,11 +449,7 @@ export type RunOutput = z.infer<typeof runOutput>;
 
 export const autosaveInput = z.object({
   id: z.string().min(1),
-  graph: z.object({
-    nodes: z.array(graphNode),
-    edges: z.array(graphEdge),
-    links: z.array(graphLink).optional()
-  }),
+  graph: strictSchema(graph),
   name: z.string().optional(),
   description: z.string().optional(),
   access: z.string().optional(),

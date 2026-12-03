@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { strictSchema } from "./strict-schema.js";
 
 import { graph } from "./workflows.js";
 import { graphicsFrame, graphicsTypography, graphicsLock, graphicsLimits, graphicsShapeStyle, graphicsFallback } from "./storyboards.js";
@@ -364,7 +365,7 @@ export const patchApplicationInput = z
   .object({
     name: z.string().min(1).optional(),
     description: z.string().optional(),
-    document: applicationDocument.optional()
+    document: strictSchema(applicationDocument).optional()
   })
   .refine((value) => Object.keys(value).length > 0, {
     message: "At least one field must be provided"

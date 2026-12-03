@@ -270,7 +270,7 @@ describe.each([
         save_type: "autosave",
         document: timeline.document
       }).save();
-      const result = { updatedAt: timeline.updated_at, schemaVersion: 1, stripped: [] };
+      const result = { updatedAt: timeline.updated_at, schemaVersion: 1 };
       await DocumentMutations.record("timeline", timeline.id, "c".repeat(32), result);
       // A constraint failure aborts the rest of a PostgreSQL transaction.
       await DocumentMutations.record("timeline", timeline.id, "c".repeat(32), result);
@@ -298,7 +298,7 @@ describe.each([
     expect(await autosaves(made.id)).toBe(1);
   });
 
-  it("protects the stored authoring source and reports dropped fields", async () => {
+  it("protects the stored authoring source", async () => {
     const made = await makeTimeline();
     const row = (await TimelineSequence.findById(made.id))!;
     const source = { lang: "js", code: "a();", bakedAt: made.updatedAt, scenes: {} };
@@ -307,9 +307,9 @@ describe.each([
     });
     const saved = await caller.timeline.update({
       id: made.id,
-      document: { ...DOCUMENT, notAField: true, source: { ...source, code: "b();" } } as never
+      document: { ...DOCUMENT, source: { ...source, code: "b();" } } as never
     });
-    expect(saved.stripped).toContain("notAField");
+    expect(saved.updatedAt).not.toBe(row.updated_at);
     const stored = (await TimelineSequence.findById(made.id))!.toDocument();
     expect((stored as { source?: unknown }).source).toEqual(source);
   });

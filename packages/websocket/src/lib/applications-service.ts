@@ -64,8 +64,10 @@ export const listApplicationsInput = z.object({
 
 export const applicationIdInput = z.object({ id: z.string() });
 
-export const updateApplicationInput = patchApplicationInput.and(
-  z.object({
+// An intersection would hide the unknown keys of the strict document.
+export const updateApplicationInput = z
+  .object({
+    ...patchApplicationInput.shape,
     id: z.string(),
     baseUpdatedAt: z.string().optional(),
     /** See `editingInstanceId` in the protocol's sync.ts. */
@@ -73,7 +75,10 @@ export const updateApplicationInput = patchApplicationInput.and(
     /** See `documentMutationId` in the protocol's sync.ts. */
     mutationId: sync.documentMutationId.optional()
   })
-);
+  .refine(
+    (value) => value.name !== undefined || value.description !== undefined || value.document !== undefined,
+    { message: "At least one field must be provided" }
+  );
 
 /** The stored row, and whether the save was committed before. */
 export const updateApplicationOutput = applicationResponse.extend({

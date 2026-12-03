@@ -15,6 +15,7 @@
  */
 
 import { z } from "zod";
+import { strictSchema } from "./strict-schema.js";
 import { isNumber, isRecord, isString } from "../predicates.js";
 
 /** The only document version that exists. */
@@ -351,7 +352,7 @@ export type CreateJsScriptInput = z.infer<typeof createJsScriptInput>;
 export const patchJsScriptInput = z
   .object({
     name: z.string().min(1).optional(),
-    document: jsScriptDocument.optional()
+    document: strictSchema(jsScriptDocument).optional()
   })
   .refine((value) => Object.keys(value).length > 0, {
     message: "At least one field must be provided"

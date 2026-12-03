@@ -35,11 +35,13 @@ Answer route(const QByteArray& path, const QJsonObject& input) {
     if (path != "/trpc/timeline.update") return {404, "{}"};
     if (input.value("id").toString() == "gone")
         return {404, R"({"error":{"message":"Timeline sequence not found","code":-32004,"data":{"code":"NOT_FOUND","httpStatus":404,"path":"timeline.update","apiCode":"NOT_FOUND","zodError":null}}})"};
+    if (input.value("id").toString() == "extra")
+        return {400, R"({"error":{"message":"The document has fields the schema does not declare: document.clips[0].extra. Nothing was saved.","code":-32600,"data":{"code":"BAD_REQUEST","httpStatus":400,"path":"timeline.update","apiCode":"UNKNOWN_FIELDS","zodError":null,"unknownFields":["document.clips[0].extra","document.tempo.swing"]}}})"};
     if (input.value("baseUpdatedAt").toString() == "stale")
         return {409, R"({"error":{"message":"Timeline has been modified since last load","code":-32009,"data":{"code":"CONFLICT","httpStatus":409,"path":"timeline.update","apiCode":"ALREADY_EXISTS","zodError":null,"currentUpdatedAt":"2026-12-03T10:00:02.000Z"}}})"};
     if (input.value("mutationId").toString().toStdString() == kReplayed)
         return {200, R"({"result":{"data":{"id":"t","projectId":"p2","updatedAt":"2026-12-03T10:00:01.000Z","schemaVersion":3,"replayed":true}}})"};
-    return {200, R"({"result":{"data":{"id":"t","projectId":"p","updatedAt":"2026-12-03T10:00:03.000Z","stripped":["clips.0.extra"]}}})"};
+    return {200, R"({"result":{"data":{"id":"t","projectId":"p","updatedAt":"2026-12-03T10:00:03.000Z"}}})"};
 }
 
 // Its own thread owns every socket. The test owns and joins this thread.
@@ -128,6 +130,10 @@ void run(const std::string& name) {
     } else if (name == "notfound") {
         auto result = save("gone", kMutation, "r0");
         CHECK(!result && result.error().code == Errc::NotFound);
+    } else if (name == "unknownfields") {
+        auto result = save("extra", kMutation, "r0");
+        CHECK(!result && result.error().code == Errc::Invalid);
+        CHECK(result.error().subject == "document.clips[0].extra,document.tempo.swing");
     } else if (name == "replayed") {
         auto result = save("t", kReplayed, "r0");
         CHECK(result);
@@ -136,7 +142,7 @@ void run(const std::string& name) {
         CHECK(result.value().projectId == "p2");
     } else if (name == "wire") {
         auto result = save("t", kMutation, "r0");
-        CHECK(result && !result.value().replayed && result.value().stripped.size() == 1);
+        CHECK(result && !result.value().replayed && result.value().stripped.empty());
         const auto sent = router.last();
         CHECK(sent.value("id").toString() == "t");
         CHECK(sent.value("mutationId").toString().toStdString() == kMutation);

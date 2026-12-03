@@ -24,7 +24,7 @@ import {
   type WorkflowGraph,
   type WorkflowUpdateFields
 } from "@nodetool-ai/models";
-import { collectStrippedPaths, isRecord, type RefDocumentKind } from "@nodetool-ai/protocol";
+import { type RefDocumentKind } from "@nodetool-ai/protocol";
 import { ApiErrorCode } from "@nodetool-ai/protocol/api-schemas/api-error-code.js";
 import type { PatchApplicationInput } from "@nodetool-ai/protocol/api-schemas/applications.js";
 import {
@@ -121,8 +121,6 @@ export interface SaveDocumentRequest<K extends RefDocumentKind = RefDocumentKind
   userId: string;
   /** The parsed body. */
   body: SaveBodies[K];
-  /** The document as the client sent it, for the report of dropped fields. */
-  rawDocument?: unknown;
   /** The revision the save replaces. Absent: the revision stored now. */
   baseUpdatedAt?: string;
   /** See `documentMutationId` in the protocol. */
@@ -145,7 +143,6 @@ export interface SavePlan<K extends RefDocumentKind> {
    * of parsing the stored text again.
    */
   stored?: unknown;
-  stripped: string[];
   /** The compare-and-set. It may call only the database. */
   write(expectedUpdatedAt: string): Promise<DocumentRows[K] | null>;
   /** The snapshot of the new row, null when none is due. Only the database. */
@@ -187,23 +184,6 @@ function modifiedMessage(label: string): string {
 function editable(kind: Exclude<RefDocumentKind, "workflow">) {
   return (row: { id: string; user_id: string }, userId: string): Promise<boolean> =>
     hasDocumentRole(kind, row, userId, "editor");
-}
-
-/**
- * Paths the schema dropped between what the client sent and what is stored.
- * A client that saves back the sequence it read sends the row's
- * `schemaVersion` inside the document. It is a row field, so it is not
- * reported as a document field the schema dropped.
- */
-function strippedDocumentPaths(raw: unknown, parsed: unknown): string[] {
-  let sent = raw;
-  if (isRecord(raw)) {
-    const { schemaVersion: _rowField, ...document } = raw;
-    sent = document;
-  }
-  const found = new Set<string>();
-  collectStrippedPaths(sent, parsed, "", found);
-  return [...found].sort();
 }
 
 /** The stored document with the fields an editor's save sent. */
@@ -269,7 +249,6 @@ const timeline: DocumentKind<"timeline"> = {
     if (body.document === undefined) {
       return {
         content: undefined,
-        stripped: [],
         write: (expected) =>
           TimelineSequence.updateFieldsIfUnchanged(row.id, expected, fields)
       };
@@ -293,7 +272,6 @@ const timeline: DocumentKind<"timeline"> = {
     return {
       content: fields.document,
       stored,
-      stripped: strippedDocumentPaths(request.rawDocument, body.document),
       write: (expected) =>
         TimelineSequence.updateFieldsIfUnchanged(row.id, expected, fields, undefined, keep, merged),
       async snapshot(written) {
@@ -325,7 +303,6 @@ const sketch: DocumentKind<"sketch"> = {
     if (body.document !== undefined) fields.document = JSON.stringify(body.document);
     return {
       content: sketchSaveContent(row, fields),
-      stripped: [],
       write: (expected) => ImageDocument.updateFieldsIfUnchanged(row.id, expected, fields),
       async snapshot(written) {
         if (
@@ -356,7 +333,6 @@ const storyboard: DocumentKind<"storyboard"> = {
     if (body.timelineId !== undefined) fields.timeline_id = body.timelineId;
     return {
       content: fields.document,
-      stripped: [],
       write: (expected) => Storyboard.updateFieldsIfUnchanged(row.id, expected, fields)
     };
   },
@@ -377,7 +353,6 @@ const script: DocumentKind<"script"> = {
     if (body.storyboardId !== undefined) fields.storyboard_id = body.storyboardId;
     return {
       content: fields.document,
-      stripped: [],
       write: (expected) => Script.updateFieldsIfUnchanged(row.id, expected, fields)
     };
   },
@@ -399,7 +374,6 @@ const jsscript: DocumentKind<"jsscript"> = {
     }
     return {
       content: fields.document,
-      stripped: [],
       write: (expected) => JsScript.updateFieldsIfUnchanged(row.id, expected, fields)
     };
   },
@@ -428,7 +402,6 @@ const application: DocumentKind<"application"> = {
     }
     return {
       content: fields.document,
-      stripped: [],
       write: (expected) => Application.updateFieldsIfUnchanged(row.id, expected, fields)
     };
   },
@@ -487,7 +460,6 @@ const workflow: DocumentKind<"workflow"> = {
     const left = await workflowFileLeftBy(row.id, fields.project_id);
     return {
       content: sent.graph,
-      stripped: [],
       // A later save can replace the hash on the row before the file is removed.
       previousFile: left && { ...left, file_hash: row.file_hash },
       write: (expected) =>

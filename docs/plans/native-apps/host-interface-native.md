@@ -49,7 +49,7 @@ run.
 | F1 | `TimelineSequenceRow.documentJson` reads a `document` key. The server response and the guest response are flat, so the field is always empty | `#8138: native/host/src/HostApi.cpp:197`, `packages/protocol/src/api-schemas/timeline.ts:3205-3235`, `native/graph-runner/guest/host/models-documents.mjs:39-41` |
 | F2 | The guest's `TIMELINE_FIELDS` has no `music` and no `workingColorSpaceVersion`. The model has both. A guest save drops them. The same list is on `main` | `native/graph-runner/guest/host/models-documents.mjs:63-64`, `packages/models/src/timeline-sequence.ts:110,127` |
 | F3 | The guest document code is a hand-written SQLite layer that "follows" the models. It has the `baseUpdatedAt` compare and none of the server's save rules | `native/graph-runner/guest/host/models-documents.mjs:1-4,363-368` |
-| F4 | The server's save rules are in the HTTP package: stripped paths, `source` protection, schema version, last writer, the attach rule, `publishSave`, version snapshots | `packages/websocket/src/trpc/routers/timeline.ts:600-747`, `packages/websocket/src/lib/document-refs.ts:238` |
+| F4 | The server's save rules are in the HTTP package: the strict document schema (a save with an undeclared key is refused with `UNKNOWN_FIELDS` and the paths, and nothing is dropped), `source` protection, schema version, last writer, the attach rule, `publishSave`, version snapshots | `packages/websocket/src/trpc/routers/timeline.ts:600-747`, `packages/websocket/src/lib/document-refs.ts:238` |
 | F5 | A list of timelines, scripts, storyboards or image documents fetches each row with its own `get` | `#8138: native/host/src/RemoteHostTransport.cpp:493,1131` |
 | F6 | `normalizeAssetRow` erases `get_url`, `thumb_url`, `proxy_url` and `proxy_status`. The Host has no asset search. The server has one | `#8138: RemoteHostTransport.cpp:263-270`, `packages/websocket/src/trpc/routers/assets.ts:1674` |
 | F7 | The runner's one worker takes one service call or one job and runs it to its end. A call queued while a job runs waits for that job | `#8138: native/graph-runner/src/graph_runner.cpp:510-568` |
@@ -819,8 +819,9 @@ again after a reconnect or a `WrongServer` response.
 `saveDocument` has three phases, because a SQLite transaction may await only
 database calls (F45) and today's save mixes them (F44):
 
-1. **Prepare**, outside the transaction: load and authorize, parse the schema,
-   make the `stripped` report, protect `source`, check the schema version, and
+1. **Prepare**, outside the transaction: load and authorize, parse the strict
+   schema (a key it does not declare refuses the save with `UNKNOWN_FIELDS`
+   and the paths, so no `stripped` report exists), protect `source`, check the schema version, and
    run the attach rule, which reads only. A lookup of the mutation comes
    before these checks, because a document that moved on can refuse a save
    that is already committed. Phase 2 repeats the lookup.
@@ -863,7 +864,7 @@ caller-generated `mutationId` (32 lowercase hex characters) created once per
 logical save payload and preserved across retries of that same payload. A
 migration adds a bounded `document_mutations` table keyed by `(kind,
 document_id, mutation_id)` storing `(result_updated_at, schema_version,
-stripped_json, created_at)` (retaining the latest 32 entries per document or 24
+stripped_json, created_at)` (`stripped_json` is always `[]`, because saves are strict, retaining the latest 32 entries per document or 24
 hours). The table is written on SQLite and Postgres. `mutationId` and
 `base.updatedAt` are required on the Host, and an empty one is `Invalid`. The
 tRPC `baseUpdatedAt` stays optional for other clients. Inside phase 2:

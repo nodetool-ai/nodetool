@@ -77,8 +77,10 @@ const listInput = z.object({
 
 const idInput = z.object({ id: z.string() });
 
-const updateInput = patchJsScriptInput.and(
-  z.object({
+// An intersection would hide the unknown keys of the strict document.
+const updateInput = z
+  .object({
+    ...patchJsScriptInput.shape,
     id: z.string(),
     baseUpdatedAt: z.string().optional(),
     /** See `editingInstanceId` in the protocol's sync.ts. */
@@ -86,7 +88,9 @@ const updateInput = patchJsScriptInput.and(
     /** See `documentMutationId` in the protocol's sync.ts. */
     mutationId: sync.documentMutationId.optional()
   })
-);
+  .refine((value) => value.name !== undefined || value.document !== undefined, {
+    message: "At least one field must be provided"
+  });
 
 /** The stored row, and whether the save was committed before. */
 const updateOutput = jsScriptResponse.extend({
