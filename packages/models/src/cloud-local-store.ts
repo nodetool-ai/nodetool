@@ -16,7 +16,7 @@
 
 import { randomBytes } from "node:crypto";
 import { and, eq } from "drizzle-orm";
-import { getDatabase, getPortableDb, getRawDb } from "./db.js";
+import { getDatabase, getPortableDb, getRawDb } from "./db-runtime.js";
 import {
   cloudDrafts,
   cloudOpenState,

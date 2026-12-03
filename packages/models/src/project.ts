@@ -28,7 +28,7 @@ import {
   createTimeOrderedUuid
 } from "./base-model.js";
 import { createLogger } from "@nodetool-ai/config";
-import { executeRaw, getPortableDb, type DbTransaction } from "./db.js";
+import { executeRaw, getPortableDb, type DbTransaction } from "./db-runtime.js";
 import { rowsOf, type RetainedRows, type TransactionStep } from "./deleted-document.js";
 import { projects } from "./schema/projects.js";
 import { jobs } from "./schema/jobs.js";

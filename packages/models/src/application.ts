@@ -29,7 +29,7 @@ import {
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
-import { getPortableDb, getDbType, type DbTransaction, forUpdate } from "./db.js";
+import { getPortableDb, getDbType, type DbTransaction, forUpdate } from "./db-runtime.js";
 import {
   applications,
   applicationVersions

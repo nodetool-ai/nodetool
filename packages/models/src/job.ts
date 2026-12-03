@@ -15,7 +15,7 @@ import {
   ModelObserver,
   createTimeOrderedUuid
 } from "./base-model.js";
-import { getPortableDb, getDatabase } from "./db.js";
+import { getPortableDb, getDatabase } from "./db-runtime.js";
 import { eraseRunTraceParentForModelDeletion } from "./run-trace.js";
 import { jobs } from "./schema/jobs.js";
 

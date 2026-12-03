@@ -9,7 +9,7 @@
 
 import { and, desc, eq, inArray, lt } from "drizzle-orm";
 import { createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import type { DocumentFileLocation } from "./document-file-sync.js";
 import { documentMutations } from "./schema/document-mutations.js";
 

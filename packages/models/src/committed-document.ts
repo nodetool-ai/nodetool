@@ -7,7 +7,7 @@ import { eq } from "drizzle-orm";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { RefDocumentKind } from "@nodetool-ai/protocol";
 import { Application } from "./application.js";
-import { forUpdate, getDbType, getPortableDb, inTransaction } from "./db.js";
+import { forUpdate, getDbType, getPortableDb, inTransaction } from "./db-runtime.js";
 import type { DocumentFileLocation } from "./document-file-sync.js";
 import { ImageDocument } from "./image-document.js";
 import { JsScript } from "./js-script.js";

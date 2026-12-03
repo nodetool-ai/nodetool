@@ -20,7 +20,7 @@ import {
   ModelObserver,
   createTimeOrderedUuid
 } from "./base-model.js";
-import { getPortableDb, getDatabase } from "./db.js";
+import { getPortableDb, getDatabase } from "./db-runtime.js";
 import { assets } from "./schema/assets.js";
 
 /** What an asset row says about where its bytes are. */

@@ -27,7 +27,7 @@ import { oauthGrantMaxAgeMs } from "@nodetool-ai/config";
 import { digestsMatch, hashSecret } from "./access-token.js";
 import { and, eq, isNull, lt, notInArray, or } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb, getDbType, type DbTransaction } from "./db.js";
+import { getPortableDb, getDbType, type DbTransaction } from "./db-runtime.js";
 import {
   mcpOauthClients,
   mcpOauthGrants,

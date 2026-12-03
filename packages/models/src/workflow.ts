@@ -19,7 +19,7 @@ import {
   allowLegacyProjectWritesForTests,
   getPortableDb,
   heldNotifications
-} from "./db.js";
+} from "./db-runtime.js";
 import { projects } from "./schema/projects.js";
 import { eraseRunTraceParentForModelDeletion } from "./run-trace.js";
 import { DocumentMutations } from "./document-mutations.js";

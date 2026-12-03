@@ -13,7 +13,7 @@
  * owner is then never over it.
  */
 import { and, eq, inArray, isNotNull, isNull, max } from "drizzle-orm";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { DocumentRefs } from "./document-refs.js";
 import { assets } from "./schema/assets.js";
 import { deletedDocuments } from "./schema/deleted-documents.js";

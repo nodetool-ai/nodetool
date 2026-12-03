@@ -3,6 +3,7 @@
   "version": "0.8.20",
   "description": "NodeTool data models on Drizzle ORM — SQLite for local/Electron, PostgreSQL/Supabase for cloud",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "node": ">=22.0.0"
   },
@@ -14,6 +15,30 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./db-sqlite": {
+      "nodetool-dev": "./src/db-sqlite.ts",
+      "types": "./dist/db-sqlite.d.ts",
+      "import": "./dist/db-sqlite.js",
+      "default": "./dist/db-sqlite.js"
+    },
+    "./db-postgres": {
+      "nodetool-dev": "./src/db-postgres.ts",
+      "types": "./dist/db-postgres.d.ts",
+      "import": "./dist/db-postgres.js",
+      "default": "./dist/db-postgres.js"
+    },
+    "./reads": {
+      "nodetool-dev": "./src/reads.ts",
+      "types": "./dist/reads.d.ts",
+      "import": "./dist/reads.js",
+      "default": "./dist/reads.js"
+    },
+    "./documents": {
+      "nodetool-dev": "./src/documents.ts",
+      "types": "./dist/documents.d.ts",
+      "import": "./dist/documents.js",
+      "default": "./dist/documents.js"
     },
     "./secret": {
       "nodetool-dev": "./src/secret.ts",

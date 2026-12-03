@@ -6,7 +6,7 @@
  */
 
 import { createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { bugReports } from "./schema/bug-reports.js";
 
 export type BugReportRow = typeof bugReports.$inferSelect;

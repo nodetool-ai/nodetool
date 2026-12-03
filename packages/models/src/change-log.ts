@@ -5,7 +5,21 @@
  * does nothing there.
  */
 import { sql } from "drizzle-orm";
-import { getDatabase } from "./db.js";
+import { getDatabase } from "./db-runtime.js";
+
+/** The Host kinds and the tables that hold them. */
+export const CHANGE_LOG_TABLES: readonly { table: string; kind: string }[] = [
+  { table: "nodetool_assets", kind: "asset" },
+  { table: "nodetool_workflows", kind: "workflow" },
+  { table: "nodetool_jobs", kind: "job" },
+  { table: "nodetool_threads", kind: "thread" },
+  { table: "nodetool_messages", kind: "message" },
+  { table: "scripts", kind: "script" },
+  { table: "storyboards", kind: "storyboard" },
+  { table: "image_documents", kind: "image_document" },
+  { table: "timeline_sequences", kind: "timeline" },
+  { table: "projects", kind: "project" }
+];
 
 export interface ChangeLogNote {
   /** The Host kind: "timeline", "workflow", ... */

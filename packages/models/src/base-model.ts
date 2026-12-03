@@ -18,7 +18,7 @@ import {
   getPortableDb,
   getDatabase,
   heldNotifications
-} from "./db.js";
+} from "./db-runtime.js";
 import { projects } from "./schema/projects.js";
 import type { PgTable } from "drizzle-orm/pg-core";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";

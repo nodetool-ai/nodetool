@@ -15,7 +15,7 @@ import { eraseRunTraceParentForModelDeletion, pruneRunTraces } from "./run-trace
 import { statSync } from "node:fs";
 import { and, count, desc, eq, inArray, isNotNull, lt, or } from "drizzle-orm";
 import { isAutomaticStorageCleanupEnabled } from "@nodetool-ai/config";
-import { getPortableDb, getDbType, getRawDb } from "./db.js";
+import { getPortableDb, getDbType, getRawDb } from "./db-runtime.js";
 import { appRunRetentionCandidates, pruneAppRuns } from "./app-instance.js";
 import { jobs } from "./schema/jobs.js";
 import { predictions } from "./schema/predictions.js";

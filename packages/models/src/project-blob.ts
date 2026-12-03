@@ -7,7 +7,7 @@
  */
 import { and, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { createTimeOrderedUuid } from "./base-model.js";
-import { getDatabase, getPortableDb, portableDbOf } from "./db.js";
+import { getDatabase, getPortableDb, portableDbOf } from "./db-runtime.js";
 import { isHashInLiveRevisionSet } from "./revision-set.js";
 import { projectBlobs } from "./schema/project-blobs.js";
 

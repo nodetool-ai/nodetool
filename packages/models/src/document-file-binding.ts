@@ -22,7 +22,7 @@ import {
   allowLegacyProjectWritesForTests,
   getPortableDb,
   heldNotifications
-} from "./db.js";
+} from "./db-runtime.js";
 import { projects } from "./schema/projects.js";
 import {
   assertDocumentFileMayLeave,

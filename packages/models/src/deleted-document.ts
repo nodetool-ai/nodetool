@@ -25,7 +25,7 @@ import {
   getDbType,
   getPortableDb,
   type DbTransaction
-} from "./db.js";
+} from "./db-runtime.js";
 import { deletedDocuments } from "./schema/deleted-documents.js";
 import { projects } from "./schema/projects.js";
 import {
@@ -35,7 +35,7 @@ import {
 } from "./schema/document-refs.js";
 import { documentMutations } from "./schema/document-mutations.js";
 import { changeLog } from "./schema/change-log.js";
-import { CHANGE_LOG_TABLES } from "./migrations/change-log.js";
+import { CHANGE_LOG_TABLES } from "./change-log.js";
 
 /** The rows of one table that belong to a deleted document. */
 export type RetainedRows = Record<string, unknown>[];

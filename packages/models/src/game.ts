@@ -12,7 +12,7 @@ import {
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
-import { getPortableDb, getDbType, type DbTransaction } from "./db.js";
+import { getPortableDb, getDbType, type DbTransaction } from "./db-runtime.js";
 import { games } from "./schema/games.js";
 import { gameDraftChanges } from "./schema/game-draft-changes.js";
 import { gameRevisionMessages } from "./schema/game-revision-messages.js";

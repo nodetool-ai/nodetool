@@ -14,7 +14,7 @@ import {
   workspaceStorageKind
 } from "@nodetool-ai/config";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { workspaces } from "./schema/workspaces.js";
 import { workflows } from "./schema/workflows.js";
 import { games } from "./schema/games.js";

@@ -116,6 +116,10 @@ function auditProgram(files: string[]): {
     };
     indexPushes(source);
   }
+  const dbModulePaths = new Set([
+    path.join(ROOT, "packages/models/src/db.ts"),
+    path.join(ROOT, "packages/models/src/db-runtime.ts")
+  ]);
   const databaseFunction = (expression: ts.Expression, name: string): boolean => {
     expression = unwrap(expression);
     if (!ts.isCallExpression(expression)) {
@@ -124,10 +128,8 @@ function auditProgram(files: string[]): {
     const symbol = resolvedSymbol(expression.expression);
     return (
       symbol?.name === name &&
-      symbol.declarations?.some(
-        (declaration) =>
-          path.resolve(declaration.getSourceFile().fileName) ===
-          path.join(ROOT, "packages/models/src/db.ts")
+      symbol.declarations?.some((declaration) =>
+        dbModulePaths.has(path.resolve(declaration.getSourceFile().fileName))
       ) === true
     );
   };

@@ -25,7 +25,7 @@ import {
   allowLegacyProjectWritesForTests,
   getPortableDb,
   heldNotifications
-} from "./db.js";
+} from "./db-runtime.js";
 import { projects } from "./schema/projects.js";
 import { DocumentMutations } from "./document-mutations.js";
 import { timelineSequences } from "./schema/timeline-sequences.js";

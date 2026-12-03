@@ -8,7 +8,7 @@ import {
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { scripts } from "./schema/scripts.js";
 import { removeDocumentSharing } from "./document-sharing.js";
 import {

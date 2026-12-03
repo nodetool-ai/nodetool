@@ -7,7 +7,7 @@
 
 import { eq, and, desc, asc, max } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { jsScriptVersions } from "./schema/js-script-versions.js";
 import type { JsScript } from "./js-script.js";
 

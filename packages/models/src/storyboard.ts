@@ -10,7 +10,7 @@ import {
   ModelObserver,
   createTimeOrderedUuid
 } from "./base-model.js";
-import { getPortableDb, getDbType } from "./db.js";
+import { getPortableDb, getDbType } from "./db-runtime.js";
 import { storyboards } from "./schema/storyboards.js";
 import { removeDocumentSharing } from "./document-sharing.js";
 import {

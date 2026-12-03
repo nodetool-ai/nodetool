@@ -7,7 +7,7 @@
 import { eq, and, gt, lt, desc, asc } from "drizzle-orm";
 import { projectScopeCondition } from "./project-scope.js";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { eraseRunTraceParentForModelDeletion } from "./run-trace.js";
 import { threads } from "./schema/threads.js";
 

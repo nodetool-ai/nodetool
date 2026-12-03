@@ -9,7 +9,7 @@
 
 import { eq, and, desc, asc, max } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { timelineSequenceVersions } from "./schema/timeline-sequence-versions.js";
 import type { TimelineSequence } from "./timeline-sequence.js";
 
