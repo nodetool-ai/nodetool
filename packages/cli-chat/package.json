@@ -50,7 +50,7 @@
     "react": "^19.0.0",
     "string-width": "^8.1.1",
     "wrap-ansi": "^9.0.0",
-    "ws": "^8.18.3",
+    "ws": "^8.23.0",
     "zod": "^4.1.13",
     "@nodetool-ai/project-services": "*"
   },

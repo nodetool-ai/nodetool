@@ -33,10 +33,10 @@
     "@types/node": "^22.0.0",
     "@types/ws": "^8.5.13",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "ws": "^8.18.0"
+    "ws": "^8.23.0"
   },
   "peerDependencies": {
-    "ws": "^8.18.0"
+    "ws": "^8.23.0"
   },
   "peerDependenciesMeta": {
     "ws": {
