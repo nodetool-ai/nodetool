@@ -2,9 +2,9 @@
 #include "FrameExporter.h"
 #include "assets/AssetClip.h"
 #include "assets/AssetImport.h"
-#include "assets/AssetMedia.h"
 #include "edit/ClipOps.h"
 #include "server/ServerSource.h"
+#include <nodetool/host/server.h>
 #include <QDir>
 #include <QFileInfo>
 #include <QImageWriter>
@@ -12,6 +12,7 @@
 #include <QSaveFile>
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <utility>
 
 namespace {
@@ -19,6 +20,12 @@ QString& sessionFolder() { static QString folder = QDir::homePath(); return fold
 QString cleanName(QString name) {
     return name.trimmed().replace(QRegularExpression(QStringLiteral(R"([/\\:*?"<>|])")), "_");
 }
+// The picture a source capture reads. The fetch worker fills it, and the capture completion
+// holds it, so the pin lasts until the frame is captured.
+struct LeasedPicture {
+    std::optional<nodetool::host::MediaLease> lease;
+    QString path;
+};
 QString writeImage(const QImage& image, const QString& path, const QString& format) {
     if (QThread::currentThread()->isInterruptionRequested()) { return "Frame export was cancelled."; }
     QSaveFile file(path);
@@ -35,6 +42,11 @@ bool validFormat(const QString& format) { return format == "png" || format == "j
 }
 FrameExporter::FrameExporter(const nt::server::AssetCacheRoot& cache, QObject* parent) : FrameExporter(parent) {
     setCacheRoot(cache);
+    m_host = nt::server::serverMediaHost(cache.path());
+}
+void FrameExporter::classBegin() {
+    TimelineCacheConsumer::classBegin();
+    m_host = nt::server::mediaHost(qmlEngine(this));
 }
 
 FrameExporter::FrameExporter(QObject* parent) : TimelineCacheConsumer(parent) {}
@@ -48,6 +60,8 @@ FrameCapture& FrameExporter::capture() const {
 FrameExporter::~FrameExporter() { cancel(); }
 void FrameExporter::cancel() {
     ++m_serial;
+    m_stop.request_stop();
+    m_stop = {};
     if (m_request) { capture().cancel(m_request); m_request = 0; }
     // The worker captures no pointer to this object. It may be waiting on another download's
     // cache lock, which does not see an interruption, so the GUI thread leaves it to finish alone.
@@ -107,24 +121,30 @@ void FrameExporter::captureSource(const QVariantMap& asset, const QString& previ
     if (type == "audio") {
         m_state = "failed"; m_error = "This asset has no picture to export."; emit changed(); return;
     }
-    const auto target = nt::server::serverSaveTarget();
-    if (target && !raw.value("id").toString().isEmpty()) {
+    auto host = raw.value("id").toString().isEmpty() || !m_host ? nullptr : m_host();
+    if (host) {
         const auto serial = m_serial;
-        // The fetch worker and the capture completion retain the lease across the handoff.
-        auto protection = std::make_shared<nt::assets::MediaProtection>(cacheRoot());
-        // native-rules #1: std::shared_ptr result shared with a worker, no justification comment
-        auto resolved = std::make_shared<nt::server::FetchResult>();
-        worker([target = *target, id = raw.value("id").toString(), protection, resolved] {
-            nt::server::ServerClient client(target.server, target.token);
-            client.setExpectedInstance(target.expectedInstance);
-            *resolved = nt::assets::resolveOriginalMedia(client, id, *protection);
-        }, [this, serial, sourceMs, type, protection, resolved] {
-            if (!resolved->ok()) {
+        // The worker fills it on its thread, then the capture completion holds it on this one.
+        auto picture = std::make_shared<LeasedPicture>();
+        worker([host = std::move(host), id = raw.value("id").toString().toStdString(), picture, stop = m_stop.get_token()] {
+            namespace h = nodetool::host;
+            auto acquired = host->media().acquire({h::MediaRef::Kind::Asset, id},
+                                                  {h::MediaUse::Export, h::Priority::Interactive}).wait(stop);
+            if (!acquired) { return; }
+            auto lease = std::move(acquired).value();
+            if (!lease.complete() && !lease.whenComplete().wait(stop)) { return; }
+            // The capture helper is another process and opens a file, so it reads the cache file the lease pins.
+            const auto path = h::server::compatibilityPath(*host, lease);
+            if (path.empty()) { return; }
+            picture->path = QString::fromStdString(path.string());
+            picture->lease.emplace(std::move(lease));
+        }, [this, serial, sourceMs, type, picture] {
+            if (picture->path.isEmpty()) {
                 m_state = "failed"; m_error = "The original media could not be downloaded. Reconnect and try again.";
                 emit changed(); return;
             }
-            m_request = capture().captureSource(resolved->path, type == "image" ? 0 : sourceMs,
-                [self = QPointer<FrameExporter>(this), serial, protection](const auto& result) {
+            m_request = capture().captureSource(picture->path, type == "image" ? 0 : sourceMs,
+                [self = QPointer<FrameExporter>(this), serial, picture](const auto& result) {
                     if (self) { self->captured(result, serial); }
                 });
         });

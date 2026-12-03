@@ -1,5 +1,6 @@
 #include "../../../tests/TestAssetCacheRoot.h"
 #include "assets/librarypreview/PreviewDuration.h"
+#include "../../../tests/FakeLeasedFile.h"
 #include "aiassist/CandidatePreview.h"
 #include "model/TimelineJson.h"
 #include "server/ServerSource.h"
@@ -40,6 +41,14 @@ private slots:
         QVERIFY(!nt::assets::previewMediaFacts(path.toStdString(), "image", {}).readable);
         QCOMPARE(nt::assets::previewDurationMs(path.toStdString(), [] { return true; }), 0.0);
         QCOMPARE(nt::assets::previewDurationMs(directory.filePath("missing").toStdString()), 0.0);
+        // The same facts through a Host lease, and a stopped read gives none.
+        const FakeLeasedFile leased(path, "tone", nodetool::host::MediaUse::Audio);
+        QVERIFY(leased.lease());
+        QCOMPARE(nt::assets::previewDurationMs(*leased.lease()), 1000.0);
+        QVERIFY(nt::assets::probePreviewMedia(*leased.lease()).hasAudio);
+        std::stop_source stop;
+        stop.request_stop();
+        QCOMPARE(nt::assets::previewDurationMs(*leased.lease(), stop.get_token()), 0.0);
     }
     void dimensionsComeFromMediaBeforeMetadata_data() {
         QTest::addColumn<QSize>("size");

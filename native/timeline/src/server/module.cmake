@@ -13,9 +13,13 @@ nt_sources(server
     src/server/ServerSource.cpp
     src/server/AutosaveController.h
     src/server/AutosaveController.cpp
+    src/server/TimelineHostContext.h
+    src/server/TimelineMediaHost.h
+    src/server/TimelineMediaHost.cpp
 )
 
 function(nt_server_tests)
+    add_test(NAME host_readers COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_host_readers.py)
     nt_qt_test(tst_colorspaceversion LIBS timeline_server Qt6::Test)
     target_compile_definitions(tst_colorspaceversion PRIVATE
         NT_TIMELINE_BINARY="$<TARGET_FILE:nodetool-timeline>"

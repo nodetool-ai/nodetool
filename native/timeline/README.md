@@ -860,8 +860,8 @@ Tests: `tst_premiere`, `premiere_server` (uses `scripts/scratch-server.mjs`), an
 Moving across a video tile in the Library shows the frame at that position, using the `LibraryScrub` QML singleton in
 `src/assets/libraryscrub/` and `LibraryScrubFrame`, which draws one atlas crop per hovered tile. The frame is the
 nearest of the 24 atlas thumbnails. The mark and cue time is the pointer fraction times the asset's duration, or the
-thumbnail time when the duration is unknown. The clip file is fetched through `fetchScrubSource` (proxy, else original,
-with a lease) after a 150 ms dwell, and a failed fetch is retried after 30 s.
+thumbnail time when the duration is unknown. After a 150 ms dwell the scrub acquires the clip's picture (proxy, else
+original) from the Host media store and decodes the atlas from that lease. A failed acquire is retried after 30 s.
 
 I and O mark the hovered clip through `SourceViewerState.markAsset` without opening it, and a left press cues Source at
 the hovered time. The key filter steps aside for a focused text input, for focus inside the Source panel, and when the

@@ -1,12 +1,14 @@
 // Behaviour ported from FilmCraft (https://github.com/storytold/filmcraft), MIT OR Apache-2.0.
 #pragma once
 #include "server/TimelineAssetCacheContext.h"
+#include "server/TimelineHostContext.h"
 #include "export/FrameCapture.h"
 #include <QThread>
 #include <QUrl>
 #include <QVariantMap>
 #include <functional>
 #include <memory>
+#include <stop_token>
 
 // UI thread only. Export workers hand results back by queued signals.
 class FrameExporter : public nt::server::TimelineCacheConsumer<QObject> {
@@ -28,6 +30,9 @@ public:
     explicit FrameExporter(QObject* parent = nullptr);
     explicit FrameExporter(const nt::server::AssetCacheRoot& cache, QObject* parent = nullptr);
     ~FrameExporter() override;
+    void classBegin() override;
+    // Tests: the Host a source capture of a Library asset acquires its original from.
+    void setMediaHostForTest(nt::server::MediaHostSource host) { m_host = std::move(host); }
     TimelineModel* timeline() const { return capture().timeline(); }
     void setTimeline(TimelineModel* model);
     QString state() const { return m_state; }
@@ -65,6 +70,9 @@ private:
     void worker(std::function<void()> work, std::function<void()> finish);
     mutable std::unique_ptr<FrameCapture> m_capture;
     QThread* m_worker = nullptr;
+    nt::server::MediaHostSource m_host;
+    // Stopped by cancel(), so a worker that waits on the Host returns at once.
+    std::stop_source m_stop;
     QString m_state = "idle";
     QString m_error;
     QImage m_image;

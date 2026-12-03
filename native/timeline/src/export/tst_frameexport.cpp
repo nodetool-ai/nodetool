@@ -3,6 +3,8 @@
 #include "export/FrameExporter.h"
 #include "assets/AssetMedia.h"
 #include "../../tests/TestHttpServer.h"
+#include "server/ServerTimelineMedia.h"
+#include <nodetool/host/server.h>
 #include <QScopeGuard>
 #include "model/TimelineJson.h"
 #include <QFile>
@@ -22,6 +24,37 @@
 #include <QtTest>
 #include <atomic>
 #include <memory>
+
+namespace {
+namespace h = nodetool::host;
+// Thread-safe transport. Answers assets.get with an original, or with 404, and serves its bytes.
+class OriginalTransport final : public h::server::Transport {
+public:
+    explicit OriginalTransport(bool available) : m_available(available) {}
+    // The test reads the count after the Host has destroyed this transport.
+    std::shared_ptr<std::atomic<int>> bodies = std::make_shared<std::atomic<int>>(0);
+    void send(h::server::Request request, h::server::Sink sink, h::server::Reply reply, std::stop_token) override {
+        if (request.url.find("assets.get") != std::string::npos) {
+            if (!m_available) { reply(h::server::Response{404, {}, {}}); return; }
+            const QJsonObject asset{{"get_url", "/original.png"}, {"content_type", "image/png"}, {"size", 7},
+                {"updated_at", "v1"}, {"proxy_status", "ready"}, {"proxy_url", "/proxy.png?v=p"}};
+            reply(h::server::Response{200, {}, QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", asset}}}})
+                .toJson(QJsonDocument::Compact).toStdString()});
+            return;
+        }
+        if (request.url.find("proxy") != std::string::npos) { reply(h::Error{h::Errc::NotFound, "proxy", {}}); return; }
+        ++*bodies;
+        sink(h::Bytes(std::vector<std::byte>(7, std::byte{'p'})), [reply](h::Result<void> written) {
+            if (written) { reply(h::server::Response{200, {{"content-length", "7"}}, {}}); }
+            else { reply(written.error()); }
+        });
+    }
+    h::ShutdownStatus shutdown(std::chrono::steady_clock::time_point) override { return h::ShutdownStatus::Complete; }
+    void watchSession(std::function<bool()>, std::function<void()>) override {}
+private:
+    const bool m_available;
+};
+}  // namespace
 
 class TestFrameExport : public QObject {
     Q_OBJECT
@@ -224,6 +257,40 @@ private slots:
         } else { QVERIFY(!result.error.isEmpty()); }
         QCOMPARE(http.countRequests("GET", "/proxy.mp4"), 0);
         QCOMPARE(http.countRequests("GET", "/trpc/assets.get"), 1);
+    }
+    void libraryOriginalComesFromTheHost_data() {
+        QTest::addColumn<bool>("available");
+        QTest::newRow("original") << true;
+        QTest::newRow("missing") << false;
+    }
+    void libraryOriginalComesFromTheHost() {
+        QFETCH(bool, available);
+        QTemporaryDir cache;
+        auto transport = std::make_unique<OriginalTransport>(available);
+        const auto bodies = transport->bodies;
+        h::server::ServerOptions options;
+        options.baseUrl = "http://127.0.0.1:7777";
+        options.cacheRoot = cache.path().toStdString();
+        options.sharedFolders = {cache.filePath("no-shared-folder").toStdString()};
+        options.accountKey = "account";
+        options.transport = std::move(transport);
+        auto opened = h::server::open(std::move(options), {.readAssetMedia = true});
+        QVERIFY(opened);
+        const auto host = nt::server::shareHost(std::move(opened).value());
+        FrameExporter exporter(m_testCache.root());
+        exporter.setMediaHostForTest([host] { return host; });
+        // No capture helper runs here: a found original ends at the helper's start, a missing one before it.
+        exporter.captureForTest()->setExecutable(QDir(dirPath()).filePath("no-capture-helper"));
+        exporter.captureSource({{"id", "asset"}, {"mediaType", "image"}}, {}, 0);
+        QCOMPARE(exporter.state(), QString("capturing"));
+        QTRY_COMPARE_WITH_TIMEOUT(exporter.state(), QString("failed"), 10000);
+        if (available) {
+            QVERIFY2(exporter.error().contains("frame capture", Qt::CaseInsensitive), qPrintable(exporter.error()));
+            QCOMPARE(bodies->load(), 1);
+        } else {
+            QCOMPARE(exporter.error(), QString("The original media could not be downloaded. Reconnect and try again."));
+            QCOMPARE(bodies->load(), 0);
+        }
     }
     void cancellingDoesNotWaitForABlockedWorker() {
         // A Source capture can sit on another download's cache lock, which does not see an interruption.
