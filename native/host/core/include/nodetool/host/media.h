@@ -51,6 +51,13 @@ public:
     virtual std::unique_ptr<ByteReader> openReader() const = 0;
     virtual Op<void> whenComplete() const = 0;
 };
+// Immutable handle metadata. File opening is allowed on Work and caller workers.
+struct OpenedFile {
+    std::shared_ptr<const LeaseSource> source;
+    std::filesystem::path canonicalPath;
+    double modifiedAt = 0;
+};
+Result<OpenedFile> openFile(const std::filesystem::path& path, std::stop_token stop = {});
 }
 
 // One owning thread per lease. Clones and readers independently pin the open descriptor.

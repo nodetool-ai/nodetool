@@ -1,0 +1,663 @@
+#include <nodetool/host/server.h>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHostAddress>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMessageAuthenticationCode>
+#include <QRandomGenerator>
+#include <QUrl>
+#include <QUrlQuery>
+#include <QUuid>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+#include <algorithm>
+#include <cmath>
+#include <set>
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+
+namespace nodetool::host::server {
+namespace {
+namespace fs = std::filesystem;
+std::string refKey(const MediaRef& ref) { return std::to_string(static_cast<unsigned>(ref.kind)) + ":" + ref.id; }
+std::string header(const Response& response, const std::string& name) {
+    const auto found = response.headers.find(name);
+    return found == response.headers.end() ? std::string{} : found->second;
+}
+bool inside(const fs::path& path, const fs::path& root) {
+    auto a = path.begin(), b = root.begin();
+    while (a != path.end() && b != root.end() && *a == *b) { ++a; ++b; }
+    return b == root.end();
+}
+std::optional<std::uint64_t> sizeOf(const QJsonValue& value) {
+    const auto size = value.toDouble(-1);
+    if (!std::isfinite(size) || size < 0 || size > 9007199254740991.0 || std::floor(size) != size) return {};
+    return static_cast<std::uint64_t>(size);
+}
+Error statusError(int status) {
+    return {status == 404 ? Errc::NotFound : status == 401 || status == 403 ? Errc::Unauthorized : Errc::Offline,
+            "HTTP " + std::to_string(status), {}, status >= 500};
+}
+Result<QJsonValue> trpc(Result<Response> response) {
+    if (!response) return response.error();
+    const auto object = QJsonDocument::fromJson(QByteArray::fromStdString(response.value().body)).object();
+    if (object.contains("error")) {
+        const auto error = object.value("error").toObject();
+        const auto code = error.value("data").toObject().value("code").toString();
+        return Error{code == "NOT_FOUND" ? Errc::NotFound : code == "FORBIDDEN" ? Errc::NotGranted :
+            code == "UNAUTHORIZED" ? Errc::Unauthorized : Errc::Internal, error.value("message").toString().toStdString(), {}};
+    }
+    if (response.value().status != 200) return statusError(response.value().status);
+    const auto result = object.value("result").toObject();
+    if (!result.contains("data")) return Error{Errc::Corrupt, "missing tRPC result.data", {}};
+    return result.value("data");
+}
+std::string queryUrl(const QUrl& base, const QString& procedure, const QJsonObject& input) {
+    auto url = base.resolved(QUrl("/trpc/" + procedure));
+    url.setQuery("input=" + QString::fromLatin1(QUrl::toPercentEncoding(QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact)))), QUrl::StrictMode);
+    return url.toEncoded().toStdString();
+}
+bool loopback(const QUrl& url) {
+    QHostAddress address;
+    return (address.setAddress(url.host()) && address.isLoopback()) || url.host() == "localhost";
+}
+std::string serverKey(const QUrl& base) {
+    const auto port = base.port(base.scheme() == "https" ? 443 : 80);
+    const auto origin = base.scheme() + "://" + base.host().toLower() + ":" + QString::number(port);
+    auto host = base.host(); host.replace(':', '_');
+    auto prefix = (base.scheme() + "_" + host + "_" + QString::number(port)).left(46);
+    return (prefix + "-" + QString::fromStdString(cache::digest(origin.toStdString()).substr(0, 16))).toStdString();
+}
+bool sameOrigin(const QUrl& a, const QUrl& b) {
+    return a.scheme() == b.scheme() && a.host().toLower() == b.host().toLower() &&
+        a.port(a.scheme() == "https" ? 443 : 80) == b.port(b.scheme() == "https" ? 443 : 80);
+}
+// Immutable after resolution. localPath is exclusively from storage.localPaths.
+struct Representation {
+    cache::Key key;
+    std::string url;
+    fs::path localPath;
+    std::optional<double> modifiedAt;
+    std::string cacheKey;
+};
+// Immutable resolution snapshot once stored under State's mutex.
+struct Resolved {
+    Representation original;
+    std::optional<Representation> proxy, thumbnail;
+};
+// Receiver thread only during delivery. Store mutex guards the weak listener list.
+struct Watch {
+    std::weak_ptr<Receiver> receiver;
+    std::function<void(const MediaProgress&)> callback;
+};
+// Immutable queued request. Work owns the authorizer and Net owns its resulting request.
+struct PendingRequest { Request request; Sink sink; Reply reply; };
+// Thread-safe. mutex guards grants, resolution, proof, authorizer queue and admission.
+struct State : std::enable_shared_from_this<State> {
+    State(ServerOptions options, Grants initial)
+        : base(QString::fromStdString(options.baseUrl)), grants(std::move(initial)),
+          authorizer(std::move(options.authorizer)), token(std::move(options.token)), folders(std::move(options.sharedFolders)),
+          cache(cache::Options{std::move(options.cacheRoot), serverKey(base),
+              !options.accountKey.empty() ? "account-" + cache::digest(options.accountKey).substr(0, 24) :
+              !token.empty() ? "token-" + cache::digest(token).substr(0, 12) : "1", options.cacheBudget}),
+          work(std::make_shared<Lane>(Lane::workThreads())), net(options.transport ? std::move(options.transport) : makeTransport(options.connections)) {}
+    const QUrl base;
+    std::mutex mutex;
+    Grants grants;
+    const Authorizer authorizer;
+    const std::string token;
+    const std::vector<fs::path> folders;
+    cache::Cache cache;
+    // Admitted continuations and Host have independent lifetimes.
+    std::shared_ptr<Lane> work;
+    std::unique_ptr<Transport> net;
+    std::stop_source stop;
+    std::vector<std::weak_ptr<detail::TaskState>> cancellations;
+    std::size_t nextPrune = 256;
+    std::vector<std::weak_ptr<Watch>> watches;
+    std::map<std::string, Result<Resolved>> resolved;
+    std::map<std::string, std::vector<std::function<void(Result<Resolved>)>>> resolving;
+    std::vector<PendingRequest> authorizing;
+    bool authRunning = false;
+    std::function<bool()> signedOut;
+    bool proofStarted = false, proofDone = false;
+    fs::path provedFolder;
+    std::vector<std::function<void()>> proofWaiters;
+    // Value handed through the mutex-guarded path batch queue.
+    struct PathRequest { MediaRef ref; Resolved value; Priority priority; };
+    std::vector<PathRequest> pathRequests;
+    bool pathsScheduled = false;
+
+    template<class T> void track(const Completion<T>& completion) {
+        std::lock_guard lock(mutex);
+        if (stop.stop_requested()) completion.cancel();
+        else {
+            if (cancellations.size() >= nextPrune) {
+                std::erase_if(cancellations, [](const auto& weak) { return weak.expired(); });
+                nextPrune = std::max<std::size_t>(256, cancellations.size() * 2);
+            }
+            cancellations.push_back(completion.weakState());
+        }
+    }
+    bool post(Priority priority, std::function<void()> function) {
+        auto self = shared_from_this();
+        auto queued = work->post(priority, [self, function = std::move(function)](std::stop_token) { // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
+            try { function(); }
+            catch (const std::exception& exception) { self->failPending({Errc::Internal, exception.what(), {}}); }
+        });
+        return bool(queued);
+    }
+    void failPending(Error error) {
+        std::vector<std::weak_ptr<detail::TaskState>> pending;
+        { std::lock_guard lock(mutex); pending.swap(cancellations); }
+        for (auto& weak : pending) if (auto endpoint = weak.lock()) endpoint->fail(error);
+        cache.stop();
+    }
+    std::optional<Error> denied(const MediaRef& ref) {
+        Grants snapshot;
+        { std::lock_guard lock(mutex); snapshot = grants; }
+        if ((ref.kind == MediaRef::Kind::Asset && !snapshot.readAssetMedia) ||
+            (ref.kind == MediaRef::Kind::Package && !snapshot.readPackageMedia))
+            return Error{Errc::NotGranted, "media grant denied", ref.id};
+        if (ref.kind == MediaRef::Kind::File) {
+            // Empty grants never consult the filesystem.
+            if (snapshot.mediaRoots.empty()) return Error{Errc::NotGranted, "media root denied", ref.id};
+            std::error_code error;
+            const auto path = fs::canonical(ref.id, error);
+            if (!error) for (const auto& root : snapshot.mediaRoots) {
+                const auto canonical = fs::canonical(root, error);
+                if (!error && inside(path, canonical)) return {};
+            }
+            return Error{Errc::NotGranted, "media root denied", ref.id};
+        }
+        return {};
+    }
+    bool expired() {
+        std::function<bool()> check;
+        { std::lock_guard lock(mutex); check = signedOut; }
+        if (!check || !check()) return false;
+        cache.signOut();
+        return true;
+    }
+    void request(Request request, Sink sink, Reply reply) {
+        if (stop.stop_requested()) { reply(detail::cancelled()); return; }
+        if (expired()) { reply(Error{Errc::SignedOut, "account signed out", {}}); return; }
+        const auto url = base.resolved(QUrl(QString::fromStdString(request.url)));
+        if ((url.scheme() != "http" && url.scheme() != "https") || !url.userInfo().isEmpty()) {
+            reply(Error{Errc::Invalid, "unusable media URL", {}}); return;
+        }
+        request.url = url.toEncoded().toStdString();
+        request.headers["accept-encoding"] = "identity";
+        if (!sameOrigin(url, base)) { dispatch({std::move(request), std::move(sink), std::move(reply)}, {}); return; }
+        request.headers["x-nodetool-client"] = "native-host/0.1.0";
+        if (!authorizer) { dispatch({std::move(request), std::move(sink), std::move(reply)}, Authorization{token, {}}); return; }
+        bool start;
+        {
+            std::lock_guard lock(mutex);
+            authorizing.push_back({std::move(request), std::move(sink), std::move(reply)});
+            start = !authRunning;
+            authRunning = true;
+        }
+        if (!start) return;
+        auto self = shared_from_this();
+        (void)post(Priority::Interactive, [self] {
+            auto authorization = self->authorizer(self->stop.get_token());
+            std::vector<PendingRequest> waiting;
+            {
+                std::lock_guard lock(self->mutex);
+                waiting.swap(self->authorizing);
+                self->authRunning = false;
+                if (authorization) self->signedOut = authorization.value().signedOut;
+            }
+            for (auto& pending : waiting) {
+                if (!authorization) pending.reply(authorization.error());
+                else self->dispatch(std::move(pending), authorization.value());
+            }
+        });
+    }
+    void dispatch(PendingRequest pending, const Authorization& auth) {
+        if (auth.signedOut && auth.signedOut()) {
+            cache.signOut(); pending.reply(Error{Errc::SignedOut, "account signed out", {}}); return;
+        }
+        if (!auth.token.empty()) pending.request.headers["authorization"] = "Bearer " + auth.token;
+        auto self = shared_from_this();
+        if (auth.signedOut) net->watchSession(auth.signedOut, [weak = weak_from_this()] {
+            if (auto state = weak.lock()) (void)state->post(Priority::Interactive, [state] { state->cache.signOut(); });
+        });
+        const auto priority = pending.request.priority;
+        net->send(std::move(pending.request), std::move(pending.sink),
+            [self, reply = std::move(pending.reply), priority](Result<Response> response) mutable {
+                // No file work or metadata parse takes place on Net.
+                (void)self->post(priority, [self, reply = std::move(reply), response = std::move(response)]() mutable {
+                    if (self->expired()) reply(Error{Errc::SignedOut, "account signed out", {}});
+                    else reply(std::move(response));
+                });
+            }, stop.get_token());
+    }
+    void query(const QString& procedure, QJsonObject input, Priority priority, std::function<void(Result<QJsonValue>)> done) {
+        request(Request{queryUrl(base, procedure, input), {}, priority}, {}, [done = std::move(done)](Result<Response> response) { // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
+            done(trpc(std::move(response)));
+        });
+    }
+    void prove(std::function<void()> continuation) {
+        bool start = false;
+        bool ready;
+        {
+            std::lock_guard lock(mutex);
+            ready = proofDone;
+            if (!ready) {
+                proofWaiters.push_back(continuation);
+                start = !proofStarted;
+                proofStarted = true;
+            }
+        }
+        if (ready) { continuation(); return; }
+        if (!start) return;
+        auto self = shared_from_this();
+        if (!loopback(base) || folders.empty()) { finishProof({}); return; }
+        // Fresh nonce for every proof, including a new Host for the same folder.
+        QByteArray nonce;
+        for (int i = 0; i != 4; ++i) nonce += QByteArray::number(QRandomGenerator::system()->generate64(), 16).rightJustified(16, '0');
+        struct Candidate { fs::path folder; QByteArray secret; };
+        std::vector<Candidate> candidates;
+        for (const auto& folder : folders) {
+            std::error_code error;
+            const auto canonical = fs::canonical(folder, error);
+            if (error) continue;
+            const auto file = canonical / "server.instance.json";
+#ifndef _WIN32
+            struct stat info{};
+            if (::lstat(file.c_str(), &info) || !S_ISREG(info.st_mode) || (static_cast<unsigned>(info.st_mode) & 0777U) != 0600 || info.st_uid != ::geteuid()) continue;
+#endif
+            QFile input(QString::fromStdString(file.string()));
+            if (!input.open(QIODevice::ReadOnly) || input.size() > 4096) continue;
+            const auto object = QJsonDocument::fromJson(input.readAll()).object();
+            const auto secret = object.value("secret").toString().toLatin1();
+            if (secret.size() != 64 || !std::ranges::all_of(secret, [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }) ||
+                !object.value("schema_version").isString()) continue;
+            candidates.push_back({canonical, secret});
+        }
+        if (candidates.empty()) { finishProof({}); return; }
+        request(Request{base.resolved(QUrl("/ready")).toEncoded().toStdString(), {{"x-nodetool-folder-nonce", nonce.toStdString()}}, Priority::Interactive}, {},
+            [self, nonce, candidates = std::move(candidates)](Result<Response> response) {
+                fs::path proved;
+                if (response && response.value().status == 200) {
+                    const auto path = QUrl::fromPercentEncoding(QByteArray::fromStdString(header(response.value(), "x-nodetool-folder-path")));
+                    for (const auto& candidate : candidates) {
+                        if (path.toStdString() != candidate.folder.string()) continue;
+                        const auto folderKey = QMessageAuthenticationCode::hash("folder-v1", candidate.secret, QCryptographicHash::Sha256);
+                        const auto proof = "v1 " + QMessageAuthenticationCode::hash(nonce + "\n" + path.toUtf8(), folderKey, QCryptographicHash::Sha256).toHex();
+                        const auto actual = QByteArray::fromStdString(header(response.value(), "x-nodetool-folder-proof"));
+                        unsigned difference = static_cast<unsigned>(static_cast<unsigned>(proof.size()) ^ static_cast<unsigned>(actual.size()));
+                        for (qsizetype i = 0; i < proof.size() && i < actual.size(); ++i) difference |= static_cast<unsigned>(static_cast<unsigned char>(proof[i])) ^ static_cast<unsigned>(static_cast<unsigned char>(actual[i]));
+                        if (!difference) proved = candidate.folder;
+                    }
+                }
+                self->finishProof(std::move(proved));
+            });
+    }
+    void finishProof(fs::path proved) {
+        std::vector<std::function<void()>> waiting;
+        { std::lock_guard lock(mutex); proofDone = true; provedFolder = std::move(proved); waiting.swap(proofWaiters); }
+        for (auto& next : waiting) next();
+    }
+    void ensure(MediaRef ref, Priority priority, std::function<void(Result<Resolved>)> done) {
+        if (auto error = denied(ref)) { done(*error); return; }
+        if (expired()) { done(Error{Errc::SignedOut, "account signed out", ref.id}); return; }
+        if (stop.stop_requested()) { done(detail::cancelled()); return; }
+        const auto key = refKey(ref);
+        std::optional<Result<Resolved>> hit;
+        bool start = false;
+        {
+            std::lock_guard lock(mutex);
+            const auto found = resolved.find(key);
+            if (found != resolved.end()) hit.emplace(found->second);
+            else {
+                auto& waiting = resolving[key]; start = waiting.empty(); waiting.push_back(done);
+            }
+        }
+        if (hit) { done(std::move(*hit)); return; }
+        if (!start) return;
+        if (ref.kind == MediaRef::Kind::File) { lookup(ref, priority); return; }
+        auto self = shared_from_this();
+        prove([self, ref = std::move(ref), priority] { self->lookup(ref, priority); });
+    }
+    void save(const MediaRef& ref, Result<Resolved> value) {
+        std::vector<std::function<void(Result<Resolved>)>> waiting;
+        {
+            std::lock_guard lock(mutex);
+            if (stop.stop_requested()) return;
+            resolved.insert_or_assign(refKey(ref), value);
+            waiting = std::move(resolving[refKey(ref)]); resolving.erase(refKey(ref));
+        }
+        for (auto& done : waiting) done(value);
+    }
+    void lookup(MediaRef ref, Priority priority) {
+        auto self = shared_from_this();
+        if (ref.kind == MediaRef::Kind::File) {
+            Resolved value;
+            value.original.key = {ref.id, MediaVariant::Original, "local", {}, {}};
+            value.original.localPath = ref.id;
+            save(ref, value); return;
+        }
+        if (ref.kind == MediaRef::Kind::Package) {
+            auto key = QString::fromStdString(ref.id);
+            if (key.startsWith("package://")) key = key.mid(10);
+            if (key.isEmpty() || key.startsWith('/') || key.split('/').contains("..")) {
+                save(ref, Error{Errc::Invalid, "invalid package key", ref.id}); return;
+            }
+            const auto url = base.resolved(QUrl("/api/assets/packages/" + QString::fromLatin1(QUrl::toPercentEncoding(key, "/"))));
+            request(Request{url.toEncoded().toStdString(), {}, priority, true}, {}, [self, ref, priority, url](Result<Response> response) {
+                if (!response) { self->save(ref, response.error()); return; }
+                if (response.value().status != 200) { self->save(ref, statusError(response.value().status)); return; }
+                auto revision = header(response.value(), "etag");
+                if (revision.empty()) revision = header(response.value(), "last-modified") + ":" + header(response.value(), "content-length");
+                if (revision == ":") { self->save(ref, Error{Errc::Corrupt, "package has no revision", ref.id}); return; }
+                Resolved resolved;
+                bool valid = false;
+                const auto size = QByteArray::fromStdString(header(response.value(), "content-length")).toULongLong(&valid);
+                resolved.original = {{ref.id, MediaVariant::Package, cache::digest(revision), header(response.value(), "content-type"), valid ? std::optional<std::uint64_t>(size) : std::nullopt}, url.toEncoded().toStdString(), {}, {}};
+                self->localPaths(ref, std::move(resolved), priority);
+            });
+            return;
+        }
+        query("assets.get", {{"id", QString::fromStdString(ref.id)}}, priority, [self, ref, priority](Result<QJsonValue> response) {
+            if (!response) { auto error = response.error(); error.subject = ref.id; self->save(ref, error); return; }
+            const auto asset = response.value().toObject();
+            if (asset.value("content_type").toString() == "folder") { self->save(ref, Error{Errc::NotFound, "asset is a folder", ref.id}); return; }
+            if (asset.value("offline").toBool()) { self->save(ref, Error{Errc::Offline, "asset file is offline", ref.id}); return; }
+            const auto url = asset.value("get_url").toString();
+            if (url.isEmpty()) { self->save(ref, Error{Errc::NotFound, "asset has no URL", ref.id}); return; }
+            const auto contentType = asset.value("content_type").toString().toStdString();
+            auto make = [&](QString url, MediaVariant variant, std::string revision, std::optional<std::uint64_t> size) {
+                return Representation{{ref.id, variant, cache::digest(revision), contentType, size},
+                    self->base.resolved(QUrl(url)).toEncoded().toStdString(), {}, {}};
+            };
+            const auto revision = asset.value("updated_at").toString().toStdString() + ":" +
+                std::to_string(asset.value("size").toDouble(-1)) + ":" + contentType;
+            Resolved resolved;
+            resolved.original = make(url, MediaVariant::Original, revision, sizeOf(asset.value("size")));
+            const auto proxy = asset.value("proxy_url").toString();
+            const auto version = QUrlQuery(QUrl(proxy)).queryItemValue("v");
+            if (asset.value("proxy_status").toString() == "ready" && !proxy.isEmpty() && !version.isEmpty())
+                resolved.proxy = make(proxy, MediaVariant::Proxy, version.toStdString(), sizeOf(asset.value("proxy_size")));
+            const auto thumbnail = asset.value("thumb_url").toString();
+            if (!thumbnail.isEmpty()) resolved.thumbnail = make(thumbnail, MediaVariant::Thumbnail, revision, sizeOf(asset.value("thumb_size")));
+            self->localPaths(ref, std::move(resolved), priority);
+        });
+    }
+    void localPaths(MediaRef ref, Resolved value, Priority priority) {
+        bool proven;
+        bool schedule = false;
+        {
+            std::lock_guard lock(mutex);
+            proven = !provedFolder.empty();
+            if (proven) {
+                pathRequests.push_back({ref, value, priority});
+                schedule = !pathsScheduled;
+                pathsScheduled = true;
+            }
+        }
+        if (!proven) { save(ref, std::move(value)); return; }
+        if (schedule) {
+            auto self = shared_from_this();
+            (void)post(priority, [self] { self->flushPaths(); });
+        }
+    }
+    void flushPaths() {
+        std::vector<PathRequest> pending;
+        { std::lock_guard lock(mutex); pending.swap(pathRequests); pathsScheduled = false; }
+        // Work thread only until its response continuation takes ownership.
+        struct BatchPaths { MediaRef ref; Resolved value; };
+        // Batches and response continuations independently retain their resolution records.
+        std::vector<std::shared_ptr<BatchPaths>> records;
+        for (auto& item : pending) records.push_back(std::make_shared<BatchPaths>(BatchPaths{std::move(item.ref), std::move(item.value)}));
+        // One resolution's three variants stay in the same request.
+        auto self = shared_from_this();
+        std::size_t offset = 0;
+        while (offset < records.size()) {
+            QJsonArray uris;
+            std::vector<std::shared_ptr<BatchPaths>> batch;
+            while (offset < records.size()) {
+                const auto& record = records[offset];
+                const auto count = 1 + unsigned(bool(record->value.proxy)) + unsigned(bool(record->value.thumbnail));
+                if (uris.size() + count > 200) break;
+                uris.push_back(QString::fromStdString(record->value.original.url));
+                if (record->value.proxy) uris.push_back(QString::fromStdString(record->value.proxy->url));
+                if (record->value.thumbnail) uris.push_back(QString::fromStdString(record->value.thumbnail->url));
+                batch.push_back(record);
+                ++offset;
+            }
+            query("storage.localPaths", {{"uris", uris}, {"asset_ids", QJsonArray{}}}, Priority::Default,
+                [self, batch = std::move(batch)](Result<QJsonValue> response) mutable {
+                    const auto paths = response ? response.value().toObject().value("uris").toArray() : QJsonArray{};
+                    for (auto& record : batch) {
+                        auto apply = [&](Representation& representation) {
+                            for (const auto& row : paths) {
+                                const auto object = row.toObject();
+                                if (object.value("uri").toString().toStdString() != representation.url) continue;
+                                const auto path = object.value("path").toString();
+                                const auto size = sizeOf(object.value("size"));
+                                const auto modified = object.value("modified_at");
+                                if (path.isEmpty() || !size || !modified.isDouble()) continue;
+                                std::error_code error;
+                                const auto canonical = fs::canonical(path.toStdString(), error);
+                                const auto named = fs::path(path.toStdString()).lexically_normal();
+                                if (error || !named.is_absolute() || fs::is_symlink(fs::symlink_status(named))) continue;
+                                fs::path proved;
+                                { std::lock_guard lock(self->mutex); proved = self->provedFolder; }
+                                if (proved.empty() || (inside(named, proved) && !inside(canonical, proved))) continue;
+                                if (representation.key.size && *representation.key.size != *size) continue;
+                                representation.key.size = size;
+                                representation.localPath = canonical;
+                                representation.modifiedAt = modified.toDouble();
+                            }
+                        };
+                        apply(record->value.original);
+                        if (record->value.proxy) apply(*record->value.proxy);
+                        if (record->value.thumbnail) apply(*record->value.thumbnail);
+                        self->save(record->ref, std::move(record->value));
+                    }
+                });
+        }
+    }
+    void progress(const std::string& key, std::uint64_t present, std::uint64_t size) {
+        std::vector<std::weak_ptr<Watch>> listeners;
+        { std::lock_guard lock(mutex); std::erase_if(watches, [](const auto& weak) { return weak.expired(); }); listeners = watches; }
+        for (auto weak : listeners) if (auto watch = weak.lock()) if (auto receiver = watch->receiver.lock()) {
+            receiver->post([weak, progress = MediaProgress{key, present, size}, stop = stop.get_token()] {
+                if (auto live = weak.lock(); live && !live->receiver.expired() && !stop.stop_requested()) live->callback(progress);
+            });
+        }
+    }
+    void download(Representation representation, std::shared_ptr<cache::Writer> writer, Priority priority, unsigned attempt = 0, unsigned redirects = 0) {
+        auto self = shared_from_this();
+        // Acknowledgements and response completion independently retain transfer progress.
+        // Work lane only, serialized by Net acknowledgements between continuations.
+        struct TransferProgress { std::uint64_t received = 0; std::string key; std::optional<std::uint64_t> size; };
+        auto progress = std::make_shared<TransferProgress>();
+        progress->key = representation.cacheKey;
+        progress->size = representation.key.size;
+        Sink sink = [self, writer, progress, priority](Bytes bytes, std::function<void(Result<void>)> ack) {
+            // Both the queued write and failed admission can acknowledge the buffer.
+            auto acknowledge = std::make_shared<std::function<void(Result<void>)>>(std::move(ack));
+            if (!self->post(priority, [self, writer, progress, bytes = std::move(bytes), acknowledge]() mutable {
+                if (self->expired()) { auto error = Error{Errc::SignedOut, "account signed out", progress->key}; writer->fail(error); (*acknowledge)(error); return; }
+                auto result = writer->append(bytes.view());
+                if (result) {
+                    progress->received += bytes.size();
+                    self->progress(progress->key, progress->received, progress->size.value_or(progress->received));
+                }
+                (*acknowledge)(std::move(result));
+            })) (*acknowledge)(detail::cancelled());
+        };
+        auto url = representation.url;
+        request(Request{std::move(url), {}, priority}, std::move(sink),
+            [self, representation = std::move(representation), writer, priority, attempt, redirects, progress](Result<Response> response) mutable {
+                if (!response) {
+                    if (response.error().retryable && attempt < 3 && progress->received == 0) {
+                        self->download(std::move(representation), writer, priority, attempt + 1, redirects); return;
+                    }
+                    writer->fail(response.error()); return;
+                }
+                const auto status = response.value().status;
+                if (status >= 300 && status < 400 && redirects < 5 && progress->received == 0) {
+                    const auto location = header(response.value(), "location");
+                    if (!location.empty()) {
+                        representation.url = QUrl(QString::fromStdString(representation.url)).resolved(QUrl(QString::fromStdString(location))).toEncoded().toStdString();
+                        self->download(std::move(representation), writer, priority, attempt, redirects + 1); return;
+                    }
+                }
+                if ((status >= 500 || status == 429) && attempt < 3 && progress->received == 0) {
+                    self->download(std::move(representation), writer, priority, attempt + 1, redirects); return;
+                }
+                if (status != 200) { writer->fail(statusError(status)); return; }
+                const auto encoding = header(response.value(), "content-encoding");
+                if (!encoding.empty() && encoding != "identity") { writer->fail(Error{Errc::Corrupt, "encoded storage response", representation.key.asset}); return; }
+                bool valid = false;
+                const auto lengthText = header(response.value(), "content-length");
+                const auto length = QByteArray::fromStdString(lengthText).toULongLong(&valid);
+                if ((!lengthText.empty() && (!valid || length != progress->received)) ||
+                    (representation.key.size && *representation.key.size != progress->received)) {
+                    writer->fail(Error{Errc::Corrupt, "download byte count mismatch", representation.key.asset}); return;
+                }
+                if (auto result = writer->publish(); !result) { writer->fail(result.error()); return; }
+
+            });
+    }
+    void acquire(MediaRef ref, MediaRequest request, Completion<MediaLease> done) {
+        auto self = shared_from_this();
+        ensure(ref, request.priority, [self, ref, request, done](Result<Resolved> response) mutable {
+            if (auto error = self->denied(ref)) { done.complete(*error); return; }
+            if (!response) { done.complete(response.error()); return; }
+            auto representation = response.value().original;
+            if (request.use == MediaUse::Thumbnail && response.value().thumbnail) representation = *response.value().thumbnail;
+            else if ((request.use == MediaUse::Picture || request.use == MediaUse::Thumbnail) && response.value().proxy) representation = *response.value().proxy;
+            if (!representation.localPath.empty()) {
+                auto opened = detail::openFile(representation.localPath, self->stop.get_token());
+                if (opened && opened.value().canonicalPath == representation.localPath &&
+                    (!representation.key.size || opened.value().source->size() == *representation.key.size) &&
+                    (!representation.modifiedAt || std::trunc(opened.value().modifiedAt) == *representation.modifiedAt)) {
+                    if (ref.kind == MediaRef::Kind::File) {
+                        if (auto error = self->denied(MediaRef{MediaRef::Kind::File, opened.value().canonicalPath.string()})) { done.complete(*error); return; }
+                    }
+                    auto lease = self->cache.inPlace(representation.key, std::move(opened).value());
+                    if (lease) self->progress(std::string(lease.value().cacheKey()), lease.value().size(), lease.value().size());
+                    done.complete(std::move(lease)); return;
+                }
+                if (ref.kind == MediaRef::Kind::File) { done.complete(opened ? Error{Errc::Conflict, "file changed at open", ref.id} : opened.error()); return; }
+            }
+            auto admission = self->cache.acquire(representation.key);
+            if (!admission) { done.complete(admission.error()); return; }
+            auto writer = admission.value().writer;
+            representation.cacheKey = admission.value().lease.cacheKey();
+            self->progress(representation.cacheKey, admission.value().lease.complete() ? admission.value().lease.size() : 0, admission.value().lease.size());
+            done.complete(std::move(admission).value().lease);
+            if (writer) self->download(std::move(representation), std::move(writer), request.priority);
+        });
+    }
+};
+// Thread-safe. Every callback captures retained State, never the facade.
+class Store final : public MediaStore {
+public:
+    explicit Store(std::shared_ptr<State> state) : m_state(std::move(state)) {}
+    Op<void> resolve(std::span<const MediaRef> refs, Priority priority) override {
+        Completion<void> completion; auto op = completion.operation(); m_state->track(completion);
+        std::vector<MediaRef> copied(refs.begin(), refs.end());
+        auto state = m_state;
+        if (!state->post(priority, [state, refs = std::move(copied), priority, completion] {
+            for (const auto& ref : refs) if (auto error = state->denied(ref)) { completion.complete(*error); return; }
+            if (refs.empty()) { completion.complete({}); return; }
+            { std::lock_guard lock(state->mutex); for (const auto& ref : refs) state->resolved.erase(refKey(ref)); }
+            // Thread-safe batch count, guarded by its mutex across Work callbacks.
+            struct Batch { std::mutex mutex; std::size_t remaining = 0; };
+            auto batch = std::make_shared<Batch>(); batch->remaining = refs.size();
+            for (const auto& ref : refs) state->ensure(ref, priority, [batch, completion](Result<Resolved>) {
+                std::lock_guard lock(batch->mutex);
+                if (--batch->remaining == 0) completion.complete({});
+            });
+        })) completion.cancel();
+        return op;
+    }
+    Op<MediaLease> acquire(MediaRef ref, MediaRequest request) override {
+        Completion<MediaLease> completion; auto op = completion.operation(); m_state->track(completion);
+        auto state = m_state;
+        if (!state->post(request.priority, [state, ref = std::move(ref), request, completion] { state->acquire(ref, request, completion); })) completion.cancel();
+        return op;
+    }
+    void prefetch(MediaRef ref, MediaRequest request) override {
+        auto state = m_state;
+        (void)state->post(request.priority, [state, ref = std::move(ref), request] {
+            Completion<MediaLease> ignored;
+            state->acquire(ref, request, ignored);
+        });
+    }
+    Subscription watchProgress(std::shared_ptr<Receiver> receiver, std::function<void(const MediaProgress&)> fn) override {
+        auto watch = std::make_shared<Watch>(Watch{receiver, std::move(fn)});
+        std::lock_guard lock(m_state->mutex); m_state->watches.push_back(watch);
+        return Subscription(std::move(watch));
+    }
+private:
+    // Facade, admitted operations and Net retain independent state ownership.
+    std::shared_ptr<State> m_state;
+};
+// Thread-safe. Session mutex protects scope. The facade owns shutdown and its store.
+class ServerHost final : public Host {
+public:
+    explicit ServerHost(std::shared_ptr<State> state) : m_state(std::move(state)), m_store(m_state) {}
+    ServerHost(const ServerHost&) = delete;
+    ServerHost& operator=(const ServerHost&) = delete;
+    ~ServerHost() override { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::milliseconds(20)); }
+    MediaStore& media() override { return m_store; }
+    Grants grants() const override { std::lock_guard lock(m_state->mutex); return m_state->grants; }
+    void setProject(std::string id) override { std::lock_guard lock(m_state->mutex); m_state->grants.projectId = std::move(id); m_state->resolved.clear(); }
+    void grantMediaRoot(fs::path root) override { std::lock_guard lock(m_state->mutex); m_state->grants.mediaRoots.push_back(std::move(root)); }
+    std::string_view backend() const noexcept override { return "server"; }
+    std::string_view instanceId() const noexcept override { return m_instance; }
+    ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) override {
+        m_state->stop.request_stop();
+        std::vector<std::weak_ptr<detail::TaskState>> cancel;
+        {
+            std::lock_guard lock(m_state->mutex);
+            cancel.swap(m_state->cancellations);
+            m_state->resolving.clear(); m_state->proofWaiters.clear(); m_state->authorizing.clear();
+        }
+        for (auto& weak : cancel) if (auto completion = weak.lock()) completion->cancel(false);
+        m_state->cache.stop();
+        const auto net = m_state->net->shutdown(deadline);
+        const auto work = m_state->work->shutdown(deadline);
+        return net == ShutdownStatus::Complete && work == ShutdownStatus::Complete ? ShutdownStatus::Complete : ShutdownStatus::TimedOut;
+    }
+private:
+    // Timed-out work retains State independently of the Host facade.
+    std::shared_ptr<State> m_state;
+    Store m_store;
+    const std::string m_instance = cache::digest(QUuid::createUuid().toString().toStdString()).substr(0, 32);
+};
+}
+Result<std::unique_ptr<Host>> open(ServerOptions options, Grants grants) {
+    const QUrl base(QString::fromStdString(options.baseUrl));
+    if (!base.isValid() || base.host().isEmpty() || (base.scheme() != "http" && base.scheme() != "https") ||
+        !base.userInfo().isEmpty() || options.cacheRoot.empty() || (options.authorizer && options.accountKey.empty()) ||
+        (!loopback(base) && options.token.empty() && options.accountKey.empty()))
+        return Error{Errc::Invalid, "server needs a base URL, cache root and stable account key", {}};
+    if (options.sharedFolders.empty()) {
+#ifdef _WIN32
+        const auto root = qEnvironmentVariable("APPDATA", QDir::homePath() + "/AppData/Roaming");
+#else
+        const auto root = qEnvironmentVariable("XDG_DATA_HOME", QDir::homePath() + "/.local/share");
+#endif
+        options.sharedFolders.push_back((root + "/nodetool").toStdString());
+    }
+    try {
+        auto state = std::make_shared<State>(std::move(options), std::move(grants));
+        return std::unique_ptr<Host>(std::make_unique<ServerHost>(std::move(state)));
+    } catch (const std::exception& error) { return Error{Errc::Internal, error.what(), {}}; }
+}
+} // namespace nodetool::host::server

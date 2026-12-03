@@ -111,6 +111,7 @@ inline Error cancelled() { return {Errc::Cancelled, "operation cancelled", {}}; 
 struct TaskState {
     virtual ~TaskState() = default;
     virtual void cancel(bool silence) = 0;
+    virtual void fail(Error error) = 0;
     virtual bool pending() const = 0;
     virtual void assertReceiverThread() const = 0;
 };
@@ -225,6 +226,7 @@ template<class T> struct OpState final : TaskState, std::enable_shared_from_this
         complete(cancelled());
         stop.request_stop();
     }
+    void fail(Error error) override { complete(std::move(error)); }
     bool pending() const override {
         std::lock_guard lock(mutex);
         return !delivered && !silenced && !receiver.expired();
@@ -289,6 +291,7 @@ public:
     void complete(Result<T> value) const { m_state->complete(std::move(value)); }
     void cancel() const { m_state->cancel(false); }
     std::stop_token stopToken() const noexcept { return m_state->stop.get_token(); }
+    std::weak_ptr<detail::TaskState> weakState() const noexcept { return m_state; }
 private:
     std::shared_ptr<detail::OpState<T>> m_state;
 };

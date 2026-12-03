@@ -2,6 +2,7 @@
 #include "nodetool/host/detail/thread_role.h"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cassert>
 #include <system_error>
@@ -62,8 +63,16 @@ struct OpenFile final : detail::LeaseSource, std::enable_shared_from_this<OpenFi
 Result<MediaLease> MediaLease::openLocal(const std::filesystem::path& path, std::stop_token stop) {
     assert(role == ThreadRole::Worker);
     if (role != ThreadRole::Worker) return Error{Errc::WrongThread, "media open requires a worker thread", {}};
+    auto opened = detail::openFile(path, stop);
+    if (!opened) return opened.error();
+    return MediaLease(std::move(opened).value().source);
+}
+
+Result<detail::OpenedFile> detail::openFile(const std::filesystem::path& path, std::stop_token stop) {
     if (stop.stop_requested()) return cancelled();
+    // Leases and readers retain the descriptor independently of the caller.
     auto file = std::make_shared<OpenFile>();
+    detail::OpenedFile opened;
 #ifdef _WIN32
     file->fd = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                            nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
@@ -99,7 +108,15 @@ Result<MediaLease> MediaLease::openLocal(const std::filesystem::path& path, std:
             std::to_string(wide(info.nFileIndexHigh, info.nFileIndexLow));
     }
     file->key += ":" + std::to_string(changed);
-    file->key += ":" + std::to_string(wide(info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime));
+    const auto modified = wide(info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime);
+    file->key += ":" + std::to_string(modified);
+    opened.modifiedAt = static_cast<double>(modified / 10000) - 11644473600000.0;
+    std::wstring name(32768, L'\0');
+    const auto count = GetFinalPathNameByHandleW(file->fd, name.data(), static_cast<DWORD>(name.size()), FILE_NAME_NORMALIZED);
+    if (!count || count >= name.size()) return Error{Errc::Internal, "cannot identify opened media", {}};
+    name.resize(count);
+    if (name.starts_with(L"\\\\?\\")) name.erase(0, 4);
+    opened.canonicalPath = name;
 #else
     static_assert(sizeof(off_t) >= 8);
     do {
@@ -120,13 +137,24 @@ Result<MediaLease> MediaLease::openLocal(const std::filesystem::path& path, std:
 #endif
     if (info.st_size < 0) return Error{Errc::Corrupt, "negative file size", {}};
     file->length = static_cast<std::uint64_t>(info.st_size);
+    opened.modifiedAt = static_cast<double>(modified.tv_sec) * 1000.0 + static_cast<double>(modified.tv_nsec) / 1000000.0;
+#ifdef __APPLE__
+    std::array<char, 4096> name{};
+    if (::fcntl(file->fd, F_GETPATH, name.data()) != 0) return fileError({errno, std::generic_category()});
+    opened.canonicalPath = name.data();
+#else
+    std::error_code pathError;
+    opened.canonicalPath = std::filesystem::read_symlink("/proc/self/fd/" + std::to_string(file->fd), pathError);
+    if (pathError) return fileError(pathError);
+#endif
     file->key = "local:" + std::to_string(info.st_dev) + ":" + std::to_string(info.st_ino) + ":" +
         std::to_string(modified.tv_sec) + ":" + std::to_string(modified.tv_nsec) + ":" +
         std::to_string(changed.tv_sec) + ":" + std::to_string(changed.tv_nsec);
 #endif
     file->key += ":" + std::to_string(file->length);
     if (stop.stop_requested()) return cancelled();
-    return MediaLease(std::move(file));
+    opened.source = std::move(file);
+    return opened;
 }
 
 namespace {
