@@ -25,6 +25,9 @@ public:
     static QImage readImage(const LeasedInput& input, std::stop_token stop);
     static QSize imageSize(const LeasedInput& input, std::stop_token stop);
     ~StillImageSource() override;
+    // Stops the decode and hands its thread to the caller, which joins it off
+    // the render thread. Without this the destructor joins.
+    std::jthread retireWorker();
 
     QSize frameSize() const override { return m_size; }
     LayerFrame frameAt(const FrameContext& ctx, double sourceTimeMs) override;

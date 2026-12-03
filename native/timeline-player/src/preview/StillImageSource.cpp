@@ -87,6 +87,11 @@ StillImageSource::StillImageSource(LeasedInput input, QSize size, std::shared_pt
 // The stop ends a read in progress, so the join waits for at most one read call.
 StillImageSource::~StillImageSource() = default;
 
+std::jthread StillImageSource::retireWorker() {
+    m_worker.request_stop();
+    return std::move(m_worker);
+}
+
 LayerFrame StillImageSource::frameAt(const FrameContext& ctx, double) {
     LayerFrame frame;
     if (!m_texture) {

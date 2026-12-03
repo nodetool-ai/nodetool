@@ -41,9 +41,24 @@ SourcePool::~SourcePool() {
 }
 
 void SourcePool::clear() {
-    for (auto& [id, e] : m_entries) retire(e);
+    for (auto& [id, e] : m_entries) {
+        retire(e);
+        retireStill(e);
+    }
     m_entries.clear();
     m_open = 0;
+}
+
+void SourcePool::retireStill(Entry& e) {
+    if (!e.still) return;
+    std::jthread worker = static_cast<StillImageSource&>(*e.still).retireWorker();
+    e.still.reset();
+    if (!worker.joinable()) return;
+    {
+        std::lock_guard lock(m_reap->mutex);
+        m_reap->queue.push_back({.still = std::move(worker)});
+    }
+    m_reap->cv.notify_one();
 }
 
 void SourcePool::retire(Entry& e, bool stalled) {
@@ -54,7 +69,7 @@ void SourcePool::retire(Entry& e, bool stalled) {
     ++m_reap->retiring;
     {
         std::lock_guard lock(m_reap->mutex);
-        m_reap->queue.push_back({std::move(decoder), stalled});
+        m_reap->queue.push_back({std::move(decoder), stalled, {}});
     }
     m_reap->cv.notify_one();
 }
@@ -75,8 +90,10 @@ void SourcePool::reapLoop(Reaper& state) {
         // abandoned. A healthy worker ends in milliseconds once its I/O is
         // interrupted. A stalled one may be blocked in a call that never
         // returns, so it gets only a short grace.
-        FfmpegDecoder::stopWithin(std::move(r.decoder), std::chrono::milliseconds(stopping ? 0 : (r.stalled ? 100 : 1000)));
-        --state.retiring;
+        if (r.decoder) {
+            FfmpegDecoder::stopWithin(std::move(r.decoder), std::chrono::milliseconds(stopping ? 0 : (r.stalled ? 100 : 1000)));
+            --state.retiring;
+        }
     }
 }
 
@@ -236,6 +253,7 @@ void SourcePool::update(const Timeline& timeline, double timeMs, const std::set<
     }
     for (Entry& leftover : retiring) {
         retire(leftover);
+        retireStill(leftover);
     }
     int open = 0;
     for (const auto& [id, e] : m_entries) {

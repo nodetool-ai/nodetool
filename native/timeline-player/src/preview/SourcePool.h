@@ -113,6 +113,8 @@ private:
     // Render thread: drops the textures, hands the decoder to the retire thread.
     // A stalled decoder gets no grace time before it is abandoned.
     void retire(Entry& e, bool stalled = false);
+    // Render thread: hands a still image's decode thread to the retire thread.
+    void retireStill(Entry& e);
     struct Reaper;
     static void reapLoop(Reaper& state);
     std::optional<DecodeMode> modeFor(const std::string& mediaPath) const;
@@ -129,6 +131,9 @@ private:
     struct Retiring {
         std::unique_ptr<FfmpegDecoder> decoder;
         bool stalled = false;
+        // A still image decode. A test probe or a slow read can hold it, so the
+        // render thread never joins it.
+        std::jthread still;
     };
     struct Reaper {
         std::mutex mutex; // guards the retirement queue and shutdown flag
