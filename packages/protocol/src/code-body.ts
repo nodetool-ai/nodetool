@@ -187,10 +187,14 @@ function stripStringsAndComments(code: string): string {
 
 /**
  * Check for a real `return` statement — not one inside a string or comment.
+ *
+ * Delimited like {@link hasYieldStatement}: `return[1]`, `return{}`, `return-1`,
+ * a bare `return` at end of input and `if (a)return` are all real returns, while
+ * `a.return(1)` and `{ return: 1 }` are not.
  */
 export function hasReturnStatement(code: string): boolean {
   const stripped = stripStringsAndComments(code);
-  return /(?:^|[;\n{}\s])return[\s;(]/.test(stripped);
+  return /(?:^|[^.\w$])return(?![\w$])(?!\s*:)/.test(stripped);
 }
 
 /**
