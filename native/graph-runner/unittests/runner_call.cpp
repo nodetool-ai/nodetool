@@ -147,6 +147,18 @@ globalThis.__nodetool = {
         });
       });
     }
+    if (service === "garbage.make") {
+      // About 10 MB that is garbage once the call returns. The cycle keeps
+      // reference counting from freeing it, so only a collection does.
+      const garbage = [];
+      garbage.push(garbage);
+      for (let i = 0; i < 160; i++) garbage.push(new Array(8192).fill(i + 0.5));
+      (globalThis.__garbageRefs ??= []).push(new WeakRef(garbage));
+      return JSON.stringify({ length: garbage.length });
+    }
+    if (service === "garbage.live") {
+      return JSON.stringify({ live: (globalThis.__garbageRefs ?? []).filter((r) => r.deref() !== undefined).length });
+    }
     if (service === "spin.forever") {
       while (true) {}
     }
@@ -211,6 +223,21 @@ void invokesSyncAndAsyncServices(TestContext& ctx) {
   CHECK(ctx, j4["kind"] == "async");
   CHECK(ctx, j4["echoed"]["tag"] == "t");
   CHECK(ctx, runner.contextLoads() == 1);
+}
+
+// The garbage of a call is collected before the next call runs.
+void collectsGarbageAfterEachCall(TestContext& ctx) {
+  TempDir dir(ctx);
+  const fs::path bundle = dir.writeFile("guest.mjs", kServiceGuestScript);
+  gr::HostOptions options;
+  options.spareContext = false;
+  gr::GraphRunner runner(bundle.string(), std::move(options));
+  CHECK(ctx, runner.waitUntilLoaded(10000));
+  constexpr int kCalls = 8;
+  for (int i = 0; i < kCalls; ++i) CHECK(ctx, runner.call("garbage.make", "{}").ok());
+  const auto live = runner.call("garbage.live", "{}");
+  CHECK(ctx, live.ok());
+  CHECK(ctx, Json::parse(live.json)["live"] == 0);
 }
 
 void runsAsyncHostOperationsOnIoLane(TestContext& ctx) {
@@ -516,6 +543,7 @@ int main() {
     TestContext ctx;
     const std::vector<std::pair<const char*, std::function<void(TestContext&)>>> tests = {
         {"invokesSyncAndAsyncServices", invokesSyncAndAsyncServices},
+        {"collectsGarbageAfterEachCall", collectsGarbageAfterEachCall},
         {"runsAsyncHostOperationsOnIoLane", runsAsyncHostOperationsOnIoLane},
         {"reportsStructuredErrorsAndKeepsContext", reportsStructuredErrorsAndKeepsContext},
         {"reportsMissingDispatcherAndMissingBundle", reportsMissingDispatcherAndMissingBundle},

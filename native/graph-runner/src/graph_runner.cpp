@@ -978,6 +978,10 @@ void GraphRunner::Impl::runServiceCall(ServiceCall& call) {
     context.reset();
   }
   deliver(std::move(outcome));
+  // A call's garbage would wait for the next threshold collection, which a
+  // large heap sets far above its live size. Collect it before the next call.
+  // Jobs keep the threshold collection only.
+  if (context) context->engine->collectGarbage();
 }
 
 std::shared_ptr<AdmissionLedger> newAdmissionLedger(AdmissionLimits limits) {

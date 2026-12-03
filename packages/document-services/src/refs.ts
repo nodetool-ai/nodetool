@@ -545,6 +545,8 @@ export interface AttachTarget {
   user_id: string;
   /** The stored content before the save, null for a new document. */
   before: unknown;
+  /** `before` as a value, when the caller has parsed it already. */
+  parsedBefore?: unknown;
 }
 
 /** The attach rule's answer for one save. */
@@ -584,7 +586,7 @@ async function storedFiles(
   if (await DocumentRefs.hasSet(kind, document.id, key)) {
     return new Set(await DocumentRefs.filesOf(kind, document.id, "editor", key));
   }
-  return new Set(refsOf(kind, document.before));
+  return new Set(refsOf(kind, document.parsedBefore ?? document.before));
 }
 
 async function attachCheck(
@@ -626,7 +628,7 @@ async function attachCheck(
     }
     // The set omits files of the stored content that were never admitted,
     // such as those of rows saved before the rule. Walk it once to be sure.
-    storedWalk ??= new Set(exists ? refsOf(kind, document.before) : []);
+    storedWalk ??= new Set(exists ? refsOf(kind, document.parsedBefore ?? document.before) : []);
     if (storedWalk.has(file)) continue;
     return { unreadable: file, toAdmit: [], refs };
   }

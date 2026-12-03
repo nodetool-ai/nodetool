@@ -113,7 +113,9 @@ async function saveSteps(text) {
     }
   } else input = updateInput.parse(request);
   mark("check");
-  const current = seq.toDocument();
+  // As the timeline kind's prepare: one parse of the stored document, which
+  // the attach rule reads in place of the stored text, then dropped.
+  let current = seq.toDocument();
   mark("stored JSON.parse");
   const merged = {
     workingColorSpaceVersion: input.document.workingColorSpaceVersion ?? current.workingColorSpaceVersion,
@@ -143,7 +145,8 @@ async function saveSteps(text) {
   mark("stripped report");
   // The set function also takes the parsed value, which saves two parses.
   // As saveDocument: the stored text before, the sent document next.
-  const { toAdmit, refs } = await checkSaveAttach("timeline", { id: seq.id, user_id: seq.user_id, before: seq.document }, userId, input.document);
+  const { toAdmit, refs } = await checkSaveAttach("timeline", { id: seq.id, user_id: seq.user_id, before: seq.document, parsedBefore: current }, userId, input.document);
+  current = undefined;
   mark("attach rule");
   const writer = writerOf(userId, input.editingInstance);
 

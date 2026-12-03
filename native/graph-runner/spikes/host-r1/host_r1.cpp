@@ -228,6 +228,13 @@ public:
         });
     loop.run([&] { return settled.done; });
     loop.setPump(nullptr);
+    // As GraphRunner after a service call. SPIKE_NO_CALL_GC=1 leaves it out.
+    lastGcMs = 0;
+    if (!std::getenv("SPIKE_NO_CALL_GC")) {
+      const auto gc = Clock::now();
+      engine->collectGarbage();
+      lastGcMs = ms(gc);
+    }
     if (!settled.done) throw std::runtime_error(op + " did not settle");
     if (!settled.error.empty()) throw std::runtime_error(op + ": " + settled.error);
     return std::move(settled.value);
@@ -236,7 +243,7 @@ public:
   std::unique_ptr<js::Engine> engine;
   std::unique_ptr<gr::Guest> guest;
   Memory before{};
-  double engineMs = 0, readMs = 0, loadMs = 0, startMs = 0;
+  double engineMs = 0, readMs = 0, loadMs = 0, startMs = 0, lastGcMs = 0;
   size_t bundleBytes = 0;
 };
 
@@ -303,6 +310,7 @@ static int run(int argc, char** argv) {
         try {
           const std::string reply = host.call(op, sent);
           result["ms"] = ms(start);
+          result["gcMs"] = host.lastGcMs;
           if (step.value("keepReply", false)) result["reply"] = nlohmann::json::parse(reply);
           else result["replyBytes"] = reply.size();
         } catch (const std::exception& error) {

@@ -139,6 +139,11 @@ export interface SaveDocumentRequest<K extends RefDocumentKind = RefDocumentKind
 export interface SavePlan<K extends RefDocumentKind> {
   /** The content the attach rule reads, or undefined when the save has none. */
   content: unknown;
+  /**
+   * The stored content as prepare parsed it. The attach rule reads it instead
+   * of parsing the stored text again.
+   */
+  stored?: unknown;
   stripped: string[];
   /** The compare-and-set. It may call only the database. */
   write(expectedUpdatedAt: string): Promise<DocumentRows[K] | null>;
@@ -269,9 +274,8 @@ const timeline: DocumentKind<"timeline"> = {
       };
     }
     const writer = writerOf(request.userId, request.editingInstance);
-    fields.document = JSON.stringify(
-      mergedTimelineDocument(row.toDocument(), body.document)
-    );
+    const stored = row.toDocument();
+    fields.document = JSON.stringify(mergedTimelineDocument(stored, body.document));
     fields.schema_version = acceptedSchemaVersion(
       "timeline",
       row.schema_version,
@@ -285,6 +289,7 @@ const timeline: DocumentKind<"timeline"> = {
     });
     return {
       content: fields.document,
+      stored,
       stripped: strippedDocumentPaths(request.rawDocument, body.document),
       write: (expected) =>
         TimelineSequence.updateFieldsIfUnchanged(row.id, expected, fields, undefined, keep),

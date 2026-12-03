@@ -137,10 +137,17 @@ export async function saveDocument<K extends RefDocumentKind>(
       ? { toAdmit: [], refs: undefined }
       : await checkSaveAttach(
           request.kind,
-          { id, user_id: row.user_id, before: currentContent(request.kind, row) },
+          {
+            id,
+            user_id: row.user_id,
+            before: currentContent(request.kind, row),
+            parsedBefore: plan.stored
+          },
           userId,
           plan.content
         );
+  // The parsed stored content is not needed after the attach rule.
+  plan.stored = undefined;
 
   const { result, held } = await withHeldEffects(async (): Promise<Committed<K>> => {
     await lockDocumentRow(request.kind, id);

@@ -4,7 +4,7 @@
  */
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Asset, DocumentRefs, ModelObserver, Workflow, initTestDb } from "@nodetool-ai/models";
+import { Asset, DocumentRefs, ModelObserver, TimelineSequence, Workflow, initTestDb } from "@nodetool-ai/models";
 import * as protocol from "@nodetool-ai/protocol";
 import { createDocument } from "../src/lifecycle.js";
 import { saveDocument } from "../src/save.js";
@@ -77,4 +77,26 @@ it("keeps an unadmitted foreign file the stored content names when the set exist
   });
   await saveDocument({ kind: "workflow", id: row.id, userId: ALICE, body: { graph: graphOf(foreign) } });
   expect((await Workflow.get<Workflow>(row.id))?.graph).toEqual(graphOf(foreign));
+});
+
+it("parses the stored timeline document once per save", async () => {
+  // Without a set the attach rule walks the stored content, which the
+  // merge of the sent fields has parsed already.
+  const foreign = await asset(CAROL);
+  const document = { tracks: [{ id: "t1", name: `asset://${foreign}` }], clips: [], markers: [] };
+  const row = await createDocument({
+    kind: "timeline",
+    userId: ALICE,
+    body: { name: "T", projectId: "default", fps: 30, width: 64, height: 64, document, checkAttach: false }
+  } as Parameters<typeof createDocument>[0]);
+  await DocumentRefs.removeForDocument("timeline", row.id);
+  const stored = (await TimelineSequence.findById(row.id))!.document;
+  const parse = vi.spyOn(JSON, "parse");
+  try {
+    await saveDocument({ kind: "timeline", id: row.id, userId: ALICE, body: { document: { ...document, markers: [{ id: "m1", timeMs: 0, label: "M" }] } } });
+    expect(parse.mock.calls.filter(([text]) => text === stored)).toHaveLength(1);
+  } finally {
+    parse.mockRestore();
+  }
+  expect((await TimelineSequence.findById(row.id))!.toDocument().tracks).toEqual(document.tracks);
 });
