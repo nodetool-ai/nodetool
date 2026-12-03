@@ -32,13 +32,11 @@ import {
 } from "../../lib/example-storyboards.js";
 import { seedStylePresets } from "../../lib/style-presets.js";
 import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
-import { documents as documentsModule } from "@nodetool-ai/document-services/module";
-import { createNodeClient } from "@nodetool-ai/service-module";
 import {
   getStoryboard,
   listStoryboards
 } from "@nodetool-ai/document-services/reads/storyboards";
-import { documentSaveHost } from "../../lib/document-save-host.js";
+import { saveDocumentOf } from "../../lib/document-save-host.js";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
@@ -52,8 +50,6 @@ const listInput = z.object({
 const idInput = z.object({ id: z.string() });
 
 const okOutput = z.object({ ok: z.literal(true) });
-
-const documents = createNodeClient(documentsModule, documentSaveHost);
 
 /** One seeded preset, as the style step needs it: an id to apply, art to show. */
 const stylePresetEntity = z.object({
@@ -98,7 +94,7 @@ export const storyboardsRouter = router({
     .output(storyboardUpdateOutput)
     .mutation(({ ctx, input }) =>
       withDocumentRefusal(() =>
-        documents.save({ kind: "storyboard", ...input }, { userId: ctx.userId })
+        saveDocumentOf({ kind: "storyboard", ...input }, { userId: ctx.userId })
       )
     ),
 

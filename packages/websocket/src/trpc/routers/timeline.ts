@@ -62,9 +62,8 @@ import {
   timelineVersionResponse
 } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
-import { saveDocument } from "@nodetool-ai/document-services/save";
 import { getTimeline, listTimelines } from "@nodetool-ai/document-services/reads/timelines";
-import { documentSaveHost } from "../../lib/document-save-host.js";
+import { saveDocumentOf } from "../../lib/document-save-host.js";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
@@ -469,31 +468,14 @@ export const timelineRouter = router({
   update: protectedProcedure
     .input(checks.timelineUpdateInput)
     .output(checks.timelineUpdateOutput)
-    .mutation(async ({ ctx, input }) => {
-      const saved = await withDocumentRefusal(() =>
-        saveDocument({
-          kind: "timeline",
-          id: input.id,
-          userId: ctx.userId,
-          body: input,
-          baseUpdatedAt: input.baseUpdatedAt,
-          mutationId: input.mutationId,
-          editingInstance: input.editingInstance,
-          schemaVersion: input.schemaVersion,
-          legacyClient: ctx.clientProtocol == null,
-          host: documentSaveHost
-        })
-      );
-      const { replayed } = saved;
-      return {
-        ...saved.row.toTimelineSequence(),
-        ...(replayed && {
-          updatedAt: saved.revision.updatedAt,
-          schemaVersion: saved.revision.schemaVersion,
-          replayed
-        })
-      };
-    }),
+    .mutation(({ ctx, input }) =>
+      withDocumentRefusal(() =>
+        saveDocumentOf(
+          { kind: "timeline", ...input, legacyClient: ctx.clientProtocol == null },
+          { userId: ctx.userId }
+        )
+      )
+    ),
 
   delete: protectedProcedure
     .input(idInput)

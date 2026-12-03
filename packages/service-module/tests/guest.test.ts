@@ -43,8 +43,38 @@ const module = defineModule({
       output: { trusted: true },
       run: (_input: object, ctx) =>
         new Promise((resolve) => ctx.signal.addEventListener("abort", () => resolve(1)))
+    },
+    stale: {
+      shape: "call",
+      effect: "write",
+      input: z.object({}),
+      output: { trusted: true },
+      run: () => Promise.reject(new Error("stale"))
+    },
+    strict: {
+      shape: "call",
+      effect: "write",
+      input: {
+        parse(value: unknown) {
+          throw Object.assign(new Error("unknown keys"), {
+            issues: [{ path: [], message: "Unrecognized key", code: "unrecognized_keys" }],
+            data: { unknownFields: ["notAField"] }
+          });
+        }
+      },
+      output: { trusted: true },
+      run: () => Promise.resolve(1)
     }
-  }
+  },
+  errorOf: (error) =>
+    error instanceof Error && error.message === "stale"
+      ? {
+          code: "Conflict",
+          message: "Changed",
+          status: 409,
+          data: { currentUpdatedAt: "t2" }
+        }
+      : undefined
 });
 
 afterEach(() => {
@@ -85,6 +115,30 @@ describe("serveModule", () => {
       expect(result.error.code).toBe("Invalid");
       expect(result.error.issues?.map((i) => i.path)).toEqual([["to"]]);
     }
+  });
+
+  it("ends a conflict with the revision stored now", async () => {
+    const host = record();
+    serveModule(module, undefined);
+    const end = host.nextEnd();
+    globalThis.__module!.start("c5", "stale", { userId: "u" }, "{}");
+    await end;
+    expect(host.ends[0].result).toEqual({
+      ok: false,
+      error: { code: "Conflict", message: "Changed", status: 409, data: { currentUpdatedAt: "t2" } }
+    });
+  });
+
+  it("ends a refused input with the data its check gave", async () => {
+    const host = record();
+    serveModule(module, undefined);
+    const end = host.nextEnd();
+    globalThis.__module!.start("c6", "strict", { userId: "u" }, "{}");
+    await end;
+    expect(host.ends[0].result).toMatchObject({
+      ok: false,
+      error: { code: "Invalid", data: { unknownFields: ["notAField"] } }
+    });
   });
 
   it("ends with Cancelled after a cancel", async () => {

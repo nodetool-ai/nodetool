@@ -3,6 +3,15 @@
 import { runCall, type CallOptions } from "./run-call.js";
 import type { AnyProcedure, Caller, Procedure, ServiceModule } from "./types.js";
 
+export interface NodeClientOptions extends CallOptions {
+  /**
+   * The caller checked the input with the same schema, for example a tRPC
+   * `.input`, so the client does not check it again (D6). The guest entry
+   * always checks.
+   */
+  inputChecked?: boolean;
+}
+
 export interface ClientCallOptions {
   signal?: AbortSignal;
   callId?: string;
@@ -63,8 +72,9 @@ function stream<Item, O>(
 export function createNodeClient<Env, P extends Record<string, AnyProcedure<Env>>>(
   module: ServiceModule<Env, P>,
   env: Env,
-  options: CallOptions = {}
+  options: NodeClientOptions = {}
 ): NodeClient<P> {
+  const { inputChecked = false, ...callOptions } = options;
   const client: Record<string, unknown> = {};
   for (const [name, procedure] of Object.entries(module.procedures)) {
     if (procedure.transaction && !options.transaction) {
@@ -76,27 +86,28 @@ export function createNodeClient<Env, P extends Record<string, AnyProcedure<Env>
       input: unknown,
       caller: Caller,
       emit: (item: unknown) => void,
-      callOptions: ClientCallOptions = {}
+      perCall: ClientCallOptions = {}
     ) =>
       runCall(
         `${module.name}.${name}`,
         procedure,
         input,
         {
-          callId: callOptions.callId ?? crypto.randomUUID(),
+          callId: perCall.callId ?? crypto.randomUUID(),
           caller,
-          signal: callOptions.signal ?? new AbortController().signal,
+          signal: perCall.signal ?? new AbortController().signal,
           emit
         },
         env,
-        options
+        callOptions,
+        inputChecked
       );
     client[name] =
       procedure.shape === "stream"
-        ? (input: unknown, caller: Caller, callOptions?: ClientCallOptions) =>
-            stream((emit) => call(input, caller, emit, callOptions))
-        : (input: unknown, caller: Caller, callOptions?: ClientCallOptions) =>
-            call(input, caller, () => undefined, callOptions);
+        ? (input: unknown, caller: Caller, perCall?: ClientCallOptions) =>
+            stream((emit) => call(input, caller, emit, perCall))
+        : (input: unknown, caller: Caller, perCall?: ClientCallOptions) =>
+            call(input, caller, () => undefined, perCall);
   }
   // SAFETY: the loop adds one function of the mapped type per procedure.
   return client as NodeClient<P>;

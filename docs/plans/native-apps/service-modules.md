@@ -78,9 +78,9 @@ Capability`). This page says **need** for what a manifest declares and
 | D3 | Needs are declarative. Module code uses the Web and Node subset that the module contract provides. The Host installs only the APIs that the grants allow. On the server the same code uses Node's own APIs | Section 2, row 1 |
 | D4 | A fetch need lists origins and, per origin set, the secret name that the Host injects. Any other URL runs under `safeFetch` and never gets a key | `H:D21`, `H:D22`, `H:F66` |
 | D5 | Every procedure has one of two shapes: `call` (one result) or `stream` (items, then one result). Every call has an id and an `AbortSignal`. Cancel is part of the contract for both shapes | Section 1, rows Result and Cancel |
-| D6 | The module checks its input and its output with compiled checks from `@nodetool-ai/protocol/schema-checks`. A procedure may mark its output `trusted` when the module built it from checked parts. The other side does not check again | `docs/schema-checks.md:3-9`, `H:T9`, `H:T13` |
+| D6 | The module checks its input and its output with compiled checks from `@nodetool-ai/protocol/schema-checks`. A procedure may mark its output `trusted` when the module built it from checked parts. The other side does not check again. On the server a tRPC router keeps its `.input`, because the web client's input types come from it (`inferRouterInputs`) and the error formatter derives `UNKNOWN_FIELDS` and `zodError` from the tRPC input error (`error-formatter.ts`). That router is then the one input check: it calls the module through `createNodeClient(module, env, { inputChecked: true })`, which skips the module's input check. The guest entry always checks | `docs/schema-checks.md:3-9`, `H:T9`, `H:T13` |
 | D7 | `generate:service-modules` reads the manifests and writes a TypeScript client and a C++ transport header per module. The C++ header uses the generated structs of `H:D5` and `Bytes` for documents. It is private to the backend libraries | `H:D13`, `documents.h:56` |
-| D8 | A transaction never spans two calls. A procedure declares `transaction: true`, and the runtime runs the whole procedure in one `withTransaction`. A module with such a procedure declares `concurrency: "serial"` | The single-slot `AsyncLocalStorage` is correct only with one call at a time (`H:7.1`, `README.md:181-182`) |
+| D8 | A transaction never spans two calls. A procedure declares `transaction: true`, and the runtime runs the whole procedure in one `withTransaction`. A procedure that opens its own transactions leaves `transaction` out, and its manifest entry says `transaction: false`. `documents.save` is such a procedure: `saveDocument` holds its effects in its own transaction (`withHeldEffects`) and runs its third phase after the commit, so the procedure as a whole cannot be one transaction. A module with either kind of write procedure declares `concurrency: "serial"` | The single-slot `AsyncLocalStorage` is correct only with one call at a time (`H:7.1`, `README.md:181-182`) |
 | D9 | Lane, thread, priority, queue order, back-pressure and memory limits belong to the Host. A manifest states facts the Host needs for placement (`concurrency`, `effect` per procedure) and no thread or priority | `H:D10`, `H:D16`, `H:6.1` |
 | D10 | One loader, `gr::ModuleRuntime`, on `gr::js::Engine`. It loads bytecode, installs granted APIs, and runs one of two schedulers: serial or concurrent | Section 1, fact 2. `Engine` already compiles and loads module bytecode (`native/graph-runner/src/js/engine.h:137-146`) |
 | D11 | On the server a procedure call is a direct function call with typed values. No JSON step and no second runtime | A 5 MB `JSON.stringify` plus `JSON.parse` costs about 19 ms in Node for no gain (`README.md:26`) |
@@ -162,7 +162,11 @@ global with two.
 | Guest to Host | `__host.emit(callId, item)` | One stream item |
 | Guest to Host | `__host.end(callId, result)` | Exactly once per call: `{ok, value}` or `{ok: false, error}` |
 
-One error shape for all modules: `{code, message, status?, issues?}`. `code` is
+One error shape for all modules: `{code, message, status?, issues?, data?}`.
+`data` carries what a caller needs to act: `currentUpdatedAt` on `Conflict`,
+`unknownFields` on an `Invalid` input refused only for undeclared keys
+(`UNKNOWN_FIELDS`). `NotFound` has no data. An input check adds `data` to the
+error it throws, and a module's `errorOf` adds it to its own refusals. `code` is
 one of the `Result` codes of the Host (`NotGranted`, `Conflict`, `Invalid`,
 `Unauthorized`, `Cancelled`, `Unsupported`, `Internal`). `issues` holds the
 check issues with their paths. After a cancel the guest sends `end` with
@@ -235,7 +239,8 @@ the generated function. The public headers of `H:8` do not change.
 | Clock and logs | `Date.now`, `createLogger` | Host clock, Host log sink with the module name and call id |
 
 The server needs one new piece: `createNodeClient(module, env)`. It returns
-an object with one function per procedure. It runs the input check, opens the
+an object with one function per procedure. It runs the input check (unless
+the caller passed `inputChecked`, D6), opens the
 transaction when declared, calls `run`, and runs the output check. A stream
 procedure returns an `AsyncIterable` of items with a `result` promise.
 
@@ -289,7 +294,7 @@ chat path onto the module is optional (Q3).
 
 | Module | Procedures | Shape | Effect | Concurrency | Needs | Instances on the Host |
 |---|---|---|---|---|---|---|
-| `documents` | `load`, `save`, `create`, `remove` | call | `load` read, the rest write with `transaction` | serial | `db: write`, `folders: write` | Read instance (`query_only`, Read lane) and write instance (Write lane) |
+| `documents` | `load`, `save`, `create`, `remove` | call | `load` read, the rest write. `save` manages its own transaction (D8) | serial | `db: write`, `folders: write` | Read instance (`query_only`, Read lane) and write instance (Write lane) |
 | `rows` | `get`, `list`, `resolveAssets` per served kind (`H:M4`) | call | read | serial | `db: read` | The read instance of `documents`, same runtime (Q2) |
 | `providers` | `listProviders`, `listModels`, `embed`, `generate` | call | read | concurrent | `fetch` per provider with `secret`, `publicFetch` | One, on the Provider lane |
 | | `chat`, `turn` | stream | read | | plus `sandbox` for `turn` (`H:D24`) | |
@@ -323,7 +328,7 @@ change no behavior and can start earlier.
 
 | # | Step | Removes | Tests |
 |---|---|---|---|
-| S1 | `packages/service-module`: types, `defineModule`, `createNodeClient`, `serveModule`. `documents` module in `packages/document-services`, with the save rules and response shaping moved out of `packages/websocket` (`README.md:199-204`). One router (`storyboards`) calls the client | The per-router copies of the save call for that kind | Unit tests of `createNodeClient`: input issue paths equal Zod's, a throw in `run` rolls the transaction back, a cancel before `run` gives `Cancelled`. The storyboard router tests pass unchanged |
+| S1 | `packages/service-module`: types, `defineModule`, `createNodeClient`, `serveModule`. `documents` module in `packages/document-services`, with the save rules and response shaping moved out of `packages/websocket` (`README.md:199-204`). Every document kind's save (storyboard, timeline, script, sketch, JS script, mini app, workflow autosave and `saveWorkflow`) calls `documents.save` through the client | The per-router `saveDocument` calls and response shaping | Unit tests of `createNodeClient`: input issue paths equal Zod's, a throw in `run` rolls the transaction back, a cancel before `run` gives `Cancelled`. The storyboard router tests pass unchanged |
 | S2 | `native/graph-runner/guest/module-build.mjs`: one build function with the contract plugins, a slice table per module, the manifest file and the bytecode step. `guest/build.mjs` calls it | Nothing yet. The job guest output must be byte-equal before and after | A build test: the job guest bundle hash is unchanged. A module with a need that the contract cannot provide fails the build with the specifier's name |
 | S3 | With `H:M4`: `gr::ModuleRuntime` with the serial scheduler, the grants and the `query_only` option. The `rows` procedures. `generate:service-modules` writes the C++ transport and the TypeScript client | `callService`, the `host.db.*` dispatcher (`context.mjs:1184-1272`), `GraphRunner::call` as the Host data path (`H:10`, Drop column) | Loader tests under ASan and TSan: manifest mismatch, missing grant, cancel within `H:T10`, shutdown with an open call. `generate:service-modules:check` fails on drift. The row cases of `H:M4` |
 | S4 | With `H:M6`: the write instance of `documents`. The single-slot store and the folder grants in the loader | `host/models-documents.mjs` (652 lines), `spikes/host-r1/` with its nine shims and its copied package, the copy of the idle collection rule (`host_r1.cpp:232-234`) | The save and lost-ack suite of `H:M6` runs once per runtime from one case list. A second `start` on a serial instance is refused. `H:T7`, `H:T9`, `H:T12`, `H:T13` are recorded again |

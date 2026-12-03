@@ -35,7 +35,6 @@ import {
   applicationBundle,
   applicationReleaseResponse,
   applicationResponse,
-  patchApplicationInput,
   type ApplicationBundleSchema,
   type ApplicationListItem,
   type ApplicationReleaseResponse,
@@ -43,14 +42,16 @@ import {
   type CreateApplicationInput,
   type ImportApplicationBundleInput
 } from "@nodetool-ai/protocol/api-schemas/applications.js";
-import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
 import {
   createDocument,
   insertApplication,
   removeDocument
 } from "@nodetool-ai/document-services/lifecycle";
-import { saveDocument } from "@nodetool-ai/document-services/save";
-import { documentSaveHost } from "./document-save-host.js";
+import type {
+  UpdateApplicationInput,
+  UpdateApplicationOutput
+} from "@nodetool-ai/document-services/module";
+import { saveDocumentOf } from "./document-save-host.js";
 import { ApiErrorCode } from "../error-codes.js";
 import { throwApiError, withDocumentRefusal } from "../trpc/error-formatter.js";
 import { isRecord, isString } from "./wire-values.js";
@@ -64,29 +65,12 @@ export const listApplicationsInput = z.object({
 
 export const applicationIdInput = z.object({ id: z.string() });
 
-// An intersection would hide the unknown keys of the strict document.
-export const updateApplicationInput = z
-  .object({
-    ...patchApplicationInput.shape,
-    id: z.string(),
-    baseUpdatedAt: z.string().optional(),
-    /** See `editingInstanceId` in the protocol's sync.ts. */
-    editingInstance: sync.editingInstanceId.optional(),
-    /** See `documentMutationId` in the protocol's sync.ts. */
-    mutationId: sync.documentMutationId.optional()
-  })
-  .refine(
-    (value) => value.name !== undefined || value.description !== undefined || value.document !== undefined,
-    { message: "At least one field must be provided" }
-  );
-
-/** The stored row, and whether the save was committed before. */
-export const updateApplicationOutput = applicationResponse.extend({
-  replayed: z.literal(true).optional()
-});
-export type UpdateApplicationOutput = z.infer<typeof updateApplicationOutput>;
-
-export type UpdateApplicationInput = z.infer<typeof updateApplicationInput>;
+export {
+  updateApplicationInput,
+  updateApplicationOutput,
+  type UpdateApplicationInput,
+  type UpdateApplicationOutput
+} from "@nodetool-ai/document-services/module";
 
 export function toListItem(app: Application): ApplicationListItem {
   const document = app.toDocument();
@@ -402,25 +386,7 @@ export async function updateApplication(
   userId: string,
   input: UpdateApplicationInput
 ): Promise<UpdateApplicationOutput> {
-  const saved = await withDocumentRefusal(() =>
-    saveDocument({
-      kind: "application",
-      id: input.id,
-      userId,
-      body: input,
-      baseUpdatedAt: input.baseUpdatedAt,
-      mutationId: input.mutationId,
-      editingInstance: input.editingInstance,
-      host: documentSaveHost
-    })
-  );
-  return {
-    ...applicationResponse.parse(saved.row.toResponse()),
-    ...(saved.replayed && {
-      updatedAt: saved.revision.updatedAt,
-      replayed: true as const
-    })
-  };
+  return withDocumentRefusal(() => saveDocumentOf({ kind: "application", ...input }, { userId }));
 }
 
 /** Delete the app together with its versions, ledger and budget. */

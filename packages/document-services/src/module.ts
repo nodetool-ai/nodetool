@@ -1,35 +1,213 @@
 /**
  * The `documents` service module. The server calls it through
- * `createNodeClient`, and the Host's write guest will bundle it. Only the
- * storyboard kind saves through it so far. The other kinds still call
- * `saveDocument` from their routers.
+ * `createNodeClient`, and the Host's write guest will bundle it. `save`
+ * takes the update input of one document kind and answers that kind's
+ * update output.
  */
 
 import { z } from "zod";
 import {
   defineModule,
   type Check,
-  type ModuleErrorShape
+  type ModuleErrorShape,
+  type NodeClient
 } from "@nodetool-ai/service-module";
+import type { Caller } from "@nodetool-ai/service-module";
+import { unknownFieldPaths } from "@nodetool-ai/protocol/api-schemas/strict-schema.js";
+import { isSchemaCheckError } from "@nodetool-ai/protocol/schema-checks/runtime.js";
+import type { Workflow } from "@nodetool-ai/models";
+import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
+import {
+  applicationResponse,
+  patchApplicationInput
+} from "@nodetool-ai/protocol/api-schemas/applications.js";
+import {
+  jsScriptResponse,
+  patchJsScriptInput
+} from "@nodetool-ai/protocol/api-schemas/js-scripts.js";
 import type {
   StoryboardUpdateInput,
   StoryboardUpdateOutput
 } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
+import type {
+  TimelineUpdateInput,
+  TimelineUpdateOutput
+} from "@nodetool-ai/protocol/api-schemas/timeline.js";
+import type {
+  ScriptUpdateInput,
+  ScriptUpdateOutput
+} from "@nodetool-ai/protocol/api-schemas/scripts.js";
+import type {
+  ImageDocumentUpdateInput,
+  ImageDocumentUpdateOutput
+} from "@nodetool-ai/protocol/api-schemas/sketch.js";
 import {
   storyboardResponse,
   storyboardUpdateInput
 } from "@nodetool-ai/protocol/schema-checks/storyboards.js";
-import { saveDocument, type SaveHost } from "./save.js";
+import { timelineUpdateInput } from "@nodetool-ai/protocol/schema-checks/timeline.js";
+import {
+  scriptResponse,
+  scriptUpdateInput
+} from "@nodetool-ai/protocol/schema-checks/scripts.js";
+import { imageDocumentUpdateInput } from "@nodetool-ai/protocol/schema-checks/sketch.js";
+import { saveDocument, type SaveHost, type WorkflowSaveBody } from "./save.js";
 import { isDocumentSaveRefusal } from "./save-rules.js";
 
-export type DocumentSaveInput = { kind: "storyboard" } & StoryboardUpdateInput;
+// An intersection would hide the unknown keys of the strict document.
+export const jsScriptUpdateInput = z
+  .object({
+    ...patchJsScriptInput.shape,
+    id: z.string(),
+    baseUpdatedAt: z.string().optional(),
+    /** See `editingInstanceId` in the protocol's sync.ts. */
+    editingInstance: sync.editingInstanceId.optional(),
+    /** See `documentMutationId` in the protocol's sync.ts. */
+    mutationId: sync.documentMutationId.optional()
+  })
+  .refine((value) => value.name !== undefined || value.document !== undefined, {
+    message: "At least one field must be provided"
+  });
+export type JsScriptUpdateInput = z.infer<typeof jsScriptUpdateInput>;
 
-const servedKind = z.object({ kind: z.literal("storyboard") });
+/** The stored row, and whether the save was committed before. */
+export const jsScriptUpdateOutput = jsScriptResponse.extend({
+  replayed: z.literal(true).optional()
+});
+export type JsScriptUpdateOutput = z.infer<typeof jsScriptUpdateOutput>;
+
+// An intersection would hide the unknown keys of the strict document.
+export const updateApplicationInput = z
+  .object({
+    ...patchApplicationInput.shape,
+    id: z.string(),
+    baseUpdatedAt: z.string().optional(),
+    /** See `editingInstanceId` in the protocol's sync.ts. */
+    editingInstance: sync.editingInstanceId.optional(),
+    /** See `documentMutationId` in the protocol's sync.ts. */
+    mutationId: sync.documentMutationId.optional()
+  })
+  .refine(
+    (value) =>
+      value.name !== undefined || value.description !== undefined || value.document !== undefined,
+    { message: "At least one field must be provided" }
+  );
+export type UpdateApplicationInput = z.infer<typeof updateApplicationInput>;
+
+/** The stored row, and whether the save was committed before. */
+export const updateApplicationOutput = applicationResponse.extend({
+  replayed: z.literal(true).optional()
+});
+export type UpdateApplicationOutput = z.infer<typeof updateApplicationOutput>;
+
+/** A workflow save. The server builds the body, so it has no wire schema. */
+export interface WorkflowSaveInput {
+  id: string;
+  body: WorkflowSaveBody;
+  baseUpdatedAt?: string;
+  mutationId?: string;
+  editingInstance?: string;
+  schemaVersion?: number;
+  legacyClient?: boolean;
+}
+
+const workflowSaveInput = z.object({
+  id: z.string(),
+  body: z.looseObject({
+    graph: z.looseObject({ nodes: z.array(z.unknown()), edges: z.array(z.unknown()) })
+  }),
+  baseUpdatedAt: z.string().optional(),
+  mutationId: z.string().optional(),
+  editingInstance: z.string().optional(),
+  schemaVersion: z.number().int().optional(),
+  legacyClient: z.boolean().optional()
+});
+
+/** Column values of a row, as `toRow` gives them. */
+type Columns = ReturnType<Workflow["toRow"]>;
+
+/** The stored workflow and the version row as column values. */
+export interface WorkflowSaveOutput {
+  row: Columns;
+  snapshot: Columns | null;
+  updatedAt: string;
+  schemaVersion: number;
+  projectId: string;
+  replayed: boolean;
+}
+
+/** The input and the output of `save` for each document kind. */
+export interface DocumentSaves {
+  storyboard: { input: StoryboardUpdateInput; output: StoryboardUpdateOutput };
+  timeline: {
+    /** `legacyClient`: the request had no protocol header. */
+    input: TimelineUpdateInput & { legacyClient?: boolean };
+    output: TimelineUpdateOutput;
+  };
+  script: { input: ScriptUpdateInput; output: ScriptUpdateOutput };
+  sketch: { input: ImageDocumentUpdateInput; output: ImageDocumentUpdateOutput };
+  jsscript: { input: JsScriptUpdateInput; output: JsScriptUpdateOutput };
+  application: { input: UpdateApplicationInput; output: UpdateApplicationOutput };
+  workflow: { input: WorkflowSaveInput; output: WorkflowSaveOutput };
+}
+
+export type DocumentSaveKind = keyof DocumentSaves;
+
+export type DocumentSaveInputOf<K extends DocumentSaveKind> = { kind: K } & DocumentSaves[K]["input"];
+
+export type DocumentSaveInput = { [K in DocumentSaveKind]: DocumentSaveInputOf<K> }[DocumentSaveKind];
+
+export type DocumentSaveOutput = DocumentSaves[DocumentSaveKind]["output"];
+
+/** The input check of each kind, without `kind`. */
+const kindChecks = {
+  storyboard: storyboardUpdateInput,
+  timeline: {
+    parse(value) {
+      const { legacyClient, ...rest } = z
+        .looseObject({ legacyClient: z.boolean().optional() })
+        .parse(value);
+      return {
+        ...timelineUpdateInput.parse(rest),
+        ...(legacyClient !== undefined && { legacyClient })
+      };
+    }
+  },
+  script: scriptUpdateInput,
+  sketch: imageDocumentUpdateInput,
+  jsscript: jsScriptUpdateInput,
+  application: updateApplicationInput,
+  workflow: {
+    parse(value) {
+      // SAFETY: the check covers the graph the save reads. The other body
+      // fields are server-built columns that `saveDocument` copies.
+      return workflowSaveInput.parse(value) as WorkflowSaveInput;
+    }
+  }
+} satisfies { [K in DocumentSaveKind]: Check<DocumentSaves[K]["input"]> };
+
+const kindOf = z.looseObject({
+  // SAFETY: the keys of `kindChecks` are exactly the document save kinds.
+  kind: z.enum(Object.keys(kindChecks) as [DocumentSaveKind, ...DocumentSaveKind[]])
+});
+
+/** Adds the unknown fields to a refusal of a strict schema (UNKNOWN_FIELDS). */
+function withUnknownFields(error: Error): Error {
+  if (!(error instanceof z.ZodError) && !isSchemaCheckError(error)) return error;
+  // SAFETY: both error types carry Zod issues.
+  const unknownFields = unknownFieldPaths(error.issues as Parameters<typeof unknownFieldPaths>[0]);
+  return unknownFields ? Object.assign(error, { data: { unknownFields } }) : error;
+}
 
 const saveInput: Check<DocumentSaveInput> = {
   parse(value) {
-    const { kind } = servedKind.parse(value);
-    return { kind, ...storyboardUpdateInput.parse(value) };
+    const { kind, ...rest } = kindOf.parse(value);
+    try {
+      // SAFETY: `kind` selected the check of the same kind.
+      return { kind, ...kindChecks[kind].parse(rest) } as DocumentSaveInput;
+    } catch (error) {
+      throw error instanceof Error ? withUnknownFields(error) : error;
+    }
   }
 };
 
@@ -49,9 +227,96 @@ function codeOf(status: number): ModuleErrorShape["code"] {
   }
 }
 
+async function save(
+  input: DocumentSaveInput,
+  userId: string,
+  host: SaveHost
+): Promise<DocumentSaveOutput> {
+  const common = {
+    id: input.id,
+    userId,
+    baseUpdatedAt: input.baseUpdatedAt,
+    mutationId: input.mutationId,
+    editingInstance: input.editingInstance,
+    host
+  };
+  switch (input.kind) {
+    case "storyboard": {
+      const saved = await saveDocument({ ...common, kind: input.kind, body: input });
+      return {
+        ...storyboardResponse.parse(saved.row.toResponse()),
+        ...(saved.replayed && { updatedAt: saved.revision.updatedAt, replayed: saved.replayed })
+      };
+    }
+    case "timeline": {
+      const { legacyClient, ...body } = input;
+      const saved = await saveDocument({
+        ...common,
+        kind: input.kind,
+        body,
+        schemaVersion: input.schemaVersion,
+        legacyClient
+      });
+      return {
+        ...saved.row.toTimelineSequence(),
+        ...(saved.replayed && {
+          updatedAt: saved.revision.updatedAt,
+          schemaVersion: saved.revision.schemaVersion,
+          replayed: saved.replayed
+        })
+      };
+    }
+    case "script": {
+      const saved = await saveDocument({ ...common, kind: input.kind, body: input });
+      return {
+        ...scriptResponse.parse(saved.row.toResponse()),
+        ...(saved.replayed && { updatedAt: saved.revision.updatedAt, replayed: saved.replayed })
+      };
+    }
+    case "sketch": {
+      const saved = await saveDocument({ ...common, kind: input.kind, body: input });
+      return {
+        ...saved.row.toResponse(),
+        ...(saved.replayed && { updatedAt: saved.revision.updatedAt, replayed: saved.replayed })
+      };
+    }
+    case "jsscript": {
+      const saved = await saveDocument({ ...common, kind: input.kind, body: input });
+      return {
+        ...jsScriptResponse.parse(saved.row.toResponse()),
+        ...(saved.replayed && { updatedAt: saved.revision.updatedAt, replayed: saved.replayed })
+      };
+    }
+    case "application": {
+      const saved = await saveDocument({ ...common, kind: input.kind, body: input });
+      return {
+        ...applicationResponse.parse(saved.row.toResponse()),
+        ...(saved.replayed && { updatedAt: saved.revision.updatedAt, replayed: true as const })
+      };
+    }
+    case "workflow": {
+      const saved = await saveDocument({
+        ...common,
+        kind: input.kind,
+        body: input.body,
+        schemaVersion: input.schemaVersion,
+        legacyClient: input.legacyClient
+      });
+      return {
+        row: saved.row.toRow(),
+        snapshot: saved.snapshot?.toRow() ?? null,
+        updatedAt: saved.revision.updatedAt,
+        schemaVersion: saved.revision.schemaVersion,
+        projectId: saved.projectId,
+        replayed: saved.replayed
+      };
+    }
+  }
+}
+
 export const documents = defineModule({
   name: "documents",
-  version: 1,
+  version: 2,
   hostApi: 1,
   concurrency: "serial",
   needs: { db: "write", folders: "write" },
@@ -59,30 +324,13 @@ export const documents = defineModule({
     save: {
       shape: "call",
       effect: "write",
-      // saveDocument opens its own transaction. Its third phase must run
-      // after the commit, so the procedure as a whole is not one transaction.
+      // No `transaction`: saveDocument opens its own transaction and runs its
+      // third phase after the commit (D8).
       input: saveInput,
-      // Built from the row through the compiled storyboardResponse check.
+      // Each branch builds the answer from the row it wrote.
       output: { trusted: true },
-      async run(input: DocumentSaveInput, ctx, host: SaveHost): Promise<StoryboardUpdateOutput> {
-        const saved = await saveDocument({
-          kind: input.kind,
-          id: input.id,
-          userId: ctx.caller.userId,
-          body: input,
-          baseUpdatedAt: input.baseUpdatedAt,
-          mutationId: input.mutationId,
-          editingInstance: input.editingInstance,
-          host
-        });
-        return {
-          ...storyboardResponse.parse(saved.row.toResponse()),
-          ...(saved.replayed && {
-            updatedAt: saved.revision.updatedAt,
-            replayed: saved.replayed
-          })
-        };
-      }
+      run: (input: DocumentSaveInput, ctx, host: SaveHost): Promise<DocumentSaveOutput> =>
+        save(input, ctx.caller.userId, host)
     }
   },
   errorOf(error) {
@@ -90,7 +338,27 @@ export const documents = defineModule({
     return {
       code: codeOf(error.status),
       message: error.message,
-      status: error.status
+      status: error.status,
+      ...(error.currentUpdatedAt !== undefined && {
+        data: { currentUpdatedAt: error.currentUpdatedAt }
+      })
     };
   }
 });
+
+export type DocumentsClient = NodeClient<typeof documents.procedures>;
+
+export type TypedSave = <K extends DocumentSaveKind>(
+  input: DocumentSaveInputOf<K>,
+  caller: Caller
+) => Promise<DocumentSaves[K]["output"]>;
+
+/** `save` of `client`, typed by the kind of its input. */
+export function saveThrough(client: DocumentsClient): TypedSave {
+  return <K extends DocumentSaveKind>(
+    input: DocumentSaveInputOf<K>,
+    caller: Caller
+  ): Promise<DocumentSaves[K]["output"]> =>
+    // SAFETY: `save` answers the output of the kind of its input.
+    client.save(input as DocumentSaveInput, caller) as Promise<DocumentSaves[K]["output"]>;
+}

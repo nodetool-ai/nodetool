@@ -18,7 +18,6 @@ import {
   removeDocument
 } from "@nodetool-ai/document-services/lifecycle";
 import {
-  saveDocument,
   type SaveHost,
   type WorkflowSaveBody
 } from "@nodetool-ai/document-services/save";
@@ -38,7 +37,7 @@ type ExampleLoadOptions = NonNullable<Parameters<typeof loadExampleGraph>[2]>;
 
 import { permissionRefusal, permissionsFor } from "./permissions.js";
 import { DocumentSaveRefusal } from "./document-save-rules.js";
-import { documentSaveHost } from "./document-save-host.js";
+import { documentSaver, documentSaveHost } from "./document-save-host.js";
 
 const log = createLogger("nodetool.websocket.workflow-service");
 
@@ -179,6 +178,8 @@ const workflowSaveHost: SaveHost = {
   workflowSaved: syncTriggerRegistrations
 };
 
+const saveWorkflowDocument = documentSaver(workflowSaveHost);
+
 async function createRow(
   userId: string,
   input: WorkflowWriteInput,
@@ -312,23 +313,21 @@ export async function saveWorkflow(
     if (input.html_app !== undefined) body.html_app = input.html_app ?? null;
     if (input.app_doc !== undefined) body.app_doc = input.app_doc;
     const saved = await withServiceError(() =>
-      saveDocument({
+      saveWorkflowDocument({
         kind: "workflow",
         id,
-        userId,
         body,
         baseUpdatedAt: input.expected_updated_at,
         mutationId: input.mutation_id,
         editingInstance: input.editing_instance,
         schemaVersion: input.schema_version,
-        legacyClient: input.legacy_client === true,
-        host: workflowSaveHost
-      })
+        legacyClient: input.legacy_client === true
+      }, { userId })
     );
     return {
-      workflow: saved.row,
-      updatedAt: saved.revision.updatedAt,
-      schemaVersion: saved.revision.schemaVersion,
+      workflow: new Workflow(saved.row),
+      updatedAt: saved.updatedAt,
+      schemaVersion: saved.schemaVersion,
       replayed: saved.replayed
     };
   }

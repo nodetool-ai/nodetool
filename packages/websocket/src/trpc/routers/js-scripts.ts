@@ -37,15 +37,16 @@ import {
   jsScriptVersionListItem,
   jsScriptVersionResponse,
   listJsScriptVersionsInput,
-  patchJsScriptInput,
   restoreJsScriptVersionInput,
   restoreJsScriptVersionResponse,
   validateJsScriptDocument
 } from "@nodetool-ai/protocol/api-schemas/js-scripts.js";
-import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
 import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
-import { saveDocument } from "@nodetool-ai/document-services/save";
-import { documentSaveHost } from "../../lib/document-save-host.js";
+import { saveDocumentOf } from "../../lib/document-save-host.js";
+import {
+  jsScriptUpdateInput,
+  jsScriptUpdateOutput
+} from "@nodetool-ai/document-services/module";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
@@ -77,25 +78,8 @@ const listInput = z.object({
 
 const idInput = z.object({ id: z.string() });
 
-// An intersection would hide the unknown keys of the strict document.
-const updateInput = z
-  .object({
-    ...patchJsScriptInput.shape,
-    id: z.string(),
-    baseUpdatedAt: z.string().optional(),
-    /** See `editingInstanceId` in the protocol's sync.ts. */
-    editingInstance: sync.editingInstanceId.optional(),
-    /** See `documentMutationId` in the protocol's sync.ts. */
-    mutationId: sync.documentMutationId.optional()
-  })
-  .refine((value) => value.name !== undefined || value.document !== undefined, {
-    message: "At least one field must be provided"
-  });
-
-/** The stored row, and whether the save was committed before. */
-const updateOutput = jsScriptResponse.extend({
-  replayed: z.literal(true).optional()
-});
+const updateInput = jsScriptUpdateInput;
+const updateOutput = jsScriptUpdateOutput;
 
 const okOutput = z.object({ ok: z.literal(true) });
 
@@ -264,27 +248,9 @@ export const jsScriptsRouter = router({
   update: protectedProcedure
     .input(updateInput)
     .output(updateOutput)
-    .mutation(async ({ ctx, input }) => {
-      const saved = await withDocumentRefusal(() =>
-        saveDocument({
-          kind: "jsscript",
-          id: input.id,
-          userId: ctx.userId,
-          body: input,
-          baseUpdatedAt: input.baseUpdatedAt,
-          mutationId: input.mutationId,
-          editingInstance: input.editingInstance,
-          host: documentSaveHost
-        })
-      );
-      return {
-        ...jsScriptResponse.parse(saved.row.toResponse()),
-        ...(saved.replayed && {
-          updatedAt: saved.revision.updatedAt,
-          replayed: saved.replayed
-        })
-      };
-    }),
+    .mutation(({ ctx, input }) =>
+      withDocumentRefusal(() => saveDocumentOf({ kind: "jsscript", ...input }, { userId: ctx.userId }))
+    ),
 
   delete: protectedProcedure
     .input(idInput)

@@ -4,5 +4,6 @@ export {
   createNodeClient,
   type ClientCallOptions,
   type NodeClient,
+  type NodeClientOptions,
   type ResultStream
 } from "./node-client.js";

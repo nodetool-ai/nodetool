@@ -62,12 +62,11 @@ import {
 } from "@nodetool-ai/protocol/schema-checks/sketch.js";
 import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
 import { sketchSaveContent } from "@nodetool-ai/document-services/refs";
-import { saveDocument } from "@nodetool-ai/document-services/save";
 import {
   getImageDocument,
   listImageDocuments
 } from "@nodetool-ai/document-services/reads/image-documents";
-import { documentSaveHost } from "../../lib/document-save-host.js";
+import { saveDocumentOf } from "../../lib/document-save-host.js";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
@@ -336,27 +335,9 @@ export const sketchRouter = router({
   update: protectedProcedure
     .input(imageDocumentUpdateInput)
     .output(imageDocumentUpdateOutput)
-    .mutation(async ({ ctx, input }) => {
-      const saved = await withDocumentRefusal(() =>
-        saveDocument({
-          kind: "sketch",
-          id: input.id,
-          userId: ctx.userId,
-          body: input,
-          baseUpdatedAt: input.baseUpdatedAt,
-          mutationId: input.mutationId,
-          editingInstance: input.editingInstance,
-          host: documentSaveHost
-        })
-      );
-      return {
-        ...saved.row.toResponse(),
-        ...(saved.replayed && {
-          updatedAt: saved.revision.updatedAt,
-          replayed: saved.replayed
-        })
-      };
-    }),
+    .mutation(({ ctx, input }) =>
+      withDocumentRefusal(() => saveDocumentOf({ kind: "sketch", ...input }, { userId: ctx.userId }))
+    ),
 
   delete: protectedProcedure
     .input(idInput)

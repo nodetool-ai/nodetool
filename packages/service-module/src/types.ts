@@ -5,7 +5,10 @@
  * docs/plans/native-apps/service-modules.md.
  */
 
-/** A compiled schema check or a Zod schema. A failed parse throws with `issues`. */
+/**
+ * A compiled schema check or a Zod schema. A failed parse throws with
+ * `issues`, and may add `data` of the shape `ModuleErrorData`.
+ */
 export interface Check<T> {
   parse(value: unknown): T;
 }
@@ -73,12 +76,21 @@ export interface ModuleIssue {
   code?: string;
 }
 
+/** The facts a caller needs to act on an error. Each code sets its own fields. */
+export interface ModuleErrorData {
+  /** `Conflict`: the revision stored now. */
+  currentUpdatedAt?: string;
+  /** `Invalid`: every path the strict schema does not declare. */
+  unknownFields?: string[];
+}
+
 /** The one error shape of every module, as it crosses the guest protocol. */
 export interface ModuleErrorShape {
   code: ErrorCode;
   message: string;
   status?: number;
   issues?: ModuleIssue[];
+  data?: ModuleErrorData;
 }
 
 /** The error a client throws for a refused input, an output, a cancel or a bug. */
@@ -86,6 +98,7 @@ export class ServiceModuleError extends Error {
   readonly code: ErrorCode;
   readonly status?: number;
   readonly issues?: ModuleIssue[];
+  readonly data?: ModuleErrorData;
 
   constructor(shape: ModuleErrorShape, options?: { cause?: unknown }) {
     super(shape.message, options);
@@ -93,6 +106,7 @@ export class ServiceModuleError extends Error {
     this.code = shape.code;
     if (shape.status !== undefined) this.status = shape.status;
     if (shape.issues !== undefined) this.issues = shape.issues;
+    if (shape.data !== undefined) this.data = shape.data;
   }
 
   toShape(): ModuleErrorShape {
@@ -100,7 +114,8 @@ export class ServiceModuleError extends Error {
       code: this.code,
       message: this.message,
       ...(this.status !== undefined && { status: this.status }),
-      ...(this.issues !== undefined && { issues: this.issues })
+      ...(this.issues !== undefined && { issues: this.issues }),
+      ...(this.data !== undefined && { data: this.data })
     };
   }
 }

@@ -87,6 +87,31 @@ describe("createNodeClient", () => {
     expect(db.committed.size).toBe(0);
   });
 
+  it("skips the input check for a caller that checked the input", async () => {
+    const db = fakeDatabase();
+    const client = createNodeClient(testModule(db.write), undefined, {
+      transaction: db.runner,
+      inputChecked: true
+    });
+    const unchecked = { id: "a", body: { title: "", shots: [] } };
+    await expect(client.save(unchecked, caller)).resolves.toEqual({ id: "a" });
+    expect(db.committed.get("a")).toBe("");
+  });
+
+  it("keeps the data of a refused input and of a refusal", async () => {
+    const thrown = new ServiceModuleError({
+      code: "Conflict",
+      message: "Changed",
+      data: { currentUpdatedAt: "t2" }
+    });
+    expect(thrown.data).toEqual({ currentUpdatedAt: "t2" });
+    expect(thrown.toShape()).toEqual({
+      code: "Conflict",
+      message: "Changed",
+      data: { currentUpdatedAt: "t2" }
+    });
+  });
+
   it("rolls the transaction back when run throws", async () => {
     const db = fakeDatabase();
     const client = createNodeClient(testModule(db.write, true), undefined, {

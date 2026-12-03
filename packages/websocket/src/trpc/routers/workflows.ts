@@ -51,7 +51,6 @@ import {
   withApiRefusal,
   withDocumentRefusal
 } from "../error-formatter.js";
-import { saveDocument } from "@nodetool-ai/document-services/save";
 import {
   getWorkflow,
   listWorkflows,
@@ -59,7 +58,7 @@ import {
   workflowRole,
   type WorkflowRole
 } from "@nodetool-ai/document-services/reads/workflows";
-import { documentSaveHost } from "../../lib/document-save-host.js";
+import { documentSaver, documentSaveHost } from "../../lib/document-save-host.js";
 import {
   acceptedSchemaVersion,
   isDocumentSaveRefusal,
@@ -243,6 +242,12 @@ const OUTPUT_NODE_MEDIA_TYPES: Record<string, "image" | "video" | "audio"> = {
 // ── Rate-limit tracking for autosave ───────────────────────────────────────
 const lastAutosaveTime = new Map<string, number>();
 const AUTOSAVE_RATE_LIMIT_MS = 30_000;
+
+const saveWorkflowDocument = documentSaver({
+  ...documentSaveHost,
+  allowPublic: (userId) => requirePermission(userId, "share_public"),
+  workflowSaved: syncTriggerRegistrations
+});
 
 // Entries older than the rate-limit window can never rate-limit again, so drop
 // them. Without this the map grows one permanent entry per workflow ever
@@ -617,10 +622,9 @@ export const workflowsRouter = router({
       }
 
       const saved = await withDocumentRefusal(() =>
-        saveDocument({
+        saveWorkflowDocument({
           kind: "workflow",
           id: workflow.id,
-          userId: ctx.userId,
           body: {
             graph: input.graph,
             ...(input.name !== undefined && { name: input.name }),
@@ -640,16 +644,11 @@ export const workflowsRouter = router({
           mutationId: input.mutation_id,
           editingInstance: input.editing_instance,
           schemaVersion: input.schema_version,
-          legacyClient: ctx.clientProtocol == null,
-          host: {
-            ...documentSaveHost,
-            allowPublic: (userId) => requirePermission(userId, "share_public"),
-            workflowSaved: syncTriggerRegistrations
-          }
-        })
+          legacyClient: ctx.clientProtocol == null
+        }, { userId: ctx.userId })
       );
       if (!saved.replayed) recordAutosave(workflow.id, Date.now());
-      const version = saved.snapshot;
+      const version = saved.snapshot && (new WorkflowVersion(saved.snapshot) as WorkflowVersionModel);
       return {
         version: version && {
           id: version.id,
@@ -660,11 +659,11 @@ export const workflowsRouter = router({
         },
         message: "Autosaved successfully",
         skipped: false,
-        updated_at: saved.revision.updatedAt ?? null,
-        etag: saved.row.getEtag(),
+        updated_at: saved.updatedAt ?? null,
+        etag: new Workflow(saved.row).getEtag(),
         project_id: saved.projectId,
-        ...(saved.revision.schemaVersion > 0 && {
-          schema_version: saved.revision.schemaVersion
+        ...(saved.schemaVersion > 0 && {
+          schema_version: saved.schemaVersion
         }),
         ...(saved.replayed && { replayed: true })
       };

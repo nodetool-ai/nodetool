@@ -7,6 +7,7 @@ import {
   type Caller,
   type LogFields,
   type LogLevel,
+  type ModuleErrorData,
   type ModuleIssue
 } from "./types.js";
 
@@ -23,6 +24,19 @@ export interface CallOptions {
   transaction?: TransactionRunner;
   log?: CallLogger;
   now?: () => number;
+}
+
+function dataOf(error: unknown): ModuleErrorData | undefined {
+  if (typeof error !== "object" || error === null || !("data" in error)) return undefined;
+  const { data } = error;
+  if (typeof data !== "object" || data === null) return undefined;
+  const { currentUpdatedAt, unknownFields } = data as Record<string, unknown>;
+  const out: ModuleErrorData = {};
+  if (typeof currentUpdatedAt === "string") out.currentUpdatedAt = currentUpdatedAt;
+  if (Array.isArray(unknownFields) && unknownFields.every((f) => typeof f === "string")) {
+    out.unknownFields = unknownFields;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 function issuesOf(error: unknown): ModuleIssue[] | undefined {
@@ -47,8 +61,14 @@ function check<T>(
     return run();
   } catch (error) {
     const issues = issuesOf(error);
+    const data = dataOf(error);
     throw new ServiceModuleError(
-      { code, message, ...(issues !== undefined && { issues }) },
+      {
+        code,
+        message,
+        ...(issues !== undefined && { issues }),
+        ...(data !== undefined && { data })
+      },
       { cause: error }
     );
   }
@@ -58,7 +78,10 @@ export function cancelled(): ServiceModuleError {
   return new ServiceModuleError({ code: "Cancelled", message: "The call was cancelled" });
 }
 
-/** Checks the input, opens the transaction when declared, runs, checks the output. */
+/**
+ * Checks the input unless `inputChecked`, opens the transaction when
+ * declared, runs, checks the output.
+ */
 export async function runCall<Env>(
   name: string,
   procedure: AnyProcedure<Env>,
@@ -70,13 +93,12 @@ export async function runCall<Env>(
     emit: (item: unknown) => void;
   },
   env: Env,
-  options: CallOptions
+  options: CallOptions,
+  inputChecked = false
 ): Promise<unknown> {
-  const parsed = check(
-    () => procedure.input.parse(input),
-    "Invalid",
-    `The input of ${name} is invalid`
-  );
+  const parsed = inputChecked
+    ? input
+    : check(() => procedure.input.parse(input), "Invalid", `The input of ${name} is invalid`);
   if (call.signal.aborted) throw cancelled();
   const itemCheck = procedure.item;
   const ctx: CallContext<unknown> = {
