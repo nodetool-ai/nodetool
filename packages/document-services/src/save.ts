@@ -42,7 +42,7 @@ import {
   type SaveDocumentRequest,
   type SnapshotRows
 } from "./document-kinds.js";
-import { checkAttach, currentContent, publishSave } from "./refs.js";
+import { checkSaveAttach, currentContent, publishSave } from "./refs.js";
 import { DocumentSaveRefusal } from "./save-rules.js";
 
 export type {
@@ -132,10 +132,10 @@ export async function saveDocument<K extends RefDocumentKind>(
     throw conflict(kind, row.updated_at);
   }
   const plan = await kind.prepare(row, request);
-  const toAdmit =
+  const { toAdmit, refs } =
     plan.content === undefined
-      ? []
-      : await checkAttach(
+      ? { toAdmit: [], refs: undefined }
+      : await checkSaveAttach(
           request.kind,
           { id, user_id: row.user_id, before: currentContent(request.kind, row) },
           userId,
@@ -197,6 +197,7 @@ export async function saveDocument<K extends RefDocumentKind>(
     written: result.row,
     previousFile: plan.previousFile ?? null,
     publish: plan.content !== undefined,
+    refs,
     prune: result.snapshot !== null
   });
   for (const { instance, event, meta } of held) {
@@ -265,6 +266,8 @@ interface AfterCommit<K extends RefDocumentKind> {
   previousFile: DocumentFileLocation | null;
   /** Whether the save stored content. */
   publish: boolean;
+  /** `refsOf` of the content the save wrote, when it wrote content. */
+  refs?: readonly string[];
   /** Whether a snapshot may be past the limit. */
   prune: boolean;
 }
@@ -304,7 +307,9 @@ async function afterCommit<K extends RefDocumentKind>(
     const current = stored.updated_at === save.updatedAt;
     const row = current && save.written ? save.written : stored;
     if (save.publish) {
-      await attempt("reference set", () => publishSave(request.kind, row, []));
+      // The refs of the save's own content apply only to the row it wrote.
+      const refs = row === save.written ? save.refs : undefined;
+      await attempt("reference set", () => publishSave(request.kind, row, [], refs));
     }
     // A save that a later one has passed is silent. The later one announces
     // its own revision.

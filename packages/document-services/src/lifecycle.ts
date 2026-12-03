@@ -47,7 +47,7 @@ import {
   type DocumentRows,
   type SaveHost
 } from "./document-kinds.js";
-import { checkAttach, publishSave } from "./refs.js";
+import { checkSaveAttach, publishSave } from "./refs.js";
 import { DocumentSaveRefusal } from "./save-rules.js";
 
 const DEFAULT_SKETCH_ACTIVE_TOOL = "brush";
@@ -393,10 +393,10 @@ const createWorkflow: Create<"workflow"> = async (body, userId, host) => {
   const id = body.id ?? createTimeOrderedUuid();
   // A new workflow holds no file yet, so every file of another person in the
   // graph is checked like a file a save adds.
-  const toAdmit =
+  const { toAdmit, refs } =
     body.checkAttach === false
-      ? []
-      : await checkAttach(
+      ? { toAdmit: [], refs: undefined }
+      : await checkSaveAttach(
           "workflow",
           { id, user_id: userId, before: null },
           userId,
@@ -433,7 +433,7 @@ const createWorkflow: Create<"workflow"> = async (body, userId, host) => {
   if (toAdmit.length > 0) await DocumentRefs.admit("workflow", row.id, toAdmit);
   try {
     // The set is computed when it is missing, so it does not fail the create.
-    await publishSave("workflow", row, []);
+    await publishSave("workflow", row, [], refs);
   } catch (error) {
     host?.afterCommitFailed?.("reference set", row.id, error);
   }

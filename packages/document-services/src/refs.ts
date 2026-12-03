@@ -209,9 +209,9 @@ async function ownedBy(ownerId: string, ids: readonly string[]): Promise<Set<str
 async function eligibleFiles(
   kind: RefDocumentKind,
   document: RefDocument,
-  content: unknown
+  content: unknown,
+  ids: readonly string[] = refsOf(kind, content)
 ): Promise<string[]> {
-  const ids = refsOf(kind, content);
   if (ids.length === 0) return [];
   const [owned, admitted] = await Promise.all([
     ownedBy(document.user_id, ids),
@@ -225,9 +225,10 @@ async function writeCurrentSet(
   document: RefDocument,
   content: unknown,
   key: string,
-  hash: string
+  hash: string,
+  refs?: readonly string[]
 ): Promise<void> {
-  const files = await eligibleFiles(kind, document, content);
+  const files = await eligibleFiles(kind, document, content, refs);
   // Whole documents in phase 1: the viewer and editor sets are equal.
   await DocumentRefs.writeSet(kind, document.id, key, hash, {
     viewer: files,
@@ -272,12 +273,14 @@ async function currentFilesForRead(
 /**
  * After a save's compare-and-set succeeded: admit the files the attach rule
  * allowed, write the set of the stored content, and remove the sets of
- * earlier content. `document` is the row the save returned.
+ * earlier content. `document` is the row the save returned. `refs` is
+ * `refsOf` of that row's content when the caller already has it.
  */
 export async function publishSave(
   kind: RefDocumentKind,
   document: RefDocument,
-  toAdmit: readonly string[]
+  toAdmit: readonly string[],
+  refs?: readonly string[]
 ): Promise<void> {
   if (toAdmit.length > 0) await DocumentRefs.admit(kind, document.id, toAdmit);
   const content = currentContent(kind, document);
@@ -285,7 +288,7 @@ export async function publishSave(
   const key = DocumentRefs.currentKey(hash);
   // Rewritten even when present: a reader may have computed it before the
   // admissions above.
-  await writeCurrentSet(kind, document, content, key, hash);
+  await writeCurrentSet(kind, document, content, key, hash, refs);
   await DocumentRefs.removeOtherCurrentSets(kind, document.id, key);
 }
 
@@ -306,7 +309,7 @@ export async function saveUnderAttachRule<T extends RefDocument>(
   write: () => Promise<T | null>
 ): Promise<T | null> {
   if (next === undefined) return write();
-  const toAdmit = await checkAttach(
+  const { toAdmit, refs } = await checkSaveAttach(
     kind,
     {
       id: document.id,
@@ -317,7 +320,7 @@ export async function saveUnderAttachRule<T extends RefDocument>(
     next
   );
   const stored = await write();
-  if (stored) await publishSave(kind, stored, toAdmit);
+  if (stored) await publishSave(kind, stored, toAdmit, refs);
   return stored;
 }
 
@@ -563,16 +566,47 @@ export async function findUnreadableFile(
   writerId: string,
   content: unknown
 ): Promise<AttachCheck> {
-  const next = refsOf(kind, content);
-  if (next.length === 0) return { unreadable: null, toAdmit: [] };
+  const { unreadable, toAdmit } = await attachCheck(kind, document, writerId, content);
+  return { unreadable, toAdmit };
+}
+
+/**
+ * The files the stored content names, read from its current set. The set is
+ * missing for rows saved before sets existed and after a failed post-commit
+ * set write, so then the stored content is walked instead.
+ */
+async function storedFiles(
+  kind: RefDocumentKind,
+  document: AttachTarget
+): Promise<Set<string>> {
+  if (document.before === null) return new Set();
+  const key = DocumentRefs.currentKey(contentHash(document.before));
+  if (await DocumentRefs.hasSet(kind, document.id, key)) {
+    return new Set(await DocumentRefs.filesOf(kind, document.id, "editor", key));
+  }
+  return new Set(refsOf(kind, document.before));
+}
+
+async function attachCheck(
+  kind: RefDocumentKind,
+  document: AttachTarget,
+  writerId: string,
+  content: unknown
+): Promise<AttachCheck & { refs: string[] }> {
+  const refs = refsOf(kind, content);
+  const pass = { unreadable: null, toAdmit: [], refs };
+  if (refs.length === 0) return pass;
   const exists = document.before !== null;
-  const before = new Set(exists ? refsOf(kind, document.before) : []);
-  const admitted = await DocumentRefs.admitted(kind, document.id);
-  const added = next.filter(
+  const [before, admitted] = await Promise.all([
+    storedFiles(kind, document),
+    DocumentRefs.admitted(kind, document.id)
+  ]);
+  const added = refs.filter(
     (id) => !before.has(id) && !admitted.has(id) && isFullResourceId(id)
   );
-  if (added.length === 0) return { unreadable: null, toAdmit: [] };
+  if (added.length === 0) return pass;
   const toAdmit: string[] = [];
+  let storedWalk: Set<string> | undefined;
   for (const file of added) {
     // A file a stored set of this document already names, such as one of a
     // version being restored, is not new to it.
@@ -590,9 +624,13 @@ export async function findUnreadableFile(
       if (asset.user_id !== document.user_id) toAdmit.push(file);
       continue;
     }
-    return { unreadable: file, toAdmit: [] };
+    // The set omits files of the stored content that were never admitted,
+    // such as those of rows saved before the rule. Walk it once to be sure.
+    storedWalk ??= new Set(exists ? refsOf(kind, document.before) : []);
+    if (storedWalk.has(file)) continue;
+    return { unreadable: file, toAdmit: [], refs };
   }
-  return { unreadable: null, toAdmit };
+  return { unreadable: null, toAdmit, refs };
 }
 
 /** The message of a FILE_NOT_READABLE refusal. */
@@ -610,7 +648,20 @@ export async function checkAttach(
   writerId: string,
   content: unknown
 ): Promise<string[]> {
-  const { unreadable, toAdmit } = await findUnreadableFile(
+  return (await checkSaveAttach(kind, document, writerId, content)).toAdmit;
+}
+
+/**
+ * {@link checkAttach} that also returns `refsOf(kind, content)`, for
+ * {@link publishSave} after the save stored that content.
+ */
+export async function checkSaveAttach(
+  kind: RefDocumentKind,
+  document: AttachTarget,
+  writerId: string,
+  content: unknown
+): Promise<{ toAdmit: string[]; refs: string[] }> {
+  const { unreadable, toAdmit, refs } = await attachCheck(
     kind,
     document,
     writerId,
@@ -623,5 +674,5 @@ export async function checkAttach(
       403
     );
   }
-  return toAdmit;
+  return { toAdmit, refs };
 }
