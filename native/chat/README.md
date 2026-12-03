@@ -89,6 +89,17 @@ with a `turns` array. A turn has an optional `match` and a list of `text`,
 streamed events. `--self-test` sends one prompt offscreen, prints the state
 and exits.
 
+The model picker lists the script's `providers` array. A provider has a
+`provider` id, a `display_name` and `models` with `id`, `name` and
+`supports_tools`. The backend answers `models.providers` and
+`models.llmByProvider` in the server's shapes. The chat picker hides a model
+with `"supports_tools": false`, as it does for a server. Without a
+`providers` key the default list applies. An empty or invalid list shows the
+picker's "No models available" state. Each `chat_message` carries the chosen
+`provider` and `model`. A turn with a `model` plays only for that model, before
+the turns for every model. The picker stores its choice under a separate
+local identity.
+
 The backend implements `ChatBackend` (`src/backend/ChatBackend.h`). It keeps
 threads and history in memory for the life of the process. Uploads and media
 previews need a server and report an error. `ChatSession::connectToBackend`

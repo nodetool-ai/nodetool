@@ -55,8 +55,6 @@ int main(int argc, char *argv[]) {
 
   // The backend is declared first so it outlives the session.
   nt::chat::ChatSession session;
-  session.setProvider(QStringLiteral("local"));
-  session.setModel(QStringLiteral("scripted"));
   session.connectToBackend(&backend);
 
   nt::chat::AppearanceSettings appearance;
@@ -75,7 +73,8 @@ int main(int argc, char *argv[]) {
     QObject::connect(&session, &nt::chat::ChatSession::stateChanged, &app,
                      [&] {
                        if (!sent && !session.selectedThreadId().isEmpty() &&
-                           !session.historyLoading()) {
+                           !session.historyLoading() &&
+                           !session.model().isEmpty()) {
                          sent = true;
                          QTimer::singleShot(0, &app, [&] {
                            session.setDraft(QStringLiteral("Hello"));

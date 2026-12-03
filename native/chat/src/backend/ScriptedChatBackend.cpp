@@ -43,7 +43,16 @@ QByteArray ScriptedChatBackend::defaultScript() {
     {"match": "error", "steps": [
       {"text": "Starting the reply. "},
       {"error": "The scripted provider failed."}]},
+    {"model": "scripted-mini", "steps": [{"text": "Scripted Mini answers in one short line."}]},
     {"steps": [{"text": "This is the local test backend. It streams this reply one token at a time and keeps the conversation in memory. Type tool for a tool call or error for a failed turn."}]}
+  ],
+  "providers": [
+    {"provider": "scripted", "display_name": "Scripted", "models": [
+      {"id": "scripted-pro", "name": "Scripted Pro", "supports_tools": true},
+      {"id": "scripted-mini", "name": "Scripted Mini", "supports_tools": true}]},
+    {"provider": "echo", "display_name": "Echo", "models": [
+      {"id": "echo-tools", "name": "Echo Tools", "supports_tools": true},
+      {"id": "echo-plain", "name": "Echo Plain", "supports_tools": false}]}
   ]})";
 }
 
@@ -60,7 +69,8 @@ QString ScriptedChatBackend::loadScript(const QByteArray &json) {
   std::vector<Turn> parsed;
   for (const auto value : turns.toArray()) {
     const auto object = value.toObject();
-    Turn turn{.match = object["match"].toString()};
+    Turn turn{.match = object["match"].toString(),
+              .model = object["model"].toString()};
     for (const auto stepValue : object["steps"].toArray()) {
       const auto step = stepValue.toObject();
       const auto call = step["tool_call"].toObject();
@@ -81,8 +91,39 @@ QString ScriptedChatBackend::loadScript(const QByteArray &json) {
     }
     parsed.push_back(std::move(turn));
   }
+  QJsonArray providers;
+  QHash<QString, QJsonArray> models;
+  const auto section = document.object().contains("providers")
+                           ? document.object()["providers"]
+                           : QJsonDocument::fromJson(defaultScript())
+                                 .object()["providers"];
+  for (const auto value : section.toArray()) {
+    const auto entry = value.toObject();
+    const auto id = entry["provider"].toString();
+    if (id.isEmpty() || models.contains(id)) {
+      continue;
+    }
+    QJsonArray rows;
+    for (const auto modelValue : entry["models"].toArray()) {
+      auto model = modelValue.toObject();
+      if (model["id"].toString().isEmpty()) {
+        continue;
+      }
+      model["provider"] = id;
+      model["type"] = "language_model";
+      rows.append(model);
+    }
+    models.insert(id, rows);
+    providers.append(QJsonObject{
+        {"provider", id},
+        {"display_name", entry["display_name"].toString(id)},
+        {"access", "in_process"},
+        {"capabilities", QJsonArray{"generate_message"}}});
+  }
   m_turns = std::move(parsed);
   m_nextTurn = 0;
+  m_providers = providers;
+  m_models = std::move(models);
   return {};
 }
 
@@ -134,6 +175,14 @@ void ScriptedChatBackend::call(const QString &procedure,
     result = m_threads[id].row;
   } else if (procedure == "threads.delete" && m_threads.remove(id)) {
     result = QJsonObject{};
+  } else if (procedure == "models.providers") {
+    result = m_providers;
+  } else if (procedure == "models.llmByProvider" &&
+             m_models.contains(input["provider"].toString())) {
+    result = m_models.value(input["provider"].toString());
+  } else if (procedure == "settings.providerCatalog" ||
+             procedure == "models.rankedKeys") {
+    result = QJsonArray{};
   } else if (procedure == "messages.list" && m_threads.contains(id)) {
     // reverse: newest first, as the server pages it. One page holds all.
     QJsonArray rows;
@@ -175,18 +224,21 @@ bool ScriptedChatBackend::send(const QJsonObject &command) {
 }
 
 const ScriptedChatBackend::Turn &
-ScriptedChatBackend::pickTurn(const QString &prompt) {
-  for (const auto &turn : m_turns) {
-    if (!turn.match.isEmpty() &&
-        prompt.contains(turn.match, Qt::CaseInsensitive)) {
-      return turn;
+ScriptedChatBackend::pickTurn(const QString &prompt, const QString &model) {
+  // The model's own turns come first, then the turns for every model.
+  for (const auto &owner : {model, QString{}}) {
+    for (const auto &turn : m_turns) {
+      if (turn.model == owner && !turn.match.isEmpty() &&
+          prompt.contains(turn.match, Qt::CaseInsensitive)) {
+        return turn;
+      }
     }
-  }
-  for (std::size_t i = 0; i < m_turns.size(); ++i) {
-    const auto &turn = m_turns[(m_nextTurn + i) % m_turns.size()];
-    if (turn.match.isEmpty()) {
-      m_nextTurn = (m_nextTurn + i + 1) % m_turns.size();
-      return turn;
+    for (std::size_t i = 0; i < m_turns.size(); ++i) {
+      const auto &turn = m_turns[(m_nextTurn + i) % m_turns.size()];
+      if (turn.model == owner && turn.match.isEmpty()) {
+        m_nextTurn = (m_nextTurn + i + 1) % m_turns.size();
+        return turn;
+      }
     }
   }
   return m_fallback;
@@ -198,10 +250,14 @@ void ScriptedChatBackend::startTurn(const QJsonObject &message) {
   auto stored = message;
   stored["created_at"] = now();
   entry.history.append(stored);
+  m_sentModels.append(QJsonObject{{"provider", message["provider"]},
+                                  {"model", message["model"]}});
   entry.row["updated_at"] = now();
   static const QRegularExpression token(QStringLiteral("\\S+\\s*|\\s+"));
   QString reply;
-  for (const auto &step : pickTurn(promptText(message["content"])).steps) {
+  for (const auto &step : pickTurn(promptText(message["content"]),
+                                      message["model"].toString())
+                                 .steps) {
     if (!step.tool.isEmpty()) {
       const auto callId = newId();
       entry.pending.push_back({{"type", "tool_call_update"},

@@ -20,7 +20,26 @@
         { "error": "The scripted provider failed." }
       ]
     },
+    { "model": "scripted-mini", "steps": [{ "text": "Mini reply." }] },
     { "steps": [{ "text": "First scripted reply, in five tokens." }] },
     { "steps": [{ "text": "Second scripted reply." }] }
+  ],
+  "providers": [
+    {
+      "provider": "scripted",
+      "display_name": "Scripted",
+      "models": [
+        { "id": "scripted-pro", "name": "Scripted Pro", "supports_tools": true },
+        { "id": "scripted-mini", "name": "Scripted Mini", "supports_tools": true }
+      ]
+    },
+    {
+      "provider": "echo",
+      "display_name": "Echo",
+      "models": [
+        { "id": "echo-tools", "name": "Echo Tools", "supports_tools": true },
+        { "id": "echo-plain", "name": "Echo Plain", "supports_tools": false }
+      ]
+    }
   ]
 }

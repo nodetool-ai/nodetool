@@ -196,6 +196,13 @@ void ChatSession::connectToBackend(ChatBackend *backend) {
   if (m_serverUrl.isValid()) {
     disconnectFromServer();
   }
+  // The catalogs load only with an identity. It also keys the stored model
+  // choice, so a local backend keeps its own.
+  const auto identity = backend ? QStringLiteral("in-process-backend") : QString{};
+  m_catalog.setIdentity(identity);
+  m_mediaCatalog.setIdentity(identity);
+  m_provider = m_catalog.selectedProvider();
+  m_model = m_catalog.selectedModelId();
   m_client.useBackend(backend);
 }
 void ChatSession::useServerDefaultModel() { m_catalog.clearSelection(); }

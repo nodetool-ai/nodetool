@@ -2,6 +2,8 @@
 #include "model/MessageModel.h"
 #include "runtime/ChatSession.h"
 #include <QFile>
+#include <QSettings>
+#include <QTemporaryDir>
 #include <QtTest>
 using namespace nt::chat;
 namespace {
@@ -41,20 +43,39 @@ class LocalBackendTests : public QObject {
   }
   void waitIdle() { QTRY_VERIFY(session->turnStatus() != "loading" &&
                                 session->turnStatus() != "streaming"); }
+  QStringList listedModels() {
+    QStringList ids;
+    for (const auto &model : session->modelCatalog()->models()) {
+      ids.append(model.toMap()["provider"].toString() + "/" +
+                 model.toMap()["id"].toString());
+    }
+    ids.sort();
+    return ids;
+  }
+  QTemporaryDir settingsDir;
 private slots:
+  void initTestCase() {
+    // The picker stores its choice in QSettings. Keep it out of the user's.
+    QVERIFY(settingsDir.isValid());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                       settingsDir.path());
+  }
   void init() {
+    QSettings(QSettings::IniFormat, QSettings::UserScope, "NodeTool",
+              "ModelPicker").clear();
     backend = std::make_unique<ScriptedChatBackend>();
     QFile file(QStringLiteral(CHAT_FIXTURE_DIR "/local-backend-script.json"));
     QVERIFY(file.open(QIODevice::ReadOnly));
     QCOMPARE(backend->loadScript(file.readAll()), QString());
     backend->setTickInterval(1);
     session = std::make_unique<ChatSession>();
-    session->setProvider("local");
-    session->setModel("scripted");
     session->connectToBackend(backend.get());
     QCOMPARE(session->connectionStatus(), QString("connected"));
     QTRY_COMPARE(session->selectedThreadId(), backend->initialThreadId());
     QTRY_VERIFY(!session->historyLoading());
+    // The composer starts on the first usable scripted model.
+    QTRY_VERIFY(session->modelCatalog()->loaded());
+    QVERIFY(!session->model().isEmpty());
   }
   void cleanup() {
     session.reset();
@@ -155,6 +176,76 @@ private slots:
     QCOMPARE(text(messages, 1), QString("First scripted reply, in five tokens."));
     QCOMPARE(text(messages, 2), QString("Again"));
     QCOMPARE(text(messages, 3), QString("Second scripted reply."));
+  }
+  void pickerListsScriptedModels() {
+    auto *catalog = session->modelCatalog();
+    QCOMPARE(catalog->error(), QString());
+    QCOMPARE(catalog->providers(), QStringList({"echo", "scripted"}));
+    QCOMPARE(catalog->providerLabel("echo"), QString("Echo"));
+    // The chat picker hides a model that declares no tool support, as it
+    // does for a server.
+    QCOMPARE(listedModels(), QStringList({"echo/echo-tools",
+                                          "scripted/scripted-mini",
+                                          "scripted/scripted-pro"}));
+    QVERIFY(catalog->hasAvailable("scripted-mini", "scripted"));
+  }
+  void sendsChosenModel() {
+    session->modelCatalog()->selectModel("scripted-pro", "scripted");
+    QCOMPARE(session->model(), QString("scripted-pro"));
+    say("Hello");
+    waitIdle();
+    QCOMPARE(backend->sentModels().size(), 1);
+    QCOMPARE(backend->sentModels()[0].toObject(),
+             QJsonObject({{"provider", "scripted"}, {"model", "scripted-pro"}}));
+  }
+  void usesModelChangeOnNextTurn() {
+    session->modelCatalog()->selectModel("echo-tools", "echo");
+    say("Hello");
+    waitIdle();
+    session->modelCatalog()->selectModel("scripted-mini", "scripted");
+    say("Again");
+    waitIdle();
+    const auto sent = backend->sentModels();
+    QCOMPARE(sent.size(), 2);
+    QCOMPARE(sent[0].toObject()["model"].toString(), QString("echo-tools"));
+    QCOMPARE(sent[1].toObject()["model"].toString(), QString("scripted-mini"));
+    auto *messages = session->messages();
+    QCOMPARE(text(messages, 1), QString("First scripted reply, in five tokens."));
+    QCOMPARE(text(messages, 3), QString("Mini reply."));
+  }
+  void emptyProvidersShowEmptyState_data() {
+    QTest::addColumn<QByteArray>("providers");
+    QTest::newRow("empty") << QByteArray("[]");
+    QTest::newRow("not an array") << QByteArray("\"none\"");
+    QTest::newRow("no ids") << QByteArray("[{\"models\": [{\"name\": \"x\"}]}, 7]");
+  }
+  void emptyProvidersShowEmptyState() {
+    QFETCH(QByteArray, providers);
+    session.reset();
+    backend = std::make_unique<ScriptedChatBackend>();
+    QCOMPARE(backend->loadScript(
+                 R"({"turns": [{"steps": [{"text": "x"}]}], "providers": )" +
+                 providers + "}"),
+             QString());
+    session = std::make_unique<ChatSession>();
+    QSignalSpy setup(session.get(), &ChatSession::providerSetupRequested);
+    session->connectToBackend(backend.get());
+    QTRY_VERIFY(!session->historyLoading() &&
+                !session->selectedThreadId().isEmpty());
+    auto *catalog = session->modelCatalog();
+    QTRY_VERIFY(catalog->loaded());
+    // The picker's empty pane shows when loading ends with no rows and no
+    // error: "No models available".
+    QVERIFY(!catalog->loading());
+    QCOMPARE(catalog->error(), QString());
+    QCOMPARE(catalog->results()->rowCount(), 0);
+    QVERIFY(catalog->providers().isEmpty());
+    QCOMPARE(session->model(), QString());
+    session->setDraft("Hello");
+    session->send();
+    QCOMPARE(setup.count(), 1);
+    QCOMPARE(session->draft(), QString("Hello"));
+    QVERIFY(backend->sentModels().isEmpty());
   }
   void closeSilencesDelivery() {
     backend->setTickInterval(20);
