@@ -16,7 +16,7 @@ import { inIdOrder, underPersonal } from "./scope.js";
  */
 export type WorkflowRole = "owner" | "editor" | "viewer";
 
-const ROLE_RANK: Record<WorkflowRole, number> = { viewer: 1, editor: 2, owner: 3 };
+const ROLE_RANK = { viewer: 1, editor: 2, owner: 3 } satisfies Record<WorkflowRole, number>;
 
 export async function workflowRole(
   workflow: Workflow,
@@ -61,24 +61,29 @@ const OUTPUT_NODE_TYPES = new Set([
   "nodetool.output.AudioOutput"
 ]);
 
+/** A graph node as {@link terminalMediaOutputNodes} answers it. */
+export interface MediaOutputNode {
+  id: string;
+  type: string;
+  data?: { name?: string };
+}
+
 /**
  * The image, video and audio output nodes of the graph that feed nothing.
  * An invalid graph has none.
  */
 export function terminalMediaOutputNodes(
   workflow: Workflow
-): Array<{ id: string; type: string; data?: Record<string, unknown> }> {
+): MediaOutputNode[] {
   const parsed = workflow.graph == null ? null : graphSchema.safeParse(workflow.graph);
   if (!parsed?.success) return [];
-  const nodes = parsed.data.nodes as Array<{
-    id: string;
-    type: string;
-    data?: Record<string, unknown>;
-  }>;
+  // SAFETY: graphSchema parsed each node's id and type. Callers read only the
+  // optional `data.name`, and treat a missing one as empty.
+  const nodes = parsed.data.nodes as MediaOutputNode[];
   const terminal = new Set(
     nodes.filter((node) => OUTPUT_NODE_TYPES.has(node.type)).map((node) => node.id)
   );
-  for (const edge of parsed.data.edges as Array<{ source?: string }>) {
+  for (const edge of parsed.data.edges) {
     if (edge.source) terminal.delete(edge.source);
   }
   return nodes.filter((node) => terminal.has(node.id));

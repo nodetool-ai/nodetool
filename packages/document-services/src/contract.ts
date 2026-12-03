@@ -16,11 +16,18 @@ export interface ContractRow {
   text: string;
 }
 
+/** The fields a contract save sends. Each kind sends some of them. */
+export interface ContractBody {
+  name?: string;
+  graph?: object;
+  document?: object;
+}
+
 export interface ContractSave {
   kind: RefDocumentKind;
   id: string;
   /** The body of the save. See {@link contractBody}. */
-  body: Record<string, unknown>;
+  body: ContractBody;
   baseUpdatedAt?: string;
   mutationId?: string;
 }
@@ -59,11 +66,7 @@ export interface ContractHost {
 }
 
 /** `expect(actual, label).toEqual(expected)` of the test runner. */
-export type ContractCheck = (
-  actual: unknown,
-  expected: unknown,
-  label: string
-) => void;
+export type ContractCheck = <T>(actual: T, expected: T, label: string) => void;
 
 export interface DocumentSaveContractCase {
   name: string;
@@ -78,10 +81,7 @@ const MUTATION_B = "b".repeat(32);
 const SNAPSHOT_KINDS: readonly RefDocumentKind[] = ["timeline", "sketch"];
 
 /** A save body of `kind` that stores `label` in the document or its name. */
-export function contractBody(
-  kind: RefDocumentKind,
-  label: string
-): Record<string, unknown> {
+export function contractBody(kind: RefDocumentKind, label: string): ContractBody {
   switch (kind) {
     case "timeline":
       return {

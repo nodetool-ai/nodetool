@@ -113,6 +113,7 @@ async function insertOrExisting<K extends RefDocumentKind>(
   userId: string,
   insert: () => Promise<DocumentRows[K] | null>
 ): Promise<DocumentRows[K]> {
+  // SAFETY: DOCUMENT_KINDS maps each kind to the DocumentKind of that kind.
   const spec = DOCUMENT_KINDS[kind] as DocumentKind<K>;
   if (id) {
     const existing = await exactRow(spec, id);
@@ -356,9 +357,19 @@ const createApplication: Create<"application"> = async (body, userId) => {
  * as one they do, and the row it names is reported the same way a missing one
  * is — the caller learns their id was refused, not who holds it.
  */
+/** The fields of a new application row. */
+export type NewApplication = {
+  id?: string;
+  user_id: string;
+  project_id?: string | null;
+  name?: string;
+  description?: string | null;
+  document: string;
+};
+
 export async function insertApplication(
   userId: string,
-  data: Record<string, unknown>
+  data: NewApplication
 ): Promise<Application> {
   try {
     return await Application.createUnique(data);
@@ -371,7 +382,7 @@ export async function insertApplication(
       // answer a missing id gets. Reporting "already exists" here would make
       // the losing side of the race the one place that reveals an id is held.
       const existing =
-        typeof data["id"] === "string" ? await Application.findById(data["id"]) : null;
+        data.id !== undefined ? await Application.findById(data.id) : null;
       if (existing && existing.user_id === userId) return existing;
       throw notFound(DOCUMENT_KINDS.application);
     }
@@ -441,7 +452,10 @@ const createWorkflow: Create<"workflow"> = async (body, userId, host) => {
   return row;
 };
 
-const CREATES: { [K in RefDocumentKind]: Create<K> } = {
+/** The create function of each kind. */
+type Creates = { [K in RefDocumentKind]: Create<K> };
+
+const CREATES: Creates = {
   workflow: createWorkflow,
   timeline: createTimeline,
   storyboard: createStoryboard,
@@ -455,6 +469,7 @@ const CREATES: { [K in RefDocumentKind]: Create<K> } = {
 export async function createDocument<K extends RefDocumentKind>(
   request: CreateDocumentRequest<K>
 ): Promise<DocumentRows[K]> {
+  // SAFETY: CREATES maps each kind to the Create of that kind.
   const create = CREATES[request.kind] as Create<K>;
   return create(request.body, request.userId, request.host);
 }

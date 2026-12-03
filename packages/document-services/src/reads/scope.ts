@@ -23,6 +23,7 @@ export interface ProjectRow {
  */
 export function underPersonal<T extends ProjectRow>(row: T): T {
   if (row.project_id === undefined || !isLooseProjectId(row.project_id)) return row;
+  // SAFETY: the copy has the prototype and every own field of `row`, so it is a T.
   const copy = Object.assign(Object.create(Object.getPrototypeOf(row) as object), row) as T;
   copy.project_id = answeredProjectId(row.user_id, row.project_id);
   return copy;

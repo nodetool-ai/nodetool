@@ -339,7 +339,8 @@ is run only by `scripts/window-checks.sh`.
 - Save state of a server timeline (`autosave`, M5b): the document bar shows
   the name, the save state (Saved, Unsaved changes, Saving..., Not saved)
   and Undo and Redo. A conflict shows a warning banner with `lastError`. A
-  stripped save shows a dismissible banner that lists the fields. A banner
+  save refused with `UNKNOWN_FIELDS` shows a banner that lists the fields and
+  suggests an update of the app or the server. A banner
   names a recovery copy only through the controller's `keptCopy` and
   `recoveryError`.
 
@@ -1543,16 +1544,18 @@ undo stack is not clean, the app sends `timeline.update` with
 `baseUpdatedAt` from the load and the raw document (D4). On a conflict
 (`apiCode` ALREADY_EXISTS) it keeps the local document, writes it to
 `<server>/<user>/timelines/<id>.local.json`, stops autosaving and reports the
-conflict (`autosave.conflict` for QML). A non-empty `stripped` list is a
-warning, and the sent document goes to `<id>.stripped.json` next to the raw
-backup of the load. It never saves without a base. The harness:
+conflict (`autosave.conflict` for QML). The server refuses a document with
+keys its schema does not declare (`apiCode` UNKNOWN_FIELDS, the paths in
+`unknownFields`) and stores nothing. The app clears the pending save, keeps the
+edits and the recovery copy, and does not send the same document again. It
+never saves without a base. The harness:
 
 ```bash
 ./build-m5/nodetool-timeline --server URL --timeline ID --save [--move-clip CLIP:MS] \
     [--set-clip-field CLIP:KEY=JSON] [--wait-before-save FILE] [--autosave]
 ```
 
-prints one JSON line (ok, conflict, updatedAt, stripped, dirty before and
+prints one JSON line (ok, conflict, updatedAt, unknownFields, dirty before and
 after, the document it holds) and exits 0, 3 on a conflict, or 1.
 
 `server-check.mjs` starts its own servers from this checkout on port 7799,

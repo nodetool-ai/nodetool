@@ -35,7 +35,7 @@ import type { PatchScriptInput } from "@nodetool-ai/protocol/api-schemas/scripts
 import type { PatchStoryboardInput } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 import type { PatchTimelineInput } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import { hasDocumentRole } from "./access.js";
-import { sketchSaveContent } from "./refs.js";
+import { sketchSaveContent, type DocumentContent } from "./refs.js";
 import {
   DocumentSaveRefusal,
   acceptedSchemaVersion,
@@ -111,7 +111,7 @@ export interface SaveHost {
   /** Runs after the commit with the workflow stored now, also on a replay. */
   workflowSaved?(workflow: Workflow): Promise<void>;
   /** A step after the commit failed. The save itself is stored. */
-  afterCommitFailed?(step: string, documentId: string, error: unknown): void;
+  afterCommitFailed?(step: string, documentId: string, cause: unknown): void;
 }
 
 /** One save of one document. */
@@ -137,12 +137,12 @@ export interface SaveDocumentRequest<K extends RefDocumentKind = RefDocumentKind
 /** The write a save makes, decided before its transaction. */
 export interface SavePlan<K extends RefDocumentKind> {
   /** The content the attach rule reads, or undefined when the save has none. */
-  content: unknown;
+  content: DocumentContent;
   /**
    * The stored content as prepare parsed it. The attach rule reads it instead
    * of parsing the stored text again.
    */
-  stored?: unknown;
+  stored?: DocumentContent;
   /** The compare-and-set. It may call only the database. */
   write(expectedUpdatedAt: string): Promise<DocumentRows[K] | null>;
   /** The snapshot of the new row, null when none is due. Only the database. */
@@ -196,6 +196,7 @@ function mergedTimelineDocument(
     dropFrame: sent.dropFrame ?? current.dropFrame,
     tracks: sent.tracks ?? current.tracks,
     trackFolders: sent.trackFolders ?? current.trackFolders,
+    // SAFETY: the save schema checked the sent clips against the timeline clip schema.
     clips: (sent.clips as TimelineDocument["clips"]) ?? current.clips,
     markers: sent.markers ?? current.markers,
     storyboardMaterializations: sent.storyboardMaterializations ?? current.storyboardMaterializations,
@@ -216,7 +217,9 @@ function mergedTimelineDocument(
 }
 
 /** Refuse an invalid document as the caller's error, not a server fault. */
-export function assertValidJsScript(document: unknown): void {
+export function assertValidJsScript(
+  document: NonNullable<PatchJsScriptInput["document"]>
+): void {
   const errors = validateJsScriptDocument(document).filter(
     (issue) => issue.severity === "error"
   );
@@ -490,7 +493,7 @@ const workflow: DocumentKind<"workflow"> = {
   remove: (userId, id) => Workflow.deleteOwned(userId, id)
 };
 
-export const DOCUMENT_KINDS: { [K in RefDocumentKind]: DocumentKind<K> } = {
+export const DOCUMENT_KINDS = {
   workflow,
   timeline,
   storyboard,
@@ -498,7 +501,7 @@ export const DOCUMENT_KINDS: { [K in RefDocumentKind]: DocumentKind<K> } = {
   sketch,
   application,
   jsscript
-};
+} satisfies { [K in RefDocumentKind]: DocumentKind<K> };
 
 /** The refusal for a document the caller cannot reach or that is gone. */
 export function notFound(kind: {

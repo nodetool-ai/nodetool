@@ -100,6 +100,7 @@ type Committed<K extends RefDocumentKind> =
 export async function saveDocument<K extends RefDocumentKind>(
   request: SaveDocumentRequest<K>
 ): Promise<SaveDocumentResult<K>> {
+  // SAFETY: DOCUMENT_KINDS maps each kind to the DocumentKind of that kind.
   const kind = DOCUMENT_KINDS[request.kind] as DocumentKind<K>;
   const { mutationId, userId } = request;
   if (mutationId !== undefined && !documentMutationId.safeParse(mutationId).success) {
@@ -281,7 +282,7 @@ async function afterCommit<K extends RefDocumentKind>(
   id: string,
   save: AfterCommit<K>
 ): Promise<void> {
-  const attempt = async (step: string, run: () => unknown): Promise<void> => {
+  const attempt = async <T,>(step: string, run: () => T): Promise<void> => {
     try {
       await run();
     } catch (error) {
@@ -319,6 +320,7 @@ async function afterCommit<K extends RefDocumentKind>(
       ModelObserver.notify(row, ModelChangeEvent.UPDATED, changeMeta(kind, request, row));
     }
     if (request.kind === "workflow") {
+      // SAFETY: the request kind is workflow, so its row is a workflow row.
       const saved = row as DocumentRows["workflow"];
       await attempt("workflow saved", () => request.host?.workflowSaved?.(saved));
     }

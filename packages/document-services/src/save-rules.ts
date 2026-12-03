@@ -129,6 +129,7 @@ export function revisionToKeep(
 }
 
 export function isDocumentSaveRefusal(
+  // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Type guards narrow caught unknown errors.
   error: unknown
 ): error is DocumentSaveRefusal {
   return error instanceof DocumentSaveRefusal;

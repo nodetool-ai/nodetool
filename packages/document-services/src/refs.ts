@@ -45,7 +45,9 @@ import {
   Workflow,
   WorkflowCollaborator,
   WorkflowVersion,
-  type DocumentRefScopeValue
+  type DocumentRefScopeValue,
+  type TimelineDocument,
+  type WorkflowGraph
 } from "@nodetool-ai/models";
 import {
   isFullResourceId,
@@ -69,36 +71,67 @@ interface RefDocument {
   user_id: string;
 }
 
+/** A decoded JSON value. */
+export type StoredJson =
+  | string
+  | number
+  | boolean
+  | null
+  | StoredJson[]
+  | { [key: string]: StoredJson };
+
+/** A sketch's content: its decoded document and its thumbnail. */
+export interface SketchContent {
+  document: StoredJson;
+  thumbnail_asset_id?: string | null;
+}
+
+/**
+ * The stored content of a document as the set function reads it: the stored
+ * text, a workflow graph, a timeline document or a sketch's content. Undefined when a save leaves
+ * the content as it is.
+ */
+export type DocumentContent =
+  | string
+  | WorkflowGraph
+  | TimelineDocument
+  | SketchContent
+  | StoredJson
+  | undefined;
+
 /** How the set functions read one kind: its row, its content and its saved versions. */
 interface RefKindSource {
   load(id: string): Promise<RefDocument | null>;
   /** The stored content the set function reads. */
-  content(document: RefDocument): unknown;
+  content(document: RefDocument): DocumentContent;
   /** The saved versions, newest first. Kinds without a version table have none. */
-  versions(documentId: string): Promise<Array<{ id: string; content: unknown }>>;
+  versions(documentId: string): Promise<Array<{ id: string; content: DocumentContent }>>;
 }
 
 /** A stored JSON column as a value, so it can sit beside another column. */
-function parseStored(text: string | null | undefined): unknown {
+function parseStored(text: string | null | undefined): StoredJson {
   if (!text) return null;
   try {
-    return JSON.parse(text) as unknown;
+    // SAFETY: JSON.parse returns a decoded JSON value.
+    return JSON.parse(text) as StoredJson;
   } catch {
     // Not JSON: read the text as one string value.
     return text;
   }
 }
 
-const NO_VERSIONS = async (): Promise<Array<{ id: string; content: unknown }>> => [];
+const NO_VERSIONS = async (): Promise<Array<{ id: string; content: DocumentContent }>> => [];
 
-const REF_KIND_SOURCES: Record<RefDocumentKind, RefKindSource> = {
+// SAFETY: each kind's `content` receives only a row its own `load` returned,
+// so the row is that kind's model.
+const REF_KIND_SOURCES = {
   workflow: {
     load: async (id) => ((await Workflow.get(id)) as Workflow | null) ?? null,
     content: (document) => (document as Workflow).graph ?? null,
     versions: async (id) =>
       (await WorkflowVersion.listForWorkflow(id, { limit: VERSION_LIMIT })).map((v) => ({
         id: v.id,
-        content: v.graph as unknown
+        content: v.graph
       }))
   },
   timeline: {
@@ -107,7 +140,7 @@ const REF_KIND_SOURCES: Record<RefDocumentKind, RefKindSource> = {
     versions: async (id) =>
       (await TimelineSequenceVersion.listForTimeline(id, { limit: VERSION_LIMIT })).map((v) => ({
         id: v.id,
-        content: v.document as unknown
+        content: v.document
       }))
   },
   storyboard: {
@@ -145,13 +178,13 @@ const REF_KIND_SOURCES: Record<RefDocumentKind, RefKindSource> = {
     versions: async (id) =>
       (await JsScriptVersion.listForScript(id, { limit: VERSION_LIMIT })).map((v) => ({
         id: v.id,
-        content: v.document as unknown
+        content: v.document
       }))
   }
-};
+} satisfies Record<RefDocumentKind, RefKindSource>;
 
 /** The stored content of a document, as the set function reads it. */
-export function currentContent(kind: RefDocumentKind, document: RefDocument): unknown {
+export function currentContent(kind: RefDocumentKind, document: RefDocument): DocumentContent {
   return REF_KIND_SOURCES[kind].content(document);
 }
 
@@ -162,7 +195,7 @@ export function currentContent(kind: RefDocumentKind, document: RefDocument): un
 export function sketchSaveContent(
   stored: Pick<ImageDocument, "id" | "user_id" | "document" | "thumbnail_asset_id">,
   change: { document?: string; thumbnail_asset_id?: string | null }
-): unknown {
+): DocumentContent {
   if (change.document === undefined && change.thumbnail_asset_id === undefined) {
     return undefined;
   }
@@ -179,9 +212,12 @@ export function sketchSaveContent(
 }
 
 /** SHA-256 of the content as JSON. Equal content gives an equal hash. */
-export function contentHash(content: unknown): string {
-  const text =
-    typeof content === "string" ? content : (JSON.stringify(content) ?? "null");
+function isText(content: DocumentContent): content is string {
+  return typeof content === "string";
+}
+
+export function contentHash(content: DocumentContent): string {
+  const text = isText(content) ? content : (JSON.stringify(content) ?? "null");
   return createHash("sha256").update(text).digest("hex");
 }
 
@@ -209,7 +245,7 @@ async function ownedBy(ownerId: string, ids: readonly string[]): Promise<Set<str
 async function eligibleFiles(
   kind: RefDocumentKind,
   document: RefDocument,
-  content: unknown,
+  content: DocumentContent,
   ids: readonly string[] = refsOf(kind, content)
 ): Promise<string[]> {
   if (ids.length === 0) return [];
@@ -223,7 +259,7 @@ async function eligibleFiles(
 async function writeCurrentSet(
   kind: RefDocumentKind,
   document: RefDocument,
-  content: unknown,
+  content: DocumentContent,
   key: string,
   hash: string,
   refs?: readonly string[]
@@ -305,7 +341,7 @@ export async function saveUnderAttachRule<T extends RefDocument>(
   kind: RefDocumentKind,
   document: RefDocument,
   writerId: string,
-  next: unknown,
+  next: DocumentContent,
   write: () => Promise<T | null>
 ): Promise<T | null> {
   if (next === undefined) return write();
@@ -544,9 +580,9 @@ export interface AttachTarget {
   /** The document's owner. */
   user_id: string;
   /** The stored content before the save, null for a new document. */
-  before: unknown;
+  before: DocumentContent;
   /** `before` as a value, when the caller has parsed it already. */
-  parsedBefore?: unknown;
+  parsedBefore?: DocumentContent;
 }
 
 /** The attach rule's answer for one save. */
@@ -564,11 +600,16 @@ export interface AttachCheck {
  */
 export async function findUnreadableFile(
   kind: RefDocumentKind,
-  document: AttachTarget,
+  document: { id: string; user_id: string; before: unknown },
   writerId: string,
+  // oxlint-disable-next-line anti-slop/no-unknown-parameters -- A cloud transfer passes content decoded from its payload.
   content: unknown
 ): Promise<AttachCheck> {
-  const { unreadable, toAdmit } = await attachCheck(kind, document, writerId, content);
+  // SAFETY: a transfer's content and stored content are decoded JSON values.
+  const target = document as AttachTarget;
+  // SAFETY: as above.
+  const decoded = content as DocumentContent;
+  const { unreadable, toAdmit } = await attachCheck(kind, target, writerId, decoded);
   return { unreadable, toAdmit };
 }
 
@@ -593,7 +634,7 @@ async function attachCheck(
   kind: RefDocumentKind,
   document: AttachTarget,
   writerId: string,
-  content: unknown
+  content: DocumentContent
 ): Promise<AttachCheck & { refs: string[] }> {
   const refs = refsOf(kind, content);
   const pass = { unreadable: null, toAdmit: [], refs };
@@ -615,6 +656,7 @@ async function attachCheck(
     if (exists && (await DocumentRefs.namesFile(kind, document.id, file))) {
       continue;
     }
+    // SAFETY: Asset.get returns an Asset row or null.
     const asset = (await Asset.get(file)) as Asset | null;
     // An id that names no asset gives access to nothing.
     if (!asset || asset.id !== file) continue;
@@ -648,7 +690,7 @@ export async function checkAttach(
   kind: RefDocumentKind,
   document: AttachTarget,
   writerId: string,
-  content: unknown
+  content: DocumentContent
 ): Promise<string[]> {
   return (await checkSaveAttach(kind, document, writerId, content)).toAdmit;
 }
@@ -661,7 +703,7 @@ export async function checkSaveAttach(
   kind: RefDocumentKind,
   document: AttachTarget,
   writerId: string,
-  content: unknown
+  content: DocumentContent
 ): Promise<{ toAdmit: string[]; refs: string[] }> {
   const { unreadable, toAdmit, refs } = await attachCheck(
     kind,

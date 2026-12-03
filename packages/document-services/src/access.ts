@@ -82,6 +82,8 @@ export function combineGrants(
   if (grants.length === 0) return null;
   let best = 0;
   for (const grant of grants) best = Math.max(best, ROLE_RANK[grant.role]);
+  // SAFETY: ROLE_RANK has a key for each DocumentRole and no other, and `best`
+  // is the rank of one of the grants, so one role matches.
   const role = (Object.keys(ROLE_RANK) as DocumentRole[]).find(
     (r) => ROLE_RANK[r] === best
   ) as DocumentRole;
@@ -177,6 +179,7 @@ export async function grantsOn(
     const rows = await WorkflowCollaborator.listFor(document.id, userId);
     grants.push(
       ...(await grantItems(rows, async (id) => {
+        // SAFETY: WorkflowShare.get returns a WorkflowShare row or null.
         const share = (await WorkflowShare.get(id)) as WorkflowShare | null;
         return share && share.workflow_id === document.id ? share : null;
       }))
@@ -196,6 +199,7 @@ export async function grantsOn(
   const rows = await DocumentCollaborator.listFor(kind, document.id, userId);
   grants.push(
     ...(await grantItems(rows, async (id) => {
+      // SAFETY: DocumentShare.get returns a DocumentShare row or null.
       const share = (await DocumentShare.get(id)) as DocumentShare | null;
       return share &&
         share.document_type === kind &&
@@ -213,6 +217,7 @@ export async function loadAccessDocument(
   id: string
 ): Promise<(AccessDocument & { access?: string | null }) | null> {
   if (kind === "workflow") {
+    // SAFETY: Workflow.get returns a Workflow row or null.
     const workflow = (await Workflow.get(id)) as Workflow | null;
     return workflow ?? null;
   }
@@ -276,17 +281,14 @@ export async function hasDocumentRole(
   return grant !== null && ROLE_RANK[grant.role] >= ROLE_RANK[minimum];
 }
 
-const LOADERS: Record<
-  SharedDocumentType,
-  (id: string) => Promise<SharedDocumentRow | null>
-> = {
+const LOADERS = {
   storyboard: (id) => Storyboard.findById(id),
   script: (id) => Script.findById(id),
   timeline: (id) => TimelineSequence.findById(id),
   sketch: (id) => ImageDocument.findById(id),
   application: (id) => Application.findById(id),
   jsscript: (id) => JsScript.findById(id)
-};
+} satisfies Record<SharedDocumentType, (id: string) => Promise<SharedDocumentRow | null>>;
 
 /** Load any shared document row by kind and full id. */
 export function loadSharedDocument(
