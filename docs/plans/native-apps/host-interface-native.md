@@ -177,6 +177,7 @@ cases ran against a fake server on loopback.
 | D31 | `Host::runs()`: start a workflow run in a `nodetool-graph-runner` process, stream its events, cancel it, list and read runs and jobs. Server backend: `jobs.*`, `runs.*` and `/ws` | The node editor runs workflows only over the server `/ws` |
 | D32 | `Host::generations()`: list, get, await and cancel media generations. A local generation writes its record in the same `Prediction` row shape as the server | `timeline/src/ActivityController.cpp:99-142` calls `generations.*` over tRPC |
 | D33 | `Host::files()`: list, read and write in granted project folders and media roots, through `Workspace` semantics, plus fonts, bundled examples, storage retention, vector collections and the catalog of models, nodes and packs. Each is a library of D26 | The routers of `service-modules.md` section 12 with kind `H` |
+| D34 | CI builds and tests per component. Each D26 library is a CMake project with its own `ctest` tests, and `test-affected-native.mjs` knows its dependencies (`dependsOn`). A change builds and tests the changed component and the components that depend on it, never the whole tree. `native/host/cache`, `local`, `providers` and `server` join CI as projects: today no workflow and no `test:affected:native` rule builds them. A change to `host/core` selects every Host component, and a change to `host/providers` selects providers and the chat app | Decision of 2026-12-03. Today `native-graph-runner.yml` builds only `native/host` (the top project) on any change under `native/host/**` |
 
 ## 4. Media
 
