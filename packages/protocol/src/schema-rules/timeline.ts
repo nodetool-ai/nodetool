@@ -3,6 +3,7 @@
  * them to its schemas, and the compiled checks call the same functions.
  */
 
+import { isRecord } from "../predicates.js";
 import type { RuleContext } from "./registry.js";
 
 interface TickPoint {
@@ -246,7 +247,7 @@ export const clipPatternOrNotes =
   };
 
 /** Copies `document` to `rawDocument` when the save input has no `rawDocument`. */
-export const withRawDocument = () => (raw: unknown): unknown =>
-  typeof raw === "object" && raw !== null && !Array.isArray(raw) && !("rawDocument" in raw)
-    ? { ...raw, rawDocument: (raw as { document?: unknown }).document }
+export const withRawDocument = () => <T>(raw: T): T | (Record<string, unknown> & { rawDocument: unknown }) =>
+  isRecord(raw) && !("rawDocument" in raw)
+    ? { ...raw, rawDocument: raw.document }
     : raw;

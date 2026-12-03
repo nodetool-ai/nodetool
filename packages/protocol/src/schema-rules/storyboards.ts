@@ -4,6 +4,7 @@
  * checks call the same functions.
  */
 
+import { isString } from "../predicates.js";
 import type { RuleContext } from "./registry.js";
 
 /** Element ids are non-empty and unique, and each element names its content. */
@@ -42,8 +43,8 @@ export const shotGraphicsElements =
  * A one-sentence camera string, as agents and older imports write it, read as
  * the structured direction. Any other value passes through.
  */
-export const cameraFromSentence = () => (value: unknown): unknown => {
-  if (typeof value !== "string") return value;
+export const cameraFromSentence = () => <T>(value: T): T | { movement: string } | undefined => {
+  if (!isString(value)) return value;
   const text = value.trim();
   return text ? { movement: text } : undefined;
 };

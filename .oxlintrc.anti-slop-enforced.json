@@ -467,7 +467,6 @@
         "packages/nodes-utils/src/**",
         "packages/pack-core/src/**",
         "packages/pack-host/src/**",
-        "packages/protocol/src/**",
         "packages/provider-anthropic/src/**",
         "packages/replicate-nodes/src/**",
         "packages/reve-nodes/src/**",
@@ -617,7 +616,6 @@
         "packages/nodes-utils/src/**",
         "packages/pack-core/src/**",
         "packages/pack-host/src/**",
-        "packages/protocol/src/**",
         "packages/provider-anthropic/src/**",
         "packages/realtime-compiler/src/**",
         "packages/replicate-codegen/src/**",
@@ -790,6 +788,15 @@
       ],
       "rules": {
         "anti-slop/no-runtime-typeof": "off"
+      }
+    },
+    {
+      "files": [
+        "packages/protocol/src/schema-checks/runtime.ts"
+      ],
+      "rules": {
+        "anti-slop/no-runtime-typeof": "off",
+        "anti-slop/no-unknown-returns": "off"
       }
     }
   ],

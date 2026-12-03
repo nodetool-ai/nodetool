@@ -37,6 +37,13 @@ const TRAILING_OVERRIDES = [
   {
     files: ["packages/protocol/src/typecheck.ts"],
     rules: { "anti-slop/no-runtime-typeof": "off" }
+  },
+  {
+    files: ["packages/protocol/src/schema-checks/runtime.ts"],
+    rules: {
+      "anti-slop/no-runtime-typeof": "off",
+      "anti-slop/no-unknown-returns": "off"
+    }
   }
 ];
 

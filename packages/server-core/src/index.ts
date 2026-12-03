@@ -84,7 +84,7 @@ export async function createServerCore(options: ServerCoreOptions): Promise<Fast
   app.addContentTypeParser("application/octet-stream", { parseAs: "buffer" }, (_request, body, done) => done(null, body));
   app.addHook("onRequest", async (request, reply) => {
     if (request.url === "/health") return;
-    const headers = new Headers(Object.entries(request.headers).flatMap(([key, value]) => typeof value === "string" ? [[key, value]] : []));
+    const headers = new Headers(Object.entries(request.headers).flatMap<[string, string]>(([key, value]) => typeof value === "string" ? [[key, value]] : []));
     const url = new URL(request.url, "http://localhost");
     const token = url.pathname === "/ws" && request.headers.upgrade?.toLowerCase() === "websocket"
       ? options.auth.extractTokenFromWs(headers, url.searchParams)

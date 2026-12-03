@@ -7,14 +7,14 @@
  */
 
 export interface RuleRef {
-  readonly factory: (...args: never[]) => unknown;
+  readonly factory: (...args: never[]) => WeakKey;
   readonly args: readonly unknown[];
 }
 
-const RULES = new WeakMap<object, RuleRef>();
+const RULES = new WeakMap<WeakKey, RuleRef>();
 
 /** Make a rule with `factory(...args)` and record how it was made. */
-export function rule<A extends unknown[], R extends object>(factory: (...args: A) => R, ...args: A): R {
+export function rule<A extends unknown[], R extends WeakKey>(factory: (...args: A) => R, ...args: A): R {
   const made = factory(...args);
   // Erase parameter variance to store heterogeneous factories in one WeakMap.
   RULES.set(made, { factory: factory as unknown as RuleRef["factory"], args });
@@ -22,14 +22,14 @@ export function rule<A extends unknown[], R extends object>(factory: (...args: A
 }
 
 /** Record that `target`, such as a zod check, runs the rule `made`. */
-export function attachRule(target: object, made: object): void {
+export function attachRule(target: WeakKey, made: WeakKey): void {
   const ref = RULES.get(made);
   if (!ref) throw new Error("attachRule needs a value made by rule()");
   RULES.set(target, ref);
 }
 
 /** How a rule was made, or undefined for a function not made by `rule()`. */
-export function ruleOf(made: object): RuleRef | undefined {
+export function ruleOf(made: WeakKey): RuleRef | undefined {
   return RULES.get(made);
 }
 
