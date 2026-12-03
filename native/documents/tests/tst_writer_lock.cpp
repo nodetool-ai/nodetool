@@ -1,0 +1,278 @@
+// Cross-platform advisory writer.lock unit and cross-process contention tests.
+//   tst_writer_lock basic           acquire, metadata, release, re-acquire, destructor
+//   tst_writer_lock move            move constructor and move assignment transfer lock cleanly
+//   tst_writer_lock contention      second in-process acquire fails with Errc::Busy
+//   tst_writer_lock cross_process   child process holding writer.lock blocks parent and vice versa
+//   tst_writer_lock crash_recovery  process exit without release frees OS advisory lock
+// Helper modes for cross-process tests:
+//   tst_writer_lock --hold <dir> <readyFile> <releaseFile> [instanceId]
+//   tst_writer_lock --hold-crash <dir> <readyFile> [instanceId]
+//   tst_writer_lock --try <dir>
+#include <nodetool/documents/writer_lock.h>
+
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <thread>
+#include <vector>
+
+#ifndef _WIN32
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+extern char** environ;
+#endif
+
+namespace {
+
+namespace fs = std::filesystem;
+using namespace nodetool;
+using namespace nodetool::documents;
+using Clock = std::chrono::steady_clock;
+
+int failures = 0;
+#define CHECK(cond)                                                                       \
+    do {                                                                                  \
+        if (!(cond)) {                                                                    \
+            ++failures;                                                                   \
+            std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+        }                                                                                 \
+    } while (0)
+
+std::string readText(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
+void writeFile(const fs::path& path, const std::string& content) {
+    std::ofstream out(path, std::ios::binary);
+    out << content;
+}
+
+bool waitForFile(const fs::path& path, std::chrono::milliseconds timeout) {
+    const auto deadline = Clock::now() + timeout;
+    while (Clock::now() < deadline) {
+        std::error_code ec;
+        if (fs::exists(path, ec)) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return false;
+}
+
+#ifndef _WIN32
+int spawnSelf(const std::vector<std::string>& args, pid_t& outPid) {
+    std::vector<char*> argv;
+    argv.reserve(args.size() + 1);
+    for (const auto& arg : args) {
+        argv.push_back(const_cast<char*>(arg.c_str()));
+    }
+    argv.push_back(nullptr);
+    return ::posix_spawn(&outPid, argv[0], nullptr, nullptr, argv.data(), environ);
+}
+
+int waitChild(pid_t pid) {
+    int status = 0;
+    while (::waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) return -1;
+    }
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    return -1;
+}
+#endif
+
+void testBasic(const fs::path& dir) {
+    CHECK(!WriterLock::acquire(fs::path{}).has_value());
+
+    {
+        auto acquired = WriterLock::acquire(dir, "inst-basic");
+        CHECK(acquired.has_value());
+        if (!acquired) return;
+        WriterLock lock = std::move(acquired).value();
+        CHECK(lock.isLocked());
+        CHECK(static_cast<bool>(lock));
+        CHECK(lock.path() == dir / WriterLock::kFileName);
+
+        const auto meta = nlohmann::json::parse(readText(lock.path()), nullptr, false);
+        CHECK(meta.is_object());
+        CHECK(meta.value("instanceId", std::string{}) == "inst-basic");
+        CHECK(meta.contains("pid") && meta["pid"].is_number_integer());
+
+        lock.release();
+        CHECK(!lock.isLocked());
+        CHECK(!static_cast<bool>(lock));
+        lock.release();  // idempotent
+        // Lock file inode stays in place (never unlinked).
+        CHECK(fs::exists(dir / WriterLock::kFileName));
+
+        auto reacquired = WriterLock::acquire(dir, "inst-basic-2");
+        CHECK(reacquired.has_value());
+    }
+
+    // Destructor released the lock cleanly.
+    auto afterDtor = WriterLock::acquire(dir, "inst-after-dtor");
+    CHECK(afterDtor.has_value());
+}
+
+void testMove(const fs::path& dir) {
+    const fs::path dirA = dir / "a";
+    const fs::path dirB = dir / "b";
+    auto a = WriterLock::acquire(dirA, "inst-a");
+    auto b = WriterLock::acquire(dirB, "inst-b");
+    CHECK(a.has_value() && b.has_value());
+    if (!a || !b) return;
+
+    WriterLock lockA = std::move(a).value();
+    WriterLock movedA(std::move(lockA));
+    CHECK(movedA.isLocked());
+    CHECK(!WriterLock::acquire(dirA).has_value());
+
+    WriterLock lockB = std::move(b).value();
+    // Move-assigning lockB into movedA must release dirA and keep dirB locked.
+    movedA = std::move(lockB);
+    CHECK(movedA.isLocked());
+    CHECK(movedA.path() == dirB / WriterLock::kFileName);
+
+    auto reacquiredA = WriterLock::acquire(dirA);
+    CHECK(reacquiredA.has_value());
+    auto busyB = WriterLock::acquire(dirB);
+    CHECK(!busyB.has_value() && busyB.error().code == Errc::Busy);
+}
+
+void testContention(const fs::path& dir) {
+    auto first = WriterLock::acquire(dir, "holder-1");
+    CHECK(first.has_value());
+    if (!first) return;
+
+    auto second = WriterLock::acquire(dir, "holder-2");
+    CHECK(!second.has_value());
+    CHECK(second.error().code == Errc::Busy);
+    CHECK(second.error().subject == "writer_locked");
+    CHECK(second.error().retryable);
+    CHECK(second.error().message.find("holder-1") != std::string::npos);
+
+    first.value().release();
+
+    auto third = WriterLock::acquire(dir, "holder-3");
+    CHECK(third.has_value());
+}
+
+void testCrossProcess(const fs::path& dir, const std::string& selfPath) {
+#ifdef _WIN32
+    (void)dir;
+    (void)selfPath;
+#else
+    const fs::path ready = dir / "child.ready";
+    const fs::path release = dir / "child.release";
+    pid_t child = -1;
+    CHECK(spawnSelf({selfPath, "--hold", dir.string(), ready.string(), release.string(), "child-writer"}, child) == 0);
+    CHECK(waitForFile(ready, std::chrono::milliseconds(5000)));
+
+    auto blocked = WriterLock::acquire(dir, "parent-writer");
+    CHECK(!blocked.has_value());
+    CHECK(blocked.error().code == Errc::Busy);
+    CHECK(blocked.error().subject == "writer_locked");
+    CHECK(blocked.error().message.find("child-writer") != std::string::npos);
+
+    writeFile(release, "go");
+    CHECK(waitChild(child) == 0);
+
+    auto acquired = WriterLock::acquire(dir, "parent-writer");
+    CHECK(acquired.has_value());
+    if (!acquired) return;
+
+    // Reverse: parent holds lock, child --try must fail with exit code 2 (Busy).
+    pid_t tryChild = -1;
+    CHECK(spawnSelf({selfPath, "--try", dir.string()}, tryChild) == 0);
+    CHECK(waitChild(tryChild) == 2);
+
+    acquired.value().release();
+
+    pid_t tryChildOk = -1;
+    CHECK(spawnSelf({selfPath, "--try", dir.string()}, tryChildOk) == 0);
+    CHECK(waitChild(tryChildOk) == 0);
+#endif
+}
+
+void testCrashRecovery(const fs::path& dir, const std::string& selfPath) {
+#ifdef _WIN32
+    (void)dir;
+    (void)selfPath;
+#else
+    const fs::path ready = dir / "crash.ready";
+    pid_t child = -1;
+    CHECK(spawnSelf({selfPath, "--hold-crash", dir.string(), ready.string(), "crashed-writer"}, child) == 0);
+    CHECK(waitForFile(ready, std::chrono::milliseconds(5000)));
+    CHECK(waitChild(child) == 0);
+
+    // Child exited via _exit without unlocking; kernel must have released flock.
+    auto recovered = WriterLock::acquire(dir, "recovered-writer");
+    CHECK(recovered.has_value());
+#endif
+}
+
+} // namespace
+
+int main(int argc, char** argv) try {
+    const std::string mode = argc > 1 ? argv[1] : "basic";
+
+    if (mode == "--hold" && argc >= 5) {
+        const fs::path dir = argv[2];
+        const fs::path ready = argv[3];
+        const fs::path release = argv[4];
+        const std::string inst = argc >= 6 ? argv[5] : "child";
+        auto lock = WriterLock::acquire(dir, inst);
+        if (!lock) return 1;
+        writeFile(ready, "ready");
+        (void)waitForFile(release, std::chrono::milliseconds(15000));
+        lock.value().release();
+        return 0;
+    }
+    if (mode == "--hold-crash" && argc >= 4) {
+        const fs::path dir = argv[2];
+        const fs::path ready = argv[3];
+        const std::string inst = argc >= 5 ? argv[4] : "crash";
+        auto lock = WriterLock::acquire(dir, inst);
+        if (!lock) return 1;
+        writeFile(ready, "ready");
+        std::_Exit(0);
+    }
+    if (mode == "--try" && argc >= 3) {
+        auto lock = WriterLock::acquire(fs::path(argv[2]), "try");
+        if (!lock) return lock.error().code == Errc::Busy ? 2 : 1;
+        return 0;
+    }
+
+    const std::string suffix = mode + "-" + std::to_string(
+#ifdef _WIN32
+                                                static_cast<unsigned long>(::GetCurrentProcessId())
+#else
+                                                static_cast<long>(::getpid())
+#endif
+                                            );
+    const fs::path dir = fs::temp_directory_path() / ("documents-writer-lock-" + suffix);
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+
+    if (mode == "basic") testBasic(dir);
+    else if (mode == "move") testMove(dir);
+    else if (mode == "contention") testContention(dir);
+    else if (mode == "cross_process") testCrossProcess(dir, argv[0]);
+    else if (mode == "crash_recovery") testCrashRecovery(dir, argv[0]);
+    else {
+        std::fprintf(stderr, "unknown test case: %s\n", mode.c_str());
+        return 1;
+    }
+
+    fs::remove_all(dir);
+    std::fprintf(stderr, "%s: %d failure(s)\n", mode.c_str(), failures);
+    return failures == 0 ? 0 : 1;
+} catch (const std::exception& error) {
+    std::fprintf(stderr, "unhandled exception: %s\n", error.what());
+    return 1;
+}

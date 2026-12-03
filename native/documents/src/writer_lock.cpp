@@ -1,0 +1,255 @@
+#include <nodetool/documents/writer_lock.h>
+
+#include <nlohmann/json.hpp>
+
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <string>
+#include <system_error>
+#include <utility>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
+
+namespace nodetool::documents {
+namespace {
+
+std::int64_t currentPid() noexcept {
+#ifdef _WIN32
+    return static_cast<std::int64_t>(::GetCurrentProcessId());
+#else
+    return static_cast<std::int64_t>(::getpid());
+#endif
+}
+
+std::string buildLockMetadata(const std::string& instanceId) {
+    const auto nowMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+            .count();
+    nlohmann::json payload = {
+        {"pid", currentPid()},
+        {"acquiredAtMs", nowMs},
+    };
+    if (!instanceId.empty()) {
+        payload["instanceId"] = instanceId;
+    }
+    return payload.dump() + "\n";
+}
+
+std::string trimDiagnostic(std::string text) {
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' ' || text.back() == '\t')) {
+        text.pop_back();
+    }
+    return text;
+}
+
+#ifndef _WIN32
+
+// RAII owner for one POSIX file descriptor during acquire(). Calling thread only.
+class ScopedFd {
+public:
+    explicit ScopedFd(int fd = -1) noexcept : m_fd(fd) {}
+    ~ScopedFd() {
+        if (m_fd >= 0) (void)::close(m_fd);
+    }
+    ScopedFd(const ScopedFd&) = delete;
+    ScopedFd& operator=(const ScopedFd&) = delete;
+
+    int get() const noexcept { return m_fd; }
+    int release() noexcept { return std::exchange(m_fd, -1); }
+
+private:
+    int m_fd = -1;
+};
+
+std::string readHolderMetadata(int fd) {
+    std::array<char, 512> buf{};
+    ssize_t n = 0;
+    do {
+        n = ::pread(fd, buf.data(), buf.size(), 0);
+    } while (n < 0 && errno == EINTR);
+    if (n <= 0) return {};
+    return trimDiagnostic(std::string(buf.data(), static_cast<std::size_t>(n)));
+}
+
+void writeLockMetadata(int fd, const std::string& text) noexcept {
+    int rc = 0;
+    do {
+        rc = ::ftruncate(fd, 0);
+    } while (rc != 0 && errno == EINTR);
+    (void)::lseek(fd, 0, SEEK_SET);
+    std::size_t written = 0;
+    while (written < text.size()) {
+        const ssize_t n = ::write(fd, text.data() + written, text.size() - written);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (n == 0) break;
+        written += static_cast<std::size_t>(n);
+    }
+}
+
+#else
+
+// RAII owner for one Win32 HANDLE during acquire(). Calling thread only.
+class ScopedHandle {
+public:
+    explicit ScopedHandle(HANDLE handle = INVALID_HANDLE_VALUE) noexcept : m_handle(handle) {}
+    ~ScopedHandle() {
+        if (m_handle != INVALID_HANDLE_VALUE && m_handle != nullptr) {
+            (void)::CloseHandle(m_handle);
+        }
+    }
+    ScopedHandle(const ScopedHandle&) = delete;
+    ScopedHandle& operator=(const ScopedHandle&) = delete;
+
+    HANDLE get() const noexcept { return m_handle; }
+    HANDLE release() noexcept { return std::exchange(m_handle, INVALID_HANDLE_VALUE); }
+
+private:
+    HANDLE m_handle = INVALID_HANDLE_VALUE;
+};
+
+void writeLockMetadata(HANDLE handle, const std::string& text) noexcept {
+    LARGE_INTEGER zero{};
+    if (!::SetFilePointerEx(handle, zero, nullptr, FILE_BEGIN)) return;
+    (void)::SetEndOfFile(handle);
+    DWORD total = 0;
+    while (total < static_cast<DWORD>(text.size())) {
+        DWORD chunk = 0;
+        if (!::WriteFile(handle, text.data() + total, static_cast<DWORD>(text.size()) - total, &chunk, nullptr) ||
+            chunk == 0) {
+            break;
+        }
+        total += chunk;
+    }
+}
+
+#endif
+
+} // namespace
+
+WriterLock::WriterLock(NativeHandle handle, std::filesystem::path path) noexcept
+    : m_handle(handle), m_path(std::move(path)) {}
+
+WriterLock::~WriterLock() { release(); }
+
+WriterLock::WriterLock(WriterLock&& other) noexcept
+    : m_handle(std::exchange(other.m_handle, kInvalidHandle)), m_path(std::move(other.m_path)) {
+    other.m_path.clear();
+}
+
+WriterLock& WriterLock::operator=(WriterLock&& other) noexcept {
+    if (this != &other) {
+        release();
+        m_handle = std::exchange(other.m_handle, kInvalidHandle);
+        m_path = std::move(other.m_path);
+        other.m_path.clear();
+    }
+    return *this;
+}
+
+bool WriterLock::isLocked() const noexcept { return m_handle != kInvalidHandle; }
+
+void WriterLock::release() noexcept {
+    if (m_handle == kInvalidHandle) return;
+    const NativeHandle handle = std::exchange(m_handle, kInvalidHandle);
+    m_path.clear();
+#ifdef _WIN32
+    LARGE_INTEGER zero{};
+    if (::SetFilePointerEx(handle, zero, nullptr, FILE_BEGIN)) {
+        (void)::SetEndOfFile(handle);
+    }
+    OVERLAPPED overlapped{};
+    (void)::UnlockFileEx(handle, 0, MAXDWORD, MAXDWORD, &overlapped);
+    (void)::CloseHandle(handle);
+#else
+    int rc = 0;
+    do {
+        rc = ::ftruncate(handle, 0);
+    } while (rc != 0 && errno == EINTR);
+    do {
+        rc = ::flock(handle, LOCK_UN);
+    } while (rc != 0 && errno == EINTR);
+    (void)::close(handle);
+#endif
+}
+
+Result<WriterLock> WriterLock::acquire(const std::filesystem::path& dataDir, std::string instanceId) {
+    if (dataDir.empty()) {
+        return Error{Errc::Invalid, "writer.lock requires a non-empty data folder", "writer_locked"};
+    }
+    std::error_code fsError;
+    std::filesystem::create_directories(dataDir, fsError);
+    if (fsError) {
+        return Error{Errc::Internal, "cannot prepare data folder for writer.lock: " + fsError.message(),
+                     "writer_locked"};
+    }
+    std::filesystem::path lockPath = dataDir / kFileName;
+#ifdef _WIN32
+    ScopedHandle handle(::CreateFileW(lockPath.c_str(), GENERIC_READ | GENERIC_WRITE,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
+                                      FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (handle.get() == INVALID_HANDLE_VALUE || handle.get() == nullptr) {
+        const DWORD err = ::GetLastError();
+        return Error{Errc::Internal,
+                     "cannot open writer.lock: " + std::error_code(static_cast<int>(err), std::system_category()).message(),
+                     "writer_locked"};
+    }
+    OVERLAPPED overlapped{};
+    if (!::LockFileEx(handle.get(), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, MAXDWORD, MAXDWORD,
+                      &overlapped)) {
+        const DWORD err = ::GetLastError();
+        if (err == ERROR_LOCK_VIOLATION) {
+            return Error{Errc::Busy, "data folder is locked by another writer", "writer_locked", true};
+        }
+        return Error{Errc::Internal,
+                     "failed to lock writer.lock: " +
+                         std::error_code(static_cast<int>(err), std::system_category()).message(),
+                     "writer_locked"};
+    }
+    writeLockMetadata(handle.get(), buildLockMetadata(instanceId));
+    return WriterLock(handle.release(), std::move(lockPath));
+#else
+    ScopedFd fd(::open(lockPath.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600));
+    if (fd.get() < 0) {
+        const int err = errno;
+        return Error{Errc::Internal,
+                     "cannot open writer.lock: " + std::error_code(err, std::generic_category()).message(),
+                     "writer_locked"};
+    }
+    int rc = 0;
+    do {
+        rc = ::flock(fd.get(), LOCK_EX | LOCK_NB);
+    } while (rc != 0 && errno == EINTR);
+    if (rc != 0) {
+        const int err = errno;
+        if (err == EWOULDBLOCK || err == EAGAIN) {
+            const std::string holder = readHolderMetadata(fd.get());
+            std::string message = "data folder is locked by another writer";
+            if (!holder.empty()) {
+                message += ": " + holder;
+            }
+            return Error{Errc::Busy, std::move(message), "writer_locked", true};
+        }
+        return Error{Errc::Internal,
+                     "failed to lock writer.lock: " + std::error_code(err, std::generic_category()).message(),
+                     "writer_locked"};
+    }
+    writeLockMetadata(fd.get(), buildLockMetadata(instanceId));
+    return WriterLock(fd.release(), std::move(lockPath));
+#endif
+}
+
+} // namespace nodetool::documents

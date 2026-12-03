@@ -13,6 +13,13 @@
 
 namespace nodetool::documents::local {
 
+// Active single-writer ownership mode of LocalDocuments.
+enum class BackendMode : std::uint8_t {
+    Local,    // Offline: owns `<dataDir>/writer.lock` and local SQLite WriteLane.
+    Server,   // Online: routes to verified local server over loopback; SQLite untouched.
+    Refused,  // Local writes disabled or refused (schema mismatch, older server, no bytecode).
+};
+
 // What the older-server probe found.
 enum class ServerProbe : std::uint8_t {
     NoServer,         // nothing answered on the port
@@ -37,9 +44,19 @@ struct LocalOptions {
     std::size_t writeHeapBytes = std::size_t(512) << 20U;
     // The project folders the write instance may write.
     std::vector<std::filesystem::path> projectFolders;
-    // The configured local server. Nonzero: probed at open, and an older
-    // server that answers keeps local writes off (ServerOwnsFolder).
+    // The configured local server. Nonzero: probed at open. When it matches
+    // `<dataDir>/server.instance.json`, writes route over loopback to the server.
+    // An older server without change_log keeps local writes off (ServerOwnsFolder).
     std::uint16_t localServerPort = 0;
+    // Optional loopback base URL of the local server (e.g. "http://127.0.0.1:7777").
+    // Overrides localServerPort when non-empty. Non-loopback URLs are refused.
+    std::string localServerBaseUrl;
+    // Optional bearer token used when routing requests to the local server.
+    std::string serverToken;
+    // Timeout for the loopback /ready probe during open().
+    std::chrono::milliseconds probeTimeout{500};
+    // Enforce single-writer ownership via `<dataDir>/writer.lock` and loopback server routing.
+    bool requireSingleWriter = true;
 };
 
 // Immutable snapshot from write guest startup.
@@ -66,6 +83,8 @@ public:
     // Invalid without grants.ownerId. NotFound when the database is missing.
     static Result<std::unique_ptr<LocalDocuments>> open(LocalOptions options, DocumentGrants grants);
 
+    struct Shared;
+    explicit LocalDocuments(std::shared_ptr<Shared> shared);
     LocalDocuments(std::shared_ptr<WriteLane> writes, Error refusal, DocumentGrants grants, std::string instanceId);
     ~LocalDocuments() override;
     LocalDocuments(const LocalDocuments&) = delete;
@@ -85,7 +104,9 @@ public:
         return {};
     }
 
-    std::string_view backend() const noexcept override { return "local"; }
+    std::string_view backend() const noexcept override;
+    BackendMode mode() const noexcept;
+    bool holdsWriterLock() const;
     std::string_view instanceId() const noexcept override;
     DocumentGrants grants() const override;
     void setProject(std::string projectId) override;
@@ -96,7 +117,6 @@ protected:
     std::function<Op<SaveResult>(SaveRequest)> saver() const override;
 
 private:
-    struct Shared;
     // Shared with saver() and writeCaller(), whose operations can outlive this facade.
     std::shared_ptr<Shared> m_shared;
     // Shared with codec jobs, which can outlive this facade.

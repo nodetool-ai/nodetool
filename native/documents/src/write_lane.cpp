@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -48,6 +49,9 @@ struct WriteLane::State {
     };
 
     WriteLaneOptions options;
+    // Owned exclusively by the lane thread after spawn; released after runtime.reset().
+    WriterLock writerLock;
+    std::atomic<bool> holdsLock{false};
     std::mutex mutex;
     std::condition_variable changed;
     std::array<std::deque<Job>, 3> queues;  // by Priority
@@ -170,6 +174,8 @@ void WriteLane::State::run() {
         for (auto& job : queue) job.completion.complete(Error{Errc::Cancelled, "Documents is shutting down", {}});
     }
     runtime.reset();
+    writerLock.release();
+    holdsLock.store(false, std::memory_order_release);
     {
         std::lock_guard lock(mutex);
         finished = true;
@@ -179,16 +185,20 @@ void WriteLane::State::run() {
 
 WriteLane::WriteLane(std::shared_ptr<State> state) : m_state(std::move(state)) {}
 
-std::unique_ptr<WriteLane> WriteLane::open(WriteLaneOptions options) {
+std::unique_ptr<WriteLane> WriteLane::open(WriteLaneOptions options, WriterLock lock) {
     // Shared with the lane thread, which may outlive WriteLane after a timed-out shutdown.
     auto state = std::make_shared<State>();
     state->options = std::move(options);
+    state->holdsLock.store(lock.isLocked(), std::memory_order_release);
+    state->writerLock = std::move(lock);
     {
-        std::lock_guard lock(state->mutex);
+        std::lock_guard guard(state->mutex);
         state->thread = std::thread([state] { gr::runOnModuleStack([&state] { state->run(); }); });
     }
     return std::make_unique<WriteLane>(std::move(state));
 }
+
+bool WriteLane::holdsWriterLock() const noexcept { return m_state->holdsLock.load(std::memory_order_acquire); }
 
 WriteLane::~WriteLane() { (void)shutdown(Clock::now() + std::chrono::seconds(2)); }
 

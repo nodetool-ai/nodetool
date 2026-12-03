@@ -34,42 +34,17 @@ if(NOT MSVC)
     target_compile_options(nodetool_documents_fake PRIVATE -Wall -Wextra)
 endif()
 
-# Local QuickJS guest implementation. Qt-free.
+# Ensure graph-runner (which also supplies nlohmann_json when enabled) is configured first.
 if(NODETOOL_DOCUMENTS_BUILD_LOCAL)
     if(NOT TARGET nodetool_graph_runner)
         add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../graph-runner
             ${CMAKE_CURRENT_BINARY_DIR}/graph-runner EXCLUDE_FROM_ALL)
     endif()
-    add_library(nodetool_documents_local STATIC src/write_lane.cpp src/local.cpp)
-    target_include_directories(nodetool_documents_local PUBLIC include PRIVATE src)
-    target_link_libraries(nodetool_documents_local
-        PUBLIC nodetool_documents
-        PRIVATE nodetool_graph_runner gr_sqlite nlohmann_json::nlohmann_json Threads::Threads)
-    if(NOT MSVC)
-        target_compile_options(nodetool_documents_local PRIVATE -Wall -Wextra)
-    endif()
-
-    find_program(NODETOOL_DOCUMENTS_NODE node REQUIRED)
-    set(NODETOOL_DOCUMENTS_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules")
-    file(GLOB_RECURSE DOCUMENTS_MODULE_INPUTS CONFIGURE_DEPENDS
-        ${CMAKE_CURRENT_LIST_DIR}/../../packages/document-services/dist/*.js
-        ${CMAKE_CURRENT_LIST_DIR}/../../packages/project-services/dist/*-file.js
-        ${CMAKE_CURRENT_LIST_DIR}/../../packages/models/dist/*.js
-        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/modules/*.mjs
-        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/modules/*.json)
-    add_executable(documents_compile_module tests/compile_module.cpp)
-    target_link_libraries(documents_compile_module PRIVATE nodetool_graph_runner)
-    add_custom_command(
-        OUTPUT "${NODETOOL_DOCUMENTS_MODULE_DIR}/documents.bin" "${NODETOOL_DOCUMENTS_MODULE_DIR}/documents.manifest.json"
-        COMMAND "${NODETOOL_DOCUMENTS_NODE}" "${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/modules/documents/build.mjs"
-                "${NODETOOL_DOCUMENTS_MODULE_DIR}" "$<TARGET_FILE:documents_compile_module>"
-        DEPENDS ${DOCUMENTS_MODULE_INPUTS} documents_compile_module
-        VERBATIM)
-    add_custom_target(documents_write_module_bundle DEPENDS "${NODETOOL_DOCUMENTS_MODULE_DIR}/documents.bin")
 endif()
 
 # Server tRPC implementation backed by nodetool_net and nlohmann::json. Qt-free.
-if(NODETOOL_DOCUMENTS_BUILD_SERVER)
+# Also required by nodetool_documents_local for single-writer loopback server routing.
+if(NODETOOL_DOCUMENTS_BUILD_SERVER OR NODETOOL_DOCUMENTS_BUILD_LOCAL)
     if(NOT TARGET nodetool_net)
         set(_documents_saved_build_testing "${BUILD_TESTING}")
         set(BUILD_TESTING OFF)
@@ -97,6 +72,41 @@ if(NODETOOL_DOCUMENTS_BUILD_SERVER)
     endif()
 endif()
 
+# Local QuickJS guest + single-writer ownership implementation. Qt-free.
+if(NODETOOL_DOCUMENTS_BUILD_LOCAL)
+    add_library(nodetool_documents_local STATIC
+        src/writer_lock.cpp
+        src/server_probe.cpp
+        src/write_lane.cpp
+        src/writer_owner.cpp
+        src/local.cpp)
+    target_include_directories(nodetool_documents_local PUBLIC include PRIVATE src)
+    target_link_libraries(nodetool_documents_local
+        PUBLIC nodetool_documents
+        PRIVATE nodetool_documents_server nodetool_net nodetool_graph_runner gr_sqlite nlohmann_json::nlohmann_json Threads::Threads)
+    if(NOT MSVC)
+        target_compile_options(nodetool_documents_local PRIVATE -Wall -Wextra)
+    endif()
+
+    find_program(NODETOOL_DOCUMENTS_NODE node REQUIRED)
+    set(NODETOOL_DOCUMENTS_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules")
+    file(GLOB_RECURSE DOCUMENTS_MODULE_INPUTS CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_LIST_DIR}/../../packages/document-services/dist/*.js
+        ${CMAKE_CURRENT_LIST_DIR}/../../packages/project-services/dist/*-file.js
+        ${CMAKE_CURRENT_LIST_DIR}/../../packages/models/dist/*.js
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/modules/*.mjs
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/modules/*.json)
+    add_executable(documents_compile_module tests/compile_module.cpp)
+    target_link_libraries(documents_compile_module PRIVATE nodetool_graph_runner)
+    add_custom_command(
+        OUTPUT "${NODETOOL_DOCUMENTS_MODULE_DIR}/documents.bin" "${NODETOOL_DOCUMENTS_MODULE_DIR}/documents.manifest.json"
+        COMMAND "${NODETOOL_DOCUMENTS_NODE}" "${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/modules/documents/build.mjs"
+                "${NODETOOL_DOCUMENTS_MODULE_DIR}" "$<TARGET_FILE:documents_compile_module>"
+        DEPENDS ${DOCUMENTS_MODULE_INPUTS} documents_compile_module
+        VERBATIM)
+    add_custom_target(documents_write_module_bundle DEPENDS "${NODETOOL_DOCUMENTS_MODULE_DIR}/documents.bin")
+endif()
+
 if(BUILD_TESTING)
     add_executable(tst_documents_fake tests/tst_documents_fake.cpp)
     target_link_libraries(tst_documents_fake PRIVATE nodetool_documents_fake)
@@ -106,15 +116,33 @@ if(BUILD_TESTING)
     endforeach()
 
     if(NODETOOL_DOCUMENTS_BUILD_LOCAL)
+        add_executable(tst_writer_lock tests/tst_writer_lock.cpp)
+        target_link_libraries(tst_writer_lock PRIVATE nodetool_documents_local nlohmann_json::nlohmann_json)
+        if(NOT MSVC)
+            target_compile_options(tst_writer_lock PRIVATE -Wall -Wextra)
+        endif()
+        foreach(case IN ITEMS basic move contention cross_process crash_recovery)
+            add_test(NAME documents_writer_lock_${case} COMMAND tst_writer_lock ${case})
+            set_tests_properties(documents_writer_lock_${case} PROPERTIES TIMEOUT 30)
+        endforeach()
+
         add_executable(tst_documents_local tests/tst_documents_local.cpp)
         add_dependencies(tst_documents_local documents_write_module_bundle)
+        target_include_directories(tst_documents_local PRIVATE src)
         target_compile_definitions(tst_documents_local PRIVATE
             NODETOOL_DOCUMENTS_MODULE_DIR="${NODETOOL_DOCUMENTS_MODULE_DIR}"
             NODETOOL_WRITE_FIXTURE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/tests/make-write-fixture.mjs"
-            NODETOOL_NODE_EXECUTABLE="${NODETOOL_DOCUMENTS_NODE}")
+            NODETOOL_NODE_EXECUTABLE="${NODETOOL_DOCUMENTS_NODE}"
+            NODETOOL_WRITER_LOCK_HELPER="$<TARGET_FILE:tst_writer_lock>")
         target_link_libraries(tst_documents_local
-            PRIVATE nodetool_documents_local nodetool_graph_runner gr_sqlite nlohmann_json::nlohmann_json)
-        foreach(case IN ITEMS save probe schema settings create)
+            PRIVATE nodetool_documents_local nodetool_documents_server nodetool_graph_runner gr_sqlite nlohmann_json::nlohmann_json Threads::Threads)
+        if(WIN32)
+            target_link_libraries(tst_documents_local PRIVATE ws2_32)
+        endif()
+        if(NOT MSVC)
+            target_compile_options(tst_documents_local PRIVATE -Wall -Wextra)
+        endif()
+        foreach(case IN ITEMS save probe schema settings create lock server_route stale_instance)
             add_test(NAME documents_local_${case} COMMAND tst_documents_local ${case})
             set_tests_properties(documents_local_${case} PROPERTIES TIMEOUT 180)
         endforeach()
