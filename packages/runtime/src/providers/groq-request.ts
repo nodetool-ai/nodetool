@@ -43,7 +43,7 @@ function serializedTokenCount(value: unknown): number {
 
 /**
  * Estimate the final converted request, after message and tool serialization.
- * This is a cl100k proxy, not a Groq billing or model tokenizer count.
+ * This is a byte-based estimate, not a Groq billing or model tokenizer count.
  */
 export function estimateGroqRequestTokens(
   request: ChatCompletionsRequest

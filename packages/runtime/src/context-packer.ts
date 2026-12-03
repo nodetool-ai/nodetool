@@ -3,33 +3,15 @@
  *
  * Truncates a conversation to fit within a token budget.
  * Drops oldest messages first, keeping the most recent ones.
- * Token counts use the shared optional encoder or estimator in `./token-counter.ts`.
+ * Token counts use the shared estimator in `./token-counter.ts`.
  */
 
 import type { Message } from "./providers/types.js";
-import { countTokens, truncateToTokens } from "./token-counter.js";
-import { isString } from "@nodetool-ai/protocol";
-
-/** Fixed token overhead for non-text content blocks (images, audio). */
-const NON_TEXT_BLOCK_TOKENS = 25;
-
-function estimateMessageTokens(msg: Message): number {
-  let tokens = 0;
-  if (msg.content === null || msg.content === undefined) {
-    tokens = 1;
-  } else if (isString(msg.content)) {
-    tokens = countTokens(msg.content);
-  } else {
-    for (const part of msg.content) {
-      tokens +=
-        part.type === "text" ? countTokens(part.text) : NON_TEXT_BLOCK_TOKENS;
-    }
-  }
-  for (const call of msg.toolCalls ?? []) {
-    tokens += countTokens(call.name) + countTokens(JSON.stringify(call.args));
-  }
-  return tokens;
-}
+import {
+  countTokens,
+  estimateMessageTokens,
+  truncateToTokens
+} from "./token-counter.js";
 
 export interface PackedContext {
   messages: Message[];

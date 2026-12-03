@@ -41,7 +41,6 @@
     "@nodetool-ai/execution-core": "*"
   },
   "devDependencies": {
-    "js-tiktoken": "^1.0.21",
     "@types/node": "^22.0.0",
     "@types/ws": "^8.18.1",
     "typescript": "npm:@typescript/typescript6@6.0.2",
@@ -55,7 +54,6 @@
     "@mediabunny/server": "1.54.0"
   },
   "peerDependencies": {
-    "js-tiktoken": "^1.0.21",
     "node-llama-cpp": "^3.0.0",
     "sharp": "^0.35.3",
     "@opentelemetry/core": "^2.10.0",
@@ -66,9 +64,6 @@
     "@mediabunny/server": "1.54.0"
   },
   "peerDependenciesMeta": {
-    "js-tiktoken": {
-      "optional": true
-    },
     "node-llama-cpp": {
       "optional": true
     },
