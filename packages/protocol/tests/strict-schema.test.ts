@@ -42,3 +42,10 @@ describe("strictSchema", () => {
     expect(unknownIn(jsScriptDocument, apps.flat().map((script) => script.document))).toEqual([]);
   });
 });
+
+describe("strictSchema with a factory default", () => {
+  it("runs the factory on each parse", () => {
+    const schema = strictSchema(z.object({ list: z.array(z.string()).default(() => []) }));
+    expect(schema.parse({}).list).not.toBe(schema.parse({}).list);
+  });
+});

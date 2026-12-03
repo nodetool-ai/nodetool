@@ -4,7 +4,7 @@
  */
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Asset, DocumentRefs, ModelObserver, TimelineSequence, Workflow, initTestDb } from "@nodetool-ai/models";
+import { Asset, DocumentRefs, ModelObserver, TimelineSequence, Workflow, WorkflowCollaborator, initTestDb } from "@nodetool-ai/models";
 import * as protocol from "@nodetool-ai/protocol";
 import { createDocument } from "../src/lifecycle.js";
 import { saveDocument } from "../src/save.js";
@@ -77,6 +77,18 @@ it("keeps an unadmitted foreign file the stored content names when the set exist
   });
   await saveDocument({ kind: "workflow", id: row.id, userId: ALICE, body: { graph: graphOf(foreign) } });
   expect((await Workflow.get<Workflow>(row.id))?.graph).toEqual(graphOf(foreign));
+});
+
+it("does not admit an unadmitted stored file on an unrelated save of an editor who can read it", async () => {
+  const foreign = await asset(CAROL);
+  const row = await createDocument({
+    kind: "workflow",
+    userId: ALICE,
+    body: { name: "W", graph: graphOf(foreign), checkAttach: false }
+  });
+  await WorkflowCollaborator.upsert({ workflowId: row.id, userId: CAROL, role: "editor", invitedBy: ALICE });
+  await saveDocument({ kind: "workflow", id: row.id, userId: CAROL, body: { name: "Renamed", graph: graphOf(foreign) } });
+  expect((await DocumentRefs.admitted("workflow", row.id)).has(foreign)).toBe(false);
 });
 
 it("parses the stored timeline document once per save", async () => {

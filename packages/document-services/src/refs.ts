@@ -650,6 +650,12 @@ async function attachCheck(
   if (added.length === 0) return pass;
   const toAdmit: string[] = [];
   let storedWalk: Set<string> | undefined;
+  // The set omits files of the stored content that were never admitted, such
+  // as those of rows saved before the rule. A save that keeps one did not add it.
+  const stored = (file: string): boolean => {
+    storedWalk ??= new Set(exists ? refsOf(kind, document.parsedBefore ?? document.before) : []);
+    return storedWalk.has(file);
+  };
   for (const file of added) {
     // A file a stored set of this document already names, such as one of a
     // version being restored, is not new to it.
@@ -661,17 +667,14 @@ async function attachCheck(
     // An id that names no asset gives access to nothing.
     if (!asset || asset.id !== file) continue;
     if (asset.user_id === writerId) {
-      if (writerId !== document.user_id) toAdmit.push(file);
+      if (writerId !== document.user_id && !stored(file)) toAdmit.push(file);
       continue;
     }
     if (await isFileReadableForAttach(writerId, file, { kind, id: document.id })) {
-      if (asset.user_id !== document.user_id) toAdmit.push(file);
+      if (asset.user_id !== document.user_id && !stored(file)) toAdmit.push(file);
       continue;
     }
-    // The set omits files of the stored content that were never admitted,
-    // such as those of rows saved before the rule. Walk it once to be sure.
-    storedWalk ??= new Set(exists ? refsOf(kind, document.parsedBefore ?? document.before) : []);
-    if (storedWalk.has(file)) continue;
+    if (stored(file)) continue;
     return { unreadable: file, toAdmit: [], refs };
   }
   return { unreadable: null, toAdmit, refs };

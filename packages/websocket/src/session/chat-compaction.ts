@@ -72,15 +72,13 @@ export function compactionThreshold(
  * input and reply included, or null when none is recorded for this model.
  * With a measurement, only the messages after the last assistant reply are
  * estimated, since the measurement already counts everything up to it. The
- * estimated part carries the estimate safety margin.
+ * estimated part carries the estimate safety margin. The result is never
+ * below the estimate of the whole prompt.
  */
 export function compactionPromptTokens(
   messages: readonly ProviderMessage[],
   measuredTokens: number | null
 ): number {
-  if (measuredTokens === null) {
-    return withEstimateMargin(estimatePromptTokens(messages));
-  }
   let lastReply = -1;
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role === "assistant") {
@@ -88,9 +86,15 @@ export function compactionPromptTokens(
       break;
     }
   }
-  return (
+  // A measurement belongs to no message, so a thread rewound before its
+  // first reply, or a reply that was never measured, could make it stale.
+  if (measuredTokens === null || lastReply < 0) {
+    return withEstimateMargin(estimatePromptTokens(messages));
+  }
+  return Math.max(
+    estimatePromptTokens(messages),
     measuredTokens +
-    withEstimateMargin(estimatePromptTokens(messages.slice(lastReply + 1)))
+      withEstimateMargin(estimatePromptTokens(messages.slice(lastReply + 1)))
   );
 }
 

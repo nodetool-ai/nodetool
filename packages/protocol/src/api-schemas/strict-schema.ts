@@ -62,7 +62,17 @@ function convert(schema: Schema, done: Map<Schema, Schema>): Schema {
       done.set(schema, schema);
       return schema;
   }
-  const copy = (schema as unknown as { clone(def: unknown): Schema }).clone({ ...def, ...next });
+  // A spread would read the getter of a factory default once and keep its value.
+  const nextDef = Object.defineProperties(
+    {},
+    {
+      ...Object.getOwnPropertyDescriptors(def),
+      ...Object.fromEntries(
+        Object.entries(next).map(([key, value]) => [key, { value, enumerable: true, writable: true, configurable: true }])
+      )
+    }
+  );
+  const copy = (schema as unknown as { clone(def: unknown): Schema }).clone(nextDef);
   done.set(schema, copy);
   return copy;
 }

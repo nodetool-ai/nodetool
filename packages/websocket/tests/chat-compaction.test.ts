@@ -674,6 +674,25 @@ describe("compactionPromptTokens", () => {
     );
   });
 
+  it("ignores a measurement when no assistant reply is left in the thread", () => {
+    const prompt = [history[0]];
+    expect(compactionPromptTokens(prompt as never, 95_000)).toBe(
+      withEstimateMargin(estimatePromptTokens(prompt as never))
+    );
+  });
+
+  it("never counts less than the estimate of the whole thread", () => {
+    // An unmeasured reply after the measured call, such as an aborted turn.
+    const large = [
+      { role: "user", content: "x".repeat(400_000) },
+      { role: "assistant", content: "partial" },
+      { role: "user", content: "continue" }
+    ];
+    expect(compactionPromptTokens(large as never, 2_000)).toBeGreaterThanOrEqual(
+      estimatePromptTokens(large as never)
+    );
+  });
+
   it("estimates the whole thread with the margin when nothing was reported", () => {
     const all = estimatePromptTokens(history as never);
     expect(compactionPromptTokens(history as never, null)).toBe(
