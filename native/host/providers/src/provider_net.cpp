@@ -16,6 +16,7 @@
 #include <atomic>
 #include <cctype>
 #include <deque>
+#include <span>
 #include <stdexcept>
 #include <thread>
 #include <unordered_map>
@@ -47,12 +48,6 @@ std::string trim(std::string_view s) {
 
 bool isRedirect(int status) {
     return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
-}
-
-void replaceAll(std::string& s, std::string_view from, std::string_view to) {
-    for (auto pos = s.find(from); pos != std::string::npos; pos = s.find(from, pos + to.size())) {
-        s.replace(pos, from.size(), to);
-    }
 }
 
 bool isAuthHeader(const std::string& lowerName) {
@@ -91,6 +86,7 @@ EgressTable::EgressTable(std::vector<ProviderEgress> providers, PublicPolicy pol
     : m_providers(std::move(providers)), m_policy(policy) {
     for (auto& p : m_providers) {
         for (auto& o : p.origins) o = lower(o);
+        for (auto& h : p.authHeaders) h = lower(h);
         if (p.baseUrl.has_value()) {
             std::string base = p.baseUrl.value_or(std::string());
             while (base.ends_with('/')) base.pop_back();
@@ -99,12 +95,12 @@ EgressTable::EgressTable(std::vector<ProviderEgress> providers, PublicPolicy pol
     }
 }
 
-EgressTable::Route EgressTable::classify(const std::string& url) const {
+EgressTable::Route EgressTable::classify(const std::string& url, bool publicOnly) const {
     const std::string origin = originOf(url);
     if (origin.empty()) return {};
     const auto authEnd = url.find_first_of("/?#", url.find("://") + 3);
     const std::string rest = authEnd == std::string::npos ? std::string() : url.substr(authEnd);
-    for (const auto& p : m_providers) {
+    for (const auto& p : publicOnly ? std::span<const ProviderEgress>() : std::span<const ProviderEgress>(m_providers)) {
         const std::string base = p.baseUrl.value_or(std::string());
         if (!base.empty() && originOf(base) == origin) {
             return {Kind::BaseUrl, url, p.providerId};
@@ -133,6 +129,12 @@ std::optional<std::string> EgressTable::key(const std::string& providerId) const
         if (auto it = m_keys.find(p.keyName); it != m_keys.end()) return it->second;
     }
     return std::nullopt;
+}
+
+bool EgressTable::carriesKey(const std::string& providerId, const std::string& lowerHeaderName) const {
+    return std::ranges::any_of(m_providers, [&](const ProviderEgress& p) {
+        return p.providerId == providerId && std::ranges::find(p.authHeaders, lowerHeaderName) != p.authHeaders.end();
+    });
 }
 
 namespace {
@@ -247,7 +249,7 @@ struct ProviderNet::Impl {
     EventCallback onEvent;
     CurlMultiPtr multi;
     std::atomic<std::uint64_t> nextId{1};
-    std::atomic<std::uint64_t> requests{0}, refused{0}, socketsClosed{0};
+    std::shared_ptr<NetCounters> counters;
     std::mutex mutex;
     std::deque<std::pair<std::uint64_t, FetchRequest>> opens; // guarded by mutex
     std::deque<std::uint64_t> cancels;                         // guarded by mutex
@@ -256,13 +258,17 @@ struct ProviderNet::Impl {
 
     Impl(const Impl&) = delete;
     Impl& operator=(const Impl&) = delete;
-    Impl(std::shared_ptr<const EgressTable> t, EventCallback cb) : table(std::move(t)), onEvent(std::move(cb)) {
-        if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) throw std::runtime_error("curl_global_init failed");
+    Impl(std::shared_ptr<const EgressTable> t, EventCallback cb, std::shared_ptr<NetCounters> c)
+        : table(std::move(t)), onEvent(std::move(cb)), counters(std::move(c)) {
+        // curl_global_init is not thread-safe. It runs once per process and
+        // is never undone, so one ProviderNet cannot tear down another's curl.
+        static const CURLcode globalInit = curl_global_init(CURL_GLOBAL_DEFAULT);
+        if (globalInit != CURLE_OK) throw std::runtime_error("curl_global_init failed");
         multi.reset(curl_multi_init());
         if (!multi) throw std::runtime_error("curl_multi_init failed");
         thread = std::thread([this] { run(); });
     }
-    ~Impl() { stop(); curl_global_cleanup(); }
+    ~Impl() { stop(); }
 
     void stop() {
         {
@@ -281,11 +287,11 @@ struct ProviderNet::Impl {
 
     // Starts the stream's current hop. False: the hop was refused or failed to start.
     bool startHop(Stream& s, std::unordered_map<CURL*, std::uint64_t>& easyToId) {
-        requests.fetch_add(1, std::memory_order_relaxed);
-        const auto route = table->classify(s.url);
+        counters->requests.fetch_add(1, std::memory_order_relaxed);
+        const auto route = table->classify(s.url, s.request.publicOnly);
         const bool sameProvider = s.hops == 0 || route.providerId == s.originProvider;
         if (route.kind == EgressTable::Kind::Refused) {
-            refused.fetch_add(1, std::memory_order_relaxed);
+            counters->refused.fetch_add(1, std::memory_order_relaxed);
             end(s.id, false, "Refusing to fetch unsafe URL (must be https to a public host): " + s.url);
             return false;
         }
@@ -296,13 +302,18 @@ struct ProviderNet::Impl {
         if (route.kind != EgressTable::Kind::Public && sameProvider) key = table->key(route.providerId);
         const bool withKey = key.has_value();
 
-        if (withKey) replaceAll(s.url, kKeyPlaceholder, *key);
+        // The key goes only into the provider's declared auth headers, never
+        // into the URL or another header. Any other header with the
+        // placeholder is dropped.
         curl_slist* list = curl_slist_append(nullptr, "Expect:");
         for (const auto& [name, value] : s.request.headers) {
-            const bool carriesKey = value.find(kKeyPlaceholder) != std::string::npos;
-            if (!withKey && (carriesKey || (s.hops > 0 && isAuthHeader(lower(name))))) continue;
+            const std::string lowerName = lower(name);
+            const auto at = value.find(kKeyPlaceholder);
+            const bool keyHeader = withKey && table->carriesKey(route.providerId, lowerName);
+            if (at != std::string::npos && !keyHeader) continue;
+            if (!withKey && s.hops > 0 && isAuthHeader(lowerName)) continue;
             std::string v = value;
-            if (withKey) replaceAll(v, kKeyPlaceholder, *key);
+            if (at != std::string::npos) v.replace(at, kKeyPlaceholder.size(), *key);
             const std::string line = v.empty() ? name + ";" : name + ": " + v;
             list = curl_slist_append(list, line.c_str());
         }
@@ -323,7 +334,7 @@ struct ProviderNet::Impl {
         curl_easy_setopt(e, CURLOPT_OPENSOCKETFUNCTION, openSocket);
         curl_easy_setopt(e, CURLOPT_OPENSOCKETDATA, &s);
         curl_easy_setopt(e, CURLOPT_CLOSESOCKETFUNCTION, closeSocket);
-        curl_easy_setopt(e, CURLOPT_CLOSESOCKETDATA, &socketsClosed);
+        curl_easy_setopt(e, CURLOPT_CLOSESOCKETDATA, &counters->socketsClosed);
         curl_easy_setopt(e, CURLOPT_FOLLOWLOCATION, 0L);
         curl_easy_setopt(e, CURLOPT_PROXY, "");
         const char* protocols = route.kind == EgressTable::Kind::BaseUrl ? "http,https"
@@ -369,12 +380,6 @@ struct ProviderNet::Impl {
                 newCancels.swap(cancels);
                 stopNow = stopping;
             }
-            for (auto id : newCancels) {
-                if (!streams.contains(id)) continue;
-                drop(id);
-                end(id, false, "The operation was aborted.", true);
-            }
-            if (stopNow) break;
             for (auto& [id, req] : newOpens) {
                 auto s = std::make_unique<Stream>();
                 s->id = id;
@@ -386,6 +391,14 @@ struct ProviderNet::Impl {
                 streams.emplace(id, std::move(s));
                 if (!startHop(*raw, easyToId)) streams.erase(id);
             }
+            // After the opens: a cancel can name a stream opened in this batch.
+            // No hop has run yet, so a cancelled stream sends nothing.
+            for (auto id : newCancels) {
+                if (!streams.contains(id)) continue;
+                drop(id);
+                end(id, false, "The operation was aborted.", true);
+            }
+            if (stopNow) break;
             int running = 0;
             curl_multi_perform(multi.get(), &running);
             int left = 0;
@@ -440,8 +453,9 @@ struct ProviderNet::Impl {
     }
 };
 
-ProviderNet::ProviderNet(std::shared_ptr<const EgressTable> table, EventCallback onEvent)
-    : m_impl(std::make_unique<Impl>(std::move(table), std::move(onEvent))) {}
+ProviderNet::ProviderNet(std::shared_ptr<const EgressTable> table, EventCallback onEvent,
+                         std::shared_ptr<NetCounters> counters)
+    : m_impl(std::make_unique<Impl>(std::move(table), std::move(onEvent), std::move(counters))) {}
 
 ProviderNet::~ProviderNet() = default;
 
@@ -467,7 +481,7 @@ void ProviderNet::cancel(std::uint64_t streamId) {
 void ProviderNet::shutdown() { m_impl->stop(); }
 
 NetStats ProviderNet::stats() const {
-    return {m_impl->requests.load(), m_impl->refused.load(), m_impl->socketsClosed.load()};
+    return m_impl->counters->snapshot();
 }
 
 } // namespace nodetool::host::web

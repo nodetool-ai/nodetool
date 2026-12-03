@@ -385,8 +385,8 @@ void removeNativeAbortListener(JSContext*, JSValueConst signalVal, uint64_t list
 
 void installAbort(JSContext* ctx) {
   JSRuntime* rt = JS_GetRuntime(ctx);
-  if (g_signalClassId == 0) JS_NewClassID(rt, &g_signalClassId);
-  if (g_controllerClassId == 0) JS_NewClassID(rt, &g_controllerClassId);
+  static std::once_flag classIds;
+  assignClassIds(classIds, {&g_signalClassId, &g_controllerClassId});
 
   JSClassDef sigDef{};
   sigDef.class_name = "AbortSignal";

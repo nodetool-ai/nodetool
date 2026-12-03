@@ -139,6 +139,20 @@ private slots:
         QVERIFY(m_save->pendingMutationId().isEmpty());
     }
 
+    // A lost reply, then an undo back to the acknowledged root: quitting must
+    // still settle the pending save, or the server keeps the undone edit (F11).
+    void quitSettlesAPendingSaveAfterUndo() {
+        edit();
+        m_rows->loseNextReply(host::Errc::Timeout);
+        QVERIFY(!m_save->saveNow().ok);
+        QCOMPARE(storedStart(m_rows->body(host::DocumentKind::Timeline, "seq")), 1);
+        m_undo->undo();
+        QVERIFY(!m_save->dirty());
+        QVERIFY(m_save->flushBeforeQuit(2000));
+        QCOMPARE(storedStart(m_rows->body(host::DocumentKind::Timeline, "seq")), 0);
+        QVERIFY(m_save->pendingMutationId().isEmpty());
+    }
+
     void concurrentWriterConflicts() {
         m_rows->writeConcurrently(host::DocumentKind::Timeline, "seq", "{\"other\":true}");
         edit();
@@ -155,6 +169,7 @@ private slots:
         QTest::newRow("offline") << int(host::Errc::Offline) << true;
         QTest::newRow("cancelled") << int(host::Errc::Cancelled) << true;
         QTest::newRow("server-error") << int(host::Errc::Internal) << true;
+        QTest::newRow("busy") << int(host::Errc::Busy) << true;
         QTest::newRow("invalid") << int(host::Errc::Invalid) << false;
     }
     void outcomeUnknownKeepsThePendingSave() {

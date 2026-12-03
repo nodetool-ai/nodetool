@@ -851,12 +851,8 @@ bool teeReadableStream(JSContext* ctx, JSValueConst streamVal, JSValue& out1, JS
 
 void installStreams(JSContext* ctx) {
   JSRuntime* rt = JS_GetRuntime(ctx);
-  if (g_streamClassId == 0) JS_NewClassID(rt, &g_streamClassId);
-  if (g_readerClassId == 0) JS_NewClassID(rt, &g_readerClassId);
-  if (g_controllerClassId == 0) JS_NewClassID(rt, &g_controllerClassId);
-  if (g_asyncIterClassId == 0) JS_NewClassID(rt, &g_asyncIterClassId);
-  if (g_teeHolderClassId == 0) JS_NewClassID(rt, &g_teeHolderClassId);
-  if (g_readAllClassId == 0) JS_NewClassID(rt, &g_readAllClassId);
+  static std::once_flag classIds;
+  assignClassIds(classIds, {&g_streamClassId, &g_readerClassId, &g_controllerClassId, &g_asyncIterClassId, &g_teeHolderClassId, &g_readAllClassId});
 
   JSClassDef sDef{};
   sDef.class_name = "ReadableStream";

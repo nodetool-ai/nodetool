@@ -293,8 +293,8 @@ JSValue decoderDecode(JSContext* ctx, JSValueConst self, int argc, JSValueConst*
 
 void installTextEncoding(JSContext* ctx) {
   JSRuntime* rt = JS_GetRuntime(ctx);
-  if (g_encoderClassId == 0) JS_NewClassID(rt, &g_encoderClassId);
-  if (g_decoderClassId == 0) JS_NewClassID(rt, &g_decoderClassId);
+  static std::once_flag classIds;
+  assignClassIds(classIds, {&g_encoderClassId, &g_decoderClassId});
 
   JSClassDef encDef{};
   encDef.class_name = "TextEncoder";

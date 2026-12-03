@@ -679,8 +679,8 @@ bool isUrlSearchParams(JSContext*, JSValueConst val, std::string& encodedOut) {
 
 void installUrl(JSContext* ctx) {
   JSRuntime* rt = JS_GetRuntime(ctx);
-  if (g_uspClassId == 0) JS_NewClassID(rt, &g_uspClassId);
-  if (g_urlClassId == 0) JS_NewClassID(rt, &g_urlClassId);
+  static std::once_flag classIds;
+  assignClassIds(classIds, {&g_uspClassId, &g_urlClassId});
 
   JSClassDef uspDef{};
   uspDef.class_name = "URLSearchParams";

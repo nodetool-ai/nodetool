@@ -89,7 +89,19 @@ async function answer(event, options, gate) {
   }
   if (operation === "sleep") {
     const ms = Math.min(Math.max(Number(args?.[0]) || 0, 0), 60000);
-    await new Promise((resolve) => setTimeout(resolve, ms));
+    const signal = options.signal;
+    signal?.throwIfAborted();
+    await new Promise((resolve, reject) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(signal.reason ?? new Error("cancelled"));
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve();
+      }, ms);
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
     return null;
   }
   throw new Error(`Sandbox bridge '${operation}' is not granted in the provider guest`);
@@ -129,7 +141,9 @@ export async function runInSandbox(options) {
       }
       const { token } = step.event;
       const task = answer(step.event, options, gate).then(
-        (value) => host.resume(id, token, JSON.stringify(value ?? null), false),
+        (value) => {
+          if (!signal?.aborted) host.resume(id, token, JSON.stringify(value ?? null), false);
+        },
         (error) => {
           if (!signal?.aborted) host.resume(id, token, JSON.stringify(String(error)), true);
         }

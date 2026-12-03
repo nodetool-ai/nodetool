@@ -57,6 +57,7 @@ private:
     QString text;     // streamed since the last stored assistant message
     QJsonArray calls; // calls of that assistant message
     bool usedTools = false;
+    quint64 serial = 0; // tells a replacement turn in the same thread apart
   };
   struct Approval {
     QString threadId;
@@ -94,5 +95,6 @@ private:
   QString m_initialThread;
   Events m_events;
   quint64 m_generation = 0;
+  quint64 m_nextTurn = 0;
 };
 } // namespace nt::chat

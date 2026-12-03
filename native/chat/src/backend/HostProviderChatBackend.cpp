@@ -281,6 +281,11 @@ void HostProviderChatBackend::answerModels(const QString &provider, Reply reply)
       to({}, m_modelsError);
       return;
     }
+    // A reload reset the list after this answer was queued: wait for it.
+    if (!m_models) {
+      answerModels(id, to);
+      return;
+    }
     QJsonArray rows;
     for (const auto value : *m_models) {
       if (value.toObject()["provider"] == id) {
@@ -391,6 +396,7 @@ void HostProviderChatBackend::startTurn(const QJsonObject &message) {
   m_turns.erase(threadId);
   m_approvals.removeIf([&](auto it) { return it.value().threadId == threadId; });
   auto &turn = m_turns[threadId];
+  turn.serial = ++m_nextTurn;
   turn.task = m_host->runTurn(std::move(request))
                   .then(
                       m_receiver,
@@ -410,10 +416,11 @@ void HostProviderChatBackend::startTurn(const QJsonObject &message) {
 
 void HostProviderChatBackend::onChunks(const QString &threadId,
                                        std::span<const host::ChatChunk> chunks) {
-  const auto found = m_turns.find(threadId);
+  auto found = m_turns.find(threadId);
   if (found == m_turns.end()) {
     return;
   }
+  const auto serial = found->second.serial;
   for (const auto &chunk : chunks) {
     switch (chunk.kind) {
     case host::ChatChunk::Kind::Text:
@@ -471,7 +478,9 @@ void HostProviderChatBackend::onChunks(const QString &threadId,
       break;
     }
     }
-    if (!m_turns.contains(threadId)) {
+    // A delivered event can end the turn or start a new one in its place.
+    found = m_turns.find(threadId);
+    if (found == m_turns.end() || found->second.serial != serial) {
       return;
     }
   }

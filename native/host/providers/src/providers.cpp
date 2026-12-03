@@ -143,7 +143,13 @@ struct ChatState : std::enable_shared_from_this<ChatState> {
                 }
             }
             if (!batch.empty() && chunks) chunks(batch);
-            if (last && ended) ended(std::move(*last));
+            if (!last || !ended) return;
+            {
+                // The chunk callback can destroy the Task, which silences the end.
+                std::lock_guard lock(state->mutex);
+                if (state->silenced) return;
+            }
+            ended(std::move(*last));
         });
     }
 };
@@ -248,24 +254,44 @@ void ChatStream::cancel() {
 namespace {
 
 class GuestThread;
-using Command = std::function<void(GuestThread&)>;
+// `fail` runs instead of `run` when the guest stops before the command runs,
+// so a waiter on the command's result is never left waiting.
+struct Command {
+    std::function<void(GuestThread&)> run;
+    std::function<void()> fail;
+};
 
-// Thread-safe: mutex guards every field.
+// Thread-safe: mutex guards commands, fetches and stopping. halt and net are
+// atomic.
 struct Inbox {
     std::mutex mutex;
     std::condition_variable wake;
     std::deque<Command> commands;
     std::deque<web::FetchEvent> fetches;
     bool stopping = false;
+    std::atomic<bool> halt{false}; // set on destruction: interrupts every CodeAct action
+    web::NetCounters net;
 
-    bool post(Command c) {
+    bool post(std::function<void(GuestThread&)> run, std::function<void()> fail = {}) {
         {
             std::lock_guard lock(mutex);
             if (stopping) return false;
-            commands.push_back(std::move(c));
+            commands.push_back({std::move(run), std::move(fail)});
         }
         wake.notify_one();
         return true;
+    }
+    // After the guest thread stops: fails what it never ran.
+    void failQueued() {
+        std::deque<Command> left;
+        {
+            std::lock_guard lock(mutex);
+            stopping = true;
+            left.swap(commands);
+        }
+        for (auto& c : left) {
+            if (c.fail) c.fail();
+        }
     }
 };
 
@@ -373,7 +399,7 @@ public:
                 inbox->fetches.push_back(std::move(ev));
             }
             inbox->wake.notify_one();
-        });
+        }, std::shared_ptr<web::NetCounters>(m_inbox, &m_inbox->net));
         m_bridge = std::make_unique<web::FetchBridge>(*m_net);
         installGlobals();
     }
@@ -398,7 +424,6 @@ public:
     GuestThread& operator=(const GuestThread&) = delete;
 
     JSContext* ctx() const noexcept { return m_ctx.get(); }
-    web::NetStats netStats() const { return m_net->stats(); }
     GuestHeap& heap() noexcept { return m_heap; }
 
     // Evaluates the bundle. Returns an error message, or empty.
@@ -441,6 +466,18 @@ public:
         drainJobs();
     }
 
+    // Calls __providers.cancel(id) from inside a running JS call.
+    void abortTurn(std::uint64_t id) {
+        JSContext* c = m_ctx.get();
+        web::ScopedValue global(c, JS_GetGlobalObject(c));
+        web::ScopedValue api(c, JS_GetPropertyStr(c, global.get(), "__providers"));
+        web::ScopedValue fn(c, JS_GetPropertyStr(c, api.get(), "cancel"));
+        web::ScopedValue idVal(c, JS_NewFloat64(c, double(id)));
+        JSValue argv[1] = {idVal.get()};
+        web::ScopedValue r(c, JS_Call(c, fn.get(), api.get(), 1, argv));
+        if (JS_IsException(r.get())) web::ScopedValue ex(c, JS_GetException(c));
+    }
+
     void dropHandler(std::uint64_t id) {
         m_handlers.erase(id);
         endTurn(id);
@@ -470,7 +507,7 @@ public:
                 drainJobs();
             }
             for (auto& cmd : commands) {
-                cmd(*this);
+                cmd.run(*this);
                 drainJobs();
             }
             fireTimers();
@@ -573,7 +610,9 @@ private:
         if (!box.engine) {
             box.engine = gr::js::createQuickJsEngine();
             box.api = box.engine->object();
-            gr::host::installSandboxSessions(*box.engine, box.api, [flag = box.cancel] { return flag->load(); });
+            gr::host::installSandboxSessions(*box.engine, box.api, [flag = box.cancel, inbox = m_inbox] {
+                return flag->load() || inbox->halt.load();
+            });
         }
         return box;
     }
@@ -606,7 +645,14 @@ private:
             const auto& api = box->second.api;
             const auto inner = e.number(it->second.inner);
             if (magic == 1) { // step(id) -> json
-                return JS_NewString(c, e.toString(e.call(e.get(api, "step"), api, {inner})).c_str());
+                const auto turn = it->second.turn;
+                const auto cancel = box->second.cancel;
+                const auto json = e.toString(e.call(e.get(api, "step"), api, {inner}));
+                // A cancel interrupted the action. Abort the turn now, before the
+                // queued cancel command, so the turn sees an aborted signal and
+                // starts no further model call.
+                if (cancel && cancel->load()) g.abortTurn(turn);
+                return JS_NewString(c, json.c_str());
             }
             if (magic == 2) { // resume(id, token, valueJson, isError)
                 if (argc < 4) return JS_ThrowTypeError(c, "resume(id, token, value, isError)");
@@ -722,6 +768,7 @@ public:
             std::lock_guard lock(m_inbox->mutex);
             m_inbox->stopping = true;
         }
+        m_inbox->halt.store(true);
         m_inbox->wake.notify_one();
         if (m_thread.joinable()) m_thread.join();
     }
@@ -731,14 +778,7 @@ public:
     std::shared_ptr<Inbox> inbox() const { return m_inbox; }
     double startMs() const { return m_startMs.load(); }
     std::uint64_t heapBytes() const { return m_heap.bytes.load(std::memory_order_relaxed); }
-    web::NetStats netStats() const {
-        std::lock_guard lock(m_statsMutex);
-        return m_netStats;
-    }
-    void storeNetStats(web::NetStats s) {
-        std::lock_guard lock(m_statsMutex);
-        m_netStats = s;
-    }
+    web::NetStats netStats() const { return m_inbox->net.snapshot(); }
 
 private:
     void run(const std::filesystem::path& bundle, std::shared_ptr<const web::EgressTable> table, bool trackHeap) {
@@ -761,24 +801,17 @@ private:
         }
         if (!failure.empty()) {
             std::cerr << "provider guest failed to start: " << failure << "\n";
-            if (!guest) { failStartup(); return; }
+            if (!guest) { m_inbox->failQueued(); return; }
             guest->markBroken(failure);
         }
         guest->loop();
-        storeNetStats(guest->netStats());
-    }
-
-    // The runtime could not be created: later posts fail at once.
-    void failStartup() {
-        std::lock_guard lock(m_inbox->mutex);
-        m_inbox->stopping = true;
+        guest.reset();
+        m_inbox->failQueued();
     }
 
     std::shared_ptr<Inbox> m_inbox;
     GuestHeap m_heap;
     std::atomic<double> m_startMs{0};
-    mutable std::mutex m_statsMutex;
-    web::NetStats m_netStats;   // guarded by m_statsMutex
     std::thread m_thread;
 };
 
@@ -789,16 +822,17 @@ struct Offered {
     const char* name;
     const char* keyName;
     std::vector<std::string> origins;
+    std::vector<std::string> authHeaders; // the headers the vendor SDK puts the key in
 };
 
 // The providers of this slice and their fixed origins. The first origin is
 // the one a user-set base URL replaces.
 std::vector<Offered> offeredProviders() {
     return {
-        {"openai", "OpenAI", "OPENAI_API_KEY", {"https://api.openai.com"}},
-        {"anthropic", "Anthropic", "ANTHROPIC_API_KEY", {"https://api.anthropic.com"}},
-        {"gemini", "Gemini", "GEMINI_API_KEY", {"https://generativelanguage.googleapis.com"}},
-        {"groq", "Groq", "GROQ_API_KEY", {"https://api.groq.com"}},
+        {"openai", "OpenAI", "OPENAI_API_KEY", {"https://api.openai.com"}, {"authorization"}},
+        {"anthropic", "Anthropic", "ANTHROPIC_API_KEY", {"https://api.anthropic.com"}, {"x-api-key"}},
+        {"gemini", "Gemini", "GEMINI_API_KEY", {"https://generativelanguage.googleapis.com"}, {"x-goog-api-key"}},
+        {"groq", "Groq", "GROQ_API_KEY", {"https://api.groq.com"}, {"authorization"}},
     };
 }
 
@@ -945,7 +979,9 @@ public:
         : m_options(std::move(options)), m_grants(std::move(grants)), m_work(1) {
         std::vector<web::ProviderEgress> egress;
         for (const auto& p : offeredProviders()) {
-            web::ProviderEgress e{p.id, p.keyName, p.origins, std::nullopt};
+            // An ungranted provider gets no origin, base URL or key (D22).
+            if (std::ranges::find(m_grants.providerIds, p.id) == m_grants.providerIds.end()) continue;
+            web::ProviderEgress e{p.id, p.keyName, p.origins, std::nullopt, p.authHeaders};
             if (auto it = m_options.baseUrls.find(p.id); it != m_options.baseUrls.end()) e.baseUrl = it->second;
             egress.push_back(std::move(e));
         }
@@ -999,7 +1035,7 @@ public:
                     }
                     done.complete(std::move(models));
                 }});
-            });
+            }, [done] { done.complete(Error{Errc::Internal, "the provider guest is not running", {}}); });
             if (!ok) done.complete(Error{Errc::Internal, "the provider guest is not running", {}});
         });
         if (!posted) done.complete(posted.error());
@@ -1072,6 +1108,8 @@ private:
                         if (!end.value("ok", false)) { st->finish(guestError(end)); return; }
                         st->finish(endFrom(end));
                     }});
+            }, [weak] {
+                if (auto st = weak.lock()) st->finish(Error{Errc::Internal, "the provider guest is not running", {}});
             });
             if (!ok) s->finish(Error{Errc::Internal, "the provider guest is not running", {}});
         });
@@ -1096,13 +1134,7 @@ public:
     }
 
     ProviderGuestStats stats() override {
-        Completion<web::NetStats> net;
-        auto op = net.operation();
-        const bool live = m_guest->inbox()->post([net](GuestThread& g) { net.complete(g.netStats()); });
-        web::NetStats n = m_guest->netStats();
-        if (live) {
-            if (auto r = std::move(op).wait(); r) n = r.value();
-        }
+        const web::NetStats n = m_guest->netStats();
         return {m_guest->startMs(), m_guest->heapBytes(), n.requests, n.refused, n.socketsClosed};
     }
 
@@ -1117,7 +1149,7 @@ public:
                 if (block.find(needle) != std::string_view::npos) { done.complete(true); return; }
             }
             done.complete(false);
-        });
+        }, [done] { done.complete(Error{Errc::Internal, "the provider guest is not running", {}}); });
         if (!live) return Error{Errc::Internal, "the provider guest is not running", {}};
         return std::move(op).wait();
     }

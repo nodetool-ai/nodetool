@@ -839,6 +839,43 @@ private slots:
         sync::setDocumentApplier({});
     }
 
+    // A save of unknown outcome, then another writer's revision: the fetch
+    // ends the pending save, so no repeat moves the base back (F10).
+    void aFetchedRevisionEndsThePendingSave() {
+        const auto canonical = [](const QJsonObject& value) {
+            return sync::applyMergeDocument(value, sync::mergeDocumentOfSequence(value, sync::mergeDocumentOf(value)));
+        };
+        auto raw = canonical(syncDoc(0, 0, "u0"));
+        sync::setDocumentApplier([&](QUndoStack* undo, const QJsonObject& next, const nt::Timeline&) {
+            raw = next;
+            undo->clear();
+            return true;
+        });
+        m_http->setJson([&](const QByteArray&, const QUrl&) {
+            return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", canonical(syncDoc(0, 200, "u2"))}}}}).toJson();
+        });
+        int writes = 0;
+        m_http->setPost([&](const QByteArray&, const QByteArray&) {
+            return ++writes == 1 ? failure(503, "INTERNAL_SERVER_ERROR") : ok("u1");
+        });
+        m_save = std::make_unique<AutosaveController>(m_cacheRoot, SaveTarget{m_http->base(), {}, "seq", m_dir.path(), {}},
+            m_undo.get(), [&] { return nt::server::rootFromJson(raw); }, "u0");
+        m_save->setExternalSync(false);
+        m_save->setAutosave(false);
+        m_save->setRetryBaseMs(60000);
+        raw = canonical(syncDoc(0, 200, "u0"));
+        m_save->documentChanged();
+        QVERIFY(!m_save->saveNow().ok);
+        QVERIFY(!m_save->pendingMutationId().isEmpty());
+        m_save->refreshExternal();
+        QTRY_COMPARE(m_save->baseUpdatedAt(), QString("u2"));
+        QVERIFY(m_save->pendingMutationId().isEmpty());
+        QVERIFY(!m_save->dirty());
+        QCOMPARE(writes, 1);
+        m_save.reset();
+        sync::setDocumentApplier({});
+    }
+
     void queuedNotices_data() {
         QTest::addColumn<QString>("mode");
         for (const auto* mode : {"save", "fetch", "missing-ops", "clean-during-fetch", "preview-during-fetch"}) {

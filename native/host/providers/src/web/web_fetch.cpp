@@ -834,7 +834,7 @@ struct FetchBridge::Impl {
     transfers.erase(it);
   }
 
-  JSValue startFetch(JSContext* ctx, int argc, JSValueConst* argv) {
+  JSValue startFetch(JSContext* ctx, int argc, JSValueConst* argv, bool publicOnly) {
     if (argc < 1) {
       return rejectedPromise(ctx, makeNamedError(ctx, "TypeError", "fetch requires a URL or Request"));
     }
@@ -854,6 +854,7 @@ struct FetchBridge::Impl {
     FetchRequest req;
     req.url = reqState->url;
     req.method = reqState->method;
+    req.publicOnly = publicOnly;
     if (hdrs) req.headers = hdrs->entries;
 
     // Serialize body bytes.
@@ -985,12 +986,12 @@ struct FetchBridge::Impl {
   }
 
   static JSValue jsFetchEntry(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv,
-                              int, JSValueConst* data) {
+                              int magic, JSValueConst* data) {
     auto* box = static_cast<Box*>(JS_GetOpaque(data[0], g_fetchBridgeBoxClassId));
     if (!box || !box->impl) {
       return rejectedPromise(ctx, makeNamedError(ctx, "Error", "FetchBridge is unavailable"));
     }
-    return box->impl->startFetch(ctx, argc, argv);
+    return box->impl->startFetch(ctx, argc, argv, magic == 1);
   }
 };
 
@@ -999,10 +1000,8 @@ FetchBridge::~FetchBridge() = default;
 
 void FetchBridge::install(JSContext* ctx) {
   JSRuntime* rt = JS_GetRuntime(ctx);
-  if (g_headersClassId == 0) JS_NewClassID(rt, &g_headersClassId);
-  if (g_requestClassId == 0) JS_NewClassID(rt, &g_requestClassId);
-  if (g_responseClassId == 0) JS_NewClassID(rt, &g_responseClassId);
-  if (g_fetchBridgeBoxClassId == 0) JS_NewClassID(rt, &g_fetchBridgeBoxClassId);
+  static std::once_flag classIds;
+  assignClassIds(classIds, {&g_headersClassId, &g_requestClassId, &g_responseClassId, &g_fetchBridgeBoxClassId});
 
   JSClassDef hDef{};
   hDef.class_name = "Headers";
@@ -1098,6 +1097,9 @@ void FetchBridge::install(JSContext* ctx) {
   JSValue boxVal = boxObj.get();
   JS_SetPropertyStr(ctx, global.get(), "fetch",
                     JS_NewCFunctionData(ctx, &FetchBridge::Impl::jsFetchEntry, 2, 0, 1, &boxVal));
+  // fetch under the public rule only, for web_fetch: no provider route, no key.
+  JS_SetPropertyStr(ctx, global.get(), "__publicFetch",
+                    JS_NewCFunctionData(ctx, &FetchBridge::Impl::jsFetchEntry, 2, 1, 1, &boxVal));
 
   JS_FreeAtom(ctx, iterAtom);
 }
@@ -1123,7 +1125,8 @@ void FetchBridge::clearAll(JSRuntime* rt) {
 
 void installFormDataAndConsole(JSContext* ctx) {
   JSRuntime* rt = JS_GetRuntime(ctx);
-  if (g_formDataClassId == 0) JS_NewClassID(rt, &g_formDataClassId);
+  static std::once_flag classIds;
+  assignClassIds(classIds, {&g_formDataClassId});
 
   JSClassDef fdDef{};
   fdDef.class_name = "FormData";

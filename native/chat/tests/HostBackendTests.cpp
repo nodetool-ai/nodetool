@@ -140,6 +140,20 @@ private slots:
     QCOMPARE(ids, QStringList({"anthropic/claude-fake-1", "openai/gpt-5-fake-a",
                                "openai/gpt-5-fake-b"}));
   }
+  // A cached model answer that a reload overtakes waits for the new list
+  // instead of reading the reset one (F16).
+  void modelReloadDuringACachedAnswer() {
+    int answered = 0;
+    QJsonValue rows;
+    backend->call("models.llmByProvider", {{"provider", "openai"}}, [&](QJsonValue value, QString error) {
+      QVERIFY2(error.isEmpty(), qPrintable(error));
+      rows = value;
+      ++answered;
+    });
+    backend->call("models.providers", {}, [](QJsonValue, QString) {});
+    QTRY_COMPARE_WITH_TIMEOUT(answered, 1, 15000);
+    QCOMPARE(rows.toArray().size(), 2);
+  }
   void streamsReply() {
     bool streamed = false;
     connect(session.get(), &ChatSession::stateChanged, this,

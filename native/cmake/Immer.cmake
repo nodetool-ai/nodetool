@@ -11,7 +11,8 @@ if(NOT TARGET immer)
         # smaller than the node type when the element is large. The patch
         # sizes them to the node. A FETCHCONTENT_SOURCE_DIR_IMMER checkout
         # is used as is, without the patch.
-        PATCH_COMMAND sh -c "git apply --reverse --check '${CMAKE_CURRENT_LIST_DIR}/immer-inner-node-size.patch' 2>/dev/null || git apply '${CMAKE_CURRENT_LIST_DIR}/immer-inner-node-size.patch'"
+        PATCH_COMMAND "${CMAKE_COMMAND}" "-DPATCH=${CMAKE_CURRENT_LIST_DIR}/immer-inner-node-size.patch"
+                      -P "${CMAKE_CURRENT_LIST_DIR}/ApplyPatchOnce.cmake"
         SOURCE_SUBDIR immer)
     FetchContent_MakeAvailable(immer)
     add_library(immer INTERFACE)

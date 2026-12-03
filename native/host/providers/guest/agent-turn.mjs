@@ -86,8 +86,9 @@ class ApprovalGate {
   }
 }
 
-// Provider net applies the safeFetch rule to every URL outside the
-// providers' origins: https only, public addresses, each redirect checked.
+// __publicFetch takes the safeFetch rule for every URL, provider origins and
+// base URLs included: https only, public addresses, each redirect checked,
+// and never a key (D21, D22).
 class WebFetchTool extends Tool {
   name = "web_fetch";
   description = "Fetch a public https URL with GET and return its status and text body (cut at 100,000 characters).";
@@ -105,7 +106,7 @@ class WebFetchTool extends Tool {
     const url = params?.url;
     if (typeof url !== "string" || !url) throw new Error("url is required");
     await this.gate.check(this.name, params);
-    const response = await fetch(url, { signal: this.signal });
+    const response = await globalThis.__publicFetch(url, { signal: this.signal });
     const text = await response.text();
     return {
       url,

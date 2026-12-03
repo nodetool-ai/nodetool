@@ -2,9 +2,12 @@
 // tst_host_providers <case>: stream, tool, cancel, heap, redirect, refused,
 // models, grants, then, bench, agent_code, agent_tool_error, agent_cancel,
 // agent_approve, agent_deny, agent_approval_clock, agent_approval_cancel,
-// responses.
+// responses, web_fetch_no_key, agent_cancel_no_call, agent_cancel_sleep,
+// destroy_during_action, then_destroy, stats_any_thread, concurrent_hosts,
+// net_cancel_queued.
 #include "fake_vendor_server.h"
 #include "nodetool/host/providers.h"
+#include "../src/provider_net.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -429,6 +432,32 @@ void testRedirect() {
     std::cout << "redirect ok: foreign origin got " << hops.size() << " request(s) without the key\n";
 }
 
+// web_fetch to the provider's own base URL takes the public rule and never
+// gets the key, in the URL or in a header (F1).
+void testWebFetchNoKey() {
+    for (bool loopbackPublic : {false, true}) {
+        fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+        auto host = openHost({.baseUrls = {{"openai", server.origin()}}, .loopbackPublic = loopbackPublic});
+        auto stream = host->runTurn(turn("SCENARIO:agent-leak", {GuestTool::WebFetch}));
+        auto got = collectTurn(stream);
+        require(!got.error, "turn failed: " + (got.error ? got.error->message : ""));
+        require(got.results.size() == 1, "tool results: " + std::to_string(got.results.size()));
+        require(got.results[0].resultJson.find(kKey) == std::string::npos, "the key reached the tool result");
+        bool fetched = false;
+        for (const auto& r : server.requests()) {
+            require(r.path.find(kKey) == std::string::npos, "the key was put in the path " + r.path);
+            if (r.method != "GET") continue;
+            fetched = true;
+            for (const auto& [name, value] : r.headers) {
+                require(value.find(kKey) == std::string::npos, "web_fetch sent the key in " + name);
+            }
+        }
+        require(fetched == loopbackPublic, loopbackPublic ? "web_fetch did not run" : "web_fetch to http loopback ran");
+        require(got.results[0].isError == !loopbackPublic, "result was " + got.results[0].resultJson);
+    }
+    std::cout << "web fetch no key ok\n";
+}
+
 // Under the default safeFetch policy a redirect to loopback is refused.
 void testRefused() {
     fake_vendor::Server foreign(fake_vendor::Dialect::OpenAI);
@@ -481,6 +510,7 @@ class Queue final : public Receiver {
 public:
     void post(std::function<void()> fn) override { std::lock_guard l(m); q.push_back(std::move(fn)); }
     void drain() { std::deque<std::function<void()>> d; { std::lock_guard l(m); d.swap(q); } for (auto& f : d) f(); }
+    bool empty() { std::lock_guard l(m); return q.empty(); }
 private:
     std::mutex m;
     std::deque<std::function<void()>> q;
@@ -500,6 +530,144 @@ void testThen() {
     while (ends == 0 && Clock::now() < deadline) { queue->drain(); std::this_thread::sleep_for(1ms); }
     require(ends == 1 && ok && text == "Hello world", "then delivery: '" + text + "'");
     std::cout << "then ok\n";
+}
+
+// Waits for the first tool call of an agent turn.
+void awaitToolCall(ChatStream& stream) {
+    for (bool called = false; !called;) {
+        auto next = stream.next();
+        require(next.has_value() && !next.value().empty(), "turn ended before the tool call");
+        for (const auto& c : next.value()) called = called || c.kind == ChatChunk::Kind::ToolCall;
+    }
+}
+
+std::size_t posts(const fake_vendor::Server& server) {
+    const auto reqs = server.requests();
+    return std::ranges::count_if(reqs, [](const auto& r) { return r.method == "POST"; });
+}
+
+// A cancel during a CodeAct action starts no further model call (F6).
+void testAgentCancelNoCall() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    auto host = openHost({{{"openai", server.origin()}}});
+    auto stream = host->runTurn(turn("SCENARIO:agent-spin", {GuestTool::CodeAct}));
+    awaitToolCall(stream);
+    std::this_thread::sleep_for(100ms);
+    stream.cancel();
+    std::this_thread::sleep_for(500ms);
+    require(posts(server) == 1, "the cancelled turn made " + std::to_string(posts(server)) + " model calls");
+    std::cout << "agent cancel no call ok\n";
+}
+
+// A cancel during a CodeAct sleep ends the action at once (F7): the next turn
+// on the same guest runs, and the sleeping action never resumes.
+void testAgentCancelSleep() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    auto host = openHost({{{"openai", server.origin()}}});
+    auto stream = host->runTurn(turn("SCENARIO:agent-sleep", {GuestTool::CodeAct}));
+    awaitToolCall(stream);
+    std::this_thread::sleep_for(100ms);
+    stream.cancel();
+    std::this_thread::sleep_for(300ms);
+    require(posts(server) == 1, "the cancelled turn made " + std::to_string(posts(server)) + " model calls");
+    std::cout << "agent cancel sleep ok\n";
+}
+
+// Destroying the host during a CodeAct busy loop returns promptly (F5).
+void testDestroyDuringAction() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    auto host = openHost({{{"openai", server.origin()}}});
+    auto stream = host->runTurn(turn("SCENARIO:agent-spin", {GuestTool::CodeAct}));
+    awaitToolCall(stream);
+    std::this_thread::sleep_for(100ms);
+    const auto at = Clock::now();
+    host.reset();
+    const double took = ms(Clock::now() - at);
+    require(took < 1000, "the host took " + std::to_string(took) + " ms to close during an action");
+    auto last = stream.next();
+    while (last && !last.value().empty()) last = stream.next();
+    require(!last, "the stream did not end with an error");
+    std::cout << "destroy during action ok: " << took << " ms\n";
+}
+
+// A chunk callback that destroys its Task gets no end callback (F8).
+void testThenDestroy() {
+    fake_vendor::Server server(fake_vendor::Dialect::Anthropic);
+    auto host = openHost({{{"anthropic", server.origin()}}});
+    auto queue = std::make_shared<Queue>();
+    int chunks = 0, ends = 0;
+    Task task;
+    task = host->chat(request("anthropic", "say hi")).then(queue,
+        [&](std::span<const ChatChunk>) { ++chunks; task = Task(); },
+        [&](Result<ChatEnd>) { ++ends; });
+    // The turn ends before the first delivery runs.
+    for (int i = 0; i < 10000 && queue->empty(); ++i) std::this_thread::sleep_for(1ms);
+    std::this_thread::sleep_for(1000ms);
+    queue->drain();
+    queue->drain();
+    require(chunks == 1, "chunk deliveries: " + std::to_string(chunks));
+    require(ends == 0, "the end was delivered after the Task was destroyed");
+    std::cout << "then destroy ok\n";
+}
+
+// stats() is a probe for any thread (F9).
+void testStatsAnyThread() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    auto host = openHost({{{"openai", server.origin()}}});
+    auto stream = host->chat(request("openai", "say hi"));
+    (void)collect(stream);
+    std::uint64_t seen = 0;
+    std::thread([&] {
+        setThreadRole(ThreadRole::Ui);
+        seen = host->stats().netRequests;
+    }).join();
+    require(seen >= 1, "stats from a UI thread saw " + std::to_string(seen) + " requests");
+    std::cout << "stats any thread ok\n";
+}
+
+// Two hosts start, stream and close at the same time (F2, F3; run under TSan).
+void testConcurrentHosts() {
+    auto run = [] {
+        fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+        for (int i = 0; i < 3; ++i) {
+            auto host = openHost({{{"openai", server.origin()}}});
+            auto stream = host->chat(request("openai", "say hi"));
+            auto got = collect(stream);
+            require(!got.error && got.text == "Hello world", "concurrent chat: '" + got.text + "'");
+        }
+    };
+    auto a = std::async(std::launch::async, run);
+    auto b = std::async(std::launch::async, run);
+    a.get();
+    b.get();
+    std::cout << "concurrent hosts ok\n";
+}
+
+// A cancel that reaches Provider net in the same batch as its open sends
+// nothing (F4).
+void testNetCancelQueued() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    auto table = std::make_shared<const web::EgressTable>(std::vector<web::ProviderEgress>{},
+                                                          web::PublicPolicy{"http,https", loopbackHttp, anyAddress});
+    std::mutex m;
+    std::condition_variable cv;
+    int aborted = 0;
+    constexpr int kStreams = 200;
+    {
+        web::ProviderNet net(table, [&](web::FetchEvent ev) {
+            if (ev.kind != web::FetchEventKind::End) return;
+            std::lock_guard l(m);
+            if (ev.aborted) ++aborted;
+            cv.notify_all();
+        });
+        for (int i = 0; i < kStreams; ++i) net.cancel(net.open({"GET", server.origin() + "/page", {}, {}}));
+        std::unique_lock l(m);
+        cv.wait_for(l, 5s, [&] { return aborted == kStreams; });
+    }
+    std::this_thread::sleep_for(200ms);
+    require(aborted == kStreams, "aborted ends: " + std::to_string(aborted));
+    require(server.requests().empty(), std::to_string(server.requests().size()) + " cancelled requests were sent");
+    std::cout << "net cancel queued ok\n";
 }
 
 std::uint64_t residentBytes() {
@@ -560,7 +728,11 @@ int main(int argc, char** argv) try {
         {"agent_code", testAgentCode}, {"agent_tool_error", testAgentToolError}, {"agent_cancel", testAgentCancel},
         {"agent_approve", testAgentApprove}, {"agent_deny", testAgentDeny},
         {"agent_approval_clock", testAgentApprovalClock}, {"agent_approval_cancel", testAgentApprovalCancel},
-        {"responses", testResponses}};
+        {"responses", testResponses}, {"web_fetch_no_key", testWebFetchNoKey},
+        {"agent_cancel_no_call", testAgentCancelNoCall}, {"agent_cancel_sleep", testAgentCancelSleep},
+        {"destroy_during_action", testDestroyDuringAction}, {"then_destroy", testThenDestroy},
+        {"stats_any_thread", testStatsAnyThread}, {"concurrent_hosts", testConcurrentHosts},
+        {"net_cancel_queued", testNetCancelQueued}};
     try {
         if (which == "all") {
             for (const auto& [name, fn] : cases) if (name != "bench") fn();

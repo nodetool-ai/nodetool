@@ -373,8 +373,14 @@ void ClaudeAgentChatBackend::onFinished(const QString &threadId, int exitCode,
   if (found == m_turns.end()) {
     return;
   }
-  auto &turn = found->second;
+  const auto *process = found->second.process;
   readLines(threadId);
+  // An event can end the turn or replace it with a new one.
+  const auto current = m_turns.find(threadId);
+  if (current == m_turns.end() || current->second.process != process) {
+    return;
+  }
+  auto &turn = current->second;
   if (turn.stopping) {
     turn.error.clear();
     turn.result.clear();

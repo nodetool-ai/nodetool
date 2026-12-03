@@ -60,7 +60,9 @@ if(BUILD_TESTING)
         NODETOOL_PROVIDER_GUEST_BUNDLE="${NODETOOL_PROVIDER_GUEST_BUNDLE}")
     target_link_libraries(tst_host_providers PRIVATE nodetool_host_providers)
     foreach(case IN ITEMS stream tool cancel heap redirect refused models grants then agent_code agent_tool_error agent_cancel
-            agent_approve agent_deny agent_approval_clock agent_approval_cancel responses)
+            agent_approve agent_deny agent_approval_clock agent_approval_cancel responses web_fetch_no_key
+            agent_cancel_no_call agent_cancel_sleep destroy_during_action then_destroy stats_any_thread
+            concurrent_hosts net_cancel_queued)
         add_test(NAME host_providers_${case} COMMAND tst_host_providers ${case})
         set_tests_properties(host_providers_${case} PROPERTIES
             TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

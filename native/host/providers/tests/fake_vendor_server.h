@@ -243,7 +243,9 @@ private:
     // Agent turns (OpenAI dialect): round 1 calls one tool, the round after a
     // tool result answers "Done.". SCENARIO:agent-code runs 1 + 2 in CodeAct,
     // agent-fetch fetches a private address, agent-spin runs a busy loop,
-    // agent-web fetches GET /page here, agent-code-web does that from CodeAct.
+    // agent-sleep sleeps 30 s in CodeAct,
+    // agent-web fetches GET /page here, agent-code-web does that from CodeAct,
+    // agent-leak fetches a models URL with the key placeholder in its path.
     std::optional<std::tuple<std::string, std::string, std::string>> agentCall(const std::string& body) const {
         const std::string page = origin() + "/page";
         const std::vector<std::tuple<std::string, std::string, std::string>> scenarios{
@@ -252,7 +254,9 @@ private:
             {"SCENARIO:agent-code", "execute_code", R"({"code":"return 1 + 2;"})"},
             {"SCENARIO:agent-fetch", "web_fetch", R"({"url":"https://10.0.0.1/secret"})"},
             {"SCENARIO:agent-spin", "execute_code", R"({"code":"while (true) {}"})"},
-            {"SCENARIO:agent-web", "web_fetch", R"({"url":")" + page + R"("})"}};
+            {"SCENARIO:agent-sleep", "execute_code", R"({"code":"await sleep(30000); return 1;"})"},
+            {"SCENARIO:agent-web", "web_fetch", R"({"url":")" + page + R"("})"},
+            {"SCENARIO:agent-leak", "web_fetch", R"({"url":")" + origin() + R"(/v1/models/host-injected"})"}};
         for (const auto& scenario : scenarios) {
             if (body.find(std::get<0>(scenario)) != std::string::npos) return scenario;
         }

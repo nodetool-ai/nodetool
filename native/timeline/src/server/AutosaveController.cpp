@@ -1,5 +1,6 @@
 #include "model/DocumentJsonView.h"
 #include "server/AutosaveController.h"
+#include "server/ServerTimelineMedia.h"
 #include "server/ServerTimelineProbe.h"
 #include "server/AssetCache.h"
 #include "server/sync/DocumentApplier.h"
@@ -85,7 +86,8 @@ namespace host = nodetool::host;
 // No answer, a server error or throttling: worth another try. A conflict or
 // a rejected document is not.
 bool transient(const host::Error& e) {
-    return e.code == host::Errc::Offline || e.code == host::Errc::Timeout || (e.code == host::Errc::Internal && e.retryable);
+    return e.code == host::Errc::Offline || e.code == host::Errc::Timeout ||
+           ((e.code == host::Errc::Internal || e.code == host::Errc::Busy) && e.retryable);
 }
 
 // The server may have committed the save: keep it pending and repeat it.
@@ -127,7 +129,8 @@ std::shared_ptr<host::Host> openServerHost(const SaveTarget& target, const Asset
         qCWarning(syncLog, "save: no Host for %s: %s", qPrintable(target.server.toString()), opened.error().message.c_str());
         return {};
     }
-    return std::move(opened).value();
+    // The last release shuts the Host down off the UI thread (section 6.4).
+    return shareHost(std::move(opened).value());
 }
 
 }  // namespace
@@ -516,6 +519,9 @@ bool AutosaveController::applyFetched() {
     m_base = revision;
     m_ackRoot = rootFromJson(serverRaw);
     m_mergeBase = nextBase;
+    // The fetched revision holds the pending save's outcome: the merge kept
+    // the edit if the server did not. A repeat would move the base back.
+    m_pending.reset();
     m_committedRoot = m_document();
     QHash<QString, const nt::Clip*> resolvedClips;
     if (!conflicts.isEmpty()) {
@@ -1178,10 +1184,12 @@ bool AutosaveController::flushBeforeQuit(int timeoutMs) {
     m_timer.stop();
     m_deadline.stop();
     m_retry.stop();
-    if (!dirty() && !m_deleted) {
+    // A pending save of unknown outcome may have committed an edit that the
+    // document no longer holds, so it is settled even when nothing is dirty.
+    if (!dirty() && !m_pending && !m_deleted) {
         return true;
     }
-    if (dirty() && !m_recoveryStopped && !m_deleted) {
+    if ((dirty() || m_pending) && !m_recoveryStopped && !m_deleted) {
         // `timeoutMs` bounds the elapsed time; the transfer timeout only
         // bounds silence, which a slow answer never reaches.
         save(timeoutMs);
@@ -1205,7 +1213,7 @@ bool AutosaveController::flushBeforeQuit(int timeoutMs) {
             }
         }
         m_retry.stop();
-        if (!dirty() && !m_deleted) {
+        if (!dirty() && !m_pending && !m_deleted) {
             return true;
         }
     }

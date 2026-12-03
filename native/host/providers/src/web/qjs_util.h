@@ -2,16 +2,30 @@
 
 #include <quickjs.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 namespace nodetool::host::web {
+
+// Class ids are process-wide: every guest runtime registers each class under
+// the same id. They come from one counter, never from one runtime's
+// JS_NewClassID, whose counter is per runtime and would hand the same id to
+// two classes when two guest threads install them at once.
+inline void assignClassIds(std::once_flag& once, std::initializer_list<JSClassID*> ids) {
+  std::call_once(once, [ids] {
+    static std::atomic<JSClassID> next{256};
+    for (auto* id : ids) *id = next.fetch_add(1);
+  });
+}
 
 // RAII owner for a JSValue tied to a JSContext.
 class ScopedValue {

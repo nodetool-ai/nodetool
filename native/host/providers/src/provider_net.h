@@ -4,6 +4,7 @@
 // followed here, one checked hop at a time.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -29,6 +30,7 @@ struct ProviderEgress {
     std::string keyName;              // empty: the provider needs no key
     std::vector<std::string> origins; // https://host[:port], lowercase
     std::optional<std::string> baseUrl; // user-set origin that replaces origins.front()
+    std::vector<std::string> authHeaders; // the only headers that get the key, lowercase
 };
 
 // The rule for a URL outside every provider's origins: safeFetch (F66).
@@ -49,9 +51,11 @@ public:
         std::string providerId;   // Provider and BaseUrl only
     };
     EgressTable(std::vector<ProviderEgress> providers, PublicPolicy policy);
-    Route classify(const std::string& url) const;
+    // publicOnly: every URL takes the public rule, as for web_fetch.
+    Route classify(const std::string& url, bool publicOnly = false) const;
     void setKey(const std::string& keyName, std::optional<std::string> value);
     std::optional<std::string> key(const std::string& providerId) const;
+    bool carriesKey(const std::string& providerId, const std::string& lowerHeaderName) const;
     const PublicPolicy& policy() const noexcept { return m_policy; }
 private:
     std::vector<ProviderEgress> m_providers;
@@ -67,6 +71,7 @@ struct FetchRequest {
     std::string url;
     std::vector<HeaderPair> headers;
     std::vector<uint8_t> body;
+    bool publicOnly = false; // never a provider route and never a key
 };
 
 enum class FetchEventKind : std::uint8_t { Headers, Chunk, End };
@@ -90,6 +95,15 @@ struct NetStats {
     std::uint64_t socketsClosed = 0;
 };
 
+// Thread-safe: relaxed atomic counters that any thread can read.
+struct NetCounters {
+    std::atomic<std::uint64_t> requests{0}, refused{0}, socketsClosed{0};
+    NetStats snapshot() const noexcept {
+        return {requests.load(std::memory_order_relaxed), refused.load(std::memory_order_relaxed),
+                socketsClosed.load(std::memory_order_relaxed)};
+    }
+};
+
 // Thread-safe: open, cancel and shutdown hand work to the network thread
 // through a mutex-guarded queue and curl_multi_wakeup. Every curl handle is
 // created, used and destroyed on the network thread. The event callback runs
@@ -97,7 +111,8 @@ struct NetStats {
 class ProviderNet {
 public:
     using EventCallback = std::function<void(FetchEvent)>;
-    ProviderNet(std::shared_ptr<const EgressTable> table, EventCallback onEvent);
+    ProviderNet(std::shared_ptr<const EgressTable> table, EventCallback onEvent,
+                std::shared_ptr<NetCounters> counters = std::make_shared<NetCounters>());
     ~ProviderNet();
     ProviderNet(const ProviderNet&) = delete;
     ProviderNet& operator=(const ProviderNet&) = delete;
