@@ -24,9 +24,8 @@
 import {
   JsScript,
   JsScriptVersion,
-  Secret,
   setJsScriptFileSync
-} from "@nodetool-ai/models";
+} from "@nodetool-ai/models/documents";
 import {
   documentFileSync,
   migrateDocumentFiles,
@@ -58,6 +57,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+async function loadKnownSecretKeys(userId: string): Promise<string[]> {
+  if (typeof process === "undefined" || process.versions?.node == null) {
+    return [];
+  }
+  const secretModule = "@nodetool-ai/models/secret";
+  const { Secret } = (await import(/* @vite-ignore */ secretModule)) as {
+    Secret: {
+      listForUser(
+        userId: string,
+        limit: number
+      ): Promise<[{ key: string }[], number]>;
+    };
+  };
+  const [secrets] = await Secret.listForUser(userId, 500);
+  return secrets.map((secret) => secret.key);
+}
+
 /**
  * Check the body of a JS script file with the validation `save_js_script`
  * runs, against the owner's secret names, and refuse it on the errors that
@@ -77,10 +93,9 @@ async function parseJsScriptFile(
   const { validateJsScriptDoc } = await import(
     "@nodetool-ai/execution/js-script-debug"
   );
-  const [secrets] = await Secret.listForUser(owner.userId, 500);
   const validation = await validateJsScriptDoc(document, {
     sandboxModuleCatalog: null,
-    knownSecrets: secrets.map((secret) => secret.key)
+    knownSecrets: await loadKnownSecretKeys(owner.userId)
   });
   if (!validation.ok) {
     return {

@@ -1,16 +1,31 @@
+import { mkdtemp, readFile, rm, symlink, mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { Setting, initTestDb } from "@nodetool-ai/models";
+import { Secret, Setting, initTestDb } from "@nodetool-ai/models";
 import { createNodeClient, ServiceModuleError } from "@nodetool-ai/service-module";
 import { TOOL_RULES_SETTING_KEY, settings, type SettingsHost } from "../src/settings-module.js";
+import {
+  createNodeFolderLockOps,
+  createNodeSaveHost,
+  createNodeSettingsHost
+} from "../src/node-host.js";
 
 const writes: string[] = [];
-const host: SettingsHost = { cloud: false, env: () => undefined, afterWrite: (_u, key) => writes.push(key) };
+const cleared: Array<[string, string]> = [];
+const host: SettingsHost = {
+  cloud: false,
+  env: () => undefined,
+  clearSecretCache: (userId, key) => cleared.push([userId, key]),
+  afterWrite: (_u, key) => writes.push(key)
+};
 const client = createNodeClient(settings, host);
 const caller = { userId: "u1" };
 
 beforeEach(() => {
   initTestDb();
   writes.length = 0;
+  cleared.length = 0;
 });
 
 describe("settings module", () => {
@@ -35,13 +50,82 @@ describe("settings module", () => {
     await expect(client.setToolRule({ name: "", rule: "always_allow" }, caller)).rejects.toBeInstanceOf(ServiceModuleError);
   });
 
-  it("writes setting rows and lists them", async () => {
+  it("writes setting rows, invokes clearSecretCache and afterWrite, and lists them", async () => {
     const listed = await client.list(undefined, caller);
     const plain = listed.settings.find((row) => !row.is_secret);
     if (!plain) return;
     await client.update({ settings: { [plain.env_var]: "x1" } }, caller);
+    expect(cleared).toEqual([["u1", plain.env_var]]);
     expect(writes).toEqual([plain.env_var]);
     const again = await client.list(undefined, caller);
     expect(again.settings.find((row) => row.env_var === plain.env_var)?.value).toBe("x1");
+  });
+
+  it("reads secret presence from host.secretKeys without querying Secret when omitted", async () => {
+    const listed = await client.list(undefined, caller);
+    const secretRow = listed.settings.find((row) => row.is_secret);
+    if (!secretRow) return;
+    expect(secretRow.value).toBeNull();
+
+    const withSecretHost = createNodeClient(settings, {
+      cloud: false,
+      env: () => undefined,
+      secretKeys: async () => [secretRow.env_var]
+    });
+    const withSecret = await withSecretHost.list(undefined, caller);
+    expect(withSecret.settings.find((row) => row.env_var === secretRow.env_var)?.value).toBe("****");
+  });
+
+  it("provides Node settings host hooks preserving getters and querying Secret", async () => {
+    let cloud = false;
+    const nodeHost = createNodeSettingsHost({
+      get cloud() {
+        return cloud;
+      },
+      env: (name) => (name === "TEST_KEY" ? "from-env" : undefined)
+    });
+    expect(nodeHost.cloud).toBe(false);
+    cloud = true;
+    expect(nodeHost.cloud).toBe(true);
+
+    const listed = await client.list(undefined, caller);
+    const secretRow = listed.settings.find((row) => row.is_secret);
+    if (!secretRow) return;
+    await Secret.upsert({ userId: "u1", key: secretRow.env_var, value: "super-secret" });
+    const nodeClient = createNodeClient(settings, nodeHost);
+    const res = await nodeClient.list(undefined, caller);
+    expect(res.settings.find((row) => row.env_var === secretRow.env_var)?.value).toBe("****");
+  });
+
+  it("provides Node FolderLockOps for openExclusive, link, readlink, and rmdir", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "node-folder-lock-ops-"));
+    try {
+      const ops = createNodeFolderLockOps();
+      const saveHost = createNodeSaveHost();
+      expect(saveHost.folderLockOps).toBeDefined();
+
+      const filePath = join(dir, "lock.txt");
+      const handle = await ops.openExclusive(filePath);
+      await handle.writeFile("owner-1");
+      await handle.sync();
+      await handle.utimes(new Date(), new Date());
+      await handle.close();
+
+      await expect(ops.openExclusive(filePath)).rejects.toMatchObject({ code: "EEXIST" });
+
+      const linkedPath = join(dir, "lock-link.txt");
+      await ops.link(filePath, linkedPath);
+      expect(await readFile(linkedPath, "utf8")).toBe("owner-1");
+
+      const symPath = join(dir, "sym");
+      await symlink(filePath, symPath);
+      expect(await ops.readlink(symPath)).toBe(filePath);
+
+      const subDir = join(dir, "legacy-guard");
+      await mkdir(subDir);
+      await ops.rmdir?.(subDir);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -50,6 +50,8 @@ import { DocumentSaveRefusal } from "./save-rules.js";
 
 export type {
   DocumentRows,
+  FolderLockHandle,
+  FolderLockOps,
   SaveBodies,
   SaveDocumentRequest,
   SaveHost,
@@ -320,7 +322,12 @@ async function afterCommit<K extends RefDocumentKind>(
     }
   };
   await attempt("file", () =>
-    syncCommittedDocumentFile(request.kind, id, save.previousFile)
+    syncCommittedDocumentFile(
+      request.kind,
+      id,
+      save.previousFile,
+      request.host?.folderLockOps
+    )
   );
   let stored: DocumentRows[K] | null = null;
   try {

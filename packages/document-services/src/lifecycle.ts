@@ -22,6 +22,7 @@ import {
   emptyScriptDocument,
   emptyStoryboardDocument,
   normalizeApplicationId,
+  withFolderLockOps,
   type ImageDocumentData,
   type WorkflowGraph,
   type WorkflowUpdateFields
@@ -94,6 +95,7 @@ export interface RemoveDocumentRequest {
   kind: RefDocumentKind;
   id: string;
   userId: string;
+  host?: SaveHost;
 }
 
 type Create<K extends RefDocumentKind> = (
@@ -471,11 +473,21 @@ export async function createDocument<K extends RefDocumentKind>(
 ): Promise<DocumentRows[K]> {
   // SAFETY: CREATES maps each kind to the Create of that kind.
   const create = CREATES[request.kind] as Create<K>;
-  return create(request.body, request.userId, request.host);
+  const run = () => create(request.body, request.userId, request.host);
+  return request.host?.folderLockOps
+    ? withFolderLockOps(request.host.folderLockOps, run)
+    : run();
 }
 
 /** Remove a document the caller owns, with its versions, grants and file. */
 export async function removeDocument(request: RemoveDocumentRequest): Promise<void> {
   const kind = DOCUMENT_KINDS[request.kind];
-  if (!(await kind.remove(request.userId, request.id))) throw notFound(kind);
+  const run = async () => {
+    if (!(await kind.remove(request.userId, request.id))) throw notFound(kind);
+  };
+  if (request.host?.folderLockOps) {
+    await withFolderLockOps(request.host.folderLockOps, run);
+    return;
+  }
+  await run();
 }

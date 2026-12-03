@@ -21,6 +21,7 @@ import "@nodetool-ai/project-services/sketch-file";
 import "@nodetool-ai/project-services/js-script-file";
 import "@nodetool-ai/project-services/app-file";
 import { makeWorkspace } from "./slices/workspace.mjs";
+import { createQuickJsFolderLockOps } from "./folder-lock-ops.mjs";
 import manifest from "./manifest.json";
 
 const grants = globalThis.__host.grants ?? {};
@@ -138,10 +139,12 @@ const writeInstance = defineModule({
 // commit and runs phase 3 before the next call (H:7.4).
 const host = {
   answerAtCommit: true,
-  // The settings module: no cloud profile, and no environment fallback in the guest.
+  folderLockOps: createQuickJsFolderLockOps(),
+  // The settings module: no cloud profile, no env fallback, no DB secrets or secret cache in the guest.
   cloud: false,
   env: () => undefined,
   secretKeys: async () => [],
+  clearSecretCache: () => {},
   afterCommitFailed(step, documentId, error) {
     globalThis.__host.log("warn", `documents.save ${documentId}: ${step} failed after the commit: ${error?.message ?? error}`);
   }

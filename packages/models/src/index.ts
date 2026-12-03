@@ -164,11 +164,18 @@ export type {
 } from "./personal-data.js";
 
 export { Workflow, setWorkflowFileSync, workflowFileLeftBy } from "./workflow.js";
-export { DocumentFileMoveError } from "./document-file-sync.js";
+export {
+  DocumentFileMoveError,
+  getFolderLockOps,
+  setDefaultFolderLockOps,
+  withFolderLockOps
+} from "./document-file-sync.js";
 export type {
   DocumentFileLocation,
   DocumentFileRow,
-  DocumentFileSync
+  DocumentFileSync,
+  FolderLockHandle,
+  FolderLockOps
 } from "./document-file-sync.js";
 export type {
   AccessLevel,

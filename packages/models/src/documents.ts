@@ -122,12 +122,17 @@ export type {
 
 export {
   DocumentFileMoveError,
-  deleteWithFile
+  deleteWithFile,
+  getFolderLockOps,
+  setDefaultFolderLockOps,
+  withFolderLockOps
 } from "./document-file-sync.js";
 export type {
   DocumentFileLocation,
   DocumentFileRow,
-  DocumentFileSync
+  DocumentFileSync,
+  FolderLockHandle,
+  FolderLockOps
 } from "./document-file-sync.js";
 
 export {

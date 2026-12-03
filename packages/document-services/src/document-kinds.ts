@@ -20,10 +20,14 @@ import {
   timelineDocumentDurationMs,
   workflowFileLeftBy,
   type DocumentFileLocation,
+  type FolderLockHandle,
+  type FolderLockOps,
   type TimelineDocument,
   type WorkflowGraph,
   type WorkflowUpdateFields
 } from "@nodetool-ai/models/documents";
+
+export type { FolderLockHandle, FolderLockOps };
 import { type RefDocumentKind } from "@nodetool-ai/protocol";
 import { ApiErrorCode } from "@nodetool-ai/protocol/api-schemas/api-error-code.js";
 import type { PatchApplicationInput } from "@nodetool-ai/protocol/api-schemas/applications.js";
@@ -117,6 +121,12 @@ export interface SaveHost {
    * the commit with the revision and runs phase 3 after the answer.
    */
   answerAtCommit?: boolean;
+  /**
+   * Host filesystem primitives for cross-process folder locks
+   * (`openExclusive`, `link`, `readlink`, optional `rmdir`). On Node, provide
+   * `createNodeFolderLockOps()`; in QuickJS, back with `globalThis.__host.folders`.
+   */
+  folderLockOps?: FolderLockOps;
 }
 
 /** One save of one document. */

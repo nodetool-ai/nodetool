@@ -2,11 +2,12 @@
 import { createLogger } from "@nodetool-ai/config";
 import type { SaveHost } from "@nodetool-ai/document-services/save";
 import { documents, saveThrough } from "@nodetool-ai/document-services/module";
+import { createNodeSaveHost } from "@nodetool-ai/document-services/node-host";
 import { createNodeClient } from "@nodetool-ai/service-module";
 
 const log = createLogger("nodetool.websocket.document-save");
 
-export const documentSaveHost: SaveHost = {
+export const documentSaveHost: SaveHost = createNodeSaveHost({
   afterCommitFailed(step, documentId, error) {
     log.warn("A step after a document save failed", {
       step,
@@ -14,7 +15,7 @@ export const documentSaveHost: SaveHost = {
       error: error instanceof Error ? error.message : String(error)
     });
   }
-};
+});
 
 /**
  * Saves a document through the `documents` module, for a host with `host`.

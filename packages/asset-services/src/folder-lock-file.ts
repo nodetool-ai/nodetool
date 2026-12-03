@@ -51,23 +51,26 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import {
-  link,
   lstat,
   mkdir,
-  open,
   readFile,
-  readlink,
   rename,
-  rmdir,
+  rm,
   stat,
   unlink
 } from "node:fs/promises";
-import type { FileHandle } from "node:fs/promises";
 import { hostname, uptime } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createLogger } from "@nodetool-ai/config";
-import { getDbType, getRawDb, openSqliteFile } from "@nodetool-ai/models";
+import {
+  getDbType,
+  getFolderLockOps,
+  getRawDb,
+  openSqliteFile,
+  type FolderLockHandle,
+  type FolderLockOps
+} from "@nodetool-ai/models/documents";
 
 const log = createLogger("nodetool.asset-services.folder-lock-file");
 
@@ -82,15 +85,55 @@ export interface FolderLockFileOptions {
   timeoutMs?: number;
   /** The longest pause between two tries, in ms. */
   maxPollMs?: number;
+  /** Host-provided lock primitives (`openExclusive`, `link`, `readlink`, `rmdir`). */
+  ops?: FolderLockOps;
 }
 
-const DEFAULTS: Required<FolderLockFileOptions> = {
+const DEFAULTS: Required<Omit<FolderLockFileOptions, "ops">> = {
   heartbeatMs: 2_000,
   staleMs: 15_000,
   guardStaleMs: 5_000,
   timeoutMs: 5 * 60_000,
   maxPollMs: 200
 };
+
+interface NodeFsPromisesLockSubset {
+  open(path: string, flags: string): Promise<FolderLockHandle>;
+  link(existingPath: string, newPath: string): Promise<void>;
+  readlink(path: string): Promise<string>;
+  rmdir(path: string): Promise<void>;
+}
+
+interface ProcessWithBuiltinModule {
+  getBuiltinModule?(name: string): unknown;
+}
+
+let cachedNodeOps: FolderLockOps | null = null;
+
+function defaultNodeFolderLockOps(): FolderLockOps {
+  if (cachedNodeOps) return cachedNodeOps;
+  const proc = (globalThis as { process?: ProcessWithBuiltinModule }).process;
+  const fsp =
+    typeof proc?.getBuiltinModule === "function"
+      ? (proc.getBuiltinModule("node:fs/promises") as NodeFsPromisesLockSubset | undefined)
+      : undefined;
+  if (!fsp) {
+    throw new Error(
+      "FolderLockOps is not configured for this runtime (pass folderLockOps on SaveHost or call setDefaultFolderLockOps)"
+    );
+  }
+  cachedNodeOps = {
+    openExclusive: (path) => fsp.open(path, "wx"),
+    link: (existingPath, newPath) => fsp.link(existingPath, newPath),
+    readlink: (path) => fsp.readlink(path),
+    rmdir: (path) => fsp.rmdir(path)
+  };
+  return cachedNodeOps;
+}
+
+function resolveFolderLockOps(explicit?: FolderLockOps): FolderLockOps {
+  return explicit ?? getFolderLockOps() ?? defaultNodeFolderLockOps();
+}
 
 /** Thrown when a lock stayed with another owner for the whole wait. */
 export class FolderLockTimeoutError extends Error {
@@ -148,11 +191,11 @@ function parseOwner(text: string): LockOwner | null {
  * it cannot be read. Two processes with one host name and one scope see the
  * same processes under the same ids.
  */
-async function readProcessScope(): Promise<string> {
+async function readProcessScope(ops: FolderLockOps): Promise<string> {
   if (process.platform === "linux") {
     try {
       const boot = (await readFile("/proc/sys/kernel/random/boot_id", "utf8")).trim();
-      const namespace = await readlink("/proc/self/ns/pid");
+      const namespace = await ops.readlink("/proc/self/ns/pid");
       return `linux:${boot}:${namespace}`;
     } catch {
       return "";
@@ -166,8 +209,8 @@ async function readProcessScope(): Promise<string> {
 
 let scopeOfThisProcess: Promise<string> | null = null;
 
-function processScope(): Promise<string> {
-  scopeOfThisProcess ??= readProcessScope();
+function processScope(ops: FolderLockOps): Promise<string> {
+  scopeOfThisProcess ??= readProcessScope(ops);
   return scopeOfThisProcess;
 }
 
@@ -193,10 +236,11 @@ async function startTimeOf(pid: number): Promise<string | null> {
  * owner on another host or in another PID namespace.
  */
 async function ownerProcessState(
-  owner: LockOwner
+  owner: LockOwner,
+  ops: FolderLockOps
 ): Promise<"exited" | "running" | "unknown"> {
   if (owner.host !== hostname() || !owner.scope) return "unknown";
-  if (owner.scope !== (await processScope())) return "unknown";
+  if (owner.scope !== (await processScope(ops))) return "unknown";
   if (!processIsAlive(owner.pid)) return "exited";
   if (!owner.started) return "unknown";
   const started = await startTimeOf(owner.pid);
@@ -288,12 +332,15 @@ export interface HeldFolderLock {
 
 class LockFile {
   private readonly path: string;
-  private readonly options: Required<FolderLockFileOptions>;
+  private readonly options: Required<Omit<FolderLockFileOptions, "ops">>;
+  private readonly ops: FolderLockOps;
   private readonly guard: string;
 
   constructor(path: string, options: FolderLockFileOptions) {
+    const { ops, ...rest } = options;
     this.path = path;
-    this.options = { ...DEFAULTS, ...options };
+    this.options = { ...DEFAULTS, ...rest };
+    this.ops = resolveFolderLockOps(ops);
     this.guard = `${path}.guard`;
   }
 
@@ -302,7 +349,7 @@ class LockFile {
       pid: process.pid,
       host: hostname(),
       token: randomUUID(),
-      scope: await processScope(),
+      scope: await processScope(this.ops),
       started: (await startTimeOf(process.pid)) ?? ""
     };
     const contents = ownerText(owner);
@@ -334,10 +381,10 @@ class LockFile {
     }
   }
 
-  private async tryCreate(contents: string): Promise<FileHandle | null> {
-    let handle: FileHandle;
+  private async tryCreate(contents: string): Promise<FolderLockHandle | null> {
+    let handle: FolderLockHandle;
     try {
-      handle = await open(this.path, "wx");
+      handle = await this.ops.openExclusive(this.path);
     } catch (error) {
       if (error instanceof Error && failedWith(error, "EEXIST")) return null;
       throw error;
@@ -354,7 +401,7 @@ class LockFile {
   }
 
   private held(
-    handle: FileHandle,
+    handle: FolderLockHandle,
     contents: string,
     system: SystemLock
   ): HeldFolderLock {
@@ -422,7 +469,7 @@ class LockFile {
     const text = await readText(this.path);
     if (text === null) return null;
     const owner = parseOwner(text);
-    const state = owner === null ? "unknown" : await ownerProcessState(owner);
+    const state = owner === null ? "unknown" : await ownerProcessState(owner, this.ops);
     if (state === "exited") return text;
     if (state === "running") return null;
     return Date.now() - info.mtimeMs > this.options.staleMs ? text : null;
@@ -460,9 +507,9 @@ class LockFile {
 
   /** Create the guard holding `token`. False when it is taken. */
   private async tryCreateGuard(token: string): Promise<boolean> {
-    let handle: FileHandle;
+    let handle: FolderLockHandle;
     try {
-      handle = await open(this.guard, "wx");
+      handle = await this.ops.openExclusive(this.guard);
     } catch (error) {
       if (error instanceof Error && failedWith(error, "EEXIST")) return false;
       throw error;
@@ -509,12 +556,14 @@ class LockFile {
       expected.ino === undefined ||
       (info.ino === expected.ino && info.dev === expected.dev);
     if (info.isDirectory()) {
+      const removeDir = (dir: string) =>
+        this.ops.rmdir ? this.ops.rmdir(dir) : rm(dir, { recursive: true, force: true });
       if (expected.directory && sameFile) {
-        await rmdir(removed).catch(() => undefined);
+        await removeDir(removed).catch(() => undefined);
         return;
       }
       // An earlier version's live guard. A directory cannot be linked back.
-      await rename(removed, this.guard).catch(() => rmdir(removed).catch(() => undefined));
+      await rename(removed, this.guard).catch(() => removeDir(removed).catch(() => undefined));
       return;
     }
     if (!expected.directory && sameFile && (await readText(removed)) === expected.text) {
@@ -524,7 +573,7 @@ class LockFile {
     // Another process's guard. A link puts it back without replacing a guard
     // that a third process took since.
     try {
-      await link(removed, this.guard);
+      await this.ops.link(removed, this.guard);
     } catch (error) {
       if (!(error instanceof Error && failedWith(error, "EEXIST"))) {
         await rename(removed, this.guard).catch(() => undefined);

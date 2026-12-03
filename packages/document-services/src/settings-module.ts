@@ -14,8 +14,6 @@ import {
   refusedHostSettingKeys,
   userSettingCatalog
 } from "@nodetool-ai/models/documents";
-import { clearSecretCache } from "@nodetool-ai/models";
-import { Secret } from "@nodetool-ai/models/secret";
 import { defineModule, type Caller, type NodeClient } from "@nodetool-ai/service-module";
 import {
   listOutput,
@@ -61,10 +59,16 @@ export interface SettingsHost {
   /** The process environment, for settings with no row. */
   env(name: string): string | undefined;
   /**
-   * The names of the stored secrets. Default: the `Secret` rows. The Host
-   * keeps its keys outside the database and answers none (H:D21).
+   * The names of the stored secrets. Defaults to empty when omitted (e.g. in
+   * the native Host, which keeps keys outside SQLite per H:D21). On Node,
+   * pass `createNodeSettingsHooks()` to read from the `Secret` table.
    */
   secretKeys?(userId: string): Promise<Iterable<string>>;
+  /**
+   * Invalidate any cached secret/setting value for `(userId, key)` after a
+   * setting write. On Node, pass `createNodeSettingsHooks()` (`clearSecretCache`).
+   */
+  clearSecretCache?(userId: string, key: string): void;
   /** After a setting row changed, for caches outside the module. */
   afterWrite?(userId: string, key: string): void;
 }
@@ -106,9 +110,7 @@ export const settings = defineModule({
         );
         // Presence only: the values are never read here.
         const secretKeys = new Set(
-          host.secretKeys
-            ? await host.secretKeys(userId)
-            : (await Secret.listForUser(userId, 1000))[0].map((s) => s.key)
+          host.secretKeys ? await host.secretKeys(userId) : []
         );
         const env = (name: string) => (host.cloud ? undefined : host.env(name));
         const catalog = userSettingCatalog();
@@ -155,7 +157,7 @@ export const settings = defineModule({
         }
         for (const [key, value] of Object.entries(input.settings)) {
           await Setting.upsert({ userId, key, value: String(value ?? "") });
-          clearSecretCache(userId, key);
+          host.clearSecretCache?.(userId, key);
           host.afterWrite?.(userId, key);
         }
         return { message: "Settings updated successfully" };

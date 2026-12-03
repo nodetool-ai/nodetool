@@ -8,7 +8,11 @@ import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { RefDocumentKind } from "@nodetool-ai/protocol";
 import { Application } from "./application.js";
 import { forUpdate, getDbType, getPortableDb, inTransaction } from "./db-runtime.js";
-import type { DocumentFileLocation } from "./document-file-sync.js";
+import {
+  withFolderLockOps,
+  type DocumentFileLocation,
+  type FolderLockOps
+} from "./document-file-sync.js";
 import { ImageDocument } from "./image-document.js";
 import { JsScript } from "./js-script.js";
 import { applications } from "./schema/applications.js";
@@ -72,9 +76,16 @@ export async function lockDocumentRow(
 export async function syncCommittedDocumentFile(
   kind: RefDocumentKind,
   id: string,
-  previous: DocumentFileLocation | null = null
+  previous: DocumentFileLocation | null = null,
+  folderLockOps?: FolderLockOps
 ): Promise<void> {
-  const row = await LOADERS[kind](id);
-  // `get` also answers for a short id.
-  if (row?.id === id) await row.syncFile(previous);
+  const run = async (): Promise<void> => {
+    const row = await LOADERS[kind](id);
+    // `get` also answers for a short id.
+    if (row?.id === id) await row.syncFile(previous);
+  };
+  if (folderLockOps) {
+    return withFolderLockOps(folderLockOps, run);
+  }
+  return run();
 }
