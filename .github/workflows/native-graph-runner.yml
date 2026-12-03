@@ -11,8 +11,8 @@
 # The paths include the packages that own the SQLite schema the runner's model
 # repository opens (guest/host/models.mjs), so a schema change runs its tests.
 #
-# The `host` job builds and tests each Host component (native/host and the
-# parts under it, D34) as its own CMake project, in the same three legs. A
+# The `host` job builds and tests each Host component (the parts under
+# native/host/, D34) as its own CMake project, in the same three legs. A
 # pull request builds only the components its changed files affect
 # (`test-affected-native.mjs --components`), each in its own matrix job.
 #
@@ -406,8 +406,8 @@ jobs:
           node scripts/native-lint.mjs --build native/node-editor/build --require-clazy --base HEAD^1 \
             --paths native/node-editor/
 
-  # The Host components a change affects (D34): native/host and the parts
-  # under it, each a CMake project with its own ctest tests. A pull request
+  # The Host components a change affects (D34): the parts under native/host/,
+  # each a CMake project with its own ctest tests. A pull request
   # lists only the components that build one of its changed files, as
   # `npm run test:affected:native -- --components` selects them. A change to
   # this workflow or to the selection scripts, a push, and the nightly and
@@ -445,14 +445,14 @@ jobs:
             if [[ -n "$forced" ]]; then all=(--all); fi
           fi
           components=$(node scripts/test-affected-native.mjs --components --json --base HEAD^1 "${all[@]}" \
-            | jq -c '[.[] | select(.name == "host" or (.name | startswith("host/"))) | .name]')
+            | jq -c '[.[] | select(.name | startswith("host/")) | .name]')
           echo "Host components: $components"
           echo "components=$components" >> "$GITHUB_OUTPUT"
 
   # One job per affected component and leg: configure the component's own
   # project, build it, and run its ctest tests. Every leg runs each component
   # under its sanitizer (native/AGENTS.md rule 15). The parts that build
-  # graph-runner (native/host, host/local, host/providers) also need its
+  # graph-runner (host/local, host/providers) also need its
   # pinned dependencies and the backend packages its guest bundles read.
   host:
     name: ${{ matrix.component }} (${{ matrix.leg.name }})

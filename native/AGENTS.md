@@ -16,8 +16,7 @@ cover the preview module that the timeline app and the node editor share.
 [Host core rules](host/core/AGENTS.md) cover local media leases and readers.
 
 [Instrument library rules](instruments/AGENTS.md) cover the imported JUCE synths
-and their shared dependency and console tests. [Native host rules](host/AGENTS.md)
-cover the `NodeTool.Host` Qt/QML module backed by `GraphRunner::call`.
+and their shared dependency and console tests.
 
 The memory and thread ownership rules below are non-negotiable. Code that
 breaks any of them has a bug, even when it compiles and its tests pass. If a
