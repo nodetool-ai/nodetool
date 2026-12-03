@@ -1722,6 +1722,14 @@ settled on 2026-12-03: the read guest starts in the background when the Host
 opens. On the merged tree of that day the lean start is 270 / 272 ms. M1 to M3 and M5 do not
 depend on a guest.
 
+Second run, 2026-12-03, with the compiled schema checks and one reference walk per
+save, 125 saves in 5 processes (README, "Second run"): T9 ack 527 / 565 ms, miss.
+The check is now 99 ms; the attach rule (166 ms), the stripped report (110 ms) and
+JSON (101 ms) are the rest. T13 183 / 202 ms with the compiled output check, pass.
+T12 memory after 25 saves: 264 MB live QuickJS heap, 382 MB malloc in use, about
+1 GB footprint, miss. A 64 MB GC threshold lowers the heap to 174 MB and changes no
+time: GC is under 10 ms per save.
+
 ## 10. Changes to agreed decisions and to #8138
 
 These need approval.

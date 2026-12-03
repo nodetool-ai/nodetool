@@ -1,7 +1,6 @@
 // The three-phase save and the load of section 7.4, on the real packages.
 // The order of the steps follows timeline.update in
 // packages/websocket/src/trpc/routers/timeline.ts.
-import { z } from "zod";
 import {
   Project,
   TimelineSequence,
@@ -14,10 +13,10 @@ import {
 import * as documentServices from "@nodetool-ai/document-services";
 import { documentFileSync, withoutDocumentFileWrites } from "@nodetool-ai/project-services/document-file-sync";
 import { timelineFileAdapter } from "@nodetool-ai/project-services/timeline-file";
-import { patchTimelineInput, timelineDocument, timelineSequenceResponse } from "@nodetool-ai/protocol/api-schemas/timeline.js";
-import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
+import { timelineDocument } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import { setProjectFolderResolver } from "@nodetool-ai/runtime";
-import { checkAttach, publishSave } from "spike:document-refs";
+import { checkSaveAttach, publishSave } from "spike:document-refs";
+import * as checks from "@nodetool-ai/protocol/schema-checks/timeline.js";
 import { hasDocumentRole } from "spike:document-access";
 import { acceptedSchemaVersion, revisionToKeep, writerOf } from "spike:document-save-rules";
 import { collectStrippedPaths } from "spike:stripped-paths";
@@ -38,18 +37,8 @@ const AUTOSAVE_VERSION_INTERVAL_MS = 5 * 60_000;
 const now = () => performance.now();
 const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 
-const updateInput = z.preprocess(
-  (raw) => (isRecord(raw) && !("rawDocument" in raw) ? { ...raw, rawDocument: raw.document } : raw),
-  patchTimelineInput.and(
-    z.object({
-      id: z.string(),
-      baseUpdatedAt: z.string().optional(),
-      editingInstance: sync.editingInstanceId.optional(),
-      schemaVersion: sync.documentSchemaVersion.optional(),
-      rawDocument: z.unknown().optional()
-    })
-  )
-);
+// The router input: compiled checks (docs/schema-checks.md), as timeline.update.
+const updateInput = checks.timelineUpdateInput;
 
 const EMPTY = { tracks: [], clips: [], markers: [] };
 let userId;
@@ -96,7 +85,7 @@ export async function save(text) {
       input = { ...updateInput.parse({ ...rest, document: EMPTY }), document: parsed, rawDocument: sent };
     }
   } else input = updateInput.parse(request);
-  mark("zod parse");
+  mark("check");
   const current = seq.toDocument();
   mark("stored JSON.parse");
   const merged = {
@@ -126,9 +115,8 @@ export async function save(text) {
   const stripped = [...found].sort();
   mark("stripped report");
   // The set function also takes the parsed value, which saves two parses.
-  const before = request.alternative ? current : seq.document;
-  const next = request.alternative ? merged : document;
-  const toAdmit = await checkAttach("timeline", { id: seq.id, user_id: seq.user_id, before }, userId, next);
+  // As saveDocument: the stored text before, the sent document next.
+  const { toAdmit, refs } = await checkSaveAttach("timeline", { id: seq.id, user_id: seq.user_id, before: seq.document }, userId, input.document);
   mark("attach rule");
   const writer = writerOf(userId, input.editingInstance);
 
@@ -158,8 +146,8 @@ export async function save(text) {
         mark("snapshot");
       }
       getRawDb()
-        .prepare("insert into document_mutations values ('timeline', ?, ?, ?, ?, ?, ?)")
-        .run(seq.id, request.mutationId, row.updated_at, schemaVersion, JSON.stringify(stripped), new Date().toISOString());
+        .prepare("insert into document_mutations (id, kind, document_id, mutation_id, result_updated_at, schema_version, stripped_json, created_at) values (?, 'timeline', ?, ?, ?, ?, ?, ?)")
+        .run(`${seq.id}:${request.mutationId}`, seq.id, request.mutationId, row.updated_at, schemaVersion, JSON.stringify(stripped), new Date().toISOString());
       if (request.failInside) throw new Error("failInside");
       mark("mutation row");
       return row;
@@ -170,7 +158,7 @@ export async function save(text) {
   // Phase 3, after commit.
   await fileSync.saved(updated, null);
   mark("project file");
-  await publishSave("timeline", updated, toAdmit);
+  await publishSave("timeline", updated, toAdmit, refs);
   mark("reference set");
   if (request.forceSnapshot) await TimelineSequenceVersion.pruneAutosaves(seq.id, MAX_AUTOSAVE_VERSIONS);
   mark("prune");
@@ -206,8 +194,8 @@ export async function load(text) {
   let out = seq.toTimelineSequence();
   mark("JSON.parse");
   if (validate) {
-    out = timelineSequenceResponse.parse(out);
-    mark("zod output parse");
+    out = checks.timelineSequenceResponse.parse(out);
+    mark("compiled output check");
   }
   const body = JSON.stringify(out);
   mark("JSON.stringify");

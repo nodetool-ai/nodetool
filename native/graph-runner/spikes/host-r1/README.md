@@ -31,7 +31,57 @@ alternatives. The pure-JavaScript variant reaches 861 MB.
 Functional checks (`bench.mjs check`): one transaction, rollback, stale base refused,
 project file equals the stored document and its hash, no partial file, folder lock free.
 
-## Where the time of a save goes (medians, native hash)
+## Second run, 2026-12-03
+
+Tree: compiled schema checks in place of Zod (merge 05a5cf7da9,
+`docs/schema-checks.md`) and one reference walk per save (b1e08f1d3d). The save in
+`service.mjs` now follows `saveDocument`: the router input goes through
+`timelineUpdateInput` of `@nodetool-ai/protocol/schema-checks/timeline.js`, the
+stripped report always runs, `checkSaveAttach` takes the stored text and the sent
+document, and `publishSave` reuses its `refs`. The load checks its output with the
+compiled `timelineSequenceResponse`. The fixture uses the migrated
+`document_mutations` table and writes the current reference set, as an earlier save
+would. Bundle 4.06 MB (3.6 MB bytecode). `bench.mjs check` passes all 7 checks.
+
+Method: `node bench.mjs <out> save`. 5 processes of 25 saves each (125 samples), native
+hash and UTF-8, `service.bin`. Memory free 51 to 60 percent at each process start.
+
+| What | Median / p95 (125) |
+|---|---|
+| T9 ack (request text to COMMIT) | 527 / 565 ms |
+| Whole save, with project file and reference set | 918 / 1042 ms. Host call 931 / 1057 ms |
+| request JSON.parse | 28 / 32 ms |
+| read row, authorize | 7 / 7 ms |
+| check (compiled `timelineUpdateInput`) | 99 / 101 ms |
+| stored JSON.parse, JSON.stringify | 28 / 29, 45 / 47 ms |
+| stripped report | 110 / 115 ms |
+| attach rule | 166 / 179 ms |
+| compare and set | 42 / 44 ms |
+| COMMIT | 0.2 / 9.7 ms |
+| project file | 165 / 263 ms |
+| reference set | 222 / 229 ms |
+| GC threshold 64 MB (`SPIKE_GC_THRESHOLD`): ack, whole save | 532 / 572, 940 / 1098 ms |
+| T13 load with the compiled output check | 183 / 202 ms (check 99 ms). Without it 83 / 104 ms |
+
+Memory after 25 saves, the same in all 5 processes (`JS_ComputeMemoryUsage`,
+`malloc_zone_statistics`, `phys_footprint`): QuickJS malloc 308 MB of which 264 MB
+in use, malloc in use 382 MB, footprint 934 to 1062 MB. With the 64 MB GC threshold:
+217, 174, 284 MB and 937 to 1022 MB. The footprint is 2.5 to 3.5 times the live malloc
+heap, so most of it is freed pages the allocator keeps.
+
+`sample` of one process, 25 s at about 1.7 ms, scaled to a 931 ms save (`sample` shows
+C frames only, QuickJS functions are inside `JS_CallInternal`). Above 10 ms per save:
+`js_array_every` with callees 254, `js_json_parse` 149, `JS_JSONStringify` 94, host
+operations 77 (of them the spike host functions 31, SHA-256 about 13), `JS_GetOwnPropertyNames2` 57,
+regular expressions (`js_regexp_test`, `lre_exec`) 52, SQLite `sqlite3_step` 38
+(checkpoint and `fsync` 14 and 12), property and atom creation 30 to 46 each, object
+free 30 to 44. `JS_RunGC` is under 10 ms per save, which is why the higher threshold
+does not change the time.
+
+Changes in this run: the bundle entry and fixture as above, `host_r1.cpp` prints
+`after` memory and reads `SPIKE_GC_THRESHOLD`, `bench.mjs` has the `save` mode.
+
+## Where the time of a save goes (2026-12-02) (medians, native hash)
 
 request JSON.parse 28, row and authorize 7, Zod parse 341, stored JSON.parse 29,
 JSON.stringify 45, stripped report 107, attach rule 373, SQLite compare and set 42,

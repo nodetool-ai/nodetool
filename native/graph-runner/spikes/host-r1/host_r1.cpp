@@ -9,6 +9,7 @@
 // Every mode prints one JSON document. Thread affinity: main thread only.
 #include "host/capabilities.h"
 #include "js/engine.h"
+#include "js/quickjs_interop.h"
 #include "kernel/guest.h"
 #include "kernel/task.h"
 
@@ -24,6 +25,7 @@
 
 #include <chrono>
 #include <csignal>
+#include <cstdlib>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -169,6 +171,8 @@ public:
     before = memory();
     const auto start = Clock::now();
     engine = js::createQuickJsEngine();
+    // SPIKE_GC_THRESHOLD=<bytes> raises the QuickJS GC threshold (variant).
+    if (const char* threshold = std::getenv("SPIKE_GC_THRESHOLD")) JS_SetGCThreshold(JS_GetRuntime(js::quickJsContext(*engine)), std::strtoull(threshold, nullptr, 10));
     installSpike(*engine, native);
     guest = std::make_unique<gr::Guest>(*engine, options);
     engineMs = ms(start);
@@ -283,6 +287,13 @@ static int run(int argc, char** argv) {
       }
     }
   }
+  // Memory after the plan: the QuickJS heap, the malloc heap and the footprint.
+  JSMemoryUsage usage{};
+  JS_ComputeMemoryUsage(JS_GetRuntime(js::quickJsContext(*host.engine)), &usage);
+  malloc_statistics_t after{};
+  malloc_zone_statistics(nullptr, &after);
+  out["after"] = {{"jsMallocSize", usage.malloc_size}, {"jsMemoryUsed", usage.memory_used_size}, {"jsObjects", usage.obj_count},
+                  {"mallocInUse", after.size_in_use}, {"footprint", memory().footprint}};
   std::printf("%s\n", out.dump().c_str());
   std::fflush(stdout);
   gr::Loop::current().clearTimers();

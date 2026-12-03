@@ -15,7 +15,7 @@ const N = 25;
 const source = join(out, "fixture");
 const copyDir = join(out, "fixture-run");
 
-function host(bundle, plan, native) {
+function host(bundle, plan, native, env = {}) {
   rmSync(copyDir, { recursive: true, force: true });
   cpSync(source, copyDir, { recursive: true });
   const config = JSON.parse(readFileSync(join(copyDir, "fixture.json"), "utf8"));
@@ -24,7 +24,7 @@ function host(bundle, plan, native) {
   writeFileSync(join(copyDir, "fixture.json"), JSON.stringify(config));
   writeFileSync(join(copyDir, "plan.json"), JSON.stringify(plan));
   const args = [plan ? "run" : "start", join(out, bundle), join(copyDir, "fixture.json"), ...(plan ? [join(copyDir, "plan.json")] : []), ...(native ? ["--native"] : [])];
-  return { config, ...JSON.parse(execFileSync(join(out, "host-r1"), args, { maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "inherit"] })) };
+  return { config, ...JSON.parse(execFileSync(join(out, "host-r1"), args, { maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, ...env } })) };
 }
 const request = (name) => join(source, name);
 const quantile = (values, q) => {
@@ -74,6 +74,40 @@ if (mode === "check") {
   })());
   db.close();
   process.exit(fail.length ? 1 : 0);
+}
+
+// The save of the current tree: 5 processes of N saves each, with memory
+// after the last save, then the load with the compiled output check.
+if (mode === "save") {
+  const free = () => Number(/free percentage: (\d+)/.exec(execFileSync("memory_pressure", { encoding: "utf8" }))?.[1]);
+  const runs = { default: {}, "gc 64 MB": { SPIKE_GC_THRESHOLD: String(64 << 20) } };
+  const raw = {};
+  for (const [variant, env] of Object.entries(runs)) {
+    const all = [];
+    header(`Save (T9), ${variant}: 5 processes x ${N} saves`);
+    for (let p = 0; p < 5; p++) {
+      const freeAt = free();
+      const s = host("service.bin", [{ op: "save", textFile: request("save.json"), repeat: N, keepReply: true }], true, env);
+      okay(s.results);
+      all.push(...s.results);
+      const a = s.after;
+      console.log(`process ${p + 1}: free ${freeAt}%, after ${N} saves: JS malloc ${(a.jsMallocSize / 1e6).toFixed(1)} MB, JS used ${(a.jsMemoryUsed / 1e6).toFixed(1)} MB, malloc in use ${(a.mallocInUse / 1e6).toFixed(1)} MB, footprint ${(a.footprint / 1e6).toFixed(1)} MB`);
+      raw[`${variant} ${p}`] = { freeAt, after: a, results: s.results.map((x) => ({ ms: x.ms, ack: x.reply.ackMs, total: x.reply.totalMs, phases: x.reply.phases })) };
+    }
+    row("call", all.map((x) => x.ms));
+    row("ack", all.map((x) => x.reply.ackMs));
+    row("total", all.map((x) => x.reply.totalMs));
+    phases(all);
+  }
+  header("Load (T13), compiled output check, 5 processes");
+  for (const [label, body] of [["compiled output check", '{"id":"$id","validate":true}'], ["no output check", '{"id":"$id","validate":false}']]) {
+    const all = [];
+    for (let p = 0; p < 5; p++) all.push(...okay(host("service.bin", [{ op: "load", text: body, repeat: N, spans: true }], true).results));
+    row(`${label}: call`, all.map((x) => x.ms));
+    phases(all);
+  }
+  writeFileSync(join(out, "save.json"), JSON.stringify(raw));
+  process.exit(0);
 }
 
 const raw = { start: {}, steps: {}, save: {}, load: {} };

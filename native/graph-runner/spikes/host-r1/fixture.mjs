@@ -11,7 +11,8 @@ import { randomUUID } from "node:crypto";
 import { timelineDocument } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import { refsOf } from "@nodetool-ai/protocol";
 import { Asset, Project, TimelineSequence, closeDb, getRawDb, initMigratedDb } from "@nodetool-ai/models";
-import { collectStrippedPaths } from "@nodetool-ai/execution/timeline-debug";
+import { collectStrippedPaths } from "@nodetool-ai/protocol";
+import { publishSave } from "@nodetool-ai/document-services/refs";
 
 const out = resolve(process.argv[2]);
 const target = Number(process.argv[3] ?? 5_000_000);
@@ -90,8 +91,6 @@ mkdirSync(join(out, "db"), { recursive: true });
 const database = join(out, "db", "nodetool.sqlite3");
 await initMigratedDb(database);
 const raw = getRawDb();
-raw.exec(`create table document_mutations (kind text, document_id text, mutation_id text, result_updated_at text,
-  schema_version integer, stripped_json text, created_at text, primary key (kind, document_id, mutation_id))`);
 const user = "1";
 const project = new Project({ id: hex(), user_id: user, name: "Bench" });
 await project.save();
@@ -100,6 +99,8 @@ const row = new TimelineSequence({ user_id: user, project_id: project.id, name: 
 await row.save();
 const refs = refsOf("timeline", text);
 for (const id of refs) await new Asset({ id, user_id: user, project_id: project.id, name: `${id}.mp4`, content_type: "video/mp4" }).save();
+// The current reference set an earlier save wrote, so the attach rule reads it.
+await publishSave("timeline", row, []);
 
 let nodes = 0;
 const count = (v) => { nodes++; if (v && typeof v === "object") for (const x of Object.values(v)) count(x); };
