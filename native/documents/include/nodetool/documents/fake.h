@@ -1,0 +1,58 @@
+#pragma once
+
+#include <nodetool/core/detail/thread_role.h>
+#include <nodetool/documents/documents.h>
+
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace nodetool::documents::fake {
+
+// Thread-safe scripted document backend. State's mutex guards rows, mutations,
+// watches, and scripted faults. Revisions are "r0", "r1", ... per row.
+class DocumentServer {
+public:
+    struct State;
+    DocumentServer();
+    ~DocumentServer();
+    DocumentServer(const DocumentServer&) = delete;
+    DocumentServer& operator=(const DocumentServer&) = delete;
+
+    void put(DocumentKind kind, std::string id, std::string body, std::string projectId = {});
+    // The next save commits, then its reply is lost with `code` (Timeout, Offline or Cancelled).
+    void loseNextReply(Errc code);
+    // The next save fails with `code` before it reaches the row.
+    void failNext(Errc code);
+    // Another writer commits `body` now.
+    void writeConcurrently(DocumentKind kind, const std::string& id, std::string body);
+    // A held save waits on the work lane until release or a stop.
+    void hold(bool on);
+    void moveToProject(DocumentKind kind, const std::string& id, std::string projectId);
+    // Delivers a document event to matching watch() subscribers on their receivers.
+    void emit(DocumentEvent event);
+
+    std::size_t writes(DocumentKind kind, const std::string& id) const;
+    std::string body(DocumentKind kind, const std::string& id) const;
+    std::string revision(DocumentKind kind, const std::string& id) const;
+    // The thread role of every save, recorded where the save ran.
+    std::vector<ThreadRole> saveRoles() const;
+    bool saving() const;
+
+private:
+    friend std::unique_ptr<Documents> make(struct FakeOptions, DocumentGrants);
+    // The script driver and fake backend jobs independently retain the rows.
+    std::shared_ptr<State> m_state;
+};
+
+// Value options. An external owner can pass `work` to retry shutdown after destruction.
+struct FakeOptions {
+    std::shared_ptr<Lane> work;
+    std::string instanceId = "fake";
+    std::shared_ptr<DocumentServer> server;
+};
+
+std::unique_ptr<Documents> make(FakeOptions options, DocumentGrants grants);
+
+} // namespace nodetool::documents::fake
