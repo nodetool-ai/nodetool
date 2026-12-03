@@ -4,6 +4,7 @@
 #include "server/AssetCache.h"
 #include "server/sync/DocumentApplier.h"
 
+#include <nodetool/host/detail/tsan.h>
 #include <nodetool/host/server.h>
 
 #include <QDateTime>
@@ -393,8 +394,10 @@ void AutosaveController::fetchExternal(bool recovery) {
         const auto finished = qScopeGuard([] { --liveWorkers; });
         // openServerTimeline owns its ServerClient on this worker thread.
         *result = openProbedServerTimeline(options);
+        NT_TSAN_RELEASE(result.get());
     });
     connect(worker, &QThread::finished, this, [guard, result, recovery] {
+        NT_TSAN_ACQUIRE(result.get());
         if (!guard) {
             return;
         }

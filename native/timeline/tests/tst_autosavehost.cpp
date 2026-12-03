@@ -209,16 +209,19 @@ private slots:
             submits.push_back(clock.nsecsElapsed());
             QTRY_VERIFY(done);
         }
+        QCOMPARE(wrongThread, 0);
+#ifdef NT_AUTOSAVE_BENCH
         std::sort(submits.begin(), submits.end());
-        const double p99Ms = double(submits[submits.size() * 99 / 100]) / 1e6;
         auto& callbacks = receiver->samples;
         std::sort(callbacks.begin(), callbacks.end());
-        const double maxMs = double(submits.back()) / 1e6;
-        const double callbackMs = double(callbacks[callbacks.size() * 99 / 100]) / 1e6;
-        std::printf("T6 body_bytes=%lld submit_p99_ms=%.4f submit_max_ms=%.4f callback_p99_ms=%.4f wrong_thread=%d\n",
-                    static_cast<long long>(body.size()), p99Ms, maxMs, callbackMs, wrongThread);
-        QCOMPARE(wrongThread, 0);
-        QVERIFY2(p99Ms <= 0.2 && callbackMs <= 0.2, "T6: at most 0.2 ms of Host work per UI event");
+        const auto ms = [](const std::vector<qint64>& v, std::size_t percent) {
+            return double(v[std::min(v.size() - 1, v.size() * percent / 100)]) / 1e6;
+        };
+        std::printf("T6 body_bytes=%lld submit_ms p50=%.4f p99=%.4f max=%.4f callback_ms p50=%.4f p99=%.4f max=%.4f\n",
+                    static_cast<long long>(body.size()), ms(submits, 50), ms(submits, 99), ms(submits, 100),
+                    ms(callbacks, 50), ms(callbacks, 99), ms(callbacks, 100));
+        QVERIFY2(ms(submits, 99) <= 0.2 && ms(callbacks, 99) <= 0.2, "T6: at most 0.2 ms of Host work per UI event");
+#endif
     }
 };
 
@@ -226,6 +229,12 @@ int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     host::setThreadRole(host::ThreadRole::Ui);
     TestAutosaveHost test;
+#ifdef NT_AUTOSAVE_BENCH
+    if (argc == 1) {
+        QStringList args{QString::fromLocal8Bit(argv[0]), QStringLiteral("t6UiThreadHostWork")};
+        return QTest::qExec(&test, args);
+    }
+#endif
     return QTest::qExec(&test, argc, argv);
 }
 

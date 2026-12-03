@@ -180,6 +180,7 @@ public:
         connect(&m_sessionTimer, &QTimer::timeout, this, [self] {
             if (!self) { return; }
             if (self->m_signedOut && self->m_signedOut()) {
+                h::server::signOut(*self->m_host);
                 self->m_tasks.clear();
                 self->failAll({h::Errc::SignedOut, "account signed out", {}});
                 if (self) { self->stop(); }
@@ -283,7 +284,13 @@ private:
             return;
         }
         m_report->state(m_clips[index], "error", &error);
-        m_clips[index].mediaPath = "error://" + mediaErrorCode(error.code).toStdString() + "/" + m_clips[index].id;
+        // A video's picture still draws when only its audio fails.
+        if (use == h::MediaUse::Audio && m_clips[index].mediaType == MediaType::Video) {
+            m_clips[index].media.audio = {};
+            m_clips[index].audioPath.clear();
+        } else {
+            m_clips[index].mediaPath = "error://" + mediaErrorCode(error.code).toStdString() + "/" + m_clips[index].id;
+        }
         m_update(m_clips[index]);
     }
     void ready(std::size_t index, h::MediaUse use, std::shared_ptr<const h::MediaLease> lease) {
@@ -361,6 +368,11 @@ std::shared_ptr<h::Host> shareHost(std::unique_ptr<h::Host> host) {
         });
         QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
         thread->moveToThread(QCoreApplication::instance()->thread());
+        // The application joins a shutdown that is still running before main returns.
+        // The thread object lives on the application thread, so deleteLater and this
+        // wait never race, and a finished thread disconnects the wait.
+        QObject::connect(QCoreApplication::instance(), &QObject::destroyed, thread, [thread] { thread->wait(); },
+                         Qt::DirectConnection);
         thread->start();
     }};
 }

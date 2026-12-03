@@ -2,7 +2,9 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QHostAddress>
 #include <QNetworkProxy>
+#include <QNetworkProxyFactory>
 #include <QPointer>
 #include <QThread>
 #include <QTimer>
@@ -97,6 +99,17 @@ void drain(const std::shared_ptr<Active>& transfer, const std::shared_ptr<Networ
     }
     finish(transfer);
 }
+// Net thread only. A loopback server is always direct. Other hosts use the
+// application's proxy settings, which include the system proxy when enabled.
+class LoopbackDirect final : public QNetworkProxyFactory {
+public:
+    QList<QNetworkProxy> queryProxy(const QNetworkProxyQuery& query) override {
+        const auto host = query.url().host();
+        if (host.compare(QStringLiteral("localhost"), Qt::CaseInsensitive) == 0 || QHostAddress(host).isLoopback())
+            return {QNetworkProxy(QNetworkProxy::NoProxy)};
+        return QNetworkProxyFactory::proxyForQuery(query);
+    }
+};
 // Net event loop thread only. Owns its manager, timer and replies on its stack.
 class NetworkThread final : public QThread {
 public:
@@ -106,7 +119,7 @@ public:
         if (!state) return;
         setThreadRole(ThreadRole::HostLane);
         QNetworkAccessManager manager;
-        manager.setProxy(QNetworkProxy::NoProxy);
+        manager.setProxyFactory(new LoopbackDirect); // NOLINT(cppcoreguidelines-owning-memory): owned by the manager
         QTimer poll;
         std::vector<std::shared_ptr<Active>> active;
         QObject::connect(&poll, &QTimer::timeout, &manager, [state, limit = m_limit, &manager, &active] {
@@ -196,14 +209,18 @@ public:
         (void)shutdown(std::chrono::steady_clock::now() + std::chrono::milliseconds(20));
     }
     void send(Request request, Sink sink, Reply reply, std::stop_token stop) override {
+        bool stopping;
         bool reject;
         {
             std::lock_guard lock(m_state->mutex);
-            reject = m_state->stopping || m_state->queue.size() >= 1024 ||
+            stopping = m_state->stopping;
+            reject = stopping || m_state->queue.size() >= 1024 ||
                 (request.priority == Priority::Background && m_state->queue.size() >= 256);
             if (!reject) m_state->queue.push_back({std::move(request), std::move(sink), reply, stop});
         }
-        if (reject) reply(Error{Errc::Busy, "network queue closed or full", {}, true});
+        // A stopped transport never takes the request, so a retry cannot help.
+        if (stopping) reply(detail::cancelled());
+        else if (reject) reply(Error{Errc::Busy, "network queue full", {}, true});
     }
     void watchSession(std::function<bool()> signedOut, std::function<void()> expired) override {
         std::lock_guard lock(m_state->mutex);

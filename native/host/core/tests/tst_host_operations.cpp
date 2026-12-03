@@ -216,12 +216,36 @@ void bytes() {
     require(abandoned.stopToken().stop_requested(), "unconsumed Op did not cancel");
 }
 }
+// Records the exit of the lane worker that ran the probe job.
+struct ExitProbe {
+    std::shared_ptr<std::atomic<int>> exited;
+    ExitProbe() = default;
+    ExitProbe(const ExitProbe&) = delete;
+    ExitProbe& operator=(const ExitProbe&) = delete;
+    ~ExitProbe() { if (exited) ++*exited; }
+};
+// A Lane destroyed without shutdown joins its idle worker before the destructor returns.
+void laneDrop() {
+    // The test and the worker's exit probe both read the count.
+    auto exited = std::make_shared<std::atomic<int>>(0);
+    {
+        Lane lane(1);
+        std::promise<void> ran;
+        require(bool(lane.post(Priority::Default, [&ran, exited](std::stop_token) {
+            thread_local ExitProbe probe;
+            probe.exited = exited;
+            ran.set_value();
+        })), "lane accepts the probe job");
+        ran.get_future().wait();
+    }
+    require(*exited == 1, "lane worker joined by the destructor");
+}
 int main(int argc, char** argv) {
     try {
         const std::string test = argc == 2 ? argv[1] : "all";
         const std::vector<std::pair<std::string, std::function<void()>>> tests = {
             {"callbacks", callbacks}, {"silence", silence}, {"cancel", cancel}, {"receiver", receiverGone},
-            {"wait-stop", waitStop}, {"priority", priority}, {"reserved", reserved}, {"busy", busy}, {"ui", uiSubmit}, {"bytes", bytes}};
+            {"wait-stop", waitStop}, {"priority", priority}, {"reserved", reserved}, {"busy", busy}, {"ui", uiSubmit}, {"bytes", bytes}, {"lane-drop", laneDrop}};
         for (const auto& [name, run] : tests) if (test == "all" || test == name) { run(); std::cout << "PASS " << name << '\n'; }
         if (test == "task-thread") {
 #ifndef NDEBUG

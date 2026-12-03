@@ -29,6 +29,7 @@
 #include <QUrl>
 
 #include <functional>
+#include <stop_token>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -66,8 +67,9 @@ struct RequestAuthorization {
     std::function<bool()> signedOut;
     QString accountKey = {}; // stable account ID, independent of token refresh
 };
-// Called once per request, on the thread that sends it.
-using RequestAuthorizer = std::function<RequestAuthorization()>;
+// Called once per request, on the thread that sends it. A stop requested
+// during a blocked token refresh makes it return soon, signed out or offline.
+using RequestAuthorizer = std::function<RequestAuthorization(std::stop_token)>;
 
 struct QueryResult {
     QJsonValue data;

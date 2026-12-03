@@ -7,6 +7,7 @@
 #include <map>
 #include <random>
 #include <system_error>
+#include <utility>
 #ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
@@ -139,7 +140,7 @@ struct Entry {
         : metadata(std::move(value)), key(std::move(identity)), stop(token), finalPath(std::move(path)) {}
     Entry(const Entry&) = delete;
     Entry& operator=(const Entry&) = delete;
-    ~Entry() { std::error_code error; if (!temporary.empty()) fs::remove(temporary, error); }
+    ~Entry() = default;
     const Key metadata;
     const std::string key;
     const std::stop_token stop;
@@ -331,9 +332,18 @@ public:
         return {};
     }
     Result<void> publish() override { return m_publish(); }
+    // Runs on the writer's thread, so a lease holder never removes the part file.
     void fail(Error error) override {
         { std::lock_guard lock(m_entry->mutex); if (m_entry->file) return; }
         m_entry->finish(std::move(error));
+        fs::path part;
+        {
+            std::lock_guard lock(m_entry->mutex);
+            if (m_entry->file) return;
+            part = std::exchange(m_entry->temporary, {});
+        }
+        std::error_code removed;
+        if (!part.empty()) fs::remove(part, removed);
     }
 private:
     // Writer and pending readers share the same terminal state.
@@ -381,6 +391,7 @@ Result<Admission> Cache::acquire(Key key) {
     auto publish = [state, entry]() -> Result<void> {
         const auto& path = entry->finalPath;
         std::uint64_t present = 0;
+        fs::path temporary;
         {
             std::lock_guard entryLock(entry->mutex);
             if (entry->error) return *entry->error;
@@ -391,13 +402,14 @@ Result<Admission> Cache::acquire(Key key) {
             entry->output.close();
             if (!entry->output) return diskError("cannot flush cache entry");
             present = entry->present;
+            temporary = entry->temporary;
         }
         // Only this writer uses the part file. Its sync and rename hold no lock that a lease query takes.
         std::error_code error;
-        const auto written = fs::file_size(entry->temporary, error);
+        const auto written = fs::file_size(temporary, error);
         if (error) return diskError("cannot measure cache entry: " + error.message());
         if (written != present) return Error{Errc::Corrupt, "cache write size mismatch", entry->key};
-        if (auto synced = syncFile(entry->temporary); !synced) return synced;
+        if (auto synced = syncFile(temporary); !synced) return synced;
         if (state->options.afterSync) state->options.afterSync();
         std::shared_ptr<const detail::LeaseSource> file;
         std::unique_ptr<FileLock> pin;
@@ -411,14 +423,14 @@ Result<Admission> Cache::acquire(Key key) {
             if (!*pin) return Error{Errc::Busy, "cache entry being evicted", entry->key, true};
             auto existing = detail::openFile(path);
             if (existing && existing.value().source->size() == present) {
-                fs::remove(entry->temporary, error);
+                fs::remove(temporary, error);
                 file = std::move(existing).value().source;
             } else {
                 pin.reset();
                 {
                     FileLock replacement(path.string() + ".pin", true);
                     if (!replacement) return Error{Errc::Corrupt, "cannot replace a pinned invalid entry", entry->key};
-                    fs::rename(entry->temporary, path, error);
+                    fs::rename(temporary, path, error);
                     if (error) return diskError(error.message());
                     auto opened = detail::openFile(path);
                     if (!opened) return opened.error();

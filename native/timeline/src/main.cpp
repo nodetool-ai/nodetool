@@ -985,11 +985,11 @@ int main(int argc, char** argv) {
         QObject::connect(controller, &QObject::destroyed, &app, [accountStopped] { accountStopped->store(true); });
         // Each cloud request asks the account for its credential, so a
         // sign-out in either app reaches a load that is still running.
-        cloudAuthorizer = [session = cloudSession, accountStopped] {
+        cloudAuthorizer = [session = cloudSession, accountStopped](std::stop_token stop) {
             if (accountStopped->load()) {
                 return nt::server::RequestAuthorization{{}, [] { return true; }, QString::fromStdString(session->accountId())};
             }
-            const nodetool::account::Authorization authorization = session->authorizeRequest();
+            const nodetool::account::Authorization authorization = session->authorizeRequest(stop);
             nt::server::RequestAuthorization out;
             if (authorization.status == nodetool::account::CredentialStatus::Ready) {
                 out.token = QString::fromStdString(authorization.accessToken);

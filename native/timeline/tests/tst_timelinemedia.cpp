@@ -7,6 +7,7 @@
 #include <QDirIterator>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QtTest>
@@ -69,6 +70,7 @@ private:
 struct ShutdownProbe {
     std::atomic<bool> stopped = false;
     std::atomic<bool> stoppedOnMain = false;
+    std::atomic<bool> finished = false;
 };
 // Thread-safe transport. Serves every asset at once and records its shutdown thread.
 class ServingTransport final : public h::server::Transport {
@@ -88,8 +90,10 @@ public:
     }
     h::ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) override {
         if (!probe->stopped.exchange(true)) {
-            probe->stoppedOnMain = QThread::currentThread() == QCoreApplication::instance()->thread();
+            const auto* application = QCoreApplication::instance();
+            probe->stoppedOnMain = application && QThread::currentThread() == application->thread();
             std::this_thread::sleep_until(std::min(deadline, std::chrono::steady_clock::now() + stall));
+            probe->finished = true;
         }
         return h::ShutdownStatus::Complete;
     }
@@ -206,6 +210,40 @@ nt::Timeline timeline(const std::shared_ptr<h::Host>& host, std::function<bool()
     return result;
 }
 } // namespace
+
+nt::Timeline videoTimeline(const std::shared_ptr<h::Host>& host) {
+    const QJsonObject source{{"id", "seq"}, {"fps", 30}, {"width", 64}, {"height", 64}, {"durationMs", 1000},
+        {"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"type", "video"}}}},
+        {"clips", QJsonArray{QJsonObject{{"id", "movie"}, {"trackId", "v"}, {"mediaType", "video"}, {"status", "generated"},
+            {"currentAssetId", QString(32, 'c')}, {"startMs", 0}, {"durationMs", 1000}}}}};
+    auto parsed = nt::parseTimeline(source);
+    if (!parsed.timeline.has_value()) { qFatal("invalid video timeline fixture"); }
+    auto result = std::move(*parsed.timeline);
+    result.clips.front().mediaPath = "pending://movie";
+    result.pendingMedia = nt::server::timelineMedia(host, result.clips,
+        {{"assets", QJsonArray{QJsonObject{{"clipId", "movie"}, {"state", "pending"}}}}}, {});
+    return result;
+}
+std::size_t cachedPayloads(const QTemporaryDir& cache) {
+    std::size_t payloads = 0;
+    QDirIterator entries(cache.path(), {"*.media"}, QDir::Files, QDirIterator::Subdirectories);
+    while (entries.hasNext()) { entries.next(); ++payloads; }
+    return payloads;
+}
+// A child process: the Host's last reference drops just before the application exits.
+int hostOutlivesApplication(int argc, char** argv) {
+    std::shared_ptr<ShutdownProbe> probe;
+    {
+        const QTemporaryDir cache;
+        const QCoreApplication application(argc, argv);
+        auto transport = std::make_unique<ServingTransport>();
+        transport->stall = std::chrono::milliseconds(300);
+        probe = transport->probe;
+        auto host = serverHost(cache, std::move(transport));
+        host.reset();
+    }
+    return probe->finished ? 0 : 3;
+}
 
 // Model thread only. No test opens a socket or window.
 class TestTimelineMedia : public QObject {
@@ -347,7 +385,7 @@ private slots:
         QString token = "first";
         bool signedOut = false;
         nt::server::ServerClient client(QUrl("https://example.invalid"), token);
-        client.setAuthorizer([&token, &signedOut] {
+        client.setAuthorizer([&token, &signedOut](std::stop_token) {
             return nt::server::RequestAuthorization{token, [&signedOut] { return signedOut; }, "account"};
         });
         const auto key = client.userKey();
@@ -464,6 +502,48 @@ private slots:
         QTRY_VERIFY(probe->stopped.load());
         QVERIFY(!probe->stoppedOnMain.load());
     }
+    void hostShutdownEndsBeforeApplicationExit() {
+        QProcess child;
+        child.start(QCoreApplication::applicationFilePath(), {"--host-outlives-application"});
+        QVERIFY(child.waitForFinished(10000));
+        QCOMPARE(child.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(child.exitCode(), 0);
+    }
+    void videoAudioFailureKeepsPicture() {
+        QTemporaryDir directory;
+        QFile file(directory.filePath("movie"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("picture");
+        file.close();
+        // Test driver and media plan independently retain the scripted store.
+        auto host = std::make_shared<Host>();
+        StaticTimelineSource model;
+        model.setTimeline(videoTimeline(host));
+        QTRY_COMPARE(host->store.pending.size(), 2u);
+        QCOMPARE(host->store.pending.front().request.use, h::MediaUse::Picture);
+        QCOMPARE(host->store.pending.back().request.use, h::MediaUse::Audio);
+        host->store.pending.front().completion.complete(h::MediaLease::openLocal(file.fileName().toStdString()));
+        QTRY_VERIFY(model.snapshot()->clips.front().media.picture);
+        host->store.pending.back().completion.complete(h::Error{h::Errc::NotFound, "no audio", {}});
+        QCoreApplication::processEvents();
+        QTRY_VERIFY(model.snapshot()->clips.front().audioPath.empty());
+        QTest::qWait(30);
+        const auto& clip = model.snapshot()->clips.front();
+        QVERIFY2(!clip.mediaPath.starts_with("error://"), clip.mediaPath.c_str());
+        QVERIFY(clip.media.picture);
+    }
+    void signOutClearsAccountCache() {
+        QTemporaryDir cache;
+        const auto host = serverHost(cache, std::make_unique<ServingTransport>());
+        std::atomic<bool> signedOut = false;
+        StaticTimelineSource model;
+        model.setTimeline(timeline(host, [&signedOut] { return signedOut.load(); }));
+        QTRY_VERIFY(model.snapshot()->clips.front().media.picture && model.snapshot()->clips.back().media.picture);
+        QCOMPARE(cachedPayloads(cache), 2u);
+        signedOut = true;
+        QTRY_COMPARE(cachedPayloads(cache), 0u);
+        model.clear();
+    }
     void signOutCancels_data() {
         QTest::addColumn<bool>("accountSwitch");
         QTest::newRow("sign-out") << false;
@@ -496,5 +576,11 @@ private slots:
         QCOMPARE(report->report().value("assets").toArray().first().toObject().value("code").toString(), QString("SignedOut"));
     }
 };
-QTEST_GUILESS_MAIN(TestTimelineMedia)
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--host-outlives-application") { return hostOutlivesApplication(argc, argv); }
+    QCoreApplication application(argc, argv);
+    TestTimelineMedia test;
+    QTEST_SET_MAIN_SOURCE_PATH
+    return QTest::qExec(&test, argc, argv);
+}
 #include "tst_timelinemedia.moc"

@@ -63,7 +63,9 @@ Lane::Lane(unsigned threads) : m_state(std::make_shared<State>()) {
 }
 
 Lane::~Lane() {
-    try { (void)shutdown(std::chrono::steady_clock::now()); }
+    // Idle workers exit at once. A job still running after the T10 bound keeps
+    // its state retained, as a timed-out shutdown does.
+    try { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::milliseconds(20)); }
     catch (...) {
         // Even an allocation failure during stop must retain running thread objects.
         std::lock_guard lock(m_state->mutex);

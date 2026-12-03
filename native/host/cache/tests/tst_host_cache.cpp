@@ -197,6 +197,24 @@ void publishLock() {
     CHECK(publishing.get());
     CHECK(lease.complete());
 }
+// A failed download removes its part file on the writer's thread, not on the
+// thread that drops the last lease.
+void failedPartLeavesWithWriter() {
+    Directory directory;
+    cache::Cache store({directory.path, "server", "user", 0});
+    auto admission = store.acquire(key("failed")); CHECK(admission && admission.value().writer);
+    CHECK(admission.value().writer->append(bytes("me")));
+    const auto parts = [&] {
+        std::size_t count = 0;
+        for (const auto& entry : fs::recursive_directory_iterator(directory.path)) count += entry.path().extension() == ".part";
+        return count;
+    };
+    CHECK(parts() == 1);
+    admission.value().writer->fail({Errc::Offline, "dropped", {}});
+    admission.value().writer.reset();
+    CHECK(!admission.value().lease.complete());
+    CHECK(parts() == 0);
+}
 int main(int argc, char** argv) {
     try {
         CHECK(argc == 2);
@@ -208,6 +226,7 @@ int main(int argc, char** argv) {
         else if (test == "cross-cache") crossCache();
         else if (test == "lru") lru();
         else if (test == "publish-lock") publishLock();
+        else if (test == "failed-part") failedPartLeavesWithWriter();
         else throw std::runtime_error("unknown case");
         std::cout << "PASS host_cache_" << test << '\n'; return 0;
     }

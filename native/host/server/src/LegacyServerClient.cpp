@@ -84,7 +84,7 @@ QString ServerClient::serverKey() const {
 
 QString ServerClient::userKey() const {
     if (m_authorizer) {
-        const auto authorization = m_authorizer();
+        const auto authorization = m_authorizer({});
         {
             const std::lock_guard lock(m_authMutex);
             m_signedOut = authorization.signedOut;
@@ -114,7 +114,7 @@ void ServerClient::decorate(QNetworkRequest& request) const {
     // to an external storage URL (signed S3 or Supabase).
     if (!isServerOrigin(request.url())) return;
     request.setRawHeader("X-Nodetool-Client", kClientHeader);
-    RequestAuthorization authorization = m_authorizer ? m_authorizer() : RequestAuthorization{m_token, {}};
+    RequestAuthorization authorization = m_authorizer ? m_authorizer({}) : RequestAuthorization{m_token, {}};
     nodetool::account::qt::attachServerToken(request, m_base, authorization.token);
     if (m_authorizer) {
         const std::lock_guard lock(m_authMutex);

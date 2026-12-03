@@ -72,8 +72,8 @@ StillImageSource::StillImageSource(LeasedInput input, QSize size, std::shared_pt
                                    std::function<void()> beforeRead)
     : m_decode(std::make_shared<Decode>()), m_size(size) {
     prepareImagePlugins();
-    std::thread([decode = m_decode, input = std::move(input), pins = std::move(pins),
-                 beforeRead = std::move(beforeRead), stop = m_stop.get_token()]() mutable {
+    m_worker = std::jthread([decode = m_decode, input = std::move(input), pins = std::move(pins),
+                             beforeRead = std::move(beforeRead)](std::stop_token stop) mutable {
         if (beforeRead) beforeRead();
         auto image = readImage(input, stop);
         {
@@ -81,10 +81,11 @@ StillImageSource::StillImageSource(LeasedInput input, QSize size, std::shared_pt
             decode->image = std::move(image);
         }
         decode->done = true;
-    }).detach();
+    });
 }
 
-StillImageSource::~StillImageSource() { m_stop.request_stop(); }
+// The stop ends a read in progress, so the join waits for at most one read call.
+StillImageSource::~StillImageSource() = default;
 
 LayerFrame StillImageSource::frameAt(const FrameContext& ctx, double) {
     LayerFrame frame;

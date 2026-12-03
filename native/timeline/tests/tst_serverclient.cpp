@@ -1109,7 +1109,7 @@ private slots:
         std::atomic<bool> signedOut = false;
         std::atomic<int> asked = 0;
         ServerClient client(server.base(), QStringLiteral("cache-name"));
-        client.setAuthorizer([&] {
+        client.setAuthorizer([&](std::stop_token) {
             ++asked;
             RequestAuthorization authorization;
             if (!signedOut) authorization.token = QStringLiteral("fresh");
@@ -1134,7 +1134,7 @@ private slots:
         QueryResult result;
         auto worker = std::unique_ptr<QThread>(QThread::create([&] {
             ServerClient trickling(http.base(), {}, 5000);
-            trickling.setAuthorizer([&] {
+            trickling.setAuthorizer([&](std::stop_token) {
                 return RequestAuthorization{QStringLiteral("fresh"), [&] { return trickleSignedOut.load(); }};
             });
             result = trickling.query(QStringLiteral("assets.search"), {});
@@ -1186,7 +1186,7 @@ private slots:
         options.timelineId = QStringLiteral("seq1");
         options.cacheRoot = AssetCacheRoot(dir.path());
         options.probeMedia = false;
-        options.authorizer = [&] {
+        options.authorizer = [&](std::stop_token) {
             return RequestAuthorization{signedOut ? QString() : QStringLiteral("fresh"), [&] { return signedOut.load(); }};
         };
         options.accountKey = "account";

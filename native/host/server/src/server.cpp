@@ -244,8 +244,10 @@ struct State : std::enable_shared_from_this<State> {
         if (ref.kind == MediaRef::Kind::File) {
             // Empty grants never consult the filesystem.
             if (snapshot.mediaRoots.empty()) return Error{Errc::NotGranted, "media root denied", "mediaRoots"};
+            // A missing file under a granted root resolves through its existing parents,
+            // so the lookup reports NotFound instead of a denial.
             std::error_code error;
-            const auto path = fs::canonical(ref.id, error);
+            const auto path = fs::weakly_canonical(ref.id, error);
             if (!error) for (const auto& root : snapshot.mediaRoots) {
                 const auto canonical = fs::canonical(root, error);
                 if (!error && inside(path, canonical)) return {};
@@ -427,12 +429,14 @@ struct State : std::enable_shared_from_this<State> {
                 self->finishProof(epoch, std::move(proved));
             });
     }
-    // A stale proof releases its waiters without a folder. The next ensure proves again.
+    // A stale proof leaves its waiters to a newer proof that is running. With none
+    // running, it releases them without a folder, and the next ensure proves again.
     void finishProof(std::uint64_t epoch, fs::path proved) {
         std::vector<std::function<void()>> waiting;
         {
             std::lock_guard lock(mutex);
             if (epoch == proofEpoch) { proofDone = true; provedFolder = std::move(proved); }
+            else if (proofStarted) return;
             waiting.swap(proofWaiters);
         }
         for (auto& next : waiting) next();
@@ -509,8 +513,10 @@ struct State : std::enable_shared_from_this<State> {
             const auto url = asset.value("get_url").toString();
             if (url.isEmpty()) { self->save(ref, Error{Errc::NotFound, "asset has no URL", ref.id}); return; }
             const auto contentType = asset.value("content_type").toString().toStdString();
+            // assets.get gives the type and size of the original only.
             auto make = [&](QString url, MediaVariant variant, std::string revision, std::optional<std::uint64_t> size) {
-                return Representation{{ref.id, variant, cache::digest(revision), contentType, size},
+                return Representation{{ref.id, variant, cache::digest(revision),
+                    variant == MediaVariant::Original ? contentType : std::string{}, size},
                     self->base.resolved(QUrl(url)).toEncoded().toStdString(), {}, {}};
             };
             const auto revision = asset.value("updated_at").toString().toStdString() + ":" +
@@ -520,9 +526,9 @@ struct State : std::enable_shared_from_this<State> {
             const auto proxy = asset.value("proxy_url").toString();
             const auto version = QUrlQuery(QUrl(proxy)).queryItemValue("v");
             if (asset.value("proxy_status").toString() == "ready" && !proxy.isEmpty() && !version.isEmpty())
-                resolved.proxy = make(proxy, MediaVariant::Proxy, version.toStdString(), sizeOf(asset.value("proxy_size")));
+                resolved.proxy = make(proxy, MediaVariant::Proxy, version.toStdString(), std::nullopt);
             const auto thumbnail = asset.value("thumb_url").toString();
-            if (!thumbnail.isEmpty()) resolved.thumbnail = make(thumbnail, MediaVariant::Thumbnail, revision, sizeOf(asset.value("thumb_size")));
+            if (!thumbnail.isEmpty()) resolved.thumbnail = make(thumbnail, MediaVariant::Thumbnail, revision, std::nullopt);
             self->localPaths(ref, std::move(resolved), priority);
         });
     }
@@ -884,6 +890,10 @@ public:
         for (auto& weak : cancel) if (auto completion = weak.lock()) completion->cancel(false);
         m_state->cache.stop();
     }
+    void signOut() {
+        // The cache removes files, so the caller's thread never does.
+        (void)m_state->post(Priority::Interactive, [state = m_state] { state->cache.signOut(); });
+    }
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) override {
         requestStop();
         const auto net = m_state->net->shutdown(deadline);
@@ -904,6 +914,9 @@ fs::path compatibilityPath(Host& host, const MediaLease& lease) {
 }
 void requestStop(Host& host) {
     if (auto* server = dynamic_cast<ServerHost*>(&host)) { server->requestStop(); }
+}
+void signOut(Host& host) {
+    if (auto* server = dynamic_cast<ServerHost*>(&host)) { server->signOut(); }
 }
 Result<std::unique_ptr<Host>> open(ServerOptions options, Grants grants) {
     const QUrl base(QString::fromStdString(options.baseUrl));

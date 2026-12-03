@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <memory>
+#include <thread>
 
 namespace nt {
 
@@ -30,11 +31,12 @@ public:
 
 private:
     struct Decode;
-    // Detached image decode and render can finish in either order.
+    // The decode thread and render read the result in either order.
     std::shared_ptr<Decode> m_decode;
-    std::stop_source m_stop;
     QSize m_size;
     std::unique_ptr<QRhiTexture> m_texture;
+    // Declared last: its destructor stops and joins the decode before the members above go.
+    std::jthread m_worker;
 };
 
 }  // namespace nt

@@ -485,6 +485,9 @@ void AssetCacheRoot::evict(qint64 budget, const QString& justFetched,
         QLockFile folderLock(folder + QStringLiteral("/.compat.lock"));
         folderLock.setStaleLockTime(0);
         if (!ownFolder && !folderLock.tryLock(0)) continue;
+        // The Host cache publishes and evicts under this lock, in any process.
+        const PayloadPin publishing(folder + QStringLiteral("/.lock"), true);
+        if (!publishing) continue;
         if (removeIfUnprotected(e.path)) total -= e.size;
     }
 }

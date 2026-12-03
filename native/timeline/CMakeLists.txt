@@ -272,6 +272,10 @@ if(NT_TIMELINE_SERVER_TESTS_ONLY)
     endforeach()
     nt_qt_test(tst_autosavehost LIBS timeline_server nodetool_host_fake Qt6::Test)
     set_tests_properties(tst_autosavehost PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    # T6 timing: the 0.2 ms p99 budget, outside the default run (ctest -L benchmark).
+    nt_qt_test(bench_autosavehost LIBS timeline_server nodetool_host_fake Qt6::Test
+        SOURCES tests/tst_autosavehost.cpp DEFINES NT_AUTOSAVE_BENCH)
+    set_tests_properties(bench_autosavehost PROPERTIES LABELS benchmark ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_sync_tests()
     nt_qt_test(tst_servertimelineloader LIBS nodetool_timeline_player_server Qt6::Test)
     set_tests_properties(tst_servertimelineloader PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

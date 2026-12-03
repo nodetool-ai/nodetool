@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMessageAuthenticationCode>
+#include <QNetworkProxy>
 #include <QUrl>
 #include <QUrlQuery>
 #include <array>
@@ -58,6 +59,9 @@ struct Fixture : std::enable_shared_from_this<Fixture> {
     // The in-process transport holds tRPC requests while holdQuery is set, and fails every request while down.
     std::atomic<bool> holdQuery = false, queryEntered = false, down = false;
     int assetLookups = 0;
+    // The in-process transport holds the first or second /ready request while its flag is set.
+    std::atomic<int> readySeen = 0;
+    std::atomic<bool> holdFirstReady = false, holdSecondReady = false;
     Fixture() {
         fs::create_directories(root / "data"); fs::create_directories(root / "project");
         root = fs::canonical(root);
@@ -146,6 +150,11 @@ public:
         const auto priority = request.priority;
         (void)m_lane.post(priority, [fixture, request = std::move(request), sink = std::move(sink), reply = std::move(reply), stop](std::stop_token laneStop) {
             if (fixture->down) { reply(Error{Errc::Offline, "connection refused", {}, true}); return; }
+            if (request.url.find("/ready") != std::string::npos) {
+                const int seen = ++fixture->readySeen;
+                while (((seen == 1 && fixture->holdFirstReady) || (seen == 2 && fixture->holdSecondReady)) &&
+                       !stop.stop_requested() && !laneStop.stop_requested()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
             if (request.url.find("/trpc/") != std::string::npos && fixture->holdQuery) {
                 fixture->queryEntered = true;
                 while (fixture->holdQuery && !stop.stop_requested() && !laneStop.stop_requested()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -491,8 +500,64 @@ void run(const std::string& test, bool loopback = false) {
         auto picture = acquire(*opened, asset(), {}); complete(picture); CHECK(picture.variant() == MediaVariant::Proxy);
         auto audio = acquire(*opened, asset(), {MediaUse::Audio}); complete(audio); CHECK(audio.variant() == MediaVariant::Original);
         auto thumbnail = acquire(*opened, asset(), {MediaUse::Thumbnail}); complete(thumbnail); CHECK(thumbnail.variant() == MediaVariant::Thumbnail);
+        // assets.get names the original's type only. A proxy or thumbnail type is unknown.
+        CHECK(audio.contentType() == "video/mp4"); CHECK(picture.contentType().empty()); CHECK(thumbnail.contentType().empty());
         auto package = acquire(*opened, {MediaRef::Kind::Package, "package://base/folder/file name"}); complete(package); CHECK(package.variant() == MediaVariant::Package);
         CHECK(fixture.cached() == 20);
+    } else if (test == "proof-epoch") {
+        // A proof of an older epoch must not release a waiter of the newer proof without its folder.
+        fixture.holdFirstReady = true; fixture.holdSecondReady = true;
+        auto opened = host(fixture, {"", "", true, true, {}, {DocumentKind::Timeline}, {}}, true);
+        const auto waitReady = [&](int count) {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+            while (fixture.readySeen < count && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            CHECK(fixture.readySeen == count);
+        };
+        auto first = opened->media().acquire(asset("first"), original());
+        waitReady(1);
+        fixture.down = true;
+        CHECK(!std::move(opened->documents().load(DocumentKind::Timeline, "timeline", Priority::Interactive)).wait());
+        fixture.down = false;
+        auto second = opened->media().acquire(asset("second"), original());
+        waitReady(2);
+        fixture.holdFirstReady = false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        fixture.holdSecondReady = false;
+        auto lease = std::move(second).wait(); CHECK(lease); complete(lease.value()); CHECK(read(lease.value()) == "media");
+        CHECK(std::move(first).wait());
+        CHECK(fixture.count("/media/second") == 0);
+    } else if (test == "net-closed") {
+        auto transport = server::makeTransport(1);
+        CHECK(transport->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1)) == ShutdownStatus::Complete);
+        std::promise<Result<server::Response>> replied;
+        transport->send({fixture.base + "/media/closed", {}, Priority::Default}, {}, [&](Result<server::Response> result) { replied.set_value(std::move(result)); }, {});
+        auto result = replied.get_future().get();
+        CHECK(!result && result.error().code == Errc::Cancelled && !result.error().retryable);
+    } else if (test == "file-missing") {
+        auto opened = host(fixture, {"", "", false, false, {fixture.root / "project"}});
+        auto missing = std::move(opened->media().acquire(MediaRef{MediaRef::Kind::File, (fixture.root / "project" / "gone.media").string()}, original())).wait();
+        CHECK(!missing && missing.error().code == Errc::NotFound);
+        auto outside = std::move(opened->media().acquire(MediaRef{MediaRef::Kind::File, (fixture.root / "other" / "gone.media").string()}, original())).wait();
+        CHECK(!outside && outside.error().code == Errc::NotGranted);
+        auto escape = std::move(opened->media().acquire(MediaRef{MediaRef::Kind::File, (fixture.root / "project" / "gone" / ".." / ".." / "data" / "server.instance.json").string()}, original())).wait();
+        CHECK(!escape && escape.error().code == Errc::NotGranted);
+    } else if (test == "system-proxy") {
+        // Remote requests use the application proxy. Loopback requests never do.
+        const auto port = static_cast<quint16>(QUrl(QString::fromStdString(fixture.base)).port());
+        auto transport = server::makeTransport(1);
+        const auto fetch = [&](std::string url) {
+            std::promise<Result<server::Response>> replied;
+            transport->send({std::move(url), {}, Priority::Default}, {}, [&](Result<server::Response> result) { replied.set_value(std::move(result)); }, {});
+            return replied.get_future().get();
+        };
+        QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::HttpProxy, "127.0.0.1", port));
+        auto remote = fetch("http://media.invalid/media/remote");
+        QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::HttpProxy, "127.0.0.1", 1));
+        auto local = fetch(fixture.base + "/media/local");
+        QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::NoProxy));
+        CHECK(transport->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1)) == ShutdownStatus::Complete);
+        CHECK(remote && remote.value().status == 200);
+        CHECK(local && local.value().status == 200);
     } else throw std::runtime_error("unknown case");
 }
 }

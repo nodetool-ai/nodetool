@@ -17,7 +17,7 @@ namespace nodetool::account::qt {
 namespace {
 
 // How often a request in flight checks its cancel flag.
-constexpr std::chrono::milliseconds kCancelPoll{25};
+constexpr std::chrono::milliseconds kCancelPoll{5};
 
 // Whether the reply failed below HTTP: the connection, the proxy, TLS, a
 // body cut short after the headers, or the abort of a deadline or cancel.

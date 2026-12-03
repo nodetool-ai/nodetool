@@ -214,7 +214,7 @@ private slots:
         QCOMPARE(media->token, QString("account-token"));
         QVERIFY(media->expectedInstance.isEmpty());
         QVERIFY(media->authorizer);
-        QCOMPARE(media->authorizer().token, QString("fresh-token"));
+        QCOMPARE(media->authorizer({}).token, QString("fresh-token"));
         QCOMPARE(authorized, 1);
         QVERIFY(media->client(1000) != nullptr);
 

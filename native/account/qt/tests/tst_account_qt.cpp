@@ -5,6 +5,7 @@
 #include "nodetool/account/account_session.h"
 #include "nodetool/account/accounts_index.h"
 #include "nodetool/account/crypto.h"
+#include "nodetool/account/http_token_endpoint.h"
 #include "nodetool/account/cloud_drafts.h"
 #include "nodetool/account/qt/AccountController.h"
 #include "nodetool/account/qt/AccountServers.h"
@@ -36,6 +37,7 @@
 #include <future>
 #include <mutex>
 #include <vector>
+#include <stop_token>
 #include <thread>
 
 using namespace nodetool::account;
@@ -557,6 +559,51 @@ private slots:
     QCOMPARE(sendOffThread(request).status, 0);
     canceller.join();
     QVERIFY(std::chrono::steady_clock::now() - start < std::chrono::seconds(3));
+  }
+
+  // T10: a refresh blocked on a server that never answers returns within
+  // 20 ms of a stop, and writes nothing.
+  void refreshReturnsSoonAfterStop() {
+    CannedServer silent{QByteArray()};
+    const std::string origin = "https://127.0.0.1:" + std::to_string(silent.port());
+    account_test::TempDir data;
+    MemorySecretStore keychain;
+    QtHttpTransport transport;
+    HttpTokenEndpoint endpoint(transport, origin);
+    AccountSessionOptions options;
+    options.dataDir = data.path();
+    options.serverOrigin = origin;
+    options.userId = "u1";
+    options.nowMs = [] { return int64_t{1'000'000}; };
+    AccountSession session(keychain, endpoint, std::move(options));
+    SessionRecord record;
+    record.state = SessionState::SignedIn;
+    record.generation = 1;
+    record.refreshToken = "r1";
+    record.accessToken = "a1";
+    record.accessExpiresAtMs = 0;
+    record.userId = "u1";
+    QVERIFY(writeSessionRecord(keychain, session.keychainAccountName(), record));
+    QVERIFY(writeGenerationFile(session.generationPath(), {1, SessionState::SignedIn}));
+
+    std::stop_source stop;
+    std::atomic<int64_t> returnedNs{0};
+    RefreshOutcome outcome = RefreshOutcome::Refreshed;
+    std::thread refresher([&] {
+      outcome = session.refresh({}, stop.get_token());
+      returnedNs = std::chrono::steady_clock::now().time_since_epoch().count();
+    });
+    // The TLS handshake never completes, so the server sees no request head.
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    const auto stopped = std::chrono::steady_clock::now();
+    stop.request_stop();
+    refresher.join();
+    const auto took = std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(returnedNs.load())) - stopped;
+    qInfo("refresh returned %lld us after the stop",
+          static_cast<long long>(std::chrono::duration_cast<std::chrono::microseconds>(took).count()));
+    QVERIFY(took < std::chrono::milliseconds(20));
+    QCOMPARE(outcome, RefreshOutcome::Offline);
+    QCOMPARE(readGenerationFile(session.generationPath()).generation, uint64_t{1});
   }
 
   // A request bound to an origin is not sent anywhere else.

@@ -165,7 +165,7 @@ QueryResult readDocument(const ServerOpenOptions& options) {
     const auto json = QJsonDocument(QJsonObject{{"id", options.timelineId}}).toJson(QJsonDocument::Compact);
     url.setQuery("input=" + QString::fromLatin1(QUrl::toPercentEncoding(QString::fromUtf8(json))), QUrl::StrictMode);
     h::server::Request request{url.toEncoded().toStdString(), {{"x-nodetool-client", kClientHeader}}, h::Priority::Interactive};
-    auto authorization = options.authorizer ? options.authorizer() : RequestAuthorization{options.token, {}};
+    auto authorization = options.authorizer ? options.authorizer(stop.get_token()) : RequestAuthorization{options.token, {}};
     if (authorization.signedOut && authorization.signedOut()) { stop.request_stop(); }
     if (!authorization.token.isEmpty()) { request.headers["authorization"] = "Bearer " + authorization.token.toStdString(); }
     if (authorization.signedOut) {
@@ -196,10 +196,10 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
     QElapsedTimer total;
     total.start();
     ServerOpenResult out;
-    const auto sessionAuth = options.authorizer ? options.authorizer() : RequestAuthorization{options.token, {}};
+    const auto sessionAuth = options.authorizer ? options.authorizer(options.stop) : RequestAuthorization{options.token, {}};
     ServerClient client(options.server, options.token);
     client.setExpectedInstance(options.expectedInstance);
-    if (options.authorizer) { client.setAuthorizer([sessionAuth] { return sessionAuth; }); }
+    if (options.authorizer) { client.setAuthorizer([sessionAuth](std::stop_token) { return sessionAuth; }); }
     QJsonObject report{
         {QStringLiteral("source"),
          QJsonObject{{QStringLiteral("server"), options.server.toString()},
@@ -224,7 +224,7 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
         raw = *sourceDocument;
     } else {
         auto readOptions = options;
-        if (options.authorizer) { readOptions.authorizer = [sessionAuth] { return sessionAuth; }; }
+        if (options.authorizer) { readOptions.authorizer = [sessionAuth](std::stop_token) { return sessionAuth; }; }
         const QueryResult got = readDocument(readOptions);
         timings.insert(QStringLiteral("getMs"), static_cast<double>(step.elapsed()));
         if (!got.ok()) return fail(QStringLiteral("timeline.get: %1").arg(got.describe()));
@@ -352,7 +352,7 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
         hostOptions.authorizer = [authorize = options.authorizer](std::stop_token stop)
             -> nodetool::host::Result<nodetool::host::server::Authorization> {
             if (stop.stop_requested()) { return nodetool::host::detail::cancelled(); }
-            auto auth = authorize();
+            auto auth = authorize(stop);
             return nodetool::host::server::Authorization{auth.token.toStdString(), std::move(auth.signedOut)};
         };
     }

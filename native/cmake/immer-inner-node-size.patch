@@ -1,0 +1,28 @@
+--- a/immer/detail/rbts/node.hpp	2026-12-03 15:52:46
++++ b/immer/detail/rbts/node.hpp	2026-12-03 15:52:46
+@@ -14,6 +14,7 @@
+ #include <immer/detail/util.hpp>
+ #include <immer/heap/tags.hpp>
+ 
++#include <algorithm>
+ #include <cassert>
+ #include <cstddef>
+ #include <memory>
+@@ -107,10 +108,15 @@
+                sizeof(leaf_t::buffer) * count;
+     }
+ 
++    // An inner node is constructed as a whole node_t, so its block holds at
++    // least sizeof(impl_t), the size of node_t. With a leaf element larger
++    // than the inner buffer, the packed size alone is smaller and UBSan
++    // reports a constructor call with insufficient space.
+     constexpr static std::size_t sizeof_packed_inner_n(count_t count)
+     {
+-        return immer_offsetof(impl_t, d.data.inner.buffer) +
+-               sizeof(inner_t::buffer) * count;
++        return std::max(sizeof(impl_t),
++                        immer_offsetof(impl_t, d.data.inner.buffer) +
++                            sizeof(inner_t::buffer) * count);
+     }
+ 
+     constexpr static std::size_t sizeof_packed_relaxed_n(count_t count)

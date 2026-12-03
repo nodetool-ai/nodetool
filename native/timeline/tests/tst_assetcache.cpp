@@ -10,12 +10,18 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QNetworkRequest>
 #include <QtTest>
 
 #include <atomic>
+#ifndef Q_OS_WIN
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 #include <future>
 
 using nt::server::AssetCache;
@@ -437,6 +443,28 @@ private slots:
         replacement.evict(1, {});
         QVERIFY(!QFile::exists(path));
     }
+
+#ifndef Q_OS_WIN
+    // The Host cache publishes under the variant folder's .lock. The legacy
+    // eviction must take the same lock, or it can unlink a file mid-publish.
+    void evictionHonoursHostPublishLock() {
+        m_http->setFile("/published.mp4", ServedFile{pattern(1000, 25)});
+        const AssetCacheRoot root(m_dir.path());
+        AssetCache cache(root, "server", "user");
+        const auto fetched = cache.fetch("published", "original", remote("/published.mp4", "v1", 1000));
+        QVERIFY2(fetched.ok(), qPrintable(fetched.error));
+        const auto lockPath = QFileInfo(fetched.path).absolutePath() + "/.lock";
+        const int lock = ::open(QFile::encodeName(lockPath).constData(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+        QVERIFY(lock >= 0);
+        const auto closeLock = qScopeGuard([lock] { ::close(lock); });
+        QCOMPARE(::flock(lock, LOCK_EX | LOCK_NB), 0);
+        root.evict(1, {});
+        QVERIFY2(QFile::exists(fetched.path), "eviction removed a file under the Host publish lock");
+        ::flock(lock, LOCK_UN);
+        root.evict(1, {});
+        QVERIFY(!QFile::exists(fetched.path));
+    }
+#endif
 
     void emptyGuardDoesNotBlockLease() {
         const QString guardPath = m_dir.filePath(".lease-guard");
