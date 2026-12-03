@@ -6,6 +6,11 @@
 // resume(id, token, valueJson, isError), close(id).
 // The session offers tool calls and logs. Network, workspace, secrets, WASM
 // and host modules are not granted here.
+//
+// A tool that needs approval: the action first asks through a stream take,
+// the one bridge call whose wait the session does not charge to the action
+// clock, and then makes the call. The take is answered by the turn's
+// approval gate (agent-turn.mjs), which also checks the call itself.
 import { parse } from "acorn";
 
 function splitImports(source) {
@@ -58,8 +63,22 @@ function dataGlobals(globals) {
   return out;
 }
 
-async function answer(event, options) {
+// One line, so error lines in the action keep their numbers.
+function approvalPrelude(names) {
+  return `{const __t=globalThis.__callTool,__f=stream.first.bind(stream),__n=new Set(${JSON.stringify(names)});` +
+    `globalThis.__callTool=async(n,a)=>{if(__n.has(n)){const d=await __f({__approval:{name:n,args:a}});` +
+    `if(!d||d.approved!==true)return{ok:false,error:"The user denied this "+n+" call."};}return __t(n,a);};}`;
+}
+
+async function answer(event, options, gate) {
   const { operation, args } = event;
+  if (operation === "take") {
+    const ask = args?.[0]?.__approval;
+    if (!gate || typeof ask?.name !== "string" || !gate.needs(ask.name)) {
+      throw new Error("Sandbox bridge 'take' is not granted in the provider guest");
+    }
+    return { done: false, value: { approved: await gate.preApprove(ask.name, ask.args) } };
+  }
   if (operation === "log" || operation === "output" || operation === "emit" || operation === "progress") return null;
   if (operation === "tool") {
     const call = options.globals?.__callTool;
@@ -81,7 +100,11 @@ export async function runInSandbox(options) {
   if (!host) throw new Error("the provider guest has no sandbox");
   const signal = options.signal;
   signal?.throwIfAborted();
-  const { code, imports } = splitImports(options.code);
+  const split = splitImports(options.code);
+  const gate = signal ? globalThis.__approvalGateOfSignal?.get(signal) : undefined;
+  const gated = gate ? (options.globals?.__toolNames ?? []).filter((name) => gate.needs(name)) : [];
+  const code = gated.length ? approvalPrelude(gated) + split.code : split.code;
+  const imports = split.imports;
   const id = host.start(
     (signal && globalThis.__turnOfSignal?.get(signal)) ?? 0,
     JSON.stringify({
@@ -105,7 +128,7 @@ export async function runInSandbox(options) {
         continue;
       }
       const { token } = step.event;
-      const task = answer(step.event, options).then(
+      const task = answer(step.event, options, gate).then(
         (value) => host.resume(id, token, JSON.stringify(value ?? null), false),
         (error) => {
           if (!signal?.aborted) host.resume(id, token, JSON.stringify(String(error)), true);

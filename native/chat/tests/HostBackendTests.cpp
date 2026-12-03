@@ -1,6 +1,7 @@
-// The chat session against HostProviderChatBackend and a loopback fake
-// Anthropic vendor. No live vendor calls. The fake OpenAI vendor serves only
-// Chat Completions, and its gpt-5 model ids take the Responses API.
+// The chat session against HostProviderChatBackend and loopback fake
+// Anthropic and OpenAI vendors. No live vendor calls. The OpenAI fake lists
+// gpt-5 model ids, which take the Responses API. Agent turns run CodeAct and
+// web_fetch in the provider guest; web_fetch waits for an approval.
 #include "backend/HostProviderChatBackend.h"
 #include "fake_vendor_server.h"
 #include "model/MessageModel.h"
@@ -9,13 +10,14 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <algorithm>
 using namespace nt::chat;
 namespace {
 // Thread-safe: an immutable map.
 class MapSecrets final : public nodetool::host::SecretSource {
 public:
   std::optional<std::string> read(std::string_view name) override {
-    if (name == "ANTHROPIC_API_KEY") {
+    if (name == "ANTHROPIC_API_KEY" || name == "OPENAI_API_KEY") {
       return std::string("sk-test-chat");
     }
     return std::nullopt;
@@ -39,15 +41,27 @@ QList<QVariantMap> parts(QAbstractItemModel *model) {
   }
   return result;
 }
-bool hasWeatherCall(QAbstractItemModel *model) {
+// The tool row of `name`, or an empty map.
+QVariantMap toolRow(QAbstractItemModel *model, const QString &name) {
   for (const auto &part : parts(model)) {
-    if (part["name"] == "get_weather" &&
-        part["args"].toMap()["city"].toString() == "Paris") {
-      return true;
+    if (part["tool"].toBool() && part["name"] == name) {
+      return part;
     }
   }
-  return false;
+  return {};
 }
+QVariantMap pendingApproval(QAbstractItemModel *model) {
+  for (const auto &part : parts(model)) {
+    if (part["type"] == "tool_approval_request" && part["pending"].toBool()) {
+      return part;
+    }
+  }
+  return {};
+}
+bool loopbackHttp(const std::string &url) {
+  return url.starts_with("http://127.0.0.1:");
+}
+bool anyAddress(const sockaddr *) { return true; }
 } // namespace
 
 // GUI thread only.
@@ -55,6 +69,7 @@ class HostBackendTests : public QObject {
   Q_OBJECT
   QTemporaryDir settingsDir;
   std::unique_ptr<fake_vendor::Server> server;
+  std::unique_ptr<fake_vendor::Server> openai;
   // Declared before the session so it outlives it.
   std::unique_ptr<HostProviderChatBackend> backend;
   std::unique_ptr<ChatSession> session;
@@ -77,9 +92,11 @@ private slots:
     QSettings(QSettings::IniFormat, QSettings::UserScope, "NodeTool",
               "ModelPicker").clear();
     server = std::make_unique<fake_vendor::Server>(fake_vendor::Dialect::Anthropic);
+    openai = std::make_unique<fake_vendor::Server>(fake_vendor::Dialect::OpenAI);
     nodetool::host::ProviderOptions options;
     options.guestBundle = NODETOOL_PROVIDER_GUEST_BUNDLE;
-    options.baseUrls = {{"anthropic", server->origin()}};
+    options.baseUrls = {{"anthropic", server->origin()}, {"openai", openai->origin()}};
+    options.publicPolicy = {"http,https", loopbackHttp, anyAddress};
     options.secrets = std::make_shared<MapSecrets>();
     backend = std::make_unique<HostProviderChatBackend>(std::move(options));
     QCOMPARE(backend->openError(), QString());
@@ -93,19 +110,35 @@ private slots:
     session.reset();
     backend.reset();
     server.reset();
+    openai.reset();
+  }
+  void useOpenAI() {
+    session->setProvider("openai");
+    session->setModel("gpt-5-fake-a");
+  }
+  bool fetchedPage() const {
+    const auto requests = openai->requests();
+    return std::ranges::any_of(requests, [](const auto &r) { return r.path == "/page"; });
+  }
+  QVariantMap waitForApproval() {
+    QVariantMap approval;
+    QTest::qWaitFor([&] { return !(approval = pendingApproval(session->messages())).isEmpty(); }, 15000);
+    return approval;
   }
   void pickerListsFakeModels() {
     auto *catalog = session->modelCatalog();
     QCOMPARE(catalog->error(), QString());
-    QCOMPARE(catalog->providers(), QStringList({"anthropic"}));
+    auto providers = catalog->providers();
+    providers.sort();
+    QCOMPARE(providers, QStringList({"anthropic", "openai"}));
     QStringList ids;
     for (const auto &model : catalog->models()) {
       ids.append(model.toMap()["provider"].toString() + "/" +
                  model.toMap()["id"].toString());
     }
     ids.sort();
-    QCOMPARE(ids, QStringList({"anthropic/claude-fake-1"}));
-    QCOMPARE(session->model(), QString("claude-fake-1"));
+    QCOMPARE(ids, QStringList({"anthropic/claude-fake-1", "openai/gpt-5-fake-a",
+                               "openai/gpt-5-fake-b"}));
   }
   void streamsReply() {
     bool streamed = false;
@@ -125,11 +158,61 @@ private slots:
     QCOMPARE(QString::fromStdString(requests.back().header("x-api-key")),
              QString("sk-test-chat"));
   }
-  void showsToolCallRow() {
-    say("SCENARIO:tool weather");
+  void codeActShowsResultRow() {
+    useOpenAI();
+    say("SCENARIO:agent-code");
     waitIdle();
-    QCOMPARE(session->turnStatus(), QString("idle"));
-    QVERIFY(hasWeatherCall(session->messages()));
+    QVERIFY2(session->turnStatus() == "idle", qPrintable(session->error()));
+    const auto row = toolRow(session->messages(), "execute_code");
+    QVERIFY(!row.isEmpty());
+    QCOMPARE(row["displayStatus"].toString(), QString("Done"));
+    QVERIFY2(row["resultText"].toString().contains("\"result\": 3"), qPrintable(row["resultText"].toString()));
+    // The prompt, the live tool row, the answer.
+    QCOMPARE(session->messages()->rowCount(), 3);
+    QCOMPARE(text(session->messages(), 2), QString("Done."));
+    const auto stored = backend->history(session->selectedThreadId());
+    QStringList roles;
+    for (const auto value : stored) {
+      roles.append(value.toObject()["role"].toString());
+    }
+    QCOMPARE(roles, QStringList({"user", "assistant", "tool", "assistant"}));
+  }
+  void approvalWaitsThenRuns() {
+    useOpenAI();
+    say("SCENARIO:agent-web");
+    const auto approval = waitForApproval();
+    QVERIFY(!approval.isEmpty());
+    QTest::qWait(200);
+    QVERIFY(!fetchedPage());
+    session->respondToAction(approval["actionId"].toString(), true, {});
+    waitIdle();
+    QVERIFY2(session->turnStatus() == "idle", qPrintable(session->error()));
+    QVERIFY(fetchedPage());
+    const auto row = toolRow(session->messages(), "web_fetch");
+    QCOMPARE(row["displayStatus"].toString(), QString("Done"));
+    QVERIFY2(row["resultText"].toString().contains("fake page body"), qPrintable(row["resultText"].toString()));
+  }
+  void approvalDenyReturnsDenial() {
+    useOpenAI();
+    say("SCENARIO:agent-web");
+    const auto approval = waitForApproval();
+    QVERIFY(!approval.isEmpty());
+    session->respondToAction(approval["actionId"].toString(), false, {});
+    waitIdle();
+    QVERIFY2(session->turnStatus() == "idle", qPrintable(session->error()));
+    QVERIFY(!fetchedPage());
+    const auto row = toolRow(session->messages(), "web_fetch");
+    QCOMPARE(row["displayStatus"].toString(), QString("Failed"));
+    QVERIFY2(row["resultText"].toString().contains("denied"), qPrintable(row["resultText"].toString()));
+  }
+  void cancelDuringApproval() {
+    useOpenAI();
+    say("SCENARIO:agent-web");
+    QVERIFY(!waitForApproval().isEmpty());
+    session->stop();
+    QTRY_COMPARE_WITH_TIMEOUT(session->turnStatus(), QString("idle"), 2000);
+    QTest::qWait(200);
+    QVERIFY(!fetchedPage());
   }
   void stopCancels() {
     say("SCENARIO:slow");
@@ -142,15 +225,16 @@ private slots:
     QVERIFY(stored.last()["content"].toString().contains("tick"));
   }
   void toolRowsSurviveReload() {
+    useOpenAI();
     const auto thread = session->selectedThreadId();
-    say("SCENARIO:tool weather");
+    say("SCENARIO:agent-code");
     waitIdle();
     session->createThread();
     QTRY_VERIFY(session->selectedThreadId() != thread);
     session->unloadThread(thread);
     session->selectThread(thread);
     QTRY_VERIFY(!session->historyLoading());
-    QVERIFY(hasWeatherCall(session->messages()));
+    QCOMPARE(toolRow(session->messages(), "execute_code")["displayStatus"].toString(), QString("Done"));
   }
   void settingsFileIsSeparate() {
     const QSettings picker(QSettings::IniFormat, QSettings::UserScope,

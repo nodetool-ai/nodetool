@@ -857,11 +857,15 @@ std::string requestJson(const ChatRequest& r) {
 }
 
 std::string turnJson(const TurnRequest& r) {
-    Json tools = Json::array();
-    for (auto t : r.tools) tools.push_back(t == GuestTool::CodeAct ? "execute_code" : "web_fetch");
+    const auto names = [](const std::vector<GuestTool>& list) {
+        Json out = Json::array();
+        for (auto t : list) out.push_back(t == GuestTool::CodeAct ? "execute_code" : "web_fetch");
+        return out;
+    };
     return Json{{"providerId", r.providerId}, {"model", r.model}, {"system", r.system},
                 {"history", messagesJson(r.history)}, {"userInput", r.userInput},
-                {"tools", tools}, {"maxIterations", r.maxIterations}}.dump();
+                {"tools", names(r.tools)}, {"needsApproval", names(r.needsApproval)},
+                {"maxIterations", r.maxIterations}, {"codeActTimeoutMs", r.codeActTimeoutMs}}.dump();
 }
 
 ChatMessage::Role roleFrom(const std::string& role) {
@@ -893,10 +897,14 @@ ChatEnd endFrom(const Json& end) {
     return e;
 }
 
-ChatChunk chunkFrom(const Json& j) {
+ChatChunk chunkFrom(const Json& j, std::uint64_t turnId) {
     ChatChunk c;
     const auto kind = j.value("kind", std::string("text"));
-    if (kind == "toolResult") {
+    if (kind == "approvalRequest") {
+        c.kind = ChatChunk::Kind::ApprovalRequest;
+        c.approval = {turnId, j.value("approvalId", std::string()), j.value("name", std::string()),
+                      j.value("args", std::string("{}"))};
+    } else if (kind == "toolResult") {
         c.kind = ChatChunk::Kind::ToolResult;
         c.toolResult = {j.value("id", std::string()), j.value("name", std::string()), j.value("result", std::string("null")),
                         j.value("isError", false)};
@@ -1057,7 +1065,7 @@ private:
                 }
                 if (sandboxCancel) g.beginTurn(id, sandboxCancel);
                 g.call(method, id, json, Handler{
-                    [weak](Json chunk) { if (auto st = weak.lock()) st->push(chunkFrom(chunk)); },
+                    [weak, id](Json chunk) { if (auto st = weak.lock()) st->push(chunkFrom(chunk, id)); },
                     [weak](Json end) {
                         auto st = weak.lock();
                         if (!st) return;
@@ -1072,6 +1080,15 @@ private:
     }
 
 public:
+    Result<void> answerApproval(std::uint64_t turnId, std::string approvalId, bool approved) override {
+        auto json = Json{{"approvalId", std::move(approvalId)}, {"approved", approved}}.dump();
+        const bool posted = m_guest->inbox()->post([turnId, json = std::move(json)](GuestThread& g) {
+            g.call("approve", turnId, json, {});
+        });
+        if (!posted) return Error{Errc::Internal, "the provider guest is not running", {}};
+        return {};
+    }
+
     Op<Embeddings> embed(EmbeddingRequest) override {
         Completion<Embeddings> done;
         done.complete(Error{Errc::Unsupported, "embed is not in this version", {}});

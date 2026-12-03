@@ -56,11 +56,18 @@ struct ToolResultChunk {
     std::string id, name, resultJson;
     bool isError = false;
 };
+// A tool of an agent turn waits for the person. Answer with
+// ProviderHost::answerApproval(turnId, id, ...).
+struct ApprovalRequestChunk {
+    std::uint64_t turnId = 0;
+    std::string id, name, argsJson;
+};
 struct ChatChunk {
-    enum class Kind : std::uint8_t { Text, Thinking, ToolCall, ToolResult } kind = Kind::Text;
+    enum class Kind : std::uint8_t { Text, Thinking, ToolCall, ToolResult, ApprovalRequest } kind = Kind::Text;
     std::string text;
     ToolCallChunk toolCall;
-    ToolResultChunk toolResult; // Kind::ToolResult, agent turns only
+    ToolResultChunk toolResult;   // Kind::ToolResult, agent turns only
+    ApprovalRequestChunk approval; // Kind::ApprovalRequest, agent turns only
 };
 struct ChatEnd {
     std::uint64_t inputTokens = 0, outputTokens = 0;
@@ -84,14 +91,19 @@ enum class GuestTool : std::uint8_t {
 };
 
 // One agent turn: the chat loop runs in the provider guest and runs the
-// tools. History stays with the caller. No tool here needs an approval.
+// tools. History stays with the caller.
 struct TurnRequest {
     std::string providerId, model;
     std::string system;                // empty: none
     std::vector<ChatMessage> history;  // earlier messages, no system message
     std::string userInput;
     std::vector<GuestTool> tools;
+    // Each call of these tools, direct or from a CodeAct action, waits for
+    // answerApproval. The CodeAct action clock stops while it waits.
+    std::vector<GuestTool> needsApproval;
     std::uint32_t maxIterations = 25;
+    // Wall clock of one CodeAct action. The server default is 600 s.
+    std::uint32_t codeActTimeoutMs = 60'000;
     Priority priority = Priority::Interactive;
 };
 
@@ -171,9 +183,14 @@ struct ProviderOptions {
 // waits for it.
 class ProviderHost : public Providers {
 public:
-    // Runs one agent turn in the guest. The stream carries text, tool calls
-    // and tool results. Cancel also stops a running CodeAct action.
+    // Runs one agent turn in the guest. The stream carries text, tool calls,
+    // tool results and approval requests. Cancel also stops a running CodeAct
+    // action and ends a wait for an approval.
     virtual ChatStream runTurn(TurnRequest request) = 0;
+    // Any thread. Answers an approval request of a running turn. A denied
+    // call gives the model an error result. An unknown or answered id is
+    // ignored. Fails only when the guest is not running.
+    virtual Result<void> answerApproval(std::uint64_t turnId, std::string approvalId, bool approved) = 0;
     // Thread-safe probes.
     virtual ProviderGuestStats stats() = 0;
     // Tests: whether any live guest heap block holds `needle`. Needs trackGuestHeap.

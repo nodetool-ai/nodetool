@@ -1,11 +1,90 @@
 // One agent turn in the provider guest (design D24): processChat with the
 // guest's own tools. History comes in with the request, and the messages the
-// turn added go back in the end message. No tool here needs an approval.
+// turn added go back in the end message. A tool named in needsApproval emits
+// an approvalRequest and waits for __providers.approve (service modules Q4:
+// a second call that names the open turn).
 import { processChat } from "../../../../packages/chat/src/message-processor.ts";
 import { Tool } from "../../../../packages/agents/src/chat-loop.ts";
 import { createChatCodeActSession } from "../../../../packages/agents/src/codeact/chat-codeact.ts";
 
 const WEB_FETCH_MAX_CHARS = 100_000;
+
+// turn id -> approval id -> resolve(approved)
+const pendingApprovals = new Map();
+let nextApproval = 1;
+
+export function answerApproval(turnId, answer) {
+  const waiting = pendingApprovals.get(turnId);
+  const resolve = waiting?.get(String(answer?.approvalId ?? ""));
+  if (!resolve) return;
+  waiting.delete(String(answer.approvalId));
+  resolve(answer.approved === true);
+}
+
+function canonicalArgs(args) {
+  if (typeof args === "string") {
+    try { return JSON.stringify(JSON.parse(args)); } catch { return args; }
+  }
+  return JSON.stringify(args ?? {});
+}
+
+// The approval gate of one turn. A CodeAct action asks before its tool call,
+// while the sandbox clock is stopped (sandbox.mjs), and leaves a grant that
+// the call then takes; any other call asks when it runs.
+class ApprovalGate {
+  constructor(turnId, tools, signal, emit) {
+    this.turnId = turnId;
+    this.tools = new Set(tools);
+    this.signal = signal;
+    this.emit = emit;
+    this.grants = new Map(); // "name args" -> count
+  }
+  needs(name) {
+    return this.tools.has(name);
+  }
+  ask(name, args) {
+    this.signal.throwIfAborted();
+    const approvalId = String(nextApproval++);
+    let waiting = pendingApprovals.get(this.turnId);
+    if (!waiting) pendingApprovals.set(this.turnId, (waiting = new Map()));
+    return new Promise((resolve, reject) => {
+      const onAbort = () => {
+        waiting.delete(approvalId);
+        reject(this.signal.reason ?? new Error("cancelled"));
+      };
+      this.signal.addEventListener("abort", onAbort, { once: true });
+      waiting.set(approvalId, (approved) => {
+        this.signal.removeEventListener("abort", onAbort);
+        resolve(approved);
+      });
+      this.emit({ kind: "approvalRequest", approvalId, name, args: canonicalArgs(args) });
+    });
+  }
+  // From a CodeAct action, before its bridged call.
+  async preApprove(name, args) {
+    const approved = await this.ask(name, args);
+    if (approved) {
+      const key = `${name} ${canonicalArgs(args)}`;
+      this.grants.set(key, (this.grants.get(key) ?? 0) + 1);
+    }
+    return approved;
+  }
+  // Throws when the person denies the call.
+  async check(name, args) {
+    if (!this.needs(name)) return;
+    const key = `${name} ${canonicalArgs(args)}`;
+    const granted = this.grants.get(key) ?? 0;
+    if (granted > 0) {
+      if (granted === 1) this.grants.delete(key);
+      else this.grants.set(key, granted - 1);
+      return;
+    }
+    if (!(await this.ask(name, args))) throw new Error(`The user denied this ${name} call.`);
+  }
+  close() {
+    pendingApprovals.delete(this.turnId);
+  }
+}
 
 // Provider net applies the safeFetch rule to every URL outside the
 // providers' origins: https only, public addresses, each redirect checked.
@@ -17,13 +96,15 @@ class WebFetchTool extends Tool {
     properties: { url: { type: "string", description: "An https URL" } },
     required: ["url"]
   };
-  constructor(signal) {
+  constructor(signal, gate) {
     super();
     this.signal = signal;
+    this.gate = gate;
   }
   async process(_context, params) {
     const url = params?.url;
     if (typeof url !== "string" || !url) throw new Error("url is required");
+    await this.gate.check(this.name, params);
     const response = await fetch(url, { signal: this.signal });
     const text = await response.text();
     return {
@@ -37,16 +118,18 @@ class WebFetchTool extends Tool {
 }
 
 class CodeActTool extends Tool {
-  constructor(session) {
+  constructor(session, gate) {
     super();
     this.session = session;
+    this.gate = gate;
     this.name = session.providerTool.name;
     this.description = session.providerTool.description;
   }
   get inputSchema() {
     return this.session.providerTool.inputSchema;
   }
-  process(_context, args) {
+  async process(_context, args) {
+    await this.gate.check(this.name, args);
     return this.session.executeAction(args);
   }
 }
@@ -84,16 +167,29 @@ function isThrownError(result) {
   return result !== null && typeof result === "object" && Object.keys(result).length === 1 && typeof result.error === "string";
 }
 
+// sandbox.mjs reads the turn id and the approval gate of an action's signal.
 const turnOfSignal = new WeakMap();
 globalThis.__turnOfSignal = turnOfSignal;
+const gateOfSignal = new WeakMap();
+globalThis.__approvalGateOfSignal = gateOfSignal;
 
 export async function runTurn(id, request, provider, controller, emit) {
   const signal = controller.signal;
   turnOfSignal.set(signal, id);
+  const gate = new ApprovalGate(id, request.needsApproval ?? [], signal, emit);
+  gateOfSignal.set(signal, gate);
+  try {
+    return await runWithTools(request, provider, signal, gate, emit);
+  } finally {
+    gate.close();
+  }
+}
+
+async function runWithTools(request, provider, signal, gate, emit) {
   const context = makeContext();
   const tools = [];
   const offered = new Set(request.tools ?? []);
-  const web = offered.has("web_fetch") ? new WebFetchTool(signal) : null;
+  const web = offered.has("web_fetch") ? new WebFetchTool(signal, gate) : null;
   if (offered.has("execute_code")) {
     const bridged = web ? [web] : [];
     const session = createChatCodeActSession({
@@ -101,13 +197,14 @@ export async function runTurn(id, request, provider, controller, emit) {
       includeProductKnowledge: false,
       sandboxModuleCatalog: null,
       signal,
+      actionTimeoutMs: request.codeActTimeoutMs ?? 60_000,
       executeTool: async (call) => {
         const tool = bridged.find((t) => t.name === call.name);
         if (!tool) throw new Error(`Tool is not granted: ${call.name}`);
         return tool.process(context, call.args);
       }
     });
-    tools.push(new CodeActTool(session));
+    tools.push(new CodeActTool(session, gate));
     request.system = [request.system, session.systemPromptSection].filter(Boolean).join("\n\n");
   }
   if (web) tools.push(web);

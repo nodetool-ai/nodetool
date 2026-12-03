@@ -6,7 +6,7 @@ import { OpenAIProvider } from "../../../../packages/runtime/src/providers/opena
 import { AnthropicProvider } from "../../../../packages/runtime/src/providers/anthropic-provider.ts";
 import { GeminiProvider } from "../../../../packages/runtime/src/providers/gemini-provider.ts";
 import { GroqProvider } from "../../../../packages/runtime/src/providers/groq-provider.ts";
-import { runTurn } from "./agent-turn.mjs";
+import { answerApproval, runTurn } from "./agent-turn.mjs";
 
 const KEY = "host-injected";
 
@@ -95,7 +95,7 @@ async function runChat(id, request) {
       ok: true,
       inputTokens: usage.inputTokens ?? 0,
       outputTokens: usage.outputTokens ?? 0,
-      costUsd: typeof p.cost === "number" ? p.cost : null
+      costUsd: null // the guest has no price tables (trims.mjs)
     }));
   } catch (err) {
     if (controller.signal.aborted) globalThis.__host.end(id, JSON.stringify({ ok: false, cancelled: true }));
@@ -152,5 +152,6 @@ globalThis.__providers = {
   chat: (id, json) => { void runChat(id, JSON.parse(json)); },
   turn: (id, json) => { void runAgentTurn(id, JSON.parse(json)); },
   listModels: (id, json) => { void runListModels(id, JSON.parse(json)); },
+  approve: (id, json) => { answerApproval(id, JSON.parse(json)); },
   cancel: (id) => { running.get(id)?.abort(); }
 };

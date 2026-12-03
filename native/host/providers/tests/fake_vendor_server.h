@@ -1,8 +1,11 @@
 // A loopback HTTP/1.1 server that answers like an OpenAI-compatible or an
-// Anthropic-style endpoint. The prompt text picks the scenario:
+// Anthropic-style endpoint. The OpenAI dialect serves Chat Completions and,
+// for gpt-5 model ids, the Responses API (POST /v1/responses). The prompt
+// text picks the scenario:
 //   SCENARIO:tool  one tool call (get_weather, {"city":"Paris"})
 //   SCENARIO:slow  text chunks every 10 ms for 30 s, for cancel tests
 //   anything else  "Hello" + " world"
+// GET /page answers "fake page body", for web_fetch.
 // With `redirectTo` set, every request gets a 307 to that origin.
 //
 // Thread-safe: the accept thread and one thread per connection share the
@@ -191,7 +194,17 @@ private:
             }
             return sendAll(fd, json(200, R"({"data":[{"id":"claude-fake-1","type":"model","display_name":"Claude Fake","created_at":"2026-01-01T00:00:00Z"}],"has_more":false,"first_id":"claude-fake-1","last_id":"claude-fake-1"})"));
         }
+        if (req.method == "GET" && req.path == "/page") {
+            const std::string body = "fake page body";
+            return sendAll(fd, "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: " +
+                                   std::to_string(body.size()) + "\r\n\r\n" + body);
+        }
         if (req.method != "POST") return sendAll(fd, json(404, R"({"error":{"message":"not found"}})"));
+        if (m_dialect == Dialect::OpenAI && req.path.ends_with("/responses")) {
+            if (!sendAll(fd, "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n")) return false;
+            for (const auto& e : responsesEvents(req.body)) if (!sendAll(fd, sseChunk(e.first, e.second))) return false;
+            return sendAll(fd, "0\r\n\r\n");
+        }
         const bool tool = req.body.find("SCENARIO:tool") != std::string::npos;
         const bool slow = req.body.find("SCENARIO:slow") != std::string::npos;
         if (!sendAll(fd, "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n")) return false;
@@ -229,14 +242,25 @@ private:
     }
     // Agent turns (OpenAI dialect): round 1 calls one tool, the round after a
     // tool result answers "Done.". SCENARIO:agent-code runs 1 + 2 in CodeAct,
-    // agent-fetch fetches a private address, agent-spin runs a busy loop.
-    static std::optional<Events> agentEvents(const std::string& body) {
-        static const std::vector<std::tuple<std::string, std::string, std::string>> scenarios{
+    // agent-fetch fetches a private address, agent-spin runs a busy loop,
+    // agent-web fetches GET /page here, agent-code-web does that from CodeAct.
+    std::optional<std::tuple<std::string, std::string, std::string>> agentCall(const std::string& body) const {
+        const std::string page = origin() + "/page";
+        const std::vector<std::tuple<std::string, std::string, std::string>> scenarios{
+            {"SCENARIO:agent-code-web", "execute_code",
+             R"({"code":"const r = await __callTool(\"web_fetch\", JSON.stringify({ url: \")" + page + R"(\" })); return r;"})"},
             {"SCENARIO:agent-code", "execute_code", R"({"code":"return 1 + 2;"})"},
             {"SCENARIO:agent-fetch", "web_fetch", R"({"url":"https://10.0.0.1/secret"})"},
-            {"SCENARIO:agent-spin", "execute_code", R"({"code":"while (true) {}"})"}};
-        for (const auto& [marker, name, args] : scenarios) {
-            if (body.find(marker) == std::string::npos) continue;
+            {"SCENARIO:agent-spin", "execute_code", R"({"code":"while (true) {}"})"},
+            {"SCENARIO:agent-web", "web_fetch", R"({"url":")" + page + R"("})"}};
+        for (const auto& scenario : scenarios) {
+            if (body.find(std::get<0>(scenario)) != std::string::npos) return scenario;
+        }
+        return std::nullopt;
+    }
+    std::optional<Events> agentEvents(const std::string& body) const {
+        if (auto scenario = agentCall(body)) {
+            const auto& [marker, name, args] = *scenario;
             const std::string pre = R"({"id":"c1","object":"chat.completion.chunk","created":1,"model":"gpt-4o-mini","choices":[{"index":0,"delta":)";
             if (body.find(R"("role":"tool")") != std::string::npos) {
                 return Events{{"", pre + R"({"role":"assistant","content":"Done."},"finish_reason":null}]})"},
@@ -248,6 +272,31 @@ private:
                           {"", "[DONE]"}};
         }
         return std::nullopt;
+    }
+    // Responses API stream: a function call, or text.
+    Events responsesEvents(const std::string& body) const {
+        std::optional<std::pair<std::string, std::string>> call;
+        std::string text = "Hello world";
+        // A tool result round carries only the output and previous_response_id.
+        if (body.find("function_call_output") != std::string::npos) {
+            text = "Done.";
+        } else if (auto scenario = agentCall(body)) {
+            call = {std::get<1>(*scenario), std::get<2>(*scenario)};
+        } else if (body.find("SCENARIO:tool") != std::string::npos) {
+            call = {"get_weather", R"({"city":"Paris"})"};
+        }
+        const std::string created = R"({"type":"response.created","response":{"id":"resp_1","status":"in_progress"}})";
+        const std::string completed = R"({"type":"response.completed","response":{"id":"resp_1","status":"completed","usage":{"input_tokens":5,"output_tokens":2,"total_tokens":7}}})";
+        Events e{{"response.created", created}};
+        if (call) {
+            e.push_back({"response.output_item.added", R"({"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":")" + call->first + R"(","arguments":""}})"});
+            e.push_back({"response.function_call_arguments.delta", R"({"type":"response.function_call_arguments.delta","item_id":"fc_1","output_index":0,"delta":)" + jsonString(call->second) + "}"});
+            e.push_back({"response.function_call_arguments.done", R"({"type":"response.function_call_arguments.done","item_id":"fc_1","output_index":0,"arguments":)" + jsonString(call->second) + "}"});
+        } else {
+            e.push_back({"response.output_text.delta", R"({"type":"response.output_text.delta","item_id":"msg_1","output_index":0,"content_index":0,"delta":)" + jsonString(text) + "}"});
+        }
+        e.push_back({"response.completed", completed});
+        return e;
     }
     static Events openaiEvents(bool tool) {
         const std::string pre = R"({"id":"c1","object":"chat.completion.chunk","created":1,"model":"gpt-4o-mini","choices":[{"index":0,"delta":)";

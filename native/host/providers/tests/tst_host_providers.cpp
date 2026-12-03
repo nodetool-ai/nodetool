@@ -1,12 +1,15 @@
 // Provider guest tests against loopback fake vendors. No live vendor calls.
 // tst_host_providers <case>: stream, tool, cancel, heap, redirect, refused,
-// models, grants, then, bench, agent_code, agent_tool_error, agent_cancel.
+// models, grants, then, bench, agent_code, agent_tool_error, agent_cancel,
+// agent_approve, agent_deny, agent_approval_clock, agent_approval_cancel,
+// responses.
 #include "fake_vendor_server.h"
 #include "nodetool/host/providers.h"
 
 #include <algorithm>
 #include <cstdlib>
 #include <deque>
+#include <functional>
 #include <future>
 #include <iostream>
 #include <map>
@@ -190,10 +193,12 @@ struct TurnCollected {
     std::string text;
     std::vector<ToolCallChunk> calls;
     std::vector<ToolResultChunk> results;
+    std::vector<ApprovalRequestChunk> approvals;
     std::optional<Error> error;
 };
 
-TurnCollected collectTurn(ChatStream& stream) {
+TurnCollected collectTurn(ChatStream& stream,
+                          const std::function<void(const ApprovalRequestChunk&)>& onApproval = {}) {
     TurnCollected out;
     for (;;) {
         auto next = stream.next();
@@ -203,8 +208,128 @@ TurnCollected collectTurn(ChatStream& stream) {
             if (c.kind == ChatChunk::Kind::ToolCall) out.calls.push_back(c.toolCall);
             else if (c.kind == ChatChunk::Kind::ToolResult) out.results.push_back(c.toolResult);
             else if (c.kind == ChatChunk::Kind::Text) out.text += c.text;
+            else if (c.kind == ChatChunk::Kind::ApprovalRequest) {
+                out.approvals.push_back(c.approval);
+                if (onApproval) onApproval(c.approval);
+            }
         }
     }
+}
+
+bool fetchedPage(const fake_vendor::Server& server) {
+    const auto reqs = server.requests();
+    return std::ranges::any_of(reqs, [](const auto& r) { return r.method == "GET" && r.path == "/page"; });
+}
+
+TurnRequest webTurn(const std::string& scenario, std::vector<GuestTool> tools) {
+    auto r = turn(scenario, std::move(tools));
+    r.needsApproval = {GuestTool::WebFetch};
+    return r;
+}
+
+// web_fetch waits for the approval; approve runs it.
+void testAgentApprove() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    auto host = openHost({.baseUrls = {{"openai", server.origin()}}, .loopbackPublic = true});
+    auto stream = host->runTurn(webTurn("SCENARIO:agent-web", {GuestTool::WebFetch}));
+    auto got = collectTurn(stream, [&](const ApprovalRequestChunk& a) {
+        std::this_thread::sleep_for(100ms);
+        require(!fetchedPage(server), "the fetch ran before the approval");
+        require(host->answerApproval(a.turnId, a.id, true).has_value(), "answerApproval failed");
+    });
+    require(!got.error, "turn failed: " + (got.error ? got.error->message : ""));
+    require(got.approvals.size() == 1 && got.approvals[0].name == "web_fetch", "approvals: " + std::to_string(got.approvals.size()));
+    require(got.approvals[0].argsJson.find("/page") != std::string::npos, "approval args " + got.approvals[0].argsJson);
+    require(got.results.size() == 1 && !got.results[0].isError, "result wrong");
+    require(got.results[0].resultJson.find("fake page body") != std::string::npos, "result was " + got.results[0].resultJson);
+    require(got.text == "Done.", "final text '" + got.text + "'");
+    std::cout << "agent approve ok\n";
+}
+
+// Deny: the fetch never runs and the model gets an error result.
+void testAgentDeny() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    auto host = openHost({.baseUrls = {{"openai", server.origin()}}, .loopbackPublic = true});
+    auto stream = host->runTurn(webTurn("SCENARIO:agent-web", {GuestTool::WebFetch}));
+    auto got = collectTurn(stream, [&](const ApprovalRequestChunk& a) {
+        require(host->answerApproval(a.turnId, a.id, false).has_value(), "answerApproval failed");
+    });
+    require(!got.error, "turn failed: " + (got.error ? got.error->message : ""));
+    require(got.results.size() == 1 && got.results[0].isError, "not an error result");
+    require(got.results[0].resultJson.find("denied") != std::string::npos, "result was " + got.results[0].resultJson);
+    require(!fetchedPage(server), "a denied fetch ran");
+    require(got.text == "Done.", "final text '" + got.text + "'");
+    std::cout << "agent deny ok: " << got.results[0].resultJson << "\n";
+}
+
+// A CodeAct action with a 1 s clock waits 2.5 s for an approval and still
+// finishes: the clock stops while the approval is open.
+void testAgentApprovalClock() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    auto host = openHost({.baseUrls = {{"openai", server.origin()}}, .loopbackPublic = true});
+    auto request = webTurn("SCENARIO:agent-code-web", {GuestTool::CodeAct, GuestTool::WebFetch});
+    request.codeActTimeoutMs = 1000;
+    auto stream = host->runTurn(std::move(request));
+    auto got = collectTurn(stream, [&](const ApprovalRequestChunk& a) {
+        std::this_thread::sleep_for(2500ms);
+        require(host->answerApproval(a.turnId, a.id, true).has_value(), "answerApproval failed");
+    });
+    require(!got.error, "turn failed: " + (got.error ? got.error->message : ""));
+    require(got.approvals.size() == 1, "approvals: " + std::to_string(got.approvals.size()) +
+                                           (got.results.empty() ? "" : " result " + got.results[0].resultJson) + (got.calls.empty() ? "" : " args " + got.calls[0].argsJson));
+    require(got.results.size() == 1 && !got.results[0].isError, "action result is an error");
+    require(got.results[0].resultJson.find("fake page body") != std::string::npos, "result was " + got.results[0].resultJson);
+    require(got.text == "Done.", "final text '" + got.text + "'");
+    std::cout << "agent approval clock ok\n";
+}
+
+// Cancel while an approval is open ends the turn; the fetch never runs and
+// the guest runs the next turn.
+void testAgentApprovalCancel() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    auto host = openHost({.baseUrls = {{"openai", server.origin()}}, .loopbackPublic = true});
+    auto stream = host->runTurn(webTurn("SCENARIO:agent-web", {GuestTool::WebFetch}));
+    std::optional<ApprovalRequestChunk> open;
+    while (!open) {
+        auto next = stream.next();
+        require(next.has_value() && !next.value().empty(), "turn ended before the approval request");
+        for (const auto& c : next.value()) {
+            if (c.kind == ChatChunk::Kind::ApprovalRequest) open = c.approval;
+        }
+    }
+    const auto cancelAt = Clock::now();
+    stream.cancel();
+    auto last = stream.next();
+    require(!last && last.error().code == Errc::Cancelled, "next did not end with Cancelled");
+    require(host->answerApproval(open->turnId, open->id, true).has_value(), "a late answer failed");
+    auto again = host->runTurn(turn("SCENARIO:agent-code", {GuestTool::CodeAct}));
+    auto got = collectTurn(again);
+    require(!got.error && got.text == "Done.", "the guest did not run the next turn");
+    require(!fetchedPage(server), "the fetch ran after cancel");
+    std::cout << "agent approval cancel ok: next turn done " << ms(Clock::now() - cancelAt) << " ms after cancel\n";
+}
+
+// gpt-5 ids take the Responses API.
+void testResponses() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    auto host = openHost({{{"openai", server.origin()}}});
+    auto r = request("openai", "say hi");
+    r.model = "gpt-5-fake-a";
+    auto stream = host->chat(std::move(r));
+    auto got = collect(stream);
+    require(!got.error, "responses chat failed: " + (got.error ? got.error->message : ""));
+    require(got.text == "Hello world", "text was '" + got.text + "'");
+    require(server.requests().back().path == "/v1/responses", "path " + server.requests().back().path);
+    auto t = turn("SCENARIO:agent-code", {GuestTool::CodeAct});
+    t.model = "gpt-5-fake-a";
+    auto turnStream = host->runTurn(std::move(t));
+    auto turned = collectTurn(turnStream);
+    require(!turned.error, "responses turn failed: " + (turned.error ? turned.error->message : ""));
+    require(turned.results.size() == 1 && turned.results[0].resultJson.find(R"(\"result\":3)") != std::string::npos,
+            "responses turn result wrong");
+    require(turned.text == "Done.", "responses turn text '" + turned.text + "' " + server.requests().back().path + " " +
+                                        server.requests().back().body.substr(0, 400));
+    std::cout << "responses ok\n";
 }
 
 // CodeAct runs 1 + 2 in the guest; its result goes to the vendor and back.
@@ -432,7 +557,10 @@ int main(int argc, char** argv) try {
         {"stream", testStream}, {"tool", testTool}, {"cancel", testCancel}, {"heap", testHeap},
         {"redirect", testRedirect}, {"refused", testRefused}, {"models", testModels},
         {"grants", testGrants}, {"then", testThen}, {"bench", bench},
-        {"agent_code", testAgentCode}, {"agent_tool_error", testAgentToolError}, {"agent_cancel", testAgentCancel}};
+        {"agent_code", testAgentCode}, {"agent_tool_error", testAgentToolError}, {"agent_cancel", testAgentCancel},
+        {"agent_approve", testAgentApprove}, {"agent_deny", testAgentDeny},
+        {"agent_approval_clock", testAgentApprovalClock}, {"agent_approval_cancel", testAgentApprovalCancel},
+        {"responses", testResponses}};
     try {
         if (which == "all") {
             for (const auto& [name, fn] : cases) if (name != "bench") fn();

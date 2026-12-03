@@ -15,10 +15,13 @@ public:
   std::optional<std::string> read(std::string_view name) override;
 };
 
-// A backend that runs chat turns through the Host provider guest
-// (nodetool::host::ProviderHost) with no server. It answers the model picker
-// from listProviders and listModels, and keeps threads and history in memory.
-// No tool runs here: a tool call shows as a row with an error result.
+// A backend that runs agent turns through the Host provider guest
+// (nodetool::host::ProviderHost::runTurn) with no server. It answers the
+// model picker from listProviders and listModels, and keeps threads and
+// history in memory. The guest runs execute_code (CodeAct) and web_fetch.
+// Each web_fetch call waits for the person: the backend emits a
+// tool_approval_request, and the session's tool_approval_response goes back
+// through ProviderHost::answerApproval.
 //
 // GUI thread only. Host results arrive on Host threads and come back to this
 // object through a receiver before any Reply or Events call.
@@ -51,9 +54,16 @@ private:
   };
   struct Turn {
     nodetool::host::Task task;
-    QString text;
-    QJsonArray calls;
+    QString text;     // streamed since the last stored assistant message
+    QJsonArray calls; // calls of that assistant message
+    bool usedTools = false;
   };
+  struct Approval {
+    QString threadId;
+    std::uint64_t turnId = 0;
+    std::string id;
+  };
+  void flushAssistant(const QString &threadId, Turn &turn);
   Thread &thread(const QString &id);
   void later(Reply reply, QJsonValue result, QString error);
   void answerProviders(bool catalog, Reply reply);
@@ -64,6 +74,8 @@ private:
   void onEnd(const QString &threadId,
              nodetool::host::Result<nodetool::host::ChatEnd> end);
   void deliver(const QString &threadId, QJsonObject event);
+  // Adds a message to the history without an event.
+  void store(const QString &threadId, QJsonObject message);
   void keep(nodetool::host::Task task);
 
   std::unique_ptr<nodetool::host::ProviderHost> m_host;
@@ -71,6 +83,8 @@ private:
   QString m_openError;
   QHash<QString, Thread> m_threads;
   std::map<QString, Turn> m_turns;
+  // approval_id -> the open approval of a running turn
+  QHash<QString, Approval> m_approvals;
   std::vector<nodetool::host::Task> m_calls;
   // One listModels per picker load, shared by the per-provider calls.
   std::optional<QJsonArray> m_models;
