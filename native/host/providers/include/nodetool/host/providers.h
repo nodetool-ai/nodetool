@@ -51,20 +51,47 @@ struct ChatMessage {
     std::string toolCallId;               // tool results
 };
 struct ToolSpec { std::string name, description, inputSchemaJson; };
+// The guest ran a tool of an agent turn. `resultJson` is the result as JSON.
+struct ToolResultChunk {
+    std::string id, name, resultJson;
+    bool isError = false;
+};
 struct ChatChunk {
-    enum class Kind : std::uint8_t { Text, Thinking, ToolCall } kind = Kind::Text;
+    enum class Kind : std::uint8_t { Text, Thinking, ToolCall, ToolResult } kind = Kind::Text;
     std::string text;
     ToolCallChunk toolCall;
+    ToolResultChunk toolResult; // Kind::ToolResult, agent turns only
 };
 struct ChatEnd {
     std::uint64_t inputTokens = 0, outputTokens = 0;
     std::optional<double> costUsd;
+    // Agent turns: the messages the turn added after the history, starting
+    // with the user message. The caller stores them.
+    std::vector<ChatMessage> added;
 };
 struct ChatRequest {
     std::string providerId, model;
     std::vector<ChatMessage> messages;
     std::vector<ToolSpec> tools;
     std::optional<std::uint32_t> maxTokens;
+    Priority priority = Priority::Interactive;
+};
+
+// Tools the provider guest runs itself in an agent turn (design D24).
+enum class GuestTool : std::uint8_t {
+    CodeAct, // execute_code: JavaScript in a separate QuickJS runtime
+    WebFetch // web_fetch: a GET through Provider net under the safeFetch rule
+};
+
+// One agent turn: the chat loop runs in the provider guest and runs the
+// tools. History stays with the caller. No tool here needs an approval.
+struct TurnRequest {
+    std::string providerId, model;
+    std::string system;                // empty: none
+    std::vector<ChatMessage> history;  // earlier messages, no system message
+    std::string userInput;
+    std::vector<GuestTool> tools;
+    std::uint32_t maxIterations = 25;
     Priority priority = Priority::Interactive;
 };
 
@@ -144,6 +171,9 @@ struct ProviderOptions {
 // waits for it.
 class ProviderHost : public Providers {
 public:
+    // Runs one agent turn in the guest. The stream carries text, tool calls
+    // and tool results. Cancel also stops a running CodeAct action.
+    virtual ChatStream runTurn(TurnRequest request) = 0;
     // Thread-safe probes.
     virtual ProviderGuestStats stats() = 0;
     // Tests: whether any live guest heap block holds `needle`. Needs trackGuestHeap.

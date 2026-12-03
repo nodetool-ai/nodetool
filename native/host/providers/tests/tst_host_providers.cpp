@@ -1,6 +1,6 @@
 // Provider guest tests against loopback fake vendors. No live vendor calls.
 // tst_host_providers <case>: stream, tool, cancel, heap, redirect, refused,
-// models, grants, then, bench.
+// models, grants, then, bench, agent_code, agent_tool_error, agent_cancel.
 #include "fake_vendor_server.h"
 #include "nodetool/host/providers.h"
 
@@ -58,6 +58,7 @@ struct Setup {
 std::unique_ptr<ProviderHost> openHost(const Setup& s) {
     ProviderOptions options;
     options.guestBundle = NODETOOL_PROVIDER_GUEST_BUNDLE;
+    if (const char* bundle = std::getenv("NODETOOL_PROVIDER_GUEST_BUNDLE_OVERRIDE")) options.guestBundle = bundle; // bench: compare bundles
     options.baseUrls = s.baseUrls;
     options.secrets = std::make_shared<MapSecrets>(std::map<std::string, std::string>{
         {"OPENAI_API_KEY", kKey}, {"ANTHROPIC_API_KEY", kKey}});
@@ -174,6 +175,97 @@ void testCancel() {
         require(closeMs <= 100, "socket closed " + std::to_string(closeMs) + " ms after cancel");
         std::cout << dialectName(d) << " cancel ok: next " << nextMs << " ms, socket " << closeMs << " ms\n";
     }
+}
+
+TurnRequest turn(const std::string& scenario, std::vector<GuestTool> tools) {
+    TurnRequest r;
+    r.providerId = "openai";
+    r.model = "gpt-4o-mini";
+    r.userInput = scenario;
+    r.tools = std::move(tools);
+    return r;
+}
+
+struct TurnCollected {
+    std::string text;
+    std::vector<ToolCallChunk> calls;
+    std::vector<ToolResultChunk> results;
+    std::optional<Error> error;
+};
+
+TurnCollected collectTurn(ChatStream& stream) {
+    TurnCollected out;
+    for (;;) {
+        auto next = stream.next();
+        if (!next) { out.error = next.error(); return out; }
+        if (next.value().empty()) return out;
+        for (const auto& c : next.value()) {
+            if (c.kind == ChatChunk::Kind::ToolCall) out.calls.push_back(c.toolCall);
+            else if (c.kind == ChatChunk::Kind::ToolResult) out.results.push_back(c.toolResult);
+            else if (c.kind == ChatChunk::Kind::Text) out.text += c.text;
+        }
+    }
+}
+
+// CodeAct runs 1 + 2 in the guest; its result goes to the vendor and back.
+void testAgentCode() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    auto host = openHost({{{"openai", server.origin()}}});
+    auto stream = host->runTurn(turn("SCENARIO:agent-code", {GuestTool::CodeAct, GuestTool::WebFetch}));
+    auto got = collectTurn(stream);
+    require(!got.error, "agent turn failed: " + (got.error ? got.error->message : ""));
+    require(got.calls.size() == 1 && got.calls[0].name == "execute_code", "tool calls: " + std::to_string(got.calls.size()));
+    require(got.results.size() == 1, "tool results: " + std::to_string(got.results.size()));
+    const auto& r = got.results[0];
+    require(r.id == got.calls[0].id && !r.isError, "result id or error flag wrong: " + r.resultJson);
+    require(r.resultJson.find(R"(\"result\":3)") != std::string::npos, "result was " + r.resultJson);
+    require(got.text == "Done.", "final text '" + got.text + "'");
+    auto end = stream.end();
+    require(end.has_value() && end.value().added.size() == 4, "added messages wrong");
+    require(end.value().added[2].role == ChatMessage::Role::Tool, "third added message is not the tool result");
+    const auto reqs = server.requests();
+    require(reqs.size() == 2 && reqs[1].body.find(R"(\"result\":3)") != std::string::npos, "vendor did not get the result");
+    require(reqs[0].body.find("web_fetch") != std::string::npos, "web_fetch not offered");
+    std::cout << "agent code ok\n";
+}
+
+// A tool that throws (a fetch Provider net refuses) yields an error result.
+void testAgentToolError() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    auto host = openHost({{{"openai", server.origin()}}});
+    auto stream = host->runTurn(turn("SCENARIO:agent-fetch", {GuestTool::WebFetch}));
+    auto got = collectTurn(stream);
+    require(!got.error, "agent turn failed: " + (got.error ? got.error->message : ""));
+    require(got.results.size() == 1, "tool results: " + std::to_string(got.results.size()));
+    require(got.results[0].isError, "not an error result: " + got.results[0].resultJson);
+    require(got.results[0].resultJson.find("web_fetch") != std::string::npos, "result was " + got.results[0].resultJson);
+    require(got.text == "Done.", "final text '" + got.text + "'");
+    std::cout << "agent tool error ok: " << got.results[0].resultJson << "\n";
+}
+
+// Cancel during a CodeAct busy loop ends the turn, and the guest runs the
+// next turn.
+void testAgentCancel() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    auto host = openHost({{{"openai", server.origin()}}});
+    auto stream = host->runTurn(turn("SCENARIO:agent-spin", {GuestTool::CodeAct}));
+    bool called = false;
+    while (!called) {
+        auto next = stream.next();
+        require(next.has_value() && !next.value().empty(), "turn ended before the tool call");
+        for (const auto& c : next.value()) called = called || c.kind == ChatChunk::Kind::ToolCall;
+    }
+    std::this_thread::sleep_for(200ms);
+    const auto cancelAt = Clock::now();
+    stream.cancel();
+    auto last = stream.next();
+    require(!last && last.error().code == Errc::Cancelled, "next did not end with Cancelled");
+    auto again = host->runTurn(turn("SCENARIO:agent-code", {GuestTool::CodeAct}));
+    auto got = collectTurn(again);
+    const double ms2 = ms(Clock::now() - cancelAt);
+    require(!got.error && got.text == "Done.", "the guest did not run the next turn: " + (got.error ? got.error->message : got.text));
+    require(ms2 < 5000, "next turn finished " + std::to_string(ms2) + " ms after cancel");
+    std::cout << "agent cancel ok: next turn done " << ms2 << " ms after cancel\n";
 }
 
 void testHeap() {
@@ -339,7 +431,8 @@ int main(int argc, char** argv) try {
     const std::map<std::string, void (*)()> cases{
         {"stream", testStream}, {"tool", testTool}, {"cancel", testCancel}, {"heap", testHeap},
         {"redirect", testRedirect}, {"refused", testRefused}, {"models", testModels},
-        {"grants", testGrants}, {"then", testThen}, {"bench", bench}};
+        {"grants", testGrants}, {"then", testThen}, {"bench", bench},
+        {"agent_code", testAgentCode}, {"agent_tool_error", testAgentToolError}, {"agent_cancel", testAgentCancel}};
     try {
         if (which == "all") {
             for (const auto& [name, fn] : cases) if (name != "bench") fn();

@@ -12,6 +12,10 @@ export default defineConfig({
         replacement: resolve(__dirname, "../agents/src/js-sandbox.ts")
       },
       {
+        find: "@nodetool-ai/agents/chat-loop",
+        replacement: resolve(__dirname, "../agents/src/chat-loop.ts")
+      },
+      {
         find: "@nodetool-ai/agents",
         replacement: resolve(__dirname, "../agents/src/index.ts")
       },

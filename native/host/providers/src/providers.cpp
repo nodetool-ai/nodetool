@@ -12,10 +12,16 @@
 //   lane hold it by shared_ptr.
 // - detail::ChatState is shared by the ChatStream, the guest thread and a
 //   Receiver's queued delivery. Its mutex guards every field.
+// - CodeAct of an agent turn runs in the graph runner's sandbox sessions, on
+//   a js::Engine per turn that GuestThread owns and destroys when the turn
+//   ends. The turn's cancel flag is an atomic shared with the ChatState's
+//   cancel hook, so a cancel interrupts a running action from any thread.
 #include "nodetool/host/providers.h"
 
 #include "nodetool/host/detail/thread_role.h"
 #include "nodetool/host/lane.h"
+#include "host/sandbox_session.h"
+#include "js/engine.h"
 #include "provider_net.h"
 #include "web/qjs_util.h"
 #include "web/web_abort.h"
@@ -336,6 +342,14 @@ std::string exceptionText(JSContext* ctx, JSValueConst ex) {
 
 // Guest thread only. Lives on the guest thread's stack.
 class GuestThread final : public web::HostServices {
+    // The CodeAct sandbox of one agent turn.
+    struct TurnSandbox {
+        std::shared_ptr<std::atomic<bool>> cancel; // shared with the ChatState cancel hook
+        std::unique_ptr<gr::js::Engine> engine;
+        gr::js::Value api;                         // declared after engine: freed first
+    };
+    struct SessionRef { std::uint64_t turn = 0; double inner = 0; };
+
 public:
     GuestThread(std::shared_ptr<Inbox> inbox, std::shared_ptr<const web::EgressTable> table, bool trackHeap,
                 GuestHeap& heap)
@@ -372,6 +386,8 @@ public:
         m_net->shutdown();
         for (auto& [id, h] : m_handlers) h.end(Json{{"ok", false}, {"cancelled", true}});
         m_handlers.clear();
+        m_sessions.clear();
+        m_sandboxes.clear();
         m_bridge->clearAll(m_rt.get());
         m_timers.clear();
         m_ctx.reset();
@@ -425,7 +441,15 @@ public:
         drainJobs();
     }
 
-    void dropHandler(std::uint64_t id) { m_handlers.erase(id); }
+    void dropHandler(std::uint64_t id) {
+        m_handlers.erase(id);
+        endTurn(id);
+    }
+
+    // Registers the cancel flag of agent turn `id` before the turn starts.
+    void beginTurn(std::uint64_t id, std::shared_ptr<std::atomic<bool>> cancel) {
+        m_sandboxes[id].cancel = std::move(cancel);
+    }
 
     // Runs until the inbox stops.
     void loop() {
@@ -528,11 +552,76 @@ private:
     }
 
     void finishHandler(std::uint64_t id, Json value) {
+        endTurn(id);
         auto it = m_handlers.find(id);
         if (it == m_handlers.end()) return;
         auto end = std::move(it->second.end);
         m_handlers.erase(it);
         end(std::move(value));
+    }
+
+    // Destroys the turn's sandbox engine and the sessions on it.
+    void endTurn(std::uint64_t turn) {
+        std::erase_if(m_sessions, [turn](const auto& kv) { return kv.second.turn == turn; });
+        m_sandboxes.erase(turn);
+    }
+
+    // The sandbox engine of `turn`, created on first use. Throws on failure.
+    TurnSandbox& sandboxFor(std::uint64_t turn) {
+        auto& box = m_sandboxes[turn];
+        if (!box.cancel) box.cancel = std::make_shared<std::atomic<bool>>(false);
+        if (!box.engine) {
+            box.engine = gr::js::createQuickJsEngine();
+            box.api = box.engine->object();
+            gr::host::installSandboxSessions(*box.engine, box.api, [flag = box.cancel] { return flag->load(); });
+        }
+        return box;
+    }
+
+    // __host.sandbox.<op>: string calls forwarded to the turn's engine.
+    static JSValue jsSandbox(JSContext* c, JSValueConst, int argc, JSValueConst* argv, int magic) {
+        auto& g = self(c);
+        try {
+            if (magic == 0) { // start(turn, optionsJson) -> id
+                if (argc < 2) return JS_ThrowTypeError(c, "start(turn, options)");
+                double turn = 0;
+                JS_ToFloat64(c, &turn, argv[0]);
+                auto& box = g.sandboxFor(std::uint64_t(turn));
+                auto& e = *box.engine;
+                auto inner = e.call(e.get(box.api, "start"), box.api, {e.string(web::jsToString(c, argv[1]))});
+                const auto id = g.m_nextSession++;
+                g.m_sessions[id] = {std::uint64_t(turn), e.toNumber(inner)};
+                return JS_NewFloat64(c, double(id));
+            }
+            double id = 0;
+            if (argc < 1 || JS_ToFloat64(c, &id, argv[0]) != 0) return JS_ThrowTypeError(c, "sandbox id expected");
+            auto it = g.m_sessions.find(std::uint64_t(id));
+            if (it == g.m_sessions.end()) {
+                if (magic == 3) return JS_UNDEFINED;
+                return JS_ThrowInternalError(c, "the sandbox session has ended");
+            }
+            auto box = g.m_sandboxes.find(it->second.turn);
+            if (box == g.m_sandboxes.end() || !box->second.engine) return JS_ThrowInternalError(c, "the sandbox session has ended");
+            auto& e = *box->second.engine;
+            const auto& api = box->second.api;
+            const auto inner = e.number(it->second.inner);
+            if (magic == 1) { // step(id) -> json
+                return JS_NewString(c, e.toString(e.call(e.get(api, "step"), api, {inner})).c_str());
+            }
+            if (magic == 2) { // resume(id, token, valueJson, isError)
+                if (argc < 4) return JS_ThrowTypeError(c, "resume(id, token, value, isError)");
+                double token = 0;
+                JS_ToFloat64(c, &token, argv[1]);
+                e.call(e.get(api, "resume"), api,
+                       {inner, e.number(token), e.string(web::jsToString(c, argv[2])), e.boolean(JS_ToBool(c, argv[3]) != 0)});
+                return JS_UNDEFINED;
+            }
+            e.call(e.get(api, "close"), api, {inner}); // close(id)
+            g.m_sessions.erase(it);
+            return JS_UNDEFINED;
+        } catch (const std::exception& ex) {
+            return JS_ThrowInternalError(c, "%s", ex.what());
+        }
     }
 
     static JSValue jsTimer(JSContext* c, int argc, JSValueConst* argv, bool repeating) {
@@ -594,6 +683,12 @@ private:
         web::ScopedValue host(c, JS_NewObject(c));
         JS_SetPropertyStr(c, host.get(), "emit", JS_NewCFunction(c, jsEmit, "emit", 2));
         JS_SetPropertyStr(c, host.get(), "end", JS_NewCFunction(c, jsEnd, "end", 2));
+        web::ScopedValue sandbox(c, JS_NewObject(c));
+        JS_SetPropertyStr(c, sandbox.get(), "start", JS_NewCFunctionMagic(c, jsSandbox, "start", 2, JS_CFUNC_generic_magic, 0));
+        JS_SetPropertyStr(c, sandbox.get(), "step", JS_NewCFunctionMagic(c, jsSandbox, "step", 1, JS_CFUNC_generic_magic, 1));
+        JS_SetPropertyStr(c, sandbox.get(), "resume", JS_NewCFunctionMagic(c, jsSandbox, "resume", 4, JS_CFUNC_generic_magic, 2));
+        JS_SetPropertyStr(c, sandbox.get(), "close", JS_NewCFunctionMagic(c, jsSandbox, "close", 1, JS_CFUNC_generic_magic, 3));
+        JS_SetPropertyStr(c, host.get(), "sandbox", sandbox.release());
         JS_SetPropertyStr(c, global.get(), "__host", host.release());
     }
 
@@ -607,6 +702,9 @@ private:
     std::uint64_t m_nextTimer = 1;
     std::unordered_map<std::uint64_t, Handler> m_handlers;
     std::string m_broken;
+    std::unordered_map<std::uint64_t, TurnSandbox> m_sandboxes;
+    std::map<std::uint64_t, SessionRef> m_sessions;
+    std::uint64_t m_nextSession = 1;
 };
 
 // Thread-safe. Owns the guest thread and joins it on destruction.
@@ -732,9 +830,9 @@ const char* roleName(ChatMessage::Role role) {
     return "user";
 }
 
-std::string requestJson(const ChatRequest& r) {
+Json messagesJson(const std::vector<ChatMessage>& list) {
     Json messages = Json::array();
-    for (const auto& m : r.messages) {
+    for (const auto& m : list) {
         Json j{{"role", roleName(m.role)}, {"content", m.text}};
         if (!m.toolCallId.empty()) j["toolCallId"] = m.toolCallId;
         if (!m.toolCalls.empty()) {
@@ -744,6 +842,11 @@ std::string requestJson(const ChatRequest& r) {
         }
         messages.push_back(std::move(j));
     }
+    return messages;
+}
+
+std::string requestJson(const ChatRequest& r) {
+    Json messages = messagesJson(r.messages);
     Json tools = Json::array();
     for (const auto& t : r.tools) {
         tools.push_back({{"name", t.name}, {"description", t.description}, {"inputSchema", t.inputSchemaJson}});
@@ -753,10 +856,51 @@ std::string requestJson(const ChatRequest& r) {
     return out.dump();
 }
 
+std::string turnJson(const TurnRequest& r) {
+    Json tools = Json::array();
+    for (auto t : r.tools) tools.push_back(t == GuestTool::CodeAct ? "execute_code" : "web_fetch");
+    return Json{{"providerId", r.providerId}, {"model", r.model}, {"system", r.system},
+                {"history", messagesJson(r.history)}, {"userInput", r.userInput},
+                {"tools", tools}, {"maxIterations", r.maxIterations}}.dump();
+}
+
+ChatMessage::Role roleFrom(const std::string& role) {
+    if (role == "system") return ChatMessage::Role::System;
+    if (role == "assistant") return ChatMessage::Role::Assistant;
+    if (role == "tool") return ChatMessage::Role::Tool;
+    return ChatMessage::Role::User;
+}
+
+std::vector<ChatMessage> messagesFrom(const Json& list) {
+    std::vector<ChatMessage> out;
+    if (!list.is_array()) return out;
+    for (const auto& m : list) {
+        ChatMessage msg{roleFrom(m.value("role", std::string("user"))), m.value("content", std::string()), {}, m.value("toolCallId", std::string())};
+        if (auto calls = m.find("toolCalls"); calls != m.end() && calls->is_array()) {
+            for (const auto& c : *calls) {
+                msg.toolCalls.push_back({c.value("id", std::string()), c.value("name", std::string()), c.value("args", std::string("{}"))});
+            }
+        }
+        out.push_back(std::move(msg));
+    }
+    return out;
+}
+
+ChatEnd endFrom(const Json& end) {
+    ChatEnd e{end.value("inputTokens", std::uint64_t(0)), end.value("outputTokens", std::uint64_t(0)), std::nullopt, {}};
+    if (end.contains("costUsd") && end["costUsd"].is_number()) e.costUsd = end["costUsd"].get<double>();
+    if (end.contains("added")) e.added = messagesFrom(end["added"]);
+    return e;
+}
+
 ChatChunk chunkFrom(const Json& j) {
     ChatChunk c;
     const auto kind = j.value("kind", std::string("text"));
-    if (kind == "toolCall") {
+    if (kind == "toolResult") {
+        c.kind = ChatChunk::Kind::ToolResult;
+        c.toolResult = {j.value("id", std::string()), j.value("name", std::string()), j.value("result", std::string("null")),
+                        j.value("isError", false)};
+    } else if (kind == "toolCall") {
         c.kind = ChatChunk::Kind::ToolCall;
         c.toolCall = {j.value("id", std::string()), j.value("name", std::string()), j.value("args", std::string("{}"))};
     } else {
@@ -855,22 +999,38 @@ public:
     }
 
     ChatStream chat(ChatRequest request) override {
+        auto json = requestJson(request);
+        return start("chat", request.providerId, request.priority, std::move(json), nullptr);
+    }
+
+    ChatStream runTurn(TurnRequest request) override {
+        auto json = turnJson(request);
+        return start("turn", request.providerId, request.priority, std::move(json),
+                     std::make_shared<std::atomic<bool>>(false));
+    }
+
+private:
+    // Starts a streamed guest call. `sandboxCancel` non-null: an agent turn,
+    // whose flag a cancel sets at once to stop a running CodeAct action.
+    ChatStream start(const char* method, const std::string& providerId, Priority priority, std::string json,
+                     std::shared_ptr<std::atomic<bool>> sandboxCancel) {
         auto state = std::make_shared<detail::ChatState>();
         ChatStream stream(state);
-        if (!m_grants.providerChat || !m_shared->granted(request.providerId)) {
-            state->finish(Error{Errc::NotGranted, "no chat grant for provider " + request.providerId, request.providerId});
+        if (!m_grants.providerChat || !m_shared->granted(providerId)) {
+            state->finish(Error{Errc::NotGranted, "no chat grant for provider " + providerId, providerId});
             return stream;
         }
-        const auto offered = find(request.providerId);
+        const auto offered = find(providerId);
         if (!offered) {
-            state->finish(Error{Errc::Unsupported, "provider not offered: " + request.providerId, request.providerId});
+            state->finish(Error{Errc::Unsupported, "provider not offered: " + providerId, providerId});
             return stream;
         }
         const auto id = m_nextId.fetch_add(1);
         std::weak_ptr<Inbox> weakInbox = m_guest->inbox();
         {
             std::lock_guard lock(state->mutex);
-            state->cancelGuest = [weakInbox, id] {
+            state->cancelGuest = [weakInbox, id, sandboxCancel] {
+                if (sandboxCancel) sandboxCancel->store(true);
                 if (auto inbox = weakInbox.lock()) {
                     inbox->post([id](GuestThread& g) {
                         g.dropHandler(id);
@@ -880,8 +1040,7 @@ public:
             };
         }
         std::weak_ptr<detail::ChatState> weak = state;
-        auto json = requestJson(request);
-        auto posted = m_work.post(request.priority, [shared = m_shared, weak, weakInbox, id, p = *offered, json = std::move(json)](std::stop_token) {
+        auto posted = m_work.post(priority, [shared = m_shared, weak, weakInbox, id, p = *offered, json = std::move(json), method, sandboxCancel](std::stop_token) {
             auto s = weak.lock();
             if (!s) return;
             if (!shared->readKey(p)) {
@@ -889,22 +1048,21 @@ public:
                 return;
             }
             auto inbox = weakInbox.lock();
-            const bool ok = inbox && inbox->post([weak, id, json](GuestThread& g) {
+            const bool ok = inbox && inbox->post([weak, id, json, method, sandboxCancel](GuestThread& g) {
                 auto live = weak.lock();
                 if (!live) return;
                 {
                     std::lock_guard lock(live->mutex);
                     if (live->end) return;
                 }
-                g.call("chat", id, json, Handler{
+                if (sandboxCancel) g.beginTurn(id, sandboxCancel);
+                g.call(method, id, json, Handler{
                     [weak](Json chunk) { if (auto st = weak.lock()) st->push(chunkFrom(chunk)); },
                     [weak](Json end) {
                         auto st = weak.lock();
                         if (!st) return;
                         if (!end.value("ok", false)) { st->finish(guestError(end)); return; }
-                        ChatEnd e{end.value("inputTokens", std::uint64_t(0)), end.value("outputTokens", std::uint64_t(0)), std::nullopt};
-                        if (end.contains("costUsd") && end["costUsd"].is_number()) e.costUsd = end["costUsd"].get<double>();
-                        st->finish(e);
+                        st->finish(endFrom(end));
                     }});
             });
             if (!ok) s->finish(Error{Errc::Internal, "the provider guest is not running", {}});
@@ -913,6 +1071,7 @@ public:
         return stream;
     }
 
+public:
     Op<Embeddings> embed(EmbeddingRequest) override {
         Completion<Embeddings> done;
         done.complete(Error{Errc::Unsupported, "embed is not in this version", {}});

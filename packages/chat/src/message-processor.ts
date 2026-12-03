@@ -28,7 +28,7 @@ import {
   extractInjectableImages,
   stripImagePayload,
   truncateToolResult
-} from "@nodetool-ai/agents";
+} from "@nodetool-ai/agents/chat-loop";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -194,7 +194,18 @@ export async function processChat(opts: {
   const executeTool = async (
     toolCall: ToolCall
   ): Promise<string | MessageContent[]> => {
-    const executed = await runTool(context, toolCall, tools);
+    let executed: ExecutedToolCall;
+    try {
+      executed = await runTool(context, toolCall, tools);
+    } catch (err) {
+      // generateLoop turns the throw into the tool message. Report the same
+      // text here so a caller sees a result for every tool call.
+      const message = err instanceof Error ? err.message : String(err);
+      callbacks?.onToolResult?.(toolCall, {
+        error: `Error executing tool "${toolCall.name}": ${message}`
+      });
+      throw err;
+    }
     callbacks?.onToolResult?.(toolCall, executed.result);
 
     // A view-image-style result carries pixels the model asked for. Forward

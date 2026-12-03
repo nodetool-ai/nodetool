@@ -41,11 +41,14 @@ endif()
 find_program(HOST_PROVIDERS_NODE node REQUIRED)
 set(NODETOOL_PROVIDER_GUEST_BUNDLE "${CMAKE_CURRENT_BINARY_DIR}/provider-guest.js")
 file(GLOB_RECURSE PROVIDER_GUEST_INPUTS CONFIGURE_DEPENDS
-    ${CMAKE_CURRENT_LIST_DIR}/../../../packages/runtime/src/providers/*.ts)
+    ${CMAKE_CURRENT_LIST_DIR}/../../../packages/runtime/src/*.ts
+    ${CMAKE_CURRENT_LIST_DIR}/../../../packages/chat/src/*.ts
+    ${CMAKE_CURRENT_LIST_DIR}/../../../packages/agents/src/*.ts
+    ${CMAKE_CURRENT_LIST_DIR}/guest/*.mjs)
 add_custom_command(
     OUTPUT "${NODETOOL_PROVIDER_GUEST_BUNDLE}"
     COMMAND "${HOST_PROVIDERS_NODE}" "${CMAKE_CURRENT_LIST_DIR}/guest/build.mjs" "${NODETOOL_PROVIDER_GUEST_BUNDLE}"
-    DEPENDS guest/entry.mjs guest/build.mjs ${PROVIDER_GUEST_INPUTS}
+    DEPENDS ${PROVIDER_GUEST_INPUTS}
     WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
     VERBATIM)
 add_custom_target(provider_guest_bundle DEPENDS "${NODETOOL_PROVIDER_GUEST_BUNDLE}")
@@ -56,7 +59,7 @@ if(BUILD_TESTING)
     target_compile_definitions(tst_host_providers PRIVATE
         NODETOOL_PROVIDER_GUEST_BUNDLE="${NODETOOL_PROVIDER_GUEST_BUNDLE}")
     target_link_libraries(tst_host_providers PRIVATE nodetool_host_providers)
-    foreach(case IN ITEMS stream tool cancel heap redirect refused models grants then)
+    foreach(case IN ITEMS stream tool cancel heap redirect refused models grants then agent_code agent_tool_error agent_cancel)
         add_test(NAME host_providers_${case} COMMAND tst_host_providers ${case})
         set_tests_properties(host_providers_${case} PROPERTIES
             TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

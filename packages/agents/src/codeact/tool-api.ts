@@ -22,7 +22,7 @@ import type {
 } from "@nodetool-ai/runtime";
 import { missingPackDetailsOf, missingPackText, sandboxCapabilitySpecifier } from "@nodetool-ai/protocol";
 
-import { capabilityModuleOf } from "../capabilities/registry.js";
+import { capabilityModuleOf } from "../capabilities/metadata.js";
 import { MAX_ACTION_IMAGES } from "../constants.js";
 import { Tool } from "../tools/base-tool.js";
 import { TOOL_CALL_ID_FIELD } from "../tools/subtask-fields.js";

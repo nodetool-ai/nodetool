@@ -23,6 +23,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 namespace fake_vendor {
@@ -195,6 +196,9 @@ private:
         const bool slow = req.body.find("SCENARIO:slow") != std::string::npos;
         if (!sendAll(fd, "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n")) return false;
         std::vector<std::pair<std::string, std::string>> events = m_dialect == Dialect::OpenAI ? openaiEvents(tool) : anthropicEvents(tool);
+        if (m_dialect == Dialect::OpenAI) {
+            if (auto agent = agentEvents(req.body)) events = std::move(*agent);
+        }
         if (slow) {
             const auto [head, tail] = m_dialect == Dialect::OpenAI ? openaiSlow() : anthropicSlow();
             for (const auto& e : head) if (!sendAll(fd, sseChunk(e.first, e.second))) return false;
@@ -213,6 +217,38 @@ private:
     }
 
     using Events = std::vector<std::pair<std::string, std::string>>;
+
+    static std::string jsonString(const std::string& text) {
+        std::string out = "\"";
+        for (char ch : text) {
+            if (ch == '"' || ch == '\\') { out += '\\'; out += ch; }
+            else if (ch == '\n') out += "\\n";
+            else out += ch;
+        }
+        return out + "\"";
+    }
+    // Agent turns (OpenAI dialect): round 1 calls one tool, the round after a
+    // tool result answers "Done.". SCENARIO:agent-code runs 1 + 2 in CodeAct,
+    // agent-fetch fetches a private address, agent-spin runs a busy loop.
+    static std::optional<Events> agentEvents(const std::string& body) {
+        static const std::vector<std::tuple<std::string, std::string, std::string>> scenarios{
+            {"SCENARIO:agent-code", "execute_code", R"({"code":"return 1 + 2;"})"},
+            {"SCENARIO:agent-fetch", "web_fetch", R"({"url":"https://10.0.0.1/secret"})"},
+            {"SCENARIO:agent-spin", "execute_code", R"({"code":"while (true) {}"})"}};
+        for (const auto& [marker, name, args] : scenarios) {
+            if (body.find(marker) == std::string::npos) continue;
+            const std::string pre = R"({"id":"c1","object":"chat.completion.chunk","created":1,"model":"gpt-4o-mini","choices":[{"index":0,"delta":)";
+            if (body.find(R"("role":"tool")") != std::string::npos) {
+                return Events{{"", pre + R"({"role":"assistant","content":"Done."},"finish_reason":null}]})"},
+                              {"", pre + R"({},"finish_reason":"stop"}]})"},
+                              {"", "[DONE]"}};
+            }
+            return Events{{"", pre + R"({"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":")" + name + R"(","arguments":)" + jsonString(args) + R"(}}]},"finish_reason":null}]})"},
+                          {"", pre + R"({},"finish_reason":"tool_calls"}]})"},
+                          {"", "[DONE]"}};
+        }
+        return std::nullopt;
+    }
     static Events openaiEvents(bool tool) {
         const std::string pre = R"({"id":"c1","object":"chat.completion.chunk","created":1,"model":"gpt-4o-mini","choices":[{"index":0,"delta":)";
         if (tool) {

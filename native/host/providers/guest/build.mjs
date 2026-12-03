@@ -21,7 +21,10 @@ const BLOCKED = new Set([
   "undici", "sharp", "ws", "node-av", "@napi-rs/canvas", "mediabunny",
   "@mediabunny/server", "node-llama-cpp", "@fugood/whisper.node",
   "onnxruntime-node", "onnxruntime-common", "@huggingface/transformers",
-  "playwright", "playwright-core", "@nodetool-ai/browser"
+  "playwright", "playwright-core", "@nodetool-ai/browser",
+  // The Node QuickJS worker's virtual file system. CodeAct here runs on the
+  // Host's sandbox, and memfs needs Node at load.
+  "memfs"
 ]);
 
 const blocked = {
@@ -55,6 +58,21 @@ const blocked = {
   }
 };
 
+// The agent loop's packages, cut to what the guest runs: the runtime names
+// from their own files (runtime-slice.mjs), no capability modules
+// (capability-loaders.mjs) and CodeAct on the Host's sandbox (sandbox.mjs).
+const swaps = {
+  name: "provider-guest-swaps",
+  setup(b) {
+    b.onResolve({ filter: /^@nodetool-ai\/runtime$/ }, (a) =>
+      a.importer === join(here, "runtime-slice.mjs") ? undefined : { path: join(here, "runtime-slice.mjs") });
+    b.onResolve({ filter: /[\\/]module-loaders\.js$/ }, (a) =>
+      /[\\/]agents[\\/]src[\\/]capabilities[\\/]/.test(a.importer) ? { path: join(here, "capability-loaders.mjs") } : undefined);
+    b.onResolve({ filter: /[\\/]js-sandbox\.js$/ }, (a) =>
+      /[\\/]agents[\\/]src[\\/]codeact[\\/]/.test(a.importer) ? { path: join(here, "sandbox.mjs") } : undefined);
+  }
+};
+
 const result = await build({
   entryPoints: [join(here, "entry.mjs")],
   outfile: out,
@@ -62,14 +80,14 @@ const result = await build({
   format: "esm",
   platform: "browser",
   mainFields: ["module", "main"],
-  conditions: ["import", "default"],
+  conditions: ["nodetool-dev", "import", "default"],
   target: "es2022",
   minifySyntax: true,
   minifyWhitespace: true,
   legalComments: "none",
   metafile: true,
   logLevel: "warning",
-  plugins: [blocked]
+  plugins: [blocked, swaps]
 });
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(`${out}.meta.json`, JSON.stringify(result.metafile));

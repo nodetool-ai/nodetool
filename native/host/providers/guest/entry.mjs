@@ -6,6 +6,7 @@ import { OpenAIProvider } from "../../../../packages/runtime/src/providers/opena
 import { AnthropicProvider } from "../../../../packages/runtime/src/providers/anthropic-provider.ts";
 import { GeminiProvider } from "../../../../packages/runtime/src/providers/gemini-provider.ts";
 import { GroqProvider } from "../../../../packages/runtime/src/providers/groq-provider.ts";
+import { runTurn } from "./agent-turn.mjs";
 
 const KEY = "host-injected";
 
@@ -104,6 +105,32 @@ async function runChat(id, request) {
   }
 }
 
+async function runAgentTurn(id, request) {
+  const controller = new AbortController();
+  running.set(id, controller);
+  try {
+    const p = provider(request.providerId);
+    const before = { ...(p.usageTotals ?? {}) };
+    const added = await runTurn(id, request, p, controller, (event) => {
+      if (!controller.signal.aborted) globalThis.__host.emit(id, JSON.stringify(event));
+    });
+    if (controller.signal.aborted) throw controller.signal.reason ?? new Error("cancelled");
+    const usage = p.usageTotals ?? {};
+    globalThis.__host.end(id, JSON.stringify({
+      ok: true,
+      inputTokens: (usage.inputTokens ?? 0) - (before.inputTokens ?? 0),
+      outputTokens: (usage.outputTokens ?? 0) - (before.outputTokens ?? 0),
+      costUsd: null,
+      added
+    }));
+  } catch (err) {
+    if (controller.signal.aborted) globalThis.__host.end(id, JSON.stringify({ ok: false, cancelled: true }));
+    else globalThis.__host.end(id, JSON.stringify({ ok: false, error: errorText(err) }));
+  } finally {
+    running.delete(id);
+  }
+}
+
 async function runListModels(id, providerIds) {
   const settled = await Promise.allSettled(
     providerIds.map((pid) => provider(pid).getAvailableLanguageModels())
@@ -123,6 +150,7 @@ async function runListModels(id, providerIds) {
 globalThis.__providers = {
   offered: () => JSON.stringify(Object.keys(FACTORIES)),
   chat: (id, json) => { void runChat(id, JSON.parse(json)); },
+  turn: (id, json) => { void runAgentTurn(id, JSON.parse(json)); },
   listModels: (id, json) => { void runListModels(id, JSON.parse(json)); },
   cancel: (id) => { running.get(id)?.abort(); }
 };

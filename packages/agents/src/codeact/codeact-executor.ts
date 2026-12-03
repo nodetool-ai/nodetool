@@ -57,7 +57,7 @@ import {
 import type { CapabilityRun } from "../capabilities/types.js";
 import { sandboxCapabilitySpecifier } from "@nodetool-ai/protocol";
 
-import { capabilityModuleOf } from "../capabilities/registry.js";
+import { capabilityModuleOf } from "../capabilities/metadata.js";
 import {
   graftedModuleFor,
   mountCapabilityModules,
