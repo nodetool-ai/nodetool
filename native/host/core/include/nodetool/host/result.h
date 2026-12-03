@@ -10,8 +10,8 @@
 #include <span>
 #include <stop_token>
 #include <string>
-#include <thread>
 #include <utility>
+#include <thread>
 #include <variant>
 #include <vector>
 
@@ -175,13 +175,15 @@ template<class T> struct OpState final : TaskState, std::enable_shared_from_this
 
     void postReady() {
         std::shared_ptr<Receiver> on;
+        std::function<void(Result<T>)> dropped;
         {
             std::lock_guard lock(mutex);
             if (!result || !done || posted || silenced) return;
             posted = true;
             on = receiver.lock();
-            if (!on) { done = {}; delivered = true; return; }
+            if (!on) { dropped = std::exchange(done, {}); delivered = true; }
         }
+        if (!on) return;
         auto state = this->shared_from_this();
         on->post([state] {
             std::function<void(Result<T>)> callback;
@@ -209,22 +211,27 @@ template<class T> struct OpState final : TaskState, std::enable_shared_from_this
         postReady();
     }
     void abandon() noexcept {
+        // The callback and result end after the unlock: their captures, such as the last
+        // media lease, may complete another operation or this one.
+        std::function<void(Result<T>)> dropped;
+        std::optional<Result<T>> value;
         {
             std::lock_guard lock(mutex);
             cancelRequested = true;
             silenced = true;
-            done = {};
-            result.reset();
+            dropped = std::exchange(done, {});
+            value = std::exchange(result, std::nullopt);
         }
         stop.request_stop();
     }
     void cancel(bool silence) override {
         if (silence) { abandon(); return; }
+        std::function<void(Result<T>)> dropped;
         {
             std::lock_guard lock(mutex);
             cancelRequested = true;
             silenced = silenced || silence;
-            if (silenced) done = {};
+            if (silenced) dropped = std::exchange(done, {});
         }
         complete(cancelled());
         stop.request_stop();

@@ -18,6 +18,7 @@
 #endif
 #include <algorithm>
 #include <cmath>
+#include <condition_variable>
 #include <set>
 #ifndef _WIN32
 #include <sys/stat.h>
@@ -153,6 +154,19 @@ bool sameOrigin(const QUrl& a, const QUrl& b) {
     return a.scheme() == b.scheme() && a.host().toLower() == b.host().toLower() &&
         a.port(a.scheme() == "https" ? 443 : 80) == b.port(b.scheme() == "https" ? 443 : 80);
 }
+// Part-file writes and bitmap sync of ranged entries run on Work. A job that Work refuses
+// (Busy or stopped) runs on the calling thread, so an entry never stalls.
+std::function<void(Priority, std::function<void()>)> filePost(const std::shared_ptr<Lane>& lane) {
+    return [weak = std::weak_ptr<Lane>(lane)](Priority priority, std::function<void()> job) {
+        auto shared = std::make_shared<std::function<void()>>(std::move(job));
+        auto work = weak.lock();
+        if (!work || !work->post(priority, [shared](std::stop_token) { (*shared)(); })) (*shared)();
+    };
+}
+std::string originOf(const std::string& url) {
+    const QUrl parsed(QString::fromStdString(url));
+    return (parsed.scheme() + "://" + parsed.host().toLower() + ":" + QString::number(parsed.port(parsed.scheme() == "https" ? 443 : 80))).toStdString();
+}
 // Immutable after resolution. localPath is exclusively from storage.localPaths.
 struct Representation {
     cache::Key key;
@@ -178,10 +192,11 @@ struct State : std::enable_shared_from_this<State> {
     State(ServerOptions options, Grants initial)
         : base(QString::fromStdString(options.baseUrl)), grants(std::move(initial)),
           authorizer(std::move(options.authorizer)), token(std::move(options.token)), folders(std::move(options.sharedFolders)),
+          work(std::make_shared<Lane>(options.workThreads ? options.workThreads : Lane::workThreads())),
           cache(cache::Options{std::move(options.cacheRoot), serverKey(base),
               !options.accountKey.empty() ? "account-" + cache::digest(options.accountKey).substr(0, 24) :
-              !token.empty() ? "token-" + cache::digest(token).substr(0, 12) : "1", options.cacheBudget}),
-          work(std::make_shared<Lane>(options.workThreads ? options.workThreads : Lane::workThreads())), net(options.transport ? std::move(options.transport) : makeTransport(options.connections)),
+              !token.empty() ? "token-" + cache::digest(token).substr(0, 12) : "1", options.cacheBudget, {}, filePost(work)}),
+          net(options.transport ? std::move(options.transport) : makeTransport(options.connections)),
           expectedInstance(std::move(options.expectedInstance)) {}
     const QUrl base;
     std::mutex mutex;
@@ -189,9 +204,9 @@ struct State : std::enable_shared_from_this<State> {
     const Authorizer authorizer;
     const std::string token;
     const std::vector<fs::path> folders;
-    cache::Cache cache;
-    // Admitted continuations and Host have independent lifetimes.
+    // Admitted continuations and Host have independent lifetimes. Declared before the cache that posts to it.
     std::shared_ptr<Lane> work;
+    cache::Cache cache;
     std::unique_ptr<Transport> net;
     const std::string expectedInstance;
     std::stop_source stop;
@@ -209,6 +224,8 @@ struct State : std::enable_shared_from_this<State> {
     std::uint64_t proofEpoch = 0;
     fs::path provedFolder;
     std::vector<std::function<void()>> proofWaiters;
+    // Origins that answered a Range with 200. Their media uses the whole-file path.
+    std::set<std::string> sequentialOrigins;
     // Value handed through the mutex-guarded path batch queue.
     struct PathRequest { MediaRef ref; Resolved value; Priority priority; };
     std::vector<PathRequest> pathRequests;
@@ -319,10 +336,10 @@ struct State : std::enable_shared_from_this<State> {
         }
         if (!auth.token.empty()) pending.request.headers["authorization"] = "Bearer " + auth.token;
         auto self = shared_from_this();
-        if (pending.identity) { identityWrite(std::move(pending)); return; }
         if (auth.signedOut) net->watchSession(auth.signedOut, [weak = weak_from_this()] {
             if (auto state = weak.lock()) (void)state->post(Priority::Interactive, [state] { state->cache.signOut(); });
         });
+        if (pending.identity) { identityWrite(std::move(pending)); return; }
         // A Net reply never waits behind the Background gate, so a token refresh
         // that holds one of two Work threads delays no transfer.
         const auto priority = std::min(pending.request.priority, Priority::Default);
@@ -353,6 +370,7 @@ struct State : std::enable_shared_from_this<State> {
             StopLink link(self->stop.get_token(), pending.opStop);
             const auto written = nt::server::identity::write(request, QByteArray::fromStdString(self->expectedInstance),
                 QByteArray::fromStdString(pending.request.body), nullptr, {}, 30000, 0, link.source.get_token());
+            if (self->expired()) { fire(deliver, Result<Response>(Error{Errc::SignedOut, "account signed out", {}})); return; }
             if (!written.code.isEmpty()) {
                 const auto message = written.error.toStdString();
                 fire(deliver, Result<Response>(written.code == "WRONG_SERVER" ? Error{Errc::WrongServer, message, {}} :
@@ -690,6 +708,42 @@ struct State : std::enable_shared_from_this<State> {
 
             });
     }
+    // Requests go through request(), so the authorizer and URL checks apply to every range.
+    cache::RangeSource rangeSource(const MediaRef& ref, const Representation& representation) {
+        const std::weak_ptr<State> weak = weak_from_this();
+        const auto variant = representation.key.variant;
+        const auto origin = originOf(representation.url);
+        auto send = [weak](Request request, Sink sink, Reply reply, std::stop_token stop) {
+            auto self = weak.lock();
+            if (!self) { reply(detail::cancelled()); return; }
+            self->request(std::move(request), std::move(sink), std::move(reply), stop);
+        };
+        // Blocks a Work thread until the asset resolves again, or until stop.
+        auto refresh = [weak, ref, variant](std::stop_token stop) -> Result<std::string> {
+            auto self = weak.lock();
+            if (!self) return detail::cancelled();
+            { std::lock_guard lock(self->mutex); self->resolved.erase(refKey(ref)); }
+            // Shared by the waiting thread and the resolution callback. mutex guards value.
+            struct Box { std::mutex mutex; std::condition_variable_any changed; std::optional<Result<Resolved>> value; };
+            auto box = std::make_shared<Box>();
+            self->ensure(ref, Priority::Interactive, [box](Result<Resolved> value) {
+                { std::lock_guard lock(box->mutex); box->value = std::move(value); }
+                box->changed.notify_all();
+            });
+            std::unique_lock lock(box->mutex);
+            if (!box->changed.wait(lock, stop, [&] { return box->value.has_value(); })) return detail::cancelled();
+            const auto& value = *box->value;
+            if (!value) return value.error();
+            const auto& resolved = value.value();
+            const auto* chosen = variant == MediaVariant::Proxy ? (resolved.proxy ? &*resolved.proxy : nullptr) :
+                variant == MediaVariant::Thumbnail ? (resolved.thumbnail ? &*resolved.thumbnail : nullptr) : &resolved.original;
+            if (!chosen) return Error{Errc::NotFound, "media variant is gone", ref.id};
+            return chosen->url;
+        };
+        return {makeRangeFetcher(std::move(send), representation.url, {}, std::move(refresh)), false, [weak, origin] {
+            if (auto self = weak.lock()) { std::lock_guard lock(self->mutex); self->sequentialOrigins.insert(origin); }
+        }};
+    }
     void acquire(MediaRef ref, MediaRequest request, Completion<MediaLease> done) {
         auto self = shared_from_this();
         ensure(ref, request.priority, [self, ref, request, done](Result<Resolved> response) mutable {
@@ -716,6 +770,21 @@ struct State : std::enable_shared_from_this<State> {
                     done.complete(std::move(lease)); return;
                 }
                 if (ref.kind == MediaRef::Kind::File) { done.complete(opened ? Error{Errc::Conflict, "file changed at open", ref.id} : opened.error()); return; }
+            }
+            // Playback reads ranges as it needs them. Export and thumbnails read whole files.
+            bool ranged = request.use == MediaUse::Picture || request.use == MediaUse::Audio;
+            if (ranged) { std::lock_guard lock(self->mutex); ranged = !self->sequentialOrigins.contains(originOf(representation.url)); }
+            if (ranged) {
+                auto lease = self->cache.acquireRanged(representation.key, self->rangeSource(ref, representation));
+                if (!lease) { done.complete(lease.error()); return; }
+                representation.cacheKey = lease.value().cacheKey();
+                {
+                    const std::lock_guard lock(self->mutex);
+                    self->compatibilityPaths[representation.cacheKey] = self->cache.pathFor(representation.key);
+                }
+                self->progress(representation.cacheKey, lease.value().complete() ? lease.value().size() : 0, lease.value().size());
+                done.complete(std::move(lease));
+                return;
             }
             auto admission = self->cache.acquire(representation.key);
             if (!admission) { done.complete(admission.error()); return; }

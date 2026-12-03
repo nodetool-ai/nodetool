@@ -301,7 +301,16 @@ struct Cache::State {
     mutable std::mutex mutex;
     std::stop_source stop;
     std::map<std::string, std::weak_ptr<Entry>> entries;
+    std::map<std::string, std::weak_ptr<Partial>> partials;
+    const std::shared_ptr<RangeScheduler> scheduler = std::make_shared<RangeScheduler>(options.rangeSlots);
     bool signedOut = false;
+    // The complete file of key, pinned, or nothing. Caller holds mutex.
+    std::shared_ptr<Entry> complete(const Key& key, const fs::path& path, const std::string& identity);
+    std::vector<std::shared_ptr<Partial>> livePartials() {
+        std::vector<std::shared_ptr<Partial>> live;
+        for (const auto& [key, weak] : partials) if (auto entry = weak.lock()) live.push_back(std::move(entry));
+        return live;
+    }
     void evict();
     fs::path path(const Key& key) const {
         return account / part(key.asset) / variantName(key.variant) / (part(key.revision) + ".media");
@@ -374,16 +383,8 @@ Result<Admission> Cache::acquire(Key key) {
     std::error_code created;
     fs::create_directories(path.parent_path(), created);
     if (created) return diskError("cannot create cache folder: " + created.message());
-    auto pin = std::make_unique<FileLock>(path.string() + ".pin", false);
-    if (!*pin) return Error{Errc::Busy, "cache entry locked", identity, true};
-    if (auto opened = detail::openFile(path); opened && (!entry->metadata.size || opened.value().source->size() == *entry->metadata.size)) {
-        entry->file = std::move(opened).value().source;
-        entry->pin = std::move(pin);
-        touch(path);
-        state->entries[identity] = entry;
-        return Admission{MediaLease(std::make_shared<Source>(entry)), {}};
-    }
-    pin.reset();
+    if (!FileLock(path.string() + ".pin", false)) return Error{Errc::Busy, "cache entry locked", identity, true};
+    if (auto done = state->complete(entry->metadata, path, identity)) return Admission{MediaLease(std::make_shared<Source>(done)), {}};
     entry->temporary = state->staging / (randomName() + ".part");
     entry->output.open(entry->temporary, std::ios::binary | std::ios::trunc);
     if (!entry->output) return diskError("cannot create cache entry");
@@ -464,6 +465,69 @@ Result<Admission> Cache::acquire(Key key) {
     };
     return Admission{MediaLease(std::make_shared<Source>(entry)), std::make_shared<Download>(entry, std::move(publish))};
 }
+std::shared_ptr<Entry> Cache::State::complete(const Key& key, const fs::path& path, const std::string& identity) {
+    auto pin = std::make_unique<FileLock>(path.string() + ".pin", false);
+    if (!*pin) return {};
+    auto opened = detail::openFile(path);
+    if (!opened || (key.size && opened.value().source->size() != *key.size)) return {};
+    auto entry = std::make_shared<Entry>(key, identity, stop.get_token(), path);
+    entry->file = std::move(opened).value().source;
+    entry->pin = std::move(pin);
+    touch(path);
+    entries[identity] = entry;
+    return entry;
+}
+Result<MediaLease> Cache::acquireRanged(Key key, RangeSource source) {
+    auto state = m_state;
+    std::lock_guard lock(state->mutex);
+    if (state->signedOut) return Error{Errc::SignedOut, "account signed out", {}};
+    if (state->stop.stop_requested()) return detail::cancelled();
+    if (key.revision.empty()) return Error{Errc::Invalid, "media revision is required", key.asset};
+    if (!source.fetcher) return Error{Errc::Invalid, "ranged entry needs a fetcher", key.asset};
+    const auto path = state->path(key);
+    const auto identity = path.lexically_relative(state->options.root).generic_string();
+    bool superseded = false;
+    if (auto existing = state->partials[identity].lock()) {
+        const auto stats = existing->stats();
+        if (!stats.failed) return existing->lease();
+        superseded = stats.superseded;
+    }
+    if (auto existing = state->entries[identity].lock()) {
+        std::lock_guard entryLock(existing->mutex);
+        if (!existing->error) {
+            if (existing->file) touch(path);
+            return MediaLease(std::make_shared<Source>(existing));
+        }
+    }
+    std::error_code created;
+    fs::create_directories(path.parent_path(), created);
+    if (created) return diskError("cannot create cache folder: " + created.message());
+    if (auto done = state->complete(key, path, identity)) return MediaLease(std::make_shared<Source>(done));
+    // Another process that holds the part file keeps it. This one streams into its own staging file.
+    fs::path part = path.string() + ".part";
+    auto owner = std::make_shared<FileLock>(path.string() + ".part.lock", true);
+    if (!*owner) part = state->staging / (randomName() + ".part");
+    std::error_code removed;
+    // A superseded entry's blocks belong to an older revision of this name.
+    if (superseded) { fs::remove(part, removed); fs::remove(part.string() + ".bitmap", removed); }
+    PartialOptions options;
+    options.part = part;
+    options.final = path;
+    options.size = key.size;
+    options.key = identity;
+    options.variant = key.variant;
+    options.contentType = key.contentType;
+    options.immutableUrl = source.immutableUrl;
+    options.fetcher = std::move(source.fetcher);
+    options.scheduler = state->scheduler;
+    options.onSequentialOrigin = std::move(source.onSequentialOrigin);
+    options.post = state->options.post;
+    options.hold = std::move(owner);
+    auto opened = Partial::open(std::move(options));
+    if (!opened) return opened.error();
+    state->partials[identity] = opened.value();
+    return opened.value()->lease();
+}
 Result<MediaLease> Cache::inPlace(Key key, detail::OpenedFile opened) {
     std::lock_guard lock(m_state->mutex);
     if (m_state->signedOut) return Error{Errc::SignedOut, "account signed out", {}};
@@ -510,25 +574,32 @@ void Cache::State::evict() {
 void Cache::stop() {
     m_state->stop.request_stop();
     std::vector<std::shared_ptr<Entry>> entries;
+    std::vector<std::shared_ptr<Partial>> partials;
     {
         std::lock_guard lock(m_state->mutex);
         for (const auto& [key, weak] : m_state->entries) if (auto entry = weak.lock()) entries.push_back(std::move(entry));
+        partials = m_state->livePartials();
     }
     for (auto& entry : entries) entry->finish(detail::cancelled());
+    for (auto& partial : partials) partial->stop();
 }
 void Cache::signOut() {
     std::vector<std::shared_ptr<Entry>> entries;
+    std::vector<std::shared_ptr<Partial>> partials;
     {
         std::lock_guard lock(m_state->mutex);
         m_state->signedOut = true;
         for (const auto& [key, weak] : m_state->entries) if (auto entry = weak.lock()) entries.push_back(std::move(entry));
+        partials = m_state->livePartials();
     }
     for (auto& entry : entries) entry->finish(Error{Errc::SignedOut, "account signed out", entry->key});
+    // abort returns after the running file job, so no bitmap appears after the walk below.
+    for (auto& partial : partials) partial->abort(Error{Errc::SignedOut, "account signed out", {}});
     stop();
     std::lock_guard lock(m_state->mutex);
     // Open descriptors remain owned by existing readers. Admission is permanently closed.
     walk(m_state->account, [](const fs::directory_entry& entry) {
-        if (payload(entry) || entry.path().extension() == ".part") {
+        if (payload(entry) || entry.path().extension() == ".part" || entry.path().filename().string().find(".media.part") != std::string::npos) {
             std::error_code error;
             fs::remove(entry.path(), error);
         }

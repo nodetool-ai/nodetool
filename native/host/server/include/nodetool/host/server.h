@@ -76,4 +76,9 @@ std::unique_ptr<Transport> makeTransport(unsigned connections = 6);
 std::shared_ptr<cache::RangeFetcher> makeRangeFetcher(Transport& transport, std::string url,
     std::map<std::string, std::string> headers = {},
     std::function<Result<std::string>(std::stop_token)> refresh = {});
+// The same over any send function with the semantics of Transport::send.
+using Send = std::function<void(Request, Sink, Reply, std::stop_token)>;
+std::shared_ptr<cache::RangeFetcher> makeRangeFetcher(Send send, std::string url,
+    std::map<std::string, std::string> headers = {},
+    std::function<Result<std::string>(std::stop_token)> refresh = {});
 } // namespace nodetool::host::server

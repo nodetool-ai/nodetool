@@ -21,32 +21,66 @@ namespace fs = std::filesystem;
 // Tasks run on the dispatch thread, never on the submitting thread, so callers may hold their own locks.
 struct RangeScheduler::State {
     explicit State(unsigned value) : slots(std::max(1U, value)) {}
-    struct Task { Priority priority; std::uint64_t order; std::function<void(std::function<void()>)> run; };
+    struct Task { Priority priority; std::uint64_t order; std::function<void(std::function<void()>)> run; std::function<void()> preempt; };
     const unsigned slots;
     mutable std::mutex mutex;
     std::condition_variable_any changed;
     std::deque<Task> queue;
     unsigned active = 0, peak = 0;
+    // Running tasks by priority. Default keeps 2 slots free for Interactive, Background uses at most 2.
+    std::array<unsigned, 3> running{};
+    // Stop functions of running Background tasks by order.
+    std::map<std::uint64_t, std::function<void()>> preemptable;
+    unsigned cap(Priority priority) const {
+        switch (priority) {
+        case Priority::Interactive: return slots;
+        case Priority::Default: return slots > 2 ? slots - 2 : 1;
+        case Priority::Background: return std::min(2U, slots);
+        }
+        return slots;
+    }
+    // Background starts only while no other task waits, so fill never takes bandwidth from a reader.
+    bool startable(const Task& task) const {
+        if (running[static_cast<std::size_t>(task.priority)] >= cap(task.priority)) return false;
+        return task.priority != Priority::Background ||
+            std::ranges::none_of(queue, [](const Task& other) { return other.priority != Priority::Background; });
+    }
     std::uint64_t order = 0;
 };
 RangeScheduler::RangeScheduler(unsigned slots) : m_state(std::make_shared<State>(slots)) {
     m_thread = std::jthread([state = m_state](std::stop_token stop) {
         for (;;) {
             std::function<void(std::function<void()>)> run;
+            Priority priority = Priority::Default;
+            std::uint64_t order = 0;
             {
                 std::unique_lock lock(state->mutex);
-                if (!state->changed.wait(lock, stop, [&] { return state->active < state->slots && !state->queue.empty(); })) return;
-                auto best = std::min_element(state->queue.begin(), state->queue.end(), [](const State::Task& a, const State::Task& b) {
-                    return a.priority != b.priority ? a.priority < b.priority : a.order < b.order;
-                });
+                auto best = state->queue.end();
+                if (!state->changed.wait(lock, stop, [&] {
+                        if (state->active >= state->slots) return false;
+                        best = state->queue.end();
+                        for (auto it = state->queue.begin(); it != state->queue.end(); ++it)
+                            if (state->startable(*it) && (best == state->queue.end() || it->priority < best->priority ||
+                                                          (it->priority == best->priority && it->order < best->order))) best = it;
+                        return best != state->queue.end();
+                    })) return;
+                priority = best->priority;
+                order = best->order;
+                if (priority == Priority::Background && best->preempt) state->preemptable.emplace(order, std::move(best->preempt));
                 run = std::move(best->run);
                 state->queue.erase(best);
+                ++state->running[static_cast<std::size_t>(priority)];
                 state->peak = std::max(state->peak, ++state->active);
             }
             auto released = std::make_shared<std::once_flag>();
-            run([state, released] {
+            run([state, released, priority, order] {
                 std::call_once(*released, [&] {
-                    { std::lock_guard lock(state->mutex); --state->active; }
+                    {
+                        std::lock_guard lock(state->mutex);
+                        --state->active;
+                        --state->running[static_cast<std::size_t>(priority)];
+                        state->preemptable.erase(order);
+                    }
                     state->changed.notify_all();
                 });
             });
@@ -58,9 +92,15 @@ RangeScheduler::~RangeScheduler() {
     // The thread owns its state, so it may finish on its own.
     if (m_thread.get_id() == std::this_thread::get_id()) { m_thread.request_stop(); m_thread.detach(); }
 }
-void RangeScheduler::submit(Priority priority, std::function<void(std::function<void()>)> run) {
-    { std::lock_guard lock(m_state->mutex); m_state->queue.push_back({priority, m_state->order++, std::move(run)}); }
+void RangeScheduler::submit(Priority priority, std::function<void(std::function<void()>)> run, std::function<void()> preempt) {
+    std::map<std::uint64_t, std::function<void()>> stopping;
+    {
+        std::lock_guard lock(m_state->mutex);
+        m_state->queue.push_back({priority, m_state->order++, std::move(run), std::move(preempt)});
+        if (priority != Priority::Background) stopping.swap(m_state->preemptable);
+    }
     m_state->changed.notify_all();
+    for (auto& [order, stop] : stopping) stop();
 }
 unsigned RangeScheduler::peak() const { std::lock_guard lock(m_state->mutex); return m_state->peak; }
 
@@ -155,33 +195,60 @@ struct Partial::State {
     std::string etag, lastModified;
     bool validated = false, sequential = false, superseded = false, promoted = false, promoting = false, streaming = false;
     std::optional<Error> error;
+    // A size that the next file job gives the part file.
+    std::optional<std::uint64_t> resize;
     Intervals present;
     // Durable blocks as the bitmap on disk records them.
     std::vector<bool> durable;
-    struct Call { std::uint64_t start, end; Priority priority; int reader; std::stop_source stop; unsigned shortRetries = 0; bool refreshed = false; };
+    struct Call {
+        std::uint64_t start, end;
+        Priority priority;
+        int reader;
+        std::stop_source stop;
+        unsigned shortRetries = 0;
+        bool refreshed = false;
+        // The scheduler gave the call a slot.
+        bool started = false;
+    };
     std::map<std::uint64_t, Call> calls;
     std::uint64_t nextCall = 0;
-    struct ReaderState { std::uint64_t lastEnd = UINT64_MAX; unsigned sequentialReads = 0; std::uint64_t position = 0; };
+    struct ReaderState {
+        std::uint64_t lastEnd = UINT64_MAX;
+        unsigned sequentialReads = 0;
+        std::uint64_t position = 0;
+        Priority priority = Priority::Interactive;
+    };
     std::map<int, ReaderState> readers;
     int nextReader = 0;
     std::uint64_t lastRead = 0;
     std::chrono::steady_clock::time_point persisted{};
     std::vector<Completion<void>> waiters;
     PartialStats stats;
+    // File jobs run one at a time in order. jobMutex guards the queue and the draining flag.
+    std::mutex jobMutex;
+    std::deque<std::function<void()>> jobs;
+    bool draining = false;
+    // Held while a file job runs, so abort can wait for it.
+    std::mutex io;
 
     fs::path bitmapPath() const { return options.part.string() + ".bitmap"; }
     std::uint64_t blocks() const { return total ? (*total + kBlockSize - 1) / kBlockSize : 0; }
     bool covered(std::uint64_t start, std::uint64_t end) const { return contiguous(present, start) >= end - start; }
     bool complete() const { return total && (*total == 0 || covered(0, *total)); }
-    bool inFlight(std::uint64_t offset) const {
-        return std::ranges::any_of(calls, [&](const auto& item) { return item.second.start <= offset && offset < item.second.end; });
+    // A stopped call leaves the table later. Its bytes are no longer coming.
+    Call* covering(std::uint64_t offset) {
+        for (auto& [id, call] : calls)
+            if (call.start <= offset && offset < call.end && !call.stop.stop_requested()) return &call;
+        return nullptr;
     }
+    bool inFlight(std::uint64_t offset) const { return const_cast<State*>(this)->covering(offset) != nullptr; }
     unsigned readerCalls(int reader) const {
-        return static_cast<unsigned>(std::ranges::count_if(calls, [&](const auto& item) { return item.second.reader == reader; }));
+        return static_cast<unsigned>(std::ranges::count_if(calls, [&](const auto& item) { return item.second.reader == reader && !item.second.stop.stop_requested(); }));
     }
     void fail(Error failure) {
         if (error) return;
         error = std::move(failure);
+        stats.failed = true;
         for (auto& [id, call] : calls) call.stop.request_stop();
         changed.notify_all();
     }
@@ -254,7 +321,7 @@ Result<void> persist(Partial::State& state, bool force) {
     std::vector<std::byte> out;
     {
         std::lock_guard lock(state.mutex);
-        if (!state.validated || state.sequential || !state.total || state.superseded) return {};
+        if (!state.validated || state.sequential || !state.total || state.superseded || state.error) return {};
         const auto now = std::chrono::steady_clock::now();
         if (!force && now - state.persisted < std::chrono::seconds(1)) return {};
         state.persisted = now;
@@ -316,8 +383,54 @@ Result<std::shared_ptr<Partial>> Partial::open(PartialOptions options) {
 }
 
 namespace {
+// Queues a file job of the entry. Never called under the entry mutex.
+void enqueue(const std::shared_ptr<Partial>& self, Partial::State& state, Priority priority, std::function<void()> job) {
+    {
+        std::lock_guard lock(state.jobMutex);
+        state.jobs.push_back(std::move(job));
+        if (state.draining) return;
+        state.draining = true;
+    }
+    auto drain = [self] {
+        auto& state = self->stateForFetch();
+        for (;;) {
+            std::function<void()> next;
+            {
+                std::lock_guard lock(state.jobMutex);
+                if (state.jobs.empty()) { state.draining = false; return; }
+                next = std::move(state.jobs.front());
+                state.jobs.pop_front();
+            }
+            std::lock_guard io(state.io);
+            next();
+        }
+    };
+    if (state.options.post) state.options.post(priority, std::move(drain));
+    else drain();
+}
 void issue(const std::shared_ptr<Partial>& self, Partial::State& state, std::uint64_t start, std::uint64_t end,
            Priority priority, int reader, bool refreshed = false);
+// Requests the missing bytes of [start, end) in ranges of at most 2 MiB, up to the reader's range limit.
+// Caller holds the entry mutex. Without a known total it asks for one range from start.
+void want(const std::shared_ptr<Partial>& self, Partial::State& state, std::uint64_t start, std::uint64_t end, Priority priority, int id) {
+    start = start / kBlockSize * kBlockSize;
+    if (!state.total) {
+        if (!state.inFlight(start) && state.readerCalls(id) < kReaderRanges) issue(self, state, start, start + std::min(end - start, kReadAheadRange), priority, id);
+        return;
+    }
+    end = std::min(end, *state.total);
+    while (start < end && state.readerCalls(id) < kReaderRanges) {
+        const auto stop = std::min(end, start + kReadAheadRange);
+        auto missing = start;
+        while (missing < stop && (state.covered(missing, std::min(stop, missing + kBlockSize)) || state.inFlight(missing))) missing += kBlockSize;
+        if (missing >= stop) { start = stop; continue; }
+        auto last = missing;
+        while (last < stop && !state.covered(last, std::min(stop, last + kBlockSize)) && !state.inFlight(last)) last += kBlockSize;
+        issue(self, state, missing, std::min(*state.total, last), priority, id);
+        start = last;
+    }
+}
+Priority aheadPriority(Priority reader) { return reader == Priority::Background ? Priority::Background : Priority::Default; }
 // Chooses the next requests. Caller holds the entry mutex.
 void plan(const std::shared_ptr<Partial>& self, Partial::State& state) {
     if (state.error || state.promoted || state.stop.stop_requested()) return;
@@ -336,18 +449,11 @@ void plan(const std::shared_ptr<Partial>& self, Partial::State& state) {
     const auto total = *state.total;
     for (auto& [id, reader] : state.readers) {
         if (reader.sequentialReads < 2) continue;
-        // Read-ahead in 2 MiB ranges up to 8 MiB ahead of the read position.
-        for (auto start = reader.position / kBlockSize * kBlockSize;
-             start < std::min(total, reader.position + kReadAheadWindow) && state.readerCalls(id) < kReaderRanges;) {
-            const auto end = std::min(total, start + kReadAheadRange);
-            auto missing = start;
-            while (missing < end && (state.covered(missing, std::min(end, missing + kBlockSize)) || state.inFlight(missing))) missing += kBlockSize;
-            if (missing >= end) { start = end; continue; }
-            auto stopAt = missing;
-            while (stopAt < end && !state.covered(stopAt, std::min(end, stopAt + kBlockSize)) && !state.inFlight(stopAt)) stopAt += kBlockSize;
-            issue(self, state, missing, std::min(total, stopAt), Priority::Default, id);
-            start = stopAt;
-        }
+        // Read-ahead in 2 MiB ranges up to 8 MiB ahead of the read position. Only the first range is urgent:
+        // the rest waits for an idle link, so one reader's deep read-ahead never delays another reader's next bytes.
+        const auto near = std::min(total, reader.position + kReadAheadRange);
+        want(self, state, reader.position, near, aheadPriority(reader.priority), id);
+        want(self, state, near, std::min(total, reader.position + kReadAheadWindow), Priority::Background, id);
     }
     if (!state.options.fill || !state.calls.empty() || state.complete()) return;
     // Fill: the missing block nearest after the last read, else the first one.
@@ -418,7 +524,7 @@ bool accept(Partial::State& state, std::uint64_t id, const RangeHead& head) {
         call.end = length.value_or(state.total.value_or(UINT64_MAX));
         if (!state.total && length) {
             state.total = length;
-            (void)::ftruncate(state.fd.get(), static_cast<off_t>(*length));
+            state.resize = length;
         }
         for (auto& [other, value] : state.calls) if (other != id) value.stop.request_stop();
         if (first && state.options.onSequentialOrigin) state.options.onSequentialOrigin();
@@ -455,12 +561,63 @@ bool accept(Partial::State& state, std::uint64_t id, const RangeHead& head) {
         state.validated = true;
         if (!state.total) {
             state.total = range->total;
-            if (::ftruncate(state.fd.get(), static_cast<off_t>(range->total)) != 0) { state.fail(disk("cannot size part file")); return false; }
+            state.resize = range->total;
         }
         state.durable.assign(state.blocks(), false);
     }
     call.end = range->last + 1;
     return true;
+}
+// Outcome of one call, on the file-job thread after its writes.
+void finish(const std::shared_ptr<Partial>& entry, std::uint64_t id, std::uint64_t written, const Result<void>& result) {
+    auto& state = entry->stateForFetch();
+    bool refresh = false, complete = false;
+    std::optional<Partial::State::Call> retry;
+    {
+        std::unique_lock lock(state.mutex);
+        auto found = state.calls.find(id);
+        if (found != state.calls.end()) {
+            auto call = found->second;
+            state.calls.erase(found);
+            if (call.reader < 0 && state.sequential) state.streaming = false;
+            if (!state.error && !state.stop.stop_requested() && !call.stop.stop_requested()) {
+                if (call.shortRetries == UINT32_MAX) {
+                    if (call.refreshed) state.fail(Error{Errc::Unauthorized, "fresh media URL refused", state.options.key});
+                    else { refresh = true; retry = call; }
+                } else if (call.start + written < call.end && (state.total || call.end != UINT64_MAX)) {
+                    // A short body keeps its received bytes. The rest is requested again.
+                    if (call.shortRetries >= 3) state.fail(result ? Error{Errc::Offline, "media body ended early", state.options.key, true} : result.error());
+                    else if (!state.sequential || call.reader < 0) {
+                        retry = call;
+                        retry->start = state.sequential ? 0 : call.start + written;
+                        ++retry->shortRetries;
+                    }
+                } else if (!result && !state.sequential) state.fail(result.error());
+            }
+        }
+        complete = !state.error && state.complete() && !state.promoted && !state.promoting && state.calls.empty();
+        if (complete) state.promoting = true;
+    }
+    if (refresh) {
+        auto refreshed = state.options.fetcher->refresh(state.stop.get_token());
+        {
+            std::lock_guard lock(state.mutex);
+            ++state.stats.refreshed;
+            if (!refreshed) state.fail(refreshed.error());
+            else if (retry && !state.error) issue(entry, state, retry->start, retry->end, retry->priority, retry->reader, true);
+        }
+        state.changed.notify_all();
+        return;
+    }
+    if (complete) { promote(entry, state); return; }
+    std::lock_guard lock(state.mutex);
+    if (retry && !state.error) {
+        issue(entry, state, retry->start, retry->end, retry->priority, retry->reader, retry->refreshed);
+        auto& again = std::prev(state.calls.end())->second;
+        again.shortRetries = retry->shortRetries;
+    }
+    plan(entry, state);
+    state.changed.notify_all();
 }
 void issue(const std::shared_ptr<Partial>& self, Partial::State& state, std::uint64_t start, std::uint64_t end,
            Priority priority, int reader, bool refreshed) {
@@ -475,6 +632,7 @@ void issue(const std::shared_ptr<Partial>& self, Partial::State& state, std::uin
     }
     const auto token = call.stop.get_token();
     const std::weak_ptr<Partial> weak = self;
+    auto preempt = [stop = call.stop]() mutable { stop.request_stop(); };
     state.options.scheduler->submit(priority, [weak, id, request, token](std::function<void()> release) {
         auto entry = weak.lock();
         if (!entry || token.stop_requested()) {
@@ -488,104 +646,89 @@ void issue(const std::shared_ptr<Partial>& self, Partial::State& state, std::uin
             return;
         }
         auto& state = entry->stateForFetch();
+        {
+            std::lock_guard lock(state.mutex);
+            if (auto found = state.calls.find(id); found != state.calls.end()) found->second.started = true;
+        }
+        // Net only: bytes handed to file jobs. File jobs only: bytes written.
+        auto queued = std::make_shared<std::uint64_t>(0);
         auto written = std::make_shared<std::uint64_t>(0);
+        const auto priority = request.priority;
         RangeHandlers handlers;
-        handlers.head = [weak, id](const RangeHead& head) {
+        handlers.head = [weak, id, priority](const RangeHead& head) {
             auto entry = weak.lock();
             if (!entry) return false;
             auto& state = entry->stateForFetch();
-            std::lock_guard lock(state.mutex);
-            const bool ok = accept(state, id, head);
-            if (head.status == 401 || head.status == 403) {
-                if (auto found = state.calls.find(id); found != state.calls.end()) found->second.shortRetries = UINT32_MAX;
+            bool ok = false;
+            std::optional<std::uint64_t> resize;
+            {
+                std::lock_guard lock(state.mutex);
+                ok = accept(state, id, head);
+                if (head.status == 401 || head.status == 403) {
+                    if (auto found = state.calls.find(id); found != state.calls.end()) found->second.shortRetries = UINT32_MAX;
+                }
+                resize = std::exchange(state.resize, std::nullopt);
             }
+            if (resize) enqueue(entry, state, priority, [entry, size = *resize] {
+                auto& state = entry->stateForFetch();
+                if (::ftruncate(state.fd.get(), static_cast<off_t>(size)) != 0) {
+                    { std::lock_guard lock(state.mutex); state.fail(disk("cannot size part file")); }
+                    state.changed.notify_all();
+                }
+            });
             return ok;
         };
-        handlers.data = [weak, id, written](std::span<const std::byte> bytes) {
+        // Net hands each buffer to a file job and never waits for it.
+        handlers.data = [weak, id, queued, written, priority](std::span<const std::byte> bytes) {
             auto entry = weak.lock();
             if (!entry) return false;
             auto& state = entry->stateForFetch();
-            std::uint64_t offset = 0, keep = 0;
+            std::uint64_t offset = 0;
             {
                 std::lock_guard lock(state.mutex);
                 auto found = state.calls.find(id);
                 if (found == state.calls.end() || state.error || found->second.stop.stop_requested()) return false;
-                offset = found->second.start + *written;
-                keep = std::min<std::uint64_t>(bytes.size(), found->second.end > offset ? found->second.end - offset : 0);
-                if (keep < bytes.size()) {
+                offset = found->second.start + *queued;
+                if (bytes.size() > (found->second.end > offset ? found->second.end - offset : 0)) {
                     // Bytes after the range end: the entry is superseded.
                     state.superseded = state.stats.superseded = true;
                     state.fail(conflict("body longer than its range", state.options.key));
                     return false;
                 }
+                *queued += bytes.size();
             }
-            if (::pwrite(state.fd.get(), bytes.data(), keep, static_cast<off_t>(offset)) != static_cast<ssize_t>(keep)) {
-                std::lock_guard lock(state.mutex);
-                state.fail(disk("cannot write part file"));
-                return false;
-            }
-            *written += keep;
-            {
-                std::lock_guard lock(state.mutex);
-                add(state.present, offset, offset + keep);
-                state.stats.received += keep;
-            }
-            state.changed.notify_all();
-            (void)persist(state, false);
+            auto copy = std::make_shared<const std::vector<std::byte>>(bytes.begin(), bytes.end());
+            enqueue(entry, state, priority, [entry, offset, copy, written] {
+                auto& state = entry->stateForFetch();
+                { std::lock_guard lock(state.mutex); if (state.error) return; }
+                if (::pwrite(state.fd.get(), copy->data(), copy->size(), static_cast<off_t>(offset)) != static_cast<ssize_t>(copy->size())) {
+                    { std::lock_guard lock(state.mutex); state.fail(disk("cannot write part file")); }
+                    state.changed.notify_all();
+                    return;
+                }
+                *written += copy->size();
+                {
+                    std::lock_guard lock(state.mutex);
+                    add(state.present, offset, offset + copy->size());
+                    state.stats.received += copy->size();
+                }
+                state.changed.notify_all();
+                if (auto saved = persist(state, false); !saved) {
+                    { std::lock_guard lock(state.mutex); state.fail(saved.error()); }
+                    state.changed.notify_all();
+                }
+            });
             return true;
         };
-        handlers.done = [weak, id, written, release, request](Result<void> result) {
-            auto entry = weak.lock();
-            if (!entry) { release(); return; }
-            auto& state = entry->stateForFetch();
-            bool refresh = false, complete = false;
-            std::optional<Partial::State::Call> retry;
-            {
-                std::unique_lock lock(state.mutex);
-                auto found = state.calls.find(id);
-                if (found != state.calls.end()) {
-                    auto call = found->second;
-                    state.calls.erase(found);
-                    if (call.reader < 0 && state.sequential) state.streaming = false;
-                    if (!state.error && !state.stop.stop_requested() && !call.stop.stop_requested()) {
-                        if (call.shortRetries == UINT32_MAX) {
-                            if (call.refreshed) state.fail(Error{Errc::Unauthorized, "fresh media URL refused", state.options.key});
-                            else { refresh = true; retry = call; }
-                        } else if (call.start + *written < call.end && (state.total || call.end != UINT64_MAX)) {
-                            // A short body keeps its received bytes. The rest is requested again.
-                            if (call.shortRetries >= 3) state.fail(result ? Error{Errc::Offline, "media body ended early", state.options.key, true} : result.error());
-                            else if (!state.sequential || call.reader < 0) {
-                                retry = call;
-                                retry->start = state.sequential ? 0 : call.start + *written;
-                                ++retry->shortRetries;
-                            }
-                        } else if (!result && !state.sequential) state.fail(result.error());
-                    }
-                }
-                complete = !state.error && state.complete() && !state.promoted && !state.promoting && state.calls.empty();
-                if (complete) state.promoting = true;
-            }
+        // The slot frees at once. The outcome runs after this call's file jobs.
+        handlers.done = [weak, id, written, release, priority](Result<void> result) {
             release();
-            if (refresh) {
-                auto refreshed = state.options.fetcher->refresh(state.stop.get_token());
-                std::lock_guard lock(state.mutex);
-                ++state.stats.refreshed;
-                if (!refreshed) state.fail(refreshed.error());
-                else if (retry) issue(entry, state, retry->start, retry->end, retry->priority, retry->reader, true);
-                return;
-            }
-            if (complete) { promote(entry, state); return; }
-            std::lock_guard lock(state.mutex);
-            if (retry && !state.error) {
-                issue(entry, state, retry->start, retry->end, retry->priority, retry->reader, retry->refreshed);
-                auto& again = std::prev(state.calls.end())->second;
-                again.shortRetries = retry->shortRetries;
-            }
-            plan(entry, state);
-            state.changed.notify_all();
+            auto entry = weak.lock();
+            if (!entry) return;
+            enqueue(entry, entry->stateForFetch(), priority, [entry, id, written, result = std::move(result)] { finish(entry, id, *written, result); });
         };
         state.options.fetcher->fetch(request, std::move(handlers), token);
-    });
+    }, std::move(preempt));
 }
 
 // One reading thread. Retains the entry and its descriptor after the lease ends.
@@ -623,7 +766,7 @@ public:
                 // A seek cancels read-ahead that is no longer ahead. Completed blocks stay.
                 reader.sequentialReads = 0;
                 for (auto& [id, call] : state.calls)
-                    if (call.reader == m_id && call.priority == Priority::Default && (call.end <= offset || call.start >= offset + kReadAheadWindow))
+                    if (call.reader == m_id && call.priority != Priority::Interactive && (call.end <= offset || call.start >= offset + kReadAheadWindow))
                         call.stop.request_stop();
             }
             for (;;) {
@@ -632,12 +775,18 @@ public:
                 if (state.total && offset >= *state.total) return std::size_t{0};
                 count = contiguous(state.present, offset);
                 if (count) break;
+                // A blocked reader does not wait behind a queued range of lower priority. It asks for the block itself.
+                if (auto* queued = state.covering(offset); queued && !queued->started && queued->priority > reader.priority && !state.sequential)
+                    queued->stop.request_stop();
                 if (!state.inFlight(offset) && !state.sequential) {
-                    // Cold start and uncached seek: one 256 KiB range at Interactive priority.
+                    // Cold start and uncached seek: one 256 KiB range at the reader's priority, Interactive by default.
                     const auto start = offset / kBlockSize * kBlockSize;
                     for (auto& [id, call] : state.calls)
                         if (call.reader == m_id && call.priority != Priority::Interactive && state.readerCalls(m_id) >= kReaderRanges) call.stop.request_stop();
-                    issue(m_entry, state, start, start + kBlockSize, Priority::Interactive, m_id);
+                    // The range starts at the read offset, so the waiting bytes come first. It ends on a block
+                    // boundary, and a read that crosses the block end takes the next blocks too, which saves a round trip.
+                    const auto wanted = (offset + into.size() + kBlockSize - 1) / kBlockSize * kBlockSize;
+                    issue(m_entry, state, offset, std::clamp(wanted, start + kBlockSize, start + kReadAheadRange), reader.priority, m_id);
                 } else if (state.sequential) plan(m_entry, state);
                 (void)state.changed.wait(lock, combined.get_token(), [&] {
                     return state.error || contiguous(state.present, offset) || (!state.inFlight(offset) && !state.sequential) ||
@@ -658,6 +807,25 @@ public:
         state.lastRead = reader.lastEnd;
         plan(m_entry, state);
         return static_cast<std::size_t>(got);
+    }
+    void prefetch(std::uint64_t offset, std::uint64_t length) noexcept override {
+        auto& state = m_entry->stateForFetch();
+        try {
+            std::lock_guard lock(state.mutex);
+            if (state.error || state.promoted || state.sequential || state.stop.stop_requested() || !length) return;
+            want(m_entry, state, offset, offset + length, aheadPriority(state.readers[m_id].priority), m_id);
+        } catch (...) {
+            // A hint that cannot be queued changes nothing.
+        }
+    }
+    void setPriority(Priority priority) noexcept override {
+        auto& state = m_entry->stateForFetch();
+        try {
+            std::lock_guard lock(state.mutex);
+            state.readers[m_id].priority = priority;
+        } catch (...) {
+            // The reader keeps its priority.
+        }
     }
 private:
     // The reader pins the entry, which owns the descriptor.
@@ -698,15 +866,27 @@ private:
 
 Partial::State& Partial::stateForFetch() const { return *m_state; }
 MediaLease Partial::lease() { return MediaLease(std::make_shared<Source>(shared_from_this())); }
-void Partial::stop() {
-    m_state->stop.request_stop();
+namespace {
+void end(Partial::State& state, Error reason) {
+    state.stop.request_stop();
     std::vector<Completion<void>> pending;
     {
-        std::lock_guard lock(m_state->mutex);
-        m_state->fail(detail::cancelled());
-        pending.swap(m_state->waiters);
+        std::lock_guard lock(state.mutex);
+        state.fail(std::move(reason));
+        pending.swap(state.waiters);
     }
-    for (auto& waiter : pending) waiter.cancel();
+    state.changed.notify_all();
+    Error error = detail::cancelled();
+    { std::lock_guard lock(state.mutex); if (state.error) error = *state.error; }
+    // Completes with the error, as the whole-file entry does. cancel() would also stop the
+    // waiter's operation, whose stop handlers can block when the last lease ends here.
+    for (auto& waiter : pending) waiter.complete(error);
+}
+} // namespace
+void Partial::stop() { end(*m_state, detail::cancelled()); }
+void Partial::abort(Error reason) {
+    end(*m_state, std::move(reason));
+    std::lock_guard io(m_state->io);
 }
 PartialStats Partial::stats() const { std::lock_guard lock(m_state->mutex); return m_state->stats; }
 std::uint64_t Partial::present() const {

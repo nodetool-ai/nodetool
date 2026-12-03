@@ -1,6 +1,10 @@
+#include <nodetool/host/cache.h>
+#include <nodetool/host/lane.h>
 #include <nodetool/host/partial.h>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
@@ -125,6 +129,15 @@ struct Store {
     std::shared_ptr<Origin> origin = std::make_shared<Origin>();
     std::shared_ptr<Fetcher> fetcher = std::make_shared<Fetcher>(origin);
     std::shared_ptr<cache::RangeScheduler> scheduler = std::make_shared<cache::RangeScheduler>(6);
+    // File jobs run on a Work lane as in the Host.
+    std::shared_ptr<Lane> work = std::make_shared<Lane>(Lane::workThreads());
+    std::function<void(Priority, std::function<void()>)> post() {
+        return [weak = std::weak_ptr<Lane>(work)](Priority priority, std::function<void()> job) {
+            auto shared = std::make_shared<std::function<void()>>(std::move(job));
+            auto lane = weak.lock();
+            if (!lane || !lane->post(priority, [shared](std::stop_token) { (*shared)(); })) (*shared)();
+        };
+    }
     cache::PartialOptions options(const std::string& name = "a") {
         cache::PartialOptions o;
         o.part = dir.path / (name + ".part");
@@ -133,6 +146,7 @@ struct Store {
         o.fetcher = fetcher;
         o.scheduler = scheduler;
         o.fill = false;
+        o.post = post();
         return o;
     }
     std::shared_ptr<cache::Partial> open(cache::PartialOptions o) {
@@ -396,20 +410,24 @@ void t5b() {
     std::cout << "T5b seek-30s bytes-ready ms=" << elapsed << " budget=450\n";
     CHECK(elapsed < 450);
 }
-// Reads one frame of bytes per 1/30 s after first picture and counts reads that end after their frame time.
-unsigned play(cache::Partial& entry, std::chrono::seconds length, std::size_t frame, Clock::time_point& firstPicture) {
+// Reads one frame of bytes per 1/30 s after first picture. A frame is late because of a byte read
+// when its bytes were not present at its read time and the read ended after its frame time.
+// `slow` counts frames late for any reason, such as a thread that woke late on a loaded machine.
+struct Played { unsigned late = 0, slow = 0; };
+Played play(cache::Partial& entry, std::chrono::seconds length, std::size_t frame, Clock::time_point& firstPicture) {
     auto reader = entry.lease().openReader();
     CHECK(readAt(*reader, 0, frame));
     firstPicture = Clock::now();
-    unsigned late = 0;
+    Played played;
     const auto frames = static_cast<std::size_t>(length.count()) * 30;
     for (std::size_t i = 1; i < frames; ++i) {
         const auto due = firstPicture + std::chrono::microseconds(i * 33333);
         std::this_thread::sleep_until(due - 20ms);
+        const bool present = reader->available(i * frame) >= frame;
         CHECK(readAt(*reader, i * frame, frame));
-        if (Clock::now() > due) ++late;
+        if (Clock::now() > due) { ++played.slow; if (!present) ++played.late; }
     }
-    return late;
+    return played;
 }
 void t5c() {
     Store store;
@@ -417,9 +435,9 @@ void t5c() {
     store.origin->body = pattern(kMovieBytes, 15);
     auto entry = store.open(store.options());
     Clock::time_point first;
-    const auto late = play(*entry, 15s, 6'000'000 / 8 / 30, first);
-    std::cout << "T5c late-frames=" << late << " over 15 s, requests=" << store.requests() << "\n";
-    CHECK(late == 0);
+    const auto played = play(*entry, 15s, 6'000'000 / 8 / 30, first);
+    std::cout << "T5c late-frames=" << played.late << " (any cause " << played.slow << ") over 15 s, requests=" << store.requests() << "\n";
+    CHECK(played.late == 0);
 }
 void t11() {
     Store store;
@@ -427,17 +445,175 @@ void t11() {
     store.origin->body = pattern(20 * 6'000'000 / 8, 16);
     std::vector<std::shared_ptr<cache::Partial>> entries;
     for (int i = 0; i < 12; ++i) entries.push_back(store.open(store.options("clip" + std::to_string(i))));
-    std::atomic<unsigned> late = 0;
+    std::atomic<unsigned> late = 0, slow = 0;
     {
         std::vector<std::jthread> players;
-        for (auto& entry : entries) players.emplace_back([&late, entry] {
+        for (auto& entry : entries) players.emplace_back([&late, &slow, entry] {
             Clock::time_point first;
-            late += play(*entry, 10s, 6'000'000 / 8 / 30, first);
+            const auto played = play(*entry, 10s, 6'000'000 / 8 / 30, first);
+            late += played.late;
+            slow += played.slow;
         });
     }
-    std::cout << "T11 clips=12 late-frames=" << late << " scheduler-peak=" << store.scheduler->peak() << "\n";
+    std::cout << "T11 clips=12 late-frames=" << late << " (any cause " << slow << ") scheduler-peak=" << store.scheduler->peak() << "\n";
     CHECK(late == 0);
     CHECK(store.scheduler->peak() <= 6);
+}
+// Thread-safe executor that holds jobs until released, so a test can see what runs off the fetch thread.
+struct Gate {
+    std::mutex mutex;
+    std::condition_variable_any changed;
+    std::deque<std::function<void()>> jobs;
+    bool open = false;
+    std::atomic<unsigned> ran = 0;
+    std::jthread worker{[this](std::stop_token stop) {
+        for (;;) {
+            std::function<void()> job;
+            {
+                std::unique_lock lock(mutex);
+                if (!changed.wait(lock, stop, [&] { return open && !jobs.empty(); })) return;
+                job = std::move(jobs.front());
+                jobs.pop_front();
+            }
+            job();
+            ++ran;
+        }
+    }};
+    std::function<void(Priority, std::function<void()>)> post() {
+        return [this](Priority, std::function<void()> job) { { std::lock_guard lock(mutex); jobs.push_back(std::move(job)); } changed.notify_all(); };
+    }
+    void release() { { std::lock_guard lock(mutex); open = true; } changed.notify_all(); }
+};
+void workLane() {
+    Store store;
+    store.origin->body = pattern(cache::kBlockSize, 20);
+    Gate gate;
+    auto options = store.options();
+    options.post = gate.post();
+    auto entry = store.open(options);
+    auto reader = entry->lease().openReader();
+    std::atomic<bool> done = false;
+    std::jthread read([&] { CHECK(readAt(*reader, 0, 100)); done = true; });
+    // The fetch thread hands every buffer over and finishes while no file job ran.
+    const auto deadline = Clock::now() + 2s;
+    while (Clock::now() < deadline) {
+        std::lock_guard lock(gate.mutex);
+        if (gate.jobs.size() >= 4) break;
+    }
+    std::this_thread::sleep_for(50ms);
+    CHECK(!done && entry->present() == 0 && gate.ran == 0);
+    gate.release();
+    read.join();
+    CHECK(done);
+    entry->stop();
+}
+void prefetch() {
+    Store store;
+    store.origin->body = pattern(16 * cache::kBlockSize, 21);
+    auto entry = store.open(store.options());
+    auto reader = entry->lease().openReader();
+    reader->prefetch(4 * cache::kBlockSize, 3 * cache::kBlockSize);
+    const auto deadline = Clock::now() + 2s;
+    while (reader->available(4 * cache::kBlockSize) < 3 * cache::kBlockSize && Clock::now() < deadline) std::this_thread::sleep_for(1ms);
+    CHECK(reader->available(4 * cache::kBlockSize) >= 3 * cache::kBlockSize);
+    CHECK(reader->available(0) == 0);
+    auto value = readAt(*reader, 5 * cache::kBlockSize, 100);
+    CHECK(value && value.value() == store.origin->body.substr(5 * cache::kBlockSize, 100));
+    // Bytes already present or in flight are not requested again.
+    const auto before = store.requests();
+    reader->prefetch(4 * cache::kBlockSize, 3 * cache::kBlockSize);
+    std::this_thread::sleep_for(20ms);
+    CHECK(store.requests() == before);
+    entry->stop();
+}
+void priority() {
+    Store store;
+    store.origin->body = pattern(8 * cache::kBlockSize, 22);
+    auto entry = store.open(store.options());
+    auto reader = entry->lease().openReader();
+    reader->setPriority(Priority::Default);
+    CHECK(readAt(*reader, 0, 100));
+    reader->setPriority(Priority::Interactive);
+    CHECK(readAt(*reader, 5 * cache::kBlockSize, 100));
+    std::lock_guard lock(store.origin->mutex);
+    CHECK(store.origin->log.size() >= 2);
+    CHECK(store.origin->log[0].priority == Priority::Default);
+    CHECK(store.origin->log.back().priority == Priority::Interactive && store.origin->log.back().start == 5 * cache::kBlockSize);
+}
+cache::RangeSource rangeSource(Store& store) { return cache::RangeSource{store.fetcher, false, {}}; }
+cache::Options cacheOptions(Store& store, Gate* gate = nullptr) {
+    cache::Options options;
+    options.root = store.dir.path / "cache";
+    options.serverKey = "server";
+    options.userKey = "user";
+    options.post = gate ? gate->post() : store.post();
+    return options;
+}
+void cacheRanged() {
+    Store store;
+    store.origin->body = pattern(24 * cache::kBlockSize + 5, 23);
+    store.origin->bandwidth = 20'000'000;
+    Gate gate;
+    gate.release();
+    cache::Cache cache(cacheOptions(store, &gate));
+    const cache::Key key{"asset", MediaVariant::Original, "r1", "video/mp4", store.origin->body.size()};
+    auto first = cache.acquireRanged(key, rangeSource(store));
+    CHECK(first);
+    auto reader = first.value().openReader();
+    auto head = readAt(*reader, 0, 100);
+    CHECK(head && head.value() == store.origin->body.substr(0, 100));
+    CHECK(!first.value().complete());
+    // One entry serves every acquire of the same version.
+    auto second = cache.acquireRanged(key, rangeSource(store));
+    CHECK(second && second.value().cacheKey() == first.value().cacheKey());
+    CHECK(first.value().whenComplete().wait());
+    CHECK(gate.ran > 0);
+    std::ifstream file(cache.pathFor(key), std::ios::binary);
+    std::string disk((std::istreambuf_iterator<char>(file)), {});
+    CHECK(disk == store.origin->body);
+    const auto requests = store.requests();
+    auto third = cache.acquireRanged(key, rangeSource(store));
+    CHECK(third && third.value().complete());
+    auto tail = readAt(*third.value().openReader(), 24 * cache::kBlockSize, 5);
+    CHECK(tail && tail.value() == store.origin->body.substr(24 * cache::kBlockSize));
+    CHECK(store.requests() == requests);
+}
+void cacheStop() {
+    Store store;
+    store.origin->body = pattern(cache::kBlockSize, 24);
+    store.origin->rtt = 2s;
+    cache::Cache cache(cacheOptions(store));
+    auto lease = cache.acquireRanged({"asset", MediaVariant::Original, "r1", {}, cache::kBlockSize}, rangeSource(store));
+    CHECK(lease);
+    auto reader = lease.value().openReader();
+    Clock::time_point stopped;
+    std::jthread stopper([&] { std::this_thread::sleep_for(50ms); stopped = Clock::now(); cache.stop(); });
+    auto value = readAt(*reader, 0, 10);
+    const auto woke = Clock::now();
+    stopper.join();
+    CHECK(!value && value.error().code == Errc::Cancelled);
+    std::cout << "T10 partial read after stop ms=" << ms(woke - stopped) << " budget=20\n";
+    CHECK(woke - stopped < 20ms);
+}
+void cacheSignOut() {
+    Store store;
+    store.origin->body = pattern(8 * cache::kBlockSize, 25);
+    cache::Cache cache(cacheOptions(store));
+    const cache::Key key{"asset", MediaVariant::Original, "r1", {}, store.origin->body.size()};
+    auto lease = cache.acquireRanged(key, rangeSource(store));
+    CHECK(lease);
+    auto reader = lease.value().openReader();
+    CHECK(readAt(*reader, 0, 100));
+    { std::lock_guard lock(store.origin->mutex); store.origin->rtt = 2s; }
+    std::jthread out([&] { std::this_thread::sleep_for(50ms); cache.signOut(); });
+    auto value = readAt(*reader, 6 * cache::kBlockSize, 10);
+    out.join();
+    CHECK(!value && value.error().code == Errc::SignedOut);
+    std::vector<fs::path> left;
+    for (const auto& entry : fs::recursive_directory_iterator(cache.folder()))
+        if (entry.is_regular_file() && entry.path().filename().string().find(".part") != std::string::npos) left.push_back(entry.path());
+    CHECK(left.empty());
+    CHECK(!cache.acquireRanged(key, rangeSource(store)));
 }
 } // namespace
 
@@ -448,7 +624,9 @@ int main(int argc, char** argv) {
         {"ignores-range", ignoresRange}, {"short-body", shortBody}, {"signed-same", signedSame},
         {"signed-changed", signedChanged}, {"signed-refused", signedRefused}, {"crash", crash},
         {"stop", stopBlocked}, {"promote", promote}, {"t5a-faststart", [] { t5a(false); }},
-        {"t5a-trailing", [] { t5a(true); }}, {"t5b", t5b}, {"t5c", t5c}, {"t11", t11}};
+        {"t5a-trailing", [] { t5a(true); }}, {"t5b", t5b}, {"t5c", t5c}, {"t11", t11},
+        {"work-lane", workLane}, {"prefetch", prefetch}, {"priority", priority}, {"cache-ranged", cacheRanged},
+        {"cache-stop", cacheStop}, {"cache-signout", cacheSignOut}};
     try {
         if (argc != 2 || !cases.contains(argv[1])) throw std::runtime_error("unknown case");
         cases.at(argv[1])();

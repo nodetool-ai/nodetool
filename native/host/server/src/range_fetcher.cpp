@@ -6,9 +6,9 @@ namespace {
 // Thread-safe. mutex guards the URL, which refresh replaces.
 class TransportRangeFetcher final : public cache::RangeFetcher {
 public:
-    TransportRangeFetcher(Transport& transport, std::string url, std::map<std::string, std::string> headers,
+    TransportRangeFetcher(Send send, std::string url, std::map<std::string, std::string> headers,
                           std::function<Result<std::string>(std::stop_token)> refresh)
-        : m_transport(transport), m_url(std::move(url)), m_headers(std::move(headers)), m_refresh(std::move(refresh)) {}
+        : m_send(std::move(send)), m_url(std::move(url)), m_headers(std::move(headers)), m_refresh(std::move(refresh)) {}
     void fetch(cache::RangeCall call, cache::RangeHandlers handlers, std::stop_token stop) override {
         Request request;
         { std::lock_guard lock(m_mutex); request.url = m_url; }
@@ -40,7 +40,7 @@ public:
             if (!response) { shared->done(response.error()); return; }
             shared->done({});
         };
-        m_transport.send(std::move(request), std::move(sink), std::move(reply), stop);
+        m_send(std::move(request), std::move(sink), std::move(reply), stop);
     }
     Result<void> refresh(std::stop_token stop) override {
         if (!m_refresh) return Error{Errc::Unauthorized, "media URL cannot be refreshed", {}};
@@ -51,7 +51,7 @@ public:
         return {};
     }
 private:
-    Transport& m_transport;
+    const Send m_send;
     std::mutex m_mutex;
     std::string m_url;
     const std::map<std::string, std::string> m_headers;
@@ -60,6 +60,12 @@ private:
 }
 std::shared_ptr<cache::RangeFetcher> makeRangeFetcher(Transport& transport, std::string url,
     std::map<std::string, std::string> headers, std::function<Result<std::string>(std::stop_token)> refresh) {
-    return std::make_shared<TransportRangeFetcher>(transport, std::move(url), std::move(headers), std::move(refresh));
+    return makeRangeFetcher([&transport](Request request, Sink sink, Reply reply, std::stop_token stop) {
+        transport.send(std::move(request), std::move(sink), std::move(reply), stop);
+    }, std::move(url), std::move(headers), std::move(refresh));
+}
+std::shared_ptr<cache::RangeFetcher> makeRangeFetcher(Send send, std::string url, std::map<std::string, std::string> headers,
+    std::function<Result<std::string>(std::stop_token)> refresh) {
+    return std::make_shared<TransportRangeFetcher>(std::move(send), std::move(url), std::move(headers), std::move(refresh));
 }
 } // namespace nodetool::host::server

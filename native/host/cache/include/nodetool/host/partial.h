@@ -45,6 +45,8 @@ public:
 };
 
 // Thread-safe. Starts at most `slots` tasks at once, highest priority first, FIFO within one priority.
+// Default tasks leave 2 slots to Interactive ones. Background tasks use at most 2 and start only
+// while no other task waits.
 class RangeScheduler {
 public:
     explicit RangeScheduler(unsigned slots = 6);
@@ -52,7 +54,8 @@ public:
     RangeScheduler(const RangeScheduler&) = delete;
     RangeScheduler& operator=(const RangeScheduler&) = delete;
     // run receives a release function and calls it exactly once, from any thread.
-    void submit(Priority priority, std::function<void(std::function<void()> release)> run);
+    // preempt stops a running Background task when other work is submitted. It must not block.
+    void submit(Priority priority, std::function<void(std::function<void()> release)> run, std::function<void()> preempt = {});
     unsigned peak() const;
 private:
     struct State;
@@ -82,8 +85,13 @@ struct PartialOptions {
     std::shared_ptr<RangeScheduler> scheduler;
     // Runs when the origin answers a Range with 200.
     std::function<void()> onSequentialOrigin;
-    // Test hook on the fetch thread. False skips bitmap persistence, as a crash would.
+    // Runs part-file writes, bitmap sync and promotion off the fetch thread (the Work lane).
+    // Jobs of one entry run one at a time and in order. Empty runs them on the calling thread.
+    std::function<void(Priority, std::function<void()>)> post;
+    // Test hook on the file-work thread. False skips bitmap persistence, as a crash would.
     std::function<bool()> beforePersist;
+    // Released with the entry, such as the lock that keeps other processes off the part file.
+    std::shared_ptr<const void> hold;
 };
 
 // Immutable counters snapshot.
@@ -94,6 +102,7 @@ struct PartialStats {
     bool sequential = false;
     bool superseded = false;
     bool promoted = false;
+    bool failed = false;
 };
 
 // Thread-safe. One mutex guards blocks, calls, readers and the terminal state.
@@ -107,6 +116,9 @@ public:
     MediaLease lease();
     // Wakes every reader with Cancelled and stops every call.
     void stop();
+    // Wakes every reader with `reason` and stops every call. Returns after the running
+    // file job of this entry ends, so no later write recreates a removed file.
+    void abort(Error reason);
     PartialStats stats() const;
     std::uint64_t present() const;
     struct State;

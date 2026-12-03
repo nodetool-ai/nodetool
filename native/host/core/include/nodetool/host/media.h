@@ -36,6 +36,10 @@ public:
     virtual std::uint64_t available(std::uint64_t) const noexcept { return 0; }
     virtual Result<std::size_t> read(std::uint64_t offset, std::span<std::byte> into,
                                      std::stop_token stop = {}) = 0;
+    // A hint: these bytes are needed soon. Readers of complete files ignore it.
+    virtual void prefetch(std::uint64_t, std::uint64_t) noexcept {}
+    // Scheduling priority of this reader's transfers, for example pre-roll Default to visible Interactive.
+    virtual void setPriority(Priority) noexcept {}
 };
 
 namespace detail {
