@@ -1180,75 +1180,98 @@ ColumnLayout {
             }
         }
     }
-    // MessageView.tsx: Edit and Copy under a prompt, Copy and Retry under a
-    // reply, icon only, shown on hover. The latest reply and a message with
-    // versions keep the row showing.
-    RowLayout {
+    // MessageView.tsx: Edit and Copy on a prompt, Copy and Retry on a reply,
+    // icon only. The toolbar floats just above the top right corner on hover
+    // or keyboard focus, so it never covers text. It lives in the row's parent, so the column layout
+    // never sizes or moves around it.
+    readonly property alias actionBar: messageActions
+    // The first row has no space above it in the list, so its toolbar sits
+    // below the row.
+    property bool first: false
+    Ui.Surface {
         id: messageActions
         objectName: "messageActions"
-        readonly property bool shown: rowHover.hovered || root.versionNav !== null || (root.latest && !root.userMessage)
-        // A hidden row takes no height, so blocks keep the stream gap.
-        visible: !root.editingPrompt && (root.text.length > 0 || root.versionNav !== null) && (root.userMessage || root.role === "assistant")
+        parent: root.parent
+        variant: Ui.Surface.Overlay
+        elevated: true
+        radius: height / 2
+        readonly property bool focusInside: {
+            for (let item = root.Window.activeFocusItem; item; item = item.parent) {
+                if (item === messageActions) { return true; }
+            }
+            return false
+        }
+        readonly property bool shown: rowHover.hovered || barHover.hovered || focusInside
+        visible: root.visible && !root.editingPrompt && (root.text.length > 0 || root.versionNav !== null) && (root.userMessage || root.role === "assistant")
         opacity: shown ? 1 : 0
-        Layout.preferredHeight: shown ? implicitHeight : Ui.Metrics.none
-        Layout.alignment: root.userMessage ? Qt.AlignRight : Qt.AlignLeft
-        Layout.leftMargin: root.userMessage ? 0 : Ui.Metrics.md
-        spacing: Ui.Metrics.micro
+        z: 1
+        x: root.x + root.width - width
+        y: root.first ? root.y + root.height : root.y - height
+        width: actionRow.implicitWidth + 2 * Ui.Metrics.micro
+        height: actionRow.implicitHeight + 2 * Ui.Metrics.micro
+        Accessible.role: Accessible.ToolBar
+        Accessible.name: qsTr("Message actions")
+        HoverHandler { id: barHover }
         Behavior on opacity {
             enabled: !Ui.Theme.reducedMotion
             NumberAnimation { duration: Ui.Metrics.motionQuick }
         }
         RowLayout {
-            objectName: "versionSwitcher"
-            visible: root.versionNav !== null
-            spacing: Ui.Metrics.none
-            Accessible.role: Accessible.Grouping
-            Accessible.name: root.versionNav ? qsTr("Version %1 of %2").arg(root.versionNav.index).arg(root.versionNav.count) : ""
+            id: actionRow
+            anchors.centerIn: parent
+            spacing: Ui.Metrics.micro
+            RowLayout {
+                objectName: "versionSwitcher"
+                visible: root.versionNav !== null
+                spacing: Ui.Metrics.none
+                Accessible.role: Accessible.Grouping
+                Accessible.name: root.versionNav ? qsTr("Version %1 of %2").arg(root.versionNav.index).arg(root.versionNav.count) : ""
+                Ui.ToolbarIconButton {
+                    objectName: "previousVersionButton"
+                    iconName: "chevronLeft"
+                    text: qsTr("Previous version")
+                    enabled: root.canResend && !!root.versionNav && root.versionNav.index > 1
+                    onClicked: root.session.selectVersion(root.messageId, root.versionNav.index - 1)
+                }
+                Ui.Text {
+                    objectName: "versionLabel"
+                    role: Ui.Typography.SansCaption
+                    tone: Ui.Text.Secondary
+                    text: root.versionNav ? root.versionNav.index + "/" + root.versionNav.count : ""
+                }
+                Ui.ToolbarIconButton {
+                    objectName: "nextVersionButton"
+                    iconName: "chevronRight"
+                    text: qsTr("Next version")
+                    enabled: root.canResend && !!root.versionNav && root.versionNav.index < root.versionNav.count
+                    onClicked: root.session.selectVersion(root.messageId, root.versionNav.index + 1)
+                }
+            }
             Ui.ToolbarIconButton {
-                objectName: "previousVersionButton"
-                iconName: "chevronLeft"
-                text: qsTr("Previous version")
-                enabled: root.canResend && !!root.versionNav && root.versionNav.index > 1
-                onClicked: root.session.selectVersion(root.messageId, root.versionNav.index - 1)
-            }
-            Ui.Text {
-                objectName: "versionLabel"
-                role: Ui.Typography.SansCaption
-                tone: Ui.Text.Secondary
-                text: root.versionNav ? root.versionNav.index + "/" + root.versionNav.count : ""
+                objectName: "editMessageButton"
+                visible: root.userMessage && root.text.length > 0
+                iconName: "editOutlined"
+                text: qsTr("Edit")
+                enabled: root.canResend
+                disabledReason: qsTr("Wait for the reply to finish")
+                onClicked: root.startEdit()
             }
             Ui.ToolbarIconButton {
-                objectName: "nextVersionButton"
-                iconName: "chevronRight"
-                text: qsTr("Next version")
-                enabled: root.canResend && !!root.versionNav && root.versionNav.index < root.versionNav.count
-                onClicked: root.session.selectVersion(root.messageId, root.versionNav.index + 1)
+                objectName: "copyMessageButton"
+                visible: root.text.length > 0
+                iconName: "copy"
+                text: qsTr("Copy")
+                onClicked: root.session.copyText(root.text)
             }
-        }
-        Ui.ToolbarIconButton {
-            objectName: "editMessageButton"
-            visible: root.userMessage && root.text.length > 0
-            iconName: "editOutlined"
-            text: qsTr("Edit")
-            enabled: root.canResend
-            disabledReason: qsTr("Wait for the reply to finish")
-            onClicked: root.startEdit()
-        }
-        Ui.ToolbarIconButton {
-            objectName: "copyMessageButton"
-            visible: root.text.length > 0
-            iconName: "copy"
-            text: qsTr("Copy")
-            onClicked: root.session.copyText(root.text)
-        }
-        Ui.ToolbarIconButton {
-            objectName: "retryReplyButton"
-            visible: !root.userMessage && root.latest
-            iconName: "refresh"
-            text: qsTr("Retry")
-            enabled: root.canResend
-            disabledReason: qsTr("Wait for the reply to finish")
-            onClicked: root.session.retryLatest()
+            Ui.ToolbarIconButton {
+                objectName: "retryReplyButton"
+                visible: !root.userMessage && root.latest
+                iconName: "refresh"
+                text: qsTr("Retry")
+                enabled: root.canResend
+                disabledReason: qsTr("Wait for the reply to finish")
+                onClicked: root.session.retryLatest()
+            }
         }
     }
     Ui.Text {

@@ -424,6 +424,7 @@ Item {
                     parts: parent.parts
                     status: parent.status
                     latest: parent.index === messages.count - 1
+                    first: parent.index === 0
                     session: root.session
                 }
             }
