@@ -32,7 +32,8 @@ import {
 } from "../../lib/example-storyboards.js";
 import { seedStylePresets } from "../../lib/style-presets.js";
 import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
-import { saveDocument } from "@nodetool-ai/document-services/save";
+import { documents as documentsModule } from "@nodetool-ai/document-services/module";
+import { createNodeClient } from "@nodetool-ai/service-module";
 import {
   getStoryboard,
   listStoryboards
@@ -51,6 +52,8 @@ const listInput = z.object({
 const idInput = z.object({ id: z.string() });
 
 const okOutput = z.object({ ok: z.literal(true) });
+
+const documents = createNodeClient(documentsModule, documentSaveHost);
 
 /** One seeded preset, as the style step needs it: an id to apply, art to show. */
 const stylePresetEntity = z.object({
@@ -93,27 +96,11 @@ export const storyboardsRouter = router({
   update: protectedProcedure
     .input(storyboardUpdateInput)
     .output(storyboardUpdateOutput)
-    .mutation(async ({ ctx, input }) => {
-      const saved = await withDocumentRefusal(() =>
-        saveDocument({
-          kind: "storyboard",
-          id: input.id,
-          userId: ctx.userId,
-          body: input,
-          baseUpdatedAt: input.baseUpdatedAt,
-          mutationId: input.mutationId,
-          editingInstance: input.editingInstance,
-          host: documentSaveHost
-        })
-      );
-      return {
-        ...storyboardResponse.parse(saved.row.toResponse()),
-        ...(saved.replayed && {
-          updatedAt: saved.revision.updatedAt,
-          replayed: saved.replayed
-        })
-      };
-    }),
+    .mutation(({ ctx, input }) =>
+      withDocumentRefusal(() =>
+        documents.save({ kind: "storyboard", ...input }, { userId: ctx.userId })
+      )
+    ),
 
   delete: protectedProcedure
     .input(idInput)
