@@ -8,11 +8,133 @@
  * parent immediately closes the pipe and lets the OS release the lock.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, realpath } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 
 export const WRITER_LOCK_FILE = "writer.lock";
+export const SERVER_INSTANCE_FILE = "server.instance.json";
+export const INSTANCE_NONCE_HEADER = "x-nodetool-instance-nonce";
+export const INSTANCE_PROOF_HEADER = "x-nodetool-instance-proof";
+
+const LOWER_HEX_64 = /^[0-9a-f]{64}$/;
+
+export interface LiveServerInstance {
+  readonly baseUrl: string;
+  readonly dbPath: string | null;
+  readonly instanceId: string | null;
+}
+
+function isLoopbackBaseUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    return (
+      parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "[::1]" ||
+      parsed.hostname === "::1"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function constantTimeHexEqual(a: string, b: string): boolean {
+  const left = Buffer.from(a, "utf8");
+  const right = Buffer.from(b, "utf8");
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+/**
+ * Probe an existing `server.instance.json` in `folder` by sending a fresh
+ * nonce to its `/ready` endpoint and verifying the HMAC proof (and matching
+ * `db_path` when `expectedDbPath` is provided). Returns live server metadata
+ * if a live server answers, or `null` when missing/stale/unreachable.
+ */
+export async function probeLiveServerInstance(
+  folder: string,
+  expectedDbPath?: string
+): Promise<LiveServerInstance | null> {
+  let raw: string;
+  try {
+    raw = readFileSync(join(folder, SERVER_INSTANCE_FILE), "utf8");
+  } catch {
+    return null;
+  }
+
+  let parsed: Record<string, unknown>;
+  try {
+    const decoded: unknown = JSON.parse(raw);
+    if (typeof decoded !== "object" || decoded === null || Array.isArray(decoded)) {
+      return null;
+    }
+    parsed = decoded as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+
+  const secret = typeof parsed["secret"] === "string" ? parsed["secret"] : "";
+  if (!LOWER_HEX_64.test(secret)) return null;
+
+  const rawBaseUrl =
+    typeof parsed["baseUrl"] === "string"
+      ? parsed["baseUrl"]
+      : typeof parsed["port"] === "number" &&
+          Number.isInteger(parsed["port"]) &&
+          parsed["port"] > 0
+        ? `http://127.0.0.1:${parsed["port"]}`
+        : "";
+  if (!rawBaseUrl || !isLoopbackBaseUrl(rawBaseUrl)) return null;
+
+  const instanceDbPath =
+    typeof parsed["dbPath"] === "string" ? parsed["dbPath"] : null;
+  if (expectedDbPath && instanceDbPath && instanceDbPath !== expectedDbPath) {
+    return null;
+  }
+
+  const nonce = randomBytes(16).toString("hex");
+  const expectedProof = createHmac("sha256", secret)
+    .update(nonce, "utf8")
+    .digest("hex");
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1_500);
+  try {
+    const readyUrl = new URL("/ready", rawBaseUrl).toString();
+    const res = await fetch(readyUrl, {
+      method: "GET",
+      headers: { [INSTANCE_NONCE_HEADER]: nonce },
+      signal: controller.signal
+    });
+    if (!res.ok) return null;
+    const actualProof = res.headers.get(INSTANCE_PROOF_HEADER)?.trim() ?? "";
+    if (!actualProof || !constantTimeHexEqual(actualProof, expectedProof)) {
+      return null;
+    }
+
+    const body = (await res.json().catch(() => null)) as Record<
+      string,
+      unknown
+    > | null;
+    const reportedDbPath =
+      body && typeof body["db_path"] === "string" ? body["db_path"] : null;
+    if (expectedDbPath && reportedDbPath && reportedDbPath !== expectedDbPath) {
+      return null;
+    }
+    return {
+      baseUrl: rawBaseUrl,
+      dbPath: reportedDbPath ?? instanceDbPath,
+      instanceId:
+        typeof parsed["instanceId"] === "string" ? parsed["instanceId"] : null
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export class WriterLockBusyError extends Error {
   readonly lockPath: string;
@@ -240,6 +362,12 @@ type AttemptResult =
   | { status: "busy"; holder?: string }
   | { status: "unavailable"; error: Error };
 
+function unrefChildStreams(child: ChildProcess): void {
+  (child.stdin as { unref?: () => void } | null)?.unref?.();
+  (child.stdout as { unref?: () => void } | null)?.unref?.();
+  (child.stderr as { unref?: () => void } | null)?.unref?.();
+}
+
 function attemptHelper(spec: SpawnSpec): Promise<AttemptResult> {
   return new Promise((resolveAttempt) => {
     let settled = false;
@@ -270,6 +398,7 @@ function attemptHelper(spec: SpawnSpec): Promise<AttemptResult> {
       if (line === "LOCKED") {
         // Keep the child alive while parent runs without pinning an idle exit.
         child.unref();
+        unrefChildStreams(child);
         finish({ status: "locked", child });
       } else if (line.startsWith("BUSY")) {
         const holder = line.slice("BUSY".length).trim() || undefined;

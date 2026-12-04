@@ -6,7 +6,8 @@ const state = vi.hoisted(() => ({
   initialize: vi.fn(),
   close: vi.fn(),
   unlock: vi.fn(),
-  releaseLock: vi.fn()
+  releaseLock: vi.fn(),
+  lastOnLost: null as ((reason: string) => void) | null
 }));
 vi.mock("@nodetool-ai/models", () => ({
   migrateSqliteDb: state.migrate,
@@ -18,19 +19,24 @@ vi.mock("@nodetool-ai/config", () => ({ getDefaultDbPath: () => "/fixture/local.
 vi.mock("@nodetool-ai/config/writer-lock", () => ({
   WRITER_LOCK_FILE: "writer.lock",
   WriterLockBusyError: class extends Error {},
+  probeLiveServerInstance: async () => null,
   resolveCanonicalDbLocation: async (p: string) => ({ dbDir: "/fixture", dbPath: p }),
-  acquireWriterLock: async () => ({
-    lockPath: "/fixture/writer.lock",
-    dbDir: "/fixture",
-    isLost: false,
-    release: state.releaseLock
-  })
+  acquireWriterLock: async (_dir: string, opts?: { onLost?: (reason: string) => void }) => {
+    state.lastOnLost = opts?.onLost ?? null;
+    return {
+      lockPath: "/fixture/writer.lock",
+      dbDir: "/fixture",
+      isLost: false,
+      release: state.releaseLock
+    };
+  }
 }));
 
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
   state.calls.length = 0;
+  state.lastOnLost = null;
   state.migrate.mockImplementation(async (path: string) => { state.calls.push(`migrate:${path}`); });
   state.initialize.mockImplementation((path: string) => { state.calls.push(`initialize:${path}`); });
   state.close.mockResolvedValue(undefined);
@@ -85,5 +91,18 @@ describe("standalone command database startup", () => {
     expect(state.initialize).toHaveBeenCalledOnce();
     expect(state.unlock).toHaveBeenCalledOnce();
     expect(stderr).toHaveBeenCalledWith(expect.stringContaining("fixture keychain unavailable"));
+  });
+
+  it("wires onLost to close SQLite and log to stderr when writer.lock helper dies unexpectedly (N4)", async () => {
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const { setupLocalDb } = await import("../src/local-db.js");
+    await setupLocalDb({ unlockSecrets: false });
+    expect(state.lastOnLost).toBeTypeOf("function");
+
+    state.lastOnLost?.("writer.lock helper exited unexpectedly (signal SIGKILL)");
+    await vi.waitFor(() => {
+      expect(state.close).toHaveBeenCalledOnce();
+    });
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining("SIGKILL"));
   });
 });

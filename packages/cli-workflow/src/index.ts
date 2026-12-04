@@ -1127,7 +1127,9 @@ export async function createProgram(): Promise<CommanderCommand> {
         const { runImportWorkflowBundle } = await import(
           "./commands/import-bundle.js"
         );
-        const imported = await runImportWorkflowBundle(bundleFile, setupDb);
+        const imported = await runImportWorkflowBundle(bundleFile, () =>
+          setupLocalDb({ skipServerProbe: true })
+        );
 
         for (const s of imported.missing) {
           console.error(

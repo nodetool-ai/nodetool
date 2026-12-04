@@ -268,15 +268,15 @@ export async function localAssetResolver(
     | Promise<import("@nodetool-ai/video-nodes/nodes/timeline/assetFiles").AssetFiles>
     | undefined;
   const open = async () => {
-    const { initDb } = await import("@nodetool-ai/models");
-    const { getDefaultAssetsPath, getDefaultDbPath } =
+    const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+    const { getDefaultAssetsPath } =
       await import("@nodetool-ai/config");
     const { ProcessingContext } = await import("@nodetool-ai/runtime");
     const { FileStorageAdapter } = await import("@nodetool-ai/storage");
     const { AssetFiles } = await importPack<typeof import("@nodetool-ai/video-nodes/nodes/timeline/assetFiles")>("video", "@nodetool-ai/video-nodes/nodes/timeline/assetFiles");
     const { checkoutPackageAssetsDir } = await import("@nodetool-ai/cli-common/package-assets");
     const packageAssets = checkoutPackageAssetsDir();
-    initDb(getDefaultDbPath());
+    await setupLocalDb({ unlockSecrets: false });
     const context = new ProcessingContext({
       jobId: `timeline-render-${Date.now()}`,
       workflowId: null,

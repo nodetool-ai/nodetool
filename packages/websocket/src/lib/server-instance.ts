@@ -16,7 +16,12 @@ import {
   getDefaultDbPath,
   getNodetoolDataDir
 } from "@nodetool-ai/config";
-import { resolveCanonicalDbLocation } from "@nodetool-ai/config/writer-lock";
+import {
+  SERVER_INSTANCE_FILE,
+  probeLiveServerInstance,
+  resolveCanonicalDbLocation,
+  type LiveServerInstance
+} from "@nodetool-ai/config/writer-lock";
 import { migrations } from "@nodetool-ai/models";
 import { externalAssetsAvailable } from "./external-assets.js";
 import { getInstanceId } from "./instance-id.js";
@@ -24,7 +29,7 @@ import { isObjectLike } from "./wire-values.js";
 
 const log = createLogger("nodetool.websocket.server-instance");
 
-export const SERVER_INSTANCE_FILE = "server.instance.json";
+export { SERVER_INSTANCE_FILE, probeLiveServerInstance, type LiveServerInstance };
 
 /** 64 hex characters. Its UTF-8 bytes are the HMAC key. */
 const newSecret = (): string => randomBytes(32).toString("hex");
@@ -80,103 +85,6 @@ function sameSecret(a: string, b: string): boolean {
   const left = Buffer.from(a);
   const right = Buffer.from(b);
   return left.length === right.length && timingSafeEqual(left, right);
-}
-
-const LOWER_HEX_64 = /^[0-9a-f]{64}$/;
-
-function isLoopbackBaseUrl(value: string): boolean {
-  try {
-    const parsed = new URL(value);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-    return (
-      parsed.hostname === "127.0.0.1" ||
-      parsed.hostname === "localhost" ||
-      parsed.hostname === "[::1]" ||
-      parsed.hostname === "::1"
-    );
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Probe an existing `server.instance.json` in `folder` by sending a fresh
- * nonce to its `/ready` endpoint and verifying the HMAC proof (and matching
- * `db_path` when `expectedDbPath` is provided). Returns `{ baseUrl }` if a
- * live server answers, or `null` when missing/stale/unreachable.
- */
-export async function probeLiveServerInstance(
-  folder: string,
-  expectedDbPath?: string
-): Promise<{ baseUrl: string } | null> {
-  let raw: string;
-  try {
-    raw = readFileSync(join(folder, SERVER_INSTANCE_FILE), "utf8");
-  } catch {
-    return null;
-  }
-
-  let parsed: Record<string, unknown>;
-  try {
-    const decoded: unknown = JSON.parse(raw);
-    if (!isObjectLike(decoded)) return null;
-    parsed = decoded;
-  } catch {
-    return null;
-  }
-
-  const secret = typeof parsed["secret"] === "string" ? parsed["secret"] : "";
-  if (!LOWER_HEX_64.test(secret)) return null;
-
-  const rawBaseUrl =
-    typeof parsed["baseUrl"] === "string"
-      ? parsed["baseUrl"]
-      : typeof parsed["port"] === "number" &&
-          Number.isInteger(parsed["port"]) &&
-          parsed["port"] > 0
-        ? `http://127.0.0.1:${parsed["port"]}`
-        : "";
-  if (!rawBaseUrl || !isLoopbackBaseUrl(rawBaseUrl)) return null;
-
-  const instanceDbPath =
-    typeof parsed["dbPath"] === "string" ? parsed["dbPath"] : null;
-  if (expectedDbPath && instanceDbPath && instanceDbPath !== expectedDbPath) {
-    return null;
-  }
-
-  const nonce = randomBytes(16).toString("hex");
-  const expectedProof = hmac(secret, nonce).toString("hex");
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 1_500);
-  try {
-    const readyUrl = new URL("/ready", rawBaseUrl).toString();
-    const res = await fetch(readyUrl, {
-      method: "GET",
-      headers: { "x-nodetool-instance-nonce": nonce },
-      signal: controller.signal
-    });
-    if (!res.ok) return null;
-    const actualProof = res.headers.get("x-nodetool-instance-proof")?.trim() ?? "";
-    if (!actualProof || !sameSecret(actualProof, expectedProof)) return null;
-
-    const body = (await res.json().catch(() => null)) as Record<
-      string,
-      unknown
-    > | null;
-    if (
-      expectedDbPath &&
-      body &&
-      typeof body["db_path"] === "string" &&
-      body["db_path"] !== expectedDbPath
-    ) {
-      return null;
-    }
-    return { baseUrl: rawBaseUrl };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 async function replaceFile(from: string, to: string): Promise<void> {

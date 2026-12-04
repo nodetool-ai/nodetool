@@ -317,4 +317,98 @@ describe("production server single-writer lock handshake (E-1, E-2, E-3)", () =>
     expect(readyRes.headers.get(INSTANCE_PROOF_HEADER)).toBe(expectedProof);
     expect(await readyRes.json()).toEqual({ status: "ok", db_path: dbPath });
   }, 30_000);
+
+  it("keeps an existing server.instance.json untouched when /ready probe misses while writer.lock is BUSY (N5)", async () => {
+    tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-server-probe-miss-")));
+    const customDbDir = join(tempDir, "shared-db");
+    const xdgDir = join(tempDir, "xdg-data");
+    const dbPath = join(customDbDir, "shared.sqlite3");
+    const lockPath = join(customDbDir, "writer.lock");
+    const instancePath = join(customDbDir, SERVER_INSTANCE_FILE);
+
+    const { mkdirSync, writeFileSync } = await import("node:fs");
+    mkdirSync(customDbDir, { recursive: true });
+    mkdirSync(xdgDir, { recursive: true });
+
+    // Hold writer.lock externally AND place an incumbent server.instance.json
+    // whose /ready endpoint does not answer (simulating a transient probe miss).
+    const external = await spawnExternalFlock(lockPath);
+    expect(external.status).toBe("locked");
+    if (external.status !== "locked") return;
+    holder = external.holder;
+
+    const incumbentPayload = JSON.stringify({
+      secret: "a".repeat(64),
+      schema_version: "20261209_000001",
+      baseUrl: "http://127.0.0.1:1",
+      port: 1,
+      dbPath,
+      instanceId: "incumbent-busy-1"
+    });
+    writeFileSync(instancePath, incumbentPayload, { mode: 0o600 });
+
+    setEnv("DB_PATH", dbPath);
+    setEnv("DATABASE_URL", undefined);
+    setEnv("XDG_DATA_HOME", xdgDir);
+    setEnv("NODETOOL_ENV", "development");
+    setEnv("NODETOOL_STORAGE_BACKEND", "file");
+    setEnv("PORT", "0");
+    setEnv("HOST", "127.0.0.1");
+    setEnv("NODETOOL_DISABLE_TRIGGERS", "1");
+    setEnv("NODETOOL_SEARCH_INDEXER", "off");
+    setEnv("NODETOOL_PYTHON_ON_DEMAND", "true");
+    setEnv("NODETOOL_WRITER_LOCK_TIMEOUT_MS", "300");
+
+    const { startServer } = await import("../src/server.js");
+    await expect(
+      startServer({ packSource: EMPTY_PACK_SOURCE })
+    ).rejects.toThrow(/locked/i);
+
+    // Incumbent server.instance.json must NOT have been overwritten or deleted
+    expect(existsSync(instancePath)).toBe(true);
+    expect(readFileSync(instancePath, "utf8")).toBe(incumbentPayload);
+    expect(existsSync(dbPath)).toBe(false);
+  }, 30_000);
+
+  it("refuses to clobber a live incumbent server.instance.json in the same folder even for a different dbPath (N5)", async () => {
+    tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-server-diff-db-")));
+    const sharedDir = join(tempDir, "shared-folder");
+    const xdgDir = join(tempDir, "xdg-data");
+    const dbPathA = join(sharedDir, "a.sqlite3");
+    const dbPathB = join(sharedDir, "b.sqlite3");
+    const instancePath = join(sharedDir, SERVER_INSTANCE_FILE);
+
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(sharedDir, { recursive: true });
+    mkdirSync(xdgDir, { recursive: true });
+
+    setEnv("DB_PATH", dbPathA);
+    setEnv("DATABASE_URL", undefined);
+    setEnv("XDG_DATA_HOME", xdgDir);
+    setEnv("NODETOOL_ENV", "development");
+    setEnv("NODETOOL_STORAGE_BACKEND", "file");
+    setEnv("PORT", "0");
+    setEnv("HOST", "127.0.0.1");
+    setEnv("NODETOOL_DISABLE_TRIGGERS", "1");
+    setEnv("NODETOOL_SEARCH_INDEXER", "off");
+    setEnv("NODETOOL_PYTHON_ON_DEMAND", "true");
+    setEnv("NODETOOL_WRITER_LOCK_TIMEOUT_MS", "15000");
+
+    const { startServer } = await import("../src/server.js");
+    app = await startServer({ packSource: EMPTY_PACK_SOURCE });
+
+    const incumbentRawBefore = readFileSync(instancePath, "utf8");
+
+    // Start a second server pointing to a different SQLite filename in the same folder
+    setEnv("DB_PATH", dbPathB);
+    const startedAt = Date.now();
+    await expect(
+      startServer({ packSource: EMPTY_PACK_SOURCE })
+    ).rejects.toThrow(/locked|live server|already owns/i);
+    expect(Date.now() - startedAt).toBeLessThan(8_000);
+
+    expect(existsSync(instancePath)).toBe(true);
+    expect(readFileSync(instancePath, "utf8")).toBe(incumbentRawBefore);
+    expect(existsSync(dbPathB)).toBe(false);
+  }, 30_000);
 });

@@ -4,8 +4,6 @@
  * commands) without pulling in the heavy deploy stack.
  */
 
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
 import { initMasterKey, isKeychainBackendMissing } from "@nodetool-ai/security";
@@ -14,6 +12,7 @@ import {
   WRITER_LOCK_FILE,
   WriterLockBusyError,
   acquireWriterLock,
+  probeLiveServerInstance,
   resolveCanonicalDbLocation,
   type WriterLockHandle
 } from "@nodetool-ai/config/writer-lock";
@@ -21,118 +20,17 @@ import {
 /** Local single-user id used across the TS stack. */
 export const LOCAL_USER_ID = "1";
 
-const SERVER_INSTANCE_FILE = "server.instance.json";
-const INSTANCE_NONCE_HEADER = "x-nodetool-instance-nonce";
-const INSTANCE_PROOF_HEADER = "x-nodetool-instance-proof";
-const LOWER_HEX_64 = /^[0-9a-f]{64}$/;
-
 export interface SetupLocalDbOptions {
   /** Whether to also unlock the local secret store (default `true`). */
   unlockSecrets?: boolean;
+  /** Skip probing `server.instance.json` when the caller has already done so. */
+  skipServerProbe?: boolean;
 }
 
 let dbOpenReady: Promise<void> | null = null;
 let ready: Promise<void> | null = null;
 let heldWriterLock: WriterLockHandle | null = null;
 let exitHookRegistered = false;
-
-function isLoopbackBaseUrl(value: string): boolean {
-  try {
-    const parsed = new URL(value);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-    return (
-      parsed.hostname === "127.0.0.1" ||
-      parsed.hostname === "localhost" ||
-      parsed.hostname === "[::1]" ||
-      parsed.hostname === "::1"
-    );
-  } catch {
-    return false;
-  }
-}
-
-function constantTimeHexEqual(a: string, b: string): boolean {
-  const left = Buffer.from(a, "utf8");
-  const right = Buffer.from(b, "utf8");
-  return left.length === right.length && timingSafeEqual(left, right);
-}
-
-async function probeOwningLocalServer(
-  dbDir: string,
-  canonicalDbPath: string
-): Promise<{ baseUrl: string } | null> {
-  let raw: string;
-  try {
-    raw = readFileSync(join(dbDir, SERVER_INSTANCE_FILE), "utf8");
-  } catch {
-    return null;
-  }
-
-  let parsed: Record<string, unknown>;
-  try {
-    const decoded: unknown = JSON.parse(raw);
-    if (typeof decoded !== "object" || decoded === null || Array.isArray(decoded)) {
-      return null;
-    }
-    parsed = decoded as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-
-  const secret = typeof parsed["secret"] === "string" ? parsed["secret"] : "";
-  if (!LOWER_HEX_64.test(secret)) return null;
-
-  const rawBaseUrl =
-    typeof parsed["baseUrl"] === "string"
-      ? parsed["baseUrl"]
-      : typeof parsed["port"] === "number" &&
-          Number.isInteger(parsed["port"]) &&
-          parsed["port"] > 0
-        ? `http://127.0.0.1:${parsed["port"]}`
-        : "";
-  if (!rawBaseUrl || !isLoopbackBaseUrl(rawBaseUrl)) return null;
-
-  const instanceDbPath =
-    typeof parsed["dbPath"] === "string" ? parsed["dbPath"] : null;
-  if (instanceDbPath && instanceDbPath !== canonicalDbPath) return null;
-
-  const nonce = randomBytes(16).toString("hex");
-  const expectedProof = createHmac("sha256", secret)
-    .update(nonce, "utf8")
-    .digest("hex");
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 1_500);
-  try {
-    const readyUrl = new URL("/ready", rawBaseUrl).toString();
-    const res = await fetch(readyUrl, {
-      method: "GET",
-      headers: { [INSTANCE_NONCE_HEADER]: nonce },
-      signal: controller.signal
-    });
-    if (!res.ok) return null;
-    const actualProof = res.headers.get(INSTANCE_PROOF_HEADER)?.trim() ?? "";
-    if (!actualProof || !constantTimeHexEqual(actualProof, expectedProof)) {
-      return null;
-    }
-    const body = (await res.json().catch(() => null)) as Record<
-      string,
-      unknown
-    > | null;
-    if (
-      body &&
-      typeof body["db_path"] === "string" &&
-      body["db_path"] !== canonicalDbPath
-    ) {
-      return null;
-    }
-    return { baseUrl: rawBaseUrl };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 function writerLockTimeoutMs(): number {
   const raw = Number.parseInt(
@@ -150,7 +48,23 @@ function registerExitCleanup(): void {
   });
 }
 
-function openLocalSqliteDb(): Promise<void> {
+function handleUnexpectedLocalWriterLockLoss(reason: string): void {
+  heldWriterLock = null;
+  dbOpenReady = null;
+  ready = null;
+  process.stderr.write(
+    `SQLite writer.lock lost unexpectedly (${reason}) — closing database.\n`
+  );
+  void closeDb()
+    .catch(() => undefined)
+    .finally(() => {
+      if (!process.env["VITEST"]) {
+        process.exit(1);
+      }
+    });
+}
+
+function openLocalSqliteDb(skipServerProbe = false): Promise<void> {
   dbOpenReady ??= (async () => {
     const rawDbPath = getDefaultDbPath();
     const isSpecialSqlite =
@@ -162,27 +76,39 @@ function openLocalSqliteDb(): Promise<void> {
     if (!isSpecialSqlite) {
       const location = await resolveCanonicalDbLocation(rawDbPath);
       effectiveDbPath = location.dbPath;
-      const owningServer = await probeOwningLocalServer(
-        location.dbDir,
-        location.dbPath
-      );
-      if (owningServer) {
-        throw new WriterLockBusyError(
-          join(location.dbDir, WRITER_LOCK_FILE),
-          `live server already owns this database at ${owningServer.baseUrl}`
+      if (!skipServerProbe) {
+        const owningServer = await probeLiveServerInstance(
+          location.dbDir,
+          location.dbPath
         );
+        if (owningServer) {
+          throw new WriterLockBusyError(
+            join(location.dbDir, WRITER_LOCK_FILE),
+            `live server already owns this database at ${owningServer.baseUrl}`
+          );
+        }
       }
       acquiredLock = await acquireWriterLock(location.dbDir, {
         instanceId: `cli-local:${process.pid}`,
-        timeoutMs: writerLockTimeoutMs()
+        timeoutMs: writerLockTimeoutMs(),
+        onLost: handleUnexpectedLocalWriterLockLoss
       });
     }
 
     try {
+      if (acquiredLock?.isLost) {
+        throw new Error("Writer lock lost before opening database");
+      }
       // initDb applies only the baseline schema. Migrate first, or a command
       // that writes an asset fails on a column added later.
       await migrateSqliteDb(effectiveDbPath);
+      if (acquiredLock?.isLost) {
+        throw new Error("Writer lock lost before opening database");
+      }
       initDb(effectiveDbPath);
+      if (acquiredLock?.isLost) {
+        throw new Error("Writer lock lost while opening database");
+      }
       heldWriterLock = acquiredLock;
       if (acquiredLock) {
         registerExitCleanup();
@@ -224,10 +150,10 @@ async function unlockLocalSecrets(): Promise<void> {
  */
 export function setupLocalDb(options: SetupLocalDbOptions = {}): Promise<void> {
   if (options.unlockSecrets === false) {
-    return openLocalSqliteDb();
+    return openLocalSqliteDb(options.skipServerProbe);
   }
   ready ??= (async () => {
-    await openLocalSqliteDb();
+    await openLocalSqliteDb(options.skipServerProbe);
     await unlockLocalSecrets();
   })().catch((err) => {
     ready = null;

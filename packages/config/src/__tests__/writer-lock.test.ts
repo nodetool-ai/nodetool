@@ -191,4 +191,67 @@ describe("writer.lock OS advisory lock", () => {
       await reacquired?.release();
     }
   );
+
+  it.skipIf(process.platform === "win32")(
+    "exits naturally without hanging when a process holds writer.lock and releases in beforeExit (N1)",
+    async () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-exit-")));
+      const moduleUrl = new URL("../writer-lock.ts", import.meta.url).href;
+      const script = `
+        import { acquireWriterLock } from ${JSON.stringify(moduleUrl)};
+        const lock = await acquireWriterLock(${JSON.stringify(dir)}, {
+          instanceId: "natural-exit-child",
+          timeoutMs: 2000
+        });
+        process.once("beforeExit", () => {
+          process.stdout.write("BEFORE_EXIT\\n");
+          void lock.release();
+        });
+        process.stdout.write("ACQUIRED\\n");
+      `;
+
+      const startedAt = Date.now();
+      const result = await new Promise<{ code: number | null; stdout: string; stderr: string }>(
+        (resolve, reject) => {
+          const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
+            stdio: ["ignore", "pipe", "pipe"]
+          });
+          let stdout = "";
+          let stderr = "";
+          child.stdout?.on("data", (c: Buffer) => {
+            stdout += c.toString("utf8");
+          });
+          child.stderr?.on("data", (c: Buffer) => {
+            stderr += c.toString("utf8");
+          });
+          const timer = setTimeout(() => {
+            child.kill("SIGKILL");
+            reject(
+              new Error(
+                `Child process hung instead of exiting naturally (stdout=${JSON.stringify(stdout)}, stderr=${JSON.stringify(stderr)})`
+              )
+            );
+          }, 3_000);
+          child.once("error", (err) => {
+            clearTimeout(timer);
+            reject(err);
+          });
+          child.once("exit", (code) => {
+            clearTimeout(timer);
+            resolve({ code, stdout, stderr });
+          });
+        }
+      );
+
+      expect(result.code).toBe(0);
+      expect(Date.now() - startedAt).toBeLessThan(3_000);
+      expect(result.stdout).toContain("ACQUIRED");
+      expect(result.stdout).toContain("BEFORE_EXIT");
+
+      // Lock must be cleanly released so another writer can acquire it immediately
+      const afterExit = await tryAcquireWriterLock(dir, "after-natural-exit");
+      expect(afterExit).not.toBeNull();
+      await afterExit?.release();
+    }
+  );
 });
