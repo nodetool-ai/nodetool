@@ -14,6 +14,7 @@ import { builtinModules } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { PROVIDER_GUEST_RESOLVE_OPTIONS } from "../native/providers/guest/build.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -305,11 +306,21 @@ function isUnpackedSourceInput(inputPath) {
   );
 }
 
-const DEV_GUEST_CONDITIONS = ["nodetool-guest", "nodetool-dev", "import", "module", "default"];
-const DIST_GUEST_CONDITIONS = ["nodetool-guest", "import", "module", "default"];
+export const DEV_GUEST_RESOLVE_OPTIONS = {
+  platform: PROVIDER_GUEST_RESOLVE_OPTIONS.platform,
+  mainFields: [...PROVIDER_GUEST_RESOLVE_OPTIONS.mainFields],
+  conditions: [...PROVIDER_GUEST_RESOLVE_OPTIONS.conditions]
+};
+export const DIST_GUEST_RESOLVE_OPTIONS = {
+  platform: PROVIDER_GUEST_RESOLVE_OPTIONS.platform,
+  mainFields: [...PROVIDER_GUEST_RESOLVE_OPTIONS.mainFields],
+  conditions: PROVIDER_GUEST_RESOLVE_OPTIONS.conditions.filter((c) => c !== "nodetool-dev")
+};
 
 async function auditGuestBundlePass(policy, {
   resolveDir,
+  platform,
+  mainFields,
   conditions,
   targetLabel,
   forbidSrcInputs,
@@ -331,12 +342,10 @@ async function auditGuestBundlePass(policy, {
       write: false,
       metafile: true,
       format: "esm",
-      // Matches native/graph-runner/guest/module-build.mjs and
-      // native/providers/guest/build.mjs so package.json "browser" remappings
-      // and "nodetool-guest" import conditions apply while every Node builtin
-      // and external is still explicitly checked.
-      platform: "browser",
-      mainFields: ["browser", "module", "main"],
+      // Shared verbatim with native/providers/guest/build.mjs so the audit
+      // resolves the exact same dependency graph as the actual guest bundle.
+      platform,
+      mainFields,
       conditions,
       logLevel: "silent",
       plugins: [
@@ -384,6 +393,19 @@ async function auditGuestBundlePass(policy, {
   const outputs = Object.values(result.metafile?.outputs ?? {});
   const liveInputs = new Set();
 
+  // 0. Audit every resolved input in metafile.inputs before filtering by
+  //    bytesInOutput > 0 so zero-byte type/re-export barrels still fail the
+  //    packed dist publishability check if they resolve outside dist/.
+  if (forbidSrcInputs) {
+    for (const rawInput of Object.keys(result.metafile?.inputs ?? {})) {
+      if (rawInput.startsWith("<")) continue;
+      const normalized = rawInput.replaceAll("\\", "/");
+      if (isUnpackedSourceInput(normalized)) {
+        addViolation(`${prefix}packed dist resolution hit source file "${normalized}" without nodetool-dev`);
+      }
+    }
+  }
+
   for (const output of outputs) {
     // 1. Audit every external import surviving into the bundled output.
     for (const imp of output.imports ?? []) {
@@ -422,9 +444,6 @@ async function auditGuestBundlePass(policy, {
       if (!info || info.bytesInOutput <= 0) continue;
       const normalized = rawInput.replaceAll("\\", "/");
       liveInputs.add(normalized);
-      if (forbidSrcInputs && isUnpackedSourceInput(normalized)) {
-        addViolation(`${prefix}packed dist resolution hit source file "${normalized}" without nodetool-dev`);
-      }
       for (const rule of ALWAYS_FORBIDDEN_INPUT_PATHS) {
         if (rule.pattern.test(normalized)) {
           addViolation(`${prefix}bundled forbidden module "${normalized}" (${rule.label})`);
@@ -470,6 +489,8 @@ export async function checkGuestExport(policy, options = {}) {
   if (options.conditions) {
     const pass = await auditGuestBundlePass(policy, {
       resolveDir,
+      platform: options.platform ?? DEV_GUEST_RESOLVE_OPTIONS.platform,
+      mainFields: options.mainFields ?? DEV_GUEST_RESOLVE_OPTIONS.mainFields,
       conditions: options.conditions,
       targetLabel: options.targetLabel ?? "",
       forbidSrcInputs: options.forbidSrcInputs ?? !options.conditions.includes("nodetool-dev"),
@@ -488,7 +509,9 @@ export async function checkGuestExport(policy, options = {}) {
 
   const devPass = await auditGuestBundlePass(policy, {
     resolveDir,
-    conditions: DEV_GUEST_CONDITIONS,
+    platform: options.platform ?? DEV_GUEST_RESOLVE_OPTIONS.platform,
+    mainFields: options.mainFields ?? DEV_GUEST_RESOLVE_OPTIONS.mainFields,
+    conditions: DEV_GUEST_RESOLVE_OPTIONS.conditions,
     targetLabel: "",
     forbidSrcInputs: false,
     allowedNodeBuiltins,
@@ -502,7 +525,9 @@ export async function checkGuestExport(policy, options = {}) {
   if (shouldAuditDist) {
     const distPass = await auditGuestBundlePass(policy, {
       resolveDir,
-      conditions: DIST_GUEST_CONDITIONS,
+      platform: options.platform ?? DIST_GUEST_RESOLVE_OPTIONS.platform,
+      mainFields: options.mainFields ?? DIST_GUEST_RESOLVE_OPTIONS.mainFields,
+      conditions: DIST_GUEST_RESOLVE_OPTIONS.conditions,
       targetLabel: "dist",
       forbidSrcInputs: true,
       allowedNodeBuiltins,

@@ -524,15 +524,12 @@ export async function parseSketchFile(body) {
   if (workflowId !== null && typeof workflowId !== "string") {
     return { ok: false, error: '"workflow_id" must be a string or null' };
   }
+  // This write instance does not render or rewrite `.sketch.ora` archives, so
+  // refuse replacing an unseen external edit before `keepUnseenEdit` creates a
+  // manual replacement snapshot that would otherwise repeat on every save.
   return {
-    ok: true,
-    fields: {
-      width: body.width,
-      height: body.height,
-      background_color: background,
-      workflow_id: workflowId,
-      document
-    }
+    ok: false,
+    error: "the documents write instance does not render sketch files"
   };
 }
 

@@ -4,22 +4,22 @@
 // provider that reaches one fails at the call, not at load.
 import { builtinModules } from "node:module";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
+/**
+ * Shared esbuild resolver settings for the provider guest bundle.
+ * Imported by `scripts/check-guest-exports.mjs` so the export audit resolves
+ * the exact same dependency graph as the shipped guest bundle.
+ */
+export const PROVIDER_GUEST_RESOLVE_OPTIONS = {
+  platform: "browser",
+  mainFields: ["module", "main"],
+  conditions: ["nodetool-guest", "nodetool-dev", "import", "default"]
+};
+
 const here = dirname(fileURLToPath(import.meta.url));
-const argv = process.argv.slice(2);
-let out;
-if (argv[0] === "--out") {
-  out = argv[1];
-} else {
-  out = argv[0];
-}
-if (!out) {
-  console.error("usage: node build.mjs [--out] <out.js>");
-  process.exit(2);
-}
 
 const BLOCKED = new Set([
   ...builtinModules,
@@ -62,21 +62,31 @@ const blocked = {
   }
 };
 
-const result = await build({
-  entryPoints: [join(here, "entry.mjs")],
-  outfile: out,
-  bundle: true,
-  format: "esm",
-  platform: "browser",
-  mainFields: ["module", "main"],
-  conditions: ["nodetool-guest", "nodetool-dev", "import", "default"],
-  target: "es2022",
-  minifySyntax: true,
-  minifyWhitespace: true,
-  legalComments: "none",
-  metafile: true,
-  logLevel: "warning",
-  plugins: [blocked]
-});
-mkdirSync(dirname(out), { recursive: true });
-writeFileSync(`${out}.meta.json`, JSON.stringify(result.metafile));
+async function main() {
+  const argv = process.argv.slice(2);
+  const out = argv[0] === "--out" ? argv[1] : argv[0];
+  if (!out) {
+    console.error("usage: node build.mjs [--out] <out.js>");
+    process.exit(2);
+  }
+  const result = await build({
+    entryPoints: [join(here, "entry.mjs")],
+    outfile: out,
+    bundle: true,
+    format: "esm",
+    ...PROVIDER_GUEST_RESOLVE_OPTIONS,
+    target: "es2022",
+    minifySyntax: true,
+    minifyWhitespace: true,
+    legalComments: "none",
+    metafile: true,
+    logLevel: "warning",
+    plugins: [blocked]
+  });
+  mkdirSync(dirname(out), { recursive: true });
+  writeFileSync(`${out}.meta.json`, JSON.stringify(result.metafile));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  await main();
+}

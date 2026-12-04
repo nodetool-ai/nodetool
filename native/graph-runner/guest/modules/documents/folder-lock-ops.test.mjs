@@ -10,6 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { strToU8, zipSync } from "fflate";
 import { buildServiceModule } from "../../module-build.mjs";
 import { createQuickJsFolderLockOps } from "./folder-lock-ops.mjs";
 
@@ -470,6 +471,132 @@ test("A2-1 & A2-5: QuickJS documents guest refuses invalid workflow move (tags: 
         readFileSync(corruptedSketchPath, "utf8"),
         "not-a-valid-zip-archive",
         "corrupted sketch file must be preserved, not overwritten"
+      );
+
+      // ── A2R-2: valid external sketch edit + two consecutive native saves ─
+      const editedSketchId = "7".repeat(32);
+      const externalSketchDoc = {
+        sketch: {
+          version: 3,
+          canvas: { width: 16, height: 16, backgroundColor: "#112233" },
+          layers: [],
+          activeLayerId: "",
+          maskLayerId: null
+        },
+        layerBindings: []
+      };
+      const externalArchive = zipSync({
+        mimetype: [strToU8("image/openraster"), { level: 0 }],
+        "nodetool/sketch.json": strToU8(
+          `${JSON.stringify(
+            {
+              format: "nodetool.sketch",
+              version: 1,
+              id: editedSketchId,
+              width: 16,
+              height: 16,
+              background_color: "#112233",
+              workflow_id: null,
+              document: externalSketchDoc
+            },
+            null,
+            2
+          )}\n`
+        )
+      });
+      const editedSketchPath = join(projectDirA, "Sketches", "ExternallyEdited.sketch.ora");
+      writeFileSync(editedSketchPath, externalArchive);
+
+      const dbSeedEdited = new Database(dbPath);
+      try {
+        dbSeedEdited
+          .prepare(
+            `INSERT INTO image_documents (id, user_id, project_id, name, width, height, background_color, document, file_path, file_hash, file_error, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(
+            editedSketchId,
+            "u1",
+            projA,
+            "ExternallyEdited",
+            8,
+            8,
+            "#ffffff",
+            JSON.stringify(sketchDoc),
+            "Sketches/ExternallyEdited.sketch.ora",
+            "f".repeat(64),
+            null,
+            now,
+            now
+          );
+      } finally {
+        dbSeedEdited.close();
+      }
+
+      const save1 = await call("save", {
+        kind: "sketch",
+        id: editedSketchId,
+        name: "ExternallyEdited",
+        document: {
+          ...sketchDoc,
+          sketch: { ...sketchDoc.sketch, activeLayerId: "layer-a" }
+        },
+        baseUpdatedAt: now,
+        mutationId: "e".repeat(32)
+      });
+      assert.equal(save1.ok, true, `first sketch save failed: ${JSON.stringify(save1)}`);
+      // Drain phase 3 afterReply via a read call.
+      const afterSave1 = await call("load", { kind: "image_document", id: editedSketchId });
+      assert.equal(afterSave1.ok, true);
+
+      const save2 = await call("save", {
+        kind: "sketch",
+        id: editedSketchId,
+        name: "ExternallyEdited",
+        document: {
+          ...sketchDoc,
+          sketch: { ...sketchDoc.sketch, activeLayerId: "layer-b" }
+        },
+        baseUpdatedAt: save1.value.updatedAt,
+        mutationId: "f".repeat(32)
+      });
+      assert.equal(save2.ok, true, `second sketch save failed: ${JSON.stringify(save2)}`);
+      // Drain phase 3 afterReply via a read call.
+      const afterSave2 = await call("load", { kind: "image_document", id: editedSketchId });
+      assert.equal(afterSave2.ok, true);
+
+      const dbCheck3 = new Database(dbPath);
+      try {
+        const snapshots = dbCheck3
+          .prepare(
+            `SELECT id, save_type, name FROM image_document_versions
+             WHERE image_document_id = ?`
+          )
+          .all(editedSketchId);
+        const manualReplacementSnapshots = snapshots.filter(
+          (row) => row.save_type === "manual" && row.name === "File edit replaced by a save"
+        );
+        assert.equal(
+          manualReplacementSnapshots.length,
+          0,
+          `expected no replacement manual snapshots when guest cannot rewrite sketch archive, got: ${JSON.stringify(manualReplacementSnapshots)}`
+        );
+
+        const editedRow = dbCheck3
+          .prepare("SELECT file_error FROM image_documents WHERE id = ?")
+          .get(editedSketchId);
+        assert.match(
+          editedRow.file_error ?? "",
+          /does not render sketch files/,
+          `expected read-only sketch file_error to be recorded cleanly, got: ${JSON.stringify(editedRow)}`
+        );
+      } finally {
+        dbCheck3.close();
+      }
+      assert.deepEqual(
+        readFileSync(editedSketchPath),
+        Buffer.from(externalArchive),
+        "externally edited sketch archive must remain intact"
       );
     } finally {
       child.stdin.end();

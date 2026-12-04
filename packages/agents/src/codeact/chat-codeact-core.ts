@@ -12,6 +12,8 @@
  */
 
 import {
+  SANDBOX_CAPABILITY_PACK,
+  sandboxCapabilityModuleName,
   sandboxCapabilitySpecifier,
   type SandboxModuleResolution
 } from "@nodetool-ai/protocol/guest";
@@ -20,7 +22,7 @@ import {
   parseCodeBody,
   staticImportSpecifiers
 } from "@nodetool-ai/node-sdk/code-analysis";
-import type { CapabilityRun } from "../capabilities/types.js";
+import type { CapabilityGate, CapabilityRun } from "../capabilities/types.js";
 import type { SandboxManifest } from "../code-gen/sandbox-manifest.js";
 import { truncateToolResult } from "../constants.js";
 import { dslSourceLineGlobals } from "../graph-dsl-source-lines.js";
@@ -48,6 +50,9 @@ import {
 import {
   EXECUTE_CODE_INPUT_SCHEMA,
   EXECUTE_CODE_TOOL_NAME,
+  declaredActionRisk,
+  executeCodeDescription,
+  executeCodeMessage,
   type ActionAdmission
 } from "./execute-code-schema.js";
 import {
@@ -328,6 +333,81 @@ function defaultMountPackages(
   return { ok: true };
 }
 
+const ACTION_ALLOWED: ActionAdmission = { allowed: true };
+
+/**
+ * Guest-safe fallback action admission when a gated `capabilityRun` is
+ * supplied without a host-bound `admitAction` callback.
+ *
+ * Mirrors `admitCodeAction` in `execute-code-contract.ts` without importing
+ * the server capability registry: in `auto` mode, a `high` (or unlabeled)
+ * action asks once before running, and a `low` action that imports a registry
+ * capability module fails closed to `high` because the guest core has no
+ * per-capability permission category table.
+ */
+async function defaultAdmitCodeAction(
+  gate: CapabilityGate | undefined,
+  args: Record<string, unknown>,
+  capabilityRegistry: CapabilityRegistryAdapter | undefined
+): Promise<ActionAdmission> {
+  if (!gate || gate.mode !== "auto") return ACTION_ALLOWED;
+
+  let risk = declaredActionRisk(args);
+  if (risk === "low") {
+    const code = args["code"];
+    if (!isString(code)) {
+      risk = "high";
+    } else if (capabilityRegistry !== undefined) {
+      const parsed = parseCodeBody(code);
+      if (!("error" in parsed)) {
+        const registryModules = new Set(capabilityRegistry.listModules());
+        const importsRegistryModule = staticImportSpecifiers(
+          parsed.statements
+        ).some((specifier) => {
+          if (!specifier.startsWith(SANDBOX_CAPABILITY_PACK)) return false;
+          const moduleName = sandboxCapabilityModuleName(specifier);
+          return moduleName !== undefined && registryModules.has(moduleName);
+        });
+        if (importsRegistryModule) risk = "high";
+      }
+    }
+  }
+
+  if (risk === "low") return ACTION_ALLOWED;
+  if (
+    gate.sessionAllow.has(EXECUTE_CODE_TOOL_NAME) ||
+    gate.alwaysAllow?.has(EXECUTE_CODE_TOOL_NAME) === true
+  ) {
+    return ACTION_ALLOWED;
+  }
+
+  const answer = await gate.requestApproval({
+    toolName: EXECUTE_CODE_TOOL_NAME,
+    category: "execute",
+    args: {
+      title: isString(args["title"]) ? args["title"] : "",
+      risk,
+      code: isString(args["code"]) ? args["code"] : ""
+    },
+    message: executeCodeMessage(args),
+    description: executeCodeDescription(args)
+  });
+
+  if (answer === "deny") {
+    return {
+      allowed: false,
+      error:
+        "The user declined to run this code action. Do not re-submit the " +
+        "same program; explain what it would have done, or propose a " +
+        "narrower action that avoids the destructive or costly part."
+    };
+  }
+  if (answer === "allow_for_chat" || answer === "allow_always") {
+    gate.sessionAllow.add(EXECUTE_CODE_TOOL_NAME);
+  }
+  return ACTION_ALLOWED;
+}
+
 /**
  * Shared guest-safe CodeAct chat session implementation.
  */
@@ -343,8 +423,15 @@ export function createChatCodeActSessionCore(
   const toolNames = belt.map((t) => t.name);
   const byName = new Map(belt.map((t) => [t.name, t]));
 
+  const resolveCapabilityModule =
+    adapter.resolveCapabilityModule ??
+    (adapter.capabilityRun !== undefined &&
+    adapter.capabilityRegistry !== undefined
+      ? (name: string) => adapter.capabilityRegistry?.moduleOf(name)
+      : undefined);
+
   const moduleOfTool = (name: string): string =>
-    adapter.resolveCapabilityModule?.(name) ?? graftedModuleFor(name);
+    resolveCapabilityModule?.(name) ?? graftedModuleFor(name);
 
   // What this session's belt makes importable, and from where.
   const graftedSpecifiers = new Map<string, string>();
@@ -377,6 +464,18 @@ export function createChatCodeActSessionCore(
   const graphQueues: Record<string, unknown> = {};
   let totalCalls = 0;
 
+  const reserveToolCallSlot = (action: { calls: number }): string | null => {
+    if (action.calls >= maxCallsPerAction) {
+      return (
+        `Tool-call budget for this action exhausted (max ${maxCallsPerAction} ` +
+        `calls). Return an intermediate result and continue in the next action.`
+      );
+    }
+    action.calls++;
+    totalCalls++;
+    return null;
+  };
+
   // Each action counts its own calls and discloses each tool's signature on
   // its own so concurrent actions cannot lift each other's budget.
   const callToolFor =
@@ -393,16 +492,13 @@ export function createChatCodeActSessionCore(
             error: `Unknown tool "${String(name)}". Use nodetool.searchTools() to discover tools.`
           };
         }
-        if (action.calls >= maxCallsPerAction) {
+        const budgetError = reserveToolCallSlot(action);
+        if (budgetError !== null) {
           return {
             ok: false,
-            error:
-              `Tool-call budget for this action exhausted (max ${maxCallsPerAction} ` +
-              `calls). Return an intermediate result and continue in the next action.`
+            error: budgetError
           };
         }
-        action.calls++;
-        totalCalls++;
 
         let args: Record<string, unknown> = {};
         if (isNonEmptyString(argsJson)) {
@@ -550,7 +646,7 @@ export function createChatCodeActSessionCore(
     packageDocsTool: adapter.packageDocsTool ?? false,
     packageListTool: adapter.packageListTool ?? false,
     manifest: adapter.manifest,
-    resolveCapabilityModule: adapter.resolveCapabilityModule
+    resolveCapabilityModule
   });
 
   const turnPromptSection = buildCodeActTurnSectionCore({
@@ -561,7 +657,7 @@ export function createChatCodeActSessionCore(
       withNodetoolApi && options.turnNamespace
         ? renderNodetoolNamespaceLine(options.turnNamespace, toolNames)
         : "",
-    resolveCapabilityModule: adapter.resolveCapabilityModule
+    resolveCapabilityModule
   });
 
   const preludeParts = [CODEACT_PRELUDE];
@@ -569,6 +665,16 @@ export function createChatCodeActSessionCore(
   const prelude = preludeParts.join("\n");
 
   const mountPackages = adapter.mountPackages ?? defaultMountPackages;
+  const admitAction =
+    adapter.admitAction ??
+    (adapter.capabilityRun?.gate !== undefined
+      ? (args: Record<string, unknown>) =>
+          defaultAdmitCodeAction(
+            adapter.capabilityRun?.gate,
+            args,
+            adapter.capabilityRegistry
+          )
+      : undefined);
 
   const executeAction = async (
     args: Record<string, unknown>
@@ -582,8 +688,8 @@ export function createChatCodeActSessionCore(
       } satisfies ActionObservation);
     }
 
-    if (adapter.admitAction) {
-      const admission = await adapter.admitAction(args);
+    if (admitAction) {
+      const admission = await admitAction(args);
       if (!admission.allowed) {
         return JSON.stringify({
           ok: false,
@@ -607,11 +713,37 @@ export function createChatCodeActSessionCore(
     if (options.signal !== undefined) mountOptions.signal = options.signal;
     if (sessionModules.length > 0) mountOptions.session = sessionModules;
 
+    const baseRegistry = adapter.capabilityRegistry;
+    const budgetedRegistry: CapabilityRegistryAdapter | undefined =
+      baseRegistry === undefined
+        ? undefined
+        : {
+            listModules: () => baseRegistry.listModules(),
+            moduleOf: (name) => baseRegistry.moduleOf(name),
+            moduleSpecs: (modules) => baseRegistry.moduleSpecs(modules),
+            createDispatcher: (run, modules, dispatcherOptions) => {
+              const inner = baseRegistry.createDispatcher(
+                run,
+                modules,
+                dispatcherOptions
+              );
+              return {
+                call: async (moduleKey, exportName, callArgs) => {
+                  const budgetError = reserveToolCallSlot(action);
+                  if (budgetError !== null) {
+                    throw new Error(budgetError);
+                  }
+                  return inner.call(moduleKey, exportName, callArgs);
+                }
+              };
+            }
+          };
+
     const platform = await mountCapabilityModulesCore(
       code,
       adapter.capabilityRun,
       mountOptions,
-      adapter.capabilityRegistry
+      budgetedRegistry
     );
     if (!platform.ok) {
       return JSON.stringify({

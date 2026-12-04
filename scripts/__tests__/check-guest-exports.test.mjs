@@ -4,10 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
+  DEV_GUEST_RESOLVE_OPTIONS,
+  DIST_GUEST_RESOLVE_OPTIONS,
   GUEST_EXPORT_POLICIES,
   checkGuestExport,
   checkGuestExports
 } from "../check-guest-exports.mjs";
+import { PROVIDER_GUEST_RESOLVE_OPTIONS } from "../../native/providers/guest/build.mjs";
 
 test("checkGuestExports passes on all real workspace guest-safe subpath exports", async () => {
   const summary = await checkGuestExports();
@@ -350,6 +353,68 @@ test("checkGuestExport passes nodetool-guest and audits packed dist separately (
     );
     assert.equal(valid.ok, true, `Expected valid nested nodetool-guest pkg to pass, got: ${JSON.stringify(valid)}`);
     assert.ok(valid.distInputCount > 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("checkGuestExport shares exact provider guest esbuild resolver settings (A2R-5)", () => {
+  assert.deepEqual(DEV_GUEST_RESOLVE_OPTIONS, PROVIDER_GUEST_RESOLVE_OPTIONS);
+  assert.deepEqual(DEV_GUEST_RESOLVE_OPTIONS.mainFields, ["module", "main"]);
+  assert.equal(DEV_GUEST_RESOLVE_OPTIONS.conditions.includes("module"), false);
+  assert.deepEqual(DIST_GUEST_RESOLVE_OPTIONS, {
+    platform: PROVIDER_GUEST_RESOLVE_OPTIONS.platform,
+    mainFields: PROVIDER_GUEST_RESOLVE_OPTIONS.mainFields,
+    conditions: PROVIDER_GUEST_RESOLVE_OPTIONS.conditions.filter((c) => c !== "nodetool-dev")
+  });
+});
+
+test("checkGuestExport catches zero-byte type-only src barrel in packed dist audit (A2R-6)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "guest-exports-zero-byte-src-"));
+  try {
+    const pkgDir = join(dir, "node_modules", "fake-types-src-leak");
+    mkdirSync(join(pkgDir, "src"), { recursive: true });
+    mkdirSync(join(pkgDir, "dist"), { recursive: true });
+    writeFileSync(
+      join(pkgDir, "package.json"),
+      JSON.stringify(
+        {
+          name: "fake-types-src-leak",
+          type: "module",
+          exports: {
+            "./types": {
+              "nodetool-dev": "./src/types.ts",
+              import: "./src/types.ts",
+              default: "./src/types.ts"
+            }
+          }
+        },
+        null,
+        2
+      ),
+      "utf8"
+    );
+    // Pure type-only TypeScript module contributes 0 runtime bytes to the esbuild output.
+    writeFileSync(
+      join(pkgDir, "src/types.ts"),
+      "export interface OnlyType { id: string; }\nexport type Alias = OnlyType;\n",
+      "utf8"
+    );
+
+    const result = await checkGuestExport(
+      {
+        specifier: "fake-types-src-leak/types",
+        allowedNodeBuiltins: [],
+        allowedExternals: [],
+        allowZod: false
+      },
+      { resolveDir: dir }
+    );
+    assert.equal(result.ok, false, `Expected zero-byte type-only src barrel to fail dist audit, got: ${JSON.stringify(result)}`);
+    assert.ok(
+      result.violations.some((v) => /\[dist\].*hit source file.*types\.ts/.test(v)),
+      `Expected dist source-file violation for types.ts, got: ${JSON.stringify(result.violations)}`
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
