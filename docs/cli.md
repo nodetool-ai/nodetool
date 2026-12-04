@@ -3633,7 +3633,7 @@ its metrics — success rate, expectation score, tool calls, duration, and cost.
 `model3d-tools`, `svg-tools`, `audio-tools`, `app-tools`, `memory-tools`,
 `text-document-tools`, `creative-pipeline`, `game-tools`.
 
-**Options** (the same on every suite):
+**Options** (every suite takes the same flag set. A flag that names suites is meant for those suites):
 
 - `-p, --provider <id>` — provider id (`anthropic`, `openai`, `claude_agent_sdk`, `ollama`, …).
 - `-m, --model <id>` — model id for that provider.
@@ -3648,6 +3648,9 @@ its metrics — success rate, expectation score, tool calls, duration, and cost.
 - `--judge-model <provider/model>` — the model that judges outputs in the self-judging suites (`graph-e2e`, `app-build`). Defaults to the run's own provider and model, which grades its own work.
 - `--examples` — give the graph author `search_examples` over the shipped examples (`graph-planner`, `graph-e2e`, `graph-examples`). Held-out examples and each case's own reference example stay out of the index.
 - `--split <name>` — which `graph-examples` cases to run: `dev` (default), `held-out` or `all`.
+- `--fake-media` — serve image, video, speech and music from a no-cost fake provider so media cases run end to end (`graph-e2e`, `graph-examples`). The goal is judged on the graph, not the fake outputs.
+- `--allow-unset-models` — an unselected model does not fail the authoring verdict, for machines with no provider of that kind (`graph-e2e`, `graph-examples`). It still fails validation and success.
+- `--model-providers <ids>` — comma-separated provider ids that `find_model` may pick from. Defaults to every configured provider. Use it to keep a run off local models that are configured but not downloaded.
 - `--min-success <rate>` — exit non-zero when the success rate falls below this threshold (0..1).
 - `--min-score <rate>` — exit non-zero when the mean expectation score falls below this threshold (0..1).
 - `--min-cases <n>` — exit non-zero when fewer than `n` cases ran. Skipped cases do not count.
