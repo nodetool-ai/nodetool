@@ -28,6 +28,9 @@ struct ServerOptions {
     std::string token;
     std::string accountKey;
     unsigned connections = 6;
+    // When set, row requests go only to the server that proves this instance
+    // secret on the same connection.
+    std::string expectedInstance;
     // 0 uses Lane::workThreads().
     unsigned workThreads = 0;
     // Injection permits socket-free protocol tests. Rows owns the supplied transport.

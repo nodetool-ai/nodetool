@@ -1,5 +1,6 @@
 #include <nodetool/session/identity.h>
 
+#include <nodetool/core/detail/thread_role.h>
 #include <nodetool/net/egress.h>
 
 #include <algorithm>
@@ -279,6 +280,9 @@ Op<Response> pinnedIdentityExchange(nodetool::net::Client& client,
                                     std::string expectedInstance,
                                     int timeoutMs,
                                     std::stop_token stop) {
+    if (expectedInstance.empty()) {
+        return failedOp<Response>(Error{Errc::Invalid, "expectedInstance must not be empty", {}});
+    }
     const std::string origin = nodetool::net::originOf(request.url);
     if (origin.empty() || (!origin.starts_with("http://") && !origin.starts_with("https://"))) {
         return failedOp<Response>(Error{Errc::Offline, "unsupported server scheme", {}, true});
@@ -344,16 +348,28 @@ Op<Response> pinnedIdentityExchange(nodetool::net::Client& client,
             if (ready.head.status >= 300 && ready.head.status < 400) {
                 return Error{Errc::Offline, "refusing an identity redirect", {}, true};
             }
-            const auto proofHeader = ready.head.header("x-nodetool-instance-proof");
-            const std::string_view actualProof = proofHeader ? trimAscii(*proofHeader) : std::string_view{};
-            if (!constantTimeEquals(state->expectedProof, actualProof) || ready.head.status < 200 ||
-                ready.head.status >= 300) {
+            std::size_t proofCount = 0;
+            std::string_view actualProof;
+            bool hasConnectionClose = false;
+            for (const auto& hdr : ready.head.headers) {
+                const std::string lowerName = toLowerAscii(hdr.name);
+                if (lowerName == "x-nodetool-instance-proof") {
+                    ++proofCount;
+                    actualProof = trimAscii(hdr.value);
+                } else if (lowerName == "connection") {
+                    if (containsCloseToken(hdr.value)) {
+                        hasConnectionClose = true;
+                    }
+                }
+            }
+            if (proofCount != 1 || !constantTimeEquals(state->expectedProof, actualProof) ||
+                ready.head.status < 200 || ready.head.status >= 300) {
                 return Error{Errc::WrongServer, "refusing request: not the expected server instance", {}};
             }
             if (!ready.head.framed) {
                 return Error{Errc::Offline, "identity answer has no HTTP framing", {}, true};
             }
-            if (const auto conn = ready.head.header("connection"); conn && containsCloseToken(*conn)) {
+            if (hasConnectionClose) {
                 return Error{Errc::Offline, "server connection closed before request", {}, true};
             }
             if (state->deadline && Clock::now() >= *state->deadline) {
@@ -366,7 +382,8 @@ Op<Response> pinnedIdentityExchange(nodetool::net::Client& client,
             step2.url = req.url;
             step2.priority = req.priority;
             step2.maxRedirects = 0;
-            step2.maxResponseBytes = kMaxResponseBytes;
+            step2.maxResponseBytes =
+                req.maxResponseBytes > 0 ? static_cast<std::uint64_t>(req.maxResponseBytes) : kMaxResponseBytes;
             if (state->deadline) {
                 const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(*state->deadline - Clock::now());
                 const auto clamped = std::max(std::chrono::milliseconds(1), left);
@@ -425,31 +442,16 @@ Result<Response> pinnedIdentityRequest(nodetool::net::Client& client,
                                        std::string_view expectedInstance,
                                        int timeoutMs,
                                        std::stop_token stop) {
-    struct WaitState {
-        std::mutex mutex;
-        std::condition_variable cv;
-        std::optional<Result<Response>> result;
-    };
-    auto waitState = std::make_shared<WaitState>();
-    auto op = pinnedIdentityExchange(client, request, std::string(expectedInstance), timeoutMs, stop);
-    auto weakTask = std::move(op).forward([waitState](Result<Response> res) {
-        {
-            std::lock_guard lock(waitState->mutex);
-            waitState->result.emplace(std::move(res));
-        }
-        waitState->cv.notify_one();
-    });
-    const std::stop_callback cancelOnStop(stop, [weakTask] {
-        if (auto task = weakTask.lock()) {
-            task->cancel(false);
-        }
-    });
-    std::unique_lock lock(waitState->mutex);
-    waitState->cv.wait(lock, [&] { return waitState->result.has_value(); });
-    if (!waitState->result.has_value()) {
-        return nodetool::detail::cancelled();
+    const auto role = nodetool::detail::threadRole();
+    if (role == ThreadRole::Ui || role == ThreadRole::Render || role == ThreadRole::Realtime ||
+        role == ThreadRole::HostLane) {
+        return Error{Errc::WrongThread, "pinnedIdentityRequest blocked on forbidden thread", {}};
     }
-    return std::move(*waitState->result);
+    if (expectedInstance.empty()) {
+        return Error{Errc::Invalid, "expectedInstance must not be empty", {}};
+    }
+    auto op = pinnedIdentityExchange(client, request, std::string(expectedInstance), timeoutMs, stop);
+    return std::move(op).wait(stop);
 }
 
 } // namespace nodetool::session

@@ -5,11 +5,13 @@
 #include <nodetool/net/client.h>
 
 #include <chrono>
+#include <cstddef>
 #include <functional>
 #include <map>
 #include <memory>
 #include <stop_token>
 #include <string>
+#include <thread>
 
 namespace nodetool::session {
 
@@ -32,6 +34,8 @@ struct Request {
     // Runs once on Net with the status and lower-case headers before the first sink call.
     // False ends the transfer before any body byte reaches the sink.
     std::function<bool(int, const std::map<std::string, std::string>&)> accept;
+    // Maximum buffered response bytes when no Sink is provided (0 = default 64 MiB).
+    std::size_t maxResponseBytes = 0;
 };
 
 // Immutable wire response, handed from Net to Work.
@@ -62,6 +66,10 @@ public:
 
     virtual ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) = 0;
     virtual void watchSession(std::function<bool()> signedOut, std::function<void()> expired) = 0;
+    // Signals shutdown/stop without joining threads. Safe to call from any thread.
+    virtual void requestStop() {}
+    // Returns true if `id` is a transport-owned thread (watcher, watchdog, or active callback).
+    virtual bool isOwnedThread(std::thread::id) const noexcept { return false; }
 };
 
 // Creates a Transport backed by its own nodetool::net::Client.

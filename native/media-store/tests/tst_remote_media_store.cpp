@@ -1615,6 +1615,96 @@ void runRangeLoopback(const std::string& test) {
         reader.reset();
         store.reset();
         CHECK(oneWorker->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+    } else if (test == "metadata-size-cap") {
+        // A4-17: media-store metadata requests cap buffered responses at 8 MiB and reject > 8 MiB with Corrupt.
+        const fs::path dir = fs::temp_directory_path() / ("media-meta-cap-" + std::to_string(std::random_device{}()));
+        fs::create_directories(dir);
+        struct DirGuard {
+            explicit DirGuard(fs::path p) : path(std::move(p)) {}
+            fs::path path;
+            DirGuard(const DirGuard&) = delete;
+            DirGuard& operator=(const DirGuard&) = delete;
+            DirGuard(DirGuard&&) = delete;
+            DirGuard& operator=(DirGuard&&) = delete;
+            ~DirGuard() { std::error_code ec; fs::remove_all(path, ec); }
+        } guard{dir};
+        const std::size_t kOverEightMiB = (std::size_t{8} << 20U) + 4096U;
+        std::string hugeBody;
+        hugeBody.reserve(kOverEightMiB + 64U);
+        hugeBody.append(R"({"result":{"data":{"id":"big","pad":")");
+        hugeBody.append(kOverEightMiB, 'x');
+        hugeBody.append(R"("}}})");
+
+        const SocketHandle listener = ::socket(AF_INET, SOCK_STREAM, 0);
+        CHECK(listener != kInvalidSocket);
+        int reuse = 1;
+        ::setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        CHECK(::bind(listener, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == 0);
+        CHECK(::listen(listener, 4) == 0);
+        socklen_t len = sizeof(addr);
+        CHECK(::getsockname(listener, reinterpret_cast<sockaddr*>(&addr), &len) == 0);
+        const std::uint16_t port = ntohs(addr.sin_port);
+
+        std::atomic<bool> stopServer{false};
+        std::thread serverThread([listener, &stopServer, body = std::move(hugeBody)] {
+            while (!stopServer.load(std::memory_order_acquire)) {
+                pollfd pfd{};
+                pfd.fd = listener;
+                pfd.events = POLLIN;
+#ifdef _WIN32
+                const int ready = ::WSAPoll(&pfd, 1, 20);
+#else
+                const int ready = ::poll(&pfd, 1, 20);
+#endif
+                if (ready <= 0) continue;
+                const SocketHandle client = ::accept(listener, nullptr, nullptr);
+                if (client == kInvalidSocket) continue;
+                char reqBuf[4096];
+                (void)::recv(client, reqBuf, sizeof(reqBuf), 0);
+                const std::string header = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                                           "Content-Length: " +
+                                           std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n";
+                std::size_t off = 0;
+                while (off < header.size()) {
+                    const auto n = ::send(client, header.data() + off, static_cast<int>(header.size() - off), 0);
+                    if (n <= 0) break;
+                    off += static_cast<std::size_t>(n);
+                }
+                off = 0;
+                while (off < body.size()) {
+                    const auto chunk = std::min<std::size_t>(body.size() - off, 65536U);
+                    const auto n = ::send(client, body.data() + off, static_cast<int>(chunk), 0);
+                    if (n <= 0) break;
+                    off += static_cast<std::size_t>(n);
+                }
+#ifdef _WIN32
+                ::closesocket(client);
+#else
+                ::close(client);
+#endif
+            }
+#ifdef _WIN32
+            ::closesocket(listener);
+#else
+            ::close(listener);
+#endif
+        });
+
+        remote::Options opts;
+        opts.baseUrl = "http://127.0.0.1:" + std::to_string(port);
+        opts.cacheRoot = dir / "cache-cap";
+        opts.accountKey = "account";
+        auto opened = remote::open(std::move(opts), MediaGrants{"", "", true, true, {}});
+        CHECK(opened);
+        auto store = std::move(opened).value();
+        auto lease = std::move(store->acquire({MediaRef::Kind::Asset, "big"}, {MediaUse::Thumbnail, Priority::Interactive})).wait();
+        CHECK(!lease && lease.error().code == Errc::Corrupt);
+        CHECK(store->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+        stopServer.store(true, std::memory_order_release);
+        serverThread.join();
     } else throw std::runtime_error("unknown range loopback case");
 }
 
@@ -1630,7 +1720,7 @@ int main(int argc, char** argv) {
         (void)winsock;
         CHECK(argc == 2);
         const std::string test = argv[1];
-        if (test.starts_with("loopback-range-") || test == "refresh-single-worker") {
+        if (test.starts_with("loopback-range-") || test == "refresh-single-worker" || test == "metadata-size-cap") {
             runRangeLoopback(test);
         } else if (test.starts_with("loopback-")) {
             runProtocol(test.substr(9), true);

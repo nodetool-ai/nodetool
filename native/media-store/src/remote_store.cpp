@@ -25,6 +25,8 @@ namespace {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
 
+constexpr std::size_t kMaxMetadataResponseBytes = std::size_t{8} << 20U;
+
 std::string refKey(const MediaRef& ref) { return std::to_string(static_cast<unsigned>(ref.kind)) + ":" + ref.id; }
 
 std::string header(const Response& response, const std::string& name) {
@@ -550,7 +552,7 @@ struct State : std::enable_shared_from_this<State> {
     }
 
     void query(std::string_view procedure, const Json& input, Priority priority, std::function<void(Result<Json>)> done) {
-        request(Request{.url = queryUrl(base, procedure, input), .priority = priority}, {}, [weak = weak_from_this(), done = std::move(done)](Result<Response> response) { // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
+        request(Request{.url = queryUrl(base, procedure, input), .priority = priority, .maxResponseBytes = kMaxMetadataResponseBytes}, {}, [weak = weak_from_this(), done = std::move(done)](Result<Response> response) { // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
             auto value = trpc(std::move(response));
             if (!value && value.error().code == Errc::WrongServer) {
                 if (auto self = weak.lock()) self->reprove();
@@ -599,7 +601,7 @@ struct State : std::enable_shared_from_this<State> {
             candidates.push_back({canonical, secret});
         }
         if (candidates.empty()) { finishProof(epoch, {}); return; }
-        request(Request{.url = resolveUrl(base.raw, "/ready"), .headers = {{"x-nodetool-folder-nonce", nonce}}, .priority = Priority::Interactive}, {},
+        request(Request{.url = resolveUrl(base.raw, "/ready"), .headers = {{"x-nodetool-folder-nonce", nonce}}, .priority = Priority::Interactive, .maxResponseBytes = kMaxMetadataResponseBytes}, {},
             [self, epoch, nonce, candidates = std::move(candidates)](Result<Response> response) {
                 fs::path proved;
                 if (response && response.value().status == 200) {
@@ -693,7 +695,8 @@ struct State : std::enable_shared_from_this<State> {
                 return;
             }
             const std::string url = resolveUrl(base.raw, "/api/assets/packages/" + percentEncode(key, "/"));
-            request(Request{.url = url, .priority = priority, .head = true}, {}, [self, ref, priority, url](Result<Response> response) {
+            request(Request{.url = url, .priority = priority, .head = true, .maxResponseBytes = kMaxMetadataResponseBytes}, {},
+                [self, ref, priority, url](Result<Response> response) { // NOLINT(bugprone-exception-escape): Reply std::function wraps throwing std::string/MediaRef move cleanly.
                 if (!response) { self->save(ref, response.error()); return; }
                 if (response.value().status != 200) { self->save(ref, statusError(response.value().status)); return; }
                 auto revision = header(response.value(), "etag");

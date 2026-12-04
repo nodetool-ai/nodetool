@@ -78,20 +78,28 @@ if(BUILD_TESTING)
             transport_buffered_stream
             transport_backpressure_cancel
             transport_shutdown_watcher
+            transport_drain_and_size_cap
             identity_happy_wrong_drop
+            identity_hardening
             feed_text_msgpack_ping
             feed_resync_reconnect
             feed_unsubscribe_shutdown
-            session_shared_trpc)
+            feed_hardening
+            session_shared_trpc
+            session_origin_credentials
+            session_auth_revocation_cancel)
         add_test(NAME server_session_${case} COMMAND tst_server_session ${case})
         set_tests_properties(server_session_${case} PROPERTIES TIMEOUT 30)
     endforeach()
     if(CMAKE_CXX_FLAGS MATCHES "fsanitize=thread")
         set_tests_properties(
             server_session_transport_shutdown_watcher
+            server_session_transport_drain_and_size_cap
             server_session_feed_text_msgpack_ping
             server_session_feed_resync_reconnect
             server_session_feed_unsubscribe_shutdown
+            server_session_feed_hardening
+            server_session_session_auth_revocation_cancel
             PROPERTIES
             ENVIRONMENT "TSAN_OPTIONS=ignore_noninstrumented_modules=0")
     endif()

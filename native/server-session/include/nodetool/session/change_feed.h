@@ -5,12 +5,15 @@
 #include <nodetool/net/client.h>
 #include <nodetool/session/transport.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <stop_token>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace nodetool::session {
@@ -27,6 +30,7 @@ struct ResourceChangeEvent {
     int schemaVersion = 0;
     std::string writerInstance;
     Bytes ops;                   // JSON bytes of ops array when present
+    std::string projectId;       // empty when absent or for Resync
 };
 
 // Immutable configuration for ResourceChangeFeed.
@@ -40,12 +44,20 @@ struct ChangeFeedOptions {
     std::chrono::milliseconds maxBackoff{30000};
     std::chrono::milliseconds connectTimeout{15000};
     std::chrono::milliseconds pingInterval{30000};
+    // When non-empty, /ws cannot prove instance identity on upgrade without exposing bearer tokens,
+    // so ResourceChangeFeed::subscribe refuses to connect and returns an inert Subscription.
+    std::string expectedInstance;
+    // Optional shared revocation state with ServerSession.
+    std::shared_ptr<std::atomic<bool>> revoked;
+    std::stop_token revocationStop;
+    std::function<void()> onRevoked;
 };
 
 // Thread-safe lazy WebSocket client for NodeTool's /ws resource_change feed.
-// Connects lazily on the first subscribe() call; never opens a socket when unused.
-// Callbacks are always delivered via each subscriber's Receiver::post() without holding
-// any internal mutex. Dropping the returned Subscription unsubscribes immediately.
+// Connects lazily on the first subscribe() call; never opens a socket when unused or pinned.
+// Callbacks are always delivered via each subscriber's Receiver::post() through a bounded
+// coalescing queue without holding any internal mutex. Dropping the returned Subscription
+// unsubscribes immediately.
 class ResourceChangeFeed {
 public:
     explicit ResourceChangeFeed(ChangeFeedOptions options);
@@ -62,6 +74,12 @@ public:
     Subscription subscribe(std::vector<std::string> resourceTypes,
                            std::shared_ptr<Receiver> on,
                            std::function<void(const ResourceChangeEvent&)> fn);
+
+    // Signals stop and clears subscribers without joining threads. Safe to call from any thread.
+    void requestStop();
+
+    // Returns true if `id` is a feed-owned thread (supervisor or active WS callback thread).
+    bool isOwnedThread(std::thread::id id) const noexcept;
 
     // Stops reconnects, closes any open WebSocket, and joins the supervisor thread within deadline.
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline =

@@ -353,7 +353,8 @@ private:
 // destructor stops accept loop and joins every thread before returning.
 class RouterServer {
 public:
-    explicit RouterServer(bool stall = false) : m_stall(stall) {
+    explicit RouterServer(bool stall = false, std::string instanceSecret = {})
+        : m_stall(stall), m_instanceSecret(std::move(instanceSecret)) {
         m_listen = ScopedFd(::socket(AF_INET, SOCK_STREAM, 0));
         if (!m_listen.valid()) throw std::runtime_error("LOOPBACK_UNAVAILABLE");
         int one = 1;
@@ -400,6 +401,18 @@ public:
     int wsConnections() const {
         std::lock_guard lock(m_mutex);
         return m_wsConnections;
+    }
+    int readyCount() const {
+        std::lock_guard lock(m_mutex);
+        return m_readyCount;
+    }
+    int sameConnProofQueries() const {
+        std::lock_guard lock(m_mutex);
+        return m_sameConnProofQueries;
+    }
+    bool sawAuthOnReady() const {
+        std::lock_guard lock(m_mutex);
+        return m_sawAuthOnReady;
     }
 
     void broadcastWsText(std::string_view payload) {
@@ -468,106 +481,146 @@ private:
 
     void handleClient(ScopedFd client) {
         std::string buffer;
-        auto end = buffer.find("\r\n\r\n");
-        while (end == std::string::npos) {
-            if (!recvSome(client.get(), buffer, m_stop)) return;
-            end = buffer.find("\r\n\r\n");
-        }
-        const std::string head = buffer.substr(0, end);
-        const std::size_t lineEnd = head.find("\r\n");
-        const std::string requestLine = trimAscii(head.substr(0, lineEnd));
-        const auto sp1 = requestLine.find(' ');
-        const auto sp2 = sp1 == std::string::npos ? std::string::npos : requestLine.find(' ', sp1 + 1);
-        const std::string target =
-            (sp1 == std::string::npos || sp2 == std::string::npos) ? std::string{} : requestLine.substr(sp1 + 1, sp2 - sp1 - 1);
+        bool provedOnConn = false;
+        while (!m_stop.load()) {
+            auto end = buffer.find("\r\n\r\n");
+            while (end == std::string::npos) {
+                if (!recvSome(client.get(), buffer, m_stop)) return;
+                end = buffer.find("\r\n\r\n");
+            }
+            const std::string head = buffer.substr(0, end);
+            buffer.erase(0, end + 4);
+            const std::size_t lineEnd = head.find("\r\n");
+            const std::string requestLine = trimAscii(head.substr(0, lineEnd));
+            const auto sp1 = requestLine.find(' ');
+            const auto sp2 = sp1 == std::string::npos ? std::string::npos : requestLine.find(' ', sp1 + 1);
+            const std::string target = (sp1 == std::string::npos || sp2 == std::string::npos)
+                                           ? std::string{}
+                                           : requestLine.substr(sp1 + 1, sp2 - sp1 - 1);
 
-        const std::string path = pathOfTarget(target);
-        std::string wsKey;
-        if (lineEnd != std::string::npos) {
-            std::size_t pos = lineEnd + 2;
-            while (pos < head.size()) {
-                const auto next = head.find("\r\n", pos);
-                const std::string_view line = std::string_view(head).substr(
-                    pos, next == std::string::npos ? std::string::npos : next - pos);
-                if (const auto colon = line.find(':'); colon != std::string_view::npos) {
-                    if (toLowerAscii(trimAscii(line.substr(0, colon))) == "sec-websocket-key") {
-                        wsKey = trimAscii(line.substr(colon + 1));
+            const std::string path = pathOfTarget(target);
+            std::string wsKey;
+            std::string nonce;
+            std::string auth;
+            if (lineEnd != std::string::npos) {
+                std::size_t pos = lineEnd + 2;
+                while (pos < head.size()) {
+                    const auto next = head.find("\r\n", pos);
+                    const std::string_view line = std::string_view(head).substr(
+                        pos, next == std::string::npos ? std::string::npos : next - pos);
+                    if (const auto colon = line.find(':'); colon != std::string_view::npos) {
+                        const std::string hdrName = toLowerAscii(trimAscii(line.substr(0, colon)));
+                        const std::string hdrVal = trimAscii(line.substr(colon + 1));
+                        if (hdrName == "sec-websocket-key") wsKey = hdrVal;
+                        else if (hdrName == "x-nodetool-instance-nonce") nonce = hdrVal;
+                        else if (hdrName == "authorization") auth = hdrVal;
+                    }
+                    if (next == std::string::npos) break;
+                    pos = next + 2;
+                }
+            }
+            if (!wsKey.empty() && path == "/ws") {
+                const std::string upgrade =
+                    "HTTP/1.1 101 Switching Protocols\r\n"
+                    "Upgrade: websocket\r\n"
+                    "Connection: Upgrade\r\n"
+                    "Sec-WebSocket-Accept: " +
+                    wsAcceptKey(wsKey) + "\r\n\r\n";
+                if (!sendAll(client.get(), upgrade)) return;
+                {
+                    std::lock_guard lock(m_mutex);
+                    ++m_wsConnections;
+                    m_wsCv.notify_all();
+                }
+                // Wait for client's initial set_mode frame, acknowledge text mode, then pump queued server frames.
+                (void)recvSome(client.get(), buffer, m_stop);
+                if (!sendAll(client.get(), encodeServerWsText(R"({"message":"Mode set to text"})"))) return;
+                std::size_t sentIndex = 0;
+                while (!m_stop.load()) {
+                    std::vector<std::string> pending;
+                    {
+                        std::unique_lock lock(m_mutex);
+                        m_wsCv.wait_for(lock, std::chrono::milliseconds(20), [&] {
+                            return m_stop.load() || sentIndex < m_wsOutbound.size();
+                        });
+                        while (sentIndex < m_wsOutbound.size()) {
+                            pending.push_back(m_wsOutbound[sentIndex++]);
+                        }
+                    }
+                    for (const auto& frame : pending) {
+                        if (!sendAll(client.get(), frame)) return;
+                    }
+                    if (pollSocket(client.get(), POLLIN, 1) > 0) {
+                        char tmp[64];
+                        if (::recv(client.get(), tmp, sizeof(tmp), 0) <= 0) return;
                     }
                 }
-                if (next == std::string::npos) break;
-                pos = next + 2;
+                return;
             }
-        }
-        if (!wsKey.empty() && path == "/ws") {
-            const std::string upgrade =
-                "HTTP/1.1 101 Switching Protocols\r\n"
-                "Upgrade: websocket\r\n"
-                "Connection: Upgrade\r\n"
-                "Sec-WebSocket-Accept: " +
-                wsAcceptKey(wsKey) + "\r\n\r\n";
-            if (!sendAll(client.get(), upgrade)) return;
+            if (path == "/ready") {
+                {
+                    std::lock_guard lock(m_mutex);
+                    ++m_readyCount;
+                    if (!auth.empty()) m_sawAuthOnReady = true;
+                }
+                if (nonce.empty()) {
+                    nonce = queryParam(target, "challenge");
+                }
+                std::string extra;
+                if (!m_instanceSecret.empty() && !nonce.empty()) {
+                    extra = "x-nodetool-instance-proof: " + session::hmacSha256Hex(m_instanceSecret, nonce) + "\r\n";
+                    provedOnConn = true;
+                }
+                const std::string body = R"({"status":"ok"})";
+                const std::string resp =
+                    "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Type: application/json\r\n" + extra +
+                    "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+                if (!sendAll(client.get(), resp)) return;
+                continue;
+            }
+            if (provedOnConn) {
+                std::lock_guard lock(m_mutex);
+                ++m_sameConnProofQueries;
+            }
+            const std::string rawInput = queryParam(target, "input");
+            const Json parsed = Json::parse(rawInput, nullptr, false);
+            const Json input = (!parsed.is_discarded() && parsed.is_object()) ? parsed : Json::object();
             {
                 std::lock_guard lock(m_mutex);
-                ++m_wsConnections;
-                m_wsCv.notify_all();
+                m_last = input;
             }
-            // Wait for client's initial set_mode frame, then pump queued server frames.
-            (void)recvSome(client.get(), buffer, m_stop);
-            std::size_t sentIndex = 0;
-            while (!m_stop.load()) {
-                std::vector<std::string> pending;
-                {
-                    std::unique_lock lock(m_mutex);
-                    m_wsCv.wait_for(lock, std::chrono::milliseconds(20), [&] {
-                        return m_stop.load() || sentIndex < m_wsOutbound.size();
-                    });
-                    while (sentIndex < m_wsOutbound.size()) {
-                        pending.push_back(m_wsOutbound[sentIndex++]);
+            if (m_stall) {
+                // Leave socket open until client closes or server shuts down.
+                while (!m_stop.load()) {
+                    const int rc = pollSocket(client.get(), POLLIN, 20);
+                    if (rc > 0) {
+                        char c = 0;
+                        if (::recv(client.get(), &c, 1, MSG_PEEK) <= 0) return;
                     }
                 }
-                for (const auto& frame : pending) {
-                    if (!sendAll(client.get(), frame)) return;
-                }
-                if (pollSocket(client.get(), POLLIN, 1) > 0) {
-                    char tmp[64];
-                    if (::recv(client.get(), tmp, sizeof(tmp), 0) <= 0) return;
-                }
+                return;
             }
+            const Answer answer = route(path, input);
+            const std::string resp =
+                "HTTP/1.1 " + std::to_string(answer.status) +
+                " Answer\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: " +
+                std::to_string(answer.body.size()) + "\r\n\r\n" + answer.body;
+            (void)sendAll(client.get(), resp);
             return;
         }
-        const std::string rawInput = queryParam(target, "input");
-        const Json parsed = Json::parse(rawInput, nullptr, false);
-        const Json input = (!parsed.is_discarded() && parsed.is_object()) ? parsed : Json::object();
-        {
-            std::lock_guard lock(m_mutex);
-            m_last = input;
-        }
-        if (m_stall) {
-            // Leave socket open until client closes or server shuts down.
-            while (!m_stop.load()) {
-                const int rc = pollSocket(client.get(), POLLIN, 20);
-                if (rc > 0) {
-                    char c = 0;
-                    if (::recv(client.get(), &c, 1, MSG_PEEK) <= 0) return;
-                }
-            }
-            return;
-        }
-        const Answer answer = route(path, input);
-        const std::string resp =
-            "HTTP/1.1 " + std::to_string(answer.status) +
-            " Answer\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: " +
-            std::to_string(answer.body.size()) + "\r\n\r\n" + answer.body;
-        (void)sendAll(client.get(), resp);
     }
 
     const bool m_stall;
+    const std::string m_instanceSecret;
     ScopedFd m_listen;
     std::uint16_t m_port = 0;
     std::atomic<bool> m_stop{false};
     mutable std::mutex m_mutex;
     std::condition_variable m_wsCv;
     int m_wsConnections = 0;                // guarded by m_mutex
+    int m_readyCount = 0;                   // guarded by m_mutex
+    int m_sameConnProofQueries = 0;         // guarded by m_mutex
+    bool m_sawAuthOnReady = false;          // guarded by m_mutex
     std::vector<std::string> m_wsOutbound;  // guarded by m_mutex
     Json m_last = Json::object();        // guarded by m_mutex
     std::vector<std::jthread> m_workers; // guarded by m_mutex
@@ -773,15 +826,18 @@ void run(const std::string& name) {
 
         {
             std::unique_lock lock(evMutex);
+            // Expect initial Mode-set Resync [0], then domain event [1], then explicit Resync [2].
             CHECK(evCv.wait_for(lock, std::chrono::seconds(5),
-                                [&] { return docEvents.size() >= 2 && rowEvents.size() >= 2; }));
-            CHECK(docEvents[0].kind == documents::DocumentKind::Timeline && docEvents[0].id == "tl-42" &&
-                  docEvents[0].event == documents::ChangeEvent::Updated && docEvents[0].revision.schemaVersion == 2);
-            CHECK(docEvents[1].event == documents::ChangeEvent::Resync && docEvents[1].id.empty());
+                                [&] { return docEvents.size() >= 3 && rowEvents.size() >= 3; }));
+            CHECK(docEvents[0].event == documents::ChangeEvent::Resync && docEvents[0].id.empty());
+            CHECK(docEvents[1].kind == documents::DocumentKind::Timeline && docEvents[1].id == "tl-42" &&
+                  docEvents[1].event == documents::ChangeEvent::Updated && docEvents[1].revision.schemaVersion == 2);
+            CHECK(docEvents[2].event == documents::ChangeEvent::Resync && docEvents[2].id.empty());
 
-            CHECK(rowEvents[0].kind == Kind::Asset && rowEvents[0].id == "asset-7" &&
-                  rowEvents[0].event == ChangeEvent::Created && rowEvents[0].writerInstance == "ed-2");
-            CHECK(rowEvents[1].event == ChangeEvent::Resync && rowEvents[1].id.empty());
+            CHECK(rowEvents[0].event == ChangeEvent::Resync && rowEvents[0].id.empty());
+            CHECK(rowEvents[1].kind == Kind::Asset && rowEvents[1].id == "asset-7" &&
+                  rowEvents[1].event == ChangeEvent::Created && rowEvents[1].writerInstance == "ed-2");
+            CHECK(rowEvents[2].event == ChangeEvent::Resync && rowEvents[2].id.empty());
         }
         // Both ServerDocuments::watch() and ServerRows::watch() shared ONE WebSocket connection!
         CHECK(router.wsConnections() == 1);
@@ -791,6 +847,101 @@ void run(const std::string& name) {
         CHECK(rows->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
         CHECK(sharedSession->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
               ShutdownStatus::Complete);
+        return;
+    }
+
+    if (name == "pinned") {
+        // A4-2: Pinned ServerRows routes HTTP queries through pinnedIdentityExchange (/ready?challenge=),
+        // inherits expectedInstance from ServerSession, rejects conflicting pin at open(),
+        // and refuses /ws bearer exposure on pinned sessions.
+        const std::string kSecret = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+        RouterServer router(false, kSecret);
+
+        // 1. Direct ServerOptions::expectedInstance proves /ready before queries on the same socket.
+        {
+            server::ServerOptions opts;
+            opts.baseUrl = router.base();
+            opts.token = "tok-pinned-rows";
+            opts.expectedInstance = kSecret;
+            RowGrants g;
+            g.ownerId = "u1";
+            g.readRows = {Kind::Asset};
+            auto opened = server::open(std::move(opts), g);
+            CHECK(opened);
+            auto rows = std::move(opened).value();
+            auto res = rows->get(Kind::Asset, "a1").wait();
+            CHECK(res && textOf(res.value()).find("one.png") != std::string::npos);
+            CHECK(router.readyCount() == 1);
+            CHECK(router.sameConnProofQueries() == 1);
+            CHECK(!router.sawAuthOnReady());
+            CHECK(rows->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
+                  ShutdownStatus::Complete);
+        }
+
+        // 2. Wrong expectedInstance fails with WrongServer WITHOUT sending the query.
+        {
+            const int queriesBefore = router.sameConnProofQueries();
+            server::ServerOptions opts;
+            opts.baseUrl = router.base();
+            opts.token = "tok-pinned-rows";
+            opts.expectedInstance = "0000000000000000000000000000000000000000000000000000000000000000";
+            RowGrants g;
+            g.ownerId = "u1";
+            g.readRows = {Kind::Asset};
+            auto opened = server::open(std::move(opts), g);
+            CHECK(opened);
+            auto rows = std::move(opened).value();
+            auto res = rows->get(Kind::Asset, "a1").wait();
+            CHECK(!res && res.error().code == Errc::WrongServer);
+            CHECK(router.sameConnProofQueries() == queriesBefore);
+            CHECK(!router.sawAuthOnReady());
+            CHECK(rows->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
+                  ShutdownStatus::Complete);
+        }
+
+        // 3. Shared ServerSession: conflicting pin fails open() with Invalid; empty pin inherits & uses /ready;
+        //    pinned session refuses /ws connection.
+        {
+            session::SessionOptions sOpts;
+            sOpts.baseUrl = router.base();
+            sOpts.token = "tok-shared-pin";
+            sOpts.expectedInstance = kSecret;
+            auto created = session::ServerSession::create(std::move(sOpts));
+            CHECK(created);
+            auto sharedSession = std::move(created).value();
+
+            RowGrants g;
+            g.ownerId = "u1";
+            g.readRows = {Kind::Asset};
+
+            server::ServerOptions conflictOpts;
+            conflictOpts.session = sharedSession;
+            conflictOpts.expectedInstance = "conflicting-secret";
+            auto conflict = server::open(std::move(conflictOpts), g);
+            CHECK(!conflict && conflict.error().code == Errc::Invalid);
+
+            server::ServerOptions inheritOpts;
+            inheritOpts.session = sharedSession;
+            auto opened = server::open(std::move(inheritOpts), g);
+            CHECK(opened);
+            auto rows = std::move(opened).value();
+
+            const int queriesBefore = router.sameConnProofQueries();
+            auto res = rows->get(Kind::Asset, "a1").wait();
+            CHECK(res && textOf(res.value()).find("one.png") != std::string::npos);
+            CHECK(router.sameConnProofQueries() == queriesBefore + 1);
+            CHECK(!router.sawAuthOnReady());
+
+            auto rx = std::make_shared<InlineReceiver>();
+            auto sub = rows->watch(Kind::Asset, rx, [](const RowEvent&) {});
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            CHECK(router.wsConnections() == 0);
+
+            CHECK(rows->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
+                  ShutdownStatus::Complete);
+            CHECK(sharedSession->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
+                  ShutdownStatus::Complete);
+        }
         return;
     }
 
@@ -887,6 +1038,9 @@ void run(const std::string& name) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         CHECK(router.wsConnections() == 0);
 
+        // A4-6: Scope to project p1 so empty/foreign project events are dropped, then switch via setProject.
+        rows->setProject("p1");
+
         auto rx = std::make_shared<InlineReceiver>();
         std::mutex evMutex;
         std::condition_variable evCv;
@@ -899,25 +1053,53 @@ void run(const std::string& name) {
 
         router.broadcastWsText(
             R"({"type":"resource_change","resource_type":"asset","event":"created",)"
-            R"("resource":{"id":"a-new","updated_at":"2026-12-04T11:00:00Z"},"writer_instance":"w-1"})");
+            R"("resource":{"id":"a-no-proj","updated_at":"2026-12-04T11:00:00Z"}})");
+        router.broadcastWsText(
+            R"({"type":"resource_change","resource_type":"asset","event":"created",)"
+            R"("resource":{"id":"a-foreign","project_id":"p-other","updated_at":"2026-12-04T11:00:00Z"}})");
+        router.broadcastWsText(
+            R"({"type":"resource_change","resource_type":"asset","event":"created",)"
+            R"("resource":{"id":"a-new","project_id":"p1","updated_at":"2026-12-04T11:00:00Z"},"writer_instance":"w-1"})");
         router.broadcastWsText(
             R"({"type":"resource_change","resource_type":"workflow","event":"updated",)"
-            R"("resource":{"id":"w-other"}})");
+            R"("resource":{"id":"w-other","project_id":"p1"}})");
         router.broadcastWsText(R"({"type":"resource_resync"})");
         router.broadcastWsText(
-            R"({"type":"resource_change","resource_type":"asset","event":"deleted","resource":{"id":"a-new"}})");
+            R"({"type":"resource_change","resource_type":"asset","event":"deleted",)"
+            R"("resource":{"id":"a-new","project_id":"p1"}})");
 
         {
             std::unique_lock lock(evMutex);
-            CHECK(evCv.wait_for(lock, std::chrono::seconds(5), [&] { return assetEvents.size() >= 3; }));
-            CHECK(assetEvents[0].kind == Kind::Asset && assetEvents[0].id == "a-new" &&
-                  assetEvents[0].event == ChangeEvent::Created &&
-                  assetEvents[0].revision.updatedAt == "2026-12-04T11:00:00Z" &&
-                  assetEvents[0].writerInstance == "w-1");
-            CHECK(assetEvents[1].kind == Kind::Asset && assetEvents[1].id.empty() &&
-                  assetEvents[1].event == ChangeEvent::Resync);
-            CHECK(assetEvents[2].kind == Kind::Asset && assetEvents[2].id == "a-new" &&
-                  assetEvents[2].event == ChangeEvent::Deleted && assetEvents[2].revision.updatedAt.empty());
+            CHECK(evCv.wait_for(lock, std::chrono::seconds(5), [&] { return assetEvents.size() >= 4; }));
+            // [0]: Initial Resync on Mode set to text ack
+            CHECK(assetEvents[0].kind == Kind::Asset && assetEvents[0].id.empty() &&
+                  assetEvents[0].event == ChangeEvent::Resync);
+            // [1]: Created for a-new in p1 (a-no-proj, a-foreign, w-other filtered out)
+            CHECK(assetEvents[1].kind == Kind::Asset && assetEvents[1].id == "a-new" &&
+                  assetEvents[1].event == ChangeEvent::Created &&
+                  assetEvents[1].revision.updatedAt == "2026-12-04T11:00:00Z" &&
+                  assetEvents[1].writerInstance == "w-1");
+            // [2]: Explicit Resync (always allowed)
+            CHECK(assetEvents[2].kind == Kind::Asset && assetEvents[2].id.empty() &&
+                  assetEvents[2].event == ChangeEvent::Resync);
+            // [3]: Deleted for a-new in p1
+            CHECK(assetEvents[3].kind == Kind::Asset && assetEvents[3].id == "a-new" &&
+                  assetEvents[3].event == ChangeEvent::Deleted && assetEvents[3].revision.updatedAt.empty());
+        }
+
+        // Switch project to p2 via setProject(): p1 events now filtered out, p2 events delivered!
+        rows->setProject("p2");
+        router.broadcastWsText(
+            R"({"type":"resource_change","resource_type":"asset","event":"created",)"
+            R"("resource":{"id":"a-p1-after-switch","project_id":"p1"}})");
+        router.broadcastWsText(
+            R"({"type":"resource_change","resource_type":"asset","event":"created",)"
+            R"("resource":{"id":"a-p2","project_id":"p2","updated_at":"2026-12-04T12:00:00Z"}})");
+        {
+            std::unique_lock lock(evMutex);
+            CHECK(evCv.wait_for(lock, std::chrono::seconds(5), [&] { return assetEvents.size() >= 5; }));
+            CHECK(assetEvents[4].kind == Kind::Asset && assetEvents[4].id == "a-p2" &&
+                  assetEvents[4].event == ChangeEvent::Created);
         }
         CHECK(router.wsConnections() == 1);
     } else if (name == "shutdown") {

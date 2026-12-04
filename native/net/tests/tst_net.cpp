@@ -4345,6 +4345,76 @@ void testWsHostAndProxyPolicy() {
                 "A1-20: explicit WsRequest::useSystemProxy=false still contacted system proxy");
     }
 
+    // 4) A4-3: Client::pinnedExchange MUST disable proxies (CURLOPT_PROXY="") on BOTH Step 1 and Step 2
+    //    even when ClientOptions::useSystemProxy = true and proxy env vars are set on a non-loopback target.
+    {
+        LoopbackServer proxy;
+        ScopedEnvVar envHttp("http_proxy", proxy.origin());
+        ScopedEnvVar envHttps("https_proxy", proxy.origin());
+        ScopedEnvVar envAll("ALL_PROXY", proxy.origin());
+
+        Client client(ClientOptions{.useSystemProxy = true});
+
+        // Sanity check: ordinary Client::send to non-loopback target DOES contact the system proxy.
+        {
+            Request probeSanity;
+            probeSanity.url = "http://pinned-proxy-sanity.invalid/check";
+            probeSanity.connectTimeout = 1500ms;
+            probeSanity.timeout = 1500ms;
+            (void)client.send(std::move(probeSanity)).wait();
+            require(proxy.acceptCount() >= 1, "A4-3 sanity: ordinary send did not contact mock proxy");
+        }
+        const int acceptsBeforePinned = proxy.acceptCount();
+
+        // Step 1 on a non-loopback target must bypass proxy completely (proxy acceptCount unchanged).
+        {
+            Request step1;
+            step1.url = "http://pinned-proxy-step1.invalid/ready";
+            step1.connectTimeout = 1000ms;
+            step1.timeout = 1000ms;
+            bool builtStep2 = false;
+            auto res = client
+                           .pinnedExchange(
+                               std::move(step1),
+                               [&](const Response&) -> Result<Request> {
+                                   builtStep2 = true;
+                                   return Error{Errc::Internal, "should not run", {}};
+                               })
+                           .wait();
+            require(!res.has_value(), "A4-3: expected direct DNS failure for non-loopback Step 1");
+            require(!builtStep2, "A4-3: Step 2 builder should not run after Step 1 failure");
+            require(proxy.acceptCount() == acceptsBeforePinned,
+                    "A4-3: pinnedExchange Step 1 contacted system proxy");
+        }
+
+        // Step 2 targeting a non-loopback URL after a loopback Step 1 must also disable proxy
+        // (and refuse opening any new socket) without contacting the mock proxy.
+        {
+            LoopbackServer target;
+            Request step1;
+            step1.url = target.origin() + "/echo";
+            step1.connectTimeout = 1500ms;
+            step1.timeout = 1500ms;
+            bool builtStep2 = false;
+            auto res = client
+                           .pinnedExchange(
+                               std::move(step1),
+                               [&](const Response&) -> Result<Request> {
+                                   builtStep2 = true;
+                                   Request step2;
+                                   step2.url = "http://pinned-proxy-step2.invalid/trpc";
+                                   step2.connectTimeout = 1000ms;
+                                   step2.timeout = 1000ms;
+                                   return step2;
+                               })
+                           .wait();
+            require(builtStep2, "A4-3: expected Step 2 builder to run");
+            require(!res.has_value(), "A4-3: expected Step 2 to fail without opening proxy socket");
+            require(proxy.acceptCount() == acceptsBeforePinned,
+                    "A4-3: pinnedExchange Step 2 contacted system proxy");
+        }
+    }
+
     std::cout << "ws_host_and_proxy_policy ok\n";
 }
 

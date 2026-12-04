@@ -71,8 +71,9 @@ struct StopLink {
 
 class StreamBridge;
 
-// Thread-safe shared session, shutdown, and watchdog state for NetTransport.
-// mutex guards stopping, watcher lifecycle, signedOut, expired, and activeStreams.
+// Thread-safe shared session, shutdown, active-transfer, and watchdog state for NetTransport.
+// mutex guards stopping, watcher/watchdog lifecycle, signedOut, expired, activeStreams,
+// activeTransfers, activeTransferStops, and activeCallbackThreads.
 // revoked is atomic for lock-free read on transfer completion.
 struct TransportState {
     explicit TransportState(std::chrono::milliseconds timeout) : inactivityTimeout(timeout) {}
@@ -83,14 +84,18 @@ struct TransportState {
 
     mutable std::mutex mutex;
     std::condition_variable cv;
-    bool stopping = false;                                  // guarded by mutex
-    bool watcherRunning = false;                            // guarded by mutex
-    std::thread::id watcherThreadId;                        // guarded by mutex
-    std::function<bool()> signedOut;                        // guarded by mutex
-    std::function<void()> expired;                          // guarded by mutex
-    std::thread sessionWatcher;                             // guarded by mutex
-    std::vector<std::weak_ptr<StreamBridge>> activeStreams; // guarded by mutex
-    std::thread watchdog;                                   // guarded by mutex
+    bool stopping = false;                                    // guarded by mutex
+    bool watcherRunning = false;                              // guarded by mutex
+    std::thread::id watcherThreadId;                          // guarded by mutex
+    std::thread::id watchdogThreadId;                         // guarded by mutex
+    std::vector<std::thread::id> activeCallbackThreads;       // guarded by mutex
+    std::size_t activeTransfers = 0;                          // guarded by mutex
+    std::vector<std::weak_ptr<StopLink>> activeTransferStops; // guarded by mutex
+    std::function<bool()> signedOut;                          // guarded by mutex
+    std::function<void()> expired;                            // guarded by mutex
+    std::thread sessionWatcher;                               // guarded by mutex
+    std::vector<std::weak_ptr<StreamBridge>> activeStreams;   // guarded by mutex
+    std::thread watchdog;                                     // guarded by mutex
 
     bool isStopping() const noexcept {
         std::lock_guard lock(mutex);
@@ -99,20 +104,82 @@ struct TransportState {
 
     bool isRevoked() const noexcept { return revoked.load(std::memory_order_acquire); }
 
+    bool isOwnedThread(std::thread::id id) const noexcept {
+        std::lock_guard lock(mutex);
+        if (watcherThreadId == id || watchdogThreadId == id) return true;
+        if (sessionWatcher.joinable() && sessionWatcher.get_id() == id) return true;
+        if (watchdog.joinable() && watchdog.get_id() == id) return true;
+        return std::ranges::find(activeCallbackThreads, id) != activeCallbackThreads.end();
+    }
+
+    void pushCallbackThread(std::thread::id id) {
+        std::lock_guard lock(mutex);
+        activeCallbackThreads.push_back(id);
+    }
+
+    void popCallbackThread(std::thread::id id) {
+        std::lock_guard lock(mutex);
+        const auto it = std::ranges::find(activeCallbackThreads, id);
+        if (it != activeCallbackThreads.end()) {
+            activeCallbackThreads.erase(it);
+        }
+    }
+
+    // Signals stopping and cancels all active transfer stop links without joining threads.
+    void signalStop() {
+        std::function<bool()> droppedSignedOut;
+        std::function<void()> droppedExpired;
+        std::vector<std::shared_ptr<StopLink>> stopsToCancel;
+        {
+            std::lock_guard lock(mutex);
+            stopping = true;
+            droppedSignedOut = std::exchange(signedOut, {});
+            droppedExpired = std::exchange(expired, {});
+            activeStreams.clear();
+            stopsToCancel.reserve(activeTransferStops.size());
+            for (const auto& weak : activeTransferStops) {
+                if (auto live = weak.lock()) {
+                    stopsToCancel.push_back(std::move(live));
+                }
+            }
+            activeTransferStops.clear();
+        }
+        droppedSignedOut = {};
+        droppedExpired = {};
+        sessionStop.request_stop();
+        for (const auto& link : stopsToCancel) {
+            link->source.request_stop();
+        }
+        cv.notify_all();
+    }
+
     // Marks the session revoked, cancels all active transfers, and invokes expired outside mutex.
     void triggerRevoked() {
         std::function<void()> onExpired;
         std::function<bool()> droppedSignedOut;
+        std::vector<std::shared_ptr<StopLink>> stopsToCancel;
         {
             std::lock_guard lock(mutex);
             if (!revoked.exchange(true, std::memory_order_acq_rel)) {
                 droppedSignedOut = std::exchange(signedOut, {});
                 onExpired = std::exchange(expired, {});
+                stopsToCancel.reserve(activeTransferStops.size());
+                for (const auto& weak : activeTransferStops) {
+                    if (auto live = weak.lock()) {
+                        stopsToCancel.push_back(std::move(live));
+                    }
+                }
             }
         }
         droppedSignedOut = {};
         sessionStop.request_stop();
+        for (const auto& link : stopsToCancel) {
+            link->source.request_stop();
+        }
+        cv.notify_all();
         if (onExpired) {
+            const auto selfId = std::this_thread::get_id();
+            pushCallbackThread(selfId);
             try {
                 onExpired();
             } catch (const std::exception& error) {
@@ -120,9 +187,11 @@ struct TransportState {
             } catch (...) {
                 std::fprintf(stderr, "nodetool::session: expired callback threw an unknown exception\n");
             }
+            popCallbackThread(selfId);
         }
     }
 
+    // Fail-closed: if signedOut throws, treat as signed out and trigger revocation.
     bool checkRevoked() {
         if (isRevoked()) return true;
         std::function<bool()> check;
@@ -132,11 +201,14 @@ struct TransportState {
         }
         bool isSignedOut = false;
         if (check) {
+            const auto selfId = std::this_thread::get_id();
+            pushCallbackThread(selfId);
             try {
                 isSignedOut = check();
             } catch (...) {
-                isSignedOut = false;
+                isSignedOut = true;
             }
+            popCallbackThread(selfId);
         }
         if (isSignedOut) {
             triggerRevoked();
@@ -144,6 +216,43 @@ struct TransportState {
         }
         return false;
     }
+};
+
+// RAII scope guard registering the current thread as an active transport callback thread.
+struct CallbackThreadGuard {
+    std::shared_ptr<TransportState> state;
+    std::thread::id id;
+    explicit CallbackThreadGuard(std::shared_ptr<TransportState> s)
+        : state(std::move(s)), id(std::this_thread::get_id()) {
+        if (state) state->pushCallbackThread(id);
+    }
+    ~CallbackThreadGuard() {
+        if (state) state->popCallbackThread(id);
+    }
+    CallbackThreadGuard(const CallbackThreadGuard&) = delete;
+    CallbackThreadGuard& operator=(const CallbackThreadGuard&) = delete;
+};
+
+// RAII active-transfer counter guard; ensures activeTransfers decrements on every terminal path.
+struct TransferGuard {
+    std::shared_ptr<TransportState> state;
+    explicit TransferGuard(std::shared_ptr<TransportState> s) noexcept : state(std::move(s)) {}
+    ~TransferGuard() {
+        if (!state) return;
+        bool notify = false;
+        {
+            std::lock_guard lock(state->mutex);
+            if (state->activeTransfers > 0) {
+                --state->activeTransfers;
+                notify = (state->activeTransfers == 0);
+            }
+        }
+        if (notify) {
+            state->cv.notify_all();
+        }
+    }
+    TransferGuard(const TransferGuard&) = delete;
+    TransferGuard& operator=(const TransferGuard&) = delete;
 };
 
 // Thread-safe bridge coordinating push-based nodetool::net::Client::stream callbacks
@@ -155,12 +264,16 @@ public:
                  std::function<bool(int, const std::map<std::string, std::string>&)> accept,
                  Reply reply,
                  std::shared_ptr<TransportState> state,
-                 std::shared_ptr<StopLink> stopLink)
+                 std::shared_ptr<StopLink> stopLink,
+                 std::shared_ptr<TransferGuard> transferGuard,
+                 std::uint64_t maxBufferedBytes)
         : m_sink(std::move(sink)),
           m_accept(std::move(accept)),
           m_reply(std::move(reply)),
           m_state(std::move(state)),
+          m_maxBufferedBytes(maxBufferedBytes),
           m_stopLink(std::move(stopLink)),
+          m_transferGuard(std::move(transferGuard)),
           m_lastActivity(Clock::time_point::min()) {}
 
     void handleStart() {
@@ -177,6 +290,7 @@ public:
         }
         const bool okStatus = head.status >= 200 && head.status < 300;
         if (okStatus && m_accept) {
+            const CallbackThreadGuard cbGuard(m_state);
             if (!m_accept(head.status, head.lowerHeaders())) {
                 return false;
             }
@@ -198,7 +312,8 @@ public:
             if (m_sinkError.has_value() || m_delivered) return net::SinkAction::Abort;
             if (!m_passToSink) {
                 if (m_bufferBody) {
-                    if (m_bufferedBody.size() + chunk.size() > kMaxBufferedBytes) {
+                    if (chunk.size() > m_maxBufferedBytes ||
+                        m_bufferedBody.size() > m_maxBufferedBytes - chunk.size()) {
                         m_sinkError = Error{Errc::Corrupt, "response exceeds size limit", {}};
                         return net::SinkAction::Abort;
                     }
@@ -218,9 +333,12 @@ public:
         }
 
         // Invoke sink outside m_mutex. A synchronous ack re-enters handleAck cleanly.
-        m_sink(std::move(payload), [self = shared_from_this()](Result<void> written) {
-            self->handleAck(std::move(written));
-        });
+        {
+            const CallbackThreadGuard cbGuard(m_state);
+            m_sink(std::move(payload), [self = shared_from_this()](Result<void> written) {
+                self->handleAck(std::move(written));
+            });
+        }
 
         std::lock_guard lock(m_mutex);
         m_inOnData = false;
@@ -257,7 +375,7 @@ public:
         } else if (doResume && control) {
             control.resume();
         }
-        if (delivery) finishDelivery(std::move(*delivery));
+        if (delivery) finishDelivery(m_state, std::move(*delivery));
     }
 
     void handleComplete(Result<net::ResponseHead> result) {
@@ -270,7 +388,8 @@ public:
             m_headResult.emplace(std::move(result));
             delivery = takeDeliveryLocked();
         }
-        if (delivery) finishDelivery(std::move(*delivery));
+        droppedStop.reset();
+        if (delivery) finishDelivery(m_state, std::move(*delivery));
     }
 
     // Called from the inactivity watchdog thread; never invokes user callbacks under mutex.
@@ -304,6 +423,7 @@ private:
         std::optional<Result<net::ResponseHead>> headResult;
         std::string bufferedBody;
         bool revoked = false;
+        std::shared_ptr<TransferGuard> transferGuard;
     };
 
     // Caller must hold m_mutex.
@@ -317,22 +437,25 @@ private:
         out.headResult = std::move(m_headResult);
         out.bufferedBody = std::move(m_bufferedBody);
         out.revoked = m_state->isRevoked();
+        out.transferGuard = std::move(m_transferGuard);
         return out;
     }
 
-    static void finishDelivery(Delivery delivery) {
+    static void finishDelivery(const std::shared_ptr<TransportState>& state, Delivery delivery) {
         if (!delivery.reply) return;
+        const CallbackThreadGuard cbGuard(state);
+        const bool isRevoked = delivery.revoked || state->checkRevoked();
+        if (isRevoked) {
+            delivery.reply(Error{Errc::SignedOut, "account signed out", {}});
+            return;
+        }
         if (delivery.sinkError) {
             delivery.reply(*delivery.sinkError);
             return;
         }
         if (!delivery.headResult || !*delivery.headResult) {
             Error err = delivery.headResult ? delivery.headResult->error() : nodetool::detail::cancelled();
-            if (err.code == Errc::Cancelled && delivery.revoked) {
-                delivery.reply(Error{Errc::SignedOut, "account signed out", {}});
-            } else {
-                delivery.reply(std::move(err));
-            }
+            delivery.reply(std::move(err));
             return;
         }
         const auto& head = delivery.headResult->value();
@@ -349,9 +472,11 @@ private:
     Reply m_reply;
     // Shared with NetTransport so shutdown and revocation are visible across transfer lifetime.
     std::shared_ptr<TransportState> m_state;
+    const std::uint64_t m_maxBufferedBytes;
 
     std::mutex m_mutex;
     std::shared_ptr<StopLink> m_stopLink;                  // guarded by m_mutex
+    std::shared_ptr<TransferGuard> m_transferGuard;        // guarded by m_mutex
     Clock::time_point m_lastActivity;                      // guarded by m_mutex
     bool m_activeStarted = false;                          // guarded by m_mutex
     bool m_passToSink = false;                             // guarded by m_mutex
@@ -369,6 +494,22 @@ private:
 
 void watchdogLoop(const std::shared_ptr<TransportState>& state) {
     setThreadRole(ThreadRole::HostLane);
+    {
+        std::lock_guard lock(state->mutex);
+        state->watchdogThreadId = std::this_thread::get_id();
+    }
+    struct WatchdogExit {
+        explicit WatchdogExit(std::shared_ptr<TransportState> s) : owner(std::move(s)) {}
+        std::shared_ptr<TransportState> owner;
+        WatchdogExit(const WatchdogExit&) = delete;
+        WatchdogExit& operator=(const WatchdogExit&) = delete;
+        ~WatchdogExit() {
+            std::lock_guard lock(owner->mutex);
+            owner->watchdogThreadId = {};
+        }
+    };
+    const WatchdogExit onExit{state};
+
     const auto interval = std::clamp(state->inactivityTimeout / 4,
                                      std::chrono::milliseconds(10),
                                      std::chrono::milliseconds(500));
@@ -427,7 +568,8 @@ void watchSessionLoop(const std::shared_ptr<TransportState>& state) {
             try {
                 isSignedOut = check();
             } catch (...) {
-                isSignedOut = false;
+                // Fail closed: exception in signedOut() revokes the session immediately.
+                isSignedOut = true;
             }
         }
         if (isSignedOut) {
@@ -472,14 +614,27 @@ public:
     NetTransport& operator=(const NetTransport&) = delete;
 
     ~NetTransport() override {
-        (void)shutdown(Clock::now() + std::chrono::seconds(2));
-        // If destruction runs on the watcher thread itself, no external owner remains to join it.
-        std::lock_guard lock(m_state->mutex);
-        if (m_state->sessionWatcher.joinable() &&
-            m_state->sessionWatcher.get_id() == std::this_thread::get_id()) {
-            m_state->sessionWatcher.detach();
+        try {
+            (void)shutdown(Clock::now() + std::chrono::seconds(2));
+            // If destruction runs on a transport-owned thread itself, no external owner remains to join it.
+            const auto selfId = std::this_thread::get_id();
+            std::lock_guard lock(m_state->mutex);
+            if (m_state->sessionWatcher.joinable() && m_state->sessionWatcher.get_id() == selfId) {
+                m_state->sessionWatcher.detach();
+            }
+            if (m_state->watchdog.joinable() && m_state->watchdog.get_id() == selfId) {
+                m_state->watchdog.detach();
+            }
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "nodetool::session: ~NetTransport shutdown threw: %s\n", error.what());
+        } catch (...) {
+            std::fprintf(stderr, "nodetool::session: ~NetTransport shutdown threw an unknown exception\n");
         }
     }
+
+    void requestStop() override { m_state->signalStop(); }
+
+    bool isOwnedThread(std::thread::id id) const noexcept override { return m_state->isOwnedThread(id); }
 
     void send(Request request, Sink sink, Reply reply, std::stop_token stop) override {
         if (m_state->isStopping()) {
@@ -496,6 +651,9 @@ public:
         }
 
         const bool useStream = static_cast<bool>(sink) || static_cast<bool>(request.accept);
+        const std::uint64_t maxBufferedBytes =
+            request.maxResponseBytes > 0 ? static_cast<std::uint64_t>(request.maxResponseBytes) : kMaxBufferedBytes;
+
         net::Request netReq;
         netReq.method = request.post ? "POST" : (request.head ? "HEAD" : "GET");
         netReq.url = std::move(request.url);
@@ -503,7 +661,7 @@ public:
         netReq.maxRedirects = 0; // Callers handle redirects to enforce origin auth policy.
         netReq.connectTimeout = std::chrono::milliseconds(15000);
         netReq.timeout = useStream ? std::chrono::milliseconds(0) : kRequestTimeout;
-        netReq.maxResponseBytes = sink ? std::numeric_limits<std::uint64_t>::max() : kMaxBufferedBytes;
+        netReq.maxResponseBytes = sink ? std::numeric_limits<std::uint64_t>::max() : maxBufferedBytes;
 
         bool hasContentType = false;
         netReq.headers.reserve(request.headers.size() + 1);
@@ -516,26 +674,43 @@ public:
             if (!request.body.empty()) netReq.body = copyStringBytes(request.body);
         }
 
-        // Combined stop token links caller cancellation and session revocation.
+        // Combined stop token links caller cancellation and session revocation/shutdown.
         auto link = std::make_shared<StopLink>(std::move(stop), m_state->sessionStop.get_token());
         auto transferStop = link->source.get_token();
+
+        // Atomically admit transfer and register its StopLink before touching net::Client.
+        std::shared_ptr<TransferGuard> transferGuard;
+        {
+            std::lock_guard lock(m_state->mutex);
+            if (!m_state->stopping && !m_state->isRevoked()) {
+                ++m_state->activeTransfers;
+                std::erase_if(m_state->activeTransferStops, [](const auto& w) { return w.expired(); });
+                m_state->activeTransferStops.push_back(link);
+                transferGuard = std::make_shared<TransferGuard>(m_state);
+            }
+        }
+        if (!transferGuard) {
+            if (m_state->isRevoked()) {
+                reply(Error{Errc::SignedOut, "account signed out", {}});
+            } else {
+                reply(nodetool::detail::cancelled());
+            }
+            return;
+        }
 
         if (!useStream) {
             auto op = m_client->send(std::move(netReq), std::move(transferStop));
             (void)std::move(op).forward(
-                [reply = std::move(reply), state = m_state, link = std::move(link)](
-                    Result<net::Response> result) mutable {
+                [reply = std::move(reply), state = m_state, link = std::move(link),
+                 guard = std::move(transferGuard)](Result<net::Response> result) mutable {
                     link.reset();
-                    if (!result) {
-                        if (result.error().code == Errc::Cancelled && state->isRevoked()) {
-                            reply(Error{Errc::SignedOut, "account signed out", {}});
-                        } else {
-                            reply(result.error());
-                        }
+                    const CallbackThreadGuard cbGuard(state);
+                    if (state->isRevoked() || state->checkRevoked()) {
+                        reply(Error{Errc::SignedOut, "account signed out", {}});
                         return;
                     }
-                    if (state->isRevoked()) {
-                        reply(Error{Errc::SignedOut, "account signed out", {}});
+                    if (!result) {
+                        reply(result.error());
                         return;
                     }
                     const auto& src = result.value();
@@ -552,8 +727,8 @@ public:
             return;
         }
 
-        auto bridge = std::make_shared<StreamBridge>(
-            std::move(sink), std::move(request.accept), std::move(reply), m_state, link);
+        auto bridge = std::make_shared<StreamBridge>(std::move(sink), std::move(request.accept), std::move(reply),
+                                                     m_state, link, std::move(transferGuard), maxBufferedBytes);
         if (m_state->inactivityTimeout.count() > 0) {
             std::lock_guard lock(m_state->mutex);
             if (!m_state->stopping) {
@@ -589,30 +764,9 @@ public:
 
     ShutdownStatus shutdown(Clock::time_point deadline) override {
         const auto selfId = std::this_thread::get_id();
-        {
-            std::function<bool()> droppedSignedOut;
-            std::function<void()> droppedExpired;
-            std::thread toJoinWatchdog;
-            bool onWatcherThread = false;
-            {
-                std::lock_guard lock(m_state->mutex);
-                onWatcherThread = (m_state->watcherThreadId == selfId) ||
-                                  (m_state->sessionWatcher.joinable() &&
-                                   m_state->sessionWatcher.get_id() == selfId);
-                if (onWatcherThread) {
-                    m_state->stopping = true;
-                    droppedSignedOut = std::exchange(m_state->signedOut, {});
-                    droppedExpired = std::exchange(m_state->expired, {});
-                    m_state->activeStreams.clear();
-                    // Leave sessionWatcher joinable so the external owner's shutdown() or ~NetTransport() joins it.
-                    toJoinWatchdog = std::move(m_state->watchdog);
-                }
-            }
-            if (onWatcherThread) {
-                m_state->cv.notify_all();
-                if (toJoinWatchdog.joinable()) toJoinWatchdog.join();
-                return m_ownsClientShutdown ? m_client->shutdown(deadline) : ShutdownStatus::Complete;
-            }
+        if (m_state->isOwnedThread(selfId)) {
+            m_state->signalStop();
+            return ShutdownStatus::Complete;
         }
 
         std::unique_lock shutdownLock(m_shutdownMutex, std::defer_lock);
@@ -622,25 +776,24 @@ public:
             return ShutdownStatus::TimedOut;
         }
 
-        std::function<bool()> droppedSignedOut;
-        std::function<void()> droppedExpired;
+        // Close admission and cancel sessionStop + all per-transfer stop links outside mutex.
+        m_state->signalStop();
+
         std::thread toJoinWatcher;
         std::thread toJoinWatchdog;
         bool watcherEnded = true;
+        bool transfersDrained = true;
         {
             std::unique_lock lock(m_state->mutex);
-            m_state->stopping = true;
-            droppedSignedOut = std::exchange(m_state->signedOut, {});
-            droppedExpired = std::exchange(m_state->expired, {});
-            m_state->activeStreams.clear();
             toJoinWatchdog = std::move(m_state->watchdog);
-            m_state->cv.notify_all();
+            auto drainedPred = [&] { return !m_state->watcherRunning && m_state->activeTransfers == 0; };
             if (deadline == Clock::time_point::max()) {
-                m_state->cv.wait(lock, [&] { return !m_state->watcherRunning; });
-                watcherEnded = true;
+                m_state->cv.wait(lock, drainedPred);
             } else {
-                watcherEnded = m_state->cv.wait_until(lock, deadline, [&] { return !m_state->watcherRunning; });
+                (void)m_state->cv.wait_until(lock, deadline, drainedPred);
             }
+            watcherEnded = !m_state->watcherRunning;
+            transfersDrained = (m_state->activeTransfers == 0);
             if (watcherEnded && m_state->sessionWatcher.joinable()) {
                 toJoinWatcher = std::move(m_state->sessionWatcher);
             } else if (!watcherEnded && m_state->sessionWatcher.joinable()) {
@@ -652,12 +805,13 @@ public:
         if (toJoinWatcher.joinable()) toJoinWatcher.join();
         const auto clientStatus =
             m_ownsClientShutdown ? m_client->shutdown(deadline) : ShutdownStatus::Complete;
-        return (watcherEnded && clientStatus == ShutdownStatus::Complete) ? ShutdownStatus::Complete
-                                                                          : ShutdownStatus::TimedOut;
+        return (watcherEnded && transfersDrained && clientStatus == ShutdownStatus::Complete)
+                   ? ShutdownStatus::Complete
+                   : ShutdownStatus::TimedOut;
     }
 
 private:
-    // Shared between facade, active stream bridges, watchdog, and session watcher thread.
+    // Shared between facade, active stream bridges, transfer guards, watchdog, and session watcher thread.
     std::shared_ptr<TransportState> m_state;
     // Shared with ServerSession when constructed from an external Client; uniquely owned otherwise.
     std::shared_ptr<net::Client> m_client;

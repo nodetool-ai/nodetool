@@ -406,24 +406,36 @@ public:
                     }
                     // Consume client's initial set_mode frame bytes (best-effort short read).
                     (void)recvSome(client.get(), buffer, stop);
+                    // Acknowledge set_mode text so ResourceChangeFeed emits initial Resync.
+                    (void)tp::sendAll(client.get(), encodeServerWsText(R"({"message":"Mode set to text"})"));
                     if (connIdx == 1) {
                         // Send timeline updated for t1 (matches), t2 (filtered out), and workflow (filtered out).
                         (void)tp::sendAll(
                             client.get(),
                             encodeServerWsText(
                                 R"({"type":"resource_change","resource_type":"timelinesequence","event":"updated",)"
-                                R"("resource":{"id":"t1","updated_at":"2026-12-04T10:00:00Z"},)"
+                                R"("resource":{"id":"t1","project_id":"p1","updated_at":"2026-12-04T10:00:00Z"},)"
                                 R"("schema_version":4,"writer_instance":"remote-editor","ops":[{"op":"add"}]})"));
                         (void)tp::sendAll(
                             client.get(),
                             encodeServerWsText(
                                 R"({"type":"resource_change","resource_type":"timelinesequence","event":"updated",)"
-                                R"("resource":{"id":"t2","updated_at":"2026-12-04T10:00:01Z"}})"));
+                                R"("resource":{"id":"t1","project_id":"foreign-proj","updated_at":"2026-12-04T10:00:00Z"}})"));
+                        (void)tp::sendAll(
+                            client.get(),
+                            encodeServerWsText(
+                                R"({"type":"resource_change","resource_type":"timelinesequence","event":"updated",)"
+                                R"("resource":{"id":"t1","updated_at":"2026-12-04T10:00:00Z"}})"));
+                        (void)tp::sendAll(
+                            client.get(),
+                            encodeServerWsText(
+                                R"({"type":"resource_change","resource_type":"timelinesequence","event":"updated",)"
+                                R"("resource":{"id":"t2","project_id":"p1","updated_at":"2026-12-04T10:00:01Z"}})"));
                         (void)tp::sendAll(
                             client.get(),
                             encodeServerWsText(
                                 R"({"type":"resource_change","resource_type":"workflow","event":"created",)"
-                                R"("resource":{"id":"w1","updated_at":"2026-12-04T10:00:02Z"}})"));
+                                R"("resource":{"id":"w1","project_id":"p1","updated_at":"2026-12-04T10:00:02Z"}})"));
                         (void)tp::sendAll(
                             client.get(),
                             encodeServerWsText(R"({"type":"resource_resync"})"));
@@ -431,7 +443,12 @@ public:
                             client.get(),
                             encodeServerWsText(
                                 R"({"type":"resource_change","resource_type":"timelinesequence","event":"deleted",)"
-                                R"("resource":{"id":"t1"}})"));
+                                R"("resource":{"id":"t1","project_id":"p1"}})"));
+                        (void)tp::sendAll(
+                            client.get(),
+                            encodeServerWsText(
+                                R"({"type":"resource_change","resource_type":"timelinesequence","event":"updated",)"
+                                R"("resource":{"id":"t1","project_id":"p2","updated_at":"2026-12-04T10:00:05Z"}})"));
                     }
                     while (!stop.load(std::memory_order_acquire)) {
                         if (tp::pollReadable(client.get(), 20) > 0) {
@@ -881,6 +898,9 @@ void run(const std::string& name) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         CHECK(router.wsConnections() == 0);
 
+        // A4-6: Scope to project p1 so foreign-proj, empty project_id, and p2 events are filtered out!
+        docs->setProject("p1");
+
         auto rx = std::make_shared<InlineReceiver>();
         std::mutex evMutex;
         std::condition_variable evCv;
@@ -892,26 +912,70 @@ void run(const std::string& name) {
         });
         {
             std::unique_lock lock(evMutex);
-            CHECK(evCv.wait_for(lock, std::chrono::seconds(5), [&] { return events.size() >= 3; }));
-            // [0]: Updated for t1 (t2 and workflow were filtered out)
+            CHECK(evCv.wait_for(lock, std::chrono::seconds(5), [&] { return events.size() >= 4; }));
+            // [0]: Initial Resync on Mode set to text ack
             CHECK(events[0].kind == DocumentKind::Timeline);
-            CHECK(events[0].id == "t1");
-            CHECK(events[0].event == ChangeEvent::Updated);
-            CHECK(events[0].revision.updatedAt == "2026-12-04T10:00:00Z");
-            CHECK(events[0].revision.schemaVersion == 4);
-            CHECK(events[0].writerInstance == "remote-editor");
-            CHECK(textOf(events[0].ops).find("add") != std::string::npos);
-            // [1]: Resync
+            CHECK(events[0].id.empty());
+            CHECK(events[0].event == ChangeEvent::Resync);
+            // [1]: Updated for t1 in project p1 (foreign-proj, missing project_id, t2, workflow filtered out)
             CHECK(events[1].kind == DocumentKind::Timeline);
-            CHECK(events[1].id.empty());
-            CHECK(events[1].event == ChangeEvent::Resync);
-            // [2]: Deleted for t1 (revision cleared)
+            CHECK(events[1].id == "t1");
+            CHECK(events[1].event == ChangeEvent::Updated);
+            CHECK(events[1].revision.updatedAt == "2026-12-04T10:00:00Z");
+            CHECK(events[1].revision.schemaVersion == 4);
+            CHECK(events[1].writerInstance == "remote-editor");
+            CHECK(textOf(events[1].ops).find("add") != std::string::npos);
+            // [2]: Explicit Resync (allowed regardless of project_id)
             CHECK(events[2].kind == DocumentKind::Timeline);
-            CHECK(events[2].id == "t1");
-            CHECK(events[2].event == ChangeEvent::Deleted);
-            CHECK(events[2].revision.updatedAt.empty());
+            CHECK(events[2].id.empty());
+            CHECK(events[2].event == ChangeEvent::Resync);
+            // [3]: Deleted for t1 in project p1 (revision cleared); p2 event after it must NOT arrive!
+            CHECK(events[3].kind == DocumentKind::Timeline);
+            CHECK(events[3].id == "t1");
+            CHECK(events[3].event == ChangeEvent::Deleted);
+            CHECK(events[3].revision.updatedAt.empty());
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        {
+            std::lock_guard lock(evMutex);
+            CHECK(events.size() == 4);
         }
         CHECK(router.wsConnections() == 1);
+    } else if (name == "pin-conflict") {
+        // A4-2: Conflicting expectedInstance with shared ServerSession rejected at open(),
+        // inheriting expectedInstance works, and pinned session refuses /ws bearer exposure.
+        session::SessionOptions sOpts;
+        sOpts.baseUrl = router.base();
+        sOpts.token = "tok-pin";
+        sOpts.expectedInstance = kSecret;
+        auto created = session::ServerSession::create(std::move(sOpts));
+        CHECK(created);
+        auto sharedSession = std::move(created).value();
+
+        // Conflicting expectedInstance -> Errc::Invalid
+        server::ServerOptions badOpts;
+        badOpts.session = sharedSession;
+        badOpts.expectedInstance = "different-secret";
+        auto bad = server::open(std::move(badOpts), grants);
+        CHECK(!bad && bad.error().code == Errc::Invalid);
+
+        // Empty expectedInstance inherits session->expectedInstance()
+        server::ServerOptions goodOpts;
+        goodOpts.session = sharedSession;
+        auto good = server::open(std::move(goodOpts), grants);
+        CHECK(good);
+        auto pinnedDocs = std::move(good).value();
+
+        // Pinned session refuses /ws connection (0 WS connections)
+        auto rx = std::make_shared<InlineReceiver>();
+        auto sub = pinnedDocs->watch(DocumentKind::Timeline, "t1", rx, [](const DocumentEvent&) {});
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        CHECK(router.wsConnections() == 0);
+
+        CHECK(pinnedDocs->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
+              ShutdownStatus::Complete);
+        CHECK(sharedSession->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
+              ShutdownStatus::Complete);
     } else {
         throw std::runtime_error("unknown case");
     }

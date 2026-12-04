@@ -1040,7 +1040,7 @@ bool startHop(detail::ClientState& state,
         }
     }
 
-    const bool allowProxy = state.options.useSystemProxy && !isLoopbackUrl(t.currentUrl) &&
+    const bool allowProxy = !isPinned && state.options.useSystemProxy && !isLoopbackUrl(t.currentUrl) &&
                             !routeRestrictsDestinationIp(t.egress.get(), t.currentRoute);
     if (!allowProxy) {
         curl_easy_setopt(e, CURLOPT_PROXY, "");

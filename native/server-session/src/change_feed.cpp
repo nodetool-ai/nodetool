@@ -11,15 +11,21 @@
 #include <cctype>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -28,6 +34,10 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 using Json = nlohmann::json;
+
+constexpr std::size_t kMaxFrameNestingDepth = 32U;
+constexpr std::size_t kMaxFrameItems = 100000U;
+constexpr std::size_t kMaxCoalescedKeys = 256U;
 
 std::string toLowerAscii(std::string_view s) {
     std::string out(s);
@@ -107,19 +117,264 @@ Bytes copyJsonBytes(const Json& value) {
     return Bytes::adopt(std::move(encoded), view);
 }
 
+// Iterative JSON nesting depth and item budget pre-pass.
+// Runs in O(N) time and O(1) stack space so malicious inputs cannot overflow the parser stack.
+bool validateJsonLimits(std::string_view text,
+                        std::size_t maxDepth = kMaxFrameNestingDepth,
+                        std::size_t maxItems = kMaxFrameItems) noexcept {
+    std::size_t depth = 0;
+    std::size_t items = 0;
+    bool inString = false;
+    bool escaped = false;
+
+    for (const char c : text) {
+        if (inString) {
+            if (escaped) {
+                escaped = false;
+            } else if (c == '\\') {
+                escaped = true;
+            } else if (c == '"') {
+                inString = false;
+            }
+            continue;
+        }
+        if (c == '"') {
+            inString = true;
+        } else if (c == '{' || c == '[') {
+            ++depth;
+            if (depth > maxDepth) return false;
+            ++items;
+            if (items > maxItems) return false;
+        } else if (c == '}' || c == ']') {
+            if (depth == 0) return false;
+            --depth;
+        } else if (c == ',' || c == ':') {
+            ++items;
+            if (items > maxItems) return false;
+        }
+    }
+    return !inString && depth == 0;
+}
+
+bool readBigEndian16(std::span<const std::uint8_t> data, std::size_t& pos, std::uint16_t& out) noexcept {
+    if (data.size() - pos < 2U) return false;
+    out = static_cast<std::uint16_t>((static_cast<unsigned int>(data[pos]) << 8U) |
+                                     static_cast<unsigned int>(data[pos + 1U]));
+    pos += 2U;
+    return true;
+}
+
+bool readBigEndian32(std::span<const std::uint8_t> data, std::size_t& pos, std::uint32_t& out) noexcept {
+    if (data.size() - pos < 4U) return false;
+    out = (static_cast<std::uint32_t>(data[pos]) << 24U) |
+          (static_cast<std::uint32_t>(data[pos + 1U]) << 16U) |
+          (static_cast<std::uint32_t>(data[pos + 2U]) << 8U) |
+          static_cast<std::uint32_t>(data[pos + 3U]);
+    pos += 4U;
+    return true;
+}
+
+bool skipBytes(std::span<const std::uint8_t> data, std::size_t& pos, std::uint64_t count) noexcept {
+    if (count > static_cast<std::uint64_t>(data.size() - pos)) return false;
+    pos += static_cast<std::size_t>(count);
+    return true;
+}
+
+// Iterative MsgPack nesting depth and item budget pre-pass.
+// Runs without recursion so deeply nested MsgPack payloads cannot overflow the stack.
+bool validateMsgPackLimits(std::span<const std::uint8_t> data,
+                           std::size_t maxDepth = kMaxFrameNestingDepth,
+                           std::size_t maxItems = kMaxFrameItems) {
+    if (data.empty()) return false;
+    std::vector<std::uint64_t> remaining;
+    remaining.reserve(maxDepth + 1U);
+    remaining.push_back(1U);
+
+    std::size_t pos = 0;
+    std::size_t items = 0;
+
+    auto pushContainer = [&](std::uint64_t childCount) -> bool {
+        const std::size_t containerDepth = remaining.size();
+        if (containerDepth > maxDepth) return false;
+        if (childCount > maxItems - items) return false;
+        if (childCount > 0U) {
+            remaining.push_back(childCount);
+        }
+        return true;
+    };
+
+    while (!remaining.empty()) {
+        if (remaining.back() == 0U) {
+            remaining.pop_back();
+            continue;
+        }
+        --remaining.back();
+        if (++items > maxItems) return false;
+        if (pos >= data.size()) return false;
+
+        const std::uint8_t b = data[pos++];
+        if (b <= 0x7fU || b >= 0xe0U || b == 0xc0U || b == 0xc2U || b == 0xc3U) {
+            continue;
+        }
+        if (b == 0xc1U) {
+            return false;
+        }
+        if (b >= 0xa0U && b <= 0xbfU) {
+            if (!skipBytes(data, pos, b & 0x1fU)) return false;
+            continue;
+        }
+        if (b >= 0x90U && b <= 0x9fU) {
+            if (!pushContainer(b & 0x0fU)) return false;
+            continue;
+        }
+        if (b >= 0x80U && b <= 0x8fU) {
+            if (!pushContainer(static_cast<std::uint64_t>(b & 0x0fU) * 2U)) return false;
+            continue;
+        }
+
+        switch (b) {
+        case 0xccU: // uint8
+        case 0xd0U: // int8
+            if (!skipBytes(data, pos, 1U)) return false;
+            break;
+        case 0xcdU: // uint16
+        case 0xd1U: // int16
+        case 0xd4U: // fixext 1 (1 type + 1 data)
+            if (!skipBytes(data, pos, 2U)) return false;
+            break;
+        case 0xd5U: // fixext 2 (1 type + 2 data)
+            if (!skipBytes(data, pos, 3U)) return false;
+            break;
+        case 0xceU: // uint32
+        case 0xd2U: // int32
+        case 0xcaU: // float32
+            if (!skipBytes(data, pos, 4U)) return false;
+            break;
+        case 0xd6U: // fixext 4 (1 type + 4 data)
+            if (!skipBytes(data, pos, 5U)) return false;
+            break;
+        case 0xcfU: // uint64
+        case 0xd3U: // int64
+        case 0xcbU: // float64
+            if (!skipBytes(data, pos, 8U)) return false;
+            break;
+        case 0xd7U: // fixext 8 (1 type + 8 data)
+            if (!skipBytes(data, pos, 9U)) return false;
+            break;
+        case 0xd8U: // fixext 16 (1 type + 16 data)
+            if (!skipBytes(data, pos, 17U)) return false;
+            break;
+        case 0xd9U: // str 8
+        case 0xc4U: // bin 8
+        {
+            if (pos >= data.size()) return false;
+            const std::uint8_t len = data[pos++];
+            if (!skipBytes(data, pos, len)) return false;
+            break;
+        }
+        case 0xdaU: // str 16
+        case 0xc5U: // bin 16
+        {
+            std::uint16_t len = 0;
+            if (!readBigEndian16(data, pos, len) || !skipBytes(data, pos, len)) return false;
+            break;
+        }
+        case 0xdbU: // str 32
+        case 0xc6U: // bin 32
+        {
+            std::uint32_t len = 0;
+            if (!readBigEndian32(data, pos, len) || !skipBytes(data, pos, len)) return false;
+            break;
+        }
+        case 0xc7U: // ext 8
+        {
+            if (pos >= data.size()) return false;
+            const std::uint64_t len = static_cast<std::uint64_t>(data[pos++]) + 1U;
+            if (!skipBytes(data, pos, len)) return false;
+            break;
+        }
+        case 0xc8U: // ext 16
+        {
+            std::uint16_t len = 0;
+            if (!readBigEndian16(data, pos, len) || !skipBytes(data, pos, static_cast<std::uint64_t>(len) + 1U)) {
+                return false;
+            }
+            break;
+        }
+        case 0xc9U: // ext 32
+        {
+            std::uint32_t len = 0;
+            if (!readBigEndian32(data, pos, len) || !skipBytes(data, pos, static_cast<std::uint64_t>(len) + 1U)) {
+                return false;
+            }
+            break;
+        }
+        case 0xdcU: // array 16
+        {
+            std::uint16_t count = 0;
+            if (!readBigEndian16(data, pos, count) || !pushContainer(count)) return false;
+            break;
+        }
+        case 0xddU: // array 32
+        {
+            std::uint32_t count = 0;
+            if (!readBigEndian32(data, pos, count) || !pushContainer(count)) return false;
+            break;
+        }
+        case 0xdeU: // map 16
+        {
+            std::uint16_t pairs = 0;
+            if (!readBigEndian16(data, pos, pairs) || !pushContainer(static_cast<std::uint64_t>(pairs) * 2U)) {
+                return false;
+            }
+            break;
+        }
+        case 0xdfU: // map 32
+        {
+            std::uint32_t pairs = 0;
+            if (!readBigEndian32(data, pos, pairs) || !pushContainer(static_cast<std::uint64_t>(pairs) * 2U)) {
+                return false;
+            }
+            break;
+        }
+        default:
+            return false;
+        }
+    }
+
+    return pos == data.size();
+}
+
 std::optional<Json> decodeWsFrame(const net::WsMessage& msg) {
     const auto view = msg.payload.view();
     if (view.empty()) return std::nullopt;
     if (msg.kind == net::WsFrameKind::Text) {
         const auto text = std::string_view(reinterpret_cast<const char*>(view.data()), view.size());
+        if (!validateJsonLimits(text)) return std::nullopt;
         Json parsed = Json::parse(text, nullptr, false);
         if (parsed.is_discarded() || !parsed.is_object()) return std::nullopt;
         return parsed;
     }
     const auto* bytes = reinterpret_cast<const std::uint8_t*>(view.data());
+    if (!validateMsgPackLimits(std::span<const std::uint8_t>(bytes, view.size()))) return std::nullopt;
     Json parsed = Json::from_msgpack(bytes, bytes + view.size(), true, false);
     if (parsed.is_discarded() || !parsed.is_object()) return std::nullopt;
     return parsed;
+}
+
+bool isSetModeTextAck(const Json& obj) {
+    if (!obj.is_object()) return false;
+    if (toLowerAscii(jsonString(obj, "message")) == "mode set to text") return true;
+    if (toLowerAscii(jsonString(obj, "mode")) == "text") return true;
+    const std::string type = toLowerAscii(jsonString(obj, "type"));
+    if (type == "set_mode" || type == "mode_set" || type == "mode") {
+        if (const auto dataIt = obj.find("data"); dataIt != obj.end() && dataIt->is_object()) {
+            const std::string dataMode = toLowerAscii(jsonString(*dataIt, "mode"));
+            if (!dataMode.empty()) return dataMode == "text";
+        }
+        return true;
+    }
+    return false;
 }
 
 std::optional<EventKind> parseEventKind(std::string_view raw) noexcept {
@@ -133,62 +388,272 @@ std::optional<EventKind> parseEventKind(std::string_view raw) noexcept {
 struct WsSlot {
     std::mutex mutex;
     std::condition_variable cv;
-    net::WebSocket ws;  // guarded by mutex
-    bool ready = false; // guarded by mutex
-    bool closed = false; // guarded by mutex
+    // Shared only during clean handoff to a detached reaper when shutdown(deadline) times out.
+    std::shared_ptr<net::WebSocket> ws; // guarded by mutex
+    bool ready = false;                 // guarded by mutex
+    bool closed = false;                // guarded by mutex
 
     void sendTextWhenReady(std::string_view text) {
         std::unique_lock lock(mutex);
         cv.wait(lock, [&] { return ready || closed; });
-        if (!closed && ws) {
-            (void)ws.sendText(text);
+        if (!closed && ws && *ws) {
+            (void)ws->sendText(text);
         }
     }
 };
 
-struct SubscriberRecord {
+// Thread-safe per-subscriber coalescing delivery queue.
+// queueMutex guards drainScheduled, pendingResync, order, and pendingByKey.
+// Never invokes Receiver::post or user callbacks while holding queueMutex.
+struct SubscriberRecord : std::enable_shared_from_this<SubscriberRecord> {
+    struct Key {
+        std::string resourceType;
+        std::string id;
+        bool operator==(const Key&) const = default;
+    };
+    struct KeyHash {
+        std::size_t operator()(const Key& k) const noexcept {
+            const std::size_t h1 = std::hash<std::string>{}(k.resourceType);
+            const std::size_t h2 = std::hash<std::string>{}(k.id);
+            return h1 ^ (h2 + 0x9e3779b97f4a7c15ULL + (h1 << 6U) + (h1 >> 2U));
+        }
+    };
+
     std::uint64_t id = 0;
     std::vector<std::string> resourceTypes; // lowercased; empty = match all
     std::weak_ptr<Receiver> receiver;
     std::function<void(const ResourceChangeEvent&)> callback;
     std::weak_ptr<void> lifetime;
+    // Shared with ResourceChangeFeed::State and ServerSession for revocation non-delivery checks.
+    std::shared_ptr<std::atomic<bool>> revoked;
+    bool initialResyncSent = false; // guarded by State::mutex
+
+    std::mutex queueMutex;
+    bool drainScheduled = false; // guarded by queueMutex
+    bool pendingResync = false;  // guarded by queueMutex
+    std::deque<Key> order;       // guarded by queueMutex
+    std::unordered_map<Key, ResourceChangeEvent, KeyHash> pendingByKey; // guarded by queueMutex
 
     bool matches(const ResourceChangeEvent& ev) const noexcept {
         if (ev.event == EventKind::Resync || resourceTypes.empty()) return true;
         return std::ranges::find(resourceTypes, ev.resourceType) != resourceTypes.end();
+    }
+
+    bool isInactive() const noexcept {
+        return lifetime.expired() || (revoked && revoked->load(std::memory_order_acquire));
+    }
+
+    void enqueueAndSchedule(ResourceChangeEvent event) {
+        if (isInactive()) return;
+        bool shouldPost = false;
+        {
+            std::lock_guard lock(queueMutex);
+            if (event.event == EventKind::Resync) {
+                order.clear();
+                pendingByKey.clear();
+                pendingResync = true;
+            } else {
+                Key key{event.resourceType, event.id};
+                const auto it = pendingByKey.find(key);
+                if (it != pendingByKey.end()) {
+                    const bool droppedOps = !it->second.ops.empty() || !event.ops.empty();
+                    event.ops = {};
+                    it->second = std::move(event);
+                    if (droppedOps) {
+                        pendingResync = true;
+                    }
+                } else if (pendingByKey.size() >= kMaxCoalescedKeys) {
+                    order.clear();
+                    pendingByKey.clear();
+                    pendingResync = true;
+                } else {
+                    order.push_back(key);
+                    pendingByKey.emplace(std::move(key), std::move(event));
+                }
+            }
+            if (!drainScheduled) {
+                drainScheduled = true;
+                shouldPost = true;
+            }
+        }
+        if (!shouldPost) return;
+
+        auto rx = receiver.lock();
+        if (!rx || isInactive()) {
+            std::lock_guard lock(queueMutex);
+            order.clear();
+            pendingByKey.clear();
+            pendingResync = false;
+            drainScheduled = false;
+            return;
+        }
+        rx->post([self = shared_from_this()] { self->drain(); });
+    }
+
+    void drain() {
+        for (;;) {
+            if (isInactive()) {
+                std::lock_guard lock(queueMutex);
+                order.clear();
+                pendingByKey.clear();
+                pendingResync = false;
+                drainScheduled = false;
+                return;
+            }
+            ResourceChangeEvent next;
+            {
+                std::lock_guard lock(queueMutex);
+                if (pendingResync) {
+                    pendingResync = false;
+                    next = ResourceChangeEvent{};
+                    next.event = EventKind::Resync;
+                } else if (!order.empty()) {
+                    Key key = std::move(order.front());
+                    order.pop_front();
+                    const auto it = pendingByKey.find(key);
+                    if (it == pendingByKey.end()) continue;
+                    next = std::move(it->second);
+                    pendingByKey.erase(it);
+                } else {
+                    drainScheduled = false;
+                    return;
+                }
+            }
+            if (isInactive()) {
+                std::lock_guard lock(queueMutex);
+                order.clear();
+                pendingByKey.clear();
+                pendingResync = false;
+                drainScheduled = false;
+                return;
+            }
+            try {
+                callback(next);
+            } catch (const std::exception& error) {
+                std::fprintf(stderr, "nodetool::session: change_feed callback threw: %s\n", error.what());
+            } catch (...) {
+                std::fprintf(stderr, "nodetool::session: change_feed callback threw an unknown exception\n");
+            }
+        }
     }
 };
 
 } // namespace
 
 // Thread-safe shared state backing ResourceChangeFeed, its lazy supervisor thread, and Subscriptions.
-// mutex guards stopping, revoked, pendingResync, subscribers, supervisor lifecycle, and active attempt flags.
+// mutex guards stopping, subscribers, supervisor lifecycle, activeCallbackThreads, modeReady,
+// reconnectResyncPending, and active attempt flags.
 struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
     explicit State(ChangeFeedOptions opts)
-        : options(std::move(opts)), endpoint(buildWsEndpoint(options.baseUrl)) {}
+        : options(std::move(opts)),
+          endpoint(buildWsEndpoint(options.baseUrl)),
+          revoked(options.revoked ? options.revoked : std::make_shared<std::atomic<bool>>(false)) {}
 
     const ChangeFeedOptions options;
     const std::optional<WsEndpoint> endpoint;
+    // Shared with ServerSession (when provided) and every SubscriberRecord.
+    std::shared_ptr<std::atomic<bool>> revoked;
 
     std::stop_source stopSource;
+
+    struct RevocationWake {
+        std::weak_ptr<State> state;
+        void operator()() const noexcept {
+            if (auto live = state.lock()) {
+                live->stopSource.request_stop();
+                live->cv.notify_all();
+            }
+        }
+    };
+    std::optional<std::stop_callback<RevocationWake>> revocationCallback;
 
     mutable std::mutex mutex;
     std::condition_variable cv;
     std::condition_variable supervisorDoneCv;
 
-    bool stopping = false;                                    // guarded by mutex
-    bool revoked = false;                                     // guarded by mutex
-    bool supervisorRunning = false;                           // guarded by mutex
-    std::thread::id supervisorThreadId;                       // guarded by mutex
-    std::thread supervisor;                                   // guarded by mutex
-    std::uint64_t nextSubscriberId = 1;                       // guarded by mutex
+    bool stopping = false;                                      // guarded by mutex
+    bool supervisorRunning = false;                             // guarded by mutex
+    std::thread::id supervisorThreadId;                         // guarded by mutex
+    std::vector<std::thread::id> activeCallbackThreads;         // guarded by mutex
+    std::thread supervisor;                                     // guarded by mutex
+    std::uint64_t nextSubscriberId = 1;                         // guarded by mutex
     std::vector<std::shared_ptr<SubscriberRecord>> subscribers; // guarded by mutex
 
     // Active WebSocket attempt coordination.
-    std::uint64_t currentAttemptId = 0;                       // guarded by mutex
-    bool attemptOpened = false;                               // guarded by mutex
-    bool attemptClosed = false;                               // guarded by mutex
-    bool pendingResync = false;                               // guarded by mutex
+    std::uint64_t currentAttemptId = 0;                         // guarded by mutex
+    bool attemptOpened = false;                                 // guarded by mutex
+    bool attemptClosed = false;                                 // guarded by mutex
+    bool modeReady = false;                                     // guarded by mutex
+    bool reconnectResyncPending = false;                        // guarded by mutex
+
+    void attachRevocationStop() {
+        if (options.revocationStop.stop_possible()) {
+            revocationCallback.emplace(options.revocationStop, RevocationWake{weak_from_this()});
+        }
+    }
+
+    bool isRevoked() const noexcept { return revoked->load(std::memory_order_acquire); }
+
+    void triggerRevoked() {
+        const bool newlyRevoked = !revoked->exchange(true, std::memory_order_acq_rel);
+        stopSource.request_stop();
+        cv.notify_all();
+        if (newlyRevoked && options.onRevoked) {
+            try {
+                options.onRevoked();
+            } catch (const std::exception& error) {
+                std::fprintf(stderr, "nodetool::session: onRevoked callback threw: %s\n", error.what());
+            } catch (...) {
+                std::fprintf(stderr, "nodetool::session: onRevoked callback threw an unknown exception\n");
+            }
+        }
+    }
+
+    bool isOwnedThread(std::thread::id id) const noexcept {
+        std::lock_guard lock(mutex);
+        if (supervisorThreadId == id) return true;
+        if (supervisor.joinable() && supervisor.get_id() == id) return true;
+        return std::ranges::find(activeCallbackThreads, id) != activeCallbackThreads.end();
+    }
+
+    void pushCallbackThread(std::thread::id id) {
+        std::lock_guard lock(mutex);
+        activeCallbackThreads.push_back(id);
+    }
+
+    void popCallbackThread(std::thread::id id) {
+        std::lock_guard lock(mutex);
+        const auto it = std::ranges::find(activeCallbackThreads, id);
+        if (it != activeCallbackThreads.end()) {
+            activeCallbackThreads.erase(it);
+        }
+    }
+
+    struct CallbackThreadGuard {
+        std::shared_ptr<State> state;
+        std::thread::id id;
+        explicit CallbackThreadGuard(std::shared_ptr<State> s)
+            : state(std::move(s)), id(std::this_thread::get_id()) {
+            state->pushCallbackThread(id);
+        }
+        ~CallbackThreadGuard() { state->popCallbackThread(id); }
+        CallbackThreadGuard(const CallbackThreadGuard&) = delete;
+        CallbackThreadGuard& operator=(const CallbackThreadGuard&) = delete;
+    };
+
+    void signalStop() {
+        std::vector<std::shared_ptr<SubscriberRecord>> dropped;
+        {
+            std::lock_guard lock(mutex);
+            stopping = true;
+            modeReady = false;
+            reconnectResyncPending = false;
+            dropped.swap(subscribers);
+        }
+        dropped.clear();
+        stopSource.request_stop();
+        cv.notify_all();
+    }
 
     bool hasLiveSubscribersLocked() const noexcept {
         return std::ranges::any_of(subscribers, [](const auto& rec) {
@@ -216,70 +681,84 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
     }
 
     void deliver(ResourceChangeEvent event) {
-        struct DeliveryItem {
-            std::shared_ptr<Receiver> receiver;
-            std::shared_ptr<SubscriberRecord> record;
-        };
-        std::vector<DeliveryItem> targets;
+        std::vector<std::shared_ptr<SubscriberRecord>> targets;
         std::vector<std::shared_ptr<SubscriberRecord>> expired;
         {
             std::lock_guard lock(mutex);
-            if (stopping) return;
+            if (stopping || isRevoked()) return;
             for (auto it = subscribers.begin(); it != subscribers.end();) {
                 auto& rec = *it;
-                auto rx = rec->receiver.lock();
-                if (!rx || rec->lifetime.expired()) {
+                // Never call rec->receiver.lock() while holding mutex (avoids re-entrant ~Receiver deadlock).
+                if (rec->lifetime.expired() || rec->receiver.expired()) {
                     expired.push_back(std::move(rec));
                     it = subscribers.erase(it);
                     continue;
                 }
                 if (rec->matches(event)) {
-                    targets.push_back({std::move(rx), rec});
+                    targets.push_back(rec);
                 }
                 ++it;
             }
         }
         expired.clear();
-        for (auto& target : targets) {
-            auto record = std::move(target.record);
-            auto lifetime = record->lifetime;
-            target.receiver->post([record = std::move(record), lifetime = std::move(lifetime), event] {
-                if (lifetime.expired()) return;
-                record->callback(event);
-            });
+        for (auto& record : targets) {
+            record->enqueueAndSchedule(event);
         }
     }
 
     void onAttemptOpen(std::uint64_t attemptId, const std::shared_ptr<WsSlot>& slot) {
-        // Switch NodeTool server WebSocket session to JSON text mode.
-        slot->sendTextWhenReady(R"({"command":"set_mode","data":{"mode":"text"}})");
-
-        bool emitResync = false;
+        const CallbackThreadGuard cbGuard(shared_from_this());
         {
             std::lock_guard lock(mutex);
-            if (stopping || attemptId != currentAttemptId) return;
+            if (stopping || isRevoked() || attemptId != currentAttemptId) return;
             attemptOpened = true;
-            if (pendingResync) {
-                pendingResync = false;
-                emitResync = true;
-            }
         }
-        if (emitResync) {
-            ResourceChangeEvent resync;
-            resync.event = EventKind::Resync;
-            deliver(std::move(resync));
-        }
+        // Switch NodeTool server WebSocket session to JSON text mode.
+        // Initial / reconnect Resync is emitted only once the server acknowledges set_mode.
+        slot->sendTextWhenReady(R"({"command":"set_mode","data":{"mode":"text"}})");
     }
 
     void onAttemptMessage(std::uint64_t attemptId,
                           const std::shared_ptr<WsSlot>& slot,
                           const net::WsMessage& msg) {
+        const CallbackThreadGuard cbGuard(shared_from_this());
         {
             std::lock_guard lock(mutex);
-            if (stopping || attemptId != currentAttemptId) return;
+            if (stopping || isRevoked() || attemptId != currentAttemptId) return;
         }
         const auto parsed = decodeWsFrame(msg);
         if (!parsed) return;
+
+        if (isSetModeTextAck(*parsed)) {
+            std::vector<std::shared_ptr<SubscriberRecord>> toResync;
+            std::vector<std::shared_ptr<SubscriberRecord>> expired;
+            {
+                std::lock_guard lock(mutex);
+                if (stopping || isRevoked() || attemptId != currentAttemptId) return;
+                modeReady = true;
+                const bool fullReconnect = std::exchange(reconnectResyncPending, false);
+                for (auto it = subscribers.begin(); it != subscribers.end();) {
+                    auto& rec = *it;
+                    if (rec->lifetime.expired() || rec->receiver.expired()) {
+                        expired.push_back(std::move(rec));
+                        it = subscribers.erase(it);
+                        continue;
+                    }
+                    if (fullReconnect || !rec->initialResyncSent) {
+                        rec->initialResyncSent = true;
+                        toResync.push_back(rec);
+                    }
+                    ++it;
+                }
+            }
+            expired.clear();
+            ResourceChangeEvent resync;
+            resync.event = EventKind::Resync;
+            for (auto& rec : toResync) {
+                rec->enqueueAndSchedule(resync);
+            }
+            return;
+        }
 
         const std::string type = jsonString(*parsed, "type");
         if (type == "ping") {
@@ -312,10 +791,20 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
             if (ev.updatedAt.empty()) {
                 ev.updatedAt = jsonString(*resIt, "updatedAt");
             }
+            ev.projectId = jsonString(*resIt, "project_id");
+            if (ev.projectId.empty()) {
+                ev.projectId = jsonString(*resIt, "projectId");
+            }
             if (resIt->contains("schema_version")) {
                 ev.schemaVersion = jsonInt(*resIt, "schema_version", 0);
             } else if (resIt->contains("schemaVersion")) {
                 ev.schemaVersion = jsonInt(*resIt, "schemaVersion", 0);
+            }
+        }
+        if (ev.projectId.empty()) {
+            ev.projectId = jsonString(*parsed, "project_id");
+            if (ev.projectId.empty()) {
+                ev.projectId = jsonString(*parsed, "projectId");
             }
         }
         if (parsed->contains("schema_version")) {
@@ -336,10 +825,12 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
     }
 
     void onAttemptClosed(std::uint64_t attemptId) {
+        const CallbackThreadGuard cbGuard(shared_from_this());
         {
             std::lock_guard lock(mutex);
             if (attemptId != currentAttemptId) return;
             attemptClosed = true;
+            modeReady = false;
         }
         cv.notify_all();
     }
@@ -366,7 +857,7 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
         };
         const ExitGuard exitGuard{shared_from_this()};
 
-        if (!endpoint.has_value()) {
+        if (!endpoint.has_value() || !options.expectedInstance.empty()) {
             return;
         }
 
@@ -377,27 +868,33 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
         for (;;) {
             {
                 std::unique_lock lock(mutex);
-                cv.wait(lock, [&] { return stopping || revoked || hasLiveSubscribersLocked(); });
-                if (stopping || revoked) return;
+                cv.wait(lock, [&] { return stopping || isRevoked() || hasLiveSubscribersLocked(); });
+                if (stopping || isRevoked()) return;
             }
 
             // Resolve authorization outside mutex.
             std::string bearerToken;
             std::function<bool()> signedOutCheck;
             if (options.authorizer) {
-                auto authResult = options.authorizer(stopSource.get_token());
-                if (stopSource.stop_requested()) return;
+                Result<Authorization> authResult = Error{Errc::Unauthorized, "authorization failed", {}};
+                try {
+                    authResult = options.authorizer(stopSource.get_token());
+                } catch (const std::exception& ex) {
+                    authResult = Error{Errc::Unauthorized, ex.what(), {}};
+                } catch (...) {
+                    authResult = Error{Errc::Unauthorized, "authorizer threw", {}};
+                }
+                if (stopSource.stop_requested() || isRevoked()) return;
                 if (!authResult) {
                     if (authResult.error().code == Errc::SignedOut) {
-                        std::lock_guard lock(mutex);
-                        revoked = true;
+                        triggerRevoked();
                         return;
                     }
                     std::unique_lock lock(mutex);
                     if (cv.wait_for(lock, currentBackoff, [&] {
-                            return stopping || revoked || !hasLiveSubscribersLocked();
+                            return stopping || isRevoked() || !hasLiveSubscribersLocked();
                         })) {
-                        if (stopping || revoked) return;
+                        if (stopping || isRevoked()) return;
                         currentBackoff = initialBackoff;
                         continue;
                     }
@@ -415,11 +912,11 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
                 try {
                     isOut = signedOutCheck();
                 } catch (...) {
-                    isOut = false;
+                    // Fail closed: exception in signedOut() revokes the session.
+                    isOut = true;
                 }
                 if (isOut) {
-                    std::lock_guard lock(mutex);
-                    revoked = true;
+                    triggerRevoked();
                     return;
                 }
             }
@@ -432,13 +929,14 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
             std::uint64_t attemptId = 0;
             {
                 std::lock_guard lock(mutex);
-                if (stopping || revoked || !hasLiveSubscribersLocked()) {
-                    if (stopping || revoked) return;
+                if (stopping || isRevoked() || !hasLiveSubscribersLocked()) {
+                    if (stopping || isRevoked()) return;
                     continue;
                 }
                 attemptId = ++currentAttemptId;
                 attemptOpened = false;
                 attemptClosed = false;
+                modeReady = false;
             }
 
             net::WsRequest req;
@@ -478,10 +976,10 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
                 }
             };
 
-            net::WebSocket ws =
+            auto ws = std::make_shared<net::WebSocket>(
                 options.client
                     ? options.client->connectWebSocket(std::move(req), std::move(handlers), stopSource.get_token())
-                    : net::WebSocket::connect(std::move(req), std::move(handlers), stopSource.get_token());
+                    : net::WebSocket::connect(std::move(req), std::move(handlers), stopSource.get_token()));
             {
                 std::lock_guard lock(slot->mutex);
                 slot->ws = std::move(ws);
@@ -496,17 +994,17 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
                     try {
                         isOut = signedOutCheck();
                     } catch (...) {
-                        isOut = false;
+                        // Fail closed: exception in signedOut() revokes the session.
+                        isOut = true;
                     }
                     if (isOut) {
-                        std::lock_guard lock(mutex);
-                        revoked = true;
+                        triggerRevoked();
                         break;
                     }
                 }
                 std::unique_lock lock(mutex);
                 auto donePred = [&] {
-                    return stopping || revoked || attemptClosed || !hasLiveSubscribersLocked();
+                    return stopping || isRevoked() || attemptClosed || !hasLiveSubscribersLocked();
                 };
                 if (signedOutCheck) {
                     if (cv.wait_for(lock, std::chrono::milliseconds(50), donePred)) break;
@@ -517,29 +1015,36 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
             }
 
             // Shut down the WebSocket outside all locks so any in-flight handler unwinds cleanly.
-            net::WebSocket toClose;
+            std::shared_ptr<net::WebSocket> toClose;
             {
                 std::lock_guard lock(slot->mutex);
                 slot->closed = true;
                 toClose = std::move(slot->ws);
             }
             slot->cv.notify_all();
-            if (toClose) {
-                (void)toClose.shutdown(Clock::now() + std::chrono::seconds(2));
+            if (toClose && *toClose) {
+                const auto wsStatus = toClose->shutdown(Clock::now() + std::chrono::seconds(2));
+                if (wsStatus == ShutdownStatus::TimedOut) {
+                    // Never block the supervisor thread indefinitely inside ~WebSocket() on a timed-out close.
+                    std::thread([ws = std::move(toClose)]() mutable {
+                        (void)ws->shutdown(Clock::time_point::max());
+                    }).detach();
+                }
             }
 
             bool shouldReconnect = false;
             bool openedThisAttempt = false;
             {
                 std::lock_guard lock(mutex);
-                if (stopping || revoked) return;
+                modeReady = false;
+                if (stopping || isRevoked()) return;
                 openedThisAttempt = attemptOpened;
                 if (hasLiveSubscribersLocked()) {
-                    pendingResync = true;
+                    reconnectResyncPending = true;
                     shouldReconnect = true;
                 } else {
                     // Clean idle close when all subscribers unsubscribed.
-                    pendingResync = false;
+                    reconnectResyncPending = false;
                     currentBackoff = initialBackoff;
                 }
             }
@@ -553,11 +1058,11 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
             {
                 std::unique_lock lock(mutex);
                 if (cv.wait_for(lock, currentBackoff, [&] {
-                        return stopping || revoked || !hasLiveSubscribersLocked();
+                        return stopping || isRevoked() || !hasLiveSubscribersLocked();
                     })) {
-                    if (stopping || revoked) return;
+                    if (stopping || isRevoked()) return;
                     if (!hasLiveSubscribersLocked()) {
-                        pendingResync = false;
+                        reconnectResyncPending = false;
                         currentBackoff = initialBackoff;
                     }
                     continue;
@@ -569,7 +1074,9 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
 };
 
 ResourceChangeFeed::ResourceChangeFeed(ChangeFeedOptions options)
-    : m_state(std::make_shared<State>(std::move(options))) {}
+    : m_state(std::make_shared<State>(std::move(options))) {
+    m_state->attachRevocationStop();
+}
 
 ResourceChangeFeed::~ResourceChangeFeed() {
     (void)shutdown(Clock::now() + std::chrono::seconds(2));
@@ -578,6 +1085,12 @@ ResourceChangeFeed::~ResourceChangeFeed() {
         m_state->supervisor.get_id() == std::this_thread::get_id()) {
         m_state->supervisor.detach();
     }
+}
+
+void ResourceChangeFeed::requestStop() { m_state->signalStop(); }
+
+bool ResourceChangeFeed::isOwnedThread(std::thread::id id) const noexcept {
+    return m_state->isOwnedThread(id);
 }
 
 Subscription ResourceChangeFeed::subscribe(std::shared_ptr<Receiver> on,
@@ -589,6 +1102,11 @@ Subscription ResourceChangeFeed::subscribe(std::vector<std::string> resourceType
                                            std::shared_ptr<Receiver> on,
                                            std::function<void(const ResourceChangeEvent&)> fn) {
     if (!on || !fn) return {};
+    // Pinned sessions refuse unauthenticated /ws upgrade so bearer tokens are never exposed
+    // to an unverified server instance.
+    if (!m_state->options.expectedInstance.empty()) {
+        return {};
+    }
 
     for (auto& type : resourceTypes) {
         type = toLowerAscii(type);
@@ -611,9 +1129,10 @@ Subscription ResourceChangeFeed::subscribe(std::vector<std::string> resourceType
     };
 
     std::shared_ptr<void> lifetime;
+    std::shared_ptr<SubscriberRecord> immediateResyncRecord;
     {
         std::lock_guard lock(m_state->mutex);
-        if (m_state->stopping || m_state->revoked) return {};
+        if (m_state->stopping || m_state->isRevoked()) return {};
         const std::uint64_t id = m_state->nextSubscriberId++;
         auto guard = std::make_shared<SubscriptionGuard>(m_state, id);
         auto record = std::make_shared<SubscriberRecord>();
@@ -622,6 +1141,11 @@ Subscription ResourceChangeFeed::subscribe(std::vector<std::string> resourceType
         record->receiver = std::move(on);
         record->callback = std::move(fn);
         record->lifetime = guard;
+        record->revoked = m_state->revoked;
+        if (m_state->modeReady) {
+            record->initialResyncSent = true;
+            immediateResyncRecord = record;
+        }
         m_state->subscribers.push_back(std::move(record));
         lifetime = std::move(guard);
 
@@ -632,30 +1156,19 @@ Subscription ResourceChangeFeed::subscribe(std::vector<std::string> resourceType
         }
     }
     m_state->cv.notify_all();
+    if (immediateResyncRecord) {
+        ResourceChangeEvent resync;
+        resync.event = EventKind::Resync;
+        immediateResyncRecord->enqueueAndSchedule(std::move(resync));
+    }
     return Subscription(std::move(lifetime));
 }
 
 ShutdownStatus ResourceChangeFeed::shutdown(Clock::time_point deadline) {
     const auto selfId = std::this_thread::get_id();
-    {
-        std::vector<std::shared_ptr<SubscriberRecord>> dropped;
-        bool onSupervisorThread = false;
-        {
-            std::lock_guard lock(m_state->mutex);
-            onSupervisorThread = (m_state->supervisorThreadId == selfId) ||
-                                 (m_state->supervisor.joinable() &&
-                                  m_state->supervisor.get_id() == selfId);
-            if (onSupervisorThread) {
-                m_state->stopping = true;
-                dropped.swap(m_state->subscribers);
-            }
-        }
-        dropped.clear();
-        if (onSupervisorThread) {
-            m_state->stopSource.request_stop();
-            m_state->cv.notify_all();
-            return ShutdownStatus::Complete;
-        }
+    if (m_state->isOwnedThread(selfId)) {
+        m_state->signalStop();
+        return ShutdownStatus::Complete;
     }
 
     std::unique_lock shutdownLock(m_shutdownMutex, std::defer_lock);
@@ -665,17 +1178,7 @@ ShutdownStatus ResourceChangeFeed::shutdown(Clock::time_point deadline) {
         return ShutdownStatus::TimedOut;
     }
 
-    std::vector<std::shared_ptr<SubscriberRecord>> dropped;
-    {
-        std::lock_guard lock(m_state->mutex);
-        m_state->stopping = true;
-        dropped.swap(m_state->subscribers);
-    }
-    // Destroy subscriber callbacks outside mutex.
-    dropped.clear();
-
-    m_state->stopSource.request_stop();
-    m_state->cv.notify_all();
+    m_state->signalStop();
 
     std::thread toJoin;
     bool supervisorEnded = true;

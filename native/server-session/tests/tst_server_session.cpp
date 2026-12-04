@@ -1,3 +1,4 @@
+#include <nodetool/core/detail/thread_role.h>
 #include <nodetool/session/change_feed.h>
 #include <nodetool/session/identity.h>
 #include <nodetool/session/session.h>
@@ -377,6 +378,7 @@ public:
         std::uint16_t port = 0;
         std::atomic<bool> stop{false};
         std::string instanceSecret;
+        std::string extraReadyHeaders;
         bool closeAfterReady = false;
         HttpHandler httpHandler;
         WsConnHandler wsHandler;
@@ -487,6 +489,12 @@ public:
                     if (!instanceSecret.empty() && !nonce.empty()) {
                         extra = "x-nodetool-instance-proof: " + hmacSha256Hex(instanceSecret, nonce) + "\r\n";
                         provedOnConn = true;
+                    }
+                    {
+                        std::lock_guard lock(mutex);
+                        if (!extraReadyHeaders.empty()) {
+                            extra += extraReadyHeaders;
+                        }
                     }
                     const std::string payload = R"({"status":"ok"})";
                     const std::string resp =
@@ -613,6 +621,10 @@ public:
         std::lock_guard lock(m_state->mutex);
         return m_state->sameConnProofRequests;
     }
+    void setExtraReadyHeaders(std::string headers) {
+        std::lock_guard lock(m_state->mutex);
+        m_state->extraReadyHeaders = std::move(headers);
+    }
 
 private:
     std::shared_ptr<State> m_state;
@@ -703,7 +715,7 @@ void testTransportBackpressureCancel() {
     const std::string bigPayload(std::size_t{128} * 1024U, 'Z');
     LoopbackServer srv([&](const LoopbackServer::HttpReq& req) -> LoopbackServer::HttpResp {
         if (req.target == "/stall") {
-            LoopbackServer::HttpResp r;
+            LoopbackServer::LoopbackServer::HttpResp r;
             r.stall = true;
             return r;
         }
@@ -828,12 +840,14 @@ void testIdentityHappyWrongDrop() {
 
     // 1. Happy path: valid proof executes Step 2 on exact same socket, without auth on /ready
     {
+        std::mutex authMutex;
         std::string seenAuth;
         std::atomic<int> step2Count{0};
         LoopbackServer srv(
             [&](const LoopbackServer::HttpReq& req) -> LoopbackServer::HttpResp {
                 ++step2Count;
                 if (const auto it = req.headers.find("authorization"); it != req.headers.end()) {
+                    std::lock_guard lock(authMutex);
                     seenAuth = it->second;
                 }
                 return {200, R"({"ok":true})", {}, true};
@@ -853,7 +867,10 @@ void testIdentityHappyWrongDrop() {
         CHECK(srv.sameConnProofRequests() == 1);
         CHECK(srv.accepted() == 1);
         CHECK(!srv.sawAuthOnReady());
-        CHECK(seenAuth == "Bearer secret-tok");
+        {
+            std::lock_guard lock(authMutex);
+            CHECK(seenAuth == "Bearer secret-tok");
+        }
         CHECK(client.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
     }
 
@@ -1004,7 +1021,8 @@ void testFeedTextMsgpackPing() {
 
     {
         std::unique_lock lock(evMutex);
-        CHECK(evCv.wait_for(lock, 5s, [&] { return allEvents.size() >= 2 && timelineOnly.size() >= 1; }));
+        // Expect initial Resync on Mode set to text ack, followed by tl-1 and asset-9.
+        CHECK(evCv.wait_for(lock, 5s, [&] { return allEvents.size() >= 3 && timelineOnly.size() >= 2; }));
     }
     CHECK(srv.wsConnections() == 1);
     {
@@ -1015,22 +1033,33 @@ void testFeedTextMsgpackPing() {
     }
     {
         std::lock_guard lock(evMutex);
-        CHECK(allEvents.size() == 2);
-        CHECK(allEvents[0].resourceType == "timelinesequence");
-        CHECK(allEvents[0].id == "tl-1");
-        CHECK(allEvents[0].event == EventKind::Updated);
-        CHECK(allEvents[0].updatedAt == "2026-12-04T12:00:00Z");
-        CHECK(allEvents[0].schemaVersion == 3);
-        CHECK(allEvents[0].writerInstance == "inst-a");
-        CHECK(textOf(allEvents[0].ops).find("replace") != std::string::npos);
+        CHECK(allEvents.size() == 3);
+        CHECK(allEvents[0].event == EventKind::Resync && allEvents[0].id.empty());
+        CHECK(allEvents[1].resourceType == "timelinesequence");
+        CHECK(allEvents[1].id == "tl-1");
+        CHECK(allEvents[1].event == EventKind::Updated);
+        CHECK(allEvents[1].updatedAt == "2026-12-04T12:00:00Z");
+        CHECK(allEvents[1].schemaVersion == 3);
+        CHECK(allEvents[1].writerInstance == "inst-a");
+        CHECK(textOf(allEvents[1].ops).find("replace") != std::string::npos);
 
-        CHECK(allEvents[1].resourceType == "asset");
-        CHECK(allEvents[1].id == "asset-9");
-        CHECK(allEvents[1].event == EventKind::Created);
-        CHECK(allEvents[1].writerInstance == "inst-b");
+        CHECK(allEvents[2].resourceType == "asset");
+        CHECK(allEvents[2].id == "asset-9");
+        CHECK(allEvents[2].event == EventKind::Created);
+        CHECK(allEvents[2].writerInstance == "inst-b");
 
-        CHECK(timelineOnly.size() == 1);
-        CHECK(timelineOnly[0].id == "tl-1");
+        CHECK(timelineOnly.size() == 2);
+        CHECK(timelineOnly[0].event == EventKind::Resync && timelineOnly[0].id.empty());
+        CHECK(timelineOnly[1].id == "tl-1");
+    }
+
+    // Late subscriber joining an already-ready session gets an immediate initial Resync.
+    {
+        std::atomic<int> lateResyncs{0};
+        auto subLate = feed.subscribe({"asset"}, rx, [&](const ResourceChangeEvent& ev) {
+            if (ev.event == EventKind::Resync) ++lateResyncs;
+        });
+        CHECK(lateResyncs.load() == 1);
     }
 
     CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
@@ -1044,10 +1073,11 @@ void testFeedResyncReconnect() {
             const std::atomic<bool>& stop) {
             const int n = ++connNum;
             (void)readClientWsFrame(fd, buf, stop); // set_mode
+            // Acknowledge set_mode text on every connection (triggers initial / reconnect Resync).
+            (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
             if (n == 1) {
-                // First connection: send explicit resource_resync, then drop socket abruptly.
-                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"type":"resource_resync"})"));
-                std::this_thread::sleep_for(30ms);
+                // First connection: allow initial Resync to deliver, then drop socket abruptly.
+                std::this_thread::sleep_for(40ms);
                 return; // closes fd -> triggers reconnect!
             }
             // Second connection: send a post-reconnect change event and stay open.
@@ -1082,7 +1112,7 @@ void testFeedResyncReconnect() {
 
     {
         std::unique_lock lock(m);
-        // Expect: [0] explicit resource_resync, [1] reconnect Resync, [2] workflow deleted
+        // Expect: [0] initial Mode-set Resync, [1] reconnect Mode-set Resync, [2] workflow deleted
         CHECK(cv.wait_for(lock, 5s, [&] { return events.size() >= 3; }));
         CHECK(events[0].event == EventKind::Resync && events[0].id.empty());
         CHECK(events[1].event == EventKind::Resync && events[1].id.empty());
@@ -1232,15 +1262,800 @@ void testSessionSharedTrpc() {
     CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
 }
 
+// A4-1: Remote http:// with credentials rejected; remote accountKey-only rejected; https:// with auth accepted.
+void testSessionOriginCredentials() {
+    // 1. Remote http:// with token -> Invalid
+    {
+        SessionOptions opts;
+        opts.baseUrl = "http://remote.example.test";
+        opts.token = "secret-token";
+        auto res = ServerSession::create(std::move(opts));
+        CHECK(!res && res.error().code == Errc::Invalid);
+    }
+    // 2. Remote http:// with authorizer + accountKey -> Invalid
+    {
+        SessionOptions opts;
+        opts.baseUrl = "http://remote.example.test";
+        opts.accountKey = "acct-1";
+        opts.authorizer = [](std::stop_token) -> Result<Authorization> { return Authorization{"tok", {}}; };
+        auto res = ServerSession::create(std::move(opts));
+        CHECK(!res && res.error().code == Errc::Invalid);
+    }
+    // 3. Remote https:// with accountKey alone (no token, no authorizer) -> Invalid
+    {
+        SessionOptions opts;
+        opts.baseUrl = "https://remote.example.test";
+        opts.accountKey = "acct-1";
+        auto res = ServerSession::create(std::move(opts));
+        CHECK(!res && res.error().code == Errc::Invalid);
+    }
+    // 4. Remote http:// with accountKey alone -> Invalid
+    {
+        SessionOptions opts;
+        opts.baseUrl = "http://remote.example.test";
+        opts.accountKey = "acct-1";
+        auto res = ServerSession::create(std::move(opts));
+        CHECK(!res && res.error().code == Errc::Invalid);
+    }
+    // 5. Remote https:// with token -> valid
+    {
+        SessionOptions opts;
+        opts.baseUrl = "https://remote.example.test";
+        opts.token = "secret-token";
+        auto res = ServerSession::create(std::move(opts));
+        CHECK(res.has_value());
+        CHECK(res.value()->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+    // 6. Remote https:// with authorizer + accountKey -> valid
+    {
+        SessionOptions opts;
+        opts.baseUrl = "https://remote.example.test";
+        opts.accountKey = "acct-1";
+        opts.authorizer = [](std::stop_token) -> Result<Authorization> { return Authorization{"tok", {}}; };
+        auto res = ServerSession::create(std::move(opts));
+        CHECK(res.has_value());
+        CHECK(res.value()->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+}
+
+// A4-4, A4-13, A4-18: Empty expectedInstance rejected before socket, forbidden thread returns WrongThread,
+// duplicate proof header and second Connection: close header rejected before Step 2.
+void testIdentityHardening() {
+    const std::string kSecret = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    // A4-4: Empty expectedInstance fails with Invalid BEFORE opening any socket.
+    {
+        LoopbackServer srv([](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+            return {200, "{}", {}, true};
+        });
+        net::Client client;
+        Request req;
+        req.url = srv.baseUrl() + "/trpc/test";
+        auto r1 = pinnedIdentityExchange(client, req, "", 2000, {}).wait();
+        CHECK(!r1 && r1.error().code == Errc::Invalid);
+        auto r2 = pinnedIdentityRequest(client, req, "", 2000, {});
+        CHECK(!r2 && r2.error().code == Errc::Invalid);
+        CHECK(srv.accepted() == 0);
+
+        SessionOptions sOpts;
+        sOpts.baseUrl = srv.baseUrl();
+        auto sess = ServerSession::create(std::move(sOpts));
+        CHECK(sess);
+        auto r3 = sess.value()->pinnedRequest(req, 2000, {});
+        CHECK(!r3 && r3.error().code == Errc::Invalid);
+        CHECK(srv.accepted() == 0);
+        CHECK(sess.value()->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        CHECK(client.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // A4-13: pinnedIdentityRequest returns WrongThread on HostLane and Ui threads without opening a socket.
+    {
+        LoopbackServer srv([](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+            return {200, "{}", {}, true};
+        });
+        net::Client client;
+        Request req;
+        req.url = srv.baseUrl() + "/trpc/test";
+
+        for (const ThreadRole forbidden : {ThreadRole::HostLane, ThreadRole::Ui, ThreadRole::Render, ThreadRole::Realtime}) {
+            std::promise<Errc> p;
+            auto f = p.get_future();
+            std::thread t([&] {
+                setThreadRole(forbidden);
+                auto r = pinnedIdentityRequest(client, req, kSecret, 2000, {});
+                p.set_value(r ? Errc::Internal : r.error().code);
+            });
+            t.join();
+            CHECK(f.get() == Errc::WrongThread);
+        }
+        CHECK(srv.accepted() == 0);
+        CHECK(client.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // A4-18a: Duplicate conflicting x-nodetool-instance-proof headers rejected with WrongServer (0 Step 2).
+    {
+        std::atomic<int> step2Count{0};
+        LoopbackServer srv(
+            [&](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+                ++step2Count;
+                return {200, "{}", {}, true};
+            },
+            {}, kSecret, false);
+        srv.setExtraReadyHeaders("X-Nodetool-Instance-Proof: 0000000000000000000000000000000000000000000000000000000000000000\r\n");
+
+        net::Client client;
+        Request req;
+        req.url = srv.baseUrl() + "/trpc/test";
+        auto res = pinnedIdentityRequest(client, req, kSecret, 5000, {});
+        CHECK(!res && res.error().code == Errc::WrongServer);
+        CHECK(step2Count.load() == 0);
+        CHECK(client.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // A4-18b: Second Connection: close header (after Connection: keep-alive) rejected with Offline (0 Step 2).
+    {
+        std::atomic<int> step2Count{0};
+        LoopbackServer srv(
+            [&](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+                ++step2Count;
+                return {200, "{}", {}, true};
+            },
+            {}, kSecret, false);
+        srv.setExtraReadyHeaders("Connection: close\r\n");
+
+        net::Client client;
+        Request req;
+        req.url = srv.baseUrl() + "/trpc/test";
+        auto res = pinnedIdentityRequest(client, req, kSecret, 5000, {});
+        CHECK(!res && res.error().code == Errc::Offline);
+        CHECK(step2Count.load() == 0);
+        CHECK(client.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+}
+
+// A4-5, A4-7, A4-8, A4-12: Single-flight auth dedup, throwing authorizer/signedOut failing closed,
+// pinned tRPC revocation, queued callTrpc completion on shutdown, and combined StopLink cancellation.
+void testSessionAuthRevocationCancel() {
+    const std::string kSecret = "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff";
+
+    // 1. Concurrent auth dedup (8 concurrent callTrpc share ONE authorizer invocation).
+    {
+        LoopbackServer srv(
+            [](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+                return {200, R"({"result":{"data":{"ok":true}}})", {}, true};
+            },
+            {}, kSecret, false);
+
+        std::atomic<int> authCalls{0};
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.accountKey = "acct-dedup";
+        opts.expectedInstance = kSecret;
+        opts.authorizer = [&](std::stop_token) -> Result<Authorization> {
+            ++authCalls;
+            std::this_thread::sleep_for(60ms);
+            return Authorization{"tok-dedup", [] { return false; }};
+        };
+        auto sess = ServerSession::create(std::move(opts));
+        CHECK(sess);
+        auto session = std::move(sess).value();
+
+        std::vector<Op<std::string>> ops;
+        for (int i = 0; i < 8; ++i) {
+            ops.push_back(session->callTrpc("settings.list", "{}", false));
+        }
+        for (auto& op : ops) {
+            auto r = std::move(op).wait();
+            CHECK(r && r.value().find("true") != std::string::npos);
+        }
+        CHECK(authCalls.load() == 1);
+        CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 2. Throwing authorizer translates to Unauthorized without terminating the thread.
+    {
+        LoopbackServer srv([](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+            return {200, R"({"result":{"data":{}}})", {}, true};
+        });
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.accountKey = "acct-throw";
+        opts.authorizer = [](std::stop_token) -> Result<Authorization> {
+            throw std::runtime_error("keychain locked");
+        };
+        auto sess = ServerSession::create(std::move(opts));
+        CHECK(sess);
+        auto r = sess.value()->callTrpc("settings.list", "{}", false).wait();
+        CHECK(!r && r.error().code == Errc::Unauthorized);
+        CHECK(sess.value()->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 3. Throwing signedOut fails closed (SignedOut + revoked=true) and aborts in-flight pinned tRPC!
+    {
+        std::atomic<bool> throwSignedOut{false};
+        LoopbackServer srv(
+            [](const LoopbackServer::HttpReq& req) -> LoopbackServer::HttpResp {
+                if (req.target.find("stall") != std::string::npos) {
+                    LoopbackServer::HttpResp r;
+                    r.stall = true;
+                    return r;
+                }
+                return {200, R"({"result":{"data":{"ok":1}}})", {}, true};
+            },
+            {}, kSecret, false);
+
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.accountKey = "acct-so-throw";
+        opts.expectedInstance = kSecret;
+        opts.authorizer = [&](std::stop_token) -> Result<Authorization> {
+            return Authorization{"tok-1", [&]() -> bool {
+                if (throwSignedOut.load(std::memory_order_acquire)) {
+                    throw std::runtime_error("session store corrupted");
+                }
+                return false;
+            }};
+        };
+        auto sess = ServerSession::create(std::move(opts));
+        CHECK(sess);
+        auto session = std::move(sess).value();
+
+        auto op = session->callTrpc("settings.stall", "{}", false);
+        std::this_thread::sleep_for(60ms);
+        throwSignedOut.store(true, std::memory_order_release);
+        auto r = std::move(op).wait();
+        CHECK(!r && r.error().code == Errc::SignedOut);
+        CHECK(session->isRevoked());
+        CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 4. A4-7: shutdown() while callTrpc is queued completes every pending Op with Cancelled (never hangs).
+    {
+        LoopbackServer srv([](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+            LoopbackServer::HttpResp r;
+            r.stall = true;
+            return r;
+        });
+        std::promise<void> authEntered;
+        auto authEnteredFut = authEntered.get_future();
+        std::atomic<bool> entered{false};
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.accountKey = "acct-q";
+        opts.authorizer = [&](std::stop_token st) -> Result<Authorization> {
+            if (!entered.exchange(true)) authEntered.set_value();
+            for (int i = 0; i < 200 && !st.stop_requested(); ++i) {
+                std::this_thread::sleep_for(5ms);
+            }
+            return nodetool::detail::cancelled();
+        };
+        auto sess = ServerSession::create(std::move(opts));
+        CHECK(sess);
+        auto session = std::move(sess).value();
+
+        std::vector<Op<std::string>> ops;
+        for (int i = 0; i < 6; ++i) {
+            ops.push_back(session->callTrpc("settings.list", "{}", false));
+        }
+        CHECK(authEnteredFut.wait_for(2s) == std::future_status::ready);
+        CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        for (auto& op : ops) {
+            auto r = std::move(op).wait();
+            CHECK(!r && r.error().code == Errc::Cancelled);
+        }
+    }
+
+    // 5. A4-8: callTrpc with caller stop_token STILL cancels via Op::then/Task::cancel (inner StopLink kept).
+    {
+        LoopbackServer srv([](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+            LoopbackServer::HttpResp r;
+            r.stall = true;
+            return r;
+        });
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.token = "tok-stop";
+        auto sess = ServerSession::create(std::move(opts));
+        CHECK(sess);
+        auto session = std::move(sess).value();
+
+        std::stop_source unusedCallerStop;
+        auto rx = std::make_shared<TestReceiver>();
+        std::promise<Errc> done;
+        auto doneFut = done.get_future();
+        auto task = session->callTrpc("settings.stall", "{}", false, Priority::Interactive,
+                                      unusedCallerStop.get_token())
+                        .then(rx, [&](Result<std::string> res) {
+                            done.set_value(res ? Errc::Internal : res.error().code);
+                        });
+        std::this_thread::sleep_for(50ms);
+        task.cancel();
+        CHECK(doneFut.wait_for(2s) == std::future_status::ready);
+        CHECK(doneFut.get() == Errc::Cancelled);
+        CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 6. A4-2: Pinned session refuses unauthenticated /ws connection (returns inert Subscription, 0 WS conns).
+    {
+        LoopbackServer srv(
+            {},
+            [](SocketHandle, std::string&, const std::map<std::string, std::string>&, const std::atomic<bool>&) {},
+            kSecret, false);
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.token = "secret-ws-tok";
+        opts.expectedInstance = kSecret;
+        auto sess = ServerSession::create(std::move(opts));
+        CHECK(sess);
+        auto rx = std::make_shared<TestReceiver>();
+        auto sub = sess.value()->watch(rx, [](const ResourceChangeEvent&) {});
+        std::this_thread::sleep_for(60ms);
+        CHECK(srv.wsConnections() == 0);
+        CHECK(sess.value()->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+}
+
+// A4-5 (post-sign-out/shutdown non-delivery), A4-9 (inline callback & authorizer shutdown under TSan),
+// A4-10 (nonmatching ~Receiver concurrent drop), A4-15 (stalled-UI coalescing & overflow), A4-16 (depth > 32).
+void testFeedHardening() {
+    // Manual-drain Receiver simulating a stalled UI thread.
+    class ManualReceiver final : public Receiver {
+    public:
+        void post(std::function<void()> fn) override {
+            {
+                std::lock_guard lock(mutex);
+                ++postCount;
+                queue.push_back(std::move(fn));
+            }
+            cv.notify_all();
+        }
+        std::thread::id callbackThread() const noexcept override { return std::this_thread::get_id(); }
+        bool waitPosts(int minCount, std::chrono::milliseconds timeout) {
+            std::unique_lock lock(mutex);
+            return cv.wait_for(lock, timeout, [&] { return postCount >= minCount; });
+        }
+        int posts() const {
+            std::lock_guard lock(mutex);
+            return postCount;
+        }
+        void drainAll() {
+            for (;;) {
+                std::function<void()> fn;
+                {
+                    std::lock_guard lock(mutex);
+                    if (queue.empty()) return;
+                    fn = std::move(queue.front());
+                    queue.erase(queue.begin());
+                }
+                fn();
+            }
+        }
+        mutable std::mutex mutex;
+        std::condition_variable cv;
+        int postCount = 0;
+        std::vector<std::function<void()>> queue;
+    };
+
+    // 1. A4-9: Inline watch callback calling feed.shutdown() and session->shutdown() must not deadlock (TSan).
+    {
+        LoopbackServer srv(
+            {},
+            [](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+               const std::atomic<bool>& stop) {
+                (void)readClientWsFrame(fd, buf, stop);
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
+                while (!stop.load(std::memory_order_acquire)) {
+                    if (pollReadable(fd, 20) > 0) {
+                        char tmp[64];
+                        if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                    }
+                }
+            });
+
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.feedInitialBackoff = 20ms;
+        opts.feedPingInterval = 0ms;
+        auto created = ServerSession::create(std::move(opts));
+        CHECK(created);
+        auto session = std::move(created).value();
+
+        auto rx = std::make_shared<TestReceiver>();
+        std::promise<ShutdownStatus> inlineStatus;
+        auto fut = inlineStatus.get_future();
+        std::atomic<bool> called{false};
+        auto sub = session->watch(rx, [weak = std::weak_ptr<ServerSession>(session), &inlineStatus, &called](
+                                          const ResourceChangeEvent&) {
+            if (!called.exchange(true)) {
+                if (auto live = weak.lock()) {
+                    inlineStatus.set_value(live->shutdown());
+                }
+            }
+        });
+        CHECK(fut.wait_for(3s) == std::future_status::ready);
+        CHECK(fut.get() == ShutdownStatus::Complete);
+        CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 2. A4-9b: Inline authorizer calling session->shutdown() must not deadlock (TSan).
+    {
+        LoopbackServer srv([](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+            return {200, R"({"result":{"data":{}}})", {}, true};
+        });
+        std::shared_ptr<ServerSession> sessionHolder;
+        std::mutex holderMutex;
+        std::promise<ShutdownStatus> authShutdownStatus;
+        auto fut = authShutdownStatus.get_future();
+
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.accountKey = "acct-inline-auth";
+        opts.authorizer = [&](std::stop_token) -> Result<Authorization> {
+            std::shared_ptr<ServerSession> live;
+            {
+                std::lock_guard lock(holderMutex);
+                live = sessionHolder;
+            }
+            if (live) {
+                authShutdownStatus.set_value(live->shutdown());
+            }
+            return nodetool::detail::cancelled();
+        };
+        auto created = ServerSession::create(std::move(opts));
+        CHECK(created);
+        {
+            std::lock_guard lock(holderMutex);
+            sessionHolder = created.value();
+        }
+        auto op = created.value()->callTrpc("settings.list", "{}", false);
+        CHECK(fut.wait_for(3s) == std::future_status::ready);
+        CHECK(fut.get() == ShutdownStatus::Complete);
+        auto r = std::move(op).wait();
+        CHECK(!r);
+        {
+            std::lock_guard lock(holderMutex);
+            sessionHolder.reset();
+        }
+        CHECK(created.value()->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 3. A4-5: Post-sign-out and post-shutdown non-delivery of already-queued watch events.
+    {
+        std::promise<void> sentEvent;
+        auto sentFut = sentEvent.get_future();
+        LoopbackServer srv(
+            {},
+            [&](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+                const std::atomic<bool>& stop) {
+                (void)readClientWsFrame(fd, buf, stop);
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
+                (void)sendAll(
+                    fd,
+                    encodeServerWsFrame(
+                        0x1U,
+                        R"({"type":"resource_change","resource_type":"asset","event":"created","resource":{"id":"a1"}})"));
+                sentEvent.set_value();
+                while (!stop.load(std::memory_order_acquire)) {
+                    if (pollReadable(fd, 20) > 0) {
+                        char tmp[64];
+                        if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                    }
+                }
+            });
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.feedPingInterval = 0ms;
+        auto created = ServerSession::create(std::move(opts));
+        CHECK(created);
+        auto session = std::move(created).value();
+
+        auto manualRx = std::make_shared<ManualReceiver>();
+        std::atomic<int> delivered{0};
+        auto sub = session->watch(manualRx, [&](const ResourceChangeEvent&) { ++delivered; });
+        CHECK(sentFut.wait_for(3s) == std::future_status::ready);
+        CHECK(manualRx->waitPosts(1, 3s));
+        // Shut down (flips revoked=true) BEFORE draining queued watch callbacks on UI thread.
+        CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        manualRx->drainAll();
+        CHECK(delivered.load() == 0);
+    }
+
+    // 4. A4-10: Nonmatching subscription whose Receiver destructor drops a Subscription concurrently
+    //    must NOT deadlock deliver().
+    {
+        class UnsubOnDestroyReceiver final : public Receiver {
+        public:
+            UnsubOnDestroyReceiver() = default;
+            UnsubOnDestroyReceiver(const UnsubOnDestroyReceiver&) = delete;
+            UnsubOnDestroyReceiver& operator=(const UnsubOnDestroyReceiver&) = delete;
+            UnsubOnDestroyReceiver(UnsubOnDestroyReceiver&&) = delete;
+            UnsubOnDestroyReceiver& operator=(UnsubOnDestroyReceiver&&) = delete;
+            void post(std::function<void()> fn) override { fn(); }
+            std::thread::id callbackThread() const noexcept override { return std::this_thread::get_id(); }
+            ~UnsubOnDestroyReceiver() override { ownedSub = Subscription{}; }
+            Subscription ownedSub;
+        };
+
+        std::atomic<bool> sendEvents{false};
+        LoopbackServer srv(
+            {},
+            [&](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+                const std::atomic<bool>& stop) {
+                (void)readClientWsFrame(fd, buf, stop);
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
+                for (int i = 0; i < 40 && !stop.load(std::memory_order_acquire); ++i) {
+                    const std::string msg =
+                        R"({"type":"resource_change","resource_type":"asset","event":"updated","resource":{"id":"a)" +
+                        std::to_string(i) + R"("}})";
+                    (void)sendAll(fd, encodeServerWsFrame(0x1U, msg));
+                    std::this_thread::sleep_for(2ms);
+                }
+                sendEvents.store(true, std::memory_order_release);
+                while (!stop.load(std::memory_order_acquire)) {
+                    if (pollReadable(fd, 20) > 0) {
+                        char tmp[64];
+                        if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                    }
+                }
+            });
+
+        ChangeFeedOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.pingInterval = 0ms;
+        ResourceChangeFeed feed(std::move(opts));
+        auto rxMatch = std::make_shared<TestReceiver>();
+        std::atomic<int> matchCount{0};
+        auto subMatch = feed.subscribe({"asset"}, rxMatch, [&](const ResourceChangeEvent& ev) {
+            if (ev.event != EventKind::Resync) ++matchCount;
+        });
+
+        for (int round = 0; round < 10; ++round) {
+            auto rxNonMatch = std::make_shared<UnsubOnDestroyReceiver>();
+            auto subNonMatch = feed.subscribe({"workflow"}, rxNonMatch, [](const ResourceChangeEvent&) {});
+            rxNonMatch->ownedSub = feed.subscribe({"script"}, rxMatch, [](const ResourceChangeEvent&) {});
+            std::this_thread::sleep_for(3ms);
+            // Drop last external ref to rxNonMatch while deliver() is actively delivering "asset" events!
+            rxNonMatch.reset();
+        }
+        CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 5. A4-15: Stalled-UI coalescing (1 in-flight post, same-key merges + ops->Resync, >256 keys overflows to Resync).
+    {
+        std::promise<void> phase1Sent;
+        auto phase1Fut = phase1Sent.get_future();
+        std::promise<void> startPhase2;
+        auto startPhase2Fut = startPhase2.get_future();
+        std::promise<void> phase2Sent;
+        auto phase2Fut = phase2Sent.get_future();
+
+        LoopbackServer srv(
+            {},
+            [&](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+                const std::atomic<bool>& stop) {
+                (void)readClientWsFrame(fd, buf, stop);
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
+                // Phase 1: burst 5 updates to same key (with ops) while UI is stalled.
+                for (int i = 1; i <= 5; ++i) {
+                    const std::string frame =
+                        R"({"type":"resource_change","resource_type":"timelinesequence","event":"updated",)"
+                        R"("resource":{"id":"tl-coalesce","updated_at":"rev-)" +
+                        std::to_string(i) + R"("},"ops":[{"op":"replace","i":)" + std::to_string(i) + R"(}]})";
+                    (void)sendAll(fd, encodeServerWsFrame(0x1U, frame));
+                }
+                phase1Sent.set_value();
+
+                (void)startPhase2Fut.wait_for(3s);
+                // Phase 2: burst 300 distinct keys (> 256 cap) while UI is stalled -> must overflow to Resync.
+                for (int i = 0; i < 300; ++i) {
+                    const std::string frame =
+                        R"({"type":"resource_change","resource_type":"asset","event":"created","resource":{"id":"k-)" +
+                        std::to_string(i) + R"("}})";
+                    (void)sendAll(fd, encodeServerWsFrame(0x1U, frame));
+                }
+                phase2Sent.set_value();
+
+                while (!stop.load(std::memory_order_acquire)) {
+                    if (pollReadable(fd, 20) > 0) {
+                        char tmp[64];
+                        if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                    }
+                }
+            });
+
+        ChangeFeedOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.pingInterval = 0ms;
+        ResourceChangeFeed feed(std::move(opts));
+        auto manualRx = std::make_shared<ManualReceiver>();
+        std::vector<ResourceChangeEvent> received;
+        auto sub = feed.subscribe(manualRx, [&](const ResourceChangeEvent& ev) { received.push_back(ev); });
+
+        CHECK(phase1Fut.wait_for(3s) == std::future_status::ready);
+        std::this_thread::sleep_for(60ms);
+        // At most ONE posted drain closure despite Mode ack + 5 updates!
+        CHECK(manualRx->posts() == 1);
+        manualRx->drainAll();
+        // Should have Resync + ONE coalesced tl-coalesce event with newest rev-5 and dropped ops!
+        bool sawResync = false;
+        int tlCount = 0;
+        for (const auto& ev : received) {
+            if (ev.event == EventKind::Resync) sawResync = true;
+            if (ev.id == "tl-coalesce") {
+                ++tlCount;
+                CHECK(ev.updatedAt == "rev-5");
+                CHECK(ev.ops.empty());
+            }
+        }
+        CHECK(sawResync && tlCount == 1);
+        received.clear();
+
+        // Phase 2: overflow > 256 distinct keys -> collapses to single Resync, at most 1 new post!
+        const int postsBeforePhase2 = manualRx->posts();
+        startPhase2.set_value();
+        CHECK(phase2Fut.wait_for(3s) == std::future_status::ready);
+        std::this_thread::sleep_for(120ms);
+        CHECK(manualRx->posts() == postsBeforePhase2 + 1);
+        manualRx->drainAll();
+        bool sawOverflowResync = false;
+        for (const auto& ev : received) {
+            if (ev.event == EventKind::Resync) sawOverflowResync = true;
+        }
+        CHECK(sawOverflowResync);
+        CHECK(received.size() < 256U);
+        CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 6. A4-16: Deep nesting (> 32) rejected cleanly in BOTH JSON text and MsgPack binary frames.
+    {
+        LoopbackServer srv(
+            {},
+            [](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+               const std::atomic<bool>& stop) {
+                (void)readClientWsFrame(fd, buf, stop);
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
+
+                // Send depth-40 JSON text frame (must be rejected cleanly without crashing).
+                std::string deepJson;
+                for (int i = 0; i < 40; ++i) deepJson += R"({"a":)";
+                deepJson += "1";
+                for (int i = 0; i < 40; ++i) deepJson += "}";
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, deepJson));
+
+                // Send depth-40 MsgPack binary frame (40 nested 1-element fixarrays + positive fixint 0).
+                std::string deepMsgPack(40, static_cast<char>(0x91U));
+                deepMsgPack.push_back('\x00');
+                (void)sendAll(fd, encodeServerWsFrame(0x2U, deepMsgPack));
+
+                // Send a valid frame afterwards to prove the connection stayed alive and decoded cleanly.
+                (void)sendAll(
+                    fd,
+                    encodeServerWsFrame(
+                        0x1U,
+                        R"({"type":"resource_change","resource_type":"asset","event":"created","resource":{"id":"after-deep","project_id":"p9"}})"));
+
+                while (!stop.load(std::memory_order_acquire)) {
+                    if (pollReadable(fd, 20) > 0) {
+                        char tmp[64];
+                        if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                    }
+                }
+            });
+
+        ChangeFeedOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.pingInterval = 0ms;
+        ResourceChangeFeed feed(std::move(opts));
+        auto rx = std::make_shared<TestReceiver>();
+        std::mutex m;
+        std::condition_variable cv;
+        std::vector<ResourceChangeEvent> events;
+        auto sub = feed.subscribe(rx, [&](const ResourceChangeEvent& ev) {
+            std::lock_guard lock(m);
+            events.push_back(ev);
+            cv.notify_all();
+        });
+        {
+            std::unique_lock lock(m);
+            CHECK(cv.wait_for(lock, 5s, [&] {
+                return std::ranges::any_of(events, [](const auto& e) { return e.id == "after-deep"; });
+            }));
+            const auto it = std::ranges::find_if(events, [](const auto& e) { return e.id == "after-deep"; });
+            CHECK(it != events.end() && it->projectId == "p9");
+        }
+        CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+}
+
+// A4-11 (shared-client active transfer drain) & A4-17 (maxResponseBytes on buffered & accept-only paths).
+void testTransportDrainAndSizeCap() {
+    // 1. A4-11: Shared net::Client (ownsClientShutdown=false) drains active transfers on shutdown().
+    {
+        LoopbackServer srv([](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+            LoopbackServer::HttpResp r;
+            r.stall = true;
+            return r;
+        });
+        auto sharedClient = std::make_shared<net::Client>();
+        auto transport = makeTransport(sharedClient, /*ownsClientShutdown=*/false, 5s);
+
+        std::promise<void> replyEntered;
+        auto replyEnteredFut = replyEntered.get_future();
+        std::promise<void> releaseReply;
+        auto releaseReplyFut = releaseReply.get_future();
+
+        transport->send(
+            Request{srv.baseUrl() + "/stall", {}, Priority::Interactive, false, false, {}, {}},
+            [&](Result<Response>) {
+                replyEntered.set_value();
+                (void)releaseReplyFut.wait_for(3s);
+            },
+            {});
+        std::this_thread::sleep_for(40ms);
+        // Shutdown with tight deadline while reply callback is blocked -> MUST return TimedOut!
+        const auto timedOut = transport->shutdown(std::chrono::steady_clock::now() + 60ms);
+        CHECK(replyEnteredFut.wait_for(2s) == std::future_status::ready);
+        CHECK(timedOut == ShutdownStatus::TimedOut);
+
+        // Release reply callback -> subsequent shutdown drains to Complete while sharedClient stays usable!
+        releaseReply.set_value();
+        CHECK(transport->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        CHECK(sharedClient->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 2. A4-17: Request::maxResponseBytes enforced on BOTH buffered and accept-only paths.
+    {
+        const std::string payload(4096, 'Z');
+        LoopbackServer srv([&](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+            return {200, payload, {{"Content-Type", "text/plain"}}, true};
+        });
+        auto transport = makeTransport(2);
+
+        // Buffered path (> 1024 rejected with Corrupt)
+        {
+            std::promise<Result<Response>> p;
+            auto f = p.get_future();
+            Request req;
+            req.url = srv.baseUrl() + "/big";
+            req.maxResponseBytes = 1024;
+            transport->send(std::move(req), [&](Result<Response> r) { p.set_value(std::move(r)); }, {});
+            CHECK(f.wait_for(3s) == std::future_status::ready);
+            auto res = f.get();
+            CHECK(!res && res.error().code == Errc::Corrupt);
+        }
+
+        // Accept-only streaming path (> 1024 rejected with Corrupt)
+        {
+            std::promise<Result<Response>> p;
+            auto f = p.get_future();
+            Request req;
+            req.url = srv.baseUrl() + "/big";
+            req.maxResponseBytes = 1024;
+            req.accept = [](int status, const std::map<std::string, std::string>&) { return status == 200; };
+            transport->send(std::move(req), [&](Result<Response> r) { p.set_value(std::move(r)); }, {});
+            CHECK(f.wait_for(3s) == std::future_status::ready);
+            auto res = f.get();
+            CHECK(!res && res.error().code == Errc::Corrupt);
+        }
+
+        CHECK(transport->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+}
+
 void runCase(std::string_view name) {
     if (name == "transport_buffered_stream") testTransportBufferedStream();
     else if (name == "transport_backpressure_cancel") testTransportBackpressureCancel();
     else if (name == "transport_shutdown_watcher") testTransportShutdownWatcher();
+    else if (name == "transport_drain_and_size_cap") testTransportDrainAndSizeCap();
     else if (name == "identity_happy_wrong_drop") testIdentityHappyWrongDrop();
+    else if (name == "identity_hardening") testIdentityHardening();
     else if (name == "feed_text_msgpack_ping") testFeedTextMsgpackPing();
     else if (name == "feed_resync_reconnect") testFeedResyncReconnect();
     else if (name == "feed_unsubscribe_shutdown") testFeedUnsubscribeShutdown();
+    else if (name == "feed_hardening") testFeedHardening();
     else if (name == "session_shared_trpc") testSessionSharedTrpc();
+    else if (name == "session_origin_credentials") testSessionOriginCredentials();
+    else if (name == "session_auth_revocation_cancel") testSessionAuthRevocationCancel();
     else throw std::runtime_error("unknown test case: " + std::string(name));
 }
 

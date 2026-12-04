@@ -1,6 +1,7 @@
 #include <nodetool/rows/server.h>
 
 #include <nodetool/net/egress.h>
+#include <nodetool/session/identity.h>
 
 #include <nlohmann/json.hpp>
 
@@ -108,13 +109,21 @@ struct ForwardStop {
     void operator()() const noexcept { target.request_stop(); }
 };
 
-// Thread-safe. One stop of either source stops the combined token.
+// Thread-safe. Links up to three external stop tokens into one stop_source.
+// source is declared first so stop_callbacks deregister before source is destroyed.
 struct StopLink {
-    StopLink(std::stop_token a, std::stop_token b)
-        : first(std::move(a), ForwardStop{source}), second(std::move(b), ForwardStop{source}) {}
+    StopLink(std::stop_token a, std::stop_token b, std::stop_token c = {})
+        : first(std::move(a), ForwardStop{source}),
+          second(std::move(b), ForwardStop{source}),
+          third(std::move(c), ForwardStop{source}) {}
+    ~StopLink() = default;
+    StopLink(const StopLink&) = delete;
+    StopLink& operator=(const StopLink&) = delete;
+
     std::stop_source source;
     std::stop_callback<ForwardStop> first;
     std::stop_callback<ForwardStop> second;
+    std::stop_callback<ForwardStop> third;
 };
 
 std::string newInstanceId() {
@@ -135,12 +144,15 @@ struct PendingRequest {
     Request request;
     Reply reply;
     std::stop_token opStop = {};
+    bool identity = false;
 };
 
-// Thread-safe. mutex guards grants, authorizer queue, signedOut, and tracked cancellations.
+// Thread-safe. mutex guards grants and tracked cancellations.
+// Authorization and revocation are coordinated centrally by ServerSession.
 struct State : std::enable_shared_from_this<State> {
     State(std::shared_ptr<session::ServerSession> srvSession,
           bool ownsSrvSession,
+          std::string expectedInst,
           unsigned workThreads,
           RowGrants initial)
         : session(std::move(srvSession)),
@@ -148,9 +160,8 @@ struct State : std::enable_shared_from_this<State> {
           baseUrl(session->baseUrl()),
           baseOrigin(session->baseOrigin()),
           grants(std::move(initial)),
-          authorizer(session->authorizer()),
-          token(session->token()),
-          work(std::make_shared<Lane>(workThreads ? workThreads : Lane::workThreads())) {}
+          work(std::make_shared<Lane>(workThreads ? workThreads : Lane::workThreads())),
+          expectedInstance(std::move(expectedInst)) {}
 
     // Shared with ServerSession callers when injected, or uniquely owned by this backend.
     std::shared_ptr<session::ServerSession> session;
@@ -159,16 +170,12 @@ struct State : std::enable_shared_from_this<State> {
     const std::string baseOrigin;
     mutable std::mutex mutex;
     RowGrants grants;
-    const Authorizer authorizer;
-    const std::string token;
     // Admitted continuations and facade have independent lifetimes.
     std::shared_ptr<Lane> work;
+    const std::string expectedInstance;
     std::stop_source stop;
     std::vector<std::weak_ptr<nodetool::detail::TaskState>> cancellations;
     std::size_t nextPrune = 256;
-    std::vector<PendingRequest> authorizing;
-    bool authRunning = false;
-    std::function<bool()> signedOut;
 
     template<class T> void track(const Completion<T>& completion) {
         std::lock_guard lock(mutex);
@@ -190,22 +197,17 @@ struct State : std::enable_shared_from_this<State> {
                 function();
             } catch (const std::exception& exception) {
                 fire(handler, Error{Errc::Internal, exception.what(), {}});
+            } catch (...) {
+                fire(handler, Error{Errc::Internal, "rows worker threw an unknown exception", {}});
             }
         });
         if (!queued) fire(handler, queued.error());
         return bool(queued);
     }
 
-    bool expired() {
-        std::function<bool()> check;
-        {
-            std::lock_guard lock(mutex);
-            check = signedOut;
-        }
-        return check && check();
-    }
+    bool expired() { return session->isRevoked() || session->checkSignedOut(); }
 
-    void request(Request request, Reply reply, std::stop_token opStop = {}) {
+    void request(Request request, Reply reply, std::stop_token opStop = {}, bool identity = false) {
         if (stop.stop_requested()) {
             reply(nodetool::detail::cancelled());
             return;
@@ -223,64 +225,46 @@ struct State : std::enable_shared_from_this<State> {
         request.url = resolved;
         request.headers["accept-encoding"] = "identity";
         if (resolvedOrigin != baseOrigin) {
-            dispatch({std::move(request), std::move(reply), opStop}, {});
+            dispatch({std::move(request), std::move(reply), opStop, identity}, {});
             return;
         }
         request.headers["x-nodetool-client"] = "native-rows/0.1.0";
-        if (!authorizer) {
-            dispatch({std::move(request), std::move(reply), opStop}, Authorization{token, {}});
-            return;
-        }
-        bool start = false;
-        {
-            std::lock_guard lock(mutex);
-            authorizing.push_back({std::move(request), std::move(reply), opStop});
-            start = !authRunning;
-            authRunning = true;
-        }
-        if (!start) return;
         auto self = shared_from_this();
-        (void)post(
-            Priority::Interactive,
-            [self] {
-                auto authorization = self->authorizer(self->stop.get_token());
-                std::vector<PendingRequest> waiting;
-                {
-                    std::lock_guard lock(self->mutex);
-                    waiting.swap(self->authorizing);
-                    self->authRunning = false;
-                    if (authorization) self->signedOut = authorization.value().signedOut;
+        auto pending = std::make_shared<PendingRequest>(
+            PendingRequest{std::move(request), std::move(reply), opStop, identity});
+        auto link = std::make_shared<StopLink>(stop.get_token(), session->revocationStopToken(), opStop);
+        auto authStop = link->source.get_token();
+        session->authorize(
+            [self, pending = std::move(pending), link = std::move(link)](Result<Authorization> auth) mutable {
+                link.reset();
+                if (!auth) {
+                    pending->reply(auth.error());
+                    return;
                 }
-                for (auto& pending : waiting) {
-                    if (!authorization) pending.reply(authorization.error());
-                    else self->dispatch(std::move(pending), authorization.value());
-                }
+                self->dispatch(std::move(*pending), auth.value());
             },
-            [self](Error error) {
-                std::vector<PendingRequest> waiting;
-                {
-                    std::lock_guard lock(self->mutex);
-                    waiting.swap(self->authorizing);
-                    self->authRunning = false;
-                }
-                for (auto& pending : waiting) pending.reply(error);
-            });
+            std::move(authStop));
     }
 
     void dispatch(PendingRequest pending, const Authorization& auth) {
-        if (auth.signedOut && auth.signedOut()) {
+        if (expired()) {
             pending.reply(Error{Errc::SignedOut, "account signed out", {}});
             return;
         }
         if (!auth.token.empty()) pending.request.headers["authorization"] = "Bearer " + auth.token;
-        if (auth.signedOut) session->transport().watchSession(auth.signedOut, {});
+        if (pending.identity) {
+            identityRequest(std::move(pending));
+            return;
+        }
         auto self = shared_from_this();
         const auto priority = std::min(pending.request.priority, Priority::Default);
-        auto link = std::make_shared<StopLink>(stop.get_token(), pending.opStop);
+        auto link = std::make_shared<StopLink>(stop.get_token(), session->revocationStopToken(), pending.opStop);
         auto transferStop = link->source.get_token();
         session->transport().send(
             std::move(pending.request),
-            [self, reply = std::move(pending.reply), priority, link](Result<Response> response) mutable {
+            [self, reply = std::move(pending.reply), priority, link = std::move(link)](
+                Result<Response> response) mutable {
+                link.reset();
                 auto deliver = std::make_shared<Reply>(std::move(reply));
                 (void)self->post(
                     priority,
@@ -293,13 +277,36 @@ struct State : std::enable_shared_from_this<State> {
             transferStop);
     }
 
+    // The instance proof and the authenticated query share one pinned HTTP/1.1 socket via nodetool_net.
+    void identityRequest(PendingRequest pending) {
+        auto self = shared_from_this();
+        const auto priority = std::min(pending.request.priority, Priority::Default);
+        auto link = std::make_shared<StopLink>(stop.get_token(), session->revocationStopToken(), pending.opStop);
+        auto transferStop = link->source.get_token();
+        auto op = session::pinnedIdentityExchange(
+            *session->client(), std::move(pending.request), expectedInstance, 30000, std::move(transferStop));
+        (void)std::move(op).forward(
+            [self, reply = std::move(pending.reply), priority, link = std::move(link)](
+                Result<Response> response) mutable {
+                link.reset();
+                auto deliver = std::make_shared<Reply>(std::move(reply));
+                (void)self->post(
+                    priority,
+                    [self, deliver, response = std::move(response)]() mutable {
+                        if (self->expired()) fire(deliver, Result<Response>(Error{Errc::SignedOut, "account signed out", {}}));
+                        else fire(deliver, std::move(response));
+                    },
+                    [deliver](Error error) { fire(deliver, Result<Response>(std::move(error))); });
+            });
+    }
+
     void query(std::string_view procedure, std::string_view inputJson, Priority priority, std::stop_token opStop,
                std::function<void(Result<Json>)> done) {
         const auto url = session::trpcQueryUrl(baseUrl, procedure, inputJson);
         request(
             Request{url, {}, priority, false, false, {}, {}},
             [done = std::move(done)](Result<Response> response) { done(trpcReply(std::move(response))); },  // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
-            std::move(opStop));
+            std::move(opStop), !expectedInstance.empty());
     }
 
     std::optional<Error> checkRow(Kind kind) const {
@@ -512,13 +519,21 @@ public:
             {std::string(resType)},
             std::move(on),
             [state = std::move(state), kind, fn = std::move(fn)](const session::ResourceChangeEvent& ev) {
-                if (state->stop.stop_requested()) return;
-                if (state->checkRow(kind)) return;
+                if (state->stop.stop_requested() || state->session->isRevoked()) return;
+                std::string currentProjectId;
+                {
+                    std::lock_guard lock(state->mutex);
+                    if (!listed(state->grants.readRows, kind)) return;
+                    currentProjectId = state->grants.projectId;
+                }
                 if (ev.event == session::EventKind::Resync) {
                     RowEvent resync;
                     resync.kind = kind;
                     resync.event = ChangeEvent::Resync;
                     fn(resync);
+                    return;
+                }
+                if (!currentProjectId.empty() && (ev.projectId.empty() || ev.projectId != currentProjectId)) {
                     return;
                 }
                 RowEvent rowEvent;
@@ -553,7 +568,6 @@ public:
         {
             std::lock_guard lock(m_state->mutex);
             cancel.swap(m_state->cancellations);
-            m_state->authorizing.clear();
         }
         for (auto& weak : cancel) {
             if (auto completion = weak.lock()) completion->cancel(false);
@@ -596,16 +610,24 @@ void requestStop(Rows& rows) {
 Result<std::unique_ptr<Rows>> open(ServerOptions options, RowGrants grants) {
     std::shared_ptr<session::ServerSession> srvSession;
     bool ownsSession = false;
+    std::string expectedInstance = options.expectedInstance;
 
     if (options.session) {
+        if (!expectedInstance.empty() && expectedInstance != options.session->expectedInstance()) {
+            return Error{Errc::Invalid, "expectedInstance conflicts with shared ServerSession", {}};
+        }
         srvSession = std::move(options.session);
         ownsSession = false;
+        if (expectedInstance.empty()) {
+            expectedInstance = srvSession->expectedInstance();
+        }
     } else {
         session::SessionOptions sessionOpts;
         sessionOpts.baseUrl = std::move(options.baseUrl);
         sessionOpts.authorizer = std::move(options.authorizer);
         sessionOpts.token = std::move(options.token);
         sessionOpts.accountKey = std::move(options.accountKey);
+        sessionOpts.expectedInstance = expectedInstance;
         sessionOpts.connections = options.connections;
         sessionOpts.transport = std::move(options.transport);
         auto created = session::ServerSession::create(std::move(sessionOpts));
@@ -618,7 +640,7 @@ Result<std::unique_ptr<Rows>> open(ServerOptions options, RowGrants grants) {
 
     try {
         auto state = std::make_shared<State>(
-            std::move(srvSession), ownsSession, options.workThreads, std::move(grants));
+            std::move(srvSession), ownsSession, std::move(expectedInstance), options.workThreads, std::move(grants));
         return std::unique_ptr<Rows>(std::make_unique<ServerRows>(std::move(state), newInstanceId()));
     } catch (const std::exception& error) {
         return Error{Errc::Internal, error.what(), {}};

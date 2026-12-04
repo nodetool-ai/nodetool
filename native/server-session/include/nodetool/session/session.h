@@ -7,13 +7,17 @@
 #include <nodetool/session/identity.h>
 #include <nodetool/session/transport.h>
 
+#include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace nodetool::session {
@@ -46,9 +50,10 @@ struct SessionOptions {
     std::chrono::milliseconds feedPingInterval{30000};
 };
 
-// Thread-safe shared session owning one nodetool::net::Client, one Transport, and one lazy
-// ResourceChangeFeed. Shared across ServerDocuments, ServerRows, and Settings via shared_ptr
-// so multiple domains multiplex HTTP connections and share one WebSocket change feed.
+// Thread-safe shared session owning one nodetool::net::Client, one Transport, one single-flight
+// authorization & revocation coordinator, and one lazy ResourceChangeFeed. Shared across
+// ServerDocuments, ServerRows, and Settings via shared_ptr so multiple domains multiplex HTTP
+// connections, share authorization refreshes and revocation state, and share one WS change feed.
 class ServerSession final : public std::enable_shared_from_this<ServerSession> {
 public:
     static Result<std::shared_ptr<ServerSession>> create(SessionOptions options);
@@ -67,6 +72,17 @@ public:
     Transport& transport() noexcept { return *m_transport; }
     std::shared_ptr<nodetool::net::Client> client() const noexcept { return m_client; }
     ResourceChangeFeed& changeFeed() noexcept { return m_changeFeed; }
+
+    // Shared revocation state and single-flight authorization coordinator.
+    bool isRevoked() const noexcept;
+    std::shared_ptr<std::atomic<bool>> revokedFlag() const noexcept;
+    std::stop_token revocationStopToken() const noexcept;
+    void markRevoked() noexcept;
+    // Evaluates cached signedOut() safely (fail-closed on throw) and marks revoked if signed out.
+    bool checkSignedOut();
+    // Serializes authorizer() refreshes on the session-owned Work queue; concurrent callers share
+    // the single in-flight refresh result. Never throws.
+    void authorize(std::function<void(Result<Authorization>)> done, std::stop_token stop = {});
 
     // Executes a pinned identity request over the shared nodetool::net::Client.
     Result<Response> pinnedRequest(const Request& request,
@@ -89,19 +105,27 @@ public:
                              Priority priority = Priority::Interactive,
                              std::stop_token stop = {});
 
-    // Shuts down the change feed, transport, and shared net::Client within deadline.
+    // Signals stop across all subsystems without joining threads. Safe to call from any thread.
+    void requestStop();
+
+    // Returns true if `id` is a session-owned thread (feed, auth, transport, or work lane).
+    bool isOwnedThread(std::thread::id id) const noexcept;
+
+    // Shuts down the change feed, transport, auth lane, work lane, and shared net::Client within deadline.
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline =
                                 std::chrono::steady_clock::time_point::max());
 
 private:
     struct PrivateTag {};
+    struct AuthCoordinator;
 
 public:
     ServerSession(PrivateTag,
                   SessionOptions options,
                   std::string baseOrigin,
                   std::shared_ptr<nodetool::net::Client> client,
-                  std::unique_ptr<Transport> transport);
+                  std::shared_ptr<Transport> transport,
+                  std::shared_ptr<AuthCoordinator> auth);
 
 private:
     const std::string m_baseUrl;
@@ -112,13 +136,19 @@ private:
     const std::string m_expectedInstance;
     // Shared with Transport and ResourceChangeFeed so HTTP, pinned exchanges, and WS reuse one client.
     std::shared_ptr<nodetool::net::Client> m_client;
-    std::unique_ptr<Transport> m_transport;
+    // Shared weakly with AuthCoordinator for watchSession registration without raw pointers.
+    std::shared_ptr<Transport> m_transport;
+    // Shared with ResourceChangeFeed and in-flight requests for single-flight auth and revocation.
+    std::shared_ptr<AuthCoordinator> m_auth;
     ResourceChangeFeed m_changeFeed;
-    // Lazy worker lane used only when callTrpc() needs authorizer/pinnedRequest execution.
+    // Lazy worker lane used when callTrpc() executes.
     mutable std::mutex m_mutex;
-    std::shared_ptr<Lane> m_work;  // guarded by m_mutex
+    bool m_stopping = false;                                            // guarded by m_mutex
+    std::shared_ptr<Lane> m_work;                                       // guarded by m_mutex
+    std::uint64_t m_nextTrpcId = 1;                                     // guarded by m_mutex
+    std::unordered_map<std::uint64_t, Completion<std::string>> m_pendingTrpc; // guarded by m_mutex
+    std::vector<std::thread::id> m_activeWorkThreads;                   // guarded by m_mutex
     std::stop_source m_stop;
-    std::function<bool()> m_signedOut;  // guarded by m_mutex
     std::timed_mutex m_shutdownMutex;
 };
 
