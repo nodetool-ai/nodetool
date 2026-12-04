@@ -19,7 +19,6 @@ export {
   documentAdmittedFiles
 } from "./document-refs.js";
 export { documentMutations } from "./document-mutations.js";
-export { changeLog } from "./change-log.js";
 export { oauthCredentials } from "./oauth-credentials.js";
 export { predictions } from "./predictions.js";
 export { runEvents } from "./run-events.js";

@@ -95,8 +95,6 @@ describe("health routes", () => {
     const res = await app.inject({ method: "GET", url: "/ready" });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ status: "ok" });
-    // A native app treats a /ready without it as a server older than change_log.
-    expect(res.headers["x-nodetool-change-log"]).toBe("1");
   });
 
   it("GET /api/health returns version and uptime", async () => {

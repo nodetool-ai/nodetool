@@ -240,7 +240,6 @@ ReadyProbeResult probeReady(std::string_view baseUrl, const std::optional<Server
     const auto& head = response.value().head;
     if (head.status < 200 || head.status >= 300) return none;
 
-    const bool hasChangeLog = trimAscii(head.header("x-nodetool-change-log").value_or(std::string_view{})) == "1";
     const std::string resolvedOrigin = nodetool::net::originOf(readyUrl);
 
     if (expected && !expected->secret.empty() && !nonce.empty()) {
@@ -253,15 +252,13 @@ ReadyProbeResult probeReady(std::string_view baseUrl, const std::optional<Server
             matched.baseUrl = resolvedOrigin.empty() ? std::string(baseUrl) : resolvedOrigin;
             matched.instanceSecret = expected->secret;
             matched.schemaVersion = expected->schemaVersion;
-            matched.hasChangeLog = hasChangeLog;
             return matched;
         }
     }
 
     ReadyProbeResult other;
-    other.status = hasChangeLog ? ReadyStatus::ChangeLogServer : ReadyStatus::OlderServer;
+    other.status = ReadyStatus::OtherServer;
     other.baseUrl = resolvedOrigin.empty() ? std::string(baseUrl) : resolvedOrigin;
-    other.hasChangeLog = hasChangeLog;
     return other;
 }
 

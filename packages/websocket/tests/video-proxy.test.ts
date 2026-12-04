@@ -18,7 +18,7 @@ import {
   it,
   vi
 } from "vitest";
-import { Asset, getDatabase, initTestDb, ModelObserver } from "@nodetool-ai/models";
+import { Asset, initTestDb, ModelObserver } from "@nodetool-ai/models";
 import {
   generateMedia,
   inspectMedia,
@@ -366,13 +366,6 @@ describe("asset proxies", () => {
         }
       ]);
       expect(owners).toEqual([USER]);
-      // The row is unchanged, so the server logs the proxy itself (D14).
-      const { db } = getDatabase() as unknown as { db: { $client: { prepare(s: string): { all(...a: unknown[]): unknown[] } } } };
-      expect(
-        db.$client
-          .prepare("SELECT event, owner_user_id FROM change_log WHERE kind = 'asset' AND row_id = ? ORDER BY seq DESC LIMIT 1")
-          .all(created.id)
-      ).toEqual([{ event: "updated", owner_user_id: USER }]);
       expect(frames).toHaveLength(1);
       expect(frames[0]).toMatchObject({ type: "resource_change", event: "updated" });
       expect((await get(created.id)).proxy_status).toBe("ready");

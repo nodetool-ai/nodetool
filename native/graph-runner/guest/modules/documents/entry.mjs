@@ -150,8 +150,7 @@ const host = {
   }
 };
 
-// Other processes learn of a change from change_log. The log line is what an
-// in-process observer would see, for the save contract suite.
+// The log line is what an in-process observer sees, for the save contract suite.
 ModelObserver.subscribe((instance, event) => {
   globalThis.__host.log("debug", `model ${event} ${instance.partitionValue()}`);
 });

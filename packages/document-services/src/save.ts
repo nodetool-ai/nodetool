@@ -28,7 +28,6 @@ import {
   projectAccessKey,
   syncCommittedDocumentFile,
   withHeldEffects,
-  annotateChangeLog,
   withSavepoint,
   type DocumentFileLocation,
   type DocumentMutationResult,
@@ -177,10 +176,6 @@ export async function saveDocument<K extends RefDocumentKind>(
       const current = await loadExactly(kind, id);
       return { outcome: "lost", currentUpdatedAt: current?.updated_at ?? null };
     }
-    const logKind = CHANGE_LOG_KINDS[request.kind];
-    if (logKind && request.editingInstance !== undefined) {
-      await annotateChangeLog({ kind: logKind, rowId: id, writerInstance: request.editingInstance });
-    }
     if (toAdmit.length > 0) await DocumentRefs.admit(request.kind, id, toAdmit);
     let snapshot: SnapshotRows[K] | null = null;
     const makeSnapshot = plan.snapshot;
@@ -229,15 +224,6 @@ export async function saveDocument<K extends RefDocumentKind>(
     snapshot: result.snapshot
   };
 }
-
-/** The `change_log` kind of each save kind that the log covers. */
-const CHANGE_LOG_KINDS: Partial<Record<RefDocumentKind, string>> = {
-  timeline: "timeline",
-  workflow: "workflow",
-  storyboard: "storyboard",
-  script: "script",
-  sketch: "image_document"
-};
 
 function revisionOf<K extends RefDocumentKind>(
   kind: DocumentKind<K>,

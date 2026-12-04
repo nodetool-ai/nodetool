@@ -14,7 +14,7 @@
  * {@link setDocumentRetentionDays}. A server for many accounts turns it on;
  * a desktop server leaves it off and deletes at once, as before.
  */
-import { and, asc, desc, eq, getTableName, gt, isNull, like, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, like, lte, or, type SQL } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { createLogger } from "@nodetool-ai/config";
 import { changingAccess } from "./access-epoch.js";
@@ -34,8 +34,6 @@ import {
   documentRefs
 } from "./schema/document-refs.js";
 import { documentMutations } from "./schema/document-mutations.js";
-import { changeLog } from "./schema/change-log.js";
-import { CHANGE_LOG_TABLES } from "./change-log.js";
 
 /** The rows of one table that belong to a deleted document. */
 export type RetainedRows = Record<string, unknown>[];
@@ -316,22 +314,6 @@ export async function deleteDocumentKeeping(
         )
     );
     yield runOf(tx.delete(spec.table).where(spec.where));
-    const logKind = CHANGE_LOG_TABLES.find((t) => t.table === getTableName(spec.table))?.kind;
-    if (logKind && sharedWith.length > 0 && getDbType() === "sqlite") {
-      // The delete trigger cannot read the grants it just lost.
-      const rowId = spec.describe(row).documentId;
-      yield runOf(
-        tx
-          .update(changeLog)
-          .set({ shared_with_json: JSON.stringify(sharedWith) })
-          .where(
-            eq(
-              changeLog.seq,
-              sql`(SELECT MAX(seq) FROM change_log WHERE kind = ${logKind} AND row_id = ${rowId})`
-            )
-          )
-      );
-    }
     return { row, sharedWith };
   });
 }

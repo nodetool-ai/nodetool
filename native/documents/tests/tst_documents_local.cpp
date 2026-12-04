@@ -1,7 +1,7 @@
 // Documents on the local Write lane and single-writer ownership routing:
 //   tst_documents_local save            load, save, lost-reply replay, edit B survives, conflict, file, lock
-//   tst_documents_local probe           nodetool_net /ready probe, older server, stop_token cancel, loopback-only
-//   tst_documents_local schema          a database without the change_log triggers keeps writes off
+//   tst_documents_local probe           nodetool_net /ready probe, stop_token cancel, loopback-only
+//   tst_documents_local schema          a database without document_mutations keeps writes off
 //   tst_documents_local settings        a tool rule written through the write instance survives a reopen
 //   tst_documents_local create          migrateDatabase makes a new database that opens with local writes on
 //   tst_documents_local lock            single-writer contention (in-process & cross-process) refuses SQLite writes
@@ -407,7 +407,6 @@ private:
             const std::string path = target.substr(0, target.find('?'));
             if (method == "GET" && path == "/ready") {
                 m_readyCount.fetch_add(1, std::memory_order_relaxed);
-                extraHeaders += "x-nodetool-change-log: 1\r\n";
                 if (!nonce.empty() && !m_secret.empty()) {
                     const std::string proof = m_validProof
                                                   ? server::internal::hmacSha256Hex(m_secret, nonce)
@@ -539,27 +538,15 @@ void save(const Fixture& f) {
 
 void probe(const Fixture& f) {
     {
-        FakeServer older("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\"status\":\"ok\"}");
-        CHECK(local::probeLocalServer(older.port(), std::chrono::milliseconds(500)) == local::ServerProbe::OlderServer);
+        FakeServer other("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\"status\":\"ok\"}");
+        CHECK(local::probeLocalServer(other.port(), std::chrono::milliseconds(500)) == local::ServerProbe::Ready);
         auto options = f.options;
-        options.localServerPort = older.port();
+        options.localServerPort = other.port();
         auto opened = local::LocalDocuments::open(options, grants());
         CHECK(opened.has_value());
         if (opened) {
-            CHECK(opened.value()->mode() == local::BackendMode::Refused);
-            CHECK(!opened.value()->holdsWriterLock());
-            auto refused = std::move(opened.value()->save(request(f, "a", f.updatedAt, "x"))).wait();
-            CHECK(!refused && refused.error().code == Errc::ServerOwnsFolder);
-        }
-    }
-    {
-        FakeServer current("HTTP/1.1 200 OK\r\nx-nodetool-change-log: 1\r\n\r\n{\"status\":\"ok\"}");
-        CHECK(local::probeLocalServer(current.port(), std::chrono::milliseconds(500)) == local::ServerProbe::ChangeLogServer);
-        auto options = f.options;
-        options.localServerPort = current.port();
-        auto opened = local::LocalDocuments::open(options, grants());
-        CHECK(opened.has_value());
-        if (opened) {
+            // Without a matching server.instance.json proof, an unrelated server does not own this folder.
+            CHECK(opened.value()->mode() == local::BackendMode::Local);
             auto saved = std::move(opened.value()->save(request(f, "a", f.updatedAt, "edit-a"))).wait();
             CHECK(saved.has_value());
         }
@@ -598,7 +585,7 @@ void schema(const Fixture& f) {
     CHECK(local::hasLocalWriteSchema(f.database));
     sqlite3* db = nullptr;
     CHECK(sqlite3_open(f.database.string().c_str(), &db) == SQLITE_OK);
-    CHECK(sqlite3_exec(db, "drop trigger change_log_timeline_sequences_update", nullptr, nullptr, nullptr) == SQLITE_OK);
+    CHECK(sqlite3_exec(db, "drop table document_mutations", nullptr, nullptr, nullptr) == SQLITE_OK);
     sqlite3_close(db);
     CHECK(!local::hasLocalWriteSchema(f.database));
     auto opened = local::LocalDocuments::open(f.options, grants());

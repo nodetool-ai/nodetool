@@ -47,8 +47,7 @@ struct ServerInstanceInfo {
 enum class ReadyStatus : std::uint8_t {
     NoServer,         // unreachable, timed out, cancelled, refused by egress, or non-2xx
     MatchedInstance,  // 200 OK and HMAC-SHA256 proof matched server.instance.json
-    ChangeLogServer,  // 200 OK with x-nodetool-change-log: 1, no matching instance proof
-    OlderServer,      // 200 OK without x-nodetool-change-log: 1 and no matching instance proof
+    OtherServer,      // 200 OK without a matching instance proof
 };
 
 // Immutable result of probing a local server's /ready endpoint.
@@ -57,7 +56,6 @@ struct ReadyProbeResult {
     std::string baseUrl;
     std::string instanceSecret;
     std::string schemaVersion;
-    bool hasChangeLog = false;
 };
 
 // Reads and validates `<dataDir>/server.instance.json` (regular owner-only file on POSIX,

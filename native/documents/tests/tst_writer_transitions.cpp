@@ -581,7 +581,6 @@ private:
                     respBody = R"({"status":"shutting_down"})";
                     clientClose = true;
                 } else {
-                    extraHeaders += "x-nodetool-change-log: 1\r\n";
                     if (!nonce.empty() && !m_secret.empty()) {
                         const std::string proof = server::internal::hmacSha256Hex(m_secret, nonce);
                         extraHeaders += "x-nodetool-instance-proof: " + proof + "\r\n";

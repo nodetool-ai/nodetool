@@ -1186,7 +1186,7 @@ Result<BackendMode> transitionToLocal(const std::shared_ptr<WriterOwner::Core>& 
     }
     if (!hasLocalWriteSchema(core->options.database)) {
         return transitionToRefused(
-            core, Error{Errc::SchemaMismatch, "the database has no change_log or document_mutations", "database"},
+            core, Error{Errc::SchemaMismatch, "the database has no document_mutations", "database"},
             deadline, stop, true);
     }
 
@@ -1278,12 +1278,6 @@ Result<BackendMode> runReprobe(const std::shared_ptr<WriterOwner::Core>& core, P
 
     if (probe.status == ReadyStatus::MatchedInstance) {
         return transitionToServer(core, std::move(probe.baseUrl), std::move(probe.instanceSecret), deadline, stop);
-    }
-
-    if (probe.status == ReadyStatus::OlderServer) {
-        return transitionToRefused(
-            core, Error{Errc::ServerOwnsFolder, "a local server without change_log owns this folder", "documents"},
-            deadline, stop);
     }
 
     // No matching server owns the folder.
@@ -1514,15 +1508,6 @@ Result<std::shared_ptr<WriterOwner>> WriterOwner::open(LocalOptions options, Doc
         return std::make_shared<WriterOwner>(std::move(core));
     }
 
-    if (probe.status == ReadyStatus::OlderServer) {
-        Error refusal{Errc::ServerOwnsFolder, "a local server without change_log owns this folder", "documents"};
-        auto core = std::make_shared<Core>(std::move(options), dataDir, std::move(instanceId), std::move(grants),
-                                           BackendMode::Refused, nullptr, nullptr, std::move(refusal),
-                                           std::move(modeCallback));
-        startCoordinator(core);
-        return std::make_shared<WriterOwner>(std::move(core));
-    }
-
     Error refusal{Errc::Unsupported, "local document writes are not configured", "documents"};
     if (options.writeBytecode.empty()) {
         auto core = std::make_shared<Core>(std::move(options), dataDir, std::move(instanceId), std::move(grants),
@@ -1532,7 +1517,7 @@ Result<std::shared_ptr<WriterOwner>> WriterOwner::open(LocalOptions options, Doc
         return std::make_shared<WriterOwner>(std::move(core));
     }
     if (!hasLocalWriteSchema(options.database)) {
-        refusal = Error{Errc::SchemaMismatch, "the database has no change_log or document_mutations", "database"};
+        refusal = Error{Errc::SchemaMismatch, "the database has no document_mutations", "database"};
         auto core = std::make_shared<Core>(std::move(options), dataDir, std::move(instanceId), std::move(grants),
                                            BackendMode::Refused, nullptr, nullptr, std::move(refusal),
                                            std::move(modeCallback));

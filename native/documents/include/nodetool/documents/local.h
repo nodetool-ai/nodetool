@@ -17,23 +17,19 @@ namespace nodetool::documents::local {
 enum class BackendMode : std::uint8_t {
     Local,    // Offline: owns `<dataDir>/writer.lock` and local SQLite WriteLane.
     Server,   // Online: routes to verified local server over loopback; SQLite untouched.
-    Refused,  // Local writes disabled or refused (schema mismatch, older server, no bytecode).
+    Refused,  // Local writes disabled or refused (schema mismatch, no bytecode, writer lock busy).
 };
 
-// What the older-server probe found.
+// What the loopback /ready probe found.
 enum class ServerProbe : std::uint8_t {
-    NoServer,         // nothing answered on the port
-    ChangeLogServer,  // a server that reads change_log answered
-    OlderServer,      // a server without change_log answered: local writes stay off
+    NoServer,  // nothing answered 2xx on the port
+    Ready,     // a server answered 2xx on /ready
 };
 
-// GET /ready on 127.0.0.1:`port`, with `timeout` for the connect and the
-// reply. A reply without `x-nodetool-change-log: 1` is an older server.
+// GET /ready on 127.0.0.1:`port`, with `timeout` for the connect and the reply.
 ServerProbe probeLocalServer(std::uint16_t port, std::chrono::milliseconds timeout);
 
-// Whether the database has the tables local writes need: document_mutations
-// and change_log, with the change_log trigger of each kind table.
-// It counts the triggers and does not compare their text.
+// Whether the database has the table local writes need: document_mutations.
 bool hasLocalWriteSchema(const std::filesystem::path& database);
 
 // Immutable after open.
@@ -46,7 +42,6 @@ struct LocalOptions {
     std::vector<std::filesystem::path> projectFolders;
     // The configured local server. Nonzero: probed at open. When it matches
     // `<dataDir>/server.instance.json`, writes route over loopback to the server.
-    // An older server without change_log keeps local writes off (ServerOwnsFolder).
     std::uint16_t localServerPort = 0;
     // Optional loopback base URL of the local server (e.g. "http://127.0.0.1:7777").
     // Overrides localServerPort when non-empty. Non-loopback URLs are refused.

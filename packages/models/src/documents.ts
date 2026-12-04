@@ -100,9 +100,6 @@ export type {
   AssetRow
 } from "./asset.js";
 
-export { annotateChangeLog, recordChangeLog } from "./change-log.js";
-export type { ChangeLogEntry, ChangeLogNote } from "./change-log.js";
-
 export {
   lockDocumentRow,
   syncCommittedDocumentFile

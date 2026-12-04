@@ -19,7 +19,6 @@ import {
 } from "./migrations/state.js";
 import { MigrationRunner, SQLiteMigrationAdapter } from "./migrations/index.js";
 import { POST_BASELINE_TABLE_DDL } from "./migrations/versions.js";
-import { changeLogTriggerStatements } from "./migrations/change-log.js";
 import {
   applySqliteBaseline,
   SQLITE_BASELINE_VERSION
@@ -129,7 +128,6 @@ export function initTestDb(
   try {
     initializeSqliteBaseline(sqlite);
     for (const statement of POST_BASELINE_TABLE_DDL) sqlite.exec(statement);
-    installChangeLogTriggers(sqlite);
   } catch (error) {
     sqlite.close();
     throw error;
@@ -139,15 +137,6 @@ export function initTestDb(
   dbState.connection = { dialect: "sqlite", db, schema };
 
   return db;
-}
-
-/** Creates the change log triggers for the tables `sqlite` has now. */
-function installChangeLogTriggers(sqlite: Database.Database): void {
-  const columnsOf = (table: string): string[] | null => {
-    const rows = sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
-    return rows.length > 0 ? rows.map((r) => r.name) : null;
-  };
-  for (const statement of changeLogTriggerStatements(columnsOf)) sqlite.exec(statement);
 }
 
 /**

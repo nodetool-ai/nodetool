@@ -10,9 +10,6 @@ import { jobRunRegistry } from "../job-run-registry.js";
 import { isLocalHostHeader, isLoopbackAddress } from "../lib/localhost-trust.js";
 import type { ServerInstance } from "../lib/server-instance.js";
 
-/** On `/ready`: this server publishes the `change_log` rows of other writers (D14). */
-export const CHANGE_LOG_HEADER = "x-nodetool-change-log";
-
 const serverStartTime = Date.now();
 
 export function getVersion(): string {
@@ -120,8 +117,6 @@ const healthRoute: FastifyPluginAsync<HealthRouteOptions> = async (app, options)
    * the instance and folder nonces.
    */
   app.get("/ready", async (req, reply) => {
-    // This server reads change_log, so a native app on the folder may write.
-    reply.header(CHANGE_LOG_HEADER, "1");
     const instance = options.serverInstance?.() ?? null;
     if (instance) {
       const nonce = req.headers[INSTANCE_NONCE_HEADER];

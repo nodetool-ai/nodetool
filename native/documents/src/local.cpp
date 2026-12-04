@@ -29,9 +29,6 @@ std::string newInstanceId() {
     return id;
 }
 
-// Three per kind table (CHANGE_LOG_TABLES of @nodetool-ai/models).
-constexpr int kChangeLogTriggers = 30;
-
 } // namespace
 
 ServerProbe probeLocalServer(std::uint16_t port, std::chrono::milliseconds timeout) {
@@ -42,10 +39,8 @@ ServerProbe probeLocalServer(std::uint16_t port, std::chrono::milliseconds timeo
         case internal::ReadyStatus::NoServer:
             return ServerProbe::NoServer;
         case internal::ReadyStatus::MatchedInstance:
-        case internal::ReadyStatus::ChangeLogServer:
-            return ServerProbe::ChangeLogServer;
-        case internal::ReadyStatus::OlderServer:
-            return ServerProbe::OlderServer;
+        case internal::ReadyStatus::OtherServer:
+            return ServerProbe::Ready;
     }
     return ServerProbe::NoServer;
 }
@@ -61,9 +56,7 @@ bool hasLocalWriteSchema(const std::filesystem::path& database) {
         const std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> owned(stmt, &sqlite3_finalize);
         return sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int(stmt, 0) : -1;
     };
-    return count("select count(*) from sqlite_master where type = 'table' and name in ('document_mutations', 'change_log')") == 2 &&
-           count("select count(*) from sqlite_master where type = 'trigger' and tbl_name <> 'change_log' and name like 'change_log_%'") ==
-               kChangeLogTriggers;
+    return count("select count(*) from sqlite_master where type = 'table' and name = 'document_mutations'") == 1;
 }
 
 Result<std::size_t> migrateDatabase(const LocalOptions& options) {
