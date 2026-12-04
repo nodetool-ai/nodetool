@@ -18711,7 +18711,9 @@
         "high": "Høy",
         "highDescription": "Grunner lengst. Tregere og koster mer.",
         "xhigh": "Svært høy",
-        "xhighDescription": "Resonnerer lengst av alle. Tregest og dyrest.",
+        "xhighDescription": "Resonnerer mer enn på høyt nivå.",
+        "max": "Maksimalt",
+        "maxDescription": "Modellens høyeste resonneringsnivå.",
         "level": "Resonnementnivå",
         "title": "Resonnement",
         "titleWithLevel": "Begrunnelse: {{level}}"

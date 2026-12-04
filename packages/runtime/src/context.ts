@@ -3818,9 +3818,9 @@ export class ProcessingContext implements RuntimeNodeContext {
    * reject while resolving the message, which is where the video bytes have
    * already been fetched and inlined.
    */
-  async providerSupportsVideoInput(providerId: string): Promise<boolean> {
+  async providerSupportsVideoInput(providerId: string, model?: string): Promise<boolean> {
     const provider = await this.getProvider(providerId);
-    return provider.supportsVideoInput;
+    return model ? provider.supportsVideoInputForModel(model) : provider.supportsVideoInput;
   }
 
   /**

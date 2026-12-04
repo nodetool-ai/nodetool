@@ -18711,7 +18711,9 @@
         "high": "高",
         "highDescription": "理由が最長。遅くなり、コストも高くなります。",
         "xhigh": "最高",
-        "xhighDescription": "最も長く推論します。最も遅く、コストも最も高くなります。",
+        "xhighDescription": "「高」よりも多くの推論を行います。",
+        "max": "最大",
+        "maxDescription": "このモデルで選べる最も高い推論レベルです。",
         "level": "推理レベル",
         "title": "推論",
         "titleWithLevel": "推論: {{level}}"

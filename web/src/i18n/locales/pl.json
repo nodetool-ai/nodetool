@@ -19319,7 +19319,9 @@
         "high": "Wysoka",
         "highDescription": "Powody najdłuższe. Wolniejsze i droższe.",
         "xhigh": "Bardzo wysoki",
-        "xhighDescription": "Rozumuje najdłużej. Najwolniejszy i najdroższy.",
+        "xhighDescription": "Rozumuje głębiej niż na poziomie wysokim.",
+        "max": "Maksymalny",
+        "maxDescription": "Najwyższy poziom rozumowania tego modelu.",
         "level": "Poziom rozumowania",
         "title": "Rozumowanie",
         "titleWithLevel": "Rozumowanie: {{level}}"

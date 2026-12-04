@@ -1038,7 +1038,7 @@ export class OpenAIProvider extends BaseProvider {
   }
 
   private async messageContentToOpenAIContentPart(
-    content: MessageContent
+    content: MessageContent, model?: string
   ): Promise<Record<string, unknown>> {
     if (content.type === "text") {
       const c = content;
@@ -1067,6 +1067,13 @@ export class OpenAIProvider extends BaseProvider {
     }
 
     if (content.type === "video") {
+      if (model && this.supportsVideoInputForModel(model)) {
+        const { uri, mimeType, data } = content.video;
+        const url = uri ? await this.uriToBase64(uri) : makeDataUri(
+          mimeType ?? "video/mp4", asUint8Array(data)
+        );
+        return { type: "video_url", video_url: { url } };
+      }
       // Reached only with the fallback switched off: BaseProvider otherwise
       // samples the clip into frames before conversion whenever
       // `supportsVideoInput` is false, and a clip it cannot decode fails there
@@ -1097,7 +1104,7 @@ export class OpenAIProvider extends BaseProvider {
     };
   }
 
-  async convertMessage(message: Message): Promise<Record<string, unknown>> {
+  async convertMessage(message: Message, model?: string): Promise<Record<string, unknown>> {
     if (message.role === "tool") {
       if (!message.toolCallId) {
         throw new Error("Tool message requires toolCallId");
@@ -1152,7 +1159,7 @@ export class OpenAIProvider extends BaseProvider {
 
       const parts = await Promise.all(
         message.content.map((part) =>
-          this.messageContentToOpenAIContentPart(part)
+          this.messageContentToOpenAIContentPart(part, model)
         )
       );
 
@@ -1184,7 +1191,7 @@ export class OpenAIProvider extends BaseProvider {
 
     const parts = await Promise.all(
       (message.content ?? []).map((part) =>
-        this.messageContentToOpenAIContentPart(part)
+        this.messageContentToOpenAIContentPart(part, model)
       )
     );
 

@@ -18711,7 +18711,9 @@
         "high": "Hög",
         "highDescription": "Orsaker längst. Långsammare och kostar mer.",
         "xhigh": "Mycket hög",
-        "xhighDescription": "Resonerar längst av alla. Långsammast och dyrast.",
+        "xhighDescription": "Resonerar mer än på hög nivå.",
+        "max": "Maximal",
+        "maxDescription": "Modellens högsta resonemangsnivå.",
         "level": "Resonemangsnivå",
         "title": "Resonemang",
         "titleWithLevel": "Resonemang: {{level}}"
