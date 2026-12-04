@@ -8,12 +8,16 @@
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QWebSocket>
 #include <QWebSocketServer>
 #include <QtTest>
 #include <algorithm>
+#include <chrono>
+#include <cstddef>
 #include <memory>
+#include <thread>
 
 using namespace nt::chat;
 
@@ -36,6 +40,7 @@ public:
   bool holdUploads = false;
   bool failUploads = false;
   bool redirectNext = false;
+  QByteArray redirectLocation;
 
   LoopbackChatServer() {
     connect(&http, &QTcpServer::newConnection, this, [this] {
@@ -69,9 +74,14 @@ public:
 
           if (redirectNext) {
             redirectNext = false;
+            const auto location = redirectLocation.isEmpty()
+                                      ? QByteArray("http://127.0.0.1:1/leak")
+                                      : redirectLocation;
             socket->write(
                 "HTTP/1.1 302 Found\r\n"
-                "Location: http://127.0.0.1:1/leak\r\n"
+                "Location: " +
+                location +
+                "\r\n"
                 "Connection: close\r\n"
                 "Content-Length: 0\r\n\r\n");
             socket->disconnectFromHost();
@@ -217,6 +227,38 @@ public:
   }
 };
 
+// Listening loopback server used as a 3xx redirect target to verify ChatClient
+// never follows redirects (maxRedirects = 0). GUI thread only.
+class RedirectTargetServer : public QObject {
+public:
+  QTcpServer server;
+  int requestCount = 0;
+
+  RedirectTargetServer() {
+    connect(&server, &QTcpServer::newConnection, this, [this] {
+      while (server.hasPendingConnections()) {
+        ++requestCount;
+        auto *socket = server.nextPendingConnection();
+        socket->write(
+            "HTTP/1.1 200 OK\r\n"
+            "Content-Type: application/json\r\n"
+            "Connection: close\r\n"
+            "Content-Length: 23\r\n\r\n"
+            R"({"result":{"data":{}}})");
+        socket->disconnectFromHost();
+      }
+    });
+  }
+
+  bool listen() { return server.listen(QHostAddress::LocalHost, 0); }
+
+  QByteArray leakUrl() const {
+    return QStringLiteral("http://127.0.0.1:%1/leak")
+        .arg(server.serverPort())
+        .toUtf8();
+  }
+};
+
 } // namespace
 
 class ChatClientTests : public QObject {
@@ -354,6 +396,9 @@ private slots:
     QCOMPARE(err, QStringLiteral("Denied by server"));
 
     // 3xx redirect must NOT be followed (maxRedirects = 0)
+    RedirectTargetServer redirectTarget;
+    QVERIFY(redirectTarget.listen());
+    server.redirectLocation = redirectTarget.leakUrl();
     server.redirectNext = true;
     done = false;
     err.clear();
@@ -363,6 +408,8 @@ private slots:
     });
     QTRY_VERIFY(done);
     QVERIFY(!err.isEmpty());
+    QTest::qWait(30);
+    QCOMPARE(redirectTarget.requestCount, 0);
 
     // In-flight call cancelled on disconnectFromServer must not fire callback.
     server.holdCalls = true;
@@ -489,7 +536,10 @@ private slots:
     QTRY_VERIFY(done);
     QVERIFY(!err.isEmpty());
 
-    // Redirect rejected (maxRedirects = 0)
+    // Redirect rejected (maxRedirects = 0) for downloadMedia and fetchMedia
+    RedirectTargetServer redirectTarget;
+    QVERIFY(redirectTarget.listen());
+    server.redirectLocation = redirectTarget.leakUrl();
     server.redirectNext = true;
     done = false;
     err.clear();
@@ -499,6 +549,20 @@ private slots:
     });
     QTRY_VERIFY(done);
     QVERIFY(!err.isEmpty());
+    QTest::qWait(30);
+    QCOMPARE(redirectTarget.requestCount, 0);
+
+    server.redirectNext = true;
+    done = false;
+    err.clear();
+    client.fetchMedia(QUrl("/media/pixel.png"), [&](QJsonValue, QString e) {
+      err = std::move(e);
+      done = true;
+    });
+    QTRY_VERIFY(done);
+    QVERIFY(!err.isEmpty());
+    QTest::qWait(30);
+    QCOMPARE(redirectTarget.requestCount, 0);
 
     // Cross-origin rejected immediately
     done = false;
@@ -556,6 +620,201 @@ private slots:
     QTRY_COMPARE(server.heldSocket->state(), QAbstractSocket::UnconnectedState);
     QTest::qWait(30);
     QVERIFY(!callbackInvoked);
+  }
+
+  void wsQueueBudgetOverflowAndDisconnectDiscard() {
+    LoopbackChatServer server;
+    QVERIFY(server.listen());
+
+    // 1. Message-count budget overflow: send more frames than maxMessages while
+    // the GUI event loop is not draining so the worker hits the limit.
+    {
+      ChatClient client;
+      client.setWsQueueLimitsForTest(std::size_t{16} * 1024U * 1024U, 4U);
+      QSignalSpy errors(&client, &ChatClient::errorOccurred);
+      QStringList statuses;
+      connect(&client, &ChatClient::statusChanged, this,
+              [&](const QString &status) { statuses.append(status); });
+
+      client.connectToServer(server.url(), QStringLiteral("budget-token"));
+      QTRY_VERIFY(client.ready());
+      QVERIFY(server.peer);
+      const auto budget = client.wsQueueBudgetForTest();
+      QVERIFY(budget != nullptr);
+
+      for (int i = 0; i < 12; ++i) {
+        server.peer->sendTextMessage(
+            QStringLiteral(R"({"type":"chunk","content":"m%1"})").arg(i));
+      }
+      server.peer->flush();
+
+      const auto deadline =
+          std::chrono::steady_clock::now() + std::chrono::seconds(5);
+      while (!budget->overflowed.load(std::memory_order_acquire) &&
+             std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      QVERIFY(budget->overflowed.load(std::memory_order_acquire));
+      QVERIFY(budget->pendingMessages.load(std::memory_order_acquire) <= 4U);
+
+      QTRY_VERIFY(!client.ready());
+      QTRY_VERIFY(!errors.isEmpty());
+      QVERIFY(errors.last().first().toString().contains("queue limit"));
+      QTRY_COMPARE(statuses.last(), QStringLiteral("disconnected"));
+      QTRY_COMPARE(server.peer->state(), QAbstractSocket::UnconnectedState);
+      QCOMPARE(budget->pendingBytes.load(std::memory_order_acquire),
+               std::size_t{0});
+      QCOMPARE(budget->pendingMessages.load(std::memory_order_acquire),
+               std::size_t{0});
+    }
+
+    // 2. Byte budget overflow: two 600+ byte frames exceed a 1024-byte budget.
+    {
+      ChatClient client;
+      client.setWsQueueLimitsForTest(1024U, 512U);
+      QSignalSpy errors(&client, &ChatClient::errorOccurred);
+
+      client.connectToServer(server.url(), QStringLiteral("byte-token"));
+      QTRY_VERIFY(client.ready());
+      QVERIFY(server.peer);
+      const auto budget = client.wsQueueBudgetForTest();
+      QVERIFY(budget != nullptr);
+
+      const QString largeFrame =
+          QStringLiteral(R"({"type":"chunk","content":")") +
+          QString(600, QLatin1Char('x')) + QStringLiteral(R"("})");
+      server.peer->sendTextMessage(largeFrame);
+      server.peer->sendTextMessage(largeFrame);
+      server.peer->flush();
+
+      const auto deadline =
+          std::chrono::steady_clock::now() + std::chrono::seconds(5);
+      while (!budget->overflowed.load(std::memory_order_acquire) &&
+             std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      QVERIFY(budget->overflowed.load(std::memory_order_acquire));
+      QVERIFY(budget->pendingBytes.load(std::memory_order_acquire) <= 1024U);
+
+      QTRY_VERIFY(!client.ready());
+      QTRY_VERIFY(!errors.isEmpty());
+      QVERIFY(errors.last().first().toString().contains("queue limit"));
+      QTRY_COMPARE(server.peer->state(), QAbstractSocket::UnconnectedState);
+      QCOMPARE(budget->pendingBytes.load(std::memory_order_acquire),
+               std::size_t{0});
+      QCOMPARE(budget->pendingMessages.load(std::memory_order_acquire),
+               std::size_t{0});
+    }
+
+    // 3. Discarded queued callbacks release the budget via RAII on disconnect.
+    {
+      ChatClient client;
+      client.setWsQueueLimitsForTest(std::size_t{16} * 1024U * 1024U, 64U);
+      QList<QJsonObject> received;
+      connect(&client, &ChatClient::eventReceived, this,
+              [&](const QJsonObject &ev) { received.append(ev); });
+
+      client.connectToServer(server.url(), QStringLiteral("discard-token"));
+      QTRY_VERIFY(client.ready());
+      QVERIFY(server.peer);
+      const auto budget = client.wsQueueBudgetForTest();
+      QVERIFY(budget != nullptr);
+
+      for (int i = 0; i < 3; ++i) {
+        server.peer->sendTextMessage(
+            QStringLiteral(R"({"type":"chunk","content":"d%1"})").arg(i));
+      }
+      server.peer->flush();
+
+      const auto deadline =
+          std::chrono::steady_clock::now() + std::chrono::seconds(5);
+      while (budget->pendingMessages.load(std::memory_order_acquire) < 3U &&
+             std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      QCOMPARE(budget->pendingMessages.load(std::memory_order_acquire),
+               std::size_t{3});
+      QVERIFY(budget->pendingBytes.load(std::memory_order_acquire) > 0U);
+
+      client.disconnectFromServer();
+      QCOMPARE(budget->pendingMessages.load(std::memory_order_acquire),
+               std::size_t{0});
+      QCOMPARE(budget->pendingBytes.load(std::memory_order_acquire),
+               std::size_t{0});
+      QTest::qWait(30);
+      QVERIFY(received.isEmpty());
+    }
+  }
+
+  void uploadRejectsNonRegularAndOversizedFiles() {
+    LoopbackChatServer server;
+    QVERIFY(server.listen());
+
+    ChatClient client;
+    client.connectToServer(server.url(), QStringLiteral("upload-limit-token"));
+    QTRY_VERIFY(client.ready());
+    const auto requestsBefore = server.httpRequests.size();
+
+    // >32 MiB regular file must be rejected cleanly without uploading.
+    {
+      QTemporaryFile oversized;
+      QVERIFY(oversized.open());
+      constexpr qint64 kOverLimit = qint64{32} * 1024 * 1024 + 1;
+      QVERIFY(oversized.resize(kOverLimit));
+      oversized.close();
+
+      bool done = false;
+      QString err;
+      client.upload(
+          "up-huge", QUrl::fromLocalFile(oversized.fileName()),
+          [&](QJsonValue, QString e) {
+            err = std::move(e);
+            done = true;
+          },
+          {});
+      QVERIFY(done);
+      QVERIFY(err.contains("32 MiB"));
+      QCOMPARE(server.httpRequests.size(), requestsBefore);
+    }
+
+#ifndef _WIN32
+    // Non-regular character device (/dev/zero) must be rejected without OOM.
+    {
+      bool done = false;
+      QString err;
+      client.upload(
+          "up-dev-zero", QUrl::fromLocalFile(QStringLiteral("/dev/zero")),
+          [&](QJsonValue, QString e) {
+            err = std::move(e);
+            done = true;
+          },
+          {});
+      QVERIFY(done);
+      QVERIFY(!err.isEmpty());
+      QCOMPARE(server.httpRequests.size(), requestsBefore);
+    }
+
+    // Symlink to a non-regular file (/dev/zero) must also be rejected.
+    {
+      QTemporaryDir tempDir;
+      QVERIFY(tempDir.isValid());
+      const QString linkPath = tempDir.filePath(QStringLiteral("zero-link"));
+      QVERIFY(QFile::link(QStringLiteral("/dev/zero"), linkPath));
+
+      bool done = false;
+      QString err;
+      client.upload(
+          "up-dev-zero-link", QUrl::fromLocalFile(linkPath),
+          [&](QJsonValue, QString e) {
+            err = std::move(e);
+            done = true;
+          },
+          {});
+      QVERIFY(done);
+      QVERIFY(!err.isEmpty());
+      QCOMPARE(server.httpRequests.size(), requestsBefore);
+    }
+#endif
   }
 };
 

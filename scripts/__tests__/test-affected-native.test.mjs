@@ -27,6 +27,7 @@ import {
   planProjects,
   planStatus,
   producersOf,
+  projectConfig,
   projectHasOwnChanges,
   readCache,
   readDepfiles,
@@ -577,6 +578,23 @@ describe("Flat native domain modules", () => {
 
     const modelNames = affected(["packages/models/src/timeline-sequence.ts"]);
     expect(modelNames).toEqual(expect.arrayContaining(["datastore", "rows", "documents", "chat", "timeline"]));
+  });
+
+  it("selects rows when native/documents changes and includes DOCUMENTS_BUNDLE_INPUTS on rows", () => {
+    const docNames = affected(["native/documents/src/local.cpp"]);
+    expect(docNames).toEqual(expect.arrayContaining(["documents", "rows", "chat", "timeline"]));
+    for (const other of ["core", "datastore", "server-session", "media-store"]) {
+      expect(docNames).not.toContain(other);
+    }
+
+    const { model } = setup({ config: projectConfig("rows") });
+    for (const file of [
+      "packages/document-services/src/save.ts",
+      "packages/asset-services/src/folder-locks.ts"
+    ]) {
+      const selection = selectTests(model, [file]);
+      expect(names(selection)).toEqual(["gr_ctx_tests", "gr_library_tests"]);
+    }
   });
 
   it("follows dependencies transitively: a jobs change selects graph-runner, datastore, documents, rows, providers and chat", () => {

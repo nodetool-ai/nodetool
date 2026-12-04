@@ -235,16 +235,9 @@ export const PROJECTS = {
     bundleInputs: DOCUMENTS_BUNDLE_INPUTS
   },
   rows: {
-    dependsOn: ["core", "datastore", "server-session", "net", "graph-runner"],
-    guestInputs: [
-      "packages/document-services/src/reads",
-      "packages/models/src"
-    ],
-    bundleInputs: [
-      /^packages\/document-services\/src\/reads\//,
-      /^packages\/models\/src\//,
-      /^native\/graph-runner\/guest\//
-    ]
+    dependsOn: ["core", "datastore", "documents", "server-session", "net", "graph-runner"],
+    guestInputs: DOCUMENTS_GUEST_INPUTS,
+    bundleInputs: DOCUMENTS_BUNDLE_INPUTS
   },
   providers: {
     dependsOn: ["core", "net", "media-store", "graph-runner"],

@@ -13,10 +13,15 @@
 #include <chrono>
 #include <cstddef>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 namespace nt::chat {
 namespace {
@@ -126,6 +131,32 @@ struct UploadBodyState {
   std::size_t lastReported = 0;
 };
 
+// Thread-safe RAII lease over one WsQueueBudget reservation.
+// Shared via std::shared_ptr because nodetool::qt::Receiver::post() takes
+// std::function<void()>, which requires copyable callables. The destructor
+// decrements the atomic budget exactly once when the queued callback finishes
+// running or is destroyed/discarded on disconnect.
+class WsQueueGuard {
+public:
+  WsQueueGuard(std::shared_ptr<WsQueueBudget> budget,
+               std::size_t bytes) noexcept
+      : m_budget(std::move(budget)), m_bytes(bytes) {}
+  ~WsQueueGuard() {
+    if (m_budget) {
+      m_budget->release(m_bytes);
+    }
+  }
+  WsQueueGuard(const WsQueueGuard &) = delete;
+  WsQueueGuard &operator=(const WsQueueGuard &) = delete;
+  WsQueueGuard(WsQueueGuard &&) = delete;
+  WsQueueGuard &operator=(WsQueueGuard &&) = delete;
+
+private:
+  // Shared with ChatClient and the WebSocket worker thread across threads.
+  std::shared_ptr<WsQueueBudget> m_budget;
+  std::size_t m_bytes = 0;
+};
+
 } // namespace
 
 ChatClient::ChatClient(QObject *parent)
@@ -143,6 +174,13 @@ nodetool::net::Client &ChatClient::ensureClient() {
     m_client = std::make_unique<nodetool::net::Client>(std::move(options));
   }
   return *m_client;
+}
+
+std::shared_ptr<nodetool::qt::Receiver> ChatClient::ensureReceiver() {
+  if (!m_receiver) {
+    m_receiver = nodetool::qt::Receiver::create(this);
+  }
+  return m_receiver;
 }
 
 std::shared_ptr<const nodetool::net::EgressPolicy> ChatClient::currentEgress() const {
@@ -175,6 +213,8 @@ void ChatClient::teardownConnection() {
     m_client->shutdown();
     m_client.reset();
   }
+  m_receiver.reset();
+  m_wsBudget.reset();
   m_egress.reset();
   m_token.clear();
 }
@@ -210,11 +250,20 @@ void ChatClient::connectToServer(const QUrl &base, const QString &token) {
   request.egress = m_egress;
 
   const auto epoch = m_epoch;
-  const auto receiver = m_receiver;
+  const auto receiver = ensureReceiver();
+  m_wsBudget = std::make_shared<WsQueueBudget>(m_maxWsQueueBytes,
+                                               m_maxWsQueueMessages);
+  const auto budget = m_wsBudget;
+  std::stop_source wsStop;
+  m_wsStop = wsStop;
   QPointer<ChatClient> self(this);
 
   nodetool::net::WsHandlers handlers;
-  handlers.onOpen = [receiver, self, epoch](const nodetool::net::ResponseHead &) {
+  handlers.onOpen = [receiver, self, epoch,
+                     budget](const nodetool::net::ResponseHead &) {
+    if (budget->overflowed.load(std::memory_order_acquire)) {
+      return;
+    }
     receiver->post([self, epoch] {
       if (!self || epoch != self->m_epoch || !self->m_socket) {
         return;
@@ -226,11 +275,42 @@ void ChatClient::connectToServer(const QUrl &base, const QString &token) {
       }
     });
   };
-  handlers.onMessage = [receiver, self, epoch](nodetool::net::WsMessage msg) {
+  handlers.onMessage = [receiver, self, epoch, budget,
+                        wsStop](nodetool::net::WsMessage msg) mutable {
+    const std::size_t payloadBytes = msg.payload.size();
+    if (!budget->tryAcquire(payloadBytes)) {
+      if (!budget->overflowed.exchange(true, std::memory_order_acq_rel)) {
+        wsStop.request_stop();
+        receiver->post([self, epoch] {
+          if (!self || epoch != self->m_epoch) {
+            return;
+          }
+          self->m_ready = false;
+          self->m_wsStop.request_stop();
+          if (self->m_socket) {
+            self->m_socket.shutdown();
+            self->m_socket = {};
+          }
+          emit self->errorOccurred(
+              QStringLiteral("Incoming chat message queue limit exceeded"));
+          if (self && epoch == self->m_epoch) {
+            emit self->statusChanged(QStringLiteral("disconnected"));
+          }
+        });
+      }
+      return;
+    }
+    // std::function (Receiver::post) requires copyable callables; the RAII
+    // guard releases the atomic budget once when the queued closure finishes
+    // or is discarded.
+    auto guard = std::make_shared<WsQueueGuard>(budget, payloadBytes);
     auto bytes = fromBytes(msg.payload);
     const auto kind = msg.kind;
-    receiver->post([self, epoch, kind, bytes = std::move(bytes)] {
-      if (!self || epoch != self->m_epoch) {
+    receiver->post([self, epoch, budget, kind, bytes = std::move(bytes),
+                    guard = std::move(guard)] {
+      (void)guard;
+      if (!self || epoch != self->m_epoch ||
+          budget->overflowed.load(std::memory_order_acquire)) {
         return;
       }
       if (kind == nodetool::net::WsFrameKind::Binary) {
@@ -240,7 +320,11 @@ void ChatClient::connectToServer(const QUrl &base, const QString &token) {
       }
     });
   };
-  handlers.onClose = [receiver, self, epoch](std::uint16_t, std::string) {
+  handlers.onClose = [receiver, self, epoch, budget](std::uint16_t,
+                                                     std::string) {
+    if (budget->overflowed.load(std::memory_order_acquire)) {
+      return;
+    }
     receiver->post([self, epoch] {
       if (!self || epoch != self->m_epoch) {
         return;
@@ -249,7 +333,10 @@ void ChatClient::connectToServer(const QUrl &base, const QString &token) {
       emit self->statusChanged("disconnected");
     });
   };
-  handlers.onError = [receiver, self, epoch](nodetool::Error error) {
+  handlers.onError = [receiver, self, epoch, budget](nodetool::Error error) {
+    if (budget->overflowed.load(std::memory_order_acquire)) {
+      return;
+    }
     QString message = QString::fromStdString(error.message);
     if (message.isEmpty()) {
       message = QStringLiteral("WebSocket connection error");
@@ -266,9 +353,8 @@ void ChatClient::connectToServer(const QUrl &base, const QString &token) {
     });
   };
 
-  m_wsStop = {};
   m_socket = ensureClient().connectWebSocket(
-      std::move(request), std::move(handlers), m_wsStop.get_token());
+      std::move(request), std::move(handlers), wsStop.get_token());
 }
 
 void ChatClient::useBackend(ChatBackend *backend) {
@@ -392,16 +478,40 @@ void ChatClient::upload(const QString &id, const QUrl &local, Callback callback,
     callback({}, "Choose a local file");
     return;
   }
-  QFile file(local.toLocalFile());
-  if (!file.open(QIODevice::ReadOnly) ||
-      file.size() < 0 ||
-      static_cast<std::uint64_t>(file.size()) > kMaxUploadFileBytes) {
+  const QString localPath = local.toLocalFile();
+  const QFileInfo fileInfo(localPath);
+  std::error_code fsError;
+  const bool regularFile =
+      std::filesystem::is_regular_file(fileInfo.filesystemFilePath(), fsError);
+  if (fsError || !regularFile || !fileInfo.isFile()) {
     callback({}, "File is unreadable or exceeds 32 MiB");
     return;
   }
-  const auto fileBytes = file.readAll();
+  QFile file(localPath);
+  if (!file.open(QIODevice::ReadOnly)) {
+    callback({}, "File is unreadable or exceeds 32 MiB");
+    return;
+  }
+#ifndef _WIN32
+  struct stat st {};
+  if (::fstat(file.handle(), &st) != 0 || !S_ISREG(st.st_mode)) {
+    file.close();
+    callback({}, "File is unreadable or exceeds 32 MiB");
+    return;
+  }
+#endif
+  if (file.size() < 0 ||
+      static_cast<std::uint64_t>(file.size()) > kMaxUploadFileBytes) {
+    file.close();
+    callback({}, "File is unreadable or exceeds 32 MiB");
+    return;
+  }
+  const auto fileBytes =
+      file.read(static_cast<qint64>(kMaxUploadFileBytes + 1U));
+  const auto readError = file.error();
   file.close();
-  if (static_cast<std::uint64_t>(fileBytes.size()) > kMaxUploadFileBytes) {
+  if (readError != QFileDevice::NoError ||
+      static_cast<std::uint64_t>(fileBytes.size()) > kMaxUploadFileBytes) {
     callback({}, "File is unreadable or exceeds 32 MiB");
     return;
   }
@@ -457,7 +567,7 @@ void ChatClient::upload(const QString &id, const QUrl &local, Callback callback,
   const auto requestId = ++m_nextRequestId;
   std::stop_source stopSource;
   const auto stopToken = stopSource.get_token();
-  const auto receiver = m_receiver;
+  const auto receiver = ensureReceiver();
   QPointer<ChatClient> self(this);
 
   request.bodyReader = [bodyState = std::move(bodyState), receiver, self, epoch,
@@ -494,7 +604,7 @@ void ChatClient::upload(const QString &id, const QUrl &local, Callback callback,
 
   auto task = ensureClient()
                   .send(std::move(request), stopToken)
-                  .then(m_receiver,
+                  .then(receiver,
                         [self, epoch, requestId,
                          callback = std::move(callback)](
                             nodetool::Result<nodetool::net::Response> result) {
@@ -576,7 +686,7 @@ void ChatClient::downloadMedia(const QUrl &input, Callback callback) {
 
   auto task = ensureClient()
                   .send(std::move(request), stopToken)
-                  .then(m_receiver,
+                  .then(ensureReceiver(),
                         [self, epoch, requestId, // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ std::function storage owned by OpState
                          callback = std::move(callback)](
                             nodetool::Result<nodetool::net::Response> result) {
@@ -689,7 +799,7 @@ void ChatClient::fetchMedia(const QUrl &input, Callback callback) {
 
   auto task = ensureClient()
                   .send(std::move(request), stopToken)
-                  .then(m_receiver,
+                  .then(ensureReceiver(),
                         [self, epoch, requestId,
                          callback = std::move(callback)](
                             nodetool::Result<nodetool::net::Response> result) {
@@ -783,7 +893,7 @@ void ChatClient::call(const QString &procedure, QJsonObject input,
 
   auto task = ensureClient()
                   .send(std::move(request), stopToken)
-                  .then(m_receiver,
+                  .then(ensureReceiver(),
                         [self, epoch, requestId,
                          callback = std::move(callback)](
                             nodetool::Result<nodetool::net::Response> result) {
