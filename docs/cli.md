@@ -1655,6 +1655,18 @@ nodetool game native editor edit-request.json --socket /path/to/editor.sock --js
 | `export <file>` | Required `--out`. `--target desktop` is the default and uses the installed runtime or `--build-dir`. `--target web` uses the installed browser runtime profile. Both verify prepared manifests before atomic publication. |
 | `editor <request>` | Sends a validated operation to a user-local live editor socket. The editor's shared revision and transaction rules apply. |
 
+Two more variables apply to the native engine:
+
+| Variable | Effect |
+| --- | --- |
+| `NODETOOL_NATIVE_GAME_EXPORTER` | Path to a Node script that replaces the bundled `native-game-export.mjs` for desktop exports. NodeTool runs it with `node` and passes `--document`, `--output`, and, when set, `--assets-root` and `--build-dir` or `--runtime-dir`. The script prints one JSON report on stdout. The `--target web` export ignores it. |
+| `NODETOOL_NATIVE_GAME_EDITOR_SOCKET` | Socket of a running native editor. The agent's native-game editor tool connects to it and fails with `A live native editor is not configured` when it is unset. `nodetool game native editor` takes the socket from `--socket` instead. |
+
+```bash
+NODETOOL_NATIVE_GAME_EXPORTER=./my-exporter.mjs \
+  nodetool game native export ./course/edited.json --assets-dir ./course --out ./standalone --json
+```
+
 All data commands accept `--json`. Simulation and benchmarks have an aggregate
 120-second deadline. Native child processes have bounded output and receive only
 runtime and graphics environment variables. Gameplay reports include document,
