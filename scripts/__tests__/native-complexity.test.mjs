@@ -771,6 +771,18 @@ describe("functionsInCppSource", () => {
     expect(fns.chn5CastFoldStillCounts.complexity).toBe(2); // 1 + fold &&
   });
 
+  it("handles deeply nested typedef declarator parentheses iteratively without stack overflow (CHN6-5)", () => {
+    const depth = 8000;
+    const src = `
+      void chn6DeepTypedefParens() {
+        typedef int ${"(".repeat(depth)}T${")".repeat(depth)};
+        T&& ref = get();
+      }
+    `;
+    const fns = byName(src);
+    expect(fns.chn6DeepTypedefParens.complexity).toBe(1);
+  });
+
   it("preserves operator<, operator<=, operator<<, operator<<=, and operator<=> names (CHN-22)", () => {
     const fns = byName(`
       template <typename T>

@@ -221,8 +221,8 @@ function readCompilerIdsFromBuild(buildDir) {
   return ids;
 }
 
-function readCommandVersion(cmd) {
-  const res = spawnSync(cmd, ["--version"], { encoding: "utf8", timeout: 5000 });
+function readCommandVersion(cmd, args = ["--version"]) {
+  const res = spawnSync(cmd, args, { encoding: "utf8", timeout: 5000 });
   if (res.error || res.status !== 0) return null;
   return `${res.stdout ?? ""}\n${res.stderr ?? ""}`.trim();
 }
@@ -233,10 +233,14 @@ function extractLlvmMajorVersion(text) {
   return match ? match[1] : null;
 }
 
-function readLlvmToolMajor(cmd, readVersion, versionCache) {
-  if (versionCache.has(cmd)) return versionCache.get(cmd);
-  const major = extractLlvmMajorVersion(readVersion(cmd));
-  versionCache.set(cmd, major);
+function readLlvmToolMajor(cmd, readVersion, versionCache, { isProfdata = false } = {}) {
+  const cacheKey = `${isProfdata ? "prof:" : "tool:"}${cmd}`;
+  if (versionCache.has(cacheKey)) return versionCache.get(cacheKey);
+  let major = extractLlvmMajorVersion(readVersion(cmd, ["--version"]));
+  if (major === null && isProfdata) {
+    major = extractLlvmMajorVersion(readVersion(cmd, ["merge", "--version"]));
+  }
+  versionCache.set(cacheKey, major);
   return major;
 }
 
@@ -283,7 +287,7 @@ export function resolveLlvmTools(
   const pathCov = `llvm-cov${exeExt}`;
 
   const versionCache = new Map();
-  const expectedMajor = suffix ?? (compilerPath ? extractClangMajorVersion(readVersion(compilerPath)) : null);
+  const expectedMajor = suffix ?? (compilerPath ? extractClangMajorVersion(readVersion(compilerPath, ["--version"])) : null);
   let candidates;
   if (suffix) {
     const profVersioned = dir ? join(dir, `llvm-profdata-${suffix}${exeExt}`) : null;
@@ -311,7 +315,7 @@ export function resolveLlvmTools(
   const probed = [];
   for (const cand of candidates) {
     if (!cand.available) continue;
-    const profMajor = readLlvmToolMajor(cand.prof, readVersion, versionCache);
+    const profMajor = readLlvmToolMajor(cand.prof, readVersion, versionCache, { isProfdata: true });
     const covMajor = readLlvmToolMajor(cand.cov, readVersion, versionCache);
     probed.push({ ...cand, profMajor, covMajor });
     // Pass 1: accept a pair immediately when both report the exact expected LLVM major.
@@ -1139,6 +1143,65 @@ function commandProducesPath(commandText, baseDir, absArg, { persistCwdAcrossLin
   return false;
 }
 
+function shellCommandMentionsPath(commandText, baseDir, absArg, { persistCwdAcrossLines = false } = {}) {
+  const tokens = splitShellCommandTokens(commandText);
+  let currentDir = baseDir;
+  let atCommandStart = true;
+  const matchesRawPath = (rawPath) => {
+    if (!rawPath) return false;
+    const unquoted =
+      (rawPath.startsWith('"') && rawPath.endsWith('"')) || (rawPath.startsWith("'") && rawPath.endsWith("'"))
+        ? rawPath.slice(1, -1)
+        : rawPath;
+    const norm = unquoted.replace(/^(?:\.\/)+/, "");
+    if (!norm) return false;
+    return resolve(currentDir, norm) === absArg;
+  };
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i];
+    if (tok.kind === "op") {
+      if (tok.value === "\n" && !persistCwdAcrossLines) {
+        currentDir = baseDir;
+      }
+      atCommandStart = true;
+      continue;
+    }
+    if (tok.kind === "redir" || tok.kind === "other-redir") {
+      if (i + 1 < tokens.length && tokens[i + 1].kind === "word") i += 1;
+      continue;
+    }
+    const cmdWord = atCommandStart ? tok.value.replace(/^[@+-]+/, "") : tok.value;
+    if (atCommandStart && cmdWord === "cd") {
+      let j = i + 1;
+      while (
+        j < tokens.length &&
+        tokens[j].kind === "word" &&
+        (tokens[j].value === "-P" || tokens[j].value === "-L" || tokens[j].value === "--")
+      ) {
+        const flag = tokens[j].value;
+        j += 1;
+        if (flag === "--") break;
+      }
+      if (j < tokens.length && tokens[j].kind === "word" && tokens[j].value && tokens[j].value !== "-") {
+        currentDir = resolve(currentDir, tokens[j].value);
+        i = j;
+      }
+      atCommandStart = false;
+      continue;
+    }
+    if (matchesRawPath(tok.value)) return true;
+    const eq = tok.value.indexOf("=");
+    if (eq > 0 && matchesRawPath(tok.value.slice(eq + 1))) return true;
+    if (tok.value.startsWith("<") && matchesRawPath(tok.value.slice(1))) return true;
+    const isEnvAssign = atCommandStart && !tok.quoted && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tok.value);
+    if (!isEnvAssign) {
+      atCommandStart = false;
+    }
+  }
+  return false;
+}
+
 function splitMakeTargets(lhs) {
   const out = [];
   let cur = "";
@@ -1527,6 +1590,68 @@ function parseXcodeConfigCondition(line, config) {
   return null;
 }
 
+function splitShellClausesOnLine(line) {
+  const clauses = [];
+  let cur = "";
+  let inSingle = false;
+  let inDouble = false;
+  let atWordStart = true;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (inSingle) {
+      cur += ch;
+      if (ch === "'") inSingle = false;
+      atWordStart = false;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === "\\" && i + 1 < line.length) {
+        cur += ch + line[i + 1];
+        i += 1;
+        atWordStart = false;
+        continue;
+      }
+      cur += ch;
+      if (ch === '"') inDouble = false;
+      atWordStart = false;
+      continue;
+    }
+    if (ch === "\\" && i + 1 < line.length) {
+      cur += ch + line[i + 1];
+      i += 1;
+      atWordStart = false;
+      continue;
+    }
+    if (ch === "#" && atWordStart) {
+      break;
+    }
+    if (ch === "'") {
+      inSingle = true;
+      cur += ch;
+      atWordStart = false;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      cur += ch;
+      atWordStart = false;
+      continue;
+    }
+    if (ch === ";") {
+      const trimmed = cur.trim();
+      if (trimmed) clauses.push(trimmed);
+      cur = "";
+      atWordStart = true;
+      continue;
+    }
+    cur += ch;
+    atWordStart = /\s|[|&()]/.test(ch);
+  }
+  const trimmed = cur.trim();
+  if (trimmed) clauses.push(trimmed);
+  return clauses;
+}
+
 function filterXcodeShellScriptForConfig(rawScript, selectedMultiConfig) {
   if (!rawScript) return "";
   const config = selectedMultiConfig || "Debug";
@@ -1535,77 +1660,108 @@ function filterXcodeShellScriptForConfig(rawScript, selectedMultiConfig) {
   const isActive = () => stack.every((f) => !f.isConfigIf || f.active);
 
   for (const line of rawScript.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    const cond = parseXcodeConfigCondition(line, config);
-    if (cond) {
-      const singleLineFi = /;\s*fi\s*$/.test(cond.trailing);
-      const trailingBody = singleLineFi ? cond.trailing.replace(/;\s*fi\s*$/, "").trim() : cond.trailing.trim();
-      if (cond.keyword === "if") {
-        const parentActive = isActive();
-        const active = parentActive && cond.isTrue;
-        if (!singleLineFi) {
+    const queue = splitShellClausesOnLine(line).reverse();
+    while (queue.length > 0) {
+      const clause = queue.pop();
+      const trimmed = clause.trim();
+      if (!trimmed) continue;
+
+      const cond = parseXcodeConfigCondition(trimmed, config);
+      if (cond) {
+        const trailing = cond.trailing.trim();
+        if (cond.keyword === "if") {
+          const parentActive = isActive();
+          const active = parentActive && cond.isTrue;
           stack.push({ isConfigIf: true, active, anyBranchMatched: cond.isTrue });
+          if (trailing && trailing !== ":") {
+            queue.push(trailing);
+          }
+          continue;
         }
-        if (active && trailingBody && trailingBody !== ":") {
-          out.push(trailingBody);
+        if (stack.length > 0 && stack.at(-1).isConfigIf) {
+          const top = stack.at(-1);
+          const parentActive = stack.slice(0, -1).every((f) => !f.isConfigIf || f.active);
+          const active = parentActive && !top.anyBranchMatched && cond.isTrue;
+          top.active = active;
+          if (cond.isTrue) top.anyBranchMatched = true;
+          if (trailing && trailing !== ":") {
+            queue.push(trailing);
+          }
+          continue;
         }
-        continue;
       }
-      if (stack.length > 0 && stack.at(-1).isConfigIf) {
-        const top = stack.at(-1);
-        const parentActive = stack.slice(0, -1).every((f) => !f.isConfigIf || f.active);
-        const active = parentActive && !top.anyBranchMatched && cond.isTrue;
-        top.active = active;
-        if (cond.isTrue) top.anyBranchMatched = true;
-        if (active && trailingBody && trailingBody !== ":") {
-          out.push(trailingBody);
-        }
-        if (singleLineFi) stack.pop();
-        continue;
-      }
-    }
 
-    if (/^if\b/.test(trimmed)) {
-      const singleLineFi = /;\s*fi\s*$/.test(trimmed);
-      if (!singleLineFi) {
+      if (/^if(?:\s|$)/.test(trimmed)) {
         stack.push({ isConfigIf: false, active: true, anyBranchMatched: false });
-      }
-      if (isActive()) out.push(line);
-      continue;
-    }
-
-    if (/^then(?:\s|:|;|$)/.test(trimmed) && stack.length > 0 && stack.at(-1).isConfigIf) {
-      const afterThen = trimmed.slice(4).trim().replace(/^:\s*/, "");
-      if (isActive() && afterThen) out.push(afterThen);
-      continue;
-    }
-
-    if (/^else(?:\s|;|$)/.test(trimmed)) {
-      if (stack.length > 0 && stack.at(-1).isConfigIf) {
-        const top = stack.at(-1);
-        const parentActive = stack.slice(0, -1).every((f) => !f.isConfigIf || f.active);
-        top.active = parentActive && !top.anyBranchMatched;
-        top.anyBranchMatched = true;
-        const afterElse = trimmed.slice(4).trim().replace(/^:\s*/, "");
-        if (top.active && afterElse) out.push(afterElse);
+        if (isActive()) out.push(trimmed);
         continue;
       }
-      if (isActive()) out.push(line);
-      continue;
-    }
 
-    if (/^fi(?:\s|;|$)/.test(trimmed)) {
-      if (stack.length > 0) {
-        const popped = stack.pop();
-        if (!popped.isConfigIf && isActive()) out.push(line);
+      if (/^elif(?:\s|$)/.test(trimmed)) {
+        if (stack.length > 0 && stack.at(-1).isConfigIf) {
+          const top = stack.at(-1);
+          const parentActive = stack.slice(0, -1).every((f) => !f.isConfigIf || f.active);
+          top.active = parentActive && !top.anyBranchMatched;
+          continue;
+        }
+        if (isActive()) out.push(trimmed);
         continue;
       }
-      if (isActive()) out.push(line);
-      continue;
-    }
 
-    if (isActive()) {
-      out.push(line);
+      if (/^then(?:\s|$)/.test(trimmed)) {
+        const afterThen = trimmed.slice(4).trim();
+        if (stack.length > 0 && stack.at(-1).isConfigIf) {
+          if (afterThen && afterThen !== ":") {
+            queue.push(afterThen);
+          }
+          continue;
+        }
+        if (isActive()) out.push("then");
+        if (afterThen && afterThen !== ":") {
+          queue.push(afterThen);
+        }
+        continue;
+      }
+
+      if (/^else(?:\s|$)/.test(trimmed)) {
+        const afterElse = trimmed.slice(4).trim();
+        if (stack.length > 0 && stack.at(-1).isConfigIf) {
+          const top = stack.at(-1);
+          const parentActive = stack.slice(0, -1).every((f) => !f.isConfigIf || f.active);
+          top.active = parentActive && !top.anyBranchMatched;
+          top.anyBranchMatched = true;
+          if (afterElse && afterElse !== ":") {
+            queue.push(afterElse);
+          }
+          continue;
+        }
+        if (isActive()) out.push("else");
+        if (afterElse && afterElse !== ":") {
+          queue.push(afterElse);
+        }
+        continue;
+      }
+
+      if (/^fi(?:\s|$)/.test(trimmed)) {
+        const afterFi = trimmed.slice(2).trim();
+        if (stack.length > 0) {
+          const popped = stack.pop();
+          if (!popped.isConfigIf && isActive()) {
+            out.push("fi");
+          }
+        } else if (isActive()) {
+          out.push("fi");
+        }
+        const chainedMatch = /^(?:&&|\|\|)\s*(.+)$/.exec(afterFi);
+        if (chainedMatch && chainedMatch[1]) {
+          queue.push(chainedMatch[1]);
+        }
+        continue;
+      }
+
+      if (isActive()) {
+        out.push(trimmed);
+      }
     }
   }
 
@@ -1699,6 +1855,7 @@ function loadXcodeShellPhasesByTarget(absBuild, allTargets, selectedMultiConfig)
     list.push(t);
   }
 
+  const parsedProjects = [];
   for (const { pbxPath, xcodeprojParentDir } of pbxFiles) {
     let parsed;
     try {
@@ -1728,77 +1885,82 @@ function loadXcodeShellPhasesByTarget(absBuild, allTargets, selectedMultiConfig)
     const pbxTargets = Object.values(objects).filter(
       (obj) => obj && typeof obj === "object" && (obj.isa === "PBXNativeTarget" || obj.isa === "PBXAggregateTarget")
     );
+    parsedProjects.push({ xcodeprojParentDir, projectDir, shellPhasesById, pbxTargets });
+  }
 
-    // Map each PBX target to at most one codemodel target:
-    // 1. Exact `target.name` across the full codemodel target set wins first.
-    const matchedTargetNameByPbx = new Map();
-    const claimedTargetNames = new Set();
-    const unmatchedPbx = [];
-    for (const obj of pbxTargets) {
+  // Map each PBX target to at most one codemodel target globally across ALL `.xcodeproj` files:
+  // 1. Exact `target.name` across every `.xcodeproj` and the full codemodel target set wins first.
+  const matchedEntries = [];
+  const claimedTargetNames = new Set();
+  const unmatchedPbx = [];
+  for (const project of parsedProjects) {
+    for (const obj of project.pbxTargets) {
       const exactName = typeof obj.name === "string" && obj.name.length > 0 ? obj.name : null;
       if (allTargets.length === 0) {
         const fallback = exactName ?? (typeof obj.productName === "string" && obj.productName.length > 0 ? obj.productName : null);
-        if (fallback) matchedTargetNameByPbx.set(obj, fallback);
+        if (fallback) matchedEntries.push({ project, obj, name: fallback });
         continue;
       }
       if (exactName && targetsByExactName.has(exactName)) {
-        matchedTargetNameByPbx.set(obj, exactName);
+        matchedEntries.push({ project, obj, name: exactName });
         claimedTargetNames.add(exactName);
       } else {
-        unmatchedPbx.push(obj);
+        unmatchedPbx.push({ project, obj });
       }
     }
+  }
 
-    // 2. Fall back to `productName` ONLY when unambiguous across the full codemodel target set.
-    const unmatchedByProduct = new Map();
-    for (const obj of unmatchedPbx) {
-      const prod = typeof obj.productName === "string" && obj.productName.length > 0 ? obj.productName : null;
-      if (!prod) continue;
-      unmatchedByProduct.set(prod, (unmatchedByProduct.get(prod) ?? 0) + 1);
+  // 2. Fall back to `productName` ONLY when unambiguous across ALL `.xcodeproj` files
+  //    and the target has not already been claimed globally by an exact `target.name` match.
+  const unmatchedByProduct = new Map();
+  for (const { obj } of unmatchedPbx) {
+    const prod = typeof obj.productName === "string" && obj.productName.length > 0 ? obj.productName : null;
+    if (!prod) continue;
+    unmatchedByProduct.set(prod, (unmatchedByProduct.get(prod) ?? 0) + 1);
+  }
+  for (const { project, obj } of unmatchedPbx) {
+    const prod = typeof obj.productName === "string" && obj.productName.length > 0 ? obj.productName : null;
+    if (!prod || unmatchedByProduct.get(prod) !== 1) continue;
+    const matchingTargets = allTargets.filter((t) => t.name === prod || t.productStems?.has(prod));
+    if (matchingTargets.length === 1 && !claimedTargetNames.has(matchingTargets[0].name)) {
+      matchedEntries.push({ project, obj, name: matchingTargets[0].name });
+      claimedTargetNames.add(matchingTargets[0].name);
     }
-    for (const obj of unmatchedPbx) {
-      const prod = typeof obj.productName === "string" && obj.productName.length > 0 ? obj.productName : null;
-      if (!prod || unmatchedByProduct.get(prod) !== 1) continue;
-      const matchingTargets = allTargets.filter((t) => t.name === prod || t.productStems?.has(prod));
-      if (matchingTargets.length === 1 && !claimedTargetNames.has(matchingTargets[0].name)) {
-        matchedTargetNameByPbx.set(obj, matchingTargets[0].name);
-        claimedTargetNames.add(matchingTargets[0].name);
-      }
-    }
+  }
 
-    for (const [obj, name] of matchedTargetNameByPbx) {
-      const buildPhaseIds = Array.isArray(obj.buildPhases) ? obj.buildPhases : [];
-      const targetBuildDir = targetDirByName.get(name) ?? xcodeprojParentDir;
-      let list = phasesByTargetName.get(name);
-      if (!list) {
-        list = [];
-        phasesByTargetName.set(name, list);
-      }
-      for (const phaseId of buildPhaseIds) {
-        const rawPhase = shellPhasesById.get(phaseId);
-        if (!rawPhase) continue;
-        const outputPaths = new Set();
-        for (const rawOut of rawPhase.outputPaths) {
-          const absOut = resolveXcodePhasePath(rawOut, absBuild, projectDir, targetBuildDir, selectedMultiConfig);
-          if (absOut && isInsideBuildDir(absBuild, absOut) && !isCmakeInternalBuildFile(absBuild, absOut)) {
-            outputPaths.add(absOut);
-          }
+  for (const { project, obj, name } of matchedEntries) {
+    const { xcodeprojParentDir, projectDir, shellPhasesById } = project;
+    const buildPhaseIds = Array.isArray(obj.buildPhases) ? obj.buildPhases : [];
+    const targetBuildDir = targetDirByName.get(name) ?? xcodeprojParentDir;
+    let list = phasesByTargetName.get(name);
+    if (!list) {
+      list = [];
+      phasesByTargetName.set(name, list);
+    }
+    for (const phaseId of buildPhaseIds) {
+      const rawPhase = shellPhasesById.get(phaseId);
+      if (!rawPhase) continue;
+      const outputPaths = new Set();
+      for (const rawOut of rawPhase.outputPaths) {
+        const absOut = resolveXcodePhasePath(rawOut, absBuild, projectDir, targetBuildDir, selectedMultiConfig);
+        if (absOut && isInsideBuildDir(absBuild, absOut) && !isCmakeInternalBuildFile(absBuild, absOut)) {
+          outputPaths.add(absOut);
         }
-        const inputPaths = new Set();
-        for (const rawIn of rawPhase.inputPaths) {
-          const absIn = resolveXcodePhasePath(rawIn, absBuild, projectDir, targetBuildDir, selectedMultiConfig);
-          if (absIn) {
-            inputPaths.add(absIn);
-          }
-        }
-        const filteredScript = rawPhase.shellScript
-          ? filterXcodeShellScriptForConfig(rawPhase.shellScript, selectedMultiConfig)
-          : "";
-        const shellScript = filteredScript
-          ? expandXcodeVars(filteredScript, absBuild, projectDir, targetBuildDir, selectedMultiConfig)
-          : "";
-        list.push({ outputPaths, inputPaths, shellScript, projectDir });
       }
+      const inputPaths = new Set();
+      for (const rawIn of rawPhase.inputPaths) {
+        const absIn = resolveXcodePhasePath(rawIn, absBuild, projectDir, targetBuildDir, selectedMultiConfig);
+        if (absIn) {
+          inputPaths.add(absIn);
+        }
+      }
+      const filteredScript = rawPhase.shellScript
+        ? filterXcodeShellScriptForConfig(rawPhase.shellScript, selectedMultiConfig)
+        : "";
+      const shellScript = filteredScript
+        ? expandXcodeVars(filteredScript, absBuild, projectDir, targetBuildDir, selectedMultiConfig)
+        : "";
+      list.push({ outputPaths, inputPaths, shellScript, projectDir });
     }
   }
 
@@ -2425,7 +2587,12 @@ export function selectPrepareItemsForBuild(
             consumedInputPaths.add(inp);
           }
           if (phase.shellScript) {
-            makeRuleEntries.push({ text: phase.shellScript, baseDir: phase.projectDir });
+            makeRuleEntries.push({
+              text: phase.shellScript,
+              baseDir: phase.projectDir,
+              isShellScript: true,
+              persistCwdAcrossLines: true
+            });
           }
         }
         for (const rulesFile of findXcodeTargetScriptFiles(target, absBuild, resolvedConfig)) {
@@ -2434,7 +2601,7 @@ export function selectPrepareItemsForBuild(
             consumedInputPaths.add(dep);
           }
           for (const cmd of parsed.commands) {
-            makeRuleEntries.push({ text: cmd, baseDir: absBuild });
+            makeRuleEntries.push({ text: cmd, baseDir: absBuild, isShellScript: true, persistCwdAcrossLines: false });
           }
         }
       }
@@ -2455,8 +2622,12 @@ export function selectPrepareItemsForBuild(
         }
       }
     }
-    for (const { text, baseDir } of makeRuleEntries) {
-      if (commandMentionsPath(text, baseDir, resolvedOut)) return true;
+    for (const { text, baseDir, isShellScript = false, persistCwdAcrossLines = false } of makeRuleEntries) {
+      if (isShellScript) {
+        if (shellCommandMentionsPath(text, baseDir, resolvedOut, { persistCwdAcrossLines })) return true;
+      } else if (commandMentionsPath(text, baseDir, resolvedOut)) {
+        return true;
+      }
     }
     return false;
   };

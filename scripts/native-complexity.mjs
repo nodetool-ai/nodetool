@@ -1773,10 +1773,12 @@ function extractParamNames(tokens, openIdx, closeIdx, templateCloses = null, del
 }
 
 function extractTypedefDeclaratorName(tokens, s, e, delims, isFirstSegment) {
+  let segStart = s;
   let segEnd = e;
-  while (segEnd > s) {
+  let firstSeg = isFirstSegment;
+  while (segEnd > segStart) {
     let stripped = false;
-    while (segEnd > s) {
+    while (segEnd > segStart) {
       const last = tokens[segEnd - 1];
       if (
         last.value === "const" ||
@@ -1790,16 +1792,16 @@ function extractTypedefDeclaratorName(tokens, s, e, delims, isFirstSegment) {
         continue;
       }
       if (last.value === "]") {
-        const openBr = getOpenIdx(tokens, segEnd - 1, s, delims);
-        if (openBr >= s) {
+        const openBr = getOpenIdx(tokens, segEnd - 1, segStart, delims);
+        if (openBr >= segStart) {
           segEnd = openBr;
           stripped = true;
           continue;
         }
       }
       if (last.value === ")") {
-        const openP = getOpenIdx(tokens, segEnd - 1, s, delims);
-        if (openP > s && tokens[openP - 1]?.value === "noexcept") {
+        const openP = getOpenIdx(tokens, segEnd - 1, segStart, delims);
+        if (openP > segStart && tokens[openP - 1]?.value === "noexcept") {
           segEnd = openP - 1;
           stripped = true;
           continue;
@@ -1807,7 +1809,7 @@ function extractTypedefDeclaratorName(tokens, s, e, delims, isFirstSegment) {
       }
       break;
     }
-    if (segEnd <= s) return null;
+    if (segEnd <= segStart) return null;
 
     const last = tokens[segEnd - 1];
     if (last.kind === "ident") {
@@ -1823,8 +1825,8 @@ function extractTypedefDeclaratorName(tokens, s, e, delims, isFirstSegment) {
     }
 
     if (last.value === ")") {
-      const openP = getOpenIdx(tokens, segEnd - 1, s, delims);
-      if (openP < s) return null;
+      const openP = getOpenIdx(tokens, segEnd - 1, segStart, delims);
+      if (openP < segStart) return null;
       const firstInParen = tokens[openP + 1]?.value;
       let hasMemberPtr = false;
       for (let k = openP + 1; k < segEnd - 1; k += 1) {
@@ -1841,8 +1843,11 @@ function extractTypedefDeclaratorName(tokens, s, e, delims, isFirstSegment) {
       }
       const isPtrOrRefGroup =
         firstInParen === "*" || firstInParen === "&" || firstInParen === "&&" || hasMemberPtr;
-      if (openP === s || isPtrOrRefGroup) {
-        return extractTypedefDeclaratorName(tokens, openP + 1, segEnd - 1, delims, false);
+      if (openP === segStart || isPtrOrRefGroup) {
+        segStart = openP + 1;
+        segEnd -= 1;
+        firstSeg = false;
+        continue;
       }
       const beforeOpen = tokens[openP - 1];
       if (
@@ -1851,12 +1856,15 @@ function extractTypedefDeclaratorName(tokens, s, e, delims, isFirstSegment) {
         (beforeOpen.kind === "ident" &&
           !RVALUE_REF_PREV_KEYWORDS.has(beforeOpen.value) &&
           !LOCAL_DECL_PREFIX_KEYWORDS.has(beforeOpen.value) &&
-          (!isFirstSegment || openP - 1 > s))
+          (!firstSeg || openP - 1 > segStart))
       ) {
         segEnd = openP;
         continue;
       }
-      return extractTypedefDeclaratorName(tokens, openP + 1, segEnd - 1, delims, false);
+      segStart = openP + 1;
+      segEnd -= 1;
+      firstSeg = false;
+      continue;
     }
 
     if (!stripped) break;
