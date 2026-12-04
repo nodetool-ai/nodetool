@@ -22,6 +22,7 @@ import {
   nativeRepoTotals,
   parseArgs,
   parseCtestCounts,
+  parseOpenStepPlistObjects,
   relativizeAndFilterNativeLcov,
   resolveCompileCommandsBuildDir,
   resolveCoverageBuildPlan,
@@ -1404,6 +1405,448 @@ describe("selectCtestTargetsFromFileApi", () => {
     });
     expect(dotRes.targetNames).toEqual(["dot_gen", "tst_dot"]);
     expect(dotRes.unresolvedGeneratedInputs).toEqual([]);
+  });
+
+  it("closes all CHN5 Xcode, Ninja Multi-Config, Make, shell, plist, CTest, compiler, and LLVM tool findings (CHN5-1, CHN5-2, CHN5-4..CHN5-14)", () => {
+    // CHN5-1 & CHN5-2: Xcode preBuildCommands/preLinkCommands exact matching + *_buildpart_<n> exclusion before recipe inspection.
+    const xcCmdDir = makeTempDir("chn5-xc-cmd-");
+    const xcCmdReply = join(xcCmdDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(xcCmdReply, { recursive: true });
+    mkdirSync(join(xcCmdDir, "CMakeScripts"), { recursive: true });
+    writeFileSync(join(xcCmdReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(xcCmdReply, "codemodel.json"),
+      JSON.stringify({
+        configurations: [
+          {
+            name: "Debug",
+            targets: [
+              { jsonFile: "target-test.json" },
+              { jsonFile: "target-gen.json" },
+              { jsonFile: "target-linkgen.json" },
+              { jsonFile: "target-gen-other.json" }
+            ]
+          }
+        ]
+      })
+    );
+    writeFileSync(join(xcCmdReply, "target-test.json"), JSON.stringify({ name: "tst_xc", type: "EXECUTABLE", artifacts: [{ path: "Debug/tst_xc" }] }));
+    writeFileSync(join(xcCmdReply, "target-gen.json"), JSON.stringify({ name: "gen", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(xcCmdReply, "target-linkgen.json"), JSON.stringify({ name: "linkgen", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(xcCmdReply, "target-gen-other.json"), JSON.stringify({ name: "gen_other", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(xcCmdDir, "CMakeCache.txt"), "CMAKE_GENERATOR:INTERNAL=Xcode\nCMAKE_CONFIGURATION_TYPES:STRING=Debug;Release\n");
+    const preBuildOut = join(xcCmdDir, "data.bin");
+    const preLinkOut = join(xcCmdDir, "linked.bin");
+    const otherPhaseOut = join(xcCmdDir, "other.bin");
+    writeFileSync(
+      join(xcCmdDir, "CMakeScripts", "gen_preBuildCommands.makeDebug"),
+      `all: gen_buildpart_0\n\ngen_buildpart_0:\n\tgen --output=${preBuildOut}\n`
+    );
+    writeFileSync(
+      join(xcCmdDir, "CMakeScripts", "linkgen_preLinkCommands.makeDebug"),
+      `linkgen_buildpart_1:\n\tgen -o ${preLinkOut}\n`
+    );
+    writeFileSync(
+      join(xcCmdDir, "CMakeScripts", "gen_other_preBuildCommands.makeDebug"),
+      `gen_other_buildpart_0:\n\tgen --output=${otherPhaseOut}\n`
+    );
+    const xcCmdRes = selectCtestTargetsFromFileApi(xcCmdDir, {
+      tests: [{ name: "tst_xc", command: [join(xcCmdDir, "Debug/tst_xc"), preBuildOut, preLinkOut] }]
+    });
+    expect(xcCmdRes.targetNames).toEqual(["gen", "linkgen", "tst_xc"]);
+    expect(xcCmdRes.targetNames).not.toContain("gen_other");
+    expect(xcCmdRes.unresolvedGeneratedInputs).toEqual([]);
+
+    // CHN5-4: Multi-config Ninja `cmake_object_order_depends_target_<name>_<UPPERCASE_CONFIG>` isolation in BOTH
+    // resolveBuildOutputProducers AND selectPrepareItemsForBuild.
+    const mcDir = makeTempDir("chn5-ninja-mc-");
+    const mcReply = join(mcDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(mcReply, { recursive: true });
+    writeFileSync(join(mcReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(mcReply, "codemodel.json"),
+      JSON.stringify({
+        configurations: [
+          { name: "Debug", targets: [{ jsonFile: "target-foo.json" }, { jsonFile: "target-bar.json" }] },
+          { name: "Release", targets: [{ jsonFile: "target-foo.json" }, { jsonFile: "target-bar.json" }] }
+        ]
+      })
+    );
+    writeFileSync(join(mcReply, "target-foo.json"), JSON.stringify({ name: "foo", type: "EXECUTABLE", artifacts: [{ path: "Debug/foo" }] }));
+    writeFileSync(join(mcReply, "target-bar.json"), JSON.stringify({ name: "bar", type: "UTILITY", paths: { build: "." } }));
+    const mcGuest = join(mcDir, "coverage-guest-bundle.js");
+    const mcData = join(mcDir, "data.bin");
+    writeFileSync(
+      join(mcDir, "CMakeCache.txt"),
+      `CMAKE_GENERATOR:INTERNAL=Ninja Multi-Config\nCMAKE_CONFIGURATION_TYPES:STRING=Debug;Release\nNODETOOL_GUEST_BUNDLE:FILEPATH=${mcGuest}\n`
+    );
+    mkdirSync(join(mcDir, "CMakeFiles"), { recursive: true });
+    writeFileSync(
+      join(mcDir, "CMakeFiles", "impl-Debug.ninja"),
+      [
+        "build Debug/foo: CXX_EXECUTABLE_LINKER CMakeFiles/foo.dir/Debug/foo.cpp.o",
+        "build CMakeFiles/foo.dir/Debug/foo.cpp.o: CXX_COMPILER foo.cpp || cmake_object_order_depends_target_foo_DEBUG",
+        "build cmake_object_order_depends_target_foo_DEBUG: phony || cmake_object_order_depends_target_bar_DEBUG",
+        "build cmake_object_order_depends_target_bar_DEBUG: phony || data.bin",
+        "build bar:Debug: phony CMakeFiles/bar-Debug data.bin",
+        "build data.bin: CUSTOM_COMMAND",
+        `  COMMAND = node gen.mjs --input "${mcGuest}" -o "${mcData}"`
+      ].join("\n")
+    );
+    const mcSelected = selectCtestTargetsFromFileApi(mcDir, {
+      tests: [{ name: "foo", command: [join(mcDir, "Debug/foo"), mcData] }]
+    });
+    expect(mcSelected.targetNames).toEqual(["bar", "foo"]);
+    // Prepare traversal for `foo` alone must stop at unselected `cmake_object_order_depends_target_bar_DEBUG`.
+    expect(
+      selectPrepareItemsForBuild("graph-runner", mcDir, [[join(mcDir, "Debug/foo")]], { selectedTargetNames: ["foo"] })
+    ).toEqual([]);
+    // When `bar` is selected, `bar` DOES consume `NODETOOL_GUEST_BUNDLE`.
+    expect(
+      selectPrepareItemsForBuild("graph-runner", mcDir, [[join(mcDir, "Debug/foo")]], { selectedTargetNames: ["bar"] }).map((i) => i.cacheVar)
+    ).toEqual(["NODETOOL_GUEST_BUNDLE"]);
+
+    // CHN5-5 & CHN5-6: Multiline PBX `cd /build/sub\ngen -o data.bin` persists cwd strictly to subdir (never matching root);
+    // independent Make recipes reset cwd per line; quoted `">data.bin"` and `# >data.bin` comments never emit redirect tokens.
+    const shellPbxDir = makeTempDir("chn5-shell-pbx-");
+    const shellPbxReply = join(shellPbxDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(shellPbxReply, { recursive: true });
+    mkdirSync(join(shellPbxDir, "Demo.xcodeproj"), { recursive: true });
+    writeFileSync(join(shellPbxReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(shellPbxReply, "codemodel.json"),
+      JSON.stringify({
+        configurations: [
+          {
+            name: "Debug",
+            targets: [
+              { jsonFile: "target-test.json" },
+              { jsonFile: "target-cdgen.json" },
+              { jsonFile: "target-quoted.json" },
+              { jsonFile: "target-comment.json" }
+            ]
+          }
+        ]
+      })
+    );
+    writeFileSync(join(shellPbxReply, "target-test.json"), JSON.stringify({ name: "tst_sh", type: "EXECUTABLE", artifacts: [{ path: "Debug/tst_sh" }] }));
+    writeFileSync(join(shellPbxReply, "target-cdgen.json"), JSON.stringify({ name: "cdgen", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(shellPbxReply, "target-quoted.json"), JSON.stringify({ name: "quoted_echo", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(shellPbxReply, "target-comment.json"), JSON.stringify({ name: "comment_printf", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(shellPbxDir, "CMakeCache.txt"), "CMAKE_GENERATOR:INTERNAL=Xcode\nCMAKE_CONFIGURATION_TYPES:STRING=Debug;Release\n");
+    const subDirPath = join(shellPbxDir, "sub");
+    writeFileSync(
+      join(shellPbxDir, "Demo.xcodeproj", "project.pbxproj"),
+      `{
+  objects = {
+    T1 = { isa = PBXAggregateTarget; name = cdgen; buildPhases = (P1); };
+    T2 = { isa = PBXAggregateTarget; name = quoted_echo; buildPhases = (P2); };
+    T3 = { isa = PBXAggregateTarget; name = comment_printf; buildPhases = (P3); };
+    P1 = { isa = PBXShellScriptBuildPhase; inputPaths = (); outputPaths = (); shellScript = "cd \\"${subDirPath}\\"\\ngen -o data.bin\\n"; };
+    P2 = { isa = PBXShellScriptBuildPhase; inputPaths = (); outputPaths = (); shellScript = "echo \\">data.bin\\"\\necho '>data.bin'\\necho \\\\>data.bin\\n"; };
+    P3 = { isa = PBXShellScriptBuildPhase; inputPaths = (); outputPaths = (); shellScript = "printf ok # >data.bin\\n"; };
+  };
+}`
+    );
+    // Subdir output matches `cdgen`!
+    const subRes = selectCtestTargetsFromFileApi(shellPbxDir, {
+      tests: [{ name: "tst_sh", command: [join(shellPbxDir, "Debug/tst_sh"), join(shellPbxDir, "sub", "data.bin")] }]
+    });
+    expect(subRes.targetNames).toEqual(["cdgen", "tst_sh"]);
+    // Root `data.bin` must NOT match `cdgen` (active cwd was `/build/sub`), nor `quoted_echo`, nor `comment_printf`!
+    const rootRes = selectCtestTargetsFromFileApi(shellPbxDir, {
+      tests: [{ name: "tst_sh", command: [join(shellPbxDir, "Debug/tst_sh"), join(shellPbxDir, "data.bin")] }]
+    });
+    expect(rootRes.targetNames).toEqual(["tst_sh"]);
+
+    // Independent Make recipes reset working directory across lines (and CHN5-11: `.NOTINTERMEDIATE` is ignored).
+    const makeResetDir = makeTempDir("chn5-make-reset-");
+    const makeResetReply = join(makeResetDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(makeResetReply, { recursive: true });
+    mkdirSync(join(makeResetDir, "CMakeFiles", "mkgen.dir"), { recursive: true });
+    writeFileSync(join(makeResetReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(makeResetReply, "codemodel.json"),
+      JSON.stringify({ configurations: [{ name: "Debug", targets: [{ jsonFile: "target-test.json" }, { jsonFile: "target-mk.json" }] }] })
+    );
+    writeFileSync(join(makeResetReply, "target-test.json"), JSON.stringify({ name: "tst_mk", type: "EXECUTABLE", artifacts: [{ path: "tst_mk" }] }));
+    writeFileSync(join(makeResetReply, "target-mk.json"), JSON.stringify({ name: "mkgen", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(makeResetDir, "CMakeCache.txt"), "CMAKE_GENERATOR:INTERNAL=Unix Makefiles\n");
+    writeFileSync(
+      join(makeResetDir, "CMakeFiles", "mkgen.dir", "build.make"),
+      [
+        ".NOTINTERMEDIATE: mkgen",
+        "CMakeFiles/mkgen:",
+        `\tcd ${join(makeResetDir, "sub")}`,
+        "\tgen -o data.bin",
+        ""
+      ].join("\n")
+    );
+    // Because Make runs each tab line in a fresh subshell, `gen -o data.bin` writes root `data.bin`, NOT `sub/data.bin`!
+    expect(
+      selectCtestTargetsFromFileApi(makeResetDir, {
+        tests: [{ name: "tst_mk", command: [join(makeResetDir, "tst_mk"), join(makeResetDir, "data.bin")] }]
+      }).targetNames
+    ).toEqual(["mkgen", "tst_mk"]);
+    expect(
+      selectCtestTargetsFromFileApi(makeResetDir, {
+        tests: [{ name: "tst_mk", command: [join(makeResetDir, "tst_mk"), join(makeResetDir, "sub", "data.bin")] }]
+      }).targetNames
+    ).toEqual(["tst_mk"]);
+    // `.NOTINTERMEDIATE` must never be registered as a build output.
+    expect(
+      selectCtestTargetsFromFileApi(makeResetDir, {
+        tests: [{ name: "tst_mk", command: [join(makeResetDir, "tst_mk"), join(makeResetDir, ".NOTINTERMEDIATE")] }]
+      }).targetNames
+    ).toEqual(["tst_mk"]);
+
+    // CHN5-7: CMake Xcode `if test "$CONFIGURATION" = "Release"; then ... fi` skipped under Debug selection for BOTH outputs and prepare inputs.
+    const cfgDir = makeTempDir("chn5-xc-cfg-");
+    const cfgReply = join(cfgDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(cfgReply, { recursive: true });
+    mkdirSync(join(cfgDir, "Demo.xcodeproj"), { recursive: true });
+    const cfgGuest = join(cfgDir, "coverage-guest-bundle.js");
+    const cfgGpu = join(cfgDir, "coverage-gpu-catalog.json");
+    const debugOut = join(cfgDir, "debug-data.bin");
+    const releaseOut = join(cfgDir, "release-data.bin");
+    writeFileSync(join(cfgReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(cfgReply, "codemodel.json"),
+      JSON.stringify({
+        configurations: [
+          { name: "Debug", targets: [{ jsonFile: "target-test.json" }, { jsonFile: "target-gen.json" }] },
+          { name: "Release", targets: [{ jsonFile: "target-test.json" }, { jsonFile: "target-gen.json" }] }
+        ]
+      })
+    );
+    writeFileSync(join(cfgReply, "target-test.json"), JSON.stringify({ name: "tst_cfg", type: "EXECUTABLE", artifacts: [{ path: "Debug/tst_cfg" }] }));
+    writeFileSync(join(cfgReply, "target-gen.json"), JSON.stringify({ name: "cfg_gen", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(
+      join(cfgDir, "CMakeCache.txt"),
+      [
+        "CMAKE_GENERATOR:INTERNAL=Xcode",
+        "CMAKE_CONFIGURATION_TYPES:STRING=Debug;Release",
+        `NODETOOL_GUEST_BUNDLE:FILEPATH=${cfgGuest}`,
+        `NODETOOL_GPU_CATALOG:FILEPATH=${cfgGpu}`
+      ].join("\n")
+    );
+    const cfgScript = [
+      "set -e",
+      'if test "$CONFIGURATION" = "Debug"; then :',
+      `  gen --input "${cfgGuest}" --output "${debugOut}"`,
+      "fi",
+      'if test "$CONFIGURATION" = "Release"; then :',
+      `  gen --input "${cfgGpu}" --output "${releaseOut}"`,
+      "fi"
+    ]
+      .join("\\n")
+      .replace(/"/g, '\\"');
+    writeFileSync(
+      join(cfgDir, "Demo.xcodeproj", "project.pbxproj"),
+      `{
+  objects = {
+    T1 = { isa = PBXAggregateTarget; name = cfg_gen; buildPhases = (P1); };
+    P1 = { isa = PBXShellScriptBuildPhase; inputPaths = (); outputPaths = (); shellScript = "${cfgScript}"; };
+  };
+}`
+    );
+    // Under Debug: `debugOut` selects `cfg_gen`, while `releaseOut` does NOT!
+    expect(
+      selectCtestTargetsFromFileApi(cfgDir, {
+        tests: [{ name: "tst_cfg", command: [join(cfgDir, "Debug/tst_cfg"), debugOut] }]
+      }).targetNames
+    ).toEqual(["cfg_gen", "tst_cfg"]);
+    expect(
+      selectCtestTargetsFromFileApi(cfgDir, {
+        tests: [{ name: "tst_cfg", command: [join(cfgDir, "Debug/tst_cfg"), releaseOut] }]
+      }).targetNames
+    ).toEqual(["tst_cfg"]);
+    // Under Debug: prepare selects ONLY `NODETOOL_GUEST_BUNDLE` (from Debug block), skipping `NODETOOL_GPU_CATALOG` (Release-only)!
+    expect(
+      selectPrepareItemsForBuild("graph-runner", cfgDir, [[join(cfgDir, "Debug/tst_cfg")]], {
+        selectedTargetNames: ["cfg_gen"],
+        configName: "Debug"
+      }).map((i) => i.cacheVar)
+    ).toEqual(["NODETOOL_GUEST_BUNDLE"]);
+
+    // CHN5-8: `PBXProject.projectDirPath` resolved from `rootObject` relative to `.xcodeproj` parent (`/src/out/Demo.xcodeproj` + `..` -> `/src`).
+    const srcRootDir = makeTempDir("chn5-projdir-");
+    const outBuildDir = join(srcRootDir, "out");
+    const outReply = join(outBuildDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(outReply, { recursive: true });
+    mkdirSync(join(outBuildDir, "Demo.xcodeproj"), { recursive: true });
+    writeFileSync(join(outReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(outReply, "codemodel.json"),
+      JSON.stringify({ configurations: [{ name: "Debug", targets: [{ jsonFile: "target-test.json" }, { jsonFile: "target-gen.json" }] }] })
+    );
+    writeFileSync(join(outReply, "target-test.json"), JSON.stringify({ name: "tst_pd", type: "EXECUTABLE", artifacts: [{ path: "Debug/tst_pd" }] }));
+    writeFileSync(join(outReply, "target-gen.json"), JSON.stringify({ name: "pd_gen", type: "UTILITY", paths: { build: "." } }));
+    const pdGuest = join(srcRootDir, "prepared", "coverage-guest-bundle.js");
+    writeFileSync(
+      join(outBuildDir, "CMakeCache.txt"),
+      `CMAKE_GENERATOR:INTERNAL=Xcode\nCMAKE_CONFIGURATION_TYPES:STRING=Debug;Release\nNODETOOL_GUEST_BUNDLE:FILEPATH=${pdGuest}\n`
+    );
+    writeFileSync(
+      join(outBuildDir, "Demo.xcodeproj", "project.pbxproj"),
+      `{
+  rootObject = PROJ0001;
+  objects = {
+    PROJ0001 = { isa = PBXProject; projectDirPath = ".."; };
+    T1 = { isa = PBXAggregateTarget; name = pd_gen; buildPhases = (P1, P2); };
+    P1 = {
+      isa = PBXShellScriptBuildPhase;
+      inputPaths = ("$(SRCROOT)/prepared/coverage-guest-bundle.js");
+      outputPaths = ("$(PROJECT_DIR)/out/from-projdir.bin", "out/from-rel.bin");
+      shellScript = "";
+    };
+    P2 = {
+      isa = PBXShellScriptBuildPhase;
+      inputPaths = ();
+      outputPaths = ();
+      shellScript = "gen -o out/from-shell.bin";
+    };
+  };
+}`
+    );
+    const pdRes = selectCtestTargetsFromFileApi(outBuildDir, {
+      tests: [
+        {
+          name: "tst_pd",
+          command: [
+            join(outBuildDir, "Debug/tst_pd"),
+            join(outBuildDir, "from-projdir.bin"),
+            join(outBuildDir, "from-rel.bin"),
+            join(outBuildDir, "from-shell.bin")
+          ]
+        }
+      ]
+    });
+    expect(pdRes.targetNames).toEqual(["pd_gen", "tst_pd"]);
+    expect(
+      selectPrepareItemsForBuild("graph-runner", outBuildDir, [[join(outBuildDir, "Debug/tst_pd")]], {
+        selectedTargetNames: ["pd_gen"]
+      }).map((i) => i.cacheVar)
+    ).toEqual(["NODETOOL_GUEST_BUNDLE"]);
+
+    // CHN5-9: PBX target maps to at most one codemodel target; exact `target.name` across full codemodel wins over `productName`
+    // (bundle `name = gen_app, productName = gen` must NOT leak phases onto utility `name = gen`).
+    const ambigDir = makeTempDir("chn5-pbx-ambig-");
+    const ambigReply = join(ambigDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(ambigReply, { recursive: true });
+    mkdirSync(join(ambigDir, "Demo.xcodeproj"), { recursive: true });
+    writeFileSync(join(ambigReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(ambigReply, "codemodel.json"),
+      JSON.stringify({
+        configurations: [
+          {
+            name: "Debug",
+            targets: [{ jsonFile: "target-test.json" }, { jsonFile: "target-bundle.json" }, { jsonFile: "target-util.json" }]
+          }
+        ]
+      })
+    );
+    writeFileSync(join(ambigReply, "target-test.json"), JSON.stringify({ name: "tst_amb", type: "EXECUTABLE", artifacts: [{ path: "Debug/tst_amb" }] }));
+    writeFileSync(
+      join(ambigReply, "target-bundle.json"),
+      JSON.stringify({ name: "gen_app", type: "EXECUTABLE", isAppBundle: true, nameOnDisk: "gen.app", artifacts: [{ path: "Debug/gen.app/Contents/MacOS/gen" }] })
+    );
+    writeFileSync(join(ambigReply, "target-util.json"), JSON.stringify({ name: "gen", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(ambigDir, "CMakeCache.txt"), "CMAKE_GENERATOR:INTERNAL=Xcode\nCMAKE_CONFIGURATION_TYPES:STRING=Debug;Release\n");
+    writeFileSync(
+      join(ambigDir, "Demo.xcodeproj", "project.pbxproj"),
+      `{
+  objects = {
+    B1 = { isa = PBXNativeTarget; name = gen_app; productName = gen; buildPhases = (PB1); };
+    U1 = { isa = PBXAggregateTarget; name = gen; productName = gen; buildPhases = (); };
+    PB1 = { isa = PBXShellScriptBuildPhase; inputPaths = (); outputPaths = ("$(BUILD_DIR)/bundle-secret.bin"); shellScript = ""; };
+  };
+}`
+    );
+    const ambigRes = selectCtestTargetsFromFileApi(ambigDir, {
+      tests: [{ name: "tst_amb", command: [join(ambigDir, "Debug/tst_amb"), join(ambigDir, "bundle-secret.bin")] }]
+    });
+    expect(ambigRes.targetNames).toEqual(["tst_amb"]);
+    expect(ambigRes.unresolvedGeneratedInputs).toEqual([join(ambigDir, "bundle-secret.bin")]);
+
+    // CHN5-10: Malformed OpenStep plist `outputPaths=(a;` fails fast cleanly without infinite loop.
+    const plistStart = performance.now();
+    expect(() => parseOpenStepPlistObjects("outputPaths=(a;")).toThrow(/OpenStep plist/);
+    expect(() => parseOpenStepPlistObjects("{ objects = { A = { outputPaths = (a; }; }; }")).toThrow(/OpenStep plist/);
+    expect(performance.now() - plistStart).toBeLessThan(100);
+
+    // CHN5-12: Flagged output operands (`--output /build/Debug/other` and `--output=/build/Debug/other`) skipped BEFORE
+    // `exeByArtifact` lookup in BOTH `selectCtestTargetsFromFileApi` and `selectPrepareItemsForBuild`.
+    const flagDir = makeTempDir("chn5-flag-out-");
+    const flagReply = join(flagDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(flagReply, { recursive: true });
+    writeFileSync(join(flagReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(flagReply, "codemodel.json"),
+      JSON.stringify({ configurations: [{ name: "Debug", targets: [{ jsonFile: "target-runner.json" }, { jsonFile: "target-other.json" }] }] })
+    );
+    const flagGuest = join(flagDir, "coverage-guest-bundle.js");
+    writeFileSync(join(flagReply, "target-runner.json"), JSON.stringify({ name: "runner", type: "EXECUTABLE", artifacts: [{ path: "Debug/runner" }] }));
+    writeFileSync(
+      join(flagReply, "target-other.json"),
+      JSON.stringify({
+        name: "other",
+        type: "EXECUTABLE",
+        artifacts: [{ path: "Debug/other" }],
+        compileGroups: [{ defines: [{ define: `GUEST="${flagGuest}"` }] }]
+      })
+    );
+    writeFileSync(
+      join(flagDir, "CMakeCache.txt"),
+      `CMAKE_GENERATOR:INTERNAL=Ninja Multi-Config\nCMAKE_CONFIGURATION_TYPES:STRING=Debug;Release\nNODETOOL_GUEST_BUNDLE:FILEPATH=${flagGuest}\n`
+    );
+    const flagCmds = [
+      [join(flagDir, "Debug/runner"), "--output", join(flagDir, "Debug/other")],
+      [join(flagDir, "Debug/runner"), `--output=${join(flagDir, "Debug/other")}`]
+    ];
+    const flagRes = selectCtestTargetsFromFileApi(flagDir, {
+      tests: [
+        { name: "t1", command: flagCmds[0] },
+        { name: "t2", command: flagCmds[1] }
+      ]
+    });
+    expect(flagRes.targetNames).toEqual(["runner"]);
+    expect(flagRes.targetNames).not.toContain("other");
+    // Prepare selection must NOT select `other` (or its compileGroup guest bundle) from flagged output operands!
+    expect(selectPrepareItemsForBuild("graph-runner", flagDir, flagCmds)).toEqual([]);
+
+    // CHN5-13: `CC=clang-23` + GCC `clang++-23` + Clang-16 `clang++` must throw Clang identity error cleanly.
+    expect(() =>
+      resolveCoverageCompilers({ CC: "/opt/llvm/bin/clang-23" }, "linux", {
+        commandExists: (cmd) =>
+          cmd === "/opt/llvm/bin/clang-23" || cmd === "/opt/llvm/bin/clang++-23" || cmd === "/opt/llvm/bin/clang++",
+        readVersion: (cmd) => {
+          if (cmd === "/opt/llvm/bin/clang-23") return "clang version 23.1.0";
+          if (cmd === "/opt/llvm/bin/clang++-23") return "g++ (GCC) 13.2.0";
+          if (cmd === "/opt/llvm/bin/clang++") return "clang version 16.0.6";
+          return null;
+        }
+      })
+    ).toThrow(/failed Clang identity verification/);
+
+    // CHN5-14: Unversioned compiler + mismatched LLVM 18 profdata override and LLVM 12 cov override must throw cleanly!
+    expect(() =>
+      resolveLlvmTools(
+        { CMAKE_CXX_COMPILER_ID: "Clang", CMAKE_CXX_COMPILER: "/usr/bin/clang++" },
+        { LLVM_PROFDATA: "/opt/llvm18/bin/llvm-profdata", LLVM_COV: "/opt/llvm12/bin/llvm-cov" },
+        "linux",
+        null,
+        {
+          commandExists: (cmd) => cmd === "/opt/llvm18/bin/llvm-profdata" || cmd === "/opt/llvm12/bin/llvm-cov",
+          readVersion: (cmd) => {
+            if (cmd === "/opt/llvm18/bin/llvm-profdata") return "LLVM version 18.1.8";
+            if (cmd === "/opt/llvm12/bin/llvm-cov") return "LLVM version 12.0.1";
+            return null;
+          }
+        }
+      )
+    ).toThrow(/No compatible llvm-profdata\/llvm-cov pair/);
   });
 });
 

@@ -1260,21 +1260,31 @@ function computeDelimiterMaps(tokens, startIdx, endIdx) {
   const closeOf = new Int32Array(len).fill(-1);
   const openOf = new Int32Array(len).fill(-1);
   const stack = [];
+  const openParens = [];
+  const openBrackets = [];
+  const openBraces = [];
   for (let i = startIdx; i <= endIdx; i += 1) {
     const v = tokens[i].value;
     if (v === "(" || v === "[" || v === "{") {
+      const pos = stack.length;
       stack.push(i);
+      if (v === "(") openParens.push(pos);
+      else if (v === "[") openBrackets.push(pos);
+      else openBraces.push(pos);
     } else if (v === ")" || v === "]" || v === "}") {
-      const expected = v === ")" ? "(" : v === "]" ? "[" : "{";
-      for (let s = stack.length - 1; s >= 0; s -= 1) {
-        if (tokens[stack[s]].value === expected) {
-          const openIdx = stack[s];
-          stack.length = s;
-          closeOf[openIdx - startIdx] = i;
-          openOf[i - startIdx] = openIdx;
-          break;
-        }
+      const kindStack = v === ")" ? openParens : v === "]" ? openBrackets : openBraces;
+      if (kindStack.length === 0) continue;
+      const targetPos = kindStack.pop();
+      const openIdx = stack[targetPos];
+      for (let s = stack.length - 1; s > targetPos; s -= 1) {
+        const unclosedV = tokens[stack[s]].value;
+        if (unclosedV === "(") openParens.pop();
+        else if (unclosedV === "[") openBrackets.pop();
+        else openBraces.pop();
       }
+      stack.length = targetPos;
+      closeOf[openIdx - startIdx] = i;
+      openOf[i - startIdx] = openIdx;
     }
   }
   return {
@@ -1349,12 +1359,12 @@ function condKeywordBeforeParen(tokens, openParenIdx) {
  */
 function computeTemplateCloses(tokens, startIdx, endIdx) {
   const closes = new Map();
-  const scopeStack = [{ kind: "root", angles: [] }];
+  const scopeStack = [{ kind: "root", angles: [], hasSemi: false }];
 
   for (let i = startIdx + 1; i < endIdx; i += 1) {
     const val = tokens[i].value;
     if (val === "(" || val === "[") {
-      scopeStack.push({ kind: val, angles: [] });
+      scopeStack.push({ kind: val, angles: [], hasSemi: false });
       continue;
     }
     if (val === ")") {
@@ -1374,13 +1384,20 @@ function computeTemplateCloses(tokens, startIdx, endIdx) {
       continue;
     }
     if (val === "{") {
-      scopeStack.at(-1).angles.length = 0;
-      scopeStack.push({ kind: "{", angles: [] });
+      // Preserve parent template `<` openers across braced-init-lists like `Trait<Item, int{}>`;
+      // statement blocks containing `;` invalidate parent `<` when their `}` closes.
+      scopeStack.push({ kind: "{", angles: [], hasSemi: false });
       continue;
     }
     if (val === "}") {
       if (scopeStack.at(-1).kind === "{") {
-        scopeStack.pop();
+        const closed = scopeStack.pop();
+        if (closed.hasSemi) {
+          scopeStack.at(-1).angles.length = 0;
+          if (scopeStack.at(-1).kind === "{") {
+            scopeStack.at(-1).hasSemi = true;
+          }
+        }
       } else {
         scopeStack.at(-1).angles.length = 0;
       }
@@ -1388,6 +1405,9 @@ function computeTemplateCloses(tokens, startIdx, endIdx) {
     }
     if (val === ";") {
       scopeStack.at(-1).angles.length = 0;
+      if (scopeStack.at(-1).kind === "{") {
+        scopeStack.at(-1).hasSemi = true;
+      }
       continue;
     }
     if (val === "<") {
@@ -1489,15 +1509,29 @@ function collectLambdaInfo(tokens, startIdx, endIdx, templateCloses, delims) {
     }
 
     const beforeBracket = tokens[i - 1];
-    // Exclude subscript expressions: `arr[i]`, `"abc"[i]`, `'a'[i]`, `0[ptr]`, `fn()[0]`, `m[0][1]`.
+    // Exclude subscript expressions: `arr[i]`, `"abc"[i]`, `'a'[i]`, `0[ptr]`, `fn()[0]`, `m[0][1]`,
+    // while allowing lambdas after matched control condition `)` (e.g. `if (flag) [A=true]{ ... }();`)
+    // and after `[[...]]` statement attributes.
+    const isCondCloseParen =
+      beforeBracket?.value === ")" &&
+      (() => {
+        const openP = delims.open(i - 1);
+        return openP > startIdx && condKeywordBeforeParen(tokens, openP) !== null;
+      })();
+    const isAttrCloseBracket =
+      beforeBracket?.value === "]" &&
+      (() => {
+        const openBr = delims.open(i - 1);
+        return openBr > startIdx && tokens[openBr + 1]?.value === "[" && delims.close(openBr + 1) === i - 2;
+      })();
     if (
       beforeBracket &&
       ((beforeBracket.kind === "ident" && !LAMBDA_PRECEDING_KEYWORDS.has(beforeBracket.value)) ||
         beforeBracket.kind === "string" ||
         beforeBracket.kind === "char" ||
         beforeBracket.kind === "number" ||
-        beforeBracket.value === ")" ||
-        beforeBracket.value === "]")
+        (beforeBracket.value === ")" && !isCondCloseParen) ||
+        (beforeBracket.value === "]" && !isAttrCloseBracket))
     ) {
       continue;
     }
@@ -1738,6 +1772,98 @@ function extractParamNames(tokens, openIdx, closeIdx, templateCloses = null, del
   return names;
 }
 
+function extractTypedefDeclaratorName(tokens, s, e, delims, isFirstSegment) {
+  let segEnd = e;
+  while (segEnd > s) {
+    let stripped = false;
+    while (segEnd > s) {
+      const last = tokens[segEnd - 1];
+      if (
+        last.value === "const" ||
+        last.value === "volatile" ||
+        last.value === "&" ||
+        last.value === "&&" ||
+        last.value === "noexcept"
+      ) {
+        segEnd -= 1;
+        stripped = true;
+        continue;
+      }
+      if (last.value === "]") {
+        const openBr = getOpenIdx(tokens, segEnd - 1, s, delims);
+        if (openBr >= s) {
+          segEnd = openBr;
+          stripped = true;
+          continue;
+        }
+      }
+      if (last.value === ")") {
+        const openP = getOpenIdx(tokens, segEnd - 1, s, delims);
+        if (openP > s && tokens[openP - 1]?.value === "noexcept") {
+          segEnd = openP - 1;
+          stripped = true;
+          continue;
+        }
+      }
+      break;
+    }
+    if (segEnd <= s) return null;
+
+    const last = tokens[segEnd - 1];
+    if (last.kind === "ident") {
+      if (
+        RVALUE_REF_PREV_KEYWORDS.has(last.value) ||
+        LOCAL_DECL_PREFIX_KEYWORDS.has(last.value) ||
+        NON_TYPE_VALUE_KEYWORDS.has(last.value) ||
+        CONTROL_KEYWORDS.has(last.value)
+      ) {
+        return null;
+      }
+      return last.value;
+    }
+
+    if (last.value === ")") {
+      const openP = getOpenIdx(tokens, segEnd - 1, s, delims);
+      if (openP < s) return null;
+      const firstInParen = tokens[openP + 1]?.value;
+      let hasMemberPtr = false;
+      for (let k = openP + 1; k < segEnd - 1; k += 1) {
+        const v = tokens[k].value;
+        if (v === "(" || v === "[" || v === "{") {
+          const c = getCloseIdx(tokens, k, delims);
+          if (c > k && c < segEnd - 1) k = c;
+          continue;
+        }
+        if (v === "*" && tokens[k - 1]?.value === "::") {
+          hasMemberPtr = true;
+          break;
+        }
+      }
+      const isPtrOrRefGroup =
+        firstInParen === "*" || firstInParen === "&" || firstInParen === "&&" || hasMemberPtr;
+      if (openP === s || isPtrOrRefGroup) {
+        return extractTypedefDeclaratorName(tokens, openP + 1, segEnd - 1, delims, false);
+      }
+      const beforeOpen = tokens[openP - 1];
+      if (
+        beforeOpen.value === ")" ||
+        beforeOpen.value === "]" ||
+        (beforeOpen.kind === "ident" &&
+          !RVALUE_REF_PREV_KEYWORDS.has(beforeOpen.value) &&
+          !LOCAL_DECL_PREFIX_KEYWORDS.has(beforeOpen.value) &&
+          (!isFirstSegment || openP - 1 > s))
+      ) {
+        segEnd = openP;
+        continue;
+      }
+      return extractTypedefDeclaratorName(tokens, openP + 1, segEnd - 1, delims, false);
+    }
+
+    if (!stripped) break;
+  }
+  return null;
+}
+
 /**
  * Extract local type bindings (`using X = ...;`, `typedef ... X;`, `struct`/`class`/`enum`
  * definitions/forward-declarations) at statement start so inner types shadow outer values.
@@ -1811,34 +1937,12 @@ function extractLocalTypeBindings(tokens, stmtStart, limitIdx, templateCloses, d
       end += 1;
     }
     segments.push([segStart, end]);
-    const activeAfterIdx = end < limitIdx ? end : limitIdx - 1;
     const bindings = [];
-    for (const [s, e] of segments) {
-      let segEnd = e;
-      // Function-pointer typedef: `typedef Ret (*Name)(Args...);`
-      let foundFnPtr = false;
-      for (let k = s; k < segEnd; k += 1) {
-        if (tokens[k].value === "(") {
-          const innerClose = getCloseIdx(tokens, k, delims);
-          if (innerClose < segEnd && tokens[innerClose + 1]?.value === "(") {
-            const innerLast = tokens[innerClose - 1];
-            const innerPrev = tokens[innerClose - 2];
-            if (innerLast?.kind === "ident" && innerPrev?.value === "*") {
-              bindings.push({ name: innerLast.value, kind: "type", activeAfterIdx });
-              foundFnPtr = true;
-            }
-          }
-          break;
-        }
-      }
-      if (foundFnPtr) continue;
-      while (segEnd > s && tokens[segEnd - 1].value === "]") {
-        const openBr = getOpenIdx(tokens, segEnd - 1, s, delims);
-        if (openBr < s) break;
-        segEnd = openBr;
-      }
-      if (segEnd > s && tokens[segEnd - 1].kind === "ident") {
-        bindings.push({ name: tokens[segEnd - 1].value, kind: "type", activeAfterIdx });
+    for (let segIdx = 0; segIdx < segments.length; segIdx += 1) {
+      const [s, e] = segments[segIdx];
+      const name = extractTypedefDeclaratorName(tokens, s, e, delims, segIdx === 0);
+      if (name) {
+        bindings.push({ name, kind: "type", activeAfterIdx: Math.max(stmtStart, e - 1) });
       }
     }
     return { bindings, typeBodyOpen: -1 };
@@ -1976,6 +2080,7 @@ function extractLocalDeclBindings(tokens, stmtStart, limitIdx, isKnownValueName,
     if (i >= limitIdx) break;
 
     const declNames = [];
+    let isStructuredBinding = false;
     // Structured binding: `auto [k, v] = ...` or `auto&& [k, v] : ...`
     if (tokens[i].value === "[") {
       const closeBr = getCloseIdx(tokens, i, delims);
@@ -1984,6 +2089,7 @@ function extractLocalDeclBindings(tokens, stmtStart, limitIdx, isKnownValueName,
         for (let k = i + 1; k < closeBr; k += 1) {
           if (tokens[k].kind === "ident") declNames.push(tokens[k].value);
         }
+        isStructuredBinding = true;
         i = closeBr + 1;
       } else {
         break;
@@ -1994,6 +2100,12 @@ function extractLocalDeclBindings(tokens, stmtStart, limitIdx, isKnownValueName,
       if (closeP < limitIdx && tokens[closeP - 1]?.kind === "ident" && tokens[closeP - 2]?.value === "*") {
         declNames.push(tokens[closeP - 1].value);
         i = closeP + 1;
+        if (i < limitIdx && tokens[i].value === "(") {
+          const paramClose = getCloseIdx(tokens, i, delims);
+          if (paramClose >= i && paramClose < limitIdx) {
+            i = paramClose + 1;
+          }
+        }
       } else {
         break;
       }
@@ -2020,6 +2132,10 @@ function extractLocalDeclBindings(tokens, stmtStart, limitIdx, isKnownValueName,
       break;
     }
 
+    // Record the complete declarator end BEFORE skipping any `= initializer` / `(args)` / `{init}`
+    // so ordinary variable bindings are active inside their own initializers per C++ point-of-declaration.
+    const declaratorEndIdx = Math.max(stmtStart, i - 1);
+
     // Jump directly over balanced groups `(`, `[`, `{` in O(1) using precomputed `delims`.
     while (i < limitIdx) {
       const v = tokens[i].value;
@@ -2038,7 +2154,7 @@ function extractLocalDeclBindings(tokens, stmtStart, limitIdx, isKnownValueName,
       i += 1;
     }
 
-    const activeAfterIdx = Math.max(stmtStart, i - 1);
+    const activeAfterIdx = isStructuredBinding ? Math.max(stmtStart, i - 1) : declaratorEndIdx;
     for (const name of declNames) {
       bindings.push({ name, kind: "value", activeAfterIdx });
     }
@@ -2063,14 +2179,27 @@ function isFunctionPointerDeclaratorParen(tokens, closeParenIdx, minIdx, resolve
   if (!retLhs.isTypeLike) return false;
 
   // Inside `(...)`: must be a pointer/reference-to-function declarator `(*)`, `(*f)`,
-  // `(&f)`, `(Scope::*mf)`, never a C-style pointer cast `(int*)`.
+  // `(&f)`, `(&&)`, `(Scope::*mf)`, `(decltype(s)::*mf)`, never a C-style pointer cast `(int*)`.
   let k = openParen + 1;
   if (k >= closeParenIdx) return false;
   if (tokens[k].value === "::") k += 1;
-  if (tokens[k]?.value === "*" || tokens[k]?.value === "&") {
+  if (tokens[k]?.value === "*" || tokens[k]?.value === "&" || tokens[k]?.value === "&&") {
     return true;
   }
   while (k < closeParenIdx) {
+    if (tokens[k].value === "decltype" && tokens[k + 1]?.value === "(") {
+      const declClose = getCloseIdx(tokens, k + 1, delims);
+      if (declClose <= k + 1 || declClose >= closeParenIdx) break;
+      k = declClose + 1;
+      if (k < closeParenIdx && tokens[k].value === "::") {
+        k += 1;
+        if (k < closeParenIdx && tokens[k].value === "*") {
+          return true;
+        }
+        continue;
+      }
+      break;
+    }
     if (tokens[k].kind === "ident") {
       k += 1;
       if (k < closeParenIdx && tokens[k].value === "<") {
@@ -2284,96 +2413,175 @@ function isRvalueRefDeclarator(tokens, idx, minIdx, maxIdx, topParen, resolveBin
   return false;
 }
 
-function findStatementEnd(tokens, startIdx, limitIdx, delims, cache) {
-  if (cache.has(startIdx)) return cache.get(startIdx);
-  let k = startIdx;
-  while (k < limitIdx && tokens[k].value === "[" && tokens[k + 1]?.value === "[") {
-    const c = delims.close(k);
-    k = c >= k ? c + 1 : k + 1;
+function skipIfHeader(tokens, ifIdx, limitIdx, delims) {
+  let p = ifIdx + 1;
+  if (tokens[p]?.value === "consteval") {
+    return p + 1;
   }
-  if (k >= limitIdx) {
-    cache.set(startIdx, limitIdx - 1);
-    return limitIdx - 1;
+  if ((tokens[p]?.value === "!" || tokens[p]?.value === "not") && tokens[p + 1]?.value === "consteval") {
+    return p + 2;
   }
-
-  const v = tokens[k].value;
-  let result;
-  if (v === "{") {
-    const c = delims.close(k);
-    result = c >= k && c < limitIdx ? c : limitIdx - 1;
-  } else if (v === "if") {
-    let p = k + 1;
-    if (tokens[p]?.value === "constexpr" || tokens[p]?.value === "consteval") p += 1;
-    const afterParen = tokens[p]?.value === "(" ? delims.close(p) + 1 : p;
-    const thenEnd = afterParen > p && afterParen < limitIdx
-      ? findStatementEnd(tokens, afterParen, limitIdx, delims, cache)
-      : limitIdx - 1;
-    if (tokens[thenEnd + 1]?.value === "else") {
-      result = findStatementEnd(tokens, thenEnd + 2, limitIdx, delims, cache);
-    } else {
-      result = thenEnd;
-    }
-  } else if (v === "for" || v === "while" || v === "switch") {
-    const p = k + 1;
-    const afterParen = tokens[p]?.value === "(" ? delims.close(p) + 1 : p;
-    result = afterParen > p && afterParen < limitIdx
-      ? findStatementEnd(tokens, afterParen, limitIdx, delims, cache)
-      : limitIdx - 1;
-  } else if (v === "do") {
-    const bodyEnd = findStatementEnd(tokens, k + 1, limitIdx, delims, cache);
-    let p = bodyEnd + 1;
-    if (tokens[p]?.value === "while") {
-      p += 1;
-      if (tokens[p]?.value === "(") {
-        const c = delims.close(p);
-        if (c > p) p = c + 1;
-      }
-    }
-    result = tokens[p]?.value === ";" ? p : bodyEnd;
-  } else if (v === "try") {
-    let end = findStatementEnd(tokens, k + 1, limitIdx, delims, cache);
-    while (tokens[end + 1]?.value === "catch") {
-      let c = end + 2;
-      if (tokens[c]?.value === "(") {
-        const closeP = delims.close(c);
-        c = closeP > c ? closeP + 1 : c + 1;
-      }
-      if (tokens[c]?.value !== "{") break;
-      const closeB = delims.close(c);
-      if (closeB <= c) break;
-      end = closeB;
-    }
-    result = end;
-  } else {
-    let m = k;
-    while (m < limitIdx) {
-      const mv = tokens[m].value;
-      if (mv === "(" || mv === "[" || mv === "{") {
-        const c = delims.close(m);
-        if (c < m || c >= limitIdx) {
-          m = limitIdx - 1;
-          break;
-        }
-        m = c + 1;
-        continue;
-      }
-      if (mv === ";" || mv === "}") break;
-      m += 1;
-    }
-    result = Math.min(m, limitIdx - 1);
+  if (tokens[p]?.value === "constexpr") {
+    p += 1;
   }
-
-  cache.set(startIdx, result);
-  return result;
+  if (tokens[p]?.value === "(") {
+    const c = delims.close(p);
+    return c > p ? c + 1 : limitIdx;
+  }
+  return limitIdx;
 }
 
-function addBinding(scope, name, kind, activeAfterIdx) {
-  let list = scope.bindings.get(name);
-  if (!list) {
-    list = [];
-    scope.bindings.set(name, list);
+function findStatementEnd(tokens, rootStartIdx, limitIdx, delims, cache) {
+  if (cache.has(rootStartIdx)) return cache.get(rootStartIdx);
+  const stack = [{ kind: "eval", startIdx: rootStartIdx }];
+  let lastResult = limitIdx - 1;
+
+  const completeFrame = (result) => {
+    lastResult = result;
+    while (stack.length > 0) {
+      const parent = stack.at(-1);
+      if (parent.kind === "if-then") {
+        if (tokens[lastResult + 1]?.value === "else" && lastResult + 2 < limitIdx) {
+          parent.kind = "passthrough";
+          stack.push({ kind: "eval", startIdx: lastResult + 2 });
+          return;
+        }
+        cache.set(parent.startIdx, lastResult);
+        stack.pop();
+        continue;
+      }
+      if (parent.kind === "passthrough") {
+        cache.set(parent.startIdx, lastResult);
+        stack.pop();
+        continue;
+      }
+      if (parent.kind === "do-body") {
+        let p = lastResult + 1;
+        if (tokens[p]?.value === "while") {
+          p += 1;
+          if (tokens[p]?.value === "(") {
+            const c = delims.close(p);
+            if (c > p) p = c + 1;
+          }
+        }
+        lastResult = tokens[p]?.value === ";" ? p : lastResult;
+        cache.set(parent.startIdx, lastResult);
+        stack.pop();
+        continue;
+      }
+      if (parent.kind === "try-body") {
+        let end = lastResult;
+        while (tokens[end + 1]?.value === "catch") {
+          let c = end + 2;
+          if (tokens[c]?.value === "(") {
+            const closeP = delims.close(c);
+            c = closeP > c ? closeP + 1 : c + 1;
+          }
+          if (tokens[c]?.value !== "{") break;
+          const closeB = delims.close(c);
+          if (closeB <= c) break;
+          end = closeB;
+        }
+        lastResult = end;
+        cache.set(parent.startIdx, lastResult);
+        stack.pop();
+        continue;
+      }
+      break;
+    }
+  };
+
+  while (stack.length > 0) {
+    const frame = stack.at(-1);
+    if (frame.kind !== "eval") break;
+    const startIdx = frame.startIdx;
+    if (cache.has(startIdx)) {
+      stack.pop();
+      completeFrame(cache.get(startIdx));
+      continue;
+    }
+    let k = startIdx;
+    while (k < limitIdx && tokens[k].value === "[" && tokens[k + 1]?.value === "[") {
+      const c = delims.close(k);
+      k = c >= k ? c + 1 : k + 1;
+    }
+    if (k >= limitIdx) {
+      cache.set(startIdx, limitIdx - 1);
+      stack.pop();
+      completeFrame(limitIdx - 1);
+      continue;
+    }
+
+    const v = tokens[k].value;
+    if (v === "{") {
+      const c = delims.close(k);
+      const result = c >= k && c < limitIdx ? c : limitIdx - 1;
+      cache.set(startIdx, result);
+      stack.pop();
+      completeFrame(result);
+    } else if (v === "if") {
+      const thenStart = skipIfHeader(tokens, k, limitIdx, delims);
+      if (thenStart < limitIdx) {
+        frame.kind = "if-then";
+        stack.push({ kind: "eval", startIdx: thenStart });
+      } else {
+        cache.set(startIdx, limitIdx - 1);
+        stack.pop();
+        completeFrame(limitIdx - 1);
+      }
+    } else if (v === "for" || v === "while" || v === "switch") {
+      const p = k + 1;
+      const afterParen = tokens[p]?.value === "(" ? delims.close(p) + 1 : p;
+      if (afterParen > p && afterParen < limitIdx) {
+        frame.kind = "passthrough";
+        stack.push({ kind: "eval", startIdx: afterParen });
+      } else {
+        cache.set(startIdx, limitIdx - 1);
+        stack.pop();
+        completeFrame(limitIdx - 1);
+      }
+    } else if (v === "do") {
+      if (k + 1 < limitIdx) {
+        frame.kind = "do-body";
+        stack.push({ kind: "eval", startIdx: k + 1 });
+      } else {
+        cache.set(startIdx, limitIdx - 1);
+        stack.pop();
+        completeFrame(limitIdx - 1);
+      }
+    } else if (v === "try") {
+      if (k + 1 < limitIdx) {
+        frame.kind = "try-body";
+        stack.push({ kind: "eval", startIdx: k + 1 });
+      } else {
+        cache.set(startIdx, limitIdx - 1);
+        stack.pop();
+        completeFrame(limitIdx - 1);
+      }
+    } else {
+      let m = k;
+      while (m < limitIdx) {
+        const mv = tokens[m].value;
+        if (mv === "(" || mv === "[" || mv === "{") {
+          const c = delims.close(m);
+          if (c < m || c >= limitIdx) {
+            m = limitIdx - 1;
+            break;
+          }
+          m = c + 1;
+          continue;
+        }
+        if (mv === ";" || mv === "}") break;
+        m += 1;
+      }
+      const result = Math.min(m, limitIdx - 1);
+      cache.set(startIdx, result);
+      stack.pop();
+      completeFrame(result);
+    }
   }
-  list.push({ kind, activeAfterIdx });
+
+  return lastResult;
 }
 
 function functionMcCabeComplexity(tokens, startIdx, endIdx, initialValueNames = [], bodyOpenIdx = startIdx) {
@@ -2390,9 +2598,29 @@ function functionMcCabeComplexity(tokens, startIdx, endIdx, initialValueNames = 
   const stmtEndCache = new Map();
   const typeBodyOpens = new Set();
 
-  const rootScope = { kind: "root", endIdx, bindings: new Map() };
+  const bindingIndex = new Map();
+  const makeScope = (kind, scopeEndIdx) => ({ kind, endIdx: scopeEndIdx, addedNames: [] });
+  const pushBinding = (scope, name, kind, activeAfterIdx) => {
+    let entries = bindingIndex.get(name);
+    if (!entries) {
+      entries = [];
+      bindingIndex.set(name, entries);
+    }
+    entries.push({ kind, activeAfterIdx });
+    scope.addedNames.push(name);
+  };
+  const popScope = () => {
+    const popped = scopes.pop();
+    for (let k = popped.addedNames.length - 1; k >= 0; k -= 1) {
+      const entries = bindingIndex.get(popped.addedNames[k]);
+      if (entries && entries.length > 0) entries.pop();
+    }
+    return popped;
+  };
+
+  const rootScope = makeScope("root", endIdx);
   for (const name of initialValueNames) {
-    addBinding(rootScope, name, "value", -1);
+    pushBinding(rootScope, name, "value", -1);
   }
   const scopes = [rootScope];
   const parenStack = [];
@@ -2400,13 +2628,11 @@ function functionMcCabeComplexity(tokens, startIdx, endIdx, initialValueNames = 
   let ternaryDepth = 0;
 
   const resolveBindingKind = (name, atIdx) => {
-    for (let s = scopes.length - 1; s >= 0; s -= 1) {
-      const entries = scopes[s].bindings.get(name);
-      if (!entries) continue;
-      for (let e = entries.length - 1; e >= 0; e -= 1) {
-        if (atIdx > entries[e].activeAfterIdx) {
-          return entries[e].kind;
-        }
+    const entries = bindingIndex.get(name);
+    if (!entries) return null;
+    for (let e = entries.length - 1; e >= 0; e -= 1) {
+      if (atIdx > entries[e].activeAfterIdx) {
+        return entries[e].kind;
       }
     }
     return null;
@@ -2415,7 +2641,7 @@ function functionMcCabeComplexity(tokens, startIdx, endIdx, initialValueNames = 
 
   for (let i = startIdx + 1; i < endIdx; i += 1) {
     while (scopes.length > 1 && scopes.at(-1).kind === "control" && i > scopes.at(-1).endIdx) {
-      scopes.pop();
+      popScope();
     }
 
     const tok = tokens[i];
@@ -2436,14 +2662,14 @@ function functionMcCabeComplexity(tokens, startIdx, endIdx, initialValueNames = 
         parenStack.push({ kind: "block", inDefaultArg: false, prevTernaryDepth: ternaryDepth });
         ternaryDepth = 0;
         const closeBrace = delims.close(i);
-        const blockScope = { kind: "block", endIdx: closeBrace >= i ? closeBrace : endIdx, bindings: new Map() };
+        const blockScope = makeScope("block", closeBrace >= i ? closeBrace : endIdx);
         if (lambdaInfo) {
           for (const capName of lambdaInfo.captureNames) {
-            addBinding(blockScope, capName, "value", i);
+            pushBinding(blockScope, capName, "value", i);
           }
           if (lambdaInfo.paramOpen >= 0 && lambdaInfo.paramClose > lambdaInfo.paramOpen) {
             for (const pName of extractParamNames(tokens, lambdaInfo.paramOpen, lambdaInfo.paramClose, templateCloses, delims)) {
-              addBinding(blockScope, pName, "value", i);
+              pushBinding(blockScope, pName, "value", i);
             }
           }
         }
@@ -2469,10 +2695,10 @@ function functionMcCabeComplexity(tokens, startIdx, endIdx, initialValueNames = 
           ternaryDepth = closed.prevTernaryDepth ?? 0;
         }
         while (scopes.length > 1 && scopes.at(-1).kind === "control") {
-          scopes.pop();
+          popScope();
         }
         if (scopes.length > 1 && scopes.at(-1).kind === "block") {
-          scopes.pop();
+          popScope();
         }
         atStatementStart = true;
       }
@@ -2480,7 +2706,19 @@ function functionMcCabeComplexity(tokens, startIdx, endIdx, initialValueNames = 
     }
 
     if (tok.value === "[") {
-      parenStack.push({ kind: "bracket", inDefaultArg: false, prevTernaryDepth: ternaryDepth });
+      const outerClose = delims.close(i);
+      const isStmtAttrOuter =
+        atStatementStart &&
+        !inParen &&
+        tokens[i + 1]?.value === "[" &&
+        outerClose > i + 1 &&
+        delims.close(i + 1) === outerClose - 1;
+      parenStack.push({
+        kind: "bracket",
+        inDefaultArg: false,
+        prevTernaryDepth: ternaryDepth,
+        restoreStmtStart: isStmtAttrOuter
+      });
       ternaryDepth = 0;
       atStatementStart = false;
       continue;
@@ -2489,8 +2727,10 @@ function functionMcCabeComplexity(tokens, startIdx, endIdx, initialValueNames = 
       if (parenStack.at(-1)?.kind === "bracket") {
         const closed = parenStack.pop();
         ternaryDepth = closed.prevTernaryDepth ?? 0;
+        atStatementStart = closed.restoreStmtStart === true;
+      } else {
+        atStatementStart = false;
       }
-      atStatementStart = false;
       continue;
     }
 
@@ -2501,34 +2741,52 @@ function functionMcCabeComplexity(tokens, startIdx, endIdx, initialValueNames = 
       const boundedClose = closeP > i ? Math.min(closeP, endIdx) : endIdx;
       let kind = "expr";
       let controlScope = null;
+      let thenEnd = -1;
 
       if (prev?.value === "catch") {
         kind = "catch";
         const bodyEnd = findStatementEnd(tokens, boundedClose + 1, endIdx, delims, stmtEndCache);
-        controlScope = { kind: "control", endIdx: bodyEnd, bindings: new Map() };
+        controlScope = makeScope("control", bodyEnd);
         for (const name of extractParamNames(tokens, i, boundedClose, templateCloses, delims)) {
-          addBinding(controlScope, name, "value", boundedClose);
+          pushBinding(controlScope, name, "value", boundedClose);
         }
         scopes.push(controlScope);
       } else if (condKw === "for" && isRangeForParen(tokens, i, boundedClose, delims)) {
         kind = "range-for-decl";
         const bodyEnd = findStatementEnd(tokens, boundedClose + 1, endIdx, delims, stmtEndCache);
-        controlScope = { kind: "control", endIdx: bodyEnd, bindings: new Map() };
+        controlScope = makeScope("control", bodyEnd);
         for (const b of extractLocalDeclBindings(tokens, i + 1, boundedClose, isKnownValueName, templateCloses, delims)) {
-          addBinding(controlScope, b.name, "value", boundedClose);
+          pushBinding(controlScope, b.name, "value", boundedClose);
         }
         scopes.push(controlScope);
       } else if (lambdaParamOpens.has(i)) {
         kind = "lambda-params";
       } else if (condKw) {
         kind = "cond";
-        let bodyEnd = findStatementEnd(tokens, boundedClose + 1, endIdx, delims, stmtEndCache);
-        if (condKw === "if" && tokens[bodyEnd + 1]?.value === "else") {
-          bodyEnd = findStatementEnd(tokens, bodyEnd + 2, endIdx, delims, stmtEndCache);
+        thenEnd = findStatementEnd(tokens, boundedClose + 1, endIdx, delims, stmtEndCache);
+        let bodyEnd = thenEnd;
+        if (condKw === "if" && tokens[thenEnd + 1]?.value === "else") {
+          bodyEnd = findStatementEnd(tokens, thenEnd + 2, endIdx, delims, stmtEndCache);
         }
-        controlScope = { kind: "control", endIdx: bodyEnd, bindings: new Map() };
-        for (const b of extractLocalDeclBindings(tokens, i + 1, boundedClose, isKnownValueName, templateCloses, delims)) {
-          addBinding(controlScope, b.name, b.kind, b.activeAfterIdx);
+        controlScope = makeScope("control", bodyEnd);
+        const { bindings: initTypeBindings, typeBodyOpen } = extractLocalTypeBindings(
+          tokens,
+          i + 1,
+          boundedClose,
+          templateCloses,
+          delims
+        );
+        if (typeBodyOpen >= 0) {
+          typeBodyOpens.add(typeBodyOpen);
+        }
+        if (initTypeBindings.length > 0) {
+          for (const b of initTypeBindings) {
+            pushBinding(controlScope, b.name, b.kind, b.activeAfterIdx);
+          }
+        } else {
+          for (const b of extractLocalDeclBindings(tokens, i + 1, boundedClose, isKnownValueName, templateCloses, delims)) {
+            pushBinding(controlScope, b.name, b.kind, b.activeAfterIdx);
+          }
         }
         scopes.push(controlScope);
       }
@@ -2538,6 +2796,7 @@ function functionMcCabeComplexity(tokens, startIdx, endIdx, initialValueNames = 
         condKw,
         closeIdx: boundedClose,
         controlScope,
+        thenEnd,
         semiCount: 0,
         inDefaultArg: false,
         prevTernaryDepth: ternaryDepth
@@ -2553,6 +2812,9 @@ function functionMcCabeComplexity(tokens, startIdx, endIdx, initialValueNames = 
         parenStack.pop();
         ternaryDepth = closed.prevTernaryDepth ?? 0;
         atStatementStart = closed.kind === "cond" || closed.kind === "range-for-decl" || closed.kind === "catch";
+        if (closed.kind === "cond" && closed.condKw === "if" && closed.thenEnd >= i) {
+          scopes.push(makeScope("control", closed.thenEnd));
+        }
       } else {
         atStatementStart = false;
       }
@@ -2561,6 +2823,10 @@ function functionMcCabeComplexity(tokens, startIdx, endIdx, initialValueNames = 
 
     if (atStatementStart && !inParen && tok.value !== ";" && i >= bodyOpenIdx) {
       if (tok.kind === "ident" && (tok.value === "else" || tok.value === "do" || tok.value === "try")) {
+        if (tok.value === "else") {
+          const elseEnd = findStatementEnd(tokens, i + 1, endIdx, delims, stmtEndCache);
+          scopes.push(makeScope("control", elseEnd));
+        }
         atStatementStart = true;
         continue;
       }
@@ -2570,12 +2836,12 @@ function functionMcCabeComplexity(tokens, startIdx, endIdx, initialValueNames = 
       }
       if (typeBindings.length > 0) {
         const currentScope = scopes.at(-1);
-        for (const b of typeBindings) addBinding(currentScope, b.name, b.kind, b.activeAfterIdx);
+        for (const b of typeBindings) pushBinding(currentScope, b.name, b.kind, b.activeAfterIdx);
       } else {
         const declared = extractLocalDeclBindings(tokens, i, endIdx, isKnownValueName, templateCloses, delims);
         if (declared.length > 0) {
           const currentScope = scopes.at(-1);
-          for (const b of declared) addBinding(currentScope, b.name, b.kind, b.activeAfterIdx);
+          for (const b of declared) pushBinding(currentScope, b.name, b.kind, b.activeAfterIdx);
         }
       }
       atStatementStart = false;
@@ -2597,7 +2863,7 @@ function functionMcCabeComplexity(tokens, startIdx, endIdx, initialValueNames = 
             delims
           );
           for (const b of nextDecls) {
-            addBinding(topParen.controlScope, b.name, b.kind, b.activeAfterIdx);
+            pushBinding(topParen.controlScope, b.name, b.kind, b.activeAfterIdx);
           }
         }
       }
@@ -2623,7 +2889,22 @@ function functionMcCabeComplexity(tokens, startIdx, endIdx, initialValueNames = 
 
     if (tok.kind === "ident") {
       if (tok.value === "else" || tok.value === "do" || tok.value === "try") {
-        if (!inParen) atStatementStart = true;
+        if (!inParen) {
+          if (tok.value === "else") {
+            const elseEnd = findStatementEnd(tokens, i + 1, endIdx, delims, stmtEndCache);
+            scopes.push(makeScope("control", elseEnd));
+          }
+          atStatementStart = true;
+        }
+      } else if (
+        tok.value === "consteval" &&
+        !inParen &&
+        (tokens[i - 1]?.value === "if" ||
+          ((tokens[i - 1]?.value === "!" || tokens[i - 1]?.value === "not") && tokens[i - 2]?.value === "if"))
+      ) {
+        const thenEnd = findStatementEnd(tokens, i + 1, endIdx, delims, stmtEndCache);
+        scopes.push(makeScope("control", thenEnd));
+        atStatementStart = true;
       }
       if (DECISION_KEYWORDS.has(tok.value) || tok.value === "and" || tok.value === "or") {
         branches += 1;

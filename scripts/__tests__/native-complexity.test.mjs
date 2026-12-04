@@ -641,6 +641,134 @@ describe("functionsInCppSource", () => {
     const nestedElapsedMs = performance.now() - nestedStarted;
     expect(nestedFns.deepNestedLambdas.complexity).toBe(1);
     expect(nestedElapsedMs).toBeLessThan(150);
+
+    // CHN5-3: 8,000 chained `else if` arms must complete iteratively without stack overflow in milliseconds.
+    const elseIfChain = `${"if (x); else ".repeat(8000)}if (x);`;
+    const chainSrc = `void longElseIfChain(bool x) {\n  ${elseIfChain}\n}\n`;
+    const chainStarted = performance.now();
+    const chainFns = byName(chainSrc);
+    const chainElapsedMs = performance.now() - chainStarted;
+    expect(chainFns.longElseIfChain.complexity).toBe(8002);
+    expect(chainElapsedMs).toBeLessThan(250);
+
+    // CHN5-23: 16,000 unmatched `]` inside pending `(` openers (e.g. discarded macro brackets) must run in linear time.
+    const unmatchedCloseSrc = `void manyUnmatchedBrackets() {\n  ${"(".repeat(2000)} ${"M] ".repeat(16000)} ${")".repeat(2000)};\n}\n`;
+    const bracketStarted = performance.now();
+    const bracketFns = byName(unmatchedCloseSrc);
+    const bracketElapsedMs = performance.now() - bracketStarted;
+    expect(bracketFns.manyUnmatchedBrackets.complexity).toBe(1);
+    expect(bracketElapsedMs).toBeLessThan(150);
+  });
+
+  it("handles unbraced if/else scopes, self-referencing initializers, [[attr]] and if consteval, post-condition lambdas, multi-declarator typedefs, init-stmt types, braced template args, and decltype/&& fn-ptr declarators (CHN5-15..CHN5-22)", () => {
+    const fns = byName(`
+      // CHN5-15: unbraced then-branch declaration must NOT leak into else; condition binding stays visible in else.
+      void chn5UnbracedIfScope(bool flag) {
+        if (flag) bool T = false;
+        else { T&& r = get(); }
+      }
+      void chn5IfCondVsThenScope() {
+        if (bool x = get()) bool T = false;
+        else { x && check(); T&& r = get(); }
+        T&& after = get();
+      }
+      void chn5UnbracedElseScope(bool flag) {
+        if (flag) {}
+        else bool U = false;
+        U&& r = get();
+      }
+
+      // CHN5-16: ordinary variable is in scope inside its own initializer (even shadowing an outer type alias).
+      void chn5SelfInit() {
+        using A = int;
+        bool A = false && (A && check());
+      }
+
+      // CHN5-17: balanced [[...]] statement attributes preserve statement-start; C++23 if consteval / if ! consteval.
+      void chn5AttrAndConsteval(bool flag) {
+        if (flag) [[likely]] { T&& r = get(); }
+        if consteval { T&& r = get(); }
+        if ! consteval { T&& r = get(); }
+      }
+
+      // CHN5-18: lambda immediately after matched control condition ')' vs subscript after function-call ')'.
+      void chn5PostCondLambda(bool flag) {
+        if (flag) [A = true]{ A && check(); }();
+      }
+      void chn5CallSubscriptNotLambda() {
+        int v = fn()[0] + 1;
+      }
+
+      // CHN5-19: multi-declarator typedefs including function declarators, activating each alias at its own declarator end.
+      void chn5MultiTypedef() {
+        bool T = false;
+        bool Fn = false;
+        typedef bool T, (*Fn)(T&& v);
+        T&& a = get();
+        Fn&& b = get();
+      }
+      void chn5FuncTypedef() {
+        bool T = false;
+        typedef bool T();
+        T&& a = get();
+      }
+
+      // CHN5-20: C++17/23 init-statement type bindings in if/switch/for headers.
+      void chn5InitStmtType(bool flag, int x) {
+        bool T = false;
+        if (using T = bool; flag) { T&& r = get(); }
+        switch (typedef bool T; x) {
+          case 0: { T&& r = get(); break; }
+        }
+        for (using T = bool; flag; ) { T&& r = get(); break; }
+      }
+
+      // CHN5-21: pending template '<' preserved across balanced '{}' in extractParamNames (function and lambda).
+      void chn5BracedTemplateParam(Trait<Item, int{}> p) {
+        Item&& r = get();
+        auto fn = [](Trait<Other, int{}> q) { Other&& s = get(); };
+      }
+
+      // CHN5-22: decltype(...)::* and (&&) in isFunctionPointerDeclaratorParen.
+      template <typename... Args>
+      void chn5DecltypeAndRrefFnDeclarators() {
+        using M = void (decltype(s)::*)(Args&&...);
+        using R = void (&&)(Args&&...);
+      }
+      template <typename... Args>
+      bool chn5CastFoldStillCounts(Args... xs) {
+        return (int*)(xs && ...);
+      }
+    `);
+
+    // CHN5-15
+    expect(fns.chn5UnbracedIfScope.complexity).toBe(2); // 1 + if (T&& is rvalue-ref, not &&)
+    expect(fns.chn5IfCondVsThenScope.complexity).toBe(3); // 1 + if + (x && check())
+    expect(fns.chn5UnbracedElseScope.complexity).toBe(2); // 1 + if (U&& is rvalue-ref)
+
+    // CHN5-16
+    expect(fns.chn5SelfInit.complexity).toBe(3); // 1 + (false && ...) + (A && check())
+
+    // CHN5-17
+    expect(fns.chn5AttrAndConsteval.complexity).toBe(4); // 1 + 3 ifs (all T&& are rvalue-refs)
+
+    // CHN5-18
+    expect(fns.chn5PostCondLambda.complexity).toBe(3); // 1 + if + (A && check())
+    expect(fns.chn5CallSubscriptNotLambda.complexity).toBe(1);
+
+    // CHN5-19
+    expect(fns.chn5MultiTypedef.complexity).toBe(1); // T&& in (*Fn)(T&& v), T&& a, Fn&& b are all rvalue-refs
+    expect(fns.chn5FuncTypedef.complexity).toBe(1); // T&& a is rvalue-ref
+
+    // CHN5-20
+    expect(fns.chn5InitStmtType.complexity).toBe(4); // 1 + if + case + for (all T&& are rvalue-refs)
+
+    // CHN5-21
+    expect(fns.chn5BracedTemplateParam.complexity).toBe(1); // Item&& and Other&& are rvalue-refs
+
+    // CHN5-22
+    expect(fns.chn5DecltypeAndRrefFnDeclarators.complexity).toBe(1);
+    expect(fns.chn5CastFoldStillCounts.complexity).toBe(2); // 1 + fold &&
   });
 
   it("preserves operator<, operator<=, operator<<, operator<<=, and operator<=> names (CHN-22)", () => {
