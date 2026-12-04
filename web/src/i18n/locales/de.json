@@ -18711,7 +18711,9 @@
         "high": "Höhen",
         "highDescription": "Denkt am längsten nach. Dauert länger und kostet mehr.",
         "xhigh": "Sehr hoch",
-        "xhighDescription": "Denkt am gründlichsten nach. Am langsamsten und am teuersten.",
+        "xhighDescription": "Denkt länger als auf der Stufe Hoch.",
+        "max": "Maximal",
+        "maxDescription": "Die höchste Denkstufe dieses Modells.",
         "level": "Denkstufe",
         "title": "Denken",
         "titleWithLevel": "Denken: {{level}}"

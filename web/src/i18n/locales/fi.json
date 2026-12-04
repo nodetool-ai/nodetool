@@ -18711,7 +18711,9 @@
         "high": "Korkea",
         "highDescription": "Päättelee pisimpään. Hitaampi ja kalliimpi.",
         "xhigh": "Erittäin korkea",
-        "xhighDescription": "Päättelee kaikkein pisimpään. Hitain ja kallein.",
+        "xhighDescription": "Käyttää enemmän päättelyä kuin korkea taso.",
+        "max": "Suurin",
+        "maxDescription": "Mallin korkein päättelytaso.",
         "level": "Päättelytaso",
         "title": "Päättely",
         "titleWithLevel": "Päättely: {{level}}"

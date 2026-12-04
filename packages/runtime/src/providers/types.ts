@@ -193,6 +193,8 @@ export interface ToolCall {
   thought_signature?: string;
   /** Raw Gemini parts to echo back (preserves thought content). */
   _rawGeminiParts?: unknown[];
+  /** Original Chat Completions reasoning, bound to the model that issued the call. */
+  _chatToolReasoning?: { provider: ProviderId; model: string; content: string };
   _anthropicThinkingBlocks?: AnthropicThinkingBlock[];
 }
 

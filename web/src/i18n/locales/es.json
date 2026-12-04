@@ -19015,7 +19015,9 @@
         "high": "Alto",
         "highDescription": "Razones más largas. Más lento y cuesta más.",
         "xhigh": "Muy alto",
-        "xhighDescription": "Razona más que nunca. Es lo más lento y lo más caro.",
+        "xhighDescription": "Dedica más razonamiento que el nivel alto.",
+        "max": "Máximo",
+        "maxDescription": "El nivel de razonamiento más alto del modelo.",
         "level": "nivel de razonamiento",
         "title": "Razonamiento",
         "titleWithLevel": "Razonamiento: {{level}}"

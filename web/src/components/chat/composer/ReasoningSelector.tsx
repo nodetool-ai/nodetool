@@ -44,6 +44,11 @@ const LEVEL_IDS: Array<{ id: ReasoningEffort | null; key: string; descriptionKey
     id: "xhigh",
     key: "xhigh",
     descriptionKey: "xhighDescription"
+  },
+  {
+    id: "max",
+    key: "max",
+    descriptionKey: "maxDescription"
   }
 ];
 

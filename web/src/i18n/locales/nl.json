@@ -18711,7 +18711,9 @@
         "high": "Hoog",
         "highDescription": "Redenen langst. Langzamer en kost meer.",
         "xhigh": "Zeer hoog",
-        "xhighDescription": "Redeneert het langst. Het traagst en het duurst.",
+        "xhighDescription": "Redeneert dieper dan op de stand Hoog.",
+        "max": "Maximaal",
+        "maxDescription": "Het hoogste redeneerniveau van dit model.",
         "level": "Redeneer niveau",
         "title": "Redenering",
         "titleWithLevel": "Redenering: {{level}}"

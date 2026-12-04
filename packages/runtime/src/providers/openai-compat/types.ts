@@ -34,6 +34,7 @@ export interface ChatCompletionMessageToolCall {
 }
 
 export interface ChatCompletionAssistantMessage {
+  reasoning_content?: string | null;
   role?: string;
   content?: string | null;
   tool_calls?: ChatCompletionMessageToolCall[] | null;

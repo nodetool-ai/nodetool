@@ -18711,7 +18711,9 @@
         "high": "高",
         "highDescription": "推理时间最长，速度较慢且成本更高。",
         "xhigh": "超高",
-        "xhighDescription": "推理时间最长，速度最慢、成本最高。",
+        "xhighDescription": "比高档投入更多推理。",
+        "max": "最高",
+        "maxDescription": "使用此模型提供的最高推理档位。",
         "level": "推理级别",
         "title": "推理",
         "titleWithLevel": "推理：{{level}}"
