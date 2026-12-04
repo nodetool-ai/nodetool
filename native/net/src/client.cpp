@@ -1,4 +1,5 @@
 #include "nodetool/net/client.h"
+#include "nodetool/net/websocket.h"
 
 #include "nodetool/core/detail/thread_role.h"
 
@@ -100,6 +101,15 @@ bool containsHeaderLineBreak(std::string_view s) noexcept {
 
 bool isRedirectStatus(int status) noexcept {
     return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+}
+
+bool isHttpOrHttpsUrl(std::string_view url) {
+    const auto pos = url.find("://");
+    if (pos == std::string_view::npos) {
+        return false;
+    }
+    const std::string scheme = toLowerAscii(url.substr(0, pos));
+    return scheme == "http" || scheme == "https";
 }
 
 bool isLoopbackUrl(std::string_view url) {
@@ -289,6 +299,21 @@ void CancelNotifier::operator()() const noexcept {
     }
 }
 
+enum class PinnedPhase : std::uint8_t {
+    None,
+    Probe,
+    FollowUp,
+};
+
+// Worker-thread-only socket observer for an isolated pinnedExchange CURLM.
+// Declared before Transfer::pinnedMulti so curl_multi_cleanup close callbacks
+// always observe a live PinnedSocketState.
+struct PinnedSocketState {
+    NetCounters* counters = nullptr;
+    bool socketClosed = false;
+    bool newSocketRejected = false;
+};
+
 // Worker-thread-owned transfer state after dequeue. Constructed on the submitting
 // thread (attaching stop callbacks), handed off through pending queue to the worker
 // thread, and destroyed on the worker thread outside Impl::mutex.
@@ -297,6 +322,9 @@ struct Transfer {
     Request request;
     StreamHandlers handlers;
     bool streaming = false;
+    PinnedPhase pinnedPhase = PinnedPhase::None;
+    PinnedStepBuilder pinnedNextBuilder;
+    std::string pinnedProbeOrigin;
     std::variant<Completion<Response>, Completion<ResponseHead>> completion;
     std::stop_token opStop;
     std::stop_token extStop;
@@ -318,6 +346,14 @@ struct Transfer {
     std::string initialOrigin;
     std::optional<std::size_t> initialRuleIndex;
     EgressRoute currentRoute;
+
+    // Pinned-exchange isolated multi state (worker thread only).
+    // pinnedSocketState MUST outlive pinnedMulti; easy MUST be removed and destroyed
+    // before pinnedMulti.
+    PinnedSocketState pinnedSocketState;
+    std::unordered_map<curl_socket_t, short> pinnedSockets;
+    std::optional<std::chrono::steady_clock::time_point> pinnedTimerDeadline;
+    CurlMultiPtr pinnedMulti;
 
     CurlEasyPtr easy;
     CurlSlistPtr wireHeaders;
@@ -557,6 +593,67 @@ int onCloseSocket(void* user, curl_socket_t fd) {
 #endif
 }
 
+curl_socket_t onPinnedRejectNewSocket(void* user, curlsocktype, curl_sockaddr*) noexcept {
+    if (auto* sockState = static_cast<PinnedSocketState*>(user); sockState != nullptr) {
+        sockState->newSocketRejected = true;
+    }
+    return CURL_SOCKET_BAD;
+}
+
+int onPinnedCloseSocket(void* user, curl_socket_t fd) noexcept {
+    if (auto* sockState = static_cast<PinnedSocketState*>(user); sockState != nullptr) {
+        sockState->socketClosed = true;
+        if (sockState->counters != nullptr) {
+            sockState->counters->socketsClosed.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+#ifdef _WIN32
+    return ::closesocket(fd);
+#else
+    return ::close(fd);
+#endif
+}
+
+int onPinnedSocket(CURL*, curl_socket_t s, int what, void* userp, void*) {
+    auto* t = static_cast<Transfer*>(userp);
+    if (what == CURL_POLL_REMOVE || what == CURL_POLL_NONE) {
+        t->pinnedSockets.erase(s);
+    } else {
+        unsigned int events = 0;
+        if (what == CURL_POLL_IN || what == CURL_POLL_INOUT) {
+            events |= static_cast<unsigned int>(CURL_WAIT_POLLIN);
+        }
+        if (what == CURL_POLL_OUT || what == CURL_POLL_INOUT) {
+            events |= static_cast<unsigned int>(CURL_WAIT_POLLOUT);
+        }
+        t->pinnedSockets[s] = static_cast<short>(events);
+    }
+    return 0;
+}
+
+int onPinnedTimer(CURLM*, long timeoutMs, void* userp) {
+    auto* t = static_cast<Transfer*>(userp);
+    if (timeoutMs < 0) {
+        t->pinnedTimerDeadline.reset();
+    } else if (timeoutMs == 0) {
+        t->pinnedTimerDeadline = std::chrono::steady_clock::now();
+    } else {
+        t->pinnedTimerDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    }
+    return 0;
+}
+
+void cleanupPinnedMulti(Transfer& t) noexcept {
+    if (t.easy && t.pinnedMulti) {
+        (void)curl_multi_remove_handle(t.pinnedMulti.get(), t.easy.get());
+    }
+    t.easy.reset();
+    t.wireHeaders.reset();
+    t.pinnedSockets.clear();
+    t.pinnedTimerDeadline.reset();
+    t.pinnedMulti.reset();
+}
+
 void stripEntityHeaders(std::vector<Header>& headers) {
     std::erase_if(headers, [](const Header& h) {
         const std::string n = toLowerAscii(h.name);
@@ -580,6 +677,16 @@ bool startHop(detail::ClientState& state,
               std::unordered_map<CURL*, std::uint64_t>& easyToId,
               std::unordered_map<std::string, PoolOriginPolicy>& pooledPolicies) {
     state.counters.requests.fetch_add(1, std::memory_order_relaxed);
+    const bool isPinned = (t.pinnedPhase != PinnedPhase::None);
+    if (isPinned) {
+        t.request.maxRedirects = 0;
+    }
+    if (t.pinnedPhase == PinnedPhase::FollowUp && t.pinnedSocketState.socketClosed) {
+        t.completeError(
+            Error{Errc::Offline, "pinned connection closed before follow-up request", t.currentUrl, true});
+        return false;
+    }
+
     const bool isRedirectHop = (t.hops > 0);
     std::vector<Header> outgoingHeaders;
     const char* protocols = "http,https";
@@ -596,6 +703,12 @@ bool startHop(detail::ClientState& state,
                                   false});
             return false;
         }
+        if (!isHttpOrHttpsUrl(route.url)) {
+            state.counters.refused.fetch_add(1, std::memory_order_relaxed);
+            t.completeError(
+                Error{Errc::NotGranted, "Refusing non-HTTP URL for HTTP transfer: " + route.url, route.url, false});
+            return false;
+        }
         if (!isRedirectHop) {
             t.initialOrigin = route.origin;
             t.initialRuleIndex = route.ruleIndex;
@@ -608,7 +721,7 @@ bool startHop(detail::ClientState& state,
                                                     t.initialRuleIndex, t.initialOrigin);
     } else {
         const std::string origin = originOf(t.currentUrl);
-        if (origin.empty()) {
+        if (origin.empty() || !isHttpOrHttpsUrl(t.currentUrl)) {
             state.counters.refused.fetch_add(1, std::memory_order_relaxed);
             t.completeError(Error{Errc::Invalid, "invalid request URL: " + t.currentUrl, t.currentUrl, false});
             return false;
@@ -621,28 +734,51 @@ bool startHop(detail::ClientState& state,
         outgoingHeaders = buildDefaultHopHeaders(t.currentHeaders, isRedirectHop, sameOrigin);
     }
 
+    if (t.pinnedPhase == PinnedPhase::Probe) {
+        t.pinnedProbeOrigin = hopOrigin;
+        t.pinnedSocketState = PinnedSocketState{.counters = &state.counters};
+        t.pinnedMulti.reset(curl_multi_init());
+        if (!t.pinnedMulti) {
+            t.completeError(Error{Errc::Internal, "curl_multi_init failed", t.currentUrl, false});
+            return false;
+        }
+        curl_multi_setopt(t.pinnedMulti.get(), CURLMOPT_SOCKETFUNCTION, onPinnedSocket);
+        curl_multi_setopt(t.pinnedMulti.get(), CURLMOPT_SOCKETDATA, &t);
+        curl_multi_setopt(t.pinnedMulti.get(), CURLMOPT_TIMERFUNCTION, onPinnedTimer);
+        curl_multi_setopt(t.pinnedMulti.get(), CURLMOPT_TIMERDATA, &t);
+        curl_multi_setopt(t.pinnedMulti.get(), CURLMOPT_MAXCONNECTS, 1L);
+    } else if (t.pinnedPhase == PinnedPhase::FollowUp) {
+        if (hopOrigin != t.pinnedProbeOrigin) {
+            t.completeError(Error{
+                Errc::Offline, "pinned follow-up origin does not match probe origin", t.currentUrl, false});
+            return false;
+        }
+    }
+
     // Isolate sockets when using a per-request egress override, a custom
     // addressAllowed predicate, or different address permissions for this origin,
     // so pooled connections never bypass onOpenSocket validation.
-    bool isolateConnection =
-        (t.request.egress != nullptr && t.request.egress.get() != state.options.egress.get());
-    if (!isolateConnection && t.egress != nullptr &&
-        t.currentRoute.kind == EgressRoute::Kind::Public &&
-        static_cast<bool>(t.egress->config().addressAllowed)) {
-        isolateConnection = true;
-    }
-    if (!isolateConnection) {
-        const PoolOriginPolicy hopPolicy{
-            .policy = t.egress.get(),
-            .allowLoopback = t.egress != nullptr ? t.currentRoute.allowLoopback : true,
-            .allowPrivateIp = t.egress != nullptr ? t.currentRoute.allowPrivateIp : true,
-        };
-        if (const auto it = pooledPolicies.find(hopOrigin); it != pooledPolicies.end()) {
-            if (it->second != hopPolicy) {
-                isolateConnection = true;
+    bool isolateConnection = false;
+    if (!isPinned) {
+        isolateConnection = (t.request.egress != nullptr && t.request.egress.get() != state.options.egress.get());
+        if (!isolateConnection && t.egress != nullptr &&
+            t.currentRoute.kind == EgressRoute::Kind::Public &&
+            static_cast<bool>(t.egress->config().addressAllowed)) {
+            isolateConnection = true;
+        }
+        if (!isolateConnection) {
+            const PoolOriginPolicy hopPolicy{
+                .policy = t.egress.get(),
+                .allowLoopback = t.egress != nullptr ? t.currentRoute.allowLoopback : true,
+                .allowPrivateIp = t.egress != nullptr ? t.currentRoute.allowPrivateIp : true,
+            };
+            if (const auto it = pooledPolicies.find(hopOrigin); it != pooledPolicies.end()) {
+                if (it->second != hopPolicy) {
+                    isolateConnection = true;
+                }
+            } else {
+                pooledPolicies.emplace(hopOrigin, hopPolicy);
             }
-        } else {
-            pooledPolicies.emplace(hopOrigin, hopPolicy);
         }
     }
 
@@ -689,6 +825,16 @@ bool startHop(detail::ClientState& state,
     t.readPaused = false;
     t.addressRefused = false;
     t.errorBuf[0] = '\0';
+    if (isPinned) {
+        t.headersEmitted = false;
+        t.abortedByHeaders = false;
+        t.abortedBySink = false;
+        t.abortedByBodyReader = false;
+        t.tooLarge = false;
+        t.receivedBytes = 0;
+        t.bufferedBody.clear();
+        t.finalHead = {};
+    }
 
     CURL* e = t.easy.get();
     curl_easy_setopt(e, CURLOPT_URL, t.currentUrl.c_str());
@@ -699,17 +845,36 @@ bool startHop(detail::ClientState& state,
     curl_easy_setopt(e, CURLOPT_HEADERDATA, &t);
     curl_easy_setopt(e, CURLOPT_WRITEFUNCTION, onWrite);
     curl_easy_setopt(e, CURLOPT_WRITEDATA, &t);
-    curl_easy_setopt(e, CURLOPT_OPENSOCKETFUNCTION, onOpenSocket);
-    curl_easy_setopt(e, CURLOPT_OPENSOCKETDATA, &t);
-    curl_easy_setopt(e, CURLOPT_CLOSESOCKETFUNCTION, onCloseSocket);
-    curl_easy_setopt(e, CURLOPT_CLOSESOCKETDATA, &state.counters);
     curl_easy_setopt(e, CURLOPT_FOLLOWLOCATION, 0L);
     curl_easy_setopt(e, CURLOPT_SUPPRESS_CONNECT_HEADERS, 1L);
     curl_easy_setopt(e, CURLOPT_PROTOCOLS_STR, protocols);
-    if (isolateConnection) {
+
+    if (t.pinnedPhase == PinnedPhase::Probe) {
+        curl_easy_setopt(e, CURLOPT_OPENSOCKETFUNCTION, onOpenSocket);
+        curl_easy_setopt(e, CURLOPT_OPENSOCKETDATA, &t);
+        curl_easy_setopt(e, CURLOPT_CLOSESOCKETFUNCTION, onPinnedCloseSocket);
+        curl_easy_setopt(e, CURLOPT_CLOSESOCKETDATA, &t.pinnedSocketState);
         curl_easy_setopt(e, CURLOPT_FRESH_CONNECT, 1L);
+        curl_easy_setopt(e, CURLOPT_FORBID_REUSE, 0L);
+        curl_easy_setopt(e, CURLOPT_HTTP_VERSION, static_cast<long>(CURL_HTTP_VERSION_1_1));
+    } else if (t.pinnedPhase == PinnedPhase::FollowUp) {
+        curl_easy_setopt(e, CURLOPT_OPENSOCKETFUNCTION, onPinnedRejectNewSocket);
+        curl_easy_setopt(e, CURLOPT_OPENSOCKETDATA, &t.pinnedSocketState);
+        curl_easy_setopt(e, CURLOPT_CLOSESOCKETFUNCTION, onPinnedCloseSocket);
+        curl_easy_setopt(e, CURLOPT_CLOSESOCKETDATA, &t.pinnedSocketState);
+        curl_easy_setopt(e, CURLOPT_FRESH_CONNECT, 0L);
         curl_easy_setopt(e, CURLOPT_FORBID_REUSE, 1L);
         curl_easy_setopt(e, CURLOPT_HTTP_VERSION, static_cast<long>(CURL_HTTP_VERSION_1_1));
+    } else {
+        curl_easy_setopt(e, CURLOPT_OPENSOCKETFUNCTION, onOpenSocket);
+        curl_easy_setopt(e, CURLOPT_OPENSOCKETDATA, &t);
+        curl_easy_setopt(e, CURLOPT_CLOSESOCKETFUNCTION, onCloseSocket);
+        curl_easy_setopt(e, CURLOPT_CLOSESOCKETDATA, &state.counters);
+        if (isolateConnection) {
+            curl_easy_setopt(e, CURLOPT_FRESH_CONNECT, 1L);
+            curl_easy_setopt(e, CURLOPT_FORBID_REUSE, 1L);
+            curl_easy_setopt(e, CURLOPT_HTTP_VERSION, static_cast<long>(CURL_HTTP_VERSION_1_1));
+        }
     }
 
     if (!state.options.useSystemProxy || isLoopbackUrl(t.currentUrl)) {
@@ -768,12 +933,21 @@ bool startHop(detail::ClientState& state,
         }
     }
 
-    if (curl_multi_add_handle(state.multi.get(), e) != CURLM_OK) {
-        t.easy.reset();
-        t.completeError(Error{Errc::Internal, "curl_multi_add_handle failed", t.currentUrl, false});
-        return false;
+    if (isPinned) {
+        if (curl_multi_add_handle(t.pinnedMulti.get(), e) != CURLM_OK) {
+            t.easy.reset();
+            t.completeError(Error{Errc::Internal, "curl_multi_add_handle failed", t.currentUrl, false});
+            return false;
+        }
+        t.pinnedTimerDeadline = std::chrono::steady_clock::now();
+    } else {
+        if (curl_multi_add_handle(state.multi.get(), e) != CURLM_OK) {
+            t.easy.reset();
+            t.completeError(Error{Errc::Internal, "curl_multi_add_handle failed", t.currentUrl, false});
+            return false;
+        }
+        easyToId[e] = t.id;
     }
-    easyToId[e] = t.id;
     if (t.handlers.onStart) {
         t.handlers.onStart();
     }
@@ -787,6 +961,12 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
     std::unordered_map<std::uint64_t, std::unique_ptr<Transfer>> active;
     std::unordered_map<CURL*, std::uint64_t> easyToId;
     std::unordered_map<std::string, PoolOriginPolicy> pooledPolicies;
+    struct PollFdEntry {
+        std::uint64_t transferId = 0;
+        curl_socket_t fd = CURL_SOCKET_BAD;
+    };
+    std::vector<curl_waitfd> pollExtraFds;
+    std::vector<PollFdEntry> pollExtraMeta;
 
     auto removeActive = [&](std::uint64_t id) -> std::unique_ptr<Transfer> {
         const auto it = active.find(id);
@@ -795,12 +975,145 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
         }
         auto transfer = std::move(it->second);
         active.erase(it);
-        if (transfer->easy) {
+        if (transfer->pinnedMulti) {
+            cleanupPinnedMulti(*transfer);
+        } else if (transfer->easy) {
             easyToId.erase(transfer->easy.get());
             curl_multi_remove_handle(state->multi.get(), transfer->easy.get());
             transfer->easy.reset();
         }
         return transfer;
+    };
+
+    auto handlePinnedDone = [&](std::uint64_t id, CURL* e, CURLcode res) {
+        const auto actIt = active.find(id);
+        if (actIt == active.end()) {
+            return;
+        }
+        Transfer& t = *actIt->second;
+        if (t.pinnedMulti) {
+            (void)curl_multi_remove_handle(t.pinnedMulti.get(), e);
+        }
+
+        if (t.isStopRequested()) {
+            auto owned = std::move(actIt->second);
+            active.erase(actIt);
+            cleanupPinnedMulti(*owned);
+            state->counters.cancelled.fetch_add(1, std::memory_order_relaxed);
+            owned->completeError(nodetool::detail::cancelled());
+            return;
+        }
+
+        if (t.pinnedPhase == PinnedPhase::Probe) {
+            if (res != CURLE_OK) {
+                auto owned = std::move(actIt->second);
+                active.erase(actIt);
+                const bool tooLarge = owned->tooLarge;
+                const bool addressRefused = owned->addressRefused;
+                const std::string errText = owned->errorBuf;
+                const std::string url = owned->currentUrl;
+                cleanupPinnedMulti(*owned);
+                if (tooLarge) {
+                    owned->completeError(Error{Errc::Corrupt, "response body exceeds limit", url, false});
+                } else if (addressRefused) {
+                    state->counters.refused.fetch_add(1, std::memory_order_relaxed);
+                    owned->completeError(
+                        Error{Errc::NotGranted, "Refusing to connect to disallowed address for URL: " + url, url,
+                              false});
+                } else {
+                    owned->completeError(mapCurlError(res, errText));
+                }
+                return;
+            }
+
+            (void)t.emitHeaders();
+            Response probeResp;
+            probeResp.head = std::move(t.finalHead);
+            probeResp.body = Bytes(std::move(t.bufferedBody));
+            t.easy.reset();
+            t.wireHeaders.reset();
+
+            Result<Request> nextReqResult = Error{Errc::Internal, "pinnedExchange buildNext missing", {}, false};
+            try {
+                nextReqResult = t.pinnedNextBuilder(probeResp);
+            } catch (const std::exception& ex) {
+                nextReqResult = Error{Errc::Internal, ex.what(), t.currentUrl, false};
+            } catch (...) {
+                nextReqResult = Error{Errc::Internal, "pinnedExchange buildNext threw", t.currentUrl, false};
+            }
+
+            if (!nextReqResult) {
+                auto owned = std::move(actIt->second);
+                active.erase(actIt);
+                cleanupPinnedMulti(*owned);
+                owned->completeError(nextReqResult.error());
+                return;
+            }
+
+            if (t.isStopRequested()) {
+                auto owned = std::move(actIt->second);
+                active.erase(actIt);
+                cleanupPinnedMulti(*owned);
+                state->counters.cancelled.fetch_add(1, std::memory_order_relaxed);
+                owned->completeError(nodetool::detail::cancelled());
+                return;
+            }
+
+            Request nextReq = std::move(nextReqResult).value();
+            t.pinnedPhase = PinnedPhase::FollowUp;
+            t.currentMethod = nextReq.method.empty() ? std::string("GET") : nextReq.method;
+            t.currentUrl = nextReq.url;
+            t.currentHeaders = nextReq.headers;
+            t.currentBody = nextReq.body;
+            t.hasBodyReader = static_cast<bool>(nextReq.bodyReader);
+            t.egress = nextReq.egress ? nextReq.egress : state->options.egress;
+            t.request = std::move(nextReq);
+            t.request.maxRedirects = 0;
+            t.hops = 0;
+            t.initialOrigin.clear();
+            t.initialRuleIndex.reset();
+
+            if (!startHop(*state, t, easyToId, pooledPolicies)) {
+                auto owned = std::move(actIt->second);
+                active.erase(actIt);
+                cleanupPinnedMulti(*owned);
+            }
+            return;
+        }
+
+        // PinnedPhase::FollowUp terminal completion.
+        auto owned = std::move(actIt->second);
+        active.erase(actIt);
+        if (res == CURLE_OK) {
+            long numConnects = 0;
+            if (owned->easy) {
+                (void)curl_easy_getinfo(owned->easy.get(), CURLINFO_NUM_CONNECTS, &numConnects);
+            }
+            (void)owned->emitHeaders();
+            const bool rejected = owned->pinnedSocketState.newSocketRejected;
+            const std::string url = owned->currentUrl;
+            cleanupPinnedMulti(*owned);
+            if (numConnects != 0 || rejected) {
+                owned->completeError(
+                    Error{Errc::Offline, "refusing pinned follow-up over newly opened connection", url, true});
+            } else {
+                owned->completeSuccess();
+            }
+            return;
+        }
+
+        const bool rejected = owned->pinnedSocketState.newSocketRejected;
+        const bool tooLarge = owned->tooLarge;
+        const std::string errText = owned->errorBuf;
+        const std::string url = owned->currentUrl;
+        cleanupPinnedMulti(*owned);
+        if (rejected) {
+            owned->completeError(Error{Errc::Offline, "pinned connection closed before follow-up request", url, true});
+        } else if (tooLarge) {
+            owned->completeError(Error{Errc::Corrupt, "response body exceeds limit", url, false});
+        } else {
+            owned->completeError(mapCurlError(res, errText));
+        }
     };
 
     for (;;) {
@@ -907,6 +1220,7 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
             auto* raw = job.get();
             active.emplace(id, std::move(job));
             if (!startHop(*state, *raw, easyToId, pooledPolicies)) {
+                cleanupPinnedMulti(*raw);
                 active.erase(id);
             }
         }
@@ -1074,6 +1388,66 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
             }
         }
 
+        // Drive isolated pinned-exchange CURLM instances from poll events and timers.
+        for (std::size_t i = 0; i < pollExtraFds.size(); ++i) {
+            const short revents = pollExtraFds[i].revents;
+            if (revents == 0) {
+                continue;
+            }
+            const auto& meta = pollExtraMeta[i];
+            const auto actIt = active.find(meta.transferId);
+            if (actIt == active.end() || !actIt->second->pinnedMulti ||
+                !actIt->second->pinnedSockets.contains(meta.fd)) {
+                continue;
+            }
+            const auto reventsUnsigned = static_cast<unsigned int>(static_cast<std::uint16_t>(revents));
+            unsigned int evMask = 0;
+            if ((reventsUnsigned & static_cast<unsigned int>(CURL_WAIT_POLLIN)) != 0U) {
+                evMask |= static_cast<unsigned int>(CURL_CSELECT_IN);
+            }
+            if ((reventsUnsigned & static_cast<unsigned int>(CURL_WAIT_POLLOUT)) != 0U) {
+                evMask |= static_cast<unsigned int>(CURL_CSELECT_OUT);
+            }
+            int pinnedRunning = 0;
+            (void)curl_multi_socket_action(actIt->second->pinnedMulti.get(), meta.fd, static_cast<int>(evMask),
+                                           &pinnedRunning);
+        }
+        pollExtraFds.clear();
+        pollExtraMeta.clear();
+
+        std::vector<std::uint64_t> pinnedIds;
+        for (const auto& [id, t] : active) {
+            if (t->pinnedMulti) {
+                pinnedIds.push_back(id);
+            }
+        }
+        const auto now = std::chrono::steady_clock::now();
+        for (const auto id : pinnedIds) {
+            const auto actIt = active.find(id);
+            if (actIt == active.end() || !actIt->second->pinnedMulti) {
+                continue;
+            }
+            Transfer& t = *actIt->second;
+            if (t.pinnedTimerDeadline.has_value() && now >= *t.pinnedTimerDeadline) {
+                t.pinnedTimerDeadline.reset();
+                int pinnedRunning = 0;
+                (void)curl_multi_socket_action(t.pinnedMulti.get(), CURL_SOCKET_TIMEOUT, 0, &pinnedRunning);
+            }
+        }
+        for (const auto id : pinnedIds) {
+            const auto actIt = active.find(id);
+            if (actIt == active.end() || !actIt->second->pinnedMulti) {
+                continue;
+            }
+            CURLM* pm = actIt->second->pinnedMulti.get();
+            int pinnedMsgsLeft = 0;
+            if (CURLMsg* msg = curl_multi_info_read(pm, &pinnedMsgsLeft)) {
+                if (msg->msg == CURLMSG_DONE) {
+                    handlePinnedDone(id, msg->easy_handle, msg->data.result);
+                }
+            }
+        }
+
         // If slots freed up and pending transfers exist, immediately loop without waiting.
         bool moreWorkReady = false;
         {
@@ -1082,16 +1456,47 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
                             !state->resumeRecv.empty() || !state->resumeSend.empty() ||
                             (state->pendingCount > 0 && active.size() < state->options.maxConcurrent);
         }
+
+        int pollTimeoutMs = 100;
+        const auto pollNow = std::chrono::steady_clock::now();
+        for (const auto& [id, t] : active) {
+            if (!t->pinnedMulti) {
+                continue;
+            }
+            if (t->pinnedTimerDeadline.has_value()) {
+                if (*t->pinnedTimerDeadline <= pollNow) {
+                    moreWorkReady = true;
+                    break;
+                }
+                const auto leftMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                        *t->pinnedTimerDeadline - pollNow)
+                                        .count();
+                pollTimeoutMs = std::min(pollTimeoutMs, static_cast<int>(std::max<long long>(1, leftMs)));
+            }
+            for (const auto& [fd, events] : t->pinnedSockets) {
+                pollExtraFds.push_back(curl_waitfd{fd, events, 0});
+                pollExtraMeta.push_back(PollFdEntry{.transferId = id, .fd = fd});
+            }
+        }
+
         if (moreWorkReady) {
+            pollExtraFds.clear();
+            pollExtraMeta.clear();
             continue;
         }
 
-        (void)curl_multi_poll(state->multi.get(), nullptr, 0, 100, nullptr);
+        (void)curl_multi_poll(state->multi.get(),
+                              pollExtraFds.empty() ? nullptr : pollExtraFds.data(),
+                              static_cast<unsigned int>(pollExtraFds.size()),
+                              pollTimeoutMs,
+                              nullptr);
     }
 
     // Shutdown cleanup: remove all active handles on the worker thread and cancel them.
     for (auto& [id, transfer] : active) {
-        if (transfer->easy) {
+        if (transfer->pinnedMulti) {
+            cleanupPinnedMulti(*transfer);
+        } else if (transfer->easy) {
             curl_multi_remove_handle(state->multi.get(), transfer->easy.get());
             transfer->easy.reset();
         }
@@ -1123,7 +1528,9 @@ Op<T> enqueueTransfer(const std::shared_ptr<detail::ClientState>& state,
                       Request request,
                       bool streaming,
                       StreamHandlers handlers,
-                      std::stop_token externalStop) {
+                      std::stop_token externalStop,
+                      PinnedPhase pinnedPhase = PinnedPhase::None,
+                      PinnedStepBuilder pinnedNextBuilder = {}) {
     Completion<T> completion;
     auto op = completion.operation();
 
@@ -1144,6 +1551,8 @@ Op<T> enqueueTransfer(const std::shared_ptr<detail::ClientState>& state,
     transfer->request = std::move(request);
     transfer->handlers = std::move(handlers);
     transfer->streaming = streaming;
+    transfer->pinnedPhase = pinnedPhase;
+    transfer->pinnedNextBuilder = std::move(pinnedNextBuilder);
     transfer->opStop = completion.stopToken();
     transfer->extStop = externalStop;
     transfer->completion = completion;
@@ -1422,6 +1831,39 @@ Op<Response> Client::send(Request request, std::stop_token stop) {
 
 Op<ResponseHead> Client::stream(Request request, StreamHandlers handlers, std::stop_token stop) {
     return enqueueTransfer<ResponseHead>(m_state, std::move(request), true, std::move(handlers), std::move(stop));
+}
+
+Op<Response> Client::pinnedExchange(Request probe, PinnedStepBuilder buildNext, std::stop_token stop) {
+    if (!buildNext) {
+        Completion<Response> completion;
+        auto op = completion.operation();
+        completion.complete(Error{Errc::Invalid, "pinnedExchange requires a buildNext callback", {}, false});
+        return op;
+    }
+    probe.maxRedirects = 0;
+    return enqueueTransfer<Response>(m_state, std::move(probe), false, {}, std::move(stop), PinnedPhase::Probe,
+                                     std::move(buildNext));
+}
+
+WebSocket Client::connectWebSocket(WsRequest request, WsHandlers handlers, std::stop_token stop) {
+    bool isStopping = false;
+    {
+        std::lock_guard lock(m_state->mutex);
+        isStopping = m_state->stopping;
+    }
+    if (isStopping) {
+        std::stop_source stopped;
+        stopped.request_stop();
+        return WebSocket::connect(std::move(request), std::move(handlers), stopped.get_token());
+    }
+    if (!request.egress) {
+        request.egress = m_state->options.egress;
+    }
+    if (!request.connectTimeout.has_value()) {
+        request.connectTimeout = m_state->options.defaultConnectTimeout;
+    }
+    request.useSystemProxy = request.useSystemProxy || m_state->options.useSystemProxy;
+    return WebSocket::connect(std::move(request), std::move(handlers), std::move(stop));
 }
 
 ResponseStream Client::openStream(Request request, StreamOptions options, std::stop_token stop) {

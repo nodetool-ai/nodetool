@@ -33,6 +33,10 @@ namespace detail {
 struct ClientState;
 }  // namespace detail
 
+struct WsRequest;
+struct WsHandlers;
+class WebSocket;
+
 // Thread-safe handle allowing a streaming consumer or producer to resume a paused
 // transfer or abort it from any thread. Holds a weak reference to Client state.
 class StreamControl {
@@ -98,6 +102,11 @@ struct Response {
     ResponseHead head;
     Bytes body;
 };
+
+// Callback invoked on the Client worker thread after the Step 1 probe response completes
+// during Client::pinnedExchange. Return the Step 2 Request to execute on the exact same
+// socket, or an Error to abort the exchange without sending Step 2.
+using PinnedStepBuilder = std::function<Result<Request>(const Response&)>;
 
 // Push-based streaming callbacks. Invoked on the Client worker thread without
 // internal locks held; callbacks must not block.
@@ -198,6 +207,20 @@ public:
 
     // Pull-based streaming request with a bounded internal queue and automatic curl pause/resume.
     ResponseStream openStream(Request request, StreamOptions options = {}, std::stop_token stop = {});
+
+    // Two-step connection-pinned HTTP/1.1 exchange on a private isolated connection:
+    // 1. Sends `probe` on a dedicated fresh HTTP/1.1 connection (never shared with the pool).
+    // 2. Invokes `buildNext(probeResponse)` on the worker thread; returning an Error aborts
+    //    without sending Step 2.
+    // 3. Sends the Step 2 Request strictly over the exact TCP/TLS socket opened by `probe`
+    //    (refusing any new socket open and verifying CURLINFO_NUM_CONNECTS == 0), then tears
+    //    down the isolated connection on completion. Redirects are disabled on both steps.
+    Op<Response> pinnedExchange(Request probe, PinnedStepBuilder buildNext, std::stop_token stop = {});
+
+    // Opens a thread-safe WebSocket connection inheriting Client defaults (egress policy,
+    // connect timeout, proxy mode) when not overridden on `request`. Include
+    // <nodetool/net/websocket.h> for WsRequest, WsHandlers, and WebSocket definitions.
+    WebSocket connectWebSocket(WsRequest request, WsHandlers handlers, std::stop_token stop = {});
 
     // Stops admission, cancels all queued and active transfers, and joins the worker thread.
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline =

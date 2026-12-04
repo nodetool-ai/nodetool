@@ -21,7 +21,8 @@ find_package(Threads REQUIRED)
 
 add_library(nodetool_net STATIC
     src/egress.cpp
-    src/client.cpp)
+    src/client.cpp
+    src/websocket.cpp)
 
 target_include_directories(nodetool_net PUBLIC include)
 target_compile_features(nodetool_net PUBLIC cxx_std_20)
@@ -71,12 +72,22 @@ if(BUILD_TESTING)
             proxy_connect_headers
             keepalive_shutdown_lifetime
             self_drop_shutdown
-            small_stream_buffer_bound)
+            small_stream_buffer_bound
+            pinned_exchange_happy_path
+            pinned_exchange_validation_reject
+            pinned_exchange_drop_guard
+            pinned_exchange_cancel
+            ws_text_binary_echo
+            ws_fragmented_and_limit
+            ws_egress_and_auth
+            ws_close_and_disconnect
+            ws_cancel_stop_token
+            ws_self_drop_and_callback_close)
         add_test(NAME net_${case} COMMAND tst_net ${case})
         set_tests_properties(net_${case} PROPERTIES TIMEOUT 30)
     endforeach()
     if(CMAKE_CXX_FLAGS MATCHES "fsanitize=thread")
-        set_tests_properties(net_self_drop_shutdown PROPERTIES
+        set_tests_properties(net_self_drop_shutdown net_ws_self_drop_and_callback_close PROPERTIES
             ENVIRONMENT "TSAN_OPTIONS=ignore_noninstrumented_modules=0")
     endif()
 endif()

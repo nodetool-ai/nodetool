@@ -173,7 +173,7 @@ std::optional<ParsedUrl> parseHttpUrl(std::string_view url) {
         return std::nullopt;
     }
     std::string owned(url);
-    if (curl_url_set(u.get(), CURLUPART_URL, owned.c_str(), 0) != CURLUE_OK) {
+    if (curl_url_set(u.get(), CURLUPART_URL, owned.c_str(), CURLU_NON_SUPPORT_SCHEME) != CURLUE_OK) {
         return std::nullopt;
     }
     // Reject userinfo (user:pass@host) unconditionally.
@@ -222,8 +222,8 @@ std::optional<ParsedUrl> parseHttpUrl(std::string_view url) {
     if (curl_url_get(u.get(), CURLUPART_PORT, &rawPort, 0) == CURLUE_OK) {
         CurlStringPtr portPtr(rawPort);
         std::string port = portPtr.get();
-        const bool isDefaultHttps = (out.scheme == "https" && port == "443");
-        const bool isDefaultHttp = (out.scheme == "http" && port == "80");
+        const bool isDefaultHttps = ((out.scheme == "https" || out.scheme == "wss") && port == "443");
+        const bool isDefaultHttp = ((out.scheme == "http" || out.scheme == "ws") && port == "80");
         if (!isDefaultHttps && !isDefaultHttp) {
             out.port = std::move(port);
         }
@@ -250,6 +250,14 @@ std::optional<ParsedUrl> parseHttpUrl(std::string_view url) {
         }
     }
     return out;
+}
+
+bool isCleartextScheme(std::string_view scheme) noexcept {
+    return scheme == "http" || scheme == "ws";
+}
+
+bool isSupportedScheme(std::string_view scheme) noexcept {
+    return scheme == "http" || scheme == "https" || scheme == "ws" || scheme == "wss";
 }
 
 bool isLocalHostname(std::string_view host) {
@@ -343,11 +351,11 @@ std::string resolveRedirectUrl(std::string_view baseUrl, std::string_view locati
         return {};
     }
     const std::string baseOwned(baseUrl);
-    if (curl_url_set(u.get(), CURLUPART_URL, baseOwned.c_str(), 0) != CURLUE_OK) {
+    if (curl_url_set(u.get(), CURLUPART_URL, baseOwned.c_str(), CURLU_NON_SUPPORT_SCHEME) != CURLUE_OK) {
         return {};
     }
     const std::string locOwned(location);
-    if (curl_url_set(u.get(), CURLUPART_URL, locOwned.c_str(), 0) != CURLUE_OK) {
+    if (curl_url_set(u.get(), CURLUPART_URL, locOwned.c_str(), CURLU_NON_SUPPORT_SCHEME) != CURLUE_OK) {
         return {};
     }
     char* resolved = nullptr;
@@ -512,7 +520,7 @@ std::shared_ptr<EgressPolicy> EgressPolicy::allowlist(std::vector<OriginRule> ru
 std::shared_ptr<EgressPolicy> EgressPolicy::loopbackOnly(std::vector<std::string> pathPrefixes) {
     EgressConfig cfg;
     cfg.publicMode = PublicEgressMode::AllowAll;
-    cfg.allowedSchemes = {"http", "https"};
+    cfg.allowedSchemes = {"http", "https", "ws", "wss"};
     cfg.allowLoopback = true;
     cfg.allowPrivateIp = false;
     cfg.urlAllowed = [prefixes = std::move(pathPrefixes)](std::string_view url) {
@@ -520,7 +528,7 @@ std::shared_ptr<EgressPolicy> EgressPolicy::loopbackOnly(std::vector<std::string
         if (!parsed) {
             return false;
         }
-        if (parsed->scheme != "http" && parsed->scheme != "https") {
+        if (!isSupportedScheme(parsed->scheme)) {
             return false;
         }
         if (!isLoopbackIpLiteral(parsed->host)) {
@@ -540,7 +548,7 @@ EgressRoute EgressPolicy::classify(std::string_view url, bool publicOnly) const 
         return {.kind = EgressRoute::Kind::Refused,
                 .refusalReason = "Refusing to fetch malformed URL: " + std::string(url)};
     }
-    if (parsed->scheme != "http" && parsed->scheme != "https") {
+    if (!isSupportedScheme(parsed->scheme)) {
         return {.kind = EgressRoute::Kind::Refused,
                 .refusalReason = "Refusing unsupported URL scheme: " + parsed->scheme};
     }
@@ -560,7 +568,7 @@ EgressRoute EgressPolicy::classify(std::string_view url, bool publicOnly) const 
                     .origin = parsed->origin,
                     .ruleId = rule.id,
                     .ruleIndex = idx,
-                    .allowHttp = (parsed->scheme == "http"),
+                    .allowHttp = isCleartextScheme(parsed->scheme),
                     .allowLoopback = rule.allowLoopback,
                     .allowPrivateIp = rule.allowPrivateIp,
                 };
@@ -586,7 +594,7 @@ EgressRoute EgressPolicy::classify(std::string_view url, bool publicOnly) const 
                         .origin = rewrittenParsed->origin,
                         .ruleId = rule.id,
                         .ruleIndex = idx,
-                        .allowHttp = (rewrittenParsed->scheme == "http"),
+                        .allowHttp = isCleartextScheme(rewrittenParsed->scheme),
                         .allowLoopback = rule.allowLoopback,
                         .allowPrivateIp = rule.allowPrivateIp,
                     };
@@ -597,7 +605,7 @@ EgressRoute EgressPolicy::classify(std::string_view url, bool publicOnly) const 
                     .origin = parsed->origin,
                     .ruleId = rule.id,
                     .ruleIndex = idx,
-                    .allowHttp = (parsed->scheme == "http"),
+                    .allowHttp = isCleartextScheme(parsed->scheme),
                     .allowLoopback = rule.allowLoopback,
                     .allowPrivateIp = rule.allowPrivateIp,
                 };
@@ -615,9 +623,9 @@ EgressRoute EgressPolicy::classify(std::string_view url, bool publicOnly) const 
             return std::ranges::find(m_config.allowedSchemes, scheme) != m_config.allowedSchemes.end();
         }
         if (m_config.publicMode == PublicEgressMode::PublicHttpsOnly) {
-            return scheme == "https";
+            return scheme == "https" || scheme == "wss";
         }
-        return scheme == "http" || scheme == "https";
+        return isSupportedScheme(scheme);
     };
     if (!schemeAllowed(parsed->scheme)) {
         return {.kind = EgressRoute::Kind::Refused,
@@ -633,16 +641,20 @@ EgressRoute EgressPolicy::classify(std::string_view url, bool publicOnly) const 
             .kind = EgressRoute::Kind::Public,
             .url = std::string(url),
             .origin = parsed->origin,
-            .allowHttp = (parsed->scheme == "http"),
+            .allowHttp = isCleartextScheme(parsed->scheme),
             .allowLoopback = m_config.allowLoopback,
             .allowPrivateIp = m_config.allowPrivateIp,
         };
     }
 
     if (m_config.publicMode == PublicEgressMode::PublicHttpsOnly) {
-        if (!isSafePublicHttpsUrl(url)) {
+        const bool safePublicTls = (parsed->scheme == "https" || parsed->scheme == "wss") &&
+                                   !parsed->host.empty() && !isLocalHostname(parsed->host) &&
+                                   !isBlockedIpLiteral(parsed->host);
+        if (!safePublicTls) {
             return {.kind = EgressRoute::Kind::Refused,
-                    .refusalReason = "Refusing to fetch unsafe URL (must be https to a public host): " + std::string(url)};
+                    .refusalReason =
+                        "Refusing to fetch unsafe URL (must be https or wss to a public host): " + std::string(url)};
         }
         return {
             .kind = EgressRoute::Kind::Public,
@@ -670,7 +682,7 @@ EgressRoute EgressPolicy::classify(std::string_view url, bool publicOnly) const 
         .kind = EgressRoute::Kind::Public,
         .url = std::string(url),
         .origin = parsed->origin,
-        .allowHttp = (parsed->scheme == "http"),
+        .allowHttp = isCleartextScheme(parsed->scheme),
         .allowLoopback = m_config.allowLoopback,
         .allowPrivateIp = m_config.allowPrivateIp,
     };
