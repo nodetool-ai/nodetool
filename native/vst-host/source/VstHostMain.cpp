@@ -24,6 +24,15 @@
 //   selectPreset takes presetIndex or presetName -> {preset:{index,name},state:B64}
 //   getParameters -> {parameters:[{id,index,name,label,value,displayValue,defaultValue,...}]}
 //   setParameters takes changes:[{id|index,value|displayValue}] -> {parameters:[...],state:B64}
+//   {"id":9,"cmd":"snapshotEditor","instance":"t1","path":P,"uid":U,"out":"/tmp/ui.png","scale":2}
+//                                              -> {"id":9,"ok":true,"width":W,"height":H}
+//   {"id":10,"cmd":"recordEditor","instance":"t1","path":P,"uid":U,"sampleRate":48000,"fps":30,
+//    "events":[{pitch,velocity,startFrame,gateOffFrame}],"fromFrame":A,"toFrame":B,
+//    "outDir":"/tmp/frames","scale":1}       -> {"id":10,"ok":true,"frames":N}
+//      Steps the plug-in offline through the events, one video frame of audio at a time from
+//      frame 0, lets the editor's timers run, and writes <outDir>/frame_<videoFrame>.png for
+//      every video frame whose audio starts in [fromFrame, toFrame). The editor is painted
+//      off-screen, so no screen-recording permission is needed.
 //   {"cmd":"quit"}
 //
 // Failures reply {"id":n,"ok":false,"error":"..."}. Unrequested events:
@@ -47,6 +56,9 @@
 #include "DenormalGuard.h"
 #include "VstHost.h"
 #include "VstShmProtocol.h"
+#if JUCE_MAC
+#include "NativeSnapshot.h"
+#endif
 #if JUCE_WINDOWS
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -724,6 +736,27 @@ public:
             auto body = object();
             body.getDynamicObject()->setProperty("hasEditor", true);
             reply(id, body);
+        } else if (cmd == "snapshotEditor") {
+            String error;
+            auto inst = ensure(key, req, error, true);
+            if (!inst) { fail(id, error); return; }
+            if (!openEditor(key, *inst, req["title"].toString(), error)) { fail(id, error); return; }
+            auto* comp = editorComponent(key);
+            if (!comp) { fail(id, "The editor has no component to paint"); return; }
+            const float scale = req.hasProperty("scale") ? (float) (double) req["scale"] : 1.0f;
+            const File out(req["out"].toString());
+            if (!writeSnapshot(*comp, scale, out, error)) { fail(id, error); return; }
+            auto body = object();
+            body.getDynamicObject()->setProperty("width", comp->getWidth());
+            body.getDynamicObject()->setProperty("height", comp->getHeight());
+            reply(id, body);
+        } else if (cmd == "recordEditor") {
+            String error;
+            auto inst = ensure(key, req, error, true);
+            if (!inst) { fail(id, error); return; }
+            if (!openEditor(key, *inst, req["title"].toString(), error)) { fail(id, error); return; }
+            if (!editorComponent(key)) { fail(id, "The editor has no component to paint"); return; }
+            startRecording(id, key, std::move(inst), req);
         } else if (cmd == "closeEditor") {
             closeEditor(key, false);
             reply(id, object());
@@ -866,6 +899,130 @@ private:
             }();
             MessageManager::callAsync([keep = std::move(inst)] {});
         }).detach();
+    }
+
+    Component* editorComponent(const String& key) {
+        auto it = editors_.find(key);
+        if (it == editors_.end() || !it->second.window) return nullptr;
+        return it->second.window->getContentComponent();
+    }
+
+    static bool writeSnapshot(Component& comp, float scale, const File& out, String& error) {
+       #if JUCE_MAC
+        // Plug-in editors draw into their own native view: render the window's view tree.
+        if (auto* top = comp.getTopLevelComponent(); top != nullptr && top->getPeer() != nullptr) {
+            out.getParentDirectory().createDirectory();
+            if (nativeViewSnapshotPng(top->getPeer()->getNativeHandle(), out.getFullPathName().toRawUTF8(), scale))
+                return true;
+        }
+       #endif
+        const auto img = comp.createComponentSnapshot(comp.getLocalBounds(), true, scale);
+        out.getParentDirectory().createDirectory();
+        out.deleteFile();
+        FileOutputStream stream(out);
+        PNGImageFormat png;
+        if (!stream.openedOk() || !png.writeImageToStream(img, stream)) {
+            error = "Could not write " + out.getFullPathName();
+            return false;
+        }
+        return true;
+    }
+
+    // One offline editor recording. Each step renders one video frame of audio, then waits a
+    // little real time so the editor's own timers repaint from the new plug-in state.
+    struct Recording {
+        var id;
+        String key;
+        std::shared_ptr<Instance> inst;
+        std::vector<NoteEvent> events;
+        double sampleRate = 48000.0;
+        int fps = 30;
+        int block = 1600;
+        juce::int64 from = 0, to = 0, pos = 0;
+        int videoFrame = 0, written = 0;
+        float scale = 1.0f;
+        File outDir;
+        AudioBuffer<float> buffer;
+    };
+
+    void startRecording(const var& id, const String& key, std::shared_ptr<Instance> inst, const var& req) {
+        auto rec = std::make_shared<Recording>();
+        rec->id = id;
+        rec->key = key;
+        rec->inst = std::move(inst);
+        rec->sampleRate = req.hasProperty("sampleRate") ? (double) req["sampleRate"] : 48000.0;
+        rec->fps = req.hasProperty("fps") ? (int) req["fps"] : 30;
+        rec->block = jmax(1, (int) std::lround(rec->sampleRate / rec->fps));
+        rec->from = (juce::int64) req["fromFrame"];
+        rec->to = (juce::int64) req["toFrame"];
+        rec->scale = req.hasProperty("scale") ? (float) (double) req["scale"] : 1.0f;
+        rec->outDir = File(req["outDir"].toString());
+        rec->outDir.createDirectory();
+        if (auto* arr = req["events"].getArray()) {
+            for (const auto& e : *arr) {
+                NoteEvent n;
+                n.pitch = (int) e["pitch"];
+                n.velocity = jlimit(1, 127, (int) e["velocity"]);
+                n.startFrame = (juce::int64) e["startFrame"];
+                n.gateOffFrame = (juce::int64) e["gateOffFrame"];
+                rec->events.push_back(n);
+            }
+        }
+        auto* plugin = rec->inst->plugin();
+        {
+            std::lock_guard<std::recursive_mutex> guard(rec->inst->lock);
+            plugin->setNonRealtime(true);
+            plugin->prepareToPlay(rec->sampleRate, rec->block);
+            plugin->reset();
+        }
+        rec->buffer.setSize(jmax(2, plugin->getTotalNumInputChannels(), plugin->getTotalNumOutputChannels()), rec->block);
+        stepRecording(rec);
+    }
+
+    void stepRecording(std::shared_ptr<Recording> rec) {
+        auto* comp = editorComponent(rec->key);
+        if (!comp) { fail(rec->id, "The editor closed during the recording"); return; }
+        // Render silently up to the first frame to capture, so the plug-in holds the right state.
+        do {
+            MidiBuffer midi;
+            const auto a = rec->pos, b = rec->pos + rec->block;
+            for (const auto& n : rec->events) {
+                if (n.gateOffFrame >= a && n.gateOffFrame < b)
+                    midi.addEvent(MidiMessage::noteOff(1, n.pitch), (int) (n.gateOffFrame - a));
+                if (n.startFrame >= a && n.startFrame < b)
+                    midi.addEvent(MidiMessage::noteOn(1, n.pitch, (uint8) n.velocity), (int) (n.startFrame - a));
+            }
+            rec->buffer.clear();
+            {
+                std::lock_guard<std::recursive_mutex> guard(rec->inst->lock);
+                rec->inst->plugin()->processBlock(rec->buffer, midi);
+            }
+            rec->pos = b;
+            ++rec->videoFrame;
+        } while (rec->pos <= rec->from && rec->pos < rec->to);
+
+        if (rec->pos > rec->to + rec->block) {
+            auto body = object();
+            body.getDynamicObject()->setProperty("frames", rec->written);
+            reply(rec->id, body);
+            return;
+        }
+        // Give the editor's timers ~2 ticks of real time to pick up the new state, then paint.
+        Timer::callAfterDelay(34, [this, rec] {
+            auto* c = editorComponent(rec->key);
+            if (!c) { fail(rec->id, "The editor closed during the recording"); return; }
+            String error;
+            const auto file = rec->outDir.getChildFile(String::formatted("frame_%05d.png", rec->videoFrame - 1));
+            if (!writeSnapshot(*c, rec->scale, file, error)) { fail(rec->id, error); return; }
+            ++rec->written;
+            if (rec->pos >= rec->to) {
+                auto body = object();
+                body.getDynamicObject()->setProperty("frames", rec->written);
+                reply(rec->id, body);
+                return;
+            }
+            stepRecording(rec);
+        });
     }
 
     bool openEditor(const String& key, Instance& inst, const String& title, String& error) {
