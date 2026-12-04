@@ -36,6 +36,8 @@ struct Request {
     std::function<bool(int, const std::map<std::string, std::string>&)> accept;
     // Maximum buffered response bytes when no Sink is provided (0 = default 64 MiB).
     std::size_t maxResponseBytes = 0;
+    // Optional egress policy override (e.g. loopback-only for plaintext http:// sessions with credentials).
+    std::shared_ptr<const nodetool::net::EgressPolicy> egress = {};
 };
 
 // Immutable wire response, handed from Net to Work.
@@ -82,6 +84,7 @@ std::unique_ptr<Transport> makeTransport(
 std::unique_ptr<Transport> makeTransport(
     std::shared_ptr<nodetool::net::Client> client,
     bool ownsClientShutdown = false,
-    std::chrono::milliseconds streamInactivityTimeout = std::chrono::seconds(30));
+    std::chrono::milliseconds streamInactivityTimeout = std::chrono::seconds(30),
+    std::shared_ptr<const nodetool::net::EgressPolicy> defaultEgress = {});
 
 } // namespace nodetool::session

@@ -117,43 +117,50 @@ Bytes copyJsonBytes(const Json& value) {
     return Bytes::adopt(std::move(encoded), view);
 }
 
-// Iterative JSON nesting depth and item budget pre-pass.
-// Runs in O(N) time and O(1) stack space so malicious inputs cannot overflow the parser stack.
-bool validateJsonLimits(std::string_view text,
-                        std::size_t maxDepth = kMaxFrameNestingDepth,
-                        std::size_t maxItems = kMaxFrameItems) noexcept {
+// A4R2-17: Lightweight SAX observer enforcing JSON nesting depth <= maxDepth and
+// item budget <= maxItems BEFORE constructing a nlohmann::json DOM. Counts each object
+// key, container start (object/array), and scalar value identically to validateMsgPackLimits.
+struct JsonLimitSax final : nlohmann::json_sax<Json> {
+    std::size_t maxDepth;
+    std::size_t maxItems;
     std::size_t depth = 0;
     std::size_t items = 0;
-    bool inString = false;
-    bool escaped = false;
 
-    for (const char c : text) {
-        if (inString) {
-            if (escaped) {
-                escaped = false;
-            } else if (c == '\\') {
-                escaped = true;
-            } else if (c == '"') {
-                inString = false;
-            }
-            continue;
-        }
-        if (c == '"') {
-            inString = true;
-        } else if (c == '{' || c == '[') {
-            ++depth;
-            if (depth > maxDepth) return false;
-            ++items;
-            if (items > maxItems) return false;
-        } else if (c == '}' || c == ']') {
-            if (depth == 0) return false;
-            --depth;
-        } else if (c == ',' || c == ':') {
-            ++items;
-            if (items > maxItems) return false;
-        }
+    JsonLimitSax(std::size_t maxD, std::size_t maxI) noexcept : maxDepth(maxD), maxItems(maxI) {}
+
+    bool countItem() noexcept { return ++items <= maxItems; }
+    bool enterContainer() noexcept {
+        if (++depth > maxDepth) return false;
+        return countItem();
     }
-    return !inString && depth == 0;
+    bool exitContainer() noexcept {
+        if (depth == 0) return false;
+        --depth;
+        return true;
+    }
+
+    bool null() override { return countItem(); }
+    bool boolean(bool) override { return countItem(); }
+    bool number_integer(number_integer_t) override { return countItem(); }
+    bool number_unsigned(number_unsigned_t) override { return countItem(); }
+    bool number_float(number_float_t, const string_t&) override { return countItem(); }
+    bool string(string_t&) override { return countItem(); }
+    bool binary(binary_t&) override { return countItem(); }
+    bool start_object(std::size_t) override { return enterContainer(); }
+    bool key(string_t&) override { return countItem(); }
+    bool end_object() override { return exitContainer(); }
+    bool start_array(std::size_t) override { return enterContainer(); }
+    bool end_array() override { return exitContainer(); }
+    bool parse_error(std::size_t, const std::string&, const nlohmann::detail::exception&) override {
+        return false;
+    }
+};
+
+bool validateJsonLimits(std::string_view text,
+                        std::size_t maxDepth = kMaxFrameNestingDepth,
+                        std::size_t maxItems = kMaxFrameItems) {
+    JsonLimitSax sax(maxDepth, maxItems);
+    return Json::sax_parse(text.begin(), text.end(), &sax, Json::input_format_t::json, true);
 }
 
 bool readBigEndian16(std::span<const std::uint8_t> data, std::size_t& pos, std::uint16_t& out) noexcept {
@@ -362,19 +369,29 @@ std::optional<Json> decodeWsFrame(const net::WsMessage& msg) {
     return parsed;
 }
 
+// A4R2-14: Require affirmative confirmation of text mode and reject any contradictory
+// non-text or non-string mode field (e.g. {"type":"mode","mode":"binary"}).
 bool isSetModeTextAck(const Json& obj) {
     if (!obj.is_object()) return false;
-    if (toLowerAscii(jsonString(obj, "message")) == "mode set to text") return true;
-    if (toLowerAscii(jsonString(obj, "mode")) == "text") return true;
-    const std::string type = toLowerAscii(jsonString(obj, "type"));
-    if (type == "set_mode" || type == "mode_set" || type == "mode") {
-        if (const auto dataIt = obj.find("data"); dataIt != obj.end() && dataIt->is_object()) {
-            const std::string dataMode = toLowerAscii(jsonString(*dataIt, "mode"));
-            if (!dataMode.empty()) return dataMode == "text";
-        }
-        return true;
+
+    std::string topMode;
+    if (const auto modeIt = obj.find("mode"); modeIt != obj.end()) {
+        if (!modeIt->is_string()) return false;
+        topMode = toLowerAscii(modeIt->get<std::string>());
+        if (topMode != "text") return false;
     }
-    return false;
+
+    std::string dataMode;
+    if (const auto dataIt = obj.find("data"); dataIt != obj.end() && dataIt->is_object()) {
+        if (const auto dmIt = dataIt->find("mode"); dmIt != dataIt->end()) {
+            if (!dmIt->is_string()) return false;
+            dataMode = toLowerAscii(dmIt->get<std::string>());
+            if (dataMode != "text") return false;
+        }
+    }
+
+    if (topMode == "text" || dataMode == "text") return true;
+    return toLowerAscii(jsonString(obj, "message")) == "mode set to text";
 }
 
 std::optional<EventKind> parseEventKind(std::string_view raw) noexcept {
@@ -406,16 +423,23 @@ struct WsSlot {
 // queueMutex guards drainScheduled, pendingResync, order, and pendingByKey.
 // Never invokes Receiver::post or user callbacks while holding queueMutex.
 struct SubscriberRecord : std::enable_shared_from_this<SubscriberRecord> {
+    // A4R2-15: Include projectId in coalescing key so cross-project events for the same ID
+    // never overwrite or suppress an in-project change.
     struct Key {
         std::string resourceType;
         std::string id;
+        std::string projectId;
         bool operator==(const Key&) const = default;
     };
     struct KeyHash {
         std::size_t operator()(const Key& k) const noexcept {
-            const std::size_t h1 = std::hash<std::string>{}(k.resourceType);
-            const std::size_t h2 = std::hash<std::string>{}(k.id);
-            return h1 ^ (h2 + 0x9e3779b97f4a7c15ULL + (h1 << 6U) + (h1 >> 2U));
+            std::size_t h = std::hash<std::string>{}(k.resourceType);
+            auto combine = [&](std::size_t v) noexcept {
+                h ^= v + 0x9e3779b97f4a7c15ULL + (h << 6U) + (h >> 2U);
+            };
+            combine(std::hash<std::string>{}(k.id));
+            combine(std::hash<std::string>{}(k.projectId));
+            return h;
         }
     };
 
@@ -426,6 +450,10 @@ struct SubscriberRecord : std::enable_shared_from_this<SubscriberRecord> {
     std::weak_ptr<void> lifetime;
     // Shared with ResourceChangeFeed::State and ServerSession for revocation non-delivery checks.
     std::shared_ptr<std::atomic<bool>> revoked;
+    // A4R2-12: Linked stop tokens so standalone ResourceChangeFeed::shutdown() and revocation
+    // both suppress queued callbacks on the receiver thread.
+    std::stop_token feedStop;
+    std::stop_token revocationStop;
     bool initialResyncSent = false; // guarded by State::mutex
 
     std::mutex queueMutex;
@@ -440,7 +468,64 @@ struct SubscriberRecord : std::enable_shared_from_this<SubscriberRecord> {
     }
 
     bool isInactive() const noexcept {
-        return lifetime.expired() || (revoked && revoked->load(std::memory_order_acquire));
+        return lifetime.expired() ||
+               (revoked && revoked->load(std::memory_order_acquire)) ||
+               feedStop.stop_requested() ||
+               revocationStop.stop_requested();
+    }
+
+    void postDrain() {
+        auto rx = receiver.lock();
+        if (!rx || isInactive()) {
+            std::lock_guard lock(queueMutex);
+            order.clear();
+            pendingByKey.clear();
+            pendingResync = false;
+            drainScheduled = false;
+            return;
+        }
+        // A4R2-16: Guard Receiver::post per subscriber so a throw never skips remaining
+        // subscribers or leaves drainScheduled stuck true.
+        try {
+            rx->post([self = shared_from_this()] { self->drain(); });
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "nodetool::session: receiver->post threw: %s\n", error.what());
+            std::lock_guard lock(queueMutex);
+            order.clear();
+            pendingByKey.clear();
+            pendingResync = true;
+            drainScheduled = false;
+        } catch (...) {
+            std::fprintf(stderr, "nodetool::session: receiver->post threw an unknown exception\n");
+            std::lock_guard lock(queueMutex);
+            order.clear();
+            pendingByKey.clear();
+            pendingResync = true;
+            drainScheduled = false;
+        }
+    }
+
+    // Schedules a drain for already-primed state (e.g. A4R2-13 initial Resync primed under mutex).
+    void scheduleDrain() {
+        if (isInactive()) {
+            std::lock_guard lock(queueMutex);
+            order.clear();
+            pendingByKey.clear();
+            pendingResync = false;
+            drainScheduled = false;
+            return;
+        }
+        bool shouldPost = false;
+        {
+            std::lock_guard lock(queueMutex);
+            if (!isInactive() && !drainScheduled && (pendingResync || !order.empty())) {
+                drainScheduled = true;
+                shouldPost = true;
+            }
+        }
+        if (shouldPost) {
+            postDrain();
+        }
     }
 
     void enqueueAndSchedule(ResourceChangeEvent event) {
@@ -448,12 +533,13 @@ struct SubscriberRecord : std::enable_shared_from_this<SubscriberRecord> {
         bool shouldPost = false;
         {
             std::lock_guard lock(queueMutex);
+            if (isInactive()) return;
             if (event.event == EventKind::Resync) {
                 order.clear();
                 pendingByKey.clear();
                 pendingResync = true;
             } else {
-                Key key{event.resourceType, event.id};
+                Key key{event.resourceType, event.id, event.projectId};
                 const auto it = pendingByKey.find(key);
                 if (it != pendingByKey.end()) {
                     const bool droppedOps = !it->second.ops.empty() || !event.ops.empty();
@@ -477,17 +563,7 @@ struct SubscriberRecord : std::enable_shared_from_this<SubscriberRecord> {
             }
         }
         if (!shouldPost) return;
-
-        auto rx = receiver.lock();
-        if (!rx || isInactive()) {
-            std::lock_guard lock(queueMutex);
-            order.clear();
-            pendingByKey.clear();
-            pendingResync = false;
-            drainScheduled = false;
-            return;
-        }
-        rx->post([self = shared_from_this()] { self->drain(); });
+        postDrain();
     }
 
     void drain() {
@@ -559,7 +635,8 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
     struct RevocationWake {
         std::weak_ptr<State> state;
         void operator()() const noexcept {
-            if (auto live = state.lock()) {
+            const auto weak = state;
+            if (auto live = weak.lock()) {
                 live->stopSource.request_stop();
                 live->cv.notify_all();
             }
@@ -573,6 +650,7 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
 
     bool stopping = false;                                      // guarded by mutex
     bool supervisorRunning = false;                             // guarded by mutex
+    std::size_t activeWsJoins = 0;                              // guarded by mutex (A4R2-5)
     std::thread::id supervisorThreadId;                         // guarded by mutex
     std::vector<std::thread::id> activeCallbackThreads;         // guarded by mutex
     std::thread supervisor;                                     // guarded by mutex
@@ -642,6 +720,7 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
     };
 
     void signalStop() {
+        stopSource.request_stop();
         std::vector<std::shared_ptr<SubscriberRecord>> dropped;
         {
             std::lock_guard lock(mutex);
@@ -651,7 +730,6 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
             dropped.swap(subscribers);
         }
         dropped.clear();
-        stopSource.request_stop();
         cv.notify_all();
     }
 
@@ -945,6 +1023,12 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
             if (options.pingInterval.count() > 0) {
                 req.pingInterval = options.pingInterval;
             }
+            // A4R2-1: Enforce loopback socket address verification on plaintext ws:// with credentials.
+            if (options.egress) {
+                req.egress = options.egress;
+            } else if (!bearerToken.empty() && endpoint->wsOrigin.starts_with("ws://")) {
+                req.egress = net::EgressPolicy::loopbackOnly();
+            }
             req.headers.push_back({"x-nodetool-client", "native-session/0.1.0"});
             if (!bearerToken.empty() && endpoint->allowAuth &&
                 nodetool::net::originOf(req.url) == endpoint->wsOrigin) {
@@ -1025,10 +1109,45 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
             if (toClose && *toClose) {
                 const auto wsStatus = toClose->shutdown(Clock::now() + std::chrono::seconds(2));
                 if (wsStatus == ShutdownStatus::TimedOut) {
-                    // Never block the supervisor thread indefinitely inside ~WebSocket() on a timed-out close.
-                    std::thread([ws = std::move(toClose)]() mutable {
-                        (void)ws->shutdown(Clock::time_point::max());
-                    }).detach();
+                    // A4R2-5: Track outstanding WS close/join count in State so external shutdown()
+                    // never reports Complete while an inline WS callback is still running.
+                    {
+                        std::lock_guard lock(mutex);
+                        ++activeWsJoins;
+                    }
+                    auto self = shared_from_this();
+                    try {
+                        std::thread([ws = std::move(toClose), self = std::move(self)]() mutable {
+                            struct WsJoinGuard {
+                                std::shared_ptr<State> state;
+                                explicit WsJoinGuard(std::shared_ptr<State> s) noexcept : state(std::move(s)) {}
+                                ~WsJoinGuard() {
+                                    {
+                                        std::lock_guard lock(state->mutex);
+                                        if (state->activeWsJoins > 0) --state->activeWsJoins;
+                                    }
+                                    state->supervisorDoneCv.notify_all();
+                                }
+                                WsJoinGuard(const WsJoinGuard&) = delete;
+                                WsJoinGuard& operator=(const WsJoinGuard&) = delete;
+                                WsJoinGuard(WsJoinGuard&&) = delete;
+                                WsJoinGuard& operator=(WsJoinGuard&&) = delete;
+                            };
+                            const WsJoinGuard joinGuard{std::move(self)};
+                            auto localWs = std::move(ws);
+                            (void)localWs->shutdown(Clock::time_point::max());
+                            localWs.reset();
+                        }).detach();
+                    } catch (...) {
+                        {
+                            std::lock_guard lock(mutex);
+                            if (activeWsJoins > 0) --activeWsJoins;
+                        }
+                        supervisorDoneCv.notify_all();
+                        if (toClose && *toClose) {
+                            (void)toClose->shutdown(Clock::time_point::max());
+                        }
+                    }
                 }
             }
 
@@ -1079,11 +1198,37 @@ ResourceChangeFeed::ResourceChangeFeed(ChangeFeedOptions options)
 }
 
 ResourceChangeFeed::~ResourceChangeFeed() {
-    (void)shutdown(Clock::now() + std::chrono::seconds(2));
-    std::lock_guard lock(m_state->mutex);
-    if (m_state->supervisor.joinable() &&
-        m_state->supervisor.get_id() == std::this_thread::get_id()) {
-        m_state->supervisor.detach();
+    try {
+        (void)shutdown(Clock::now() + std::chrono::seconds(2));
+        // A4R2-4: If destruction runs on an owned callback thread (stopOnly), detach self-thread
+        // and hand off any other remaining joinable supervisor thread + State to a short-lived
+        // detached reaper so std::terminate() can never fire.
+        const auto selfId = std::this_thread::get_id();
+        std::thread otherSupervisor;
+        {
+            std::lock_guard lock(m_state->mutex);
+            if (m_state->supervisor.joinable()) {
+                if (m_state->supervisor.get_id() == selfId) {
+                    m_state->supervisor.detach();
+                } else {
+                    otherSupervisor = std::move(m_state->supervisor);
+                }
+            }
+        }
+        if (otherSupervisor.joinable()) {
+            auto state = m_state;
+            try {
+                std::thread([t = std::move(otherSupervisor), state = std::move(state)]() mutable {
+                    if (t.joinable()) t.join();
+                }).detach();
+            } catch (...) {
+                if (otherSupervisor.joinable()) otherSupervisor.detach();
+            }
+        }
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "nodetool::session: ~ResourceChangeFeed shutdown threw: %s\n", error.what());
+    } catch (...) {
+        std::fprintf(stderr, "nodetool::session: ~ResourceChangeFeed shutdown threw an unknown exception\n");
     }
 }
 
@@ -1132,7 +1277,10 @@ Subscription ResourceChangeFeed::subscribe(std::vector<std::string> resourceType
     std::shared_ptr<SubscriberRecord> immediateResyncRecord;
     {
         std::lock_guard lock(m_state->mutex);
-        if (m_state->stopping || m_state->isRevoked()) return {};
+        if (m_state->stopping || m_state->isRevoked() || m_state->stopSource.stop_requested() ||
+            m_state->options.revocationStop.stop_requested()) {
+            return {};
+        }
         const std::uint64_t id = m_state->nextSubscriberId++;
         auto guard = std::make_shared<SubscriptionGuard>(m_state, id);
         auto record = std::make_shared<SubscriberRecord>();
@@ -1142,8 +1290,16 @@ Subscription ResourceChangeFeed::subscribe(std::vector<std::string> resourceType
         record->callback = std::move(fn);
         record->lifetime = guard;
         record->revoked = m_state->revoked;
+        record->feedStop = m_state->stopSource.get_token();
+        record->revocationStop = m_state->options.revocationStop;
         if (m_state->modeReady) {
             record->initialResyncSent = true;
+            // A4R2-13: Prime pendingResync BEFORE publishing into subscribers so an inline
+            // receiver always observes Resync before any concurrent incoming resource_change.
+            {
+                std::lock_guard qLock(record->queueMutex);
+                record->pendingResync = true;
+            }
             immediateResyncRecord = record;
         }
         m_state->subscribers.push_back(std::move(record));
@@ -1157,9 +1313,7 @@ Subscription ResourceChangeFeed::subscribe(std::vector<std::string> resourceType
     }
     m_state->cv.notify_all();
     if (immediateResyncRecord) {
-        ResourceChangeEvent resync;
-        resync.event = EventKind::Resync;
-        immediateResyncRecord->enqueueAndSchedule(std::move(resync));
+        immediateResyncRecord->scheduleDrain();
     }
     return Subscription(std::move(lifetime));
 }
@@ -1171,6 +1325,9 @@ ShutdownStatus ResourceChangeFeed::shutdown(Clock::time_point deadline) {
         return ShutdownStatus::Complete;
     }
 
+    // Signal stop outside m_shutdownMutex.
+    m_state->signalStop();
+
     std::unique_lock shutdownLock(m_shutdownMutex, std::defer_lock);
     if (deadline == Clock::time_point::max()) {
         shutdownLock.lock();
@@ -1181,19 +1338,19 @@ ShutdownStatus ResourceChangeFeed::shutdown(Clock::time_point deadline) {
     m_state->signalStop();
 
     std::thread toJoin;
-    bool supervisorEnded = true;
+    bool drained = false;
     {
         std::unique_lock lock(m_state->mutex);
+        auto drainedPred = [&] { return !m_state->supervisorRunning && m_state->activeWsJoins == 0; };
         if (deadline == Clock::time_point::max()) {
-            m_state->supervisorDoneCv.wait(lock, [&] { return !m_state->supervisorRunning; });
-            supervisorEnded = true;
+            m_state->supervisorDoneCv.wait(lock, drainedPred);
+            drained = true;
         } else {
-            supervisorEnded =
-                m_state->supervisorDoneCv.wait_until(lock, deadline, [&] { return !m_state->supervisorRunning; });
+            drained = m_state->supervisorDoneCv.wait_until(lock, deadline, drainedPred);
         }
-        if (supervisorEnded && m_state->supervisor.joinable()) {
+        if (!m_state->supervisorRunning && m_state->supervisor.joinable()) {
             toJoin = std::move(m_state->supervisor);
-        } else if (!supervisorEnded && m_state->supervisor.joinable()) {
+        } else if (m_state->supervisorRunning && m_state->supervisor.joinable()) {
             // Supervisor exceeded deadline (e.g. blocked authorizer): detach while it retains State.
             m_state->supervisor.detach();
         }
@@ -1201,7 +1358,7 @@ ShutdownStatus ResourceChangeFeed::shutdown(Clock::time_point deadline) {
     if (toJoin.joinable()) {
         toJoin.join();
     }
-    return supervisorEnded ? ShutdownStatus::Complete : ShutdownStatus::TimedOut;
+    return drained ? ShutdownStatus::Complete : ShutdownStatus::TimedOut;
 }
 
 } // namespace nodetool::session

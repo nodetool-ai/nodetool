@@ -51,8 +51,11 @@ Bytes copyStringBytes(std::string_view text) {
 
 // Copyable stop-callback functor (no raw pointers).
 struct ForwardStop {
-    mutable std::stop_source target;
-    void operator()() const noexcept { target.request_stop(); }
+    std::stop_source target;
+    void operator()() const noexcept {
+        auto keepAlive = target;
+        keepAlive.request_stop();
+    }
 };
 
 // Thread-safe. Links two external stop tokens into one stop_source.
@@ -427,9 +430,10 @@ private:
     };
 
     // Caller must hold m_mutex.
+    // A4R2-6: Hold TransferGuard and delay terminal delivery until any in-flight Sink
+    // acknowledgement completes (or the ack callback is destroyed), even while stopping.
     std::optional<Delivery> takeDeliveryLocked() {
-        if (m_delivered || !m_finished) return std::nullopt;
-        if (m_inFlight && !m_state->isStopping()) return std::nullopt;
+        if (m_delivered || !m_finished || m_inFlight) return std::nullopt;
         m_delivered = true;
         Delivery out;
         out.reply = std::exchange(m_reply, {});
@@ -605,9 +609,11 @@ public:
 
     NetTransport(std::shared_ptr<net::Client> client,
                  bool ownsClientShutdown,
-                 std::chrono::milliseconds inactivityTimeout)
+                 std::chrono::milliseconds inactivityTimeout,
+                 std::shared_ptr<const net::EgressPolicy> defaultEgress = {})
         : m_state(std::make_shared<TransportState>(inactivityTimeout)),
           m_client(std::move(client)),
+          m_defaultEgress(std::move(defaultEgress)),
           m_ownsClientShutdown(ownsClientShutdown) {}
 
     NetTransport(const NetTransport&) = delete;
@@ -616,14 +622,41 @@ public:
     ~NetTransport() override {
         try {
             (void)shutdown(Clock::now() + std::chrono::seconds(2));
-            // If destruction runs on a transport-owned thread itself, no external owner remains to join it.
+            // A4R2-4: If destruction runs on an owned callback/background thread (stopOnly),
+            // detach self-thread and hand off any other remaining joinable background threads
+            // + TransportState to a short-lived detached reaper so std::terminate() never fires.
             const auto selfId = std::this_thread::get_id();
-            std::lock_guard lock(m_state->mutex);
-            if (m_state->sessionWatcher.joinable() && m_state->sessionWatcher.get_id() == selfId) {
-                m_state->sessionWatcher.detach();
+            std::thread otherWatcher;
+            std::thread otherWatchdog;
+            {
+                std::lock_guard lock(m_state->mutex);
+                if (m_state->sessionWatcher.joinable()) {
+                    if (m_state->sessionWatcher.get_id() == selfId) {
+                        m_state->sessionWatcher.detach();
+                    } else {
+                        otherWatcher = std::move(m_state->sessionWatcher);
+                    }
+                }
+                if (m_state->watchdog.joinable()) {
+                    if (m_state->watchdog.get_id() == selfId) {
+                        m_state->watchdog.detach();
+                    } else {
+                        otherWatchdog = std::move(m_state->watchdog);
+                    }
+                }
             }
-            if (m_state->watchdog.joinable() && m_state->watchdog.get_id() == selfId) {
-                m_state->watchdog.detach();
+            if (otherWatcher.joinable() || otherWatchdog.joinable()) {
+                auto state = m_state;
+                try {
+                    std::thread([w1 = std::move(otherWatcher), w2 = std::move(otherWatchdog),
+                                 state = std::move(state)]() mutable {
+                        if (w1.joinable()) w1.join();
+                        if (w2.joinable()) w2.join();
+                    }).detach();
+                } catch (...) {
+                    if (otherWatcher.joinable()) otherWatcher.detach();
+                    if (otherWatchdog.joinable()) otherWatchdog.detach();
+                }
             }
         } catch (const std::exception& error) {
             std::fprintf(stderr, "nodetool::session: ~NetTransport shutdown threw: %s\n", error.what());
@@ -662,6 +695,7 @@ public:
         netReq.connectTimeout = std::chrono::milliseconds(15000);
         netReq.timeout = useStream ? std::chrono::milliseconds(0) : kRequestTimeout;
         netReq.maxResponseBytes = sink ? std::numeric_limits<std::uint64_t>::max() : maxBufferedBytes;
+        netReq.egress = request.egress ? request.egress : m_defaultEgress;
 
         bool hasContentType = false;
         netReq.headers.reserve(request.headers.size() + 1);
@@ -769,6 +803,9 @@ public:
             return ShutdownStatus::Complete;
         }
 
+        // Signal stop and cancel transfer stop links outside m_shutdownMutex.
+        m_state->signalStop();
+
         std::unique_lock shutdownLock(m_shutdownMutex, std::defer_lock);
         if (deadline == Clock::time_point::max()) {
             shutdownLock.lock();
@@ -776,7 +813,7 @@ public:
             return ShutdownStatus::TimedOut;
         }
 
-        // Close admission and cancel sessionStop + all per-transfer stop links outside mutex.
+        // Ensure any concurrent admission raced before signalStop is also stopped.
         m_state->signalStop();
 
         std::thread toJoinWatcher;
@@ -815,6 +852,7 @@ private:
     std::shared_ptr<TransportState> m_state;
     // Shared with ServerSession when constructed from an external Client; uniquely owned otherwise.
     std::shared_ptr<net::Client> m_client;
+    std::shared_ptr<const net::EgressPolicy> m_defaultEgress;
     const bool m_ownsClientShutdown;
     std::timed_mutex m_shutdownMutex;
 };
@@ -829,11 +867,15 @@ std::unique_ptr<Transport> makeTransport(unsigned connections,
 
 std::unique_ptr<Transport> makeTransport(std::shared_ptr<nodetool::net::Client> client,
                                          bool ownsClientShutdown,
-                                         std::chrono::milliseconds streamInactivityTimeout) {
+                                         std::chrono::milliseconds streamInactivityTimeout,
+                                         std::shared_ptr<const nodetool::net::EgressPolicy> defaultEgress) {
     if (!client) {
-        return makeTransport(6, streamInactivityTimeout);
+        auto ownedClient = std::make_shared<net::Client>(makeClientOptions(6));
+        return std::make_unique<NetTransport>(std::move(ownedClient), true, streamInactivityTimeout,
+                                              std::move(defaultEgress));
     }
-    return std::make_unique<NetTransport>(std::move(client), ownsClientShutdown, streamInactivityTimeout);
+    return std::make_unique<NetTransport>(std::move(client), ownsClientShutdown, streamInactivityTimeout,
+                                          std::move(defaultEgress));
 }
 
 } // namespace nodetool::session

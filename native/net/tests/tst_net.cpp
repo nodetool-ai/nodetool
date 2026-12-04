@@ -4592,31 +4592,67 @@ void testWsHostAndProxyPolicy() {
                     "A4-3: pinnedExchange Step 1 contacted system proxy");
         }
 
-        // Step 2 targeting a non-loopback URL after a loopback Step 1 must also disable proxy
-        // (and refuse opening any new socket) without contacting the mock proxy.
-        {
+        // A4R2-18: Step 1 AND Step 2 targeting the SAME non-loopback hostname (resolved to
+        // loopback via CURLOPT_RESOLVE) must both bypass the system proxy (proxy receives 0
+        // connections) and succeed directly against the origin on one pinned TCP socket.
+        // Test BOTH with an explicit EgressPolicy allowing that test origin AND with egress==nullptr.
+        for (const bool withPolicy : {true, false}) {
             LoopbackServer target;
+            const std::string host = "pinned-proxy-same-origin.test";
+            const std::string origin = "http://" + host + ":" + std::to_string(target.port());
+
+            ClientOptions opts;
+            opts.useSystemProxy = true;
+            if (withPolicy) {
+                OriginRule rule;
+                rule.id = "pinned-same-origin-test";
+                rule.origins = {origin};
+                rule.allowLoopback = true;
+                opts.egress = EgressPolicy::allowlist({rule});
+            }
+
+            nodetool::net::detail::ClientTestHooks hooks;
+            hooks.resolveEntries = {
+                host + ":" + std::to_string(target.port()) + ":127.0.0.1",
+            };
+            Client pinnedClient =
+                nodetool::net::detail::makeClientWithTestHooksForTest(std::move(opts), std::move(hooks));
+
+            const int proxyBefore = proxy.acceptCount();
             Request step1;
-            step1.url = target.origin() + "/echo";
+            step1.url = origin + "/ready";
             step1.connectTimeout = 1500ms;
             step1.timeout = 1500ms;
             bool builtStep2 = false;
-            auto res = client
+            auto res = pinnedClient
                            .pinnedExchange(
                                std::move(step1),
-                               [&](const Response&) -> Result<Request> {
+                               [&](const Response& ready) -> Result<Request> {
+                                   require(ready.head.status == 200, "A4R2-18: Step 1 probe did not return 200");
                                    builtStep2 = true;
                                    Request step2;
-                                   step2.url = "http://pinned-proxy-step2.invalid/trpc";
-                                   step2.connectTimeout = 1000ms;
-                                   step2.timeout = 1000ms;
+                                   step2.method = "POST";
+                                   step2.url = origin + "/trpc";
+                                   step2.headers = {{"Authorization", "Bearer pinned-direct"}};
+                                   step2.body = bytesOf(R"({"direct":true})");
+                                   step2.connectTimeout = 1500ms;
+                                   step2.timeout = 1500ms;
                                    return step2;
                                })
                            .wait();
-            require(builtStep2, "A4-3: expected Step 2 builder to run");
-            require(!res.has_value(), "A4-3: expected Step 2 to fail without opening proxy socket");
-            require(proxy.acceptCount() == acceptsBeforePinned,
-                    "A4-3: pinnedExchange Step 2 contacted system proxy");
+            require(builtStep2, "A4R2-18: expected Step 2 builder to run");
+            require(res.has_value() && res.value().head.status == 200,
+                    "A4R2-18: same-origin non-loopback pinnedExchange failed: " +
+                        (res ? std::to_string(res.value().head.status) : res.error().message));
+            require(target.acceptCount() == 1,
+                    "A4R2-18: expected 1 direct TCP connection to origin, got " +
+                        std::to_string(target.acceptCount()));
+            require(target.requests().size() == 2,
+                    "A4R2-18: expected both Step 1 and Step 2 to reach origin directly");
+            require(proxy.acceptCount() == proxyBefore,
+                    "A4R2-18: same-origin non-loopback pinnedExchange contacted system proxy");
+            require(pinnedClient.shutdown(Clock::now() + 2s) == ShutdownStatus::Complete,
+                    "A4R2-18: pinnedClient shutdown failed");
         }
     }
 

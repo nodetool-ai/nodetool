@@ -222,8 +222,11 @@ template<class T> Op<T> failedOp(Error error) {
 
 // Copyable stop-callback functor (no raw pointers).
 struct ForwardStop {
-    mutable std::stop_source target;
-    void operator()() const noexcept { target.request_stop(); }
+    std::stop_source target;
+    void operator()() const noexcept {
+        auto keepAlive = target;
+        keepAlive.request_stop();
+    }
 };
 
 // Thread-safe. Links two external stop tokens into one stop_source.
@@ -314,6 +317,7 @@ Op<Response> pinnedIdentityExchange(nodetool::net::Client& client,
     probe.priority = request.priority;
     probe.maxRedirects = 0;
     probe.maxResponseBytes = kMaxResponseBytes;
+    probe.egress = request.egress;
     if (deadline) {
         probe.deadline = *deadline;
         probe.connectTimeout = std::chrono::milliseconds(timeoutMs);
@@ -384,6 +388,7 @@ Op<Response> pinnedIdentityExchange(nodetool::net::Client& client,
             step2.maxRedirects = 0;
             step2.maxResponseBytes =
                 req.maxResponseBytes > 0 ? static_cast<std::uint64_t>(req.maxResponseBytes) : kMaxResponseBytes;
+            step2.egress = req.egress;
             if (state->deadline) {
                 const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(*state->deadline - Clock::now());
                 const auto clamped = std::max(std::chrono::milliseconds(1), left);

@@ -605,6 +605,7 @@ public:
     LoopbackServer& operator=(const LoopbackServer&) = delete;
 
     std::string baseUrl() const { return "http://127.0.0.1:" + std::to_string(m_state->port); }
+    std::uint16_t port() const noexcept { return m_state->port; }
     int accepted() const {
         std::lock_guard lock(m_state->mutex);
         return m_state->accepted;
@@ -2042,6 +2043,1112 @@ void testTransportDrainAndSizeCap() {
     }
 }
 
+// A4R2-1, A4R2-2, A4R2-3, A4R2-9, A4R2-11:
+// - Plaintext http:// with credentials rejects non-loopback resolved IP on HTTP, pinned, and WS
+// - Inline cancellation callback calling shutdown() never deadlocks on m_shutdownMutex
+// - Pinned tRPC inline completion calling shutdown() never deadlocks against external shutdown (TSan)
+// - Atomic pendingId claim guarantees exactly-once completion
+// - Dropping last ServerSession ref while callTrpc/authorize runs on worker thread exits cleanly
+void testSessionA4R2LoopbackAndShutdown() {
+    const std::string kSecret = "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899";
+
+    // 1. A4R2-1: Plaintext http://ip6-localhost with credentials MUST block non-loopback resolved IP.
+    {
+        LoopbackServer srv(
+            [](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+                return {200, R"({"result":{"data":{"ok":1}}})", {}, true};
+            },
+            {}, kSecret, false);
+
+        const std::string portStr = std::to_string(srv.port());
+        const std::string aliasBase = "http://ip6-localhost:" + portStr;
+
+        auto makeSharedTestClient = [](net::ClientOptions cOpts, net::detail::ClientTestHooks hooks) {
+            struct Box {
+                net::Client client;
+                Box(net::ClientOptions o, net::detail::ClientTestHooks h)
+                    : client(net::detail::makeClientWithTestHooksForTest(std::move(o), std::move(h))) {}
+            };
+            auto box = std::make_shared<Box>(std::move(cOpts), std::move(hooks));
+            auto* clientPtr = &box->client;
+            return std::shared_ptr<net::Client>(std::move(box), clientPtr);
+        };
+
+        // 1a. Non-loopback resolution (93.184.216.34) MUST be blocked at socket creation for
+        //     callTrpc, transport().send(), pinnedRequest(), and pinned callTrpc!
+        {
+            net::detail::ClientTestHooks hooks;
+            hooks.resolveEntries = {"ip6-localhost:" + portStr + ":93.184.216.34"};
+            auto client = makeSharedTestClient(net::ClientOptions{}, std::move(hooks));
+
+            SessionOptions opts;
+            opts.baseUrl = aliasBase;
+            opts.token = "secret-plaintext-tok";
+            opts.expectedInstance = kSecret;
+            auto created = nodetool::session::detail::createSessionWithClientForTest(std::move(opts), client);
+            CHECK(created);
+            auto session = std::move(created).value();
+            CHECK(session->egressPolicy() != nullptr);
+
+            // Verify egress policy blocks non-loopback sockaddr on ws:// too.
+            const auto wsRoute = session->egressPolicy()->classify("ws://ip6-localhost:" + portStr + "/ws");
+            CHECK(wsRoute.kind == net::EgressRoute::Kind::Public);
+            sockaddr_in publicAddr{};
+            publicAddr.sin_family = AF_INET;
+            ::inet_pton(AF_INET, "93.184.216.34", &publicAddr.sin_addr);
+            publicAddr.sin_port = htons(srv.port());
+            CHECK(!session->egressPolicy()->isAddressAllowed(
+                wsRoute, reinterpret_cast<const sockaddr*>(&publicAddr)));
+            sockaddr_in loopbackAddr{};
+            loopbackAddr.sin_family = AF_INET;
+            loopbackAddr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            loopbackAddr.sin_port = htons(srv.port());
+            CHECK(session->egressPolicy()->isAddressAllowed(
+                wsRoute, reinterpret_cast<const sockaddr*>(&loopbackAddr)));
+
+            // Pinned callTrpc blocked with NotGranted
+            auto rPinnedTrpc = session->callTrpc("settings.list", "{}", false).wait();
+            CHECK(!rPinnedTrpc && rPinnedTrpc.error().code == Errc::NotGranted);
+
+            // Direct pinnedRequest blocked with NotGranted
+            Request pReq;
+            pReq.url = aliasBase + "/trpc/settings.list";
+            auto rPinnedReq = session->pinnedRequest(pReq, 2000, {});
+            CHECK(!rPinnedReq && rPinnedReq.error().code == Errc::NotGranted);
+
+            // Direct transport().send() blocked with NotGranted
+            std::promise<Result<Response>> trP;
+            auto trF = trP.get_future();
+            Request tReq;
+            tReq.url = aliasBase + "/trpc/settings.list";
+            session->transport().send(std::move(tReq), [&](Result<Response> r) { trP.set_value(std::move(r)); }, {});
+            CHECK(trF.wait_for(3s) == std::future_status::ready);
+            auto rTr = trF.get();
+            CHECK(!rTr && rTr.error().code == Errc::NotGranted);
+
+            CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        }
+
+        // 1b. Non-pinned plaintext http://ip6-localhost resolving to non-loopback is also blocked,
+        //     while resolving to 127.0.0.1 succeeds cleanly.
+        {
+            net::detail::ClientTestHooks hooksBad;
+            hooksBad.resolveEntries = {"ip6-localhost:" + portStr + ":93.184.216.34"};
+            auto clientBad = makeSharedTestClient(net::ClientOptions{}, std::move(hooksBad));
+            SessionOptions optsBad;
+            optsBad.baseUrl = aliasBase;
+            optsBad.token = "secret-plaintext-tok";
+            auto createdBad = nodetool::session::detail::createSessionWithClientForTest(std::move(optsBad), clientBad);
+            CHECK(createdBad);
+            auto rBad = createdBad.value()->callTrpc("settings.list", "{}", false).wait();
+            CHECK(!rBad && rBad.error().code == Errc::NotGranted);
+            CHECK(createdBad.value()->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+
+            net::detail::ClientTestHooks hooksGood;
+            hooksGood.resolveEntries = {"ip6-localhost:" + portStr + ":127.0.0.1"};
+            auto clientGood = makeSharedTestClient(net::ClientOptions{}, std::move(hooksGood));
+            SessionOptions optsGood;
+            optsGood.baseUrl = aliasBase;
+            optsGood.token = "secret-plaintext-tok";
+            auto createdGood =
+                nodetool::session::detail::createSessionWithClientForTest(std::move(optsGood), clientGood);
+            CHECK(createdGood);
+            auto rGood = createdGood.value()->callTrpc("settings.list", "{}", false).wait();
+            CHECK(rGood && rGood.value().find("1") != std::string::npos);
+            CHECK(createdGood.value()->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        }
+    }
+
+    // 2. A4R2-2 & A4R2-9: Inline cancellation callback calling shutdown() must NOT deadlock on
+    //    m_shutdownMutex, and each pending callTrpc completes exactly once.
+    {
+        LoopbackServer srv([](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+            LoopbackServer::HttpResp r;
+            r.stall = true;
+            return r;
+        });
+        std::promise<void> authStarted;
+        auto authStartedFut = authStarted.get_future();
+        std::atomic<bool> started{false};
+
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.accountKey = "acct-reentrant-cancel";
+        opts.authorizer = [&](std::stop_token st) -> Result<Authorization> {
+            if (!started.exchange(true)) authStarted.set_value();
+            for (int i = 0; i < 200 && !st.stop_requested(); ++i) {
+                std::this_thread::sleep_for(5ms);
+            }
+            return nodetool::detail::cancelled();
+        };
+        auto created = ServerSession::create(std::move(opts));
+        CHECK(created);
+        auto session = std::move(created).value();
+
+        auto rx = std::make_shared<TestReceiver>();
+        std::atomic<int> completionCount{0};
+        std::atomic<bool> reentrantShutdownOk{false};
+        auto task = session->callTrpc("settings.list", "{}", false)
+                        .then(rx, [&](Result<std::string> res) {
+                            ++completionCount;
+                            CHECK(!res && res.error().code == Errc::Cancelled);
+                            const auto st = session->shutdown(std::chrono::steady_clock::now() + 2s);
+                            if (st == ShutdownStatus::Complete) {
+                                reentrantShutdownOk.store(true, std::memory_order_release);
+                            }
+                        });
+        CHECK(authStartedFut.wait_for(2s) == std::future_status::ready);
+        CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        CHECK(completionCount.load() == 1);
+        CHECK(reentrantShutdownOk.load(std::memory_order_acquire));
+    }
+
+    // 3. A4R2-3: Pinned tRPC inline completion calling shutdown() concurrently with external
+    //    shutdown() waiting on m_client->shutdown() must NOT deadlock (verified under TSan).
+    {
+        LoopbackServer srv(
+            [](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+                return {200, R"({"result":{"data":{"pinned":true}}})", {}, true};
+            },
+            {}, kSecret, false);
+
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.token = "tok-pinned-inline";
+        opts.expectedInstance = kSecret;
+        auto created = ServerSession::create(std::move(opts));
+        CHECK(created);
+        auto session = std::move(created).value();
+
+        auto rx = std::make_shared<TestReceiver>();
+        std::promise<void> inCallback;
+        auto inCallbackFut = inCallback.get_future();
+        std::promise<void> releaseCallback;
+        auto releaseCallbackFut = releaseCallback.get_future();
+        std::promise<ShutdownStatus> inlineStatus;
+        auto inlineStatusFut = inlineStatus.get_future();
+
+        auto task = session->callTrpc("settings.list", "{}", false)
+                        .then(rx, [&](Result<std::string> res) {
+                            CHECK(res && res.value().find("true") != std::string::npos);
+                            inCallback.set_value();
+                            // Wait briefly so external shutdown() is concurrently waiting on m_client->shutdown().
+                            (void)releaseCallbackFut.wait_for(3s);
+                            inlineStatus.set_value(session->shutdown(std::chrono::steady_clock::now() + 2s));
+                        });
+
+        CHECK(inCallbackFut.wait_for(3s) == std::future_status::ready);
+        std::future<ShutdownStatus> extFut = std::async(std::launch::async, [&] {
+            return session->shutdown(std::chrono::steady_clock::now() + 3s);
+        });
+        std::this_thread::sleep_for(30ms);
+        releaseCallback.set_value();
+
+        CHECK(inlineStatusFut.wait_for(3s) == std::future_status::ready);
+        CHECK(inlineStatusFut.get() == ShutdownStatus::Complete);
+        CHECK(extFut.wait_for(3s) == std::future_status::ready);
+        CHECK(extFut.get() == ShutdownStatus::Complete);
+    }
+
+    // 4. A4R2-11: Dropping the last ServerSession shared_ptr while callTrpc/authorize runs on a
+    //    worker thread must NOT self-join Lane or deadlock/leak.
+    {
+        LoopbackServer srv([](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+            return {200, R"({"result":{"data":{"ok":true}}})", {}, true};
+        });
+        std::promise<void> authEntered;
+        auto authEnteredFut = authEntered.get_future();
+        std::promise<void> allowAuthExit;
+        auto allowAuthExitFut = allowAuthExit.get_future();
+
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.accountKey = "acct-last-ref";
+        opts.authorizer = [&](std::stop_token) -> Result<Authorization> {
+            authEntered.set_value();
+            (void)allowAuthExitFut.wait_for(3s);
+            return Authorization{"tok-last", {}};
+        };
+        auto created = ServerSession::create(std::move(opts));
+        CHECK(created);
+        auto session = std::move(created).value();
+
+        auto op = session->callTrpc("settings.list", "{}", false);
+        CHECK(authEnteredFut.wait_for(3s) == std::future_status::ready);
+        // Drop the last external reference while auth/work job is active, then let it finish.
+        session.reset();
+        allowAuthExit.set_value();
+        auto res = std::move(op).wait();
+        CHECK(res.has_value());
+        // Give any short-lived reaper thread a moment to finish cleanly before process exit.
+        std::this_thread::sleep_for(50ms);
+    }
+}
+
+// A4R2-7, A4R2-8, A4R2-10: Per-waiter cancellation + cancelling slow authorizer when last waiter
+// cancels + fresh next refresh; throwing authorize callbacks; per-waiter recheck during fan-out.
+void testSessionA4R2AuthCoordinator() {
+    LoopbackServer srv([](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+        return {200, R"({"result":{"data":{}}})", {}, true};
+    });
+
+    // 1. A4R2-7a: Two waiters share a slow refresh; cancelling Waiter 1 completes Waiter 1 promptly
+    //    without waiting for the slow refresh, while Waiter 2 receives the fresh Authorization.
+    {
+        std::promise<void> authEntered;
+        auto authEnteredFut = authEntered.get_future();
+        std::promise<void> releaseAuth;
+        auto releaseAuthFut = releaseAuth.get_future();
+        std::atomic<int> authCalls{0};
+
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.accountKey = "acct-a4r2-7a";
+        opts.authorizer = [&](std::stop_token) -> Result<Authorization> {
+            if (authCalls.fetch_add(1) == 0) authEntered.set_value();
+            (void)releaseAuthFut.wait_for(3s);
+            return Authorization{"tok-fresh", {}};
+        };
+        auto created = ServerSession::create(std::move(opts));
+        CHECK(created);
+        auto session = std::move(created).value();
+
+        std::stop_source stop1;
+        std::promise<Result<Authorization>> p1;
+        auto f1 = p1.get_future();
+        std::promise<Result<Authorization>> p2;
+        auto f2 = p2.get_future();
+
+        session->authorize([&](Result<Authorization> r) { p1.set_value(std::move(r)); }, stop1.get_token());
+        CHECK(authEnteredFut.wait_for(2s) == std::future_status::ready);
+        session->authorize([&](Result<Authorization> r) { p2.set_value(std::move(r)); }, {});
+
+        // Cancel Waiter 1 while authorizer is still blocked -> Waiter 1 completes promptly!
+        stop1.request_stop();
+        CHECK(f1.wait_for(500ms) == std::future_status::ready);
+        auto r1 = f1.get();
+        CHECK(!r1 && r1.error().code == Errc::Cancelled);
+
+        // Waiter 2 must still be waiting until authorizer finishes, then receive "tok-fresh".
+        CHECK(f2.wait_for(30ms) == std::future_status::timeout);
+        releaseAuth.set_value();
+        CHECK(f2.wait_for(2s) == std::future_status::ready);
+        auto r2 = f2.get();
+        CHECK(r2 && r2.value().token == "tok-fresh");
+        CHECK(authCalls.load() == 1);
+        CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 2. A4R2-7b: Cancelling the LAST active waiter cancels the in-flight authorizer stop_source,
+    //    and a subsequent authorize() starts a fresh refresh cleanly and succeeds.
+    {
+        std::promise<void> firstEntered;
+        auto firstEnteredFut = firstEntered.get_future();
+        std::atomic<bool> firstSawStop{false};
+        std::atomic<int> callNum{0};
+
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.accountKey = "acct-a4r2-7b";
+        opts.authorizer = [&](std::stop_token st) -> Result<Authorization> {
+            const int n = callNum.fetch_add(1);
+            if (n == 0) {
+                firstEntered.set_value();
+                for (int i = 0; i < 400 && !st.stop_requested(); ++i) {
+                    std::this_thread::sleep_for(5ms);
+                }
+                firstSawStop.store(st.stop_requested(), std::memory_order_release);
+                return nodetool::detail::cancelled();
+            }
+            CHECK(!st.stop_requested());
+            return Authorization{"tok-second-gen", {}};
+        };
+        auto created = ServerSession::create(std::move(opts));
+        CHECK(created);
+        auto session = std::move(created).value();
+
+        std::stop_source stop1;
+        std::promise<Result<Authorization>> p1;
+        auto f1 = p1.get_future();
+        session->authorize([&](Result<Authorization> r) { p1.set_value(std::move(r)); }, stop1.get_token());
+        CHECK(firstEnteredFut.wait_for(2s) == std::future_status::ready);
+
+        // Cancel the sole waiter -> completes promptly AND cancels authorizer #1.
+        stop1.request_stop();
+        CHECK(f1.wait_for(500ms) == std::future_status::ready);
+        auto r1 = f1.get();
+        CHECK(!r1 && r1.error().code == Errc::Cancelled);
+
+        // Immediately start a fresh authorize() -> starts gen 2 cleanly and succeeds!
+        std::promise<Result<Authorization>> p2;
+        auto f2 = p2.get_future();
+        session->authorize([&](Result<Authorization> r) { p2.set_value(std::move(r)); }, {});
+        CHECK(f2.wait_for(3s) == std::future_status::ready);
+        auto r2 = f2.get();
+        CHECK(r2 && r2.value().token == "tok-second-gen");
+        CHECK(firstSawStop.load(std::memory_order_acquire));
+        CHECK(callNum.load() == 2);
+        CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 3. A4R2-8: Throwing authorize() waiter callback (both fan-out and immediate) never escapes
+    //    or skips remaining waiters.
+    {
+        std::promise<void> authEntered;
+        auto authEnteredFut = authEntered.get_future();
+        std::promise<void> releaseAuth;
+        auto releaseAuthFut = releaseAuth.get_future();
+
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.accountKey = "acct-a4r2-8";
+        opts.authorizer = [&](std::stop_token) -> Result<Authorization> {
+            authEntered.set_value();
+            (void)releaseAuthFut.wait_for(3s);
+            return Authorization{"tok-throw-safe", {}};
+        };
+        auto created = ServerSession::create(std::move(opts));
+        CHECK(created);
+        auto session = std::move(created).value();
+
+        std::promise<Result<Authorization>> p2;
+        auto f2 = p2.get_future();
+        session->authorize([](Result<Authorization>) { throw std::runtime_error("waiter1 boom"); }, {});
+        CHECK(authEnteredFut.wait_for(2s) == std::future_status::ready);
+        session->authorize([&](Result<Authorization> r) { p2.set_value(std::move(r)); }, {});
+        releaseAuth.set_value();
+
+        CHECK(f2.wait_for(2s) == std::future_status::ready);
+        auto r2 = f2.get();
+        CHECK(r2 && r2.value().token == "tok-throw-safe");
+
+        // Immediate path (pre-cancelled stop token) throwing callback must not escape authorize().
+        std::stop_source preStopped;
+        preStopped.request_stop();
+        session->authorize([](Result<Authorization>) { throw std::runtime_error("immediate boom"); },
+                           preStopped.get_token());
+
+        CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 4. A4R2-10: Recheck isRevoked(), checkSignedOut(), and individual waiter cancellation
+    //    immediately before invoking EACH waiter's callback during fan-out.
+    {
+        std::atomic<bool> signedOutFlag{false};
+        std::promise<void> authEntered;
+        auto authEnteredFut = authEntered.get_future();
+        std::promise<void> releaseAuth;
+        auto releaseAuthFut = releaseAuth.get_future();
+
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.accountKey = "acct-a4r2-10";
+        opts.authorizer = [&](std::stop_token) -> Result<Authorization> {
+            authEntered.set_value();
+            (void)releaseAuthFut.wait_for(3s);
+            return Authorization{"tok-fanout", [&] { return signedOutFlag.load(std::memory_order_acquire); }};
+        };
+        auto created = ServerSession::create(std::move(opts));
+        CHECK(created);
+        auto session = std::move(created).value();
+
+        std::stop_source stop2;
+        std::promise<Result<Authorization>> p1;
+        auto f1 = p1.get_future();
+        std::promise<Result<Authorization>> p2;
+        auto f2 = p2.get_future();
+        std::promise<Result<Authorization>> p3;
+        auto f3 = p3.get_future();
+
+        // Waiter 1 succeeds, and during its callback cancels Waiter 2 AND flips signedOutFlag!
+        session->authorize(
+            [&](Result<Authorization> r) {
+                stop2.request_stop();
+                signedOutFlag.store(true, std::memory_order_release);
+                p1.set_value(std::move(r));
+            },
+            {});
+        CHECK(authEnteredFut.wait_for(2s) == std::future_status::ready);
+        session->authorize([&](Result<Authorization> r) { p2.set_value(std::move(r)); }, stop2.get_token());
+        session->authorize([&](Result<Authorization> r) { p3.set_value(std::move(r)); }, {});
+
+        releaseAuth.set_value();
+        CHECK(f1.wait_for(2s) == std::future_status::ready);
+        CHECK(f2.wait_for(2s) == std::future_status::ready);
+        CHECK(f3.wait_for(2s) == std::future_status::ready);
+
+        auto r1 = f1.get();
+        auto r2 = f2.get();
+        auto r3 = f3.get();
+        CHECK(r1 && r1.value().token == "tok-fanout");
+        CHECK(!r2 && (r2.error().code == Errc::Cancelled || r2.error().code == Errc::SignedOut));
+        CHECK(!r3 && r3.error().code == Errc::SignedOut);
+        CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+}
+
+// A4R2-4 (NetTransport destruction on inline callback thread with joinable background threads) &
+// A4R2-6 (StreamBridge holds TransferGuard until slow async Sink acknowledges during shutdown).
+void testTransportA4R2SinkAndReaper() {
+    // 1. A4R2-6: Slow async Sink ack during shutdown(deadline).
+    {
+        const std::string payload(32768, 'S');
+        LoopbackServer srv([&](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+            LoopbackServer::HttpResp r;
+            r.status = 200;
+            r.body = payload;
+            r.chunkSize = 4096;
+            r.chunkDelayMs = 10;
+            return r;
+        });
+        auto transport = makeTransport(2, 5s);
+
+        std::mutex ackMu;
+        std::function<void(Result<void>)> heldAck;
+        std::promise<void> firstChunkArrived;
+        auto firstChunkFut = firstChunkArrived.get_future();
+        std::atomic<bool> sawFirst{false};
+        std::atomic<bool> replyDelivered{false};
+        std::promise<Result<Response>> replyP;
+        auto replyF = replyP.get_future();
+
+        Request req;
+        req.url = srv.baseUrl() + "/stream";
+        transport->send(
+            std::move(req),
+            [&](Bytes, std::function<void(Result<void>)> ack) {
+                if (!sawFirst.exchange(true)) {
+                    {
+                        std::lock_guard lock(ackMu);
+                        heldAck = std::move(ack);
+                    }
+                    firstChunkArrived.set_value();
+                } else {
+                    ack({});
+                }
+            },
+            [&](Result<Response> r) {
+                replyDelivered.store(true, std::memory_order_release);
+                replyP.set_value(std::move(r));
+            },
+            {});
+
+        CHECK(firstChunkFut.wait_for(3s) == std::future_status::ready);
+        // Shutdown with tight deadline while Sink still holds unacknowledged buffer -> MUST return TimedOut!
+        const auto s1 = transport->shutdown(std::chrono::steady_clock::now() + 80ms);
+        CHECK(s1 == ShutdownStatus::TimedOut);
+        CHECK(!replyDelivered.load(std::memory_order_acquire));
+
+        // Now acknowledge the in-flight Sink chunk -> terminal reply delivers & shutdown completes!
+        std::function<void(Result<void>)> ackToRun;
+        {
+            std::lock_guard lock(ackMu);
+            ackToRun = std::move(heldAck);
+        }
+        CHECK(static_cast<bool>(ackToRun));
+        ackToRun({});
+        CHECK(replyF.wait_for(3s) == std::future_status::ready);
+        CHECK(replyDelivered.load(std::memory_order_acquire));
+        CHECK(transport->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 2. A4R2-4: Destroying the last owner of NetTransport from inside an inline reply callback
+    //    while both sessionWatcher and watchdog threads are joinable must NOT call std::terminate().
+    {
+        LoopbackServer srv([](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+            return {200, "ok-body", {}, true};
+        });
+        std::shared_ptr<Transport> transport = makeTransport(2, 500ms);
+        transport->watchSession([] { return false; }, [] {});
+
+        // Trigger watchdog creation via a streaming request, then drop last owner inside reply!
+        std::promise<void> destroyedInCallback;
+        auto destroyedFut = destroyedInCallback.get_future();
+        std::mutex holderMu;
+        std::shared_ptr<Transport> holder = transport;
+        transport.reset();
+
+        Request req;
+        req.url = srv.baseUrl() + "/drop-on-reply";
+        req.accept = [](int status, const std::map<std::string, std::string>&) { return status == 200; };
+        holder->send(
+            std::move(req),
+            [&](Result<Response> r) {
+                CHECK(r.has_value());
+                std::shared_ptr<Transport> toDrop;
+                {
+                    std::lock_guard lock(holderMu);
+                    toDrop = std::move(holder);
+                }
+                toDrop.reset(); // Destroys NetTransport on net::Client callback thread while watcher+watchdog exist!
+                destroyedInCallback.set_value();
+            },
+            {});
+        CHECK(destroyedFut.wait_for(3s) == std::future_status::ready);
+        std::this_thread::sleep_for(50ms);
+    }
+}
+
+// A4R2-4 (ResourceChangeFeed inline destruction), A4R2-5 (tracked WS join timeout),
+// A4R2-12 (standalone shutdown suppresses queued callbacks), A4R2-13 (late-sub Resync ordering),
+// A4R2-14 (reject contradictory non-text set_mode), A4R2-15 (projectId in coalescing key),
+// A4R2-16 (throwing Receiver::post recovery), A4R2-17 (JSON SAX + MsgPack exact depth & item limits).
+void testFeedA4R2Hardening() {
+    class ManualReceiver final : public Receiver {
+    public:
+        void post(std::function<void()> fn) override {
+            {
+                std::lock_guard lock(mutex);
+                queue.push_back(std::move(fn));
+            }
+            cv.notify_all();
+        }
+        std::thread::id callbackThread() const noexcept override { return std::this_thread::get_id(); }
+        bool waitQueued(std::size_t minCount, std::chrono::milliseconds timeout) {
+            std::unique_lock lock(mutex);
+            return cv.wait_for(lock, timeout, [&] { return queue.size() >= minCount; });
+        }
+        void drainAll() {
+            for (;;) {
+                std::function<void()> fn;
+                {
+                    std::lock_guard lock(mutex);
+                    if (queue.empty()) return;
+                    fn = std::move(queue.front());
+                    queue.erase(queue.begin());
+                }
+                fn();
+            }
+        }
+        mutable std::mutex mutex;
+        std::condition_variable cv;
+        std::vector<std::function<void()>> queue;
+    };
+
+    // 1. A4R2-4: Destroying the last owner of ResourceChangeFeed from inside an inline subscriber
+    //    callback (on the WS worker thread while supervisor is joinable) must NOT call std::terminate().
+    {
+        LoopbackServer srv(
+            {},
+            [](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+               const std::atomic<bool>& stop) {
+                (void)readClientWsFrame(fd, buf, stop);
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
+                while (!stop.load(std::memory_order_acquire)) {
+                    if (pollReadable(fd, 20) > 0) {
+                        char tmp[64];
+                        if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                    }
+                }
+            });
+
+        ChangeFeedOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.pingInterval = 0ms;
+        auto feed = std::make_shared<ResourceChangeFeed>(std::move(opts));
+        auto rx = std::make_shared<TestReceiver>();
+        std::mutex holderMu;
+        std::shared_ptr<ResourceChangeFeed> holder = std::move(feed);
+        std::promise<void> dropped;
+        auto droppedFut = dropped.get_future();
+        std::atomic<bool> once{false};
+        auto sub = holder->subscribe(rx, [&](const ResourceChangeEvent&) {
+            if (!once.exchange(true)) {
+                std::shared_ptr<ResourceChangeFeed> toDrop;
+                {
+                    std::lock_guard lock(holderMu);
+                    toDrop = std::move(holder);
+                }
+                toDrop.reset(); // Destroys ResourceChangeFeed on WS callback thread while supervisor is joinable!
+                dropped.set_value();
+            }
+        });
+        CHECK(droppedFut.wait_for(3s) == std::future_status::ready);
+        std::this_thread::sleep_for(50ms);
+    }
+
+    // 2. A4R2-5: Slow inline WS callback (> 2s) keeps activeWsJoins > 0 so external shutdown()
+    //    returns TimedOut until the callback finishes, then Complete.
+    {
+        LoopbackServer srv(
+            {},
+            [](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+               const std::atomic<bool>& stop) {
+                (void)readClientWsFrame(fd, buf, stop);
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
+                while (!stop.load(std::memory_order_acquire)) {
+                    if (pollReadable(fd, 20) > 0) {
+                        char tmp[64];
+                        if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                    }
+                }
+            });
+
+        ChangeFeedOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.pingInterval = 0ms;
+        ResourceChangeFeed feed(std::move(opts));
+        auto rx = std::make_shared<TestReceiver>();
+
+        std::promise<void> enteredCb;
+        auto enteredCbFut = enteredCb.get_future();
+        std::promise<void> releaseCb;
+        auto releaseCbFut = releaseCb.get_future();
+        std::atomic<bool> once{false};
+        auto sub = feed.subscribe(rx, [&](const ResourceChangeEvent&) {
+            if (!once.exchange(true)) {
+                enteredCb.set_value();
+                (void)releaseCbFut.wait_for(5s);
+            }
+        });
+
+        CHECK(enteredCbFut.wait_for(3s) == std::future_status::ready);
+        // Supervisor's internal WS close waits 2s, then hands off to tracked activeWsJoins thread.
+        // External shutdown with 2.2s deadline MUST still return TimedOut while callback is blocked!
+        const auto timedOut = feed.shutdown(std::chrono::steady_clock::now() + 2200ms);
+        CHECK(timedOut == ShutdownStatus::TimedOut);
+
+        releaseCb.set_value();
+        CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 3. A4R2-12: Standalone ResourceChangeFeed::shutdown() suppresses already-queued callbacks.
+    {
+        std::promise<void> sent;
+        auto sentFut = sent.get_future();
+        LoopbackServer srv(
+            {},
+            [&](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+                const std::atomic<bool>& stop) {
+                (void)readClientWsFrame(fd, buf, stop);
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
+                (void)sendAll(
+                    fd,
+                    encodeServerWsFrame(
+                        0x1U,
+                        R"({"type":"resource_change","resource_type":"asset","event":"created","resource":{"id":"q1"}})"));
+                sent.set_value();
+                while (!stop.load(std::memory_order_acquire)) {
+                    if (pollReadable(fd, 20) > 0) {
+                        char tmp[64];
+                        if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                    }
+                }
+            });
+
+        ChangeFeedOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.pingInterval = 0ms;
+        ResourceChangeFeed feed(std::move(opts)); // Standalone (no ServerSession / no shared revoked flag!)
+        auto manualRx = std::make_shared<ManualReceiver>();
+        std::atomic<int> delivered{0};
+        auto sub = feed.subscribe(manualRx, [&](const ResourceChangeEvent&) { ++delivered; });
+        CHECK(sentFut.wait_for(3s) == std::future_status::ready);
+        CHECK(manualRx->waitQueued(1, 3s));
+
+        CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        manualRx->drainAll();
+        CHECK(delivered.load() == 0);
+        // New subscription after stop must be inert.
+        auto subAfter = feed.subscribe(manualRx, [&](const ResourceChangeEvent&) { ++delivered; });
+        manualRx->drainAll();
+        CHECK(delivered.load() == 0);
+    }
+
+    // 4. A4R2-13: Late subscriber on already-modeReady feed ALWAYS observes Resync before any
+    //    concurrent incoming resource_change.
+    {
+        std::atomic<bool> readyToBurst{false};
+        LoopbackServer srv(
+            {},
+            [&](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+                const std::atomic<bool>& stop) {
+                (void)readClientWsFrame(fd, buf, stop);
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
+                while (!readyToBurst.load(std::memory_order_acquire) && !stop.load(std::memory_order_acquire)) {
+                    std::this_thread::sleep_for(2ms);
+                }
+                for (int i = 0; i < 40 && !stop.load(std::memory_order_acquire); ++i) {
+                    const std::string frame =
+                        R"({"type":"resource_change","resource_type":"asset","event":"updated","resource":{"id":"b)" +
+                        std::to_string(i) + R"("}})";
+                    (void)sendAll(fd, encodeServerWsFrame(0x1U, frame));
+                    std::this_thread::sleep_for(1ms);
+                }
+                while (!stop.load(std::memory_order_acquire)) {
+                    if (pollReadable(fd, 20) > 0) {
+                        char tmp[64];
+                        if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                    }
+                }
+            });
+
+        ChangeFeedOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.pingInterval = 0ms;
+        ResourceChangeFeed feed(std::move(opts));
+        auto rx = std::make_shared<TestReceiver>();
+        std::promise<void> firstReady;
+        auto firstReadyFut = firstReady.get_future();
+        std::atomic<bool> firstSeen{false};
+        auto sub1 = feed.subscribe(rx, [&](const ResourceChangeEvent& ev) {
+            if (ev.event == EventKind::Resync && !firstSeen.exchange(true)) {
+                firstReady.set_value();
+            }
+        });
+        CHECK(firstReadyFut.wait_for(3s) == std::future_status::ready);
+        readyToBurst.store(true, std::memory_order_release);
+
+        // Subscribe multiple late inline subscribers during active burst: EVERY ONE must see Resync FIRST!
+        for (int s = 0; s < 5; ++s) {
+            std::mutex evMu;
+            std::vector<EventKind> kinds;
+            auto lateSub = feed.subscribe(rx, [&](const ResourceChangeEvent& ev) {
+                std::lock_guard lock(evMu);
+                kinds.push_back(ev.event);
+            });
+            std::this_thread::sleep_for(6ms);
+            std::lock_guard lock(evMu);
+            CHECK(!kinds.empty() && kinds.front() == EventKind::Resync);
+        }
+        CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 5. A4R2-14: Contradictory non-text set_mode frames MUST NOT set modeReady or emit Resync.
+    {
+        std::promise<void> sendRealAck;
+        auto sendRealAckFut = sendRealAck.get_future();
+        LoopbackServer srv(
+            {},
+            [&](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+                const std::atomic<bool>& stop) {
+                (void)readClientWsFrame(fd, buf, stop);
+                // Send contradictory / ambiguous frames that MUST NOT trigger modeReady.
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"type":"mode","mode":"binary"})"));
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"type":"mode_set","data":{"mode":"binary"}})"));
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"type":"mode"})"));
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text","mode":"binary"})"));
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"type":"mode","mode":123})"));
+                (void)sendRealAckFut.wait_for(3s);
+                // Now send affirmative text mode confirmation.
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"type":"mode","mode":"text"})"));
+                while (!stop.load(std::memory_order_acquire)) {
+                    if (pollReadable(fd, 20) > 0) {
+                        char tmp[64];
+                        if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                    }
+                }
+            });
+
+        ChangeFeedOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.pingInterval = 0ms;
+        ResourceChangeFeed feed(std::move(opts));
+        auto rx = std::make_shared<TestReceiver>();
+        std::atomic<int> resyncCount{0};
+        std::mutex m;
+        std::condition_variable cv;
+        auto sub = feed.subscribe(rx, [&](const ResourceChangeEvent& ev) {
+            if (ev.event == EventKind::Resync) {
+                ++resyncCount;
+                cv.notify_all();
+            }
+        });
+        std::this_thread::sleep_for(120ms);
+        CHECK(resyncCount.load() == 0);
+        sendRealAck.set_value();
+        {
+            std::unique_lock lock(m);
+            CHECK(cv.wait_for(lock, 3s, [&] { return resyncCount.load() >= 1; }));
+        }
+        CHECK(resyncCount.load() == 1);
+        CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 6. A4R2-15: Cross-project events with the same (resourceType, id) and distinct projectId
+    //    must NOT overwrite/suppress each other when coalesced.
+    {
+        std::promise<void> sent;
+        auto sentFut = sent.get_future();
+        LoopbackServer srv(
+            {},
+            [&](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+                const std::atomic<bool>& stop) {
+                (void)readClientWsFrame(fd, buf, stop);
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
+                (void)sendAll(
+                    fd,
+                    encodeServerWsFrame(
+                        0x1U,
+                        R"({"type":"resource_change","resource_type":"workflow","event":"updated","resource":{"id":"shared-id","project_id":"proj-a","updated_at":"t1"}})"));
+                (void)sendAll(
+                    fd,
+                    encodeServerWsFrame(
+                        0x1U,
+                        R"({"type":"resource_change","resource_type":"workflow","event":"updated","resource":{"id":"shared-id","project_id":"proj-b","updated_at":"t2"}})"));
+                sent.set_value();
+                while (!stop.load(std::memory_order_acquire)) {
+                    if (pollReadable(fd, 20) > 0) {
+                        char tmp[64];
+                        if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                    }
+                }
+            });
+
+        ChangeFeedOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.pingInterval = 0ms;
+        ResourceChangeFeed feed(std::move(opts));
+        auto manualRx = std::make_shared<ManualReceiver>();
+        std::vector<ResourceChangeEvent> received;
+        auto sub = feed.subscribe(manualRx, [&](const ResourceChangeEvent& ev) { received.push_back(ev); });
+        CHECK(sentFut.wait_for(3s) == std::future_status::ready);
+        std::this_thread::sleep_for(60ms);
+        manualRx->drainAll();
+
+        bool sawProjA = false;
+        bool sawProjB = false;
+        for (const auto& ev : received) {
+            if (ev.id == "shared-id" && ev.projectId == "proj-a") sawProjA = true;
+            if (ev.id == "shared-id" && ev.projectId == "proj-b") sawProjB = true;
+        }
+        CHECK(sawProjA && sawProjB);
+        CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 7. A4R2-16: Throwing Receiver::post on one subscriber preserves delivery for other
+    //    subscribers and recovers via pendingResync on subsequent events.
+    {
+        class FlakyReceiver final : public Receiver {
+        public:
+            void post(std::function<void()> fn) override {
+                if (throwNext.exchange(false, std::memory_order_acq_rel)) {
+                    throw std::runtime_error("receiver queue overloaded");
+                }
+                fn();
+            }
+            std::thread::id callbackThread() const noexcept override { return std::this_thread::get_id(); }
+            std::atomic<bool> throwNext{true};
+        };
+
+        std::promise<void> sendSecond;
+        auto sendSecondFut = sendSecond.get_future();
+        LoopbackServer srv(
+            {},
+            [&](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+                const std::atomic<bool>& stop) {
+                (void)readClientWsFrame(fd, buf, stop);
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
+                (void)sendAll(
+                    fd,
+                    encodeServerWsFrame(
+                        0x1U,
+                        R"({"type":"resource_change","resource_type":"asset","event":"created","resource":{"id":"e1"}})"));
+                (void)sendSecondFut.wait_for(3s);
+                (void)sendAll(
+                    fd,
+                    encodeServerWsFrame(
+                        0x1U,
+                        R"({"type":"resource_change","resource_type":"asset","event":"created","resource":{"id":"e2"}})"));
+                while (!stop.load(std::memory_order_acquire)) {
+                    if (pollReadable(fd, 20) > 0) {
+                        char tmp[64];
+                        if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                    }
+                }
+            });
+
+        ChangeFeedOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.pingInterval = 0ms;
+        ResourceChangeFeed feed(std::move(opts));
+        auto flakyRx = std::make_shared<FlakyReceiver>();
+        auto healthyRx = std::make_shared<TestReceiver>();
+
+        std::mutex mu;
+        std::condition_variable cv;
+        std::vector<ResourceChangeEvent> flakyEvents;
+        std::vector<ResourceChangeEvent> healthyEvents;
+
+        auto sub1 = feed.subscribe(flakyRx, [&](const ResourceChangeEvent& ev) {
+            std::lock_guard lock(mu);
+            flakyEvents.push_back(ev);
+            cv.notify_all();
+        });
+        auto sub2 = feed.subscribe(healthyRx, [&](const ResourceChangeEvent& ev) {
+            std::lock_guard lock(mu);
+            healthyEvents.push_back(ev);
+            cv.notify_all();
+        });
+
+        {
+            std::unique_lock lock(mu);
+            CHECK(cv.wait_for(lock, 3s, [&] {
+                return std::ranges::any_of(healthyEvents, [](const auto& e) { return e.id == "e1"; });
+            }));
+        }
+        sendSecond.set_value();
+        {
+            std::unique_lock lock(mu);
+            CHECK(cv.wait_for(lock, 3s, [&] {
+                return std::ranges::any_of(flakyEvents, [](const auto& e) { return e.id == "e2"; });
+            }));
+            // Flaky subscriber must have recovered with a Resync before/with e2!
+            CHECK(std::ranges::any_of(flakyEvents, [](const auto& e) { return e.event == EventKind::Resync; }));
+        }
+        CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 8. A4R2-17: Exact boundary tests for depth 32 vs 33 AND item count 100,000 vs 100,001
+    //    (including flat object with 50,000 scalar members = 100,001 items) on BOTH JSON and MsgPack.
+    {
+        auto buildDepthJson = [](int depth, std::string_view id) {
+            // Outer object = depth 1; (depth - 1) nested arrays inside "d" reach exact `depth`.
+            std::string s = R"({"type":"resource_change","resource_type":"asset","event":"updated","resource":{"id":")";
+            s += id;
+            s += R"("},"d":)";
+            for (int i = 1; i < depth; ++i) s.push_back('[');
+            for (int i = 1; i < depth; ++i) s.push_back(']');
+            s.push_back('}');
+            return s;
+        };
+
+        auto buildExactItemsJson = [](std::size_t totalItems, std::string_view id) {
+            // Overhead: root { (1) + type/val (2) + resource_type/val (2) + event/val (2)
+            // + resource/{ (2) + id/val (2) + pad/[ (2) = 13 items.
+            const std::size_t padCount = totalItems - 13U;
+            std::string s;
+            s.reserve(padCount * 2U + 128U);
+            s += R"({"type":"resource_change","resource_type":"asset","event":"updated","resource":{"id":")";
+            s += id;
+            s += R"("},"pad":[)";
+            for (std::size_t i = 0; i < padCount; ++i) {
+                if (i > 0) s.push_back(',');
+                s.push_back('0');
+            }
+            s += "]}";
+            return s;
+        };
+
+        auto buildFlatMembersJson = [](std::size_t memberCount) {
+            // Flat object with `memberCount` scalar members = 1 + 2 * memberCount items.
+            // Uses type="resource_resync" as member #1 so acceptance triggers a Resync event.
+            std::string s;
+            s.reserve(memberCount * 14U + 64U);
+            s += R"({"type":"resource_resync")";
+            for (std::size_t i = 1; i < memberCount; ++i) {
+                s += R"(,"k)";
+                s += std::to_string(i);
+                s += R"(":0)";
+            }
+            s.push_back('}');
+            return s;
+        };
+
+        auto toMsgPackString = [](const std::string& jsonText) {
+            const Json parsed = Json::parse(jsonText);
+            const auto bytes = Json::to_msgpack(parsed);
+            return std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        };
+
+        // Pre-build test frames outside the accept thread to keep timing crisp.
+        const std::string jsonDepth32 = buildDepthJson(32, "j-d32");
+        const std::string jsonDepth33 = buildDepthJson(33, "j-d33");
+        const std::string mpDepth32 = toMsgPackString(buildDepthJson(32, "m-d32"));
+        const std::string mpDepth33 = toMsgPackString(buildDepthJson(33, "m-d33"));
+
+        const std::string jsonItems100k = buildExactItemsJson(100000U, "j-100k");
+        const std::string jsonItems100k1 = buildExactItemsJson(100001U, "j-100k1");
+        const std::string mpItems100k = toMsgPackString(buildExactItemsJson(100000U, "m-100k"));
+        const std::string mpItems100k1 = toMsgPackString(buildExactItemsJson(100001U, "m-100k1"));
+
+        // Flat object with 50,000 scalar members = 100,001 items (rejected) vs 49,999 = 99,999 items (accepted).
+        const std::string jsonFlat50k = buildFlatMembersJson(50000U);
+        const std::string mpFlat50k = toMsgPackString(jsonFlat50k);
+        const std::string jsonFlat49999 = buildFlatMembersJson(49999U);
+        const std::string mpFlat49999 = toMsgPackString(jsonFlat49999);
+
+        LoopbackServer srv(
+            {},
+            [&](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+                const std::atomic<bool>& stop) {
+                (void)readClientWsFrame(fd, buf, stop);
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
+
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, jsonDepth32));
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, jsonDepth33));
+                (void)sendAll(fd, encodeServerWsFrame(0x2U, mpDepth32));
+                (void)sendAll(fd, encodeServerWsFrame(0x2U, mpDepth33));
+
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, jsonItems100k));
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, jsonItems100k1));
+                (void)sendAll(fd, encodeServerWsFrame(0x2U, mpItems100k));
+                (void)sendAll(fd, encodeServerWsFrame(0x2U, mpItems100k1));
+
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, jsonFlat50k));
+                (void)sendAll(fd, encodeServerWsFrame(0x2U, mpFlat50k));
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, jsonFlat49999));
+                (void)sendAll(fd, encodeServerWsFrame(0x2U, mpFlat49999));
+
+                // Final sentinel proving all frames above were processed.
+                (void)sendAll(
+                    fd,
+                    encodeServerWsFrame(
+                        0x1U,
+                        R"({"type":"resource_change","resource_type":"asset","event":"created","resource":{"id":"limits-done"}})"));
+
+                while (!stop.load(std::memory_order_acquire)) {
+                    if (pollReadable(fd, 20) > 0) {
+                        char tmp[64];
+                        if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                    }
+                }
+            });
+
+        ChangeFeedOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.pingInterval = 0ms;
+        ResourceChangeFeed feed(std::move(opts));
+        auto rx = std::make_shared<TestReceiver>();
+
+        std::mutex mu;
+        std::condition_variable cv;
+        std::vector<std::string> ids;
+        int resyncs = 0;
+        auto sub = feed.subscribe(rx, [&](const ResourceChangeEvent& ev) {
+            std::lock_guard lock(mu);
+            if (ev.event == EventKind::Resync) {
+                ++resyncs;
+            } else {
+                ids.push_back(ev.id);
+            }
+            cv.notify_all();
+        });
+
+        {
+            std::unique_lock lock(mu);
+            CHECK(cv.wait_for(lock, 10s, [&] {
+                return std::ranges::find(ids, "limits-done") != ids.end();
+            }));
+            auto hasId = [&](std::string_view id) {
+                return std::ranges::find(ids, id) != ids.end();
+            };
+            CHECK(hasId("j-d32"));
+            CHECK(!hasId("j-d33"));
+            CHECK(hasId("m-d32"));
+            CHECK(!hasId("m-d33"));
+            CHECK(hasId("j-100k"));
+            CHECK(!hasId("j-100k1"));
+            CHECK(hasId("m-100k"));
+            CHECK(!hasId("m-100k1"));
+            // 1 initial set_mode Resync + 2 accepted 49,999-member flat Resyncs = 3 total
+            // (both 50,000-member = 100,001-item JSON and MsgPack frames MUST be rejected!).
+            CHECK(resyncs == 3);
+        }
+        CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+}
+
 void runCase(std::string_view name) {
     if (name == "transport_buffered_stream") testTransportBufferedStream();
     else if (name == "transport_backpressure_cancel") testTransportBackpressureCancel();
@@ -2056,6 +3163,10 @@ void runCase(std::string_view name) {
     else if (name == "session_shared_trpc") testSessionSharedTrpc();
     else if (name == "session_origin_credentials") testSessionOriginCredentials();
     else if (name == "session_auth_revocation_cancel") testSessionAuthRevocationCancel();
+    else if (name == "session_a4r2_loopback_and_shutdown") testSessionA4R2LoopbackAndShutdown();
+    else if (name == "session_a4r2_auth_coordinator") testSessionA4R2AuthCoordinator();
+    else if (name == "transport_a4r2_sink_and_reaper") testTransportA4R2SinkAndReaper();
+    else if (name == "feed_a4r2_hardening") testFeedA4R2Hardening();
     else throw std::runtime_error("unknown test case: " + std::string(name));
 }
 

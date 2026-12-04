@@ -87,7 +87,11 @@ if(BUILD_TESTING)
             feed_hardening
             session_shared_trpc
             session_origin_credentials
-            session_auth_revocation_cancel)
+            session_auth_revocation_cancel
+            session_a4r2_loopback_and_shutdown
+            session_a4r2_auth_coordinator
+            transport_a4r2_sink_and_reaper
+            feed_a4r2_hardening)
         add_test(NAME server_session_${case} COMMAND tst_server_session ${case})
         set_tests_properties(server_session_${case} PROPERTIES TIMEOUT 30)
     endforeach()
@@ -100,6 +104,10 @@ if(BUILD_TESTING)
             server_session_feed_unsubscribe_shutdown
             server_session_feed_hardening
             server_session_session_auth_revocation_cancel
+            server_session_session_a4r2_loopback_and_shutdown
+            server_session_session_a4r2_auth_coordinator
+            server_session_transport_a4r2_sink_and_reaper
+            server_session_feed_a4r2_hardening
             PROPERTIES
             ENVIRONMENT "TSAN_OPTIONS=ignore_noninstrumented_modules=0")
     endif()

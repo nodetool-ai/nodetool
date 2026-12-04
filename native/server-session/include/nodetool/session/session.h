@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -49,6 +50,15 @@ struct SessionOptions {
     std::chrono::milliseconds feedConnectTimeout{15000};
     std::chrono::milliseconds feedPingInterval{30000};
 };
+
+class ServerSession;
+namespace detail {
+// Test-only factory injecting a pre-built net::Client (e.g. with CURLOPT_RESOLVE hooks) while
+// preserving all ServerSession::create() origin, credential, and loopback-egress checks.
+Result<std::shared_ptr<ServerSession>> createSessionWithClientForTest(
+    SessionOptions options,
+    std::shared_ptr<nodetool::net::Client> client);
+} // namespace detail
 
 // Thread-safe shared session owning one nodetool::net::Client, one Transport, one single-flight
 // authorization & revocation coordinator, and one lazy ResourceChangeFeed. Shared across
@@ -108,21 +118,37 @@ public:
     // Signals stop across all subsystems without joining threads. Safe to call from any thread.
     void requestStop();
 
-    // Returns true if `id` is a session-owned thread (feed, auth, transport, or work lane).
+    // Returns true if `id` is a session-owned thread (feed, auth, transport, work lane, or callback).
     bool isOwnedThread(std::thread::id id) const noexcept;
 
     // Shuts down the change feed, transport, auth lane, work lane, and shared net::Client within deadline.
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline =
                                 std::chrono::steady_clock::time_point::max());
 
+    // Optional egress policy enforced on every session request (non-null for plaintext http:// with credentials).
+    std::shared_ptr<const nodetool::net::EgressPolicy> egressPolicy() const noexcept { return m_egressPolicy; }
+
 private:
     struct PrivateTag {};
     struct AuthCoordinator;
+    struct ActiveThreadRegistry;
+    struct LocalThreadGuard;
+    struct ActiveThreadGuard;
+
+    static Result<std::shared_ptr<ServerSession>> createImpl(
+        SessionOptions options,
+        std::shared_ptr<nodetool::net::Client> injectedClient);
+    std::optional<Completion<std::string>> claimPendingTrpc(std::uint64_t id);
+
+    friend Result<std::shared_ptr<ServerSession>> detail::createSessionWithClientForTest(
+        SessionOptions options,
+        std::shared_ptr<nodetool::net::Client> client);
 
 public:
     ServerSession(PrivateTag,
                   SessionOptions options,
                   std::string baseOrigin,
+                  std::shared_ptr<const nodetool::net::EgressPolicy> egressPolicy,
                   std::shared_ptr<nodetool::net::Client> client,
                   std::shared_ptr<Transport> transport,
                   std::shared_ptr<AuthCoordinator> auth);
@@ -134,6 +160,10 @@ private:
     const std::string m_token;
     const std::string m_accountKey;
     const std::string m_expectedInstance;
+    // Shared with net::Client, Transport, and ResourceChangeFeed for plaintext loopback enforcement.
+    std::shared_ptr<const nodetool::net::EgressPolicy> m_egressPolicy;
+    // Shared with ActiveThreadGuard so worker/callback thread IDs stay registered until after ~ServerSession().
+    std::shared_ptr<ActiveThreadRegistry> m_activeThreads;
     // Shared with Transport and ResourceChangeFeed so HTTP, pinned exchanges, and WS reuse one client.
     std::shared_ptr<nodetool::net::Client> m_client;
     // Shared weakly with AuthCoordinator for watchSession registration without raw pointers.
@@ -147,7 +177,7 @@ private:
     std::shared_ptr<Lane> m_work;                                       // guarded by m_mutex
     std::uint64_t m_nextTrpcId = 1;                                     // guarded by m_mutex
     std::unordered_map<std::uint64_t, Completion<std::string>> m_pendingTrpc; // guarded by m_mutex
-    std::vector<std::thread::id> m_activeWorkThreads;                   // guarded by m_mutex
+    std::atomic<bool> m_stopRequested{false};
     std::stop_source m_stop;
     std::timed_mutex m_shutdownMutex;
 };

@@ -51,6 +51,8 @@ struct ChangeFeedOptions {
     std::shared_ptr<std::atomic<bool>> revoked;
     std::stop_token revocationStop;
     std::function<void()> onRevoked;
+    // Optional egress policy override (e.g. loopback-only for plaintext ws:// with credentials).
+    std::shared_ptr<const nodetool::net::EgressPolicy> egress;
 };
 
 // Thread-safe lazy WebSocket client for NodeTool's /ws resource_change feed.
