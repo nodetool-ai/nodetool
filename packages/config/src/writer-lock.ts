@@ -16,6 +16,145 @@ export const WRITER_LOCK_FILE = "writer.lock";
 export const SERVER_INSTANCE_FILE = "server.instance.json";
 export const SERVER_INSTANCE_LOCK_FILE = "server.instance.lock";
 
+export const ALLOWED_LOCK_FILE_NAMES: ReadonlySet<string> = new Set([
+  WRITER_LOCK_FILE,
+  SERVER_INSTANCE_LOCK_FILE
+]);
+
+export const RESERVED_DB_CONTROL_FILES: ReadonlySet<string> = new Set([
+  WRITER_LOCK_FILE,
+  SERVER_INSTANCE_FILE,
+  SERVER_INSTANCE_LOCK_FILE
+]);
+
+function resolveAllowedLockFileName(lockFileName?: string): string {
+  const resolved = lockFileName ?? WRITER_LOCK_FILE;
+  if (!ALLOWED_LOCK_FILE_NAMES.has(resolved)) {
+    throw new Error(
+      `Unsupported lockFileName "${resolved}". Allowed lock filenames: ${[...ALLOWED_LOCK_FILE_NAMES].join(", ")}.`
+    );
+  }
+  return resolved;
+}
+
+export class ReservedDbPathError extends Error {
+  readonly dbPath: string;
+  readonly controlFile: string;
+
+  constructor(dbPath: string, controlFile: string) {
+    super(
+      `SQLite database path "${dbPath}" collides with reserved control file "${controlFile}". Choose a different DB_PATH.`
+    );
+    this.name = "ReservedDbPathError";
+    this.dbPath = dbPath;
+    this.controlFile = controlFile;
+  }
+}
+
+export type SqliteTarget =
+  | { readonly transient: true; readonly sqlitePath: string }
+  | { readonly transient: false; readonly rawDiskPath: string };
+
+const ALLOWED_DISK_URI_MODES = new Set(["rw", "rwc"]);
+const ALLOWED_DISK_URI_CACHES = new Set(["shared", "private"]);
+
+/**
+ * Classify a SQLite database target as either genuinely transient (`""`,
+ * `":memory:"`, `file::memory:...`, or `file:...mode=memory...`) or
+ * disk-backed, resolving disk-backed `file:` URIs to their local filesystem
+ * path using SQLite URI rules and rejecting unsupported URI spellings.
+ */
+export function classifySqliteTarget(rawDbPath: string): SqliteTarget {
+  if (rawDbPath === "" || rawDbPath === ":memory:") {
+    return { transient: true, sqlitePath: rawDbPath };
+  }
+
+  if (/^file:/i.test(rawDbPath)) {
+    const afterScheme = rawDbPath.slice("file:".length);
+    const hashIdx = afterScheme.indexOf("#");
+    const withoutHash = hashIdx === -1 ? afterScheme : afterScheme.slice(0, hashIdx);
+    const queryIdx = withoutHash.indexOf("?");
+    const pathSegment = queryIdx === -1 ? withoutHash : withoutHash.slice(0, queryIdx);
+    const queryString = queryIdx === -1 ? "" : withoutHash.slice(queryIdx + 1);
+    const params = new URLSearchParams(queryString);
+    const mode = params.get("mode")?.toLowerCase();
+
+    if (mode === "memory" || pathSegment === ":memory:" || pathSegment === "") {
+      return { transient: true, sqlitePath: ":memory:" };
+    }
+
+    for (const [key, value] of params.entries()) {
+      const normalizedKey = key.toLowerCase();
+      const normalizedValue = value.toLowerCase();
+      if (normalizedKey === "mode" && ALLOWED_DISK_URI_MODES.has(normalizedValue)) {
+        continue;
+      }
+      if (normalizedKey === "cache" && ALLOWED_DISK_URI_CACHES.has(normalizedValue)) {
+        continue;
+      }
+      throw new Error(
+        `Unsupported SQLite file: URI query parameter "${key}=${value}" in "${rawDbPath}".`
+      );
+    }
+
+    let rawPath: string;
+    if (pathSegment.startsWith("//")) {
+      const afterSlashes = pathSegment.slice(2);
+      const slashIdx = afterSlashes.indexOf("/");
+      const authority = slashIdx === -1 ? afterSlashes : afterSlashes.slice(0, slashIdx);
+      if (authority !== "" && authority.toLowerCase() !== "localhost") {
+        throw new Error(
+          `Unsupported SQLite file: URI authority "${authority}" in "${rawDbPath}".`
+        );
+      }
+      rawPath = slashIdx === -1 ? "" : afterSlashes.slice(slashIdx);
+      if (/^\/[a-zA-Z]:\//.test(rawPath)) {
+        rawPath = rawPath.slice(1);
+      }
+    } else {
+      rawPath = pathSegment;
+    }
+
+    let decodedPath: string;
+    try {
+      decodedPath = decodeURIComponent(rawPath);
+    } catch {
+      throw new Error(`Malformed percent-encoding in SQLite file: URI "${rawDbPath}".`);
+    }
+
+    if (decodedPath === "" || decodedPath === ":memory:") {
+      return { transient: true, sqlitePath: ":memory:" };
+    }
+
+    return { transient: false, rawDiskPath: resolve(decodedPath) };
+  }
+
+  return { transient: false, rawDiskPath: resolve(rawDbPath) };
+}
+
+/**
+ * Reject collisions between a canonical SQLite database path and reserved
+ * lock/discovery files (`writer.lock`, `server.instance.lock`,
+ * `server.instance.json`), including symlinks in `dbDir` pointing to the DB.
+ */
+export async function assertNotReservedDbControlFile(
+  canonicalDbPath: string,
+  dbDir: string = dirname(canonicalDbPath)
+): Promise<void> {
+  const fileName = basename(canonicalDbPath);
+  if (RESERVED_DB_CONTROL_FILES.has(fileName.toLowerCase())) {
+    throw new ReservedDbPathError(canonicalDbPath, fileName);
+  }
+  for (const controlFile of RESERVED_DB_CONTROL_FILES) {
+    const controlPath = join(dbDir, controlFile);
+    if (!existsSync(controlPath)) continue;
+    const canonicalControlPath = await realpath(controlPath).catch(() => null);
+    if (canonicalControlPath !== null && canonicalControlPath === canonicalDbPath) {
+      throw new ReservedDbPathError(canonicalDbPath, controlFile);
+    }
+  }
+}
+
 /**
  * Windows byte-range lock sentinel outside the UTF-8 holder metadata region
  * (offset 1 GiB = 0x40000000, length 1 byte) so contending processes can read
@@ -98,11 +237,13 @@ export class WriterLockBusyError extends Error {
   readonly lockPath: string;
   readonly holder?: WriterLockMetadata;
 
-  constructor(lockPath: string, holder?: WriterLockMetadata | string) {
+  constructor(lockPath: string, holder?: WriterLockMetadata | string | null) {
     const resolvedHolder =
-      typeof holder === "string"
-        ? parseWriterLockHolder(holder)
-        : (holder ?? readWriterLockHolder(lockPath));
+      holder === null
+        ? undefined
+        : typeof holder === "string"
+          ? parseWriterLockHolder(holder)
+          : (holder ?? readWriterLockHolder(lockPath));
     super(formatWriterLockBusyMessage(resolvedHolder));
     this.name = "WriterLockBusyError";
     this.lockPath = lockPath;
@@ -147,16 +288,24 @@ export async function resolveCanonicalDbLocation(
   rawDbPath: string
 ): Promise<CanonicalDbLocation> {
   const absolute = resolve(rawDbPath);
+  const rawName = basename(absolute);
+  if (RESERVED_DB_CONTROL_FILES.has(rawName.toLowerCase())) {
+    throw new ReservedDbPathError(absolute, rawName);
+  }
   if (existsSync(absolute)) {
     const canonicalDbPath = await realpath(absolute);
-    return { dbDir: dirname(canonicalDbPath), dbPath: canonicalDbPath };
+    const dbDir = dirname(canonicalDbPath);
+    await assertNotReservedDbControlFile(canonicalDbPath, dbDir);
+    return { dbDir, dbPath: canonicalDbPath };
   }
   const parent = dirname(absolute);
   await mkdir(parent, { recursive: true });
   const canonicalDir = await realpath(parent);
+  const canonicalDbPath = join(canonicalDir, rawName);
+  await assertNotReservedDbControlFile(canonicalDbPath, canonicalDir);
   return {
     dbDir: canonicalDir,
-    dbPath: join(canonicalDir, basename(absolute))
+    dbPath: canonicalDbPath
   };
 }
 
@@ -475,7 +624,7 @@ async function releaseChild(child: ChildProcess, lockPath: string): Promise<void
 
 export type TryAcquireDetailedResult =
   | { status: "locked"; handle: WriterLockHandle }
-  | { status: "busy"; lockPath: string; holder?: WriterLockMetadata };
+  | { status: "busy"; lockPath: string; holder: WriterLockMetadata | null };
 
 function normalizeTryAcquireOptions(
   instanceIdOrOptions?: string | TryAcquireWriterLockOptions,
@@ -499,9 +648,9 @@ export async function tryAcquireWriterLockDetailed(
   dbDir: string,
   options: TryAcquireWriterLockOptions = {}
 ): Promise<TryAcquireDetailedResult> {
+  const lockFileName = resolveAllowedLockFileName(options.lockFileName);
   await mkdir(dbDir, { recursive: true });
   const canonicalDir = await realpath(dbDir);
-  const lockFileName = options.lockFileName ?? WRITER_LOCK_FILE;
   const lockPath = join(canonicalDir, lockFileName);
 
   const existingInProcess = inProcessLocks.get(lockPath);
@@ -559,7 +708,7 @@ export async function tryAcquireWriterLockDetailed(
       return {
         status: "busy",
         lockPath,
-        holder: parseWriterLockHolder(attempt.holder) ?? readWriterLockHolder(lockPath)
+        holder: parseWriterLockHolder(attempt.holder) ?? null
       };
     }
     lastError = attempt.error;
@@ -600,11 +749,11 @@ export async function acquireWriterLock(
   dbDir: string,
   options: AcquireWriterLockOptions = {}
 ): Promise<WriterLockHandle> {
+  const lockFileName = resolveAllowedLockFileName(options.lockFileName);
   const timeoutMs = options.timeoutMs ?? 15_000;
   const pollMs = options.pollMs ?? 50;
   await mkdir(dbDir, { recursive: true });
   const canonicalDir = await realpath(dbDir);
-  const lockFileName = options.lockFileName ?? WRITER_LOCK_FILE;
   const lockPath = join(canonicalDir, lockFileName);
   const deadline = Date.now() + timeoutMs;
 

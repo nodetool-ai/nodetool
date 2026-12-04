@@ -133,6 +133,7 @@ import {
 } from "@nodetool-ai/models";
 import {
   WriterLockBusyError,
+  classifySqliteTarget,
   resolveCanonicalDbLocation,
   tryAcquireWriterLockDetailed,
   type WriterLockHandle
@@ -391,11 +392,14 @@ const handleUnexpectedWriterLockLoss = (reason: string): void => {
       "SQLite writer.lock lost during shutdown — closing database immediately",
       { reason }
     );
-    void discovery.close();
-    if (dbOpened) {
-      dbOpened = false;
-      void closeDb().catch(() => undefined);
-    }
+    chatTurnRegistry.abortAll("shutdown");
+    jobRunRegistry.cancelAll();
+    const closeDbPromise = dbOpened
+      ? ((dbOpened = false), closeDb().catch(() => undefined))
+      : Promise.resolve();
+    void closeDbPromise.finally(() => {
+      void discovery.close();
+    });
     return;
   }
   shuttingDown = true;
@@ -404,14 +408,16 @@ const handleUnexpectedWriterLockLoss = (reason: string): void => {
     { reason }
   );
   startDrain();
+  chatTurnRegistry.abortAll("shutdown");
+  jobRunRegistry.cancelAll();
   void (async () => {
-    await discovery.close();
+    // Close SQLite FIRST immediately before awaiting discovery teardown so no
+    // writes can happen after writer.lock is lost.
     if (dbOpened) {
       dbOpened = false;
       await closeDb().catch(() => undefined);
     }
-    chatTurnRegistry.abortAll("shutdown");
-    jobRunRegistry.cancelAll();
+    await discovery.close();
     try {
       await app.close();
     } catch {
@@ -496,12 +502,13 @@ async function initializeDatabaseAndServices(
     });
   } else {
     const rawDbPath = getDefaultDbPath();
-    const isSpecialSqlite =
-      rawDbPath === ":memory:" || rawDbPath.startsWith("file:");
-    const canonicalLocation = isSpecialSqlite
+    const targetSpec = classifySqliteTarget(rawDbPath);
+    const canonicalLocation = targetSpec.transient
       ? null
-      : await resolveCanonicalDbLocation(rawDbPath);
-    const effectiveDbPath = canonicalLocation?.dbPath ?? rawDbPath;
+      : await resolveCanonicalDbLocation(targetSpec.rawDiskPath);
+    const effectiveDbPath = targetSpec.transient
+      ? targetSpec.sqlitePath
+      : canonicalLocation!.dbPath;
     const instanceId = getInstanceId() ?? crypto.randomUUID();
 
     // 1. Acquire `<dbDir>/writer.lock` immediately (non-blocking) BEFORE
@@ -528,7 +535,7 @@ async function initializeDatabaseAndServices(
 
     // 2. Run SQLite migrations and open the database under the held lock.
     log.info(`Initializing SQLite database at: ${effectiveDbPath}`);
-    if (!isSpecialSqlite) {
+    if (canonicalLocation) {
       mkdirSync(dirname(effectiveDbPath), { recursive: true });
     }
     assertWriterLockHealthy("before migrating database");

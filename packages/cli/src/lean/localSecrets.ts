@@ -6,8 +6,10 @@ import { z } from "zod";
 import { getDefaultDbPath } from "@nodetool-ai/config";
 import {
   WriterLockBusyError,
+  classifySqliteTarget,
   resolveCanonicalDbLocation,
   tryAcquireWriterLockDetailed,
+  type CanonicalDbLocation,
   type WriterLockHandle
 } from "@nodetool-ai/config/writer-lock";
 import { createSqliteRepository } from "@nodetool-ai/database-sqlite";
@@ -20,7 +22,8 @@ type Repository = ReturnType<typeof createSqliteRepository>;
  * or `nodetool.sqlite3` in the NodeTool data directory.
  */
 export function localSecretStorePath(env: NodeJS.ProcessEnv): string {
-  return resolve(getDefaultDbPath(env));
+  const target = classifySqliteTarget(getDefaultDbPath(env));
+  return target.transient ? target.sqlitePath : target.rawDiskPath;
 }
 
 /**
@@ -57,6 +60,19 @@ export interface SecretMigration {
   readonly copied: readonly string[];
 }
 
+export interface MigrateLegacySecretsOptions {
+  /**
+   * Whether to write the durable `<legacyPath>.secrets-migrated.json` marker.
+   * Must be `false` when migrating into a transient (`:memory:` / `mode=memory`)
+   * destination so a subsequent persistent run still migrates the legacy store.
+   */
+  readonly persistMarker?: boolean;
+  /** Invoked at key checkpoints to abort if writer.lock ownership was lost. */
+  readonly assertHealthy?: (stage: string) => void;
+  /** Tracks the currently open legacy repository so lock loss can close it immediately. */
+  readonly onOpenLegacy?: (repository: Repository | null) => void;
+}
+
 /**
  * Copy one user's secrets from a legacy database into the shared store, once.
  * Encrypted values are copied as they are: both stores encrypt with
@@ -65,27 +81,43 @@ export interface SecretMigration {
  * legacy database records the user, so a secret deleted later is not copied back.
  * The legacy database is left in place.
  */
-export async function migrateLegacySecrets(target: Repository, legacyPath: string, userId: string): Promise<SecretMigration | null> {
+export async function migrateLegacySecrets(
+  target: Repository,
+  legacyPath: string,
+  userId: string,
+  options: MigrateLegacySecretsOptions = {}
+): Promise<SecretMigration | null> {
   if (!existsSync(legacyPath)) { return null; }
   const done = await migratedUsers(legacyPath);
   if (done.includes(userId)) { return null; }
+  options.assertHealthy?.("before opening legacy secret store");
   const legacy = createSqliteRepository(legacyPath);
+  options.onOpenLegacy?.(legacy);
   const copied: string[] = [];
   try {
+    options.assertHealthy?.("while opening legacy secret store");
     const present = new Set((await target.list("secrets", userId)).map(row => String(row.key)));
+    options.assertHealthy?.("while reading target secret store");
     for (const row of await legacy.list("secrets", userId)) {
+      options.assertHealthy?.("while migrating legacy secrets");
       const key = String(row.key);
       if (present.has(key)) { continue; }
       await target.put("secrets", userId, { key, description: row.description ?? "", encrypted_value: row.encrypted_value });
       present.add(key);
       copied.push(key);
     }
-  } finally { legacy.close(); }
-  try {
-    await writeFile(markerPath(legacyPath), `${JSON.stringify({ migrated_users: [...done, userId] }, null, 2)}\n`);
-  } catch {
-    // A read-only legacy directory: the next run copies nothing new, because
-    // every legacy key is now present in the shared store.
+  } finally {
+    options.onOpenLegacy?.(null);
+    try { legacy.close(); } catch { /* ignore if already closed on lock loss */ }
+  }
+  if (options.persistMarker !== false) {
+    options.assertHealthy?.("before writing migration marker");
+    try {
+      await writeFile(markerPath(legacyPath), `${JSON.stringify({ migrated_users: [...done, userId] }, null, 2)}\n`);
+    } catch {
+      // A read-only legacy directory: the next run copies nothing new, because
+      // every legacy key is now present in the shared store.
+    }
   }
   return { from: legacyPath, copied };
 }
@@ -97,6 +129,41 @@ export interface LocalSecretStoreOptions {
   readonly onMigrated?: (migration: SecretMigration, target: string) => void;
 }
 
+function createLockGuardedRepository(
+  repository: Repository,
+  assertHealthy: (stage: string) => void
+): Repository {
+  return {
+    async list(kind, userId) {
+      assertHealthy("before listing secrets");
+      const result = await repository.list(kind, userId);
+      assertHealthy("while listing secrets");
+      return result;
+    },
+    async get(kind, userId, id) {
+      assertHealthy("before reading secret");
+      const result = await repository.get(kind, userId, id);
+      assertHealthy("while reading secret");
+      return result;
+    },
+    async put(kind, userId, document) {
+      assertHealthy("before writing secret");
+      const result = await repository.put(kind, userId, document);
+      assertHealthy("while writing secret");
+      return result;
+    },
+    async delete(kind, userId, id) {
+      assertHealthy("before deleting secret");
+      const result = await repository.delete(kind, userId, id);
+      assertHealthy("while deleting secret");
+      return result;
+    },
+    close() {
+      repository.close();
+    }
+  };
+}
+
 /**
  * Open the shared store for one operation, after migrating legacy secrets.
  * `create: false` answers null instead of creating a store that holds nothing.
@@ -105,44 +172,122 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
 export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions & { create: false }, operate: (repository: Repository) => Promise<T>): Promise<T | null>;
 export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions & { create: boolean }, operate: (repository: Repository) => Promise<T>): Promise<T | null> {
   const rawTarget = getDefaultDbPath(options.env);
-  const isSpecialSqlite = rawTarget === ":memory:" || rawTarget.startsWith("file:");
-  const target = isSpecialSqlite ? rawTarget : localSecretStorePath(options.env);
+  const targetSpec = classifySqliteTarget(rawTarget);
+  const target = targetSpec.transient ? targetSpec.sqlitePath : targetSpec.rawDiskPath;
   const legacy = legacySecretStorePaths(options.env).filter(path => existsSync(path));
-  if (!options.create && !isSpecialSqlite && !existsSync(target) && legacy.length === 0) { return null; }
+  if (!options.create && !targetSpec.transient && !existsSync(target) && legacy.length === 0) { return null; }
 
-  let acquiredLock: WriterLockHandle | null = null;
+  let targetLocation: CanonicalDbLocation | null = null;
   let effectiveTarget = target;
-  if (!isSpecialSqlite) {
-    const location = await resolveCanonicalDbLocation(target);
-    effectiveTarget = location.dbPath;
-    const lockAttempt = await tryAcquireWriterLockDetailed(location.dbDir, {
-      instanceId: `cli-secrets:${process.pid}`,
-      appName: "nodetool-cli"
-    });
-    if (lockAttempt.status === "busy") {
-      throw new WriterLockBusyError(lockAttempt.lockPath, lockAttempt.holder);
-    }
-    acquiredLock = lockAttempt.handle;
+  if (!targetSpec.transient) {
+    targetLocation = await resolveCanonicalDbLocation(targetSpec.rawDiskPath);
+    effectiveTarget = targetLocation.dbPath;
   }
 
+  const pendingLegacy: Array<{ readonly rawPath: string; readonly canonicalDir: string }> = [];
+  for (const legacyPath of legacy) {
+    const done = await migratedUsers(legacyPath);
+    if (done.includes(options.userId)) { continue; }
+    const legacyLocation = await resolveCanonicalDbLocation(legacyPath);
+    if (targetLocation && legacyLocation.dbPath === targetLocation.dbPath) { continue; }
+    pendingLegacy.push({ rawPath: legacyPath, canonicalDir: legacyLocation.dbDir });
+  }
+
+  const lockDirs = new Set<string>();
+  if (targetLocation) { lockDirs.add(targetLocation.dbDir); }
+  for (const item of pendingLegacy) { lockDirs.add(item.canonicalDir); }
+  // Deterministic sorted order prevents cross-directory lock deadlocks.
+  const sortedLockDirs = [...lockDirs].sort();
+
+  const acquiredLocks: WriterLockHandle[] = [];
+  let lockLostReason: string | null = null;
   let repository: Repository | null = null;
+  let repositoryClosed = false;
+  let activeLegacyRepo: Repository | null = null;
+  let rejectOnLockLoss: ((err: Error) => void) | null = null;
+  const lockLostPromise = new Promise<never>((_resolve, reject) => {
+    rejectOnLockLoss = reject;
+  });
+  lockLostPromise.catch(() => undefined);
+
+  const closeOpenRepositoriesImmediately = (): void => {
+    if (activeLegacyRepo) {
+      const legacyRepo = activeLegacyRepo;
+      activeLegacyRepo = null;
+      try { legacyRepo.close(); } catch { /* ignore */ }
+    }
+    if (repository && !repositoryClosed) {
+      repositoryClosed = true;
+      try { repository.close(); } catch { /* ignore */ }
+    }
+  };
+
+  const makeLockLostError = (stage: string): Error =>
+    new Error(
+      lockLostReason
+        ? `Writer lock lost ${stage}: ${lockLostReason}`
+        : `Writer lock lost ${stage}`
+    );
+
+  const assertLockHealthy = (stage: string): void => {
+    if (lockLostReason !== null || acquiredLocks.some(lock => lock.isLost)) {
+      closeOpenRepositoriesImmediately();
+      throw makeLockLostError(stage);
+    }
+  };
+
+  const onLockLost = (reason: string): void => {
+    if (lockLostReason !== null) { return; }
+    lockLostReason = reason;
+    closeOpenRepositoriesImmediately();
+    rejectOnLockLoss?.(makeLockLostError("during secret store operation"));
+  };
+
+  const awaitWithLockGuard = async <R>(stage: string, work: Promise<R>): Promise<R> => {
+    assertLockHealthy(`before ${stage}`);
+    const result = await Promise.race([work, lockLostPromise]);
+    assertLockHealthy(`during ${stage}`);
+    return result;
+  };
+
   try {
-    if (acquiredLock?.isLost) {
-      throw new Error("Writer lock lost before opening database");
+    for (const dir of sortedLockDirs) {
+      assertLockHealthy("while acquiring writer locks");
+      const lockAttempt = await tryAcquireWriterLockDetailed(dir, {
+        instanceId: `cli-secrets:${process.pid}`,
+        appName: "nodetool-cli",
+        onLost: onLockLost
+      });
+      if (lockAttempt.status === "busy") {
+        throw new WriterLockBusyError(lockAttempt.lockPath, lockAttempt.holder);
+      }
+      acquiredLocks.push(lockAttempt.handle);
     }
+
+    assertLockHealthy("before opening database");
     repository = createSqliteRepository(effectiveTarget);
-    if (acquiredLock?.isLost) {
-      throw new Error("Writer lock lost while opening database");
+    assertLockHealthy("while opening database");
+
+    const guardedRepository = createLockGuardedRepository(repository, assertLockHealthy);
+    for (const item of pendingLegacy) {
+      const migration = await awaitWithLockGuard(
+        "migrating legacy secrets",
+        migrateLegacySecrets(guardedRepository, item.rawPath, options.userId, {
+          persistMarker: !targetSpec.transient,
+          assertHealthy: assertLockHealthy,
+          onOpenLegacy: (repo) => { activeLegacyRepo = repo; }
+        })
+      );
+      if (migration && migration.copied.length > 0) {
+        options.onMigrated?.(migration, target);
+      }
     }
-    for (const path of legacy) {
-      const migration = await migrateLegacySecrets(repository, path, options.userId);
-      if (migration && migration.copied.length > 0) { options.onMigrated?.(migration, target); }
-    }
-    return await operate(repository);
+
+    return await awaitWithLockGuard("secret store operation", operate(guardedRepository));
   } finally {
-    repository?.close();
-    if (acquiredLock) {
-      await acquiredLock.release().catch(() => undefined);
+    closeOpenRepositoriesImmediately();
+    for (let i = acquiredLocks.length - 1; i >= 0; i--) {
+      await acquiredLocks[i]!.release().catch(() => undefined);
     }
   }
 }

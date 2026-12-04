@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  ReservedDbPathError,
+  SERVER_INSTANCE_FILE,
   SERVER_INSTANCE_LOCK_FILE,
   WRITER_LOCK_FILE,
   WRITER_LOCK_WIN_LENGTH,
@@ -12,6 +14,8 @@ import {
   acquireWriterLock,
   buildPythonLockSpawnSpec,
   buildWindowsLockSpawnSpec,
+  classifySqliteTarget,
+  resolveCanonicalDbLocation,
   tryAcquireWriterLock,
   tryAcquireWriterLockDetailed,
   type WriterLockHandle
@@ -431,4 +435,240 @@ describe("writer.lock OS advisory lock", () => {
       await afterExit?.release();
     }
   );
+
+  it("rejects disallowed lockFileName values and path traversal before touching the filesystem (A1R-13)", async () => {
+    dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-allowlist-")));
+    const missingSubdir = join(dir, "should-not-be-created");
+    const badNames = [
+      "",
+      "other.lock",
+      SERVER_INSTANCE_FILE,
+      "../writer.lock",
+      "sub/writer.lock",
+      "sub\\writer.lock",
+      "writer.lock/extra"
+    ];
+
+    for (const lockFileName of badNames) {
+      await expect(
+        tryAcquireWriterLockDetailed(missingSubdir, { lockFileName })
+      ).rejects.toThrow(/Unsupported lockFileName/i);
+      await expect(
+        acquireWriterLock(missingSubdir, { lockFileName, timeoutMs: 0 })
+      ).rejects.toThrow(/Unsupported lockFileName/i);
+    }
+
+    expect(existsSync(missingSubdir)).toBe(false);
+  });
+
+  it("preserves unknown holder (null) without re-reading writer.lock on empty or malformed BUSY snapshots (A1R-15)", async () => {
+    dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-a1r15-")));
+    const lockPath = join(dir, WRITER_LOCK_FILE);
+
+    // 1. WriterLockBusyError with explicit null holder must NOT re-read lockPath on disk
+    writeFileSync(
+      lockPath,
+      JSON.stringify({ pid: 88888, appName: "successor-app", instanceId: "succ-1" }) + "\n"
+    );
+    const errWithNull = new WriterLockBusyError(lockPath, null);
+    expect(errWithNull.holder).toBeUndefined();
+    expect(errWithNull.message).toBe(
+      "Database is already open in another app. Close the other app and try again."
+    );
+
+    if (process.platform === "win32") return;
+
+    // 2. External holder with empty and malformed snapshots must return holder: null
+    for (const payload of ["", "{not-valid-json"]) {
+      const child = spawn(
+        "/usr/bin/perl",
+        [
+          "-e",
+          `use Fcntl qw(:DEFAULT :flock); my ($p, $m) = @ARGV; sysopen(my $fh, $p, O_RDWR|O_CREAT, 0600) or die $!; flock($fh, LOCK_EX|LOCK_NB) or die "busy"; truncate($fh, 0); sysseek($fh, 0, 0); syswrite($fh, $m) if length($m); $|=1; print "LOCKED\\n"; <STDIN>; truncate($fh, 0); flock($fh, LOCK_UN); close($fh);`,
+          lockPath,
+          payload
+        ],
+        { stdio: ["pipe", "pipe", "pipe"] }
+      );
+      try {
+        await new Promise<void>((res, rej) => {
+          let out = "";
+          child.stdout?.on("data", (c: Buffer) => {
+            out += c.toString("utf8");
+            if (out.includes("LOCKED\n")) res();
+          });
+          child.once("error", rej);
+          child.once("exit", (code) => rej(new Error(`helper exited ${code}`)));
+        });
+
+        const detailed = await tryAcquireWriterLockDetailed(dir, {
+          instanceId: "contender-a1r15",
+          appName: "nodetool-cli"
+        });
+        expect(detailed.status).toBe("busy");
+        if (detailed.status === "busy") {
+          expect(detailed.holder).toBeNull();
+          // Simulate successor writing metadata to lockPath right after BUSY
+          writeFileSync(
+            lockPath,
+            JSON.stringify({ pid: 77777, appName: "successor-after-race" }) + "\n"
+          );
+          const busyErr = new WriterLockBusyError(detailed.lockPath, detailed.holder);
+          expect(busyErr.holder).toBeUndefined();
+          expect(busyErr.message).toBe(
+            "Database is already open in another app. Close the other app and try again."
+          );
+        }
+      } finally {
+        child.kill("SIGKILL");
+        await new Promise<void>((res) => child.once("exit", () => res()));
+      }
+    }
+  });
+
+  // Exercises Windows FileStream.Lock at sentinel offset 0x40000000 across two
+  // independent OS child processes; skipped on POSIX where the flock(2)
+  // cross-process contention test above covers the same contract.
+  it.skipIf(process.platform !== "win32")(
+    "cross-process Windows contention returns incumbent pid and appName through 0x40000000 sentinel lock (A1R-17)",
+    async () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-win-")));
+      const moduleUrl = new URL("../writer-lock.ts", import.meta.url).href;
+
+      const incumbentScript = `
+        import { tryAcquireWriterLockDetailed } from ${JSON.stringify(moduleUrl)};
+        const res = await tryAcquireWriterLockDetailed(${JSON.stringify(dir)}, {
+          instanceId: "win-incumbent-1",
+          appName: "nodetool-server"
+        });
+        if (res.status !== "locked") {
+          process.stderr.write("Incumbent failed to lock\\n");
+          process.exit(2);
+        }
+        process.stdout.write("LOCKED\\t" + process.pid + "\\n");
+        await new Promise((r) => {
+          process.stdin.resume();
+          process.stdin.once("end", r);
+        });
+        await res.handle.release();
+      `;
+
+      const contenderScript = `
+        import { tryAcquireWriterLockDetailed } from ${JSON.stringify(moduleUrl)};
+        const res = await tryAcquireWriterLockDetailed(${JSON.stringify(dir)}, {
+          instanceId: "win-contender-2",
+          appName: "nodetool-cli"
+        });
+        process.stdout.write(JSON.stringify(res) + "\\n");
+      `;
+
+      const incumbent = spawn(process.execPath, ["--input-type=module", "-e", incumbentScript], {
+        stdio: ["pipe", "pipe", "pipe"]
+      });
+
+      try {
+        const incumbentPid = await new Promise<number>((res, rej) => {
+          let stdout = "";
+          let stderr = "";
+          incumbent.stderr?.on("data", (c: Buffer) => {
+            stderr += c.toString("utf8");
+          });
+          incumbent.stdout?.on("data", (c: Buffer) => {
+            stdout += c.toString("utf8");
+            const newline = stdout.indexOf("\n");
+            if (newline !== -1) {
+              const line = stdout.slice(0, newline).trim();
+              if (line.startsWith("LOCKED\t")) {
+                res(Number(line.slice("LOCKED\t".length)));
+              }
+            }
+          });
+          incumbent.once("error", rej);
+          incumbent.once("exit", (code) =>
+            rej(new Error(`Incumbent exited prematurely (${code}): ${stderr}`))
+          );
+        });
+
+        const contenderResult = await new Promise<{
+          code: number | null;
+          stdout: string;
+          stderr: string;
+        }>((res, rej) => {
+          const contender = spawn(
+            process.execPath,
+            ["--input-type=module", "-e", contenderScript],
+            { stdio: ["ignore", "pipe", "pipe"] }
+          );
+          let stdout = "";
+          let stderr = "";
+          contender.stdout?.on("data", (c: Buffer) => {
+            stdout += c.toString("utf8");
+          });
+          contender.stderr?.on("data", (c: Buffer) => {
+            stderr += c.toString("utf8");
+          });
+          contender.once("error", rej);
+          contender.once("exit", (code) => res({ code, stdout, stderr }));
+        });
+
+        expect(contenderResult.code).toBe(0);
+        const parsed = JSON.parse(contenderResult.stdout.trim()) as {
+          status: string;
+          lockPath?: string;
+          holder?: { pid?: number; appName?: string; instanceId?: string } | null;
+        };
+        expect(parsed.status).toBe("busy");
+        expect(parsed.holder).toMatchObject({
+          pid: incumbentPid,
+          appName: "nodetool-server",
+          instanceId: "win-incumbent-1"
+        });
+      } finally {
+        incumbent.stdin?.end();
+        incumbent.kill();
+      }
+    },
+    30_000
+  );
+
+  it("rejects reserved control file collisions in resolveCanonicalDbLocation and classifies SQLite targets (A1R-1, A1R-3)", async () => {
+    dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-paths-")));
+
+    for (const reserved of [WRITER_LOCK_FILE, SERVER_INSTANCE_LOCK_FILE, SERVER_INSTANCE_FILE]) {
+      await expect(resolveCanonicalDbLocation(join(dir, reserved))).rejects.toBeInstanceOf(
+        ReservedDbPathError
+      );
+    }
+
+    if (process.platform !== "win32") {
+      const lockFile = join(dir, WRITER_LOCK_FILE);
+      writeFileSync(lockFile, "keep-me");
+      const aliasToLock = join(dir, "alias.sqlite3");
+      symlinkSync(lockFile, aliasToLock);
+      await expect(resolveCanonicalDbLocation(aliasToLock)).rejects.toBeInstanceOf(
+        ReservedDbPathError
+      );
+    }
+
+    expect(classifySqliteTarget("")).toEqual({ transient: true, sqlitePath: "" });
+    expect(classifySqliteTarget(":memory:")).toEqual({ transient: true, sqlitePath: ":memory:" });
+    expect(classifySqliteTarget("file::memory:")).toEqual({
+      transient: true,
+      sqlitePath: ":memory:"
+    });
+    expect(classifySqliteTarget("file:memdb?mode=memory&cache=shared")).toEqual({
+      transient: true,
+      sqlitePath: ":memory:"
+    });
+    expect(classifySqliteTarget("file:shared.db")).toEqual({
+      transient: false,
+      rawDiskPath: resolve("shared.db")
+    });
+    expect(() => classifySqliteTarget("file://remotehost/shared.db")).toThrow(
+      /Unsupported SQLite file: URI authority/i
+    );
+    expect(() => classifySqliteTarget("file:shared.db?mode=ro")).toThrow(
+      /Unsupported SQLite file: URI query parameter/i
+    );
+  });
 });

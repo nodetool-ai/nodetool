@@ -17,7 +17,15 @@ import healthRoute, {
   INSTANCE_PROOF_HEADER
 } from "../src/routes/health.js";
 import {
+  ReservedDbPathError,
+  WRITER_LOCK_FILE,
+  tryAcquireWriterLock
+} from "@nodetool-ai/config/writer-lock";
+import {
   SERVER_INSTANCE_FILE,
+  SERVER_INSTANCE_LOCK_FILE,
+  createServerDiscoveryController,
+  resolveServerInstanceLocation,
   startServerInstance,
   writeServerInstance,
   type ServerInstance
@@ -232,6 +240,82 @@ describe("startServerInstance", () => {
     await fs.writeFile(instanceFile(dataDir), '{"secret":"stale"}');
     expect(await startServerInstance({ enforceAuth })).toBeNull();
     expect((await readInstanceFile(dataDir)).secret).toBe("stale");
+  });
+
+  it("rejects DB_PATH collisions with reserved lock/discovery files before touching them (A1R-1)", async () => {
+    const customDir = path.join(folder, "collision-dir");
+    await fs.mkdir(customDir, { recursive: true });
+
+    for (const reserved of [WRITER_LOCK_FILE, SERVER_INSTANCE_LOCK_FILE, SERVER_INSTANCE_FILE]) {
+      const collidingPath = path.join(customDir, reserved);
+      await fs.writeFile(collidingPath, "sentinel-content", "utf8");
+
+      await expect(
+        resolveServerInstanceLocation({ enforceAuth: false, dbPath: collidingPath })
+      ).rejects.toBeInstanceOf(ReservedDbPathError);
+      await expect(
+        startServerInstance({ enforceAuth: false, dbPath: collidingPath })
+      ).rejects.toBeInstanceOf(ReservedDbPathError);
+
+      const controller = createServerDiscoveryController();
+      await expect(
+        controller.publish({ enforceAuth: false, dbPath: collidingPath })
+      ).rejects.toBeInstanceOf(ReservedDbPathError);
+      await controller.close();
+
+      expect(await fs.readFile(collidingPath, "utf8")).toBe("sentinel-content");
+    }
+  });
+
+  it("rejects a second publish() on a live ServerDiscoveryController without leaking the first lock (A1R-14)", async () => {
+    const dirA = path.join(folder, "dir-a");
+    const dirB = path.join(folder, "dir-b");
+    await fs.mkdir(dirA, { recursive: true });
+    await fs.mkdir(dirB, { recursive: true });
+
+    const controller = createServerDiscoveryController();
+    try {
+      const first = await controller.publish({
+        enforceAuth: false,
+        dbPath: path.join(dirA, "a.sqlite3"),
+        baseUrl: "http://127.0.0.1:7777",
+        port: 7777,
+        instanceId: "inst-a"
+      });
+      expect(first).not.toBeNull();
+      expect(controller.published).toBe(true);
+
+      await expect(
+        controller.publish({
+          enforceAuth: false,
+          dbPath: path.join(dirB, "b.sqlite3"),
+          baseUrl: "http://127.0.0.1:7778",
+          port: 7778,
+          instanceId: "inst-b"
+        })
+      ).rejects.toThrow(/already owns a live publication/i);
+
+      // First publication and lock remain intact; second directory is untouched and unlocked
+      expect((await readInstanceFile(dirA)).instanceId).toBe("inst-a");
+      await expect(fs.stat(instanceFile(dirB))).rejects.toThrow();
+
+      const lockCheckB = await tryAcquireWriterLock(dirB, {
+        lockFileName: SERVER_INSTANCE_LOCK_FILE,
+        instanceId: "probe-b"
+      });
+      expect(lockCheckB).not.toBeNull();
+      await lockCheckB?.release();
+    } finally {
+      await controller.close();
+    }
+
+    // After close(), first directory lock is released cleanly
+    const lockCheckA = await tryAcquireWriterLock(dirA, {
+      lockFileName: SERVER_INSTANCE_LOCK_FILE,
+      instanceId: "probe-a-after-close"
+    });
+    expect(lockCheckA).not.toBeNull();
+    await lockCheckA?.release();
   });
 });
 

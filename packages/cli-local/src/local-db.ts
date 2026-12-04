@@ -9,6 +9,7 @@ import { initMasterKey, isKeychainBackendMissing } from "@nodetool-ai/security";
 import { getDefaultDbPath } from "@nodetool-ai/config";
 import {
   WriterLockBusyError,
+  classifySqliteTarget,
   resolveCanonicalDbLocation,
   tryAcquireWriterLockDetailed,
   type WriterLockHandle
@@ -58,14 +59,13 @@ function handleUnexpectedLocalWriterLockLoss(reason: string): void {
 function openLocalSqliteDb(): Promise<void> {
   dbOpenReady ??= (async () => {
     const rawDbPath = getDefaultDbPath();
-    const isSpecialSqlite =
-      rawDbPath === ":memory:" || rawDbPath.startsWith("file:");
+    const targetSpec = classifySqliteTarget(rawDbPath);
 
     let acquiredLock: WriterLockHandle | null = null;
-    let effectiveDbPath = rawDbPath;
+    let effectiveDbPath = targetSpec.transient ? targetSpec.sqlitePath : targetSpec.rawDiskPath;
 
-    if (!isSpecialSqlite) {
-      const location = await resolveCanonicalDbLocation(rawDbPath);
+    if (!targetSpec.transient) {
+      const location = await resolveCanonicalDbLocation(targetSpec.rawDiskPath);
       effectiveDbPath = location.dbPath;
       const lockAttempt = await tryAcquireWriterLockDetailed(location.dbDir, {
         instanceId: `cli-local:${process.pid}`,

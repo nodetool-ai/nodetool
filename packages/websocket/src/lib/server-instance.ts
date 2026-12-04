@@ -17,8 +17,10 @@ import {
   getNodetoolDataDir
 } from "@nodetool-ai/config";
 import {
+  ReservedDbPathError,
   SERVER_INSTANCE_FILE,
   SERVER_INSTANCE_LOCK_FILE,
+  classifySqliteTarget,
   resolveCanonicalDbLocation,
   tryAcquireWriterLockDetailed,
   type WriterLockHandle
@@ -88,11 +90,18 @@ function sameSecret(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-async function replaceFile(from: string, to: string): Promise<void> {
+async function replaceFile(
+  from: string,
+  to: string,
+  canCommit?: () => boolean
+): Promise<boolean> {
   for (let attempt = 0; ; attempt++) {
+    if (canCommit && !canCommit()) {
+      return false;
+    }
     try {
       await rename(from, to);
-      return;
+      return true;
     } catch (error) {
       // Windows refuses to replace a file that a reader holds open.
       const code = (error as NodeJS.ErrnoException).code;
@@ -108,14 +117,21 @@ async function replaceFile(from: string, to: string): Promise<void> {
   }
 }
 
-/**
- * Write a new instance file into `folder`, in place of one that a crashed or
- * older server left. Only the user can read it.
- */
-export async function writeServerInstance(
+interface WriteServerInstanceInternalOptions {
+  readonly canCommit?: () => boolean;
+  readonly beforeRename?: () => Promise<void> | void;
+}
+
+async function writeServerInstanceInternal(
   folder: string,
-  metadata: ServerInstanceMetadata = {}
-): Promise<ServerInstance> {
+  metadata: ServerInstanceMetadata = {},
+  options: WriteServerInstanceInternalOptions = {}
+): Promise<ServerInstance | null> {
+  const canonicalDbPath =
+    typeof metadata.dbPath === "string"
+      ? (await resolveCanonicalDbLocation(metadata.dbPath)).dbPath
+      : null;
+
   await mkdir(folder, { recursive: true });
   const dataDir = await realpath(folder);
   const file = join(dataDir, SERVER_INSTANCE_FILE);
@@ -124,11 +140,6 @@ export async function writeServerInstance(
     .map((migration) => migration.version)
     .sort()
     .at(-1);
-
-  const canonicalDbPath =
-    typeof metadata.dbPath === "string"
-      ? (await resolveCanonicalDbLocation(metadata.dbPath)).dbPath
-      : null;
 
   const payload: Record<string, unknown> = {
     secret,
@@ -148,7 +159,16 @@ export async function writeServerInstance(
     } finally {
       await handle.close();
     }
-    await replaceFile(temporary, file);
+    if (options.beforeRename) {
+      await options.beforeRename();
+    }
+    if (options.canCommit && !options.canCommit()) {
+      return null;
+    }
+    const committed = await replaceFile(temporary, file, options.canCommit);
+    if (!committed) {
+      return null;
+    }
   } finally {
     await rm(temporary, { force: true });
   }
@@ -172,6 +192,21 @@ export async function writeServerInstance(
       }
     }
   };
+}
+
+/**
+ * Write a new instance file into `folder`, in place of one that a crashed or
+ * older server left. Only the user can read it.
+ */
+export async function writeServerInstance(
+  folder: string,
+  metadata: ServerInstanceMetadata = {}
+): Promise<ServerInstance> {
+  const instance = await writeServerInstanceInternal(folder, metadata);
+  if (!instance) {
+    throw new Error("Failed to commit server.instance.json");
+  }
+  return instance;
 }
 
 export interface StartServerInstanceOptions extends ServerInstanceMetadata {
@@ -198,14 +233,13 @@ export async function resolveServerInstanceLocation(
     return { dataDir: await realpath(folder), canonicalDbPath: null };
   }
   const rawDbPath = options.dbPath ?? getDefaultDbPath();
-  const isSpecialSqlite =
-    rawDbPath === ":memory:" || rawDbPath.startsWith("file:");
-  if (isSpecialSqlite) {
+  const targetSpec = classifySqliteTarget(rawDbPath);
+  if (targetSpec.transient) {
     const folder = getNodetoolDataDir();
     await mkdir(folder, { recursive: true });
     return { dataDir: await realpath(folder), canonicalDbPath: null };
   }
-  const location = await resolveCanonicalDbLocation(rawDbPath);
+  const location = await resolveCanonicalDbLocation(targetSpec.rawDiskPath);
   return { dataDir: location.dbDir, canonicalDbPath: location.dbPath };
 }
 
@@ -228,6 +262,9 @@ export async function startServerInstance(
       instanceId
     });
   } catch (error) {
+    if (error instanceof ReservedDbPathError) {
+      throw error;
+    }
     log.warn("Could not write the server instance file", {
       error: error instanceof Error ? error.message : String(error)
     });
@@ -259,6 +296,11 @@ export interface ServerDiscoveryController {
   close(): Promise<void>;
 }
 
+export interface ServerDiscoveryControllerOptions {
+  /** Optional hook invoked immediately before atomic rename (for deterministic testing). */
+  readonly beforeRename?: () => Promise<void> | void;
+}
+
 /**
  * Serialized, exclusively-owned `server.instance.json` lifecycle controller.
  *
@@ -268,10 +310,13 @@ export interface ServerDiscoveryController {
  * and serializes publish against shutdown so late startup cannot write after
  * teardown begins.
  */
-export function createServerDiscoveryController(): ServerDiscoveryController {
+export function createServerDiscoveryController(
+  controllerOptions: ServerDiscoveryControllerOptions = {}
+): ServerDiscoveryController {
   let currentInstance: ServerInstance | null = null;
   let discoveryLock: WriterLockHandle | null = null;
   let publishedDiscovery = false;
+  let discoveryLockLost = false;
   let closed = false;
   let queue: Promise<void> = Promise.resolve();
 
@@ -294,16 +339,52 @@ export function createServerDiscoveryController(): ServerDiscoveryController {
     ): Promise<ServerInstance | null> {
       const run = async (): Promise<ServerInstance | null> => {
         if (shouldAbort(canPublish)) return null;
+        if (
+          publishedDiscovery ||
+          (discoveryLock !== null && !discoveryLock.isLost && !discoveryLockLost)
+        ) {
+          throw new Error(
+            "ServerDiscoveryController already owns a live publication. Call close() before publishing again."
+          );
+        }
+
         let acquiredLock: WriterLockHandle | null = null;
+        let attemptLost = false;
+        const isOwnershipValid = (): boolean =>
+          !closed &&
+          !attemptLost &&
+          !discoveryLockLost &&
+          acquiredLock !== null &&
+          !acquiredLock.isLost &&
+          (canPublish === undefined || canPublish());
+
         try {
           const location = await resolveServerInstanceLocation(options);
           if (!location || shouldAbort(canPublish)) return null;
 
+          discoveryLockLost = false;
           const instanceId = options.instanceId ?? getInstanceId() ?? randomUUID();
+          const handleDiscoveryLockLost = (reason: string): void => {
+            attemptLost = true;
+            if (acquiredLock === null || discoveryLock === acquiredLock) {
+              discoveryLockLost = true;
+              currentInstance = null;
+              publishedDiscovery = false;
+              if (discoveryLock === acquiredLock) {
+                discoveryLock = null;
+              }
+            }
+            log.warn(
+              "Discovery server.instance.lock lost unexpectedly — relinquishing discovery ownership",
+              { dataDir: location.dataDir, reason }
+            );
+          };
+
           const lockAttempt = await tryAcquireWriterLockDetailed(location.dataDir, {
             lockFileName: SERVER_INSTANCE_LOCK_FILE,
             instanceId,
-            appName: "nodetool-server"
+            appName: "nodetool-server",
+            onLost: handleDiscoveryLockLost
           });
           if (lockAttempt.status === "busy") {
             log.warn(
@@ -318,22 +399,40 @@ export function createServerDiscoveryController(): ServerDiscoveryController {
           }
 
           acquiredLock = lockAttempt.handle;
-          if (shouldAbort(canPublish)) {
+          if (!isOwnershipValid()) {
             await acquiredLock.release().catch(() => undefined);
             acquiredLock = null;
             return null;
           }
 
           discoveryLock = acquiredLock;
-          const instance = await writeServerInstance(location.dataDir, {
-            baseUrl: options.baseUrl,
-            port: options.port,
-            dbPath: location.canonicalDbPath,
-            instanceId
-          });
-          if (shouldAbort(canPublish)) {
-            instance.remove();
-            discoveryLock = null;
+          const instance = await writeServerInstanceInternal(
+            location.dataDir,
+            {
+              baseUrl: options.baseUrl,
+              port: options.port,
+              dbPath: location.canonicalDbPath,
+              instanceId
+            },
+            {
+              canCommit: isOwnershipValid,
+              beforeRename: controllerOptions.beforeRename
+            }
+          );
+
+          if (!instance) {
+            if (discoveryLock === acquiredLock) discoveryLock = null;
+            await acquiredLock.release().catch(() => undefined);
+            acquiredLock = null;
+            return null;
+          }
+
+          if (!isOwnershipValid()) {
+            const stillOwnsLock = !attemptLost && !discoveryLockLost && !acquiredLock.isLost;
+            if (stillOwnsLock) {
+              instance.remove();
+            }
+            if (discoveryLock === acquiredLock) discoveryLock = null;
             await acquiredLock.release().catch(() => undefined);
             acquiredLock = null;
             return null;
@@ -343,13 +442,16 @@ export function createServerDiscoveryController(): ServerDiscoveryController {
           publishedDiscovery = true;
           return instance;
         } catch (error) {
-          log.warn("Could not write the server instance file", {
-            error: error instanceof Error ? error.message : String(error)
-          });
           if (acquiredLock) {
             if (discoveryLock === acquiredLock) discoveryLock = null;
             await acquiredLock.release().catch(() => undefined);
           }
+          if (error instanceof ReservedDbPathError) {
+            throw error;
+          }
+          log.warn("Could not write the server instance file", {
+            error: error instanceof Error ? error.message : String(error)
+          });
           return null;
         }
       };
@@ -360,23 +462,35 @@ export function createServerDiscoveryController(): ServerDiscoveryController {
     },
     removeSync() {
       closed = true;
-      if (!publishedDiscovery) return;
+      const lock = discoveryLock;
+      const canRemove =
+        publishedDiscovery &&
+        !discoveryLockLost &&
+        lock !== null &&
+        !lock.isLost;
       const inst = currentInstance;
       currentInstance = null;
       publishedDiscovery = false;
-      inst?.remove();
+      if (canRemove) {
+        inst?.remove();
+      }
     },
     close(): Promise<void> {
       closed = true;
       const run = async (): Promise<void> => {
-        if (publishedDiscovery) {
-          const inst = currentInstance;
-          currentInstance = null;
-          publishedDiscovery = false;
+        const lock = discoveryLock;
+        const canRemove =
+          publishedDiscovery &&
+          !discoveryLockLost &&
+          lock !== null &&
+          !lock.isLost;
+        const inst = currentInstance;
+        currentInstance = null;
+        publishedDiscovery = false;
+        discoveryLock = null;
+        if (canRemove) {
           inst?.remove();
         }
-        const lock = discoveryLock;
-        discoveryLock = null;
         if (lock) {
           await lock.release().catch(() => undefined);
         }

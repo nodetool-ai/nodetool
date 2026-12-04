@@ -18,9 +18,15 @@ import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-let onWriterLockAcquired: ((handle: { lockPath: string; helperPid?: number; isLost: boolean }) => void) | null = null;
+let onWriterLockAcquired: ((handle: { lockPath: string; helperPid?: number; isLost: boolean; release: () => Promise<void> }) => void) | null = null;
+let wrapAcquiredLockHandle:
+  | (<T extends { lockPath: string; helperPid?: number; isLost: boolean; release: () => Promise<void> }>(handle: T) => T)
+  | null = null;
 let migrateSqliteDbHook:
   | ((actual: (dbPath: string) => Promise<string[]>, dbPath: string) => Promise<string[]>)
+  | null = null;
+let closeDbHook:
+  | ((actual: () => Promise<void>) => Promise<void>)
   | null = null;
 
 vi.mock("@nodetool-ai/config/writer-lock", async (importOriginal) => {
@@ -32,7 +38,11 @@ vi.mock("@nodetool-ai/config/writer-lock", async (importOriginal) => {
     ) => {
       const result = await actual.tryAcquireWriterLockDetailed(...args);
       if (result.status === "locked") {
-        onWriterLockAcquired?.(result.handle);
+        const handle = wrapAcquiredLockHandle
+          ? wrapAcquiredLockHandle(result.handle)
+          : result.handle;
+        onWriterLockAcquired?.(handle);
+        return { ...result, handle };
       }
       return result;
     }
@@ -46,11 +56,19 @@ vi.mock("@nodetool-ai/models", async (importOriginal) => {
     migrateSqliteDb: (dbPath: string) =>
       migrateSqliteDbHook
         ? migrateSqliteDbHook(actual.migrateSqliteDb, dbPath)
-        : actual.migrateSqliteDb(dbPath)
+        : actual.migrateSqliteDb(dbPath),
+    closeDb: () =>
+      closeDbHook
+        ? closeDbHook(actual.closeDb)
+        : actual.closeDb()
   };
 });
 
-import { WriterLockBusyError } from "@nodetool-ai/config/writer-lock";
+import {
+  ReservedDbPathError,
+  WRITER_LOCK_FILE,
+  WriterLockBusyError
+} from "@nodetool-ai/config/writer-lock";
 import { getRawDb } from "@nodetool-ai/models";
 import {
   INSTANCE_NONCE_HEADER,
@@ -179,7 +197,9 @@ describe("production server single-writer lock", () => {
 
   afterEach(async () => {
     onWriterLockAcquired = null;
+    wrapAcquiredLockHandle = null;
     migrateSqliteDbHook = null;
+    closeDbHook = null;
     if (holder) {
       await holder.kill().catch(() => undefined);
       holder = null;
@@ -539,6 +559,266 @@ describe("production server single-writer lock", () => {
         await second.close().catch(() => undefined);
         await third.close().catch(() => undefined);
       }
+    },
+    30_000
+  );
+
+  it("rejects startup before opening SQLite or spawning lock helpers when DB_PATH collides with reserved control files (A1R-1)", async () => {
+    tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-server-collision-")));
+    const customDbDir = join(tempDir, "db-dir");
+    const xdgDir = join(tempDir, "xdg-data");
+    mkdirSync(customDbDir, { recursive: true });
+    mkdirSync(xdgDir, { recursive: true });
+
+    const { startServer } = await import("../src/server.js");
+
+    for (const reserved of [WRITER_LOCK_FILE, SERVER_INSTANCE_LOCK_FILE, SERVER_INSTANCE_FILE]) {
+      const collidingDbPath = join(customDbDir, reserved);
+      const sentinel = `preserve-${reserved}-bytes`;
+      writeFileSync(collidingDbPath, sentinel, "utf8");
+
+      setEnv("DB_PATH", collidingDbPath);
+      setEnv("DATABASE_URL", undefined);
+      setEnv("XDG_DATA_HOME", xdgDir);
+      setEnv("NODETOOL_ENV", "development");
+      setEnv("NODETOOL_STORAGE_BACKEND", "file");
+      setEnv("PORT", "0");
+      setEnv("HOST", "127.0.0.1");
+      setEnv("NODETOOL_DISABLE_TRIGGERS", "1");
+      setEnv("NODETOOL_SEARCH_INDEXER", "off");
+      setEnv("NODETOOL_PYTHON_ON_DEMAND", "true");
+
+      await expect(startServer({ packSource: EMPTY_PACK_SOURCE })).rejects.toBeInstanceOf(
+        ReservedDbPathError
+      );
+
+      // Existing file must never be truncated or mutated, and SQLite must remain closed
+      expect(readFileSync(collidingDbPath, "utf8")).toBe(sentinel);
+      expect(() => getRawDb()).toThrow(/not initialized/i);
+    }
+  }, 30_000);
+
+  it.skipIf(process.platform === "win32")(
+    "aborts rename and prevents removing successor's server.instance.json when discovery lock is lost before rename or after publication (A1R-6)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-server-disc-loss-")));
+      const xdgDir = join(tempDir, "xdg-data");
+      const dataDir = join(xdgDir, "nodetool");
+      const instancePath = join(dataDir, SERVER_INSTANCE_FILE);
+      mkdirSync(dataDir, { recursive: true });
+
+      setEnv("XDG_DATA_HOME", xdgDir);
+      setEnv("APPDATA", xdgDir);
+      setEnv("NODETOOL_ENV", "development");
+      setEnv("NODETOOL_STORAGE_BACKEND", "file");
+
+      // Part A: Discovery lock helper dies immediately BEFORE the final atomic rename
+      let firstHandle: { lockPath: string; helperPid?: number; isLost: boolean } | null = null;
+      onWriterLockAcquired = (handle) => {
+        if (!firstHandle && handle.lockPath.endsWith(SERVER_INSTANCE_LOCK_FILE)) {
+          firstHandle = handle;
+        }
+      };
+
+      const successor = createServerDiscoveryController();
+      const first = createServerDiscoveryController({
+        beforeRename: async () => {
+          expect(firstHandle?.helperPid).toBeTypeOf("number");
+          process.kill(firstHandle!.helperPid!, "SIGKILL");
+          const deadline = Date.now() + 3_000;
+          while (!firstHandle!.isLost && Date.now() < deadline) {
+            await new Promise((r) => setTimeout(r, 10));
+          }
+          expect(firstHandle!.isLost).toBe(true);
+
+          // Successor acquires server.instance.lock and publishes before our pending rename
+          const succInst = await successor.publish({
+            enforceAuth: false,
+            dbPath: null,
+            baseUrl: "http://127.0.0.1:7799",
+            port: 7799,
+            instanceId: "successor-before-rename"
+          });
+          expect(succInst).not.toBeNull();
+        }
+      });
+
+      try {
+        const res = await first.publish({
+          enforceAuth: false,
+          dbPath: null,
+          baseUrl: "http://127.0.0.1:7798",
+          port: 7798,
+          instanceId: "lost-before-rename"
+        });
+        expect(res).toBeNull();
+        expect(first.published).toBe(false);
+        expect(first.current).toBeNull();
+
+        // Successor's server.instance.json must NOT be overwritten
+        expect(JSON.parse(readFileSync(instancePath, "utf8"))).toMatchObject({
+          instanceId: "successor-before-rename",
+          port: 7799
+        });
+
+        await first.close();
+        expect(existsSync(instancePath)).toBe(true);
+        expect(JSON.parse(readFileSync(instancePath, "utf8"))).toMatchObject({
+          instanceId: "successor-before-rename"
+        });
+      } finally {
+        await first.close().catch(() => undefined);
+        await successor.close().catch(() => undefined);
+      }
+
+      // Part B: Discovery lock helper dies AFTER publication — invalidates ownership so shutdown never unlinks file
+      let postPubHandle: { lockPath: string; helperPid?: number; isLost: boolean } | null = null;
+      onWriterLockAcquired = (handle) => {
+        if (!postPubHandle && handle.lockPath.endsWith(SERVER_INSTANCE_LOCK_FILE)) {
+          postPubHandle = handle;
+        }
+      };
+
+      const owner = createServerDiscoveryController();
+      try {
+        const published = await owner.publish({
+          enforceAuth: false,
+          dbPath: null,
+          baseUrl: "http://127.0.0.1:7801",
+          port: 7801,
+          instanceId: "owner-post-pub"
+        });
+        expect(published).not.toBeNull();
+        expect(owner.published).toBe(true);
+        expect(owner.current).not.toBeNull();
+
+        // Kill discovery lock helper after publication
+        expect(postPubHandle?.helperPid).toBeTypeOf("number");
+        process.kill(postPubHandle!.helperPid!, "SIGKILL");
+        const deadline = Date.now() + 3_000;
+        while ((owner.published || owner.current !== null) && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 10));
+        }
+
+        // Ownership must be immediately invalidated
+        expect(owner.published).toBe(false);
+        expect(owner.current).toBeNull();
+
+        // Even before a successor overwrites it, close()/removeSync() must NOT unlink server.instance.json
+        owner.removeSync();
+        await owner.close();
+        expect(existsSync(instancePath)).toBe(true);
+        expect(JSON.parse(readFileSync(instancePath, "utf8"))).toMatchObject({
+          instanceId: "owner-post-pub"
+        });
+      } finally {
+        await owner.close().catch(() => undefined);
+      }
+    },
+    30_000
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "closes SQLite immediately BEFORE discovery teardown on unexpected writer.lock loss (A1R-7)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-server-loss-order-")));
+      const customDbDir = join(tempDir, "order-db");
+      const xdgDir = join(tempDir, "xdg-data");
+      const dbPath = join(customDbDir, "order.sqlite3");
+      mkdirSync(customDbDir, { recursive: true });
+      mkdirSync(xdgDir, { recursive: true });
+
+      const events: string[] = [];
+      let writerHandle: { lockPath: string; helperPid?: number; isLost: boolean } | null = null;
+      let releaseDiscoveryGate!: () => void;
+      const discoveryGate = new Promise<void>((res) => {
+        releaseDiscoveryGate = res;
+      });
+      let discoveryCloseStartedResolve!: () => void;
+      const discoveryCloseStarted = new Promise<void>((res) => {
+        discoveryCloseStartedResolve = res;
+      });
+      let dbAlreadyClosedWhenDiscoveryStarted = false;
+
+      wrapAcquiredLockHandle = (handle) => {
+        if (handle.lockPath.endsWith(SERVER_INSTANCE_LOCK_FILE)) {
+          const origRelease = handle.release.bind(handle);
+          return {
+            ...handle,
+            get isLost() {
+              return handle.isLost;
+            },
+            async release() {
+              events.push("discoveryRelease:start");
+              try {
+                getRawDb();
+                dbAlreadyClosedWhenDiscoveryStarted = false;
+              } catch {
+                dbAlreadyClosedWhenDiscoveryStarted = true;
+              }
+              discoveryCloseStartedResolve();
+              await discoveryGate;
+              await origRelease();
+              events.push("discoveryRelease:end");
+            }
+          };
+        }
+        return handle;
+      };
+
+      onWriterLockAcquired = (handle) => {
+        if (handle.lockPath.endsWith(WRITER_LOCK_FILE)) {
+          writerHandle = handle;
+        }
+      };
+
+      closeDbHook = async (actual) => {
+        events.push("closeDb:start");
+        await actual();
+        events.push("closeDb:end");
+      };
+
+      setEnv("DB_PATH", dbPath);
+      setEnv("DATABASE_URL", undefined);
+      setEnv("XDG_DATA_HOME", xdgDir);
+      setEnv("NODETOOL_ENV", "development");
+      setEnv("NODETOOL_STORAGE_BACKEND", "file");
+      setEnv("PORT", "0");
+      setEnv("HOST", "127.0.0.1");
+      setEnv("NODETOOL_DISABLE_TRIGGERS", "1");
+      setEnv("NODETOOL_SEARCH_INDEXER", "off");
+      setEnv("NODETOOL_PYTHON_ON_DEMAND", "true");
+
+      const { startServer } = await import("../src/server.js");
+      app = await startServer({ packSource: EMPTY_PACK_SOURCE });
+
+      expect(writerHandle?.helperPid).toBeTypeOf("number");
+      // Trigger unexpected SQLite writer.lock loss while server is running
+      process.kill(writerHandle!.helperPid!, "SIGKILL");
+
+      // Wait for discovery teardown to begin (held at discoveryGate)
+      await Promise.race([
+        discoveryCloseStarted,
+        new Promise<void>((_, rej) =>
+          setTimeout(() => rej(new Error("Timed out waiting for discovery teardown")), 5_000)
+        )
+      ]);
+
+      // SQLite MUST already be closed before discovery cleanup even finishes!
+      expect(dbAlreadyClosedWhenDiscoveryStarted).toBe(true);
+      expect(() => getRawDb()).toThrow(/not initialized/i);
+      expect(events.indexOf("closeDb:end")).toBeGreaterThanOrEqual(0);
+      expect(events.indexOf("closeDb:end")).toBeLessThan(events.indexOf("discoveryRelease:start"));
+
+      releaseDiscoveryGate();
+      // Wait for discovery teardown to finish cleanly before afterEach cleans up tempDir
+      const endDeadline = Date.now() + 3_000;
+      while (!events.includes("discoveryRelease:end") && Date.now() < endDeadline) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(events).toContain("discoveryRelease:end");
+      await new Promise((r) => setTimeout(r, 50));
+      app = null;
     },
     30_000
   );
