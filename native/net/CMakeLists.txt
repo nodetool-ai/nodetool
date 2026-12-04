@@ -63,7 +63,15 @@ if(BUILD_TESTING)
             egress_ip_table
             auth_injection
             priority_order
-            shutdown_inflight)
+            shutdown_inflight
+            egress_pool_isolation
+            egress_same_rule_cross_origin
+            egress_scheme_with_url_allowed
+            redirect_cross_origin_body
+            proxy_connect_headers
+            keepalive_shutdown_lifetime
+            self_drop_shutdown
+            small_stream_buffer_bound)
         add_test(NAME net_${case} COMMAND tst_net ${case})
         set_tests_properties(net_${case} PROPERTIES TIMEOUT 30)
     endforeach()

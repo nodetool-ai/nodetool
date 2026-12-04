@@ -6,9 +6,14 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <deque>
 #include <map>
 #include <mutex>
 #include <set>
+#include <thread>
 
 namespace nodetool {
 
@@ -90,68 +95,186 @@ private:
     std::shared_ptr<SecretItems> m_items;  // shared with LocalSecrets, which can end first
 };
 
-// Thread-safe: members are immutable after construction except m_extra,
-// guarded by m_mutex. Item calls run on m_lane.
+// Thread-safe: state is owned via std::shared_ptr so worker jobs that outlive a
+// timed-out destructor shutdown never access destroyed members. Item calls run
+// on a single HostLane worker thread.
 class LocalSecrets final : public Secrets {
 public:
     LocalSecrets(std::shared_ptr<SecretItems> items, std::vector<std::string> names, SecretChecker checker)
-        : m_items(std::move(items)), m_names(std::move(names)), m_checker(std::move(checker)),
-          m_source(std::make_shared<ItemsSource>(m_items)) {}
-    ~LocalSecrets() override { (void)m_lane.shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)); }
+        : m_state(std::make_shared<LocalState>(std::move(items), std::move(names), std::move(checker))),
+          m_source(std::make_shared<ItemsSource>(m_state->items)) {
+        m_worker = std::thread([state = m_state] { runWorker(state); });
+    }
+    LocalSecrets(const LocalSecrets&) = delete;
+    LocalSecrets& operator=(const LocalSecrets&) = delete;
+    ~LocalSecrets() override {
+        try {
+            std::deque<Job> cancelled;
+            {
+                std::lock_guard lock(m_state->mutex);
+                m_state->stopping = true;
+                cancelled.swap(m_state->queue);
+            }
+            m_state->changed.notify_all();
+            for (auto& job : cancelled) {
+                if (job.cancel) job.cancel();
+            }
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            bool exited = false;
+            {
+                std::unique_lock lock(m_state->mutex);
+                exited = m_state->ended.wait_until(lock, deadline, [&] { return m_state->exited; });
+            }
+            if (m_worker.joinable()) {
+                if (exited) {
+                    m_worker.join();
+                } else {
+                    // Blocking SecretItems call exceeded shutdown deadline; worker
+                    // owns m_state via std::shared_ptr and will clean up on exit.
+                    m_worker.detach();
+                }
+            }
+        } catch (...) {
+            if (m_worker.joinable()) {
+                m_worker.detach();
+            }
+            std::fputs("nodetool_secrets: LocalSecrets shutdown failed\n", stderr);
+        }
+    }
 
     Op<std::vector<SecretInfo>> list() override {
-        return m_lane.submit<std::vector<SecretInfo>>(Priority::Interactive, [this](std::stop_token) {
-            std::set<std::string> names(m_names.begin(), m_names.end());
-            {
-                std::lock_guard lock(m_mutex);
-                names.insert(m_extra.begin(), m_extra.end());
-            }
-            std::vector<SecretInfo> out;
-            for (const auto& name : names) out.push_back({name, m_items->read(name).has_value()});
-            return Result<std::vector<SecretInfo>>(std::move(out));
-        });
+        Completion<std::vector<SecretInfo>> out;
+        auto op = out.operation();
+        enqueue(
+            [state = m_state, out] {
+                if (out.stopToken().stop_requested()) { out.cancel(); return; }
+                std::set<std::string> names(state->names.begin(), state->names.end());
+                {
+                    std::lock_guard lock(state->mutex);
+                    names.insert(state->extra.begin(), state->extra.end());
+                }
+                std::vector<SecretInfo> result;
+                for (const auto& name : names) result.push_back({name, state->items->read(name).has_value()});
+                out.complete(std::move(result));
+            },
+            [out] { out.cancel(); });
+        return op;
     }
     Op<void> set(std::string name, std::string value) override {
         auto clean = trimmed(value);
         if (name.empty() || clean.empty()) return failed<void>(Error{Errc::Invalid, "a key needs a name and a value", "value"});
-        return m_lane.submit<void>(Priority::Interactive, [this, name = std::move(name), clean = std::move(clean)](std::stop_token) {
-            if (!m_items->write(name, clean)) return Result<void>(Error{Errc::Internal, "the credential store refused the key", name});
-            std::lock_guard lock(m_mutex);
-            m_extra.insert(name);
-            return Result<void>();
-        });
+        Completion<void> out;
+        auto op = out.operation();
+        enqueue(
+            [state = m_state, out, name = std::move(name), clean = std::move(clean)] {
+                if (out.stopToken().stop_requested()) { out.cancel(); return; }
+                if (!state->items->write(name, clean)) {
+                    out.complete(Error{Errc::Internal, "the credential store refused the key", name});
+                    return;
+                }
+                {
+                    std::lock_guard lock(state->mutex);
+                    state->extra.insert(name);
+                }
+                out.complete({});
+            },
+            [out] { out.cancel(); });
+        return op;
     }
     Op<void> remove(std::string name) override {
-        return m_lane.submit<void>(Priority::Interactive, [this, name = std::move(name)](std::stop_token) {
-            if (!m_items->remove(name)) return Result<void>(Error{Errc::NotFound, "no key is stored", name});
-            return Result<void>();
-        });
+        Completion<void> out;
+        auto op = out.operation();
+        enqueue(
+            [state = m_state, out, name = std::move(name)] {
+                if (out.stopToken().stop_requested()) { out.cancel(); return; }
+                if (!state->items->remove(name)) {
+                    out.complete(Error{Errc::NotFound, "no key is stored", name});
+                    return;
+                }
+                out.complete({});
+            },
+            [out] { out.cancel(); });
+        return op;
     }
     Op<SecretCheck> check(std::string name) override {
-        if (!m_checker) return failed<SecretCheck>(Error{Errc::Unsupported, "no vendor check in this backend", name});
+        if (!m_state->checker) return failed<SecretCheck>(Error{Errc::Unsupported, "no vendor check in this backend", name});
         Completion<SecretCheck> out;
         auto op = out.operation();
-        auto queued = m_lane.post(Priority::Interactive, [this, out, name = std::move(name)](std::stop_token stop) {
-            if (stop.stop_requested()) { out.cancel(); return; }
-            auto value = m_items->read(name);
-            if (!value) { out.complete(SecretCheck{SecretCheck::Status::Invalid, "No key is stored for " + name + "."}); return; }
-            link(m_checker(name, std::move(*value)), out,
-                 [](Result<SecretCheck> r, Completion<SecretCheck> done) { done.complete(std::move(r)); });
-        });
-        if (!queued) out.complete(queued.error());
+        enqueue(
+            [state = m_state, out, name = std::move(name)] {
+                if (out.stopToken().stop_requested()) { out.cancel(); return; }
+                auto value = state->items->read(name);
+                if (!value) { out.complete(SecretCheck{SecretCheck::Status::Invalid, "No key is stored for " + name + "."}); return; }
+                link(state->checker(name, std::move(*value)), out,
+                     [](Result<SecretCheck> r, Completion<SecretCheck> done) { done.complete(std::move(r)); });
+            },
+            [out] { out.cancel(); });
         return op;
     }
     std::shared_ptr<SecretSource> source() override { return m_source; }
 
 private:
-    // Shared with the source given to the provider host, which can outlive this.
-    std::shared_ptr<SecretItems> m_items;
-    const std::vector<std::string> m_names;
-    const SecretChecker m_checker;
+    struct Job {
+        std::function<void()> run;
+        std::function<void()> cancel;
+    };
+
+    // Thread-safe: items, names, and checker are immutable after construction;
+    // mutex guards extra, queue, stopping, and exited.
+    struct LocalState {
+        LocalState(std::shared_ptr<SecretItems> itemsIn, std::vector<std::string> namesIn, SecretChecker checkerIn)
+            : items(std::move(itemsIn)), names(std::move(namesIn)), checker(std::move(checkerIn)) {}
+        std::shared_ptr<SecretItems> items;
+        const std::vector<std::string> names;
+        const SecretChecker checker;
+        std::mutex mutex;
+        std::condition_variable changed;
+        std::condition_variable ended;
+        std::set<std::string> extra;  // names set in this session, guarded by mutex
+        std::deque<Job> queue;        // guarded by mutex
+        bool stopping = false;        // guarded by mutex
+        bool exited = false;          // guarded by mutex
+    };
+
+    static void runWorker(std::shared_ptr<LocalState> state) {
+        setThreadRole(ThreadRole::HostLane);
+        for (;;) {
+            Job job;
+            {
+                std::unique_lock lock(state->mutex);
+                state->changed.wait(lock, [&] { return state->stopping || !state->queue.empty(); });
+                if (state->stopping) break;
+                job = std::move(state->queue.front());
+                state->queue.pop_front();
+            }
+            if (job.run) job.run();
+        }
+        std::unique_lock lock(state->mutex);
+        state->exited = true;
+        std::notify_all_at_thread_exit(state->ended, std::move(lock));
+    }
+
+    void enqueue(std::function<void()> run, std::function<void()> cancel) {
+        bool accepted = false;
+        {
+            std::lock_guard lock(m_state->mutex);
+            if (!m_state->stopping) {
+                m_state->queue.push_back({std::move(run), cancel});
+                accepted = true;
+            }
+        }
+        if (accepted) {
+            m_state->changed.notify_one();
+        } else if (cancel) {
+            cancel();
+        }
+    }
+
+    // Shared with the worker thread (native-rules #1, #12): a blocking
+    // SecretItems call can outlive LocalSecrets if ~LocalSecrets times out.
+    std::shared_ptr<LocalState> m_state;
     std::shared_ptr<SecretSource> m_source;  // shared with the provider host
-    std::mutex m_mutex;
-    std::set<std::string> m_extra;  // names set in this session, guarded by m_mutex
-    Lane m_lane{1};  // last: its jobs use the members above, and it stops first
+    std::thread m_worker;
 };
 
 Result<Json> parsed(Result<std::string> reply) {

@@ -27,13 +27,18 @@ struct ReadReq {
   JSValue reject = JS_UNDEFINED;
 };
 
+struct QueuedChunk {
+  JSValue value = JS_UNDEFINED;
+  size_t bytes = 0;
+};
+
 // Shared ownership justification (native-rules #1): ReadableStream, its
 // DefaultReader, DefaultController, AsyncIterator, and NativeStreamController
 // all reference the same underlying stream state; readers/controllers may
 // outlive the original JS reference to ReadableStream or vice versa.
 struct StreamCore {
   StreamState state = StreamState::Readable;
-  std::deque<JSValue> queue;
+  std::deque<QueuedChunk> queue;
   std::deque<ReadReq> pendingReads;
   JSValue storedError = JS_UNDEFINED;
 
@@ -60,7 +65,7 @@ struct StreamCore {
   void freeJsValues(JSRuntime* rt) {
     if (freed) return;
     freed = true;
-    for (JSValue v : queue) JS_FreeValueRT(rt, v);
+    for (const auto& entry : queue) JS_FreeValueRT(rt, entry.value);
     queue.clear();
     for (auto& r : pendingReads) {
       JS_FreeValueRT(rt, r.resolve);
@@ -87,7 +92,7 @@ struct StreamCore {
 
   void markJsValues(JSRuntime* rt, JS_MarkFunc* markFunc) const {
     if (freed) return;
-    for (JSValue v : queue) JS_MarkValue(rt, v, markFunc);
+    for (const auto& entry : queue) JS_MarkValue(rt, entry.value, markFunc);
     for (const auto& r : pendingReads) {
       JS_MarkValue(rt, r.resolve, markFunc);
       JS_MarkValue(rt, r.reject, markFunc);
@@ -129,9 +134,16 @@ JSValue makeIterResult(JSContext* ctx, JSValue value, bool done) {
   return obj.release();
 }
 
-void coreEnqueue(JSContext* ctx, const std::shared_ptr<StreamCore>& core, JSValue chunk) {
+void notifyDequeue(const std::shared_ptr<StreamCore>& core, size_t bytes) {
+  if (bytes > 0 && core && core->hasNativeSource && core->nativeSource.onDequeue) {
+    core->nativeSource.onDequeue(bytes);
+  }
+}
+
+void coreEnqueue(JSContext* ctx, const std::shared_ptr<StreamCore>& core, JSValue chunk, size_t bytes = 0) {
   if (!core || core->freed || core->state != StreamState::Readable) {
     JS_FreeValue(ctx, chunk);
+    notifyDequeue(core, bytes);
     return;
   }
   if (!core->pendingReads.empty()) {
@@ -142,8 +154,9 @@ void coreEnqueue(JSContext* ctx, const std::shared_ptr<StreamCore>& core, JSValu
     ScopedValue r(ctx, JS_Call(ctx, req.resolve, JS_UNDEFINED, 1, argv));
     JS_FreeValue(ctx, req.resolve);
     JS_FreeValue(ctx, req.reject);
+    notifyDequeue(core, bytes);
   } else {
-    core->queue.push_back(chunk);
+    core->queue.push_back(QueuedChunk{chunk, bytes});
   }
 }
 
@@ -172,8 +185,13 @@ void coreError(JSContext* ctx, const std::shared_ptr<StreamCore>& core, JSValue 
   }
   core->state = StreamState::Errored;
   core->storedError = err;
-  for (JSValue v : core->queue) JS_FreeValue(ctx, v);
+  size_t drained = 0;
+  for (const auto& entry : core->queue) {
+    drained += entry.bytes;
+    JS_FreeValue(ctx, entry.value);
+  }
   core->queue.clear();
+  notifyDequeue(core, drained);
   while (!core->pendingReads.empty()) {
     ReadReq req = core->pendingReads.front();
     core->pendingReads.pop_front();
@@ -266,9 +284,10 @@ JSValue coreRead(JSContext* ctx, const std::shared_ptr<StreamCore>& core) {
     return resolvedPromise(ctx, makeIterResult(ctx, JS_UNDEFINED, true));
   }
   if (!core->queue.empty()) {
-    JSValue chunk = core->queue.front();
+    QueuedChunk entry = core->queue.front();
     core->queue.pop_front();
-    return resolvedPromise(ctx, makeIterResult(ctx, chunk, false));
+    notifyDequeue(core, entry.bytes);
+    return resolvedPromise(ctx, makeIterResult(ctx, entry.value, false));
   }
   if (core->state == StreamState::Closed) {
     return resolvedPromise(ctx, makeIterResult(ctx, JS_UNDEFINED, true));
@@ -290,8 +309,13 @@ JSValue coreCancel(JSContext* ctx, const std::shared_ptr<StreamCore>& core, JSVa
   if (core->state == StreamState::Errored) {
     return rejectedPromise(ctx, JS_DupValue(ctx, core->storedError));
   }
-  for (JSValue v : core->queue) JS_FreeValue(ctx, v);
+  size_t drained = 0;
+  for (const auto& entry : core->queue) {
+    drained += entry.bytes;
+    JS_FreeValue(ctx, entry.value);
+  }
   core->queue.clear();
+  notifyDequeue(core, drained);
   coreClose(ctx, core);
 
   if (core->hasNativeSource) {
@@ -736,7 +760,7 @@ NativeStreamController::NativeStreamController(std::weak_ptr<void> core)
 
 void NativeStreamController::enqueueBytes(JSContext* ctx, const uint8_t* data, size_t len) {
   if (auto locked = std::static_pointer_cast<StreamCore>(core_.lock())) {
-    coreEnqueue(ctx, locked, JS_NewUint8ArrayCopy(ctx, data, len));
+    coreEnqueue(ctx, locked, JS_NewUint8ArrayCopy(ctx, data, len), len);
   }
 }
 

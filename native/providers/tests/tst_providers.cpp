@@ -771,6 +771,45 @@ void testCheckKey() {
     std::cout << "check_key ok\n";
 }
 
+// N-25: FetchBridge applies back-pressure via SinkAction::Pause when QuickJS
+// consumes a large web_fetch body slowly, and resumes once drained below low-water.
+void testWebFetchBackpressure() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    auto host = openHost({.baseUrls = {{"openai", server.origin()}}, .loopbackPublic = true});
+
+    auto bulkFuture = std::async(std::launch::async, [&] {
+        auto stream = host->runTurn(turn("SCENARIO:agent-bulk", {GuestTool::WebFetch}));
+        return collectTurn(stream);
+    });
+
+    require(server.waitBulkEntered(5000ms), "web_fetch never reached /bulk");
+
+    // Busy the QuickJS guest thread for 150 ms while the server blasts 2 MiB.
+    auto pauseFuture = std::async(std::launch::async, [&] {
+        auto stream = host->runTurn(turn("SCENARIO:agent-pause-guest", {GuestTool::CodeAct}));
+        return collectTurn(stream);
+    });
+    std::this_thread::sleep_for(30ms);
+    server.releaseBulk();
+
+    auto pauseGot = pauseFuture.get();
+    require(!pauseGot.error && pauseGot.text == "Done.",
+            "pause turn failed: " + (pauseGot.error ? pauseGot.error->message : pauseGot.text));
+
+    auto bulkGot = bulkFuture.get();
+    require(!bulkGot.error, "bulk web_fetch turn failed: " + (bulkGot.error ? bulkGot.error->message : ""));
+    require(bulkGot.results.size() == 1 && !bulkGot.results[0].isError,
+            "bulk web_fetch tool result error: " + (bulkGot.results.empty() ? "" : bulkGot.results[0].resultJson));
+    require(bulkGot.results[0].resultJson.find("truncated") != std::string::npos,
+            "bulk web_fetch did not report truncated 2 MiB body");
+    require(bulkGot.text == "Done.", "bulk turn final text: " + bulkGot.text);
+    require(server.bulkBytesSent() == std::size_t{2} * 1024U * 1024U,
+            "server sent " + std::to_string(server.bulkBytesSent()) + " bytes instead of 2 MiB");
+    const auto paused = host->stats().netPausedCount;
+    require(paused > 0, "N-25: FetchBridge never paused net::Client during slow QuickJS consumption");
+    std::cout << "web_fetch_backpressure ok (paused=" << paused << ")\n";
+}
+
 int main(int argc, char** argv) try {
     const std::string which = argc > 1 ? argv[1] : "all";
     const std::map<std::string, void (*)()> cases{
@@ -784,7 +823,8 @@ int main(int argc, char** argv) try {
         {"agent_cancel_no_call", testAgentCancelNoCall}, {"agent_cancel_sleep", testAgentCancelSleep},
         {"destroy_during_action", testDestroyDuringAction}, {"then_destroy", testThenDestroy},
         {"stats_any_thread", testStatsAnyThread}, {"concurrent_hosts", testConcurrentHosts},
-        {"net_cancel_queued", testNetCancelQueued}, {"check_key", testCheckKey}};
+        {"net_cancel_queued", testNetCancelQueued}, {"check_key", testCheckKey},
+        {"web_fetch_backpressure", testWebFetchBackpressure}};
     try {
         if (which == "all") {
             for (const auto& [name, fn] : cases) if (name != "bench") fn();

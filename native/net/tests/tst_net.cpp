@@ -1,11 +1,24 @@
 #include "nodetool/net/client.h"
 #include "nodetool/net/egress.h"
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#endif
+
+#include <cstdlib>
 
 #include <algorithm>
 #include <atomic>
@@ -108,31 +121,132 @@ private:
     std::deque<std::function<void()>> m_queue;  // guarded by m_mutex
 };
 
+#ifdef _WIN32
+using NativeSocket = SOCKET;
+inline constexpr NativeSocket kInvalidSocket = INVALID_SOCKET;
+
+class WinsockGuard {
+public:
+    WinsockGuard() {
+        WSADATA data{};
+        if (::WSAStartup(MAKEWORD(2, 2), &data) != 0) {
+            throw std::runtime_error("WSAStartup failed");
+        }
+    }
+    ~WinsockGuard() { (void)::WSACleanup(); }
+    WinsockGuard(const WinsockGuard&) = delete;
+    WinsockGuard& operator=(const WinsockGuard&) = delete;
+};
+
+void closeNativeSocket(NativeSocket fd) noexcept {
+    if (fd != kInvalidSocket) {
+        ::closesocket(fd);
+    }
+}
+
+int pollNativeSocket(NativeSocket fd, short events, int timeoutMs) noexcept {
+    WSAPOLLFD p{};
+    p.fd = fd;
+    p.events = events;
+    return ::WSAPoll(&p, 1, timeoutMs);
+}
+
+int sendNativeSocket(NativeSocket fd, const char* data, std::size_t len, int flags) noexcept {
+    return ::send(fd, data, static_cast<int>(len), flags);
+}
+
+int recvNativeSocket(NativeSocket fd, char* data, std::size_t len, int flags) noexcept {
+    return ::recv(fd, data, static_cast<int>(len), flags);
+}
+
+void setEnvVar(const char* name, const char* value) {
+    (void)::_putenv_s(name, value != nullptr ? value : "");
+}
+#else
+using NativeSocket = int;
+inline constexpr NativeSocket kInvalidSocket = -1;
+
+class WinsockGuard {
+public:
+    WinsockGuard() = default;
+    ~WinsockGuard() = default;
+    WinsockGuard(const WinsockGuard&) = delete;
+    WinsockGuard& operator=(const WinsockGuard&) = delete;
+};
+
+void closeNativeSocket(NativeSocket fd) noexcept {
+    if (fd != kInvalidSocket) {
+        ::close(fd);
+    }
+}
+
+int pollNativeSocket(NativeSocket fd, short events, int timeoutMs) noexcept {
+    pollfd p{fd, events, 0};
+    return ::poll(&p, 1, timeoutMs);
+}
+
+ssize_t sendNativeSocket(NativeSocket fd, const char* data, std::size_t len, int flags) noexcept {
+    return ::send(fd, data, len, flags);
+}
+
+ssize_t recvNativeSocket(NativeSocket fd, char* data, std::size_t len, int flags) noexcept {
+    return ::recv(fd, data, len, flags);
+}
+
+void setEnvVar(const char* name, const char* value) {
+    if (value != nullptr) {
+        (void)::setenv(name, value, 1);
+    } else {
+        (void)::unsetenv(name);
+    }
+}
+#endif
+
+class ScopedEnvVar {
+public:
+    ScopedEnvVar(std::string name, std::string value) : m_name(std::move(name)) {
+        if (const char* prev = std::getenv(m_name.c_str())) {
+            m_previous = prev;
+        }
+        setEnvVar(m_name.c_str(), value.c_str());
+    }
+    ~ScopedEnvVar() {
+        setEnvVar(m_name.c_str(), m_previous ? m_previous->c_str() : nullptr);
+    }
+    ScopedEnvVar(const ScopedEnvVar&) = delete;
+    ScopedEnvVar& operator=(const ScopedEnvVar&) = delete;
+
+private:
+    std::string m_name;
+    std::optional<std::string> m_previous;
+};
+
 // RAII socket descriptor for the test loopback server.
 class ScopedFd {
 public:
-    explicit ScopedFd(int fd = -1) noexcept : m_fd(fd) {}
+    explicit ScopedFd(NativeSocket fd = kInvalidSocket) noexcept : m_fd(fd) {}
     ~ScopedFd() { reset(); }
     ScopedFd(const ScopedFd&) = delete;
     ScopedFd& operator=(const ScopedFd&) = delete;
-    ScopedFd(ScopedFd&& other) noexcept : m_fd(std::exchange(other.m_fd, -1)) {}
+    ScopedFd(ScopedFd&& other) noexcept : m_fd(std::exchange(other.m_fd, kInvalidSocket)) {}
     ScopedFd& operator=(ScopedFd&& other) noexcept {
         if (this != &other) {
             reset();
-            m_fd = std::exchange(other.m_fd, -1);
+            m_fd = std::exchange(other.m_fd, kInvalidSocket);
         }
         return *this;
     }
-    int get() const noexcept { return m_fd; }
+    NativeSocket get() const noexcept { return m_fd; }
+    bool valid() const noexcept { return m_fd != kInvalidSocket; }
     void reset() noexcept {
-        if (m_fd >= 0) {
-            ::close(m_fd);
-            m_fd = -1;
+        if (m_fd != kInvalidSocket) {
+            closeNativeSocket(m_fd);
+            m_fd = kInvalidSocket;
         }
     }
 
 private:
-    int m_fd = -1;
+    NativeSocket m_fd = kInvalidSocket;
 };
 
 struct RecordedRequest {
@@ -166,9 +280,9 @@ public:
 
     explicit LoopbackServer(ServerConfig cfg = {}) : m_config(std::move(cfg)) {
         m_listen = ScopedFd(::socket(AF_INET, SOCK_STREAM, 0));
-        require(m_listen.get() >= 0, "loopback server: socket failed");
+        require(m_listen.valid(), "loopback server: socket failed");
         int one = 1;
-        ::setsockopt(m_listen.get(), SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+        ::setsockopt(m_listen.get(), SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof(one));
         sockaddr_in addr{};
         addr.sin_family = AF_INET;
         addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -243,10 +357,10 @@ private:
     static constexpr int kSendFlags = 0;
 #endif
 
-    static bool sendAll(int fd, std::string_view data) {
+    static bool sendAll(NativeSocket fd, std::string_view data) {
         std::size_t off = 0;
         while (off < data.size()) {
-            const auto n = ::send(fd, data.data() + off, data.size() - off, kSendFlags);
+            const auto n = sendNativeSocket(fd, data.data() + off, data.size() - off, kSendFlags);
             if (n <= 0) {
                 return false;
             }
@@ -255,25 +369,23 @@ private:
         return true;
     }
 
-    static bool sendChunk(int fd, std::string_view payload) {
+    static bool sendChunk(NativeSocket fd, std::string_view payload) {
         char header[32];
         std::snprintf(header, sizeof(header), "%zx\r\n", payload.size());
         return sendAll(fd, header) && sendAll(fd, payload) && sendAll(fd, "\r\n");
     }
 
-    static bool peerClosed(int fd, int waitMs) {
-        pollfd p{fd, POLLIN, 0};
-        if (::poll(&p, 1, waitMs) <= 0) {
+    static bool peerClosed(NativeSocket fd, int waitMs) {
+        if (pollNativeSocket(fd, POLLIN, waitMs) <= 0) {
             return false;
         }
         char c = 0;
-        return ::recv(fd, &c, 1, MSG_PEEK) <= 0;
+        return recvNativeSocket(fd, &c, 1, MSG_PEEK) <= 0;
     }
 
-    static bool recvSome(int fd, std::string& buf, const std::atomic<bool>& stop) {
+    static bool recvSome(NativeSocket fd, std::string& buf, const std::atomic<bool>& stop) {
         while (!stop.load()) {
-            pollfd p{fd, POLLIN, 0};
-            const int rc = ::poll(&p, 1, 20);
+            const int rc = pollNativeSocket(fd, POLLIN, 20);
             if (rc == 0) {
                 continue;
             }
@@ -281,7 +393,7 @@ private:
                 return false;
             }
             char tmp[8192];
-            const auto n = ::recv(fd, tmp, sizeof(tmp), 0);
+            const auto n = recvNativeSocket(fd, tmp, sizeof(tmp), 0);
             if (n <= 0) {
                 return false;
             }
@@ -291,7 +403,7 @@ private:
         return false;
     }
 
-    bool readChunkedBody(int fd, std::string& buf, std::string& outBody) {
+    bool readChunkedBody(NativeSocket fd, std::string& buf, std::string& outBody) {
         for (;;) {
             auto lineEnd = buf.find("\r\n");
             while (lineEnd == std::string::npos) {
@@ -324,12 +436,11 @@ private:
 
     void acceptLoop() {
         while (!m_stop.load()) {
-            pollfd p{m_listen.get(), POLLIN, 0};
-            if (::poll(&p, 1, 20) <= 0) {
+            if (pollNativeSocket(m_listen.get(), POLLIN, 20) <= 0) {
                 continue;
             }
-            const int clientFd = ::accept(m_listen.get(), nullptr, nullptr);
-            if (clientFd < 0) {
+            const NativeSocket clientFd = ::accept(m_listen.get(), nullptr, nullptr);
+            if (clientFd == kInvalidSocket) {
                 return;
             }
             std::lock_guard lock(m_mutex);
@@ -340,10 +451,10 @@ private:
         }
     }
 
-    void serve(int fd) {
+    void serve(NativeSocket fd) {
 #ifdef SO_NOSIGPIPE
         int one = 1;
-        ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+        ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, reinterpret_cast<const char*>(&one), sizeof(one));
 #endif
         std::string buf;
         while (!m_stop.load()) {
@@ -414,7 +525,7 @@ private:
         }
     }
 
-    static bool sendFixed(int fd,
+    static bool sendFixed(NativeSocket fd,
                           int status,
                           std::string_view statusText,
                           std::string_view contentType,
@@ -434,7 +545,11 @@ private:
         return sendAll(fd, resp);
     }
 
-    bool respond(int fd, const RecordedRequest& req) {
+    bool respond(NativeSocket fd, const RecordedRequest& req) {
+        if (req.method == "CONNECT") {
+            (void)sendAll(fd, "HTTP/1.1 200 Connection established\r\nX-Proxy-Connect: leaked\r\n\r\n");
+            return false;
+        }
         if (req.path == "/ready") {
             return sendFixed(fd, 200, "OK", "application/json", R"({"ok":true})", req.method == "HEAD",
                              "X-NodeTool-Ready: 1\r\n");
@@ -528,6 +643,10 @@ private:
         }
         if (req.path == "/redirect-cross" && !m_config.redirectOrigin.empty()) {
             return sendFixed(fd, 307, "Temporary Redirect", "text/plain", "", false,
+                             "Location: " + m_config.redirectOrigin + "/echo\r\n");
+        }
+        if (req.path == "/redirect-cross-308" && !m_config.redirectOrigin.empty()) {
+            return sendFixed(fd, 308, "Permanent Redirect", "text/plain", "", false,
                              "Location: " + m_config.redirectOrigin + "/echo\r\n");
         }
         if (req.path == "/redirect-loop") {
@@ -1406,10 +1525,405 @@ void testShutdownInflight() {
     std::cout << "shutdown_inflight ok\n";
 }
 
+// N-7: A stricter per-request or publicOnly EgressPolicy must not bypass
+// resolved-IP validation by reusing a pooled keep-alive socket admitted under
+// a more permissive policy.
+void testEgressPoolIsolation() {
+    LoopbackServer server;
+
+    auto makePermissive = [] {
+        EgressConfig cfg;
+        cfg.publicMode = PublicEgressMode::AllowAll;
+        cfg.allowedSchemes = {"http"};
+        cfg.allowLoopback = true;
+        cfg.urlAllowed = [](std::string_view) { return true; };
+        cfg.addressAllowed = [](const sockaddr*) { return true; };
+        return std::make_shared<EgressPolicy>(std::move(cfg));
+    };
+    auto makeStrictAddress = [] {
+        EgressConfig cfg;
+        cfg.publicMode = PublicEgressMode::AllowAll;
+        cfg.allowedSchemes = {"http"};
+        cfg.allowLoopback = true;
+        cfg.urlAllowed = [](std::string_view) { return true; };
+        cfg.addressAllowed = [](const sockaddr*) { return false; };
+        return std::make_shared<EgressPolicy>(std::move(cfg));
+    };
+
+    // 1) Client default permissive -> per-request strict address policy must still refuse.
+    {
+        Client client(ClientOptions{.egress = makePermissive()});
+        {
+            Request req;
+            req.url = server.origin() + "/echo";
+            auto res = client.send(std::move(req)).wait();
+            require(res.has_value() && res.value().head.status == 200, "initial permissive request failed");
+        }
+        {
+            Request req;
+            req.url = server.origin() + "/echo";
+            req.egress = makeStrictAddress();
+            auto res = client.send(std::move(req)).wait();
+            require(!res && res.error().code == Errc::NotGranted,
+                    "stricter per-request EgressPolicy bypassed address check via pooled socket");
+        }
+    }
+
+    // 2) Client default strict -> per-request permissive must not poison pool for subsequent default request.
+    {
+        Client client(ClientOptions{.egress = makeStrictAddress()});
+        {
+            Request req;
+            req.url = server.origin() + "/echo";
+            req.egress = makePermissive();
+            auto res = client.send(std::move(req)).wait();
+            require(res.has_value() && res.value().head.status == 200, "per-request permissive request failed");
+        }
+        {
+            Request req;
+            req.url = server.origin() + "/echo";
+            auto res = client.send(std::move(req)).wait();
+            require(!res && res.error().code == Errc::NotGranted,
+                    "default strict EgressPolicy reused socket poisoned by per-request permissive policy");
+        }
+    }
+
+    // 3) Same EgressPolicy: rule allows loopback, publicOnly hits public route whose addressAllowed refuses.
+    {
+        OriginRule rule;
+        rule.id = "local-rule";
+        rule.origins = {server.origin()};
+        EgressConfig cfg;
+        cfg.publicMode = PublicEgressMode::AllowAll;
+        cfg.allowedSchemes = {"http"};
+        cfg.rules = {rule};
+        cfg.urlAllowed = [](std::string_view) { return true; };
+        cfg.addressAllowed = [](const sockaddr*) { return false; };
+        auto policy = std::make_shared<EgressPolicy>(std::move(cfg));
+        Client client(ClientOptions{.egress = policy});
+        {
+            Request req;
+            req.url = server.origin() + "/echo";
+            auto res = client.send(std::move(req)).wait();
+            require(res.has_value() && res.value().head.status == 200, "rule request failed");
+        }
+        {
+            Request req;
+            req.url = server.origin() + "/echo";
+            req.publicOnly = true;
+            auto res = client.send(std::move(req)).wait();
+            require(!res && res.error().code == Errc::NotGranted,
+                    "publicOnly request reused socket admitted under OriginRule");
+        }
+    }
+
+    std::cout << "egress_pool_isolation ok\n";
+}
+
+// N-8: Placeholder substitution must require sameOrigin (not only sameRule),
+// and cross-origin redirects must strip the rule's declared credential headers.
+void testEgressSameRuleCrossOrigin() {
+    LoopbackServer serverB;
+    LoopbackServer serverA({.redirectOrigin = serverB.origin()});
+
+    OriginRule multiOriginRule;
+    multiOriginRule.id = "multi";
+    multiOriginRule.origins = {serverA.origin(), serverB.origin()};
+    multiOriginRule.secretName = "MULTI_SECRET";
+    multiOriginRule.authHeaders = {"authorization", "x-vendor-cred"};
+    multiOriginRule.keyPlaceholder = std::string(kKeyPlaceholder);
+
+    auto policy = EgressPolicy::allowlist({multiOriginRule});
+    policy->setSecret("MULTI_SECRET", "sk-multi-origin-top-secret");
+
+    Client client(ClientOptions{.egress = policy});
+    Request req;
+    req.url = serverA.origin() + "/redirect-cross";
+    req.headers = {
+        {"Authorization", "Bearer " + std::string(kKeyPlaceholder)},
+        {"X-Vendor-Cred", "caller-custom-secret"},
+        {"X-Safe-Header", "keep-me"},
+    };
+    auto res = client.send(std::move(req)).wait();
+    require(res.has_value() && res.value().head.status == 200,
+            "multi-origin same-rule redirect failed: " + (res ? "" : res.error().message));
+
+    const auto aReqs = serverA.requests();
+    require(!aReqs.empty(), "serverA received no request");
+    require(aReqs.back().header("authorization") == std::optional<std::string>("Bearer sk-multi-origin-top-secret"),
+            "initial origin did not get substituted secret");
+
+    const auto bReqs = serverB.requests();
+    require(!bReqs.empty(), "serverB received no redirected request");
+    require(!bReqs.back().header("authorization").has_value(),
+            "N-8: real secret leaked to second origin in same OriginRule");
+    require(!bReqs.back().header("x-vendor-cred").has_value(),
+            "N-8: rule-declared credential header leaked across origin change");
+    require(bReqs.back().header("x-safe-header") == std::optional<std::string>("keep-me"),
+            "non-credential header was unexpectedly stripped");
+
+    std::cout << "egress_same_rule_cross_origin ok\n";
+}
+
+// N-9: Configured scheme list (protocols/allowedSchemes) must be enforced
+// independently of a custom urlAllowed predicate.
+void testEgressSchemeWithUrlAllowed() {
+    LoopbackServer server;
+
+    // 1) Explicit allowedSchemes = {"https"} with permissive urlAllowed rejects http://
+    {
+        EgressConfig cfg;
+        cfg.publicMode = PublicEgressMode::PublicHttpsOnly;
+        cfg.allowedSchemes = {"https"};
+        cfg.urlAllowed = [](std::string_view) { return true; };
+        auto policy = std::make_shared<EgressPolicy>(std::move(cfg));
+
+        const EgressRoute route = policy->classify(server.origin() + "/echo");
+        require(route.kind == EgressRoute::Kind::Refused,
+                "N-9: http URL was accepted despite allowedSchemes={'https'}");
+
+        Client client(ClientOptions{.egress = policy});
+        Request req;
+        req.url = server.origin() + "/echo";
+        auto res = client.send(std::move(req)).wait();
+        require(!res && res.error().code == Errc::NotGranted,
+                "N-9: Client did not refuse http URL under https-only allowedSchemes");
+    }
+
+    // 2) PublicHttpsOnly with empty allowedSchemes and permissive urlAllowed still rejects http://
+    {
+        EgressConfig cfg;
+        cfg.publicMode = PublicEgressMode::PublicHttpsOnly;
+        cfg.urlAllowed = [](std::string_view) { return true; };
+        auto policy = std::make_shared<EgressPolicy>(std::move(cfg));
+
+        const EgressRoute route = policy->classify(server.origin() + "/echo");
+        require(route.kind == EgressRoute::Kind::Refused,
+                "N-9: http URL was accepted under PublicHttpsOnly with empty allowedSchemes");
+    }
+
+    std::cout << "egress_scheme_with_url_allowed ok\n";
+}
+
+// N-10: Cross-origin 307/308 redirects must drop buffered request bodies and
+// entity headers so secrets in POST bodies are not forwarded cross-origin.
+void testRedirectCrossOriginBody() {
+    LoopbackServer serverB;
+    LoopbackServer serverA({.redirectOrigin = serverB.origin()});
+
+    EgressConfig cfg;
+    cfg.publicMode = PublicEgressMode::AllowAll;
+    cfg.allowedSchemes = {"http"};
+    cfg.allowLoopback = true;
+    auto policy = std::make_shared<EgressPolicy>(std::move(cfg));
+    Client client(ClientOptions{.egress = policy});
+
+    for (const char* path : {"/redirect-cross", "/redirect-cross-308"}) {
+        const std::size_t beforeB = serverB.requests().size();
+        Request req;
+        req.method = "POST";
+        req.url = serverA.origin() + path;
+        req.publicOnly = true;
+        req.headers = {
+            {"Content-Type", "application/json"},
+            {"Content-Encoding", "identity"},
+            {"Content-Language", "en"},
+            {"Content-Location", "/orig"},
+            {"X-Trace", "ok"},
+        };
+        req.body = bytesOf(R"({"secret":"must-not-cross-origin"})");
+        auto res = client.send(std::move(req)).wait();
+        require(res.has_value() && res.value().head.status == 200,
+                std::string("cross-origin POST redirect failed for ") + path + ": " +
+                    (res ? "" : res.error().message));
+        const auto bReqs = serverB.requests();
+        require(bReqs.size() == beforeB + 1, "serverB did not receive redirected request");
+        require(bReqs.back().body.empty(),
+                std::string("N-10: cross-origin redirect leaked POST body: ") + bReqs.back().body);
+        require(!bReqs.back().header("content-type").has_value(),
+                "N-10: cross-origin redirect leaked Content-Type");
+        require(!bReqs.back().header("content-encoding").has_value(),
+                "N-10: cross-origin redirect leaked Content-Encoding");
+        require(!bReqs.back().header("content-language").has_value(),
+                "N-10: cross-origin redirect leaked Content-Language");
+        require(!bReqs.back().header("content-location").has_value(),
+                "N-10: cross-origin redirect leaked Content-Location");
+        require(bReqs.back().header("x-trace") == std::optional<std::string>("ok"),
+                "non-entity header was unexpectedly stripped");
+    }
+
+    // Same-origin 307 POST still preserves buffered body and Content-Type.
+    {
+        Request req;
+        req.method = "POST";
+        req.url = serverA.origin() + "/redirect-same";
+        req.publicOnly = true;
+        req.headers = {{"Content-Type", "application/json"}};
+        req.body = bytesOf(R"({"same":"origin"})");
+        auto res = client.send(std::move(req)).wait();
+        require(res.has_value() && res.value().head.status == 200, "same-origin 307 POST failed");
+        require(stringOf(res.value().body) == R"(POST /echo {"same":"origin"})",
+                "same-origin 307 POST lost body: " + stringOf(res.value().body));
+    }
+
+    std::cout << "redirect_cross_origin_body ok\n";
+}
+
+// N-11: Proxy CONNECT 200 headers must be suppressed so they never reach
+// onHeaders or shadow origin response headers.
+void testProxyConnectHeaders() {
+    LoopbackServer proxy;
+    ScopedEnvVar envProxy("https_proxy", proxy.origin());
+
+    std::atomic<bool> sawHeaders{false};
+    int seenStatus = 0;
+    {
+        Client client(ClientOptions{.useSystemProxy = true});
+        Request req;
+        req.url = "https://connect-test.invalid/resource";
+        req.timeout = 2000ms;
+        StreamHandlers handlers;
+        handlers.onHeaders = [&](const ResponseHead& head) {
+            sawHeaders.store(true);
+            seenStatus = head.status;
+            return true;
+        };
+        auto res = client.stream(std::move(req), std::move(handlers)).wait();
+        require(!res.has_value(), "expected TLS failure after mock CONNECT proxy closed");
+    }
+    const auto reqs = proxy.requests();
+    require(!reqs.empty() && reqs.front().method == "CONNECT",
+            "proxy did not receive CONNECT request");
+    require(!sawHeaders.load(),
+            "N-11: proxy CONNECT headers leaked to onHeaders (status=" + std::to_string(seenStatus) + ")");
+    std::cout << "proxy_connect_headers ok\n";
+}
+
+// N-12: Destroying Client with active pooled keep-alive sockets must tear down
+// curl_multi while counters is guaranteed alive (ASan+UBSan+TSan).
+void testKeepAliveShutdownLifetime() {
+    LoopbackServer server;
+    {
+        Client client;
+        for (int i = 0; i < 3; ++i) {
+            Request req;
+            req.url = server.origin() + "/echo";
+            auto res = client.send(std::move(req)).wait();
+            require(res.has_value() && res.value().head.status == 200, "keepalive request failed");
+        }
+        const auto status = client.shutdown(Clock::now() + 2s);
+        require(status == ShutdownStatus::Complete, "keepalive shutdown timed out");
+        require(client.stats().socketsClosed >= 1,
+                "N-12: pooled keep-alive sockets were not closed before shutdown returned");
+    }
+    std::cout << "keepalive_shutdown_lifetime ok\n";
+}
+
+// N-13: Dropping the last std::shared_ptr<Client> inside a stream callback
+// running on the net worker thread must not self-join deadlock.
+void testSelfDropShutdown() {
+    LoopbackServer server;
+    std::promise<void> donePromise;
+    auto doneFuture = donePromise.get_future();
+
+    std::jthread runner([&](std::stop_token) {
+        auto client = std::make_shared<Client>();
+        auto holder = std::make_shared<std::shared_ptr<Client>>(client);
+
+        Request req;
+        req.url = server.origin() + "/stream-chunks";
+        StreamHandlers handlers;
+        handlers.onData = [holder](std::span<const std::byte>, StreamControl) -> SinkAction {
+            holder->reset();  // Drops the last shared_ptr<Client> on the net worker thread!
+            return SinkAction::Abort;
+        };
+        auto op = client->stream(std::move(req), std::move(handlers));
+        client.reset();  // Only `holder` inside `onData` owns Client now.
+        (void)std::move(op).wait();
+        donePromise.set_value();
+    });
+
+    if (doneFuture.wait_for(2s) != std::future_status::ready) {
+        std::cerr << "FAIL: N-13 self-join deadlock when dropping last shared_ptr<Client> in stream callback\n";
+        std::_Exit(1);
+    }
+    runner.join();
+    // Give detached worker a brief moment to finish unwinding before server teardown.
+    std::this_thread::sleep_for(30ms);
+    std::cout << "self_drop_shutdown ok\n";
+}
+
+// N-24: Pull stream ResponseStream must enforce maxBufferedBytes even on the
+// initial curl callback chunk when maxBufferedBytes is smaller than libcurl's
+// default 16 KiB buffer.
+void testSmallStreamBufferBound() {
+    constexpr std::size_t kTotalBytes = std::size_t{256} * 1024U;
+    constexpr std::size_t kSmallCap = 4096U;
+    LoopbackServer server({.bulkBytes = kTotalBytes, .bulkChunkSize = std::size_t{16} * 1024U});
+    Client client;
+
+    // 1) 4 KiB bound (smaller than 16 KiB default curl buffer)
+    {
+        Request req;
+        req.url = server.origin() + "/bulk";
+        auto stream = client.openStream(std::move(req), StreamOptions{.maxBufferedBytes = kSmallCap,
+                                                                      .resumeThreshold = kSmallCap / 2});
+        auto head = stream.waitHeaders();
+        require(head.has_value() && head.value().status == 200, "small cap bulk headers failed");
+
+        std::this_thread::sleep_for(80ms);
+        require(stream.bufferedBytes() <= kSmallCap,
+                "N-24: bufferedBytes exceeded 4 KiB cap on initial chunk: " +
+                    std::to_string(stream.bufferedBytes()));
+
+        std::size_t received = 0;
+        for (;;) {
+            auto chunk = stream.read();
+            require(chunk.has_value(), "small cap read failed");
+            if (chunk.value().empty()) {
+                break;
+            }
+            const auto view = chunk.value().view();
+            for (std::size_t i = 0; i < view.size(); ++i) {
+                require(view[i] == static_cast<std::byte>((received + i) % 251U), "corrupted byte");
+            }
+            received += view.size();
+        }
+        require(received == kTotalBytes, "small cap incomplete transfer: " + std::to_string(received));
+        require(stream.peakBufferedBytes() <= kSmallCap,
+                "N-24: peakBufferedBytes exceeded 4 KiB cap: " + std::to_string(stream.peakBufferedBytes()));
+    }
+
+    // 2) Sub-minimum bound (128 bytes) clamps cleanly without livelocking and stays <= 1024 bytes.
+    {
+        Request req;
+        req.url = server.origin() + "/bulk";
+        auto stream = client.openStream(std::move(req), StreamOptions{.maxBufferedBytes = 128U});
+        auto head = stream.waitHeaders();
+        require(head.has_value() && head.value().status == 200, "sub-min cap headers failed");
+        std::size_t received = 0;
+        for (;;) {
+            auto chunk = stream.read();
+            require(chunk.has_value(), "sub-min cap read failed");
+            if (chunk.value().empty()) {
+                break;
+            }
+            received += chunk.value().size();
+        }
+        require(received == kTotalBytes, "sub-min cap incomplete transfer");
+        require(stream.peakBufferedBytes() <= 1024U,
+                "N-24: sub-min cap peakBufferedBytes exceeded 1 KiB minimum: " +
+                    std::to_string(stream.peakBufferedBytes()));
+    }
+
+    std::cout << "small_stream_buffer_bound ok\n";
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     try {
+        [[maybe_unused]] WinsockGuard winsock;
         const std::string filter = argc > 1 ? argv[1] : "all";
         auto run = [&](std::string_view name, auto fn) {
             if (filter == "all" || filter == name) {
@@ -1429,6 +1943,14 @@ int main(int argc, char** argv) {
         run("auth_injection", testAuthInjection);
         run("priority_order", testPriorityOrder);
         run("shutdown_inflight", testShutdownInflight);
+        run("egress_pool_isolation", testEgressPoolIsolation);
+        run("egress_same_rule_cross_origin", testEgressSameRuleCrossOrigin);
+        run("egress_scheme_with_url_allowed", testEgressSchemeWithUrlAllowed);
+        run("redirect_cross_origin_body", testRedirectCrossOriginBody);
+        run("proxy_connect_headers", testProxyConnectHeaders);
+        run("keepalive_shutdown_lifetime", testKeepAliveShutdownLifetime);
+        run("self_drop_shutdown", testSelfDropShutdown);
+        run("small_stream_buffer_bound", testSmallStreamBufferBound);
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "FAIL: " << e.what() << "\n";

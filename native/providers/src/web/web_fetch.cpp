@@ -9,6 +9,7 @@
 #include <cstring>
 #include <deque>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stop_token>
 #include <string>
@@ -779,12 +780,44 @@ JSValue consoleDebug(JSContext*, JSValueConst, int, JSValueConst*) {
 
 // --- FetchBridge ---
 
+// Shared ownership justification (native-rules #1): shared between the
+// net::Client worker thread (onData) and the QuickJS guest thread
+// (ReadableStream dequeue / cancel) to coordinate pause/resume back-pressure.
+// mutex guards all fields.
+struct TransferFlow {
+  static constexpr std::size_t kHighWaterBytes = std::size_t{256} * 1024U;
+  static constexpr std::size_t kLowWaterBytes = std::size_t{128} * 1024U;
+
+  std::mutex mutex;
+  std::size_t outstandingBytes = 0;  // guarded by mutex
+  bool paused = false;               // guarded by mutex
+  net::StreamControl control;        // guarded by mutex
+
+  void consume(std::size_t bytes) {
+    if (bytes == 0) return;
+    net::StreamControl toResume;
+    {
+      std::lock_guard lock(mutex);
+      outstandingBytes = (bytes >= outstandingBytes) ? 0 : (outstandingBytes - bytes);
+      if (paused && outstandingBytes <= kLowWaterBytes) {
+        paused = false;
+        toResume = control;
+        control = {};
+      }
+    }
+    if (toResume) {
+      toResume.resume();
+    }
+  }
+};
+
 struct ActiveTransfer {
   uint64_t streamId = 0;
   std::string url;
   std::stop_source stop;
   std::optional<PromiseCap> openCap;
   NativeStreamController streamCtrl;
+  std::shared_ptr<TransferFlow> flow = std::make_shared<TransferFlow>();
   JSValue signalObj = JS_UNDEFINED;
   uint64_t abortListenerId = 0;
   bool headersDelivered = false;
@@ -806,7 +839,7 @@ JSClassID g_fetchBridgeBoxClassId = 0;
 
 }  // namespace
 
-struct FetchBridge::Impl {
+struct FetchBridge::Impl : std::enable_shared_from_this<FetchBridge::Impl> {
   net::Client& client;
   EventCallback onEvent;
   uint64_t nextStreamId = 1;
@@ -908,15 +941,19 @@ struct FetchBridge::Impl {
     if (hasSignal) {
       tr->signalObj = JS_DupValue(ctx, reqSignalGuard.get());
       std::weak_ptr<ActiveTransfer> weakTr = tr;
+      std::weak_ptr<Impl> weakImpl = weak_from_this();
       tr->abortListenerId = addNativeAbortListener(
-          ctx, tr->signalObj, [this, weakTr](JSContext* c, JSValueConst reason) {
-            if (auto locked = weakTr.lock()) {
-              abortTransfer(c, locked->streamId, reason);
+          ctx, tr->signalObj, [weakImpl, weakTr](JSContext* c, JSValueConst reason) {
+            if (auto self = weakImpl.lock()) {
+              if (auto locked = weakTr.lock()) {
+                self->abortTransfer(c, locked->streamId, reason);
+              }
             }
           });
     }
 
     const auto stopToken = tr->stop.get_token();
+    auto flow = tr->flow;
     transfers.emplace(streamId, std::move(tr));
 
     net::StreamHandlers handlers;
@@ -930,16 +967,27 @@ struct FetchBridge::Impl {
       cb(std::move(ev));
       return true;
     };
-    handlers.onData = [cb = onEvent, streamId](std::span<const std::byte> data,
-                                               net::StreamControl) -> net::SinkAction {
-      if (!data.empty()) {
-        FetchEvent ev;
-        ev.streamId = streamId;
-        ev.kind = FetchEventKind::Chunk;
-        ev.chunk.assign(reinterpret_cast<const uint8_t*>(data.data()),
-                        reinterpret_cast<const uint8_t*>(data.data()) + data.size());
-        cb(std::move(ev));
+    handlers.onData = [cb = onEvent, streamId, flow](std::span<const std::byte> data,
+                                                     net::StreamControl control) -> net::SinkAction {
+      if (data.empty()) {
+        return net::SinkAction::Continue;
       }
+      {
+        std::lock_guard lock(flow->mutex);
+        if (flow->outstandingBytes > 0 &&
+            flow->outstandingBytes + data.size() > TransferFlow::kHighWaterBytes) {
+          flow->paused = true;
+          flow->control = control;
+          return net::SinkAction::Pause;
+        }
+        flow->outstandingBytes += data.size();
+      }
+      FetchEvent ev;
+      ev.streamId = streamId;
+      ev.kind = FetchEventKind::Chunk;
+      ev.chunk.assign(reinterpret_cast<const uint8_t*>(data.data()),
+                      reinterpret_cast<const uint8_t*>(data.data()) + data.size());
+      cb(std::move(ev));
       return net::SinkAction::Continue;
     };
 
@@ -972,14 +1020,20 @@ struct FetchBridge::Impl {
       tr->headersDelivered = true;
 
       std::weak_ptr<ActiveTransfer> weakTr = tr;
+      std::weak_ptr<Impl> weakImpl = weak_from_this();
       NativeStreamSource src;
-      src.cancel = [this, weakTr](JSContext* c, JSValueConst) {
-        if (auto locked = weakTr.lock(); locked && !locked->closed) {
-          locked->closed = true;
-          locked->detachAbort(c);
-          locked->stop.request_stop();
-          transfers.erase(locked->streamId);
+      src.cancel = [weakImpl, weakTr](JSContext* c, JSValueConst) {
+        if (auto self = weakImpl.lock()) {
+          if (auto locked = weakTr.lock(); locked && !locked->closed) {
+            locked->closed = true;
+            locked->detachAbort(c);
+            locked->stop.request_stop();
+            self->transfers.erase(locked->streamId);
+          }
         }
+      };
+      src.onDequeue = [flow = tr->flow](size_t bytes) {
+        flow->consume(bytes);
       };
 
       ScopedValue bodyStream(ctx, createNativeReadableStream(ctx, std::move(src), &tr->streamCtrl));
@@ -1036,7 +1090,7 @@ struct FetchBridge::Impl {
     }
   }
   struct Box {
-    Impl* impl = nullptr;  // Non-owning; HostApp outlives JSContext.
+    std::weak_ptr<Impl> impl;
   };
 
   static void boxFinalizer(JSRuntime*, JSValue val) {
@@ -1047,15 +1101,16 @@ struct FetchBridge::Impl {
   static JSValue jsFetchEntry(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv,
                               int magic, JSValueConst* data) {
     auto* box = static_cast<Box*>(JS_GetOpaque(data[0], g_fetchBridgeBoxClassId));
-    if (!box || !box->impl) {
+    auto impl = box ? box->impl.lock() : nullptr;
+    if (!impl) {
       return rejectedPromise(ctx, makeNamedError(ctx, "Error", "FetchBridge is unavailable"));
     }
-    return box->impl->startFetch(ctx, argc, argv, magic == 1);
+    return impl->startFetch(ctx, argc, argv, magic == 1);
   }
 };
 
 FetchBridge::FetchBridge(net::Client& client, EventCallback onEvent)
-    : impl_(std::make_unique<Impl>(client, std::move(onEvent))) {}
+    : impl_(std::make_shared<Impl>(client, std::move(onEvent))) {}
 FetchBridge::~FetchBridge() = default;
 
 void FetchBridge::install(JSContext* ctx) {
@@ -1152,7 +1207,7 @@ void FetchBridge::install(JSContext* ctx) {
   // fetch()
   ScopedValue boxObj(ctx, JS_NewObjectClass(ctx, g_fetchBridgeBoxClassId));
   auto box = std::make_unique<FetchBridge::Impl::Box>();
-  box->impl = impl_.get();
+  box->impl = impl_;
   JS_SetOpaque(boxObj.get(), box.release());
   JSValue boxVal = boxObj.get();
   JS_SetPropertyStr(ctx, global.get(), "fetch",

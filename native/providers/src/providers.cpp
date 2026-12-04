@@ -752,45 +752,58 @@ private:
     std::uint64_t m_nextSession = 1;
 };
 
-// Thread-safe. Owns the net client and the guest thread; joins the guest
-// thread on destruction before destroying the net client.
+// Thread-safe. Owns the net client and the guest thread through shared worker
+// state so the worker thread never captures raw `this` (native-rules #12).
+// Joins the guest thread on destruction before destroying the net client.
 class Guest {
 public:
     Guest(std::filesystem::path bundle, std::shared_ptr<const net::EgressPolicy> policy, bool trackHeap)
-        : m_inbox(std::make_shared<Inbox>()) {
+        : m_state(std::make_shared<GuestState>()) {
+        m_state->inbox = std::make_shared<Inbox>();
         net::ClientOptions netOpts;
         netOpts.maxConcurrent = 64;
         netOpts.useSystemProxy = false;
         netOpts.egress = std::move(policy);
-        m_net = std::make_unique<net::Client>(std::move(netOpts));
-        m_thread = std::thread([this, bundle = std::move(bundle), trackHeap] {
+        m_state->net = std::make_unique<net::Client>(std::move(netOpts));
+        m_thread = std::thread([state = m_state, bundle = std::move(bundle), trackHeap] {
             setThreadRole(ThreadRole::HostLane);
-            run(bundle, trackHeap);
+            run(state, bundle, trackHeap);
         });
     }
     ~Guest() {
         {
-            std::lock_guard lock(m_inbox->mutex);
-            m_inbox->stopping = true;
+            std::lock_guard lock(m_state->inbox->mutex);
+            m_state->inbox->stopping = true;
         }
-        m_inbox->halt.store(true);
-        m_inbox->wake.notify_one();
+        m_state->inbox->halt.store(true);
+        m_state->inbox->wake.notify_one();
         if (m_thread.joinable()) m_thread.join();
     }
     Guest(const Guest&) = delete;
     Guest& operator=(const Guest&) = delete;
 
-    std::shared_ptr<Inbox> inbox() const { return m_inbox; }
-    double startMs() const { return m_startMs.load(); }
-    std::uint64_t heapBytes() const { return m_heap.bytes.load(std::memory_order_relaxed); }
-    net::NetStats netStats() const { return m_net->stats(); }
+    std::shared_ptr<Inbox> inbox() const { return m_state->inbox; }
+    double startMs() const { return m_state->startMs.load(); }
+    std::uint64_t heapBytes() const { return m_state->heap.bytes.load(std::memory_order_relaxed); }
+    net::NetStats netStats() const { return m_state->net->stats(); }
 
 private:
-    void run(const std::filesystem::path& bundle, bool trackHeap) {
+    // Thread-safe: inbox, net, startMs, and heap's atomic counters are
+    // internally synchronized. Shared with the guest worker thread.
+    struct GuestState {
+        std::shared_ptr<Inbox> inbox;
+        GuestHeap heap;
+        std::atomic<double> startMs{0};
+        std::unique_ptr<net::Client> net;
+    };
+
+    static void run(const std::shared_ptr<GuestState>& state,
+                    const std::filesystem::path& bundle,
+                    bool trackHeap) {
         std::string failure;
         std::optional<GuestThread> guest;
         try {
-            guest.emplace(m_inbox, *m_net, trackHeap, m_heap);
+            guest.emplace(state->inbox, *state->net, trackHeap, state->heap);
             std::ifstream in(bundle, std::ios::binary);
             if (!in) {
                 failure = "cannot read the provider guest bundle: " + bundle.string();
@@ -799,25 +812,23 @@ private:
                 ss << in.rdbuf();
                 const auto t0 = Clock::now();
                 failure = guest->load(ss.str(), bundle.filename().string());
-                m_startMs.store(std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
+                state->startMs.store(std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
             }
         } catch (const std::exception& e) {
             failure = e.what();
         }
         if (!failure.empty()) {
             std::cerr << "provider guest failed to start: " << failure << "\n";
-            if (!guest) { m_inbox->failQueued(); return; }
+            if (!guest) { state->inbox->failQueued(); return; }
             guest->markBroken(failure);
         }
         guest->loop();
         guest.reset();
-        m_inbox->failQueued();
+        state->inbox->failQueued();
     }
 
-    std::shared_ptr<Inbox> m_inbox;
-    GuestHeap m_heap;
-    std::atomic<double> m_startMs{0};
-    std::unique_ptr<net::Client> m_net;
+    // Shared with the guest worker thread (native-rules #1, #12).
+    std::shared_ptr<GuestState> m_state;
     std::thread m_thread;
 };
 
@@ -1209,7 +1220,7 @@ public:
 
     ProviderGuestStats stats() override {
         const net::NetStats n = m_guest->netStats();
-        return {m_guest->startMs(), m_guest->heapBytes(), n.requests, n.refused, n.socketsClosed};
+        return {m_guest->startMs(), m_guest->heapBytes(), n.requests, n.refused, n.socketsClosed, n.pausedCount};
     }
 
     Result<bool> guestHeapContains(std::string needle) override {

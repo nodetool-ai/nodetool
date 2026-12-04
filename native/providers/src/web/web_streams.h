@@ -30,6 +30,8 @@ struct NativeStreamSource {
   std::function<void(JSContext*, NativeStreamController&)> pull;
   // Called on QuickJS main thread when a consumer cancels the stream.
   std::function<void(JSContext*, JSValueConst reason)> cancel;
+  // Called on QuickJS main thread when queued bytes are consumed or discarded.
+  std::function<void(size_t bytes)> onDequeue;
 };
 
 // Installs native C++ ReadableStream global on `ctx`.

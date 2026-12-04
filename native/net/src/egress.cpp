@@ -309,6 +309,21 @@ bool containsAnyPlaceholder(std::string_view value, const std::vector<OriginRule
     return false;
 }
 
+bool isRuleCredentialHeader(const OriginRule* rule, std::string_view lowerName) {
+    if (rule == nullptr) {
+        return false;
+    }
+    if (std::ranges::find(rule->authHeaders, lowerName) != rule->authHeaders.end()) {
+        return true;
+    }
+    for (const auto& inj : rule->injectedHeaders) {
+        if (toLowerAscii(inj.name) == lowerName) {
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 std::string originOf(std::string_view url) {
@@ -595,18 +610,30 @@ EgressRoute EgressPolicy::classify(std::string_view url, bool publicOnly) const 
                 .refusalReason = "Refusing URL not in egress allowlist: " + std::string(url)};
     }
 
+    auto schemeAllowed = [&](std::string_view scheme) {
+        if (!m_config.allowedSchemes.empty()) {
+            return std::ranges::find(m_config.allowedSchemes, scheme) != m_config.allowedSchemes.end();
+        }
+        if (m_config.publicMode == PublicEgressMode::PublicHttpsOnly) {
+            return scheme == "https";
+        }
+        return scheme == "http" || scheme == "https";
+    };
+    if (!schemeAllowed(parsed->scheme)) {
+        return {.kind = EgressRoute::Kind::Refused,
+                .refusalReason = "Refusing disallowed URL scheme: " + parsed->scheme};
+    }
+
     if (m_config.urlAllowed) {
         if (!m_config.urlAllowed(url)) {
             return {.kind = EgressRoute::Kind::Refused,
                     .refusalReason = "Refusing URL rejected by egress policy: " + std::string(url)};
         }
-        const bool allowHttp = parsed->scheme == "http" ||
-                               std::ranges::find(m_config.allowedSchemes, "http") != m_config.allowedSchemes.end();
         return {
             .kind = EgressRoute::Kind::Public,
             .url = std::string(url),
             .origin = parsed->origin,
-            .allowHttp = allowHttp,
+            .allowHttp = (parsed->scheme == "http"),
             .allowLoopback = m_config.allowLoopback,
             .allowPrivateIp = m_config.allowPrivateIp,
         };
@@ -628,12 +655,6 @@ EgressRoute EgressPolicy::classify(std::string_view url, bool publicOnly) const 
     }
 
     // PublicEgressMode::AllowAll
-    if (!m_config.allowedSchemes.empty()) {
-        if (std::ranges::find(m_config.allowedSchemes, parsed->scheme) == m_config.allowedSchemes.end()) {
-            return {.kind = EgressRoute::Kind::Refused,
-                    .refusalReason = "Refusing disallowed URL scheme: " + parsed->scheme};
-        }
-    }
     if (isLoopbackIpLiteral(parsed->host)) {
         if (!m_config.allowLoopback) {
             return {.kind = EgressRoute::Kind::Refused,
@@ -703,12 +724,16 @@ std::vector<Header> EgressPolicy::buildHopHeaders(
     const bool sameRule = !isRedirectHop || (initialRuleIndex.has_value() && route.ruleIndex == initialRuleIndex);
 
     const OriginRule* matchedRule = isRuleRoute ? &m_config.rules[*route.ruleIndex] : nullptr;
+    const OriginRule* initialRule =
+        (initialRuleIndex.has_value() && *initialRuleIndex < m_config.rules.size())
+            ? &m_config.rules[*initialRuleIndex]
+            : nullptr;
     std::optional<std::string> ruleSecret;
-    if (matchedRule != nullptr && sameRule && !matchedRule->secretName.empty()) {
+    if (matchedRule != nullptr && sameOrigin && sameRule && !matchedRule->secretName.empty()) {
         ruleSecret = secret(matchedRule->secretName);
     }
-    const bool allowPlaceholderSub = matchedRule != nullptr && sameRule && ruleSecret.has_value() &&
-                                     !matchedRule->keyPlaceholder.empty();
+    const bool allowPlaceholderSub = matchedRule != nullptr && sameOrigin && sameRule &&
+                                     ruleSecret.has_value() && !matchedRule->keyPlaceholder.empty();
 
     std::vector<Header> out;
     out.reserve(requestHeaders.size() + (matchedRule != nullptr ? matchedRule->injectedHeaders.size() : 0));
@@ -739,8 +764,10 @@ std::vector<Header> EgressPolicy::buildHopHeaders(
             continue;
         }
 
-        // Strip caller-supplied credentials across cross-origin redirects.
-        if (isRedirectHop && !sameOrigin && isAuthHeaderName(lowerName)) {
+        // Strip caller-supplied and rule-declared credentials across cross-origin redirects.
+        if (isRedirectHop && !sameOrigin &&
+            (isAuthHeaderName(lowerName) || isRuleCredentialHeader(initialRule, lowerName) ||
+             isRuleCredentialHeader(matchedRule, lowerName))) {
             continue;
         }
         out.push_back(h);

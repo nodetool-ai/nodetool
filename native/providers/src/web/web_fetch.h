@@ -44,7 +44,9 @@ public:
 
 private:
   struct Impl;
-  std::unique_ptr<Impl> impl_;
+  // Shared weakly with JS fetch closures and AbortSignal/ReadableStream callbacks
+  // so no callback holds a raw Impl* (native-rules #1, #12).
+  std::shared_ptr<Impl> impl_;
 };
 
 // Installs native C++ FormData and console globals on `ctx`.

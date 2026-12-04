@@ -5,6 +5,8 @@
 #include <nlohmann/json.hpp>
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <iostream>
 #include <map>
@@ -109,20 +111,96 @@ void concurrent() {
     require(failures == 0, "concurrent calls succeed");
     require(store->list().wait().value().size() == 9, "all names listed");
 }
+
+// N-23: Destroying LocalSecrets while SecretItems::read blocks past the
+// destructor shutdown deadline must not cause UAF when read() unblocks and
+// invokes the checker.
+void checkOutlivesDestroy() {
+    class BlockingItems final : public SecretItems {
+    public:
+        std::optional<std::string> read(std::string_view) override {
+            std::unique_lock lock(m_mutex);
+            m_entered = true;
+            m_cv.notify_all();
+            m_cv.wait(lock, [&] { return m_release; });
+            return std::string("sk-delayed-secret");
+        }
+        bool write(std::string_view, std::string_view) override { return true; }
+        bool remove(std::string_view) override { return true; }
+
+        void waitEntered() {
+            std::unique_lock lock(m_mutex);
+            m_cv.wait(lock, [&] { return m_entered; });
+        }
+        void releaseRead() {
+            {
+                std::lock_guard lock(m_mutex);
+                m_release = true;
+            }
+            m_cv.notify_all();
+        }
+
+    private:
+        std::mutex m_mutex;
+        std::condition_variable m_cv;
+        bool m_entered = false;
+        bool m_release = false;
+    };
+
+    auto items = std::make_shared<BlockingItems>();
+    auto checkerCalls = std::make_shared<std::atomic<int>>(0);
+    auto seenValue = std::make_shared<std::string>();
+    auto seenMutex = std::make_shared<std::mutex>();
+
+    auto store = secrets::local(
+        items, {"OPENAI_API_KEY"},
+        [checkerCalls, seenValue, seenMutex](std::string, std::string value) {
+            {
+                std::lock_guard lock(*seenMutex);
+                *seenValue = value;
+            }
+            checkerCalls->fetch_add(1);
+            return ready<SecretCheck>(SecretCheck{SecretCheck::Status::Valid, "ok"});
+        });
+
+    auto op = store->check("OPENAI_API_KEY");
+    items->waitEntered();
+
+    // LocalSecrets destructor waits up to 2 s then returns while read() is still blocked.
+    store.reset();
+
+    // Unblock read() after LocalSecrets has been freed.
+    items->releaseRead();
+
+    auto res = std::move(op).wait();
+    require(res.has_value() && res.value().status == SecretCheck::Status::Valid,
+            "check after LocalSecrets destruction did not complete validly");
+    require(checkerCalls->load() == 1, "checker was not called exactly once");
+    {
+        std::lock_guard lock(*seenMutex);
+        require(*seenValue == "sk-delayed-secret", "checker received wrong value");
+    }
+    // Give lane worker a brief moment to settle after completing op.
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+}
 } // namespace
 
 int main(int argc, char** argv) {
-    const std::string which = argc > 1 ? argv[1] : "";
     try {
+        const std::string which = argc > 1 ? argv[1] : "";
         if (which == "local") local();
         else if (which == "check") check();
         else if (which == "server") server();
         else if (which == "concurrent") concurrent();
+        else if (which == "check_outlives_destroy") checkOutlivesDestroy();
         else { std::cerr << "unknown case " << which << "\n"; return 2; }
+        std::cout << "ok " << which << "\n";
+        return 0;
     } catch (const std::exception& e) {
-        std::cerr << "FAIL " << which << ": " << e.what() << "\n";
+        std::cerr << "FAIL: " << e.what() << "\n";
+        return 1;
+    } catch (...) {
+        std::cerr << "FAIL: unknown exception\n";
         return 1;
     }
-    std::cout << "ok " << which << "\n";
-    return 0;
 }

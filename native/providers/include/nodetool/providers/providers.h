@@ -162,7 +162,7 @@ struct ProviderPublicPolicy {
 struct ProviderGuestStats {
     double startMs = 0;              // bundle evaluation, from source
     std::uint64_t heapBytes = 0;     // QuickJS malloc_size
-    std::uint64_t netRequests = 0, netRefused = 0, socketsClosed = 0;
+    std::uint64_t netRequests = 0, netRefused = 0, socketsClosed = 0, netPausedCount = 0;
 };
 
 // Value. `secrets` null: no keys. Host::secrets() gives the source of the

@@ -21,6 +21,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <mutex>
 #include <optional>
@@ -66,6 +67,7 @@ public:
     Server& operator=(const Server&) = delete;
     ~Server() {
         m_stop = true;
+        releaseBulk();
         m_accept.join();
         ::close(m_listen);
         std::vector<std::thread> threads;
@@ -91,6 +93,18 @@ public:
         std::lock_guard lock(m_mutex);
         m_requiredKey = std::move(key);
     }
+    bool waitBulkEntered(std::chrono::milliseconds timeout) {
+        std::unique_lock lock(m_bulkMutex);
+        return m_bulkCv.wait_for(lock, timeout, [&] { return m_bulkEntered; });
+    }
+    void releaseBulk() {
+        {
+            std::lock_guard lock(m_bulkMutex);
+            m_bulkReleased = true;
+        }
+        m_bulkCv.notify_all();
+    }
+    std::size_t bulkBytesSent() const { return m_bulkBytesSent.load(); }
 
 private:
     void acceptLoop() {
@@ -215,6 +229,32 @@ private:
             return sendAll(fd, "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: " +
                                    std::to_string(body.size()) + "\r\n\r\n" + body);
         }
+        if (req.method == "GET" && req.path == "/bulk") {
+            constexpr std::size_t kBulkBytes = std::size_t{2} * 1024U * 1024U;
+            constexpr std::size_t kChunkBytes = std::size_t{16} * 1024U;
+            if (!sendAll(fd, "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: " +
+                                 std::to_string(kBulkBytes) + "\r\n\r\n")) {
+                return false;
+            }
+            {
+                std::lock_guard lock(m_bulkMutex);
+                m_bulkEntered = true;
+            }
+            m_bulkCv.notify_all();
+            {
+                std::unique_lock lock(m_bulkMutex);
+                m_bulkCv.wait_for(lock, std::chrono::seconds(5), [&] { return m_bulkReleased || m_stop.load(); });
+            }
+            const std::string chunk(kChunkBytes, 'A');
+            std::size_t sent = 0;
+            while (sent < kBulkBytes && !m_stop) {
+                const std::size_t n = std::min(kChunkBytes, kBulkBytes - sent);
+                if (!sendAll(fd, chunk.substr(0, n))) return false;
+                sent += n;
+                m_bulkBytesSent.store(sent);
+            }
+            return true;
+        }
         if (req.method != "POST") return sendAll(fd, json(404, R"({"error":{"message":"not found"}})"));
         if (m_dialect == Dialect::OpenAI && req.path.ends_with("/responses")) {
             if (!sendAll(fd, "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n")) return false;
@@ -272,6 +312,9 @@ private:
             {"SCENARIO:agent-spin", "execute_code", R"({"code":"while (true) {}"})"},
             {"SCENARIO:agent-sleep", "execute_code", R"({"code":"await sleep(30000); return 1;"})"},
             {"SCENARIO:agent-web", "web_fetch", R"({"url":")" + page + R"("})"},
+            {"SCENARIO:agent-bulk", "web_fetch", R"({"url":")" + origin() + R"(/bulk"})"},
+            {"SCENARIO:agent-pause-guest", "execute_code",
+             R"({"code":"const t = Date.now(); while (Date.now() - t < 150) {} return 1;"})"},
             {"SCENARIO:agent-leak", "web_fetch", R"({"url":")" + origin() + R"(/v1/models/host-injected"})"}};
         for (const auto& scenario : scenarios) {
             if (body.find(std::get<0>(scenario)) != std::string::npos) return scenario;
@@ -376,6 +419,11 @@ private:
     std::vector<Request> m_requests;             // guarded by m_mutex
     std::string m_requiredKey;                   // guarded by m_mutex
     std::optional<std::chrono::steady_clock::time_point> m_closedAt; // guarded by m_mutex
+    std::mutex m_bulkMutex;
+    std::condition_variable m_bulkCv;
+    bool m_bulkEntered = false;                  // guarded by m_bulkMutex
+    bool m_bulkReleased = false;                 // guarded by m_bulkMutex
+    std::atomic<std::size_t> m_bulkBytesSent{0};
 };
 
 } // namespace fake_vendor

@@ -61,15 +61,13 @@ using CurlMultiPtr = std::unique_ptr<CURLM, CurlMultiDeleter>;
 using CurlEasyPtr = std::unique_ptr<CURL, CurlEasyDeleter>;
 using CurlSlistPtr = std::unique_ptr<curl_slist, CurlSlistDeleter>;
 
-// Process-wide libcurl initialization via std::call_once. Never undone, so
-// independent Client instances cannot tear down each other's curl state.
+// Process-wide libcurl one-time initialization. C++ guarantees thread-safe
+// initialization of the immutable const result; libcurl global state is
+// intentionally retained for process lifetime because curl_global_cleanup()
+// is unsafe while independent Clients or other threads may still exist.
 void ensureCurlGlobalInit() {
-    static std::once_flag initFlag;
-    static CURLcode initResult = CURLE_OK;
-    std::call_once(initFlag, [] {
-        initResult = curl_global_init(CURL_GLOBAL_DEFAULT);
-    });
-    if (initResult != CURLE_OK) {
+    static const CURLcode kInitResult = curl_global_init(CURL_GLOBAL_DEFAULT);
+    if (kInitResult != CURLE_OK) {
         throw std::runtime_error("curl_global_init failed");
     }
 }
@@ -171,15 +169,16 @@ namespace detail {
 
 // Thread-safe shared state of Client.
 // - mutex guards pending queues, cancels, resumeRecv, resumeSend, aborts, stopping, exited,
-//   and serializes curl_multi_wakeup calls.
-// - shutdownMutex serializes shutdown().
-// - multi is created before worker starts, driven solely by worker while running, woken via
-//   curl_multi_wakeup under mutex, and cleaned up in ~ClientState after worker has joined.
+//   workerId, externalShutdownActive, and serializes curl_multi_wakeup calls.
+// - shutdownMutex serializes external shutdown() calls.
+// - counters is declared before multi so even fallback ~ClientState destruction closes
+//   pooled sockets while counters is still alive; normal shutdown also resets multi on
+//   the worker thread before setting exited.
 struct ClientState {
     ClientOptions options;
-    CurlMultiPtr multi;
     std::atomic<std::uint64_t> nextId{1};
     NetCounters counters;
+    CurlMultiPtr multi;
 
     std::mutex mutex;
     std::condition_variable ended;
@@ -192,8 +191,11 @@ struct ClientState {
     std::deque<std::pair<std::uint64_t, Error>> aborts;            // guarded by mutex
     bool stopping = false;                                         // guarded by mutex
     bool exited = false;                                           // guarded by mutex
+    bool externalShutdownActive = false;                           // guarded by mutex
+    std::thread::id workerId;                                      // guarded by mutex
 
-    // Declared last among worker-referenced resources; joined in shutdown() / ~Client().
+    // Declared last among worker-referenced resources; joined in shutdown() / ~Client(),
+    // or detached if the last Client handle is dropped from the worker thread itself.
     std::jthread worker;
 
     explicit ClientState(ClientOptions opts) : options(std::move(opts)) {
@@ -205,7 +207,11 @@ struct ClientState {
         }
     }
 
-    ~ClientState() = default;
+    ~ClientState() {
+        if (worker.joinable() && worker.get_id() == std::this_thread::get_id()) {
+            worker.detach();
+        }
+    }
     ClientState(const ClientState&) = delete;
     ClientState& operator=(const ClientState&) = delete;
 
@@ -301,6 +307,7 @@ struct Transfer {
     std::shared_ptr<const EgressPolicy> egress;
     std::weak_ptr<detail::ClientState> clientWeak;
     NetCounters* counters = nullptr;
+    std::optional<std::size_t> curlBufferSize;
 
     // Mutable hop state — worker thread only.
     std::string currentMethod;
@@ -551,13 +558,33 @@ int onCloseSocket(void* user, curl_socket_t fd) {
 #endif
 }
 
+void stripEntityHeaders(std::vector<Header>& headers) {
+    std::erase_if(headers, [](const Header& h) {
+        const std::string n = toLowerAscii(h.name);
+        return n == "content-encoding" || n == "content-language" || n == "content-location" ||
+               n == "content-type" || n == "content-length" || n == "transfer-encoding";
+    });
+}
+
+// Worker-thread-exclusive record of the address policy under which pooled
+// sockets for a given origin were admitted into curl_multi.
+struct PoolOriginPolicy {
+    const EgressPolicy* policy = nullptr;
+    bool allowLoopback = true;
+    bool allowPrivateIp = true;
+
+    bool operator==(const PoolOriginPolicy&) const = default;
+};
+
 bool startHop(detail::ClientState& state,
               Transfer& t,
-              std::unordered_map<CURL*, std::uint64_t>& easyToId) {
+              std::unordered_map<CURL*, std::uint64_t>& easyToId,
+              std::unordered_map<std::string, PoolOriginPolicy>& pooledPolicies) {
     state.counters.requests.fetch_add(1, std::memory_order_relaxed);
     const bool isRedirectHop = (t.hops > 0);
     std::vector<Header> outgoingHeaders;
     const char* protocols = "http,https";
+    std::string hopOrigin;
 
     if (t.egress) {
         const EgressRoute route = t.egress->classify(t.currentUrl, t.request.publicOnly);
@@ -576,6 +603,7 @@ bool startHop(detail::ClientState& state,
         }
         t.currentRoute = route;
         t.currentUrl = route.url;
+        hopOrigin = route.origin;
         protocols = route.allowHttp ? "http,https" : "https";
         outgoingHeaders = t.egress->buildHopHeaders(route, t.currentHeaders, isRedirectHop,
                                                     t.initialRuleIndex, t.initialOrigin);
@@ -589,23 +617,54 @@ bool startHop(detail::ClientState& state,
         if (!isRedirectHop) {
             t.initialOrigin = origin;
         }
+        hopOrigin = origin;
         const bool sameOrigin = !isRedirectHop || (origin == t.initialOrigin);
         outgoingHeaders = buildDefaultHopHeaders(t.currentHeaders, isRedirectHop, sameOrigin);
+    }
+
+    // Isolate sockets when using a per-request egress override, a custom
+    // addressAllowed predicate, or different address permissions for this origin,
+    // so pooled connections never bypass onOpenSocket validation.
+    bool isolateConnection =
+        (t.request.egress != nullptr && t.request.egress.get() != state.options.egress.get());
+    if (!isolateConnection && t.egress != nullptr &&
+        t.currentRoute.kind == EgressRoute::Kind::Public &&
+        static_cast<bool>(t.egress->config().addressAllowed)) {
+        isolateConnection = true;
+    }
+    if (!isolateConnection) {
+        const PoolOriginPolicy hopPolicy{
+            .policy = t.egress.get(),
+            .allowLoopback = t.egress != nullptr ? t.currentRoute.allowLoopback : true,
+            .allowPrivateIp = t.egress != nullptr ? t.currentRoute.allowPrivateIp : true,
+        };
+        if (const auto it = pooledPolicies.find(hopOrigin); it != pooledPolicies.end()) {
+            if (it->second != hopPolicy) {
+                isolateConnection = true;
+            }
+        } else {
+            pooledPolicies.emplace(hopOrigin, hopPolicy);
+        }
     }
 
     bool hasExpect = false;
     bool hasAcceptEncoding = false;
     bool hasTransferEncoding = false;
+    bool hasContentType = false;
     for (const auto& h : outgoingHeaders) {
         const std::string lower = toLowerAscii(h.name);
         if (lower == "expect") hasExpect = true;
         if (lower == "accept-encoding") hasAcceptEncoding = true;
         if (lower == "transfer-encoding") hasTransferEncoding = true;
+        if (lower == "content-type") hasContentType = true;
     }
 
     curl_slist* list = nullptr;
     if (!hasExpect) {
         list = curl_slist_append(list, "Expect:");
+    }
+    if (!hasContentType && t.currentMethod == "POST" && !t.hasBodyReader && t.currentBody.empty()) {
+        list = curl_slist_append(list, "Content-Type:");
     }
     if (t.hasBodyReader && t.currentMethod == "POST" && !t.request.contentLength.has_value() && !hasTransferEncoding) {
         list = curl_slist_append(list, "Transfer-Encoding: chunked");
@@ -646,7 +705,17 @@ bool startHop(detail::ClientState& state,
     curl_easy_setopt(e, CURLOPT_CLOSESOCKETFUNCTION, onCloseSocket);
     curl_easy_setopt(e, CURLOPT_CLOSESOCKETDATA, &state.counters);
     curl_easy_setopt(e, CURLOPT_FOLLOWLOCATION, 0L);
+    curl_easy_setopt(e, CURLOPT_SUPPRESS_CONNECT_HEADERS, 1L);
     curl_easy_setopt(e, CURLOPT_PROTOCOLS_STR, protocols);
+    if (isolateConnection) {
+        curl_easy_setopt(e, CURLOPT_FRESH_CONNECT, 1L);
+        curl_easy_setopt(e, CURLOPT_FORBID_REUSE, 1L);
+    }
+    if (t.curlBufferSize.has_value()) {
+        const long bufSize = static_cast<long>(
+            std::clamp<std::size_t>(*t.curlBufferSize, kMinStreamBufferedBytes, CURL_MAX_WRITE_SIZE));
+        curl_easy_setopt(e, CURLOPT_BUFFERSIZE, bufSize);
+    }
 
     if (!state.options.useSystemProxy || isLoopbackUrl(t.currentUrl)) {
         curl_easy_setopt(e, CURLOPT_PROXY, "");
@@ -719,6 +788,7 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
     // Worker-thread-exclusive maps. Never touched while holding state->mutex.
     std::unordered_map<std::uint64_t, std::unique_ptr<Transfer>> active;
     std::unordered_map<CURL*, std::uint64_t> easyToId;
+    std::unordered_map<std::string, PoolOriginPolicy> pooledPolicies;
 
     auto removeActive = [&](std::uint64_t id) -> std::unique_ptr<Transfer> {
         const auto it = active.find(id);
@@ -838,7 +908,7 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
             const auto id = job->id;
             auto* raw = job.get();
             active.emplace(id, std::move(job));
-            if (!startHop(*state, *raw, easyToId)) {
+            if (!startHop(*state, *raw, easyToId, pooledPolicies)) {
                 active.erase(id);
             }
         }
@@ -942,14 +1012,21 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
                     owned->completeError(Error{Errc::Invalid, "invalid redirect location", owned->currentUrl, false});
                     continue;
                 }
-                if (t.status == 303 || ((t.status == 301 || t.status == 302) && t.currentMethod == "POST")) {
+                const std::string currentOrigin = originOf(t.currentUrl);
+                const std::string nextOrigin = originOf(nextUrl);
+                const bool crossOrigin = currentOrigin.empty() || nextOrigin.empty() || nextOrigin != currentOrigin;
+                if ((t.status == 303 && t.currentMethod != "GET" && t.currentMethod != "HEAD") ||
+                    ((t.status == 301 || t.status == 302) && t.currentMethod == "POST")) {
                     t.currentMethod = "GET";
                     t.currentBody = Bytes{};
                     t.hasBodyReader = false;
-                    std::erase_if(t.currentHeaders, [](const Header& h) {
-                        const std::string n = toLowerAscii(h.name);
-                        return n == "content-type" || n == "content-length" || n == "transfer-encoding";
-                    });
+                    stripEntityHeaders(t.currentHeaders);
+                } else if (crossOrigin) {
+                    // Match packages/runtime-core/src/safe-url.ts: never forward request
+                    // bodies or entity headers across origin boundaries on 307/308 redirects.
+                    t.currentBody = Bytes{};
+                    t.hasBodyReader = false;
+                    stripEntityHeaders(t.currentHeaders);
                 } else if (t.hasBodyReader) {
                     auto owned = std::move(actIt->second);
                     active.erase(actIt);
@@ -961,7 +1038,7 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
                 t.currentUrl = nextUrl;
                 t.easy.reset();
                 t.wireHeaders.reset();
-                if (!startHop(*state, t, easyToId)) {
+                if (!startHop(*state, t, easyToId, pooledPolicies)) {
                     active.erase(actIt);
                 }
                 continue;
@@ -1025,6 +1102,16 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
     }
     active.clear();
     easyToId.clear();
+    pooledPolicies.clear();
+
+    // Tear down curl_multi on the worker thread while state->counters is guaranteed alive,
+    // so pooled keep-alive socket close callbacks run before shutdown() returns.
+    CurlMultiPtr multiToClose;
+    {
+        std::lock_guard lock(state->mutex);
+        multiToClose = std::move(state->multi);
+    }
+    multiToClose.reset();
 
     std::unique_lock lock(state->mutex);
     state->exited = true;
@@ -1036,7 +1123,8 @@ Op<T> enqueueTransfer(const std::shared_ptr<detail::ClientState>& state,
                       Request request,
                       bool streaming,
                       StreamHandlers handlers,
-                      std::stop_token externalStop) {
+                      std::stop_token externalStop,
+                      std::optional<std::size_t> curlBufferSize = std::nullopt) {
     Completion<T> completion;
     auto op = completion.operation();
 
@@ -1062,6 +1150,7 @@ Op<T> enqueueTransfer(const std::shared_ptr<detail::ClientState>& state,
     transfer->completion = completion;
     transfer->clientWeak = state;
     transfer->counters = &state->counters;
+    transfer->curlBufferSize = curlBufferSize;
 
     const auto id = transfer->id;
     const auto prio = transfer->request.priority;
@@ -1318,9 +1407,11 @@ std::size_t ResponseStream::peakBufferedBytes() const noexcept {
 
 Client::Client(ClientOptions options)
     : m_state(std::make_shared<detail::ClientState>(std::move(options))) {
+    std::lock_guard lock(m_state->mutex);
     m_state->worker = std::jthread([state = m_state](std::stop_token) {
         runWorkerLoop(state);
     });
+    m_state->workerId = m_state->worker.get_id();
 }
 
 Client::~Client() {
@@ -1337,7 +1428,7 @@ Op<ResponseHead> Client::stream(Request request, StreamHandlers handlers, std::s
 
 ResponseStream Client::openStream(Request request, StreamOptions options, std::stop_token stop) {
     auto streamState = std::make_shared<ResponseStream::State>();
-    streamState->maxBufferedBytes = std::max<std::size_t>(1, options.maxBufferedBytes);
+    streamState->maxBufferedBytes = std::max<std::size_t>(kMinStreamBufferedBytes, options.maxBufferedBytes);
     streamState->resumeThreshold = options.resumeThreshold > 0
                                        ? std::min(options.resumeThreshold, streamState->maxBufferedBytes)
                                        : streamState->maxBufferedBytes / 2;
@@ -1367,23 +1458,31 @@ ResponseStream Client::openStream(Request request, StreamOptions options, std::s
             if (streamState->cancelled) {
                 return SinkAction::Abort;
             }
-            if (streamState->bufferedBytes > 0 &&
+            const bool fitsWhenEmpty = chunk.size() <= streamState->maxBufferedBytes;
+            if ((fitsWhenEmpty || streamState->bufferedBytes > 0) &&
                 streamState->bufferedBytes + chunk.size() > streamState->maxBufferedBytes) {
                 streamState->paused = true;
                 streamState->control = control;
                 return SinkAction::Pause;
             }
-            std::vector<std::byte> copy(chunk.size());
-            std::memcpy(copy.data(), chunk.data(), chunk.size());
-            streamState->chunks.emplace_back(std::move(copy));
-            streamState->bufferedBytes += chunk.size();
+            std::size_t offset = 0;
+            while (offset < chunk.size()) {
+                const std::size_t sliceLen =
+                    std::min<std::size_t>(streamState->maxBufferedBytes, chunk.size() - offset);
+                std::vector<std::byte> copy(sliceLen);
+                std::memcpy(copy.data(), chunk.data() + offset, sliceLen);
+                streamState->chunks.emplace_back(std::move(copy));
+                streamState->bufferedBytes += sliceLen;
+                offset += sliceLen;
+            }
             streamState->peakBufferedBytes = std::max(streamState->peakBufferedBytes, streamState->bufferedBytes);
         }
         streamState->changed.notify_all();
         return SinkAction::Continue;
     };
 
-    auto op = stream(std::move(request), std::move(handlers), streamState->stop.get_token());
+    auto op = enqueueTransfer<ResponseHead>(m_state, std::move(request), true, std::move(handlers),
+                                            streamState->stop.get_token(), streamState->maxBufferedBytes);
     (void)std::move(op).forward([streamState](Result<ResponseHead> result) {
         {
             std::lock_guard lock(streamState->mutex);
@@ -1405,6 +1504,22 @@ ResponseStream Client::openStream(Request request, StreamOptions options, std::s
 
 ShutdownStatus Client::shutdown(std::chrono::steady_clock::time_point deadline) {
     using Clock = std::chrono::steady_clock;
+
+    // If shutdown() or ~Client() runs on the net worker thread (for example,
+    // a stream callback dropped the last std::shared_ptr<Client>), mark stopping
+    // and detach without self-joining; runWorkerLoop retains ClientState until exit.
+    {
+        std::lock_guard lock(m_state->mutex);
+        if (std::this_thread::get_id() == m_state->workerId) {
+            m_state->stopping = true;
+            m_state->wakeupLocked();
+            if (!m_state->externalShutdownActive && m_state->worker.joinable()) {
+                m_state->worker.detach();
+            }
+            return ShutdownStatus::Complete;
+        }
+    }
+
     std::unique_lock shutdownLock(m_state->shutdownMutex, std::defer_lock);
     if (deadline == Clock::time_point::max()) {
         shutdownLock.lock();
@@ -1412,12 +1527,27 @@ ShutdownStatus Client::shutdown(std::chrono::steady_clock::time_point deadline) 
         return ShutdownStatus::TimedOut;
     }
 
+    struct ExternalShutdownGuard {
+        detail::ClientState& state;
+        explicit ExternalShutdownGuard(detail::ClientState& s) noexcept : state(s) {}
+        ~ExternalShutdownGuard() {
+            std::lock_guard lock(state.mutex);
+            state.externalShutdownActive = false;
+        }
+        ExternalShutdownGuard(const ExternalShutdownGuard&) = delete;
+        ExternalShutdownGuard& operator=(const ExternalShutdownGuard&) = delete;
+    };
+
     {
         std::lock_guard lock(m_state->mutex);
+        m_state->externalShutdownActive = true;
         m_state->stopping = true;
         m_state->wakeupLocked();
+        if (m_state->worker.joinable()) {
+            m_state->worker.request_stop();
+        }
     }
-    m_state->worker.request_stop();
+    ExternalShutdownGuard guard{*m_state};
 
     std::unique_lock lock(m_state->mutex);
     if (deadline == Clock::time_point::max()) {
@@ -1425,9 +1555,13 @@ ShutdownStatus Client::shutdown(std::chrono::steady_clock::time_point deadline) 
     } else if (!m_state->ended.wait_until(lock, deadline, [&] { return m_state->exited; })) {
         return ShutdownStatus::TimedOut;
     }
-    lock.unlock();
+    std::jthread toJoin;
     if (m_state->worker.joinable()) {
-        m_state->worker.join();
+        toJoin = std::move(m_state->worker);
+    }
+    lock.unlock();
+    if (toJoin.joinable()) {
+        toJoin.join();
     }
     return ShutdownStatus::Complete;
 }
