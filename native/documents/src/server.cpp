@@ -542,7 +542,7 @@ public:
                 [deliver = std::move(deliver)](Result<Response> response) {
                     deliver(documentReply(std::move(response)));
                 },
-                completion.stopToken());
+                completion.stopToken(), !m_state->expectedInstance.empty());
         }
         return op;
     }

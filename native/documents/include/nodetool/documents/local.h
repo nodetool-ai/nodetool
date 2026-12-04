@@ -58,6 +58,10 @@ struct LocalOptions {
     std::chrono::milliseconds transitionTimeout{5000};
     // Bounded retry window when acquiring writer.lock during a Server -> Local transition.
     std::chrono::milliseconds lockRetryTimeout{1000};
+    // When true, open() requires the initial /ready probe to match the local server
+    // (BackendMode::Server). If no matching server answers, open() returns an error
+    // immediately without acquiring writer.lock or starting the local SQLite WriteLane.
+    bool requireInitialServer = false;
     // Optional notification invoked outside internal locks whenever BackendMode changes.
     // Must not call shutdown() or reprobe() synchronously on the same LocalDocuments instance.
     std::function<void(BackendMode)> onModeChanged;

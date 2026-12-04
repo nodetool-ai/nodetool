@@ -841,6 +841,16 @@ void serverRoute(const Fixture& f) {
             CHECK(wrongServer.saveCount() == 0);
             CHECK(opened.value()->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
         }
+
+        // FE-4: requireInitialServer refuses mismatched servers immediately without acquiring writer.lock.
+        auto strictOptions = options;
+        strictOptions.requireInitialServer = true;
+        auto strictOpened = local::LocalDocuments::open(strictOptions, grants());
+        CHECK(!strictOpened);
+        CHECK(strictOpened.error().code == Errc::WrongServer);
+        auto lockAfterStrict = WriterLock::acquire(f.dir, "check-no-lock-after-strict");
+        CHECK(lockAfterStrict.has_value());
+        if (lockAfterStrict) lockAfterStrict.value().release();
     }
 
     // 4. WriterOwner transition seam (Local -> Server -> Local) for T19.

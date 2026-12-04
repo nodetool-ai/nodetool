@@ -494,6 +494,7 @@ private slots:
         setActiveServerTarget(localServer.baseUrl(), timelineId, {}, cacheDir);
         auto target = serverSaveTarget();
         QVERIFY(target.has_value());
+        QVERIFY(!target->documents);
 
         QUndoStack undo;
         int clipStart = 0;

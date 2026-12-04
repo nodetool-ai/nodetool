@@ -33,6 +33,11 @@ constexpr auto kCancelGrace = std::chrono::milliseconds(500);
 // secret. A granted need adds its capability.
 const std::set<std::string> kBaseCapabilities = {"timers", "intl"};
 
+std::string pathToUtf8(const std::filesystem::path& path) {
+  const auto u8 = path.u8string();
+  return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+}
+
 ModuleManifest fromJson(const Json& j) {
   ModuleManifest m;
   m.name = j.at("name").get<std::string>();
@@ -270,7 +275,7 @@ ModuleRuntime::Loaded ModuleRuntime::load(const std::vector<std::uint8_t>& bytec
   options.inlineHostJobs = true;
   std::set<std::string> installed = kBaseCapabilities;
   if (grants.db && !expected.db.empty()) {
-    options.sqliteDirectory = grants.db->database.parent_path().string();
+    options.sqliteDirectory = pathToUtf8(grants.db->database.parent_path());
     options.sqliteQueryOnly = grants.db->queryOnly;
     // The capability registers its connections; cancel interrupts them. The
     // registry lives inside the shared cancel object, so alias it.
@@ -279,7 +284,7 @@ ModuleRuntime::Loaded ModuleRuntime::load(const std::vector<std::uint8_t>& bytec
   }
   if (!expected.folders.empty()) {
     for (const auto& folder : grants.folders) {
-      (expected.folders == "write" ? options.writeRoots : options.readRoots).push_back(folder.string());
+      (expected.folders == "write" ? options.writeRoots : options.readRoots).push_back(pathToUtf8(folder));
     }
     installed.insert("files");
     installed.insert("folders");
@@ -321,16 +326,16 @@ ModuleRuntime::Loaded ModuleRuntime::load(const std::vector<std::uint8_t>& bytec
       e.set(host, capability.name, object);
     }
     js::Value granted = e.object();
-    if (installed.contains("sqlite")) {
+    if (installed.contains("sqlite") && grants.db) {
       // A module that writes files names the database by its full path, which
       // the folder lock files sit beside.
-      e.set(granted, "db", e.string(expected.folders.empty() ? grants.db->database.filename().string()
-                                                             : grants.db->database.string()));
+      e.set(granted, "db", e.string(expected.folders.empty() ? pathToUtf8(grants.db->database.filename())
+                                                             : pathToUtf8(grants.db->database)));
     }
     if (installed.contains("folders")) {
       js::Value list = e.array();
       std::uint32_t i = 0;
-      for (const auto& folder : grants.folders) e.setIndex(list, i++, e.string(folder.string()));
+      for (const auto& folder : grants.folders) e.setIndex(list, i++, e.string(pathToUtf8(folder)));
       e.set(granted, "folders", list);
     }
     e.set(host, "grants", granted);

@@ -633,6 +633,7 @@ void dispatchServerCreate(const std::shared_ptr<WriterOwner::Core>& core, std::s
                    }
                    if (!result && !core->shuttingDown && !callerCancelled && slot->epoch == core->epoch &&
                        isServerFailoverError(result.error(), callerCancelled, core->shuttingDown)) {
+                       core->transitioning = true;
                        core->failoverRequested = true;
                        core->failoverOriginEpoch = std::max(core->failoverOriginEpoch, slot->epoch);
                        notifyCoord = true;
@@ -667,6 +668,7 @@ void dispatchServerRemove(const std::shared_ptr<WriterOwner::Core>& core, std::s
                    }
                    if (!result && !core->shuttingDown && !callerCancelled && slot->epoch == core->epoch &&
                        isServerFailoverError(result.error(), callerCancelled, core->shuttingDown)) {
+                       core->transitioning = true;
                        core->failoverRequested = true;
                        core->failoverOriginEpoch = std::max(core->failoverOriginEpoch, slot->epoch);
                        notifyCoord = true;
@@ -701,6 +703,7 @@ void dispatchServerTrpc(const std::shared_ptr<WriterOwner::Core>& core, std::sha
                    }
                    if (!result && !core->shuttingDown && !callerCancelled && slot->epoch == core->epoch &&
                        isServerFailoverError(result.error(), callerCancelled, core->shuttingDown)) {
+                       core->transitioning = true;
                        core->failoverRequested = true;
                        core->failoverOriginEpoch = std::max(core->failoverOriginEpoch, slot->epoch);
                        notifyCoord = true;
@@ -1814,6 +1817,10 @@ Result<std::shared_ptr<WriterOwner>> WriterOwner::open(LocalOptions options, Doc
                                            std::move(serverRefusal), std::move(modeCallback));
         startCoordinator(core);
         return std::make_shared<WriterOwner>(std::move(core));
+    }
+    if (options.requireInitialServer) {
+        const Errc code = probe.status == ReadyStatus::NoServer ? Errc::Offline : Errc::WrongServer;
+        return Error{code, "local server did not verify for this data folder", "documents"};
     }
 
     Error refusal{Errc::Unsupported, "local document writes are not configured", "documents"};

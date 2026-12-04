@@ -110,6 +110,12 @@ if(NODETOOL_DOCUMENTS_BUILD_LOCAL AND NOT TARGET nodetool_documents_local)
         ${CMAKE_CURRENT_LIST_DIR}/../../packages/document-services/dist/*.js
         ${CMAKE_CURRENT_LIST_DIR}/../../packages/project-services/dist/*-file.js
         ${CMAKE_CURRENT_LIST_DIR}/../../packages/models/dist/*.js
+        ${CMAKE_CURRENT_LIST_DIR}/../../packages/service-module/dist/*.js
+        ${CMAKE_CURRENT_LIST_DIR}/../../packages/runtime/dist/workspace.js
+        ${CMAKE_CURRENT_LIST_DIR}/../../packages/config/dist/*.js
+        ${CMAKE_CURRENT_LIST_DIR}/../../packages/asset-services/dist/project-asset*.js
+        ${CMAKE_CURRENT_LIST_DIR}/../../packages/asset-services/dist/folder-lock*.js
+        ${CMAKE_CURRENT_LIST_DIR}/../../packages/storage/dist/storage-keys.js
         ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/module-build.mjs
         ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/host-modules.mjs
         ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/module-contract.mjs

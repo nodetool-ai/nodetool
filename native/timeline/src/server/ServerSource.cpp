@@ -204,11 +204,7 @@ void setCloudToken(const QString& token, RequestAuthorizer authorizer) {
 }
 
 std::optional<SaveTarget> serverSaveTarget() {
-    auto t = activeServerTargetFields();
-    if (!t) return std::nullopt;
-    const ServerClient client(t->server, t->token);
-    t->documents = openSameFolderLocalDocuments(*t, client);
-    return t;
+    return activeServerTargetFields();
 }
 
 QString timelineCacheDirectory() {

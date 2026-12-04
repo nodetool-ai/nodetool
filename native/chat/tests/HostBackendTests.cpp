@@ -677,17 +677,20 @@ private slots:
     QCOMPARE(serverList.value(), (std::vector<std::string>{"browser"}));
     QVERIFY(localServer.requests() >= 3);
 
-    // Server stops -> Server -> Local failover restores local SQLite ownership.
+    // Server stops -> reactive failover without calling reprobe() first:
+    // settings calls must wait in the barrier queue and succeed against local SQLite.
     localServer.stop();
     std::error_code ec;
     std::filesystem::remove(instancePath, ec);
-    auto backToLocal = docs->reprobe();
-    QVERIFY2(backToLocal.has_value(), backToLocal ? "" : backToLocal.error().message.c_str());
-    QCOMPARE(backToLocal.value(), nodetool::documents::local::BackendMode::Local);
 
     auto localAfter = appSettings->alwaysAllowed().wait();
     QVERIFY2(localAfter.has_value(), localAfter ? "" : localAfter.error().message.c_str());
     QCOMPARE(localAfter.value(), (std::vector<std::string>{"web_fetch"}));
+    QCOMPARE(docs->mode(), nodetool::documents::local::BackendMode::Local);
+
+    auto localWriteAfter = appSettings->setToolRule("execute_code", nodetool::ToolRule::AlwaysAllow).wait();
+    QVERIFY2(localWriteAfter.has_value(), localWriteAfter ? "" : localWriteAfter.error().message.c_str());
+    QCOMPARE(localWriteAfter.value(), (std::vector<std::string>{"execute_code", "web_fetch"}));
   }
 };
 QTEST_MAIN(HostBackendTests)

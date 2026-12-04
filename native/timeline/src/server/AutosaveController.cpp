@@ -178,17 +178,28 @@ QString defaultLocalDatabasePath() {
 #endif
 }
 
+std::filesystem::path pathFromQString(const QString& value) {
+#ifdef _WIN32
+    return std::filesystem::path(value.toStdWString());
+#else
+    return std::filesystem::path(value.toStdString());
+#endif
+}
+
 QString defaultLocalModuleDir() {
     const QString env = qEnvironmentVariable("NODETOOL_DOCUMENTS_MODULE_DIR").trimmed();
     if (!env.isEmpty()) return env;
+    if (QCoreApplication::instance()) {
+        const QDir appDir(QCoreApplication::applicationDirPath());
+        const QString beside = appDir.filePath(QStringLiteral("modules"));
+        if (QFileInfo::exists(beside + QStringLiteral("/documents.bin"))) return beside;
+        const QString resources = appDir.filePath(QStringLiteral("../Resources/modules"));
+        if (QFileInfo::exists(resources + QStringLiteral("/documents.bin"))) return resources;
+    }
 #ifdef NT_TIMELINE_DOCUMENTS_MODULE_DIR
     const QString compiled = QStringLiteral(NT_TIMELINE_DOCUMENTS_MODULE_DIR);
     if (QFileInfo::exists(compiled + QStringLiteral("/documents.bin"))) return compiled;
 #endif
-    if (QCoreApplication::instance()) {
-        const QString beside = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("modules"));
-        if (QFileInfo::exists(beside + QStringLiteral("/documents.bin"))) return beside;
-    }
     return {};
 }
 
@@ -221,7 +232,7 @@ bool instanceFileMatchesTarget(const std::filesystem::path& instancePath, const 
     const QString fileDb = obj.value(u"dbPath").toString(obj.value(u"db_path").toString());
     if (!fileDb.isEmpty() && !canonicalDb.empty()) {
         std::error_code ec;
-        const auto resolvedFileDb = std::filesystem::weakly_canonical(std::filesystem::path(fileDb.toStdString()), ec);
+        const auto resolvedFileDb = std::filesystem::weakly_canonical(pathFromQString(fileDb), ec);
         if (ec || resolvedFileDb != canonicalDb) return false;
     }
     return true;
@@ -236,7 +247,7 @@ std::shared_ptr<docs::Documents> openSameFolderLocalDocuments(const SaveTarget& 
     }
     const QString dbPathStr = target.localDatabasePath.isEmpty() ? defaultLocalDatabasePath() : target.localDatabasePath;
     if (dbPathStr.isEmpty()) return {};
-    const std::filesystem::path dbPath(dbPathStr.toStdString());
+    const std::filesystem::path dbPath = pathFromQString(dbPathStr);
     std::error_code ec;
     if (!std::filesystem::is_regular_file(dbPath, ec)) return {};
     const std::filesystem::path canonicalDb = std::filesystem::weakly_canonical(dbPath, ec);
@@ -247,11 +258,19 @@ std::shared_ptr<docs::Documents> openSameFolderLocalDocuments(const SaveTarget& 
     if (!instanceFileMatchesTarget(instancePath, target.server, canonicalDb)) return {};
 
     const QString moduleDirStr = target.localModuleDir.isEmpty() ? defaultLocalModuleDir() : target.localModuleDir;
-    if (moduleDirStr.isEmpty()) return {};
-    const std::filesystem::path moduleDir(moduleDirStr.toStdString());
+    if (moduleDirStr.isEmpty()) {
+        qCInfo(syncLog, "save: local documents.bin not found; falling back to fixed server backend for %s",
+               qPrintable(target.server.toString()));
+        return {};
+    }
+    const std::filesystem::path moduleDir = pathFromQString(moduleDirStr);
     const auto binText = readBinaryFile(moduleDir / "documents.bin");
     const auto manifestText = readBinaryFile(moduleDir / "documents.manifest.json");
-    if (!binText || !manifestText) return {};
+    if (!binText || !manifestText) {
+        qCInfo(syncLog, "save: local documents bundle incomplete in %s; falling back to fixed server backend",
+               qPrintable(moduleDirStr));
+        return {};
+    }
 
     docs::local::LocalOptions options;
     options.database = canonicalDb;
@@ -259,9 +278,10 @@ std::shared_ptr<docs::Documents> openSameFolderLocalDocuments(const SaveTarget& 
     options.writeManifest = *manifestText;
     options.localServerBaseUrl = normalizeLoopbackUrl(target.server).toString().toStdString();
     options.serverToken = target.token.toStdString();
+    options.requireInitialServer = true;
     if (!target.localProjectFolders.isEmpty()) {
         for (const QString& folder : target.localProjectFolders) {
-            options.projectFolders.emplace_back(folder.toStdString());
+            options.projectFolders.push_back(pathFromQString(folder));
         }
     } else {
         options.projectFolders.push_back(dataDir / "projects");

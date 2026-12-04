@@ -275,9 +275,6 @@ if(NT_TIMELINE_SERVER_TESTS_ONLY)
     add_library(timeline_server STATIC ${NT_server})
     target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode nodetool_timeline_player_server nodetool_account_server_token nodetool_timeline_audio
         nodetool_documents_local Qt6::Network Qt6::WebSockets)
-    if(TARGET documents_write_module_bundle)
-        add_dependencies(timeline_server documents_write_module_bundle)
-    endif()
     if(NT_DOCUMENTS_MODULE_DIR)
         target_compile_definitions(timeline_server PRIVATE NT_TIMELINE_DOCUMENTS_MODULE_DIR="${NT_DOCUMENTS_MODULE_DIR}")
     endif()
@@ -288,6 +285,9 @@ if(NT_TIMELINE_SERVER_TESTS_ONLY)
     nt_qt_test(tst_autosavehost LIBS timeline_server nodetool_documents_fake gr_sqlite Qt6::Test
         DEFINES NODETOOL_WRITE_FIXTURE_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/../documents/tests/make-write-fixture.mjs"
                 NODETOOL_NODE_EXECUTABLE="${NT_TIMELINE_NODE}")
+    if(TARGET documents_write_module_bundle)
+        add_dependencies(tst_autosavehost documents_write_module_bundle)
+    endif()
     set_tests_properties(tst_autosavehost PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     # T6 timing: the 0.2 ms p99 budget, outside the default run (ctest -L benchmark).
     nt_qt_test(bench_autosavehost LIBS timeline_server nodetool_documents_fake gr_sqlite Qt6::Test
@@ -442,9 +442,6 @@ get_target_property(NT_DOCUMENTS_MODULE_DIR nodetool_documents_local NODETOOL_DO
 add_library(timeline_server STATIC ${NT_server})
 target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode nodetool_account_server_token Qt6::Network Qt6::WebSockets
     nodetool_timeline_player_server nodetool_documents_local)
-if(TARGET documents_write_module_bundle)
-    add_dependencies(timeline_server documents_write_module_bundle)
-endif()
 if(NT_DOCUMENTS_MODULE_DIR)
     target_compile_definitions(timeline_server PRIVATE NT_TIMELINE_DOCUMENTS_MODULE_DIR="${NT_DOCUMENTS_MODULE_DIR}")
 endif()

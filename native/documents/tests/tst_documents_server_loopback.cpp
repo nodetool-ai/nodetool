@@ -699,6 +699,12 @@ void run(const std::string& name) {
         CHECK(router.getCount() == 1);
         CHECK(router.sameConnProofGets() == 1);
         CHECK(!router.sawAuthOnReady());
+        // FE-3: callTrpc() query also verifies instance identity on the same keep-alive connection.
+        auto queried = server::callTrpc(*docs, "timeline.get", R"({"id":"t"})", false).wait();
+        CHECK(queried.has_value());
+        CHECK(router.getCount() == 2);
+        CHECK(router.sameConnProofGets() == 2);
+        CHECK(!router.sawAuthOnReady());
     } else if (name == "identity-wrong") {
         auto result = save("t", kMutation, "r0");
         CHECK(!result && result.error().code == Errc::WrongServer);
@@ -707,6 +713,11 @@ void run(const std::string& name) {
         // E-14: load() against a wrong-instance server must fail with WrongServer without sending GET /trpc.
         auto loaded = docs->load(DocumentKind::Timeline, "t").wait();
         CHECK(!loaded && loaded.error().code == Errc::WrongServer);
+        CHECK(router.getCount() == 0);
+        CHECK(!router.sawAuthOnReady());
+        // FE-3: callTrpc() query against a wrong-instance server must fail with WrongServer without sending GET /trpc.
+        auto queried = server::callTrpc(*docs, "timeline.get", R"({"id":"t"})", false).wait();
+        CHECK(!queried && queried.error().code == Errc::WrongServer);
         CHECK(router.getCount() == 0);
         CHECK(!router.sawAuthOnReady());
     } else if (name == "identity-close") {

@@ -207,10 +207,17 @@ export const PROJECTS = {
     guestInputs: [
       "packages/document-services/src",
       "packages/project-services/src",
-      "packages/models/src"
+      "packages/models/src",
+      "packages/service-module/src",
+      "packages/runtime/src/workspace.ts",
+      "packages/config/src",
+      "packages/asset-services/src",
+      "packages/storage/src"
     ],
     bundleInputs: [
-      /^packages\/(?:document-services|project-services|models)\/src\//,
+      /^packages\/(?:document-services|project-services|models|service-module|config|storage)\/src\//,
+      /^packages\/runtime\/src\/workspace\.ts$/,
+      /^packages\/asset-services\/src\/(?:project-asset|folder-lock)/,
       /^native\/graph-runner\/guest\//
     ]
   },
