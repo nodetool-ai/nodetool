@@ -1065,6 +1065,10 @@ void runProtocol(const std::string& test, bool loopback) {
                                     if (!sendAll(peer.get(), "0123456789abcdef")) return;
                                     std::this_thread::sleep_for(std::chrono::milliseconds(40));
                                 }
+                            } else if (path == "/header-stall") {
+                                for (int i = 0; i < 500 && !stop.load(); ++i) {
+                                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                                }
                             }
                         });
                     }
@@ -1160,6 +1164,27 @@ void runProtocol(const std::string& test, bool loopback) {
             CHECK(bytes1 == 128);
             CHECK(bytes2 == 128);
             CHECK(singleSlot->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+        }
+
+        // Part D (N1): a server that accepts and sends no headers times out cleanly with Errc::Timeout.
+        {
+            std::promise<Result<remote::Response>> replied;
+            auto fut = replied.get_future();
+            const auto start = Clock::now();
+            transport->send(
+                remote::Request{.url = srv.base() + "/header-stall", .priority = Priority::Interactive},
+                [](Bytes, std::function<void(Result<void>)> ack) { ack({}); },
+                [&](Result<remote::Response> r) { replied.set_value(std::move(r)); },
+                {});
+            const bool done = fut.wait_for(std::chrono::milliseconds(1000)) == std::future_status::ready;
+            if (!done) {
+                (void)transport->shutdown(Clock::now() + std::chrono::milliseconds(200));
+                CHECK(false && "N1 header-stalled stream did not time out");
+            }
+            const auto res = fut.get();
+            const auto elapsed = Clock::now() - start;
+            CHECK(!res && res.error().code == Errc::Timeout);
+            CHECK(elapsed < std::chrono::milliseconds(1000));
         }
 
         CHECK(transport->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);

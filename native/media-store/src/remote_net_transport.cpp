@@ -120,6 +120,12 @@ public:
           m_stopLink(std::move(stopLink)),
           m_lastActivity(Clock::time_point::min()) {}
 
+    void handleStart() {
+        std::lock_guard lock(m_mutex);
+        m_activeStarted = true;
+        m_lastActivity = Clock::now();
+    }
+
     bool handleHeaders(const net::ResponseHead& head) {
         {
             std::lock_guard lock(m_mutex);
@@ -492,6 +498,9 @@ public:
             }
         }
         net::StreamHandlers handlers;
+        handlers.onStart = [bridge] {
+            bridge->handleStart();
+        };
         handlers.onHeaders = [bridge](const net::ResponseHead& head) {
             return bridge->handleHeaders(head);
         };

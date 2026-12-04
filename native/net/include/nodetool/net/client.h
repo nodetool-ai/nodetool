@@ -102,6 +102,10 @@ struct Response {
 // Push-based streaming callbacks. Invoked on the Client worker thread without
 // internal locks held; callbacks must not block.
 struct StreamHandlers {
+    // Called once on the Client worker thread when the transfer leaves the pending
+    // queue and is admitted to libcurl.
+    std::function<void()> onStart;
+
     // Called once when final (non-redirect) response headers arrive.
     // Return false to abort the transfer before any body bytes reach onData.
     std::function<bool(const ResponseHead&)> onHeaders;

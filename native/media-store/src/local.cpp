@@ -223,6 +223,18 @@ struct State {
         }
     }
 
+    void evictCachedUse(const MediaRef& ref, MediaUse use) {
+        std::lock_guard lock(mutex);
+        if (ref.kind == MediaRef::Kind::Asset) {
+            if (const auto it = resolvedAssets.find(ref.id); it != resolvedAssets.end()) {
+                it->second.byUse.erase(use);
+                if (it->second.byUse.empty()) resolvedAssets.erase(it);
+            }
+        } else if (ref.kind == MediaRef::Kind::Package) {
+            resolvedPackages.erase(ref.id);
+        }
+    }
+
     Result<ResolvedFile> resolveUncached(const MediaRef& ref, MediaUse use, std::stop_token token) {
         if (ref.kind == MediaRef::Kind::File) {
             return ResolvedFile{fs::path(ref.id), MediaVariant::Original, {}};
@@ -262,7 +274,12 @@ struct State {
         bool fromCache = false;
         ResolvedFile resolved;
         if (auto cached = lookupCached(ref, use)) {
-            if (!*cached) return cached->error();
+            if (!*cached) {
+                if (!isPermanentResolutionError(cached->error())) {
+                    evictCachedUse(ref, use);
+                }
+                return cached->error();
+            }
             resolved = cached->value();
             fromCache = true;
         } else {
@@ -400,6 +417,8 @@ public:
     void grantMediaRoot(fs::path root) override {
         std::lock_guard lock(m_state->mutex);
         m_state->grants.mediaRoots.push_back(std::move(root));
+        m_state->resolvedAssets.clear();
+        m_state->resolvedPackages.clear();
     }
 
     void requestStop() override {

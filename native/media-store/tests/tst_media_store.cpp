@@ -595,6 +595,40 @@ void localResolveCachesAndExternalLane() {
         require(!picTry && picTry.error().code == Errc::NotFound, "FB-5 Picture returns cached batch error");
         auto audioTry = retryStore->acquire(audioOnlyRef, {MediaUse::Audio, Priority::Default}).wait();
         require(bool(audioTry) && audioTry.value().contentType() == "audio/mp4", "FB-5 Audio does not inherit Picture error");
+
+        // R1: transient batch error (NotFound) is consumed on first acquire() so a subsequent acquire() retries.
+        assetReady.store(false, std::memory_order_release);
+        const std::array transientBatch{transientRef};
+        const int callsBeforeBatch = resolveCalls.load();
+        require(bool(retryStore->resolve(transientBatch).wait()), "R1 batch resolve caches transient NotFound");
+        require(resolveCalls.load() == callsBeforeBatch + 1, "R1 batch resolve invoked resolver once");
+        auto batchFirst = retryStore->acquire(transientRef, {MediaUse::Picture, Priority::Default}).wait();
+        require(!batchFirst && batchFirst.error().code == Errc::NotFound, "R1 first acquire returns cached NotFound");
+        require(resolveCalls.load() == callsBeforeBatch + 1, "R1 first acquire consumed cached error without re-invoking resolver");
+        assetReady.store(true, std::memory_order_release);
+        auto batchSecond = retryStore->acquire(transientRef, {MediaUse::Picture, Priority::Default}).wait();
+        require(bool(batchSecond) && batchSecond.value().size() == 11, "R1 second acquire retries after transient batch error");
+        require(resolveCalls.load() == callsBeforeBatch + 2, "R1 second acquire re-invoked resolver");
+
+        // R3: grantMediaRoot() clears cached resolution errors (e.g. NotGranted) so subsequent acquire() retries.
+        std::atomic<bool> rootGranted{false};
+        media::local::Options rootOpts;
+        rootOpts.resolveAsset = [&fileA, &rootGranted](const MediaRef& ref, MediaUse, std::stop_token) -> Result<media::local::ResolvedFile> {
+            if (!rootGranted.load(std::memory_order_acquire)) {
+                return Error{Errc::NotGranted, "root not granted yet", ref.id};
+            }
+            return media::local::ResolvedFile{fileA, MediaVariant::Original, "video/mp4"};
+        };
+        auto rootStore = media::local::open(rootOpts, grants).value();
+        const MediaRef gatedRef{MediaRef::Kind::Asset, "gated"};
+        auto deniedTry = rootStore->acquire(gatedRef, {MediaUse::Picture, Priority::Default}).wait();
+        require(!deniedTry && deniedTry.error().code == Errc::NotGranted, "R3 initial NotGranted cached");
+        rootGranted.store(true, std::memory_order_release);
+        rootStore->grantMediaRoot(fileA.parent_path() / "extra");
+        auto grantedTry = rootStore->acquire(gatedRef, {MediaUse::Picture, Priority::Default}).wait();
+        require(bool(grantedTry) && grantedTry.value().size() == 11, "R3 grantMediaRoot clears stale NotGranted cache");
+        require(rootStore->shutdown(std::chrono::steady_clock::now() + 1s) == ShutdownStatus::Complete, "R3 store shutdown");
+
         require(retryStore->shutdown(std::chrono::steady_clock::now() + 1s) == ShutdownStatus::Complete, "FB-5 store shutdown");
     }
 

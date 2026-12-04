@@ -774,6 +774,9 @@ bool startHop(detail::ClientState& state,
         return false;
     }
     easyToId[e] = t.id;
+    if (t.handlers.onStart) {
+        t.handlers.onStart();
+    }
     return true;
 }
 
