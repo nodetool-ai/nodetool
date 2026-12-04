@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -174,3 +174,183 @@ for (const fixture of DISALLOWED_FIXTURES) {
     }
   });
 }
+
+test("checkGuestExport passes nodetool-guest and audits packed dist separately (A2-3 / A2-7)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "guest-exports-cond-dist-"));
+  const makePkg = (name, pkgJson, files) => {
+    const pkgDir = join(dir, "node_modules", name);
+    mkdirSync(join(pkgDir, "src"), { recursive: true });
+    mkdirSync(join(pkgDir, "dist"), { recursive: true });
+    writeFileSync(join(pkgDir, "package.json"), JSON.stringify(pkgJson, null, 2), "utf8");
+    for (const [rel, content] of Object.entries(files)) {
+      writeFileSync(join(pkgDir, rel), content, "utf8");
+    }
+  };
+  try {
+    // 1. Forbidden dependency only in the nodetool-guest branch is caught.
+    makePkg(
+      "fake-guest-bad-dep",
+      {
+        name: "fake-guest-bad-dep",
+        type: "module",
+        imports: {
+          "#cost": {
+            "nodetool-guest": {
+              "nodetool-dev": "./src/cost-guest.ts",
+              default: "./dist/cost-guest.js"
+            },
+            "nodetool-dev": "./src/cost.ts",
+            default: "./dist/cost.js"
+          }
+        },
+        exports: {
+          ".": {
+            "nodetool-dev": "./src/index.ts",
+            import: "./dist/index.js",
+            default: "./dist/index.js"
+          }
+        }
+      },
+      {
+        "src/index.ts": 'export { calc } from "#cost";\n',
+        "dist/index.js": 'export { calc } from "#cost";\n',
+        "src/cost.ts": "export const calc = () => 1;\n",
+        "dist/cost.js": "export const calc = () => 1;\n",
+        "src/cost-guest.ts": 'import { execSync } from "node:child_process"; export const calc = () => execSync("true");\n',
+        "dist/cost-guest.js": 'import { execSync } from "node:child_process"; export const calc = () => execSync("true");\n'
+      }
+    );
+    const badDep = await checkGuestExport(
+      { specifier: "fake-guest-bad-dep", allowedNodeBuiltins: [], allowedExternals: [], allowZod: false },
+      { resolveDir: dir }
+    );
+    assert.equal(badDep.ok, false);
+    assert.ok(
+      badDep.violations.some((v) => /unapproved node builtin "node:child_process"/.test(v)),
+      `Expected node:child_process violation in nodetool-guest branch, got: ${JSON.stringify(badDep.violations)}`
+    );
+
+    // 2. Direct string nodetool-guest -> ./src/*.ts leaks into packed dist audit (A2-3).
+    makePkg(
+      "fake-guest-src-leak",
+      {
+        name: "fake-guest-src-leak",
+        type: "module",
+        imports: {
+          "#cost": {
+            "nodetool-guest": "./src/cost-guest.ts",
+            "nodetool-dev": "./src/cost.ts",
+            default: "./dist/cost.js"
+          }
+        },
+        exports: {
+          ".": {
+            "nodetool-dev": "./src/index.ts",
+            import: "./dist/index.js",
+            default: "./dist/index.js"
+          }
+        }
+      },
+      {
+        "src/index.ts": 'export { calc } from "#cost";\n',
+        "dist/index.js": 'export { calc } from "#cost";\n',
+        "src/cost.ts": "export const calc = () => 1;\n",
+        "dist/cost.js": "export const calc = () => 1;\n",
+        "src/cost-guest.ts": "export const calc = () => 0;\n"
+      }
+    );
+    const srcLeak = await checkGuestExport(
+      { specifier: "fake-guest-src-leak", allowedNodeBuiltins: [], allowedExternals: [], allowZod: false },
+      { resolveDir: dir }
+    );
+    assert.equal(srcLeak.ok, false);
+    assert.ok(
+      srcLeak.violations.some((v) => /\[dist\].*hit source file.*cost-guest\.ts/.test(v)),
+      `Expected dist source-file violation, got: ${JSON.stringify(srcLeak.violations)}`
+    );
+
+    // 3. Missing compiled dist/cost-guest.js fails the packed dist audit.
+    makePkg(
+      "fake-guest-missing-dist",
+      {
+        name: "fake-guest-missing-dist",
+        type: "module",
+        imports: {
+          "#cost": {
+            "nodetool-guest": {
+              "nodetool-dev": "./src/cost-guest.ts",
+              default: "./dist/cost-guest.js"
+            },
+            "nodetool-dev": "./src/cost.ts",
+            default: "./dist/cost.js"
+          }
+        },
+        exports: {
+          ".": {
+            "nodetool-dev": "./src/index.ts",
+            import: "./dist/index.js",
+            default: "./dist/index.js"
+          }
+        }
+      },
+      {
+        "src/index.ts": 'export { calc } from "#cost";\n',
+        "dist/index.js": 'export { calc } from "#cost";\n',
+        "src/cost.ts": "export const calc = () => 1;\n",
+        "dist/cost.js": "export const calc = () => 1;\n",
+        "src/cost-guest.ts": "export const calc = () => 0;\n"
+      }
+    );
+    const missingDist = await checkGuestExport(
+      { specifier: "fake-guest-missing-dist", allowedNodeBuiltins: [], allowedExternals: [], allowZod: false },
+      { resolveDir: dir }
+    );
+    assert.equal(missingDist.ok, false);
+    assert.ok(
+      missingDist.violations.some((v) => /\[dist\].*esbuild bundle failed/.test(v)),
+      `Expected dist bundle failure for missing compiled file, got: ${JSON.stringify(missingDist.violations)}`
+    );
+
+    // 4. Nested nodetool-guest with compiled dist/cost-guest.js passes both dev and dist.
+    makePkg(
+      "fake-guest-valid",
+      {
+        name: "fake-guest-valid",
+        type: "module",
+        imports: {
+          "#cost": {
+            "nodetool-guest": {
+              "nodetool-dev": "./src/cost-guest.ts",
+              default: "./dist/cost-guest.js"
+            },
+            "nodetool-dev": "./src/cost.ts",
+            default: "./dist/cost.js"
+          }
+        },
+        exports: {
+          ".": {
+            "nodetool-dev": "./src/index.ts",
+            import: "./dist/index.js",
+            default: "./dist/index.js"
+          }
+        }
+      },
+      {
+        "src/index.ts": 'export { calc } from "#cost";\n',
+        "dist/index.js": 'export { calc } from "#cost";\n',
+        "src/cost.ts": "export const calc = () => 1;\n",
+        "dist/cost.js": "export const calc = () => 1;\n",
+        "src/cost-guest.ts": "export const calc = () => 0;\n",
+        "dist/cost-guest.js": "export const calc = () => 0;\n"
+      }
+    );
+    const valid = await checkGuestExport(
+      { specifier: "fake-guest-valid", allowedNodeBuiltins: [], allowedExternals: [], allowZod: false },
+      { resolveDir: dir }
+    );
+    assert.equal(valid.ok, true, `Expected valid nested nodetool-guest pkg to pass, got: ${JSON.stringify(valid)}`);
+    assert.ok(valid.distInputCount > 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

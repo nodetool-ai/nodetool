@@ -3,7 +3,7 @@
 // ZERO `fs-promises.mjs` slice and ZERO `Secret`/`clearSecretCache` shims.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -229,6 +229,247 @@ test("documents guest builds and runs save + settings in QuickJS without fs-prom
       assert.ok(
         !stderrText.includes("file failed after the commit"),
         `unexpected phase 3 file failure in stderr:\n${stderrText}`
+      );
+    } finally {
+      child.stdin.end();
+      await new Promise((r) => child.once("close", r));
+    }
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+});
+
+test("A2-1 & A2-5: QuickJS documents guest refuses invalid workflow move (tags: 42) and sets file_error on corrupted .sketch.ora", async (t) => {
+  if (!existsSync(runner)) {
+    t.skip(`nodetool-graph-runner not built at ${runner}`);
+    return;
+  }
+
+  const work = await mkdtemp(join(tmpdir(), "documents-a2-file-sync-"));
+  try {
+    const manifest = JSON.parse(readFileSync(join(here, "manifest.json"), "utf8"));
+    const built = await buildServiceModule({
+      entry: join(here, "entry.mjs"),
+      outDir: join(work, "out"),
+      manifest,
+      compiler: runner
+    });
+
+    const dbPath = join(work, "test.sqlite3");
+    const projectsRoot = join(work, "projects");
+    const projectDirA = join(projectsRoot, "project-a");
+    const projectDirB = join(projectsRoot, "project-b");
+    mkdirSync(join(projectDirA, "Sketches"), { recursive: true });
+    mkdirSync(projectDirB, { recursive: true });
+
+    const child = spawn(runner, [
+      "module-serve",
+      "--bytecode",
+      built.bytecode,
+      "--manifest",
+      built.manifest,
+      "--database",
+      dbPath,
+      "--folder",
+      projectsRoot
+    ]);
+
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    let stderrText = "";
+    child.stderr.on("data", (chunk) => {
+      stderrText += chunk.toString();
+    });
+
+    const call = async (procedure, input, user = "u1") => {
+      child.stdin.write(`${JSON.stringify({ procedure, input, user })}\n`);
+      const next = await lines.next();
+      if (next.done) throw new Error(`module-serve exited early. stderr:\n${stderrText}`);
+      return JSON.parse(next.value);
+    };
+
+    try {
+      const startup = await lines.next();
+      assert.ok(!startup.done, `module-serve failed to start. stderr:\n${stderrText}`);
+
+      const migrated = await call("migrate", {});
+      assert.equal(migrated.ok, true, `migrate failed: ${JSON.stringify(migrated)}`);
+
+      const { default: Database } = await import("better-sqlite3");
+      const now = new Date().toISOString();
+      const wsA = "1".repeat(32);
+      const wsB = "2".repeat(32);
+      const projA = "3".repeat(32);
+      const projB = "4".repeat(32);
+      const workflowId = "5".repeat(32);
+      const sketchId = "6".repeat(32);
+      const sketchDoc = {
+        sketch: {
+          version: 3,
+          canvas: { width: 8, height: 8, backgroundColor: "#ffffff" },
+          layers: [],
+          activeLayerId: "",
+          maskLayerId: null
+        },
+        layerBindings: []
+      };
+
+      // Write a corrupted .sketch.ora file before seeding the sketch row.
+      const corruptedSketchPath = join(projectDirA, "Sketches", "Corrupt.sketch.ora");
+      writeFileSync(corruptedSketchPath, "not-a-valid-zip-archive", "utf8");
+
+      const db = new Database(dbPath);
+      try {
+        db.prepare(
+          `INSERT INTO nodetool_workspaces (id, user_id, name, path, project_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        ).run(wsA, "u1", "Folder A", projectDirA, projA, now, now);
+        db.prepare(
+          `INSERT INTO nodetool_workspaces (id, user_id, name, path, project_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        ).run(wsB, "u1", "Folder B", projectDirB, projB, now, now);
+        db.prepare(
+          `INSERT INTO projects (id, user_id, name, workspace_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        ).run(projA, "u1", "Project A", wsA, now, now);
+        db.prepare(
+          `INSERT INTO projects (id, user_id, name, workspace_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        ).run(projB, "u1", "Project B", wsB, now, now);
+        db.prepare(
+          `INSERT INTO nodetool_workflows (id, user_id, project_id, access, name, description, tags, graph, settings, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(
+          workflowId,
+          "u1",
+          projA,
+          "private",
+          "MoveMe",
+          "",
+          "[]",
+          JSON.stringify({ nodes: [], edges: [] }),
+          "{}",
+          now,
+          now
+        );
+        db.prepare(
+          `INSERT INTO image_documents (id, user_id, project_id, name, width, height, background_color, document, file_path, file_hash, file_error, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(
+          sketchId,
+          "u1",
+          projA,
+          "Corrupt",
+          8,
+          8,
+          "#ffffff",
+          JSON.stringify(sketchDoc),
+          "Sketches/Corrupt.sketch.ora",
+          "0".repeat(64),
+          null,
+          now,
+          now
+        );
+      } finally {
+        db.close();
+      }
+
+      // ── A2-1: workflow move after external edit sets "tags": 42 ─────────
+      const firstSave = await call("save", {
+        kind: "workflow",
+        id: workflowId,
+        body: {
+          access: "private",
+          name: "MoveMe",
+          graph: { nodes: [], edges: [] }
+        },
+        baseUpdatedAt: now,
+        mutationId: "b".repeat(32)
+      });
+      assert.equal(firstSave.ok, true, `initial workflow save failed: ${JSON.stringify(firstSave)}`);
+
+      // Drain phase 3 afterReply so the workflow file and its file_hash are written.
+      const loadedWorkflow = await call("load", { kind: "workflow", id: workflowId });
+      assert.equal(loadedWorkflow.ok, true);
+      const wfFilePath = join(projectDirA, loadedWorkflow.value.workflow.file_path);
+      assert.ok(existsSync(wfFilePath), `expected workflow file at ${wfFilePath}`);
+
+      // Simulate an external edit setting "tags": 42.
+      const wfJson = JSON.parse(readFileSync(wfFilePath, "utf8"));
+      wfJson.tags = 42;
+      writeFileSync(wfFilePath, `${JSON.stringify(wfJson, null, 2)}\n`, "utf8");
+
+      // Attempt to move the workflow to Project B: must be refused!
+      const moveAttempt = await call("save", {
+        kind: "workflow",
+        id: workflowId,
+        body: {
+          access: "private",
+          name: "MoveMe",
+          project_id: projB,
+          graph: { nodes: [], edges: [] }
+        },
+        baseUpdatedAt: firstSave.value.updatedAt,
+        mutationId: "c".repeat(32)
+      });
+      assert.equal(
+        moveAttempt.ok,
+        false,
+        `expected workflow move to be refused on invalid external edit, got: ${JSON.stringify(moveAttempt)}`
+      );
+      assert.match(
+        moveAttempt.message ?? "",
+        /"tags" must be a list of strings/,
+        `expected tags validation refusal message, got: ${JSON.stringify(moveAttempt)}`
+      );
+
+      // Verify the DB row stayed in Project A and recorded file_error, and the file remains intact.
+      const dbCheck1 = new Database(dbPath);
+      try {
+        const wfRow = dbCheck1
+          .prepare("SELECT project_id, file_error FROM nodetool_workflows WHERE id = ?")
+          .get(workflowId);
+        assert.equal(wfRow.project_id, projA, "workflow must remain in original project");
+        assert.match(wfRow.file_error ?? "", /"tags" must be a list of strings/);
+      } finally {
+        dbCheck1.close();
+      }
+      assert.equal(JSON.parse(readFileSync(wfFilePath, "utf8")).tags, 42);
+
+      // ── A2-5: sketch save on corrupted .sketch.ora sets file_error ──────
+      const sketchSave = await call("save", {
+        kind: "sketch",
+        id: sketchId,
+        name: "Corrupt",
+        document: {
+          ...sketchDoc,
+          sketch: { ...sketchDoc.sketch, activeLayerId: "layer-1" }
+        },
+        baseUpdatedAt: now,
+        mutationId: "d".repeat(32)
+      });
+      assert.equal(sketchSave.ok, true, `sketch save failed: ${JSON.stringify(sketchSave)}`);
+
+      // Drain phase 3 afterReply via a read call.
+      const loadedSketch = await call("load", { kind: "image_document", id: sketchId });
+      assert.equal(loadedSketch.ok, true);
+
+      const dbCheck2 = new Database(dbPath);
+      try {
+        const sketchRow = dbCheck2
+          .prepare("SELECT file_error FROM image_documents WHERE id = ?")
+          .get(sketchId);
+        assert.match(
+          sketchRow.file_error ?? "",
+          /The file is not a zip/,
+          `expected corrupted .sketch.ora archive check to set file_error, got: ${JSON.stringify(sketchRow)}`
+        );
+      } finally {
+        dbCheck2.close();
+      }
+      assert.equal(
+        readFileSync(corruptedSketchPath, "utf8"),
+        "not-a-valid-zip-archive",
+        "corrupted sketch file must be preserved, not overwritten"
       );
     } finally {
       child.stdin.end();

@@ -4,7 +4,7 @@
 // an approvalRequest and waits for __providers.approve (service modules Q4:
 // a second call that names the open turn).
 import { processChat } from "@nodetool-ai/chat/guest";
-import { Tool, createGuestChatCodeActSession } from "@nodetool-ai/agents/guest";
+import { Tool, createChatCodeActSession } from "@nodetool-ai/agents/guest";
 import { runInSandbox } from "./sandbox.mjs";
 
 const WEB_FETCH_MAX_CHARS = 100_000;
@@ -193,7 +193,7 @@ async function runWithTools(request, provider, signal, gate, emit) {
   const web = offered.has("web_fetch") ? new WebFetchTool(signal, gate) : null;
   if (offered.has("execute_code")) {
     const bridged = web ? [web] : [];
-    const session = createGuestChatCodeActSession({
+    const session = createChatCodeActSession({
       tools: bridged,
       includeProductKnowledge: false,
       signal,

@@ -4,6 +4,8 @@
   "description": "Shared asset services for NodeTool hosts",
   "type": "module",
   "sideEffects": [
+    "./src/index.ts",
+    "./dist/index.js",
     "./src/project-asset.ts",
     "./dist/project-asset.js"
   ],

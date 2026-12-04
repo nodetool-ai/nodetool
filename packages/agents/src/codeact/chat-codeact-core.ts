@@ -1,19 +1,27 @@
 /**
- * Guest-safe CodeAct chat session (`@nodetool-ai/agents/guest`).
+ * Guest-safe core implementation of `createChatCodeActSession`.
  *
- * Runs the same CodeAct action contract, session capability grafting,
- * `nodetool.*` virtual module preparation, tool search, and failure
- * diagnostics as `chat-codeact.ts`, but delegates execution to a
- * caller-provided `runSandbox` callback and loads no Node sandbox worker,
- * server capability registry, media persistence, or pack catalog.
+ * Holds the single shared implementation of CodeAct chat sessions: tool
+ * routing, per-action tool-call budgets, signature disclosure, `nodetool.*`
+ * virtual modules, capability grafting, prompt assembly, and failure
+ * observations.
+ *
+ * Both the Node/server entry (`chat-codeact.ts`) and the guest entry
+ * (`@nodetool-ai/agents/guest`) delegate to this module, injecting their
+ * sandbox runner, capability registry, and package-mounting adapters.
  */
 
-import { sandboxCapabilitySpecifier } from "@nodetool-ai/protocol/guest";
+import {
+  sandboxCapabilitySpecifier,
+  type SandboxModuleResolution
+} from "@nodetool-ai/protocol/guest";
 import {
   dynamicModuleAccess,
   parseCodeBody,
   staticImportSpecifiers
 } from "@nodetool-ai/node-sdk/code-analysis";
+import type { CapabilityRun } from "../capabilities/types.js";
+import type { SandboxManifest } from "../code-gen/sandbox-manifest.js";
 import { truncateToolResult } from "../constants.js";
 import { dslSourceLineGlobals } from "../graph-dsl-source-lines.js";
 import { stripImagePayload } from "../tools/image-injection.js";
@@ -29,6 +37,7 @@ import { actionLineOffset, annotateFailure } from "./action-diagnostics.js";
 import {
   graftedModuleFor,
   mountCapabilityModulesCore,
+  type CapabilityRegistryAdapter,
   type MountCapabilityModulesOptions
 } from "./capability-modules-core.js";
 import {
@@ -38,7 +47,8 @@ import {
 } from "./codeact-constants.js";
 import {
   EXECUTE_CODE_INPUT_SCHEMA,
-  EXECUTE_CODE_TOOL_NAME
+  EXECUTE_CODE_TOOL_NAME,
+  type ActionAdmission
 } from "./execute-code-schema.js";
 import {
   GRAPH_MODEL_PRELUDE,
@@ -74,22 +84,23 @@ import {
   type ToolSignatureSource
 } from "./tool-api-core.js";
 
-export interface GuestChatCodeActToolCall {
+export interface ChatCodeActToolCall {
   id: string;
   name: string;
   args: Record<string, unknown>;
 }
 
-export interface GuestSandboxOptions {
+export interface ChatCodeActSandboxOptions {
   code: string;
   timeoutMs?: number;
   signal?: AbortSignal;
   limits?: { maxFetchCalls?: number };
+  modules?: SandboxModuleResolution;
   capabilities?: MinimalCapabilityMount;
   globals?: Record<string, unknown>;
 }
 
-export interface GuestSandboxResult {
+export interface ChatCodeActSandboxResult {
   success: boolean;
   result?: unknown;
   error?: string;
@@ -97,19 +108,29 @@ export interface GuestSandboxResult {
   logs?: string[];
 }
 
-export type GuestRunSandbox = (
-  options: GuestSandboxOptions
-) => Promise<GuestSandboxResult>;
+export type ChatCodeActRunSandbox = (
+  options: ChatCodeActSandboxOptions
+) => Promise<ChatCodeActSandboxResult>;
 
-export interface GuestChatCodeActSessionOptions {
+export type ChatCodeActPackageMount =
+  | {
+      ok: true;
+      modules?: SandboxModuleResolution;
+      typeWarnings?: string;
+    }
+  | { ok: false; error: string };
+
+export interface ChatCodeActInSessionTool extends ToolSignatureSource {
+  execute(args: Record<string, unknown>): Promise<unknown>;
+}
+
+export interface ChatCodeActCoreOptions {
   /** False only when the host already includes the shared product knowledge. */
   includeProductKnowledge?: boolean;
-  /** The chat toolbelt as schemas. */
+  /** The chat toolbelt as schemas (server + client tools alike). */
   tools: ToolSignatureSource[];
   /** Router for every bridged tool call invoked from sandboxed code. */
-  executeTool: (call: GuestChatCodeActToolCall) => Promise<unknown>;
-  /** Host-supplied sandbox runner (e.g. QuickJS host sandbox bridge). */
-  runSandbox: GuestRunSandbox;
+  executeTool: (call: ChatCodeActToolCall) => Promise<unknown>;
   signal?: AbortSignal;
   /** Wall-clock limit per code action. Defaults to {@link DEFAULT_CODEACT_ACTION_TIMEOUT_MS}. */
   actionTimeoutMs?: number;
@@ -130,18 +151,79 @@ export interface GuestChatCodeActSessionOptions {
   }) => void;
 }
 
-export interface GuestChatCodeActSession {
+export interface ChatCodeActRuntimeAdapter {
+  /** Sandbox executor (Node QuickJS worker or native host sandbox bridge). */
+  runSandbox: ChatCodeActRunSandbox;
+  /** Optional capability run for first-party `@nodetool-ai/sandbox-nodetool/*` modules. */
+  capabilityRun?: CapabilityRun;
+  /** Optional capability registry adapter bound to the host runtime. */
+  capabilityRegistry?: CapabilityRegistryAdapter;
+  /** Optional resolver mapping a tool name to its owning capability module. */
+  resolveCapabilityModule?: (name: string) => string | undefined;
+  /** Optional sandbox manifest describing available host globals for prompts. */
+  manifest?: SandboxManifest;
+  /** Tools answered directly in-session without hitting `executeTool`. */
+  inSessionTools?: readonly ChatCodeActInSessionTool[];
+  /** Allowed sandbox package summary lines for the system prompt. */
+  packageLines?: readonly string[];
+  /** Allowed turn-only sandbox package summary lines for the turn prompt. */
+  turnPackageLines?: readonly string[];
+  /** Whether the prompt should advertise the package docs tool. */
+  packageDocsTool?: boolean;
+  /** Whether the prompt should advertise the package list tool. */
+  packageListTool?: boolean;
+  /** Extra prompt sections appended after the `nodetool.*` API section. */
+  extraPromptSections?: readonly string[];
+  /** Feature flags for the `nodetool.*` API prompt section. */
+  nodetoolApiOptions?: { graphDsl?: boolean; nativeFlow?: boolean };
+  /** Optional pre-execution admission check (e.g. Auto mode approval). */
+  admitAction?: (args: Record<string, unknown>) => Promise<ActionAdmission>;
+  /** Optional package mount/import validator; defaults to denying unmounted imports. */
+  mountPackages?: (
+    code: string,
+    hostMounted: ReadonlySet<string>
+  ) => ChatCodeActPackageMount;
+}
+
+export interface GuestChatCodeActSessionOptions extends ChatCodeActCoreOptions {
+  /** Host-supplied sandbox runner (e.g. QuickJS host sandbox bridge). */
+  runSandbox: ChatCodeActRunSandbox;
+  /** Optional capability run when the host serves platform capability modules. */
+  capabilityRun?: CapabilityRun;
+  /** Optional capability registry adapter when the host serves platform capability modules. */
+  capabilityRegistry?: CapabilityRegistryAdapter;
+  /** Optional resolver mapping a tool name to its owning capability module. */
+  resolveCapabilityModule?: (name: string) => string | undefined;
+  /** Optional pre-execution admission check. */
+  admitAction?: (args: Record<string, unknown>) => Promise<ActionAdmission>;
+  /** Optional package mount/import validator. */
+  mountPackages?: (
+    code: string,
+    hostMounted: ReadonlySet<string>
+  ) => ChatCodeActPackageMount;
+}
+
+export interface ChatCodeActSession {
+  /** The one provider tool the chat turn exposes in codeact mode. */
   providerTool: {
     name: string;
     description: string;
     inputSchema: Record<string, unknown>;
   };
+  /** Appended to the chat system prompt: contract, catalog, sandbox summary. */
   systemPromptSection: string;
+  /**
+   * What only this turn adds: the signatures of `turnToolNames` and the lines
+   * of turn-only packages. Empty when there is none.
+   */
   turnPromptSection: string;
+  /** Run one code action; returns the observation envelope as JSON text. */
   executeAction(args: Record<string, unknown>): Promise<string>;
+  /** Bridged tool calls consumed so far this turn (across actions). */
   toolCallCount(): number;
 }
 
+/** The guest's bridge into one bridged tool call. */
 type CallTool = (
   name: unknown,
   argsJson: unknown
@@ -149,6 +231,8 @@ type CallTool = (
 
 interface ActionObservation {
   ok: boolean;
+  /** Type errors in a graph program; the action ran regardless. */
+  typeWarnings?: string;
   result?: unknown;
   error?: string;
   stack?: string;
@@ -156,7 +240,12 @@ interface ActionObservation {
   toolCalls: number;
 }
 
-function completedCallsNote(completed: readonly string[]): string | null {
+/**
+ * The calls a failed action completed before it threw. Their effects persist,
+ * and a model that retries the whole action repeats them: an image generated
+ * twice, a node added twice.
+ */
+export function completedCallsNote(completed: readonly string[]): string | null {
   if (completed.length === 0) return null;
   const counts = new Map<string, number>();
   for (const name of completed) counts.set(name, (counts.get(name) ?? 0) + 1);
@@ -170,6 +259,11 @@ function completedCallsNote(completed: readonly string[]): string | null {
   );
 }
 
+/**
+ * What the router returns is transcript-shaped (JSON strings, content
+ * blocks); the guest wants values. Parse JSON strings and flatten
+ * `MessageContent[]` to their text.
+ */
 function normalizeToolResult(raw: unknown): unknown {
   if (isString(raw)) {
     const trimmed = raw.trim();
@@ -198,13 +292,13 @@ function normalizeToolResult(raw: unknown): unknown {
   return raw;
 }
 
-/** Reject static or dynamic package imports that are not mounted as capabilities. */
-function checkGuestImports(
+/** Default package mount for sessions with no sandbox package allowlist. */
+function defaultMountPackages(
   code: string,
   mountedCapabilities: ReadonlySet<string>
-): string | null {
+): ChatCodeActPackageMount {
   const parsed = parseCodeBody(code);
-  if ("error" in parsed) return null;
+  if ("error" in parsed) return { ok: true };
   const dynamic = dynamicModuleAccess(parsed.statements);
   if (dynamic.require || dynamic.dynamicImport) {
     const used = [
@@ -213,42 +307,58 @@ function checkGuestImports(
     ]
       .map((name) => `\`${name}\``)
       .join(" and ");
-    return (
-      `The action uses ${used}, which the sandbox does not support — the ` +
-      "loader denies every dynamic resolution. Import the module with a " +
-      "static `import` at the top of the action instead."
-    );
+    return {
+      ok: false,
+      error:
+        `The action uses ${used}, which the sandbox does not support — the ` +
+        "loader denies every dynamic resolution. Import the module with a " +
+        "static `import` at the top of the action instead."
+    };
   }
   const specifiers = [...new Set(staticImportSpecifiers(parsed.statements))];
   for (const specifier of specifiers) {
     if (mountedCapabilities.has(specifier)) continue;
-    return (
-      `Sandbox package "${specifier}" is not available in this session. ` +
-      "No sandbox packages are granted here."
-    );
+    return {
+      ok: false,
+      error:
+        `Sandbox package "${specifier}" is not available in this session. ` +
+        "No sandbox packages are granted here."
+    };
   }
-  return null;
+  return { ok: true };
 }
 
-export function createGuestChatCodeActSession(
-  options: GuestChatCodeActSessionOptions
-): GuestChatCodeActSession {
-  const belt: ToolSignatureSource[] = [...options.tools];
+/**
+ * Shared guest-safe CodeAct chat session implementation.
+ */
+export function createChatCodeActSessionCore(
+  options: ChatCodeActCoreOptions,
+  adapter: ChatCodeActRuntimeAdapter
+): ChatCodeActSession {
+  const inSession = new Map<string, ChatCodeActInSessionTool>();
+  for (const tool of adapter.inSessionTools ?? []) {
+    inSession.set(tool.name, tool);
+  }
+  const belt: ToolSignatureSource[] = [...options.tools, ...inSession.values()];
   const toolNames = belt.map((t) => t.name);
   const byName = new Map(belt.map((t) => [t.name, t]));
 
+  const moduleOfTool = (name: string): string =>
+    adapter.resolveCapabilityModule?.(name) ?? graftedModuleFor(name);
+
+  // What this session's belt makes importable, and from where.
   const graftedSpecifiers = new Map<string, string>();
+  /** Belt name → namespace, for the guest's retired-`tools` thrower. */
   const graftedModules: Record<string, string> = {};
   const graftExports = new Map<string, string[]>();
   for (const tool of belt) {
-    const module = graftedModuleFor(tool.name);
+    const module = moduleOfTool(tool.name);
     graftedSpecifiers.set(tool.name, sandboxCapabilitySpecifier(module));
     graftedModules[tool.name] = module;
     const names = graftExports.get(module);
     if (names === undefined) graftExports.set(module, [tool.name]);
     else names.push(tool.name);
   }
-
   const sessionModulesFor = (callTool: CallTool) =>
     [...graftExports.entries()].map(([module, exports]) => ({
       module,
@@ -267,6 +377,8 @@ export function createGuestChatCodeActSession(
   const graphQueues: Record<string, unknown> = {};
   let totalCalls = 0;
 
+  // Each action counts its own calls and discloses each tool's signature on
+  // its own so concurrent actions cannot lift each other's budget.
   const callToolFor =
     (action: {
       calls: number;
@@ -313,11 +425,15 @@ export function createGuestChatCodeActSession(
         }
 
         options.onToolCall?.({ name, args });
-        const raw = await options.executeTool({
-          id: `codeact_${toolCallIdPrefix}_${totalCalls}`,
-          name,
-          args
-        });
+        const own = inSession.get(name);
+        const raw =
+          own !== undefined
+            ? await own.execute(args)
+            : await options.executeTool({
+                id: `codeact_${toolCallIdPrefix}_${totalCalls}`,
+                name,
+                args
+              });
         const value = stripImagePayload(normalizeToolResult(raw));
         const errorPayload = extractErrorPayload(value);
         if (errorPayload !== null) {
@@ -369,7 +485,7 @@ export function createGuestChatCodeActSession(
         (entry): ToolSearchHit =>
           toolSearchHit(
             byName.get(entry.name) as ToolSignatureSource,
-            graftedModuleFor(entry.name),
+            moduleOfTool(entry.name),
             detail
           )
       );
@@ -410,12 +526,15 @@ export function createGuestChatCodeActSession(
 
   const nodetoolApiSection = withNodetoolApi
     ? buildNodetoolApiPromptSection(toolNames, {
-        graphDsl: false,
-        nativeFlow: false
+        graphDsl: adapter.nodetoolApiOptions?.graphDsl ?? false,
+        nativeFlow: adapter.nodetoolApiOptions?.nativeFlow ?? false
       })
     : "";
   const extraSections: string[] = [];
   if (nodetoolApiSection) extraSections.push(nodetoolApiSection);
+  for (const section of adapter.extraPromptSections ?? []) {
+    if (section) extraSections.push(section);
+  }
 
   const systemPromptSection = buildCodeActSystemPromptCore({
     includeProductKnowledge: options.includeProductKnowledge ?? true,
@@ -427,24 +546,29 @@ export function createGuestChatCodeActSession(
       ? [...options.directToolNames]
       : undefined,
     extraSections,
-    packageLines: [],
-    packageDocsTool: false,
-    packageListTool: false
+    packageLines: adapter.packageLines ?? [],
+    packageDocsTool: adapter.packageDocsTool ?? false,
+    packageListTool: adapter.packageListTool ?? false,
+    manifest: adapter.manifest,
+    resolveCapabilityModule: adapter.resolveCapabilityModule
   });
 
   const turnPromptSection = buildCodeActTurnSectionCore({
     tools: turnTools,
     graftedSpecifiers,
-    packageLines: [],
+    packageLines: adapter.turnPackageLines ?? [],
     namespaceEntry:
       withNodetoolApi && options.turnNamespace
         ? renderNodetoolNamespaceLine(options.turnNamespace, toolNames)
-        : ""
+        : "",
+    resolveCapabilityModule: adapter.resolveCapabilityModule
   });
 
   const preludeParts = [CODEACT_PRELUDE];
   if (withGraphModel) preludeParts.push(GRAPH_MODEL_PRELUDE);
   const prelude = preludeParts.join("\n");
+
+  const mountPackages = adapter.mountPackages ?? defaultMountPackages;
 
   const executeAction = async (
     args: Record<string, unknown>
@@ -456,6 +580,17 @@ export function createGuestChatCodeActSession(
         error: "execute_code: `code` must be a non-empty string",
         toolCalls: 0
       } satisfies ActionObservation);
+    }
+
+    if (adapter.admitAction) {
+      const admission = await adapter.admitAction(args);
+      if (!admission.allowed) {
+        return JSON.stringify({
+          ok: false,
+          error: admission.error,
+          toolCalls: 0
+        } satisfies ActionObservation);
+      }
     }
 
     const action = {
@@ -474,8 +609,9 @@ export function createGuestChatCodeActSession(
 
     const platform = await mountCapabilityModulesCore(
       code,
-      undefined,
-      mountOptions
+      adapter.capabilityRun,
+      mountOptions,
+      adapter.capabilityRegistry
     );
     if (!platform.ok) {
       return JSON.stringify({
@@ -494,14 +630,14 @@ export function createGuestChatCodeActSession(
       } satisfies ActionObservation);
     }
 
-    const importRefusal = checkGuestImports(
+    const mount = mountPackages(
       code,
       new Set(platform.mount?.facades.keys() ?? [])
     );
-    if (importRefusal !== null) {
+    if (!mount.ok) {
       return JSON.stringify({
         ok: false,
-        error: importRefusal,
+        error: mount.error,
         toolCalls: 0
       } satisfies ActionObservation);
     }
@@ -512,11 +648,12 @@ export function createGuestChatCodeActSession(
       preparedApi.facades
     );
 
-    const outcome = await options.runSandbox({
+    const outcome = await adapter.runSandbox({
       code: `${effectivePrelude}\n${code}`,
       timeoutMs: options.actionTimeoutMs ?? DEFAULT_CODEACT_ACTION_TIMEOUT_MS,
       signal: options.signal,
       limits: { maxFetchCalls: 0 },
+      modules: mount.modules,
       capabilities: mergedCapabilities,
       globals: {
         __callTool: callTool,
@@ -533,6 +670,9 @@ export function createGuestChatCodeActSession(
       ok: outcome.success,
       toolCalls: action.calls
     };
+    if (mount.typeWarnings !== undefined) {
+      observation.typeWarnings = mount.typeWarnings;
+    }
     if (outcome.success) {
       if (outcome.result !== undefined) observation.result = outcome.result;
     } else {
@@ -562,4 +702,21 @@ export function createGuestChatCodeActSession(
     executeAction,
     toolCallCount: () => totalCalls
   };
+}
+
+/**
+ * Guest-safe `createChatCodeActSession` entry point accepting injected sandbox
+ * and optional capability adapters.
+ */
+export function createGuestChatCodeActSession(
+  options: GuestChatCodeActSessionOptions
+): ChatCodeActSession {
+  return createChatCodeActSessionCore(options, {
+    runSandbox: options.runSandbox,
+    capabilityRun: options.capabilityRun,
+    capabilityRegistry: options.capabilityRegistry,
+    resolveCapabilityModule: options.resolveCapabilityModule,
+    admitAction: options.admitAction,
+    mountPackages: options.mountPackages
+  });
 }

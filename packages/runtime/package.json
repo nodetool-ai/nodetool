@@ -99,7 +99,10 @@
   },
   "imports": {
     "#cost-calculator": {
-      "nodetool-guest": "./src/providers/cost-calculator-guest.ts",
+      "nodetool-guest": {
+        "nodetool-dev": "./src/providers/cost-calculator-guest.ts",
+        "default": "./dist/providers/cost-calculator-guest.js"
+      },
       "nodetool-dev": "./src/providers/cost-calculator.ts",
       "types": "./dist/providers/cost-calculator.d.ts",
       "import": "./dist/providers/cost-calculator.js",

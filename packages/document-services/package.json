@@ -33,6 +33,12 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./index": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
     "./access": {
       "nodetool-dev": "./src/access.ts",
       "types": "./dist/access.d.ts",

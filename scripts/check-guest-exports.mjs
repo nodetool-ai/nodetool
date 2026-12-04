@@ -298,28 +298,27 @@ function isZodInputPath(inputPath) {
   return /(^|\/)node_modules\/zod\//.test(inputPath);
 }
 
-/**
- * Bundle a single guest-safe export policy with esbuild (matching the guest
- * module builder's browser remapping rules) and return any violations found
- * across live bundled inputs and remaining external imports.
- */
-export async function checkGuestExport(policy, options = {}) {
-  const resolveDir = options.resolveDir ?? REPO_ROOT;
-  const allowedNodeBuiltins = new Set(
-    (policy.allowedNodeBuiltins ?? []).map((b) => normalizeNodeBuiltin(b) ?? b)
+function isUnpackedSourceInput(inputPath) {
+  return (
+    /(^|\/)packages\/[^/]+\/src\//.test(inputPath) ||
+    /(^|\/)src\/.+\.(?:[cm]?ts|tsx)$/.test(inputPath)
   );
-  const allowedExternals = new Set(policy.allowedExternals ?? []);
-  const allowZod = policy.allowZod === true;
+}
 
-  const violations = [];
-  const seenViolations = new Set();
-  const addViolation = (message) => {
-    if (!seenViolations.has(message)) {
-      seenViolations.add(message);
-      violations.push(message);
-    }
-  };
+const DEV_GUEST_CONDITIONS = ["nodetool-guest", "nodetool-dev", "import", "module", "default"];
+const DIST_GUEST_CONDITIONS = ["nodetool-guest", "import", "module", "default"];
 
+async function auditGuestBundlePass(policy, {
+  resolveDir,
+  conditions,
+  targetLabel,
+  forbidSrcInputs,
+  allowedNodeBuiltins,
+  allowedExternals,
+  allowZod,
+  addViolation
+}) {
+  const prefix = targetLabel ? `[${targetLabel}] ` : "";
   let result;
   try {
     result = await build({
@@ -332,12 +331,13 @@ export async function checkGuestExport(policy, options = {}) {
       write: false,
       metafile: true,
       format: "esm",
-      // Matches native/graph-runner/guest/module-build.mjs so package.json
-      // "browser" remappings (e.g. @anthropic-ai/sdk agent-toolset/node -> browser)
-      // apply while every Node builtin and external is still explicitly checked.
+      // Matches native/graph-runner/guest/module-build.mjs and
+      // native/providers/guest/build.mjs so package.json "browser" remappings
+      // and "nodetool-guest" import conditions apply while every Node builtin
+      // and external is still explicitly checked.
       platform: "browser",
       mainFields: ["browser", "module", "main"],
-      conditions: ["nodetool-dev", "import", "module", "default"],
+      conditions,
       logLevel: "silent",
       plugins: [
         {
@@ -377,12 +377,8 @@ export async function checkGuestExport(policy, options = {}) {
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    addViolation(`esbuild bundle failed: ${detail}`);
-    return {
-      specifier: policy.specifier,
-      ok: false,
-      violations
-    };
+    addViolation(`${prefix}esbuild bundle failed: ${detail}`);
+    return { inputCount: 0 };
   }
 
   const outputs = Object.values(result.metafile?.outputs ?? {});
@@ -397,27 +393,27 @@ export async function checkGuestExport(policy, options = {}) {
       let matchedForbidden = false;
       for (const rule of ALWAYS_FORBIDDEN_SPECIFIERS) {
         if (rule.test(p)) {
-          addViolation(`forbidden import "${p}" (${rule.label})`);
+          addViolation(`${prefix}forbidden import "${p}" (${rule.label})`);
           matchedForbidden = true;
         }
       }
       if (matchedForbidden) continue;
 
       if (!allowZod && isZodSpecifier(p)) {
-        addViolation(`forbidden import "${p}" (zod)`);
+        addViolation(`${prefix}forbidden import "${p}" (zod)`);
         continue;
       }
 
       const normalizedBuiltin = normalizeNodeBuiltin(p);
       if (normalizedBuiltin !== null) {
         if (!allowedNodeBuiltins.has(normalizedBuiltin)) {
-          addViolation(`unapproved node builtin "${normalizedBuiltin}"`);
+          addViolation(`${prefix}unapproved node builtin "${normalizedBuiltin}"`);
         }
         continue;
       }
 
       if (!allowedExternals.has(p)) {
-        addViolation(`unapproved external import "${p}"`);
+        addViolation(`${prefix}unapproved external import "${p}"`);
       }
     }
 
@@ -426,21 +422,102 @@ export async function checkGuestExport(policy, options = {}) {
       if (!info || info.bytesInOutput <= 0) continue;
       const normalized = rawInput.replaceAll("\\", "/");
       liveInputs.add(normalized);
+      if (forbidSrcInputs && isUnpackedSourceInput(normalized)) {
+        addViolation(`${prefix}packed dist resolution hit source file "${normalized}" without nodetool-dev`);
+      }
       for (const rule of ALWAYS_FORBIDDEN_INPUT_PATHS) {
         if (rule.pattern.test(normalized)) {
-          addViolation(`bundled forbidden module "${normalized}" (${rule.label})`);
+          addViolation(`${prefix}bundled forbidden module "${normalized}" (${rule.label})`);
         }
       }
       if (!allowZod && isZodInputPath(normalized)) {
-        addViolation(`bundled forbidden module "${normalized}" (zod)`);
+        addViolation(`${prefix}bundled forbidden module "${normalized}" (zod)`);
       }
     }
+  }
+
+  return { inputCount: liveInputs.size };
+}
+
+/**
+ * Bundle a single guest-safe export policy with esbuild (matching the guest
+ * module builder's browser remapping and `nodetool-guest` condition rules) and
+ * return any violations found across live bundled inputs and remaining external
+ * imports.
+ *
+ * Package exports are audited twice by default: once with `nodetool-dev`
+ * (source) and once without `nodetool-dev` (packed `dist/`), catching both
+ * missing compiled files and `nodetool-guest` entries that accidentally point
+ * into `src/` in published packages.
+ */
+export async function checkGuestExport(policy, options = {}) {
+  const resolveDir = options.resolveDir ?? REPO_ROOT;
+  const allowedNodeBuiltins = new Set(
+    (policy.allowedNodeBuiltins ?? []).map((b) => normalizeNodeBuiltin(b) ?? b)
+  );
+  const allowedExternals = new Set(policy.allowedExternals ?? []);
+  const allowZod = policy.allowZod === true;
+
+  const violations = [];
+  const seenViolations = new Set();
+  const addViolation = (message) => {
+    if (!seenViolations.has(message)) {
+      seenViolations.add(message);
+      violations.push(message);
+    }
+  };
+
+  if (options.conditions) {
+    const pass = await auditGuestBundlePass(policy, {
+      resolveDir,
+      conditions: options.conditions,
+      targetLabel: options.targetLabel ?? "",
+      forbidSrcInputs: options.forbidSrcInputs ?? !options.conditions.includes("nodetool-dev"),
+      allowedNodeBuiltins,
+      allowedExternals,
+      allowZod,
+      addViolation
+    });
+    return {
+      specifier: policy.specifier,
+      ok: violations.length === 0,
+      inputCount: pass.inputCount,
+      violations
+    };
+  }
+
+  const devPass = await auditGuestBundlePass(policy, {
+    resolveDir,
+    conditions: DEV_GUEST_CONDITIONS,
+    targetLabel: "",
+    forbidSrcInputs: false,
+    allowedNodeBuiltins,
+    allowedExternals,
+    allowZod,
+    addViolation
+  });
+
+  const shouldAuditDist = options.auditDist ?? !policy.specifier.startsWith(".");
+  let distInputCount;
+  if (shouldAuditDist) {
+    const distPass = await auditGuestBundlePass(policy, {
+      resolveDir,
+      conditions: DIST_GUEST_CONDITIONS,
+      targetLabel: "dist",
+      forbidSrcInputs: true,
+      allowedNodeBuiltins,
+      allowedExternals,
+      allowZod,
+      addViolation
+    });
+    distInputCount = distPass.inputCount;
   }
 
   return {
     specifier: policy.specifier,
     ok: violations.length === 0,
-    inputCount: liveInputs.size,
+    inputCount: devPass.inputCount,
+    ...(distInputCount !== undefined ? { distInputCount } : {}),
     violations
   };
 }
@@ -463,7 +540,8 @@ async function main() {
   const summary = await checkGuestExports();
   for (const r of summary.results) {
     if (r.ok) {
-      console.log(`check:guest-exports: ok ${r.specifier} (${r.inputCount} inputs)`);
+      const distNote = r.distInputCount !== undefined ? `, ${r.distInputCount} dist inputs` : "";
+      console.log(`check:guest-exports: ok ${r.specifier} (${r.inputCount} inputs${distNote})`);
     } else {
       console.error(`check:guest-exports: FAIL ${r.specifier}`);
       for (const v of r.violations) {

@@ -1,5 +1,5 @@
 // runInSandbox for CodeAct in the provider guest, passed to
-// createGuestChatCodeActSession from @nodetool-ai/agents/guest. The code runs in a
+// createChatCodeActSession from @nodetool-ai/agents/guest. The code runs in a
 // separate QuickJS runtime that the Host owns (the graph runner's sandbox
 // session), reached through the string calls of globalThis.__host.sandbox:
 // start(turnId, optionsJson) -> id, step(id) -> json,
@@ -11,6 +11,10 @@
 // the one bridge call whose wait the session does not charge to the action
 // clock, and then makes the call. The take is answered by the turn's
 // approval gate (agent-turn.mjs), which also checks the call itself.
+import {
+  SANDBOX_CAPABILITY_BRIDGE_SPECIFIER,
+  SANDBOX_CAPABILITY_RESULT_HOOK_GLOBAL
+} from "@nodetool-ai/protocol/guest";
 import { parse } from "acorn";
 
 function splitImports(source) {
@@ -35,21 +39,58 @@ function splitImports(source) {
   return { code, imports };
 }
 
-function admittedModules(options) {
+function nativeCapabilityBridgeSource(gatedNames) {
+  const gatedHeader = gatedNames.length
+    ? `const __gated = new Set(${JSON.stringify(gatedNames)});\n` +
+      `const __askApproval = stream.first.bind(stream);\n`
+    : "";
+  const preApprove = gatedNames.length
+    ? `  if (__gated.has(exportName)) {\n` +
+      `    const d = await __askApproval({ __approval: { name: exportName, args: args?.[0] ?? {} } });\n` +
+      `    if (!d || d.approved !== true) throw new Error("The user denied this " + exportName + " call.");\n` +
+      `  }\n`
+    : "";
+  return (
+    `const __dispatch = globalThis.__nativeCapabilityDispatch;\n` +
+    gatedHeader +
+    `export const __call = async (moduleKey, exportName, args) => {\n` +
+    `  if (typeof __dispatch !== "function") {\n` +
+    `    throw new Error("the sandbox capability bridge is unavailable in this run");\n` +
+    `  }\n` +
+    preApprove +
+    `  const result = await __dispatch(moduleKey, exportName, args);\n` +
+    `  const settle = globalThis.${SANDBOX_CAPABILITY_RESULT_HOOK_GLOBAL};\n` +
+    `  return typeof settle === "function" ? settle(result, moduleKey, exportName) : result;\n` +
+    `};\n`
+  );
+}
+
+function admittedModules(options, gatedNames) {
   const out = [];
   for (const module of options.modules?.modules ?? []) {
     if (module.kind !== "js") throw new Error(`Sandbox module ${module.specifier} is not granted in the provider guest`);
     out.push({ ...module, graph: module.graph.filter((file) => file.kind === "js") });
   }
-  for (const [specifier, source] of options.capabilities?.facades ?? []) {
+  const facades = options.capabilities?.facades;
+  if (facades && facades.size > 0) {
     out.push({
       kind: "js",
       packName: "native-capabilities",
-      moduleId: specifier,
-      specifier,
+      moduleId: SANDBOX_CAPABILITY_BRIDGE_SPECIFIER,
+      specifier: SANDBOX_CAPABILITY_BRIDGE_SPECIFIER,
       graph: [],
-      source: source.replace(/import \{ __call \} from "[^"]+";/, "const __call=(...args)=>__nativeCapabilityDispatch(...args);")
+      source: nativeCapabilityBridgeSource(gatedNames)
     });
+    for (const [specifier, source] of facades) {
+      out.push({
+        kind: "js",
+        packName: "native-capabilities",
+        moduleId: specifier,
+        specifier,
+        graph: [],
+        source
+      });
+    }
   }
   return out;
 }
@@ -80,6 +121,12 @@ async function answer(event, options, gate) {
     return { done: false, value: { approved: await gate.preApprove(ask.name, ask.args) } };
   }
   if (operation === "log" || operation === "output" || operation === "emit" || operation === "progress") return null;
+  if (operation === "capabilityModule") {
+    if (!options.capabilities) {
+      throw new Error("No capability modules were declared");
+    }
+    return options.capabilities.call(...args);
+  }
   if (operation === "tool") {
     const call = options.globals?.__callTool;
     if (!options.globals?.__toolNames?.includes(args[0]) || typeof call !== "function") {
@@ -122,7 +169,7 @@ export async function runInSandbox(options) {
     JSON.stringify({
       code,
       imports,
-      modules: admittedModules(options),
+      modules: admittedModules(options, gated),
       globals: dataGlobals(options.globals),
       timeoutMs: options.timeoutMs,
       limits: options.limits

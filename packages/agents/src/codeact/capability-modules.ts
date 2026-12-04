@@ -30,7 +30,7 @@ export {
   type SessionCapabilityModule
 } from "./capability-modules-core.js";
 
-const SERVER_CAPABILITY_REGISTRY: CapabilityRegistryAdapter = {
+export const SERVER_CAPABILITY_REGISTRY: CapabilityRegistryAdapter = {
   listModules: listCapabilityModules,
   moduleOf: capabilityModuleOf,
   moduleSpecs: capabilityModuleSpecs,
