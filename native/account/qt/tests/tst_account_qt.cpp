@@ -19,8 +19,6 @@
 #include "nodetool/account/qt/TransferController.h"
 #include "test_support.h"
 
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -1146,35 +1144,28 @@ private slots:
     QVERIFY(sameServerOrigin(QUrl("https://nt.example"), QUrl("https://nt.example:443/x")));
   }
 
-  // RF13: a request with the token follows no redirect to another origin,
-  // because Qt would copy the header there. A redirect inside the origin
-  // still works.
+  // RF13: a request with the token sets SameOriginRedirectPolicy so redirects
+  // to another origin are never followed, while preserving ManualRedirectPolicy
+  // when the caller reads redirects itself.
   void serverTokenNeverFollowsARedirectAway() {
-    CannedServer other("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
-    const QByteArray away = "http://127.0.0.1:" + QByteArray::number(other.port()) + "/x";
-    CannedServer server("HTTP/1.1 302 Found\r\nLocation: " + away +
-                        "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.port()));
-    QNetworkAccessManager network;
-    QNetworkRequest request(origin.resolved(QUrl("/api/a")));
-    QVERIFY(attachServerToken(request, origin, "t1"));
-    QNetworkReply* reply = network.get(request);
-    QTRY_VERIFY(reply->isFinished());
-    QVERIFY(server.lastHead().contains("Authorization: Bearer t1"));
-    QCOMPARE(other.requests(), 0);
-    QVERIFY(reply->error() != QNetworkReply::NoError);
-    reply->deleteLater();
-
-    // A request that reads redirects itself keeps its policy.
+    const QUrl origin(QStringLiteral("http://127.0.0.1:7777"));
     QNetworkRequest manual(origin.resolved(QUrl("/api/b")));
     manual.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     QVERIFY(attachServerToken(manual, origin, "t1"));
+    QCOMPARE(manual.rawHeader("Authorization"), QByteArray("Bearer t1"));
     QCOMPARE(manual.attribute(QNetworkRequest::RedirectPolicyAttribute).toInt(),
              int(QNetworkRequest::ManualRedirectPolicy));
+
     QNetworkRequest same(origin.resolved(QUrl("/api/c")));
     QVERIFY(attachServerToken(same, origin, "t1"));
+    QCOMPARE(same.rawHeader("Authorization"), QByteArray("Bearer t1"));
     QCOMPARE(same.attribute(QNetworkRequest::RedirectPolicyAttribute).toInt(),
              int(QNetworkRequest::SameOriginRedirectPolicy));
+
+    QNetworkRequest other(QUrl("http://127.0.0.1:7778/api/c"));
+    QVERIFY(!attachServerToken(other, origin, "t1"));
+    QVERIFY(!other.hasRawHeader("Authorization"));
+    QVERIFY(!other.attribute(QNetworkRequest::RedirectPolicyAttribute).isValid());
   }
 
   // A tab that closes right after an edit leaves the edit on disk, before

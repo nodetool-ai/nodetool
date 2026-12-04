@@ -26,12 +26,31 @@ option(NODETOOL_ACCOUNT_SANITIZE "Build with AddressSanitizer and UndefinedBehav
 option(NODETOOL_ACCOUNT_TSAN "Build with ThreadSanitizer" OFF)
 option(NODETOOL_ACCOUNT_QT "Build the Qt transport and AccountController (qt/)" OFF)
 
+if(PROJECT_IS_TOP_LEVEL)
+  if(NODETOOL_ACCOUNT_SANITIZE)
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address,undefined)
+  endif()
+  if(NODETOOL_ACCOUNT_TSAN)
+    add_compile_options(-fsanitize=thread)
+    add_link_options(-fsanitize=thread)
+  endif()
+endif()
+
+# The shared HTTP client (native/net) behind NetHttpTransport. A parent
+# project may have added it already.
+if(NOT TARGET nodetool_net)
+  set(_account_saved_build_testing "${BUILD_TESTING}")
+  set(BUILD_TESTING OFF)
+  add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../net ${CMAKE_CURRENT_BINARY_DIR}/net EXCLUDE_FROM_ALL)
+  set(BUILD_TESTING "${_account_saved_build_testing}")
+endif()
+
 # The native account service both apps link (technical design, component
 # K4): the session record, the generation file, the lock, the refresh and
-# sign-out algorithms, the repair rule and the sign-in flow. It depends on
-# the C++ standard library, threads, sockets and nlohmann_json only. The
-# platform credential stores and the HTTP transport plug in through
-# SecretStore and TokenEndpoint.
+# sign-out algorithms, the repair rule, the sign-in flow and NetHttpTransport
+# over nodetool_net. The platform credential stores and custom HTTP
+# transports plug in through SecretStore, HttpTransport and TokenEndpoint.
 add_library(nodetool_account STATIC
   src/account_session.cpp
   src/accounts_index.cpp
@@ -43,6 +62,7 @@ add_library(nodetool_account STATIC
   src/cloud_transfer.cpp
   src/crypto.cpp
   src/http_token_endpoint.cpp
+  src/net_http_transport.cpp
   src/origin.cpp
   src/policy.cpp
   src/project_lock.cpp
@@ -78,7 +98,7 @@ endif()
 target_include_directories(nodetool_account PUBLIC include)
 target_link_libraries(nodetool_account
   PUBLIC Threads::Threads
-  PRIVATE nlohmann_json::nlohmann_json)
+  PRIVATE nodetool_net nlohmann_json::nlohmann_json)
 if(WIN32)
   target_link_libraries(nodetool_account PRIVATE ws2_32)
 endif()
@@ -86,14 +106,6 @@ endif()
 # The tests build only when this is the top-level project.
 if(PROJECT_IS_TOP_LEVEL)
   enable_testing()
-  if(NODETOOL_ACCOUNT_SANITIZE)
-    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
-    add_link_options(-fsanitize=address,undefined)
-  endif()
-  if(NODETOOL_ACCOUNT_TSAN)
-    add_compile_options(-fsanitize=thread)
-    add_link_options(-fsanitize=thread)
-  endif()
   # Hashing, the files, the lock, the record and the sign-in pieces.
   add_executable(account_unit_tests tests/unit.cpp)
   target_link_libraries(account_unit_tests PRIVATE nodetool_account)
@@ -133,6 +145,14 @@ if(PROJECT_IS_TOP_LEVEL)
   target_link_libraries(account_keychain_tests PRIVATE nodetool_account)
   target_include_directories(account_keychain_tests PRIVATE tests)
   add_test(NAME account_keychain_tests COMMAND account_keychain_tests)
+  # The Qt-free nodetool_net HTTP transport against a loopback server.
+  add_executable(account_http_tests tests/http_transport.cpp)
+  target_link_libraries(account_http_tests PRIVATE nodetool_account)
+  if(WIN32)
+    target_link_libraries(account_http_tests PRIVATE ws2_32)
+  endif()
+  target_include_directories(account_http_tests PRIVATE tests)
+  add_test(NAME account_http_tests COMMAND account_http_tests)
 endif()
 
 # After the sanitizer options above, so the Qt tests build with them too.

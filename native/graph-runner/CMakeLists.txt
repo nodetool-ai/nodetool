@@ -23,6 +23,15 @@ if(NOT TARGET nodetool_kernels)
   add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../kernels ${CMAKE_CURRENT_BINARY_DIR}/kernels)
 endif()
 
+# The shared HTTP / egress client (native/net) behind the http capability
+# (src/host/http.cpp).
+if(NOT TARGET nodetool_net)
+  set(_gr_saved_build_testing "${BUILD_TESTING}")
+  set(BUILD_TESTING OFF)
+  add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../net ${CMAKE_CURRENT_BINARY_DIR}/net EXCLUDE_FROM_ALL)
+  set(BUILD_TESTING "${_gr_saved_build_testing}")
+endif()
+
 include(FetchContent)
 
 # QuickJS-ng v0.18.0, pinned by commit. Always a static library, so a host
@@ -180,13 +189,8 @@ include(cmake/host-ocr.cmake)
 include(cmake/webassembly.cmake)
 include(cmake/runtime-assets.cmake)
 
-# libcurl backs the http capability (src/host/http.cpp). Without it the
-# runner builds, and fetching a URL fails with a message saying so.
-find_package(CURL QUIET)
-if(CURL_FOUND)
-  target_compile_definitions(gr_kernel PRIVATE GR_HAVE_CURL)
-  target_link_libraries(gr_kernel PUBLIC CURL::libcurl)
-endif()
+# nodetool_net backs the http capability (src/host/http.cpp).
+target_link_libraries(gr_kernel PRIVATE nodetool_net)
 target_link_libraries(gr_kernel PUBLIC nlohmann_json::nlohmann_json gr_host_gpu)
 
 # The library hosts link: one worker thread with a loaded guest. Its public
@@ -251,10 +255,8 @@ if(PROJECT_IS_TOP_LEVEL)
   # fs/promises, file handles, asset writes and fetches as native jobs
   # (rollout step 5). Fetches reach only a loopback server of the test.
   add_executable(gr_files_async_tests unittests/files_async.cpp)
-  target_link_libraries(gr_files_async_tests PRIVATE gr_kernel gr_js nodetool_jobs_test_support Threads::Threads)
-  if(CURL_FOUND)
-    target_compile_definitions(gr_files_async_tests PRIVATE GR_HAVE_CURL)
-  endif()
+  target_link_libraries(gr_files_async_tests PRIVATE nodetool_graph_runner gr_kernel gr_js nodetool_jobs_test_support Threads::Threads)
+  target_compile_definitions(gr_files_async_tests PRIVATE GR_HAVE_CURL)
   add_test(NAME gr_files_async_tests COMMAND gr_files_async_tests)
   set_tests_properties(gr_files_async_tests PROPERTIES TIMEOUT 300)
   # The asynchronous context transport and shared grant rules (rollout
@@ -280,13 +282,11 @@ if(PROJECT_IS_TOP_LEVEL)
 
   # The host capabilities (src/host/), called from JavaScript.
   add_executable(gr_host_tests unittests/host.cpp)
-  target_link_libraries(gr_host_tests PRIVATE gr_kernel gr_js nodetool_kernels)
+  target_link_libraries(gr_host_tests PRIVATE nodetool_graph_runner gr_kernel gr_js nodetool_kernels)
   # The address table fixture shared with packages/runtime-core/src/safe-url.ts.
   target_compile_definitions(gr_host_tests PRIVATE
-    GR_IP_LITERAL_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../../packages/runtime-core/tests/fixtures/ip-literals.json")
-  if(CURL_FOUND)
-    target_compile_definitions(gr_host_tests PRIVATE GR_HAVE_CURL)
-  endif()
+    GR_IP_LITERAL_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../../packages/runtime-core/tests/fixtures/ip-literals.json"
+    GR_HAVE_CURL)
   add_test(NAME gr_host_tests COMMAND gr_host_tests)
 
   # Runs the library against a real guest bundle (node guest/build.mjs).

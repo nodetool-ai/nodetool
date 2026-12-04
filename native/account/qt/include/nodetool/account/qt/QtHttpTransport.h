@@ -1,13 +1,14 @@
-// HttpTransport over QNetworkAccessManager, for the Qt apps.
+// Backwards-compatible HttpTransport in the qt namespace, backed by
+// nodetool::account::NetHttpTransport (`nodetool_net`).
 #pragma once
 
 #include "nodetool/account/http_transport.h"
+#include "nodetool/account/net_http_transport.h"
 
 namespace nodetool::account::qt {
 
-// Thread affinity: thread-safe. Each send() creates its own network access
-// manager and event loop on the calling thread, so calls share nothing.
-// send() blocks, so it runs on a worker thread, never the UI thread.
+// Thread affinity: thread-safe, delegating to NetHttpTransport.
+// send() blocks on the calling worker thread, never the UI thread.
 //
 // Redirects are never followed: a redirect would carry the credential to
 // another URL. A redirect status is returned to the caller as it is.
@@ -19,7 +20,15 @@ namespace nodetool::account::qt {
 // not sent to any other origin.
 class QtHttpTransport final : public HttpTransport {
 public:
+  QtHttpTransport() = default;
+  ~QtHttpTransport() override = default;
+  QtHttpTransport(const QtHttpTransport&) = delete;
+  QtHttpTransport& operator=(const QtHttpTransport&) = delete;
+
   HttpResponse send(const HttpRequest& request) override;
+
+private:
+  NetHttpTransport transport_;
 };
 
 } // namespace nodetool::account::qt

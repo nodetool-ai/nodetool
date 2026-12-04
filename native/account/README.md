@@ -14,9 +14,8 @@ nlohmann_json only. Three interfaces connect it to the rest of the app:
   the Node backend uses for its master key, so either side can read what
   the other wrote. `MemorySecretStore` serves the tests and the case where
   no store exists.
-- `HttpTransport` sends one HTTP request. Each app implements it with its
-  own network stack (`QNetworkAccessManager` in the Qt apps), so the library
-  needs no HTTP or TLS library.
+- `HttpTransport` sends one HTTP request. `NetHttpTransport` implements it
+  directly over `nodetool_net` without Qt, and tests can substitute a fake.
 - `TokenEndpoint` makes the three server calls: the code exchange, the
   refresh and `/oauth/session/end`. `HttpTokenEndpoint` makes them over an
   `HttpTransport`.
@@ -261,10 +260,11 @@ path that is a broken link or not a regular file.
 ## The Qt layer
 
 `qt/` builds `nodetool_account_qt` when `NODETOOL_ACCOUNT_QT` is on. It
-needs Qt Core and Network.
+needs Qt Core only; `ServerToken.h` is exposed separately through
+`nodetool_account_server_token` for apps still migrating off Qt Network.
 
-- `QtHttpTransport` implements `HttpTransport` with a
-  `QNetworkAccessManager` per call. It blocks, so it runs on a worker
+- `QtHttpTransport` is a backwards-compatible wrapper around
+  `NetHttpTransport` (`nodetool_net`). It blocks, so it runs on a worker
   thread. It never follows a redirect, because a redirect would take the
   credential to another URL. The request's timeout is a deadline on the
   whole request, its cancel flag aborts it in flight, and a request bound
