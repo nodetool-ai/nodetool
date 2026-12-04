@@ -110,17 +110,23 @@ export function normalizeSqliteTargetPath(
     return dbPath;
   }
 
-  const platform = deps?.platform ?? process.platform;
+  const proc = (
+    globalThis as {
+      process?: { platform?: NodeJS.Platform; cwd?: () => string };
+    }
+  ).process;
+  const platform = deps?.platform ?? proc?.platform;
   const isWin32 = platform === "win32";
   const pathApi = deps?.pathApi ?? (isWin32 ? nodePath?.win32 : nodePath);
-  const getCwd = deps?.cwd ?? (() => process.cwd());
-  const realpathFn = deps?.realpath ?? realpathNativeSync;
+  const getCwd =
+    deps?.cwd ?? (typeof proc?.cwd === "function" ? () => proc.cwd!() : null);
+  const realpathFn = deps?.realpath ?? (nodeFs ? realpathNativeSync : null);
   const lstatFn = deps?.lstat ?? nodeFs?.lstatSync;
   const readlinkFn = deps?.readlink ?? nodeFs?.readlinkSync;
-  if (!pathApi || !lstatFn || !readlinkFn) {
-    throw new Error(
-      "normalizeSqliteTargetPath() requires a Node runtime for disk-backed paths"
-    );
+  if (!pathApi || !getCwd || !realpathFn || !lstatFn || !readlinkFn) {
+    // Inside QuickJS host guests (documents/reads modules), Node fs/path
+    // builtins do not exist and the C++ host already canonicalizes the DB path.
+    return dbPath;
   }
 
   try {
