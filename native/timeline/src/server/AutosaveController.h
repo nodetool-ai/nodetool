@@ -109,22 +109,10 @@ struct SaveTarget {
     // When set, a save goes only to the server that answers with this
     // instance token (ServerClient::setExpectedInstance).
     QString expectedInstance = {};
-    // The Documents handle that saves. Empty: the controller opens a same-folder local
-    // ownership-aware handle when `server` matches the local data folder, or a fixed
-    // server handle otherwise.
+    // The Documents handle that saves. Empty: the controller opens a server handle.
     // Shared because the app's other document users can hold the same handle.
     std::shared_ptr<nodetool::documents::Documents> documents = {};
-    // Optional overrides for same-folder loopback T19 SQLite failover.
-    QString localDatabasePath = {};
-    QString localModuleDir = {};
-    QStringList localProjectFolders = {};
 };
-
-// Opens an ownership-aware LocalDocuments handle when `target.server` is a verified
-// same-folder loopback server (matching `<dataDir>/server.instance.json` and `/ready`
-// HMAC proof). Returns null for remote servers or unverified loopback servers.
-std::shared_ptr<nodetool::documents::Documents> openSameFolderLocalDocuments(const SaveTarget& target,
-                                                                             const ServerClient& client);
 
 struct SaveResult {
     bool ok = false;

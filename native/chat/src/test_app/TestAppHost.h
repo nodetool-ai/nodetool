@@ -14,9 +14,7 @@ nodetool::Result<std::unique_ptr<nodetool::documents::local::LocalDocuments>>
 openTestAppHost(const std::filesystem::path &dataDir,
                 const std::filesystem::path &modulesDir);
 
-// Returns an ownership-aware Settings facade backed by `documents` that routes to
-// the local SQLite write module in Local mode and to the verified local server in
-// Server mode, retrying cleanly across live Local <-> Server ownership transitions.
+// Returns a Settings facade backed by `documents`' local SQLite write module.
 std::unique_ptr<nodetool::Settings>
 openTestAppSettings(const nodetool::documents::local::LocalDocuments &documents);
 } // namespace nt::chat

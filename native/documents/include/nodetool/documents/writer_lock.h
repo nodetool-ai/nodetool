@@ -12,8 +12,8 @@ namespace nodetool::documents {
 // Windows: LockFileEx(LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY).
 //
 // Thread affinity: one owning thread at a time. Callers handing a WriterLock
-// between threads (for example, to a WriteLane thread or during live ownership
-// transitions) must synchronize the transfer externally.
+// between threads (for example, to a WriteLane thread) must synchronize the
+// transfer externally.
 class [[nodiscard]] WriterLock {
 public:
     static constexpr const char* kFileName = "writer.lock";
@@ -26,10 +26,11 @@ public:
     WriterLock& operator=(WriterLock&& other) noexcept;
 
     // Creates/opens `<dataDir>/writer.lock` and acquires a non-blocking exclusive
-    // advisory lock. Writes process PID and optional instanceId metadata for
-    // diagnostics. Returns Errc::Busy (subject "writer_locked", retryable = true)
-    // if another writer already holds the lock.
-    static Result<WriterLock> acquire(const std::filesystem::path& dataDir, std::string instanceId = {});
+    // advisory lock. Writes process PID, optional instanceId, and optional appName
+    // metadata for diagnostics. Returns Errc::Busy (subject "writer_locked",
+    // retryable = false) if another app or process already holds the lock.
+    static Result<WriterLock> acquire(const std::filesystem::path& dataDir, std::string instanceId = {},
+                                      std::string appName = {});
 
     // Releases the advisory lock and closes the OS descriptor. Idempotent.
     // Leaves the lock file inode in place (never unlinks) so concurrent contenders

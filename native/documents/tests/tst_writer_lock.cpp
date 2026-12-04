@@ -5,9 +5,9 @@
 //   tst_writer_lock cross_process   child process holding writer.lock blocks parent and vice versa
 //   tst_writer_lock crash_recovery  process exit without release frees OS advisory lock
 // Helper modes for cross-process tests:
-//   tst_writer_lock --hold <dir> <readyFile> <releaseFile> [instanceId]
-//   tst_writer_lock --hold-crash <dir> <readyFile> [instanceId]
-//   tst_writer_lock --hold-exit <dir> <readyFile> <triggerFile> [instanceId]
+//   tst_writer_lock --hold <dir> <readyFile> <releaseFile> [instanceId] [appName]
+//   tst_writer_lock --hold-crash <dir> <readyFile> [instanceId] [appName]
+//   tst_writer_lock --hold-exit <dir> <readyFile> <triggerFile> [instanceId] [appName]
 //   tst_writer_lock --try <dir>
 #include <nodetool/documents/writer_lock.h>
 
@@ -66,7 +66,7 @@ void testBasic(const fs::path& dir) {
     CHECK(!WriterLock::acquire(fs::path{}).has_value());
 
     {
-        auto acquired = WriterLock::acquire(dir, "inst-basic");
+        auto acquired = WriterLock::acquire(dir, "inst-basic", "nodetool-chat");
         CHECK(acquired.has_value());
         if (!acquired) return;
         WriterLock lock = std::move(acquired).value();
@@ -78,7 +78,9 @@ void testBasic(const fs::path& dir) {
         const auto meta = nlohmann::json::parse(readText(lock.path()), nullptr, false);
         CHECK(meta.is_object());
         CHECK(meta.value("instanceId", std::string{}) == "inst-basic");
+        CHECK(meta.value("appName", std::string{}) == "nodetool-chat");
         CHECK(meta.contains("pid") && meta["pid"].is_number_integer());
+        CHECK(meta.contains("acquiredAtMs") && meta["acquiredAtMs"].is_number_integer());
 #endif
 
         lock.release();
@@ -123,21 +125,42 @@ void testMove(const fs::path& dir) {
 }
 
 void testContention(const fs::path& dir) {
-    auto first = WriterLock::acquire(dir, "holder-1");
+    auto first = WriterLock::acquire(dir, "holder-1", "nodetool-chat");
     CHECK(first.has_value());
     if (!first) return;
 
-    auto second = WriterLock::acquire(dir, "holder-2");
+    auto second = WriterLock::acquire(dir, "holder-2", "nodetool-timeline");
     CHECK(!second.has_value());
     CHECK(second.error().code == Errc::Busy);
     CHECK(second.error().subject == "writer_locked");
-    CHECK(second.error().retryable);
-    CHECK(second.error().message.find("data folder is locked by another writer") != std::string::npos);
+    CHECK(!second.error().retryable);
+    CHECK(second.error().message.find("Database is already open in another app") != std::string::npos);
+    CHECK(second.error().message.find("Close the other app and try again.") != std::string::npos);
 #ifndef _WIN32
-    CHECK(second.error().message.find("holder-1") != std::string::npos);
+    const std::string expectedWithApp = "Database is already open in another app (nodetool-chat, PID " +
+                                        std::to_string(tp::currentPid()) + "). Close the other app and try again.";
+    CHECK(second.error().message == expectedWithApp);
 #endif
 
     first.value().release();
+
+    // Without appName, error falls back to PID only.
+    auto noApp = WriterLock::acquire(dir, "holder-no-app");
+    CHECK(noApp.has_value());
+    if (!noApp) return;
+
+    auto blockedNoApp = WriterLock::acquire(dir, "holder-3");
+    CHECK(!blockedNoApp.has_value());
+    CHECK(blockedNoApp.error().code == Errc::Busy);
+    CHECK(blockedNoApp.error().subject == "writer_locked");
+    CHECK(!blockedNoApp.error().retryable);
+#ifndef _WIN32
+    const std::string expectedPidOnly = "Database is already open in another app (PID " +
+                                        std::to_string(tp::currentPid()) + "). Close the other app and try again.";
+    CHECK(blockedNoApp.error().message == expectedPidOnly);
+#endif
+
+    noApp.value().release();
 
     auto third = WriterLock::acquire(dir, "holder-3");
     CHECK(third.has_value());
@@ -146,20 +169,21 @@ void testContention(const fs::path& dir) {
 void testCrossProcess(const fs::path& dir, const std::string& selfPath) {
     const fs::path ready = dir / "child.ready";
     const fs::path release = dir / "child.release";
-    auto child = tp::spawnProcess(
-        {selfPath, "--hold", tp::pathToUtf8(dir), tp::pathToUtf8(ready), tp::pathToUtf8(release), "child-writer"});
+    auto child = tp::spawnProcess({selfPath, "--hold", tp::pathToUtf8(dir), tp::pathToUtf8(ready),
+                                   tp::pathToUtf8(release), "child-writer", "nodetool-timeline"});
     CHECK(child.has_value());
     if (!child) return;
     CHECK(waitForFile(ready, std::chrono::milliseconds(5000)));
 
-    auto blocked = WriterLock::acquire(dir, "parent-writer");
+    auto blocked = WriterLock::acquire(dir, "parent-writer", "nodetool-chat");
     CHECK(!blocked.has_value());
     CHECK(blocked.error().code == Errc::Busy);
     CHECK(blocked.error().subject == "writer_locked");
-    CHECK(blocked.error().retryable);
-    CHECK(blocked.error().message.find("data folder is locked by another writer") != std::string::npos);
+    CHECK(!blocked.error().retryable);
+    CHECK(blocked.error().message.find("Database is already open in another app") != std::string::npos);
+    CHECK(blocked.error().message.find("Close the other app and try again.") != std::string::npos);
 #ifndef _WIN32
-    CHECK(blocked.error().message.find("child-writer") != std::string::npos);
+    CHECK(blocked.error().message.find("nodetool-timeline, PID ") != std::string::npos);
 #endif
 
     writeFile(release, "go");
@@ -260,7 +284,8 @@ int main(int argc, char** argv) try {
         const fs::path ready = argv[3];
         const fs::path release = argv[4];
         const std::string inst = argc >= 6 ? argv[5] : "child";
-        auto lock = WriterLock::acquire(dir, inst);
+        const std::string appName = argc >= 7 ? argv[6] : "";
+        auto lock = WriterLock::acquire(dir, inst, appName);
         if (!lock) return 1;
         writeFile(ready, "ready");
         (void)waitForFile(release, std::chrono::milliseconds(15000));
@@ -271,7 +296,8 @@ int main(int argc, char** argv) try {
         const fs::path dir = argv[2];
         const fs::path ready = argv[3];
         const std::string inst = argc >= 5 ? argv[4] : "crash";
-        auto lock = WriterLock::acquire(dir, inst);
+        const std::string appName = argc >= 6 ? argv[5] : "";
+        auto lock = WriterLock::acquire(dir, inst, appName);
         if (!lock) return 1;
         writeFile(ready, "ready");
         std::_Exit(0);
@@ -281,7 +307,8 @@ int main(int argc, char** argv) try {
         const fs::path ready = argv[3];
         const fs::path trigger = argv[4];
         const std::string inst = argc >= 6 ? argv[5] : "crash-delayed";
-        auto lock = WriterLock::acquire(dir, inst);
+        const std::string appName = argc >= 7 ? argv[6] : "";
+        auto lock = WriterLock::acquire(dir, inst, appName);
         if (!lock) return 1;
         writeFile(ready, "ready");
         (void)waitForFile(trigger, std::chrono::milliseconds(15000));

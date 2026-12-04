@@ -22,6 +22,7 @@ nodetool::Result<std::unique_ptr<nodetool::documents::local::LocalDocuments>>
 openTestAppHost(const fs::path &dataDir, const fs::path &modulesDir) {
   nodetool::documents::local::LocalOptions options;
   options.database = dataDir / "nodetool.sqlite3";
+  options.appName = "nodetool-chat";
   for (const char *name : {"documents.bin", "documents.manifest.json"}) {
     if (!readFile(modulesDir / name)) {
       return Error{Errc::NotFound, "no service module file " + (modulesDir / name).string(), name};
@@ -54,12 +55,6 @@ openTestAppHost(const fs::path &dataDir, const fs::path &modulesDir) {
 
 std::unique_ptr<nodetool::Settings>
 openTestAppSettings(const nodetool::documents::local::LocalDocuments &documents) {
-  auto readMode = documents.modeReader();
-  return nodetool::settings::switching(
-      nodetool::settings::module(documents.writeCaller()),
-      nodetool::settings::server(documents.serverCaller()),
-      [readMode = std::move(readMode)] {
-        return readMode() == nodetool::documents::local::BackendMode::Server;
-      });
+  return nodetool::settings::module(documents.writeCaller());
 }
 } // namespace nt::chat

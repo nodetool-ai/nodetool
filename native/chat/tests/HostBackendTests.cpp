@@ -8,22 +8,13 @@
 #include "runtime/ChatSession.h"
 #include "test_app/TestAppHost.h"
 #include "test_app/TestAppSettings.h"
+#include <QCoreApplication>
 #include <QFileInfo>
-#include <QMessageAuthenticationCode>
 #include <QSettings>
-#include <QTcpServer>
-#include <QTcpSocket>
 #include <QTemporaryDir>
-#include <QThread>
 #include <QtTest>
 #include <algorithm>
 #include <filesystem>
-#include <fstream>
-#include <mutex>
-#include <set>
-#ifndef _WIN32
-#include <sys/stat.h>
-#endif
 using namespace nt::chat;
 namespace {
 QString text(QAbstractItemModel *model, int row) {
@@ -65,211 +56,6 @@ bool loopbackHttp(const std::string &url) {
   return url.starts_with("http://127.0.0.1:");
 }
 bool anyAddress(const sockaddr *) { return true; }
-
-// Minimal HTTP/1.1 keep-alive loopback server on a dedicated QThread implementing
-// /ready HMAC instance proof and settings.* tRPC routes for handoff tests.
-// Thread-safe: m_mutex guards rules and values.
-class FakeLocalSettingsServer final : public QObject {
-  Q_OBJECT
-public:
-  explicit FakeLocalSettingsServer(QString secret) : m_secret(std::move(secret)) {}
-  FakeLocalSettingsServer(const FakeLocalSettingsServer &) = delete;
-  FakeLocalSettingsServer &operator=(const FakeLocalSettingsServer &) = delete;
-  FakeLocalSettingsServer(FakeLocalSettingsServer &&) = delete;
-  FakeLocalSettingsServer &operator=(FakeLocalSettingsServer &&) = delete;
-
-  bool start() {
-    m_thread = std::make_unique<QThread>();
-    moveToThread(m_thread.get());
-    bool ok = false;
-    QObject::connect(m_thread.get(), &QThread::started, this, [this, &ok] {
-      m_server = std::make_unique<QTcpServer>();
-      QObject::connect(m_server.get(), &QTcpServer::newConnection, this, [this] {
-        while (auto *socket = m_server->nextPendingConnection()) {
-          QObject::connect(socket, &QTcpSocket::readyRead, this, [this, socket] {
-            handleSocket(socket);
-          });
-          QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
-        }
-      });
-      ok = m_server->listen(QHostAddress::LocalHost, 0);
-      if (ok) {
-        m_port = m_server->serverPort();
-      }
-      {
-        std::lock_guard lock(m_startMutex);
-        m_started = true;
-      }
-      m_startCv.notify_one();
-    });
-    m_thread->start();
-    std::unique_lock lock(m_startMutex);
-    m_startCv.wait(lock, [this] { return m_started; });
-    return ok;
-  }
-
-  void stop() {
-    if (!m_thread) {
-      return;
-    }
-    QMetaObject::invokeMethod(
-        this,
-        [this] {
-          if (m_server) {
-            m_server->close();
-            m_server.reset();
-          }
-          m_thread->quit();
-        },
-        Qt::QueuedConnection);
-    m_thread->wait(5000);
-    m_thread.reset();
-  }
-
-  ~FakeLocalSettingsServer() override { stop(); }
-
-  quint16 port() const noexcept { return m_port; }
-  std::string origin() const { return "http://127.0.0.1:" + std::to_string(m_port); }
-
-  int requests() const {
-    std::lock_guard lock(m_mutex);
-    return m_requests;
-  }
-
-private:
-  void handleSocket(QTcpSocket *socket) {
-    QByteArray buf = socket->property("buf").toByteArray() + socket->readAll();
-    for (;;) {
-      const qsizetype hdrEnd = buf.indexOf("\r\n\r\n");
-      if (hdrEnd < 0) {
-        break;
-      }
-      const QByteArray headerBlock = buf.left(hdrEnd);
-      const QList<QByteArray> lines = headerBlock.split('\n');
-      if (lines.isEmpty()) {
-        break;
-      }
-      const QList<QByteArray> reqLine = lines.first().trimmed().split(' ');
-      if (reqLine.size() < 2) {
-        break;
-      }
-      const QByteArray method = reqLine[0];
-      const QByteArray target = reqLine[1];
-      qsizetype contentLength = 0;
-      QByteArray nonce;
-      for (qsizetype i = 1; i < lines.size(); ++i) {
-        const QByteArray line = lines[i].trimmed();
-        const qsizetype colon = line.indexOf(':');
-        if (colon <= 0) {
-          continue;
-        }
-        const QByteArray name = line.left(colon).trimmed().toLower();
-        const QByteArray val = line.mid(colon + 1).trimmed();
-        if (name == "content-length") {
-          contentLength = val.toLongLong();
-        } else if (name == "x-nodetool-instance-nonce") {
-          nonce = val;
-        }
-      }
-      const qsizetype totalLen = hdrEnd + 4 + contentLength;
-      if (buf.size() < totalLen) {
-        break;
-      }
-      const QByteArray body = buf.mid(hdrEnd + 4, contentLength);
-      buf.remove(0, totalLen);
-      respond(socket, method, target, nonce, body);
-    }
-    socket->setProperty("buf", buf);
-  }
-
-  QByteArray groupsJson() const {
-    QJsonArray tools;
-    for (const auto &name : m_alwaysAllow) {
-      tools.append(QJsonObject{{"name", QString::fromStdString(name)},
-                               {"description", ""},
-                               {"category", "external"},
-                               {"rule", "always_allow"}});
-    }
-    const QJsonObject data{
-        {"groups", QJsonArray{QJsonObject{{"id", "web"}, {"title", "Web"}, {"tools", tools}}}}};
-    return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", data}}}})
-        .toJson(QJsonDocument::Compact);
-  }
-
-  void respond(QTcpSocket *socket, const QByteArray &method, const QByteArray &target,
-               const QByteArray &nonce, const QByteArray &body) {
-    if (target == "/ready") {
-      QByteArray extra;
-      if (!nonce.isEmpty()) {
-        const QByteArray proof = QMessageAuthenticationCode::hash(
-                                     nonce, m_secret.toUtf8(), QCryptographicHash::Sha256)
-                                     .toHex();
-        extra = "x-nodetool-instance-proof: " + proof + "\r\n";
-      }
-      const QByteArray payload = R"({"ready":true})";
-      socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" + extra +
-                    "Content-Length: " + QByteArray::number(payload.size()) +
-                    "\r\nConnection: keep-alive\r\n\r\n" + payload);
-      socket->flush();
-      return;
-    }
-
-    std::lock_guard lock(m_mutex);
-    ++m_requests;
-    QByteArray payload;
-    if (target.startsWith("/trpc/settings.toolPermissions.list")) {
-      payload = groupsJson();
-    } else if (method == "POST" && target.startsWith("/trpc/settings.toolPermissions.set")) {
-      const QJsonObject obj = QJsonDocument::fromJson(body).object();
-      const std::string name = obj["name"].toString().toStdString();
-      if (obj["rule"].toString() == "always_allow") {
-        m_alwaysAllow.insert(name);
-      } else {
-        m_alwaysAllow.erase(name);
-      }
-      payload = groupsJson();
-    } else if (method == "POST" && target.startsWith("/trpc/settings.update")) {
-      const QJsonObject settingsObj = QJsonDocument::fromJson(body).object()["settings"].toObject();
-      for (auto it = settingsObj.begin(); it != settingsObj.end(); ++it) {
-        m_values[it.key().toStdString()] = it.value().toString().toStdString();
-      }
-      payload = R"({"result":{"data":{"message":"Settings updated successfully"}}})";
-    } else if (target.startsWith("/trpc/settings.list")) {
-      QJsonArray rows;
-      for (const auto &[k, v] : m_values) {
-        rows.append(QJsonObject{{"env_var", QString::fromStdString(k)},
-                                {"value", QString::fromStdString(v)},
-                                {"is_secret", false}});
-      }
-      const QJsonObject data{{"settings", rows}};
-      payload = QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", data}}}})
-                    .toJson(QJsonDocument::Compact);
-    } else {
-      payload = R"({"error":{"message":"not found","data":{"code":"NOT_FOUND","httpStatus":404}}})";
-      socket->write("HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: " +
-                    QByteArray::number(payload.size()) + "\r\nConnection: keep-alive\r\n\r\n" +
-                    payload);
-      socket->flush();
-      return;
-    }
-    socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
-                  QByteArray::number(payload.size()) + "\r\nConnection: keep-alive\r\n\r\n" +
-                  payload);
-    socket->flush();
-  }
-
-  QString m_secret;
-  std::unique_ptr<QThread> m_thread;
-  std::unique_ptr<QTcpServer> m_server;
-  quint16 m_port = 0;
-  std::mutex m_startMutex;
-  std::condition_variable m_startCv;
-  bool m_started = false;
-  mutable std::mutex m_mutex;
-  int m_requests = 0;
-  std::set<std::string> m_alwaysAllow;
-  std::map<std::string, std::string> m_values;
-};
 } // namespace
 
 // GUI thread only.
@@ -619,78 +405,49 @@ private slots:
     QVERIFY2(providers.toArray().isEmpty(),
              qPrintable(QString::fromUtf8(QJsonDocument(providers.toArray()).toJson(QJsonDocument::Compact))));
   }
-  // E-19: Chat's settings facade must keep working before and after a live
-  // Local -> Server ownership handoff on the same data folder (never stuck on
-  // ServerOwnsFolder).
-  void settingsSurviveLocalToServerHandoff() {
+  // Starting a second TestAppHost against a locked database must fail immediately
+  // with Errc::Busy and a clear message telling the user to close the other app.
+  void secondHostFailsImmediatelyWhenDatabaseLocked() {
     QTemporaryDir data;
     QVERIFY(data.isValid());
-    const std::filesystem::path dataDir = data.filePath("handoff-data").toStdString();
+    const std::filesystem::path dataDir = data.filePath("locked-data").toStdString();
     auto opened = openTestAppHost(dataDir, NODETOOL_SERVICE_MODULE_DIR);
     QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
     auto docs = std::move(opened).value();
+    QVERIFY(docs->holdsWriterLock());
     auto appSettings = openTestAppSettings(*docs);
 
-    // Local mode: tool rule write and read succeed.
     auto localSet = appSettings->setToolRule("web_fetch", nodetool::ToolRule::AlwaysAllow).wait();
     QVERIFY2(localSet.has_value(), localSet ? "" : localSet.error().message.c_str());
     QCOMPARE(localSet.value(), (std::vector<std::string>{"web_fetch"}));
 
-    // Start a verified local server for the same dataDir and hand off ownership.
-    const QString secret =
-        QStringLiteral("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
-    FakeLocalSettingsServer localServer(secret);
-    QVERIFY(localServer.start());
-
-    const std::filesystem::path canonicalDb = std::filesystem::canonical(dataDir / "nodetool.sqlite3");
-    const std::filesystem::path instancePath = dataDir / "server.instance.json";
-    const QJsonObject instanceJson{
-        {"secret", secret},
-        {"port", static_cast<int>(localServer.port())},
-        {"baseUrl", QString::fromStdString(localServer.origin())},
-        {"dbPath", QString::fromStdString(canonicalDb.string())},
-    };
-    {
-      std::ofstream out(instancePath, std::ios::binary);
-      const QByteArray bytes = QJsonDocument(instanceJson).toJson(QJsonDocument::Compact);
-      out.write(bytes.constData(), bytes.size());
-    }
+    // Second open on the same dataDir fails immediately with Busy and clear guidance.
+    auto second = openTestAppHost(dataDir, NODETOOL_SERVICE_MODULE_DIR);
+    QVERIFY(!second.has_value());
+    QCOMPARE(second.error().code, nodetool::Errc::Busy);
+    QCOMPARE(second.error().subject, std::string("writer_locked"));
+    QVERIFY(!second.error().retryable);
+    QVERIFY2(second.error().message.find("Database is already open in another app") != std::string::npos,
+             second.error().message.c_str());
+    QVERIFY2(second.error().message.find("Close the other app and try again.") != std::string::npos,
+             second.error().message.c_str());
 #ifndef _WIN32
-    QCOMPARE(::chmod(instancePath.c_str(), 0600), 0);
+    const std::string expectedHolder =
+        "(nodetool-chat, PID " + std::to_string(QCoreApplication::applicationPid()) + ")";
+    QVERIFY2(second.error().message.find(expectedHolder) != std::string::npos,
+             second.error().message.c_str());
 #endif
 
-    auto reprobed = docs->reprobe();
-    QVERIFY2(reprobed.has_value(), reprobed ? "" : reprobed.error().message.c_str());
-    QCOMPARE(reprobed.value(), nodetool::documents::local::BackendMode::Server);
+    // Closing the first host releases writer.lock so a new host opens cleanly.
+    appSettings.reset();
+    docs.reset();
 
-    // Server mode: settings writes and reads must route to the server instead of
-    // failing with ServerOwnsFolder.
-    auto serverSet = appSettings->setToolRule("browser", nodetool::ToolRule::AlwaysAllow).wait();
-    QVERIFY2(serverSet.has_value(), serverSet ? "" : serverSet.error().message.c_str());
-    QCOMPARE(serverSet.value(), (std::vector<std::string>{"browser"}));
-
-    auto serverUpdate = appSettings->update({{"FONT_PATH", "/tmp/font"}}).wait();
-    QVERIFY2(serverUpdate.has_value(), serverUpdate ? "" : serverUpdate.error().message.c_str());
-
-    auto serverList = appSettings->alwaysAllowed().wait();
-    QVERIFY2(serverList.has_value(), serverList ? "" : serverList.error().message.c_str());
-    QCOMPARE(serverList.value(), (std::vector<std::string>{"browser"}));
-    QVERIFY(localServer.requests() >= 3);
-
-    // Server stops -> reactive failover without calling reprobe() first:
-    // settings calls must wait in the barrier queue and succeed against local SQLite.
-    localServer.stop();
-    std::error_code ec;
-    std::filesystem::remove(instancePath, ec);
-
-    auto localAfter = appSettings->alwaysAllowed().wait();
-    QVERIFY2(localAfter.has_value(), localAfter ? "" : localAfter.error().message.c_str());
-    QCOMPARE(localAfter.value(), (std::vector<std::string>{"web_fetch"}));
-    QCOMPARE(docs->mode(), nodetool::documents::local::BackendMode::Local);
-
-    auto localWriteAfter = appSettings->setToolRule("execute_code", nodetool::ToolRule::AlwaysAllow).wait();
-    QVERIFY2(localWriteAfter.has_value(), localWriteAfter ? "" : localWriteAfter.error().message.c_str());
-    QCOMPARE(localWriteAfter.value(), (std::vector<std::string>{"execute_code", "web_fetch"}));
+    auto reopened = openTestAppHost(dataDir, NODETOOL_SERVICE_MODULE_DIR);
+    QVERIFY2(reopened.has_value(), reopened ? "" : reopened.error().message.c_str());
+    auto reopenedSettings = openTestAppSettings(*reopened.value());
+    auto rulesAfter = reopenedSettings->alwaysAllowed().wait();
+    QVERIFY2(rulesAfter.has_value(), rulesAfter ? "" : rulesAfter.error().message.c_str());
+    QCOMPARE(rulesAfter.value(), (std::vector<std::string>{"web_fetch"}));
   }
 };
 QTEST_MAIN(HostBackendTests)

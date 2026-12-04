@@ -91,7 +91,11 @@ int main(int argc, char *argv[]) try {
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toStdString(),
         NODETOOL_SERVICE_MODULE_DIR);
     if (!opened) {
-      qCritical("Cannot open the local database: %s", opened.error().message.c_str());
+      if (opened.error().code == nodetool::Errc::Busy) {
+        qCritical("%s", opened.error().message.c_str());
+      } else {
+        qCritical("Cannot open the local database: %s", opened.error().message.c_str());
+      }
       return 2;
     }
     localDocuments = std::move(opened).value();

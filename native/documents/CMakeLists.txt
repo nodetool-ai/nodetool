@@ -47,8 +47,7 @@ if(NODETOOL_DOCUMENTS_BUILD_LOCAL)
 endif()
 
 # Server tRPC implementation backed by nodetool_net and nlohmann::json. Qt-free.
-# Also required by nodetool_documents_local for single-writer loopback server routing.
-if((NODETOOL_DOCUMENTS_BUILD_SERVER OR NODETOOL_DOCUMENTS_BUILD_LOCAL) AND NOT TARGET nodetool_documents_server)
+if(NODETOOL_DOCUMENTS_BUILD_SERVER AND NOT TARGET nodetool_documents_server)
     if(NOT TARGET nodetool_net)
         set(_documents_saved_build_testing "${BUILD_TESTING}")
         set(BUILD_TESTING OFF)
@@ -80,24 +79,16 @@ if((NODETOOL_DOCUMENTS_BUILD_SERVER OR NODETOOL_DOCUMENTS_BUILD_LOCAL) AND NOT T
     endif()
 endif()
 
-# Local QuickJS guest + single-writer ownership implementation. Qt-free.
+# Local QuickJS guest + exclusive writer.lock implementation. Qt-free, network-free.
 if(NODETOOL_DOCUMENTS_BUILD_LOCAL AND NOT TARGET nodetool_documents_local)
-    if(NOT TARGET nodetool_net)
-        set(_documents_saved_build_testing "${BUILD_TESTING}")
-        set(BUILD_TESTING OFF)
-        add_subdirectory(../net net EXCLUDE_FROM_ALL)
-        set(BUILD_TESTING "${_documents_saved_build_testing}")
-    endif()
     add_library(nodetool_documents_local STATIC
         src/writer_lock.cpp
-        src/server_probe.cpp
         src/write_lane.cpp
-        src/writer_owner.cpp
         src/local.cpp)
     target_include_directories(nodetool_documents_local PUBLIC include PRIVATE src)
     target_link_libraries(nodetool_documents_local
         PUBLIC nodetool_documents
-        PRIVATE nodetool_documents_server nodetool_net nodetool_graph_runner gr_sqlite nlohmann_json::nlohmann_json Threads::Threads)
+        PRIVATE nodetool_graph_runner gr_sqlite nlohmann_json::nlohmann_json Threads::Threads)
     if(NOT MSVC)
         target_compile_options(nodetool_documents_local PRIVATE -Wall -Wextra)
     endif()
@@ -171,7 +162,7 @@ if(BUILD_TESTING)
         endforeach()
 
         add_executable(tst_documents_local tests/tst_documents_local.cpp)
-        add_dependencies(tst_documents_local documents_write_module_bundle)
+        add_dependencies(tst_documents_local documents_write_module_bundle tst_writer_lock)
         target_include_directories(tst_documents_local PRIVATE src)
         target_compile_definitions(tst_documents_local PRIVATE
             NODETOOL_DOCUMENTS_MODULE_DIR="${_documents_module_dir}"
@@ -179,49 +170,16 @@ if(BUILD_TESTING)
             NODETOOL_NODE_EXECUTABLE="${NODETOOL_DOCUMENTS_NODE}"
             NODETOOL_WRITER_LOCK_HELPER="$<TARGET_FILE:tst_writer_lock>")
         target_link_libraries(tst_documents_local
-            PRIVATE nodetool_documents_local nodetool_documents_server nodetool_graph_runner gr_sqlite nlohmann_json::nlohmann_json Threads::Threads)
+            PRIVATE nodetool_documents_local nodetool_graph_runner gr_sqlite nlohmann_json::nlohmann_json Threads::Threads)
         if(WIN32)
             target_link_libraries(tst_documents_local PRIVATE ws2_32)
         endif()
         if(NOT MSVC)
             target_compile_options(tst_documents_local PRIVATE -Wall -Wextra)
         endif()
-        foreach(case IN ITEMS save probe schema settings create lock server_route stale_instance)
+        foreach(case IN ITEMS save schema settings create lock)
             add_test(NAME documents_local_${case} COMMAND tst_documents_local ${case})
             set_tests_properties(documents_local_${case} PROPERTIES TIMEOUT 180)
-        endforeach()
-
-        add_executable(tst_writer_transitions tests/tst_writer_transitions.cpp)
-        add_dependencies(tst_writer_transitions documents_write_module_bundle tst_writer_lock)
-        target_include_directories(tst_writer_transitions PRIVATE src)
-        target_compile_definitions(tst_writer_transitions PRIVATE
-            NODETOOL_DOCUMENTS_MODULE_DIR="${_documents_module_dir}"
-            NODETOOL_WRITE_FIXTURE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/tests/make-write-fixture.mjs"
-            NODETOOL_NODE_EXECUTABLE="${NODETOOL_DOCUMENTS_NODE}"
-            NODETOOL_WRITER_LOCK_HELPER="$<TARGET_FILE:tst_writer_lock>")
-        target_link_libraries(tst_writer_transitions
-            PRIVATE nodetool_documents_local nodetool_documents_server nodetool_graph_runner gr_sqlite nlohmann_json::nlohmann_json Threads::Threads)
-        if(WIN32)
-            target_link_libraries(tst_writer_transitions PRIVATE ws2_32)
-        endif()
-        if(NOT MSVC)
-            target_compile_options(tst_writer_transitions PRIVATE -Wall -Wextra)
-        endif()
-        foreach(case IN ITEMS
-            local_to_server_handoff
-            local_to_server_auto_poll
-            server_to_local_clean_stop
-            server_to_local_commit_drop
-            server_to_local_uncommitted_drop
-            bidirectional_flap_concurrent
-            shutdown_mid_transition
-            crash_recovery_exit
-            slow_drain_retiring_lock
-            expired_cmd_before_failover
-            throwing_mode_observer
-            handoff_grants_and_load_identity)
-            add_test(NAME documents_transitions_${case} COMMAND tst_writer_transitions ${case})
-            set_tests_properties(documents_transitions_${case} PROPERTIES TIMEOUT 300)
         endforeach()
     endif()
 

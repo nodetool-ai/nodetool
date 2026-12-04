@@ -5,6 +5,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -33,7 +34,7 @@ std::int64_t currentPid() noexcept {
 #endif
 }
 
-std::string buildLockMetadata(const std::string& instanceId) {
+std::string buildLockMetadata(const std::string& instanceId, const std::string& appName) {
     const auto nowMs =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
             .count();
@@ -44,7 +45,36 @@ std::string buildLockMetadata(const std::string& instanceId) {
     if (!instanceId.empty()) {
         payload["instanceId"] = instanceId;
     }
+    if (!appName.empty()) {
+        payload["appName"] = appName;
+    }
     return payload.dump() + "\n";
+}
+
+std::string formatLockedErrorMessage(const std::string& holderRaw) {
+    std::string appName;
+    std::optional<std::int64_t> pid;
+    if (!holderRaw.empty()) {
+        const auto parsed = nlohmann::json::parse(holderRaw, nullptr, false);
+        if (parsed.is_object()) {
+            if (const auto it = parsed.find("appName"); it != parsed.end() && it->is_string()) {
+                appName = it->get<std::string>();
+            }
+            if (const auto it = parsed.find("pid"); it != parsed.end() && it->is_number_integer()) {
+                const auto value = it->get<std::int64_t>();
+                if (value > 0) pid = value;
+            }
+        }
+    }
+    if (!appName.empty() && pid.has_value()) {
+        return "Database is already open in another app (" + appName + ", PID " + std::to_string(*pid) +
+               "). Close the other app and try again.";
+    }
+    if (pid.has_value()) {
+        return "Database is already open in another app (PID " + std::to_string(*pid) +
+               "). Close the other app and try again.";
+    }
+    return "Database is already open in another app. Close the other app and try again.";
 }
 
 std::string trimDiagnostic(std::string text) {
@@ -196,7 +226,8 @@ void WriterLock::release() noexcept {
 #endif
 }
 
-Result<WriterLock> WriterLock::acquire(const std::filesystem::path& dataDir, std::string instanceId) {
+Result<WriterLock> WriterLock::acquire(const std::filesystem::path& dataDir, std::string instanceId,
+                                       std::string appName) {
     if (dataDir.empty()) {
         return Error{Errc::Invalid, "writer.lock requires a non-empty data folder", "writer_locked"};
     }
@@ -235,14 +266,14 @@ Result<WriterLock> WriterLock::acquire(const std::filesystem::path& dataDir, std
                       &overlapped)) {
         const DWORD err = ::GetLastError();
         if (err == ERROR_LOCK_VIOLATION) {
-            return Error{Errc::Busy, "data folder is locked by another writer", "writer_locked", true};
+            return Error{Errc::Busy, formatLockedErrorMessage({}), "writer_locked", false};
         }
         return Error{Errc::Internal,
                      "failed to lock writer.lock: " +
                          std::error_code(static_cast<int>(err), std::system_category()).message(),
                      "writer_locked"};
     }
-    writeLockMetadata(handle.get(), buildLockMetadata(instanceId));
+    writeLockMetadata(handle.get(), buildLockMetadata(instanceId, appName));
     return WriterLock(handle.release(), std::move(lockPath));
 #else
     ScopedFd fd(::open(lockPath.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600));
@@ -273,17 +304,13 @@ Result<WriterLock> WriterLock::acquire(const std::filesystem::path& dataDir, std
         const int err = errno;
         if (err == EWOULDBLOCK || err == EAGAIN) {
             const std::string holder = readHolderMetadata(fd.get());
-            std::string message = "data folder is locked by another writer";
-            if (!holder.empty()) {
-                message += ": " + holder;
-            }
-            return Error{Errc::Busy, std::move(message), "writer_locked", true};
+            return Error{Errc::Busy, formatLockedErrorMessage(holder), "writer_locked", false};
         }
         return Error{Errc::Internal,
                      "failed to lock writer.lock: " + std::error_code(err, std::generic_category()).message(),
                      "writer_locked"};
     }
-    writeLockMetadata(fd.get(), buildLockMetadata(instanceId));
+    writeLockMetadata(fd.get(), buildLockMetadata(instanceId, appName));
     return WriterLock(fd.release(), std::move(lockPath));
 #endif
 }

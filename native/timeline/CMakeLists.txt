@@ -263,37 +263,18 @@ if(NT_TIMELINE_SERVER_TESTS_ONLY)
     target_compile_options(timeline_core PRIVATE ${NT_WARNINGS})
     add_library(timeline_decode STATIC ${NT_decode})
     target_link_libraries(timeline_decode PUBLIC timeline_core nodetool_timeline_decode Qt6::Gui Qt6::GuiPrivate PkgConfig::FFMPEG)
-    if(NOT TARGET nodetool_documents_local)
-        set(_nt_saved_build_testing "${BUILD_TESTING}")
-        set(BUILD_TESTING OFF)
-        set(NODETOOL_DOCUMENTS_BUILD_LOCAL ON)
-        add_subdirectory(../documents ${CMAKE_CURRENT_BINARY_DIR}/documents EXCLUDE_FROM_ALL)
-        set(BUILD_TESTING "${_nt_saved_build_testing}")
-    endif()
-    get_target_property(NT_DOCUMENTS_MODULE_DIR nodetool_documents_local NODETOOL_DOCUMENTS_MODULE_DIR)
-    find_program(NT_TIMELINE_NODE node REQUIRED)
     add_library(timeline_server STATIC ${NT_server})
     target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode nodetool_timeline_player_server nodetool_account_server_token nodetool_timeline_audio
-        nodetool_documents_local Qt6::Network Qt6::WebSockets)
-    if(NT_DOCUMENTS_MODULE_DIR)
-        target_compile_definitions(timeline_server PRIVATE NT_TIMELINE_DOCUMENTS_MODULE_DIR="${NT_DOCUMENTS_MODULE_DIR}")
-    endif()
+        Qt6::Network Qt6::WebSockets)
     foreach(test IN ITEMS tst_assetcache tst_serverclient tst_autosave)
         nt_qt_test(${test} LIBS timeline_server Qt6::Test)
         set_tests_properties(${test} PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endforeach()
-    nt_qt_test(tst_autosavehost LIBS timeline_server nodetool_documents_fake gr_sqlite Qt6::Test
-        DEFINES NODETOOL_WRITE_FIXTURE_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/../documents/tests/make-write-fixture.mjs"
-                NODETOOL_NODE_EXECUTABLE="${NT_TIMELINE_NODE}")
-    if(TARGET documents_write_module_bundle)
-        add_dependencies(tst_autosavehost documents_write_module_bundle)
-    endif()
+    nt_qt_test(tst_autosavehost LIBS timeline_server nodetool_documents_fake Qt6::Test)
     set_tests_properties(tst_autosavehost PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     # T6 timing: the 0.2 ms p99 budget, outside the default run (ctest -L benchmark).
-    nt_qt_test(bench_autosavehost LIBS timeline_server nodetool_documents_fake gr_sqlite Qt6::Test
-        SOURCES tests/tst_autosavehost.cpp DEFINES NT_AUTOSAVE_BENCH
-                NODETOOL_WRITE_FIXTURE_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/../documents/tests/make-write-fixture.mjs"
-                NODETOOL_NODE_EXECUTABLE="${NT_TIMELINE_NODE}")
+    nt_qt_test(bench_autosavehost LIBS timeline_server nodetool_documents_fake Qt6::Test
+        SOURCES tests/tst_autosavehost.cpp DEFINES NT_AUTOSAVE_BENCH)
     set_tests_properties(bench_autosavehost PROPERTIES LABELS benchmark ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_sync_tests()
     nt_qt_test(tst_servertimelineloader LIBS nodetool_timeline_player_server Qt6::Test)
@@ -431,20 +412,9 @@ target_link_libraries(nodetool-timeline PRIVATE timeline_audio)
 
 
 find_package(Qt6 6.12 REQUIRED COMPONENTS Network WebSockets)
-if(NOT TARGET nodetool_documents_local)
-    set(_nt_saved_build_testing "${BUILD_TESTING}")
-    set(BUILD_TESTING OFF)
-    set(NODETOOL_DOCUMENTS_BUILD_LOCAL ON)
-    add_subdirectory(../documents ${CMAKE_CURRENT_BINARY_DIR}/documents EXCLUDE_FROM_ALL)
-    set(BUILD_TESTING "${_nt_saved_build_testing}")
-endif()
-get_target_property(NT_DOCUMENTS_MODULE_DIR nodetool_documents_local NODETOOL_DOCUMENTS_MODULE_DIR)
 add_library(timeline_server STATIC ${NT_server})
 target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode nodetool_account_server_token Qt6::Network Qt6::WebSockets
-    nodetool_timeline_player_server nodetool_documents_local)
-if(NT_DOCUMENTS_MODULE_DIR)
-    target_compile_definitions(timeline_server PRIVATE NT_TIMELINE_DOCUMENTS_MODULE_DIR="${NT_DOCUMENTS_MODULE_DIR}")
-endif()
+    nodetool_timeline_player_server)
 target_compile_options(timeline_server PRIVATE ${NT_WARNINGS})
 # QML controllers include server headers, including their WebSocket types.
 target_link_libraries(timeline_qml PUBLIC timeline_server)
