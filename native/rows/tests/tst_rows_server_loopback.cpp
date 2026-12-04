@@ -1,5 +1,7 @@
 // Server Rows against a loopback server answering in the NodeTool tRPC wire format.
+#include <nodetool/documents/server.h>
 #include <nodetool/rows/server.h>
+#include <nodetool/session/session.h>
 
 #include <nlohmann/json.hpp>
 
@@ -14,10 +16,15 @@
 #include <unistd.h>
 #endif
 
+#include <algorithm>
+#include <array>
 #include <atomic>
+#include <bit>
+#include <cctype>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstring>
 #include <future>
 #include <iostream>
 #include <mutex>
@@ -106,6 +113,100 @@ std::string jsonString(const Json& obj, std::string_view key) {
     if (it == obj.end() || !it->is_string()) return {};
     return it->get<std::string>();
 }
+
+std::string toLowerAscii(std::string_view s) {
+    std::string out(s);
+    std::ranges::transform(out, out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return out;
+}
+
+std::array<std::uint8_t, 20> sha1Digest(std::string_view input) {
+    std::array<std::uint32_t, 5> h = {
+        0x67452301U, 0xEFCDAB89U, 0x98BADCFEU, 0x10325476U, 0xC3D2E1F0U,
+    };
+    std::vector<std::uint8_t> msg(input.size());
+    if (!input.empty()) std::memcpy(msg.data(), input.data(), input.size());
+    const std::uint64_t bitLen = static_cast<std::uint64_t>(msg.size()) * 8U;
+    msg.push_back(0x80U);
+    while ((msg.size() % 64U) != 56U) msg.push_back(0x00U);
+    for (int i = 7; i >= 0; --i) {
+        msg.push_back(static_cast<std::uint8_t>((bitLen >> static_cast<unsigned>(i * 8)) & 0xFFU));
+    }
+    for (std::size_t chunk = 0; chunk < msg.size(); chunk += 64U) {
+        std::array<std::uint32_t, 80> w{};
+        for (std::size_t i = 0; i < 16U; ++i) {
+            const std::size_t off = chunk + i * 4U;
+            w[i] = (static_cast<std::uint32_t>(msg[off]) << 24U) |
+                   (static_cast<std::uint32_t>(msg[off + 1U]) << 16U) |
+                   (static_cast<std::uint32_t>(msg[off + 2U]) << 8U) |
+                   static_cast<std::uint32_t>(msg[off + 3U]);
+        }
+        for (std::size_t i = 16U; i < 80U; ++i) {
+            w[i] = std::rotl(w[i - 3U] ^ w[i - 8U] ^ w[i - 14U] ^ w[i - 16U], 1);
+        }
+        std::uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
+        for (std::size_t i = 0; i < 80U; ++i) {
+            std::uint32_t f = 0, k = 0;
+            if (i < 20U) { f = (b & c) | ((~b) & d); k = 0x5A827999U; }
+            else if (i < 40U) { f = b ^ c ^ d; k = 0x6ED9EBA1U; }
+            else if (i < 60U) { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDCU; }
+            else { f = b ^ c ^ d; k = 0xCA62C1D6U; }
+            const std::uint32_t temp = std::rotl(a, 5) + f + e + k + w[i];
+            e = d; d = c; c = std::rotl(b, 30); b = a; a = temp;
+        }
+        h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e;
+    }
+    std::array<std::uint8_t, 20> out{};
+    for (std::size_t i = 0; i < 5U; ++i) {
+        out[i * 4U] = static_cast<std::uint8_t>((h[i] >> 24U) & 0xFFU);
+        out[i * 4U + 1U] = static_cast<std::uint8_t>((h[i] >> 16U) & 0xFFU);
+        out[i * 4U + 2U] = static_cast<std::uint8_t>((h[i] >> 8U) & 0xFFU);
+        out[i * 4U + 3U] = static_cast<std::uint8_t>(h[i] & 0xFFU);
+    }
+    return out;
+}
+
+std::string base64Encode(std::span<const std::uint8_t> data) {
+    static constexpr char kTab[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve(((data.size() + 2U) / 3U) * 4U);
+    for (std::size_t i = 0; i < data.size(); i += 3U) {
+        const std::uint32_t b0 = data[i];
+        const std::uint32_t b1 = (i + 1U < data.size()) ? data[i + 1U] : 0U;
+        const std::uint32_t b2 = (i + 2U < data.size()) ? data[i + 2U] : 0U;
+        const std::uint32_t triple = (b0 << 16U) | (b1 << 8U) | b2;
+        out.push_back(kTab[(triple >> 18U) & 0x3FU]);
+        out.push_back(kTab[(triple >> 12U) & 0x3FU]);
+        out.push_back((i + 1U < data.size()) ? kTab[(triple >> 6U) & 0x3FU] : '=');
+        out.push_back((i + 2U < data.size()) ? kTab[triple & 0x3FU] : '=');
+    }
+    return out;
+}
+
+std::string wsAcceptKey(std::string_view clientKey) {
+    const auto digest = sha1Digest(std::string(clientKey) + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+    return base64Encode(digest);
+}
+
+std::string encodeServerWsText(std::string_view payload) {
+    std::string frame;
+    frame.push_back(static_cast<char>(0x81U));
+    if (payload.size() < 126U) {
+        frame.push_back(static_cast<char>(payload.size()));
+    } else {
+        frame.push_back(static_cast<char>(126U));
+        frame.push_back(static_cast<char>((payload.size() >> 8U) & 0xFFU));
+        frame.push_back(static_cast<char>(payload.size() & 0xFFU));
+    }
+    frame.append(payload);
+    return frame;
+}
+
+class InlineReceiver final : public Receiver {
+public:
+    void post(std::function<void()> fn) override { fn(); }
+    std::thread::id callbackThread() const noexcept override { return std::this_thread::get_id(); }
+};
 
 struct Answer {
     int status;
@@ -296,6 +397,18 @@ public:
         return m_last;
     }
 
+    int wsConnections() const {
+        std::lock_guard lock(m_mutex);
+        return m_wsConnections;
+    }
+
+    void broadcastWsText(std::string_view payload) {
+        const std::string frame = encodeServerWsText(payload);
+        std::lock_guard lock(m_mutex);
+        m_wsOutbound.push_back(frame);
+        m_wsCv.notify_all();
+    }
+
 private:
 #ifdef MSG_NOSIGNAL
     static constexpr int kSendFlags = MSG_NOSIGNAL;
@@ -369,6 +482,59 @@ private:
             (sp1 == std::string::npos || sp2 == std::string::npos) ? std::string{} : requestLine.substr(sp1 + 1, sp2 - sp1 - 1);
 
         const std::string path = pathOfTarget(target);
+        std::string wsKey;
+        if (lineEnd != std::string::npos) {
+            std::size_t pos = lineEnd + 2;
+            while (pos < head.size()) {
+                const auto next = head.find("\r\n", pos);
+                const std::string_view line = std::string_view(head).substr(
+                    pos, next == std::string::npos ? std::string::npos : next - pos);
+                if (const auto colon = line.find(':'); colon != std::string_view::npos) {
+                    if (toLowerAscii(trimAscii(line.substr(0, colon))) == "sec-websocket-key") {
+                        wsKey = trimAscii(line.substr(colon + 1));
+                    }
+                }
+                if (next == std::string::npos) break;
+                pos = next + 2;
+            }
+        }
+        if (!wsKey.empty() && path == "/ws") {
+            const std::string upgrade =
+                "HTTP/1.1 101 Switching Protocols\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                "Sec-WebSocket-Accept: " +
+                wsAcceptKey(wsKey) + "\r\n\r\n";
+            if (!sendAll(client.get(), upgrade)) return;
+            {
+                std::lock_guard lock(m_mutex);
+                ++m_wsConnections;
+                m_wsCv.notify_all();
+            }
+            // Wait for client's initial set_mode frame, then pump queued server frames.
+            (void)recvSome(client.get(), buffer, m_stop);
+            std::size_t sentIndex = 0;
+            while (!m_stop.load()) {
+                std::vector<std::string> pending;
+                {
+                    std::unique_lock lock(m_mutex);
+                    m_wsCv.wait_for(lock, std::chrono::milliseconds(20), [&] {
+                        return m_stop.load() || sentIndex < m_wsOutbound.size();
+                    });
+                    while (sentIndex < m_wsOutbound.size()) {
+                        pending.push_back(m_wsOutbound[sentIndex++]);
+                    }
+                }
+                for (const auto& frame : pending) {
+                    if (!sendAll(client.get(), frame)) return;
+                }
+                if (pollSocket(client.get(), POLLIN, 1) > 0) {
+                    char tmp[64];
+                    if (::recv(client.get(), tmp, sizeof(tmp), 0) <= 0) return;
+                }
+            }
+            return;
+        }
         const std::string rawInput = queryParam(target, "input");
         const Json parsed = Json::parse(rawInput, nullptr, false);
         const Json input = (!parsed.is_discarded() && parsed.is_object()) ? parsed : Json::object();
@@ -400,6 +566,9 @@ private:
     std::uint16_t m_port = 0;
     std::atomic<bool> m_stop{false};
     mutable std::mutex m_mutex;
+    std::condition_variable m_wsCv;
+    int m_wsConnections = 0;                // guarded by m_mutex
+    std::vector<std::string> m_wsOutbound;  // guarded by m_mutex
     Json m_last = Json::object();        // guarded by m_mutex
     std::vector<std::jthread> m_workers; // guarded by m_mutex
     std::jthread m_accept;
@@ -408,7 +577,7 @@ private:
 // Socket-free scripted Transport for protocol unit test.
 class ScriptedTransport final : public server::Transport {
 public:
-    void send(server::Request request, server::Reply reply, std::stop_token) override {
+    void send(server::Request request, server::Sink, server::Reply reply, std::stop_token) override {
         {
             std::lock_guard lock(m_mutex);
             m_last = request;
@@ -460,11 +629,11 @@ void run(const std::string& name) {
                 bool outerCancelled = false;
                 bool innerCancelled = false;
                 rawT->send(
-                    server::Request{"http://127.0.0.1:1/trpc/assets.get", {}, Priority::Default, false, false, {}},
+                    server::Request{"http://127.0.0.1:1/trpc/assets.get", {}, Priority::Default, false, false, {}, {}},
                     [rawT, &outerCancelled, &innerCancelled](Result<server::Response> first) {
                         outerCancelled = !first && first.error().code == Errc::Cancelled;
                         rawT->send(
-                            server::Request{"http://127.0.0.1:1/trpc/assets.get", {}, Priority::Default, false, false, {}},
+                            server::Request{"http://127.0.0.1:1/trpc/assets.get", {}, Priority::Default, false, false, {}, {}},
                             [&innerCancelled](Result<server::Response> second) {
                                 innerCancelled = !second && second.error().code == Errc::Cancelled;
                             },
@@ -544,6 +713,84 @@ void run(const std::string& name) {
             CHECK(realTransport->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
                   ShutdownStatus::Complete);
         }
+        return;
+    }
+
+    if (name == "watch_shared_session") {
+        RouterServer router(false);
+        session::SessionOptions sOpts;
+        sOpts.baseUrl = router.base();
+        sOpts.feedPingInterval = std::chrono::milliseconds(0);
+        auto created = session::ServerSession::create(std::move(sOpts));
+        CHECK(created);
+        auto sharedSession = std::move(created).value();
+
+        // Open BOTH ServerDocuments and ServerRows on the SAME shared ServerSession!
+        documents::server::ServerOptions docOpts;
+        docOpts.session = sharedSession;
+        documents::DocumentGrants docGrants;
+        docGrants.ownerId = "u1";
+        docGrants.readDocuments = docGrants.writeDocuments = {documents::DocumentKind::Timeline};
+        auto openedDocs = documents::server::open(std::move(docOpts), docGrants);
+        CHECK(openedDocs);
+        auto docs = std::move(openedDocs).value();
+
+        server::ServerOptions rowOpts;
+        rowOpts.session = sharedSession;
+        RowGrants rowGrants;
+        rowGrants.ownerId = "u1";
+        rowGrants.readRows = {Kind::Asset, Kind::Timeline};
+        auto openedRows = server::open(std::move(rowOpts), rowGrants);
+        CHECK(openedRows);
+        auto rows = std::move(openedRows).value();
+
+        auto rx = std::make_shared<InlineReceiver>();
+        std::mutex evMutex;
+        std::condition_variable evCv;
+        std::vector<documents::DocumentEvent> docEvents;
+        std::vector<RowEvent> rowEvents;
+
+        auto docSub = docs->watch(documents::DocumentKind::Timeline, "tl-42", rx,
+                                  [&](const documents::DocumentEvent& ev) {
+                                      std::lock_guard lock(evMutex);
+                                      docEvents.push_back(ev);
+                                      evCv.notify_all();
+                                  });
+        auto rowSub = rows->watch(Kind::Asset, rx, [&](const RowEvent& ev) {
+            std::lock_guard lock(evMutex);
+            rowEvents.push_back(ev);
+            evCv.notify_all();
+        });
+
+        // Push events for both domains and a resource_resync.
+        router.broadcastWsText(
+            R"({"type":"resource_change","resource_type":"timelinesequence","event":"updated",)"
+            R"("resource":{"id":"tl-42","updated_at":"2026-12-04T12:00:00Z"},"schema_version":2,"writer_instance":"ed-1"})");
+        router.broadcastWsText(
+            R"({"type":"resource_change","resource_type":"asset","event":"created",)"
+            R"("resource":{"id":"asset-7","updated_at":"2026-12-04T12:00:01Z"},"writer_instance":"ed-2"})");
+        router.broadcastWsText(R"({"type":"resource_resync"})");
+
+        {
+            std::unique_lock lock(evMutex);
+            CHECK(evCv.wait_for(lock, std::chrono::seconds(5),
+                                [&] { return docEvents.size() >= 2 && rowEvents.size() >= 2; }));
+            CHECK(docEvents[0].kind == documents::DocumentKind::Timeline && docEvents[0].id == "tl-42" &&
+                  docEvents[0].event == documents::ChangeEvent::Updated && docEvents[0].revision.schemaVersion == 2);
+            CHECK(docEvents[1].event == documents::ChangeEvent::Resync && docEvents[1].id.empty());
+
+            CHECK(rowEvents[0].kind == Kind::Asset && rowEvents[0].id == "asset-7" &&
+                  rowEvents[0].event == ChangeEvent::Created && rowEvents[0].writerInstance == "ed-2");
+            CHECK(rowEvents[1].event == ChangeEvent::Resync && rowEvents[1].id.empty());
+        }
+        // Both ServerDocuments::watch() and ServerRows::watch() shared ONE WebSocket connection!
+        CHECK(router.wsConnections() == 1);
+
+        // Shutting down docs does NOT break sharedSession; rows still shuts down cleanly, then sharedSession.
+        CHECK(docs->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+        CHECK(rows->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+        CHECK(sharedSession->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
+              ShutdownStatus::Complete);
         return;
     }
 
@@ -635,6 +882,44 @@ void run(const std::string& name) {
     } else if (name == "errors") {
         auto unauth = rows->get(Kind::Asset, "unauth").wait();
         CHECK(!unauth && unauth.error().code == Errc::Unauthorized);
+    } else if (name == "watch") {
+        // Lazy connect: zero WS connections before watch().
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        CHECK(router.wsConnections() == 0);
+
+        auto rx = std::make_shared<InlineReceiver>();
+        std::mutex evMutex;
+        std::condition_variable evCv;
+        std::vector<RowEvent> assetEvents;
+        auto sub = rows->watch(Kind::Asset, rx, [&](const RowEvent& ev) {
+            std::lock_guard lock(evMutex);
+            assetEvents.push_back(ev);
+            evCv.notify_all();
+        });
+
+        router.broadcastWsText(
+            R"({"type":"resource_change","resource_type":"asset","event":"created",)"
+            R"("resource":{"id":"a-new","updated_at":"2026-12-04T11:00:00Z"},"writer_instance":"w-1"})");
+        router.broadcastWsText(
+            R"({"type":"resource_change","resource_type":"workflow","event":"updated",)"
+            R"("resource":{"id":"w-other"}})");
+        router.broadcastWsText(R"({"type":"resource_resync"})");
+        router.broadcastWsText(
+            R"({"type":"resource_change","resource_type":"asset","event":"deleted","resource":{"id":"a-new"}})");
+
+        {
+            std::unique_lock lock(evMutex);
+            CHECK(evCv.wait_for(lock, std::chrono::seconds(5), [&] { return assetEvents.size() >= 3; }));
+            CHECK(assetEvents[0].kind == Kind::Asset && assetEvents[0].id == "a-new" &&
+                  assetEvents[0].event == ChangeEvent::Created &&
+                  assetEvents[0].revision.updatedAt == "2026-12-04T11:00:00Z" &&
+                  assetEvents[0].writerInstance == "w-1");
+            CHECK(assetEvents[1].kind == Kind::Asset && assetEvents[1].id.empty() &&
+                  assetEvents[1].event == ChangeEvent::Resync);
+            CHECK(assetEvents[2].kind == Kind::Asset && assetEvents[2].id == "a-new" &&
+                  assetEvents[2].event == ChangeEvent::Deleted && assetEvents[2].revision.updatedAt.empty());
+        }
+        CHECK(router.wsConnections() == 1);
     } else if (name == "shutdown") {
         auto op = rows->get(Kind::Asset, "a1");
         std::this_thread::sleep_for(std::chrono::milliseconds(30));

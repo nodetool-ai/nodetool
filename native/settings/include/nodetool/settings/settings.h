@@ -14,6 +14,10 @@
 
 namespace nodetool {
 
+namespace session {
+class ServerSession;
+} // namespace session
+
 enum class ToolRule : std::uint8_t { Ask, AlwaysAllow };
 
 // Thread-safe. Operations run on the backend's lane, never on the calling thread.
@@ -43,6 +47,9 @@ std::unique_ptr<Settings> module(ModuleCall call);
 
 // The server backend over settings.list, settings.update and settings.toolPermissions.
 std::unique_ptr<Settings> server(SettingsCall call);
+
+// The server backend backed directly by a shared ServerSession.
+std::unique_ptr<Settings> server(std::shared_ptr<nodetool::session::ServerSession> session);
 
 // Rows in memory, for tests and the fake. Instances that share `store` see
 // one set of rows, as two runs of an app see one database.

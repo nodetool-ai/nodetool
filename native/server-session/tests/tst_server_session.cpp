@@ -1,0 +1,1261 @@
+#include <nodetool/session/change_feed.h>
+#include <nodetool/session/identity.h>
+#include <nodetool/session/session.h>
+#include <nodetool/session/transport.h>
+
+#include <nlohmann/json.hpp>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <bit>
+#include <cctype>
+#include <charconv>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <cstring>
+#include <future>
+#include <iostream>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <stdexcept>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
+using namespace nodetool;
+using namespace nodetool::session;
+using Json = nlohmann::json;
+using namespace std::chrono_literals;
+
+#define CHECK(x)                                                   \
+    do {                                                           \
+        if (!(x)) throw std::runtime_error(std::string("CHECK failed: ") + #x); \
+    } while (false)
+
+namespace {
+
+#ifdef _WIN32
+using SocketHandle = SOCKET;
+constexpr SocketHandle kInvalidSocket = INVALID_SOCKET;
+
+class WinsockGuard {
+public:
+    WinsockGuard() {
+        WSADATA wsa{};
+        if (::WSAStartup(MAKEWORD(2, 2), &wsa) != 0) throw std::runtime_error("WSAStartup failed");
+    }
+    ~WinsockGuard() { ::WSACleanup(); }
+    WinsockGuard(const WinsockGuard&) = delete;
+    WinsockGuard& operator=(const WinsockGuard&) = delete;
+};
+
+int pollReadable(SocketHandle fd, int timeoutMs) noexcept {
+    WSAPOLLFD pfd{};
+    pfd.fd = fd;
+    pfd.events = POLLIN;
+    return ::WSAPoll(&pfd, 1, timeoutMs);
+}
+#else
+using SocketHandle = int;
+constexpr SocketHandle kInvalidSocket = -1;
+
+struct WinsockGuard {};
+
+int pollReadable(SocketHandle fd, int timeoutMs) noexcept {
+    pollfd pfd{};
+    pfd.fd = fd;
+    pfd.events = POLLIN;
+    return ::poll(&pfd, 1, timeoutMs);
+}
+#endif
+
+class ScopedSocket {
+public:
+    explicit ScopedSocket(SocketHandle fd = kInvalidSocket) noexcept : m_fd(fd) {}
+    ~ScopedSocket() { reset(); }
+    ScopedSocket(const ScopedSocket&) = delete;
+    ScopedSocket& operator=(const ScopedSocket&) = delete;
+    ScopedSocket(ScopedSocket&& other) noexcept : m_fd(std::exchange(other.m_fd, kInvalidSocket)) {}
+    ScopedSocket& operator=(ScopedSocket&& other) noexcept {
+        if (this != &other) {
+            reset();
+            m_fd = std::exchange(other.m_fd, kInvalidSocket);
+        }
+        return *this;
+    }
+    SocketHandle get() const noexcept { return m_fd; }
+    bool valid() const noexcept { return m_fd != kInvalidSocket; }
+    void reset() noexcept {
+        if (m_fd != kInvalidSocket) {
+#ifdef _WIN32
+            ::closesocket(m_fd);
+#else
+            ::close(m_fd);
+#endif
+            m_fd = kInvalidSocket;
+        }
+    }
+
+private:
+    SocketHandle m_fd = kInvalidSocket;
+};
+
+bool sendAll(SocketHandle fd, std::string_view data) {
+#ifdef MSG_NOSIGNAL
+    constexpr int kFlags = MSG_NOSIGNAL;
+#else
+    constexpr int kFlags = 0;
+#endif
+    std::size_t off = 0;
+    while (off < data.size()) {
+#ifdef _WIN32
+        const auto chunk = static_cast<int>(std::min<std::size_t>(data.size() - off, 65536));
+        const auto n = ::send(fd, data.data() + off, chunk, kFlags);
+#else
+        const auto n = ::send(fd, data.data() + off, data.size() - off, kFlags);
+#endif
+        if (n <= 0) return false;
+        off += static_cast<std::size_t>(n);
+    }
+    return true;
+}
+
+bool recvSome(SocketHandle fd, std::string& buf, const std::atomic<bool>& stop) {
+    while (!stop.load(std::memory_order_acquire)) {
+        const int rc = pollReadable(fd, 20);
+        if (rc == 0) continue;
+        if (rc < 0) return false;
+        char tmp[8192];
+#ifdef _WIN32
+        const auto n = ::recv(fd, tmp, static_cast<int>(sizeof(tmp)), 0);
+#else
+        const auto n = ::recv(fd, tmp, sizeof(tmp), 0);
+#endif
+        if (n <= 0) return false;
+        buf.append(tmp, static_cast<std::size_t>(n));
+        return true;
+    }
+    return false;
+}
+
+std::string toLowerAscii(std::string_view s) {
+    std::string out(s);
+    std::ranges::transform(out, out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return out;
+}
+
+std::string trimAscii(std::string_view s) {
+    const auto first = s.find_first_not_of(" \t\r\n");
+    if (first == std::string_view::npos) return {};
+    const auto last = s.find_last_not_of(" \t\r\n");
+    return std::string(s.substr(first, last - first + 1));
+}
+
+std::string textOf(const Bytes& b) {
+    const auto v = b.view();
+    return {reinterpret_cast<const char*>(v.data()), v.size()};
+}
+
+// --- RFC 6455 SHA-1 + Base64 for loopback WS test server ---
+
+std::array<std::uint8_t, 20> sha1Digest(std::string_view input) {
+    std::array<std::uint32_t, 5> h = {
+        0x67452301U, 0xEFCDAB89U, 0x98BADCFEU, 0x10325476U, 0xC3D2E1F0U,
+    };
+    std::vector<std::uint8_t> msg(input.size());
+    if (!input.empty()) std::memcpy(msg.data(), input.data(), input.size());
+    const std::uint64_t bitLen = static_cast<std::uint64_t>(msg.size()) * 8U;
+    msg.push_back(0x80U);
+    while ((msg.size() % 64U) != 56U) msg.push_back(0x00U);
+    for (int i = 7; i >= 0; --i) {
+        msg.push_back(static_cast<std::uint8_t>((bitLen >> static_cast<unsigned>(i * 8)) & 0xFFU));
+    }
+    for (std::size_t chunk = 0; chunk < msg.size(); chunk += 64U) {
+        std::array<std::uint32_t, 80> w{};
+        for (std::size_t i = 0; i < 16U; ++i) {
+            const std::size_t off = chunk + i * 4U;
+            w[i] = (static_cast<std::uint32_t>(msg[off]) << 24U) |
+                   (static_cast<std::uint32_t>(msg[off + 1U]) << 16U) |
+                   (static_cast<std::uint32_t>(msg[off + 2U]) << 8U) |
+                   static_cast<std::uint32_t>(msg[off + 3U]);
+        }
+        for (std::size_t i = 16U; i < 80U; ++i) {
+            w[i] = std::rotl(w[i - 3U] ^ w[i - 8U] ^ w[i - 14U] ^ w[i - 16U], 1);
+        }
+        std::uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
+        for (std::size_t i = 0; i < 80U; ++i) {
+            std::uint32_t f = 0, k = 0;
+            if (i < 20U) {
+                f = (b & c) | ((~b) & d);
+                k = 0x5A827999U;
+            } else if (i < 40U) {
+                f = b ^ c ^ d;
+                k = 0x6ED9EBA1U;
+            } else if (i < 60U) {
+                f = (b & c) | (b & d) | (c & d);
+                k = 0x8F1BBCDCU;
+            } else {
+                f = b ^ c ^ d;
+                k = 0xCA62C1D6U;
+            }
+            const std::uint32_t temp = std::rotl(a, 5) + f + e + k + w[i];
+            e = d;
+            d = c;
+            c = std::rotl(b, 30);
+            b = a;
+            a = temp;
+        }
+        h[0] += a;
+        h[1] += b;
+        h[2] += c;
+        h[3] += d;
+        h[4] += e;
+    }
+    std::array<std::uint8_t, 20> out{};
+    for (std::size_t i = 0; i < 5U; ++i) {
+        out[i * 4U] = static_cast<std::uint8_t>((h[i] >> 24U) & 0xFFU);
+        out[i * 4U + 1U] = static_cast<std::uint8_t>((h[i] >> 16U) & 0xFFU);
+        out[i * 4U + 2U] = static_cast<std::uint8_t>((h[i] >> 8U) & 0xFFU);
+        out[i * 4U + 3U] = static_cast<std::uint8_t>(h[i] & 0xFFU);
+    }
+    return out;
+}
+
+std::string base64Encode(std::span<const std::uint8_t> data) {
+    static constexpr char kTab[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve(((data.size() + 2U) / 3U) * 4U);
+    for (std::size_t i = 0; i < data.size(); i += 3U) {
+        const std::uint32_t b0 = data[i];
+        const std::uint32_t b1 = (i + 1U < data.size()) ? data[i + 1U] : 0U;
+        const std::uint32_t b2 = (i + 2U < data.size()) ? data[i + 2U] : 0U;
+        const std::uint32_t triple = (b0 << 16U) | (b1 << 8U) | b2;
+        out.push_back(kTab[(triple >> 18U) & 0x3FU]);
+        out.push_back(kTab[(triple >> 12U) & 0x3FU]);
+        out.push_back((i + 1U < data.size()) ? kTab[(triple >> 6U) & 0x3FU] : '=');
+        out.push_back((i + 2U < data.size()) ? kTab[triple & 0x3FU] : '=');
+    }
+    return out;
+}
+
+std::string wsAcceptKey(std::string_view clientKey) {
+    const std::string combined = std::string(clientKey) + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    const auto digest = sha1Digest(combined);
+    return base64Encode(digest);
+}
+
+std::string encodeServerWsFrame(std::uint8_t opcode, std::string_view payload) {
+    std::string frame;
+    frame.push_back(static_cast<char>(0x80U | (opcode & 0x0FU)));
+    if (payload.size() < 126U) {
+        frame.push_back(static_cast<char>(payload.size()));
+    } else if (payload.size() <= 65535U) {
+        frame.push_back(static_cast<char>(126U));
+        frame.push_back(static_cast<char>((payload.size() >> 8U) & 0xFFU));
+        frame.push_back(static_cast<char>(payload.size() & 0xFFU));
+    } else {
+        frame.push_back(static_cast<char>(127U));
+        const std::uint64_t len = payload.size();
+        for (int i = 7; i >= 0; --i) {
+            frame.push_back(static_cast<char>((len >> static_cast<unsigned>(i * 8)) & 0xFFU));
+        }
+    }
+    frame.append(payload);
+    return frame;
+}
+
+struct DecodedClientFrame {
+    std::uint8_t opcode = 0;
+    std::string payload;
+};
+
+// Reads one masked client frame from buf (populating buf from fd as needed).
+std::optional<DecodedClientFrame> readClientWsFrame(SocketHandle fd,
+                                                    std::string& buf,
+                                                    const std::atomic<bool>& stop) {
+    auto ensure = [&](std::size_t need) -> bool {
+        while (buf.size() < need) {
+            if (!recvSome(fd, buf, stop)) return false;
+        }
+        return true;
+    };
+    if (!ensure(2)) return std::nullopt;
+    const auto b0 = static_cast<std::uint8_t>(buf[0]);
+    const auto b1 = static_cast<std::uint8_t>(buf[1]);
+    const std::uint8_t opcode = b0 & 0x0FU;
+    const bool masked = (b1 & 0x80U) != 0;
+    std::uint64_t len = b1 & 0x7FU;
+    std::size_t hdr = 2;
+    if (len == 126U) {
+        if (!ensure(4)) return std::nullopt;
+        len = (static_cast<std::uint64_t>(static_cast<std::uint8_t>(buf[2])) << 8U) |
+              static_cast<std::uint64_t>(static_cast<std::uint8_t>(buf[3]));
+        hdr = 4;
+    } else if (len == 127U) {
+        if (!ensure(10)) return std::nullopt;
+        len = 0;
+        for (int i = 0; i < 8; ++i) {
+            len = (len << 8U) | static_cast<std::uint64_t>(static_cast<std::uint8_t>(buf[2 + i]));
+        }
+        hdr = 10;
+    }
+    std::array<std::uint8_t, 4> mask{};
+    if (masked) {
+        if (!ensure(hdr + 4)) return std::nullopt;
+        for (std::size_t i = 0; i < 4; ++i) {
+            mask[i] = static_cast<std::uint8_t>(buf[hdr + i]);
+        }
+        hdr += 4;
+    }
+    if (!ensure(hdr + static_cast<std::size_t>(len))) return std::nullopt;
+    std::string payload(static_cast<std::size_t>(len), '\0');
+    for (std::size_t i = 0; i < len; ++i) {
+        const auto byte = static_cast<std::uint8_t>(buf[hdr + i]);
+        payload[i] = static_cast<char>(masked ? (byte ^ mask[i % 4U]) : byte);
+    }
+    buf.erase(0, hdr + static_cast<std::size_t>(len));
+    return DecodedClientFrame{opcode, std::move(payload)};
+}
+
+// Thread-safe inline test Receiver collecting events synchronously on post().
+class TestReceiver final : public Receiver {
+public:
+    void post(std::function<void()> fn) override { fn(); }
+    std::thread::id callbackThread() const noexcept override { return std::this_thread::get_id(); }
+};
+
+// Thread-safe loopback HTTP + WebSocket server for server-session tests.
+class LoopbackServer {
+public:
+    using WsConnHandler = std::function<void(SocketHandle fd, std::string& buf,
+                                             const std::map<std::string, std::string>& headers,
+                                             const std::atomic<bool>& stop)>;
+    struct HttpReq {
+        std::string method;
+        std::string target;
+        std::map<std::string, std::string> headers;
+        std::string body;
+        bool provedOnConn = false;
+    };
+    struct HttpResp {
+        int status = 200;
+        std::string body;
+        std::vector<std::pair<std::string, std::string>> headers;
+        bool closeAfter = true;
+        bool unframed = false;
+        bool stall = false;
+        int chunkDelayMs = 0;
+        std::size_t chunkSize = 0;
+    };
+    using HttpHandler = std::function<HttpResp(const HttpReq&)>;
+
+    struct State {
+        ScopedSocket listen;
+        std::uint16_t port = 0;
+        std::atomic<bool> stop{false};
+        std::string instanceSecret;
+        bool closeAfterReady = false;
+        HttpHandler httpHandler;
+        WsConnHandler wsHandler;
+
+        mutable std::mutex mutex;
+        int accepted = 0;
+        int wsConnections = 0;
+        bool sawAuthOnReady = false;
+        int sameConnProofRequests = 0;
+        std::vector<std::jthread> workers;
+
+        static void acceptLoop(std::weak_ptr<State> weak) {
+            for (;;) {
+                auto s = weak.lock();
+                if (!s || s->stop.load(std::memory_order_acquire)) return;
+                if (pollReadable(s->listen.get(), 20) <= 0) continue;
+                ScopedSocket client(::accept(s->listen.get(), nullptr, nullptr));
+                if (!client.valid()) continue;
+#ifdef SO_NOSIGPIPE
+                int one = 1;
+                (void)::setsockopt(client.get(), SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
+                std::lock_guard lock(s->mutex);
+                if (s->stop.load(std::memory_order_acquire)) return;
+                ++s->accepted;
+                s->workers.emplace_back([weak, fd = std::move(client)](std::stop_token) mutable {
+                    if (auto live = weak.lock()) {
+                        live->handleClient(std::move(fd));
+                    }
+                });
+            }
+        }
+
+        void handleClient(ScopedSocket client) {
+            std::string buffer;
+            bool provedOnConn = false;
+            while (!stop.load(std::memory_order_acquire)) {
+                auto end = buffer.find("\r\n\r\n");
+                while (end == std::string::npos) {
+                    if (!recvSome(client.get(), buffer, stop)) return;
+                    end = buffer.find("\r\n\r\n");
+                }
+                const std::string head = buffer.substr(0, end);
+                const auto lineEnd = head.find("\r\n");
+                const std::string reqLine = trimAscii(head.substr(0, lineEnd));
+                const auto sp1 = reqLine.find(' ');
+                const auto sp2 = sp1 == std::string::npos ? std::string::npos : reqLine.find(' ', sp1 + 1);
+                const std::string method = sp1 == std::string::npos ? std::string{} : reqLine.substr(0, sp1);
+                const std::string target = (sp1 == std::string::npos || sp2 == std::string::npos)
+                                               ? std::string{}
+                                               : reqLine.substr(sp1 + 1, sp2 - sp1 - 1);
+                std::map<std::string, std::string> headers;
+                std::size_t contentLength = 0;
+                if (lineEnd != std::string::npos) {
+                    std::size_t pos = lineEnd + 2;
+                    while (pos < head.size()) {
+                        const auto next = head.find("\r\n", pos);
+                        const std::string_view line = std::string_view(head).substr(
+                            pos, next == std::string::npos ? std::string::npos : next - pos);
+                        if (const auto colon = line.find(':'); colon != std::string_view::npos) {
+                            const std::string name = toLowerAscii(trimAscii(line.substr(0, colon)));
+                            const std::string val = trimAscii(line.substr(colon + 1));
+                            headers[name] = val;
+                            if (name == "content-length") {
+                                (void)std::from_chars(val.data(), val.data() + val.size(), contentLength);
+                            }
+                        }
+                        if (next == std::string::npos) break;
+                        pos = next + 2;
+                    }
+                }
+                while (buffer.size() < end + 4 + contentLength) {
+                    if (!recvSome(client.get(), buffer, stop)) return;
+                }
+                const std::string body = buffer.substr(end + 4, contentLength);
+                buffer.erase(0, end + 4 + contentLength);
+
+                const std::string path = target.substr(0, target.find('?'));
+                if (headers.contains("sec-websocket-key") && path == "/ws") {
+                    const std::string accept = wsAcceptKey(headers.at("sec-websocket-key"));
+                    const std::string upgrade =
+                        "HTTP/1.1 101 Switching Protocols\r\n"
+                        "Upgrade: websocket\r\n"
+                        "Connection: Upgrade\r\n"
+                        "Sec-WebSocket-Accept: " +
+                        accept + "\r\n\r\n";
+                    if (!sendAll(client.get(), upgrade)) return;
+                    {
+                        std::lock_guard lock(mutex);
+                        ++wsConnections;
+                    }
+                    if (wsHandler) {
+                        wsHandler(client.get(), buffer, headers, stop);
+                    }
+                    return;
+                }
+
+                if (method == "GET" && path == "/ready") {
+                    if (headers.contains("authorization")) {
+                        std::lock_guard lock(mutex);
+                        sawAuthOnReady = true;
+                    }
+                    std::string nonce;
+                    if (const auto it = headers.find("x-nodetool-instance-nonce"); it != headers.end()) {
+                        nonce = it->second;
+                    }
+                    std::string extra;
+                    if (!instanceSecret.empty() && !nonce.empty()) {
+                        extra = "x-nodetool-instance-proof: " + hmacSha256Hex(instanceSecret, nonce) + "\r\n";
+                        provedOnConn = true;
+                    }
+                    const std::string payload = R"({"status":"ok"})";
+                    const std::string resp =
+                        "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Type: application/json\r\n" + extra +
+                        "Content-Length: " + std::to_string(payload.size()) + "\r\n\r\n" + payload;
+                    if (!sendAll(client.get(), resp)) return;
+                    if (closeAfterReady) {
+                        client.reset();
+                        return;
+                    }
+                    continue;
+                }
+
+                if (provedOnConn) {
+                    std::lock_guard lock(mutex);
+                    ++sameConnProofRequests;
+                }
+
+                HttpReq req{method, target, std::move(headers), body, provedOnConn};
+                HttpResp ans = httpHandler ? httpHandler(req) : HttpResp{404, "{}", {}, true};
+                if (ans.stall) {
+                    // Send headers then stall body until client disconnects or server stops.
+                    const std::string hdr =
+                        "HTTP/1.1 200 OK\r\nContent-Length: 1024\r\nConnection: close\r\n\r\n";
+                    (void)sendAll(client.get(), hdr);
+                    while (!stop.load(std::memory_order_acquire)) {
+                        if (pollReadable(client.get(), 20) > 0) {
+                            char c = 0;
+                            if (::recv(client.get(), &c, 1, MSG_PEEK) <= 0) return;
+                        }
+                    }
+                    return;
+                }
+                std::string raw = "HTTP/1.1 " + std::to_string(ans.status) + " OK\r\n";
+                raw += ans.closeAfter ? "Connection: close\r\n" : "Connection: keep-alive\r\n";
+                for (const auto& [k, v] : ans.headers) {
+                    raw += k + ": " + v + "\r\n";
+                }
+                if (!ans.unframed) {
+                    raw += "Content-Length: " + std::to_string(ans.body.size()) + "\r\n";
+                }
+                raw += "\r\n";
+                if (!sendAll(client.get(), raw)) return;
+                if (method != "HEAD") {
+                    if (ans.chunkSize > 0) {
+                        for (std::size_t off = 0; off < ans.body.size(); off += ans.chunkSize) {
+                            if (stop.load(std::memory_order_acquire)) return;
+                            const auto n = std::min(ans.chunkSize, ans.body.size() - off);
+                            if (!sendAll(client.get(), std::string_view(ans.body).substr(off, n))) return;
+                            if (ans.chunkDelayMs > 0) {
+                                std::this_thread::sleep_for(std::chrono::milliseconds(ans.chunkDelayMs));
+                            }
+                        }
+                    } else if (!ans.body.empty()) {
+                        if (!sendAll(client.get(), ans.body)) return;
+                    }
+                }
+                if (ans.closeAfter || ans.unframed) return;
+            }
+        }
+    };
+
+    explicit LoopbackServer(HttpHandler http = {},
+                            WsConnHandler ws = {},
+                            std::string secret = {},
+                            bool closeAfterReady = false)
+        : m_state(std::make_shared<State>()) {
+        m_state->httpHandler = std::move(http);
+        m_state->wsHandler = std::move(ws);
+        m_state->instanceSecret = std::move(secret);
+        m_state->closeAfterReady = closeAfterReady;
+        m_state->listen = ScopedSocket(::socket(AF_INET, SOCK_STREAM, 0));
+        if (!m_state->listen.valid()) throw std::runtime_error("socket failed");
+        int one = 1;
+        (void)::setsockopt(m_state->listen.get(), SOL_SOCKET, SO_REUSEADDR,
+                           reinterpret_cast<const char*>(&one), sizeof(one));
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if (::bind(m_state->listen.get(), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 ||
+            ::listen(m_state->listen.get(), 32) != 0) {
+            throw std::runtime_error("bind/listen failed");
+        }
+        socklen_t len = sizeof(addr);
+        if (::getsockname(m_state->listen.get(), reinterpret_cast<sockaddr*>(&addr), &len) != 0) {
+            throw std::runtime_error("getsockname failed");
+        }
+        m_state->port = ntohs(addr.sin_port);
+        std::weak_ptr<State> weak = m_state;
+        m_accept = std::jthread([weak](std::stop_token) { State::acceptLoop(weak); });
+    }
+
+    ~LoopbackServer() {
+        m_state->stop.store(true, std::memory_order_release);
+        if (m_accept.joinable()) m_accept.join();
+        m_state->listen.reset();
+        std::vector<std::jthread> workers;
+        {
+            std::lock_guard lock(m_state->mutex);
+            workers.swap(m_state->workers);
+        }
+        for (auto& w : workers) {
+            if (w.joinable()) w.join();
+        }
+    }
+
+    LoopbackServer(const LoopbackServer&) = delete;
+    LoopbackServer& operator=(const LoopbackServer&) = delete;
+
+    std::string baseUrl() const { return "http://127.0.0.1:" + std::to_string(m_state->port); }
+    int accepted() const {
+        std::lock_guard lock(m_state->mutex);
+        return m_state->accepted;
+    }
+    int wsConnections() const {
+        std::lock_guard lock(m_state->mutex);
+        return m_state->wsConnections;
+    }
+    bool sawAuthOnReady() const {
+        std::lock_guard lock(m_state->mutex);
+        return m_state->sawAuthOnReady;
+    }
+    int sameConnProofRequests() const {
+        std::lock_guard lock(m_state->mutex);
+        return m_state->sameConnProofRequests;
+    }
+
+private:
+    std::shared_ptr<State> m_state;
+    std::jthread m_accept;
+};
+
+void testTransportBufferedStream() {
+    LoopbackServer srv([](const LoopbackServer::HttpReq& req) -> LoopbackServer::HttpResp {
+        if (req.method == "HEAD") {
+            return {200, "", {{"X-Tag", "head-ok"}}, true};
+        }
+        if (req.method == "POST") {
+            return {200, "echo:" + req.body, {{"Content-Type", "application/json"}}, true};
+        }
+        if (req.target == "/unframed") {
+            return {200, "raw-close-body", {}, true, true};
+        }
+        if (req.target == "/stream") {
+            return {200, std::string(40000, 'A'), {{"X-Stream", "yes"}}, true};
+        }
+        return {200, "hello-get", {{"X-Get", "1"}}, true};
+    });
+
+    auto transport = makeTransport(4);
+    // 1. Buffered GET using 3-arg convenience overload
+    {
+        std::promise<Result<Response>> p;
+        auto f = p.get_future();
+        transport->send(Request{srv.baseUrl() + "/get", {}, Priority::Interactive, false, false, {}, {}},
+                        [&](Result<Response> r) { p.set_value(std::move(r)); }, {});
+        auto res = f.get();
+        CHECK(res && res.value().status == 200 && res.value().body == "hello-get" && res.value().framed);
+        CHECK(res.value().headers.at("x-get") == "1");
+    }
+    // 2. Buffered POST
+    {
+        std::promise<Result<Response>> p;
+        auto f = p.get_future();
+        transport->send(Request{srv.baseUrl() + "/post", {}, Priority::Default, false, true, R"({"k":1})", {}},
+                        [&](Result<Response> r) { p.set_value(std::move(r)); }, {});
+        auto res = f.get();
+        CHECK(res && res.value().status == 200 && res.value().body == R"(echo:{"k":1})");
+    }
+    // 3. Buffered HEAD
+    {
+        std::promise<Result<Response>> p;
+        auto f = p.get_future();
+        transport->send(Request{srv.baseUrl() + "/head", {}, Priority::Default, true, false, {}, {}},
+                        [&](Result<Response> r) { p.set_value(std::move(r)); }, {});
+        auto res = f.get();
+        CHECK(res && res.value().status == 200 && res.value().headers.at("x-tag") == "head-ok" && res.value().framed);
+    }
+    // 4. Unframed response sets framed == false
+    {
+        std::promise<Result<Response>> p;
+        auto f = p.get_future();
+        transport->send(Request{srv.baseUrl() + "/unframed", {}, Priority::Default, false, false, {}, {}},
+                        [&](Result<Response> r) { p.set_value(std::move(r)); }, {});
+        auto res = f.get();
+        CHECK(res && res.value().body == "raw-close-body" && !res.value().framed);
+    }
+    // 5. Streaming with accept returning false aborts before any sink call
+    {
+        std::atomic<int> sinkCalls{0};
+        std::promise<Result<Response>> p;
+        auto f = p.get_future();
+        Request req;
+        req.url = srv.baseUrl() + "/stream";
+        req.accept = [](int status, const std::map<std::string, std::string>& hdrs) {
+            return status == 200 && hdrs.contains("x-missing");
+        };
+        transport->send(
+            std::move(req),
+            [&](Bytes, std::function<void(Result<void>)> ack) {
+                ++sinkCalls;
+                ack({});
+            },
+            [&](Result<Response> r) { p.set_value(std::move(r)); },
+            {});
+        auto res = f.get();
+        CHECK(!res);
+        CHECK(sinkCalls.load() == 0);
+    }
+    CHECK(transport->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+}
+
+void testTransportBackpressureCancel() {
+    const std::string bigPayload(std::size_t{128} * 1024U, 'Z');
+    LoopbackServer srv([&](const LoopbackServer::HttpReq& req) -> LoopbackServer::HttpResp {
+        if (req.target == "/stall") {
+            LoopbackServer::HttpResp r;
+            r.stall = true;
+            return r;
+        }
+        return {200, bigPayload, {}, true};
+    });
+
+    // 1. Streaming backpressure via async sink ack
+    {
+        auto transport = makeTransport(2, 5s);
+        Lane ackLane(1);
+        std::mutex m;
+        std::string collected;
+        std::atomic<int> concurrent{0};
+        std::atomic<int> maxConcurrent{0};
+        std::promise<Result<Response>> p;
+        auto f = p.get_future();
+
+        transport->send(
+            Request{srv.baseUrl() + "/big", {}, Priority::Interactive, false, false, {}, {}},
+            [&](Bytes chunk, std::function<void(Result<void>)> ack) {
+                const int now = ++concurrent;
+                int prev = maxConcurrent.load();
+                while (now > prev && !maxConcurrent.compare_exchange_weak(prev, now)) {}
+                (void)ackLane.post(Priority::Default, [&, chunk = std::move(chunk), ack = std::move(ack)](std::stop_token) {
+                    std::this_thread::sleep_for(2ms);
+                    {
+                        std::lock_guard lock(m);
+                        collected += textOf(chunk);
+                    }
+                    --concurrent;
+                    ack({});
+                });
+            },
+            [&](Result<Response> r) { p.set_value(std::move(r)); },
+            {});
+
+        auto res = f.get();
+        CHECK(res && res.value().status == 200);
+        CHECK(collected == bigPayload);
+        CHECK(maxConcurrent.load() == 1);
+        CHECK(ackLane.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        CHECK(transport->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 2. Cancellation via stop_token on stalled stream
+    {
+        auto transport = makeTransport(2, 5s);
+        std::stop_source stop;
+        std::promise<Result<Response>> p;
+        auto f = p.get_future();
+        transport->send(
+            Request{srv.baseUrl() + "/stall", {}, Priority::Interactive, false, false, {}, {}},
+            [](Bytes, std::function<void(Result<void>)> ack) { ack({}); },
+            [&](Result<Response> r) { p.set_value(std::move(r)); },
+            stop.get_token());
+        std::this_thread::sleep_for(30ms);
+        stop.request_stop();
+        CHECK(f.wait_for(2s) == std::future_status::ready);
+        auto res = f.get();
+        CHECK(!res && res.error().code == Errc::Cancelled);
+        CHECK(transport->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 3. Inactivity timeout on stalled stream
+    {
+        auto transport = makeTransport(2, 120ms);
+        std::promise<Result<Response>> p;
+        auto f = p.get_future();
+        transport->send(
+            Request{srv.baseUrl() + "/stall", {}, Priority::Interactive, false, false, {}, {}},
+            [](Bytes, std::function<void(Result<void>)> ack) { ack({}); },
+            [&](Result<Response> r) { p.set_value(std::move(r)); },
+            {});
+        CHECK(f.wait_for(2s) == std::future_status::ready);
+        auto res = f.get();
+        CHECK(!res && res.error().code == Errc::Timeout);
+        CHECK(transport->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+}
+
+void testTransportShutdownWatcher() {
+    // 1. Re-entrant send() after shutdown must not deadlock
+    {
+        auto transport = makeTransport(1);
+        CHECK(transport->shutdown(std::chrono::steady_clock::now() + 1s) == ShutdownStatus::Complete);
+        bool innerCalled = false;
+        transport->send(
+            Request{"http://127.0.0.1:1/x", {}, Priority::Default, false, false, {}, {}},
+            [&](Result<Response> r1) {
+                CHECK(!r1 && r1.error().code == Errc::Cancelled);
+                transport->watchSession([] { return false; }, {});
+                innerCalled = true;
+            },
+            {});
+        CHECK(innerCalled);
+    }
+    // 2. shutdown() called from expired() on watcher thread must not self-join deadlock
+    {
+        std::shared_ptr<Transport> transport = makeTransport(1);
+        std::promise<ShutdownStatus> p;
+        auto f = p.get_future();
+        std::weak_ptr<Transport> weak = transport;
+        transport->watchSession(
+            [] { return true; },
+            [weak, &p] {
+                if (auto live = weak.lock()) {
+                    p.set_value(live->shutdown(std::chrono::steady_clock::now() + 2s));
+                }
+            });
+        CHECK(f.wait_for(2s) == std::future_status::ready);
+        CHECK(f.get() == ShutdownStatus::Complete);
+        CHECK(transport->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+}
+
+void testIdentityHappyWrongDrop() {
+    // RFC 4231 Test Case 2
+    CHECK(hmacSha256Hex("Jefe", "what do ya want for nothing?") ==
+          "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+
+    const std::string kSecret = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    // 1. Happy path: valid proof executes Step 2 on exact same socket, without auth on /ready
+    {
+        std::string seenAuth;
+        std::atomic<int> step2Count{0};
+        LoopbackServer srv(
+            [&](const LoopbackServer::HttpReq& req) -> LoopbackServer::HttpResp {
+                ++step2Count;
+                if (const auto it = req.headers.find("authorization"); it != req.headers.end()) {
+                    seenAuth = it->second;
+                }
+                return {200, R"({"ok":true})", {}, true};
+            },
+            {}, kSecret, false);
+
+        net::Client client;
+        Request req;
+        req.url = srv.baseUrl() + "/trpc/timeline.update";
+        req.post = true;
+        req.body = R"({"id":"t1"})";
+        req.headers["authorization"] = "Bearer secret-tok";
+
+        auto res = pinnedIdentityRequest(client, req, kSecret, 5000, {});
+        CHECK(res && res.value().status == 200 && res.value().body == R"({"ok":true})");
+        CHECK(step2Count.load() == 1);
+        CHECK(srv.sameConnProofRequests() == 1);
+        CHECK(srv.accepted() == 1);
+        CHECK(!srv.sawAuthOnReady());
+        CHECK(seenAuth == "Bearer secret-tok");
+        CHECK(client.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 2. Wrong proof: fails with WrongServer WITHOUT sending Step 2
+    {
+        std::atomic<int> step2Count{0};
+        LoopbackServer srv(
+            [&](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+                ++step2Count;
+                return {200, "{}", {}, true};
+            },
+            {}, "wrong-secret", false);
+
+        net::Client client;
+        Request req;
+        req.url = srv.baseUrl() + "/trpc/timeline.update";
+        req.post = true;
+        req.body = R"({"id":"t1"})";
+        req.headers["authorization"] = "Bearer secret-tok";
+
+        auto res = pinnedIdentityRequest(client, req, kSecret, 5000, {});
+        CHECK(!res && res.error().code == Errc::WrongServer);
+        CHECK(step2Count.load() == 0);
+        CHECK(!srv.sawAuthOnReady());
+        CHECK(client.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 3. Connection drop between Step 1 and Step 2: fails with Offline WITHOUT opening a 2nd socket
+    {
+        std::atomic<int> step2Count{0};
+        LoopbackServer srv(
+            [&](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+                ++step2Count;
+                return {200, "{}", {}, true};
+            },
+            {}, kSecret, /*closeAfterReady=*/true);
+
+        net::Client client;
+        Request req;
+        req.url = srv.baseUrl() + "/trpc/timeline.update";
+        req.post = true;
+        req.body = R"({"id":"t1"})";
+        req.headers["authorization"] = "Bearer secret-tok";
+
+        auto res = pinnedIdentityRequest(client, req, kSecret, 5000, {});
+        CHECK(!res && res.error().code == Errc::Offline);
+        CHECK(srv.accepted() == 1);
+        CHECK(step2Count.load() == 0);
+        CHECK(!srv.sawAuthOnReady());
+        CHECK(client.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+}
+
+void testFeedTextMsgpackPing() {
+    std::mutex srvMutex;
+    std::string seenAuth;
+    bool sawSetMode = false;
+    bool sawPong = false;
+
+    LoopbackServer srv(
+        {},
+        [&](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>& headers,
+            const std::atomic<bool>& stop) {
+            {
+                std::lock_guard lock(srvMutex);
+                if (const auto it = headers.find("authorization"); it != headers.end()) {
+                    seenAuth = it->second;
+                }
+            }
+            // Expect set_mode text command on open
+            auto f1 = readClientWsFrame(fd, buf, stop);
+            if (!f1) return;
+            const Json cmd = Json::parse(f1->payload, nullptr, false);
+            if (cmd.is_object() && cmd.value("command", "") == "set_mode" &&
+                cmd.contains("data") && cmd["data"].value("mode", "") == "text") {
+                std::lock_guard lock(srvMutex);
+                sawSetMode = true;
+            }
+            // Send mode ack (should be ignored cleanly)
+            (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
+
+            // Send server ping and verify client replies pong
+            (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"type":"ping"})"));
+            auto f2 = readClientWsFrame(fd, buf, stop);
+            if (f2) {
+                const Json pong = Json::parse(f2->payload, nullptr, false);
+                if (pong.is_object() && pong.value("type", "") == "pong") {
+                    std::lock_guard lock(srvMutex);
+                    sawPong = true;
+                }
+            }
+
+            // Send JSON text resource_change (timelinesequence)
+            const std::string textChange =
+                R"({"type":"resource_change","resource_type":"TimelineSequence","event":"updated",)"
+                R"("resource":{"id":"tl-1","updated_at":"2026-12-04T12:00:00Z"},)"
+                R"("schema_version":3,"writer_instance":"inst-a","ops":[{"op":"replace","path":"/fps"}]})";
+            (void)sendAll(fd, encodeServerWsFrame(0x1U, textChange));
+
+            // Send MsgPack binary resource_change (asset)
+            const Json binPayload = {
+                {"type", "resource_change"},
+                {"resource_type", "asset"},
+                {"event", "created"},
+                {"resource", {{"id", "asset-9"}, {"updated_at", "2026-12-04T12:01:00Z"}}},
+                {"writer_instance", "inst-b"},
+            };
+            const auto packed = Json::to_msgpack(binPayload);
+            std::string binStr(reinterpret_cast<const char*>(packed.data()), packed.size());
+            (void)sendAll(fd, encodeServerWsFrame(0x2U, binStr));
+
+            // Keep socket open until stop or client closes
+            while (!stop.load(std::memory_order_acquire)) {
+                if (pollReadable(fd, 20) > 0) {
+                    char tmp[64];
+                    if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                }
+            }
+        });
+
+    ChangeFeedOptions opts;
+    opts.baseUrl = srv.baseUrl();
+    opts.token = "ws-bearer-123";
+    opts.initialBackoff = 20ms;
+    opts.pingInterval = 0ms;
+
+    ResourceChangeFeed feed(std::move(opts));
+    // Lazy connect: no socket before subscribe
+    std::this_thread::sleep_for(30ms);
+    CHECK(srv.wsConnections() == 0);
+
+    auto rx = std::make_shared<TestReceiver>();
+    std::mutex evMutex;
+    std::condition_variable evCv;
+    std::vector<ResourceChangeEvent> allEvents;
+    std::vector<ResourceChangeEvent> timelineOnly;
+
+    auto subAll = feed.subscribe(rx, [&](const ResourceChangeEvent& ev) {
+        std::lock_guard lock(evMutex);
+        allEvents.push_back(ev);
+        evCv.notify_all();
+    });
+    auto subTl = feed.subscribe({"timelinesequence"}, rx, [&](const ResourceChangeEvent& ev) {
+        std::lock_guard lock(evMutex);
+        timelineOnly.push_back(ev);
+        evCv.notify_all();
+    });
+
+    {
+        std::unique_lock lock(evMutex);
+        CHECK(evCv.wait_for(lock, 5s, [&] { return allEvents.size() >= 2 && timelineOnly.size() >= 1; }));
+    }
+    CHECK(srv.wsConnections() == 1);
+    {
+        std::lock_guard lock(srvMutex);
+        CHECK(seenAuth == "Bearer ws-bearer-123");
+        CHECK(sawSetMode);
+        CHECK(sawPong);
+    }
+    {
+        std::lock_guard lock(evMutex);
+        CHECK(allEvents.size() == 2);
+        CHECK(allEvents[0].resourceType == "timelinesequence");
+        CHECK(allEvents[0].id == "tl-1");
+        CHECK(allEvents[0].event == EventKind::Updated);
+        CHECK(allEvents[0].updatedAt == "2026-12-04T12:00:00Z");
+        CHECK(allEvents[0].schemaVersion == 3);
+        CHECK(allEvents[0].writerInstance == "inst-a");
+        CHECK(textOf(allEvents[0].ops).find("replace") != std::string::npos);
+
+        CHECK(allEvents[1].resourceType == "asset");
+        CHECK(allEvents[1].id == "asset-9");
+        CHECK(allEvents[1].event == EventKind::Created);
+        CHECK(allEvents[1].writerInstance == "inst-b");
+
+        CHECK(timelineOnly.size() == 1);
+        CHECK(timelineOnly[0].id == "tl-1");
+    }
+
+    CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+}
+
+void testFeedResyncReconnect() {
+    std::atomic<int> connNum{0};
+    LoopbackServer srv(
+        {},
+        [&](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+            const std::atomic<bool>& stop) {
+            const int n = ++connNum;
+            (void)readClientWsFrame(fd, buf, stop); // set_mode
+            if (n == 1) {
+                // First connection: send explicit resource_resync, then drop socket abruptly.
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"type":"resource_resync"})"));
+                std::this_thread::sleep_for(30ms);
+                return; // closes fd -> triggers reconnect!
+            }
+            // Second connection: send a post-reconnect change event and stay open.
+            const std::string change =
+                R"({"type":"resource_change","resource_type":"workflow","event":"deleted","resource":{"id":"wf-7"}})";
+            (void)sendAll(fd, encodeServerWsFrame(0x1U, change));
+            while (!stop.load(std::memory_order_acquire)) {
+                if (pollReadable(fd, 20) > 0) {
+                    char tmp[64];
+                    if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                }
+            }
+        });
+
+    ChangeFeedOptions opts;
+    opts.baseUrl = srv.baseUrl();
+    opts.initialBackoff = 20ms;
+    opts.maxBackoff = 100ms;
+    opts.pingInterval = 0ms;
+
+    ResourceChangeFeed feed(std::move(opts));
+    auto rx = std::make_shared<TestReceiver>();
+
+    std::mutex m;
+    std::condition_variable cv;
+    std::vector<ResourceChangeEvent> events;
+    auto sub = feed.subscribe({"workflow"}, rx, [&](const ResourceChangeEvent& ev) {
+        std::lock_guard lock(m);
+        events.push_back(ev);
+        cv.notify_all();
+    });
+
+    {
+        std::unique_lock lock(m);
+        // Expect: [0] explicit resource_resync, [1] reconnect Resync, [2] workflow deleted
+        CHECK(cv.wait_for(lock, 5s, [&] { return events.size() >= 3; }));
+        CHECK(events[0].event == EventKind::Resync && events[0].id.empty());
+        CHECK(events[1].event == EventKind::Resync && events[1].id.empty());
+        CHECK(events[2].event == EventKind::Deleted && events[2].resourceType == "workflow" &&
+              events[2].id == "wf-7");
+    }
+    CHECK(srv.wsConnections() >= 2);
+    CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+}
+
+void testFeedUnsubscribeShutdown() {
+    // 1. Dropping Subscription stops further callbacks cleanly
+    {
+        std::mutex sendMutex;
+        std::condition_variable sendCv;
+        bool sendSecond = false;
+
+        LoopbackServer srv(
+            {},
+            [&](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+                const std::atomic<bool>& stop) {
+                (void)readClientWsFrame(fd, buf, stop);
+                (void)sendAll(
+                    fd,
+                    encodeServerWsFrame(
+                        0x1U,
+                        R"({"type":"resource_change","resource_type":"script","event":"updated","resource":{"id":"s1"}})"));
+                {
+                    std::unique_lock lock(sendMutex);
+                    sendCv.wait_for(lock, 2s, [&] { return sendSecond || stop.load(); });
+                }
+                (void)sendAll(
+                    fd,
+                    encodeServerWsFrame(
+                        0x1U,
+                        R"({"type":"resource_change","resource_type":"script","event":"updated","resource":{"id":"s2"}})"));
+                while (!stop.load(std::memory_order_acquire)) {
+                    if (pollReadable(fd, 20) > 0) {
+                        char tmp[64];
+                        if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                    }
+                }
+            });
+
+        ChangeFeedOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.initialBackoff = 20ms;
+        opts.pingInterval = 0ms;
+        ResourceChangeFeed feed(std::move(opts));
+        auto rx = std::make_shared<TestReceiver>();
+
+        std::mutex m;
+        std::condition_variable cv;
+        std::vector<std::string> ids;
+        {
+            auto sub = feed.subscribe({"script"}, rx, [&](const ResourceChangeEvent& ev) {
+                std::lock_guard lock(m);
+                ids.push_back(ev.id);
+                cv.notify_all();
+            });
+            std::unique_lock lock(m);
+            CHECK(cv.wait_for(lock, 3s, [&] { return ids.size() == 1; }));
+        } // drop sub!
+
+        {
+            std::lock_guard lock(sendMutex);
+            sendSecond = true;
+        }
+        sendCv.notify_all();
+        std::this_thread::sleep_for(60ms);
+        {
+            std::lock_guard lock(m);
+            CHECK(ids.size() == 1 && ids[0] == "s1");
+        }
+        CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 2. Shutdown during reconnect backoff (unreachable loopback port) completes promptly
+    {
+        // Bind and immediately close a loopback port to get a guaranteed-refused port.
+        ScopedSocket tmp(::socket(AF_INET, SOCK_STREAM, 0));
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        CHECK(::bind(tmp.get(), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+        socklen_t len = sizeof(addr);
+        CHECK(::getsockname(tmp.get(), reinterpret_cast<sockaddr*>(&addr), &len) == 0);
+        const std::uint16_t deadPort = ntohs(addr.sin_port);
+        tmp.reset();
+
+        ChangeFeedOptions opts;
+        opts.baseUrl = "http://127.0.0.1:" + std::to_string(deadPort);
+        opts.initialBackoff = 5000ms; // Long backoff: shutdown must interrupt immediately!
+        opts.maxBackoff = 30000ms;
+        opts.pingInterval = 0ms;
+
+        ResourceChangeFeed feed(std::move(opts));
+        auto rx = std::make_shared<TestReceiver>();
+        auto sub = feed.subscribe(rx, [](const ResourceChangeEvent&) {});
+        std::this_thread::sleep_for(60ms);
+
+        const auto start = std::chrono::steady_clock::now();
+        CHECK(feed.shutdown(start + 2s) == ShutdownStatus::Complete);
+        const auto elapsed =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+        CHECK(elapsed < 1000);
+    }
+}
+
+void testSessionSharedTrpc() {
+    const std::string kSecret = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+    LoopbackServer srv(
+        [](const LoopbackServer::HttpReq& req) -> LoopbackServer::HttpResp {
+            if (req.method == "GET" && req.target.starts_with("/trpc/settings.list")) {
+                return {200, R"({"result":{"data":{"settings":[{"env_var":"A","value":"1"}]}}})", {}, true};
+            }
+            if (req.method == "POST" && req.target == "/trpc/settings.update") {
+                return {200, R"({"result":{"data":{"updated":true}}})", {}, true};
+            }
+            return {404, R"({"error":{"message":"not found","data":{"code":"NOT_FOUND","httpStatus":404}}})", {}, true};
+        },
+        {}, kSecret, false);
+
+    SessionOptions opts;
+    opts.baseUrl = srv.baseUrl();
+    opts.token = "tok-session";
+    opts.expectedInstance = kSecret;
+    auto created = ServerSession::create(std::move(opts));
+    CHECK(created);
+    auto session = std::move(created).value();
+
+    auto listed = session->callTrpc("settings.list", "{}", false).wait();
+    CHECK(listed && listed.value().find("env_var") != std::string::npos);
+    auto updated = session->callTrpc("settings.update", R"({"settings":{"A":"2"}})", true).wait();
+    CHECK(updated && updated.value().find("updated") != std::string::npos);
+    CHECK(srv.sameConnProofRequests() == 2);
+    CHECK(!srv.sawAuthOnReady());
+
+    // Invalid URL / missing credentials for remote host rejected
+    {
+        SessionOptions bad;
+        bad.baseUrl = "https://remote.example.test";
+        auto failed = ServerSession::create(std::move(bad));
+        CHECK(!failed && failed.error().code == Errc::Invalid);
+    }
+
+    CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+}
+
+void runCase(std::string_view name) {
+    if (name == "transport_buffered_stream") testTransportBufferedStream();
+    else if (name == "transport_backpressure_cancel") testTransportBackpressureCancel();
+    else if (name == "transport_shutdown_watcher") testTransportShutdownWatcher();
+    else if (name == "identity_happy_wrong_drop") testIdentityHappyWrongDrop();
+    else if (name == "feed_text_msgpack_ping") testFeedTextMsgpackPing();
+    else if (name == "feed_resync_reconnect") testFeedResyncReconnect();
+    else if (name == "feed_unsubscribe_shutdown") testFeedUnsubscribeShutdown();
+    else if (name == "session_shared_trpc") testSessionSharedTrpc();
+    else throw std::runtime_error("unknown test case: " + std::string(name));
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    const WinsockGuard wsa;
+    (void)wsa;
+    try {
+        CHECK(argc == 2);
+        runCase(argv[1]);
+        std::cout << "PASS server_session_" << argv[1] << '\n';
+        return 0;
+    } catch (const std::exception& ex) {
+        std::cerr << "FAIL " << (argc > 1 ? argv[1] : "") << ": " << ex.what() << '\n';
+        return 1;
+    }
+}

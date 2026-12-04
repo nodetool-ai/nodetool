@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nodetool/media/cache.h>
+#include <nodetool/session/transport.h>
 
 #include <chrono>
 #include <filesystem>
@@ -13,49 +14,14 @@
 
 namespace nodetool::media::remote {
 
-// Immutable after handoff. signedOut must be nonblocking and thread-safe.
-struct Authorization {
-    std::string token;
-    std::function<bool()> signedOut;
-};
-using Authorizer = std::function<Result<Authorization>(std::stop_token)>;
-
-// Immutable wire values.
-struct Request {
-    std::string url;
-    std::map<std::string, std::string> headers;
-    Priority priority = Priority::Default;
-    bool head = false;
-    bool post = false;
-    std::string body;
-    // Runs once on Net with the status and lower-case headers before the first sink call.
-    // False ends the transfer before any body byte reaches the sink.
-    std::function<bool(int, const std::map<std::string, std::string>&)> accept;
-};
-
-// Immutable wire response, handed from Net to Work.
-struct Response {
-    int status = 0;
-    std::map<std::string, std::string> headers;
-    std::string body;
-    // False for a body that ends only at connection close: a cut connection looks the same.
-    bool framed = true;
-};
-
-// Transport invokes sink with bounded buffers. It resumes only after acknowledgement.
-using Sink = std::function<void(Bytes, std::function<void(Result<void>)>)>;
-using Reply = std::function<void(Result<Response>)>;
-using Send = std::function<void(Request, Sink, Reply, std::stop_token)>;
-
-// Thread-safe admission. Implementations never invoke sink or reply while holding a mutex.
-// shutdown stops every accepted request and returns within deadline.
-class Transport {
-public:
-    virtual ~Transport() = default;
-    virtual void send(Request request, Sink sink, Reply reply, std::stop_token stop) = 0;
-    virtual ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) = 0;
-    virtual void watchSession(std::function<bool()> signedOut, std::function<void()> expired) = 0;
-};
+using Authorization = nodetool::session::Authorization;
+using Authorizer = nodetool::session::Authorizer;
+using Request = nodetool::session::Request;
+using Response = nodetool::session::Response;
+using Sink = nodetool::session::Sink;
+using Reply = nodetool::session::Reply;
+using Send = nodetool::session::Send;
+using Transport = nodetool::session::Transport;
 
 // Immutable options. Authorizer runs only on Work. accountKey is the stable account ID.
 struct Options {
@@ -90,7 +56,7 @@ std::shared_ptr<cache::RangeFetcher> makeRangeFetcher(Send send, std::string url
 std::shared_ptr<cache::RangeFetcher> makeRangeFetcherAsync(Send send, std::string url,
     std::map<std::string, std::string> headers, AsyncRefresh refreshAsync);
 
-// Implemented in nodetool_media_store on top of nodetool_net (libcurl).
+// Forwards to nodetool::session::makeTransport.
 std::unique_ptr<Transport> makeNetTransport(unsigned connections = 6,
     std::chrono::milliseconds streamInactivityTimeout = std::chrono::seconds(30));
 Result<std::unique_ptr<MediaStore>> open(Options options, MediaGrants grants);

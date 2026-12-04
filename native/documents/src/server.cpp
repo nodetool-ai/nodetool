@@ -1,8 +1,7 @@
 #include <nodetool/documents/server.h>
 
-#include "identity_write.h"
-
 #include <nodetool/net/egress.h>
+#include <nodetool/session/identity.h>
 
 #include <nlohmann/json.hpp>
 
@@ -103,6 +102,27 @@ Result<Json> documentReply(Result<Response> response) {
 
 std::string routerOf(DocumentKind kind) { return std::string(trpcRouterName(kind)); }
 
+std::string_view resourceTypeOf(DocumentKind kind) noexcept {
+    switch (kind) {
+    case DocumentKind::Workflow: return "workflow";
+    case DocumentKind::Script: return "script";
+    case DocumentKind::Storyboard: return "storyboard";
+    case DocumentKind::ImageDocument: return "imagedocument";
+    case DocumentKind::Timeline: return "timelinesequence";
+    }
+    return {};
+}
+
+ChangeEvent mapEventKind(session::EventKind kind) noexcept {
+    switch (kind) {
+    case session::EventKind::Created: return ChangeEvent::Created;
+    case session::EventKind::Updated: return ChangeEvent::Updated;
+    case session::EventKind::Deleted: return ChangeEvent::Deleted;
+    case session::EventKind::Resync: return ChangeEvent::Resync;
+    }
+    return ChangeEvent::Updated;
+}
+
 std::string field(const Json& object, std::string_view camel, std::string_view snake) {
     if (!object.is_object()) return {};
     if (object.contains(camel)) return jsonString(object, camel);
@@ -139,54 +159,6 @@ struct StopLink {
     std::stop_callback<ForwardStop> second;
 };
 
-std::string percentEncode(std::string_view raw) {
-    static constexpr char kHex[] = "0123456789ABCDEF";
-    std::string out;
-    out.reserve(raw.size());
-    for (unsigned char c : raw) {
-        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
-            c == '-' || c == '_' || c == '.' || c == '~') {
-            out.push_back(static_cast<char>(c));
-        } else {
-            const unsigned v = c;
-            out.push_back('%');
-            out.push_back(kHex[(v >> 4U) & 0xfU]);
-            out.push_back(kHex[v & 0xfU]);
-        }
-    }
-    return out;
-}
-
-std::string queryUrl(std::string_view baseUrl, std::string_view procedure, const Json& input) {
-    const std::string pathAndQuery = "/trpc/" + std::string(procedure) + "?input=" + percentEncode(input.dump());
-    return nodetool::net::resolveRedirectUrl(baseUrl, pathAndQuery);
-}
-
-std::string hostOfOrigin(std::string_view origin) {
-    const auto sep = origin.find("://");
-    if (sep == std::string_view::npos) return {};
-    std::string_view authority = origin.substr(sep + 3);
-    if (!authority.empty() && authority.front() == '[') {
-        const auto close = authority.find(']');
-        if (close != std::string_view::npos) {
-            return std::string(authority.substr(1, close - 1));
-        }
-    }
-    if (const auto colon = authority.rfind(':'); colon != std::string_view::npos) {
-        return std::string(authority.substr(0, colon));
-    }
-    return std::string(authority);
-}
-
-bool isHttpOrigin(std::string_view origin) noexcept {
-    return origin.starts_with("http://") || origin.starts_with("https://");
-}
-
-bool loopbackOrigin(std::string_view origin) {
-    const std::string host = hostOfOrigin(origin);
-    return !host.empty() && nodetool::net::isLoopbackIpLiteral(host);
-}
-
 std::string newInstanceId() {
     std::random_device random;
     static constexpr char hex[] = "0123456789abcdef";
@@ -206,13 +178,24 @@ struct PendingRequest {
 
 // Thread-safe. mutex guards grants, authorizer queue, signedOut, and tracked cancellations.
 struct State : std::enable_shared_from_this<State> {
-    State(ServerOptions options, DocumentGrants initial, std::string normalizedOrigin)
-        : baseUrl(std::move(options.baseUrl)), baseOrigin(std::move(normalizedOrigin)), grants(std::move(initial)),
-          authorizer(std::move(options.authorizer)), token(std::move(options.token)),
-          work(std::make_shared<Lane>(options.workThreads ? options.workThreads : Lane::workThreads())),
-          net(options.transport ? std::move(options.transport) : makeTransport(options.connections)),
-          expectedInstance(std::move(options.expectedInstance)) {}
+    State(std::shared_ptr<session::ServerSession> srvSession,
+          bool ownsSrvSession,
+          std::string expectedInst,
+          unsigned workThreads,
+          DocumentGrants initial)
+        : session(std::move(srvSession)),
+          ownsSession(ownsSrvSession),
+          baseUrl(session->baseUrl()),
+          baseOrigin(session->baseOrigin()),
+          grants(std::move(initial)),
+          authorizer(session->authorizer()),
+          token(session->token()),
+          work(std::make_shared<Lane>(workThreads ? workThreads : Lane::workThreads())),
+          expectedInstance(std::move(expectedInst)) {}
 
+    // Shared with ServerSession callers when injected, or uniquely owned by this backend.
+    std::shared_ptr<session::ServerSession> session;
+    const bool ownsSession;
     const std::string baseUrl;
     const std::string baseOrigin;
     mutable std::mutex mutex;
@@ -221,7 +204,6 @@ struct State : std::enable_shared_from_this<State> {
     const std::string token;
     // Admitted continuations and facade have independent lifetimes.
     std::shared_ptr<Lane> work;
-    std::unique_ptr<Transport> net;
     const std::string expectedInstance;
     std::stop_source stop;
     std::vector<std::weak_ptr<nodetool::detail::TaskState>> cancellations;
@@ -276,7 +258,7 @@ struct State : std::enable_shared_from_this<State> {
         }
         const std::string resolved = nodetool::net::resolveRedirectUrl(baseUrl, request.url);
         const std::string resolvedOrigin = nodetool::net::originOf(resolved);
-        if (resolved.empty() || !isHttpOrigin(resolvedOrigin)) {
+        if (resolved.empty() || !session::isHttpOrigin(resolvedOrigin)) {
             reply(Error{Errc::Invalid, "unusable server URL", {}});
             return;
         }
@@ -334,17 +316,17 @@ struct State : std::enable_shared_from_this<State> {
         }
         if (!auth.token.empty()) pending.request.headers["authorization"] = "Bearer " + auth.token;
         if (auth.signedOut) {
-            net->watchSession(auth.signedOut, {});
+            session->transport().watchSession(auth.signedOut, {});
         }
         if (pending.identity) {
-            identityWrite(std::move(pending));
+            identityRequest(std::move(pending));
             return;
         }
         auto self = shared_from_this();
         const auto priority = std::min(pending.request.priority, Priority::Default);
         auto link = std::make_shared<StopLink>(stop.get_token(), pending.opStop);
         auto transferStop = link->source.get_token();
-        net->send(
+        session->transport().send(
             std::move(pending.request),
             [self, reply = std::move(pending.reply), priority, link](Result<Response> response) mutable {
                 auto deliver = std::make_shared<Reply>(std::move(reply));
@@ -359,34 +341,38 @@ struct State : std::enable_shared_from_this<State> {
             transferStop);
     }
 
-    // The instance proof and the authenticated request share one pinned keep-alive socket on a Work thread.
-    void identityWrite(PendingRequest pending) {
+    // The instance proof and the authenticated request share one pinned HTTP/1.1 socket via nodetool_net.
+    void identityRequest(PendingRequest pending) {
         auto self = shared_from_this();
-        auto deliver = std::make_shared<Reply>(std::move(pending.reply));
-        const Priority priority = pending.request.priority;
-        (void)post(
-            priority,
-            [self, pending = std::move(pending), deliver]() mutable {
-                StopLink link(self->stop.get_token(), pending.opStop);
-                auto written = internal::identityRequest(pending.request, self->expectedInstance, 30000,
-                                                         link.source.get_token());
-                if (self->expired()) {
-                    fire(deliver, Result<Response>(Error{Errc::SignedOut, "account signed out", {}}));
-                    return;
-                }
-                fire(deliver, std::move(written));
-            },
-            [deliver](Error error) { fire(deliver, Result<Response>(std::move(error))); });
+        const auto priority = std::min(pending.request.priority, Priority::Default);
+        auto link = std::make_shared<StopLink>(stop.get_token(), pending.opStop);
+        auto transferStop = link->source.get_token();
+        auto op = session::pinnedIdentityExchange(
+            *session->client(), std::move(pending.request), expectedInstance, 30000, std::move(transferStop));
+        (void)std::move(op).forward(
+            [self, reply = std::move(pending.reply), priority, link = std::move(link)](
+                Result<Response> response) mutable {
+                link.reset();
+                auto deliver = std::make_shared<Reply>(std::move(reply));
+                (void)self->post(
+                    priority,
+                    [self, deliver, response = std::move(response)]() mutable {
+                        if (self->expired()) fire(deliver, Result<Response>(Error{Errc::SignedOut, "account signed out", {}}));
+                        else fire(deliver, std::move(response));
+                    },
+                    [deliver](Error error) { fire(deliver, Result<Response>(std::move(error))); });
+            });
     }
 
     void mutate(std::string_view procedure, const Json& input, std::stop_token opStop,
                 std::function<void(Result<Json>)> done) {
-        Request post{nodetool::net::resolveRedirectUrl(baseUrl, "/trpc/" + std::string(procedure)),
+        Request post{session::trpcMutationUrl(baseUrl, procedure),
                      {},
                      Priority::Interactive,
                      false,
                      true,
-                     input.dump()};
+                     input.dump(),
+                     {}};
         request(
             std::move(post),
             [done = std::move(done)](Result<Response> response) { done(documentReply(std::move(response))); },  // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
@@ -411,9 +397,9 @@ public:
             completion.complete(*error);
             return op;
         }
-        const auto url = queryUrl(m_state->baseUrl, routerOf(kind) + ".get", Json{{"id", id}});
+        const auto url = session::trpcQueryUrl(m_state->baseUrl, routerOf(kind) + ".get", Json{{"id", id}}.dump());
         m_state->request(
-            Request{url, {}, p, false, false, {}},
+            Request{url, {}, p, false, false, {}, {}},
             [completion, kind, id](Result<Response> response) {
                 auto data = documentReply(std::move(response));
                 if (!data) {
@@ -478,9 +464,39 @@ public:
         return op;
     }
 
-    Subscription watch(DocumentKind, std::string, std::shared_ptr<Receiver>,
-                       std::function<void(const DocumentEvent&)>) override {
-        return {};
+    Subscription watch(DocumentKind kind, std::string id, std::shared_ptr<Receiver> on,
+                       std::function<void(const DocumentEvent&)> fn) override {
+        if (!on || !fn) return {};
+        const auto resType = resourceTypeOf(kind);
+        if (resType.empty()) return {};
+        auto state = m_state;
+        return m_state->session->watch(
+            {std::string(resType)},
+            std::move(on),
+            [state = std::move(state), kind, watchedId = std::move(id), fn = std::move(fn)](
+                const session::ResourceChangeEvent& ev) {
+                if (state->stop.stop_requested()) return;
+                if (denied(*state, kind, false)) return;
+                if (ev.event == session::EventKind::Resync) {
+                    DocumentEvent resync;
+                    resync.kind = kind;
+                    resync.event = ChangeEvent::Resync;
+                    fn(resync);
+                    return;
+                }
+                if (!watchedId.empty() && ev.id != watchedId) return;
+                DocumentEvent docEvent;
+                docEvent.kind = kind;
+                docEvent.id = ev.id;
+                docEvent.event = mapEventKind(ev.event);
+                if (docEvent.event != ChangeEvent::Deleted) {
+                    docEvent.revision.updatedAt = ev.updatedAt;
+                    docEvent.revision.schemaVersion = ev.schemaVersion;
+                }
+                docEvent.writerInstance = ev.writerInstance;
+                docEvent.ops = ev.ops;
+                fn(docEvent);
+            });
     }
 
     std::string_view backend() const noexcept override { return "server"; }
@@ -511,10 +527,11 @@ public:
 
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) override {
         requestStop();
-        const auto net = m_state->net->shutdown(deadline);
+        const auto sessionStatus =
+            m_state->ownsSession ? m_state->session->shutdown(deadline) : ShutdownStatus::Complete;
         const auto work = m_state->work->shutdown(deadline);
-        return net == ShutdownStatus::Complete && work == ShutdownStatus::Complete ? ShutdownStatus::Complete
-                                                                                   : ShutdownStatus::TimedOut;
+        return sessionStatus == ShutdownStatus::Complete && work == ShutdownStatus::Complete ? ShutdownStatus::Complete
+                                                                                             : ShutdownStatus::TimedOut;
     }
 
     Op<std::string> callTrpc(std::string procedure, std::string inputJson, bool mutation) {
@@ -536,9 +553,9 @@ public:
         if (mutation) {
             m_state->mutate(procedure, input, completion.stopToken(), std::move(deliver));
         } else {
-            const auto url = queryUrl(m_state->baseUrl, procedure, input);
+            const auto url = session::trpcQueryUrl(m_state->baseUrl, procedure, input.dump());
             m_state->request(
-                Request{url, {}, Priority::Interactive, false, false, {}},
+                Request{url, {}, Priority::Interactive, false, false, {}, {}},
                 [deliver = std::move(deliver)](Result<Response> response) {
                     deliver(documentReply(std::move(response)));
                 },
@@ -628,6 +645,10 @@ private:
 
 } // namespace
 
+std::unique_ptr<Transport> makeTransport(unsigned connections) {
+    return nodetool::session::makeTransport(connections);
+}
+
 void requestStop(Documents& documents) {
     if (auto* server = dynamic_cast<ServerDocuments*>(&documents)) server->requestStop();
 }
@@ -643,13 +664,36 @@ Op<std::string> callTrpc(Documents& documents, std::string procedure, std::strin
 }
 
 Result<std::unique_ptr<Documents>> open(ServerOptions options, DocumentGrants grants) {
-    const std::string origin = nodetool::net::originOf(options.baseUrl);
-    if (!isHttpOrigin(origin) || (options.authorizer && options.accountKey.empty()) ||
-        (!loopbackOrigin(origin) && options.token.empty() && options.accountKey.empty())) {
-        return Error{Errc::Invalid, "server Documents needs a valid base URL and credentials for remote hosts", {}};
+    std::shared_ptr<session::ServerSession> srvSession;
+    bool ownsSession = false;
+    std::string expectedInstance = options.expectedInstance;
+
+    if (options.session) {
+        srvSession = std::move(options.session);
+        ownsSession = false;
+        if (expectedInstance.empty()) {
+            expectedInstance = srvSession->expectedInstance();
+        }
+    } else {
+        session::SessionOptions sessionOpts;
+        sessionOpts.baseUrl = std::move(options.baseUrl);
+        sessionOpts.authorizer = std::move(options.authorizer);
+        sessionOpts.token = std::move(options.token);
+        sessionOpts.accountKey = std::move(options.accountKey);
+        sessionOpts.expectedInstance = expectedInstance;
+        sessionOpts.connections = options.connections;
+        sessionOpts.transport = std::move(options.transport);
+        auto created = session::ServerSession::create(std::move(sessionOpts));
+        if (!created) {
+            return created.error();
+        }
+        srvSession = std::move(created).value();
+        ownsSession = true;
     }
+
     try {
-        auto state = std::make_shared<State>(std::move(options), std::move(grants), origin);
+        auto state = std::make_shared<State>(
+            std::move(srvSession), ownsSession, std::move(expectedInstance), options.workThreads, std::move(grants));
         return std::unique_ptr<Documents>(std::make_unique<ServerDocuments>(std::move(state), newInstanceId()));
     } catch (const std::exception& error) {
         return Error{Errc::Internal, error.what(), {}};

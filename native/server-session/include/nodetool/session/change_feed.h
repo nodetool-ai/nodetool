@@ -1,0 +1,77 @@
+#pragma once
+
+#include <nodetool/core/lane.h>
+#include <nodetool/core/result.h>
+#include <nodetool/net/client.h>
+#include <nodetool/session/transport.h>
+
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace nodetool::session {
+
+// Immutable event kind delivered by ResourceChangeFeed.
+enum class EventKind : std::uint8_t { Created, Updated, Deleted, Resync };
+
+// Immutable server resource_change / resource_resync notification.
+struct ResourceChangeEvent {
+    std::string resourceType;    // lowercased model class name, e.g. "timelinesequence"
+    std::string id;              // empty for Resync
+    EventKind event = EventKind::Updated;
+    std::string updatedAt;
+    int schemaVersion = 0;
+    std::string writerInstance;
+    Bytes ops;                   // JSON bytes of ops array when present
+};
+
+// Immutable configuration for ResourceChangeFeed.
+struct ChangeFeedOptions {
+    std::string baseUrl;
+    Authorizer authorizer;
+    std::string token;
+    // Optional shared net::Client for inheriting defaults; when null, WebSocket::connect is used directly.
+    std::shared_ptr<nodetool::net::Client> client;
+    std::chrono::milliseconds initialBackoff{100};
+    std::chrono::milliseconds maxBackoff{30000};
+    std::chrono::milliseconds connectTimeout{15000};
+    std::chrono::milliseconds pingInterval{30000};
+};
+
+// Thread-safe lazy WebSocket client for NodeTool's /ws resource_change feed.
+// Connects lazily on the first subscribe() call; never opens a socket when unused.
+// Callbacks are always delivered via each subscriber's Receiver::post() without holding
+// any internal mutex. Dropping the returned Subscription unsubscribes immediately.
+class ResourceChangeFeed {
+public:
+    explicit ResourceChangeFeed(ChangeFeedOptions options);
+    ResourceChangeFeed(const ResourceChangeFeed&) = delete;
+    ResourceChangeFeed& operator=(const ResourceChangeFeed&) = delete;
+    ~ResourceChangeFeed();
+
+    // Subscribes to all resource_change and resource_resync events.
+    Subscription subscribe(std::shared_ptr<Receiver> on,
+                           std::function<void(const ResourceChangeEvent&)> fn);
+
+    // Subscribes to resource_change events whose lowercased resourceType matches an entry in
+    // `resourceTypes` (empty matches all). Resync events are always delivered to every active subscriber.
+    Subscription subscribe(std::vector<std::string> resourceTypes,
+                           std::shared_ptr<Receiver> on,
+                           std::function<void(const ResourceChangeEvent&)> fn);
+
+    // Stops reconnects, closes any open WebSocket, and joins the supervisor thread within deadline.
+    ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline =
+                                std::chrono::steady_clock::time_point::max());
+
+private:
+    struct State;
+    // Shared with the lazy supervisor thread and Subscription guards so drop/shutdown unwind cleanly.
+    std::shared_ptr<State> m_state;
+    std::timed_mutex m_shutdownMutex;
+};
+
+} // namespace nodetool::session

@@ -14,10 +14,10 @@ if(NOT TARGET nodetool_core)
     set(BUILD_TESTING "${_media_store_saved_build_testing}")
 endif()
 
-if(NOT TARGET nodetool_net)
+if(NOT TARGET nodetool_server_session)
     set(_media_store_saved_build_testing "${BUILD_TESTING}")
     set(BUILD_TESTING OFF)
-    add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../net" "${CMAKE_CURRENT_BINARY_DIR}/nodetool_net" EXCLUDE_FROM_ALL)
+    add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../server-session" "${CMAKE_CURRENT_BINARY_DIR}/nodetool_server_session" EXCLUDE_FROM_ALL)
     set(BUILD_TESTING "${_media_store_saved_build_testing}")
 endif()
 
@@ -35,7 +35,7 @@ endif()
 
 # Media-store library: 100% Qt-free.
 # Owns MediaStore, MediaLease, ByteReader, MediaGrants, Cache, Partial, RangeScheduler,
-# local-file store, fake store, transport-agnostic RangeFetcher, and the nodetool_net remote store.
+# local-file store, fake store, transport-agnostic RangeFetcher, and the nodetool_server_session remote store.
 add_library(nodetool_media_store STATIC
     src/media.cpp
     src/cache.cpp
@@ -43,7 +43,6 @@ add_library(nodetool_media_store STATIC
     src/local.cpp
     src/fake.cpp
     src/range_fetcher.cpp
-    src/remote_net_transport.cpp
     src/remote_store.cpp
 )
 target_include_directories(nodetool_media_store PUBLIC include)
@@ -52,8 +51,8 @@ if(UNIX)
 endif()
 target_compile_features(nodetool_media_store PUBLIC cxx_std_20)
 target_link_libraries(nodetool_media_store
-    PUBLIC nodetool_core
-    PRIVATE nodetool_net nlohmann_json::nlohmann_json
+    PUBLIC nodetool_core nodetool_server_session
+    PRIVATE nlohmann_json::nlohmann_json
 )
 if(NOT MSVC)
     target_compile_options(nodetool_media_store PRIVATE -Wall -Wextra)

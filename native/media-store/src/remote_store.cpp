@@ -1134,6 +1134,10 @@ private:
 
 } // namespace
 
+std::unique_ptr<Transport> makeNetTransport(unsigned connections, std::chrono::milliseconds streamInactivityTimeout) {
+    return nodetool::session::makeTransport(connections, streamInactivityTimeout);
+}
+
 Result<std::unique_ptr<MediaStore>> open(Options options, MediaGrants grants) {
     const auto base = parseBaseUrl(options.baseUrl);
     if (!base || options.cacheRoot.empty() || (options.authorizer && options.accountKey.empty()) ||

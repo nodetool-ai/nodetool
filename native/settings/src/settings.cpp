@@ -1,6 +1,7 @@
 #include "nodetool/settings/settings.h"
 
 #include "nodetool/core/lane.h"
+#include "nodetool/session/session.h"
 
 #include <nlohmann/json.hpp>
 
@@ -154,6 +155,8 @@ private:
 class MemorySettings final : public Settings {
 public:
     explicit MemorySettings(std::shared_ptr<settings::MemoryStore> store) : m_store(std::move(store)) {}
+    MemorySettings(const MemorySettings&) = delete;
+    MemorySettings& operator=(const MemorySettings&) = delete;
     ~MemorySettings() override { (void)m_lane.shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)); }
     Op<Bytes> list() override {
         return m_lane.submit<Bytes>(Priority::Interactive, [store = m_store](std::stop_token) {
@@ -198,6 +201,14 @@ namespace settings {
 
 std::unique_ptr<Settings> module(ModuleCall call) { return std::make_unique<ModuleSettings>(std::move(call)); }
 std::unique_ptr<Settings> server(SettingsCall call) { return std::make_unique<ServerSettings>(std::move(call)); }
+std::unique_ptr<Settings> server(std::shared_ptr<nodetool::session::ServerSession> session) {
+    return server([session = std::move(session)](std::string procedure, std::string input, bool mutation) {
+        if (!session) {
+            return failed<std::string>(Error{Errc::Invalid, "settings session is null", {}});
+        }
+        return session->callTrpc(std::move(procedure), std::move(input), mutation);
+    });
+}
 std::shared_ptr<MemoryStore> memoryStore() { return std::make_shared<MemoryStore>(); }
 std::unique_ptr<Settings> memory(std::shared_ptr<MemoryStore> store) { return std::make_unique<MemorySettings>(std::move(store)); }
 

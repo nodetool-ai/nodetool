@@ -1,14 +1,16 @@
 // Server Documents against a loopback server that answers in the tRPC router's
 // wire format, including /ready HMAC-SHA256 instance proof on the same connection.
 #include <nodetool/documents/server.h>
+#include <nodetool/session/identity.h>
 
-#include "identity_write.h"
 #include "test_platform.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <bit>
 #include <cctype>
 #include <charconv>
 #include <chrono>
@@ -124,6 +126,94 @@ std::string jsonString(const Json& obj, std::string_view key) {
     return it->get<std::string>();
 }
 
+std::array<std::uint8_t, 20> sha1Digest(std::string_view input) {
+    std::array<std::uint32_t, 5> h = {
+        0x67452301U, 0xEFCDAB89U, 0x98BADCFEU, 0x10325476U, 0xC3D2E1F0U,
+    };
+    std::vector<std::uint8_t> msg(input.size());
+    if (!input.empty()) std::memcpy(msg.data(), input.data(), input.size());
+    const std::uint64_t bitLen = static_cast<std::uint64_t>(msg.size()) * 8U;
+    msg.push_back(0x80U);
+    while ((msg.size() % 64U) != 56U) msg.push_back(0x00U);
+    for (int i = 7; i >= 0; --i) {
+        msg.push_back(static_cast<std::uint8_t>((bitLen >> static_cast<unsigned>(i * 8)) & 0xFFU));
+    }
+    for (std::size_t chunk = 0; chunk < msg.size(); chunk += 64U) {
+        std::array<std::uint32_t, 80> w{};
+        for (std::size_t i = 0; i < 16U; ++i) {
+            const std::size_t off = chunk + i * 4U;
+            w[i] = (static_cast<std::uint32_t>(msg[off]) << 24U) |
+                   (static_cast<std::uint32_t>(msg[off + 1U]) << 16U) |
+                   (static_cast<std::uint32_t>(msg[off + 2U]) << 8U) |
+                   static_cast<std::uint32_t>(msg[off + 3U]);
+        }
+        for (std::size_t i = 16U; i < 80U; ++i) {
+            w[i] = std::rotl(w[i - 3U] ^ w[i - 8U] ^ w[i - 14U] ^ w[i - 16U], 1);
+        }
+        std::uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
+        for (std::size_t i = 0; i < 80U; ++i) {
+            std::uint32_t f = 0, k = 0;
+            if (i < 20U) { f = (b & c) | ((~b) & d); k = 0x5A827999U; }
+            else if (i < 40U) { f = b ^ c ^ d; k = 0x6ED9EBA1U; }
+            else if (i < 60U) { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDCU; }
+            else { f = b ^ c ^ d; k = 0xCA62C1D6U; }
+            const std::uint32_t temp = std::rotl(a, 5) + f + e + k + w[i];
+            e = d; d = c; c = std::rotl(b, 30); b = a; a = temp;
+        }
+        h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e;
+    }
+    std::array<std::uint8_t, 20> out{};
+    for (std::size_t i = 0; i < 5U; ++i) {
+        out[i * 4U] = static_cast<std::uint8_t>((h[i] >> 24U) & 0xFFU);
+        out[i * 4U + 1U] = static_cast<std::uint8_t>((h[i] >> 16U) & 0xFFU);
+        out[i * 4U + 2U] = static_cast<std::uint8_t>((h[i] >> 8U) & 0xFFU);
+        out[i * 4U + 3U] = static_cast<std::uint8_t>(h[i] & 0xFFU);
+    }
+    return out;
+}
+
+std::string base64Encode(std::span<const std::uint8_t> data) {
+    static constexpr char kTab[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve(((data.size() + 2U) / 3U) * 4U);
+    for (std::size_t i = 0; i < data.size(); i += 3U) {
+        const std::uint32_t b0 = data[i];
+        const std::uint32_t b1 = (i + 1U < data.size()) ? data[i + 1U] : 0U;
+        const std::uint32_t b2 = (i + 2U < data.size()) ? data[i + 2U] : 0U;
+        const std::uint32_t triple = (b0 << 16U) | (b1 << 8U) | b2;
+        out.push_back(kTab[(triple >> 18U) & 0x3FU]);
+        out.push_back(kTab[(triple >> 12U) & 0x3FU]);
+        out.push_back((i + 1U < data.size()) ? kTab[(triple >> 6U) & 0x3FU] : '=');
+        out.push_back((i + 2U < data.size()) ? kTab[triple & 0x3FU] : '=');
+    }
+    return out;
+}
+
+std::string wsAcceptKey(std::string_view clientKey) {
+    const auto digest = sha1Digest(std::string(clientKey) + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+    return base64Encode(digest);
+}
+
+std::string encodeServerWsText(std::string_view payload) {
+    std::string frame;
+    frame.push_back(static_cast<char>(0x81U));
+    if (payload.size() < 126U) {
+        frame.push_back(static_cast<char>(payload.size()));
+    } else {
+        frame.push_back(static_cast<char>(126U));
+        frame.push_back(static_cast<char>((payload.size() >> 8U) & 0xFFU));
+        frame.push_back(static_cast<char>(payload.size() & 0xFFU));
+    }
+    frame.append(payload);
+    return frame;
+}
+
+class InlineReceiver final : public Receiver {
+public:
+    void post(std::function<void()> fn) override { fn(); }
+    std::thread::id callbackThread() const noexcept override { return std::this_thread::get_id(); }
+};
+
 } // namespace
 
 template<> struct nodetool::documents::DocumentCodec<SampleDoc> {
@@ -208,6 +298,7 @@ public:
         int accepted = 0;                  // guarded by mutex
         bool sawAuthOnReady = false;       // guarded by mutex
         std::string lastPostAuth;          // guarded by mutex
+        int wsConnections = 0;             // guarded by mutex
         std::vector<std::jthread> workers; // guarded by mutex
 
         static bool recvSome(tp::SocketHandle fd, std::string& buf, const std::atomic<bool>& stopFlag) {
@@ -266,6 +357,7 @@ public:
                 std::size_t contentLength = 0;
                 std::string nonce;
                 std::string authorization;
+                std::string wsKey;
                 if (lineEnd != std::string::npos) {
                     std::size_t pos = lineEnd + 2;
                     while (pos < head.size()) {
@@ -283,6 +375,8 @@ public:
                                 nonce = val;
                             } else if (name == "authorization") {
                                 authorization = val;
+                            } else if (name == "sec-websocket-key") {
+                                wsKey = val;
                             }
                         }
                         if (next == std::string::npos) break;
@@ -297,6 +391,56 @@ public:
                 buffer.erase(0, end + 4 + contentLength);
 
                 const std::string path = pathOfTarget(target);
+                if (!wsKey.empty() && path == "/ws") {
+                    const std::string upgrade =
+                        "HTTP/1.1 101 Switching Protocols\r\n"
+                        "Upgrade: websocket\r\n"
+                        "Connection: Upgrade\r\n"
+                        "Sec-WebSocket-Accept: " +
+                        wsAcceptKey(wsKey) + "\r\n\r\n";
+                    if (!tp::sendAll(client.get(), upgrade)) return;
+                    int connIdx = 0;
+                    {
+                        std::lock_guard lock(mutex);
+                        connIdx = ++wsConnections;
+                    }
+                    // Consume client's initial set_mode frame bytes (best-effort short read).
+                    (void)recvSome(client.get(), buffer, stop);
+                    if (connIdx == 1) {
+                        // Send timeline updated for t1 (matches), t2 (filtered out), and workflow (filtered out).
+                        (void)tp::sendAll(
+                            client.get(),
+                            encodeServerWsText(
+                                R"({"type":"resource_change","resource_type":"timelinesequence","event":"updated",)"
+                                R"("resource":{"id":"t1","updated_at":"2026-12-04T10:00:00Z"},)"
+                                R"("schema_version":4,"writer_instance":"remote-editor","ops":[{"op":"add"}]})"));
+                        (void)tp::sendAll(
+                            client.get(),
+                            encodeServerWsText(
+                                R"({"type":"resource_change","resource_type":"timelinesequence","event":"updated",)"
+                                R"("resource":{"id":"t2","updated_at":"2026-12-04T10:00:01Z"}})"));
+                        (void)tp::sendAll(
+                            client.get(),
+                            encodeServerWsText(
+                                R"({"type":"resource_change","resource_type":"workflow","event":"created",)"
+                                R"("resource":{"id":"w1","updated_at":"2026-12-04T10:00:02Z"}})"));
+                        (void)tp::sendAll(
+                            client.get(),
+                            encodeServerWsText(R"({"type":"resource_resync"})"));
+                        (void)tp::sendAll(
+                            client.get(),
+                            encodeServerWsText(
+                                R"({"type":"resource_change","resource_type":"timelinesequence","event":"deleted",)"
+                                R"("resource":{"id":"t1"}})"));
+                    }
+                    while (!stop.load(std::memory_order_acquire)) {
+                        if (tp::pollReadable(client.get(), 20) > 0) {
+                            char tmp[64];
+                            if (tp::recvChunk(client.get(), tmp, sizeof(tmp)) <= 0) return;
+                        }
+                    }
+                    return;
+                }
                 if (method == "GET" && path == "/ready") {
                     if (!authorization.empty()) {
                         std::lock_guard lock(mutex);
@@ -304,7 +448,7 @@ public:
                     }
                     std::string extra;
                     if (!secret.empty() && !nonce.empty()) {
-                        const std::string proof = server::internal::hmacSha256Hex(secret, nonce);
+                        const std::string proof = nodetool::session::hmacSha256Hex(secret, nonce);
                         extra = "x-nodetool-instance-proof: " + proof + "\r\n";
                         provedOnConnection = true;
                     }
@@ -431,6 +575,11 @@ public:
         return m_state->lastPostAuth;
     }
 
+    int wsConnections() const {
+        std::lock_guard lock(m_state->mutex);
+        return m_state->wsConnections;
+    }
+
 private:
     // Shared weakly with accept and per-connection worker threads.
     std::shared_ptr<State> m_state;
@@ -440,7 +589,7 @@ private:
 // Socket-free scripted Transport for protocol unit test.
 class ScriptedTransport final : public server::Transport {
 public:
-    void send(server::Request request, server::Reply reply, std::stop_token) override {
+    void send(server::Request request, server::Sink, server::Reply reply, std::stop_token) override {
         {
             std::lock_guard lock(m_mutex);
             m_last = request;
@@ -494,7 +643,7 @@ void run(const std::string& name) {
               ShutdownStatus::Complete);
         bool reentered = false;
         transport->send(
-            server::Request{"http://127.0.0.1:1/trpc/timeline.get", {}, Priority::Interactive, false, false, {}},
+            server::Request{"http://127.0.0.1:1/trpc/timeline.get", {}, Priority::Interactive, false, false, {}, {}},
             [&](Result<server::Response> res) {
                 CHECK(!res && res.error().code == Errc::Cancelled);
                 // Re-entering transport->watchSession acquires m_state->mutex; deadlocks if held during reply.
@@ -684,7 +833,7 @@ void run(const std::string& name) {
         CHECK(woDocs->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
     } else if (name == "identity") {
         // RFC 4231 Test Case 2: HMAC-SHA256("Jefe", "what do ya want for nothing?")
-        CHECK(server::internal::hmacSha256Hex("Jefe", "what do ya want for nothing?") ==
+        CHECK(nodetool::session::hmacSha256Hex("Jefe", "what do ya want for nothing?") ==
               "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
         auto result = save("t", kMutation, "r0");
         CHECK(result && result.value().revision.updatedAt == "2026-12-03T10:00:03.000Z");
@@ -727,6 +876,42 @@ void run(const std::string& name) {
         CHECK(router.acceptedCount() == 1);
         CHECK(router.postCount() == 0);
         CHECK(!router.sawAuthOnReady());
+    } else if (name == "watch") {
+        // Verify lazy WS connection: zero WS connections before watch().
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        CHECK(router.wsConnections() == 0);
+
+        auto rx = std::make_shared<InlineReceiver>();
+        std::mutex evMutex;
+        std::condition_variable evCv;
+        std::vector<DocumentEvent> events;
+        auto sub = docs->watch(DocumentKind::Timeline, "t1", rx, [&](const DocumentEvent& ev) {
+            std::lock_guard lock(evMutex);
+            events.push_back(ev);
+            evCv.notify_all();
+        });
+        {
+            std::unique_lock lock(evMutex);
+            CHECK(evCv.wait_for(lock, std::chrono::seconds(5), [&] { return events.size() >= 3; }));
+            // [0]: Updated for t1 (t2 and workflow were filtered out)
+            CHECK(events[0].kind == DocumentKind::Timeline);
+            CHECK(events[0].id == "t1");
+            CHECK(events[0].event == ChangeEvent::Updated);
+            CHECK(events[0].revision.updatedAt == "2026-12-04T10:00:00Z");
+            CHECK(events[0].revision.schemaVersion == 4);
+            CHECK(events[0].writerInstance == "remote-editor");
+            CHECK(textOf(events[0].ops).find("add") != std::string::npos);
+            // [1]: Resync
+            CHECK(events[1].kind == DocumentKind::Timeline);
+            CHECK(events[1].id.empty());
+            CHECK(events[1].event == ChangeEvent::Resync);
+            // [2]: Deleted for t1 (revision cleared)
+            CHECK(events[2].kind == DocumentKind::Timeline);
+            CHECK(events[2].id == "t1");
+            CHECK(events[2].event == ChangeEvent::Deleted);
+            CHECK(events[2].revision.updatedAt.empty());
+        }
+        CHECK(router.wsConnections() == 1);
     } else {
         throw std::runtime_error("unknown case");
     }

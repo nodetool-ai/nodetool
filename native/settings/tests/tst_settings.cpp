@@ -1,6 +1,7 @@
 // Settings: the module backend over a fake module call, the server backend
 // over a fake tRPC call, and the memory fake.
 #include "nodetool/settings/settings.h"
+#include "nodetool/session/session.h"
 
 #include <nlohmann/json.hpp>
 
@@ -84,6 +85,37 @@ void server() {
     require(calls.back() == std::pair<std::string, bool>{"settings.toolPermissions.set", true}, "set is a mutation");
 }
 
+void sessionTest() {
+    class ScriptedTransport final : public session::Transport {
+    public:
+        void send(session::Request req, session::Sink, session::Reply reply, std::stop_token) override {
+            if (req.url.find("settings.toolPermissions.list") != std::string::npos ||
+                req.url.find("settings.toolPermissions.set") != std::string::npos) {
+                reply(session::Response{
+                    200,
+                    {{"content-type", "application/json"}},
+                    R"({"result":{"data":{"groups":[{"id":"web","title":"Web","tools":[)"
+                    R"({"name":"web_fetch","description":"","category":"external","rule":"always_allow"}]}]}}})",
+                    true});
+                return;
+            }
+            reply(session::Response{200, {{"content-type", "application/json"}}, R"({"result":{"data":{"settings":[]}}})", true});
+        }
+        ShutdownStatus shutdown(std::chrono::steady_clock::time_point) override { return ShutdownStatus::Complete; }
+        void watchSession(std::function<bool()>, std::function<void()>) override {}
+    };
+    session::SessionOptions opts;
+    opts.baseUrl = "http://127.0.0.1:18080";
+    opts.transport = std::make_unique<ScriptedTransport>();
+    auto created = session::ServerSession::create(std::move(opts));
+    require(created.has_value(), "session create");
+    auto s = settings::server(created.value());
+    auto listed = s->alwaysAllowed().wait();
+    require(listed && listed.value() == std::vector<std::string>{"web_fetch"}, "session settings list");
+    require(created.value()->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
+            ShutdownStatus::Complete, "session shutdown");
+}
+
 void memory() {
     auto store = settings::memoryStore();
     {
@@ -117,18 +149,22 @@ void concurrent() {
 } // namespace
 
 int main(int argc, char** argv) {
-    const std::string which = argc > 1 ? argv[1] : "";
     try {
+        const std::string which = argc > 1 ? argv[1] : "";
         if (which == "module") module();
         else if (which == "corrupt") corrupt();
         else if (which == "server") server();
+        else if (which == "session") sessionTest();
         else if (which == "memory") memory();
         else if (which == "concurrent") concurrent();
         else { std::cerr << "unknown case " << which << "\n"; return 2; }
+        std::cout << "ok " << which << "\n";
+        return 0;
     } catch (const std::exception& e) {
-        std::cerr << "FAIL " << which << ": " << e.what() << "\n";
+        std::cerr << "FAIL: " << e.what() << "\n";
+        return 1;
+    } catch (...) {
+        std::cerr << "FAIL: unknown exception\n";
         return 1;
     }
-    std::cout << "ok " << which << "\n";
-    return 0;
 }
