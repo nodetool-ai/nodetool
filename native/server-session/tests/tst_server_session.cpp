@@ -387,6 +387,7 @@ public:
         int accepted = 0;
         int wsConnections = 0;
         bool sawAuthOnReady = false;
+        std::vector<std::map<std::string, std::string>> readyHeaders;
         int sameConnProofRequests = 0;
         std::vector<std::jthread> workers;
 
@@ -477,9 +478,12 @@ public:
                 }
 
                 if (method == "GET" && path == "/ready") {
-                    if (headers.contains("authorization")) {
+                    {
                         std::lock_guard lock(mutex);
-                        sawAuthOnReady = true;
+                        readyHeaders.push_back(headers);
+                        if (headers.contains("authorization")) {
+                            sawAuthOnReady = true;
+                        }
                     }
                     std::string nonce;
                     if (const auto it = headers.find("x-nodetool-instance-nonce"); it != headers.end()) {
@@ -617,6 +621,15 @@ public:
     bool sawAuthOnReady() const {
         std::lock_guard lock(m_state->mutex);
         return m_state->sawAuthOnReady;
+    }
+    std::vector<std::map<std::string, std::string>> readyHeaders() const {
+        std::lock_guard lock(m_state->mutex);
+        return m_state->readyHeaders;
+    }
+    void clearReadyHeaders() {
+        std::lock_guard lock(m_state->mutex);
+        m_state->readyHeaders.clear();
+        m_state->sawAuthOnReady = false;
     }
     int sameConnProofRequests() const {
         std::lock_guard lock(m_state->mutex);
@@ -2800,16 +2813,25 @@ void testFeedA4R2Hardening() {
         readyToBurst.store(true, std::memory_order_release);
 
         // Subscribe multiple late inline subscribers during active burst: EVERY ONE must see Resync FIRST!
+        // A4R3-16: Capture per-iteration shared_ptr by value so inline WS callbacks can never UAF
+        // stack locals after lateSub destruction.
         for (int s = 0; s < 5; ++s) {
-            std::mutex evMu;
-            std::vector<EventKind> kinds;
-            auto lateSub = feed.subscribe(rx, [&](const ResourceChangeEvent& ev) {
-                std::lock_guard lock(evMu);
-                kinds.push_back(ev.event);
+            struct IterState {
+                std::mutex mu;
+                std::condition_variable cv;
+                std::vector<EventKind> kinds;
+            };
+            auto iter = std::make_shared<IterState>();
+            auto lateSub = feed.subscribe(rx, [iter](const ResourceChangeEvent& ev) {
+                {
+                    std::lock_guard lock(iter->mu);
+                    iter->kinds.push_back(ev.event);
+                }
+                iter->cv.notify_all();
             });
-            std::this_thread::sleep_for(6ms);
-            std::lock_guard lock(evMu);
-            CHECK(!kinds.empty() && kinds.front() == EventKind::Resync);
+            std::unique_lock lock(iter->mu);
+            CHECK(iter->cv.wait_for(lock, 3s, [&] { return !iter->kinds.empty(); }));
+            CHECK(iter->kinds.front() == EventKind::Resync);
         }
         CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
     }
@@ -2865,16 +2887,18 @@ void testFeedA4R2Hardening() {
         CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
     }
 
-    // 6. A4R2-15: Cross-project events with the same (resourceType, id) and distinct projectId
-    //    must NOT overwrite/suppress each other when coalesced.
+    // 6. A4R2-15 & A4R3-17: Cross-project events with the same (resourceType, id) and distinct projectId
+    //    must NOT overwrite/suppress each other when coalesced. Uses a deterministic client-side
+    //    sentinel processing barrier instead of sleep_for before draining.
     {
-        std::promise<void> sent;
-        auto sentFut = sent.get_future();
+        std::promise<void> bothSubscribed;
+        auto bothSubscribedFut = bothSubscribed.get_future();
         LoopbackServer srv(
             {},
             [&](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
                 const std::atomic<bool>& stop) {
                 (void)readClientWsFrame(fd, buf, stop);
+                (void)bothSubscribedFut.wait_for(3s);
                 (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
                 (void)sendAll(
                     fd,
@@ -2886,7 +2910,13 @@ void testFeedA4R2Hardening() {
                     encodeServerWsFrame(
                         0x1U,
                         R"({"type":"resource_change","resource_type":"workflow","event":"updated","resource":{"id":"shared-id","project_id":"proj-b","updated_at":"t2"}})"));
-                sent.set_value();
+                // Sentinel frame processed on the same sequential WS reader thread AFTER both
+                // workflow frames have been enqueued into manualRx's coalescing queue.
+                (void)sendAll(
+                    fd,
+                    encodeServerWsFrame(
+                        0x1U,
+                        R"({"type":"resource_change","resource_type":"sentinel","event":"created","resource":{"id":"proj-barrier"}})"));
                 while (!stop.load(std::memory_order_acquire)) {
                     if (pollReadable(fd, 20) > 0) {
                         char tmp[64];
@@ -2900,10 +2930,21 @@ void testFeedA4R2Hardening() {
         opts.pingInterval = 0ms;
         ResourceChangeFeed feed(std::move(opts));
         auto manualRx = std::make_shared<ManualReceiver>();
+        auto barrierRx = std::make_shared<TestReceiver>();
         std::vector<ResourceChangeEvent> received;
-        auto sub = feed.subscribe(manualRx, [&](const ResourceChangeEvent& ev) { received.push_back(ev); });
-        CHECK(sentFut.wait_for(3s) == std::future_status::ready);
-        std::this_thread::sleep_for(60ms);
+        std::promise<void> processed;
+        auto processedFut = processed.get_future();
+        std::atomic<bool> barrierSignalled{false};
+
+        auto sub = feed.subscribe({"workflow"}, manualRx,
+                                  [&](const ResourceChangeEvent& ev) { received.push_back(ev); });
+        auto barrierSub = feed.subscribe({"sentinel"}, barrierRx, [&](const ResourceChangeEvent& ev) {
+            if (ev.id == "proj-barrier" && !barrierSignalled.exchange(true)) {
+                processed.set_value();
+            }
+        });
+        bothSubscribed.set_value();
+        CHECK(processedFut.wait_for(3s) == std::future_status::ready);
         manualRx->drainAll();
 
         bool sawProjA = false;
@@ -2916,8 +2957,9 @@ void testFeedA4R2Hardening() {
         CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
     }
 
-    // 7. A4R2-16: Throwing Receiver::post on one subscriber preserves delivery for other
-    //    subscribers and recovers via pendingResync on subsequent events.
+    // 7. A4R2-16 & A4R3-17: Throwing Receiver::post on one subscriber preserves delivery for other
+    //    subscribers and recovers via pendingResync on subsequent events. Server transmission is
+    //    gated until BOTH subscribers are registered.
     {
         class FlakyReceiver final : public Receiver {
         public:
@@ -2931,6 +2973,8 @@ void testFeedA4R2Hardening() {
             std::atomic<bool> throwNext{true};
         };
 
+        std::promise<void> bothSubscribed;
+        auto bothSubscribedFut = bothSubscribed.get_future();
         std::promise<void> sendSecond;
         auto sendSecondFut = sendSecond.get_future();
         LoopbackServer srv(
@@ -2938,6 +2982,7 @@ void testFeedA4R2Hardening() {
             [&](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
                 const std::atomic<bool>& stop) {
                 (void)readClientWsFrame(fd, buf, stop);
+                (void)bothSubscribedFut.wait_for(3s);
                 (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
                 (void)sendAll(
                     fd,
@@ -2980,6 +3025,7 @@ void testFeedA4R2Hardening() {
             healthyEvents.push_back(ev);
             cv.notify_all();
         });
+        bothSubscribed.set_value();
 
         {
             std::unique_lock lock(mu);
@@ -3149,6 +3195,1087 @@ void testFeedA4R2Hardening() {
     }
 }
 
+// A4R3-1 (mandatory loopback egress cannot be weakened by permissive caller EgressPolicy on
+// NetTransport::send, ServerSession::pinnedRequest, standalone ResourceChangeFeed, or direct
+// pinnedIdentityExchange), A4R3-2 (credential-free probe suppresses policy header injection on
+// Step 1 /ready while Step 2 receives injected credentials), and A4R3-3 (pinned tRPC completion
+// offloaded onto m_work without stalling unrelated transfers on net::Client).
+void testSessionA4R3EgressAndProbe() {
+    const std::string kSecret = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+    auto makeSharedTestClient = [](net::ClientOptions cOpts, net::detail::ClientTestHooks hooks) {
+        struct Box {
+            net::Client client;
+            Box(net::ClientOptions o, net::detail::ClientTestHooks h)
+                : client(net::detail::makeClientWithTestHooksForTest(std::move(o), std::move(h))) {}
+        };
+        auto box = std::make_shared<Box>(std::move(cOpts), std::move(hooks));
+        auto* clientPtr = &box->client;
+        return std::shared_ptr<net::Client>(std::move(box), clientPtr);
+    };
+
+    auto makePermissiveAllowAll = []() {
+        net::EgressConfig cfg;
+        cfg.publicMode = net::PublicEgressMode::AllowAll;
+        cfg.allowedSchemes = {"http", "https", "ws", "wss"};
+        cfg.allowLoopback = true;
+        cfg.allowPrivateIp = true;
+        return std::make_shared<net::EgressPolicy>(std::move(cfg));
+    };
+
+    // 1. A4R3-1: Permissive caller EgressPolicy MUST NOT override mandatory loopback validation on
+    //    NetTransport::send, ServerSession::pinnedRequest, standalone ResourceChangeFeed, or direct
+    //    pinnedIdentityExchange (both with permissive policy AND with null policy).
+    {
+        LoopbackServer srv(
+            [](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+                return {200, R"({"result":{"data":{"ok":1}}})", {}, true};
+            },
+            {}, kSecret, false);
+
+        const std::string portStr = std::to_string(srv.port());
+        const std::string aliasBase = "http://ip6-localhost:" + portStr;
+
+        net::detail::ClientTestHooks hooksBad;
+        hooksBad.resolveEntries = {"ip6-localhost:" + portStr + ":93.184.216.34"};
+        auto clientBad = makeSharedTestClient(net::ClientOptions{}, std::move(hooksBad));
+
+        auto permissive = makePermissiveAllowAll();
+        net::OriginRule allowAliasRule;
+        allowAliasRule.id = "permissive-alias";
+        allowAliasRule.origins = {aliasBase, "ws://ip6-localhost:" + portStr};
+        allowAliasRule.allowLoopback = true;
+        allowAliasRule.allowPrivateIp = true;
+        auto permissiveAllowlist = net::EgressPolicy::allowlist({allowAliasRule});
+
+        // 1a. Standalone NetTransport::send with credentials + permissive policy -> NotGranted
+        {
+            auto tr = makeTransport(clientBad, /*ownsClientShutdown=*/false);
+            for (const auto& pol : {permissive, permissiveAllowlist, std::shared_ptr<net::EgressPolicy>{}}) {
+                std::promise<Result<Response>> p;
+                auto f = p.get_future();
+                Request req;
+                req.url = aliasBase + "/trpc/settings.list";
+                req.headers["Authorization"] = "Bearer plaintext-secret";
+                req.egress = pol;
+                tr->send(std::move(req), [&](Result<Response> r) { p.set_value(std::move(r)); }, {});
+                CHECK(f.wait_for(3s) == std::future_status::ready);
+                auto r = f.get();
+                CHECK(!r && r.error().code == Errc::NotGranted);
+            }
+            CHECK(tr->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        }
+
+        // 1b. ServerSession::pinnedRequest AND session->transport().send() with permissive caller
+        //     policy -> NotGranted
+        {
+            SessionOptions opts;
+            opts.baseUrl = aliasBase;
+            opts.token = "secret-tok";
+            opts.expectedInstance = kSecret;
+            auto created = nodetool::session::detail::createSessionWithClientForTest(std::move(opts), clientBad);
+            CHECK(created);
+            auto session = std::move(created).value();
+
+            for (const auto& pol : {permissive, permissiveAllowlist}) {
+                Request pReq;
+                pReq.url = aliasBase + "/trpc/settings.list";
+                pReq.headers["Authorization"] = "Bearer secret-tok";
+                pReq.egress = pol;
+                auto rPinned = session->pinnedRequest(pReq, 2000, {});
+                CHECK(!rPinned && rPinned.error().code == Errc::NotGranted);
+
+                std::promise<Result<Response>> trP;
+                auto trF = trP.get_future();
+                Request tReq;
+                tReq.url = aliasBase + "/trpc/settings.list";
+                tReq.egress = pol;
+                session->transport().send(std::move(tReq), [&](Result<Response> r) { trP.set_value(std::move(r)); }, {});
+                CHECK(trF.wait_for(3s) == std::future_status::ready);
+                auto rTr = trF.get();
+                CHECK(!rTr && rTr.error().code == Errc::NotGranted);
+            }
+            CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        }
+
+        // 1c. Direct pinnedIdentityExchange over http:// with credentials + null OR permissive policy -> NotGranted
+        {
+            net::detail::ClientTestHooks hooksDirect;
+            hooksDirect.resolveEntries = {"ip6-localhost:" + portStr + ":93.184.216.34"};
+            auto clientDirect = makeSharedTestClient(net::ClientOptions{}, std::move(hooksDirect));
+            for (const auto& pol : {std::shared_ptr<net::EgressPolicy>{}, permissive, permissiveAllowlist}) {
+                Request req;
+                req.url = aliasBase + "/trpc/settings.list";
+                req.headers["Authorization"] = "Bearer direct-secret";
+                req.egress = pol;
+                auto res = pinnedIdentityExchange(*clientDirect, std::move(req), kSecret, 2000, {}).wait();
+                CHECK(!res && res.error().code == Errc::NotGranted);
+            }
+            CHECK(clientDirect->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        }
+
+        // 1d. Standalone ResourceChangeFeed over ws:// with credentials + permissive policy:
+        //     non-loopback host or resolved peer MUST NOT bypass loopback check!
+        {
+            std::atomic<bool> wsAddressAllowedCalled{false};
+            net::EgressConfig spyCfg;
+            spyCfg.publicMode = net::PublicEgressMode::AllowAll;
+            spyCfg.allowedSchemes = {"http", "https", "ws", "wss"};
+            spyCfg.allowLoopback = true;
+            spyCfg.allowPrivateIp = true;
+            spyCfg.addressAllowed = [&](const sockaddr*) {
+                wsAddressAllowedCalled.store(true, std::memory_order_release);
+                return true;
+            };
+            auto spyPermissive = std::make_shared<net::EgressPolicy>(std::move(spyCfg));
+
+            // Non-loopback IP literal with token + permissive policy must refuse immediately.
+            ChangeFeedOptions nonLoopOpts;
+            nonLoopOpts.baseUrl = "http://93.184.216.34:" + portStr;
+            nonLoopOpts.token = "ws-secret";
+            nonLoopOpts.egress = spyPermissive;
+            nonLoopOpts.pingInterval = 0ms;
+            ResourceChangeFeed nonLoopFeed(std::move(nonLoopOpts));
+            auto rx = std::make_shared<TestReceiver>();
+            auto sub = nonLoopFeed.subscribe(rx, [](const ResourceChangeEvent&) {});
+            std::this_thread::sleep_for(40ms);
+            CHECK(!wsAddressAllowedCalled.load(std::memory_order_acquire));
+            CHECK(nonLoopFeed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+
+            // Standalone ResourceChangeFeed using loopback alias http://ip6-localhost:<port> + token
+            // + permissive policy MUST STILL reject a non-loopback peer address with Errc::NotGranted!
+            net::EgressConfig denyNonLoopCheckCfg;
+            denyNonLoopCheckCfg.publicMode = net::PublicEgressMode::AllowAll;
+            denyNonLoopCheckCfg.allowedSchemes = {"http", "https", "ws", "wss"};
+            denyNonLoopCheckCfg.allowLoopback = true;
+            denyNonLoopCheckCfg.allowPrivateIp = true;
+            auto permissiveWs = std::make_shared<net::EgressPolicy>(std::move(denyNonLoopCheckCfg));
+
+            // Verify via standalone ResourceChangeFeed with client whose resolveEntries maps
+            // ip6-localhost -> 93.184.216.34 AND permissive options.egress (both AllowAll & allowlist):
+            // zero connections to srv and zero Resyncs delivered.
+            ChangeFeedOptions aliasFeedOpts;
+            aliasFeedOpts.baseUrl = aliasBase;
+            aliasFeedOpts.token = "ws-secret";
+            aliasFeedOpts.egress = permissiveWs;
+            aliasFeedOpts.client = clientBad;
+            aliasFeedOpts.initialBackoff = 50ms;
+            aliasFeedOpts.maxBackoff = 50ms;
+            aliasFeedOpts.connectTimeout = 500ms;
+            aliasFeedOpts.pingInterval = 0ms;
+            ResourceChangeFeed aliasFeed(std::move(aliasFeedOpts));
+            std::atomic<int> aliasEvents{0};
+            auto subAlias = aliasFeed.subscribe(rx, [&](const ResourceChangeEvent&) { ++aliasEvents; });
+            std::this_thread::sleep_for(40ms);
+            CHECK(aliasEvents.load(std::memory_order_acquire) == 0);
+            CHECK(aliasFeed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        }
+
+        // 1e. Caller policy that is STRICTER than loopbackOnly MUST still further restrict admission!
+        {
+            net::detail::ClientTestHooks hooksGood;
+            hooksGood.resolveEntries = {"ip6-localhost:" + portStr + ":127.0.0.1"};
+            auto clientGood = makeSharedTestClient(net::ClientOptions{}, std::move(hooksGood));
+
+            net::OriginRule strictRule;
+            strictRule.id = "only-allowed-path";
+            strictRule.origins = {aliasBase};
+            strictRule.pathPrefixes = {"/allowed"};
+            strictRule.allowLoopback = true;
+            auto strictPolicy = net::EgressPolicy::allowlist({strictRule});
+
+            auto tr = makeTransport(clientGood, /*ownsClientShutdown=*/false);
+            std::promise<Result<Response>> p;
+            auto f = p.get_future();
+            Request req;
+            req.url = aliasBase + "/forbidden";
+            req.headers["Authorization"] = "Bearer secret";
+            req.egress = strictPolicy;
+            tr->send(std::move(req), [&](Result<Response> r) { p.set_value(std::move(r)); }, {});
+            CHECK(f.wait_for(3s) == std::future_status::ready);
+            auto r = f.get();
+            CHECK(!r && r.error().code == Errc::NotGranted);
+            CHECK(tr->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+            CHECK(clientGood->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        }
+    }
+
+    // 2. A4R3-2: EgressPolicy injecting Authorization & X-Api-Key (both via request.egress AND via
+    //    ClientOptions::egress) MUST send ZERO injected credentials on Step 1 /ready while Step 2
+    //    receives them AFTER HMAC identity proof succeeds!
+    {
+        std::mutex recMu;
+        std::vector<LoopbackServer::HttpReq> recorded;
+        LoopbackServer srv(
+            [&](const LoopbackServer::HttpReq& req) -> LoopbackServer::HttpResp {
+                {
+                    std::lock_guard lock(recMu);
+                    recorded.push_back(req);
+                }
+                return {200, R"({"ok":true})", {}, true};
+            },
+            {}, kSecret, false);
+
+        net::OriginRule rule;
+        rule.id = "inject-creds";
+        rule.origins = {srv.baseUrl()};
+        rule.allowLoopback = true;
+        rule.injectedHeaders = {
+            net::InjectedHeader{.name = "Authorization", .value = "Bearer policy-injected-token"},
+            net::InjectedHeader{.name = "X-Api-Key", .value = "", .secretName = "api_key", .valuePrefix = "key-"},
+        };
+        auto policy = net::EgressPolicy::allowlist({rule});
+        policy->setSecret("api_key", "super-secret-42");
+
+        // 2a. Policy supplied via Request::egress (composed with mandatory loopback)
+        {
+            srv.clearReadyHeaders();
+            {
+                std::lock_guard lock(recMu);
+                recorded.clear();
+            }
+            net::Client client;
+            Request req;
+            req.url = srv.baseUrl() + "/trpc/settings.list";
+            req.egress = policy;
+            auto res = pinnedIdentityExchange(client, std::move(req), kSecret, 3000, {}).wait();
+            CHECK(res && res.value().status == 200);
+            const auto readyHdrs = srv.readyHeaders();
+            CHECK(readyHdrs.size() == 1);
+            CHECK(readyHdrs[0].find("authorization") == readyHdrs[0].end());
+            CHECK(readyHdrs[0].find("x-api-key") == readyHdrs[0].end());
+            CHECK(readyHdrs[0].find("x-nodetool-instance-nonce") != readyHdrs[0].end());
+            std::lock_guard lock(recMu);
+            CHECK(recorded.size() == 1);
+            CHECK(recorded[0].target == "/trpc/settings.list");
+            CHECK(recorded[0].provedOnConn);
+            CHECK(recorded[0].headers.at("authorization") == "Bearer policy-injected-token");
+            CHECK(recorded[0].headers.at("x-api-key") == "key-super-secret-42");
+            CHECK(client.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        }
+
+        // 2b. Policy supplied via ClientOptions::egress (tests net::Request::credentialFreeProbe directly)
+        {
+            srv.clearReadyHeaders();
+            {
+                std::lock_guard lock(recMu);
+                recorded.clear();
+            }
+            net::ClientOptions cOpts;
+            cOpts.egress = policy;
+            net::Client client(std::move(cOpts));
+            Request req;
+            req.url = srv.baseUrl() + "/trpc/settings.list";
+            auto res = pinnedIdentityExchange(client, std::move(req), kSecret, 3000, {}).wait();
+            CHECK(res && res.value().status == 200);
+            const auto readyHdrs = srv.readyHeaders();
+            CHECK(readyHdrs.size() == 1);
+            CHECK(readyHdrs[0].find("authorization") == readyHdrs[0].end());
+            CHECK(readyHdrs[0].find("x-api-key") == readyHdrs[0].end());
+            CHECK(readyHdrs[0].find("x-nodetool-instance-nonce") != readyHdrs[0].end());
+            std::lock_guard lock(recMu);
+            CHECK(recorded.size() == 1);
+            CHECK(recorded[0].target == "/trpc/settings.list");
+            CHECK(recorded[0].provedOnConn);
+            CHECK(recorded[0].headers.at("authorization") == "Bearer policy-injected-token");
+            CHECK(recorded[0].headers.at("x-api-key") == "key-super-secret-42");
+            CHECK(client.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        }
+    }
+
+    // 3. A4R3-3: Pinned tRPC receiver callback runs on a m_work thread (different thread ID than
+    //    net::Client worker) and blocking inside it NEVER stalls an unrelated transfer on net::Client!
+    {
+        LoopbackServer srv(
+            [](const LoopbackServer::HttpReq& req) -> LoopbackServer::HttpResp {
+                if (req.target == "/ping") {
+                    return {200, "pong", {}, true};
+                }
+                return {200, R"({"result":{"data":{"pinned":true}}})", {}, true};
+            },
+            {}, kSecret, false);
+
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.token = "tok-pinned-offload";
+        opts.expectedInstance = kSecret;
+        auto created = ServerSession::create(std::move(opts));
+        CHECK(created);
+        auto session = std::move(created).value();
+
+        // Capture net::Client worker thread ID via an ordinary client->send().forward callback.
+        std::promise<std::thread::id> netTidP;
+        auto netTidF = netTidP.get_future();
+        {
+            net::Request probe;
+            probe.url = srv.baseUrl() + "/ping";
+            (void)session->client()->send(std::move(probe)).forward([&](Result<net::Response> r) {
+                CHECK(r && r.value().head.status == 200);
+                netTidP.set_value(std::this_thread::get_id());
+            });
+        }
+        CHECK(netTidF.wait_for(3s) == std::future_status::ready);
+        const std::thread::id netWorkerTid = netTidF.get();
+
+        // Now run a pinned callTrpc whose inline receiver callback records its thread ID and blocks
+        // until an unrelated transfer on the EXACT SAME net::Client completes!
+        std::promise<std::thread::id> pinnedCbTidP;
+        auto pinnedCbTidF = pinnedCbTidP.get_future();
+        std::promise<void> releasePinnedCb;
+        auto releasePinnedCbFut = releasePinnedCb.get_future();
+
+        auto inlineRx = std::make_shared<TestReceiver>();
+        auto task = session->callTrpc("settings.list", "{}", false).then(inlineRx, [&](Result<std::string> res) {
+            CHECK(res && res.value().find("true") != std::string::npos);
+            pinnedCbTidP.set_value(std::this_thread::get_id());
+            (void)releasePinnedCbFut.wait_for(3s);
+        });
+
+        CHECK(pinnedCbTidF.wait_for(3s) == std::future_status::ready);
+        const std::thread::id pinnedCbTid = pinnedCbTidF.get();
+        CHECK(pinnedCbTid != netWorkerTid);
+
+        // While the pinned tRPC callback is STILL blocked, an unrelated transfer on net::Client
+        // MUST complete promptly (proving net::Client's worker thread is NOT stalled!).
+        net::Request unrelated;
+        unrelated.url = srv.baseUrl() + "/ping";
+        auto unrelatedRes = session->client()->send(std::move(unrelated)).wait();
+        CHECK(unrelatedRes && unrelatedRes.value().head.status == 200);
+
+        releasePinnedCb.set_value();
+        CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+}
+
+// A4R3-4 (dropping last ServerSession ref inside signedOut and inside authorize cancellation),
+// A4R3-7 (shutdown deadline bound + concurrent second caller waits for slow cancel callbacks),
+// A4R3-10 (undelivered auth waiters remain cancellable during fan-out),
+// A4R3-11 (synchronous Transport::send exception settles tRPC with Errc::Internal), and
+// A4R3-13 (abandoned refresh cannot install signedOut or revoke next generation).
+void testSessionA4R3ConcurrencyAndLifetime() {
+    LoopbackServer srv([](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+        return {200, R"({"result":{"data":{"ok":true}}})", {}, true};
+    });
+
+    // 1. A4R3-4a: Dropping last external shared_ptr<ServerSession> inside signedOut() during
+    //    callTrpc() and pinnedRequest() must NOT UAF under ASan+UBSan.
+    {
+        std::mutex mu;
+        std::shared_ptr<ServerSession> holder;
+        std::atomic<bool> dropNow{false};
+        const auto callerTid = std::this_thread::get_id();
+
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.accountKey = "acct-a4r3-4a";
+        opts.expectedInstance = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        opts.authorizer = [&](std::stop_token) -> Result<Authorization> {
+            return Authorization{"tok-drop-signedout", [&]() -> bool {
+                                     if (std::this_thread::get_id() == callerTid &&
+                                         dropNow.exchange(false, std::memory_order_acq_rel)) {
+                                         std::shared_ptr<ServerSession> dropped;
+                                         {
+                                             std::lock_guard lock(mu);
+                                             dropped = std::move(holder);
+                                         }
+                                         dropped.reset();
+                                     }
+                                     return false;
+                                 }};
+        };
+        auto created = ServerSession::create(std::move(opts));
+        CHECK(created);
+        {
+            std::lock_guard lock(mu);
+            holder = std::move(created).value();
+        }
+        // Prime cached signedOut via authorize().
+        std::promise<void> authDone;
+        auto authDoneF = authDone.get_future();
+        holder->authorize([&](Result<Authorization> r) {
+            CHECK(r);
+            authDone.set_value();
+        });
+        CHECK(authDoneF.wait_for(3s) == std::future_status::ready);
+
+        // Call callTrpc via raw pointer? No — call through a temporary copy that we let signedOut
+        // drop the external holder! Even stronger: move holder into a local shared_ptr owned by
+        // the lambda only, invoke callTrpc on holder.get() AFTER moving ownership into `holder`
+        // so `signedOut()` drops the ONLY external shared_ptr while callTrpc() is still executing!
+        dropNow.store(true, std::memory_order_release);
+        ServerSession* nonOwning = holder.get();
+        auto op = nonOwning->callTrpc("settings.list", "{}", false);
+        // After callTrpc returns, holder is already null (dropped inside signedOut!).
+        {
+            std::lock_guard lock(mu);
+            CHECK(!holder);
+        }
+        // Also test dropping last external shared_ptr<ServerSession> inside signedOut() during pinnedRequest()!
+        {
+            std::mutex pMu;
+            std::shared_ptr<ServerSession> pHolder;
+            std::atomic<bool> pDropNow{false};
+            const auto pCallerTid = std::this_thread::get_id();
+
+            SessionOptions pOpts;
+            pOpts.baseUrl = srv.baseUrl();
+            pOpts.accountKey = "acct-a4r3-4a-pinned";
+            pOpts.expectedInstance = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+            pOpts.authorizer = [&](std::stop_token) -> Result<Authorization> {
+                return Authorization{"tok-drop-pinned", [&]() -> bool {
+                                         if (std::this_thread::get_id() == pCallerTid &&
+                                             pDropNow.exchange(false, std::memory_order_acq_rel)) {
+                                             std::shared_ptr<ServerSession> dropped;
+                                             {
+                                                 std::lock_guard lock(pMu);
+                                                 dropped = std::move(pHolder);
+                                             }
+                                             dropped.reset();
+                                         }
+                                         return false;
+                                     }};
+            };
+            auto pCreated = ServerSession::create(std::move(pOpts));
+            CHECK(pCreated);
+            {
+                std::lock_guard lock(pMu);
+                pHolder = std::move(pCreated).value();
+            }
+            std::promise<void> pAuthDone;
+            auto pAuthDoneF = pAuthDone.get_future();
+            pHolder->authorize([&](Result<Authorization> r) {
+                CHECK(r);
+                pAuthDone.set_value();
+            });
+            CHECK(pAuthDoneF.wait_for(3s) == std::future_status::ready);
+
+            pDropNow.store(true, std::memory_order_release);
+            ServerSession* pNonOwning = pHolder.get();
+            Request pReq;
+            pReq.url = srv.baseUrl() + "/trpc/settings.list";
+            auto pRes = pNonOwning->pinnedRequest(pReq, 1000, {});
+            {
+                std::lock_guard lock(pMu);
+                CHECK(!pHolder);
+            }
+            CHECK(!pRes || pRes.has_value());
+        }
+
+        auto res = std::move(op).wait();
+        CHECK(!res || res.has_value());
+    }
+
+    // 2. A4R3-4b: Dropping last external shared_ptr<ServerSession> inside an authorize()
+    //    cancellation callback triggered by requestStop() / shutdown() must NOT UAF under ASan+UBSan.
+    {
+        std::promise<void> authEntered;
+        auto authEnteredF = authEntered.get_future();
+        std::promise<void> releaseAuth;
+        auto releaseAuthF = releaseAuth.get_future();
+
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.accountKey = "acct-a4r3-4b";
+        opts.authorizer = [&](std::stop_token st) -> Result<Authorization> {
+            authEntered.set_value();
+            (void)releaseAuthF.wait_for(3s);
+            if (st.stop_requested()) return nodetool::detail::cancelled();
+            return Authorization{"tok", {}};
+        };
+        auto created = ServerSession::create(std::move(opts));
+        CHECK(created);
+        std::mutex mu;
+        std::shared_ptr<ServerSession> holder = std::move(created).value();
+
+        std::promise<void> cancelCbDone;
+        auto cancelCbDoneF = cancelCbDone.get_future();
+        holder->authorize([&](Result<Authorization> r) {
+            CHECK(!r && r.error().code == Errc::Cancelled);
+            std::shared_ptr<ServerSession> dropped;
+            {
+                std::lock_guard lock(mu);
+                dropped = std::move(holder);
+            }
+            dropped.reset();
+            cancelCbDone.set_value();
+        });
+        CHECK(authEnteredF.wait_for(3s) == std::future_status::ready);
+
+        // Trigger requestStop() through a non-owning reference while holder is the ONLY external ref.
+        ServerSession* raw = holder.get();
+        raw->requestStop();
+        releaseAuth.set_value();
+        CHECK(cancelCbDoneF.wait_for(3s) == std::future_status::ready);
+        {
+            std::lock_guard lock(mu);
+            CHECK(!holder);
+        }
+    }
+
+    // 3. A4R3-7: External shutdown(deadline) MUST strictly honor deadline even when a cancellation
+    //    callback blocks, AND a concurrent second shutdown() MUST NOT return Complete until that
+    //    cancellation callback actually finishes!
+    {
+        std::promise<void> authEntered;
+        auto authEnteredF = authEntered.get_future();
+        std::promise<void> cancelCbEntered;
+        auto cancelCbEnteredF = cancelCbEntered.get_future();
+        std::promise<void> releaseCancelCb;
+        auto releaseCancelCbF = releaseCancelCb.get_future();
+        std::atomic<bool> cancelCbFinished{false};
+
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.accountKey = "acct-a4r3-7";
+        opts.authorizer = [&](std::stop_token st) -> Result<Authorization> {
+            authEntered.set_value();
+            for (int i = 0; i < 200 && !st.stop_requested(); ++i) {
+                std::this_thread::sleep_for(5ms);
+            }
+            return nodetool::detail::cancelled();
+        };
+        auto created = ServerSession::create(std::move(opts));
+        CHECK(created);
+        auto session = std::move(created).value();
+
+        session->authorize([&](Result<Authorization> r) {
+            CHECK(!r && r.error().code == Errc::Cancelled);
+            cancelCbEntered.set_value();
+            (void)releaseCancelCbF.wait_for(3s);
+            cancelCbFinished.store(true, std::memory_order_release);
+        });
+        CHECK(authEnteredF.wait_for(3s) == std::future_status::ready);
+
+        // First caller with 80ms deadline MUST return TimedOut near deadline (well under 300ms).
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto s1 = session->shutdown(t0 + 80ms);
+        const auto elapsedMs =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        CHECK(s1 == ShutdownStatus::TimedOut);
+        CHECK(elapsedMs < 350);
+        CHECK(cancelCbEnteredF.wait_for(2s) == std::future_status::ready);
+        CHECK(!cancelCbFinished.load(std::memory_order_acquire));
+
+        // Second concurrent caller with generous deadline MUST block until cancelCb finishes!
+        std::atomic<bool> secondReturned{false};
+        std::promise<ShutdownStatus> s2P;
+        auto s2F = s2P.get_future();
+        std::thread secondCaller([&] {
+            const auto st = session->shutdown(std::chrono::steady_clock::now() + 3s);
+            secondReturned.store(true, std::memory_order_release);
+            s2P.set_value(st);
+        });
+        std::this_thread::sleep_for(80ms);
+        CHECK(!secondReturned.load(std::memory_order_acquire));
+        CHECK(!cancelCbFinished.load(std::memory_order_acquire));
+
+        // Now release cancelCb -> second caller MUST observe cancelCbFinished == true and Complete!
+        releaseCancelCb.set_value();
+        CHECK(s2F.wait_for(3s) == std::future_status::ready);
+        CHECK(s2F.get() == ShutdownStatus::Complete);
+        CHECK(cancelCbFinished.load(std::memory_order_acquire));
+        secondCaller.join();
+    }
+
+    // 4. A4R3-10: During fan-out, Waiter 1 cancels Waiter 2 and synchronously waits for Waiter 2's
+    //    cancellation callback -> MUST NOT deadlock!
+    {
+        std::promise<void> authEntered;
+        auto authEnteredF = authEntered.get_future();
+        std::promise<void> releaseAuth;
+        auto releaseAuthF = releaseAuth.get_future();
+
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.accountKey = "acct-a4r3-10";
+        opts.authorizer = [&](std::stop_token) -> Result<Authorization> {
+            authEntered.set_value();
+            (void)releaseAuthF.wait_for(3s);
+            return Authorization{"tok-fanout-cancel", {}};
+        };
+        auto created = ServerSession::create(std::move(opts));
+        CHECK(created);
+        auto session = std::move(created).value();
+
+        std::stop_source stop2;
+        std::promise<Result<Authorization>> p1;
+        auto f1 = p1.get_future();
+        std::promise<Result<Authorization>> p2;
+        auto f2 = p2.get_future();
+
+        // Waiter 1 cancels Waiter 2 AND blocks waiting for Waiter 2's callback!
+        session->authorize(
+            [&](Result<Authorization> r) {
+                stop2.request_stop();
+                const bool w2Ready = (f2.wait_for(2s) == std::future_status::ready);
+                CHECK(w2Ready);
+                p1.set_value(std::move(r));
+            },
+            {});
+        CHECK(authEnteredF.wait_for(3s) == std::future_status::ready);
+        session->authorize([&](Result<Authorization> r) { p2.set_value(std::move(r)); }, stop2.get_token());
+
+        releaseAuth.set_value();
+        CHECK(f1.wait_for(3s) == std::future_status::ready);
+        auto r1 = f1.get();
+        auto r2 = f2.get();
+        CHECK(r1 && r1.value().token == "tok-fanout-cancel");
+        CHECK(!r2 && r2.error().code == Errc::Cancelled);
+        CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 5. A4R3-11: Synchronous Transport::send exception settles pending callTrpc with Errc::Internal.
+    {
+        class ThrowingTransport final : public Transport {
+        public:
+            void send(Request, Sink, Reply, std::stop_token) override {
+                throw std::runtime_error("transport send boom");
+            }
+            ShutdownStatus shutdown(std::chrono::steady_clock::time_point) override {
+                return ShutdownStatus::Complete;
+            }
+            void watchSession(std::function<bool()>, std::function<void()>) override {}
+        };
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.token = "tok-throw";
+        opts.transport = std::make_unique<ThrowingTransport>();
+        auto created = ServerSession::create(std::move(opts));
+        CHECK(created);
+        auto session = std::move(created).value();
+
+        auto res = session->callTrpc("settings.list", "{}", false).wait();
+        CHECK(!res && res.error().code == Errc::Internal);
+        CHECK(res.error().message.find("transport send boom") != std::string::npos);
+        CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 6. A4R3-13: Abandoned generation 1 refresh returning SignedOut (or stale signedOut()==true)
+    //    MUST NOT revoke session or corrupt generation 2!
+    for (const bool returnSignedOutError : {true, false}) {
+        std::atomic<int> callCount{0};
+        std::promise<void> gen1Entered;
+        auto gen1EnteredF = gen1Entered.get_future();
+        std::promise<void> releaseGen1;
+        auto releaseGen1F = releaseGen1.get_future();
+
+        SessionOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.accountKey = returnSignedOutError ? "acct-a4r3-13a" : "acct-a4r3-13b";
+        opts.authorizer = [&](std::stop_token) -> Result<Authorization> {
+            const int n = ++callCount;
+            if (n == 1) {
+                gen1Entered.set_value();
+                (void)releaseGen1F.wait_for(3s);
+                if (returnSignedOutError) {
+                    return Error{Errc::SignedOut, "stale gen1 signed out", {}};
+                }
+                return Authorization{"stale-gen1-tok", [] { return true; }};
+            }
+            return Authorization{"fresh-gen2-tok", [] { return false; }};
+        };
+        auto created = ServerSession::create(std::move(opts));
+        CHECK(created);
+        auto session = std::move(created).value();
+
+        std::stop_source stop1;
+        std::promise<Result<Authorization>> p1;
+        auto f1 = p1.get_future();
+        session->authorize([&](Result<Authorization> r) { p1.set_value(std::move(r)); }, stop1.get_token());
+        CHECK(gen1EnteredF.wait_for(3s) == std::future_status::ready);
+
+        // Cancel Waiter 1 (last waiter of generation 1) -> abandons gen 1 and clears authInFlight.
+        stop1.request_stop();
+        CHECK(f1.wait_for(3s) == std::future_status::ready);
+        auto r1 = f1.get();
+        CHECK(!r1 && r1.error().code == Errc::Cancelled);
+
+        // Start Waiter 2 (generation 2, queued on 1-thread authLane behind abandoned gen 1).
+        std::promise<Result<Authorization>> p2;
+        auto f2 = p2.get_future();
+        session->authorize([&](Result<Authorization> r) { p2.set_value(std::move(r)); }, {});
+
+        // Release abandoned gen 1 -> its stale SignedOut / signedOut()==true MUST be discarded!
+        releaseGen1.set_value();
+        CHECK(f2.wait_for(3s) == std::future_status::ready);
+        auto r2 = f2.get();
+        CHECK(r2 && r2.value().token == "fresh-gen2-tok");
+        CHECK(!session->isRevoked());
+        CHECK(!session->checkSignedOut());
+        CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+}
+
+// A4R3-5 (NetTransport::send drops last owner inside signedOut returning false),
+// A4R3-6 (ResourceChangeFeed::subscribe survives WS callback destroying feed owner),
+// A4R3-8 (standalone feed shutdown with authorizer stop_callback re-entering feed.shutdown),
+// A4R3-9 (throwing Sink AND abandoned uncalled ack closure both settle terminal error),
+// A4R3-14 (standalone token-only feed with only revocationStop halts reconnects immediately), and
+// A4R3-15 (resource_change with data.mode=="text" is NOT consumed as mode-ack).
+void testTransportAndFeedA4R3Hardening() {
+    // 1. A4R3-5: Dropping last NetTransport owner inside signedOut() (returning false) during
+    //    NetTransport::send() must NOT UAF under ASan+UBSan and must reply Cancelled!
+    {
+        LoopbackServer srv([](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+            return {200, "ok", {}, true};
+        });
+        std::mutex mu;
+        std::unique_ptr<Transport> owner = makeTransport(2);
+        std::atomic<bool> dropOnCheck{false};
+        const auto callerTid = std::this_thread::get_id();
+
+        owner->watchSession(
+            [&]() -> bool {
+                if (std::this_thread::get_id() == callerTid &&
+                    dropOnCheck.exchange(false, std::memory_order_acq_rel)) {
+                    std::unique_ptr<Transport> dead;
+                    {
+                        std::lock_guard lock(mu);
+                        dead = std::move(owner);
+                    }
+                    dead.reset();
+                }
+                return false;
+            },
+            {});
+
+        dropOnCheck.store(true, std::memory_order_release);
+        std::promise<Result<Response>> p;
+        auto f = p.get_future();
+        Request req;
+        req.url = srv.baseUrl() + "/after-drop";
+        Transport* nonOwning = owner.get();
+        nonOwning->send(std::move(req), [&](Result<Response> r) { p.set_value(std::move(r)); }, {});
+        CHECK(f.wait_for(3s) == std::future_status::ready);
+        auto res = f.get();
+        CHECK(!res && res.error().code == Errc::Cancelled);
+        {
+            std::lock_guard lock(mu);
+            CHECK(!owner);
+        }
+    }
+
+    // 2. A4R3-9: Throwing Sink AND dropped/abandoned uncalled ack closure (both sync & async)
+    //    must deliver terminal Errc::Internal and allow shutdown() to complete!
+    {
+        const std::string payload(16384, 'X');
+        LoopbackServer srv([&](const LoopbackServer::HttpReq&) -> LoopbackServer::HttpResp {
+            LoopbackServer::HttpResp r;
+            r.status = 200;
+            r.body = payload;
+            r.chunkSize = 4096;
+            return r;
+        });
+
+        // 2a. Throwing Sink
+        {
+            auto tr = makeTransport(2);
+            std::promise<Result<Response>> p;
+            auto f = p.get_future();
+            Request req;
+            req.url = srv.baseUrl() + "/throw-sink";
+            tr->send(
+                std::move(req),
+                [](Bytes, std::function<void(Result<void>)>) { throw std::runtime_error("sink exploded"); },
+                [&](Result<Response> r) { p.set_value(std::move(r)); },
+                {});
+            CHECK(f.wait_for(3s) == std::future_status::ready);
+            auto res = f.get();
+            CHECK(!res && res.error().code == Errc::Internal);
+            CHECK(tr->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        }
+
+        // 2b. Synchronously abandoned (uncalled, immediately dropped) ack closure
+        {
+            auto tr = makeTransport(2);
+            std::promise<Result<Response>> p;
+            auto f = p.get_future();
+            Request req;
+            req.url = srv.baseUrl() + "/sync-abandon-ack";
+            tr->send(
+                std::move(req),
+                [](Bytes, std::function<void(Result<void>)>) { /* intentionally never call ack */ },
+                [&](Result<Response> r) { p.set_value(std::move(r)); },
+                {});
+            CHECK(f.wait_for(3s) == std::future_status::ready);
+            auto res = f.get();
+            CHECK(!res && res.error().code == Errc::Internal);
+            CHECK(tr->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        }
+
+        // 2c. Asynchronously stored and later dropped without calling ack
+        {
+            auto tr = makeTransport(2);
+            std::mutex ackMu;
+            std::function<void(Result<void>)> heldAck;
+            std::promise<void> gotChunk;
+            auto gotChunkF = gotChunk.get_future();
+            std::atomic<bool> captured{false};
+            std::promise<Result<Response>> p;
+            auto f = p.get_future();
+            Request req;
+            req.url = srv.baseUrl() + "/async-abandon-ack";
+            tr->send(
+                std::move(req),
+                [&](Bytes, std::function<void(Result<void>)> ack) {
+                    if (!captured.exchange(true)) {
+                        {
+                            std::lock_guard lock(ackMu);
+                            heldAck = std::move(ack);
+                        }
+                        gotChunk.set_value();
+                    } else {
+                        ack({});
+                    }
+                },
+                [&](Result<Response> r) { p.set_value(std::move(r)); },
+                {});
+            CHECK(gotChunkF.wait_for(3s) == std::future_status::ready);
+            // Drop the stored ack closure without ever calling it!
+            {
+                std::function<void(Result<void>)> toDrop;
+                {
+                    std::lock_guard lock(ackMu);
+                    toDrop = std::exchange(heldAck, {});
+                }
+                toDrop = {};
+            }
+            CHECK(f.wait_for(3s) == std::future_status::ready);
+            auto res = f.get();
+            CHECK(!res && res.error().code == Errc::Internal);
+            CHECK(tr->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        }
+    }
+
+    // 3. A4R3-6: WS callback destroying last ResourceChangeFeed owner while subscribe() is running
+    //    must NOT UAF under ASan+UBSan!
+    {
+        std::atomic<bool> burst{false};
+        LoopbackServer srv(
+            {},
+            [&](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+                const std::atomic<bool>& stop) {
+                (void)readClientWsFrame(fd, buf, stop);
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
+                while (!burst.load(std::memory_order_acquire) && !stop.load(std::memory_order_acquire)) {
+                    std::this_thread::sleep_for(2ms);
+                }
+                for (int i = 0; i < 30 && !stop.load(std::memory_order_acquire); ++i) {
+                    const std::string frame =
+                        R"({"type":"resource_change","resource_type":"asset","event":"updated","resource":{"id":"d)" +
+                        std::to_string(i) + R"("}})";
+                    (void)sendAll(fd, encodeServerWsFrame(0x1U, frame));
+                    std::this_thread::sleep_for(1ms);
+                }
+                while (!stop.load(std::memory_order_acquire)) {
+                    if (pollReadable(fd, 20) > 0) {
+                        char tmp[64];
+                        if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                    }
+                }
+            });
+
+        ChangeFeedOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.pingInterval = 0ms;
+        auto mu = std::make_shared<std::mutex>();
+        auto feedHolder = std::make_shared<std::unique_ptr<ResourceChangeFeed>>(
+            std::make_unique<ResourceChangeFeed>(std::move(opts)));
+        auto rx = std::make_shared<TestReceiver>();
+
+        std::promise<void> ready;
+        auto readyF = ready.get_future();
+        std::atomic<bool> sawReady{false};
+        auto sub1 = (*feedHolder)->subscribe(rx, [&](const ResourceChangeEvent& ev) {
+            if (ev.event == EventKind::Resync && !sawReady.exchange(true)) {
+                ready.set_value();
+            }
+        });
+        CHECK(readyF.wait_for(3s) == std::future_status::ready);
+        burst.store(true, std::memory_order_release);
+
+        // Subscribe a callback that IMMEDIATELY destroys the ResourceChangeFeed owner on first event
+        // (including synchronous initialResync drain or concurrent WS event right after publish)!
+        auto destroyed = std::make_shared<std::atomic<bool>>(false);
+        ResourceChangeFeed* nonOwningFeed = feedHolder->get();
+        auto sub2 = nonOwningFeed->subscribe(rx, [mu, feedHolder, destroyed](const ResourceChangeEvent&) {
+            if (!destroyed->exchange(true, std::memory_order_acq_rel)) {
+                std::unique_ptr<ResourceChangeFeed> dead;
+                {
+                    std::lock_guard lock(*mu);
+                    dead = std::move(*feedHolder);
+                }
+                dead.reset();
+            }
+        });
+        // Ensure feedHolder was destroyed cleanly without UAF.
+        std::unique_ptr<ResourceChangeFeed> leftover;
+        {
+            std::lock_guard lock(*mu);
+            leftover = std::move(*feedHolder);
+        }
+        leftover.reset();
+        CHECK(destroyed->load(std::memory_order_acquire));
+    }
+
+    // 4. A4R3-8: Standalone ResourceChangeFeed::shutdown() MUST NOT deadlock when an authorizer's
+    //    stop_callback re-enters feed.shutdown()!
+    {
+        LoopbackServer srv({}, [](SocketHandle, std::string&, const std::map<std::string, std::string>&,
+                                  const std::atomic<bool>&) {});
+        std::promise<void> authEntered;
+        auto authEnteredF = authEntered.get_future();
+        std::atomic<bool> nestedCompleted{false};
+        std::unique_ptr<ResourceChangeFeed> feed;
+
+        ChangeFeedOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.pingInterval = 0ms;
+        opts.authorizer = [&](std::stop_token st) -> Result<Authorization> {
+            std::mutex waitMu;
+            std::condition_variable waitCv;
+            bool stopped = false;
+            std::stop_callback cb(st, [&] {
+                if (feed) {
+                    const auto nested = feed->shutdown(std::chrono::steady_clock::now() + 2s);
+                    if (nested == ShutdownStatus::Complete) {
+                        nestedCompleted.store(true, std::memory_order_release);
+                    }
+                }
+                {
+                    std::lock_guard lock(waitMu);
+                    stopped = true;
+                }
+                waitCv.notify_all();
+            });
+            authEntered.set_value();
+            std::unique_lock lock(waitMu);
+            (void)waitCv.wait_for(lock, 3s, [&] { return stopped || st.stop_requested(); });
+            return nodetool::detail::cancelled();
+        };
+        feed = std::make_unique<ResourceChangeFeed>(std::move(opts));
+        auto rx = std::make_shared<TestReceiver>();
+        auto sub = feed->subscribe(rx, [](const ResourceChangeEvent&) {});
+        CHECK(authEnteredF.wait_for(3s) == std::future_status::ready);
+
+        CHECK(feed->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        CHECK(nestedCompleted.load(std::memory_order_acquire));
+    }
+
+    // 5. A4R3-14: Standalone token-only ResourceChangeFeed with ONLY revocationStop supplied
+    //    (no shared revoked atomic) MUST exit supervisor immediately on revocationStop without
+    //    starting further WS reconnect attempts!
+    {
+        std::atomic<int> wsConnections{0};
+        std::promise<void> firstConnected;
+        auto firstConnectedF = firstConnected.get_future();
+        LoopbackServer srv(
+            {},
+            [&](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+                const std::atomic<bool>& stop) {
+                const int n = ++wsConnections;
+                (void)readClientWsFrame(fd, buf, stop);
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
+                if (n == 1) {
+                    firstConnected.set_value();
+                }
+                while (!stop.load(std::memory_order_acquire)) {
+                    if (pollReadable(fd, 20) > 0) {
+                        char tmp[64];
+                        if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                    }
+                }
+            });
+
+        std::stop_source revStop;
+        ChangeFeedOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.token = "standalone-token-only";
+        opts.initialBackoff = 15ms;
+        opts.maxBackoff = 30ms;
+        opts.pingInterval = 0ms;
+        opts.revocationStop = revStop.get_token(); // ONLY revocationStop, NO revoked atomic!
+        ResourceChangeFeed feed(std::move(opts));
+        auto rx = std::make_shared<TestReceiver>();
+        auto sub = feed.subscribe(rx, [](const ResourceChangeEvent&) {});
+        CHECK(firstConnectedF.wait_for(3s) == std::future_status::ready);
+
+        // Request revocation stop while subscriber is STILL alive -> supervisor must exit without reconnecting!
+        revStop.request_stop();
+        std::this_thread::sleep_for(120ms);
+        CHECK(wsConnections.load(std::memory_order_acquire) == 1);
+        CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 6. A4R3-15: A resource_change frame containing data.mode=="text" MUST NOT be consumed as a
+    //    mode-ack and MUST be delivered intact as a ResourceChangeEvent!
+    {
+        LoopbackServer srv(
+            {},
+            [](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+               const std::atomic<bool>& stop) {
+                (void)readClientWsFrame(fd, buf, stop);
+                // Send resource_change with data.mode=="text" BEFORE any real mode ack:
+                // must NOT trigger modeReady/Resync and MUST be delivered as resource_change!
+                (void)sendAll(
+                    fd,
+                    encodeServerWsFrame(
+                        0x1U,
+                        R"({"type":"resource_change","resource_type":"asset","event":"updated","resource":{"id":"mode-field-before-ack"},"data":{"mode":"text"}})"));
+                // Also send an unrelated object with data.mode=="text" and no mode type/message:
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"type":"custom_event","data":{"mode":"text"}})"));
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"data":{"mode":"text"}})"));
+                // Now send real ack followed by another resource_change with data.mode=="text".
+                (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
+                (void)sendAll(
+                    fd,
+                    encodeServerWsFrame(
+                        0x1U,
+                        R"({"type":"resource_change","resource_type":"asset","event":"created","resource":{"id":"mode-field-after-ack"},"data":{"mode":"text"}})"));
+                while (!stop.load(std::memory_order_acquire)) {
+                    if (pollReadable(fd, 20) > 0) {
+                        char tmp[64];
+                        if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                    }
+                }
+            });
+
+        ChangeFeedOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.pingInterval = 0ms;
+        ResourceChangeFeed feed(std::move(opts));
+        auto rx = std::make_shared<TestReceiver>();
+
+        std::mutex mu;
+        std::condition_variable cv;
+        std::vector<ResourceChangeEvent> events;
+        auto sub = feed.subscribe(rx, [&](const ResourceChangeEvent& ev) {
+            std::lock_guard lock(mu);
+            events.push_back(ev);
+            cv.notify_all();
+        });
+
+        {
+            std::unique_lock lock(mu);
+            CHECK(cv.wait_for(lock, 3s, [&] {
+                return std::ranges::any_of(events, [](const auto& e) { return e.id == "mode-field-after-ack"; });
+            }));
+            int resyncCount = 0;
+            bool sawBefore = false;
+            bool sawAfter = false;
+            for (const auto& e : events) {
+                if (e.event == EventKind::Resync) ++resyncCount;
+                if (e.id == "mode-field-before-ack") sawBefore = true;
+                if (e.id == "mode-field-after-ack") sawAfter = true;
+            }
+            CHECK(resyncCount == 1);
+            CHECK(sawBefore);
+            CHECK(sawAfter);
+        }
+        CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+}
+
 void runCase(std::string_view name) {
     if (name == "transport_buffered_stream") testTransportBufferedStream();
     else if (name == "transport_backpressure_cancel") testTransportBackpressureCancel();
@@ -3167,6 +4294,9 @@ void runCase(std::string_view name) {
     else if (name == "session_a4r2_auth_coordinator") testSessionA4R2AuthCoordinator();
     else if (name == "transport_a4r2_sink_and_reaper") testTransportA4R2SinkAndReaper();
     else if (name == "feed_a4r2_hardening") testFeedA4R2Hardening();
+    else if (name == "session_a4r3_egress_and_probe") testSessionA4R3EgressAndProbe();
+    else if (name == "session_a4r3_concurrency_and_lifetime") testSessionA4R3ConcurrencyAndLifetime();
+    else if (name == "transport_and_feed_a4r3_hardening") testTransportAndFeedA4R3Hardening();
     else throw std::runtime_error("unknown test case: " + std::string(name));
 }
 

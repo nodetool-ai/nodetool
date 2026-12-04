@@ -1,5 +1,7 @@
 #include <nodetool/session/session.h>
 
+#include "egress_util.h"
+
 #include <nodetool/net/egress.h>
 
 #include <nlohmann/json.hpp>
@@ -333,6 +335,7 @@ struct ServerSession::AuthCoordinator : std::enable_shared_from_this<AuthCoordin
     }
 
     bool checkSignedOut() {
+        auto self = weak_from_this().lock();
         if (isRevoked()) return true;
         std::function<bool()> check;
         {
@@ -373,6 +376,7 @@ struct ServerSession::AuthCoordinator : std::enable_shared_from_this<AuthCoordin
     // Completes a single cancelled waiter promptly without waiting for a slow refresh,
     // and cancels the in-flight authorizer stop_source when the last active waiter cancels (A4R2-7).
     void cancelWaiter(std::uint64_t waiterId) {
+        auto self = weak_from_this().lock();
         std::shared_ptr<Waiter> removed;
         std::function<void(Result<Authorization>)> cb;
         std::shared_ptr<std::stop_source> cancelRefresh;
@@ -407,6 +411,8 @@ struct ServerSession::AuthCoordinator : std::enable_shared_from_this<AuthCoordin
     }
 
     void authorize(std::function<void(Result<Authorization>)> done, std::stop_token stop) {
+        // A4R3-4: Retain AuthCoordinator strongly through waiter registration and synchronous callbacks.
+        auto self = shared_from_this();
         if (!done) return;
         if (isStopping()) {
             invokeNoThrow(done, nodetool::detail::cancelled());
@@ -471,10 +477,9 @@ struct ServerSession::AuthCoordinator : std::enable_shared_from_this<AuthCoordin
         }
 
         if (start) {
-            auto self = shared_from_this();
             auto queued = lane->post(
                 Priority::Interactive,
-                [self = std::move(self), myGen = startGen,
+                [self, myGen = startGen,
                  myRefreshStop = std::move(startRefreshStop)](std::stop_token laneStop) mutable {
                     // Keep authThreads ID registered until AFTER `owner` (and any captures) are destroyed.
                     struct AuthThreadGuard {
@@ -491,6 +496,12 @@ struct ServerSession::AuthCoordinator : std::enable_shared_from_this<AuthCoordin
                     const AuthThreadGuard threadGuard(std::move(self));
                     const auto& coord = threadGuard.owner;
                     auto refreshStop = std::move(myRefreshStop);
+
+                    auto isRefreshActiveLocked = [&]() noexcept -> bool {
+                        return !coord->stopping && !coord->isRevoked() && coord->authInFlight &&
+                               coord->activeGeneration == myGen && coord->activeRefreshStop == refreshStop &&
+                               !refreshStop->stop_requested();
+                    };
 
                     Result<Authorization> authResult = Error{Errc::Unauthorized, "authorization failed", {}};
                     if (coord->isRevoked()) {
@@ -510,63 +521,109 @@ struct ServerSession::AuthCoordinator : std::enable_shared_from_this<AuthCoordin
                         }
                     }
 
-                    if (authResult) {
-                        if (safeCallSignedOut(authResult.value().signedOut)) {
-                            coord->markRevoked();
-                            authResult = Error{Errc::SignedOut, "account signed out", {}};
-                        } else if (authResult.value().signedOut) {
-                            bool installed = false;
-                            {
-                                std::lock_guard lock(coord->mutex);
-                                if (!coord->stopping && !coord->isRevoked()) {
-                                    coord->signedOut = authResult.value().signedOut;
-                                    installed = true;
-                                }
-                            }
-                            if (installed) {
-                                coord->installWatchSession(authResult.value().signedOut);
-                            }
-                        }
-                    } else if (authResult.error().code == Errc::SignedOut) {
-                        coord->markRevoked();
-                    }
-
-                    std::vector<std::shared_ptr<Waiter>> waiting;
+                    // A4R3-13: Verify under mutex that both refresh generation AND activeRefreshStop
+                    // still match before evaluating signedOut, installing signedOut, marking revoked,
+                    // or clearing authInFlight. Discard abandoned refresh results completely.
+                    bool refreshStillActive = false;
                     {
                         std::lock_guard lock(coord->mutex);
-                        for (auto it = coord->waiters.begin(); it != coord->waiters.end();) {
-                            if ((*it)->generation == myGen) {
-                                waiting.push_back(std::move(*it));
-                                it = coord->waiters.erase(it);
-                            } else {
-                                ++it;
+                        refreshStillActive = isRefreshActiveLocked();
+                    }
+
+                    bool publish = false;
+                    bool shouldMarkRevoked = false;
+                    std::function<bool()> installedSignedOut;
+                    if (refreshStillActive) {
+                        bool authSignedOutNow = false;
+                        if (authResult && authResult.value().signedOut) {
+                            authSignedOutNow = safeCallSignedOut(authResult.value().signedOut);
+                        }
+                        {
+                            std::lock_guard lock(coord->mutex);
+                            if (isRefreshActiveLocked()) {
+                                publish = true;
+                                coord->authInFlight = false;
+                                coord->activeRefreshStop.reset();
+                                if (authResult) {
+                                    if (authSignedOutNow) {
+                                        shouldMarkRevoked = true;
+                                        authResult = Error{Errc::SignedOut, "account signed out", {}};
+                                    } else if (authResult.value().signedOut) {
+                                        coord->signedOut = authResult.value().signedOut;
+                                        installedSignedOut = authResult.value().signedOut;
+                                    }
+                                } else if (authResult.error().code == Errc::SignedOut) {
+                                    shouldMarkRevoked = true;
+                                }
                             }
                         }
-                        if (coord->activeGeneration == myGen) {
-                            coord->authInFlight = false;
-                            coord->activeRefreshStop.reset();
-                        }
                     }
-                    for (auto& w : waiting) {
+
+                    if (!publish) {
+                        // Abandoned or stopped refresh: drain any stray myGen waiters without
+                        // touching revocation state or newer generations.
+                        for (;;) {
+                            std::shared_ptr<Waiter> w;
+                            std::function<void(Result<Authorization>)> cb;
+                            {
+                                std::lock_guard lock(coord->mutex);
+                                const auto it = std::ranges::find_if(
+                                    coord->waiters,
+                                    [myGen](const auto& cand) { return cand->generation == myGen; });
+                                if (it == coord->waiters.end()) break;
+                                w = std::move(*it);
+                                coord->waiters.erase(it);
+                                cb = std::exchange(w->done, {});
+                            }
+                            if (cb) {
+                                if (coord->isRevoked()) {
+                                    invokeNoThrow(cb, Error{Errc::SignedOut, "account signed out", {}});
+                                } else {
+                                    invokeNoThrow(cb, nodetool::detail::cancelled());
+                                }
+                            }
+                            w.reset();
+                        }
+                        return;
+                    }
+
+                    if (shouldMarkRevoked) {
+                        coord->markRevoked();
+                    } else if (installedSignedOut) {
+                        coord->installWatchSession(installedSignedOut);
+                    }
+
+                    // A4R3-10: Keep undelivered waiters registered in coord->waiters and atomically
+                    // pop & claim each waiter immediately before invoking its callback so concurrent
+                    // cancelWaiter() or shutdown() during fan-out can still claim remaining waiters.
+                    for (;;) {
+                        std::shared_ptr<Waiter> w;
                         std::function<void(Result<Authorization>)> cb;
                         {
                             std::lock_guard lock(coord->mutex);
+                            const auto it = std::ranges::find_if(
+                                coord->waiters,
+                                [myGen](const auto& cand) { return cand->generation == myGen; });
+                            if (it == coord->waiters.end()) break;
+                            w = std::move(*it);
+                            coord->waiters.erase(it);
                             cb = std::exchange(w->done, {});
                         }
-                        if (!cb) continue;
-                        // Recheck revocation, signedOut(), stopping, and waiter cancellation
-                        // immediately before invoking EACH waiter's callback (A4R2-10).
-                        if (coord->isRevoked() || coord->checkSignedOut()) {
-                            invokeNoThrow(cb, Error{Errc::SignedOut, "account signed out", {}});
-                        } else if (coord->isStopping() || w->cancelled.load(std::memory_order_acquire) ||
-                                   w->stop.stop_requested()) {
-                            invokeNoThrow(cb, nodetool::detail::cancelled());
-                        } else {
-                            invokeNoThrow(cb, authResult);
+                        if (cb) {
+                            // Recheck revocation, signedOut(), stopping, and waiter cancellation
+                            // immediately before invoking EACH waiter's callback (A4R2-10).
+                            if (coord->isRevoked() || coord->checkSignedOut()) {
+                                invokeNoThrow(cb, Error{Errc::SignedOut, "account signed out", {}});
+                            } else if (coord->isStopping() || w->cancelled.load(std::memory_order_acquire) ||
+                                       w->stop.stop_requested()) {
+                                invokeNoThrow(cb, nodetool::detail::cancelled());
+                            } else {
+                                invokeNoThrow(cb, authResult);
+                            }
                         }
+                        // Destroy Waiter (and its stop_callback) outside mutex while threadGuard is active.
+                        w.reset();
                     }
-                    // Destroy Waiters (and their stop_callbacks) outside mutex while threadGuard is active.
-                    waiting.clear();
                 });
 
             if (!queued) {
@@ -599,15 +656,17 @@ struct ServerSession::AuthCoordinator : std::enable_shared_from_this<AuthCoordin
         }
 
         // Register per-waiter stop_callback strictly OUTSIDE mutex (A4R2-7).
-        // `waiter` is held strongly on this stack frame so ~Waiter() cannot race with emplace().
+        // `self` and `waiter` are held strongly on this stack frame so neither ~AuthCoordinator()
+        // nor ~Waiter() can race with emplace().
         if (stop.stop_possible()) {
-            waiter->cancelCb.emplace(std::move(stop), Waiter::CancelForwarder{weak_from_this(), waiter->id});
+            waiter->cancelCb.emplace(std::move(stop), Waiter::CancelForwarder{self, waiter->id});
         }
     }
 
     // Synchronous bridge used by ResourceChangeFeed's supervisor thread so WS auth joins
     // the exact same single-flight authorizer queue.
     Result<Authorization> authorizeSync(std::stop_token stop) {
+        auto self = shared_from_this();
         struct SyncWait {
             std::mutex mutex;
             std::condition_variable_any cv;
@@ -636,21 +695,29 @@ struct ServerSession::AuthCoordinator : std::enable_shared_from_this<AuthCoordin
         return nodetool::detail::cancelled();
     }
 
-    void requestStop() {
+    struct StopBatch {
         std::vector<std::shared_ptr<Waiter>> waiting;
         std::vector<std::function<void(Result<Authorization>)>> callbacks;
+    };
+
+    // Signals stop, cancels in-flight refresh, stops authLane, and extracts pending waiter
+    // callbacks WITHOUT invoking them inline so ServerSession can dispatch them asynchronously
+    // under deadline-aware shutdown tracking (A4R3-7).
+    StopBatch beginStop() {
+        auto self = weak_from_this().lock();
+        StopBatch batch;
         std::function<bool()> droppedSignedOut;
         std::shared_ptr<std::stop_source> cancelRefresh;
         std::shared_ptr<Lane> lane;
         {
             std::lock_guard lock(mutex);
             stopping = true;
-            waiting.swap(waiters);
-            callbacks.reserve(waiting.size());
-            for (auto& w : waiting) {
+            batch.waiting.swap(waiters);
+            batch.callbacks.reserve(batch.waiting.size());
+            for (auto& w : batch.waiting) {
                 w->cancelled.store(true, std::memory_order_release);
                 if (auto cb = std::exchange(w->done, {})) {
-                    callbacks.push_back(std::move(cb));
+                    batch.callbacks.push_back(std::move(cb));
                 }
             }
             cancelRefresh = std::move(activeRefreshStop);
@@ -666,14 +733,23 @@ struct ServerSession::AuthCoordinator : std::enable_shared_from_this<AuthCoordin
         if (lane) {
             lane->stop();
         }
-        const LocalThreadGuard cbGuard(authThreads);
-        for (auto& cb : callbacks) {
-            invokeNoThrow(cb, nodetool::detail::cancelled());
+        return batch;
+    }
+
+    void requestStop() {
+        auto self = weak_from_this().lock();
+        auto batch = beginStop();
+        if (!batch.callbacks.empty() || !batch.waiting.empty()) {
+            const LocalThreadGuard cbGuard(authThreads);
+            for (auto& cb : batch.callbacks) {
+                invokeNoThrow(cb, nodetool::detail::cancelled());
+            }
+            batch.waiting.clear();
         }
-        waiting.clear();
     }
 
     ShutdownStatus shutdown(Clock::time_point deadline) {
+        auto self = weak_from_this().lock();
         requestStop();
         std::shared_ptr<Lane> lane;
         {
@@ -837,7 +913,7 @@ ServerSession::~ServerSession() {
             // signal stop without self-joining, and hand off owned lanes/transport/client
             // to a short-lived non-worker reaper thread so Lane::shutdown never runs on
             // its own worker thread.
-            requestStop();
+            requestStopInternal(nullptr);
             std::shared_ptr<Lane> workLane;
             {
                 std::lock_guard lock(m_mutex);
@@ -861,7 +937,7 @@ ServerSession::~ServerSession() {
             }
             return;
         }
-        (void)shutdown(Clock::now() + std::chrono::seconds(2));
+        (void)shutdownInternal(nullptr, Clock::now() + std::chrono::seconds(2));
     } catch (const std::exception& error) {
         std::fprintf(stderr, "nodetool::session: ~ServerSession shutdown threw: %s\n", error.what());
     } catch (...) {
@@ -891,25 +967,33 @@ std::stop_token ServerSession::revocationStopToken() const noexcept {
 
 void ServerSession::markRevoked() noexcept { m_auth->markRevoked(); }
 
-bool ServerSession::checkSignedOut() { return m_auth->checkSignedOut(); }
+bool ServerSession::checkSignedOut() {
+    auto self = weak_from_this().lock();
+    auto auth = m_auth;
+    return auth->checkSignedOut();
+}
 
 void ServerSession::authorize(std::function<void(Result<Authorization>)> done, std::stop_token stop) {
-    m_auth->authorize(std::move(done), std::move(stop));
+    auto self = weak_from_this().lock();
+    auto auth = m_auth;
+    auth->authorize(std::move(done), std::move(stop));
 }
 
 Result<Response> ServerSession::pinnedRequest(const Request& request, int timeoutMs, std::stop_token stop) {
+    // A4R3-4: Retain strong self through all member accesses and inline signedOut() calls.
+    auto self = weak_from_this().lock();
     if (m_expectedInstance.empty()) {
         return Error{Errc::Invalid, "expectedInstance must not be empty", {}};
     }
     if (m_auth->checkSignedOut()) {
         return Error{Errc::SignedOut, "account signed out", {}};
     }
-    Request effective = request;
-    if (!effective.egress && m_egressPolicy) {
-        effective.egress = m_egressPolicy;
-    }
     StopLink link(m_stop.get_token(), m_auth->revocationStop.get_token(), std::move(stop));
-    auto res = pinnedIdentityRequest(*m_client, effective, m_expectedInstance, timeoutMs, link.source.get_token());
+    // A4R3-1: Force mandatory loopback intersection whenever this session enforces loopback egress,
+    // without allowing a caller-supplied request.egress to weaken loopback URL or peer checks.
+    auto res = detail::pinnedIdentityRequestImpl(*m_client, request, m_expectedInstance, timeoutMs,
+                                                 link.source.get_token(),
+                                                 /*forceLoopback=*/(m_egressPolicy != nullptr));
     if (m_auth->isRevoked() || m_auth->checkSignedOut()) {
         return Error{Errc::SignedOut, "account signed out", {}};
     }
@@ -918,12 +1002,14 @@ Result<Response> ServerSession::pinnedRequest(const Request& request, int timeou
 
 Subscription ServerSession::watch(std::shared_ptr<Receiver> on,
                                   std::function<void(const ResourceChangeEvent&)> fn) {
+    auto self = weak_from_this().lock();
     return m_changeFeed.subscribe(std::move(on), std::move(fn));
 }
 
 Subscription ServerSession::watch(std::vector<std::string> resourceTypes,
                                   std::shared_ptr<Receiver> on,
                                   std::function<void(const ResourceChangeEvent&)> fn) {
+    auto self = weak_from_this().lock();
     return m_changeFeed.subscribe(std::move(resourceTypes), std::move(on), std::move(fn));
 }
 
@@ -941,6 +1027,9 @@ Op<std::string> ServerSession::callTrpc(std::string procedure,
                                         bool mutation,
                                         Priority priority,
                                         std::stop_token stop) {
+    // A4R3-4: Retain strong self from entry through last member access (including checkSignedOut
+    // and claimPendingTrpc on post failure).
+    auto self = shared_from_this();
     Completion<std::string> completion;
     auto op = completion.operation();
 
@@ -992,7 +1081,6 @@ Op<std::string> ServerSession::callTrpc(std::string procedure,
         return op;
     }
 
-    auto self = shared_from_this();
     // Single StopLink retained through terminal completion combining session stop, revocation stop,
     // op cancellation, and optional caller stop token.
     auto link = std::make_shared<StopLink>(
@@ -1016,7 +1104,7 @@ Op<std::string> ServerSession::callTrpc(std::string procedure,
 
     auto queued = lane->post(
         priority,
-        [self = std::move(self), pendingId, req = std::move(req), link = std::move(link), combinedStop,
+        [self, pendingId, priority, req = std::move(req), link = std::move(link), combinedStop,
          finishTrpc](std::stop_token laneStop) mutable {
             // A4R2-11: Move `self` into ActiveThreadGuard so thread ID remains registered until
             // AFTER `session` and all job captures are destroyed.
@@ -1037,7 +1125,7 @@ Op<std::string> ServerSession::callTrpc(std::string procedure,
             }
 
             session->m_auth->authorize(
-                [self = session, pendingId, req = std::move(localReq), link = std::move(localLink),
+                [self = session, pendingId, priority, req = std::move(localReq), link = std::move(localLink),
                  combinedStop, finishTrpc](Result<Authorization> authRes) mutable {
                     const ActiveThreadGuard authCbGuard(std::move(self));
                     const auto& s = authCbGuard.session;
@@ -1064,33 +1152,73 @@ Op<std::string> ServerSession::callTrpc(std::string procedure,
                         authReq.headers["authorization"] = "Bearer " + auth.token;
                     }
 
-                    if (!s->m_expectedInstance.empty()) {
-                        auto pinnedOp = pinnedIdentityExchange(
-                            *s->m_client, std::move(authReq), s->m_expectedInstance, 30000, combinedStop);
-                        // A4R2-3 & A4R2-11: Track net::Client's worker thread in ActiveThreadGuard
-                        // before completing so inline shutdown() sees isOwnedThread() == true and
-                        // never deadlocks against external shutdown() waiting on m_client->shutdown().
-                        (void)std::move(pinnedOp).forward(
+                    // A4R3-11: Catch synchronous request-start exceptions (e.g. throwing Transport::send)
+                    // and route through finishTrpc with Errc::Internal so pendingId never leaks.
+                    try {
+                        if (!s->m_expectedInstance.empty()) {
+                            auto pinnedOp = detail::pinnedIdentityExchangeImpl(
+                                *s->m_client, std::move(authReq), s->m_expectedInstance, 30000, combinedStop,
+                                /*forceLoopback=*/(s->m_egressPolicy != nullptr));
+                            // A4R3-3: Offload pinned tRPC JSON parsing and completion onto m_work at
+                            // request priority so the net::Client worker thread is never stalled.
+                            (void)std::move(pinnedOp).forward(
+                                [self = s, pendingId, priority, link = std::move(authLink), finishTrpc](
+                                    Result<Response> response) mutable {
+                                    const ActiveThreadGuard netCbGuard(std::move(self));
+                                    const auto& sessionRef = netCbGuard.session;
+                                    auto doneLink = std::move(link);
+                                    doneLink.reset();
+
+                                    std::shared_ptr<Lane> workLane;
+                                    {
+                                        std::lock_guard lock(sessionRef->m_mutex);
+                                        if (!sessionRef->m_stopping) {
+                                            workLane = sessionRef->m_work;
+                                        }
+                                    }
+                                    if (!workLane) {
+                                        finishTrpc(sessionRef, pendingId, nodetool::detail::cancelled());
+                                        return;
+                                    }
+                                    auto responseBox = std::make_shared<Result<Response>>(std::move(response));
+                                    auto posted = workLane->post(
+                                        priority,
+                                        [self = sessionRef, pendingId, responseBox = std::move(responseBox),
+                                         finishTrpc](std::stop_token postStop) mutable {
+                                            const ActiveThreadGuard workGuardInner(std::move(self));
+                                            auto box = std::move(responseBox);
+                                            if (postStop.stop_requested()) {
+                                                finishTrpc(workGuardInner.session, pendingId,
+                                                           nodetool::detail::cancelled());
+                                                return;
+                                            }
+                                            finishTrpc(workGuardInner.session, pendingId,
+                                                       parseTrpcDataJson(std::move(*box)));
+                                        });
+                                    if (!posted) {
+                                        finishTrpc(sessionRef, pendingId, posted.error());
+                                    }
+                                });
+                            return;
+                        }
+
+                        s->m_transport->send(
+                            std::move(authReq),
                             [self = s, pendingId, link = std::move(authLink), finishTrpc](
                                 Result<Response> response) mutable {
                                 const ActiveThreadGuard netCbGuard(std::move(self));
                                 auto doneLink = std::move(link);
                                 doneLink.reset();
                                 finishTrpc(netCbGuard.session, pendingId, parseTrpcDataJson(std::move(response)));
-                            });
-                        return;
+                            },
+                            combinedStop);
+                    } catch (const std::exception& ex) {
+                        authLink.reset();
+                        finishTrpc(s, pendingId, Error{Errc::Internal, ex.what(), {}});
+                    } catch (...) {
+                        authLink.reset();
+                        finishTrpc(s, pendingId, Error{Errc::Internal, "transport send threw", {}});
                     }
-
-                    s->m_transport->send(
-                        std::move(authReq),
-                        [self = s, pendingId, link = std::move(authLink), finishTrpc](
-                            Result<Response> response) mutable {
-                            const ActiveThreadGuard netCbGuard(std::move(self));
-                            auto doneLink = std::move(link);
-                            doneLink.reset();
-                            finishTrpc(netCbGuard.session, pendingId, parseTrpcDataJson(std::move(response)));
-                        },
-                        combinedStop);
                 },
                 combinedStop);
         });
@@ -1103,6 +1231,11 @@ Op<std::string> ServerSession::callTrpc(std::string procedure,
 }
 
 void ServerSession::requestStop() {
+    auto self = weak_from_this().lock();
+    requestStopInternal(std::move(self));
+}
+
+void ServerSession::requestStopInternal(std::shared_ptr<ServerSession> self) {
     std::unordered_map<std::uint64_t, Completion<std::string>> pending;
     std::shared_ptr<Lane> lane;
     {
@@ -1112,28 +1245,115 @@ void ServerSession::requestStop() {
         lane = m_work;
     }
     const bool first = !m_stopRequested.exchange(true, std::memory_order_acq_rel);
-    // Register current thread during cancellation dispatch so inline cancellation callbacks
-    // re-entering shutdown() are treated as stop-only and never deadlock on m_shutdownMutex (A4R2-2).
-    const LocalThreadGuard cbGuard(m_activeThreads);
     if (first) {
         m_stop.request_stop();
     }
     if (lane) {
         lane->stop();
     }
-    // Complete all claimed queued/pending tRPC completions with Cancelled outside m_mutex
-    // before Lane::shutdown() discards queued jobs.
-    for (auto& [id, comp] : pending) {
-        (void)id;
-        completeTrpcNoThrow(comp, nodetool::detail::cancelled());
-    }
+    auto authBatch = m_auth ? m_auth->beginStop() : AuthCoordinator::StopBatch{};
     if (first) {
-        m_auth->requestStop();
         m_changeFeed.requestStop();
         if (m_transport) {
             m_transport->requestStop();
         }
     }
+
+    if (pending.empty() && authBatch.callbacks.empty() && authBatch.waiting.empty()) {
+        return;
+    }
+
+    // A4R3-7: Track cancellation callback delivery as outstanding shutdown work and execute it
+    // independently of the waiting caller when `self` is live, so shutdown(deadline) strictly
+    // honors deadline while NEVER returning Complete until all cancellation callbacks finish.
+    auto dispatchBody = [pending = std::move(pending), authBatch = std::move(authBatch),
+                         auth = m_auth, activeThreads = m_activeThreads]() mutable {
+        const LocalThreadGuard sessionCbGuard(activeThreads);
+        const LocalThreadGuard authCbGuard(auth ? auth->authThreads : nullptr);
+        for (auto& [id, comp] : pending) {
+            (void)id;
+            completeTrpcNoThrow(comp, nodetool::detail::cancelled());
+        }
+        for (auto& cb : authBatch.callbacks) {
+            invokeNoThrow(cb, nodetool::detail::cancelled());
+        }
+        // Destroy Waiters (and their stop_callbacks) outside mutex while thread guards are active.
+        authBatch.waiting.clear();
+    };
+
+    {
+        std::lock_guard lock(m_mutex);
+        ++m_activeCancelDispatches;
+    }
+
+    auto decrementDispatches = [this]() noexcept {
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_activeCancelDispatches > 0) --m_activeCancelDispatches;
+        }
+        m_cancelCv.notify_all();
+    };
+
+    if (self) {
+        auto bodyBox = std::make_shared<decltype(dispatchBody)>(std::move(dispatchBody));
+        bool spawned = false;
+        try {
+            std::thread([owner = self, body = bodyBox]() mutable {
+                // Reverse member destruction order guarantees:
+                // 1) body finishes and drops user captures before counter decrements
+                // 2) counter decrements m_activeCancelDispatches and notifies m_cancelCv while owner is alive
+                // 3) owner is released while sessionGuard & authGuard are still registered
+                // 4) thread guards pop last
+                struct DispatchScope {
+                    LocalThreadGuard sessionGuard;
+                    LocalThreadGuard authGuard;
+                    std::shared_ptr<ServerSession> owner;
+                    struct CounterDec {
+                        ServerSession* target = nullptr; // Non-owning; outlived by preceding `owner` member.
+                        explicit CounterDec(ServerSession* t) noexcept : target(t) {}
+                        ~CounterDec() {
+                            if (!target) return;
+                            {
+                                std::lock_guard lock(target->m_mutex);
+                                if (target->m_activeCancelDispatches > 0) --target->m_activeCancelDispatches;
+                            }
+                            target->m_cancelCv.notify_all();
+                        }
+                        CounterDec(const CounterDec&) = delete;
+                        CounterDec& operator=(const CounterDec&) = delete;
+                        CounterDec(CounterDec&&) = delete;
+                        CounterDec& operator=(CounterDec&&) = delete;
+                    } counter;
+
+                    explicit DispatchScope(std::shared_ptr<ServerSession> s)
+                        : sessionGuard(s ? s->m_activeThreads : nullptr),
+                          authGuard((s && s->m_auth) ? s->m_auth->authThreads : nullptr),
+                          owner(std::move(s)),
+                          counter{owner.get()} {}
+                    ~DispatchScope() = default;
+                    DispatchScope(const DispatchScope&) = delete;
+                    DispatchScope& operator=(const DispatchScope&) = delete;
+                    DispatchScope(DispatchScope&&) = delete;
+                    DispatchScope& operator=(DispatchScope&&) = delete;
+                };
+                const DispatchScope scope(std::move(owner));
+                (*body)();
+                body.reset();
+            }).detach();
+            spawned = true;
+        } catch (...) {
+            spawned = false;
+        }
+        if (spawned) return;
+        (*bodyBox)();
+        bodyBox.reset();
+        decrementDispatches();
+        return;
+    }
+
+    // Running from ~ServerSession() (refcount is already 0): execute synchronously without spawning.
+    dispatchBody();
+    decrementDispatches();
 }
 
 bool ServerSession::isOwnedThread(std::thread::id id) const noexcept {
@@ -1145,15 +1365,20 @@ bool ServerSession::isOwnedThread(std::thread::id id) const noexcept {
 }
 
 ShutdownStatus ServerSession::shutdown(Clock::time_point deadline) {
+    // A4R3-4: Hold strong self across the entire shutdown sequence including m_shutdownMutex.
+    auto self = weak_from_this().lock();
+    return shutdownInternal(std::move(self), deadline);
+}
+
+ShutdownStatus ServerSession::shutdownInternal(std::shared_ptr<ServerSession> self, Clock::time_point deadline) {
     const auto selfId = std::this_thread::get_id();
     if (isOwnedThread(selfId)) {
-        requestStop();
+        requestStopInternal(self);
         return ShutdownStatus::Complete;
     }
 
-    // A4R2-2: Request stop and dispatch pending inline cancellations OUTSIDE m_shutdownMutex
-    // so inline cancellation callbacks that re-enter shutdown() never deadlock on m_shutdownMutex.
-    requestStop();
+    // Signal stop and launch asynchronous cancellation dispatch OUTSIDE m_shutdownMutex.
+    requestStopInternal(self);
 
     std::unique_lock shutdownLock(m_shutdownMutex, std::defer_lock);
     if (deadline == Clock::time_point::max()) {
@@ -1163,7 +1388,7 @@ ShutdownStatus ServerSession::shutdown(Clock::time_point deadline) {
     }
 
     // Idempotent second call ensures any concurrent admission raced before m_stopping is also cancelled.
-    requestStop();
+    requestStopInternal(self);
 
     const auto feedStatus = m_changeFeed.shutdown(deadline);
     const auto transportStatus = m_transport ? m_transport->shutdown(deadline) : ShutdownStatus::Complete;
@@ -1175,9 +1400,22 @@ ShutdownStatus ServerSession::shutdown(Clock::time_point deadline) {
     }
     const auto workStatus = lane ? lane->shutdown(deadline) : ShutdownStatus::Complete;
     const auto clientStatus = m_client ? m_client->shutdown(deadline) : ShutdownStatus::Complete;
+
+    // A4R3-7: Wait for all active cancellation callback dispatches to finish within deadline.
+    bool cancelsDrained = false;
+    {
+        std::unique_lock lock(m_mutex);
+        if (deadline == Clock::time_point::max()) {
+            m_cancelCv.wait(lock, [&] { return m_activeCancelDispatches == 0; });
+            cancelsDrained = true;
+        } else {
+            cancelsDrained = m_cancelCv.wait_until(lock, deadline, [&] { return m_activeCancelDispatches == 0; });
+        }
+    }
+
     return (feedStatus == ShutdownStatus::Complete && transportStatus == ShutdownStatus::Complete &&
             authStatus == ShutdownStatus::Complete && workStatus == ShutdownStatus::Complete &&
-            clientStatus == ShutdownStatus::Complete)
+            clientStatus == ShutdownStatus::Complete && cancelsDrained)
                ? ShutdownStatus::Complete
                : ShutdownStatus::TimedOut;
 }

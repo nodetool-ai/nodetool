@@ -275,6 +275,8 @@ struct Request {
     std::shared_ptr<const EgressPolicy> egress; // Optional per-request policy override
     // Optional monotonic wall-clock deadline enforced across both queueing and transfer.
     std::optional<std::chrono::steady_clock::time_point> deadline;
+    // Keep EgressPolicy routing/allowlist/peer checks while suppressing all policy header/secret injection.
+    bool credentialFreeProbe = false;
 };
 
 // Immutable HTTP response head.

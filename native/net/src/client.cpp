@@ -44,6 +44,12 @@
 #include <vector>
 
 namespace nodetool::net {
+namespace detail {
+std::vector<Header> buildCredentialFreeProbeHeaders(
+    const EgressPolicy* policy,
+    const EgressRoute& route,
+    const std::vector<Header>& requestHeaders);
+}  // namespace detail
 namespace {
 
 // Worker-thread only; single-owner RAII guard for a newly created curl_socket_t.
@@ -961,8 +967,12 @@ bool startHop(detail::ClientState& state,
         t.currentUrl = route.url;
         hopOrigin = route.origin;
         protocols = route.allowHttp ? "http,https" : "https";
-        outgoingHeaders = t.egress->buildHopHeaders(route, t.currentHeaders, isRedirectHop,
-                                                    t.initialRuleIndex, t.initialOrigin);
+        if (t.request.credentialFreeProbe) {
+            outgoingHeaders = detail::buildCredentialFreeProbeHeaders(t.egress.get(), route, t.currentHeaders);
+        } else {
+            outgoingHeaders = t.egress->buildHopHeaders(route, t.currentHeaders, isRedirectHop,
+                                                        t.initialRuleIndex, t.initialOrigin);
+        }
     } else {
         const std::string origin = originOf(t.currentUrl);
         if (origin.empty() || !isHttpOrHttpsUrl(t.currentUrl)) {
@@ -975,7 +985,11 @@ bool startHop(detail::ClientState& state,
         }
         hopOrigin = origin;
         const bool sameOrigin = !isRedirectHop || (origin == t.initialOrigin);
-        outgoingHeaders = buildDefaultHopHeaders(t.currentHeaders, isRedirectHop, sameOrigin);
+        if (t.request.credentialFreeProbe) {
+            outgoingHeaders = detail::buildCredentialFreeProbeHeaders(nullptr, {}, t.currentHeaders);
+        } else {
+            outgoingHeaders = buildDefaultHopHeaders(t.currentHeaders, isRedirectHop, sameOrigin);
+        }
     }
 
     if (t.pinnedPhase == PinnedPhase::Probe) {

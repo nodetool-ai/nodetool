@@ -803,4 +803,45 @@ std::vector<Header> EgressPolicy::buildHopHeaders(
     return out;
 }
 
+namespace detail {
+
+std::vector<Header> buildCredentialFreeProbeHeaders(
+    const EgressPolicy* policy,
+    const EgressRoute& route,
+    const std::vector<Header>& requestHeaders) {
+    const OriginRule* matchedRule = nullptr;
+    const std::vector<OriginRule>* allRules = nullptr;
+    if (policy != nullptr) {
+        allRules = &policy->config().rules;
+        const bool isRuleRoute =
+            (route.kind == EgressRoute::Kind::Rule || route.kind == EgressRoute::Kind::BaseUrl) &&
+            route.ruleIndex.has_value() && *route.ruleIndex < allRules->size();
+        if (isRuleRoute) {
+            matchedRule = &(*allRules)[*route.ruleIndex];
+        }
+    }
+
+    std::vector<Header> out;
+    out.reserve(requestHeaders.size());
+    for (const auto& h : requestHeaders) {
+        if (h.name.empty() || containsHeaderLineBreak(h.name) || containsHeaderLineBreak(h.value)) {
+            continue;
+        }
+        const std::string lowerName = toLowerAscii(h.name);
+        if (isAuthHeaderName(lowerName)) {
+            continue;
+        }
+        if (allRules != nullptr && containsAnyPlaceholder(h.value, *allRules)) {
+            continue;
+        }
+        if (matchedRule != nullptr && isRuleCredentialHeader(matchedRule, lowerName)) {
+            continue;
+        }
+        out.push_back(h);
+    }
+    return out;
+}
+
+}  // namespace detail
+
 }  // namespace nodetool::net

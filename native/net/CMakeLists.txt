@@ -97,7 +97,8 @@ if(BUILD_TESTING)
             ws_outbound_send_started_and_pong_bound
             redirect_body_max_response_bytes
             queued_deadline_expiry
-            queued_long_deadline_no_busyloop)
+            queued_long_deadline_no_busyloop
+            a5r3_closure)
         add_test(NAME net_${case} COMMAND tst_net ${case})
         set_tests_properties(net_${case} PROPERTIES TIMEOUT 30)
     endforeach()
@@ -107,6 +108,7 @@ if(BUILD_TESTING)
             net_ws_self_drop_and_callback_close
             net_ws_throwing_handlers
             net_ws_partial_write_order
+            net_a5r3_closure
             PROPERTIES
             ENVIRONMENT "TSAN_OPTIONS=ignore_noninstrumented_modules=0")
     endif()

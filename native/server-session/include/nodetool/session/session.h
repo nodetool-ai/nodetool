@@ -9,6 +9,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -139,6 +141,9 @@ private:
         SessionOptions options,
         std::shared_ptr<nodetool::net::Client> injectedClient);
     std::optional<Completion<std::string>> claimPendingTrpc(std::uint64_t id);
+    void requestStopInternal(std::shared_ptr<ServerSession> self);
+    ShutdownStatus shutdownInternal(std::shared_ptr<ServerSession> self,
+                                    std::chrono::steady_clock::time_point deadline);
 
     friend Result<std::shared_ptr<ServerSession>> detail::createSessionWithClientForTest(
         SessionOptions options,
@@ -173,9 +178,11 @@ private:
     ResourceChangeFeed m_changeFeed;
     // Lazy worker lane used when callTrpc() executes.
     mutable std::mutex m_mutex;
-    bool m_stopping = false;                                            // guarded by m_mutex
-    std::shared_ptr<Lane> m_work;                                       // guarded by m_mutex
-    std::uint64_t m_nextTrpcId = 1;                                     // guarded by m_mutex
+    std::condition_variable m_cancelCv;
+    bool m_stopping = false;                                                  // guarded by m_mutex
+    std::size_t m_activeCancelDispatches = 0;                                 // guarded by m_mutex
+    std::shared_ptr<Lane> m_work;                                             // guarded by m_mutex
+    std::uint64_t m_nextTrpcId = 1;                                           // guarded by m_mutex
     std::unordered_map<std::uint64_t, Completion<std::string>> m_pendingTrpc; // guarded by m_mutex
     std::atomic<bool> m_stopRequested{false};
     std::stop_source m_stop;

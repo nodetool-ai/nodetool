@@ -214,12 +214,14 @@ void setEnvVar(const char* name, const char* value) {
 
 class ScopedEnvVar {
 public:
-    ScopedEnvVar(std::string name, std::string value) : m_name(std::move(name)) {
+    ScopedEnvVar(std::string name, std::optional<std::string> value) : m_name(std::move(name)) {
         if (const char* prev = std::getenv(m_name.c_str())) {
             m_previous = prev;
         }
-        setEnvVar(m_name.c_str(), value.c_str());
+        setEnvVar(m_name.c_str(), value ? value->c_str() : nullptr);
     }
+    ScopedEnvVar(std::string name, std::string value)
+        : ScopedEnvVar(std::move(name), std::optional<std::string>(std::move(value))) {}
     ~ScopedEnvVar() {
         setEnvVar(m_name.c_str(), m_previous ? m_previous->c_str() : nullptr);
     }
@@ -4516,9 +4518,14 @@ void testWsHostAndProxyPolicy() {
     //    - explicit false overrides ClientOptions::useSystemProxy=true and does NOT contact proxy
     {
         LoopbackServer proxy;
+        ScopedEnvVar clearNoProxy("no_proxy", std::nullopt);
+        ScopedEnvVar clearNoProxyUpper("NO_PROXY", std::nullopt);
         ScopedEnvVar envHttp("http_proxy", proxy.origin());
+        ScopedEnvVar envHttpUpper("HTTP_PROXY", proxy.origin());
         ScopedEnvVar envHttps("https_proxy", proxy.origin());
+        ScopedEnvVar envHttpsUpper("HTTPS_PROXY", proxy.origin());
         ScopedEnvVar envAll("ALL_PROXY", proxy.origin());
+        ScopedEnvVar envAllLower("all_proxy", proxy.origin());
 
         Client client(ClientOptions{.useSystemProxy = true});
 
@@ -4582,9 +4589,14 @@ void testWsHostAndProxyPolicy() {
     //    even when ClientOptions::useSystemProxy = true and proxy env vars are set on a non-loopback target.
     {
         LoopbackServer proxy;
+        ScopedEnvVar clearNoProxy("no_proxy", std::nullopt);
+        ScopedEnvVar clearNoProxyUpper("NO_PROXY", std::nullopt);
         ScopedEnvVar envHttp("http_proxy", proxy.origin());
+        ScopedEnvVar envHttpUpper("HTTP_PROXY", proxy.origin());
         ScopedEnvVar envHttps("https_proxy", proxy.origin());
+        ScopedEnvVar envHttpsUpper("HTTPS_PROXY", proxy.origin());
         ScopedEnvVar envAll("ALL_PROXY", proxy.origin());
+        ScopedEnvVar envAllLower("all_proxy", proxy.origin());
 
         Client client(ClientOptions{.useSystemProxy = true});
 
@@ -4646,7 +4658,29 @@ void testWsHostAndProxyPolicy() {
             Client pinnedClient =
                 nodetool::net::detail::makeClientWithTestHooksForTest(std::move(opts), std::move(hooks));
 
+            const std::size_t proxyReqsBeforeControl = proxy.requests().size();
+            // A4R3-18: Positive proxy control against the EXACT pinned hostname and port
+            // proves that inherited no_proxy/NO_PROXY is NOT masking proxy bypass.
+            {
+                Request controlReq;
+                controlReq.url = origin + "/ready";
+                controlReq.connectTimeout = 1500ms;
+                controlReq.timeout = 1500ms;
+                // When withPolicy is false, pinnedClient itself has no IP-restricting egress
+                // policy and must route ordinary send() to the exact host:port via the proxy.
+                // When withPolicy is true, rule.allowPrivateIp==false intentionally disables
+                // proxies on ordinary send(), so verify via the unpolicied proxy client.
+                auto& controlClient = withPolicy ? client : pinnedClient;
+                (void)controlClient.send(std::move(controlReq)).wait();
+                const auto proxyReqs = proxy.requests();
+                require(proxyReqs.size() > proxyReqsBeforeControl && proxyReqs.back().path == origin + "/ready",
+                        "A4R3-18: positive proxy control against exact pinned host:port did not contact proxy");
+                require(target.acceptCount() == 0,
+                        "A4R3-18: positive proxy control should not connect directly to origin");
+            }
+
             const int proxyBefore = proxy.acceptCount();
+            const std::size_t proxyReqsBefore = proxy.requests().size();
             Request step1;
             step1.url = origin + "/ready";
             step1.connectTimeout = 1500ms;
@@ -4677,7 +4711,7 @@ void testWsHostAndProxyPolicy() {
                         std::to_string(target.acceptCount()));
             require(target.requests().size() == 2,
                     "A4R2-18: expected both Step 1 and Step 2 to reach origin directly");
-            require(proxy.acceptCount() == proxyBefore,
+            require(proxy.acceptCount() == proxyBefore && proxy.requests().size() == proxyReqsBefore,
                     "A4R2-18: same-origin non-loopback pinnedExchange contacted system proxy");
             require(pinnedClient.shutdown(Clock::now() + 2s) == ShutdownStatus::Complete,
                     "A4R2-18: pinnedClient shutdown failed");

@@ -1,5 +1,7 @@
 #include <nodetool/session/change_feed.h>
 
+#include "egress_util.h"
+
 #include <nodetool/core/detail/thread_role.h>
 #include <nodetool/net/egress.h>
 #include <nodetool/net/websocket.h>
@@ -369,10 +371,21 @@ std::optional<Json> decodeWsFrame(const net::WsMessage& msg) {
     return parsed;
 }
 
-// A4R2-14: Require affirmative confirmation of text mode and reject any contradictory
-// non-text or non-string mode field (e.g. {"type":"mode","mode":"binary"}).
+// A4R2-14 & A4R3-15: Restrict mode-field acknowledgement strictly to recognized mode-ack
+// envelopes (preserving the explicit server {"message":"Mode set to text"} ack format),
+// reject contradictory non-text or non-string mode fields, and NEVER swallow resource_change
+// or other unrelated frames that happen to carry a mode field.
 bool isSetModeTextAck(const Json& obj) {
     if (!obj.is_object()) return false;
+
+    std::string type;
+    if (const auto typeIt = obj.find("type"); typeIt != obj.end()) {
+        if (!typeIt->is_string()) return false;
+        type = toLowerAscii(typeIt->get<std::string>());
+        if (type != "mode" && type != "mode_set" && type != "set_mode") {
+            return false;
+        }
+    }
 
     std::string topMode;
     if (const auto modeIt = obj.find("mode"); modeIt != obj.end()) {
@@ -390,8 +403,10 @@ bool isSetModeTextAck(const Json& obj) {
         }
     }
 
-    if (topMode == "text" || dataMode == "text") return true;
-    return toLowerAscii(jsonString(obj, "message")) == "mode set to text";
+    if (toLowerAscii(jsonString(obj, "message")) == "mode set to text") {
+        return true;
+    }
+    return !type.empty() && (topMode == "text" || dataMode == "text");
 }
 
 std::optional<EventKind> parseEventKind(std::string_view raw) noexcept {
@@ -637,8 +652,22 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
         void operator()() const noexcept {
             const auto weak = state;
             if (auto live = weak.lock()) {
-                live->stopSource.request_stop();
-                live->cv.notify_all();
+                // A4R3-14: Set terminal revoked + stopping state under mutex before notifying so
+                // standalone feeds with only revocationStop exit immediately instead of reconnecting.
+                live->revoked->store(true, std::memory_order_release);
+                try {
+                    {
+                        std::lock_guard lock(live->mutex);
+                        live->stopping = true;
+                    }
+                    const CallbackThreadGuard cbGuard(live);
+                    live->stopSource.request_stop();
+                    live->cv.notify_all();
+                } catch (...) {
+                    live->stopSource.request_stop();
+                    live->cv.notify_all();
+                    std::fprintf(stderr, "nodetool::session: RevocationWake threw unexpectedly\n");
+                }
             }
         }
     };
@@ -672,8 +701,20 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
 
     bool isRevoked() const noexcept { return revoked->load(std::memory_order_acquire); }
 
+    // Caller must hold mutex. Includes stopSource and revocationStop so standalone revocation
+    // can never leave supervisor reconnect loops running (A4R3-14).
+    bool isTerminatedLocked() const noexcept {
+        return stopping || isRevoked() || stopSource.stop_requested() ||
+               options.revocationStop.stop_requested();
+    }
+
     void triggerRevoked() {
         const bool newlyRevoked = !revoked->exchange(true, std::memory_order_acq_rel);
+        {
+            std::lock_guard lock(mutex);
+            stopping = true;
+        }
+        const CallbackThreadGuard cbGuard(shared_from_this());
         stopSource.request_stop();
         cv.notify_all();
         if (newlyRevoked && options.onRevoked) {
@@ -720,7 +761,10 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
     };
 
     void signalStop() {
-        stopSource.request_stop();
+        // A4R3-8: Register the stop-dispatch thread as an owned thread for the duration of
+        // signalStop() so an authorizer stop_callback re-entering feed.shutdown() takes the
+        // stop-only path instead of deadlocking waiting for the supervisor thread.
+        const CallbackThreadGuard cbGuard(shared_from_this());
         std::vector<std::shared_ptr<SubscriberRecord>> dropped;
         {
             std::lock_guard lock(mutex);
@@ -729,6 +773,7 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
             reconnectResyncPending = false;
             dropped.swap(subscribers);
         }
+        stopSource.request_stop();
         dropped.clear();
         cv.notify_all();
     }
@@ -763,7 +808,7 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
         std::vector<std::shared_ptr<SubscriberRecord>> expired;
         {
             std::lock_guard lock(mutex);
-            if (stopping || isRevoked()) return;
+            if (isTerminatedLocked()) return;
             for (auto it = subscribers.begin(); it != subscribers.end();) {
                 auto& rec = *it;
                 // Never call rec->receiver.lock() while holding mutex (avoids re-entrant ~Receiver deadlock).
@@ -788,7 +833,7 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
         const CallbackThreadGuard cbGuard(shared_from_this());
         {
             std::lock_guard lock(mutex);
-            if (stopping || isRevoked() || attemptId != currentAttemptId) return;
+            if (isTerminatedLocked() || attemptId != currentAttemptId) return;
             attemptOpened = true;
         }
         // Switch NodeTool server WebSocket session to JSON text mode.
@@ -802,7 +847,7 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
         const CallbackThreadGuard cbGuard(shared_from_this());
         {
             std::lock_guard lock(mutex);
-            if (stopping || isRevoked() || attemptId != currentAttemptId) return;
+            if (isTerminatedLocked() || attemptId != currentAttemptId) return;
         }
         const auto parsed = decodeWsFrame(msg);
         if (!parsed) return;
@@ -812,7 +857,7 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
             std::vector<std::shared_ptr<SubscriberRecord>> expired;
             {
                 std::lock_guard lock(mutex);
-                if (stopping || isRevoked() || attemptId != currentAttemptId) return;
+                if (isTerminatedLocked() || attemptId != currentAttemptId) return;
                 modeReady = true;
                 const bool fullReconnect = std::exchange(reconnectResyncPending, false);
                 for (auto it = subscribers.begin(); it != subscribers.end();) {
@@ -946,8 +991,8 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
         for (;;) {
             {
                 std::unique_lock lock(mutex);
-                cv.wait(lock, [&] { return stopping || isRevoked() || hasLiveSubscribersLocked(); });
-                if (stopping || isRevoked()) return;
+                cv.wait(lock, [&] { return isTerminatedLocked() || hasLiveSubscribersLocked(); });
+                if (isTerminatedLocked()) return;
             }
 
             // Resolve authorization outside mutex.
@@ -962,7 +1007,7 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
                 } catch (...) {
                     authResult = Error{Errc::Unauthorized, "authorizer threw", {}};
                 }
-                if (stopSource.stop_requested() || isRevoked()) return;
+                if (stopSource.stop_requested() || isRevoked() || options.revocationStop.stop_requested()) return;
                 if (!authResult) {
                     if (authResult.error().code == Errc::SignedOut) {
                         triggerRevoked();
@@ -970,9 +1015,9 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
                     }
                     std::unique_lock lock(mutex);
                     if (cv.wait_for(lock, currentBackoff, [&] {
-                            return stopping || isRevoked() || !hasLiveSubscribersLocked();
+                            return isTerminatedLocked() || !hasLiveSubscribersLocked();
                         })) {
-                        if (stopping || isRevoked()) return;
+                        if (isTerminatedLocked()) return;
                         currentBackoff = initialBackoff;
                         continue;
                     }
@@ -999,16 +1044,17 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
                 }
             }
 
-            // Enforce HTTP-only-for-loopback when a bearer token is present.
-            if (!bearerToken.empty() && !endpoint->allowAuth) {
+            // Enforce HTTP/WS-only-for-loopback whenever credentials are present (token or egress).
+            const bool hasCredentials = !bearerToken.empty() || detail::policyHasCredentials(options.egress);
+            if (hasCredentials && !endpoint->allowAuth) {
                 return;
             }
 
             std::uint64_t attemptId = 0;
             {
                 std::lock_guard lock(mutex);
-                if (stopping || isRevoked() || !hasLiveSubscribersLocked()) {
-                    if (stopping || isRevoked()) return;
+                if (isTerminatedLocked() || !hasLiveSubscribersLocked()) {
+                    if (isTerminatedLocked()) return;
                     continue;
                 }
                 attemptId = ++currentAttemptId;
@@ -1023,16 +1069,18 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
             if (options.pingInterval.count() > 0) {
                 req.pingInterval = options.pingInterval;
             }
-            // A4R2-1: Enforce loopback socket address verification on plaintext ws:// with credentials.
-            if (options.egress) {
-                req.egress = options.egress;
-            } else if (!bearerToken.empty() && endpoint->wsOrigin.starts_with("ws://")) {
-                req.egress = net::EgressPolicy::loopbackOnly();
-            }
             req.headers.push_back({"x-nodetool-client", "native-session/0.1.0"});
             if (!bearerToken.empty() && endpoint->allowAuth &&
                 nodetool::net::originOf(req.url) == endpoint->wsOrigin) {
                 req.headers.push_back({"Authorization", "Bearer " + bearerToken});
+            }
+            // A4R3-1: Mandatory loopback URL + socket peer enforcement on plaintext ws:// with
+            // credentials, intersecting any caller EgressPolicy so it can only further restrict.
+            if (hasCredentials && endpoint->wsOrigin.starts_with("ws://")) {
+                req.egress = detail::applyComposedEgress(net::EgressPolicy::loopbackOnly(), options.egress,
+                                                         req.url, req.headers, /*applyCallerHeaders=*/true);
+            } else {
+                req.egress = options.egress;
             }
 
             auto slot = std::make_shared<WsSlot>();
@@ -1088,7 +1136,7 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
                 }
                 std::unique_lock lock(mutex);
                 auto donePred = [&] {
-                    return stopping || isRevoked() || attemptClosed || !hasLiveSubscribersLocked();
+                    return isTerminatedLocked() || attemptClosed || !hasLiveSubscribersLocked();
                 };
                 if (signedOutCheck) {
                     if (cv.wait_for(lock, std::chrono::milliseconds(50), donePred)) break;
@@ -1156,7 +1204,7 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
             {
                 std::lock_guard lock(mutex);
                 modeReady = false;
-                if (stopping || isRevoked()) return;
+                if (isTerminatedLocked()) return;
                 openedThisAttempt = attemptOpened;
                 if (hasLiveSubscribersLocked()) {
                     reconnectResyncPending = true;
@@ -1177,9 +1225,9 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
             {
                 std::unique_lock lock(mutex);
                 if (cv.wait_for(lock, currentBackoff, [&] {
-                        return stopping || isRevoked() || !hasLiveSubscribersLocked();
+                        return isTerminatedLocked() || !hasLiveSubscribersLocked();
                     })) {
-                    if (stopping || isRevoked()) return;
+                    if (isTerminatedLocked()) return;
                     if (!hasLiveSubscribersLocked()) {
                         reconnectResyncPending = false;
                         currentBackoff = initialBackoff;
@@ -1200,30 +1248,12 @@ ResourceChangeFeed::ResourceChangeFeed(ChangeFeedOptions options)
 ResourceChangeFeed::~ResourceChangeFeed() {
     try {
         (void)shutdown(Clock::now() + std::chrono::seconds(2));
-        // A4R2-4: If destruction runs on an owned callback thread (stopOnly), detach self-thread
-        // and hand off any other remaining joinable supervisor thread + State to a short-lived
-        // detached reaper so std::terminate() can never fire.
-        const auto selfId = std::this_thread::get_id();
-        std::thread otherSupervisor;
-        {
-            std::lock_guard lock(m_state->mutex);
-            if (m_state->supervisor.joinable()) {
-                if (m_state->supervisor.get_id() == selfId) {
-                    m_state->supervisor.detach();
-                } else {
-                    otherSupervisor = std::move(m_state->supervisor);
-                }
-            }
-        }
-        if (otherSupervisor.joinable()) {
-            auto state = m_state;
-            try {
-                std::thread([t = std::move(otherSupervisor), state = std::move(state)]() mutable {
-                    if (t.joinable()) t.join();
-                }).detach();
-            } catch (...) {
-                if (otherSupervisor.joinable()) otherSupervisor.detach();
-            }
+        // A4R3-12: Directly detach any remaining joinable supervisor thread on owned-thread
+        // teardown. supervisorLoop already holds shared_ptr<State> by value, so detach()
+        // cannot throw, never leaks/UAFs, and never risks std::terminate.
+        std::lock_guard lock(m_state->mutex);
+        if (m_state->supervisor.joinable()) {
+            m_state->supervisor.detach();
         }
     } catch (const std::exception& error) {
         std::fprintf(stderr, "nodetool::session: ~ResourceChangeFeed shutdown threw: %s\n", error.what());
@@ -1247,9 +1277,13 @@ Subscription ResourceChangeFeed::subscribe(std::vector<std::string> resourceType
                                            std::shared_ptr<Receiver> on,
                                            std::function<void(const ResourceChangeEvent&)> fn) {
     if (!on || !fn) return {};
+    // A4R3-6: Retain State locally BEFORE publishing the subscriber so a WS callback that
+    // destroys the last ResourceChangeFeed owner cannot UAF before cv.notify_all() / drain.
+    auto state = m_state;
+
     // Pinned sessions refuse unauthenticated /ws upgrade so bearer tokens are never exposed
     // to an unverified server instance.
-    if (!m_state->options.expectedInstance.empty()) {
+    if (!state->options.expectedInstance.empty()) {
         return {};
     }
 
@@ -1265,8 +1299,8 @@ Subscription ResourceChangeFeed::subscribe(std::vector<std::string> resourceType
         SubscriptionGuard(SubscriptionGuard&&) = delete;
         SubscriptionGuard& operator=(SubscriptionGuard&&) = delete;
         ~SubscriptionGuard() {
-            if (auto state = feed.lock()) {
-                state->unsubscribe(id);
+            if (auto live = feed.lock()) {
+                live->unsubscribe(id);
             }
         }
         std::weak_ptr<State> feed;
@@ -1276,23 +1310,22 @@ Subscription ResourceChangeFeed::subscribe(std::vector<std::string> resourceType
     std::shared_ptr<void> lifetime;
     std::shared_ptr<SubscriberRecord> immediateResyncRecord;
     {
-        std::lock_guard lock(m_state->mutex);
-        if (m_state->stopping || m_state->isRevoked() || m_state->stopSource.stop_requested() ||
-            m_state->options.revocationStop.stop_requested()) {
+        std::lock_guard lock(state->mutex);
+        if (state->isTerminatedLocked()) {
             return {};
         }
-        const std::uint64_t id = m_state->nextSubscriberId++;
-        auto guard = std::make_shared<SubscriptionGuard>(m_state, id);
+        const std::uint64_t id = state->nextSubscriberId++;
+        auto guard = std::make_shared<SubscriptionGuard>(state, id);
         auto record = std::make_shared<SubscriberRecord>();
         record->id = id;
         record->resourceTypes = std::move(resourceTypes);
         record->receiver = std::move(on);
         record->callback = std::move(fn);
         record->lifetime = guard;
-        record->revoked = m_state->revoked;
-        record->feedStop = m_state->stopSource.get_token();
-        record->revocationStop = m_state->options.revocationStop;
-        if (m_state->modeReady) {
+        record->revoked = state->revoked;
+        record->feedStop = state->stopSource.get_token();
+        record->revocationStop = state->options.revocationStop;
+        if (state->modeReady) {
             record->initialResyncSent = true;
             // A4R2-13: Prime pendingResync BEFORE publishing into subscribers so an inline
             // receiver always observes Resync before any concurrent incoming resource_change.
@@ -1302,16 +1335,16 @@ Subscription ResourceChangeFeed::subscribe(std::vector<std::string> resourceType
             }
             immediateResyncRecord = record;
         }
-        m_state->subscribers.push_back(std::move(record));
+        state->subscribers.push_back(std::move(record));
         lifetime = std::move(guard);
 
         // Start the supervisor thread lazily on first subscription.
-        if (!m_state->supervisorRunning && !m_state->supervisor.joinable()) {
-            m_state->supervisorRunning = true;
-            m_state->supervisor = std::thread([state = m_state] { state->supervisorLoop(); });
+        if (!state->supervisorRunning && !state->supervisor.joinable()) {
+            state->supervisorRunning = true;
+            state->supervisor = std::thread([state] { state->supervisorLoop(); });
         }
     }
-    m_state->cv.notify_all();
+    state->cv.notify_all();
     if (immediateResyncRecord) {
         immediateResyncRecord->scheduleDrain();
     }
@@ -1319,14 +1352,15 @@ Subscription ResourceChangeFeed::subscribe(std::vector<std::string> resourceType
 }
 
 ShutdownStatus ResourceChangeFeed::shutdown(Clock::time_point deadline) {
+    auto state = m_state;
     const auto selfId = std::this_thread::get_id();
-    if (m_state->isOwnedThread(selfId)) {
-        m_state->signalStop();
+    if (state->isOwnedThread(selfId)) {
+        state->signalStop();
         return ShutdownStatus::Complete;
     }
 
     // Signal stop outside m_shutdownMutex.
-    m_state->signalStop();
+    state->signalStop();
 
     std::unique_lock shutdownLock(m_shutdownMutex, std::defer_lock);
     if (deadline == Clock::time_point::max()) {
@@ -1335,24 +1369,24 @@ ShutdownStatus ResourceChangeFeed::shutdown(Clock::time_point deadline) {
         return ShutdownStatus::TimedOut;
     }
 
-    m_state->signalStop();
+    state->signalStop();
 
     std::thread toJoin;
     bool drained = false;
     {
-        std::unique_lock lock(m_state->mutex);
-        auto drainedPred = [&] { return !m_state->supervisorRunning && m_state->activeWsJoins == 0; };
+        std::unique_lock lock(state->mutex);
+        auto drainedPred = [&] { return !state->supervisorRunning && state->activeWsJoins == 0; };
         if (deadline == Clock::time_point::max()) {
-            m_state->supervisorDoneCv.wait(lock, drainedPred);
+            state->supervisorDoneCv.wait(lock, drainedPred);
             drained = true;
         } else {
-            drained = m_state->supervisorDoneCv.wait_until(lock, deadline, drainedPred);
+            drained = state->supervisorDoneCv.wait_until(lock, deadline, drainedPred);
         }
-        if (!m_state->supervisorRunning && m_state->supervisor.joinable()) {
-            toJoin = std::move(m_state->supervisor);
-        } else if (m_state->supervisorRunning && m_state->supervisor.joinable()) {
+        if (!state->supervisorRunning && state->supervisor.joinable()) {
+            toJoin = std::move(state->supervisor);
+        } else if (state->supervisorRunning && state->supervisor.joinable()) {
             // Supervisor exceeded deadline (e.g. blocked authorizer): detach while it retains State.
-            m_state->supervisor.detach();
+            state->supervisor.detach();
         }
     }
     if (toJoin.joinable()) {

@@ -1,5 +1,7 @@
 #include <nodetool/session/identity.h>
 
+#include "egress_util.h"
+
 #include <nodetool/core/detail/thread_role.h>
 #include <nodetool/net/egress.h>
 
@@ -278,11 +280,14 @@ std::string hmacSha256Hex(std::string_view key, std::string_view message) {
     return hex;
 }
 
-Op<Response> pinnedIdentityExchange(nodetool::net::Client& client,
-                                    Request request,
-                                    std::string expectedInstance,
-                                    int timeoutMs,
-                                    std::stop_token stop) {
+namespace detail {
+
+Op<Response> pinnedIdentityExchangeImpl(nodetool::net::Client& client,
+                                        Request request,
+                                        std::string expectedInstance,
+                                        int timeoutMs,
+                                        std::stop_token stop,
+                                        bool forceLoopback) {
     if (expectedInstance.empty()) {
         return failedOp<Response>(Error{Errc::Invalid, "expectedInstance must not be empty", {}});
     }
@@ -304,20 +309,33 @@ Op<Response> pinnedIdentityExchange(nodetool::net::Client& client,
         return failedOp<Response>(Error{Errc::Offline, "unsupported server scheme", {}, true});
     }
 
+    // A4R3-1: Plaintext http:// with credentials MUST enforce loopback URL + socket peer checks
+    // on BOTH Step 1 and Step 2, intersecting any caller EgressPolicy so it can only further restrict.
+    const bool needLoopback =
+        forceLoopback ||
+        (origin.starts_with("http://") &&
+         (hasCredentialHeaders(request.headers) || policyHasCredentials(request.egress)));
+
     const std::string challenge = randomNonceHex();
     const std::string expectedProof = hmacSha256Hex(expectedInstance, challenge);
     const std::optional<Clock::time_point> deadline =
         timeoutMs > 0 ? std::optional<Clock::time_point>(Clock::now() + std::chrono::milliseconds(timeoutMs))
                       : std::nullopt;
 
-    // Step 1: GET /ready?challenge=<hex> + x-nodetool-instance-nonce header, NEVER sending credentials.
+    // Step 1: GET /ready?challenge=<hex> + x-nodetool-instance-nonce header, NEVER sending credentials
+    // and suppressing ALL EgressPolicy header injection / secret substitution (A4R3-2).
     net::Request probe;
     probe.method = "GET";
     probe.url = readyUrl + "?challenge=" + challenge;
     probe.priority = request.priority;
+    probe.credentialFreeProbe = true;
     probe.maxRedirects = 0;
     probe.maxResponseBytes = kMaxResponseBytes;
-    probe.egress = request.egress;
+    if (needLoopback) {
+        probe.egress = intersectEgress(net::EgressPolicy::loopbackOnly(), request.egress, probe.url);
+    } else {
+        probe.egress = request.egress;
+    }
     if (deadline) {
         probe.deadline = *deadline;
         probe.connectTimeout = std::chrono::milliseconds(timeoutMs);
@@ -343,8 +361,10 @@ Op<Response> pinnedIdentityExchange(nodetool::net::Client& client,
         Request request;
         std::string expectedProof;
         std::optional<Clock::time_point> deadline;
+        bool needLoopback = false;
     };
-    auto step2State = std::make_shared<Step2State>(Step2State{std::move(request), expectedProof, deadline});
+    auto step2State =
+        std::make_shared<Step2State>(Step2State{std::move(request), expectedProof, deadline, needLoopback});
     struct Step2Builder {
         std::shared_ptr<Step2State> state;
         Result<net::Request> operator()(const net::Response& ready) const {
@@ -388,7 +408,6 @@ Op<Response> pinnedIdentityExchange(nodetool::net::Client& client,
             step2.maxRedirects = 0;
             step2.maxResponseBytes =
                 req.maxResponseBytes > 0 ? static_cast<std::uint64_t>(req.maxResponseBytes) : kMaxResponseBytes;
-            step2.egress = req.egress;
             if (state->deadline) {
                 const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(*state->deadline - Clock::now());
                 const auto clamped = std::max(std::chrono::milliseconds(1), left);
@@ -411,6 +430,12 @@ Op<Response> pinnedIdentityExchange(nodetool::net::Client& client,
                 if (!req.body.empty()) {
                     step2.body = copyStringBytes(req.body);
                 }
+            }
+            if (state->needLoopback) {
+                step2.egress = applyComposedEgress(net::EgressPolicy::loopbackOnly(), req.egress, step2.url,
+                                                   step2.headers, /*applyCallerHeaders=*/true);
+            } else {
+                step2.egress = req.egress;
             }
             step2.headers.push_back({"Connection", "close"});
             return step2;
@@ -442,11 +467,12 @@ Op<Response> pinnedIdentityExchange(nodetool::net::Client& client,
     return op;
 }
 
-Result<Response> pinnedIdentityRequest(nodetool::net::Client& client,
-                                       const Request& request,
-                                       std::string_view expectedInstance,
-                                       int timeoutMs,
-                                       std::stop_token stop) {
+Result<Response> pinnedIdentityRequestImpl(nodetool::net::Client& client,
+                                           const Request& request,
+                                           std::string_view expectedInstance,
+                                           int timeoutMs,
+                                           std::stop_token stop,
+                                           bool forceLoopback) {
     const auto role = nodetool::detail::threadRole();
     if (role == ThreadRole::Ui || role == ThreadRole::Render || role == ThreadRole::Realtime ||
         role == ThreadRole::HostLane) {
@@ -455,8 +481,28 @@ Result<Response> pinnedIdentityRequest(nodetool::net::Client& client,
     if (expectedInstance.empty()) {
         return Error{Errc::Invalid, "expectedInstance must not be empty", {}};
     }
-    auto op = pinnedIdentityExchange(client, request, std::string(expectedInstance), timeoutMs, stop);
+    auto op = pinnedIdentityExchangeImpl(client, request, std::string(expectedInstance), timeoutMs, stop, forceLoopback);
     return std::move(op).wait(stop);
+}
+
+} // namespace detail
+
+Op<Response> pinnedIdentityExchange(nodetool::net::Client& client,
+                                    Request request,
+                                    std::string expectedInstance,
+                                    int timeoutMs,
+                                    std::stop_token stop) {
+    return detail::pinnedIdentityExchangeImpl(client, std::move(request), std::move(expectedInstance), timeoutMs,
+                                              std::move(stop), /*forceLoopback=*/false);
+}
+
+Result<Response> pinnedIdentityRequest(nodetool::net::Client& client,
+                                       const Request& request,
+                                       std::string_view expectedInstance,
+                                       int timeoutMs,
+                                       std::stop_token stop) {
+    return detail::pinnedIdentityRequestImpl(client, request, expectedInstance, timeoutMs, std::move(stop),
+                                             /*forceLoopback=*/false);
 }
 
 } // namespace nodetool::session
