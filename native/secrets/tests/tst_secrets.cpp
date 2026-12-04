@@ -183,6 +183,41 @@ void checkOutlivesDestroy() {
     // Give lane worker a brief moment to settle after completing op.
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
 }
+
+// FA-5: Exceptions thrown by SecretItems must complete with Errc::Internal
+// instead of calling std::terminate.
+void itemsException() {
+    class ThrowingItems final : public SecretItems {
+    public:
+        std::optional<std::string> read(std::string_view) override {
+            throw std::runtime_error("keychain read exploded");
+        }
+        bool write(std::string_view, std::string_view) override {
+            throw std::runtime_error("keychain write exploded");
+        }
+        bool remove(std::string_view) override {
+            throw std::runtime_error("keychain remove exploded");
+        }
+    };
+
+    auto store = secrets::local(
+        std::make_shared<ThrowingItems>(), {"OPENAI_API_KEY"},
+        [](std::string, std::string) {
+            return ready<SecretCheck>(SecretCheck{SecretCheck::Status::Valid, "ok"});
+        });
+
+    auto listed = store->list().wait();
+    require(!listed && listed.error().code == Errc::Internal, "list exception must return Errc::Internal");
+
+    auto setRes = store->set("OPENAI_API_KEY", "sk-test").wait();
+    require(!setRes && setRes.error().code == Errc::Internal, "set exception must return Errc::Internal");
+
+    auto remRes = store->remove("OPENAI_API_KEY").wait();
+    require(!remRes && remRes.error().code == Errc::Internal, "remove exception must return Errc::Internal");
+
+    auto chkRes = store->check("OPENAI_API_KEY").wait();
+    require(!chkRes && chkRes.error().code == Errc::Internal, "check exception must return Errc::Internal");
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -193,6 +228,7 @@ int main(int argc, char** argv) {
         else if (which == "server") server();
         else if (which == "concurrent") concurrent();
         else if (which == "check_outlives_destroy") checkOutlivesDestroy();
+        else if (which == "items_exception") itemsException();
         else { std::cerr << "unknown case " << which << "\n"; return 2; }
         std::cout << "ok " << which << "\n";
         return 0;

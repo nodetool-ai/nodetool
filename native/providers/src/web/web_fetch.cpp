@@ -1035,6 +1035,11 @@ struct FetchBridge::Impl : std::enable_shared_from_this<FetchBridge::Impl> {
       src.onDequeue = [flow = tr->flow](size_t bytes) {
         flow->consume(bytes);
       };
+      src.onAbandon = [weakTr]() {
+        if (auto locked = weakTr.lock(); locked && !locked->closed) {
+          locked->stop.request_stop();
+        }
+      };
 
       ScopedValue bodyStream(ctx, createNativeReadableStream(ctx, std::move(src), &tr->streamCtrl));
       auto hdrs = std::make_unique<HeadersState>();
@@ -1060,7 +1065,11 @@ struct FetchBridge::Impl : std::enable_shared_from_this<FetchBridge::Impl> {
 
     if (ev.kind == FetchEventKind::Chunk) {
       if (!ev.chunk.empty()) {
-        tr->streamCtrl.enqueueBytes(ctx, ev.chunk.data(), ev.chunk.size());
+        if (tr->streamCtrl.isClosedOrErrored()) {
+          tr->flow->consume(ev.chunk.size());
+        } else {
+          tr->streamCtrl.enqueueBytes(ctx, ev.chunk.data(), ev.chunk.size());
+        }
       }
       return;
     }

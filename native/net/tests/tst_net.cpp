@@ -1853,33 +1853,33 @@ void testSelfDropShutdown() {
     std::cout << "self_drop_shutdown ok\n";
 }
 
-// N-24: Pull stream ResponseStream must enforce maxBufferedBytes even on the
-// initial curl callback chunk when maxBufferedBytes is smaller than libcurl's
-// default 16 KiB buffer.
+// N-24 / FA-6: Pull stream ResponseStream enforces maxBufferedBytes with a
+// floor of kMinStreamBufferedBytes (CURL_MAX_WRITE_SIZE = 16 KiB).
 void testSmallStreamBufferBound() {
     constexpr std::size_t kTotalBytes = std::size_t{256} * 1024U;
-    constexpr std::size_t kSmallCap = 4096U;
+    constexpr std::size_t kFloorCap = kMinStreamBufferedBytes;
+    static_assert(kFloorCap == 16384U);
     LoopbackServer server({.bulkBytes = kTotalBytes, .bulkChunkSize = std::size_t{16} * 1024U});
     Client client;
 
-    // 1) 4 KiB bound (smaller than 16 KiB default curl buffer)
+    // 1) Exact 16 KiB floor bound
     {
         Request req;
         req.url = server.origin() + "/bulk";
-        auto stream = client.openStream(std::move(req), StreamOptions{.maxBufferedBytes = kSmallCap,
-                                                                      .resumeThreshold = kSmallCap / 2});
+        auto stream = client.openStream(std::move(req), StreamOptions{.maxBufferedBytes = kFloorCap,
+                                                                      .resumeThreshold = kFloorCap / 2});
         auto head = stream.waitHeaders();
-        require(head.has_value() && head.value().status == 200, "small cap bulk headers failed");
+        require(head.has_value() && head.value().status == 200, "floor cap bulk headers failed");
 
         std::this_thread::sleep_for(80ms);
-        require(stream.bufferedBytes() <= kSmallCap,
-                "N-24: bufferedBytes exceeded 4 KiB cap on initial chunk: " +
+        require(stream.bufferedBytes() <= kFloorCap,
+                "FA-6: bufferedBytes exceeded 16 KiB floor cap on initial chunk: " +
                     std::to_string(stream.bufferedBytes()));
 
         std::size_t received = 0;
         for (;;) {
             auto chunk = stream.read();
-            require(chunk.has_value(), "small cap read failed");
+            require(chunk.has_value(), "floor cap read failed");
             if (chunk.value().empty()) {
                 break;
             }
@@ -1889,12 +1889,12 @@ void testSmallStreamBufferBound() {
             }
             received += view.size();
         }
-        require(received == kTotalBytes, "small cap incomplete transfer: " + std::to_string(received));
-        require(stream.peakBufferedBytes() <= kSmallCap,
-                "N-24: peakBufferedBytes exceeded 4 KiB cap: " + std::to_string(stream.peakBufferedBytes()));
+        require(received == kTotalBytes, "floor cap incomplete transfer: " + std::to_string(received));
+        require(stream.peakBufferedBytes() <= kFloorCap,
+                "FA-6: peakBufferedBytes exceeded 16 KiB floor cap: " + std::to_string(stream.peakBufferedBytes()));
     }
 
-    // 2) Sub-minimum bound (128 bytes) clamps cleanly without livelocking and stays <= 1024 bytes.
+    // 2) Sub-minimum bound (128 bytes) clamps cleanly to 16 KiB without livelocking.
     {
         Request req;
         req.url = server.origin() + "/bulk";
@@ -1911,8 +1911,8 @@ void testSmallStreamBufferBound() {
             received += chunk.value().size();
         }
         require(received == kTotalBytes, "sub-min cap incomplete transfer");
-        require(stream.peakBufferedBytes() <= 1024U,
-                "N-24: sub-min cap peakBufferedBytes exceeded 1 KiB minimum: " +
+        require(stream.peakBufferedBytes() <= kFloorCap,
+                "FA-6: sub-min cap peakBufferedBytes exceeded 16 KiB floor: " +
                     std::to_string(stream.peakBufferedBytes()));
     }
 

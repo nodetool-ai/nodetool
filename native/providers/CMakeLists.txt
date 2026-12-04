@@ -67,11 +67,15 @@ if(BUILD_TESTING)
     add_dependencies(tst_providers provider_guest_bundle)
     target_compile_definitions(tst_providers PRIVATE
         NODETOOL_PROVIDER_GUEST_BUNDLE="${NODETOOL_PROVIDER_GUEST_BUNDLE}")
-    target_link_libraries(tst_providers PRIVATE nodetool_providers nodetool_net)
+    target_include_directories(tst_providers PRIVATE src)
+    target_link_libraries(tst_providers PRIVATE nodetool_providers nodetool_net qjs)
+    if(WIN32)
+        target_link_libraries(tst_providers PRIVATE ws2_32)
+    endif()
     foreach(case IN ITEMS stream tool cancel heap redirect refused models grants then agent_code agent_tool_error agent_cancel
             agent_approve agent_deny agent_approval_clock agent_approval_cancel responses web_fetch_no_key
             agent_cancel_no_call agent_cancel_sleep destroy_during_action then_destroy stats_any_thread
-            concurrent_hosts net_cancel_queued check_key web_fetch_backpressure)
+            concurrent_hosts net_cancel_queued check_key web_fetch_backpressure fetch_abandoned_body)
         add_test(NAME providers_${case} COMMAND tst_providers ${case})
         set_tests_properties(providers_${case} PROPERTIES
             TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

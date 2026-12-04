@@ -13,11 +13,22 @@
 // request log under `m_mutex`. The destructor closes the listener and joins.
 #pragma once
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -32,6 +43,65 @@
 #include <vector>
 
 namespace fake_vendor {
+
+#ifdef _WIN32
+using NativeSocket = SOCKET;
+inline constexpr NativeSocket kInvalidSocket = INVALID_SOCKET;
+
+class WinsockGuard {
+public:
+    WinsockGuard() {
+        WSADATA data{};
+        if (::WSAStartup(MAKEWORD(2, 2), &data) != 0) {
+            throw std::runtime_error("fake vendor: WSAStartup failed");
+        }
+    }
+    ~WinsockGuard() { (void)::WSACleanup(); }
+    WinsockGuard(const WinsockGuard&) = delete;
+    WinsockGuard& operator=(const WinsockGuard&) = delete;
+};
+
+inline void closeNativeSocket(NativeSocket fd) noexcept {
+    if (fd != kInvalidSocket) ::closesocket(fd);
+}
+inline int pollNativeSocket(NativeSocket fd, short events, int timeoutMs) noexcept {
+    WSAPOLLFD p{};
+    p.fd = fd;
+    p.events = events;
+    return ::WSAPoll(&p, 1, timeoutMs);
+}
+inline int sendNativeSocket(NativeSocket fd, const char* data, std::size_t len, int flags) noexcept {
+    return ::send(fd, data, static_cast<int>(len), flags);
+}
+inline int recvNativeSocket(NativeSocket fd, char* data, std::size_t len, int flags) noexcept {
+    return ::recv(fd, data, static_cast<int>(len), flags);
+}
+#else
+using NativeSocket = int;
+inline constexpr NativeSocket kInvalidSocket = -1;
+
+class WinsockGuard {
+public:
+    WinsockGuard() = default;
+    ~WinsockGuard() = default;
+    WinsockGuard(const WinsockGuard&) = delete;
+    WinsockGuard& operator=(const WinsockGuard&) = delete;
+};
+
+inline void closeNativeSocket(NativeSocket fd) noexcept {
+    if (fd != kInvalidSocket) ::close(fd);
+}
+inline int pollNativeSocket(NativeSocket fd, short events, int timeoutMs) noexcept {
+    pollfd p{fd, events, 0};
+    return ::poll(&p, 1, timeoutMs);
+}
+inline ssize_t sendNativeSocket(NativeSocket fd, const char* data, std::size_t len, int flags) noexcept {
+    return ::send(fd, data, len, flags);
+}
+inline ssize_t recvNativeSocket(NativeSocket fd, char* data, std::size_t len, int flags) noexcept {
+    return ::recv(fd, data, len, flags);
+}
+#endif
 
 enum class Dialect { OpenAI, Anthropic };
 
@@ -50,12 +120,14 @@ public:
         : m_dialect(dialect), m_redirectTo(std::move(redirectTo)) {
         m_listen = ::socket(AF_INET, SOCK_STREAM, 0);
         int one = 1;
-        ::setsockopt(m_listen, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+        ::setsockopt(m_listen, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof one);
         sockaddr_in addr{};
         addr.sin_family = AF_INET;
         addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        if (m_listen < 0 || ::bind(m_listen, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0 ||
+        if (m_listen == kInvalidSocket || ::bind(m_listen, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0 ||
             ::listen(m_listen, 16) != 0) {
+            closeNativeSocket(m_listen);
+            m_listen = kInvalidSocket;
             throw std::runtime_error("fake vendor: cannot listen on loopback");
         }
         socklen_t len = sizeof addr;
@@ -69,7 +141,8 @@ public:
         m_stop = true;
         releaseBulk();
         m_accept.join();
-        ::close(m_listen);
+        closeNativeSocket(m_listen);
+        m_listen = kInvalidSocket;
         std::vector<std::thread> threads;
         {
             std::lock_guard lock(m_mutex);
@@ -109,19 +182,18 @@ public:
 private:
     void acceptLoop() {
         while (!m_stop) {
-            pollfd p{m_listen, POLLIN, 0};
-            if (::poll(&p, 1, 50) <= 0) continue;
-            const int fd = ::accept(m_listen, nullptr, nullptr);
-            if (fd < 0) return;
+            if (pollNativeSocket(m_listen, POLLIN, 50) <= 0) continue;
+            const NativeSocket fd = ::accept(m_listen, nullptr, nullptr);
+            if (fd == kInvalidSocket) return;
             std::lock_guard lock(m_mutex);
-            m_threads.emplace_back([this, fd] { serve(fd); ::close(fd); });
+            m_threads.emplace_back([this, fd] { serve(fd); closeNativeSocket(fd); });
         }
     }
 
-    static bool sendAll(int fd, const std::string& s) {
+    static bool sendAll(NativeSocket fd, const std::string& s) {
         std::size_t off = 0;
         while (off < s.size()) {
-            const auto n = ::send(fd, s.data() + off, s.size() - off, MSG_NOSIGNAL_FLAG);
+            const auto n = sendNativeSocket(fd, s.data() + off, s.size() - off, MSG_NOSIGNAL_FLAG);
             if (n <= 0) return false;
             off += std::size_t(n);
         }
@@ -134,24 +206,23 @@ private:
 #endif
 
     // Whether the peer closed: readable with zero bytes.
-    static bool peerClosed(int fd, int waitMs) {
-        pollfd p{fd, POLLIN, 0};
-        if (::poll(&p, 1, waitMs) <= 0) return false;
+    static bool peerClosed(NativeSocket fd, int waitMs) {
+        if (pollNativeSocket(fd, POLLIN, waitMs) <= 0) return false;
         char c;
-        return ::recv(fd, &c, 1, MSG_PEEK) <= 0;
+        return recvNativeSocket(fd, &c, 1, MSG_PEEK) <= 0;
     }
 
-    void serve(int fd) {
+    void serve(NativeSocket fd) {
 #ifdef SO_NOSIGPIPE
         int one = 1;
-        ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+        ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, reinterpret_cast<const char*>(&one), sizeof one);
 #endif
         std::string buf;
         char chunk[8192];
         while (!m_stop) {
             auto headerEnd = buf.find("\r\n\r\n");
             while (headerEnd == std::string::npos) {
-                const auto n = ::recv(fd, chunk, sizeof chunk, 0);
+                const auto n = recvNativeSocket(fd, chunk, sizeof chunk, 0);
                 if (n <= 0) return;
                 buf.append(chunk, std::size_t(n));
                 headerEnd = buf.find("\r\n\r\n");
@@ -178,7 +249,7 @@ private:
                 req.headers.emplace_back(std::move(name), std::move(value));
             }
             while (buf.size() < contentLength) {
-                const auto n = ::recv(fd, chunk, sizeof chunk, 0);
+                const auto n = recvNativeSocket(fd, chunk, sizeof chunk, 0);
                 if (n <= 0) return;
                 buf.append(chunk, std::size_t(n));
             }
@@ -203,7 +274,7 @@ private:
         return size + payload + "\r\n";
     }
 
-    bool respond(int fd, const Request& req) {
+    bool respond(NativeSocket fd, const Request& req) {
         if (!m_redirectTo.empty()) {
             return sendAll(fd, "HTTP/1.1 307 Temporary Redirect\r\nlocation: " + m_redirectTo + req.path +
                                    "\r\ncontent-length: 0\r\n\r\n");
@@ -407,9 +478,10 @@ private:
         return {e, {"content_block_delta", R"({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" tick"}})"}};
     }
 
+    WinsockGuard m_winsock;
     Dialect m_dialect;
     std::string m_redirectTo;
-    int m_listen = -1;
+    NativeSocket m_listen = kInvalidSocket;
     int m_port = 0;
     std::atomic<bool> m_stop{false};
     std::atomic<int> m_streamed{0};

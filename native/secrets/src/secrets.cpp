@@ -10,6 +10,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <deque>
+#include <exception>
 #include <map>
 #include <mutex>
 #include <set>
@@ -119,7 +120,7 @@ public:
             for (auto& job : cancelled) {
                 if (job.cancel) job.cancel();
             }
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
             bool exited = false;
             {
                 std::unique_lock lock(m_state->mutex);
@@ -143,58 +144,36 @@ public:
     }
 
     Op<std::vector<SecretInfo>> list() override {
-        Completion<std::vector<SecretInfo>> out;
-        auto op = out.operation();
-        enqueue(
-            [state = m_state, out] {
-                if (out.stopToken().stop_requested()) { out.cancel(); return; }
-                std::set<std::string> names(state->names.begin(), state->names.end());
-                {
-                    std::lock_guard lock(state->mutex);
-                    names.insert(state->extra.begin(), state->extra.end());
-                }
-                std::vector<SecretInfo> result;
-                for (const auto& name : names) result.push_back({name, state->items->read(name).has_value()});
-                out.complete(std::move(result));
-            },
-            [out] { out.cancel(); });
-        return op;
+        return submit<std::vector<SecretInfo>>([state = m_state]() -> Result<std::vector<SecretInfo>> {
+            std::set<std::string> names(state->names.begin(), state->names.end());
+            {
+                std::lock_guard lock(state->mutex);
+                names.insert(state->extra.begin(), state->extra.end());
+            }
+            std::vector<SecretInfo> result;
+            for (const auto& name : names) result.push_back({name, state->items->read(name).has_value()});
+            return result;
+        });
     }
     Op<void> set(std::string name, std::string value) override {
         auto clean = trimmed(value);
         if (name.empty() || clean.empty()) return failed<void>(Error{Errc::Invalid, "a key needs a name and a value", "value"});
-        Completion<void> out;
-        auto op = out.operation();
-        enqueue(
-            [state = m_state, out, name = std::move(name), clean = std::move(clean)] {
-                if (out.stopToken().stop_requested()) { out.cancel(); return; }
-                if (!state->items->write(name, clean)) {
-                    out.complete(Error{Errc::Internal, "the credential store refused the key", name});
-                    return;
-                }
-                {
-                    std::lock_guard lock(state->mutex);
-                    state->extra.insert(name);
-                }
-                out.complete({});
-            },
-            [out] { out.cancel(); });
-        return op;
+        return submit<void>([state = m_state, name = std::move(name), clean = std::move(clean)]() -> Result<void> {
+            if (!state->items->write(name, clean)) {
+                return Error{Errc::Internal, "the credential store refused the key", name};
+            }
+            {
+                std::lock_guard lock(state->mutex);
+                state->extra.insert(name);
+            }
+            return {};
+        });
     }
     Op<void> remove(std::string name) override {
-        Completion<void> out;
-        auto op = out.operation();
-        enqueue(
-            [state = m_state, out, name = std::move(name)] {
-                if (out.stopToken().stop_requested()) { out.cancel(); return; }
-                if (!state->items->remove(name)) {
-                    out.complete(Error{Errc::NotFound, "no key is stored", name});
-                    return;
-                }
-                out.complete({});
-            },
-            [out] { out.cancel(); });
-        return op;
+        return submit<void>([state = m_state, name = std::move(name)]() -> Result<void> {
+            if (!state->items->remove(name)) return Error{Errc::NotFound, "no key is stored", name};
+            return {};
+        });
     }
     Op<SecretCheck> check(std::string name) override {
         if (!m_state->checker) return failed<SecretCheck>(Error{Errc::Unsupported, "no vendor check in this backend", name});
@@ -203,10 +182,19 @@ public:
         enqueue(
             [state = m_state, out, name = std::move(name)] {
                 if (out.stopToken().stop_requested()) { out.cancel(); return; }
-                auto value = state->items->read(name);
-                if (!value) { out.complete(SecretCheck{SecretCheck::Status::Invalid, "No key is stored for " + name + "."}); return; }
-                link(state->checker(name, std::move(*value)), out,
-                     [](Result<SecretCheck> r, Completion<SecretCheck> done) { done.complete(std::move(r)); });
+                try {
+                    auto value = state->items->read(name);
+                    if (!value) {
+                        out.complete(SecretCheck{SecretCheck::Status::Invalid, "No key is stored for " + name + "."});
+                        return;
+                    }
+                    link(state->checker(name, std::move(*value)), out,
+                         [](Result<SecretCheck> r, Completion<SecretCheck> inner) { inner.complete(std::move(r)); });
+                } catch (const std::exception& e) {
+                    out.complete(Error{Errc::Internal, e.what(), name});
+                } catch (...) {
+                    out.complete(Error{Errc::Internal, "secret check threw", name});
+                }
             },
             [out] { out.cancel(); });
         return op;
@@ -236,6 +224,25 @@ private:
         bool exited = false;          // guarded by mutex
     };
 
+    template<class T, class F>
+    Op<T> submit(F work) {
+        Completion<T> out;
+        auto op = out.operation();
+        enqueue(
+            [out, work = std::move(work)]() mutable {
+                if (out.stopToken().stop_requested()) { out.cancel(); return; }
+                try {
+                    out.complete(work());
+                } catch (const std::exception& e) {
+                    out.complete(Error{Errc::Internal, e.what(), {}});
+                } catch (...) {
+                    out.complete(Error{Errc::Internal, "secret operation threw", {}});
+                }
+            },
+            [out] { out.cancel(); });
+        return op;
+    }
+
     static void runWorker(std::shared_ptr<LocalState> state) {
         setThreadRole(ThreadRole::HostLane);
         for (;;) {
@@ -249,9 +256,11 @@ private:
             }
             if (job.run) job.run();
         }
-        std::unique_lock lock(state->mutex);
-        state->exited = true;
-        std::notify_all_at_thread_exit(state->ended, std::move(lock));
+        {
+            std::lock_guard lock(state->mutex);
+            state->exited = true;
+        }
+        state->ended.notify_all();
     }
 
     void enqueue(std::function<void()> run, std::function<void()> cancel) {

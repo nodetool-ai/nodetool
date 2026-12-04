@@ -111,8 +111,9 @@ struct StreamHandlers {
     std::function<SinkAction(std::span<const std::byte>, StreamControl)> onData;
 };
 
-// Minimum pull-stream buffer cap (matches libcurl CURLOPT_BUFFERSIZE floor).
-inline constexpr std::size_t kMinStreamBufferedBytes = 1024U;
+// Minimum pull-stream buffer cap (matches CURL_MAX_WRITE_SIZE = 16 KiB,
+// the maximum chunk size libcurl can deliver to a write callback).
+inline constexpr std::size_t kMinStreamBufferedBytes = 16384U;
 
 // Buffer bounds for pull-based ResponseStream. Values below
 // kMinStreamBufferedBytes are clamped to kMinStreamBufferedBytes.

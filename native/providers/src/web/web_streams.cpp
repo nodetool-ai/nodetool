@@ -65,7 +65,12 @@ struct StreamCore {
   void freeJsValues(JSRuntime* rt) {
     if (freed) return;
     freed = true;
-    for (const auto& entry : queue) JS_FreeValueRT(rt, entry.value);
+    const bool wasReadable = (state == StreamState::Readable);
+    size_t drained = 0;
+    for (const auto& entry : queue) {
+      drained += entry.bytes;
+      JS_FreeValueRT(rt, entry.value);
+    }
     queue.clear();
     for (auto& r : pendingReads) {
       JS_FreeValueRT(rt, r.resolve);
@@ -88,6 +93,14 @@ struct StreamCore {
     closedResolve = JS_UNDEFINED;
     JS_FreeValueRT(rt, closedReject);
     closedReject = JS_UNDEFINED;
+    if (hasNativeSource) {
+      if (wasReadable && nativeSource.onAbandon) {
+        auto abandon = std::move(nativeSource.onAbandon);
+        abandon();
+      } else if (drained > 0 && nativeSource.onDequeue) {
+        nativeSource.onDequeue(drained);
+      }
+    }
   }
 
   void markJsValues(JSRuntime* rt, JS_MarkFunc* markFunc) const {

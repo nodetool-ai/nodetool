@@ -75,4 +75,8 @@ if(BUILD_TESTING)
         add_test(NAME net_${case} COMMAND tst_net ${case})
         set_tests_properties(net_${case} PROPERTIES TIMEOUT 30)
     endforeach()
+    if(CMAKE_CXX_FLAGS MATCHES "fsanitize=thread")
+        set_tests_properties(net_self_drop_shutdown PROPERTIES
+            ENVIRONMENT "TSAN_OPTIONS=ignore_noninstrumented_modules=0")
+    endif()
 endif()

@@ -307,7 +307,6 @@ struct Transfer {
     std::shared_ptr<const EgressPolicy> egress;
     std::weak_ptr<detail::ClientState> clientWeak;
     NetCounters* counters = nullptr;
-    std::optional<std::size_t> curlBufferSize;
 
     // Mutable hop state — worker thread only.
     std::string currentMethod;
@@ -710,11 +709,7 @@ bool startHop(detail::ClientState& state,
     if (isolateConnection) {
         curl_easy_setopt(e, CURLOPT_FRESH_CONNECT, 1L);
         curl_easy_setopt(e, CURLOPT_FORBID_REUSE, 1L);
-    }
-    if (t.curlBufferSize.has_value()) {
-        const long bufSize = static_cast<long>(
-            std::clamp<std::size_t>(*t.curlBufferSize, kMinStreamBufferedBytes, CURL_MAX_WRITE_SIZE));
-        curl_easy_setopt(e, CURLOPT_BUFFERSIZE, bufSize);
+        curl_easy_setopt(e, CURLOPT_HTTP_VERSION, static_cast<long>(CURL_HTTP_VERSION_1_1));
     }
 
     if (!state.options.useSystemProxy || isLoopbackUrl(t.currentUrl)) {
@@ -1113,9 +1108,11 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
     }
     multiToClose.reset();
 
-    std::unique_lock lock(state->mutex);
-    state->exited = true;
-    std::notify_all_at_thread_exit(state->ended, std::move(lock));
+    {
+        std::lock_guard lock(state->mutex);
+        state->exited = true;
+    }
+    state->ended.notify_all();
 }
 
 template <class T>
@@ -1123,8 +1120,7 @@ Op<T> enqueueTransfer(const std::shared_ptr<detail::ClientState>& state,
                       Request request,
                       bool streaming,
                       StreamHandlers handlers,
-                      std::stop_token externalStop,
-                      std::optional<std::size_t> curlBufferSize = std::nullopt) {
+                      std::stop_token externalStop) {
     Completion<T> completion;
     auto op = completion.operation();
 
@@ -1150,7 +1146,6 @@ Op<T> enqueueTransfer(const std::shared_ptr<detail::ClientState>& state,
     transfer->completion = completion;
     transfer->clientWeak = state;
     transfer->counters = &state->counters;
-    transfer->curlBufferSize = curlBufferSize;
 
     const auto id = transfer->id;
     const auto prio = transfer->request.priority;
@@ -1427,6 +1422,8 @@ Op<ResponseHead> Client::stream(Request request, StreamHandlers handlers, std::s
 }
 
 ResponseStream Client::openStream(Request request, StreamOptions options, std::stop_token stop) {
+    static_assert(kMinStreamBufferedBytes >= CURL_MAX_WRITE_SIZE,
+                  "kMinStreamBufferedBytes must be at least CURL_MAX_WRITE_SIZE");
     auto streamState = std::make_shared<ResponseStream::State>();
     streamState->maxBufferedBytes = std::max<std::size_t>(kMinStreamBufferedBytes, options.maxBufferedBytes);
     streamState->resumeThreshold = options.resumeThreshold > 0
@@ -1453,28 +1450,23 @@ ResponseStream Client::openStream(Request request, StreamOptions options, std::s
         return true;
     };
     handlers.onData = [streamState](std::span<const std::byte> chunk, StreamControl control) -> SinkAction {
+        if (chunk.empty()) {
+            return SinkAction::Continue;
+        }
         {
             std::lock_guard lock(streamState->mutex);
             if (streamState->cancelled) {
                 return SinkAction::Abort;
             }
-            const bool fitsWhenEmpty = chunk.size() <= streamState->maxBufferedBytes;
-            if ((fitsWhenEmpty || streamState->bufferedBytes > 0) &&
-                streamState->bufferedBytes + chunk.size() > streamState->maxBufferedBytes) {
+            if (streamState->bufferedBytes + chunk.size() > streamState->maxBufferedBytes) {
                 streamState->paused = true;
                 streamState->control = control;
                 return SinkAction::Pause;
             }
-            std::size_t offset = 0;
-            while (offset < chunk.size()) {
-                const std::size_t sliceLen =
-                    std::min<std::size_t>(streamState->maxBufferedBytes, chunk.size() - offset);
-                std::vector<std::byte> copy(sliceLen);
-                std::memcpy(copy.data(), chunk.data() + offset, sliceLen);
-                streamState->chunks.emplace_back(std::move(copy));
-                streamState->bufferedBytes += sliceLen;
-                offset += sliceLen;
-            }
+            std::vector<std::byte> copy(chunk.size());
+            std::memcpy(copy.data(), chunk.data(), chunk.size());
+            streamState->chunks.emplace_back(std::move(copy));
+            streamState->bufferedBytes += chunk.size();
             streamState->peakBufferedBytes = std::max(streamState->peakBufferedBytes, streamState->bufferedBytes);
         }
         streamState->changed.notify_all();
@@ -1482,7 +1474,7 @@ ResponseStream Client::openStream(Request request, StreamOptions options, std::s
     };
 
     auto op = enqueueTransfer<ResponseHead>(m_state, std::move(request), true, std::move(handlers),
-                                            streamState->stop.get_token(), streamState->maxBufferedBytes);
+                                            streamState->stop.get_token());
     (void)std::move(op).forward([streamState](Result<ResponseHead> result) {
         {
             std::lock_guard lock(streamState->mutex);
