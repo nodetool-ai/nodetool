@@ -1,8 +1,9 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   linkSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -15,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  FLOCK_SH_LOCK_SCRIPT,
   ReservedDbPathError,
   SERVER_INSTANCE_FILE,
   SERVER_INSTANCE_LOCK_FILE,
@@ -23,6 +25,7 @@ import {
   WRITER_LOCK_WIN_OFFSET,
   WriterLockBusyError,
   acquireWriterLock,
+  buildFlockLockSpawnSpec,
   buildPythonLockSpawnSpec,
   buildWindowsLockSpawnSpec,
   classifySqliteTarget,
@@ -176,6 +179,17 @@ describe("writer.lock OS advisory lock", () => {
     expect(decoded).toContain("PUBLISH_DISCOVERY");
     expect(decoded).toContain("REMOVE_DISCOVERY");
     expect(decoded).toContain("PING");
+    // A1R3-12: exclusive temp creation with randomized hex suffix and $created guard
+    expect(decoded).toContain("[System.IO.FileMode]::CreateNew");
+    expect(decoded).toContain("RandomNumberGenerator");
+    expect(decoded).toContain("$created = $false");
+    expect(decoded).toContain("$created = $true");
+    expect(decoded).toContain("if ($created)");
+    // A1R3-14: tagged RPC request IDs
+    expect(decoded).toContain("$reqId");
+    // A1R3-16: [NullString]::Value (NOT $null) as backup path in File.Replace
+    expect(decoded).toContain("[System.IO.File]::Replace($tmp, $target, [NullString]::Value)");
+    expect(decoded).not.toContain("[System.IO.File]::Replace($tmp, $target, $null)");
 
     expect(spec.env?.["NODETOOL_WRITER_LOCK_PATH"]).toBe(lockPath);
     expect(spec.env?.["NODETOOL_WRITER_LOCK_META"]).toBe(metadata);
@@ -857,8 +871,8 @@ describe("writer.lock OS advisory lock", () => {
 
       try {
         expect(await nextLine()).toBe("LOCKED");
-        child.stdin?.write("PING\n");
-        expect(await nextLine()).toBe("PONG");
+        child.stdin?.write("1\tPING\n");
+        expect(await nextLine()).toBe("1\tPONG");
 
         const secret1 = "c".repeat(64);
         const secret2 = "d".repeat(64);
@@ -867,21 +881,253 @@ describe("writer.lock OS advisory lock", () => {
           JSON.stringify({ secret: secret1, instanceId: "py-1" }),
           "utf8"
         ).toString("base64");
-        child.stdin?.write(`PUBLISH_DISCOVERY\t${pathB64}\t${payloadB64}\n`);
-        expect(await nextLine()).toBe("OK");
+        child.stdin?.write(`2\tPUBLISH_DISCOVERY\t${pathB64}\t${payloadB64}\n`);
+        expect(await nextLine()).toBe("2\tOK");
         expect(JSON.parse(readFileSync(instancePath, "utf8"))).toEqual({
           secret: secret1,
           instanceId: "py-1"
         });
 
         // Wrong secret does not remove
-        child.stdin?.write(`REMOVE_DISCOVERY\t${pathB64}\t${secret2}\n`);
-        expect(await nextLine()).toBe("OK");
+        child.stdin?.write(`3\tREMOVE_DISCOVERY\t${pathB64}\t${secret2}\n`);
+        expect(await nextLine()).toBe("3\tOK");
         expect(existsSync(instancePath)).toBe(true);
 
         // Matching secret removes
-        child.stdin?.write(`REMOVE_DISCOVERY\t${pathB64}\t${secret1}\n`);
-        expect(await nextLine()).toBe("OK");
+        child.stdin?.write(`4\tREMOVE_DISCOVERY\t${pathB64}\t${secret1}\n`);
+        expect(await nextLine()).toBe("4\tOK");
+        expect(existsSync(instancePath)).toBe(false);
+      } finally {
+        child.stdin?.end();
+        child.kill("SIGKILL");
+      }
+    }
+  );
+
+  it("rejects embedded NUL, trailing whitespace via unpadded symlink, and dangling server.instance.json symlinks in any casing (A1R3-8, A1R3-18)", async () => {
+    dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-a1r3-8-")));
+
+    // A1R3-8: embedded NUL rejected at start of classifySqliteTarget & resolveCanonicalDbLocation
+    expect(() => classifySqliteTarget("foo\0bar.sqlite3")).toThrow(/NUL/i);
+    await expect(resolveCanonicalDbLocation(join(dir, "foo\0bar.sqlite3"))).rejects.toThrow(
+      /NUL/i
+    );
+
+    if (process.platform === "win32") return;
+
+    // A1R3-8: unpadded symlink pointing to a filename with trailing whitespace
+    const aliasToReservedSpace = join(dir, "alias-reserved.sqlite3");
+    symlinkSync(`${SERVER_INSTANCE_FILE} `, aliasToReservedSpace);
+    await expect(resolveCanonicalDbLocation(aliasToReservedSpace)).rejects.toBeInstanceOf(
+      ReservedDbPathError
+    );
+
+    const aliasToPaddedDb = join(dir, "alias-padded.sqlite3");
+    symlinkSync("data.sqlite3 ", aliasToPaddedDb);
+    await expect(resolveCanonicalDbLocation(aliasToPaddedDb)).rejects.toThrow(
+      /leading or trailing whitespace/i
+    );
+
+    // A1R3-18: dangling server.instance.json symlink in different casing (and unrelated target)
+    const caseDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-a1r3-18-")));
+    try {
+      const prospectiveDb = join(caseDir, "prospective.sqlite3");
+      symlinkSync("PROSPECTIVE.SQLITE3", join(caseDir, SERVER_INSTANCE_FILE));
+      await expect(resolveCanonicalDbLocation(prospectiveDb)).rejects.toBeInstanceOf(
+        ReservedDbPathError
+      );
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true });
+    }
+
+    const unrelatedDir = realpathSync(
+      mkdtempSync(join(tmpdir(), "nodetool-writer-lock-a1r3-18u-"))
+    );
+    try {
+      const normalDb = join(unrelatedDir, "normal.sqlite3");
+      symlinkSync("totally-unrelated-missing.json", join(unrelatedDir, SERVER_INSTANCE_FILE));
+      await expect(resolveCanonicalDbLocation(normalDb)).rejects.toBeInstanceOf(
+        ReservedDbPathError
+      );
+    } finally {
+      rmSync(unrelatedDir, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "resolves dangling symlink targets component-by-component before collapsing '..' (A1R3-9)",
+    async () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-a1r3-9-")));
+      const baseDir = join(dir, "base");
+      const otherParent = join(dir, "other");
+      const otherSub = join(otherParent, "dir");
+      mkdirSync(baseDir, { recursive: true });
+      mkdirSync(otherSub, { recursive: true });
+
+      // mount -> /.../other/dir
+      symlinkSync(otherSub, join(baseDir, "mount"));
+      // alias.db -> mount/../data.db (dangling: /.../other/data.db does not exist yet)
+      const aliasDb = join(baseDir, "alias.db");
+      symlinkSync("mount/../data.db", aliasDb);
+
+      const resolvedFromAlias = await resolveCanonicalDbLocation(aliasDb);
+      expect(resolvedFromAlias).toEqual({
+        dbDir: otherParent,
+        dbPath: join(otherParent, "data.db")
+      });
+
+      // Also verify direct path with uncollapsed mount/../data2.db
+      const resolvedDirect = await resolveCanonicalDbLocation(`${baseDir}/mount/../data2.db`);
+      expect(resolvedDirect).toEqual({
+        dbDir: otherParent,
+        dbPath: join(otherParent, "data2.db")
+      });
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "retires helper RPC channel on timeout so delayed replies can never satisfy subsequent requests (A1R3-14)",
+    async () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-a1r3-14-")));
+      const lostReasons: string[] = [];
+      const lockRes = await tryAcquireWriterLockDetailed(dir, {
+        lockFileName: SERVER_INSTANCE_LOCK_FILE,
+        instanceId: "timeout-test",
+        appName: "nodetool-server",
+        rpcTimeoutMs: 120,
+        onLost: (reason) => lostReasons.push(reason)
+      });
+      expect(lockRes.status).toBe("locked");
+      if (lockRes.status !== "locked") return;
+      held = lockRes.handle;
+
+      expect(await held.ping()).toBe(true);
+      expect(held.helperPid).toBeTypeOf("number");
+
+      // Freeze helper so the RPC times out cleanly
+      process.kill(held.helperPid!, "SIGSTOP");
+      try {
+        await expect(
+          held.publishDiscovery(JSON.stringify({ secret: "e".repeat(64), instanceId: "timeout" }))
+        ).rejects.toThrow(/timed out/i);
+
+        expect(held.isLost).toBe(true);
+        expect(lostReasons.length).toBeGreaterThanOrEqual(1);
+        expect(held.isAliveSync()).toBe(false);
+        // Channel is retired: subsequent RPCs must fail immediately and never reuse it
+        expect(await held.ping()).toBe(false);
+        await expect(
+          held.publishDiscovery(JSON.stringify({ secret: "f".repeat(64), instanceId: "after-timeout" }))
+        ).rejects.toThrow(/no longer alive/i);
+      } finally {
+        try {
+          process.kill(held.helperPid!, "SIGCONT");
+        } catch {
+          // ignore if already killed by timeout handler
+        }
+        try {
+          process.kill(held.helperPid!, "SIGKILL");
+        } catch {
+          // ignore
+        }
+        held = null;
+      }
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "detects killed/zombie lock helper synchronously and via ping() (A1R3-3)",
+    async () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-a1r3-3-")));
+      held = await tryAcquireWriterLock(dir, {
+        instanceId: "zombie-check",
+        appName: "nodetool-server"
+      });
+      expect(held).not.toBeNull();
+      expect(held!.isAliveSync()).toBe(true);
+      expect(await held!.ping()).toBe(true);
+
+      process.kill(held!.helperPid!, "SIGKILL");
+      // ping() must fail immediately over the pipe even before waitpid/exit event
+      expect(await held!.ping()).toBe(false);
+      expect(held!.isAliveSync()).toBe(false);
+      expect(held!.isLost).toBe(true);
+      held = null;
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "supports tagged PING, PUBLISH_DISCOVERY, and conditional REMOVE_DISCOVERY in the flock/sh fallback (A1R3-15)",
+    async () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-flock-ä ")));
+      const lockPath = join(dir, SERVER_INSTANCE_LOCK_FILE);
+      const instancePath = join(dir, SERVER_INSTANCE_FILE);
+
+      const flockSpec = buildFlockLockSpawnSpec(lockPath, JSON.stringify({ pid: process.pid }) + "\n");
+      expect(flockSpec.command).toBe("flock");
+
+      // Run through `flock` if available on this host, otherwise exercise the exact `sh` script directly.
+      const hasFlock = spawnSync("flock", ["--version"], { stdio: "ignore" }).error === undefined;
+      const child = hasFlock
+        ? spawn(flockSpec.command, flockSpec.args, { stdio: ["pipe", "pipe", "pipe"] })
+        : spawn("sh", ["-c", FLOCK_SH_LOCK_SCRIPT, "_", lockPath, JSON.stringify({ pid: process.pid }) + "\n"], {
+            stdio: ["pipe", "pipe", "pipe"]
+          });
+
+      const lines: string[] = [];
+      let buf = "";
+      const waiters: Array<(line: string) => void> = [];
+      child.stdout?.on("data", (chunk: Buffer) => {
+        buf += chunk.toString("utf8");
+        while (true) {
+          const idx = buf.indexOf("\n");
+          if (idx === -1) break;
+          const line = buf.slice(0, idx).trimEnd();
+          buf = buf.slice(idx + 1);
+          const waiter = waiters.shift();
+          if (waiter) waiter(line);
+          else lines.push(line);
+        }
+      });
+      const nextLine = () =>
+        lines.length > 0
+          ? Promise.resolve(lines.shift()!)
+          : new Promise<string>((res) => waiters.push(res));
+
+      try {
+        expect(await nextLine()).toBe("LOCKED");
+        child.stdin?.write("1\tPING\n");
+        expect(await nextLine()).toBe("1\tPONG");
+
+        const secret1 = "a".repeat(64);
+        const secret2 = "b".repeat(64);
+        const bystander = join(dir, "bystander.txt");
+        writeFileSync(bystander, "untouched");
+        symlinkSync(bystander, instancePath);
+
+        const pathB64 = Buffer.from(instancePath, "utf8").toString("base64");
+        const payloadB64 = Buffer.from(
+          JSON.stringify({ secret: secret1, instanceId: "flock-1" }),
+          "utf8"
+        ).toString("base64");
+        child.stdin?.write(`2\tPUBLISH_DISCOVERY\t${pathB64}\t${payloadB64}\n`);
+        expect(await nextLine()).toBe("2\tOK");
+        expect(lstatSync(instancePath).isFile()).toBe(true);
+        expect(statSync(instancePath).mode & 0o777).toBe(0o600);
+        expect(readFileSync(bystander, "utf8")).toBe("untouched");
+        expect(JSON.parse(readFileSync(instancePath, "utf8"))).toEqual({
+          secret: secret1,
+          instanceId: "flock-1"
+        });
+
+        // Wrong secret leaves file intact
+        child.stdin?.write(`3\tREMOVE_DISCOVERY\t${pathB64}\t${secret2}\n`);
+        expect(await nextLine()).toBe("3\tOK");
+        expect(existsSync(instancePath)).toBe(true);
+
+        // Matching secret removes file
+        child.stdin?.write(`4\tREMOVE_DISCOVERY\t${pathB64}\t${secret1}\n`);
+        expect(await nextLine()).toBe("4\tOK");
         expect(existsSync(instancePath)).toBe(false);
       } finally {
         child.stdin?.end();

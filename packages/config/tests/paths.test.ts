@@ -164,11 +164,61 @@ describe("getDefaultDbPath", () => {
       "file:./dev.db ",
       " file:./dev.db",
       "sqlite:session?mode=memory",
-      "sqlite::memory:"
+      "sqlite::memory:",
+      "sqlite://",
+      "sqlite:///",
+      "sqlite://:memory:",
+      "sqlite://remote/shared.db",
+      "sqlite://localhost/shared.db",
+      "sqlite://shared.db",
+      "sqlite:./dev.db ",
+      "sqlite: ./dev.db"
     ]) {
       process.env.DATABASE_URL = badUrl;
       expect(() => getDefaultDbPath(), badUrl).toThrow();
     }
+    // Pass embedded NUL via overrides because OS process.env strips/truncates C NUL bytes.
+    expect(() => getDefaultDbPath({ DATABASE_URL: "sqlite:///abs/path\0.db" })).toThrow(/NUL/i);
+  });
+
+  it("preserves documented relative and absolute sqlite: DATABASE_URL forms (A1R3-11)", () => {
+    saved.DB_PATH = process.env.DB_PATH;
+    saved.DATABASE_URL = process.env.DATABASE_URL;
+    delete process.env.DB_PATH;
+
+    process.env.DATABASE_URL = "sqlite:./dev.db";
+    expect(getDefaultDbPath()).toBe("./dev.db");
+
+    process.env.DATABASE_URL = "sqlite:dev.db";
+    expect(getDefaultDbPath()).toBe("dev.db");
+
+    process.env.DATABASE_URL = "sqlite:///abs/path.db";
+    expect(getDefaultDbPath()).toBe("/abs/path.db");
+  });
+
+  it("enforces classifySqliteTarget validation inside getDefaultDbPath for DB_PATH (A1R3-19)", () => {
+    saved.DB_PATH = process.env.DB_PATH;
+    saved.DATABASE_URL = process.env.DATABASE_URL;
+    delete process.env.DATABASE_URL;
+
+    for (const badDbPath of [
+      "file:shared.db",
+      "file::memory:",
+      "file:mem?mode=memory",
+      " /override/my.db",
+      "/override/my.db ",
+      "writer.lock "
+    ]) {
+      process.env.DB_PATH = badDbPath;
+      expect(() => getDefaultDbPath(), badDbPath).toThrow();
+    }
+    expect(() => getDefaultDbPath({ DB_PATH: "/override/my\0.db" })).toThrow(/NUL/i);
+
+    process.env.DB_PATH = ":memory:";
+    expect(getDefaultDbPath()).toBe(":memory:");
+
+    process.env.DB_PATH = "";
+    expect(getDefaultDbPath()).toBe("");
   });
 
   it("ignores non-SQLite DATABASE_URL values", () => {

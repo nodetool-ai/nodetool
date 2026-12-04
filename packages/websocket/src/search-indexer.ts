@@ -71,10 +71,120 @@ export interface SearchIndexerSupervisor {
 export interface SuperviseSearchIndexerOptions {
   /**
    * Canonical resolved disk path of the server's SQLite database. Passed as
-   * `DB_PATH` (with `DATABASE_URL` cleared) so the child opens the exact same
+   * `DB_PATH` (with `DATABASE_URL` explicitly set to `""` so dotenv cannot
+   * reload a conflicting `.env` value) so the child opens the exact same
    * database file as the server.
    */
   readonly dbPath?: string;
+}
+
+/**
+ * Build the child environment for the forked search indexer process.
+ * Sets `DATABASE_URL: ""` explicitly when pinning `dbPath` so `.env` loading
+ * inside the forked process cannot resurrect a conflicting `DATABASE_URL` (`A1R3-13`).
+ */
+export function buildSearchIndexerEnv(
+  baseEnv: NodeJS.ProcessEnv,
+  dbPath?: string
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...baseEnv,
+    NODETOOL_PROCESS_ROLE: SEARCH_INDEXER_ROLE
+  };
+  if (dbPath) {
+    env["DB_PATH"] = dbPath;
+    env["DATABASE_URL"] = "";
+  }
+  return env;
+}
+
+/**
+ * Send `SIGTERM`, escalate to `SIGKILL` after `timeoutMs`, and ALWAYS await
+ * the child's actual `exit`/`close` event before resolving (propagating any
+ * non-`ESRCH` kill error) so callers never release discovery while the child's
+ * SQLite handle is still open (`A1R3-5`).
+ */
+export function terminateSearchIndexerChild(
+  target: Pick<ChildProcess, "pid" | "exitCode" | "signalCode" | "kill" | "once" | "off">,
+  timeoutMs = 2_000
+): Promise<void> {
+  if (target.exitCode !== null || target.signalCode !== null) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolveExit, rejectExit) => {
+    let settled = false;
+    let timer: NodeJS.Timeout | null = null;
+
+    const cleanup = (): void => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      target.off("exit", finish);
+      target.off("close", finish);
+    };
+    const finish = (): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolveExit();
+    };
+    const fail = (err: unknown): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      rejectExit(err instanceof Error ? err : new Error(String(err)));
+    };
+    const sendSignal = (signal: NodeJS.Signals): boolean => {
+      if (target.exitCode !== null || target.signalCode !== null) {
+        finish();
+        return false;
+      }
+      try {
+        const ok = target.kill(signal);
+        if (!ok && target.exitCode === null && target.signalCode === null && target.pid !== undefined) {
+          // Node's `ChildProcess.kill()` can return `false` without throwing.
+          // Probe via `process.kill` to distinguish `ESRCH` (already dead) from
+          // a real signal delivery error (e.g. `EPERM`).
+          try {
+            process.kill(target.pid, signal);
+          } catch (probeErr) {
+            if ((probeErr as NodeJS.ErrnoException).code === "ESRCH") {
+              finish();
+              return false;
+            }
+            fail(probeErr);
+            return false;
+          }
+        }
+        return true;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === "ESRCH") {
+          finish();
+          return false;
+        }
+        fail(err);
+        return false;
+      }
+    };
+
+    target.once("exit", finish);
+    target.once("close", finish);
+
+    if (target.exitCode !== null || target.signalCode !== null) {
+      finish();
+      return;
+    }
+
+    timer = setTimeout(() => {
+      timer = null;
+      // Escalate to SIGKILL, then KEEP awaiting the child's actual exit/close
+      // event rather than resolving immediately (`A1R3-5`).
+      sendSignal("SIGKILL");
+    }, timeoutMs);
+
+    sendSignal("SIGTERM");
+  });
 }
 
 interface EmbedQueryMessage {
@@ -138,6 +248,7 @@ export function superviseSearchIndexer(
 ): SearchIndexerSupervisor {
   const entry = process.argv[1];
   let child: ChildProcess | null = null;
+  let stopPromise: Promise<void> | null = null;
   let stopped = false;
   let failures = 0;
   let restartTimer: NodeJS.Timeout | null = null;
@@ -151,11 +262,7 @@ export function superviseSearchIndexer(
   const start = (): void => {
     if (stopped || !entry) return;
     const startedAt = Date.now();
-    const env: NodeJS.ProcessEnv = { ...process.env, NODETOOL_PROCESS_ROLE: SEARCH_INDEXER_ROLE };
-    if (options.dbPath) {
-      env["DB_PATH"] = options.dbPath;
-      delete env["DATABASE_URL"];
-    }
+    const env = buildSearchIndexerEnv(process.env, options.dbPath);
     const spawned = fork(entry, process.argv.slice(2), {
       env,
       execArgv: process.execArgv,
@@ -220,35 +327,24 @@ export function superviseSearchIndexer(
         clearTimeout(restartTimer);
         restartTimer = null;
       }
+      if (stopPromise) {
+        return stopPromise;
+      }
       const target = child;
-      child = null;
       if (!target || target.exitCode !== null || target.signalCode !== null) {
+        child = null;
         return Promise.resolve();
       }
-      return new Promise<void>((resolveExit) => {
-        let done = false;
-        const finish = (): void => {
-          if (done) return;
-          done = true;
-          clearTimeout(timer);
-          resolveExit();
-        };
-        const timer = setTimeout(() => {
-          try {
-            target.kill("SIGKILL");
-          } catch {
-            // ignore
-          }
-          finish();
-        }, timeoutMs);
-        timer.unref?.();
-        target.once("exit", finish);
-        try {
-          target.kill("SIGTERM");
-        } catch {
-          finish();
+      const pending = terminateSearchIndexerChild(target, timeoutMs).finally(() => {
+        if (child === target) {
+          child = null;
+        }
+        if (stopPromise === pending) {
+          stopPromise = null;
         }
       });
+      stopPromise = pending;
+      return pending;
     }
   };
 }

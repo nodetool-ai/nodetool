@@ -20,7 +20,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 let onWriterLockAcquired: ((handle: { lockPath: string; helperPid?: number; isLost: boolean; release: () => Promise<void> }) => void) | null = null;
 let wrapAcquiredLockHandle:
-  | (<T extends { lockPath: string; helperPid?: number; isLost: boolean; release: () => Promise<void> }>(handle: T) => T)
+  | ((handle: import("@nodetool-ai/config/writer-lock").WriterLockHandle) => import("@nodetool-ai/config/writer-lock").WriterLockHandle)
   | null = null;
 let startupMigrationHook:
   | ((
@@ -100,14 +100,20 @@ vi.mock("../src/search-indexer.js", async (importOriginal) => {
 import {
   ReservedDbPathError,
   WRITER_LOCK_FILE,
-  WriterLockBusyError
+  WriterLockBusyError,
+  tryAcquireWriterLock
 } from "@nodetool-ai/config/writer-lock";
 import {
   MIGRATION_LOCK_TABLE,
   MIGRATION_TRACKING_TABLE,
+  SQLiteMigrationAdapter,
   getRawDb,
   openSqliteFile
 } from "@nodetool-ai/models";
+import {
+  AbortableSQLiteMigrationAdapter,
+  runStartupSqliteMigration
+} from "../src/lib/startup-migration.js";
 import {
   INSTANCE_NONCE_HEADER,
   INSTANCE_PROOF_HEADER
@@ -1156,6 +1162,338 @@ describe("production server single-writer lock", () => {
         await owner.close().catch(() => undefined);
         await successor.close().catch(() => undefined);
       }
+    },
+    30_000
+  );
+
+  it("runs baseline migration 20261001_000000 via SQLiteMigrationAdapter subclass and creates idx_oauth_user_provider_account (A1R3-1, A1R3-17)", async () => {
+    tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-server-a1r3-1-")));
+    const dbPath = join(tempDir, "baseline.sqlite3");
+
+    // Verify real subclass relationship directly
+    const probeConn = openSqliteFile(":memory:");
+    try {
+      const adapter = new AbortableSQLiteMigrationAdapter(probeConn, {
+        signal: new AbortController().signal
+      });
+      expect(adapter).toBeInstanceOf(SQLiteMigrationAdapter);
+    } finally {
+      probeConn.close();
+    }
+
+    // A1R3-17: Pre-create a rollback-mode DB and hold a brief read transaction
+    // in a separate OS process while runStartupSqliteMigration runs so
+    // busy_timeout MUST be applied before PRAGMA journal_mode = WAL.
+    const seedReader = openSqliteFile(dbPath);
+    try {
+      seedReader.pragma("journal_mode = DELETE");
+      seedReader.exec("CREATE TABLE IF NOT EXISTS _probe_reader (id INTEGER PRIMARY KEY);");
+    } finally {
+      seedReader.close();
+    }
+
+    let readerChild: ChildProcess | null = null;
+    if (process.platform !== "win32") {
+      readerChild = spawn(
+        "python3",
+        [
+          "-c",
+          `import sqlite3, sys, time
+conn = sqlite3.connect(sys.argv[1])
+conn.execute("BEGIN")
+conn.execute("SELECT count(*) FROM _probe_reader").fetchone()
+sys.stdout.write("HOLDING\\n")
+sys.stdout.flush()
+time.sleep(0.15)
+conn.commit()
+conn.close()`,
+          dbPath
+        ],
+        { stdio: ["ignore", "pipe", "pipe"] }
+      );
+      await new Promise<void>((resolveHolding, rejectHolding) => {
+        let out = "";
+        readerChild!.stdout?.on("data", (c: Buffer) => {
+          out += c.toString("utf8");
+          if (out.includes("HOLDING")) resolveHolding();
+        });
+        readerChild!.once("error", rejectHolding);
+        readerChild!.once("exit", (code) => {
+          if (!out.includes("HOLDING")) {
+            rejectHolding(new Error(`reader exited early (${code})`));
+          }
+        });
+      });
+    }
+
+    try {
+      const applied = await runStartupSqliteMigration(dbPath, {
+        signal: new AbortController().signal
+      });
+      expect(applied).toContain("20261001_000000");
+    } finally {
+      if (readerChild && readerChild.exitCode === null && readerChild.signalCode === null) {
+        readerChild.kill("SIGKILL");
+      }
+    }
+
+    const verifyConn = openSqliteFile(dbPath);
+    try {
+      const idx = verifyConn
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_oauth_user_provider_account'"
+        )
+        .get() as { name: string } | undefined;
+      expect(idx?.name).toBe("idx_oauth_user_provider_account");
+    } finally {
+      verifyConn.close();
+    }
+  }, 30_000);
+
+  it.skipIf(process.platform === "win32")(
+    "aborts subsequent migration statements without writing when writer.lock helper is killed mid-migration step (A1R3-2)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-server-a1r3-2-")));
+      const dbPath = join(tempDir, "mid-mig-kill.sqlite3");
+
+      const lockHandle = await tryAcquireWriterLock(tempDir, {
+        instanceId: "mig-kill-test",
+        appName: "nodetool-server"
+      });
+      expect(lockHandle).not.toBeNull();
+
+      let secondStatementAttempted = false;
+      let secondStatementSucceeded = false;
+
+      const customMigrations = [
+        {
+          version: "20261201_000001",
+          name: "kill_helper_mid_step",
+          createsTables: ["a1r3_2_probe"],
+          modifiesTables: [],
+          async up(db: import("@nodetool-ai/models").MigrationDBAdapter) {
+            await db.execute("CREATE TABLE a1r3_2_probe (id INTEGER PRIMARY KEY, label TEXT)");
+            await db.execute("INSERT INTO a1r3_2_probe (id, label) VALUES (1, 'before-kill')");
+            // Kill the writer.lock helper WITHOUT aborting AbortController —
+            // AbortableSQLiteMigrationAdapter must detect helper death via
+            // assertAliveSync / ping() before executing the next statement!
+            process.kill(lockHandle!.helperPid!, "SIGKILL");
+            secondStatementAttempted = true;
+            await db.execute("INSERT INTO a1r3_2_probe (id, label) VALUES (2, 'after-kill')");
+            secondStatementSucceeded = true;
+          },
+          async down() {
+            // no-op
+          }
+        }
+      ];
+
+      await expect(
+        runStartupSqliteMigration(dbPath, {
+          signal: new AbortController().signal,
+          lockHandle: lockHandle!,
+          migrations: customMigrations
+        })
+      ).rejects.toThrow(/Writer lock lost/i);
+
+      expect(secondStatementAttempted).toBe(true);
+      expect(secondStatementSucceeded).toBe(false);
+
+      const checkConn = openSqliteFile(dbPath);
+      try {
+        const rows = checkConn
+          .prepare("SELECT id, label FROM a1r3_2_probe ORDER BY id")
+          .all() as Array<{ id: number; label: string }>;
+        expect(rows).toEqual([{ id: 1, label: "before-kill" }]);
+      } finally {
+        checkConn.close();
+      }
+    },
+    30_000
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "closes parent DB immediately without waiting for slow search indexer, shares in-flight stop promise across concurrent shutdowns, and holds discovery until both settle (A1R3-4, A1R3-6)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-server-a1r3-4-6-")));
+      const customDbDir = join(tempDir, "order-db");
+      const xdgDir = join(tempDir, "xdg-data");
+      const dbPath = join(customDbDir, "order.sqlite3");
+      mkdirSync(customDbDir, { recursive: true });
+      mkdirSync(xdgDir, { recursive: true });
+
+      const events: string[] = [];
+      let writerHandle: { lockPath: string; helperPid?: number; isLost: boolean } | null = null;
+      let releaseIndexerStop!: () => void;
+      const indexerGate = new Promise<void>((res) => {
+        releaseIndexerStop = res;
+      });
+      let indexerStopStartedResolve!: () => void;
+      const indexerStopStarted = new Promise<void>((res) => {
+        indexerStopStartedResolve = res;
+      });
+      let closeDbEndedResolve!: () => void;
+      const closeDbEnded = new Promise<void>((res) => {
+        closeDbEndedResolve = res;
+      });
+      let discoveryReleaseStarted = false;
+      let discoveryReleaseEndedResolve!: () => void;
+      const discoveryReleaseEnded = new Promise<void>((res) => {
+        discoveryReleaseEndedResolve = res;
+      });
+      let stopCallCount = 0;
+
+      superviseSearchIndexerHook = () => ({
+        embedQuery: async () => null,
+        async stop() {
+          stopCallCount += 1;
+          events.push("indexerStop:start");
+          indexerStopStartedResolve();
+          await indexerGate;
+          events.push("indexerStop:end");
+        }
+      });
+
+      closeDbHook = async (actual) => {
+        events.push("closeDb:start");
+        await actual();
+        events.push("closeDb:end");
+        closeDbEndedResolve();
+      };
+
+      wrapAcquiredLockHandle = (handle) => {
+        if (handle.lockPath.endsWith(SERVER_INSTANCE_LOCK_FILE)) {
+          const origRelease = handle.release.bind(handle);
+          return {
+            ...handle,
+            get isLost() {
+              return handle.isLost;
+            },
+            async release() {
+              discoveryReleaseStarted = true;
+              events.push("discoveryRelease:start");
+              await origRelease();
+              events.push("discoveryRelease:end");
+              discoveryReleaseEndedResolve();
+            }
+          };
+        }
+        return handle;
+      };
+
+      onWriterLockAcquired = (handle) => {
+        if (handle.lockPath.endsWith(WRITER_LOCK_FILE)) {
+          writerHandle = handle;
+        }
+      };
+
+      setEnv("DB_PATH", dbPath);
+      setEnv("DATABASE_URL", undefined);
+      setEnv("XDG_DATA_HOME", xdgDir);
+      setEnv("NODETOOL_ENV", "development");
+      setEnv("NODETOOL_STORAGE_BACKEND", "file");
+      setEnv("PORT", "0");
+      setEnv("HOST", "127.0.0.1");
+      setEnv("NODETOOL_DISABLE_TRIGGERS", "1");
+      setEnv("NODETOOL_SEARCH_INDEXER", "child");
+      setEnv("NODETOOL_PYTHON_ON_DEMAND", "true");
+
+      const { startServer } = await import("../src/server.js");
+      app = await startServer({ packSource: EMPTY_PACK_SOURCE });
+
+      // Trigger unexpected writer.lock loss while indexer stop is gated
+      process.kill(writerHandle!.helperPid!, "SIGKILL");
+
+      await Promise.all([indexerStopStarted, closeDbEnded]);
+
+      // A1R3-4: Parent SQLite DB MUST ALREADY be closed while indexerStop is still pending!
+      expect(() => getRawDb()).toThrow(/not initialized/i);
+      expect(events).toContain("closeDb:end");
+      expect(events).not.toContain("indexerStop:end");
+      expect(discoveryReleaseStarted).toBe(false);
+
+      // A1R3-6: Concurrent app.close() must await the SAME in-flight stopSearchIndexer promise
+      // and must NOT release discovery while indexerStop is still pending!
+      const concurrentClose = app.close();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(discoveryReleaseStarted).toBe(false);
+      expect(stopCallCount).toBe(1);
+
+      // Now let the indexer finish exiting -> discovery releases cleanly after BOTH closed
+      releaseIndexerStop();
+      await Promise.all([concurrentClose, discoveryReleaseEnded]);
+
+      expect(events.indexOf("closeDb:end")).toBeLessThan(events.indexOf("discoveryRelease:start"));
+      expect(events.indexOf("indexerStop:end")).toBeLessThan(
+        events.indexOf("discoveryRelease:start")
+      );
+      app = null;
+    },
+    30_000
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "rechecks writer.lock immediately before forking search indexer and aborts startup if lock was lost after discovery publish (A1R3-7)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-server-a1r3-7-")));
+      const customDbDir = join(tempDir, "fork-guard-db");
+      const xdgDir = join(tempDir, "xdg-data");
+      const dbPath = join(customDbDir, "fork-guard.sqlite3");
+      mkdirSync(customDbDir, { recursive: true });
+      mkdirSync(xdgDir, { recursive: true });
+
+      let writerHandle: { lockPath: string; helperPid?: number; isLost: boolean } | null = null;
+      let indexerForked = false;
+
+      superviseSearchIndexerHook = () => {
+        indexerForked = true;
+        return { embedQuery: async () => null, stop: () => undefined };
+      };
+
+      wrapAcquiredLockHandle = (handle) => {
+        if (handle.lockPath.endsWith(SERVER_INSTANCE_LOCK_FILE)) {
+          const origPublish = handle.publishDiscovery.bind(handle);
+          return {
+            ...handle,
+            get isLost() {
+              return handle.isLost;
+            },
+            async publishDiscovery(payload: string) {
+              await origPublish(payload);
+              // Kill writer.lock right after server.instance.json publishes,
+              // before search indexer forks and before server reports ready.
+              if (writerHandle?.helperPid) {
+                process.kill(writerHandle.helperPid, "SIGKILL");
+              }
+            }
+          };
+        }
+        return handle;
+      };
+
+      onWriterLockAcquired = (handle) => {
+        if (handle.lockPath.endsWith(WRITER_LOCK_FILE)) {
+          writerHandle = handle;
+        }
+      };
+
+      setEnv("DB_PATH", dbPath);
+      setEnv("DATABASE_URL", undefined);
+      setEnv("XDG_DATA_HOME", xdgDir);
+      setEnv("NODETOOL_ENV", "development");
+      setEnv("NODETOOL_STORAGE_BACKEND", "file");
+      setEnv("PORT", "0");
+      setEnv("HOST", "127.0.0.1");
+      setEnv("NODETOOL_DISABLE_TRIGGERS", "1");
+      setEnv("NODETOOL_SEARCH_INDEXER", "child");
+      setEnv("NODETOOL_PYTHON_ON_DEMAND", "true");
+
+      const { startServer } = await import("../src/server.js");
+      await expect(startServer({ packSource: EMPTY_PACK_SOURCE })).rejects.toThrow(
+        /Writer lock lost/i
+      );
+      expect(indexerForked).toBe(false);
+      expect(() => getRawDb()).toThrow(/not initialized/i);
     },
     30_000
   );

@@ -90,10 +90,22 @@ function openLocalSqliteDb(): Promise<void> {
       acquiredLock !== null &&
       (acquiredLock.isLost ||
         (typeof acquiredLock.isAliveSync === "function" && !acquiredLock.isAliveSync()));
-    try {
+    const assertLockHealthyAsync = async (stage: string): Promise<void> => {
       if (isLockLost()) {
-        throw new Error("Writer lock lost before opening database");
+        throw new Error(`Writer lock lost ${stage}`);
       }
+      if (acquiredLock !== null && typeof acquiredLock.verifyAlive === "function") {
+        const alive = await acquiredLock.verifyAlive();
+        if (!alive) {
+          throw new Error(`Writer lock lost ${stage}`);
+        }
+      }
+      if (isLockLost()) {
+        throw new Error(`Writer lock lost ${stage}`);
+      }
+    };
+    try {
+      await assertLockHealthyAsync("before opening database");
       if (targetSpec.transient) {
         // For transient (`:memory:` or `""`) SQLite targets, open the retained
         // connection first and run migrations directly on it so post-baseline
@@ -106,14 +118,10 @@ function openLocalSqliteDb(): Promise<void> {
         // initDb applies only the baseline schema. Migrate first, or a command
         // that writes an asset fails on a column added later.
         await migrateSqliteDb(effectiveDbPath);
-        if (isLockLost()) {
-          throw new Error("Writer lock lost before opening database");
-        }
+        await assertLockHealthyAsync("before opening database");
         initDb(effectiveDbPath);
         dbInitialized = true;
-        if (isLockLost()) {
-          throw new Error("Writer lock lost while opening database");
-        }
+        await assertLockHealthyAsync("while opening database");
       }
       heldWriterLock = acquiredLock;
       localDbOpened = true;

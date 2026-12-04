@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm, symlink, unlink } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
@@ -556,6 +556,44 @@ describe("local secret store", () => {
       expect(migratedKeys).toEqual(["KEY_FROM_A"]);
       expect(existsSync(`${dbA}.secrets-migrated.json`)).toBe(true);
       expect(existsSync(`${dbB}.secrets-migrated.json`)).toBe(false);
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "honors pre-upgrade alias-side .secrets-migrated.json markers beside legacy symlinks and merges users into canonical marker (A1R3-10)",
+    async () => {
+      const realDir = join(fixture.root, "real-legacy");
+      const realLegacyDb = join(realDir, "actual.db");
+      await seed(realLegacyDb, { FAL_API_KEY: "old-fal", OPENAI_API_KEY: "old-openai" });
+      await seed(fixture.sharedPath, { OPENAI_API_KEY: "current-openai" });
+
+      await mkdir(fixture.legacyDirectory, { recursive: true });
+      await symlink(realLegacyDb, fixture.legacyPath);
+
+      // Simulate pre-upgrade marker written beside the alias symlink path (canonical marker absent)
+      const aliasMarkerPath = `${fixture.legacyPath}.secrets-migrated.json`;
+      const canonicalMarkerPath = `${await realpath(realLegacyDb)}.secrets-migrated.json`;
+      await writeFile(
+        aliasMarkerPath,
+        `${JSON.stringify({ migrated_users: ["1", "2"] }, null, 2)}\n`
+      );
+      expect(existsSync(canonicalMarkerPath)).toBe(false);
+
+      // User "1" already migrated & deleted FAL_API_KEY — must NOT re-copy it!
+      await providers(fixture.env);
+      expect(await keys(fixture.sharedPath)).toEqual(["OPENAI_API_KEY"]);
+
+      // Merged users must now be persisted on the canonical marker
+      expect(existsSync(canonicalMarkerPath)).toBe(true);
+      const canonicalMarker = JSON.parse(await readFile(canonicalMarkerPath, "utf8")) as {
+        migrated_users: string[];
+      };
+      expect(canonicalMarker.migrated_users).toEqual(["1", "2"]);
+
+      // Even after removing the alias-side marker, canonical marker still prevents re-copying
+      await unlink(aliasMarkerPath);
+      await providers(fixture.env);
+      expect(await keys(fixture.sharedPath)).toEqual(["OPENAI_API_KEY"]);
     }
   );
 });

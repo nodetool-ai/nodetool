@@ -101,7 +101,12 @@ export function registerNodeCommands(program: Command): void {
           const { resolveLocalSecret } = await import("@nodetool-ai/cli-local/local-secrets");
           const { initMasterKey } = await import("@nodetool-ai/security");
           const { getDefaultDbPath } = await import("@nodetool-ai/config");
-          await initMigratedDb(getDefaultDbPath());
+          const { classifySqliteTarget, resolveCanonicalDbLocation } = await import("@nodetool-ai/config/writer-lock");
+          const target = classifySqliteTarget(getDefaultDbPath());
+          const dbPath = target.transient
+            ? target.sqlitePath
+            : (await resolveCanonicalDbLocation(target.rawDiskPath)).dbPath;
+          await initMigratedDb(dbPath);
           try {
             await initMasterKey();
           } catch {

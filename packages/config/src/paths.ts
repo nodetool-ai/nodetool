@@ -12,6 +12,7 @@
  */
 
 import { IS_NODE, getNodeBuiltinSync } from "./node-import.js";
+import { validateSqliteDbPath } from "./sqlite-target.js";
 
 type PathApi = {
   dirname: (p: string) => string;
@@ -113,6 +114,9 @@ function getDatabaseUrlDbPath(env: PathEnv): string | undefined {
   if (!raw || rawOriginal === undefined) {
     return undefined;
   }
+  if (rawOriginal.includes("\0")) {
+    throw new Error("SQLite DATABASE_URL must not contain embedded NUL bytes.");
+  }
 
   if (/^file:/i.test(raw)) {
     if (rawOriginal !== raw) {
@@ -147,6 +151,11 @@ function getDatabaseUrlDbPath(env: PathEnv): string | undefined {
         const msg = err instanceof Error ? err.message : String(err);
         throw new Error(`Invalid SQLite file: URL in DATABASE_URL ("${raw}"): ${msg}`);
       }
+      if (decoded.includes("\0")) {
+        throw new Error(
+          `SQLite DATABASE_URL ("${raw}") resolves to a path containing embedded NUL bytes.`
+        );
+      }
       if (decoded !== decoded.trim()) {
         throw new Error(
           `SQLite DATABASE_URL ("${raw}") resolves to a path with leading or trailing whitespace.`
@@ -179,11 +188,32 @@ function getDatabaseUrlDbPath(env: PathEnv): string | undefined {
         `Unsupported in-memory SQLite URI in DATABASE_URL ("${raw}"). Set DB_PATH=":memory:" for an in-memory database.`
       );
     }
-    if (value.startsWith("///")) {
-      return normalizeWindowsDrivePath(`/${value.slice(3)}`);
-    }
     if (value.startsWith("//")) {
-      return value.slice(2);
+      const afterSlashes = value.slice(2);
+      if (afterSlashes === "" || afterSlashes.toLowerCase() === ":memory:") {
+        throw new Error(
+          `Unsupported in-memory or empty SQLite URI in DATABASE_URL ("${raw}"). Pass a plain "sqlite:<path>" or "sqlite:///<absolute-path>", or set DB_PATH=":memory:".`
+        );
+      }
+      const slashIdx = afterSlashes.indexOf("/");
+      const authority = slashIdx === -1 ? afterSlashes : afterSlashes.slice(0, slashIdx);
+      if (authority !== "" || slashIdx === -1) {
+        throw new Error(
+          `Unsupported SQLite URI authority in DATABASE_URL ("${raw}"). Pass a plain "sqlite:<path>" or "sqlite:///<absolute-path>" without a host.`
+        );
+      }
+      const absPath = normalizeWindowsDrivePath(afterSlashes.slice(slashIdx));
+      if (absPath === "" || absPath === "/" || absPath !== absPath.trim()) {
+        throw new Error(
+          `Invalid SQLite DATABASE_URL ("${raw}"). Pass a plain "sqlite:<path>" or "sqlite:///<absolute-path>".`
+        );
+      }
+      return absPath;
+    }
+    if (value !== value.trim()) {
+      throw new Error(
+        `SQLite DATABASE_URL ("${raw}") must not have leading or trailing whitespace in its path.`
+      );
     }
     return value;
   }
@@ -205,11 +235,16 @@ function getDatabaseUrlDbPath(env: PathEnv): string | undefined {
 export function getDefaultDbPath(overrides?: PathEnv): string {
   const env = overrides ?? process.env;
   assertNoDatabaseOverrideConflict(env);
-  return (
-    env["DB_PATH"] ??
-    getDatabaseUrlDbPath(env) ??
-    join(getNodetoolDataDir(env), "nodetool.sqlite3")
-  );
+  if (env["DB_PATH"] !== undefined) {
+    validateSqliteDbPath(env["DB_PATH"]);
+    return env["DB_PATH"];
+  }
+  const fromUrl = getDatabaseUrlDbPath(env);
+  if (fromUrl !== undefined) {
+    validateSqliteDbPath(fromUrl);
+    return fromUrl;
+  }
+  return join(getNodetoolDataDir(env), "nodetool.sqlite3");
 }
 
 /**

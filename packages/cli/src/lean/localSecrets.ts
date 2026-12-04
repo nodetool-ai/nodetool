@@ -67,6 +67,12 @@ export interface MigrateLegacySecretsOptions {
    * so a subsequent persistent run still migrates the legacy store.
    */
   readonly persistMarker?: boolean;
+  /**
+   * Additional user IDs discovered from an alias-side `.secrets-migrated.json`
+   * marker beside a legacy symlink path so they are honored and merged into
+   * the canonical marker (`A1R3-10`).
+   */
+  readonly extraMigratedUsers?: readonly string[];
   /** Invoked at key checkpoints to abort if writer.lock ownership was lost. */
   readonly assertHealthy?: (stage: string) => void;
   /** Async liveness check (e.g. helper PING) invoked before/after I/O steps. */
@@ -96,8 +102,19 @@ export async function migrateLegacySecrets(
     }
   };
   if (!existsSync(legacyPath)) { return null; }
-  const done = await migratedUsers(legacyPath);
-  if (done.includes(userId)) { return null; }
+  const canonicalDone = await migratedUsers(legacyPath);
+  const done = [...new Set([...canonicalDone, ...(options.extraMigratedUsers ?? [])])];
+  if (done.includes(userId)) {
+    if (options.persistMarker !== false && done.length > canonicalDone.length) {
+      await checkHealthy("before writing merged migration marker");
+      try {
+        await writeFile(markerPath(legacyPath), `${JSON.stringify({ migrated_users: done }, null, 2)}\n`);
+      } catch {
+        // Read-only legacy directory: ignore best-effort marker merge.
+      }
+    }
+    return null;
+  }
   await checkHealthy("before opening legacy secret store");
   const legacy = createSqliteRepository(legacyPath);
   options.onOpenLegacy?.(legacy);
@@ -196,16 +213,32 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
     readonly rawPath: string;
     readonly canonicalDbPath: string;
     readonly canonicalDir: string;
+    readonly extraMigratedUsers: readonly string[];
+  }> = [];
+  const markersToSync: Array<{
+    readonly canonicalDbPath: string;
+    readonly mergedUsers: readonly string[];
   }> = [];
   for (const legacyPath of legacy) {
     const legacyLocation = await resolveCanonicalDbLocation(legacyPath);
     if (targetLocation && legacyLocation.dbPath === targetLocation.dbPath) { continue; }
-    const done = await migratedUsers(legacyLocation.dbPath);
-    if (done.includes(options.userId)) { continue; }
+    const canonicalDone = await migratedUsers(legacyLocation.dbPath);
+    const aliasDone = legacyPath !== legacyLocation.dbPath ? await migratedUsers(legacyPath) : [];
+    const mergedDone = [...new Set([...canonicalDone, ...aliasDone])];
+    if (mergedDone.includes(options.userId)) {
+      if (!targetSpec.transient && mergedDone.length > canonicalDone.length) {
+        markersToSync.push({
+          canonicalDbPath: legacyLocation.dbPath,
+          mergedUsers: mergedDone
+        });
+      }
+      continue;
+    }
     pendingLegacy.push({
       rawPath: legacyPath,
       canonicalDbPath: legacyLocation.dbPath,
-      canonicalDir: legacyLocation.dbDir
+      canonicalDir: legacyLocation.dbDir,
+      extraMigratedUsers: aliasDone
     });
   }
 
@@ -305,12 +338,26 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
     await assertLockHealthyAsync("while opening database");
 
     const guardedRepository = createLockGuardedRepository(repository, assertLockHealthyAsync);
+    for (const marker of markersToSync) {
+      await assertLockHealthyAsync("before merging alias migration marker");
+      try {
+        const latestCanonical = await migratedUsers(marker.canonicalDbPath);
+        const combined = [...new Set([...latestCanonical, ...marker.mergedUsers])];
+        await writeFile(
+          markerPath(marker.canonicalDbPath),
+          `${JSON.stringify({ migrated_users: combined }, null, 2)}\n`
+        );
+      } catch {
+        // Read-only legacy directory: ignore best-effort marker merge.
+      }
+    }
     for (const item of pendingLegacy) {
       const migration = await awaitWithLockGuard(
         "migrating legacy secrets",
         () =>
           migrateLegacySecrets(guardedRepository, item.canonicalDbPath, options.userId, {
             persistMarker: !targetSpec.transient,
+            extraMigratedUsers: item.extraMigratedUsers,
             assertHealthy: assertLockHealthy,
             assertHealthyAsync: assertLockHealthyAsync,
             onOpenLegacy: (repo) => { activeLegacyRepo = repo; }

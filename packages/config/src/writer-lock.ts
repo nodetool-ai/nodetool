@@ -7,17 +7,18 @@
  * child process blocked on its stdin pipe, any crash or `SIGKILL` of the
  * parent immediately closes the pipe and lets the OS release the lock.
  */
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import {
   existsSync,
   lstatSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   statSync,
   type Stats
 } from "node:fs";
 import { mkdir, realpath } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, resolve } from "node:path";
 
 export const WRITER_LOCK_FILE = "writer.lock";
 export const SERVER_INSTANCE_FILE = "server.instance.json";
@@ -34,19 +35,14 @@ export const RESERVED_DB_CONTROL_FILES: ReadonlySet<string> = new Set([
   SERVER_INSTANCE_LOCK_FILE
 ]);
 
-function resolveAllowedLockFileName(lockFileName?: string): string {
-  const resolved = lockFileName ?? WRITER_LOCK_FILE;
-  if (!ALLOWED_LOCK_FILE_NAMES.has(resolved)) {
-    throw new Error(
-      `Unsupported lockFileName "${resolved}". Allowed lock filenames: ${[...ALLOWED_LOCK_FILE_NAMES].join(", ")}.`
-    );
-  }
-  return resolved;
-}
+const RESERVED_DB_PATH_ERROR_BRAND = Symbol.for(
+  "@nodetool-ai/config/ReservedDbPathError"
+);
 
 export class ReservedDbPathError extends Error {
   readonly dbPath: string;
   readonly controlFile: string;
+  readonly [RESERVED_DB_PATH_ERROR_BRAND] = true;
 
   constructor(dbPath: string, controlFile: string) {
     super(
@@ -56,13 +52,25 @@ export class ReservedDbPathError extends Error {
     this.dbPath = dbPath;
     this.controlFile = controlFile;
   }
+
+  static [Symbol.hasInstance](instance: unknown): boolean {
+    return (
+      typeof instance === "object" &&
+      instance !== null &&
+      RESERVED_DB_PATH_ERROR_BRAND in instance
+    );
+  }
 }
 
 export type SqliteTarget =
   | { readonly transient: true; readonly sqlitePath: string }
   | { readonly transient: false; readonly rawDiskPath: string };
 
-const MAX_SYMLINK_HOPS = 40;
+function assertNoEmbeddedNul(rawDbPath: string): void {
+  if (rawDbPath.includes("\0")) {
+    throw new Error("SQLite database path must not contain embedded NUL bytes.");
+  }
+}
 
 function assertNoOuterWhitespace(rawDbPath: string): void {
   const trimmed = rawDbPath.trim();
@@ -79,58 +87,14 @@ function assertNoOuterWhitespace(rawDbPath: string): void {
 }
 
 /**
- * Canonicalize the deepest existing ancestor of `targetPath` and re-attach any
- * remaining non-existent path segments, without requiring the final file to exist.
- */
-async function canonicalizeExistingAncestor(targetPath: string): Promise<string> {
-  const absolute = resolve(targetPath);
-  const trailing: string[] = [];
-  let cursor = absolute;
-
-  while (true) {
-    try {
-      const canonical = await realpath(cursor);
-      return trailing.length === 0 ? canonical : join(canonical, ...trailing.reverse());
-    } catch {
-      const parent = dirname(cursor);
-      if (parent === cursor) {
-        return trailing.length === 0 ? cursor : join(cursor, ...trailing.reverse());
-      }
-      trailing.push(basename(cursor));
-      cursor = parent;
-    }
-  }
-}
-
-/**
- * Resolve a path that may be a symlink (including dangling or multi-hop symlinks)
- * to its canonical target path.
- */
-async function resolvePathFollowingSymlinks(targetPath: string): Promise<string> {
-  let current = resolve(targetPath);
-  for (let hop = 0; hop < MAX_SYMLINK_HOPS; hop++) {
-    let st: Stats;
-    try {
-      st = lstatSync(current);
-    } catch {
-      return canonicalizeExistingAncestor(current);
-    }
-    if (!st.isSymbolicLink()) {
-      return (await realpath(current).catch(() => null)) ?? canonicalizeExistingAncestor(current);
-    }
-    const linkTarget = readlinkSync(current);
-    current = resolve(dirname(current), linkTarget);
-  }
-  return canonicalizeExistingAncestor(current);
-}
-
-/**
  * Classify a SQLite database target as either transient (`""` or `":memory:"`)
- * or disk-backed. Rejects leading/trailing whitespace (which `better-sqlite3`
- * silently trims) and rejects `file:` URIs explicitly because `better-sqlite3`
- * does not open databases in SQLite URI mode.
+ * or disk-backed. Rejects embedded NUL bytes, leading/trailing whitespace
+ * (which `better-sqlite3` silently trims), and `file:` URIs explicitly because
+ * `better-sqlite3` does not open databases in SQLite URI mode.
  */
 export function classifySqliteTarget(rawDbPath: string): SqliteTarget {
+  assertNoEmbeddedNul(rawDbPath);
+
   if (rawDbPath === "" || rawDbPath === ":memory:") {
     return { transient: true, sqlitePath: rawDbPath };
   }
@@ -150,6 +114,126 @@ export function classifySqliteTarget(rawDbPath: string): SqliteTarget {
   return { transient: false, rawDiskPath: resolve(rawDbPath) };
 }
 
+function resolveAllowedLockFileName(lockFileName?: string): string {
+  const resolved = lockFileName ?? WRITER_LOCK_FILE;
+  if (!ALLOWED_LOCK_FILE_NAMES.has(resolved)) {
+    throw new Error(
+      `Unsupported lockFileName "${resolved}". Allowed lock filenames: ${[...ALLOWED_LOCK_FILE_NAMES].join(", ")}.`
+    );
+  }
+  return resolved;
+}
+
+const MAX_SYMLINK_HOPS = 40;
+
+function splitPathSegments(value: string): string[] {
+  const parts = process.platform === "win32" ? value.split(/[\\/]/) : value.split("/");
+  return parts.filter((segment) => segment.length > 0);
+}
+
+function isErrnoCode(err: unknown, ...codes: string[]): boolean {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return typeof code === "string" && codes.includes(code);
+}
+
+/**
+ * Resolve a path (existing, dangling, or non-existing) to its canonical target
+ * in POSIX filesystem order:
+ * - For existing targets, delegates to native `realpathSync`.
+ * - For dangling or non-existing targets, walks component-by-component from
+ *   left to right, expanding symlinks as encountered BEFORE collapsing `..` so
+ *   `mount/../data.db` (where `mount -> /other/dir`) resolves to `/other/data.db`.
+ */
+function resolvePathFollowingSymlinks(targetPath: string): string {
+  try {
+    return realpathSync(targetPath);
+  } catch (err) {
+    if (!isErrnoCode(err, "ENOENT", "ENOTDIR")) {
+      throw err;
+    }
+  }
+
+  let resolved: string;
+  const queue: string[] = [];
+  if (isAbsolute(targetPath)) {
+    const parsed = parse(targetPath);
+    if (
+      process.platform === "win32" &&
+      (parsed.root === "\\" || parsed.root === "/")
+    ) {
+      resolved = parse(resolve(targetPath)).root;
+    } else {
+      resolved = parsed.root;
+    }
+    queue.push(...splitPathSegments(targetPath.slice(parsed.root.length)));
+  } else {
+    try {
+      resolved = realpathSync(process.cwd());
+    } catch {
+      resolved = process.cwd();
+    }
+    queue.push(...splitPathSegments(targetPath));
+  }
+
+  let hops = 0;
+  while (queue.length > 0) {
+    const segment = queue.shift()!;
+    if (segment === "." || segment === "") continue;
+    if (segment === "..") {
+      resolved = dirname(resolved);
+      continue;
+    }
+
+    const next = join(resolved, segment);
+    let st: Stats | null = null;
+    try {
+      st = lstatSync(next);
+    } catch (err) {
+      if (isErrnoCode(err, "ENOENT", "ENOTDIR")) {
+        resolved = next;
+        continue;
+      }
+      throw err;
+    }
+
+    if (st.isSymbolicLink()) {
+      hops += 1;
+      if (hops > MAX_SYMLINK_HOPS) {
+        const loopErr = new Error(
+          `Too many levels of symbolic links while resolving "${targetPath}".`
+        ) as NodeJS.ErrnoException;
+        loopErr.code = "ELOOP";
+        throw loopErr;
+      }
+      const linkTarget = readlinkSync(next);
+      assertNoEmbeddedNul(linkTarget);
+      if (isAbsolute(linkTarget)) {
+        const linkParsed = parse(linkTarget);
+        if (
+          process.platform === "win32" &&
+          (linkParsed.root === "\\" || linkParsed.root === "/")
+        ) {
+          resolved = parse(resolved).root;
+        } else {
+          resolved = linkParsed.root;
+        }
+        queue.unshift(...splitPathSegments(linkTarget.slice(linkParsed.root.length)));
+      } else {
+        queue.unshift(...splitPathSegments(linkTarget));
+      }
+      continue;
+    }
+
+    try {
+      resolved = realpathSync(next);
+    } catch {
+      resolved = next;
+    }
+  }
+
+  return resolved;
+}
+
 function sameFileInode(a: Stats, b: Stats): boolean {
   if (process.platform === "win32" && (a.ino === 0 || b.ino === 0)) {
     return false;
@@ -167,6 +251,9 @@ export async function assertNotReservedDbControlFile(
   canonicalDbPath: string,
   dbDir: string = dirname(canonicalDbPath)
 ): Promise<void> {
+  assertNoEmbeddedNul(canonicalDbPath);
+  assertNoOuterWhitespace(canonicalDbPath);
+
   const fileName = basename(canonicalDbPath);
   if (RESERVED_DB_CONTROL_FILES.has(fileName.toLowerCase())) {
     throw new ReservedDbPathError(canonicalDbPath, fileName);
@@ -188,14 +275,10 @@ export async function assertNotReservedDbControlFile(
       continue;
     }
 
+    // Reserved lock and discovery control files must NEVER be symlinks
+    // (including dangling symlinks in any casing, A1R3-18).
     if (controlLstat.isSymbolicLink()) {
-      const resolvedLinkTarget = await resolvePathFollowingSymlinks(controlPath);
-      if (resolvedLinkTarget === canonicalDbPath) {
-        throw new ReservedDbPathError(canonicalDbPath, controlFile);
-      }
-      if (ALLOWED_LOCK_FILE_NAMES.has(controlFile)) {
-        throw new ReservedDbPathError(canonicalDbPath, controlFile);
-      }
+      throw new ReservedDbPathError(canonicalDbPath, controlFile);
     }
 
     const canonicalControlPath = await realpath(controlPath).catch(() => null);
@@ -318,10 +401,12 @@ export interface WriterLockHandle {
   readonly dbDir: string;
   readonly helperPid?: number;
   readonly isLost: boolean;
-  /** Synchronously check whether the OS lock-holding helper is still alive. */
+  /** Synchronously check whether the OS lock-holding helper is still alive (detecting POSIX zombies). */
   isAliveSync(): boolean;
-  /** Round-trip a PING through the lock-holding helper to prove liveness. */
+  /** Round-trip a tagged PING through the lock-holding helper to prove liveness. */
   verifyAlive(): Promise<boolean>;
+  /** Alias for `verifyAlive()` — round-trips a tagged PING over the helper pipe. */
+  ping(): Promise<boolean>;
   /**
    * Atomically write and rename `<dbDir>/server.instance.json` from inside the
    * lock-holding helper process (requires `server.instance.lock`).
@@ -346,6 +431,8 @@ export interface TryAcquireWriterLockOptions {
   appName?: string;
   /** Lock filename inside `dbDir` (defaults to `writer.lock`). */
   lockFileName?: string;
+  /** Timeout for helper RPC commands (`PING`, discovery publish/remove), in ms. */
+  rpcTimeoutMs?: number;
   /** Invoked if the lock helper exits unexpectedly before `release()` is called. */
   onLost?: (reason: string) => void;
 }
@@ -369,38 +456,25 @@ export interface CanonicalDbLocation {
 export async function resolveCanonicalDbLocation(
   rawDbPath: string
 ): Promise<CanonicalDbLocation> {
+  assertNoEmbeddedNul(rawDbPath);
   assertNoOuterWhitespace(rawDbPath);
-  const absolute = resolve(rawDbPath);
-  const rawName = basename(absolute);
+  const rawName = basename(rawDbPath);
   if (RESERVED_DB_CONTROL_FILES.has(rawName.toLowerCase())) {
-    throw new ReservedDbPathError(absolute, rawName);
+    throw new ReservedDbPathError(rawDbPath, rawName);
   }
 
-  let rawLstat: Stats | null = null;
-  try {
-    rawLstat = lstatSync(absolute);
-  } catch {
-    rawLstat = null;
-  }
+  const resolvedTarget = resolvePathFollowingSymlinks(rawDbPath);
+  assertNoEmbeddedNul(resolvedTarget);
+  assertNoOuterWhitespace(resolvedTarget);
 
-  if (rawLstat !== null) {
-    const resolvedTarget = rawLstat.isSymbolicLink()
-      ? await resolvePathFollowingSymlinks(absolute)
-      : await realpath(absolute);
-    const dbDir = dirname(resolvedTarget);
-    if (!existsSync(dbDir)) {
-      await mkdir(dbDir, { recursive: true });
-    }
-    const canonicalDir = await realpath(dbDir);
-    const canonicalDbPath = join(canonicalDir, basename(resolvedTarget));
-    await assertNotReservedDbControlFile(canonicalDbPath, canonicalDir);
-    return { dbDir: canonicalDir, dbPath: canonicalDbPath };
+  const dbDir = dirname(resolvedTarget);
+  if (!existsSync(dbDir)) {
+    await mkdir(dbDir, { recursive: true });
   }
-
-  const parent = dirname(absolute);
-  await mkdir(parent, { recursive: true });
-  const canonicalDir = await realpath(parent);
-  const canonicalDbPath = join(canonicalDir, rawName);
+  const canonicalDir = await realpath(dbDir);
+  const canonicalDbPath = join(canonicalDir, basename(resolvedTarget));
+  assertNoEmbeddedNul(canonicalDbPath);
+  assertNoOuterWhitespace(canonicalDbPath);
   await assertNotReservedDbControlFile(canonicalDbPath, canonicalDir);
   return {
     dbDir: canonicalDir,
@@ -447,16 +521,33 @@ print STDOUT "LOCKED\\n";
 my $seq = 0;
 while (my $line = <STDIN>) {
   $line =~ s/[\\r\\n]+$//;
-  if ($line eq 'PING') {
-    print STDOUT "PONG\\n";
-  } elsif ($line =~ /^PUBLISH_DISCOVERY\\t([^\\t]+)\\t([^\\t]+)$/) {
-    my ($path_b64, $payload_b64) = ($1, $2);
-    my $target = decode_base64($path_b64);
-    my $payload = decode_base64($payload_b64);
+  my ($req_id, $cmd, $arg1, $arg2) = split(/\\t/, $line, 4);
+  if (!defined($req_id) || $req_id !~ /^[1-9][0-9]*$/ || !defined($cmd)) {
+    print STDOUT "0\\tERR\\tinvalid request\\n";
+    next;
+  }
+  if ($cmd eq 'PING' && !defined($arg1)) {
+    print STDOUT "$req_id\\tPONG\\n";
+  } elsif ($cmd eq 'PUBLISH_DISCOVERY' && defined($arg1) && defined($arg2) && $arg1 ne '' && $arg2 ne '' && index($arg2, "\\t") == -1) {
+    my $target = decode_base64($arg1);
+    my $payload = decode_base64($arg2);
     $seq++;
-    my $tmp = "$target.$$.$seq.tmp";
+    my $rand_hex = '';
+    if (open(my $ufh, '<:raw', '/dev/urandom')) {
+      my $rb = '';
+      if (read($ufh, $rb, 16) == 16) {
+        $rand_hex = unpack('H*', $rb);
+      }
+      close($ufh);
+    }
+    if ($rand_hex eq '') {
+      $rand_hex = sprintf('%08x%08x%08x%08x', int(rand(0x100000000)), int(rand(0x100000000)), int(rand(0x100000000)), int(rand(0x100000000)));
+    }
+    my $tmp = "$target.$$.$seq.$rand_hex.tmp";
+    my $created = 0;
     my $ok = eval {
       sysopen(my $tfh, $tmp, O_WRONLY | O_CREAT | O_EXCL, 0600) or die "open tmp: $!";
+      $created = 1;
       my $off = 0;
       my $len = length($payload);
       while ($off < $len) {
@@ -467,19 +558,20 @@ while (my $line = <STDIN>) {
       $tfh->sync();
       close($tfh) or die "close tmp: $!";
       rename($tmp, $target) or die "rename: $!";
+      $created = 0;
       1;
     };
     if (!$ok) {
       my $err = $@ || "publish failed";
       $err =~ s/[\\r\\n]+/ /g;
-      unlink($tmp);
-      print STDOUT "ERR\\t$err\\n";
+      unlink($tmp) if $created;
+      print STDOUT "$req_id\\tERR\\t$err\\n";
     } else {
-      print STDOUT "OK\\n";
+      print STDOUT "$req_id\\tOK\\n";
     }
-  } elsif ($line =~ /^REMOVE_DISCOVERY\\t([^\\t]+)\\t([0-9a-fA-F]+)$/) {
-    my ($path_b64, $expected) = ($1, $2);
-    my $target = decode_base64($path_b64);
+  } elsif ($cmd eq 'REMOVE_DISCOVERY' && defined($arg1) && defined($arg2) && $arg1 ne '' && $arg2 =~ /^[0-9a-fA-F]+$/) {
+    my $target = decode_base64($arg1);
+    my $expected = $arg2;
     my $ok = eval {
       if (open(my $rfh, '<:raw', $target)) {
         local $/;
@@ -497,12 +589,12 @@ while (my $line = <STDIN>) {
     if (!$ok) {
       my $err = $@ || "remove failed";
       $err =~ s/[\\r\\n]+/ /g;
-      print STDOUT "ERR\\t$err\\n";
+      print STDOUT "$req_id\\tERR\\t$err\\n";
     } else {
-      print STDOUT "OK\\n";
+      print STDOUT "$req_id\\tOK\\n";
     }
   } else {
-    print STDOUT "ERR\\tunknown command\\n";
+    print STDOUT "$req_id\\tERR\\tunknown command\\n";
   }
 }
 truncate($fh, 0);
@@ -537,21 +629,30 @@ try:
     seq = 0
     for raw_line in sys.stdin:
         line = raw_line.rstrip("\\r\\n")
-        if line == "PING":
-            sys.stdout.write("PONG\\n")
+        parts = line.split("\\t")
+        if len(parts) < 2 or not parts[0].isdigit() or int(parts[0]) <= 0:
+            sys.stdout.write("0\\tERR\\tinvalid request\\n")
             sys.stdout.flush()
-        elif line.startswith("PUBLISH_DISCOVERY\\t"):
-            parts = line.split("\\t")
-            if len(parts) != 3:
-                sys.stdout.write("ERR\\tinvalid publish command\\n")
+            continue
+        req_id = parts[0]
+        cmd = parts[1]
+        if cmd == "PING" and len(parts) == 2:
+            sys.stdout.write(f"{req_id}\\tPONG\\n")
+            sys.stdout.flush()
+        elif cmd == "PUBLISH_DISCOVERY":
+            if len(parts) != 4 or not parts[2] or not parts[3]:
+                sys.stdout.write(f"{req_id}\\tERR\\tinvalid publish command\\n")
                 sys.stdout.flush()
                 continue
-            target = os.fsdecode(base64.b64decode(parts[1]))
-            payload = base64.b64decode(parts[2])
+            target = os.fsdecode(base64.b64decode(parts[2]))
+            payload = base64.b64decode(parts[3])
             seq += 1
-            tmp = f"{target}.{os.getpid()}.{seq}.tmp"
+            rand_hex = os.urandom(16).hex()
+            tmp = f"{target}.{os.getpid()}.{seq}.{rand_hex}.tmp"
+            created = False
             try:
                 tfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                created = True
                 try:
                     view = memoryview(payload)
                     written = 0
@@ -561,24 +662,25 @@ try:
                 finally:
                     os.close(tfd)
                 os.replace(tmp, target)
-                sys.stdout.write("OK\\n")
+                created = False
+                sys.stdout.write(f"{req_id}\\tOK\\n")
                 sys.stdout.flush()
             except Exception as exc:
-                try:
-                    os.unlink(tmp)
-                except OSError:
-                    pass
+                if created:
+                    try:
+                        os.unlink(tmp)
+                    except OSError:
+                        pass
                 msg = str(exc).replace("\\r", " ").replace("\\n", " ")
-                sys.stdout.write(f"ERR\\t{msg}\\n")
+                sys.stdout.write(f"{req_id}\\tERR\\t{msg}\\n")
                 sys.stdout.flush()
-        elif line.startswith("REMOVE_DISCOVERY\\t"):
-            parts = line.split("\\t")
-            if len(parts) != 3:
-                sys.stdout.write("ERR\\tinvalid remove command\\n")
+        elif cmd == "REMOVE_DISCOVERY":
+            if len(parts) != 4 or not parts[2] or not parts[3]:
+                sys.stdout.write(f"{req_id}\\tERR\\tinvalid remove command\\n")
                 sys.stdout.flush()
                 continue
-            target = os.fsdecode(base64.b64decode(parts[1]))
-            expected = parts[2]
+            target = os.fsdecode(base64.b64decode(parts[2]))
+            expected = parts[3]
             try:
                 if os.path.exists(target):
                     with open(target, "rb") as rfh:
@@ -589,14 +691,14 @@ try:
                         decoded = None
                     if isinstance(decoded, dict) and isinstance(decoded.get("secret"), str) and hmac.compare_digest(decoded["secret"], expected):
                         os.unlink(target)
-                sys.stdout.write("OK\\n")
+                sys.stdout.write(f"{req_id}\\tOK\\n")
                 sys.stdout.flush()
             except Exception as exc:
                 msg = str(exc).replace("\\r", " ").replace("\\n", " ")
-                sys.stdout.write(f"ERR\\t{msg}\\n")
+                sys.stdout.write(f"{req_id}\\tERR\\t{msg}\\n")
                 sys.stdout.flush()
         else:
-            sys.stdout.write("ERR\\tunknown command\\n")
+            sys.stdout.write(f"{req_id}\\tERR\\tunknown command\\n")
             sys.stdout.flush()
 finally:
     if acquired:
@@ -617,8 +719,10 @@ $Meta = $env:NODETOOL_WRITER_LOCK_META
 $LockOffset = [Int64]0x40000000
 $LockLength = [Int64]1
 $fs = $null
+$rng = $null
 $acquired = $false
 try {
+  $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
   $fs = [System.IO.File]::Open(
     $LockPath,
     [System.IO.FileMode]::OpenOrCreate,
@@ -651,54 +755,77 @@ try {
   [Console]::Out.Flush()
   $seq = 0
   while (($line = [Console]::In.ReadLine()) -ne $null) {
-    if ($line -eq "PING") {
-      [Console]::Out.WriteLine("PONG")
+    $parts = $line.Split("\`t")
+    if ($parts.Length -lt 2 -or $parts[0] -notmatch '^[1-9][0-9]*$') {
+      [Console]::Out.WriteLine("0\`tERR\`tinvalid request")
       [Console]::Out.Flush()
-    } elseif ($line.StartsWith("PUBLISH_DISCOVERY\`t")) {
-      $parts = $line.Split("\`t")
-      if ($parts.Length -ne 3) {
-        [Console]::Out.WriteLine("ERR\`tinvalid publish command")
+      continue
+    }
+    $reqId = $parts[0]
+    $cmd = $parts[1]
+    if ($cmd -eq "PING" -and $parts.Length -eq 2) {
+      [Console]::Out.WriteLine("$reqId\`tPONG")
+      [Console]::Out.Flush()
+    } elseif ($cmd -eq "PUBLISH_DISCOVERY") {
+      if ($parts.Length -ne 4 -or [string]::IsNullOrEmpty($parts[2]) -or [string]::IsNullOrEmpty($parts[3])) {
+        [Console]::Out.WriteLine("$reqId\`tERR\`tinvalid publish command")
         [Console]::Out.Flush()
         continue
       }
-      $target = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($parts[1]))
-      $payload = [Convert]::FromBase64String($parts[2])
+      $target = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($parts[2]))
+      $payload = [Convert]::FromBase64String($parts[3])
       $seq++
-      $tmp = "$target.$PID.$seq.tmp"
+      $randBytes = New-Object byte[] 16
+      $rng.GetBytes($randBytes)
+      $randHex = ([BitConverter]::ToString($randBytes) -replace '-', '').ToLowerInvariant()
+      $tmp = "$target.$PID.$seq.$randHex.tmp"
+      $created = $false
+      $tfs = $null
       try {
-        [System.IO.File]::WriteAllBytes($tmp, $payload)
-        $moved = $false
+        $tfs = [System.IO.File]::Open(
+          $tmp,
+          [System.IO.FileMode]::CreateNew,
+          [System.IO.FileAccess]::Write,
+          [System.IO.FileShare]::None
+        )
+        $created = $true
+        $tfs.Write($payload, 0, $payload.Length)
+        $tfs.Flush($true)
+        $tfs.Dispose()
+        $tfs = $null
         for ($attempt = 0; $attempt -le 10; $attempt++) {
           try {
             if ([System.IO.File]::Exists($target)) {
-              [System.IO.File]::Replace($tmp, $target, $null)
+              [System.IO.File]::Replace($tmp, $target, [NullString]::Value)
             } else {
               [System.IO.File]::Move($tmp, $target)
             }
-            $moved = $true
+            $created = $false
             break
           } catch {
             if ($attempt -eq 10) { throw }
             Start-Sleep -Milliseconds (10 * ($attempt + 1))
           }
         }
-        [Console]::Out.WriteLine("OK")
+        [Console]::Out.WriteLine("$reqId\`tOK")
         [Console]::Out.Flush()
       } catch {
-        try { if ([System.IO.File]::Exists($tmp)) { [System.IO.File]::Delete($tmp) } } catch {}
+        if ($tfs -ne $null) { try { $tfs.Dispose() } catch {} }
+        if ($created) {
+          try { if ([System.IO.File]::Exists($tmp)) { [System.IO.File]::Delete($tmp) } } catch {}
+        }
         $msg = ($_.Exception.Message -replace '[\\r\\n]+', ' ')
-        [Console]::Out.WriteLine("ERR\`t$msg")
+        [Console]::Out.WriteLine("$reqId\`tERR\`t$msg")
         [Console]::Out.Flush()
       }
-    } elseif ($line.StartsWith("REMOVE_DISCOVERY\`t")) {
-      $parts = $line.Split("\`t")
-      if ($parts.Length -ne 3) {
-        [Console]::Out.WriteLine("ERR\`tinvalid remove command")
+    } elseif ($cmd -eq "REMOVE_DISCOVERY") {
+      if ($parts.Length -ne 4 -or [string]::IsNullOrEmpty($parts[2]) -or [string]::IsNullOrEmpty($parts[3])) {
+        [Console]::Out.WriteLine("$reqId\`tERR\`tinvalid remove command")
         [Console]::Out.Flush()
         continue
       }
-      $target = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($parts[1]))
-      $expected = $parts[2]
+      $target = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($parts[2]))
+      $expected = $parts[3]
       try {
         if ([System.IO.File]::Exists($target)) {
           $raw = [System.IO.File]::ReadAllText($target, [System.Text.Encoding]::UTF8)
@@ -708,15 +835,15 @@ try {
             [System.IO.File]::Delete($target)
           }
         }
-        [Console]::Out.WriteLine("OK")
+        [Console]::Out.WriteLine("$reqId\`tOK")
         [Console]::Out.Flush()
       } catch {
         $msg = ($_.Exception.Message -replace '[\\r\\n]+', ' ')
-        [Console]::Out.WriteLine("ERR\`t$msg")
+        [Console]::Out.WriteLine("$reqId\`tERR\`t$msg")
         [Console]::Out.Flush()
       }
     } else {
-      [Console]::Out.WriteLine("ERR\`tunknown command")
+      [Console]::Out.WriteLine("$reqId\`tERR\`tunknown command")
       [Console]::Out.Flush()
     }
   }
@@ -726,7 +853,113 @@ try {
     try { $fs.Unlock($LockOffset, $LockLength) } catch {}
   }
   if ($fs -ne $null) { $fs.Dispose() }
+  if ($rng -ne $null) { $rng.Dispose() }
 }
+`;
+
+export const FLOCK_SH_LOCK_SCRIPT = `
+trap "" INT TERM HUP
+printf "%s" "$2" > "$1"
+printf "LOCKED\\n"
+tab=$(printf "\\t")
+cr=$(printf "\\r")
+decode_b64() {
+  if printf "%s" "$1" | base64 -d 2>/dev/null; then
+    return 0
+  fi
+  printf "%s" "$1" | base64 -D 2>/dev/null
+}
+while IFS= read -r line; do
+  line=\${line%"$cr"}
+  req_id=\${line%%"$tab"*}
+  case "$req_id" in
+    ""|0*|*[!0-9]*)
+      printf "0\\tERR\\tinvalid request\\n"
+      continue
+      ;;
+  esac
+  if [ "$req_id" = "$line" ]; then
+    printf "0\\tERR\\tinvalid request\\n"
+    continue
+  fi
+  rest=\${line#*"$tab"}
+  cmd=\${rest%%"$tab"*}
+  args=""
+  if [ "$cmd" != "$rest" ]; then
+    args=\${rest#*"$tab"}
+  fi
+  case "$cmd" in
+    PING)
+      if [ -n "$args" ]; then
+        printf "%s\\tERR\\tinvalid ping command\\n" "$req_id"
+      else
+        printf "%s\\tPONG\\n" "$req_id"
+      fi
+      ;;
+    PUBLISH_DISCOVERY)
+      path_b64=\${args%%"$tab"*}
+      payload_b64=\${args#*"$tab"}
+      if [ "$path_b64" = "$args" ] || [ -z "$path_b64" ] || [ -z "$payload_b64" ]; then
+        printf "%s\\tERR\\tinvalid publish command\\n" "$req_id"
+        continue
+      fi
+      case "$payload_b64" in
+        *"$tab"*)
+          printf "%s\\tERR\\tinvalid publish command\\n" "$req_id"
+          continue
+          ;;
+      esac
+      target=$(decode_b64 "$path_b64")
+      if [ -z "$target" ]; then
+        printf "%s\\tERR\\tinvalid target path\\n" "$req_id"
+        continue
+      fi
+      tmp=$(umask 077 && mktemp "\${target}.XXXXXX") || {
+        printf "%s\\tERR\\tmktemp failed\\n" "$req_id"
+        continue
+      }
+      if decode_b64 "$payload_b64" > "$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$target"; then
+        printf "%s\\tOK\\n" "$req_id"
+      else
+        rm -f "$tmp"
+        printf "%s\\tERR\\tpublish failed\\n" "$req_id"
+      fi
+      ;;
+    REMOVE_DISCOVERY)
+      path_b64=\${args%%"$tab"*}
+      expected=\${args#*"$tab"}
+      if [ "$path_b64" = "$args" ] || [ -z "$path_b64" ] || [ -z "$expected" ]; then
+        printf "%s\\tERR\\tinvalid remove command\\n" "$req_id"
+        continue
+      fi
+      case "$expected" in
+        *[!0-9a-fA-F]*)
+          printf "%s\\tERR\\tinvalid secret\\n" "$req_id"
+          continue
+          ;;
+      esac
+      target=$(decode_b64 "$path_b64")
+      if [ -z "$target" ]; then
+        printf "%s\\tERR\\tinvalid target path\\n" "$req_id"
+        continue
+      fi
+      if [ -f "$target" ]; then
+        stored=$(tr -d '\\r\\n' < "$target" | sed -n 's/.*"secret"[[:space:]]*:[[:space:]]*"\\([0-9a-fA-F]*\\)".*/\\1/p')
+        if [ -n "$stored" ] && [ "$stored" = "$expected" ]; then
+          if ! rm -f "$target"; then
+            printf "%s\\tERR\\tremove failed\\n" "$req_id"
+            continue
+          fi
+        fi
+      fi
+      printf "%s\\tOK\\n" "$req_id"
+      ;;
+    *)
+      printf "%s\\tERR\\tunknown command\\n" "$req_id"
+      ;;
+  esac
+done
+: > "$1"
 `;
 
 export function buildPythonLockSpawnSpec(
@@ -736,6 +969,17 @@ export function buildPythonLockSpawnSpec(
   return {
     command: "python3",
     args: ["-c", PYTHON_LOCK_SCRIPT, lockPath, metadata],
+    detached: true
+  };
+}
+
+export function buildFlockLockSpawnSpec(
+  lockPath: string,
+  metadata: string
+): SpawnSpec {
+  return {
+    command: "flock",
+    args: ["-n", lockPath, "sh", "-c", FLOCK_SH_LOCK_SCRIPT, "_", lockPath, metadata],
     detached: true
   };
 }
@@ -777,21 +1021,40 @@ function candidateLockHelpers(lockPath: string, metadata: string): SpawnSpec[] {
     });
   }
   candidates.push(buildPythonLockSpawnSpec(lockPath, metadata));
-  candidates.push({
-    command: "flock",
-    args: [
-      "-n",
-      lockPath,
-      "sh",
-      "-c",
-      'trap "" INT TERM HUP; printf "%s" "$2" > "$1"; printf "LOCKED\\n"; while IFS= read -r cmd; do case "$cmd" in PING) printf "PONG\\n";; *) printf "ERR\\tunsupported\\n";; esac; done; : > "$1"',
-      "_",
-      lockPath,
-      metadata
-    ],
-    detached: true
-  });
+  candidates.push(buildFlockLockSpawnSpec(lockPath, metadata));
   return candidates;
+}
+
+/**
+ * Synchronously detect whether a POSIX helper PID has exited or become a zombie
+ * (where `process.kill(pid, 0)` still succeeds until Node reaps it via `waitpid`).
+ */
+function isPosixProcessZombieOrGoneSync(pid: number): boolean {
+  if (process.platform === "win32") return false;
+  if (process.platform === "linux") {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      const rparen = stat.lastIndexOf(")");
+      if (rparen !== -1) {
+        const state = stat.slice(rparen + 1).trimStart()[0];
+        if (state === "Z" || state === "X" || state === "x") {
+          return true;
+        }
+      }
+      return false;
+    } catch (err) {
+      return isErrnoCode(err, "ENOENT", "ESRCH");
+    }
+  }
+  const psPath = existsSync("/bin/ps") ? "/bin/ps" : "ps";
+  const res = spawnSync(psPath, ["-o", "stat=", "-p", String(pid)], {
+    encoding: "utf8",
+    timeout: 1_000
+  });
+  if (res.error) return false;
+  if (res.status !== 0) return true;
+  const state = (res.stdout ?? "").trim();
+  return state.length === 0 || state.startsWith("Z");
 }
 
 type AttemptResult =
@@ -977,27 +1240,75 @@ export async function tryAcquireWriterLockDetailed(
       const child = attempt.child;
       let released = false;
       let lost = false;
+      let channelRetired = false;
+      let nextRpcId = 0;
+      const defaultRpcTimeoutMs = options.rpcTimeoutMs ?? 5_000;
       let rpcBuffer = attempt.remainderStdout;
       let rpcQueue: Promise<void> = Promise.resolve();
-      const pendingReplies: Array<{
-        resolve: (line: string) => void;
-        reject: (err: Error) => void;
-      }> = [];
+      const pendingReplies = new Map<
+        number,
+        {
+          resolve: (line: string) => void;
+          reject: (err: Error) => void;
+        }
+      >();
 
       const failPendingReplies = (reason: string): void => {
         const err = new Error(reason);
-        while (pendingReplies.length > 0) {
-          pendingReplies.shift()?.reject(err);
+        const entries = [...pendingReplies.values()];
+        pendingReplies.clear();
+        for (const entry of entries) {
+          entry.reject(err);
         }
       };
 
+      const markLost = (reason: string, terminateHelper = false): void => {
+        channelRetired = true;
+        if (released || lost) {
+          failPendingReplies(reason);
+          return;
+        }
+        lost = true;
+        inProcessLocks.delete(lockPath);
+        failPendingReplies(reason);
+        if (terminateHelper && child.exitCode === null && child.signalCode === null) {
+          try {
+            child.stdin?.end();
+          } catch {
+            // ignore
+          }
+          try {
+            child.kill("SIGKILL");
+          } catch {
+            // ignore
+          }
+        }
+        options.onLost?.(reason);
+      };
+
       const drainRpcLines = (): void => {
-        while (pendingReplies.length > 0) {
+        while (true) {
           const newline = rpcBuffer.indexOf("\n");
           if (newline === -1) break;
           const line = rpcBuffer.slice(0, newline).trimEnd();
           rpcBuffer = rpcBuffer.slice(newline + 1);
-          pendingReplies.shift()?.resolve(line);
+          if (channelRetired) continue;
+          const tabIdx = line.indexOf("\t");
+          if (tabIdx === -1) {
+            markLost(`${lockFileName} helper emitted untagged RPC reply: ${line}`, true);
+            return;
+          }
+          const reqId = Number(line.slice(0, tabIdx));
+          const body = line.slice(tabIdx + 1);
+          if (!Number.isInteger(reqId) || reqId <= 0) {
+            markLost(`${lockFileName} helper emitted invalid RPC id: ${line}`, true);
+            return;
+          }
+          const waiter = pendingReplies.get(reqId);
+          if (waiter) {
+            pendingReplies.delete(reqId);
+            waiter.resolve(body);
+          }
         }
       };
 
@@ -1005,15 +1316,10 @@ export async function tryAcquireWriterLockDetailed(
         code: number | null,
         signal: NodeJS.Signals | null
       ) => {
-        if (released || lost) return;
-        lost = true;
-        inProcessLocks.delete(lockPath);
         const detail = signal
           ? `signal ${signal}`
           : `code ${code ?? "unknown"}`;
-        const reason = `${lockFileName} helper exited unexpectedly (${detail})`;
-        failPendingReplies(reason);
-        options.onLost?.(reason);
+        markLost(`${lockFileName} helper exited unexpectedly (${detail})`, false);
       };
 
       child.stdout?.on("data", (chunk: Buffer) => {
@@ -1031,8 +1337,21 @@ export async function tryAcquireWriterLockDetailed(
         handleUnexpectedExit(child.exitCode, child.signalCode);
       }
 
+      const isPipeAliveFast = (): boolean =>
+        !released &&
+        !lost &&
+        !channelRetired &&
+        child.exitCode === null &&
+        child.signalCode === null &&
+        Boolean(child.stdin) &&
+        !child.stdin!.destroyed &&
+        !child.stdin!.writableEnded &&
+        Boolean(child.stdout) &&
+        !child.stdout!.destroyed &&
+        !child.stdout!.readableEnded;
+
       const isAliveSync = (): boolean => {
-        if (released || lost || child.exitCode !== null || child.signalCode !== null) {
+        if (!isPipeAliveFast()) {
           return false;
         }
         if (child.pid !== undefined) {
@@ -1044,22 +1363,30 @@ export async function tryAcquireWriterLockDetailed(
               return false;
             }
           }
+          if (isPosixProcessZombieOrGoneSync(child.pid)) {
+            handleUnexpectedExit(null, null);
+            return false;
+          }
         }
         return true;
       };
 
-      const sendRpc = (commandLine: string, timeoutMs = 5_000): Promise<string> => {
+      const sendRpc = (
+        commandLine: string,
+        timeoutMs = defaultRpcTimeoutMs
+      ): Promise<string> => {
         const run = (): Promise<string> =>
           new Promise<string>((resolveReply, rejectReply) => {
-            if (!isAliveSync() || !child.stdin || child.stdin.destroyed || child.stdin.writableEnded) {
+            if (!isPipeAliveFast() || !child.stdin) {
               rejectReply(new Error(`${lockFileName} helper is no longer alive`));
               return;
             }
+            const reqId = (nextRpcId += 1);
             let settled = false;
             child.ref();
             refChildStreams(child);
             const cleanupRef = () => {
-              if (!released && child.exitCode === null && child.signalCode === null) {
+              if (!released && !lost && child.exitCode === null && child.signalCode === null) {
                 child.unref();
                 unrefChildStreams(child);
               }
@@ -1067,10 +1394,13 @@ export async function tryAcquireWriterLockDetailed(
             const timer = setTimeout(() => {
               if (settled) return;
               settled = true;
-              const idx = pendingReplies.indexOf(entry);
-              if (idx !== -1) pendingReplies.splice(idx, 1);
+              pendingReplies.delete(reqId);
               cleanupRef();
-              rejectReply(new Error(`${lockFileName} helper timed out handling command`));
+              const timeoutReason = `${lockFileName} helper timed out handling command ${reqId}`;
+              // Retire/invalidate the channel and treat lock ownership as lost
+              // so a delayed reply can never satisfy a subsequent request (A1R3-14).
+              markLost(timeoutReason, true);
+              rejectReply(new Error(timeoutReason));
             }, timeoutMs);
             const entry = {
               resolve: (line: string) => {
@@ -1088,12 +1418,13 @@ export async function tryAcquireWriterLockDetailed(
                 rejectReply(err);
               }
             };
-            pendingReplies.push(entry);
+            pendingReplies.set(reqId, entry);
             drainRpcLines();
             if (settled) return;
             try {
-              child.stdin.write(`${commandLine}\n`, (writeErr) => {
+              child.stdin.write(`${reqId}\t${commandLine}\n`, (writeErr) => {
                 if (writeErr) {
+                  pendingReplies.delete(reqId);
                   handleUnexpectedExit(child.exitCode, child.signalCode);
                   entry.reject(
                     new Error(`${lockFileName} helper write failed: ${writeErr.message}`)
@@ -1101,6 +1432,7 @@ export async function tryAcquireWriterLockDetailed(
                 }
               });
             } catch (err) {
+              pendingReplies.delete(reqId);
               handleUnexpectedExit(child.exitCode, child.signalCode);
               entry.reject(err instanceof Error ? err : new Error(String(err)));
             }
@@ -1126,6 +1458,33 @@ export async function tryAcquireWriterLockDetailed(
         }
       };
 
+      const verifyAlive = async (): Promise<boolean> => {
+        if (!isPipeAliveFast()) {
+          if (!released && !lost) {
+            markLost(`${lockFileName} helper is no longer alive`, false);
+          }
+          return false;
+        }
+        try {
+          const reply = await sendRpc("PING");
+          if (reply === "PONG" && isPipeAliveFast()) {
+            return true;
+          }
+          if (!released && !lost) {
+            markLost(`${lockFileName} helper failed PING liveness check`, false);
+          }
+          return false;
+        } catch (err) {
+          if (!released && !lost) {
+            markLost(
+              err instanceof Error ? err.message : `${lockFileName} helper PING failed`,
+              false
+            );
+          }
+          return false;
+        }
+      };
+
       return {
         status: "locked",
         handle: {
@@ -1136,15 +1495,8 @@ export async function tryAcquireWriterLockDetailed(
             return lost;
           },
           isAliveSync,
-          async verifyAlive() {
-            if (!isAliveSync()) return false;
-            try {
-              const reply = await sendRpc("PING");
-              return reply === "PONG" && isAliveSync();
-            } catch {
-              return false;
-            }
-          },
+          verifyAlive,
+          ping: verifyAlive,
           async publishDiscovery(payloadJson: string) {
             const targetPath = assertDiscoveryHandle();
             const pathB64 = Buffer.from(targetPath, "utf8").toString("base64");
@@ -1174,12 +1526,19 @@ export async function tryAcquireWriterLockDetailed(
           removeDiscoveryNoWait(expectedSecret: string) {
             const targetPath = assertDiscoveryHandle();
             assertValidHexSecret(expectedSecret);
-            if (!isAliveSync() || !child.stdin || child.stdin.destroyed || child.stdin.writableEnded) {
+            if (
+              channelRetired ||
+              !isAliveSync() ||
+              !child.stdin ||
+              child.stdin.destroyed ||
+              child.stdin.writableEnded
+            ) {
               return;
             }
+            const reqId = (nextRpcId += 1);
             const pathB64 = Buffer.from(targetPath, "utf8").toString("base64");
             try {
-              child.stdin.write(`REMOVE_DISCOVERY\t${pathB64}\t${expectedSecret}\n`);
+              child.stdin.write(`${reqId}\tREMOVE_DISCOVERY\t${pathB64}\t${expectedSecret}\n`);
             } catch {
               // ignore best-effort write errors on exit
             }
@@ -1187,6 +1546,7 @@ export async function tryAcquireWriterLockDetailed(
           async release() {
             if (released) return;
             released = true;
+            channelRetired = true;
             failPendingReplies(`${lockFileName} handle released`);
             await releaseChild(child, lockPath);
           }
