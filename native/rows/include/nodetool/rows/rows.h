@@ -68,7 +68,9 @@ std::string_view kindProcedurePrefix(Kind kind) noexcept;
 std::string_view trpcRouterName(Kind kind) noexcept;
 std::string_view documentKindName(DocumentKind kind) noexcept;
 std::string_view documentTrpcRouterName(DocumentKind kind) noexcept;
+std::string_view listNextCursorKey(Kind kind) noexcept;
 std::string serializeListOptions(const ListOptions& options);
+std::string serializeListOptions(Kind kind, const ListOptions& options);
 
 // Thread-safe. Read-only row queries. Operations run on the backend's lanes,
 // never on the calling thread.

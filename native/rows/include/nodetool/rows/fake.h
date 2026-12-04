@@ -26,7 +26,7 @@ public:
     // Held reads wait on the work lane until released or stopped.
     void hold(bool on);
     // Delivers a row event to matching watch() subscribers on their receivers.
-    void emit(RowEvent event);
+    void publish(RowEvent event);
 
     bool reading() const;
     std::size_t reads() const;

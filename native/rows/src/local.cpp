@@ -338,8 +338,9 @@ Op<RowPage> LocalRows::listPage(Kind kind, ListOptions options, Priority priorit
     }
     Completion<RowPage> out;
     auto op = out.operation();
-    link(list(kind, serializeListOptions(options), priority), out,
-         [](Result<Bytes> reply, Completion<RowPage> done) {
+    const auto cursorKey = listNextCursorKey(kind);
+    link(list(kind, serializeListOptions(kind, options), priority), out,
+         [cursorKey](Result<Bytes> reply, Completion<RowPage> done) {
              if (!reply) {
                  done.complete(reply.error());
                  return;
@@ -347,9 +348,15 @@ Op<RowPage> LocalRows::listPage(Kind kind, ListOptions options, Priority priorit
              std::string nextCursor;
              const auto parsed = nlohmann::json::parse(textOf(reply.value()), nullptr, false);
              if (parsed.is_object()) {
-                 if (parsed.contains("next_cursor") && parsed["next_cursor"].is_string()) {
+                 if (!cursorKey.empty()) {
+                     const auto it = parsed.find(cursorKey);
+                     if (it != parsed.end() && it->is_string()) {
+                         nextCursor = it->get<std::string>();
+                     }
+                 }
+                 if (nextCursor.empty() && parsed.contains("next_cursor") && parsed["next_cursor"].is_string()) {
                      nextCursor = parsed["next_cursor"].get<std::string>();
-                 } else if (parsed.contains("nextCursor") && parsed["nextCursor"].is_string()) {
+                 } else if (nextCursor.empty() && parsed.contains("nextCursor") && parsed["nextCursor"].is_string()) {
                      nextCursor = parsed["nextCursor"].get<std::string>();
                  }
              }

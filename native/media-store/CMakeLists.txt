@@ -99,8 +99,9 @@ if(BUILD_TESTING)
     foreach(case IN ITEMS grants file file-alias file-missing grant-batch transient reprove shed disk-errors errors batch
         forwarded different forged replay project linked proxy symlink swapped truncated wrong-size failed dedup
         cancel shutdown request-stop-read wait shutdown-wait request-stop-wait refresh-background refresh variants
-        signout retry progress net-closed
+        signout retry progress net-closed net-watcher shared-lane refresh-single-worker
         loopback-transfer loopback-proxy loopback-cancel loopback-shutdown loopback-priority loopback-unframed loopback-chunked loopback-signout
+        loopback-inactivity-timeout
         loopback-range-replace loopback-range-no-validator loopback-range-ignores-range loopback-range-short-body
         loopback-range-expired loopback-range-host loopback-range-stop loopback-range-signout)
         add_test(NAME media_remote_${case} COMMAND tst_remote_media_store ${case})

@@ -1,11 +1,15 @@
 #pragma once
 
 #include <QAbstractListModel>
+#include <QByteArray>
 #include <QList>
+#include <QString>
 
 #include <algorithm>
 #include <cstddef>
 #include <functional>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <unordered_set>
 #include <utility>
@@ -46,13 +50,69 @@ namespace detail {
 template <class T, class KeyFn>
 using KeyType = std::remove_cvref_t<std::invoke_result_t<KeyFn&, const T&>>;
 
+// Convert non-owning view/pointer key types into owning value types so sets
+// built during diffing never dangle when `current` reallocates or `next` moves.
+template <class K>
+struct OwningKey {
+    using type = K;
+};
+
+template <class CharT, class Traits>
+struct OwningKey<std::basic_string_view<CharT, Traits>> {
+    using type = std::basic_string<CharT, Traits>;
+};
+
+template <>
+struct OwningKey<QStringView> {
+    using type = QString;
+};
+
+template <>
+struct OwningKey<QByteArrayView> {
+    using type = QByteArray;
+};
+
+template <>
+struct OwningKey<QLatin1StringView> {
+    using type = QString;
+};
+
+template <>
+struct OwningKey<const char*> {
+    using type = std::string;
+};
+
+template <>
+struct OwningKey<char*> {
+    using type = std::string;
+};
+
+template <class K>
+using OwningKeyT = typename OwningKey<std::remove_cvref_t<K>>::type;
+
+template <class K>
+[[nodiscard]] OwningKeyT<K> toOwningKey(K&& key) {
+    using Decayed = std::remove_cvref_t<K>;
+    if constexpr (std::is_same_v<Decayed, QStringView>) {
+        return key.toString();
+    } else if constexpr (std::is_same_v<Decayed, QByteArrayView>) {
+        return key.toByteArray();
+    } else if constexpr (std::is_same_v<Decayed, QLatin1StringView>) {
+        return QString(key);
+    } else if constexpr (std::is_same_v<Decayed, const char*> || std::is_same_v<Decayed, char*>) {
+        return key != nullptr ? std::string(key) : std::string{};
+    } else {
+        return OwningKeyT<K>(std::forward<K>(key));
+    }
+}
+
 template <class T, class KeyFn>
 bool hasUniqueKeys(const std::vector<T>& items, KeyFn& keyOf) {
-    using Key = KeyType<T, KeyFn>;
+    using Key = OwningKeyT<KeyType<T, KeyFn>>;
     std::unordered_set<Key> seen;
     seen.reserve(items.size());
     for (const auto& item : items) {
-        if (!seen.insert(keyOf(item)).second) {
+        if (!seen.insert(toOwningKey(keyOf(item))).second) {
             return false;
         }
     }
@@ -76,7 +136,7 @@ ListDiffResult applyListDiffWithRoles(
     KeyFn&& keyOf,
     DiffRolesFn&& diffRoles,
     const ListModelCallbacks& ops) {
-    using Key = detail::KeyType<T, KeyFn>;
+    using Key = detail::OwningKeyT<detail::KeyType<T, KeyFn>>;
     ListDiffResult result;
 
     if (current.empty() && next.empty()) {
@@ -110,17 +170,17 @@ ListDiffResult applyListDiffWithRoles(
     std::unordered_set<Key> wanted;
     wanted.reserve(next.size());
     for (const auto& item : next) {
-        wanted.insert(keyOf(item));
+        wanted.insert(detail::toOwningKey(keyOf(item)));
     }
 
     // 1. Remove departed items in contiguous runs from back to front.
     for (auto i = static_cast<std::ptrdiff_t>(current.size()) - 1; i >= 0;) {
-        if (wanted.contains(keyOf(current[static_cast<std::size_t>(i)]))) {
+        if (wanted.contains(detail::toOwningKey(keyOf(current[static_cast<std::size_t>(i)])))) {
             --i;
             continue;
         }
         auto first = i;
-        while (first > 0 && !wanted.contains(keyOf(current[static_cast<std::size_t>(first - 1)]))) {
+        while (first > 0 && !wanted.contains(detail::toOwningKey(keyOf(current[static_cast<std::size_t>(first - 1)])))) {
             --first;
         }
         ops.beginRemoveRows(static_cast<int>(first), static_cast<int>(i));
@@ -134,20 +194,20 @@ ListDiffResult applyListDiffWithRoles(
     std::unordered_set<Key> present;
     present.reserve(next.size());
     for (const auto& item : current) {
-        present.insert(keyOf(item));
+        present.insert(detail::toOwningKey(keyOf(item)));
     }
 
     for (std::size_t i = 0; i < next.size(); ++i) {
-        const Key id = keyOf(next[i]);
+        const Key id = detail::toOwningKey(keyOf(next[i]));
         if (!present.contains(id)) {
             std::size_t last = i;
-            while (last + 1 < next.size() && !present.contains(keyOf(next[last + 1]))) {
+            while (last + 1 < next.size() && !present.contains(detail::toOwningKey(keyOf(next[last + 1])))) {
                 ++last;
             }
             ops.beginInsertRows(static_cast<int>(i), static_cast<int>(last));
             current.reserve(current.size() + (last - i + 1));
             for (std::size_t k = i; k <= last; ++k) {
-                present.insert(keyOf(next[k]));
+                present.insert(detail::toOwningKey(keyOf(next[k])));
             }
             current.insert(
                 current.begin() + static_cast<std::ptrdiff_t>(i),
@@ -159,15 +219,15 @@ ListDiffResult applyListDiffWithRoles(
             continue;
         }
 
-        if (keyOf(current[i]) != id) {
+        if (detail::toOwningKey(keyOf(current[i])) != id) {
             std::size_t from = i + 1;
-            while (from < current.size() && keyOf(current[from]) != id) {
+            while (from < current.size() && detail::toOwningKey(keyOf(current[from])) != id) {
                 ++from;
             }
             std::size_t len = 1;
             while (from + len < current.size()
                    && i + len < next.size()
-                   && keyOf(current[from + len]) == keyOf(next[i + len])) {
+                   && detail::toOwningKey(keyOf(current[from + len])) == detail::toOwningKey(keyOf(next[i + len]))) {
                 ++len;
             }
             if (ops.beginMoveRows(

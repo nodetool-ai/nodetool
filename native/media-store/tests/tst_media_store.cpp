@@ -500,6 +500,160 @@ void rangeFetcherAdapterTest() {
     require(seenUrl == "http://example.invalid/v2", "range fetcher refreshed URL");
 }
 
+void localResolveCachesAndExternalLane() {
+    Directory dir;
+    const auto fileA = dir.path / "a.mp4";
+    const auto fileP = dir.path / "p.wav";
+    std::ofstream(fileA, std::ios::binary) << "asset-bytes";
+    std::ofstream(fileP, std::ios::binary) << "pkg-bytes";
+
+    MediaGrants grants;
+    grants.readAssetMedia = true;
+    grants.readPackageMedia = true;
+    grants.mediaRoots = {dir.path};
+
+    // N-26: local batch resolve() calls resolvers once and caches both resolved files and per-ref errors.
+    std::atomic<int> assetCalls{0};
+    std::atomic<int> pkgCalls{0};
+    auto sharedLane = std::make_shared<Lane>(2);
+    media::local::Options opts;
+    opts.work = sharedLane;
+    opts.resolveAsset = [&fileA, &assetCalls](const MediaRef& ref, MediaUse use, std::stop_token) -> Result<media::local::ResolvedFile> {
+        assetCalls.fetch_add(1, std::memory_order_relaxed);
+        if (ref.id == "missing") return Error{Errc::NotFound, "missing asset", ref.id};
+        return media::local::ResolvedFile{fileA, use == MediaUse::Picture ? MediaVariant::Proxy : MediaVariant::Original, "video/mp4"};
+    };
+    opts.resolvePackage = [&fileP, &pkgCalls](const MediaRef& ref, std::stop_token) -> Result<media::local::ResolvedFile> {
+        pkgCalls.fetch_add(1, std::memory_order_relaxed);
+        if (ref.id == "package://missing") return Error{Errc::NotFound, "missing package", ref.id};
+        return media::local::ResolvedFile{fileP, MediaVariant::Package, "audio/wav"};
+    };
+    auto storeA = media::local::open(opts, grants).value();
+    auto storeB = media::local::open(opts, grants).value();
+
+    const MediaRef goodAsset{MediaRef::Kind::Asset, "a1"};
+    const MediaRef missingAsset{MediaRef::Kind::Asset, "missing"};
+    const MediaRef goodPkg{MediaRef::Kind::Package, "package://ok"};
+    const std::array batch{goodAsset, missingAsset, goodPkg};
+
+    require(bool(storeA->resolve(batch).wait()), "N-26 batch resolve succeeds despite missing asset");
+    require(assetCalls.load() == 2, "N-26 resolve called asset resolver once per asset");
+    require(pkgCalls.load() == 1, "N-26 resolve called package resolver once");
+
+    auto lease1 = storeA->acquire(goodAsset, {MediaUse::Picture, Priority::Default}).wait();
+    require(bool(lease1) && lease1.value().variant() == MediaVariant::Proxy, "N-26 cached asset acquire succeeds");
+    require(assetCalls.load() == 2, "N-26 acquire reused cached asset without calling resolver again");
+
+    auto errLease = storeA->acquire(missingAsset, {MediaUse::Picture, Priority::Default}).wait();
+    require(!errLease && errLease.error().code == Errc::NotFound, "N-26 cached per-ref error returned");
+    require(assetCalls.load() == 2, "N-26 cached error did not re-invoke resolver");
+
+    auto pkgLease = storeA->acquire(goodPkg, {MediaUse::Audio, Priority::Default}).wait();
+    require(bool(pkgLease) && pkgLease.value().variant() == MediaVariant::Package, "N-26 cached package acquire succeeds");
+    require(pkgCalls.load() == 1, "N-26 acquire reused cached package without calling resolver again");
+
+    // N-18: destroying storeA must NOT shut down the caller-supplied external Lane shared with storeB.
+    storeA.reset();
+    require(sharedLane->liveThreads() > 0, "N-18 external lane stays alive after destroying storeA");
+    auto leaseB = storeB->acquire({MediaRef::Kind::File, fileA.string()}, {}).wait();
+    require(bool(leaseB) && leaseB.value().size() == 11, "N-18 storeB still works on shared external lane");
+    storeB.reset();
+    require(sharedLane->shutdown(std::chrono::steady_clock::now() + 1s) == ShutdownStatus::Complete, "N-18 external lane cleanly shuts down");
+}
+
+void rangeFetcherBackpressureTest() {
+    // N-25: RangeFetcher must acknowledge chunks only after Partial's disk write job completes.
+    Directory dir;
+    struct SlowDisk {
+        std::mutex mutex;
+        std::condition_variable_any cv;
+        std::deque<std::function<void()>> jobs;
+        bool open = false;
+        std::jthread worker{[this](std::stop_token stop) {
+            for (;;) {
+                std::function<void()> fn;
+                {
+                    std::unique_lock lock(mutex);
+                    if (!cv.wait(lock, stop, [&] { return open && !jobs.empty(); })) return;
+                    fn = std::move(jobs.front());
+                    jobs.pop_front();
+                }
+                fn();
+            }
+        }};
+        void release() {
+            { std::lock_guard lock(mutex); open = true; }
+            cv.notify_all();
+        }
+    };
+    SlowDisk disk;
+    std::atomic<bool> ackCalled{false};
+    std::atomic<bool> chunkSent{false};
+    std::atomic<bool> releaseReply{false};
+    std::mutex replyMutex;
+    std::condition_variable replyCv;
+    std::jthread netThread;
+
+    media::remote::Send send = [&](media::remote::Request req, media::remote::Sink sink, media::remote::Reply reply, std::stop_token) {
+        netThread = std::jthread([req = std::move(req), sink = std::move(sink), reply = std::move(reply), &ackCalled, &chunkSent, &releaseReply, &replyMutex, &replyCv](std::stop_token) mutable {
+            auto headers = std::make_shared<std::map<std::string, std::string>>(std::map<std::string, std::string>{
+                {"etag", "\"bp1\""},
+                {"content-range", "bytes 0-3/4"},
+                {"content-length", "4"},
+            });
+            if (req.accept && !req.accept(206, *headers)) { reply(detail::cancelled()); return; }
+            chunkSent.store(true, std::memory_order_release);
+            sink(toBytes("abcd"), [&ackCalled, &replyMutex, &replyCv, &releaseReply, reply = std::move(reply), headers](Result<void> ack) mutable {
+                ackCalled.store(true, std::memory_order_release);
+                {
+                    std::lock_guard lock(replyMutex);
+                    releaseReply.store(true, std::memory_order_release);
+                }
+                replyCv.notify_all();
+                if (!ack) { reply(ack.error()); return; }
+                reply(media::remote::Response{206, *headers, {}});
+            });
+        });
+    };
+
+    auto fetcher = media::remote::makeRangeFetcher(send, "http://example.invalid/bp");
+    auto scheduler = std::make_shared<media::cache::RangeScheduler>(2);
+    media::cache::PartialOptions pOpts;
+    pOpts.part = dir.path / "bp.part";
+    pOpts.final = dir.path / "bp.bin";
+    pOpts.size = 4;
+    pOpts.key = "bp-key";
+    pOpts.fill = false;
+    pOpts.fetcher = fetcher;
+    pOpts.scheduler = scheduler;
+    pOpts.post = [&disk](Priority, std::function<void()> fn) {
+        { std::lock_guard lock(disk.mutex); disk.jobs.push_back(std::move(fn)); }
+        disk.cv.notify_all();
+    };
+    auto partial = media::cache::Partial::open(std::move(pOpts)).value();
+    auto reader = partial->lease().openReader();
+    std::array<std::byte, 4> out{};
+    auto readFuture = std::async(std::launch::async, [&] { return reader->read(0, out); });
+
+    const auto waitDeadline = std::chrono::steady_clock::now() + 2s;
+    while (!chunkSent.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < waitDeadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    require(chunkSent.load(std::memory_order_acquire), "N-25 chunk sent");
+    std::this_thread::sleep_for(40ms);
+    const bool ackBeforeDisk = ackCalled.load(std::memory_order_acquire);
+    disk.release();
+    {
+        std::unique_lock lock(replyMutex);
+        replyCv.wait_for(lock, 2s, [&] { return releaseReply.load(std::memory_order_acquire); });
+    }
+    auto readRes = readFuture.get();
+    require(!ackBeforeDisk, "N-25 chunk must not be acknowledged before disk write completes");
+    require(ackCalled.load(std::memory_order_acquire), "N-25 chunk acknowledged after disk write completes");
+    require(readRes && readRes.value() == 4, "N-25 read succeeded after disk write");
+    partial->stop();
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -547,6 +701,7 @@ int main(int argc, char** argv) {
         }
         leaseTests();
         localStoreTests();
+        localResolveCachesAndExternalLane();
         fakeGrants();
         fakeErrors();
         fakeChunks();
@@ -556,6 +711,7 @@ int main(int argc, char** argv) {
         fakeReadStop(true);
         fakeStuck();
         rangeFetcherAdapterTest();
+        rangeFetcherBackpressureTest();
         std::cout << "PASS media_store (lease, local, fake, range-fetcher)\n";
     } catch (const std::exception& e) {
         std::cerr << "FAIL " << e.what() << '\n';

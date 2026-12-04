@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <memory>
+#include <thread>
 
 namespace nodetool::qt {
 
@@ -31,6 +32,7 @@ public:
     [[nodiscard]] static std::shared_ptr<Receiver> create(QObject* target);
 
     void post(std::function<void()> fn) override;
+    [[nodiscard]] std::thread::id callbackThread() const noexcept override;
     [[nodiscard]] bool isAlive() const noexcept;
 
 private:

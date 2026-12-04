@@ -16,6 +16,7 @@
 #include <chrono>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -95,6 +96,10 @@ class TrackedTarget final : public QObject {
 public:
     explicit TrackedTarget(std::shared_ptr<std::atomic<bool>> destroyedFlag, QObject* parent = nullptr)
         : QObject(parent), m_destroyed(std::move(destroyedFlag)) {}
+    TrackedTarget(const TrackedTarget&) = delete;
+    TrackedTarget& operator=(const TrackedTarget&) = delete;
+    TrackedTarget(TrackedTarget&&) = delete;
+    TrackedTarget& operator=(TrackedTarget&&) = delete;
     ~TrackedTarget() override {
         m_destroyed->store(true, std::memory_order_release);
     }
@@ -120,6 +125,8 @@ private slots:
     void callbackDestroyingTargetStopsRemainingQueuedCallbacks();
     void concurrentCompletionsRaceWithTargetDestruction();
     void concurrentCompletionsRaceWithReceiverDestruction();
+    void nestedEventLoopDeliversSecondOp();
+    void targetMoveToThreadRebindsAndRepostsMidDrain();
 
     void listModelDiffEmptyAndNoOp();
     void listModelDiffInsertsAndRemoves();
@@ -128,6 +135,7 @@ private slots:
     void listModelDiffCombinedOperations();
     void listModelDiffDuplicateKeysFallback();
     void listModelDiffRealisticRowCount();
+    void listModelDiffStringViewKeyWithReallocation();
 };
 
 void QtBridgeTest::opThenDeliversOnTargetThread() {
@@ -431,6 +439,164 @@ void QtBridgeTest::concurrentCompletionsRaceWithReceiverDestruction() {
     QVERIFY(delivered.load(std::memory_order_relaxed) >= 0);
 }
 
+void QtBridgeTest::nestedEventLoopDeliversSecondOp() {
+    QObject target;
+    auto receiver = nodetool::qt::Receiver::create(&target);
+    nodetool::Lane lane(2);
+
+    // Case 1: second Op completes from a worker thread while callback 1 is in a nested QEventLoop.
+    {
+        nodetool::Completion<int> first;
+        nodetool::Completion<int> second;
+        bool secondDelivered = false;
+        int secondValue = 0;
+        QEventLoop outerLoop;
+        QEventLoop nestedLoop;
+
+        auto t2 = second.operation().then(receiver, [&](nodetool::Result<int> result) {
+            secondDelivered = result.has_value();
+            if (result) {
+                secondValue = result.value();
+            }
+            nestedLoop.quit();
+        });
+
+        bool secondDeliveredInNestedLoop = false;
+        std::optional<nodetool::Task> workerTask;
+        auto t1 = first.operation().then(receiver, [&](nodetool::Result<int>) {
+            workerTask.emplace(
+                lane.submit<void>(nodetool::Priority::Interactive, [&second](std::stop_token) -> nodetool::Result<void> {
+                    second.complete(22);
+                    return {};
+                }).then(receiver, [](nodetool::Result<void>) {}));
+            QTimer::singleShot(500, &nestedLoop, &QEventLoop::quit);
+            nestedLoop.exec();
+            secondDeliveredInNestedLoop = secondDelivered;
+            outerLoop.quit();
+        });
+
+        first.complete(11);
+        QTimer::singleShot(2000, &outerLoop, &QEventLoop::quit);
+        outerLoop.exec();
+
+        QVERIFY(secondDeliveredInNestedLoop);
+        QCOMPARE(secondValue, 22);
+    }
+
+    // Case 2: second Op is already queued in pending when callback 1 enters a nested QEventLoop.
+    {
+        nodetool::Completion<int> first;
+        nodetool::Completion<int> second;
+        bool secondDelivered = false;
+        bool secondDeliveredInNestedLoop = false;
+        int secondValue = 0;
+        QEventLoop outerLoop;
+        QEventLoop nestedLoop;
+
+        auto t1 = first.operation().then(receiver, [&](nodetool::Result<int>) {
+            QTimer::singleShot(500, &nestedLoop, &QEventLoop::quit);
+            nestedLoop.exec();
+            secondDeliveredInNestedLoop = secondDelivered;
+            outerLoop.quit();
+        });
+        auto t2 = second.operation().then(receiver, [&](nodetool::Result<int> result) {
+            secondDelivered = result.has_value();
+            if (result) {
+                secondValue = result.value();
+            }
+            nestedLoop.quit();
+        });
+
+        first.complete(1);
+        second.complete(33);
+        QTimer::singleShot(2000, &outerLoop, &QEventLoop::quit);
+        outerLoop.exec();
+
+        QVERIFY(secondDeliveredInNestedLoop);
+        QCOMPARE(secondValue, 33);
+    }
+}
+
+void QtBridgeTest::targetMoveToThreadRebindsAndRepostsMidDrain() {
+    QThread workerQtThread;
+    workerQtThread.start();
+
+    auto target = std::make_unique<QObject>();
+    auto receiver = nodetool::qt::Receiver::create(target.get());
+    QThread* mainThread = QThread::currentThread();
+
+    nodetool::Completion<int> first;
+    nodetool::Completion<int> second;
+
+    std::atomic<QThread*> firstThread{nullptr};
+    std::atomic<QThread*> secondThread{nullptr};
+    std::atomic<bool> secondIsCurrent{false};
+    std::atomic<QThread*> thirdThread{nullptr};
+    std::atomic<int> thirdValue{0};
+    QEventLoop mainLoop;
+
+    nodetool::Lane lane(2);
+    std::unique_ptr<nodetool::Task> thirdTask;
+
+    auto t1 = first.operation().then(receiver, [&](nodetool::Result<int>) {
+        firstThread.store(QThread::currentThread(), std::memory_order_release);
+        // Move target (and parented ReceiverRelay) to workerQtThread mid-drain.
+        target->moveToThread(&workerQtThread);
+    });
+
+    auto t2 = second.operation().then(receiver, [&](nodetool::Result<int>) {
+        secondThread.store(QThread::currentThread(), std::memory_order_release);
+        secondIsCurrent.store(receiver->isCurrentThread(), std::memory_order_release);
+
+        // Submit a new Op from workerQtThread after the move and verify delivery + Task teardown.
+        thirdTask = std::make_unique<nodetool::Task>(
+            lane.submit<int>(nodetool::Priority::Interactive, [](std::stop_token) -> nodetool::Result<int> {
+                return 77;
+            }).then(receiver, [&](nodetool::Result<int> result) {
+                thirdThread.store(QThread::currentThread(), std::memory_order_release);
+                if (result) {
+                    thirdValue.store(result.value(), std::memory_order_release);
+                }
+                thirdTask.reset();
+                receiver.reset();
+                target.reset();
+                QMetaObject::invokeMethod(&mainLoop, &QEventLoop::quit, Qt::QueuedConnection);
+            }));
+    });
+
+    // Queue both before draining so callback 2 is pending when callback 1 moves target.
+    first.complete(1);
+    second.complete(2);
+
+    QTimer::singleShot(5000, &mainLoop, &QEventLoop::quit);
+    mainLoop.exec();
+
+    // Ensure cleanup even on failure paths.
+    if (target) {
+        QEventLoop cleanupLoop;
+        QMetaObject::invokeMethod(
+            target.get(),
+            [&]() {
+                thirdTask.reset();
+                receiver.reset();
+                target.reset();
+                QMetaObject::invokeMethod(&cleanupLoop, &QEventLoop::quit, Qt::QueuedConnection);
+            },
+            Qt::QueuedConnection);
+        QTimer::singleShot(2000, &cleanupLoop, &QEventLoop::quit);
+        cleanupLoop.exec();
+    }
+
+    workerQtThread.quit();
+    QVERIFY(workerQtThread.wait(5000));
+
+    QCOMPARE(firstThread.load(std::memory_order_acquire), mainThread);
+    QCOMPARE(secondThread.load(std::memory_order_acquire), &workerQtThread);
+    QVERIFY(secondIsCurrent.load(std::memory_order_acquire));
+    QCOMPARE(thirdThread.load(std::memory_order_acquire), &workerQtThread);
+    QCOMPARE(thirdValue.load(std::memory_order_acquire), 77);
+}
+
 void QtBridgeTest::listModelDiffEmptyAndNoOp() {
     TestListModel model;
     QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
@@ -714,6 +880,56 @@ void QtBridgeTest::listModelDiffRealisticRowCount() {
     QVERIFY(res.updated > 0);
     QCOMPARE(dataSpy.count(), res.updated);
     QCOMPARE(model.items(), next);
+}
+
+void QtBridgeTest::listModelDiffStringViewKeyWithReallocation() {
+    struct ViewItem {
+        std::string id;
+        std::string label;
+        bool operator==(const ViewItem& other) const = default;
+    };
+
+    std::vector<ViewItem> current = {
+        {"k0", "zero"},
+        {"k1", "one"},
+    };
+    current.shrink_to_fit();
+
+    // Insert enough rows to force current to reallocate while `present` holds keys.
+    std::vector<ViewItem> next;
+    next.reserve(40);
+    for (int i = 0; i < 16; ++i) {
+        next.push_back({"pre" + std::to_string(i), "pre"});
+    }
+    next.push_back({"k0", "zero-updated"});
+    for (int i = 0; i < 16; ++i) {
+        next.push_back({"mid" + std::to_string(i), "mid"});
+    }
+    next.push_back({"k1", "one"});
+
+    nodetool::qt::ListModelCallbacks noopOps{
+        .beginInsertRows = [](int, int) {},
+        .endInsertRows = []() {},
+        .beginRemoveRows = [](int, int) {},
+        .endRemoveRows = []() {},
+        .beginMoveRows = [](int, int, int) { return true; },
+        .endMoveRows = []() {},
+        .emitDataChanged = [](int, const QList<int>&) {},
+        .beginResetModel = []() {},
+        .endResetModel = []() {},
+    };
+
+    auto res = nodetool::qt::applyListDiff(
+        current,
+        next,
+        [](const ViewItem& item) -> std::string_view { return item.id; },
+        std::equal_to<>{},
+        noopOps);
+
+    QVERIFY(!res.reset);
+    QCOMPARE(res.inserted, 32);
+    QCOMPARE(res.updated, 1);
+    QCOMPARE(current, next);
 }
 
 QTEST_GUILESS_MAIN(QtBridgeTest)

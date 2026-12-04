@@ -16,7 +16,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <future>
 #include <iostream>
 #include <mutex>
 #include <stdexcept>
@@ -121,13 +123,50 @@ Answer route(std::string_view path, const Json& input) {
         return {404, R"({"error":{"message":"Asset not found","data":{"code":"NOT_FOUND","httpStatus":404}}})"};
     }
     if (path == "/trpc/assets.list") {
-        if (jsonString(input, "cursor") == "c1") {
-            return {200, R"({"result":{"data":{"assets":[{"id":"a2","name":"two.png"}]}}})"};
+        // Real tRPC assets.list accepts page_size + cursor and returns { assets, next }.
+        const int pageSize = (input.contains("page_size") && input["page_size"].is_number_integer())
+                                 ? input["page_size"].get<int>()
+                                 : 0;
+        if (jsonString(input, "cursor") == "c1" && pageSize == 1) {
+            return {200, R"({"result":{"data":{"assets":[{"id":"a2","name":"two.png"}],"next":null}}})"};
+        }
+        if (jsonString(input, "project_id") == "p1" && pageSize == 1) {
+            return {200, R"({"result":{"data":{"assets":[{"id":"a1","name":"one.png"}],"next":"c1"}}})"};
         }
         if (jsonString(input, "project_id") == "p1") {
-            return {200, R"({"result":{"data":{"assets":[{"id":"a1","name":"one.png"}],"next_cursor":"c1"}}})"};
+            return {200, R"({"result":{"data":{"assets":[{"id":"a1","name":"one.png"},{"id":"a2","name":"two.png"}],"next":null}}})"};
         }
-        return {200, R"({"result":{"data":{"assets":[{"id":"a1"},{"id":"a2"}]}}})"};
+        return {200, R"({"result":{"data":{"assets":[{"id":"a1"},{"id":"a2"}],"next":null}}})"};
+    }
+    if (path == "/trpc/workflows.list") {
+        const int limit = (input.contains("limit") && input["limit"].is_number_integer())
+                              ? input["limit"].get<int>()
+                              : 0;
+        if (jsonString(input, "cursor") == "wf1" && limit == 1) {
+            return {200, R"({"result":{"data":{"workflows":[{"id":"w2"}],"next":null}}})"};
+        }
+        if (jsonString(input, "project_id") == "p1" && limit == 1) {
+            return {200, R"({"result":{"data":{"workflows":[{"id":"w1"}],"next":"wf1"}}})"};
+        }
+        return {200, R"({"result":{"data":{"workflows":[],"next":null}}})"};
+    }
+    if (path == "/trpc/jobs.list") {
+        const int limit = (input.contains("limit") && input["limit"].is_number_integer())
+                              ? input["limit"].get<int>()
+                              : 0;
+        if (jsonString(input, "start_key") == "j1" && limit == 1) {
+            return {200, R"({"result":{"data":{"jobs":[{"id":"j2"}],"next_start_key":null}}})"};
+        }
+        if (jsonString(input, "project_id") == "p1" && limit == 1) {
+            return {200, R"({"result":{"data":{"jobs":[{"id":"j1"}],"next_start_key":"j1"}}})"};
+        }
+        return {200, R"({"result":{"data":{"jobs":[],"next_start_key":null}}})"};
+    }
+    if (path == "/trpc/timeline.list") {
+        if (jsonString(input, "projectId") == "p1") {
+            return {200, R"({"result":{"data":[{"id":"t1","projectId":"p1","name":"Main"}]}})"};
+        }
+        return {200, R"({"result":{"data":[]}})"};
     }
     if (path == "/trpc/workflows.get") {
         if (jsonString(input, "id") == "w1") {
@@ -141,35 +180,71 @@ Answer route(std::string_view path, const Json& input) {
     return {404, R"({"error":{"message":"Not found","data":{"code":"NOT_FOUND","httpStatus":404}}})"};
 }
 
+#ifdef _WIN32
+using SocketHandle = SOCKET;
+constexpr SocketHandle kInvalidSocket = INVALID_SOCKET;
+
+class WinsockScope {
+public:
+    WinsockScope() {
+        WSADATA wsa{};
+        if (::WSAStartup(MAKEWORD(2, 2), &wsa) != 0) throw std::runtime_error("WSAStartup failed");
+    }
+    ~WinsockScope() { ::WSACleanup(); }
+    WinsockScope(const WinsockScope&) = delete;
+    WinsockScope& operator=(const WinsockScope&) = delete;
+};
+
+int pollSocket(SocketHandle fd, short events, int timeoutMs) noexcept {
+    WSAPOLLFD pfd{};
+    pfd.fd = fd;
+    pfd.events = events;
+    return ::WSAPoll(&pfd, 1, timeoutMs);
+}
+#else
+using SocketHandle = int;
+constexpr SocketHandle kInvalidSocket = -1;
+
+struct WinsockScope {};
+
+int pollSocket(SocketHandle fd, short events, int timeoutMs) noexcept {
+    pollfd pfd{};
+    pfd.fd = fd;
+    pfd.events = events;
+    return ::poll(&pfd, 1, timeoutMs);
+}
+#endif
+
 // RAII socket descriptor for the test loopback server.
 class ScopedFd {
 public:
-    explicit ScopedFd(int fd = -1) noexcept : m_fd(fd) {}
+    explicit ScopedFd(SocketHandle fd = kInvalidSocket) noexcept : m_fd(fd) {}
     ~ScopedFd() { reset(); }
     ScopedFd(const ScopedFd&) = delete;
     ScopedFd& operator=(const ScopedFd&) = delete;
-    ScopedFd(ScopedFd&& other) noexcept : m_fd(std::exchange(other.m_fd, -1)) {}
+    ScopedFd(ScopedFd&& other) noexcept : m_fd(std::exchange(other.m_fd, kInvalidSocket)) {}
     ScopedFd& operator=(ScopedFd&& other) noexcept {
         if (this != &other) {
             reset();
-            m_fd = std::exchange(other.m_fd, -1);
+            m_fd = std::exchange(other.m_fd, kInvalidSocket);
         }
         return *this;
     }
-    int get() const noexcept { return m_fd; }
+    SocketHandle get() const noexcept { return m_fd; }
+    bool valid() const noexcept { return m_fd != kInvalidSocket; }
     void reset() noexcept {
-        if (m_fd >= 0) {
+        if (m_fd != kInvalidSocket) {
 #ifdef _WIN32
             ::closesocket(m_fd);
 #else
             ::close(m_fd);
 #endif
-            m_fd = -1;
+            m_fd = kInvalidSocket;
         }
     }
 
 private:
-    int m_fd = -1;
+    SocketHandle m_fd = kInvalidSocket;
 };
 
 // Thread-safe portable loopback HTTP/1.1 test server.
@@ -179,7 +254,7 @@ class RouterServer {
 public:
     explicit RouterServer(bool stall = false) : m_stall(stall) {
         m_listen = ScopedFd(::socket(AF_INET, SOCK_STREAM, 0));
-        if (m_listen.get() < 0) throw std::runtime_error("LOOPBACK_UNAVAILABLE");
+        if (!m_listen.valid()) throw std::runtime_error("LOOPBACK_UNAVAILABLE");
         int one = 1;
         ::setsockopt(m_listen.get(), SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof(one));
         sockaddr_in addr{};
@@ -228,24 +303,32 @@ private:
     static constexpr int kSendFlags = 0;
 #endif
 
-    static bool sendAll(int fd, std::string_view data) {
+    static bool sendAll(SocketHandle fd, std::string_view data) {
         std::size_t off = 0;
         while (off < data.size()) {
+#ifdef _WIN32
+            const auto chunk = static_cast<int>(std::min<std::size_t>(data.size() - off, 65536));
+            const auto n = ::send(fd, data.data() + off, chunk, kSendFlags);
+#else
             const auto n = ::send(fd, data.data() + off, data.size() - off, kSendFlags);
+#endif
             if (n <= 0) return false;
             off += static_cast<std::size_t>(n);
         }
         return true;
     }
 
-    static bool recvSome(int fd, std::string& buf, const std::atomic<bool>& stop) {
+    static bool recvSome(SocketHandle fd, std::string& buf, const std::atomic<bool>& stop) {
         while (!stop.load()) {
-            pollfd p{fd, POLLIN, 0};
-            const int rc = ::poll(&p, 1, 20);
+            const int rc = pollSocket(fd, POLLIN, 20);
             if (rc == 0) continue;
             if (rc < 0) return false;
             char tmp[8192];
+#ifdef _WIN32
+            const auto n = ::recv(fd, tmp, static_cast<int>(sizeof(tmp)), 0);
+#else
             const auto n = ::recv(fd, tmp, sizeof(tmp), 0);
+#endif
             if (n <= 0) return false;
             buf.append(tmp, static_cast<std::size_t>(n));
             return true;
@@ -255,11 +338,10 @@ private:
 
     void acceptLoop() {
         while (!m_stop.load()) {
-            pollfd p{m_listen.get(), POLLIN, 0};
-            const int rc = ::poll(&p, 1, 20);
+            const int rc = pollSocket(m_listen.get(), POLLIN, 20);
             if (rc <= 0) continue;
             ScopedFd client(::accept(m_listen.get(), nullptr, nullptr));
-            if (client.get() < 0) continue;
+            if (!client.valid()) continue;
 #ifdef SO_NOSIGPIPE
             int one = 1;
             ::setsockopt(client.get(), SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
@@ -297,8 +379,7 @@ private:
         if (m_stall) {
             // Leave socket open until client closes or server shuts down.
             while (!m_stop.load()) {
-                pollfd p{client.get(), POLLIN, 0};
-                const int rc = ::poll(&p, 1, 20);
+                const int rc = pollSocket(client.get(), POLLIN, 20);
                 if (rc > 0) {
                     char c = 0;
                     if (::recv(client.get(), &c, 1, MSG_PEEK) <= 0) return;
@@ -367,6 +448,102 @@ void run(const std::string& name) {
         CHECK(res && textOf(res.value()).find("scripted.png") != std::string::npos);
         CHECK(raw->last().headers.at("authorization") == "Bearer tok-rows");
         CHECK(rows->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1)) == ShutdownStatus::Complete);
+
+        // N-14: send() after shutdown must invoke Cancelled reply without holding mutex (re-entrant safe).
+        {
+            auto realTransport = server::makeTransport(2);
+            CHECK(realTransport->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1)) ==
+                  ShutdownStatus::Complete);
+            auto done = std::make_shared<std::promise<bool>>();
+            auto future = done->get_future();
+            std::thread worker([rawT = realTransport.get(), done] {
+                bool outerCancelled = false;
+                bool innerCancelled = false;
+                rawT->send(
+                    server::Request{"http://127.0.0.1:1/trpc/assets.get", {}, Priority::Default, false, false, {}},
+                    [rawT, &outerCancelled, &innerCancelled](Result<server::Response> first) {
+                        outerCancelled = !first && first.error().code == Errc::Cancelled;
+                        rawT->send(
+                            server::Request{"http://127.0.0.1:1/trpc/assets.get", {}, Priority::Default, false, false, {}},
+                            [&innerCancelled](Result<server::Response> second) {
+                                innerCancelled = !second && second.error().code == Errc::Cancelled;
+                            },
+                            {});
+                    },
+                    {});
+                done->set_value(outerCancelled && innerCancelled);
+            });
+            const bool finishedInTime = future.wait_for(std::chrono::milliseconds(300)) == std::future_status::ready;
+            if (finishedInTime) {
+                worker.join();
+                CHECK(future.get());
+            } else {
+                worker.detach();
+                CHECK(false && "re-entrant send() after shutdown deadlocked");
+            }
+        }
+
+        // N-15a: slow signedOut callback must not break shutdown deadline.
+        {
+            struct Gate {
+                std::mutex mutex;
+                std::condition_variable cv;
+                bool entered = false;
+                bool release = false;
+            };
+            auto gate = std::make_shared<Gate>();
+            auto realTransport = server::makeTransport(2);
+            realTransport->watchSession(
+                [gate]() -> bool {
+                    std::unique_lock lock(gate->mutex);
+                    gate->entered = true;
+                    gate->cv.notify_all();
+                    gate->cv.wait_for(lock, std::chrono::seconds(5), [&] { return gate->release; });
+                    return false;
+                },
+                {});
+            {
+                std::unique_lock lock(gate->mutex);
+                CHECK(gate->cv.wait_for(lock, std::chrono::seconds(2), [&] { return gate->entered; }));
+            }
+            const auto start = std::chrono::steady_clock::now();
+            const auto status = realTransport->shutdown(start + std::chrono::milliseconds(50));
+            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - start);
+            {
+                std::lock_guard lock(gate->mutex);
+                gate->release = true;
+            }
+            gate->cv.notify_all();
+            CHECK(status == ShutdownStatus::TimedOut);
+            CHECK(elapsed.count() < 300);
+            // Wait for watcher to finish cleanly so detached thread exits before test returns.
+            CHECK(realTransport->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
+                  ShutdownStatus::Complete);
+        }
+
+        // N-15b: calling shutdown() from inside signedOut callback must not self-join deadlock.
+        {
+            auto realTransport = std::shared_ptr<server::Transport>(server::makeTransport(2));
+            auto done = std::make_shared<std::promise<ShutdownStatus>>();
+            auto future = done->get_future();
+            auto called = std::make_shared<std::atomic<bool>>(false);
+            std::weak_ptr<server::Transport> weakT = realTransport;
+            realTransport->watchSession(
+                [weakT, done, called]() -> bool {
+                    if (!called->exchange(true)) {
+                        if (auto t = weakT.lock()) {
+                            done->set_value(t->shutdown(std::chrono::steady_clock::now() + std::chrono::milliseconds(200)));
+                        }
+                    }
+                    return false;
+                },
+                {});
+            CHECK(future.wait_for(std::chrono::seconds(2)) == std::future_status::ready);
+            CHECK(future.get() == ShutdownStatus::Complete);
+            CHECK(realTransport->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
+                  ShutdownStatus::Complete);
+        }
         return;
     }
 
@@ -376,6 +553,9 @@ void run(const std::string& name) {
     RowGrants grants;
     grants.ownerId = "u1";
     grants.readRows = {Kind::Asset, Kind::Workflow, Kind::Timeline};
+    if (name == "listpage") {
+        grants.readRows.push_back(Kind::Job);
+    }
     grants.readDocuments = {DocumentKind::Workflow, DocumentKind::Timeline};
     auto opened = server::open(std::move(options), grants);
     CHECK(opened);
@@ -400,6 +580,7 @@ void run(const std::string& name) {
         CHECK(listed && textOf(listed.value()).find("one.png") != std::string::npos);
         CHECK(jsonString(router.last(), "project_id") == "p1");
     } else if (name == "listpage") {
+        // Assets: page_size + cursor -> next
         ListOptions opts;
         opts.projectId = "p1";
         opts.limit = 1;
@@ -410,6 +591,33 @@ void run(const std::string& name) {
         auto p2 = rows->listPage(Kind::Asset, opts).wait();
         CHECK(p2 && !p2.value().hasMore && p2.value().nextCursor.empty());
         CHECK(textOf(p2.value().body).find("two.png") != std::string::npos);
+
+        // Workflows: limit + cursor -> next
+        ListOptions wfOpts;
+        wfOpts.projectId = "p1";
+        wfOpts.limit = 1;
+        auto wf1 = rows->listPage(Kind::Workflow, wfOpts).wait();
+        CHECK(wf1 && wf1.value().hasMore && wf1.value().nextCursor == "wf1");
+        wfOpts.cursor = wf1.value().nextCursor;
+        auto wf2 = rows->listPage(Kind::Workflow, wfOpts).wait();
+        CHECK(wf2 && !wf2.value().hasMore && wf2.value().nextCursor.empty());
+
+        // Jobs: limit + start_key -> next_start_key
+        ListOptions jobOpts;
+        jobOpts.projectId = "p1";
+        jobOpts.limit = 1;
+        auto j1 = rows->listPage(Kind::Job, jobOpts).wait();
+        CHECK(j1 && j1.value().hasMore && j1.value().nextCursor == "j1");
+        jobOpts.cursor = j1.value().nextCursor;
+        auto j2 = rows->listPage(Kind::Job, jobOpts).wait();
+        CHECK(j2 && !j2.value().hasMore && j2.value().nextCursor.empty());
+
+        // Timelines: camelCase projectId, array response (no pagination cursor)
+        ListOptions tlOpts;
+        tlOpts.projectId = "p1";
+        auto tl = rows->listPage(Kind::Timeline, tlOpts).wait();
+        CHECK(tl && !tl.value().hasMore && tl.value().nextCursor.empty());
+        CHECK(textOf(tl.value().body).find("Main") != std::string::npos);
     } else if (name == "document") {
         auto wf = rows->loadDocument(DocumentKind::Workflow, "w1").wait();
         CHECK(wf && textOf(wf.value()).find("Flow") != std::string::npos);
@@ -444,6 +652,8 @@ void run(const std::string& name) {
 
 int main(int argc, char** argv) {
     try {
+        WinsockScope winsock;
+        (void)winsock;
         CHECK(argc == 2);
         run(argv[1]);
         std::cout << "PASS rows_server_loopback_" << argv[1] << '\n';

@@ -22,9 +22,9 @@ function insert(table, row) {
 }
 
 const hex = (n) => n.toString(16).padStart(32, "0");
-insert("nodetool_assets", { id: hex(1), user_id: userId, name: "loose-default.png", content_type: "image/png", project_id: "default", parent_id: userId });
-insert("nodetool_assets", { id: hex(2), user_id: userId, name: "loose-empty.png", content_type: "image/png", project_id: "", parent_id: userId });
-insert("nodetool_assets", { id: hex(3), user_id: "someone-else", name: "other.png", content_type: "image/png", project_id: "default", parent_id: "someone-else" });
+insert("nodetool_assets", { id: hex(1), user_id: userId, name: "loose-default.png", content_type: "image/png", project_id: "default", parent_id: userId, created_at: "2026-12-01T00:00:01.000Z" });
+insert("nodetool_assets", { id: hex(2), user_id: userId, name: "loose-empty.png", content_type: "image/png", project_id: "", parent_id: userId, created_at: "2026-12-01T00:00:02.000Z" });
+insert("nodetool_assets", { id: hex(3), user_id: "someone-else", name: "other.png", content_type: "image/png", project_id: "default", parent_id: "someone-else", created_at: "2026-12-01T00:00:03.000Z" });
 insert("nodetool_workflows", { id: hex(4), user_id: userId, name: "Loose workflow", project_id: "default", access: "private" });
 await closeDb();
 console.log(JSON.stringify({ database, userId }));

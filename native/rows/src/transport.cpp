@@ -83,9 +83,11 @@ struct TransportState {
     std::condition_variable watchCv;
     std::timed_mutex shutdownMutex;
     bool stopping = false;           // guarded by mutex
+    bool watcherRunning = false;     // guarded by mutex
+    std::thread::id watcherThreadId; // guarded by mutex
     std::function<bool()> signedOut; // guarded by mutex
     std::function<void()> expired;   // guarded by mutex
-    std::jthread watcher;            // guarded by mutex / joined under shutdownMutex
+    std::thread watcher;             // guarded by mutex / joined or detached in shutdown()
 
     void triggerRevoked() {
         std::function<void()> expiredCb;
@@ -117,6 +119,26 @@ struct TransportState {
 
 void watchSessionLoop(const std::shared_ptr<TransportState>& state) {
     setThreadRole(ThreadRole::HostLane);
+    {
+        std::lock_guard lock(state->mutex);
+        state->watcherThreadId = std::this_thread::get_id();
+    }
+    struct WatcherExit {
+        explicit WatcherExit(std::shared_ptr<TransportState> s) : owner(std::move(s)) {}
+        std::shared_ptr<TransportState> owner;
+        WatcherExit(const WatcherExit&) = delete;
+        WatcherExit& operator=(const WatcherExit&) = delete;
+        WatcherExit(WatcherExit&&) = delete;
+        WatcherExit& operator=(WatcherExit&&) = delete;
+        ~WatcherExit() {
+            {
+                std::lock_guard lock(owner->mutex);
+                owner->watcherRunning = false;
+                owner->watcherThreadId = {};
+            }
+            owner->watchCv.notify_all();
+        }
+    } onExit{state};
     for (;;) {
         std::function<bool()> check;
         {
@@ -143,12 +165,14 @@ public:
     ~Network() override { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::milliseconds(500)); }
 
     void send(Request request, Reply reply, std::stop_token stop) override {
+        bool stopping = false;
         {
             std::lock_guard lock(m_state->mutex);
-            if (m_state->stopping) {
-                reply(nodetool::detail::cancelled());
-                return;
-            }
+            stopping = m_state->stopping;
+        }
+        if (stopping) {
+            reply(nodetool::detail::cancelled());
+            return;
         }
         if (m_state->checkRevoked()) {
             reply(Error{Errc::SignedOut, "account signed out", {}});
@@ -212,32 +236,74 @@ public:
         if (m_state->stopping || m_state->revoked.load(std::memory_order_acquire)) return;
         m_state->signedOut = std::move(signedOut);
         m_state->expired = std::move(expired);
-        if (m_state->signedOut && !m_state->watcher.joinable()) {
+        if (m_state->signedOut && !m_state->watcherRunning && !m_state->watcher.joinable()) {
+            m_state->watcherRunning = true;
             auto state = m_state;
-            m_state->watcher = std::jthread([state](std::stop_token) { watchSessionLoop(state); });
+            m_state->watcher = std::thread([state] { watchSessionLoop(state); });
         }
     }
 
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) override {
+        const auto selfId = std::this_thread::get_id();
+        {
+            std::function<bool()> droppedSignedOut;
+            std::function<void()> droppedExpired;
+            bool onWatcherThread = false;
+            {
+                std::lock_guard lock(m_state->mutex);
+                onWatcherThread = (m_state->watcherThreadId == selfId) ||
+                                  (m_state->watcher.joinable() && m_state->watcher.get_id() == selfId);
+                if (onWatcherThread) {
+                    m_state->stopping = true;
+                    droppedSignedOut = std::exchange(m_state->signedOut, {});
+                    droppedExpired = std::exchange(m_state->expired, {});
+                    if (m_state->watcher.joinable()) {
+                        // Detach while watchSessionLoop retains shared_ptr<TransportState> to avoid self-join deadlock.
+                        m_state->watcher.detach();
+                    }
+                }
+            }
+            if (onWatcherThread) {
+                m_state->watchCv.notify_all();
+                return m_state->client.shutdown(deadline);
+            }
+        }
+
         std::unique_lock shutdownLock(m_state->shutdownMutex, std::defer_lock);
         if (deadline == std::chrono::steady_clock::time_point::max()) {
             shutdownLock.lock();
         } else if (!shutdownLock.try_lock_until(deadline)) {
             return ShutdownStatus::TimedOut;
         }
-        std::jthread watcher;
+        std::function<bool()> droppedSignedOut;
+        std::function<void()> droppedExpired;
+        std::thread toJoin;
+        bool watcherEnded = true;
         {
-            std::lock_guard lock(m_state->mutex);
+            std::unique_lock lock(m_state->mutex);
             m_state->stopping = true;
-            m_state->signedOut = {};
-            m_state->expired = {};
-            watcher = std::move(m_state->watcher);
+            droppedSignedOut = std::exchange(m_state->signedOut, {});
+            droppedExpired = std::exchange(m_state->expired, {});
+            m_state->watchCv.notify_all();
+            if (deadline == std::chrono::steady_clock::time_point::max()) {
+                m_state->watchCv.wait(lock, [&] { return !m_state->watcherRunning; });
+                watcherEnded = true;
+            } else {
+                watcherEnded = m_state->watchCv.wait_until(lock, deadline, [&] { return !m_state->watcherRunning; });
+            }
+            if (watcherEnded && m_state->watcher.joinable()) {
+                toJoin = std::move(m_state->watcher);
+            } else if (!watcherEnded && m_state->watcher.joinable()) {
+                // Watcher callback exceeded deadline: detach while watchSessionLoop retains shared_ptr<TransportState>.
+                m_state->watcher.detach();
+            }
         }
-        m_state->watchCv.notify_all();
-        if (watcher.joinable()) {
-            watcher.join();
+        if (toJoin.joinable()) {
+            toJoin.join();
         }
-        return m_state->client.shutdown(deadline);
+        const auto clientStatus = m_state->client.shutdown(deadline);
+        return watcherEnded && clientStatus == ShutdownStatus::Complete ? ShutdownStatus::Complete
+                                                                        : ShutdownStatus::TimedOut;
     }
 
 private:

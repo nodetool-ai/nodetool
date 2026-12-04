@@ -3,13 +3,21 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
 #include <deque>
 #include <fstream>
+#include <limits>
 #include <mutex>
-#ifndef _WIN32
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <winioctl.h>
+#else
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -154,30 +162,231 @@ std::optional<ContentRange> contentRange(const RangeHead& head) {
     return ContentRange{*first, *last, *total};
 }
 
-// Owned file descriptor. One owner, closed by the destructor.
+// Owned file handle/descriptor. One owner, closed by the destructor.
+// Thread-safe for positioned reads/writes: POSIX uses pread/pwrite; Windows serializes
+// OVERLAPPED positioned I/O and truncation on the handle under m_ioMutex.
 class Descriptor {
 public:
     Descriptor() = default;
+#ifdef _WIN32
+    explicit Descriptor(HANDLE handle) : m_handle(handle), m_ioMutex(std::make_unique<std::mutex>()) {}
+    Descriptor(Descriptor&& other) noexcept
+        : m_handle(std::exchange(other.m_handle, INVALID_HANDLE_VALUE)),
+          m_ioMutex(std::move(other.m_ioMutex)) {}
+    Descriptor& operator=(Descriptor&& other) noexcept {
+        if (this != &other) {
+            reset();
+            m_handle = std::exchange(other.m_handle, INVALID_HANDLE_VALUE);
+            m_ioMutex = std::move(other.m_ioMutex);
+        }
+        return *this;
+    }
+    Descriptor(const Descriptor&) = delete;
+    Descriptor& operator=(const Descriptor&) = delete;
+    ~Descriptor() { reset(); }
+    explicit operator bool() const noexcept { return m_handle != INVALID_HANDLE_VALUE; }
+
+    static Descriptor openReadWrite(const fs::path& path) {
+        HANDLE handle = ::CreateFileW(
+            path.c_str(),
+            GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr,
+            OPEN_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL,
+            nullptr);
+        if (handle != INVALID_HANDLE_VALUE) {
+            DWORD returned = 0;
+            (void)::DeviceIoControl(handle, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &returned, nullptr);
+        }
+        return Descriptor(handle);
+    }
+
+    static Descriptor openWriteTruncate(const fs::path& path) {
+        HANDLE handle = ::CreateFileW(
+            path.c_str(),
+            GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_DELETE,
+            nullptr,
+            CREATE_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL,
+            nullptr);
+        return Descriptor(handle);
+    }
+
+    bool pread(void* buffer, std::size_t length, std::uint64_t offset, std::size_t& got) const {
+        got = 0;
+        if (m_handle == INVALID_HANDLE_VALUE || !m_ioMutex) return false;
+        std::lock_guard lock(*m_ioMutex);
+        auto* out = static_cast<std::byte*>(buffer);
+        while (got < length) {
+            const auto remaining = length - got;
+            const auto chunk = static_cast<DWORD>(std::min<std::size_t>(remaining, std::numeric_limits<DWORD>::max()));
+            OVERLAPPED ov{};
+            const std::uint64_t pos = offset + got;
+            ov.Offset = static_cast<DWORD>(pos & 0xffffffffULL);
+            ov.OffsetHigh = static_cast<DWORD>(pos >> 32U);
+            DWORD bytesRead = 0;
+            if (!::ReadFile(m_handle, out + got, chunk, &bytesRead, &ov)) {
+                if (::GetLastError() == ERROR_HANDLE_EOF) break;
+                return false;
+            }
+            if (bytesRead == 0) break;
+            got += bytesRead;
+        }
+        return true;
+    }
+
+    bool pwrite(const void* buffer, std::size_t length, std::uint64_t offset) const {
+        if (m_handle == INVALID_HANDLE_VALUE || !m_ioMutex) return false;
+        std::lock_guard lock(*m_ioMutex);
+        const auto* in = static_cast<const std::byte*>(buffer);
+        std::size_t writtenTotal = 0;
+        while (writtenTotal < length) {
+            const auto remaining = length - writtenTotal;
+            const auto chunk = static_cast<DWORD>(std::min<std::size_t>(remaining, std::numeric_limits<DWORD>::max()));
+            OVERLAPPED ov{};
+            const std::uint64_t pos = offset + writtenTotal;
+            ov.Offset = static_cast<DWORD>(pos & 0xffffffffULL);
+            ov.OffsetHigh = static_cast<DWORD>(pos >> 32U);
+            DWORD bytesWritten = 0;
+            if (!::WriteFile(m_handle, in + writtenTotal, chunk, &bytesWritten, &ov) || bytesWritten == 0) {
+                return false;
+            }
+            writtenTotal += bytesWritten;
+        }
+        return true;
+    }
+
+    bool writeAll(const void* buffer, std::size_t length) const {
+        if (m_handle == INVALID_HANDLE_VALUE || !m_ioMutex) return false;
+        std::lock_guard lock(*m_ioMutex);
+        const auto* in = static_cast<const std::byte*>(buffer);
+        std::size_t writtenTotal = 0;
+        while (writtenTotal < length) {
+            const auto remaining = length - writtenTotal;
+            const auto chunk = static_cast<DWORD>(std::min<std::size_t>(remaining, std::numeric_limits<DWORD>::max()));
+            DWORD bytesWritten = 0;
+            if (!::WriteFile(m_handle, in + writtenTotal, chunk, &bytesWritten, nullptr) || bytesWritten == 0) {
+                return false;
+            }
+            writtenTotal += bytesWritten;
+        }
+        return true;
+    }
+
+    bool truncate(std::uint64_t size) const {
+        if (m_handle == INVALID_HANDLE_VALUE || !m_ioMutex) return false;
+        std::lock_guard lock(*m_ioMutex);
+        LARGE_INTEGER li{};
+        li.QuadPart = static_cast<LONGLONG>(size);
+        return ::SetFilePointerEx(m_handle, li, nullptr, FILE_BEGIN) != 0 && ::SetEndOfFile(m_handle) != 0;
+    }
+
+    bool fileSize(std::uint64_t& size) const {
+        if (m_handle == INVALID_HANDLE_VALUE) return false;
+        LARGE_INTEGER li{};
+        if (!::GetFileSizeEx(m_handle, &li) || li.QuadPart < 0) return false;
+        size = static_cast<std::uint64_t>(li.QuadPart);
+        return true;
+    }
+
+    bool sync() const {
+        if (m_handle == INVALID_HANDLE_VALUE) return false;
+        return ::FlushFileBuffers(m_handle) != 0;
+    }
+
+private:
+    void reset() noexcept {
+        if (m_handle != INVALID_HANDLE_VALUE) ::CloseHandle(m_handle);
+        m_handle = INVALID_HANDLE_VALUE;
+    }
+    HANDLE m_handle = INVALID_HANDLE_VALUE;
+    mutable std::unique_ptr<std::mutex> m_ioMutex;
+#else
     explicit Descriptor(int fd) : m_fd(fd) {}
     Descriptor(Descriptor&& other) noexcept : m_fd(std::exchange(other.m_fd, -1)) {}
     Descriptor& operator=(Descriptor&& other) noexcept { if (this != &other) { reset(); m_fd = std::exchange(other.m_fd, -1); } return *this; }
     Descriptor(const Descriptor&) = delete;
     Descriptor& operator=(const Descriptor&) = delete;
     ~Descriptor() { reset(); }
-    int get() const noexcept { return m_fd; }
     explicit operator bool() const noexcept { return m_fd >= 0; }
+
+    static Descriptor openReadWrite(const fs::path& path) {
+        return Descriptor(::open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600));
+    }
+
+    static Descriptor openWriteTruncate(const fs::path& path) {
+        return Descriptor(::open(path.c_str(), O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0600));
+    }
+
+    bool pread(void* buffer, std::size_t length, std::uint64_t offset, std::size_t& got) const {
+        got = 0;
+        if (m_fd < 0) return false;
+        const auto n = ::pread(m_fd, buffer, length, static_cast<off_t>(offset));
+        if (n < 0) return false;
+        got = static_cast<std::size_t>(n);
+        return true;
+    }
+
+    bool pwrite(const void* buffer, std::size_t length, std::uint64_t offset) const {
+        if (m_fd < 0) return false;
+        const auto* in = static_cast<const std::byte*>(buffer);
+        std::size_t writtenTotal = 0;
+        while (writtenTotal < length) {
+            const auto n = ::pwrite(m_fd, in + writtenTotal, length - writtenTotal, static_cast<off_t>(offset + writtenTotal));
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                return false;
+            }
+            if (n == 0) return false;
+            writtenTotal += static_cast<std::size_t>(n);
+        }
+        return true;
+    }
+
+    bool writeAll(const void* buffer, std::size_t length) const {
+        if (m_fd < 0) return false;
+        const auto* in = static_cast<const std::byte*>(buffer);
+        std::size_t writtenTotal = 0;
+        while (writtenTotal < length) {
+            const auto n = ::write(m_fd, in + writtenTotal, length - writtenTotal);
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                return false;
+            }
+            if (n == 0) return false;
+            writtenTotal += static_cast<std::size_t>(n);
+        }
+        return true;
+    }
+
+    bool truncate(std::uint64_t size) const {
+        return m_fd >= 0 && ::ftruncate(m_fd, static_cast<off_t>(size)) == 0;
+    }
+
+    bool fileSize(std::uint64_t& size) const {
+        if (m_fd < 0) return false;
+        struct stat info{};
+        if (::fstat(m_fd, &info) != 0 || info.st_size < 0) return false;
+        size = static_cast<std::uint64_t>(info.st_size);
+        return true;
+    }
+
+    bool sync() const {
+        if (m_fd < 0) return false;
+#ifdef __APPLE__
+        return ::fcntl(m_fd, F_FULLFSYNC) == 0 || ::fsync(m_fd) == 0;
+#else
+        return ::fsync(m_fd) == 0;
+#endif
+    }
+
 private:
     void reset() noexcept { if (m_fd >= 0) ::close(m_fd); m_fd = -1; }
     int m_fd = -1;
-};
-
-bool syncDescriptor(int fd) {
-#ifdef __APPLE__
-    return ::fcntl(fd, F_FULLFSYNC) == 0 || ::fsync(fd) == 0;
-#else
-    return ::fsync(fd) == 0;
 #endif
-}
+};
 
 // Byte ranges present in the part file in this process, merged.
 using Intervals = std::map<std::uint64_t, std::uint64_t>;
@@ -209,7 +418,7 @@ struct Partial::State {
     std::optional<std::uint64_t> total;
     // Strong validator: a strong ETag, or Last-Modified for an immutable URL. Both pair with total.
     std::string etag, lastModified;
-    bool validated = false, sequential = false, superseded = false, promoted = false, promoting = false, streaming = false;
+    bool validated = false, sequential = false, superseded = false, promoted = false, promoting = false, streaming = false, refreshing = false;
     std::optional<Error> error;
     // A size that the next file job gives the part file.
     std::optional<std::uint64_t> resize;
@@ -240,9 +449,10 @@ struct Partial::State {
     std::chrono::steady_clock::time_point persisted{};
     std::vector<Completion<void>> waiters;
     PartialStats stats;
-    // File jobs run one at a time in order. jobMutex guards the queue and the draining flag.
+    // File jobs run one at a time in order. jobMutex guards the queue, queuedWriteBytes, and draining.
     std::mutex jobMutex;
     std::deque<std::function<void()>> jobs;
+    std::uint64_t queuedWriteBytes = 0;
     bool draining = false;
     // Held while a file job runs, so abort can wait for it.
     std::mutex io;
@@ -315,8 +525,8 @@ bool recover(Partial::State& state) {
     if (etag.empty() && (modified.empty() || !state.options.immutableUrl)) return false;
     const auto count = (total + kBlockSize - 1) / kBlockSize;
     if (in.size() != (count + 7) / 8) return false;
-    struct stat info{};
-    if (::fstat(state.fd.get(), &info) != 0 || static_cast<std::uint64_t>(info.st_size) != total) return false;
+    std::uint64_t diskSize = 0;
+    if (!state.fd.fileSize(diskSize) || diskSize != total) return false;
     state.total = total;
     state.etag = etag;
     state.lastModified = modified;
@@ -358,12 +568,12 @@ Result<void> persist(Partial::State& state, bool force) {
     }
     if (state.options.beforePersist && !state.options.beforePersist()) return {};
     // Every recorded block was written before this sync.
-    if (!syncDescriptor(state.fd.get())) return disk("cannot sync part file");
+    if (!state.fd.sync()) return disk("cannot sync part file");
     const fs::path temporary = state.bitmapPath().string() + ".tmp";
     {
-        Descriptor tmp(::open(temporary.c_str(), O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0600));
+        Descriptor tmp = Descriptor::openWriteTruncate(temporary);
         if (!tmp) return disk("cannot write bitmap");
-        if (::write(tmp.get(), out.data(), out.size()) != static_cast<ssize_t>(out.size()) || !syncDescriptor(tmp.get()))
+        if (!tmp.writeAll(out.data(), out.size()) || !tmp.sync())
             return disk("cannot write bitmap");
     }
     std::error_code error;
@@ -382,17 +592,17 @@ Result<std::shared_ptr<Partial>> Partial::open(PartialOptions options) {
     auto state = std::make_unique<State>(std::move(options));
     std::error_code created;
     fs::create_directories(state->options.part.parent_path(), created);
-    state->fd = Descriptor(::open(state->options.part.c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600));
+    state->fd = Descriptor::openReadWrite(state->options.part);
     if (!state->fd) return disk("cannot open part file");
     state->sequential = state->options.sequentialOrigin;
     if (state->sequential || !recover(*state)) {
         std::error_code removed;
         fs::remove(state->bitmapPath(), removed);
-        if (::ftruncate(state->fd.get(), 0) != 0) return disk("cannot reset part file");
+        if (!state->fd.truncate(0)) return disk("cannot reset part file");
     }
     if (state->options.size && !state->total) {
         state->total = state->options.size;
-        if (::ftruncate(state->fd.get(), static_cast<off_t>(*state->total)) != 0) return disk("cannot size part file");
+        if (!state->fd.truncate(*state->total)) return disk("cannot size part file");
     }
     return std::make_shared<Partial>(std::move(state));
 }
@@ -452,7 +662,7 @@ Priority aheadPriority(Priority reader) { return reader == Priority::Background 
 
 // Chooses the next requests. Caller holds the entry mutex.
 void plan(const std::shared_ptr<Partial>& self, Partial::State& state) {
-    if (state.error || state.promoted || state.stop.stop_requested()) return;
+    if (state.error || state.promoted || state.refreshing || state.stop.stop_requested()) return;
     if (state.sequential) {
         if (!state.streaming && !state.complete()) {
             state.streaming = true;
@@ -502,7 +712,7 @@ void drainWaiters(Partial::State& state) {
 void promote(const std::shared_ptr<Partial>& self, Partial::State& state) {
     (void)self;
     if (auto saved = persist(state, true); !saved) { { std::lock_guard lock(state.mutex); state.fail(saved.error()); } drainWaiters(state); return; }
-    if (!syncDescriptor(state.fd.get())) { { std::lock_guard lock(state.mutex); state.fail(disk("cannot sync part file")); } drainWaiters(state); return; }
+    if (!state.fd.sync()) { { std::lock_guard lock(state.mutex); state.fail(disk("cannot sync part file")); } drainWaiters(state); return; }
     std::error_code error;
     // The version is in the final name, so an existing final file holds the same bytes.
     if (fs::exists(state.options.final, error)) fs::remove(state.options.part, error);
@@ -633,15 +843,25 @@ void finish(const std::shared_ptr<Partial>& entry, std::uint64_t id, std::uint64
         if (complete) state.promoting = true;
     }
     if (refresh) {
-        auto refreshed = state.options.fetcher->refresh(state.stop.get_token());
         {
             std::lock_guard lock(state.mutex);
-            ++state.stats.refreshed;
-            if (!refreshed) state.fail(refreshed.error());
-            else if (retry && !state.error) issue(entry, state, retry->start, retry->end, retry->priority, retry->reader, true);
+            state.refreshing = true;
         }
-        state.changed.notify_all();
-        drainWaiters(state);
+        const auto retryPriority = retry ? retry->priority : Priority::Interactive;
+        state.options.fetcher->refreshAsync(state.stop.get_token(), [entry, retry, retryPriority](Result<void> refreshed) mutable {
+            enqueue(entry, entry->stateForFetch(), retryPriority, [entry, retry, refreshed = std::move(refreshed)] {
+                auto& state = entry->stateForFetch();
+                {
+                    std::lock_guard lock(state.mutex);
+                    state.refreshing = false;
+                    ++state.stats.refreshed;
+                    if (!refreshed) state.fail(refreshed.error());
+                    else if (retry && !state.error) issue(entry, state, retry->start, retry->end, retry->priority, retry->reader, true);
+                }
+                state.changed.notify_all();
+                drainWaiters(state);
+            });
+        });
         return;
     }
     if (complete) { promote(entry, state); return; }
@@ -710,7 +930,7 @@ void issue(const std::shared_ptr<Partial>& self, Partial::State& state, std::uin
             }
             if (resize) enqueue(entry, state, priority, [entry, size = *resize] {
                 auto& state = entry->stateForFetch();
-                if (::ftruncate(state.fd.get(), static_cast<off_t>(size)) != 0) {
+                if (!state.fd.truncate(size)) {
                     { std::lock_guard lock(state.mutex); state.fail(disk("cannot size part file")); }
                     state.changed.notify_all();
                     drainWaiters(state);
@@ -719,52 +939,97 @@ void issue(const std::shared_ptr<Partial>& self, Partial::State& state, std::uin
             drainWaiters(state);
             return ok;
         };
-        // Net hands each buffer to a file job and never waits for it.
-        handlers.data = [weak, id, queued, written, priority](std::span<const std::byte> bytes) {
+        auto enqueueChunk = [weak, id, queued, written, priority](Bytes chunk, std::function<void(Result<void>)> ack) -> bool {
             auto entry = weak.lock();
-            if (!entry) return false;
+            if (!entry) {
+                if (ack) ack(detail::cancelled());
+                return false;
+            }
             auto& state = entry->stateForFetch();
             std::uint64_t offset = 0;
             bool oversized = false;
             {
                 std::lock_guard lock(state.mutex);
                 auto found = state.calls.find(id);
-                if (found == state.calls.end() || state.error || found->second.stop.stop_requested()) return false;
+                if (found == state.calls.end() || state.error || found->second.stop.stop_requested()) {
+                    if (ack) ack(detail::cancelled());
+                    return false;
+                }
                 offset = found->second.start + *queued;
-                if (bytes.size() > (found->second.end > offset ? found->second.end - offset : 0)) {
+                if (chunk.size() > (found->second.end > offset ? found->second.end - offset : 0)) {
                     // Bytes after the range end: the entry is superseded.
                     state.superseded = state.stats.superseded = true;
                     state.fail(conflict("body longer than its range", state.options.key));
                     oversized = true;
                 } else {
-                    *queued += bytes.size();
+                    *queued += chunk.size();
                 }
             }
-            if (oversized) { drainWaiters(state); return false; }
-            auto copy = std::make_shared<const std::vector<std::byte>>(bytes.begin(), bytes.end());
-            enqueue(entry, state, priority, [entry, offset, copy, written] {
+            if (oversized) {
+                drainWaiters(state);
+                if (ack) ack(detail::cancelled());
+                return false;
+            }
+            const std::uint64_t chunkBytes = chunk.size();
+            {
+                std::lock_guard lock(state.jobMutex);
+                state.queuedWriteBytes += chunkBytes;
+            }
+            enqueue(entry, state, priority, [entry, offset, chunk = std::move(chunk), chunkBytes, written, ack = std::move(ack)]() mutable {
                 auto& state = entry->stateForFetch();
-                { std::lock_guard lock(state.mutex); if (state.error) return; }
-                if (::pwrite(state.fd.get(), copy->data(), copy->size(), static_cast<off_t>(offset)) != static_cast<ssize_t>(copy->size())) {
-                    { std::lock_guard lock(state.mutex); state.fail(disk("cannot write part file")); }
-                    state.changed.notify_all();
-                    drainWaiters(state);
-                    return;
-                }
-                *written += copy->size();
+                struct QueueGuard {
+                    QueueGuard(Partial::State& o, std::uint64_t b) : owner(o), bytes(b) {}
+                    Partial::State& owner;
+                    std::uint64_t bytes;
+                    QueueGuard(const QueueGuard&) = delete;
+                    QueueGuard& operator=(const QueueGuard&) = delete;
+                    QueueGuard(QueueGuard&&) = delete;
+                    QueueGuard& operator=(QueueGuard&&) = delete;
+                    ~QueueGuard() {
+                        std::lock_guard lock(owner.jobMutex);
+                        owner.queuedWriteBytes = owner.queuedWriteBytes >= bytes ? owner.queuedWriteBytes - bytes : 0;
+                    }
+                } releaseBytes{state, chunkBytes};
                 {
                     std::lock_guard lock(state.mutex);
-                    add(state.present, offset, offset + copy->size());
-                    state.stats.received += copy->size();
+                    if (state.error) {
+                        if (ack) ack(*state.error);
+                        return;
+                    }
+                }
+                const auto view = chunk.view();
+                if (!state.fd.pwrite(view.data(), view.size(), offset)) {
+                    auto err = disk("cannot write part file");
+                    { std::lock_guard lock(state.mutex); state.fail(err); }
+                    state.changed.notify_all();
+                    drainWaiters(state);
+                    if (ack) ack(std::move(err));
+                    return;
+                }
+                *written += view.size();
+                {
+                    std::lock_guard lock(state.mutex);
+                    add(state.present, offset, offset + view.size());
+                    state.stats.received += view.size();
                 }
                 state.changed.notify_all();
                 if (auto saved = persist(state, false); !saved) {
-                    { std::lock_guard lock(state.mutex); state.fail(saved.error()); }
+                    auto err = saved.error();
+                    { std::lock_guard lock(state.mutex); state.fail(err); }
                     state.changed.notify_all();
                     drainWaiters(state);
+                    if (ack) ack(std::move(err));
+                    return;
                 }
+                if (ack) ack({});
             });
             return true;
+        };
+        handlers.data = [enqueueChunk](std::span<const std::byte> bytes) {
+            return enqueueChunk(Bytes(std::vector<std::byte>(bytes.begin(), bytes.end())), {});
+        };
+        handlers.dataAsync = [enqueueChunk](Bytes chunk, std::function<void(Result<void>)> ack) {
+            (void)enqueueChunk(std::move(chunk), std::move(ack));
         };
         // The slot frees at once. The outcome runs after this call's file jobs.
         handlers.done = [weak, id, written, release, priority](Result<void> result) {
@@ -824,7 +1089,7 @@ public:
                 // A blocked reader does not wait behind a queued range of lower priority. It asks for the block itself.
                 if (auto* queued = state.covering(offset); queued && !queued->started && queued->priority > reader.priority && !state.sequential)
                     queued->stop.request_stop();
-                if (!state.inFlight(offset) && !state.sequential) {
+                if (!state.inFlight(offset) && !state.sequential && !state.refreshing) {
                     // Cold start and uncached seek: one 256 KiB range at the reader's priority, Interactive by default.
                     const auto start = offset / kBlockSize * kBlockSize;
                     for (auto& [id, call] : state.calls)
@@ -835,14 +1100,14 @@ public:
                     issue(m_entry, state, offset, std::clamp(wanted, start + kBlockSize, start + kReadAheadRange), reader.priority, m_id);
                 } else if (state.sequential) plan(m_entry, state);
                 (void)state.changed.wait(lock, combined.get_token(), [&] {
-                    return state.error || contiguous(state.present, offset) || (!state.inFlight(offset) && !state.sequential) ||
+                    return state.error || contiguous(state.present, offset) || (!state.inFlight(offset) && !state.sequential && !state.refreshing) ||
                         (state.total && offset >= *state.total);
                 });
             }
         }
         const auto length = static_cast<std::size_t>(std::min<std::uint64_t>(count, into.size()));
-        const auto got = ::pread(state.fd.get(), into.data(), length, static_cast<off_t>(offset));
-        if (got < 0) return disk("cannot read part file");
+        std::size_t got = 0;
+        if (!state.fd.pread(into.data(), length, offset, got)) return disk("cannot read part file");
         std::lock_guard lock(state.mutex);
         if (state.error) return *state.error;
         auto& reader = state.readers[m_id];
@@ -852,7 +1117,7 @@ public:
         reader.position = reader.lastEnd;
         state.lastRead = reader.lastEnd;
         plan(m_entry, state);
-        return static_cast<std::size_t>(got);
+        return got;
     }
     void prefetch(std::uint64_t offset, std::uint64_t length) noexcept override {
         auto& state = m_entry->stateForFetch();

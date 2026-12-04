@@ -35,6 +35,9 @@ struct RangeHead {
 struct RangeHandlers {
     std::function<bool(const RangeHead&)> head;
     std::function<bool(std::span<const std::byte>)> data;
+    // Optional back-pressure-aware chunk handler. When set, RangeFetcher invokes it
+    // with chunk bytes and an ack callback that runs only once disk writes complete.
+    std::function<void(Bytes, std::function<void(Result<void>)>)> dataAsync;
     std::function<void(Result<void>)> done;
 };
 
@@ -48,6 +51,10 @@ public:
     virtual void fetch(RangeCall call, RangeHandlers handlers, std::stop_token stop) = 0;
     // Resolves a fresh signed URL after a 401 or 403. Blocks the calling worker.
     virtual Result<void> refresh(std::stop_token) { return Error{Errc::Unauthorized, "URL cannot be refreshed", {}}; }
+    // Resolves a fresh signed URL asynchronously without blocking the caller's lane thread.
+    virtual void refreshAsync(std::stop_token stop, std::function<void(Result<void>)> done) {
+        done(refresh(std::move(stop)));
+    }
 };
 
 // Thread-safe. Starts at most `slots` tasks at once, highest priority first, FIFO within one priority.
@@ -98,6 +105,8 @@ struct PartialOptions {
     std::function<bool()> beforePersist;
     // Released with the entry, such as the lock that keeps other processes off the part file.
     std::shared_ptr<const void> hold;
+    // High-water mark for queued write bytes before deferring chunk acknowledgements.
+    std::uint64_t maxQueuedBytes = 512ULL * 1024;
 };
 
 // Immutable counters snapshot.

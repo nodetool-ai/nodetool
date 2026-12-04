@@ -291,13 +291,59 @@ bool hasParentSegment(std::string_view key) noexcept {
     return false;
 }
 
+// Thread-safe active-job counter for draining a single store's work on an external Lane.
+struct JobCounter {
+    std::mutex mutex;
+    std::condition_variable cv;
+    std::size_t active = 0;
+
+    void enter() {
+        std::lock_guard lock(mutex);
+        ++active;
+    }
+    void leave() {
+        std::lock_guard lock(mutex);
+        if (active > 0) {
+            --active;
+            if (active == 0) cv.notify_all();
+        }
+    }
+    bool waitIdle(std::chrono::steady_clock::time_point deadline) {
+        std::unique_lock lock(mutex);
+        if (deadline == std::chrono::steady_clock::time_point::max()) {
+            cv.wait(lock, [&] { return active == 0; });
+            return true;
+        }
+        return cv.wait_until(lock, deadline, [&] { return active == 0; });
+    }
+};
+
+// RAII job guard ensuring counter->leave() runs on normal exit, exception, or lane rejection.
+struct JobGuard {
+    std::shared_ptr<JobCounter> counter;
+    explicit JobGuard(std::shared_ptr<JobCounter> c) : counter(std::move(c)) {
+        if (counter) counter->enter();
+    }
+    ~JobGuard() {
+        if (counter) counter->leave();
+    }
+    JobGuard(const JobGuard&) = delete;
+    JobGuard& operator=(const JobGuard&) = delete;
+};
+
 // Part-file writes and bitmap sync of ranged entries run on Work. A job that Work refuses
 // (Busy or stopped) runs on the calling thread, so an entry never stalls.
-std::function<void(Priority, std::function<void()>)> filePost(const std::shared_ptr<Lane>& lane) {
-    return [weak = std::weak_ptr<Lane>(lane)](Priority priority, std::function<void()> job) {
+std::function<void(Priority, std::function<void()>)> filePost(const std::shared_ptr<Lane>& lane,
+                                                              const std::shared_ptr<JobCounter>& counter) {
+    return [weak = std::weak_ptr<Lane>(lane), counter](Priority priority, std::function<void()> job) {
         auto shared = std::make_shared<std::function<void()>>(std::move(job));
         auto work = weak.lock();
-        if (!work || !work->post(priority, [shared](std::stop_token) { (*shared)(); })) (*shared)();
+        if (!work) { (*shared)(); return; }
+        auto guard = std::make_shared<JobGuard>(counter);
+        if (!work->post(priority, [shared, guard](std::stop_token) { (*shared)(); })) {
+            guard.reset();
+            (*shared)();
+        }
     };
 }
 
@@ -333,11 +379,13 @@ struct State : std::enable_shared_from_this<State> {
           authorizer(std::move(options.authorizer)),
           token(std::move(options.token)),
           folders(std::move(options.sharedFolders)),
+          ownsLane(!options.work),
+          jobCounter(std::make_shared<JobCounter>()),
           work(options.work ? std::move(options.work) : std::make_shared<Lane>(options.workThreads ? options.workThreads : Lane::workThreads())),
           cache(cache::Options{std::move(options.cacheRoot), serverKey(base),
               !options.accountKey.empty() ? "account-" + cache::digest(options.accountKey).substr(0, 24) :
-              !token.empty() ? "token-" + cache::digest(token).substr(0, 12) : "1", options.cacheBudget, {}, filePost(work)}),
-          net(options.transport ? std::move(options.transport) : makeNetTransport(options.connections)) {}
+              !token.empty() ? "token-" + cache::digest(token).substr(0, 12) : "1", options.cacheBudget, {}, filePost(work, jobCounter)}),
+          net(options.transport ? std::move(options.transport) : makeNetTransport(options.connections, options.streamInactivityTimeout)) {} // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
 
     const BaseUrl base;
     mutable std::mutex mutex;
@@ -345,6 +393,9 @@ struct State : std::enable_shared_from_this<State> {
     const Authorizer authorizer;
     const std::string token;
     const std::vector<fs::path> folders;
+    const bool ownsLane;
+    // Shared with queued jobs and cache filePost so external-lane shutdown drains only this store's work.
+    std::shared_ptr<JobCounter> jobCounter;
     // Admitted continuations and facade have independent lifetimes. Declared before the cache that posts to it.
     std::shared_ptr<Lane> work;
     cache::Cache cache;
@@ -388,11 +439,15 @@ struct State : std::enable_shared_from_this<State> {
     bool post(Priority priority, std::function<void()> function, std::function<void(Error)> failed = {}) {
         // The queued job and a rejected admission share the failure handler.
         auto handler = std::make_shared<std::function<void(Error)>>(std::move(failed));
-        auto queued = work->post(priority, [function = std::move(function), handler](std::stop_token) { // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
+        auto guard = std::make_shared<JobGuard>(jobCounter);
+        auto queued = work->post(priority, [function = std::move(function), handler, guard](std::stop_token) { // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
             try { function(); }
             catch (const std::exception& exception) { fire(handler, Error{Errc::Internal, exception.what(), {}}); }
         });
-        if (!queued) fire(handler, queued.error());
+        if (!queued) {
+            guard.reset();
+            fire(handler, queued.error());
+        }
         return bool(queued);
     }
 
@@ -861,30 +916,42 @@ struct State : std::enable_shared_from_this<State> {
             if (!self) { reply(detail::cancelled()); return; }
             self->request(std::move(request), std::move(sink), std::move(reply), std::move(stop));
         };
-        // Blocks a Work thread until the asset resolves again, or until stop.
-        auto refresh = [weak, ref, variant](std::stop_token stop) -> Result<std::string> {
+        // Chains range URL refresh asynchronously from metadata resolution so a 1-worker Lane never deadlocks.
+        auto refPtr = std::make_shared<const MediaRef>(ref);
+        auto originPtr = std::make_shared<const std::string>(origin);
+        AsyncRefresh refresh = [weak, refPtr, variant](std::stop_token stop, std::function<void(Result<std::string>)> done) {
             auto self = weak.lock();
-            if (!self) return detail::cancelled();
-            { std::lock_guard lock(self->mutex); self->resolved.erase(refKey(ref)); }
-            // Shared by the waiting thread and the resolution callback. mutex guards value.
-            struct Box { std::mutex mutex; std::condition_variable_any changed; std::optional<Result<Resolved>> value; };
-            auto box = std::make_shared<Box>();
-            self->ensure(ref, Priority::Interactive, [box](Result<Resolved> value) {
-                { std::lock_guard lock(box->mutex); box->value = std::move(value); }
-                box->changed.notify_all();
+            if (!self || stop.stop_requested()) { done(detail::cancelled()); return; }
+            { std::lock_guard lock(self->mutex); self->resolved.erase(refKey(*refPtr)); }
+            // Thread-safe one-shot delivery shared by stop callback and ensure() continuation.
+            struct Once {
+                explicit Once(std::function<void(Result<std::string>)> cb) : callback(std::move(cb)) {}
+                std::mutex mutex;
+                std::function<void(Result<std::string>)> callback;
+                void fire(Result<std::string> value) {
+                    std::function<void(Result<std::string>)> fn;
+                    { std::lock_guard lock(mutex); fn = std::exchange(callback, {}); }
+                    if (fn) fn(std::move(value));
+                }
+            };
+            auto once = std::make_shared<Once>(std::move(done));
+            using StopCb = std::stop_callback<std::function<void()>>;
+            auto stopHolder = std::make_shared<std::unique_ptr<StopCb>>();
+            *stopHolder = std::make_unique<StopCb>(stop, std::function<void()>([once] {
+                once->fire(detail::cancelled());
+            }));
+            self->ensure(*refPtr, Priority::Interactive, [refPtr, variant, once, stopHolder](Result<Resolved> value) mutable {
+                stopHolder->reset();
+                if (!value) { once->fire(value.error()); return; }
+                const auto& resolved = value.value();
+                const auto* chosen = variant == MediaVariant::Proxy ? (resolved.proxy ? &*resolved.proxy : nullptr) :
+                    variant == MediaVariant::Thumbnail ? (resolved.thumbnail ? &*resolved.thumbnail : nullptr) : &resolved.original;
+                if (!chosen) { once->fire(Error{Errc::NotFound, "media variant is gone", refPtr->id}); return; }
+                once->fire(chosen->url);
             });
-            std::unique_lock lock(box->mutex);
-            if (!box->changed.wait(lock, stop, [&] { return box->value.has_value(); })) return detail::cancelled();
-            const auto& value = *box->value;
-            if (!value) return value.error();
-            const auto& resolved = value.value();
-            const auto* chosen = variant == MediaVariant::Proxy ? (resolved.proxy ? &*resolved.proxy : nullptr) :
-                variant == MediaVariant::Thumbnail ? (resolved.thumbnail ? &*resolved.thumbnail : nullptr) : &resolved.original;
-            if (!chosen) return Error{Errc::NotFound, "media variant is gone", ref.id};
-            return chosen->url;
         };
-        return {makeRangeFetcher(std::move(send), representation.url, {}, std::move(refresh)), false, [weak, origin] {
-            if (auto self = weak.lock()) { std::lock_guard lock(self->mutex); self->sequentialOrigins.insert(origin); }
+        return {makeRangeFetcherAsync(std::move(send), representation.url, {}, std::move(refresh)), false, [weak, originPtr] {
+            if (auto self = weak.lock()) { std::lock_guard lock(self->mutex); self->sequentialOrigins.insert(*originPtr); }
         }};
     }
 
@@ -1051,8 +1118,13 @@ public:
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) override {
         requestStop();
         const auto net = m_state->net->shutdown(deadline);
-        const auto work = m_state->work->shutdown(deadline);
-        return net == ShutdownStatus::Complete && work == ShutdownStatus::Complete ? ShutdownStatus::Complete : ShutdownStatus::TimedOut;
+        if (m_state->ownsLane) {
+            const auto work = m_state->work->shutdown(deadline);
+            return net == ShutdownStatus::Complete && work == ShutdownStatus::Complete ? ShutdownStatus::Complete : ShutdownStatus::TimedOut;
+        }
+        // External Lane: drain only this store's own jobs and never shut down the shared lane.
+        const bool drained = m_state->jobCounter->waitIdle(deadline);
+        return net == ShutdownStatus::Complete && drained ? ShutdownStatus::Complete : ShutdownStatus::TimedOut;
     }
 
 private:

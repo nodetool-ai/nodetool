@@ -127,7 +127,7 @@ void loose(const Fixture& f) {
     CHECK(document && text(document.value()).find("Loose workflow") != std::string::npos);
     auto missing = std::move(rows->loadDocument(DocumentKind::Timeline, "ffffffffffffffffffffffffffffffff")).wait();
     CHECK(!missing && missing.error().code == Errc::NotFound);
-    CHECK(rows->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+    CHECK(rows->shutdown(Clock::now() + std::chrono::seconds(2 * kSlow)) == ShutdownStatus::Complete);
 
     sqlite3* db = nullptr;
     sqlite3_open(f.database.c_str(), &db);
@@ -145,14 +145,31 @@ void listPage(const Fixture& f) {
     if (!rows) return;
     ListOptions opts;
     opts.projectId = "personal:u1";
-    auto page = std::move(rows->listPage(Kind::Asset, opts, Priority::Interactive)).wait();
-    CHECK(page.has_value());
-    if (page) {
-        const std::string body = text(page.value().body);
-        CHECK(body.find("loose-default.png") != std::string::npos);
-        CHECK(body.find("loose-empty.png") != std::string::npos);
+    opts.limit = 1;
+    auto page1 = std::move(rows->listPage(Kind::Asset, opts, Priority::Interactive)).wait();
+    CHECK(page1.has_value());
+    if (page1) {
+        CHECK(page1.value().hasMore);
+        CHECK(!page1.value().nextCursor.empty());
+        const std::string body1 = text(page1.value().body);
+        const bool p1HasDefault = body1.find("loose-default.png") != std::string::npos;
+        const bool p1HasEmpty = body1.find("loose-empty.png") != std::string::npos;
+        CHECK(p1HasDefault != p1HasEmpty);
+
+        opts.cursor = page1.value().nextCursor;
+        auto page2 = std::move(rows->listPage(Kind::Asset, opts, Priority::Interactive)).wait();
+        CHECK(page2.has_value());
+        if (page2) {
+            CHECK(!page2.value().hasMore);
+            CHECK(page2.value().nextCursor.empty());
+            const std::string body2 = text(page2.value().body);
+            const bool p2HasDefault = body2.find("loose-default.png") != std::string::npos;
+            const bool p2HasEmpty = body2.find("loose-empty.png") != std::string::npos;
+            CHECK(p2HasDefault != p2HasEmpty);
+            CHECK((p1HasDefault || p2HasDefault) && (p1HasEmpty || p2HasEmpty));
+        }
     }
-    CHECK(rows->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+    CHECK(rows->shutdown(Clock::now() + std::chrono::seconds(2 * kSlow)) == ShutdownStatus::Complete);
 }
 
 sqlite3* lockDatabase(const Fixture& f) {
@@ -230,7 +247,7 @@ void grants(const Fixture& f) {
     CHECK(stats.has_value());
     rows->setProject("p1");
     CHECK(rows->grants().projectId == "p1");
-    CHECK(rows->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+    CHECK(rows->shutdown(Clock::now() + std::chrono::seconds(2 * kSlow)) == ShutdownStatus::Complete);
 }
 
 } // namespace

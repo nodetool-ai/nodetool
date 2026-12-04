@@ -1,8 +1,10 @@
 #include <nodetool/media/local.h>
 
 #include <algorithm>
+#include <condition_variable>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 namespace nodetool::media::local {
@@ -35,20 +37,68 @@ struct Watch {
     std::function<void(const MediaProgress&)> callback;
 };
 
-// Thread-safe. mutex guards grants, compatibility paths, and watch listeners.
+// Cached per-asset resolution entries across MediaUse variants (guarded by State::mutex).
+struct CachedAsset {
+    std::map<MediaUse, Result<ResolvedFile>> byUse;
+};
+
+// Thread-safe. mutex guards grants, resolution caches, compatibility paths, activeJobs, and watch listeners.
 struct State {
     State(Options opts, MediaGrants initial)
         : options(std::move(opts)),
           grants(std::move(initial)),
+          ownsLane(!options.work),
           work(options.work ? options.work : std::make_shared<Lane>(options.workThreads ? options.workThreads : Lane::workThreads())) {}
     const Options options;
     mutable std::mutex mutex;
+    std::condition_variable idleCv;
     MediaGrants grants;
     std::stop_source stop;
+    const bool ownsLane;
     // Admitted jobs and store facade have independent lifetimes.
     std::shared_ptr<Lane> work;
+    std::size_t activeJobs = 0;
+    std::vector<std::weak_ptr<detail::TaskState>> cancellations;
+    std::size_t nextPrune = 256;
+    std::map<std::string, CachedAsset> resolvedAssets;
+    std::map<std::string, Result<ResolvedFile>> resolvedPackages;
     std::map<std::string, fs::path> compatibilityPaths;
     std::vector<std::weak_ptr<Watch>> watches;
+
+    // RAII counter tracking in-flight jobs belonging to this store on an external Lane.
+    struct JobGuard {
+        std::shared_ptr<State> state;
+        explicit JobGuard(std::shared_ptr<State> s) : state(std::move(s)) {
+            if (state) {
+                std::lock_guard lock(state->mutex);
+                ++state->activeJobs;
+            }
+        }
+        ~JobGuard() {
+            if (state) {
+                std::lock_guard lock(state->mutex);
+                if (state->activeJobs > 0) {
+                    --state->activeJobs;
+                    if (state->activeJobs == 0) state->idleCv.notify_all();
+                }
+            }
+        }
+        JobGuard(const JobGuard&) = delete;
+        JobGuard& operator=(const JobGuard&) = delete;
+    };
+
+    template<class T> void track(const Completion<T>& completion) {
+        std::lock_guard lock(mutex);
+        if (stop.stop_requested()) {
+            completion.cancel();
+        } else {
+            if (cancellations.size() >= nextPrune) {
+                std::erase_if(cancellations, [](const auto& weak) { return weak.expired(); });
+                nextPrune = std::max<std::size_t>(256, cancellations.size() * 2);
+            }
+            cancellations.push_back(completion.weakState());
+        }
+    }
 
     std::optional<Error> denied(const MediaRef& ref) const {
         MediaGrants snapshot;
@@ -82,6 +132,99 @@ struct State {
         }
     }
 
+    // Resolves a single reference and updates the in-memory resolution cache.
+    // Per-reference errors are stored in the cache for subsequent acquire() calls.
+    void resolveOne(const MediaRef& ref, std::stop_token token) {
+        if (stop.stop_requested() || token.stop_requested()) return;
+        if (denied(ref)) return;
+        if (ref.kind == MediaRef::Kind::Asset) {
+            Result<ResolvedFile> result = options.resolveAsset
+                ? options.resolveAsset(ref, MediaUse::Picture, token)
+                : Result<ResolvedFile>(Error{Errc::Unsupported, "local asset resolver not configured", ref.id});
+            if (stop.stop_requested() || token.stop_requested()) return;
+            std::lock_guard lock(mutex);
+            CachedAsset entry;
+            entry.byUse.insert_or_assign(MediaUse::Picture, std::move(result));
+            resolvedAssets.insert_or_assign(ref.id, std::move(entry));
+        } else if (ref.kind == MediaRef::Kind::Package) {
+            Result<ResolvedFile> result = options.resolvePackage
+                ? options.resolvePackage(ref, token)
+                : Result<ResolvedFile>(Error{Errc::Unsupported, "local package resolver not configured", ref.id});
+            if (stop.stop_requested() || token.stop_requested()) return;
+            if (result) result.value().variant = MediaVariant::Package;
+            std::lock_guard lock(mutex);
+            resolvedPackages.insert_or_assign(ref.id, std::move(result));
+        }
+    }
+
+    std::optional<Result<ResolvedFile>> lookupCached(const MediaRef& ref, MediaUse use) const {
+        std::lock_guard lock(mutex);
+        if (ref.kind == MediaRef::Kind::Asset) {
+            const auto it = resolvedAssets.find(ref.id);
+            if (it == resolvedAssets.end()) return std::nullopt;
+            if (const auto exact = it->second.byUse.find(use); exact != it->second.byUse.end()) {
+                return exact->second;
+            }
+            if (const auto def = it->second.byUse.find(MediaUse::Picture); def != it->second.byUse.end()) {
+                if (!def->second) return def->second;
+                if (def->second.value().variant == MediaVariant::Original &&
+                    (use == MediaUse::Audio || use == MediaUse::Export)) {
+                    return def->second;
+                }
+            }
+            return std::nullopt;
+        }
+        if (ref.kind == MediaRef::Kind::Package) {
+            const auto it = resolvedPackages.find(ref.id);
+            if (it != resolvedPackages.end()) return it->second;
+        }
+        return std::nullopt;
+    }
+
+    void cacheResolution(const MediaRef& ref, MediaUse use, const Result<ResolvedFile>& value) {
+        if (stop.stop_requested()) return;
+        std::lock_guard lock(mutex);
+        if (ref.kind == MediaRef::Kind::Asset) {
+            resolvedAssets[ref.id].byUse.insert_or_assign(use, value);
+        } else if (ref.kind == MediaRef::Kind::Package) {
+            resolvedPackages.insert_or_assign(ref.id, value);
+        }
+    }
+
+    void invalidateCached(const MediaRef& ref) {
+        std::lock_guard lock(mutex);
+        if (ref.kind == MediaRef::Kind::Asset) {
+            resolvedAssets.erase(ref.id);
+        } else if (ref.kind == MediaRef::Kind::Package) {
+            resolvedPackages.erase(ref.id);
+        }
+    }
+
+    Result<ResolvedFile> resolveUncached(const MediaRef& ref, MediaUse use, std::stop_token token) {
+        if (ref.kind == MediaRef::Kind::File) {
+            return ResolvedFile{fs::path(ref.id), MediaVariant::Original, {}};
+        }
+        if (ref.kind == MediaRef::Kind::Asset) {
+            if (!options.resolveAsset) {
+                return Error{Errc::Unsupported, "local asset resolver not configured", ref.id};
+            }
+            auto found = options.resolveAsset(ref, use, token);
+            if (!stop.stop_requested() && !token.stop_requested()) {
+                cacheResolution(ref, use, found);
+            }
+            return found;
+        }
+        if (!options.resolvePackage) {
+            return Error{Errc::Unsupported, "local package resolver not configured", ref.id};
+        }
+        auto found = options.resolvePackage(ref, token);
+        if (found) found.value().variant = MediaVariant::Package;
+        if (!stop.stop_requested() && !token.stop_requested()) {
+            cacheResolution(ref, use, found);
+        }
+        return found;
+    }
+
     Result<MediaLease> openRef(const MediaRef& ref, MediaUse use, std::stop_token opStop, bool notify) {
         if (stop.stop_requested() || opStop.stop_requested()) return detail::cancelled();
         if (auto error = denied(ref)) return *error;
@@ -91,28 +234,27 @@ struct State {
         std::stop_callback storeStop(stop.get_token(), [combined]() mutable { combined.request_stop(); });
         const auto token = combined.get_token();
 
+        bool fromCache = false;
         ResolvedFile resolved;
-        if (ref.kind == MediaRef::Kind::File) {
-            resolved.path = fs::path(ref.id);
-            resolved.variant = MediaVariant::Original;
-        } else if (ref.kind == MediaRef::Kind::Asset) {
-            if (!options.resolveAsset) {
-                return Error{Errc::Unsupported, "local asset resolver not configured", ref.id};
-            }
-            auto found = options.resolveAsset(ref, use, token);
-            if (!found) return found.error();
-            resolved = std::move(found).value();
+        if (auto cached = lookupCached(ref, use)) {
+            if (!*cached) return cached->error();
+            resolved = cached->value();
+            fromCache = true;
         } else {
-            if (!options.resolvePackage) {
-                return Error{Errc::Unsupported, "local package resolver not configured", ref.id};
-            }
-            auto found = options.resolvePackage(ref, token);
+            auto found = resolveUncached(ref, use, token);
             if (!found) return found.error();
             resolved = std::move(found).value();
-            resolved.variant = MediaVariant::Package;
         }
 
         auto opened = detail::openFile(resolved.path, token);
+        if (!opened && fromCache && ref.kind != MediaRef::Kind::File) {
+            // Cached path became stale on disk: invalidate once and re-resolve.
+            invalidateCached(ref);
+            auto found = resolveUncached(ref, use, token);
+            if (!found) return found.error();
+            resolved = std::move(found).value();
+            opened = detail::openFile(resolved.path, token);
+        }
         if (!opened) return opened.error();
 
         if (ref.kind == MediaRef::Kind::File) {
@@ -145,30 +287,61 @@ public:
     ~LocalMediaStore() override { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::milliseconds(20)); }
 
     Op<void> resolve(std::span<const MediaRef> refs, Priority priority) override {
+        Completion<void> completion;
+        auto op = completion.operation();
+        m_state->track(completion);
         std::vector<MediaRef> copied(refs.begin(), refs.end());
-        return m_state->work->submit<void>(priority,
-            [state = m_state, copied = std::move(copied)](std::stop_token stop) -> Result<void> {
+        auto guard = std::make_shared<State::JobGuard>(m_state);
+        auto queued = m_state->work->post(priority,
+            [state = m_state, copied = std::move(copied), completion, guard](std::stop_token laneStop) {
+                std::stop_source combined;
+                std::stop_callback c1(completion.stopToken(), [combined]() mutable { combined.request_stop(); });
+                std::stop_callback c2(laneStop, [combined]() mutable { combined.request_stop(); });
+                std::stop_callback c3(state->stop.get_token(), [combined]() mutable { combined.request_stop(); });
+                const auto token = combined.get_token();
                 // Per-reference errors or denials fail only their own acquire, never the batch.
                 for (const auto& ref : copied) {
-                    if (stop.stop_requested() || state->stop.stop_requested()) return detail::cancelled();
-                    (void)state->denied(ref);
+                    if (token.stop_requested()) {
+                        completion.complete(detail::cancelled());
+                        return;
+                    }
+                    state->resolveOne(ref, token);
                 }
-                return {};
+                completion.complete({});
             });
+        if (!queued) {
+            guard.reset();
+            completion.complete(queued.error());
+        }
+        return op;
     }
 
     Op<MediaLease> acquire(MediaRef ref, MediaRequest request) override {
-        return m_state->work->submit<MediaLease>(request.priority,
-            [state = m_state, ref = std::move(ref), use = request.use](std::stop_token stop) -> Result<MediaLease> {
-                return state->openRef(ref, use, stop, true);
+        Completion<MediaLease> completion;
+        auto op = completion.operation();
+        m_state->track(completion);
+        auto guard = std::make_shared<State::JobGuard>(m_state);
+        auto queued = m_state->work->post(request.priority,
+            [state = m_state, ref = std::move(ref), use = request.use, completion, guard](std::stop_token laneStop) {
+                std::stop_source combined;
+                std::stop_callback c1(completion.stopToken(), [combined]() mutable { combined.request_stop(); });
+                std::stop_callback c2(laneStop, [combined]() mutable { combined.request_stop(); });
+                completion.complete(state->openRef(ref, use, combined.get_token(), true));
             });
+        if (!queued) {
+            guard.reset();
+            completion.complete(queued.error());
+        }
+        return op;
     }
 
     void prefetch(MediaRef ref, MediaRequest request) override {
-        (void)m_state->work->post(request.priority,
-            [state = m_state, ref = std::move(ref), use = request.use](std::stop_token stop) {
+        auto guard = std::make_shared<State::JobGuard>(m_state);
+        auto queued = m_state->work->post(request.priority,
+            [state = m_state, ref = std::move(ref), use = request.use, guard](std::stop_token stop) {
                 (void)state->openRef(ref, use, stop, false);
             });
+        if (!queued) guard.reset();
     }
 
     Subscription watchProgress(std::shared_ptr<Receiver> on, std::function<void(const MediaProgress&)> fn) override {
@@ -189,6 +362,8 @@ public:
     void setProject(std::string projectId) override {
         std::lock_guard lock(m_state->mutex);
         m_state->grants.projectId = std::move(projectId);
+        m_state->resolvedAssets.clear();
+        m_state->resolvedPackages.clear();
     }
 
     void grantMediaRoot(fs::path root) override {
@@ -198,8 +373,17 @@ public:
 
     void requestStop() override {
         m_state->stop.request_stop();
-        std::lock_guard lock(m_state->mutex);
-        m_state->compatibilityPaths.clear();
+        std::vector<std::weak_ptr<detail::TaskState>> cancel;
+        {
+            std::lock_guard lock(m_state->mutex);
+            cancel.swap(m_state->cancellations);
+            m_state->compatibilityPaths.clear();
+            m_state->resolvedAssets.clear();
+            m_state->resolvedPackages.clear();
+        }
+        for (auto& weak : cancel) {
+            if (auto task = weak.lock()) task->cancel(false);
+        }
     }
 
     fs::path compatibilityPath(const MediaLease& lease) const override {
@@ -211,7 +395,18 @@ public:
 
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) override {
         requestStop();
-        return m_state->work->shutdown(deadline);
+        if (m_state->ownsLane) {
+            return m_state->work->shutdown(deadline);
+        }
+        // External Lane: drain only this store's own tracked jobs and never shut down the shared lane.
+        std::unique_lock lock(m_state->mutex);
+        if (deadline == std::chrono::steady_clock::time_point::max()) {
+            m_state->idleCv.wait(lock, [&] { return m_state->activeJobs == 0; });
+            return ShutdownStatus::Complete;
+        }
+        return m_state->idleCv.wait_until(lock, deadline, [&] { return m_state->activeJobs == 0; })
+            ? ShutdownStatus::Complete
+            : ShutdownStatus::TimedOut;
     }
 
 private:

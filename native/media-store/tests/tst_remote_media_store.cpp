@@ -190,34 +190,70 @@ private:
 // Thread-safe flags shared by fixture, server and response loops.
 struct TestSignals { std::atomic<bool> hold = false, entered = false, signedOut = false; };
 
-// RAII POSIX socket descriptor. One owning thread until moved.
+#ifdef _WIN32
+using SocketHandle = SOCKET;
+constexpr SocketHandle kInvalidSocket = INVALID_SOCKET;
+
+class WinsockScope {
+public:
+    WinsockScope() {
+        WSADATA wsa{};
+        if (::WSAStartup(MAKEWORD(2, 2), &wsa) != 0) throw std::runtime_error("WSAStartup failed");
+    }
+    ~WinsockScope() { ::WSACleanup(); }
+    WinsockScope(const WinsockScope&) = delete;
+    WinsockScope& operator=(const WinsockScope&) = delete;
+};
+
+int pollSocket(SocketHandle fd, short events, int timeoutMs) noexcept {
+    WSAPOLLFD pfd{};
+    pfd.fd = fd;
+    pfd.events = events;
+    return ::WSAPoll(&pfd, 1, timeoutMs);
+}
+#else
+using SocketHandle = int;
+constexpr SocketHandle kInvalidSocket = -1;
+
+struct WinsockScope {};
+
+int pollSocket(SocketHandle fd, short events, int timeoutMs) noexcept {
+    pollfd pfd{};
+    pfd.fd = fd;
+    pfd.events = events;
+    return ::poll(&pfd, 1, timeoutMs);
+}
+#endif
+
+// RAII portable socket descriptor. One owning thread until moved.
 class ScopedFd {
 public:
-    explicit ScopedFd(int fd = -1) noexcept : m_fd(fd) {}
+    explicit ScopedFd(SocketHandle fd = kInvalidSocket) noexcept : m_fd(fd) {}
     ~ScopedFd() { reset(); }
     ScopedFd(const ScopedFd&) = delete;
     ScopedFd& operator=(const ScopedFd&) = delete;
-    ScopedFd(ScopedFd&& other) noexcept : m_fd(std::exchange(other.m_fd, -1)) {}
+    ScopedFd(ScopedFd&& other) noexcept : m_fd(std::exchange(other.m_fd, kInvalidSocket)) {}
     ScopedFd& operator=(ScopedFd&& other) noexcept {
         if (this != &other) {
             reset();
-            m_fd = std::exchange(other.m_fd, -1);
+            m_fd = std::exchange(other.m_fd, kInvalidSocket);
         }
         return *this;
     }
-    int get() const noexcept { return m_fd; }
+    SocketHandle get() const noexcept { return m_fd; }
+    bool valid() const noexcept { return m_fd != kInvalidSocket; }
     void reset() noexcept {
-        if (m_fd >= 0) {
+        if (m_fd != kInvalidSocket) {
 #ifdef _WIN32
             ::closesocket(m_fd);
 #else
             ::close(m_fd);
 #endif
-            m_fd = -1;
+            m_fd = kInvalidSocket;
         }
     }
 private:
-    int m_fd = -1;
+    SocketHandle m_fd = kInvalidSocket;
 };
 
 #ifdef MSG_NOSIGNAL
@@ -226,7 +262,7 @@ constexpr int kSendFlags = MSG_NOSIGNAL;
 constexpr int kSendFlags = 0;
 #endif
 
-void suppressSigpipe(int fd) {
+void suppressSigpipe(SocketHandle fd) {
 #ifdef SO_NOSIGPIPE
     int one = 1;
     (void)::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
@@ -235,27 +271,33 @@ void suppressSigpipe(int fd) {
 #endif
 }
 
-bool sendAll(int fd, std::string_view data) {
+bool sendAll(SocketHandle fd, std::string_view data) {
     std::size_t off = 0;
     while (off < data.size()) {
+#ifdef _WIN32
+        const auto chunk = static_cast<int>(std::min<std::size_t>(data.size() - off, 65536));
+        const auto n = ::send(fd, data.data() + off, chunk, kSendFlags);
+#else
         const auto n = ::send(fd, data.data() + off, data.size() - off, kSendFlags);
+#endif
         if (n <= 0) return false;
         off += static_cast<std::size_t>(n);
     }
     return true;
 }
 
-std::optional<remote::Request> readHttpRequest(int fd, unsigned port, const std::atomic<bool>& stop) {
+std::optional<remote::Request> readHttpRequest(SocketHandle fd, unsigned port, const std::atomic<bool>& stop) {
     std::string buffer;
     std::array<char, 4096> chunk{};
     while (!stop.load()) {
-        pollfd pfd{};
-        pfd.fd = fd;
-        pfd.events = POLLIN;
-        const int ready = ::poll(&pfd, 1, 10);
+        const int ready = pollSocket(fd, POLLIN, 10);
         if (ready < 0) return std::nullopt;
         if (ready == 0) continue;
+#ifdef _WIN32
+        const auto n = ::recv(fd, chunk.data(), static_cast<int>(chunk.size()), 0);
+#else
         const auto n = ::recv(fd, chunk.data(), chunk.size(), 0);
+#endif
         if (n <= 0) return std::nullopt;
         buffer.append(chunk.data(), static_cast<std::size_t>(n));
         const auto end = buffer.find("\r\n\r\n");
@@ -298,9 +340,9 @@ public:
     LoopbackServer(std::function<remote::Response(const remote::Request&)> handler, std::shared_ptr<TestSignals> flags)
         : m_handler(std::move(handler)), m_signals(std::move(flags)) {
         m_listen = ScopedFd(::socket(AF_INET, SOCK_STREAM, 0));
-        if (m_listen.get() < 0) throw std::runtime_error("LOOPBACK_UNAVAILABLE: socket failed");
+        if (!m_listen.valid()) throw std::runtime_error("LOOPBACK_UNAVAILABLE: socket failed");
         int one = 1;
-        ::setsockopt(m_listen.get(), SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+        ::setsockopt(m_listen.get(), SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof(one));
         sockaddr_in addr{};
         addr.sin_family = AF_INET;
         addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -335,16 +377,13 @@ public:
 private:
     void acceptLoop() {
         while (!m_stop.load()) {
-            pollfd pfd{};
-            pfd.fd = m_listen.get();
-            pfd.events = POLLIN;
-            const int ready = ::poll(&pfd, 1, 10);
+            const int ready = pollSocket(m_listen.get(), POLLIN, 10);
             if (ready <= 0) continue;
-            const int peerFd = ::accept(m_listen.get(), nullptr, nullptr);
-            if (peerFd < 0) continue;
-            suppressSigpipe(peerFd);
+            ScopedFd peer(::accept(m_listen.get(), nullptr, nullptr));
+            if (!peer.valid()) continue;
+            suppressSigpipe(peer.get());
             std::lock_guard lock(m_workersMutex);
-            m_workers.emplace_back([this, fd = peerFd](std::stop_token) { handleClient(ScopedFd(fd)); });
+            m_workers.emplace_back([this, peer = std::move(peer)](std::stop_token) mutable { handleClient(std::move(peer)); });
         }
     }
 
@@ -894,6 +933,194 @@ void runProtocol(const std::string& test, bool loopback) {
         transport->send(remote::Request{.url = fixture.base + "/media/closed", .priority = Priority::Default}, {}, [&](Result<remote::Response> result) { replied.set_value(std::move(result)); }, {});
         auto result = replied.get_future().get();
         CHECK(!result && result.error().code == Errc::Cancelled && !result.error().retryable);
+    } else if (test == "net-watcher") {
+        // N-15a: slow signedOut callback must honor shutdown deadline and return TimedOut.
+        {
+            struct Gate {
+                std::mutex mutex;
+                std::condition_variable cv;
+                bool entered = false;
+                bool release = false;
+            };
+            auto gate = std::make_shared<Gate>();
+            auto transport = remote::makeNetTransport(2);
+            transport->watchSession([gate]() -> bool {
+                std::unique_lock lock(gate->mutex);
+                gate->entered = true;
+                gate->cv.notify_all();
+                gate->cv.wait_for(lock, std::chrono::seconds(5), [&] { return gate->release; });
+                return false;
+            }, {});
+            {
+                std::unique_lock lock(gate->mutex);
+                CHECK(gate->cv.wait_for(lock, std::chrono::seconds(2), [&] { return gate->entered; }));
+            }
+            const auto start = Clock::now();
+            const auto status = transport->shutdown(start + std::chrono::milliseconds(50));
+            const auto elapsed = Clock::now() - start;
+            {
+                std::lock_guard lock(gate->mutex);
+                gate->release = true;
+            }
+            gate->cv.notify_all();
+            CHECK(status == ShutdownStatus::TimedOut);
+            CHECK(elapsed < std::chrono::milliseconds(300));
+            CHECK(transport->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+        }
+        // N-15b: calling shutdown() from inside signedOut callback must not self-join deadlock.
+        {
+            auto transport = std::shared_ptr<remote::Transport>(remote::makeNetTransport(2));
+            auto done = std::make_shared<std::promise<ShutdownStatus>>();
+            auto future = done->get_future();
+            auto once = std::make_shared<std::atomic<bool>>(false);
+            std::weak_ptr<remote::Transport> weakT = transport;
+            transport->watchSession([weakT, done, once]() -> bool {
+                if (!once->exchange(true)) {
+                    if (auto live = weakT.lock()) {
+                        done->set_value(live->shutdown(Clock::now() + std::chrono::milliseconds(200)));
+                    }
+                }
+                return false;
+            }, {});
+            CHECK(future.wait_for(std::chrono::seconds(2)) == std::future_status::ready);
+            CHECK(future.get() == ShutdownStatus::Complete);
+            CHECK(transport->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+        }
+    } else if (test == "shared-lane") {
+        // N-18: destroying one store sharing an external Lane must NOT shut down the shared lane.
+        auto sharedLane = std::make_shared<Lane>(2);
+        auto makeWithLane = [&](const std::string& sub) {
+            remote::Options opts;
+            opts.baseUrl = fixture.base;
+            opts.cacheRoot = fixture.root / sub;
+            opts.accountKey = "account";
+            opts.work = sharedLane;
+            opts.transport = std::make_unique<InProcess>(fixture);
+            auto opened = remote::open(std::move(opts), MediaGrants{"", "", true, true, {}});
+            CHECK(opened);
+            return std::move(opened).value();
+        };
+        auto storeA = makeWithLane("cache-a");
+        auto storeB = makeWithLane("cache-b");
+        auto leaseA = acquire(*storeA, asset("shared-a"));
+        complete(leaseA);
+        storeA.reset();
+        CHECK(sharedLane->liveThreads() > 0);
+        auto leaseB = acquire(*storeB, asset("shared-b"));
+        complete(leaseB);
+        CHECK(readBytes(leaseB) == "media");
+        storeB.reset();
+        CHECK(sharedLane->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+    } else if (test == "inactivity-timeout") {
+        // N-16: stalled streamed response must abort with Timeout after streamInactivityTimeout,
+        // while an active transfer delivering chunks faster than the inactivity timeout completes.
+        // Local raw loopback server supporting /stall and /trickle.
+        struct StreamTestServer {
+            StreamTestServer(const StreamTestServer&) = delete;
+            StreamTestServer& operator=(const StreamTestServer&) = delete;
+            StreamTestServer(StreamTestServer&&) = delete;
+            StreamTestServer& operator=(StreamTestServer&&) = delete;
+            ScopedFd listen;
+            unsigned port = 0;
+            std::atomic<bool> stop{false};
+            std::mutex workersMutex;
+            std::vector<std::jthread> workers;
+            std::jthread accept;
+            StreamTestServer() {
+                listen = ScopedFd(::socket(AF_INET, SOCK_STREAM, 0));
+                if (!listen.valid()) throw std::runtime_error("LOOPBACK_UNAVAILABLE");
+                int one = 1;
+                ::setsockopt(listen.get(), SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof(one));
+                sockaddr_in addr{};
+                addr.sin_family = AF_INET;
+                addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+                if (::bind(listen.get(), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 || ::listen(listen.get(), 16) != 0) {
+                    throw std::runtime_error("LOOPBACK_UNAVAILABLE");
+                }
+                socklen_t len = sizeof(addr);
+                if (::getsockname(listen.get(), reinterpret_cast<sockaddr*>(&addr), &len) != 0) throw std::runtime_error("LOOPBACK_UNAVAILABLE");
+                port = ntohs(addr.sin_port);
+                accept = std::jthread([this](std::stop_token) {
+                    while (!stop.load()) {
+                        if (pollSocket(listen.get(), POLLIN, 10) <= 0) continue;
+                        ScopedFd peer(::accept(listen.get(), nullptr, nullptr));
+                        if (!peer.valid()) continue;
+                        suppressSigpipe(peer.get());
+                        std::lock_guard lock(workersMutex);
+                        workers.emplace_back([this, peer = std::move(peer)](std::stop_token) mutable {
+                            auto req = readHttpRequest(peer.get(), port, stop);
+                            if (!req) return;
+                            const auto path = urlPath(req->url);
+                            if (path == "/stall") {
+                                const std::string head = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 1024\r\n\r\n0123456789abcdef";
+                                if (!sendAll(peer.get(), head)) return;
+                                for (int i = 0; i < 500 && !stop.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                            } else if (path == "/trickle") {
+                                const std::string head = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 128\r\n\r\n";
+                                if (!sendAll(peer.get(), head)) return;
+                                for (int i = 0; i < 8 && !stop.load(); ++i) {
+                                    if (!sendAll(peer.get(), "0123456789abcdef")) return;
+                                    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+                                }
+                            }
+                        });
+                    }
+                });
+            }
+            ~StreamTestServer() {
+                stop.store(true);
+                if (accept.joinable()) accept.join();
+                listen.reset();
+                std::vector<std::jthread> w;
+                { std::lock_guard lock(workersMutex); w.swap(workers); }
+                for (auto& t : w) if (t.joinable()) t.join();
+            }
+            std::string base() const { return "http://127.0.0.1:" + std::to_string(port); }
+        };
+        StreamTestServer srv;
+        auto transport = remote::makeNetTransport(2, std::chrono::milliseconds(150));
+
+        // Part A: stalled server aborts with Errc::Timeout promptly.
+        {
+            std::promise<Result<remote::Response>> replied;
+            auto fut = replied.get_future();
+            const auto start = Clock::now();
+            transport->send(
+                remote::Request{.url = srv.base() + "/stall", .priority = Priority::Interactive},
+                [](Bytes, std::function<void(Result<void>)> ack) { ack({}); },
+                [&](Result<remote::Response> r) { replied.set_value(std::move(r)); },
+                {});
+            const bool done = fut.wait_for(std::chrono::milliseconds(1000)) == std::future_status::ready;
+            if (!done) {
+                (void)transport->shutdown(Clock::now() + std::chrono::milliseconds(200));
+                CHECK(false && "N-16 stalled stream did not time out");
+            }
+            const auto res = fut.get();
+            const auto elapsed = Clock::now() - start;
+            CHECK(!res && res.error().code == Errc::Timeout);
+            CHECK(elapsed < std::chrono::milliseconds(1000));
+        }
+
+        // Part B: active stream lasting > 150ms (8 * 40ms = ~320ms) succeeds!
+        {
+            std::promise<Result<remote::Response>> replied;
+            auto fut = replied.get_future();
+            std::size_t totalBytes = 0;
+            transport->send(
+                remote::Request{.url = srv.base() + "/trickle", .priority = Priority::Interactive},
+                [&totalBytes](Bytes bytes, std::function<void(Result<void>)> ack) {
+                    totalBytes += bytes.size();
+                    ack({});
+                },
+                [&](Result<remote::Response> r) { replied.set_value(std::move(r)); },
+                {});
+            CHECK(fut.wait_for(std::chrono::seconds(2)) == std::future_status::ready);
+            const auto res = fut.get();
+            CHECK(res && res.value().status == 200);
+            CHECK(totalBytes == 128);
+        }
+
+        CHECK(transport->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
     } else throw std::runtime_error("unknown protocol case");
 }
 
@@ -972,9 +1199,9 @@ public:
     ThrottledServer(std::shared_ptr<RangeOrigin> origin, double bandwidth)
         : m_origin(std::move(origin)), m_bandwidth(bandwidth), m_lastRefill(Clock::now()) {
         m_listen = ScopedFd(::socket(AF_INET, SOCK_STREAM, 0));
-        if (m_listen.get() < 0) throw std::runtime_error("LOOPBACK_UNAVAILABLE: socket failed");
+        if (!m_listen.valid()) throw std::runtime_error("LOOPBACK_UNAVAILABLE: socket failed");
         int one = 1;
-        ::setsockopt(m_listen.get(), SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+        ::setsockopt(m_listen.get(), SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof(one));
         sockaddr_in addr{};
         addr.sin_family = AF_INET;
         addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -1009,16 +1236,13 @@ public:
 private:
     void acceptLoop() {
         while (!m_stop.load()) {
-            pollfd pfd{};
-            pfd.fd = m_listen.get();
-            pfd.events = POLLIN;
-            const int ready = ::poll(&pfd, 1, 10);
+            const int ready = pollSocket(m_listen.get(), POLLIN, 10);
             if (ready <= 0) continue;
-            const int peerFd = ::accept(m_listen.get(), nullptr, nullptr);
-            if (peerFd < 0) continue;
-            suppressSigpipe(peerFd);
+            ScopedFd peer(::accept(m_listen.get(), nullptr, nullptr));
+            if (!peer.valid()) continue;
+            suppressSigpipe(peer.get());
             std::lock_guard lock(m_workersMutex);
-            m_workers.emplace_back([this, fd = peerFd](std::stop_token) { handleClient(ScopedFd(fd)); });
+            m_workers.emplace_back([this, peer = std::move(peer)](std::stop_token) mutable { handleClient(std::move(peer)); });
         }
     }
 
@@ -1240,6 +1464,90 @@ void runRangeLoopback(const std::string& test) {
         const auto deadline = Clock::now() + std::chrono::seconds(2);
         while (!f.partFiles().empty() && Clock::now() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(5));
         CHECK(f.partFiles().empty());
+    } else if (test == "refresh-single-worker") {
+        // N-17: refreshing an expired range URL must not deadlock on a 1-worker external Lane.
+        const fs::path dir = fs::temp_directory_path() / ("media-refresh-1w-" + std::to_string(std::random_device{}()));
+        fs::create_directories(dir);
+        struct DirGuard {
+            explicit DirGuard(fs::path p) : path(std::move(p)) {}
+            fs::path path;
+            DirGuard(const DirGuard&) = delete;
+            DirGuard& operator=(const DirGuard&) = delete;
+            DirGuard(DirGuard&&) = delete;
+            DirGuard& operator=(DirGuard&&) = delete;
+            ~DirGuard() { std::error_code ec; fs::remove_all(path, ec); }
+        } guard{dir};
+        auto oneWorker = std::make_shared<Lane>(1);
+        auto origin = std::make_shared<RangeOrigin>();
+        origin->body = pattern(4 * kBlock, 17);
+        std::atomic<int> getCalls{0};
+        // Socket-free transport: first assets.get returns /media/expired (403); refresh returns /media/fresh (206).
+        class RefreshTransport final : public remote::Transport {
+        public:
+            RefreshTransport(std::shared_ptr<RangeOrigin> origin, std::atomic<int>& getCalls)
+                : m_origin(std::move(origin)), m_getCalls(getCalls), m_net(2) {}
+            void send(remote::Request request, remote::Sink sink, remote::Reply reply, std::stop_token) override {
+                const auto priority = request.priority;
+                (void)m_net.post(priority, [this, request = std::move(request), sink = std::move(sink), reply = std::move(reply)](std::stop_token) mutable {
+                    const std::string path = urlPath(request.url);
+                    if (path == "/trpc/assets.get") {
+                        const int call = m_getCalls.fetch_add(1) + 1;
+                        std::size_t size = 0;
+                        { std::lock_guard lock(m_origin->mutex); size = m_origin->body.size(); }
+                        const std::string mediaUrl = call == 1 ? "/media/expired" : "/media/fresh";
+                        const Json obj{{"id", "exp"}, {"updated_at", "v1"}, {"size", double(size)}, {"get_url", mediaUrl}, {"content_type", "video/mp4"}};
+                        reply(remote::Response{200, {{"content-type", "application/json"}}, envelope(obj), true});
+                        return;
+                    }
+                    auto resp = serveRange(*m_origin, request);
+                    if (request.accept && !request.accept(resp.status, resp.headers)) {
+                        reply(detail::cancelled());
+                        return;
+                    }
+                    if (sink && !resp.body.empty()) {
+                        const auto span = std::as_bytes(std::span(resp.body));
+                        Bytes chunk(std::vector<std::byte>(span.begin(), span.end()));
+                        sink(std::move(chunk), [reply = std::move(reply), resp = std::move(resp)](Result<void> ack) mutable {
+                            if (!ack) reply(ack.error());
+                            else reply(std::move(resp));
+                        });
+                        return;
+                    }
+                    reply(std::move(resp));
+                });
+            }
+            ShutdownStatus shutdown(Clock::time_point deadline) override { return m_net.shutdown(deadline); }
+            void watchSession(std::function<bool()>, std::function<void()>) override {}
+        private:
+            std::shared_ptr<RangeOrigin> m_origin;
+            std::atomic<int>& m_getCalls;
+            Lane m_net;
+        };
+        remote::Options opts;
+        opts.baseUrl = "http://127.0.0.1:1";
+        opts.cacheRoot = dir / "cache-1w";
+        opts.accountKey = "account";
+        opts.work = oneWorker;
+        opts.transport = std::make_unique<RefreshTransport>(origin, getCalls);
+        auto opened = remote::open(std::move(opts), MediaGrants{"", "", true, true, {}});
+        CHECK(opened);
+        auto store = std::move(opened).value();
+        auto lease = std::move(store->acquire({MediaRef::Kind::Asset, "exp"}, {MediaUse::Picture, Priority::Interactive})).wait();
+        CHECK(lease);
+        auto reader = lease.value().openReader();
+        auto fut = std::async(std::launch::async, [&] { return readAt(*reader, 0, 1000); });
+        const bool ready = fut.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+        if (!ready) {
+            store->requestStop();
+            (void)store->shutdown(Clock::now() + std::chrono::milliseconds(200));
+            CHECK(false && "N-17 range URL refresh deadlocked on 1-worker external Lane");
+        }
+        auto data = fut.get();
+        CHECK(data && data.value() == origin->body.substr(0, 1000));
+        CHECK(getCalls.load() >= 2);
+        reader.reset();
+        store.reset();
+        CHECK(oneWorker->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
     } else throw std::runtime_error("unknown range loopback case");
 }
 
@@ -1251,9 +1559,11 @@ int main(int argc, char** argv) {
 #endif
     setThreadRole(ThreadRole::Worker);
     try {
+        WinsockScope winsock;
+        (void)winsock;
         CHECK(argc == 2);
         const std::string test = argv[1];
-        if (test.starts_with("loopback-range-")) {
+        if (test.starts_with("loopback-range-") || test == "refresh-single-worker") {
             runRangeLoopback(test);
         } else if (test.starts_with("loopback-")) {
             runProtocol(test.substr(9), true);

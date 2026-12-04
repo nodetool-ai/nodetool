@@ -1,4 +1,7 @@
+// Verify header compiles cleanly when Qt's `emit` macro is active (N-4).
+#define emit
 #include <nodetool/rows/fake.h>
+#undef emit
 
 #include <chrono>
 #include <condition_variable>
@@ -164,13 +167,13 @@ void watchCase() {
     std::vector<std::string> seen;
     {
         auto sub = f.rows->watch(Kind::Asset, receiver, [&seen](const RowEvent& ev) { seen.push_back(ev.id); });
-        f.server->emit({Kind::Asset, "a1", ChangeEvent::Updated, {"r1", 1}, "other"});
-        f.server->emit({Kind::Workflow, "w1", ChangeEvent::Updated, {"r1", 1}, "other"});
+        f.server->publish({Kind::Asset, "a1", ChangeEvent::Updated, {"r1", 1}, "other"});
+        f.server->publish({Kind::Workflow, "w1", ChangeEvent::Updated, {"r1", 1}, "other"});
         require(receiver->waitAndDrainOne(500ms), "asset event delivered");
         require(receiver->drainAll() == 0, "workflow event ignored");
         require(seen.size() == 1 && seen[0] == "a1", "saw a1");
     }
-    f.server->emit({Kind::Asset, "a2", ChangeEvent::Updated, {"r2", 1}, "other"});
+    f.server->publish({Kind::Asset, "a2", ChangeEvent::Updated, {"r2", 1}, "other"});
     receiver->drainAll();
     require(seen.size() == 1, "unsubscribed event silenced");
 }

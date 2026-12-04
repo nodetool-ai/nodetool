@@ -107,7 +107,7 @@ struct RowServer::State {
         return {};
     }
 
-    void emit(RowEvent event) {
+    void publish(RowEvent event) {
         std::vector<std::shared_ptr<Watch>> listeners;
         {
             std::lock_guard lock(mutex);
@@ -173,7 +173,7 @@ void RowServer::hold(bool on) {
     m_state->changed.notify_all();
 }
 
-void RowServer::emit(RowEvent event) { m_state->emit(std::move(event)); }
+void RowServer::publish(RowEvent event) { m_state->publish(std::move(event)); }
 
 bool RowServer::reading() const {
     std::lock_guard lock(m_state->mutex);

@@ -83,27 +83,91 @@ std::string_view documentTrpcRouterName(DocumentKind kind) noexcept {
     return {};
 }
 
+std::string_view listNextCursorKey(Kind kind) noexcept {
+    switch (kind) {
+    case Kind::Asset:
+    case Kind::Workflow:
+    case Kind::Thread:
+    case Kind::Message: return "next";
+    case Kind::Job: return "next_start_key";
+    case Kind::Script:
+    case Kind::Storyboard:
+    case Kind::ImageDocument:
+    case Kind::Timeline:
+    case Kind::Project:
+    case Kind::Entity:
+    case Kind::Setting: return {};
+    }
+    return {};
+}
+
 std::string serializeListOptions(const ListOptions& options) {
+    return serializeListOptions(Kind::Workflow, options);
+}
+
+std::string serializeListOptions(Kind kind, const ListOptions& options) {
     if (!options.rawQueryJson.empty()) return options.rawQueryJson;
+    std::string_view projectKey;
+    std::string_view cursorKey;
+    std::string_view limitKey;
+    switch (kind) {
+    case Kind::Asset:
+        projectKey = "project_id";
+        cursorKey = "cursor";
+        limitKey = "page_size";
+        break;
+    case Kind::Workflow:
+    case Kind::Thread:
+        projectKey = "project_id";
+        cursorKey = "cursor";
+        limitKey = "limit";
+        break;
+    case Kind::Job:
+        projectKey = "project_id";
+        cursorKey = "start_key";
+        limitKey = "limit";
+        break;
+    case Kind::Message:
+        cursorKey = "cursor";
+        limitKey = "limit";
+        break;
+    case Kind::Script:
+    case Kind::Storyboard:
+    case Kind::ImageDocument:
+    case Kind::Timeline:
+        projectKey = "projectId";
+        break;
+    case Kind::Project:
+    case Kind::Entity:
+    case Kind::Setting:
+        break;
+    }
+
     std::string out = "{";
     bool first = true;
     auto sep = [&] {
         if (!first) out += ',';
         first = false;
     };
-    if (!options.projectId.empty()) {
+    if (!options.projectId.empty() && !projectKey.empty()) {
         sep();
-        out += "\"project_id\":";
+        out += '"';
+        out += projectKey;
+        out += "\":";
         out += quoteJson(options.projectId);
     }
-    if (!options.cursor.empty()) {
+    if (!options.cursor.empty() && !cursorKey.empty()) {
         sep();
-        out += "\"cursor\":";
+        out += '"';
+        out += cursorKey;
+        out += "\":";
         out += quoteJson(options.cursor);
     }
-    if (options.limit) {
+    if (options.limit && !limitKey.empty()) {
         sep();
-        out += "\"limit\":";
+        out += '"';
+        out += limitKey;
+        out += "\":";
         out += std::to_string(*options.limit);
     }
     out += '}';

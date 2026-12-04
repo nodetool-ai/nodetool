@@ -71,9 +71,13 @@ struct Options {
     unsigned workThreads = 0;
     // Optional external work lane; when null, created from workThreads.
     std::shared_ptr<Lane> work;
+    // Post-connect inactivity timeout for streamed transfers (0 disables).
+    std::chrono::milliseconds streamInactivityTimeout = std::chrono::seconds(30);
     // Injection permits socket-free protocol tests or custom transports (e.g. nodetool_net).
     std::unique_ptr<Transport> transport;
 };
+
+using AsyncRefresh = std::function<void(std::stop_token, std::function<void(Result<std::string>)>)>;
 
 // Qt-free range fetcher adapter over Transport or Send. Lives in nodetool_media_store.
 // Handlers run on the transport's Net thread; transport must outlive the fetcher.
@@ -83,9 +87,12 @@ std::shared_ptr<cache::RangeFetcher> makeRangeFetcher(Transport& transport, std:
 std::shared_ptr<cache::RangeFetcher> makeRangeFetcher(Send send, std::string url,
     std::map<std::string, std::string> headers = {},
     std::function<Result<std::string>(std::stop_token)> refresh = {});
+std::shared_ptr<cache::RangeFetcher> makeRangeFetcherAsync(Send send, std::string url,
+    std::map<std::string, std::string> headers, AsyncRefresh refreshAsync);
 
 // Implemented in nodetool_media_store on top of nodetool_net (libcurl).
-std::unique_ptr<Transport> makeNetTransport(unsigned connections = 6);
+std::unique_ptr<Transport> makeNetTransport(unsigned connections = 6,
+    std::chrono::milliseconds streamInactivityTimeout = std::chrono::seconds(30));
 Result<std::unique_ptr<MediaStore>> open(Options options, MediaGrants grants);
 
 } // namespace nodetool::media::remote

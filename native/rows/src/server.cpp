@@ -454,15 +454,21 @@ public:
             return op;
         }
         const std::string proc = std::string(router) + ".list";
-        const std::string input = serializeListOptions(options);
-        m_state->query(proc, input, priority, completion.stopToken(), [completion](Result<Json> data) {
+        const std::string input = serializeListOptions(kind, options);
+        const auto cursorKey = listNextCursorKey(kind);
+        m_state->query(proc, input, priority, completion.stopToken(), [completion, cursorKey](Result<Json> data) {
             if (!data) {
                 completion.complete(data.error());
                 return;
             }
             std::string nextCursor;
             if (data.value().is_object()) {
-                nextCursor = jsonString(data.value(), "next_cursor");
+                if (!cursorKey.empty()) {
+                    nextCursor = jsonString(data.value(), cursorKey);
+                }
+                if (nextCursor.empty()) {
+                    nextCursor = jsonString(data.value(), "next_cursor");
+                }
                 if (nextCursor.empty()) {
                     nextCursor = jsonString(data.value(), "nextCursor");
                 }
