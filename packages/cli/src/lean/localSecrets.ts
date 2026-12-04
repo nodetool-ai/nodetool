@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
-import { open, readFile, realpath, rename, rm } from "node:fs/promises";
+import { existsSync, renameSync, rmSync } from "node:fs";
+import { open, readFile, realpath, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
@@ -56,26 +56,114 @@ async function migratedUsers(legacyPath: string): Promise<string[]> {
   }
 }
 
+const SECRET_STORE_LOCK_LOST_BRAND = Symbol.for(
+  "@nodetool-ai/cli/SecretStoreLockLostError"
+);
+
+export class SecretStoreLockLostError extends Error {
+  readonly [SECRET_STORE_LOCK_LOST_BRAND] = true;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "SecretStoreLockLostError";
+  }
+
+  static [Symbol.hasInstance](instance: unknown): boolean {
+    return (
+      typeof instance === "object" &&
+      instance !== null &&
+      SECRET_STORE_LOCK_LOST_BRAND in instance
+    );
+  }
+}
+
+function isLockLostError(err: unknown): boolean {
+  return err instanceof SecretStoreLockLostError;
+}
+
+interface MarkerCommitGuard {
+  readonly signal?: AbortSignal;
+  readonly assertHealthy?: (stage: string) => void;
+  readonly assertHealthyAsync?: (stage: string) => Promise<void>;
+  readonly beforeCommit?: () => Promise<void> | void;
+}
+
+function assertMarkerCommitSync(
+  stage: string,
+  guard?: MarkerCommitGuard
+): void {
+  if (guard?.signal?.aborted) {
+    const reason = guard.signal.reason;
+    if (reason instanceof SecretStoreLockLostError) {
+      throw reason;
+    }
+    throw new SecretStoreLockLostError(
+      reason instanceof Error
+        ? reason.message
+        : `Writer lock lost ${stage}`
+    );
+  }
+  guard?.assertHealthy?.(stage);
+}
+
+async function assertMarkerCommitAsync(
+  stage: string,
+  guard?: MarkerCommitGuard
+): Promise<void> {
+  assertMarkerCommitSync(stage, guard);
+  if (guard?.assertHealthyAsync) {
+    await guard.assertHealthyAsync(stage);
+  }
+  assertMarkerCommitSync(stage, guard);
+}
+
 async function writeMarkerAtomically(
   destinationPath: string,
-  users: readonly string[]
+  users: readonly string[],
+  guard?: MarkerCommitGuard
 ): Promise<void> {
+  await assertMarkerCommitAsync("before writing migration marker", guard);
   const payload = `${JSON.stringify({ migrated_users: [...users] }, null, 2)}\n`;
   const tempPath = `${destinationPath}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`;
   let created = false;
+  const cleanupTempSync = (): void => {
+    if (!created) return;
+    created = false;
+    try {
+      rmSync(tempPath, { force: true });
+    } catch {
+      // ignore best-effort temp cleanup errors
+    }
+  };
+  const onAbort = (): void => {
+    cleanupTempSync();
+  };
+  guard?.signal?.addEventListener("abort", onAbort, { once: true });
   try {
     const handle = await open(tempPath, "wx", 0o600);
     created = true;
     try {
+      assertMarkerCommitSync("while writing migration marker", guard);
       await handle.writeFile(payload, "utf8");
+      assertMarkerCommitSync("while syncing migration marker", guard);
       await handle.sync();
     } finally {
       await handle.close();
     }
-    await rename(tempPath, destinationPath);
+    if (guard?.beforeCommit) {
+      await guard.beforeCommit();
+    }
+    await assertMarkerCommitAsync("before committing migration marker", guard);
+    // Final synchronous ownership check IMMEDIATELY before atomic renameSync
+    // with zero awaits in between so lock loss aborts pending marker commits
+    // cleanly (`A1R5-8`).
+    assertMarkerCommitSync("before committing migration marker", guard);
+    renameSync(tempPath, destinationPath);
     created = false;
   } finally {
+    guard?.signal?.removeEventListener("abort", onAbort);
     if (created) {
+      created = false;
       await rm(tempPath, { force: true }).catch(() => undefined);
     }
   }
@@ -99,10 +187,14 @@ export interface MigrateLegacySecretsOptions {
    * the canonical marker (`A1R3-10`).
    */
   readonly extraMigratedUsers?: readonly string[];
+  /** Abort signal fired synchronously when writer.lock ownership is lost (`A1R5-8`). */
+  readonly signal?: AbortSignal;
   /** Invoked at key checkpoints to abort if writer.lock ownership was lost. */
   readonly assertHealthy?: (stage: string) => void;
   /** Async liveness check (e.g. helper PING) invoked before/after I/O steps. */
   readonly assertHealthyAsync?: (stage: string) => Promise<void>;
+  /** Optional hook invoked immediately before atomic marker rename (for deterministic testing). */
+  readonly beforeMarkerCommit?: () => Promise<void> | void;
   /** Tracks the currently open legacy repository so lock loss can close it immediately. */
   readonly onOpenLegacy?: (repository: Repository | null) => void;
 }
@@ -121,11 +213,14 @@ export async function migrateLegacySecrets(
   userId: string,
   options: MigrateLegacySecretsOptions = {}
 ): Promise<SecretMigration | null> {
+  const markerGuard: MarkerCommitGuard = {
+    signal: options.signal,
+    assertHealthy: options.assertHealthy,
+    assertHealthyAsync: options.assertHealthyAsync,
+    beforeCommit: options.beforeMarkerCommit
+  };
   const checkHealthy = async (stage: string): Promise<void> => {
-    options.assertHealthy?.(stage);
-    if (options.assertHealthyAsync) {
-      await options.assertHealthyAsync(stage);
-    }
+    await assertMarkerCommitAsync(stage, markerGuard);
   };
   if (!existsSync(legacyPath)) { return null; }
   const canonicalDone = await migratedUsers(legacyPath);
@@ -134,14 +229,18 @@ export async function migrateLegacySecrets(
     if (options.persistMarker !== false && done.length > canonicalDone.length) {
       await checkHealthy("before writing merged migration marker");
       try {
-        await writeMarkerAtomically(markerPath(legacyPath), done);
-      } catch {
+        await writeMarkerAtomically(markerPath(legacyPath), done, markerGuard);
+      } catch (err) {
+        if (isLockLostError(err) || options.signal?.aborted) {
+          throw err;
+        }
         // Read-only legacy directory: ignore best-effort marker merge.
       }
     }
     return null;
   }
   await checkHealthy("before opening legacy secret store");
+  assertMarkerCommitSync("before opening legacy secret store", markerGuard);
   const legacy = createSqliteRepository(legacyPath);
   options.onOpenLegacy?.(legacy);
   const copied: string[] = [];
@@ -164,8 +263,11 @@ export async function migrateLegacySecrets(
   if (options.persistMarker !== false) {
     await checkHealthy("before writing migration marker");
     try {
-      await writeMarkerAtomically(markerPath(legacyPath), [...done, userId]);
-    } catch {
+      await writeMarkerAtomically(markerPath(legacyPath), [...done, userId], markerGuard);
+    } catch (err) {
+      if (isLockLostError(err) || options.signal?.aborted) {
+        throw err;
+      }
       // A read-only legacy directory: the next run copies nothing new, because
       // every legacy key is now present in the shared store.
     }
@@ -178,33 +280,40 @@ export interface LocalSecretStoreOptions {
   readonly userId: string;
   /** Called once for each legacy database that contributed secrets. */
   readonly onMigrated?: (migration: SecretMigration, target: string) => void;
+  /** Optional hook invoked immediately before atomic marker rename (for deterministic testing). */
+  readonly beforeMarkerCommit?: () => Promise<void> | void;
 }
 
 function createLockGuardedRepository(
   repository: Repository,
-  assertHealthy: (stage: string) => Promise<void>
+  assertHealthy: (stage: string) => Promise<void>,
+  assertHealthySync: (stage: string) => void
 ): Repository {
   return {
     async list(kind, userId) {
       await assertHealthy("before listing secrets");
+      assertHealthySync("before listing secrets");
       const result = await repository.list(kind, userId);
       await assertHealthy("while listing secrets");
       return result;
     },
     async get(kind, userId, id) {
       await assertHealthy("before reading secret");
+      assertHealthySync("before reading secret");
       const result = await repository.get(kind, userId, id);
       await assertHealthy("while reading secret");
       return result;
     },
     async put(kind, userId, document) {
       await assertHealthy("before writing secret");
+      assertHealthySync("before writing secret");
       const result = await repository.put(kind, userId, document);
       await assertHealthy("while writing secret");
       return result;
     },
     async delete(kind, userId, id) {
       await assertHealthy("before deleting secret");
+      assertHealthySync("before deleting secret");
       const result = await repository.delete(kind, userId, id);
       await assertHealthy("while deleting secret");
       return result;
@@ -302,6 +411,7 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
   const sortedLockDirs = [...lockDirs].sort();
 
   const acquiredLocks: WriterLockHandle[] = [];
+  const lockLossController = new AbortController();
   let lockLostReason: string | null = null;
   let repository: Repository | null = null;
   let repositoryClosed = false;
@@ -324,8 +434,8 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
     }
   };
 
-  const makeLockLostError = (stage: string): Error =>
-    new Error(
+  const makeLockLostError = (stage: string): SecretStoreLockLostError =>
+    new SecretStoreLockLostError(
       lockLostReason
         ? `Writer lock lost ${stage}: ${lockLostReason}`
         : `Writer lock lost ${stage}`
@@ -335,7 +445,10 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
     const anyLost = acquiredLocks.some(
       lock => lock.isLost || (typeof lock.isAliveSync === "function" && !lock.isAliveSync())
     );
-    if (lockLostReason !== null || anyLost) {
+    if (lockLostReason !== null || lockLossController.signal.aborted || anyLost) {
+      if (!lockLossController.signal.aborted) {
+        lockLossController.abort(makeLockLostError(stage));
+      }
       closeOpenRepositoriesImmediately();
       throw makeLockLostError(stage);
     }
@@ -350,6 +463,9 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
           if (lockLostReason === null) {
             lockLostReason = `${lock.lockPath} helper is no longer alive`;
           }
+          if (!lockLossController.signal.aborted) {
+            lockLossController.abort(makeLockLostError(stage));
+          }
           closeOpenRepositoriesImmediately();
           throw makeLockLostError(stage);
         }
@@ -361,8 +477,19 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
   const onLockLost = (reason: string): void => {
     if (lockLostReason !== null) { return; }
     lockLostReason = reason;
+    const err = makeLockLostError("during secret store operation");
+    if (!lockLossController.signal.aborted) {
+      lockLossController.abort(err);
+    }
     closeOpenRepositoriesImmediately();
-    rejectOnLockLoss?.(makeLockLostError("during secret store operation"));
+    rejectOnLockLoss?.(err);
+  };
+
+  const markerGuard: MarkerCommitGuard = {
+    signal: lockLossController.signal,
+    assertHealthy: assertLockHealthy,
+    assertHealthyAsync: assertLockHealthyAsync,
+    beforeCommit: options.beforeMarkerCommit
   };
 
   const awaitWithLockGuard = async <R>(stage: string, work: () => Promise<R>): Promise<R> => {
@@ -387,14 +514,19 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
     }
 
     await assertLockHealthyAsync("before opening database");
+    assertLockHealthy("before opening database");
     repository = createSqliteRepository(effectiveTarget);
     await assertLockHealthyAsync("while opening database");
 
-    const guardedRepository = createLockGuardedRepository(repository, assertLockHealthyAsync);
+    const guardedRepository = createLockGuardedRepository(
+      repository,
+      assertLockHealthyAsync,
+      assertLockHealthy
+    );
     for (const marker of markersToSync) {
       await assertLockHealthyAsync("before merging alias migration marker");
       // Re-read BOTH markers UNDER the multi-directory lock, merge all
-      // `migrated_users`, and write each marker via unique temp + atomic rename (A1R4-9).
+      // `migrated_users`, and write each marker via unique temp + atomic rename (A1R4-9, A1R5-8).
       const latestCanonical = await migratedUsers(marker.canonicalDbPath);
       const latestAlias =
         marker.aliasMarkerPath !== null && existsSync(marker.aliasMarkerPath)
@@ -402,8 +534,11 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
           : [];
       const combined = [...new Set([...latestCanonical, ...latestAlias])];
       try {
-        await writeMarkerAtomically(markerPath(marker.canonicalDbPath), combined);
-      } catch {
+        await writeMarkerAtomically(markerPath(marker.canonicalDbPath), combined, markerGuard);
+      } catch (err) {
+        if (isLockLostError(err) || lockLossController.signal.aborted || lockLostReason !== null) {
+          throw err;
+        }
         // Read-only canonical legacy directory: ignore best-effort marker merge.
       }
       if (
@@ -412,8 +547,11 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
         existsSync(marker.aliasMarkerPath)
       ) {
         try {
-          await writeMarkerAtomically(marker.aliasMarkerPath, combined);
-        } catch {
+          await writeMarkerAtomically(marker.aliasMarkerPath, combined, markerGuard);
+        } catch (err) {
+          if (isLockLostError(err) || lockLossController.signal.aborted || lockLostReason !== null) {
+            throw err;
+          }
           // Read-only alias directory: ignore best-effort marker merge.
         }
       }
@@ -430,8 +568,10 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
           migrateLegacySecrets(guardedRepository, item.canonicalDbPath, options.userId, {
             persistMarker: !targetSpec.transient,
             extraMigratedUsers: latestAliasUnderLock,
+            signal: lockLossController.signal,
             assertHealthy: assertLockHealthy,
             assertHealthyAsync: assertLockHealthyAsync,
+            beforeMarkerCommit: options.beforeMarkerCommit,
             onOpenLegacy: (repo) => { activeLegacyRepo = repo; }
           })
       );
@@ -446,8 +586,11 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
         const latestAlias = await migratedUsers(item.rawPath);
         const combined = [...new Set([...latestCanonical, ...latestAlias])];
         try {
-          await writeMarkerAtomically(item.aliasMarkerPath, combined);
-        } catch {
+          await writeMarkerAtomically(item.aliasMarkerPath, combined, markerGuard);
+        } catch (err) {
+          if (isLockLostError(err) || lockLossController.signal.aborted || lockLostReason !== null) {
+            throw err;
+          }
           // Read-only alias directory: ignore best-effort marker sync.
         }
       }

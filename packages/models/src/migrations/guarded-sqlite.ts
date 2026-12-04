@@ -11,6 +11,7 @@ import { dirname } from "node:path";
 import Database from "better-sqlite3";
 import { SQLiteMigrationAdapter, type SqlParams } from "./db-adapter.js";
 import { MigrationRunner } from "./runner.js";
+import { registerSqliteBaselineAliveGuard } from "./sqlite-baseline.js";
 import type { MigrationDef } from "./versions.js";
 
 export interface CloseableSqliteHandle {
@@ -84,6 +85,7 @@ export class AbortableSQLiteMigrationAdapter extends SQLiteMigrationAdapter {
     this.lockHandle = options.lockHandle ?? null;
     this.assertLockAlive = options.assertLockAlive;
     this.verifyLockAlive = options.verifyLockAlive;
+    registerSqliteBaselineAliveGuard(db, () => this.assertAliveSync());
   }
 
   private closeDatabaseBestEffort(): void {
@@ -156,6 +158,7 @@ export class AbortableSQLiteMigrationAdapter extends SQLiteMigrationAdapter {
 
   override async execute(sql: string, params?: SqlParams): Promise<void> {
     await this.assertAliveAsync();
+    this.assertAliveSync();
     return super.execute(sql, params);
   }
 
@@ -164,6 +167,7 @@ export class AbortableSQLiteMigrationAdapter extends SQLiteMigrationAdapter {
     params?: SqlParams
   ): ReturnType<SQLiteMigrationAdapter["fetchone"]> {
     await this.assertAliveAsync();
+    this.assertAliveSync();
     return super.fetchone(sql, params);
   }
 
@@ -172,11 +176,13 @@ export class AbortableSQLiteMigrationAdapter extends SQLiteMigrationAdapter {
     params?: SqlParams
   ): ReturnType<SQLiteMigrationAdapter["fetchall"]> {
     await this.assertAliveAsync();
+    this.assertAliveSync();
     return super.fetchall(sql, params);
   }
 
   override async commit(): Promise<void> {
     await this.assertAliveAsync();
+    this.assertAliveSync();
     return super.commit();
   }
 
@@ -192,6 +198,7 @@ export class AbortableSQLiteMigrationAdapter extends SQLiteMigrationAdapter {
 
   override async getColumns(tableName: string): Promise<string[]> {
     await this.assertAliveAsync();
+    this.assertAliveSync();
     return super.getColumns(tableName);
   }
 }
@@ -248,16 +255,22 @@ export async function runGuardedSqliteMigration(
     }
   }
 
+  // Synchronous check immediately before opening SQLite with zero awaits in between (`A1R5-1`).
+  ensureLockAliveSync();
   const sqlite = new Database(dbPath);
   onOpenConnection?.(sqlite);
 
   let onAbortListener: (() => void) | null = null;
   try {
     await ensureLockAlive();
+    // Synchronous check immediately before pragmas with zero awaits in between (`A1R5-1`).
+    ensureLockAliveSync();
     // Configure busy_timeout BEFORE switching journal_mode = WAL so a brief
     // reader on a rollback-mode DB cannot cause an immediate SQLITE_BUSY (A1R3-17).
     sqlite.pragma("busy_timeout = 30000");
+    ensureLockAliveSync();
     sqlite.pragma("journal_mode = WAL");
+    ensureLockAliveSync();
     sqlite.pragma("synchronous = NORMAL");
 
     const adapter = new AbortableSQLiteMigrationAdapter(sqlite, {
@@ -293,6 +306,7 @@ export async function runGuardedSqliteMigration(
 
     return await Promise.race([migrationWork, abortPromise]);
   } finally {
+    registerSqliteBaselineAliveGuard(sqlite, null);
     if (onAbortListener) {
       signal.removeEventListener("abort", onAbortListener);
     }

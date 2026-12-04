@@ -215,8 +215,13 @@ export async function assertNotReservedDbControlFile(
         candidateControlNames.add(entry);
       }
     }
-  } catch {
-    // Directory may not be readable or may not exist yet; fall back to canonical names.
+  } catch (err) {
+    // Only ignore ENOENT (confirmed missing directory); propagate EACCES/EPERM
+    // and other errors so unlistable directories cannot bypass dangling-link
+    // checks (`A1R5-14`).
+    if (!isErrnoCode(err, "ENOENT")) {
+      throw err;
+    }
   }
 
   for (const controlFile of candidateControlNames) {
@@ -379,6 +384,15 @@ export function discoveryAttemptTempPrefix(attemptId: string): string {
   return `${SERVER_INSTANCE_FILE}.attempt-${attemptId}.`;
 }
 
+export interface WriterLockLossControl {
+  /**
+   * Forcefully terminate (`SIGKILL`) any still-live lock helper and await
+   * confirmed process exit so stopped helpers (`SIGSTOP`) cannot continue
+   * holding `writer.lock` past parent exit (`A1R5-6`).
+   */
+  terminateLostHelper(): Promise<void>;
+}
+
 export interface WriterLockHandle {
   readonly lockPath: string;
   readonly dbDir: string;
@@ -409,6 +423,11 @@ export interface WriterLockHandle {
    * synchronous `process.on("exit")` handlers (requires `server.instance.lock`).
    */
   removeDiscoveryNoWait(expectedSecret: string): void;
+  /**
+   * Forcefully terminate (`SIGKILL`) a lost/unresponsive lock helper and wait
+   * for confirmed exit (`A1R5-6`). Call only AFTER all writers have closed SQLite.
+   */
+  terminateLostHelper(): Promise<void>;
   release(): Promise<void>;
 }
 
@@ -423,10 +442,11 @@ export interface TryAcquireWriterLockOptions {
    * Invoked if the lock helper exits unexpectedly or loses RPC liveness before
    * `release()` is called. May return a Promise: when a still-live helper is
    * being retired after an RPC timeout, the helper is terminated only AFTER
-   * `onLost` resolves so writers can finish closing SQLite while `writer.lock`
-   * remains held (`A1R4-7`).
+   * `onLost` resolves (or when `control.terminateLostHelper()` is explicitly
+   * awaited after closing SQLite) so writers can finish closing SQLite while
+   * `writer.lock` remains held (`A1R4-7`, `A1R5-6`).
    */
-  onLost?: (reason: string) => void | Promise<void>;
+  onLost?: (reason: string, control?: WriterLockLossControl) => void | Promise<void>;
 }
 
 export interface AcquireWriterLockOptions extends TryAcquireWriterLockOptions {
@@ -486,6 +506,8 @@ export interface SpawnSpec {
 const PERL_LOCK_SCRIPT = `
 use strict;
 use warnings;
+use B ();
+use Errno;
 use Fcntl qw(:DEFAULT :flock);
 use IO::Handle;
 use MIME::Base64 qw(decode_base64);
@@ -577,10 +599,27 @@ while (my $line = <STDIN>) {
         close($rfh);
         if (defined $raw) {
           my $decoded = eval { JSON::PP::decode_json($raw) };
-          if (ref($decoded) eq 'HASH' && defined($decoded->{secret}) && !ref($decoded->{secret}) && $decoded->{secret} eq $expected) {
-            unlink($target);
+          if (ref($decoded) eq 'HASH' && exists($decoded->{secret}) && defined($decoded->{secret}) && !ref($decoded->{secret})) {
+            my $flags = B::svref_2object(\\$decoded->{secret})->FLAGS;
+            if (($flags & B::SVf_POK) && !($flags & (B::SVf_IOK | B::SVf_NOK))) {
+              my $a = $decoded->{secret};
+              utf8::encode($a);
+              my $b = $expected;
+              utf8::encode($b);
+              if (length($a) == length($b)) {
+                my $diff = 0;
+                for (my $i = 0; $i < length($a); $i++) {
+                  $diff |= ord(substr($a, $i, 1)) ^ ord(substr($b, $i, 1));
+                }
+                if ($diff == 0) {
+                  unlink($target) or ($!{ENOENT} or die "unlink: $!");
+                }
+              }
+            }
           }
         }
+      } else {
+        die "open: $!" unless $!{ENOENT};
       }
       1;
     };
@@ -690,15 +729,21 @@ try:
             target = os.fsdecode(base64.b64decode(parts[2]))
             expected = parts[3]
             try:
-                if os.path.exists(target):
+                try:
                     with open(target, "rb") as rfh:
                         raw = rfh.read()
+                except FileNotFoundError:
+                    raw = None
+                if raw is not None:
                     try:
                         decoded = json.loads(raw.decode("utf-8"))
                     except Exception:
                         decoded = None
-                    if isinstance(decoded, dict) and isinstance(decoded.get("secret"), str) and hmac.compare_digest(decoded["secret"], expected):
-                        os.unlink(target)
+                    if isinstance(decoded, dict) and isinstance(decoded.get("secret"), str) and hmac.compare_digest(decoded["secret"].encode("utf-8"), expected.encode("utf-8")):
+                        try:
+                            os.unlink(target)
+                        except FileNotFoundError:
+                            pass
                 sys.stdout.write(f"{req_id}\\tOK\\n")
                 sys.stdout.flush()
             except Exception as exc:
@@ -855,8 +900,24 @@ try {
           $raw = [System.IO.File]::ReadAllText($target, [System.Text.Encoding]::UTF8)
           $parsed = $null
           try { $parsed = $raw | ConvertFrom-Json } catch {}
-          if ($parsed -ne $null -and $parsed.secret -is [string] -and $parsed.secret -ceq $expected) {
-            [System.IO.File]::Delete($target)
+          if ($parsed -ne $null -and $parsed -is [System.Management.Automation.PSCustomObject]) {
+            $secretProp = $parsed.PSObject.Properties.Match('secret') | Where-Object { $_.Name -ceq 'secret' } | Select-Object -First 1
+            if ($secretProp -ne $null -and $secretProp.Value -is [string]) {
+              $a = [System.Text.Encoding]::UTF8.GetBytes($secretProp.Value)
+              $b = [System.Text.Encoding]::UTF8.GetBytes($expected)
+              if ($a.Length -eq $b.Length) {
+                $diff = 0
+                for ($i = 0; $i -lt $a.Length; $i++) {
+                  $diff = $diff -bor ($a[$i] -bxor $b[$i])
+                }
+                if ($diff -eq 0) {
+                  try {
+                    [System.IO.File]::Delete($target)
+                  } catch [System.IO.FileNotFoundException] {
+                  }
+                }
+              }
+            }
           }
         }
         [Console]::Out.WriteLine("$reqId\`tOK")
@@ -896,26 +957,36 @@ for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) {
 const lockPath = process.argv[1];
 const meta = process.argv[2] ?? "";
 const lockFd = Number(process.env.NODETOOL_FLOCK_FD);
-let hasLockFd = Number.isInteger(lockFd) && lockFd >= 3;
-if (hasLockFd) {
-  try {
-    hasLockFd = fs.fstatSync(lockFd).isFile();
-  } catch {
-    hasLockFd = false;
-  }
+if (!Number.isInteger(lockFd) || lockFd < 3) {
+  process.stderr.write("invalid or missing NODETOOL_FLOCK_FD\\n");
+  process.exit(2);
+}
+let fdStat;
+let pathStat;
+try {
+  fdStat = fs.fstatSync(lockFd);
+  pathStat = fs.statSync(lockPath);
+} catch (err) {
+  process.stderr.write("failed to stat lock fd or path: " + (err && err.message ? err.message : String(err)) + "\\n");
+  process.exit(2);
+}
+if (
+  !fdStat.isFile() ||
+  !pathStat.isFile() ||
+  fdStat.dev !== pathStat.dev ||
+  fdStat.ino !== pathStat.ino
+) {
+  process.stderr.write("inherited lock fd does not match lock file\\n");
+  process.exit(2);
 }
 const writeLockMeta = (content) => {
   const buf = Buffer.from(content, "utf8");
-  if (hasLockFd) {
-    fs.ftruncateSync(lockFd, 0);
-    let off = 0;
-    while (off < buf.length) {
-      off += fs.writeSync(lockFd, buf, off, buf.length - off, off);
-    }
-    fs.fsyncSync(lockFd);
-  } else {
-    fs.writeFileSync(lockPath, buf, { mode: 0o600 });
+  fs.ftruncateSync(lockFd, 0);
+  let off = 0;
+  while (off < buf.length) {
+    off += fs.writeSync(lockFd, buf, off, buf.length - off, off);
   }
+  fs.fsyncSync(lockFd);
 };
 writeLockMeta(meta);
 process.stdout.write("LOCKED\\n");
@@ -1019,7 +1090,11 @@ rl.on("line", (line) => {
           const a = Buffer.from(decoded.secret, "utf8");
           const b = Buffer.from(expected, "utf8");
           if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
-            fs.unlinkSync(target);
+            try {
+              fs.unlinkSync(target);
+            } catch (unlinkErr) {
+              if (!unlinkErr || unlinkErr.code !== "ENOENT") throw unlinkErr;
+            }
           }
         }
       }
@@ -1034,11 +1109,7 @@ rl.on("line", (line) => {
 });
 rl.on("close", () => {
   try {
-    if (hasLockFd) {
-      fs.ftruncateSync(lockFd, 0);
-    } else {
-      fs.truncateSync(lockPath, 0);
-    }
+    fs.ftruncateSync(lockFd, 0);
   } catch {}
   process.exit(0);
 });
@@ -1046,19 +1117,46 @@ rl.on("close", () => {
 
 /**
  * POSIX shell bootstrap for the Linux `flock` fallback: opens the lock file on
- * fd 9, acquires a non-blocking `flock -n 9` on that fd, and `exec`s Node in
- * place so the single PID tracked by `child.pid` directly holds the locked fd
- * and runs the JSON-safe RPC loop (`A1R4-11`, `A1R4-12`).
+ * fd 9, acquires a non-blocking `flock -n -E 75 9` on that fd (distinguishing
+ * lock contention from real `flock` errors like `ENOLCK`/`EOPNOTSUPP`,
+ * `A1R5-17`), and `exec`s Node in place so the single PID tracked by
+ * `child.pid` directly holds the locked fd and runs the JSON-safe RPC loop
+ * (`A1R4-11`, `A1R4-12`, `A1R5-7`).
  */
 export const FLOCK_SH_LOCK_SCRIPT = `
 trap "" INT TERM HUP
 command -v flock >/dev/null 2>&1 || exit 127
 umask 077
 exec 9<>"$1" || exit 2
-if ! flock -n 9; then
-  holder=$(head -c 4096 "$1" 2>/dev/null | tr '\\r\\n' ' ')
-  printf "BUSY\\t%s\\n" "$holder"
-  exit 0
+flock_err=$(flock -n -E 75 9 2>&1)
+flock_rc=$?
+if [ "$flock_rc" -ne 0 ]; then
+  if [ "$flock_rc" -eq 75 ]; then
+    holder=$(head -c 4096 "$1" 2>/dev/null | tr '\\r\\n' ' ')
+    printf "BUSY\\t%s\\n" "$holder"
+    exit 0
+  fi
+  case "$flock_err" in
+    *"invalid option"*|*"unrecognized option"*|*"unknown option"*|*"Usage:"*|*"usage:"*)
+      flock_err=$(flock -n 9 2>&1)
+      flock_rc=$?
+      if [ "$flock_rc" -ne 0 ]; then
+        if [ "$flock_rc" -eq 1 ] && [ -z "$flock_err" ]; then
+          holder=$(head -c 4096 "$1" 2>/dev/null | tr '\\r\\n' ' ')
+          printf "BUSY\\t%s\\n" "$holder"
+          exit 0
+        fi
+        err_line=$(printf "%s" "$flock_err" | tr '\\r\\n' ' ')
+        printf "ERR\\t%s\\n" "\${err_line:-flock exited $flock_rc}"
+        exit "$flock_rc"
+      fi
+      ;;
+    *)
+      err_line=$(printf "%s" "$flock_err" | tr '\\r\\n' ' ')
+      printf "ERR\\t%s\\n" "\${err_line:-flock exited $flock_rc}"
+      exit "$flock_rc"
+      ;;
+  esac
 fi
 NODETOOL_FLOCK_FD=9 exec "$2" -e "$3" "$1" "$4"
 `;
@@ -1137,6 +1235,7 @@ function candidateLockHelpers(lockPath: string, metadata: string): SpawnSpec[] {
 
 export interface ProcessStateCheckDeps {
   readonly platform?: NodeJS.Platform;
+  readonly currentPid?: number;
   readonly existsSync?: (path: string) => boolean;
   readonly readFileSync?: (path: string, encoding: BufferEncoding) => string;
   readonly spawnSync?: typeof spawnSync;
@@ -1147,9 +1246,10 @@ export interface ProcessStateCheckDeps {
  * (where `process.kill(pid, 0)` still succeeds until Node reaps it via `waitpid`).
  *
  * On Linux, distinguishes missing `/proc` (container without mounted procfs)
- * from a missing `/proc/<pid>/stat` entry so unmounted procfs falls back
- * cleanly to `ps` + pipe `ping()` instead of misclassifying a live helper as
- * dead (`A1R4-16`).
+ * AND host procfs mounted into a private PID namespace (`/proc/self/stat` PID
+ * !== `process.pid`, `A1R5-15`) from a missing `/proc/<pid>/stat` entry so
+ * mismatched/unmounted procfs falls back cleanly to child handle + signal probe
+ * + RPC `ping()` instead of misclassifying a live helper as dead (`A1R4-16`).
  */
 export function isPosixProcessZombieOrGoneSync(
   pid: number,
@@ -1157,6 +1257,7 @@ export function isPosixProcessZombieOrGoneSync(
 ): boolean {
   const platform = deps.platform ?? process.platform;
   if (platform === "win32") return false;
+  const currentPid = deps.currentPid ?? process.pid;
   const checkExists = deps.existsSync ?? existsSync;
   const readTextFile = deps.readFileSync ?? readFileSync;
   const runSpawnSync = deps.spawnSync ?? spawnSync;
@@ -1164,21 +1265,42 @@ export function isPosixProcessZombieOrGoneSync(
   if (platform === "linux") {
     const procAvailable = checkExists("/proc") && checkExists("/proc/self/stat");
     if (procAvailable) {
+      let selfStatReadable = false;
+      let selfPidMatches = false;
       try {
-        const stat = readTextFile(`/proc/${pid}/stat`, "utf8");
-        const rparen = stat.lastIndexOf(")");
-        if (rparen !== -1) {
-          const state = stat.slice(rparen + 1).trimStart()[0];
-          if (state === "Z" || state === "X" || state === "x") {
+        const selfStat = readTextFile("/proc/self/stat", "utf8");
+        selfStatReadable = true;
+        const firstSpace = selfStat.indexOf(" ");
+        const parsedSelfPid = Number(
+          firstSpace === -1 ? selfStat.trim() : selfStat.slice(0, firstSpace)
+        );
+        selfPidMatches = Number.isInteger(parsedSelfPid) && parsedSelfPid === currentPid;
+      } catch {
+        selfStatReadable = false;
+      }
+      if (selfStatReadable && !selfPidMatches) {
+        // Host `/proc` mounted in a private PID namespace: PIDs in `/proc` (and
+        // `ps`, which reads `/proc`) do not correspond to our PID namespace.
+        // Fall back to child handle + signal probe + RPC `ping()` (`A1R5-15`).
+        return false;
+      }
+      if (selfPidMatches) {
+        try {
+          const stat = readTextFile(`/proc/${pid}/stat`, "utf8");
+          const rparen = stat.lastIndexOf(")");
+          if (rparen !== -1) {
+            const state = stat.slice(rparen + 1).trimStart()[0];
+            if (state === "Z" || state === "X" || state === "x") {
+              return true;
+            }
+          }
+          return false;
+        } catch (err) {
+          if (isErrnoCode(err, "ENOENT", "ESRCH") && checkExists("/proc/self/stat")) {
             return true;
           }
+          // Otherwise fall back to `ps` below.
         }
-        return false;
-      } catch (err) {
-        if (isErrnoCode(err, "ENOENT", "ESRCH") && checkExists("/proc/self/stat")) {
-          return true;
-        }
-        // Otherwise fall back to `ps` below.
       }
     }
   }
@@ -1192,7 +1314,7 @@ export function isPosixProcessZombieOrGoneSync(
     if (platform === "linux") {
       // On Linux without procfs, `ps` itself exits non-zero. Verify `ps` can
       // inspect our own PID before concluding `pid` is gone.
-      const selfRes = runSpawnSync(psPath, ["-o", "stat=", "-p", String(process.pid)], {
+      const selfRes = runSpawnSync(psPath, ["-o", "stat=", "-p", String(currentPid)], {
         encoding: "utf8",
         timeout: 1_000
       });
@@ -1267,6 +1389,13 @@ function attemptHelper(spec: SpawnSpec): Promise<AttemptResult> {
         const holder = line.slice("BUSY".length).trim() || undefined;
         child.stdin?.end();
         finish({ status: "busy", holder });
+      } else if (line.startsWith("ERR\t")) {
+        const detail = line.slice("ERR\t".length).trim() || "helper error";
+        child.stdin?.end();
+        finish({
+          status: "unavailable",
+          error: new Error(`writer.lock helper (${spec.command}) failed: ${detail}`)
+        });
       }
     };
     child.stdout?.on("data", onStdout);
@@ -1313,33 +1442,91 @@ async function releaseChild(
   expectedMetadata?: WriterLockMetadata,
   options: { forceKill?: boolean } = {}
 ): Promise<void> {
+  let confirmedExited = child.exitCode !== null || child.signalCode !== null;
   try {
-    if (child.exitCode === null && child.signalCode === null) {
+    if (!confirmedExited) {
       child.ref();
-      await new Promise<void>((resolveExit) => {
+      await new Promise<void>((resolveExit, rejectExit) => {
         let done = false;
         let escalateTimer: NodeJS.Timeout | null = null;
-        let fallbackTimer: NodeJS.Timeout | null = null;
+        let recheckInterval: NodeJS.Timeout | null = null;
+        const cleanup = () => {
+          if (escalateTimer) {
+            clearTimeout(escalateTimer);
+            escalateTimer = null;
+          }
+          if (recheckInterval) {
+            clearInterval(recheckInterval);
+            recheckInterval = null;
+          }
+          child.off("exit", finish);
+          child.off("close", finish);
+        };
         const finish = () => {
           if (done) return;
           done = true;
-          if (escalateTimer) clearTimeout(escalateTimer);
-          if (fallbackTimer) clearTimeout(fallbackTimer);
-          child.off("exit", finish);
-          child.off("close", finish);
+          confirmedExited = true;
+          cleanup();
           resolveExit();
         };
-        const killHard = () => {
+        const fail = (err: unknown) => {
+          if (done) return;
+          done = true;
+          cleanup();
+          rejectExit(err instanceof Error ? err : new Error(String(err)));
+        };
+        const sendKill = (signal: NodeJS.Signals): boolean => {
+          if (child.exitCode !== null || child.signalCode !== null) {
+            finish();
+            return false;
+          }
           try {
-            child.kill("SIGKILL");
+            const ok = child.kill(signal);
+            if (!ok && child.exitCode === null && child.signalCode === null && child.pid !== undefined) {
+              try {
+                process.kill(child.pid, signal);
+              } catch (probeErr) {
+                if (isErrnoCode(probeErr, "ESRCH")) {
+                  finish();
+                  return false;
+                }
+                fail(probeErr);
+                return false;
+              }
+            }
+            return true;
           } catch (err) {
             if (isErrnoCode(err, "ESRCH")) {
               finish();
-              return;
+              return false;
             }
+            fail(err);
+            return false;
           }
-          fallbackTimer = setTimeout(finish, 2_000);
-          fallbackTimer.unref?.();
+        };
+        const killHard = () => {
+          if (!sendKill("SIGKILL")) return;
+          // NEVER resolve early while the helper is still alive (`A1R5-9`):
+          // keep awaiting confirmed exit/close (or confirmed ESRCH).
+          if (!recheckInterval) {
+            recheckInterval = setInterval(() => {
+              if (child.exitCode !== null || child.signalCode !== null) {
+                finish();
+                return;
+              }
+              if (child.pid !== undefined) {
+                try {
+                  process.kill(child.pid, 0);
+                } catch (err) {
+                  if (isErrnoCode(err, "ESRCH")) {
+                    finish();
+                    return;
+                  }
+                }
+              }
+              sendKill("SIGKILL");
+            }, 100);
+          }
         };
         child.once("exit", finish);
         child.once("close", finish);
@@ -1351,14 +1538,7 @@ async function releaseChild(
           child.stdin?.end();
         } catch {
           if (!options.forceKill) {
-            try {
-              child.kill("SIGTERM");
-            } catch (err) {
-              if (isErrnoCode(err, "ESRCH")) {
-                finish();
-                return;
-              }
-            }
+            if (!sendKill("SIGTERM")) return;
           }
         }
         if (options.forceKill) {
@@ -1370,7 +1550,7 @@ async function releaseChild(
     }
   } finally {
     if (
-      (child.exitCode !== null || child.signalCode !== null) &&
+      (confirmedExited || child.exitCode !== null || child.signalCode !== null) &&
       (expectedMetadata === undefined || inProcessLocks.get(lockPath) === expectedMetadata)
     ) {
       inProcessLocks.delete(lockPath);
@@ -1384,7 +1564,7 @@ export type TryAcquireDetailedResult =
 
 function normalizeTryAcquireOptions(
   instanceIdOrOptions?: string | TryAcquireWriterLockOptions,
-  onLost?: (reason: string) => void | Promise<void>
+  onLost?: (reason: string, control?: WriterLockLossControl) => void | Promise<void>
 ): TryAcquireWriterLockOptions {
   if (typeof instanceIdOrOptions === "object" && instanceIdOrOptions !== null) {
     return instanceIdOrOptions;
@@ -1474,6 +1654,14 @@ export async function tryAcquireWriterLockDetailed(
         return pending;
       };
 
+      const terminateLostHelper = async (): Promise<void> => {
+        released = true;
+        channelRetired = true;
+        forceKillOnRelease = true;
+        failPendingReplies(`${lockFileName} helper terminated after lock loss`);
+        await terminateHelperProcess(true);
+      };
+
       const markLost = (reason: string, terminateHelper = false): void => {
         channelRetired = true;
         if (terminateHelper) {
@@ -1499,10 +1687,10 @@ export async function tryAcquireWriterLockDetailed(
 
         // Notify the owner FIRST while a still-live helper continues holding
         // `writer.lock` so writers (parent DB + search indexer) finish closing
-        // BEFORE the helper is terminated and the OS lock drops (`A1R4-7`).
+        // BEFORE the helper is terminated and the OS lock drops (`A1R4-7`, `A1R5-6`).
         let onLostResult: void | Promise<void>;
         try {
-          onLostResult = options.onLost?.(reason);
+          onLostResult = options.onLost?.(reason, { terminateLostHelper });
         } catch {
           // Owner failed synchronously to close writers; keep live helper
           // holding the OS lock until explicit `release()` or process exit.
@@ -1822,6 +2010,7 @@ export async function tryAcquireWriterLockDetailed(
               // ignore best-effort write errors on exit
             }
           },
+          terminateLostHelper,
           async release() {
             released = true;
             channelRetired = true;
@@ -1861,12 +2050,12 @@ export async function tryAcquireWriterLock(
 export async function tryAcquireWriterLock(
   dbDir: string,
   instanceId?: string,
-  onLost?: (reason: string) => void | Promise<void>
+  onLost?: (reason: string, control?: WriterLockLossControl) => void | Promise<void>
 ): Promise<WriterLockHandle | null>;
 export async function tryAcquireWriterLock(
   dbDir: string,
   instanceIdOrOptions?: string | TryAcquireWriterLockOptions,
-  onLost?: (reason: string) => void | Promise<void>
+  onLost?: (reason: string, control?: WriterLockLossControl) => void | Promise<void>
 ): Promise<WriterLockHandle | null> {
   const options = normalizeTryAcquireOptions(instanceIdOrOptions, onLost);
   const result = await tryAcquireWriterLockDetailed(dbDir, options);

@@ -80,17 +80,22 @@ export function assertNoEmbeddedNul(rawDbPath: string): void {
 }
 
 function hasParentSegment(value: string): boolean {
-  return value.split(/[\\/]/).includes("..");
+  const segments =
+    process.platform === "win32" ? value.split(/[\\/]/) : value.split("/");
+  return segments.includes("..");
 }
 
 function anchorRelativePathUncollapsed(
   cwd: string,
   relativePath: string,
-  sep: string
+  sep: string,
+  platform: NodeJS.Platform = process.platform
 ): string {
-  return cwd.endsWith(sep) || cwd.endsWith("/") || cwd.endsWith("\\")
-    ? `${cwd}${relativePath}`
-    : `${cwd}${sep}${relativePath}`;
+  const hasTrailingSep =
+    platform === "win32"
+      ? cwd.endsWith(sep) || cwd.endsWith("/") || cwd.endsWith("\\")
+      : cwd.endsWith(sep) || cwd.endsWith("/");
+  return hasTrailingSep ? `${cwd}${relativePath}` : `${cwd}${sep}${relativePath}`;
 }
 
 /**
@@ -168,10 +173,12 @@ export function classifySqliteTarget(rawDbPath: string): SqliteTarget {
     );
   }
   if (hasParentSegment(rawDbPath)) {
-    const anchored =
-      pathLib.isAbsolute(rawDbPath) || /^[A-Za-z]:/.test(rawDbPath)
-        ? rawDbPath
-        : anchorRelativePathUncollapsed(process.cwd(), rawDbPath, pathLib.sep);
+    const isAbs =
+      pathLib.isAbsolute(rawDbPath) ||
+      (process.platform === "win32" && /^[A-Za-z]:/.test(rawDbPath));
+    const anchored = isAbs
+      ? rawDbPath
+      : anchorRelativePathUncollapsed(process.cwd(), rawDbPath, pathLib.sep);
     return { transient: false, rawDiskPath: anchored };
   }
   return { transient: false, rawDiskPath: pathLib.resolve(rawDbPath) };

@@ -309,6 +309,8 @@ export interface ServerDiscoveryController {
   readonly current: ServerInstance | null;
   /** True only when this controller acquired exclusive ownership and published `server.instance.json`. */
   readonly published: boolean;
+  /** Number of timed-out or failed discovery cleanups still pending retry (`A1R5-9`). */
+  readonly pendingCleanupCount: number;
   /** Synchronously mark teardown so no new or in-flight publish can take effect. */
   beginShutdown(): void;
   /**
@@ -322,6 +324,11 @@ export interface ServerDiscoveryController {
   /** Synchronously unlink `server.instance.json` on process exit, only if published by us. */
   removeSync(): void;
   /**
+   * Retry any pending timed-out/failed discovery cleanups (orphan temp files
+   * and stale `server.instance.json` entries owned by this controller, `A1R5-9`).
+   */
+  flushPendingCleanups(): Promise<void>;
+  /**
    * Unlink `server.instance.json` (only if published by us) and release
    * `server.instance.lock`. Serialized with `publish()`.
    */
@@ -331,6 +338,10 @@ export interface ServerDiscoveryController {
 export interface ServerDiscoveryControllerOptions {
   /** Optional hook invoked immediately before atomic rename (for deterministic testing). */
   readonly beforeRename?: () => Promise<void> | void;
+  /** Timeout per attempt when reacquiring `server.instance.lock` for timed-out discovery cleanup (ms). */
+  readonly reconcileLockTimeoutMs?: number;
+  /** Background retry delay while pending timed-out discovery cleanups remain contended (ms). */
+  readonly reconcileRetryIntervalMs?: number;
 }
 
 /**
@@ -383,40 +394,74 @@ async function acquireReconcileDiscoveryLock(
   }
 }
 
+interface PendingDiscoveryCleanup {
+  readonly dataDir: string;
+  readonly secret: string;
+  readonly attemptId?: string;
+  readonly instanceId: string;
+}
+
+type ReconcileDiscoveryResult =
+  | { readonly status: "done" }
+  | { readonly status: "contended" }
+  | { readonly status: "error"; readonly error: Error };
+
+function isEnoentError(err: unknown): boolean {
+  return (err as NodeJS.ErrnoException | null)?.code === "ENOENT";
+}
+
 async function reconcileTimedOutDiscovery(
-  dataDir: string,
-  params: {
-    readonly secret: string;
-    readonly attemptId?: string;
-    readonly instanceId: string;
-  }
-): Promise<void> {
+  params: PendingDiscoveryCleanup,
+  lockTimeoutMs = 2_000
+): Promise<ReconcileDiscoveryResult> {
+  const { dataDir } = params;
   let reconcileLock: WriterLockHandle | null = null;
   try {
-    reconcileLock = await acquireReconcileDiscoveryLock(dataDir, params.instanceId);
+    reconcileLock = await acquireReconcileDiscoveryLock(
+      dataDir,
+      params.instanceId,
+      lockTimeoutMs
+    );
     if (!reconcileLock) {
-      log.warn("Timed out reacquiring server.instance.lock for discovery reconciliation", {
+      log.warn("Timed out reacquiring server.instance.lock for discovery reconciliation — keeping cleanup pending", {
         dataDir
       });
-      return;
+      return { status: "contended" };
     }
 
     if (params.attemptId) {
       const prefix = discoveryAttemptTempPrefix(params.attemptId);
-      const entries = await readdir(dataDir).catch(() => [] as string[]);
+      let entries: string[];
+      try {
+        entries = await readdir(dataDir);
+      } catch (err) {
+        if (!isEnoentError(err)) {
+          throw err;
+        }
+        entries = [];
+      }
       for (const entry of entries) {
         if (entry.startsWith(prefix)) {
-          await rm(join(dataDir, entry), { force: true }).catch(() => undefined);
+          try {
+            await rm(join(dataDir, entry));
+          } catch (err) {
+            if (!isEnoentError(err)) {
+              throw err;
+            }
+          }
         }
       }
     }
 
-    await reconcileLock.removeDiscovery(params.secret).catch(() => undefined);
+    await reconcileLock.removeDiscovery(params.secret);
+    return { status: "done" };
   } catch (err) {
-    log.warn("Could not reconcile timed-out server.instance.json operation", {
+    const error = err instanceof Error ? err : new Error(String(err));
+    log.warn("Could not reconcile timed-out server.instance.json operation — keeping cleanup pending", {
       dataDir,
-      error: err instanceof Error ? err.message : String(err)
+      error: error.message
     });
+    return { status: "error", error };
   } finally {
     if (reconcileLock) {
       await reconcileLock.release().catch(() => undefined);
@@ -427,6 +472,8 @@ async function reconcileTimedOutDiscovery(
 export function createServerDiscoveryController(
   controllerOptions: ServerDiscoveryControllerOptions = {}
 ): ServerDiscoveryController {
+  const reconcileLockTimeoutMs = controllerOptions.reconcileLockTimeoutMs ?? 2_000;
+  const reconcileRetryIntervalMs = controllerOptions.reconcileRetryIntervalMs ?? 500;
   let currentInstance: ServerInstance | null = null;
   let currentSecret: string | null = null;
   let currentDataDir: string | null = null;
@@ -436,6 +483,66 @@ export function createServerDiscoveryController(
   let discoveryLockLost = false;
   let closed = false;
   let queue: Promise<void> = Promise.resolve();
+  const pendingCleanups: PendingDiscoveryCleanup[] = [];
+  let retryTimer: NodeJS.Timeout | null = null;
+
+  const clearRetryTimer = (): void => {
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  };
+
+  const enqueuePendingCleanup = (entry: PendingDiscoveryCleanup): void => {
+    const duplicate = pendingCleanups.some(
+      (existing) =>
+        existing.dataDir === entry.dataDir &&
+        existing.secret === entry.secret &&
+        existing.attemptId === entry.attemptId
+    );
+    if (!duplicate) {
+      pendingCleanups.push(entry);
+    }
+  };
+
+  const schedulePendingRetry = (): void => {
+    if (retryTimer || pendingCleanups.length === 0) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (pendingCleanups.length === 0) return;
+      const retryRun = async (): Promise<void> => {
+        await drainPendingCleanups({ propagateError: false });
+      };
+      const next = queue.then(retryRun, retryRun);
+      queue = next.catch(() => undefined);
+    }, reconcileRetryIntervalMs);
+    retryTimer.unref?.();
+  };
+
+  const drainPendingCleanups = async (options: {
+    propagateError: boolean;
+  }): Promise<void> => {
+    clearRetryTimer();
+    if (pendingCleanups.length === 0) return;
+    const remaining: PendingDiscoveryCleanup[] = [];
+    let firstError: Error | null = null;
+    for (const entry of pendingCleanups.splice(0, pendingCleanups.length)) {
+      const result = await reconcileTimedOutDiscovery(entry, reconcileLockTimeoutMs);
+      if (result.status !== "done") {
+        remaining.push(entry);
+        if (result.status === "error" && firstError === null) {
+          firstError = result.error;
+        }
+      }
+    }
+    if (remaining.length > 0) {
+      pendingCleanups.push(...remaining);
+      schedulePendingRetry();
+    }
+    if (options.propagateError && firstError !== null) {
+      throw firstError;
+    }
+  };
 
   const shouldAbort = (canPublish?: () => boolean): boolean =>
     closed || (canPublish !== undefined && !canPublish());
@@ -447,6 +554,9 @@ export function createServerDiscoveryController(
     get published() {
       return publishedDiscovery;
     },
+    get pendingCleanupCount() {
+      return pendingCleanups.length;
+    },
     beginShutdown() {
       closed = true;
     },
@@ -455,6 +565,9 @@ export function createServerDiscoveryController(
       canPublish?: () => boolean
     ): Promise<ServerInstance | null> {
       const run = async (): Promise<ServerInstance | null> => {
+        if (pendingCleanups.length > 0) {
+          await drainPendingCleanups({ propagateError: false });
+        }
         if (shouldAbort(canPublish)) return null;
         if (
           publishedDiscovery ||
@@ -569,17 +682,20 @@ export function createServerDiscoveryController(
             await acquiredLock.publishDiscovery(prepared.payloadJson, { attemptId });
           } catch (publishErr) {
             if (isRpcTimeoutError(publishErr)) {
-              // A1R4-8: Await helper exit/retire FIRST so the timed-out helper
-              // cannot rename later, then reconcile both orphan temp file and
-              // target discovery file under a reacquired discovery lock.
+              // A1R4-8, A1R5-9: Await confirmed helper exit FIRST so the timed-out
+              // helper cannot rename later, then record and reconcile both orphan
+              // temp file and target discovery file, keeping cleanup pending if
+              // contended or errored!
               if (discoveryLock === acquiredLock) discoveryLock = null;
               await acquiredLock.release().catch(() => undefined);
               acquiredLock = null;
-              await reconcileTimedOutDiscovery(location.dataDir, {
+              enqueuePendingCleanup({
+                dataDir: location.dataDir,
                 secret: prepared.secret,
                 attemptId,
                 instanceId
               });
+              await drainPendingCleanups({ propagateError: false });
               return null;
             }
             if (!isOwnershipValid()) {
@@ -594,23 +710,33 @@ export function createServerDiscoveryController(
           if (!isOwnershipValid()) {
             const stillOwnsLock =
               !attemptLost && !discoveryLockLost && isLockAlive(acquiredLock);
-            let removeTimedOut = false;
+            let needsPendingCleanup = false;
+            let nonTimeoutRemoveError: Error | null = null;
             if (stillOwnsLock) {
               try {
                 await acquiredLock.removeDiscovery(prepared.secret);
               } catch (removeErr) {
-                removeTimedOut = isRpcTimeoutError(removeErr);
+                needsPendingCleanup = true;
+                if (!isRpcTimeoutError(removeErr)) {
+                  nonTimeoutRemoveError =
+                    removeErr instanceof Error ? removeErr : new Error(String(removeErr));
+                }
               }
             }
             if (discoveryLock === acquiredLock) discoveryLock = null;
             await acquiredLock.release().catch(() => undefined);
             acquiredLock = null;
-            if (removeTimedOut) {
-              await reconcileTimedOutDiscovery(location.dataDir, {
+            if (needsPendingCleanup) {
+              enqueuePendingCleanup({
+                dataDir: location.dataDir,
                 secret: prepared.secret,
                 attemptId,
                 instanceId
               });
+              await drainPendingCleanups({ propagateError: false });
+            }
+            if (nonTimeoutRemoveError !== null && pendingCleanups.length > 0) {
+              throw nonTimeoutRemoveError;
             }
             return null;
           }
@@ -660,9 +786,18 @@ export function createServerDiscoveryController(
         lock.removeDiscoveryNoWait(secret);
       }
     },
+    flushPendingCleanups(): Promise<void> {
+      const run = async (): Promise<void> => {
+        await drainPendingCleanups({ propagateError: true });
+      };
+      const next = queue.then(run, run);
+      queue = next.catch(() => undefined);
+      return next;
+    },
     close(): Promise<void> {
       closed = true;
       const run = async (): Promise<void> => {
+        clearRetryTimer();
         const lock = discoveryLock;
         const secret = currentSecret;
         const dataDir = currentDataDir;
@@ -681,22 +816,38 @@ export function createServerDiscoveryController(
         publishedDiscovery = false;
         discoveryLock = null;
         let removeTimedOut = false;
+        let removeError: Error | null = null;
         if (canRemove && lock && secret !== null) {
           try {
             await lock.removeDiscovery(secret);
           } catch (removeErr) {
-            removeTimedOut = isRpcTimeoutError(removeErr);
+            if (isRpcTimeoutError(removeErr)) {
+              removeTimedOut = true;
+            } else {
+              removeError =
+                removeErr instanceof Error ? removeErr : new Error(String(removeErr));
+            }
           }
         }
         if (lock) {
           await lock.release().catch(() => undefined);
         }
-        if (removeTimedOut && dataDir !== null && secret !== null) {
-          await reconcileTimedOutDiscovery(dataDir, {
+        if ((removeTimedOut || removeError !== null) && dataDir !== null && secret !== null) {
+          enqueuePendingCleanup({
+            dataDir,
             secret,
             instanceId
           });
         }
+        if (removeError !== null) {
+          // Propagate non-ENOENT removal errors cleanly while keeping the entry
+          // pending for retry once permissions/filesystem recover (`A1R5-9`).
+          if (pendingCleanups.length > 0) {
+            schedulePendingRetry();
+          }
+          throw removeError;
+        }
+        await drainPendingCleanups({ propagateError: true });
       };
       const next = queue.then(run, run);
       queue = next.catch(() => undefined);

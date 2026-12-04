@@ -8,6 +8,7 @@ import {
   getPortableDb,
   getRawDb,
   initDb,
+  initMigratedDb,
   initTestDb,
   migrateSqliteDb,
   pingDb,
@@ -48,6 +49,37 @@ describe("db", () => {
     expect(db).toBe(getPortableDb());
     expect(getRawDb().pragma("journal_mode", { simple: true })).toBe("wal");
     expect(initDb(dbPath)).toBe(db);
+  });
+
+  it("rejects conflicting SQLite targets in initDb and initMigratedDb until closeDb completes (A1R5-3)", async () => {
+    tempDir = mkdtempSync(join(tmpdir(), "nodetool-models-conflict-"));
+    const dbPathA = join(tempDir, "a.sqlite3");
+    const dbPathB = join(tempDir, "b.sqlite3");
+
+    initDb(dbPathA);
+    // Same path remains idempotent
+    expect(() => initDb(dbPathA)).not.toThrow();
+
+    // Conflicting paths must throw rather than silently returning/migrating dbPathA
+    expect(() => initDb(dbPathB)).toThrow(/already open/i);
+    expect(() => initDb(":memory:")).toThrow(/already open/i);
+    expect(() => initDb("")).toThrow(/already open/i);
+
+    await expect(initMigratedDb(":memory:")).rejects.toThrow(/already open/i);
+    await expect(initMigratedDb("")).rejects.toThrow(/already open/i);
+    await expect(initMigratedDb(dbPathB)).rejects.toThrow(/already open/i);
+
+    // Verify dbPathA was NOT silently migrated by initMigratedDb(":memory:")
+    const appliedCount = getRawDb()
+      .prepare("SELECT COUNT(*) AS count FROM _nodetool_migrations")
+      .get() as { count: number };
+    expect(appliedCount.count).toBe(1);
+
+    // After closeDb(), switching targets succeeds cleanly
+    await closeDb();
+    await expect(initMigratedDb(":memory:")).resolves.toBeUndefined();
+    expect(() => initDb(dbPathA)).toThrow(/already open/i);
+    expect(() => initDb("")).toThrow(/already open/i);
   });
 
   it("pings SQLite with a constant-time query instead of an integrity scan", async () => {

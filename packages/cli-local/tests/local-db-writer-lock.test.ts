@@ -168,4 +168,98 @@ describe("local-db writer.lock protection (FD-5)", () => {
       await modelsMod.closeDb().catch(() => undefined);
     }
   });
+
+  it.skipIf(process.platform === "win32")(
+    "forcefully terminates a SIGSTOPped writer.lock helper after ping() timeout and BEFORE invoking CLI exit (A1R5-6)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "cli-local-sigstop-")));
+      const dbDir = join(tempDir, "db");
+      mkdirSync(dbDir, { recursive: true });
+      const dbPath = join(dbDir, "stopped-helper.sqlite3");
+
+      setEnv("DB_PATH", dbPath);
+      setEnv("DATABASE_URL", undefined);
+
+      const lockMod = await import("@nodetool-ai/config/writer-lock");
+      const modelsMod = await import("@nodetool-ai/models");
+      const origTryAcquire = lockMod.tryAcquireWriterLockDetailed;
+      let capturedHandle: WriterLockHandle | null = null;
+      vi.spyOn(lockMod, "tryAcquireWriterLockDetailed").mockImplementation(async (...args) => {
+        const res = await origTryAcquire(...args);
+        if (res.status === "locked") {
+          capturedHandle = res.handle;
+        }
+        return res;
+      });
+      const stderrSpy = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+
+      let resolveExit!: (code: number) => void;
+      const exitPromise = new Promise<number>((res) => {
+        resolveExit = res;
+      });
+      let lockAcquirableAtExit = false;
+      let helperAliveAtExit = true;
+      let dbOpenAtExit = true;
+
+      const { setupLocalDb } = await import("../src/local-db.js");
+      await setupLocalDb({
+        unlockSecrets: false,
+        rpcTimeoutMs: 150,
+        onUnexpectedLockLossExit: (code) => {
+          try {
+            dbOpenAtExit = modelsMod.getRawDb().open;
+          } catch {
+            dbOpenAtExit = false;
+          }
+          if (capturedHandle?.helperPid) {
+            try {
+              process.kill(capturedHandle.helperPid, 0);
+              helperAliveAtExit = true;
+            } catch {
+              helperAliveAtExit = false;
+            }
+          }
+          void lockMod
+            .tryAcquireWriterLock(dbDir, "probe-at-exit")
+            .then(async (probe) => {
+              lockAcquirableAtExit = probe !== null;
+              await probe?.release();
+            })
+            .finally(() => resolveExit(code));
+        }
+      });
+
+      expect(capturedHandle).not.toBeNull();
+      expect(capturedHandle!.helperPid).toBeTypeOf("number");
+      const stoppedPid = capturedHandle!.helperPid!;
+
+      try {
+        // Freeze the helper process with SIGSTOP so EOF is ignored and ping() times out
+        process.kill(stoppedPid, "SIGSTOP");
+
+        // Trigger ping() timeout -> onLost closes SQLite, SIGKILLs stopped helper, awaits exit, THEN calls exit(1)
+        const alive = await capturedHandle!.ping();
+        expect(alive).toBe(false);
+
+        const exitCode = await exitPromise;
+        expect(exitCode).toBe(1);
+        expect(dbOpenAtExit).toBe(false);
+        expect(helperAliveAtExit).toBe(false);
+        expect(lockAcquirableAtExit).toBe(true);
+        expect(stderrSpy).toHaveBeenCalledWith(expect.stringContaining("timed out"));
+      } finally {
+        try {
+          process.kill(stoppedPid, "SIGCONT");
+        } catch {
+          // already reaped
+        }
+        try {
+          process.kill(stoppedPid, "SIGKILL");
+        } catch {
+          // already reaped
+        }
+      }
+    },
+    15_000
+  );
 });

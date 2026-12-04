@@ -38,6 +38,7 @@ import { createSqliteRepository } from "@nodetool-ai/database-sqlite";
 import { encrypt } from "@nodetool-ai/security-core";
 import { createProgram } from "../src/lean/program.js";
 import {
+  SecretStoreLockLostError,
   legacySecretStorePaths,
   localSecretStorePath,
   withLocalSecretStore
@@ -671,6 +672,54 @@ describe("local secret store", () => {
       };
       expect([...canonicalAfter.migrated_users].sort()).toEqual(["1", "2", "3", "4"]);
       expect([...aliasAfter.migrated_users].sort()).toEqual(["1", "2", "3", "4"]);
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "aborts pending atomic marker commit and propagates SecretStoreLockLostError when writer.lock is lost during marker sync (A1R5-8)",
+    async () => {
+      await seed(fixture.legacyPath, { FAL_API_KEY: "fal-secret" });
+      const markerFile = `${fixture.legacyPath}.secrets-migrated.json`;
+      const acquiredHandles: Array<{ lockPath: string; dbDir: string; helperPid?: number; isLost: boolean }> = [];
+      onWriterLockAcquired = (handle) => {
+        acquiredHandles.push(handle);
+      };
+
+      let killed = false;
+      await expect(
+        withLocalSecretStore(
+          {
+            env: fixture.env,
+            userId: "1",
+            create: true,
+            beforeMarkerCommit: async () => {
+              if (!killed) {
+                killed = true;
+                for (const h of acquiredHandles) {
+                  if (h.helperPid) {
+                    try {
+                      process.kill(h.helperPid, "SIGKILL");
+                    } catch {
+                      // ignore
+                    }
+                  }
+                }
+                // Let the helper exit event propagate before commit check
+                await new Promise((r) => setTimeout(r, 100));
+              }
+            }
+          },
+          async () => "should-not-succeed"
+        )
+      ).rejects.toBeInstanceOf(SecretStoreLockLostError);
+
+      // Marker file must NOT have been committed after lock loss, and no orphan .tmp file may remain
+      expect(existsSync(markerFile)).toBe(false);
+      const { readdir } = await import("node:fs/promises");
+      const leftoverTemps = (await readdir(fixture.legacyDirectory)).filter((name) =>
+        name.includes(".secrets-migrated.json.")
+      );
+      expect(leftoverTemps).toEqual([]);
     }
   );
 });

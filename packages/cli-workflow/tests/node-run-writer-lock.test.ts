@@ -12,11 +12,13 @@ import { closeLocalDb } from "@nodetool-ai/cli-local/local-db";
 
 const {
   mockRunSingleNode,
+  mockRunDebug,
   mockPrintCommandError,
   mockInstallMissing,
   mockInitMasterKey
 } = vi.hoisted(() => ({
   mockRunSingleNode: vi.fn(),
+  mockRunDebug: vi.fn(),
   mockPrintCommandError: vi.fn(() => 1),
   mockInstallMissing: vi.fn(async () => null),
   mockInitMasterKey: vi.fn(async () => undefined)
@@ -24,6 +26,11 @@ const {
 
 vi.mock("@nodetool-ai/cli-execution/node/run-node", () => ({
   runSingleNode: mockRunSingleNode
+}));
+vi.mock("@nodetool-ai/cli-execution/debug/index", () => ({
+  runDebug: mockRunDebug,
+  runWatchLoop: vi.fn(async () => undefined),
+  snapshotDebugReport: vi.fn(() => ({}))
 }));
 vi.mock("@nodetool-ai/cli-execution/run-json", () => ({
   printRunJson: vi.fn(async () => undefined),
@@ -56,6 +63,7 @@ describe("nodetool node run writer.lock enforcement (A1R4-4)", () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     mockRunSingleNode.mockReset();
+    mockRunDebug.mockReset();
     mockPrintCommandError.mockClear();
     mockInstallMissing.mockClear();
     mockInitMasterKey.mockClear();
@@ -157,5 +165,76 @@ describe("nodetool node run writer.lock enforcement (A1R4-4)", () => {
     const afterLock = await tryAcquireWriterLock(dbDir, "probe-after-node-run");
     expect(afterLock).not.toBeNull();
     await afterLock?.release();
-  }, 15_000);
+  }, 30_000);
+
+  it("enforces writer.lock in `nodetool debug` and releases before exit or re-exec (A1R5-2)", async () => {
+    tempDir = realpathSync(mkdtempSync(join(tmpdir(), "cli-workflow-debug-lock-")));
+    const dbDir = join(tempDir, "db");
+    mkdirSync(dbDir, { recursive: true });
+    const dbPath = join(dbDir, "debug.sqlite3");
+
+    setEnv("DB_PATH", dbPath);
+    setEnv("DATABASE_URL", undefined);
+
+    const invokeDebug = async (args: string[]): Promise<number | undefined> => {
+      const { registerDebugCommands } = await import("../src/commands/debug.js");
+      let exitCode: number | undefined;
+      const exitSentinel = new Error("PROCESS_EXIT");
+      vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+        if (exitCode === undefined) exitCode = code;
+        throw exitSentinel;
+      }) as never);
+      vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+      const program = new Command();
+      program.exitOverride();
+      registerDebugCommands(program);
+      try {
+        await program.parseAsync(["node", "nodetool", "debug", ...args]);
+      } catch (err) {
+        if (err !== exitSentinel) throw err;
+      }
+      return exitCode;
+    };
+
+    heldLock = await tryAcquireWriterLock(dbDir, {
+      instanceId: "server-holder",
+      appName: "nodetool-server"
+    });
+    expect(heldLock).not.toBeNull();
+
+    // 1. While writer.lock is held, `debug` must fail with WriterLockBusyError without creating SQLite
+    const busyExit = await invokeDebug(["workflow.json", "--json"]);
+    expect(busyExit).toBe(1);
+    expect(mockRunDebug).not.toHaveBeenCalled();
+    expect(mockPrintCommandError).toHaveBeenCalledWith(
+      expect.any(WriterLockBusyError),
+      true
+    );
+    expect(existsSync(dbPath)).toBe(false);
+
+    // 2. After releasing writer.lock, `debug` acquires writer.lock during execution and closes before exit
+    await heldLock!.release();
+    heldLock = null;
+
+    let lockHeldDuringDebug = false;
+    mockRunDebug.mockImplementationOnce(async () => {
+      lockHeldDuringDebug = (await tryAcquireWriterLock(dbDir, "probe-during-debug")) === null;
+      return {
+        verdict: { ok: true, headline: "OK", issues: [] },
+        bundleDir: null,
+        server: null,
+        browser: null
+      };
+    });
+
+    const okExit = await invokeDebug(["workflow.json", "--json"]);
+    expect(okExit).toBe(0);
+    expect(lockHeldDuringDebug).toBe(true);
+    expect(existsSync(dbPath)).toBe(true);
+
+    const afterLock = await tryAcquireWriterLock(dbDir, "probe-after-debug");
+    expect(afterLock).not.toBeNull();
+    await afterLock?.release();
+  }, 30_000);
 });

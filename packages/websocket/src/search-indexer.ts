@@ -66,6 +66,10 @@ export interface SearchIndexerSupervisor {
   stop(timeoutMs?: number): Promise<void> | void;
   /** Cancel any scheduled restart timer immediately (called as soon as shutdown or lock loss begins, A1R4-10). */
   cancelPendingRestart?: () => void;
+  /** Whether a search indexer child process is currently alive (`A1R5-5`). */
+  isRunning?: () => boolean;
+  /** Subscribe to the current child's exit event so teardown can finish after an EPERM stop failure (`A1R5-5`). */
+  onChildExit?: (listener: () => void) => () => void;
   /** A query vector from the indexer process, or null when it is not running or too slow. */
   embedQuery(text: string, space: EmbeddingSpace, userId: string): Promise<number[] | null>;
 }
@@ -269,6 +273,16 @@ export function superviseSearchIndexer(
   let restartTimer: NodeJS.Timeout | null = null;
   let nextQueryId = 0;
   const waiting = new Map<number, (vector: number[] | null) => void>();
+  const childExitListeners = new Set<() => void>();
+  const notifyChildExit = (): void => {
+    for (const listener of [...childExitListeners]) {
+      try {
+        listener();
+      } catch {
+        // ignore listener errors
+      }
+    }
+  };
   const settleAll = (): void => {
     for (const resolve of waiting.values()) resolve(null);
     waiting.clear();
@@ -305,6 +319,7 @@ export function superviseSearchIndexer(
     spawned.on("exit", (code, signal) => {
       if (child === spawned) child = null;
       settleAll();
+      notifyChildExit();
       if (stopped || (canStart && !canStart())) {
         clearRestartTimer();
         return;
@@ -337,6 +352,15 @@ export function superviseSearchIndexer(
   return {
     cancelPendingRestart(): void {
       clearRestartTimer();
+    },
+    isRunning(): boolean {
+      return Boolean(child && child.exitCode === null && child.signalCode === null);
+    },
+    onChildExit(listener: () => void): () => void {
+      childExitListeners.add(listener);
+      return () => {
+        childExitListeners.delete(listener);
+      };
     },
     embedQuery(text, space, userId): Promise<number[] | null> {
       const target = child;

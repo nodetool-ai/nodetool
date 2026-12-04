@@ -75,17 +75,23 @@ export function registerDebugCommands(program: Command): void {
         "Re-run on file change and print a diff of the verdict (file targets only)"
       )
   ).action(async (ref: string, opts: DebugCliOptions) => {
+    const { setupLocalDb, closeLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+    let localDbOpened = false;
+    const releaseLocalDb = async (): Promise<void> => {
+      if (!localDbOpened) return;
+      localDbOpened = false;
+      await closeLocalDb().catch(() => undefined);
+    };
+    let exitCode: number | null = null;
     try {
-      const { initDb, migrateSqliteDb, Workflow } = await import("@nodetool-ai/models");
+      const { Workflow } = await import("@nodetool-ai/models");
       const { initMasterKey } = await import("@nodetool-ai/security");
-      const { getDefaultDbPath } = await import("@nodetool-ai/config");
       const { runDebug, runWatchLoop, snapshotDebugReport } =
         await import("@nodetool-ai/cli-execution/debug/index");
 
-      // initDb applies only the baseline schema. Migrate first, or a run
-      // that saves an asset fails on a column added later.
-      await migrateSqliteDb(getDefaultDbPath());
-      initDb(getDefaultDbPath());
+      // Acquire writer.lock, migrate, and open local SQLite (`A1R5-2`).
+      await setupLocalDb({ unlockSecrets: false });
+      localDbOpened = true;
       try {
         await initMasterKey();
       } catch {
@@ -133,44 +139,48 @@ export function registerDebugCommands(program: Command): void {
 
       const report = await runOnce();
       if (!report.verdict.ok && (commandMissingRuntime(report) || commandMissingPack(report))) {
+        await releaseLocalDb();
         const exit = await installMissingPacksAndReexec(report, { command: "debug", installMissing: opts.installMissing });
-        if (exit !== null) { process.exit(exit); }
-        process.exit(printCommandError(report, opts.json));
-      }
-      if (opts.json) {
-        console.log(JSON.stringify(report, null, 2));
+        exitCode = exit !== null ? exit : printCommandError(report, opts.json);
       } else {
-        printSummary(report);
-      }
+        if (opts.json) {
+          console.log(JSON.stringify(report, null, 2));
+        } else {
+          printSummary(report);
+        }
 
-      if (!opts.watch) {
-        process.exit(report.verdict.ok ? 0 : 1);
+        if (!opts.watch) {
+          exitCode = report.verdict.ok ? 0 : 1;
+        } else {
+          // ── Watch mode ────────────────────────────────────────────────
+          const { existsSync } = await import("node:fs");
+          const { resolve } = await import("node:path");
+          const watchPath = resolve(ref);
+          if (!existsSync(watchPath)) {
+            console.error(
+              `\n--watch needs a file target to watch; "${ref}" is not a file on disk.`
+            );
+            exitCode = 1;
+          } else {
+            await runWatchLoop({
+              file: watchPath,
+              first: report,
+              run: runOnce,
+              snapshot: snapshotDebugReport,
+              log: (line) => console.error(line)
+            });
+            exitCode = 0;
+          }
+        }
       }
-
-      // ── Watch mode ────────────────────────────────────────────────────
-      const { existsSync } = await import("node:fs");
-      const { resolve } = await import("node:path");
-      const watchPath = resolve(ref);
-      if (!existsSync(watchPath)) {
-        console.error(
-          `\n--watch needs a file target to watch; "${ref}" is not a file on disk.`
-        );
-        process.exit(1);
-      }
-
-      await runWatchLoop({
-        file: watchPath,
-        first: report,
-        run: runOnce,
-        snapshot: snapshotDebugReport,
-        log: (line) => console.error(line)
-      });
-      process.exit(0);
     } catch (e) {
+      await releaseLocalDb();
       const exit = await installMissingPacksAndReexec(e, { command: "debug", installMissing: opts.installMissing });
-      if (exit !== null) { process.exit(exit); }
-      process.exit(printCommandError(e, opts.json));
+      exitCode = exit !== null ? exit : printCommandError(e, opts.json);
+    } finally {
+      await releaseLocalDb();
     }
+    process.exit(exitCode ?? 1);
   });
 }
 

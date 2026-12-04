@@ -20,7 +20,8 @@ import {
   classifySqliteTarget,
   resolveCanonicalDbLocation,
   tryAcquireWriterLockDetailed,
-  type WriterLockHandle
+  type WriterLockHandle,
+  type WriterLockLossControl
 } from "@nodetool-ai/config/writer-lock";
 
 /** Local single-user id used across the TS stack. */
@@ -29,6 +30,14 @@ export const LOCAL_USER_ID = "1";
 export interface SetupLocalDbOptions {
   /** Whether to also unlock the local secret store (default `true`). */
   unlockSecrets?: boolean;
+  /** Optional RPC timeout for `writer.lock` helper pings (in ms). */
+  rpcTimeoutMs?: number;
+  /**
+   * Optional callback invoked AFTER SQLite closes and a lost lock helper has
+   * been forcefully terminated (`SIGKILL` + confirmed exit, `A1R5-6`).
+   * Defaults to `process.exit(code)` outside Vitest.
+   */
+  onUnexpectedLockLossExit?: (code: number) => void;
 }
 
 let dbOpenReady: Promise<void> | null = null;
@@ -39,6 +48,7 @@ let localWriterLockLost = false;
 let activeMigrationAbort: AbortController | null = null;
 let activeMigrationConn: CloseableSqliteHandle | null = null;
 let exitHookRegistered = false;
+let activeOnUnexpectedLockLossExit: ((code: number) => void) | null = null;
 
 function registerExitCleanup(): void {
   if (exitHookRegistered) return;
@@ -65,12 +75,17 @@ function abortActiveLocalMigration(reason: string): void {
   }
 }
 
-function handleUnexpectedLocalWriterLockLoss(reason: string): Promise<void> {
+async function handleUnexpectedLocalWriterLockLoss(
+  reason: string,
+  control?: WriterLockLossControl
+): Promise<void> {
   localWriterLockLost = true;
   // Abort any in-flight migration and close its SQLite handle synchronously
   // even while `localDbOpened` is still `false` (`A1R4-3`).
   abortActiveLocalMigration(reason);
+  const lock = heldWriterLock;
   const shouldCloseDb = localDbOpened;
+  const onExit = activeOnUnexpectedLockLossExit;
   heldWriterLock = null;
   localDbOpened = false;
   dbOpenReady = null;
@@ -78,17 +93,31 @@ function handleUnexpectedLocalWriterLockLoss(reason: string): Promise<void> {
   process.stderr.write(
     `SQLite writer.lock lost unexpectedly (${reason}) — closing database.\n`
   );
-  const closePromise = shouldCloseDb
-    ? closeDb().catch(() => undefined)
-    : Promise.resolve();
-  return closePromise.finally(() => {
-    if (!process.env["VITEST"]) {
-      process.exit(1);
-    }
-  });
+  if (shouldCloseDb) {
+    await closeDb().catch(() => undefined);
+  }
+  // A1R5-6: Forcefully terminate (`SIGKILL`) any still-live/stopped helper
+  // and wait for confirmed process exit AFTER SQLite has closed and BEFORE
+  // permitting `process.exit(1)` so a `SIGSTOP`ped helper cannot keep holding
+  // `writer.lock` after the CLI exits!
+  if (control && typeof control.terminateLostHelper === "function") {
+    await control.terminateLostHelper().catch(() => undefined);
+  } else if (lock && typeof lock.terminateLostHelper === "function") {
+    await lock.terminateLostHelper().catch(() => undefined);
+  } else if (lock) {
+    await lock.release().catch(() => undefined);
+  }
+  if (onExit) {
+    onExit(1);
+  } else if (!process.env["VITEST"]) {
+    process.exit(1);
+  }
 }
 
-function openLocalSqliteDb(): Promise<void> {
+function openLocalSqliteDb(options: SetupLocalDbOptions = {}): Promise<void> {
+  if (options.onUnexpectedLockLossExit !== undefined) {
+    activeOnUnexpectedLockLossExit = options.onUnexpectedLockLossExit;
+  }
   dbOpenReady ??= (async () => {
     localWriterLockLost = false;
     const rawDbPath = getDefaultDbPath();
@@ -103,6 +132,9 @@ function openLocalSqliteDb(): Promise<void> {
       const lockAttempt = await tryAcquireWriterLockDetailed(location.dbDir, {
         instanceId: `cli-local:${process.pid}`,
         appName: "nodetool-cli",
+        ...(options.rpcTimeoutMs !== undefined
+          ? { rpcTimeoutMs: options.rpcTimeoutMs }
+          : {}),
         onLost: handleUnexpectedLocalWriterLockLoss
       });
       if (lockAttempt.status === "busy") {
@@ -118,10 +150,13 @@ function openLocalSqliteDb(): Promise<void> {
       (acquiredLock !== null &&
         (acquiredLock.isLost ||
           (typeof acquiredLock.isAliveSync === "function" && !acquiredLock.isAliveSync())));
-    const assertLockHealthyAsync = async (stage: string): Promise<void> => {
+    const assertLockHealthySync = (stage: string): void => {
       if (isLockLost()) {
         throw new Error(`Writer lock lost ${stage}`);
       }
+    };
+    const assertLockHealthyAsync = async (stage: string): Promise<void> => {
+      assertLockHealthySync(stage);
       if (acquiredLock !== null && typeof acquiredLock.verifyAlive === "function") {
         const alive = await acquiredLock.verifyAlive();
         if (!alive) {
@@ -129,12 +164,11 @@ function openLocalSqliteDb(): Promise<void> {
           throw new Error(`Writer lock lost ${stage}`);
         }
       }
-      if (isLockLost()) {
-        throw new Error(`Writer lock lost ${stage}`);
-      }
+      assertLockHealthySync(stage);
     };
     try {
       await assertLockHealthyAsync("before opening database");
+      assertLockHealthySync("before opening database");
       if (targetSpec.transient) {
         // For transient (`:memory:` or `""`) SQLite targets, open the retained
         // connection first and run migrations directly on it so post-baseline
@@ -170,6 +204,9 @@ function openLocalSqliteDb(): Promise<void> {
           activeMigrationConn = null;
         }
         await assertLockHealthyAsync("before opening database");
+        // Synchronous ownership check IMMEDIATELY before retained `initDb` with
+        // zero awaits in between (`A1R5-1`).
+        assertLockHealthySync("before opening database");
         initDb(effectiveDbPath);
         dbInitialized = true;
         localDbOpened = true;
@@ -223,10 +260,10 @@ async function unlockLocalSecrets(): Promise<void> {
  */
 export function setupLocalDb(options: SetupLocalDbOptions = {}): Promise<void> {
   if (options.unlockSecrets === false) {
-    return openLocalSqliteDb();
+    return openLocalSqliteDb(options);
   }
   ready ??= (async () => {
-    await openLocalSqliteDb();
+    await openLocalSqliteDb(options);
     await unlockLocalSecrets();
   })().catch((err) => {
     ready = null;
@@ -247,6 +284,7 @@ export async function closeLocalDb(): Promise<void> {
   localDbOpened = false;
   dbOpenReady = null;
   ready = null;
+  activeOnUnexpectedLockLossExit = null;
   if (shouldCloseDb) {
     await closeDb().catch(() => undefined);
   }

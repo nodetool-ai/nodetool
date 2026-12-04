@@ -7,7 +7,7 @@
 
 import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import {
   drizzle as drizzleSqlite,
   type BetterSQLite3Database
@@ -79,18 +79,52 @@ function ensureDbDirExists(dbPath: string): void {
   mkdirSync(dirname(dbPath), { recursive: true });
 }
 
-/**
- * Initialize a SQLite database connection with a file path.
- * Configures WAL mode, busy timeout, and synchronous mode.
- */
-export function initDb(dbPath: string): BetterSQLite3Database<typeof schema> {
-  dbState.allowLegacyProjectWritesForTests = false;
-  if (dbState.connection?.dialect === "sqlite") return dbState.connection.db;
+const activeSqliteDbPaths = new WeakMap<Database.Database, string>();
+
+function normalizeSqliteTargetPath(dbPath: string): string {
+  if (dbPath === ":memory:" || dbPath === "") {
+    return dbPath;
+  }
+  return resolve(dbPath);
+}
+
+function getActiveSqliteDbPath(): string | null {
+  if (dbState.connection?.dialect !== "sqlite" || !dbState.sqlite) {
+    return null;
+  }
+  const recorded = activeSqliteDbPaths.get(dbState.sqlite);
+  if (recorded !== undefined) {
+    return recorded;
+  }
+  return normalizeSqliteTargetPath(dbState.sqlite.name);
+}
+
+function assertCompatibleActiveSqliteTarget(requestedPath: string): void {
   if (dbState.connection?.dialect === "postgres") {
     throw new Error(
       "A PostgreSQL connection is already active. Call closeDb() before switching to SQLite."
     );
   }
+  const activePath = getActiveSqliteDbPath();
+  if (activePath === null) {
+    return;
+  }
+  const normalizedRequested = normalizeSqliteTargetPath(requestedPath);
+  if (activePath !== normalizedRequested) {
+    throw new Error(
+      `A SQLite database ("${activePath}") is already open. Call closeDb() before opening "${requestedPath}".`
+    );
+  }
+}
+
+/**
+ * Initialize a SQLite database connection with a file path.
+ * Configures WAL mode, busy timeout, and synchronous mode.
+ */
+export function initDb(dbPath: string): BetterSQLite3Database<typeof schema> {
+  assertCompatibleActiveSqliteTarget(dbPath);
+  dbState.allowLegacyProjectWritesForTests = false;
+  if (dbState.connection?.dialect === "sqlite") return dbState.connection.db;
   ensureDbDirExists(dbPath);
   const sqlite = new Database(dbPath);
   sqlite.pragma("journal_mode = WAL");
@@ -102,6 +136,7 @@ export function initDb(dbPath: string): BetterSQLite3Database<typeof schema> {
     sqlite.close();
     throw error;
   }
+  activeSqliteDbPaths.set(sqlite, normalizeSqliteTargetPath(dbPath));
   dbState.sqlite = sqlite;
   const db = drizzleSqlite(sqlite, { schema });
   dbState.connection = { dialect: "sqlite", db, schema };
@@ -132,6 +167,7 @@ export function initTestDb(
     sqlite.close();
     throw error;
   }
+  activeSqliteDbPaths.set(sqlite, ":memory:");
   dbState.sqlite = sqlite;
   const db = drizzleSqlite(sqlite, { schema });
   dbState.connection = { dialect: "sqlite", db, schema };
@@ -151,8 +187,12 @@ export { migrateSqliteDb };
  * For transient targets (`:memory:` or `""`), opens the retained connection
  * first and runs migrations directly on it so post-baseline migrations are not
  * discarded when a temporary handle closes (`A1R4-4`).
+ *
+ * Rejects if a different database target is already open until `closeDb()`
+ * completes (`A1R5-3`).
  */
 export async function initMigratedDb(dbPath: string): Promise<void> {
+  assertCompatibleActiveSqliteTarget(dbPath);
   if (dbPath === ":memory:" || dbPath === "") {
     initDb(dbPath);
     const runner = new MigrationRunner(new SQLiteMigrationAdapter(dbState.sqlite!));

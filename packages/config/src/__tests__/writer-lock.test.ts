@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   linkSync,
   lstatSync,
@@ -27,6 +28,7 @@ import {
   WriterLockBusyError,
   WriterLockRpcTimeoutError,
   acquireWriterLock,
+  assertNotReservedDbControlFile,
   buildFlockLockSpawnSpec,
   buildPythonLockSpawnSpec,
   buildWindowsLockSpawnSpec,
@@ -1070,17 +1072,25 @@ describe("writer.lock OS advisory lock", () => {
 
       const flockSpec = buildFlockLockSpawnSpec(lockPath, JSON.stringify({ pid: process.pid }) + "\n");
       expect(flockSpec.command).toBe("sh");
-      expect(FLOCK_SH_LOCK_SCRIPT).toContain("flock -n 9");
+      expect(FLOCK_SH_LOCK_SCRIPT).toContain("flock -n -E 75 9");
       expect(FLOCK_SH_LOCK_SCRIPT).toContain('exec "$2" -e "$3"');
 
-      // Run through `sh + flock -n 9 + exec node` if `flock` is installed on this host,
-      // otherwise exercise the exact `NODE_FLOCK_RPC_SCRIPT` directly via Node.
+      // Run through `sh + flock -n -E 75 9 + exec node` if `flock` is installed on this host,
+      // otherwise open fd 9 on lockPath and exec `NODE_FLOCK_RPC_SCRIPT` so fd 9 validation runs (`A1R5-7`).
       const hasFlock = spawnSync("flock", ["--version"], { stdio: "ignore" }).error === undefined;
       const child = hasFlock
         ? spawn(flockSpec.command, flockSpec.args, { stdio: ["pipe", "pipe", "pipe"] })
         : spawn(
-            process.execPath,
-            ["-e", NODE_FLOCK_RPC_SCRIPT, lockPath, JSON.stringify({ pid: process.pid }) + "\n"],
+            "sh",
+            [
+              "-c",
+              'exec 9<>"$1" || exit 2; NODETOOL_FLOCK_FD=9 exec "$2" -e "$3" "$1" "$4"',
+              "_",
+              lockPath,
+              process.execPath,
+              NODE_FLOCK_RPC_SCRIPT,
+              JSON.stringify({ pid: process.pid }) + "\n"
+            ],
             { stdio: ["pipe", "pipe", "pipe"] }
           );
 
@@ -1355,17 +1365,42 @@ describe("writer.lock OS advisory lock", () => {
       })
     ).toBe(true);
 
-    // Case 4: /proc IS mounted and /proc/<pid>/stat is ENOENT -> genuinely gone (returns true)
+    // Case 4: /proc IS mounted with matching self PID and /proc/<pid>/stat is ENOENT -> genuinely gone (returns true)
     expect(
       isPosixProcessZombieOrGoneSync(12345, {
         platform: "linux",
+        currentPid: 4242,
         existsSync: (p) => p === "/proc" || p === "/proc/self/stat",
-        readFileSync: () => {
+        readFileSync: (p) => {
+          if (p === "/proc/self/stat") return "4242 (node) S 1 4242 4242 0 -1\n";
           throw enoent;
         },
         spawnSync: livePs as typeof spawnSync
       })
     ).toBe(true);
+
+    // Case 5 (A1R5-15): Host procfs mounted into private PID namespace (/proc/self/stat PID != currentPid)
+    // -> must NOT trust /proc/<pid>/stat or `ps`; fall back to child handle + signal probe + RPC ping()
+    let readTargetStat = false;
+    let invokedPs = false;
+    expect(
+      isPosixProcessZombieOrGoneSync(12345, {
+        platform: "linux",
+        currentPid: 42,
+        existsSync: (p) => p === "/proc" || p === "/proc/self/stat" || p === "/bin/ps",
+        readFileSync: (p) => {
+          if (p === "/proc/self/stat") return "98765 (node) S 1 98765 98765 0 -1\n";
+          readTargetStat = true;
+          return "12345 (other) Z 1 1 1 0 -1\n";
+        },
+        spawnSync: (() => {
+          invokedPs = true;
+          return zombiePs();
+        }) as typeof spawnSync
+      })
+    ).toBe(false);
+    expect(readTargetStat).toBe(false);
+    expect(invokedPs).toBe(false);
   });
 
   it("throws WriterLockRpcTimeoutError with timedOut=true on RPC timeout (A1R4-8)", () => {
@@ -1375,4 +1410,213 @@ describe("writer.lock OS advisory lock", () => {
     expect(err.timedOut).toBe(true);
     expect(err.message).toMatch(/timed out/i);
   });
+
+  it.skipIf(process.platform === "win32")(
+    "rejects missing, invalid, or mismatched inherited fd 9 in NODE_FLOCK_RPC_SCRIPT before writing metadata or printing LOCKED (A1R5-7)",
+    () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-flock-fd-check-")));
+      const lockPath = join(dir, WRITER_LOCK_FILE);
+      const otherPath = join(dir, "other.lock");
+      writeFileSync(lockPath, "original-meta\n");
+      writeFileSync(otherPath, "other-meta\n");
+
+      // 1. Missing NODETOOL_FLOCK_FD -> must exit non-zero, never write metadata or print LOCKED
+      const missingFd = spawnSync(
+        process.execPath,
+        ["-e", NODE_FLOCK_RPC_SCRIPT, lockPath, '{"pid":1}\n'],
+        { encoding: "utf8", env: { ...process.env, NODETOOL_FLOCK_FD: "" } }
+      );
+      expect(missingFd.status).not.toBe(0);
+      expect(missingFd.stdout).not.toContain("LOCKED");
+      expect(readFileSync(lockPath, "utf8")).toBe("original-meta\n");
+
+      // 2. Closed/invalid fd 9 -> must exit non-zero, never write metadata or print LOCKED
+      const closedFd = spawnSync(
+        process.execPath,
+        ["-e", NODE_FLOCK_RPC_SCRIPT, lockPath, '{"pid":1}\n'],
+        { encoding: "utf8", env: { ...process.env, NODETOOL_FLOCK_FD: "9" } }
+      );
+      expect(closedFd.status).not.toBe(0);
+      expect(closedFd.stdout).not.toContain("LOCKED");
+      expect(readFileSync(lockPath, "utf8")).toBe("original-meta\n");
+
+      // 3. fd 9 open on a DIFFERENT file (wrong inode) -> must exit non-zero, never write metadata or print LOCKED
+      const wrongInode = spawnSync(
+        "sh",
+        [
+          "-c",
+          'exec 9<>"$5" || exit 3; NODETOOL_FLOCK_FD=9 exec "$2" -e "$3" "$1" "$4"',
+          "_",
+          lockPath,
+          process.execPath,
+          NODE_FLOCK_RPC_SCRIPT,
+          '{"pid":1}\n',
+          otherPath
+        ],
+        { encoding: "utf8" }
+      );
+      expect(wrongInode.status).not.toBe(0);
+      expect(wrongInode.stdout).not.toContain("LOCKED");
+      expect(readFileSync(lockPath, "utf8")).toBe("original-meta\n");
+      expect(readFileSync(otherPath, "utf8")).toBe("other-meta\n");
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "distinguishes flock contention (BUSY) from non-contention flock errors (ERR) in FLOCK_SH_LOCK_SCRIPT (A1R5-17)",
+    () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-flock-err-check-")));
+      const lockPath = join(dir, WRITER_LOCK_FILE);
+      writeFileSync(lockPath, '{"pid":999,"appName":"incumbent"}\n');
+
+      const makeFakeFlock = (name: string, body: string): string => {
+        const binDir = join(dir!, name);
+        mkdirSync(binDir, { recursive: true });
+        const scriptPath = join(binDir, "flock");
+        writeFileSync(scriptPath, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+        return binDir;
+      };
+
+      // 1. Contention exit code 75 -> BUSY + exit 0
+      const busyBin = makeFakeFlock("bin-busy", "exit 75");
+      const busyRes = spawnSync(
+        "sh",
+        ["-c", FLOCK_SH_LOCK_SCRIPT, "_", lockPath, process.execPath, NODE_FLOCK_RPC_SCRIPT, '{"pid":1}\n'],
+        { encoding: "utf8", env: { ...process.env, PATH: `${busyBin}:${process.env.PATH ?? ""}` } }
+      );
+      expect(busyRes.status).toBe(0);
+      expect(busyRes.stdout).toMatch(/^BUSY\t/);
+      expect(busyRes.stdout).toContain("incumbent");
+
+      // 2. Real non-contention flock failure (e.g. ENOLCK / EOPNOTSUPP) -> ERR + non-zero exit (NOT BUSY)
+      const errBin = makeFakeFlock("bin-err", 'echo "flock: 9: Operation not supported" >&2; exit 71');
+      const errRes = spawnSync(
+        "sh",
+        ["-c", FLOCK_SH_LOCK_SCRIPT, "_", lockPath, process.execPath, NODE_FLOCK_RPC_SCRIPT, '{"pid":1}\n'],
+        { encoding: "utf8", env: { ...process.env, PATH: `${errBin}:${process.env.PATH ?? ""}` } }
+      );
+      expect(errRes.status).toBe(71);
+      expect(errRes.stdout).toMatch(/^ERR\t.*Operation not supported/);
+      expect(errRes.stdout).not.toMatch(/^BUSY/);
+
+      // 3. Minimal flock without -E support: clean exit 1 (empty stderr) -> BUSY; stderr error -> ERR
+      const noEBusyBin = makeFakeFlock(
+        "bin-noe-busy",
+        'case "$*" in *-E*) echo "flock: invalid option -- E" >&2; exit 64 ;; *) exit 1 ;; esac'
+      );
+      const noEBusyRes = spawnSync(
+        "sh",
+        ["-c", FLOCK_SH_LOCK_SCRIPT, "_", lockPath, process.execPath, NODE_FLOCK_RPC_SCRIPT, '{"pid":1}\n'],
+        { encoding: "utf8", env: { ...process.env, PATH: `${noEBusyBin}:${process.env.PATH ?? ""}` } }
+      );
+      expect(noEBusyRes.status).toBe(0);
+      expect(noEBusyRes.stdout).toMatch(/^BUSY\t/);
+
+      const noEErrBin = makeFakeFlock(
+        "bin-noe-err",
+        'case "$*" in *-E*) echo "flock: invalid option -- E" >&2; exit 64 ;; *) echo "flock: No locks available" >&2; exit 1 ;; esac'
+      );
+      const noEErrRes = spawnSync(
+        "sh",
+        ["-c", FLOCK_SH_LOCK_SCRIPT, "_", lockPath, process.execPath, NODE_FLOCK_RPC_SCRIPT, '{"pid":1}\n'],
+        { encoding: "utf8", env: { ...process.env, PATH: `${noEErrBin}:${process.env.PATH ?? ""}` } }
+      );
+      expect(noEErrRes.status).toBe(1);
+      expect(noEErrRes.stdout).toMatch(/^ERR\t.*No locks available/);
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "rejects numeric secret and uppercase SECRET in Perl/Python/PowerShell REMOVE_DISCOVERY and propagates non-ENOENT unlink errors (A1R5-9, A1R5-10)",
+    async () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-discovery-strict-")));
+      const instancePath = join(dir, SERVER_INSTANCE_FILE);
+
+      // Verify PowerShell script enforces case-sensitive 'secret', [string] check, and constant-time byte comparison
+      const psSpec = buildWindowsLockSpawnSpec(join(dir, SERVER_INSTANCE_LOCK_FILE), '{"pid":1}\n');
+      const psEncoded = psSpec.args[psSpec.args.indexOf("-EncodedCommand") + 1]!;
+      const psScript = Buffer.from(psEncoded, "base64").toString("utf16le");
+      expect(psScript).toContain("PSObject.Properties.Match('secret')");
+      expect(psScript).toContain("$_.Name -ceq 'secret'");
+      expect(psScript).toContain("-is [string]");
+      expect(psScript).toContain("-bxor");
+
+      held = await tryAcquireWriterLock(dir, {
+        lockFileName: SERVER_INSTANCE_LOCK_FILE,
+        instanceId: "strict-secret-check",
+        appName: "nodetool-server"
+      });
+      expect(held).not.toBeNull();
+
+      // 1. Numeric JSON secret must NOT match string hex expectedSecret
+      writeFileSync(instancePath, '{"secret":123456}\n', { mode: 0o600 });
+      await held!.removeDiscovery("123456");
+      expect(existsSync(instancePath)).toBe(true);
+
+      // 2. Uppercase "SECRET" key must NOT match exact-case "secret"
+      const hexSecret = "a".repeat(64);
+      writeFileSync(instancePath, JSON.stringify({ SECRET: hexSecret }), { mode: 0o600 });
+      await held!.removeDiscovery(hexSecret);
+      expect(existsSync(instancePath)).toBe(true);
+
+      // 3. Matching exact-case string secret removes file
+      writeFileSync(instancePath, JSON.stringify({ secret: hexSecret }), { mode: 0o600 });
+      await held!.removeDiscovery(hexSecret);
+      expect(existsSync(instancePath)).toBe(false);
+
+      // 4. Non-ENOENT unlink failure (read-only dir when non-root) must reject instead of returning OK (`A1R5-9`)
+      if (typeof process.getuid === "function" && process.getuid() !== 0) {
+        writeFileSync(instancePath, JSON.stringify({ secret: hexSecret }), { mode: 0o600 });
+        chmodSync(dir, 0o500);
+        try {
+          await expect(held!.removeDiscovery(hexSecret)).rejects.toThrow(/Discovery removal failed/i);
+          expect(existsSync(instancePath)).toBe(true);
+        } finally {
+          chmodSync(dir, 0o700);
+        }
+      }
+
+      await held!.release();
+      held = null;
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "keeps '/' as the only path separator in classifySqliteTarget when POSIX cwd ends with backslash (A1R5-13)",
+    () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-posix-backslash-")));
+      const cwdWithBackslash = join(dir, "project\\");
+      mkdirSync(cwdWithBackslash, { recursive: true });
+      const origCwd = process.cwd();
+      process.chdir(cwdWithBackslash);
+      try {
+        const classified = classifySqliteTarget("alias/../app.db");
+        expect(classified.transient).toBe(false);
+        if (classified.transient) return;
+        expect(classified.rawDiskPath).toBe(`${cwdWithBackslash}/alias/../app.db`);
+      } finally {
+        process.chdir(origCwd);
+      }
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "propagates EACCES from readdirSync in assertNotReservedDbControlFile instead of bypassing dangling-link checks (A1R5-14)",
+    async () => {
+      if (typeof process.getuid === "function" && process.getuid() === 0) {
+        return;
+      }
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-unlistable-dir-")));
+      const lockedDir = join(dir, "no-read");
+      mkdirSync(lockedDir, { recursive: true });
+      chmodSync(lockedDir, 0o300);
+      try {
+        await expect(
+          assertNotReservedDbControlFile(join(lockedDir, "app.db"), lockedDir)
+        ).rejects.toThrow(/EACCES|permission denied/i);
+      } finally {
+        chmodSync(lockedDir, 0o700);
+      }
+    }
+  );
 });

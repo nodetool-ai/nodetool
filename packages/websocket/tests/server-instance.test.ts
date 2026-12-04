@@ -317,6 +317,45 @@ describe("startServerInstance", () => {
     expect(lockCheckA).not.toBeNull();
     await lockCheckA?.release();
   });
+
+  it.skipIf(process.platform === "win32")(
+    "propagates non-ENOENT discovery unlink errors on close() and retries cleanly after recovery (A1R5-9)",
+    async () => {
+      if (typeof process.getuid === "function" && process.getuid() === 0) {
+        return;
+      }
+      const roDir = path.join(folder, "ro-unlink-dir");
+      await fs.mkdir(roDir, { recursive: true });
+      const controller = createServerDiscoveryController({
+        reconcileLockTimeoutMs: 100,
+        reconcileRetryIntervalMs: 60_000
+      });
+      const published = await controller.publish({
+        enforceAuth: false,
+        dbPath: path.join(roDir, "ro.sqlite3"),
+        baseUrl: "http://127.0.0.1:7799",
+        port: 7799,
+        instanceId: "inst-ro"
+      });
+      expect(published).not.toBeNull();
+      expect((await readInstanceFile(roDir)).instanceId).toBe("inst-ro");
+
+      // Make directory read+exec only so Perl/Python/Node helper unlink fails with EACCES
+      await fs.chmod(roDir, 0o500);
+      try {
+        await expect(controller.close()).rejects.toThrow(/Discovery removal failed/i);
+        expect(controller.pendingCleanupCount).toBe(1);
+        expect((await readInstanceFile(roDir)).instanceId).toBe("inst-ro");
+      } finally {
+        await fs.chmod(roDir, 0o700);
+      }
+
+      // Once directory permissions are restored, retry removes server.instance.json cleanly
+      await controller.flushPendingCleanups();
+      expect(controller.pendingCleanupCount).toBe(0);
+      await expect(fs.stat(instanceFile(roDir))).rejects.toThrow();
+    }
+  );
 });
 
 describe("GET /ready nonce answers", () => {

@@ -77,6 +77,25 @@ function normalizeWindowsDrivePath(value: string): string {
   return value;
 }
 
+/**
+ * Reject SQLite URI paths that refer to a directory or omit a filename
+ * (including trailing `/`, `\`, `/.`, `/..`, bare `.`/`..`, and bare Windows
+ * drive roots like `C:` or `/C:`) BEFORE path normalization (`A1R5-12`).
+ */
+function hasMissingSqliteFilename(value: string): boolean {
+  return (
+    value === "" ||
+    value === "/" ||
+    value === "\\" ||
+    value === "." ||
+    value === ".." ||
+    value.endsWith("/") ||
+    value.endsWith("\\") ||
+    /[\\/]\.\.?$/.test(value) ||
+    /^\/?[A-Za-z]:(?:[\\/]\.\.?)?$/.test(value)
+  );
+}
+
 function assertNoDatabaseOverrideConflict(env: PathEnv = process.env): void {
   if (env["DB_PATH"]?.trim() && env["DATABASE_URL"]?.trim()) {
     throw new Error(
@@ -208,15 +227,16 @@ function getDatabaseUrlDbPath(env: PathEnv): string | undefined {
           `Invalid SQLite DATABASE_URL ("${raw}"). Extra leading slashes are not allowed; pass "sqlite:///<absolute-path>".`
         );
       }
-      const absPath = normalizeWindowsDrivePath(rawAbsPath);
       if (
-        absPath === "" ||
-        absPath === "/" ||
-        absPath !== absPath.trim() ||
-        absPath.endsWith("/") ||
-        absPath.endsWith("\\") ||
-        /^\/?[A-Za-z]:$/.test(absPath)
+        rawAbsPath !== rawAbsPath.trim() ||
+        hasMissingSqliteFilename(rawAbsPath)
       ) {
+        throw new Error(
+          `Invalid SQLite DATABASE_URL ("${raw}"). Pass a plain "sqlite:<path>" or "sqlite:///<absolute-path>" with a non-empty filename.`
+        );
+      }
+      const absPath = normalizeWindowsDrivePath(rawAbsPath);
+      if (absPath !== absPath.trim() || hasMissingSqliteFilename(absPath)) {
         throw new Error(
           `Invalid SQLite DATABASE_URL ("${raw}"). Pass a plain "sqlite:<path>" or "sqlite:///<absolute-path>" with a non-empty filename.`
         );
@@ -226,6 +246,11 @@ function getDatabaseUrlDbPath(env: PathEnv): string | undefined {
     if (value !== value.trim()) {
       throw new Error(
         `SQLite DATABASE_URL ("${raw}") must not have leading or trailing whitespace in its path.`
+      );
+    }
+    if (hasMissingSqliteFilename(value)) {
+      throw new Error(
+        `Invalid SQLite DATABASE_URL ("${raw}"). Pass a plain "sqlite:<path>" or "sqlite:///<absolute-path>" with a non-empty filename.`
       );
     }
     return value;

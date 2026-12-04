@@ -142,7 +142,8 @@ import {
   classifySqliteTarget,
   resolveCanonicalDbLocation,
   tryAcquireWriterLockDetailed,
-  type WriterLockHandle
+  type WriterLockHandle,
+  type WriterLockLossControl
 } from "@nodetool-ai/config/writer-lock";
 import { cleanupBlobs } from "@nodetool-ai/asset-services/blob-store";
 import { startTransferPlacementSweeper } from "@nodetool-ai/project-services/transfer-files";
@@ -307,8 +308,227 @@ import { detectPipMetadataRoots } from "./lib/python-metadata-roots.js";
 import { getSetting } from "./settings-registry.js";
 import { loadBundledPackSource, setDefaultPackSource, type PackSource } from "./pack-source.js";
 
+export type ServerTeardownState =
+  | "idle"
+  | "tearing_down"
+  | "awaiting_indexer_exit"
+  | "completed";
+
+export interface ServerTeardownCoordinatorDeps {
+  readonly markShuttingDown: () => void;
+  readonly stopBackgroundWork?: () => Promise<void> | void;
+  readonly closeParentDb: () => Promise<void>;
+  readonly stopSearchIndexer: () => Promise<void>;
+  readonly isSearchIndexerRunning?: () => boolean;
+  readonly onSearchIndexerExit?: (listener: () => void) => () => void;
+  readonly closeDiscovery: () => Promise<void>;
+  readonly releaseWriterLock: () => Promise<void>;
+  readonly onComplete?: () => void;
+  readonly requestExit?: (code: number) => void;
+  readonly onError?: (stage: string, err: unknown) => void;
+}
+
+export interface ServerTeardownRunOptions {
+  /** If set, invoke `requestExit(exitCode)` ONLY AFTER teardown reaches `completed`. */
+  readonly exitCode?: number;
+}
+
+export interface ServerTeardownCoordinator {
+  readonly state: ServerTeardownState;
+  getState(): ServerTeardownState;
+  readonly completed: Promise<void>;
+  beginShutdown(): void;
+  setPendingExitCode(code: number): void;
+  run(options?: ServerTeardownRunOptions): Promise<void>;
+}
+
+/**
+ * Cohesive single-writer teardown state machine (`A1R5-5`).
+ *
+ * Enforces mandatory teardown ordering across `app.close()`, `SIGINT`/`SIGTERM`,
+ * startup failure, and unexpected `writer.lock` loss:
+ * 1. Synchronously marks shutdown & cancels search-indexer restarts.
+ * 2. Closes parent SQLite and stops the search-indexer child while `writer.lock`
+ *    remains held.
+ * 3. If stopping the indexer fails (e.g. `EPERM`), transitions to
+ *    `awaiting_indexer_exit`: keeps discovery, `writer.lock`, teardown listeners,
+ *    and an active event-loop keepalive alive until the child exits (or a retry
+ *    succeeds), NEVER exiting early or losing recovery after a consumed Fastify
+ *    `onClose` hook.
+ * 4. Once confirmed exited: closes discovery, releases `writer.lock` LAST,
+ *    removes process listeners, marks `completed`, and only then permits exit.
+ */
+export function createServerTeardownCoordinator(
+  deps: ServerTeardownCoordinatorDeps
+): ServerTeardownCoordinator {
+  let state: ServerTeardownState = "idle";
+  let activeAttempt: Promise<void> | null = null;
+  let pendingExitCode: number | null = null;
+  let exitRequested = false;
+  let backgroundWorkStopped = false;
+  let indexerExitUnsub: (() => void) | null = null;
+  let keepAliveTimer: NodeJS.Timeout | null = null;
+  let resolveCompleted!: () => void;
+  const completed = new Promise<void>((res) => {
+    resolveCompleted = res;
+  });
+
+  const recordExitCode = (code: number): void => {
+    if (pendingExitCode === null) {
+      pendingExitCode = code;
+    } else if (pendingExitCode === 0 && code !== 0) {
+      pendingExitCode = code;
+    }
+  };
+
+  const clearHoldResources = (): void => {
+    if (indexerExitUnsub) {
+      const unsub = indexerExitUnsub;
+      indexerExitUnsub = null;
+      try {
+        unsub();
+      } catch {
+        // ignore unsubscribe errors
+      }
+    }
+    if (keepAliveTimer) {
+      clearInterval(keepAliveTimer);
+      keepAliveTimer = null;
+    }
+  };
+
+  const ensureKeepAlive = (): void => {
+    if (keepAliveTimer) return;
+    // Keep the event loop alive while awaiting confirmed indexer child exit so
+    // Node cannot exit early and close the writer.lock helper pipe (`A1R5-5`).
+    keepAliveTimer = setInterval(() => {
+      if (
+        state === "awaiting_indexer_exit" &&
+        deps.isSearchIndexerRunning &&
+        !deps.isSearchIndexerRunning()
+      ) {
+        void run().catch(() => undefined);
+      }
+    }, 250);
+  };
+
+  const maybeTriggerExit = (): void => {
+    if (state === "completed" && pendingExitCode !== null && !exitRequested) {
+      exitRequested = true;
+      deps.requestExit?.(pendingExitCode);
+    }
+  };
+
+  const armIndexerExitRecovery = (): void => {
+    if (!indexerExitUnsub && deps.onSearchIndexerExit) {
+      indexerExitUnsub = deps.onSearchIndexerExit(() => {
+        if (state === "awaiting_indexer_exit") {
+          void run().catch(() => undefined);
+        }
+      });
+    }
+    if (deps.isSearchIndexerRunning && !deps.isSearchIndexerRunning()) {
+      queueMicrotask(() => {
+        if (state === "awaiting_indexer_exit") {
+          void run().catch(() => undefined);
+        }
+      });
+    }
+  };
+
+  const run = (options: ServerTeardownRunOptions = {}): Promise<void> => {
+    if (options.exitCode !== undefined) {
+      recordExitCode(options.exitCode);
+    }
+    if (state === "completed") {
+      maybeTriggerExit();
+      return Promise.resolve();
+    }
+    if (activeAttempt !== null) {
+      return activeAttempt;
+    }
+    state = "tearing_down";
+    deps.markShuttingDown();
+
+    const attempt = (async () => {
+      if (!backgroundWorkStopped) {
+        backgroundWorkStopped = true;
+        try {
+          await deps.stopBackgroundWork?.();
+        } catch (err) {
+          deps.onError?.("stopBackgroundWork", err);
+        }
+      }
+
+      // Close parent SQLite immediately alongside stopping the search indexer
+      // so the parent stops writing without waiting for the child (`A1R3-4`).
+      const dbClosePromise = deps.closeParentDb();
+      let indexerStopError: unknown = null;
+      try {
+        await deps.stopSearchIndexer();
+      } catch (err) {
+        indexerStopError = err;
+        deps.onError?.("stopSearchIndexer", err);
+      }
+      await dbClosePromise;
+
+      if (indexerStopError !== null) {
+        state = "awaiting_indexer_exit";
+        ensureKeepAlive();
+        armIndexerExitRecovery();
+        throw indexerStopError;
+      }
+
+      clearHoldResources();
+      try {
+        await deps.closeDiscovery();
+      } catch (err) {
+        deps.onError?.("closeDiscovery", err);
+      }
+      await deps.releaseWriterLock();
+      deps.onComplete?.();
+      state = "completed";
+      resolveCompleted();
+      maybeTriggerExit();
+    })();
+
+    const runPromise = attempt.finally(() => {
+      if (activeAttempt === runPromise) {
+        activeAttempt = null;
+      }
+    });
+    activeAttempt = runPromise;
+    return runPromise;
+  };
+
+  return {
+    get state() {
+      return state;
+    },
+    getState() {
+      return state;
+    },
+    completed,
+    beginShutdown() {
+      deps.markShuttingDown();
+    },
+    setPendingExitCode(code: number) {
+      recordExitCode(code);
+      maybeTriggerExit();
+    },
+    run
+  };
+}
+
+let activeMainTeardown: ServerTeardownCoordinator | null = null;
+function getActiveMainTeardown(): ServerTeardownCoordinator | null {
+  return activeMainTeardown;
+}
+
 export interface StartServerOptions {
   readonly packSource?: PackSource;
+  /** Optional exit hook (primarily for deterministic teardown testing). */
+  readonly requestExit?: (code: number) => void;
 }
 
 /** Start the HTTP/WebSocket host with the caller's node-pack source. */
@@ -386,13 +606,22 @@ let activeMigrationAbort: AbortController | null = null;
 let activeMigrationConn: CloseableSqliteHandle | null = null;
 const discovery = createServerDiscoveryController();
 let writerLock: WriterLockHandle | null = null;
+let lostWriterLockControl: WriterLockLossControl | null = null;
 let writerLockLost = false;
 let dbOpened = false;
 let shuttingDown = false;
 const releaseWriterLock = async (): Promise<void> => {
+  const control = lostWriterLockControl;
+  lostWriterLockControl = null;
   const lock = writerLock;
   writerLock = null;
-  if (lock) await lock.release().catch(() => undefined);
+  if (control) {
+    await control.terminateLostHelper().catch(() => undefined);
+    return;
+  }
+  if (lock) {
+    await lock.release().catch(() => undefined);
+  }
 };
 const assertWriterLockHealthy = (stage: string): void => {
   const handleLost =
@@ -491,71 +720,144 @@ const stopSearchIndexer = (): Promise<void> => {
   searchIndexerStopPromise = stopping;
   return stopping;
 };
-const handleUnexpectedWriterLockLoss = (reason: string): Promise<void> => {
-  // Retain `writerLock` until shutdown completes and set `writerLockLost`
+let stopReaperHandle: (() => void) | null = null;
+let generationRecoveryTimerHandle: ReturnType<typeof setInterval> | null = null;
+let triggerServicesHandle: { stop(): Promise<void> } | null = null;
+let localBridgeRef: { close(): void } | null = null;
+let workerBridgeRef: { close(): void } | null = null;
+let appRef: FastifyInstance | null = null;
+let removeSignalHandlers: (() => void) | null = null;
+const removeInstanceOnExit = () => discovery.removeSync();
+
+const stopBackgroundWorkOnce = async (): Promise<void> => {
+  if (historyCleanupTimer) {
+    clearInterval(historyCleanupTimer);
+    historyCleanupTimer = null;
+  }
+  if (libraryReconcileInitTimer) {
+    clearTimeout(libraryReconcileInitTimer);
+    libraryReconcileInitTimer = null;
+  }
+  if (libraryReconcileTimer) {
+    clearInterval(libraryReconcileTimer);
+    libraryReconcileTimer = null;
+  }
+  if (generationRecoveryTimerHandle) {
+    clearInterval(generationRecoveryTimerHandle);
+    generationRecoveryTimerHandle = null;
+  }
+  stopReaperHandle?.();
+  stopReaperHandle = null;
+  stopJobCancelPoller();
+  stopGenerationReconcileWorker?.();
+  stopGenerationReconcileWorker = null;
+  stopErrorTraceMaintenance?.();
+  stopErrorTraceMaintenance = null;
+  stopPlacementSweeper?.();
+  stopPlacementSweeper = null;
+  abortActiveMigration("server close");
+  stopResourceChangeFeeds();
+  await triggerServicesHandle?.stop().catch(() => undefined);
+  triggerServicesHandle = null;
+  localBridgeRef?.close();
+  workerBridgeRef?.close();
+};
+
+const teardown = createServerTeardownCoordinator({
+  markShuttingDown: () => {
+    shuttingDown = true;
+    discovery.beginShutdown();
+    cancelSearchIndexerRestart();
+  },
+  stopBackgroundWork: stopBackgroundWorkOnce,
+  closeParentDb,
+  stopSearchIndexer,
+  isSearchIndexerRunning: () =>
+    searchIndexer !== null &&
+    (searchIndexer.isRunning ? searchIndexer.isRunning() : true),
+  onSearchIndexerExit: (listener) => searchIndexer?.onChildExit?.(listener) ?? (() => undefined),
+  closeDiscovery: () => discovery.close(),
+  releaseWriterLock,
+  onComplete: () => {
+    process.off("exit", removeInstanceOnExit);
+    removeSignalHandlers?.();
+    removeSignalHandlers = null;
+    if (activeMainTeardown === teardown) {
+      activeMainTeardown = null;
+    }
+  },
+  requestExit:
+    options.requestExit ??
+    ((code: number) => {
+      if (!process.env["VITEST"]) {
+        process.exit(code);
+      }
+    }),
+  onError: (stage, err) => {
+    if (stage === "stopSearchIndexer") {
+      log.error(
+        "Search indexer failed to terminate during teardown — keeping discovery and writer.lock held until child exits",
+        err instanceof Error ? err : new Error(String(err))
+      );
+    } else {
+      log.warn(`Teardown stage "${stage}" reported an error`, {
+        error: err instanceof Error ? err.message : String(err)
+      });
+    }
+  }
+});
+activeMainTeardown = teardown;
+
+const handleUnexpectedWriterLockLoss = (
+  reason: string,
+  control?: WriterLockLossControl
+): Promise<void> => {
+  // Retain `writerLock` until teardown completes and set `writerLockLost`
   // synchronously so startup checks never mistake a lost lock for "no lock".
   writerLockLost = true;
-  discovery.beginShutdown();
-  cancelSearchIndexerRestart();
+  if (control) {
+    lostWriterLockControl = control;
+  }
+  const alreadyShuttingDown = shuttingDown;
+  teardown.beginShutdown();
   // Immediately abort any in-flight startup migration and close its SQLite
   // handle synchronously BEFORE dbOpened may even be true (A1R2-8).
   abortActiveMigration(reason);
-  if (shuttingDown) {
+  if (alreadyShuttingDown) {
     log.error(
       "SQLite writer.lock lost during shutdown — closing database immediately",
       { reason }
     );
-    chatTurnRegistry.abortAll("shutdown");
-    jobRunRegistry.cancelAll();
-    // Start parent DB closure IMMEDIATELY (do not await stopSearchIndexer first),
-    // then await BOTH before releasing discovery (A1R3-4, A1R3-6).
-    const dbClose = closeParentDb();
-    const indexerStop = stopSearchIndexer();
-    return (async () => {
-      try {
-        await Promise.all([dbClose, indexerStop]);
-      } catch (err) {
-        log.error(
-          "Search indexer failed to terminate on writer.lock loss — refusing to release discovery or writer.lock",
-          err instanceof Error ? err : new Error(String(err))
-        );
-        throw err;
-      }
-      await discovery.close();
-    })();
+  } else {
+    log.error(
+      "SQLite writer.lock lost unexpectedly — closing database and initiating emergency shutdown",
+      { reason }
+    );
+    startDrain();
   }
-  shuttingDown = true;
-  log.error(
-    "SQLite writer.lock lost unexpectedly — closing database and initiating emergency shutdown",
-    { reason }
-  );
-  startDrain();
   chatTurnRegistry.abortAll("shutdown");
   jobRunRegistry.cancelAll();
-  // Close parent SQLite handle IMMEDIATELY without waiting for the search
-  // indexer child to exit, and await BOTH closures before releasing discovery
-  // (A1R3-4, A1R3-6). Return the promise so a still-live lock helper waits for
-  // writers to finish closing before terminating (`A1R4-7`).
-  const dbClose = closeParentDb();
-  const indexerStop = stopSearchIndexer();
   return (async () => {
     try {
-      await Promise.all([dbClose, indexerStop]);
+      await teardown.run();
     } catch (err) {
-      log.error(
-        "Search indexer failed to terminate on writer.lock loss — refusing to release discovery or writer.lock",
-        err instanceof Error ? err : new Error(String(err))
-      );
+      // Indexer stop failed (e.g. EPERM): keep pending exit code 1 armed ONLY
+      // for when child eventually exits, and propagate rejection so
+      // writer-lock.ts keeps any live helper holding writer.lock (`A1R5-5`).
+      if (!alreadyShuttingDown) {
+        teardown.setPendingExitCode(1);
+      }
       throw err;
     }
-    await discovery.close();
-    try {
-      await app.close();
-    } catch {
-      // ignore close errors during emergency shutdown
-    }
-    if (!process.env["VITEST"]) {
-      process.exit(1);
+    if (!alreadyShuttingDown) {
+      if (appRef) {
+        try {
+          await appRef.close();
+        } catch {
+          // ignore close errors during emergency shutdown
+        }
+      }
+      teardown.setPendingExitCode(1);
     }
   })();
 };
@@ -681,6 +983,7 @@ async function initializeDatabaseAndServices(
       resolvedSqliteDbPath = canonicalLocation!.dbPath;
       mkdirSync(dirname(effectiveDbPath), { recursive: true });
       await assertWriterLockHealthyAsync("before migrating database");
+      assertWriterLockHealthy("before migrating database");
       const migrationAbort = new AbortController();
       activeMigrationAbort = migrationAbort;
       let appliedMigrations: string[];
@@ -713,6 +1016,9 @@ async function initializeDatabaseAndServices(
         });
       }
       await assertWriterLockHealthyAsync("before opening database");
+      // Synchronous ownership check IMMEDIATELY before retained `initDb` with
+      // zero awaits in between (`A1R5-1`).
+      assertWriterLockHealthy("before opening database");
       initDb(effectiveDbPath);
       dbOpened = true;
       await assertWriterLockHealthyAsync("while opening database");
@@ -2550,73 +2856,22 @@ if (tlsEnabled) {
 // Start Fastify server immediately, Python bridge connects in background
 // ---------------------------------------------------------------------------
 
-let stopReaperHandle: (() => void) | null = null;
-let generationRecoveryTimerHandle: ReturnType<typeof setInterval> | null = null;
-let triggerServicesHandle: { stop(): Promise<void> } | null = null;
-const removeInstanceOnExit = () => discovery.removeSync();
+localBridgeRef = localBridge;
+workerBridgeRef = workerBridge ?? null;
+appRef = app;
+
+// Register `preClose` BEFORE `app.listen` so `shuttingDown = true` and
+// `cancelPendingRestart()` run immediately at the start of `app.close()`,
+// before Fastify drains active HTTP connections (`A1R5-11`).
+app.addHook("preClose", async () => {
+  teardown.beginShutdown();
+});
 
 // Register teardown hook before `app.listen` so both `shutdown()` and
-// programmatic `app.close()` execute the mandatory single-writer close order.
+// programmatic `app.close()` execute the mandatory single-writer close order
+// through the cohesive teardown coordinator (`A1R5-5`).
 app.addHook("onClose", async () => {
-  shuttingDown = true;
-  discovery.beginShutdown();
-  cancelSearchIndexerRestart();
-  if (historyCleanupTimer) {
-    clearInterval(historyCleanupTimer);
-    historyCleanupTimer = null;
-  }
-  if (libraryReconcileInitTimer) {
-    clearTimeout(libraryReconcileInitTimer);
-    libraryReconcileInitTimer = null;
-  }
-  if (libraryReconcileTimer) {
-    clearInterval(libraryReconcileTimer);
-    libraryReconcileTimer = null;
-  }
-  if (generationRecoveryTimerHandle) {
-    clearInterval(generationRecoveryTimerHandle);
-    generationRecoveryTimerHandle = null;
-  }
-  stopReaperHandle?.();
-  stopReaperHandle = null;
-  stopJobCancelPoller();
-  stopGenerationReconcileWorker?.();
-  stopGenerationReconcileWorker = null;
-  stopErrorTraceMaintenance?.();
-  stopErrorTraceMaintenance = null;
-  stopPlacementSweeper?.();
-  stopPlacementSweeper = null;
-  abortActiveMigration("server close");
-  stopResourceChangeFeeds();
-  await triggerServicesHandle?.stop().catch(() => undefined);
-  triggerServicesHandle = null;
-  localBridge.close();
-  workerBridge?.close();
-  // Mandatory single-writer teardown order (E-1, A1R4-5):
-  // 1. Close parent SQLite and confirm the search indexer child has exited
-  //    while writer.lock is still held. If stopping the indexer fails (e.g.
-  //    EPERM), refuse to release discovery or writer.lock and propagate error!
-  let indexerStopError: unknown = null;
-  try {
-    await stopSearchIndexer();
-  } catch (err) {
-    indexerStopError = err;
-    log.error(
-      "Search indexer failed to terminate during server close — refusing to release discovery or writer.lock",
-      err instanceof Error ? err : new Error(String(err))
-    );
-  }
-  await closeParentDb();
-  if (indexerStopError !== null) {
-    throw indexerStopError;
-  }
-  // 2. Remove server.instance.json (only if we published it) and release
-  //    server.instance.lock before releasing writer.lock so a successor
-  //    acquiring writer.lock sees a clean discovery slot.
-  await discovery.close();
-  // 3. Release writer.lock LAST so waiting writers only open SQLite after close.
-  await releaseWriterLock();
-  process.off("exit", removeInstanceOnExit);
+  await teardown.run();
 });
 
 const proto = tlsEnabled ? "https" : "http";
@@ -2635,34 +2890,24 @@ process.on("exit", removeInstanceOnExit);
 try {
   await initializeDatabaseAndServices(actualPort, loopbackBaseUrl);
   // Recheck writer.lock and shutdown state immediately before reporting
-  // server readiness (A1R3-7).
+  // server readiness (A1R3-7, A1R5-1).
   await assertWriterLockHealthyAsync("before reporting server readiness");
+  assertWriterLockHealthy("before reporting server readiness");
   dbReady = true;
   resolveDbReady();
 } catch (err) {
-  shuttingDown = true;
-  discovery.beginShutdown();
-  cancelSearchIndexerRestart();
+  teardown.beginShutdown();
   rejectDbReady(err);
   log.error(
     "Database setup failed",
     err instanceof Error ? err : new Error(String(err))
   );
   abortActiveMigration("database setup failed");
-  const dbClose = closeParentDb();
-  let indexerStopFailed = false;
-  const indexerStop = stopSearchIndexer().catch((stopErr) => {
-    indexerStopFailed = true;
-    log.error(
-      "Search indexer failed to terminate during startup failure cleanup — refusing to release discovery or writer.lock",
-      stopErr instanceof Error ? stopErr : new Error(String(stopErr))
-    );
-  });
-  await Promise.all([dbClose, indexerStop]);
-  if (!indexerStopFailed) {
-    await discovery.close();
-    await releaseWriterLock();
-    process.off("exit", removeInstanceOnExit);
+  try {
+    await teardown.run();
+  } catch {
+    // Indexer stop failed (e.g. EPERM): coordinator keeps discovery,
+    // writer.lock, and child-exit listener alive until confirmed exit (`A1R5-5`).
   }
   await app.close().catch(() => undefined);
   throw err;
@@ -2764,15 +3009,23 @@ function shutdownGraceMs(): number {
 }
 
 async function shutdown(signal: string): Promise<void> {
+  if (teardown.state === "awaiting_indexer_exit") {
+    log.info(`${signal} received again while awaiting search indexer exit — retrying teardown`);
+    try {
+      await teardown.run({ exitCode: 1 });
+    } catch {
+      // Still blocked (e.g. EPERM): stay alive holding discovery and writer.lock
+      // until child exit is confirmed (`A1R5-5`).
+    }
+    return;
+  }
   // The wait below can last minutes; a second signal in that window must not
   // run the teardown a second time on top of the first.
   if (shuttingDown) {
     log.info(`${signal} received again — shutdown already in progress`);
     return;
   }
-  shuttingDown = true;
-  discovery.beginShutdown();
-  cancelSearchIndexerRestart();
+  teardown.beginShutdown();
   log.info(`${signal} received — shutting down`);
   // Take no new work first, so nothing starts during the wait below.
   startDrain();
@@ -2804,56 +3057,60 @@ async function shutdown(signal: string): Promise<void> {
   // with the process.
   await shutdownTelemetry();
   log.info("Closing Python bridge");
-  stopReaper();
-  clearInterval(generationRecoveryTimer);
-  stopJobCancelPoller();
-  stopGenerationReconcileWorker?.();
-  stopErrorTraceMaintenance?.();
-  stopPlacementSweeper?.();
-  try {
-    await stopSearchIndexer();
-  } catch (err) {
-    log.error(
-      "Search indexer failed to terminate during graceful shutdown — refusing to release discovery or writer.lock",
-      err instanceof Error ? err : new Error(String(err))
-    );
-    await closeParentDb();
-    process.exit(1);
-  }
-  try {
-    await triggerServices.stop();
-  } catch (err) {
-    log.warn(
-      "Trigger services failed to stop cleanly",
-      err instanceof Error ? err : new Error(String(err))
-    );
-  }
-  localBridge.close();
-  workerBridge?.close();
+  // Run single-writer teardown through `app.close()` (which invokes
+  // `teardown.run()` in `onClose`). If stopping the search indexer fails (e.g.
+  // `EPERM`), do NOT call `process.exit(1)` early: stay alive holding
+  // discovery and `writer.lock` until the child exits and the coordinator
+  // completes teardown (`A1R5-5`).
   try {
     await app.close();
   } catch {
-    // ignore close errors
+    // `app.close()` may reject when `stopSearchIndexer()` fails with EPERM or
+    // if Fastify was already closed; handle recovery via the coordinator below.
   }
-  process.exit(0);
+  const stateAfterClose = teardown.getState();
+  if (stateAfterClose === "completed") {
+    teardown.setPendingExitCode(0);
+    return;
+  }
+  if (stateAfterClose === "awaiting_indexer_exit") {
+    teardown.setPendingExitCode(1);
+    return;
+  }
+  try {
+    await teardown.run({ exitCode: 0 });
+  } catch {
+    teardown.setPendingExitCode(1);
+  }
 }
 
-process.on("SIGINT", () => void shutdown("SIGINT"));
-process.on("SIGTERM", () => void shutdown("SIGTERM"));
+const onSigint = () => void shutdown("SIGINT");
+const onSigterm = () => void shutdown("SIGTERM");
+const onSigusr2 = () => {
+  log.info("SIGUSR2 received — draining");
+  startDrain();
+};
+const onSigbreak = () => void shutdown("SIGBREAK");
 
+process.on("SIGINT", onSigint);
+process.on("SIGTERM", onSigterm);
 // The deploy's drain signal: stop taking work and let the turns in flight
 // finish, without a deadline. `scripts/fly-rolling-deploy.sh` sends it, waits
 // for /health to report no turns and no jobs, and only then replaces the
 // machine — which is what keeps a 30-minute turn off Fly's 300 s SIGTERM cap.
-process.on("SIGUSR2", () => {
-  log.info("SIGUSR2 received — draining");
-  startDrain();
-});
-
+process.on("SIGUSR2", onSigusr2);
 // On Windows, Ctrl+C in some terminals fires SIGBREAK instead of SIGINT
 if (process.platform === "win32") {
-  process.on("SIGBREAK", () => void shutdown("SIGBREAK"));
+  process.on("SIGBREAK", onSigbreak);
 }
+removeSignalHandlers = () => {
+  process.off("SIGINT", onSigint);
+  process.off("SIGTERM", onSigterm);
+  process.off("SIGUSR2", onSigusr2);
+  if (process.platform === "win32") {
+    process.off("SIGBREAK", onSigbreak);
+  }
+};
 
 // Start the Python bridge eagerly if a worker is available, unless the user
 // chose to start it on first use. Runs that need it start it through
@@ -2930,6 +3187,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await startServer();
   } catch (err) {
     console.error("Server startup failed:", err);
+    const pendingTeardown = getActiveMainTeardown();
+    if (pendingTeardown && pendingTeardown.state === "awaiting_indexer_exit") {
+      // Wait for confirmed search-indexer child exit before exiting so the OS
+      // keeps writer.lock held while child SQLite is still open (`A1R5-5`).
+      await pendingTeardown.completed;
+    }
     process.exit(1);
   }
 }

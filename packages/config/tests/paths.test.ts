@@ -211,8 +211,20 @@ describe("getDefaultDbPath", () => {
       "sqlite:////server/share/data.db",
       "sqlite://///abs/path.db",
       "sqlite:///dir/",
+      "sqlite:///tmp/new-dir/.",
+      "sqlite:///tmp/new-dir/..",
+      "sqlite:///.",
+      "sqlite:///..",
       "sqlite:///C:/",
-      "sqlite:///C:"
+      "sqlite:///C:",
+      "sqlite:///C:/.",
+      "sqlite:.",
+      "sqlite:..",
+      "sqlite:./",
+      "sqlite:../",
+      "sqlite:./new-dir/",
+      "sqlite:./new-dir/.",
+      "sqlite:./new-dir/.."
     ]) {
       process.env.DATABASE_URL = badUrl;
       expect(() => getDefaultDbPath(), badUrl).toThrow();
@@ -248,7 +260,11 @@ describe("getDefaultDbPath", () => {
       getDefaultDbPath({ DATABASE_URL: "file:./server.instance.json" })
     ).toThrow(/reserved control file/i);
     expect(() =>
-      getDefaultDbPath({ XDG_DATA_HOME: "/tmp/bad\0dir" })
+      getDefaultDbPath(
+        process.platform === "win32"
+          ? { APPDATA: "C:\\tmp\\bad\0dir" }
+          : { XDG_DATA_HOME: "/tmp/bad\0dir" }
+      )
     ).toThrow(/NUL/i);
 
     process.env.DB_PATH = ":memory:";

@@ -1517,9 +1517,17 @@ conn.close()`,
       let discoveryReleased = false;
       let writerReleased = false;
       let failStopWithEperm = true;
+      let emitChildExit: (() => void) | null = null;
 
       superviseSearchIndexerHook = () => ({
         embedQuery: async () => null,
+        isRunning: () => failStopWithEperm,
+        onChildExit: (listener) => {
+          emitChildExit = listener;
+          return () => {
+            if (emitChildExit === listener) emitChildExit = null;
+          };
+        },
         async stop() {
           if (failStopWithEperm) {
             const err = new Error("Operation not permitted") as NodeJS.ErrnoException;
@@ -1584,8 +1592,20 @@ conn.close()`,
 
         const externalProbe = await spawnExternalFlock(lockPath);
         expect(externalProbe.status).toBe("busy");
+
+        // A1R5-5: Even after Fastify's onClose hook was consumed by the rejected
+        // app.close(), once the indexer child later exits, the teardown
+        // coordinator must automatically release discovery and writer.lock!
+        failStopWithEperm = false;
+        emitChildExit?.();
+        await vi.waitFor(() => {
+          expect(discoveryReleased).toBe(true);
+          expect(writerReleased).toBe(true);
+        });
+        expect(existsSync(instancePath)).toBe(false);
       } finally {
         failStopWithEperm = false;
+        emitChildExit?.();
         app = null;
         await discoveryHandle?.release().catch(() => undefined);
         await writerHandle?.release().catch(() => undefined);
@@ -1808,4 +1828,255 @@ conn.close()`,
     },
     30_000
   );
+
+  it.skipIf(process.platform === "win32")(
+    "keeps timed-out discovery cleanup pending across lock contention instead of dropping it, and cleans up once contention clears (A1R5-9)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-discovery-contend-")));
+      const xdgDir = join(tempDir, "xdg-data");
+      const dataDir = join(xdgDir, "nodetool");
+      mkdirSync(dataDir, { recursive: true });
+      const instancePath = join(dataDir, SERVER_INSTANCE_FILE);
+
+      setEnv("DB_PATH", undefined);
+      setEnv("DATABASE_URL", undefined);
+      setEnv("XDG_DATA_HOME", xdgDir);
+      setEnv("NODETOOL_ENV", "development");
+      setEnv("NODETOOL_STORAGE_BACKEND", "file");
+
+      let contenderLock: import("@nodetool-ai/config/writer-lock").WriterLockHandle | null = null;
+      let orphanTempPath = "";
+      let firstPublish = true;
+
+      wrapAcquiredLockHandle = (handle) => {
+        if (!handle.lockPath.endsWith(SERVER_INSTANCE_LOCK_FILE) || !firstPublish) return handle;
+        firstPublish = false;
+        const origRelease = handle.release.bind(handle);
+        return {
+          ...handle,
+          get isLost() {
+            return handle.isLost;
+          },
+          async publishDiscovery(payloadJson: string, opts?: { attemptId?: string }) {
+            orphanTempPath = join(
+              dataDir,
+              `${discoveryAttemptTempPrefix(opts?.attemptId ?? "0".repeat(32))}1.tmp`
+            );
+            writeFileSync(orphanTempPath, payloadJson, { mode: 0o600 });
+            writeFileSync(instancePath, payloadJson, { mode: 0o600 });
+            throw new WriterLockRpcTimeoutError(SERVER_INSTANCE_LOCK_FILE, 11);
+          },
+          async release() {
+            await origRelease();
+            // Immediately grab server.instance.lock from a contender so reconcile contends past timeout!
+            contenderLock = await tryAcquireWriterLock(dataDir, {
+              lockFileName: SERVER_INSTANCE_LOCK_FILE,
+              instanceId: "contender-holding-lock",
+              appName: "nodetool-other"
+            });
+          }
+        };
+      };
+
+      const controller = createServerDiscoveryController({
+        reconcileLockTimeoutMs: 120,
+        reconcileRetryIntervalMs: 60_000
+      });
+      try {
+        const res = await controller.publish({
+          enforceAuth: false,
+          dbPath: null,
+          baseUrl: "http://127.0.0.1:7890",
+          port: 7890,
+          instanceId: "contended-timeout"
+        });
+        expect(res).toBeNull();
+        expect(contenderLock).not.toBeNull();
+        // Contention timed out, so cleanup MUST remain pending (not dropped!)
+        expect(controller.pendingCleanupCount).toBe(1);
+        expect(existsSync(orphanTempPath)).toBe(true);
+        expect(existsSync(instancePath)).toBe(true);
+
+        // Release contender lock, then flush/close retries and removes both files
+        await contenderLock!.release();
+        contenderLock = null;
+        await controller.close();
+        expect(controller.pendingCleanupCount).toBe(0);
+        expect(existsSync(orphanTempPath)).toBe(false);
+        expect(existsSync(instancePath)).toBe(false);
+      } finally {
+        if (contenderLock) {
+          await contenderLock.release().catch(() => undefined);
+        }
+        await controller.close().catch(() => undefined);
+      }
+    },
+    15_000
+  );
+
+  it("keeps discovery, writer.lock, and process alive on EPERM during shutdown and recovers after child exit even if app.close() rejected (A1R5-5)", async () => {
+    const { createServerTeardownCoordinator } = await import("../src/server.js");
+    const Fastify = (await import("fastify")).default;
+
+    const events: string[] = [];
+    let indexerRunning = true;
+    let stopShouldThrowEperm = true;
+    let exitListener: (() => void) | null = null;
+    const exitCodes: number[] = [];
+
+    const coordinator = createServerTeardownCoordinator({
+      markShuttingDown: () => {
+        events.push("markShuttingDown");
+      },
+      closeParentDb: async () => {
+        events.push("closeParentDb");
+      },
+      stopSearchIndexer: async () => {
+        if (stopShouldThrowEperm) {
+          events.push("stopSearchIndexer:EPERM");
+          throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+        }
+        events.push("stopSearchIndexer:ok");
+      },
+      isSearchIndexerRunning: () => indexerRunning,
+      onSearchIndexerExit: (listener) => {
+        exitListener = listener;
+        return () => {
+          if (exitListener === listener) exitListener = null;
+        };
+      },
+      closeDiscovery: async () => {
+        events.push("closeDiscovery");
+      },
+      releaseWriterLock: async () => {
+        events.push("releaseWriterLock");
+      },
+      onComplete: () => {
+        events.push("onComplete");
+      },
+      requestExit: (code) => {
+        exitCodes.push(code);
+        events.push(`requestExit:${code}`);
+      }
+    });
+
+    // Wire into a real Fastify instance to verify failed app.close() recovery
+    const server = Fastify({ logger: false });
+    server.addHook("preClose", async () => {
+      coordinator.beginShutdown();
+    });
+    server.addHook("onClose", async () => {
+      await coordinator.run();
+    });
+    await server.listen({ port: 0, host: "127.0.0.1" });
+
+    // Signal/shutdown attempts close -> Fastify runs onClose -> stopSearchIndexer throws EPERM
+    coordinator.setPendingExitCode(1);
+    await expect(server.close()).rejects.toThrow(/operation not permitted/i);
+
+    // Must remain in awaiting_indexer_exit: NO discovery close, NO writer.lock release, NO early exit!
+    expect(coordinator.state).toBe("awaiting_indexer_exit");
+    expect(events).toContain("closeParentDb");
+    expect(events).not.toContain("closeDiscovery");
+    expect(events).not.toContain("releaseWriterLock");
+    expect(exitCodes).toEqual([]);
+    expect(exitListener).not.toBeNull();
+
+    // Even though Fastify's onClose hook has already been consumed, when the child
+    // later exits, the coordinator finishes discovery close, writer.lock release, and exit!
+    stopShouldThrowEperm = false;
+    indexerRunning = false;
+    exitListener!();
+
+    await coordinator.completed;
+    expect(coordinator.state).toBe("completed");
+    expect(exitCodes).toEqual([1]);
+    expect(events.slice(-4)).toEqual([
+      "closeDiscovery",
+      "releaseWriterLock",
+      "onComplete",
+      "requestExit:1"
+    ]);
+  });
+
+  it("marks shuttingDown and cancels pending search-indexer restart in Fastify preClose before connection drain completes (A1R5-11)", async () => {
+    tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-preclose-drain-")));
+    const customDbDir = join(tempDir, "db");
+    const xdgDir = join(tempDir, "xdg-data");
+    const dbPath = join(customDbDir, "preclose.sqlite3");
+    mkdirSync(customDbDir, { recursive: true });
+    mkdirSync(xdgDir, { recursive: true });
+
+    setEnv("DB_PATH", dbPath);
+    setEnv("DATABASE_URL", undefined);
+    setEnv("XDG_DATA_HOME", xdgDir);
+    setEnv("NODETOOL_ENV", "development");
+    setEnv("NODETOOL_STORAGE_BACKEND", "file");
+    setEnv("PORT", "0");
+    setEnv("HOST", "127.0.0.1");
+    setEnv("NODETOOL_DISABLE_TRIGGERS", "1");
+    setEnv("NODETOOL_SEARCH_INDEXER", "child");
+    setEnv("NODETOOL_PYTHON_ON_DEMAND", "true");
+
+    let cancelCalls = 0;
+    let capturedCanStart: (() => boolean) | undefined;
+    let canStartAtPreClose: boolean | null = null;
+    let cancelCountBeforeOnClose = 0;
+    let stopCalls = 0;
+
+    superviseSearchIndexerHook = (_actual, opts) => {
+      capturedCanStart = opts?.canStart;
+      return {
+        cancelPendingRestart: () => {
+          cancelCalls += 1;
+        },
+        isRunning: () => false,
+        onChildExit: () => () => undefined,
+        stop: async () => {
+          stopCalls += 1;
+        },
+        embedQuery: async () => null
+      };
+    };
+
+    const { startServer } = await import("../src/server.js");
+    app = await startServer({ packSource: EMPTY_PACK_SOURCE });
+
+    const address = app.server.address();
+    expect(address && typeof address === "object").toBe(true);
+    const port = (address as { port: number }).port;
+
+    // Hold an in-flight HTTP request open via raw TCP socket so Fastify enters
+    // its connection-drain window between `preClose` and `onClose`!
+    const { createConnection } = await import("node:net");
+    const socket = createConnection({ host: "127.0.0.1", port });
+    await new Promise<void>((resolve, reject) => {
+      socket.once("connect", resolve);
+      socket.once("error", reject);
+    });
+    socket.write("POST /health HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 1024\r\n\r\npartial");
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(capturedCanStart?.()).toBe(true);
+
+    // Begin app.close() while the HTTP request is still in-flight (connection drain active)
+    const closePromise = app.close();
+    // Yield a macrotask so preClose runs while onClose is still blocked waiting for connection drain
+    await new Promise((r) => setTimeout(r, 50));
+
+    canStartAtPreClose = capturedCanStart ? capturedCanStart() : null;
+    cancelCountBeforeOnClose = cancelCalls;
+    const stopCallsBeforeDrain = stopCalls;
+
+    // Close the socket so Fastify finishes connection drain and runs onClose
+    socket.destroy();
+    await closePromise;
+    app = null;
+
+    // preClose MUST have flipped canStart() to false and cancelled pending restart BEFORE onClose/stop ran!
+    expect(canStartAtPreClose).toBe(false);
+    expect(cancelCountBeforeOnClose).toBeGreaterThanOrEqual(1);
+    expect(stopCallsBeforeDrain).toBe(0);
+    expect(stopCalls).toBe(1);
+  }, 20_000);
 });

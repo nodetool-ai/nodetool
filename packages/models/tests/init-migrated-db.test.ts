@@ -1,15 +1,21 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import { closeDb, getRawDb, initDb, initMigratedDb, migrateSqliteDb } from "../src/db.js";
 import {
   AbortableSQLiteMigrationAdapter,
   MigrationRunner,
-  SQLiteMigrationAdapter
+  SQLiteMigrationAdapter,
+  migrations
 } from "../src/migrations/index.js";
-import { applySqliteBaseline } from "../src/migrations/sqlite-baseline.js";
+import {
+  SQLITE_BASELINE_VERSION,
+  applySqliteBaseline
+} from "../src/migrations/sqlite-baseline.js";
 
 function hasFavorite(path: string): boolean {
   const sqlite = new Database(path);
@@ -59,18 +65,40 @@ describe("initMigratedDb", () => {
       const runner = new MigrationRunner(new SQLiteMigrationAdapter(setup));
       await runner.migrate({ target: "20261209_000001" });
 
-      // Simulate a DB that had recorded 20261001_000000 through the old plain-object
-      // adapter that skipped applySqliteBaseline: drop the OAuth unique indexes and
-      // insert duplicate (user_id, provider, account_id) rows.
-      setup.exec("DROP INDEX IF EXISTS idx_oauth_user_provider_account");
-      setup.exec("DROP INDEX IF EXISTS idx_oauth_credentials_user_provider_account");
+      // Simulate a legacy DB that had recorded 20261001_000000 without applying
+      // `applySqliteBaseline`: rebuild `nodetool_oauth_credentials` with nullable
+      // timestamps (matching pre-baseline tables) and insert duplicate
+      // (user_id, provider, account_id) rows — including rows with NULL
+      // updated_at/created_at timestamps (A1R5-4).
+      setup.exec("DROP TABLE nodetool_oauth_credentials");
+      setup.exec(`
+        CREATE TABLE nodetool_oauth_credentials (
+          id TEXT PRIMARY KEY NOT NULL,
+          user_id TEXT NOT NULL,
+          provider TEXT NOT NULL,
+          account_id TEXT NOT NULL DEFAULT '',
+          encrypted_access_token TEXT NOT NULL,
+          encrypted_refresh_token TEXT,
+          token_type TEXT NOT NULL DEFAULT 'Bearer',
+          scopes TEXT,
+          expires_at TEXT,
+          received_at TEXT NOT NULL,
+          metadata TEXT,
+          created_at TEXT,
+          updated_at TEXT
+        )
+      `);
       setup
         .prepare(
           `INSERT INTO nodetool_oauth_credentials
             (id, user_id, provider, account_id, encrypted_access_token, token_type, received_at, created_at, updated_at)
            VALUES
             ('old-row', 'u1', 'google', 'acct-1', 'enc-old', 'Bearer', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
-            ('new-row', 'u1', 'google', 'acct-1', 'enc-new', 'Bearer', '2026-02-01T00:00:00Z', '2026-02-01T00:00:00Z', '2026-02-01T00:00:00Z')`
+            ('new-row', 'u1', 'google', 'acct-1', 'enc-new', 'Bearer', '2026-02-01T00:00:00Z', '2026-02-01T00:00:00Z', '2026-02-01T00:00:00Z'),
+            ('null-row-a', 'u2', 'google', 'acct-null', 'enc-null-a', 'Bearer', '2026-01-01T00:00:00Z', NULL, NULL),
+            ('null-row-b', 'u2', 'google', 'acct-null', 'enc-null-b', 'Bearer', '2026-01-01T00:00:00Z', NULL, NULL),
+            ('mixed-null', 'u3', 'github', 'acct-mixed', 'enc-mixed-null', 'Bearer', '2026-01-01T00:00:00Z', NULL, NULL),
+            ('mixed-dated', 'u3', 'github', 'acct-mixed', 'enc-mixed-dated', 'Bearer', '2026-02-01T00:00:00Z', '2026-02-01T00:00:00Z', '2026-02-01T00:00:00Z')`
         )
         .run();
       expect(
@@ -104,11 +132,15 @@ describe("initMigratedDb", () => {
           .get()
       ).toEqual({ name: "idx_oauth_user_provider_account" });
 
-      // Duplicate removed, newest row preserved
+      // Duplicate removed, newest row preserved (including deterministic NULL-timestamp deduplication, A1R5-4)
       const rows = check
-        .prepare("SELECT id FROM nodetool_oauth_credentials WHERE user_id='u1'")
-        .all() as Array<{ id: string }>;
-      expect(rows).toEqual([{ id: "new-row" }]);
+        .prepare("SELECT user_id, id FROM nodetool_oauth_credentials ORDER BY user_id")
+        .all() as Array<{ user_id: string; id: string }>;
+      expect(rows).toEqual([
+        { user_id: "u1", id: "new-row" },
+        { user_id: "u2", id: "null-row-b" },
+        { user_id: "u3", id: "mixed-dated" }
+      ]);
 
       // Superseded legacy workflow collaborator index must NOT be recreated
       expect(
@@ -186,6 +218,154 @@ describe("initMigratedDb", () => {
       expect(sqlite.open).toBe(false);
     } finally {
       if (sqlite.open) sqlite.close();
+    }
+  });
+
+  it("does NOT execute CREATE TABLE when assertAliveSync flips false in the microtask after assertAliveAsync resolves (A1R5-1)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "nodetool-microtask-guard-"));
+    dirs.push(dir);
+    const dbPath = join(dir, "microtask-guard.sqlite3");
+    const sqlite = new Database(dbPath);
+    try {
+      const controller = new AbortController();
+      let aliveSync = true;
+
+      const adapter = new AbortableSQLiteMigrationAdapter(sqlite, {
+        signal: controller.signal,
+        lockHandle: {
+          isLost: false,
+          isAliveSync: () => aliveSync,
+          ping: () => {
+            let resolvePing!: (ok: boolean) => void;
+            const promise = new Promise<boolean>((resolve) => {
+              resolvePing = resolve;
+            });
+            queueMicrotask(() => {
+              // Microtask 1: resolve ping -> assertAliveAsync resumes, runs its
+              // internal assertAliveSync() (still true), and queues execute()'s continuation.
+              resolvePing(true);
+              // Microtask 2: runs AFTER assertAliveAsync's internal check and
+              // BEFORE execute() resumes to run CREATE TABLE!
+              queueMicrotask(() => {
+                aliveSync = false;
+              });
+            });
+            return promise;
+          }
+        }
+      });
+
+      await expect(
+        adapter.execute("CREATE TABLE should_not_exist (id INTEGER PRIMARY KEY)")
+      ).rejects.toThrow(/Writer lock lost/i);
+      expect(sqlite.open).toBe(false);
+    } finally {
+      if (sqlite.open) sqlite.close();
+    }
+
+    const check = new Database(dbPath, { readonly: true });
+    try {
+      const table = check
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='should_not_exist'")
+        .get();
+      expect(table).toBeUndefined();
+    } finally {
+      check.close();
+    }
+  });
+
+  it("preserves exact historical checksum of 20261001_000000 while still enforcing WeakMap baseline liveness guard (A1R5-16)", async () => {
+    const rawDef = migrations.find((m) => m.version === SQLITE_BASELINE_VERSION)!;
+    // Exact historical pre-refactor `up(db)` shape (single argument, zero assertAliveSync in source)
+    expect(rawDef.up.toString()).toContain("applySqliteBaseline");
+    expect(rawDef.up.toString()).toContain("(db.rawDatabase)");
+    expect(rawDef.up.toString()).not.toContain("assertAliveSync");
+
+    // Verify exact source block in `src/migrations/versions.ts` matches historical pre-refactor text
+    const testDir = dirname(fileURLToPath(import.meta.url));
+    const versionsSource = readFileSync(
+      join(testDir, "../src/migrations/versions.ts"),
+      "utf8"
+    );
+    expect(versionsSource).toContain(
+      [
+        "    version: SQLITE_BASELINE_VERSION,",
+        '    name: "sqlite_legacy_baseline_compatibility",',
+        "    createsTables: [],",
+        "    modifiesTables: [],",
+        "    async up(db) {",
+        "      if (db instanceof SQLiteMigrationAdapter) {",
+        "        applySqliteBaseline(db.rawDatabase);",
+        "      }",
+        "    },"
+      ].join("\n")
+    );
+
+    // Verify compiled dist output under native Node ESM (without Vite SSR
+    // rewriting) produces the EXACT historical pre-refactor SHA-256 hash
+    const distVersionsPath = join(testDir, "../dist/migrations/versions.js");
+    if (existsSync(distVersionsPath)) {
+      const distHash = execFileSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `import { createHash } from "node:crypto";
+           const { migrations: ms } = await import(process.argv[1]);
+           const m = ms.find((x) => x.version === ${JSON.stringify(SQLITE_BASELINE_VERSION)});
+           const content = [m.version, m.name, m.up.toString(), m.down.toString(), JSON.stringify(m.createsTables), JSON.stringify(m.modifiesTables)].join("\\n");
+           process.stdout.write(createHash("sha256").update(content).digest("hex"));`,
+          pathToFileURL(distVersionsPath).href
+        ],
+        { encoding: "utf8" }
+      );
+      expect(distHash).toBe(
+        "7db2359fe711ce8d9666e239e404032aea3bb30017881caa3af3b03d21859e24"
+      );
+    }
+
+    const sqlite = new Database(":memory:");
+    try {
+      const currentRunner = new MigrationRunner(new SQLiteMigrationAdapter(sqlite));
+      await currentRunner.migrate();
+      const mismatches = await currentRunner.validateChecksums();
+      expect(mismatches).toEqual([]);
+    } finally {
+      sqlite.close();
+    }
+
+    // Verify AbortableSQLiteMigrationAdapter wires the WeakMap guard into applySqliteBaseline(db.rawDatabase)
+    const dir = mkdtempSync(join(tmpdir(), "nodetool-weakmap-guard-"));
+    dirs.push(dir);
+    const guardedPath = join(dir, "weakmap-guard.sqlite3");
+    const guardedDb = new Database(guardedPath);
+    try {
+      const controller = new AbortController();
+      let checks = 0;
+      const adapter = new AbortableSQLiteMigrationAdapter(guardedDb, {
+        signal: controller.signal,
+        assertLockAlive: () => {
+          checks += 1;
+          if (checks >= 4) {
+            throw new Error("Writer lock lost via WeakMap guard");
+          }
+        }
+      });
+      const baselineDef = migrations.find((m) => m.version === SQLITE_BASELINE_VERSION)!;
+      await expect(baselineDef.up(adapter)).rejects.toThrow(/Writer lock lost via WeakMap guard/);
+      expect(guardedDb.open).toBe(false);
+    } finally {
+      if (guardedDb.open) guardedDb.close();
+    }
+
+    const verify = new Database(guardedPath, { readonly: true });
+    try {
+      const tables = verify
+        .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+        .all();
+      expect(tables).toEqual([]);
+    } finally {
+      verify.close();
     }
   });
 });
