@@ -69,10 +69,6 @@ export function getNodetoolDataDir(overrides?: PathEnv): string {
   );
 }
 
-function stripUrlSuffix(value: string): string {
-  return value.split(/[?#]/, 1)[0];
-}
-
 function normalizeWindowsDrivePath(value: string): string {
   if (process.platform === "win32" && /^\/[A-Za-z]:[\\/]/.test(value)) {
     return value.slice(1);
@@ -100,29 +96,89 @@ export function getPostgresDatabaseUrl(): string | undefined {
 /**
  * Resolve a SQLite database path from DATABASE_URL.
  *
- * Supports common SQLite forms such as:
+ * Supports plain Prisma-style SQLite forms without URI query parameters:
  * - /absolute/path/nodetool.sqlite3
  * - file:./nodetool.sqlite3
  * - file:///absolute/path/nodetool.sqlite3
  * - sqlite:./nodetool.sqlite3
  * - sqlite:///absolute/path/nodetool.sqlite3
+ *
+ * Rejects SQLite URI query strings/fragments (e.g. `?mode=memory`, `?mode=rw`,
+ * `?cache=shared`), in-memory URIs (`file::memory:`), and non-empty `file://`
+ * authorities because `better-sqlite3` does not run in SQLite URI mode.
  */
 function getDatabaseUrlDbPath(env: PathEnv): string | undefined {
-  const raw = env["DATABASE_URL"]?.trim();
-  if (!raw) {
+  const rawOriginal = env["DATABASE_URL"];
+  const raw = rawOriginal?.trim();
+  if (!raw || rawOriginal === undefined) {
     return undefined;
   }
 
-  if (/^file:\/\//i.test(raw)) {
-    return fileURLToPath(new URL(raw));
-  }
-
   if (/^file:/i.test(raw)) {
-    return stripUrlSuffix(raw.slice("file:".length));
+    if (rawOriginal !== raw) {
+      throw new Error(
+        `SQLite DATABASE_URL ("${rawOriginal}") must not have leading or trailing whitespace.`
+      );
+    }
+    if (raw.includes("?") || raw.includes("#")) {
+      throw new Error(
+        `Unsupported SQLite URI query or fragment in DATABASE_URL ("${raw}"). Pass a plain "file:<path>" without query parameters, or set DB_PATH=":memory:".`
+      );
+    }
+    const afterScheme = raw.slice("file:".length);
+    if (afterScheme === "" || afterScheme.toLowerCase() === ":memory:") {
+      throw new Error(
+        `Unsupported in-memory SQLite URI in DATABASE_URL ("${raw}"). Set DB_PATH=":memory:" for an in-memory database.`
+      );
+    }
+    if (afterScheme.startsWith("//")) {
+      const afterSlashes = afterScheme.slice(2);
+      const slashIdx = afterSlashes.indexOf("/");
+      const authority = slashIdx === -1 ? afterSlashes : afterSlashes.slice(0, slashIdx);
+      if (authority !== "" || slashIdx === -1) {
+        throw new Error(
+          `Unsupported SQLite file: URI authority in DATABASE_URL ("${raw}"). Pass a plain "file:<path>" or "file:///<absolute-path>" without a host.`
+        );
+      }
+      let decoded: string;
+      try {
+        decoded = fileURLToPath(new URL(raw));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new Error(`Invalid SQLite file: URL in DATABASE_URL ("${raw}"): ${msg}`);
+      }
+      if (decoded !== decoded.trim()) {
+        throw new Error(
+          `SQLite DATABASE_URL ("${raw}") resolves to a path with leading or trailing whitespace.`
+        );
+      }
+      return decoded;
+    }
+    if (afterScheme !== afterScheme.trim()) {
+      throw new Error(
+        `SQLite DATABASE_URL ("${raw}") must not have leading or trailing whitespace in its path.`
+      );
+    }
+    return afterScheme;
   }
 
   if (/^sqlite:/i.test(raw)) {
-    const value = stripUrlSuffix(raw.slice("sqlite:".length));
+    if (rawOriginal !== raw) {
+      throw new Error(
+        `SQLite DATABASE_URL ("${rawOriginal}") must not have leading or trailing whitespace.`
+      );
+    }
+    if (raw.includes("?") || raw.includes("#")) {
+      throw new Error(
+        `Unsupported SQLite URI query or fragment in DATABASE_URL ("${raw}"). Pass a plain "sqlite:<path>" without query parameters, or set DB_PATH=":memory:".`
+      );
+    }
+    const value = raw.slice("sqlite:".length);
+    if (value === "" || value.toLowerCase() === ":memory:") {
+      throw new Error(
+        `Unsupported in-memory SQLite URI in DATABASE_URL ("${raw}"). Set DB_PATH=":memory:" for an in-memory database.`
+      );
+    }
     if (value.startsWith("///")) {
       return normalizeWindowsDrivePath(`/${value.slice(3)}`);
     }
@@ -133,7 +189,7 @@ function getDatabaseUrlDbPath(env: PathEnv): string | undefined {
   }
 
   if (!/^[a-z][a-z0-9+.-]*:/i.test(raw)) {
-    return raw;
+    return rawOriginal;
   }
 
   // Non-SQLite DATABASE_URL values are handled by callers that support other
@@ -164,7 +220,7 @@ export function getDefaultDbPath(overrides?: PathEnv): string {
 export function getDbDir(overrides?: PathEnv): string {
   if (!IS_NODE) return notOnNode("getDbDir");
   const dbPath = getDefaultDbPath(overrides);
-  if (dbPath === ":memory:" || dbPath.startsWith("file:")) {
+  if (dbPath === "" || dbPath === ":memory:") {
     return getNodetoolDataDir(overrides);
   }
   return dirname(resolve(dbPath));

@@ -20,7 +20,8 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { setPriority, constants as osConstants } from "node:os";
 import { createLogger, getDefaultDbPath, getPostgresDatabaseUrl } from "@nodetool-ai/config";
-import { initDb, initPostgresDb } from "@nodetool-ai/models";
+import { classifySqliteTarget } from "@nodetool-ai/config/writer-lock";
+import { closeDb, initDb, initPostgresDb } from "@nodetool-ai/models";
 import {
   IN_PROCESS_EMBEDDING_PROVIDERS,
   runLibraryIndexer,
@@ -61,9 +62,19 @@ const HEALTHY_RUN_MS = 60_000;
 const QUERY_EMBED_TIMEOUT_MS = 20_000;
 
 export interface SearchIndexerSupervisor {
-  stop(): void;
+  /** Stop the indexer child and wait for it to exit so its SQLite handle is closed. */
+  stop(timeoutMs?: number): Promise<void> | void;
   /** A query vector from the indexer process, or null when it is not running or too slow. */
   embedQuery(text: string, space: EmbeddingSpace, userId: string): Promise<number[] | null>;
+}
+
+export interface SuperviseSearchIndexerOptions {
+  /**
+   * Canonical resolved disk path of the server's SQLite database. Passed as
+   * `DB_PATH` (with `DATABASE_URL` cleared) so the child opens the exact same
+   * database file as the server.
+   */
+  readonly dbPath?: string;
 }
 
 interface EmbedQueryMessage {
@@ -122,7 +133,9 @@ export function installLibraryQueryEmbedder(indexer: SearchIndexerSupervisor | n
  * Fork the indexer child and keep it running. Writes in this process wake it.
  * The child is killed when the server stops.
  */
-export function superviseSearchIndexer(): SearchIndexerSupervisor {
+export function superviseSearchIndexer(
+  options: SuperviseSearchIndexerOptions = {}
+): SearchIndexerSupervisor {
   const entry = process.argv[1];
   let child: ChildProcess | null = null;
   let stopped = false;
@@ -138,7 +151,11 @@ export function superviseSearchIndexer(): SearchIndexerSupervisor {
   const start = (): void => {
     if (stopped || !entry) return;
     const startedAt = Date.now();
-    const env = { ...process.env, NODETOOL_PROCESS_ROLE: SEARCH_INDEXER_ROLE };
+    const env: NodeJS.ProcessEnv = { ...process.env, NODETOOL_PROCESS_ROLE: SEARCH_INDEXER_ROLE };
+    if (options.dbPath) {
+      env["DB_PATH"] = options.dbPath;
+      delete env["DATABASE_URL"];
+    }
     const spawned = fork(entry, process.argv.slice(2), {
       env,
       execArgv: process.execArgv,
@@ -195,13 +212,43 @@ export function superviseSearchIndexer(): SearchIndexerSupervisor {
         });
       });
     },
-    stop(): void {
+    stop(timeoutMs = 2_000): Promise<void> {
       stopped = true;
       settleAll();
       setLibraryIndexerWake(null);
-      if (restartTimer) clearTimeout(restartTimer);
-      child?.kill("SIGTERM");
+      if (restartTimer) {
+        clearTimeout(restartTimer);
+        restartTimer = null;
+      }
+      const target = child;
       child = null;
+      if (!target || target.exitCode !== null || target.signalCode !== null) {
+        return Promise.resolve();
+      }
+      return new Promise<void>((resolveExit) => {
+        let done = false;
+        const finish = (): void => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          resolveExit();
+        };
+        const timer = setTimeout(() => {
+          try {
+            target.kill("SIGKILL");
+          } catch {
+            // ignore
+          }
+          finish();
+        }, timeoutMs);
+        timer.unref?.();
+        target.once("exit", finish);
+        try {
+          target.kill("SIGTERM");
+        } catch {
+          finish();
+        }
+      });
     }
   };
 }
@@ -239,7 +286,12 @@ export async function runSearchIndexerProcess(): Promise<never> {
     await initPostgresDb(postgresUrl);
   } else {
     // The server ran the migrations before it forked this process.
-    const dbPath = getDefaultDbPath();
+    const target = classifySqliteTarget(getDefaultDbPath());
+    if (target.transient) {
+      log.info("Skipping child search indexer for transient SQLite database");
+      process.exit(0);
+    }
+    const dbPath = target.rawDiskPath;
     mkdirSync(dirname(dbPath), { recursive: true });
     initDb(dbPath);
   }
@@ -267,8 +319,10 @@ export async function runSearchIndexerProcess(): Promise<never> {
   });
   try {
     await running;
+    await closeDb().catch(() => undefined);
     process.exit(0);
   } catch (error) {
+    await closeDb().catch(() => undefined);
     log.error("Library indexer stopped on an error", error instanceof Error ? error : new Error(String(error)));
     process.exit(1);
   }

@@ -63,12 +63,14 @@ export interface SecretMigration {
 export interface MigrateLegacySecretsOptions {
   /**
    * Whether to write the durable `<legacyPath>.secrets-migrated.json` marker.
-   * Must be `false` when migrating into a transient (`:memory:` / `mode=memory`)
-   * destination so a subsequent persistent run still migrates the legacy store.
+   * Must be `false` when migrating into a transient (`:memory:`) destination
+   * so a subsequent persistent run still migrates the legacy store.
    */
   readonly persistMarker?: boolean;
   /** Invoked at key checkpoints to abort if writer.lock ownership was lost. */
   readonly assertHealthy?: (stage: string) => void;
+  /** Async liveness check (e.g. helper PING) invoked before/after I/O steps. */
+  readonly assertHealthyAsync?: (stage: string) => Promise<void>;
   /** Tracks the currently open legacy repository so lock loss can close it immediately. */
   readonly onOpenLegacy?: (repository: Repository | null) => void;
 }
@@ -87,19 +89,25 @@ export async function migrateLegacySecrets(
   userId: string,
   options: MigrateLegacySecretsOptions = {}
 ): Promise<SecretMigration | null> {
+  const checkHealthy = async (stage: string): Promise<void> => {
+    options.assertHealthy?.(stage);
+    if (options.assertHealthyAsync) {
+      await options.assertHealthyAsync(stage);
+    }
+  };
   if (!existsSync(legacyPath)) { return null; }
   const done = await migratedUsers(legacyPath);
   if (done.includes(userId)) { return null; }
-  options.assertHealthy?.("before opening legacy secret store");
+  await checkHealthy("before opening legacy secret store");
   const legacy = createSqliteRepository(legacyPath);
   options.onOpenLegacy?.(legacy);
   const copied: string[] = [];
   try {
-    options.assertHealthy?.("while opening legacy secret store");
+    await checkHealthy("while opening legacy secret store");
     const present = new Set((await target.list("secrets", userId)).map(row => String(row.key)));
-    options.assertHealthy?.("while reading target secret store");
+    await checkHealthy("while reading target secret store");
     for (const row of await legacy.list("secrets", userId)) {
-      options.assertHealthy?.("while migrating legacy secrets");
+      await checkHealthy("while migrating legacy secrets");
       const key = String(row.key);
       if (present.has(key)) { continue; }
       await target.put("secrets", userId, { key, description: row.description ?? "", encrypted_value: row.encrypted_value });
@@ -111,7 +119,7 @@ export async function migrateLegacySecrets(
     try { legacy.close(); } catch { /* ignore if already closed on lock loss */ }
   }
   if (options.persistMarker !== false) {
-    options.assertHealthy?.("before writing migration marker");
+    await checkHealthy("before writing migration marker");
     try {
       await writeFile(markerPath(legacyPath), `${JSON.stringify({ migrated_users: [...done, userId] }, null, 2)}\n`);
     } catch {
@@ -131,31 +139,31 @@ export interface LocalSecretStoreOptions {
 
 function createLockGuardedRepository(
   repository: Repository,
-  assertHealthy: (stage: string) => void
+  assertHealthy: (stage: string) => Promise<void>
 ): Repository {
   return {
     async list(kind, userId) {
-      assertHealthy("before listing secrets");
+      await assertHealthy("before listing secrets");
       const result = await repository.list(kind, userId);
-      assertHealthy("while listing secrets");
+      await assertHealthy("while listing secrets");
       return result;
     },
     async get(kind, userId, id) {
-      assertHealthy("before reading secret");
+      await assertHealthy("before reading secret");
       const result = await repository.get(kind, userId, id);
-      assertHealthy("while reading secret");
+      await assertHealthy("while reading secret");
       return result;
     },
     async put(kind, userId, document) {
-      assertHealthy("before writing secret");
+      await assertHealthy("before writing secret");
       const result = await repository.put(kind, userId, document);
-      assertHealthy("while writing secret");
+      await assertHealthy("while writing secret");
       return result;
     },
     async delete(kind, userId, id) {
-      assertHealthy("before deleting secret");
+      await assertHealthy("before deleting secret");
       const result = await repository.delete(kind, userId, id);
-      assertHealthy("while deleting secret");
+      await assertHealthy("while deleting secret");
       return result;
     },
     close() {
@@ -184,13 +192,21 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
     effectiveTarget = targetLocation.dbPath;
   }
 
-  const pendingLegacy: Array<{ readonly rawPath: string; readonly canonicalDir: string }> = [];
+  const pendingLegacy: Array<{
+    readonly rawPath: string;
+    readonly canonicalDbPath: string;
+    readonly canonicalDir: string;
+  }> = [];
   for (const legacyPath of legacy) {
-    const done = await migratedUsers(legacyPath);
-    if (done.includes(options.userId)) { continue; }
     const legacyLocation = await resolveCanonicalDbLocation(legacyPath);
     if (targetLocation && legacyLocation.dbPath === targetLocation.dbPath) { continue; }
-    pendingLegacy.push({ rawPath: legacyPath, canonicalDir: legacyLocation.dbDir });
+    const done = await migratedUsers(legacyLocation.dbPath);
+    if (done.includes(options.userId)) { continue; }
+    pendingLegacy.push({
+      rawPath: legacyPath,
+      canonicalDbPath: legacyLocation.dbPath,
+      canonicalDir: legacyLocation.dbDir
+    });
   }
 
   const lockDirs = new Set<string>();
@@ -230,10 +246,30 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
     );
 
   const assertLockHealthy = (stage: string): void => {
-    if (lockLostReason !== null || acquiredLocks.some(lock => lock.isLost)) {
+    const anyLost = acquiredLocks.some(
+      lock => lock.isLost || (typeof lock.isAliveSync === "function" && !lock.isAliveSync())
+    );
+    if (lockLostReason !== null || anyLost) {
       closeOpenRepositoriesImmediately();
       throw makeLockLostError(stage);
     }
+  };
+
+  const assertLockHealthyAsync = async (stage: string): Promise<void> => {
+    assertLockHealthy(stage);
+    for (const lock of acquiredLocks) {
+      if (typeof lock.verifyAlive === "function") {
+        const alive = await lock.verifyAlive();
+        if (!alive) {
+          if (lockLostReason === null) {
+            lockLostReason = `${lock.lockPath} helper is no longer alive`;
+          }
+          closeOpenRepositoriesImmediately();
+          throw makeLockLostError(stage);
+        }
+      }
+    }
+    assertLockHealthy(stage);
   };
 
   const onLockLost = (reason: string): void => {
@@ -243,10 +279,10 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
     rejectOnLockLoss?.(makeLockLostError("during secret store operation"));
   };
 
-  const awaitWithLockGuard = async <R>(stage: string, work: Promise<R>): Promise<R> => {
-    assertLockHealthy(`before ${stage}`);
-    const result = await Promise.race([work, lockLostPromise]);
-    assertLockHealthy(`during ${stage}`);
+  const awaitWithLockGuard = async <R>(stage: string, work: () => Promise<R>): Promise<R> => {
+    await assertLockHealthyAsync(`before ${stage}`);
+    const result = await Promise.race([work(), lockLostPromise]);
+    await assertLockHealthyAsync(`during ${stage}`);
     return result;
   };
 
@@ -264,26 +300,32 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
       acquiredLocks.push(lockAttempt.handle);
     }
 
-    assertLockHealthy("before opening database");
+    await assertLockHealthyAsync("before opening database");
     repository = createSqliteRepository(effectiveTarget);
-    assertLockHealthy("while opening database");
+    await assertLockHealthyAsync("while opening database");
 
-    const guardedRepository = createLockGuardedRepository(repository, assertLockHealthy);
+    const guardedRepository = createLockGuardedRepository(repository, assertLockHealthyAsync);
     for (const item of pendingLegacy) {
       const migration = await awaitWithLockGuard(
         "migrating legacy secrets",
-        migrateLegacySecrets(guardedRepository, item.rawPath, options.userId, {
-          persistMarker: !targetSpec.transient,
-          assertHealthy: assertLockHealthy,
-          onOpenLegacy: (repo) => { activeLegacyRepo = repo; }
-        })
+        () =>
+          migrateLegacySecrets(guardedRepository, item.canonicalDbPath, options.userId, {
+            persistMarker: !targetSpec.transient,
+            assertHealthy: assertLockHealthy,
+            assertHealthyAsync: assertLockHealthyAsync,
+            onOpenLegacy: (repo) => { activeLegacyRepo = repo; }
+          })
       );
       if (migration && migration.copied.length > 0) {
-        options.onMigrated?.(migration, target);
+        options.onMigrated?.({ from: item.rawPath, copied: migration.copied }, target);
       }
     }
 
-    return await awaitWithLockGuard("secret store operation", operate(guardedRepository));
+    const result = await awaitWithLockGuard("secret store operation", () =>
+      operate(guardedRepository)
+    );
+    await assertLockHealthyAsync("after secret store operation");
+    return result;
   } finally {
     closeOpenRepositoriesImmediately();
     for (let i = acquiredLocks.length - 1; i >= 0; i--) {

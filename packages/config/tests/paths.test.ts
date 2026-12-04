@@ -138,6 +138,39 @@ describe("getDefaultDbPath", () => {
     expect(getDefaultDbPath()).toBe("./dev.db");
   });
 
+  it("preserves leading slash on POSIX for file:///C:/... DATABASE_URL (A1R2-13)", () => {
+    if (process.platform === "win32") return;
+    saved.DB_PATH = process.env.DB_PATH;
+    saved.DATABASE_URL = process.env.DATABASE_URL;
+    delete process.env.DB_PATH;
+    process.env.DATABASE_URL = "file:///C:/data/x.db";
+    expect(getDefaultDbPath()).toBe("/C:/data/x.db");
+  });
+
+  it("rejects SQLite URI query params, memory URIs, authorities, and outer whitespace in DATABASE_URL (A1R2-3, A1R2-12)", () => {
+    saved.DB_PATH = process.env.DB_PATH;
+    saved.DATABASE_URL = process.env.DATABASE_URL;
+    delete process.env.DB_PATH;
+
+    for (const badUrl of [
+      "file:session?mode=memory",
+      "file:memdb?mode=memory&cache=shared",
+      "file::memory:",
+      "file:",
+      "file:missing.db?mode=rw",
+      "file:shared.db?cache=shared",
+      "file://remotehost/shared.db",
+      "file://localhost/shared.db",
+      "file:./dev.db ",
+      " file:./dev.db",
+      "sqlite:session?mode=memory",
+      "sqlite::memory:"
+    ]) {
+      process.env.DATABASE_URL = badUrl;
+      expect(() => getDefaultDbPath(), badUrl).toThrow();
+    }
+  });
+
   it("ignores non-SQLite DATABASE_URL values", () => {
     saved.DB_PATH = process.env.DB_PATH;
     saved.DATABASE_URL = process.env.DATABASE_URL;

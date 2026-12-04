@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let onWriterLockAcquired:
   | ((handle: { lockPath: string; dbDir: string; helperPid?: number; isLost: boolean }) => void)
+  | null = null;
+let beforeWriterLockAcquire:
+  | ((dbDir: string) => Promise<void> | void)
   | null = null;
 
 vi.mock("@nodetool-ai/config/writer-lock", async (importOriginal) => {
@@ -16,6 +19,7 @@ vi.mock("@nodetool-ai/config/writer-lock", async (importOriginal) => {
     tryAcquireWriterLockDetailed: async (
       ...args: Parameters<typeof actual.tryAcquireWriterLockDetailed>
     ) => {
+      await beforeWriterLockAcquire?.(args[0]);
       const result = await actual.tryAcquireWriterLockDetailed(...args);
       if (result.status === "locked") {
         onWriterLockAcquired?.(result.handle);
@@ -63,6 +67,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   onWriterLockAcquired = null;
+  beforeWriterLockAcquire = null;
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   await rm(fixture.root, { recursive: true, force: true });
@@ -252,7 +257,7 @@ describe("local secret store", () => {
   });
 
   it.skipIf(process.platform === "win32")(
-    "closes SQLite immediately and fails with a lock-lost error if writer.lock dies mid-operation (A1R-2)",
+    "closes SQLite immediately and rejects post-loss writes even before the exit event fires when writer.lock dies mid-operation (A1R-2, A1R2-4)",
     async () => {
       const dbDir = dirname(fixture.sharedPath);
       await mkdir(dbDir, { recursive: true });
@@ -262,28 +267,76 @@ describe("local secret store", () => {
         acquiredHandle = handle;
       };
 
-      // Case 1: lock helper dies while operate() is awaiting work (before returning)
+      // Case 1a: immediate microtask write right after SIGKILL (BEFORE waiting for async `exit` event)
+      let immediatePostKillError: unknown = null;
+      let immediateDoneResolve!: () => void;
+      const immediateDone = new Promise<void>((res) => {
+        immediateDoneResolve = res;
+      });
       await expect(
         withLocalSecretStore({ env: fixture.env, userId: "1", create: true }, async (repo) => {
-          expect(acquiredHandle?.helperPid).toBeTypeOf("number");
-          process.kill(acquiredHandle!.helperPid!, "SIGKILL");
-          const deadline = Date.now() + 3_000;
-          while (!acquiredHandle!.isLost && Date.now() < deadline) {
-            await new Promise((r) => setTimeout(r, 10));
+          try {
+            expect(acquiredHandle?.helperPid).toBeTypeOf("number");
+            process.kill(acquiredHandle!.helperPid!, "SIGKILL");
+            // Immediately attempt a write without polling `isLost`
+            try {
+              await repo.put("secrets", "1", {
+                key: "SHOULD_NOT_WRITE_IMMEDIATE",
+                description: "",
+                encrypted_value: encrypt(masterKey, "1", "val")
+              });
+            } catch (err) {
+              immediatePostKillError = err;
+              throw err;
+            }
+            return "should-not-succeed";
+          } finally {
+            immediateDoneResolve();
           }
-          expect(acquiredHandle!.isLost).toBe(true);
-          // Subsequent write must immediately reject with a clear lock-lost error
-          await expect(
-            repo.put("secrets", "1", {
-              key: "SHOULD_NOT_WRITE",
-              description: "",
-              encrypted_value: encrypt(masterKey, "1", "val")
-            })
-          ).rejects.toThrow(/Writer lock lost/i);
-          return "should-not-succeed";
         })
       ).rejects.toThrow(/Writer lock lost/i);
+      await immediateDone;
+      // Independently verify the callback's post-loss write assertion outside Promise.race
+      expect(immediatePostKillError).toBeInstanceOf(Error);
+      expect((immediatePostKillError as Error).message).toMatch(/Writer lock lost/i);
+      expect(await keys(fixture.sharedPath)).toEqual([]);
 
+      // Case 1b: post-loss write after `isLost` fires — independently awaited outside outer rejection
+      acquiredHandle = null;
+      let postLossError: unknown = null;
+      let callbackSettled!: () => void;
+      const callbackDone = new Promise<void>((res) => {
+        callbackSettled = res;
+      });
+      await expect(
+        withLocalSecretStore({ env: fixture.env, userId: "1", create: true }, async (repo) => {
+          try {
+            expect(acquiredHandle?.helperPid).toBeTypeOf("number");
+            process.kill(acquiredHandle!.helperPid!, "SIGKILL");
+            const deadline = Date.now() + 3_000;
+            while (!acquiredHandle!.isLost && Date.now() < deadline) {
+              await new Promise((r) => setTimeout(r, 10));
+            }
+            expect(acquiredHandle!.isLost).toBe(true);
+            try {
+              await repo.put("secrets", "1", {
+                key: "SHOULD_NOT_WRITE_AFTER_LOSS",
+                description: "",
+                encrypted_value: encrypt(masterKey, "1", "val")
+              });
+            } catch (err) {
+              postLossError = err;
+              throw err;
+            }
+            return "should-not-succeed";
+          } finally {
+            callbackSettled();
+          }
+        })
+      ).rejects.toThrow(/Writer lock lost/i);
+      await callbackDone;
+      expect(postLossError).toBeInstanceOf(Error);
+      expect((postLossError as Error).message).toMatch(/Writer lock lost/i);
       expect(await keys(fixture.sharedPath)).toEqual([]);
 
       // Case 2: lock helper dies during an awaited promise even if operate() never writes again
@@ -305,7 +358,7 @@ describe("local secret store", () => {
     }
   );
 
-  it("locks disk-backed file: URI targets like file:shared.db while exempting :memory: and file::memory: (A1R-3)", async () => {
+  it("rejects SQLite file: URIs in DB_PATH and query-bearing DATABASE_URL while locking Prisma file: DATABASE_URL and exempting :memory: (A1R-3, A1R2-3, A1R2-12)", async () => {
     const rawWorkDir = join(fixture.root, "uri-cwd");
     await mkdir(rawWorkDir, { recursive: true });
     const workDir = await realpath(rawWorkDir);
@@ -320,47 +373,70 @@ describe("local secret store", () => {
       });
       expect(heldLock).not.toBeNull();
 
-      // Disk-backed `file:shared.db` MUST acquire writer.lock in its directory
+      // All `file:` URIs in DB_PATH are explicitly rejected (never silently rewritten)
+      for (const badDbPath of [
+        "file:shared.db",
+        "file::memory:",
+        "file:mem?mode=memory&cache=shared",
+        "file:missing.db?mode=rw",
+        "file://remotehost/shared.db",
+        "file:///C:/data/x.db"
+      ]) {
+        await expect(
+          withLocalSecretStore(
+            { env: { ...fixture.env, DB_PATH: badDbPath }, userId: "1", create: true },
+            async () => "unreachable"
+          )
+        ).rejects.toThrow(/Unsupported SQLite URI in DB_PATH/i);
+      }
+      expect(existsSync(join(workDir, "shared.db"))).toBe(false);
+      expect(existsSync(join(workDir, "file:shared.db"))).toBe(false);
+
+      // Plain Prisma-style `DATABASE_URL=file:./shared.db` MUST acquire writer.lock
       await expect(
         withLocalSecretStore(
-          { env: { ...fixture.env, DB_PATH: "file:shared.db" }, userId: "1", create: true },
+          { env: { ...fixture.env, DATABASE_URL: "file:./shared.db" }, userId: "1", create: true },
           async () => "unreachable"
         )
       ).rejects.toBeInstanceOf(WriterLockBusyError);
       expect(existsSync(join(workDir, "shared.db"))).toBe(false);
-      expect(existsSync(join(workDir, "file:shared.db"))).toBe(false);
 
-      // Genuinely transient targets (`:memory:`, `file::memory:`, `file:m?mode=memory`) bypass destination locking
-      for (const transientTarget of [":memory:", "file::memory:", "file:mem?mode=memory&cache=shared"]) {
-        const res = await withLocalSecretStore(
-          { env: { ...fixture.env, DB_PATH: transientTarget }, userId: "1", create: true },
-          async (repo) => {
-            await repo.put("secrets", "1", {
-              key: "TRANSIENT_KEY",
-              description: "",
-              encrypted_value: encrypt(masterKey, "1", "val")
-            });
-            return (await repo.list("secrets", "1")).map((r) => String(r.key));
-          }
-        );
-        expect(res).toEqual(["TRANSIENT_KEY"]);
-      }
-      expect(existsSync(join(workDir, "file::memory:"))).toBe(false);
-
-      // Unsupported `file:` URI spellings are explicitly rejected
+      // `DATABASE_URL=file:session?mode=memory` MUST be rejected (never writes disk `session` or migrates legacy!)
+      await seed(fixture.legacyPath, { LEGACY_GUARD: "keep" });
       await expect(
         withLocalSecretStore(
-          { env: { ...fixture.env, DB_PATH: "file://remotehost/shared.db" }, userId: "1", create: true },
+          {
+            env: { ...fixture.env, DATABASE_URL: "file:session?mode=memory" },
+            userId: "1",
+            create: true
+          },
           async () => "unreachable"
         )
-      ).rejects.toThrow(/Unsupported SQLite file: URI authority/i);
+      ).rejects.toThrow(/Unsupported SQLite URI/i);
+      expect(existsSync(join(workDir, "session"))).toBe(false);
+      expect(existsSync(`${fixture.legacyPath}.secrets-migrated.json`)).toBe(false);
+
+      // Plain `:memory:` bypasses destination locking
+      const memRes = await withLocalSecretStore(
+        { env: { ...fixture.env, DB_PATH: ":memory:" }, userId: "1", create: true },
+        async (repo) => {
+          await repo.put("secrets", "1", {
+            key: "TRANSIENT_KEY",
+            description: "",
+            encrypted_value: encrypt(masterKey, "1", "val")
+          });
+          return (await repo.list("secrets", "1")).map((r) => String(r.key));
+        }
+      );
+      expect(memRes).toEqual(["LEGACY_GUARD", "TRANSIENT_KEY"]);
+      expect(existsSync(`${fixture.legacyPath}.secrets-migrated.json`)).toBe(false);
 
       await heldLock!.release();
       heldLock = null;
 
-      // Once unlocked, `file:shared.db` succeeds, locks while open, and writes to `shared.db`
+      // Once unlocked, plain Prisma `DATABASE_URL=file:./shared.db` locks while open and writes to `shared.db`
       await withLocalSecretStore(
-        { env: { ...fixture.env, DB_PATH: "file:shared.db" }, userId: "1", create: true },
+        { env: { ...fixture.env, DATABASE_URL: "file:./shared.db" }, userId: "1", create: true },
         async (repo) => {
           expect(await tryAcquireWriterLock(workDir, "contender-during-uri")).toBeNull();
           await repo.put("secrets", "1", {
@@ -371,7 +447,7 @@ describe("local secret store", () => {
         }
       );
       expect(existsSync(join(workDir, "shared.db"))).toBe(true);
-      expect(await keys(join(workDir, "shared.db"))).toEqual(["URI_KEY"]);
+      expect(await keys(join(workDir, "shared.db"))).toEqual(["LEGACY_GUARD", "URI_KEY"]);
     } finally {
       if (heldLock) {
         await heldLock.release().catch(() => undefined);
@@ -428,17 +504,15 @@ describe("local secret store", () => {
     await sharedAfter?.release();
   });
 
-  it("does not write durable migrated_users marker when migrating into :memory: or mode=memory (A1R-5)", async () => {
+  it("does not write durable migrated_users marker when migrating into :memory: (A1R-5)", async () => {
     await seed(fixture.legacyPath, { FAL_API_KEY: "fal-secret" });
 
-    for (const transientTarget of [":memory:", "file:tmpdb?mode=memory"]) {
-      const copiedInMemory = await withLocalSecretStore(
-        { env: { ...fixture.env, DB_PATH: transientTarget }, userId: "1", create: true },
-        async (repo) => (await repo.list("secrets", "1")).map((r) => String(r.key))
-      );
-      expect(copiedInMemory).toEqual(["FAL_API_KEY"]);
-      expect(existsSync(`${fixture.legacyPath}.secrets-migrated.json`)).toBe(false);
-    }
+    const copiedInMemory = await withLocalSecretStore(
+      { env: { ...fixture.env, DB_PATH: ":memory:" }, userId: "1", create: true },
+      async (repo) => (await repo.list("secrets", "1")).map((r) => String(r.key))
+    );
+    expect(copiedInMemory).toEqual(["FAL_API_KEY"]);
+    expect(existsSync(`${fixture.legacyPath}.secrets-migrated.json`)).toBe(false);
 
     // A subsequent persistent run still migrates the legacy secrets and writes the marker
     const persistentKeys = await withLocalSecretStore(
@@ -448,4 +522,40 @@ describe("local secret store", () => {
     expect(persistentKeys).toEqual(["FAL_API_KEY"]);
     expect(existsSync(`${fixture.legacyPath}.secrets-migrated.json`)).toBe(true);
   });
+
+  it.skipIf(process.platform === "win32")(
+    "opens and marks the canonical legacy DB path even if the raw legacy symlink is swapped during lock acquisition (A1R2-5)",
+    async () => {
+      const dirA = join(fixture.root, "legacy-a");
+      const dirB = join(fixture.root, "legacy-b");
+      const dbA = join(dirA, "real-a.db");
+      const dbB = join(dirB, "real-b.db");
+      await seed(dbA, { KEY_FROM_A: "val-a" });
+      await seed(dbB, { KEY_FROM_B: "val-b" });
+
+      await mkdir(fixture.legacyDirectory, { recursive: true });
+      await symlink(dbA, fixture.legacyPath);
+      const canonicalDirA = await realpath(dirA);
+
+      let swapped = false;
+      beforeWriterLockAcquire = async (dir) => {
+        if (!swapped && dir === canonicalDirA) {
+          swapped = true;
+          await unlink(fixture.legacyPath);
+          await symlink(dbB, fixture.legacyPath);
+        }
+      };
+
+      const migratedKeys = await withLocalSecretStore(
+        { env: fixture.env, userId: "1", create: true },
+        async (repo) => (await repo.list("secrets", "1")).map((r) => String(r.key)).sort()
+      );
+
+      expect(swapped).toBe(true);
+      // Must have opened and migrated canonical dbA (under dirA's lock), NEVER swapped dbB!
+      expect(migratedKeys).toEqual(["KEY_FROM_A"]);
+      expect(existsSync(`${dbA}.secrets-migrated.json`)).toBe(true);
+      expect(existsSync(`${dbB}.secrets-migrated.json`)).toBe(false);
+    }
+  );
 });

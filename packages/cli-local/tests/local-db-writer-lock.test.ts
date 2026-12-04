@@ -93,12 +93,45 @@ describe("local-db writer.lock protection (FD-5)", () => {
     await afterClose?.release();
   });
 
-  it("leaves :memory: SQLite unaffected by writer.lock", async () => {
+  it("leaves :memory: SQLite unaffected by writer.lock and runs migrations on the retained connection (A1R2-11)", async () => {
     setEnv("DB_PATH", ":memory:");
     setEnv("DATABASE_URL", undefined);
+    const modelsMod = await import("@nodetool-ai/models");
     const { setupLocalDb, closeLocalDb } = await import("../src/local-db.js");
     await expect(setupLocalDb()).resolves.toBeUndefined();
+    // Verify post-baseline migrations are present on the retained :memory: connection
+    const rawDb = modelsMod.getRawDb();
+    const appliedRows = rawDb
+      .prepare(`SELECT version FROM ${modelsMod.MIGRATION_TRACKING_TABLE}`)
+      .all() as Array<{ version: string }>;
+    expect(appliedRows.length).toBeGreaterThan(1);
+    const searchItemsTable = rawDb
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='nodetool_search_items'")
+      .get();
+    expect(searchItemsTable).toBeDefined();
     await closeLocalDb();
+  });
+
+  it("rejects SQLite file: URIs in DB_PATH and query-bearing DATABASE_URL cleanly (A1R2-3, A1R2-12)", async () => {
+    tempDir = realpathSync(mkdtempSync(join(tmpdir(), "cli-local-uri-reject-")));
+    const origCwd = process.cwd();
+    process.chdir(tempDir);
+    try {
+      setEnv("DB_PATH", "file:shared.db");
+      setEnv("DATABASE_URL", undefined);
+      let mod = await import("../src/local-db.js");
+      await expect(mod.setupLocalDb()).rejects.toThrow(/Unsupported SQLite URI in DB_PATH/i);
+      expect(existsSync(join(tempDir, "shared.db"))).toBe(false);
+
+      vi.resetModules();
+      setEnv("DB_PATH", undefined);
+      setEnv("DATABASE_URL", "file:session?mode=memory");
+      mod = await import("../src/local-db.js");
+      await expect(mod.setupLocalDb()).rejects.toThrow(/Unsupported SQLite URI/i);
+      expect(existsSync(join(tempDir, "session"))).toBe(false);
+    } finally {
+      process.chdir(origCwd);
+    }
   });
 
   it("closeLocalDb does not close an incumbent in-process DB when setupLocalDb failed to acquire writer.lock (A1-25)", async () => {

@@ -117,16 +117,20 @@ async function replaceFile(
   }
 }
 
-interface WriteServerInstanceInternalOptions {
-  readonly canCommit?: () => boolean;
-  readonly beforeRename?: () => Promise<void> | void;
+interface PreparedServerInstance {
+  readonly dataDir: string;
+  readonly canonicalDbPath: string | null;
+  readonly file: string;
+  readonly secret: string;
+  readonly payloadJson: string;
+  readonly instance: ServerInstance;
 }
 
-async function writeServerInstanceInternal(
+async function prepareServerInstance(
   folder: string,
   metadata: ServerInstanceMetadata = {},
-  options: WriteServerInstanceInternalOptions = {}
-): Promise<ServerInstance | null> {
+  removeOverride?: () => void
+): Promise<PreparedServerInstance> {
   const canonicalDbPath =
     typeof metadata.dbPath === "string"
       ? (await resolveCanonicalDbLocation(metadata.dbPath)).dbPath
@@ -150,11 +154,55 @@ async function writeServerInstanceInternal(
   if (canonicalDbPath !== null) payload["dbPath"] = canonicalDbPath;
   if (metadata.instanceId !== undefined) payload["instanceId"] = metadata.instanceId;
 
-  const temporary = `${file}.${randomBytes(8).toString("hex")}.tmp`;
+  const folderKey = hmac(secret, "folder-v1");
+  const instance: ServerInstance = {
+    dataDir,
+    dbPath: canonicalDbPath,
+    baseUrl: metadata.baseUrl ?? null,
+    port: metadata.port ?? null,
+    instanceId: metadata.instanceId ?? null,
+    instanceProof: (nonce) => hmac(secret, nonce).toString("hex"),
+    folderProof: (nonce) =>
+      hmac(folderKey, `${nonce}\n${dataDir}`).toString("hex"),
+    remove:
+      removeOverride ??
+      (() => {
+        try {
+          const stored = storedSecret(file);
+          if (stored !== null && sameSecret(stored, secret)) unlinkSync(file);
+        } catch {
+          // Already gone or unreadable: a file nobody answers for proves nothing.
+        }
+      })
+  };
+
+  return {
+    dataDir,
+    canonicalDbPath,
+    file,
+    secret,
+    payloadJson: JSON.stringify(payload),
+    instance
+  };
+}
+
+interface WriteServerInstanceInternalOptions {
+  readonly canCommit?: () => boolean;
+  readonly beforeRename?: () => Promise<void> | void;
+}
+
+async function writeServerInstanceInternal(
+  folder: string,
+  metadata: ServerInstanceMetadata = {},
+  options: WriteServerInstanceInternalOptions = {}
+): Promise<ServerInstance | null> {
+  const prepared = await prepareServerInstance(folder, metadata);
+
+  const temporary = `${prepared.file}.${randomBytes(8).toString("hex")}.tmp`;
   try {
     const handle = await open(temporary, "wx", 0o600);
     try {
-      await handle.writeFile(JSON.stringify(payload));
+      await handle.writeFile(prepared.payloadJson);
       await handle.sync();
     } finally {
       await handle.close();
@@ -165,7 +213,7 @@ async function writeServerInstanceInternal(
     if (options.canCommit && !options.canCommit()) {
       return null;
     }
-    const committed = await replaceFile(temporary, file, options.canCommit);
+    const committed = await replaceFile(temporary, prepared.file, options.canCommit);
     if (!committed) {
       return null;
     }
@@ -173,25 +221,7 @@ async function writeServerInstanceInternal(
     await rm(temporary, { force: true });
   }
 
-  const folderKey = hmac(secret, "folder-v1");
-  return {
-    dataDir,
-    dbPath: canonicalDbPath,
-    baseUrl: metadata.baseUrl ?? null,
-    port: metadata.port ?? null,
-    instanceId: metadata.instanceId ?? null,
-    instanceProof: (nonce) => hmac(secret, nonce).toString("hex"),
-    folderProof: (nonce) =>
-      hmac(folderKey, `${nonce}\n${dataDir}`).toString("hex"),
-    remove: () => {
-      try {
-        const stored = storedSecret(file);
-        if (stored !== null && sameSecret(stored, secret)) unlinkSync(file);
-      } catch {
-        // Already gone or unreadable: a file nobody answers for proves nothing.
-      }
-    }
-  };
+  return prepared.instance;
 }
 
 /**
@@ -314,6 +344,7 @@ export function createServerDiscoveryController(
   controllerOptions: ServerDiscoveryControllerOptions = {}
 ): ServerDiscoveryController {
   let currentInstance: ServerInstance | null = null;
+  let currentSecret: string | null = null;
   let discoveryLock: WriterLockHandle | null = null;
   let publishedDiscovery = false;
   let discoveryLockLost = false;
@@ -350,12 +381,15 @@ export function createServerDiscoveryController(
 
         let acquiredLock: WriterLockHandle | null = null;
         let attemptLost = false;
+        const isLockAlive = (lock: WriterLockHandle | null): boolean =>
+          lock !== null &&
+          !lock.isLost &&
+          (typeof lock.isAliveSync !== "function" || lock.isAliveSync());
         const isOwnershipValid = (): boolean =>
           !closed &&
           !attemptLost &&
           !discoveryLockLost &&
-          acquiredLock !== null &&
-          !acquiredLock.isLost &&
+          isLockAlive(acquiredLock) &&
           (canPublish === undefined || canPublish());
 
         try {
@@ -369,6 +403,7 @@ export function createServerDiscoveryController(
             if (acquiredLock === null || discoveryLock === acquiredLock) {
               discoveryLockLost = true;
               currentInstance = null;
+              currentSecret = null;
               publishedDiscovery = false;
               if (discoveryLock === acquiredLock) {
                 discoveryLock = null;
@@ -406,7 +441,9 @@ export function createServerDiscoveryController(
           }
 
           discoveryLock = acquiredLock;
-          const instance = await writeServerInstanceInternal(
+          const lockForInstance = acquiredLock;
+          let preparedSecret = "";
+          const prepared = await prepareServerInstance(
             location.dataDir,
             {
               baseUrl: options.baseUrl,
@@ -414,23 +451,48 @@ export function createServerDiscoveryController(
               dbPath: location.canonicalDbPath,
               instanceId
             },
-            {
-              canCommit: isOwnershipValid,
-              beforeRename: controllerOptions.beforeRename
+            () => {
+              if (
+                !attemptLost &&
+                !discoveryLockLost &&
+                isLockAlive(lockForInstance) &&
+                preparedSecret.length > 0
+              ) {
+                lockForInstance.removeDiscoveryNoWait(preparedSecret);
+              }
             }
           );
+          preparedSecret = prepared.secret;
 
-          if (!instance) {
+          if (controllerOptions.beforeRename) {
+            await controllerOptions.beforeRename();
+          }
+          if (!isOwnershipValid()) {
             if (discoveryLock === acquiredLock) discoveryLock = null;
             await acquiredLock.release().catch(() => undefined);
             acquiredLock = null;
             return null;
+          }
+
+          // Execute atomic temp-file write + rename INSIDE the OS lock-holding
+          // helper process so a dead helper can never perform a late rename.
+          try {
+            await acquiredLock.publishDiscovery(prepared.payloadJson);
+          } catch (publishErr) {
+            if (!isOwnershipValid()) {
+              if (discoveryLock === acquiredLock) discoveryLock = null;
+              await acquiredLock.release().catch(() => undefined);
+              acquiredLock = null;
+              return null;
+            }
+            throw publishErr;
           }
 
           if (!isOwnershipValid()) {
-            const stillOwnsLock = !attemptLost && !discoveryLockLost && !acquiredLock.isLost;
+            const stillOwnsLock =
+              !attemptLost && !discoveryLockLost && isLockAlive(acquiredLock);
             if (stillOwnsLock) {
-              instance.remove();
+              await acquiredLock.removeDiscovery(prepared.secret).catch(() => undefined);
             }
             if (discoveryLock === acquiredLock) discoveryLock = null;
             await acquiredLock.release().catch(() => undefined);
@@ -438,9 +500,10 @@ export function createServerDiscoveryController(
             return null;
           }
 
-          currentInstance = instance;
+          currentInstance = prepared.instance;
+          currentSecret = prepared.secret;
           publishedDiscovery = true;
-          return instance;
+          return prepared.instance;
         } catch (error) {
           if (acquiredLock) {
             if (discoveryLock === acquiredLock) discoveryLock = null;
@@ -463,33 +526,39 @@ export function createServerDiscoveryController(
     removeSync() {
       closed = true;
       const lock = discoveryLock;
+      const secret = currentSecret;
       const canRemove =
         publishedDiscovery &&
         !discoveryLockLost &&
+        secret !== null &&
         lock !== null &&
-        !lock.isLost;
-      const inst = currentInstance;
+        !lock.isLost &&
+        (typeof lock.isAliveSync !== "function" || lock.isAliveSync());
       currentInstance = null;
+      currentSecret = null;
       publishedDiscovery = false;
-      if (canRemove) {
-        inst?.remove();
+      if (canRemove && lock && secret !== null) {
+        lock.removeDiscoveryNoWait(secret);
       }
     },
     close(): Promise<void> {
       closed = true;
       const run = async (): Promise<void> => {
         const lock = discoveryLock;
+        const secret = currentSecret;
         const canRemove =
           publishedDiscovery &&
           !discoveryLockLost &&
+          secret !== null &&
           lock !== null &&
-          !lock.isLost;
-        const inst = currentInstance;
+          !lock.isLost &&
+          (typeof lock.isAliveSync !== "function" || lock.isAliveSync());
         currentInstance = null;
+        currentSecret = null;
         publishedDiscovery = false;
         discoveryLock = null;
-        if (canRemove) {
-          inst?.remove();
+        if (canRemove && lock && secret !== null) {
+          await lock.removeDiscovery(secret).catch(() => undefined);
         }
         if (lock) {
           await lock.release().catch(() => undefined);

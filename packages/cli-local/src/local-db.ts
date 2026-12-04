@@ -4,7 +4,14 @@
  * commands) without pulling in the heavy deploy stack.
  */
 
-import { closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
+import {
+  MigrationRunner,
+  SQLiteMigrationAdapter,
+  closeDb,
+  getRawDb,
+  initDb,
+  migrateSqliteDb
+} from "@nodetool-ai/models";
 import { initMasterKey, isKeychainBackendMissing } from "@nodetool-ai/security";
 import { getDefaultDbPath } from "@nodetool-ai/config";
 import {
@@ -79,20 +86,34 @@ function openLocalSqliteDb(): Promise<void> {
     }
 
     let dbInitialized = false;
+    const isLockLost = (): boolean =>
+      acquiredLock !== null &&
+      (acquiredLock.isLost ||
+        (typeof acquiredLock.isAliveSync === "function" && !acquiredLock.isAliveSync()));
     try {
-      if (acquiredLock?.isLost) {
+      if (isLockLost()) {
         throw new Error("Writer lock lost before opening database");
       }
-      // initDb applies only the baseline schema. Migrate first, or a command
-      // that writes an asset fails on a column added later.
-      await migrateSqliteDb(effectiveDbPath);
-      if (acquiredLock?.isLost) {
-        throw new Error("Writer lock lost before opening database");
-      }
-      initDb(effectiveDbPath);
-      dbInitialized = true;
-      if (acquiredLock?.isLost) {
-        throw new Error("Writer lock lost while opening database");
+      if (targetSpec.transient) {
+        // For transient (`:memory:` or `""`) SQLite targets, open the retained
+        // connection first and run migrations directly on it so post-baseline
+        // migrations are NOT discarded when a temporary migration handle closes.
+        initDb(effectiveDbPath);
+        dbInitialized = true;
+        const runner = new MigrationRunner(new SQLiteMigrationAdapter(getRawDb()));
+        await runner.migrate();
+      } else {
+        // initDb applies only the baseline schema. Migrate first, or a command
+        // that writes an asset fails on a column added later.
+        await migrateSqliteDb(effectiveDbPath);
+        if (isLockLost()) {
+          throw new Error("Writer lock lost before opening database");
+        }
+        initDb(effectiveDbPath);
+        dbInitialized = true;
+        if (isLockLost()) {
+          throw new Error("Writer lock lost while opening database");
+        }
       }
       heldWriterLock = acquiredLock;
       localDbOpened = true;

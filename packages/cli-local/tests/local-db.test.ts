@@ -2,20 +2,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   calls: [] as string[],
+  dbPath: "/fixture/local.sqlite3",
   migrate: vi.fn(),
   initialize: vi.fn(),
   close: vi.fn(),
   unlock: vi.fn(),
   releaseLock: vi.fn(),
+  runnerMigrate: vi.fn(),
   lastOnLost: null as ((reason: string) => void) | null
 }));
 vi.mock("@nodetool-ai/models", () => ({
   migrateSqliteDb: state.migrate,
   initDb: state.initialize,
-  closeDb: state.close
+  closeDb: state.close,
+  getRawDb: () => ({ mockRawDb: true }),
+  SQLiteMigrationAdapter: class {
+    constructor(public readonly db: unknown) {}
+  },
+  MigrationRunner: class {
+    constructor(public readonly adapter: unknown) {}
+    migrate = state.runnerMigrate;
+  }
 }));
 vi.mock("@nodetool-ai/security", () => ({ initMasterKey: state.unlock, isKeychainBackendMissing: () => false }));
-vi.mock("@nodetool-ai/config", () => ({ getDefaultDbPath: () => "/fixture/local.sqlite3" }));
+vi.mock("@nodetool-ai/config", () => ({ getDefaultDbPath: () => state.dbPath }));
 vi.mock("@nodetool-ai/config/writer-lock", () => ({
   WRITER_LOCK_FILE: "writer.lock",
   WriterLockBusyError: class extends Error {},
@@ -55,8 +65,10 @@ beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
   state.calls.length = 0;
+  state.dbPath = "/fixture/local.sqlite3";
   state.lastOnLost = null;
   state.migrate.mockImplementation(async (path: string) => { state.calls.push(`migrate:${path}`); });
+  state.runnerMigrate.mockImplementation(async () => { state.calls.push("runnerMigrate"); return []; });
   state.initialize.mockImplementation((path: string) => { state.calls.push(`initialize:${path}`); });
   state.close.mockResolvedValue(undefined);
   state.releaseLock.mockResolvedValue(undefined);
@@ -123,5 +135,13 @@ describe("standalone command database startup", () => {
       expect(state.close).toHaveBeenCalledOnce();
     });
     expect(stderr).toHaveBeenCalledWith(expect.stringContaining("SIGKILL"));
+  });
+
+  it("opens :memory: first and runs MigrationRunner on the retained connection instead of migrateSqliteDb (A1R2-11)", async () => {
+    state.dbPath = ":memory:";
+    const { setupLocalDb } = await import("../src/local-db.js");
+    await setupLocalDb({ unlockSecrets: false });
+    expect(state.migrate).not.toHaveBeenCalled();
+    expect(state.calls).toEqual(["initialize::memory:", "runnerMigrate"]);
   });
 });

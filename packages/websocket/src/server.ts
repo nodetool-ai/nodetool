@@ -119,18 +119,24 @@ import {
   getRegisteredRunTrace,
   AccessToken,
   closeDb,
+  getRawDb,
   getWorkerProfile,
   initDb,
   initPostgresDb,
+  MigrationRunner,
   openResourceChangeChannelWithFallback,
   isAccessToken,
   McpOauthClient,
-  migrateSqliteDb,
   runSeeds,
+  SQLiteMigrationAdapter,
   parseStorageAllowance,
   setDocumentRetentionDays,
   setStorageAllowanceBytes
 } from "@nodetool-ai/models";
+import {
+  runStartupSqliteMigration,
+  type CloseableSqliteHandle
+} from "./lib/startup-migration.js";
 import {
   WriterLockBusyError,
   classifySqliteTarget,
@@ -372,6 +378,10 @@ let stopGenerationReconcileWorker: (() => void) | null = null;
 let stopErrorTraceMaintenance: (() => void) | null = null;
 let stopPlacementSweeper: (() => void) | null = null;
 let searchIndexer: SearchIndexerSupervisor | null = null;
+let resolvedSqliteDbPath: string | null = null;
+let sqliteIsTransient = false;
+let activeMigrationAbort: AbortController | null = null;
+let activeMigrationConn: CloseableSqliteHandle | null = null;
 const discovery = createServerDiscoveryController();
 let writerLock: WriterLockHandle | null = null;
 let writerLockLost = false;
@@ -382,11 +392,36 @@ const releaseWriterLock = async (): Promise<void> => {
   writerLock = null;
   if (lock) await lock.release().catch(() => undefined);
 };
+const abortActiveMigration = (reason: string): void => {
+  const controller = activeMigrationAbort;
+  activeMigrationAbort = null;
+  if (controller && !controller.signal.aborted) {
+    controller.abort(new Error(`Writer lock lost during startup migration: ${reason}`));
+  }
+  const conn = activeMigrationConn;
+  activeMigrationConn = null;
+  if (conn && conn.open) {
+    try {
+      conn.close();
+    } catch {
+      // ignore if already closed
+    }
+  }
+};
+const stopSearchIndexer = async (): Promise<void> => {
+  const indexer = searchIndexer;
+  searchIndexer = null;
+  if (!indexer) return;
+  await Promise.resolve(indexer.stop()).catch(() => undefined);
+};
 const handleUnexpectedWriterLockLoss = (reason: string): void => {
   // Retain `writerLock` until shutdown completes and set `writerLockLost`
   // synchronously so startup checks never mistake a lost lock for "no lock".
   writerLockLost = true;
   discovery.beginShutdown();
+  // Immediately abort any in-flight startup migration and close its SQLite
+  // handle synchronously BEFORE dbOpened may even be true (A1R2-8).
+  abortActiveMigration(reason);
   if (shuttingDown) {
     log.error(
       "SQLite writer.lock lost during shutdown — closing database immediately",
@@ -394,12 +429,14 @@ const handleUnexpectedWriterLockLoss = (reason: string): void => {
     );
     chatTurnRegistry.abortAll("shutdown");
     jobRunRegistry.cancelAll();
-    const closeDbPromise = dbOpened
-      ? ((dbOpened = false), closeDb().catch(() => undefined))
-      : Promise.resolve();
-    void closeDbPromise.finally(() => {
-      void discovery.close();
-    });
+    void (async () => {
+      await stopSearchIndexer();
+      if (dbOpened) {
+        dbOpened = false;
+        await closeDb().catch(() => undefined);
+      }
+      await discovery.close();
+    })();
     return;
   }
   shuttingDown = true;
@@ -411,8 +448,10 @@ const handleUnexpectedWriterLockLoss = (reason: string): void => {
   chatTurnRegistry.abortAll("shutdown");
   jobRunRegistry.cancelAll();
   void (async () => {
-    // Close SQLite FIRST immediately before awaiting discovery teardown so no
-    // writes can happen after writer.lock is lost.
+    // Stop the search indexer child (closing its writable SQLite handle) AND
+    // close the server's SQLite connection BEFORE awaiting discovery teardown
+    // so no writes can happen after writer.lock is lost (A1R2-7, A1R2-8).
+    await stopSearchIndexer();
     if (dbOpened) {
       dbOpened = false;
       await closeDb().catch(() => undefined);
@@ -528,28 +567,66 @@ async function initializeDatabaseAndServices(
     }
 
     const assertWriterLockHealthy = (stage: string): void => {
-      if (acquiredWriterLock?.isLost || writerLockLost || shuttingDown) {
+      const handleLost =
+        acquiredWriterLock !== null &&
+        (acquiredWriterLock.isLost ||
+          (typeof acquiredWriterLock.isAliveSync === "function" &&
+            !acquiredWriterLock.isAliveSync()));
+      if (handleLost || writerLockLost || shuttingDown) {
         throw new Error(`Writer lock lost ${stage}`);
       }
     };
 
     // 2. Run SQLite migrations and open the database under the held lock.
     log.info(`Initializing SQLite database at: ${effectiveDbPath}`);
-    if (canonicalLocation) {
+    if (targetSpec.transient) {
+      sqliteIsTransient = true;
+      resolvedSqliteDbPath = null;
+      // For transient (`:memory:` or `""`) SQLite targets, open the retained
+      // connection FIRST and migrate directly on it so post-baseline migrations
+      // are preserved on the live in-memory database (A1R2-11).
+      initDb(effectiveDbPath);
+      dbOpened = true;
+      const runner = new MigrationRunner(new SQLiteMigrationAdapter(getRawDb()));
+      const appliedMigrations = await runner.migrate();
+      if (appliedMigrations.length > 0) {
+        log.info(`SQLite migrations applied [${startupMs()}]`, {
+          count: appliedMigrations.length,
+          versions: appliedMigrations
+        });
+      }
+    } else {
+      sqliteIsTransient = false;
+      resolvedSqliteDbPath = canonicalLocation!.dbPath;
       mkdirSync(dirname(effectiveDbPath), { recursive: true });
+      assertWriterLockHealthy("before migrating database");
+      const migrationAbort = new AbortController();
+      activeMigrationAbort = migrationAbort;
+      let appliedMigrations: string[];
+      try {
+        appliedMigrations = await runStartupSqliteMigration(effectiveDbPath, {
+          signal: migrationAbort.signal,
+          onOpenConnection: (conn) => {
+            activeMigrationConn = conn;
+          }
+        });
+      } finally {
+        if (activeMigrationAbort === migrationAbort) {
+          activeMigrationAbort = null;
+        }
+        activeMigrationConn = null;
+      }
+      if (appliedMigrations.length > 0) {
+        log.info(`SQLite migrations applied [${startupMs()}]`, {
+          count: appliedMigrations.length,
+          versions: appliedMigrations
+        });
+      }
+      assertWriterLockHealthy("before opening database");
+      initDb(effectiveDbPath);
+      dbOpened = true;
+      assertWriterLockHealthy("while opening database");
     }
-    assertWriterLockHealthy("before migrating database");
-    const appliedMigrations = await migrateSqliteDb(effectiveDbPath);
-    if (appliedMigrations.length > 0) {
-      log.info(`SQLite migrations applied [${startupMs()}]`, {
-        count: appliedMigrations.length,
-        versions: appliedMigrations
-      });
-    }
-    assertWriterLockHealthy("before opening database");
-    initDb(effectiveDbPath);
-    dbOpened = true;
-    assertWriterLockHealthy("while opening database");
 
     // 3. Publish `server.instance.json` once SQLite is open under the lock.
     await discovery.publish(
@@ -560,7 +637,15 @@ async function initializeDatabaseAndServices(
         port: boundPort,
         instanceId
       },
-      () => !shuttingDown && !writerLockLost && !acquiredWriterLock?.isLost
+      () =>
+        !shuttingDown &&
+        !writerLockLost &&
+        !(
+          acquiredWriterLock !== null &&
+          (acquiredWriterLock.isLost ||
+            (typeof acquiredWriterLock.isAliveSync === "function" &&
+              !acquiredWriterLock.isAliveSync()))
+        )
     );
     assertWriterLockHealthy("while publishing server.instance.json");
     log.info(`SQLite database ready [${startupMs()}]`, { path: effectiveDbPath });
@@ -715,9 +800,13 @@ async function initializeDatabaseAndServices(
   // Backfill, repair and content extraction for the library index run in
   // the indexer process (D13). Searches never wait for it: they read the
   // index as the inline writes and this reconcile left it.
-  const indexerMode = searchIndexerMode();
+  // Transient (`:memory:` / `""`) SQLite databases cannot be shared with a
+  // child process, so keep indexing in-process (`off`) in that mode (A1R2-10).
+  const indexerMode = sqliteIsTransient ? "off" : searchIndexerMode();
   if (indexerMode === "child") {
-    searchIndexer = superviseSearchIndexer();
+    searchIndexer = superviseSearchIndexer(
+      resolvedSqliteDbPath ? { dbPath: resolvedSqliteDbPath } : {}
+    );
   }
   installLibraryQueryEmbedder(searchIndexer);
   if (indexerMode === "off") {
@@ -2403,8 +2492,8 @@ app.addHook("onClose", async () => {
   stopErrorTraceMaintenance = null;
   stopPlacementSweeper?.();
   stopPlacementSweeper = null;
-  searchIndexer?.stop();
-  searchIndexer = null;
+  abortActiveMigration("server close");
+  await stopSearchIndexer();
   stopResourceChangeFeeds();
   await triggerServicesHandle?.stop().catch(() => undefined);
   triggerServicesHandle = null;
@@ -2450,6 +2539,8 @@ try {
     "Database setup failed",
     err instanceof Error ? err : new Error(String(err))
   );
+  abortActiveMigration("database setup failed");
+  await stopSearchIndexer();
   if (dbOpened) {
     dbOpened = false;
     await closeDb().catch(() => undefined);
@@ -2602,7 +2693,7 @@ async function shutdown(signal: string): Promise<void> {
   stopGenerationReconcileWorker?.();
   stopErrorTraceMaintenance?.();
   stopPlacementSweeper?.();
-  searchIndexer?.stop();
+  await stopSearchIndexer();
   try {
     await triggerServices.stop();
   } catch (err) {

@@ -1,5 +1,16 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -162,6 +173,9 @@ describe("writer.lock OS advisory lock", () => {
     expect(decoded).toContain("$fs.Seek(0, [System.IO.SeekOrigin]::Begin)");
     expect(decoded).toContain("New-Object byte[] 4096");
     expect(decoded).toContain("BUSY`t$holder");
+    expect(decoded).toContain("PUBLISH_DISCOVERY");
+    expect(decoded).toContain("REMOVE_DISCOVERY");
+    expect(decoded).toContain("PING");
 
     expect(spec.env?.["NODETOOL_WRITER_LOCK_PATH"]).toBe(lockPath);
     expect(spec.env?.["NODETOOL_WRITER_LOCK_META"]).toBe(metadata);
@@ -631,16 +645,31 @@ describe("writer.lock OS advisory lock", () => {
     30_000
   );
 
-  it("rejects reserved control file collisions in resolveCanonicalDbLocation and classifies SQLite targets (A1R-1, A1R-3)", async () => {
+  it("rejects reserved control file collisions (direct, symlink, hardlink, dangling symlink, whitespace) and classifies SQLite targets (A1R-1, A1R-3, A1R2-1, A1R2-2, A1R2-9, A1R2-12, A1R2-13)", async () => {
     dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-paths-")));
 
     for (const reserved of [WRITER_LOCK_FILE, SERVER_INSTANCE_LOCK_FILE, SERVER_INSTANCE_FILE]) {
       await expect(resolveCanonicalDbLocation(join(dir, reserved))).rejects.toBeInstanceOf(
         ReservedDbPathError
       );
+      // A1R2-2: trailing/leading whitespace trimmed by better-sqlite3 must be rejected
+      await expect(resolveCanonicalDbLocation(join(dir, `${reserved} `))).rejects.toBeInstanceOf(
+        ReservedDbPathError
+      );
+      expect(() => classifySqliteTarget(`${reserved} `)).toThrow(ReservedDbPathError);
+      expect(() => classifySqliteTarget(` ${reserved}`)).toThrow(ReservedDbPathError);
+    }
+
+    // A1R2-2: non-reserved paths with leading/trailing whitespace must also be rejected
+    for (const padded of ["   ", " foo.sqlite3", "foo.sqlite3 ", join(dir, "db.sqlite3 ")]) {
+      expect(() => classifySqliteTarget(padded)).toThrow(/leading or trailing whitespace/i);
+      await expect(resolveCanonicalDbLocation(padded)).rejects.toThrow(
+        /leading or trailing whitespace/i
+      );
     }
 
     if (process.platform !== "win32") {
+      // Existing symlink DB -> writer.lock
       const lockFile = join(dir, WRITER_LOCK_FILE);
       writeFileSync(lockFile, "keep-me");
       const aliasToLock = join(dir, "alias.sqlite3");
@@ -648,27 +677,216 @@ describe("writer.lock OS advisory lock", () => {
       await expect(resolveCanonicalDbLocation(aliasToLock)).rejects.toBeInstanceOf(
         ReservedDbPathError
       );
+
+      // A1R2-1 (a): Hard link writer.lock -> existing DB file (same dev/ino)
+      const hardlinkDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-hl-")));
+      try {
+        const hlDb = join(hardlinkDir, "real.sqlite3");
+        writeFileSync(hlDb, "db-bytes");
+        linkSync(hlDb, join(hardlinkDir, WRITER_LOCK_FILE));
+        await expect(resolveCanonicalDbLocation(hlDb)).rejects.toBeInstanceOf(
+          ReservedDbPathError
+        );
+      } finally {
+        rmSync(hardlinkDir, { recursive: true, force: true });
+      }
+
+      // A1R2-1 (b): Dangling writer.lock symlink pointing to a prospective DB path
+      const danglingDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-dl-")));
+      try {
+        const prospectiveDb = join(danglingDir, "prospective.sqlite3");
+        symlinkSync("prospective.sqlite3", join(danglingDir, WRITER_LOCK_FILE));
+        expect(existsSync(prospectiveDb)).toBe(false);
+        await expect(resolveCanonicalDbLocation(prospectiveDb)).rejects.toBeInstanceOf(
+          ReservedDbPathError
+        );
+      } finally {
+        rmSync(danglingDir, { recursive: true, force: true });
+      }
+
+      // A1R2-1 (c): Dangling server.instance.json symlink pointing to prospective DB path
+      const danglingDiscDir = realpathSync(
+        mkdtempSync(join(tmpdir(), "nodetool-writer-lock-dld-"))
+      );
+      try {
+        const prospectiveDb = join(danglingDiscDir, "prospective.sqlite3");
+        symlinkSync("prospective.sqlite3", join(danglingDiscDir, SERVER_INSTANCE_FILE));
+        await expect(resolveCanonicalDbLocation(prospectiveDb)).rejects.toBeInstanceOf(
+          ReservedDbPathError
+        );
+      } finally {
+        rmSync(danglingDiscDir, { recursive: true, force: true });
+      }
+
+      // A1R2-1 (d): Dangling DB symlink pointing to prospective writer.lock
+      const danglingDbDir = realpathSync(
+        mkdtempSync(join(tmpdir(), "nodetool-writer-lock-dldb-"))
+      );
+      try {
+        const danglingAlias = join(danglingDbDir, "alias-to-missing-lock.sqlite3");
+        symlinkSync(WRITER_LOCK_FILE, danglingAlias);
+        await expect(resolveCanonicalDbLocation(danglingAlias)).rejects.toBeInstanceOf(
+          ReservedDbPathError
+        );
+      } finally {
+        rmSync(danglingDbDir, { recursive: true, force: true });
+      }
     }
 
+    // Transient SQLite targets
     expect(classifySqliteTarget("")).toEqual({ transient: true, sqlitePath: "" });
     expect(classifySqliteTarget(":memory:")).toEqual({ transient: true, sqlitePath: ":memory:" });
-    expect(classifySqliteTarget("file::memory:")).toEqual({
-      transient: true,
-      sqlitePath: ":memory:"
-    });
-    expect(classifySqliteTarget("file:memdb?mode=memory&cache=shared")).toEqual({
-      transient: true,
-      sqlitePath: ":memory:"
-    });
-    expect(classifySqliteTarget("file:shared.db")).toEqual({
+    expect(classifySqliteTarget(join(dir, "plain.sqlite3"))).toEqual({
       transient: false,
-      rawDiskPath: resolve("shared.db")
+      rawDiskPath: resolve(join(dir, "plain.sqlite3"))
     });
-    expect(() => classifySqliteTarget("file://remotehost/shared.db")).toThrow(
-      /Unsupported SQLite file: URI authority/i
-    );
-    expect(() => classifySqliteTarget("file:shared.db?mode=ro")).toThrow(
-      /Unsupported SQLite file: URI query parameter/i
-    );
+
+    // A1R2-3, A1R2-12, A1R2-13: All file: URIs in DB_PATH are explicitly rejected
+    for (const uri of [
+      "file:shared.db",
+      "file::memory:",
+      "file:memdb?mode=memory&cache=shared",
+      "file:missing.db?mode=rw",
+      "file:shared.db?mode=ro",
+      "file://remotehost/shared.db",
+      "file:///C:/data/x.db"
+    ]) {
+      expect(() => classifySqliteTarget(uri)).toThrow(/Unsupported SQLite URI in DB_PATH/i);
+    }
+
+    // A1R2-9: Literal file named "file:legacy.db" on disk triggers recovery hint
+    const origCwd = process.cwd();
+    process.chdir(dir);
+    try {
+      writeFileSync(join(dir, "file:legacy.db"), "legacy-bytes");
+      expect(() => classifySqliteTarget("file:legacy.db")).toThrow(
+        /rename or move it to a plain filesystem path/i
+      );
+    } finally {
+      process.chdir(origCwd);
+    }
   });
+
+  it.skipIf(process.platform === "win32")(
+    "supports helper-owned PING, atomic PUBLISH_DISCOVERY, and conditional REMOVE_DISCOVERY (A1R2-4, A1R2-6)",
+    async () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-rpc-ä ")));
+      const instancePath = join(dir, SERVER_INSTANCE_FILE);
+
+      const lockRes = await tryAcquireWriterLockDetailed(dir, {
+        lockFileName: SERVER_INSTANCE_LOCK_FILE,
+        instanceId: "rpc-1",
+        appName: "nodetool-server"
+      });
+      expect(lockRes.status).toBe("locked");
+      if (lockRes.status !== "locked") return;
+      held = lockRes.handle;
+
+      expect(held.isAliveSync()).toBe(true);
+      expect(await held.verifyAlive()).toBe(true);
+
+      const secret1 = "a".repeat(64);
+      const secret2 = "b".repeat(64);
+
+      // Symlink replacement check: publishing replaces a symlink instead of writing through it
+      const bystander = join(dir, "bystander.txt");
+      writeFileSync(bystander, "untouched");
+      symlinkSync(bystander, instancePath);
+
+      await held.publishDiscovery(JSON.stringify({ secret: secret1, instanceId: "rpc-1" }));
+      expect(lstatSync(instancePath).isFile()).toBe(true);
+      expect(statSync(instancePath).mode & 0o777).toBe(0o600);
+      expect(readFileSync(bystander, "utf8")).toBe("untouched");
+      expect(JSON.parse(readFileSync(instancePath, "utf8"))).toEqual({
+        secret: secret1,
+        instanceId: "rpc-1"
+      });
+
+      // Conditional remove with non-matching secret must leave the file intact
+      await held.removeDiscovery(secret2);
+      expect(existsSync(instancePath)).toBe(true);
+
+      // Conditional remove with matching secret unlinks the file
+      await held.removeDiscovery(secret1);
+      expect(existsSync(instancePath)).toBe(false);
+
+      // Re-publish, kill the helper, and verify verifyAlive() fails immediately and dead helper cannot publish/remove
+      await held.publishDiscovery(JSON.stringify({ secret: secret1, instanceId: "rpc-1" }));
+      process.kill(held.helperPid!, "SIGKILL");
+      expect(await held.verifyAlive()).toBe(false);
+      await expect(
+        held.publishDiscovery(JSON.stringify({ secret: secret2, instanceId: "late" }))
+      ).rejects.toThrow();
+      await expect(held.removeDiscovery(secret1)).rejects.toThrow();
+      // File remains untouched because dead helper could not remove or overwrite it
+      expect(JSON.parse(readFileSync(instancePath, "utf8"))).toEqual({
+        secret: secret1,
+        instanceId: "rpc-1"
+      });
+      held = null;
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "PYTHON_LOCK_SCRIPT supports PING, PUBLISH_DISCOVERY, and conditional REMOVE_DISCOVERY (A1R2-6)",
+    async () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-pyrpc-")));
+      const lockPath = join(dir, SERVER_INSTANCE_LOCK_FILE);
+      const instancePath = join(dir, SERVER_INSTANCE_FILE);
+      const spec = buildPythonLockSpawnSpec(lockPath, JSON.stringify({ pid: process.pid }) + "\n");
+      const child = spawn(spec.command, spec.args, { stdio: ["pipe", "pipe", "pipe"] });
+      const lines: string[] = [];
+      let buf = "";
+      const waiters: Array<(line: string) => void> = [];
+      child.stdout?.on("data", (chunk: Buffer) => {
+        buf += chunk.toString("utf8");
+        while (true) {
+          const idx = buf.indexOf("\n");
+          if (idx === -1) break;
+          const line = buf.slice(0, idx).trimEnd();
+          buf = buf.slice(idx + 1);
+          const waiter = waiters.shift();
+          if (waiter) waiter(line);
+          else lines.push(line);
+        }
+      });
+      const nextLine = () =>
+        lines.length > 0
+          ? Promise.resolve(lines.shift()!)
+          : new Promise<string>((res) => waiters.push(res));
+
+      try {
+        expect(await nextLine()).toBe("LOCKED");
+        child.stdin?.write("PING\n");
+        expect(await nextLine()).toBe("PONG");
+
+        const secret1 = "c".repeat(64);
+        const secret2 = "d".repeat(64);
+        const pathB64 = Buffer.from(instancePath, "utf8").toString("base64");
+        const payloadB64 = Buffer.from(
+          JSON.stringify({ secret: secret1, instanceId: "py-1" }),
+          "utf8"
+        ).toString("base64");
+        child.stdin?.write(`PUBLISH_DISCOVERY\t${pathB64}\t${payloadB64}\n`);
+        expect(await nextLine()).toBe("OK");
+        expect(JSON.parse(readFileSync(instancePath, "utf8"))).toEqual({
+          secret: secret1,
+          instanceId: "py-1"
+        });
+
+        // Wrong secret does not remove
+        child.stdin?.write(`REMOVE_DISCOVERY\t${pathB64}\t${secret2}\n`);
+        expect(await nextLine()).toBe("OK");
+        expect(existsSync(instancePath)).toBe(true);
+
+        // Matching secret removes
+        child.stdin?.write(`REMOVE_DISCOVERY\t${pathB64}\t${secret1}\n`);
+        expect(await nextLine()).toBe("OK");
+        expect(existsSync(instancePath)).toBe(false);
+      } finally {
+        child.stdin?.end();
+        child.kill("SIGKILL");
+      }
+    }
+  );
 });
