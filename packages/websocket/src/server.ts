@@ -132,6 +132,8 @@ import {
   setStorageAllowanceBytes
 } from "@nodetool-ai/models";
 import {
+  WRITER_LOCK_FILE,
+  WriterLockBusyError,
   acquireWriterLock,
   resolveCanonicalDbLocation,
   type WriterLockHandle
@@ -216,7 +218,11 @@ import healthRoute, {
   getVersion,
   isValidInstanceNonce
 } from "./routes/health.js";
-import { startServerInstance, type ServerInstance } from "./lib/server-instance.js";
+import {
+  probeLiveServerInstance,
+  startServerInstance,
+  type ServerInstance
+} from "./lib/server-instance.js";
 import configRoute, { describeMissingAnonKey } from "./routes/config.js";
 import syncCapabilitiesRoute from "./routes/sync-capabilities.js";
 import oidcAuthRoutes from "./routes/oidc-auth.js";
@@ -370,6 +376,8 @@ let stopPlacementSweeper: (() => void) | null = null;
 let searchIndexer: SearchIndexerSupervisor | null = null;
 let serverInstance: ServerInstance | null = null;
 let writerLock: WriterLockHandle | null = null;
+let dbOpened = false;
+let shuttingDown = false;
 const releaseWriterLock = async (): Promise<void> => {
   const lock = writerLock;
   writerLock = null;
@@ -379,6 +387,33 @@ const removeServerInstance = (): void => {
   const inst = serverInstance;
   serverInstance = null;
   inst?.remove();
+};
+const handleUnexpectedWriterLockLoss = (reason: string): void => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  writerLock = null;
+  log.error(
+    "SQLite writer.lock lost unexpectedly — closing database and initiating emergency shutdown",
+    { reason }
+  );
+  startDrain();
+  removeServerInstance();
+  void (async () => {
+    if (dbOpened) {
+      dbOpened = false;
+      await closeDb().catch(() => undefined);
+    }
+    chatTurnRegistry.abortAll("shutdown");
+    jobRunRegistry.cancelAll();
+    try {
+      await app.close();
+    } catch {
+      // ignore close errors during emergency shutdown
+    }
+    if (!process.env["VITEST"]) {
+      process.exit(1);
+    }
+  })();
 };
 let historyCleanupTimer: ReturnType<typeof setInterval> | null = null;
 let libraryReconcileInitTimer: ReturnType<typeof setTimeout> | null = null;
@@ -419,6 +454,7 @@ async function initializeDatabaseAndServices(
   const postgresDatabaseUrl = getPostgresDatabaseUrl();
   if (postgresDatabaseUrl) {
     await initPostgresDb(postgresDatabaseUrl);
+    dbOpened = true;
     if (getInstanceId()) {
       const channel = await openResourceChangeChannelWithFallback(
         postgresDatabaseUrl,
@@ -437,6 +473,7 @@ async function initializeDatabaseAndServices(
     }
     serverInstance = await startServerInstance({
       enforceAuth,
+      dbPath: null,
       baseUrl: loopbackBaseUrl,
       port: boundPort
     });
@@ -453,13 +490,29 @@ async function initializeDatabaseAndServices(
     const effectiveDbPath = canonicalLocation?.dbPath ?? rawDbPath;
     const instanceId = getInstanceId() ?? crypto.randomUUID();
 
+    // Before publishing server.instance.json, check whether a live incumbent
+    // server already owns this DB folder so a duplicate startup aborts fast
+    // without overwriting or unlinking the incumbent's discovery file.
+    if (canonicalLocation) {
+      const incumbent = await probeLiveServerInstance(
+        canonicalLocation.dbDir,
+        canonicalLocation.dbPath
+      );
+      if (incumbent) {
+        throw new WriterLockBusyError(
+          join(canonicalLocation.dbDir, WRITER_LOCK_FILE),
+          `live server already owns this database at ${incumbent.baseUrl}`
+        );
+      }
+    }
+
     // Deadlock-free single-writer handshake (E-1, E-2, E-3):
     // 1. Publish server.instance.json while HTTP `/ready` is already listening
     //    so any offline native writer discovers this server, drains, and
     //    releases `<dirname(canonicalDbPath)>/writer.lock`.
     serverInstance = await startServerInstance({
       enforceAuth,
-      dbPath: canonicalLocation?.dbPath,
+      dbPath: canonicalLocation?.dbPath ?? null,
       baseUrl: loopbackBaseUrl,
       port: boundPort,
       instanceId
@@ -476,7 +529,8 @@ async function initializeDatabaseAndServices(
         Number.isFinite(rawTimeout) && rawTimeout >= 0 ? rawTimeout : 15_000;
       writerLock = await acquireWriterLock(canonicalLocation.dbDir, {
         instanceId,
-        timeoutMs
+        timeoutMs,
+        onLost: handleUnexpectedWriterLockLoss
       });
     }
 
@@ -493,6 +547,7 @@ async function initializeDatabaseAndServices(
       });
     }
     initDb(effectiveDbPath);
+    dbOpened = true;
     log.info(`SQLite database ready [${startupMs()}]`, { path: effectiveDbPath });
   }
 
@@ -2339,7 +2394,10 @@ app.addHook("onClose", async () => {
   workerBridge?.close();
   // Mandatory single-writer teardown order (E-1):
   // 1. Close SQLite FIRST while writer.lock is still held.
-  await closeDb().catch(() => undefined);
+  if (dbOpened) {
+    dbOpened = false;
+    await closeDb().catch(() => undefined);
+  }
   // 2. Release writer.lock SECOND so waiting writers only open SQLite after close.
   await releaseWriterLock();
   // 3. Remove server.instance.json LAST.
@@ -2370,7 +2428,10 @@ try {
     "Database setup failed",
     err instanceof Error ? err : new Error(String(err))
   );
-  await closeDb().catch(() => undefined);
+  if (dbOpened) {
+    dbOpened = false;
+    await closeDb().catch(() => undefined);
+  }
   await releaseWriterLock();
   removeServerInstance();
   process.off("exit", removeInstanceOnExit);
@@ -2472,8 +2533,6 @@ function shutdownGraceMs(): number {
   const parsed = Number.parseInt(raw, 10);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 240_000;
 }
-
-let shuttingDown = false;
 
 async function shutdown(signal: string): Promise<void> {
   // The wait below can last minutes; a second signal in that window must not

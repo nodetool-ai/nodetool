@@ -7,6 +7,7 @@ import {
   WRITER_LOCK_FILE,
   WriterLockBusyError,
   acquireWriterLock,
+  buildWindowsLockSpawnSpec,
   tryAcquireWriterLock,
   type WriterLockHandle
 } from "../writer-lock.js";
@@ -93,6 +94,101 @@ describe("writer.lock OS advisory lock", () => {
       } finally {
         child.kill("SIGKILL");
       }
+    }
+  );
+
+  it("builds Windows PowerShell spawn spec with -EncodedCommand and env vars (FD-1)", () => {
+    const lockPath = "C:\\Users\\Alice Smith\\AppData\\Roaming\\nodetool\\writer.lock";
+    const metadata = JSON.stringify({ pid: 1234, instanceId: "win-1" }) + "\n";
+    const spec = buildWindowsLockSpawnSpec(lockPath, metadata);
+
+    expect(spec.command).toBe("powershell.exe");
+    expect(spec.args[0]).toBe("-NoProfile");
+    expect(spec.args[1]).toBe("-NonInteractive");
+    expect(spec.args[2]).toBe("-EncodedCommand");
+    expect(spec.args).toHaveLength(4);
+    expect(spec.args).not.toContain("-Command");
+    expect(spec.args).not.toContain(lockPath);
+    expect(spec.args).not.toContain(metadata);
+
+    const decoded = Buffer.from(spec.args[3]!, "base64").toString("utf16le");
+    expect(decoded).toContain("$env:NODETOOL_WRITER_LOCK_PATH");
+    expect(decoded).toContain("$env:NODETOOL_WRITER_LOCK_META");
+    expect(decoded).not.toContain("param(");
+    expect(decoded).toContain("LOCKED");
+    expect(decoded).toContain("BUSY");
+
+    expect(spec.env?.["NODETOOL_WRITER_LOCK_PATH"]).toBe(lockPath);
+    expect(spec.env?.["NODETOOL_WRITER_LOCK_META"]).toBe(metadata);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "keeps flock held when SIGINT is sent to the helper and fires onLost on SIGKILL (FD-2)",
+    async () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-sig-")));
+      const lockPath = join(dir, WRITER_LOCK_FILE);
+
+      let lostReason: string | null = null;
+      let resolveLost!: (reason: string) => void;
+      const lostPromise = new Promise<string>((resolve) => {
+        resolveLost = resolve;
+      });
+
+      held = await acquireWriterLock(dir, {
+        instanceId: "sig-test",
+        timeoutMs: 2_000,
+        onLost: (reason) => {
+          lostReason = reason;
+          resolveLost(reason);
+        }
+      });
+
+      expect(held.helperPid).toBeTypeOf("number");
+      expect(held.isLost).toBe(false);
+
+      // (a) Sending SIGINT to the helper must NOT drop the flock lock
+      process.kill(held.helperPid!, "SIGINT");
+      await new Promise((r) => setTimeout(r, 150));
+
+      expect(held.isLost).toBe(false);
+      expect(lostReason).toBeNull();
+
+      // Verify an external process still observes flock BUSY
+      const probeAfterSigint = await new Promise<string>((resolve, reject) => {
+        const probe = spawn(
+          "/usr/bin/perl",
+          [
+            "-e",
+            `use Fcntl qw(:DEFAULT :flock); sysopen(my $fh, $ARGV[0], O_RDWR|O_CREAT, 0600) or die $!; print flock($fh, LOCK_EX|LOCK_NB) ? "LOCKED\\n" : "BUSY\\n"; close($fh);`,
+            lockPath
+          ],
+          { stdio: ["ignore", "pipe", "pipe"] }
+        );
+        let out = "";
+        probe.stdout?.on("data", (c: Buffer) => {
+          out += c.toString("utf8");
+        });
+        probe.once("error", reject);
+        probe.once("exit", () => resolve(out.trim()));
+      });
+      expect(probeAfterSigint).toBe("BUSY");
+
+      // (b) SIGKILLing the helper must mark the handle lost and fire onLost
+      process.kill(held.helperPid!, "SIGKILL");
+      const reason = await Promise.race([
+        lostPromise,
+        new Promise<string>((_, reject) =>
+          setTimeout(() => reject(new Error("Timed out waiting for onLost")), 3_000)
+        )
+      ]);
+      expect(reason).toContain("SIGKILL");
+      expect(held.isLost).toBe(true);
+
+      // Lock can now be re-acquired since the helper died
+      held = null;
+      const reacquired = await tryAcquireWriterLock(dir, "after-sigkill");
+      expect(reacquired).not.toBeNull();
+      await reacquired?.release();
     }
   );
 });

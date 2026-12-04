@@ -1,0 +1,90 @@
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  WriterLockBusyError,
+  tryAcquireWriterLock,
+  type WriterLockHandle
+} from "@nodetool-ai/config/writer-lock";
+import { closeDb } from "@nodetool-ai/models";
+
+describe("local-db writer.lock protection (FD-5)", () => {
+  let tempDir: string | null = null;
+  let heldLock: WriterLockHandle | null = null;
+  const savedEnv: Record<string, string | undefined> = {};
+
+  function setEnv(key: string, value: string | undefined): void {
+    if (!(key in savedEnv)) savedEnv[key] = process.env[key];
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    try {
+      const mod = await import("../src/local-db.js");
+      if ("closeLocalDb" in mod && typeof mod.closeLocalDb === "function") {
+        await mod.closeLocalDb();
+      }
+    } catch {
+      // ignore
+    }
+    await closeDb().catch(() => undefined);
+    if (heldLock) {
+      await heldLock.release().catch(() => undefined);
+      heldLock = null;
+    }
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+      delete savedEnv[k];
+    }
+    if (tempDir) {
+      rmSync(tempDir, { recursive: true, force: true });
+      tempDir = null;
+    }
+    vi.resetModules();
+  });
+
+  it("refuses concurrent SQLite setup while writer.lock is held, then acquires and releases on closeLocalDb", async () => {
+    tempDir = realpathSync(mkdtempSync(join(tmpdir(), "cli-local-writer-lock-")));
+    const dbDir = join(tempDir, "db");
+    mkdirSync(dbDir, { recursive: true });
+    const dbPath = join(dbDir, "local.sqlite3");
+
+    setEnv("DB_PATH", dbPath);
+    setEnv("DATABASE_URL", undefined);
+    setEnv("NODETOOL_WRITER_LOCK_TIMEOUT_MS", "150");
+
+    heldLock = await tryAcquireWriterLock(dbDir, "other-writer");
+    expect(heldLock).not.toBeNull();
+
+    const { setupLocalDb, closeLocalDb } = await import("../src/local-db.js");
+    await expect(setupLocalDb()).rejects.toBeInstanceOf(WriterLockBusyError);
+    expect(existsSync(dbPath)).toBe(false);
+
+    // Release external lock -> setupLocalDb acquires writer.lock, migrates, and opens SQLite
+    await heldLock!.release();
+    heldLock = null;
+
+    await setupLocalDb();
+    expect(existsSync(dbPath)).toBe(true);
+    // While open, writer.lock must be held by setupLocalDb
+    expect(await tryAcquireWriterLock(dbDir, "contender")).toBeNull();
+
+    // Closing releases SQLite and writer.lock cleanly
+    await closeLocalDb();
+    const afterClose = await tryAcquireWriterLock(dbDir, "after-close");
+    expect(afterClose).not.toBeNull();
+    await afterClose?.release();
+  });
+
+  it("leaves :memory: SQLite unaffected by writer.lock", async () => {
+    setEnv("DB_PATH", ":memory:");
+    setEnv("DATABASE_URL", undefined);
+    const { setupLocalDb, closeLocalDb } = await import("../src/local-db.js");
+    await expect(setupLocalDb()).resolves.toBeUndefined();
+    await closeLocalDb();
+  });
+});

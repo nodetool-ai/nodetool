@@ -3,6 +3,7 @@ import { resolveWorkflowPacks } from "./workflow-packs.js";
 import { installLocalModelInterfaces } from "@nodetool-ai/cli-execution/local-model-interfaces";
 import { configureCliPackHost } from "@nodetool-ai/cli-execution/packs/host";
 import { initializeCliRuntime } from "@nodetool-ai/cli-common/runtime-env";
+import { setupLocalDb } from "@nodetool-ai/cli-local/local-db";
 import { resolveLocalSecret } from "@nodetool-ai/cli-local/local-secrets";
 import { Command as CommanderCommand, type Command } from "commander";
 import { createRequire } from "node:module";
@@ -11,18 +12,15 @@ import { dirname, resolve } from "node:path";
 import { type Intervention } from "@nodetool-ai/protocol";
 import { workflowToDsl, workflowToScript } from "@nodetool-ai/dsl";
 import {
-  initDb,
-  migrateSqliteDb,
   Workflow,
   Asset,
   Secret,
   getSecret
 } from "@nodetool-ai/models";
-import { initMasterKey, isKeychainBackendMissing } from "@nodetool-ai/security";
 import { registerExamplesCommand } from "./commands/examples.js";
 import { registerInitCommand } from "./commands/workflow-project.js";
 import { registerDslCommands } from "./commands/dsl.js";
-import { getDefaultDbPath, getDefaultAssetsPath } from "@nodetool-ai/config";
+import { getDefaultAssetsPath } from "@nodetool-ai/config";
 import { ExecutionSession, type RawGraphInput } from "@nodetool-ai/execution";
 import {
   NodeRegistry,
@@ -111,38 +109,15 @@ export async function createProgram(): Promise<CommanderCommand> {
   const LOCAL_USER_ID = "1";
   type CreatedWorkflowRow = Awaited<ReturnType<typeof Workflow.create>>;
 
-  // Open the local SQLite database for a read-only command. Unlike setupDb() this
-  // skips master-key unlocking (no secret decryption needed to list/read rows),
-  // so it never emits a keychain warning. Idempotent — initDb() is a no-op once
-  // a connection is open.
+  // Open the local SQLite database under writer.lock for a read-only command.
+  // Unlike setupDb() this skips master-key unlocking (no secret decryption
+  // needed to list/read rows), so it never emits a keychain warning.
   async function ensureDb(): Promise<void> {
-    const dbPath = getDefaultDbPath();
-    // initDb applies only the baseline schema, so a fresh database misses
-    // later columns (nodetool_assets.favorite) until migrated.
-    await migrateSqliteDb(dbPath);
-    initDb(dbPath);
+    await setupLocalDb({ unlockSecrets: false });
   }
 
   async function setupDb(): Promise<void> {
-    const dbPath = getDefaultDbPath();
-    await migrateSqliteDb(dbPath);
-    initDb(dbPath);
-    // Resolve the master encryption key from keychain / env / AWS so that
-    // both encryption (Secret.upsert) and decryption (Secret.getDecryptedValue)
-    // use the same persistent key. Without this, a fresh process would
-    // auto-generate a one-shot key inside `getMasterKey()`, encrypt with it,
-    // then lose it on exit — and the next launch could not decrypt.
-    try {
-      await initMasterKey();
-    } catch (err) {
-      // A missing keychain module matters only when a stored secret is read.
-      if (err instanceof Error && isKeychainBackendMissing(err)) return;
-      const msg = err instanceof Error ? err.message : String(err);
-      process.stderr.write(
-        `Could not unlock the secret store: ${msg}\n` +
-          `Tip: set SECRETS_MASTER_KEY or grant keychain access.\n`
-      );
-    }
+    await setupLocalDb();
   }
 
   // ---------------------------------------------------------------------------

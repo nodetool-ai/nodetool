@@ -4,14 +4,28 @@ const state = vi.hoisted(() => ({
   calls: [] as string[],
   migrate: vi.fn(),
   initialize: vi.fn(),
-  unlock: vi.fn()
+  close: vi.fn(),
+  unlock: vi.fn(),
+  releaseLock: vi.fn()
 }));
 vi.mock("@nodetool-ai/models", () => ({
   migrateSqliteDb: state.migrate,
-  initDb: state.initialize
+  initDb: state.initialize,
+  closeDb: state.close
 }));
 vi.mock("@nodetool-ai/security", () => ({ initMasterKey: state.unlock, isKeychainBackendMissing: () => false }));
 vi.mock("@nodetool-ai/config", () => ({ getDefaultDbPath: () => "/fixture/local.sqlite3" }));
+vi.mock("@nodetool-ai/config/writer-lock", () => ({
+  WRITER_LOCK_FILE: "writer.lock",
+  WriterLockBusyError: class extends Error {},
+  resolveCanonicalDbLocation: async (p: string) => ({ dbDir: "/fixture", dbPath: p }),
+  acquireWriterLock: async () => ({
+    lockPath: "/fixture/writer.lock",
+    dbDir: "/fixture",
+    isLost: false,
+    release: state.releaseLock
+  })
+}));
 
 beforeEach(() => {
   vi.resetModules();
@@ -19,6 +33,8 @@ beforeEach(() => {
   state.calls.length = 0;
   state.migrate.mockImplementation(async (path: string) => { state.calls.push(`migrate:${path}`); });
   state.initialize.mockImplementation((path: string) => { state.calls.push(`initialize:${path}`); });
+  state.close.mockResolvedValue(undefined);
+  state.releaseLock.mockResolvedValue(undefined);
   state.unlock.mockImplementation(async () => { state.calls.push("unlock"); });
 });
 afterEach(() => { vi.restoreAllMocks(); });

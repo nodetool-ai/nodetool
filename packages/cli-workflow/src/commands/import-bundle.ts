@@ -1,12 +1,10 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
+import { closeLocalDb } from "@nodetool-ai/cli-local/local-db";
 import { getDefaultAssetsPath, getDefaultDbPath } from "@nodetool-ai/config";
-import {
-  acquireWriterLock,
-  resolveCanonicalDbLocation
-} from "@nodetool-ai/config/writer-lock";
-import { Workflow, closeDb } from "@nodetool-ai/models";
+import { resolveCanonicalDbLocation } from "@nodetool-ai/config/writer-lock";
+import { Workflow } from "@nodetool-ai/models";
 import { FileStorageAdapter } from "@nodetool-ai/storage";
 import { importWorkflowBundle } from "@nodetool-ai/workflow-services";
 import { createApiClient } from "../api-client.js";
@@ -110,11 +108,6 @@ async function probeOwningLocalServer(
   }
 }
 
-function writerLockTimeoutMs(): number {
-  const raw = Number.parseInt(process.env["NODETOOL_WRITER_LOCK_TIMEOUT_MS"] ?? "", 10);
-  return Number.isFinite(raw) && raw >= 0 ? raw : 15_000;
-}
-
 export interface ImportBundleExecutionResult {
   readonly mode: "server" | "offline";
   readonly created: readonly Record<string, unknown>[];
@@ -172,14 +165,9 @@ export async function runImportWorkflowBundle(
     };
   }
 
-  // Offline path: hold `<dirname(canonicalDbPath)>/writer.lock` around SQLite open/writes.
-  const writerLock = location
-    ? await acquireWriterLock(location.dbDir, {
-        instanceId: `cli-import-bundle:${process.pid}`,
-        timeoutMs: writerLockTimeoutMs()
-      })
-    : null;
-
+  // Offline path: `setupDb()` acquires `<dirname(canonicalDbPath)>/writer.lock`
+  // before migrating/opening SQLite, and `closeLocalDb()` closes SQLite first
+  // then releases `writer.lock`.
   try {
     await setupDb();
     const result = await importWorkflowBundle(zip, {
@@ -214,10 +202,6 @@ export async function runImportWorkflowBundle(
       checksumMismatches: result.checksumMismatches
     };
   } finally {
-    // Close SQLite FIRST while writer.lock is still held, then release writer.lock.
-    if (writerLock) {
-      await closeDb().catch(() => undefined);
-      await writerLock.release().catch(() => undefined);
-    }
+    await closeLocalDb().catch(() => undefined);
   }
 }

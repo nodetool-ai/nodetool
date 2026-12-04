@@ -34,8 +34,11 @@ export interface ServerInstanceMetadata {
   baseUrl?: string;
   /** Bound TCP port. */
   port?: number;
-  /** Canonical realpath of the opened SQLite database file. */
-  dbPath?: string;
+  /**
+   * Canonical realpath of the opened SQLite database file, or `null` when
+   * the server does not own a SQLite file (e.g. PostgreSQL mode).
+   */
+  dbPath?: string | null;
   /** Stable identifier of this server instance. */
   instanceId?: string;
 }
@@ -79,6 +82,103 @@ function sameSecret(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
+const LOWER_HEX_64 = /^[0-9a-f]{64}$/;
+
+function isLoopbackBaseUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    return (
+      parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "[::1]" ||
+      parsed.hostname === "::1"
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Probe an existing `server.instance.json` in `folder` by sending a fresh
+ * nonce to its `/ready` endpoint and verifying the HMAC proof (and matching
+ * `db_path` when `expectedDbPath` is provided). Returns `{ baseUrl }` if a
+ * live server answers, or `null` when missing/stale/unreachable.
+ */
+export async function probeLiveServerInstance(
+  folder: string,
+  expectedDbPath?: string
+): Promise<{ baseUrl: string } | null> {
+  let raw: string;
+  try {
+    raw = readFileSync(join(folder, SERVER_INSTANCE_FILE), "utf8");
+  } catch {
+    return null;
+  }
+
+  let parsed: Record<string, unknown>;
+  try {
+    const decoded: unknown = JSON.parse(raw);
+    if (!isObjectLike(decoded)) return null;
+    parsed = decoded;
+  } catch {
+    return null;
+  }
+
+  const secret = typeof parsed["secret"] === "string" ? parsed["secret"] : "";
+  if (!LOWER_HEX_64.test(secret)) return null;
+
+  const rawBaseUrl =
+    typeof parsed["baseUrl"] === "string"
+      ? parsed["baseUrl"]
+      : typeof parsed["port"] === "number" &&
+          Number.isInteger(parsed["port"]) &&
+          parsed["port"] > 0
+        ? `http://127.0.0.1:${parsed["port"]}`
+        : "";
+  if (!rawBaseUrl || !isLoopbackBaseUrl(rawBaseUrl)) return null;
+
+  const instanceDbPath =
+    typeof parsed["dbPath"] === "string" ? parsed["dbPath"] : null;
+  if (expectedDbPath && instanceDbPath && instanceDbPath !== expectedDbPath) {
+    return null;
+  }
+
+  const nonce = randomBytes(16).toString("hex");
+  const expectedProof = hmac(secret, nonce).toString("hex");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1_500);
+  try {
+    const readyUrl = new URL("/ready", rawBaseUrl).toString();
+    const res = await fetch(readyUrl, {
+      method: "GET",
+      headers: { "x-nodetool-instance-nonce": nonce },
+      signal: controller.signal
+    });
+    if (!res.ok) return null;
+    const actualProof = res.headers.get("x-nodetool-instance-proof")?.trim() ?? "";
+    if (!actualProof || !sameSecret(actualProof, expectedProof)) return null;
+
+    const body = (await res.json().catch(() => null)) as Record<
+      string,
+      unknown
+    > | null;
+    if (
+      expectedDbPath &&
+      body &&
+      typeof body["db_path"] === "string" &&
+      body["db_path"] !== expectedDbPath
+    ) {
+      return null;
+    }
+    return { baseUrl: rawBaseUrl };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function replaceFile(from: string, to: string): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -117,7 +217,7 @@ export async function writeServerInstance(
     .at(-1);
 
   const canonicalDbPath =
-    metadata.dbPath !== undefined
+    typeof metadata.dbPath === "string"
       ? (await resolveCanonicalDbLocation(metadata.dbPath)).dbPath
       : null;
 
@@ -179,17 +279,21 @@ export async function startServerInstance(
 ): Promise<ServerInstance | null> {
   if (options.enforceAuth || !externalAssetsAvailable()) return null;
   try {
-    const rawDbPath = options.dbPath ?? getDefaultDbPath();
-    const isSpecialSqlite =
-      rawDbPath === ":memory:" || rawDbPath.startsWith("file:");
     let folder: string;
-    let canonicalDbPath: string | undefined;
-    if (isSpecialSqlite) {
+    let canonicalDbPath: string | null = null;
+    if (options.dbPath === null) {
       folder = getNodetoolDataDir();
     } else {
-      const location = await resolveCanonicalDbLocation(rawDbPath);
-      folder = location.dbDir;
-      canonicalDbPath = location.dbPath;
+      const rawDbPath = options.dbPath ?? getDefaultDbPath();
+      const isSpecialSqlite =
+        rawDbPath === ":memory:" || rawDbPath.startsWith("file:");
+      if (isSpecialSqlite) {
+        folder = getNodetoolDataDir();
+      } else {
+        const location = await resolveCanonicalDbLocation(rawDbPath);
+        folder = location.dbDir;
+        canonicalDbPath = location.dbPath;
+      }
     }
     const instanceId = options.instanceId ?? getInstanceId() ?? randomUUID();
     return await writeServerInstance(folder, {

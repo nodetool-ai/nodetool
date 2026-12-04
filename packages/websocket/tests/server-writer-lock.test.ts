@@ -254,4 +254,67 @@ describe("production server single-writer lock handshake (E-1, E-2, E-3)", () =>
       await probeAfterClose.holder.release();
     }
   }, 30_000);
+
+  it("aborts a second server fast on the same DB_PATH without clobbering or unlinking the incumbent server.instance.json (FD-3)", async () => {
+    tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-server-incumbent-")));
+    const customDbDir = join(tempDir, "shared-db");
+    const xdgDir = join(tempDir, "xdg-data");
+    const dbPath = join(customDbDir, "shared.sqlite3");
+    const instancePath = join(customDbDir, SERVER_INSTANCE_FILE);
+
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(customDbDir, { recursive: true });
+    mkdirSync(xdgDir, { recursive: true });
+
+    setEnv("DB_PATH", dbPath);
+    setEnv("DATABASE_URL", undefined);
+    setEnv("XDG_DATA_HOME", xdgDir);
+    setEnv("NODETOOL_ENV", "development");
+    setEnv("NODETOOL_STORAGE_BACKEND", "file");
+    setEnv("PORT", "0");
+    setEnv("HOST", "127.0.0.1");
+    setEnv("NODETOOL_DISABLE_TRIGGERS", "1");
+    setEnv("NODETOOL_SEARCH_INDEXER", "off");
+    setEnv("NODETOOL_PYTHON_ON_DEMAND", "true");
+    // Deliberately long lock timeout to prove server B fails fast via /ready probe, not by timing out
+    setEnv("NODETOOL_WRITER_LOCK_TIMEOUT_MS", "15000");
+
+    const { startServer } = await import("../src/server.js");
+    app = await startServer({ packSource: EMPTY_PACK_SOURCE });
+
+    const incumbentRawBefore = readFileSync(instancePath, "utf8");
+    const incumbentBefore = JSON.parse(incumbentRawBefore) as {
+      secret: string;
+      baseUrl: string;
+      port: number;
+      dbPath: string;
+      instanceId: string;
+    };
+    expect(incumbentBefore.dbPath).toBe(dbPath);
+
+    const startedAt = Date.now();
+    await expect(
+      startServer({ packSource: EMPTY_PACK_SOURCE })
+    ).rejects.toThrow(/locked|live server|already owns/i);
+    const elapsedMs = Date.now() - startedAt;
+
+    // Must fail fast (well under the 15s writer lock timeout)
+    expect(elapsedMs).toBeLessThan(8_000);
+
+    // Incumbent server.instance.json must remain intact and unchanged
+    expect(existsSync(instancePath)).toBe(true);
+    expect(readFileSync(instancePath, "utf8")).toBe(incumbentRawBefore);
+
+    // Incumbent server must still answer /ready with valid HMAC proof
+    const nonce = "fedcba9876543210fedcba9876543210";
+    const expectedProof = createHmac("sha256", incumbentBefore.secret)
+      .update(nonce)
+      .digest("hex");
+    const readyRes = await fetch(`${incumbentBefore.baseUrl}/ready`, {
+      headers: { [INSTANCE_NONCE_HEADER]: nonce }
+    });
+    expect(readyRes.status).toBe(200);
+    expect(readyRes.headers.get(INSTANCE_PROOF_HEADER)).toBe(expectedProof);
+    expect(await readyRes.json()).toEqual({ status: "ok", db_path: dbPath });
+  }, 30_000);
 });

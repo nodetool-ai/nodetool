@@ -183,6 +183,34 @@ describe("startServerInstance", () => {
     );
   });
 
+  it("omits dbPath from server.instance.json and db_path from /ready when dbPath is null (Postgres mode, FD-4)", async () => {
+    const instance = await startServerInstance({
+      enforceAuth: false,
+      dbPath: null,
+      port: 7777,
+      baseUrl: "http://127.0.0.1:7777",
+      instanceId: "inst-postgres-1"
+    });
+    expect(instance).not.toBeNull();
+    expect(instance?.dataDir).toBe(dataDir);
+    expect(instance?.dbPath).toBeNull();
+
+    const stored = await readInstanceFile(dataDir);
+    expect(stored.secret).toMatch(/^[0-9a-f]{64}$/);
+    expect(stored.baseUrl).toBe("http://127.0.0.1:7777");
+    expect(stored.port).toBe(7777);
+    expect("dbPath" in stored).toBe(false);
+    expect(stored.dbPath).toBeUndefined();
+
+    const server = await serve(instance);
+    const res = await ready(server, { [INSTANCE_NONCE_HEADER]: NONCE });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ status: "ok" });
+    expect(res.headers[INSTANCE_PROOF_HEADER]).toBe(
+      createHmac("sha256", stored.secret).update(NONCE).digest("hex")
+    );
+  });
+
   it.each([
     ["auth is enforced", true, {}],
     ["the server runs in production", false, { NODETOOL_ENV: "production" }],

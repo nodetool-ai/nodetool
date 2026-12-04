@@ -30,6 +30,8 @@ export class WriterLockBusyError extends Error {
 export interface WriterLockHandle {
   readonly lockPath: string;
   readonly dbDir: string;
+  readonly helperPid?: number;
+  readonly isLost: boolean;
   release(): Promise<void>;
 }
 
@@ -39,6 +41,8 @@ export interface AcquireWriterLockOptions {
   timeoutMs?: number;
   /** Delay between non-blocking lock attempts, in ms. */
   pollMs?: number;
+  /** Invoked if the lock helper exits unexpectedly before `release()` is called. */
+  onLost?: (reason: string) => void;
 }
 
 export interface CanonicalDbLocation {
@@ -69,15 +73,20 @@ export async function resolveCanonicalDbLocation(
 
 const inProcessLocks = new Set<string>();
 
-interface SpawnSpec {
+export interface SpawnSpec {
   command: string;
   args: string[];
+  env?: NodeJS.ProcessEnv;
+  detached?: boolean;
 }
 
 const PERL_LOCK_SCRIPT = `
 use strict;
 use warnings;
 use Fcntl qw(:DEFAULT :flock);
+$SIG{INT} = 'IGNORE';
+$SIG{TERM} = 'IGNORE';
+$SIG{HUP} = 'IGNORE';
 my ($path, $meta) = @ARGV;
 sysopen(my $fh, $path, O_RDWR | O_CREAT, 0600) or die "open: $!";
 if (!flock($fh, LOCK_EX | LOCK_NB)) {
@@ -103,7 +112,9 @@ exit 0;
 `;
 
 const PYTHON_LOCK_SCRIPT = `
-import fcntl, os, sys
+import fcntl, os, signal, sys
+for _sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    signal.signal(_sig, signal.SIG_IGN)
 path, meta = sys.argv[1], sys.argv[2]
 fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
 try:
@@ -135,7 +146,8 @@ finally:
 `;
 
 const WINDOWS_POWERSHELL_SCRIPT = `
-param([string]$LockPath, [string]$Meta)
+$LockPath = $env:NODETOOL_WRITER_LOCK_PATH
+$Meta = $env:NODETOOL_WRITER_LOCK_META
 $fs = $null
 try {
   $fs = [System.IO.File]::Open(
@@ -165,37 +177,46 @@ try {
 }
 `;
 
+export function buildWindowsLockSpawnSpec(
+  lockPath: string,
+  metadata: string
+): SpawnSpec {
+  const encodedCommand = Buffer.from(WINDOWS_POWERSHELL_SCRIPT, "utf16le").toString(
+    "base64"
+  );
+  return {
+    command: "powershell.exe",
+    args: ["-NoProfile", "-NonInteractive", "-EncodedCommand", encodedCommand],
+    env: {
+      ...process.env,
+      NODETOOL_WRITER_LOCK_PATH: lockPath,
+      NODETOOL_WRITER_LOCK_META: metadata
+    }
+  };
+}
+
 function candidateLockHelpers(lockPath: string, metadata: string): SpawnSpec[] {
   if (process.platform === "win32") {
-    return [
-      {
-        command: "powershell.exe",
-        args: [
-          "-NoProfile",
-          "-NonInteractive",
-          "-Command",
-          WINDOWS_POWERSHELL_SCRIPT,
-          lockPath,
-          metadata
-        ]
-      }
-    ];
+    return [buildWindowsLockSpawnSpec(lockPath, metadata)];
   }
   const candidates: SpawnSpec[] = [];
   if (existsSync("/usr/bin/perl")) {
     candidates.push({
       command: "/usr/bin/perl",
-      args: ["-e", PERL_LOCK_SCRIPT, lockPath, metadata]
+      args: ["-e", PERL_LOCK_SCRIPT, lockPath, metadata],
+      detached: true
     });
   } else {
     candidates.push({
       command: "perl",
-      args: ["-e", PERL_LOCK_SCRIPT, lockPath, metadata]
+      args: ["-e", PERL_LOCK_SCRIPT, lockPath, metadata],
+      detached: true
     });
   }
   candidates.push({
     command: "python3",
-    args: ["-c", PYTHON_LOCK_SCRIPT, lockPath, metadata]
+    args: ["-c", PYTHON_LOCK_SCRIPT, lockPath, metadata],
+    detached: true
   });
   candidates.push({
     command: "flock",
@@ -204,11 +225,12 @@ function candidateLockHelpers(lockPath: string, metadata: string): SpawnSpec[] {
       lockPath,
       "sh",
       "-c",
-      'printf "%s" "$2" > "$1"; printf "LOCKED\\n"; cat >/dev/null; : > "$1"',
+      'trap "" INT TERM HUP; printf "%s" "$2" > "$1"; printf "LOCKED\\n"; cat >/dev/null; : > "$1"',
       "_",
       lockPath,
       metadata
-    ]
+    ],
+    detached: true
   });
   return candidates;
 }
@@ -228,7 +250,9 @@ function attemptHelper(spec: SpawnSpec): Promise<AttemptResult> {
     };
 
     const child = spawn(spec.command, spec.args, {
-      stdio: ["pipe", "pipe", "pipe"]
+      stdio: ["pipe", "pipe", "pipe"],
+      ...(spec.env !== undefined ? { env: spec.env } : {}),
+      ...(spec.detached !== undefined ? { detached: spec.detached } : {})
     });
 
     let stdout = "";
@@ -325,7 +349,8 @@ async function releaseChild(child: ChildProcess, lockPath: string): Promise<void
  */
 export async function tryAcquireWriterLock(
   dbDir: string,
-  instanceId?: string
+  instanceId?: string,
+  onLost?: (reason: string) => void
 ): Promise<WriterLockHandle | null> {
   await mkdir(dbDir, { recursive: true });
   const canonicalDir = await realpath(dbDir);
@@ -342,9 +367,30 @@ export async function tryAcquireWriterLock(
     const attempt = await attemptHelper(spec);
     if (attempt.status === "locked") {
       let released = false;
+      let lost = false;
+      const handleUnexpectedExit = (
+        code: number | null,
+        signal: NodeJS.Signals | null
+      ) => {
+        if (released || lost) return;
+        lost = true;
+        inProcessLocks.delete(lockPath);
+        const detail = signal
+          ? `signal ${signal}`
+          : `code ${code ?? "unknown"}`;
+        onLost?.(`writer.lock helper exited unexpectedly (${detail})`);
+      };
+      attempt.child.once("exit", handleUnexpectedExit);
+      if (attempt.child.exitCode !== null || attempt.child.signalCode !== null) {
+        handleUnexpectedExit(attempt.child.exitCode, attempt.child.signalCode);
+      }
       return {
         lockPath,
         dbDir: canonicalDir,
+        helperPid: attempt.child.pid,
+        get isLost() {
+          return lost;
+        },
         async release() {
           if (released) return;
           released = true;
@@ -379,7 +425,11 @@ export async function acquireWriterLock(
   const deadline = Date.now() + timeoutMs;
 
   while (true) {
-    const held = await tryAcquireWriterLock(canonicalDir, options.instanceId);
+    const held = await tryAcquireWriterLock(
+      canonicalDir,
+      options.instanceId,
+      options.onLost
+    );
     if (held) return held;
     if (Date.now() >= deadline) {
       throw new WriterLockBusyError(lockPath);
