@@ -310,6 +310,158 @@ describe("functionsInCppSource", () => {
     expect(sdFns.patchShot.complexity).toBe(30);
   });
 
+  it("handles condition brace-init + else scopes, braced initializers vs lambda blocks, lambda init-captures, point-of-declaration + type shadowing, default-arg comparisons, and C-style pointer casts before folds (CHN4-11..CHN4-16)", () => {
+    const fns = byName(`
+      // CHN4-11: condition brace-init variables stay bound across both controlled statement and trailing else branch.
+      void ifBraceElse() {
+        if (bool ok{true}) { ok && flush(); } else { ok && flush(); }
+      }
+      void ifBraceElseBraceless() {
+        if (bool ok{true}) ok && flush(); else ok && flush();
+      }
+      void whileBraceCond() {
+        while (bool ok{next()}) { ok && flush(); }
+      }
+      void forBraceInit() {
+        for (bool ok{true}; ok && ready(); ok = next()) { ok && flush(); }
+      }
+      void switchBraceInit() {
+        switch (int ok{get()}) {
+          case 1: ok && flush(); break;
+        }
+      }
+
+      // CHN4-12: braced aggregate initializers stay in expression context while lambda bodies open statement blocks.
+      void bracedInitInCall(bool ok) {
+        sink({ok && flush(), true});
+      }
+      void bracedInitWithUnknownIdent() {
+        sink({Item && flag(), true});
+      }
+      void bracedInitReturn(bool ok) {
+        auto v = Foo{ok && flush()};
+        (void)v;
+      }
+      void lambdaBodyInCall() {
+        sink([&] { T&& r = get(); (void)r; });
+      }
+
+      // CHN4-13: lambda capture lists (including init-captures without parameter parens) register names in body scope.
+      void lambdaInitCapture() {
+        auto a = [ok=true] { ok && flush(); };
+        (void)a;
+      }
+      void lambdaRefInitCapture(bool flag) {
+        auto a = [&ok=flag] { ok && flush(); };
+        (void)a;
+      }
+      void lambdaSimpleCapture() {
+        auto a = [ok] { ok && flush(); };
+        (void)a;
+      }
+
+      // CHN4-14: point of declaration for self-named declarators and inner type shadowing outer values.
+      void selfNamedDeclarator(Item x) {
+        Item&& Item(std::move(x));
+        (void)Item;
+      }
+      void selfNamedThenUse(Item x) {
+        Item&& Item(std::move(x));
+        Item && flush();
+      }
+      void shadowedUsingType(bool Item) {
+        {
+          using Item = int;
+          Item&& r = get();
+          (void)r;
+        }
+        Item && flush();
+      }
+      void shadowedTypedefType(bool Item) {
+        {
+          typedef int Item;
+          Item&& r = get();
+          (void)r;
+        }
+        Item && flush();
+      }
+      void shadowedStructType(bool Item) {
+        {
+          struct Item {};
+          Item&& r = get();
+          (void)r;
+        }
+        Item && flush();
+      }
+
+      // CHN4-15: comparison < inside parameter default arguments must not swallow , separating later parameters.
+      void defaultArgComparison(int a = 1 < 2, bool ok = true) {
+        ok && flush();
+      }
+      void defaultArgTwoComparisons(int a = 1 < 2, int b = 3 > 1, bool ok = true) {
+        ok && flush();
+      }
+      void defaultArgTemplateAndParam(std::pair<int, int> p = std::make_pair<int, int>(1, 2), bool ok = true) {
+        ok && flush();
+      }
+
+      // CHN4-16: C-style pointer cast (int*)(xs && ...) is a fold expression (CC 2), while using Fn = int (*)(Args&&...); is CC 1.
+      template <bool... xs>
+      int* castFold() {
+        return (int*)(xs && ...);
+      }
+      template <typename... Args>
+      void usingFnPtrPack() {
+        using Fn = int (*)(Args&&...);
+        (void)sizeof(Fn);
+      }
+      template <bool... xs>
+      int callFnPtrFold(int (*p)(bool)) {
+        return (*p)(xs && ...);
+      }
+      template <bool... xs>
+      int mulCallFnPtrFold(int a, int (*p)(bool)) {
+        return a * (*p)(xs && ...);
+      }
+    `);
+
+    // CHN4-11
+    expect(fns.ifBraceElse.complexity).toBe(4);
+    expect(fns.ifBraceElseBraceless.complexity).toBe(4);
+    expect(fns.whileBraceCond.complexity).toBe(3);
+    expect(fns.forBraceInit.complexity).toBe(4);
+    expect(fns.switchBraceInit.complexity).toBe(3);
+
+    // CHN4-12
+    expect(fns.bracedInitInCall.complexity).toBe(2);
+    expect(fns.bracedInitWithUnknownIdent.complexity).toBe(2);
+    expect(fns.bracedInitReturn.complexity).toBe(2);
+    expect(fns.lambdaBodyInCall.complexity).toBe(1);
+
+    // CHN4-13
+    expect(fns.lambdaInitCapture.complexity).toBe(2);
+    expect(fns.lambdaRefInitCapture.complexity).toBe(2);
+    expect(fns.lambdaSimpleCapture.complexity).toBe(2);
+
+    // CHN4-14
+    expect(fns.selfNamedDeclarator.complexity).toBe(1);
+    expect(fns.selfNamedThenUse.complexity).toBe(2);
+    expect(fns.shadowedUsingType.complexity).toBe(2);
+    expect(fns.shadowedTypedefType.complexity).toBe(2);
+    expect(fns.shadowedStructType.complexity).toBe(2);
+
+    // CHN4-15
+    expect(fns.defaultArgComparison.complexity).toBe(2);
+    expect(fns.defaultArgTwoComparisons.complexity).toBe(2);
+    expect(fns.defaultArgTemplateAndParam.complexity).toBe(2);
+
+    // CHN4-16
+    expect(fns.castFold.complexity).toBe(2);
+    expect(fns.usingFnPtrPack.complexity).toBe(1);
+    expect(fns.callFnPtrFold.complexity).toBe(2);
+    expect(fns.mulCallFnPtrFold.complexity).toBe(2);
+  });
+
   it("includes constructor member-initializer decisions in CC (CHN-17)", () => {
     const fns = byName(`
       class Stream {
@@ -479,6 +631,16 @@ describe("functionsInCppSource", () => {
     const exprElapsedMs = performance.now() - exprStarted;
     expect(exprFns.oneLongExpr.complexity).toBe(1);
     expect(exprElapsedMs).toBeLessThan(150);
+
+    // CHN4-17: 8,000 nested local lambda initializers must jump over balanced groups in O(1) via precomputed delimiterClose.
+    const openLambdas = Array.from({ length: 8000 }, (_, idx) => `auto l${idx} = [] {`).join("\n");
+    const closeLambdas = "};".repeat(8000);
+    const nestedLambdaSrc = `void deepNestedLambdas() {\n${openLambdas}\n  int x = 1;\n${closeLambdas}\n}\n`;
+    const nestedStarted = performance.now();
+    const nestedFns = byName(nestedLambdaSrc);
+    const nestedElapsedMs = performance.now() - nestedStarted;
+    expect(nestedFns.deepNestedLambdas.complexity).toBe(1);
+    expect(nestedElapsedMs).toBeLessThan(150);
   });
 
   it("preserves operator<, operator<=, operator<<, operator<<=, and operator<=> names (CHN-22)", () => {

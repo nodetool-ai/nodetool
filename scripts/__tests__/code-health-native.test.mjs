@@ -192,7 +192,8 @@ describe("resolveLlvmTools and configure args", () => {
       cov: { command: join(bothDir, "llvm-cov-18"), argsPrefix: [] }
     });
 
-    // CHN3-3: empty non-executable `llvm-*-18` siblings must NOT beat valid LLVM 18 explicit/PATH tools.
+    // CHN3-3 & CHN4-10: empty non-executable `llvm-*-18` siblings must NOT beat valid LLVM 18 explicit/PATH tools
+    // (inject BOTH commandExists and readVersion so host PATH llvm-*-18 cannot leak into this fixture).
     const emptySibDir = makeTempDir("llvm-empty-sib-");
     writeFileSync(join(emptySibDir, "llvm-profdata-18"), "");
     writeFileSync(join(emptySibDir, "llvm-cov-18"), "");
@@ -205,7 +206,12 @@ describe("resolveLlvmTools and configure args", () => {
       resolveLlvmTools(
         { CMAKE_CXX_COMPILER_ID: "Clang", CMAKE_CXX_COMPILER: join(emptySibDir, "clang++-18") },
         { LLVM_PROFDATA: validProf18, LLVM_COV: validCov18 },
-        "linux"
+        "linux",
+        null,
+        {
+          commandExists: (cmd) => cmd === validProf18 || cmd === validCov18,
+          readVersion: (cmd) => (cmd === validProf18 || cmd === validCov18 ? "LLVM version 18.1.8" : null)
+        }
       )
     ).toEqual({
       profdata: { command: validProf18, argsPrefix: [] },
@@ -225,6 +231,7 @@ describe("resolveLlvmTools and configure args", () => {
         "linux",
         null,
         {
+          commandExists: (cmd) => cmd === badProf18 || cmd === badCov18 || cmd === validProf18 || cmd === validCov18,
           readVersion: (cmd) => {
             if (cmd === badProf18 || cmd === badCov18) return "LLVM version 16.0.6";
             if (cmd === validProf18 || cmd === validCov18) return "LLVM version 18.1.8";
@@ -346,6 +353,47 @@ describe("resolveLlvmTools and configure args", () => {
       profdata: { command: mockProf16, argsPrefix: [] },
       cov: { command: mockCov16, argsPrefix: [] }
     });
+
+    // 5. CHN4-9: mismatched versioned fallback (`llvm-profdata-18` major 16 + `llvm-cov-18` major 12) must lose to
+    // coherent unversioned `16/16`, and incompatible/missing-only tools must throw a diagnostic error.
+    expect(
+      resolveLlvmTools(
+        { CMAKE_CXX_COMPILER_ID: "Clang", CMAKE_CXX_COMPILER: join(emptySibDir, "clang++-18") },
+        {},
+        "linux",
+        null,
+        {
+          commandExists: (cmd) =>
+            cmd === "llvm-profdata-18" || cmd === "llvm-cov-18" || cmd === "llvm-profdata" || cmd === "llvm-cov",
+          readVersion: (cmd) => {
+            if (cmd === "llvm-profdata-18") return "LLVM version 16.0.6";
+            if (cmd === "llvm-cov-18") return "LLVM version 12.0.1";
+            if (cmd === "llvm-profdata" || cmd === "llvm-cov") return "LLVM version 16.0.6";
+            return null;
+          }
+        }
+      )
+    ).toEqual({
+      profdata: { command: "llvm-profdata", argsPrefix: [] },
+      cov: { command: "llvm-cov", argsPrefix: [] }
+    });
+
+    expect(() =>
+      resolveLlvmTools(
+        { CMAKE_CXX_COMPILER_ID: "Clang", CMAKE_CXX_COMPILER: join(emptySibDir, "clang++-18") },
+        {},
+        "linux",
+        null,
+        {
+          commandExists: (cmd) => cmd === "llvm-profdata-18" || cmd === "llvm-cov-18",
+          readVersion: (cmd) => {
+            if (cmd === "llvm-profdata-18") return "LLVM version 16.0.6";
+            if (cmd === "llvm-cov-18") return "LLVM version 12.0.1";
+            return null;
+          }
+        }
+      )
+    ).toThrow(/No compatible llvm-profdata\/llvm-cov pair/);
   });
 
   it("derives sibling compilers safely, rejects GCC disguised as clang, falls back to matching unversioned sibling, and validates PATH clang identity (CHN2-4, CHN3-6, CHN3-7)", () => {
@@ -397,6 +445,52 @@ describe("resolveLlvmTools and configure args", () => {
       cCompiler: "/opt/llvm/bin/clang-23",
       cxxCompiler: "/opt/llvm/bin/clang++-23"
     });
+
+    // CHN4-4: clang++-23 reporting Clang 16 must NOT beat adjacent clang++ reporting Clang 23.
+    expect(
+      resolveCoverageCompilers({ CC: "/opt/llvm/bin/clang-23" }, "linux", {
+        commandExists: (cmd) =>
+          cmd === "/opt/llvm/bin/clang-23" ||
+          cmd === "/opt/llvm/bin/clang++-23" ||
+          cmd === "/opt/llvm/bin/clang++",
+        readVersion: (cmd) => {
+          if (cmd === "/opt/llvm/bin/clang-23") return "clang version 23.1.0";
+          if (cmd === "/opt/llvm/bin/clang++-23") return "clang version 16.0.6";
+          if (cmd === "/opt/llvm/bin/clang++") return "clang version 23.1.0";
+          return null;
+        }
+      })
+    ).toEqual({
+      cCompiler: "/opt/llvm/bin/clang-23",
+      cxxCompiler: "/opt/llvm/bin/clang++"
+    });
+
+    // CHN4-4: when no major-matching sibling exists, fall back to verified Clang sibling.
+    expect(
+      resolveCoverageCompilers({ CC: "/opt/llvm/bin/clang-23" }, "linux", {
+        commandExists: (cmd) => cmd === "/opt/llvm/bin/clang-23" || cmd === "/opt/llvm/bin/clang++-23",
+        readVersion: (cmd) => {
+          if (cmd === "/opt/llvm/bin/clang-23") return "clang version 23.1.0";
+          if (cmd === "/opt/llvm/bin/clang++-23") return "clang version 16.0.6";
+          return null;
+        }
+      })
+    ).toEqual({
+      cCompiler: "/opt/llvm/bin/clang-23",
+      cxxCompiler: "/opt/llvm/bin/clang++-23"
+    });
+
+    // CHN4-4: clang++-23 reporting GCC with no unversioned clang++ must THROW instead of returning GCC.
+    expect(() =>
+      resolveCoverageCompilers({ CC: "/opt/llvm/bin/clang-23" }, "linux", {
+        commandExists: (cmd) => cmd === "/opt/llvm/bin/clang-23" || cmd === "/opt/llvm/bin/clang++-23",
+        readVersion: (cmd) => {
+          if (cmd === "/opt/llvm/bin/clang-23") return "clang version 23.1.0";
+          if (cmd === "/opt/llvm/bin/clang++-23") return "g++ (Ubuntu 13.2.0-23ubuntu4) 13.2.0";
+          return null;
+        }
+      })
+    ).toThrow(/failed Clang identity verification/);
 
     // AppleClang installed at `/usr/bin/gcc` on macOS must be recognized via `--version`, not rejected by filename.
     expect(
@@ -643,7 +737,7 @@ describe("selectCtestTargetsFromFileApi", () => {
         `  COMMAND = esbuild sqlite-wrapper.test.mjs --outfile=${wrapperOut}`,
         "build gr_process_test_bundle: phony CMakeFiles/gr_process_test_bundle",
         "build CMakeFiles/gr_process_test_bundle | ${cmake_ninja_workdir}CMakeFiles/gr_process_test_bundle: CUSTOM_COMMAND",
-        `  COMMAND = node build-process-memfs.mjs "${processOut}"`,
+        `  COMMAND = node build-process-memfs.mjs --out "${processOut}"`,
         "build orphan-fixture.js | ${cmake_ninja_workdir}orphan-fixture.js: CUSTOM_COMMAND",
         `  COMMAND = node build-orphan.mjs "${orphanOut}"`
       ].join("\n")
@@ -1000,7 +1094,7 @@ describe("selectCtestTargetsFromFileApi", () => {
     const renderOut = join(xcodeDir, "render-test.js");
     writeFileSync(
       join(xcodeDir, "CMakeScripts", "gr_render_test_bundle_cmakeRulesBuildPhase.makeDebug"),
-      `${join(xcodeDir, "CMakeFiles/gr_render_test_bundle")}:\n\tnode build-render.mjs "${renderOut}"\n`
+      `${join(xcodeDir, "CMakeFiles/gr_render_test_bundle")}:\n\tnode build-render.mjs -o "${renderOut}"\n`
     );
 
     const xcodeSelected = selectCtestTargetsFromFileApi(xcodeDir, {
@@ -1020,6 +1114,296 @@ describe("selectCtestTargetsFromFileApi", () => {
       tests: [{ name: "gr_env_tests", command: [join(xcodeDir, "Debug/gr_env_tests"), unattachedOut] }]
     });
     expect(xcodeUnattached.unresolvedGeneratedInputs).toEqual([unattachedOut]);
+  });
+
+  it("parses modern Xcode project.pbxproj shell phases, rejects cp input-operand false ownership, stops at Ninja object-order phonies, isolates Xcode script prefixes/configs, and parses Make dotfiles + ./ outputs (CHN4-1, CHN4-2, CHN4-5, CHN4-6, CHN4-7)", () => {
+    // CHN4-1: modern CMake Xcode `project.pbxproj` PBXShellScriptBuildPhase outputPaths resolution.
+    const pbxDir = makeTempDir("chn4-pbxproj-");
+    const pbxReply = join(pbxDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(pbxReply, { recursive: true });
+    mkdirSync(join(pbxDir, "Demo.xcodeproj"), { recursive: true });
+    writeFileSync(join(pbxReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(pbxReply, "codemodel.json"),
+      JSON.stringify({
+        configurations: [
+          {
+            name: "Debug",
+            targets: [
+              { jsonFile: "target-test.json" },
+              { jsonFile: "target-agg.json" },
+              { jsonFile: "target-native.json" },
+              { jsonFile: "target-app.json" }
+            ]
+          }
+        ]
+      })
+    );
+    writeFileSync(join(pbxReply, "target-test.json"), JSON.stringify({ name: "tst_pbx", type: "EXECUTABLE", artifacts: [{ path: "Debug/tst_pbx" }] }));
+    writeFileSync(join(pbxReply, "target-agg.json"), JSON.stringify({ name: "gen_bundle", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(pbxReply, "target-native.json"), JSON.stringify({ name: "native_helper", type: "EXECUTABLE", artifacts: [{ path: "Debug/native_helper" }] }));
+    writeFileSync(
+      join(pbxReply, "target-app.json"),
+      JSON.stringify({ name: "MyApp", type: "EXECUTABLE", isAppBundle: true, artifacts: [{ path: "Debug/MyApp.app/Contents/MacOS/MyApp" }] })
+    );
+    writeFileSync(join(pbxDir, "CMakeCache.txt"), "CMAKE_GENERATOR:INTERNAL=Xcode\nCMAKE_CONFIGURATION_TYPES:STRING=Debug;Release\n");
+    writeFileSync(
+      join(pbxDir, "Demo.xcodeproj", "project.pbxproj"),
+      `// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  objects = {
+    111111111111111111111111 /* gen_bundle */ = {
+      isa = PBXAggregateTarget;
+      buildPhases = (
+        AAAA1111AAAA1111AAAA1111 /* CMake Rules */,
+      );
+      name = gen_bundle;
+      productName = gen_bundle;
+    };
+    222222222222222222222222 /* native_helper */ = {
+      isa = PBXNativeTarget;
+      buildPhases = (
+        BBBB2222BBBB2222BBBB2222 /* Generate Shader */,
+      );
+      name = "native_helper_target";
+      productName = "native_helper";
+    };
+    333333333333333333333333 /* MyApp */ = {
+      isa = PBXNativeTarget;
+      buildPhases = (
+        CCCC3333CCCC3333CCCC3333 /* App Bundle Data */,
+      );
+      name = MyApp;
+      productName = MyApp;
+    };
+    AAAA1111AAAA1111AAAA1111 /* CMake Rules */ = {
+      isa = PBXShellScriptBuildPhase;
+      inputPaths = (
+        "$(BUILD_DIR)/coverage-guest-bundle.js",
+      );
+      outputPaths = (
+        "$(CONFIGURATION)/bundle.js",
+        "$(BUILD_DIR)/root-gen.json",
+        "relative-gen.dat",
+      );
+      shellScript = "set -e\\necho gen\\n";
+    };
+    BBBB2222BBBB2222BBBB2222 /* Generate Shader */ = {
+      isa = PBXShellScriptBuildPhase;
+      inputPaths = ();
+      outputPaths = (
+        "$(TARGET_BUILD_DIR)/shader.spv",
+      );
+      shellScript = "glslc -o \\"$TARGET_BUILD_DIR/shader.spv\\"";
+    };
+    CCCC3333CCCC3333CCCC3333 /* App Bundle Data */ = {
+      isa = PBXShellScriptBuildPhase;
+      inputPaths = ();
+      outputPaths = (
+        "$(BUILD_DIR)/app-only.bin",
+      );
+      shellScript = "echo app > \\"$BUILD_DIR/app-only.bin\\"";
+    };
+  };
+}
+`
+    );
+
+    const pbxSelected = selectCtestTargetsFromFileApi(pbxDir, {
+      tests: [
+        {
+          name: "tst_pbx",
+          command: [
+            join(pbxDir, "Debug/tst_pbx"),
+            join(pbxDir, "Debug/bundle.js"),
+            join(pbxDir, "root-gen.json"),
+            join(pbxDir, "relative-gen.dat"),
+            join(pbxDir, "Debug/shader.spv")
+          ]
+        }
+      ]
+    });
+    expect(pbxSelected.targetNames).toEqual(["gen_bundle", "native_helper", "tst_pbx"]);
+    expect(pbxSelected.unresolvedGeneratedInputs).toEqual([]);
+
+    const pbxBundleOnly = selectCtestTargetsFromFileApi(pbxDir, {
+      tests: [{ name: "tst_pbx", command: [join(pbxDir, "Debug/tst_pbx"), join(pbxDir, "app-only.bin")] }]
+    });
+    expect(pbxBundleOnly.targetNames).toEqual(["tst_pbx"]);
+    expect(pbxBundleOnly.unresolvedGeneratedInputs).toEqual([join(pbxDir, "app-only.bin")]);
+
+    // CHN4-2: `publish` running `cp /build/data.bin published.bin` with bundle-owned `data.bin.rule`
+    // must NEVER steal ownership of `data.bin` across Make, Ninja, and Xcode!
+    for (const genKind of ["Unix Makefiles", "Ninja", "Xcode"]) {
+      const cpDir = makeTempDir(`chn4-cp-${genKind.split(" ")[0].toLowerCase()}-`);
+      const cpReply = join(cpDir, ".cmake", "api", "v1", "reply");
+      mkdirSync(cpReply, { recursive: true });
+      writeFileSync(join(cpReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+      writeFileSync(
+        join(cpReply, "codemodel.json"),
+        JSON.stringify({
+          configurations: [
+            {
+              name: "Debug",
+              targets: [{ jsonFile: "target-test.json" }, { jsonFile: "target-publish.json" }, { jsonFile: "target-app.json" }]
+            }
+          ]
+        })
+      );
+      const exeRel = genKind === "Xcode" ? "Debug/tst_cp" : "tst_cp";
+      const dataBin = join(cpDir, "data.bin");
+      writeFileSync(join(cpReply, "target-test.json"), JSON.stringify({ name: "tst_cp", type: "EXECUTABLE", artifacts: [{ path: exeRel }] }));
+      writeFileSync(join(cpReply, "target-publish.json"), JSON.stringify({ name: "publish", type: "UTILITY", paths: { build: "." } }));
+      writeFileSync(
+        join(cpReply, "target-app.json"),
+        JSON.stringify({
+          name: "MyApp",
+          type: "EXECUTABLE",
+          isAppBundle: true,
+          artifacts: [{ path: "MyApp.app/Contents/MacOS/MyApp" }],
+          sources: [{ isGenerated: true, path: `${dataBin}.rule` }]
+        })
+      );
+      writeFileSync(join(cpDir, "CMakeCache.txt"), `CMAKE_GENERATOR:INTERNAL=${genKind}\n`);
+      if (genKind === "Unix Makefiles") {
+        mkdirSync(join(cpDir, "CMakeFiles", "publish.dir"), { recursive: true });
+        writeFileSync(
+          join(cpDir, "CMakeFiles", "publish.dir", "build.make"),
+          `CMakeFiles/publish:\n\tcp "${dataBin}" published.bin\n`
+        );
+      } else if (genKind === "Ninja") {
+        writeFileSync(
+          join(cpDir, "build.ninja"),
+          [
+            "build publish: phony CMakeFiles/publish",
+            "build CMakeFiles/publish: CUSTOM_COMMAND",
+            `  COMMAND = cp "${dataBin}" published.bin`
+          ].join("\n")
+        );
+      } else {
+        mkdirSync(join(cpDir, "CMakeScripts"), { recursive: true });
+        writeFileSync(
+          join(cpDir, "CMakeScripts", "publish_cmakeRulesBuildPhase.makeDebug"),
+          `CMakeFiles/publish:\n\tcp "${dataBin}" published.bin\n`
+        );
+      }
+      const cpRes = selectCtestTargetsFromFileApi(cpDir, {
+        tests: [{ name: "tst_cp", command: [join(cpDir, exeRel), dataBin] }]
+      });
+      expect(cpRes.targetNames).toEqual(["tst_cp"]);
+      expect(cpRes.unresolvedGeneratedInputs).toEqual([dataBin]);
+    }
+
+    // CHN4-5: Ninja BFS must stop at another target's `cmake_object_order_depends_target_<name>` phony node.
+    const orderDir = makeTempDir("chn4-ninja-order-");
+    const orderReply = join(orderDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(orderReply, { recursive: true });
+    writeFileSync(join(orderReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(orderReply, "codemodel.json"),
+      JSON.stringify({
+        configurations: [
+          {
+            name: "Debug",
+            targets: [
+              { jsonFile: "target-test.json" },
+              { jsonFile: "target-backend.json" },
+              { jsonFile: "target-plugin.json" },
+              { jsonFile: "target-gen.json" }
+            ]
+          }
+        ]
+      })
+    );
+    writeFileSync(join(orderReply, "target-test.json"), JSON.stringify({ name: "tst_chat", type: "EXECUTABLE", artifacts: [{ path: "tst_chat" }] }));
+    writeFileSync(join(orderReply, "target-backend.json"), JSON.stringify({ name: "nodetool_chat_host_backend", type: "STATIC_LIBRARY", paths: { build: "." } }));
+    writeFileSync(join(orderReply, "target-plugin.json"), JSON.stringify({ name: "nodetool_chatplugin", type: "STATIC_LIBRARY", paths: { build: "." } }));
+    writeFileSync(join(orderReply, "target-gen.json"), JSON.stringify({ name: "chat_schema_gen", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(orderDir, "CMakeCache.txt"), "CMAKE_GENERATOR:INTERNAL=Ninja\n");
+    const schemaOut = join(orderDir, "schema.json");
+    writeFileSync(
+      join(orderDir, "build.ninja"),
+      [
+        "build nodetool_chat_host_backend: phony libbackend.a",
+        "build libbackend.a: AR CMakeFiles/nodetool_chat_host_backend.dir/b.cpp.o",
+        "build CMakeFiles/nodetool_chat_host_backend.dir/b.cpp.o: CXX_COMPILER b.cpp || cmake_object_order_depends_target_nodetool_chat_host_backend",
+        "build cmake_object_order_depends_target_nodetool_chat_host_backend: phony || cmake_object_order_depends_target_nodetool_chatplugin",
+        "build cmake_object_order_depends_target_nodetool_chatplugin: phony || cmake_object_order_depends_target_chat_schema_gen",
+        "build cmake_object_order_depends_target_chat_schema_gen: phony || schema.json",
+        "build chat_schema_gen: phony CMakeFiles/chat_schema_gen schema.json",
+        "build schema.json: CUSTOM_COMMAND",
+        `  COMMAND = node gen-schema.mjs -o "${schemaOut}"`
+      ].join("\n")
+    );
+    const orderRes = selectCtestTargetsFromFileApi(orderDir, {
+      tests: [{ name: "tst_chat", command: [join(orderDir, "tst_chat"), schemaOut] }]
+    });
+    expect(orderRes.targetNames).toEqual(["chat_schema_gen", "tst_chat"]);
+    expect(orderRes.targetNames).not.toContain("nodetool_chat_host_backend");
+    expect(orderRes.targetNames).not.toContain("nodetool_chatplugin");
+
+    // CHN4-6: Xcode CMakeScripts exact target prefix (`gen` vs `gen_data`) and strict config (`Debug` vs `Release`).
+    const xcPrefixDir = makeTempDir("chn4-xcode-prefix-");
+    const xcPrefixReply = join(xcPrefixDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(xcPrefixReply, { recursive: true });
+    mkdirSync(join(xcPrefixDir, "CMakeScripts"), { recursive: true });
+    writeFileSync(join(xcPrefixReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(xcPrefixReply, "codemodel.json"),
+      JSON.stringify({
+        configurations: [
+          {
+            name: "Debug",
+            targets: [{ jsonFile: "target-test.json" }, { jsonFile: "target-gen.json" }, { jsonFile: "target-gen-data.json" }]
+          }
+        ]
+      })
+    );
+    writeFileSync(join(xcPrefixReply, "target-test.json"), JSON.stringify({ name: "tst_gen", type: "EXECUTABLE", artifacts: [{ path: "Debug/tst_gen" }] }));
+    writeFileSync(join(xcPrefixReply, "target-gen.json"), JSON.stringify({ name: "gen", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(xcPrefixReply, "target-gen-data.json"), JSON.stringify({ name: "gen_data", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(xcPrefixDir, "CMakeCache.txt"), "CMAKE_GENERATOR:INTERNAL=Xcode\nCMAKE_CONFIGURATION_TYPES:STRING=Debug;Release\n");
+    const genDataOut = join(xcPrefixDir, "gen-data.bin");
+    const releaseOnlyOut = join(xcPrefixDir, "release-only.bin");
+    writeFileSync(
+      join(xcPrefixDir, "CMakeScripts", "gen_data_cmakeRulesBuildPhase.makeDebug"),
+      `${genDataOut}:\n\techo data > $@\n`
+    );
+    writeFileSync(
+      join(xcPrefixDir, "CMakeScripts", "gen_cmakeRulesBuildPhase.makeRelease"),
+      `${releaseOnlyOut}:\n\techo rel > $@\n`
+    );
+    const xcPrefixRes = selectCtestTargetsFromFileApi(xcPrefixDir, {
+      tests: [{ name: "tst_gen", command: [join(xcPrefixDir, "Debug/tst_gen"), genDataOut, releaseOnlyOut] }]
+    });
+    expect(xcPrefixRes.targetNames).toEqual(["gen_data", "tst_gen"]);
+    expect(xcPrefixRes.targetNames).not.toContain("gen");
+
+    // CHN4-7: Make parser allows dotfiles (`.hidden:`) and normalizes leading `./` outputs while excluding `.PHONY:`.
+    const dotMakeDir = makeTempDir("chn4-make-dot-");
+    const dotMakeReply = join(dotMakeDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(dotMakeReply, { recursive: true });
+    mkdirSync(join(dotMakeDir, "CMakeFiles", "dot_gen.dir"), { recursive: true });
+    writeFileSync(join(dotMakeReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(dotMakeReply, "codemodel.json"),
+      JSON.stringify({
+        configurations: [{ name: "Debug", targets: [{ jsonFile: "target-test.json" }, { jsonFile: "target-dot.json" }] }]
+      })
+    );
+    writeFileSync(join(dotMakeReply, "target-test.json"), JSON.stringify({ name: "tst_dot", type: "EXECUTABLE", artifacts: [{ path: "tst_dot" }] }));
+    writeFileSync(join(dotMakeReply, "target-dot.json"), JSON.stringify({ name: "dot_gen", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(dotMakeDir, "CMakeCache.txt"), "CMAKE_GENERATOR:INTERNAL=Unix Makefiles\n");
+    writeFileSync(
+      join(dotMakeDir, "CMakeFiles", "dot_gen.dir", "build.make"),
+      ".PHONY: dot_gen\n.hidden:\n\techo ok > $@\n./rel-out.dat:\n\techo ok > $@\n"
+    );
+    const dotRes = selectCtestTargetsFromFileApi(dotMakeDir, {
+      tests: [{ name: "tst_dot", command: [join(dotMakeDir, "tst_dot"), join(dotMakeDir, ".hidden"), join(dotMakeDir, "rel-out.dat")] }]
+    });
+    expect(dotRes.targetNames).toEqual(["dot_gen", "tst_dot"]);
+    expect(dotRes.unresolvedGeneratedInputs).toEqual([]);
   });
 });
 
@@ -1131,6 +1515,133 @@ describe("prepare selection per project (CHN2-6, CHN3-8)", () => {
       [join(ninjaPrepDir, "node_editor_local_run_tests")]
     ]);
     expect(ninjaPrepItems.map((i) => i.cacheVar)).toEqual(["NODETOOL_GUEST_BUNDLE"]);
+
+    // CHN4-3: Xcode selected utility with legacy `.makeDebug` prereq (`data.bin: /build/coverage-guest-bundle.js`)
+    // triggers NODETOOL_GUEST_BUNDLE (while unselected target referencing gpu catalog does not).
+    const xcMakePrepDir = makeTempDir("prep-xc-make-");
+    const xcMakeReply = join(xcMakePrepDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(xcMakeReply, { recursive: true });
+    mkdirSync(join(xcMakePrepDir, "CMakeScripts"), { recursive: true });
+    const xcMakeGuest = join(xcMakePrepDir, "coverage-guest-bundle.js");
+    const xcMakeGpu = join(xcMakePrepDir, "coverage-gpu-catalog.json");
+    writeFileSync(
+      join(xcMakePrepDir, "CMakeCache.txt"),
+      [
+        "CMAKE_GENERATOR:INTERNAL=Xcode",
+        "CMAKE_CONFIGURATION_TYPES:STRING=Debug;Release",
+        `NODETOOL_GUEST_BUNDLE:FILEPATH=${xcMakeGuest}`,
+        `NODETOOL_GPU_CATALOG:FILEPATH=${xcMakeGpu}`
+      ].join("\n")
+    );
+    writeFileSync(join(xcMakeReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(xcMakeReply, "codemodel.json"),
+      JSON.stringify({
+        configurations: [
+          {
+            name: "Debug",
+            targets: [{ jsonFile: "target-tst.json" }, { jsonFile: "target-util.json" }, { jsonFile: "target-other.json" }]
+          }
+        ]
+      })
+    );
+    writeFileSync(
+      join(xcMakeReply, "target-tst.json"),
+      JSON.stringify({
+        id: "tst_xc::@root",
+        name: "tst_xc",
+        type: "EXECUTABLE",
+        artifacts: [{ path: "Debug/tst_xc" }],
+        dependencies: [{ id: "stage_guest::@root" }]
+      })
+    );
+    writeFileSync(join(xcMakeReply, "target-util.json"), JSON.stringify({ id: "stage_guest::@root", name: "stage_guest", type: "UTILITY" }));
+    writeFileSync(join(xcMakeReply, "target-other.json"), JSON.stringify({ id: "unused_gpu::@root", name: "unused_gpu", type: "UTILITY" }));
+    writeFileSync(
+      join(xcMakePrepDir, "CMakeScripts", "stage_guest_cmakeRulesBuildPhase.makeDebug"),
+      `data.bin: ${xcMakeGuest}\n\tcp $< $@\n`
+    );
+    writeFileSync(
+      join(xcMakePrepDir, "CMakeScripts", "unused_gpu_cmakeRulesBuildPhase.makeDebug"),
+      `gpu.bin: ${xcMakeGpu}\n\tcp $< $@\n`
+    );
+    const xcMakeItems = selectPrepareItemsForBuild("graph-runner", xcMakePrepDir, [[join(xcMakePrepDir, "Debug/tst_xc")]]);
+    expect(xcMakeItems.map((i) => i.cacheVar)).toEqual(["NODETOOL_GUEST_BUNDLE"]);
+
+    // CHN4-3: Modern Xcode `project.pbxproj` PBXShellScriptBuildPhase `inputPaths` triggers NODETOOL_GUEST_BUNDLE.
+    const xcPbxPrepDir = makeTempDir("prep-xc-pbx-");
+    const xcPbxReply = join(xcPbxPrepDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(xcPbxReply, { recursive: true });
+    mkdirSync(join(xcPbxPrepDir, "App.xcodeproj"), { recursive: true });
+    const xcPbxGuest = join(xcPbxPrepDir, "coverage-guest-bundle.js");
+    const xcPbxGpu = join(xcPbxPrepDir, "coverage-gpu-catalog.json");
+    writeFileSync(
+      join(xcPbxPrepDir, "CMakeCache.txt"),
+      [
+        "CMAKE_GENERATOR:INTERNAL=Xcode",
+        "CMAKE_CONFIGURATION_TYPES:STRING=Debug;Release",
+        `NODETOOL_GUEST_BUNDLE:FILEPATH=${xcPbxGuest}`,
+        `NODETOOL_GPU_CATALOG:FILEPATH=${xcPbxGpu}`
+      ].join("\n")
+    );
+    writeFileSync(join(xcPbxReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(xcPbxReply, "codemodel.json"),
+      JSON.stringify({
+        configurations: [
+          {
+            name: "Debug",
+            targets: [{ jsonFile: "target-tst.json" }, { jsonFile: "target-util.json" }, { jsonFile: "target-other.json" }]
+          }
+        ]
+      })
+    );
+    writeFileSync(
+      join(xcPbxReply, "target-tst.json"),
+      JSON.stringify({
+        id: "tst_pbx::@root",
+        name: "tst_pbx",
+        type: "EXECUTABLE",
+        artifacts: [{ path: "Debug/tst_pbx" }],
+        dependencies: [{ id: "stage_guest::@root" }]
+      })
+    );
+    writeFileSync(join(xcPbxReply, "target-util.json"), JSON.stringify({ id: "stage_guest::@root", name: "stage_guest", type: "UTILITY" }));
+    writeFileSync(join(xcPbxReply, "target-other.json"), JSON.stringify({ id: "unused_gpu::@root", name: "unused_gpu", type: "UTILITY" }));
+    writeFileSync(
+      join(xcPbxPrepDir, "App.xcodeproj", "project.pbxproj"),
+      `// !$*UTF8*$!
+{
+  objects = {
+    1001 = { isa = PBXAggregateTarget; name = stage_guest; productName = stage_guest; buildPhases = ( 2001, ); };
+    1002 = { isa = PBXAggregateTarget; name = unused_gpu; productName = unused_gpu; buildPhases = ( 2002, ); };
+    2001 = { isa = PBXShellScriptBuildPhase; inputPaths = ( "$(BUILD_DIR)/coverage-guest-bundle.js", ); outputPaths = ( "data.bin", ); shellScript = "true"; };
+    2002 = { isa = PBXShellScriptBuildPhase; inputPaths = ( "$(BUILD_DIR)/coverage-gpu-catalog.json", ); outputPaths = ( "gpu.bin", ); shellScript = "true"; };
+  };
+}
+`
+    );
+    const xcPbxItems = selectPrepareItemsForBuild("graph-runner", xcPbxPrepDir, [[join(xcPbxPrepDir, "Debug/tst_pbx")]]);
+    expect(xcPbxItems.map((i) => i.cacheVar)).toEqual(["NODETOOL_GUEST_BUNDLE"]);
+
+    // CHN4-8: CTest output flags (`--output=<catalog>` and `--output <catalog>`) must NOT trigger NODETOOL_GPU_CATALOG prepare.
+    const outFlagDir = makeTempDir("prep-out-flags-");
+    const outFlagGuest = join(outFlagDir, "coverage-guest-bundle.js");
+    const outFlagGpu = join(outFlagDir, "coverage-gpu-catalog.json");
+    writeFileSync(
+      join(outFlagDir, "CMakeCache.txt"),
+      [
+        "CMAKE_GENERATOR:INTERNAL=Ninja",
+        `NODETOOL_GUEST_BUNDLE:FILEPATH=${outFlagGuest}`,
+        `NODETOOL_GPU_CATALOG:FILEPATH=${outFlagGpu}`
+      ].join("\n")
+    );
+    const outFlagItems = selectPrepareItemsForBuild("graph-runner", outFlagDir, [
+      [join(outFlagDir, "gr_smoke"), `--output=${outFlagGpu}`],
+      [join(outFlagDir, "gr_smoke2"), "--output", outFlagGpu],
+      [join(outFlagDir, "gr_smoke3"), "-o", outFlagGpu]
+    ]);
+    expect(outFlagItems).toEqual([]);
   });
 });
 
