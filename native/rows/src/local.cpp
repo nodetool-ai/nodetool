@@ -1,42 +1,23 @@
 #include <nodetool/rows/local.h>
 
-#include "generated/reads_module.h"
-#include "nodetool/module_runtime.h"
-
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
-#include <array>
 #include <chrono>
-#include <condition_variable>
-#include <cstring>
-#include <deque>
+#include <memory>
+#include <mutex>
 #include <optional>
-#include <random>
-#include <thread>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace nodetool::rows::local {
 
 namespace {
 
 using Clock = std::chrono::steady_clock;
-
-Errc errcOf(std::string_view code) {
-    if (code == "Cancelled") return Errc::Cancelled;
-    if (code == "Invalid") return Errc::Invalid;
-    if (code == "NotFound") return Errc::NotFound;
-    if (code == "NotGranted") return Errc::NotGranted;
-    if (code == "Conflict") return Errc::Conflict;
-    if (code == "Unauthorized") return Errc::Unauthorized;
-    if (code == "Unsupported") return Errc::Unsupported;
-    return Errc::Internal;
-}
-
-Bytes bytesOf(const std::string& text) {
-    std::vector<std::byte> out(text.size());
-    std::memcpy(out.data(), text.data(), text.size());
-    return Bytes(std::move(out));
-}
 
 std::string textOf(const Bytes& bytes) {
     const auto view = bytes.view();
@@ -50,11 +31,11 @@ std::string quote(std::string_view text) {
             out += '\\';
             out += c;
         } else if (static_cast<unsigned char>(c) < 0x20U) {
-            static constexpr char hex[] = "0123456789abcdef";
+            static constexpr char kHex[] = "0123456789abcdef";
             const unsigned int byte = static_cast<unsigned char>(c);
             out += "\\u00";
-            out += hex[(byte >> 4U) & 0xfU];
-            out += hex[byte & 0xfU];
+            out += kHex[(byte >> 4U) & 0xfU];
+            out += kHex[byte & 0xfU];
         } else {
             out += c;
         }
@@ -62,329 +43,264 @@ std::string quote(std::string_view text) {
     return out + "\"";
 }
 
-std::string newInstanceId() {
-    std::random_device random;
-    static constexpr char hex[] = "0123456789abcdef";
-    std::string id;
-    id.reserve(32);
-    for (int i = 0; i < 32; ++i) id.push_back(hex[random() & 0xfU]);
-    return id;
+template<class T> Op<T> failed(Error error) {
+    Completion<T> completion;
+    auto op = completion.operation();
+    completion.complete(std::move(error));
+    return op;
 }
 
 template<class T> Op<T> notGranted(std::string_view grant) {
-    Completion<T> completion;
-    auto op = completion.operation();
-    completion.complete(Error{Errc::NotGranted, "the Rows grants do not allow this read", std::string(grant)});
-    return op;
+    return failed<T>(Error{Errc::NotGranted, "the Rows grants do not allow this read", std::string(grant)});
 }
 
 template<class K> bool granted(const std::vector<K>& kinds, K kind) {
     return std::find(kinds.begin(), kinds.end(), kind) != kinds.end();
 }
 
+std::optional<Kind> rowKindFromChangeKind(std::string_view kind) noexcept {
+    if (kind == "asset" || kind == "assets") return Kind::Asset;
+    if (kind == "workflow" || kind == "workflows") return Kind::Workflow;
+    if (kind == "job" || kind == "jobs") return Kind::Job;
+    if (kind == "thread" || kind == "threads") return Kind::Thread;
+    if (kind == "message" || kind == "messages") return Kind::Message;
+    if (kind == "script" || kind == "scripts") return Kind::Script;
+    if (kind == "storyboard" || kind == "storyboards") return Kind::Storyboard;
+    if (kind == "sketch" || kind == "image_document" || kind == "imageDocument" || kind == "imageDocuments") {
+        return Kind::ImageDocument;
+    }
+    if (kind == "timeline" || kind == "timelines") return Kind::Timeline;
+    if (kind == "entity" || kind == "entities") return Kind::Entity;
+    if (kind == "project" || kind == "projects") return Kind::Project;
+    if (kind == "setting" || kind == "settings") return Kind::Setting;
+    return std::nullopt;
+}
+
+std::optional<ChangeEvent> changeEventFromString(std::string_view change) noexcept {
+    if (change == "created") return ChangeEvent::Created;
+    if (change == "updated") return ChangeEvent::Updated;
+    if (change == "deleted") return ChangeEvent::Deleted;
+    if (change == "resync") return ChangeEvent::Resync;
+    return std::nullopt;
+}
+
+struct CancelInnerOp {
+    std::weak_ptr<nodetool::detail::TaskState> inner;
+    void operator()() const {
+        if (auto state = inner.lock()) state->cancel(false);
+    }
+};
+
 // Delivers `op` to `out`, mapped by `map` on the completing thread. A stop of `out` cancels `op`.
-template<class A, class B, class F> void link(Op<A> op, Completion<B> out, F map) {
-    using Callback = std::stop_callback<std::function<void()>>;
-    auto holder = std::make_shared<std::unique_ptr<Callback>>();
-    auto inner = std::move(op).forward([out, holder, map = std::move(map)](Result<A> value) mutable {
+template<class A, class B, class F> void linkOp(Op<A> op, Completion<B> out, F map) {
+    using Callback = std::stop_callback<CancelInnerOp>;
+    // Shared between the calling frame and the forward lambda so the callback lives
+    // until both finish without concurrent reads/writes of the optional.
+    auto stopGuard = std::make_shared<std::optional<Callback>>();
+    auto inner = std::move(op).forward([out, stopGuard, map = std::move(map)](Result<A> value) mutable {
         map(std::move(value), out);
     });
-    *holder = std::make_unique<Callback>(out.stopToken(), std::function<void()>([inner] {
-        if (auto state = inner.lock()) state->cancel(false);
-    }));
+    stopGuard->emplace(out.stopToken(), CancelInnerOp{std::move(inner)});
 }
 
 } // namespace
 
-// Thread-safe: mutex guards every field except options, which is immutable after open.
-struct ReadLane::State {
-    struct Job {
-        std::string procedure;
-        std::string input;
-        Completion<Bytes> completion;
-    };
+// Thread-safe state shared between LocalRows and watch() callbacks that may outlive the facade.
+struct LocalRows::Shared {
+    Shared(std::shared_ptr<datastore::Datastore> datastorePtr, bool ownsStoreFlag, RowGrants initialGrants)
+        : store(std::move(datastorePtr)), ownsStore(ownsStoreFlag), grants(std::move(initialGrants)) {}
 
-    ReadOptions options;
-    std::mutex mutex;
-    std::condition_variable changed;
-    std::array<std::deque<Job>, 3> queues;  // by Priority
-    std::vector<Completion<ReadStats>> waitingStart;
-    std::optional<Result<ReadStats>> startResult;
-    std::shared_ptr<gr::ModuleCancel> canceller;  // set once loaded
-    std::thread thread;
-    bool stopping = false;
-    bool finished = false;
+    // Shared with the app (when borrowed) and with watch() closures.
+    const std::shared_ptr<datastore::Datastore> store;
+    const bool ownsStore = false;
 
-    void run();
-    void runJob(gr::ModuleRuntime& runtime, Job job);
-
-    void settleStart(Result<ReadStats> result) {
-        std::vector<Completion<ReadStats>> waiting;
-        {
-            std::lock_guard lock(mutex);
-            startResult = result;
-            waiting = std::move(waitingStart);
-        }
-        for (auto& c : waiting) c.complete(result);
-    }
+    mutable std::mutex mutex;
+    RowGrants grants;           // guarded by mutex
+    bool shuttingDown = false;  // guarded by mutex
+    std::stop_source stop;      // thread-safe: silences watch delivery on shutdown
 };
 
-void ReadLane::State::runJob(gr::ModuleRuntime& runtime, Job job) {
-    if (job.completion.stopToken().stop_requested()) return;
-    bool ended = false;
-    const auto onEnd = [&ended, &job](gr::ModuleEnd end) {
-        ended = true;
-        if (end.ok) {
-            job.completion.complete(bytesOf(end.json));
-            return;
-        }
-        job.completion.complete(Error{errcOf(end.code), end.message, job.procedure});
-    };
-    const auto id = runtime.start(job.procedure, {options.userId, {}}, std::move(job.input), {}, onEnd);
-    if (id == 0) {
-        job.completion.complete(Error{Errc::Busy, "the read instance refused the call", {}});
-        return;
+Result<std::unique_ptr<LocalRows>> LocalRows::open(std::shared_ptr<datastore::Datastore> store, RowGrants grants) {
+    if (!store) {
+        return Error{Errc::Invalid, "local Rows needs a non-null Datastore", "datastore"};
     }
-    {
-        std::stop_callback onCancel(job.completion.stopToken(), [c = runtime.canceller(), id] { c->cancel(id); });
-        runtime.pump();
+    if (grants.ownerId.empty()) {
+        return Error{Errc::Invalid, "local Rows needs RowGrants::ownerId", "ownerId"};
     }
-    runtime.collectIfIdle();
-    if (!ended) job.completion.complete(Error{Errc::Internal, "the read call did not end", {}});
-}
-
-void ReadLane::State::run() {
-    setThreadRole(ThreadRole::HostLane);
-    bool stoppedEarly = false;
-    {
-        std::lock_guard lock(mutex);
-        stoppedEarly = stopping;
-    }
-    const auto started = Clock::now();
-    gr::ModuleGrants grants;
-    grants.db = gr::SqliteGrant{options.database, true};
-    auto loaded = stoppedEarly
-                      ? gr::ModuleRuntime::Loaded(gr::ModuleLoadError{gr::ModuleLoadErrc::LoadFailed, "Rows is shutting down"})
-                      : gr::ModuleRuntime::load(options.bytecode, options.manifest, grants, {options.heapBytes});
-    std::unique_ptr<gr::ModuleRuntime> runtime;
-    if (auto* error = std::get_if<gr::ModuleLoadError>(&loaded)) {
-        settleStart(Error{error->code == gr::ModuleLoadErrc::NeedNotGranted ? Errc::NotGranted
-                          : error->code == gr::ModuleLoadErrc::LoadFailed   ? Errc::Internal
-                                                                            : Errc::Unsupported,
-                          error->message, "reads"});
-    } else {
-        runtime = std::move(std::get<std::unique_ptr<gr::ModuleRuntime>>(loaded));
-        runtime->collectIfIdle();
-        ReadStats stats{std::chrono::duration<double, std::milli>(Clock::now() - started).count(), runtime->heapBytes()};
-        {
-            std::lock_guard lock(mutex);
-            canceller = runtime->canceller();
-            if (stopping) canceller->shutdown();
-        }
-        settleStart(stats);
-    }
-    for (;;) {
-        Job job;
-        {
-            std::unique_lock lock(mutex);
-            changed.wait(lock, [this] {
-                return stopping || std::any_of(queues.begin(), queues.end(), [](auto& q) { return !q.empty(); });
-            });
-            if (stopping) break;
-            auto& queue = *std::find_if(queues.begin(), queues.end(), [](auto& q) { return !q.empty(); });
-            job = std::move(queue.front());
-            queue.pop_front();
-        }
-        if (!runtime) {
-            job.completion.complete(startResult ? startResult->error()
-                                                : Error{Errc::Internal, "read runtime failed to start", {}});
-            continue;
-        }
-        runJob(*runtime, std::move(job));
-    }
-    std::array<std::deque<Job>, 3> left;
-    {
-        std::lock_guard lock(mutex);
-        left = std::move(queues);
-    }
-    for (auto& queue : left) {
-        for (auto& job : queue) job.completion.complete(Error{Errc::Cancelled, "Rows is shutting down", {}});
-    }
-    runtime.reset();
-    {
-        std::lock_guard lock(mutex);
-        finished = true;
-    }
-    changed.notify_all();
-}
-
-ReadLane::ReadLane(std::shared_ptr<State> state) : m_state(std::move(state)) {}
-
-std::unique_ptr<ReadLane> ReadLane::open(ReadOptions options) {
-    auto state = std::make_shared<State>();
-    state->options = std::move(options);
-    {
-        std::lock_guard lock(state->mutex);
-        state->thread = std::thread([state] { gr::runOnModuleStack([&state] { state->run(); }); });
-    }
-    return std::make_unique<ReadLane>(std::move(state));
-}
-
-ReadLane::~ReadLane() { (void)shutdown(Clock::now() + std::chrono::seconds(2)); }
-
-Op<Bytes> ReadLane::call(std::string procedure, std::string input, Priority priority) {
-    Completion<Bytes> completion;
-    auto op = completion.operation();
-    if (!modules::reads::hasProcedure(procedure)) {
-        completion.complete(Error{Errc::Unsupported, "the reads module has no procedure " + procedure, {}});
-        return op;
-    }
-    {
-        std::lock_guard lock(m_state->mutex);
-        if (m_state->stopping) {
-            completion.complete(Error{Errc::Cancelled, "Rows is shutting down", {}});
-            return op;
-        }
-        m_state->queues[static_cast<std::size_t>(priority)].push_back(
-            {std::move(procedure), std::move(input), completion});
-    }
-    m_state->changed.notify_all();
-    return op;
-}
-
-Op<ReadStats> ReadLane::started() {
-    Completion<ReadStats> completion;
-    auto op = completion.operation();
-    std::optional<Result<ReadStats>> ready;
-    {
-        std::lock_guard lock(m_state->mutex);
-        if (m_state->startResult) ready = m_state->startResult;
-        else m_state->waitingStart.push_back(completion);
-    }
-    if (ready) completion.complete(std::move(*ready));
-    return op;
-}
-
-ShutdownStatus ReadLane::shutdown(Clock::time_point deadline) {
-    std::thread toJoin;
-    bool ended = false;
-    {
-        std::unique_lock lock(m_state->mutex);
-        m_state->stopping = true;
-        if (m_state->canceller) m_state->canceller->shutdown();
-        m_state->changed.notify_all();
-        ended = m_state->changed.wait_until(lock, deadline, [this] { return m_state->finished; });
-        if (ended && m_state->thread.joinable()) {
-            toJoin = std::move(m_state->thread);
-        } else if (!ended && m_state->thread.joinable()) {
-            m_state->thread.detach();
-        }
-    }
-    if (toJoin.joinable()) toJoin.join();
-    return ended ? ShutdownStatus::Complete : ShutdownStatus::TimedOut;
+    auto shared = std::make_shared<Shared>(std::move(store), false, std::move(grants));
+    return std::make_unique<LocalRows>(std::move(shared));
 }
 
 Result<std::unique_ptr<LocalRows>> LocalRows::open(LocalOptions options, RowGrants grants) {
     if (grants.ownerId.empty()) {
         return Error{Errc::Invalid, "local Rows needs RowGrants::ownerId", "ownerId"};
     }
-    std::error_code error;
-    if (!std::filesystem::is_regular_file(options.database, error)) {
-        return Error{Errc::NotFound, "no NodeTool database at " + options.database.string(), "database"};
-    }
-    auto lane = ReadLane::open({std::move(options.readBytecode), std::move(options.readManifest),
-                                std::move(options.database), grants.ownerId, options.readHeapBytes});
-    return std::make_unique<LocalRows>(std::move(lane), std::move(grants), newInstanceId());
+
+    datastore::DatastoreOptions dsOpts;
+    dsOpts.database = std::move(options.database);
+    dsOpts.readBytecode = std::move(options.readBytecode);
+    dsOpts.readManifest = std::move(options.readManifest);
+    dsOpts.readHeapBytes = options.readHeapBytes;
+    dsOpts.userId = grants.ownerId;
+
+    auto opened = datastore::Datastore::open(std::move(dsOpts));
+    if (!opened) return opened.error();
+
+    auto shared = std::make_shared<Shared>(std::move(opened).value(), true, std::move(grants));
+    return std::make_unique<LocalRows>(std::move(shared));
 }
 
-LocalRows::LocalRows(std::unique_ptr<ReadLane> lane, RowGrants grants, std::string instanceId)
-    : m_grants(std::move(grants)), m_instanceId(std::move(instanceId)), m_lane(std::move(lane)) {}
+LocalRows::LocalRows(std::shared_ptr<Shared> shared) : m_shared(std::move(shared)) {}
 
 LocalRows::~LocalRows() { (void)shutdown(Clock::now() + std::chrono::seconds(2)); }
 
-Op<ReadStats> LocalRows::started() { return m_lane->started(); }
+const std::shared_ptr<datastore::Datastore>& LocalRows::datastore() const noexcept { return m_shared->store; }
+
+Op<ReadStats> LocalRows::started() { return m_shared->store->readStarted(); }
 
 Op<Bytes> LocalRows::get(Kind kind, std::string_view id, Priority priority) {
+    std::string ownerId;
     {
-        std::lock_guard lock(m_grantsMutex);
-        if (!granted(m_grants.readRows, kind)) return notGranted<Bytes>("readRows");
+        std::lock_guard lock(m_shared->mutex);
+        if (m_shared->shuttingDown) return failed<Bytes>(Error{Errc::Cancelled, "Rows is shutting down", {}});
+        if (!granted(m_shared->grants.readRows, kind)) return notGranted<Bytes>("readRows");
+        ownerId = m_shared->grants.ownerId;
     }
-    return m_lane->call(std::string(kindProcedurePrefix(kind)) + ".get", "{\"id\":" + quote(id) + "}", priority);
+    return m_shared->store->callReadAs(std::move(ownerId), std::string(kindProcedurePrefix(kind)) + ".get",
+                                       "{\"id\":" + quote(id) + "}", priority);
 }
 
 Op<Bytes> LocalRows::getMany(Kind kind, std::span<const std::string> ids, Priority priority) {
+    std::string ownerId;
     {
-        std::lock_guard lock(m_grantsMutex);
-        if (!granted(m_grants.readRows, kind)) return notGranted<Bytes>("readRows");
+        std::lock_guard lock(m_shared->mutex);
+        if (m_shared->shuttingDown) return failed<Bytes>(Error{Errc::Cancelled, "Rows is shutting down", {}});
+        if (!granted(m_shared->grants.readRows, kind)) return notGranted<Bytes>("readRows");
+        ownerId = m_shared->grants.ownerId;
     }
     std::string input = "{\"ids\":[";
     for (std::size_t i = 0; i < ids.size(); ++i) input += (i ? "," : "") + quote(ids[i]);
-    return m_lane->call(std::string(kindProcedurePrefix(kind)) + ".getMany", input + "]}", priority);
+    return m_shared->store->callReadAs(std::move(ownerId), std::string(kindProcedurePrefix(kind)) + ".getMany",
+                                       input + "]}", priority);
 }
 
 Op<Bytes> LocalRows::list(Kind kind, std::string query, Priority priority) {
+    std::string ownerId;
     {
-        std::lock_guard lock(m_grantsMutex);
-        if (!granted(m_grants.readRows, kind)) return notGranted<Bytes>("readRows");
+        std::lock_guard lock(m_shared->mutex);
+        if (m_shared->shuttingDown) return failed<Bytes>(Error{Errc::Cancelled, "Rows is shutting down", {}});
+        if (!granted(m_shared->grants.readRows, kind)) return notGranted<Bytes>("readRows");
+        ownerId = m_shared->grants.ownerId;
     }
-    return m_lane->call(std::string(kindProcedurePrefix(kind)) + ".list",
-                        "{\"query\":" + (query.empty() ? "{}" : query) + "}", priority);
+    return m_shared->store->callReadAs(std::move(ownerId), std::string(kindProcedurePrefix(kind)) + ".list",
+                                       "{\"query\":" + (query.empty() ? "{}" : query) + "}", priority);
 }
 
 Op<RowPage> LocalRows::listPage(Kind kind, ListOptions options, Priority priority) {
     {
-        std::lock_guard lock(m_grantsMutex);
-        if (!granted(m_grants.readRows, kind)) return notGranted<RowPage>("readRows");
+        std::lock_guard lock(m_shared->mutex);
+        if (m_shared->shuttingDown) return failed<RowPage>(Error{Errc::Cancelled, "Rows is shutting down", {}});
+        if (!granted(m_shared->grants.readRows, kind)) return notGranted<RowPage>("readRows");
     }
     Completion<RowPage> out;
     auto op = out.operation();
     const auto cursorKey = listNextCursorKey(kind);
-    link(list(kind, serializeListOptions(kind, options), priority), out,
-         [cursorKey](Result<Bytes> reply, Completion<RowPage> done) {
-             if (!reply) {
-                 done.complete(reply.error());
-                 return;
-             }
-             std::string nextCursor;
-             const auto parsed = nlohmann::json::parse(textOf(reply.value()), nullptr, false);
-             if (parsed.is_object()) {
-                 if (!cursorKey.empty()) {
-                     const auto it = parsed.find(cursorKey);
-                     if (it != parsed.end() && it->is_string()) {
-                         nextCursor = it->get<std::string>();
-                     }
-                 }
-                 if (nextCursor.empty() && parsed.contains("next_cursor") && parsed["next_cursor"].is_string()) {
-                     nextCursor = parsed["next_cursor"].get<std::string>();
-                 } else if (nextCursor.empty() && parsed.contains("nextCursor") && parsed["nextCursor"].is_string()) {
-                     nextCursor = parsed["nextCursor"].get<std::string>();
-                 }
-             }
-             const bool hasMore = !nextCursor.empty();
-             done.complete(RowPage{std::move(reply).value(), std::move(nextCursor), hasMore});
-         });
+    linkOp(list(kind, serializeListOptions(kind, options), priority), out,
+           [cursorKey](Result<Bytes> reply, Completion<RowPage> done) {
+               if (!reply) {
+                   done.complete(reply.error());
+                   return;
+               }
+               std::string nextCursor;
+               const auto parsed = nlohmann::json::parse(textOf(reply.value()), nullptr, false);
+               if (parsed.is_object()) {
+                   if (!cursorKey.empty()) {
+                       const auto it = parsed.find(cursorKey);
+                       if (it != parsed.end() && it->is_string()) {
+                           nextCursor = it->get<std::string>();
+                       }
+                   }
+                   if (nextCursor.empty() && parsed.contains("next_cursor") && parsed["next_cursor"].is_string()) {
+                       nextCursor = parsed["next_cursor"].get<std::string>();
+                   } else if (nextCursor.empty() && parsed.contains("nextCursor") && parsed["nextCursor"].is_string()) {
+                       nextCursor = parsed["nextCursor"].get<std::string>();
+                   }
+               }
+               const bool hasMore = !nextCursor.empty();
+               done.complete(RowPage{std::move(reply).value(), std::move(nextCursor), hasMore});
+           });
     return op;
 }
 
 Op<Bytes> LocalRows::loadDocument(DocumentKind kind, std::string_view id, Priority priority) {
+    std::string ownerId;
     {
-        std::lock_guard lock(m_grantsMutex);
-        if (!granted(m_grants.readDocuments, kind)) return notGranted<Bytes>("readDocuments");
+        std::lock_guard lock(m_shared->mutex);
+        if (m_shared->shuttingDown) return failed<Bytes>(Error{Errc::Cancelled, "Rows is shutting down", {}});
+        if (!granted(m_shared->grants.readDocuments, kind)) return notGranted<Bytes>("readDocuments");
+        ownerId = m_shared->grants.ownerId;
     }
-    return modules::reads::documentsLoad(
-        *m_lane, "{\"kind\":" + quote(documentKindName(kind)) + ",\"id\":" + quote(id) + "}", priority);
+    return m_shared->store->callReadAs(std::move(ownerId), "documents.load",
+                                       "{\"kind\":" + quote(documentKindName(kind)) + ",\"id\":" + quote(id) + "}",
+                                       priority);
 }
 
+Subscription LocalRows::watch(Kind kind, std::shared_ptr<Receiver> on, WatchCallback fn) {
+    if (!on || !fn) return {};
+    return m_shared->store->changes().subscribe(
+        std::move(on), [shared = m_shared, kind, fn = std::move(fn)](datastore::ChangeEvent ev) {
+            if (shared->stop.stop_requested()) return;
+            const auto mappedKind = rowKindFromChangeKind(ev.kind);
+            if (!mappedKind.has_value() || *mappedKind != kind) return;
+
+            {
+                std::lock_guard lock(shared->mutex);
+                if (shared->shuttingDown) return;
+                if (!granted(shared->grants.readRows, kind)) return;
+                if (!shared->grants.projectId.empty() && !ev.projectId.empty() &&
+                    shared->grants.projectId != ev.projectId) {
+                    return;
+                }
+            }
+
+            const auto mappedChange = changeEventFromString(ev.change);
+            if (!mappedChange.has_value()) return;
+
+            RowEvent rowEvent;
+            rowEvent.kind = kind;
+            rowEvent.id = std::move(ev.id);
+            rowEvent.event = *mappedChange;
+            if (*mappedChange != ChangeEvent::Deleted && ev.revision.has_value()) {
+                rowEvent.revision.updatedAt = std::move(*ev.revision);
+                rowEvent.revision.schemaVersion = ev.schemaVersion;
+            }
+            rowEvent.writerInstance = std::move(ev.writerInstanceId);
+            fn(rowEvent);
+        });
+}
+
+std::string_view LocalRows::instanceId() const noexcept { return m_shared->store->instanceId(); }
+
 RowGrants LocalRows::grants() const {
-    std::lock_guard lock(m_grantsMutex);
-    return m_grants;
+    std::lock_guard lock(m_shared->mutex);
+    return m_shared->grants;
 }
 
 void LocalRows::setProject(std::string projectId) {
-    std::lock_guard lock(m_grantsMutex);
-    m_grants.projectId = std::move(projectId);
+    std::lock_guard lock(m_shared->mutex);
+    m_shared->grants.projectId = std::move(projectId);
 }
 
-ShutdownStatus LocalRows::shutdown(Clock::time_point deadline) { return m_lane->shutdown(deadline); }
+ShutdownStatus LocalRows::shutdown(Clock::time_point deadline) {
+    {
+        std::lock_guard lock(m_shared->mutex);
+        m_shared->shuttingDown = true;
+    }
+    m_shared->stop.request_stop();
+    if (m_shared->ownsStore && m_shared->store) {
+        return m_shared->store->shutdown(deadline);
+    }
+    return ShutdownStatus::Complete;
+}
 
 } // namespace nodetool::rows::local

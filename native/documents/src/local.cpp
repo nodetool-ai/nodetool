@@ -1,24 +1,16 @@
 #include <nodetool/documents/local.h>
-#include <nodetool/documents/writer_lock.h>
-
-#include "write_lane.h"
 
 #include <nlohmann/json.hpp>
-#include <sqlite3.h>
 
 #include <algorithm>
-#include <array>
 #include <chrono>
-#include <cstdint>
 #include <cstring>
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <random>
 #include <stop_token>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -27,31 +19,6 @@ namespace nodetool::documents::local {
 namespace {
 
 using Json = nlohmann::json;
-
-std::string pathToUtf8(const std::filesystem::path& path) {
-    const auto u8 = path.u8string();
-    return {reinterpret_cast<const char*>(u8.data()), u8.size()};  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 bytes
-}
-
-std::filesystem::path canonicalDatabasePath(const std::filesystem::path& database) {
-    if (database.empty()) return {};
-    std::error_code ec;
-    auto canonical = std::filesystem::weakly_canonical(database, ec);
-    if (!ec && !canonical.empty()) return canonical;
-    ec.clear();
-    auto abs = std::filesystem::absolute(database, ec);
-    if (!ec && !abs.empty()) return abs.lexically_normal();
-    return database.lexically_normal();
-}
-
-std::string newInstanceId() {
-    std::random_device random;
-    static constexpr char hex[] = "0123456789abcdef";
-    std::string id;
-    id.reserve(32);
-    for (int i = 0; i < 32; ++i) id.push_back(hex[random() & 0xfU]);
-    return id;
-}
 
 template<class T> Op<T> failed(Error error) {
     Completion<T> completion;
@@ -83,8 +50,31 @@ Revision revisionOf(const Json& row) {
     return revision;
 }
 
+std::string projectIdOf(const Json& row) {
+    if (row.contains("projectId") && row["projectId"].is_string()) return row["projectId"].get<std::string>();
+    if (row.contains("project_id") && row["project_id"].is_string()) return row["project_id"].get<std::string>();
+    return {};
+}
+
 bool granted(const std::vector<DocumentKind>& kinds, DocumentKind kind) {
     return std::find(kinds.begin(), kinds.end(), kind) != kinds.end();
+}
+
+std::optional<DocumentKind> documentKindFromChangeKind(std::string_view kind) noexcept {
+    if (kind == "workflow") return DocumentKind::Workflow;
+    if (kind == "script") return DocumentKind::Script;
+    if (kind == "storyboard") return DocumentKind::Storyboard;
+    if (kind == "sketch" || kind == "image_document") return DocumentKind::ImageDocument;
+    if (kind == "timeline") return DocumentKind::Timeline;
+    return std::nullopt;
+}
+
+std::optional<ChangeEvent> changeEventFromString(std::string_view change) noexcept {
+    if (change == "created") return ChangeEvent::Created;
+    if (change == "updated") return ChangeEvent::Updated;
+    if (change == "deleted") return ChangeEvent::Deleted;
+    if (change == "resync") return ChangeEvent::Resync;
+    return std::nullopt;
 }
 
 Result<std::string> buildLocalSaveInput(const SaveRequest& request) {
@@ -126,94 +116,34 @@ template<class A, class B, class F> void linkOp(Op<A> op, Completion<B> out, F o
 } // namespace
 
 bool hasLocalWriteSchema(const std::filesystem::path& database) {
-    sqlite3* raw = nullptr;
-    const std::string utf8Path = pathToUtf8(database);
-    const int opened = sqlite3_open_v2(utf8Path.c_str(), &raw, SQLITE_OPEN_READONLY, nullptr);
-    const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, &sqlite3_close);
-    if (opened != SQLITE_OK) return false;
-
-    static constexpr std::array<std::string_view, 9> kRequiredColumns = {
-        "id",
-        "kind",
-        "document_id",
-        "mutation_id",
-        "result_updated_at",
-        "schema_version",
-        "stripped_json",
-        "left_file_json",
-        "created_at",
-    };
-    std::array<bool, kRequiredColumns.size()> found{};
-
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(db.get(), "PRAGMA table_info(document_mutations)", -1, &stmt, nullptr) != SQLITE_OK) {
-        return false;
-    }
-    const std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> owned(stmt, &sqlite3_finalize);
-    while (sqlite3_step(stmt) == SQLITE_ROW) {
-        const auto* rawName = sqlite3_column_text(stmt, 1);
-        if (rawName == nullptr) continue;
-        const std::string_view colName(
-            reinterpret_cast<const char*>(rawName));  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): SQLite UTF-8 text
-        for (std::size_t i = 0; i < kRequiredColumns.size(); ++i) {
-            if (colName == kRequiredColumns[i]) {
-                found[i] = true;
-                break;
-            }
-        }
-    }
-    return std::ranges::all_of(found, [](bool present) { return present; });
+    return datastore::hasLocalWriteSchema(database);
 }
 
 Result<std::size_t> migrateDatabase(const LocalOptions& options) {
-    if (options.writeBytecode.empty()) {
-        return Error{Errc::Invalid, "migrateDatabase needs the write module", "writeBytecode"};
-    }
-    std::error_code error;
-    if (!options.database.parent_path().empty()) {
-        std::filesystem::create_directories(options.database.parent_path(), error);
-        if (error) return Error{Errc::Internal, "cannot make the data folder: " + error.message(), "database"};
-    }
-
-    const std::filesystem::path canonicalDb = canonicalDatabasePath(options.database);
-    const std::filesystem::path lockDir = canonicalDb.parent_path();
-    auto acquired = WriterLock::acquire(lockDir, "migrate", options.appName);
-    if (!acquired) return acquired.error();
-
-    auto laneRes = WriteLane::open({options.writeBytecode, options.writeManifest, canonicalDb, "migrate",
-                                    options.writeHeapBytes, options.projectFolders},
-                                   std::move(acquired).value());
-    if (!laneRes) return laneRes.error();
-    auto lane = std::move(laneRes).value();
-    auto answer = lane->call("migrate", "{}", Priority::Interactive).wait();
-    (void)lane->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
-    if (!answer) return answer.error();
-    const auto& bytes = answer.value();
-    try {
-        const auto parsed = nlohmann::json::parse(
-            std::string_view(reinterpret_cast<const char*>(bytes.view().data()), bytes.size()));  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 bytes
-        return parsed.at("applied").size();
-    } catch (const nlohmann::json::exception& e) {
-        return Error{Errc::Internal, std::string("the migrate answer is not valid: ") + e.what(), "migrate"};
-    }
+    datastore::DatastoreOptions dsOpts;
+    dsOpts.database = options.database;
+    dsOpts.writeBytecode = options.writeBytecode;
+    dsOpts.writeManifest = options.writeManifest;
+    dsOpts.writeHeapBytes = options.writeHeapBytes;
+    dsOpts.projectFolders = options.projectFolders;
+    dsOpts.appName = options.appName;
+    return datastore::Datastore::migrateDatabaseApplied(dsOpts);
 }
 
-// Thread-safe state shared between LocalDocuments, saver(), and writeCaller(),
-// whose operations can outlive this facade.
+// Thread-safe state shared between LocalDocuments, saver(), writeCaller(), and
+// watch callbacks, whose operations can outlive this facade.
 struct LocalDocuments::Shared {
-    Shared(std::shared_ptr<WriteLane> writesPtr, Error refusalError, DocumentGrants initialGrants, std::string instId)
-        : writes(std::move(writesPtr)), refusal(std::move(refusalError)), instanceId(std::move(instId)),
-          grants(std::move(initialGrants)) {}
+    Shared(std::shared_ptr<datastore::Datastore> datastorePtr, bool ownsStoreFlag, DocumentGrants initialGrants)
+        : store(std::move(datastorePtr)), ownsStore(ownsStoreFlag), grants(std::move(initialGrants)) {}
 
-    // Immutable after construction; nullable when writes are disabled/refused.
-    // Shared with WriteLane operations that can outlive this facade.
-    const std::shared_ptr<WriteLane> writes;
-    const Error refusal;
-    const std::string instanceId;
+    // Shared with the app (when borrowed) and with async closures that may outlive this facade.
+    const std::shared_ptr<datastore::Datastore> store;
+    const bool ownsStore = false;
 
     mutable std::mutex mutex;
-    DocumentGrants grants;  // guarded by mutex
+    DocumentGrants grants;      // guarded by mutex
     bool shuttingDown = false;  // guarded by mutex
+    std::stop_source stop;      // thread-safe: silences watch delivery on shutdown
 };
 
 namespace {
@@ -223,11 +153,12 @@ Op<SaveResult> submitSave(const std::shared_ptr<LocalDocuments::Shared>& shared,
         return failed<SaveResult>(Error{Errc::Invalid, "a save needs a 32-hex mutationId and a base revision", {}});
     }
     if (request.editingInstance.empty()) {
-        request.editingInstance = shared->instanceId;
+        request.editingInstance = std::string(shared->store->instanceId());
     }
     auto inputJson = buildLocalSaveInput(request);
     if (!inputJson) return failed<SaveResult>(inputJson.error());
 
+    std::string ownerId;
     {
         std::lock_guard lock(shared->mutex);
         if (shared->shuttingDown) {
@@ -236,101 +167,114 @@ Op<SaveResult> submitSave(const std::shared_ptr<LocalDocuments::Shared>& shared,
         if (!granted(shared->grants.writeDocuments, request.kind)) {
             return failed<SaveResult>(Error{Errc::NotGranted, "document grant denied", "writeDocuments"});
         }
+        ownerId = shared->grants.ownerId;
     }
-    if (!shared->writes) return failed<SaveResult>(shared->refusal);
 
     Completion<SaveResult> out;
     auto op = out.operation();
-    auto callOp = shared->writes->call("save", std::move(inputJson).value(), Priority::Interactive);
-    linkOp(std::move(callOp), std::move(out), [](Result<Bytes> reply, Completion<SaveResult> done) {
-        if (!reply) {
-            done.complete(reply.error());
-            return;
-        }
-        const Json row = Json::parse(textOf(reply.value()), nullptr, false);
-        if (row.is_discarded() || !row.is_object()) {
-            done.complete(Error{Errc::Corrupt, "save reply is not a JSON object", {}});
-            return;
-        }
-        SaveResult result{revisionOf(row), row.value("projectId", std::string()), row.value("replayed", false)};
-        if (result.revision.updatedAt.empty()) {
-            done.complete(Error{Errc::Corrupt, "save reply has no updatedAt", {}});
-            return;
-        }
-        done.complete(std::move(result));
-    });
+    auto callOp = shared->store->callWriteAs(std::move(ownerId), "save", std::move(inputJson).value(),
+                                             Priority::Interactive);
+    const DocumentKind docKind = request.kind;
+    std::string docId = request.id;
+    std::string writerInstance = request.editingInstance;
+    linkOp(std::move(callOp), std::move(out),
+           [shared, docKind, docId = std::move(docId),
+            writerInstance = std::move(writerInstance)](Result<Bytes> reply, Completion<SaveResult> done) mutable {
+               if (!reply) {
+                   done.complete(reply.error());
+                   return;
+               }
+               const Json row = Json::parse(textOf(reply.value()), nullptr, false);
+               if (row.is_discarded() || !row.is_object()) {
+                   done.complete(Error{Errc::Corrupt, "save reply is not a JSON object", {}});
+                   return;
+               }
+               SaveResult result{revisionOf(row), row.value("projectId", std::string()), row.value("replayed", false)};
+               if (result.revision.updatedAt.empty()) {
+                   done.complete(Error{Errc::Corrupt, "save reply has no updatedAt", {}});
+                   return;
+               }
+               if (!result.replayed) {
+                   shared->store->changes().publish(datastore::ChangeEvent{
+                       std::string(saveKindName(docKind)),
+                       docId,
+                       result.projectId,
+                       "updated",
+                       result.revision.updatedAt,
+                       writerInstance,
+                       result.revision.schemaVersion,
+                   });
+               }
+               done.complete(std::move(result));
+           });
     return op;
 }
 
 } // namespace
 
+Result<std::unique_ptr<LocalDocuments>> LocalDocuments::open(std::shared_ptr<datastore::Datastore> store,
+                                                             LocalDocumentsOptions options) {
+    if (!store) {
+        return Error{Errc::Invalid, "local Documents needs a non-null Datastore", "datastore"};
+    }
+    if (options.grants.ownerId.empty()) {
+        return Error{Errc::Invalid, "local Documents needs DocumentGrants::ownerId", "ownerId"};
+    }
+    auto shared = std::make_shared<Shared>(std::move(store), false, std::move(options.grants));
+    return std::make_unique<LocalDocuments>(std::move(shared), std::move(options.work));
+}
+
+Result<std::unique_ptr<LocalDocuments>> LocalDocuments::open(std::shared_ptr<datastore::Datastore> store,
+                                                             DocumentGrants grants, std::shared_ptr<Lane> work) {
+    return open(std::move(store), LocalDocumentsOptions{std::move(grants), std::move(work)});
+}
+
 Result<std::unique_ptr<LocalDocuments>> LocalDocuments::open(LocalOptions options, DocumentGrants grants) {
     if (grants.ownerId.empty()) {
         return Error{Errc::Invalid, "local Documents needs DocumentGrants::ownerId", "ownerId"};
     }
-    std::error_code fsError;
-    if (!std::filesystem::is_regular_file(options.database, fsError)) {
-        return Error{Errc::NotFound, "no NodeTool database at " + pathToUtf8(options.database), "database"};
-    }
 
-    const std::string instanceId = options.instanceId.empty() ? newInstanceId() : std::move(options.instanceId);
-    const std::filesystem::path canonicalDb = canonicalDatabasePath(options.database);
-    const std::filesystem::path lockDir = canonicalDb.parent_path();
+    datastore::DatastoreOptions dsOpts;
+    dsOpts.database = std::move(options.database);
+    dsOpts.writeBytecode = std::move(options.writeBytecode);
+    dsOpts.writeManifest = std::move(options.writeManifest);
+    dsOpts.writeHeapBytes = options.writeHeapBytes;
+    dsOpts.projectFolders = std::move(options.projectFolders);
+    dsOpts.userId = grants.ownerId;
+    dsOpts.instanceId = std::move(options.instanceId);
+    dsOpts.appName = std::move(options.appName);
 
-    // Acquire `<dbDir>/writer.lock` immediately (non-blocking) before touching SQLite.
-    auto acquired = WriterLock::acquire(lockDir, instanceId, options.appName);
-    if (!acquired) return acquired.error();
+    auto opened = datastore::Datastore::open(std::move(dsOpts));
+    if (!opened) return opened.error();
 
-    Error refusal{Errc::Unsupported, "local document writes are not configured", "documents"};
-    if (options.writeBytecode.empty()) {
-        return std::make_unique<LocalDocuments>(
-            std::make_shared<Shared>(nullptr, std::move(refusal), std::move(grants), instanceId),
-            std::move(options.work));
-    }
-    if (!hasLocalWriteSchema(canonicalDb)) {
-        refusal = Error{Errc::SchemaMismatch, "the database has no compatible document_mutations schema", "database"};
-        return std::make_unique<LocalDocuments>(
-            std::make_shared<Shared>(nullptr, std::move(refusal), std::move(grants), instanceId),
-            std::move(options.work));
-    }
-
-    WriteLaneOptions laneOpts{std::move(options.writeBytecode), std::move(options.writeManifest), canonicalDb,
-                              grants.ownerId,                   options.writeHeapBytes,
-                              std::move(options.projectFolders)};
-    auto lane = WriteLane::open(std::move(laneOpts), std::move(acquired).value());
-    if (!lane) return lane.error();
-
-    auto shared = std::make_shared<Shared>(std::shared_ptr<WriteLane>(std::move(lane).value()), std::move(refusal),
-                                           std::move(grants), instanceId);
+    auto shared = std::make_shared<Shared>(std::move(opened).value(), true, std::move(grants));
     return std::make_unique<LocalDocuments>(std::move(shared), std::move(options.work));
 }
 
 LocalDocuments::LocalDocuments(std::shared_ptr<Shared> shared, std::shared_ptr<Lane> work)
-    : m_shared(std::move(shared)), m_work(work ? std::move(work) : std::make_shared<Lane>(1)),
+    : m_shared(std::move(shared)), m_work(work ? work : std::make_shared<Lane>(1)),
       m_ownsWork(work == nullptr) {}
-
-LocalDocuments::LocalDocuments(std::shared_ptr<WriteLane> writes, Error refusal, DocumentGrants grants,
-                               std::string instanceId, std::shared_ptr<Lane> work)
-    : LocalDocuments(
-          std::make_shared<Shared>(std::move(writes), std::move(refusal), std::move(grants), std::move(instanceId)),
-          std::move(work)) {}
 
 LocalDocuments::~LocalDocuments() { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)); }
 
 std::function<Op<Bytes>(std::string, std::string, Priority)> LocalDocuments::writeCaller() const {
     return [shared = m_shared](std::string procedure, std::string input, Priority priority) {
+        std::string ownerId;
         {
             std::lock_guard lock(shared->mutex);
             if (shared->shuttingDown) {
                 return failed<Bytes>(Error{Errc::Cancelled, "Documents is shutting down", {}});
             }
+            ownerId = shared->grants.ownerId;
         }
-        if (!shared->writes) return failed<Bytes>(shared->refusal);
-        return shared->writes->call(std::move(procedure), std::move(input), priority);
+        return shared->store->callWriteAs(std::move(ownerId), std::move(procedure), std::move(input), priority);
     };
 }
 
+const std::shared_ptr<datastore::Datastore>& LocalDocuments::datastore() const noexcept { return m_shared->store; }
+
 Op<DocumentEnvelope> LocalDocuments::load(DocumentKind kind, std::string id, Priority p) {
+    std::string ownerId;
     {
         std::lock_guard lock(m_shared->mutex);
         if (m_shared->shuttingDown) {
@@ -339,13 +283,13 @@ Op<DocumentEnvelope> LocalDocuments::load(DocumentKind kind, std::string id, Pri
         if (!granted(m_shared->grants.readDocuments, kind) && !granted(m_shared->grants.writeDocuments, kind)) {
             return failed<DocumentEnvelope>(Error{Errc::NotGranted, "document grant denied", "readDocuments"});
         }
+        ownerId = m_shared->grants.ownerId;
     }
-    if (!m_shared->writes) return failed<DocumentEnvelope>(m_shared->refusal);
 
     const std::string input = Json{{"kind", documentKindName(kind)}, {"id", id}}.dump();
     Completion<DocumentEnvelope> out;
     auto op = out.operation();
-    auto callOp = m_shared->writes->call("load", input, p);
+    auto callOp = m_shared->store->callWriteAs(std::move(ownerId), "load", input, p);
     linkOp(std::move(callOp), std::move(out),
            [kind, id = std::move(id)](Result<Bytes> reply, Completion<DocumentEnvelope> done) mutable {
                if (!reply) {
@@ -363,21 +307,163 @@ Op<DocumentEnvelope> LocalDocuments::load(DocumentKind kind, std::string id, Pri
     return op;
 }
 
-Op<DocumentEnvelope> LocalDocuments::create(DocumentKind, Bytes) {
-    return failed<DocumentEnvelope>(Error{Errc::Unsupported, "create is not in the local backend yet", {}});
+Op<DocumentEnvelope> LocalDocuments::create(DocumentKind kind, Bytes input) {
+    std::string ownerId;
+    std::string defaultProjectId;
+    {
+        std::lock_guard lock(m_shared->mutex);
+        if (m_shared->shuttingDown) {
+            return failed<DocumentEnvelope>(Error{Errc::Cancelled, "Documents is shutting down", {}});
+        }
+        if (!granted(m_shared->grants.writeDocuments, kind)) {
+            return failed<DocumentEnvelope>(Error{Errc::NotGranted, "document grant denied", "writeDocuments"});
+        }
+        ownerId = m_shared->grants.ownerId;
+        defaultProjectId = m_shared->grants.projectId;
+    }
+    if (!m_shared->store->hasWriteProcedure("create")) {
+        return failed<DocumentEnvelope>(Error{Errc::Unsupported, "create is not in the local backend yet", {}});
+    }
+
+    const Json body = Json::parse(textOf(input), nullptr, false);
+    if (body.is_discarded() || !body.is_object()) {
+        return failed<DocumentEnvelope>(Error{Errc::Invalid, "create input is not a JSON object", {}});
+    }
+    Json payload = body;
+    payload["kind"] = saveKindName(kind);
+    if (!defaultProjectId.empty() && !payload.contains("projectId") && !payload.contains("project_id")) {
+        payload["projectId"] = defaultProjectId;
+    }
+
+    Completion<DocumentEnvelope> out;
+    auto op = out.operation();
+    auto callOp = m_shared->store->callWriteAs(std::move(ownerId), "create", payload.dump(), Priority::Interactive);
+    linkOp(std::move(callOp), std::move(out),
+           [shared = m_shared, kind, defaultProjectId = std::move(defaultProjectId)](
+               Result<Bytes> reply, Completion<DocumentEnvelope> done) mutable {
+               if (!reply) {
+                   done.complete(reply.error());
+                   return;
+               }
+               const std::string text = textOf(reply.value());
+               const Json row = Json::parse(text, nullptr, false);
+               if (row.is_discarded() || !row.is_object() || !row.contains("id") || !row["id"].is_string()) {
+                   done.complete(Error{Errc::Corrupt, "create reply is not a JSON object with id", {}});
+                   return;
+               }
+               const std::string createdId = row["id"].get<std::string>();
+               const Revision rev = revisionOf(row);
+               std::string projId = projectIdOf(row);
+               if (projId.empty()) projId = std::move(defaultProjectId);
+               shared->store->changes().publish(datastore::ChangeEvent{
+                   std::string(saveKindName(kind)),
+                   createdId,
+                   std::move(projId),
+                   "created",
+                   rev.updatedAt.empty() ? std::nullopt : std::optional<std::string>(rev.updatedAt),
+                   std::string(shared->store->instanceId()),
+                   rev.schemaVersion,
+               });
+               done.complete(DocumentEnvelope{kind, createdId, rev, bytesOf(text)});
+           });
+    return op;
 }
 
 Op<SaveResult> LocalDocuments::save(SaveRequest request) { return submitSave(m_shared, std::move(request)); }
 
-Op<void> LocalDocuments::remove(DocumentKind, std::string) {
-    return failed<void>(Error{Errc::Unsupported, "remove is not in the local backend yet", {}});
+Op<void> LocalDocuments::remove(DocumentKind kind, std::string id) {
+    std::string ownerId;
+    std::string projectId;
+    {
+        std::lock_guard lock(m_shared->mutex);
+        if (m_shared->shuttingDown) {
+            return failed<void>(Error{Errc::Cancelled, "Documents is shutting down", {}});
+        }
+        if (!granted(m_shared->grants.writeDocuments, kind)) {
+            return failed<void>(Error{Errc::NotGranted, "document grant denied", "writeDocuments"});
+        }
+        ownerId = m_shared->grants.ownerId;
+        projectId = m_shared->grants.projectId;
+    }
+    if (!m_shared->store->hasWriteProcedure("remove")) {
+        return failed<void>(Error{Errc::Unsupported, "remove is not in the local backend yet", {}});
+    }
+
+    const std::string payload = Json{{"kind", saveKindName(kind)}, {"id", id}}.dump();
+    Completion<void> out;
+    auto op = out.operation();
+    auto callOp = m_shared->store->callWriteAs(std::move(ownerId), "remove", payload, Priority::Interactive);
+    linkOp(std::move(callOp), std::move(out),
+           [shared = m_shared, kind, id = std::move(id),
+            projectId = std::move(projectId)](Result<Bytes> reply, Completion<void> done) mutable {
+               if (!reply) {
+                   done.complete(reply.error());
+                   return;
+               }
+               shared->store->changes().publish(datastore::ChangeEvent{
+                   std::string(saveKindName(kind)),
+                   id,
+                   std::move(projectId),
+                   "deleted",
+                   std::nullopt,
+                   std::string(shared->store->instanceId()),
+                   0,
+               });
+               done.complete(Result<void>{});
+           });
+    return op;
+}
+
+Subscription LocalDocuments::watch(WatchFilter filter, std::shared_ptr<Receiver> on, WatchCallback fn) {
+    if (!on || !fn) return {};
+    return m_shared->store->changes().subscribe(
+        std::move(on), [shared = m_shared, filter = std::move(filter), fn = std::move(fn)](datastore::ChangeEvent ev) {
+            if (shared->stop.stop_requested()) return;
+            const auto docKind = documentKindFromChangeKind(ev.kind);
+            if (!docKind.has_value()) return;
+            if (filter.kind.has_value() && *filter.kind != *docKind) return;
+            if (!filter.documentId.empty() && !ev.id.empty() && filter.documentId != ev.id) return;
+            if (!filter.projectId.empty() && !ev.projectId.empty() && filter.projectId != ev.projectId) return;
+
+            {
+                std::lock_guard lock(shared->mutex);
+                if (shared->shuttingDown) return;
+                if (!granted(shared->grants.readDocuments, *docKind) &&
+                    !granted(shared->grants.writeDocuments, *docKind)) {
+                    return;
+                }
+                if (!shared->grants.projectId.empty() && !ev.projectId.empty() &&
+                    shared->grants.projectId != ev.projectId) {
+                    return;
+                }
+            }
+
+            const auto mapped = changeEventFromString(ev.change);
+            if (!mapped.has_value()) return;
+
+            DocumentEvent docEvent;
+            docEvent.kind = *docKind;
+            docEvent.id = std::move(ev.id);
+            docEvent.event = *mapped;
+            if (*mapped != ChangeEvent::Deleted && ev.revision.has_value()) {
+                docEvent.revision.updatedAt = std::move(*ev.revision);
+                docEvent.revision.schemaVersion = ev.schemaVersion;
+            }
+            docEvent.writerInstance = std::move(ev.writerInstanceId);
+            fn(docEvent);
+        });
+}
+
+Subscription LocalDocuments::watch(DocumentKind kind, std::string id, std::shared_ptr<Receiver> on,
+                                   std::function<void(const DocumentEvent&)> fn) {
+    return watch(WatchFilter{kind, {}, std::move(id)}, std::move(on), std::move(fn));
 }
 
 std::string_view LocalDocuments::backend() const noexcept { return "local"; }
 
-bool LocalDocuments::holdsWriterLock() const { return m_shared->writes && m_shared->writes->holdsWriterLock(); }
+bool LocalDocuments::holdsWriterLock() const { return m_shared->store && m_shared->store->holdsWriterLock(); }
 
-std::string_view LocalDocuments::instanceId() const noexcept { return m_shared->instanceId; }
+std::string_view LocalDocuments::instanceId() const noexcept { return m_shared->store->instanceId(); }
 
 DocumentGrants LocalDocuments::grants() const {
     std::lock_guard lock(m_shared->mutex);
@@ -394,9 +480,11 @@ ShutdownStatus LocalDocuments::shutdown(std::chrono::steady_clock::time_point de
         std::lock_guard lock(m_shared->mutex);
         m_shared->shuttingDown = true;
     }
-    const auto writeStatus = m_shared->writes ? m_shared->writes->shutdown(deadline) : ShutdownStatus::Complete;
+    m_shared->stop.request_stop();
+    const auto storeStatus =
+        m_shared->ownsStore && m_shared->store ? m_shared->store->shutdown(deadline) : ShutdownStatus::Complete;
     const auto workStatus = m_ownsWork ? m_work->shutdown(deadline) : ShutdownStatus::Complete;
-    return writeStatus == ShutdownStatus::Complete ? workStatus : writeStatus;
+    return storeStatus == ShutdownStatus::Complete ? workStatus : storeStatus;
 }
 
 std::function<Op<SaveResult>(SaveRequest)> LocalDocuments::saver() const {

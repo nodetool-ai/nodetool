@@ -1,59 +1,26 @@
 #pragma once
 
+#include <nodetool/datastore/datastore.h>
 #include <nodetool/rows/rows.h>
 
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace nodetool::rows::local {
 
-// Immutable after open.
-struct ReadOptions {
-    std::vector<std::uint8_t> bytecode;  // the read module, compiled by compileBundle
-    std::string manifest;                // the module's manifest file
-    std::filesystem::path database;      // the NodeTool SQLite database, opened under query_only
-    std::string userId;
-    std::size_t heapBytes = std::size_t(256) << 20U;
-};
+using ReadOptions = nodetool::datastore::ReadLaneOptions;
+using ReadStats = nodetool::datastore::LaneStats;
+using ReadLane = nodetool::datastore::ReadLane;
+using WatchCallback = std::function<void(const RowEvent&)>;
 
-// Immutable snapshot from read guest startup.
-struct ReadStats {
-    double startMs = 0;         // thread start to a loaded module
-    std::size_t heapBytes = 0;  // the guest heap after load and a collection
-};
-
-// The local Read lane: one thread that owns the read instance of the reads
-// service module and runs one call at a time, in priority order.
-// Thread-safe: m_state->mutex guards the queue, flags, and thread handoff.
-// The lane thread alone touches the QuickJS ModuleRuntime.
-class ReadLane {
-public:
-    // Returns at once. The module loads on the lane in the background.
-    static std::unique_ptr<ReadLane> open(ReadOptions options);
-    ~ReadLane();
-    ReadLane(const ReadLane&) = delete;
-    ReadLane& operator=(const ReadLane&) = delete;
-
-    // The generated transport (generated/reads_module.h) calls this.
-    Op<Bytes> call(std::string procedure, std::string input, Priority priority);
-    // Completes when the module has loaded, or with its load error.
-    Op<ReadStats> started();
-    ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline);
-
-    struct State;
-    explicit ReadLane(std::shared_ptr<State> state);
-
-private:
-    // Shared with the lane thread, which can outlive ReadLane after a timed-out shutdown.
-    std::shared_ptr<State> m_state;
-};
-
-// Immutable after open.
+// Immutable after open. Standalone convenience options for opening LocalRows
+// with its own internally-owned read-only Datastore.
 struct LocalOptions {
     std::filesystem::path database;
     std::vector<std::uint8_t> readBytecode;
@@ -61,17 +28,28 @@ struct LocalOptions {
     std::size_t readHeapBytes = std::size_t(256) << 20U;
 };
 
-// Read-only rows on the local Read lane.
-// Thread-safe: grants mutex guards mutable projectId, and calls forward to the lane.
+// Read-only rows on the local Datastore ReadLane, with in-process watch()
+// notifications backed by Datastore::changes().
+// Thread-safe: m_shared->mutex guards mutable grants and shutdown flag; Datastore
+// is independently thread-safe.
 class LocalRows final : public Rows {
 public:
+    // Borrows a shared app-level Datastore. Shutting down or destroying this
+    // LocalRows does not shut down `store`.
+    // Invalid when `store` is null or `grants.ownerId` is empty.
+    static Result<std::unique_ptr<LocalRows>> open(std::shared_ptr<datastore::Datastore> store, RowGrants grants);
+
+    // Standalone convenience overload: opens an internally-owned read-only Datastore.
     // Invalid without grants.ownerId. NotFound when the database is missing.
     static Result<std::unique_ptr<LocalRows>> open(LocalOptions options, RowGrants grants);
 
-    LocalRows(std::unique_ptr<ReadLane> lane, RowGrants grants, std::string instanceId);
+    struct Shared;
+    explicit LocalRows(std::shared_ptr<Shared> shared);
     ~LocalRows() override;
     LocalRows(const LocalRows&) = delete;
     LocalRows& operator=(const LocalRows&) = delete;
+
+    const std::shared_ptr<datastore::Datastore>& datastore() const noexcept;
 
     // Completes when the read guest has loaded, or with its load error.
     Op<ReadStats> started();
@@ -81,19 +59,26 @@ public:
     Op<Bytes> list(Kind kind, std::string query, Priority priority = Priority::Default) override;
     Op<RowPage> listPage(Kind kind, ListOptions options, Priority priority = Priority::Default) override;
     Op<Bytes> loadDocument(DocumentKind kind, std::string_view id, Priority priority = Priority::Interactive) override;
-    Subscription watch(Kind, std::shared_ptr<Receiver>, std::function<void(const RowEvent&)>) override { return {}; }
+    Subscription watch(Kind kind, std::shared_ptr<Receiver> on, WatchCallback fn) override;
 
     std::string_view backend() const noexcept override { return "local"; }
-    std::string_view instanceId() const noexcept override { return m_instanceId; }
+    std::string_view instanceId() const noexcept override;
     RowGrants grants() const override;
     void setProject(std::string projectId) override;
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) override;
 
 private:
-    mutable std::mutex m_grantsMutex;
-    RowGrants m_grants;
-    const std::string m_instanceId;
-    std::unique_ptr<ReadLane> m_lane;
+    // Shared with watch() callbacks, which may outlive this facade while queued on Receiver.
+    std::shared_ptr<Shared> m_shared;
 };
+
+// Free-function open overloads matching local::open(...) usage.
+inline Result<std::unique_ptr<LocalRows>> open(std::shared_ptr<datastore::Datastore> store, RowGrants grants) {
+    return LocalRows::open(std::move(store), std::move(grants));
+}
+
+inline Result<std::unique_ptr<LocalRows>> open(LocalOptions options, RowGrants grants) {
+    return LocalRows::open(std::move(options), std::move(grants));
+}
 
 } // namespace nodetool::rows::local

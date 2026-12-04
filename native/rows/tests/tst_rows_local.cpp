@@ -4,20 +4,37 @@
 //   tst_rows_local listpage  listPage serializes ListOptions and returns RowPage
 //   tst_rows_local cancel    a read that waits on a locked database ends promptly
 //   tst_rows_local shutdown  shutdown with an open read meets its deadline
-//   tst_rows_local grants    LocalRows opens at once, reads rows, refuses ungranted kinds
+//   tst_rows_local grants        LocalRows opens at once, reads rows, refuses ungranted kinds
+//   tst_rows_local watch         LocalRows::watch receives mapped RowEvents and stops on unsubscribe
+//   tst_rows_local cross_domain  LocalDocuments::save on shared Datastore delivers live RowEvent to LocalRows::watch
+#include <nodetool/datastore/datastore.h>
+#include <nodetool/documents/local.h>
 #include <nodetool/rows/local.h>
 
+#include <nlohmann/json.hpp>
+#include <fcntl.h>
+#include <spawn.h>
 #include <sqlite3.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
+#include <mutex>
+#include <queue>
 #include <string>
 #include <thread>
+#include <vector>
+
+extern char** environ;
 
 namespace {
 
@@ -60,15 +77,35 @@ struct Fixture {
     std::string manifest;
 };
 
+int runProcess(const std::vector<std::string>& args, const fs::path& stdoutFile) {
+    if (args.empty()) return -1;
+    posix_spawn_file_actions_t actions{};
+    if (::posix_spawn_file_actions_init(&actions) != 0) return -1;
+    const std::string outPath = stdoutFile.empty() ? std::string("/dev/null") : stdoutFile.string();
+    (void)::posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, outPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC,
+                                             0600);
+    std::vector<char*> argv;
+    argv.reserve(args.size() + 1);
+    for (const auto& arg : args) argv.push_back(const_cast<char*>(arg.c_str()));
+    argv.push_back(nullptr);
+    pid_t pid = -1;
+    const int rc = ::posix_spawn(&pid, argv[0], &actions, nullptr, argv.data(), environ);
+    (void)::posix_spawn_file_actions_destroy(&actions);
+    if (rc != 0) return -1;
+    int status = 0;
+    while (::waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) return -1;
+    }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
 Fixture makeFixture() {
     Fixture f;
     f.dir = fs::temp_directory_path() / ("rows-local-" + std::to_string(::getpid()));
     fs::remove_all(f.dir);
     fs::create_directories(f.dir);
     f.database = f.dir / "nodetool.sqlite3";
-    const std::string command = std::string("\"") + NODETOOL_NODE_EXECUTABLE + "\" \"" + NODETOOL_READ_FIXTURE_SCRIPT +
-                                "\" \"" + f.database.string() + "\" u1 > /dev/null";
-    CHECK(std::system(command.c_str()) == 0);
+    CHECK(runProcess({NODETOOL_NODE_EXECUTABLE, NODETOOL_READ_FIXTURE_SCRIPT, f.database.string(), "u1"}, {}) == 0);
     const fs::path modules = NODETOOL_ROWS_MODULE_DIR;
     const std::string bytecode = readText(modules / "reads.bin");
     f.bytecode.assign(bytecode.begin(), bytecode.end());
@@ -102,7 +139,7 @@ void loose(const Fixture& f) {
     if (!stats) std::fprintf(stderr, "start: %s\n", stats.error().message.c_str());
     if (stats) {
         std::fprintf(stderr, "read guest start %.0f ms, heap %.1f MiB\n", stats.value().startMs,
-                     double(stats.value().heapBytes) / (1 << 20));
+                     static_cast<double>(stats.value().heapBytes) / static_cast<double>(1U << 20U));
     }
     auto listed = std::move(first).wait();
     CHECK(listed.has_value());
@@ -209,7 +246,7 @@ void lockedRead(const Fixture& f, bool shutdown) {
     }
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - from).count();
     std::fprintf(stderr, "%s returned in %lld ms\n", shutdown ? "shutdown" : "cancel", static_cast<long long>(ms));
-    CHECK(ms < 500 * kSlow);
+    CHECK(ms < static_cast<long long>(500) * kSlow);
     if (lock) {
         sqlite3_exec(lock, "rollback", nullptr, nullptr, nullptr);
         sqlite3_close(lock);
@@ -250,9 +287,228 @@ void grants(const Fixture& f) {
     CHECK(rows->shutdown(Clock::now() + std::chrono::seconds(2 * kSlow)) == ShutdownStatus::Complete);
 }
 
+// Thread-safe queue receiver driven from the test thread.
+class ManualReceiver final : public Receiver {
+public:
+    void post(std::function<void()> fn) override {
+        {
+            std::lock_guard lock(m_mutex);
+            m_queue.push(std::move(fn));
+        }
+        m_cv.notify_all();
+    }
+    bool waitAndDrainOne(std::chrono::milliseconds timeout) {
+        std::function<void()> fn;
+        {
+            std::unique_lock lock(m_mutex);
+            if (!m_cv.wait_for(lock, timeout, [this] { return !m_queue.empty(); })) return false;
+            fn = std::move(m_queue.front());
+            m_queue.pop();
+        }
+        fn();
+        return true;
+    }
+    std::size_t drainAll() {
+        std::size_t count = 0;
+        for (;;) {
+            std::function<void()> fn;
+            {
+                std::lock_guard lock(m_mutex);
+                if (m_queue.empty()) break;
+                fn = std::move(m_queue.front());
+                m_queue.pop();
+            }
+            fn();
+            ++count;
+        }
+        return count;
+    }
+
+private:
+    std::mutex m_mutex;
+    std::condition_variable m_cv;
+    std::queue<std::function<void()>> m_queue;
+};
+
+void watchLocal(const Fixture& f) {
+    datastore::DatastoreOptions dsOpts;
+    dsOpts.database = f.database;
+    dsOpts.readBytecode = f.bytecode;
+    dsOpts.readManifest = f.manifest;
+    dsOpts.userId = "u1";
+
+    auto storeRes = datastore::Datastore::open(std::move(dsOpts));
+    CHECK(storeRes.has_value());
+    if (!storeRes) return;
+    auto store = std::move(storeRes).value();
+
+    RowGrants g;
+    g.ownerId = "u1";
+    g.readRows = {Kind::Asset, Kind::Timeline, Kind::ImageDocument};
+    auto rowsRes = local::open(store, g);
+    CHECK(rowsRes.has_value());
+    if (!rowsRes) return;
+    auto rows = std::move(rowsRes).value();
+    CHECK(rows->instanceId() == store->instanceId());
+
+    auto assetRx = std::make_shared<ManualReceiver>();
+    auto sketchRx = std::make_shared<ManualReceiver>();
+    auto ungrantedRx = std::make_shared<ManualReceiver>();
+    std::vector<RowEvent> assetEvents;
+    std::vector<RowEvent> sketchEvents;
+    std::vector<RowEvent> ungrantedEvents;
+
+    {
+        auto subAsset = rows->watch(Kind::Asset, assetRx,
+                                    [&assetEvents](const RowEvent& ev) { assetEvents.push_back(ev); });
+        auto subSketch = rows->watch(Kind::ImageDocument, sketchRx,
+                                     [&sketchEvents](const RowEvent& ev) { sketchEvents.push_back(ev); });
+        auto subUngranted = rows->watch(Kind::Workflow, ungrantedRx,
+                                        [&ungrantedEvents](const RowEvent& ev) { ungrantedEvents.push_back(ev); });
+
+        store->changes().publish(
+            datastore::ChangeEvent{"asset", "a-1", "p1", "created", "2026-12-04T00:00:01Z", "inst-x", 0});
+        store->changes().publish(
+            datastore::ChangeEvent{"sketch", "sk-1", "p1", "updated", "2026-12-04T00:00:02Z", "inst-x", 2});
+        store->changes().publish(
+            datastore::ChangeEvent{"asset", "a-1", "p1", "deleted", std::nullopt, "inst-x", 0});
+        // Ungranted kind must be filtered out.
+        store->changes().publish(
+            datastore::ChangeEvent{"workflow", "wf-1", "p1", "created", "2026-12-04T00:00:03Z", "inst-x", 0});
+
+        CHECK(assetRx->waitAndDrainOne(std::chrono::milliseconds(500 * kSlow)));
+        CHECK(assetRx->waitAndDrainOne(std::chrono::milliseconds(500 * kSlow)));
+        CHECK(sketchRx->waitAndDrainOne(std::chrono::milliseconds(500 * kSlow)));
+        (void)assetRx->drainAll();
+        (void)sketchRx->drainAll();
+        (void)ungrantedRx->drainAll();
+
+        CHECK(assetEvents.size() == 2);
+        if (assetEvents.size() == 2) {
+            CHECK(assetEvents[0].kind == Kind::Asset && assetEvents[0].id == "a-1" &&
+                  assetEvents[0].event == ChangeEvent::Created &&
+                  assetEvents[0].revision.updatedAt == "2026-12-04T00:00:01Z" &&
+                  assetEvents[0].writerInstance == "inst-x");
+            CHECK(assetEvents[1].kind == Kind::Asset && assetEvents[1].id == "a-1" &&
+                  assetEvents[1].event == ChangeEvent::Deleted && assetEvents[1].revision.updatedAt.empty());
+        }
+        CHECK(sketchEvents.size() == 1);
+        if (sketchEvents.size() == 1) {
+            CHECK(sketchEvents[0].kind == Kind::ImageDocument && sketchEvents[0].id == "sk-1" &&
+                  sketchEvents[0].event == ChangeEvent::Updated && sketchEvents[0].revision.schemaVersion == 2);
+        }
+        CHECK(ungrantedEvents.empty());
+    }
+
+    // After Subscription drop, subsequent events are silenced.
+    store->changes().publish(datastore::ChangeEvent{"asset", "a-2", "p1", "created", std::nullopt, "inst-x", 0});
+    (void)assetRx->drainAll();
+    CHECK(assetEvents.size() == 2);
+
+    CHECK(rows->shutdown(Clock::now() + std::chrono::seconds(2 * kSlow)) == ShutdownStatus::Complete);
+    CHECK(store->shutdown(Clock::now() + std::chrono::seconds(2 * kSlow)) == ShutdownStatus::Complete);
+}
+
+void crossDomain(const Fixture& f) {
+    // Build a real write fixture with a project, folder, and timeline, then open ONE shared
+    // Datastore with both write and read modules, compose LocalDocuments + LocalRows, and
+    // prove LocalDocuments::save() immediately delivers a live RowEvent to LocalRows::watch()!
+    const fs::path dbPath = f.dir / "cross-domain.sqlite3";
+    const fs::path folder = f.dir / "project";
+    const fs::path outJson = f.dir / "write-fixture.json";
+    CHECK(runProcess({NODETOOL_NODE_EXECUTABLE, NODETOOL_WRITE_FIXTURE_SCRIPT, dbPath.string(), folder.string(), "u1"},
+                     outJson) == 0);
+    const auto made = nlohmann::json::parse(readText(outJson));
+    const std::string timelineId = made.at("timelineId");
+    const std::string updatedAt = made.at("updatedAt");
+
+    datastore::DatastoreOptions dsOpts;
+    dsOpts.database = dbPath;
+    dsOpts.writeModuleDir = NODETOOL_DOCUMENTS_MODULE_DIR;
+    dsOpts.readModuleDir = NODETOOL_ROWS_MODULE_DIR;
+    dsOpts.userId = "u1";
+    dsOpts.projectFolders = {folder};
+    dsOpts.appName = "nodetool-cross-domain";
+
+    auto storeRes = datastore::Datastore::open(std::move(dsOpts));
+    CHECK(storeRes.has_value());
+    if (!storeRes) return;
+    auto store = std::move(storeRes).value();
+    CHECK(store->holdsWriterLock());
+
+    documents::DocumentGrants docGrants;
+    docGrants.ownerId = "u1";
+    docGrants.readDocuments = {documents::DocumentKind::Timeline};
+    docGrants.writeDocuments = {documents::DocumentKind::Timeline};
+    auto docsRes = documents::local::open(store, documents::local::LocalDocumentsOptions{docGrants, nullptr});
+    CHECK(docsRes.has_value());
+    if (!docsRes) return;
+    auto docs = std::move(docsRes).value();
+
+    RowGrants rowGrants;
+    rowGrants.ownerId = "u1";
+    rowGrants.readRows = {Kind::Timeline};
+    rowGrants.readDocuments = {DocumentKind::Timeline};
+    auto rowsRes = local::open(store, rowGrants);
+    CHECK(rowsRes.has_value());
+    if (!rowsRes) return;
+    auto rows = std::move(rowsRes).value();
+
+    auto rx = std::make_shared<ManualReceiver>();
+    std::vector<RowEvent> received;
+    auto sub = rows->watch(Kind::Timeline, rx, [&received](const RowEvent& ev) { received.push_back(ev); });
+
+    const std::string payload =
+        nlohmann::json{{"document",
+                        {{"tracks", nlohmann::json::array()},
+                         {"clips", nlohmann::json::array()},
+                         {"markers", nlohmann::json::array({{{"id", "m1"}, {"timeMs", 0}, {"label", "cross-domain-edit"}}})}}}}
+            .dump();
+    std::vector<std::byte> payloadBytes(payload.size());
+    for (std::size_t i = 0; i < payload.size(); ++i) payloadBytes[i] = static_cast<std::byte>(payload[i]);
+
+    documents::SaveRequest saveReq;
+    saveReq.kind = documents::DocumentKind::Timeline;
+    saveReq.id = timelineId;
+    saveReq.mutationId = std::string(32, 'c');
+    saveReq.base = {updatedAt, 0};
+    saveReq.body = Bytes(std::move(payloadBytes));
+
+    auto saved = std::move(docs->save(std::move(saveReq))).wait();
+    CHECK(saved.has_value());
+    if (!saved) {
+        std::fprintf(stderr, "cross_domain save failed: %s\n", saved.error().message.c_str());
+        return;
+    }
+
+    CHECK(rx->waitAndDrainOne(std::chrono::milliseconds(500 * kSlow)));
+    CHECK(received.size() == 1);
+    if (received.size() == 1) {
+        CHECK(received[0].kind == Kind::Timeline);
+        CHECK(received[0].id == timelineId);
+        CHECK(received[0].event == ChangeEvent::Updated);
+        CHECK(received[0].revision.updatedAt == saved.value().revision.updatedAt);
+        CHECK(received[0].writerInstance == store->instanceId());
+    }
+
+    // And LocalRows reads the committed edit from the same shared SQLite DB.
+    auto fetched = std::move(rows->loadDocument(DocumentKind::Timeline, timelineId)).wait();
+    CHECK(fetched.has_value());
+    if (fetched) {
+        CHECK(text(fetched.value()).find("cross-domain-edit") != std::string::npos);
+    }
+
+    sub = Subscription{};
+    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(2 * kSlow)) == ShutdownStatus::Complete);
+    CHECK(rows->shutdown(Clock::now() + std::chrono::seconds(2 * kSlow)) == ShutdownStatus::Complete);
+    CHECK(store->holdsWriterLock());  // borrowed facades never shut down shared Datastore
+    CHECK(store->shutdown(Clock::now() + std::chrono::seconds(5 * kSlow)) == ShutdownStatus::Complete);
+    CHECK(!store->holdsWriterLock());
+}
+
 } // namespace
 
-int main(int argc, char** argv) {
+int main(int argc, char** argv) try {
     const std::string which = argc > 1 ? argv[1] : "loose";
     const Fixture f = makeFixture();
     if (which == "loose") loose(f);
@@ -260,7 +516,15 @@ int main(int argc, char** argv) {
     if (which == "cancel") lockedRead(f, false);
     if (which == "shutdown") lockedRead(f, true);
     if (which == "grants") grants(f);
+    if (which == "watch") watchLocal(f);
+    if (which == "cross_domain") crossDomain(f);
     fs::remove_all(f.dir);
     std::fprintf(stderr, "%s: %d failure(s)\n", which.c_str(), failures);
     return failures == 0 ? 0 : 1;
+} catch (const std::exception& error) {
+    std::fprintf(stderr, "unhandled exception: %s\n", error.what());
+    return 1;
+} catch (...) {
+    std::fprintf(stderr, "unhandled unknown exception\n");
+    return 1;
 }

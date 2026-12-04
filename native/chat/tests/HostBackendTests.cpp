@@ -64,8 +64,9 @@ class HostBackendTests : public QObject {
   QTemporaryDir settingsDir;
   std::unique_ptr<fake_vendor::Server> server;
   std::unique_ptr<fake_vendor::Server> openai;
-  // The test app's local Host, when a test opens one. Declared before the
-  // backend so it outlives the backend's settings calls.
+  // Shared app-level datastore composed into LocalDocuments and Settings;
+  // declared before domain facades and backend so it outlives their calls.
+  std::shared_ptr<nodetool::datastore::Datastore> datastore;
   std::unique_ptr<nodetool::documents::local::LocalDocuments> localDocuments;
   // Declared before the session so it outlives it.
   std::unique_ptr<HostProviderChatBackend> backend;
@@ -91,14 +92,18 @@ class HostBackendTests : public QObject {
     session.reset();
     backend.reset();
     localDocuments.reset();
+    datastore.reset();
     std::unique_ptr<nodetool::Settings> settings;
     if (dataDir.isEmpty()) {
       settings = nodetool::settings::memory(rules);
     } else {
-      auto opened = openTestAppHost(dataDir.toStdString(), NODETOOL_SERVICE_MODULE_DIR);
+      auto opened = openTestAppDatastore(dataDir.toStdString(), NODETOOL_SERVICE_MODULE_DIR);
       QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
-      localDocuments = std::move(opened).value();
-      settings = openTestAppSettings(*localDocuments);
+      datastore = std::move(opened).value();
+      auto openedDocs = openTestAppDocuments(datastore);
+      QVERIFY2(openedDocs.has_value(), openedDocs ? "" : openedDocs.error().message.c_str());
+      localDocuments = std::move(openedDocs).value();
+      settings = openTestAppSettings(*datastore);
     }
     QSettings(QSettings::IniFormat, QSettings::UserScope, "NodeTool",
               "ModelPicker").clear();
@@ -134,6 +139,7 @@ private slots:
     session.reset();
     backend.reset();
     localDocuments.reset();
+    datastore.reset();
     server.reset();
     openai.reset();
   }
@@ -297,6 +303,7 @@ private slots:
     session.reset();
     backend.reset();
     localDocuments.reset();
+    datastore.reset();
   }
   // A key saved in the chat's key card reaches the provider, and still does
   // after a restart. No environment variable is read.
@@ -411,18 +418,20 @@ private slots:
     QTemporaryDir data;
     QVERIFY(data.isValid());
     const std::filesystem::path dataDir = data.filePath("locked-data").toStdString();
-    auto opened = openTestAppHost(dataDir, NODETOOL_SERVICE_MODULE_DIR);
+    auto opened = openTestAppDatastore(dataDir, NODETOOL_SERVICE_MODULE_DIR);
     QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
-    auto docs = std::move(opened).value();
-    QVERIFY(docs->holdsWriterLock());
-    auto appSettings = openTestAppSettings(*docs);
+    auto store = std::move(opened).value();
+    QVERIFY(store->holdsWriterLock());
+    auto docs = openTestAppDocuments(store);
+    QVERIFY2(docs.has_value(), docs ? "" : docs.error().message.c_str());
+    auto appSettings = openTestAppSettings(*store);
 
     auto localSet = appSettings->setToolRule("web_fetch", nodetool::ToolRule::AlwaysAllow).wait();
     QVERIFY2(localSet.has_value(), localSet ? "" : localSet.error().message.c_str());
     QCOMPARE(localSet.value(), (std::vector<std::string>{"web_fetch"}));
 
     // Second open on the same dataDir fails immediately with Busy and clear guidance.
-    auto second = openTestAppHost(dataDir, NODETOOL_SERVICE_MODULE_DIR);
+    auto second = openTestAppDatastore(dataDir, NODETOOL_SERVICE_MODULE_DIR);
     QVERIFY(!second.has_value());
     QCOMPARE(second.error().code, nodetool::Errc::Busy);
     QCOMPARE(second.error().subject, std::string("writer_locked"));
@@ -440,9 +449,10 @@ private slots:
 
     // Closing the first host releases writer.lock so a new host opens cleanly.
     appSettings.reset();
-    docs.reset();
+    docs.value().reset();
+    store.reset();
 
-    auto reopened = openTestAppHost(dataDir, NODETOOL_SERVICE_MODULE_DIR);
+    auto reopened = openTestAppDatastore(dataDir, NODETOOL_SERVICE_MODULE_DIR);
     QVERIFY2(reopened.has_value(), reopened ? "" : reopened.error().message.c_str());
     auto reopenedSettings = openTestAppSettings(*reopened.value());
     auto rulesAfter = reopenedSettings->alwaysAllowed().wait();

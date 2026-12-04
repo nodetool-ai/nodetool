@@ -34,23 +34,27 @@ if(NOT MSVC)
     target_compile_options(nodetool_rows_fake PRIVATE -Wall -Wextra)
 endif()
 
-# Local QuickJS guest implementation. Qt-free.
+# Local QuickJS guest implementation via nodetool_datastore. Qt-free.
 if(NODETOOL_ROWS_BUILD_LOCAL)
-    if(NOT TARGET nodetool_graph_runner)
-        add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../graph-runner
-            ${CMAKE_CURRENT_BINARY_DIR}/graph-runner EXCLUDE_FROM_ALL)
+    if(NOT TARGET nodetool_datastore)
+        set(_rows_saved_build_testing "${BUILD_TESTING}")
+        set(BUILD_TESTING OFF)
+        add_subdirectory(../datastore datastore EXCLUDE_FROM_ALL)
+        set(BUILD_TESTING "${_rows_saved_build_testing}")
     endif()
     add_library(nodetool_rows_local STATIC src/local.cpp)
     target_include_directories(nodetool_rows_local PUBLIC include PRIVATE src)
     target_link_libraries(nodetool_rows_local
-        PUBLIC nodetool_rows
-        PRIVATE nodetool_graph_runner gr_sqlite nlohmann_json::nlohmann_json Threads::Threads)
+        PUBLIC nodetool_rows nodetool_datastore
+        PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
     if(NOT MSVC)
         target_compile_options(nodetool_rows_local PRIVATE -Wall -Wextra)
     endif()
 
     find_program(NODETOOL_ROWS_NODE node REQUIRED)
     set(NODETOOL_ROWS_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules")
+    set_target_properties(nodetool_rows_local PROPERTIES
+        NODETOOL_ROWS_MODULE_DIR "${NODETOOL_ROWS_MODULE_DIR}")
     file(GLOB_RECURSE ROWS_MODULE_INPUTS CONFIGURE_DEPENDS
         ${CMAKE_CURRENT_LIST_DIR}/../../packages/document-services/dist/reads/*.js
         ${CMAKE_CURRENT_LIST_DIR}/../../packages/models/dist/*.js
@@ -115,15 +119,29 @@ if(BUILD_TESTING)
     endforeach()
 
     if(NODETOOL_ROWS_BUILD_LOCAL)
+        if(NOT TARGET nodetool_documents_local)
+            set(_rows_saved_build_testing "${BUILD_TESTING}")
+            set(BUILD_TESTING OFF)
+            set(NODETOOL_DOCUMENTS_BUILD_LOCAL ON)
+            set(NODETOOL_DOCUMENTS_BUILD_SERVER OFF)
+            add_subdirectory(../documents documents EXCLUDE_FROM_ALL)
+            set(BUILD_TESTING "${_rows_saved_build_testing}")
+        endif()
+        get_target_property(_rows_documents_module_dir nodetool_documents_local NODETOOL_DOCUMENTS_MODULE_DIR)
+        if(NOT _rows_documents_module_dir)
+            set(_rows_documents_module_dir "${CMAKE_CURRENT_BINARY_DIR}/documents/modules")
+        endif()
         add_executable(tst_rows_local tests/tst_rows_local.cpp)
-        add_dependencies(tst_rows_local rows_read_module_bundle)
+        add_dependencies(tst_rows_local rows_read_module_bundle documents_write_module_bundle)
         target_compile_definitions(tst_rows_local PRIVATE
             NODETOOL_ROWS_MODULE_DIR="${NODETOOL_ROWS_MODULE_DIR}"
+            NODETOOL_DOCUMENTS_MODULE_DIR="${_rows_documents_module_dir}"
             NODETOOL_READ_FIXTURE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/tests/make-read-fixture.mjs"
+            NODETOOL_WRITE_FIXTURE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/../documents/tests/make-write-fixture.mjs"
             NODETOOL_NODE_EXECUTABLE="${NODETOOL_ROWS_NODE}")
         target_link_libraries(tst_rows_local
-            PRIVATE nodetool_rows_local nodetool_graph_runner gr_sqlite nlohmann_json::nlohmann_json)
-        foreach(case IN ITEMS loose listpage cancel shutdown grants)
+            PRIVATE nodetool_rows_local nodetool_documents_local gr_sqlite nlohmann_json::nlohmann_json Threads::Threads)
+        foreach(case IN ITEMS loose listpage cancel shutdown grants watch cross_domain)
             add_test(NAME rows_local_${case} COMMAND tst_rows_local ${case})
             set_tests_properties(rows_local_${case} PROPERTIES TIMEOUT 120)
         endforeach()

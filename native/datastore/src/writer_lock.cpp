@@ -1,4 +1,4 @@
-#include <nodetool/documents/writer_lock.h>
+#include <nodetool/datastore/writer_lock.h>
 
 #include <nlohmann/json.hpp>
 
@@ -23,7 +23,7 @@
 #include <unistd.h>
 #endif
 
-namespace nodetool::documents {
+namespace nodetool::datastore {
 namespace {
 
 std::int64_t currentPid() noexcept {
@@ -152,6 +152,24 @@ private:
     HANDLE m_handle = INVALID_HANDLE_VALUE;
 };
 
+// Agreed 1-byte lock sentinel outside the metadata bytes [0, 4096) so a losing
+// Windows process can still read holder metadata on ERROR_LOCK_VIOLATION.
+// Must match WRITER_LOCK_WIN_OFFSET / WRITER_LOCK_WIN_LENGTH in packages/config/src/writer-lock.ts.
+constexpr DWORD kWinLockOffset = 0x40000000UL;
+constexpr DWORD kWinLockLength = 1UL;
+
+std::string readHolderMetadata(HANDLE handle) noexcept {
+    LARGE_INTEGER zero{};
+    if (!::SetFilePointerEx(handle, zero, nullptr, FILE_BEGIN)) return {};
+    std::string out(4096, '\0');
+    DWORD got = 0;
+    if (!::ReadFile(handle, out.data(), static_cast<DWORD>(out.size()), &got, nullptr) || got == 0) {
+        return {};
+    }
+    out.resize(got);
+    return out;
+}
+
 void writeLockMetadata(HANDLE handle, const std::string& text) noexcept {
     LARGE_INTEGER zero{};
     if (!::SetFilePointerEx(handle, zero, nullptr, FILE_BEGIN)) return;
@@ -208,7 +226,8 @@ void WriterLock::release() noexcept {
         }
     }
     OVERLAPPED overlapped{};
-    (void)::UnlockFileEx(handle, 0, MAXDWORD, MAXDWORD, &overlapped);
+    overlapped.Offset = kWinLockOffset;
+    (void)::UnlockFileEx(handle, 0, kWinLockLength, 0, &overlapped);
     (void)::CloseHandle(handle);
 #else
     struct stat st{};
@@ -262,11 +281,12 @@ Result<WriterLock> WriterLock::acquire(const std::filesystem::path& dataDir, std
                      "writer_locked"};
     }
     OVERLAPPED overlapped{};
-    if (!::LockFileEx(handle.get(), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, MAXDWORD, MAXDWORD,
+    overlapped.Offset = kWinLockOffset;
+    if (!::LockFileEx(handle.get(), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, kWinLockLength, 0,
                       &overlapped)) {
         const DWORD err = ::GetLastError();
         if (err == ERROR_LOCK_VIOLATION) {
-            return Error{Errc::Busy, formatLockedErrorMessage({}), "writer_locked", false};
+            return Error{Errc::Busy, formatLockedErrorMessage(readHolderMetadata(handle.get())), "writer_locked", false};
         }
         return Error{Errc::Internal,
                      "failed to lock writer.lock: " +
@@ -315,4 +335,4 @@ Result<WriterLock> WriterLock::acquire(const std::filesystem::path& dataDir, std
 #endif
 }
 
-} // namespace nodetool::documents
+} // namespace nodetool::datastore

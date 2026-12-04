@@ -63,7 +63,9 @@ int main(int argc, char *argv[]) try {
   parser.process(app);
 
   const auto backendName = parser.value(QStringLiteral("backend"));
-  // Declared before the backend so it outlives the backend's settings calls.
+  // Shared app-level datastore composed into LocalDocuments and Settings;
+  // declared before domain facades and backend so it outlives their calls.
+  std::shared_ptr<nodetool::datastore::Datastore> datastore;
   std::unique_ptr<nodetool::documents::local::LocalDocuments> localDocuments;
   std::unique_ptr<nt::chat::ChatBackend> backend;
   if (backendName == QStringLiteral("host")) {
@@ -87,7 +89,7 @@ int main(int argc, char *argv[]) try {
         std::move(items), {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY"});
     // Tool rules and settings live in the local database of the app's data
     // folder. The first start creates and migrates it.
-    auto opened = nt::chat::openTestAppHost(
+    auto opened = nt::chat::openTestAppDatastore(
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toStdString(),
         NODETOOL_SERVICE_MODULE_DIR);
     if (!opened) {
@@ -98,8 +100,14 @@ int main(int argc, char *argv[]) try {
       }
       return 2;
     }
-    localDocuments = std::move(opened).value();
-    auto settings = nt::chat::openTestAppSettings(*localDocuments);
+    datastore = std::move(opened).value();
+    auto openedDocs = nt::chat::openTestAppDocuments(datastore);
+    if (!openedDocs) {
+      qCritical("Cannot open local documents: %s", openedDocs.error().message.c_str());
+      return 2;
+    }
+    localDocuments = std::move(openedDocs).value();
+    auto settings = nt::chat::openTestAppSettings(*datastore);
     auto host = std::make_unique<nt::chat::HostProviderChatBackend>(
         std::move(options), std::move(secrets), std::move(settings));
     if (!host->openError().isEmpty()) {

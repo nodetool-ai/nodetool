@@ -38,11 +38,13 @@ if(NOT TARGET nodetool_documents_fake)
     endif()
 endif()
 
-# Ensure graph-runner (which also supplies nlohmann_json when enabled) is configured first.
+# Ensure datastore (which supplies graph-runner, sqlite, and nlohmann_json) is configured first.
 if(NODETOOL_DOCUMENTS_BUILD_LOCAL)
-    if(NOT TARGET nodetool_graph_runner)
-        add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../graph-runner
-            ${CMAKE_CURRENT_BINARY_DIR}/graph-runner EXCLUDE_FROM_ALL)
+    if(NOT TARGET nodetool_datastore)
+        set(_documents_saved_build_testing "${BUILD_TESTING}")
+        set(BUILD_TESTING OFF)
+        add_subdirectory(../datastore datastore EXCLUDE_FROM_ALL)
+        set(BUILD_TESTING "${_documents_saved_build_testing}")
     endif()
 endif()
 
@@ -79,16 +81,14 @@ if(NODETOOL_DOCUMENTS_BUILD_SERVER AND NOT TARGET nodetool_documents_server)
     endif()
 endif()
 
-# Local QuickJS guest + exclusive writer.lock implementation. Qt-free, network-free.
+# Local QuickJS guest + exclusive writer.lock implementation via nodetool_datastore. Qt-free, network-free.
 if(NODETOOL_DOCUMENTS_BUILD_LOCAL AND NOT TARGET nodetool_documents_local)
     add_library(nodetool_documents_local STATIC
-        src/writer_lock.cpp
-        src/write_lane.cpp
         src/local.cpp)
     target_include_directories(nodetool_documents_local PUBLIC include PRIVATE src)
     target_link_libraries(nodetool_documents_local
-        PUBLIC nodetool_documents
-        PRIVATE nodetool_graph_runner gr_sqlite nlohmann_json::nlohmann_json Threads::Threads)
+        PUBLIC nodetool_documents nodetool_datastore
+        PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
     if(NOT MSVC)
         target_compile_options(nodetool_documents_local PRIVATE -Wall -Wextra)
     endif()
@@ -177,7 +177,7 @@ if(BUILD_TESTING)
         if(NOT MSVC)
             target_compile_options(tst_documents_local PRIVATE -Wall -Wextra)
         endif()
-        foreach(case IN ITEMS save schema settings create lock)
+        foreach(case IN ITEMS save schema settings create lock watch)
             add_test(NAME documents_local_${case} COMMAND tst_documents_local ${case})
             set_tests_properties(documents_local_${case} PROPERTIES TIMEOUT 180)
         endforeach()

@@ -1,0 +1,913 @@
+#include <nodetool/datastore/datastore.h>
+
+#include "nodetool/module_runtime.h"
+
+#include <nlohmann/json.hpp>
+#include <sqlite3.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstring>
+#include <deque>
+#include <fstream>
+#include <iterator>
+#include <mutex>
+#include <optional>
+#include <random>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <thread>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+namespace nodetool::datastore {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+using Json = nlohmann::json;
+
+std::string pathToUtf8(const std::filesystem::path& path) {
+    const auto u8 = path.u8string();
+    return {reinterpret_cast<const char*>(u8.data()), u8.size()};  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 bytes
+}
+
+std::filesystem::path canonicalDatabasePath(const std::filesystem::path& database) {
+    if (database.empty()) return {};
+    std::error_code ec;
+    auto canonical = std::filesystem::weakly_canonical(database, ec);
+    if (!ec && !canonical.empty()) return canonical;
+    ec.clear();
+    auto abs = std::filesystem::absolute(database, ec);
+    if (!ec && !abs.empty()) return abs.lexically_normal();
+    return database.lexically_normal();
+}
+
+std::string newInstanceId() {
+    std::random_device random;
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::string id;
+    id.reserve(32);
+    for (int i = 0; i < 32; ++i) id.push_back(kHex[random() & 0xfU]);
+    return id;
+}
+
+std::optional<std::string> readFileText(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return std::nullopt;
+    return std::string(std::istreambuf_iterator<char>(in), {});
+}
+
+Errc errcOf(std::string_view code) {
+    if (code == "Cancelled") return Errc::Cancelled;
+    if (code == "Invalid") return Errc::Invalid;
+    if (code == "NotFound") return Errc::NotFound;
+    if (code == "NotGranted") return Errc::NotGranted;
+    if (code == "Conflict") return Errc::Conflict;
+    if (code == "Unauthorized") return Errc::Unauthorized;
+    if (code == "Unsupported") return Errc::Unsupported;
+    return Errc::Internal;
+}
+
+Bytes bytesOf(const std::string& text) {
+    std::vector<std::byte> out(text.size());
+    if (!text.empty()) {
+        std::memcpy(out.data(), text.data(), text.size());
+    }
+    return Bytes(std::move(out));
+}
+
+std::string textOf(const Bytes& bytes) {
+    const auto view = bytes.view();
+    return {reinterpret_cast<const char*>(view.data()), view.size()};  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 JSON bytes
+}
+
+template<class T> Op<T> failed(Error error) {
+    Completion<T> completion;
+    auto op = completion.operation();
+    completion.complete(std::move(error));
+    return op;
+}
+
+std::optional<std::unordered_set<std::string>> parseManifestProcedures(std::string_view manifestJson) {
+    if (manifestJson.empty()) return std::nullopt;
+    try {
+        const auto parsed = gr::ModuleManifest::parse(manifestJson);
+        std::unordered_set<std::string> names;
+        names.reserve(parsed.procedures.size());
+        for (const auto& proc : parsed.procedures) {
+            names.insert(proc.name);
+        }
+        return names;
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+struct CancelTaskState {
+    std::weak_ptr<nodetool::detail::TaskState> inner;
+    void operator()() const {
+        if (auto state = inner.lock()) state->cancel(false);
+    }
+};
+
+struct CancelWithOuter {
+    std::weak_ptr<nodetool::detail::TaskState> inner;
+    Completion<Bytes> out;
+    void operator()() const {
+        out.cancel();
+        if (auto state = inner.lock()) state->cancel(false);
+    }
+};
+
+Op<Bytes> attachExternalStop(Op<Bytes> innerOp, std::stop_token externalStop) {
+    if (!externalStop.stop_possible()) return innerOp;
+    if (externalStop.stop_requested()) {
+        return failed<Bytes>(nodetool::detail::cancelled());
+    }
+    struct StopGuards {
+        std::optional<std::stop_callback<CancelTaskState>> opStop;
+        std::optional<std::stop_callback<CancelWithOuter>> extStop;
+    };
+    Completion<Bytes> out;
+    auto op = out.operation();
+    // Shared between the calling frame and the forward lambda so the stop callbacks
+    // outlive emplace() and destroy cleanly after completion without races.
+    auto guards = std::make_shared<StopGuards>();
+    auto inner = std::move(innerOp).forward([out, guards](Result<Bytes> value) mutable {
+        out.complete(std::move(value));
+    });
+    guards->opStop.emplace(out.stopToken(), CancelTaskState{inner});
+    guards->extStop.emplace(externalStop, CancelWithOuter{std::move(inner), out});
+    return op;
+}
+
+Result<std::filesystem::path> resolveDatabasePath(const DatastoreOptions& options) {
+    std::filesystem::path db = options.database;
+    if (db.empty() && !options.dataDir.empty()) {
+        db = options.dataDir / "nodetool.sqlite3";
+    }
+    if (db.empty()) {
+        return Error{Errc::Invalid, "Datastore requires database or dataDir", "database"};
+    }
+    return db;
+}
+
+struct LoadedBundle {
+    std::vector<std::uint8_t> bytecode;
+    std::string manifest;
+};
+
+Result<std::optional<LoadedBundle>> loadBundle(const std::vector<std::uint8_t>& inlineBytecode,
+                                               const std::string& inlineManifest,
+                                               const std::filesystem::path& moduleDir, const char* binName,
+                                               const char* manifestName) {
+    if (!inlineBytecode.empty()) {
+        return std::optional<LoadedBundle>(LoadedBundle{inlineBytecode, inlineManifest});
+    }
+    if (moduleDir.empty()) {
+        return std::optional<LoadedBundle>(std::nullopt);
+    }
+    const auto binPath = moduleDir / binName;
+    const auto binText = readFileText(binPath);
+    if (!binText) {
+        return Error{Errc::NotFound, "no service module file " + pathToUtf8(binPath), binName};
+    }
+    const auto manifestPath = moduleDir / manifestName;
+    const auto manifestText = readFileText(manifestPath);
+    if (!manifestText) {
+        return Error{Errc::NotFound, "no service module file " + pathToUtf8(manifestPath), manifestName};
+    }
+    std::vector<std::uint8_t> bytes(binText->begin(), binText->end());
+    return std::optional<LoadedBundle>(LoadedBundle{std::move(bytes), *manifestText});
+}
+
+} // namespace
+
+bool hasLocalWriteSchema(const std::filesystem::path& database) {
+    sqlite3* raw = nullptr;
+    const std::string utf8Path = pathToUtf8(database);
+    const int opened = sqlite3_open_v2(utf8Path.c_str(), &raw, SQLITE_OPEN_READONLY, nullptr);
+    const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, &sqlite3_close);
+    if (opened != SQLITE_OK) return false;
+
+    static constexpr std::array<std::string_view, 9> kRequiredColumns = {
+        "id",
+        "kind",
+        "document_id",
+        "mutation_id",
+        "result_updated_at",
+        "schema_version",
+        "stripped_json",
+        "left_file_json",
+        "created_at",
+    };
+    std::array<bool, kRequiredColumns.size()> found{};
+
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db.get(), "PRAGMA table_info(document_mutations)", -1, &stmt, nullptr) != SQLITE_OK) {
+        return false;
+    }
+    const std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> owned(stmt, &sqlite3_finalize);
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        const auto* rawName = sqlite3_column_text(stmt, 1);
+        if (rawName == nullptr) continue;
+        const std::string_view colName(
+            reinterpret_cast<const char*>(rawName));  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): SQLite UTF-8 text
+        for (std::size_t i = 0; i < kRequiredColumns.size(); ++i) {
+            if (colName == kRequiredColumns[i]) {
+                found[i] = true;
+                break;
+            }
+        }
+    }
+    return std::ranges::all_of(found, [](bool present) { return present; });
+}
+
+// ============================================================================
+// WriteLane
+// ============================================================================
+
+// Thread-safe: mutex guards every mutable field except options/knownProcedures
+// (immutable after open) and holdsLock (atomic).
+struct WriteLane::State {
+    struct Job {
+        std::string procedure;
+        std::string input;
+        std::string userId;
+        Completion<Bytes> completion;
+    };
+
+    WriteLaneOptions options;
+    std::optional<std::unordered_set<std::string>> knownProcedures;
+    // Owned exclusively by the lane thread after spawn; released strictly after runtime.reset().
+    WriterLock writerLock;
+    std::atomic<bool> holdsLock{false};
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::array<std::deque<Job>, 3> queues;            // by Priority; guarded by mutex
+    std::vector<Completion<LaneStats>> waitingStart;  // guarded by mutex
+    std::optional<Result<LaneStats>> startResult;     // guarded by mutex
+    // Shared with shutdown() and cancel callbacks; thread-safe.
+    std::shared_ptr<gr::ModuleCancel> canceller;      // guarded by mutex; set once loaded
+    std::thread thread;                               // guarded by mutex
+    bool stopping = false;                            // guarded by mutex
+    bool finished = false;                            // guarded by mutex
+
+    bool hasQueuedLocked() const noexcept {
+        return std::any_of(queues.begin(), queues.end(), [](const auto& q) { return !q.empty(); });
+    }
+
+    void run();
+    void runJob(gr::ModuleRuntime& runtime, Job job);
+
+    void settleStart(Result<LaneStats> result) {
+        std::vector<Completion<LaneStats>> waiting;
+        {
+            std::lock_guard lock(mutex);
+            startResult = result;
+            waiting = std::move(waitingStart);
+        }
+        for (auto& c : waiting) c.complete(result);
+    }
+};
+
+void WriteLane::State::runJob(gr::ModuleRuntime& runtime, Job job) {
+    if (job.completion.stopToken().stop_requested()) return;
+    bool ended = false;
+    const auto onEnd = [&ended, &job](gr::ModuleEnd end) {
+        ended = true;
+        if (end.ok) {
+            job.completion.complete(bytesOf(end.json));
+            return;
+        }
+        std::string subject = job.procedure;
+        if (end.code == "Conflict") {
+            const auto error = Json::parse(end.json, nullptr, false);
+            if (error.is_object() && error.contains("data") && error["data"].is_object()) {
+                subject = error["data"].value("currentUpdatedAt", subject);
+            }
+        }
+        job.completion.complete(Error{errcOf(end.code), end.message, std::move(subject)});
+    };
+    const std::string& callerUser = job.userId.empty() ? options.userId : job.userId;
+    const auto id = runtime.start(job.procedure, {callerUser, {}}, std::move(job.input), {}, onEnd);
+    if (id == 0) {
+        job.completion.complete(Error{Errc::Busy, "the write instance refused the call", {}});
+        return;
+    }
+    {
+        std::stop_callback onCancel(job.completion.stopToken(), [c = runtime.canceller(), id] { c->cancel(id); });
+        runtime.pump();
+    }
+    runtime.collectIfIdle();
+    if (!ended) job.completion.complete(Error{Errc::Internal, "the write call did not end", {}});
+}
+
+void WriteLane::State::run() {
+    setThreadRole(ThreadRole::HostLane);
+    bool skipLoad = false;
+    {
+        // The write instance starts lazily at its first call.
+        std::unique_lock lock(mutex);
+        changed.wait(lock, [this] { return stopping || hasQueuedLocked(); });
+        skipLoad = stopping;
+    }
+    const auto started = Clock::now();
+    gr::ModuleGrants grants;
+    grants.db = gr::SqliteGrant{options.database, false};
+    grants.folders = options.folders;
+    auto loaded = skipLoad
+                      ? gr::ModuleRuntime::Loaded(gr::ModuleLoadError{gr::ModuleLoadErrc::LoadFailed, "Datastore is shutting down"})
+                      : gr::ModuleRuntime::load(options.bytecode, options.manifest, grants, {options.heapBytes});
+    std::unique_ptr<gr::ModuleRuntime> runtime;
+    if (auto* error = std::get_if<gr::ModuleLoadError>(&loaded)) {
+        settleStart(Error{error->code == gr::ModuleLoadErrc::NeedNotGranted ? Errc::NotGranted
+                          : error->code == gr::ModuleLoadErrc::LoadFailed   ? Errc::Internal
+                                                                            : Errc::Unsupported,
+                          error->message, "documents"});
+    } else {
+        runtime = std::move(std::get<std::unique_ptr<gr::ModuleRuntime>>(loaded));
+        runtime->collectIfIdle();
+        LaneStats stats{std::chrono::duration<double, std::milli>(Clock::now() - started).count(), runtime->heapBytes()};
+        {
+            std::lock_guard lock(mutex);
+            canceller = runtime->canceller();
+            if (stopping) canceller->shutdown();
+        }
+        settleStart(stats);
+    }
+    if (!skipLoad) {
+        for (;;) {
+            Job job;
+            {
+                std::unique_lock lock(mutex);
+                changed.wait(lock, [this] { return stopping || hasQueuedLocked(); });
+                if (stopping) break;
+                const auto it = std::find_if(queues.begin(), queues.end(), [](const auto& q) { return !q.empty(); });
+                if (it == queues.end()) continue;
+                job = std::move(it->front());
+                it->pop_front();
+            }
+            if (!runtime) {
+                job.completion.complete(startResult ? startResult->error()
+                                                    : Error{Errc::Internal, "write runtime failed to start", {}});
+                continue;
+            }
+            runJob(*runtime, std::move(job));
+        }
+    }
+    std::array<std::deque<Job>, 3> left;
+    {
+        std::lock_guard lock(mutex);
+        left = std::move(queues);
+    }
+    const Error cancelled{Errc::Cancelled, "Datastore is shutting down", {}};
+    for (auto& queue : left) {
+        for (auto& job : queue) job.completion.complete(cancelled);
+    }
+    // Close SQLite strictly before releasing writer.lock.
+    runtime.reset();
+    writerLock.release();
+    holdsLock.store(false, std::memory_order_release);
+    {
+        std::lock_guard lock(mutex);
+        finished = true;
+    }
+    changed.notify_all();
+}
+
+WriteLane::WriteLane(std::shared_ptr<State> state) : m_state(std::move(state)) {}
+
+Result<std::unique_ptr<WriteLane>> WriteLane::open(WriteLaneOptions options, WriterLock lock) {
+    if (!lock.isLocked()) {
+        return Error{Errc::Invalid, "WriteLane requires a held WriterLock", "writer_locked"};
+    }
+    auto state = std::make_shared<State>();
+    state->knownProcedures = parseManifestProcedures(options.manifest);
+    state->options = std::move(options);
+    state->holdsLock.store(true, std::memory_order_release);
+    state->writerLock = std::move(lock);
+    {
+        std::lock_guard guard(state->mutex);
+        state->thread = std::thread([state] { gr::runOnModuleStack([&state] { state->run(); }); });
+    }
+    return std::make_unique<WriteLane>(std::move(state));
+}
+
+WriteLane::~WriteLane() { (void)shutdown(Clock::now() + std::chrono::seconds(2)); }
+
+Op<Bytes> WriteLane::call(std::string procedure, std::string input, Priority priority, std::string userIdOverride) {
+    Completion<Bytes> completion;
+    auto op = completion.operation();
+    if (m_state->knownProcedures && !m_state->knownProcedures->contains(procedure)) {
+        completion.complete(Error{Errc::Unsupported, "the write module has no procedure " + procedure, {}});
+        return op;
+    }
+    bool rejected = false;
+    {
+        std::lock_guard lock(m_state->mutex);
+        if (m_state->stopping) {
+            rejected = true;
+        } else {
+            m_state->queues[static_cast<std::size_t>(priority)].push_back(
+                {std::move(procedure), std::move(input), std::move(userIdOverride), completion});
+        }
+    }
+    if (rejected) {
+        completion.complete(Error{Errc::Cancelled, "Datastore is shutting down", {}});
+        return op;
+    }
+    m_state->changed.notify_all();
+    return op;
+}
+
+Op<LaneStats> WriteLane::started() {
+    Completion<LaneStats> completion;
+    auto op = completion.operation();
+    std::optional<Result<LaneStats>> ready;
+    {
+        std::lock_guard lock(m_state->mutex);
+        if (m_state->startResult) ready = m_state->startResult;
+        else m_state->waitingStart.push_back(completion);
+    }
+    if (ready) completion.complete(std::move(*ready));
+    return op;
+}
+
+bool WriteLane::hasProcedure(std::string_view procedure) const {
+    return m_state->knownProcedures && m_state->knownProcedures->contains(std::string(procedure));
+}
+
+bool WriteLane::holdsWriterLock() const noexcept { return m_state->holdsLock.load(std::memory_order_acquire); }
+
+ShutdownStatus WriteLane::shutdown(Clock::time_point deadline) {
+    std::thread toJoin;
+    bool ended = false;
+    {
+        std::unique_lock lock(m_state->mutex);
+        m_state->stopping = true;
+        auto canceller = m_state->canceller;
+        lock.unlock();
+        if (canceller) canceller->shutdown();
+        m_state->changed.notify_all();
+        lock.lock();
+        ended = m_state->changed.wait_until(lock, deadline, [this] { return m_state->finished; });
+        if (ended && m_state->thread.joinable()) {
+            toJoin = std::move(m_state->thread);
+        } else if (!ended && m_state->thread.joinable()) {
+            // The thread's lambda owns a shared_ptr<State>, so detaching keeps State alive until exit.
+            m_state->thread.detach();
+        }
+    }
+    if (toJoin.joinable()) toJoin.join();
+    return ended ? ShutdownStatus::Complete : ShutdownStatus::TimedOut;
+}
+
+// ============================================================================
+// ReadLane
+// ============================================================================
+
+// Thread-safe: mutex guards every mutable field except options/knownProcedures
+// (immutable after open).
+struct ReadLane::State {
+    struct Job {
+        std::string procedure;
+        std::string input;
+        std::string userId;
+        Completion<Bytes> completion;
+    };
+
+    ReadLaneOptions options;
+    std::optional<std::unordered_set<std::string>> knownProcedures;
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::array<std::deque<Job>, 3> queues;            // by Priority; guarded by mutex
+    std::vector<Completion<LaneStats>> waitingStart;  // guarded by mutex
+    std::optional<Result<LaneStats>> startResult;     // guarded by mutex
+    // Shared with shutdown() and cancel callbacks; thread-safe.
+    std::shared_ptr<gr::ModuleCancel> canceller;      // guarded by mutex; set once loaded
+    std::thread thread;                               // guarded by mutex
+    bool stopping = false;                            // guarded by mutex
+    bool finished = false;                            // guarded by mutex
+
+    bool hasQueuedLocked() const noexcept {
+        return std::any_of(queues.begin(), queues.end(), [](const auto& q) { return !q.empty(); });
+    }
+
+    void run();
+    void runJob(gr::ModuleRuntime& runtime, Job job);
+
+    void settleStart(Result<LaneStats> result) {
+        std::vector<Completion<LaneStats>> waiting;
+        {
+            std::lock_guard lock(mutex);
+            startResult = result;
+            waiting = std::move(waitingStart);
+        }
+        for (auto& c : waiting) c.complete(result);
+    }
+};
+
+void ReadLane::State::runJob(gr::ModuleRuntime& runtime, Job job) {
+    if (job.completion.stopToken().stop_requested()) return;
+    bool ended = false;
+    const auto onEnd = [&ended, &job](gr::ModuleEnd end) {
+        ended = true;
+        if (end.ok) {
+            job.completion.complete(bytesOf(end.json));
+            return;
+        }
+        job.completion.complete(Error{errcOf(end.code), end.message, job.procedure});
+    };
+    const std::string& callerUser = job.userId.empty() ? options.userId : job.userId;
+    const auto id = runtime.start(job.procedure, {callerUser, {}}, std::move(job.input), {}, onEnd);
+    if (id == 0) {
+        job.completion.complete(Error{Errc::Busy, "the read instance refused the call", {}});
+        return;
+    }
+    {
+        std::stop_callback onCancel(job.completion.stopToken(), [c = runtime.canceller(), id] { c->cancel(id); });
+        runtime.pump();
+    }
+    runtime.collectIfIdle();
+    if (!ended) job.completion.complete(Error{Errc::Internal, "the read call did not end", {}});
+}
+
+void ReadLane::State::run() {
+    setThreadRole(ThreadRole::HostLane);
+    bool stoppedEarly = false;
+    {
+        std::lock_guard lock(mutex);
+        stoppedEarly = stopping;
+    }
+    const auto started = Clock::now();
+    gr::ModuleGrants grants;
+    grants.db = gr::SqliteGrant{options.database, true};
+    auto loaded = stoppedEarly
+                      ? gr::ModuleRuntime::Loaded(gr::ModuleLoadError{gr::ModuleLoadErrc::LoadFailed, "Datastore is shutting down"})
+                      : gr::ModuleRuntime::load(options.bytecode, options.manifest, grants, {options.heapBytes});
+    std::unique_ptr<gr::ModuleRuntime> runtime;
+    if (auto* error = std::get_if<gr::ModuleLoadError>(&loaded)) {
+        settleStart(Error{error->code == gr::ModuleLoadErrc::NeedNotGranted ? Errc::NotGranted
+                          : error->code == gr::ModuleLoadErrc::LoadFailed   ? Errc::Internal
+                                                                            : Errc::Unsupported,
+                          error->message, "reads"});
+    } else {
+        runtime = std::move(std::get<std::unique_ptr<gr::ModuleRuntime>>(loaded));
+        runtime->collectIfIdle();
+        LaneStats stats{std::chrono::duration<double, std::milli>(Clock::now() - started).count(), runtime->heapBytes()};
+        {
+            std::lock_guard lock(mutex);
+            canceller = runtime->canceller();
+            if (stopping) canceller->shutdown();
+        }
+        settleStart(stats);
+    }
+    for (;;) {
+        Job job;
+        {
+            std::unique_lock lock(mutex);
+            changed.wait(lock, [this] { return stopping || hasQueuedLocked(); });
+            if (stopping) break;
+            const auto it = std::find_if(queues.begin(), queues.end(), [](const auto& q) { return !q.empty(); });
+            if (it == queues.end()) continue;
+            job = std::move(it->front());
+            it->pop_front();
+        }
+        if (!runtime) {
+            job.completion.complete(startResult ? startResult->error()
+                                                : Error{Errc::Internal, "read runtime failed to start", {}});
+            continue;
+        }
+        runJob(*runtime, std::move(job));
+    }
+    std::array<std::deque<Job>, 3> left;
+    {
+        std::lock_guard lock(mutex);
+        left = std::move(queues);
+    }
+    const Error cancelled{Errc::Cancelled, "Datastore is shutting down", {}};
+    for (auto& queue : left) {
+        for (auto& job : queue) job.completion.complete(cancelled);
+    }
+    runtime.reset();
+    {
+        std::lock_guard lock(mutex);
+        finished = true;
+    }
+    changed.notify_all();
+}
+
+ReadLane::ReadLane(std::shared_ptr<State> state) : m_state(std::move(state)) {}
+
+std::unique_ptr<ReadLane> ReadLane::open(ReadLaneOptions options) {
+    auto state = std::make_shared<State>();
+    state->knownProcedures = parseManifestProcedures(options.manifest);
+    state->options = std::move(options);
+    {
+        std::lock_guard lock(state->mutex);
+        state->thread = std::thread([state] { gr::runOnModuleStack([&state] { state->run(); }); });
+    }
+    return std::make_unique<ReadLane>(std::move(state));
+}
+
+ReadLane::~ReadLane() { (void)shutdown(Clock::now() + std::chrono::seconds(2)); }
+
+Op<Bytes> ReadLane::call(std::string procedure, std::string input, Priority priority, std::string userIdOverride) {
+    Completion<Bytes> completion;
+    auto op = completion.operation();
+    if (m_state->knownProcedures && !m_state->knownProcedures->contains(procedure)) {
+        completion.complete(Error{Errc::Unsupported, "the read module has no procedure " + procedure, {}});
+        return op;
+    }
+    bool rejected = false;
+    {
+        std::lock_guard lock(m_state->mutex);
+        if (m_state->stopping) {
+            rejected = true;
+        } else {
+            m_state->queues[static_cast<std::size_t>(priority)].push_back(
+                {std::move(procedure), std::move(input), std::move(userIdOverride), completion});
+        }
+    }
+    if (rejected) {
+        completion.complete(Error{Errc::Cancelled, "Datastore is shutting down", {}});
+        return op;
+    }
+    m_state->changed.notify_all();
+    return op;
+}
+
+Op<LaneStats> ReadLane::started() {
+    Completion<LaneStats> completion;
+    auto op = completion.operation();
+    std::optional<Result<LaneStats>> ready;
+    {
+        std::lock_guard lock(m_state->mutex);
+        if (m_state->startResult) ready = m_state->startResult;
+        else m_state->waitingStart.push_back(completion);
+    }
+    if (ready) completion.complete(std::move(*ready));
+    return op;
+}
+
+bool ReadLane::hasProcedure(std::string_view procedure) const {
+    return m_state->knownProcedures && m_state->knownProcedures->contains(std::string(procedure));
+}
+
+ShutdownStatus ReadLane::shutdown(Clock::time_point deadline) {
+    std::thread toJoin;
+    bool ended = false;
+    {
+        std::unique_lock lock(m_state->mutex);
+        m_state->stopping = true;
+        auto canceller = m_state->canceller;
+        lock.unlock();
+        if (canceller) canceller->shutdown();
+        m_state->changed.notify_all();
+        lock.lock();
+        ended = m_state->changed.wait_until(lock, deadline, [this] { return m_state->finished; });
+        if (ended && m_state->thread.joinable()) {
+            toJoin = std::move(m_state->thread);
+        } else if (!ended && m_state->thread.joinable()) {
+            // The thread's lambda owns a shared_ptr<State>, so detaching keeps State alive until exit.
+            m_state->thread.detach();
+        }
+    }
+    if (toJoin.joinable()) toJoin.join();
+    return ended ? ShutdownStatus::Complete : ShutdownStatus::TimedOut;
+}
+
+// ============================================================================
+// Datastore
+// ============================================================================
+
+// Thread-safe state shared between Datastore and writeCaller() closures that may
+// outlive the Datastore facade.
+struct Datastore::Shared {
+    Shared(std::unique_ptr<WriteLane> writeLane, Error writeErr, std::unique_ptr<ReadLane> readLane, Error readErr,
+           std::string instId, std::filesystem::path dbPath)
+        : writes(std::move(writeLane)), writeRefusal(std::move(writeErr)), reads(std::move(readLane)),
+          readRefusal(std::move(readErr)), instanceId(std::move(instId)), databasePath(std::move(dbPath)) {}
+
+    std::unique_ptr<WriteLane> writes;
+    const Error writeRefusal;
+    std::unique_ptr<ReadLane> reads;
+    const Error readRefusal;
+    const std::string instanceId;
+    const std::filesystem::path databasePath;
+    ChangeBus changes;
+
+    mutable std::mutex mutex;
+    bool shuttingDown = false;  // guarded by mutex
+};
+
+Result<std::shared_ptr<Datastore>> Datastore::open(DatastoreOptions options) {
+    auto resolvedDb = resolveDatabasePath(options);
+    if (!resolvedDb) return resolvedDb.error();
+    const std::filesystem::path dbPath = std::move(resolvedDb).value();
+
+    std::error_code fsError;
+    if (!std::filesystem::is_regular_file(dbPath, fsError)) {
+        return Error{Errc::NotFound, "no NodeTool database at " + pathToUtf8(dbPath), "database"};
+    }
+
+    const std::string instanceId = options.instanceId.empty() ? newInstanceId() : std::move(options.instanceId);
+    const std::filesystem::path canonicalDb = canonicalDatabasePath(dbPath);
+    const std::filesystem::path lockDir = canonicalDb.parent_path();
+
+    // Acquire `<dbDir>/writer.lock` non-blocking BEFORE touching SQLite.
+    auto acquired = WriterLock::acquire(lockDir, instanceId, options.appName);
+    if (!acquired) return acquired.error();
+
+    auto writeBundle = loadBundle(options.writeBytecode, options.writeManifest, options.writeModuleDir, "documents.bin",
+                                  "documents.manifest.json");
+    if (!writeBundle) return writeBundle.error();
+
+    auto readBundle = loadBundle(options.readBytecode, options.readManifest, options.readModuleDir, "reads.bin",
+                                 "reads.manifest.json");
+    if (!readBundle) return readBundle.error();
+
+    Error writeRefusal{Errc::Unsupported, "local document writes are not configured", "documents"};
+    std::unique_ptr<WriteLane> writeLane;
+    if (auto& maybeWrite = writeBundle.value(); maybeWrite.has_value()) {
+        if (!hasLocalWriteSchema(canonicalDb)) {
+            writeRefusal = Error{Errc::SchemaMismatch, "the database has no compatible document_mutations schema",
+                                 "database"};
+        } else {
+            auto bundle = std::move(*maybeWrite);
+            WriteLaneOptions laneOpts{std::move(bundle.bytecode), std::move(bundle.manifest), canonicalDb,
+                                      options.userId,             options.writeHeapBytes,
+                                      std::move(options.projectFolders)};
+            auto opened = WriteLane::open(std::move(laneOpts), std::move(acquired).value());
+            if (!opened) return opened.error();
+            writeLane = std::move(opened).value();
+        }
+    }
+
+    Error readRefusal{Errc::Unsupported, "local reads are not configured", "reads"};
+    std::unique_ptr<ReadLane> readLane;
+    if (auto& maybeRead = readBundle.value(); maybeRead.has_value()) {
+        auto bundle = std::move(*maybeRead);
+        ReadLaneOptions laneOpts{std::move(bundle.bytecode), std::move(bundle.manifest), canonicalDb, options.userId,
+                                 options.readHeapBytes};
+        readLane = ReadLane::open(std::move(laneOpts));
+    }
+
+    auto shared = std::make_shared<Shared>(std::move(writeLane), std::move(writeRefusal), std::move(readLane),
+                                           std::move(readRefusal), instanceId, canonicalDb);
+    return std::make_shared<Datastore>(std::move(shared));
+}
+
+Result<std::size_t> Datastore::migrateDatabaseApplied(const DatastoreOptions& options) {
+    auto resolvedDb = resolveDatabasePath(options);
+    if (!resolvedDb) return resolvedDb.error();
+    const std::filesystem::path dbPath = std::move(resolvedDb).value();
+
+    auto writeBundle = loadBundle(options.writeBytecode, options.writeManifest, options.writeModuleDir, "documents.bin",
+                                  "documents.manifest.json");
+    if (!writeBundle) return writeBundle.error();
+    auto& maybeWrite = writeBundle.value();
+    if (!maybeWrite.has_value()) {
+        return Error{Errc::Invalid, "migrateDatabase needs the write module", "writeBytecode"};
+    }
+
+    std::error_code error;
+    if (!dbPath.parent_path().empty()) {
+        std::filesystem::create_directories(dbPath.parent_path(), error);
+        if (error) return Error{Errc::Internal, "cannot make the data folder: " + error.message(), "database"};
+    }
+
+    const std::filesystem::path canonicalDb = canonicalDatabasePath(dbPath);
+    const std::filesystem::path lockDir = canonicalDb.parent_path();
+    auto acquired = WriterLock::acquire(lockDir, "migrate", options.appName);
+    if (!acquired) return acquired.error();
+
+    auto bundle = std::move(*maybeWrite);
+    auto laneRes = WriteLane::open({std::move(bundle.bytecode), std::move(bundle.manifest), canonicalDb, "migrate",
+                                    options.writeHeapBytes, options.projectFolders},
+                                   std::move(acquired).value());
+    if (!laneRes) return laneRes.error();
+    auto lane = std::move(laneRes).value();
+    auto answer = lane->call("migrate", "{}", Priority::Interactive).wait();
+    (void)lane->shutdown(Clock::now() + std::chrono::seconds(5));
+    if (!answer) return answer.error();
+
+    try {
+        const auto parsed = Json::parse(textOf(answer.value()));
+        return parsed.at("applied").size();
+    } catch (const Json::exception& e) {
+        return Error{Errc::Internal, std::string("the migrate answer is not valid: ") + e.what(), "migrate"};
+    }
+}
+
+Result<void> Datastore::migrateDatabase(const DatastoreOptions& options) {
+    auto applied = migrateDatabaseApplied(options);
+    if (!applied) return applied.error();
+    return {};
+}
+
+Datastore::Datastore(std::shared_ptr<Shared> shared) : m_shared(std::move(shared)) {}
+
+Datastore::~Datastore() { (void)shutdown(Clock::now() + std::chrono::seconds(2)); }
+
+Op<Bytes> Datastore::callWrite(std::string procedure, Bytes paramsJson, Priority priority, std::stop_token stop) {
+    return callWriteAs({}, std::move(procedure), textOf(paramsJson), priority, std::move(stop));
+}
+
+Op<Bytes> Datastore::callWrite(std::string procedure, std::string paramsJson, Priority priority, std::stop_token stop) {
+    return callWriteAs({}, std::move(procedure), std::move(paramsJson), priority, std::move(stop));
+}
+
+Op<Bytes> Datastore::callWriteAs(std::string userId, std::string procedure, std::string paramsJson, Priority priority,
+                                 std::stop_token stop) {
+    {
+        std::lock_guard lock(m_shared->mutex);
+        if (m_shared->shuttingDown) {
+            return failed<Bytes>(Error{Errc::Cancelled, "Datastore is shutting down", {}});
+        }
+    }
+    if (!m_shared->writes) return failed<Bytes>(m_shared->writeRefusal);
+    return attachExternalStop(
+        m_shared->writes->call(std::move(procedure), std::move(paramsJson), priority, std::move(userId)),
+        std::move(stop));
+}
+
+Op<Bytes> Datastore::callRead(std::string procedure, Bytes paramsJson, Priority priority, std::stop_token stop) {
+    return callReadAs({}, std::move(procedure), textOf(paramsJson), priority, std::move(stop));
+}
+
+Op<Bytes> Datastore::callRead(std::string procedure, std::string paramsJson, Priority priority, std::stop_token stop) {
+    return callReadAs({}, std::move(procedure), std::move(paramsJson), priority, std::move(stop));
+}
+
+Op<Bytes> Datastore::callReadAs(std::string userId, std::string procedure, std::string paramsJson, Priority priority,
+                                std::stop_token stop) {
+    {
+        std::lock_guard lock(m_shared->mutex);
+        if (m_shared->shuttingDown) {
+            return failed<Bytes>(Error{Errc::Cancelled, "Datastore is shutting down", {}});
+        }
+    }
+    if (!m_shared->reads) return failed<Bytes>(m_shared->readRefusal);
+    return attachExternalStop(
+        m_shared->reads->call(std::move(procedure), std::move(paramsJson), priority, std::move(userId)),
+        std::move(stop));
+}
+
+std::function<Op<Bytes>(std::string, std::string, Priority)> Datastore::writeCaller() const {
+    return [shared = m_shared](std::string procedure, std::string input, Priority priority) {
+        {
+            std::lock_guard lock(shared->mutex);
+            if (shared->shuttingDown) {
+                return failed<Bytes>(Error{Errc::Cancelled, "Datastore is shutting down", {}});
+            }
+        }
+        if (!shared->writes) return failed<Bytes>(shared->writeRefusal);
+        return shared->writes->call(std::move(procedure), std::move(input), priority);
+    };
+}
+
+Op<LaneStats> Datastore::writeStarted() {
+    if (!m_shared->writes) return failed<LaneStats>(m_shared->writeRefusal);
+    return m_shared->writes->started();
+}
+
+Op<LaneStats> Datastore::readStarted() {
+    if (!m_shared->reads) return failed<LaneStats>(m_shared->readRefusal);
+    return m_shared->reads->started();
+}
+
+bool Datastore::hasWriteProcedure(std::string_view procedure) const {
+    return m_shared->writes && m_shared->writes->hasProcedure(procedure);
+}
+
+bool Datastore::hasReadProcedure(std::string_view procedure) const {
+    return m_shared->reads && m_shared->reads->hasProcedure(procedure);
+}
+
+ChangeBus& Datastore::changes() noexcept { return m_shared->changes; }
+const ChangeBus& Datastore::changes() const noexcept { return m_shared->changes; }
+
+std::string_view Datastore::instanceId() const noexcept { return m_shared->instanceId; }
+const std::filesystem::path& Datastore::databasePath() const noexcept { return m_shared->databasePath; }
+bool Datastore::holdsWriterLock() const noexcept { return m_shared->writes && m_shared->writes->holdsWriterLock(); }
+
+ShutdownStatus Datastore::shutdown(Clock::time_point deadline) {
+    {
+        std::lock_guard lock(m_shared->mutex);
+        m_shared->shuttingDown = true;
+    }
+    // Shut down ReadLane first, then WriteLane (closing SQLite strictly before releasing writer.lock).
+    const auto readStatus = m_shared->reads ? m_shared->reads->shutdown(deadline) : ShutdownStatus::Complete;
+    const auto writeStatus = m_shared->writes ? m_shared->writes->shutdown(deadline) : ShutdownStatus::Complete;
+    return readStatus == ShutdownStatus::Complete ? writeStatus : readStatus;
+}
+
+} // namespace nodetool::datastore

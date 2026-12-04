@@ -4,22 +4,26 @@
 //   tst_documents_local settings  a tool rule written through the write instance survives a reopen
 //   tst_documents_local create    migrateDatabase makes a new database that opens with local writes on
 //   tst_documents_local lock      in-process & cross-process contention and crash recovery
+//   tst_documents_local watch     in-process ChangeBus watch delivery for Created/Updated/Deleted
+#include <nodetool/datastore/datastore.h>
 #include <nodetool/documents/local.h>
 #include <nodetool/documents/writer_lock.h>
 
 #include "test_platform.h"
-#include "write_lane.h"
 
 #include <nlohmann/json.hpp>
 #include <sqlite3.h>
 
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <queue>
 #include <string>
 #include <thread>
 #include <utility>
@@ -77,6 +81,7 @@ struct Fixture {
     fs::path dir;
     fs::path database;
     fs::path folder;
+    std::string projectId;
     std::string timelineId;
     std::string updatedAt;
     local::LocalOptions options;
@@ -100,6 +105,7 @@ Fixture makeFixture(const std::string& tag) {
     const fs::path out = f.dir / "fixture.json";
     CHECK(runFixtureScript(f.database, f.folder, out) == 0);
     const auto made = Json::parse(readText(out));
+    f.projectId = made.at("projectId");
     f.timelineId = made.at("timelineId");
     f.updatedAt = made.at("updatedAt");
     const fs::path modules = NODETOOL_DOCUMENTS_MODULE_DIR;
@@ -272,6 +278,7 @@ void settings(const Fixture& f) {
         auto bad = call("settings.setToolRule", R"({"name":"","rule":"always_allow"})", Priority::Interactive).wait();
         CHECK(!bad && bad.error().code == Errc::Invalid);
         auto listed = call("settings.list", "{}", Priority::Interactive).wait();
+        if (!listed) std::fprintf(stderr, "settings.list error: %s\n", listed.error().message.c_str());
         CHECK(listed && Json::parse(text(listed.value()))["settings"].is_array());
     }
     auto reopened = local::LocalDocuments::open(f.options, grants());
@@ -319,9 +326,9 @@ void lockContention(const Fixture& f) {
     // Production single-writer opt-out must not exist on LocalOptions, and WriteLane rejects unlocked WriterLock.
     CHECK(!HasRequireSingleWriterField<local::LocalOptions>);
     {
-        local::WriteLaneOptions laneOpts{f.options.writeBytecode, f.options.writeManifest, f.database,
-                                         "u1",                    f.options.writeHeapBytes, f.options.projectFolders};
-        auto unlocked = local::WriteLane::open(std::move(laneOpts), WriterLock{});
+        datastore::WriteLaneOptions laneOpts{f.options.writeBytecode, f.options.writeManifest, f.database,
+                                             "u1",                    f.options.writeHeapBytes, f.options.projectFolders};
+        auto unlocked = datastore::WriteLane::open(std::move(laneOpts), WriterLock{});
         CHECK(!unlocked.has_value());
         CHECK(unlocked.error().code == Errc::Invalid);
     }
@@ -436,6 +443,148 @@ void lockContention(const Fixture& f) {
     }
 }
 
+// Thread-safe queue receiver driven from the test thread.
+class ManualReceiver final : public Receiver {
+public:
+    void post(std::function<void()> fn) override {
+        {
+            std::lock_guard lock(m_mutex);
+            m_queue.push(std::move(fn));
+        }
+        m_cv.notify_all();
+    }
+    bool waitAndDrainOne(std::chrono::milliseconds timeout) {
+        std::function<void()> fn;
+        {
+            std::unique_lock lock(m_mutex);
+            if (!m_cv.wait_for(lock, timeout, [this] { return !m_queue.empty(); })) return false;
+            fn = std::move(m_queue.front());
+            m_queue.pop();
+        }
+        fn();
+        return true;
+    }
+    std::size_t drainAll() {
+        std::size_t count = 0;
+        for (;;) {
+            std::function<void()> fn;
+            {
+                std::lock_guard lock(m_mutex);
+                if (m_queue.empty()) break;
+                fn = std::move(m_queue.front());
+                m_queue.pop();
+            }
+            fn();
+            ++count;
+        }
+        return count;
+    }
+
+private:
+    std::mutex m_mutex;
+    std::condition_variable m_cv;
+    std::queue<std::function<void()>> m_queue;
+};
+
+void watchLocal(const Fixture& f) {
+    datastore::DatastoreOptions dsOpts;
+    dsOpts.database = f.database;
+    dsOpts.writeBytecode = f.options.writeBytecode;
+    dsOpts.writeManifest = f.options.writeManifest;
+    dsOpts.userId = "u1";
+    dsOpts.projectFolders = f.options.projectFolders;
+    dsOpts.appName = "nodetool-watch-test";
+
+    auto storeRes = datastore::Datastore::open(std::move(dsOpts));
+    CHECK(storeRes.has_value());
+    if (!storeRes) return;
+    auto store = std::move(storeRes).value();
+
+    auto docsRes = local::open(store, local::LocalDocumentsOptions{grants(), nullptr});
+    CHECK(docsRes.has_value());
+    if (!docsRes) return;
+    auto docs = std::move(docsRes).value();
+    CHECK(docs->instanceId() == store->instanceId());
+
+    auto rx = std::make_shared<ManualReceiver>();
+    auto filteredRx = std::make_shared<ManualReceiver>();
+    auto ungrantedRx = std::make_shared<ManualReceiver>();
+    std::vector<DocumentEvent> events;
+    std::vector<DocumentEvent> filteredEvents;
+    std::vector<DocumentEvent> ungrantedEvents;
+
+    std::string r1;
+    {
+        auto sub = docs->watch(DocumentKind::Timeline, f.timelineId, rx,
+                               [&events](const DocumentEvent& ev) { events.push_back(ev); });
+        auto filteredSub = docs->watch(local::WatchFilter{DocumentKind::Timeline, f.projectId, {}}, filteredRx,
+                                       [&filteredEvents](const DocumentEvent& ev) { filteredEvents.push_back(ev); });
+        auto ungrantedSub = docs->watch(DocumentKind::Workflow, {}, ungrantedRx,
+                                        [&ungrantedEvents](const DocumentEvent& ev) { ungrantedEvents.push_back(ev); });
+
+        // 1. Real save() commits and publishes Updated onto Datastore::changes().
+        auto saved = std::move(docs->save(request(f, "a", f.updatedAt, "watch-edit-1"))).wait();
+        CHECK(saved.has_value());
+        if (!saved) return;
+        r1 = saved.value().revision.updatedAt;
+
+        CHECK(rx->waitAndDrainOne(std::chrono::milliseconds(500)));
+        CHECK(filteredRx->waitAndDrainOne(std::chrono::milliseconds(500)));
+        CHECK(events.size() == 1);
+        if (events.size() == 1) {
+            CHECK(events[0].kind == DocumentKind::Timeline);
+            CHECK(events[0].id == f.timelineId);
+            CHECK(events[0].event == ChangeEvent::Updated);
+            CHECK(events[0].revision.updatedAt == r1);
+            CHECK(events[0].writerInstance == store->instanceId());
+        }
+        CHECK(filteredEvents.size() == 1 && filteredEvents[0].id == f.timelineId);
+
+        // 2. Replayed save does not emit a duplicate change event.
+        auto replayed = std::move(docs->save(request(f, "a", f.updatedAt, "watch-edit-1"))).wait();
+        CHECK(replayed && replayed.value().replayed);
+        CHECK(rx->drainAll() == 0);
+
+        // 3. Created & Deleted events on Datastore::changes() deliver Created/Deleted and respect filters + grants.
+        store->changes().publish(
+            datastore::ChangeEvent{"timeline", f.timelineId, f.projectId, "created", "2026-12-04T00:00:01Z", "other", 1});
+        store->changes().publish(
+            datastore::ChangeEvent{"timeline", f.timelineId, f.projectId, "deleted", std::nullopt, "other", 0});
+        // Different project must be ignored by filteredSub.
+        store->changes().publish(
+            datastore::ChangeEvent{"timeline", "other-tl", "other-proj", "created", "2026-12-04T00:00:02Z", "other", 1});
+        // Ungranted kind must be ignored by ungrantedSub.
+        store->changes().publish(
+            datastore::ChangeEvent{"workflow", "wf-1", f.projectId, "created", "2026-12-04T00:00:03Z", "other", 1});
+
+        CHECK(rx->waitAndDrainOne(std::chrono::milliseconds(500)));
+        CHECK(rx->waitAndDrainOne(std::chrono::milliseconds(500)));
+        (void)rx->drainAll();
+        (void)filteredRx->drainAll();
+        (void)ungrantedRx->drainAll();
+
+        CHECK(events.size() == 3);
+        if (events.size() == 3) {
+            CHECK(events[1].event == ChangeEvent::Created && events[1].revision.updatedAt == "2026-12-04T00:00:01Z");
+            CHECK(events[2].event == ChangeEvent::Deleted && events[2].revision.updatedAt.empty());
+        }
+        CHECK(filteredEvents.size() == 3);
+        CHECK(ungrantedEvents.empty());
+    }
+
+    // 4. After Subscription is destroyed, subsequent saves produce no callbacks.
+    auto saved2 = std::move(docs->save(request(f, "b", r1, "watch-edit-2"))).wait();
+    CHECK(saved2.has_value());
+    (void)rx->drainAll();
+    CHECK(events.size() == 3);
+
+    // 5. Shutting down borrowed LocalDocuments does NOT shut down the shared Datastore.
+    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+    CHECK(store->holdsWriterLock());
+    CHECK(store->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+    CHECK(!store->holdsWriterLock());
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -447,6 +596,7 @@ int main(int argc, char** argv) try {
     else if (which == "settings") settings(f);
     else if (which == "create") create(f);
     else if (which == "lock") lockContention(f);
+    else if (which == "watch") watchLocal(f);
     else {
         std::fprintf(stderr, "unknown test case: %s\n", which.c_str());
         ++failures;

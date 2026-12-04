@@ -100,7 +100,7 @@ add_library(nodetool_chat_host_backend STATIC
     src/test_app/TestAppHost.h src/test_app/TestAppHost.cpp)
 target_include_directories(nodetool_chat_host_backend PUBLIC src)
 target_link_libraries(nodetool_chat_host_backend PUBLIC nodetool_chat nodetool_providers nodetool_secrets
-    nodetool_settings nodetool_documents_local nodetool_qt_bridge)
+    nodetool_settings nodetool_datastore nodetool_documents_local nodetool_qt_bridge)
 target_compile_definitions(nodetool_chat_host_backend PUBLIC
     NODETOOL_PROVIDER_GUEST_BUNDLE="${CHAT_PROVIDER_GUEST_BUNDLE}"
     NODETOOL_SERVICE_MODULE_DIR="${CHAT_SERVICE_MODULE_DIR}")
