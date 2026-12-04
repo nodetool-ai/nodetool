@@ -7,7 +7,7 @@ import {
   tryAcquireWriterLock,
   type WriterLockHandle
 } from "@nodetool-ai/config/writer-lock";
-import { closeDb } from "@nodetool-ai/models";
+import { closeDb, getRawDb, initMigratedDb } from "@nodetool-ai/models";
 
 describe("local-db writer.lock protection (FD-5)", () => {
   let tempDir: string | null = null;
@@ -99,5 +99,40 @@ describe("local-db writer.lock protection (FD-5)", () => {
     const { setupLocalDb, closeLocalDb } = await import("../src/local-db.js");
     await expect(setupLocalDb()).resolves.toBeUndefined();
     await closeLocalDb();
+  });
+
+  it("closeLocalDb does not close an incumbent in-process DB when setupLocalDb failed to acquire writer.lock (A1-25)", async () => {
+    tempDir = realpathSync(mkdtempSync(join(tmpdir(), "cli-local-incumbent-db-")));
+    const dbDir = join(tempDir, "db");
+    mkdirSync(dbDir, { recursive: true });
+    const dbPath = join(dbDir, "local.sqlite3");
+
+    setEnv("DB_PATH", dbPath);
+    setEnv("DATABASE_URL", undefined);
+
+    // Import fresh module instances after `vi.resetModules()` so lock, models,
+    // and local-db all share the exact same in-process singletons.
+    const lockMod = await import("@nodetool-ai/config/writer-lock");
+    const modelsMod = await import("@nodetool-ai/models");
+    const { setupLocalDb, closeLocalDb } = await import("../src/local-db.js");
+
+    heldLock = await lockMod.tryAcquireWriterLock(dbDir, {
+      instanceId: "incumbent-server",
+      appName: "nodetool-server"
+    });
+    expect(heldLock).not.toBeNull();
+    await modelsMod.initMigratedDb(dbPath);
+    const incumbentRawDb = modelsMod.getRawDb();
+
+    try {
+      await expect(setupLocalDb()).rejects.toBeInstanceOf(lockMod.WriterLockBusyError);
+      await closeLocalDb();
+
+      // Incumbent's DB handle must remain open and intact
+      expect(modelsMod.getRawDb()).toBe(incumbentRawDb);
+      expect(incumbentRawDb.open).toBe(true);
+    } finally {
+      await modelsMod.closeDb().catch(() => undefined);
+    }
   });
 });

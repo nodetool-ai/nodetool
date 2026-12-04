@@ -5,9 +5,15 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { tryAcquireWriterLock, type WriterLockHandle } from "@nodetool-ai/config/writer-lock";
-import { closeDb } from "@nodetool-ai/models";
+import {
+  WriterLockBusyError,
+  tryAcquireWriterLock,
+  type WriterLockHandle
+} from "@nodetool-ai/config/writer-lock";
+import { closeDb, getRawDb, initMigratedDb } from "@nodetool-ai/models";
+import { setupLocalDb } from "@nodetool-ai/cli-local/local-db";
 import { packWorkflowBundle } from "@nodetool-ai/workflow-services";
+import { runImportWorkflowBundle } from "../src/commands/import-bundle.js";
 import { createProgram } from "../src/index.js";
 
 async function makeTestBundle(dir: string, name = "Bundled Flow"): Promise<string> {
@@ -125,5 +131,37 @@ describe("workflows import-bundle single-writer ownership", () => {
     const afterLock = await tryAcquireWriterLock(dbDir, "after-check");
     expect(afterLock).not.toBeNull();
     await afterLock?.release();
+  });
+
+  it("does not close an incumbent in-process DB connection when lock acquisition fails (A1-25)", async () => {
+    tempDir = realpathSync(mkdtempSync(join(tmpdir(), "cli-import-bundle-incumbent-db-")));
+    const dbDir = join(tempDir, "db");
+    const assetsDir = join(tempDir, "assets");
+    mkdirSync(dbDir, { recursive: true });
+    mkdirSync(assetsDir, { recursive: true });
+    const dbPath = join(dbDir, "nodetool.sqlite3");
+    const bundlePath = await makeTestBundle(tempDir, "Blocked Flow");
+
+    // Simulate an incumbent in-process server holding writer.lock AND an open DB connection
+    heldLock = await tryAcquireWriterLock(dbDir, {
+      instanceId: "in-process-server",
+      appName: "nodetool-server"
+    });
+    expect(heldLock).not.toBeNull();
+    await initMigratedDb(dbPath);
+    const incumbentRawDb = getRawDb();
+
+    setEnv("DB_PATH", dbPath);
+    setEnv("DATABASE_URL", undefined);
+    setEnv("ASSET_FOLDER", assetsDir);
+
+    await expect(
+      runImportWorkflowBundle(bundlePath, () => setupLocalDb())
+    ).rejects.toBeInstanceOf(WriterLockBusyError);
+
+    // Incumbent's in-process SQLite connection must still be open and usable!
+    expect(getRawDb()).toBe(incumbentRawDb);
+    expect(incumbentRawDb.open).toBe(true);
+    expect(await tryAcquireWriterLock(dbDir, "still-held-check")).toBeNull();
   });
 });

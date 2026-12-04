@@ -18,7 +18,10 @@ import {
 } from "@nodetool-ai/config";
 import {
   SERVER_INSTANCE_FILE,
-  resolveCanonicalDbLocation
+  SERVER_INSTANCE_LOCK_FILE,
+  resolveCanonicalDbLocation,
+  tryAcquireWriterLockDetailed,
+  type WriterLockHandle
 } from "@nodetool-ai/config/writer-lock";
 import { migrations } from "@nodetool-ai/models";
 import { externalAssetsAvailable } from "./external-assets.js";
@@ -27,7 +30,7 @@ import { isObjectLike } from "./wire-values.js";
 
 const log = createLogger("nodetool.websocket.server-instance");
 
-export { SERVER_INSTANCE_FILE };
+export { SERVER_INSTANCE_FILE, SERVER_INSTANCE_LOCK_FILE };
 
 /** 64 hex characters. Its UTF-8 bytes are the HMAC key. */
 const newSecret = (): string => randomBytes(32).toString("hex");
@@ -175,6 +178,37 @@ export interface StartServerInstanceOptions extends ServerInstanceMetadata {
   enforceAuth: boolean;
 }
 
+export interface ServerInstanceLocation {
+  readonly dataDir: string;
+  readonly canonicalDbPath: string | null;
+}
+
+/**
+ * Resolve the canonical folder where `server.instance.json` and its ownership
+ * lock live, or `null` when discovery publication is disabled (auth enforced
+ * or non-file storage).
+ */
+export async function resolveServerInstanceLocation(
+  options: StartServerInstanceOptions
+): Promise<ServerInstanceLocation | null> {
+  if (options.enforceAuth || !externalAssetsAvailable()) return null;
+  if (options.dbPath === null) {
+    const folder = getNodetoolDataDir();
+    await mkdir(folder, { recursive: true });
+    return { dataDir: await realpath(folder), canonicalDbPath: null };
+  }
+  const rawDbPath = options.dbPath ?? getDefaultDbPath();
+  const isSpecialSqlite =
+    rawDbPath === ":memory:" || rawDbPath.startsWith("file:");
+  if (isSpecialSqlite) {
+    const folder = getNodetoolDataDir();
+    await mkdir(folder, { recursive: true });
+    return { dataDir: await realpath(folder), canonicalDbPath: null };
+  }
+  const location = await resolveCanonicalDbLocation(rawDbPath);
+  return { dataDir: location.dbDir, canonicalDbPath: location.dbPath };
+}
+
 /**
  * The instance of a server in local mode with file storage, or null for any
  * other server. Written into `dirname(canonicalDbPath)` so `DB_PATH` overrides
@@ -183,29 +217,14 @@ export interface StartServerInstanceOptions extends ServerInstanceMetadata {
 export async function startServerInstance(
   options: StartServerInstanceOptions
 ): Promise<ServerInstance | null> {
-  if (options.enforceAuth || !externalAssetsAvailable()) return null;
   try {
-    let folder: string;
-    let canonicalDbPath: string | null = null;
-    if (options.dbPath === null) {
-      folder = getNodetoolDataDir();
-    } else {
-      const rawDbPath = options.dbPath ?? getDefaultDbPath();
-      const isSpecialSqlite =
-        rawDbPath === ":memory:" || rawDbPath.startsWith("file:");
-      if (isSpecialSqlite) {
-        folder = getNodetoolDataDir();
-      } else {
-        const location = await resolveCanonicalDbLocation(rawDbPath);
-        folder = location.dbDir;
-        canonicalDbPath = location.dbPath;
-      }
-    }
+    const location = await resolveServerInstanceLocation(options);
+    if (!location) return null;
     const instanceId = options.instanceId ?? getInstanceId() ?? randomUUID();
-    return await writeServerInstance(folder, {
+    return await writeServerInstance(location.dataDir, {
       baseUrl: options.baseUrl,
       port: options.port,
-      dbPath: canonicalDbPath,
+      dbPath: location.canonicalDbPath,
       instanceId
     });
   } catch (error) {
@@ -214,4 +233,157 @@ export async function startServerInstance(
     });
     return null;
   }
+}
+
+export interface ServerDiscoveryController {
+  /** Currently published `ServerInstance`, or `null` if not published or closed. */
+  readonly current: ServerInstance | null;
+  /** True only when this controller acquired exclusive ownership and published `server.instance.json`. */
+  readonly published: boolean;
+  /** Synchronously mark teardown so no new or in-flight publish can take effect. */
+  beginShutdown(): void;
+  /**
+   * Acquire exclusive discovery ownership (`server.instance.lock`) in the
+   * target folder and write `server.instance.json`. Serialized with `close()`.
+   */
+  publish(
+    options: StartServerInstanceOptions,
+    canPublish?: () => boolean
+  ): Promise<ServerInstance | null>;
+  /** Synchronously unlink `server.instance.json` on process exit, only if published by us. */
+  removeSync(): void;
+  /**
+   * Unlink `server.instance.json` (only if published by us) and release
+   * `server.instance.lock`. Serialized with `publish()`.
+   */
+  close(): Promise<void>;
+}
+
+/**
+ * Serialized, exclusively-owned `server.instance.json` lifecycle controller.
+ *
+ * Acquires `<dataDir>/server.instance.lock` independently of SQLite
+ * `writer.lock` so non-SQLite (PostgreSQL) local servers sharing a data
+ * directory never overwrite or remove an incumbent server's discovery file,
+ * and serializes publish against shutdown so late startup cannot write after
+ * teardown begins.
+ */
+export function createServerDiscoveryController(): ServerDiscoveryController {
+  let currentInstance: ServerInstance | null = null;
+  let discoveryLock: WriterLockHandle | null = null;
+  let publishedDiscovery = false;
+  let closed = false;
+  let queue: Promise<void> = Promise.resolve();
+
+  const shouldAbort = (canPublish?: () => boolean): boolean =>
+    closed || (canPublish !== undefined && !canPublish());
+
+  return {
+    get current() {
+      return currentInstance;
+    },
+    get published() {
+      return publishedDiscovery;
+    },
+    beginShutdown() {
+      closed = true;
+    },
+    publish(
+      options: StartServerInstanceOptions,
+      canPublish?: () => boolean
+    ): Promise<ServerInstance | null> {
+      const run = async (): Promise<ServerInstance | null> => {
+        if (shouldAbort(canPublish)) return null;
+        let acquiredLock: WriterLockHandle | null = null;
+        try {
+          const location = await resolveServerInstanceLocation(options);
+          if (!location || shouldAbort(canPublish)) return null;
+
+          const instanceId = options.instanceId ?? getInstanceId() ?? randomUUID();
+          const lockAttempt = await tryAcquireWriterLockDetailed(location.dataDir, {
+            lockFileName: SERVER_INSTANCE_LOCK_FILE,
+            instanceId,
+            appName: "nodetool-server"
+          });
+          if (lockAttempt.status === "busy") {
+            log.warn(
+              "Skipping server.instance.json publication — another local server owns discovery",
+              {
+                dataDir: location.dataDir,
+                holderPid: lockAttempt.holder?.pid,
+                holderInstanceId: lockAttempt.holder?.instanceId
+              }
+            );
+            return null;
+          }
+
+          acquiredLock = lockAttempt.handle;
+          if (shouldAbort(canPublish)) {
+            await acquiredLock.release().catch(() => undefined);
+            acquiredLock = null;
+            return null;
+          }
+
+          discoveryLock = acquiredLock;
+          const instance = await writeServerInstance(location.dataDir, {
+            baseUrl: options.baseUrl,
+            port: options.port,
+            dbPath: location.canonicalDbPath,
+            instanceId
+          });
+          if (shouldAbort(canPublish)) {
+            instance.remove();
+            discoveryLock = null;
+            await acquiredLock.release().catch(() => undefined);
+            acquiredLock = null;
+            return null;
+          }
+
+          currentInstance = instance;
+          publishedDiscovery = true;
+          return instance;
+        } catch (error) {
+          log.warn("Could not write the server instance file", {
+            error: error instanceof Error ? error.message : String(error)
+          });
+          if (acquiredLock) {
+            if (discoveryLock === acquiredLock) discoveryLock = null;
+            await acquiredLock.release().catch(() => undefined);
+          }
+          return null;
+        }
+      };
+
+      const next = queue.then(run, run);
+      queue = next.then(() => undefined, () => undefined);
+      return next;
+    },
+    removeSync() {
+      closed = true;
+      if (!publishedDiscovery) return;
+      const inst = currentInstance;
+      currentInstance = null;
+      publishedDiscovery = false;
+      inst?.remove();
+    },
+    close(): Promise<void> {
+      closed = true;
+      const run = async (): Promise<void> => {
+        if (publishedDiscovery) {
+          const inst = currentInstance;
+          currentInstance = null;
+          publishedDiscovery = false;
+          inst?.remove();
+        }
+        const lock = discoveryLock;
+        discoveryLock = null;
+        if (lock) {
+          await lock.release().catch(() => undefined);
+        }
+      };
+      const next = queue.then(run, run);
+      queue = next.catch(() => undefined);
+      return next;
+    }
+  };
 }

@@ -24,9 +24,11 @@ export async function runImportWorkflowBundle(
 
   // `setupDb()` acquires `<dirname(canonicalDbPath)>/writer.lock` immediately
   // (non-blocking) before migrating/opening SQLite, and `closeLocalDb()` closes
-  // SQLite first then releases `writer.lock`.
+  // SQLite first then releases `writer.lock`. Call `setupDb()` before entering
+  // the `try/finally` so a failed lock acquisition never closes an incumbent
+  // in-process DB connection (A1-25).
+  await setupDb();
   try {
-    await setupDb();
     const result = await importWorkflowBundle(zip, {
       storeAsset: async ({ bytes, fileName, contentType }) => {
         const id = randomUUID();

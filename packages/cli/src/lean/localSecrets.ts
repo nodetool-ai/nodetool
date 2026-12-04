@@ -1,9 +1,15 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { z } from "zod";
 import { getDefaultDbPath } from "@nodetool-ai/config";
+import {
+  WriterLockBusyError,
+  resolveCanonicalDbLocation,
+  tryAcquireWriterLockDetailed,
+  type WriterLockHandle
+} from "@nodetool-ai/config/writer-lock";
 import { createSqliteRepository } from "@nodetool-ai/database-sqlite";
 
 type Repository = ReturnType<typeof createSqliteRepository>;
@@ -98,16 +104,45 @@ export interface LocalSecretStoreOptions {
 export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions & { create: true }, operate: (repository: Repository) => Promise<T>): Promise<T>;
 export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions & { create: false }, operate: (repository: Repository) => Promise<T>): Promise<T | null>;
 export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions & { create: boolean }, operate: (repository: Repository) => Promise<T>): Promise<T | null> {
-  const target = localSecretStorePath(options.env);
+  const rawTarget = getDefaultDbPath(options.env);
+  const isSpecialSqlite = rawTarget === ":memory:" || rawTarget.startsWith("file:");
+  const target = isSpecialSqlite ? rawTarget : localSecretStorePath(options.env);
   const legacy = legacySecretStorePaths(options.env).filter(path => existsSync(path));
-  if (!options.create && !existsSync(target) && legacy.length === 0) { return null; }
-  await mkdir(dirname(target), { recursive: true });
-  const repository = createSqliteRepository(target);
+  if (!options.create && !isSpecialSqlite && !existsSync(target) && legacy.length === 0) { return null; }
+
+  let acquiredLock: WriterLockHandle | null = null;
+  let effectiveTarget = target;
+  if (!isSpecialSqlite) {
+    const location = await resolveCanonicalDbLocation(target);
+    effectiveTarget = location.dbPath;
+    const lockAttempt = await tryAcquireWriterLockDetailed(location.dbDir, {
+      instanceId: `cli-secrets:${process.pid}`,
+      appName: "nodetool-cli"
+    });
+    if (lockAttempt.status === "busy") {
+      throw new WriterLockBusyError(lockAttempt.lockPath, lockAttempt.holder);
+    }
+    acquiredLock = lockAttempt.handle;
+  }
+
+  let repository: Repository | null = null;
   try {
+    if (acquiredLock?.isLost) {
+      throw new Error("Writer lock lost before opening database");
+    }
+    repository = createSqliteRepository(effectiveTarget);
+    if (acquiredLock?.isLost) {
+      throw new Error("Writer lock lost while opening database");
+    }
     for (const path of legacy) {
       const migration = await migrateLegacySecrets(repository, path, options.userId);
       if (migration && migration.copied.length > 0) { options.onMigrated?.(migration, target); }
     }
     return await operate(repository);
-  } finally { repository.close(); }
+  } finally {
+    repository?.close();
+    if (acquiredLock) {
+      await acquiredLock.release().catch(() => undefined);
+    }
+  }
 }

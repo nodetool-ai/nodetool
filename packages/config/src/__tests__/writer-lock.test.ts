@@ -4,11 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  SERVER_INSTANCE_LOCK_FILE,
   WRITER_LOCK_FILE,
+  WRITER_LOCK_WIN_LENGTH,
+  WRITER_LOCK_WIN_OFFSET,
   WriterLockBusyError,
   acquireWriterLock,
+  buildPythonLockSpawnSpec,
   buildWindowsLockSpawnSpec,
   tryAcquireWriterLock,
+  tryAcquireWriterLockDetailed,
   type WriterLockHandle
 } from "../writer-lock.js";
 
@@ -139,9 +144,159 @@ describe("writer.lock OS advisory lock", () => {
     expect(decoded).not.toContain("param(");
     expect(decoded).toContain("LOCKED");
     expect(decoded).toContain("BUSY");
+    // A1-23: 1-byte sentinel at offset 0x40000000 (1 GiB) outside metadata region
+    expect(WRITER_LOCK_WIN_OFFSET).toBe(0x40000000);
+    expect(WRITER_LOCK_WIN_LENGTH).toBe(1);
+    expect(decoded).toContain("[Int64]0x40000000");
+    expect(decoded).toContain("[Int64]1");
+    expect(decoded).toContain("$fs.Lock($LockOffset, $LockLength)");
+    expect(decoded).toContain("$fs.Unlock($LockOffset, $LockLength)");
+    expect(decoded).not.toContain("[Int64]::MaxValue");
+    expect(decoded).toContain("$acquired = $false");
+    expect(decoded).toContain("$acquired = $true");
+    expect(decoded).toContain("if ($acquired -and $fs -ne $null)");
+    expect(decoded).toContain("$fs.Seek(0, [System.IO.SeekOrigin]::Begin)");
+    expect(decoded).toContain("New-Object byte[] 4096");
+    expect(decoded).toContain("BUSY`t$holder");
 
     expect(spec.env?.["NODETOOL_WRITER_LOCK_PATH"]).toBe(lockPath);
     expect(spec.env?.["NODETOOL_WRITER_LOCK_META"]).toBe(metadata);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "losing PYTHON_LOCK_SCRIPT attempt emits BUSY with incumbent metadata without truncating writer.lock (A1-24)",
+    async () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-py-")));
+      held = await tryAcquireWriterLock(dir, {
+        instanceId: "incumbent-inst",
+        appName: "nodetool-server"
+      });
+      expect(held).not.toBeNull();
+      const lockPath = held!.lockPath;
+      const beforeContent = readFileSync(lockPath, "utf8");
+      expect(beforeContent.trim().length).toBeGreaterThan(0);
+
+      const contenderMeta = JSON.stringify({
+        pid: 999999,
+        instanceId: "contender-inst",
+        appName: "nodetool-cli"
+      });
+      const spec = buildPythonLockSpawnSpec(lockPath, `${contenderMeta}\n`);
+      const pyResult = await new Promise<{ code: number | null; stdout: string; stderr: string }>(
+        (resolve, reject) => {
+          const child = spawn(spec.command, spec.args, {
+            stdio: ["pipe", "pipe", "pipe"]
+          });
+          let stdout = "";
+          let stderr = "";
+          child.stdout?.on("data", (c: Buffer) => {
+            stdout += c.toString("utf8");
+          });
+          child.stderr?.on("data", (c: Buffer) => {
+            stderr += c.toString("utf8");
+          });
+          child.once("error", reject);
+          child.once("exit", (code) => resolve({ code, stdout, stderr }));
+        }
+      );
+
+      expect(pyResult.code).toBe(0);
+      expect(pyResult.stdout).toMatch(/^BUSY\t/);
+      const reportedMeta = JSON.parse(pyResult.stdout.slice("BUSY\t".length).trim()) as {
+        pid: number;
+        instanceId: string;
+        appName: string;
+      };
+      expect(reportedMeta.pid).toBe(process.pid);
+      expect(reportedMeta.instanceId).toBe("incumbent-inst");
+      expect(reportedMeta.appName).toBe("nodetool-server");
+
+      // Incumbent's writer.lock metadata must remain completely intact (not truncated!)
+      expect(readFileSync(lockPath, "utf8")).toBe(beforeContent);
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "tryAcquireWriterLockDetailed captures holder metadata directly on contention (A1-24)",
+    async () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-detailed-")));
+      const lockPath = join(dir, WRITER_LOCK_FILE);
+      const extMeta = JSON.stringify({
+        pid: 54321,
+        instanceId: "ext-detailed-1",
+        appName: "nodetool-timeline"
+      });
+
+      const child = spawn(
+        "/usr/bin/perl",
+        [
+          "-e",
+          `use Fcntl qw(:DEFAULT :flock); my ($p, $m) = @ARGV; sysopen(my $fh, $p, O_RDWR|O_CREAT, 0600) or die $!; flock($fh, LOCK_EX|LOCK_NB) or die "busy"; truncate($fh, 0); sysseek($fh, 0, 0); syswrite($fh, $m); $|=1; print "LOCKED\\n"; <STDIN>; truncate($fh, 0); flock($fh, LOCK_UN); close($fh);`,
+          lockPath,
+          `${extMeta}\n`
+        ],
+        { stdio: ["pipe", "pipe", "pipe"] }
+      );
+      try {
+        await new Promise<void>((resolve, reject) => {
+          let out = "";
+          child.stdout?.on("data", (c: Buffer) => {
+            out += c.toString("utf8");
+            if (out.includes("LOCKED\n")) resolve();
+          });
+          child.once("error", reject);
+          child.once("exit", (code) => reject(new Error(`helper exited ${code}`)));
+        });
+
+        const detailed = await tryAcquireWriterLockDetailed(dir, {
+          instanceId: "node-contender",
+          appName: "nodetool-cli"
+        });
+        expect(detailed.status).toBe("busy");
+        if (detailed.status === "busy") {
+          expect(detailed.lockPath).toBe(lockPath);
+          expect(detailed.holder).toEqual({
+            pid: 54321,
+            instanceId: "ext-detailed-1",
+            appName: "nodetool-timeline"
+          });
+        }
+      } finally {
+        child.kill("SIGKILL");
+      }
+    }
+  );
+
+  it("isolates custom lockFileName (server.instance.lock) from writer.lock", async () => {
+    dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-custom-")));
+    held = await tryAcquireWriterLock(dir, {
+      instanceId: "writer-1",
+      appName: "nodetool-server"
+    });
+    expect(held).not.toBeNull();
+
+    const discoveryRes = await tryAcquireWriterLockDetailed(dir, {
+      lockFileName: SERVER_INSTANCE_LOCK_FILE,
+      instanceId: "discovery-1",
+      appName: "nodetool-server"
+    });
+    expect(discoveryRes.status).toBe("locked");
+    if (discoveryRes.status !== "locked") return;
+
+    try {
+      expect(discoveryRes.handle.lockPath).toBe(join(dir, SERVER_INSTANCE_LOCK_FILE));
+      const secondDiscovery = await tryAcquireWriterLockDetailed(dir, {
+        lockFileName: SERVER_INSTANCE_LOCK_FILE,
+        instanceId: "discovery-2",
+        appName: "nodetool-server"
+      });
+      expect(secondDiscovery.status).toBe("busy");
+      if (secondDiscovery.status === "busy") {
+        expect(secondDiscovery.holder?.instanceId).toBe("discovery-1");
+      }
+    } finally {
+      await discoveryRes.handle.release();
+    }
   });
 
   it.skipIf(process.platform === "win32")(

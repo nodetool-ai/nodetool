@@ -16,14 +16,51 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+let onWriterLockAcquired: ((handle: { lockPath: string; helperPid?: number; isLost: boolean }) => void) | null = null;
+let migrateSqliteDbHook:
+  | ((actual: (dbPath: string) => Promise<string[]>, dbPath: string) => Promise<string[]>)
+  | null = null;
+
+vi.mock("@nodetool-ai/config/writer-lock", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@nodetool-ai/config/writer-lock")>();
+  return {
+    ...actual,
+    tryAcquireWriterLockDetailed: async (
+      ...args: Parameters<typeof actual.tryAcquireWriterLockDetailed>
+    ) => {
+      const result = await actual.tryAcquireWriterLockDetailed(...args);
+      if (result.status === "locked") {
+        onWriterLockAcquired?.(result.handle);
+      }
+      return result;
+    }
+  };
+});
+
+vi.mock("@nodetool-ai/models", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@nodetool-ai/models")>();
+  return {
+    ...actual,
+    migrateSqliteDb: (dbPath: string) =>
+      migrateSqliteDbHook
+        ? migrateSqliteDbHook(actual.migrateSqliteDb, dbPath)
+        : actual.migrateSqliteDb(dbPath)
+  };
+});
+
 import { WriterLockBusyError } from "@nodetool-ai/config/writer-lock";
 import { getRawDb } from "@nodetool-ai/models";
 import {
   INSTANCE_NONCE_HEADER,
   INSTANCE_PROOF_HEADER
 } from "../src/routes/health.js";
-import { SERVER_INSTANCE_FILE } from "../src/lib/server-instance.js";
+import {
+  SERVER_INSTANCE_FILE,
+  SERVER_INSTANCE_LOCK_FILE,
+  createServerDiscoveryController
+} from "../src/lib/server-instance.js";
 
 const EMPTY_PACK_SOURCE = {
   register: () => undefined,
@@ -141,6 +178,8 @@ describe("production server single-writer lock", () => {
   }
 
   afterEach(async () => {
+    onWriterLockAcquired = null;
+    migrateSqliteDbHook = null;
     if (holder) {
       await holder.kill().catch(() => undefined);
       holder = null;
@@ -344,4 +383,163 @@ describe("production server single-writer lock", () => {
       await probeAfterClose.holder.release();
     }
   }, 30_000);
+
+  it.skipIf(process.platform === "win32")(
+    "aborts startup without opening SQLite or publishing server.instance.json when writer.lock is lost mid-startup (A1-5)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-server-lock-loss-")));
+      const customDbDir = join(tempDir, "loss-db");
+      const xdgDir = join(tempDir, "xdg-data");
+      const dbPath = join(customDbDir, "loss.sqlite3");
+      const instancePath = join(customDbDir, SERVER_INSTANCE_FILE);
+
+      mkdirSync(customDbDir, { recursive: true });
+      mkdirSync(xdgDir, { recursive: true });
+
+      let acquiredHandle: { lockPath: string; helperPid?: number; isLost: boolean } | null = null;
+      onWriterLockAcquired = (handle) => {
+        if (handle.lockPath.endsWith("writer.lock")) {
+          acquiredHandle = handle;
+        }
+      };
+
+      migrateSqliteDbHook = async (actual, pathArg) => {
+        const applied = await actual(pathArg);
+        // Simulate unexpected lock-helper death right after migrations finish
+        // and before `initDb` / `server.instance.json` publication.
+        expect(acquiredHandle?.helperPid).toBeTypeOf("number");
+        process.kill(acquiredHandle!.helperPid!, "SIGKILL");
+        const deadline = Date.now() + 3_000;
+        while (!acquiredHandle!.isLost && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        expect(acquiredHandle!.isLost).toBe(true);
+        return applied;
+      };
+
+      setEnv("DB_PATH", dbPath);
+      setEnv("DATABASE_URL", undefined);
+      setEnv("XDG_DATA_HOME", xdgDir);
+      setEnv("NODETOOL_ENV", "development");
+      setEnv("NODETOOL_STORAGE_BACKEND", "file");
+      setEnv("PORT", "0");
+      setEnv("HOST", "127.0.0.1");
+      setEnv("NODETOOL_DISABLE_TRIGGERS", "1");
+      setEnv("NODETOOL_SEARCH_INDEXER", "off");
+      setEnv("NODETOOL_PYTHON_ON_DEMAND", "true");
+
+      const { startServer } = await import("../src/server.js");
+      await expect(startServer({ packSource: EMPTY_PACK_SOURCE })).rejects.toThrow(
+        /Writer lock lost/i
+      );
+
+      // SQLite must NOT be left open and server.instance.json must NEVER be published
+      expect(() => getRawDb()).toThrow(/not initialized/i);
+      expect(existsSync(instancePath)).toBe(false);
+    },
+    30_000
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "enforces exclusive server.instance.json ownership across concurrent non-SQLite discovery owners (A1-6)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-server-discovery-")));
+      const xdgDir = join(tempDir, "xdg-data");
+      const dataDir = join(xdgDir, "nodetool");
+      const instancePath = join(dataDir, SERVER_INSTANCE_FILE);
+      const discoveryLockPath = join(dataDir, SERVER_INSTANCE_LOCK_FILE);
+
+      mkdirSync(dataDir, { recursive: true });
+      setEnv("XDG_DATA_HOME", xdgDir);
+      setEnv("APPDATA", xdgDir);
+      setEnv("NODETOOL_ENV", "development");
+      setEnv("NODETOOL_STORAGE_BACKEND", "file");
+
+      const first = createServerDiscoveryController();
+      const second = createServerDiscoveryController();
+      const third = createServerDiscoveryController();
+
+      try {
+        // Server 1 (Postgres / dbPath: null) acquires server.instance.lock and publishes
+        const inst1 = await first.publish({
+          enforceAuth: false,
+          dbPath: null,
+          baseUrl: "http://127.0.0.1:7777",
+          port: 7777,
+          instanceId: "pg-server-1"
+        });
+        expect(inst1).not.toBeNull();
+        expect(first.published).toBe(true);
+        const raw1 = readFileSync(instancePath, "utf8");
+        expect(JSON.parse(raw1)).toMatchObject({
+          baseUrl: "http://127.0.0.1:7777",
+          port: 7777,
+          instanceId: "pg-server-1"
+        });
+
+        // External OS flock probe on server.instance.lock observes BUSY
+        const probe = await spawnExternalFlock(discoveryLockPath);
+        expect(probe.status).toBe("busy");
+
+        // Server 2 sharing the same data dir must NOT overwrite server.instance.json
+        const inst2 = await second.publish({
+          enforceAuth: false,
+          dbPath: null,
+          baseUrl: "http://127.0.0.1:7778",
+          port: 7778,
+          instanceId: "pg-server-2"
+        });
+        expect(inst2).toBeNull();
+        expect(second.published).toBe(false);
+        expect(second.current).toBeNull();
+        expect(readFileSync(instancePath, "utf8")).toBe(raw1);
+
+        // Shutting down Server 2 must NOT delete Server 1's server.instance.json
+        await second.close();
+        expect(existsSync(instancePath)).toBe(true);
+        expect(readFileSync(instancePath, "utf8")).toBe(raw1);
+
+        // Shutting down Server 1 removes server.instance.json and releases server.instance.lock
+        await first.close();
+        expect(existsSync(instancePath)).toBe(false);
+
+        // Server 3 can now acquire discovery ownership cleanly
+        const inst3 = await third.publish({
+          enforceAuth: false,
+          dbPath: null,
+          baseUrl: "http://127.0.0.1:7779",
+          port: 7779,
+          instanceId: "pg-server-3"
+        });
+        expect(inst3).not.toBeNull();
+        expect(third.published).toBe(true);
+        expect(JSON.parse(readFileSync(instancePath, "utf8"))).toMatchObject({
+          baseUrl: "http://127.0.0.1:7779",
+          port: 7779,
+          instanceId: "pg-server-3"
+        });
+
+        // Serialized teardown: beginShutdown() before publish prevents writing
+        await third.close();
+        expect(existsSync(instancePath)).toBe(false);
+        const late = createServerDiscoveryController();
+        late.beginShutdown();
+        expect(
+          await late.publish({
+            enforceAuth: false,
+            dbPath: null,
+            baseUrl: "http://127.0.0.1:7780",
+            port: 7780,
+            instanceId: "late-server"
+          })
+        ).toBeNull();
+        expect(existsSync(instancePath)).toBe(false);
+      } finally {
+        await first.close().catch(() => undefined);
+        await second.close().catch(() => undefined);
+        await third.close().catch(() => undefined);
+      }
+    },
+    30_000
+  );
 });

@@ -29,6 +29,21 @@ vi.mock("@nodetool-ai/config/writer-lock", () => ({
       isLost: false,
       release: state.releaseLock
     };
+  },
+  tryAcquireWriterLockDetailed: async (
+    _dir: string,
+    opts?: { onLost?: (reason: string) => void }
+  ) => {
+    state.lastOnLost = opts?.onLost ?? null;
+    return {
+      status: "locked" as const,
+      handle: {
+        lockPath: "/fixture/writer.lock",
+        dbDir: "/fixture",
+        isLost: false,
+        release: state.releaseLock
+      }
+    };
   }
 }));
 

@@ -14,6 +14,16 @@ import { basename, dirname, join, resolve } from "node:path";
 
 export const WRITER_LOCK_FILE = "writer.lock";
 export const SERVER_INSTANCE_FILE = "server.instance.json";
+export const SERVER_INSTANCE_LOCK_FILE = "server.instance.lock";
+
+/**
+ * Windows byte-range lock sentinel outside the UTF-8 holder metadata region
+ * (offset 1 GiB = 0x40000000, length 1 byte) so contending processes can read
+ * holder metadata from offset 0 without hitting ERROR_LOCK_VIOLATION.
+ * Must match `native/datastore/src/writer_lock.cpp`.
+ */
+export const WRITER_LOCK_WIN_OFFSET = 0x40000000;
+export const WRITER_LOCK_WIN_LENGTH = 1;
 
 export interface WriterLockMetadata {
   readonly pid?: number;
@@ -111,6 +121,8 @@ export interface WriterLockHandle {
 export interface TryAcquireWriterLockOptions {
   instanceId?: string;
   appName?: string;
+  /** Lock filename inside `dbDir` (defaults to `writer.lock`). */
+  lockFileName?: string;
   /** Invoked if the lock helper exits unexpectedly before `release()` is called. */
   onLost?: (reason: string) => void;
 }
@@ -194,9 +206,11 @@ for _sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
     signal.signal(_sig, signal.SIG_IGN)
 path, meta = sys.argv[1], sys.argv[2]
 fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+acquired = False
 try:
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        acquired = True
     except BlockingIOError:
         os.lseek(fd, 0, os.SEEK_SET)
         holder = os.read(fd, 4096).decode("utf-8", "replace").replace("\\r", " ").replace("\\n", " ").strip()
@@ -211,21 +225,25 @@ try:
     sys.stdout.flush()
     sys.stdin.read()
 finally:
-    try:
-        os.ftruncate(fd, 0)
-    except OSError:
-        pass
-    try:
-        fcntl.flock(fd, fcntl.LOCK_UN)
-    except OSError:
-        pass
+    if acquired:
+        try:
+            os.ftruncate(fd, 0)
+        except OSError:
+            pass
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
     os.close(fd)
 `;
 
 const WINDOWS_POWERSHELL_SCRIPT = `
 $LockPath = $env:NODETOOL_WRITER_LOCK_PATH
 $Meta = $env:NODETOOL_WRITER_LOCK_META
+$LockOffset = [Int64]0x40000000
+$LockLength = [Int64]1
 $fs = $null
+$acquired = $false
 try {
   $fs = [System.IO.File]::Open(
     $LockPath,
@@ -234,25 +252,49 @@ try {
     [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
   )
   try {
-    $fs.Lock(0, [Int64]::MaxValue)
+    $fs.Lock($LockOffset, $LockLength)
+    $acquired = $true
   } catch {
-    [Console]::Out.WriteLine("BUSY\`tlocked")
+    $holder = ""
+    try {
+      $null = $fs.Seek(0, [System.IO.SeekOrigin]::Begin)
+      $buf = New-Object byte[] 4096
+      $read = $fs.Read($buf, 0, $buf.Length)
+      if ($read -gt 0) {
+        $holder = ([System.Text.Encoding]::UTF8.GetString($buf, 0, $read) -replace '[\\r\\n]+', ' ').Trim()
+      }
+    } catch {}
+    [Console]::Out.WriteLine("BUSY\`t$holder")
     [Console]::Out.Flush()
     exit 0
   }
   $fs.SetLength(0)
+  $null = $fs.Seek(0, [System.IO.SeekOrigin]::Begin)
   $bytes = [System.Text.Encoding]::UTF8.GetBytes($Meta)
   $fs.Write($bytes, 0, $bytes.Length)
   $fs.Flush()
   [Console]::Out.WriteLine("LOCKED")
   [Console]::Out.Flush()
   $null = [Console]::In.ReadToEnd()
-  try { $fs.SetLength(0) } catch {}
-  try { $fs.Unlock(0, [Int64]::MaxValue) } catch {}
 } finally {
+  if ($acquired -and $fs -ne $null) {
+    try { $fs.SetLength(0) } catch {}
+    try { $fs.Unlock($LockOffset, $LockLength) } catch {}
+  }
   if ($fs -ne $null) { $fs.Dispose() }
 }
 `;
+
+export function buildPythonLockSpawnSpec(
+  lockPath: string,
+  metadata: string
+): SpawnSpec {
+  return {
+    command: "python3",
+    args: ["-c", PYTHON_LOCK_SCRIPT, lockPath, metadata],
+    detached: true
+  };
+}
 
 export function buildWindowsLockSpawnSpec(
   lockPath: string,
@@ -290,11 +332,7 @@ function candidateLockHelpers(lockPath: string, metadata: string): SpawnSpec[] {
       detached: true
     });
   }
-  candidates.push({
-    command: "python3",
-    args: ["-c", PYTHON_LOCK_SCRIPT, lockPath, metadata],
-    detached: true
-  });
+  candidates.push(buildPythonLockSpawnSpec(lockPath, metadata));
   candidates.push({
     command: "flock",
     args: [
@@ -435,7 +473,7 @@ async function releaseChild(child: ChildProcess, lockPath: string): Promise<void
   }
 }
 
-type TryAcquireDetailedResult =
+export type TryAcquireDetailedResult =
   | { status: "locked"; handle: WriterLockHandle }
   | { status: "busy"; lockPath: string; holder?: WriterLockMetadata };
 
@@ -452,13 +490,19 @@ function normalizeTryAcquireOptions(
   };
 }
 
-async function tryAcquireWriterLockDetailed(
+/**
+ * Attempt once (non-blocking) to acquire `<dbDir>/<lockFileName>` (default
+ * `writer.lock`), returning the lock handle or the captured incumbent holder
+ * metadata directly so callers do not need a racy second file read.
+ */
+export async function tryAcquireWriterLockDetailed(
   dbDir: string,
-  options: TryAcquireWriterLockOptions
+  options: TryAcquireWriterLockOptions = {}
 ): Promise<TryAcquireDetailedResult> {
   await mkdir(dbDir, { recursive: true });
   const canonicalDir = await realpath(dbDir);
-  const lockPath = join(canonicalDir, WRITER_LOCK_FILE);
+  const lockFileName = options.lockFileName ?? WRITER_LOCK_FILE;
+  const lockPath = join(canonicalDir, lockFileName);
 
   const existingInProcess = inProcessLocks.get(lockPath);
   if (existingInProcess) {
@@ -487,7 +531,7 @@ async function tryAcquireWriterLockDetailed(
         const detail = signal
           ? `signal ${signal}`
           : `code ${code ?? "unknown"}`;
-        options.onLost?.(`writer.lock helper exited unexpectedly (${detail})`);
+        options.onLost?.(`${lockFileName} helper exited unexpectedly (${detail})`);
       };
       attempt.child.once("exit", handleUnexpectedExit);
       if (attempt.child.exitCode !== null || attempt.child.signalCode !== null) {
@@ -560,7 +604,8 @@ export async function acquireWriterLock(
   const pollMs = options.pollMs ?? 50;
   await mkdir(dbDir, { recursive: true });
   const canonicalDir = await realpath(dbDir);
-  const lockPath = join(canonicalDir, WRITER_LOCK_FILE);
+  const lockFileName = options.lockFileName ?? WRITER_LOCK_FILE;
+  const lockPath = join(canonicalDir, lockFileName);
   const deadline = Date.now() + timeoutMs;
 
   while (true) {

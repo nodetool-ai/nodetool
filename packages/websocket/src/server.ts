@@ -132,11 +132,9 @@ import {
   setStorageAllowanceBytes
 } from "@nodetool-ai/models";
 import {
-  WRITER_LOCK_FILE,
   WriterLockBusyError,
-  readWriterLockHolder,
   resolveCanonicalDbLocation,
-  tryAcquireWriterLock,
+  tryAcquireWriterLockDetailed,
   type WriterLockHandle
 } from "@nodetool-ai/config/writer-lock";
 import { cleanupBlobs } from "@nodetool-ai/asset-services/blob-store";
@@ -220,8 +218,7 @@ import healthRoute, {
   isValidInstanceNonce
 } from "./routes/health.js";
 import {
-  startServerInstance,
-  type ServerInstance
+  createServerDiscoveryController
 } from "./lib/server-instance.js";
 import configRoute, { describeMissingAnonKey } from "./routes/config.js";
 import syncCapabilitiesRoute from "./routes/sync-capabilities.js";
@@ -374,8 +371,9 @@ let stopGenerationReconcileWorker: (() => void) | null = null;
 let stopErrorTraceMaintenance: (() => void) | null = null;
 let stopPlacementSweeper: (() => void) | null = null;
 let searchIndexer: SearchIndexerSupervisor | null = null;
-let serverInstance: ServerInstance | null = null;
+const discovery = createServerDiscoveryController();
 let writerLock: WriterLockHandle | null = null;
+let writerLockLost = false;
 let dbOpened = false;
 let shuttingDown = false;
 const releaseWriterLock = async (): Promise<void> => {
@@ -383,19 +381,17 @@ const releaseWriterLock = async (): Promise<void> => {
   writerLock = null;
   if (lock) await lock.release().catch(() => undefined);
 };
-const removeServerInstance = (): void => {
-  const inst = serverInstance;
-  serverInstance = null;
-  inst?.remove();
-};
 const handleUnexpectedWriterLockLoss = (reason: string): void => {
-  writerLock = null;
+  // Retain `writerLock` until shutdown completes and set `writerLockLost`
+  // synchronously so startup checks never mistake a lost lock for "no lock".
+  writerLockLost = true;
+  discovery.beginShutdown();
   if (shuttingDown) {
     log.error(
       "SQLite writer.lock lost during shutdown — closing database immediately",
       { reason }
     );
-    removeServerInstance();
+    void discovery.close();
     if (dbOpened) {
       dbOpened = false;
       void closeDb().catch(() => undefined);
@@ -408,8 +404,8 @@ const handleUnexpectedWriterLockLoss = (reason: string): void => {
     { reason }
   );
   startDrain();
-  removeServerInstance();
   void (async () => {
+    await discovery.close();
     if (dbOpened) {
       dbOpened = false;
       await closeDb().catch(() => undefined);
@@ -482,12 +478,19 @@ async function initializeDatabaseAndServices(
         });
       });
     }
-    serverInstance = await startServerInstance({
-      enforceAuth,
-      dbPath: null,
-      baseUrl: loopbackBaseUrl,
-      port: boundPort
-    });
+    if (shuttingDown) {
+      throw new Error("Server shutting down before publishing server.instance.json");
+    }
+    await discovery.publish(
+      {
+        enforceAuth,
+        dbPath: null,
+        baseUrl: loopbackBaseUrl,
+        port: boundPort,
+        instanceId: getInstanceId() ?? crypto.randomUUID()
+      },
+      () => !shuttingDown
+    );
     log.info(`PostgreSQL database ready [${startupMs()}]`, {
       url: maskDatabaseUrl(postgresDatabaseUrl)
     });
@@ -503,26 +506,32 @@ async function initializeDatabaseAndServices(
 
     // 1. Acquire `<dbDir>/writer.lock` immediately (non-blocking) BEFORE
     // touching SQLite or publishing `server.instance.json`.
+    let acquiredWriterLock: WriterLockHandle | null = null;
     if (canonicalLocation) {
-      writerLock = await tryAcquireWriterLock(canonicalLocation.dbDir, {
+      const lockAttempt = await tryAcquireWriterLockDetailed(canonicalLocation.dbDir, {
         instanceId,
         appName: "nodetool-server",
         onLost: handleUnexpectedWriterLockLoss
       });
-      if (!writerLock) {
-        const lockPath = join(canonicalLocation.dbDir, WRITER_LOCK_FILE);
-        throw new WriterLockBusyError(lockPath, readWriterLockHolder(lockPath));
+      if (lockAttempt.status === "busy") {
+        throw new WriterLockBusyError(lockAttempt.lockPath, lockAttempt.holder);
       }
+      acquiredWriterLock = lockAttempt.handle;
+      writerLock = acquiredWriterLock;
     }
+
+    const assertWriterLockHealthy = (stage: string): void => {
+      if (acquiredWriterLock?.isLost || writerLockLost || shuttingDown) {
+        throw new Error(`Writer lock lost ${stage}`);
+      }
+    };
 
     // 2. Run SQLite migrations and open the database under the held lock.
     log.info(`Initializing SQLite database at: ${effectiveDbPath}`);
     if (!isSpecialSqlite) {
       mkdirSync(dirname(effectiveDbPath), { recursive: true });
     }
-    if (writerLock?.isLost) {
-      throw new Error("Writer lock lost before opening database");
-    }
+    assertWriterLockHealthy("before migrating database");
     const appliedMigrations = await migrateSqliteDb(effectiveDbPath);
     if (appliedMigrations.length > 0) {
       log.info(`SQLite migrations applied [${startupMs()}]`, {
@@ -530,23 +539,23 @@ async function initializeDatabaseAndServices(
         versions: appliedMigrations
       });
     }
-    if (writerLock?.isLost) {
-      throw new Error("Writer lock lost before opening database");
-    }
+    assertWriterLockHealthy("before opening database");
     initDb(effectiveDbPath);
     dbOpened = true;
-    if (writerLock?.isLost) {
-      throw new Error("Writer lock lost while opening database");
-    }
+    assertWriterLockHealthy("while opening database");
 
     // 3. Publish `server.instance.json` once SQLite is open under the lock.
-    serverInstance = await startServerInstance({
-      enforceAuth,
-      dbPath: canonicalLocation?.dbPath ?? null,
-      baseUrl: loopbackBaseUrl,
-      port: boundPort,
-      instanceId
-    });
+    await discovery.publish(
+      {
+        enforceAuth,
+        dbPath: canonicalLocation?.dbPath ?? null,
+        baseUrl: loopbackBaseUrl,
+        port: boundPort,
+        instanceId
+      },
+      () => !shuttingDown && !writerLockLost && !acquiredWriterLock?.isLost
+    );
+    assertWriterLockHealthy("while publishing server.instance.json");
     log.info(`SQLite database ready [${startupMs()}]`, { path: effectiveDbPath });
   }
 
@@ -1129,10 +1138,11 @@ app.addHook("onSend", async (request, reply) => {
   // unknown extensions as `application/octet-stream` for `<img>`/`<video>` to
   // sniff. Both `nosniff` and the frame headers would break that contract.
   const path = request.url.split("?")[0] ?? "/";
-  if (serverInstance && path.startsWith("/trpc")) {
+  const activeInstance = discovery.current;
+  if (activeInstance && path.startsWith("/trpc")) {
     const nonce = request.headers[INSTANCE_NONCE_HEADER];
     if (isValidInstanceNonce(nonce)) {
-      reply.header(INSTANCE_PROOF_HEADER, serverInstance.instanceProof(nonce));
+      reply.header(INSTANCE_PROOF_HEADER, activeInstance.instanceProof(nonce));
     }
   }
   if (!path.startsWith("/api/storage/")) {
@@ -2075,7 +2085,7 @@ app.get("/api/server/features", {
   };
 });
 
-await app.register(healthRoute, { serverInstance: () => serverInstance });
+await app.register(healthRoute, { serverInstance: () => discovery.current });
 await app.register(configRoute);
 await app.register(syncCapabilitiesRoute);
 if (oidcClient) {
@@ -2354,11 +2364,13 @@ if (tlsEnabled) {
 let stopReaperHandle: (() => void) | null = null;
 let generationRecoveryTimerHandle: ReturnType<typeof setInterval> | null = null;
 let triggerServicesHandle: { stop(): Promise<void> } | null = null;
-const removeInstanceOnExit = () => removeServerInstance();
+const removeInstanceOnExit = () => discovery.removeSync();
 
 // Register teardown hook before `app.listen` so both `shutdown()` and
 // programmatic `app.close()` execute the mandatory single-writer close order.
 app.addHook("onClose", async () => {
+  shuttingDown = true;
+  discovery.beginShutdown();
   if (historyCleanupTimer) {
     clearInterval(historyCleanupTimer);
     historyCleanupTimer = null;
@@ -2397,10 +2409,12 @@ app.addHook("onClose", async () => {
     dbOpened = false;
     await closeDb().catch(() => undefined);
   }
-  // 2. Release writer.lock SECOND so waiting writers only open SQLite after close.
+  // 2. Remove server.instance.json (only if we published it) and release
+  //    server.instance.lock before releasing writer.lock so a successor
+  //    acquiring writer.lock sees a clean discovery slot.
+  await discovery.close();
+  // 3. Release writer.lock LAST so waiting writers only open SQLite after close.
   await releaseWriterLock();
-  // 3. Remove server.instance.json LAST.
-  removeServerInstance();
   process.off("exit", removeInstanceOnExit);
 });
 
@@ -2422,6 +2436,8 @@ try {
   dbReady = true;
   resolveDbReady();
 } catch (err) {
+  shuttingDown = true;
+  discovery.beginShutdown();
   rejectDbReady(err);
   log.error(
     "Database setup failed",
@@ -2431,8 +2447,8 @@ try {
     dbOpened = false;
     await closeDb().catch(() => undefined);
   }
+  await discovery.close();
   await releaseWriterLock();
-  removeServerInstance();
   process.off("exit", removeInstanceOnExit);
   await app.close().catch(() => undefined);
   throw err;
@@ -2541,6 +2557,7 @@ async function shutdown(signal: string): Promise<void> {
     return;
   }
   shuttingDown = true;
+  discovery.beginShutdown();
   log.info(`${signal} received — shutting down`);
   // Take no new work first, so nothing starts during the wait below.
   startDrain();

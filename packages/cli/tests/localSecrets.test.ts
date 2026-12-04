@@ -4,10 +4,19 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  WriterLockBusyError,
+  tryAcquireWriterLock,
+  type WriterLockHandle
+} from "@nodetool-ai/config/writer-lock";
 import { createSqliteRepository } from "@nodetool-ai/database-sqlite";
 import { encrypt } from "@nodetool-ai/security-core";
 import { createProgram } from "../src/lean/program.js";
-import { legacySecretStorePaths, localSecretStorePath } from "../src/lean/localSecrets.js";
+import {
+  legacySecretStorePaths,
+  localSecretStorePath,
+  withLocalSecretStore
+} from "../src/lean/localSecrets.js";
 
 const masterKey = "0123456789abcdef0123456789abcdef";
 
@@ -148,5 +157,75 @@ describe("local secret store", () => {
     await createProgram({ env: fixture.env, stdout: text => stdout.push(text) }).parseAsync(["node", "nodetool", "secrets", "list"]);
     expect(JSON.parse(stdout.join(""))).toEqual([]);
     expect(existsSync(fixture.sharedPath)).toBe(false);
+  });
+
+  it("fails fast with WriterLockBusyError on `secrets set` while writer.lock is held, leaves DB untouched, and releases lock on success (A1-4)", async () => {
+    const dbDir = dirname(fixture.sharedPath);
+    await mkdir(dbDir, { recursive: true });
+    await seed(fixture.legacyPath, { LEGACY_KEY: "legacy-secret" });
+
+    let heldLock: WriterLockHandle | null = await tryAcquireWriterLock(dbDir, {
+      instanceId: "server-incumbent",
+      appName: "nodetool-server"
+    });
+    expect(heldLock).not.toBeNull();
+
+    try {
+      vi.spyOn(process, "stdin", "get").mockReturnValue(
+        Object.assign(Readable.from(["fal-secret\n"]), { isTTY: false }) as unknown as typeof process.stdin
+      );
+
+      let caught: unknown;
+      try {
+        await createProgram({ env: fixture.env, stdout: () => undefined }).parseAsync([
+          "node",
+          "nodetool",
+          "secrets",
+          "set",
+          "FAL_API_KEY"
+        ]);
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(WriterLockBusyError);
+      expect((caught as Error).message).toBe(
+        `Database is already open in another app (nodetool-server, PID ${process.pid}). Close the other app and try again.`
+      );
+      // DB must not be created or migrated while writer.lock is held
+      expect(existsSync(fixture.sharedPath)).toBe(false);
+      expect(existsSync(`${fixture.legacyPath}.secrets-migrated.json`)).toBe(false);
+    } finally {
+      if (heldLock) {
+        await heldLock.release();
+        heldLock = null;
+      }
+    }
+
+    // Once released, `secrets set` acquires writer.lock, writes, closes SQLite, and releases writer.lock
+    vi.spyOn(process, "stdin", "get").mockReturnValue(
+      Object.assign(Readable.from(["fal-secret\n"]), { isTTY: false }) as unknown as typeof process.stdin
+    );
+    await createProgram({ env: fixture.env, stdout: () => undefined }).parseAsync([
+      "node",
+      "nodetool",
+      "secrets",
+      "set",
+      "FAL_API_KEY"
+    ]);
+    expect(await keys(fixture.sharedPath)).toEqual(["FAL_API_KEY", "LEGACY_KEY"]);
+
+    // Verify writer.lock was cleanly released after succeeding
+    const afterLock = await tryAcquireWriterLock(dbDir, "after-secrets-set");
+    expect(afterLock).not.toBeNull();
+    await afterLock?.release();
+
+    // Verify withLocalSecretStore holds writer.lock while operating
+    await withLocalSecretStore({ env: fixture.env, userId: "1", create: false }, async () => {
+      expect(await tryAcquireWriterLock(dbDir, "during-secrets-op")).toBeNull();
+    });
+    const afterOp = await tryAcquireWriterLock(dbDir, "after-secrets-op");
+    expect(afterOp).not.toBeNull();
+    await afterOp?.release();
   });
 });

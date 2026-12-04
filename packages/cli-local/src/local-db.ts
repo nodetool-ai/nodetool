@@ -4,16 +4,13 @@
  * commands) without pulling in the heavy deploy stack.
  */
 
-import { join } from "node:path";
 import { closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
 import { initMasterKey, isKeychainBackendMissing } from "@nodetool-ai/security";
 import { getDefaultDbPath } from "@nodetool-ai/config";
 import {
-  WRITER_LOCK_FILE,
   WriterLockBusyError,
-  readWriterLockHolder,
   resolveCanonicalDbLocation,
-  tryAcquireWriterLock,
+  tryAcquireWriterLockDetailed,
   type WriterLockHandle
 } from "@nodetool-ai/config/writer-lock";
 
@@ -28,6 +25,7 @@ export interface SetupLocalDbOptions {
 let dbOpenReady: Promise<void> | null = null;
 let ready: Promise<void> | null = null;
 let heldWriterLock: WriterLockHandle | null = null;
+let localDbOpened = false;
 let exitHookRegistered = false;
 
 function registerExitCleanup(): void {
@@ -39,19 +37,22 @@ function registerExitCleanup(): void {
 }
 
 function handleUnexpectedLocalWriterLockLoss(reason: string): void {
+  const shouldCloseDb = localDbOpened;
   heldWriterLock = null;
+  localDbOpened = false;
   dbOpenReady = null;
   ready = null;
   process.stderr.write(
     `SQLite writer.lock lost unexpectedly (${reason}) — closing database.\n`
   );
-  void closeDb()
-    .catch(() => undefined)
-    .finally(() => {
-      if (!process.env["VITEST"]) {
-        process.exit(1);
-      }
-    });
+  const closePromise = shouldCloseDb
+    ? closeDb().catch(() => undefined)
+    : Promise.resolve();
+  void closePromise.finally(() => {
+    if (!process.env["VITEST"]) {
+      process.exit(1);
+    }
+  });
 }
 
 function openLocalSqliteDb(): Promise<void> {
@@ -66,17 +67,18 @@ function openLocalSqliteDb(): Promise<void> {
     if (!isSpecialSqlite) {
       const location = await resolveCanonicalDbLocation(rawDbPath);
       effectiveDbPath = location.dbPath;
-      acquiredLock = await tryAcquireWriterLock(location.dbDir, {
+      const lockAttempt = await tryAcquireWriterLockDetailed(location.dbDir, {
         instanceId: `cli-local:${process.pid}`,
         appName: "nodetool-cli",
         onLost: handleUnexpectedLocalWriterLockLoss
       });
-      if (!acquiredLock) {
-        const lockPath = join(location.dbDir, WRITER_LOCK_FILE);
-        throw new WriterLockBusyError(lockPath, readWriterLockHolder(lockPath));
+      if (lockAttempt.status === "busy") {
+        throw new WriterLockBusyError(lockAttempt.lockPath, lockAttempt.holder);
       }
+      acquiredLock = lockAttempt.handle;
     }
 
+    let dbInitialized = false;
     try {
       if (acquiredLock?.isLost) {
         throw new Error("Writer lock lost before opening database");
@@ -88,16 +90,20 @@ function openLocalSqliteDb(): Promise<void> {
         throw new Error("Writer lock lost before opening database");
       }
       initDb(effectiveDbPath);
+      dbInitialized = true;
       if (acquiredLock?.isLost) {
         throw new Error("Writer lock lost while opening database");
       }
       heldWriterLock = acquiredLock;
+      localDbOpened = true;
       if (acquiredLock) {
         registerExitCleanup();
       }
     } catch (err) {
-      if (acquiredLock) {
+      if (dbInitialized) {
         await closeDb().catch(() => undefined);
+      }
+      if (acquiredLock) {
         await acquiredLock.release().catch(() => undefined);
       }
       throw err;
@@ -150,10 +156,14 @@ export function setupLocalDb(options: SetupLocalDbOptions = {}): Promise<void> {
  */
 export async function closeLocalDb(): Promise<void> {
   const lock = heldWriterLock;
+  const shouldCloseDb = localDbOpened;
   heldWriterLock = null;
+  localDbOpened = false;
   dbOpenReady = null;
   ready = null;
-  await closeDb().catch(() => undefined);
+  if (shouldCloseDb) {
+    await closeDb().catch(() => undefined);
+  }
   if (lock) {
     await lock.release().catch(() => undefined);
   }
