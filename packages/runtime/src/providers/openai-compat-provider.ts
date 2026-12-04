@@ -14,7 +14,7 @@ import {
   isNonEmptyString,
   isRecord,
   type Chunk
-} from "@nodetool-ai/protocol";
+} from "@nodetool-ai/protocol/guest";
 import { createLogger } from "@nodetool-ai/config";
 import { OpenAIProvider } from "./openai-provider.js";
 import {

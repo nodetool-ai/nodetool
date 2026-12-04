@@ -2,7 +2,7 @@
  * Context names of the agent loop that need no Node built-in, so a guest
  * bundle can import them without the full ProcessingContext.
  */
-import { isCallable } from "@nodetool-ai/protocol";
+import { isCallable } from "@nodetool-ai/protocol/guest";
 import type { Message } from "./providers/types.js";
 
 /**

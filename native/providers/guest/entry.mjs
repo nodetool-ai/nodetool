@@ -97,7 +97,7 @@ async function runChat(id, request) {
       ok: true,
       inputTokens: usage.inputTokens ?? 0,
       outputTokens: usage.outputTokens ?? 0,
-      costUsd: null // the guest has no price tables (trims.mjs)
+      costUsd: null // the guest has no price tables (#cost-calculator nodetool-guest condition)
     }));
   } catch (err) {
     if (controller.signal.aborted) globalThis.__host.end(id, JSON.stringify({ ok: false, cancelled: true }));

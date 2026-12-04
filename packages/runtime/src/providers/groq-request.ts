@@ -1,4 +1,4 @@
-import { isRecord, isString } from "@nodetool-ai/protocol";
+import { isRecord, isString } from "@nodetool-ai/protocol/guest";
 import { countTokens } from "../token-counter.js";
 import type { ChatCompletionsRequest } from "./openai-compat/index.js";
 

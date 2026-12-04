@@ -22,10 +22,16 @@ import {
 import { NestedFolders, type Workspace } from "@nodetool-ai/runtime/workspace";
 import { probeAssetDurationSeconds } from "./asset-duration.js";
 import {
-  acquireFolderLockFile,
-  projectFolderLockDirectory,
-  projectFolderLockPath
-} from "./folder-lock-file.js";
+  holdPaths,
+  isProjectAssetPathInFlux,
+  withProjectFolderLock,
+  type FolderLockHold
+} from "./folder-locks.js";
+export {
+  isProjectAssetPathInFlux,
+  withProjectFolderLock,
+  type FolderLockHold
+};
 import { normalizeAssetContentType } from "./asset-paths.js";
 import {
   EXTERNAL_FINGERPRINT_KEYS,
@@ -169,134 +175,7 @@ export function projectAssetFileStem(name: string, contentType: string): string 
     : stem;
 }
 
-// ── One writer per folder ───────────────────────────────────────────────────
-
-const folderQueues = new Map<string, Promise<unknown>>();
-
-/**
- * Proof that a task holds one folder's lock, handed to the task by
- * {@link withProjectFolderLock}. It is valid only while that task runs. A
- * call that passes it as `under` runs inside the lock at once. Work the task
- * leaves running, such as a timer it set, gets no pass unless the task gave
- * it the hold, and once the task ends the hold lets nothing in (review F35).
- */
-export interface FolderLockHold {
-  readonly key: string;
-  readonly held: boolean;
-}
-
-/**
- * Run `task` after every earlier task for the same project folder. Choosing a
- * free file name and writing the file are two steps, and two saves of the
- * same name that interleave would pick the same name and write one file over
- * the other. This serializes them. The reconciler and the move of legacy
- * asset bytes run under the same lock, so neither sees a file whose row is
- * still being made, and no bytes update lands between the move's last read
- * of a legacy object and its delete.
- *
- * Within the process the tasks queue per folder. Between processes that
- * share one SQLite database, such as the desktop server and the CLI, the task
- * at the head of the queue also holds the folder's lock file
- * (`folder-lock-file.ts`). A wait for another process gives up with a
- * `FolderLockTimeoutError`.
- *
- * `task` receives its hold. A call for the same folder made inside `task`
- * queues like any other, unless it passes that hold as `under`: it then runs
- * at once, inside the lock, so a receive can run the reconcile and write
- * document files without letting another writer in between. A hold that is
- * no longer held, or that is for another folder, is refused.
- */
-export function withProjectFolderLock<T>(
-  userId: string,
-  projectId: string,
-  task: (hold: FolderLockHold) => Promise<T>,
-  options: { under?: FolderLockHold } = {}
-): Promise<T> {
-  const key = `${userId}\u0000${projectId}`;
-  if (options.under) {
-    if (options.under.key !== key || !options.under.held) {
-      return Promise.reject(new Error("The folder lock this call runs under is not held"));
-    }
-    return task(options.under);
-  }
-  const previous = folderQueues.get(key) ?? Promise.resolve();
-  const locked = async () => {
-    const hold = { key, held: true };
-    try {
-      return await withFolderLockFile(userId, projectId, () => task(hold));
-    } finally {
-      hold.held = false;
-    }
-  };
-  const next = previous.then(locked, locked);
-  const settled = next.catch(() => undefined);
-  folderQueues.set(key, settled);
-  void settled.then(() => {
-    if (folderQueues.get(key) === settled) folderQueues.delete(key);
-  });
-  return next;
-}
-
-/** Run `task` while this process holds the folder's lock file, when there is one. */
-async function withFolderLockFile<T>(
-  userId: string,
-  projectId: string,
-  task: () => Promise<T>
-): Promise<T> {
-  const directory = await projectFolderLockDirectory();
-  if (directory === null) return task();
-  const held = await acquireFolderLockFile(
-    projectFolderLockPath(directory, userId, projectId)
-  );
-  try {
-    return await task();
-  } finally {
-    await held.release();
-  }
-}
-
-// ── Paths in flux ───────────────────────────────────────────────────────────
-
-const pathsInFlux = new Map<string, number>();
-
-function fluxKey(userId: string, projectId: string, path: string): string {
-  return `${userId}\u0000${projectId}\u0000${path}`;
-}
-
-/**
- * Mark `paths` as in flux until the returned function is called. A rename or
- * a change of file type writes the new file under the folder lock, but its
- * row is saved and the old file removed after the lock is released. Until
- * then the folder holds a file with no row. The reconciler leaves a path in
- * flux alone, so it never indexes that file as a second asset.
- */
-function holdPaths(
-  userId: string,
-  projectId: string,
-  paths: readonly string[]
-): () => void {
-  const keys = paths.map((path) => fluxKey(userId, projectId, path));
-  for (const key of keys) pathsInFlux.set(key, (pathsInFlux.get(key) ?? 0) + 1);
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    for (const key of keys) {
-      const held = (pathsInFlux.get(key) ?? 1) - 1;
-      if (held > 0) pathsInFlux.set(key, held);
-      else pathsInFlux.delete(key);
-    }
-  };
-}
-
-/** Whether a NodeTool change to the file at `path` is waiting for its row. */
-export function isProjectAssetPathInFlux(
-  userId: string,
-  projectId: string,
-  path: string
-): boolean {
-  return pathsInFlux.has(fluxKey(userId, projectId, path));
-}
+// Folder locking and in-flux path tracking live in ./folder-locks.ts.
 
 // ── Paths ───────────────────────────────────────────────────────────────────
 

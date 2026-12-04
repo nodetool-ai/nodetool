@@ -54,6 +54,12 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./guest": {
+      "nodetool-dev": "./src/guest.ts",
+      "types": "./dist/guest.d.ts",
+      "import": "./dist/guest.js",
+      "default": "./dist/guest.js"
+    },
     "./blend-modes": {
       "nodetool-dev": "./src/blend-modes.ts",
       "types": "./dist/blend-modes.d.ts",

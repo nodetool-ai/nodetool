@@ -13,12 +13,12 @@
 import type {
   ProviderCallFailed,
   ProviderFailureKind
-} from "@nodetool-ai/protocol";
+} from "@nodetool-ai/protocol/guest";
 import {
   classifyProviderFailure,
   isObjectLike,
   isString
-} from "@nodetool-ai/protocol";
+} from "@nodetool-ai/protocol/guest";
 import { httpStatusFromError } from "./provider-error.js";
 import { sanitizeForLog } from "./provider-request-log.js";
 

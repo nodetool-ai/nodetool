@@ -16,16 +16,28 @@ export default defineConfig({
         replacement: resolve(__dirname, "../agents/src/chat-loop.ts")
       },
       {
-        find: "@nodetool-ai/agents",
+        find: "@nodetool-ai/agents/guest",
+        replacement: resolve(__dirname, "../agents/src/guest.ts")
+      },
+      {
+        find: /^@nodetool-ai\/agents$/,
         replacement: resolve(__dirname, "../agents/src/index.ts")
       },
       {
-        find: "@nodetool-ai/protocol",
-        replacement: resolve(__dirname, "../protocol/src")
+        find: /^@nodetool-ai\/protocol$/,
+        replacement: resolve(__dirname, "../protocol/src/index.ts")
       },
       {
-        find: "@nodetool-ai/config",
+        find: /^@nodetool-ai\/config$/,
         replacement: resolve(__dirname, "../config/src/index.ts")
+      },
+      {
+        find: "@nodetool-ai/runtime/chat",
+        replacement: resolve(__dirname, "../runtime/src/chat.ts")
+      },
+      {
+        find: "@nodetool-ai/runtime/providers",
+        replacement: resolve(__dirname, "../runtime/src/providers.ts")
       },
       {
         find: "@nodetool-ai/runtime/safe-url",
@@ -60,7 +72,7 @@ export default defineConfig({
         replacement: resolve(__dirname, "../runtime/src/media/index.ts")
       },
       {
-        find: "@nodetool-ai/runtime",
+        find: /^@nodetool-ai\/runtime$/,
         replacement: resolve(__dirname, "../runtime/src/index.ts")
       }
     ]

@@ -19,7 +19,8 @@ export {
 export type { ProviderCapability } from "./providers/base-provider.js";
 export { DIRECT_TOOL_NAMES } from "./providers/core-tools.js";
 export * from "./providers/types.js";
-export { isChunk } from "@nodetool-ai/protocol";
+export { isChunk } from "@nodetool-ai/protocol/guest";
+export type { ProcessingContext } from "./context.js";
 export {
   CostCappedTurnBudget,
   CompositeTurnBudget,
@@ -124,23 +125,7 @@ export {
   type RequestApproval
 } from "./permission-gate.js";
 export {
-  ensureRunFile,
-  runWorkspaceIsProjectFolder,
-  saveRunFileAsset,
-  type RunFileAssetContext,
-  type SavedRunFile
-} from "./run-file-asset.js";
-export {
-  loadMediaRefBytes,
-  type MediaRefValue,
-  type MediaRefContext,
-  type MediaRefByteOptions
-} from "./media-ref-bytes.js";
-export { mapPromptAssetsToInputs } from "./prompt-asset-refs.js";
-export { encodeRawRgbaToPng } from "./image-codec.js";
-export { loadCanvas } from "./canvas-codec.js";
-export { assertLocalPathIsOwn } from "./workspace.js";
-export {
   parseWithTypeCoercion,
-  zodToJsonSchema
+  zodToJsonSchema,
+  type JsonSchema
 } from "@nodetool-ai/protocol/zod-schema";

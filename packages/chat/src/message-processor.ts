@@ -4,25 +4,25 @@
  * Port of src/nodetool/chat/regular_chat.py (process_regular_chat).
  */
 
-import type { BaseProvider } from "@nodetool-ai/runtime";
 import type {
+  BaseProvider,
   Message,
   MessageContent,
   ToolCall,
   ProviderSession,
   RunBudget,
-  TurnBudget
-} from "@nodetool-ai/runtime";
+  TurnBudget,
+  ProcessingContext,
+  ActiveModelSelection
+} from "@nodetool-ai/runtime/chat";
 import {
   ACTIVE_MODEL_CONTEXT_KEY,
   isChunk,
   isProviderSessionUpdate,
   isProviderMessageEvent,
   isToolCall,
-  mediaResolverFor,
-  type ActiveModelSelection
-} from "@nodetool-ai/runtime";
-import type { ProcessingContext } from "@nodetool-ai/runtime";
+  mediaResolverFor
+} from "@nodetool-ai/runtime/chat";
 import {
   Tool,
   extractInjectableImages,

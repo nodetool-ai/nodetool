@@ -1,4 +1,4 @@
-import { PROVIDER_IDS, type Chunk, type ProviderId } from "@nodetool-ai/protocol";
+import { PROVIDER_IDS, type Chunk, type ProviderId } from "@nodetool-ai/protocol/guest";
 import { createLogger } from "@nodetool-ai/config";
 import { BaseProvider, type ProviderCapability } from "./base-provider.js";
 import { geminiContextExceeded } from "./context-exceeded.js";
@@ -17,7 +17,7 @@ import {
   isString,
   geminiModelCapabilities,
   type GeminiThinkingLevel
-} from "@nodetool-ai/protocol";
+} from "@nodetool-ai/protocol/guest";
 
 const log = createLogger("nodetool.runtime.providers.gemini");
 import type {

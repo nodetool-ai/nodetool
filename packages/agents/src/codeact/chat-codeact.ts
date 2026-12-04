@@ -80,7 +80,7 @@ import {
   CODEACT_DEFER_THRESHOLD,
   CODEACT_RESIDENT_TOOL_NAMES,
   DEFAULT_CODEACT_ACTION_TIMEOUT_MS
-} from "./codeact-executor.js";
+} from "./codeact-constants.js";
 import {
   admitCodeAction,
   EXECUTE_CODE_INPUT_SCHEMA,

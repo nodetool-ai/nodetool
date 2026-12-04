@@ -158,6 +158,12 @@
       "import": "./dist/chat-loop.js",
       "default": "./dist/chat-loop.js"
     },
+    "./guest": {
+      "nodetool-dev": "./src/guest.ts",
+      "types": "./dist/guest.d.ts",
+      "import": "./dist/guest.js",
+      "default": "./dist/guest.js"
+    },
     "./tool": {
       "nodetool-dev": "./src/tools/base-tool.ts",
       "types": "./dist/tools/base-tool.d.ts",

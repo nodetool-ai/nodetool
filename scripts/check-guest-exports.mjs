@@ -99,14 +99,9 @@ export const GUEST_EXPORT_POLICIES = [
   {
     specifier: "@nodetool-ai/runtime/chat",
     allowedNodeBuiltins: [
-      "node:crypto",
       "node:fs",
-      "node:fs/promises",
-      "node:http",
-      "node:https",
       "node:os",
-      "node:path",
-      "node:url"
+      "node:path"
     ],
     allowedExternals: [
       // Optional codec reached via dynamic import("./media/index.js") in media-loader.ts
@@ -154,6 +149,116 @@ export const GUEST_EXPORT_POLICIES = [
   },
   {
     specifier: "@nodetool-ai/config/types",
+    allowedNodeBuiltins: [],
+    allowedExternals: [],
+    allowZod: false
+  },
+  {
+    specifier: "@nodetool-ai/protocol/guest",
+    allowedNodeBuiltins: [],
+    allowedExternals: [],
+    // Protocol message, run-trace, and sandbox-package schemas use zod.
+    allowZod: true
+  },
+  {
+    specifier: "@nodetool-ai/chat/guest",
+    allowedNodeBuiltins: [],
+    allowedExternals: [],
+    // Transitively reaches zod via @nodetool-ai/protocol/guest and @nodetool-ai/agents/chat-loop.
+    allowZod: true
+  },
+  {
+    specifier: "@nodetool-ai/agents/chat-loop",
+    allowedNodeBuiltins: [],
+    allowedExternals: [],
+    // Tool base class uses zod for parameter validation.
+    allowZod: true
+  },
+  {
+    specifier: "@nodetool-ai/agents/guest",
+    allowedNodeBuiltins: [],
+    allowedExternals: [],
+    // Tool base class and @nodetool-ai/protocol/guest use zod.
+    allowZod: true
+  },
+  {
+    specifier: "@nodetool-ai/asset-services/folder-locks",
+    allowedNodeBuiltins: [
+      "node:async_hooks",
+      "node:crypto",
+      "node:fs/promises",
+      "node:os",
+      "node:path",
+      "node:timers/promises"
+    ],
+    allowedExternals: [
+      "better-sqlite3"
+    ],
+    allowZod: false
+  },
+  {
+    specifier: "@nodetool-ai/asset-services/project-asset-file",
+    allowedNodeBuiltins: [
+      "node:crypto",
+      "node:fs",
+      "node:fs/promises",
+      "node:http",
+      "node:https",
+      "node:os",
+      "node:path",
+      "node:url"
+    ],
+    allowedExternals: [
+      "better-sqlite3"
+    ],
+    allowZod: false
+  },
+  {
+    specifier: "@nodetool-ai/document-services/module",
+    allowedNodeBuiltins: [
+      "node:async_hooks",
+      "node:crypto",
+      "node:util"
+    ],
+    allowedExternals: [
+      "better-sqlite3"
+    ],
+    // Validates document save payloads with zod and compiled schema checks.
+    allowZod: true
+  },
+  {
+    specifier: "@nodetool-ai/document-services/settings-module",
+    allowedNodeBuiltins: [
+      "node:async_hooks",
+      "node:crypto"
+    ],
+    allowedExternals: [
+      "better-sqlite3"
+    ],
+    // Validates settings mutation payloads with zod.
+    allowZod: true
+  },
+  {
+    specifier: "@nodetool-ai/document-services/reads",
+    allowedNodeBuiltins: [
+      "node:async_hooks",
+      "node:crypto",
+      "node:util"
+    ],
+    allowedExternals: [
+      "better-sqlite3"
+    ],
+    // Transitively reaches zod via @nodetool-ai/models/reads.
+    allowZod: true
+  },
+  {
+    specifier: "@nodetool-ai/service-module",
+    allowedNodeBuiltins: [],
+    allowedExternals: [],
+    allowZod: false
+  },
+  {
+    specifier: "@nodetool-ai/service-module/guest",
     allowedNodeBuiltins: [],
     allowedExternals: [],
     allowZod: false

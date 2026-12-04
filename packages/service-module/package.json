@@ -3,6 +3,7 @@
   "version": "0.8.20",
   "description": "Typed service modules that run in Node and in the native Host",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "node": ">=22.0.0"
   },
@@ -15,11 +16,29 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
-    "./*": {
-      "nodetool-dev": "./src/*.ts",
-      "types": "./dist/*.d.ts",
-      "import": "./dist/*.js",
-      "default": "./dist/*.js"
+    "./guest": {
+      "nodetool-dev": "./src/guest.ts",
+      "types": "./dist/guest.d.ts",
+      "import": "./dist/guest.js",
+      "default": "./dist/guest.js"
+    },
+    "./node-client": {
+      "nodetool-dev": "./src/node-client.ts",
+      "types": "./dist/node-client.d.ts",
+      "import": "./dist/node-client.js",
+      "default": "./dist/node-client.js"
+    },
+    "./run-call": {
+      "nodetool-dev": "./src/run-call.ts",
+      "types": "./dist/run-call.d.ts",
+      "import": "./dist/run-call.js",
+      "default": "./dist/run-call.js"
+    },
+    "./types": {
+      "nodetool-dev": "./src/types.ts",
+      "types": "./dist/types.d.ts",
+      "import": "./dist/types.js",
+      "default": "./dist/types.js"
     }
   },
   "scripts": {

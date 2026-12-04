@@ -1,5 +1,5 @@
-// runInSandbox for CodeAct in the provider guest. guest/build.mjs puts this
-// file in place of packages/agents/src/js-sandbox.ts. The code runs in a
+// runInSandbox for CodeAct in the provider guest, passed to
+// createGuestChatCodeActSession from @nodetool-ai/agents/guest. The code runs in a
 // separate QuickJS runtime that the Host owns (the graph runner's sandbox
 // session), reached through the string calls of globalThis.__host.sandbox:
 // start(turnId, optionsJson) -> id, step(id) -> json,

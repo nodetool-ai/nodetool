@@ -59,24 +59,16 @@ export const SLICES = {
     "node:os": "host/folders-os.mjs",
     "node:crypto": "host/folders-crypto.mjs",
     "text-encoding": "shims/text-encoding.mjs",
-    // Real packages that contractPlugin() otherwise stubs for the job guest.
+    // Real @nodetool-ai/config for settings (isCloudProfileEnv/settingCatalog),
+    // which contractPlugin() otherwise stubs for the job guest.
     "@nodetool-ai/config": "@nodetool-ai/config",
-    "@nodetool-ai/storage/storage-keys": "@nodetool-ai/storage/storage-keys",
-    // The write instance stores no asset bytes.
-    "@nodetool-ai/storage": "shims/no-storage.mjs",
-    // The folder lock and the project folder lookup are the real modules. The
-    // contract table marks asset-services server-only for its media modules.
-    "@nodetool-ai/asset-services/project-asset": "@nodetool-ai/asset-services/project-asset",
+    // Real guest-safe subpaths for project folder locking & lookup (bypasses the
+    // job-guest server-only classification on @nodetool-ai/asset-services).
+    "@nodetool-ai/asset-services/project-asset": "@nodetool-ai/asset-services/folder-locks",
     "@nodetool-ai/asset-services/project-asset-file": "@nodetool-ai/asset-services/project-asset-file",
-    // Server-only optional features that the documents write instance never runs.
-    openai: "shims/empty.cjs",
-    "@nodetool-ai/agents/timeline-document-save": "shims/no-agents.mjs",
-    "@nodetool-ai/agents/workflow-graph-save": "shims/no-agents.mjs",
-    "@nodetool-ai/agents/sketch-render": "shims/no-agents.mjs",
-    "@nodetool-ai/execution/js-script-debug": "shims/no-agents.mjs",
-    "packages/asset-services/dist/asset-duration.js": "shims/no-media.mjs",
-    "packages/asset-services/dist/thumbnail.js": "shims/no-media.mjs",
-    "packages/asset-services/dist/storage.js": "shims/no-media.mjs"
+    // @nodetool-ai/runtime/workspace currently re-exports through runtime-core's
+    // root barrel, which references openai in its unused remote text adapter.
+    openai: "shims/empty.cjs"
   }
 };
 

@@ -30,11 +30,11 @@ import {
   parseCodeBody,
   staticImportBindings,
   type CodeBodyStatement
-} from "@nodetool-ai/node-sdk";
+} from "@nodetool-ai/node-sdk/code-analysis";
 import {
   sandboxCapabilityModuleName,
   SANDBOX_CAPABILITY_PACK
-} from "@nodetool-ai/protocol";
+} from "@nodetool-ai/protocol/guest";
 
 import type { CapabilityGate } from "../capabilities/types.js";
 import {
@@ -43,81 +43,27 @@ import {
   isPreapproved
 } from "../tools/tool-permissions.js";
 import { isString } from "../utils/type-guards.js";
+import {
+  ACTION_RISK_VALUES,
+  EXECUTE_CODE_INPUT_SCHEMA,
+  EXECUTE_CODE_TOOL_NAME,
+  declaredActionRisk,
+  executeCodeDescription,
+  executeCodeMessage,
+  type ActionAdmission,
+  type ActionRisk
+} from "./execute-code-schema.js";
 
-export const EXECUTE_CODE_TOOL_NAME = "execute_code";
-
-/** How much a code action claims it can cost the user if it goes wrong. */
-export type ActionRisk = "low" | "high";
-
-export const ACTION_RISK_VALUES = ["low", "high"] as const;
-
-/**
- * Input schema for the one provider tool codeact mode exposes. `title` is the
- * user-facing label the UI shows for the action card while the code runs —
- * the code itself is a detail view, so without a title the user sees only
- * "Execute Code". `risk` is what auto mode reads (see the module comment).
- * `description` is what the approval box reads: a high-risk action asks the
- * user, and a wall of unfolded JavaScript is not a question anyone can answer,
- * so the model states in plain sentences what the program will do.
- * Required: a strict schema (additionalProperties: false) must list every
- * property under `required` for OpenAI structured outputs.
- *
- * The field descriptions are short on purpose: the schema is sent with every
- * request, and the action contract in the CodeAct prompt states the same
- * rules in full.
- */
-export const EXECUTE_CODE_INPUT_SCHEMA = {
-  type: "object",
-  properties: {
-    title: {
-      type: "string",
-      description: "3-8 words shown to the user while the action runs."
-    },
-    risk: {
-      type: "string",
-      enum: ACTION_RISK_VALUES,
-      description:
-        '"high" if it deletes, overwrites, publishes, sends outside this ' +
-        'account or spends money, or if unsure. Otherwise "low".'
-    },
-    description: {
-      type: "string",
-      description:
-        'For "high": what it changes, sends or spends, in plain sentences ' +
-        'for the approval dialog. "" for "low".'
-    },
-    code: {
-      type: "string",
-      description: "The JavaScript program."
-    }
-  },
-  required: ["title", "risk", "description", "code"],
-  additionalProperties: false
-} as const;
-
-/** The display label for a code action: its title, else a generic fallback. */
-export function executeCodeMessage(args: Record<string, unknown>): string {
-  const title = isString(args?.["title"]) ? args["title"].trim() : "";
-  return title || "Executing code action";
-}
-
-/**
- * The plain-language account of a code action, for the approval dialog. Empty
- * when the model wrote none — the dialog then falls back to the title.
- */
-export function executeCodeDescription(
-  args: Record<string, unknown> | null | undefined
-): string {
-  const raw = args?.["description"];
-  return isString(raw) ? raw.trim() : "";
-}
-
-/** The risk a call declared, reading anything unrecognized as `high`. */
-export function declaredActionRisk(
-  args: Record<string, unknown> | null | undefined
-): ActionRisk {
-  return args?.["risk"] === "low" ? "low" : "high";
-}
+export {
+  ACTION_RISK_VALUES,
+  EXECUTE_CODE_INPUT_SCHEMA,
+  EXECUTE_CODE_TOOL_NAME,
+  declaredActionRisk,
+  executeCodeDescription,
+  executeCodeMessage,
+  type ActionAdmission,
+  type ActionRisk
+};
 
 /**
  * The risk floor the program's own imports set, read off the code rather than
@@ -216,11 +162,6 @@ export async function effectiveActionRisk(
   const code = args?.["code"];
   return isString(code) ? importedActionRisk(code) : "high";
 }
-
-/** Refusal carries the observation text the model sees instead of a result. */
-export type ActionAdmission =
-  | { allowed: true }
-  | { allowed: false; error: string };
 
 const ALLOWED: ActionAdmission = { allowed: true };
 

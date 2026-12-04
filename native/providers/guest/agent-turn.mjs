@@ -3,9 +3,9 @@
 // turn added go back in the end message. A tool named in needsApproval emits
 // an approvalRequest and waits for __providers.approve (service modules Q4:
 // a second call that names the open turn).
-import { processChat } from "../../../packages/chat/src/message-processor.ts";
-import { Tool } from "../../../packages/agents/src/chat-loop.ts";
-import { createChatCodeActSession } from "../../../packages/agents/src/codeact/chat-codeact.ts";
+import { processChat } from "@nodetool-ai/chat/guest";
+import { Tool, createGuestChatCodeActSession } from "@nodetool-ai/agents/guest";
+import { runInSandbox } from "./sandbox.mjs";
 
 const WEB_FETCH_MAX_CHARS = 100_000;
 
@@ -193,12 +193,12 @@ async function runWithTools(request, provider, signal, gate, emit) {
   const web = offered.has("web_fetch") ? new WebFetchTool(signal, gate) : null;
   if (offered.has("execute_code")) {
     const bridged = web ? [web] : [];
-    const session = createChatCodeActSession({
+    const session = createGuestChatCodeActSession({
       tools: bridged,
       includeProductKnowledge: false,
-      sandboxModuleCatalog: null,
       signal,
       actionTimeoutMs: request.codeActTimeoutMs ?? 60_000,
+      runSandbox: runInSandbox,
       executeTool: async (call) => {
         const tool = bridged.find((t) => t.name === call.name);
         if (!tool) throw new Error(`Tool is not granted: ${call.name}`);

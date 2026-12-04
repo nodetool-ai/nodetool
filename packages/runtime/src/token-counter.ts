@@ -2,7 +2,7 @@
  * Token estimates for budgeting. One linear pass over the input, with no
  * tokenizer tables. Prefer a vendor-reported count when a reply carries one.
  */
-import { isString } from "@nodetool-ai/protocol";
+import { isString } from "@nodetool-ai/protocol/guest";
 import type { Message, MessageContent } from "./providers/types.js";
 
 /**

@@ -1,7 +1,7 @@
 import { context, trace, type Attributes, type Context, type Span as ApiSpan } from "@opentelemetry/api";
 import type { ReadableSpan, Span, SpanProcessor, SpanExporter } from "@opentelemetry/sdk-trace-base";
 import { loadTracingModule } from "./tracing-module.js";
-import { isTraceContentKey, splitTraceRecord, TRACE_STRING_LIMIT, TRACE_CONTENT_BYTE_LIMIT, type TraceRecord, type RunTraceRegistration, type RunTraceUpdate } from "@nodetool-ai/protocol";
+import { isTraceContentKey, splitTraceRecord, TRACE_STRING_LIMIT, TRACE_CONTENT_BYTE_LIMIT, type TraceRecord, type RunTraceRegistration, type RunTraceUpdate } from "@nodetool-ai/protocol/guest";
 import { createTraceTextRedactor, redactTraceText, setLogHook, safeProcessEnv, type LogEntry } from "@nodetool-ai/config";
 import { spanToRecord } from "./span-record.js";
 import { bindSpanRunTraceScope, getRunTraceScope, isRunTraceSuppressed, recordTraceEvent, withoutRunTrace, type RunTraceScope } from "./run-trace-context.js";

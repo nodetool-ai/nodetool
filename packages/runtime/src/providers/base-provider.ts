@@ -76,7 +76,7 @@ import type {
 import { ProviderGenerationsUnsupportedError } from "./provider-generations.js";
 import type { VideoToAudioParams } from "./video-to-audio.js";
 import type { ObjectTrackingParams, ObjectTrackingResult } from "./object-tracking.js";
-import { CostCalculator } from "./cost-calculator.js";
+import { CostCalculator } from "#cost-calculator";
 import type { UsageInfo } from "./cost-calculator.js";
 import { getTracer } from "../telemetry.js";
 import {
@@ -105,7 +105,7 @@ import {
   isObjectLike,
   isRecord,
   isString
-} from "@nodetool-ai/protocol";
+} from "@nodetool-ai/protocol/guest";
 import { logProviderRequestFailure } from "./provider-request-log.js";
 import {
   annotateProviderError,

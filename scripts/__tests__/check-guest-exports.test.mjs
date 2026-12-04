@@ -20,7 +20,7 @@ test("checkGuestExports passes on all real workspace guest-safe subpath exports"
       2
     )}`
   );
-  assert.equal(summary.results.length, 9);
+  assert.equal(summary.results.length, 20);
 });
 
 test("production policies forbid node:child_process in runtime/providers and forbid zod in runtime/workspace", () => {
@@ -43,6 +43,40 @@ test("production policies forbid node:child_process in runtime/providers and for
     false,
     "@nodetool-ai/runtime/workspace must not allow zod"
   );
+
+  const chatRuntimePolicy = GUEST_EXPORT_POLICIES.find(
+    (p) => p.specifier === "@nodetool-ai/runtime/chat"
+  );
+  assert.ok(chatRuntimePolicy, "missing @nodetool-ai/runtime/chat policy");
+  for (const forbidden of ["node:http", "node:https", "node:fs/promises", "node:crypto", "node:url"]) {
+    assert.equal(
+      chatRuntimePolicy.allowedNodeBuiltins.includes(forbidden),
+      false,
+      `@nodetool-ai/runtime/chat must not allow ${forbidden}`
+    );
+  }
+
+  for (const zeroBuiltinSpec of [
+    "@nodetool-ai/protocol/guest",
+    "@nodetool-ai/chat/guest",
+    "@nodetool-ai/agents/guest",
+    "@nodetool-ai/agents/chat-loop",
+    "@nodetool-ai/service-module",
+    "@nodetool-ai/service-module/guest"
+  ]) {
+    const policy = GUEST_EXPORT_POLICIES.find((p) => p.specifier === zeroBuiltinSpec);
+    assert.ok(policy, `missing ${zeroBuiltinSpec} policy`);
+    assert.deepEqual(policy.allowedNodeBuiltins, [], `${zeroBuiltinSpec} must allow zero node builtins`);
+    assert.deepEqual(policy.allowedExternals, [], `${zeroBuiltinSpec} must allow zero externals`);
+  }
+
+  const folderLocksPolicy = GUEST_EXPORT_POLICIES.find(
+    (p) => p.specifier === "@nodetool-ai/asset-services/folder-locks"
+  );
+  assert.ok(folderLocksPolicy, "missing @nodetool-ai/asset-services/folder-locks policy");
+  assert.equal(folderLocksPolicy.allowZod, false);
+  assert.equal(folderLocksPolicy.allowedNodeBuiltins.includes("node:http"), false);
+  assert.equal(folderLocksPolicy.allowedNodeBuiltins.includes("node:https"), false);
 });
 
 test("production policies reject unapproved dynamic bare builtins and forbidden imports", async () => {
