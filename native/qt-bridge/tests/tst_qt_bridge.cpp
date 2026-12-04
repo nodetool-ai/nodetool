@@ -136,6 +136,7 @@ private slots:
     void listModelDiffDuplicateKeysFallback();
     void listModelDiffRealisticRowCount();
     void listModelDiffStringViewKeyWithReallocation();
+    void listModelDiffStringViewMovesAndRemovals();
 };
 
 void QtBridgeTest::opThenDeliversOnTargetThread() {
@@ -928,6 +929,63 @@ void QtBridgeTest::listModelDiffStringViewKeyWithReallocation() {
 
     QVERIFY(!res.reset);
     QCOMPARE(res.inserted, 32);
+    QCOMPARE(res.updated, 1);
+    QCOMPARE(current, next);
+}
+
+void QtBridgeTest::listModelDiffStringViewMovesAndRemovals() {
+    struct Row {
+        std::string id;
+        int version = 0;
+        bool operator==(const Row& other) const = default;
+    };
+
+    auto makeId = [](int n) {
+        std::string s = "0123456789abcdef0123456789ab";
+        s += std::to_string(1000 + n); // 32 chars (exceeds SSO)
+        return s;
+    };
+
+    std::vector<Row> current;
+    for (int i = 0; i < 12; ++i) {
+        current.push_back({makeId(i), i});
+    }
+
+    // Remove 0, 5, 11; move 8..10 to front; update 3; insert 2 new rows.
+    std::vector<Row> next;
+    for (int i = 8; i <= 10; ++i) {
+        next.push_back({makeId(i), i});
+    }
+    next.push_back({makeId(100), 100});
+    for (int i = 1; i <= 7; ++i) {
+        if (i == 5) continue;
+        next.push_back({makeId(i), i == 3 ? 333 : i});
+    }
+    next.push_back({makeId(101), 101});
+
+    nodetool::qt::ListModelCallbacks noopOps{
+        .beginInsertRows = [](int, int) {},
+        .endInsertRows = []() {},
+        .beginRemoveRows = [](int, int) {},
+        .endRemoveRows = []() {},
+        .beginMoveRows = [](int, int, int) { return true; },
+        .endMoveRows = []() {},
+        .emitDataChanged = [](int, const QList<int>&) {},
+        .beginResetModel = []() {},
+        .endResetModel = []() {},
+    };
+
+    auto res = nodetool::qt::applyListDiff(
+        current,
+        next,
+        [](const Row& item) -> std::string_view { return item.id; },
+        std::equal_to<>{},
+        noopOps);
+
+    QVERIFY(!res.reset);
+    QCOMPARE(res.removed, 3);
+    QCOMPARE(res.inserted, 2);
+    QCOMPARE(res.moved, 3);
     QCOMPARE(res.updated, 1);
     QCOMPARE(current, next);
 }

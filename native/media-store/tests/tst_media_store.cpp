@@ -559,6 +559,94 @@ void localResolveCachesAndExternalLane() {
     require(bool(leaseB) && leaseB.value().size() == 11, "N-18 storeB still works on shared external lane");
     storeB.reset();
     require(sharedLane->shutdown(std::chrono::steady_clock::now() + 1s) == ShutdownStatus::Complete, "N-18 external lane cleanly shuts down");
+
+    // FB-5: transient NotFound from acquire() is NOT cached, and a Picture error is NOT shared across other MediaUse values.
+    {
+        std::atomic<bool> assetReady{false};
+        std::atomic<int> resolveCalls{0};
+        media::local::Options retryOpts;
+        retryOpts.resolveAsset = [&fileA, &assetReady, &resolveCalls](const MediaRef& ref, MediaUse use, std::stop_token) -> Result<media::local::ResolvedFile> {
+            resolveCalls.fetch_add(1, std::memory_order_relaxed);
+            if (ref.id == "transient") {
+                if (!assetReady.load(std::memory_order_acquire)) {
+                    return Error{Errc::NotFound, "not ready yet", ref.id};
+                }
+                return media::local::ResolvedFile{fileA, MediaVariant::Original, "video/mp4"};
+            }
+            if (ref.id == "audio-only") {
+                if (use == MediaUse::Picture) return Error{Errc::NotFound, "no picture track", ref.id};
+                return media::local::ResolvedFile{fileA, MediaVariant::Original, "audio/mp4"};
+            }
+            return Error{Errc::NotFound, "unknown", ref.id};
+        };
+        auto retryStore = media::local::open(retryOpts, grants).value();
+        const MediaRef transientRef{MediaRef::Kind::Asset, "transient"};
+        auto firstTry = retryStore->acquire(transientRef, {MediaUse::Picture, Priority::Default}).wait();
+        require(!firstTry && firstTry.error().code == Errc::NotFound, "FB-5 initial transient NotFound");
+        assetReady.store(true, std::memory_order_release);
+        auto secondTry = retryStore->acquire(transientRef, {MediaUse::Picture, Priority::Default}).wait();
+        require(bool(secondTry) && secondTry.value().size() == 11, "FB-5 acquire retries after transient NotFound");
+        require(resolveCalls.load() == 2, "FB-5 resolver called again after transient NotFound");
+
+        const MediaRef audioOnlyRef{MediaRef::Kind::Asset, "audio-only"};
+        const std::array audioBatch{audioOnlyRef};
+        require(bool(retryStore->resolve(audioBatch).wait()), "FB-5 batch resolve caches Picture NotFound");
+        auto picTry = retryStore->acquire(audioOnlyRef, {MediaUse::Picture, Priority::Default}).wait();
+        require(!picTry && picTry.error().code == Errc::NotFound, "FB-5 Picture returns cached batch error");
+        auto audioTry = retryStore->acquire(audioOnlyRef, {MediaUse::Audio, Priority::Default}).wait();
+        require(bool(audioTry) && audioTry.value().contentType() == "audio/mp4", "FB-5 Audio does not inherit Picture error");
+        require(retryStore->shutdown(std::chrono::steady_clock::now() + 1s) == ShutdownStatus::Complete, "FB-5 store shutdown");
+    }
+
+    // FB-2: shutting down an external Lane with queued local acquire()/resolve() jobs finishes their Ops with Cancelled.
+    {
+        auto extLane = std::make_shared<Lane>(1);
+        media::local::Options extOpts;
+        extOpts.work = extLane;
+        auto extStore = media::local::open(extOpts, grants).value();
+
+        struct Blocker {
+            std::mutex mutex;
+            std::condition_variable cv;
+            bool started = false;
+            bool release = false;
+        };
+        auto blocker = std::make_shared<Blocker>();
+        auto blocked = extLane->post(Priority::Interactive, [blocker](std::stop_token) {
+            std::unique_lock lock(blocker->mutex);
+            blocker->started = true;
+            blocker->cv.notify_all();
+            blocker->cv.wait(lock, [&] { return blocker->release; });
+        });
+        require(bool(blocked), "FB-2 blocker queued on external lane");
+        {
+            std::unique_lock lock(blocker->mutex);
+            blocker->cv.wait(lock, [&] { return blocker->started; });
+        }
+
+        // Queue resolve() and acquire() behind the running blocker job.
+        const std::array queuedRefs{MediaRef{MediaRef::Kind::File, fileA.string()}};
+        auto queuedResolve = extStore->resolve(queuedRefs, Priority::Default);
+        auto queuedAcquire = extStore->acquire(MediaRef{MediaRef::Kind::File, fileA.string()}, {MediaUse::Picture, Priority::Default});
+
+        // Release blocker from another thread shortly after initiating lane shutdown so queued jobs are dropped without running.
+        std::jthread releaser([blocker](std::stop_token) {
+            std::this_thread::sleep_for(20ms);
+            {
+                std::lock_guard lock(blocker->mutex);
+                blocker->release = true;
+            }
+            blocker->cv.notify_all();
+        });
+        require(extLane->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete, "FB-2 external lane shutdown");
+        releaser.join();
+
+        auto resolveRes = std::move(queuedResolve).wait();
+        auto acquireRes = std::move(queuedAcquire).wait();
+        require(!resolveRes && resolveRes.error().code == Errc::Cancelled, "FB-2 queued resolve cancelled on external lane shutdown");
+        require(!acquireRes && acquireRes.error().code == Errc::Cancelled, "FB-2 queued acquire cancelled on external lane shutdown");
+        require(extStore->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete, "FB-2 store shutdown");
+    }
 }
 
 void rangeFetcherBackpressureTest() {

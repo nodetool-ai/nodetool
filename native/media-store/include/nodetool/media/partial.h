@@ -105,8 +105,6 @@ struct PartialOptions {
     std::function<bool()> beforePersist;
     // Released with the entry, such as the lock that keeps other processes off the part file.
     std::shared_ptr<const void> hold;
-    // High-water mark for queued write bytes before deferring chunk acknowledgements.
-    std::uint64_t maxQueuedBytes = 512ULL * 1024;
 };
 
 // Immutable counters snapshot.

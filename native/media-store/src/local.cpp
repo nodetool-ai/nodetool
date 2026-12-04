@@ -37,6 +37,29 @@ struct Watch {
     std::function<void(const MediaProgress&)> callback;
 };
 
+// Permanent local resolution errors safe to cache across acquire() calls.
+bool isPermanentResolutionError(const Error& error) noexcept {
+    return error.code == Errc::NotGranted ||
+           error.code == Errc::Invalid ||
+           error.code == Errc::Unsupported;
+}
+
+// Cancels a Completion if its queued Lane job is destroyed without running (e.g. external Lane shutdown).
+template<class T>
+struct CompletionCancelGuard {
+    explicit CompletionCancelGuard(Completion<T> c) : completion(std::move(c)) {}
+    CompletionCancelGuard(const CompletionCancelGuard&) = delete;
+    CompletionCancelGuard& operator=(const CompletionCancelGuard&) = delete;
+    ~CompletionCancelGuard() noexcept {
+        try {
+            completion.complete(detail::cancelled());
+        } catch (...) {
+            return;
+        }
+    }
+    Completion<T> completion;
+};
+
 // Cached per-asset resolution entries across MediaUse variants (guarded by State::mutex).
 struct CachedAsset {
     std::map<MediaUse, Result<ResolvedFile>> byUse;
@@ -166,8 +189,8 @@ struct State {
                 return exact->second;
             }
             if (const auto def = it->second.byUse.find(MediaUse::Picture); def != it->second.byUse.end()) {
-                if (!def->second) return def->second;
-                if (def->second.value().variant == MediaVariant::Original &&
+                if (def->second &&
+                    def->second.value().variant == MediaVariant::Original &&
                     (use == MediaUse::Audio || use == MediaUse::Export)) {
                     return def->second;
                 }
@@ -209,7 +232,8 @@ struct State {
                 return Error{Errc::Unsupported, "local asset resolver not configured", ref.id};
             }
             auto found = options.resolveAsset(ref, use, token);
-            if (!stop.stop_requested() && !token.stop_requested()) {
+            if (!stop.stop_requested() && !token.stop_requested() &&
+                (found || isPermanentResolutionError(found.error()))) {
                 cacheResolution(ref, use, found);
             }
             return found;
@@ -219,7 +243,8 @@ struct State {
         }
         auto found = options.resolvePackage(ref, token);
         if (found) found.value().variant = MediaVariant::Package;
-        if (!stop.stop_requested() && !token.stop_requested()) {
+        if (!stop.stop_requested() && !token.stop_requested() &&
+            (found || isPermanentResolutionError(found.error()))) {
             cacheResolution(ref, use, found);
         }
         return found;
@@ -292,8 +317,10 @@ public:
         m_state->track(completion);
         std::vector<MediaRef> copied(refs.begin(), refs.end());
         auto guard = std::make_shared<State::JobGuard>(m_state);
+        // Shared ownership required because Lane::post stores copyable std::function callables.
+        auto cancelGuard = std::make_shared<CompletionCancelGuard<void>>(completion);
         auto queued = m_state->work->post(priority,
-            [state = m_state, copied = std::move(copied), completion, guard](std::stop_token laneStop) {
+            [state = m_state, copied = std::move(copied), completion, guard, cancelGuard](std::stop_token laneStop) {
                 std::stop_source combined;
                 std::stop_callback c1(completion.stopToken(), [combined]() mutable { combined.request_stop(); });
                 std::stop_callback c2(laneStop, [combined]() mutable { combined.request_stop(); });
@@ -310,8 +337,9 @@ public:
                 completion.complete({});
             });
         if (!queued) {
-            guard.reset();
             completion.complete(queued.error());
+            guard.reset();
+            cancelGuard.reset();
         }
         return op;
     }
@@ -321,16 +349,19 @@ public:
         auto op = completion.operation();
         m_state->track(completion);
         auto guard = std::make_shared<State::JobGuard>(m_state);
+        // Shared ownership required because Lane::post stores copyable std::function callables.
+        auto cancelGuard = std::make_shared<CompletionCancelGuard<MediaLease>>(completion);
         auto queued = m_state->work->post(request.priority,
-            [state = m_state, ref = std::move(ref), use = request.use, completion, guard](std::stop_token laneStop) {
+            [state = m_state, ref = std::move(ref), use = request.use, completion, guard, cancelGuard](std::stop_token laneStop) {
                 std::stop_source combined;
                 std::stop_callback c1(completion.stopToken(), [combined]() mutable { combined.request_stop(); });
                 std::stop_callback c2(laneStop, [combined]() mutable { combined.request_stop(); });
                 completion.complete(state->openRef(ref, use, combined.get_token(), true));
             });
         if (!queued) {
-            guard.reset();
             completion.complete(queued.error());
+            guard.reset();
+            cancelGuard.reset();
         }
         return op;
     }

@@ -449,10 +449,9 @@ struct Partial::State {
     std::chrono::steady_clock::time_point persisted{};
     std::vector<Completion<void>> waiters;
     PartialStats stats;
-    // File jobs run one at a time in order. jobMutex guards the queue, queuedWriteBytes, and draining.
+    // File jobs run one at a time in order. jobMutex guards the queue and draining.
     std::mutex jobMutex;
     std::deque<std::function<void()>> jobs;
-    std::uint64_t queuedWriteBytes = 0;
     bool draining = false;
     // Held while a file job runs, so abort can wait for it.
     std::mutex io;
@@ -947,55 +946,44 @@ void issue(const std::shared_ptr<Partial>& self, Partial::State& state, std::uin
             }
             auto& state = entry->stateForFetch();
             std::uint64_t offset = 0;
+            bool cancelled = false;
             bool oversized = false;
             {
                 std::lock_guard lock(state.mutex);
                 auto found = state.calls.find(id);
                 if (found == state.calls.end() || state.error || found->second.stop.stop_requested()) {
-                    if (ack) ack(detail::cancelled());
-                    return false;
-                }
-                offset = found->second.start + *queued;
-                if (chunk.size() > (found->second.end > offset ? found->second.end - offset : 0)) {
-                    // Bytes after the range end: the entry is superseded.
-                    state.superseded = state.stats.superseded = true;
-                    state.fail(conflict("body longer than its range", state.options.key));
-                    oversized = true;
+                    cancelled = true;
                 } else {
-                    *queued += chunk.size();
+                    offset = found->second.start + *queued;
+                    if (chunk.size() > (found->second.end > offset ? found->second.end - offset : 0)) {
+                        // Bytes after the range end: the entry is superseded.
+                        state.superseded = state.stats.superseded = true;
+                        state.fail(conflict("body longer than its range", state.options.key));
+                        oversized = true;
+                    } else {
+                        *queued += chunk.size();
+                    }
                 }
+            }
+            if (cancelled) {
+                if (ack) ack(detail::cancelled());
+                return false;
             }
             if (oversized) {
                 drainWaiters(state);
                 if (ack) ack(detail::cancelled());
                 return false;
             }
-            const std::uint64_t chunkBytes = chunk.size();
-            {
-                std::lock_guard lock(state.jobMutex);
-                state.queuedWriteBytes += chunkBytes;
-            }
-            enqueue(entry, state, priority, [entry, offset, chunk = std::move(chunk), chunkBytes, written, ack = std::move(ack)]() mutable {
+            enqueue(entry, state, priority, [entry, offset, chunk = std::move(chunk), written, ack = std::move(ack)]() mutable {
                 auto& state = entry->stateForFetch();
-                struct QueueGuard {
-                    QueueGuard(Partial::State& o, std::uint64_t b) : owner(o), bytes(b) {}
-                    Partial::State& owner;
-                    std::uint64_t bytes;
-                    QueueGuard(const QueueGuard&) = delete;
-                    QueueGuard& operator=(const QueueGuard&) = delete;
-                    QueueGuard(QueueGuard&&) = delete;
-                    QueueGuard& operator=(QueueGuard&&) = delete;
-                    ~QueueGuard() {
-                        std::lock_guard lock(owner.jobMutex);
-                        owner.queuedWriteBytes = owner.queuedWriteBytes >= bytes ? owner.queuedWriteBytes - bytes : 0;
-                    }
-                } releaseBytes{state, chunkBytes};
+                std::optional<Error> priorError;
                 {
                     std::lock_guard lock(state.mutex);
-                    if (state.error) {
-                        if (ack) ack(*state.error);
-                        return;
-                    }
+                    priorError = state.error;
+                }
+                if (priorError) {
+                    if (ack) ack(std::move(*priorError));
+                    return;
                 }
                 const auto view = chunk.view();
                 if (!state.fd.pwrite(view.data(), view.size(), offset)) {

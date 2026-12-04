@@ -118,11 +118,12 @@ public:
           m_reply(std::move(reply)),
           m_state(std::move(state)),
           m_stopLink(std::move(stopLink)),
-          m_lastActivity(Clock::now()) {}
+          m_lastActivity(Clock::time_point::min()) {}
 
     bool handleHeaders(const net::ResponseHead& head) {
         {
             std::lock_guard lock(m_mutex);
+            m_activeStarted = true;
             m_lastActivity = Clock::now();
         }
         const bool okStatus = head.status >= 200 && head.status < 300;
@@ -132,6 +133,7 @@ public:
             }
         }
         std::lock_guard lock(m_mutex);
+        m_activeStarted = true;
         m_lastActivity = Clock::now();
         m_passToSink = okStatus && static_cast<bool>(m_sink);
         m_bufferBody = okStatus && !m_sink;
@@ -142,6 +144,7 @@ public:
         Bytes payload;
         {
             std::lock_guard lock(m_mutex);
+            m_activeStarted = true;
             m_lastActivity = Clock::now();
             if (m_sinkError.has_value() || m_delivered) return net::SinkAction::Abort;
             if (!m_passToSink) {
@@ -231,7 +234,7 @@ public:
         {
             std::lock_guard lock(m_mutex);
             if (m_finished || m_delivered || m_sinkError.has_value()) return false;
-            if (m_paused) return true;
+            if (!m_activeStarted || m_paused) return true;
             if (now - m_lastActivity < timeout) return true;
             timeoutError = Error{Errc::Timeout, "media stream timed out due to inactivity", {}, true};
             m_sinkError = timeoutError;
@@ -302,6 +305,7 @@ private:
     std::mutex m_mutex;
     std::shared_ptr<StopLink> m_stopLink;             // guarded by m_mutex
     Clock::time_point m_lastActivity;                 // guarded by m_mutex
+    bool m_activeStarted = false;                     // guarded by m_mutex
     bool m_passToSink = false;                        // guarded by m_mutex
     bool m_bufferBody = false;                        // guarded by m_mutex
     bool m_inFlight = false;                          // guarded by m_mutex
@@ -393,6 +397,11 @@ public:
 
     ~NetTransport() override {
         (void)shutdown(Clock::now() + std::chrono::seconds(2));
+        // If destruction runs on the watcher thread itself, no external owner remains to join it.
+        std::lock_guard lock(m_state->mutex);
+        if (m_state->sessionWatcher.joinable() && m_state->sessionWatcher.get_id() == std::this_thread::get_id()) {
+            m_state->sessionWatcher.detach();
+        }
     }
 
     void send(Request request, Sink sink, Reply reply, std::stop_token stop) override {
@@ -523,10 +532,7 @@ public:
                     droppedSignedOut = std::exchange(m_state->signedOut, {});
                     droppedExpired = std::exchange(m_state->expired, {});
                     m_state->activeStreams.clear();
-                    if (m_state->sessionWatcher.joinable()) {
-                        // Detach while watchSessionLoop retains shared_ptr<TransportState> to avoid self-join deadlock.
-                        m_state->sessionWatcher.detach();
-                    }
+                    // Leave sessionWatcher joinable so the external owner's shutdown() or ~NetTransport() joins it.
                     toJoinWatchdog = std::move(m_state->watchdog);
                 }
             }

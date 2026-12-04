@@ -106,10 +106,80 @@ template <class K>
     }
 }
 
+template <class K>
+struct TransparentKeyHash : std::hash<K> {};
+
+template <class CharT, class Traits>
+struct TransparentKeyHash<std::basic_string<CharT, Traits>> {
+    using is_transparent = void;
+    using View = std::basic_string_view<CharT, Traits>;
+    [[nodiscard]] std::size_t operator()(View sv) const noexcept {
+        return std::hash<View>{}(sv);
+    }
+    [[nodiscard]] std::size_t operator()(const std::basic_string<CharT, Traits>& s) const noexcept {
+        return std::hash<View>{}(s);
+    }
+    [[nodiscard]] std::size_t operator()(const CharT* s) const noexcept {
+        return std::hash<View>{}(s != nullptr ? View(s) : View{});
+    }
+};
+
+template <class K>
+struct TransparentKeyEqual : std::equal_to<K> {};
+
+template <class CharT, class Traits>
+struct TransparentKeyEqual<std::basic_string<CharT, Traits>> {
+    using is_transparent = void;
+    using View = std::basic_string_view<CharT, Traits>;
+    [[nodiscard]] static View asView(View sv) noexcept { return sv; }
+    [[nodiscard]] static View asView(const std::basic_string<CharT, Traits>& s) noexcept { return s; }
+    [[nodiscard]] static View asView(const CharT* s) noexcept { return s != nullptr ? View(s) : View{}; }
+    template <class A, class B>
+    [[nodiscard]] bool operator()(const A& a, const B& b) const noexcept {
+        return asView(a) == asView(b);
+    }
+};
+
+template <class K>
+using KeySet = std::unordered_set<
+    OwningKeyT<K>,
+    TransparentKeyHash<OwningKeyT<K>>,
+    TransparentKeyEqual<OwningKeyT<K>>>;
+
+template <class H, class = void>
+inline constexpr bool kIsTransparentHash = false;
+
+template <class H>
+inline constexpr bool kIsTransparentHash<H, std::void_t<typename H::is_transparent>> = true;
+
+template <class K>
+[[nodiscard]] decltype(auto) asLookupKey(const K& key) {
+    using Decayed = std::remove_cvref_t<K>;
+    using Owned = OwningKeyT<Decayed>;
+    if constexpr (std::is_same_v<Decayed, Owned> || kIsTransparentHash<TransparentKeyHash<Owned>>) {
+        return (key);
+    } else {
+        return toOwningKey(key);
+    }
+}
+
+template <class A, class B>
+[[nodiscard]] bool keysEqual(const A& a, const B& b) {
+    using DA = std::remove_cvref_t<A>;
+    using DB = std::remove_cvref_t<B>;
+    if constexpr ((std::is_same_v<DA, const char*> || std::is_same_v<DA, char*>)
+                  && (std::is_same_v<DB, const char*> || std::is_same_v<DB, char*>)) {
+        const std::string_view sa = a != nullptr ? std::string_view(a) : std::string_view{};
+        const std::string_view sb = b != nullptr ? std::string_view(b) : std::string_view{};
+        return sa == sb;
+    } else {
+        return a == b;
+    }
+}
+
 template <class T, class KeyFn>
 bool hasUniqueKeys(const std::vector<T>& items, KeyFn& keyOf) {
-    using Key = OwningKeyT<KeyType<T, KeyFn>>;
-    std::unordered_set<Key> seen;
+    KeySet<KeyType<T, KeyFn>> seen;
     seen.reserve(items.size());
     for (const auto& item : items) {
         if (!seen.insert(toOwningKey(keyOf(item))).second) {
@@ -136,7 +206,7 @@ ListDiffResult applyListDiffWithRoles(
     KeyFn&& keyOf,
     DiffRolesFn&& diffRoles,
     const ListModelCallbacks& ops) {
-    using Key = detail::OwningKeyT<detail::KeyType<T, KeyFn>>;
+    using RawKey = detail::KeyType<T, KeyFn>;
     ListDiffResult result;
 
     if (current.empty() && next.empty()) {
@@ -167,7 +237,7 @@ ListDiffResult applyListDiffWithRoles(
         return result;
     }
 
-    std::unordered_set<Key> wanted;
+    detail::KeySet<RawKey> wanted;
     wanted.reserve(next.size());
     for (const auto& item : next) {
         wanted.insert(detail::toOwningKey(keyOf(item)));
@@ -175,12 +245,12 @@ ListDiffResult applyListDiffWithRoles(
 
     // 1. Remove departed items in contiguous runs from back to front.
     for (auto i = static_cast<std::ptrdiff_t>(current.size()) - 1; i >= 0;) {
-        if (wanted.contains(detail::toOwningKey(keyOf(current[static_cast<std::size_t>(i)])))) {
+        if (wanted.contains(detail::asLookupKey(keyOf(current[static_cast<std::size_t>(i)])))) {
             --i;
             continue;
         }
         auto first = i;
-        while (first > 0 && !wanted.contains(detail::toOwningKey(keyOf(current[static_cast<std::size_t>(first - 1)])))) {
+        while (first > 0 && !wanted.contains(detail::asLookupKey(keyOf(current[static_cast<std::size_t>(first - 1)])))) {
             --first;
         }
         ops.beginRemoveRows(static_cast<int>(first), static_cast<int>(i));
@@ -191,17 +261,17 @@ ListDiffResult applyListDiffWithRoles(
     }
 
     // 2. Insert new items, move reordered blocks, and update changed items.
-    std::unordered_set<Key> present;
+    detail::KeySet<RawKey> present;
     present.reserve(next.size());
     for (const auto& item : current) {
         present.insert(detail::toOwningKey(keyOf(item)));
     }
 
     for (std::size_t i = 0; i < next.size(); ++i) {
-        const Key id = detail::toOwningKey(keyOf(next[i]));
-        if (!present.contains(id)) {
+        decltype(auto) nextKey = keyOf(next[i]);
+        if (!present.contains(detail::asLookupKey(nextKey))) {
             std::size_t last = i;
-            while (last + 1 < next.size() && !present.contains(detail::toOwningKey(keyOf(next[last + 1])))) {
+            while (last + 1 < next.size() && !present.contains(detail::asLookupKey(keyOf(next[last + 1])))) {
                 ++last;
             }
             ops.beginInsertRows(static_cast<int>(i), static_cast<int>(last));
@@ -219,15 +289,15 @@ ListDiffResult applyListDiffWithRoles(
             continue;
         }
 
-        if (detail::toOwningKey(keyOf(current[i])) != id) {
+        if (!detail::keysEqual(keyOf(current[i]), nextKey)) {
             std::size_t from = i + 1;
-            while (from < current.size() && detail::toOwningKey(keyOf(current[from])) != id) {
+            while (from < current.size() && !detail::keysEqual(keyOf(current[from]), nextKey)) {
                 ++from;
             }
             std::size_t len = 1;
             while (from + len < current.size()
                    && i + len < next.size()
-                   && detail::toOwningKey(keyOf(current[from + len])) == detail::toOwningKey(keyOf(next[i + len]))) {
+                   && detail::keysEqual(keyOf(current[from + len]), keyOf(next[i + len]))) {
                 ++len;
             }
             if (ops.beginMoveRows(

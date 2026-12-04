@@ -59,29 +59,14 @@ struct StopLink {
 
 // Thread-safe shared state backing Network.
 // - mutex guards stopping, signedOut, expired, and watcher lifecycle flags.
-// - shutdownMutex serializes shutdown().
 // - revoked is atomic for lock-free read on reply completion.
-// - client is thread-safe (nodetool::net::Client).
+// Kept separate from nodetool::net::Client so a timed-out detached watcher can never destroy Client.
 struct TransportState {
-    explicit TransportState(unsigned connections) : client(makeOptions(connections)) {}
-
-    static nodetool::net::ClientOptions makeOptions(unsigned connections) {
-        nodetool::net::ClientOptions opts;
-        opts.maxConcurrent = std::max(1U, connections);
-        opts.maxQueued = 1024;
-        opts.maxBackgroundQueued = 256;
-        opts.defaultTimeout = kRequestTimeout;
-        opts.useSystemProxy = true;
-        return opts;
-    }
-
-    nodetool::net::Client client;
     std::stop_source sessionStop;
     std::atomic<bool> revoked{false};
 
     std::mutex mutex;
     std::condition_variable watchCv;
-    std::timed_mutex shutdownMutex;
     bool stopping = false;           // guarded by mutex
     bool watcherRunning = false;     // guarded by mutex
     std::thread::id watcherThreadId; // guarded by mutex
@@ -157,12 +142,22 @@ void watchSessionLoop(const std::shared_ptr<TransportState>& state) {
 }
 
 // Thread-safe Transport backed by nodetool::net::Client.
+// Owns its Client and serializes shutdown via m_shutdownMutex.
 class Network final : public Transport {
 public:
-    explicit Network(unsigned connections) : m_state(std::make_shared<TransportState>(connections)) {}
+    explicit Network(unsigned connections)
+        : m_state(std::make_shared<TransportState>()),
+          m_client(makeOptions(connections)) {}
     Network(const Network&) = delete;
     Network& operator=(const Network&) = delete;
-    ~Network() override { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::milliseconds(500)); }
+    ~Network() override {
+        (void)shutdown(std::chrono::steady_clock::now() + std::chrono::milliseconds(500));
+        // If destruction runs on the watcher thread itself, no external owner remains to join it.
+        std::lock_guard lock(m_state->mutex);
+        if (m_state->watcher.joinable() && m_state->watcher.get_id() == std::this_thread::get_id()) {
+            m_state->watcher.detach();
+        }
+    }
 
     void send(Request request, Reply reply, std::stop_token stop) override {
         bool stopping = false;
@@ -209,7 +204,7 @@ public:
         auto link = std::make_shared<StopLink>(std::move(stop), m_state->sessionStop.get_token());
         auto combinedStop = link->source.get_token();
         auto state = m_state;
-        (void)state->client.send(std::move(netReq), std::move(combinedStop))
+        (void)m_client.send(std::move(netReq), std::move(combinedStop))
             .forward([state, reply = std::move(reply), link = std::move(link)](
                          Result<nodetool::net::Response> result) mutable {
                 link.reset();
@@ -257,19 +252,16 @@ public:
                     m_state->stopping = true;
                     droppedSignedOut = std::exchange(m_state->signedOut, {});
                     droppedExpired = std::exchange(m_state->expired, {});
-                    if (m_state->watcher.joinable()) {
-                        // Detach while watchSessionLoop retains shared_ptr<TransportState> to avoid self-join deadlock.
-                        m_state->watcher.detach();
-                    }
+                    // Leave watcher joinable so the external owner's shutdown() or ~Network() joins it.
                 }
             }
             if (onWatcherThread) {
                 m_state->watchCv.notify_all();
-                return m_state->client.shutdown(deadline);
+                return m_client.shutdown(deadline);
             }
         }
 
-        std::unique_lock shutdownLock(m_state->shutdownMutex, std::defer_lock);
+        std::unique_lock shutdownLock(m_shutdownMutex, std::defer_lock);
         if (deadline == std::chrono::steady_clock::time_point::max()) {
             shutdownLock.lock();
         } else if (!shutdownLock.try_lock_until(deadline)) {
@@ -301,14 +293,26 @@ public:
         if (toJoin.joinable()) {
             toJoin.join();
         }
-        const auto clientStatus = m_state->client.shutdown(deadline);
+        const auto clientStatus = m_client.shutdown(deadline);
         return watcherEnded && clientStatus == ShutdownStatus::Complete ? ShutdownStatus::Complete
                                                                         : ShutdownStatus::TimedOut;
     }
 
 private:
+    static nodetool::net::ClientOptions makeOptions(unsigned connections) {
+        nodetool::net::ClientOptions opts;
+        opts.maxConcurrent = std::max(1U, connections);
+        opts.maxQueued = 1024;
+        opts.maxBackgroundQueued = 256;
+        opts.defaultTimeout = kRequestTimeout;
+        opts.useSystemProxy = true;
+        return opts;
+    }
+
     // Shared with in-flight forward callbacks and optional session watcher thread.
     std::shared_ptr<TransportState> m_state;
+    nodetool::net::Client m_client;
+    std::timed_mutex m_shutdownMutex;
 };
 
 } // namespace

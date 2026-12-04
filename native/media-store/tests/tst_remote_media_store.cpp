@@ -4,6 +4,9 @@
 #include <nlohmann/json.hpp>
 
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #else
@@ -1118,6 +1121,45 @@ void runProtocol(const std::string& test, bool loopback) {
             const auto res = fut.get();
             CHECK(res && res.value().status == 200);
             CHECK(totalBytes == 128);
+        }
+
+        // Part C (FB-1): a stream queued behind saturated slots longer than inactivityTimeout
+        // must NOT time out before its headers arrive!
+        {
+            auto singleSlot = remote::makeNetTransport(1, std::chrono::milliseconds(150));
+            std::promise<Result<remote::Response>> p1;
+            std::promise<Result<remote::Response>> p2;
+            auto f1 = p1.get_future();
+            auto f2 = p2.get_future();
+            std::size_t bytes1 = 0;
+            std::size_t bytes2 = 0;
+            // First transfer occupies the single slot for ~320ms (> 150ms inactivityTimeout).
+            singleSlot->send(
+                remote::Request{.url = srv.base() + "/trickle", .priority = Priority::Interactive},
+                [&bytes1](Bytes bytes, std::function<void(Result<void>)> ack) {
+                    bytes1 += bytes.size();
+                    ack({});
+                },
+                [&](Result<remote::Response> r) { p1.set_value(std::move(r)); },
+                {});
+            // Second transfer waits in the queue for ~320ms before its headers arrive.
+            singleSlot->send(
+                remote::Request{.url = srv.base() + "/trickle", .priority = Priority::Interactive},
+                [&bytes2](Bytes bytes, std::function<void(Result<void>)> ack) {
+                    bytes2 += bytes.size();
+                    ack({});
+                },
+                [&](Result<remote::Response> r) { p2.set_value(std::move(r)); },
+                {});
+            CHECK(f1.wait_for(std::chrono::seconds(3)) == std::future_status::ready);
+            CHECK(f2.wait_for(std::chrono::seconds(3)) == std::future_status::ready);
+            const auto r1 = f1.get();
+            const auto r2 = f2.get();
+            CHECK(r1 && r1.value().status == 200);
+            CHECK(r2 && r2.value().status == 200);
+            CHECK(bytes1 == 128);
+            CHECK(bytes2 == 128);
+            CHECK(singleSlot->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
         }
 
         CHECK(transport->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
