@@ -3047,7 +3047,7 @@ export const canonicalModels: CanonicalModel[] = [
 export const modelDirectory: ModelDirectoryGroup[] = [
   {
     "kind": "language",
-    "total": 233,
+    "total": 234,
     "providers": [
       {
         "provider": "replicate",
@@ -3796,6 +3796,10 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "MiniMax-M3.1-Flash",
             "name": "MiniMax M3.1 Flash"
+          },
+          {
+            "id": "MiniMax-M4",
+            "name": "MiniMax M4"
           }
         ]
       },
