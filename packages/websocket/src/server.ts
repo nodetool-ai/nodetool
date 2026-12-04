@@ -22,7 +22,6 @@ import {
   createLogger,
   configureLogging,
   getDefaultDbPath,
-  getNodetoolDataDir,
   getPostgresDatabaseUrl,
   loadEnvironment,
   applyRuntimeEnv,
@@ -133,10 +132,9 @@ import {
   setStorageAllowanceBytes
 } from "@nodetool-ai/models";
 import {
-  SERVER_INSTANCE_FILE,
   WRITER_LOCK_FILE,
   WriterLockBusyError,
-  acquireWriterLock,
+  readWriterLockHolder,
   resolveCanonicalDbLocation,
   tryAcquireWriterLock,
   type WriterLockHandle
@@ -222,7 +220,6 @@ import healthRoute, {
   isValidInstanceNonce
 } from "./routes/health.js";
 import {
-  probeLiveServerInstance,
   startServerInstance,
   type ServerInstance
 } from "./lib/server-instance.js";
@@ -485,20 +482,12 @@ async function initializeDatabaseAndServices(
         });
       });
     }
-    const postgresIncumbent = await probeLiveServerInstance(getNodetoolDataDir());
-    if (postgresIncumbent) {
-      log.warn(
-        "Skipping server.instance.json publication because another live server owns this data folder",
-        { baseUrl: postgresIncumbent.baseUrl }
-      );
-    } else {
-      serverInstance = await startServerInstance({
-        enforceAuth,
-        dbPath: null,
-        baseUrl: loopbackBaseUrl,
-        port: boundPort
-      });
-    }
+    serverInstance = await startServerInstance({
+      enforceAuth,
+      dbPath: null,
+      baseUrl: loopbackBaseUrl,
+      port: boundPort
+    });
     log.info(`PostgreSQL database ready [${startupMs()}]`, {
       url: maskDatabaseUrl(postgresDatabaseUrl)
     });
@@ -512,74 +501,21 @@ async function initializeDatabaseAndServices(
     const effectiveDbPath = canonicalLocation?.dbPath ?? rawDbPath;
     const instanceId = getInstanceId() ?? crypto.randomUUID();
 
-    const publishInstance = async () =>
-      startServerInstance({
-        enforceAuth,
-        dbPath: canonicalLocation?.dbPath ?? null,
-        baseUrl: loopbackBaseUrl,
-        port: boundPort,
-        instanceId
-      });
-
+    // 1. Acquire `<dbDir>/writer.lock` immediately (non-blocking) BEFORE
+    // touching SQLite or publishing `server.instance.json`.
     if (canonicalLocation) {
-      // Before overwriting server.instance.json, check whether any live
-      // incumbent server already owns this folder (even with a different
-      // dbPath or in Postgres mode) so a duplicate startup aborts fast
-      // without clobbering or unlinking the incumbent's discovery file.
-      const incumbent = await probeLiveServerInstance(canonicalLocation.dbDir);
-      if (incumbent) {
-        throw new WriterLockBusyError(
-          join(canonicalLocation.dbDir, WRITER_LOCK_FILE),
-          `live server already owns this database folder at ${incumbent.baseUrl}`
-        );
-      }
-
-      // Fast non-blocking lock attempt first: if we acquire writer.lock right
-      // away we can publish server.instance.json immediately with no risk of
-      // clobbering a live incumbent whose /ready probe transiently missed.
-      writerLock = await tryAcquireWriterLock(
-        canonicalLocation.dbDir,
+      writerLock = await tryAcquireWriterLock(canonicalLocation.dbDir, {
         instanceId,
-        handleUnexpectedWriterLockLoss
-      );
-
-      if (writerLock) {
-        serverInstance = await publishInstance();
-      } else {
-        const hasExistingInstanceFile = existsSync(
-          join(canonicalLocation.dbDir, SERVER_INSTANCE_FILE)
-        );
-        // Deadlock-free single-writer handshake (E-1, E-2, E-3):
-        // Only publish server.instance.json BEFORE waiting when no foreign
-        // server.instance.json is present (an offline native writer holds
-        // writer.lock and needs `/ready` to discover us, drain, and release).
-        // If an existing server.instance.json is present while writer.lock is
-        // BUSY, keep the incumbent's file untouched until we hold writer.lock.
-        if (!hasExistingInstanceFile) {
-          serverInstance = await publishInstance();
-        }
-
-        const rawTimeout = Number.parseInt(
-          process.env["NODETOOL_WRITER_LOCK_TIMEOUT_MS"] ?? "",
-          10
-        );
-        const timeoutMs =
-          Number.isFinite(rawTimeout) && rawTimeout >= 0 ? rawTimeout : 15_000;
-        writerLock = await acquireWriterLock(canonicalLocation.dbDir, {
-          instanceId,
-          timeoutMs,
-          onLost: handleUnexpectedWriterLockLoss
-        });
-
-        if (!serverInstance) {
-          serverInstance = await publishInstance();
-        }
+        appName: "nodetool-server",
+        onLost: handleUnexpectedWriterLockLoss
+      });
+      if (!writerLock) {
+        const lockPath = join(canonicalLocation.dbDir, WRITER_LOCK_FILE);
+        throw new WriterLockBusyError(lockPath, readWriterLockHolder(lockPath));
       }
-    } else {
-      serverInstance = await publishInstance();
     }
 
-    // 3. Run SQLite migrations and open the database under the held lock.
+    // 2. Run SQLite migrations and open the database under the held lock.
     log.info(`Initializing SQLite database at: ${effectiveDbPath}`);
     if (!isSpecialSqlite) {
       mkdirSync(dirname(effectiveDbPath), { recursive: true });
@@ -602,6 +538,15 @@ async function initializeDatabaseAndServices(
     if (writerLock?.isLost) {
       throw new Error("Writer lock lost while opening database");
     }
+
+    // 3. Publish `server.instance.json` once SQLite is open under the lock.
+    serverInstance = await startServerInstance({
+      enforceAuth,
+      dbPath: canonicalLocation?.dbPath ?? null,
+      baseUrl: loopbackBaseUrl,
+      port: boundPort,
+      instanceId
+    });
     log.info(`SQLite database ready [${startupMs()}]`, { path: effectiveDbPath });
   }
 

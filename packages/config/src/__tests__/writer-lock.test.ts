@@ -27,24 +27,31 @@ describe("writer.lock OS advisory lock", () => {
     }
   });
 
-  it("enforces in-process mutual exclusion and writes holder metadata", async () => {
+  it("enforces in-process mutual exclusion and writes holder metadata including appName", async () => {
     dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-")));
-    held = await tryAcquireWriterLock(dir, "inst-1");
+    held = await tryAcquireWriterLock(dir, {
+      instanceId: "inst-1",
+      appName: "nodetool-server"
+    });
     expect(held).not.toBeNull();
     expect(held?.lockPath).toBe(join(dir, WRITER_LOCK_FILE));
 
     const meta = JSON.parse(readFileSync(held!.lockPath, "utf8")) as {
       pid: number;
       instanceId: string;
+      appName?: string;
     };
     expect(meta.pid).toBe(process.pid);
     expect(meta.instanceId).toBe("inst-1");
+    expect(meta.appName).toBe("nodetool-server");
 
-    // Second in-process attempt must return null / time out with WriterLockBusyError
-    expect(await tryAcquireWriterLock(dir, "inst-2")).toBeNull();
+    // Second in-process attempt must return null / fail with clear WriterLockBusyError
+    expect(await tryAcquireWriterLock(dir, { instanceId: "inst-2" })).toBeNull();
     await expect(
-      acquireWriterLock(dir, { instanceId: "inst-2", timeoutMs: 80, pollMs: 20 })
-    ).rejects.toBeInstanceOf(WriterLockBusyError);
+      acquireWriterLock(dir, { instanceId: "inst-2", timeoutMs: 0 })
+    ).rejects.toThrow(
+      `Database is already open in another app (nodetool-server, PID ${process.pid}). Close the other app and try again.`
+    );
 
     await held!.release();
     held = null;
@@ -52,6 +59,21 @@ describe("writer.lock OS advisory lock", () => {
     // After release, re-acquire succeeds
     held = await tryAcquireWriterLock(dir, "inst-3");
     expect(held).not.toBeNull();
+  });
+
+  it("formats WriterLockBusyError messages for appName+pid, pid-only, and unknown holder", () => {
+    const lockPath = "/tmp/fake-writer.lock";
+    expect(
+      new WriterLockBusyError(lockPath, { appName: "nodetool-timeline", pid: 4242 }).message
+    ).toBe(
+      "Database is already open in another app (nodetool-timeline, PID 4242). Close the other app and try again."
+    );
+    expect(new WriterLockBusyError(lockPath, { pid: 4242 }).message).toBe(
+      "Database is already open in another app (PID 4242). Close the other app and try again."
+    );
+    expect(new WriterLockBusyError(lockPath, {}).message).toBe(
+      "Database is already open in another app. Close the other app and try again."
+    );
   });
 
   it.skipIf(process.platform === "win32")(

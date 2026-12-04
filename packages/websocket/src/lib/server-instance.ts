@@ -18,9 +18,7 @@ import {
 } from "@nodetool-ai/config";
 import {
   SERVER_INSTANCE_FILE,
-  probeLiveServerInstance,
-  resolveCanonicalDbLocation,
-  type LiveServerInstance
+  resolveCanonicalDbLocation
 } from "@nodetool-ai/config/writer-lock";
 import { migrations } from "@nodetool-ai/models";
 import { externalAssetsAvailable } from "./external-assets.js";
@@ -29,7 +27,7 @@ import { isObjectLike } from "./wire-values.js";
 
 const log = createLogger("nodetool.websocket.server-instance");
 
-export { SERVER_INSTANCE_FILE, probeLiveServerInstance, type LiveServerInstance };
+export { SERVER_INSTANCE_FILE };
 
 /** 64 hex characters. Its UTF-8 bytes are the HMAC key. */
 const newSecret = (): string => randomBytes(32).toString("hex");

@@ -8,144 +8,95 @@
  * parent immediately closes the pipe and lets the OS release the lock.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, realpath } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 
 export const WRITER_LOCK_FILE = "writer.lock";
 export const SERVER_INSTANCE_FILE = "server.instance.json";
-export const INSTANCE_NONCE_HEADER = "x-nodetool-instance-nonce";
-export const INSTANCE_PROOF_HEADER = "x-nodetool-instance-proof";
 
-const LOWER_HEX_64 = /^[0-9a-f]{64}$/;
-
-export interface LiveServerInstance {
-  readonly baseUrl: string;
-  readonly dbPath: string | null;
-  readonly instanceId: string | null;
+export interface WriterLockMetadata {
+  readonly pid?: number;
+  readonly instanceId?: string;
+  readonly appName?: string;
+  readonly acquiredAt?: string;
 }
 
-function isLoopbackBaseUrl(value: string): boolean {
+export function parseWriterLockHolder(
+  raw?: string | null
+): WriterLockMetadata | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
   try {
-    const parsed = new URL(value);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-    return (
-      parsed.hostname === "127.0.0.1" ||
-      parsed.hostname === "localhost" ||
-      parsed.hostname === "[::1]" ||
-      parsed.hostname === "::1"
-    );
-  } catch {
-    return false;
-  }
-}
-
-function constantTimeHexEqual(a: string, b: string): boolean {
-  const left = Buffer.from(a, "utf8");
-  const right = Buffer.from(b, "utf8");
-  return left.length === right.length && timingSafeEqual(left, right);
-}
-
-/**
- * Probe an existing `server.instance.json` in `folder` by sending a fresh
- * nonce to its `/ready` endpoint and verifying the HMAC proof (and matching
- * `db_path` when `expectedDbPath` is provided). Returns live server metadata
- * if a live server answers, or `null` when missing/stale/unreachable.
- */
-export async function probeLiveServerInstance(
-  folder: string,
-  expectedDbPath?: string
-): Promise<LiveServerInstance | null> {
-  let raw: string;
-  try {
-    raw = readFileSync(join(folder, SERVER_INSTANCE_FILE), "utf8");
-  } catch {
-    return null;
-  }
-
-  let parsed: Record<string, unknown>;
-  try {
-    const decoded: unknown = JSON.parse(raw);
+    const decoded: unknown = JSON.parse(trimmed);
     if (typeof decoded !== "object" || decoded === null || Array.isArray(decoded)) {
-      return null;
+      return undefined;
     }
-    parsed = decoded as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-
-  const secret = typeof parsed["secret"] === "string" ? parsed["secret"] : "";
-  if (!LOWER_HEX_64.test(secret)) return null;
-
-  const rawBaseUrl =
-    typeof parsed["baseUrl"] === "string"
-      ? parsed["baseUrl"]
-      : typeof parsed["port"] === "number" &&
-          Number.isInteger(parsed["port"]) &&
-          parsed["port"] > 0
-        ? `http://127.0.0.1:${parsed["port"]}`
-        : "";
-  if (!rawBaseUrl || !isLoopbackBaseUrl(rawBaseUrl)) return null;
-
-  const instanceDbPath =
-    typeof parsed["dbPath"] === "string" ? parsed["dbPath"] : null;
-  if (expectedDbPath && instanceDbPath && instanceDbPath !== expectedDbPath) {
-    return null;
-  }
-
-  const nonce = randomBytes(16).toString("hex");
-  const expectedProof = createHmac("sha256", secret)
-    .update(nonce, "utf8")
-    .digest("hex");
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 1_500);
-  try {
-    const readyUrl = new URL("/ready", rawBaseUrl).toString();
-    const res = await fetch(readyUrl, {
-      method: "GET",
-      headers: { [INSTANCE_NONCE_HEADER]: nonce },
-      signal: controller.signal
-    });
-    if (!res.ok) return null;
-    const actualProof = res.headers.get(INSTANCE_PROOF_HEADER)?.trim() ?? "";
-    if (!actualProof || !constantTimeHexEqual(actualProof, expectedProof)) {
-      return null;
-    }
-
-    const body = (await res.json().catch(() => null)) as Record<
-      string,
-      unknown
-    > | null;
-    const reportedDbPath =
-      body && typeof body["db_path"] === "string" ? body["db_path"] : null;
-    if (expectedDbPath && reportedDbPath && reportedDbPath !== expectedDbPath) {
-      return null;
+    const obj = decoded as Record<string, unknown>;
+    const pid =
+      typeof obj["pid"] === "number" && Number.isInteger(obj["pid"]) && obj["pid"] > 0
+        ? obj["pid"]
+        : undefined;
+    const instanceId =
+      typeof obj["instanceId"] === "string" && obj["instanceId"].trim().length > 0
+        ? obj["instanceId"].trim()
+        : undefined;
+    const appName =
+      typeof obj["appName"] === "string" && obj["appName"].trim().length > 0
+        ? obj["appName"].trim()
+        : undefined;
+    const acquiredAt =
+      typeof obj["acquiredAt"] === "string" && obj["acquiredAt"].trim().length > 0
+        ? obj["acquiredAt"].trim()
+        : undefined;
+    if (pid === undefined && instanceId === undefined && appName === undefined && acquiredAt === undefined) {
+      return undefined;
     }
     return {
-      baseUrl: rawBaseUrl,
-      dbPath: reportedDbPath ?? instanceDbPath,
-      instanceId:
-        typeof parsed["instanceId"] === "string" ? parsed["instanceId"] : null
+      ...(pid !== undefined ? { pid } : {}),
+      ...(instanceId !== undefined ? { instanceId } : {}),
+      ...(appName !== undefined ? { appName } : {}),
+      ...(acquiredAt !== undefined ? { acquiredAt } : {})
     };
   } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
+    return undefined;
   }
+}
+
+export function readWriterLockHolder(lockPath: string): WriterLockMetadata | undefined {
+  const inProcess = inProcessLocks.get(lockPath);
+  if (inProcess) return inProcess;
+  try {
+    return parseWriterLockHolder(readFileSync(lockPath, "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+function formatWriterLockBusyMessage(holder?: WriterLockMetadata): string {
+  if (holder?.appName && holder?.pid) {
+    return `Database is already open in another app (${holder.appName}, PID ${holder.pid}). Close the other app and try again.`;
+  }
+  if (holder?.pid) {
+    return `Database is already open in another app (PID ${holder.pid}). Close the other app and try again.`;
+  }
+  return "Database is already open in another app. Close the other app and try again.";
 }
 
 export class WriterLockBusyError extends Error {
   readonly lockPath: string;
-  readonly holder?: string;
+  readonly holder?: WriterLockMetadata;
 
-  constructor(lockPath: string, holder?: string) {
-    const detail = holder ? `: ${holder}` : "";
-    super(`Database folder is locked by another writer (${lockPath})${detail}`);
+  constructor(lockPath: string, holder?: WriterLockMetadata | string) {
+    const resolvedHolder =
+      typeof holder === "string"
+        ? parseWriterLockHolder(holder)
+        : (holder ?? readWriterLockHolder(lockPath));
+    super(formatWriterLockBusyMessage(resolvedHolder));
     this.name = "WriterLockBusyError";
     this.lockPath = lockPath;
-    this.holder = holder;
+    this.holder = resolvedHolder;
   }
 }
 
@@ -157,14 +108,18 @@ export interface WriterLockHandle {
   release(): Promise<void>;
 }
 
-export interface AcquireWriterLockOptions {
+export interface TryAcquireWriterLockOptions {
   instanceId?: string;
+  appName?: string;
+  /** Invoked if the lock helper exits unexpectedly before `release()` is called. */
+  onLost?: (reason: string) => void;
+}
+
+export interface AcquireWriterLockOptions extends TryAcquireWriterLockOptions {
   /** Maximum time to wait for an existing writer to drain and release, in ms. */
   timeoutMs?: number;
   /** Delay between non-blocking lock attempts, in ms. */
   pollMs?: number;
-  /** Invoked if the lock helper exits unexpectedly before `release()` is called. */
-  onLost?: (reason: string) => void;
 }
 
 export interface CanonicalDbLocation {
@@ -193,7 +148,7 @@ export async function resolveCanonicalDbLocation(
   };
 }
 
-const inProcessLocks = new Set<string>();
+const inProcessLocks = new Map<string, WriterLockMetadata>();
 
 export interface SpawnSpec {
   command: string;
@@ -427,12 +382,20 @@ function attemptHelper(spec: SpawnSpec): Promise<AttemptResult> {
   });
 }
 
-function buildLockMetadata(instanceId?: string): string {
-  return `${JSON.stringify({
+function buildLockMetadata(
+  instanceId?: string,
+  appName?: string
+): { serialized: string; metadata: WriterLockMetadata } {
+  const metadata: WriterLockMetadata = {
     pid: process.pid,
     instanceId: instanceId ?? "",
+    ...(appName ? { appName } : {}),
     acquiredAt: new Date().toISOString()
-  })}\n`;
+  };
+  return {
+    serialized: `${JSON.stringify(metadata)}\n`,
+    metadata
+  };
 }
 
 async function releaseChild(child: ChildProcess, lockPath: string): Promise<void> {
@@ -472,27 +435,44 @@ async function releaseChild(child: ChildProcess, lockPath: string): Promise<void
   }
 }
 
-/**
- * Attempt once (non-blocking) to acquire `<dbDir>/writer.lock`.
- * Returns `null` when another writer currently holds the lock.
- */
-export async function tryAcquireWriterLock(
-  dbDir: string,
-  instanceId?: string,
+type TryAcquireDetailedResult =
+  | { status: "locked"; handle: WriterLockHandle }
+  | { status: "busy"; lockPath: string; holder?: WriterLockMetadata };
+
+function normalizeTryAcquireOptions(
+  instanceIdOrOptions?: string | TryAcquireWriterLockOptions,
   onLost?: (reason: string) => void
-): Promise<WriterLockHandle | null> {
+): TryAcquireWriterLockOptions {
+  if (typeof instanceIdOrOptions === "object" && instanceIdOrOptions !== null) {
+    return instanceIdOrOptions;
+  }
+  return {
+    ...(instanceIdOrOptions !== undefined ? { instanceId: instanceIdOrOptions } : {}),
+    ...(onLost !== undefined ? { onLost } : {})
+  };
+}
+
+async function tryAcquireWriterLockDetailed(
+  dbDir: string,
+  options: TryAcquireWriterLockOptions
+): Promise<TryAcquireDetailedResult> {
   await mkdir(dbDir, { recursive: true });
   const canonicalDir = await realpath(dbDir);
   const lockPath = join(canonicalDir, WRITER_LOCK_FILE);
 
-  if (inProcessLocks.has(lockPath)) {
-    return null;
+  const existingInProcess = inProcessLocks.get(lockPath);
+  if (existingInProcess) {
+    return { status: "busy", lockPath, holder: existingInProcess };
   }
-  inProcessLocks.add(lockPath);
 
-  const metadata = buildLockMetadata(instanceId);
+  const { serialized, metadata } = buildLockMetadata(
+    options.instanceId,
+    options.appName
+  );
+  inProcessLocks.set(lockPath, metadata);
+
   let lastError: Error | null = null;
-  for (const spec of candidateLockHelpers(lockPath, metadata)) {
+  for (const spec of candidateLockHelpers(lockPath, serialized)) {
     const attempt = await attemptHelper(spec);
     if (attempt.status === "locked") {
       let released = false;
@@ -507,35 +487,65 @@ export async function tryAcquireWriterLock(
         const detail = signal
           ? `signal ${signal}`
           : `code ${code ?? "unknown"}`;
-        onLost?.(`writer.lock helper exited unexpectedly (${detail})`);
+        options.onLost?.(`writer.lock helper exited unexpectedly (${detail})`);
       };
       attempt.child.once("exit", handleUnexpectedExit);
       if (attempt.child.exitCode !== null || attempt.child.signalCode !== null) {
         handleUnexpectedExit(attempt.child.exitCode, attempt.child.signalCode);
       }
       return {
-        lockPath,
-        dbDir: canonicalDir,
-        helperPid: attempt.child.pid,
-        get isLost() {
-          return lost;
-        },
-        async release() {
-          if (released) return;
-          released = true;
-          await releaseChild(attempt.child, lockPath);
+        status: "locked",
+        handle: {
+          lockPath,
+          dbDir: canonicalDir,
+          helperPid: attempt.child.pid,
+          get isLost() {
+            return lost;
+          },
+          async release() {
+            if (released) return;
+            released = true;
+            await releaseChild(attempt.child, lockPath);
+          }
         }
       };
     }
     if (attempt.status === "busy") {
       inProcessLocks.delete(lockPath);
-      return null;
+      return {
+        status: "busy",
+        lockPath,
+        holder: parseWriterLockHolder(attempt.holder) ?? readWriterLockHolder(lockPath)
+      };
     }
     lastError = attempt.error;
   }
 
   inProcessLocks.delete(lockPath);
   throw lastError ?? new Error(`No OS advisory lock helper available for ${lockPath}`);
+}
+
+/**
+ * Attempt once (non-blocking) to acquire `<dbDir>/writer.lock`.
+ * Returns `null` when another writer currently holds the lock.
+ */
+export async function tryAcquireWriterLock(
+  dbDir: string,
+  options?: TryAcquireWriterLockOptions
+): Promise<WriterLockHandle | null>;
+export async function tryAcquireWriterLock(
+  dbDir: string,
+  instanceId?: string,
+  onLost?: (reason: string) => void
+): Promise<WriterLockHandle | null>;
+export async function tryAcquireWriterLock(
+  dbDir: string,
+  instanceIdOrOptions?: string | TryAcquireWriterLockOptions,
+  onLost?: (reason: string) => void
+): Promise<WriterLockHandle | null> {
+  const options = normalizeTryAcquireOptions(instanceIdOrOptions, onLost);
+  const result = await tryAcquireWriterLockDetailed(dbDir, options);
+  return result.status === "locked" ? result.handle : null;
 }
 
 /**
@@ -554,14 +564,10 @@ export async function acquireWriterLock(
   const deadline = Date.now() + timeoutMs;
 
   while (true) {
-    const held = await tryAcquireWriterLock(
-      canonicalDir,
-      options.instanceId,
-      options.onLost
-    );
-    if (held) return held;
+    const attempt = await tryAcquireWriterLockDetailed(canonicalDir, options);
+    if (attempt.status === "locked") return attempt.handle;
     if (Date.now() >= deadline) {
-      throw new WriterLockBusyError(lockPath);
+      throw new WriterLockBusyError(lockPath, attempt.holder);
     }
     await new Promise((r) => setTimeout(r, Math.min(pollMs, Math.max(1, deadline - Date.now()))));
   }

@@ -19,9 +19,9 @@ vi.mock("@nodetool-ai/config", () => ({ getDefaultDbPath: () => "/fixture/local.
 vi.mock("@nodetool-ai/config/writer-lock", () => ({
   WRITER_LOCK_FILE: "writer.lock",
   WriterLockBusyError: class extends Error {},
-  probeLiveServerInstance: async () => null,
+  readWriterLockHolder: () => undefined,
   resolveCanonicalDbLocation: async (p: string) => ({ dbDir: "/fixture", dbPath: p }),
-  acquireWriterLock: async (_dir: string, opts?: { onLost?: (reason: string) => void }) => {
+  tryAcquireWriterLock: async (_dir: string, opts?: { onLost?: (reason: string) => void }) => {
     state.lastOnLost = opts?.onLost ?? null;
     return {
       lockPath: "/fixture/writer.lock",

@@ -55,13 +55,26 @@ describe("local-db writer.lock protection (FD-5)", () => {
 
     setEnv("DB_PATH", dbPath);
     setEnv("DATABASE_URL", undefined);
-    setEnv("NODETOOL_WRITER_LOCK_TIMEOUT_MS", "150");
 
-    heldLock = await tryAcquireWriterLock(dbDir, "other-writer");
+    heldLock = await tryAcquireWriterLock(dbDir, {
+      instanceId: "other-writer",
+      appName: "nodetool-server"
+    });
     expect(heldLock).not.toBeNull();
 
     const { setupLocalDb, closeLocalDb } = await import("../src/local-db.js");
-    await expect(setupLocalDb()).rejects.toBeInstanceOf(WriterLockBusyError);
+    const startedAt = Date.now();
+    let caught: unknown;
+    try {
+      await setupLocalDb();
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(WriterLockBusyError);
+    expect((caught as Error).message).toBe(
+      `Database is already open in another app (nodetool-server, PID ${process.pid}). Close the other app and try again.`
+    );
+    expect(Date.now() - startedAt).toBeLessThan(2_000);
     expect(existsSync(dbPath)).toBe(false);
 
     // Release external lock -> setupLocalDb acquires writer.lock, migrates, and opens SQLite

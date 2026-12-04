@@ -1128,7 +1128,7 @@ export async function createProgram(): Promise<CommanderCommand> {
           "./commands/import-bundle.js"
         );
         const imported = await runImportWorkflowBundle(bundleFile, () =>
-          setupLocalDb({ skipServerProbe: true })
+          setupLocalDb()
         );
 
         for (const s of imported.missing) {
@@ -1140,10 +1140,7 @@ export async function createProgram(): Promise<CommanderCommand> {
           console.error(`  warning: ${m}`);
         }
         console.error(
-          `  imported ${imported.created.length} workflow(s) and ${imported.importedCount} asset(s) ` +
-            (imported.mode === "server"
-              ? "via running local server"
-              : "into local storage")
+          `  imported ${imported.created.length} workflow(s) and ${imported.importedCount} asset(s) into local storage`
         );
 
         if (opts.json) {

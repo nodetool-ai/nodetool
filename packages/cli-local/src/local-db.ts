@@ -11,9 +11,9 @@ import { getDefaultDbPath } from "@nodetool-ai/config";
 import {
   WRITER_LOCK_FILE,
   WriterLockBusyError,
-  acquireWriterLock,
-  probeLiveServerInstance,
+  readWriterLockHolder,
   resolveCanonicalDbLocation,
+  tryAcquireWriterLock,
   type WriterLockHandle
 } from "@nodetool-ai/config/writer-lock";
 
@@ -23,22 +23,12 @@ export const LOCAL_USER_ID = "1";
 export interface SetupLocalDbOptions {
   /** Whether to also unlock the local secret store (default `true`). */
   unlockSecrets?: boolean;
-  /** Skip probing `server.instance.json` when the caller has already done so. */
-  skipServerProbe?: boolean;
 }
 
 let dbOpenReady: Promise<void> | null = null;
 let ready: Promise<void> | null = null;
 let heldWriterLock: WriterLockHandle | null = null;
 let exitHookRegistered = false;
-
-function writerLockTimeoutMs(): number {
-  const raw = Number.parseInt(
-    process.env["NODETOOL_WRITER_LOCK_TIMEOUT_MS"] ?? "",
-    10
-  );
-  return Number.isFinite(raw) && raw >= 0 ? raw : 15_000;
-}
 
 function registerExitCleanup(): void {
   if (exitHookRegistered) return;
@@ -64,7 +54,7 @@ function handleUnexpectedLocalWriterLockLoss(reason: string): void {
     });
 }
 
-function openLocalSqliteDb(skipServerProbe = false): Promise<void> {
+function openLocalSqliteDb(): Promise<void> {
   dbOpenReady ??= (async () => {
     const rawDbPath = getDefaultDbPath();
     const isSpecialSqlite =
@@ -76,23 +66,15 @@ function openLocalSqliteDb(skipServerProbe = false): Promise<void> {
     if (!isSpecialSqlite) {
       const location = await resolveCanonicalDbLocation(rawDbPath);
       effectiveDbPath = location.dbPath;
-      if (!skipServerProbe) {
-        const owningServer = await probeLiveServerInstance(
-          location.dbDir,
-          location.dbPath
-        );
-        if (owningServer) {
-          throw new WriterLockBusyError(
-            join(location.dbDir, WRITER_LOCK_FILE),
-            `live server already owns this database at ${owningServer.baseUrl}`
-          );
-        }
-      }
-      acquiredLock = await acquireWriterLock(location.dbDir, {
+      acquiredLock = await tryAcquireWriterLock(location.dbDir, {
         instanceId: `cli-local:${process.pid}`,
-        timeoutMs: writerLockTimeoutMs(),
+        appName: "nodetool-cli",
         onLost: handleUnexpectedLocalWriterLockLoss
       });
+      if (!acquiredLock) {
+        const lockPath = join(location.dbDir, WRITER_LOCK_FILE);
+        throw new WriterLockBusyError(lockPath, readWriterLockHolder(lockPath));
+      }
     }
 
     try {
@@ -150,10 +132,10 @@ async function unlockLocalSecrets(): Promise<void> {
  */
 export function setupLocalDb(options: SetupLocalDbOptions = {}): Promise<void> {
   if (options.unlockSecrets === false) {
-    return openLocalSqliteDb(options.skipServerProbe);
+    return openLocalSqliteDb();
   }
   ready ??= (async () => {
-    await openLocalSqliteDb(options.skipServerProbe);
+    await openLocalSqliteDb();
     await unlockLocalSecrets();
   })().catch((err) => {
     ready = null;
