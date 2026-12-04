@@ -291,7 +291,7 @@ describe("db", () => {
             "SELECT version FROM _nodetool_migrations ORDER BY version DESC LIMIT 1"
           )
           .get()
-      ).toEqual({ version: "20261209_000001" });
+      ).toEqual({ version: "20261210_000001" });
       expect(
         getRawDb()
           .prepare("SELECT name FROM pragma_table_info('nodetool_jobs') WHERE name = 'has_run_trace'")
@@ -320,7 +320,7 @@ describe("db", () => {
       expect(tableBefore).toEqual({ name: "change_log" });
 
       // Apply 20261209_000001 (drop_change_log)
-      const applied = await runner.migrate();
+      const applied = await runner.migrate({ target: "20261209_000001" });
       expect(applied).toContain("20261209_000001");
 
       const triggersAfter = sqlite

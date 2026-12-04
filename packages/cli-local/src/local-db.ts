@@ -10,7 +10,8 @@ import {
   closeDb,
   getRawDb,
   initDb,
-  migrateSqliteDb
+  runGuardedSqliteMigration,
+  type CloseableSqliteHandle
 } from "@nodetool-ai/models";
 import { initMasterKey, isKeychainBackendMissing } from "@nodetool-ai/security";
 import { getDefaultDbPath } from "@nodetool-ai/config";
@@ -34,6 +35,9 @@ let dbOpenReady: Promise<void> | null = null;
 let ready: Promise<void> | null = null;
 let heldWriterLock: WriterLockHandle | null = null;
 let localDbOpened = false;
+let localWriterLockLost = false;
+let activeMigrationAbort: AbortController | null = null;
+let activeMigrationConn: CloseableSqliteHandle | null = null;
 let exitHookRegistered = false;
 
 function registerExitCleanup(): void {
@@ -44,7 +48,28 @@ function registerExitCleanup(): void {
   });
 }
 
-function handleUnexpectedLocalWriterLockLoss(reason: string): void {
+function abortActiveLocalMigration(reason: string): void {
+  const controller = activeMigrationAbort;
+  activeMigrationAbort = null;
+  if (controller && !controller.signal.aborted) {
+    controller.abort(new Error(`Writer lock lost during local migration: ${reason}`));
+  }
+  const conn = activeMigrationConn;
+  activeMigrationConn = null;
+  if (conn && conn.open) {
+    try {
+      conn.close();
+    } catch {
+      // ignore if already closed
+    }
+  }
+}
+
+function handleUnexpectedLocalWriterLockLoss(reason: string): Promise<void> {
+  localWriterLockLost = true;
+  // Abort any in-flight migration and close its SQLite handle synchronously
+  // even while `localDbOpened` is still `false` (`A1R4-3`).
+  abortActiveLocalMigration(reason);
   const shouldCloseDb = localDbOpened;
   heldWriterLock = null;
   localDbOpened = false;
@@ -56,7 +81,7 @@ function handleUnexpectedLocalWriterLockLoss(reason: string): void {
   const closePromise = shouldCloseDb
     ? closeDb().catch(() => undefined)
     : Promise.resolve();
-  void closePromise.finally(() => {
+  return closePromise.finally(() => {
     if (!process.env["VITEST"]) {
       process.exit(1);
     }
@@ -65,6 +90,7 @@ function handleUnexpectedLocalWriterLockLoss(reason: string): void {
 
 function openLocalSqliteDb(): Promise<void> {
   dbOpenReady ??= (async () => {
+    localWriterLockLost = false;
     const rawDbPath = getDefaultDbPath();
     const targetSpec = classifySqliteTarget(rawDbPath);
 
@@ -83,13 +109,15 @@ function openLocalSqliteDb(): Promise<void> {
         throw new WriterLockBusyError(lockAttempt.lockPath, lockAttempt.holder);
       }
       acquiredLock = lockAttempt.handle;
+      heldWriterLock = acquiredLock;
     }
 
     let dbInitialized = false;
     const isLockLost = (): boolean =>
-      acquiredLock !== null &&
-      (acquiredLock.isLost ||
-        (typeof acquiredLock.isAliveSync === "function" && !acquiredLock.isAliveSync()));
+      localWriterLockLost ||
+      (acquiredLock !== null &&
+        (acquiredLock.isLost ||
+          (typeof acquiredLock.isAliveSync === "function" && !acquiredLock.isAliveSync())));
     const assertLockHealthyAsync = async (stage: string): Promise<void> => {
       if (isLockLost()) {
         throw new Error(`Writer lock lost ${stage}`);
@@ -97,6 +125,7 @@ function openLocalSqliteDb(): Promise<void> {
       if (acquiredLock !== null && typeof acquiredLock.verifyAlive === "function") {
         const alive = await acquiredLock.verifyAlive();
         if (!alive) {
+          localWriterLockLost = true;
           throw new Error(`Writer lock lost ${stage}`);
         }
       }
@@ -112,25 +141,52 @@ function openLocalSqliteDb(): Promise<void> {
         // migrations are NOT discarded when a temporary migration handle closes.
         initDb(effectiveDbPath);
         dbInitialized = true;
+        localDbOpened = true;
         const runner = new MigrationRunner(new SQLiteMigrationAdapter(getRawDb()));
         await runner.migrate();
       } else {
-        // initDb applies only the baseline schema. Migrate first, or a command
-        // that writes an asset fails on a column added later.
-        await migrateSqliteDb(effectiveDbPath);
+        // initDb applies only the baseline schema. Run guarded migrations first
+        // so losing writer.lock mid-migration aborts and closes the handle
+        // immediately (`A1R4-3`).
+        const migrationAbort = new AbortController();
+        activeMigrationAbort = migrationAbort;
+        try {
+          await runGuardedSqliteMigration(effectiveDbPath, {
+            signal: migrationAbort.signal,
+            lockHandle: acquiredLock,
+            assertLockAlive: () => {
+              if (isLockLost()) {
+                throw new Error("Writer lock lost during local migration");
+              }
+            },
+            onOpenConnection: (conn) => {
+              activeMigrationConn = conn;
+            }
+          });
+        } finally {
+          if (activeMigrationAbort === migrationAbort) {
+            activeMigrationAbort = null;
+          }
+          activeMigrationConn = null;
+        }
         await assertLockHealthyAsync("before opening database");
         initDb(effectiveDbPath);
         dbInitialized = true;
+        localDbOpened = true;
         await assertLockHealthyAsync("while opening database");
       }
       heldWriterLock = acquiredLock;
-      localDbOpened = true;
       if (acquiredLock) {
         registerExitCleanup();
       }
     } catch (err) {
+      abortActiveLocalMigration("local database open failed");
       if (dbInitialized) {
+        localDbOpened = false;
         await closeDb().catch(() => undefined);
+      }
+      if (heldWriterLock === acquiredLock) {
+        heldWriterLock = null;
       }
       if (acquiredLock) {
         await acquiredLock.release().catch(() => undefined);
@@ -184,6 +240,7 @@ export function setupLocalDb(options: SetupLocalDbOptions = {}): Promise<void> {
  * required order (close SQLite first while locked, then release `writer.lock`).
  */
 export async function closeLocalDb(): Promise<void> {
+  abortActiveLocalMigration("local database closed");
   const lock = heldWriterLock;
   const shouldCloseDb = localDbOpened;
   heldWriterLock = null;

@@ -145,20 +145,36 @@ function resolveImageModel(
   );
 }
 
-/** Init the secret DB so encrypted keys resolve; env-only keys work regardless. */
-async function initSecretStore(): Promise<void> {
+/**
+ * Init the secret DB under `writer.lock` so encrypted keys resolve; env-only
+ * keys work regardless. Returns `true` when the local DB was opened and must
+ * be closed via `closeLocalDb()`.
+ */
+async function initSecretStore(opts: GenerateCliOptions): Promise<boolean> {
   try {
-    const { initMigratedDb } = await import("@nodetool-ai/models");
+    const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
     const { initMasterKey } = await import("@nodetool-ai/security");
-    const { getDefaultDbPath } = await import("@nodetool-ai/config");
-    await initMigratedDb(getDefaultDbPath());
+    await setupLocalDb({ unlockSecrets: false });
     try {
       await initMasterKey();
     } catch {
       // Decryption is best-effort; env-var keys still resolve via the registry.
     }
-  } catch {
+    return true;
+  } catch (err) {
+    const { ReservedDbPathError, WriterLockBusyError } = await import(
+      "@nodetool-ai/config/writer-lock"
+    );
+    if (err instanceof ReservedDbPathError) {
+      throw err;
+    }
+    if (err instanceof WriterLockBusyError && !opts.json) {
+      process.stderr.write(
+        `Note: ${err.message} Continuing with environment provider keys only.\n`
+      );
+    }
     // No DB available — rely on process.env for the provider key.
+    return false;
   }
 }
 
@@ -237,7 +253,38 @@ async function run(
   const { listRegisteredProviderIds, manifestLoadFailures } = await import("@nodetool-ai/runtime");
   const { createProvider, providerSecretKey } = await import("@nodetool-ai/cli-providers");
 
-  await initSecretStore();
+  const dbOpened = await initSecretStore(opts);
+  try {
+    await runWithInitializedStore(
+      providerArg,
+      modelArg,
+      promptParts,
+      opts,
+      dbOpened,
+      listRegisteredProviderIds,
+      manifestLoadFailures,
+      createProvider,
+      providerSecretKey
+    );
+  } finally {
+    if (dbOpened) {
+      const { closeLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+      await closeLocalDb().catch(() => undefined);
+    }
+  }
+}
+
+async function runWithInitializedStore(
+  providerArg: string,
+  modelArg: string | undefined,
+  promptParts: string[],
+  opts: GenerateCliOptions,
+  dbOpened: boolean,
+  listRegisteredProviderIds: () => string[],
+  manifestLoadFailures: () => readonly { packageName: string; exportPath: string; error: string }[],
+  createProvider: typeof import("@nodetool-ai/cli-providers").createProvider,
+  providerSecretKey: typeof import("@nodetool-ai/cli-providers").providerSecretKey
+): Promise<void> {
 
   const registered = listRegisteredProviderIds();
   const providerId = resolveProviderId(providerArg, registered);
@@ -356,12 +403,14 @@ async function run(
     userId: LOCAL_USER_ID
   });
   context.registerProvider(providerId, provider);
-  try {
-    const { localModelInterfaces } = await import("@nodetool-ai/cli-execution/local-model-interfaces");
-    context.setModelInterfaces(await localModelInterfaces());
-  } catch {
-    // No database: the row cannot be written and the asset cannot be saved;
-    // the file on disk is the handle.
+  if (dbOpened) {
+    try {
+      const { localModelInterfaces } = await import("@nodetool-ai/cli-execution/local-model-interfaces");
+      context.setModelInterfaces(await localModelInterfaces());
+    } catch {
+      // No database: the row cannot be written and the asset cannot be saved;
+      // the file on disk is the handle.
+    }
   }
   const ledger = attachRunCostLedger(context, {
     userId: LOCAL_USER_ID,

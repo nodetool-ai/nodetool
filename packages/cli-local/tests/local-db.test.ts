@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("@nodetool-ai/models", () => ({
   migrateSqliteDb: state.migrate,
+  runGuardedSqliteMigration: state.migrate,
   initDb: state.initialize,
   closeDb: state.close,
   getRawDb: () => ({ mockRawDb: true }),
@@ -143,5 +144,57 @@ describe("standalone command database startup", () => {
     await setupLocalDb({ unlockSecrets: false });
     expect(state.migrate).not.toHaveBeenCalled();
     expect(state.calls).toEqual(["initialize::memory:", "runnerMigrate"]);
+  });
+
+  it("aborts and closes the active migration SQLite handle immediately when writer.lock is lost mid-migration (A1R4-3)", async () => {
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    let migrationSignal: AbortSignal | null = null;
+    const mockConn = {
+      open: true,
+      close: vi.fn(() => {
+        mockConn.open = false;
+      })
+    };
+
+    state.migrate.mockImplementation(
+      async (
+        _path: string,
+        opts?: {
+          signal: AbortSignal;
+          onOpenConnection?: (conn: { open: boolean; close(): void } | null) => void;
+        }
+      ) => {
+        migrationSignal = opts?.signal ?? null;
+        opts?.onOpenConnection?.(mockConn);
+        await new Promise<void>((_resolve, reject) => {
+          opts?.signal.addEventListener("abort", () => {
+            reject(
+              opts.signal.reason instanceof Error
+                ? opts.signal.reason
+                : new Error("aborted")
+            );
+          });
+        });
+      }
+    );
+
+    const { setupLocalDb } = await import("../src/local-db.js");
+    const setupPromise = setupLocalDb({ unlockSecrets: false });
+    await vi.waitFor(() => {
+      expect(migrationSignal).not.toBeNull();
+    });
+    expect(state.lastOnLost).toBeTypeOf("function");
+
+    // Simulate writer.lock loss while migration is in progress (`localDbOpened` is still false!)
+    state.lastOnLost?.("writer.lock helper exited unexpectedly (signal SIGKILL)");
+
+    // Active migration connection must be aborted & closed synchronously
+    expect(migrationSignal!.aborted).toBe(true);
+    expect(mockConn.close).toHaveBeenCalledOnce();
+    expect(mockConn.open).toBe(false);
+
+    await expect(setupPromise).rejects.toThrow(/Writer lock lost/i);
+    expect(state.initialize).not.toHaveBeenCalled();
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining("SIGKILL"));
   });
 });

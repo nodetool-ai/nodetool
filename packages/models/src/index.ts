@@ -724,6 +724,8 @@ export {
   MIGRATION_LOCK_TABLE,
   detectDatabaseState,
   SQLiteMigrationAdapter,
+  AbortableSQLiteMigrationAdapter,
+  runGuardedSqliteMigration,
   PostgresMigrationAdapter,
   PostgresJsMigrationAdapter,
   migrations,
@@ -735,7 +737,11 @@ export type {
   MigrationDef,
   Migration,
   AppliedMigration,
-  MigrationStatus
+  MigrationStatus,
+  AbortableSQLiteMigrationAdapterOptions,
+  CloseableSqliteHandle,
+  GuardedMigrationLockHandle,
+  GuardedSqliteMigrationOptions
 } from "./migrations/index.js";
 
 export {

@@ -17,6 +17,7 @@ import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   FLOCK_SH_LOCK_SCRIPT,
+  NODE_FLOCK_RPC_SCRIPT,
   ReservedDbPathError,
   SERVER_INSTANCE_FILE,
   SERVER_INSTANCE_LOCK_FILE,
@@ -24,11 +25,13 @@ import {
   WRITER_LOCK_WIN_LENGTH,
   WRITER_LOCK_WIN_OFFSET,
   WriterLockBusyError,
+  WriterLockRpcTimeoutError,
   acquireWriterLock,
   buildFlockLockSpawnSpec,
   buildPythonLockSpawnSpec,
   buildWindowsLockSpawnSpec,
   classifySqliteTarget,
+  isPosixProcessZombieOrGoneSync,
   resolveCanonicalDbLocation,
   tryAcquireWriterLock,
   tryAcquireWriterLockDetailed,
@@ -405,7 +408,7 @@ describe("writer.lock OS advisory lock", () => {
     "exits naturally without hanging when a process holds writer.lock and releases in beforeExit (N1)",
     async () => {
       dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-exit-")));
-      const moduleUrl = new URL("../writer-lock.ts", import.meta.url).href;
+      const moduleUrl = new URL("../../dist/writer-lock.js", import.meta.url).href;
       const script = `
         import { acquireWriterLock } from ${JSON.stringify(moduleUrl)};
         const lock = await acquireWriterLock(${JSON.stringify(dir)}, {
@@ -561,7 +564,7 @@ describe("writer.lock OS advisory lock", () => {
     "cross-process Windows contention returns incumbent pid and appName through 0x40000000 sentinel lock (A1R-17)",
     async () => {
       dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-win-")));
-      const moduleUrl = new URL("../writer-lock.ts", import.meta.url).href;
+      const moduleUrl = new URL("../../dist/writer-lock.js", import.meta.url).href;
 
       const incumbentScript = `
         import { tryAcquireWriterLockDetailed } from ${JSON.stringify(moduleUrl)};
@@ -995,7 +998,9 @@ describe("writer.lock OS advisory lock", () => {
         instanceId: "timeout-test",
         appName: "nodetool-server",
         rpcTimeoutMs: 120,
-        onLost: (reason) => lostReasons.push(reason)
+        onLost: (reason) => {
+          lostReasons.push(reason);
+        }
       });
       expect(lockRes.status).toBe("locked");
       if (lockRes.status !== "locked") return;
@@ -1057,22 +1062,27 @@ describe("writer.lock OS advisory lock", () => {
   );
 
   it.skipIf(process.platform === "win32")(
-    "supports tagged PING, PUBLISH_DISCOVERY, and conditional REMOVE_DISCOVERY in the flock/sh fallback (A1R3-15)",
+    "supports tagged PING, PUBLISH_DISCOVERY, and conditional REMOVE_DISCOVERY in the flock fallback without nested-secret or target-dir bugs (A1R3-15, A1R4-11, A1R4-12)",
     async () => {
       dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-flock-ä ")));
       const lockPath = join(dir, SERVER_INSTANCE_LOCK_FILE);
       const instancePath = join(dir, SERVER_INSTANCE_FILE);
 
       const flockSpec = buildFlockLockSpawnSpec(lockPath, JSON.stringify({ pid: process.pid }) + "\n");
-      expect(flockSpec.command).toBe("flock");
+      expect(flockSpec.command).toBe("sh");
+      expect(FLOCK_SH_LOCK_SCRIPT).toContain("flock -n 9");
+      expect(FLOCK_SH_LOCK_SCRIPT).toContain('exec "$2" -e "$3"');
 
-      // Run through `flock` if available on this host, otherwise exercise the exact `sh` script directly.
+      // Run through `sh + flock -n 9 + exec node` if `flock` is installed on this host,
+      // otherwise exercise the exact `NODE_FLOCK_RPC_SCRIPT` directly via Node.
       const hasFlock = spawnSync("flock", ["--version"], { stdio: "ignore" }).error === undefined;
       const child = hasFlock
         ? spawn(flockSpec.command, flockSpec.args, { stdio: ["pipe", "pipe", "pipe"] })
-        : spawn("sh", ["-c", FLOCK_SH_LOCK_SCRIPT, "_", lockPath, JSON.stringify({ pid: process.pid }) + "\n"], {
-            stdio: ["pipe", "pipe", "pipe"]
-          });
+        : spawn(
+            process.execPath,
+            ["-e", NODE_FLOCK_RPC_SCRIPT, lockPath, JSON.stringify({ pid: process.pid }) + "\n"],
+            { stdio: ["pipe", "pipe", "pipe"] }
+          );
 
       const lines: string[] = [];
       let buf = "";
@@ -1125,14 +1135,244 @@ describe("writer.lock OS advisory lock", () => {
         expect(await nextLine()).toBe("3\tOK");
         expect(existsSync(instancePath)).toBe(true);
 
-        // Matching secret removes file
+        // A1R4-12: Nested "secret" JSON field must NEVER trigger conditional unlink
+        writeFileSync(
+          instancePath,
+          JSON.stringify({ nested: { secret: secret1 }, secret: secret2 }),
+          { mode: 0o600 }
+        );
         child.stdin?.write(`4\tREMOVE_DISCOVERY\t${pathB64}\t${secret1}\n`);
         expect(await nextLine()).toBe("4\tOK");
+        expect(existsSync(instancePath)).toBe(true);
+
+        writeFileSync(
+          instancePath,
+          JSON.stringify({ nested: { secret: secret1 } }),
+          { mode: 0o600 }
+        );
+        child.stdin?.write(`5\tREMOVE_DISCOVERY\t${pathB64}\t${secret1}\n`);
+        expect(await nextLine()).toBe("5\tOK");
+        expect(existsSync(instancePath)).toBe(true);
+
+        // Matching top-level secret removes file
+        writeFileSync(
+          instancePath,
+          JSON.stringify({ secret: secret1, instanceId: "flock-1" }),
+          { mode: 0o600 }
+        );
+        child.stdin?.write(`6\tREMOVE_DISCOVERY\t${pathB64}\t${secret1}\n`);
+        expect(await nextLine()).toBe("6\tOK");
         expect(existsSync(instancePath)).toBe(false);
+
+        // A1R4-12: Target-is-directory must fail PUBLISH_DISCOVERY and NEVER move temp into the directory
+        mkdirSync(instancePath);
+        child.stdin?.write(`7\tPUBLISH_DISCOVERY\t${pathB64}\t${payloadB64}\n`);
+        const dirReply = await nextLine();
+        expect(dirReply).toMatch(/^7\tERR\t/);
+        expect(lstatSync(instancePath).isDirectory()).toBe(true);
+        const dirEntries = await import("node:fs").then((fs) => fs.readdirSync(instancePath));
+        expect(dirEntries).toEqual([]);
       } finally {
         child.stdin?.end();
         child.kill("SIGKILL");
       }
     }
   );
+
+  it.skipIf(process.platform === "win32")(
+    "preserves raw uncollapsed symlink/.. segments through classifySqliteTarget so classifier and resolver agree (A1R4-6)",
+    async () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-a1r4-6-")));
+      const cwdDir = join(dir, "work");
+      const otherNested = join(dir, "other", "nested");
+      const otherLeaf = join(otherNested, "dir");
+      mkdirSync(cwdDir, { recursive: true });
+      mkdirSync(otherLeaf, { recursive: true });
+      symlinkSync(otherLeaf, join(cwdDir, "alias"));
+
+      const origCwd = process.cwd();
+      process.chdir(cwdDir);
+      try {
+        const classified = classifySqliteTarget("alias/../app.db");
+        expect(classified.transient).toBe(false);
+        if (classified.transient) return;
+
+        const fromClassified = await resolveCanonicalDbLocation(classified.rawDiskPath);
+        const fromDirect = await resolveCanonicalDbLocation("alias/../app.db");
+        const expected = {
+          dbDir: otherNested,
+          dbPath: join(otherNested, "app.db")
+        };
+        expect(fromClassified).toEqual(expected);
+        expect(fromDirect).toEqual(expected);
+      } finally {
+        process.chdir(origCwd);
+      }
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "rejects dangling SERVER.INSTANCE.JSON symlink with uppercase spelling on disk (A1R4-15)",
+    async () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-a1r4-15-")));
+      const dbPath = join(dir, "app.sqlite3");
+      symlinkSync("missing-target.json", join(dir, "SERVER.INSTANCE.JSON"));
+      await expect(resolveCanonicalDbLocation(dbPath)).rejects.toBeInstanceOf(
+        ReservedDbPathError
+      );
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "keeps writer.lock held by a still-live helper until async onLost finishes closing writers (A1R4-7)",
+    async () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-a1r4-7-")));
+      const lockPath = join(dir, WRITER_LOCK_FILE);
+
+      let releaseOnLost!: () => void;
+      const onLostGate = new Promise<void>((res) => {
+        releaseOnLost = res;
+      });
+      let onLostStartedResolve!: () => void;
+      const onLostStarted = new Promise<void>((res) => {
+        onLostStartedResolve = res;
+      });
+
+      const lockRes = await tryAcquireWriterLockDetailed(dir, {
+        instanceId: "a1r4-7-owner",
+        appName: "nodetool-server",
+        rpcTimeoutMs: 120,
+        onLost: async () => {
+          onLostStartedResolve();
+          await onLostGate;
+        }
+      });
+      expect(lockRes.status).toBe("locked");
+      if (lockRes.status !== "locked") return;
+      held = lockRes.handle;
+
+      // Freeze helper so PING times out while the helper STILL holds OS flock(writer.lock).
+      process.kill(held.helperPid!, "SIGSTOP");
+      try {
+        expect(await held.ping()).toBe(false);
+        await onLostStarted;
+
+        // RPC channel is retired immediately, but helper MUST still hold writer.lock until onLost finishes!
+        expect(held.isLost).toBe(true);
+        expect(held.isAliveSync()).toBe(false);
+        expect(await tryAcquireWriterLock(dir, "in-process-contender")).toBeNull();
+
+        const externalBusyDuringOnLost = await new Promise<string>((res, rej) => {
+          const probe = spawn(
+            "/usr/bin/perl",
+            [
+              "-e",
+              `use Fcntl qw(:DEFAULT :flock); sysopen(my $fh, $ARGV[0], O_RDWR|O_CREAT, 0600) or die $!; print flock($fh, LOCK_EX|LOCK_NB) ? "LOCKED\\n" : "BUSY\\n"; close($fh);`,
+              lockPath
+            ],
+            { stdio: ["ignore", "pipe", "pipe"] }
+          );
+          let out = "";
+          probe.stdout?.on("data", (c: Buffer) => {
+            out += c.toString("utf8");
+          });
+          probe.once("error", rej);
+          probe.once("exit", () => res(out.trim()));
+        });
+        expect(externalBusyDuringOnLost).toBe("BUSY");
+
+        // Now finish closing writers inside onLost; helper should be terminated and lock released.
+        releaseOnLost();
+        const reacquired = await acquireWriterLock(dir, {
+          instanceId: "successor-after-onlost",
+          timeoutMs: 3_000,
+          pollMs: 25
+        });
+        expect(reacquired.lockPath).toBe(lockPath);
+        await reacquired.release();
+        held = null;
+      } finally {
+        if (held?.helperPid) {
+          try {
+            process.kill(held.helperPid, "SIGCONT");
+          } catch {
+            // ignore
+          }
+          try {
+            process.kill(held.helperPid, "SIGKILL");
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+  );
+
+  it("distinguishes missing /proc filesystem from missing /proc/<pid>/stat on Linux (A1R4-16)", () => {
+    const enoent = Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+
+    // Case 1: /proc is NOT mounted -> falls back to `ps` instead of returning dead!
+    const livePs = () =>
+      ({ status: 0, stdout: "S\n", stderr: "", error: undefined }) as ReturnType<typeof spawnSync>;
+    expect(
+      isPosixProcessZombieOrGoneSync(12345, {
+        platform: "linux",
+        existsSync: (p) => p === "/bin/ps",
+        readFileSync: () => {
+          throw enoent;
+        },
+        spawnSync: livePs as typeof spawnSync
+      })
+    ).toBe(false);
+
+    // Case 2: /proc is NOT mounted and `ps` itself fails (e.g. procps without /proc) -> returns false so pipe ping() decides
+    const brokenPs = () =>
+      ({ status: 1, stdout: "", stderr: "Error, do this: mount -t proc proc /proc\n", error: undefined }) as ReturnType<
+        typeof spawnSync
+      >;
+    expect(
+      isPosixProcessZombieOrGoneSync(12345, {
+        platform: "linux",
+        existsSync: (p) => p === "/bin/ps",
+        readFileSync: () => {
+          throw enoent;
+        },
+        spawnSync: brokenPs as typeof spawnSync
+      })
+    ).toBe(false);
+
+    // Case 3: /proc is NOT mounted, `ps` works and reports zombie "Z" -> returns true
+    const zombiePs = () =>
+      ({ status: 0, stdout: "Z+\n", stderr: "", error: undefined }) as ReturnType<typeof spawnSync>;
+    expect(
+      isPosixProcessZombieOrGoneSync(12345, {
+        platform: "linux",
+        existsSync: (p) => p === "/bin/ps",
+        readFileSync: () => {
+          throw enoent;
+        },
+        spawnSync: zombiePs as typeof spawnSync
+      })
+    ).toBe(true);
+
+    // Case 4: /proc IS mounted and /proc/<pid>/stat is ENOENT -> genuinely gone (returns true)
+    expect(
+      isPosixProcessZombieOrGoneSync(12345, {
+        platform: "linux",
+        existsSync: (p) => p === "/proc" || p === "/proc/self/stat",
+        readFileSync: () => {
+          throw enoent;
+        },
+        spawnSync: livePs as typeof spawnSync
+      })
+    ).toBe(true);
+  });
+
+  it("throws WriterLockRpcTimeoutError with timedOut=true on RPC timeout (A1R4-8)", () => {
+    const err = new WriterLockRpcTimeoutError(SERVER_INSTANCE_LOCK_FILE, 7);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).toBeInstanceOf(WriterLockRpcTimeoutError);
+    expect(err.timedOut).toBe(true);
+    expect(err.message).toMatch(/timed out/i);
+  });
 });

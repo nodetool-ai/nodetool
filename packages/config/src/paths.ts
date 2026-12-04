@@ -202,10 +202,23 @@ function getDatabaseUrlDbPath(env: PathEnv): string | undefined {
           `Unsupported SQLite URI authority in DATABASE_URL ("${raw}"). Pass a plain "sqlite:<path>" or "sqlite:///<absolute-path>" without a host.`
         );
       }
-      const absPath = normalizeWindowsDrivePath(afterSlashes.slice(slashIdx));
-      if (absPath === "" || absPath === "/" || absPath !== absPath.trim()) {
+      const rawAbsPath = afterSlashes.slice(slashIdx);
+      if (rawAbsPath.startsWith("//") || rawAbsPath.startsWith("/\\")) {
         throw new Error(
-          `Invalid SQLite DATABASE_URL ("${raw}"). Pass a plain "sqlite:<path>" or "sqlite:///<absolute-path>".`
+          `Invalid SQLite DATABASE_URL ("${raw}"). Extra leading slashes are not allowed; pass "sqlite:///<absolute-path>".`
+        );
+      }
+      const absPath = normalizeWindowsDrivePath(rawAbsPath);
+      if (
+        absPath === "" ||
+        absPath === "/" ||
+        absPath !== absPath.trim() ||
+        absPath.endsWith("/") ||
+        absPath.endsWith("\\") ||
+        /^\/?[A-Za-z]:$/.test(absPath)
+      ) {
+        throw new Error(
+          `Invalid SQLite DATABASE_URL ("${raw}"). Pass a plain "sqlite:<path>" or "sqlite:///<absolute-path>" with a non-empty filename.`
         );
       }
       return absPath;
@@ -235,16 +248,12 @@ function getDatabaseUrlDbPath(env: PathEnv): string | undefined {
 export function getDefaultDbPath(overrides?: PathEnv): string {
   const env = overrides ?? process.env;
   assertNoDatabaseOverrideConflict(env);
-  if (env["DB_PATH"] !== undefined) {
-    validateSqliteDbPath(env["DB_PATH"]);
-    return env["DB_PATH"];
-  }
-  const fromUrl = getDatabaseUrlDbPath(env);
-  if (fromUrl !== undefined) {
-    validateSqliteDbPath(fromUrl);
-    return fromUrl;
-  }
-  return join(getNodetoolDataDir(env), "nodetool.sqlite3");
+  const candidate =
+    env["DB_PATH"] !== undefined
+      ? env["DB_PATH"]
+      : (getDatabaseUrlDbPath(env) ?? join(getNodetoolDataDir(env), "nodetool.sqlite3"));
+  validateSqliteDbPath(candidate);
+  return candidate;
 }
 
 /**

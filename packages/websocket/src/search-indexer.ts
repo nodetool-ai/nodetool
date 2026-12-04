@@ -64,6 +64,8 @@ const QUERY_EMBED_TIMEOUT_MS = 20_000;
 export interface SearchIndexerSupervisor {
   /** Stop the indexer child and wait for it to exit so its SQLite handle is closed. */
   stop(timeoutMs?: number): Promise<void> | void;
+  /** Cancel any scheduled restart timer immediately (called as soon as shutdown or lock loss begins, A1R4-10). */
+  cancelPendingRestart?: () => void;
   /** A query vector from the indexer process, or null when it is not running or too slow. */
   embedQuery(text: string, space: EmbeddingSpace, userId: string): Promise<number[] | null>;
 }
@@ -76,6 +78,16 @@ export interface SuperviseSearchIndexerOptions {
    * database file as the server.
    */
   readonly dbPath?: string;
+  /**
+   * Guard checked immediately BEFORE every fork (initial start AND restart
+   * timer callback). Must return `true` only when shutdown has NOT begun and
+   * `writer.lock` is still alive (`A1R4-10`).
+   */
+  readonly canStart?: () => boolean;
+  /** Optional fork override for deterministic testing. */
+  readonly forkProcess?: typeof fork;
+  /** Optional restart backoff delays (ms) override for deterministic testing. */
+  readonly restartDelaysMs?: readonly number[];
 }
 
 /**
@@ -247,6 +259,9 @@ export function superviseSearchIndexer(
   options: SuperviseSearchIndexerOptions = {}
 ): SearchIndexerSupervisor {
   const entry = process.argv[1];
+  const forkFn = options.forkProcess ?? fork;
+  const restartDelays = options.restartDelaysMs ?? RESTART_DELAYS_MS;
+  const canStart = options.canStart;
   let child: ChildProcess | null = null;
   let stopPromise: Promise<void> | null = null;
   let stopped = false;
@@ -258,12 +273,22 @@ export function superviseSearchIndexer(
     for (const resolve of waiting.values()) resolve(null);
     waiting.clear();
   };
+  const clearRestartTimer = (): void => {
+    if (restartTimer) {
+      clearTimeout(restartTimer);
+      restartTimer = null;
+    }
+  };
 
   const start = (): void => {
     if (stopped || !entry) return;
+    if (canStart && !canStart()) {
+      clearRestartTimer();
+      return;
+    }
     const startedAt = Date.now();
     const env = buildSearchIndexerEnv(process.env, options.dbPath);
-    const spawned = fork(entry, process.argv.slice(2), {
+    const spawned = forkFn(entry, process.argv.slice(2), {
       env,
       execArgv: process.execArgv,
       stdio: ["ignore", "inherit", "inherit", "ipc"]
@@ -280,11 +305,21 @@ export function superviseSearchIndexer(
     spawned.on("exit", (code, signal) => {
       if (child === spawned) child = null;
       settleAll();
-      if (stopped) return;
+      if (stopped || (canStart && !canStart())) {
+        clearRestartTimer();
+        return;
+      }
       failures = Date.now() - startedAt >= HEALTHY_RUN_MS ? 0 : failures + 1;
-      const delay = RESTART_DELAYS_MS[Math.min(failures, RESTART_DELAYS_MS.length - 1)]!;
+      const delay = restartDelays[Math.min(failures, restartDelays.length - 1)]!;
       log.warn("Library indexer process exited; restarting", { code, signal, delay_ms: delay });
-      restartTimer = setTimeout(start, delay);
+      clearRestartTimer();
+      restartTimer = setTimeout(() => {
+        restartTimer = null;
+        if (stopped || (canStart && !canStart())) {
+          return;
+        }
+        start();
+      }, delay);
       restartTimer.unref?.();
     });
     log.info("Library indexer process started", { pid: spawned.pid });
@@ -300,6 +335,9 @@ export function superviseSearchIndexer(
   start();
 
   return {
+    cancelPendingRestart(): void {
+      clearRestartTimer();
+    },
     embedQuery(text, space, userId): Promise<number[] | null> {
       const target = child;
       if (!target?.connected) return Promise.resolve(null);
@@ -323,10 +361,7 @@ export function superviseSearchIndexer(
       stopped = true;
       settleAll();
       setLibraryIndexerWake(null);
-      if (restartTimer) {
-        clearTimeout(restartTimer);
-        restartTimer = null;
-      }
+      clearRestartTimer();
       if (stopPromise) {
         return stopPromise;
       }
@@ -335,14 +370,25 @@ export function superviseSearchIndexer(
         child = null;
         return Promise.resolve();
       }
-      const pending = terminateSearchIndexerChild(target, timeoutMs).finally(() => {
-        if (child === target) {
-          child = null;
+      // Keep `child` intact until termination is CONFIRMED via exit/close, and
+      // propagate termination failures (e.g. EPERM) so the server refuses to
+      // release discovery or writer.lock while SQLite is still open (`A1R4-5`).
+      const pending = terminateSearchIndexerChild(target, timeoutMs).then(
+        () => {
+          if (child === target) {
+            child = null;
+          }
+          if (stopPromise === pending) {
+            stopPromise = null;
+          }
+        },
+        (err) => {
+          if (stopPromise === pending) {
+            stopPromise = null;
+          }
+          throw err;
         }
-        if (stopPromise === pending) {
-          stopPromise = null;
-        }
-      });
+      );
       stopPromise = pending;
       return pending;
     }

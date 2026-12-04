@@ -49,17 +49,22 @@ export function registerValidateCommand(program: Command): void {
       "Exit non-zero when there are warnings (not just errors)"
     )
     .action(async (ref: string, opts: ValidateCliOptions) => {
+      let dbReady = false;
+      const closeLocalDbIfOpen = async (): Promise<void> => {
+        if (!dbReady) return;
+        dbReady = false;
+        const { closeLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+        await closeLocalDb().catch(() => undefined);
+      };
       try {
         const { runValidate } = await import("@nodetool-ai/cli-execution/validate/index");
 
         // Only a DB-id target needs the database; file/DSL targets validate
         // with no DB at all, so initialize it lazily on first lookup.
-        let dbReady = false;
         const ensureDb = async () => {
           if (!dbReady) {
-            const { initMigratedDb } = await import("@nodetool-ai/models");
-            const { getDefaultDbPath } = await import("@nodetool-ai/config");
-            await initMigratedDb(getDefaultDbPath());
+            const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+            await setupLocalDb({ unlockSecrets: false });
             dbReady = true;
           }
         };
@@ -80,6 +85,8 @@ export function registerValidateCommand(program: Command): void {
           }
         });
 
+        await closeLocalDbIfOpen();
+
         if (opts.json) {
           console.log(JSON.stringify({ target, report }, null, 2));
         } else {
@@ -91,7 +98,10 @@ export function registerValidateCommand(program: Command): void {
           (opts.warningsAsErrors === true && report.counts.warnings > 0);
         process.exit(failed ? validationFailureExitCode(report, opts.warningsAsErrors) : 0);
       } catch (e) {
+        await closeLocalDbIfOpen();
         process.exit(printCommandError(e, opts.json));
+      } finally {
+        await closeLocalDbIfOpen();
       }
     });
 }

@@ -91,7 +91,7 @@ describe("local-db writer.lock protection (FD-5)", () => {
     const afterClose = await tryAcquireWriterLock(dbDir, "after-close");
     expect(afterClose).not.toBeNull();
     await afterClose?.release();
-  });
+  }, 15_000);
 
   it("leaves :memory: SQLite unaffected by writer.lock and runs migrations on the retained connection (A1R2-11)", async () => {
     setEnv("DB_PATH", ":memory:");

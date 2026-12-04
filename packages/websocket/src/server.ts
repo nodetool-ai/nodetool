@@ -447,6 +447,17 @@ const closeParentDb = (): Promise<void> => {
   closeDbPromise = closing;
   return closing;
 };
+const cancelSearchIndexerRestart = (): void => {
+  searchIndexer?.cancelPendingRestart?.();
+};
+const canStartSearchIndexer = (): boolean =>
+  !shuttingDown &&
+  !writerLockLost &&
+  !(
+    writerLock !== null &&
+    (writerLock.isLost ||
+      (typeof writerLock.isAliveSync === "function" && !writerLock.isAliveSync()))
+  );
 const stopSearchIndexer = (): Promise<void> => {
   if (searchIndexerStopPromise) {
     return searchIndexerStopPromise;
@@ -455,25 +466,37 @@ const stopSearchIndexer = (): Promise<void> => {
   if (!indexer) {
     return Promise.resolve();
   }
+  indexer.cancelPendingRestart?.();
+  // Keep `searchIndexer` intact until termination succeeds and propagate
+  // failures (e.g. EPERM) so callers refuse to release discovery or writer.lock
+  // while the indexer child still holds SQLite open (`A1R4-5`).
   const stopping = Promise.resolve()
     .then(() => indexer.stop())
-    .catch(() => undefined)
-    .finally(() => {
-      if (searchIndexer === indexer) {
-        searchIndexer = null;
+    .then(
+      () => {
+        if (searchIndexer === indexer) {
+          searchIndexer = null;
+        }
+        if (searchIndexerStopPromise === stopping) {
+          searchIndexerStopPromise = null;
+        }
+      },
+      (err) => {
+        if (searchIndexerStopPromise === stopping) {
+          searchIndexerStopPromise = null;
+        }
+        throw err;
       }
-      if (searchIndexerStopPromise === stopping) {
-        searchIndexerStopPromise = null;
-      }
-    });
+    );
   searchIndexerStopPromise = stopping;
   return stopping;
 };
-const handleUnexpectedWriterLockLoss = (reason: string): void => {
+const handleUnexpectedWriterLockLoss = (reason: string): Promise<void> => {
   // Retain `writerLock` until shutdown completes and set `writerLockLost`
   // synchronously so startup checks never mistake a lost lock for "no lock".
   writerLockLost = true;
   discovery.beginShutdown();
+  cancelSearchIndexerRestart();
   // Immediately abort any in-flight startup migration and close its SQLite
   // handle synchronously BEFORE dbOpened may even be true (A1R2-8).
   abortActiveMigration(reason);
@@ -488,11 +511,18 @@ const handleUnexpectedWriterLockLoss = (reason: string): void => {
     // then await BOTH before releasing discovery (A1R3-4, A1R3-6).
     const dbClose = closeParentDb();
     const indexerStop = stopSearchIndexer();
-    void (async () => {
-      await Promise.all([dbClose, indexerStop]);
+    return (async () => {
+      try {
+        await Promise.all([dbClose, indexerStop]);
+      } catch (err) {
+        log.error(
+          "Search indexer failed to terminate on writer.lock loss — refusing to release discovery or writer.lock",
+          err instanceof Error ? err : new Error(String(err))
+        );
+        throw err;
+      }
       await discovery.close();
     })();
-    return;
   }
   shuttingDown = true;
   log.error(
@@ -504,11 +534,20 @@ const handleUnexpectedWriterLockLoss = (reason: string): void => {
   jobRunRegistry.cancelAll();
   // Close parent SQLite handle IMMEDIATELY without waiting for the search
   // indexer child to exit, and await BOTH closures before releasing discovery
-  // (A1R3-4, A1R3-6).
+  // (A1R3-4, A1R3-6). Return the promise so a still-live lock helper waits for
+  // writers to finish closing before terminating (`A1R4-7`).
   const dbClose = closeParentDb();
   const indexerStop = stopSearchIndexer();
-  void (async () => {
-    await Promise.all([dbClose, indexerStop]);
+  return (async () => {
+    try {
+      await Promise.all([dbClose, indexerStop]);
+    } catch (err) {
+      log.error(
+        "Search indexer failed to terminate on writer.lock loss — refusing to release discovery or writer.lock",
+        err instanceof Error ? err : new Error(String(err))
+      );
+      throw err;
+    }
     await discovery.close();
     try {
       await app.close();
@@ -857,9 +896,10 @@ async function initializeDatabaseAndServices(
   const indexerMode = sqliteIsTransient ? "off" : searchIndexerMode();
   if (indexerMode === "child") {
     assertWriterLockHealthy("before forking search indexer");
-    searchIndexer = superviseSearchIndexer(
-      resolvedSqliteDbPath ? { dbPath: resolvedSqliteDbPath } : {}
-    );
+    searchIndexer = superviseSearchIndexer({
+      ...(resolvedSqliteDbPath ? { dbPath: resolvedSqliteDbPath } : {}),
+      canStart: canStartSearchIndexer
+    });
   }
   installLibraryQueryEmbedder(searchIndexer);
   if (indexerMode === "off") {
@@ -2520,6 +2560,7 @@ const removeInstanceOnExit = () => discovery.removeSync();
 app.addHook("onClose", async () => {
   shuttingDown = true;
   discovery.beginShutdown();
+  cancelSearchIndexerRestart();
   if (historyCleanupTimer) {
     clearInterval(historyCleanupTimer);
     historyCleanupTimer = null;
@@ -2546,15 +2587,29 @@ app.addHook("onClose", async () => {
   stopPlacementSweeper?.();
   stopPlacementSweeper = null;
   abortActiveMigration("server close");
-  await stopSearchIndexer();
   stopResourceChangeFeeds();
   await triggerServicesHandle?.stop().catch(() => undefined);
   triggerServicesHandle = null;
   localBridge.close();
   workerBridge?.close();
-  // Mandatory single-writer teardown order (E-1):
-  // 1. Close SQLite FIRST while writer.lock is still held.
+  // Mandatory single-writer teardown order (E-1, A1R4-5):
+  // 1. Close parent SQLite and confirm the search indexer child has exited
+  //    while writer.lock is still held. If stopping the indexer fails (e.g.
+  //    EPERM), refuse to release discovery or writer.lock and propagate error!
+  let indexerStopError: unknown = null;
+  try {
+    await stopSearchIndexer();
+  } catch (err) {
+    indexerStopError = err;
+    log.error(
+      "Search indexer failed to terminate during server close — refusing to release discovery or writer.lock",
+      err instanceof Error ? err : new Error(String(err))
+    );
+  }
   await closeParentDb();
+  if (indexerStopError !== null) {
+    throw indexerStopError;
+  }
   // 2. Remove server.instance.json (only if we published it) and release
   //    server.instance.lock before releasing writer.lock so a successor
   //    acquiring writer.lock sees a clean discovery slot.
@@ -2587,6 +2642,7 @@ try {
 } catch (err) {
   shuttingDown = true;
   discovery.beginShutdown();
+  cancelSearchIndexerRestart();
   rejectDbReady(err);
   log.error(
     "Database setup failed",
@@ -2594,11 +2650,20 @@ try {
   );
   abortActiveMigration("database setup failed");
   const dbClose = closeParentDb();
-  const indexerStop = stopSearchIndexer();
+  let indexerStopFailed = false;
+  const indexerStop = stopSearchIndexer().catch((stopErr) => {
+    indexerStopFailed = true;
+    log.error(
+      "Search indexer failed to terminate during startup failure cleanup — refusing to release discovery or writer.lock",
+      stopErr instanceof Error ? stopErr : new Error(String(stopErr))
+    );
+  });
   await Promise.all([dbClose, indexerStop]);
-  await discovery.close();
-  await releaseWriterLock();
-  process.off("exit", removeInstanceOnExit);
+  if (!indexerStopFailed) {
+    await discovery.close();
+    await releaseWriterLock();
+    process.off("exit", removeInstanceOnExit);
+  }
   await app.close().catch(() => undefined);
   throw err;
 }
@@ -2707,6 +2772,7 @@ async function shutdown(signal: string): Promise<void> {
   }
   shuttingDown = true;
   discovery.beginShutdown();
+  cancelSearchIndexerRestart();
   log.info(`${signal} received — shutting down`);
   // Take no new work first, so nothing starts during the wait below.
   startDrain();
@@ -2744,7 +2810,16 @@ async function shutdown(signal: string): Promise<void> {
   stopGenerationReconcileWorker?.();
   stopErrorTraceMaintenance?.();
   stopPlacementSweeper?.();
-  await stopSearchIndexer();
+  try {
+    await stopSearchIndexer();
+  } catch (err) {
+    log.error(
+      "Search indexer failed to terminate during graceful shutdown — refusing to release discovery or writer.lock",
+      err instanceof Error ? err : new Error(String(err))
+    );
+    await closeParentDb();
+    process.exit(1);
+  }
   try {
     await triggerServices.stop();
   } catch (err) {

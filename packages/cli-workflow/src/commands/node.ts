@@ -80,6 +80,13 @@ export function registerNodeCommands(program: Command): void {
     .option("--json", "Print the full run result as JSON")
     .option("--install-missing", "Authorize missing node pack installation, then re-execute once")
     .action(async (nodeType: string, opts: NodeRunCliOptions) => {
+      let localDbOpened = false;
+      const closeLocalDbIfOpen = async (): Promise<void> => {
+        if (!localDbOpened) return;
+        localDbOpened = false;
+        const { closeLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+        await closeLocalDb().catch(() => undefined);
+      };
       try {
         const { runSingleNode } = await import("@nodetool-ai/cli-execution/node/run-node");
 
@@ -97,16 +104,11 @@ export function registerNodeCommands(program: Command): void {
           | ((key: string) => Promise<string | null>)
           | undefined;
         if (useSecrets) {
-          const { initMigratedDb } = await import("@nodetool-ai/models");
+          const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
           const { resolveLocalSecret } = await import("@nodetool-ai/cli-local/local-secrets");
           const { initMasterKey } = await import("@nodetool-ai/security");
-          const { getDefaultDbPath } = await import("@nodetool-ai/config");
-          const { classifySqliteTarget, resolveCanonicalDbLocation } = await import("@nodetool-ai/config/writer-lock");
-          const target = classifySqliteTarget(getDefaultDbPath());
-          const dbPath = target.transient
-            ? target.sqlitePath
-            : (await resolveCanonicalDbLocation(target.rawDiskPath)).dbPath;
-          await initMigratedDb(dbPath);
+          await setupLocalDb({ unlockSecrets: false });
+          localDbOpened = true;
           try {
             await initMasterKey();
           } catch {
@@ -120,6 +122,7 @@ export function registerNodeCommands(program: Command): void {
           runOptions.secretResolver = secretResolver;
         }
         const result = await runSingleNode(nodeType, runOptions);
+        await closeLocalDbIfOpen();
         if (!result.ok && (commandMissingRuntime(result) || commandMissingPack(result))) {
           const exit = await installMissingPacksAndReexec(result, { command: "node-run", installMissing: opts.installMissing });
           if (exit !== null) { process.exit(exit); }
@@ -146,9 +149,12 @@ export function registerNodeCommands(program: Command): void {
         }
         process.exit(result.ok ? 0 : 1);
       } catch (e) {
+        await closeLocalDbIfOpen();
         const exit = await installMissingPacksAndReexec(e, { command: "node-run", installMissing: opts.installMissing });
         if (exit !== null) { process.exit(exit); }
         process.exit(printCommandError(e, opts.json));
+      } finally {
+        await closeLocalDbIfOpen();
       }
     });
 }

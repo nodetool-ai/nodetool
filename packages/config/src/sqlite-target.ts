@@ -9,7 +9,9 @@ import { getNodeBuiltinSync } from "./node-import.js";
 
 type PathApi = {
   basename: (p: string) => string;
+  isAbsolute: (p: string) => boolean;
   resolve: (...parts: string[]) => string;
+  sep: string;
 };
 type FsApi = {
   existsSync: (p: string) => boolean;
@@ -77,6 +79,20 @@ export function assertNoEmbeddedNul(rawDbPath: string): void {
   }
 }
 
+function hasParentSegment(value: string): boolean {
+  return value.split(/[\\/]/).includes("..");
+}
+
+function anchorRelativePathUncollapsed(
+  cwd: string,
+  relativePath: string,
+  sep: string
+): string {
+  return cwd.endsWith(sep) || cwd.endsWith("/") || cwd.endsWith("\\")
+    ? `${cwd}${relativePath}`
+    : `${cwd}${sep}${relativePath}`;
+}
+
 /**
  * Reject leading or trailing whitespace (which `better-sqlite3` silently trims
  * before opening the file), raising `ReservedDbPathError` when the trimmed
@@ -87,7 +103,7 @@ export function assertNoOuterWhitespace(rawDbPath: string): void {
   if (rawDbPath === trimmed) return;
   if (trimmed.length > 0) {
     const trimmedName = pathLib
-      ? pathLib.basename(pathLib.resolve(trimmed))
+      ? pathLib.basename(trimmed)
       : fallbackBasename(trimmed);
     if (RESERVED_DB_CONTROL_FILES.has(trimmedName.toLowerCase())) {
       throw new ReservedDbPathError(rawDbPath, trimmedName);
@@ -101,7 +117,9 @@ export function assertNoOuterWhitespace(rawDbPath: string): void {
 /**
  * Validate a raw SQLite DB path before handing it to `better-sqlite3` or path
  * canonicalization. Allows transient targets (`""`, `":memory:"`), rejects
- * embedded NUL bytes, rejects outer whitespace, and rejects `file:` URIs.
+ * embedded NUL bytes, rejects outer whitespace, rejects `file:` URIs, and
+ * rejects exact reserved control filenames (`writer.lock`,
+ * `server.instance.json`, `server.instance.lock`).
  */
 export function validateSqliteDbPath(rawDbPath: string): void {
   assertNoEmbeddedNul(rawDbPath);
@@ -122,13 +140,20 @@ export function validateSqliteDbPath(rawDbPath: string): void {
       `Unsupported SQLite URI in DB_PATH ("${rawDbPath}"); pass a plain filesystem path or ":memory:".${upgradeHint}`
     );
   }
+
+  const baseName = pathLib ? pathLib.basename(rawDbPath) : fallbackBasename(rawDbPath);
+  if (RESERVED_DB_CONTROL_FILES.has(baseName.toLowerCase())) {
+    throw new ReservedDbPathError(rawDbPath, baseName);
+  }
 }
 
 /**
  * Classify a SQLite database target as either transient (`""` or `":memory:"`)
  * or disk-backed. Rejects embedded NUL bytes, leading/trailing whitespace
- * (which `better-sqlite3` silently trims), and `file:` URIs explicitly because
- * `better-sqlite3` does not open databases in SQLite URI mode.
+ * (which `better-sqlite3` silently trims), `file:` URIs, and reserved control
+ * filenames. Preserves uncollapsed `..` segments (anchored to `cwd` when
+ * relative) so downstream symlink resolution expands `symlink/..` in POSIX
+ * order instead of collapsing `..` lexically first (`A1R4-6`).
  */
 export function classifySqliteTarget(rawDbPath: string): SqliteTarget {
   validateSqliteDbPath(rawDbPath);
@@ -141,6 +166,13 @@ export function classifySqliteTarget(rawDbPath: string): SqliteTarget {
     throw new Error(
       "classifySqliteTarget() requires a Node runtime for disk-backed paths"
     );
+  }
+  if (hasParentSegment(rawDbPath)) {
+    const anchored =
+      pathLib.isAbsolute(rawDbPath) || /^[A-Za-z]:/.test(rawDbPath)
+        ? rawDbPath
+        : anchorRelativePathUncollapsed(process.cwd(), rawDbPath, pathLib.sep);
+    return { transient: false, rawDiskPath: anchored };
   }
   return { transient: false, rawDiskPath: pathLib.resolve(rawDbPath) };
 }

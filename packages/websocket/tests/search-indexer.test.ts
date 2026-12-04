@@ -20,6 +20,7 @@ import {
   installLibraryQueryEmbedder,
   isSearchIndexerProcess,
   searchIndexerMode,
+  superviseSearchIndexer,
   terminateSearchIndexerChild,
   type SearchIndexerSupervisor
 } from "../src/search-indexer.js";
@@ -193,5 +194,131 @@ describe("search indexer child environment & termination (A1R3-5, A1R3-13)", () 
       expect(realChild.signalCode).toBe("SIGKILL");
       expect(() => process.kill(realChild.pid!, 0)).toThrow();
     }
+  });
+
+  it("keeps child intact and propagates EPERM from supervisor.stop() until exit is observed (A1R4-5)", async () => {
+    let failWithEperm = true;
+    const fakeChild = new EventEmitter() as EventEmitter & {
+      pid: number;
+      connected: boolean;
+      exitCode: number | null;
+      signalCode: NodeJS.Signals | null;
+      kill: (sig?: NodeJS.Signals | number) => boolean;
+      send: () => boolean;
+    };
+    fakeChild.pid = 888881;
+    fakeChild.connected = false;
+    fakeChild.exitCode = null;
+    fakeChild.signalCode = null;
+    fakeChild.send = () => false;
+    fakeChild.kill = () => {
+      if (failWithEperm) {
+        const err = new Error("Operation not permitted") as NodeJS.ErrnoException;
+        err.code = "EPERM";
+        throw err;
+      }
+      fakeChild.signalCode = "SIGTERM";
+      queueMicrotask(() => fakeChild.emit("exit", null, "SIGTERM"));
+      return true;
+    };
+
+    const supervisor = superviseSearchIndexer({
+      forkProcess: (() => fakeChild) as unknown as typeof import("node:child_process").fork
+    });
+
+    // First stop fails with EPERM -> MUST reject and MUST NOT clear the tracked child
+    await expect(supervisor.stop(20)).rejects.toThrow(/Operation not permitted/i);
+
+    // Retry stop once EPERM clears -> child is still tracked and terminates cleanly
+    failWithEperm = false;
+    await expect(supervisor.stop(20)).resolves.toBeUndefined();
+    expect(fakeChild.signalCode).toBe("SIGTERM");
+  });
+
+  it("cancels pending restart timers on shutdown/lock-loss and checks canStart() before every fork (A1R4-10)", async () => {
+    let allowStart = true;
+    let forkCount = 0;
+    const children: Array<
+      EventEmitter & {
+        pid: number;
+        connected: boolean;
+        exitCode: number | null;
+        signalCode: NodeJS.Signals | null;
+        kill: () => boolean;
+        send: () => boolean;
+      }
+    > = [];
+
+    const makeChild = () => {
+      forkCount += 1;
+      const c = new EventEmitter() as EventEmitter & {
+        pid: number;
+        connected: boolean;
+        exitCode: number | null;
+        signalCode: NodeJS.Signals | null;
+        kill: () => boolean;
+        send: () => boolean;
+      };
+      c.pid = 777700 + forkCount;
+      c.connected = false;
+      c.exitCode = null;
+      c.signalCode = null;
+      c.kill = () => {
+        c.signalCode = "SIGTERM";
+        queueMicrotask(() => c.emit("exit", null, "SIGTERM"));
+        return true;
+      };
+      c.send = () => false;
+      children.push(c);
+      return c;
+    };
+
+    // Case 1: canStart() is false initially -> never forks
+    allowStart = false;
+    const neverStarted = superviseSearchIndexer({
+      canStart: () => allowStart,
+      forkProcess: makeChild as unknown as typeof import("node:child_process").fork,
+      restartDelaysMs: [30]
+    });
+    expect(forkCount).toBe(0);
+    await neverStarted.stop();
+
+    // Case 2: Child crashes -> restart timer scheduled -> shutdown flips canStart() to false
+    // BEFORE timer fires -> restart timer must NOT fork a new child!
+    allowStart = true;
+    const supervisor = superviseSearchIndexer({
+      canStart: () => allowStart,
+      forkProcess: makeChild as unknown as typeof import("node:child_process").fork,
+      restartDelaysMs: [40]
+    });
+    expect(forkCount).toBe(1);
+    const firstChild = children[0]!;
+    firstChild.exitCode = 1;
+    firstChild.emit("exit", 1, null);
+
+    // Shutdown begins while restart timer is pending
+    allowStart = false;
+    supervisor.cancelPendingRestart?.();
+    await new Promise((r) => setTimeout(r, 90));
+    expect(forkCount).toBe(1);
+    await supervisor.stop();
+
+    // Case 3: Even without cancelPendingRestart(), flipping canStart() to false blocks
+    // the timer callback right before forking.
+    allowStart = true;
+    const supervisor2 = superviseSearchIndexer({
+      canStart: () => allowStart,
+      forkProcess: makeChild as unknown as typeof import("node:child_process").fork,
+      restartDelaysMs: [40]
+    });
+    expect(forkCount).toBe(2);
+    const secondChild = children[1]!;
+    secondChild.exitCode = 1;
+    secondChild.emit("exit", 1, null);
+
+    allowStart = false;
+    await new Promise((r) => setTimeout(r, 90));
+    expect(forkCount).toBe(2);
+    await supervisor2.stop();
   });
 });

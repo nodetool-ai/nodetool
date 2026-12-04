@@ -181,7 +181,7 @@ describe("getDefaultDbPath", () => {
     expect(() => getDefaultDbPath({ DATABASE_URL: "sqlite:///abs/path\0.db" })).toThrow(/NUL/i);
   });
 
-  it("preserves documented relative and absolute sqlite: DATABASE_URL forms (A1R3-11)", () => {
+  it("preserves documented relative and absolute sqlite: DATABASE_URL forms (A1R3-11, A1R4-13)", () => {
     saved.DB_PATH = process.env.DB_PATH;
     saved.DATABASE_URL = process.env.DATABASE_URL;
     delete process.env.DB_PATH;
@@ -194,9 +194,32 @@ describe("getDefaultDbPath", () => {
 
     process.env.DATABASE_URL = "sqlite:///abs/path.db";
     expect(getDefaultDbPath()).toBe("/abs/path.db");
+
+    process.env.DATABASE_URL = "sqlite:///C:/data/app.db";
+    expect(getDefaultDbPath()).toBe(
+      process.platform === "win32" ? "C:/data/app.db" : "/C:/data/app.db"
+    );
   });
 
-  it("enforces classifySqliteTarget validation inside getDefaultDbPath for DB_PATH (A1R3-19)", () => {
+  it("rejects extra leading slashes and empty filenames in sqlite:/// DATABASE_URL (A1R4-13)", () => {
+    saved.DB_PATH = process.env.DB_PATH;
+    saved.DATABASE_URL = process.env.DATABASE_URL;
+    delete process.env.DB_PATH;
+
+    for (const badUrl of [
+      "sqlite:////",
+      "sqlite:////server/share/data.db",
+      "sqlite://///abs/path.db",
+      "sqlite:///dir/",
+      "sqlite:///C:/",
+      "sqlite:///C:"
+    ]) {
+      process.env.DATABASE_URL = badUrl;
+      expect(() => getDefaultDbPath(), badUrl).toThrow();
+    }
+  });
+
+  it("enforces classifySqliteTarget validation inside getDefaultDbPath for DB_PATH, DATABASE_URL, and computed defaults (A1R3-19, A1R4-14)", () => {
     saved.DB_PATH = process.env.DB_PATH;
     saved.DATABASE_URL = process.env.DATABASE_URL;
     delete process.env.DATABASE_URL;
@@ -207,12 +230,26 @@ describe("getDefaultDbPath", () => {
       "file:mem?mode=memory",
       " /override/my.db",
       "/override/my.db ",
-      "writer.lock "
+      "writer.lock ",
+      "writer.lock",
+      "/override/writer.lock",
+      "/override/server.instance.json",
+      "/override/server.instance.lock",
+      "/override/SERVER.INSTANCE.JSON"
     ]) {
       process.env.DB_PATH = badDbPath;
       expect(() => getDefaultDbPath(), badDbPath).toThrow();
     }
     expect(() => getDefaultDbPath({ DB_PATH: "/override/my\0.db" })).toThrow(/NUL/i);
+    expect(() =>
+      getDefaultDbPath({ DATABASE_URL: "sqlite:///override/writer.lock" })
+    ).toThrow(/reserved control file/i);
+    expect(() =>
+      getDefaultDbPath({ DATABASE_URL: "file:./server.instance.json" })
+    ).toThrow(/reserved control file/i);
+    expect(() =>
+      getDefaultDbPath({ XDG_DATA_HOME: "/tmp/bad\0dir" })
+    ).toThrow(/NUL/i);
 
     process.env.DB_PATH = ":memory:";
     expect(getDefaultDbPath()).toBe(":memory:");

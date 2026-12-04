@@ -1,7 +1,8 @@
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { open, readFile, realpath, rename, rm } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { getDefaultDbPath } from "@nodetool-ai/config";
 import {
@@ -52,6 +53,31 @@ async function migratedUsers(legacyPath: string): Promise<string[]> {
   } catch {
     // No marker yet: this legacy database has not been migrated.
     return [];
+  }
+}
+
+async function writeMarkerAtomically(
+  destinationPath: string,
+  users: readonly string[]
+): Promise<void> {
+  const payload = `${JSON.stringify({ migrated_users: [...users] }, null, 2)}\n`;
+  const tempPath = `${destinationPath}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`;
+  let created = false;
+  try {
+    const handle = await open(tempPath, "wx", 0o600);
+    created = true;
+    try {
+      await handle.writeFile(payload, "utf8");
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await rename(tempPath, destinationPath);
+    created = false;
+  } finally {
+    if (created) {
+      await rm(tempPath, { force: true }).catch(() => undefined);
+    }
   }
 }
 
@@ -108,7 +134,7 @@ export async function migrateLegacySecrets(
     if (options.persistMarker !== false && done.length > canonicalDone.length) {
       await checkHealthy("before writing merged migration marker");
       try {
-        await writeFile(markerPath(legacyPath), `${JSON.stringify({ migrated_users: done }, null, 2)}\n`);
+        await writeMarkerAtomically(markerPath(legacyPath), done);
       } catch {
         // Read-only legacy directory: ignore best-effort marker merge.
       }
@@ -138,7 +164,7 @@ export async function migrateLegacySecrets(
   if (options.persistMarker !== false) {
     await checkHealthy("before writing migration marker");
     try {
-      await writeFile(markerPath(legacyPath), `${JSON.stringify({ migrated_users: [...done, userId] }, null, 2)}\n`);
+      await writeMarkerAtomically(markerPath(legacyPath), [...done, userId]);
     } catch {
       // A read-only legacy directory: the next run copies nothing new, because
       // every legacy key is now present in the shared store.
@@ -213,23 +239,39 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
     readonly rawPath: string;
     readonly canonicalDbPath: string;
     readonly canonicalDir: string;
-    readonly extraMigratedUsers: readonly string[];
+    readonly aliasMarkerPath: string | null;
+    readonly aliasDir: string | null;
   }> = [];
   const markersToSync: Array<{
+    readonly rawPath: string;
     readonly canonicalDbPath: string;
-    readonly mergedUsers: readonly string[];
+    readonly canonicalDir: string;
+    readonly aliasMarkerPath: string | null;
+    readonly aliasDir: string | null;
   }> = [];
   for (const legacyPath of legacy) {
     const legacyLocation = await resolveCanonicalDbLocation(legacyPath);
     if (targetLocation && legacyLocation.dbPath === targetLocation.dbPath) { continue; }
+    const hasAliasPath = legacyPath !== legacyLocation.dbPath;
+    const aliasMarker = hasAliasPath ? markerPath(legacyPath) : null;
+    const aliasMarkerExists = aliasMarker !== null && existsSync(aliasMarker);
+    const aliasDir = hasAliasPath
+      ? await realpath(dirname(legacyPath)).catch(() => dirname(legacyPath))
+      : null;
+
     const canonicalDone = await migratedUsers(legacyLocation.dbPath);
-    const aliasDone = legacyPath !== legacyLocation.dbPath ? await migratedUsers(legacyPath) : [];
+    const aliasDone = aliasMarkerExists ? await migratedUsers(legacyPath) : [];
     const mergedDone = [...new Set([...canonicalDone, ...aliasDone])];
     if (mergedDone.includes(options.userId)) {
-      if (!targetSpec.transient && mergedDone.length > canonicalDone.length) {
+      const canonicalNeedsSync = mergedDone.length > canonicalDone.length;
+      const aliasNeedsSync = aliasMarkerExists && mergedDone.length > aliasDone.length;
+      if (!targetSpec.transient && (canonicalNeedsSync || aliasNeedsSync)) {
         markersToSync.push({
+          rawPath: legacyPath,
           canonicalDbPath: legacyLocation.dbPath,
-          mergedUsers: mergedDone
+          canonicalDir: legacyLocation.dbDir,
+          aliasMarkerPath: aliasMarkerExists ? aliasMarker : null,
+          aliasDir: aliasMarkerExists ? aliasDir : null
         });
       }
       continue;
@@ -238,13 +280,24 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
       rawPath: legacyPath,
       canonicalDbPath: legacyLocation.dbPath,
       canonicalDir: legacyLocation.dbDir,
-      extraMigratedUsers: aliasDone
+      aliasMarkerPath: aliasMarkerExists ? aliasMarker : null,
+      aliasDir: aliasMarkerExists ? aliasDir : null
     });
   }
 
+  // Include EVERY marker destination directory (canonical + alias-side) in the
+  // sorted multi-directory lock set so concurrent marker syncs serialize
+  // cleanly without deadlocks or lost writes (`A1R4-9`).
   const lockDirs = new Set<string>();
   if (targetLocation) { lockDirs.add(targetLocation.dbDir); }
-  for (const item of pendingLegacy) { lockDirs.add(item.canonicalDir); }
+  for (const item of pendingLegacy) {
+    lockDirs.add(item.canonicalDir);
+    if (item.aliasDir) { lockDirs.add(item.aliasDir); }
+  }
+  for (const marker of markersToSync) {
+    lockDirs.add(marker.canonicalDir);
+    if (marker.aliasDir) { lockDirs.add(marker.aliasDir); }
+  }
   // Deterministic sorted order prevents cross-directory lock deadlocks.
   const sortedLockDirs = [...lockDirs].sort();
 
@@ -340,29 +393,64 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
     const guardedRepository = createLockGuardedRepository(repository, assertLockHealthyAsync);
     for (const marker of markersToSync) {
       await assertLockHealthyAsync("before merging alias migration marker");
+      // Re-read BOTH markers UNDER the multi-directory lock, merge all
+      // `migrated_users`, and write each marker via unique temp + atomic rename (A1R4-9).
+      const latestCanonical = await migratedUsers(marker.canonicalDbPath);
+      const latestAlias =
+        marker.aliasMarkerPath !== null && existsSync(marker.aliasMarkerPath)
+          ? await migratedUsers(marker.rawPath)
+          : [];
+      const combined = [...new Set([...latestCanonical, ...latestAlias])];
       try {
-        const latestCanonical = await migratedUsers(marker.canonicalDbPath);
-        const combined = [...new Set([...latestCanonical, ...marker.mergedUsers])];
-        await writeFile(
-          markerPath(marker.canonicalDbPath),
-          `${JSON.stringify({ migrated_users: combined }, null, 2)}\n`
-        );
+        await writeMarkerAtomically(markerPath(marker.canonicalDbPath), combined);
       } catch {
-        // Read-only legacy directory: ignore best-effort marker merge.
+        // Read-only canonical legacy directory: ignore best-effort marker merge.
+      }
+      if (
+        marker.aliasMarkerPath !== null &&
+        marker.aliasMarkerPath !== markerPath(marker.canonicalDbPath) &&
+        existsSync(marker.aliasMarkerPath)
+      ) {
+        try {
+          await writeMarkerAtomically(marker.aliasMarkerPath, combined);
+        } catch {
+          // Read-only alias directory: ignore best-effort marker merge.
+        }
       }
     }
     for (const item of pendingLegacy) {
+      // Re-read alias marker UNDER the multi-directory lock before migrating (A1R4-9).
+      const latestAliasUnderLock =
+        item.aliasMarkerPath !== null && existsSync(item.aliasMarkerPath)
+          ? await migratedUsers(item.rawPath)
+          : [];
       const migration = await awaitWithLockGuard(
         "migrating legacy secrets",
         () =>
           migrateLegacySecrets(guardedRepository, item.canonicalDbPath, options.userId, {
             persistMarker: !targetSpec.transient,
-            extraMigratedUsers: item.extraMigratedUsers,
+            extraMigratedUsers: latestAliasUnderLock,
             assertHealthy: assertLockHealthy,
             assertHealthyAsync: assertLockHealthyAsync,
             onOpenLegacy: (repo) => { activeLegacyRepo = repo; }
           })
       );
+      if (
+        !targetSpec.transient &&
+        item.aliasMarkerPath !== null &&
+        item.aliasMarkerPath !== markerPath(item.canonicalDbPath) &&
+        existsSync(item.aliasMarkerPath)
+      ) {
+        await assertLockHealthyAsync("before updating alias migration marker");
+        const latestCanonical = await migratedUsers(item.canonicalDbPath);
+        const latestAlias = await migratedUsers(item.rawPath);
+        const combined = [...new Set([...latestCanonical, ...latestAlias])];
+        try {
+          await writeMarkerAtomically(item.aliasMarkerPath, combined);
+        } catch {
+          // Read-only alias directory: ignore best-effort marker sync.
+        }
+      }
       if (migration && migration.copied.length > 0) {
         options.onMigrated?.({ from: item.rawPath, copied: migration.copied }, target);
       }

@@ -101,6 +101,8 @@ import {
   ReservedDbPathError,
   WRITER_LOCK_FILE,
   WriterLockBusyError,
+  WriterLockRpcTimeoutError,
+  discoveryAttemptTempPrefix,
   tryAcquireWriterLock
 } from "@nodetool-ai/config/writer-lock";
 import {
@@ -1494,6 +1496,315 @@ conn.close()`,
       );
       expect(indexerForked).toBe(false);
       expect(() => getRawDb()).toThrow(/not initialized/i);
+    },
+    30_000
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "refuses to release discovery or writer.lock when search indexer termination fails with EPERM (A1R4-5)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-server-a1r4-5-")));
+      const customDbDir = join(tempDir, "eperm-db");
+      const xdgDir = join(tempDir, "xdg-data");
+      const dbPath = join(customDbDir, "eperm.sqlite3");
+      const lockPath = join(customDbDir, WRITER_LOCK_FILE);
+      const instancePath = join(customDbDir, SERVER_INSTANCE_FILE);
+      mkdirSync(customDbDir, { recursive: true });
+      mkdirSync(xdgDir, { recursive: true });
+
+      let writerHandle: { lockPath: string; release: () => Promise<void> } | null = null;
+      let discoveryHandle: { lockPath: string; release: () => Promise<void> } | null = null;
+      let discoveryReleased = false;
+      let writerReleased = false;
+      let failStopWithEperm = true;
+
+      superviseSearchIndexerHook = () => ({
+        embedQuery: async () => null,
+        async stop() {
+          if (failStopWithEperm) {
+            const err = new Error("Operation not permitted") as NodeJS.ErrnoException;
+            err.code = "EPERM";
+            throw err;
+          }
+        }
+      });
+
+      wrapAcquiredLockHandle = (handle) => {
+        const origRelease = handle.release.bind(handle);
+        if (handle.lockPath.endsWith(SERVER_INSTANCE_LOCK_FILE)) {
+          discoveryHandle = handle;
+          return {
+            ...handle,
+            get isLost() {
+              return handle.isLost;
+            },
+            async release() {
+              discoveryReleased = true;
+              await origRelease();
+            }
+          };
+        }
+        if (handle.lockPath.endsWith(WRITER_LOCK_FILE)) {
+          writerHandle = handle;
+          return {
+            ...handle,
+            get isLost() {
+              return handle.isLost;
+            },
+            async release() {
+              writerReleased = true;
+              await origRelease();
+            }
+          };
+        }
+        return handle;
+      };
+
+      setEnv("DB_PATH", dbPath);
+      setEnv("DATABASE_URL", undefined);
+      setEnv("XDG_DATA_HOME", xdgDir);
+      setEnv("NODETOOL_ENV", "development");
+      setEnv("NODETOOL_STORAGE_BACKEND", "file");
+      setEnv("PORT", "0");
+      setEnv("HOST", "127.0.0.1");
+      setEnv("NODETOOL_DISABLE_TRIGGERS", "1");
+      setEnv("NODETOOL_SEARCH_INDEXER", "child");
+      setEnv("NODETOOL_PYTHON_ON_DEMAND", "true");
+
+      const { startServer } = await import("../src/server.js");
+      app = await startServer({ packSource: EMPTY_PACK_SOURCE });
+
+      try {
+        // Closing server while indexer stop fails with EPERM MUST reject and MUST NOT
+        // release discovery or writer.lock!
+        await expect(app.close()).rejects.toThrow(/Operation not permitted/i);
+        expect(discoveryReleased).toBe(false);
+        expect(writerReleased).toBe(false);
+        expect(existsSync(instancePath)).toBe(true);
+
+        const externalProbe = await spawnExternalFlock(lockPath);
+        expect(externalProbe.status).toBe("busy");
+      } finally {
+        failStopWithEperm = false;
+        app = null;
+        await discoveryHandle?.release().catch(() => undefined);
+        await writerHandle?.release().catch(() => undefined);
+      }
+    },
+    30_000
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "reconciles timed-out discovery publish (delayed ACK after rename) and removes only this attempt's orphan temp file and matching discovery file under reacquired lock (A1R4-8)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-server-a1r4-8-")));
+      const xdgDir = join(tempDir, "xdg-data");
+      const dataDir = join(xdgDir, "nodetool");
+      const instancePath = join(dataDir, SERVER_INSTANCE_FILE);
+      mkdirSync(dataDir, { recursive: true });
+
+      setEnv("XDG_DATA_HOME", xdgDir);
+      setEnv("APPDATA", xdgDir);
+      setEnv("NODETOOL_ENV", "development");
+      setEnv("NODETOOL_STORAGE_BACKEND", "file");
+
+      // Place an unrelated temp file that MUST NOT be deleted by reconciliation
+      const unrelatedTmp = join(dataDir, `${SERVER_INSTANCE_FILE}.unrelated-other.tmp`);
+      writeFileSync(unrelatedTmp, "keep-me", { mode: 0o600 });
+
+      const events: string[] = [];
+      let acquireCount = 0;
+      let capturedAttemptTmp: string | null = null;
+
+      wrapAcquiredLockHandle = (handle) => {
+        if (!handle.lockPath.endsWith(SERVER_INSTANCE_LOCK_FILE)) return handle;
+        acquireCount += 1;
+        const idx = acquireCount;
+        const origPublish = handle.publishDiscovery.bind(handle);
+        const origRelease = handle.release.bind(handle);
+        if (idx === 1) {
+          return {
+            ...handle,
+            get isLost() {
+              return handle.isLost;
+            },
+            async publishDiscovery(payloadJson: string, opts?: { attemptId?: string }) {
+              events.push("attempt1:publish:start");
+              expect(opts?.attemptId).toMatch(/^[0-9a-f]{32}$/);
+              // Simulate a helper that performed the rename AND left an orphan temp
+              // file, then timed out before its OK acknowledgment reached the parent!
+              capturedAttemptTmp = join(
+                dataDir,
+                `${discoveryAttemptTempPrefix(opts!.attemptId!)}9999.1.tmp`
+              );
+              writeFileSync(capturedAttemptTmp, "orphan-temp", { mode: 0o600 });
+              await origPublish(payloadJson, opts);
+              events.push("attempt1:publish:renamed_then_timeout");
+              throw new WriterLockRpcTimeoutError(SERVER_INSTANCE_LOCK_FILE, 1);
+            },
+            async release() {
+              events.push("attempt1:release:start");
+              await new Promise((r) => setTimeout(r, 30));
+              await origRelease();
+              events.push("attempt1:release:end");
+            }
+          };
+        }
+        events.push(`reconcile:acquired:${idx}`);
+        return {
+          ...handle,
+          get isLost() {
+            return handle.isLost;
+          },
+          async release() {
+            await origRelease();
+            events.push(`reconcile:released:${idx}`);
+          }
+        };
+      };
+
+      const controller = createServerDiscoveryController();
+      try {
+        const result = await controller.publish({
+          enforceAuth: false,
+          dbPath: null,
+          baseUrl: "http://127.0.0.1:7855",
+          port: 7855,
+          instanceId: "timeout-after-rename"
+        });
+        expect(result).toBeNull();
+        expect(controller.published).toBe(false);
+        expect(controller.current).toBeNull();
+
+        // Must have awaited helper release BEFORE reacquiring discovery lock for reconciliation
+        expect(events.indexOf("attempt1:release:end")).toBeGreaterThanOrEqual(0);
+        expect(events.indexOf("reconcile:acquired:2")).toBeGreaterThan(
+          events.indexOf("attempt1:release:end")
+        );
+        expect(events).toContain("reconcile:released:2");
+
+        // Timed-out attempt's orphan temp file AND matching server.instance.json must BOTH be cleaned up
+        expect(capturedAttemptTmp).not.toBeNull();
+        expect(existsSync(capturedAttemptTmp!)).toBe(false);
+        expect(existsSync(instancePath)).toBe(false);
+
+        // Unrelated temp file MUST remain untouched!
+        expect(existsSync(unrelatedTmp)).toBe(true);
+        expect(readFileSync(unrelatedTmp, "utf8")).toBe("keep-me");
+      } finally {
+        await controller.close().catch(() => undefined);
+      }
+
+      // Case 2: If a successor replaced server.instance.json with a DIFFERENT secret before
+      // reconciliation acquires the lock, reconciliation MUST NOT delete the successor's file!
+      acquireCount = 0;
+      let successorSecret = "";
+      wrapAcquiredLockHandle = (handle) => {
+        if (!handle.lockPath.endsWith(SERVER_INSTANCE_LOCK_FILE)) return handle;
+        acquireCount += 1;
+        const idx = acquireCount;
+        const origPublish = handle.publishDiscovery.bind(handle);
+        const origRelease = handle.release.bind(handle);
+        if (idx === 1) {
+          return {
+            ...handle,
+            get isLost() {
+              return handle.isLost;
+            },
+            async publishDiscovery(payloadJson: string, opts?: { attemptId?: string }) {
+              await origPublish(payloadJson, opts);
+              throw new WriterLockRpcTimeoutError(SERVER_INSTANCE_LOCK_FILE, 2);
+            },
+            async release() {
+              await origRelease();
+              // Successor takes over and writes its own server.instance.json before reconciliation
+              successorSecret = "9".repeat(64);
+              writeFileSync(
+                instancePath,
+                JSON.stringify({ secret: successorSecret, instanceId: "successor-wins" }),
+                { mode: 0o600 }
+              );
+            }
+          };
+        }
+        return handle;
+      };
+
+      const controller2 = createServerDiscoveryController();
+      try {
+        const res2 = await controller2.publish({
+          enforceAuth: false,
+          dbPath: null,
+          baseUrl: "http://127.0.0.1:7856",
+          port: 7856,
+          instanceId: "timeout-loses-to-successor"
+        });
+        expect(res2).toBeNull();
+        expect(existsSync(instancePath)).toBe(true);
+        expect(JSON.parse(readFileSync(instancePath, "utf8"))).toEqual({
+          secret: successorSecret,
+          instanceId: "successor-wins"
+        });
+      } finally {
+        await controller2.close().catch(() => undefined);
+      }
+
+      // Case 3: Timed-out removeDiscovery during close() awaits helper release and
+      // reconciles removal under a reacquired discovery lock!
+      acquireCount = 0;
+      const closeEvents: string[] = [];
+      wrapAcquiredLockHandle = (handle) => {
+        if (!handle.lockPath.endsWith(SERVER_INSTANCE_LOCK_FILE)) return handle;
+        acquireCount += 1;
+        const idx = acquireCount;
+        const origRelease = handle.release.bind(handle);
+        if (idx === 1) {
+          return {
+            ...handle,
+            get isLost() {
+              return handle.isLost;
+            },
+            async removeDiscovery() {
+              closeEvents.push("close:remove:timeout");
+              throw new WriterLockRpcTimeoutError(SERVER_INSTANCE_LOCK_FILE, 3);
+            },
+            async release() {
+              await origRelease();
+              closeEvents.push("close:release:end");
+            }
+          };
+        }
+        closeEvents.push(`close:reconcile:acquired:${idx}`);
+        return {
+          ...handle,
+          get isLost() {
+            return handle.isLost;
+          },
+          async release() {
+            await origRelease();
+            closeEvents.push(`close:reconcile:released:${idx}`);
+          }
+        };
+      };
+
+      const controller3 = createServerDiscoveryController();
+      const pub3 = await controller3.publish({
+        enforceAuth: false,
+        dbPath: null,
+        baseUrl: "http://127.0.0.1:7857",
+        port: 7857,
+        instanceId: "timeout-on-clear"
+      });
+      expect(pub3).not.toBeNull();
+      expect(existsSync(instancePath)).toBe(true);
+      await controller3.close();
+      expect(closeEvents).toEqual([
+        "close:remove:timeout",
+        "close:release:end",
+        "close:reconcile:acquired:2",
+        "close:reconcile:released:2"
+      ]);
+      expect(existsSync(instancePath)).toBe(false);
     },
     30_000
   );

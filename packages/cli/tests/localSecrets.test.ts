@@ -596,4 +596,81 @@ describe("local secret store", () => {
       expect(await keys(fixture.sharedPath)).toEqual(["OPENAI_API_KEY"]);
     }
   );
+
+  it.skipIf(process.platform === "win32")(
+    "locks both canonical and alias marker directories in sorted order, re-reads under lock, and atomically merges concurrent two-marker updates (A1R4-9)",
+    async () => {
+      const realDir = join(fixture.root, "real-legacy-concurrent");
+      const realLegacyDb = join(realDir, "actual.db");
+      await seed(realLegacyDb, { FAL_API_KEY: "old-fal" });
+      await seed(fixture.sharedPath, { OPENAI_API_KEY: "current-openai" });
+
+      await mkdir(fixture.legacyDirectory, { recursive: true });
+      await symlink(realLegacyDb, fixture.legacyPath);
+
+      const canonicalRealDb = await realpath(realLegacyDb);
+      const canonicalDir = dirname(canonicalRealDb);
+      const aliasDir = await realpath(fixture.legacyDirectory);
+      const aliasMarkerPath = `${fixture.legacyPath}.secrets-migrated.json`;
+      const canonicalMarkerPath = `${canonicalRealDb}.secrets-migrated.json`;
+
+      // Pre-lock state: alias has ["1", "2"], canonical has ["1"]
+      await writeFile(aliasMarkerPath, `${JSON.stringify({ migrated_users: ["1", "2"] }, null, 2)}\n`);
+      await writeFile(canonicalMarkerPath, `${JSON.stringify({ migrated_users: ["1"] }, null, 2)}\n`);
+
+      // Holding the alias directory lock must block marker sync with WriterLockBusyError
+      const aliasLock = await tryAcquireWriterLock(aliasDir, {
+        instanceId: "alias-holder",
+        appName: "nodetool-other"
+      });
+      expect(aliasLock).not.toBeNull();
+      try {
+        await expect(
+          withLocalSecretStore({ env: fixture.env, userId: "1", create: false }, async () => "ok")
+        ).rejects.toBeInstanceOf(WriterLockBusyError);
+      } finally {
+        await aliasLock!.release();
+      }
+
+      // Now simulate a concurrent writer adding user "3" to canonical marker AND user "4"
+      // to alias marker right before the multi-dir locks are acquired.
+      const acquiredDirs: string[] = [];
+      let injectedConcurrentWrites = false;
+      beforeWriterLockAcquire = async (dir) => {
+        acquiredDirs.push(dir);
+        if (!injectedConcurrentWrites) {
+          injectedConcurrentWrites = true;
+          await writeFile(
+            canonicalMarkerPath,
+            `${JSON.stringify({ migrated_users: ["1", "3"] }, null, 2)}\n`
+          );
+          await writeFile(
+            aliasMarkerPath,
+            `${JSON.stringify({ migrated_users: ["1", "2", "4"] }, null, 2)}\n`
+          );
+        }
+      };
+
+      await withLocalSecretStore({ env: fixture.env, userId: "1", create: false }, async () => {
+        // Both marker directories must be held under writer.lock during sync
+        expect(await tryAcquireWriterLock(canonicalDir, "probe-canonical")).toBeNull();
+        expect(await tryAcquireWriterLock(aliasDir, "probe-alias")).toBeNull();
+      });
+
+      // Locks must have been acquired in deterministic sorted order including BOTH marker dirs
+      expect(acquiredDirs).toContain(canonicalDir);
+      expect(acquiredDirs).toContain(aliasDir);
+      expect(acquiredDirs).toEqual([...acquiredDirs].sort());
+
+      // Both markers must contain the full merged union ["1", "2", "3", "4"] (no lost updates)
+      const canonicalAfter = JSON.parse(await readFile(canonicalMarkerPath, "utf8")) as {
+        migrated_users: string[];
+      };
+      const aliasAfter = JSON.parse(await readFile(aliasMarkerPath, "utf8")) as {
+        migrated_users: string[];
+      };
+      expect([...canonicalAfter.migrated_users].sort()).toEqual(["1", "2", "3", "4"]);
+      expect([...aliasAfter.migrated_users].sort()).toEqual(["1", "2", "3", "4"]);
+    }
+  );
 });

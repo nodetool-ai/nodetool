@@ -147,8 +147,18 @@ export { migrateSqliteDb };
  * Migrate a local SQLite file, then open it. Use this rather than `initDb`
  * for a file database: `initDb` applies only the baseline schema, so columns
  * added later (such as `nodetool_assets.favorite`) are missing on a new file.
+ *
+ * For transient targets (`:memory:` or `""`), opens the retained connection
+ * first and runs migrations directly on it so post-baseline migrations are not
+ * discarded when a temporary handle closes (`A1R4-4`).
  */
 export async function initMigratedDb(dbPath: string): Promise<void> {
+  if (dbPath === ":memory:" || dbPath === "") {
+    initDb(dbPath);
+    const runner = new MigrationRunner(new SQLiteMigrationAdapter(dbState.sqlite!));
+    await runner.migrate();
+    return;
+  }
   await migrateSqliteDb(dbPath);
   initDb(dbPath);
 }

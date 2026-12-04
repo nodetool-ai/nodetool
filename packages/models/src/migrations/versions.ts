@@ -4866,7 +4866,7 @@ export const migrations: MigrationDef[] = [
     modifiesTables: [],
     async up(db) {
       if (db instanceof SQLiteMigrationAdapter) {
-        applySqliteBaseline(db.rawDatabase);
+        applySqliteBaseline(db.rawDatabase, () => db.assertAliveSync());
       }
     },
     async down() {
@@ -6111,6 +6111,24 @@ export const migrations: MigrationDef[] = [
     },
     async down(db) {
       await createHistoricalChangeLog(db);
+    }
+  },
+  // Idempotent SQLite baseline repair for databases that previously recorded
+  // 20261001_000000 through a plain-object adapter that skipped
+  // `applySqliteBaseline`, leaving baseline columns/indexes (including
+  // `idx_oauth_user_provider_account`) missing (A1R4-1).
+  {
+    version: "20261210_000001",
+    name: "repair_sqlite_baseline_constraints",
+    createsTables: [],
+    modifiesTables: [],
+    async up(db) {
+      if (db instanceof SQLiteMigrationAdapter) {
+        applySqliteBaseline(db.rawDatabase, () => db.assertAliveSync());
+      }
+    },
+    async down() {
+      // Additive baseline repair has no destructive inverse.
     }
   }
 ];

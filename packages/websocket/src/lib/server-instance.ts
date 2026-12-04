@@ -8,7 +8,7 @@
  */
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFileSync, unlinkSync } from "node:fs";
-import { mkdir, open, realpath, rename, rm } from "node:fs/promises";
+import { mkdir, open, readdir, realpath, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -20,7 +20,9 @@ import {
   ReservedDbPathError,
   SERVER_INSTANCE_FILE,
   SERVER_INSTANCE_LOCK_FILE,
+  WriterLockRpcTimeoutError,
   classifySqliteTarget,
+  discoveryAttemptTempPrefix,
   resolveCanonicalDbLocation,
   tryAcquireWriterLockDetailed,
   type WriterLockHandle
@@ -340,11 +342,95 @@ export interface ServerDiscoveryControllerOptions {
  * and serializes publish against shutdown so late startup cannot write after
  * teardown begins.
  */
+function isRpcTimeoutError(err: unknown): boolean {
+  if (err instanceof WriterLockRpcTimeoutError) return true;
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "timedOut" in err &&
+    (err as { timedOut?: unknown }).timedOut === true
+  );
+}
+
+/**
+ * Reconcile a timed-out `PUBLISH_DISCOVERY` or `REMOVE_DISCOVERY` RPC after
+ * the timed-out helper has exited (`A1R4-8`):
+ * 1. Reacquire `server.instance.lock` so cleanup is serialized with successors.
+ * 2. Delete ONLY this timed-out attempt's orphan temp file(s), if still present.
+ * 3. If `server.instance.json` holds this timed-out attempt's `secret`, remove
+ *    it atomically under the reacquired discovery lock.
+ */
+async function acquireReconcileDiscoveryLock(
+  dataDir: string,
+  instanceId: string,
+  timeoutMs = 2_000,
+  pollMs = 25
+): Promise<WriterLockHandle | null> {
+  const deadline = Date.now() + timeoutMs;
+  while (true) {
+    const attempt = await tryAcquireWriterLockDetailed(dataDir, {
+      lockFileName: SERVER_INSTANCE_LOCK_FILE,
+      instanceId,
+      appName: "nodetool-server"
+    });
+    if (attempt.status === "locked") {
+      return attempt.handle;
+    }
+    if (Date.now() >= deadline) {
+      return null;
+    }
+    await delay(Math.min(pollMs, Math.max(1, deadline - Date.now())));
+  }
+}
+
+async function reconcileTimedOutDiscovery(
+  dataDir: string,
+  params: {
+    readonly secret: string;
+    readonly attemptId?: string;
+    readonly instanceId: string;
+  }
+): Promise<void> {
+  let reconcileLock: WriterLockHandle | null = null;
+  try {
+    reconcileLock = await acquireReconcileDiscoveryLock(dataDir, params.instanceId);
+    if (!reconcileLock) {
+      log.warn("Timed out reacquiring server.instance.lock for discovery reconciliation", {
+        dataDir
+      });
+      return;
+    }
+
+    if (params.attemptId) {
+      const prefix = discoveryAttemptTempPrefix(params.attemptId);
+      const entries = await readdir(dataDir).catch(() => [] as string[]);
+      for (const entry of entries) {
+        if (entry.startsWith(prefix)) {
+          await rm(join(dataDir, entry), { force: true }).catch(() => undefined);
+        }
+      }
+    }
+
+    await reconcileLock.removeDiscovery(params.secret).catch(() => undefined);
+  } catch (err) {
+    log.warn("Could not reconcile timed-out server.instance.json operation", {
+      dataDir,
+      error: err instanceof Error ? err.message : String(err)
+    });
+  } finally {
+    if (reconcileLock) {
+      await reconcileLock.release().catch(() => undefined);
+    }
+  }
+}
+
 export function createServerDiscoveryController(
   controllerOptions: ServerDiscoveryControllerOptions = {}
 ): ServerDiscoveryController {
   let currentInstance: ServerInstance | null = null;
   let currentSecret: string | null = null;
+  let currentDataDir: string | null = null;
+  let currentInstanceId: string | null = null;
   let discoveryLock: WriterLockHandle | null = null;
   let publishedDiscovery = false;
   let discoveryLockLost = false;
@@ -404,6 +490,8 @@ export function createServerDiscoveryController(
               discoveryLockLost = true;
               currentInstance = null;
               currentSecret = null;
+              currentDataDir = null;
+              currentInstanceId = null;
               publishedDiscovery = false;
               if (discoveryLock === acquiredLock) {
                 discoveryLock = null;
@@ -476,9 +564,24 @@ export function createServerDiscoveryController(
 
           // Execute atomic temp-file write + rename INSIDE the OS lock-holding
           // helper process so a dead helper can never perform a late rename.
+          const attemptId = randomBytes(16).toString("hex");
           try {
-            await acquiredLock.publishDiscovery(prepared.payloadJson);
+            await acquiredLock.publishDiscovery(prepared.payloadJson, { attemptId });
           } catch (publishErr) {
+            if (isRpcTimeoutError(publishErr)) {
+              // A1R4-8: Await helper exit/retire FIRST so the timed-out helper
+              // cannot rename later, then reconcile both orphan temp file and
+              // target discovery file under a reacquired discovery lock.
+              if (discoveryLock === acquiredLock) discoveryLock = null;
+              await acquiredLock.release().catch(() => undefined);
+              acquiredLock = null;
+              await reconcileTimedOutDiscovery(location.dataDir, {
+                secret: prepared.secret,
+                attemptId,
+                instanceId
+              });
+              return null;
+            }
             if (!isOwnershipValid()) {
               if (discoveryLock === acquiredLock) discoveryLock = null;
               await acquiredLock.release().catch(() => undefined);
@@ -491,17 +594,31 @@ export function createServerDiscoveryController(
           if (!isOwnershipValid()) {
             const stillOwnsLock =
               !attemptLost && !discoveryLockLost && isLockAlive(acquiredLock);
+            let removeTimedOut = false;
             if (stillOwnsLock) {
-              await acquiredLock.removeDiscovery(prepared.secret).catch(() => undefined);
+              try {
+                await acquiredLock.removeDiscovery(prepared.secret);
+              } catch (removeErr) {
+                removeTimedOut = isRpcTimeoutError(removeErr);
+              }
             }
             if (discoveryLock === acquiredLock) discoveryLock = null;
             await acquiredLock.release().catch(() => undefined);
             acquiredLock = null;
+            if (removeTimedOut) {
+              await reconcileTimedOutDiscovery(location.dataDir, {
+                secret: prepared.secret,
+                attemptId,
+                instanceId
+              });
+            }
             return null;
           }
 
           currentInstance = prepared.instance;
           currentSecret = prepared.secret;
+          currentDataDir = location.dataDir;
+          currentInstanceId = instanceId;
           publishedDiscovery = true;
           return prepared.instance;
         } catch (error) {
@@ -536,6 +653,8 @@ export function createServerDiscoveryController(
         (typeof lock.isAliveSync !== "function" || lock.isAliveSync());
       currentInstance = null;
       currentSecret = null;
+      currentDataDir = null;
+      currentInstanceId = null;
       publishedDiscovery = false;
       if (canRemove && lock && secret !== null) {
         lock.removeDiscoveryNoWait(secret);
@@ -546,6 +665,8 @@ export function createServerDiscoveryController(
       const run = async (): Promise<void> => {
         const lock = discoveryLock;
         const secret = currentSecret;
+        const dataDir = currentDataDir;
+        const instanceId = currentInstanceId ?? randomUUID();
         const canRemove =
           publishedDiscovery &&
           !discoveryLockLost &&
@@ -555,13 +676,26 @@ export function createServerDiscoveryController(
           (typeof lock.isAliveSync !== "function" || lock.isAliveSync());
         currentInstance = null;
         currentSecret = null;
+        currentDataDir = null;
+        currentInstanceId = null;
         publishedDiscovery = false;
         discoveryLock = null;
+        let removeTimedOut = false;
         if (canRemove && lock && secret !== null) {
-          await lock.removeDiscovery(secret).catch(() => undefined);
+          try {
+            await lock.removeDiscovery(secret);
+          } catch (removeErr) {
+            removeTimedOut = isRpcTimeoutError(removeErr);
+          }
         }
         if (lock) {
           await lock.release().catch(() => undefined);
+        }
+        if (removeTimedOut && dataDir !== null && secret !== null) {
+          await reconcileTimedOutDiscovery(dataDir, {
+            secret,
+            instanceId
+          });
         }
       };
       const next = queue.then(run, run);
